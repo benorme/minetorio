@@ -54,7 +54,10 @@ fn heat_reaches_the_kettle() {
 
 #[test]
 fn power_comes_from_what_stands_there() {
-    let (_, i) = world();
+    let mut b = Bundle::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mini")).unwrap();
+    // The game's own counts, which the mini bundle leaves out.
+    b.manifest["surfaces"][0]["by_type"] = serde_json::json!({"solar-panel": 1, "generator": 1});
+    let i = build(&b).unwrap();
     let free = |s: u16| i.world.surface(SurfaceId(s)).unwrap().has_free_power();
     // The meadow has a spinner and a panel, the barge nothing.
     assert_eq!((free(0), free(1)), (false, true));

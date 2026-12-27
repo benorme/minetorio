@@ -1,6 +1,11 @@
 //! Compares a freshly built world with the bundle it came from, before its
 //! first tick.
 
+// --- robots ---
+mod robots;
+// --- rail ---
+mod rail;
+
 use crate::bundle::*;
 use crate::load::{circuits::signal, Imported};
 use crate::model::*;
@@ -76,6 +81,8 @@ struct Check<'a> {
     // --- fluids ---
     /// All fluid in the source by kind, 1/65536 unit.
     fluids: Vec<u64>,
+    // --- robots ---
+    robots: robots::Seen,
 }
 
 /// A circuit network of the source.
@@ -87,7 +94,7 @@ struct Given {
 }
 
 pub fn verify(bundle: &Bundle, to: &Imported) -> Result<Verified, ImportError> {
-    let mut c = Check { names: &bundle.names, to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), circuits: vec![], fluids: vec![0; bundle.names.fluids.len()] };
+    let mut c = Check { names: &bundle.names, to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), circuits: vec![], fluids: vec![0; bundle.names.fluids.len()], robots: Default::default() };
     bundle.read(OnBadLine::Stop, &mut c)?;
     c.links();
     c.circuits(&bundle.names);
@@ -226,6 +233,9 @@ impl Check<'_> {
 
     fn entity(&mut self, e: &Entity<'_>) {
         let (Some(unit), Some(body)) = (e.id, &e.body) else { return };
+        if self.robots_entity(unit, e, body) {
+            return;
+        }
         let Some(id) = self.to.entity(unit) else {
             self.out.check("entity placed", false, || unit.to_string());
             return;
@@ -316,12 +326,15 @@ impl Check<'_> {
                     });
                 }
             }
+            // --- rail ---
+            Class::Rail(_) | Class::RailSignal(_) | Class::TrainStop(_) | Class::RollingStock(_) => self.rail_entity(id, unit, e, body),
             _ => {}
         }
         for inv in &body.inventories {
             let r = match &*inv.name {
-                "chest" => role::MAIN,
+                "chest" | "cargo_wagon" => role::MAIN,
                 "crafter_output" => role::OUTPUT,
+                "fuel" if matches!(e.class, Class::RollingStock(_)) => role::FUEL, // rail
                 "crafter_input" | "lab_input" => role::INPUT,
                 _ => continue,
             };
@@ -342,8 +355,7 @@ impl Visitor for Check<'_> {
         match r {
             Record::Entity(e) => {
                 self.entity(e);
-                // Wagons are not part of the world yet.
-                let held = e.body.iter().filter(|_| !matches!(e.class, Class::RollingStock(_))).flat_map(|b| &b.fluids);
+                let held = e.body.iter().flat_map(|b| &b.fluids);
                 for f in held.filter(|f| f.segment.is_none() && f.name.is_some()) {
                     self.fluids[f.name.idx()] += (f.amount * 65_536.0) as u64;
                 }
@@ -359,6 +371,8 @@ impl Visitor for Check<'_> {
                     values: n.signals.iter().map(|s| (signal(names, &s.signal), s.count)).collect(),
                 });
             }
+            Record::LogisticNetwork(n) => self.logistic_network(n), // robots
+            Record::Train(t) => self.train(t), // rail
             _ => {}
         }
         Ok(())

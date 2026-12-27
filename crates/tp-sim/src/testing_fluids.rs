@@ -192,3 +192,13 @@ pub fn protos() -> Prototypes {
     p.index();
     p
 }
+
+/// Put fluid straight into what box `b` of an entity is joined to.
+pub fn pour(w: &mut crate::World, id: EntityId, b: usize, fluid: FluidId, amount: u64) -> u64 {
+    let temp = w.protos.default_temp(fluid);
+    w.pour_into_box(id, b, fluid, amount, temp)
+}
+/// Take fluid straight out of what box `b` of an entity is joined to.
+pub fn drain(w: &mut crate::World, id: EntityId, b: usize, amount: u64) -> u64 {
+    w.drain_box(id, b, amount)
+}

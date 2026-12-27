@@ -101,7 +101,8 @@ pub trait Sink {
     /// Every wire arrives twice, once from each end.
     fn wire(&mut self, from: WireEnd, to: WireEnd) -> Take;
     fn control(&mut self, unit: u64, behavior: &ControlBehavior<'_>) -> Take;
-    fn logistic_point(&mut self, unit: u64, point: &LogisticPoint<'_>) -> Take;
+    /// `from_buffers`: whether buffer chests may serve this entity's requests.
+    fn logistic_point(&mut self, unit: u64, point: &LogisticPoint<'_>, from_buffers: bool) -> Take;
 
     // --- by class ---
     /// Everything about a belt piece but its lines.
@@ -282,7 +283,7 @@ fn shared(unit: u64, b: &Body<'_>, s: &mut impl Sink) -> Take {
     if let Some(c) = &b.control_behavior {
         s.control(unit, c)?;
     }
-    b.logistic_points.iter().try_for_each(|p| s.logistic_point(unit, p))
+    b.logistic_points.iter().try_for_each(|p| s.logistic_point(unit, p, b.request_from_buffers))
 }
 
 fn belt(unit: u64, b: &Belt<'_>, s: &mut impl Sink) -> Take {
@@ -362,7 +363,7 @@ impl Sink for Discard {
         filters(u: u64, f: &[SlotFilter]);
         wire(a: WireEnd, b: WireEnd);
         control(u: u64, c: &ControlBehavior<'_>);
-        logistic_point(u: u64, p: &LogisticPoint<'_>);
+        logistic_point(u: u64, p: &LogisticPoint<'_>, b: bool);
         belt(u: u64, b: &Belt<'_>);
         belt_line(u: u64, n: u8, l: i32);
         belt_item(u: u64, n: u8, a: i32, s: ItemStack);

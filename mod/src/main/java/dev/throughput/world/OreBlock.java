@@ -13,7 +13,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class OreBlock extends Block {
 	public OreBlock(Properties properties) {
 		super(properties);
-		registerDefaultState(this.stateDefinition.any().setValue(PartBlock.LOOK, Look.IRON));
+		registerDefaultState(this.stateDefinition.any().setValue(PartBlock.LOOK, Look.plain()));
 	}
 
 	@Override

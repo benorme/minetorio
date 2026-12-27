@@ -163,7 +163,7 @@ public final class Models {
 				current = new Models(this.source, sprites);
 			}
 
-			return new PartModel(baker.materials().get(new Material(Identifier.withDefaultNamespace(this.look.sprite)), () -> "tpmodel"));
+			return new PartModel(baker.materials().get(new Material(this.look.sprite), () -> "tpmodel"));
 		}
 
 		@Override

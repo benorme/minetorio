@@ -875,6 +875,25 @@ impl Power {
         }
     }
 
+    /// What a panel gave in the last tick, in microjoules: its part of what its
+    /// networks took from all their panels.
+    pub fn solar_output(&self, m: MemberId) -> u64 {
+        let mem = &self.members[m.idx()];
+        debug_assert!(mem.kind == Kind::Solar);
+        let one = |n: u32, peak: u64| {
+            let net = &self.nets[n as usize];
+            (net.flow.solar as u128 * peak as u128).checked_div(net.solar_peak as u128).unwrap_or(0) as u64
+        };
+        match mem.net {
+            NIL => 0,
+            MULTI => {
+                let ents = &self.multi[&m.0];
+                ents.iter().enumerate().map(|(i, e)| one(e.0, share(mem.amount, ents.len(), i))).sum()
+            }
+            n => one(n, mem.amount),
+        }
+    }
+
     /// Charge of one accumulator (its pool's average), in microjoules.
     pub fn charge(&self, m: MemberId) -> u64 {
         let mem = &self.members[m.idx()];

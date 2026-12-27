@@ -42,6 +42,14 @@ pub struct Anim {
     pub power: u32,
 }
 
+/// What [`World::visit_all`] comes across.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seen {
+    Item(BeltItem),
+    Arm(Arm),
+    Anim(Anim),
+}
+
 /// Values of [`World::shape_code`].
 pub mod shape {
     pub const PLAIN: u16 = 0;
@@ -51,8 +59,8 @@ pub mod shape {
     /// An underground end, or a loader filling or emptying its store.
     pub const ENTRY: u16 = 3;
     pub const EXIT: u16 = 4;
-    // Pipes, tanks and heat pipes have a bit per joined side instead: north 1,
-    // east 2, south 4, west 8.
+    // Pipes, tanks, heat pipes, walls and gates have a bit per joined side
+    // instead: north 1, east 2, south 4, west 8.
 }
 
 /// Sine and cosine of a quarter turn's part `t` (0..1).
@@ -82,57 +90,58 @@ impl World {
 
     /// Items on the belts in `r`. Those in buried runs are left out.
     pub fn visit_belt_items(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(BeltItem)) {
-        self.visit(s, r, |id, class, i| {
-            if !matches!(class, Class::Belt | Class::Loader) {
-                return;
+        self.visit(s, r, |id, class, i| self.piece_items(s, id, class, i, &mut f));
+    }
+    fn piece_items(&self, s: SurfaceId, id: EntityId, class: Class, i: usize, f: &mut impl FnMut(BeltItem)) {
+        if !matches!(class, Class::Belt | Class::Loader) {
+            return;
+        }
+        let b = &self.belts[s.idx()];
+        let (Some(info), Some(lines), Some(bend)) = (self.ents.info(id), b.tiles.lines(id), b.tiles.shape(id)) else {
+            return;
+        };
+        let splitter = b.tiles.splitter(id).is_some();
+        let exit = class == Class::Belt && self.belt_rows[i].exit;
+        let half_only = splitter || exit || lines[2].is_some() || self.shape_code(id) == shape::ENTRY && class == Class::Belt;
+        let centre = if class == Class::Loader {
+            let t = self.loader_belt_tile(i);
+            Pos::new(t.0 * FX + FX / 2, t.1 * FX + FX / 2)
+        } else {
+            info.pos
+        };
+        let (dx, dy) = info.dir.step();
+        let (rx, ry) = info.dir.rotated(4).step();
+        let half = FX / 2;
+        for (k, &line) in lines.iter().take(if splitter { 8 } else { 2 }).enumerate() {
+            if line.is_none() {
+                continue;
             }
-            let b = &self.belts[s.idx()];
-            let (Some(info), Some(lines), Some(bend)) = (self.ents.info(id), b.tiles.lines(id), b.tiles.shape(id)) else {
-                return;
-            };
-            let splitter = b.tiles.splitter(id).is_some();
-            let exit = class == Class::Belt && self.belt_rows[i].exit;
-            let half_only = splitter || exit || lines[2].is_some() || self.shape_code(id) == shape::ENTRY && class == Class::Belt;
-            let centre = if class == Class::Loader {
-                let t = self.loader_belt_tile(i);
-                Pos::new(t.0 * FX + FX / 2, t.1 * FX + FX / 2)
-            } else {
-                info.pos
-            };
-            let (dx, dy) = info.dir.step();
-            let (rx, ry) = info.dir.rotated(4).step();
-            let half = FX / 2;
-            for (k, &line) in lines.iter().take(if splitter { 8 } else { 2 }).enumerate() {
-                if line.is_none() {
-                    continue;
-                }
-                let at = b.net.locate(line, 0);
-                let len = b.net.line_desc(line).len as i32;
-                let lane = if k % 2 == 0 { -LANE_OFFSET } else { LANE_OFFSET };
-                let side = if !splitter { 0 } else if k & 2 == 0 { -half } else { half };
-                // An item on a joint belongs to the line before it.
-                for it in b.net.items(at.seg, at.pos + (at.pos > 0) as i32, at.pos + len) {
-                    let t = (it.pos - at.pos) as f64 / len as f64;
-                    let (along, right, (da, dr)) = if bend != BeltShape::Straight {
-                        // Around the corner between the way in and the way out.
-                        let m = if bend == BeltShape::FromLeft { 1.0 } else { -1.0 };
-                        let radius = half as f64 + lane as f64 * m;
-                        let (sin, cos) = arc(t);
-                        (half as f64 - radius * cos, m * (radius * sin - half as f64), (sin, m * cos))
-                    } else {
-                        let from = if exit || k >= 4 { 0 } else { -half };
-                        let run = if half_only { half } else { FX };
-                        (from as f64 + t * run as f64, (side + lane) as f64, (1.0, 0.0))
-                    };
-                    let v = it.velocity as f64;
-                    let turn = |a: f64, b: f64| (round(a * dx as f64 + b * rx as f64), round(a * dy as f64 + b * ry as f64));
-                    let (x, y) = turn(along, right);
-                    let (vx, vy) = turn(v * da, v * dr);
-                    let pos = Pos::new(centre.x + x, centre.y + y);
-                    f(BeltItem { pos, payload: it.payload, vx: vx as i8, vy: vy as i8 });
-                }
+            let at = b.net.locate(line, 0);
+            let len = b.net.line_desc(line).len as i32;
+            let lane = if k % 2 == 0 { -LANE_OFFSET } else { LANE_OFFSET };
+            let side = if !splitter { 0 } else if k & 2 == 0 { -half } else { half };
+            // An item on a joint belongs to the line before it.
+            for it in b.net.items(at.seg, at.pos + (at.pos > 0) as i32, at.pos + len) {
+                let t = (it.pos - at.pos) as f64 / len as f64;
+                let (along, right, (da, dr)) = if bend != BeltShape::Straight {
+                    // Around the corner between the way in and the way out.
+                    let m = if bend == BeltShape::FromLeft { 1.0 } else { -1.0 };
+                    let radius = half as f64 + lane as f64 * m;
+                    let (sin, cos) = arc(t);
+                    (half as f64 - radius * cos, m * (radius * sin - half as f64), (sin, m * cos))
+                } else {
+                    let from = if exit || k >= 4 { 0 } else { -half };
+                    let run = if half_only { half } else { FX };
+                    (from as f64 + t * run as f64, (side + lane) as f64, (1.0, 0.0))
+                };
+                let v = it.velocity as f64;
+                let turn = |a: f64, b: f64| (round(a * dx as f64 + b * rx as f64), round(a * dy as f64 + b * ry as f64));
+                let (x, y) = turn(along, right);
+                let (vx, vy) = turn(v * da, v * dr);
+                let pos = Pos::new(centre.x + x, centre.y + y);
+                f(BeltItem { pos, payload: it.payload, vx: vx as i8, vy: vy as i8 });
             }
-        });
+        }
     }
 
     pub fn visit_arms(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(Arm)) {
@@ -149,6 +158,24 @@ impl World {
         self.visit(s, r, |entity, _, _| {
             if let Some(a) = self.anim(entity) {
                 f(a);
+            }
+        });
+    }
+
+    // --- world-fix ---
+    /// Belt items, arms and machines in `r` in one pass over its tiles, in the
+    /// order of the tiles.
+    pub fn visit_all(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(Seen)) {
+        self.visit(s, r, |entity, class, i| match class {
+            Class::Belt | Class::Loader => self.piece_items(s, entity, class, i, &mut |item| f(Seen::Item(item))),
+            Class::Inserter => {
+                let base = self.ents.info(entity).expect("just located").pos;
+                f(Seen::Arm(Arm { entity, base, pose: self.arm_pose(i) }));
+            }
+            _ => {
+                if let Some(a) = self.anim(entity) {
+                    f(Seen::Anim(a));
+                }
             }
         });
     }
@@ -203,6 +230,9 @@ impl World {
         let Some(info) = self.ents.info(id) else { return shape::PLAIN };
         if let Some((Class::Pipe, _)) = self.ents.locate(id) {
             return self.joined_sides(id);
+        }
+        if self.protos.extra.joins.contains_key(&info.proto) {
+            return self.wall_sides(id);
         }
         match self.protos.entities[info.proto.idx()].data {
             EntityData::Belt { kind: 1 | 3, .. } => if self.is_exit(id) { shape::EXIT } else { shape::ENTRY },

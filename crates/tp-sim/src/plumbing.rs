@@ -620,8 +620,29 @@ impl World {
                 self.pipes.runs.data[run + n + b] = self.pipes.net.add_tap(node, id.0).0;
             }
         }
+        // --- rail ---
+        if class == Class::Pump {
+            self.pump_meets_wagons(id);
+        }
         self.hand_out(id, class, row, plan, recipe);
         self.tank_watch(id);
+    }
+
+    // --- rail ---
+    /// An entity's boxes that have a node, with the tile each open connection
+    /// point of theirs looks at.
+    pub(crate) fn open_points(&self, id: EntityId) -> Vec<(NodeId, (i32, i32))> {
+        let Some(info) = self.ents.info(id) else { return vec![] };
+        let mut out = vec![];
+        for (b, plan) in self.protos.plans[info.proto.idx()].iter().enumerate() {
+            let Some(node) = self.pipes.node(id, b) else { continue };
+            for port in plan.ports.iter().filter(|p| p.underground == 0) {
+                let ((x, y), dir) = self.point(info, self.pipes.is_mirrored(id), port);
+                let (dx, dy) = dir.step();
+                out.push((node, (x + dx, y + dy)));
+            }
+        }
+        out
     }
 
     /// Give an entity's row its taps, or its pump or flow.
@@ -727,6 +748,15 @@ impl World {
         n
     }
 
+    /// Take from whatever a box is joined to. For tests.
+    pub(crate) fn drain_box(&mut self, id: EntityId, b: usize, amount: u64) -> u64 {
+        let Some(node) = self.pipes.node(id, b) else { return 0 };
+        let tap = self.pipes.net.add_tap(node, id.0);
+        let got = self.pipes.net.take(tap, amount).amount;
+        self.pipes.net.remove_tap(tap);
+        got
+    }
+
     /// Fill in the whole segment a box is part of.
     pub(crate) fn fill_segment(&mut self, id: EntityId, b: usize, fluid: FluidId, amount: u64, temp: i32) -> bool {
         let Some(node) = (b < self.fluid_boxes(id)).then(|| self.pipes.node(id, b)).flatten() else { return false };
@@ -748,7 +778,7 @@ impl World {
                 let ins = (0..r.fluids_in.len()).map(|k| (r.fluids_in[k].fluid, protos.recipe_box(plan, recipe, false, k)));
                 let outs = (0..r.fluids_out.len()).map(|k| (r.fluids_out[k].fluid, protos.recipe_box(plan, recipe, true, k)));
                 let Some(k) = ins.chain(outs).position(|x| x == (fluid, Some(b))) else { return amount == 0 };
-                let at = self.crafter_fluids(i).0 + k;
+                let at = self.crafter_tanks(i).0 + k;
                 self.fluids.data[at] = amount;
             }
             Class::Drill => {
@@ -804,10 +834,12 @@ impl World {
         }
         let recipe = if class == Class::Crafter { self.crafter_recipe(row) } else { RecipeId::NONE };
         let to = !self.pipes.is_mirrored(id);
+        let around = self.masks_around(info.surface, self.rect(&info));
         Some(self.lift_for(id, &info, to, recipe).map(|held| {
             self.pipes.set_mirrored(id, to);
             self.replumb(id, &held);
             self.changed(id);
+            self.masks_changed(around, id);
         }))
     }
     pub(crate) fn set_mirrored(&mut self, id: EntityId, on: bool) {
@@ -925,6 +957,7 @@ impl World {
             Class::Boiler if !self.pipes.boilers[i].on => {
                 self.pipes.boilers[i].on = true;
                 self.pipes.boilers_on.push(self.pipes.boilers[i].id);
+                self.boiler_peers(i); // world-fix
             }
             Class::Generator if !self.pipes.generators[i].on => {
                 self.pipes.generators[i].on = true;
@@ -972,6 +1005,9 @@ impl World {
     /// What a tank's signals say: its own part of the segment, rounded down, as
     /// the exports show.
     fn tank_level(&mut self, id: EntityId) {
+        if self.wagon_level(id) {
+            return; // --- rail ---
+        }
         if let Some(node) = self.pipes.node(id, 0) {
             let s = self.pipes.net.info(self.pipes.net.segment(node));
             let amount = (self.pipes.net.node_amount(node) / FLUID_ONE).min(i32::MAX as u64) as i32;

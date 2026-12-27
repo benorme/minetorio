@@ -2,6 +2,9 @@ package dev.throughput.world;
 
 import dev.throughput.Throughput;
 import dev.throughput.sim.SimHost;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -21,11 +24,19 @@ public final class SimMenu extends AbstractContainerMenu {
 	public static final int INVENTORY_X = 38;
 	public static final int INVENTORY_Y = 150;
 
-	public final int entity;
+	/** What the screen is of. The class is told at once, so the right screen opens before any detail arrives. */
+	public record Target(int entity, int entityClass) {
+		public static final StreamCodec<ByteBuf, Target> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Target::entity, ByteBufCodecs.VAR_INT,
+				Target::entityClass, Target::new);
+	}
 
-	public SimMenu(int containerId, Inventory inventory, int entity) {
+	public final int entity;
+	public final int entityClass;
+
+	public SimMenu(int containerId, Inventory inventory, Target target) {
 		super(Throughput.MENU, containerId);
-		this.entity = entity;
+		this.entity = target.entity;
+		this.entityClass = target.entityClass;
 		addStandardInventorySlots(inventory, INVENTORY_X, INVENTORY_Y);
 	}
 

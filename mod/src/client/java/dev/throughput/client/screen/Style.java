@@ -15,7 +15,7 @@ public final class Style {
 	private static final int PLATE = 0xFF2A2B2B;
 	private static final int LIT = 0xFF4A4A47;
 	private static final int SHADE = 0xFF1A1B1B;
-	private static final int WELL = 0xFF141515;
+	private static final int WELL = 0xFF343634;
 	private static final int BOLT = 0xFF5C5850;
 
 	private Style() {

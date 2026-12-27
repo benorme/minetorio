@@ -20,8 +20,8 @@ use std::collections::BTreeMap;
 use tp_base::*;
 use tp_power::{MemberId, NetId, PoleId, Power};
 
-/// Every machine is in the class served before surplus consumers.
-const CLASS: tp_power::Class = tp_power::Class::Secondary;
+/// Consumer classes by [`crate::extras::priority`].
+const CLASSES: [tp_power::Class; 3] = [tp_power::Class::Primary, tp_power::Class::Secondary, tp_power::Class::Tertiary];
 
 state_struct! {
     #[derive(Clone, Copy, Debug)]
@@ -46,9 +46,9 @@ state_struct! {
         /// The reverse, by member and by pole.
         owner: Vec<EntityId>,
         pole_owner: Vec<EntityId>,
-        /// Clock of each network, by network id.
-        clocks: Vec<ClockId>,
-        /// By sorted network ids.
+        /// Clocks of each network by consumer class, by network id.
+        clocks: Vec<[ClockId; 3]>,
+        /// By consumer class, then sorted network ids.
         shared: BTreeMap<Vec<u32>, Shared>,
         spare: Vec<ClockId>,
     }
@@ -81,21 +81,23 @@ impl Grid {
         self.member.get(id.idx()).copied().unwrap_or(MemberId::NONE)
     }
 
-    fn clock_of_net(&mut self, n: NetId, clocks: &mut Clocks) -> ClockId {
-        let c = slot(&mut self.clocks, n.idx(), ClockId::NONE);
+    fn clock_of_net(&mut self, n: NetId, class: u8, clocks: &mut Clocks) -> ClockId {
+        let c = &mut slot(&mut self.clocks, n.idx(), [ClockId::NONE; 3])[class as usize];
         if c.is_none() {
             *c = self.spare.pop().unwrap_or_else(|| clocks.add());
         }
         // The id may have belonged to another network before.
-        clocks.set_value(*c, self.net.clock(n, CLASS));
-        clocks.set_step(*c, self.net.satisfaction(n, CLASS));
+        clocks.set_value(*c, self.net.clock(n, CLASSES[class as usize]));
+        clocks.set_step(*c, self.net.satisfaction(n, CLASSES[class as usize]));
         *c
     }
 
-    fn mean(net: &Power, nets: &[u32]) -> (u64, u64) {
+    /// `key` is a class and then networks, as in `shared`.
+    fn mean(net: &Power, key: &[u32]) -> (u64, u64) {
+        let (class, nets) = (CLASSES[key[0] as usize], &key[1..]);
         let k = nets.len() as u128;
         let of = |f: fn(&Power, NetId, tp_power::Class) -> u64| {
-            (nets.iter().map(|&n| f(net, NetId(n), CLASS) as u128).sum::<u128>() / k) as u64
+            (nets.iter().map(|&n| f(net, NetId(n), class) as u128).sum::<u128>() / k) as u64
         };
         (of(Power::clock), of(Power::satisfaction))
     }
@@ -113,14 +115,15 @@ impl Grid {
     }
 
     /// The clock a consumer belongs on now.
-    fn clock_for(&mut self, m: MemberId, clocks: &mut Clocks) -> ClockId {
+    fn clock_for(&mut self, m: MemberId, class: u8, clocks: &mut Clocks) -> ClockId {
         let nets = self.net.networks_of(m);
         match nets.len() {
             0 => ClockId::FROZEN,
-            1 => self.clock_of_net(nets[0], clocks),
+            1 => self.clock_of_net(nets[0], class, clocks),
             _ => {
                 let mut key: Vec<u32> = nets.iter().map(|n| n.0).collect();
                 key.sort_unstable();
+                key.insert(0, class as u32);
                 let (value, step) = Grid::mean(&self.net, &key);
                 let spare = &mut self.spare;
                 let s = self.shared.entry(key).or_insert_with(|| Shared {
@@ -140,8 +143,9 @@ impl Grid {
     pub(crate) fn tick(&mut self, suns: &[f64], clocks: &mut Clocks) {
         self.net.tick(suns);
         for n in self.net.networks() {
-            if let Some(&c) = self.clocks.get(n.idx()).filter(|c| c.is_some()) {
-                clocks.set_step(c, self.net.satisfaction(n, CLASS));
+            let Some(all) = self.clocks.get(n.idx()) else { continue };
+            for (&c, class) in all.iter().zip(CLASSES).filter(|c| c.0.is_some()) {
+                clocks.set_step(c, self.net.satisfaction(n, class));
             }
         }
         for (key, s) in &self.shared {
@@ -171,6 +175,7 @@ impl World {
         self.suns.clear();
         self.suns.extend(self.surfaces.iter().map(|s| s.day.sun(self.now) as f64 / one));
         self.grid.tick(&self.suns, &mut self.clocks);
+        self.watch_clocks(); // world-fix
     }
 
     fn pole_reach(&self, id: EntityId) -> (i32, i32) {
@@ -195,6 +200,7 @@ impl World {
             Pump { source, .. } => source.kind == source::ELECTRIC,
             Inserter { source, .. } | Drill { source, .. } | Lab { source, .. } | Device { source, .. } => source.kind == source::ELECTRIC,
             Roboport { r } => r.source.kind == source::ELECTRIC, // robots
+            Beacon { source, .. } => source.kind == source::ELECTRIC, // world-fix
             _ => false,
         }
     }
@@ -215,7 +221,7 @@ impl World {
                 if self.surfaces[info.surface.idx()].free_power {
                     return self.set_clock(id, ClockId::WORLD);
                 }
-                net.add_consumer(CLASS)
+                net.add_consumer(CLASSES[protos.priority_of(info.proto) as usize])
             }
             // Better panels and accumulators give and hold more.
             EntityData::Solar { output } => {
@@ -262,6 +268,7 @@ impl World {
             Some((Class::Device, i)) => self.device_draw(i),
             Some((Class::Pump, i)) => self.pump_draw(i),
             Some((Class::Roboport, i)) => self.roboport_draw(i), // robots
+            Some((Class::Beacon, i)) => self.beacon_draw(i), // world-fix
             _ => 0,
         }
     }
@@ -302,7 +309,8 @@ impl World {
             // Says nothing about the members listed before it.
             return true;
         }
-        let new = self.grid.clock_for(m, &mut self.clocks);
+        let class = self.ents.info(id).map_or(crate::extras::priority::SECONDARY, |i| self.protos.priority_of(i.proto));
+        let new = self.grid.clock_for(m, class, &mut self.clocks);
         // Also undoes the extra user if it already was on this shared clock.
         self.grid.unshare(old);
         if new == old {
@@ -459,6 +467,20 @@ impl World {
         let info = self.ents.info(id)?;
         let is = matches!(self.protos.entities[info.proto.idx()].data, EntityData::Accumulator { .. });
         is.then(|| self.grid.net.charge(self.grid.member_of(id)))
+    }
+    // --- world-fix ---
+    /// What a generator or solar panel gave in the last tick, micro-joules.
+    pub fn produced(&self, id: EntityId) -> Option<u64> {
+        let (info, m) = (self.ents.info(id)?, self.grid.member_of(id));
+        match self.protos.entities[info.proto.idx()].data {
+            // One that uses fluid or fuel remembers it; its offer has moved on.
+            EntityData::Generator { .. } => match self.generator_view(id) {
+                Some(v) => Some(v.given),
+                None => Some(if m.is_some() { self.grid.net.produced(m) } else { 0 }),
+            },
+            EntityData::Solar { .. } => Some(if m.is_some() { self.grid.net.solar_output(m) } else { 0 }),
+            _ => None,
+        }
     }
     /// Poles wired to a pole.
     pub fn wires(&self, id: EntityId) -> impl Iterator<Item = EntityId> + '_ {

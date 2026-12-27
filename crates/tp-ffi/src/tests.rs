@@ -226,6 +226,8 @@ fn names_match_the_sim() {
         (REJECT_UNSUPPORTED, Reject::NotSupported),
         (REJECT_BAD_RECIPE, Reject::BadRecipe),
         (REJECT_FLUID_MIX, Reject::FluidMix),
+        (REJECT_WRONG_FORCE, Reject::WrongForce),
+        (REJECT_LOCKED, Reject::Locked),
     ];
     assert!(rejects.iter().all(|(a, b)| *a == *b as u8));
     let classes = [
@@ -243,9 +245,14 @@ fn names_match_the_sim() {
         (CLASS_PIPE, Class::Pipe),
         (CLASS_PUMP, Class::Pump),
         (CLASS_BOILER, Class::Boiler),
+        (CLASS_BEACON, Class::Beacon),
         (CLASS_GENERATOR, Class::Generator),
         (CLASS_REACTOR, Class::Reactor),
         (CLASS_ROBOPORT, Class::Roboport),
+        (CLASS_TRACK, Class::Track),
+        (CLASS_RAIL_SIGNAL, Class::RailSignal),
+        (CLASS_TRAIN_STOP, Class::TrainStop),
+        (CLASS_STOCK, Class::Stock),
     ];
     assert_eq!(classes.len(), Class::COUNT);
     assert!(classes.iter().all(|(a, b)| *a == *b as u8));
@@ -326,7 +333,7 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         },
         Event::EntityRemoved { entity: e, surface: s, pos, proto: EntityProtoId(0x090A), dir: Dir::W, quality: QualityId(2) },
         Event::EntityChanged { entity: e, old_dir: Dir::S },
-        Event::GiveItems { player: PlayerId(0x1314), stack },
+        Event::GiveItems { player: PlayerId(0x1314), seq: 0x15161718, stack },
         Event::ActionRejected { player: PlayerId(0x1314), seq: 0x15161718, reason: REJECT_BLOCKED },
         Event::ItemSpilled { surface: s, pos, stack },
         Event::ResearchFinished { force: ForceId(1), tech: 0x1D1E, level: 0x1F202122 },
@@ -340,6 +347,7 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
 fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
     use tp_circuit::{Cmp, Condition, Op, Operand, Params, Sel, SignalId};
     use tp_sim::control::{Control, DeviceSettings, PanelMessage};
+    use tp_sim::rail_sched::{TrainInterrupt, TrainRecord, TrainSchedule, WaitCond, WaitFor};
     use tp_sim::{RequestFilter, RequestRules, RequestSection};
     let (e, o) = (EntityId(0x01020304), EntityId(0x05060708));
     let sig = |n: u32| SignalId(0x0A0B_0C00 + n);
@@ -355,6 +363,20 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
     let filters = vec![RequestFilter { item: ItemId(0x2324), quality: QualityId(1), min: 0x2526, max: u32::MAX }];
     let sections = vec![RequestSection { active: true, multiplier: 0x18000, group: "ammo".into(), filters }];
     let rules = RequestRules { from_buffers: true, exact: false, trash_unrequested: true };
+    let wait = vec![
+        WaitFor::and(WaitCond::Items { item: ItemId(0x2324), quality: QualityId(1), cmp: 3, count: 500 }),
+        WaitFor::or(WaitCond::Inactivity { ticks: 0x2526 }),
+    ];
+    let refuel = TrainRecord { station: String::new(), rail: o, wait: vec![], temporary: true, by_interrupt: true };
+    let schedule = TrainSchedule {
+        records: vec![TrainRecord::stop("yard", wait)],
+        interrupts: vec![TrainInterrupt {
+            name: "dry".into(),
+            when: vec![WaitFor::and(WaitCond::Circuit { when })],
+            targets: vec![refuel],
+            inside_interrupt: true,
+        }],
+    };
     let (surface, proto, pos) = (SurfaceId(0x0506), EntityProtoId(0x090A), Pos::new(-70_000, 80_000));
     let actions = vec![
         (AC_WIRE_SIGNAL, ActionKind::WireSignal { a: (e, 0), b: (o, 1), green: true, on: false }),
@@ -370,6 +392,12 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_PLACE_GHOST, ActionKind::PlaceGhost { surface, proto, pos, dir: Dir::W, quality: QualityId(2), force: ForceId(1) }),
         (AC_CANCEL_GHOST, ActionKind::CancelGhost { ghost: 0x25262728 }),
         (AC_MARK_DECONSTRUCT, ActionKind::MarkDeconstruct { entity: e, on: true }),
+        (AC_SET_STOP, ActionKind::SetStop { entity: e, name: "yard".into(), limit: 3, priority: 60, enabled: true }),
+        (AC_SET_SCHEDULE, ActionKind::SetSchedule { entity: e, schedule, current: 1 }),
+        (AC_SET_TRAIN_MANUAL, ActionKind::SetTrainManual { entity: e, manual: true }),
+        (AC_SEND_TRAIN, ActionKind::SendTrain { entity: e, record: 2 }),
+        (AC_PART_TRAIN, ActionKind::PartTrain { entity: e }),
+        (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
     ];
     let stack = |item, count| ItemStack { item: ItemId(item), quality: QualityId(3), count };
     let events = vec![
@@ -378,6 +406,10 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (EV_GHOST_REMOVED, Event::GhostRemoved { ghost: 0x25262728, built: o }),
         (EV_DECONSTRUCT_MARKED, Event::DeconstructMarked { entity: e, on: true }),
         (EV_ROBOT_LOST, Event::RobotLost { robot: stack(0x292A, 1), cargo: stack(0x2B2C, 0x2D2E) }),
+        (EV_SIGNAL_CHANGED, Event::SignalChanged { entity: e, state: 3 }),
+        (EV_TRAIN_ARRIVED, Event::TrainArrived { train: e, stop: o }),
+        (EV_TRAIN_DEPARTED, Event::TrainDeparted { train: e, stop: EntityId::NONE }),
+        (EV_TRAINS_MET, Event::TrainsMet { a: e, b: o }),
     ];
     (actions, events)
 }

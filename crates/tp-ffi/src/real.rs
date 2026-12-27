@@ -94,7 +94,8 @@ fn ground(class: u8) -> u8 {
         3 => GROUND_SAND,
         4 => GROUND_PATH,
         5 | 7 => GROUND_PAVED,
-        6 => GROUND_WATER,
+        // Lava, 8, has no class of its own on this side yet.
+        6 | 8 => GROUND_WATER,
         _ => GROUND_SOIL,
     }
 }
@@ -252,6 +253,11 @@ impl Core for Real {
                     w.i32(x);
                     w.i32(z);
                 })
+            }
+            // --- world-fix ---
+            TABLE_FORCES => {
+                let own = self.world.default_force();
+                table(self.world.forces().map(|(id, name)| (name, id)), |w, _, id| w.u8((id == own) as u8))
             }
             TABLE_RESOURCES => table(rows(&p.resources), |w, _, r| {
                 w.u16(r.products.first().map_or(u16::MAX, |p| p.item.0));

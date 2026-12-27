@@ -12,6 +12,7 @@ use crate::action::{InvRole, Reject};
 use crate::entity::{Class, EntityInfo};
 use crate::force::Force;
 use crate::inventory::Slot;
+use crate::job::ClockId;
 use crate::proto::*;
 use crate::surface::{Day, Surface};
 use crate::world::World;
@@ -56,6 +57,7 @@ pub struct WorldBuilder {
     pub(crate) w: World,
     /// Robots, for `finish_robots`.
     pub(crate) robots: crate::robot_build::Pending,
+    pub(crate) trains: Vec<crate::rail_build::Restore>, // --- rail ---
     auto_wires: bool,
     lens: Vec<(EntityId, u8, u16)>,
     links: Vec<((EntityId, u8), Option<(EntityId, u8, u16)>)>,
@@ -80,6 +82,7 @@ impl WorldBuilder {
         WorldBuilder {
             w: World::new(protos, seed),
             robots: Default::default(),
+            trains: vec![],
             auto_wires: false,
             lens: vec![],
             links: vec![],
@@ -99,7 +102,7 @@ impl WorldBuilder {
     pub fn protos(&self) -> &Arc<Prototypes> {
         self.w.protos()
     }
-    fn count(&mut self, ok: bool) {
+    pub(crate) fn count(&mut self, ok: bool) {
         self.ignored += !ok as u32;
     }
 
@@ -161,6 +164,17 @@ impl WorldBuilder {
             return Err(Reject::Blocked);
         }
         Ok(self.w.place(info, class, p.solid, self.auto_wires))
+    }
+
+    /// What was placed under an id.
+    pub fn info(&self, id: EntityId) -> Option<&EntityInfo> {
+        self.w.ents.info(id)
+    }
+    /// The machine has no power although its surface has it for free.
+    pub fn without_power(&mut self, id: EntityId) {
+        if self.w.grid.member_of(id).is_none() {
+            self.w.set_clock(id, ClockId::FROZEN);
+        }
     }
 
     /// Fill a slot. Machines need their recipe first. False if there is no such
@@ -405,6 +419,7 @@ impl WorldBuilder {
             let ok = self.w.reactor_restore(id, st.item, st.quality, left);
             self.count(ok);
         }
+        self.finish_rails(); // --- rail ---
         for (id, held, hand) in std::mem::take(&mut self.arms) {
             if let Some(i) = self.w.inserter_row(id) {
                 self.w.inserter_restore(i, held, hand);
@@ -424,6 +439,7 @@ impl WorldBuilder {
         }
         self.finish_running();
         self.finish_robots();
+        self.w.beacons_settle(); // world-fix
         // Every machine is on the wake queue since it was placed, so the first
         // tick puts each to work or to sleep.
         (self.w, self.ignored)
@@ -434,14 +450,14 @@ impl WorldBuilder {
 
 /// What an importer checks a built world with.
 impl World {
-    /// The entities under an arm's pickup and drop points, `NONE` for bare
-    /// ground.
+    /// The entities under an arm's pickup and drop points, berthed carriages
+    /// included; `NONE` for bare ground.
     pub fn arm_targets(&self, id: EntityId) -> Option<[EntityId; 2]> {
         let i = self.inserter_row(id)?;
-        let s = &self.surfaces[self.ents.info(id)?.surface.idx()];
+        let s = self.ents.info(id)?.surface;
         Some(self.inserter_points(i).map(|p| {
             let (x, y) = p.tile();
-            s.at(x, y)
+            self.store_at(s, x, y)
         }))
     }
     /// Items that lost their place on a belt, among the undrained events.
@@ -461,12 +477,16 @@ impl World {
             let i = self.pipes.net.info(s);
             add(i.fluid, i.amount);
         }
-        for i in 0..self.crafters.hot.len() {
-            let (from, _) = self.crafter_fluids(i);
-            if let Some(r) = self.protos.recipes.get(self.crafter_recipe(i).idx()) {
-                let kinds = r.fluids_in.iter().map(|f| f.fluid).chain(r.fluids_out.iter().map(|f| f.fluid));
-                kinds.enumerate().for_each(|(k, f)| add(f, self.fluids.data[from + k]));
+        for h in &self.crafters.hot {
+            let recipe = self.crafter_view(h.id).and_then(|v| self.protos.recipes.get(v.recipe.idx()));
+            if let (Some(r), Some((ins, outs))) = (recipe, self.crafter_fluids(h.id)) {
+                r.fluids_in.iter().zip(ins).for_each(|(f, n)| add(f.fluid, *n));
+                r.fluids_out.iter().zip(outs).for_each(|(f, n)| add(f.fluid, *n));
             }
+        }
+        // A wagon at a pump is part of the pipes.
+        for c in self.rails.stock.iter().filter(|c| c.node.is_none()) {
+            add(c.fluid, c.amount);
         }
         for (id, tank) in self.drills.hot.iter().map(|h| h.id).zip(self.drills.cold.iter().map(|c| c.tank)) {
             // One that has not begun stands on what it will mine.

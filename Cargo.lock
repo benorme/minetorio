@@ -112,7 +112,9 @@ dependencies = [
  "tp-base",
  "tp-belt",
  "tp-import",
+ "tp-logi",
  "tp-power",
+ "tp-rail",
  "tp-sim",
 ]
 
@@ -149,6 +151,7 @@ dependencies = [
  "tp-base",
  "tp-belt",
  "tp-circuit",
+ "tp-rail",
  "tp-sim",
 ]
 
@@ -183,6 +186,7 @@ dependencies = [
  "tp-fluid",
  "tp-logi",
  "tp-power",
+ "tp-rail",
 ]
 
 [[package]]

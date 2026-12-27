@@ -53,6 +53,11 @@ impl WorldBuilder {
     pub fn docked_robots(&mut self, roboport: EntityId, robots: ItemStack, energy: Option<u64>) {
         self.robots.docked.push((roboport, robots, energy.unwrap_or(u64::MAX)));
     }
+    /// Energy in a roboport's own store, micro-joules.
+    pub fn roboport_energy(&mut self, roboport: EntityId, uj: u64) {
+        let ok = self.w.store_set(roboport, uj);
+        self.ignored += !ok as u32;
+    }
     pub fn robot(&mut self, r: RobotSetup) {
         self.robots.flying.push(r);
     }

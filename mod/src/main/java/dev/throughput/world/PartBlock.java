@@ -37,7 +37,7 @@ public final class PartBlock extends Block {
 
 	public PartBlock(Properties properties) {
 		super(properties);
-		registerDefaultState(this.stateDefinition.any().setValue(FILL, 4).setValue(LOOK, Look.IRON));
+		registerDefaultState(this.stateDefinition.any().setValue(FILL, 4).setValue(LOOK, Look.plain()));
 	}
 
 	@Override
@@ -55,22 +55,22 @@ public final class PartBlock extends Block {
 			Protos.EntityProto p = e == null ? null : host.protos().entity(e.proto());
 
 			if (p != null && host.mayTouch(server, e.id())) {
-				server.openMenu(new Opener(e.id(), Names.of(p.name())));
+				server.openMenu(new Opener(new SimMenu.Target(e.id(), p.entityClass()), Names.of(Names.Kind.ENTITY, p.name())));
 			}
 		}
 
 		return surface < 0 ? InteractionResult.PASS : InteractionResult.SUCCESS;
 	}
 
-	private record Opener(int entity, Component getDisplayName) implements ExtendedMenuProvider<Integer> {
+	private record Opener(SimMenu.Target target, Component getDisplayName) implements ExtendedMenuProvider<SimMenu.Target> {
 		@Override
-		public Integer getScreenOpeningData(ServerPlayer player) {
-			return this.entity;
+		public SimMenu.Target getScreenOpeningData(ServerPlayer player) {
+			return this.target;
 		}
 
 		@Override
 		public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
-			return new SimMenu(containerId, inventory, this.entity);
+			return new SimMenu(containerId, inventory, this.target);
 		}
 	}
 

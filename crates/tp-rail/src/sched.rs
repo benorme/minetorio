@@ -53,6 +53,49 @@ impl Rail {
         Ok(())
     }
 
+    /// Puts a train at rest at `stop`, whose head must be there, as if it had
+    /// arrived `waited` ticks ago and been left alone for `idle`. For
+    /// restoring; give it its schedule first.
+    pub fn dock(&mut self, train: TrainId, stop: StopId, waited: Tick, idle: Tick) -> Result<(), RailError> {
+        self.train_ref(train)?;
+        let at = self.stop_ref(stop)?.at;
+        let t = train.0;
+        if at.piece.is_none() || self.motion[t as usize].v > 0 {
+            return Err(RailError::Invalid);
+        }
+        self.stop_waiting(t);
+        self.unwatch(t);
+        self.disarm(t);
+        self.take_goal(t, Goal { at, stop: stop.0 });
+        let tr = &mut self.trains[t as usize];
+        tr.standing = true;
+        tr.need_route = false;
+        tr.since = self.now.saturating_sub(waited);
+        tr.activity = self.now.saturating_sub(idle);
+        if !tr.manual {
+            self.motion[t as usize].state = TrainState::WaitStop;
+            self.enqueue(t);
+        }
+        Ok(())
+    }
+
+    /// Books a place at a stop for a train that will look for a way to it, so
+    /// that others do not take it first. For restoring.
+    pub fn book(&mut self, train: TrainId, stop: StopId) -> Result<(), RailError> {
+        self.train_ref(train)?;
+        let at = self.stop_ref(stop)?.at;
+        self.take_goal(train.0, Goal { at, stop: stop.0 });
+        Ok(())
+    }
+
+    /// Lets a train at rest set off at this speed when it next departs without
+    /// turning round. For restoring moving trains.
+    pub fn set_launch_speed(&mut self, train: TrainId, speed: u32) -> Result<(), RailError> {
+        self.train_ref(train)?;
+        self.trains[train.idx()].launch = speed.min(MAX_SPEED);
+        Ok(())
+    }
+
     fn new_orders(&mut self, t: u32, stay: bool) {
         let tr = &mut self.trains[t as usize];
         tr.fired = false;
@@ -465,8 +508,19 @@ impl Rail {
             self.set_limit(t);
         } else {
             self.reset_auth(t);
+            self.launch(t, f.reverse);
         }
         self.activate(t);
+    }
+
+    /// Resumes a saved speed as far as the way ahead is free.
+    fn launch(&mut self, t: u32, turned: bool) {
+        let v = core::mem::take(&mut self.trains[t as usize].launch);
+        if v > 0 && !turned {
+            self.motion[t as usize].v = v;
+            self.reclaim(t);
+            self.motion[t as usize].v = self.speed_within_limit(t);
+        }
     }
 
     /// Makes the tail of a train at rest its head.

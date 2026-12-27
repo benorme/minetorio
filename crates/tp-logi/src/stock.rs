@@ -397,6 +397,9 @@ impl Logi {
         if v.row != NIL {
             let count = if joined { [avail, need] } else { [0; 2] };
             let row = &mut self.rows[v.row as usize];
+            if count[0] != v.counted[0] && !self.news.contains(&row.net) {
+                self.news.push(row.net);
+            }
             row.supply = row.supply + count[0] as u64 - v.counted[0] as u64;
             row.demand = row.demand + count[1] as u64 - v.counted[1] as u64;
             self.slots[s as usize].counted = count;

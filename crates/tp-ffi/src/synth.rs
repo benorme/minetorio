@@ -166,6 +166,8 @@ pub struct World {
     /// Fail on purpose in this tick, to test what happens then. Not saved.
     panic_at: Option<u64>,
     actions: BTreeMap<(Tick, PlayerId, u32), ActionKind>,
+    /// Sequence number of the action being applied.
+    acting: u32,
     events: Vec<Event>,
     /// Chunk range is `-extent..extent` on both axes.
     extent: i32,
@@ -198,6 +200,7 @@ impl World {
             stress,
             panic_at: None,
             actions: BTreeMap::new(),
+            acting: 0,
             events: Vec::new(),
             extent: 2,
         };
@@ -289,12 +292,12 @@ impl World {
                 live(self, entity)?;
                 let (_, stack) = ITEMS.get(item.idx()).ok_or(Reject::BadPrototype)?;
                 let stack = ItemStack { item, quality: QualityId(0), count: count.min(*stack) };
-                self.events.push(Event::GiveItems { player, stack });
+                self.events.push(Event::GiveItems { player, seq: self.acting, stack });
             }
             // There are no inventories, so all of it comes back.
             ActionKind::PutStack { entity, stack, .. } => {
                 live(self, entity)?;
-                self.events.push(Event::GiveItems { player, stack });
+                self.events.push(Event::GiveItems { player, seq: self.acting, stack });
             }
             _ => return Err(Reject::NotSupported),
         }
@@ -401,6 +404,7 @@ impl Core for World {
             let (tick, player, seq) = *e.key();
             if tick > self.tick { break; }
             let kind = e.remove();
+            self.acting = seq;
             if let Err(why) = self.apply(player, kind) {
                 self.events.push(Event::ActionRejected { player, seq, reason: why as u8 });
             }

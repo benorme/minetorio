@@ -23,6 +23,9 @@ pub mod role {
 }
 pub type InvRole = u8;
 
+/// `Event::GiveItems::seq` of items no action asked for.
+pub const NO_SEQ: u32 = u32::MAX;
+
 /// Slot value meaning "any slot".
 pub const ANY_SLOT: u16 = u16::MAX;
 
@@ -96,6 +99,16 @@ state_enum! {
         64 => CancelGhost { ghost: u32 },
         /// Have robots take an entity and its contents to storage, or not.
         65 => MarkDeconstruct { entity: EntityId, on: bool },
+        // --- rail --- (a train is named by any of its carriages)
+        /// `limit` of `u32::MAX` for none.
+        70 => SetStop { entity: EntityId, name: String, limit: u32, priority: u8, enabled: bool },
+        71 => SetSchedule { entity: EntityId, schedule: crate::rail_sched::TrainSchedule, current: u32 },
+        72 => SetTrainManual { entity: EntityId, manual: bool },
+        /// Leave for a record now.
+        73 => SendTrain { entity: EntityId, record: u32 },
+        /// Uncouple behind a carriage, and couple with what touches the ends.
+        74 => PartTrain { entity: EntityId },
+        75 => JoinTrain { entity: EntityId },
     }
 }
 
@@ -131,6 +144,11 @@ pub enum Reject {
     // --- fluids ---
     /// It would join pipes that hold or are meant for different fluids.
     FluidMix = 50,
+    // --- world-fix ---
+    /// It is for a force the player is not in.
+    WrongForce = 80,
+    /// The recipe has not been researched.
+    Locked = 81,
 }
 
 state_enum! {
@@ -150,7 +168,8 @@ state_enum! {
         /// direction before; it equals the current one unless it was rotated.
         4 => EntityChanged { entity: EntityId, old_dir: Dir },
         /// Items leaving the sim for a player's own inventory.
-        5 => GiveItems { player: PlayerId, stack: ItemStack },
+        /// `seq` is that of the action they answer, or `NO_SEQ` if none does.
+        5 => GiveItems { player: PlayerId, seq: u32, stack: ItemStack },
         /// The host returns whatever it took for this action.
         6 => ActionRejected { player: PlayerId, seq: u32, reason: u8 },
         /// An item lost its place on a belt that was changed.
@@ -172,6 +191,14 @@ state_enum! {
         62 => DeconstructMarked { entity: EntityId, on: bool },
         /// A robot crashed with its cargo.
         63 => RobotLost { robot: ItemStack, cargo: ItemStack },
+        // --- rail --- (a train is named by its first carriage)
+        /// `state` is a `tp_rail::SignalState`.
+        70 => SignalChanged { entity: EntityId, state: u8 },
+        /// `stop` is `NONE` where it went to a piece of track.
+        71 => TrainArrived { train: EntityId, stop: EntityId },
+        72 => TrainDeparted { train: EntityId, stop: EntityId },
+        /// Two trains started to overlap.
+        73 => TrainsMet { a: EntityId, b: EntityId },
     }
 }
 
