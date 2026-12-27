@@ -385,7 +385,7 @@ impl Reference {
             origin: pos,
             strike: 0,
         });
-        let id = self.add_body(Kind::Creature, self.d.creatures[spec].body.idx(), force, pos, 0, c);
+        let id = self.add_body(Kind::Creature, self.d.creatures[spec].body.idx(), force, pos, spec as u32, c);
         self.creatures[c].body = id;
         id
     }
