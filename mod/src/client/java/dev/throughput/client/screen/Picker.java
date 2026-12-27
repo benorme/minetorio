@@ -5,6 +5,7 @@ import dev.throughput.nat.Circuit;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -49,6 +50,7 @@ final class Picker {
 	private @Nullable Consumer<String> free;
 	/** Names in rows instead of pictures. */
 	private boolean list;
+	private @Nullable Entry none;
 	private List<Entry> shown = List.of();
 	private Runnable close = () -> {
 	};
@@ -66,7 +68,8 @@ final class Picker {
 	}
 
 	private Picker withNone(String name, Runnable none) {
-		this.entries.addFirst(new Entry(this.list ? null : (g, f, x, y) -> g.text(f, "x", x + 6, y + 4, Style.RED, false), name, "", q -> none.run()));
+		this.none = new Entry((g, f, x, y) -> g.text(f, "x", x + 6, y + 4, Style.RED, false), name, "", q -> none.run());
+		this.entries.addFirst(this.none);
 		return this;
 	}
 
@@ -196,6 +199,11 @@ final class Picker {
 		// A search looks everywhere, whatever group is open.
 		this.shown = new ArrayList<>(this.entries.stream().filter(e -> words.isEmpty() ? e.group.isEmpty() || this.group.isEmpty() || e.group.equals(this.group)
 				: words.stream().allMatch(e.name.toLowerCase(Locale.ROOT)::contains)).toList());
+
+		if (!words.isEmpty()) {
+			// What begins like that comes first, and "none" last.
+			this.shown.sort(Comparator.comparingInt(e -> e == this.none ? 3 : e.name.equalsIgnoreCase(wanted) ? 0 : e.name.toLowerCase(Locale.ROOT).startsWith(wanted) ? 1 : 2));
+		}
 
 		if (this.free != null && !wanted.isEmpty() && this.shown.stream().noneMatch(e -> e.name.equals(ui.typed(SEARCH).strip()))) {
 			String text = ui.typed(SEARCH).strip();

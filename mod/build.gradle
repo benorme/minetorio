@@ -120,6 +120,15 @@ if (project.hasProperty('review')) {
 	}
 }
 
+// `-Pscreens=<bundle or .tps>` opens and edits the screens of things in a real factory.
+if (project.hasProperty('screens')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.screens=${project.property('screens')}"
+		vmArg '-Dthroughput.test.only=ScreensClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pfactory=<bundle or .tps>` tours a real factory and measures drawing it.
 if (project.hasProperty('factory')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {

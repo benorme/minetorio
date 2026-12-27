@@ -42,6 +42,10 @@ final class Ui {
 
 	/** {@code name} is what tests find it by. */
 	private record Widget(int x, int y, int w, int h, String name, Paint paint, @Nullable Press press, List<Component> tip) {
+		String title() {
+			return this.tip.isEmpty() ? "" : this.tip.getFirst().getString();
+		}
+
 		boolean over(double px, double py) {
 			return px >= this.x && px < this.x + this.w && py >= this.y && py < this.y + this.h;
 		}
@@ -226,7 +230,13 @@ final class Ui {
 
 			if (count != null) {
 				g.nextStratum();
-				g.text(this.font, count, px + 18 - this.font.width(count), py + 10, 0xFFFFFFFF, true);
+				// Long ones shrink rather than run into the next slot.
+				float size = Math.min(1, 17f / this.font.width(count));
+				g.pose().pushMatrix();
+				g.pose().translate(px + 18 - this.font.width(count) * size, py + 18 - 8 * size);
+				g.pose().scale(size, size);
+				g.text(this.font, count, 0, 0, 0xFFFFFFFF, true);
+				g.pose().popMatrix();
 			}
 
 			if (hot && press != null) {
@@ -476,14 +486,11 @@ final class Ui {
 		return this.typing != null;
 	}
 
-	/** For tests: the middle of the widget whose name starts like this, relative to the panel. */
+	/** For tests: the middle of the widget whose name or tooltip is this, or else starts like it, relative to the panel. */
 	double @Nullable [] centre(String name) {
-		for (Widget w : (this.picker == null ? this.base : this.top).reversed()) {
-			if (w.press != null && !name.isEmpty() && w.name.startsWith(name)) {
-				return new double[] {w.x + w.w / 2.0, w.y + w.h / 2.0};
-			}
-		}
-
-		return null;
+		List<Widget> all = (this.picker == null ? this.base : this.top).reversed().stream().filter(w -> w.press != null && !name.isEmpty()).toList();
+		return all.stream().filter(w -> w.name.equals(name) || w.title().equals(name)).findFirst()
+				.or(() -> all.stream().filter(w -> w.name.startsWith(name) || w.title().startsWith(name)).findFirst())
+				.map(w -> new double[] {w.x + w.w / 2.0, w.y + w.h / 2.0}).orElse(null);
 	}
 }
