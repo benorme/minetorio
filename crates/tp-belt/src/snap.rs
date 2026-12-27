@@ -5,7 +5,7 @@
 //! segment ids, survive a round trip. All lanes wake up after loading; going
 //! back to sleep has no visible effect.
 
-use crate::access::{Waiter, W_MOVED};
+use crate::access::{Waiter, W_GAP};
 use crate::net::*;
 use crate::topo::{Line, Splitter, L_FROM_SPLIT, L_HOLD, L_LIVE, L_WATCHED, T_LINE, T_NONE, T_SPLIT};
 use crate::watch::Watch;
@@ -270,7 +270,7 @@ impl Snapshot for BeltNet {
                 next: r.u32()?, token: r.u32()?, seg: r.u32()?, lo: r.u16()?, hi: r.u16()?, kind: r.u8()?, check: r.u64()?,
             });
         }
-        ensure(net.waiters.iter().all(|w| w.kind <= W_MOVED), "waiter kind")?;
+        ensure(net.waiters.iter().all(|w| w.kind <= W_GAP), "waiter kind")?;
         net.free_waiters = read_ids(r)?;
         net.dirty = read_ids(r)?;
         net.carry = read_ids(r)?;

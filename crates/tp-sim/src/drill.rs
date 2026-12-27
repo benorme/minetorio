@@ -33,6 +33,11 @@ pub enum DrillState {
 use DrillState::*;
 
 const DST_LANE: u8 = 1;
+/// Something it mined is still in it. It tries to hand that over the tick after,
+/// and stands still from then on until it can.
+const HOLDS: u8 = 4;
+/// Stopped in mid-cycle. The job then counts from zero, not from its clock.
+const PAUSED: u8 = 8;
 const NOTHING: u32 = u32::MAX;
 
 state_struct! {
@@ -46,8 +51,9 @@ state_struct! {
         pub(crate) output: InvId,
         /// An entity or a line.
         dst: u32,
-        /// Productivity progress, basis points.
-        bar: u32,
+        /// Productivity progress when the present cycle started, basis points;
+        /// below zero by the bonus cycles that came during it.
+        bar: i32,
         /// Productivity effect, basis points.
         bonus: u16,
         dst_at: u16,
@@ -60,6 +66,8 @@ state_struct! {
         kind: ResourceId,
         /// Hundredths of an ore owed to the tiles.
         owed: u8,
+        /// Cycles until it moves on to another tile.
+        stay: u8,
     }
 }
 const _: () = assert!(size_of::<Hot>() == 64);
@@ -95,6 +103,12 @@ pub struct DrillView {
     pub bonus_progress: u32,
     pub clock: ClockId,
     pub draw: u64,
+}
+
+/// The job up to whatever comes next: the end of the cycle or a bonus cycle.
+fn drill_due(h: &Hot) -> Job {
+    let bonus = h.job.crossing(h.bar, h.bonus as u32, BP as u32).unwrap_or(u64::MAX);
+    Job { end: h.job.end.min(bonus), ..h.job }
 }
 
 impl World {
@@ -137,6 +151,7 @@ impl World {
             waits: 0,
             kind: ResourceId::NONE,
             owed: 0,
+            stay: 0,
         });
         self.drills.cold.push(cold);
         self.drill_refresh(self.drills.hot.len() - 1);
@@ -175,13 +190,15 @@ impl World {
         let c = &mut self.drills.cold[i];
         (c.draw_idle, c.draw_working) = if electric { (source.drain, source.drain + working) } else { (0, 0) };
         c.usage = working;
-        self.drills.hot[i].bonus = bonus.clamp(0, u16::MAX as i32) as u16;
-        if second != h.second {
-            self.drills.hot[i].second = second;
-            if h.state == Mining as u8 {
+        let bonus = bonus.clamp(0, u16::MAX as i32) as u16;
+        if second != h.second || bonus != h.bonus {
+            let clock = self.drill_clock(&h);
+            let hot = &mut self.drills.hot[i];
+            (hot.second, hot.bonus) = (second, bonus);
+            if h.state == Mining as u8 || h.flags & PAUSED != 0 {
+                hot.bar = h.job.bar(clock, h.bar, h.bonus as u32) - h.job.bar(clock, 0, bonus as u32);
                 let len = (h.job.length() as u128 * second as u128 / h.second as u128).max(1) as u64;
-                let job = &mut self.drills.hot[i].job;
-                job.rescale(self.clocks.value(job.clock), len);
+                hot.job.rescale(clock, len);
                 self.drill_restart_timer(i);
             }
         }
@@ -230,7 +247,7 @@ impl World {
         if (dst, dst_at) != (h.dst, h.dst_at) {
             h.waits = 0;
         }
-        (h.dst, h.dst_at, h.flags) = (dst, dst_at, flags | (h.flags & circuit::STOPPED));
+        (h.dst, h.dst_at, h.flags) = (dst, dst_at, flags | (h.flags & !DST_LANE));
         self.ents.enqueue(h.id);
     }
 
@@ -238,51 +255,96 @@ impl World {
         let h = self.drills.hot[i];
         if h.state == Mining as u8 {
             self.ents.bump_token(h.id);
-            self.wait_for(h.id, &h.job);
+            self.wait_for(h.id, &drill_due(&h));
         }
     }
+    pub(crate) fn drill_shift(&mut self, i: usize, clock: ClockId, delta: i64) {
+        let h = &mut self.drills.hot[i];
+        h.job.rehome(clock, if h.flags & PAUSED != 0 { 0 } else { delta });
+        self.drill_restart_timer(i);
+    }
+    fn drill_clock(&self, h: &Hot) -> u64 {
+        if h.flags & PAUSED != 0 { 0 } else { self.clocks.value(h.job.clock) }
+    }
 
+    /// Woken: by its timer, to hand over, or because it may start now.
     pub(crate) fn drill_wake(&mut self, i: usize) {
         self.drill_pour(i);
         let h = self.drills.hot[i];
         if h.flags & circuit::STOPPED != 0 {
             return;
         }
-        if h.state != Mining as u8 && self.drill_deliver(i) {
-            self.drill_start(i, self.clocks.value(h.job.clock));
+        let clock = self.clocks.value(h.job.clock);
+        let before = clock.saturating_sub(self.clocks.step(h.job.clock));
+        if h.flags & HOLDS != 0 {
+            if !self.drill_deliver(i) {
+                if h.state == Mining as u8 {
+                    // This tick does not count any more.
+                    let h = &mut self.drills.hot[i];
+                    h.job.rehome(h.job.clock, (before as i64).wrapping_neg());
+                    h.flags |= PAUSED;
+                    self.ents.bump_token(h.id);
+                    self.drill_set_state(i, OutputFull);
+                }
+                return;
+            }
+            self.drills.hot[i].flags &= !HOLDS;
+        }
+        if h.state != Mining as u8 {
+            if h.flags & PAUSED != 0 {
+                let h = &mut self.drills.hot[i];
+                h.flags &= !PAUSED;
+                h.job.rehome(h.job.clock, before as i64);
+                self.drill_set_state(i, Mining);
+            } else if !self.drill_start(i, before) {
+                return;
+            }
+        } else if !drill_due(&h).done(clock) {
+            return;
+        }
+        loop {
+            let h = self.drills.hot[i];
+            let due = drill_due(&h);
+            if !due.done(clock) {
+                self.wait_for(h.id, &due);
+                break;
+            }
+            self.drill_complete(i, due.end != h.job.end);
+            if due.end != h.job.end {
+                self.drills.hot[i].bar -= BP;
+                continue;
+            }
+            self.drills.hot[i].bar += h.bonus as i32;
+            if !self.drill_start(i, h.job.end) {
+                break;
+            }
+        }
+        let h = &mut self.drills.hot[i];
+        if self.inv.slots(h.output).iter().any(|s| s.count > 0) {
+            h.flags |= HOLDS;
+            self.ents.enqueue(h.id);
         }
     }
 
     pub(crate) fn drill_timer(&mut self, i: usize) {
         let h = self.drills.hot[i];
-        if h.state != Mining as u8 {
-            // A lane looked free but was not; try again now.
-            return self.ents.enqueue(h.id);
-        }
-        if !self.job_ready(h.id, &h.job) {
-            return;
-        }
-        self.drill_complete(i);
-        if self.drill_deliver(i) {
-            self.drill_start(i, h.job.end);
+        // One that stands was promised another look at its lane.
+        if h.state != Mining as u8 || self.job_ready(h.id, &drill_due(&h)) {
+            self.ents.enqueue(h.id);
         }
     }
 
-    fn drill_complete(&mut self, i: usize) {
+    /// Take a cycle's worth from the ground, or from nowhere for a bonus cycle.
+    fn drill_complete(&mut self, i: usize, bonus: bool) {
         let protos = self.protos.clone();
         let area = self.drill_area(&protos, i);
         let (data, info) = self.drill_proto(&protos, i);
         let EntityData::Drill { drain_percent, .. } = data else { return };
         let h = &mut self.drills.hot[i];
         let ore = &protos.resources[h.kind.idx()];
-        h.bar += h.bonus as u32;
-        let mut cycles = 1;
-        while h.bar >= BP as u32 {
-            h.bar -= BP as u32;
-            cycles += 1;
-        }
         // Better drills use up less ore for the same yield.
-        let wear = drain_percent * BP as u32 / protos.qualities[info.quality.idx()].power.max(BP) as u32;
+        let wear = if bonus { 0 } else { drain_percent * BP as u32 / protos.qualities[info.quality.idx()].power.max(BP) as u32 };
+        h.stay = h.stay.saturating_sub(!bonus as u8);
         let owed = h.owed as u32 + wear;
         h.owed = (owed % 100) as u8;
         let h = *h;
@@ -290,7 +352,7 @@ impl World {
         let s = &mut self.surfaces[info.surface.idx()];
         let there = s.ore(x, y).filter(|o| o.0 == h.kind).map_or(0, |o| o.1);
         // Drills share tiles, so it may be gone already.
-        if let (Some((kind, left)), true) = (s.ore(x, y).filter(|o| o.0 == h.kind), owed >= 100) {
+        if let (Some((kind, left)), true) = (s.ore(x, y).filter(|o| o.0 == h.kind), !bonus && owed >= 100) {
             let left = match ore.infinite {
                 true => left.saturating_sub(ore.depletion).max(ore.minimum.max(1)),
                 false => left.saturating_sub(owed / 100),
@@ -300,25 +362,29 @@ impl World {
                 self.events.push(Event::OreGone { surface: info.surface, x, y });
             }
         }
-        self.drill_extract(i, ore, there, cycles);
-        for _ in 0..cycles {
-            for p in &ore.products {
-                let mut n = p.min;
-                if !p.is_fixed() {
-                    let mut rng = next_rng(self.seed, &mut self.draws);
-                    let shared = rng.next_u32() as u64;
-                    if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
-                        continue;
-                    }
-                    if p.max > p.min {
-                        n += rng.below(p.max - p.min + 1);
-                    }
-                    n += (p.extra > 0 && (rng.next_u32() as u64) < p.extra) as u32;
+        self.drill_extract(i, ore, there);
+        self.drill_yield(i, ore, true);
+    }
+
+    /// Put a cycle's products into the drill.
+    fn drill_yield(&mut self, i: usize, ore: &ResourceProto, count: bool) {
+        let h = self.drills.hot[i];
+        for p in &ore.products {
+            let mut n = p.min;
+            if !p.is_fixed() {
+                let mut rng = next_rng(self.seed, &mut self.draws);
+                let shared = rng.next_u32() as u64;
+                if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
+                    continue;
                 }
-                let st = ItemStack { item: p.item, quality: QualityId(0), count: n };
-                self.inv.insert(&mut self.ents, h.output, st, u32::MAX, None);
-                self.stats.rows[h.stat_row as usize].made[p.item.idx()] += n as u64;
+                if p.max > p.min {
+                    n += rng.below(p.max - p.min + 1);
+                }
+                n += (p.extra > 0 && (rng.next_u32() as u64) < p.extra) as u32;
             }
+            let st = ItemStack { item: p.item, quality: QualityId(0), count: n };
+            self.inv.insert(&mut self.ents, h.output, st, u32::MAX, None);
+            self.stats.rows[h.stat_row as usize].made[p.item.idx()] += n as u64 * count as u64;
         }
     }
 
@@ -341,10 +407,10 @@ impl World {
                 let s = self.ents.info(h.id).expect("row without entity").surface.idx();
                 let net = &mut self.belts[s].net;
                 let l = net.locate(LineId(h.dst), h.dst_at as i32);
-                if net.try_insert(l.seg, l.pos, Payload::new(st.item, st.quality, 1)) {
+                if net.drop_near(l.seg, l.pos, Payload::new(st.item, st.quality, 1)) {
                     moved = 1;
                 } else if h.waits == 0 {
-                    if net.wait(l.seg, tp_belt::WaitKind::Space { pos: l.pos }, token::new(h.id, token::DROP)) {
+                    if net.wait(l.seg, tp_belt::WaitKind::Gap { pos: l.pos }, token::new(h.id, token::DROP)) {
                         self.drills.hot[i].waits = 1 << token::DROP;
                     } else {
                         self.wheel.schedule(self.now + 1, h.id, self.ents.token(h.id));
@@ -352,7 +418,6 @@ impl World {
                 }
             }
             if moved == 0 {
-                self.drill_set_state(i, OutputFull);
                 return false;
             }
             self.inv.remove(&mut self.ents, h.output, moved, None, |s| s.holds(st.item, st.quality));
@@ -369,11 +434,13 @@ impl World {
         }
     }
 
-    fn drill_start(&mut self, i: usize, at: u64) {
+    /// Begin a cycle at clock value `at`, or record why not. The caller sets the
+    /// timer.
+    fn drill_start(&mut self, i: usize, at: u64) -> bool {
         let protos = self.protos.clone();
         let area = self.drill_area(&protos, i);
         let (data, info) = self.drill_proto(&protos, i);
-        let EntityData::Drill { categories, source, .. } = data else { return };
+        let EntityData::Drill { categories, source, .. } = data else { return false };
         let h = self.drills.hot[i];
         let s = &self.surfaces[info.surface.idx()];
         let n = area.w * area.h;
@@ -383,12 +450,17 @@ impl World {
                 && (!r.needs_fluid || r.fluid.is_some() && piped)
                 && !(r.products.is_empty() && r.fluids_out.is_empty())
         };
-        let next = (1..=n).map(|k| (h.tile as i32 + k) % n).find_map(|t| {
+        // It stays on a tile for a while even if others are left.
+        let first = (h.stay == 0) as i32;
+        let next = (first..=n).map(|k| (h.tile as i32 + k) % n).find_map(|t| {
             let (kind, _) = s.ore(area.x0 + t % area.w, area.y0 + t / area.w)?;
             usable(&protos.resources[kind.idx()]).then_some((t, kind))
         });
-        let Some((tile, kind)) = next else { return self.drill_set_state(i, NoOre) };
-        let Some(fluid) = self.drill_supply(i, &protos.resources[kind.idx()]) else { return };
+        let Some((tile, kind)) = next else {
+            self.drill_set_state(i, NoOre);
+            return false;
+        };
+        let Some(fluid) = self.drill_supply(i, &protos.resources[kind.idx()]) else { return false };
         let len = f2i(h.second as f64 * protos.resources[kind.idx()].mining_time + 0.5).max(1) as u64;
         if source.kind == source::BURNER {
             let c = &mut self.drills.cold[i];
@@ -396,16 +468,19 @@ impl World {
             let (fuel, heat) = (c.fuel, heat as u64);
             if !self.inv.burn(&mut self.ents, &protos, (c.fuel, c.burnt), &mut c.fuel_energy, heat) {
                 self.drill_set_state(i, NoFuel);
-                return self.sleep_link(h.id, 0, fuel, WaitKind::InvAdd);
+                self.sleep_link(h.id, 0, fuel, WaitKind::InvAdd);
+                return false;
             }
         }
         self.drills.cold[i].tank[0] -= fluid;
         let job = Job { start: at, end: at + len, clock: h.job.clock };
         let h = &mut self.drills.hot[i];
+        if h.stay == 0 || h.tile != tile as u16 {
+            h.stay = tune::DRILL_STAY;
+        }
         (h.tile, h.kind, h.job) = (tile as u16, kind, job);
-        let id = h.id;
         self.drill_set_state(i, Mining);
-        self.wait_for(id, &job);
+        true
     }
 
     // --- fluids ---
@@ -435,17 +510,17 @@ impl World {
         let info = self.ents.info(self.drills.hot[i].id).expect("row without entity");
         self.protos.plans[info.proto.idx()].iter().find(|b| b.gives).map_or(0, |b| b.capacity)
     }
-    /// Fluid products of `cycles` on an ore of which `there` was left. An
+    /// Fluid products of a cycle on an ore of which `there` was left. An
     /// infinite one yields in proportion to that.
-    fn drill_extract(&mut self, i: usize, ore: &ResourceProto, there: u32, cycles: u32) {
+    fn drill_extract(&mut self, i: usize, ore: &ResourceProto, there: u32) {
         let row = self.drills.hot[i].stat_row as usize;
         for p in &ore.fluids_out {
             let one = match ore.infinite && ore.normal > 0 {
                 true => (p.amount as u128 * there as u128 / ore.normal as u128) as u64,
                 false => p.amount,
             };
-            self.drills.cold[i].tank[1] += one * cycles as u64;
-            self.stats.rows[row].fluid_made[p.fluid.idx()] += one * cycles as u64;
+            self.drills.cold[i].tank[1] += one;
+            self.stats.rows[row].fluid_made[p.fluid.idx()] += one;
         }
         self.drill_pour(i);
     }
@@ -462,19 +537,36 @@ impl World {
         c.taps.iter().any(|t| t.is_some()).then_some(&c.tank[..])
     }
 
-    /// Resume part way through a cycle, before the first tick.
-    pub(crate) fn drill_restore(&mut self, i: usize, done: f64, bonus: u32) {
-        self.drills.hot[i].bar = bonus.min(BP as u32 - 1);
+    /// Resume part way through a cycle on the ore at `at`, before the first tick.
+    pub(crate) fn drill_restore(&mut self, i: usize, done: f64, bonus: u32, at: Option<Pos>) {
         let clock = self.clocks.value(self.drills.hot[i].job.clock);
-        if done > 0.0 {
-            self.drill_start(i, clock);
-            if self.drills.hot[i].state == Mining as u8 {
-                let job = &mut self.drills.hot[i].job;
-                let gone = (f2i(job.length() as f64 * done) as u64).min(job.length());
-                job.start = job.start.wrapping_sub(gone);
-                job.end = job.end.wrapping_sub(gone);
-                self.drill_restart_timer(i);
+        if let Some(at) = at {
+            let area = self.drill_area(&self.protos.clone(), i);
+            let (x, y) = at.tile();
+            if (0..area.w).contains(&(x - area.x0)) && (0..area.h).contains(&(y - area.y0)) {
+                let h = &mut self.drills.hot[i];
+                h.tile = ((y - area.y0) * area.w + x - area.x0) as u16;
+                h.stay = tune::DRILL_STAY;
             }
+        }
+        self.drills.hot[i].bar = bonus.min(BP as u32) as i32;
+        if done > 0.0 && self.drill_start(i, clock) {
+            let h = &mut self.drills.hot[i];
+            h.bar -= f2i(h.bonus as f64 * done) as i32;
+            let gone = (f2i(h.job.length() as f64 * done) as u64).min(h.job.length());
+            h.job.start = h.job.start.wrapping_sub(gone);
+            h.job.end = h.job.end.wrapping_sub(gone);
+            // Less than a tick after a cycle its yield is still inside, which no
+            // export shows.
+            let (len, h) = (h.job.length() as f64, *h);
+            let fresh = (len * done < CLOCK_ONE as f64) as u32
+                + (h.bonus > 0 && len * (bonus as f64) < h.bonus as f64 * CLOCK_ONE as f64) as u32;
+            let protos = self.protos.clone();
+            (0..fresh).for_each(|_| self.drill_yield(i, &protos.resources[h.kind.idx()], false));
+            if fresh > 0 {
+                self.drills.hot[i].flags |= HOLDS;
+            }
+            self.drill_restart_timer(i);
         }
     }
 
@@ -498,9 +590,11 @@ impl World {
         let Some((Class::Drill, i)) = self.ents.locate(id) else { return None };
         let h = &self.drills.hot[i];
         let state = [NoOre, Mining, OutputFull, NoFuel, NoFluid][h.state as usize];
-        let clock = h.job.clock;
-        let progress = if state == Mining { h.job.progress(self.clocks.value(clock)) } else { 0 };
-        Some(DrillView { state, ore: h.kind, progress, bonus_progress: h.bar, clock, draw: self.drill_draw(i) })
+        let (clock, now) = (h.job.clock, self.drill_clock(h));
+        let under_way = state == Mining || h.flags & PAUSED != 0;
+        let progress = if under_way { h.job.progress(now) } else { 0 };
+        let bar = if under_way { h.job.bar(now, h.bar, h.bonus as u32) } else { h.bar };
+        Some(DrillView { state, ore: h.kind, progress, bonus_progress: bar.clamp(0, BP) as u32, clock, draw: self.drill_draw(i) })
     }
 
     /// Ore appeared: idle drills around it look again.

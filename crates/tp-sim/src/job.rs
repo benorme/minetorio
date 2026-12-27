@@ -213,6 +213,22 @@ impl Job {
     pub fn done(&self, clock: u64) -> bool {
         clock >= self.end
     }
+    /// The clock value at which a bar that stood at `bar` when the job started,
+    /// and gains `gain` per job, reaches `full`. It keeps rising over the jobs
+    /// that follow back to back.
+    pub fn crossing(&self, bar: i32, gain: u32, full: u32) -> Option<u64> {
+        if gain == 0 {
+            return None;
+        }
+        let left = (full as i64 - bar as i64) as i128 * self.length() as i128;
+        let gain = gain as i128;
+        let ticks = left.div_euclid(gain) + (left.rem_euclid(gain) > 0) as i128;
+        Some((self.start as i64 as i128 + ticks).clamp(0, 1 << 62) as u64)
+    }
+    /// What such a bar shows at `clock`.
+    pub fn bar(&self, clock: u64, bar: i32, gain: u32) -> i32 {
+        bar + (gain as u64 * self.progress(clock) as u64 / 65536) as i32
+    }
     /// The machine's speed changed: a job now takes `len`. The fraction left at
     /// `clock` is preserved.
     pub fn rescale(&mut self, clock: u64, len: u64) {

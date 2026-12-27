@@ -30,6 +30,7 @@ impl World {
                 let mut found = None;
                 let input = self.crafters.hot[i].input;
                 if let Some((want, cap)) = self.crafter_input_caps(i, item, q) {
+                    let want = if self.crafter_backed_up(i) { 0 } else { want };
                     let n = self.inv.space_for(input, item, q, want, want);
                     if n > 0 {
                         return Some((input, n, cap));
@@ -107,6 +108,7 @@ impl World {
     pub(crate) fn port_room(&self, id: EntityId) -> Option<InvId> {
         let inv = match self.ents.locate(id)? {
             (Class::Chest, i) => self.chests[i].inv,
+            (Class::Crafter, i) if self.crafter_backed_up(i) => self.crafters.hot[i].output,
             (Class::Crafter, i) => self.crafters.hot[i].input,
             (Class::Lab, i) => self.labs.hot[i].input,
             (Class::Drill, i) => self.drills.cold[i].fuel,

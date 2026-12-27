@@ -64,7 +64,7 @@ pub mod shape {
 }
 
 /// Sine and cosine of a quarter turn's part `t` (0..1).
-fn arc(t: f64) -> (f64, f64) {
+pub(crate) fn arc(t: f64) -> (f64, f64) {
     let sin = |x: f64| {
         let q = x * x;
         x * (1.0 - q / 6.0 * (1.0 - q / 20.0 * (1.0 - q / 42.0 * (1.0 - q / 72.0))))

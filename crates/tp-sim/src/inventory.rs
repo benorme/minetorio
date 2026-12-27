@@ -254,7 +254,7 @@ impl Inventories {
     }
     #[inline]
     pub(crate) fn wake_remove(&mut self, ents: &mut Entities, id: InvId) {
-        ents.wake_list(&mut self.head[id.idx()].on_remove);
+        ents.wake_list_next(&mut self.head[id.idx()].on_remove);
     }
     pub(crate) fn wake_both(&mut self, ents: &mut Entities, id: InvId) {
         self.wake_add(ents, id);

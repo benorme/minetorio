@@ -1,0 +1,291 @@
+//! An arm over a belt. It does not wait for items to come by: the hand follows
+//! one item at a time, anywhere on the belt piece under its pickup point, and
+//! goes home when there is none. All of this was read off recorded ticks.
+//!
+//! While it hunts an arm is looked at every tick; with nothing to go after it
+//! sleeps like any other.
+
+use super::*;
+use tp_belt::BeltShape;
+
+/// `Hunt::lane` when it follows nothing.
+const NO_LANE: u8 = 2;
+/// A turn is counted in 1/2^32, a length in 1/65536 tile.
+const TILE: i32 = 65536;
+
+state_struct! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct Hunt {
+        /// Where the hand is while it hunts, and where it was when it left.
+        pub(super) angle: u32,
+        pub(super) reach: i32,
+        /// Lane and position on its line of the item it follows.
+        lane: u8,
+        /// Which way round the last half turn from pickup to drop went.
+        pub(super) clockwise: bool,
+        at: u16,
+        /// The last tick it was looked at.
+        seen: u32,
+    }
+}
+impl Hunt {
+    pub(super) fn new() -> Hunt {
+        Hunt { angle: 0, reach: 0, lane: NO_LANE, clockwise: false, at: 0, seen: u32::MAX }
+    }
+}
+
+/// Direction and distance of a point from the base.
+pub(super) fn aim(p: Pos) -> (u32, i32) {
+    let (turns, len) = bearing(p);
+    (f2i(turns * 4294967296.0 + 0.5) as u32, f2i(len * (TILE / FX) as f64 + 0.5) as i32)
+}
+pub(super) fn turn_step(turns_per_tick: f64) -> u32 {
+    f2i(turns_per_tick * 4294967296.0 + 0.5).clamp(1, u32::MAX as i64 / 2) as u32
+}
+pub(super) fn reach_step(tiles_per_tick: f64) -> i32 {
+    f2i(tiles_per_tick * TILE as f64 + 0.5).clamp(1, i32::MAX as i64 / 4) as i32
+}
+
+/// The way from `a` to `b`: the short way round, or for a half turn the way
+/// that is asked for.
+pub(super) fn way(a: u32, b: u32, clockwise: bool) -> i64 {
+    let d = b.wrapping_sub(a) as i32 as i64;
+    match is_half(d) {
+        true if clockwise => d.rem_euclid(1 << 32),
+        true => d.rem_euclid(1 << 32) - (1 << 32),
+        false => d,
+    }
+}
+pub(super) fn is_half(d: i64) -> bool {
+    (d.abs() - (1 << 31)).abs() < 1 << 16
+}
+
+/// Ticks to get from one place to another. A hand arrives as soon as no more is
+/// left than `ARRIVE` ticks' movement, turning and reaching at the same time.
+pub(super) fn swing_ticks(a: (u32, i32), b: (u32, i32), c: &Cold) -> u32 {
+    let n = |d: i64, step: i64| (d * 1000 / step.max(1)).saturating_sub(1).div_euclid(1000) + 2 - tune::ARRIVE as i64;
+    let around = n(way(a.0, b.0, true).abs(), c.turn_step as i64);
+    let along = n((a.1 - b.1).abs() as i64, c.reach_step as i64);
+    around.max(along).clamp(1, 255) as u32
+}
+
+/// `from` moved towards `to` by `ticks` (1/65536).
+pub(super) fn moved(from: (u32, i32), to: (u32, i32), clockwise: bool, ticks: u64, c: &Cold) -> (u32, i32) {
+    let most = |step: u64| (step as u128 * ticks as u128 >> 16).min(i64::MAX as u128) as i64;
+    let (t, r) = (most(c.turn_step as u64), most(c.reach_step as u64));
+    let d = way(from.0, to.0, clockwise).clamp(-t, t);
+    (from.0.wrapping_add(d as u32), (from.1 as i64 + (to.1 as i64 - from.1 as i64).clamp(-r, r)) as i32)
+}
+
+impl World {
+    /// Where on the ground a place on a visible belt line is.
+    fn lane_spot(&self, s: usize, line: LineId, pos: i32) -> Pos {
+        let b = &self.belts[s];
+        let d = b.net.line_desc(line);
+        let (id, k, len) = (d.owner, d.index, d.len.max(1) as f64);
+        let info = self.ents.info(id).expect("a line's piece");
+        let (dx, dy) = info.dir.step();
+        let (rx, ry) = info.dir.rotated(4).step();
+        let half = (FX / 2) as f64;
+        let lane = if k % 2 == 0 { -tune::LANE_OFFSET } else { tune::LANE_OFFSET } as f64;
+        let t = pos as f64 / len;
+        let bend = b.tiles.shape(id).unwrap_or(BeltShape::Straight);
+        let (along, right) = if bend != BeltShape::Straight {
+            let m = if bend == BeltShape::FromLeft { 1.0 } else { -1.0 };
+            let radius = half + lane * m;
+            let (sin, cos) = crate::view::arc(t);
+            (half - radius * cos, m * (radius * sin - half))
+        } else {
+            let splitter = b.tiles.splitter(id).is_some();
+            let (exit, buried) = (self.is_exit(id), b.tiles.lines(id).is_some_and(|l| l[2].is_some()));
+            let side = if !splitter { 0.0 } else if k & 2 == 0 { -half } else { half };
+            let from = if exit || splitter && k >= 4 { 0.0 } else { -half };
+            let run = if exit || splitter || buried { half } else { FX as f64 };
+            (from + t * run, side + lane)
+        };
+        let at = |a: i32, r: i32| {
+            let v = along * a as f64 + right * r as f64;
+            f2i(if v < 0.0 { v - 0.5 } else { v + 0.5 }) as i32
+        };
+        Pos::new(info.pos.x + at(dx, rx), info.pos.y + at(dy, ry))
+    }
+
+    pub(super) fn hunt_home(&mut self, i: usize) {
+        let (angle, reach) = aim(self.inserters.cold[i].pickup);
+        let u = &mut self.inserters.hunts[i];
+        (u.angle, u.reach, u.lane) = (angle, reach, NO_LANE);
+    }
+    /// The swing back ends this tick: the hand is one step short of its place,
+    /// free to go after something instead.
+    pub(super) fn hunt_arrive(&mut self, i: usize) {
+        let (h, c) = (&self.inserters.hot[i], self.inserters.cold[i]);
+        let u = &self.inserters.hunts[i];
+        let steps = h.job.length() / CLOCK_ONE;
+        let (from, to) = (aim(c.drop), aim(c.pickup));
+        let (angle, reach) = moved(from, to, !u.clockwise, steps.saturating_sub(1) << 16, &c);
+        let u = &mut self.inserters.hunts[i];
+        (u.angle, u.reach, u.lane) = (angle, reach, NO_LANE);
+    }
+    /// The hand is here, relative to the base; for the importer.
+    pub(super) fn hunt_from(&mut self, i: usize, hand: Pos) {
+        let (angle, reach) = aim(hand);
+        let u = &mut self.inserters.hunts[i];
+        (u.angle, u.reach, u.lane) = (angle, reach, NO_LANE);
+    }
+
+    /// Look again as soon as its clock has moved.
+    fn hunt_on(&mut self, i: usize) {
+        self.inserter_working(i, true);
+        let clock = self.inserters.hot[i].job.clock;
+        if self.clocks.step(clock) > 0 {
+            return self.inserter_look_in(i, 1);
+        }
+        let h = &mut self.inserters.hot[i];
+        let id = h.id;
+        let token = if h.flags & TIMER != 0 { self.ents.bump_token(id) } else { self.ents.token(id) };
+        h.flags |= TIMER;
+        let now = self.clocks.value(clock);
+        if clock != ClockId::FROZEN {
+            self.clocks.enqueue(&Job { start: now, end: now + 1, clock }, id, token);
+        }
+    }
+
+    /// One tick of an arm over a belt.
+    pub(super) fn inserter_hunt(&mut self, i: usize, at: u64) {
+        let h = self.inserters.hot[i];
+        let c = self.inserters.cold[i];
+        if self.inserters.hunts[i].seen == self.now as u32 {
+            return self.inserter_look_in(i, 1);
+        }
+        self.inserters.hunts[i].seen = self.now as u32;
+        if h.dst == NOTHING {
+            self.hunt_home(i);
+            return self.inserter_working(i, false);
+        }
+        let goal = if h.count > 0 { self.inserter_goal(&h, h.item, h.quality) } else { 0 };
+        if h.count > 0 && goal > 0 && h.count as u32 >= goal {
+            return self.inserter_swing(i, ToDrop, at);
+        }
+        // A target that wants nothing now stops it, full hand or not.
+        let wanting = if h.count > 0 { goal > 0 } else { h.flags & DST_LANE != 0 || self.port_wants_any(EntityId(h.dst)) };
+        let s = h.surface.idx();
+        let net = &self.belts[s].net;
+        let mut u = self.inserters.hunts[i];
+        let line = |k: usize| {
+            let l = net.locate(LineId(h.src[k]), 0);
+            (l.seg, l.pos, net.line_desc(LineId(h.src[k])).len as i32, net.segment_len(l.seg))
+        };
+        let mut target = None;
+        // Rearmost item seen on each lane.
+        let mut last = [None; 2];
+        if !wanting {
+            u.lane = NO_LANE;
+        } else if u.lane != NO_LANE {
+            let k = u.lane as usize;
+            let (seg, off, len, _) = line(k);
+            let (lo, hi) = (off + u.at as i32, off + (u.at as i32 + tp_belt::MAX_SPEED as i32).min(len));
+            target = net.items(seg, lo, hi).last().map(|it| (k, seg, it.index, it.pos - off, it.payload));
+            if target.is_none() {
+                // It left the piece. That costs a tick.
+                u.lane = NO_LANE;
+                self.inserters.hunts[i] = u;
+                return self.hunt_on(i);
+            }
+        } else {
+            let first = (h.flags & RIGHT_FIRST != 0) as usize;
+            for k in [first, 1 - first].into_iter().filter(|k| h.lanes & 1 << k != 0) {
+                let (seg, off, len, _) = line(k);
+                for it in net.items(seg, off + (off > 0) as i32, off + len) {
+                    let st = stack_of(it.payload);
+                    let ok = if h.count > 0 {
+                        (st.item, st.quality) == (h.item, h.quality) && h.count as u32 + st.count <= goal
+                    } else {
+                        self.inserter_goal(&h, st.item, st.quality) > 0
+                    };
+                    if ok {
+                        target = Some((k, seg, it.index, it.pos - off, it.payload));
+                    }
+                    last[k] = Some(it.pos);
+                }
+                if target.is_some() {
+                    break;
+                }
+            }
+        }
+        if target.is_none() && wanting && h.count > 0 && self.now >= h.job.end {
+            self.inserters.hunts[i] = u;
+            return self.inserter_swing(i, ToDrop, at);
+        }
+        let step = self.clocks.step(h.job.clock) >> 4;
+        let from = (u.angle, u.reach);
+        let to = match target {
+            Some((k, _, _, pos, _)) => {
+                let (p, b) = (self.lane_spot(s, LineId(h.src[k]), pos), self.ents.info(h.id).expect("row without entity").pos);
+                aim(Pos::new(p.x - b.x, p.y - b.y))
+            }
+            None => aim(c.pickup),
+        };
+        let near = |left: i64, one: i64| left <= (one as i128 * step as i128 * tune::ARRIVE as i128 >> 16) as i64 + 1;
+        let there = near(way(from.0, to.0, true).abs(), c.turn_step as i64) && near((from.1 - to.1).abs() as i64, c.reach_step as i64);
+        (u.angle, u.reach) = if there { to } else { moved(from, to, true, step, &c) };
+        match target {
+            Some((_, seg, index, _, payload)) if there => {
+                u.lane = NO_LANE;
+                self.inserters.hunts[i] = u;
+                self.belts[s].net.take(seg, index);
+                let st = stack_of(payload);
+                let h = &mut self.inserters.hot[i];
+                (h.item, h.quality) = (st.item, st.quality);
+                h.count = (h.count as u32 + st.count).min(255) as u8;
+                h.job.end = self.now + tune::FILL_WAIT;
+                let h = *h;
+                if h.count as u32 >= self.inserter_goal(&h, h.item, h.quality).max(1) {
+                    return self.inserter_swing(i, ToDrop, at);
+                }
+                return self.hunt_on(i);
+            }
+            Some((k, _, _, pos, _)) => {
+                (u.lane, u.at) = (k as u8, pos as u16);
+                self.inserters.hunts[i] = u;
+                return self.hunt_on(i);
+            }
+            None => {
+                self.inserters.hunts[i] = u;
+                if !there {
+                    return self.hunt_on(i);
+                }
+            }
+        }
+
+        // At home with nothing to go after.
+        self.inserter_working(i, false);
+        if !wanting {
+            return self.inserter_wait_target(&h);
+        }
+        let mut soonest = if h.count > 0 { h.job.end.saturating_sub(self.now) as u32 } else { u32::MAX };
+        let mut waits = h.waits;
+        for k in (0..2).filter(|k| h.lanes & 1 << k != 0) {
+            let net = &mut self.belts[s].net;
+            let l = net.locate(LineId(h.src[k]), 0);
+            let len = net.line_desc(LineId(h.src[k])).len as i32;
+            match watch(net, l.seg, (l.pos + (l.pos > 0) as i32, l.pos + len), last[k]) {
+                Watch::In(t) => soonest = soonest.min(t),
+                Watch::On(what) if waits & 1 << k == 0 => {
+                    if net.wait(l.seg, what, token::new(h.id, k)) {
+                        waits |= 1 << k;
+                    } else {
+                        soonest = soonest.min(1);
+                    }
+                }
+                Watch::On(_) => {}
+            }
+        }
+        self.inserters.hot[i].waits = waits;
+        if soonest != u32::MAX {
+            self.inserter_look_in(i, soonest);
+        }
+        if last != [None; 2] {
+            self.inserter_wait_target(&h);
+        }
+    }
+}

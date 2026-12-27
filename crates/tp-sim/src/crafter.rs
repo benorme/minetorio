@@ -33,6 +33,9 @@ const AUTO: u8 = 1;
 const BURNER: u8 = 2;
 /// The working draw is currently reported to the power stage.
 const WORKING: u8 = 4;
+/// Stopped in mid-craft because a bonus product does not fit. The job then
+/// counts from zero, not from its clock.
+const PAUSED: u8 = 16;
 
 state_struct! {
     /// Everything a craft cycle touches: one cache line per machine.
@@ -46,8 +49,9 @@ state_struct! {
         pub(crate) output: InvId,
         /// Start of the fluid amounts: inputs, then outputs, in recipe order.
         fluids: u32,
-        /// Productivity progress, basis points below 10_000.
-        bar: u32,
+        /// Productivity progress when the present craft started, basis points.
+        /// Below zero if the bonus cycle was due during the craft.
+        bar: i32,
         /// Finished cycles, bonus cycles included.
         cycles: u32,
         /// Productivity and quality effects, basis points.
@@ -148,8 +152,9 @@ fn find(slots: &[Slot], hint: usize, item: ItemId, q: QualityId) -> Option<usize
     slots.iter().position(|s| s.holds(item, q))
 }
 
-/// Room for one more craft's products. A product may fill its slot to a stack,
-/// or to one craft's worth where that is more.
+/// Room for a finished craft's products. A product may fill its slot to a stack,
+/// or to one craft's worth where that is more. A machine starts whether there is
+/// room or not and holds a finished craft until there is.
 #[inline]
 fn output_ready(r: &RecipeProto, slots: &[Slot], q: QualityId, auto: bool, stack: impl Fn(ItemId) -> u32) -> bool {
     let mut need_empty = 0;
@@ -278,7 +283,7 @@ impl World {
         if h.recipe.is_some() {
             let protos = self.protos.clone();
             let r = &protos.recipes[h.recipe.idx()];
-            if h.state == Crafting as u8 {
+            if h.state == Crafting as u8 || h.state == OutputFull as u8 {
                 for g in &r.ingredients {
                     self.give(player, ItemStack { item: g.item, quality: h.recipe_quality, count: g.count });
                 }
@@ -287,8 +292,10 @@ impl World {
         }
         self.give_all(h.input, player);
         self.give_all(h.output, player);
-        self.crafters.hot[i].state = NoRecipe as u8;
-        self.crafters.hot[i].recipe = RecipeId::NONE;
+        let h = &mut self.crafters.hot[i];
+        h.state = NoRecipe as u8;
+        h.flags &= !PAUSED;
+        h.recipe = RecipeId::NONE;
     }
 
     /// Player-chosen recipe. `NONE` clears it. False if it cannot be made here.
@@ -400,9 +407,15 @@ impl World {
         let draw = self.crafter_draw(i);
         self.grid.set_draw(h.id, draw);
 
-        if len != h.job.length() {
-            let job = &mut self.crafters.hot[i].job;
-            job.rescale(self.clocks.value(job.clock), len);
+        if len != h.job.length() || bonus != h.bonus {
+            let clock = self.crafter_clock(&h);
+            let underway = h.state == Crafting as u8 || h.state == OutputFull as u8;
+            let hot = &mut self.crafters.hot[i];
+            if underway {
+                // The bar goes on from where it stands.
+                hot.bar = h.job.bar(clock, h.bar, h.bonus as u32) - h.job.bar(clock, 0, bonus as u32);
+            }
+            hot.job.rescale(clock, len);
             self.crafter_restart_timer(i);
         }
     }
@@ -412,8 +425,17 @@ impl World {
         let h = self.crafters.hot[i];
         if h.state == Crafting as u8 {
             self.ents.bump_token(h.id);
-            self.wait_for(h.id, &h.job);
+            self.wait_for(h.id, &self.crafter_due(&h));
         }
+    }
+    pub(crate) fn crafter_shift(&mut self, i: usize, clock: ClockId, delta: i64) {
+        let h = &mut self.crafters.hot[i];
+        h.job.rehome(clock, if h.flags & PAUSED != 0 { 0 } else { delta });
+        self.crafter_restart_timer(i);
+    }
+    /// What its clock reads, for the job it has.
+    fn crafter_clock(&self, h: &Hot) -> u64 {
+        if h.flags & PAUSED != 0 { 0 } else { self.clocks.value(h.job.clock) }
     }
 
     pub(crate) fn crafter_draw(&self, i: usize) -> u64 {
@@ -430,59 +452,122 @@ impl World {
         self.crafter_refresh(i);
     }
 
-    /// Woken: see whether a craft can start now.
+    /// Woken: by its timer, or because it may start or hand over now.
     pub(crate) fn crafter_wake(&mut self, i: usize) {
         self.crafter_pour(i);
-        let h = &self.crafters.hot[i];
+        let h = self.crafters.hot[i];
         if h.flags & circuit::STOPPED != 0 {
             return;
         }
-        if h.state != Crafting as u8 && self.crafter_start(i, self.clocks.value(h.job.clock)) {
-            self.crafter_schedule(i);
-        }
-    }
-
-    #[inline]
-    fn crafter_schedule(&mut self, i: usize) {
-        let h = &self.crafters.hot[i];
-        let (id, job) = (h.id, h.job);
-        self.wait_for(id, &job);
-    }
-
-    /// The timer fired: deliver, and start the next craft where this one ended.
-    /// A machine faster than one craft per tick goes round several times.
-    pub(crate) fn crafter_timer(&mut self, i: usize) {
-        let h = &self.crafters.hot[i];
-        let (id, job) = (h.id, h.job);
-        if !self.job_ready(id, &job) {
+        let clock = self.clocks.value(h.job.clock);
+        // The tick it starts in counts already, and a craft is over once more
+        // than its time has passed.
+        let from = (clock + 1).saturating_sub(self.clocks.step(h.job.clock));
+        if h.state == Crafting as u8 {
+            if !self.crafter_due(&h).done(clock) {
+                return;
+            }
+        } else if h.state == OutputFull as u8 {
+            if !self.crafter_fits(i) {
+                return self.crafter_wait_room(i);
+            }
+            let h = &mut self.crafters.hot[i];
+            if h.flags & PAUSED != 0 {
+                h.flags &= !PAUSED;
+                h.job.rehome(h.job.clock, from as i64);
+            } else {
+                h.job.begin(from.wrapping_sub(h.job.length()));
+            }
+            h.state = Crafting as u8;
+            self.crafter_working(i, true);
+        } else if !self.crafter_start(i, from) {
             return;
         }
-        let clock = self.clocks.value(job.clock);
+        self.crafter_run(i, clock);
+    }
+
+    /// The job up to whatever comes next: the end of the craft or a bonus cycle.
+    /// Bonus cycles come a tick after their bar is full.
+    #[inline]
+    fn crafter_due(&self, h: &Hot) -> Job {
+        let bonus = h.job.crossing(h.bar, h.bonus as u32, BP as u32).map_or(u64::MAX, |v| v + CLOCK_ONE);
+        Job { end: h.job.end.min(bonus), ..h.job }
+    }
+
+    /// Hand over what is finished by `clock`, starting craft after craft. A
+    /// machine faster than one per tick goes round several times.
+    fn crafter_run(&mut self, i: usize, clock: u64) {
         loop {
-            let end = self.crafters.hot[i].job.end;
-            self.crafter_complete(i);
+            let h = self.crafters.hot[i];
+            let due = self.crafter_due(&h);
+            if !due.done(clock) {
+                return self.wait_for(h.id, &due);
+            }
+            let ends = due.end == h.job.end;
+            if !self.crafter_fits(i) {
+                let h = &mut self.crafters.hot[i];
+                h.state = OutputFull as u8;
+                if !ends {
+                    h.flags |= PAUSED;
+                    h.job.rehome(h.job.clock, (clock as i64).wrapping_neg());
+                }
+                self.crafter_working(i, false);
+                return self.crafter_wait_room(i);
+            }
+            self.crafter_deliver(i, !ends);
+            let h = &mut self.crafters.hot[i];
+            if !ends {
+                h.bar -= BP;
+                continue;
+            }
+            h.bar += h.bonus as i32;
+            let end = h.job.end;
             if !self.crafter_start(i, end) {
                 return;
             }
-            if !self.crafters.hot[i].job.done(clock) {
-                return self.crafter_schedule(i);
-            }
         }
     }
 
-    /// Deliver one finished craft plus any bonus cycles.
+    /// Whether the products of one craft fit, fluids included.
+    fn crafter_fits(&self, i: usize) -> bool {
+        let h = &self.crafters.hot[i];
+        let r = &self.protos.recipes[h.recipe.idx()];
+        let out = h.fluids as usize + r.fluids_in.len();
+        output_ready(r, self.inv.slots(h.output), h.recipe_quality, h.flags & AUTO != 0, |it| self.inv.stack_size(it))
+            && r.fluids_out.iter().enumerate().all(|(k, f)| self.fluids.data[out + k] < tune::FLUID_OUTPUT_CRAFTS * f.amount)
+    }
+    /// Fluids that found no room are waiting for it in their pipe already.
+    fn crafter_wait_room(&mut self, i: usize) {
+        let h = &self.crafters.hot[i];
+        let (id, output) = (h.id, h.output);
+        self.sleep_link(id, 0, output, WaitKind::InvRemove);
+    }
     #[inline]
-    fn crafter_complete(&mut self, i: usize) {
+    fn crafter_working(&mut self, i: usize, on: bool) {
+        let h = &mut self.crafters.hot[i];
+        if on != (h.flags & WORKING != 0) {
+            h.flags ^= WORKING;
+            let id = h.id;
+            let draw = self.crafter_draw(i);
+            self.grid.set_draw(id, draw);
+        }
+    }
+
+    pub(crate) fn crafter_timer(&mut self, i: usize) {
+        let h = &self.crafters.hot[i];
+        let (id, due) = (h.id, self.crafter_due(h));
+        if self.job_ready(id, &due) {
+            self.ents.enqueue(id);
+        }
+    }
+
+    /// Deliver one finished craft, or a bonus cycle.
+    #[inline]
+    fn crafter_deliver(&mut self, i: usize, bonus: bool) {
         let World { protos, crafters, inv, ents, stats, fluids, seed, draws, pipes, .. } = self;
         let h = &mut crafters.hot[i];
         let r = &protos.recipes[h.recipe.idx()];
-        h.bar += h.bonus as u32;
-        let mut extra = 0;
-        while h.bar >= BP as u32 {
-            h.bar -= BP as u32;
-            extra += 1;
-        }
-        h.cycles = h.cycles.wrapping_add(1 + extra);
+        h.cycles = h.cycles.wrapping_add(1);
         let row = &mut stats.rows[h.stat_row as usize];
         let output = h.output;
         let mut put = |slot: usize, p: &Product, q: QualityId, n: u32| {
@@ -496,36 +581,34 @@ impl World {
         };
         if h.quality_chance == 0 && r.products.iter().all(Product::is_fixed) {
             for (k, p) in r.products.iter().enumerate() {
-                put(k, p, h.recipe_quality, p.min + extra * p.min.saturating_sub(p.no_bonus));
+                put(k, p, h.recipe_quality, if bonus { p.min.saturating_sub(p.no_bonus) } else { p.min });
             }
         } else {
             let mut rng = next_rng(*seed, draws);
-            for cycle in 0..=extra {
-                let shared = rng.next_u32() as u64;
-                for (k, p) in r.products.iter().enumerate() {
-                    if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
-                        continue;
-                    }
-                    let mut n = p.min;
-                    if p.max > p.min {
-                        n += rng.below(p.max - p.min + 1);
-                    }
-                    if p.extra > 0 && (rng.next_u32() as u64) < p.extra {
-                        n += 1;
-                    }
-                    if cycle > 0 {
-                        n = n.saturating_sub(p.no_bonus);
-                    }
-                    let mut q = h.recipe_quality;
-                    if h.quality_chance > 0 {
-                        q = roll_quality(&protos.qualities, &mut rng, q, h.quality_chance);
-                    }
-                    put(k, p, q, n);
+            let shared = rng.next_u32() as u64;
+            for (k, p) in r.products.iter().enumerate() {
+                if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
+                    continue;
                 }
+                let mut n = p.min;
+                if p.max > p.min {
+                    n += rng.below(p.max - p.min + 1);
+                }
+                if p.extra > 0 && (rng.next_u32() as u64) < p.extra {
+                    n += 1;
+                }
+                if bonus {
+                    n = n.saturating_sub(p.no_bonus);
+                }
+                let mut q = h.recipe_quality;
+                if h.quality_chance > 0 {
+                    q = roll_quality(&protos.qualities, &mut rng, q, h.quality_chance);
+                }
+                put(k, p, q, n);
             }
         }
         for (k, p) in r.fluids_out.iter().enumerate() {
-            let n = p.amount + extra as u64 * p.amount.saturating_sub(p.no_bonus);
+            let n = if bonus { p.amount.saturating_sub(p.no_bonus) } else { p.amount };
             let at = h.fluids as usize + r.fluids_in.len() + k;
             let tap = TapId(fluids.data[at + r.fluids_in.len() + r.fluids_out.len()] as u32);
             fluids.data[at] += n;
@@ -535,7 +618,8 @@ impl World {
         inv.wake_add(ents, output);
     }
 
-    /// Begin a craft at clock value `at`, or record why not and go to sleep.
+    /// Begin a craft at clock value `at`, or record why not and go to sleep. The
+    /// caller goes on with `crafter_run`.
     #[inline]
     fn crafter_start(&mut self, i: usize, at: u64) -> bool {
         if self.crafters.hot[i].flags & AUTO != 0 {
@@ -551,21 +635,14 @@ impl World {
             }
             let r = &protos.recipes[h.recipe.idx()];
             let q = h.recipe_quality;
-            if !output_ready(r, inv.slots(h.output), q, auto, |it| inv.stack_size(it)) {
-                break 'check Some((OutputFull, Some(WaitKey::new(WaitKind::InvRemove, h.output.0))));
-            }
             let slots = inv.slots(h.input);
             let has = |(k, g): (usize, &Ingredient)| find(slots, k, g.item, q).is_some_and(|s| slots[s].count >= g.count);
             if !r.ingredients.iter().enumerate().all(has) {
                 break 'check Some((WaitIngredients, Some(WaitKey::new(WaitKind::InvAdd, h.input.0))));
             }
             // The stock of fluids is the machine's own. Below one craft's worth
-            // it is filled from the tap, which waits if it cannot be; what does
-            // not fit into the output is already waiting for room.
+            // it is filled from the tap, which waits if it cannot be.
             let (fin, fout) = (h.fluids as usize, h.fluids as usize + r.fluids_in.len());
-            if r.fluids_out.iter().enumerate().any(|(k, f)| fluids.data[fout + k] >= tune::FLUID_OUTPUT_CRAFTS * f.amount) {
-                break 'check Some((OutputFull, None));
-            }
             let taps = fout + r.fluids_out.len();
             let mut short = |(k, f): (usize, &FluidIn)| {
                 let tap = TapId(fluids.data[taps + k] as u32);
@@ -717,8 +794,27 @@ impl World {
         Some((want, want.max(stack)))
     }
 
+    /// Whether so much of a product has piled up that automation brings no more
+    /// ingredients: as many crafts' worth as it keeps in stock of those. The
+    /// machine itself goes on up to a full stack. Machines that take whatever
+    /// comes are always fed.
+    pub(crate) fn crafter_backed_up(&self, i: usize) -> bool {
+        let h = &self.crafters.hot[i];
+        if h.flags & AUTO != 0 {
+            return false;
+        }
+        let slots = self.inv.slots(h.output);
+        self.protos.recipes.get(h.recipe.idx()).is_some_and(|r| {
+            let mut of = r.products.iter().map(|p| (p, slots.iter().filter(|s| s.item == p.item).map(|s| s.count).sum::<u32>()));
+            of.any(|(p, n)| n >= p.most().max(1) * h.overload as u32)
+        })
+    }
+
     /// Whether any solid ingredient is below the stock automation keeps.
     pub(crate) fn crafter_wants_any(&self, i: usize) -> bool {
+        if self.crafter_backed_up(i) {
+            return false;
+        }
         let h = &self.crafters.hot[i];
         let slots = self.inv.slots(h.input);
         if h.flags & AUTO != 0 {
@@ -735,12 +831,13 @@ impl World {
     /// are gone already.
     pub(crate) fn crafter_restore(&mut self, i: usize, done: Option<f64>, bonus: u32, cycles: u32) {
         let h = &mut self.crafters.hot[i];
-        h.bar = bonus.min(BP as u32 - 1);
+        h.bar = bonus.min(BP as u32) as i32;
         h.cycles = cycles;
         let (Some(done), true) = (done, h.recipe.is_some()) else { return };
         let len = h.job.length();
         let gone = (f2i(len as f64 * done).max(0) as u64).min(len);
-        h.job.begin(self.clocks.value(h.job.clock));
+        h.bar -= f2i(h.bonus as f64 * done) as i32;
+        h.job.begin(self.clocks.value(h.job.clock) + 1);
         h.job.start = h.job.start.wrapping_sub(gone);
         h.job.end = h.job.end.wrapping_sub(gone);
         h.state = Crafting as u8;
@@ -777,13 +874,14 @@ impl World {
         let i = self.crafter_row(id)?;
         let h = &self.crafters.hot[i];
         let state = [NoRecipe, WaitIngredients, Crafting, OutputFull, NoPower][h.state as usize];
-        let running = state == Crafting;
+        let clock = self.crafter_clock(h);
+        let under_way = matches!(state, Crafting | OutputFull);
         Some(CrafterView {
             state,
             recipe: h.recipe,
             quality: h.recipe_quality,
-            progress: if running { h.job.progress(self.clocks.value(h.job.clock)) } else { 0 },
-            bonus_progress: h.bar,
+            progress: if under_way { h.job.progress(clock) } else { 0 },
+            bonus_progress: if under_way { h.job.bar(clock, h.bar, h.bonus as u32) } else { h.bar }.clamp(0, BP) as u32,
             cycles: h.cycles,
             craft_len: h.job.length(),
             clock: h.job.clock,

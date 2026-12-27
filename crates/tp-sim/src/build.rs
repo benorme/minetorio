@@ -65,7 +65,7 @@ pub struct WorldBuilder {
     splitters: Vec<(EntityId, SplitterConfig)>,
     arms: Vec<(EntityId, ItemStack, Option<Pos>)>,
     crafts: Vec<(EntityId, CraftProgress)>,
-    drills: Vec<(EntityId, f64, u32)>,
+    drills: Vec<(EntityId, f64, u32, Option<Pos>)>,
     charges: Vec<(EntityId, u64)>,
     // --- circuits ---
     running: Vec<(EntityId, bool)>,
@@ -231,7 +231,13 @@ impl WorldBuilder {
     /// Finished part (0..1) of the ore being mined, and bonus progress in basis
     /// points.
     pub fn drill(&mut self, id: EntityId, done: f64, bonus: u32) {
-        self.drills.push((id, done, bonus));
+        self.drills.push((id, done, bonus, None));
+    }
+    /// The ore tile a drill given to `drill` is at.
+    pub fn drill_at(&mut self, id: EntityId, at: Pos) {
+        if let Some(d) = self.drills.iter_mut().rev().find(|d| d.0 == id) {
+            d.3 = Some(at);
+        }
     }
     /// What is left of an opened science pack, basis points.
     pub fn lab_pack(&mut self, id: EntityId, slot: u16, left: u32) {
@@ -426,9 +432,9 @@ impl WorldBuilder {
                 None => self.count(false),
             }
         }
-        for (id, done, bonus) in std::mem::take(&mut self.drills) {
+        for (id, done, bonus, at) in std::mem::take(&mut self.drills) {
             match self.w.ents.locate(id) {
-                Some((Class::Drill, i)) => self.w.drill_restore(i, done, bonus),
+                Some((Class::Drill, i)) => self.w.drill_restore(i, done, bonus, at),
                 _ => self.count(false),
             }
         }
