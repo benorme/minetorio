@@ -23,6 +23,8 @@ final class Icons {
 	};
 	/** An empty place that takes something. */
 	static final Icon ADD = letters("+", Style.AMBER, 0);
+	/** The place of a signal where a number is given instead. */
+	static final Icon NUMBER = letters("#", Style.DIM, 0);
 
 	private Icons() {
 	}
@@ -33,7 +35,7 @@ final class Icons {
 				g.fill(x + 1, y + 1, x + 15, y + 15, back);
 			}
 
-			g.text(f, s, x + 8 - f.width(s) / 2, y + 4, color, false);
+			g.text(f, s, x + 8 - f.width(s) / 2, y + 3, color, false);
 		};
 	}
 

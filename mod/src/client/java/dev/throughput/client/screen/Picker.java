@@ -229,6 +229,12 @@ final class Picker {
 			for (String g : this.groups) {
 				int w = ui.font.width(g) + 8;
 				boolean on = g.equals(this.group);
+
+				if (gx + w > X + W - 6) {
+					gx = X + 8;
+					at += 13;
+				}
+
 				ui.add(gx, at, w, 12, g, (out, x, y, hot) -> {
 					Style.plate(out, x, y, w, 12);
 					out.text(ui.font, g, x + 4, y + 2, on || hot ? Style.AMBER : Style.DIM, false);

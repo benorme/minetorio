@@ -468,7 +468,7 @@ index 39dc2eb..71b2bd0 100644
      }
  
 diff --git a/crates/tp-ffi/src/tests.rs b/crates/tp-ffi/src/tests.rs
-index 9259419..6b62297 100644
+index 9259419..9bf6894 100644
 --- a/crates/tp-ffi/src/tests.rs
 +++ b/crates/tp-ffi/src/tests.rs
 @@ -720,7 +720,7 @@ fn demo_actions_events_and_queries() {
@@ -517,11 +517,11 @@ index 9259419..6b62297 100644
      fn inv(&self, role: u8) -> &(u8, u8, u16, Vec<(u16, u32, u16)>) {
          self.invs.iter().find(|i| i.0 == role).unwrap()
      }
-@@ -1338,6 +1354,54 @@ fn readers_do_not_disturb_a_powered_line() {
+@@ -1338,6 +1354,56 @@ fn readers_do_not_disturb_a_powered_line() {
      assert_eq!(busy.events(), alone.events());
  }
  
-+/// The world `ScreensTest.java` and the client test of circuit screens open:
++/// The world `PartTest.java` and the client test of circuit screens open:
 +/// every circuit device in a row, wired in red to a constant combinator.
 +#[test]
 +fn java_circuit_fixture_is_current() {
@@ -534,6 +534,8 @@ index 9259419..6b62297 100644
 +            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
 +        };
 +        act(&mut w, ActionKind::CreateSurface {});
++        w.tick();
++        tp_sim::testing::free_power(&mut w, SurfaceId(0));
 +        for c in 0..36 {
 +            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![TileId(1); 1024] });
 +        }

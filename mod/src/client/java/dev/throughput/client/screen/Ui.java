@@ -230,8 +230,8 @@ final class Ui {
 
 			if (count != null) {
 				g.nextStratum();
-				// Long ones shrink rather than run into the next slot.
-				float size = Math.min(1, 17f / this.font.width(count));
+				// Small, to leave the picture alone; long ones shrink rather than run into the next slot.
+				float size = Math.min(0.75f, 17f / this.font.width(count));
 				g.pose().pushMatrix();
 				g.pose().translate(px + 18 - this.font.width(count) * size, py + 18 - 8 * size);
 				g.pose().scale(size, size);

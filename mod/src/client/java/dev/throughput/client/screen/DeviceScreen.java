@@ -309,7 +309,7 @@ final class DeviceScreen extends MachineScreen {
 	private void power(Ui ui, Part.Device k, Circuit.Switch s) {
 		ui.text(LEFT, TOP + 2, k.on() ? "Closed: power flows" : "Open: the two sides are apart", k.on() ? Style.GREEN : Style.AMBER);
 		ui.toggle(LEFT, TOP + 20, 160, "Handle set to closed", s.closed, "Counts while no wire controls it", () -> device(Circuit.Switch.class, v -> v.closed = !v.closed));
-		ui.text(LEFT, TOP + 34, "While a condition holds it, the handle has no say.", Style.DIM);
+		ui.text(LEFT, TOP + 34, "A circuit condition overrules the handle", Style.DIM);
 	}
 
 	private void speaker(Ui ui, Protos p, Part.Device k, Circuit.Speaker s) {
@@ -318,7 +318,7 @@ final class DeviceScreen extends MachineScreen {
 		ui.text(LEFT, TOP + 20, "Volume", Style.DIM);
 		ui.number("Volume", LEFT + 60, TOP + 18, 40, s.volume / 100, 0, 100, "Percent", n -> change.accept(v -> v.volume = (int) n * 100));
 		ui.text(LEFT + 108, TOP + 20, "or from", Style.DIM);
-		Conditions.signal(ui, p, LEFT + 146, TOP + 15, "Volume signal", s.volumeFrom, false, id -> change.accept(v -> v.volumeFrom = id));
+		Conditions.signal(ui, p, LEFT + 152, TOP + 15, "Volume signal", s.volumeFrom, false, id -> change.accept(v -> v.volumeFrom = id));
 		ui.text(LEFT, TOP + 38, "Heard", Style.DIM);
 		ui.choice(LEFT + 60, TOP + 36, 80, Circuit.Speaker.REACH, s.reach, "How far it is heard", r -> change.accept(v -> v.reach = r));
 		ui.toggle(LEFT, TOP + 56, 106, "Several at once", s.polyphony, "", () -> change.accept(v -> v.polyphony = !v.polyphony));

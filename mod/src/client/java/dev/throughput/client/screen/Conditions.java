@@ -58,7 +58,7 @@ final class Conditions {
 	static void operand(Ui ui, Protos p, int x, int y, String name, Circuit.Operand o, boolean number, boolean special, Change<Circuit.Operand> change) {
 		IntConsumer pick = s -> change.by(v -> v.signal = s);
 		boolean constant = o.signal == Circuit.NO_SIGNAL && number;
-		ui.icon(x, y, o.signal == Circuit.NO_SIGNAL ? Icons.ADD : Icons.signal(p, o.signal), null,
+		ui.icon(x, y, constant ? Icons.NUMBER : o.signal == Circuit.NO_SIGNAL ? Icons.ADD : Icons.signal(p, o.signal), null,
 				Ui.tip(name + ": " + (constant ? "the number " + o.constant : Icons.signalName(p, o.signal)), "Click to choose"), b -> {
 					if (b == 1) {
 						pick.accept(Circuit.NO_SIGNAL);
