@@ -9,3 +9,4 @@ tp-base.workspace = true
 tp-belt.workspace = true
 tp-import.workspace = true
 tp-sim.workspace = true
+tp-logi.workspace = true
