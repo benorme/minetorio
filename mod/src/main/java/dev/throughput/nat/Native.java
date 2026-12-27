@@ -1,6 +1,7 @@
 package dev.throughput.nat;
 
 import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import static java.lang.foreign.ValueLayout.JAVA_SHORT;
@@ -12,6 +13,7 @@ import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.invoke.MethodHandle;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
 /**
@@ -24,6 +26,7 @@ final class Native {
 	private final Linker linker = Linker.nativeLinker();
 	private final SymbolLookup lookup;
 
+	private final MethodHandle lastError;
 	private final MethodHandle worldFromBundle;
 	private final MethodHandle worldLoad;
 	private final MethodHandle worldSave;
@@ -58,6 +61,7 @@ final class Native {
 		FunctionDescriptor open = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS);
 		FunctionDescriptor buffer = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT);
 		FunctionDescriptor keyed = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT);
+		this.lastError = bind("tp_last_error", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.worldFromBundle = bind("tp_world_from_bundle", open, false);
 		this.worldLoad = bind("tp_world_load", open, false);
 		this.worldSave = bind("tp_world_save", buffer, false);
@@ -93,6 +97,17 @@ final class Native {
 		}
 
 		return t instanceof RuntimeException r ? r : new IllegalStateException(t);
+	}
+
+	/** Text of the last failed call on this thread, so ask right after it. */
+	String lastError() {
+		try (Arena arena = Arena.ofConfined()) {
+			MemorySegment buf = arena.allocate(4096);
+			int n = (int) this.lastError.invokeExact(buf, (int) buf.byteSize());
+			return new String(buf.asSlice(0, n).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
 	}
 
 	int worldFromBundle(MemorySegment path, int len, MemorySegment out) {
