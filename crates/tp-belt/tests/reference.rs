@@ -27,12 +27,13 @@ fn compare(m: &Model, nets: &[BeltNet], what: &str) {
 /// Random inserts and removals on the model and nets of three different
 /// segment caps, comparing every item's place and movement every tick.
 fn run(seed: u64, st: &Style, ticks: u32) -> usize {
-    run_from(seed, st, ticks, false)
+    run_from(seed, st, ticks, false, 0)
 }
 
 /// With `crowded`, lanes start out with items at random distances, also below
-/// `SPACING` and in places nothing could be inserted.
-fn run_from(seed: u64, st: &Style, ticks: u32, crowded: bool) -> usize {
+/// `SPACING` and in places nothing could be inserted. A line is held or let go
+/// in `holds` per cent of the ticks.
+fn run_from(seed: u64, st: &Style, ticks: u32, crowded: bool, holds: u32) -> usize {
     let mut r = Rng::new(seed);
     let mut m = random_layout(&mut r, st);
     let mut nets = [build(&m, 1), build(&m, 512), build(&m, 8192)];
@@ -89,6 +90,16 @@ fn run_from(seed: u64, st: &Style, ticks: u32, crowded: bool) -> usize {
                 assert_eq!(net.take(at.seg, hit.index), Some(hit.payload));
             }
         }
+        if holds > 0 && r.below(100) < holds {
+            let l = r.below(st.lines);
+            let hold = r.below(3) == 0;
+            m.lines[l as usize].held = hold;
+            for net in &mut nets {
+                let v = net.version();
+                net.set_hold(LineId(l), hold).unwrap();
+                assert_eq!((net.is_held(LineId(l)), net.version()), (hold, v));
+            }
+        }
         m.tick();
         for net in &mut nets {
             net.tick();
@@ -135,7 +146,19 @@ fn crowded_lanes_open_up() {
             lines: 5 + r.below(12), splits: r.below(3), loops: [0, 30, 100][r.below(3) as usize],
             short: r.below(2) == 0, one_speed: r.below(2) == 0,
         };
-        run_from(seed, &st, 400, true);
+        run_from(seed, &st, 400, true, 0);
+    }
+}
+
+#[test]
+fn held_lines_stand_still_and_block() {
+    for seed in 7000..9000 {
+        let mut r = Rng::new(seed ^ 0x99);
+        let st = Style {
+            lines: 5 + r.below(12), splits: r.below(4), loops: [0, 30, 100][r.below(3) as usize],
+            short: r.below(2) == 0, one_speed: r.below(2) == 0,
+        };
+        run_from(seed, &st, 500, seed % 4 == 0, 8);
     }
 }
 
@@ -172,6 +195,9 @@ impl Script {
             let l = LineId(self.r.below(self.lines));
             let p = self.r.below(self.net.line_desc(l).len as u32 + 1) as i32;
             let at = self.net.locate(l, p);
+            if self.r.below(20) == 0 {
+                self.net.set_hold(l, self.r.below(2) == 0).unwrap();
+            }
             match self.r.below(5) {
                 0 | 1 => {
                     self.items += self.net.try_insert(at.seg, at.pos, payload(t)) as u32;
@@ -194,6 +220,12 @@ impl Script {
             let l = LineId(self.r.below(self.lines));
             let to = LineId(self.r.below(self.lines));
             if self.r.below(2) == 0 {
+                if self.net.line_desc(l).len >= 63 {
+                    self.net.watch(&[l], t).unwrap();
+                }
+                self.net.unwatch(WatchId(self.r.below(6)));
+            }
+            if self.r.below(2) == 0 {
                 let _ = self.net.link(l, Some((to, 0)));
             } else {
                 let _ = self.net.link(l, None);
@@ -201,6 +233,8 @@ impl Script {
             self.items -= self.net.commit().len() as u32;
         }
         self.woken.extend(self.net.tick());
+        self.woken.extend(self.net.changed());
+        self.woken.extend(self.net.arrived().iter().map(|a| a.1 .0));
         assert_eq!(self.net.stats().items, self.items, "items lost or made");
     }
 }
@@ -347,5 +381,94 @@ fn moved_waiters_fire_when_something_passes() {
             open.retain(|o| !woken.contains(&o.0));
         }
         assert!(fired > 20, "seed {seed}: {fired}");
+    }
+}
+
+/// Subscriptions report exactly the changes in what is on their lines, name the
+/// arrivals, and do not disturb anything.
+#[test]
+fn watches_report_every_change_and_nothing_else() {
+    for seed in 0..300u64 {
+        let mut r = Rng::new(seed);
+        let st = Style { lines: 16, splits: r.below(4), loops: [0, 40][seed as usize % 2], short: false, one_speed: seed % 3 > 0 };
+        let m = random_layout(&mut r, &st);
+        let (mut net, mut plain) = (build(&m, 2048), build(&m, 2048));
+        // Single lines, runs, and any old set, overlapping.
+        let mut sets: Vec<(WatchId, Vec<LineId>)> = vec![];
+        for k in 0..6 {
+            let mut lines = vec![];
+            let l = LineId(r.below(st.lines));
+            match k % 3 {
+                0 => lines.push(l),
+                1 => net.run_of(l, &mut lines),
+                _ => lines.extend((0..4).map(|_| LineId(r.below(st.lines)))),
+            }
+            sets.push((net.watch(&lines, 100 + k).unwrap(), lines));
+        }
+        // The one without subscriptions commits edits of the same lines at the
+        // same times: any edit may move the cut of a loop it is connected to.
+        let edit = |n: &mut BeltNet, lines: &[LineId]| {
+            let w = n.watch(lines, 0).unwrap();
+            n.unwatch(w);
+            n.commit();
+        };
+        net.commit();
+        edit(&mut plain, &sets.iter().flat_map(|s| s.1.clone()).collect::<Vec<_>>());
+        let on = |net: &BeltNet, lines: &[LineId]| -> Vec<u32> {
+            let mut v: Vec<u32> = net.held_items().filter(|h| lines.contains(&h.0)).map(|h| h.1 .0).collect();
+            for seg in net.segments() {
+                v.extend(net.items(seg, 0, i32::MAX).filter(|i| lines.contains(&net.line_at(Loc { seg, pos: i.pos }).0)).map(|i| i.payload.0));
+            }
+            v.sort();
+            v
+        };
+        let mut before: Vec<Vec<u32>> = sets.iter().map(|_| vec![]).collect();
+        let (mut serial, mut fired) = (0, 0);
+        for t in 0..800u32 {
+            if t == 400 {
+                net.unwatch(sets[0].0);
+                net.commit();
+                edit(&mut plain, &sets[0].1);
+                sets.remove(0);
+                before.remove(0);
+            }
+            // One change by machine a tick at most, so none cancels another.
+            let l = LineId(r.below(st.lines));
+            let p = r.below(net.line_desc(l).len as u32 + 1) as i32;
+            let put = serial;
+            if r.below(3) > 0 || t % 300 > 250 {
+                let ok = [&mut net, &mut plain].map(|n| {
+                    let at = n.locate(l, p);
+                    if t % 300 > 250 {
+                        // Within the line: how far its segment goes on differs.
+                        let (lo, hi) = ((p - 20).max(1), (p + 20).min(n.line_desc(l).len as i32));
+                        n.peek(at.seg, at.pos - p + lo, at.pos - p + hi).and_then(|h| n.take(at.seg, h.index))
+                    } else {
+                        n.try_insert(at.seg, at.pos, Payload(serial)).then_some(Payload(serial))
+                    }
+                });
+                assert_eq!(ok[0], ok[1], "seed {seed} tick {t}");
+                serial += 1;
+            }
+            net.tick();
+            plain.tick();
+            let mut arrived = net.arrived().to_vec();
+            for ((id, lines), was) in sets.iter().zip(&mut before) {
+                let now = on(&net, lines);
+                let token = net.watch_token(*id).unwrap();
+                // Put down at the end of a line it may be gone again already.
+                let gone = arrived.contains(&(token, Payload(put))) && !now.contains(&put);
+                assert_eq!(net.changed().iter().filter(|c| **c == token).count(), (now != *was || gone) as usize, "seed {seed} tick {t} {lines:?}: {was:?} {now:?}");
+                let mut new: Vec<u32> = arrived.iter().filter(|a| a.0 == token && !(gone && a.1 .0 == put)).map(|a| a.1 .0).collect();
+                new.sort();
+                assert_eq!(new, now.iter().copied().filter(|p| !was.contains(p)).collect::<Vec<_>>(), "seed {seed} tick {t}");
+                arrived.retain(|a| a.0 != token);
+                fired += (now != *was) as u32;
+                *was = now;
+            }
+            assert!(arrived.is_empty());
+            assert_eq!(dump_net(&m, &net), dump_net(&m, &plain), "seed {seed} tick {t}: watching changed the motion");
+        }
+        assert!(fired > 5, "seed {seed}");
     }
 }

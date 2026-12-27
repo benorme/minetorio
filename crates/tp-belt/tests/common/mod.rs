@@ -29,6 +29,8 @@ pub struct RefLine {
     /// Item parked at a cut edge: payload, units it may still move.
     pub hand: Option<(u32, i32)>,
     pub cut: bool,
+    /// Stands still and lets nothing in.
+    pub held: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +181,7 @@ impl Model {
     }
     fn after(&self, l: usize) -> i32 {
         match self.straight(l) {
+            Some(t) if !self.lines[l].cut && self.lines[t].held => self.room(t).min(S),
             Some(t) if !self.lines[l].cut => self.room(t),
             _ => S,
         }
@@ -207,7 +210,7 @@ impl Model {
             Some(i) => i.0,
             None => self.lines[t].len + self.beyond(t, limit - self.lines[t].len),
         };
-        if self.lines[l].cut { d.min(S) } else { d }
+        if self.lines[l].cut || self.lines[t].held { d.min(S) } else { d }
     }
     /// Furthest free place in `[lo, hi]`, see `BeltNet::fit`.
     fn fit(&self, l: usize, lo: i32, hi: i32) -> Option<i32> {
@@ -232,6 +235,7 @@ impl Model {
     fn cross(&mut self, l: usize, want: i32, moved: i32, payload: u32) -> Option<i32> {
         match self.lines[l].to {
             To::End => None,
+            To::Line(t, _) if self.lines[t].held => None,
             To::Line(t, e) if self.straight(l).is_none() => {
                 // Right behind the item ahead if there is one, else a whole step;
                 // only an item already there or further on is in the way.
@@ -264,6 +268,9 @@ impl Model {
                 };
                 for o in choice {
                     let t = self.splits[k].outs[o];
+                    if self.lines[t].held {
+                        continue;
+                    }
                     let mut p = (geom::SPLITTER_ENTRY + want).min(self.room(t) - S);
                     if c.in_prio.is_some() && self.room(t) > 1 {
                         p = p.max(1);
@@ -289,7 +296,7 @@ impl Model {
     fn leave(&mut self, l: usize, want: i32, moved: i32, payload: u32) -> Option<(i32, bool)> {
         if let Some(t) = self.glued(l) {
             let len = self.lines[t].len;
-            if want > len && self.lines[t].items.is_empty() {
+            if want > len && self.lines[t].items.is_empty() && !self.lines[t].held {
                 if let Some((x, gone)) = self.leave(t, want - len, moved + len, payload) {
                     return Some((len + x, gone));
                 }
@@ -307,6 +314,9 @@ impl Model {
     }
 
     fn step_line(&mut self, l: usize) {
+        if self.lines[l].held {
+            return;
+        }
         let (len, speed) = (self.lines[l].len, self.lines[l].speed);
         let parked = self.parked(l);
         let mut i = 0;
@@ -394,6 +404,16 @@ impl Model {
     pub fn insert(&mut self, l: usize, p: i32, payload: u32) -> bool {
         let ok = self.fit(l, p, p).is_some();
         if ok {
+            // On a seamless joint the item belongs to the line upstream. That
+            // matters when one of the two is held.
+            let (mut l, mut p) = (l, p);
+            while let (0, [f]) = (p, &self.feeders(l)[..]) {
+                let f = *f;
+                if self.straight(f).is_none() || self.lines[f].cut || self.lines[f].speed != self.lines[l].speed {
+                    break;
+                }
+                (l, p) = (f, self.lines[f].len);
+            }
             self.put(l, p, payload, 0);
         }
         ok
@@ -491,7 +511,7 @@ pub fn random_layout(r: &mut Rng, st: &Style) -> Model {
             _ => 256,
         };
         let speed = if st.one_speed || r.below(4) > 0 { speed } else { [8, 16, 24, 32, 5, 63][r.below(6) as usize] };
-        m.lines.push(RefLine { len, speed, to: To::End, from_split: None, items: vec![], hand: None, cut: false });
+        m.lines.push(RefLine { len, speed, to: To::End, from_split: None, items: vec![], hand: None, cut: false, held: false });
     }
     for _ in 0..st.splits {
         let mut pick = || r.below(n as u32) as usize;

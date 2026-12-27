@@ -1,7 +1,8 @@
 //! Derives lines and links from belt pieces on a tile grid.
 //!
 //! Line indices per piece: belt and underground exit 0 left, 1 right; an
-//! underground entrance adds 2 left, 3 right for the hidden part. A splitter
+//! underground entrance adds 2 left, 3 right for the hidden part (see
+//! [`TileBuilder::stub`] for one without an exit). A splitter
 //! has inputs 0..4 and outputs 4..8, each left half left/right lane, then right
 //! half. Left and right are seen facing along the piece's direction.
 
@@ -45,6 +46,8 @@ pub enum BeltShape {
 struct Node {
     piece: Piece,
     lines: [LineId; 8],
+    /// Hidden part of an entrance without an exit, see `TileBuilder::stub`.
+    stub: [LineId; 2],
     shape: BeltShape,
     splitter: SplitterId,
     live: bool,
@@ -106,7 +109,7 @@ impl TileBuilder {
             return false;
         }
         let mut node = Node {
-            piece, lines: [LineId::NONE; 8], shape: BeltShape::Straight, splitter: SplitterId::NONE, live: true,
+            piece, lines: [LineId::NONE; 8], stub: [LineId::NONE; 2], shape: BeltShape::Straight, splitter: SplitterId::NONE, live: true,
         };
         let line = |net: &mut BeltNet, index: usize, len: u16| {
             net.add_line(LineDesc { owner: piece.entity, index: index as u8, speed: piece.speed, len })
@@ -155,7 +158,7 @@ impl TileBuilder {
         let node = &mut self.nodes[id as usize];
         node.live = false;
         let piece = node.piece;
-        for l in node.lines {
+        for l in node.lines.into_iter().chain(node.stub) {
             if l.is_some() {
                 net.remove_line(l).expect("line of a live piece");
             }
@@ -170,6 +173,13 @@ impl TileBuilder {
 
     pub fn lines(&self, entity: EntityId) -> Option<&[LineId; 8]> {
         self.by_entity.get(&entity.0).map(|&i| &self.nodes[i as usize].lines)
+    }
+    /// The hidden lines (left, right) of an entrance that has no exit. They are
+    /// `UNDERGROUND_STUB_LEN` long, index 2 and 3 of their owner, and linked to
+    /// nothing: items caught underground when the exit goes wait there, pressed
+    /// together, until another exit appears. `lines` leaves them out.
+    pub fn stub(&self, entity: EntityId) -> Option<[LineId; 2]> {
+        self.by_entity.get(&entity.0).map(|&i| self.nodes[i as usize].stub).filter(|s| s[0].is_some())
     }
     pub fn shape(&self, entity: EntityId) -> Option<BeltShape> {
         self.by_entity.get(&entity.0).map(|&i| self.nodes[i as usize].shape)
@@ -337,11 +347,21 @@ impl TileBuilder {
             PieceKind::UndergroundIn { .. } => {
                 let exit = self.exit_of(&p);
                 let mut hidden = [n.lines[2], n.lines[3]];
-                if exit.is_none() && hidden[0].is_some() {
-                    for l in hidden {
-                        net.remove_line(l).expect("line of a live piece");
+                let mut stub = n.stub;
+                if exit.is_none() {
+                    for k in 0..2 {
+                        net.link(n.lines[k], None).expect("line of a live piece");
+                        if hidden[k].is_some() {
+                            net.link(hidden[k], None).expect("line of a live piece");
+                            net.set_line(hidden[k], UNDERGROUND_STUB_LEN, p.speed).expect("geometry table gives valid lines");
+                            stub[k] = core::mem::replace(&mut hidden[k], LineId::NONE);
+                        } else if stub[k].is_none() && make {
+                            let d = LineDesc { owner: p.entity, index: 2 + k as u8, speed: p.speed, len: UNDERGROUND_STUB_LEN };
+                            stub[k] = net.add_line(d).expect("geometry table gives valid lines");
+                        }
                     }
-                    hidden = [LineId::NONE; 2];
+                } else if hidden[0].is_none() && make {
+                    hidden = core::mem::replace(&mut stub, [LineId::NONE; 2]);
                 }
                 if let Some((e, dist)) = exit.filter(|_| make) {
                     let len = UNDERGROUND_LEN_PER_TILE * dist as u16;
@@ -361,6 +381,7 @@ impl TileBuilder {
                     put(net, hidden[1], Some((out[1], 0)));
                 }
                 self.nodes[i as usize].lines[2..4].copy_from_slice(&hidden);
+                self.nodes[i as usize].stub = stub;
             }
             PieceKind::Splitter => {
                 for h in 0..2 {
@@ -395,7 +416,7 @@ impl Snapshot for TileBuilder {
             w.u8(p.speed);
             let (k, tier, reach) = match p.kind {
                 PieceKind::Belt => (0, 0, 0),
-                PieceKind::UndergroundIn { tier, reach } => (1, tier, reach),
+                PieceKind::UndergroundIn { tier, reach } => (if n.stub[0].is_some() { 4 } else { 1 }, tier, reach),
                 PieceKind::UndergroundOut { tier, reach } => (2, tier, reach),
                 PieceKind::Splitter => (3, 0, 0),
             };
@@ -403,6 +424,9 @@ impl Snapshot for TileBuilder {
             n.lines.iter().for_each(|l| w.u32(l.0));
             w.u8(n.shape as u8);
             w.u32(n.splitter.0);
+            if k == 4 {
+                n.stub.iter().for_each(|l| w.u32(l.0));
+            }
         }
         w.u32(self.free.len() as u32);
         self.free.iter().for_each(|f| w.u32(*f));
@@ -415,7 +439,7 @@ impl Snapshot for TileBuilder {
         };
         for i in 0..r.u32()? {
             let mut n = Node {
-                piece: blank, lines: [LineId::NONE; 8], shape: BeltShape::Straight, splitter: SplitterId::NONE, live: r.bool()?,
+                piece: blank, lines: [LineId::NONE; 8], stub: [LineId::NONE; 2], shape: BeltShape::Straight, splitter: SplitterId::NONE, live: r.bool()?,
             };
             if n.live {
                 let p = &mut n.piece;
@@ -427,7 +451,8 @@ impl Snapshot for TileBuilder {
                 let (k, tier, reach) = (r.u8()?, r.u8()?, r.u8()?);
                 p.kind = match k {
                     0 => PieceKind::Belt,
-                    1 => PieceKind::UndergroundIn { tier, reach },
+                    // 4 has a stub; saves from before stubs have only 1.
+                    1 | 4 => PieceKind::UndergroundIn { tier, reach },
                     2 => PieceKind::UndergroundOut { tier, reach },
                     3 => PieceKind::Splitter,
                     _ => return Err(SnapError::Invalid("piece kind")),
@@ -442,6 +467,9 @@ impl Snapshot for TileBuilder {
                     _ => return Err(SnapError::Invalid("belt shape")),
                 };
                 n.splitter = SplitterId(r.u32()?);
+                if k == 4 {
+                    n.stub = [LineId(r.u32()?), LineId(r.u32()?)];
+                }
                 for h in 0..n.piece.halves() {
                     b.at.insert(n.piece.half(h), i);
                 }

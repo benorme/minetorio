@@ -22,10 +22,15 @@ impl Table {
     }
 }
 
-/// The one known difference. The game keeps a hidden line of nominal length 256
-/// on an entrance without an exit, linked to nothing; items caught in it stay
-/// until an exit appears. The builder spills them instead.
-const STUB: &str = "unpaired entrance has a hidden stub";
+/// A piece's lines in the game's order, the hidden stub of an entrance without
+/// an exit in the place of its hidden part.
+fn all_lines(b: &TileBuilder, id: u32) -> [LineId; 8] {
+    let mut l = *b.lines(EntityId(id)).unwrap();
+    if let Some(s) = b.stub(EntityId(id)) {
+        l[2..4].copy_from_slice(&s);
+    }
+    l
+}
 
 type Link = Option<(u32, u8, u16)>;
 
@@ -41,16 +46,16 @@ fn builder_derives_the_exported_lines() {
             t.check("piece accepted", ok, || format!("{name} {} at {},{}", r.id, r.x / 256, r.y / 256));
         }
         // As the world builder does it: pieces and items in one commit, close
-        // pairs included. Hidden stubs have no line to go to.
+        // pairs included.
         let mut count = 0;
         let each = |r: &Rec| -> Vec<(usize, u16, u32)> {
-            let l = *b.lines(EntityId(r.id)).unwrap();
+            let l = all_lines(&b, r.id);
             let on = (0..r.line_count()).filter(|&i| l[i].is_some());
             on.flat_map(|i| r.lines[i].1.iter().map(move |x| (i, r.lines[i].0 - x.0, x.1))).collect()
         };
         for r in recs {
             for (i, pos, p) in each(r) {
-                net.seed_item(b.lines(EntityId(r.id)).unwrap()[i], pos, Payload(p)).unwrap();
+                net.seed_item(all_lines(&b, r.id)[i], pos, Payload(p)).unwrap();
                 count += 1;
             }
         }
@@ -58,7 +63,7 @@ fn builder_derives_the_exported_lines() {
         assert_eq!(net.stats().items, count);
         for r in recs {
             for (i, pos, p) in each(r) {
-                let at = net.locate(b.lines(EntityId(r.id)).unwrap()[i], pos as i32);
+                let at = net.locate(all_lines(&b, r.id)[i], pos as i32);
                 assert!(net.items(at.seg, at.pos, at.pos).any(|x| x.payload.0 == p), "{name} {} line {} at {pos}", r.id, i + 1);
             }
         }
@@ -68,12 +73,13 @@ fn builder_derives_the_exported_lines() {
         let mut feeders: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for r in recs {
             let at = || format!("{name} {} {:?} at {},{}", r.id, r.kind, r.x as f32 / 256.0, r.y as f32 / 256.0);
-            let lines = b.lines(EntityId(r.id)).unwrap();
+            let lines = &all_lines(&b, r.id);
             let stub = r.kind == Kind::In && r.pair.is_none();
-            let n = if stub { 2 } else { r.line_count() };
+            let n = r.line_count();
             t.check("line count", lines.iter().filter(|l| l.is_some()).count() == n, at);
             if stub {
-                t.check(STUB, r.lines[2].0 == 0, at);
+                let l = b.stub(EntityId(r.id)).unwrap();
+                t.check("unpaired entrance has a hidden stub", l == [lines[2], lines[3]] && net.line_target(l[0]).is_none(), at);
                 stubbed += r.lines[2].1.len() + r.lines[3].1.len();
             }
             if r.kind == Kind::Belt {
@@ -129,6 +135,6 @@ fn builder_derives_the_exported_lines() {
     }
     println!("items seeded through the builder in one commit: {seeded}, all in place");
     println!("items inside hidden stubs of unpaired entrances: {stubbed}");
-    let bad: Vec<_> = t.0.iter().filter(|(k, v)| v.1 > 0 && **k != STUB).map(|x| x.0).collect();
+    let bad: Vec<_> = t.0.iter().filter(|(_, v)| v.1 > 0).map(|x| x.0).collect();
     assert!(bad.is_empty(), "mismatches: {bad:?}");
 }

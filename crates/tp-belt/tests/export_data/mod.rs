@@ -18,11 +18,17 @@ pub fn root() -> Option<PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|a| a.join("local/export")).find(|p| p.is_dir())
 }
 
-/// Directory `name` of the export if it holds `file`; says so when skipping.
+/// Directory `name` of the export if it holds `file`, or the last one whose name
+/// starts with it (`huel-v2` for `huel`). Says so when there is none.
 pub fn find(name: &str, file: &str) -> Option<PathBuf> {
-    let p = root().map(|r| r.join(name)).filter(|p| p.join(file).exists());
+    let root = root()?;
+    let mut all: Vec<PathBuf> = std::fs::read_dir(&root).ok()?.map(|d| d.unwrap().path()).collect();
+    all.retain(|p| p.file_name().unwrap().to_string_lossy().starts_with(name) && p.join(file).exists());
+    all.sort();
+    let exact = root.join(name);
+    let p = if all.contains(&exact) { Some(exact) } else { all.pop() };
     if p.is_none() {
-        eprintln!("skipped: no export at local/export/{name}");
+        eprintln!("skipped: no export at {}/{name}*", root.display());
     }
     p
 }
