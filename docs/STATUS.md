@@ -65,13 +65,50 @@ on an idle machine.
 and driving, multiplayer transport (the core is ready for it: deterministic,
 action-only, snapshots, checksums), natives for Windows and Linux.
 
-## In flight (COORDINATOR to fill)
+## In flight
 
-_Placeholder. Per branch: what it does, who runs it, what it must merge first._
+Each of these is a branch in its own checkout under `.claude/worktrees`, not
+yet merged. Merge order for anything touching `tp-sim` is one at a time: the
+branch merges `main`, re-runs the tests, re-blesses `tp-ffi` fixtures last.
 
-## Queue (COORDINATOR to fill)
+- **Fluids and circuits import** (`import-3a-openings`): rebasing onto the
+  robots-and-rail import; also filling beacons, forces, recipe locks, ground
+  classes 8 (lava) and 9 (open space), and typed records for export format 3.
+  Until it merges, `tp-import` test `report_is_clean` fails on `main`.
+- **Machines against the game**: inserters, crafters, drills and labs compared
+  with recorded game ticks (`local/export/trace-m-*`). First priority is the
+  output-full rule: machines currently craft to a full stack.
+- **Combat wiring** and **space wiring** into `tp-sim`. Combat widens the class
+  field to six bits and takes ids 22 to 29 and tags 90 to 99; space takes ids
+  30 to 39 and tags 100 to 109.
+- **Mod drawing** (`mod-wave5b`): renderer onto frame sections; robots,
+  trains, signals, track, wires, pipes, lava, platform sky.
+- **Mod screens**: trains, stops, roboports, logistic requests, combinators,
+  fluids, beacons, research, power graph; Java bindings for tags 40 and up.
+- **Demo kit** in `local/demo/`: jar, steps, flythrough, stills.
+- **Verification script** (`scripts/verify.sh`).
 
-_Placeholder. In order, with the brief or the DESIGN section each item rests on._
+## Queue
+
+1. Map export format 3 (combat and space) onto the two wirings once merged.
+2. Check trains, robots and fluids against recorded game ticks, reusing the
+   machine-check harness.
+3. World-crate differences found by the doc reconcile: a power switch flips in
+   the same tick in `stage_robots` but the next tick per `circuits.rs`; the
+   circuit crate keeps its own RNG; burner inserters use no fuel; pump and
+   boiler boxes count as part of a pipe pool.
+4. Crate disagreements to settle while wiring: clock ids (`tp-sim` 0 and 1,
+   `tp-combat` `u32::MAX` and `MAX - 1`, and its time reads a tick behind);
+   first tick (world starts at 0, `tp-space` asserts 1); rocket capacity
+   (`tune::ROCKET_LIFT` versus `set_item_loads`); signal codes run opposite
+   ways in the core and `art/TPMODEL.md`.
+5. Lightning on Fulgora, so that surface can stop using free power.
+6. One command in game that exports and opens a save `.zip` (offered to the
+   owner; not yet asked for).
+7. Benchmarks on a quiet machine, headless and in game.
+8. Packaging: `--profile dist` for the jar's library; Windows and Linux.
+9. Not started: blueprints, vehicles and player driving, train coupling by
+   hand, map generation past the explored area, multiplayer transport.
 
 ## Things to know before resuming
 
