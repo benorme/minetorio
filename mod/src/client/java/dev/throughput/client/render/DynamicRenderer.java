@@ -2,6 +2,7 @@ package dev.throughput.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.throughput.client.SimClient;
 import dev.throughput.client.SimFrame;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
@@ -34,6 +35,7 @@ import org.jspecify.annotations.Nullable;
 public final class DynamicRenderer {
 	public static final DynamicRenderer INSTANCE = new DynamicRenderer();
 
+	private static final ChunkData.Entity[] NONE = {};
 	private static final float FX = 1f / 256;
 	private static final float ITEM_HALF = 0.19f;
 	/** Belt decks of all our models, and a hair, so items do not share their plane. */
@@ -174,7 +176,8 @@ public final class DynamicRenderer {
 		Frustum frustum = context.levelState().cameraRenderState.cullFrustum;
 		int cx = (int) Math.floor(cam.x) >> 5;
 		int cz = (int) Math.floor(cam.z) >> 5;
-		view.sim().setView(view.surface(), cx, cz, RenderConfig.NEAR_CHUNKS, RenderConfig.NEAR_CHUNKS);
+		int near = near(cam.y);
+		view.sim().setView(view.surface(), cx, cz, near, near);
 		index(view, cx, cz);
 		long indexed = System.nanoTime();
 		SimFrame frame = view.sim().frame();
@@ -218,6 +221,13 @@ public final class DynamicRenderer {
 		}
 	}
 
+	/** No more chunks than the camera can be within drawing distance of, so the core prepares nothing in vain. */
+	private static int near(double y) {
+		double up = Math.max(0, y - DECK);
+		double reach = Math.sqrt(Math.max(0, RenderConfig.ITEM_DISTANCE * RenderConfig.ITEM_DISTANCE - up * up));
+		return Math.min(RenderConfig.NEAR_CHUNKS, (int) Math.ceil(reach / 32));
+	}
+
 	private void timed(Runnable r) {
 		long start = System.nanoTime();
 		r.run();
@@ -242,7 +252,10 @@ public final class DynamicRenderer {
 
 		for (int z = cz - RenderConfig.NEAR_CHUNKS; z <= cz + RenderConfig.NEAR_CHUNKS; z++) {
 			for (int x = cx - RenderConfig.NEAR_CHUNKS; x <= cx + RenderConfig.NEAR_CHUNKS; x++) {
-				for (ChunkData.Entity e : view.statics().entities(view.surface(), x, z)) {
+				SimClient.Statics statics = view.statics().peek(view.surface(), x, z);
+
+				// Those still being fetched change the version when they arrive.
+				for (ChunkData.Entity e : statics == null ? NONE : statics.entities()) {
 					Protos.EntityProto p = view.sim().entity(e.proto());
 
 					if (p != null && models.get(p).hasDynamic && !this.byId.containsKey(e.id())) {
@@ -311,16 +324,21 @@ public final class DynamicRenderer {
 		return this.light;
 	}
 
-	private void sprite(PoseStack.Pose pose, VertexConsumer out, TextureAtlasSprite s, float x, float y, float z, int light) {
-		float x0 = x - ITEM_HALF;
-		float x1 = x + ITEM_HALF;
-		float z0 = z - ITEM_HALF;
-		float z1 = z + ITEM_HALF;
+	private void sprite(PoseStack.Pose pose, VertexConsumer out, TextureAtlasSprite s, float x, float y, float z, float half, int light) {
+		float x0 = x - half;
+		float x1 = x + half;
+		float z0 = z - half;
+		float z1 = z + half;
 		vertex(pose, out, x0, y, z0, s.getU0(), s.getV0(), light);
 		vertex(pose, out, x0, y, z1, s.getU0(), s.getV1(), light);
 		vertex(pose, out, x1, y, z1, s.getU1(), s.getV1(), light);
 		vertex(pose, out, x1, y, z0, s.getU1(), s.getV0(), light);
 		this.frameVertices += 4;
+	}
+
+	/** Items dwindle to nothing over the last stretch instead of vanishing at once. */
+	private static float shrunk(double d2) {
+		return ITEM_HALF * (float) ((RenderConfig.ITEM_DISTANCE - Math.sqrt(d2)) / (RenderConfig.ITEM_DISTANCE - RenderConfig.ITEM_FULL));
 	}
 
 	private void vertex(PoseStack.Pose pose, VertexConsumer out, float x, float y, float z, float u, float v, int light) {
@@ -332,6 +350,7 @@ public final class DynamicRenderer {
 			Vec3 cam, float ahead) {
 		double dy = DECK - cam.y;
 		double far = RenderConfig.ITEM_DISTANCE * RenderConfig.ITEM_DISTANCE;
+		double close = RenderConfig.ITEM_FULL * RenderConfig.ITEM_FULL;
 
 		for (int i = 0, n = f.items(); i < n; i++) {
 			int id = f.itemId(i);
@@ -347,8 +366,10 @@ public final class DynamicRenderer {
 			double dx = x - cam.x;
 			double dz = z - cam.z;
 
-			if (dx * dx + dy * dy + dz * dz < far && frustum.pointInFrustum(x, DECK, z) && light(level, x, z) >= 0) {
-				sprite(pose, out, icons[id], (float) (x - cam.x), (float) (DECK - cam.y), (float) (z - cam.z), light(level, x, z));
+			double d2 = dx * dx + dy * dy + dz * dz;
+
+			if (d2 < far && frustum.pointInFrustum(x, DECK, z) && light(level, x, z) >= 0) {
+				sprite(pose, out, icons[id], (float) (x - cam.x), (float) (DECK - cam.y), (float) (z - cam.z), d2 < close ? ITEM_HALF : shrunk(d2), light(level, x, z));
 			}
 		}
 	}
@@ -361,7 +382,7 @@ public final class DynamicRenderer {
 				transforms(l, cam);
 				Vector3f p = this.world[hand.part()].transformPosition(hand.pos()[0] / 16, hand.pos()[1] / 16, hand.pos()[2] / 16,
 						this.normal);
-				sprite(pose, out, icons[l.item], p.x, p.y, p.z, light(level, l.entity.x() * (double) FX, l.entity.z() * (double) FX));
+				sprite(pose, out, icons[l.item], p.x, p.y, p.z, ITEM_HALF, light(level, l.entity.x() * (double) FX, l.entity.z() * (double) FX));
 			}
 		}
 	}

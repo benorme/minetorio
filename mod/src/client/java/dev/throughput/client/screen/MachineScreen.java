@@ -5,6 +5,7 @@ import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -20,10 +21,27 @@ final class MachineScreen extends SimScreen {
 	private static final int FACTS_X = LEFT + 84;
 	private static final int FACTS_Y = TOP + 28;
 	private static final int LINES = (BOTTOM - FACTS_Y) / 10;
+	private static final int FACTS_W = INNER - 84;
 	private int scroll;
 
 	MachineScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
+	}
+
+	/** Gives a value a line of its own where it does not fit beside its label. */
+	private List<Facts.Line> split(List<Facts.Line> lines) {
+		List<Facts.Line> out = new ArrayList<>();
+
+		for (Facts.Line l : lines) {
+			if (this.font.width(l.label()) + 6 + this.font.width(l.value()) <= FACTS_W) {
+				out.add(l);
+			} else {
+				out.add(new Facts.Line(l.label(), ""));
+				out.add(new Facts.Line("", l.value()));
+			}
+		}
+
+		return out;
 	}
 
 	private interface Place {
@@ -60,13 +78,13 @@ final class MachineScreen extends SimScreen {
 		}
 
 		stack(d, (inv, at) -> text(g, inventoryName(inv), x + LEFT, y + at, Style.DIM));
-		List<Facts.Line> facts = sim == null ? List.of() : Facts.lines(d, sim, protos);
+		List<Facts.Line> facts = sim == null ? List.of() : split(Facts.lines(d, sim, protos));
 		this.scroll = Math.clamp(this.scroll, 0, Math.max(0, facts.size() - LINES));
 
 		for (int i = 0; i < Math.min(LINES, facts.size() - this.scroll); i++) {
 			Facts.Line line = facts.get(i + this.scroll);
 			text(g, line.label(), x + FACTS_X, y + FACTS_Y + i * 10, Style.DIM);
-			String value = this.font.plainSubstrByWidth(line.value(), INNER - 84 - this.font.width(line.label()) - 6);
+			String value = this.font.plainSubstrByWidth(line.value(), FACTS_W);
 			text(g, value, x + LEFT + INNER - this.font.width(value), y + FACTS_Y + i * 10, Style.TEXT);
 		}
 

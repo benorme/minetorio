@@ -1,59 +1,83 @@
 package dev.throughput.world;
 
 import java.util.Locale;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.material.MapColor;
 
 /**
- * Rough material of a machine, for whoever only sees blocks: maps, and distant
- * terrain, which takes its colour from {@link #sprite}.
+ * Colour of a machine for whoever only sees blocks: maps, and distant terrain,
+ * which takes it from {@link #sprite}. The tones are the means our models show
+ * from above, gathered into twenty groups; darkest first.
  */
 public enum Look implements StringRepresentable {
-	SOOT(0x191A1D, MapColor.COLOR_BLACK, "black_concrete"),
-	GUNMETAL(0x303436, MapColor.TERRACOTTA_BLACK, "polished_blackstone"),
-	IRON(0x4F514F, MapColor.COLOR_GRAY, "cobbled_deepslate"),
-	WORN(0x69655A, MapColor.DEEPSLATE, "tuff"),
-	RUST(0x7C4529, MapColor.TERRACOTTA_BROWN, "brown_terracotta"),
-	OLIVE(0x575D3D, MapColor.TERRACOTTA_GREEN, "green_terracotta"),
-	OCHRE(0x876C35, MapColor.WOOD, "spruce_planks"),
-	SAGE(0x59675E, MapColor.TERRACOTTA_CYAN, "cyan_terracotta"),
-	CONCRETE(0x6C6961, MapColor.STONE, "andesite"),
-	BRICK(0x573329, MapColor.TERRACOTTA_RED, "nether_bricks"),
-	CHALK(0x9B9788, MapColor.COLOR_LIGHT_GRAY, "light_gray_concrete"),
-	TEAL(0x36797A, MapColor.WARPED_STEM, "warped_planks"),
-	PLUM(0x7A4B7E, MapColor.CRIMSON_STEM, "crimson_planks"),
-	EMBER(0xB84A25, MapColor.TERRACOTTA_ORANGE, "terracotta"),
-	CELL(0x27303F, MapColor.TERRACOTTA_BLUE, "blue_terracotta");
+	L00(0x252427),
+	L01(0x2D2C2E),
+	L02(0x373434),
+	L03(0x443B32),
+	L04(0x3B3B3C),
+	L05(0x44403F),
+	L06(0x603B2D),
+	L07(0x504F2D),
+	L08(0x54413D),
+	L09(0x494846),
+	L10(0x624534),
+	L11(0x3C5754),
+	L12(0x60513F),
+	L13(0x7E4430),
+	L14(0x56544F),
+	L15(0x67574B),
+	L16(0x795D3C),
+	L17(0x605F58),
+	L18(0x714571),
+	L19(0x72736C);
 
-	/** The art palette's middle tone for the material. */
 	private final int tone;
 	public final MapColor map;
-	/** A block sprite whose mean colour stands for the material. */
-	public final String sprite;
+	/** A plain square of the tone. */
+	public final Identifier sprite;
 
-	Look(int tone, MapColor map, String sprite) {
+	Look(int tone) {
 		this.tone = tone;
-		this.map = map;
-		this.sprite = "block/" + sprite;
+		this.map = mapColor(tone);
+		this.sprite = Identifier.fromNamespaceAndPath("throughput_far", String.format(Locale.ROOT, "block/look_%02d", ordinal()));
 	}
 
-	static Look nearest(int rgb) {
-		Look best = IRON;
-		int least = Integer.MAX_VALUE;
+	private static int distance(int a, int b) {
+		int dr = (a >> 16 & 255) - (b >> 16 & 255);
+		int dg = (a >> 8 & 255) - (b >> 8 & 255);
+		int db = (a & 255) - (b & 255);
+		return 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+	}
 
-		for (Look l : values()) {
-			int dr = (l.tone >> 16 & 255) - (rgb >> 16 & 255);
-			int dg = (l.tone >> 8 & 255) - (rgb >> 8 & 255);
-			int db = (l.tone & 255) - (rgb & 255);
-			int d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+	private static MapColor mapColor(int tone) {
+		MapColor best = MapColor.STONE;
 
-			if (d < least) {
-				least = d;
-				best = l;
+		// Zero is "nothing here"; ids end where byId starts returning that.
+		for (int id = 1; id < 64; id++) {
+			MapColor c = MapColor.byId(id);
+
+			if (c != MapColor.NONE && distance(c.col, tone) < distance(best.col, tone)) {
+				best = c;
 			}
 		}
 
 		return best;
+	}
+
+	static Look nearest(int rgb) {
+		Look best = values()[0];
+
+		for (Look l : values()) {
+			best = distance(l.tone, rgb) < distance(best.tone, rgb) ? l : best;
+		}
+
+		return best;
+	}
+
+	/** For things without a model. */
+	static Look plain() {
+		return nearest(0x4F514F);
 	}
 
 	@Override

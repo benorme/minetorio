@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -148,44 +149,63 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		return out;
 	}
 
-	/** The material that covers most of what faces up, as seen from far above. */
+	/** The mean colour from straight above: of the topmost face over each pixel of the footprint. */
 	private static Look look(JsonObject m) throws IOException {
-		String texture = m.get("texture").getAsString();
-		BufferedImage image;
-
-		try (InputStream in = open("textures/" + texture.substring(texture.indexOf(':') + 1) + ".png")) {
-			image = in == null ? null : ImageIO.read(in);
-		}
-
-		int[] votes = new int[Look.values().length];
-		int most = Look.IRON.ordinal();
+		int w = m.getAsJsonArray("footprint").get(0).getAsInt() * 16;
+		int h = m.getAsJsonArray("footprint").get(1).getAsInt() * 16;
+		int[] height = new int[w * h];
+		int[] color = new int[w * h];
+		Map<String, BufferedImage> images = new HashMap<>();
 
 		for (JsonElement el : m.getAsJsonArray("parts")) {
 			JsonObject p = el.getAsJsonObject();
 
-			if (image == null || p.has("strip")) {
+			if (p.has("shapes") && p.getAsJsonArray("shapes").asList().stream().noneMatch(s -> s.getAsInt() == 0)) {
 				continue;
 			}
 
-			for (JsonElement box : p.getAsJsonArray("boxes")) {
-				JsonArray uv = box.getAsJsonObject().getAsJsonObject("faces").getAsJsonArray("up");
+			String texture = p.has("strip") ? m.getAsJsonObject("strips").getAsJsonObject(p.get("strip").getAsString()).get("texture").getAsString()
+					: m.get("texture").getAsString();
+			BufferedImage image = images.containsKey(texture) ? images.get(texture) : image(texture);
+			images.put(texture, image);
 
-				for (int y = uv == null ? 0 : uv.get(1).getAsInt(); uv != null && y < uv.get(3).getAsInt(); y++) {
-					for (int x = uv.get(0).getAsInt(); x < uv.get(2).getAsInt(); x++) {
-						int c = image.getRGB(x, y);
+			for (JsonElement b : p.getAsJsonArray("boxes")) {
+				JsonArray uv = b.getAsJsonObject().getAsJsonObject("faces").getAsJsonArray("up");
+				float[] c = corners(b.getAsJsonObject());
 
-						if (c >>> 24 != 0) {
-							votes[Look.nearest(c).ordinal()]++;
+				for (int z = Math.max(0, (int) c[2]); image != null && uv != null && z < Math.min(h, c[5]); z++) {
+					for (int x = Math.max(0, (int) c[0]); x < Math.min(w, c[3]); x++) {
+						int texel = image.getRGB(uv.get(0).getAsInt() + x - (int) c[0], uv.get(1).getAsInt() + z - (int) c[2]);
+
+						if (texel >>> 24 != 0 && c[4] > height[z * w + x]) {
+							height[z * w + x] = (int) c[4];
+							color[z * w + x] = texel;
 						}
 					}
 				}
 			}
 		}
 
-		for (int i = 0; i < votes.length; i++) {
-			most = votes[i] > votes[most] ? i : most;
+		long r = 0;
+		long g = 0;
+		long b = 0;
+		long n = 0;
+
+		for (int i = 0; i < color.length; i++) {
+			if (height[i] > 0) {
+				r += color[i] >> 16 & 255;
+				g += color[i] >> 8 & 255;
+				b += color[i] & 255;
+				n++;
+			}
 		}
 
-		return Look.values()[most];
+		return n == 0 ? Look.plain() : Look.nearest((int) (r / n) << 16 | (int) (g / n) << 8 | (int) (b / n));
+	}
+
+	private static BufferedImage image(String texture) throws IOException {
+		try (InputStream in = open("textures/" + texture.substring(texture.indexOf(':') + 1) + ".png")) {
+			return in == null ? null : ImageIO.read(in);
+		}
 	}
 }
