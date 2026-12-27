@@ -1,0 +1,285 @@
+//! Single creatures: walking, chasing, attacking.
+
+use crate::*;
+
+impl Combat {
+    /// Adds a resting creature, kept by `nest` if it is given and has room.
+    pub fn add_creature(&mut self, spec: CreatureSpecId, surface: SurfaceId, force: ForceId, pos: Pos, nest: Option<BodyId>) -> BodyId {
+        let n = nest.map_or(NIL, |id| {
+            let b = &self.bodies[id.0];
+            assert!(b.kind == Kind::Nest as u8);
+            b.part
+        });
+        BodyId(self.new_creature(spec, surface.0, force.0, pos, n))
+    }
+    pub(crate) fn new_creature(&mut self, spec: CreatureSpecId, surface: u16, force: u8, pos: Pos, nest: u32) -> u32 {
+        let c = self.creatures.add(Creature {
+            body: NIL,
+            spec,
+            state: State::Rest as u8,
+            nest,
+            group: NIL,
+            slot: 0,
+            target: Ref::NONE,
+            home: pos,
+            vel: Pos::default(),
+            frac: 0,
+            since: 0,
+            origin: pos,
+            strike: 0,
+            listed: false,
+        });
+        let id = self.add_body(Kind::Creature, self.creature_specs[spec.idx()].body, surface, force, pos, 0, c);
+        self.creatures[c].body = id;
+        if nest != NIL {
+            sorted_insert(&mut self.nests[nest].owned, c);
+        }
+        self.stir(id);
+        id
+    }
+    pub(crate) fn drop_creature(&mut self, c: u32) {
+        self.leave_group(c);
+        self.leave_nest(c);
+        if self.creatures[c].listed {
+            self.movers.retain(|&m| m != c);
+        }
+        self.creatures.remove(c);
+    }
+
+    /// Upper bound of the units a creature can move in one tick.
+    pub(crate) fn pace(&self, spec: CreatureSpecId) -> u16 {
+        let speed = self.creature_specs[spec.idx()].speed as u64 * self.tuning.catch_up as u64;
+        ((speed >> 16) + 2).min(u16::MAX as u64) as u16
+    }
+
+    pub(crate) fn set_state(&mut self, c: u32, s: State) {
+        let old = State::from_u8(self.creatures[c].state).unwrap();
+        if old == s {
+            return;
+        }
+        self.count_in_group(c, -1);
+        self.creatures[c].state = s as u8;
+        self.count_in_group(c, 1);
+        if old.moving() == s.moving() {
+            return;
+        }
+        let Creature { body, spec, listed, .. } = self.creatures[c];
+        if s.moving() {
+            self.index.set_pace(body, self.pace(spec));
+            if !listed {
+                self.creatures[c].listed = true;
+                self.movers.push(c);
+                self.movers_new = true;
+            }
+            self.stir(body);
+        } else {
+            self.index.set_pace(body, 0);
+            self.creatures[c].vel = Pos::default();
+        }
+    }
+
+    pub(crate) fn chase(&mut self, c: u32, target: Ref) {
+        let now = self.turn();
+        let at = self.bodies[self.creatures[c].body].pos;
+        let cr = &mut self.creatures[c];
+        (cr.target, cr.since, cr.origin) = (target, now, at);
+        self.set_state(c, State::Chase);
+    }
+    /// Stands still and attacks when it is ready.
+    fn attack(&mut self, c: u32, target: Ref) {
+        let warmup = self.creature_specs[self.creatures[c].spec.idx()].attack.warmup.max(1) as u64;
+        let cr = &mut self.creatures[c];
+        cr.target = target;
+        cr.strike = cr.strike.max(self.now + warmup);
+        let at = cr.strike;
+        self.set_state(c, State::Strike);
+        self.wake(at, T_CREATURE, c);
+    }
+
+    /// What to do when there is no target (any more).
+    pub(crate) fn resume(&mut self, c: u32) {
+        self.creatures[c].target = Ref::NONE;
+        let g = self.creatures[c].group;
+        if g == NIL {
+            let away = self.bodies[self.creatures[c].body].pos != self.creatures[c].home;
+            self.set_state(c, if away { State::Return } else { State::Rest });
+        } else if self.groups[g].phase == Phase::Hunt as u8 {
+            let mask = self.creature_specs[self.creatures[c].spec.idx()].attack.mask;
+            match self.nearest_enemy(c, mask, self.tuning.hunt_radius) {
+                Some(t) => self.chase(c, t),
+                None => self.set_state(c, State::Halt),
+            }
+        } else {
+            self.set_state(c, State::March);
+        }
+    }
+
+    fn nearest_enemy(&self, c: u32, mask: u8, reach: u32) -> Option<Ref> {
+        let b = &self.bodies[self.creatures[c].body];
+        let half = self.body_spec(b).half;
+        let slack = (self.max_half + half.x.max(half.y)) as u32;
+        let near = |plane: u8| {
+            self.index.nearest(b.surface, plane, b.pos, reach, slack, |_, n| {
+                let d = gap2(b.pos, half, n.pos, n.half);
+                (d <= sq(reach) && self.hostile(b.force, n.force)).then_some(d)
+            })
+        };
+        let best = (0..4).filter(|p| mask >> p & 1 != 0).filter_map(near).min();
+        best.map(|(_, id)| self.make_ref(id))
+    }
+
+    /// Whether it can hit the target from where it stands: from as near as it
+    /// likes to be when `settling`, else from its full range.
+    fn reaches(&self, c: u32, t: &Body, settling: bool) -> bool {
+        let cr = &self.creatures[c];
+        let b = &self.bodies[cr.body];
+        let a = &self.creature_specs[cr.spec.idx()].attack;
+        let mut reach = a.range;
+        if settling && a.approach > 0 && a.approach < a.range {
+            reach = a.approach + (mix(c as u64) % (a.range - a.approach + 1) as u64) as u32;
+        }
+        self.gap(a.mode, b, t) <= sq(reach.max(self.tuning.touch)) && b.surface == t.surface
+    }
+    /// Squared distance as an attack measures it.
+    pub(crate) fn gap(&self, mode: u8, from: &Body, to: &Body) -> u64 {
+        let none = Pos::default();
+        let half = |b: &Body| self.body_spec(b).half;
+        match RangeMode::from_u8(mode) {
+            Some(RangeMode::Centres) => dist2(from.pos, to.pos),
+            Some(RangeMode::CentreToBox) => gap2(from.pos, none, to.pos, half(to)),
+            _ => gap2(from.pos, half(from), to.pos, half(to)),
+        }
+    }
+
+    /// Time to strike.
+    pub(crate) fn creature_timer(&mut self, c: u32, rng: &mut Rng) {
+        let Some(&cr) = self.creatures.get(c) else { return };
+        if cr.state != State::Strike as u8 || cr.strike > self.now {
+            return;
+        }
+        let Some(&t) = self.deref(cr.target) else {
+            self.resume(c);
+            return;
+        };
+        if !self.reaches(c, &t, false) {
+            self.chase(c, cr.target);
+            return;
+        }
+        let a = self.creature_specs[cr.spec.idx()].attack;
+        let b = self.bodies[cr.body];
+        let bonus = |v: &Vec<u32>| ONE + v.get(a.category as usize).copied().unwrap_or(0);
+        let f = &self.forces[b.force as usize];
+        let power = q16(a.power as u64, bonus(&f.damage) as u64) as u32;
+        let mut wait = (a.cooldown << 16) / bonus(&f.speed) as u64;
+        if a.deviation > 0 {
+            let part = ONE - a.deviation + rng.below(2 * a.deviation + 1);
+            wait = q16(wait, part as u64);
+        }
+        let at = self.now + wait.div_ceil(CLOCK_ONE).max(1);
+        self.creatures[c].strike = at;
+        self.wake(at, T_CREATURE, c);
+        self.launch(a.shot, power, cr.body, cr.target);
+    }
+
+    /// Advances everything that walks, in order of index.
+    pub(crate) fn move_creatures(&mut self) {
+        if self.movers.is_empty() {
+            return;
+        }
+        if std::mem::take(&mut self.movers_new) {
+            self.movers.sort_unstable();
+        }
+        let mut kept = 0;
+        // Moving creatures never set others in motion.
+        for k in 0..self.movers.len() {
+            let c = self.movers[k];
+            if State::from_u8(self.creatures[c].state).unwrap().moving() {
+                self.move_creature(c);
+            }
+            if State::from_u8(self.creatures[c].state).unwrap().moving() {
+                self.movers[kept] = c;
+                kept += 1;
+            } else {
+                self.creatures[c].listed = false;
+            }
+        }
+        self.movers.truncate(kept);
+    }
+
+    fn move_creature(&mut self, c: u32) {
+        self.work.creatures_moved += 1;
+        let cr = self.creatures[c];
+        let b = self.bodies[cr.body];
+        let speed = self.creature_specs[cr.spec.idx()].speed;
+        let (to, speed) = match State::from_u8(cr.state) {
+            Some(State::March) => {
+                let g = &self.groups[cr.group];
+                let marching = g.phase == Phase::Travel as u8 && g.purpose != Purpose::Home as u8;
+                if marching && (self.now + c as u64).is_multiple_of(self.tuning.look_ticks as u64) {
+                    let s = &self.creature_specs[cr.spec.idx()];
+                    let (mask, vision) = (s.attack.mask & class::MILITARY, s.vision);
+                    if let Some(t) = self.nearest_enemy(c, mask, vision) {
+                        self.chase(c, t);
+                        return;
+                    }
+                }
+                let g = &self.groups[cr.group];
+                let place = offset(g.anchor, cr.slot, self.tuning.spacing);
+                if place == b.pos && g.phase == Phase::Gather as u8 {
+                    self.set_state(c, State::Halt);
+                    return;
+                }
+                // Keeps up with the group, and hurries when it is behind.
+                let behind = g.phase == Phase::Travel as u8 && dist2(b.pos, place) > sq(self.tuning.spacing as u32);
+                (place, if behind { (speed * self.tuning.catch_up) >> 8 } else { speed })
+            }
+            Some(State::Chase) => {
+                let Some(&t) = self.deref(cr.target) else {
+                    self.resume(c);
+                    return;
+                };
+                if self.reaches(c, &t, true) {
+                    self.attack(c, cr.target);
+                    return;
+                }
+                let s = &self.creature_specs[cr.spec.idx()];
+                let hunting = cr.group != NIL && self.groups[cr.group].phase == Phase::Hunt as u8;
+                let tired = self.now - cr.since > s.pursue_ticks as u64 && dist2(b.pos, cr.origin) > sq(s.pursue_dist);
+                if t.surface != b.surface || tired && !hunting {
+                    self.resume(c);
+                    return;
+                }
+                // Not everyone heads for the same spot.
+                let half = self.body_spec(&t).half;
+                let r = mix(c as u64);
+                let spread = |h: i32, r: u64| (r % (2 * h as u64 + 1)) as i32 - h;
+                (Pos::new(t.pos.x + spread(half.x, r & 0xFFFF_FFFF), t.pos.y + spread(half.y, r >> 32)), speed)
+            }
+            _ => {
+                if b.pos == cr.home {
+                    self.set_state(c, State::Rest);
+                    return;
+                }
+                (cr.home, speed)
+            }
+        };
+        let sum = cr.frac + speed;
+        let pos = step(b.pos, to, sum >> 8);
+        if pos.tile() != b.pos.tile() {
+            if let Some(id) = self.blocker(b.surface, pos.tile(), b.force) {
+                let target = self.make_ref(id);
+                self.attack(c, target);
+                return;
+            }
+        }
+        let cr = &mut self.creatures[c];
+        cr.frac = sum & 255;
+        cr.vel = Pos::new(pos.x - b.pos.x, pos.y - b.pos.y);
+        self.bodies[cr.body].pos = pos;
+        let id = cr.body;
+        self.index.moved(id, pos);
+        if pos.chunk() != b.pos.chunk() {
+            self.stir(id);
+        }
+    }
+}

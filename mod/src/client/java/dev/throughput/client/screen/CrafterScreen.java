@@ -109,7 +109,7 @@ final class CrafterScreen extends SimScreen {
 			g.centeredText(this.font, "+", x + LEFT + 13, y + TOP + 9, Style.AMBER);
 		}
 
-		text(g, r == null ? "No recipe" : Names.of(r.name()).getString(), x + LEFT + 32, y + TOP + 1, Style.TEXT);
+		text(g, r == null ? "No recipe" : Names.of(Names.Kind.RECIPE, r.name()).getString(), x + LEFT + 32, y + TOP + 1, Style.TEXT);
 		text(g, Facts.status(d), x + LEFT + 32, y + TOP + 11, Style.stateColor(d));
 		text(g, energy(d), x + LEFT + 32, y + TOP + 21, Style.DIM);
 

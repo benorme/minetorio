@@ -112,7 +112,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 
 	private static EntityDetail detail(Minecraft mc, BlockPos at) {
 		ChunkData.Entity e = ThroughputClient.view(mc.level).statics().at(0, at.getX(), at.getZ());
-		return e == null ? null : ThroughputClient.sim().detail(e.id());
+		return e == null ? null : SimHost.active().entity(e.id());
 	}
 
 	private void open(BlockPos at) {
@@ -282,7 +282,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 			SimScreen s = (SimScreen) mc.gui.screen();
 			int r = detail(mc, BENCH).recipe();
 			double[] at = s.buttonCentre("Choose");
-			return at != null ? at : s.buttonCentre(dev.throughput.Names.of(ThroughputClient.sim().protos().recipes.get(r).name()).getString());
+			return at != null ? at : s.buttonCentre(dev.throughput.Names.of(dev.throughput.Names.Kind.RECIPE, ThroughputClient.sim().protos().recipes.get(r).name()).getString());
 		});
 		click(recipe, InputConstants.MOUSE_BUTTON_LEFT);
 		shot("recipe-picker");

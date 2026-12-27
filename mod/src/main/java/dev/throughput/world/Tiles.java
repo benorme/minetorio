@@ -60,7 +60,14 @@ public final class Tiles {
 			return AIR;
 		}
 
-		int ground = this.protos.tiles.get(id).ground();
+		Protos.TileProto tile = this.protos.tiles.get(id);
+
+		// The core has no class for "nothing there", which is what surrounds a platform.
+		if (tile.name().equals("empty-space") || tile.name().equals("out-of-map")) {
+			return AIR;
+		}
+
+		int ground = tile.ground();
 		return Throughput.GROUND.get(ground < Throughput.GROUND.size() ? ground : 0).defaultBlockState();
 	}
 
@@ -79,7 +86,7 @@ public final class Tiles {
 
 	private static BlockState ore(String name) {
 		ModelInfo model = ModelInfo.of(name);
-		return Throughput.ORE.defaultBlockState().setValue(PartBlock.LOOK, model == null ? Look.IRON : model.look());
+		return Throughput.ORE.defaultBlockState().setValue(PartBlock.LOOK, model == null ? Look.plain() : model.look());
 	}
 
 	/** Null once nothing more stands above. */
@@ -97,6 +104,6 @@ public final class Tiles {
 		}
 
 		ModelInfo model = ModelInfo.of(p.name());
-		return Throughput.PART.defaultBlockState().setValue(PartBlock.FILL, fill).setValue(PartBlock.LOOK, model == null ? Look.IRON : model.look());
+		return Throughput.PART.defaultBlockState().setValue(PartBlock.FILL, fill).setValue(PartBlock.LOOK, model == null ? Look.plain() : model.look());
 	}
 }

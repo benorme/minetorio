@@ -67,7 +67,7 @@ public final class Throughput implements ModInitializer {
 			DataComponentType.<String>builder().persistent(Codec.string(1, 200)).networkSynchronized(ByteBufCodecs.stringUtf8(200)).build());
 
 	public static final MenuType<SimMenu> MENU = Registry.register(BuiltInRegistries.MENU, id("machine"),
-			new ExtendedMenuType<>(SimMenu::new, ByteBufCodecs.VAR_INT));
+			new ExtendedMenuType<>(SimMenu::new, SimMenu.Target.CODEC));
 
 	/** The client's part of using an item that builds something. */
 	public static Consumer<UseOnContext> placer = context -> {
@@ -108,8 +108,8 @@ public final class Throughput implements ModInitializer {
 			public Component getName(ItemStack stack) {
 				String name = stack.get(SIM_ITEM);
 				String quality = stack.get(SIM_QUALITY);
-				return name == null ? super.getName(stack) : quality == null ? Names.of(name)
-						: Component.empty().append(Names.of(name)).append(" (").append(Names.of(quality)).append(")");
+				return name == null ? super.getName(stack) : quality == null ? Names.of(Names.Kind.ITEM, name)
+						: Component.empty().append(Names.of(Names.Kind.ITEM, name)).append(" (").append(Names.of(Names.Kind.QUALITY, quality)).append(")");
 			}
 
 			/** Building is asked for by the client, which knows what its outline showed. */

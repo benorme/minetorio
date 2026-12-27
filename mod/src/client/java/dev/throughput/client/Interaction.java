@@ -72,7 +72,7 @@ public final class Interaction {
 
 		if (view != null && mc.hitResult instanceof BlockHitResult hit && hit.getType() == BlockHitResult.Type.BLOCK
 				&& mc.level.getBlockState(hit.getBlockPos()).is(Throughput.PART)) {
-			e = view.statics().at(view.surface(), hit.getBlockPos().getX(), hit.getBlockPos().getZ());
+			e = view.statics().peekAt(view.surface(), hit.getBlockPos().getX(), hit.getBlockPos().getZ());
 		}
 
 		target = e == null ? null : view.sim().detail(e.id());
@@ -125,7 +125,7 @@ public final class Interaction {
 
 		for (int tz = e.minZ(p); tz < e.minZ(p) + d; tz++) {
 			for (int tx = e.minX(p); tx < e.minX(p) + w; tx++) {
-				clear &= view.statics().at(view.surface(), tx, tz) == null;
+				clear &= view.statics().peekAt(view.surface(), tx, tz) == null;
 			}
 		}
 
@@ -190,7 +190,7 @@ public final class Interaction {
 			return;
 		}
 
-		Component name = Names.of(p.name());
+		Component name = Names.of(Names.Kind.ENTITY, p.name());
 		String state = Facts.status(d);
 
 		if (d.status() == Layout.STATUS_WORKING && d.entityClass() == Layout.CLASS_CRAFTER) {

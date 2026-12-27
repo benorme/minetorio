@@ -1,1 +1,2 @@
-{"id":33,"length":1024,"rails":[33,34],"ends":[{"rail":34,"rail_end":"front"},{"rail":33,"rail_end":"back","in_signal":35,"stop":37}],"overlaps":[]}
+{"id":33,"length":4608,"rails":[34,33,62,63,64,65,66,67,68],"ends":[{"rail":34,"rail_end":"front"},{"rail":68,"rail_end":"back","in_signal":35,"stop":37}],"overlaps":[]}
+{"id":69,"length":512,"rails":[69],"ends":[{"rail":69,"rail_end":"front"},{"rail":69,"rail_end":"back"}],"overlaps":[33]}

@@ -1,20 +1,92 @@
 package dev.throughput;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
+import com.google.gson.reflect.TypeToken;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import net.minecraft.network.chat.Component;
 
-/** Display names of sim things. */
+/**
+ * Display names of sim things. They come from the export the player made of
+ * their own game, are kept beside the world that was made from it, and never
+ * ship with the mod. Without them, a prototype's own name is made readable.
+ */
 public final class Names {
+	public enum Kind {
+		ITEM, ENTITY, FLUID, RECIPE, TECHNOLOGY, QUALITY;
+
+		private String key() {
+			return name().toLowerCase(Locale.ROOT);
+		}
+	}
+
+	/** Markup such as {@code [entity=...]} and {@code [color=red]}. */
+	private static final Pattern MARKUP = Pattern.compile("\\[/?[a-z-]+(=[^\\]]*)?\\]");
+	private static final Pattern LEVEL = Pattern.compile("(.+)-(\\d+)");
+	private static volatile Map<String, Map<String, String>> table = Map.of();
+
 	private Names() {
 	}
 
-	/**
-	 * A readable name for a prototype. This is the one place names are made: the
-	 * importer's locale table will be looked up here first.
-	 */
-	public static Component of(String prototype) {
-		return Component.literal(Arrays.stream(prototype.split("[-_ ]+")).filter(w -> !w.isEmpty())
-				.map(w -> Character.toUpperCase(w.charAt(0)) + w.substring(1)).collect(Collectors.joining(" ")));
+	/** Reads a table, or forgets the last one if the file is not there. */
+	public static void load(Path file) {
+		Map<String, Map<String, String>> read = Map.of();
+
+		if (Files.isRegularFile(file)) {
+			try {
+				read = new Gson().fromJson(Files.readString(file), new TypeToken<Map<String, Map<String, String>>>() {
+				}.getType());
+			} catch (IOException | JsonParseException e) {
+				Throughput.LOG.error("Could not read names from {}", file, e);
+			}
+		}
+
+		Map<String, Map<String, String>> kept = new HashMap<>();
+
+		for (Kind k : Kind.values()) {
+			kept.put(k.key(), read == null ? Map.of() : read.getOrDefault(k.key(), Map.of()));
+		}
+
+		table = kept;
+	}
+
+	/** Writes the table beside a world, so that it outlives the export. */
+	public static void save(Path file) throws IOException {
+		Files.writeString(file, new Gson().toJson(table));
+	}
+
+	private static String find(Kind kind, String name) {
+		return table.getOrDefault(kind.key(), Map.of()).get(name);
+	}
+
+	public static Component of(Kind kind, String prototype) {
+		String found = find(kind, prototype);
+
+		// Many things are named only as what they place, or what they make.
+		for (Kind other : new Kind[] {Kind.ITEM, Kind.ENTITY, Kind.FLUID}) {
+			found = found == null && kind != Kind.QUALITY && kind != Kind.TECHNOLOGY ? find(other, prototype) : found;
+		}
+
+		Matcher level = LEVEL.matcher(prototype);
+
+		if (found == null && kind == Kind.TECHNOLOGY && level.matches() && find(kind, level.group(1)) != null) {
+			found = find(kind, level.group(1)) + " " + level.group(2);
+		}
+
+		return Component.literal(found == null ? readable(prototype) : MARKUP.matcher(found).replaceAll("").strip());
+	}
+
+	private static String readable(String prototype) {
+		return Arrays.stream(prototype.split("[-_ ]+")).filter(w -> !w.isEmpty())
+				.map(w -> Character.toUpperCase(w.charAt(0)) + w.substring(1)).collect(Collectors.joining(" "));
 	}
 }

@@ -10,6 +10,8 @@ final class RenderConfig {
 	static final float SPIN_DISTANCE = 48;
 	/** Items on belts are left out beyond this many tiles: a few pixels wide, and most of the work. */
 	static final float ITEM_DISTANCE = 80;
+	/** Up to here they are full size. */
+	static final float ITEM_FULL = 56;
 	static final float LABEL_DISTANCE = 64;
 	static final int FULL_BRIGHT = LightCoordsUtil.pack(15, 15);
 

@@ -45,7 +45,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	record Button(int x, int y, int w, int h, Runnable press, List<Component> tooltip) {
 	}
 
-	/** Null once the machine is gone. */
+	/** Null until the first answer, and once the machine is gone. */
 	protected @Nullable EntityDetail detail;
 	protected final List<Cell> cells = new ArrayList<>();
 	protected final List<Button> buttons = new ArrayList<>();
@@ -101,7 +101,9 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		super.containerTick();
 		refresh();
 
-		if (this.detail == null) {
+		SimClient sim = ThroughputClient.sim();
+
+		if (sim == null || sim.gone(this.menu.entity)) {
 			onClose();
 		}
 	}
@@ -147,7 +149,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 			} else if (c.ghost >= 0) {
 				item(g, p, c.ghost, p.baseQuality, x + c.x, y + c.y, null);
 				g.nextStratum();
-				g.fill(x + c.x, y + c.y, x + c.x + 16, y + c.y + 16, 0xB0141515);
+				g.fill(x + c.x, y + c.y, x + c.x + 16, y + c.y + 16, 0xB0343634);
 			}
 
 			if (this.dragged.contains(c) || c == cellAt(g.mouseX(), g.mouseY())) {
@@ -251,7 +253,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	/** What a recipe is called and what goes in and out. */
 	static List<Component> describe(Protos p, Protos.RecipeProto r) {
 		List<Component> out = new ArrayList<>();
-		out.add(Names.of(r.name()));
+		out.add(Names.of(Names.Kind.RECIPE, r.name()));
 		r.in().forEach(i -> out.add(Component.literal("  " + part(p, i)).withColor(Style.TEXT)));
 		out.add(Component.literal(String.format(Locale.ROOT, "%.1f s, makes", r.ticks() / 60.0)).withColor(Style.DIM));
 		r.out().forEach(i -> out.add(Component.literal("  " + part(p, i)).withColor(Style.AMBER)));
@@ -263,7 +265,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		String amount = i.min() == i.max() ? String.format(Locale.ROOT, "%.0f", i.min() / unit)
 				: String.format(Locale.ROOT, "%.0f to %.0f", i.min() / unit, i.max() / unit);
 		String name = i.fluid() ? p.fluids.get(i.id()).name() : p.items.get(i.id()).name();
-		return amount + " " + Names.of(name).getString() + (i.chance() < 0.999 ? String.format(Locale.ROOT, " (%.0f%%)", i.chance() * 100) : "");
+		return amount + " " + Names.of(i.fluid() ? Names.Kind.FLUID : Names.Kind.ITEM, name).getString() + (i.chance() < 0.999 ? String.format(Locale.ROOT, " (%.0f%%)", i.chance() * 100) : "");
 	}
 
 	// ---- input ----
