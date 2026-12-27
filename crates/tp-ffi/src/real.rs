@@ -82,6 +82,8 @@ fn ground(class: u8) -> u8 {
         4 => GROUND_PATH,
         5 | 7 => GROUND_PAVED,
         6 => GROUND_WATER,
+        8 => GROUND_LAVA,
+        9 => GROUND_SPACE,
         _ => GROUND_SOIL,
     }
 }

@@ -8,7 +8,7 @@
 use crate::backend::ViewParams;
 use crate::layout::*;
 
-const SIZE: [usize; KINDS] = [BELT_ITEM, ARM, ANIM, ROBOT, CARRIAGE, SIGNAL];
+const SIZE: [usize; KINDS] = [BELT_ITEM, ARM, ANIM, ROBOT, CARRIAGE, SIGNAL, STALL];
 
 #[derive(Default)]
 pub struct Section<C> {
@@ -164,7 +164,7 @@ impl Back {
         for (k, v) in counts.into_iter().chain([sections.len() as u32, changed]).enumerate() {
             head[8 + k * 4..12 + k * 4].copy_from_slice(&v.to_le_bytes());
         }
-        for (o, v) in [(40, p.surface), (42, p.near), (44, p.items), (46, KINDS as u16)] {
+        for (o, v) in [(44, p.surface), (46, p.near), (48, p.items), (50, KINDS as u16)] {
             head[o..o + 2].copy_from_slice(&v.to_le_bytes());
         }
         out[..FRAME_HEADER].copy_from_slice(&head);

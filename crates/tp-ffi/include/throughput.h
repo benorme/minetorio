@@ -24,7 +24,13 @@
  *   Own locks      tp_action_push, tp_events_drain and tp_view_set use small
  *                  queues of their own. They do not wait for a tick, except for
  *                  the moment in which it empties or fills those queues.
+ *                  Of these tp_view_set is held up least: the tick takes its
+ *                  lock only to copy a few numbers, so a render thread may
+ *                  call it.
  *   No lock        tp_now, tp_frame_acquire, tp_abi_version, tp_last_error.
+ *
+ *   A render thread should call tp_view_set, tp_frame_acquire and tp_now and
+ *   nothing else: everything under "Read lock" can wait for a whole tick.
  *
  * POINTERS
  *   Input pointers are read during the call only. Output buffers are written
@@ -57,16 +63,17 @@ extern "C" {
 #define TP_E_IO (-4)
 #define TP_E_FORMAT (-5)
 #define TP_E_POISONED (-6)
-#define TP_FRAME_HEADER 48
-#define TP_SECTION 88
-#define TP_KINDS 6
+#define TP_FRAME_HEADER 56
+#define TP_SECTION 100
+#define TP_KINDS 7
 #define TP_KIND_ITEMS 0
 #define TP_KIND_ARMS 1
 #define TP_KIND_ANIMS 2
 #define TP_KIND_ROBOTS 3
 #define TP_KIND_CARRIAGES 4
 #define TP_KIND_SIGNALS 5
-#define TP_SECTION_MOVES 63
+#define TP_KIND_STALLS 6
+#define TP_SECTION_MOVES 127
 #define TP_SECTION_HAS_ITEMS 256
 #define TP_BELT_ITEM 16
 #define TP_BELT_ITEM_Y 5
@@ -91,6 +98,8 @@ extern "C" {
 #define TP_SIGNAL_RESERVED 2
 #define TP_SIGNAL_PARTIAL 3
 #define TP_SIGNAL_OPEN 4
+#define TP_STALL 8
+#define TP_STALL_TICKS 30
 #define TP_NO_ITEM 65535
 #define TP_MAX_VIEWS 4
 #define TP_MAX_NEAR 16
@@ -222,6 +231,14 @@ extern "C" {
 #define TP_FACT_CHARGE 26
 #define TP_FACT_CHARGE_CAPACITY 27
 #define TP_FACT_WIRE 28
+#define TP_FACT_HAND_LIMIT 29
+#define TP_FACT_LEAVE_LISTED 30
+#define TP_FACT_LANES 31
+#define TP_FACT_IN_SIDE 32
+#define TP_FACT_OUT_SIDE 33
+#define TP_FACT_SPLIT_FILTER 34
+#define TP_FACT_STORE 35
+#define TP_FACT_PRODUCED 36
 #define TP_EV_SURFACE_CREATED 0
 #define TP_EV_TILES_CHANGED 1
 #define TP_EV_BUILT 2
@@ -318,6 +335,8 @@ extern "C" {
 #define TP_GROUND_PAVED 4
 #define TP_GROUND_WATER 5
 #define TP_GROUND_PATH 6
+#define TP_GROUND_LAVA 7
+#define TP_GROUND_SPACE 8
 #define TP_BELT_PLAIN 0
 #define TP_BELT_UNDERGROUND 1
 #define TP_BELT_SPLITTER 2

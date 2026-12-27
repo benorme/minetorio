@@ -26,16 +26,17 @@ public final class Layout {
 	public static final int E_NOT_FOUND = -3;
 	public static final int E_POISONED = -6;
 
-	public static final int FRAME_HEADER = 48;
-	public static final int SECTION = 88;
-	public static final int KINDS = 6;
+	public static final int FRAME_HEADER = 56;
+	public static final int SECTION = 100;
+	public static final int KINDS = 7;
 	public static final int KIND_ITEMS = 0;
 	public static final int KIND_ARMS = 1;
 	public static final int KIND_ANIMS = 2;
 	public static final int KIND_ROBOTS = 3;
 	public static final int KIND_CARRIAGES = 4;
 	public static final int KIND_SIGNALS = 5;
-	public static final int SECTION_MOVES = 63;
+	public static final int KIND_STALLS = 6;
+	public static final int SECTION_MOVES = 127;
 	public static final int SECTION_HAS_ITEMS = 256;
 	public static final int BELT_ITEM = 16;
 	public static final int BELT_ITEM_Y = 5;
@@ -60,6 +61,8 @@ public final class Layout {
 	public static final int SIGNAL_RESERVED = 2;
 	public static final int SIGNAL_PARTIAL = 3;
 	public static final int SIGNAL_OPEN = 4;
+	public static final int STALL = 8;
+	public static final int STALL_TICKS = 30;
 	public static final int NO_ITEM = 0xFFFF;
 	public static final int MAX_NEAR = 16;
 
@@ -197,6 +200,14 @@ public final class Layout {
 	public static final int FACT_CHARGE = 26;
 	public static final int FACT_CHARGE_CAPACITY = 27;
 	public static final int FACT_WIRE = 28;
+	public static final int FACT_HAND_LIMIT = 29;
+	public static final int FACT_LEAVE_LISTED = 30;
+	public static final int FACT_LANES = 31;
+	public static final int FACT_IN_SIDE = 32;
+	public static final int FACT_OUT_SIDE = 33;
+	public static final int FACT_SPLIT_FILTER = 34;
+	public static final int FACT_STORE = 35;
+	public static final int FACT_PRODUCED = 36;
 
 	public static final byte EV_SURFACE_CREATED = 0;
 	public static final byte EV_TILES_CHANGED = 1;
@@ -300,6 +311,8 @@ public final class Layout {
 	public static final int GROUND_PAVED = 4;
 	public static final int GROUND_WATER = 5;
 	public static final int GROUND_PATH = 6;
+	public static final int GROUND_LAVA = 7;
+	public static final int GROUND_SPACE = 8;
 
 	public static final int BELT_PLAIN = 0;
 	public static final int BELT_UNDERGROUND = 1;

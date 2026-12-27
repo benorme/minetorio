@@ -17,7 +17,8 @@ use crate::encode::*;
 use crate::layout::*;
 use crate::sections::*;
 use tp_base::*;
-use tp_belt::SegId;
+use std::collections::VecDeque;
+use tp_belt::{LineId, SegId};
 use tp_logi::RobotView;
 use tp_sim::proto::EntityData;
 use tp_sim::rail_view::{CarriageView, TrainScan};
@@ -41,6 +42,8 @@ struct Chunk {
     /// Lines with their segment and where on it they start, by strip and then
     /// from the segment's end to its start.
     runs: Vec<(Run, u32, i32)>,
+    /// The piece and lane of each, in the order they were laid.
+    lanes: Vec<(LineId, EntityId, u8)>,
     strips: Vec<Strip>,
 }
 
@@ -56,6 +59,13 @@ struct Strip {
     awake: bool,
     moving: bool,
     stale: bool,
+    /// Where its last item is, and since when it stands. `None` while it runs,
+    /// is empty, or has just been made.
+    tail: i32,
+    since: Option<u32>,
+    /// It has stood long enough to be listed.
+    stalled: bool,
+    new: bool,
 }
 
 /// A strip of a section, in a list of all with the same segment.
@@ -77,6 +87,10 @@ pub struct Live {
     /// Sections with a stale strip.
     stale: Vec<u32>,
     marked: Vec<bool>,
+    /// Sections in which a strip came to stand, oldest first, and those whose
+    /// list of standing lanes is out of date.
+    waiting: VecDeque<(u32, u32)>,
+    restless: Vec<u32>,
     net_version: u32,
     /// Where each robot in view was at the last frame, by number, and this one's
     /// list being built.
@@ -199,12 +213,20 @@ impl Chunk {
     fn lay(&mut self, w: &World, s: SurfaceId, c: (i32, i32)) {
         self.laid = true;
         self.runs.clear();
+        self.lanes.clear();
         w.visit_entities(s, rect(c), |id, class| {
             let (x, y) = w.corner_of(id);
             if matches!(class, Class::Belt | Class::Loader) && (x.div_euclid(CHUNK), y.div_euclid(CHUNK)) == c {
-                w.visit_runs(id, |r| self.runs.push((r, NONE, 0)));
+                let mut k = 0u8;
+                w.visit_runs(id, |r| {
+                    // A splitter's outputs follow its inputs, lane by lane.
+                    self.lanes.push((r.line, id, k % 4));
+                    self.runs.push((r, NONE, 0));
+                    k += 1;
+                });
             }
         });
+        self.lanes.sort_unstable_by_key(|l| l.0 .0);
         self.group(w, s);
     }
 
@@ -235,13 +257,31 @@ impl Chunk {
             } else {
                 self.strips.push(Strip {
                     seg: *seg, first: i as u32, runs: 1, at: 0, len: 0, awake: false, moving: false, stale: true,
+                    tail: 0, since: None, stalled: false, new: true,
                 });
             }
         }
     }
 
+    /// The records of all lanes that stand, by piece.
+    fn stalls(&self, out: &mut Vec<u8>) {
+        let mut found: Vec<(EntityId, u8)> = vec![];
+        for t in self.strips.iter().filter(|t| t.stalled) {
+            let runs = &self.runs[t.first as usize..][..t.runs as usize];
+            for (r, ..) in runs.iter().take_while(|(r, _, pos)| pos + r.len >= t.tail) {
+                let k = self.lanes.binary_search_by_key(&r.line.0, |l| l.0 .0).expect("laid together");
+                found.push((self.lanes[k].1, 1 << self.lanes[k].2));
+            }
+        }
+        found.sort_unstable();
+        for g in found.chunk_by(|a, b| a.0 == b.0) {
+            out.extend_from_slice(&g[0].0 .0.to_le_bytes());
+            out.extend_from_slice(&[g.iter().fold(0, |m, l| m | l.1), 0, 0, 0]);
+        }
+    }
+
     /// Append the items of a strip. True if any of them moved.
-    fn read(&self, net: &tp_belt::BeltNet, strip: &Strip, out: &mut Vec<u8>) -> bool {
+    fn read(&self, net: &tp_belt::BeltNet, strip: &Strip, out: &mut Vec<u8>, tail: &mut i32) -> bool {
         let runs = &self.runs[strip.first as usize..][..strip.runs as usize];
         let (front, back) = (&runs[0], &runs[runs.len() - 1]);
         let (mut k, mut moving) = (0, false);
@@ -251,6 +291,7 @@ impl Chunk {
                 k += 1;
             }
             moving |= it.velocity != 0;
+            *tail = it.pos;
             put_item(out, &runs[k].0.item(it.pos - runs[k].2, it.velocity, it.payload));
         }
         moving
@@ -285,8 +326,10 @@ impl Live {
             if !p.shows_items(c) {
                 // Strips can outlive `laid`, if the chunk was disturbed just now.
                 if !sec.cache.strips.is_empty() || !sec.records[KIND_ITEMS].is_empty() || sec.cache.laid {
-                    self.buf.clear();
-                    sec.put(KIND_ITEMS, &mut self.buf, false, now);
+                    for kind in [KIND_ITEMS, KIND_STALLS] {
+                        self.buf.clear();
+                        sec.put(kind, &mut self.buf, false, now);
+                    }
                     (sec.cache.laid, sec.cache.runs, sec.cache.strips) = (false, Vec::new(), Vec::new());
                     reindex = true;
                 }
@@ -379,6 +422,7 @@ impl Live {
         self.links.clear();
         self.awake.clear();
         self.stale.clear();
+        self.waiting.clear();
         self.marked.clear();
         self.marked.resize(self.grid.sections.len(), false);
         for (i, sec) in self.grid.sections.iter().enumerate() {
@@ -397,17 +441,20 @@ impl Live {
                     self.stale.push(i as u32);
                 }
             }
+            let since = sec.cache.strips.iter().filter(|t| !t.stalled).filter_map(|t| t.since);
+            self.waiting.extend(since.map(|t| (t, i as u32)));
             // The last belt of a chunk can go.
             if sec.cache.strips.is_empty() && !sec.records[KIND_ITEMS].is_empty() {
                 self.marked[i] = true;
                 self.stale.push(i as u32);
             }
         }
+        self.waiting.make_contiguous().sort_unstable();
     }
 
     fn items(&mut self, w: &World, s: SurfaceId, now: u32) {
         let Some(net) = w.belt_net(s) else { return };
-        let Live { grid, heads, links, awake, stale, marked, buf, .. } = self;
+        let Live { grid, heads, links, awake, stale, marked, buf, waiting, restless: restless_ones, .. } = self;
         let mut mark = |n: u32, is_awake: bool, sections: &mut [Section<Chunk>]| {
             let l = links[n as usize];
             let t = &mut sections[l.section as usize].cache.strips[l.strip as usize];
@@ -432,10 +479,28 @@ impl Live {
             let sec = &mut grid.sections[i as usize];
             buf.clear();
             let mut strips = std::mem::take(&mut sec.cache.strips);
+            let mut restless = strips.is_empty();
             for t in &mut strips {
                 let at = buf.len() as u32;
                 if std::mem::take(&mut t.stale) {
-                    t.moving = sec.cache.read(net, t, buf);
+                    let mut tail = 0;
+                    t.moving = sec.cache.read(net, t, buf, &mut tail);
+                    t.tail = tail;
+                    let stands = !t.awake && !t.moving && buf.len() as u32 > at;
+                    let listed = std::mem::take(&mut t.stalled);
+                    if !stands {
+                        t.since = None;
+                        restless |= listed;
+                    } else if std::mem::take(&mut t.new) {
+                        // How long it has stood nobody knows; show it now.
+                        (t.since, t.stalled, restless) = (Some(now), true, true);
+                    } else if listed {
+                        (t.stalled, restless) = (true, true);
+                    } else if t.since.is_none() {
+                        t.since = Some(now);
+                        waiting.push_back((now, i));
+                    }
+                    t.new = false;
                 } else {
                     buf.extend_from_slice(&sec.records[KIND_ITEMS][t.at as usize..][..t.len as usize]);
                 }
@@ -444,6 +509,28 @@ impl Live {
             let moving = strips.iter().any(|t| t.moving);
             sec.cache.strips = strips;
             sec.put(KIND_ITEMS, buf, moving, now);
+            if restless && !std::mem::replace(&mut marked[i as usize], true) {
+                restless_ones.push(i);
+            }
+        }
+        // Those that began to stand STALL_TICKS ago and still do.
+        while waiting.front().is_some_and(|f| now.wrapping_sub(f.0) >= STALL_TICKS) {
+            let (since, i) = waiting.pop_front().expect("just seen");
+            let Some(sec) = grid.sections.get_mut(i as usize) else { continue };
+            let mut any = false;
+            for t in sec.cache.strips.iter_mut().filter(|t| t.since == Some(since) && !t.stalled) {
+                (t.stalled, any) = (true, true);
+            }
+            if any && !std::mem::replace(&mut marked[i as usize], true) {
+                restless_ones.push(i);
+            }
+        }
+        for i in restless_ones.drain(..) {
+            marked[i as usize] = false;
+            let sec = &mut grid.sections[i as usize];
+            buf.clear();
+            sec.cache.stalls(buf);
+            sec.put(KIND_STALLS, buf, false, now);
         }
     }
 }

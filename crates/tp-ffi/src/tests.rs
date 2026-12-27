@@ -170,9 +170,9 @@ struct Sec {
 
 /// All of a frame that means anything: offsets and gaps do not.
 fn sections(f: &[u8]) -> Vec<Sec> {
-    let n = u32_at(f, 32) as usize;
-    assert_eq!(u16_at(f, 46) as usize, KINDS);
-    let sizes = [BELT_ITEM, ARM, ANIM, ROBOT, CARRIAGE, SIGNAL];
+    let n = u32_at(f, 36) as usize;
+    assert_eq!(u16_at(f, 50) as usize, KINDS);
+    let sizes = [BELT_ITEM, ARM, ANIM, ROBOT, CARRIAGE, SIGNAL, STALL];
     let sec = |i: usize| {
         let e = FRAME_HEADER + i * SECTION;
         let part = |k: usize| {
@@ -192,7 +192,7 @@ fn sections(f: &[u8]) -> Vec<Sec> {
         assert_eq!(all.iter().map(|s| s.records[k].len()).sum::<usize>(), u32_at(f, 8 + k * 4) as usize * size);
     }
     let tick = u64_at(f, 0) as u32;
-    assert_eq!(all.iter().filter(|s| s.versions.contains(&tick)).count(), u32_at(f, 36) as usize);
+    assert_eq!(all.iter().filter(|s| s.versions.contains(&tick)).count(), u32_at(f, 40) as usize);
     all
 }
 
@@ -1131,6 +1131,11 @@ fn every_class_describes_itself() {
     assert_eq!((d.fact(FACT_PICKUP_ENTITY), d.fact(FACT_DROP_ENTITY)), (part::FIRST_BELT as i64 + 12, part::BENCH as i64));
     assert_eq!((d.fact(FACT_PICKUP_X), d.fact(FACT_PICKUP_Z)), (12 * 256 + 128, 10 * 256 + 128));
     assert_eq!((d.fact(FACT_HAND_SIZE), d.fact(FACT_SWING_TICKS)), (1, 13));
+    assert_eq!((d.fact(FACT_HAND_LIMIT), d.fact(FACT_LEAVE_LISTED), d.fact(FACT_LANES)), (0, 0, 3));
+    let d = at(part::FORK);
+    assert_eq!((d.fact(FACT_IN_SIDE), d.fact(FACT_OUT_SIDE), d.fact(FACT_SPLIT_FILTER)), (2, 2, -1));
+    assert!(at(part::DYNAMO).fact(FACT_PRODUCED) > 0);
+    let d = at(part::CLAW);
     let filters = d.inv(ROLE_MAIN);
     assert_eq!((filters.1, filters.3.len(), filters.3[1].2), (INV_SETTINGS | INV_READ_ONLY | INV_FILTERS, 5, item("plate-blank")));
     assert_eq!((d.inv(ROLE_HAND).1, d.inv(ROLE_HAND).3.len()), (INV_READ_ONLY, 1));
@@ -1570,9 +1575,28 @@ fn a_jammed_line_rebuilds_nothing() {
         v.real.frame(0, &v.aim, b, &mut v.bufs[b]);
         assert_eq!(v.real.frame(0, &v.aim, b, &mut v.bufs[b]), FRAME_HEADER);
     }
+    // Both lanes would stand, but the claw fills only one: the far one.
+    let stalls: Vec<_> = v.last.iter().flat_map(|s| s.records[KIND_STALLS].chunks(STALL)).map(|r| (u32_at(r, 0), r[4])).collect();
+    assert_eq!(stalls.len(), 60, "{stalls:?}");
+    assert!(stalls.iter().all(|s| s.0 < 60 && s.1 == stalls[0].1 && s.1.count_ones() == 1));
+    // One seen for the first time is listed at once.
+    v.aim = aim(8, 0, 1, 1);
+    v.step();
+    v.aim = aim(0, 0, 2, 2);
+    v.step();
+    assert_eq!(v.last.iter().map(|s| s.records[KIND_STALLS].len()).sum::<usize>(), 60 * STALL);
     // One item taken off wakes the chunk it was in.
     v.act(ActionKind::Mine { entity: EntityId(59) });
     assert!(v.step() > 0);
+    // Shortened, it stands as before; given more way, it runs, and then stands
+    // again, but is not listed before it has done so for a while.
+    let listed = |v: &Watched| v.last.iter().map(|s| s.records[KIND_STALLS].len() / STALL).sum::<usize>();
+    (0..40).for_each(|_| { v.step(); });
+    assert_eq!(listed(&v), 59);
+    v.act(build_dir("slatway", 29, 5, Dir::E));
+    let runs: Vec<usize> = (0..120).map(|_| { v.step(); listed(&v) }).collect();
+    let free = runs.iter().filter(|n| **n < 59).count();
+    assert!(free as u32 > STALL_TICKS && *runs.last().unwrap() == 60, "{runs:?}");
 }
 
 #[test]
@@ -1598,10 +1622,10 @@ fn moving_a_view_keeps_what_stays_in_it() {
     at(0, 0, 100, 200);
     w.tick();
     let f = w.raw_frame().unwrap();
-    assert_eq!((u32_at(&f, 32), u16_at(&f, 42), u16_at(&f, 44)), (33 * 33, MAX_NEAR, MAX_NEAR));
+    assert_eq!((u32_at(&f, 36), u16_at(&f, 46), u16_at(&f, 48)), (33 * 33, MAX_NEAR, MAX_NEAR));
     at(0, 0, 1, 5);
     w.tick();
-    assert_eq!(u16_at(&w.raw_frame().unwrap(), 44), 1);
+    assert_eq!(u16_at(&w.raw_frame().unwrap(), 48), 1);
 }
 
 /// A nest whose robots carry from one chest to another.

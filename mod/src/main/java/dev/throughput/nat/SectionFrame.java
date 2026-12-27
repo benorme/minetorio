@@ -96,7 +96,7 @@ public final class SectionFrame {
 			int kind, int state) {
 	}
 
-	private static final int[] SIZE = {Layout.BELT_ITEM, Layout.ARM, Layout.ANIM, Layout.ROBOT, Layout.CARRIAGE, Layout.SIGNAL};
+	private static final int[] SIZE = {Layout.BELT_ITEM, Layout.ARM, Layout.ANIM, Layout.ROBOT, Layout.CARRIAGE, Layout.SIGNAL, Layout.STALL};
 
 	final MemorySegment ptrOut = Arena.ofAuto().allocate(ValueLayout.ADDRESS);
 	final MemorySegment lenOut = Arena.ofAuto().allocate(ValueLayout.JAVA_INT);
@@ -140,9 +140,9 @@ public final class SectionFrame {
 	}
 
 	void update(MemorySegment src) {
-		int surface = Short.toUnsignedInt(src.get(Layout.U16, 40));
-		int near = Short.toUnsignedInt(src.get(Layout.U16, 42));
-		int n = src.byteSize() < Layout.FRAME_HEADER ? 0 : src.get(Layout.I32, 32);
+		int surface = Short.toUnsignedInt(src.get(Layout.U16, 44));
+		int near = Short.toUnsignedInt(src.get(Layout.U16, 46));
+		int n = src.byteSize() < Layout.FRAME_HEADER ? 0 : src.get(Layout.I32, 36);
 		Section[] next = new Section[n];
 		this.copied = 0;
 
@@ -165,7 +165,7 @@ public final class SectionFrame {
 		this.sections = next;
 		this.surface = surface;
 		this.near = near;
-		this.itemRadius = Short.toUnsignedInt(src.get(Layout.U16, 44));
+		this.itemRadius = Short.toUnsignedInt(src.get(Layout.U16, 48));
 		this.tick = src.get(Layout.I64, 0);
 	}
 

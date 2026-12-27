@@ -26,9 +26,9 @@ pub const E_POISONED: i32 = -6;
 // header, FRAME_HEADER bytes:
 //    0 tick u64
 //    8 records of each kind over all sections, u32[KINDS]
-//   32 n_sections u32 (always (2 * near + 1) squared)
-//   36 n_changed u32 (sections whose version is this tick's)
-//   40 surface u16, 42 near u16, 44 item_radius u16, 46 kinds u16 (KINDS)
+//   36 n_sections u32 (always (2 * near + 1) squared)
+//   40 n_changed u32 (sections whose version is this tick's)
+//   44 surface u16, 46 near u16, 48 item_radius u16, 50 kinds u16 (KINDS), pad
 // then the directory: n_sections SECTION records, one for every chunk in view,
 // north to south and west to east within a row, chunks with nothing included:
 //    0 chunk_x i32, 4 chunk_z i32
@@ -44,19 +44,21 @@ pub const E_POISONED: i32 = -6;
 // chunk and version mean equal records. An entity is in the section of the
 // chunk that holds its footprint's north-west tile; what flies or rolls is in
 // that of its position.
-pub const FRAME_HEADER: usize = 48;
-pub const SECTION: usize = 88;
+pub const FRAME_HEADER: usize = 56;
+pub const SECTION: usize = 100;
 /// Record kinds, in this order everywhere.
-pub const KINDS: usize = 6;
+pub const KINDS: usize = 7;
 pub const KIND_ITEMS: usize = 0;
 pub const KIND_ARMS: usize = 1;
 pub const KIND_ANIMS: usize = 2;
 pub const KIND_ROBOTS: usize = 3;
 pub const KIND_CARRIAGES: usize = 4;
 pub const KIND_SIGNALS: usize = 5;
+/// Belt pieces that stand still; within the item radius, like items.
+pub const KIND_STALLS: usize = 6;
 /// Bit `1 << kind`: some record of that kind moves, swings or works, so the next
 /// tick will change it.
-pub const SECTION_MOVES: u32 = 63;
+pub const SECTION_MOVES: u32 = 127;
 /// It is within the item radius. Without this flag it never lists items.
 pub const SECTION_HAS_ITEMS: u32 = 256;
 // x i32, z i32 (1/256 tile), y i16 (1/16 block above ground top), item u16,
@@ -106,6 +108,12 @@ pub const SIGNAL_RESERVED: u8 = 2;
 /// Some of the ways out are open.
 pub const SIGNAL_PARTIAL: u8 = 3;
 pub const SIGNAL_OPEN: u8 = 4;
+// entity u32, lanes u8 (bit per lane, as ROLE_LANE counts them), pad u8[3].
+// A lane is listed once its items have stood for STALL_TICKS, with the pieces
+// from the one it is blocked at back to its last item, and goes when they move.
+// One already standing when it comes into view is listed at once.
+pub const STALL: usize = 8;
+pub const STALL_TICKS: u32 = 30;
 pub const NO_ITEM: u16 = u16::MAX;
 pub const MAX_VIEWS: usize = 4;
 /// Larger radii, in chunks, are cut to this.
@@ -330,6 +338,19 @@ pub const FACT_CHARGE: u16 = 26;
 pub const FACT_CHARGE_CAPACITY: u16 = 27;
 /// Each pole wired to this one.
 pub const FACT_WIRE: u16 = 28;
+/// An arm's own settings: hand limit (0 = none), whether its filters name what
+/// to leave (0 or 1), and the lanes it may take from, a bit each.
+pub const FACT_HAND_LIMIT: u16 = 29;
+pub const FACT_LEAVE_LISTED: u16 = 30;
+pub const FACT_LANES: u16 = 31;
+/// A splitter's: sides served first (0 left, 1 right, 2 neither) and its filter.
+pub const FACT_IN_SIDE: u16 = 32;
+pub const FACT_OUT_SIDE: u16 = 33;
+pub const FACT_SPLIT_FILTER: u16 = 34;
+/// What a loader fills or empties.
+pub const FACT_STORE: u16 = 35;
+/// What a generator or solar panel gave in the last tick.
+pub const FACT_PRODUCED: u16 = 36;
 
 // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
 // know every kind, which ABI_VERSION guarantees. ----
@@ -535,6 +556,9 @@ pub const GROUND_PAVED: u8 = 4;
 pub const GROUND_WATER: u8 = 5;
 /// Laid stone, as opposed to poured paving.
 pub const GROUND_PATH: u8 = 6;
+pub const GROUND_LAVA: u8 = 7;
+/// Nothing underfoot, as around a platform in space.
+pub const GROUND_SPACE: u8 = 8;
 
 pub const BELT_PLAIN: u8 = 0;
 pub const BELT_UNDERGROUND: u8 = 1;
