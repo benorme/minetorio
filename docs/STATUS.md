@@ -65,28 +65,197 @@ on an idle machine.
 and driving, multiplayer transport (the core is ready for it: deterministic,
 action-only, snapshots, checksums), natives for Windows and Linux.
 
-## In flight
+## Paused (second pause, 2026-12-27 evening)
 
-Each of these is a branch in its own checkout under `.claude/worktrees`, not
-yet merged. Merge order for anything touching `tp-sim` is one at a time: the
-branch merges `main`, re-runs the tests, re-blesses `tp-ffi` fixtures last.
+The owner is using the machine. Nothing is running. Do not start builds,
+tests, agents or game runs until the owner says to resume.
 
-- **Fluids and circuits import** (`import-3a-openings`): rebasing onto the
-  robots-and-rail import; also filling beacons, forces, recipe locks, ground
-  classes 8 (lava) and 9 (open space), and typed records for export format 3.
-  Until it merges, `tp-import` test `report_is_clean` fails on `main`.
-- **Machines against the game**: inserters, crafters, drills and labs compared
-  with recorded game ticks (`local/export/trace-m-*`). First priority is the
-  output-full rule: machines currently craft to a full stack.
-- **Combat wiring** and **space wiring** into `tp-sim`. Combat widens the class
-  field to six bits and takes ids 22 to 29 and tags 90 to 99; space takes ids
-  30 to 39 and tags 100 to 109.
-- **Mod drawing** (`mod-wave5b`): renderer onto frame sections; robots,
-  trains, signals, track, wires, pipes, lava, platform sky.
-- **Mod screens**: trains, stops, roboports, logistic requests, combinators,
-  fluids, beacons, research, power graph; Java bindings for tags 40 and up.
-- **Demo kit** in `local/demo/`: jar, steps, flythrough, stills.
-- **Verification script** (`scripts/verify.sh`).
+`main` is at the merge of the fluids-and-circuits import (`977241c`) plus this
+file. That merge was tested by its agent on its branch (all suites passing,
+real save importing from `huel-v3` with 318,440 entities live) but the
+coordinator's own run on `main` was interrupted by the pause: **re-run the
+checks on `main` first when resuming** (all Rust suites with `--no-fail-fast`,
+`tp-cli import local/export/huel-v3`, `check-world`, two `checksum` runs,
+`bench`).
+
+A playable demo of an earlier `main` is installed in the owner's Minecraft
+(`throughput-0.1.0.jar`); the kit is in `local/demo/`. It predates the fluids
+and circuits import and the drawing of trains and robots.
+
+Branches stopped mid-work, each in its own checkout under `.claude/worktrees`
+(all work committed; none pushed):
+
+| Work | Checkout | Branch | Head | State when stopped |
+|---|---|---|---|---|
+| Machines against the game | `agent-a78dcc195b126fe84` | `worktree-agent-a78dcc195b126fe84` | WIP commit | Mid-work; 16 trace recordings in `local/export/trace-m-*`; output-full rule is its first priority |
+| Combat wiring | `agent-a4fda211bb8e59fa9` | `worktree-agent-a4fda211bb8e59fa9` | `e26dae9` | About to run the full workspace and the real import |
+| Space wiring | `agent-a7d311d02559fa5a1` | `worktree-agent-a7d311d02559fa5a1` | `defa242` | Fixtures blessed; was checking an importer test failure |
+| Mod drawing | `mod-wave3` | `mod-wave5b` | `d5f3fb5` | Final four client runs were in progress |
+| Mod screens | `agent-a3fa4f2b8d3da0a65` | `worktree-agent-a3fa4f2b8d3da0a65` | WIP commit | Most scenes passed; three failures being looked at |
+| Verification script | `agent-a2327608c93c85dd2` | `worktree-agent-a2327608c93c85dd2` | `ad60573` | Script written; finishing its own checks |
+
+None of these has reported, so none is reviewed. When resuming, continue each
+agent if the session still has it, or brief a fresh one from this table and the
+branch. Anything touching `tp-sim` merges one at a time: merge `main` into the
+branch, re-run tests, re-bless `tp-ffi` fixtures last. Combat widens the class
+field to six bits (ids 22 to 29, tags 90 to 99); space takes ids 30 to 39 and
+tags 100 to 109 and makes the same widening, so reconcile the two.
+
+Limits agreed with the owner: ask how much of the machine is free before
+fanning out; stop at once when asked.
+
+## Owner feedback from the first demo (not acted on yet; work is paused)
+
+Mechanics: "looking like it works really well". Rail corners are not drawn.
+
+Art: rejected. Needs a ground-up redo, not a repaint. One weathered style was
+applied to everything; machines have no distinct silhouette, colour or
+design; inserters look wrong; late-game machines such as labs should look
+clean and new; concrete walls were drawn as small bricks with capitals.
+
+Minecraft-nativeness, all wanted:
+- one hover outline per machine, not one per block;
+- pick-block on machines;
+- walls (and anything else that should) connect;
+- Minecraft's own water, with lakes that are actually deep, and a more real
+  world generally instead of purpose-made ground blocks;
+- the mod's machines placeable in an ordinary Minecraft world, and vanilla
+  blocks placeable in a factory world.
+
+## Art exploration (done; waiting for the owner to choose)
+
+After the demo feedback the owner asked for several art directions to choose
+between. Six were built, each with a style bible and the same 19 hero machines
+on identical sheets: `brutalist-works`, `precision-works`, `salvage-frontier`,
+`heavy-plant`, `dark-foundry`, `block-native`.
+
+- Brief and method: `art/explore/BRIEF.md`, `art/explore/PHASE2.md`.
+- Shared kit, presenter, checker and comparison: `art/explore/_shared/`.
+- Each direction's code: `art/explore/<slug>/`.
+- Outputs (git-ignored): `local/art-directions/<slug>/` (bible, review log,
+  models, sheets) and `local/art-directions/compare/index.html`.
+
+Next: the owner picks a direction or a mix; that becomes the single bible; the
+ten hero machines are taken into the game for sign-off before any scale-out.
+The mod's loader needs the kit's additions (rotated boxes, emissive pixels)
+before these models can be shown in game. The art under `art/models` and the
+mod's current assets are the rejected second pass and are to be replaced.
+
+## Decision: one tile is two blocks (owner, 2026-12-27)
+
+The owner decided that everything placed in Minecraft is double the size it
+was: **one simulation tile is two Minecraft blocks** on each horizontal axis,
+and machines are twice as tall. The simulation is unchanged (it works in
+tiles). Nothing below has been done yet; every agent working on the mod, the
+bridge's consumers or the art must build to it from now on.
+
+What it changes:
+- **Mod mapping.** Tile to block is a factor of two everywhere: chunk
+  generation (a 32-tile sim chunk is 64 blocks, four by four Minecraft
+  chunks), entity positions, frame records (belt items, arms, robots,
+  carriages), the part block's occupied volume (four times the footprint,
+  twice the height), wires, track, the view centre and radii. Put the factor
+  in one constant.
+- **Placement.** Machines snap to a two-block grid. Ghost outline, pick-block,
+  breaking and the single hover outline work on the whole doubled volume.
+- **Ground.** A tile covers two by two blocks, so terrain is generated at
+  block resolution from the tile type (variation within a tile), with
+  Minecraft's own water and real depth, per the owner's demo feedback.
+- **Art.** Models are authored at 32 pixels per tile so texel density stays at
+  Minecraft's 16 pixels per block. Item sprites, robots and rolling stock
+  scale with it.
+- **Feel.** A belt is two blocks wide; an assembler is six by six blocks and
+  about five tall. The same render distance shows a quarter of the factory
+  area. Walking covers tiles at half the rate it did.
+- **Not affected:** the simulation crates, the exporter and importer, the C
+  ABI's units (still tiles and 1/256 tile).
+
+## Art direction chosen: Heavy Plant (owner, 2026-12-27)
+
+The owner picked **Heavy Plant** from the six directions as the base, with
+this verdict on round one: "far too arcadey"; wants "much more realistic
+textures and shapes" and a version that is "more dieselpunk and darker". Round
+two (brief in `art/explore/VARIANTS.md`) explores variants of Heavy Plant at
+the doubled scale with different amounts of freedom (texture only, colour
+only, shape, full, and studies of inserters, the lab and the belt family),
+plus an expanded hero set. Outputs go to `local/art-directions/hp-*/`. The
+main build stays paused during this round.
+
+### Round two: done, waiting for the owner to choose (2026-12-27, late)
+
+All sixteen agents finished. Code is in `art/explore/hp-*` with the double-scale
+presenter in `art/explore/_shared2`; sheets are under `local/art-directions/`
+(not committed). Rebuild the comparison with
+`python3 art/explore/_shared2/compare.py` (about two minutes), then open
+`local/art-directions/compare2/index.html`; `by-machine/<name>.png` shows one
+machine across every variant and `feet.png` shows every variant from the same
+spot at ground level.
+
+| Folder | Freedom | Result in one line |
+|---|---|---|
+| `hp-base2x` | control | round one's art at the new scale |
+| `hp-tex-dark`, `hp-tex-real`, `hp-tex-worn` | texture only | paint alone removes much of the arcade look; thick slabs and stepped drums remain |
+| `hp-col-iron`, `-drab`, `-dulled`, `-night`, `-two-tone` | colour only | my order: Iron, Drab, Dulled, Night, Two-tone; families stop reading below about Oklab lightness 0.35 |
+| `hp-shape-mass`, `-diesel`, `-eng`, `-detail` | shape | Diesel Works and Full kit (`-detail`) are strongest from the ground; Full kit has true round vessels |
+| `hp-free-dark` ("Black Works"), `hp-free-real` | full | Black Works is the closest single answer to "darker, more dieselpunk"; both overrun the 600-quad budget on the chemical plant |
+| `hp-study-arms`, `-belts`, `-lab` | study | arms: A knuckle-boom; belts: A trough for early tiers, D covered gallery for late; lab: D vacuum test cell |
+| `hp-reference` | reference | 40 machines (adds rail, power, refining, defence, robots) in one style, 12,018 quads |
+
+Ideas worth carrying whichever set wins: age follows technology (`hp-tex-worn`:
+early machines rusted, late ones clean), true round vessels built from turned
+boxes, shading worked out from each model's own shape, human-size ladders,
+rails and doors.
+
+What the game must gain for any of these: rotated boxes drawn in bulk, a
+translucent layer for glass, light-giving pixels, 32-pixel-per-tile models, and
+the within-machine corner darkening the presenter adds (the game will not do it
+by default). Every set's inserter and fast inserter look too alike; that needs
+its own answer.
+
+Next, once the owner chooses: merge the choices into one style bible, rebuild
+about ten hero machines, put them in the game for sign-off, then scale out.
+
+## Art round three: Black Works, varied (owner, 2026-12-27, late; done, waiting for the owner to choose)
+
+The owner looked at round two and said "I like the full freedom ones the
+most". He chose **Black Works** (`hp-free-dark`) with the lab replaced by the
+lab study's design C, the containment gallery, and said the beacon "doesn't
+look good", the furnaces "need a ground up redesign" and the mining drill is
+"pretty mid". He asked for six more full-freedom variations plus a control
+(Black Works with only those changes), each to include a train on rails, a
+refinery and a large mining drill, and for the presentation to be "super
+clear": one sheet per version showing every machine and the machines in the
+world.
+
+- Brief: `art/explore/ROUND3.md`. Versions: `bw-control`, `bw-pitch`
+  (blacker), `bw-foundry` (older and heavier), `bw-welded` (later),
+  `bw-field` (field plant), `bw-skyline` (outline first), `bw-real` (crossed
+  with Heavy Plant, Real). Code in `art/explore/bw-*`, outputs in
+  `local/art-directions/bw-*`.
+- Presenter additions in `art/explore/_shared2`: `scene-yard` and
+  `scene-yard-eye` (a mine, smelters, refinery, lab and beacon, and a train on
+  rails); a `version` sheet per version and `round3.py` (overview, one sheet
+  per changed machine, index) were being built by an agent when this was
+  written; `READY3.md` appears there when they work.
+- All seven versions finished at about 23:00, pass `check.py`, and are inside
+  the budgets (refinery and big drill up to 900; inserters 150; chemical plant
+  600). Sheets were sent to the owner.
+- Rebuild: `present.py <slug> version` per version (one tall sheet each:
+  what is different, every machine, the changed machines close up, in the
+  world, at scale); `round3.py` (per-machine sheets in
+  `local/art-directions/round3/changed/`, index, and a very tall overview);
+  `round3_summary.py` (the one-page summary: the same yard in all seven).
+- The reviewer's read: `bw-skyline` is the easiest to tell machines apart
+  (furnace tiers as bottle kiln, blast furnace, electrode smelter; hook and T
+  inserters; mast and A-frame drills); `bw-pitch` is the darkest and still
+  reads from above (paint on roofs and bands, a lamp colour per family);
+  `bw-welded` is the calmest; `bw-field` has the best electric furnace from
+  above; `bw-foundry` has the weakest mine and its locomotive's side rods lean
+  towards the steampunk the owner rejected; `bw-real` has the quietest
+  surfaces. Recommended to the owner: Skyline's shapes with Pitch's darkness
+  part-way. Not yet decided by the owner.
+- Every version's lab glass needs a translucent render layer in the game, and
+  round vessels are many turned boxes: both are work for the mod's renderer.
 
 ## Queue
 

@@ -64,7 +64,15 @@
  "fluid": {
   "syrup": {
    "name": "syrup",
-   "default_temperature": 15
+   "default_temperature": 15,
+   "heat_capacity": "2kJ",
+   "max_temperature": 100
+  },
+  "vapour": {
+   "name": "vapour",
+   "default_temperature": 15,
+   "heat_capacity": "0.2kJ",
+   "max_temperature": 1000
   }
  },
  "fuel-category": {
@@ -136,6 +144,11 @@
      "type": "item",
      "name": "wax-log",
      "amount": 1
+    },
+    {
+     "type": "fluid",
+     "name": "syrup",
+     "amount": 10
     }
    ],
    "results": [
@@ -199,8 +212,14 @@
   }
  },
  "virtual-signal": {
-  "mark-a": {},
-  "mark-b": {}
+  "mark-a": {
+   "name": "mark-a",
+   "order": "b"
+  },
+  "mark-b": {
+   "name": "mark-b",
+   "order": "a"
+  }
  },
  "asteroid-chunk": {
   "grit": {}
@@ -518,6 +537,21 @@
    "allowed_effects": [
     "speed",
     "consumption"
+   ],
+   "fluid_boxes": [
+    {
+     "production_type": "input",
+     "volume": 1000,
+     "pipe_connections": [
+      {
+       "position": [
+        0,
+        -1
+       ],
+       "direction": 0
+      }
+     ]
+    }
    ]
   }
  },
@@ -847,6 +881,33 @@
       "deep": true
      }
     ]
+   },
+   "fluid_usage_per_tick": 1,
+   "maximum_temperature": 500,
+   "effectivity": 1,
+   "energy_source": {
+    "type": "electric"
+   },
+   "fluid_box": {
+    "volume": 200,
+    "production_type": "input",
+    "filter": "vapour",
+    "pipe_connections": [
+     {
+      "position": [
+       0,
+       2
+      ],
+      "direction": 8
+     },
+     {
+      "position": [
+       0,
+       -2
+      ],
+      "direction": 0
+     }
+    ]
    }
   }
  },
@@ -868,6 +929,59 @@
      2,
      {
       "deep": true
+     }
+    ]
+   },
+   "energy_consumption": "10MW",
+   "target_temperature": 500,
+   "energy_source": {
+    "type": "heat",
+    "specific_heat": "1MJ",
+    "max_transfer": "2GW",
+    "max_temperature": 1000,
+    "min_working_temperature": 500,
+    "connections": [
+     {
+      "position": [
+       0,
+       0.5
+      ],
+      "direction": 8
+     }
+    ]
+   },
+   "fluid_box": {
+    "volume": 200,
+    "production_type": "input",
+    "filter": "syrup",
+    "pipe_connections": [
+     {
+      "position": [
+       -1,
+       0.5
+      ],
+      "direction": 12
+     },
+     {
+      "position": [
+       1,
+       0.5
+      ],
+      "direction": 4
+     }
+    ]
+   },
+   "output_fluid_box": {
+    "volume": 200,
+    "production_type": "output",
+    "filter": "vapour",
+    "pipe_connections": [
+     {
+      "position": [
+       0,
+       -0.5
+      ],
+      "direction": 0
      }
     ]
    }
@@ -893,6 +1007,27 @@
       "deep": true
      }
     ]
+   },
+   "consumption": "40MW",
+   "neighbour_bonus": 1,
+   "heat_buffer": {
+    "specific_heat": "1MJ",
+    "max_transfer": "1GW",
+    "max_temperature": 1000,
+    "connections": [
+     {
+      "position": [
+       0,
+       -2
+      ],
+      "direction": 0
+     }
+    ]
+   },
+   "energy_source": {
+    "type": "burner",
+    "fuel_inventory_size": 1,
+    "burnt_inventory_size": 1
    }
   }
  },
@@ -914,6 +1049,41 @@
      2,
      {
       "deep": true
+     }
+    ]
+   },
+   "heat_buffer": {
+    "specific_heat": "1MJ",
+    "max_transfer": "1GW",
+    "max_temperature": 1000,
+    "connections": [
+     {
+      "position": [
+       0,
+       0
+      ],
+      "direction": 0
+     },
+     {
+      "position": [
+       0,
+       0
+      ],
+      "direction": 4
+     },
+     {
+      "position": [
+       0,
+       0
+      ],
+      "direction": 8
+     },
+     {
+      "position": [
+       0,
+       0
+      ],
+      "direction": 12
      }
     ]
    }
@@ -939,6 +1109,39 @@
       "deep": true
      }
     ]
+   },
+   "fluid_box": {
+    "volume": 100,
+    "pipe_connections": [
+     {
+      "position": [
+       0,
+       0
+      ],
+      "direction": 0
+     },
+     {
+      "position": [
+       0,
+       0
+      ],
+      "direction": 4
+     },
+     {
+      "position": [
+       0,
+       0
+      ],
+      "direction": 8
+     },
+     {
+      "position": [
+       0,
+       0
+      ],
+      "direction": 12
+     }
+    ]
    }
   }
  },
@@ -962,6 +1165,25 @@
       "deep": true
      }
     ]
+   },
+   "fluid_box": {
+    "volume": 25000,
+    "pipe_connections": [
+     {
+      "position": [
+       -1,
+       0
+      ],
+      "direction": 12
+     },
+     {
+      "position": [
+       1,
+       0
+      ],
+      "direction": 4
+     }
+    ]
    }
   }
  },
@@ -983,6 +1205,33 @@
      2,
      {
       "deep": true
+     }
+    ]
+   },
+   "pumping_speed": 20,
+   "energy_usage": "30kW",
+   "energy_source": {
+    "type": "electric",
+    "drain": "1kW"
+   },
+   "fluid_box": {
+    "volume": 400,
+    "pipe_connections": [
+     {
+      "position": [
+       0,
+       -0.5
+      ],
+      "direction": 0,
+      "flow_direction": "output"
+     },
+     {
+      "position": [
+       0,
+       0.5
+      ],
+      "direction": 8,
+      "flow_direction": "input"
      }
     ]
    }
@@ -1290,7 +1539,12 @@
       "deep": true
      }
     ]
-   }
+   },
+   "active_energy_usage": "1kW",
+   "energy_source": {
+    "type": "electric"
+   },
+   "circuit_wire_max_distance": 9
   }
  },
  "constant-combinator": {
@@ -1313,7 +1567,8 @@
       "deep": true
      }
     ]
-   }
+   },
+   "circuit_wire_max_distance": 9
   }
  },
  "lamp": {
@@ -1336,7 +1591,23 @@
       "deep": true
      }
     ]
-   }
+   },
+   "energy_usage_per_tick": "5kW",
+   "energy_source": {
+    "type": "electric"
+   },
+   "signal_to_color_mapping": [
+    {
+     "type": "virtual",
+     "name": "mark-a",
+     "color": [
+      1,
+      0,
+      0.5
+     ]
+    }
+   ],
+   "circuit_wire_max_distance": 9
   }
  },
  "power-switch": {
@@ -1359,7 +1630,8 @@
       "deep": true
      }
     ]
-   }
+   },
+   "wire_max_distance": 10
   }
  },
  "ammo-turret": {
@@ -1610,19 +1882,20 @@
  "segment": {
   "worm-part": {}
  },
+ "utility-constants": {
+  "default": {
+   "default_pipeline_extent": 200,
+   "train_path_finding": {
+    "train_stop_penalty": 1234,
+    "train_waiting_at_signal_tick_multiplier_penalty": 0.25
+   }
+  }
+ },
  "repair-tool": {
   "darning-kit": {
    "name": "darning-kit",
    "type": "repair-tool",
    "stack_size": 20
-  }
- },
- "utility-constants": {
-  "default": {
-   "train_path_finding": {
-    "train_stop_penalty": 1234,
-    "train_waiting_at_signal_tick_multiplier_penalty": 0.25
-   }
   }
  }
 }

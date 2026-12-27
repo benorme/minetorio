@@ -7,6 +7,11 @@ use crate::names::*;
 use serde::de::Deserializer;
 use tp_base::*;
 
+mod combat;
+mod space;
+pub use combat::*;
+pub use space::*;
+
 // --- shared values --------------------------------------------------------------
 
 record! {
@@ -411,7 +416,7 @@ record! {
 record! {
     /// Settings of an entity's circuit behaviour under their API names.
     pub struct ControlBehavior<'a> {
-        kind = "type": Option<Str<'a>>, input_networks: Networks, output_networks: Networks,
+        kind = "type": Option<Str<'a>>, input_networks: Option<Networks>, output_networks: Option<Networks>,
         circuit_condition: Option<Condition>, circuit_enable_disable: bool, circuit_condition_enabled: bool,
         connect_to_logistic_network: bool, logistic_condition: Option<Condition>, disabled: bool,
         /// Raw; see `combinator` for the typed form.
@@ -689,6 +694,8 @@ drained_record! {
         cargo_hatches: Vec<Hatch>, attached_cargo_pod: Option<Ref>, cargo_pod_destination: Option<Box<CargoDestination<'a>>>,
         cargo_pod_origin: Option<Ref>, cargo_pod_state: Option<Str<'a>>, procession_tick: Option<i64>,
         request_missing_construction_materials: bool, providing_to_other_platforms: bool,
+        // since format 3
+        creature: Option<Box<Conduct>>, movement: Option<Velocity>, silo: Option<Box<Silo>>,
         // markers and loose items
         ghost_name: Option<Str<'a>>, ghost_type: Option<Str<'a>>, ghost_unit_number: Option<u64>,
         proxy_target: Option<Ref>, stack: Option<Box<Stack<'a>>>,
@@ -755,14 +762,14 @@ macro_rules! refs {
 refs! {
     Neighbours: inputs, outputs; FluidStore: connections, ports; FluidLink: to; Port: target; Guard: rail; StopOn: rail; Wire: connections; WireLink: to;
     LogisticCell: charging, to_charge; RobotOrder<'_>: target, secondary_target; RailLink: to;
-    Coupled: front, back; WallNeighbours: north, east, south, west; Hatch: owner;
+    Coupled: front, back; WallNeighbours: north, east, south, west; Hatch: owner; Silo: pod;
 }
 macro_rules! no_refs { ($($t:ty),* $(,)?) => { $(impl Refs for $t {})* }; }
 no_refs! {
     bool, u16, u32, u64, i64, f64, Str<'_>, Json<'_>, Pos, Point, Pair, Box2, Color, Effects, Burner, Grid, Plan, Stack<'_>,
     EntityKind, RecipeKind, Inventory<'_>, SlotFilterText<'_>, ControlBehavior<'_>, LogisticPoint<'_>, Section<'_>,
     Line<'_>, BeltShape, Flow, Side, FilterMode, SpoilPriority, ItemFilter, QualityId, LabPack, SignalState,
-    ChainState, RailLayer, RailEnd, RailPoint, i32, Map<EntityProtoId, Vec<Pair>>, Signal, CargoDestination<'_>,
+    ChainState, RailLayer, RailEnd, RailPoint, i32, Velocity, Map<EntityProtoId, Vec<Pair>>, Signal, CargoDestination<'_>,
 }
 
 classes! {
@@ -807,7 +814,7 @@ classes! {
         drop_position: Option<Pos>, drop_target: Option<Ref>,
         rocket_parts: Option<u32>, rocket_silo_status: Option<Str<'a>>, rocket: Option<Ref>,
         send_to_orbit_automatically: bool, use_transitional_requests: bool,
-        transitional_request_target: Option<Json<'a>>, cargo_hatches: Vec<Hatch>,
+        transitional_request_target: Option<Json<'a>>, cargo_hatches: Vec<Hatch>, silo: Option<Box<Silo>>,
     }
     /// Progress counts from 0 to `mining_time`, that of the target. `resources`
     /// lists every ore it reaches.
@@ -884,7 +891,7 @@ classes! {
     /// Units, their nests, and segments of the large ones.
     pub struct Creature {
         speed: Option<f64>, absorbed_pollution: Option<f64>, spawn_shift: Option<f64>, spawning_cooldown: Option<f64>,
-        units: Vec<Ref>, combat_robot_owner: Option<Ref>,
+        units: Vec<Ref>, combat_robot_owner: Option<Ref>, creature: Option<Box<Conduct>>, movement: Option<Velocity>,
     }
     /// Agricultural towers and plants.
     pub struct Farm {
@@ -898,6 +905,7 @@ classes! {
         attached_cargo_pod: Option<Ref>, cargo_pod_destination: Option<Box<CargoDestination<'a>>>,
         cargo_pod_origin: Option<Ref>, cargo_pod_state: Option<Str<'a>>, procession_tick: Option<i64>,
         request_missing_construction_materials: bool, providing_to_other_platforms: bool, speed: Option<f64>,
+        movement: Option<Velocity>,
     }
 }
 
@@ -1250,7 +1258,12 @@ record! {
     pub struct FluidFlow { produced: Map<FluidId, f64>, consumed: Map<FluidId, f64> }
 }
 record! {
-    pub struct ForceSurface { evolution: f64, spawn: Pos, items: ItemFlow, fluids: FluidFlow }
+    /// The three parts of `evolution` are accumulated amounts, not shares: it is
+    /// s / (1 + s) of their sum s. Since format 3.
+    pub struct ForceSurface {
+        evolution: f64, evolution_by_time: f64, evolution_by_pollution: f64, evolution_by_killing_spawners: f64,
+        spawn: Pos, items: ItemFlow, fluids: FluidFlow,
+    }
 }
 record! {
     pub struct LogisticGroup<'a> { name: Str<'a>, kind = "type": Option<Str<'a>>, filters: Vec<SectionFilter<'a>> }
@@ -1430,6 +1443,8 @@ record! {
         last_location: LocationId, schedule: Option<Schedule<'a>>, damaged_tiles: Vec<DamagedTile>,
         ejected_items: Vec<EjectedItem>, asteroid_chunks: Vec<FloatingChunk>, completed_trips: u64,
         scheduled_for_deletion: u64,
+        /// Since format 3.
+        travel: Option<Travel>,
     }
 }
 record! {

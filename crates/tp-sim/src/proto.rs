@@ -216,7 +216,8 @@ state_struct! {
         /// Bit set of collision layers.
         pub mask: u64,
         /// Coarse kind of ground, for display: 0 unknown, 1 earth, 2 grass,
-        /// 3 sand, 4 stone path, 5 concrete, 6 water, 7 other paving.
+        /// 3 sand, 4 stone path, 5 concrete, 6 water, 7 other paving, 8 lava,
+        /// 9 empty space.
         pub ground: u8,
     }
 }
