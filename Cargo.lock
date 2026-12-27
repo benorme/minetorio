@@ -112,6 +112,8 @@ dependencies = [
  "tp-base",
  "tp-belt",
  "tp-import",
+ "tp-logi",
+ "tp-rail",
  "tp-sim",
 ]
 
@@ -147,6 +149,7 @@ dependencies = [
  "serde_json",
  "tp-base",
  "tp-belt",
+ "tp-rail",
  "tp-sim",
 ]
 

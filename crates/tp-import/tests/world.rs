@@ -6,6 +6,7 @@ use tp_import::load::{build, Imported};
 use tp_import::verify::verify;
 use tp_import::Bundle;
 use tp_sim::action::role;
+use tp_sim::rail_sched::{TrainRecord, WaitCond, WaitFor};
 use tp_sim::proto::{EntityData, TechEffect};
 use tp_sim::{Class, CrafterState, World};
 
@@ -21,13 +22,11 @@ fn everything_is_placed_and_agrees_with_the_bundle() {
     let b = open();
     let i = build(&b).unwrap();
     let s = &i.summary;
-    assert_eq!((s.live_total() + s.inert_total(), s.refused.len(), s.ignored, s.spilled), (59, 0, 0, 0), "{s}");
-    for class in ["Belt", "Loader", "Inserter", "Crafter", "Drill", "Lab", "Chest", "Pole", "Source", "Roboport", "Ghost", "Robot in flight"] {
+    assert_eq!((s.live_total() + s.inert_total(), s.refused.len(), s.ignored, s.spilled), (67, 0, 0, 0), "{s}");
+    for class in ["Belt", "Loader", "Inserter", "Crafter", "Drill", "Lab", "Chest", "Pole", "Source", "Roboport", "Ghost", "Robot in flight", "Track", "RailSignal", "TrainStop", "Stock"] {
         assert!(s.live.contains_key(class), "no {class}: {s}");
     }
-    for (what, n) in [("rails", 2), ("rail segments", 1), ("rail crossings", 1), ("trains", 1), ("combinators", 1)] {
-        assert_eq!(s.waiting[what], n, "{what}");
-    }
+    assert_eq!(s.waiting["combinators"], 1);
     assert_eq!(s.items_waiting["space-platform-hub: hub_main"], 30);
     let v = verify(&b, &i).unwrap();
     assert!(v.different.0.is_empty(), "{v}");
@@ -159,4 +158,29 @@ fn robots_chests_and_ghosts() {
     assert_eq!((hoppers(&w), w.ghosts_in(SurfaceId(0), tp_sim::surface::TileRect { x0: 0, y0: 0, w: 64, h: 64 }).len()), (2, 0));
     assert_eq!((held(12, role::MAIN), held(56, role::MAIN)), (44, 0));
     assert_eq!((held(12, role::TRASH), held(55, role::MAIN)), (0, 5));
+}
+
+#[test]
+fn a_train_at_its_stop() {
+    let b = open();
+    let i = build(&b).unwrap();
+    let (w, p) = (&i.world, &b.names.protos);
+    let id = |unit| i.entity(unit).unwrap();
+    let normal = p.quality("normal").unwrap();
+    let r = w.rail_stats(SurfaceId(0));
+    assert_eq!((r.pieces, r.signals, r.stops, r.trains), (10, 2, 1, 1));
+    let stop = w.stop_view(id(37)).unwrap();
+    assert_eq!((stop.name, stop.limit, stop.priority, stop.rail, stop.trains), ("Peg yard", 2, 50, Some((id(33), 0)), 1));
+    let t = w.train_view(id(39)).unwrap();
+    assert_eq!((t.cars, t.stop, t.current, t.manual), (&[id(38), id(39)][..], id(37), 0, false));
+    assert_eq!((w.carriage(id(38)).unwrap().pos, w.carriage(id(39)).unwrap().pos), (Pos::new(256, 5632), Pos::new(256, 7424)));
+    let s = w.train_schedule(id(38)).unwrap();
+    assert_eq!(s.records[0], TrainRecord::stop("Peg yard", vec![WaitFor::and(WaitCond::Full {}), WaitFor::or(WaitCond::Inactivity { ticks: 300 })]));
+    let few = WaitCond::Items { item: p.item("ember-rod").unwrap(), quality: normal, cmp: 0, count: 2 };
+    assert_eq!((s.interrupts[0].name.as_str(), &s.interrupts[0].when[..]), ("low fuel", &[WaitFor::and(few)][..]));
+    assert_eq!(slots(&i, 39, role::MAIN)[1], (p.item("zinc-peg").unwrap(), 30));
+    assert_eq!((w.bar(id(39), role::MAIN), slots(&i, 38, role::FUEL)[0].1), (Some(20), 3));
+    assert_eq!(w.engine_fuel(id(38)), Some((p.item("ember-rod").unwrap(), 1_500_000_000_000)));
+    assert_eq!((p.rail.pass_stop, p.rail.train_at_signal_per_tick_q16), (1234, 1 << 14));
+    assert_eq!(p.rail.fuels, [(p.item("ember-rod").unwrap(), (81920, 73728))]);
 }

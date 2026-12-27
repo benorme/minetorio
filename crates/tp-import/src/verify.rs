@@ -3,6 +3,8 @@
 
 // --- robots ---
 mod robots;
+// --- rail ---
+mod rail;
 
 use crate::bundle::*;
 use crate::load::Imported;
@@ -250,12 +252,15 @@ impl Check<'_> {
                     });
                 }
             }
+            // --- rail ---
+            Class::Rail(_) | Class::RailSignal(_) | Class::TrainStop(_) | Class::RollingStock(_) => self.rail_entity(id, unit, e, body),
             _ => {}
         }
         for inv in &body.inventories {
             let r = match &*inv.name {
-                "chest" => role::MAIN,
+                "chest" | "cargo_wagon" => role::MAIN,
                 "crafter_output" => role::OUTPUT,
+                "fuel" if matches!(e.class, Class::RollingStock(_)) => role::FUEL, // rail
                 "crafter_input" | "lab_input" => role::INPUT,
                 _ => continue,
             };
@@ -276,6 +281,7 @@ impl Visitor for Check<'_> {
         match r {
             Record::Entity(e) => self.entity(e),
             Record::LogisticNetwork(n) => self.logistic_network(n), // robots
+            Record::Train(t) => self.train(t), // rail
             _ => {}
         }
         Ok(())

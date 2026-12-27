@@ -28,7 +28,9 @@
    "fuel_value": "2MJ",
    "fuel_categories": [
     "chemical"
-   ]
+   ],
+   "fuel_acceleration_multiplier": 1.25,
+   "fuel_top_speed_multiplier": 1.125
   },
   "finch": {
    "name": "finch",
@@ -1223,6 +1225,18 @@
       "deep": true
      }
     ]
+   },
+   "weight": 1800,
+   "braking_force": 4,
+   "friction_force": 0.25,
+   "air_resistance": 0.0125,
+   "joint_distance": 4,
+   "connection_distance": 3,
+   "max_speed": 1,
+   "max_power": "540kW",
+   "energy_source": {
+    "type": "burner",
+    "fuel_inventory_size": 2
    }
   }
  },
@@ -1246,7 +1260,14 @@
       "deep": true
      }
     ]
-   }
+   },
+   "weight": 900,
+   "braking_force": 4,
+   "friction_force": 0.25,
+   "air_resistance": 0.0125,
+   "joint_distance": 4,
+   "connection_distance": 3,
+   "inventory_size": 40
   }
  },
  "decider-combinator": {
@@ -1594,6 +1615,14 @@
    "name": "darning-kit",
    "type": "repair-tool",
    "stack_size": 20
+  }
+ },
+ "utility-constants": {
+  "default": {
+   "train_path_finding": {
+    "train_stop_penalty": 1234,
+    "train_waiting_at_signal_tick_multiplier_penalty": 0.25
+   }
   }
  }
 }
