@@ -304,3 +304,47 @@ fn waiters_fire_exactly_on_time() {
         assert!(fired > 20);
     }
 }
+
+/// A `Moved` waiter fires on the first tick an item goes past its position,
+/// never late, and without takes or side entries never for nothing.
+#[test]
+fn moved_waiters_fire_when_something_passes() {
+    for seed in 0..80 {
+        let mut r = Rng::new(seed);
+        let st = Style { lines: 14, splits: 2, loops: 30 * (seed % 2) as u32, short: true, one_speed: false };
+        let m = random_layout(&mut r, &st);
+        let sides = m.lines.iter().any(|l| matches!(l.to, To::Line(_, e) if e > 0)) || seed % 2 == 1;
+        let mut net = build(&m, 1024);
+        let mut open: Vec<(u32, Loc)> = vec![];
+        let (mut serial, mut fired) = (0, 0);
+        let at_or_behind = |net: &BeltNet, at: &Loc| net.items(at.seg, 0, at.pos).map(|i| i.payload.0).collect::<Vec<_>>();
+        for t in 0..2000u32 {
+            let l = LineId(r.below(st.lines));
+            let at = net.locate(l, r.below(net.line_desc(l).len as u32 + 1) as i32);
+            if r.below(2) == 0 {
+                // Every item is told apart.
+                serial += net.try_insert(at.seg, at.pos, Payload(serial)) as u32;
+            } else {
+                assert!(net.wait(at.seg, WaitKind::Moved { pos: at.pos }, t));
+                open.push((t, at));
+            }
+            let before: Vec<Vec<u32>> = open.iter().map(|o| at_or_behind(&net, &o.1)).collect();
+            let beyond = |net: &BeltNet, at: &Loc| net.items(at.seg, at.pos + 1, i32::MAX).map(|i| i.payload.0).collect::<Vec<_>>();
+            let ahead: Vec<Vec<u32>> = open.iter().map(|o| beyond(&net, &o.1)).collect();
+            let woken = net.tick().to_vec();
+            for ((o, was), had) in open.iter().zip(before).zip(ahead) {
+                let now = at_or_behind(&net, &o.1);
+                // Gone from behind it, or come in from upstream and past it at
+                // once. What joins from the side beyond it did not pass.
+                let came = !sides && beyond(&net, &o.1).iter().any(|p| !had.contains(p));
+                let passed = was.iter().any(|p| !now.contains(p)) || came;
+                let woke = woken.contains(&o.0);
+                assert!(woke || !passed, "seed {seed} tick {t}: missed at {:?}", o.1);
+                assert!(sides || passed || !woke, "seed {seed} tick {t}: woke for nothing at {:?}", o.1);
+            }
+            fired += woken.len();
+            open.retain(|o| !woken.contains(&o.0));
+        }
+        assert!(fired > 20, "seed {seed}: {fired}");
+    }
+}

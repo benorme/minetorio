@@ -33,14 +33,36 @@ type Link = Option<(u32, u8, u16)>;
 fn builder_derives_the_exported_lines() {
     let Some(dir) = find("huel", "manifest.json") else { return };
     let mut t = Table::default();
-    let mut stubbed = 0;
+    let (mut stubbed, mut seeded) = (0, 0);
     for (s, (name, recs)) in surfaces(&dir).iter().enumerate() {
         let (mut net, mut b) = (BeltNet::new(), TileBuilder::new());
         for r in recs {
             let ok = b.add(&mut net, r.piece(s as u16));
             t.check("piece accepted", ok, || format!("{name} {} at {},{}", r.id, r.x / 256, r.y / 256));
         }
-        net.commit();
+        // As the world builder does it: pieces and items in one commit, close
+        // pairs included. Hidden stubs have no line to go to.
+        let mut count = 0;
+        let each = |r: &Rec| -> Vec<(usize, u16, u32)> {
+            let l = *b.lines(EntityId(r.id)).unwrap();
+            let on = (0..r.line_count()).filter(|&i| l[i].is_some());
+            on.flat_map(|i| r.lines[i].1.iter().map(move |x| (i, r.lines[i].0 - x.0, x.1))).collect()
+        };
+        for r in recs {
+            for (i, pos, p) in each(r) {
+                net.seed_item(b.lines(EntityId(r.id)).unwrap()[i], pos, Payload(p)).unwrap();
+                count += 1;
+            }
+        }
+        assert!(net.commit().is_empty(), "{name}: items spilled");
+        assert_eq!(net.stats().items, count);
+        for r in recs {
+            for (i, pos, p) in each(r) {
+                let at = net.locate(b.lines(EntityId(r.id)).unwrap()[i], pos as i32);
+                assert!(net.items(at.seg, at.pos, at.pos).any(|x| x.payload.0 == p), "{name} {} line {} at {pos}", r.id, i + 1);
+            }
+        }
+        seeded += count;
         // The line-level import: links from the export's neighbours and shapes.
         let want = load(&recs.iter().collect::<Vec<_>>(), false);
         let mut feeders: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
@@ -105,6 +127,7 @@ fn builder_derives_the_exported_lines() {
     for (k, v) in &t.0 {
         println!("{k:<40} {:>9} {:>9}  {}", v.0, v.1, v.2.join("; "));
     }
+    println!("items seeded through the builder in one commit: {seeded}, all in place");
     println!("items inside hidden stubs of unpaired entrances: {stubbed}");
     let bad: Vec<_> = t.0.iter().filter(|(k, v)| v.1 > 0 && **k != STUB).map(|x| x.0).collect();
     assert!(bad.is_empty(), "mismatches: {bad:?}");

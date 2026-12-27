@@ -120,6 +120,17 @@ struct Loose {
     line: u32,
     off: u16,
     payload: u32,
+    /// Put there by `seed_item` since the last commit.
+    seeded: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Seed {
+    line: u32,
+    pos: u16,
+    payload: u32,
+    /// The line's length when `pos` was given.
+    len: u16,
 }
 
 impl BeltNet {
@@ -373,6 +384,20 @@ impl BeltNet {
         }
     }
 
+    /// Whose turn it is on lane 0 (left) or 1: `(input, output)` sides tried
+    /// first next time, where no priority or filter decides.
+    pub fn splitter_turn(&self, id: SplitterId, lane: u8) -> (u8, u8) {
+        let l = &self.lanes[id.idx() * 2 + (lane & 1) as usize];
+        (l.in_turn, l.out_turn)
+    }
+
+    /// Sets it. Part of the state the game does not reveal, so an importer that
+    /// learns it some other way can put it here.
+    pub fn set_splitter_turn(&mut self, id: SplitterId, lane: u8, input: u8, output: u8) {
+        let l = &mut self.lanes[id.idx() * 2 + (lane & 1) as usize];
+        (l.in_turn, l.out_turn) = (input & 1, output & 1);
+    }
+
     pub fn remove_splitter(&mut self, id: SplitterId) {
         let Some(s) = self.splitters.get_mut(id.idx()).filter(|s| s.live) else { return };
         s.live = false;
@@ -448,11 +473,13 @@ impl BeltNet {
 
     /// Queues an item for a line; the next `commit` puts it down. Items may
     /// stand closer than `SPACING`; they keep their places and the distance
-    /// opens once they move. For import.
+    /// opens once they move. `pos` is on the line's length as it is now, after
+    /// any `set_line`. For import.
     pub fn seed_item(&mut self, line: LineId, pos: u16, payload: Payload) -> Result<(), TopoError> {
         self.check(line)?;
         self.touch(line.0);
-        self.seeds.push((line.0, pos.min(self.lines[line.idx()].len), payload.0));
+        let len = self.lines[line.idx()].len;
+        self.seeds.push(Seed { line: line.0, pos: pos.min(len), payload: payload.0, len });
         Ok(())
     }
 
@@ -610,16 +637,18 @@ impl BeltNet {
                 loose.push(l);
             }
         }
-        for &(l, off, payload) in &self.seeds {
-            items.push(Loose { line: l, off, payload });
-        }
-        self.seeds.clear();
         let resized = core::mem::take(&mut self.resized);
         for it in &mut items {
             if let Some(&(_, old)) = resized.iter().find(|r| r.0 == it.line) {
                 let len = self.lines[it.line as usize].len as u32;
                 it.off = (it.off as u32 * len / old as u32).min(len) as u16;
             }
+        }
+        // Seeds were placed knowing the length, unless it changed after them.
+        for s in self.seeds.drain(..) {
+            let len = self.lines[s.line as usize].len as u32;
+            let off = (s.pos as u32 * len / s.len as u32) as u16;
+            items.push(Loose { line: s.line, off, payload: s.payload, seeded: true });
         }
         for &l in &loose {
             self.lines[l as usize].flags &= !L_BREAK;
@@ -721,7 +750,7 @@ impl BeltNet {
     fn dissolve(&mut self, s: u32, loose: &mut Vec<u32>, items: &mut Vec<Loose>) {
         for it in self.items(SegId(s), 0, i32::MAX) {
             let (line, off) = self.line_at(Loc { seg: SegId(s), pos: it.pos });
-            items.push(Loose { line: line.0, off: off as u16, payload: it.payload.0 });
+            items.push(Loose { line: line.0, off: off as u16, payload: it.payload.0, seeded: false });
         }
         let mut l = self.cold[s as usize].last;
         while l != NONE {
@@ -834,24 +863,24 @@ impl BeltNet {
     }
 
     /// Drops items of removed lines and, on lines that changed length, restores
-    /// the spacing, spilling what no longer fits. Elsewhere items keep their
-    /// places however close they stand.
+    /// the spacing of those that were there, spilling what no longer fits.
+    /// Elsewhere, and among seeds, items keep their places however close.
     fn settle(&mut self, items: &mut Vec<Loose>, resized: &[(u32, u16)]) {
         items.sort_by_key(|it| (it.line, u16::MAX - it.off));
-        let (mut line, mut ahead, mut spread) = (NONE, 0, false);
+        let (mut line, mut ahead, mut spread, mut seeded) = (NONE, 0, false, false);
         items.retain_mut(|it| {
             let l = &self.lines[it.line as usize];
             if it.line != line {
                 (line, ahead) = (it.line, i32::MAX);
                 spread = resized.iter().any(|r| r.0 == line);
             }
-            let p = (it.off as i32).min(if spread { ahead - SPACING } else { ahead });
+            let p = (it.off as i32).min(if spread && !(seeded && it.seeded) { ahead - SPACING } else { ahead });
             if l.flags & L_LIVE == 0 || p < 0 {
                 let (owner, index) = (EntityId(l.owner), l.index);
                 self.spilled.push(Spill { owner, index, payload: Payload(it.payload) });
                 return false;
             }
-            (it.off, ahead) = (p as u16, p);
+            (it.off, ahead, seeded) = (p as u16, p, it.seeded);
             true
         });
         // An item at the very start would change hands to the line before.

@@ -2,7 +2,7 @@
 
 use crate::access::Waiter;
 use crate::geom::DEAD_END_INSET;
-use crate::topo::{Line, Spill, Splitter};
+use crate::topo::{Line, Seed, Spill, Splitter};
 use crate::{MAX_SPEED, SPACING};
 
 pub(crate) const NONE: u32 = u32::MAX;
@@ -238,7 +238,7 @@ pub struct BeltNet {
     pub(crate) touched: Vec<u32>,
     pub(crate) dead_lines: Vec<u32>,
     pub(crate) resized: Vec<(u32, u16)>,
-    pub(crate) seeds: Vec<(u32, u16, u32)>,
+    pub(crate) seeds: Vec<Seed>,
     pub(crate) spilled: Vec<Spill>,
     /// Occupied cut nodes of segments being rebuilt.
     pub(crate) held: Vec<CutNode>,
@@ -447,8 +447,8 @@ impl BeltNet {
         if s.n == 0 || p < s.back as i32 {
             self.push_back(id, p, payload, moved);
         } else {
-            let k = self.around(id, p).k;
-            self.insert_at(id, k, p, payload, moved);
+            let a = self.around(id, p);
+            self.insert_at(id, a, p, payload, moved);
         }
     }
 

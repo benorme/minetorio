@@ -322,15 +322,25 @@ impl Model {
                     self.lines[l].items.remove(0);
                     // Seamless joints keep the spacing; an item that left to
                     // the side or through a splitter no longer matters here.
-                    // It still cannot leave in the same tick, so it stops at the end.
-                    ahead = if left { len + S } else { len + x };
+                    // They cannot leave in the same tick though, so they stop at
+                    // the end, which is that of the lines glued on, if any.
+                    let (mut end, mut cur) = (len, l);
+                    while let Some(t) = self.glued(cur).filter(|_| left) {
+                        end += self.lines[t].len;
+                        cur = t;
+                    }
+                    ahead = if left { end + S } else { len + x };
                     while i < self.lines[l].items.len() {
                         let (p, _, _) = self.lines[l].items[i];
                         let new = (p + speed).min(ahead - S).max(p);
-                        assert!(new <= len);
+                        ahead = new;
+                        if new > len {
+                            let (_, payload, _) = self.lines[l].items.remove(i);
+                            self.put(l, new, payload, new - p);
+                            continue;
+                        }
                         self.lines[l].items[i].0 = new;
                         self.lines[l].items[i].2 = new - p;
-                        ahead = new;
                         i += 1;
                     }
                     return;
