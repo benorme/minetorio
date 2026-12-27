@@ -5,4 +5,4 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-tp-base.workspace = true
+tp-import.workspace = true
