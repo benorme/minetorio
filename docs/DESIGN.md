@@ -542,6 +542,15 @@ destination closing or filling.
 Stopped trains sleep. Wait conditions are timers and waiters. A wagon standing
 at a stop exposes its inventory as a port for inserters and pumps.
 
+Refinements from the implementation: a joint has two sides and an end
+continues only to the opposite side; ends on the same side share a block.
+At-grade crossings are declared by the caller and join blocks. A signal facing
+one way makes its joint one-way. A train may re-enter a block it already
+occupies only if its tail clears first. Refused trains retry longest-waiting
+first. Route searches are budgeted by nodes per tick. Edits batch until
+`commit`. Every behavioural number lives in `tuning.rs`; path penalties are
+loaded from the prototype data at run time.
+
 ## 19. Logistic robots (`tp-logi`)
 
 A network is the set of roboports whose logistic areas connect. Per network and
