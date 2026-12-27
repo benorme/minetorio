@@ -226,6 +226,8 @@ fn names_match_the_sim() {
         (REJECT_UNSUPPORTED, Reject::NotSupported),
         (REJECT_BAD_RECIPE, Reject::BadRecipe),
         (REJECT_FLUID_MIX, Reject::FluidMix),
+        (REJECT_WRONG_FORCE, Reject::WrongForce),
+        (REJECT_LOCKED, Reject::Locked),
     ];
     assert!(rejects.iter().all(|(a, b)| *a == *b as u8));
     let classes = [
@@ -243,6 +245,7 @@ fn names_match_the_sim() {
         (CLASS_PIPE, Class::Pipe),
         (CLASS_PUMP, Class::Pump),
         (CLASS_BOILER, Class::Boiler),
+        (CLASS_BEACON, Class::Beacon),
         (CLASS_GENERATOR, Class::Generator),
         (CLASS_REACTOR, Class::Reactor),
         (CLASS_ROBOPORT, Class::Roboport),
@@ -330,7 +333,7 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         },
         Event::EntityRemoved { entity: e, surface: s, pos, proto: EntityProtoId(0x090A), dir: Dir::W, quality: QualityId(2) },
         Event::EntityChanged { entity: e, old_dir: Dir::S },
-        Event::GiveItems { player: PlayerId(0x1314), stack },
+        Event::GiveItems { player: PlayerId(0x1314), seq: 0x15161718, stack },
         Event::ActionRejected { player: PlayerId(0x1314), seq: 0x15161718, reason: REJECT_BLOCKED },
         Event::ItemSpilled { surface: s, pos, stack },
         Event::ResearchFinished { force: ForceId(1), tech: 0x1D1E, level: 0x1F202122 },

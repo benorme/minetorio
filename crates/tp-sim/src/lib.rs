@@ -96,3 +96,8 @@ pub mod robot_view;
 pub mod robots;
 pub use robot_build::{RobotSetup, RobotTask};
 pub use robots::{RequestFilter, RequestRules, RequestSection};
+
+// --- world-fix ---
+pub mod beacon;
+pub mod extras;
+pub use extras::{Extras, StoreProto};

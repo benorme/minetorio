@@ -85,7 +85,7 @@ fn full_output_sleeps_until_taken() {
     d.run(1);
     assert_eq!(view(&d, E0).state, CrafterState::Crafting);
     let stack = d.stack("ratchet", 1);
-    assert_eq!(d.events(), vec![Event::GiveItems { player: PlayerId(0), stack }]);
+    assert_eq!(d.events(), vec![Event::GiveItems { player: PlayerId(0), seq: d.last_seq(), stack }]);
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn kiln_picks_recipes_and_burns_fuel() {
     d.events();
     d.put(E0, role::INPUT, "ratchet", 3);
     d.run(1);
-    assert_eq!(d.events(), vec![Event::GiveItems { player: PlayerId(0), stack: d.stack("ratchet", 3) }]);
+    assert_eq!(d.events(), vec![Event::GiveItems { player: PlayerId(0), seq: d.last_seq(), stack: d.stack("ratchet", 3) }]);
 }
 
 #[test]

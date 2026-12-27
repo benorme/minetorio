@@ -422,6 +422,7 @@ impl WorldBuilder {
         }
         self.finish_running();
         self.finish_robots();
+        self.w.beacons_settle(); // world-fix
         // Every machine is on the wake queue since it was placed, so the first
         // tick puts each to work or to sleep.
         (self.w, self.ignored)

@@ -562,6 +562,10 @@ pub struct Logi {
     stuck: Vec<u32>,
     due: Vec<u32>,
     scratch: Vec<u32>,
+    /// Networks whose supply changed since the last `drain_changed`, and whether
+    /// a port changed network. The caller drains them within the tick.
+    news: Vec<u32>,
+    regrouped: bool,
     work: Work,
     /// Drained by the caller.
     pub out: Outbox,

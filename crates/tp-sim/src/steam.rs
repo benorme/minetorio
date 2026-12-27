@@ -125,6 +125,34 @@ pub struct GeneratorView {
 /// Whether a visited machine stays on its list.
 type Stay = bool;
 
+// --- world-fix ---
+/// What one boiler may take and give this tick. Boilers on one pipe run are
+/// given equal parts for equal needs before any of them runs, so that their
+/// order does not matter.
+pub(crate) struct Load {
+    id: EntityId,
+    water: u32,
+    steam: u32,
+    /// Output it could make, 1/65536 unit.
+    want: u64,
+    room: u64,
+    there: u64,
+}
+
+/// Divide what each group shares in proportion to `want`. Groups are adjacent.
+fn divide(all: &mut [Load], group: fn(&Load) -> u32, part: fn(&mut Load) -> &mut u64) {
+    for g in all.chunk_by_mut(|a, b| group(a) == group(b)) {
+        let sum: u128 = g.iter().map(|l| l.want as u128).sum();
+        if sum > 0 && g.len() > 1 {
+            for l in g {
+                let want = l.want as u128;
+                let p = part(l);
+                *p = (*p as u128 * want / sum) as u64;
+            }
+        }
+    }
+}
+
 impl World {
     pub(crate) fn boiler_insert(&mut self, id: EntityId, info: &EntityInfo, data: &EntityData) {
         let EntityData::Boiler { usage, target_temp, source } = data else { return };
@@ -201,10 +229,24 @@ impl World {
     // --- boilers ----------------------------------------------------------------
 
     pub(crate) fn run_boilers(&mut self) {
+        if self.pipes.boilers_on.is_empty() {
+            return;
+        }
         let mut list = std::mem::take(&mut self.pipes.boilers_on);
+        // --- world-fix ---
+        let mut loads = std::mem::take(&mut self.loads);
+        loads.clear();
+        loads.extend(list.iter().filter_map(|&id| self.boiler_load(id)));
+        loads.sort_unstable_by_key(|l| (l.steam, l.id));
+        divide(&mut loads, |l| l.steam, |l| &mut l.room);
+        loads.sort_unstable_by_key(|l| (l.water, l.id));
+        divide(&mut loads, |l| l.water, |l| &mut l.there);
+        loads.sort_unstable_by_key(|l| l.id);
+        self.loads = loads;
         list.retain(|&id| match self.ents.locate(id) {
             Some((Class::Boiler, i)) => {
-                let stay = self.run_boiler(i);
+                let own = self.loads.binary_search_by_key(&id, |l| l.id).map(|k| (self.loads[k].room, self.loads[k].there));
+                let stay = self.run_boiler(i, own.unwrap_or((0, 0)));
                 self.pipes.boilers[i].on = stay;
                 stay
             }
@@ -213,13 +255,48 @@ impl World {
         self.pipes.boilers_on = list;
     }
 
+    fn boiler_load(&self, id: EntityId) -> Option<Load> {
+        let Some((Class::Boiler, i)) = self.ents.locate(id) else { return None };
+        let (b, net) = (&self.pipes.boilers[i], &self.pipes.net);
+        if b.water.is_none() || b.steam.is_none() {
+            return None;
+        }
+        let (water, steam) = (net.tap_segment(b.water)?, net.tap_segment(b.steam)?);
+        let unit = self.boiler_unit(b, net.info(water).temp);
+        let want = ((b.rate + b.carry) as u128 * FLUID_ONE as u128 / unit) as u64;
+        let (room, there) = (net.room(b.steam, b.fluid_out), net.available(b.water, b.fluid_in));
+        Some(Load { id, water: water.0, steam: steam.0, want, room, there })
+    }
+    /// Heat that makes one whole unit of output from input at `temp`.
+    fn boiler_unit(&self, b: &BoilerRow, temp: i32) -> u128 {
+        let cap = self.protos.fluids.get(b.fluid_out.idx()).map_or(1, |f| f.heat_capacity.max(1));
+        (cap as u128 * (b.target as i64 - temp as i64).max(0) as u128 / DEGREE as u128).max(1)
+    }
+    /// A boiler starts: those on its pipe that slept for want of room join in,
+    /// or it would take every trickle and leave them asleep.
+    pub(crate) fn boiler_peers(&mut self, i: usize) {
+        let steam = |w: &World, k: usize| {
+            let t = w.pipes.boilers[k].steam;
+            if t.is_some() { w.pipes.net.tap_segment(t) } else { None }
+        };
+        let Some(own) = steam(self, i) else { return };
+        for k in 0..self.pipes.boilers.len() {
+            let b = &self.pipes.boilers[k];
+            if !b.on && b.state == BoilerState::OutputFull as u8 && steam(self, k) == Some(own) {
+                self.pipes.boilers[k].on = true;
+                self.pipes.boilers_on.push(self.pipes.boilers[k].id);
+            }
+        }
+    }
+
     fn boiler_stop(&mut self, i: usize, state: BoilerState) -> Stay {
         let b = &mut self.pipes.boilers[i];
         (b.state, b.made, b.carry) = (state as u8, 0, 0);
         false
     }
 
-    fn run_boiler(&mut self, i: usize) -> Stay {
+    /// `room` and `there` are its parts of the room for steam and of the water.
+    fn run_boiler(&mut self, i: usize, (room, there): (u64, u64)) -> Stay {
         let b = self.pipes.boilers[i];
         let protos = self.protos.clone();
         let (Some(fin), Some(fout)) = (protos.fluids.get(b.fluid_in.idx()), protos.fluids.get(b.fluid_out.idx())) else {
@@ -228,29 +305,28 @@ impl World {
         if b.water.is_none() || b.steam.is_none() {
             return self.boiler_stop(i, BoilerState::NoInput);
         }
+        let temp = self.pipes.net.tap_segment(b.water).map_or(0, |s| self.pipes.net.info(s).temp);
+        let unit = self.boiler_unit(&b, temp);
         let net = &mut self.pipes.net;
         let (cap_in, cap_out) = (fin.heat_capacity.max(1), fout.heat_capacity.max(1));
-        let there = net.available(b.water, b.fluid_in);
-        let temp = net.tap_segment(b.water).map_or(0, |s| net.info(s).temp);
-        // Heat that makes one whole unit of output.
-        let unit = (cap_out as u128 * (b.target as i64 - temp as i64).max(0) as u128 / DEGREE as u128).max(1);
         let one = FLUID_ONE as u128;
 
         let budget = b.rate + b.carry;
         let full = (budget as u128 * one / unit) as u64;
-        let room = net.room(b.steam, b.fluid_out);
         if room == 0 {
-            // Not for the first trickle: others that are still awake take that.
+            // Not for the first trickle, or it would be up again every tick.
             let most = net.tap_segment(b.steam).map_or(1, |s| net.info(s).capacity);
-            net.wait_put(b.steam, b.fluid_out, full.clamp(1, most));
-            return self.boiler_stop(i, BoilerState::OutputFull);
+            let asleep = net.wait_put(b.steam, b.fluid_out, full.clamp(1, most));
+            return self.boiler_stop(i, BoilerState::OutputFull) || !asleep;
         }
         // The input used is owed in parts too small to take one by one.
         let spare = (there as u128 * cap_in as u128 + cap_in as u128 - 1).saturating_sub(b.owed as u128);
         let fed = (spare / cap_out as u128).min(u64::MAX as u128) as u64;
         if there == 0 || fed == 0 {
-            net.wait_take(b.water, b.fluid_in, there + 1);
-            return self.boiler_stop(i, BoilerState::NoInput);
+            // More than there is for all of them together.
+            let all = net.available(b.water, b.fluid_in);
+            let asleep = net.wait_take(b.water, b.fluid_in, all + 1);
+            return self.boiler_stop(i, BoilerState::NoInput) || !asleep && all > 0;
         }
         let mut n = full.min(room).min(fed);
         let mut heat = (n as u128 * unit).div_ceil(one) as u64;

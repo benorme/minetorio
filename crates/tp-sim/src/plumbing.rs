@@ -720,6 +720,15 @@ impl World {
         n
     }
 
+    /// Take from whatever a box is joined to. For tests.
+    pub(crate) fn drain_box(&mut self, id: EntityId, b: usize, amount: u64) -> u64 {
+        let Some(node) = self.pipes.node(id, b) else { return 0 };
+        let tap = self.pipes.net.add_tap(node, id.0);
+        let got = self.pipes.net.take(tap, amount).amount;
+        self.pipes.net.remove_tap(tap);
+        got
+    }
+
     /// Fill in the whole segment a box is part of.
     pub(crate) fn fill_segment(&mut self, id: EntityId, b: usize, fluid: FluidId, amount: u64, temp: i32) -> bool {
         let Some(node) = (b < self.fluid_boxes(id)).then(|| self.pipes.node(id, b)).flatten() else { return false };
@@ -741,7 +750,7 @@ impl World {
                 let ins = (0..r.fluids_in.len()).map(|k| (r.fluids_in[k].fluid, protos.recipe_box(plan, recipe, false, k)));
                 let outs = (0..r.fluids_out.len()).map(|k| (r.fluids_out[k].fluid, protos.recipe_box(plan, recipe, true, k)));
                 let Some(k) = ins.chain(outs).position(|x| x == (fluid, Some(b))) else { return amount == 0 };
-                let at = self.crafter_fluids(i).0 + k;
+                let at = self.crafter_tanks(i).0 + k;
                 self.fluids.data[at] = amount;
             }
             Class::Drill => {
@@ -797,10 +806,12 @@ impl World {
         }
         let recipe = if class == Class::Crafter { self.crafter_recipe(row) } else { RecipeId::NONE };
         let to = !self.pipes.is_mirrored(id);
+        let around = self.masks_around(info.surface, self.rect(&info));
         Some(self.lift_for(id, &info, to, recipe).map(|held| {
             self.pipes.set_mirrored(id, to);
             self.replumb(id, &held);
             self.changed(id);
+            self.masks_changed(around, id);
         }))
     }
     pub(crate) fn set_mirrored(&mut self, id: EntityId, on: bool) {
@@ -918,6 +929,7 @@ impl World {
             Class::Boiler if !self.pipes.boilers[i].on => {
                 self.pipes.boilers[i].on = true;
                 self.pipes.boilers_on.push(self.pipes.boilers[i].id);
+                self.boiler_peers(i); // world-fix
             }
             Class::Generator if !self.pipes.generators[i].on => {
                 self.pipes.generators[i].on = true;

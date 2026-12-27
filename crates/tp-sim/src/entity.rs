@@ -42,10 +42,12 @@ pub enum Class {
     TrainStop = 19,
     /// Locomotives and wagons.
     Stock = 20,
+    // --- world-fix ---
+    Beacon = 21,
 }
 
 impl Class {
-    pub const COUNT: usize = 21;
+    pub const COUNT: usize = 22;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -70,6 +72,8 @@ impl Class {
         Class::RailSignal,
         Class::TrainStop,
         Class::Stock,
+        // --- world-fix ---
+        Class::Beacon,
     ];
 
     pub fn of(data: &EntityData) -> Class {
@@ -100,6 +104,7 @@ impl Class {
             EntityData::RailSignal { .. } => Class::RailSignal,
             EntityData::TrainStop {} => Class::TrainStop,
             EntityData::Stock { .. } => Class::Stock,
+            EntityData::Beacon { .. } => Class::Beacon,
             _ => Class::Inert,
         }
     }

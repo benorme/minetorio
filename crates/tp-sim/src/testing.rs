@@ -106,6 +106,10 @@ impl Driver {
     pub fn resume(&self, world: World) -> Driver {
         Driver { world, seq: self.seq }
     }
+    /// Sequence number of the last action.
+    pub fn last_seq(&self) -> u32 {
+        self.seq
+    }
     pub fn act(&mut self, kind: ActionKind) {
         self.seq += 1;
         let a = Action { tick: self.world.now(), player: PlayerId(0), seq: self.seq, kind };
