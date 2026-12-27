@@ -89,6 +89,7 @@ extern "C" {
 #define TP_CLASS_LAB 7
 #define TP_CLASS_POLE 8
 #define TP_CLASS_SOURCE 9
+#define TP_CLASS_DEVICE 10
 #define TP_STATUS_NONE 0
 #define TP_STATUS_WORKING 1
 #define TP_STATUS_LOW_POWER 2
@@ -170,6 +171,7 @@ extern "C" {
 #define TP_EV_ITEM_SPILLED 7
 #define TP_EV_RESEARCH_FINISHED 8
 #define TP_EV_ORE_GONE 9
+#define TP_EV_SPEAKER 40
 #define TP_REJECT_NO_ENTITY 1
 #define TP_REJECT_NO_SURFACE 2
 #define TP_REJECT_BAD_PROTO 3
@@ -196,6 +198,12 @@ extern "C" {
 #define TP_AC_SET_RESEARCH 14
 #define TP_AC_SET_DAY 15
 #define TP_AC_SET_ORE 16
+#define TP_AC_WIRE_SIGNAL 40
+#define TP_AC_WIRE_COPPER 41
+#define TP_AC_SET_CONTROL 42
+#define TP_AC_SET_COMBINATOR 43
+#define TP_AC_SET_DEVICE 44
+#define TP_AC_SET_FILTERING 45
 #define TP_ROLE_MAIN 0
 #define TP_ROLE_INPUT 1
 #define TP_ROLE_OUTPUT 2

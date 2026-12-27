@@ -18,6 +18,7 @@ fn energy(d: &EntityData) -> Option<&EnergySource> {
         | EntityData::Reactor { source, .. }
         | EntityData::Lab { source, .. }
         | EntityData::Beacon { source, .. }
+        | EntityData::Device { source, .. }
         | EntityData::Pump { source, .. } => Some(source),
         _ => None,
     }

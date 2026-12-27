@@ -5,6 +5,9 @@
 //! Order of calls: surfaces with tiles and ore, forces, then entities (poles
 //! and machines in any order), then their state. `finish` does the rest.
 
+// --- circuits ---
+mod circuits;
+
 use crate::action::{InvRole, Reject};
 use crate::entity::{Class, EntityInfo};
 use crate::force::Force;
@@ -38,12 +41,14 @@ pub struct ArmSetup {
     /// Hand size limit, zero for none.
     pub limit: u8,
     pub leave_listed: bool,
+    /// It filters even if nothing is listed, and then moves nothing.
+    pub filtering: bool,
     /// Lanes it may take from, bit per lane; zero for both.
     pub lanes: u8,
 }
 impl Default for ArmSetup {
     fn default() -> Self {
-        ArmSetup { aim: None, held: ItemStack::EMPTY, hand: None, limit: 0, leave_listed: false, lanes: 0 }
+        ArmSetup { aim: None, held: ItemStack::EMPTY, hand: None, limit: 0, leave_listed: false, filtering: false, lanes: 0 }
     }
 }
 
@@ -58,6 +63,8 @@ pub struct WorldBuilder {
     crafts: Vec<(EntityId, CraftProgress)>,
     drills: Vec<(EntityId, f64, u32)>,
     charges: Vec<(EntityId, u64)>,
+    // --- circuits ---
+    running: Vec<(EntityId, bool)>,
     /// References that named no entity or line of the right kind.
     pub ignored: u32,
 }
@@ -75,6 +82,7 @@ impl WorldBuilder {
             crafts: vec![],
             drills: vec![],
             charges: vec![],
+            running: vec![],
             ignored: 0,
         }
     }
@@ -230,6 +238,10 @@ impl WorldBuilder {
         }
         let ok = self.w.inserter_set(id, a.limit, a.leave_listed, a.lanes).is_ok();
         self.count(ok);
+        if a.filtering {
+            let ok = self.w.inserter_filtering(id, true).is_ok();
+            self.count(ok);
+        }
         if !a.held.is_empty() || a.hand.is_some() {
             self.arms.push((id, a.held, a.hand));
         }
@@ -315,6 +327,7 @@ impl WorldBuilder {
                 self.w.apply_bonuses(ForceId(f as u8));
             }
         }
+        self.finish_wires();
         // Nobody saw these entities being changed.
         self.w.events.clear();
         self.w.commit_belts();
@@ -336,6 +349,7 @@ impl WorldBuilder {
                 _ => self.count(false),
             }
         }
+        self.finish_running();
         // Every machine is on the wake queue since it was placed, so the first
         // tick puts each to work or to sleep.
         (self.w, self.ignored)

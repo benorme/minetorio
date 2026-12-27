@@ -1,6 +1,9 @@
 //! Mining drills: one job per ore, taken in turn from the tiles they cover,
 //! dropped on whatever is in front of them.
 
+// --- circuits ---
+mod circuit;
+
 use crate::action::Event;
 use crate::belts::token;
 use crate::entity::{Class, EntityInfo, WaitKind};
@@ -179,7 +182,8 @@ impl World {
 
     pub(crate) fn drill_draw(&self, i: usize) -> u64 {
         let c = &self.drills.cold[i];
-        if self.drills.hot[i].state == Mining as u8 { c.draw_working } else { c.draw_idle }
+        let h = &self.drills.hot[i];
+        if h.state == Mining as u8 && h.flags & circuit::STOPPED == 0 { c.draw_working } else { c.draw_idle }
     }
 
     /// The tiles a drill reaches.
@@ -217,7 +221,7 @@ impl World {
         if (dst, dst_at) != (h.dst, h.dst_at) {
             h.waits = 0;
         }
-        (h.dst, h.dst_at, h.flags) = (dst, dst_at, flags);
+        (h.dst, h.dst_at, h.flags) = (dst, dst_at, flags | (h.flags & circuit::STOPPED));
         self.ents.enqueue(h.id);
     }
 
@@ -231,6 +235,9 @@ impl World {
 
     pub(crate) fn drill_wake(&mut self, i: usize) {
         let h = self.drills.hot[i];
+        if h.flags & circuit::STOPPED != 0 {
+            return;
+        }
         if h.state != Mining as u8 && self.drill_deliver(i) {
             self.drill_start(i, self.clocks.value(h.job.clock));
         }
