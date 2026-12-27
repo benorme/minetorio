@@ -70,7 +70,7 @@ public final class Gallery {
 				boolean flat = m.shapeKey().equals("belt");
 				belt = flat && belt < 0 ? id : belt;
 				this.protos.add(new Protos.EntityProto(m.name(), m.w(), m.h(), m.height(),
-						(flat ? Layout.PF_BELT : 0) | (m.arm() ? Layout.PF_ARM : 0) | (m.animated() ? Layout.PF_ANIMATED : 0)));
+						(flat ? Layout.PF_BELT : 0) | (m.arm() ? Layout.PF_ARM : 0) | (m.animated() ? Layout.PF_ANIMATED : 0), 0, 0, 0L));
 				m.shapes().forEach(s -> upright.add(new Exhibit(id, s, 0)));
 
 				for (int dir = 4; dir < 16; dir += 4) {

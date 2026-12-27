@@ -70,7 +70,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			save = game.getWorldSave();
 			game.getServer().runCommand("gamemode spectator @a");
 			gallery(context, game);
-			game.getServer().runCommand("throughput open anything");
+			game.getServer().runCommand("throughput open demo");
 			check(game.getServer().computeOnServer(s -> SimHost.active() != null), "/throughput open must start a sim");
 			game.getServer().runCommand("execute as @a run throughput goto 0");
 			context.waitFor(mc -> mc.level != null && Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null);
@@ -226,7 +226,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 	}
 
 	private static void measure(ClientGameTestContext context, TestSingleplayerContext game) {
-		game.getServer().runCommand("throughput open anything#stress=24");
+		game.getServer().runCommand("throughput open demo#stress=24");
 		context.waitTicks(20);
 		look(game, context, "-10 90 58 180 45");
 		report(context, "stress");

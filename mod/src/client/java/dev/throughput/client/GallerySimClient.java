@@ -30,7 +30,7 @@ final class GallerySimClient implements SimClient {
 		this.items = Minecraft.getInstance().getResourceManager()
 				.listResources("textures/item", id -> id.getNamespace().equals(Throughput.MOD_ID) && id.getPath().endsWith(".png")).keySet().stream()
 				.map(id -> id.getPath().substring("textures/item/".length(), id.getPath().length() - ".png".length())).sorted()
-				.map(n -> new Protos.ItemProto(n, 64)).toList();
+				.map(n -> new Protos.ItemProto(n, 64, -1, 0)).toList();
 	}
 
 	private int[] moving(int flag) {
