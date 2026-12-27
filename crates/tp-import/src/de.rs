@@ -105,6 +105,11 @@ impl<T> Unset for Vec<T> {
         self.is_empty()
     }
 }
+impl<K, V> Unset for Map<K, V> {
+    fn unset(&self) -> bool {
+        self.0.is_empty()
+    }
+}
 impl Unset for u8 {
     fn unset(&self) -> bool {
         *self == 0

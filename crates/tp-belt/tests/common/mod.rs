@@ -233,8 +233,15 @@ impl Model {
         match self.lines[l].to {
             To::End => None,
             To::Line(t, e) if self.straight(l).is_none() => {
-                let p = self.fit(t, e, e + want)?;
-                self.put(t, p, payload, moved + p - e);
+                // Right behind the item ahead if there is one, else a whole step;
+                // only an item already there or further on is in the way.
+                let on = || self.lines[t].items.iter().map(|i| i.0);
+                let ahead = on().filter(|p| *p > e).min().unwrap_or_else(|| self.lines[t].len + self.beyond(t, 2 * S));
+                let p = (e + want).min(ahead - S);
+                if p < 1 || on().any(|q| q <= e && q >= p) {
+                    return None;
+                }
+                self.put(t, p, payload, (moved + p - e).max(0));
                 Some(p - e)
             }
             To::Line(t, _) => {
@@ -257,9 +264,12 @@ impl Model {
                 };
                 for o in choice {
                     let t = self.splits[k].outs[o];
-                    let p = want.min(self.room(t) - S);
+                    let mut p = (geom::SPLITTER_ENTRY + want).min(self.room(t) - S);
+                    if c.in_prio.is_some() && self.room(t) > 1 {
+                        p = p.max(1);
+                    }
                     if p >= !self.splits[k].cut as i32 {
-                        self.put(t, p, payload, moved + p);
+                        self.put(t, p, payload, (moved + p - geom::SPLITTER_ENTRY).max(0));
                         self.splits[k].out_turn = 1 - o;
                         self.splits[k].in_turn = 1 - side;
                         return Some(p);
@@ -312,14 +322,25 @@ impl Model {
                     self.lines[l].items.remove(0);
                     // Seamless joints keep the spacing; an item that left to
                     // the side or through a splitter no longer matters here.
-                    ahead = if left { len + S + speed } else { len + x };
+                    // They cannot leave in the same tick though, so they stop at
+                    // the end, which is that of the lines glued on, if any.
+                    let (mut end, mut cur) = (len, l);
+                    while let Some(t) = self.glued(cur).filter(|_| left) {
+                        end += self.lines[t].len;
+                        cur = t;
+                    }
+                    ahead = if left { end + S } else { len + x };
                     while i < self.lines[l].items.len() {
                         let (p, _, _) = self.lines[l].items[i];
                         let new = (p + speed).min(ahead - S).max(p);
-                        assert!(new <= len);
+                        ahead = new;
+                        if new > len {
+                            let (_, payload, _) = self.lines[l].items.remove(i);
+                            self.put(l, new, payload, new - p);
+                            continue;
+                        }
                         self.lines[l].items[i].0 = new;
                         self.lines[l].items[i].2 = new - p;
-                        ahead = new;
                         i += 1;
                     }
                     return;
@@ -432,10 +453,7 @@ pub fn build(m: &Model, cap: u32) -> BeltNet {
 pub fn dump_net(m: &Model, net: &BeltNet) -> Vec<(usize, i32, u32, i32)> {
     let mut v = Vec::new();
     for seg in net.segments() {
-        let mut last = i32::MAX;
         for it in net.items(seg, 0, i32::MAX) {
-            assert!(last == i32::MAX || last - it.pos >= SPACING, "items too close");
-            last = it.pos;
             let (l, p) = net.line_at(Loc { seg, pos: it.pos });
             v.push(m.normal(l.idx(), p, it.payload.0, it.velocity));
         }

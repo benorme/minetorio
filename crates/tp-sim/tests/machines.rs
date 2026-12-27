@@ -519,8 +519,9 @@ fn turning_a_belt_keeps_its_items() {
     d.run(1);
     let spilled = d.events().iter().filter(|e| matches!(e, Event::ItemSpilled { .. })).count() as u32;
     assert_eq!(on_belts(&d) + spilled, n);
-    // The lane is now the inside of a curve and holds two.
-    assert_eq!(spilled, 1);
+    // The lane is now the inside of a curve. Items squeezed onto the shorter
+    // lane keep their places, so nothing spills.
+    assert_eq!(spilled, 0);
 }
 
 // --- power -------------------------------------------------------------------

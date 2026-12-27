@@ -12,6 +12,7 @@ pub mod protos;
 pub mod report;
 pub mod sink;
 mod slim;
+pub mod verify;
 
 pub use bundle::{Bundle, ImportError};
 pub use load::load_bundle;
