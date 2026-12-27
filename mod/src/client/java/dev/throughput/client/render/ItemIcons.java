@@ -22,6 +22,11 @@ public final class ItemIcons {
 	private ItemIcons() {
 	}
 
+	/** True for items that show the stand-in. */
+	public static boolean missing(String name) {
+		return byName(name) == byName("missing");
+	}
+
 	public static TextureAtlasSprite byName(String name) {
 		TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.ITEMS);
 		Identifier id = Identifier.tryBuild(Throughput.MOD_ID, "item/" + name);

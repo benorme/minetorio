@@ -115,22 +115,22 @@ public final class Facts {
 		case Layout.UNIT_TICKS -> String.format(Locale.ROOT, "%.2f s", v / 60.0);
 		case Layout.UNIT_POSITION -> String.format(Locale.ROOT, "%.1f", v / 256.0);
 		case Layout.UNIT_FLUID_AMOUNT -> String.format(Locale.ROOT, "%,.0f", v / 65536.0);
-		case Layout.UNIT_ITEM -> id < 0 || id >= p.items.size() ? "none" : name(p.items.get(id).name());
-		case Layout.UNIT_FLUID -> id < 0 || id >= p.fluids.size() ? "none" : name(p.fluids.get(id).name());
-		case Layout.UNIT_RESOURCE -> id < 0 || id >= p.resources.size() ? "none" : name(p.resources.get(id).name());
-		case Layout.UNIT_TECH -> id < 0 || id >= p.techs.size() ? "none" : name(p.techs.get(id).name());
+		case Layout.UNIT_ITEM -> id < 0 || id >= p.items.size() ? "none" : name(Names.Kind.ITEM, p.items.get(id).name());
+		case Layout.UNIT_FLUID -> id < 0 || id >= p.fluids.size() ? "none" : name(Names.Kind.FLUID, p.fluids.get(id).name());
+		case Layout.UNIT_RESOURCE -> id < 0 || id >= p.resources.size() ? "none" : name(Names.Kind.ENTITY, p.resources.get(id).name());
+		case Layout.UNIT_TECH -> id < 0 || id >= p.techs.size() ? "none" : name(Names.Kind.TECHNOLOGY, p.techs.get(id).name());
 		case Layout.UNIT_ENTITY -> {
 			EntityDetail other = id < 0 ? null : sim.detail(id);
 			Protos.EntityProto e = other == null ? null : p.entity(other.entity().proto());
-			yield e == null ? "nothing" : name(e.name());
+			yield e == null ? sim.gone(id) || id < 0 ? "nothing" : "..." : name(Names.Kind.ENTITY, e.name());
 		}
 		case Layout.UNIT_NETWORK -> v < 0 ? "none" : "#" + v;
 		default -> String.format(Locale.ROOT, "%,d", v);
 		};
 	}
 
-	private static String name(String prototype) {
-		return Names.of(prototype).getString();
+	private static String name(Names.Kind kind, String prototype) {
+		return Names.of(kind, prototype).getString();
 	}
 
 	static String scaled(double v, String unit) {

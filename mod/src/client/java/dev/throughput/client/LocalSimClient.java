@@ -9,13 +9,25 @@ import dev.throughput.sim.SimHost;
 import dev.throughput.world.Tiles;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import org.jspecify.annotations.Nullable;
 
 /** Single-player: a read-only window onto the integrated server's sim. */
 final class LocalSimClient implements SimClient {
 	private static final int VIEW = 0;
+	private long lastView = Long.MIN_VALUE;
 	final SimHost host;
+	private final ConcurrentHashMap<Integer, Watched> watched = new ConcurrentHashMap<>();
+	/** Reads from the core may wait for a tick; this thread does the waiting. */
+	private final ExecutorService reader = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "Throughput reader");
+		t.setDaemon(true);
+		return t;
+	});
 	private final List<Consumer<SimEvent>> relays = new ArrayList<>();
 	private final NativeFrame frame = new NativeFrame(new Frame());
 
@@ -38,9 +50,42 @@ final class LocalSimClient implements SimClient {
 		return this.host.protos();
 	}
 
+	/** One entity somebody is looking at. */
+	private static final class Watched {
+		volatile @Nullable EntityDetail detail;
+		volatile boolean known;
+		volatile boolean pending;
+		volatile long asked;
+		volatile long read;
+	}
+
+	private static final long REFRESH = 30_000_000L;
+	private static final long FORGET = 5_000_000_000L;
+
 	@Override
-	public EntityDetail detail(int entity) {
-		return this.host.entity(entity);
+	public @Nullable EntityDetail detail(int entity) {
+		long now = System.nanoTime();
+		Watched w = this.watched.computeIfAbsent(entity, k -> new Watched());
+		w.asked = now;
+
+		if (!w.pending && now - w.read > REFRESH && !this.reader.isShutdown()) {
+			w.pending = true;
+			this.reader.execute(() -> {
+				w.detail = this.host.entity(entity);
+				w.known = true;
+				w.read = System.nanoTime();
+				w.pending = false;
+				this.watched.values().removeIf(o -> System.nanoTime() - o.asked > FORGET);
+			});
+		}
+
+		return w.detail;
+	}
+
+	@Override
+	public boolean gone(int entity) {
+		Watched w = this.watched.get(entity);
+		return w != null && w.known && w.detail == null;
 	}
 
 	@Override
@@ -50,7 +95,12 @@ final class LocalSimClient implements SimClient {
 
 	@Override
 	public void setView(int surface, int cx, int cz, int near, int far) {
-		this.host.setView(VIEW, surface, cx, cz, near, far);
+		long view = (long) surface << 48 ^ (long) (cx & 0xFFFFF) << 28 ^ (long) (cz & 0xFFFFF) << 8 ^ near;
+
+		if (view != this.lastView) {
+			this.lastView = view;
+			this.host.setView(VIEW, surface, cx, cz, near, far);
+		}
 	}
 
 	@Override
@@ -81,6 +131,7 @@ final class LocalSimClient implements SimClient {
 	void close() {
 		this.relays.forEach(this.host::removeListener);
 		this.relays.clear();
+		this.reader.shutdownNow();
 	}
 
 	private record NativeFrame(Frame data) implements SimFrame {

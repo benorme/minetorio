@@ -57,9 +57,17 @@ public interface SimClient {
 		return null;
 	}
 
-	/** Everything a screen shows about one entity; null when it is gone. */
+	/**
+	 * Everything a screen shows about one entity, as last heard; asking keeps it
+	 * coming. Never waits, so the first answer is null. See {@link #gone}.
+	 */
 	default @Nullable EntityDetail detail(int entity) {
 		return null;
+	}
+
+	/** True once it is known that there is no such entity. */
+	default boolean gone(int entity) {
+		return false;
 	}
 
 	/** Asks the server to queue an action; nothing changes until it is ticked. */

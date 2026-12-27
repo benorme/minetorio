@@ -1,5 +1,6 @@
 package dev.throughput.sim;
 
+import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
@@ -70,6 +71,8 @@ public final class SimHost implements AutoCloseable {
 	/** Ticks run, as the clock counts them. */
 	private volatile long ticks;
 	private volatile boolean running;
+	/** As of the last few ticks. Asking the core would wait for a tick in progress. */
+	private volatile NativeWorld.Stats stats;
 	private volatile boolean stop;
 	/** The server is going down: finish what was asked, start nothing new. */
 	private boolean closing;
@@ -84,6 +87,7 @@ public final class SimHost implements AutoCloseable {
 		this.ledger = new Ledger(this.purse);
 		this.ledger.restore(players.owed());
 		this.ticks = world.now();
+		this.stats = world.stats();
 		this.sync = new WorldSync(server, this);
 		this.thread = new Thread(this::run, "Throughput sim");
 		this.thread.setDaemon(true);
@@ -99,12 +103,17 @@ public final class SimHost implements AutoCloseable {
 		return server.getWorldPath(LevelResource.ROOT).resolve("throughput").resolve("core.tps");
 	}
 
+	private static Path namesFile(MinecraftServer server) {
+		return saveFile(server).resolveSibling("names.json");
+	}
+
 	private static Path playersFile(MinecraftServer server) {
 		return saveFile(server).resolveSibling("players.json");
 	}
 
 	/** Replaces the running world. Call on the server thread. */
 	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
+		Names.load(Path.of(bundle).resolve("locale.json"));
 		// A snapshot opens as it is; anything else is for the importer.
 		return start(server, bundle.endsWith(".tps") ? NativeWorld.load(Path.of(bundle)) : NativeWorld.fromBundle(bundle), new PlayerIds(server));
 	}
@@ -114,6 +123,8 @@ public final class SimHost implements AutoCloseable {
 		Path file = saveFile(server);
 
 		if (Files.exists(file)) {
+			Names.load(namesFile(server));
+
 			try {
 				start(server, NativeWorld.load(file), PlayerIds.load(server, playersFile(server)));
 			} catch (IOException e) {
@@ -157,6 +168,7 @@ public final class SimHost implements AutoCloseable {
 		try {
 			Files.createDirectories(file.getParent());
 			this.world.save(file);
+			Names.save(namesFile(this.server));
 			this.players.save(playersFile(this.server), this.ledger.debts());
 		} catch (IOException e) {
 			Throughput.LOG.error("Could not save the factory", e);
@@ -244,6 +256,10 @@ public final class SimHost implements AutoCloseable {
 			}
 
 			this.ticks++;
+
+			if ((this.ticks & 3) == 0) {
+				this.stats = this.world.stats();
+			}
 		}
 	}
 
@@ -648,7 +664,7 @@ public final class SimHost implements AutoCloseable {
 	}
 
 	public NativeWorld.Stats stats() {
-		return this.world.stats();
+		return this.stats;
 	}
 
 	public long checksum() {
