@@ -72,6 +72,7 @@ impl Combat {
                 self.movers_new = true;
             }
             self.stir(body);
+            self.enters(body);
         } else {
             self.index.set_pace(body, 0);
             self.creatures[c].vel = Pos::default();
@@ -280,6 +281,7 @@ impl Combat {
         self.index.moved(id, pos);
         if pos.chunk() != b.pos.chunk() {
             self.stir(id);
+            self.enters(id);
         }
     }
 }

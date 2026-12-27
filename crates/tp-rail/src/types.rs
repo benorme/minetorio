@@ -324,6 +324,9 @@ pub enum Event {
     /// An edit took away track or a signal a moving train was relying on, and
     /// it could not stop in time.
     Overrun { train: TrainId },
+    /// A piece named with [`crate::Rail::watch_piece`] is now on the way the
+    /// train may take. May be repeated. See [`crate::Rail::gap_ahead`].
+    Near { train: TrainId, piece: PieceId },
 }
 
 /// Work done, for tests and profiling. Not part of the simulation state.
