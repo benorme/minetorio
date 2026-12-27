@@ -201,7 +201,11 @@ public final class FactoryClientTest implements FabricClientGameTest {
 	}
 
 	private static void distance(ClientGameTestContext context, TestSingleplayerContext game, int chunks, String name, String where) {
-		context.runOnClient(mc -> mc.options.renderDistance().set(chunks));
+		context.runOnClient(mc -> {
+			mc.options.renderDistance().set(chunks);
+			// Otherwise the server goes on sending the old distance.
+			mc.options.broadcastOptions();
+		});
 		game.getServer().runCommand("execute in throughput:gallery run teleport @a " + where);
 
 		// Not waitForChunksRender: it expects every chunk of the new distance at
