@@ -59,6 +59,7 @@ pub mod stats;
 pub mod surface;
 pub mod testing;
 pub mod timing;
+pub mod trace;
 pub mod tune;
 pub mod view;
 pub mod wheel;
