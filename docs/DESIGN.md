@@ -50,6 +50,8 @@ crates/tp-fluid    pipe segments, pumps, heat
 crates/tp-circuit  signal networks and combinators
 crates/tp-rail     track graph, signals, routing, train motion
 crates/tp-logi     logistic networks and robots
+crates/tp-combat   pollution, enemies, turrets, damage
+crates/tp-space    platforms, routes, rockets and cargo pods
 crates/tp-sim      world, entities, inventories, machines, inserters, actions
 crates/tp-import   export bundle -> World (serde lives here)
 crates/tp-ffi      C ABI cdylib used by the mod (§12)
@@ -587,3 +589,59 @@ task. Robots queue at an approach distance before taking a pad. A delivery
 uses the space actually free on arrival and carries leftovers to storage. The
 crate owns no timers and no inventories: it returns wake requests and effects,
 and the world applies them. Every behavioural number lives in `rules.rs`.
+
+## 20. Combat and pollution (`tp-combat`)
+
+**Pollution** is an integer per chunk. Machines do not emit per tick: each
+chunk keeps a running emission rate that changes only when a machine in it
+starts or stops working (like power draw). Chunks are visited in rotation, a
+fixed fraction per tick, so each is handled once per period: add `rate *
+period`, pass a share to the four neighbours, subtract what tiles and trees
+absorb. Cost follows the number of polluted chunks, never the number of
+machines.
+
+**Enemies.** Nests absorb pollution from their chunk and turn it into attack
+groups; an evolution value rises with time, pollution and nests destroyed; idle
+groups settle new nests. A unit standing at a nest is asleep and costs nothing.
+Only units in a moving group are advanced each tick. Groups path on a coarse
+grid of chunks (A* with cached results per target), and units steer locally
+toward the next waypoint.
+
+**Turrets** sleep. A unit entering a chunk that some turret covers wakes those
+turrets through a per-chunk coverage list. A woken turret picks a target by its
+priority rules, and each shot is a job on its clock: gun turrets use ammunition
+from their inventory, electric turrets raise their power draw while firing,
+fluid turrets draw from their tap. Projectiles are records with an arrival
+tick, like robots; beams apply at once.
+
+**Damage** is integer health with typed resistances. Health is stored only for
+damaged entities. Death is an ordinary removal with an event (and a corpse or
+loot record). Repair is a robot order kind. Walls are inert; gates open on a
+timer when a friendly train or vehicle approaches.
+
+The crate owns no inventories, power or timers: like the robot crate it
+returns effects and wake requests, and the world applies them.
+
+## 21. Space (`tp-space`)
+
+A **platform** is a surface with a position on a graph of locations joined by
+routes of a given length. While it waits at a location it sleeps. While it
+travels it is the only per-tick work in this crate: thrust from running
+thrusters (which burn two fluids from their taps), mass from its tiles and
+contents, drag by speed, position along the route in fixed point, arrival as
+an event. Schedules and wait conditions use the same shape as train schedules.
+
+**Asteroids** are records in the platform's frame, spawned from the route's
+table by position and speed, drifting toward and past the platform. Collectors
+take what enters their reach; anything that reaches a tile damages it through
+the combat crate. A parked platform still gets its location's trickle.
+
+**Rockets and pods.** A silo is a crafter that accumulates rocket parts; a
+launch is a job, and the cargo travels as a pod record with an arrival tick,
+into the hub of the platform that requested it. Platforms request items from
+the planet below (the hub is a logistic point for silos); drops to a planet's
+landing pad are pods going the other way. Nothing here runs per tick.
+
+**Per-location effects** (solar strength, gravity, pressure) are surface
+properties the world already reads; a travelling platform interpolates them
+between the two ends of its route.
