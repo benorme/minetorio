@@ -14,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
@@ -27,6 +28,8 @@ public final class WorldSync {
 	private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 	/** Spreads the work after a teleport or a reopen over several ticks. */
 	private static final int CHUNKS_PER_TICK = 64;
+
+	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
 	private final MinecraftServer server;
 	private final SimHost host;
@@ -97,13 +100,18 @@ public final class WorldSync {
 	private void reconcile(int surface, ServerLevel level, LevelChunk chunk) {
 		int x0 = chunk.getPos().getMinBlockX();
 		int z0 = chunk.getPos().getMinBlockZ();
-		Tiles tiles = new Tiles(this.host.chunk(surface, x0 >> 5, z0 >> 5), this.host.protos());
+		Tiles tiles = this.host.chunk(surface, x0 >> 5, z0 >> 5);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
 		for (int z = z0; z < z0 + 16; z++) {
 			for (int x = x0; x < x0 + 16; x++) {
 				set(level, chunk, pos.set(x, Surfaces.GROUND_Y, z), tiles.ground(x, z));
-				set(level, chunk, pos.set(x, Surfaces.PART_Y, z), tiles.part(x, z));
+				BlockState part = AIR;
+
+				for (int up = 0; up < Volume.LEVELS; up++) {
+					part = part == null ? null : tiles.part(x, up, z);
+					set(level, chunk, pos.set(x, Surfaces.PART_Y + up, z), part == null ? AIR : part);
+				}
 			}
 		}
 	}

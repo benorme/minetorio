@@ -278,3 +278,56 @@ fn damaged_snapshots_are_errors_not_panics() {
         }
     }
 }
+
+#[test]
+fn pumps_tell_when_they_start_and_stop() {
+    let mut f = Fluids::new();
+    let node = |f: &mut Fluids| f.add_node(NodeSpec { capacity: 100, filter: FluidId::NONE, tiles: [0, 0, 1, 1], max_extent: 9 });
+    let (a, b) = (node(&mut f), node(&mut f));
+    f.add_pump(a, b, PumpSpec { rate: 30, filter: FluidId::NONE, scaled: false }, 7);
+    let mut log = vec![];
+    let run = |f: &mut Fluids, log: &mut Vec<_>| {
+        for _ in 0..6 {
+            f.tick(|_| CLOCK_ONE);
+            log.extend_from_slice(f.pump_changes());
+        }
+    };
+    run(&mut f, &mut log);
+    let tap = f.add_tap(a, 0);
+    f.put(tap, FluidId(1), 60, 0);
+    run(&mut f, &mut log);
+    assert_eq!(log, [(7, false), (7, true), (7, false)]);
+    assert_eq!(f.links(a).count(), 0);
+}
+
+#[test]
+fn watched_nodes_hear_of_every_change_once() {
+    let mut f = Fluids::new();
+    let v = line(&mut f, 4, 100);
+    let tap = f.add_tap(v[0], 0);
+    f.watch(v[3], Some(9));
+    let told = |f: &mut Fluids| {
+        // What is noted survives a save.
+        let mut w = Writer::default();
+        f.save(&mut w);
+        *f = Fluids::load(&mut Reader::new(&w.buf)).unwrap();
+        let mut t = vec![];
+        f.drain_changed(|x| t.push(x));
+        t
+    };
+    assert_eq!(told(&mut f), []);
+    f.put(tap, BRINE, 30, 0);
+    f.take(tap, 10);
+    assert_eq!(told(&mut f), [9]);
+    assert_eq!(told(&mut f), []);
+    // The far piece keeps its watcher through a split and a merge.
+    f.disconnect(v[1], v[2]);
+    assert_eq!(told(&mut f), [9]);
+    f.put(tap, BRINE, 5, 0);
+    assert_eq!(told(&mut f), []);
+    f.connect(v[1], v[2]).unwrap();
+    assert_eq!(told(&mut f), [9]);
+    f.watch(v[3], None);
+    f.put(tap, BRINE, 5, 0);
+    assert_eq!(told(&mut f), []);
+}

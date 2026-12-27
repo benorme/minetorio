@@ -39,7 +39,7 @@ public final class SimChunkGenerator extends LayerGenerator {
 		if (host != null) {
 			// 16 divides 32, so a Minecraft chunk never straddles sim chunks.
 			ChunkPos pos = chunk.getPos();
-			Tiles tiles = new Tiles(host.chunk(this.surface, pos.getMinBlockX() >> 5, pos.getMinBlockZ() >> 5), host.protos());
+			Tiles tiles = host.chunk(this.surface, pos.getMinBlockX() >> 5, pos.getMinBlockZ() >> 5);
 			lay(chunk, tiles::ground, tiles::part);
 		}
 	}

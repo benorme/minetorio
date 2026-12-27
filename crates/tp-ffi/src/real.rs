@@ -224,7 +224,7 @@ impl Core for Real {
                 w.u16(i.places.0);
                 w.u8(if i.fuel_value > 0 { IF_FUEL } else { 0 } | if i.is_module { IF_MODULE } else { 0 });
             }),
-            TABLE_ENTITIES => table(rows(&p.entities), |w, _, e| {
+            TABLE_ENTITIES => table(rows(&p.entities), |w, name, e| {
                 let (modules, categories) = match &e.data {
                     EntityData::Crafter { c } => (c.module_slots, c.categories),
                     EntityData::Drill { module_slots, .. }
@@ -236,7 +236,7 @@ impl Core for Real {
                 w.u8(e.h);
                 w.u8(height(&e.data, e.w, e.h));
                 w.u8(flags(&e.data));
-                w.u8(Class::of(&e.data) as u8);
+                w.u8(p.entity(name).map_or(Class::of(&e.data), |i| p.class_of(i)) as u8);
                 w.u16(modules);
                 w.u64(categories);
                 w.u8(if let EntityData::Belt { kind, .. } = e.data { kind } else { 0 });

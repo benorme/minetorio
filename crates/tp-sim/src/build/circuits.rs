@@ -47,8 +47,8 @@ impl WorldBuilder {
         let ok = self.w.set_device(id, s).is_ok();
         self.count(ok);
     }
-    /// What a tank holds, whole units and degrees, for its signals. Not needed
-    /// once tanks are part of the fluid stage. After `control`.
+    /// What a tank holds, whole units and degrees, for its signals. Stands until
+    /// its level changes; not needed if `segment` fills it. After `control`.
     pub fn tank_reading(&mut self, id: EntityId, fluid: FluidId, amount: i32, degrees: i32) {
         self.count(self.w.control(id).is_some());
         self.w.set_tank_reading(id, fluid, amount, degrees);

@@ -31,6 +31,11 @@ pub fn status(class: Class, state: u8, electric: bool, step: u64) -> u8 {
         (Class::Crafter, STATE_WAITING) | (Class::Lab, LAB_WAIT_PACKS) | (Class::Inserter, ARM_AT_PICKUP) => STATUS_WAIT_INPUT,
         (Class::Crafter, STATE_OUTPUT_FULL) | (Class::Drill, DRILL_OUTPUT_FULL) | (Class::Inserter, ARM_AT_DROP) => STATUS_WAIT_OUTPUT,
         (Class::Crafter, STATE_NO_FUEL) | (Class::Drill, DRILL_NO_FUEL) => STATUS_NO_FUEL,
+        // --- fluids ---
+        (Class::Drill, DRILL_NO_FLUID) | (Class::Boiler, BOILER_NO_INPUT) => STATUS_WAIT_INPUT,
+        (Class::Boiler, BOILER_OUTPUT_FULL) => STATUS_WAIT_OUTPUT,
+        (Class::Boiler, BOILER_NO_HEAT) | (Class::Reactor, 0) => STATUS_NO_FUEL,
+        (Class::Boiler | Class::Reactor, _) | (Class::Pump | Class::Generator, 1..) => STATUS_WORKING,
         (Class::Crafter | Class::Drill | Class::Lab | Class::Inserter, _) => STATUS_WORKING,
         _ => STATUS_NONE,
     };

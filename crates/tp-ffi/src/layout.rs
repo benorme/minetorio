@@ -71,7 +71,7 @@ pub const ORE: usize = 8;
 //    2 surface u16
 //    4 ENTITY record
 //   22 class u8 (CLASS_*)
-//   23 state u8 (STATE_*, DRILL_*, LAB_* or ARM_*, by class; else 0)
+//   23 state u8 (STATE_*, DRILL_*, LAB_*, ARM_* or BOILER_*, by class; else 0)
 //   24 progress u16 (of the current craft, swing, ..., 0..65535)
 //   26 recipe u16 (65535 = none)
 //   28 recipe_quality u8
@@ -112,6 +112,16 @@ pub const CLASS_SOURCE: u8 = 9;
 // --- circuits ---
 /// Combinators, lamps, power switches, speakers, display panels.
 pub const CLASS_DEVICE: u8 = 10;
+// --- fluids: the state of all but boilers is 1 while they work ---
+/// Pipes, tanks and heat pipes.
+pub const CLASS_PIPE: u8 = 11;
+/// Pumps and offshore pumps.
+pub const CLASS_PUMP: u8 = 12;
+/// Boilers and heat exchangers.
+pub const CLASS_BOILER: u8 = 13;
+/// Generators that use up fluid or fuel.
+pub const CLASS_GENERATOR: u8 = 14;
+pub const CLASS_REACTOR: u8 = 15;
 
 /// What a status lamp shows, for every class.
 pub const STATUS_NONE: u8 = 0;
@@ -134,6 +144,12 @@ pub const DRILL_NO_ORE: u8 = 0;
 pub const DRILL_MINING: u8 = 1;
 pub const DRILL_OUTPUT_FULL: u8 = 2;
 pub const DRILL_NO_FUEL: u8 = 3;
+/// Its ore needs a fluid that has run out.
+pub const DRILL_NO_FLUID: u8 = 4;
+pub const BOILER_NO_INPUT: u8 = 0;
+pub const BOILER_WORKING: u8 = 1;
+pub const BOILER_OUTPUT_FULL: u8 = 2;
+pub const BOILER_NO_HEAT: u8 = 3;
 pub const LAB_NO_RESEARCH: u8 = 0;
 pub const LAB_WAIT_PACKS: u8 = 1;
 pub const LAB_WORKING: u8 = 2;
@@ -242,6 +258,8 @@ pub const REJECT_BAD_PROTO: u8 = 3;
 pub const REJECT_BLOCKED: u8 = 4;
 pub const REJECT_UNSUPPORTED: u8 = 5;
 pub const REJECT_BAD_RECIPE: u8 = 6;
+/// It would join pipes for different fluids.
+pub const REJECT_FLUID_MIX: u8 = 50;
 /// Raised here, not in the sim: the stamped tick had already run.
 pub const REJECT_LATE: u8 = 240;
 /// Raised here: the player already used this sequence number for that tick.
@@ -298,6 +316,9 @@ pub const AC_SET_COMBINATOR: u8 = 43;
 pub const AC_SET_DEVICE: u8 = 44;
 /// entity u32, on u8 (bool)
 pub const AC_SET_FILTERING: u8 = 45;
+// --- fluids ---
+/// entity u32, fluid u16 (0xFFFF for any)
+pub const AC_SET_PUMP_FILTER: u8 = 50;
 
 pub const ROLE_MAIN: u8 = 0;
 pub const ROLE_INPUT: u8 = 1;

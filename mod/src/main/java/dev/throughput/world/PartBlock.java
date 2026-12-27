@@ -1,39 +1,88 @@
 package dev.throughput.world;
 
+import dev.throughput.Names;
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Protos;
+import dev.throughput.sim.SimHost;
+import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
-import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * Stands in every tile a sim entity covers. It holds no factory state: what is
- * here is always asked of the sim. {@code low} only picks the collision box, so
- * players can walk along belts, and {@code look} the colour seen from afar.
+ * here is always asked of the sim. {@code fill} only picks the collision box,
+ * in quarters of a block, so players can walk along belts, and {@code look} the colour seen from afar.
  */
 public final class PartBlock extends Block {
-	public static final BooleanProperty LOW = BooleanProperty.create("low");
+	public static final IntegerProperty FILL = IntegerProperty.create("fill", 1, 4);
 	public static final EnumProperty<Look> LOOK = EnumProperty.create("look", Look.class);
-	private static final VoxelShape LOW_SHAPE = Block.box(0, 0, 0, 16, 4, 16);
+	private static final VoxelShape[] SHAPES = {Block.box(0, 0, 0, 16, 4, 16), Block.box(0, 0, 0, 16, 8, 16), Block.box(0, 0, 0, 16, 12, 16),
+			Shapes.block()};
 
 	public PartBlock(Properties properties) {
 		super(properties);
-		registerDefaultState(this.stateDefinition.any().setValue(LOW, false).setValue(LOOK, Look.STEEL));
+		registerDefaultState(this.stateDefinition.any().setValue(FILL, 4).setValue(LOOK, Look.IRON));
 	}
 
 	@Override
 	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-		builder.add(LOW, LOOK);
+		builder.add(FILL, LOOK);
+	}
+
+	@Override
+	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+		SimHost host = SimHost.active();
+		int surface = Surfaces.of(level);
+
+		if (player instanceof ServerPlayer server && host != null && surface >= 0) {
+			ChunkData.Entity e = host.at(surface, pos.getX(), pos.getZ());
+			Protos.EntityProto p = e == null ? null : host.protos().entity(e.proto());
+
+			if (p != null && host.mayTouch(server, e.id())) {
+				server.openMenu(new Opener(e.id(), Names.of(p.name())));
+			}
+		}
+
+		return surface < 0 ? InteractionResult.PASS : InteractionResult.SUCCESS;
+	}
+
+	private record Opener(int entity, Component getDisplayName) implements ExtendedMenuProvider<Integer> {
+		@Override
+		public Integer getScreenOpeningData(ServerPlayer player) {
+			return this.entity;
+		}
+
+		@Override
+		public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
+			return new SimMenu(containerId, inventory, this.entity);
+		}
 	}
 
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-		return state.getValue(LOW) ? LOW_SHAPE : Shapes.block();
+		return SHAPES[state.getValue(FILL) - 1];
+	}
+
+	/** A contact shadow. As a full block it would blacken the ground under open frames and wide ruins. */
+	@Override
+	protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
+		return 0.7f;
 	}
 
 	@Override

@@ -427,7 +427,7 @@ impl World {
                 readers.push((slot::FILTERS, c.net.watch_all(at, ctl.input)));
             }
             let reads = read::CONTENTS | read::PULSE | read::EMPTY_SLOTS | read::TEMPERATURE;
-            if ctl.reads & reads != 0 && matches!(class, Class::Chest | Class::Belt | Class::Inserter | Class::Source | Class::Inert) {
+            if ctl.reads & reads != 0 && matches!(class, Class::Chest | Class::Belt | Class::Inserter | Class::Source | Class::Inert | Class::Pipe) {
                 emitter = c.net.add_emitter(at, ctl.output);
             }
         }
@@ -460,6 +460,7 @@ impl World {
                 self.inserter_release_filters(i);
             }
         }
+        self.tank_watch(id); // --- fluids ---
         if class == Class::Device {
             self.device_update(id);
         }
@@ -773,6 +774,7 @@ impl World {
             Some((Class::Inserter, i)) => self.inserter_stop(i, !on),
             Some((Class::Crafter, i)) => self.crafter_stop(i, !on),
             Some((Class::Drill, i)) => self.drill_stop(i, !on),
+            Some((Class::Pump, i)) => self.pump_run(i, on), // --- fluids ---
             Some((Class::Belt, _)) => self.belt_run(id, on),
             Some((Class::Device, _)) => self.device_update(id),
             _ => {}
@@ -840,7 +842,7 @@ impl World {
                 out.push((first, self.cell_reading(id).0));
             }
             Some((Class::Belt, _)) => self.belt_sample(id, reads, &mut out),
-            Some((Class::Inert, _)) => {
+            Some((Class::Inert | Class::Pipe, _)) => {
                 let (fluid, (amount, degrees)) = tank;
                 if fluid.is_some() {
                     if reads & read::CONTENTS != 0 {
@@ -867,7 +869,7 @@ impl World {
 
     // --- seams --------------------------------------------------------------------------
 
-    /// SEAM for the fluid stage: what a tank holds, in whole units and degrees.
+    /// From the fluid stage: what a tank holds, in whole units and degrees.
     /// Call it when either changes; `FluidId::NONE` for an empty one.
     pub(crate) fn set_tank_reading(&mut self, id: EntityId, fluid: FluidId, amount: i32, degrees: i32) {
         let signal = if fluid.is_some() { self.protos.signals.fluid(fluid) } else { SignalId::NONE };
@@ -886,7 +888,7 @@ impl World {
         &self.circ.net
     }
     /// Whether an entity's circuit condition lets it work. True without one.
-    /// SEAM: pumps and other classes to come ask this.
+    /// SEAM: classes to come ask this.
     pub fn circuit_enabled(&self, id: EntityId) -> bool {
         self.circ.row(id).is_none_or(|a| a.on)
     }

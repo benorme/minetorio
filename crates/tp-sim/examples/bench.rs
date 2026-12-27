@@ -1,5 +1,7 @@
 //! A large factory running steadily: 150,000 belt tiles with about a million
 //! items, 25,000 arms, 10,000 crafters, 2,000 drills, 20 grids of which 5 brown out.
+//! Beside it 20,000 pipes, 500 pumps and 2,000 crafters passing fluid round in
+//! loops, on the power of a steam plant.
 //!
 //! `cargo run --release -p tp-sim --example bench`
 
@@ -43,6 +45,8 @@ struct Site {
     b: WorldBuilder,
     protos: Arc<Prototypes>,
     rng: Rng,
+    /// Masts at the west end of each row of the fluid field.
+    heads: Vec<EntityId>,
 }
 impl Site {
     fn put(&mut self, name: &str, x: i32, y: i32, dir: Dir) -> EntityId {
@@ -130,9 +134,90 @@ fn row(s: &mut Site, y: i32, kinds: &mut [u32; 5], last: &mut Option<EntityId>) 
     *last = Some(m);
 }
 
+// --- fluids ---
+
+/// Two crafters turn gruel to ichor, a shunt passes it on, two turn it back.
+fn fluid_block(s: &mut Site, x: i32, y: i32) -> EntityId {
+    let ducts = |s: &mut Site, from: (i32, i32), to: (i32, i32)| {
+        let mut first = None;
+        for j in from.1..=to.1 {
+            for i in from.0..=to.0 {
+                let e = s.put("duct", x + i, y + j, Dir::N);
+                first.get_or_insert(e);
+            }
+        }
+        first.unwrap()
+    };
+    let gruel = ducts(s, (0, 0), (12, 0));
+    ducts(s, (0, -1), (4, -1));
+    ducts(s, (12, 1), (12, 8));
+    ducts(s, (6, 8), (11, 8));
+    ducts(s, (0, 4), (3, 4));
+    ducts(s, (6, 4), (9, 4));
+    s.put("shunt", x + 4, y + 4, Dir::E);
+    for (dx, dy, recipe) in [(0, 1, "t-stew"), (3, 1, "t-stew"), (6, 5, "u-return"), (9, 5, "u-return")] {
+        let e = s.put("bench-wet", x + dx, y + dy, Dir::N);
+        s.b.recipe(e, s.protos.recipe(recipe).unwrap(), QualityId(0));
+        let done = (dy == 1).then(|| s.rng.below(1000) as f64 / 1000.0);
+        s.b.craft(e, build::CraftProgress { done, ..Default::default() });
+    }
+    s.b.segment(gruel, 0, tp_sim::testing_fluids::GRUEL, 1500 << 16, 1500);
+    s.put("mast-wide", x + 8, y + 2, Dir::N)
+}
+
+/// A row of scalders with two whirlers each, fed by one dredge.
+fn plant_row(s: &mut Site, x: i32, y: i32, n: i32, last: &mut EntityId) {
+    let dredge = s.put("dredge", x, y, Dir::N);
+    s.b.pump_source(dredge, tp_sim::testing_fluids::GRUEL);
+    (1..12).for_each(|j| { s.put("duct", x, y + j, Dir::N); });
+    let bricks = s.stack("peat-brick", 50);
+    for k in 0..n {
+        let x = x + 1 + k * 7;
+        let e = s.put("scalder", x, y + 11, Dir::S);
+        s.b.slot(e, role::FUEL, 0, bricks);
+        (3..7).for_each(|i| { s.put("duct", x + i, y + 11, Dir::N); });
+        (1..6).for_each(|i| { s.put("duct", x + i, y + 13, Dir::N); });
+        s.put("whirler", x, y + 14, Dir::N);
+        s.put("whirler", x + 4, y + 14, Dir::N);
+        let m = s.put("mast-wide", x + 3, y + 14, Dir::N);
+        s.b.wire(*last, m);
+        *last = m;
+    }
+}
+
+fn fluid_field(s: &mut Site) {
+    let mut last = None;
+    for k in 0..500 {
+        let m = fluid_block(s, 200 + k % 20 * 14, k / 20 * 11);
+        if let Some(l) = last.filter(|_| k % 20 > 0) {
+            s.b.wire(l, m);
+        }
+        // The first of each row hangs on the first of the row above.
+        if k % 20 == 0 {
+            if let Some(up) = s.heads.last() {
+                s.b.wire(*up, m);
+            }
+            s.heads.push(m);
+        }
+        last = Some(m);
+    }
+    for row in 0..4 {
+        // Each row starts at the west end again.
+        let m = s.put("mast-wide", 190, 275 + row * 22, Dir::N);
+        s.b.wire(*s.heads.last().unwrap(), m);
+        s.heads.push(m);
+        let mut last = m;
+        plant_row(s, 200, 280 + row * 22, 20, &mut last);
+    }
+}
+
 /// The test prototypes with numbers for a big layout.
 fn protos() -> Prototypes {
-    let mut p = t::protos();
+    let mut p = tp_sim::testing_fluids::protos();
+    // Enough in one stack for the whole run.
+    let mut items: Vec<_> = p.items.iter().map(|(n, i)| (n.to_string(), i.clone())).collect();
+    items.iter_mut().filter(|i| i.0 == "peat-brick").for_each(|i| i.1.fuel_value *= 100);
+    p.items = proto::Table::new(items).unwrap();
     let rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
     let mut rows = rows;
     let mast = rows.iter().find(|r| r.0 == "mast").unwrap().1.clone();
@@ -155,7 +240,7 @@ fn main() {
     let start = Instant::now();
     let mut b = WorldBuilder::new(protos.clone(), 1);
     b.surface("bench", Pos::new(0, 0), Day::default());
-    let mut s = Site { b, protos, rng: Rng::new(5) };
+    let mut s = Site { b, protos, rng: Rng::new(5), heads: vec![] };
     let mut kinds = [0u32; 5];
     let mut dynamos = vec![];
     for g in 0..GRIDS {
@@ -170,6 +255,8 @@ fn main() {
         dynamos.push(s.put("dynamo", 0, y + 1, Dir::N));
         kinds[4] += 1;
     }
+    fluid_field(&mut s);
+    let plant = *s.heads.last().unwrap();
     assert_eq!(s.b.ignored, 0);
     let mut w = s.b.finish();
     println!("built in {} ms", start.elapsed().as_millis());
@@ -179,7 +266,7 @@ fn main() {
         kinds[0], net.items, kinds[1], kinds[2], kinds[3], kinds[4]
     );
     let grids = w.grid().power().networks().filter(|n| w.grid().power().poles(*n).next().is_some()).count();
-    assert_eq!(grids, GRIDS as usize);
+    assert_eq!(grids, GRIDS as usize + 1);
 
     dynamos.iter().for_each(|d| t::set_generator_output(&mut w, *d, 1 << 43));
     for _ in 0..3000 {
@@ -200,6 +287,7 @@ fn main() {
     w.set_timing(true);
     let n = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(2000);
     let (mut events, mut woken) = (0, 0);
+    let (mut pumps, mut waits) = (0u64, 0u64);
     for _ in 0..n {
         let before = w.stage_times().clone();
         let t0 = Instant::now();
@@ -213,6 +301,8 @@ fn main() {
         row[STAGES] = total;
         events += now.events_fired + now.popped - before.events_fired - before.popped;
         woken += now.woken - before.woken;
+        pumps += w.fluid_net().work().pumps as u64;
+        waits += w.fluid_net().work().lists as u64;
         for i in 0..=STAGES {
             best[i] = best[i].min(row[i]);
         }
@@ -235,6 +325,16 @@ fn main() {
             println!("  {:.0} bytes per arm in its own rows", bytes as f64 / kinds[1] as f64);
         }
     }
+    let count = |n: &str| w.entities().iter().filter(|(_, i)| w.protos().entities.name(i.proto.idx()) == n).count();
+    println!(
+        "{} pipes, {} pumps, {} fluid crafters, {} boilers, {} generators; per tick {:.1} pumps run, {:.1} waiter lists walked",
+        count("duct"), count("shunt"), count("bench-wet"), count("scalder"), count("whirler"),
+        pumps as f64 / n as f64, waits as f64 / n as f64
+    );
+    let (net, wet) = (w.networks_of(plant)[0], w.protos().entity("bench-wet").unwrap());
+    let flow = w.grid().power().flow(net);
+    let stewing = w.entities().iter().filter(|(id, i)| i.proto == wet && w.crafter_view(*id).unwrap().state == CrafterState::Crafting).count();
+    println!("{stewing} fluid crafters at work on {:.1} MW of steam power, all asked for: {}", flow.generated as f64 * 60.0 / 1e12, flow.generated == flow.demand.iter().sum::<u64>());
     let busy = |id| w.crafter_view(id).is_some_and(|v| v.state == CrafterState::Crafting);
     let working = w.entities().iter().filter(|(id, _)| busy(*id)).count();
     println!("{working} crafters at work, {} polished, {} awake lane segments", w.stats().made(w.protos().item("plate-blank").unwrap()), w.belt_net(S).unwrap().stats().awake);
@@ -259,7 +359,7 @@ fn circuits(n: u64) {
     let mut b = WorldBuilder::new(p.clone(), 1);
     b.surface("bench", Pos::new(0, 0), tp_sim::Day::default());
     b.free_power(S);
-    let mut s = Site { b, protos: p.clone(), rng: Rng::new(9) };
+    let mut s = Site { b, protos: p.clone(), rng: Rng::new(9), heads: vec![] };
     let (a, one) = (p.signals.named("sig-a"), p.signals.named("sig-b"));
     let ratchet = p.signals.item(p.item("ratchet").unwrap(), QualityId(0));
     let sum = |x: Operand, op, y: Operand, output| Params::Arithmetic { first: x, op, second: y, output };

@@ -7,7 +7,7 @@
 use super::*;
 use tp_base::{Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
 fn save_list(w: &mut Writer, v: &[u32]) {
     w.u32(v.len() as u32);
@@ -87,6 +87,7 @@ impl Snapshot for Fluids {
                 n.tiles.iter().for_each(|&v| w.i32(v));
                 w.u32(n.limit);
                 w.u16(n.filter);
+                w.u32(n.watcher);
                 save_list(w, &n.links);
             }
         }
@@ -109,6 +110,7 @@ impl Snapshot for Fluids {
                 continue;
             }
             save_list(w, &cold.nodes);
+            save_list(w, &cold.watched);
             w.u16(s.fluid);
             w.u64(s.amount);
             w.i32(s.temp);
@@ -150,6 +152,8 @@ impl Snapshot for Fluids {
         }
         save_list(w, &self.free_flows);
         save_list(w, &self.woken);
+        let changed: Vec<u32> = self.changed.iter().copied().filter(|&s| self.segs[s as usize].changed).collect();
+        save_list(w, &changed);
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
@@ -163,6 +167,7 @@ impl Snapshot for Fluids {
                 slot: 0,
                 ports: NIL,
                 filter: NO_FLUID,
+                watcher: NIL,
                 alive: r.bool()?,
                 links: Vec::new(),
             };
@@ -173,6 +178,7 @@ impl Snapshot for Fluids {
                 }
                 n.limit = r.u32()?;
                 n.filter = r.u16()?;
+                n.watcher = r.u32()?;
                 n.links = load_list(r)?;
                 check((1..=MAX_AMOUNT).contains(&n.capacity), "node capacity")?;
                 check(n.links.windows(2).all(|l| l[0] < l[1]), "node links")?;
@@ -235,6 +241,15 @@ impl Snapshot for Fluids {
                 check(filter == have || filter == NO_FLUID || have == NO_FLUID, "segment filter")?;
                 f.adopt(s, &[n]);
             }
+            // In the order they are told in.
+            let watched = load_list(r)?;
+            let sorted = |v: &[u32]| {
+                let mut v = v.to_vec();
+                v.sort_unstable();
+                v
+            };
+            check(sorted(&watched) == sorted(&f.cold[s as usize].watched), "watched nodes")?;
+            f.cold[s as usize].watched = watched;
             let (fluid, amount, temp, rem) = (r.u16()?, r.u64()?, r.i32()?, r.u64()?);
             let seg = &mut f.segs[s as usize];
             let ok = if amount == 0 {
@@ -305,6 +320,13 @@ impl Snapshot for Fluids {
         let ports = f.ports.iter().filter(|p| !matches!(p.kind, PortKind::Free | PortKind::Tap)).count();
         check(ports == owned, "port owner")?;
         f.woken = load_list(r)?;
+        for s in load_list(r)? {
+            check(f.segs.get(s as usize).is_some_and(|s| s.alive && s.watched), "changed segment")?;
+            if !f.segs[s as usize].changed {
+                f.segs[s as usize].changed = true;
+                f.changed.push(s);
+            }
+        }
         f.activate();
         Ok(f)
     }
