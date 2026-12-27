@@ -8,6 +8,7 @@ import dev.throughput.sim.ActionPayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.GalleryGenerator;
+import dev.throughput.world.OreBlock;
 import dev.throughput.world.PartBlock;
 import dev.throughput.world.SimChunkGenerator;
 import dev.throughput.world.SimMenu;
@@ -74,7 +75,9 @@ public final class Throughput implements ModInitializer {
 
 	public static final Block PART = block("part", PartBlock::new, 0.4f,
 			BlockBehaviour.Properties.of().noOcclusion().mapColor(s -> s.getValue(PartBlock.LOOK).map));
-	/** Indexed by the {@code GROUND_*} codes of the C ABI, then the mod's own. */
+	public static final Block ORE = block("ore", OreBlock::new, -1,
+			BlockBehaviour.Properties.of().noOcclusion().noCollision().mapColor(s -> s.getValue(PartBlock.LOOK).map));
+	/** Indexed by the {@code GROUND_*} codes of the C ABI. */
 	public static final List<Block> GROUND = List.of(
 			ground("soil", MapColor.DIRT),
 			ground("turf", MapColor.PODZOL),

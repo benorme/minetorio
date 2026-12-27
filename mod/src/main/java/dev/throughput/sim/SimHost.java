@@ -330,6 +330,16 @@ public final class SimHost implements AutoCloseable {
 		}
 		case SimEvent.Changed c -> {
 		}
+		// For listeners only, so far.
+		case SimEvent.ItemSpilled i -> {
+		}
+		case SimEvent.ResearchFinished r -> {
+		}
+		case SimEvent.OreGone o -> {
+			if (o.surface() < Surfaces.POOL) {
+				this.sync.markLoaded(o.surface(), new ChunkPos(o.x() >> 4, o.z() >> 4));
+			}
+		}
 		}
 
 		for (Consumer<SimEvent> l : this.listeners) {
@@ -362,8 +372,10 @@ public final class SimHost implements AutoCloseable {
 			Protos.EntityProto p = this.protos.entity(b.entity().proto());
 			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_BUILT, b.surface(), b.entity().snapped(p));
 		}
-		case SimEvent.Removed r -> new SimEvent.EntityEvent(Layout.EV_REMOVED, r.surface(),
-				new ChunkData.Entity(r.entity(), 0, r.x(), r.z(), 0, 0, 0).widened(this.protos.maxSpan()));
+		case SimEvent.Removed r -> {
+			Protos.EntityProto p = this.protos.entity(r.entity().proto());
+			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_REMOVED, r.surface(), r.entity().snapped(p));
+		}
 		case SimEvent.Changed c -> {
 			EntityDetail d = this.world.queryEntity(c.entity());
 			Protos.EntityProto p = d == null ? null : this.protos.entity(d.entity().proto());
@@ -373,8 +385,9 @@ public final class SimHost implements AutoCloseable {
 				yield null;
 			}
 
-			// It may have been turned and have covered other tiles before.
-			ChunkData.Entity e = p.w() == p.h() ? d.entity() : d.entity().widened(Math.max(p.w(), p.h()));
+			// Turned on its side, it covered other tiles before.
+			boolean moved = p.w() != p.h() && c.oldDir() != d.entity().dir();
+			ChunkData.Entity e = moved ? d.entity().widened(Math.max(p.w(), p.h())) : d.entity();
 			yield new SimEvent.EntityEvent(Layout.EV_CHANGED, d.surface(), e);
 		}
 		default -> null;
@@ -449,8 +462,20 @@ public final class SimHost implements AutoCloseable {
 					this.ledger.wish(this.players.id(player), item == Layout.NO_ITEM ? -1 : item, this.world.now());
 				}
 			}
-			case Layout.AC_MINE, Layout.AC_ROTATE, Layout.AC_SET_RECIPE, Layout.AC_SET_FILTER, Layout.AC_SET_BAR -> {
+			case Layout.AC_MINE, Layout.AC_ROTATE, Layout.AC_SET_RECIPE, Layout.AC_SET_FILTER, Layout.AC_SET_BAR, Layout.AC_FLIP,
+					Layout.AC_SET_SPLITTER, Layout.AC_SET_INSERTER -> {
 				if (mayTouch(player, b.getInt())) {
+					send(player, action);
+				}
+			}
+			case Layout.AC_WIRE -> {
+				// The far pole may be out of reach; the core checks the wire's length.
+				if (mayTouch(player, b.getInt())) {
+					send(player, action);
+				}
+			}
+			case Layout.AC_SET_RESEARCH -> {
+				if (Byte.toUnsignedInt(b.get()) == forceOf(player)) {
 					send(player, action);
 				}
 			}
@@ -490,7 +515,12 @@ public final class SimHost implements AutoCloseable {
 		}
 
 		// The force is not the client's to choose.
-		carry(player, Action.build(surface, proto, x, z, dir, quality, 0), cost, false);
+		carry(player, Action.build(surface, proto, x, z, dir, quality, forceOf(player)), cost, false);
+	}
+
+	/** The one place a player's side is decided. The core does not name its forces yet, so all are on the first. */
+	private int forceOf(ServerPlayer player) {
+		return 0;
 	}
 
 	private void put(ServerPlayer player, int entity, int role, int slot, Ledger.Stack stack, boolean cursor) {

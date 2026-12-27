@@ -11,10 +11,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
@@ -25,7 +27,8 @@ import net.minecraft.util.GsonHelper;
  * codes and its colour from afar. Read from the mod's own jar, so both sides
  * of a connection agree.
  */
-public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look) {
+public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look, float scale,
+		List<float[]> boxes) {
 	private static final Map<String, Optional<ModelInfo>> CACHE = new ConcurrentHashMap<>();
 
 	/** The art generator's name for its group, or "". */
@@ -80,9 +83,12 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 	private static ModelInfo read(String name) throws IOException {
 		JsonObject m = json("tpmodels/" + name + ".json");
 
+		float scale = 1;
+
 		if (m == null) {
 			JsonObject alias = GsonHelper.getAsJsonObject(json("tpmodels/index.json"), "aliases", new JsonObject()).getAsJsonObject(name);
 			m = alias == null ? null : json("tpmodels/" + alias.get("model").getAsString() + ".json");
+			scale = alias == null ? 1 : GsonHelper.getAsFloat(alias, "scale", 1);
 		}
 
 		if (m == null) {
@@ -93,9 +99,24 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		TreeSet<Integer> shapes = new TreeSet<>(List.of(0));
 		boolean arm = false;
 		boolean animated = false;
+		List<float[]> boxes = new ArrayList<>();
+		Set<String> reaching = new HashSet<>();
 
 		for (JsonElement el : m.getAsJsonArray("parts")) {
 			JsonObject p = el.getAsJsonObject();
+
+			boolean reaches = p.has("anim") && p.getAsJsonObject("anim").get("driver").getAsString().startsWith("arm_")
+					|| p.has("parent") && reaching.contains(p.get("parent").getAsString());
+
+			if (reaches) {
+				reaching.add(p.get("name").getAsString());
+			}
+
+			for (JsonElement b : p.getAsJsonArray("boxes")) {
+				if (!reaches) {
+					boxes.add(corners(b.getAsJsonObject()));
+				}
+			}
 
 			if (p.has("shapes")) {
 				p.getAsJsonArray("shapes").forEach(s -> shapes.add(s.getAsInt()));
@@ -114,7 +135,17 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 
 		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (m.get("height").getAsInt() + 15) / 16,
 				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes),
-				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m));
+				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m), scale, List.copyOf(boxes));
+	}
+
+	private static float[] corners(JsonObject box) {
+		float[] out = new float[6];
+
+		for (int i = 0; i < 6; i++) {
+			out[i] = box.getAsJsonArray(i < 3 ? "from" : "to").get(i % 3).getAsFloat();
+		}
+
+		return out;
 	}
 
 	/** The material that covers most of what faces up, as seen from far above. */

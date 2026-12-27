@@ -16,6 +16,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where everything stands in {@code throughput:gallery}, the dimension for
@@ -198,11 +199,17 @@ public final class Gallery {
 			}
 		}
 
-		return Throughput.GROUND.get(Math.abs(x) > WIDTH / 2 + 4 ? Tiles.PATH : Tiles.PAVED).defaultBlockState();
+		return Throughput.GROUND.get(Math.abs(x) > WIDTH / 2 + 4 ? Layout.GROUND_PATH : Layout.GROUND_PAVED).defaultBlockState();
 	}
 
-	BlockState part(int x, int z) {
+	@Nullable BlockState part(int x, int level, int z) {
 		int id = at(x, z);
-		return id < 0 ? Blocks.AIR.defaultBlockState() : Tiles.part(this.protos.get(this.entities.get(id).proto()));
+
+		if (id < 0) {
+			return null;
+		}
+
+		ChunkData.Entity e = this.entities.get(id);
+		return Tiles.part(e, this.protos.get(e.proto()), x, level, z);
 	}
 }
