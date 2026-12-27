@@ -42,6 +42,7 @@ pub struct Detail {
     pub force: u8,
     pub craft_len: u64,
     pub draw: u64,
+    pub status: u8,
 }
 
 impl Detail {
@@ -60,10 +61,11 @@ impl Detail {
             force: 0,
             craft_len: 0,
             draw: 0,
+            status: STATUS_NONE,
         }
     }
 
-    /// Writes the head; `n_inventories` inventories must follow.
+    /// Writes the head; `n_inventories` inventories and the facts must follow.
     pub fn put(&self, w: &mut Writer, e: &Static, n_inventories: u8) {
         let start = w.buf.len();
         w.u16(DETAIL_HEAD as u16);
@@ -82,6 +84,8 @@ impl Detail {
         w.u8(n_inventories);
         w.u64(self.craft_len);
         w.u64(self.draw);
+        w.u8(self.status);
+        w.buf.extend_from_slice(&[0; 3]);
         debug_assert_eq!(w.buf.len() - start, DETAIL_HEAD);
     }
 }
@@ -124,7 +128,42 @@ pub fn end_frame(out: &mut [u8], tick: u64, counts: [u32; 3]) {
 }
 
 #[inline]
-pub fn put_anim(out: &mut Vec<u8>, id: u32, state: u8, progress: u8) {
+pub fn put_belt_item(out: &mut Vec<u8>, p: Pos, y: i16, item: u16, quality: u8, count: u8, (vx, vz): (i8, i8)) {
+    let mut r = [0; BELT_ITEM];
+    r[0..4].copy_from_slice(&p.x.to_le_bytes());
+    r[4..8].copy_from_slice(&p.y.to_le_bytes());
+    r[8..10].copy_from_slice(&y.to_le_bytes());
+    r[10..12].copy_from_slice(&item.to_le_bytes());
+    r[12..].copy_from_slice(&[quality, count, vx as u8, vz as u8]);
+    out.extend_from_slice(&r);
+}
+
+pub struct ArmRecord {
+    pub id: u32,
+    pub base: Pos,
+    pub rotation: u16,
+    pub extension: u16,
+    pub item: u16,
+    pub quality: u8,
+    pub count: u8,
+    pub state: u8,
+}
+
+#[inline]
+pub fn put_arm(out: &mut Vec<u8>, a: &ArmRecord) {
+    let mut r = [0; ARM];
+    r[0..4].copy_from_slice(&a.id.to_le_bytes());
+    r[4..8].copy_from_slice(&a.base.x.to_le_bytes());
+    r[8..12].copy_from_slice(&a.base.y.to_le_bytes());
+    r[12..14].copy_from_slice(&a.rotation.to_le_bytes());
+    r[14..16].copy_from_slice(&a.extension.to_le_bytes());
+    r[16..18].copy_from_slice(&a.item.to_le_bytes());
+    r[18..21].copy_from_slice(&[a.quality, a.count, a.state]);
+    out.extend_from_slice(&r);
+}
+
+#[inline]
+pub fn put_anim(out: &mut Vec<u8>, id: u32, working: bool, progress: u8, status: u8, power: u8) {
     let i = id.to_le_bytes();
-    out.extend_from_slice(&[i[0], i[1], i[2], i[3], state, progress, 0, 0]);
+    out.extend_from_slice(&[i[0], i[1], i[2], i[3], working as u8, progress, status, power]);
 }

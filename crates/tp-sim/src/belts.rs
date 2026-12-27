@@ -260,6 +260,7 @@ impl World {
             return;
         }
         let edits = std::mem::take(&mut self.edits);
+        self.hold_stopped_belts(); // --- circuits ---
         self.commit_belts();
         let mut who = std::mem::take(&mut self.fresh);
         for (s, r) in &edits {

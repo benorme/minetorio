@@ -27,10 +27,34 @@ fn compare(m: &Model, nets: &[BeltNet], what: &str) {
 /// Random inserts and removals on the model and nets of three different
 /// segment caps, comparing every item's place and movement every tick.
 fn run(seed: u64, st: &Style, ticks: u32) -> usize {
+    run_from(seed, st, ticks, false)
+}
+
+/// With `crowded`, lanes start out with items at random distances, also below
+/// `SPACING` and in places nothing could be inserted.
+fn run_from(seed: u64, st: &Style, ticks: u32, crowded: bool) -> usize {
     let mut r = Rng::new(seed);
     let mut m = random_layout(&mut r, st);
     let mut nets = [build(&m, 1), build(&m, 512), build(&m, 8192)];
     let mut serial = 0;
+    if crowded {
+        for l in 0..m.lines.len() {
+            let most = [1, 12, 40, 64, 90][r.below(5) as usize];
+            let mut p = m.lines[l].len - r.below(100) as i32;
+            while p >= 0 && r.below(12) > 0 {
+                serial += 1;
+                m.lines[l].items.push((p, payload(serial).0, 0));
+                for net in &mut nets {
+                    net.seed_item(LineId(l as u32), p as u16, payload(serial)).unwrap();
+                }
+                p -= r.below(most) as i32;
+            }
+        }
+        for net in &mut nets {
+            assert!(net.commit().is_empty(), "seed {seed}");
+        }
+        compare(&m, &nets, &format!("seed {seed} crowded start"));
+    }
     let mut peak = 0;
     for t in 0..ticks {
         // Phases of filling, idling and draining, so lanes jam and run dry.
@@ -51,6 +75,8 @@ fn run(seed: u64, st: &Style, ticks: u32) -> usize {
                 continue;
             }
             let k = r.below(m.lines[l].items.len() as u32) as usize;
+            // Of several items in one place, `peek` finds the front one.
+            let k = m.lines[l].items.iter().position(|i| i.0 == m.lines[l].items[k].0).unwrap();
             let (p, what, _) = m.lines[l].items[k];
             if p == 0 {
                 continue; // may count to either line
@@ -98,6 +124,18 @@ fn loops() {
 fn loops_with_splitters() {
     for seed in 300..380 {
         run(seed, &Style { lines: 20, splits: 5, loops: 50, short: seed % 2 == 0, one_speed: seed % 3 > 0 }, 3000);
+    }
+}
+
+#[test]
+fn crowded_lanes_open_up() {
+    for seed in 5000..6500 {
+        let mut r = Rng::new(seed ^ 0x77);
+        let st = Style {
+            lines: 5 + r.below(12), splits: r.below(3), loops: [0, 30, 100][r.below(3) as usize],
+            short: r.below(2) == 0, one_speed: r.below(2) == 0,
+        };
+        run_from(seed, &st, 400, true);
     }
 }
 
@@ -223,9 +261,9 @@ fn damaged_snapshots_do_not_panic() {
 /// Every waiter fires on the first tick at whose end its condition holds.
 #[test]
 fn waiters_fire_exactly_on_time() {
-    for seed in 0..60 {
+    for seed in 0..200 {
         let mut r = Rng::new(seed);
-        let st = Style { lines: 14, splits: 2, loops: 30, short: true, one_speed: false };
+        let st = Style { lines: 14, splits: 2 + seed as u32 % 3, loops: 30, short: true, one_speed: false };
         let m = random_layout(&mut r, &st);
         let mut net = build(&m, 1024);
         let mut open: Vec<(u32, Loc, bool)> = vec![];
@@ -264,5 +302,50 @@ fn waiters_fire_exactly_on_time() {
             open.retain(|o| !woken.contains(&o.0));
         }
         assert!(fired > 20);
+    }
+}
+
+/// A `Moved` waiter fires on the first tick an item goes past its position,
+/// never late, and without takes or side entries never for nothing.
+#[test]
+fn moved_waiters_fire_when_something_passes() {
+    for seed in 0..80 {
+        let mut r = Rng::new(seed);
+        let st = Style { lines: 14, splits: seed as u32 / 2 % 2 * 2, loops: 30 * (seed % 2) as u32, short: true, one_speed: false };
+        let m = random_layout(&mut r, &st);
+        let sides = !m.splits.is_empty() || m.lines.iter().any(|l| matches!(l.to, To::Line(_, e) if e > 0)) || seed % 2 == 1;
+        let mut net = build(&m, 1024);
+        let mut open: Vec<(u32, Loc)> = vec![];
+        let (mut serial, mut fired) = (0, 0);
+        let at_or_behind = |net: &BeltNet, at: &Loc| net.items(at.seg, 0, at.pos).map(|i| i.payload.0).collect::<Vec<_>>();
+        for t in 0..2000u32 {
+            let l = LineId(r.below(st.lines));
+            let at = net.locate(l, r.below(net.line_desc(l).len as u32 + 1) as i32);
+            if r.below(2) == 0 {
+                // Every item is told apart.
+                serial += net.try_insert(at.seg, at.pos, Payload(serial)) as u32;
+            } else {
+                assert!(net.wait(at.seg, WaitKind::Moved { pos: at.pos }, t));
+                open.push((t, at));
+            }
+            let before: Vec<Vec<u32>> = open.iter().map(|o| at_or_behind(&net, &o.1)).collect();
+            let beyond = |net: &BeltNet, at: &Loc| net.items(at.seg, at.pos + 1, i32::MAX).map(|i| i.payload.0).collect::<Vec<_>>();
+            let ahead: Vec<Vec<u32>> = open.iter().map(|o| beyond(&net, &o.1)).collect();
+            let woken = net.tick().to_vec();
+            for ((o, was), had) in open.iter().zip(before).zip(ahead) {
+                let now = at_or_behind(&net, &o.1);
+                // Gone from behind it, or come in from upstream and past it at
+                // once. What joins beyond it from the side or
+                // out of a splitter did not pass.
+                let came = !sides && beyond(&net, &o.1).iter().any(|p| !had.contains(p));
+                let passed = was.iter().any(|p| !now.contains(p)) || came;
+                let woke = woken.contains(&o.0);
+                assert!(woke || !passed, "seed {seed} tick {t}: missed at {:?}", o.1);
+                assert!(sides || passed || !woke, "seed {seed} tick {t}: woke for nothing at {:?}", o.1);
+            }
+            fired += woken.len();
+            open.retain(|o| !woken.contains(&o.0));
+        }
+        assert!(fired > 20, "seed {seed}: {fired}");
     }
 }

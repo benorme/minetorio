@@ -13,7 +13,8 @@
   "tin-shot": {
    "name": "tin-shot",
    "type": "item",
-   "stack_size": 50
+   "stack_size": 50,
+   "magazine_size": 10
   },
   "red-vial": {
    "name": "red-vial",
@@ -23,7 +24,11 @@
   "ember-rod": {
    "name": "ember-rod",
    "type": "item",
-   "stack_size": 50
+   "stack_size": 50,
+   "fuel_value": "2MJ",
+   "fuel_categories": [
+    "chemical"
+   ]
   }
  },
  "module": {
@@ -73,7 +78,8 @@
     }
    }
   },
-  "slab": {}
+  "slab": {},
+  "meadow-grass": {}
  },
  "recipe": {
   "melt": {
@@ -94,11 +100,75 @@
      "amount": 1
     }
    ]
+  },
+  "pack": {
+   "categories": [
+    "crafting"
+   ],
+   "energy_required": 4,
+   "ingredients": [
+    {
+     "type": "item",
+     "name": "zinc-peg",
+     "amount": 2
+    },
+    {
+     "type": "item",
+     "name": "wax-log",
+     "amount": 1
+    }
+   ],
+   "results": [
+    {
+     "type": "item",
+     "name": "tin-shot",
+     "amount": 1
+    }
+   ]
   }
  },
  "technology": {
-  "better-pegs": {},
-  "wider-pegs": {}
+  "better-pegs": {
+   "unit": {
+    "count": 10,
+    "time": 5,
+    "ingredients": [
+     [
+      "red-vial",
+      1
+     ]
+    ]
+   },
+   "effects": [
+    {
+     "type": "inserter-stack-size-bonus",
+     "modifier": 1
+    }
+   ]
+  },
+  "wider-pegs-2": {
+   "max_level": "infinite",
+   "prerequisites": [
+    "better-pegs"
+   ],
+   "unit": {
+    "count_formula": "100*(L-1)",
+    "time": 10,
+    "ingredients": [
+     [
+      "red-vial",
+      1
+     ]
+    ]
+   },
+   "effects": [
+    {
+     "type": "change-recipe-productivity",
+     "recipe": "melt",
+     "change": 0.1
+    }
+   ]
+  }
  },
  "virtual-signal": {
   "mark-a": {},
@@ -214,6 +284,11 @@
       "deep": true
      }
     ]
+   },
+   "category": "soft",
+   "minable": {
+    "mining_time": 2,
+    "result": "zinc-peg"
    }
   },
   "seep": {
@@ -235,6 +310,14 @@
       "deep": true
      }
     ]
+   },
+   "category": "soft",
+   "infinite": true,
+   "minimum": 100,
+   "minable": {
+    "mining_time": 1,
+    "required_fluid": "syrup",
+    "result": "zinc-peg"
    }
   }
  },
@@ -359,7 +442,19 @@
    "rotation_speed": 0.01,
    "energy_source": {
     "type": "electric"
-   }
+   },
+   "extension_speed": 0.05,
+   "pickup_position": [
+    0,
+    -1
+   ],
+   "insert_position": [
+    0,
+    1.2
+   ],
+   "filter_count": 5,
+   "energy_per_rotation": "5kJ",
+   "energy_per_movement": "5kJ"
   }
  },
  "assembling-machine": {
@@ -389,7 +484,13 @@
    "energy_usage": "60kW",
    "energy_source": {
     "type": "electric"
-   }
+   },
+   "crafting_speed": 0.5,
+   "module_slots": 2,
+   "allowed_effects": [
+    "speed",
+    "consumption"
+   ]
   }
  },
  "furnace": {
@@ -418,8 +519,12 @@
    ],
    "energy_usage": "90kW",
    "energy_source": {
-    "type": "burner"
-   }
+    "type": "burner",
+    "fuel_inventory_size": 1
+   },
+   "crafting_speed": 2,
+   "source_inventory_size": 1,
+   "result_inventory_size": 1
   }
  },
  "rocket-silo": {
@@ -479,7 +584,14 @@
    "energy_usage": "60kW",
    "energy_source": {
     "type": "electric"
-   }
+   },
+   "mining_speed": 0.5,
+   "resource_searching_radius": 2.49,
+   "vector_to_place_result": [
+    0,
+    -1.8
+   ],
+   "module_slots": 1
   }
  },
  "lab": {
@@ -509,7 +621,8 @@
    "energy_usage": "60kW",
    "energy_source": {
     "type": "electric"
-   }
+   },
+   "researching_speed": 1
   }
  },
  "container": {
@@ -581,7 +694,9 @@
       "deep": true
      }
     ]
-   }
+   },
+   "maximum_wire_distance": 8,
+   "supply_area_distance": 3
   }
  },
  "solar-panel": {
@@ -604,7 +719,8 @@
       "deep": true
      }
     ]
-   }
+   },
+   "production": "60kW"
   }
  },
  "accumulator": {
@@ -627,6 +743,12 @@
       "deep": true
      }
     ]
+   },
+   "energy_source": {
+    "type": "electric",
+    "buffer_capacity": "5MJ",
+    "input_flow_limit": "300kW",
+    "output_flow_limit": "300kW"
    }
   }
  },
@@ -1354,5 +1476,11 @@
     ]
    }
   }
+ },
+ "segmented-unit": {
+  "worm": {}
+ },
+ "segment": {
+  "worm-part": {}
  }
 }

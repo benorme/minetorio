@@ -388,6 +388,65 @@ fn a_tank_farm_fills_blocks_and_falls_silent() {
     assert!(silent(&mut d));
 }
 
+/// A tank reports its level on a wire and shuts the shunt that fills it.
+#[test]
+fn a_wired_tank_stops_its_pump() {
+    use tp_circuit::{Cmp, Condition, Operand, Sel, SignalId};
+    use tp_sim::control::{read, Control};
+    let mut d = yard();
+    d.build("dredge", 0, 0);
+    ducts(&mut d, (0, 1), (0, 1));
+    d.build_dir("shunt", 0, 2, Dir::S);
+    d.build("vat", 0, 4);
+    d.build("mast", 3, 3);
+    d.build("dynamo", 5, 2);
+    d.run(1);
+    let (shunt, vat, mast) = (d.at(0, 2), d.at(1, 5), d.at(3, 3));
+    let gruel = d.world.protos().signals.fluid(GRUEL);
+    let none = SignalId::NONE;
+    d.act(ActionKind::WireSignal { a: (shunt, 0), b: (vat, 0), green: false, on: true });
+    let mut control = Control { reads: read::CONTENTS, signals: [none; 4], ..Default::default() };
+    d.act(ActionKind::SetControl { entity: vat, control: control.clone() });
+    (control.reads, control.gated) = (0, true);
+    control.when = Condition::new(gruel, Cmp::Lt, Operand::constant(1000));
+    d.act(ActionKind::SetControl { entity: shunt, control });
+    d.run(40);
+    assert_eq!(rejected(&mut d), []);
+    let level = |d: &Driver| (d.world.fluid_view(vat, 0).unwrap().amount / FLUID_ONE) as i32;
+    let sign = |d: &Driver| d.world.signal_at((vat, 0), Sel::RED, gruel);
+    assert!(level(&d) > 100 && (level(&d) - sign(&d)).abs() <= 20, "{} {}", level(&d), sign(&d));
+    assert!(demand(&d.world, mast) > 1000);
+    d.run(400);
+    assert!(!d.world.circuit_enabled(shunt));
+    let n = level(&d);
+    assert!((980..1080).contains(&n), "{n}");
+    assert_eq!((sign(&d), demand(&d.world, mast)), (n, 1000));
+    assert!(silent(&mut d));
+    // Turned while stopped, it stays stopped; saved, it goes on the same.
+    d.act(ActionKind::Rotate { entity: shunt, dir: Dir::N });
+    d.act(ActionKind::Rotate { entity: shunt, dir: Dir::S });
+    d.run(1);
+    // For a moment its full half was joined to the tank.
+    let n = level(&d);
+    assert!((1010..1450).contains(&n), "{n}");
+    d.run(50);
+    assert_eq!((level(&d), sign(&d)), (n, n));
+    let mut c = World::load(&d.world.save()).unwrap();
+    assert_eq!(sums(&mut c, 50), sums(&mut d.world, 50));
+    // A second tank takes half: the level falls and the shunt runs again.
+    d.build("vat", 3, 6);
+    d.run(5);
+    assert_eq!(rejected(&mut d), []);
+    assert!(d.world.circuit_enabled(shunt));
+    d.run(400);
+    assert!((980..1080).contains(&level(&d)));
+    assert!(silent(&mut d));
+    // Without the wire nothing holds it.
+    d.act(ActionKind::WireSignal { a: (shunt, 0), b: (vat, 0), green: false, on: false });
+    d.run(200);
+    assert!(level(&d) > 1500);
+}
+
 #[test]
 fn a_segment_that_is_too_long_stops() {
     let mut p = protos();
@@ -650,6 +709,7 @@ fn a_mixed_world_replays_and_reloads() {
 #[test]
 fn the_builder_and_the_player_make_the_same_plumbing() {
     let (mut a, mut b) = (played(), imported());
+    assert_eq!(b.open_joints(), 0);
     assert_eq!(sums(&mut a.world, 3000), sums(&mut b, 3000));
 }
 

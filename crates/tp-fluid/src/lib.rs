@@ -156,6 +156,9 @@ struct Seg {
     filter: u16,
     /// Over the extent limit.
     blocked: bool,
+    /// Has watched nodes, and is on the list of those that changed.
+    watched: bool,
+    changed: bool,
     alive: bool,
 }
 
@@ -170,6 +173,8 @@ impl Seg {
         fluid: NO_FLUID,
         filter: NO_FLUID,
         blocked: false,
+        watched: false,
+        changed: false,
         alive: false,
     };
 
@@ -245,6 +250,8 @@ struct SegCold {
     stale: bool,
     /// Nodes with a filter.
     filtered: u32,
+    /// Watched nodes.
+    watched: Vec<u32>,
 }
 
 #[derive(Clone)]
@@ -257,6 +264,8 @@ struct Node {
     /// First port.
     ports: u32,
     filter: u16,
+    /// Whom to tell when the contents change, or `NIL`.
+    watcher: u32,
     alive: bool,
     /// Neighbours, sorted.
     links: Vec<u32>,
@@ -346,6 +355,8 @@ pub struct Fluids {
     woken: Vec<u32>,
     reports: Vec<FlowReport>,
     pump_changes: Vec<(u32, bool)>,
+    /// Watched segments whose contents changed since the last drain.
+    changed: Vec<u32>,
     work: Work,
     lists: u32,
     /// Scratch for `split`; all `NIL` between calls.
@@ -539,6 +550,11 @@ impl Fluids {
     fn fill(&mut self, s: u32, fluid: u16, amount: u64, temp: i32) {
         let seg = &mut self.segs[s as usize];
         seg.mix(fluid, amount, temp, 0);
+        if seg.watched && !seg.changed {
+            seg.changed = true;
+            self.changed.push(s);
+        }
+        let seg = &self.segs[s as usize];
         if seg.amount >= seg.need[RISE as usize] {
             let have = seg.amount;
             self.notify(s, RISE, have);
@@ -551,6 +567,11 @@ impl Fluids {
         let seg = &mut self.segs[s as usize];
         let out = Parcel { fluid: FluidId(seg.fluid), amount, temp: seg.temp };
         seg.draw(amount);
+        if seg.watched && !seg.changed {
+            seg.changed = true;
+            self.changed.push(s);
+        }
+        let seg = &self.segs[s as usize];
         if seg.room() >= seg.need[FALL as usize] {
             let have = seg.room();
             self.notify(s, FALL, have);
@@ -568,8 +589,44 @@ impl Fluids {
         }
         seg.draw(seg.amount);
         seg.mix(fluid.0, amount, temp, 0);
+        self.note_change(s.0);
         self.wake_all(s.0);
         true
+    }
+
+    // --- watching --------------------------------------------------------
+
+    /// Have [`Fluids::drain_changed`] list `token` whenever the node's segment
+    /// has changed its contents, capacity or temperature; `None` to stop. Costs
+    /// nothing while nothing changes.
+    pub fn watch(&mut self, node: NodeId, token: Option<u32>) {
+        let s = self.segment(node).0 as usize;
+        self.nodes[node.idx()].watcher = token.unwrap_or(NIL);
+        let watched = &mut self.cold[s].watched;
+        watched.retain(|&n| n != node.0);
+        if token.is_some() {
+            watched.push(node.0);
+        }
+        self.segs[s].watched = !watched.is_empty();
+    }
+
+    fn note_change(&mut self, s: u32) {
+        let seg = &mut self.segs[s as usize];
+        if seg.watched && !seg.changed {
+            seg.changed = true;
+            self.changed.push(s);
+        }
+    }
+
+    /// Calls `tell` with the token of every watched node whose segment changed
+    /// since the last call.
+    pub fn drain_changed(&mut self, mut tell: impl FnMut(u32)) {
+        for s in self.changed.drain(..) {
+            // The segment may be gone, or its id in use again and listed twice.
+            if std::mem::take(&mut self.segs[s as usize].changed) {
+                self.cold[s as usize].watched.iter().for_each(|&n| tell(self.nodes[n as usize].watcher));
+            }
+        }
     }
 
     // --- taps ------------------------------------------------------------

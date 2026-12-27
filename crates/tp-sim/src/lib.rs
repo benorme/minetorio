@@ -22,7 +22,7 @@
 //! - Fluids: `plumbing.rs`. A class with fluid boxes gets its taps in
 //!   `World::hand_out`; wagons at a pump would join there as well.
 //! - Beacons: `World::set_beacon_effects`.
-//! - Circuits, trains, robots: their stages in `world.rs`.
+//! - Trains, robots: their stages in `world.rs`.
 #![forbid(unsafe_code)]
 
 #[macro_use]
@@ -30,6 +30,12 @@ pub mod snap;
 pub mod action;
 pub mod belts;
 pub mod build;
+// --- circuits ---
+mod circuit_belts;
+pub mod circuits;
+pub mod control;
+pub mod signals;
+pub mod testing_circuits;
 pub mod crafter;
 pub mod drill;
 pub mod entity;

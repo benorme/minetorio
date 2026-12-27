@@ -9,6 +9,9 @@
 //! bits of `Hot::waits`. Waits are left in place when the arm moves on for
 //! another reason; the late wake then costs one look.
 
+// --- circuits ---
+mod circuit;
+
 use crate::action::Reject;
 use crate::belts::{stack_of, token, SurfaceBelts};
 use crate::entity::{Class, WaitKind};
@@ -81,7 +84,7 @@ state_struct! {
         pub(crate) waits: u8,
         /// Ticks per swing at full speed.
         swing: u8,
-        /// Lanes it may take from, bit per lane.
+        /// Lanes it may take from, bit per lane; upper bits in `circuit.rs`.
         lanes: u8,
     }
 }
@@ -99,6 +102,8 @@ state_struct! {
         limit: u8,
         /// Items it stacks into one belt slot.
         belt_stack: u8,
+        /// Hand size set by a signal, zero for none.
+        wire_limit: u8,
     }
 }
 
@@ -166,7 +171,7 @@ impl Inserters {
         let head = self.filters.data[list as usize];
         let slots = &self.filters.data[list as usize + 1..][..head.item.idx()];
         let mut set = slots.iter().filter(|f| f.item.is_some()).peekable();
-        set.peek().is_none() || set.any(|f| f.item == item && (f.any || f.quality == q)) != head.any
+        (set.peek().is_none() && head.quality.0 == 0) || set.any(|f| f.item == item && (f.any || f.quality == q)) != head.any
     }
 }
 
@@ -315,6 +320,7 @@ impl World {
             drop: turned(*drop, info.dir),
             limit: 0,
             belt_stack: 1,
+            wire_limit: 0,
         });
         let i = self.inserters.hot.len() - 1;
         self.inserter_refresh(i);
@@ -350,6 +356,7 @@ impl World {
         let c = &mut self.inserters.cold[i];
         let hand = 1 + stack_bonus + bonus_hand;
         let hand = if c.limit > 0 { hand.min(c.limit as u32) } else { hand };
+        let hand = if c.wire_limit > 0 { hand.min(c.wire_limit as u32) } else { hand };
         c.belt_stack = (1 + bonus_stack).min(*belt_stack).clamp(1, 255) as u8;
         let ((ra, la), (rb, lb)) = (polar(c.pickup), polar(c.drop));
         let around = ticks(turn(ra, rb).abs() as f64 / 65536.0, rotation * power);
@@ -476,12 +483,21 @@ impl World {
         } else {
             self.clocks.value(h.job.clock)
         };
+        // --- circuits ---
+        let (lanes, id) = (h.lanes, h.id);
+        if lanes & circuit::STOPPED != 0 && self.inserter_held(i) {
+            return;
+        }
+        let h = &self.inserters.hot[i];
         if h.state == AtDrop as u8 {
             self.inserter_drop(i, at)
         } else if h.flags & SRC_LANE != 0 {
             self.inserter_pick_lane(i, at)
         } else {
             self.inserter_pick(i, at)
+        }
+        if lanes & circuit::WATCHED != 0 {
+            self.circ.touch(id);
         }
     }
 
@@ -715,7 +731,7 @@ impl World {
         let i = self.inserter_row(id).ok_or(Reject::NotSupported)?;
         self.inserters.cold[i].limit = limit;
         let h = &mut self.inserters.hot[i];
-        h.lanes = if lanes & 3 == 0 { 3 } else { lanes & 3 };
+        h.lanes = if lanes & 3 == 0 { 3 } else { lanes & 3 } | (h.lanes & !circuit::LANES);
         if h.filters != NOTHING {
             self.inserters.filters.data[h.filters as usize].any = leave_listed;
         }

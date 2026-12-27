@@ -183,9 +183,10 @@ fn side_entry_waits_for_a_clear_window() {
     net.link(side[0], Some((main[1], 100))).unwrap();
     net.commit();
     // A compressed train passes on the main lane; the side item gives way.
-    assert!(put(&mut net, main[1], 60, 1));
-    for k in 1..4 {
-        assert!(put(&mut net, main[0], 316 - k * 64, 1));
+    // It spans the entry, or the side item would slip in before it.
+    assert!(put(&mut net, main[1], 124, 1) && put(&mut net, main[1], 60, 1));
+    for k in 2..4 {
+        assert!(put(&mut net, main[0], 380 - k * 64, 1));
     }
     assert!(put(&mut net, side[0], 250, 2));
     let mut entered = None;
@@ -195,12 +196,14 @@ fn side_entry_waits_for_a_clear_window() {
         let hit = net.items(at.seg, 0, i32::MAX).find(|i| i.payload == payload(2));
         if let (Some(h), None) = (hit, entered) {
             entered = Some(t);
-            // The last of the train started at -132 on this line: just clear.
-            assert_eq!(h.pos - at.pos, 100);
-            assert_eq!(8 * t - 132, 100 + SPACING);
+            // The last of the train started at -68 on this line. It has just
+            // passed the entry, and the side item falls in right behind it.
+            let last = 8 * t - 68;
+            assert!(last > 100 && last - 8 <= 100);
+            assert_eq!(h.pos - at.pos, last - SPACING);
         }
     }
-    assert_eq!(entered, Some(37));
+    assert_eq!(entered, Some(22));
 }
 
 fn split(cfg: SplitterConfig) -> (BeltNet, [Vec<LineId>; 4]) {
@@ -523,4 +526,40 @@ fn joint(n: &BeltNet, l: LineId) -> (LineId, i32) {
         live && n.line_target(*f) == Some((l, 0))
     });
     feeder.map_or((l, 0), |f| (f, n.line_desc(f).len as i32))
+}
+
+/// The world builder places pieces, which bends belts, and seeds their items in
+/// one commit. Positions are on the final lengths and survive exactly, also
+/// where items stand closer than `SPACING`.
+#[test]
+fn seeds_survive_a_resize_in_the_same_commit() {
+    let (mut net, mut b) = (BeltNet::new(), TileBuilder::new());
+    assert!(b.add(&mut net, piece(1, 0, 0, Dir::N, PieceKind::Belt)));
+    net.commit();
+    let l = *b.lines(EntityId(1)).unwrap();
+    assert!(put(&mut net, l[1], 200, 9));
+    // Now it curves: 256 becomes 106 and 295.
+    assert!(b.add(&mut net, piece(2, -1, 0, Dir::E, PieceKind::Belt)));
+    let seeds = [(l[0], vec![106, 95, 84, 83, 20, 1]), (l[1], vec![120, 100, 57])];
+    for (line, at) in &seeds {
+        for (k, p) in at.iter().enumerate() {
+            net.seed_item(*line, *p, payload(k as u32)).unwrap();
+        }
+    }
+    assert!(net.commit().is_empty());
+    let places = |net: &BeltNet, l: LineId| -> Vec<u16> {
+        let at = net.locate(l, 0);
+        net.items(at.seg, at.pos + 1, at.pos + net.line_desc(l).len as i32).map(|i| (i.pos - at.pos) as u16).collect()
+    };
+    assert_eq!(places(&net, l[0]), seeds[0].1);
+    // The item that was there moved along with the change of length.
+    assert_eq!(places(&net, l[1]), [vec![200 * 295 / 256], seeds[1].1.clone()].concat());
+    // A seed given before the change is scaled with the line.
+    let mut net = BeltNet::new();
+    let l = net.add_line(LineDesc { owner: EntityId(1), index: 0, speed: 8, len: 256 }).unwrap();
+    net.seed_item(l, 128, payload(1)).unwrap();
+    net.set_line(l, 128, 8).unwrap();
+    net.seed_item(l, 32, payload(2)).unwrap();
+    net.commit();
+    assert_eq!(places(&net, l), vec![64, 32]);
 }

@@ -1,6 +1,7 @@
 //! The world: storage, the tick, actions, snapshots.
 
 use crate::action::*;
+use crate::circuits::Circ; // --- circuits ---
 use crate::belts::{BeltRow, LoaderRow, SurfaceBelts};
 use crate::crafter::Crafters;
 use crate::drill::Drills;
@@ -22,7 +23,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 3;
+pub const SNAPSHOT_VERSION: u32 = 4;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -63,6 +64,13 @@ pub struct World {
     pub(crate) poles: Vec<PoleRow>,
     pub(crate) sources: Vec<SourceRow>,
     pub(crate) forces: Vec<Force>,
+    // --- circuits ---
+    pub(crate) circ: Circ,
+    /// Scratch of the circuit stage.
+    pub(crate) entries: Vec<tp_circuit::Entry>,
+    pub(crate) counts: Vec<((ItemId, QualityId), i32)>,
+    pub(crate) flips: Vec<tp_circuit::ReaderId>,
+    pub(crate) days: Vec<tp_circuit::Day>,
     // --- fluids ---
     pub(crate) pipes: crate::plumbing::Pipes,
     /// Saved but not hashed: peers may hold different future input.
@@ -86,7 +94,8 @@ pub struct World {
 macro_rules! world_state {
     ($m:ident) => {
         $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, chests, crafters,
-            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces, pipes)
+            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces,
+            circ, pipes)
     };
 }
 
@@ -102,6 +111,11 @@ impl World {
         let mut inv = Inventories::default();
         inv.set_stack_sizes(protos.items.iter().map(|(_, p)| p.stack_size).collect());
         World {
+            circ: Circ::new(&protos, seed), // --- circuits ---
+            entries: Vec::new(),
+            counts: Vec::new(),
+            flips: Vec::new(),
+            days: Vec::new(),
             protos,
             now: 0,
             seed,
@@ -194,6 +208,7 @@ impl World {
                 self.events.push(Event::ActionRejected { player, seq, reason: why as u8 });
             }
         }
+        self.apply_toggles(); // --- circuits ---
         self.flush_edits();
     }
 
@@ -252,6 +267,9 @@ impl World {
     /// runs at full speed, else in the clock's queue.
     #[inline]
     pub(crate) fn wait_for(&mut self, id: EntityId, job: &Job) {
+        if job.clock == ClockId::FROZEN {
+            return; // Nothing comes due there; leaving it starts a new wait.
+        }
         let token = self.ents.token(id);
         match self.clocks.due(job) {
             Some(at) => self.wheel.schedule(at, id, token),
@@ -288,6 +306,11 @@ impl World {
                 self.lab_restart_timer(i);
             }
             Some((Class::Inserter, i)) => self.inserter_shift(i, clock, delta),
+            // --- circuits ---
+            Some((Class::Device, i)) => {
+                self.circ.devices[i].clock = clock;
+                self.circ.moved.push(id);
+            }
             Some((Class::Pump, i)) => self.pipes.pumps[i].clock = clock,
             _ => {}
         }
@@ -299,6 +322,7 @@ impl World {
             (Class::Drill, i) => self.drills.hot[i].job.clock,
             (Class::Lab, i) => self.labs.hot[i].job.clock,
             (Class::Inserter, i) => self.inserters.hot[i].job.clock,
+            (Class::Device, i) => self.circ.devices[i].clock,
             (Class::Pump, i) => self.pump_clock(i),
             _ => return None,
         })
@@ -326,7 +350,6 @@ impl World {
     }
 
     /// Seams for later phases. Anything they wake runs next tick.
-    fn stage_circuits(&mut self) {}
     fn stage_trains(&mut self) {}
     fn stage_robots(&mut self) {}
 
@@ -341,7 +364,8 @@ impl World {
             Class::Loader => self.ents.enqueue(self.loaders[i].id),
             Class::Reactor => self.reactor_timer(i),
             Class::Pipe | Class::Pump | Class::Boiler | Class::Generator => {}
-            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
+            Class::Source => self.circ.touch(self.sources[i].id), // --- circuits ---
+            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Device => {}
         }
     }
 
@@ -353,7 +377,8 @@ impl World {
             Class::Lab => self.lab_wake(i),
             Class::Loader => self.loader_wake(i),
             Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor => self.fluid_wake(class, i),
-            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
+            Class::Chest => self.circ.touch(self.chests[i].id), // --- circuits ---
+            Class::Inert | Class::Belt | Class::Pole | Class::Source | Class::Device => {}
         }
     }
 
@@ -401,6 +426,12 @@ impl World {
             (Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor, _) => self.fluid_insert(class, info),
             // Its row is made by `connect_pole`, once the tiles are covered.
             (Class::Pole, _) => self.ents.add(info, class, self.poles.len() as u32),
+            // --- circuits ---
+            (Class::Device, EntityData::Device { kind, .. }) => {
+                let id = self.ents.add(info, class, self.circ.devices.len() as u32);
+                self.device_insert(id, &info, *kind);
+                id
+            }
             (Class::Source, _) => {
                 let id = self.ents.add(info, class, self.sources.len() as u32);
                 self.sources.push(SourceRow { id });
@@ -429,6 +460,7 @@ impl World {
             Class::Pole => drop_row!(poles),
             Class::Source => drop_row!(sources),
             Class::Inserter => self.inserter_remove(i, player),
+            Class::Device => self.device_remove(i), // --- circuits ---
             Class::Drill => self.drill_remove(i, player),
             Class::Lab => self.lab_remove(i, player),
             Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor => self.fluid_remove(class, i, player),
@@ -602,6 +634,13 @@ impl World {
                 self.changed(a);
                 self.changed(b);
             }
+            // --- circuits ---
+            k @ (ActionKind::WireSignal { .. }
+            | ActionKind::WireCopper { .. }
+            | ActionKind::SetControl { .. }
+            | ActionKind::SetCombinator { .. }
+            | ActionKind::SetDevice { .. }
+            | ActionKind::SetFiltering { .. }) => self.apply_circuit(k)?,
             ActionKind::SetResearch { force, tech, queue } => self.set_research(force, tech, queue)?,
             ActionKind::SetDay { surface, day } => {
                 self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?.day = day;
@@ -644,6 +683,11 @@ impl World {
         // Only a committed network knows its splitter lanes.
         self.edits.push((info.surface, TileRect { x0: 0, y0: 0, w: 0, h: 0 }));
         b.net.configure_splitter(s, cfg);
+        // --- circuits ---
+        let side = |s: Option<u8>| s.unwrap_or(2);
+        let item = cfg.filter.map_or(ItemId::NONE, |f| ItemId(f.0 as u16));
+        self.circ.splitters.insert(id, ((side(cfg.in_prio), side(cfg.out_prio)), item));
+        self.splitter_sides(id);
         Ok(())
     }
 
@@ -722,7 +766,9 @@ impl World {
             Class::Inert | Class::Chest => {}
             Class::Pipe | Class::Boiler | Class::Reactor => {}
             Class::Pump | Class::Generator => self.connect_member(id),
-            Class::Crafter | Class::Inserter | Class::Drill | Class::Lab | Class::Source => self.connect_member(id),
+            Class::Crafter | Class::Inserter | Class::Drill | Class::Lab | Class::Source | Class::Device => {
+                self.connect_member(id)
+            }
         }
         self.plumb(id);
         self.watch(id);
@@ -742,7 +788,9 @@ impl World {
         self.lift(id);
         self.set_mirrored(id, false);
         self.disconnect_member(id);
+        self.circuit_remove(id); // --- circuits ---
         match class {
+            Class::Device => self.remove_switch_poles(i),
             Class::Pole => self.disconnect_pole(id),
             Class::Belt | Class::Loader => {
                 let b = &mut self.belts[info.surface.idx()];

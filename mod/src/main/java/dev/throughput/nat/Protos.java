@@ -22,8 +22,13 @@ public final class Protos {
 		}
 	}
 
-	/** {@code entityClass} is a {@code Layout.CLASS_*}. */
-	public record EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories) {
+	/** {@code entityClass} is a {@code Layout.CLASS_*}; {@code variant} a {@code Layout.BELT_*} for belts. */
+	public record EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
+			int variant, int filterSlots) {
+		public EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories) {
+			this(name, w, h, height, flags, entityClass, moduleSlots, categories, 0, 0);
+		}
+
 		public boolean is(int flag) {
 			return (this.flags & flag) != 0;
 		}
@@ -53,6 +58,17 @@ public final class Protos {
 	public record SurfaceProto(String name, int spawnX, int spawnZ) {
 	}
 
+	/** {@code item} is what mining yields first, or -1. */
+	public record ResourceProto(String name, int item, boolean infinite) {
+	}
+
+	public record Pack(int item, int count) {
+	}
+
+	/** {@code ticks} and {@code packs} are per unit, at lab speed 1. */
+	public record TechProto(String name, int maxLevel, int ticks, List<Pack> packs) {
+	}
+
 	public final List<TileProto> tiles;
 	public final List<ItemProto> items;
 	public final List<EntityProto> entities;
@@ -60,18 +76,22 @@ public final class Protos {
 	public final List<FluidProto> fluids;
 	public final List<RecipeProto> recipes;
 	public final List<QualityProto> qualities;
+	public final List<ResourceProto> resources;
+	public final List<TechProto> techs;
 	private final Map<String, Integer> itemIds = new HashMap<>();
 
 	public Protos(NativeWorld w) {
 		this.tiles = rows(w.protoTable(Layout.TABLE_TILES), (n, s) -> new TileProto(n, u8(s, 0)));
 		this.items = rows(w.protoTable(Layout.TABLE_ITEMS), (n, s) -> new ItemProto(n, s.get(Layout.I32, 0), id16(s, 4), u8(s, 6)));
 		this.entities = rows(w.protoTable(Layout.TABLE_ENTITIES), (n, s) -> new EntityProto(n, u8(s, 0), u8(s, 1), u8(s, 2), u8(s, 3), u8(s, 4),
-				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7)));
+				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16))));
 		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));
 		this.fluids = rows(w.protoTable(Layout.TABLE_FLUIDS), (n, s) -> new FluidProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));
 		this.recipes = rows(w.protoTable(Layout.TABLE_RECIPES), Protos::recipe);
 		this.qualities = rows(w.protoTable(Layout.TABLE_QUALITIES),
 				(n, s) -> new QualityProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), u8(s, 8) == 0xFF ? -1 : u8(s, 8)));
+		this.resources = rows(w.protoTable(Layout.TABLE_RESOURCES), (n, s) -> new ResourceProto(n, id16(s, 0), (u8(s, 2) & 1) != 0));
+		this.techs = rows(w.protoTable(Layout.TABLE_TECHS), (n, s) -> new TechProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), packs(s)));
 
 		for (int i = 0; i < this.items.size(); i++) {
 			this.itemIds.put(this.items.get(i).name(), i);
@@ -93,6 +113,16 @@ public final class Protos {
 		int out = u8(s, 14);
 		return new RecipeProto(name, s.get(Layout.I64, 0), s.get(Layout.I32, 8), (flags & Layout.RF_ENABLED) != 0,
 				(flags & Layout.RF_HIDDEN) != 0, parts(s, 15, in), parts(s, 15 + (long) in * Layout.RECIPE_PART, out));
+	}
+
+	private static List<Pack> packs(MemorySegment s) {
+		Pack[] packs = new Pack[u8(s, 8)];
+
+		for (int i = 0; i < packs.length; i++) {
+			packs[i] = new Pack(id16(s, 9 + i * 6L), s.get(Layout.I32, 11 + i * 6L));
+		}
+
+		return List.of(packs);
 	}
 
 	private static List<RecipePart> parts(MemorySegment s, long o, int n) {

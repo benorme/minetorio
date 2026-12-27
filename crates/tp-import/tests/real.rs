@@ -4,11 +4,11 @@
 
 use std::path::{Path, PathBuf};
 use tp_import::bundle::*;
-use tp_import::{census, load_bundle, protos, report};
+use tp_import::{census, load, protos, report, verify};
 use tp_sim::Prototypes;
 
 fn real() -> Option<PathBuf> {
-    let is_bundle = |p: &PathBuf| ["manifest.json", "forces.jsonl"].iter().all(|f| p.join(f).is_file());
+    let is_bundle = |p: &PathBuf| p.join("footprints.json").is_file();
     let found = match std::env::var_os("TP_BUNDLE") {
         Some(p) => Some(PathBuf::from(p)).filter(is_bundle),
         None => Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -40,9 +40,25 @@ fn report_is_clean() {
 }
 
 #[test]
-fn everything_maps_to_the_sink() {
+fn it_becomes_a_world_and_runs() {
     let Some(path) = real() else { return };
-    assert!(matches!(load_bundle(path), Err(ImportError::NotWired { records }) if records > 900_000));
+    let b = Bundle::open(path).unwrap();
+    let mut i = load::build(&b).unwrap();
+    let s = &i.summary;
+    let entities: u64 = b.manifest["surfaces"].as_array().unwrap().iter().map(|s| s["written"].as_object().unwrap().values().map(|n| n.as_u64().unwrap()).sum::<u64>()).sum();
+    let ore: u64 = b.manifest["surfaces"].as_array().unwrap().iter().map(|s| s["by_type"]["resource"].as_u64().unwrap_or(0)).sum();
+    assert_eq!((s.live_total() + s.inert_total(), s.refused.len(), s.ignored), (entities - ore, 0, 0), "{s}");
+    let v = verify::verify(&b, &i).unwrap();
+    for subject in ["belt line leads where it did", "belt line length", "machine recipe", "machine speed", "craft progress", "arm hand size", "inventory total", "pole network"] {
+        assert_eq!(v.different.count(subject), 0, "{v}");
+        assert!(v.same[subject] > 0, "{subject}");
+    }
+    let mut again = tp_sim::World::load(&i.world.save()).unwrap();
+    for _ in 0..60 {
+        i.world.tick();
+        again.tick();
+    }
+    assert_eq!(i.world.checksum(), again.checksum());
 }
 
 /// The key list of the slimmed parse misses nothing the tables use.

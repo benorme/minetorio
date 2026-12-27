@@ -19,7 +19,7 @@ pub struct Finding {
 #[derive(Clone, Default, Debug)]
 pub struct Findings(pub BTreeMap<String, Finding>);
 impl Findings {
-    fn add(&mut self, what: impl Into<String>, example: impl FnOnce() -> String) {
+    pub(crate) fn add(&mut self, what: impl Into<String>, example: impl FnOnce() -> String) {
         let f = self.0.entry(what.into()).or_default();
         f.count += 1;
         if f.examples.len() < EXAMPLES {
@@ -113,19 +113,20 @@ pub struct Checker<'b> {
     ground: BTreeMap<(i32, i32), Ground>,
     pools_used: BTreeSet<u64>,
     pools: BTreeSet<u64>,
+    /// Pieces that say they are in each segment.
+    rail_segments: BTreeMap<u64, u64>,
     // whole bundle
     electric_used: BTreeSet<u64>,
     electric: BTreeSet<u64>,
     trains: BTreeMap<u64, Vec<u64>>,
 }
 
-/// Lines a belt piece has, for the kinds the format states it.
-fn line_count(kind: &str) -> Option<usize> {
+/// Lines a belt piece has.
+fn line_count(kind: &str) -> usize {
     match kind {
-        "transport-belt" => Some(2),
-        "underground-belt" => Some(4),
-        "splitter" => Some(8),
-        _ => None,
+        "underground-belt" | "lane-splitter" => 4,
+        "splitter" => 8,
+        _ => 2,
     }
 }
 
@@ -144,6 +145,7 @@ impl<'b> Checker<'b> {
             ground: BTreeMap::new(),
             pools_used: BTreeSet::new(),
             pools: BTreeSet::new(),
+            rail_segments: BTreeMap::new(),
             electric_used: BTreeSet::new(),
             electric: BTreeSet::new(),
             trains: BTreeMap::new(),
@@ -167,6 +169,10 @@ impl<'b> Checker<'b> {
         for id in self.pools_used.difference(&self.pools) {
             self.report.anomalies.add("fluid pool does not exist", || format!("pool {id}"));
         }
+        for id in self.rail_segments.keys() {
+            self.report.anomalies.add("rail segment does not exist", || format!("segment {id}"));
+        }
+        self.rail_segments.clear();
         self.pools.clear();
         self.pools_used.clear();
         self.chunks.clear();
@@ -183,7 +189,7 @@ impl<'b> Checker<'b> {
         if let Some(n) = self.by_type.get_mut(e.kind.idx()) {
             *n += 1;
         }
-        if e.proto.is_some() && names.type_of[e.proto.idx()] != e.kind {
+        if e.proto.is_some() && names.type_of(e.proto) != e.kind {
             bad.add("type differs from the prototype's", place);
         }
         let (cx, cy) = e.pos.chunk();
@@ -224,8 +230,11 @@ impl<'b> Checker<'b> {
             }
             self.electric_used.extend(&b.electric_networks);
         }
+        if let Class::Rail(Rail { rail_segment: Some(s), .. }) = &e.class {
+            *self.rail_segments.entry(*s).or_default() += 1;
+        }
         if let Class::Belt(b) = &e.class {
-            if line_count(kind).is_some_and(|n| n != b.lines.len()) {
+            if line_count(kind) != b.lines.len() {
                 bad.add(format!("{kind} with {} lines", b.lines.len()), place);
             }
             let buried_exit = b.belt_to_ground_type == Some(Flow::Output);
@@ -270,9 +279,7 @@ impl<'b> Checker<'b> {
         let table = self.names.protos.entities[e.proto.idx()].size(e.dir);
         if table != (w, h) {
             let sizes = || format!("{w}x{h}, table {}x{}: {}", table.0, table.1, place());
-            // Creature turrets stand unturned whatever way they face.
-            let to = if kind == "turret" { &mut self.report.notes } else { &mut self.report.anomalies };
-            to.add(format!("{kind} footprint differs from the prototype table"), sizes);
+            self.report.anomalies.add(format!("{kind} footprint differs from the prototype table"), sizes);
         }
         let corner = |at: i32, size: i32| (at - size * FX / 2 + FX / 2).div_euclid(FX);
         let (x0, y0) = (corner(e.pos.x, w), corner(e.pos.y, h));
@@ -348,9 +355,6 @@ impl Visitor for Checker<'_> {
                 // 0 marks the global files.
                 self.surface = s.index as u16;
                 self.count("surface");
-                for t in s.segmented_units.iter().flat_map(|u| &u.segments) {
-                    self.refer("segments", *t);
-                }
             }
             Record::Tiles(t) => {
                 if !self.chunks.insert((t.cx, t.cy)) {
@@ -374,6 +378,21 @@ impl Visitor for Checker<'_> {
                     self.report.anomalies.add("more fluid than its pool holds", || format!("pool {}", f.id));
                 }
             }
+            Record::RailSegment(r) => {
+                self.count("rail segment");
+                r.rails.iter().for_each(|x| self.refer("rail segment", *x));
+                for e in &r.ends {
+                    [e.rail, e.in_signal, e.out_signal, e.stop].into_iter().flatten().for_each(|x| self.refer("rail segment end", x));
+                }
+                if self.rail_segments.remove(&r.id) != Some(r.rails.len() as u64) {
+                    self.report.anomalies.add("rail segment and its pieces disagree", || format!("segment {}", r.id));
+                }
+            }
+            Record::RailCrossing(r) => {
+                self.count("rail crossing");
+                self.refer("rail crossing", Ref::Unit(r.a));
+                self.refer("rail crossing", Ref::Unit(r.b));
+            }
             Record::Force(_) => {
                 self.surface = 0;
                 self.count("force");
@@ -383,7 +402,8 @@ impl Visitor for Checker<'_> {
                 self.trains.insert(t.id, t.carriages.iter().filter_map(|r| r.unit()).collect());
                 let ends = [&t.front_end, &t.back_end].into_iter().flatten().filter_map(|e| e.rail);
                 let one = [t.station, t.signal, t.path_end_stop].into_iter().flatten();
-                for r in ends.chain(one).chain(t.path.iter().flat_map(|p| p.rails.iter().copied())) {
+                let joints = t.carriage_track.iter().flat_map(|c| [c.front.rail, c.back.rail]);
+                for r in ends.chain(one).chain(joints).chain(t.rails.iter().copied()).chain(t.path.iter().flat_map(|p| p.rails.iter().copied())) {
                     self.refer("train", r);
                 }
             }

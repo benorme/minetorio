@@ -1,6 +1,7 @@
 //! Everything that crosses the sim boundary, with its wire encoding: a `u8` tag
 //! per kind followed by little-endian fields, as `Snapshot` writes them.
 
+use crate::control::{Control, DeviceSettings, WireEnd}; // --- circuits ---
 use crate::proto::{ResourceId, TechId};
 use crate::surface::Day;
 use tp_base::*;
@@ -56,9 +57,23 @@ state_enum! {
         15 => SetDay { surface: SurfaceId, day: Day },
         /// Set the ore of tiles: `(x, y)`, kind, amount.
         16 => SetOre { surface: SurfaceId, tiles: Vec<(Pos, (ResourceId, u32))> },
+        // --- circuits ---
+        /// Add or cut a red or green wire.
+        40 => WireSignal { a: WireEnd, b: WireEnd, green: bool, on: bool },
+        /// Add or cut a copper wire with a power switch at an end.
+        41 => WireCopper { a: WireEnd, b: WireEnd, on: bool },
+        /// Circuit settings of anything but a combinator.
+        42 => SetControl { entity: EntityId, control: Control },
+        /// A combinator's settings; the kind has to match.
+        43 => SetCombinator { entity: EntityId, params: tp_circuit::Params },
+        /// Settings of a lamp, speaker, display panel or power switch.
+        44 => SetDevice { entity: EntityId, settings: DeviceSettings },
+        /// Have an arm filter even while its list is empty, which then lets
+        /// nothing through. Off, an empty list is no filter.
+        45 => SetFiltering { entity: EntityId, on: bool },
         // --- fluids ---
         /// The one fluid a pump may move, `FluidId::NONE` for any.
-        40 => SetPumpFilter { entity: EntityId, fluid: FluidId },
+        50 => SetPumpFilter { entity: EntityId, fluid: FluidId },
     }
 }
 
@@ -93,7 +108,7 @@ pub enum Reject {
     BadRecipe = 6,
     // --- fluids ---
     /// It would join pipes that hold or are meant for different fluids.
-    FluidMix = 40,
+    FluidMix = 50,
 }
 
 state_enum! {
@@ -121,6 +136,10 @@ state_enum! {
         8 => ResearchFinished { force: ForceId, tech: u16, level: u32 },
         /// The ore on a tile (tile coordinates) is used up.
         9 => OreGone { surface: SurfaceId, x: i32, y: i32 },
+        // --- circuits ---
+        /// A speaker starts or stops. `value` is the signal its condition
+        /// looks at. What to play or show is in its settings.
+        40 => Speaker { entity: EntityId, playing: bool, value: i32 },
     }
 }
 

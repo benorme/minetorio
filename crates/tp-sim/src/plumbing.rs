@@ -15,6 +15,7 @@
 //! wake queue and runs in the next tick.
 
 use crate::action::Reject;
+use crate::control::read;
 use crate::entity::{Class, EntityInfo};
 use crate::heat::ReactorRow;
 use crate::inserter::turned;
@@ -210,8 +211,10 @@ state_struct! {
         pub(crate) lit: Vec<bool>,
         /// Who is in which electric network has changed.
         pub(crate) rewired: bool,
-        /// Joints not made because the fluids differ. For the builder.
+        /// See `World::open_joints`.
         pub(crate) left_open: u32,
+        /// Scratch, empty between stages: tanks to read again.
+        levels: Vec<EntityId>,
     }
 }
 
@@ -380,6 +383,12 @@ impl World {
     }
     pub fn heat_net(&self) -> &Heat {
         &self.pipes.heat
+    }
+    /// Joints an imported world left open because the two sides are for different
+    /// fluids. Not zero means something was placed or set up wrongly, such as a
+    /// machine that should have been mirrored. Players' builds are refused instead.
+    pub fn open_joints(&self) -> u32 {
+        self.pipes.left_open
     }
     /// Things the next fluid stage will visit. Zero when all is quiet.
     pub fn fluid_active(&self) -> u32 {
@@ -584,6 +593,7 @@ impl World {
             }
         }
         self.hand_out(id, class, row, plan, recipe);
+        self.tank_watch(id);
     }
 
     /// Give an entity's row its taps, or its pump or flow.
@@ -608,7 +618,8 @@ impl World {
             Class::Drill => self.drills.cold[row].taps = [tap(into), tap(out)],
             Class::Boiler => (self.pipes.boilers[row].water, self.pipes.boilers[row].steam) = (tap(into), tap(out)),
             Class::Generator => self.pipes.generators[row].tap = tap(into),
-            Class::Pump => {
+            // Its circuit condition may forbid it to run.
+            Class::Pump if self.circuit_enabled(id) => {
                 let node = |b: Option<usize>| b.and_then(|b| self.pipes.node(id, b));
                 let p = self.pipes.pumps[row];
                 match (node(into), node(out)) {
@@ -637,15 +648,7 @@ impl World {
         let plan = &protos.plans[info.proto.idx()];
         let mirrored = self.pipes.is_mirrored(id);
         if let Some((Class::Pump, i)) = self.ents.locate(id) {
-            let p = &mut self.pipes.pumps[i];
-            let (link, flow) = (std::mem::take(&mut p.link), std::mem::take(&mut p.flow));
-            if link.is_some() {
-                self.pipes.net.remove_pump(link);
-            }
-            if flow.is_some() {
-                self.pipes.net.remove_flow(flow);
-            }
-            self.pump_working(i, false);
+            self.pump_halt(i);
         }
         for (b, p) in plan.iter().enumerate() {
             let tap = TapId(self.pipes.runs.data[run + plan.len() + b]);
@@ -913,6 +916,52 @@ impl World {
         let p = &self.pipes.pumps[i];
         if p.working { p.draw_working } else { p.draw_idle }
     }
+    /// Take a pump's link or flow out of the network.
+    fn pump_halt(&mut self, i: usize) {
+        let p = &mut self.pipes.pumps[i];
+        let (link, flow) = (std::mem::take(&mut p.link), std::mem::take(&mut p.flow));
+        if link.is_some() {
+            self.pipes.net.remove_pump(link);
+        }
+        if flow.is_some() {
+            self.pipes.net.remove_flow(flow);
+        }
+        self.pump_working(i, false);
+    }
+    /// Its circuit condition starts or stops a pump. A stopped one has no link,
+    /// so it costs nothing.
+    pub(crate) fn pump_run(&mut self, i: usize, on: bool) {
+        self.pump_halt(i);
+        let id = self.pipes.pumps[i].id;
+        let protos = self.protos.clone();
+        if let (true, Some(info)) = (on, self.ents.info(id).copied()) {
+            self.hand_out(id, Class::Pump, i, &protos.plans[info.proto.idx()], RecipeId::NONE);
+        }
+    }
+
+    // --- tanks on wires ---------------------------------------------------------
+
+    /// What a tank's signals say: its own part of the segment, rounded down, as
+    /// the exports show.
+    fn tank_level(&mut self, id: EntityId) {
+        if let Some(node) = self.pipes.node(id, 0) {
+            let s = self.pipes.net.info(self.pipes.net.segment(node));
+            let amount = (self.pipes.net.node_amount(node) / FLUID_ONE).min(i32::MAX as u64) as i32;
+            let fluid = if s.amount > 0 { s.fluid } else { FluidId::NONE };
+            self.set_tank_reading(id, fluid, amount, s.temp.div_euclid(DEGREE));
+        }
+    }
+    /// Follow a tank's level if its circuit settings read it, else stop.
+    pub(crate) fn tank_watch(&mut self, id: EntityId) {
+        let Some((Class::Pipe, _)) = self.ents.locate(id) else { return };
+        let Some(node) = (self.fluid_boxes(id) > 0).then(|| self.pipes.node(id, 0)).flatten() else { return };
+        let read = self.control(id).is_some_and(|c| c.reads & (read::CONTENTS | read::TEMPERATURE) != 0);
+        self.pipes.net.watch(node, read.then_some(id.0));
+        if read {
+            self.tank_level(id);
+        }
+    }
+
     fn pump_working(&mut self, i: usize, on: bool) {
         if self.pipes.pumps[i].working != on {
             self.pipes.pumps[i].working = on;
@@ -928,18 +977,20 @@ impl World {
     pub(crate) fn pump_set_filter(&mut self, id: EntityId, fluid: FluidId) -> bool {
         let Some((Class::Pump, i)) = self.ents.locate(id) else { return false };
         let known = fluid.is_none() || fluid.idx() < self.protos.fluids.len();
-        if self.pipes.pumps[i].link.is_none() || !known {
+        if self.fluid_boxes(id) != 2 || !known {
             return false;
         }
         self.pipes.pumps[i].filter = fluid;
         let p = self.pipes.pumps[i];
-        self.pipes.net.set_pump(p.link, World::pump_spec(&p));
+        if p.link.is_some() {
+            self.pipes.net.set_pump(p.link, World::pump_spec(&p));
+        }
         true
     }
     /// What an offshore pump draws, whatever it stands on. For importing.
     pub(crate) fn pump_set_source(&mut self, id: EntityId, fluid: FluidId) -> bool {
         let Some((Class::Pump, i)) = self.ents.locate(id) else { return false };
-        if self.pipes.pumps[i].link.is_some() || fluid.idx() >= self.protos.fluids.len() {
+        if self.fluid_boxes(id) != 1 || fluid.idx() >= self.protos.fluids.len() {
             return false;
         }
         if self.pipes.pumps[i].filter != fluid {
@@ -971,6 +1022,10 @@ impl World {
             }
         }
         self.run_generators();
+        let mut levels = std::mem::take(&mut self.pipes.levels);
+        self.pipes.net.drain_changed(|t| levels.push(EntityId(t)));
+        levels.drain(..).for_each(|id| self.tank_level(id));
+        self.pipes.levels = levels;
         let World { pipes, ents, .. } = self;
         pipes.net.drain_woken().for_each(|t| ents.enqueue(EntityId(t)));
         let owner = &pipes.heat_owner;

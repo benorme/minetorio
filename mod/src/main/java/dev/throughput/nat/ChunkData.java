@@ -63,25 +63,33 @@ public final class ChunkData {
 		}
 	}
 
+	/** What is left on one tile; {@code tile} is an {@link #index}. */
+	public record Ore(int tile, int resource, int amount) {
+	}
+
 	private static final Entity[] NONE = {};
+	private static final Ore[] NO_ORE = {};
 
 	public final int cx;
 	public final int cz;
 	private final short[] tiles;
 	public final Entity[] entities;
+	/** In tile order. */
+	public final Ore[] ore;
 
-	private ChunkData(int cx, int cz, short[] tiles, Entity[] entities) {
+	private ChunkData(int cx, int cz, short[] tiles, Entity[] entities, Ore[] ore) {
 		this.cx = cx;
 		this.cz = cz;
 		this.tiles = tiles;
 		this.entities = entities;
+		this.ore = ore;
 	}
 
 	static ChunkData parse(int cx, int cz, MemorySegment s) {
 		int n = Layout.CHUNK * Layout.CHUNK;
 
 		if (s.byteSize() < n * 2L + 4) {
-			return new ChunkData(cx, cz, null, NONE);
+			return new ChunkData(cx, cz, null, NONE, NO_ORE);
 		}
 
 		short[] tiles = new short[n];
@@ -92,7 +100,16 @@ public final class ChunkData {
 			entities[i] = Entity.read(s, n * 2L + 4 + (long) i * Layout.ENTITY);
 		}
 
-		return new ChunkData(cx, cz, tiles, entities);
+		long o = n * 2L + 4 + (long) entities.length * Layout.ENTITY;
+		Ore[] ore = new Ore[s.get(Layout.I32, o)];
+		o += 4;
+
+		for (int i = 0; i < ore.length; i++, o += Layout.ORE) {
+			ore[i] = new Ore(Short.toUnsignedInt(s.get(Layout.U16, o)), Short.toUnsignedInt(s.get(Layout.U16, o + 2)),
+					s.get(Layout.I32, o + 4));
+		}
+
+		return new ChunkData(cx, cz, tiles, entities, ore);
 	}
 
 	/** Tile id at a world tile inside this chunk. */

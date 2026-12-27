@@ -21,20 +21,23 @@ pub enum Class {
     Pole = 8,
     /// Solar panels, generators and accumulators.
     Source = 9,
+    // --- circuits ---
+    /// Combinators, lamps, power switches, speakers, display panels.
+    Device = 10,
     // --- fluids ---
     /// Pipes, tanks and heat pipes: everything that is only connections.
-    Pipe = 10,
+    Pipe = 11,
     /// Pumps and offshore pumps.
-    Pump = 11,
+    Pump = 12,
     /// Boilers and heat exchangers.
-    Boiler = 12,
+    Boiler = 13,
     /// Generators that use up fluid or fuel.
-    Generator = 13,
-    Reactor = 14,
+    Generator = 14,
+    Reactor = 15,
 }
 
 impl Class {
-    pub const COUNT: usize = 15;
+    pub const COUNT: usize = 16;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -46,6 +49,7 @@ impl Class {
         Class::Lab,
         Class::Pole,
         Class::Source,
+        Class::Device,
         Class::Pipe,
         Class::Pump,
         Class::Boiler,
@@ -73,6 +77,7 @@ impl Class {
                 Class::Generator
             }
             EntityData::Solar { .. } | EntityData::Accumulator { .. } | EntityData::Generator { .. } => Class::Source,
+            EntityData::Device { .. } => Class::Device,
             _ => Class::Inert,
         }
     }

@@ -344,4 +344,94 @@ fn main() {
     let t0 = Instant::now();
     let bytes = w.save();
     println!("save {} MB in {} ms", bytes.len() / 1_000_000, t0.elapsed().as_millis());
+    // --- circuits ---
+    circuits(n.min(2000));
+}
+
+// --- circuits ---
+/// 4,000 counters, each stepping every tick; 50,000 idle combinators; 2,000
+/// arms held to a chest level; 20,000 stopped arms; 2,000 lamps on counters;
+/// 500 belt pieces read one by one and 20 loops of 80 pieces read whole.
+fn circuits(n: u64) {
+    use tp_circuit::*;
+    use tp_sim::control::*;
+    let p = Arc::new(tp_sim::testing_circuits::protos());
+    let mut b = WorldBuilder::new(p.clone(), 1);
+    b.surface("bench", Pos::new(0, 0), tp_sim::Day::default());
+    b.free_power(S);
+    let mut s = Site { b, protos: p.clone(), rng: Rng::new(9), heads: vec![] };
+    let (a, one) = (p.signals.named("sig-a"), p.signals.named("sig-b"));
+    let ratchet = p.signals.item(p.item("ratchet").unwrap(), QualityId(0));
+    let sum = |x: Operand, op, y: Operand, output| Params::Arithmetic { first: x, op, second: y, output };
+    let when = |first, cmp, k| Control { gated: true, when: Condition::new(first, cmp, Operand::constant(k)), ..Default::default() };
+    let reads = |reads| Control { reads, ..Default::default() };
+    let sig = Operand::signal;
+    let mut clocks = vec![];
+    for c in 0..400 {
+        let ring: Vec<_> = (0..10).map(|k| s.put("reckoner", c % 40 * 11 + k, c / 40 * 3, Dir::N)).collect();
+        for (k, &e) in ring.iter().enumerate() {
+            s.b.combinator(e, sum(sig(a), Op::Add, Operand::constant(1), a), &[(a, k as i32)]);
+            s.b.signal_wire((e, 1), (e, 0), Wire::Red);
+        }
+        for k in 0..5 {
+            let l = s.put("glim", c % 40 * 11 + k, c / 40 * 3 + 2, Dir::N);
+            s.b.control(l, when(a, Cmp::Lt, 100 * k), None);
+            s.b.signal_wire((l, 0), (ring[0], 0), Wire::Red);
+        }
+        clocks.push(ring[0]);
+    }
+    for i in 0..50_000 {
+        let e = s.put("reckoner", i % 400, 40 + i / 400 * 2, Dir::N);
+        s.b.combinator(e, sum(sig(one), Op::Mul, Operand::constant(3), one), &[]);
+        s.b.signal_wire((e, 0), (clocks[i as usize % 400], 0), Wire::Red);
+    }
+    let stock = s.stack("ratchet", 50);
+    for i in 0..22_000 {
+        let (x, y) = (i % 130 * 3, 300 + i / 130);
+        let (from, arm, to) = (s.put("bin", x, y, Dir::N), s.put("claw", x + 1, y, Dir::W), s.put("bin", x + 2, y, Dir::N));
+        (0..40).for_each(|k| assert!(s.b.slot(from, role::MAIN, k, stock)));
+        let busy = i % 11 == 0;
+        s.b.control(arm, when(ratchet, Cmp::Lt, if busy { 1 << 20 } else { 0 }), Some(busy));
+        s.b.control(to, reads(read::CONTENTS), None);
+        s.b.signal_wire((arm, 0), (to, 0), Wire::Red);
+    }
+    for r in 0..45 {
+        let y = 500 + r * 3;
+        let mut ring = vec![];
+        for x in 0..40 {
+            let top = s.put("slatway", x, y, if x == 39 { Dir::S } else { Dir::E });
+            let low = s.put("slatway", x, y + 1, if x == 0 { Dir::N } else { Dir::W });
+            for (e, end) in [(top, x == 39), (low, x == 0)] {
+                (0..if end { 1 } else { 3 }).for_each(|i| s.b.line_item(e, (x % 2) as u8, i * 64, stock_one(&s)));
+            }
+            ring.extend([top, low]);
+        }
+        let read = if r < 20 { vec![ring[0]] } else { ring.into_iter().take(20).collect() };
+        for e in read {
+            let bits = if r < 20 { read::CONTENTS | read::WHOLE_BELT } else { read::CONTENTS };
+            s.b.control(e, reads(bits), None);
+            s.b.signal_wire((e, 0), (clocks[0], 0), Wire::Green);
+        }
+    }
+    assert_eq!(s.b.ignored, 0);
+    let mut w = s.b.finish();
+    (0..1000).for_each(|_| w.tick());
+    w.set_timing(true);
+    let allocs = ALLOCS.load(Relaxed);
+    let mut v: Vec<u64> = Vec::with_capacity(n as usize);
+    for _ in 0..n {
+        let before = w.stage_times().ns[Stage::Circuits as usize];
+        w.tick();
+        v.push(w.stage_times().ns[Stage::Circuits as usize] - before);
+    }
+    let allocs = ALLOCS.load(Relaxed) - allocs;
+    v.sort_unstable();
+    let ms = |ns: u64| ns as f64 / 1e6;
+    let t = w.stage_times();
+    println!("circuit-heavy world, {} entities", w.entities().len());
+    println!("circuits   {:8.3} best {:8.3} median {:8.3} worst  ms per tick over {n} ticks", ms(v[0]), ms(v[v.len() / 2]), ms(v[v.len() - 1]));
+    println!("{} emitters sampled and {} things evaluated per tick, {allocs} allocations in all", t.sampled / t.ticks, t.evaluated / t.ticks);
+}
+fn stock_one(s: &Site) -> ItemStack {
+    s.stack("ratchet", 1)
 }
