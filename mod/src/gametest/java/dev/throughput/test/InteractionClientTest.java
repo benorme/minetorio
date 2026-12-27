@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.screen.Facts;
 import dev.throughput.client.screen.SimScreen;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
@@ -31,6 +32,7 @@ import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
 
 /**
  * Plays in a real world ({@code yard.tps}, written by tp-ffi's tests) with real
@@ -93,6 +95,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 			building();
 			mining();
 			surfaces();
+			line();
 			failure();
 		}
 	}
@@ -399,6 +402,71 @@ public final class InteractionClientTest implements FabricClientGameTest {
 		check(this.context.computeOnClient(mc -> Math.abs(mc.player.getX() - 4.5) < 0.6 && Math.abs(mc.player.getZ() + 1.5) < 0.6),
 				"a surface must remember where the player stood");
 		shot("surface-0-again");
+	}
+
+	/** A powered line, from the bridge's own tests: every other class there is. */
+	private void line() {
+		Path file = Path.of("../../../src/test/resources/line.tps").toAbsolutePath().normalize();
+		command("throughput open " + file);
+		this.context.waitTicks(10);
+		look(0.4, 65, 8.5, 1.5, 65.5, 8.5);
+		inspect("drill", Layout.CLASS_DRILL, "Left in reach");
+		look(12.5, 65.3, 11.4, 12.5, 65.5, 9.5);
+		inspect("inserter", Layout.CLASS_INSERTER, "Takes from");
+		look(22.6, 65, 13.5, 24.5, 65.5, 13.5);
+		inspect("lab", Layout.CLASS_LAB, "Research");
+		look(5.5, 65, 12.2, 5.5, 65.5, 9.5);
+		inspect("pole", Layout.CLASS_POLE, "Satisfied");
+		look(3.5, 65, 12.2, 3.5, 65.1, 10.5);
+		inspect("belt", Layout.CLASS_BELT, "Items on it");
+
+		// The top of the bench is as much the bench as its foot.
+		look(12.5, 68, 3.4, 12.5, 67.5, 6.2);
+		this.context.waitFor(mc -> Interaction.target() != null && Interaction.target().entityClass() == Layout.CLASS_CRAFTER);
+		int up = this.context.computeOnClient(mc -> ((BlockHitResult) mc.hitResult).getBlockPos().getY());
+		check(up > Surfaces.PART_Y, "aimed at an upper block, got y " + up);
+		shot("line-upper");
+
+		look(9.5, 72, 19, 9.5, 65, 9);
+		command("gamemode spectator @a");
+		look(9.5, 74, 20, 11, 65, 10);
+		shot("line-view-a");
+		this.context.waitTicks(7);
+		shot("line-view-b");
+		check(this.context.computeOnClient(mc -> ThroughputClient.sim().stats().beltItems()) > 0, "items must ride the belts");
+		command("gamemode survival @a");
+	}
+
+	private void look(double x, double y, double z, double atX, double atY, double atZ) {
+		command(String.format(Locale.ROOT, "execute in throughput:surface_0 anchored eyes run teleport @a %.2f %.2f %.2f facing %.2f %.2f %.2f", x, y, z,
+				atX, atY, atZ));
+		this.context.waitTicks(5);
+		this.game.getConnection().waitForChunksRender();
+	}
+
+	private void inspect(String name, int entityClass, String label) {
+		String seen = this.context.computeOnClient(mc -> mc.player.position() + " sees " + mc.hitResult.getLocation() + ", "
+				+ (Interaction.target() == null ? null : Interaction.target().entityClass()));
+		check(this.context.computeOnClient(mc -> Interaction.target() != null && Interaction.target().entityClass() == entityClass), name + ": " + seen);
+		shot("line-" + name + "-target");
+		this.input.pressKey(o -> o.keyUse);
+		this.context.waitFor(mc -> mc.gui.screen() instanceof SimScreen);
+		this.context.waitTicks(3);
+		String facts = this.context.computeOnClient(mc -> Facts.status(Interaction.target()) + " " + Facts.lines(Interaction.target(),
+				ThroughputClient.sim(), ThroughputClient.sim().protos()));
+		Throughput.LOG.info("TEST {}: {}", name, facts);
+		check(facts.contains(label), name + " must report \"" + label + "\": " + facts);
+		shot("line-" + name);
+
+		if (entityClass == Layout.CLASS_INSERTER) {
+			// A right click clears a filter; nothing is taken or given.
+			int role = this.context.computeOnClient(mc -> Interaction.target().inventories().stream().filter(i -> i.is(Layout.INV_FILTERS)).findFirst()
+					.orElseThrow().role());
+			click(slot(role, 1), InputConstants.MOUSE_BUTTON_RIGHT);
+			same("the filter is cleared", -1, this.context.computeOnClient(mc -> Interaction.target().inventory(role).slots().get(1).filter()));
+		}
+
+		close();
 	}
 
 	private void failure() {

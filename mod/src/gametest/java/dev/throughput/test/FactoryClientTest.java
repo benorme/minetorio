@@ -211,6 +211,20 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			sleep(300);
 		}
 
+		// Whether what is missing in the distance was ever sent.
+		String sent = context.computeOnClient(mc -> {
+			int cx = mc.player.chunkPosition().x();
+			int cz = mc.player.chunkPosition().z();
+			int far = 0;
+
+			while (far < 40 && mc.level.getChunkSource().hasChunk(cx, cz - far - 1)) {
+				far++;
+			}
+
+			return "render distance " + mc.options.getEffectiveRenderDistance() + ", chunks received to the north " + far;
+		});
+		int server = game.getServer().computeOnServer(s -> s.getPlayerList().getViewDistance());
+		Throughput.LOG.info("TEST {}{}: {}, server view distance {}", name, SUFFIX, sent, server);
 		shot(context, name);
 	}
 
