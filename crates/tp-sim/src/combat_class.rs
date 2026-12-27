@@ -7,7 +7,7 @@
 
 use crate::action::Event;
 use crate::circuits::Attach;
-use crate::combat::RadarRow;
+use crate::combat::{crate_clock, RadarRow};
 use crate::combat_protos::*;
 use crate::entity::{Class, WaitKind};
 use crate::inventory::InvId;
@@ -41,7 +41,7 @@ impl World {
     pub(crate) fn turret_shift(&mut self, i: usize, clock: ClockId, delta: i64) {
         let row = &mut self.combat.turrets[i];
         row.clock = clock;
-        self.combat.core.set_clock(row.body, if clock == ClockId::FROZEN { NO_CLOCK } else { clock.0 }, delta);
+        self.combat.core.set_clock(row.body, crate_clock(clock), delta);
     }
     pub(crate) fn turret_set_tap(&mut self, i: usize, tap: TapId) {
         self.combat.turrets[i].tap = tap;

@@ -162,6 +162,10 @@ impl World {
         });
     }
 
+    /// The crate's name for a turret, for `World::combat`.
+    pub fn turret_body(&self, id: EntityId) -> Option<BodyId> {
+        self.turret_row(id).map(|i| self.combat.turrets[i].body)
+    }
     pub fn turret_view(&self, id: EntityId) -> Option<TurretSeen> {
         let i = self.turret_row(id)?;
         let row = &self.combat.turrets[i];

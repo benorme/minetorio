@@ -709,3 +709,51 @@ fn gates_open_for_friendly_trains() {
         d.run(1);
     }
 }
+
+/// The crate counts one tick more than the world, and its world clock is the
+/// world's. What is due at a time happens in the world's tick of that time.
+#[test]
+fn shots_go_off_and_land_in_the_tick_they_are_due() {
+    let mut d = site();
+    let gun = popper(&mut d, 0, 0, 5);
+    d.build("zzz-wall", 60, 0);
+    conjure(&mut d, "zzz-stalk", 70, 0, HIVE);
+    creatures(&mut d, "zzz-gnasher", 12, 0, 1, false);
+    let all = Rect { min: Pos::from_tile(-500, -500), max: Pos::from_tile(500, 500) };
+    let (mut fired, mut landed) = (0, 0);
+    let mut ready: Option<u64> = None;
+    let mut due: Vec<u64> = vec![];
+    for _ in 0..600 {
+        let tick = d.world.now();
+        let rounds = d.world.turret_view(gun).unwrap().rounds;
+        d.events();
+        d.run(1);
+        // During tick `t` the world clock reads `t + 1` ticks.
+        let clock = d.world.clock_value(ClockId::WORLD);
+        assert_eq!(clock, (tick + 1) * CLOCK_ONE);
+        if let Some(at) = ready {
+            let shot = d.world.turret_view(gun).unwrap().rounds != rounds;
+            assert_eq!(shot, clock >= at, "tick {tick}");
+            fired += shot as u32;
+        }
+        let body = d.world.turret_body(gun).unwrap();
+        ready = d.world.combat().turret(body).unwrap().ready;
+
+        // Projectiles planned to arrive in this tick are gone and have hurt.
+        let now = tick + 1;
+        let arrived = due.iter().filter(|a| **a == now).count();
+        let mut left = vec![];
+        d.world.combat().shots_in(S, all, |s| left.push(s.arrive));
+        assert!(left.iter().all(|a| *a > now));
+        if arrived > 0 {
+            landed += 1;
+            let wall = d.world.entity_at(S, 60, 0).and_then(|w| d.world.health(w));
+            assert!(wall.is_none_or(|h| h.0 < h.1), "tick {tick}");
+        } else if landed == 0 {
+            let wall = d.world.health(d.at(60, 0)).unwrap();
+            assert_eq!(wall.0, wall.1);
+        }
+        due = left;
+    }
+    assert!(fired > 5 && landed > 2, "{fired} {landed}");
+}

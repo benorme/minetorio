@@ -8,8 +8,11 @@
 //! turret for those it covers. What stands or is built there is a body from
 //! then on. A factory nobody attacks thus costs nothing here.
 //!
-//! **Time.** The crate runs one tick ahead: its tick is the world's plus one,
-//! so that its first is not zero. Its wake-ups share the wheel and the clock
+//! **Time.** World tick `t` is tick `t + 1` for the crate, which so never sees a
+//! tick zero, and whose world time then reads the same as [`ClockId::WORLD`] all
+//! through the stage. What the crate plans for its tick `t + 1` happens in the
+//! world's tick `t`: [`World::file_wakes`] is the only place that converts, and
+//! [`crate_clock`] the only one that translates clock names. Its wake-ups share the wheel and the clock
 //! queues with entities, under the name [`COMBAT`].
 //!
 //! **Pollution.** A machine's emission changes only where its power draw does:
@@ -506,12 +509,12 @@ impl World {
         let adopt = self.combat.adopt.take();
         let f = &mut self.combat;
         match (class, &protos.entities[info.proto.idx()].data) {
-            (Class::Turret, EntityData::Turret { spec, slots, source, .. }) => {
-                let clock = if source.kind == source::ELECTRIC { ClockId::WORLD } else { ClockId::FROZEN };
-                let of = |c: ClockId| if source.kind == source::ELECTRIC { c.0 } else { WORLD_CLOCK };
+            (Class::Turret, EntityData::Turret { spec, slots, .. }) => {
+                // One that needs a grid is put on its clock, or on none, next.
+                let clock = ClockId::WORLD;
                 let facing = facing(info.dir);
                 let body = adopt.unwrap_or_else(|| {
-                    f.core.add_turret(TurretSpecId(*spec), info.surface, info.force, info.pos, facing, of(clock), id.0)
+                    f.core.add_turret(TurretSpecId(*spec), info.surface, info.force, info.pos, facing, crate_clock(clock), id.0)
                 });
                 f.core.set_tag(body, id.0);
                 f.bodies.insert(id, body);
@@ -1065,6 +1068,15 @@ impl World {
                 self.combat.near.retain(|n| (n.0, n.1 .1) != (s.0, *p));
             }
         }
+    }
+}
+
+/// The crate's name for a clock.
+pub(crate) fn crate_clock(c: ClockId) -> u32 {
+    match c {
+        ClockId::WORLD => WORLD_CLOCK,
+        ClockId::FROZEN => NO_CLOCK,
+        c => c.0,
     }
 }
 

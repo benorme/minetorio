@@ -181,6 +181,7 @@ dependencies = [
  "tp-base",
  "tp-belt",
  "tp-circuit",
+ "tp-combat",
  "tp-fluid",
  "tp-logi",
  "tp-power",
