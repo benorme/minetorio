@@ -342,6 +342,97 @@ fn java_fixture_is_current() {
     assert!(matches!(w.events()[..], [Event::EntityBuilt { entity: EntityId(3), .. }]));
 }
 
+/// The invented prototypes, plus what a player needs: a deep chest, and items
+/// that build machines and come back when these are taken down. New names sort
+/// last, so the ids inside recipes stay right.
+fn yard_protos() -> tp_sim::proto::Prototypes {
+    use tp_sim::proto::{EntityData, ItemProto, Table};
+    fn rows<T: Clone>(t: &Table<T>) -> Vec<(String, T)> {
+        (0..t.len()).map(|i| (t.name(i).to_string(), t[i].clone())).collect()
+    }
+    let mut p = protos();
+    let mut ents = rows(&p.entities);
+    let mut vault = ents.iter().find(|e| e.0 == "crate").unwrap().1.clone();
+    vault.data = EntityData::Chest { slots: 60, logistic: 0 };
+    ents.push(("vault".into(), vault));
+    ents.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut items = rows(&p.items);
+    let first = items.len();
+    for (i, name) in ["bench-mid", "crate", "kiln", "trough", "vault"].iter().enumerate() {
+        let at = ents.iter().position(|e| e.0 == *name).unwrap();
+        items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
+        ents[at].1.mined = vec![(ItemId((first + i) as u16), 1)];
+    }
+    p.items = Table::new(items).unwrap();
+    p.entities = Table::new(ents).unwrap();
+    p.index();
+    p
+}
+
+/// The snapshot the client game test plays in: two surfaces with working
+/// machines. Entity ids follow build order; the test looks things up by tile.
+#[test]
+fn game_test_fixture_is_current() {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/yard.tps");
+    if blessing() {
+        let mut w = World::new(Arc::new(yard_protos()), 7);
+        let mut seq = 0;
+        let mut act = |w: &mut World, kind| {
+            seq += 1;
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        };
+        act(&mut w, ActionKind::CreateSurface {});
+        act(&mut w, ActionKind::CreateSurface {});
+        for s in 0..2 {
+            for c in 0..36 {
+                let tiles = vec![TileId(1 - s); 1024];
+                act(&mut w, ActionKind::SetTiles { surface: SurfaceId(s), cx: c % 6 - 3, cy: c / 6 - 3, tiles });
+            }
+        }
+        // Rows of benches and kilns with crates before them, then deep chests.
+        let mut id = 0;
+        for s in 0..2u16 {
+            for i in 0..8 {
+                for (name, x, y) in [("bench-mid", i * 5 - 20, -8), ("crate", i * 5 - 19, -4), ("kiln", i * 5 - 20, 2), ("vault", i * 5 - 19, 6)] {
+                    let proto = w.protos().entity(name).unwrap();
+                    let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
+                    let pos = Pos::new(x * FX + pw * FX / 2, y * FX + ph * FX / 2);
+                    // The second surface is bog, which only overlays may stand on.
+                    if s == 1 { continue; }
+                    act(&mut w, ActionKind::Build { surface: SurfaceId(s), proto, pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0) });
+                    let mut fill = |w: &mut World, role, item: &str, count| {
+                        let stack = ItemStack { item: w.protos().item(item).unwrap(), quality: QualityId(0), count };
+                        act(w, ActionKind::PutStack { entity: EntityId(id), role, slot: tp_sim::action::ANY_SLOT, stack });
+                    };
+                    match name {
+                        "crate" => fill(&mut w, role::MAIN, "ratchet", 60),
+                        "vault" => (0..9).for_each(|_| fill(&mut w, role::MAIN, "plate-blank", 100)),
+                        "kiln" => {
+                            fill(&mut w, role::FUEL, "peat-brick", 20);
+                            fill(&mut w, role::INPUT, "murk-lump", 40);
+                        }
+                        _ if i < 6 => act(&mut w, recipe(id, ["press-ratchet", "string-beads"][i as usize % 2])),
+                        _ => {}
+                    }
+                    if name == "bench-mid" && i < 6 {
+                        let stack = ItemStack { item: w.protos().item("plate-blank").unwrap(), quality: QualityId(0), count: 100 };
+                        act(&mut w, ActionKind::PutStack { entity: EntityId(id), role: role::INPUT, slot: tp_sim::action::ANY_SLOT, stack });
+                    }
+                    id += 1;
+                }
+            }
+        }
+        (0..90).for_each(|_| w.tick());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, w.save()).unwrap();
+    }
+    let w = open_with(tp_world_load, file.to_str().unwrap())
+        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
+    assert_eq!(unsafe { tp_now(w.0) }, 90);
+    let d = w.entity(3).unwrap();
+    assert_eq!(d[22], CLASS_CHEST);
+}
+
 // --- demo world ---------------------------------------------------------------------
 
 #[test]
