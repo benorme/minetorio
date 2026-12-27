@@ -65,28 +65,44 @@ on an idle machine.
 and driving, multiplayer transport (the core is ready for it: deterministic,
 action-only, snapshots, checksums), natives for Windows and Linux.
 
-## In flight
+## Paused (second pause, 2026-12-27 evening)
 
-Each of these is a branch in its own checkout under `.claude/worktrees`, not
-yet merged. Merge order for anything touching `tp-sim` is one at a time: the
-branch merges `main`, re-runs the tests, re-blesses `tp-ffi` fixtures last.
+The owner is using the machine. Nothing is running. Do not start builds,
+tests, agents or game runs until the owner says to resume.
 
-- **Fluids and circuits import** (`import-3a-openings`): rebasing onto the
-  robots-and-rail import; also filling beacons, forces, recipe locks, ground
-  classes 8 (lava) and 9 (open space), and typed records for export format 3.
-  Until it merges, `tp-import` test `report_is_clean` fails on `main`.
-- **Machines against the game**: inserters, crafters, drills and labs compared
-  with recorded game ticks (`local/export/trace-m-*`). First priority is the
-  output-full rule: machines currently craft to a full stack.
-- **Combat wiring** and **space wiring** into `tp-sim`. Combat widens the class
-  field to six bits and takes ids 22 to 29 and tags 90 to 99; space takes ids
-  30 to 39 and tags 100 to 109.
-- **Mod drawing** (`mod-wave5b`): renderer onto frame sections; robots,
-  trains, signals, track, wires, pipes, lava, platform sky.
-- **Mod screens**: trains, stops, roboports, logistic requests, combinators,
-  fluids, beacons, research, power graph; Java bindings for tags 40 and up.
-- **Demo kit** in `local/demo/`: jar, steps, flythrough, stills.
-- **Verification script** (`scripts/verify.sh`).
+`main` is at the merge of the fluids-and-circuits import (`977241c`) plus this
+file. That merge was tested by its agent on its branch (all suites passing,
+real save importing from `huel-v3` with 318,440 entities live) but the
+coordinator's own run on `main` was interrupted by the pause: **re-run the
+checks on `main` first when resuming** (all Rust suites with `--no-fail-fast`,
+`tp-cli import local/export/huel-v3`, `check-world`, two `checksum` runs,
+`bench`).
+
+A playable demo of an earlier `main` is installed in the owner's Minecraft
+(`throughput-0.1.0.jar`); the kit is in `local/demo/`. It predates the fluids
+and circuits import and the drawing of trains and robots.
+
+Branches stopped mid-work, each in its own checkout under `.claude/worktrees`
+(all work committed; none pushed):
+
+| Work | Checkout | Branch | Head | State when stopped |
+|---|---|---|---|---|
+| Machines against the game | `agent-a78dcc195b126fe84` | `worktree-agent-a78dcc195b126fe84` | WIP commit | Mid-work; 16 trace recordings in `local/export/trace-m-*`; output-full rule is its first priority |
+| Combat wiring | `agent-a4fda211bb8e59fa9` | `worktree-agent-a4fda211bb8e59fa9` | `e26dae9` | About to run the full workspace and the real import |
+| Space wiring | `agent-a7d311d02559fa5a1` | `worktree-agent-a7d311d02559fa5a1` | `defa242` | Fixtures blessed; was checking an importer test failure |
+| Mod drawing | `mod-wave3` | `mod-wave5b` | `d5f3fb5` | Final four client runs were in progress |
+| Mod screens | `agent-a3fa4f2b8d3da0a65` | `worktree-agent-a3fa4f2b8d3da0a65` | WIP commit | Most scenes passed; three failures being looked at |
+| Verification script | `agent-a2327608c93c85dd2` | `worktree-agent-a2327608c93c85dd2` | `ad60573` | Script written; finishing its own checks |
+
+None of these has reported, so none is reviewed. When resuming, continue each
+agent if the session still has it, or brief a fresh one from this table and the
+branch. Anything touching `tp-sim` merges one at a time: merge `main` into the
+branch, re-run tests, re-bless `tp-ffi` fixtures last. Combat widens the class
+field to six bits (ids 22 to 29, tags 90 to 99); space takes ids 30 to 39 and
+tags 100 to 109 and makes the same widening, so reconcile the two.
+
+Limits agreed with the owner: ask how much of the machine is free before
+fanning out; stop at once when asked.
 
 ## Queue
 
