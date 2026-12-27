@@ -141,6 +141,46 @@ The mod's loader needs the kit's additions (rotated boxes, emissive pixels)
 before these models can be shown in game. The art under `art/models` and the
 mod's current assets are the rejected second pass and are to be replaced.
 
+## Decision: one tile is two blocks (owner, 2026-12-27)
+
+The owner decided that everything placed in Minecraft is double the size it
+was: **one simulation tile is two Minecraft blocks** on each horizontal axis,
+and machines are twice as tall. The simulation is unchanged (it works in
+tiles). Nothing below has been done yet; every agent working on the mod, the
+bridge's consumers or the art must build to it from now on.
+
+What it changes:
+- **Mod mapping.** Tile to block is a factor of two everywhere: chunk
+  generation (a 32-tile sim chunk is 64 blocks, four by four Minecraft
+  chunks), entity positions, frame records (belt items, arms, robots,
+  carriages), the part block's occupied volume (four times the footprint,
+  twice the height), wires, track, the view centre and radii. Put the factor
+  in one constant.
+- **Placement.** Machines snap to a two-block grid. Ghost outline, pick-block,
+  breaking and the single hover outline work on the whole doubled volume.
+- **Ground.** A tile covers two by two blocks, so terrain is generated at
+  block resolution from the tile type (variation within a tile), with
+  Minecraft's own water and real depth, per the owner's demo feedback.
+- **Art.** Models are authored at 32 pixels per tile so texel density stays at
+  Minecraft's 16 pixels per block. Item sprites, robots and rolling stock
+  scale with it.
+- **Feel.** A belt is two blocks wide; an assembler is six by six blocks and
+  about five tall. The same render distance shows a quarter of the factory
+  area. Walking covers tiles at half the rate it did.
+- **Not affected:** the simulation crates, the exporter and importer, the C
+  ABI's units (still tiles and 1/256 tile).
+
+## Art direction chosen: Heavy Plant (owner, 2026-12-27)
+
+The owner picked **Heavy Plant** from the six directions as the base, with
+this verdict on round one: "far too arcadey"; wants "much more realistic
+textures and shapes" and a version that is "more dieselpunk and darker". Round
+two (brief in `art/explore/VARIANTS.md`) explores variants of Heavy Plant at
+the doubled scale with different amounts of freedom (texture only, colour
+only, shape, full, and studies of inserters, the lab and the belt family),
+plus an expanded hero set. Outputs go to `local/art-directions/hp-*/`. The
+main build stays paused during this round.
+
 ## Queue
 
 1. Map export format 3 (combat and space) onto the two wirings once merged.
