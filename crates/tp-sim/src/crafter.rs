@@ -36,6 +36,9 @@ const WORKING: u8 = 4;
 /// Stopped in mid-craft because a bonus product does not fit. The job then
 /// counts from zero, not from its clock.
 const PAUSED: u8 = 16;
+/// A craft that takes a whole number of ticks is over in the last of them, and
+/// not in the one after; see `ends_early`.
+const EARLY: u8 = 32;
 
 state_struct! {
     /// Everything a craft cycle touches: one cache line per machine.
@@ -205,6 +208,34 @@ fn roll_quality(p: &Table<QualityProto>, rng: &mut Rng, from: QualityId, chance:
         }
         at = q.next;
     }
+}
+
+/// Whether a craft whose time is up exactly at the end of a tick is finished in
+/// that tick or the next. The game adds up seconds in floating point, and which
+/// it is hangs on how the sum comes out: a craft of 1/2 second at speed 5/4 is
+/// finished in its 25th tick, one of 21 seconds at speed 3 in its 420th. Measured
+/// on five pairs of time and speed, all as this predicts.
+fn ends_early(speed: f64, energy: f64) -> bool {
+    let step = speed / TICKS_PER_SECOND as f64;
+    if step <= 0.0 || energy / step > 100_000.0 {
+        return false;
+    }
+    let mut sum = 0.0;
+    let mut crafts = 0;
+    while crafts < 8 {
+        sum += step;
+        if (sum - energy).abs() < 1e-9 * energy {
+            return sum >= energy;
+        }
+        if sum >= energy {
+            sum -= energy;
+            crafts += 1;
+            if step >= energy {
+                return false;
+            }
+        }
+    }
+    false
 }
 
 impl World {
@@ -382,7 +413,18 @@ impl World {
         let power = self.protos.qualities[quality.idx()].power as f64 / BP as f64;
         let speed = c.speed * power * (mult(e.speed) as f64 / BP as f64);
         let usage = (c.usage as u128 * mult(e.consumption) as u128 / BP as u128) as u64;
-        let len = recipe.map_or(1, |r| job_len_up(r.energy * TICKS_PER_SECOND as f64 / speed));
+        let ticks = recipe.map_or(0.0, |r| r.energy * TICKS_PER_SECOND as f64 / speed);
+        // Rounded so that many crafts in a row stay on the right side.
+        let (down, up) = (job_len_up(ticks - 1.0 / CLOCK_ONE as f64), job_len_up(ticks));
+        let known = h.job.length() == if h.flags & EARLY != 0 { down } else { up };
+        let early = if known { h.flags & EARLY != 0 } else { recipe.is_some_and(|r| ends_early(speed, r.energy)) };
+        let whole = f2i(ticks + 0.5) as u64 * CLOCK_ONE;
+        let len = match early {
+            // Whole ticks are whole, whatever the division says.
+            _ if whole > 0 && whole.abs_diff(up) <= 1 => whole,
+            true => down,
+            false => up,
+        };
         let electric = c.source.kind == source::ELECTRIC;
         let (idle, working) = if electric { (c.source.drain, c.source.drain + usage) } else { (0, 0) };
         let heat = usage as u128 * len as u128 / CLOCK_ONE as u128 * BP as u128 / c.source.effectivity.max(1) as u128;
@@ -404,6 +446,7 @@ impl World {
         hot.overload = overload;
         hot.bonus = bonus;
         hot.quality_chance = chance;
+        hot.flags = if early { hot.flags | EARLY } else { hot.flags & !EARLY };
         let draw = self.crafter_draw(i);
         self.grid.set_draw(h.id, draw);
 
@@ -462,7 +505,7 @@ impl World {
         let clock = self.clocks.value(h.job.clock);
         // The tick it starts in counts already, and a craft is over once more
         // than its time has passed.
-        let from = (clock + 1).saturating_sub(self.clocks.step(h.job.clock));
+        let from = (clock + (h.flags & EARLY == 0) as u64).saturating_sub(self.clocks.step(h.job.clock));
         if h.state == Crafting as u8 {
             if !self.crafter_due(&h).done(clock) {
                 return;
@@ -852,9 +895,11 @@ impl World {
         h.cycles = cycles;
         let (Some(done), true) = (done, h.recipe.is_some()) else { return };
         let len = h.job.length();
-        let gone = (f2i(len as f64 * done).max(0) as u64).min(len);
+        let late = (h.flags & EARLY == 0) as u64;
+        // To the unit that keeps a craft in whole ticks on the right side.
+        let gone = (f2i(len as f64 * done + 1.0 - late as f64).max(0) as u64).min(len);
         h.bar -= f2i(h.bonus as f64 * done) as i32;
-        h.job.begin(self.clocks.value(h.job.clock) + 1);
+        h.job.begin(self.clocks.value(h.job.clock) + late);
         h.job.start = h.job.start.wrapping_sub(gone);
         h.job.end = h.job.end.wrapping_sub(gone);
         h.state = Crafting as u8;

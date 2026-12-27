@@ -19,6 +19,7 @@ impl World {
         let Some(inv) = self.inventory_of(id, r) else { return };
         let was = self.inv.slots(inv).to_vec();
         let named = was.iter().any(|s| s.count == 0 && s.item.is_some());
+        let filters: Vec<ItemId> = (0..was.len()).map(|k| self.inv.filter(inv, k as u16)).collect();
         let slots = self.inv.slots_mut(inv);
         if named {
             slots.iter_mut().for_each(|s| s.count = 0);
@@ -26,13 +27,22 @@ impl World {
             slots.fill(Slot::EMPTY);
         }
         for (k, st) in stacks.iter().enumerate() {
-            let at = slots.iter().position(|s| s.count == 0 && s.holds(st.item, st.quality));
+            let own = filters.iter().position(|f| *f == st.item);
+            let at = own.or_else(|| slots.iter().position(|s| s.count == 0 && s.holds(st.item, st.quality)));
             if let Some(s) = at.or(Some(k)).and_then(|i| slots.get_mut(i)) {
                 *s = Slot { count: st.count, item: st.item, quality: st.quality };
             }
         }
         if self.inv.slots(inv) != was {
             self.inv.wake_both(&mut self.ents, inv);
+        }
+    }
+
+    /// What no export shows of an arm: ticks since it last took something.
+    #[doc(hidden)]
+    pub fn trace_arm(&mut self, id: EntityId, since: u64) {
+        if let Some(i) = self.inserter_row(id) {
+            self.inserter_waited(i, since);
         }
     }
 }

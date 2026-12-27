@@ -334,8 +334,8 @@ impl Entities {
         }
     }
 
-    /// Wake a list, but arms only in the next tick: one that waits for room sees
-    /// a tick later that there is some.
+    /// Wake a list, but arms only in the next tick. Measured: one that waits for
+    /// an inventory to change acts a tick after the change, whoever made it.
     pub fn wake_list_next(&mut self, list: &mut WaitList) {
         if list.0 != NONE {
             self.wake_all(std::mem::replace(list, WaitList::EMPTY), true);

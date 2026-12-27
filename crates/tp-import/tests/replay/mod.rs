@@ -90,7 +90,11 @@ impl Trace {
         let full = root.join("huel-v2");
         let mut m = json_of(full.join("manifest.json"));
         let surface = m["surfaces"].as_array().unwrap().iter().find(|s| s["name"] == manifest["surface"]).unwrap().clone();
-        m["surfaces"] = json!([surface]);
+        // Its networks had power to spare. The box holds no source, so say that
+        // nothing generates, and the importer lets machines run without.
+        let mut bare = surface.clone();
+        bare["by_type"] = json!({});
+        m["surfaces"] = json!([bare]);
         let dir = std::env::temp_dir().join(format!("tp-replay-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let folder = dir.join("surfaces").join(text(&surface, "folder"));
@@ -123,7 +127,24 @@ impl Trace {
         std::fs::write(folder.join("resources.jsonl"), ore).unwrap();
         let bundle = Bundle::open(&dir).unwrap();
 
-        // Which entities have all their neighbours in the recording.
+        // Which entities have all their neighbours in the recording. An arm that
+        // is idle for good may not name what stands at its ends.
+        let end = |a: &Value, k: &str| -> Value {
+            if !a[k].is_null() {
+                return a[k].clone();
+            }
+            let at = xy(&a[&k.replace("target", "position")]);
+            let over = |v: &&Value| {
+                let b: Vec<i64> = v["box"].as_array().map_or(vec![0; 4], |b| b.iter().map(int).collect());
+                text(v, "type") != "inserter" && (b[0] - 60..b[2] + 60).contains(&at.0) && (b[1] - 60..b[3] + 60).contains(&at.1)
+            };
+            let inside = (bx[0] * 256..bx[2] * 256).contains(&at.0) && (bx[1] * 256..bx[3] * 256).contains(&at.1);
+            match first.values().find(over) {
+                Some(v) => v["id"].clone(),
+                None if inside => Value::Null,
+                None => json!("outside"),
+            }
+        };
         let known = |v: &Value| match v.as_u64().and_then(|u| first.get(&u)) {
             // What comes along a belt has to be seen coming.
             Some(b) if is_belt(b) => {
@@ -138,7 +159,7 @@ impl Trace {
             // Arms reach two tiles from where they stand.
             let inside = b[0] >= bx[0] * 256 + 512 && b[1] >= bx[1] * 256 + 512 && b[2] + 512 <= bx[2] * 256 && b[3] + 512 <= bx[3] * 256;
             let ok = match text(v, "type") {
-                "inserter" => known(&v["pickup_target"]) && known(&v["drop_target"]) && v["control_behavior"].is_null(),
+                "inserter" => known(&end(v, "pickup_target")) && known(&end(v, "drop_target")) && v["control_behavior"].is_null(),
                 // One whose belt or chest is unknown cannot deliver.
                 "mining-drill" => known(&v["drop_target"]),
                 "container" => inside,
@@ -157,14 +178,16 @@ impl Trace {
             let before = closed.len();
             for (id, a) in first.iter().filter(|(_, v)| text(v, "type") == "inserter") {
                 for k in ["pickup_target", "drop_target"] {
-                    let Some((unit, v)) = a[k].as_u64().and_then(|u| Some((u, first.get(&u)?))) else { continue };
+                    let Some((unit, v)) = end(a, k).as_u64().and_then(|u| Some((u, first.get(&u)?))) else { continue };
                     if is_belt(v) {
                         continue;
                     }
-                    if !closed.contains(id) {
+                    // One with bare ground at its other end does nothing.
+                    let idle = end(a, "pickup_target").is_null() || end(a, "drop_target").is_null();
+                    if !closed.contains(id) && !idle {
                         closed.remove(&unit);
                     }
-                    if !closed.contains(&unit) && text(v, "type") != "logistic-container" || fluid(v) {
+                    if !closed.contains(&unit) && !text(v, "type").contains("container") && text(v, "type") != "lab" || fluid(v) {
                         closed.remove(id);
                     }
                 }
@@ -286,6 +309,13 @@ impl<'t> Follow<'t> {
             }
         }
         net.commit();
+        // How long a partly filled hand has been waiting is not in a frame, but
+        // the frames before tell.
+        for (unit, v) in first.iter().filter(|(_, v)| text(v, "type") == "inserter" && held(v) > 0) {
+            let same = |k: &usize| t.frames[*k].get(unit).is_some_and(|w| held(w) == held(v));
+            let since = (0..at).rev().take_while(same).count();
+            f.i.world.trace_arm(units[unit], since as u64);
+        }
         f
     }
 
@@ -402,7 +432,10 @@ impl<'t> Follow<'t> {
             let (a, b) = (offset(was), offset(v));
             format!("t{t} {} {} was {} at {a:?}, want {} at {b:?}, got {got}", v["id"], text(v, "status"), held(was), held(v))
         };
-        out.entry(format!("{route}: hand")).or_default().add(t, hand, || note(format!("{} {:?}", pose.held.count, pose.state)));
+        out.entry(format!("{route}: hand")).or_default().add(t, hand, || {
+            let what = if pose.held.is_empty() { "" } else { self.t.bundle.names.items.name(pose.held.item.0) };
+            note(format!("{} {what} {:?}", pose.held.count, pose.state))
+        });
 
         // The game reports the hand where it is drawn, raised while it swings.
         let turn = pose.rotation as f64 / 65536.0 * std::f64::consts::TAU;
@@ -464,10 +497,13 @@ fn clear(net: &mut BeltNet, l: LineId) {
     }
 }
 
+/// Frames that only serve to tell what went before.
+const WARM: usize = 40;
+
 /// Never put back to the recording: how long it stays with it.
 pub fn free(t: &Trace) -> Report {
-    let (mut f, mut r) = (Follow::new(t, 0), Report::new());
-    for k in 0..t.frames.len() - 1 {
+    let (mut f, mut r) = (Follow::new(t, WARM), Report::new());
+    for k in WARM..t.frames.len() - 1 {
         f.step(k);
         f.compare(k + 1, &mut r);
     }
@@ -477,7 +513,7 @@ pub fn free(t: &Trace) -> Report {
 /// A new world from every `every`-th frame, run for one tick.
 pub fn stepwise(t: &Trace, every: usize) -> Report {
     let mut r = Report::new();
-    for k in (0..t.frames.len() - 1).step_by(every) {
+    for k in (WARM..t.frames.len() - 1).step_by(every) {
         let mut f = Follow::new(t, k);
         f.step(k);
         f.compare(k + 1, &mut r);

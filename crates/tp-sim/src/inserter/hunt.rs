@@ -238,10 +238,11 @@ impl World {
             }
             None => aim(c.pickup),
         };
-        // The slack is for the rounding of the steps before.
+        // Exactly two steps to turn is near enough and exactly two to reach is
+        // not; both were seen. The slack is for the rounding of earlier steps.
         let near = |left: i64, one: i64, slack: i64| left <= (one as i128 * step as i128 * tune::ARRIVE as i128 >> 16) as i64 + slack;
         let there = near(way(from.0, to.0, true).abs(), c.turn_step as i64, 1 << 12)
-            && near((from.1 - to.1).abs() as i64, c.reach_step as i64, 1 << 6);
+            && near((from.1 - to.1).abs() as i64, c.reach_step as i64, -4);
         (u.angle, u.reach) = if there { to } else { moved(from, to, true, step, &c) };
         match target {
             Some((_, seg, index, _, payload)) if there => {
