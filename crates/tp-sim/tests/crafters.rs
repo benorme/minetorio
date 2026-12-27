@@ -211,15 +211,22 @@ fn chance_and_quality_products_match_their_odds() {
 
 #[test]
 fn draw_is_reported_only_when_it_changes() {
-    let mut d = machine("bench-slow", "press-ratchet");
-    assert_eq!(view(&d, E0).draw, 40);
+    let mut d = Driver::powered(t::protos());
+    d.build("bench-slow", 0, 0);
+    d.build("mast", 4, 0);
+    d.build("dynamo", 0, 3);
+    d.run(1);
+    d.recipe(E0, "press-ratchet");
+    d.run(1);
+    let mast = EntityId(1);
+    assert_eq!((view(&d, E0).draw, t::demand(&d.world, mast)), (40, 40));
     d.put(E0, role::INPUT, "plate-blank", 4);
     d.run(1);
-    assert_eq!((view(&d, E0).draw, t::pending_draw(&d.world)), (1040, 1000));
+    assert_eq!((view(&d, E0).draw, t::demand(&d.world, mast)), (1040, 1040));
     d.run(60); // finish and restart in one tick: no change
-    assert_eq!((view(&d, E0).cycles, t::pending_draw(&d.world)), (1, 0));
+    assert_eq!((view(&d, E0).cycles, t::demand(&d.world, mast)), (1, 1040));
     d.run(60);
-    assert_eq!(t::pending_draw(&d.world), -1000);
+    assert_eq!(t::demand(&d.world, mast), 40);
     t::set_beacon_effects(&mut d.world, E0, Effects { speed: 10_000, ..Default::default() });
     assert_eq!(view(&d, E0).craft_len, 30 * CLOCK_ONE);
 }

@@ -1,65 +1,54 @@
-"""Assemblers: an enclosed press. A gear train on the roof drives the ram, and
-a second set turns behind the front window. One, two or three gears by tier."""
+"""Assemblers: an enclosed press on a poured pad. The ram works in an I-beam
+frame on the roof, cooled by one, two or three shrouded fans by tier; higher
+tiers add exhausts and a transformer."""
 from tp_art import paint as P
-from tp_art.kit import STEEL, SLATE, BRASS, DECK, band, slot, flange, lamp
+from tp_art.kit import DARK, DECK, FIT, HULL, SLATE, STEEL, band, beam, dial, door, flange, lamp, loom, painted, slot, stack
 from tp_art.model import Model, anim
 
-TRAINS = {      # roof gears: (x, z, radius, turn direction)
-    1: [(24, 24, 13, 1)],
-    2: [(18, 27, 12, 1), (36, 17, 9, -1)],
-    3: [(17, 31, 11, 1), (34, 34, 7, -1), (31, 15, 11, -1)],
-}
+FANS = {1: [(13, 34, 7)], 2: [(13, 34, 7), (35, 34, 7)], 3: [(13, 35, 7), (35, 35, 7), (35, 13, 7)]}
+SKIN = {1: "iron", 2: "olive", 3: "sage"}
 
 
 def assembler(tier):
     m = Model("assembling-machine-%d" % tier, (3, 3), "fluid_ports")
     b = m.part("body")
-    b.box((1, 0, 1), (47, 5, 47), SLATE + P.rivets(), up=DECK)
-    b.box((3, 5, 3), (45, 8, 45), STEEL)
+    skin = painted(SKIN[tier])
+    b.box((0, 0, 0), (48, 2, 48), P.ashlar(), up=P.ashlar())
+    b.box((2, 2, 2), (46, 8, 46), STEEL)
     slot(b, 3, 3, 45, 45)
-    wall = STEEL + P.rivets()
-    b.box((3, 16, 3), (45, 30, 45), wall, up=DECK,
-          south=wall + P.panel(None, 5, 30, 8, "rubber", 0),
-          east=wall + P.vent(6, 7, 10, 5) + P.vent(-7, 7, 10, 5),
-          west=wall + P.vent(6, 7, 10, 5) + P.vent(-7, 7, 10, 5),
-          north=wall + P.vent(None, 7, 14, 5))
+    b.box((3, 16, 3), (45, 30, 45), skin, up=DECK,
+          south=skin + door(4, 3, 10, 11) + P.vent(None, 5, 12, 7) + dial(-4, 4) + dial(-4, 9),
+          east=skin + P.vent(5, 5, 14, 7) + door(-5, 3, 9, 11), west=skin + door(5, 3, 9, 11) + P.vent(-5, 5, 14, 7),
+          north=skin + P.vent(None, 5, 20, 7))
     band(b, 3, 3, 45, 45, 17, tier)
-    b.box((3, 30, 3), (45, 32, 5), STEEL)               # roof coaming
-    b.box((3, 30, 43), (45, 32, 45), STEEL)
-    b.box((3, 30, 5), (5, 32, 43), STEEL)
-    b.box((43, 30, 5), (45, 32, 43), STEEL)
-    for x, z in ((3, 3), (39, 3), (3, 39), (39, 39)):   # corner caps, tier enamel on top
-        b.box((x, 32, z), (x + 6, 34, z + 6), P.plate("steel", seam=0), up=P.plate("t%d" % tier, seam=0))
-
+    for x in (1, 44):                                   # corner posts, outside the shell
+        for z in (1, 44):
+            beam(b, (x, 2, z), (x + 3, 32, z + 3))
     ports = m.part("ports", shapes=[1])
     flange(ports, "north", 24, 0)
     flange(ports, "south", 24, 48)
-
-    for i, (x, z, r, way) in enumerate(TRAINS[tier]):   # roof gears
-        g = m.gear("gear%d" % i, x, 31, z, r, 3, "brass" if i != 1 else "copper", way=-way, speed=1170 // r)
-        g.box((x - 2, 34, z - 2), (x + 2, 36, z + 2), P.plate("slate", seam=0))
-    for i, x in enumerate((15, 33) if tier == 1 else (13, 24, 35)):     # window gears
-        way = -1 if i % 2 else 1
-        m.gear("window%d" % i, x, 24, 45, 6, 1, "brass" if i % 2 else "copper", axis="z", way=way, speed=150)
-
-    x, z = {1: (24, 24), 2: (36, 34), 3: (12, 13)}[tier]    # the ram
-    f = m.part("press")
+    # press frame, back half of the roof
+    f = b
+    x0, x1 = (8, 40) if tier < 3 else (4, 24)
+    c = (x0 + x1) // 2
+    for x in (x0, x1 - 4):
+        beam(f, (x, 30, 10), (x + 4, 43, 18))
+    f.box((x0 - 1, 43, 9), (x1 + 1, 48, 19), STEEL + P.rivets(), up=STEEL + P.panel(None, None, 10, 6, "gun", 1))
+    f.box((x0, 44, 8), (x1, 47, 9), P.enamel(tier))
+    f.box((c - 7, 30, 8), (c + 7, 33, 20), DARK)
+    r = m.part("ram", anim=anim("slide", (0, 0, 0), (0, -1, 0), "work", scale=4, rate=1.5, wave="tri"))
+    r.box((c - 3, 38, 11), (c + 3, 43, 17), P.solid("worn", 2)), r.box((c - 5, 37, 10), (c + 5, 39, 18), P.plate("gun", seam=0))
+    for i, (x, z, s) in enumerate(FANS[tier]):
+        m.rotor("fan%d" % i, x, 31, z, s, 3, way=1 if i % 2 else -1, speed=420)
     if tier == 1:
-        for px in (7, 37):
-            f.box((px, 30, 21), (px + 4, 46, 27), STEEL)
-        f.box((5, 46, 20), (43, 50, 28), STEEL + P.rivets(), up=P.plate("steel") + P.ring(None, None, 6, "brass", ("coal", 0)))
-        lo, hi = (21, 36, 21), (27, 46, 27)
-    else:
-        f.box((x - 6, 30, z - 6), (x + 6, 33, z + 6), SLATE)
-        for px in (x - 6, x + 4):
-            f.box((px, 33, z - 2), (px + 2, 45, z + 2), STEEL)
-        f.box((x - 7, 45, z - 4), (x + 7, 49, z + 4), P.plate("steel", seam=0) + P.rivets(), up=P.plate("steel", seam=0) + P.ring(None, None, 6, "brass", ("coal", 0)))
-        lo, hi = (x - 3, 37, z - 3), (x + 3, 45, z + 3)
-    r = m.part("ram", anim=anim("slide", (0, 0, 0), (0, -1, 0), "work", scale=3 if tier > 1 else 2, rate=1.5, wave="tri"))
-    r.box(lo, hi, P.barrel("steel", 3), down=BRASS)
+        b.box((26, 30, 27), (43, 37, 42), DARK + P.vent(None, 2, 11, 4), up=SLATE)       # drive motor
+        loom(b, [(26, 32, 31), (22, 32, 31)])
+    if tier > 1:
+        stack(b, 40, 22, 4, 30, 46)
     if tier == 3:
-        f.box((38, 30, 38), (42, 38, 42), P.coil(), up=BRASS)
-        lamp(f, 39, 38, 39)
+        stack(b, 34, 22, 4, 30, 42)
+        b.box((22, 30, 24), (27, 36, 44), P.fins("gun", True), up=DARK)
+    lamp(b, 23, 30, 43) if tier < 3 else lamp(b, 42, 30, 27)
     return m
 
 

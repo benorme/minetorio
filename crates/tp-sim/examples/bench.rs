@@ -1,13 +1,17 @@
-//! 200,000 crafters: 60 % crafting, 30 % with full output, 10 % starved. A
-//! scripted feeder stands in for inserters and is not part of the timing.
+//! A large factory running steadily: 150,000 belt tiles with about a million
+//! items, 25,000 arms, 10,000 crafters, 2,000 drills, 20 grids of which 5 brown out.
 //!
 //! `cargo run --release -p tp-sim --example bench`
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::Arc;
 use std::time::Instant;
 use tp_base::*;
-use tp_sim::testing::{self as t, Driver};
+use tp_sim::action::role;
+use tp_sim::entity::EntityInfo;
+use tp_sim::testing as t;
+use tp_sim::timing::STAGES;
 use tp_sim::*;
 
 struct Counting;
@@ -29,90 +33,215 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 
-const N: u32 = 200_000;
-/// The feeder visits each running machine once per this many ticks.
-const ROUND: u32 = 200;
+const S: SurfaceId = SurfaceId(0);
+const GRIDS: i32 = 20;
+/// Rows per grid, and tiles per belt of a row.
+const ROWS: i32 = 25;
+const LEN: i32 = 146;
 
-fn main() {
-    let mut d = Driver::new(t::protos());
-    // Kinds are mixed so that running machines are scattered in memory.
-    let mut rng = Rng::new(1);
-    let roles: Vec<u32> = (0..N).map(|_| rng.below(10)).collect();
-    for i in 0..N {
-        let kind = ["bench-slow", "bench-mid", "bench-quick"][i as usize % 3];
-        d.build(kind, i as i32 % 500 * 3, i as i32 / 500 * 3);
+struct Site {
+    b: WorldBuilder,
+    protos: Arc<Prototypes>,
+    rng: Rng,
+}
+impl Site {
+    fn put(&mut self, name: &str, x: i32, y: i32, dir: Dir) -> EntityId {
+        let proto = self.protos.entity(name).unwrap();
+        let (w, h) = self.protos.entities[proto.idx()].size(dir);
+        let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+        let info = EntityInfo { pos, proto, surface: S, dir, quality: QualityId(0), force: ForceId(0) };
+        self.b.entity(info).unwrap_or_else(|e| panic!("{name} at {x},{y}: {e:?}"))
     }
-    d.run(1);
-    (0..N).for_each(|i| d.recipe(EntityId(i), "press-ratchet"));
-    d.run(1);
-    d.events();
-    let plates = d.stack("plate-blank", 100);
-    let full: Vec<EntityId> = (0..N).filter(|&i| (6..9).contains(&roles[i as usize])).map(EntityId).collect();
-    let mut running: Vec<EntityId> = (0..N).filter(|&i| roles[i as usize] < 6).map(EntityId).collect();
-    for i in (1..running.len()).rev() {
-        running.swap(i, rng.below(i as u32 + 1) as usize);
+    fn stack(&self, item: &str, count: u32) -> ItemStack {
+        ItemStack { item: self.protos.item(item).unwrap(), quality: QualityId(0), count }
     }
+}
 
-    let feed = |w: &mut World, tick: u64| {
-        let k = (tick % ROUND as u64) as usize;
-        for &e in running.iter().skip(k).step_by(ROUND as usize) {
-            t::take(w, e, 100);
-            t::put(w, e, plates);
-        }
-    };
-    for tick in 0..6400 {
-        if tick % 3200 == 0 {
-            for &e in &full {
-                t::put(&mut d.world, e, plates);
+/// A row, top to bottom: supply loop (two belts), arms, crafters, arms, output
+/// loop. Loops keep a million items moving for as long as the bench runs.
+fn row(s: &mut Site, y: i32, kinds: &mut [u32; 5], last: &mut Option<EntityId>) {
+    let plate = s.stack("plate-blank", 1);
+    let ring = |s: &mut Site, y: i32, full: bool, item: ItemStack| {
+        for x in 0..LEN {
+            let a = s.put("slatway", x, y, if x == LEN - 1 { Dir::S } else { Dir::E });
+            let b = s.put("slatway", x, y + 1, if x == 0 { Dir::N } else { Dir::W });
+            if full {
+                for (e, end) in [(a, x == LEN - 1), (b, x == 0)] {
+                    // Seven of eight places taken: dense, but always moving.
+                    let n = if end { 1 } else if x % 2 == 0 { 4 } else { 3 };
+                    for k in 0..2 {
+                        (0..n).for_each(|i| s.b.line_item(e, k, i * 64, item));
+                    }
+                }
             }
         }
-        feed(&mut d.world, tick);
-        d.world.tick();
-    }
-    let mut states = [0u32; 5];
-    (0..N).for_each(|i| states[d.world.crafter_view(EntityId(i)).unwrap().state as usize] += 1);
-    println!("states: waiting {} crafting {} output-full {}", states[1], states[2], states[3]);
-
-    let measure = |d: &mut Driver, ticks: u64| {
-        let (mut ns, mut worst, mut allocs) = (0u64, 0u64, 0);
-        for tick in 0..ticks {
-            feed(&mut d.world, tick);
-            let (a, s) = (ALLOCS.load(Relaxed), Instant::now());
-            d.world.tick();
-            let e = s.elapsed().as_nanos() as u64;
-            allocs += ALLOCS.load(Relaxed) - a;
-            ns += e;
-            worst = worst.max(e);
-        }
-        (ns / ticks, worst, allocs)
+        2 * LEN as u32
     };
-    for round in 0..3 {
-        d.world.set_timing(false);
-        let (mean, worst, allocs) = measure(&mut d, 2000);
-        let s = d.world.stage_times();
-        let (fired, woken) = (s.events_fired / s.ticks, s.woken / s.ticks);
-        println!(
-            "run {round}: {mean} ns/tick (worst {worst}), {fired} finishes and {woken} wakes per tick, {} ns per finish, {allocs} allocations",
-            mean / fired.max(1)
-        );
+    kinds[0] += ring(s, y, true, plate);
+    // Crafters take a plate off the loop and put one back, so the load is the
+    // same for as long as this runs.
+    for k in 0..10 {
+        let x = k * 14;
+        for (dx, kind) in [(0, "bench-mid"), (4, "bench-slow")] {
+            let e = s.put(kind, x + dx, y + 3, Dir::N);
+            let r = s.protos.recipe("polish").unwrap();
+            s.b.recipe(e, r, QualityId(0));
+            // Out of step, or all the work would fall on the same few ticks.
+            let done = Some(s.rng.below(1000) as f64 / 1000.0);
+            s.b.craft(e, build::CraftProgress { done, ..Default::default() });
+            kinds[2] += 1;
+            s.put("claw", x + dx, y + 2, Dir::N);
+            s.put("claw", x + dx + 1, y + 2, Dir::S);
+            kinds[1] += 2;
+        }
+        // One arm from bin to bin, with enough for the whole run.
+        let from = s.put("bin", x + 1, y + 7, Dir::N);
+        let arm = s.put("claw", x + 2, y + 7, Dir::W);
+        let hand = Pos::new(s.rng.below(256) as i32 - 128, -200);
+        s.b.arm(arm, build::ArmSetup { hand: Some(hand), ..Default::default() });
+        s.put("bin", x + 3, y + 7, Dir::N);
+        kinds[1] += 1;
+        let ratchets = s.stack("ratchet", 50);
+        (0..40).for_each(|i| assert!(s.b.slot(from, role::MAIN, i, ratchets)));
+        let m = s.put("mast-wide", x + 8, y + 4, Dir::N);
+        if let Some(l) = *last {
+            s.b.wire(l, m);
+        }
+        *last = Some(m);
     }
-    d.world.set_timing(true);
-    measure(&mut d, 2000);
-    let s = d.world.stage_times();
-    println!("ns per tick by stage [actions power deadlines belts wake fluids circuits trains robots]:");
-    println!("  {:?}", s.ns.map(|n| n / s.ticks));
+    // Drills feed an open belt that ends in bins by way of arms.
+    for x in 0..8 {
+        s.put("slatway", x, y + 12, Dir::E);
+        kinds[0] += 1;
+    }
+    for k in 0..4 {
+        let e = s.put("auger", 9 + k * 3, y + 9, Dir::N);
+        let done = (1 + s.rng.below(999)) as f64 / 1000.0;
+        s.b.drill(e, done, 0);
+        s.put("bin", 10 + k * 3, y + 8, Dir::N);
+        kinds[3] += 1;
+    }
+    let ore = s.protos.resource("murk-seam").unwrap();
+    for x in 8..23 {
+        (8..13).for_each(|dy| s.b.ore(S, x, y + dy, ore, 1_000_000));
+    }
+    let m = s.put("mast-wide", 24, y + 9, Dir::N);
+    s.b.wire(last.unwrap(), m);
+    *last = Some(m);
+}
 
-    println!("bytes per crafter:");
-    let mut total = 0;
-    for (what, bytes) in d.world.heap_report() {
-        println!("  {what:12} {:6.1}", bytes as f64 / N as f64);
-        total += bytes;
+/// The test prototypes with numbers for a big layout.
+fn protos() -> Prototypes {
+    let mut p = t::protos();
+    let rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
+    let mut rows = rows;
+    let mast = rows.iter().find(|r| r.0 == "mast").unwrap().1.clone();
+    let data = proto::EntityData::Pole { wire_reach: 40 * FX, supply: 8 * FX };
+    rows.push(("mast-wide".into(), proto::EntityProto { data, ..mast }));
+    p.entities = proto::Table::new(rows).unwrap();
+    let mut rows: Vec<_> = p.recipes.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
+    let mut polish = rows.iter().find(|r| r.0 == "press-ratchet").unwrap().1.clone();
+    polish.ingredients[0].count = 1;
+    polish.products[0].item = polish.ingredients[0].item;
+    polish.energy = 1.0;
+    rows.push(("polish".into(), polish));
+    p.recipes = proto::Table::new(rows).unwrap();
+    p.index();
+    p
+}
+
+fn main() {
+    let protos = Arc::new(protos());
+    let start = Instant::now();
+    let mut b = WorldBuilder::new(protos.clone(), 1);
+    b.surface("bench", Pos::new(0, 0), Day::default());
+    let mut s = Site { b, protos, rng: Rng::new(5) };
+    let mut kinds = [0u32; 5];
+    let mut dynamos = vec![];
+    for g in 0..GRIDS {
+        let mut last = None;
+        for r in 0..ROWS {
+            row(&mut s, (g * (ROWS + 2) + r) * 14, &mut kinds, &mut last);
+        }
+        // Power for the grid; its output is set once the demand is known.
+        let y = (g * (ROWS + 2) + ROWS) * 14;
+        let m = s.put("mast-wide", 5, y, Dir::N);
+        s.b.wire(last.unwrap(), m);
+        dynamos.push(s.put("dynamo", 0, y + 1, Dir::N));
+        kinds[4] += 1;
     }
-    println!("  {:12} {:6.1}", "total", total as f64 / N as f64);
-    let s = Instant::now();
-    let sum = d.world.checksum();
-    println!("checksum {sum:016x} in {} us", s.elapsed().as_micros());
-    let s = Instant::now();
-    let bytes = d.world.save();
-    println!("save: {} bytes in {} us", bytes.len(), s.elapsed().as_micros());
+    assert_eq!(s.b.ignored, 0);
+    let mut w = s.b.finish();
+    println!("built in {} ms", start.elapsed().as_millis());
+    let net = w.belt_net(S).unwrap().stats();
+    println!(
+        "{} belt tiles, {} items, {} arms, {} crafters, {} drills, {} grids",
+        kinds[0], net.items, kinds[1], kinds[2], kinds[3], kinds[4]
+    );
+    let grids = w.grid().power().networks().filter(|n| w.grid().power().poles(*n).next().is_some()).count();
+    assert_eq!(grids, GRIDS as usize);
+
+    dynamos.iter().for_each(|d| t::set_generator_output(&mut w, *d, 1 << 43));
+    for _ in 0..3000 {
+        w.tick();
+    }
+    for d in dynamos.iter().skip(3).step_by(4) {
+        // Every fourth grid gets a tenth less than it asks for.
+        let n = w.networks_of(*d)[0];
+        let need: u64 = w.grid().power().demand(n).iter().sum();
+        t::set_generator_output(&mut w, *d, need / 10 * 9);
+    }
+    for _ in 0..1000 {
+        w.tick();
+    }
+    let mut best = [u64::MAX; STAGES + 1];
+    let mut all: Vec<[u64; STAGES + 1]> = vec![];
+    let allocs = ALLOCS.load(Relaxed);
+    w.set_timing(true);
+    let n = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(2000);
+    let (mut events, mut woken) = (0, 0);
+    for _ in 0..n {
+        let before = w.stage_times().clone();
+        let t0 = Instant::now();
+        w.tick();
+        let total = t0.elapsed().as_nanos() as u64;
+        let now = w.stage_times();
+        let mut row = [0; STAGES + 1];
+        for i in 0..STAGES {
+            row[i] = now.ns[i] - before.ns[i];
+        }
+        row[STAGES] = total;
+        events += now.events_fired + now.popped - before.events_fired - before.popped;
+        woken += now.woken - before.woken;
+        for i in 0..=STAGES {
+            best[i] = best[i].min(row[i]);
+        }
+        all.push(row);
+    }
+    let allocs = ALLOCS.load(Relaxed) - allocs;
+    println!("{:10} {:>8} {:>8} {:>8} {:>8}  ms per tick over {n} ticks", "stage", "best", "median", "mean", "worst");
+    let names = ["actions", "power", "deadlines", "belts", "wake", "fluids", "circuits", "trains", "robots", "total"];
+    for (i, name) in names.iter().enumerate() {
+        let mut v: Vec<u64> = all.iter().map(|r| r[i]).collect();
+        v.sort_unstable();
+        let ms = |ns: u64| ns as f64 / 1e6;
+        let mean = v.iter().sum::<u64>() / v.len() as u64;
+        println!("{name:10} {:8.3} {:8.3} {:8.3} {:8.3}", ms(best[i]), ms(v[v.len() / 2]), ms(mean), ms(v[v.len() - 1]));
+    }
+    println!("{} timer events and {} wakes per tick, {} allocations in all", events / n, woken / n, allocs);
+    for (what, bytes) in w.heap_report() {
+        println!("{what:12} {:8.1} MB", bytes as f64 / 1e6);
+        if what == "inserters" {
+            println!("  {:.0} bytes per arm in its own rows", bytes as f64 / kinds[1] as f64);
+        }
+    }
+    let busy = |id| w.crafter_view(id).is_some_and(|v| v.state == CrafterState::Crafting);
+    let working = w.entities().iter().filter(|(id, _)| busy(*id)).count();
+    println!("{working} crafters at work, {} polished, {} awake lane segments", w.stats().made(w.protos().item("plate-blank").unwrap()), w.belt_net(S).unwrap().stats().awake);
+    let t0 = Instant::now();
+    let sum = w.checksum();
+    println!("checksum {sum:016x} in {} ms", t0.elapsed().as_millis());
+    let t0 = Instant::now();
+    let bytes = w.save();
+    println!("save {} MB in {} ms", bytes.len() / 1_000_000, t0.elapsed().as_millis());
 }

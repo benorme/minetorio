@@ -7,6 +7,7 @@ import json
 from . import paint as P
 from .paint import Face, Paint
 from .palette import rgba
+from .weather import weather
 
 DIRS = {  # normal, u axis, u sign, v axis, v sign: the face seen from outside
     "north": ((0, 0, -1), 0, -1, 1, -1),
@@ -23,7 +24,7 @@ class Box:
     def __init__(self, lo, hi, faces, solid, glow):
         self.lo, self.hi, self.solid, self.glow = tuple(lo), tuple(hi), solid, glow
         self.paint = faces          # dir -> Paint or None
-        self.face, self.uv = {}, {}
+        self.face, self.uv, self.clean = {}, {}, {}
 
     def dims(self, d):
         _, ua, _, va, _ = DIRS[d]
@@ -38,6 +39,32 @@ class Box:
         a = [k for k in range(3) if n[k]][0]
         p[a] = self.hi[a] - 1 if n[a] > 0 else self.lo[a]
         return p
+
+
+class Voxels:
+    """Occupancy grid for a set of boxes; `(x, y, z) in v`."""
+
+    def __init__(self, boxes):
+        if not boxes:
+            self.lo, self.n, self.g = (0, 0, 0), (0, 0, 0), b""
+            return
+        self.lo = [min(b.lo[k] for b in boxes) for k in range(3)]
+        self.n = [max(b.hi[k] for b in boxes) - self.lo[k] for k in range(3)]
+        nx, ny, _ = self.n
+        self.g = bytearray(self.n[0] * self.n[1] * self.n[2])
+        for b in boxes:
+            x0, y0, z0 = (b.lo[k] - self.lo[k] for k in range(3))
+            x1, y1, z1 = (b.hi[k] - self.lo[k] for k in range(3))
+            run = b"\1" * (x1 - x0)
+            for z in range(z0, z1):
+                for y in range(y0, y1):
+                    o = (z * ny + y) * nx
+                    self.g[o + x0:o + x1] = run
+
+    def __contains__(self, p):
+        x, y, z = p[0] - self.lo[0], p[1] - self.lo[1], p[2] - self.lo[2]
+        nx, ny, nz = self.n
+        return 0 <= x < nx and 0 <= y < ny and 0 <= z < nz and self.g[(z * ny + y) * nx + x] == 1
 
 
 class Part:
@@ -95,16 +122,32 @@ class Part:
                     over[d] = _share(cap or paint, lo, hi, l, h, d)
                 self.box(l, h, side or paint, **{**over, **kw})
 
-    def teeth(self, c, r, q, w, th, m, axis):
-        """Four teeth, one per side, from radius q-1 out to r."""
+    def cyl(self, c, r, length, paint, axis="y", cap=None, side=None, **kw):
+        """A round bar from point `c`, running `length` px along `axis`."""
         a = "xyz".index(axis)
-        o = [k for k in range(3) if k != a]
-        for u, v in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            l, h = [0] * 3, [0] * 3
-            l[a], h[a] = c[a], c[a] + th
-            for k, s in ((o[0], u), (o[1], v)):
-                l[k], h[k] = (c[k] - w, c[k] + w) if s == 0 else (c[k] + q, c[k] + r) if s > 0 else (c[k] - r, c[k] - q)
-            self.box(l, h, P.plate(m, seam=0))
+        lo = [c[k] if k == a else c[k] - r for k in range(3)]
+        hi = [c[k] + length if k == a else c[k] + r for k in range(3)]
+        self.round(lo, hi, circle(r), paint, axis=axis, cap=cap, side=side, **kw)
+
+
+def _minus(a, b):
+    """Rectangle a without rectangle b, as up to four rectangles."""
+    x0, y0, x1, y1 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    if x0 >= x1 or y0 >= y1:
+        return [a]
+    out = [(a[0], a[1], a[2], y0), (a[0], y1, a[2], a[3]), (a[0], y0, x0, y1), (x1, y0, a[2], y1)]
+    return [r for r in out if r[0] < r[2] and r[1] < r[3]]
+
+
+def circle(r):
+    """Corner steps that approximate a circle with few boxes."""
+    cuts = [0] + [round(r * k) for k in ((.29,) if r < 6 else (.12, .32) if r < 14 else (.06, .16, .34) if r < 30 else (.04, .1, .2, .36))]
+    cuts = sorted(set(cuts))
+    out = []
+    for i, d in enumerate(cuts):
+        mid = (d + (cuts[i + 1] if i + 1 < len(cuts) else r)) / 2
+        out.append((round(r - (r * r - (r - mid) ** 2) ** .5) if i + 1 < len(cuts) else 0, d))
+    return [s for i, s in enumerate(out) if i == 0 or s[0] != out[i - 1][0]]
 
 
 def _share(paint, lo, hi, l, h, d):
@@ -122,43 +165,49 @@ class Model:
     """`shape_key` names the shape-code table in TPMODEL.md; `attach` holds
     named points; `overhang` lets a model leave its footprint."""
 
-    def __init__(self, name, footprint, shape_key=None, overhang=False):
+    def __init__(self, name, footprint, shape_key=None, overhang=False, virtual=False):
+        self.wear = True            # run the weathering pass
+        self.virtual = virtual      # a kit piece, not a prototype
         self.name, self.footprint = name, footprint
         self.shape_key, self.overhang = shape_key, overhang
         self.parts, self.attach, self.strips = [], {}, {}
+        self.variants = 0           # shape codes 0..n-1 are interchangeable looks
 
     def part(self, name, **kw):
         p = Part(name, **kw)
         self.parts.append(p)
         return p
 
-    def gear(self, name, cx, cy, cz, r, th, m="brass", axis="y", hub="slate", way=1, speed=90, body=True):
-        """A free-spinning eight-tooth gear: an octagonal body with four teeth,
-        and a second part with four more, turned 45 degrees."""
+    def rotor(self, name, cx, cy, cz, r, th, m="worn", axis="y", hub="gun", way=1, speed=90):
+        """A turning part that shows its motion. Upright (`y`) it is a fan in a
+        bolted square shroud, guard bars over the blades; on `x` or `z` it is a
+        cast flywheel with an off-centre counterweight."""
         a = "xyz".index(axis)
         c, ax = (cx, cy, cz), [0, 0, 0]
         ax[a] = way
-        q = r - (3 if r >= 10 else 2)
-        w = max(1, round(r * .22))
-        k = round(q * .586)
-        o = [n for n in range(3) if n != a]
-        l, h = [0] * 3, [0] * 3
-        l[a], h[a] = c[a], c[a] + th
-        for n in o:
-            l[n], h[n] = c[n] - q, c[n] + q
-        d = 2 * (q // 2 + 1)
-        cap = P.solid(m, 2) + P.ring(None, None, 2 * q, m) + P.ring(None, None, d + 2, m, (m, 1), 1) \
-            + P.ring(None, None, d, hub, (hub, 1) if q > 4 else None)
         p = self.part(name, anim=anim("spin", c, ax, "work", scale=speed))
-        steps = [(k, 0), ((k + 1) // 2, k // 2), (0, k)] if k > 1 else [(1, 0), (0, 1)]
-        p.round(l, h, steps, P.plate(m, seam=0), axis=axis, cap=cap)
-        p.teeth(c, r, q, w, th, m, axis)
-        p2 = self.part(name + "_b", anim=anim("spin", c, ax, "work", scale=speed, offset=45))
-        p2.teeth(c, r, q, w, th, m, axis)
+        if axis != "y":
+            face = P.solid("iron", 1) + P.ring(None, None, 2 * r, "iron") + P.ring(None, None, 2 * r - 4, "gun", ("gun", 1)) \
+                + P.panel(None, 3, 4, r - 3, "worn", 1) + P.ring(None, None, max(4, r // 2 * 2), "worn", ("gun", 0), 1)
+            p.cyl(c, r, th, P.plate("iron", seam=0), axis=axis, cap=face)
+            return p
+        s = next(q for q in self.parts if not (q.strip or q.shapes or q.moves))
+        y0, y1, o = cy - 1, cy + th + 1, r + 2
+        s.box((cx - o, y0, cz - o), (cx + o, y0 + 1, cz + o), P.solid("coal", 0))
+        for lo, hi in (((-o, -o), (o, -r)), ((-o, r), (o, o)), ((-o, -r), (-r, r)), ((r, -r), (o, r))):
+            s.box((cx + lo[0], y0, cz + lo[1]), (cx + hi[0], y1, cz + hi[1]), P.plate("iron", seam=0) + P.rivets())
+        for k in ((0,) if r < 8 else (-r // 2, r // 2)):
+            s.box((cx + k, y1 - 1, cz - r), (cx + k + 1, y1, cz + r), P.solid("gun", 2))
+        w, q = max(1, r // 5), r - 1
+        h = max(1, r // 4)
+        for lo, hi in (((-w, -q), (w, -h)), ((-w, h), (w, q)), ((-q, -w), (-h, w)), ((h, -w), (q, w))):
+            p.box((cx + lo[0], cy, cz + lo[1]), (cx + hi[0], cy + 1, cz + hi[1]), P.plate(m, 1, seam=0), only=("up",))
+        p.box((cx - h, cy, cz - h), (cx + h, cy + max(1, th - 1), cz + h), P.plate(hub, seam=0), up=P.plate(hub, seam=0) + P.spot(None, None, "worn", 2, 1, 1))
         return p
 
     # ---- baking -------------------------------------------------------------
     def bake(self):
+        seed = sum(ord(c) * (i + 1) for i, c in enumerate(self.name)) % 997
         for part in self.parts:
             vox = self._voxels(part)
             for b in part.boxes:
@@ -174,46 +223,74 @@ class Model:
                     if all(p in vox for row in outer for p in row):
                         continue
                     f = paint(Face(w, h))
+                    b.clean[d] = f.crop(0, 0, w, h)     # icons use the unworn face
+                    if self.wear and not b.glow:
+                        weather(f, d, [[b.texel_pos(d, i, j) for i in range(w)] for j in range(h)], seed)
                     if b.solid and not b.glow:
                         self._occlude(f, d, outer, vox)
                     b.face[d] = f
+            if not part.strip:
+                self._trim(part)
         self._pack()
+
+    @staticmethod
+    def _trim(part):
+        """Where two faces of one part share a plane the later box wins: the
+        earlier face loses the overlap and is split into what is left."""
+        planes = {}
+        for b in part.boxes:
+            for d in b.face:
+                n, ua, _, va, _ = DIRS[d]
+                a = 3 - ua - va
+                planes.setdefault((d, b.hi[a] if n[a] > 0 else b.lo[a]), []).append(b)
+        extra = []
+        for (d, _), boxes in planes.items():
+            _, ua, us, va, vs = DIRS[d]
+            for i, b in enumerate(boxes):
+                full = (b.lo[ua], b.lo[va], b.hi[ua], b.hi[va])
+                left = [full]
+                for c in boxes[i + 1:]:
+                    r = (c.lo[ua], c.lo[va], c.hi[ua], c.hi[va])
+                    left = [q for p in left for q in _minus(p, r)]
+                if left == [full]:
+                    continue
+                f = b.face.pop(d)
+                for u0, v0, u1, v1 in left:
+                    lo, hi = list(b.lo), list(b.hi)
+                    lo[ua], hi[ua], lo[va], hi[va] = u0, u1, v0, v1
+                    s = Box(lo, hi, {}, b.solid, b.glow)
+                    x = u0 - full[0] if us > 0 else full[2] - u1
+                    y = v0 - full[1] if vs > 0 else full[3] - v1
+                    s.face[d] = f.crop(x, y, u1 - u0, v1 - v0)
+                    extra.append(s)
+        part.boxes += extra
 
     def _voxels(self, part):
         """Solid voxels that can cover or shade this part: itself, plus every
         other static part that appears in all the same shapes."""
-        vox = set()
+        boxes = []
         for p in self.parts:
             if p is not part and (p.moves or part.moves):
                 continue
             if p is not part and p.shapes and not (part.shapes and set(part.shapes) <= set(p.shapes)):
                 continue
-            for b in p.boxes:
-                if b.solid:
-                    vox.update((x, y, z) for x in range(b.lo[0], b.hi[0])
-                               for y in range(b.lo[1], b.hi[1]) for z in range(b.lo[2], b.hi[2]))
-        return vox
+            boxes += [b for b in p.boxes if b.solid]
+        return Voxels(boxes)
 
     @staticmethod
     def _occlude(f, d, outer, vox):
         """Contact shadow: a texel beside a wall or under a ledge steps down
         one tone. This is the only shading not drawn by a paint."""
         _, ua, _, va, _ = DIRS[d]
+        steps = []
+        for ax in (ua, va):
+            for s in (-1, 1):
+                steps.append(tuple(s if k == ax else 0 for k in range(3)))
         for j in range(f.h):
             for i in range(f.w):
                 p = outer[j][i]
-                if p in vox:
-                    continue
-                for ax in (ua, va):
-                    for s in (-1, 1):
-                        q = list(p)
-                        q[ax] += s
-                        if tuple(q) in vox:
-                            f.step(i, j, -1)
-                            break
-                    else:
-                        continue
-                    break
+                if p not in vox and any(_add(p, q) in vox for q in steps):
+                    f.step(i, j, -1)
 
     def _pack(self):
         """Shelf-pack unique faces into the smallest power-of-two texture."""
@@ -223,26 +300,28 @@ class Model:
                 for d, f in b.face.items():
                     uniq.setdefault(f.key(), []).append((b, d, f))
         order = sorted(uniq.values(), key=lambda v: (-v[0][2].h, -v[0][2].w))
-        area = sum(v[0][2].w * v[0][2].h for v in order)
-        for W, H in ((16, 16), (32, 16), (32, 32), (64, 32), (64, 64), (128, 64), (128, 128), (256, 128), (256, 256), (512, 256), (512, 512)):
+        # Each face gets a 1 px gutter, filled from its own edge, so filtering
+        # and rounding at a box edge never pick up a neighbour's colour.
+        area = sum((v[0][2].w + 2) * (v[0][2].h + 2) for v in order)
+        for W, H in ((16, 16), (32, 16), (32, 32), (64, 32), (64, 64), (128, 64), (128, 128), (256, 128), (256, 256), (512, 256), (512, 512), (1024, 512), (1024, 1024)):
             if W * H < area:
                 continue
             spots, shelves = [], []
             ok = True
             for v in order:
-                f = v[0][2]
+                w, h = v[0][2].w + 2, v[0][2].h + 2
                 for s in shelves:
-                    if s[1] >= f.h and s[2] + f.w <= W:
-                        spots.append((s[2], s[0]))
-                        s[2] += f.w
+                    if s[1] >= h and s[2] + w <= W:
+                        spots.append((s[2] + 1, s[0] + 1))
+                        s[2] += w
                         break
                 else:
                     y = shelves[-1][0] + shelves[-1][1] if shelves else 0
-                    if y + f.h > H or f.w > W:
+                    if y + h > H or w > W:
                         ok = False
                         break
-                    shelves.append([y, f.h, f.w])
-                    spots.append((0, y))
+                    shelves.append([y, h, w])
+                    spots.append((1, y + 1))
             if ok:
                 break
         else:
@@ -258,8 +337,9 @@ class Model:
         self.sheet = Face(W, H, fill)
         for v, (x, y) in zip(order, spots):
             f = v[0][2]
-            for j in range(f.h):
-                self.sheet.px[y + j][x:x + f.w] = f.px[j]
+            for j in range(-1, f.h + 1):
+                row = f.px[min(max(j, 0), f.h - 1)]
+                self.sheet.px[y + j][x - 1:x + f.w + 1] = [row[0], *row, row[-1]]
             for b, d, _ in v:
                 b.uv[d] = [x, y, x + f.w, y + f.h]
 
@@ -274,6 +354,8 @@ class Model:
                "texture_size": [self.sheet.w, self.sheet.h]}
         if self.shape_key:
             out["shape_key"] = self.shape_key
+        if self.variants:
+            out["variants"] = self.variants
         if self.overhang:
             out["overhang"] = True
         if self.strips:

@@ -139,7 +139,7 @@ fn factory() -> Driver {
 fn advance(d: &mut Driver, rng: &mut Rng, ticks: u64) -> Vec<u64> {
     let mut sums = vec![];
     for _ in 0..ticks {
-        t::set_clock_step(&mut d.world, ClockId(1), rng.below(CLOCK_ONE as u32 + 1) as u64);
+        t::set_clock_step(&mut d.world, ClockId(2), rng.below(CLOCK_ONE as u32 + 1) as u64);
         script(d, rng, 200);
         d.run(1);
         if d.world.now().is_multiple_of(50) {
@@ -181,4 +181,41 @@ fn damaged_snapshots_are_refused() {
     }
     assert!(World::load(&good[..good.len() - 1]).is_err());
     assert!(World::load(&[]).is_err());
+}
+
+#[test]
+fn host_reads_and_saved_events() {
+    let mut d = Driver::new(t::protos());
+    d.build("crate", 0, 0);
+    d.build("kiln", 2, 0);
+    d.run(1);
+    let (c, k) = (EntityId(0), EntityId(1));
+    let ash = d.stack("ash", 1).item;
+    d.act(ActionKind::SetFilter { entity: c, role: role::MAIN, slot: 1, item: ash });
+    d.act(ActionKind::SetBar { entity: c, role: role::MAIN, bar: 3 });
+    let drained = d.events();
+    d.run(1);
+    assert_eq!(d.world.bar(c, role::MAIN), Some(3));
+    assert_eq!(d.world.bar(c, role::FUEL), None);
+    let f = |s| d.world.filter(c, role::MAIN, s);
+    assert_eq!((f(0), f(1), f(99)), (ItemId::NONE, ash, ItemId::NONE));
+    assert_eq!(d.world.clock_step(ClockId::WORLD), CLOCK_ONE);
+    assert_eq!(d.world.fluid_amounts(k), None);
+    assert_eq!(d.world.surface_info(SurfaceId(0)), Some(("", Pos::new(0, 0))));
+    assert_eq!(d.world.surface_info(SurfaceId(1)), None);
+
+    let mut back = World::load(&d.world.save_with_events(&drained)).unwrap();
+    let mut got = vec![];
+    back.drain_events(&mut got);
+    let want: Vec<_> = drained.into_iter().chain(d.events()).collect();
+    assert_eq!(got, want);
+    assert_eq!(back.checksum(), d.world.checksum());
+
+    d.act(ActionKind::Rotate { entity: k, dir: Dir::S });
+    d.act(ActionKind::Mine { entity: k });
+    d.run(1);
+    let ev = d.events();
+    assert!(ev.contains(&Event::EntityChanged { entity: k, old_dir: Dir::N }));
+    let proto = d.world.protos().entity("kiln").unwrap();
+    assert!(ev.iter().any(|e| matches!(e, Event::EntityRemoved { proto: p, dir: Dir::S, .. } if *p == proto)));
 }

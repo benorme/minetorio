@@ -13,6 +13,7 @@ import json
 import math
 import pkgutil
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -55,15 +56,17 @@ def footprints():
         for name, e in group.items():
             if isinstance(e, dict) and "collision_box" in e and name not in out:
                 box = e["collision_box"]
-                if not (isinstance(box, list) and len(box) == 2 and all(isinstance(p, list) for p in box)):
+                if not (isinstance(box, list) and len(box) >= 2 and all(isinstance(p, list) for p in box[:2])):
                     continue
-                (x0, y0), (x1, y1) = box
-                out[name] = (e.get("tile_width") or math.ceil(x1 - x0), e.get("tile_height") or math.ceil(y1 - y0))
+                (x0, y0), (x1, y1) = box[:2]
+                out[name] = (max(1, e.get("tile_width") or math.ceil(x1 - x0)), max(1, e.get("tile_height") or math.ceil(y1 - y0)))
     return out
 
 
 def check(m, feet):
     err = []
+    if feet is not None and m.name.split("~")[0] not in feet:
+        feet = None if m.virtual else feet      # kit pieces have no prototype
     W, H = m.sheet.w, m.sheet.h
     fw, fh = m.footprint[0] * 16, m.footprint[1] * 16
     if feet is not None and feet.get(m.name) != tuple(m.footprint):
@@ -71,6 +74,14 @@ def check(m, feet):
     names = [p.name for p in m.parts]
     if len(set(names)) != len(names):
         err.append("duplicate part name")
+    rects = {tuple(uv) for p in m.parts if not p.strip for b in p.boxes for uv in b.uv.values()}
+    taken = bytearray(W * H)                        # every face owns a 1 px gutter
+    for u0, v0, u1, v1 in sorted(rects):
+        if u0 < 1 or v0 < 1 or u1 >= W or v1 >= H or any(any(taken[v * W + u0 - 1:v * W + u1 + 1]) for v in range(v0 - 1, v1 + 1)):
+            err.append("face at %s has no clear gutter in the texture" % ((u0, v0, u1, v1),))
+            continue
+        for v in range(v0 - 1, v1 + 1):
+            taken[v * W + u0 - 1:v * W + u1 + 1] = b"\1" * (u1 - u0 + 2)
     planes = {}
     for i, p in enumerate(m.parts):
         if p.parent and p.parent not in names[:i]:
@@ -102,29 +113,52 @@ def check(m, feet):
 
 
 # ---- build -------------------------------------------------------------------
+def bake_one(job):
+    """One model, in a worker: (family, name, json, png, icon, errors, stats)."""
+    fam, k, feet = job
+    m = importlib.import_module("models." + fam).models()[k]
+    m.bake()
+    quads = sum(len(b.uv) for p in m.parts for b in p.boxes)
+    if m.variants:
+        quads = max(sum(len(b.uv) for b in p.boxes) for p in m.parts)
+    return fam, m.name, m.dumps().encode(), png(m.sheet), icons.model_icon(m), check(m, feet), (quads, m.name, "%dx%d" % (m.sheet.w, m.sheet.h))
+
+
 def build():
-    files, errors, index, stats = {}, [], {}, []
+    files, errors, index, stats, drawn = {}, [], {}, [], {}
     feet = footprints()
-    for fam, mod in families():
-        for m in mod.models():
-            m.bake()
-            errors += check(m, feet)
-            files["tpmodels/%s.json" % m.name] = m.dumps().encode()
-            files["textures/block/machine/%s.png" % m.name] = png(m.sheet)
-            index.setdefault(fam, []).append(m.name)
-            stats.append((sum(len(b.uv) for p in m.parts for b in p.boxes), m.name, "%dx%d" % (m.sheet.w, m.sheet.h)))
+    jobs = [(fam, k, feet) for fam, mod in families() for k in range(len(mod.models()))]
+    with ProcessPoolExecutor() as pool:
+        for fam, name, js, tex, icon, err, st in pool.map(bake_one, jobs, chunksize=2):
+            if name in drawn:
+                errors.append(name + ": defined twice")
+            files["tpmodels/%s.json" % name] = js
+            files["textures/block/machine/%s.png" % name] = tex
+            drawn[name] = icon
+            errors += err
+            index.setdefault(fam, []).append(name)
+            stats.append(st)
     from models.belts import FAMILY, strips
     for tier in FAMILY:
         for name, face, step, ticks in strips(tier).values():
             files["textures/block/strip/%s.png" % name] = png(face)
+            files["textures/block/strip/%s_stopped.png" % name] = png(face.crop(0, 0, 16, 16))
             meta = {"animation": {"width": 16, "height": 16, "frametime": ticks,
                                   "frames": [k * step % 16 for k in range(16 if step % 2 else 16 // step)]}}
             files["textures/block/strip/%s.png.mcmeta" % name] = (json.dumps(meta, separators=(",", ":")) + "\n").encode()
     for name, face in ground.textures().items():
         files["textures/block/ground/%s.png" % name] = png(face)
-    for name, face in icons.icons().items():
+    from models import ALIASES, SKIPPED
+    wild = {n for f in ("nature", "fauna", "wrecks") for n in index[f]} - {"captive-biter-spawner"}
+    wild |= {a for a, t in ALIASES.items() if t["model"] in wild or t["model"].startswith("kit-")}
+    for name, face in icons.icons(drawn, ALIASES, wild).items():
         files["textures/item/%s.png" % name] = png(face)
+    names = {n for v in index.values() for n in v}
+    for a, t in ALIASES.items():
+        if t["model"] not in names or a in names:
+            errors.append("alias %s -> %s is broken" % (a, t["model"]))
     files["tpmodels/index.json"] = (json.dumps({"format": 1, "models": sorted(n for v in index.values() for n in v),
+                                                "aliases": ALIASES, "skipped": SKIPPED,
                                                 "families": index}, indent=1) + "\n").encode()
     return files, errors, index, stats
 

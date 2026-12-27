@@ -1,0 +1,8 @@
+{"format":1,"name":"kit-debris-1","footprint":[1,1],"height":8,"texture":"throughput:block/machine/kit-debris-1","texture_size":[64,32],"shape_key":"none","parts":[
+{"name":"heap","boxes":[
+{"from":[2,0,3],"to":[10,3,13],"faces":{"up":[1,1,9,11],"west":[42,13,52,16],"east":[1,20,11,23],"north":[54,13,62,16]}},
+{"from":[3,3,4],"to":[8,8,7],"faces":{"north":[11,1,16,6],"south":[18,1,23,6],"west":[60,1,63,6],"east":[1,13,4,18],"up":[22,20,27,23]}},
+{"from":[7,0,5],"to":[13,4,9],"faces":{"north":[6,13,12,17],"south":[14,13,20,17],"up":[22,13,28,17],"west":[30,13,34,17],"east":[36,13,40,17]}},
+{"from":[9,0,8],"to":[14,5,13],"faces":{"north":[25,1,30,6],"south":[32,1,37,6],"west":[39,1,44,6],"east":[46,1,51,6],"up":[53,1,58,6]}},
+{"from":[2,0,3],"to":[9,3,13],"faces":{"south":[13,20,20,23]}}]}
+]}

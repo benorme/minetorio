@@ -1,57 +1,99 @@
-"""16x16 item icons. Drawings are rows of keys looked up in a legend; `_ink`
-then closes the silhouette with a one-texel dark outline."""
-from .paint import Face
+"""16x16 item icons.
 
-KEYS = {".": None}
-for _c, _r in (("s", "steel"), ("d", "slate"), ("b", "brass"), ("c", "copper"), ("l", "lime"),
-               ("t", "terra"), ("w", "wood"), ("r", "rubber"), ("g", "glass"), ("f", "glow"),
-               ("p", "cell"), ("q", "water"), ("k", "coal"), ("n", "stone"), ("v", "leaf")):
-    for _i in range(4):
-        KEYS[_c + str(_i)] = (_r, _i)
+Anything that can be built is drawn from its own model (`from_model`), so the
+icon and the machine always agree. Everything else is one of a few dark, worn
+forms (lump, plate, coil, board, case, drum, shell...) in a given material.
+"""
+from .paint import Face, _hash
+
+SS = 4                      # samples per icon texel, each way
 
 
-def draw(rows, x=1, y=1, **sub):
-    """Rows of two-character keys, '..' clear. `sub` swaps a letter's ramp;
-    the letters e (tier enamel) and a (accent) are always supplied that way."""
-    f = Face(16, 16)
-    for j, row in enumerate(rows):
-        row = row.replace(" ", "")
-        for i in range(0, len(row), 2):
-            k = row[i:i + 2]
-            if k == "..":
+def from_model(m, shape=0):
+    """The model seen from the south-east above, voted down to 16x16. Fire
+    and tier paint count extra, so they survive the reduction."""
+    faces = []
+    for p in m.parts:
+        if p.shapes is not None and shape not in p.shapes:
+            continue
+        for b in p.boxes:
+            for d in ("up", "south", "east"):
+                f = b.clean.get(d)
+                if f is None and p.strip and d == "up":
+                    f = Face(b.hi[0] - b.lo[0], b.hi[2] - b.lo[2], ("rubber", 2))
+                if f:
+                    faces.append((b, d, f))
+
+    def corners(b):
+        return [(2 * (x - z), x + z - 2 * y) for x in (b.lo[0], b.hi[0]) for y in (b.lo[1], b.hi[1]) for z in (b.lo[2], b.hi[2])]
+    pts = [q for b, _, _ in faces for q in corners(b)]
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    n = 16 * SS
+    k = max(x1 - x0, y1 - y0) / (15.4 * SS)
+    ox, oy = (x0 + x1) / 2 - n / 2 * k, (y0 + y1) / 2 - n / 2 * k
+    buf, far = [None] * (n * n), [-1e9] * (n * n)
+    for b, d, f in faces:
+        q = corners(b)
+        i0, i1 = int((min(p[0] for p in q) - ox) / k), int((max(p[0] for p in q) - ox) / k) + 2
+        j0, j1 = int((min(p[1] for p in q) - oy) / k), int((max(p[1] for p in q) - oy) / k) + 2
+        for j in range(max(0, j0), min(n, j1)):
+            for i in range(max(0, i0), min(n, i1)):
+                a, c = (ox + (i + .5) * k) / 2, oy + (j + .5) * k
+                if d == "up":
+                    y = b.hi[1]
+                    x, z = (a + c + 2 * y) / 2, (c + 2 * y - a) / 2
+                    u, v = x - b.lo[0], z - b.lo[2]
+                elif d == "south":
+                    z = b.hi[2]
+                    x = a + z
+                    y = (x + z - c) / 2
+                    u, v = x - b.lo[0], b.hi[1] - y
+                else:
+                    x = b.hi[0]
+                    z = x - a
+                    y = (x + z - c) / 2
+                    u, v = b.hi[2] - z, b.hi[1] - y
+                if u < 0 or v < 0 or u >= f.w or v >= f.h:
+                    continue
+                t, depth = f.px[int(v)][int(u)], x + y + z
+                if t and depth > far[j * n + i]:
+                    far[j * n + i] = depth
+                    buf[j * n + i] = t if d != "east" or t[0] == "glow" else (t[0], max(0, t[1] - 1))
+    out = Face(16, 16)
+    for y in range(16):
+        for x in range(16):
+            got = [buf[(y * SS + b) * n + x * SS + a] for b in range(SS) for a in range(SS)]
+            got = [g for g in got if g]
+            if len(got) < 6:
                 continue
-            f.set(x + i // 2, y + j, (sub[k[0]], int(k[1])) if k[0] in sub else KEYS[k])
-    return _ink(f)
-
-
-def _ink(f, ink=("rubber", 0)):
-    edge = [(x, y) for y in range(16) for x in range(16) if f.px[y][x] is None and any(
-        0 <= x + a < 16 and 0 <= y + b < 16 and f.px[y + b][x + a] for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
-    for x, y in edge:
-        f.set(x, y, ink)
-    return f
+            votes = {}
+            for r, t in got:
+                votes.setdefault(r, []).append(t)
+            r = max(sorted(votes), key=lambda q: len(votes[q]) * (3.5 if q == "glow" else 2.2 if q[0] == "t" and q[1:].isdigit() else 1))
+            out.set(x, y, (r, round(sum(votes[r]) / len(votes[r]))))
+    return out
 
 
 class Pen(Face):
-    """A face with a few shape helpers for icons built from blocks."""
-
     def __init__(self):
         super().__init__(16, 16)
 
-    def rect(self, *a):
-        super().rect(*a)
+    def rect(self, x, y, w, h, t):
+        super().rect(x, y, w, h, t)
         return self
 
     def slab(self, x, y, w, h, m, t=2):
+        """A solid block of something: lit top edge, dark right and foot."""
         self.rect(x, y, w, h, (m, t))
-        self.rect(x, y, w, 1, (m, min(3, t + 1)))
+        self.rect(x, y, w - 1, 1, (m, min(3, t + 1)))
+        self.rect(x + w - 1, y, 1, h, (m, max(0, t - 1)))
         if h > 2:
             self.rect(x, y + h - 1, w, 1, (m, max(0, t - 1)))
         return self
 
     def dot(self, x, y, m, t=3, w=1, h=1):
-        self.rect(x, y, w, h, (m, t))
-        return self
+        return self.rect(x, y, w, h, (m, t))
 
     def rows(self, x, y, rows, m, t=3):
         for j, r in enumerate(rows):
@@ -60,467 +102,403 @@ class Pen(Face):
                     self.set(x + i, y + j, (m, t))
         return self
 
-    def done(self):
-        return _ink(self)
+    def wear(self, seed=0):
+        """Chips and rust on paint and metal, then a dark contact edge."""
+        for y in range(16):
+            for x in range(16):
+                t = self.px[y][x]
+                if t and t[0] in ("iron", "olive", "ochre", "sage", "gun", "t1", "t2", "t3", "t4") and _hash(x, y, seed, 41) % 19 == 0:
+                    self.set(x, y, ("rust", 1 + _hash(x, seed) % 2))
+        for y in range(15, 0, -1):
+            for x in range(16):
+                if self.px[y][x] is None and self.px[y - 1][x]:
+                    self.set(x, y, ("oil", 0))
+        return self
 
 
-# ---- raw materials ----------------------------------------------------------
-LUMP = (
-    "............m3m3m2........",
-    "........m3m3m2m2m2m1......",
-    "......m3m2a3a2m2m1m1......",
-    "....m3m2m2a2a1m1m1m0m2m1..",
-    "....m2m2m2m1m1m1m0m3m2m1m0",
-    "..m3m2m1m1m1m0m0m3a3a2m1m0",
-    "m3m2a3a2m1m0m3m2m2a2a1m0..",
-    "m2m2a2a1m1m0m2m2m1m1m0m0..",
-    "m2m1m1m1m0m0m1m1m1m0m0....",
-    "..m0m0m0m0....m0m0m0......",
-)
+def disc(p, cx, cy, r, m, t=2):
+    for y in range(16):
+        for x in range(16):
+            dx, dy = x + .5 - cx, y + .5 - cy
+            q = (dx * dx + dy * dy) ** .5
+            if q <= r:
+                p.set(x, y, (m, min(3, t + 1) if q > r - 1.2 and dx + dy < -1 else max(0, t - 1) if dx + dy > r * .8 else t))
+    return p
 
 
-def lump(m, a):
-    return draw(LUMP, 1, 3, m=m, a=a)
-
-
-def sheet(m, tier=None):
-    """Two rolled plates lying flat, crossed, with a bolt hole in each corner."""
+# ---- forms -------------------------------------------------------------------
+def lump(m, a=None, seed=0):
+    """Broken rock in three pieces, with veins of the accent."""
     p = Pen()
-    p.slab(1, 9, 14, 5, m, 1)
-    p.rect(1, 12, 14, 2, (m, 0))
-    p.slab(2, 2, 12, 8, m)
-    p.rect(2, 2, 1, 8, (m, 3))
-    p.rect(13, 3, 1, 7, (m, 1))
-    p.rect(2, 10, 12, 1, (m, 0))
-    for x in (4, 11):
-        for y in (4, 7):
-            p.set(x, y, ("slate", 0))
-    for i in range(4):
-        p.set(6 + i, 7 - i, (m, 3))                     # one glint
-    if tier:
-        p.rect(2, 8, 12, 1, ("t%d" % tier, 3)).rect(2, 9, 12, 1, ("t%d" % tier, 2))
-    return p.done()
+    for cx, cy, r in ((9.5, 6, 4.2), (5, 9.5, 4.4), (11, 11, 3.8)):
+        disc(p, cx, cy, r, m, 1)
+        for i in range(-3, 3):
+            p.set(int(cx + i), int(cy - 1 - (i % 3 == 0)), (m, 2 if i < 1 else 1))
+    for i in range(7 if a else 0):
+        x, y = 3 + _hash(seed, i, 1) % 10, 4 + _hash(seed, i, 2) % 9
+        if p.px[y][x]:
+            p.set(x, y, (a, 3))
+            if p.px[y][x + 1]:
+                p.set(x + 1, y, (a, 2))
+    return p.wear(seed)
 
 
-def gear_icon(m="brass"):
+def powder(m, a=None):
     p = Pen()
-    for x, y in ((3, 1), (9, 1), (3, 13), (9, 13)):
-        p.rect(x, y, 3, 2, (m, 3 if y == 1 else 1))
-    for x, y in ((1, 3), (1, 9), (13, 3), (13, 9)):
-        p.rect(x, y, 2, 3, (m, 2 if x == 1 else 1))
-    p.slab(3, 3, 10, 10, m)
-    p.rect(3, 3, 1, 10, (m, 3))
-    p.rect(5, 5, 6, 6, (m, 1))
-    p.rect(6, 6, 4, 4, ("slate", 1))
-    p.rect(6, 6, 4, 1, ("slate", 0))
-    return p.done()
+    for j in range(8):
+        p.rect(7 - j, 6 + j, 3 + 2 * j - (j == 7), 1, (m, 2 if j < 2 else 1))
+    for i in range(14):
+        x, y = 2 + _hash(i, 31) % 12, 7 + _hash(i, 32) % 7
+        if p.px[y][x]:
+            p.set(x, y, (a or m, 3))
+    return p
 
 
-def cable():
-    p = Pen()                                       # a coil on its side, tail loose
-    for i in range(4):
-        x = 2 + i * 3
-        p.rect(x, 3, 2, 9, ("copper", 2))
-        p.rect(x, 3, 1, 8, ("copper", 3))
-        p.rect(x + 1, 10, 1, 2, ("copper", 1))
-        if i < 3:
-            p.dot(x + 2, 3, "copper", 1, 1, 1).dot(x + 2, 11, "copper", 0, 1, 1)
-    p.rect(12, 12, 2, 2, ("copper", 2))
-    return p.done()
-
-
-def rods():
+def plate(m, mark=None):
+    """Two hot-rolled plates, the upper one drilled."""
     p = Pen()
-    for k, x in enumerate((1, 5, 9)):
-        for i in range(10):
-            p.rect(x + i // 2, 12 - i, 2, 1, ("steel", 2))
-            p.set(x + i // 2, 12 - i, ("steel", 3))
-        p.rect(x + 4, 2, 2, 1, ("steel", 1))
-    return p.done()
+    p.slab(1, 9, 14, 5, m, 1).slab(2, 3, 12, 8, m, 2)
+    for x, y in ((4, 5), (11, 5), (4, 8), (11, 8)):
+        p.dot(x, y, "coal", 0)
+    p.dot(6, 7, m, 3, 3).dot(7, 6, m, 3, 2)
+    if mark:
+        p.rect(2, 9, 12, 1, (mark, 2))
+    return p.wear(len(m))
 
 
-def bricks():
+def bars(m):
     p = Pen()
-    p.slab(4, 3, 8, 4, "lime").slab(1, 8, 7, 5, "lime").slab(9, 8, 6, 5, "lime")
-    p.dot(5, 5, "lime", 1, 2).dot(3, 10, "lime", 1, 2).dot(11, 11, "lime", 1, 2)
-    return p.done()
+    p.slab(1, 9, 7, 4, m, 1).slab(8, 9, 7, 4, m, 1).slab(4, 5, 8, 4, m, 2)
+    return p.wear(3)
+
+
+def wheel(m="iron"):
+    p = Pen()
+    for x, y, w, h in ((7, 1, 3, 14), (1, 7, 14, 3), (3, 3, 3, 3), (11, 3, 3, 3), (3, 11, 3, 3), (11, 11, 3, 3)):
+        p.rect(x, y, w, h, (m, 1))
+    disc(p, 8.5, 8.5, 5.4, m), disc(p, 8.5, 8.5, 2.6, "gun", 1), p.dot(8, 8, "coal", 0)
+    return p.wear(5)
+
+
+def coil(m, core="gun"):
+    """A drum of wire, seen on end, one tail loose."""
+    p = Pen()
+    disc(p, 7.5, 7.5, 6.6, m, 2)
+    for r in (5.4, 3.8):
+        for y in range(16):
+            for x in range(16):
+                if abs(((x - 7) ** 2 + (y - 7) ** 2) ** .5 - r) < .5:
+                    p.set(x, y, (m, 0))
+    disc(p, 7.5, 7.5, 2.2, core, 1)
+    return p.rect(12, 11, 2, 1, (m, 3)).rect(13, 12, 2, 2, (m, 2))
+
+
+def rods(m):
+    p = Pen()
+    for x in (1, 5, 9):
+        for i in range(11):
+            p.rect(x + i // 2, 13 - i, 2, 1, (m, 2)).set(x + i // 2, 13 - i, (m, 3))
+    return p.wear(2)
+
+
+def board(tier, chips=1):
+    """A circuit card in tier enamel; bigger packages up the range."""
+    p = Pen()
+    p.slab(1, 2, 14, 12, "t%d" % tier, 1)
+    for x in range(2, 14, 2):
+        p.dot(x, 13, "worn", 2)
+    for y in (4, 7, 10):
+        p.dot(2, y, "worn", 2, 3).dot(11, y, "worn", 2, 3)
+    if chips == 1:
+        p.slab(5, 5, 6, 5, "gun", 1)
+    elif chips == 2:
+        p.slab(4, 4, 4, 7, "gun", 1).slab(9, 3, 4, 4, "gun", 1).slab(9, 8, 4, 4, "rust", 1)
+    else:
+        p.slab(4, 3, 8, 9, "gun", 1)
+        for x in (5, 7, 9):
+            p.rect(x, 4, 1, 7, ("iron", 3))
+        p.dot(12, 3, "glow", 2)
+    return p.wear(tier)
+
+
+CARGO = {   # research cases: paint, stencil
+    "automation": ("ochre", ("..#.#..", ".#####.", "##...##", "##...##", ".#####.", "..#.#..")),
+    "logistic": ("t4", ("..#..#.", "..##.##", "#######", "#######", "..##.##", "..#..#.")),
+    "military": ("coal", ("#######", "#..#..#", "#.###.#", "#..#..#", ".#...#.", "..###..")),
+    "chemical": ("olive", ("...#...", "..###..", ".#####.", "###.###", "##...##", ".#####.")),
+    "production": ("rust", ("....##.", ".##.##.", ".##.##.", "#######", "#.#.#.#", "#######")),
+    "utility": ("t2", ("....##.", "...##..", "..####.", "...##..", "..##...", "..#....")),
+    "space": ("cell", ("...#...", "...#...", ".#####.", "...#...", "..#.#..", ".#...#.")),
+    "metallurgic": ("scale", ("#.....#", "#######", ".#####.", ".#####.", "..###..", ".#####.")),
+    "agricultural": ("scrub", (".....##", "...####", "..###..", ".###...", ".#.....", "#......")),
+    "electromagnetic": ("t3", (".#.#.#.", "#######", ".#.#.#.", ".#.#.#.", "#######", ".#.#.#.")),
+    "cryogenic": ("frost", ("#..#..#", ".#.#.#.", "..###..", "..###..", ".#.#.#.", "#..#..#")),
+    "promethium": ("raw", (".#####.", "#.....#", "#.###.#", "#.###.#", "#.....#", ".#####.")),
+}
+
+
+def case(subject):
+    """A steel sample case: painted lid, stencil, two latches."""
+    m, rows = CARGO[subject]
+    p = Pen()
+    p.rect(6, 1, 4, 1, ("worn", 2)).dot(5, 2, "worn", 1).dot(10, 2, "worn", 1)
+    p.slab(1, 3, 14, 11, "iron", 1).slab(2, 4, 12, 8, m, 1 if m != "coal" else 2)
+    p.rows(4, 5, rows, *(("coal", 1) if m == "frost" else ("bone", 2)))
+    p.dot(3, 12, "worn", 3, 2, 2).dot(11, 12, "worn", 3, 2, 2)
+    return p.wear(ord(subject[0]))
+
+
+def module(m, level):
+    """A plug-in cartridge: paint tells the kind, bars tell the level."""
+    p = Pen()
+    p.slab(2, 2, 12, 11, "gun", 2).slab(3, 3, 10, 6, m, 2)
+    for i in range(level):
+        p.rect(4 + i * 3, 4, 2, 4, ("bone", 2))
+    p.rect(3, 10, 10, 2, ("coal", 1)).dot(12, 10, "glow", 2)
+    for x in range(3, 13, 2):
+        p.rect(x, 13, 1, 2, ("worn", 2))
+    return p.wear(level)
+
+
+def drum(m):
+    """A steel drum; the paint band is the contents."""
+    p = Pen()
+    p.slab(3, 2, 10, 12, "iron", 2).rect(3, 1, 10, 2, ("iron", 3)).rect(4, 2, 8, 1, ("gun", 1))
+    p.rect(3, 6, 10, 4, (m, 2)).rect(3, 6, 10, 1, (m, 3))
+    p.rect(2, 5, 12, 1, ("iron", 1)).rect(2, 10, 12, 1, ("iron", 1))
+    return p.wear(7)
+
+
+def vessel(m, hot=False):
+    """Fluid: a caged sight vessel, filled and tinted."""
+    p = Pen()
+    p.rect(6, 1, 4, 2, ("worn", 1)).slab(3, 3, 10, 11, "gun", 1)
+    p.rect(4, 4, 8, 9, (m, 1)).rect(4, 4, 8, 2, ("glass", 1)).rect(4, 6, 8, 1, (m, 3)).rect(5, 8, 2, 4, (m, 2))
+    p.rect(3, 9, 10, 1, ("iron", 2))
+    if hot:
+        p.dot(9, 8, "glow", 3, 2).dot(6, 11, "glow", 2, 3)
+    return p
+
+
+def rounds(m, tip="worn"):
+    """Three cartridges in a clip."""
+    p = Pen()
+    for x in (2, 6, 10):
+        p.slab(x, 5, 3, 8, m, 2).rect(x, 3, 3, 2, (tip, 2)).dot(x + 1, 2, tip, 3)
+    return p.slab(1, 11, 14, 3, "gun", 1).wear(4)
+
+
+def shell(m, tip="iron", fat=2):
+    p = Pen()
+    x, w = 7 - fat, 2 * fat + 2
+    p.slab(x, 7, w, 7, m, 2).slab(x, 4, w, 3, tip, 2).rect(x + 1, 2, w - 2, 2, (tip, 2)).dot(7, 1, tip, 1, 2)
+    p.rect(x, 8, w, 1, ("gun", 0)).rect(x - (fat < 3), 13, w + 2 * (fat < 3), 1, ("worn", 1))
+    return p.wear(fat)
+
+
+def missile(m):
+    p = Pen()
+    for i in range(9):                                  # lying on a diagonal
+        c = "iron" if i < 6 else m
+        p.rect(3 + i, 11 - i, 3, 2, (c, 2)).set(3 + i, 11 - i, (c, 3))
+    p.rect(1, 10, 3, 2, (m, 1)).rect(4, 13, 2, 2, (m, 1)).dot(12, 2, m, 3, 2).dot(2, 13, "glow", 2)
+    return p.wear(6)
+
+
+def bomb(m, a="gun"):
+    p = Pen()
+    disc(p, 8, 9, 5.6, m, 1)
+    return p.rect(6, 1, 4, 3, ("worn", 1)).rect(10, 2, 3, 1, ("worn", 2)).rect(3, 8, 10, 2, (a, 2)).wear(8)
+
+
+def gun(m, long=0, mag=True, tip="iron"):
+    p = Pen()
+    p.slab(1, 5, 9, 4, m, 1).rect(10, 6, 2 + min(3, long), 2, (tip, 2)).slab(2, 9, 3, 5, "wood", 2)
+    if mag:
+        p.slab(7, 9, 3, 4, "gun", 2)
+    if long > 1:
+        p.slab(9, 4, 4, 4, m, 2)
+    return p.wear(long)
+
+
+def vest(m, level):
+    p = Pen()
+    p.slab(3, 3, 10, 11, m, 1).rect(1, 3, 3, 5, (m, 2)).rect(12, 3, 3, 5, (m, 1)).rect(6, 2, 4, 3, None)
+    p.rect(4, 8, 8, 1, ("coal", 0)).rect(4, 11, 8, 1, ("coal", 0))
+    for i in range(level):
+        p.dot(5 + 2 * i, 9, "worn", 3, 1, 2)
+    return p.wear(level)
+
+
+def unit(m, rows, level=1):
+    """Rack equipment: a painted face with a stencil and level bars."""
+    p = Pen()
+    p.slab(1, 2, 14, 12, "gun", 2).slab(2, 3, 12, 8, m, 1).rows(4, 4, rows, "bone", 2)
+    for i in range(level):
+        p.dot(3 + 3 * i, 12, "worn", 3, 2)
+    return p.dot(12, 12, "glow", 2).wear(level + 3)
+
+
+def clipboard(m, rows):
+    p = Pen()
+    p.slab(2, 2, 12, 13, "wood", 1).rect(3, 4, 10, 10, ("dust", 2)).rect(5, 1, 6, 3, ("worn", 1))
+    return p.rows(4, 6, rows, m, 1)
+
+
+def fruit(m, leaf="leaf"):
+    p = Pen()
+    disc(p, 7.5, 9.5, 5, m, 1)
+    return p.rect(7, 3, 1, 3, ("wood", 2)).rect(8, 3, 4, 2, (leaf, 2)).dot(5, 8, m, 3, 2)
+
+
+def carcass():
+    p = Pen()                                           # a gutted river fish
+    return p.slab(2, 6, 9, 5, "chitin", 2).rect(3, 9, 7, 2, ("bone", 1)).rect(11, 7, 2, 3, ("chitin", 1)).rect(13, 5, 2, 7, ("chitin", 2)).dot(3, 7, "coal", 0)
+
+
+def tray(m):
+    p = Pen()
+    return p.slab(2, 7, 12, 7, "iron", 1).rect(3, 5, 10, 3, (m, 1)).dot(4, 5, m, 3, 3).dot(9, 6, m, 2, 3).wear(1)
+
+
+def seed(m):
+    p = Pen()
+    for x, y in ((3, 4), (8, 3), (5, 9), (10, 8)):
+        p.slab(x, y, 3, 4, m, 2)
+    return p
+
+
+def frame(m="iron", core="gun"):
+    """Sub-assemblies: engine blocks, airframes, rocket sections."""
+    p = Pen()
+    p.slab(1, 6, 14, 8, m, 1).slab(3, 3, 4, 4, core, 2).slab(9, 3, 4, 4, core, 2)
+    p.rect(2, 9, 12, 1, ("coal", 0))
+    for x in (3, 7, 11):
+        p.dot(x, 11, "worn", 2, 2, 2)
+    return p.wear(9)
+
+
+def cell(m, body="gun"):
+    p = Pen()
+    p.slab(4, 2, 8, 12, body, 2).rect(6, 1, 4, 1, ("worn", 2)).rect(5, 5, 6, 6, (m, 2)).rect(5, 5, 2, 6, (m, 1)).rect(4, 8, 8, 1, ("iron", 1))
+    return p.wear(2)
 
 
 def logs():
     p = Pen()
-    for y in (2, 6, 10):
-        x = 1 if y != 6 else 3
-        p.slab(x, y, 11, 4, "wood")
-        p.rect(x + 9, y, 3, 4, ("wood", 3))
-        p.rect(x + 10, y + 1, 1, 2, ("wood", 1))
-        p.dot(x + 3, y + 2, "wood", 1, 3)
-    return p.done()
+    for x, y in ((1, 9), (6, 9), (4, 4)):
+        p.slab(x, y, 8, 5, "wood", 2).rect(x + 6, y + 1, 2, 3, ("wood", 3)).dot(x + 6, y + 2, "wood", 1)
+    return p
 
 
-def circuit(tier):
-    """Enamelled board, brass traces; a taller package with each tier."""
-    e = "t%d" % tier
+def blocks(m):
+    return Pen().slab(4, 3, 8, 4, m).slab(1, 8, 7, 5, m, 1).slab(9, 8, 6, 5, m, 1).wear(6)
+
+
+def slabs(m, a=None):
     p = Pen()
-    p.slab(1, 2, 14, 12, e, 2 if tier > 1 else 1)
-    for x in range(2, 14, 2):
-        p.dot(x, 13, "brass", 2)
-    for y in (4, 7, 10):
-        p.dot(2, y, "brass", 3, 3).dot(11, y, "brass", 3, 3)
-    if tier == 1:
-        p.slab(5, 5, 6, 5, "slate").dot(6, 6, "steel", 3)
-    elif tier == 2:
-        p.slab(4, 4, 4, 7, "slate").slab(9, 3, 4, 4, "slate").slab(9, 8, 4, 4, "copper")
-    else:
-        p.slab(4, 3, 8, 9, "slate", 1)
-        for x in (5, 7, 9):
-            p.rect(x, 4, 1, 7, ("steel", 3))
-            p.rect(x + 1, 4, 1, 7, ("steel", 0))
-        p.dot(12, 3, "glow", 3)
-    return p.done()
+    p.slab(1, 3, 14, 11, m, 1).rect(1, 3, 14, 7, (m, 2)).rect(7, 3, 1, 7, (m, 0)).rect(1, 6, 14, 1, (m, 0))
+    if a:
+        for x in range(1, 15):
+            if (x // 2) % 2:
+                p.rect(x, 11, 1, 2, (a, 2))
+    return p.wear(3)
 
 
-# ---- research cards ---------------------------------------------------------
-CARDS = {   # subject: (header ramp, 7x6 pictogram)
-    "automation": ("brass", ("..#.#..", ".#####.", "##...##", "##...##", ".#####.", "..#.#..")),
-    "logistic": ("terra", ("..#..#.", "..##.##", "#######", "#######", "..##.##", "..#..#.")),
-    "military": ("coal", ("#######", "#..#..#", "#.###.#", "#..#..#", ".#...#.", "..###..")),
-    "chemical": ("leaf", ("...#...", "..###..", ".#####.", "###.###", "##...##", ".#####.")),
-    "production": ("copper", ("....##.", ".##.##.", ".##.##.", "#######", "#.#.#.#", "#######")),
-    "utility": ("t2", ("....##.", "...##..", "..####.", "...##..", "..##...", "..#....")),
-    "space": ("cell", ("...#...", "...#...", ".#####.", "...#...", "..#.#..", ".#...#.")),
-    "metallurgic": ("t4", ("#.....#", "#######", ".#####.", ".#####.", "..###..", ".#####.")),
-    "agricultural": ("moss", (".....##", "...####", "..###..", ".###...", ".#.....", "#......")),
-    "electromagnetic": ("t3", (".#.#.#.", "#######", ".#.#.#.", ".#.#.#.", "#######", ".#.#.#.")),
-    "cryogenic": ("water", ("#..#..#", ".#.#.#.", "..###..", "..###..", ".#.#.#.", "#..#..#")),
-    "promethium": ("glow", (".#####.", "#.....#", "#.###.#", "#.###.#", "#.....#", ".#####.")),
-}
-
-
-def card(subject):
-    """A punched dossier: clipped corner, coloured header, pictogram."""
-    m, rows = CARDS[subject]
+def track(ramped=False):
     p = Pen()
-    p.rect(2, 1, 12, 14, ("t1", 2))
-    p.rect(2, 1, 1, 14, ("t1", 3))
-    p.rect(2, 14, 12, 1, ("t1", 0))
-    p.rect(13, 3, 1, 12, ("t1", 1))
-    p.rect(2, 1, 10, 3, (m, 2))
-    p.rect(2, 1, 10, 1, (m, 3))
-    for x, y in ((12, 1), (13, 1), (13, 2), (12, 2)):
-        p.px[y][x] = None
-    p.rect(12, 3, 2, 1, (m, 1))
-    p.rows(4, 5, rows, m, 1)
-    for x in (4, 6, 9):
-        p.dot(x, 12, "slate", 1)
-    return p.done()
-
-
-# ---- machines, drawn as small elevations -------------------------------------
-def belt(t):
-    p, e = Pen(), "t%d" % t
-    p.rect(3, 1, 10, 14, ("rubber", 2))
-    for y in range(2, 15, 3):
-        p.rect(3, y, 10, 1, ("rubber", 0))
-    for x in (1, 13):
-        p.rect(x, 1, 2, 14, (e, 2))
-        p.rect(x, 1, 1, 14, (e, 3))
-    for y in (3, 9):
-        p.rows(4, y, ("...##...", "..####..", ".##..##.", "##....##"), e, 3 if t == 1 else 2)
-    return p.done()
-
-
-def under(t):
-    p, e = Pen(), "t%d" % t
-    p.rect(3, 8, 10, 7, ("rubber", 2))
-    p.rect(3, 10, 10, 1, ("rubber", 0))
-    p.rect(3, 13, 10, 1, ("rubber", 0))
-    p.rows(5, 11, ("..##..", ".####.", "##..##"), e, 2)
-    p.slab(1, 2, 14, 4, e)
-    p.slab(1, 6, 2, 9, "steel").slab(13, 6, 2, 9, "steel")
-    p.rect(3, 6, 10, 3, ("rubber", 0))
-    return p.done()
-
-
-def split(t):
-    p, e = Pen(), "t%d" % t
-    for x in (1, 9):
-        p.rect(x, 1, 6, 14, ("rubber", 2))
-        for y in (3, 12):
-            p.rect(x, y, 6, 1, ("rubber", 0))
-        p.rows(x + 1, 1, (".##.", "#..#"), e, 2).rows(x + 1, 13, (".##.", "#..#"), e, 2)
-    p.rect(7, 1, 2, 14, ("steel", 2))
-    p.slab(1, 5, 14, 6, e)
-    p.slab(6, 6, 4, 4, "brass").dot(7, 7, "slate", 0, 2, 2)
-    return p.done()
-
-
-def arm(t, long=False, fuel=False, jaw="pinch"):
-    p, e = Pen(), "t%d" % t
-    p.slab(5, 12, 8, 3, e)
-    p.slab(6, 10, 6, 2, "brass")
-    p.slab(7, 5, 4, 5, "steel")
-    if long:
-        p.slab(5, 1, 10, 2, "brass").slab(1, 1, 5, 2, "steel", 3)      # high, two-stage
-        p.slab(7, 0, 4, 4, e).slab(1, 3, 3, 2, e).dot(1, 5, "brass", 2, 1, 4).dot(3, 5, "brass", 2, 1, 4)
-        p.slab(7, 4, 4, 6, "slate")
-        return p.done()
-    else:
-        p.slab(3, 3, 11, 2, "steel", 3)
-    p.slab(7, 2, 4, 4, e)
-    p.slab(12, 2, 3, 4, "slate")
-    if fuel:
-        p.slab(11, 9, 4, 6, "terra").dot(12, 11, "glow", 3, 2, 2)
-    if jaw == "pinch":
-        p.slab(1, 5, 4, 2, e).dot(1, 7, "brass", 2, 1, 3).dot(4, 7, "brass", 2, 1, 3)
-    elif jaw == "clam":
-        p.slab(1, 5, 5, 2, e).dot(1, 7, "brass", 2, 2, 3).dot(4, 7, "brass", 2, 2, 3).dot(2, 9, "rubber", 2).dot(4, 9, "rubber", 2)
-    else:
-        p.slab(1, 5, 5, 2, e).slab(1, 7, 5, 2, "slate").dot(1, 9, "brass", 2).dot(5, 9, "brass", 2)
-    return p.done()
-
-
-def press(t):
-    p, e = Pen(), "t%d" % t
-    p.slab(1, 13, 14, 2, "slate")
-    p.slab(2, 7, 12, 6, "steel")
-    p.rect(2, 10, 12, 2, ("rubber", 1))
-    p.rect(1, 7, 14, 2, (e, 2)), p.rect(1, 7, 14, 1, (e, 3))
-    for i in range(t):
-        x = {1: (6,), 2: (3, 9), 3: (2, 6, 10)}[t][i]
-        p.slab(x, 4, 4, 3, "copper" if i == 1 else "brass")
-        p.dot(x + 1, 3, "brass", 3).dot(x + 2, 5, "slate", 1)
-    if t == 1:
-        p.slab(3, 1, 10, 2, "steel").rect(3, 3, 1, 4, ("steel", 1)), p.rect(12, 3, 1, 4, ("steel", 1))
-    return p.done()
-
-
-def kiln():
-    p = Pen()
-    p.slab(1, 12, 14, 3, "lime")
-    p.slab(2, 7, 12, 5, "terra").slab(4, 4, 8, 3, "terra")
-    p.rect(2, 7, 12, 1, ("t1", 3))
-    p.slab(9, 1, 3, 4, "terra").rect(8, 1, 5, 1, ("lime", 3))
-    p.rect(5, 8, 6, 6, ("lime", 2)), p.rect(6, 9, 4, 5, ("glow", 2)), p.rect(6, 12, 4, 2, ("glow", 3)), p.rect(6, 9, 4, 1, ("glow", 0))
-    for x, y in ((3, 9), (12, 10), (5, 5), (3, 11)):
-        p.dot(x, y, "terra", 1)
-    return p.done()
-
-
-def converter():
-    p = Pen()
-    p.slab(1, 12, 14, 3, "slate").slab(2, 7, 12, 5, "steel").slab(3, 5, 10, 2, "steel")
-    p.rect(1, 7, 14, 2, ("t2", 2)), p.rect(1, 7, 14, 1, ("t2", 3))
-    for x in (4, 9):
-        p.slab(x, 1, 3, 4, "slate").rect(x, 1, 3, 1, ("brass", 3))
-    p.rect(4, 9, 8, 5, ("brass", 2)), p.rect(5, 10, 6, 4, ("glow", 2)), p.rect(5, 12, 6, 2, ("glow", 3))
-    return p.done()
-
-
-def coilfurnace():
-    p = Pen()
-    p.slab(1, 12, 14, 3, "slate").slab(2, 8, 12, 4, "steel")
-    p.rect(1, 8, 14, 2, ("t3", 2)), p.rect(1, 8, 14, 1, ("t3", 3))
-    for y in (2, 4, 6):
-        p.rect(4, y, 8, 1, ("copper", 3)), p.rect(4, y + 1, 8, 1, ("copper", 1))
-    p.rect(5, 1, 6, 1, ("glow", 3))
-    p.slab(1, 4, 2, 4, "steel").slab(13, 4, 2, 4, "steel")
-    return p.done()
-
-
-def drill(t):
-    p, e, m = Pen(), "t%d" % t, "wood" if t == 1 else "steel"
-    p.rect(2, 6, 2, 9, (m, 2)), p.rect(12, 6, 2, 9, (m, 1)), p.rect(2, 6, 1, 9, (m, 3))
-    p.slab(1, 5, 14, 2, e)
-    p.slab(5, 2, 6, 3, "terra" if t == 1 else "slate")
-    if t == 1:
-        p.slab(10, 1, 2, 4, "slate").dot(6, 3, "glow", 3, 2, 1)
-    else:
-        p.slab(4, 1, 8, 1, "brass")
-    p.rect(7, 7, 2, 8, ("steel", 1))
-    for i, y in enumerate((7, 9, 11)):
-        p.rect(5 + (i == 2), y, 6 - 2 * (i == 2), 1, ("steel", 3)), p.rect(6, y + 1, 5 - (i == 2), 1, ("steel", 1))
-    return p.done()
-
-
-def glasshouse():
-    p = Pen()
-    p.slab(1, 11, 14, 4, "lime").rect(1, 11, 14, 2, ("t2", 2)), p.rect(1, 11, 14, 1, ("t2", 3))
-    p.rect(2, 5, 12, 6, ("glass", 1)), p.rect(4, 2, 8, 3, ("glass", 2)), p.rect(6, 1, 4, 1, ("brass", 3))
-    for x in (2, 7, 13):
-        p.rect(x, 5, 1, 6, ("brass", 2))
-    p.rect(2, 5, 12, 1, ("brass", 3)), p.rect(4, 2, 1, 3, ("brass", 2)), p.rect(11, 2, 1, 3, ("brass", 2))
-    p.rect(9, 7, 2, 2, ("glow", 2)), p.rect(4, 8, 2, 3, ("t3", 2)), p.dot(4, 6, "glass", 3).dot(5, 3, "glass", 3, 2)
-    return p.done()
-
-
-def chest(kind):
-    from models.chests import ROLES
-    p = Pen()
-    if kind == "wooden-chest":
-        p.slab(2, 7, 12, 7, "wood").slab(1, 3, 14, 4, "wood", 2).rect(2, 10, 12, 1, ("wood", 0))
-        p.rect(4, 3, 1, 11, ("slate", 2)), p.rect(11, 3, 1, 11, ("slate", 2)), p.rect(7, 6, 2, 3, ("brass", 3))
-        return p.done()
-    lid = ROLES[kind][0] if kind in ROLES else "steel"
-    p.slab(2, 9, 12, 5, "steel").rect(1, 9, 2, 6, ("slate", 2)), p.rect(13, 9, 2, 6, ("slate", 2))
-    if kind in ROLES:
-        p.slab(1, 1, 14, 8, lid)
-        rows = ROLES[kind][2]
-        p.rows(4, 2, rows, "slate", 0)
-    else:
-        p.slab(1, 3, 14, 5, lid).rect(3, 5, 10, 1, ("steel", 1))
-        if kind == "steel-chest":
-            p.rect(1, 7, 14, 2, ("t2", 2)), p.rect(1, 7, 14, 1, ("t2", 3)), p.rect(6, 2, 4, 1, ("brass", 3))
-        p.rect(7, 8, 2, 3, ("brass", 3))
-    return p.done()
-
-
-def pole(kind):
-    p = Pen()
-    m, e = {"small": ("wood", "t1"), "medium": ("steel", "t2"), "big": ("steel", "t3")}[kind]
-    if kind == "big":
-        for y in range(5, 15):
-            d = 1 + (y - 5) // 3
-            p.rect(7 - d, y, 1, 1, (m, 3)), p.rect(8 + d, y, 1, 1, (m, 2))
-            if y % 3 == 1:
-                p.rect(7 - d, y, 2 + 2 * d, 1, ("slate", 3))
-        p.slab(1, 4, 14, 2, m).slab(6, 1, 4, 3, m).rect(5, 6, 6, 1, (e, 2))
-        xs, y = (2, 12), 2
-    else:
-        p.rect(7, 2, 2, 12, (m, 2)), p.rect(7, 2, 1, 12, (m, 3))
-        p.slab(5, 13, 6, 2, "lime" if kind == "small" else "slate")
-        p.slab(2, 5, 12, 2, m if kind == "small" else "slate").rect(6, 5, 4, 3, (e, 2))
-        if kind == "medium":
-            p.slab(4, 9, 8, 1, "slate").dot(4, 8, "lime", 3).dot(11, 8, "lime", 3)
-        xs, y = (2, 12), 2
-    for x in xs:
-        p.rect(x, y, 2, 1, ("lime", 3)), p.rect(x, y + 1, 2, 1, ("lime", 1))
-    return p.done()
-
-
-def subst():
-    p = Pen()
-    p.slab(1, 13, 14, 2, "stone").slab(3, 6, 10, 7, "steel").rect(2, 7, 12, 2, ("t3", 2)), p.rect(2, 7, 12, 1, ("t3", 3))
-    for x in (4, 7, 10):
-        p.rect(x, 1 if x == 7 else 3, 2, 5 if x == 7 else 3, ("lime", 3)), p.rect(x, 4, 2, 1, ("brass", 1))
-    p.rows(6, 9, ("..##", ".##.", "####", ".##."), "glow", 2)
-    return p.done()
-
-
-def solar():
-    p = Pen()
-    for i, y in enumerate((2, 6, 10)):
-        p.slab(1, y, 14, 4, "cell", 1).rect(1, y + 3, 14, 1, ("steel", 2))
-        for x in (5, 10):
-            p.rect(x, y, 1, 3, ("steel", 1))
-        p.dot(2 + i, y + 1, "cell", 3).dot(7 + i, y + 1, "cell", 3, 2)
-    p.rect(3, 14, 2, 1, ("slate", 2)), p.rect(11, 14, 2, 1, ("slate", 2))
-    return p.done()
-
-
-def battery():
-    p = Pen()
-    p.slab(1, 13, 14, 2, "slate")
-    for x in (2, 9):
-        p.slab(x, 5, 5, 8, "water", 1).rect(x, 4, 5, 1, ("brass", 3)), p.rect(x + 1, 2, 3, 2, ("copper", 2)), p.dot(x + 1, 6, "water", 3, 1, 3)
-    p.rect(3, 1, 10, 1, ("brass", 3)), p.rect(1, 9, 14, 2, ("t2", 2)), p.rect(1, 9, 14, 1, ("t2", 3))
-    p.rect(7, 2, 2, 11, ("steel", 2)), p.rect(7, 2, 2, 2, ("glow", 3))
-    return p.done()
-
-
-def boil():
-    p = Pen()
-    p.slab(1, 13, 14, 2, "lime").slab(2, 9, 12, 4, "terra").slab(1, 4, 14, 5, "copper")
-    p.rect(4, 3, 2, 7, ("t1", 2)), p.rect(10, 3, 2, 7, ("t1", 2)), p.slab(7, 1, 2, 3, "brass")
-    p.rect(3, 10, 4, 3, ("glow", 2)), p.rect(9, 10, 4, 3, ("glow", 2)), p.rect(3, 12, 4, 1, ("glow", 3)), p.rect(9, 12, 4, 1, ("glow", 3))
-    return p.done()
-
-
-def engine():
-    p = Pen()
-    p.slab(1, 13, 14, 2, "slate").slab(1, 7, 6, 5, "steel").rect(2, 7, 1, 5, ("t1", 2)), p.rect(5, 7, 1, 5, ("t1", 2))
-    p.rect(7, 9, 3, 1, ("steel", 3))
-    p.rows(7, 4, ("..####..", ".######.", "##....##", "##.##.##", "##.##.##", "##....##", ".######.", "..####.."), "copper", 2)
-    p.rows(7, 4, ("..####..", ".##"), "copper", 3).dot(10, 7, "brass", 3, 2, 2)
-    return p.done()
-
-
-def shorepump():
-    p = Pen()
-    p.slab(6, 13, 9, 2, "lime").slab(6, 6, 8, 7, "steel").rect(5, 5, 10, 2, ("t1", 2)), p.rect(5, 5, 10, 1, ("t1", 3))
-    p.slab(6, 2, 8, 2, "brass").rect(9, 4, 2, 1, ("slate", 2)), p.slab(2, 7, 4, 3, "copper").slab(1, 7, 3, 6, "copper")
-    p.rect(1, 13, 3, 2, ("slate", 1)), p.slab(8, 8, 4, 4, "brass").dot(9, 9, "slate", 0, 2, 2)
-    return p.done()
-
-
-def pipes(down=False):
-    p = Pen()
-    if down:
-        p.slab(1, 11, 14, 4, "lime").slab(4, 5, 8, 6, "copper").slab(5, 1, 6, 4, "copper").rect(4, 1, 8, 2, ("brass", 2)), p.rect(4, 1, 8, 1, ("brass", 3))
-        p.rows(5, 7, ("##..##", ".####.", "..##.."), "slate", 0)
-        return p.done()
-    p.slab(1, 5, 14, 6, "copper").rect(1, 9, 14, 2, ("copper", 1))
-    for x in (1, 12):
-        p.slab(x, 4, 3, 8, "brass")
-    p.slab(6, 6, 4, 4, "water", 2)
-    return p.done()
-
-
-def tank():
-    p = Pen()
-    p.slab(1, 13, 14, 2, "stone").slab(2, 3, 12, 10, "steel").rect(4, 1, 8, 2, ("steel", 3)), p.rect(6, 1, 4, 1, ("brass", 3))
-    p.rect(2, 4, 12, 2, ("t1", 2)), p.rect(2, 4, 12, 1, ("t1", 3)), p.rect(2, 10, 12, 1, ("slate", 2))
-    p.rect(3, 6, 1, 7, ("steel", 3)), p.rect(12, 6, 2, 7, ("steel", 1)), p.rect(6, 7, 3, 5, ("brass", 2)), p.rect(7, 8, 1, 3, ("water", 3))
-    return p.done()
-
-
-def fuel(kind):
-    p = Pen()
-    if kind == "solid-fuel":                        # pressed briquette
-        p.slab(2, 4, 12, 9, "coal", 2).rect(2, 7, 12, 2, ("glow", 1)), p.rect(2, 7, 12, 1, ("glow", 2))
-        p.dot(4, 5, "coal", 3, 3).dot(10, 11, "coal", 0, 2)
-    elif kind == "rocket-fuel":                     # canister
-        p.slab(4, 4, 8, 10, "t4").rect(4, 4, 1, 10, ("t4", 3)), p.slab(6, 1, 4, 3, "brass").rect(4, 8, 8, 2, ("t1", 3))
-        p.dot(7, 11, "glow", 3, 2, 2)
-    else:                                           # shielded cell
-        p.slab(3, 2, 10, 12, "slate").rect(5, 4, 6, 8, ("leaf", 3)), p.rect(5, 4, 2, 8, ("leaf", 2)), p.rect(3, 7, 10, 2, ("brass", 2))
-    return p.done()
+    for y in range(2, 15, 4):
+        p.slab(2, y, 12, 2, "wood", 2)
+    for x in (4, 10):
+        p.rect(x, 1, 2, 14, ("rust", 2)).rect(x, 1, 1, 14, ("iron", 3))
+    if ramped:
+        p.rect(1, 11, 14, 4, ("conc", 2)).rect(1, 11, 14, 1, ("conc", 3))
+    return p.wear(1)
 
 
 def missing():
-    """Fallback: an untagged crate label with a query mark. Loud on purpose."""
+    """No icon yet: a tag wired to an empty crate."""
     p = Pen()
-    for y in range(1, 15):
-        for x in range(1, 15):
-            p.set(x, y, ("t4", 2) if (x + y) // 3 % 2 else ("t1", 3))
-    p.rect(3, 3, 10, 10, ("rubber", 1))
-    p.rows(5, 4, (".####.", "##..##", "....##", "...##.", "..##..", "......", "..##..", "..##.."), "t1", 3)
-    return p.done()
+    p.slab(1, 1, 14, 14, "gun", 1).slab(3, 3, 10, 10, "t4", 2)
+    return p.rows(5, 4, (".####.", "##..##", "....##", "...##.", "..##..", "......", "..##..", "..##.."), "bone", 3)
 
 
-def icons():
-    out = {
-        "missing": missing(),
-        "iron-ore": lump("steel", "terra"), "copper-ore": lump("copper", "t2"), "coal": lump("coal", "coal"),
-        "stone": lump("lime", "lime"), "uranium-ore": lump("stone", "leaf"),
-        "iron-plate": sheet("steel"), "copper-plate": sheet("copper"), "steel-plate": sheet("slate", 2),
-        "stone-brick": bricks(), "wood": logs(), "iron-gear-wheel": gear_icon(), "copper-cable": cable(), "iron-stick": rods(),
-        "electronic-circuit": circuit(1), "advanced-circuit": circuit(2), "processing-unit": circuit(3),
-        "burner-inserter": arm(1, fuel=True), "inserter": arm(1), "long-handed-inserter": arm(1, long=True),
-        "fast-inserter": arm(2), "bulk-inserter": arm(3, jaw="clam"), "stack-inserter": arm(4, jaw="platen"),
-        "stone-furnace": kiln(), "steel-furnace": converter(), "electric-furnace": coilfurnace(),
-        "burner-mining-drill": drill(1), "electric-mining-drill": drill(2), "lab": glasshouse(),
-        "small-electric-pole": pole("small"), "medium-electric-pole": pole("medium"), "big-electric-pole": pole("big"),
-        "substation": subst(), "solar-panel": solar(), "accumulator": battery(), "boiler": boil(), "steam-engine": engine(),
-        "offshore-pump": shorepump(), "pipe": pipes(), "pipe-to-ground": pipes(True), "storage-tank": tank(),
-        "solid-fuel": fuel("solid-fuel"), "rocket-fuel": fuel("rocket-fuel"), "nuclear-fuel": fuel("nuclear-fuel"),
-    }
-    for t, n in ((1, ""), (2, "fast-"), (3, "express-"), (4, "turbo-")):
-        out[n + "transport-belt"], out[n + "underground-belt"], out[n + "splitter"] = belt(t), under(t), split(t)
-    for t in (1, 2, 3):
-        out["assembling-machine-%d" % t] = press(t)
-    for k in ("wooden-chest", "iron-chest", "steel-chest", "active-provider-chest", "passive-provider-chest",
-              "storage-chest", "buffer-chest", "requester-chest"):
-        out[k] = chest(k)
-    for s in CARDS:
-        out[s + "-science-pack"] = card(s)
+# ---- the list ----------------------------------------------------------------
+FLUIDS = {"water": "water", "steam": "frost", "sulfuric-acid": "acid", "crude-oil": "coal", "heavy-oil": "scale", "light-oil": "ochre", "petroleum-gas": "raw",
+          "lubricant": "olive", "ammoniacal-solution": "cell", "ammonia": "sage", "fluorine": "scrub", "fluoroketone-cold": "t2", "fluoroketone-hot": "t4",
+          "holmium-solution": "raw", "electrolyte": "t3", "lithium-brine": "bone", "lava": "rust", "molten-iron": "iron", "molten-copper": "rust",
+          "thruster-fuel": "ochre", "thruster-oxidizer": "frost", "fusion-plasma": "raw", "fluid-unknown": "gun"}
+HOT = ("lava", "molten-iron", "molten-copper", "fusion-plasma")
+BOLT = ("....##.", "...##..", "..####.", "...##..", "..##...")
+CROSS = (".#...#.", "..#.#..", "...#...", "..#.#..", ".#...#.")
+SQUARE = ("#######", "#.....#", "#.....#", "#######")
+ARROW = ("...#...", "..###..", ".#####.", "...#...", "...#...")
+WAVE = (".##..##", "#..##..", ".......", ".##..##", "#..##..")
+DIGITS = (("###", "#.#", "#.#", "#.#", "###"), ("##.", ".#.", ".#.", ".#.", "###"), ("###", "..#", "###", "#..", "###"), ("###", "..#", "###", "..#", "###"),
+          ("#.#", "#.#", "###", "..#", "..#"), ("###", "#..", "###", "..#", "###"), ("###", "#..", "###", "#.#", "###"), ("###", "..#", "..#", "..#", "..#"),
+          ("###", "#.#", "###", "#.#", "###"), ("###", "#.#", "###", "..#", "###"))
+
+# form -> {item: arguments}
+TABLE = {
+    lump: {"iron-ore": ("iron", "rust", 1), "copper-ore": ("scale", "t2", 2), "coal": ("coal", None, 3), "stone": ("stone", None, 4), "uranium-ore": ("stone", "acid", 5),
+           "tungsten-ore": ("chitin", "cell", 6), "calcite": ("bone", "frost", 7), "holmium-ore": ("raw", "bone", 8), "scrap": ("rust", "worn", 9), "ice": ("frost", None, 10),
+           "lithium": ("frost", "bone", 11), "metallic-asteroid-chunk": ("iron", "worn", 12), "carbonic-asteroid-chunk": ("coal", "gun", 13),
+           "oxide-asteroid-chunk": ("frost", "water", 14), "promethium-asteroid-chunk": ("raw", "glow", 15), "uranium-235": ("acid", "bone", 16), "uranium-238": ("olive", "acid", 17)},
+    powder: {"sulfur": ("acid",), "carbon": ("coal", "gun"), "spoilage": ("scrub", "earth"), "nutrients": ("ochre", "leaf"), "landfill": ("earth", "stone")},
+    plate: {"iron-plate": ("iron",), "copper-plate": ("rust",), "steel-plate": ("gun", "worn"), "holmium-plate": ("raw",), "lithium-plate": ("frost",), "tungsten-plate": ("chitin",), "low-density-structure": ("sage", "rust")},
+    bars: {"plastic-bar": ("bone",), "tungsten-carbide": ("chitin",), "superconductor": ("t3",), "solid-fuel": ("coal",), "explosives": ("t4",), "cliff-explosives": ("rust",)},
+    coil: {"copper-cable": ("rust",), "carbon-fiber": ("coal", "iron"), "red-wire": ("t4",), "green-wire": ("leaf",), "copper-wire": ("rust", "iron")},
+    wheel: {"iron-gear-wheel": (), "coin": ("ochre",)},
+    rods: {"iron-stick": ("iron",)},
+    logs: {"wood": ()},
+    blocks: {"stone-brick": ("stone",)},
+    board: {"electronic-circuit": (1,), "advanced-circuit": (2, 2), "processing-unit": (3, 3), "quantum-processor": (4, 3)},
+    frame: {"engine-unit": ("iron",), "electric-engine-unit": ("olive", "rust"), "flying-robot-frame": ("sage", "worn"), "rocket-part": ("ochre", "iron")},
+    cell: {"battery": ("rust",), "supercapacitor": ("t3",), "uranium-fuel-cell": ("acid",), "depleted-uranium-fuel-cell": ("coal",), "fusion-power-cell": ("raw", "sage"), "tesla-ammo": ("t2",)},
+    drum: {"barrel": ("gun",), "flamethrower-ammo": ("t4",)},
+    slabs: {"concrete": ("conc",), "hazard-concrete": ("conc", "ochre"), "refined-concrete": ("stone",), "refined-hazard-concrete": ("stone", "ochre"), "foundation": ("iron",), "ice-platform": ("frost",),
+            "space-platform-foundation": ("sage",), "artificial-yumako-soil": ("earth", "raw"), "overgrowth-yumako-soil": ("scrub", "raw"), "artificial-jellynut-soil": ("earth", "frost"), "overgrowth-jellynut-soil": ("scrub", "frost")},
+    fruit: {"yumako": ("raw",), "jellynut": ("frost",), "biter-egg": ("bone", "raw"), "pentapod-egg": ("chitin", "raw")},
+    carcass: {"raw-fish": ()},
+    seed: {"yumako-seed": ("raw",), "jellynut-seed": ("frost",), "tree-seed": ("wood",)},
+    tray: {"yumako-mash": ("raw",), "jelly": ("frost",), "bioflux": ("leaf",), "iron-bacteria": ("iron",), "copper-bacteria": ("rust",)},
+    rounds: {"firearm-magazine": ("ochre",), "piercing-rounds-magazine": ("ochre", "iron"), "uranium-rounds-magazine": ("ochre", "acid"), "shotgun-shell": ("t4", "ochre"), "piercing-shotgun-shell": ("t4", "iron")},
+    shell: {"cannon-shell": ("ochre",), "explosive-cannon-shell": ("ochre", "t4"), "uranium-cannon-shell": ("ochre", "acid"), "explosive-uranium-cannon-shell": ("t4", "acid"), "artillery-shell": ("olive", "iron", 4),
+            "railgun-ammo": ("frost", "gun", 1), "rocket-fuel": ("t4", "worn", 3), "nuclear-fuel": ("acid", "gun", 3)},
+    missile: {"rocket": ("olive",), "explosive-rocket": ("t4",), "atomic-bomb": ("acid",), "capture-robot-rocket": ("t3",)},
+    bomb: {"grenade": ("olive",), "cluster-grenade": ("olive", "t4"), "poison-capsule": ("scrub", "acid"), "slowdown-capsule": ("cell", "frost"), "defender-capsule": ("iron", "t1"), "distractor-capsule": ("iron", "t2"), "destroyer-capsule": ("iron", "t4")},
+    gun: {"pistol": ("gun", 0, False), "submachine-gun": ("gun", 1), "shotgun": ("wood", 3, False), "combat-shotgun": ("olive", 3), "flamethrower": ("t4", 2, True, "coal"), "rocket-launcher": ("olive", 3, False),
+          "railgun": ("frost", 3, False), "teslagun": ("t2", 2), "tank-machine-gun": ("iron", 2), "vehicle-machine-gun": ("iron", 1), "tank-flamethrower": ("rust", 2), "tank-cannon": ("iron", 3, False), "artillery-wagon-cannon": ("olive", 3, True),
+          **{"spidertron-rocket-launcher-%d" % i: ("ochre", 3, i % 2 == 0) for i in range(1, 5)}},
+    vest: {"light-armor": ("wood", 0), "heavy-armor": ("iron", 1), "modular-armor": ("sage", 2), "power-armor": ("ochre", 3), "power-armor-mk2": ("t2", 3), "mech-armor": ("t4", 4)},
+    unit: {"repair-pack": ("sage", CROSS), "discharge-defense-remote": ("t2", BOLT), "artillery-targeting-remote": ("olive", CROSS),
+           **{n + "-equipment": a for n, a in {
+               "battery": ("rust", SQUARE, 1), "battery-mk2": ("rust", SQUARE, 2), "battery-mk3": ("rust", SQUARE, 3), "belt-immunity": ("gun", WAVE), "discharge-defense": ("t2", BOLT),
+               "energy-shield": ("cell", CROSS, 1), "energy-shield-mk2": ("cell", CROSS, 2), "exoskeleton": ("ochre", ARROW), "fission-reactor": ("acid", SQUARE), "fusion-reactor": ("raw", SQUARE, 2), "night-vision": ("leaf", WAVE),
+               "personal-laser-defense": ("t4", BOLT), "personal-roboport": ("sage", ARROW, 1), "personal-roboport-mk2": ("sage", ARROW, 2), "solar-panel": ("cell", SQUARE), "electric-energy-interface": ("t1", BOLT), "toolbelt": ("wood", WAVE)}.items()}},
+    clipboard: {"blueprint": ("cell", SQUARE), "blueprint-book": ("cell", WAVE), "deconstruction-planner": ("t4", CROSS), "upgrade-planner": ("olive", ARROW), "copy-paste-tool": ("gun", SQUARE), "cut-paste-tool": ("rust", SQUARE),
+                "selection-tool": ("gun", CROSS), "spidertron-remote": ("ochre", ARROW), **{"parameter-%d" % i: ("coal", ("", *("  " + r for r in g))) for i, g in enumerate(DIGITS)}},
+    module: {"empty-module-slot": ("gun", 0), **{k + "-module" + ("-%d" % n if n > 1 else ""): (m, n) for k, m in (("speed", "t2"), ("efficiency", "olive"), ("productivity", "t4"), ("quality", "t3")) for n in (1, 2, 3)}},
+    case: {"science": ("space",), "space-platform-starter-pack": ("logistic",), **{s + "-science-pack": (s,) for s in CARGO}},
+    missing: {"missing": (), "item-unknown": (), "no-item": ()},
+    track: {"rail": (), "rail-ramp": (True,)},
+}
+
+
+def model_icon(m):
+    return from_model(m, 10 if m.shape_key == "pipe" else 0)
+
+
+def icons(drawn, aliases, no_icon):
+    """`drawn` is {name: model_icon}; names in `no_icon` are not items."""
+    out = {n: f for n, f in drawn.items() if n not in no_icon and not n.startswith("kit-")}
+    for a, t in aliases.items():
+        if t["model"] in out and a not in no_icon:
+            out[a] = out[t["model"]]
+    for form, items in TABLE.items():
+        for name, args in items.items():
+            out[name] = form(*args)
+    for n, m in FLUIDS.items():
+        out[n] = vessel(m, n in HOT)
+        out[n + "-barrel"] = drum(m)
     return out

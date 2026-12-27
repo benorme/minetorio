@@ -1,10 +1,16 @@
 //! The world: storage, the tick, actions, snapshots.
 
 use crate::action::*;
+use crate::belts::{BeltRow, LoaderRow, SurfaceBelts};
 use crate::crafter::Crafters;
+use crate::drill::Drills;
 use crate::entity::*;
+use crate::force::{Bonuses, Force};
+use crate::inserter::Inserters;
 use crate::inventory::*;
 use crate::job::{ClockId, Clocks, Job};
+use crate::lab::Labs;
+use crate::power::{Grid, PoleRow, SourceRow};
 use crate::proto::*;
 use crate::snap::Snap;
 use crate::stats::Stats;
@@ -16,7 +22,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 1;
+pub const SNAPSHOT_VERSION: u32 = 2;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -29,20 +35,6 @@ state_struct! {
     #[derive(Clone, Copy, Debug)]
     pub struct ChestRow { pub id: EntityId, pub inv: InvId }
 }
-state_struct! {
-    /// A consumer's electric draw changed by `delta` micro-joules per tick.
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct DrawChange { pub entity: EntityId, pub delta: i64 }
-}
-state_struct! {
-    /// Mailbox from machines to the power stage.
-    #[derive(Default)]
-    pub struct PowerSeam {
-        /// Written by machines, consumed by the next `stage_power`.
-        pub(crate) draw_changes: Vec<DrawChange>,
-    }
-}
-
 pub struct World {
     pub(crate) protos: Arc<Prototypes>,
     pub(crate) now: Tick,
@@ -55,23 +47,44 @@ pub struct World {
     pub(crate) wheel: Wheel,
     pub(crate) surfaces: Vec<Surface>,
     pub(crate) stats: Stats,
-    pub(crate) power: PowerSeam,
+    pub(crate) grid: Grid,
     /// Fluid amounts held by machines, 1/65536 unit.
     pub(crate) fluids: RangePool<u64>,
     pub(crate) inert: Vec<InertRow>,
     pub(crate) chests: Vec<ChestRow>,
     pub(crate) crafters: Crafters,
+    /// One lane network per surface.
+    pub(crate) belts: Vec<SurfaceBelts>,
+    pub(crate) belt_rows: Vec<BeltRow>,
+    pub(crate) loaders: Vec<LoaderRow>,
+    pub(crate) inserters: Inserters,
+    pub(crate) drills: Drills,
+    pub(crate) labs: Labs,
+    pub(crate) poles: Vec<PoleRow>,
+    pub(crate) sources: Vec<SourceRow>,
+    pub(crate) forces: Vec<Force>,
     /// Saved but not hashed: peers may hold different future input.
     actions: BTreeMap<(Tick, (PlayerId, u32)), ActionKind>,
     /// Saved but not hashed: drained at the host's pace.
-    events: Vec<Event>,
+    pub(crate) events: Vec<Event>,
+    /// Scratch, empty between stages: footprints changed by this tick's
+    /// actions, and what was mined by whom.
+    pub(crate) edits: Vec<(SurfaceId, TileRect)>,
+    pub(crate) mined_by: Vec<(EntityId, PlayerId)>,
+    /// Entities that have to find their targets for the first time, or anew.
+    pub(crate) fresh: Vec<EntityId>,
+    /// Items to put back on `(surface, line, position)` once belts are rebuilt.
+    pub(crate) reseed: Vec<(u16, tp_belt::LineId, u16, tp_belt::Payload)>,
+    pub(crate) suns: Vec<f64>,
+    pub(crate) no_bonuses: Bonuses,
     pub(crate) times: StageTimes,
 }
 
 /// The hashed part of the world, in snapshot order. Add new classes here.
 macro_rules! world_state {
     ($m:ident) => {
-        $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, power, fluids, inert, chests, crafters)
+        $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, chests, crafters,
+            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces)
     };
 }
 
@@ -97,13 +110,28 @@ impl World {
             wheel: Wheel::default(),
             surfaces: Vec::new(),
             stats: Stats::default(),
-            power: PowerSeam::default(),
+            grid: Grid::default(),
             fluids: RangePool::default(),
             inert: Vec::new(),
             chests: Vec::new(),
             crafters: Crafters::default(),
+            belts: Vec::new(),
+            belt_rows: Vec::new(),
+            loaders: Vec::new(),
+            inserters: Inserters::default(),
+            drills: Drills::default(),
+            labs: Labs::default(),
+            poles: Vec::new(),
+            sources: Vec::new(),
+            forces: Vec::new(),
             actions: BTreeMap::new(),
             events: Vec::new(),
+            edits: Vec::new(),
+            mined_by: Vec::new(),
+            fresh: Vec::new(),
+            reseed: Vec::new(),
+            suns: Vec::new(),
+            no_bonuses: Bonuses::default(),
             times: StageTimes::default(),
         }
     }
@@ -163,13 +191,7 @@ impl World {
                 self.events.push(Event::ActionRejected { player, seq, reason: why as u8 });
             }
         }
-    }
-
-    /// Seam: fold `power.draw_changes` into the networks and set each network
-    /// clock's step to its satisfaction. Every clock then advances once.
-    fn stage_power(&mut self) {
-        self.power.draw_changes.clear();
-        self.clocks.advance();
+        self.flush_edits();
     }
 
     /// The wheel slot in insertion order, then each clock's queue while its head
@@ -178,7 +200,7 @@ impl World {
         let mut cursor = self.wheel.begin(self.now);
         while let Some(b) = self.wheel.next_block(&mut cursor) {
             self.times.events_fired += b.events().len() as u64;
-            self.preload(b.events());
+            self.preload(b.events().iter().map(|e| e.entity));
             b.events().iter().for_each(|e| self.fire(e));
         }
         let mut cursor = 0;
@@ -192,15 +214,24 @@ impl World {
     /// at a time for the whole block, so the cache misses overlap instead of
     /// queueing up. Has no effect on state.
     #[inline]
-    fn preload(&self, events: &[TimerEvent]) {
-        let mut rows = [usize::MAX; BLOCK];
-        for (r, e) in rows.iter_mut().zip(events) {
-            if let Some((Class::Crafter, i)) = self.ents.locate(e.entity) {
-                *r = i;
+    fn preload(&self, ids: impl Iterator<Item = EntityId>) {
+        let (mut crafters, mut arms) = ([usize::MAX; BLOCK], [usize::MAX; BLOCK]);
+        let (mut c, mut a) = (0, 0);
+        for id in ids.take(BLOCK) {
+            match self.ents.locate(id) {
+                Some((Class::Crafter, i)) => {
+                    crafters[c] = i;
+                    c += 1;
+                }
+                Some((Class::Inserter, i)) => {
+                    arms[a] = i;
+                    a += 1;
+                }
+                _ => {}
             }
         }
-        let rows = &rows[..events.len()];
-        self.crafters.preload(rows, &self.inv);
+        self.crafters.preload(&crafters[..c], &self.inv);
+        self.inserters.preload(&arms[..a], &self.belts);
     }
 
     #[inline]
@@ -237,24 +268,51 @@ impl World {
         done
     }
 
-    /// Seam for power topology changes: `id` now runs on `clock`, which reads
-    /// `delta` more than its old one. Call during stage 1.
+    /// `id` now runs on `clock`, which reads `delta` more than its old one.
+    /// Called during stage 1.
     pub(crate) fn shift_jobs(&mut self, id: EntityId, clock: ClockId, delta: i64) {
         match self.ents.locate(id) {
             Some((Class::Crafter, i)) => {
                 self.crafters.hot[i].job.rehome(clock, delta);
                 self.crafter_restart_timer(i);
             }
-            Some((Class::Inert | Class::Chest, _)) | None => {}
+            Some((Class::Drill, i)) => {
+                self.drills.hot[i].job.rehome(clock, delta);
+                self.drill_restart_timer(i);
+            }
+            Some((Class::Lab, i)) => {
+                self.labs.hot[i].job.rehome(clock, delta);
+                self.lab_restart_timer(i);
+            }
+            Some((Class::Inserter, i)) => self.inserter_shift(i, clock, delta),
+            _ => {}
+        }
+    }
+    /// The clock an entity's jobs run on.
+    pub fn clock_of(&self, id: EntityId) -> Option<ClockId> {
+        Some(match self.ents.locate(id)? {
+            (Class::Crafter, i) => self.crafters.hot[i].job.clock,
+            (Class::Drill, i) => self.drills.hot[i].job.clock,
+            (Class::Lab, i) => self.labs.hot[i].job.clock,
+            (Class::Inserter, i) => self.inserters.hot[i].job.clock,
+            _ => return None,
+        })
+    }
+    /// Put a machine that has not started anything on a clock.
+    pub(crate) fn set_clock(&mut self, id: EntityId, clock: ClockId) {
+        if let Some(old) = self.clock_of(id) {
+            let delta = self.clocks.value(clock).wrapping_sub(self.clocks.value(old)) as i64;
+            self.shift_jobs(id, clock, delta);
         }
     }
 
-    /// Seam: advance awake lanes; wake lane waiters with `ents.wake_list`.
-    fn stage_belts(&mut self) {}
-
     fn stage_wake(&mut self) {
         let mut cursor = 0;
-        while let Some(id) = self.ents.pop_wake(&mut cursor) {
+        loop {
+            if cursor % BLOCK == 0 {
+                self.preload(self.ents.upcoming(cursor));
+            }
+            let Some(id) = self.ents.pop_wake(&mut cursor) else { break };
             if let Some((class, i)) = self.ents.locate(id) {
                 self.on_wake(class, i);
             }
@@ -272,21 +330,30 @@ impl World {
 
     fn on_timer(&mut self, class: Class, i: usize) {
         match class {
+            Class::Inserter => self.inserter_timer(i),
             Class::Crafter => self.crafter_timer(i),
-            Class::Inert | Class::Chest => {}
+            Class::Drill => self.drill_timer(i),
+            Class::Lab => self.lab_timer(i),
+            Class::Loader => self.ents.enqueue(self.loaders[i].id),
+            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
         }
     }
 
     fn on_wake(&mut self, class: Class, i: usize) {
         match class {
+            Class::Inserter => self.inserter_wake(i),
             Class::Crafter => self.crafter_wake(i),
-            Class::Inert | Class::Chest => {}
+            Class::Drill => self.drill_wake(i),
+            Class::Lab => self.lab_wake(i),
+            Class::Loader => self.loader_wake(i),
+            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
         }
     }
 
     fn class_insert(&mut self, class: Class, info: EntityInfo) -> EntityId {
         let protos = self.protos.clone();
-        match (class, &protos.entities[info.proto.idx()].data) {
+        let data = &protos.entities[info.proto.idx()].data;
+        match (class, data) {
             (Class::Chest, EntityData::Chest { slots, .. }) => {
                 let id = self.ents.add(info, class, self.chests.len() as u32);
                 let power = protos.qualities[info.quality.idx()].power;
@@ -299,6 +366,38 @@ impl World {
                 self.crafter_insert(id, c, info.surface, info.force);
                 id
             }
+            (Class::Belt, _) => {
+                let id = self.ents.add(info, class, self.belt_rows.len() as u32);
+                self.belt_rows.push(BeltRow { id, exit: false });
+                id
+            }
+            (Class::Loader, _) => {
+                let id = self.ents.add(info, class, self.loaders.len() as u32);
+                self.loader_insert(id, info.surface);
+                id
+            }
+            (Class::Inserter, _) => {
+                let id = self.ents.add(info, class, self.inserters.hot.len() as u32);
+                self.inserter_insert(id, &info, data);
+                id
+            }
+            (Class::Drill, _) => {
+                let id = self.ents.add(info, class, self.drills.hot.len() as u32);
+                self.drill_insert(id, &info, data);
+                id
+            }
+            (Class::Lab, _) => {
+                let id = self.ents.add(info, class, self.labs.hot.len() as u32);
+                self.lab_insert(id, &info, data);
+                id
+            }
+            // Its row is made by `connect_pole`, once the tiles are covered.
+            (Class::Pole, _) => self.ents.add(info, class, self.poles.len() as u32),
+            (Class::Source, _) => {
+                let id = self.ents.add(info, class, self.sources.len() as u32);
+                self.sources.push(SourceRow { id });
+                id
+            }
             _ => {
                 let id = self.ents.add(info, Class::Inert, self.inert.len() as u32);
                 self.inert.push(InertRow { id });
@@ -309,21 +408,26 @@ impl World {
 
     /// Free the row, handing its contents to `player`.
     fn class_remove(&mut self, class: Class, i: usize, player: PlayerId) {
-        match class {
-            Class::Inert => {
-                self.inert.swap_remove(i);
-                if let Some(m) = self.inert.get(i) {
-                    self.ents.moved(m.id, i as u32);
-                }
+        macro_rules! drop_row { ($rows:ident) => {{
+            self.$rows.swap_remove(i);
+            if let Some(m) = self.$rows.get(i) {
+                self.ents.moved(m.id, i as u32);
             }
+        }} }
+        match class {
+            Class::Inert => drop_row!(inert),
+            Class::Belt => drop_row!(belt_rows),
+            Class::Loader => drop_row!(loaders),
+            Class::Pole => drop_row!(poles),
+            Class::Source => drop_row!(sources),
+            Class::Inserter => self.inserter_remove(i, player),
+            Class::Drill => self.drill_remove(i, player),
+            Class::Lab => self.lab_remove(i, player),
             Class::Chest => {
                 let inv = self.chests[i].inv;
                 self.give_all(inv, player);
                 self.inv.release(&mut self.ents, inv);
-                self.chests.swap_remove(i);
-                if let Some(m) = self.chests.get(i) {
-                    self.ents.moved(m.id, i as u32);
-                }
+                drop_row!(chests)
             }
             Class::Crafter => self.crafter_remove(i, player),
         }
@@ -331,7 +435,6 @@ impl World {
 
     pub(crate) fn inventory_of(&self, id: EntityId, r: InvRole) -> Option<InvId> {
         let inv = match self.ents.locate(id)? {
-            (Class::Inert, _) => return None,
             (Class::Chest, i) if r == role::MAIN => self.chests[i].inv,
             (Class::Chest, _) => return None,
             (Class::Crafter, i) => {
@@ -346,6 +449,19 @@ impl World {
                     _ => return None,
                 }
             }
+            (Class::Drill, i) => {
+                let c = &self.drills.cold[i];
+                match r {
+                    role::OUTPUT => self.drills.hot[i].output,
+                    role::FUEL => c.fuel,
+                    role::MODULES => c.modules,
+                    role::BURNT => c.burnt,
+                    _ => return None,
+                }
+            }
+            (Class::Lab, i) if r == role::INPUT => self.labs.hot[i].input,
+            (Class::Lab, i) if r == role::MODULES => self.labs.cold[i].modules,
+            _ => return None,
         };
         inv.is_some().then_some(inv)
     }
@@ -359,9 +475,24 @@ impl World {
 
     /// Seam for beacons: replace the summed effect a machine receives.
     pub(crate) fn set_beacon_effects(&mut self, id: EntityId, e: Effects) {
-        if let Some(i) = self.crafter_row(id) {
-            self.crafter_set_beacon(i, e);
+        match self.ents.locate(id) {
+            Some((Class::Crafter, i)) => self.crafter_set_beacon(i, e),
+            Some((Class::Drill, i)) => self.drill_set_beacon(i, e),
+            Some((Class::Lab, i)) => self.lab_set_beacon(i, e),
+            _ => {}
         }
+    }
+
+    /// Sum of the effects of the modules in an inventory.
+    pub(crate) fn module_effects(&self, inv: InvId) -> Effects {
+        let mut sum = Effects::default();
+        if inv.is_some() {
+            for s in self.inv.slots(inv).iter().filter(|s| s.count > 0) {
+                let power = self.protos.qualities[s.quality.idx()].power;
+                sum.add(&self.protos.items[s.item.idx()].module.at_quality(power));
+            }
+        }
+        sum
     }
 
     // --- actions ------------------------------------------------------------------
@@ -370,7 +501,7 @@ impl World {
         match kind {
             ActionKind::CreateSurface {} => {
                 let surface = SurfaceId(self.surfaces.len() as u16);
-                self.surfaces.push(Surface::default());
+                self.add_surface(Surface::default());
                 self.events.push(Event::SurfaceCreated { surface });
             }
             ActionKind::SetTiles { surface, cx, cy, tiles } => {
@@ -397,7 +528,7 @@ impl World {
                 if !self.crafter_set_recipe(i, recipe, quality, player) {
                     return Err(Reject::BadRecipe);
                 }
-                self.events.push(Event::EntityChanged { entity });
+                self.changed(entity);
             }
             ActionKind::PutStack { entity, role, slot, stack } => {
                 let n = self.put_stack(entity, role, slot, stack)?;
@@ -412,19 +543,85 @@ impl World {
                 self.modules_changed(entity, role);
             }
             ActionKind::SetFilter { entity, role, slot, item } => {
-                let inv = self.chest_setting(entity, role)?;
                 if item.is_some() && item.idx() >= self.protos.items.len() {
                     return Err(Reject::BadPrototype);
                 }
+                if let Some(i) = self.inserter_row(entity) {
+                    self.inserter_set_filter(i, slot, item, None)?;
+                    self.changed(entity);
+                    return Ok(());
+                }
+                let inv = self.chest_setting(entity, role)?;
                 self.inv.set_filter(&mut self.ents, inv, slot, item);
-                self.events.push(Event::EntityChanged { entity });
+                self.changed(entity);
             }
             ActionKind::SetBar { entity, role, bar } => {
                 let inv = self.chest_setting(entity, role)?;
                 self.inv.set_bar(&mut self.ents, inv, bar);
-                self.events.push(Event::EntityChanged { entity });
+                self.changed(entity);
+            }
+            ActionKind::Flip { entity } => self.flip(entity)?,
+            ActionKind::SetSplitter { entity, in_side, out_side, filter } => {
+                let side = |s: u8| (s < 2).then_some(s);
+                let filter = filter.is_some().then_some((filter.0 as u32, tp_belt::Payload::ITEM_MASK));
+                let cfg = tp_belt::SplitterConfig { in_prio: side(in_side), out_prio: side(out_side), filter };
+                self.set_splitter(entity, cfg)?;
+                self.changed(entity);
+            }
+            ActionKind::SetInserter { entity, limit, leave_listed, lanes } => {
+                self.ents.locate(entity).ok_or(Reject::NoSuchEntity)?;
+                self.inserter_set(entity, limit, leave_listed, lanes)?;
+                self.changed(entity);
+            }
+            ActionKind::Wire { a, b, on } => {
+                if !self.set_wire(a, b, on, true) {
+                    return Err(Reject::NotSupported);
+                }
+                self.changed(a);
+                self.changed(b);
+            }
+            ActionKind::SetResearch { force, tech, queue } => self.set_research(force, tech, queue)?,
+            ActionKind::SetDay { surface, day } => {
+                self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?.day = day;
+            }
+            ActionKind::SetOre { surface, tiles } => {
+                self.surfaces.get(surface.idx()).ok_or(Reject::NoSuchSurface)?;
+                let edge = EDGE / FX as u32;
+                let known = |t: &(Pos, (ResourceId, u32))| {
+                    t.1 .0.idx() < self.protos.resources.len() && t.0.x.unsigned_abs() < edge && t.0.y.unsigned_abs() < edge
+                };
+                if !tiles.iter().all(known) {
+                    return Err(Reject::BadPrototype);
+                }
+                self.set_ores(surface, &tiles);
             }
         }
+        Ok(())
+    }
+
+    pub(crate) fn add_surface(&mut self, s: Surface) -> SurfaceId {
+        self.surfaces.push(s);
+        self.belts.push(SurfaceBelts { net: tp_belt::BeltNet::new(), tiles: tp_belt::TileBuilder::new() });
+        SurfaceId(self.surfaces.len() as u16 - 1)
+    }
+
+    pub(crate) fn set_ores(&mut self, surface: SurfaceId, tiles: &[(Pos, (ResourceId, u32))]) {
+        let s = &mut self.surfaces[surface.idx()];
+        tiles.iter().for_each(|&(p, (kind, left))| s.set_ore(p.x, p.y, kind, left));
+        let (xs, ys) = (tiles.iter().map(|t| t.0.x), tiles.iter().map(|t| t.0.y));
+        if let (Some(x0), Some(y0)) = (xs.clone().min(), ys.clone().min()) {
+            let (w, h) = (xs.max().unwrap_or(x0) - x0 + 1, ys.max().unwrap_or(y0) - y0 + 1);
+            self.wake_drills(surface, TileRect { x0, y0, w, h });
+        }
+    }
+
+    pub(crate) fn set_splitter(&mut self, id: EntityId, cfg: tp_belt::SplitterConfig) -> Result<(), Reject> {
+        let info = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
+        let b = &mut self.belts[info.surface.idx()];
+        let s = b.tiles.splitter(id).ok_or(Reject::NotSupported)?;
+        // Only a committed network knows its splitter lanes.
+        self.edits.push((info.surface, TileRect { x0: 0, y0: 0, w: 0, h: 0 }));
+        b.net.configure_splitter(s, cfg);
         Ok(())
     }
 
@@ -437,8 +634,17 @@ impl World {
         self.inventory_of(id, r).ok_or(Reject::NotSupported)
     }
 
-    fn rect(&self, info: &EntityInfo) -> TileRect {
+    pub(crate) fn rect(&self, info: &EntityInfo) -> TileRect {
         TileRect::footprint(info.pos, self.protos.entities[info.proto.idx()].size(info.dir))
+    }
+
+    /// North-west tile of an entity's footprint.
+    #[inline]
+    pub(crate) fn corner(&self, id: EntityId) -> (i32, i32) {
+        self.ents.info(id).map_or((0, 0), |i| {
+            let r = self.rect(i);
+            (r.x0, r.y0)
+        })
     }
 
     /// Whether an entity may stand here, ignoring `except` itself.
@@ -462,25 +668,61 @@ impl World {
         if info.dir.0 > 15 || info.pos.x.unsigned_abs() > EDGE || info.pos.y.unsigned_abs() > EDGE {
             return Err(Reject::Blocked);
         }
+        // Belts, and arms and drills with their aim, only turn by quarters.
+        let square = matches!(Class::of(&p.data), Class::Belt | Class::Loader | Class::Inserter | Class::Drill);
+        if square && !info.dir.is_cardinal() {
+            return Err(Reject::NotSupported);
+        }
         self.placeable(&info, EntityId::NONE)?;
-        let (class, solid, rect) = (Class::of(&p.data), p.solid, self.rect(&info));
+        let id = self.place(info, Class::of(&p.data), p.solid, true);
+        let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
+        self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
+        Ok(())
+    }
+
+    /// Put an entity down: its row, its tiles, its power, lanes and watches.
+    pub(crate) fn place(&mut self, info: EntityInfo, class: Class, solid: bool, auto_wire: bool) -> EntityId {
+        assert!(self.ents.next_id().0 < MAX_ENTITIES, "out of entity ids");
+        self.force_mut(info.force);
         let id = self.class_insert(class, info);
+        let rect = self.rect(&info);
         let s = &mut self.surfaces[info.surface.idx()];
         if solid {
             s.cover(rect, id);
         } else {
             s.add_overlay(rect, id);
         }
-        let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
-        self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
-        Ok(())
+        match class {
+            Class::Pole => self.connect_pole(id, auto_wire),
+            Class::Belt | Class::Loader => self.connect_belt(id, &info),
+            Class::Inert | Class::Chest => {}
+            Class::Crafter | Class::Inserter | Class::Drill | Class::Lab | Class::Source => self.connect_member(id),
+        }
+        self.watch(id);
+        self.edits.push((info.surface, rect));
+        if matches!(class, Class::Inserter | Class::Drill | Class::Loader) {
+            self.fresh.push(id);
+        }
+        id
     }
 
     fn mine(&mut self, id: EntityId, player: PlayerId) -> Result<(), Reject> {
         let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         let info = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         let rect = self.rect(&info);
-        cancel_wait(&mut self.ents, &mut self.inv, id);
+        self.unwatch(id);
+        cancel_waits(&mut self.ents, &mut self.inv, id);
+        self.disconnect_member(id);
+        match class {
+            Class::Pole => self.disconnect_pole(id),
+            Class::Belt | Class::Loader => {
+                let b = &mut self.belts[info.surface.idx()];
+                b.tiles.remove(&mut b.net, id);
+                self.mined_by.push((id, player));
+            }
+            _ => {}
+        }
+        self.touched(info.surface, rect);
         self.class_remove(class, i, player);
         self.ents.kill(id);
         let protos = self.protos.clone();
@@ -494,13 +736,19 @@ impl World {
         for &(item, count) in &p.mined {
             self.give(player, ItemStack { item, quality: info.quality, count });
         }
-        self.events.push(Event::EntityRemoved { entity: id, surface: info.surface, pos: info.pos });
+        let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
+        self.events.push(Event::EntityRemoved { entity: id, surface, pos, proto, dir, quality });
         Ok(())
     }
 
     fn rotate(&mut self, id: EntityId, dir: Dir) -> Result<(), Reject> {
         let old = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         if dir.0 > 15 {
+            return Err(Reject::NotSupported);
+        }
+        let (class, row) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
+        let square = matches!(class, Class::Belt | Class::Loader | Class::Inserter | Class::Drill);
+        if square && !dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
         let new = EntityInfo { dir, ..old };
@@ -517,8 +765,19 @@ impl World {
                 s.add_overlay(to, id);
             }
         }
-        *self.ents.info_mut(id) = new;
-        self.events.push(Event::EntityChanged { entity: id });
+        self.unwatch(id);
+        match class {
+            Class::Belt | Class::Loader => self.rebuild_piece(id, |w| *w.ents.info_mut(id) = new),
+            _ => *self.ents.info_mut(id) = new,
+        }
+        if class == Class::Inserter {
+            self.inserter_turn(row, old.dir, dir);
+        }
+        self.watch(id);
+        self.touched(old.surface, from);
+        self.touched(old.surface, to);
+        self.fresh.push(id);
+        self.events.push(Event::EntityChanged { entity: id, old_dir: old.dir });
         Ok(())
     }
 
@@ -533,6 +792,10 @@ impl World {
             (Class::Crafter, role::INPUT) => self.crafter_input_caps(i, st.item, st.quality).map_or(0, |c| c.1),
             (Class::Crafter, role::FUEL) if self.crafter_burns(i, st.item) => stack,
             (Class::Crafter, role::MODULES) if self.crafter_takes_module(i, st.item) => 1,
+            (Class::Drill, role::FUEL) if self.drill_burns(i, st.item) => stack,
+            (Class::Drill | Class::Lab, role::MODULES) if self.protos.items[st.item.idx()].is_module => 1,
+            // The slots' own filters sort the packs.
+            (Class::Lab, role::INPUT) => stack,
             _ => 0,
         };
         let only = (slot != ANY_SLOT).then_some(slot);
@@ -541,10 +804,19 @@ impl World {
         Ok(n)
     }
 
-    fn modules_changed(&mut self, id: EntityId, r: InvRole) {
-        if let (role::MODULES, Some(i)) = (r, self.crafter_row(id)) {
-            self.crafter_refresh(i);
+    pub(crate) fn modules_changed(&mut self, id: EntityId, r: InvRole) {
+        match self.ents.locate(id) {
+            Some((Class::Crafter, i)) if r == role::MODULES => self.crafter_refresh(i),
+            Some((Class::Drill, i)) if r == role::MODULES => self.drill_refresh(i),
+            Some((Class::Lab, i)) if r == role::MODULES => self.lab_refresh(i),
+            _ => {}
         }
+    }
+
+    /// A setting other than the direction changed.
+    pub(crate) fn changed(&mut self, entity: EntityId) {
+        let old_dir = self.ents.info(entity).map_or(Dir::N, |i| i.dir);
+        self.events.push(Event::EntityChanged { entity, old_dir });
     }
 
     pub(crate) fn give(&mut self, player: PlayerId, stack: ItemStack) {
@@ -590,6 +862,34 @@ impl World {
     pub fn slots(&self, id: EntityId, r: InvRole) -> Option<&[Slot]> {
         self.inventory_of(id, r).map(|i| self.inv.slots(i))
     }
+    /// First slot automation leaves alone, or `None` without such an inventory.
+    pub fn bar(&self, id: EntityId, r: InvRole) -> Option<u16> {
+        self.inventory_of(id, r).map(|i| self.inv.bar(i))
+    }
+    /// The item a slot is reserved for by a filter, or `NONE`.
+    pub fn filter(&self, id: EntityId, r: InvRole, slot: u16) -> ItemId {
+        if let Some(i) = self.inserter_row(id) {
+            return self.inserter_filter(i, slot);
+        }
+        match self.inventory_of(id, r) {
+            Some(i) if (slot as usize) < self.inv.slots(i).len() => self.inv.filter(i, slot),
+            _ => ItemId::NONE,
+        }
+    }
+    /// How far a clock advanced in the last tick, `0..=CLOCK_ONE`.
+    pub fn clock_step(&self, c: ClockId) -> u64 {
+        self.clocks.step(c)
+    }
+    /// Fluid held by a machine in 1/65536 unit: inputs, then outputs, in recipe
+    /// order. `None` if it is not a machine or its recipe has no fluids.
+    pub fn fluid_amounts(&self, id: EntityId) -> Option<&[u64]> {
+        let (from, n) = self.crafter_fluids(self.crafter_row(id)?);
+        (n > 0).then(|| &self.fluids.data[from..from + n])
+    }
+    /// Name and spawn position.
+    pub fn surface_info(&self, s: SurfaceId) -> Option<(&str, Pos)> {
+        self.surface(s).map(|s| (s.name.as_str(), s.spawn))
+    }
     pub fn stage_times(&self) -> &StageTimes {
         &self.times
     }
@@ -600,12 +900,14 @@ impl World {
     }
 
     /// Heap use by part, for the layout report.
-    pub fn heap_report(&self) -> [(&'static str, usize); 4] {
+    pub fn heap_report(&self) -> [(&'static str, usize); 6] {
         [
             ("entities", self.ents.heap_bytes()),
             ("inventories", self.inv.heap_bytes()),
             ("wheel", self.wheel.heap_bytes()),
             ("crafters", self.crafters.heap_bytes()),
+            ("inserters", self.inserters.heap_bytes()),
+            ("belts", self.belts.iter().map(|b| b.net.stats().heap_bytes).sum()),
         ]
     }
 
@@ -621,6 +923,12 @@ impl World {
 
     /// Exact state, prototypes included, so a save stands on its own.
     pub fn save(&self) -> Vec<u8> {
+        self.save_with_events(&[])
+    }
+
+    /// A save that also holds `drained`: events the host took out but has not
+    /// acted on. They come before those still queued.
+    pub fn save_with_events(&self, drained: &[Event]) -> Vec<u8> {
         let mut w = Writer::default();
         w.u32(MAGIC);
         w.u32(SNAPSHOT_VERSION);
@@ -628,7 +936,8 @@ impl World {
         macro_rules! put { ($($f:ident),*) => { $(self.$f.put(&mut w);)* } }
         world_state!(put);
         self.actions.put(&mut w);
-        self.events.put(&mut w);
+        w.u32((drained.len() + self.events.len()) as u32);
+        drained.iter().chain(&self.events).for_each(|e| e.put(&mut w));
         let mut h = Hasher64::default();
         h.bytes(&w.buf);
         w.u64(h.finish());

@@ -1,0 +1,7 @@
+{"format":1,"name":"medium-metallic-asteroid","footprint":[2,2],"height":31,"texture":"throughput:block/machine/medium-metallic-asteroid","texture_size":[128,128],"shape_key":"none","parts":[
+{"name":"body","boxes":[
+{"from":[10,2,2],"to":[22,28,10],"faces":{"north":[103,1,115,27],"west":[117,1,125,27],"east":[73,34,81,60],"up":[61,62,73,70],"down":[75,62,87,70]}},
+{"from":[10,2,22],"to":[22,28,30],"faces":{"south":[31,34,43,60],"west":[83,34,91,60],"east":[93,34,101,60],"down":[61,62,73,70],"up":[89,62,101,70]}},
+{"from":[2,2,10],"to":[30,28,22],"faces":{"north":[73,1,101,27],"south":[1,34,29,60],"west":[45,34,57,60],"east":[59,34,71,60],"up":[1,62,29,74],"down":[31,62,59,74]}},
+{"from":[8,0,8],"to":[24,31,24],"faces":{"north":[1,1,17,32],"south":[19,1,35,32],"west":[37,1,53,32],"east":[55,1,71,32],"up":[103,34,119,50]}}]}
+]}

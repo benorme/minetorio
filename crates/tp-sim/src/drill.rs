@@ -1,0 +1,439 @@
+//! Mining drills: one job per ore, taken in turn from the tiles they cover,
+//! dropped on whatever is in front of them.
+
+use crate::action::Event;
+use crate::belts::token;
+use crate::entity::{Class, EntityInfo, WaitKind};
+use crate::inventory::InvId;
+use crate::inserter::turned;
+use crate::job::{job_len, ClockId, Job, CLOCK_ONE};
+use crate::proto::*;
+use crate::surface::TileRect;
+use crate::tune;
+use crate::world::{next_rng, World};
+use tp_base::*;
+use tp_belt::{LineId, Payload};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum DrillState {
+    /// Nothing it can mine is left. Woken when ore is set.
+    NoOre = 0,
+    Mining = 1,
+    /// What it mined does not fit in front of it.
+    OutputFull = 2,
+    NoFuel = 3,
+}
+use DrillState::*;
+
+const DST_LANE: u8 = 1;
+const NOTHING: u32 = u32::MAX;
+
+state_struct! {
+    #[repr(align(64))]
+    #[derive(Clone, Copy, Debug)]
+    pub struct Hot {
+        pub(crate) job: Job,
+        /// Clock units per second of mining time.
+        second: u64,
+        pub(crate) id: EntityId,
+        pub(crate) output: InvId,
+        /// An entity or a line.
+        dst: u32,
+        /// Productivity progress, basis points.
+        bar: u32,
+        /// Productivity effect, basis points.
+        bonus: u16,
+        dst_at: u16,
+        /// Tile being mined, counted row by row through the area.
+        tile: u16,
+        stat_row: u16,
+        state: u8,
+        flags: u8,
+        pub(crate) waits: u8,
+        kind: ResourceId,
+        /// Hundredths of an ore owed to the tiles.
+        owed: u8,
+    }
+}
+const _: () = assert!(size_of::<Hot>() == 64);
+
+state_struct! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct Cold {
+        draw_working: u64,
+        draw_idle: u64,
+        /// Micro-joules per tick at work, for burners.
+        usage: u64,
+        fuel_energy: u64,
+        pub(crate) modules: InvId,
+        pub(crate) fuel: InvId,
+        pub(crate) burnt: InvId,
+        beacon: Effects,
+    }
+}
+state_struct! {
+    #[derive(Default)]
+    pub struct Drills { pub(crate) hot: Vec<Hot>, pub(crate) cold: Vec<Cold> }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrillView {
+    pub state: DrillState,
+    pub ore: ResourceId,
+    pub progress: u32,
+    pub bonus_progress: u32,
+    pub clock: ClockId,
+    pub draw: u64,
+}
+
+impl World {
+    fn drill_proto<'a>(&self, protos: &'a Prototypes, i: usize) -> (&'a EntityData, EntityInfo) {
+        let info = *self.ents.info(self.drills.hot[i].id).expect("row without entity");
+        (&protos.entities[info.proto.idx()].data, info)
+    }
+
+    pub(crate) fn drill_insert(&mut self, id: EntityId, info: &EntityInfo, data: &EntityData) {
+        let EntityData::Drill { source, module_slots, .. } = data else { return };
+        let burner = source.kind == source::BURNER;
+        let output = self.inv.alloc(2, false);
+        let mut side = |n: u16| if n > 0 { self.inv.alloc(n, false) } else { InvId::NONE };
+        let cold = Cold {
+            draw_working: 0,
+            draw_idle: 0,
+            usage: 0,
+            fuel_energy: 0,
+            modules: side(*module_slots),
+            fuel: side(if burner { source.fuel_slots.max(1) } else { 0 }),
+            burnt: side(if burner { source.burnt_slots } else { 0 }),
+            beacon: Effects::default(),
+        };
+        let stat_row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len());
+        self.drills.hot.push(Hot {
+            job: Job::idle(ClockId::WORLD, CLOCK_ONE),
+            second: CLOCK_ONE,
+            id,
+            output,
+            dst: NOTHING,
+            bar: 0,
+            bonus: 0,
+            dst_at: 0,
+            tile: 0,
+            stat_row,
+            state: NoOre as u8,
+            flags: 0,
+            waits: 0,
+            kind: ResourceId::NONE,
+            owed: 0,
+        });
+        self.drills.cold.push(cold);
+        self.drill_refresh(self.drills.hot.len() - 1);
+        self.ents.enqueue(id);
+    }
+
+    pub(crate) fn drill_remove(&mut self, i: usize, player: PlayerId) {
+        let (h, c) = (self.drills.hot[i], self.drills.cold[i]);
+        for inv in [h.output, c.modules, c.fuel, c.burnt] {
+            self.give_all(inv, player);
+            self.inv.release(&mut self.ents, inv);
+        }
+        self.drills.hot.swap_remove(i);
+        self.drills.cold.swap_remove(i);
+        if let Some(m) = self.drills.hot.get(i) {
+            self.ents.moved(m.id, i as u32);
+        }
+    }
+
+    pub(crate) fn drill_refresh(&mut self, i: usize) {
+        let protos = self.protos.clone();
+        let (h, cold) = (self.drills.hot[i], self.drills.cold[i]);
+        let (EntityData::Drill { speed, usage, source, allowed, base, .. }, info) = self.drill_proto(&protos, i) else {
+            return;
+        };
+        let mut e = self.module_effects(cold.modules);
+        e.add(&cold.beacon);
+        let mut e = e.masked(*allowed);
+        e.add(base);
+        let bonus = e.productivity + self.bonuses(info.force).mining_productivity;
+        // Quality makes a drill thriftier, not faster; see `drill_wear`.
+        let speed = speed * ((BP + e.speed).max(BP / 5) as f64 / BP as f64);
+        let second = job_len(TICKS_PER_SECOND as f64 / speed);
+        let working = (*usage as u128 * (BP + e.consumption).max(BP / 5) as u128 / BP as u128) as u64;
+        let electric = source.kind == source::ELECTRIC;
+        let c = &mut self.drills.cold[i];
+        (c.draw_idle, c.draw_working) = if electric { (source.drain, source.drain + working) } else { (0, 0) };
+        c.usage = working;
+        self.drills.hot[i].bonus = bonus.clamp(0, u16::MAX as i32) as u16;
+        if second != h.second {
+            self.drills.hot[i].second = second;
+            if h.state == Mining as u8 {
+                let len = (h.job.length() as u128 * second as u128 / h.second as u128).max(1) as u64;
+                let job = &mut self.drills.hot[i].job;
+                job.rescale(self.clocks.value(job.clock), len);
+                self.drill_restart_timer(i);
+            }
+        }
+        let draw = self.drill_draw(i);
+        self.grid.set_draw(h.id, draw);
+    }
+
+    pub(crate) fn drill_draw(&self, i: usize) -> u64 {
+        let c = &self.drills.cold[i];
+        if self.drills.hot[i].state == Mining as u8 { c.draw_working } else { c.draw_idle }
+    }
+
+    /// The tiles a drill reaches.
+    fn drill_area(&self, protos: &Prototypes, i: usize) -> TileRect {
+        let (data, info) = self.drill_proto(protos, i);
+        let EntityData::Drill { radius, .. } = data else { return self.rect(&info) };
+        let lo = Pos::new(info.pos.x - radius, info.pos.y - radius);
+        let n = |c: i32| (c + radius - 1).div_euclid(FX) - (c - radius).div_euclid(FX) + 1;
+        let (x0, y0) = lo.tile();
+        TileRect { x0, y0, w: n(info.pos.x).max(1), h: n(info.pos.y).max(1) }
+    }
+
+    pub(crate) fn drill_drop_point(&self, i: usize) -> Pos {
+        let (data, info) = self.drill_proto(&self.protos, i);
+        let EntityData::Drill { drop, .. } = data else { return info.pos };
+        let d = turned(*drop, info.dir);
+        Pos::new(info.pos.x + d.x, info.pos.y + d.y)
+    }
+
+    pub(crate) fn drill_resolve(&mut self, i: usize) {
+        let at = self.drill_drop_point(i);
+        let h = self.drills.hot[i];
+        let (x, y) = at.tile();
+        let e = self.surfaces[self.ents.info(h.id).expect("row without entity").surface.idx()].at(x, y);
+        let (mut dst, mut dst_at, mut flags) = (NOTHING, 0, 0);
+        if e.is_some() && e != h.id {
+            if let Some(l) = self.lane_point(e, at) {
+                let k = if l.right == 0 { tune::CENTRE_DROP_LANE } else { (l.right > 0) as usize };
+                (dst, dst_at, flags) = (l.lines[k].0, l.pos[k], DST_LANE);
+            } else {
+                dst = e.0;
+            }
+        }
+        let h = &mut self.drills.hot[i];
+        if (dst, dst_at) != (h.dst, h.dst_at) {
+            h.waits = 0;
+        }
+        (h.dst, h.dst_at, h.flags) = (dst, dst_at, flags);
+        self.ents.enqueue(h.id);
+    }
+
+    pub(crate) fn drill_restart_timer(&mut self, i: usize) {
+        let h = self.drills.hot[i];
+        if h.state == Mining as u8 {
+            self.ents.bump_token(h.id);
+            self.wait_for(h.id, &h.job);
+        }
+    }
+
+    pub(crate) fn drill_wake(&mut self, i: usize) {
+        let h = self.drills.hot[i];
+        if h.state != Mining as u8 && self.drill_deliver(i) {
+            self.drill_start(i, self.clocks.value(h.job.clock));
+        }
+    }
+
+    pub(crate) fn drill_timer(&mut self, i: usize) {
+        let h = self.drills.hot[i];
+        if h.state != Mining as u8 {
+            // A lane looked free but was not; try again now.
+            return self.ents.enqueue(h.id);
+        }
+        if !self.job_ready(h.id, &h.job) {
+            return;
+        }
+        self.drill_complete(i);
+        if self.drill_deliver(i) {
+            self.drill_start(i, h.job.end);
+        }
+    }
+
+    fn drill_complete(&mut self, i: usize) {
+        let protos = self.protos.clone();
+        let area = self.drill_area(&protos, i);
+        let (data, info) = self.drill_proto(&protos, i);
+        let EntityData::Drill { drain_percent, .. } = data else { return };
+        let h = &mut self.drills.hot[i];
+        let ore = &protos.resources[h.kind.idx()];
+        h.bar += h.bonus as u32;
+        let mut cycles = 1;
+        while h.bar >= BP as u32 {
+            h.bar -= BP as u32;
+            cycles += 1;
+        }
+        // Better drills use up less ore for the same yield.
+        let wear = drain_percent * BP as u32 / protos.qualities[info.quality.idx()].power.max(BP) as u32;
+        let owed = h.owed as u32 + wear;
+        h.owed = (owed % 100) as u8;
+        let h = *h;
+        let (x, y) = (area.x0 + h.tile as i32 % area.w, area.y0 + h.tile as i32 / area.w);
+        let s = &mut self.surfaces[info.surface.idx()];
+        // Drills share tiles, so it may be gone already.
+        if let (Some((kind, left)), true) = (s.ore(x, y).filter(|o| o.0 == h.kind), owed >= 100) {
+            let left = match ore.infinite {
+                true => left.saturating_sub(ore.depletion).max(ore.minimum.max(1)),
+                false => left.saturating_sub(owed / 100),
+            };
+            s.set_ore(x, y, kind, left);
+            if left == 0 {
+                self.events.push(Event::OreGone { surface: info.surface, x, y });
+            }
+        }
+        for _ in 0..cycles {
+            for p in &ore.products {
+                let mut n = p.min;
+                if !p.is_fixed() {
+                    let mut rng = next_rng(self.seed, &mut self.draws);
+                    let shared = rng.next_u32() as u64;
+                    if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
+                        continue;
+                    }
+                    if p.max > p.min {
+                        n += rng.below(p.max - p.min + 1);
+                    }
+                    n += (p.extra > 0 && (rng.next_u32() as u64) < p.extra) as u32;
+                }
+                let st = ItemStack { item: p.item, quality: QualityId(0), count: n };
+                self.inv.insert(&mut self.ents, h.output, st, u32::MAX, None);
+                self.stats.rows[h.stat_row as usize].made[p.item.idx()] += n as u64;
+            }
+        }
+    }
+
+    /// Hand over what was mined. False, and asleep, if some of it is left.
+    fn drill_deliver(&mut self, i: usize) -> bool {
+        loop {
+            let h = self.drills.hot[i];
+            let Some(st) = self.inv.slots(h.output).iter().find(|s| s.count > 0).map(|s| s.stack()) else {
+                return true;
+            };
+            let mut moved = 0;
+            if h.dst == NOTHING {
+                // Nothing in front of it; building there wakes it.
+            } else if h.flags & DST_LANE == 0 {
+                moved = self.port_put(EntityId(h.dst), st);
+                if moved == 0 {
+                    self.port_wait_room(h.id, 0, EntityId(h.dst), st.item, st.quality);
+                }
+            } else {
+                let s = self.ents.info(h.id).expect("row without entity").surface.idx();
+                let net = &mut self.belts[s].net;
+                let l = net.locate(LineId(h.dst), h.dst_at as i32);
+                if net.try_insert(l.seg, l.pos, Payload::new(st.item, st.quality, 1)) {
+                    moved = 1;
+                } else if h.waits == 0 {
+                    if net.wait(l.seg, tp_belt::WaitKind::Space { pos: l.pos }, token::new(h.id, token::DROP)) {
+                        self.drills.hot[i].waits = 1 << token::DROP;
+                    } else {
+                        self.wheel.schedule(self.now + 1, h.id, self.ents.token(h.id));
+                    }
+                }
+            }
+            if moved == 0 {
+                self.drill_set_state(i, OutputFull);
+                return false;
+            }
+            self.inv.remove(&mut self.ents, h.output, moved, None, |s| s.holds(st.item, st.quality));
+        }
+    }
+
+    fn drill_set_state(&mut self, i: usize, state: DrillState) {
+        let h = &mut self.drills.hot[i];
+        let was = h.state == Mining as u8;
+        h.state = state as u8;
+        if was != (state == Mining) {
+            let (id, draw) = (h.id, self.drill_draw(i));
+            self.grid.set_draw(id, draw);
+        }
+    }
+
+    fn drill_start(&mut self, i: usize, at: u64) {
+        let protos = self.protos.clone();
+        let area = self.drill_area(&protos, i);
+        let (data, info) = self.drill_proto(&protos, i);
+        let EntityData::Drill { categories, source, .. } = data else { return };
+        let h = self.drills.hot[i];
+        let s = &self.surfaces[info.surface.idx()];
+        let n = area.w * area.h;
+        // SEAM: ore that needs a fluid waits for the fluid stage.
+        let usable = |r: &ResourceProto| r.categories & categories != 0 && !r.needs_fluid && !r.products.is_empty();
+        let next = (1..=n).map(|k| (h.tile as i32 + k) % n).find_map(|t| {
+            let (kind, _) = s.ore(area.x0 + t % area.w, area.y0 + t / area.w)?;
+            usable(&protos.resources[kind.idx()]).then_some((t, kind))
+        });
+        let Some((tile, kind)) = next else { return self.drill_set_state(i, NoOre) };
+        let len = f2i(h.second as f64 * protos.resources[kind.idx()].mining_time + 0.5).max(1) as u64;
+        if source.kind == source::BURNER {
+            let c = &mut self.drills.cold[i];
+            let heat = c.usage as u128 * len as u128 / CLOCK_ONE as u128 * BP as u128 / source.effectivity.max(1) as u128;
+            let (fuel, heat) = (c.fuel, heat as u64);
+            if !self.inv.burn(&mut self.ents, &protos, (c.fuel, c.burnt), &mut c.fuel_energy, heat) {
+                self.drill_set_state(i, NoFuel);
+                return self.sleep_link(h.id, 0, fuel, WaitKind::InvAdd);
+            }
+        }
+        let job = Job { start: at, end: at + len, clock: h.job.clock };
+        let h = &mut self.drills.hot[i];
+        (h.tile, h.kind, h.job) = (tile as u16, kind, job);
+        let id = h.id;
+        self.drill_set_state(i, Mining);
+        self.wait_for(id, &job);
+    }
+
+    /// Resume part way through a cycle, before the first tick.
+    pub(crate) fn drill_restore(&mut self, i: usize, done: f64, bonus: u32) {
+        self.drills.hot[i].bar = bonus.min(BP as u32 - 1);
+        let clock = self.clocks.value(self.drills.hot[i].job.clock);
+        if done > 0.0 {
+            self.drill_start(i, clock);
+            if self.drills.hot[i].state == Mining as u8 {
+                let job = &mut self.drills.hot[i].job;
+                let gone = (f2i(job.length() as f64 * done) as u64).min(job.length());
+                job.start = job.start.wrapping_sub(gone);
+                job.end = job.end.wrapping_sub(gone);
+                self.drill_restart_timer(i);
+            }
+        }
+    }
+
+    pub(crate) fn drill_set_fuel(&mut self, i: usize, uj: u64) {
+        self.drills.cold[i].fuel_energy = uj;
+    }
+
+    pub(crate) fn drill_burns(&self, i: usize, item: ItemId) -> bool {
+        let (data, _) = self.drill_proto(&self.protos, i);
+        let EntityData::Drill { source, .. } = data else { return false };
+        self.drills.cold[i].fuel.is_some()
+            && self.protos.items.get(item.idx()).is_some_and(|p| p.fuel_mask & source.fuel_mask != 0 && p.fuel_value > 0)
+    }
+
+    pub(crate) fn drill_set_beacon(&mut self, i: usize, e: Effects) {
+        self.drills.cold[i].beacon = e;
+        self.drill_refresh(i);
+    }
+
+    pub fn drill_view(&self, id: EntityId) -> Option<DrillView> {
+        let Some((Class::Drill, i)) = self.ents.locate(id) else { return None };
+        let h = &self.drills.hot[i];
+        let state = [NoOre, Mining, OutputFull, NoFuel][h.state as usize & 3];
+        let clock = h.job.clock;
+        let progress = if state == Mining { h.job.progress(self.clocks.value(clock)) } else { 0 };
+        Some(DrillView { state, ore: h.kind, progress, bonus_progress: h.bar, clock, draw: self.drill_draw(i) })
+    }
+
+    /// Ore appeared: idle drills around it look again.
+    pub(crate) fn wake_drills(&mut self, s: SurfaceId, r: TileRect) {
+        let protos = self.protos.clone();
+        for i in 0..self.drills.hot.len() {
+            let h = self.drills.hot[i];
+            let a = self.drill_area(&protos, i);
+            let apart = a.x0 >= r.x0 + r.w || r.x0 >= a.x0 + a.w || a.y0 >= r.y0 + r.h || r.y0 >= a.y0 + a.h;
+            if h.state == NoOre as u8 && !apart && self.ents.info(h.id).is_some_and(|x| x.surface == s) {
+                self.ents.enqueue(h.id);
+            }
+        }
+    }
+}

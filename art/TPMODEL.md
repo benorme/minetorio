@@ -5,14 +5,29 @@ Written by `art/build.py`, read by the mod. All paths are under
 
 | Path | What |
 |---|---|
-| `tpmodels/index.json` | `{format, models: [name], families: {family: [name]}}` |
+| `tpmodels/index.json` | `{format, models, families, aliases, skipped}`, see Lookup |
 | `tpmodels/<prototype>.json` | one model |
 | `textures/block/machine/<prototype>.png` | its texture, power-of-two sides |
 | `textures/block/strip/belt_t<tier>_<straight\|curve_w\|curve_e>.png` + `.mcmeta` | scrolling belt surface |
-| `textures/block/ground/<bare_earth\|turf\|sand\|stone_path\|concrete>_<0..2>.png` | ground, three variants each |
+| the same name + `_stopped.png` | one still frame, for a belt that is backed up |
+| `textures/block/ground/<kind>_<0..2>.png` | ground, listed under Ground |
 | `textures/item/<item>.png` | 16x16 icons; use `missing` when there is no file |
 
 All alpha is 0 or 255: render everything as **cutout**, nothing is translucent.
+
+## Lookup
+
+For a prototype name: use `tpmodels/<name>.json` if `models` lists it; else
+`aliases[name]` gives `{model, scale?}`: draw that model, scaled about the
+footprint centre at ground level (default 1); else `skipped[name]` is the reason
+it has no model. Names starting `kit-` are parts and stand-ins, not prototypes.
+
+## Ground
+
+Seven kinds, three interchangeable variants each (`_0`, `_1`, `_2`):
+`bare_earth`, `turf` (dead grass), `sand`, `stone_path`, `concrete`, `rock`,
+`shallows`. Variant 2 of `concrete` has an oil stain and variant 1 a crack: use
+them for about one tile in ten each, or the stains line up in a pattern.
 
 ## Space
 
@@ -38,12 +53,14 @@ joins its neighbour to the north.
 | `texture` | id | sprite id, e.g. `throughput:block/machine/lab` |
 | `texture_size` | [w, h] | texels; divide `faces` values by this |
 | `shape_key` | string? | which shape-code table applies; `none` means always 0 |
+| `variants` | int? | with `shape_key` `variant`: how many looks; pick code 0..n-1 by hashing the position |
 | `overhang` | bool? | static boxes may leave the footprint |
 | `strips` | {key: strip}? | animated sprites used by parts |
 | `attach` | object? | named points, below |
 | `parts` | [part] | parents always come before children |
 
-**Strip:** `{texture, frame: [16, 16], frames: 16}`. The PNG is 16x256, frames
+**Strip:** `{texture, stopped, frame: [16, 16], frames: 16}`. `stopped` is the still
+twin of `texture`; same UVs. The PNG is 16x256, frames
 stacked downward, each scrolled one texel further. The `.mcmeta` gives the frame
 order and time so an atlas sprite runs at true belt speed: 0.5, 1, 1.5 and 2
 texels per tick for tiers 1 to 4.
@@ -70,7 +87,9 @@ Every other part is drawn per frame.
 
 **Box:** `{from: [x,y,z], to: [x,y,z], faces: {dir: [u0,v0,u1,v1]}, glow?: true}`.
 `dir` is `north south east west up down`. Hidden faces are already removed; draw
-exactly the faces listed. UVs are whole texels, one per pixel, never flipped:
+exactly the faces listed. One box may appear as several entries, each with some of
+its faces, where overlapping faces were trimmed. Every face has a one-texel gutter
+in the texture, filled by extruding its own edge. UVs are whole texels, one per pixel, never flipped:
 (u0, v0) is the top-left of the face **seen from outside**, where "up" on the
 page is world up for side faces, north for `up` and south for `down`. So u runs
 east on south, up and down faces, west on north, north on east, south on west.
@@ -101,6 +120,8 @@ must be drawn. A child applies its own transform inside its parent's:
 | `progress` | 0..1 | `Anim.progress / 255` |
 | `arm_rot` | turns, 0 = pickup side, clockwise from above | `Arm.rot / 65536`, less the entity's own direction if `rot` is absolute |
 | `arm_ext` | tiles from pivot to hand | `Arm.ext / 256` |
+| `aim` | turns, 0 = model north, clockwise from above | turret or gun heading, less the entity's direction |
+| `travel` | tiles moved since spawn | rolling stock, vehicles, walking creatures |
 
 ## Shape codes
 
@@ -110,9 +131,47 @@ must be drawn. A child applies its own transform inside its parent's:
 | `underground` | 0 entry (hood at the north end), 1 exit (hood at the south end) |
 | `pipe` | bit mask of connected sides: N 1, E 2, S 4, W 8 |
 | `fluid_ports` | 0 no ports, 1 ports shown (assembler with a fluid recipe, drill on a fluid-fed ore) |
+| `pipe` | also used by `heat-pipe` and `stone-wall` (connected neighbours) |
+| `lit` | 0 dark, 1 lit (lamp) |
+| `signal` | 0 clear, 1 caution, 2 stop, 3 unlit |
+| `variant` | 0..`variants`-1, any |
 | `none` | always 0 |
 
 Belt codes are relative to the belt's own direction.
+
+`progress` also drives: gate (1 = sunk, open), silo doors (1 = open), power switch
+(1 = closed circuit), battery charge.
+
+## Track kit
+
+Rails are not tile-aligned boxes, so the mod repeats these along the path. All
+dimensions are px; the path runs down the centre line x = 16 of a 32 px strip.
+
+| Piece | Use |
+|---|---|
+| `kit-rail` | one rail, 16 px of run along z, centred on x = 8. Place two, 18 px apart (centres at 7 and 25 of the strip) |
+| `kit-sleeper` | 30 x 6 px timber, y 1 to 4, one every 10 px of path |
+| `ground/rock` | ballast, a 32 px wide ribbon at y 1, under the sleepers |
+| `kit-deck` | raised track: deck y 48 to 52 with kerbs, 16 px of run; rails and sleepers sit 52 px higher |
+| `rail-support` | the pillar under `kit-deck`; its cap ends at y 48 |
+
+Rail head is at y 7. Vehicle models already sit on it: draw them at the track's
+own ground height (or +52 raised). Rolling stock is 6 tiles long and centred on
+its footprint; `rail-ramp` interpolates height 0 to 52.
+
+## Dynamic models
+
+Robots (`logistic-robot`, `construction-robot`) are authored at y 0 to 9; the mod
+adds flight height. Borer body rings (`*-demolisher-segment-*`) are single rings
+to string along the creature's path. `cargo-pod` and `rocket-silo-rocket` move
+straight up from their footprint.
+
+## Style
+
+Dieselpunk, all original. Materials and tier colours live in
+`tp_art/palette.py`; the tier table there is the only place a tier hue is
+written. `tp_art/weather.py` puts rust, chips, oil and dust on every face from
+geometry and a position hash, so model files paint surfaces clean.
 
 ## Adding a machine
 
@@ -121,7 +180,8 @@ hardware in `tp_art/kit.py`: `slot` (item flaps, y 8 to 16), `flange` (pipe
 ports, y 3 to 9), `band` (tier enamel), `stack`, `lamp`. Then run
 `python3 art/build.py --preview <family>` and look at `local/art-preview/`.
 
-The build fails on: a face outside its texture or not 1:1, a box off the grid, a
+The build fails on: a face outside its texture or not 1:1, two faces without a
+clear gutter between them, a box off the grid, a
 static box outside the footprint, two faces fighting in one plane, a colour
 outside `tp_art/palette.py`, or a footprint that disagrees with the local
 prototype dump (skipped when there is no dump). `--check` verifies that the

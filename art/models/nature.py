@@ -1,0 +1,188 @@
+"""Ground cover: trees, rocks, ore, cliffs, vents, fish. These appear in
+hundreds of thousands, so quads are counted. Every model has the `variant`
+shape key; the mod picks one of `variants` by hashing the position."""
+from tp_art import paint as P
+from tp_art.model import Model
+
+TRUNK_FACES = ("north", "south", "east", "west")
+CROWN = ("north", "south", "east", "west", "up")
+
+
+def grow(m, v, form, leaf, trunk, seed):
+    """One tree variant. Crowns are cut-out boxes with no underside."""
+    p = m.part("v%d" % v, shapes=[v])
+    c = 8 * m.footprint[0]
+    j = (0, 3, -2)[v]                                   # height jitter
+
+    def stem(h, w=2, dx=0):
+        p.box((c - w + dx, 0, c - w), (c + w + dx, h, c + w), P.bark(trunk), only=TRUNK_FACES, solid=False)
+
+    def tuft(dx, dz, r, y0, y1, k=0, drip=False):
+        p.box((c + dx - r, y0, c + dz - r), (c + dx + r, y1, c + dz + r), P.leaves(leaf, seed + v * 7 + k, drip), only=CROWN, solid=False)
+    if form == "round":
+        stem(16 + j)
+        tuft(0, 0, 11, 14 + j, 30 + j), tuft((2, -2, 1)[v], (-1, 2, 2)[v], 7, 30 + j, 38 + j, 1)
+    elif form == "fir":
+        stem(12)
+        tuft(0, 0, 11, 9 + j, 20 + j), tuft(0, 0, 7, 20 + j, 32 + j, 1), tuft(0, 0, 3, 32 + j, 43 + j, 2)
+    elif form == "poplar":
+        stem(10)
+        tuft(0, 0, 6, 8, 44 + j * 2), tuft(0, 0, 3, 44 + j * 2, 50 + j * 2, 1)
+    elif form == "flat":
+        stem(28 + j)
+        tuft((3, -3, 0)[v], (0, 2, -3)[v], 14, 26 + j, 33 + j), tuft((-4, 5, 3)[v], (3, -4, 4)[v], 7, 33 + j, 38 + j, 1)
+    elif form == "weep":
+        stem(20 + j)
+        tuft(0, 0, 11, 9 + j, 30 + j, 0, True), tuft(0, 0, 7, 30 + j, 35 + j, 1)
+    elif form == "twin":
+        stem(18 + j, 2, -3), tuft(-5, 1, 8, 16 + j, 30 + j)
+        tuft(6, -3, 7, 11 + j, 23 + j, 1)
+    elif form == "bare":
+        # A leaning snag: the trunk steps over as it thins, limbs turn up.
+        h, k = 15 + j, (1, -1, 1)[v]
+        p.box((c - 2, 0, c - 2), (c + 2, h, c + 2), P.bark(trunk), only=CROWN)
+        p.box((c - 1 + k, h, c - 1), (c + 1 + k, h + 12, c + 1), P.bark(trunk), only=CROWN)
+        n = 5 + v
+        a, b = (c + 2, c + 2 + n) if k > 0 else (c - 2 - n, c - 2)
+        p.box((a, h - 5, c - 1), (b, h - 3, c + 1), P.bark(trunk, 2), only=("up", "south"))
+        t = b - 2 if k > 0 else a
+        p.box((t, h - 3, c - 1), (t + 2, h + 4 + v, c + 1), P.bark(trunk, 2), only=CROWN)
+        if v:
+            p.box((c - 1, h - 9, c + 2), (c + 1, h - 7, c + 7), P.bark(trunk, 2), only=("up", "east", "south"))
+
+
+SPECIES = {     # name: (form, foliage, bark, footprint)
+    "tree-01": ("round", "leaf", "wood"), "tree-02": ("fir", "pine", "wood"), "tree-02-red": ("fir", "russet", "wood"),
+    "tree-03": ("poplar", "leaf", "ash"), "tree-04": ("round", "pine", "wood"), "tree-05": ("twin", "scrub", "wood"),
+    "tree-06": ("weep", "scrub", "ash"), "tree-06-brown": ("weep", "straw", "ash"), "tree-07": ("fir", "pine", "ash"),
+    "tree-08": ("round", "scrub", "wood"), "tree-08-brown": ("round", "straw", "wood"), "tree-08-red": ("round", "russet", "wood"),
+    "tree-09": ("flat", "leaf", "wood"), "tree-09-brown": ("flat", "straw", "wood"), "tree-09-red": ("flat", "russet", "wood"),
+    "ashland-lichen-tree": ("flat", "ash", "basalt"), "ashland-lichen-tree-flaming": ("flat", "glow", "basalt"),
+    "dead-grey-trunk": ("bare", None, "ash", 2), "dead-tree-desert": ("bare", None, "straw", 2), "dead-dry-hairy-tree": ("bare", None, "wood", 2),
+    "dry-tree": ("bare", None, "conc", 1), "dry-hairy-tree": ("weep", "straw", "wood", 2),
+    "yumako-tree": ("twin", "raw", "wood", 2), "jellystem": ("flat", "raw", "frost", 2),
+}
+
+
+def tree(name, form, leaf, trunk, n=1):
+    m = Model(name, (n, n), "variant", overhang=True)
+    m.variants = 3
+    for v in range(3):
+        grow(m, v, form, leaf, trunk, len(name) * 5 + ord(name[-1]))
+    return m
+
+
+def stump():
+    m = Model("kit-stump", (1, 1), "none", virtual=True)
+    m.part("stump").box((5, 0, 5), (11, 5, 11), P.bark("wood"), up=P.solid("wood", 3) + P.ring(None, None, 4, "wood", None, 1))
+    return m
+
+
+def rock(name, n, m1, h, seam=None):
+    """Three boulders leaning together; 15 quads or fewer per variant."""
+    w = n * 16
+    m = Model(name, (n, n), "variant")
+    m.variants = 2
+    for v in range(2):
+        p = m.part("v%d" % v, shapes=[v])
+        f = (lambda a, b: (a, b)) if v == 0 else (lambda a, b: (w - b, w - a))
+        for i, (x0, z0, x1, z1, y) in enumerate(((.12, .2, .7, .85, 1), (.55, .1, .95, .6, .62), (.45, .55, .9, .95, .4))):
+            a, b = f(round(w * x0), round(w * x1))
+            p.box((a, 0, round(w * z0)), (b, max(3, round(h * y)), round(w * z1)), P.crag(m1, seam, 2, i + v * 3 + len(name)), only=CROWN)
+    return m
+
+
+def ore(name, m1, bed="earth"):
+    """A flat scatter plus two nuggets: 11 quads. Shape = variant, 0..2."""
+    m = Model(name, (1, 1), "variant")
+    m.variants = 3
+    for v in range(3):
+        p = m.part("v%d" % v, shapes=[v])
+        p.box((0, 0, 0), (16, 1, 16), P.scatter(m1, 9, v * 5 + len(name), bed), only=("up",), solid=False)
+        for i, (x, z, w, h) in enumerate((((3, 4, 5, 4), (9, 9, 4, 3)), ((9, 3, 5, 3), (3, 9, 4, 4)), ((5, 8, 6, 4), (10, 2, 4, 2)))[v]):
+            p.box((x, 0, z), (x + w, h, z + w), P.crag(m1, None, 2, i + v), only=CROWN)
+    return m
+
+
+def geyser(name, fluid, rim):
+    m = Model(name, (3, 3), "none")
+    p = m.part("pool")
+    p.box((2, 0, 2), (46, 1, 46), P.pool(fluid, rim), only=("up",), solid=False)
+    for x, z, w, h in ((3, 8, 8, 5), (34, 4, 9, 7), (36, 34, 8, 4), (8, 36, 10, 3)):
+        p.box((x, 0, z), (x + w, h, z + w), P.crag(rim), only=CROWN)
+    p.box((21, 1, 20), (26, 3, 25), P.solid(fluid, 3), only=CROWN)
+    return m
+
+
+def cliff(name, m1, seam=None):
+    """A shelf of rock, high at the back (north), broken at the front."""
+    m = Model(name, (2, 1), "variant")
+    m.variants = 2
+    for v in range(2):
+        p = m.part("v%d" % v, shapes=[v])
+        h = (34, 30)[v]
+        p.box((0, 0, 0), (32, h, 8), P.crag(m1, seam, 2, v), only=CROWN)
+        p.box(((0, 9)[v], 0, 8), ((19, 32)[v], h - 9, 13), P.crag(m1, seam, 2, v + 2), only=("south", "east", "west", "up"))
+        p.box(((13, 2)[v], 0, 8), ((30, 14)[v], h - 20, 16), P.crag(m1, seam, 2, v + 4), only=("south", "east", "west", "up"))
+    return m
+
+
+def chimney(name, n, h, hot):
+    """A stack of cooled lava collars round a vent."""
+    m = Model(name, (n, n), "none")
+    p = m.part("vent")
+    c = n * 8
+    for i in range(3):
+        r = round(c * (1 - .06 - i * .24))
+        y0, y1 = h * i // 3, h * (i + 1) // 3
+        p.round((c - r, y0, c - r), (c + r, y1, c + r), [(r // 3, 0), (0, r // 3)], P.crag("basalt", "glow" if hot and i else None, 2, i),
+                cap=P.crag("basalt") if i < 2 else P.solid("basalt", 2) + P.panel(None, None, max(2, r), max(2, r), "glow" if hot else "coal", 2 if hot else 0))
+    return m
+
+
+def fulgurite(name, n, h):
+    """Branches of fused sand where lightning struck."""
+    m = Model(name, (n, n), "variant")
+    m.variants = 2
+    c = n * 8
+    for v in range(2):
+        p = m.part("v%d" % v, shapes=[v])
+        s = 1 - 2 * v
+        for dx, dz, w, k in ((0, 0, 2, 1), (4 * s, 2, 1, .7), (-4 * s, -3, 1, .55)):
+            p.box((c + dx - w, 0, c + dz - w), (c + dx + w, round(h * k), c + dz + w), P.barrel("frost"), only=CROWN)
+        p.box((min(c, c + 5 * s), round(h * .6), c - 1), (max(c, c + 5 * s), round(h * .6) + 2, c + 1), P.solid("frost", 2), only=("up", "south", "north"))
+    return m
+
+
+def fish():
+    """A blunt river fish: 12 quads, drawn just under the surface."""
+    m = Model("fish", (2, 2), "none")
+    p = m.part("fish")
+    p.box((14, 1, 9), (18, 5, 19), P.shell("chitin", 2, 4), up=P.solid("chitin", 2) + P.spot(0, 1, "glow", 3, 1, 1) + P.spot(-1, 1, "glow", 3, 1, 1))
+    p.box((15, 1, 19), (17, 6, 24), P.solid("rust", 2), only=CROWN)
+    return m
+
+
+def asteroid(name, n, m1, seam):
+    m = Model(name, (n, n), "none")
+    p = m.part("body")
+    w = n * 16
+    p.round((2, 2, 2), (w - 2, w - 4, w - 2), [(w // 4, 0), (0, w // 4)], P.crag(m1, seam))
+    p.box((w // 4, 0, w // 4), (w - w // 4, w - 1, w - w // 4), P.crag(m1, seam, 2, 3))
+    return m
+
+
+def models():
+    out = [tree(n, *s) for n, s in SPECIES.items()] + [stump()]
+    out += [rock("big-rock", 2, "stone", 20), rock("huge-rock", 3, "stone", 34), rock("big-sand-rock", 2, "sand", 18),
+            rock("big-volcanic-rock", 2, "basalt", 22), rock("huge-volcanic-rock", 3, "basalt", 38, "glow"), rock("big-fulgora-rock", 2, "russet", 22)]
+    out += [ore("iron-ore", "iron"), ore("copper-ore", "rust"), ore("coal", "coal"), ore("stone", "conc"), ore("uranium-ore", "leaf"),
+            ore("calcite", "frost"), ore("tungsten-ore", "chitin"), ore("scrap", "worn")]
+    out += [geyser("crude-oil", "coal", "earth"), geyser("sulfuric-acid-geyser", "acid", "basalt")]
+    out += [cliff("cliff-vulcanus", "basalt"), cliff("crater-cliff", "stone")]
+    out += [chimney("vulcanus-chimney", 3, 54, True), chimney("vulcanus-chimney-faded", 3, 48, False), chimney("vulcanus-chimney-cold", 3, 40, False),
+            chimney("vulcanus-chimney-short", 2, 26, False), chimney("vulcanus-chimney-truncated", 2, 18, False)]
+    out += [fulgurite("fulgurite", 2, 30), fulgurite("fulgurite-small", 1, 16), fish()]
+    out += [asteroid("medium-metallic-asteroid", 2, "iron", "rust"), asteroid("small-metallic-asteroid", 1, "iron", "rust"),
+            asteroid("medium-carbonic-asteroid", 2, "coal", None), asteroid("medium-oxide-asteroid", 2, "frost", None)]
+    return out

@@ -1,0 +1,70 @@
+{
+ "index": 1,
+ "name": "meadow",
+ "planet": "meadow",
+ "chunks": [
+  [
+   -1,
+   0
+  ],
+  [
+   0,
+   0
+  ]
+ ],
+ "properties": {
+  "pull": 10
+ },
+ "daytime": 0.25,
+ "daytime_parameters": {
+  "dusk": 0.25,
+  "evening": 0.45,
+  "morning": 0.55,
+  "dawn": 0.75
+ },
+ "ticks_per_day": 25000,
+ "darkness": 0,
+ "min_brightness": 0.15,
+ "solar_power_multiplier": 1,
+ "map_gen_settings": {
+  "seed": 1
+ },
+ "segmented_units": [
+  {
+   "id": 99,
+   "name": "worm",
+   "health": 5,
+   "max_health": 9,
+   "speed": 0,
+   "target_speed": 0.1,
+   "body": [
+    {
+     "x": 1,
+     "y": 2
+    }
+   ],
+   "segments": [
+    45
+   ]
+  }
+ ],
+ "territories": [
+  {
+   "chunks": [
+    [
+     0,
+     0
+    ]
+   ],
+   "patrol": [
+    {
+     "x": 5,
+     "y": 6
+    }
+   ],
+   "units": [
+    99
+   ]
+  }
+ ]
+}

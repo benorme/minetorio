@@ -13,6 +13,8 @@ dense_id!(/// A clock. Zero is the world clock; the rest belong to power network
     ClockId, u32);
 impl ClockId {
     pub const WORLD: ClockId = ClockId(0);
+    /// Stands still. Everything electric without a network is on it.
+    pub const FROZEN: ClockId = ClockId(1);
 }
 impl Snap for ClockId {
     fn put(&self, w: &mut Writer) {
@@ -45,7 +47,7 @@ pub struct Clocks {
 
 impl Default for Clocks {
     fn default() -> Self {
-        Clocks { value: vec![0], step: vec![CLOCK_ONE], advances: 0, queue: vec![Queue::new()], active: vec![] }
+        Clocks { value: vec![0; 2], step: vec![CLOCK_ONE, 0], advances: 0, queue: vec![Queue::new(); 2], active: vec![] }
     }
 }
 
@@ -58,7 +60,7 @@ impl Snap for Clocks {
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let (value, step, advances): (Vec<u64>, Vec<u64>, u64) = (Snap::get(r)?, Snap::get(r)?, r.u64()?);
-        if value.is_empty() || value.len() != step.len() {
+        if value.len() < 2 || value.len() != step.len() {
             return Err(SnapError::Invalid("clocks"));
         }
         let mut c = Clocks { queue: vec![Queue::new(); value.len()], value, step, advances, active: vec![] };
@@ -99,6 +101,10 @@ impl Clocks {
     pub fn value(&self, c: ClockId) -> u64 {
         self.value[c.idx()]
     }
+    /// Units gained in the last tick.
+    pub fn step(&self, c: ClockId) -> u64 {
+        self.step[c.idx()]
+    }
     /// Seam for the power stage: a new clock for a network's consumer class.
     pub(crate) fn add(&mut self) -> ClockId {
         self.value.push(0);
@@ -110,6 +116,10 @@ impl Clocks {
     pub(crate) fn set_step(&mut self, c: ClockId, step: u64) {
         debug_assert!(c != ClockId::WORLD && step <= CLOCK_ONE);
         self.step[c.idx()] = step;
+    }
+    /// Set a clock outright: at a topology change, or right after `advance`.
+    pub(crate) fn set_value(&mut self, c: ClockId, value: u64) {
+        self.value[c.idx()] = value;
     }
     pub(crate) fn advance(&mut self) {
         for (v, s) in self.value.iter_mut().zip(&self.step) {
@@ -242,7 +252,7 @@ mod tests {
             wheel.schedule(c.due(&j).unwrap(), EntityId(i as u32), 0);
             jobs.push(j);
         }
-        let (mut wasted, mut on_time, mut finished) = (0u32, [0u32; 4], 0u32);
+        let (mut wasted, mut on_time, mut finished) = (0u32, [0u32; 5], 0u32);
         let one = CLOCK_ONE as u32;
         for t in 0..4000u64 {
             // Clock 1: steady half. Clock 2: anything. Clock 3: full, with blackouts.
