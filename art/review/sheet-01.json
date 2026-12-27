@@ -1,0 +1,20 @@
+{"name": "sheet-01", "title": "Field Plant: review sheet 1 (items 1 to 15)",
+ "note": "Everything in Field Plant you have not yet ruled on. Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "across": 3,
+ "items": [
+  {"n": 1, "slug": "bw-field", "key": "transport-belt", "name": "Transport belt", "note": "1 tile. Straight and curve."},
+  {"n": 2, "slug": "bw-field", "key": "express-transport-belt", "name": "Express transport belt", "note": "1 tile. The late tier."},
+  {"n": 3, "slug": "bw-field", "key": "inserter", "name": "Inserter", "note": "1 tile."},
+  {"n": 4, "slug": "bw-field", "key": "fast-inserter", "name": "Fast inserter", "note": "1 tile."},
+  {"n": 5, "slug": "bw-field", "key": "steel-chest", "name": "Steel chest", "note": "1 tile."},
+  {"n": 6, "slug": "bw-field", "key": "assembling-machine-1", "name": "Assembling machine 1", "note": "3 by 3 tiles."},
+  {"n": 7, "slug": "bw-field", "key": "assembling-machine-2", "name": "Assembling machine 2", "note": "3 by 3 tiles."},
+  {"n": 8, "slug": "bw-field", "key": "assembling-machine-3", "name": "Assembling machine 3", "note": "3 by 3 tiles."},
+  {"n": 9, "slug": "bw-field", "key": "chemical-plant", "name": "Chemical plant", "note": "3 by 3 tiles."},
+  {"n": 10, "slug": "bw-field", "key": "storage-tank", "name": "Storage tank", "note": "3 by 3 tiles."},
+  {"n": 11, "slug": "bw-field", "key": "pipe", "name": "Pipe", "note": "1 tile. Straight and corner."},
+  {"n": 12, "slug": "bw-field", "key": "small-electric-pole", "name": "Small electric pole", "note": "1 tile."},
+  {"n": 13, "slug": "bw-field", "key": "substation", "name": "Substation", "note": "2 by 2 tiles."},
+  {"n": 14, "slug": "bw-field", "key": "stone-wall", "name": "Stone wall", "note": "1 tile. End, straight and corner."},
+  {"n": 15, "slug": "bw-field", "key": "straight-rail", "name": "Straight rail", "note": "2 by 2 tiles. The track only; the train is being redone."}
+ ]}

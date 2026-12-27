@@ -1,7 +1,7 @@
 //! What the C functions need from a world. One virtual call per C call or per
 //! view and tick, never per entity.
 
-use tp_base::{Pos, Writer};
+use tp_base::Writer;
 use tp_sim::action::PushError;
 use tp_sim::{Action, Event, StageTimes};
 
@@ -10,13 +10,28 @@ pub struct ViewParams {
     pub surface: u16,
     pub cx: i32,
     pub cz: i32,
+    /// Chunks around the centre whose arms and machines are shown.
     pub near: u16,
+    /// The same for belt items; at most `near`.
+    pub items: u16,
 }
 
 impl ViewParams {
-    pub fn sees(&self, p: Pos) -> bool {
-        let ((x, y), n) = (p.chunk(), self.near as i32);
-        (x - self.cx).abs() <= n && (y - self.cz).abs() <= n
+    pub fn side(&self) -> usize {
+        2 * self.near as usize + 1
+    }
+    /// Chunk of a section, by its place in the directory.
+    pub fn chunk(&self, i: usize) -> (i32, i32) {
+        let (n, side) = (self.near as i32, self.side());
+        (self.cx - n + (i % side) as i32, self.cz - n + (i / side) as i32)
+    }
+    pub fn index(&self, c: (i32, i32)) -> Option<usize> {
+        let (n, side) = (self.near as i32, self.side() as i32);
+        let (x, z) = (c.0 - self.cx + n, c.1 - self.cz + n);
+        ((0..side).contains(&x) && (0..side).contains(&z)).then_some((z * side + x) as usize)
+    }
+    pub fn shows_items(&self, c: (i32, i32)) -> bool {
+        (c.0 - self.cx).abs().max((c.1 - self.cz).abs()) <= self.items as i32
     }
 }
 
@@ -28,8 +43,9 @@ pub trait Core: Send + Sync {
     fn tick(&mut self);
     /// Move events out of the world. Called after opening and after each tick.
     fn take_events(&mut self, out: &mut Vec<Event>);
-    /// Fill `out` with one frame, reusing its capacity.
-    fn frame(&self, p: &ViewParams, out: &mut Vec<u8>);
+    /// Bring `out`, buffer `back` of three used in turn, up to date for view
+    /// number `view`. Returns the bytes written.
+    fn frame(&mut self, view: usize, p: &ViewParams, back: usize, out: &mut Vec<u8>) -> usize;
     fn chunk(&self, surface: u16, cx: i32, cz: i32, out: &mut Writer);
     fn entity(&self, id: u32) -> Option<Vec<u8>>;
     fn table(&self, kind: u32) -> Option<Vec<u8>>;

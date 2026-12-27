@@ -1,0 +1,3 @@
+{"locations":{"far-shoal":{"type":"space-location","distance":20,"orientation":0.5,"solar_power_in_space":80,"asteroid_spawn_definitions":[{"asteroid":"boulder","probability":0.01,"speed":0.02,"angle_when_stopped":0.5}]},"meadow":{"type":"planet","distance":10,"orientation":0.25,"gravity_pull":5,"solar_power_in_space":120,"surface_properties":{"pull":3}}},
+"connections":{"meadow-shoal":{"from":"meadow","to":"far-shoal","length":900,"asteroid_spawn_definitions":[{"type":"asteroid-chunk","asteroid":"grit","spawn_points":[{"distance":0.1,"probability":0.002,"speed":0.01,"angle_when_stopped":1},{"distance":0.9,"probability":0.004,"speed":0.01,"angle_when_stopped":1}]}]}},
+"constants":{"asteroid_fading_range":12,"space_platform_acceleration_expression":"thrust / weight"}}

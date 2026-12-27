@@ -166,7 +166,7 @@ def grounds(assets):
     return im
 
 
-SCENES = ("belt-field", "ground-tiled", "forest-top", "tracks", "yard", "yard-walk", "wild", "street", "walk", "items", "ground")
+SCENES = ("effects", "orbit", "belt-field", "ground-tiled", "forest-top", "tracks", "yard", "yard-walk", "wild", "street", "walk", "items", "ground")
 
 
 def run(assets, out, index, only):
@@ -202,6 +202,39 @@ def _one(job):
         sizes(scene(lib, f, eye, 1100, 620, floor, (0, -12, 40, 15)), "walk", out)
         eye = Eye(1100, 620, (9.6 * 16, 27, 13.9 * 16), -42, -8)
         sizes(scene(lib, f, eye, 1100, 620, floor, (-14, -12, 26, 16)), "walk2", out)
+    if want("effects"):                                         # every frame, x4, on dirt and on concrete
+        from tp_art.effects import SPRITES
+        im = Image.new("RGB", (1180, 60 + 64 * 9), BG)
+        for z in range(10):
+            for x in range(19):
+                t = Image.open(assets / ("textures/block/ground/%s_0.png" % ("bare_earth" if x < 10 else "concrete")))
+                im.paste(t.resize((64, 64), Image.NEAREST), (x * 64, z * 64))
+        x = y = 8
+        dr = ImageDraw.Draw(im)
+        for n, (w, h, k, _, _) in SPRITES.items():
+            t = Image.open(assets / ("textures/effect/%s.png" % n))
+            if x + (w * 4 + 6) * k > 1170:
+                x, y = 8, y + 92
+            for i in range(k):
+                b = t.crop((0, i * h, w, i * h + h)).resize((w * 4 if w < 32 else w * 2, h * 4 if w < 32 else h * 2), Image.NEAREST)
+                im.paste(b, (x, y), b)
+                x += b.width + 6
+            dr.text((x - 6 - 40, y + 68), n, fill=(230, 226, 210))
+            x += 24
+        for s in (1, 2, 3):
+            t = Image.open(assets / ("textures/effect/haze_%d.png" % s)).resize((64, 64), Image.NEAREST)
+            for i in range(4):
+                im.paste(t, (s * 300 - 200 + i % 2 * 64, 500 + i // 2 * 64), t)
+        sizes(im, "effects", out)
+    if want("orbit"):                                           # a platform adrift, rock coming in from the north
+        s = [("space-platform-hub", (12, 14), 0, 0, None), ("cargo-bay", (20, 16), 0, 0, None), ("thruster", (12, 24), 0, 0, None), ("thruster", (17, 24), 0, 0, None),
+             ("asteroid-collector", (8, 10), 0, 0, None), ("gun-turret", (13, 11), 0, 0, None), ("rocket-turret", (17, 11), 0, 0, {"aim": .05}), ("crusher", (21, 11), 0, 0, None),
+             ("cargo-pod", (24, 10), 0, 1, {"travel": 3}), ("rocket-silo-rocket", (25, 14), 0, 1, {"travel": 2})]
+        for i, k in enumerate(("metallic", "carbonic", "oxide", "promethium")):
+            s += [("big-%s-asteroid" % k, (2 + i * 7, 1), 0, 0, None), ("medium-%s-asteroid" % k, (4 + i * 7, 6), 0, 0, None),
+                  ("small-%s-asteroid" % k, (1 + i * 7, 7), 0, 0, None), ("kit-chunk-" + k, (3 + i * 7, 9), 0, 0, None)]
+        deck = lambda x, z: G + ("concrete_%d" % (_hash(x, z) % 3) if 8 <= x < 25 and 10 <= z < 25 else "open-space_%d" % (_hash(x, z, 4) % 3))    # noqa: E731
+        sizes(scene(lib, s, Iso(2 * 30 * 16, 150), 1940, 1130, deck, (0, 0, 30, 30)), "orbit", out)
     if want("belt-field"):                                      # 40x40 belts of one tier, from above and from eye height
         im = Image.new("RGB", (4 * 650, 1040), BG)
         for i, f in enumerate(("", "fast-", "express-", "turbo-")):
@@ -227,10 +260,10 @@ def _one(job):
     if want("ground-tiled"):                                    # 16x16 tiles, any variant anywhere, an ore patch on each
         from tp_art.ground import GROUND
         ores = ("iron-ore", "copper-ore", "coal", "stone", "uranium-ore", "calcite", "tungsten-ore", "scrap")
-        im = Image.new("RGB", (4 * 520, 2 * 520), BG)
+        im = Image.new("RGB", (4 * 520, (len(GROUND) + 3) // 4 * 520), BG)
         for i, g in enumerate(GROUND):
             c = Canvas(512, 512).draw(lib, Top(0, 0, 2), ground(lambda x, z: G + "%s_%d" % (g, _hash(x, z, i, 77) % 3), 0, 0, 16, 16))
-            for k, n in enumerate(ores):
+            for k, n in enumerate(ores if g not in ("lava", "open-space") else ()):
                 for t in range(4):
                     c.draw(lib, Top(0, 0, 2), quads(lib, n, (1 + k % 4 * 4 + t % 2, 10 + k // 4 * 3 + t // 2), 0, (t + k) % 3))
             im.paste(c.image(), (i % 4 * 520, i // 4 * 520))

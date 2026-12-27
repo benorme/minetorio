@@ -1,8 +1,12 @@
-# Export bundle format, version 2
+# Export bundle format, version 3
 
 Written by `run_export.sh`, checked by `check_bundle.py`. `.json` files hold one
 document, `.jsonl` files one JSON object per line. UTF-8, no byte order mark.
 Key order inside an object means nothing.
+
+**Since version 2.** Only additions; every version 2 field is unchanged. They
+are listed in one place, under "Format 3" at the end. `check_bundle.py` reads
+versions 2 and 3.
 
 **Since version 1.** Added: rail geometry (`length`, `rail_ends`,
 `rail_segment`, rail_segments.jsonl, rail_crossings.jsonl), `signal_guards`,
@@ -88,7 +92,7 @@ that tick's entity updates.
 
 ### manifest.json
 
-`format` (2), `mode` (`export`), `game_version`, `mods` {name: version}, `tick`,
+`format` (3), `mode` (`export`), `game_version`, `mods` {name: version}, `tick`,
 `map_settings` (pollution, evolution, expansion, asteroids; the save's own
 values, `false` omitted), `difficulty_settings`, and:
 
@@ -448,3 +452,168 @@ that disappears simply stops appearing.
 The manifest has `mode` (`trace`), `first_tick`, `last_tick`, `every`,
 `samples`, `rows`, `entities`, `box`, `surface`, `units`, `map_settings`,
 `difficulty_settings`, `problems`.
+
+## Format 3
+
+New files: `combat.json`, `space.json`, `pods.jsonl`, `requests.jsonl` and, per
+surface, `unit_groups.jsonl`. New manifest fields per surface: `unit_groups`
+(count) and `pollution` (the game's total).
+
+### combat.json
+
+`{entities, items, effects}`. Values are the prototypes' own at normal quality,
+without looks and sounds. Force bonuses are in forces.jsonl and not applied.
+
+`entities`: every prototype with health, by name.
+
+| Field | Meaning and unit |
+|---|---|
+| `type`, `in_use`, `spawned` | prototype type; present in this save; produced by some nest |
+| `max_health`, `healing_per_tick` | health points; points per tick |
+| `resistances` | {damage type: {`decrease` points taken off, `percent` **as a fraction 0..1**}}. The raw dump in prototypes.json has the same percentage as 0..100 |
+| `loot` | item products, absent when none |
+| `collision_box` | `[x0, y0, x1, y1]` in 1/256 tile around the centre, facing north |
+| `collision_layers` | two entities collide when they share a layer |
+| `collides_with_tiles_only`, `not_colliding_with_itself`, `military_target` | mask flags; whether enemies pick it by themselves |
+| `blocks_creatures`, `blocks_characters` | derived: shares a layer with what every unit, or the character, collides with |
+| `damage` | derived, see below |
+| the rest | prototype fields under their own names, only where defined |
+
+`attack_parameters`: `type` (`projectile`, `beam`, `stream`), `range` and
+`min_range` in tiles, `cooldown` in ticks, `cooldown_deviation` as a fraction,
+`ammo_category`, `damage_modifier`. A turret without its own `ammo_type` uses
+the loaded ammunition. Projectile and stream speeds are tiles per tick.
+
+Nests: `result_units` is `[[unit, [[evolution, weight], ...]], ...]`; between
+points the weight is interpolated linearly, and a unit's chance is its weight
+over the sum. `spawning_cooldown` is `[ticks at evolution 0, ticks at 1]`.
+`absorptions_per_second` is pollution units per second; a unit's
+`absorptions_to_join_attack` is the pollution it costs.
+
+Asteroids: `mass`, `damage_per_hp` as in the prototype. Demolishers do their
+damage through `revenge_attack_parameters` and `update_effects`.
+
+`items`: ammunition (`ammo_type`, `ammo_category`, `magazine_size` in shots,
+`reload_time` in ticks), guns (`attack_parameters`) and capsules
+(`capsule_action`), each with `damage`.
+
+`effects`: every projectile, stream, beam, fire, sticker, smoke, chain or
+delayed trigger reachable from the above, with its prototype fields. Fire and
+sticker lifetimes are ticks, and `damage_per_tick` is points per tick.
+
+`damage` flattens an attack by following those references. Row: `type`,
+`amount`, `per` (`hit` or `tick`), and where they apply `radius` (tiles, for
+area damage), `repeat`, `probability`, `via` (the effects passed through) and,
+on entities, `from` (the field it starts at). It is a summary; conditions,
+delays and target filters are only in the full fields.
+
+### Entity records
+
+| Entity | Added |
+|---|---|
+| unit | `creature`: `nest?` (Ref), `group?` (id in unit_groups.jsonl), `moving_state` (`moving`, `adaptive`, `stuck`, `stale`), `command?`, `distraction_command?` |
+| asteroid, combat-robot | `movement` `[dx, dy]`, tiles per tick, unrounded |
+| rocket-silo | `silo`: `parts_required`, `launch_ready`, `pod?` (Ref) |
+
+A command has `type` (`attack`, `attack_area`, `build_base`, `compound`, `flee`,
+`go_to_location`, `group`, `stop`, `wander`), `distraction`, and that type's API
+fields. The API has no single resting/moving/attacking state for a creature: a
+nest's idle guard shows as `wander`, and an attack as its own or its group's
+command.
+
+Already in version 2, for reference:
+
+- **Turrets**: facing is `dir`, the weapon's present direction `orientation`
+  (written when it differs), artillery `relative_turret_orientation`. Loaded
+  ammunition is the `turret_ammo` or `artillery_turret_ammo` inventory, or
+  `fluids`. Also `priority_targets`, `ignore_unprioritised_targets`, `kills`,
+  `damage_dealt`. A turret is enabled unless a `disabled_by_*` field is present.
+- **Nests**: `absorbed_pollution`, `spawning_cooldown` (ticks left),
+  `spawn_shift`, `units`.
+- **Health** is written on every damaged entity of any type, walls and trees
+  included; absent means undamaged.
+- **Collectors**: `filters`, output inventory. Arms are not exposed by the API.
+- **Silos**: `rocket_parts`, `rocket_silo_status`,
+  `send_to_orbit_automatically`, and cargo in the `rocket_silo_rocket`
+  inventory.
+- **Pollution** per chunk is `pollution` in tiles.jsonl, absent when 0.
+
+### unit_groups.jsonl
+
+`id`, `force`, `state` (`gathering`, `moving`, `pathfinding`,
+`attacking_target`, `attacking_distraction`, `wander_in_group`, `finished`),
+`moving_state`, `x`, `y`, `members` (Refs, including those of groups inside it),
+`group?` (the group it belongs to), `command?`, `distraction_command?`,
+`script_driven?`. Only groups with a member on the surface can be found.
+
+### forces.jsonl
+
+Per surface: `evolution_by_time`, `evolution_by_pollution` and
+`evolution_by_killing_spawners`. These are accumulated amounts, not fractions:
+with s their sum, `evolution` is s / (1 + s) to within 1e-6. That is what adding
+each small amount times (1 - evolution)^2 leads to. `evolution` is the game's
+own value.
+
+### manifest.json map_settings
+
+The save's own raw values, `false` omitted. `pollution`, `enemy_evolution` and
+`asteroids` are now joined by the remaining `enemy_expansion` fields and by
+`unit_group`. Path-finder tuning is not included; its defaults are in
+prototypes.json.
+
+| Fields | Unit |
+|---|---|
+| `diffusion_ratio` | fraction of a chunk's pollution sent to a neighbouring chunk, for each neighbour; the API does not state how often |
+| `min_to_diffuse`, `expected_max_per_chunk`, `min_to_show_per_chunk`, `*_damage*` | pollution units |
+| `ageing` | multiplier on tile absorption |
+| `enemy_attack_pollution_consumption_modifier` | multiplier on what joining an attack costs |
+| `time_factor` | evolution per **second** (60 ticks), added to `evolution_by_time` |
+| `destroy_factor` | evolution per nest destroyed, added to `evolution_by_killing_spawners` |
+| `pollution_factor` | evolution per pollution unit, added to `evolution_by_pollution` |
+| `*_cooldown`, `*_time`, `max_wait_time_for_late_members`, `tick_tolerance_when_member_arrives` | ticks |
+| `*_expansion_distance` | chunks |
+| `*_influence_radius` | presumably chunks; the API does not say |
+| `max_colliding_tiles_coefficient` | fraction of a chunk's tiles |
+| `settler_group_*_size`, `max_unit_group_size`, `max_gathering_unit_groups` | counts |
+| `*_group_radius` | tiles |
+| `member_disown_distance`, `max_group_member_fallback_factor` | multiples of the group radius |
+| `*_coefficient`, `*_slowdown*`, `*_speedup*` | plain factors |
+| `spawning_rate` | multiplier on asteroid spawning |
+
+### space.json
+
+- `locations` {name: `type`, `distance`, `orientation` (0..1), `gravity_pull`,
+  `solar_power_in_space` (percent), `fly_condition`,
+  `asteroid_spawn_influence`, `asteroid_spawn_definitions`,
+  `surface_properties`}.
+- `connections` {name: `from`, `to`, `length` (km),
+  `asteroid_spawn_definitions`}. A spawn point's `distance` is 0..1 along the
+  connection; `speed` is tiles per tick, `angle_when_stopped` a fraction.
+- `constants`: the game's platform and asteroid constants, with
+  `space_platform_acceleration_expression` as the raw string.
+
+### platforms.jsonl
+
+`travel`: `target_record?` (1-based schedule record) and `target?` (its
+location); `acceleration_without_thrust` (the raw expression evaluated by the
+game at the platform's weight and speed with `thrust` = 0, that is, drag alone;
+the API does not give the present thrust). While on a connection also
+`connection_length` and `from_start` (km), and, inferred from the location last
+visited, `direction` (1 towards `to`, -1 towards `from`), `next_location` and
+`remaining` (km). `speed` and `distance` are unchanged from version 2.
+
+### pods.jsonl
+
+One per cargo pod: `id`, `surface`, `force`, `x`, `y`, `state`, `in_flight`
+(false while still waiting in a silo), `origin?` (Ref), `destination` {`type` by
+name: `invalid` (none chosen), `orbit`, `surface`, `space_platform`,
+`station`, and its API fields}, `contents` (item rows), `procession_tick` (ticks
+into the current stage). The API gives no arrival tick.
+
+### requests.jsonl
+
+One per platform hub or landing pad with active requests: `id`, `type`,
+`surface`, `from` {location: [{name, quality, min?, max?,
+minimum_delivery_count?}]}, location `any` when none is set. `min` and `max` are
+already multiplied by their section's multiplier. A hub also lists items with
+`min` 0, which ask for nothing at present.

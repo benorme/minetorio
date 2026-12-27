@@ -26,7 +26,6 @@ fn everything_is_placed_and_agrees_with_the_bundle() {
     for class in ["Belt", "Loader", "Inserter", "Crafter", "Drill", "Lab", "Chest", "Pole", "Source", "Roboport", "Ghost", "Robot in flight", "Track", "RailSignal", "TrainStop", "Stock"] {
         assert!(s.live.contains_key(class), "no {class}: {s}");
     }
-    assert_eq!(s.waiting["combinators"], 1);
     assert_eq!(s.items_waiting["space-platform-hub: hub_main"], 30);
     let v = verify(&b, &i).unwrap();
     assert!(v.different.0.is_empty(), "{v}");
@@ -78,7 +77,8 @@ fn machines_resume_where_they_were() {
     assert_eq!((digger.progress, digger.bonus_progress), (49152, 2500));
     assert_eq!(w.accumulator_charge(i.entity(18).unwrap()), Some(5_000_000_000_000));
     let mast = i.entity(15).unwrap();
-    assert_eq!(w.wires(mast).collect::<Vec<_>>(), [i.entity(16).unwrap()]);
+    // The other mast, and the breaker.
+    assert_eq!(w.wires(mast).collect::<Vec<_>>(), [16, 40].map(|u| i.entity(u).unwrap()));
 }
 
 #[test]

@@ -9,7 +9,7 @@ use crate::surface::TileRect;
 use crate::tune::LANE_OFFSET;
 use crate::world::World;
 use tp_base::*;
-use tp_belt::{BeltShape, Payload};
+use tp_belt::{BeltShape, LineId, Payload};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BeltItem {
@@ -77,6 +77,51 @@ fn round(v: f64) -> i32 {
     f2i(if v < 0.0 { v - 0.5 } else { v + 0.5 }) as i32
 }
 
+/// Where one line of a belt piece runs in the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Run {
+    pub line: LineId,
+    pub len: i32,
+    centre: Pos,
+    dir: Dir,
+    bend: BeltShape,
+    /// Offset to the right of the piece's centre line; a lane's, on a bend.
+    right: i32,
+    /// Start along the piece from its centre, and how far the line spans there.
+    from: i32,
+    run: i32,
+}
+
+impl Run {
+    /// An item `at` units from the start of the line that moved `velocity`.
+    #[inline]
+    pub fn item(&self, at: i32, velocity: i32, payload: Payload) -> BeltItem {
+        let (dx, dy) = self.dir.step();
+        let (rx, ry) = self.dir.rotated(4).step();
+        if self.bend == BeltShape::Straight && self.len == self.run {
+            // Nearly all of them: whole numbers throughout.
+            let along = self.from + at;
+            let pos = Pos::new(self.centre.x + along * dx + self.right * rx, self.centre.y + along * dy + self.right * ry);
+            return BeltItem { pos, payload, vx: (velocity * dx) as i8, vy: (velocity * dy) as i8 };
+        }
+        let t = at as f64 / self.len as f64;
+        let half = (FX / 2) as f64;
+        let (along, right, (da, dr)) = if self.bend != BeltShape::Straight {
+            // Around the corner between the way in and the way out.
+            let m = if self.bend == BeltShape::FromLeft { 1.0 } else { -1.0 };
+            let radius = half + self.right as f64 * m;
+            let (sin, cos) = arc(t);
+            (half - radius * cos, m * (radius * sin - half), (sin, m * cos))
+        } else {
+            (self.from as f64 + t * self.run as f64, self.right as f64, (1.0, 0.0))
+        };
+        let v = velocity as f64;
+        let turn = |a: f64, b: f64| (round(a * dx as f64 + b * rx as f64), round(a * dy as f64 + b * ry as f64));
+        let ((x, y), (vx, vy)) = (turn(along, right), turn(v * da, v * dr));
+        BeltItem { pos: Pos::new(self.centre.x + x, self.centre.y + y), payload, vx: vx as i8, vy: vy as i8 }
+    }
+}
+
 impl World {
     pub(crate) fn visit(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(EntityId, Class, usize)) {
         if let Some(s) = self.surface(s) {
@@ -88,18 +133,23 @@ impl World {
         }
     }
 
-    /// Items on the belts in `r`. Those in buried runs are left out.
-    pub fn visit_belt_items(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(BeltItem)) {
-        self.visit(s, r, |id, class, i| self.piece_items(s, id, class, i, &mut f));
+    /// Every entity touching `r`, once.
+    pub fn visit_entities(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(EntityId, Class)) {
+        self.visit(s, r, |id, class, _| f(id, class));
     }
-    fn piece_items(&self, s: SurfaceId, id: EntityId, class: Class, i: usize, f: &mut impl FnMut(BeltItem)) {
-        if !matches!(class, Class::Belt | Class::Loader) {
-            return;
-        }
-        let b = &self.belts[s.idx()];
-        let (Some(info), Some(lines), Some(bend)) = (self.ents.info(id), b.tiles.lines(id), b.tiles.shape(id)) else {
-            return;
-        };
+
+    /// North-west tile of an entity's footprint.
+    pub fn corner_of(&self, id: EntityId) -> (i32, i32) {
+        self.corner(id)
+    }
+
+    /// The visible lines of a belt piece. They stay the same until something is
+    /// built, removed or changed near it.
+    pub fn visit_runs(&self, id: EntityId, mut f: impl FnMut(Run)) {
+        let Some((class @ (Class::Belt | Class::Loader), i)) = self.ents.locate(id) else { return };
+        let info = *self.ents.info(id).expect("just located");
+        let b = &self.belts[info.surface.idx()];
+        let (Some(lines), Some(bend)) = (b.tiles.lines(id), b.tiles.shape(id)) else { return };
         let splitter = b.tiles.splitter(id).is_some();
         let exit = class == Class::Belt && self.belt_rows[i].exit;
         let half_only = splitter || exit || lines[2].is_some() || self.shape_code(id) == shape::ENTRY && class == Class::Belt;
@@ -109,39 +159,42 @@ impl World {
         } else {
             info.pos
         };
-        let (dx, dy) = info.dir.step();
-        let (rx, ry) = info.dir.rotated(4).step();
         let half = FX / 2;
         for (k, &line) in lines.iter().take(if splitter { 8 } else { 2 }).enumerate() {
             if line.is_none() {
                 continue;
             }
-            let at = b.net.locate(line, 0);
-            let len = b.net.line_desc(line).len as i32;
             let lane = if k % 2 == 0 { -LANE_OFFSET } else { LANE_OFFSET };
             let side = if !splitter { 0 } else if k & 2 == 0 { -half } else { half };
-            // An item on a joint belongs to the line before it.
-            for it in b.net.items(at.seg, at.pos + (at.pos > 0) as i32, at.pos + len) {
-                let t = (it.pos - at.pos) as f64 / len as f64;
-                let (along, right, (da, dr)) = if bend != BeltShape::Straight {
-                    // Around the corner between the way in and the way out.
-                    let m = if bend == BeltShape::FromLeft { 1.0 } else { -1.0 };
-                    let radius = half as f64 + lane as f64 * m;
-                    let (sin, cos) = arc(t);
-                    (half as f64 - radius * cos, m * (radius * sin - half as f64), (sin, m * cos))
-                } else {
-                    let from = if exit || k >= 4 { 0 } else { -half };
-                    let run = if half_only { half } else { FX };
-                    (from as f64 + t * run as f64, (side + lane) as f64, (1.0, 0.0))
-                };
-                let v = it.velocity as f64;
-                let turn = |a: f64, b: f64| (round(a * dx as f64 + b * rx as f64), round(a * dy as f64 + b * ry as f64));
-                let (x, y) = turn(along, right);
-                let (vx, vy) = turn(v * da, v * dr);
-                let pos = Pos::new(centre.x + x, centre.y + y);
-                f(BeltItem { pos, payload: it.payload, vx: vx as i8, vy: vy as i8 });
-            }
+            f(Run {
+                line,
+                len: b.net.line_desc(line).len as i32,
+                centre,
+                dir: info.dir,
+                bend,
+                right: side + lane,
+                from: if exit || k >= 4 { 0 } else { -half },
+                run: if half_only { half } else { FX },
+            });
         }
+    }
+
+    /// Items on the belts in `r`. Those in buried runs are left out.
+    pub fn visit_belt_items(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(BeltItem)) {
+        self.visit(s, r, |id, class, i| self.piece_items(s, id, class, i, &mut f));
+    }
+    fn piece_items(&self, s: SurfaceId, id: EntityId, class: Class, _i: usize, f: &mut impl FnMut(BeltItem)) {
+        if !matches!(class, Class::Belt | Class::Loader) {
+            return;
+        }
+        self.visit_runs(id, |run| {
+            let net = &self.belts[s.idx()].net;
+            let at = net.locate(run.line, 0);
+            // An item on a joint belongs to the line before it.
+            for it in net.items(at.seg, at.pos + (at.pos > 0) as i32, at.pos + run.len) {
+                f(run.item(it.pos - at.pos, it.velocity, it.payload));
+            }
+        });
     }
 
     pub fn visit_arms(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(Arm)) {

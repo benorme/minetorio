@@ -31,7 +31,7 @@ class NativeWorldTest {
 		try (NativeWorld w = NativeWorld.fromBundle("demo")) {
 			Protos protos = new Protos(w);
 			assertEquals(1, protos.surfaces.size());
-			w.setView(0, 0, 0, 0, 2, 0);
+			w.setView(0, 0, 0, 0, 2, 2);
 			Frame frame = new Frame();
 			long moved = 0;
 			int lastX = 0;

@@ -13,7 +13,8 @@ Written by `art/build.py`, read by the mod. All paths are under
 | `textures/block/ground/<kind>_<0..2>.png` | ground, listed under Ground |
 | `textures/item/<item>.png` | 16x16 icons; use `missing` when there is no file |
 
-All alpha is 0 or 255: render everything as **cutout**, nothing is translucent.
+All alpha is 0 or 255, so render everything as **cutout**. The one exception is
+the pollution haze (see Effects).
 
 ## Lookup
 
@@ -24,11 +25,35 @@ it has no model. Names starting `kit-` are parts and stand-ins, not prototypes.
 
 ## Ground
 
-Seven kinds, three interchangeable variants each (`_0`, `_1`, `_2`):
+Nine kinds, three interchangeable variants each (`_0`, `_1`, `_2`):
 `bare_earth`, `turf` (dead grass), `sand`, `stone_path`, `concrete`, `rock`,
-`shallows`. Variants are quiet enough to pick evenly by position.
+`shallows`, `lava`, `open-space`. Variants are quiet enough to pick evenly by position.
 `concrete_1` has a hairline crack and `concrete_2` light pitting; weighting them
 lower (8:1:1) looks a little better still.
+
+`lava` is dark crust; draw `lava_<n>_glow.png` over it full-bright (cutout, only
+the cracks) so the crust itself stays unlit. `open-space` is the void round a
+platform: draw it unlit, and rotate each tile a random quarter turn so the stars
+do not line up. Better still, leave it out and let the sky show: on platform
+surfaces the mod should use a near-black sky with sparse dim stars, no sun disc,
+clouds or horizon fog, so the platform reads as floating.
+
+## Effects
+
+`index.json` has `effects: {name: {texture, frame: [w, h], frames, ticks,
+blend?}}`. Files are `textures/effect/<name>.png`, frames stacked downward,
+`ticks` game ticks per frame (0 = still). Flat sprites point east (+u): turn them
+along the path and draw full-bright, except shells, dust and smoke.
+
+| Name | Use |
+|---|---|
+| `slug`, `shell`, `rocket`, `acid` | projectiles in flight |
+| `tracer` | gunfire: one quad along the line, bright end first |
+| `beam_laser`, `beam_arc` | one-block segments; repeat end to end, they join |
+| `muzzle`, `flame` | at the barrel (from its left edge); flamethrower and burning ground |
+| `impact_flash`, `impact_dust`, `impact_acid`, `blast`, `smoke` | play once and remove; `blast` is 32x32 |
+| `health_bar` | four 32x4 rows: 0 empty frame, then fills for over 60%, 30 to 60%, under 30%. Crop the fill's width to 1 + 30 * health |
+| `haze_1`, `haze_2`, `haze_3` | pollution, light to heavy. The only textures with partial alpha (`blend`): tile as an overlay or fog layer, one strength per chunk |
 
 ## Space
 
@@ -164,8 +189,11 @@ its footprint; `rail-ramp` interpolates height 0 to 52.
 
 Robots (`logistic-robot`, `construction-robot`) are authored at y 0 to 9; the mod
 adds flight height. Borer body rings (`*-demolisher-segment-*`) are single rings
-to string along the creature's path. `cargo-pod` and `rocket-silo-rocket` move
-straight up from their footprint.
+to string along the creature's path. `cargo-pod` and `rocket-silo-rocket` rise
+with `travel`, which for these two is height above the ground in tiles; shape 1
+(`lit`) shows the engine fire. Asteroids (`small`, `medium`, `big`; `huge` is an
+alias of `big` at 2.25) and `*-asteroid-chunk` have no motion of their own:
+tumble them slowly about their centre and drift them south.
 
 ## Style
 
