@@ -1,197 +1,239 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 16,
+ "next_number": 45,
  "items": [
   {
    "key": "transport-belt",
    "family": "Belts",
-   "status": "review",
+   "status": "approved",
    "n": 1,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "fast-transport-belt",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-belt-tiers"
   },
   {
    "key": "express-transport-belt",
    "family": "Belts",
-   "status": "review",
+   "status": "approved",
    "n": 2,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "turbo-transport-belt",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-belt-tiers"
   },
   {
    "key": "underground-belt",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-underground-belts"
   },
   {
    "key": "fast-underground-belt",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-underground-belts"
   },
   {
    "key": "express-underground-belt",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-underground-belts"
   },
   {
    "key": "turbo-underground-belt",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-underground-belts"
   },
   {
    "key": "splitter",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-splitters"
   },
   {
    "key": "fast-splitter",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-splitters"
   },
   {
    "key": "express-splitter",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-splitters"
   },
   {
    "key": "turbo-splitter",
    "family": "Belts",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-splitters"
   },
   {
    "key": "burner-inserter",
    "family": "Inserters",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-burner-inserter"
   },
   {
    "key": "inserter",
    "family": "Inserters",
-   "status": "review",
+   "status": "approved",
    "n": 3,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "long-handed-inserter",
    "family": "Inserters",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-long-handed-inserter"
   },
   {
    "key": "fast-inserter",
    "family": "Inserters",
-   "status": "review",
+   "status": "approved",
    "n": 4,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "bulk-inserter",
    "family": "Inserters",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-bulk-inserters"
   },
   {
    "key": "stack-inserter",
    "family": "Inserters",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-bulk-inserters"
   },
   {
    "key": "wooden-chest",
    "family": "Chests",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-early-chests"
   },
   {
    "key": "iron-chest",
    "family": "Chests",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-early-chests"
   },
   {
    "key": "steel-chest",
    "family": "Chests",
-   "status": "review",
+   "status": "approved",
    "n": 5,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "storage-chest",
    "family": "Chests",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-logistic-chests"
   },
   {
    "key": "passive-provider-chest",
    "family": "Chests",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-logistic-chests"
   },
   {
    "key": "active-provider-chest",
    "family": "Chests",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-logistic-chests"
   },
   {
    "key": "requester-chest",
    "family": "Chests",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-logistic-chests"
   },
   {
    "key": "buffer-chest",
    "family": "Chests",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-logistic-chests"
   },
   {
    "key": "assembling-machine-1",
    "family": "Assembly",
-   "status": "review",
+   "status": "approved",
    "n": 6,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "assembling-machine-2",
    "family": "Assembly",
-   "status": "review",
+   "status": "approved",
    "n": 7,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "assembling-machine-3",
    "family": "Assembly",
-   "status": "review",
+   "status": "approved",
    "n": 8,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "stone-furnace",
    "family": "Smelting",
-   "status": "choices",
-   "said": "The stone furnace should look like a very steep pyramid with a hole in the top and be clearly made out of firebricks.",
+   "status": "approved",
+   "said": "The stone furnace should look like a very steep pyramid with a hole in the top and be clearly made out of firebricks. | 17 chosen (2026-12-27)",
    "choices": [
     "fp-stone-furnace-a",
     "fp-stone-furnace-b",
     "fp-stone-furnace-c"
-   ]
+   ],
+   "numbers": [
+    16,
+    17,
+    18
+   ],
+   "design": "fp-stone-furnace-b",
+   "n": 17
   },
   {
    "key": "steel-furnace",
    "family": "Smelting",
-   "status": "choices",
-   "said": "The steel furnace is the worst design so far and needs a redo - something that looks metallic and looks like an industrial wood burning stove.",
+   "status": "redo",
+   "said": "The steel furnace is the worst design so far and needs a redo - something that looks metallic and looks like an industrial wood burning stove. | 23 would be good but please remove the weird ridges on the edges, let me check it first (2026-12-27)",
    "choices": [
     "fp-steel-furnace-a",
     "fp-steel-furnace-b",
     "fp-steel-furnace-c"
-   ]
+   ],
+   "numbers": [
+    21,
+    22,
+    23
+   ],
+   "fix": "fp-steel-furnace-c"
   },
   {
    "key": "electric-furnace",
@@ -227,8 +269,10 @@
   {
    "key": "pumpjack",
    "family": "Mining",
-   "status": "drawing",
-   "design": "fp-pumpjack"
+   "status": "review",
+   "design": "fp-pumpjack",
+   "n": 34,
+   "sheet": "sheet-04"
   },
   {
    "key": "lab",
@@ -245,21 +289,39 @@
   {
    "key": "beacon",
    "family": "Science",
-   "status": "choices",
-   "said": "The beacon should be more like black works real looking like a microwave relay tower.",
+   "status": "approved",
+   "said": "The beacon should be more like black works real looking like a microwave relay tower. | 24 beacon accepted (2026-12-27)",
    "choices": [
     "fp-beacon-a",
     "fp-beacon-b",
     "fp-beacon-c"
-   ]
+   ],
+   "numbers": [
+    24,
+    25,
+    26
+   ],
+   "design": "fp-beacon-a",
+   "n": 24
   },
   {
    "key": "pipe",
    "family": "Fluids and refining",
-   "status": "review",
+   "status": "choices",
    "n": 11,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "11 the pipe needs to be a wider radius and appear more circular and more realistic to industrial large pipe.",
+   "choices": [
+    "fp-pipe-a",
+    "fp-pipe-b",
+    "fp-pipe-c"
+   ],
+   "numbers": [
+    39,
+    40,
+    41
+   ]
   },
   {
    "key": "pipe-to-ground",
@@ -274,24 +336,28 @@
   {
    "key": "storage-tank",
    "family": "Fluids and refining",
-   "status": "review",
+   "status": "approved",
    "n": 10,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "offshore-pump",
    "family": "Fluids and refining",
-   "status": "drawing",
-   "design": "fp-offshore-pump"
+   "status": "review",
+   "design": "fp-offshore-pump",
+   "n": 33,
+   "sheet": "sheet-04"
   },
   {
    "key": "chemical-plant",
    "family": "Fluids and refining",
-   "status": "review",
+   "status": "approved",
    "n": 9,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "oil-refinery",
@@ -303,41 +369,52 @@
   {
    "key": "small-electric-pole",
    "family": "Power",
-   "status": "review",
-   "n": 12,
-   "sheet": "sheet-01",
-   "design": "bw-field"
+   "status": "approved",
+   "n": 27,
+   "sheet": "sheet-03",
+   "design": "fp-small-electric-pole",
+   "said": "12 the pylon beam supports dont reach the pole, otherwise good. | 27 pole fix accepted (2026-12-27)",
+   "fix": "fp-small-electric-pole"
   },
   {
    "key": "medium-electric-pole",
    "family": "Power",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-medium-electric-pole"
   },
   {
    "key": "big-electric-pole",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-big-electric-pole"
+   "status": "approved",
+   "design": "fp-big-electric-pole",
+   "n": 20,
+   "sheet": "sheet-02",
+   "said": "20 accepted (2026-12-27)"
   },
   {
    "key": "substation",
    "family": "Power",
-   "status": "review",
+   "status": "approved",
    "n": 13,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "boiler",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-boiler"
+   "status": "review",
+   "design": "fp-boiler",
+   "n": 31,
+   "sheet": "sheet-04"
   },
   {
    "key": "steam-engine",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-steam-engine"
+   "status": "review",
+   "design": "fp-steam-engine",
+   "n": 32,
+   "sheet": "sheet-04"
   },
   {
    "key": "steam-turbine",
@@ -347,14 +424,19 @@
   {
    "key": "solar-panel",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-solar-panel"
+   "status": "review",
+   "design": "fp-solar-panel",
+   "n": 35,
+   "sheet": "sheet-04"
   },
   {
    "key": "accumulator",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-accumulator"
+   "status": "approved",
+   "design": "fp-accumulator",
+   "n": 19,
+   "sheet": "sheet-02",
+   "said": "19 accepted (2026-12-27)"
   },
   {
    "key": "nuclear-reactor",
@@ -374,10 +456,11 @@
   {
    "key": "straight-rail",
    "family": "Rail",
-   "status": "review",
+   "status": "approved",
    "n": 15,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "accepted (2026-12-27)"
   },
   {
    "key": "rail-support",
@@ -387,17 +470,20 @@
   {
    "key": "train-stop",
    "family": "Rail",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-rail-furniture"
   },
   {
    "key": "rail-signal",
    "family": "Rail",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-rail-furniture"
   },
   {
    "key": "rail-chain-signal",
    "family": "Rail",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-rail-furniture"
   },
   {
    "key": "locomotive",
@@ -408,6 +494,11 @@
     "fp-train-a",
     "fp-train-b",
     "fp-train-c"
+   ],
+   "numbers": [
+    28,
+    29,
+    30
    ]
   },
   {
@@ -434,8 +525,10 @@
   {
    "key": "roboport",
    "family": "Robots",
-   "status": "drawing",
-   "design": "fp-roboport"
+   "status": "review",
+   "design": "fp-roboport",
+   "n": 36,
+   "sheet": "sheet-04"
   },
   {
    "key": "logistic-robot",
@@ -490,10 +583,21 @@
   {
    "key": "stone-wall",
    "family": "Defence",
-   "status": "review",
+   "status": "choices",
    "n": 14,
    "sheet": "sheet-01",
-   "design": "bw-field"
+   "design": "bw-field",
+   "said": "14 wall is decent but I'd like a few quite different versions to check out.",
+   "choices": [
+    "fp-stone-wall-a",
+    "fp-stone-wall-b",
+    "fp-stone-wall-c"
+   ],
+   "numbers": [
+    42,
+    43,
+    44
+   ]
   },
   {
    "key": "gate",
@@ -503,8 +607,10 @@
   {
    "key": "gun-turret",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-gun-turret"
+   "status": "review",
+   "design": "fp-gun-turret",
+   "n": 38,
+   "sheet": "sheet-04"
   },
   {
    "key": "laser-turret",
@@ -539,8 +645,10 @@
   {
    "key": "radar",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-radar"
+   "status": "review",
+   "design": "fp-radar",
+   "n": 37,
+   "sheet": "sheet-04"
   },
   {
    "key": "land-mine",
@@ -661,6 +769,183 @@
    "key": "cargo-pod",
    "family": "Space",
    "status": "todo"
+  }
+ ],
+ "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
+ "shown": [
+  {
+   "n": 16,
+   "sheet": 2,
+   "slug": "fp-stone-furnace-a",
+   "key": "stone-furnace"
+  },
+  {
+   "n": 17,
+   "sheet": 2,
+   "slug": "fp-stone-furnace-b",
+   "key": "stone-furnace"
+  },
+  {
+   "n": 18,
+   "sheet": 2,
+   "slug": "fp-stone-furnace-c",
+   "key": "stone-furnace"
+  },
+  {
+   "n": 19,
+   "sheet": 2,
+   "slug": "fp-accumulator",
+   "key": "accumulator"
+  },
+  {
+   "n": 20,
+   "sheet": 2,
+   "slug": "fp-big-electric-pole",
+   "key": "big-electric-pole"
+  },
+  {
+   "n": 21,
+   "sheet": 3,
+   "slug": "fp-steel-furnace-a",
+   "key": "steel-furnace"
+  },
+  {
+   "n": 22,
+   "sheet": 3,
+   "slug": "fp-steel-furnace-b",
+   "key": "steel-furnace"
+  },
+  {
+   "n": 23,
+   "sheet": 3,
+   "slug": "fp-steel-furnace-c",
+   "key": "steel-furnace"
+  },
+  {
+   "n": 24,
+   "sheet": 3,
+   "slug": "fp-beacon-a",
+   "key": "beacon"
+  },
+  {
+   "n": 25,
+   "sheet": 3,
+   "slug": "fp-beacon-b",
+   "key": "beacon"
+  },
+  {
+   "n": 26,
+   "sheet": 3,
+   "slug": "fp-beacon-c",
+   "key": "beacon"
+  },
+  {
+   "n": 27,
+   "sheet": 3,
+   "slug": "fp-small-electric-pole",
+   "key": "small-electric-pole"
+  },
+  {
+   "n": 28,
+   "sheet": 4,
+   "slug": "fp-train-a",
+   "key": "locomotive"
+  },
+  {
+   "n": 29,
+   "sheet": 4,
+   "slug": "fp-train-b",
+   "key": "locomotive"
+  },
+  {
+   "n": 30,
+   "sheet": 4,
+   "slug": "fp-train-c",
+   "key": "locomotive"
+  },
+  {
+   "n": 31,
+   "sheet": 4,
+   "slug": "fp-boiler",
+   "key": "boiler"
+  },
+  {
+   "n": 32,
+   "sheet": 4,
+   "slug": "fp-steam-engine",
+   "key": "steam-engine"
+  },
+  {
+   "n": 33,
+   "sheet": 4,
+   "slug": "fp-offshore-pump",
+   "key": "offshore-pump"
+  },
+  {
+   "n": 34,
+   "sheet": 4,
+   "slug": "fp-pumpjack",
+   "key": "pumpjack"
+  },
+  {
+   "n": 35,
+   "sheet": 4,
+   "slug": "fp-solar-panel",
+   "key": "solar-panel"
+  },
+  {
+   "n": 36,
+   "sheet": 4,
+   "slug": "fp-roboport",
+   "key": "roboport"
+  },
+  {
+   "n": 37,
+   "sheet": 4,
+   "slug": "fp-radar",
+   "key": "radar"
+  },
+  {
+   "n": 38,
+   "sheet": 4,
+   "slug": "fp-gun-turret",
+   "key": "gun-turret"
+  },
+  {
+   "n": 39,
+   "sheet": 5,
+   "slug": "fp-pipe-a",
+   "key": "pipe"
+  },
+  {
+   "n": 40,
+   "sheet": 5,
+   "slug": "fp-pipe-b",
+   "key": "pipe"
+  },
+  {
+   "n": 41,
+   "sheet": 5,
+   "slug": "fp-pipe-c",
+   "key": "pipe"
+  },
+  {
+   "n": 42,
+   "sheet": 5,
+   "slug": "fp-stone-wall-a",
+   "key": "stone-wall"
+  },
+  {
+   "n": 43,
+   "sheet": 5,
+   "slug": "fp-stone-wall-b",
+   "key": "stone-wall"
+  },
+  {
+   "n": 44,
+   "sheet": 5,
+   "slug": "fp-stone-wall-c",
+   "key": "stone-wall"
   }
  ]
 }

@@ -6,10 +6,12 @@ Plant's other machines beside them so that the presenter's scenes can be drawn.
     python3 art/explore/<slug>/build.py beacon     only that model
 
 Every other .py file in this folder is a model module with a `models()` function
-(do not name one palette, painters or shapes). A module may add base colours with
-`PAINTS = {"name": "#rrggbb"}` (also METALS, EARTH); each becomes a seven-tone ramp.
+(do not name one palette, painters or shapes). To add base colours Field Plant lacks,
+put a `paints.json` beside this file: {"PAINTS": {"name": "#rrggbb"}, "METALS": {}, "EARTH": {}}.
+Each becomes a seven-tone ramp that Field Plant's painters know by name.
 """
 import importlib
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -22,15 +24,17 @@ sys.path[:0] = [str(HERE), str(FIELD), str(HERE.parent / "_shared2")]
 from kit.build import run                                        # noqa: E402
 from kit.heroes import OUT                                       # noqa: E402
 import palette                                                   # noqa: E402
+
+extra = json.loads((HERE / "paints.json").read_text()) if (HERE / "paints.json").exists() else {}
+if any(extra.values()):                           # before painters is imported: it takes PALETTE by name
+    palette.PAINTS.update(extra.get("PAINTS", {}))
+    palette.METALS.update(extra.get("METALS", {}))
+    palette.EARTH.update(extra.get("EARTH", {}))
+    palette.PALETTE = palette.make()
 from painters import finish                                      # noqa: E402
 
 mods = [importlib.import_module(p.stem) for p in sorted(HERE.glob("*.py")) if p.name != "build.py"]
-extra = {k: {} for k in ("PAINTS", "METALS", "EARTH")}
-for m in mods:
-    for k in extra:
-        extra[k].update(getattr(m, k, {}))
-pal = palette.make(extra["PAINTS"], extra["METALS"], extra["EARTH"]) if any(extra.values()) else palette.PALETTE
-run(HERE.name, pal, mods, finish=finish)
+run(HERE.name, palette.PALETTE, mods, finish=finish)
 
 mine = [m.name for mod in mods for m in mod.models()]
 out = OUT / HERE.name / "models"
