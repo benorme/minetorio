@@ -1,0 +1,767 @@
+//! Runtime storage and the per-tick pass.
+
+use crate::access::Waiter;
+use crate::geom::DEAD_END_INSET;
+use crate::topo::{Line, Spill, Splitter};
+use crate::{MAX_SPEED, SPACING};
+
+pub(crate) const NONE: u32 = u32::MAX;
+/// An empty segment at least this long hides everything beyond it from a
+/// feeder: no item can both enter it and come within `SPACING` of its end.
+pub(crate) const LONG: i32 = SPACING + MAX_SPEED as i32;
+
+// Order entries and `prev` links: a segment index, or a tagged node index.
+pub(crate) const TAG_CUT: u32 = 0x4000_0000;
+pub(crate) const TAG_SPLIT: u32 = 0x8000_0000;
+/// In the order only: first of two adjacent splitter inputs.
+pub(crate) const TAG_FIRST: u32 = 0x2000_0000;
+pub(crate) const IDX: u32 = 0x1FFF_FFFF;
+/// An unused place in the order; its awake bit is never set.
+pub(crate) const HOLE: u32 = u32::MAX;
+
+// Seg.flags: exit kind in the low bits.
+pub(crate) const KIND: u16 = 7;
+pub(crate) const DEAD: u16 = 0;
+/// Continues at the start of segment `next`.
+pub(crate) const START: u16 = 1;
+/// Enters segment `next` at `entry`.
+pub(crate) const SIDE: u16 = 2;
+/// Input `entry` (0 or 1) of split lane `next`.
+pub(crate) const SPLIT: u16 = 3;
+/// Leaves through cut node `next`.
+pub(crate) const HAND: u16 = 4;
+/// A feeder sleeps until this segment's tail moves.
+pub(crate) const WAITED: u16 = 1 << 3;
+pub(crate) const HAS_WAITERS: u16 = 1 << 4;
+pub(crate) const DIRTY: u16 = 1 << 5;
+pub(crate) const HAS_LOG: u16 = 1 << 6;
+pub(crate) const LIVE: u16 = 1 << 7;
+
+/// One ring slot: gap to the item ahead (stale for the front item, see
+/// `Seg::g0`) and payload. Six bytes, so that handing an item over touches one
+/// cache line per lane.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Slot {
+    pub gap: u16,
+    lo: u16,
+    hi: u16,
+}
+
+const _: () = assert!(core::mem::size_of::<Slot>() == 6);
+
+impl Slot {
+    #[inline(always)]
+    pub fn new(gap: u16, payload: u32) -> Self {
+        Slot { gap, lo: payload as u16, hi: (payload >> 16) as u16 }
+    }
+    #[inline(always)]
+    pub fn payload(self) -> u32 {
+        self.lo as u32 | (self.hi as u32) << 16
+    }
+}
+
+/// Hot per-segment state, 32 bytes. The front gap lives here, so a freely
+/// moving segment is advanced without touching its ring.
+#[derive(Clone, Debug)]
+pub(crate) struct Seg {
+    /// First slot in `ring`.
+    pub base: u32,
+    pub next: u32,
+    /// Position in the processing order (bit in `awake`).
+    pub slot: u32,
+    /// Front item to segment end.
+    pub g0: u16,
+    /// Segment start to last item; `len` if empty.
+    pub back: u16,
+    pub len: u16,
+    pub n: u16,
+    pub head: u16,
+    /// Hint: no gap in `1..fs` exceeds `SPACING`. Always at least 1.
+    pub fs: u16,
+    pub entry: u16,
+    pub flags: u16,
+    pub speed: u8,
+    /// Units the front item moved in the last tick, for the renderer.
+    pub m0: u8,
+    /// Same for the last item.
+    pub tv: u8,
+}
+
+const _: () = assert!(core::mem::size_of::<Seg>() == 32);
+
+#[derive(Clone, Debug)]
+pub(crate) struct SegCold {
+    pub first: u32,
+    pub last: u32,
+    pub min_line: u32,
+    /// Straight feeder: segment, tagged cut node, or NONE.
+    pub prev: u32,
+    pub feed_start: u32,
+    pub feed_n: u32,
+    pub wait_head: u32,
+    pub log_head: u32,
+}
+
+/// Slots needed by a lane of `len` units (`len / 64 + 1`), rounded up to 4.
+#[inline(always)]
+pub(crate) fn ring_cap(len: u16) -> usize {
+    ((len as usize >> 6) + 4) & !3
+}
+
+impl Seg {
+    #[inline(always)]
+    pub fn at(&self, i: usize) -> usize {
+        let cap = ring_cap(self.len);
+        let mut k = self.head as usize + i;
+        if k >= cap {
+            k -= cap;
+        }
+        self.base as usize + k
+    }
+    #[inline(always)]
+    pub fn kind(&self) -> u16 {
+        self.flags & KIND
+    }
+}
+
+/// One edge of a cycle, taken out of the processing order. The item crossing
+/// it is parked in `payload` while the source is advanced and put down once
+/// the target has moved, normally in the same tick.
+#[derive(Clone, Debug)]
+pub(crate) struct CutNode {
+    pub src_line: u32,
+    pub src: u32,
+    pub tgt: u32,
+    pub entry: u16,
+    pub side: bool,
+    pub occupied: bool,
+    /// The source sleeps until the hand is free.
+    pub waited: bool,
+    /// Units the parked item may still move.
+    pub want: u8,
+    pub speed: u8,
+    pub payload: u32,
+    pub slot: u32,
+}
+
+/// One lane of a splitter.
+#[derive(Clone, Debug)]
+pub(crate) struct SplitLane {
+    pub ins: [u32; 2],
+    pub outs: [u32; 2],
+    pub slot: u32,
+    pub key: u32,
+    /// Zero when no filter is set.
+    pub mask: u32,
+    pub hand: [u32; 2],
+    pub hand_want: [u8; 2],
+    pub occupied: [bool; 2],
+    pub waited: [bool; 2],
+    /// Output tried first next time.
+    pub out_turn: u8,
+    /// Input served first next time.
+    pub in_turn: u8,
+    /// 0, 1, or 2 for none.
+    pub in_prio: u8,
+    pub out_prio: u8,
+    pub cut: bool,
+    /// Outputs not placed yet, while ordering.
+    pub pending: u8,
+}
+
+/// Per-tick record of where along a segment the movement changes, for the
+/// renderer: items from `idx` on moved `d` more than those before.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LogEntry {
+    pub next: u32,
+    pub idx: u16,
+    pub d: i16,
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub lines: u32,
+    pub segments: u32,
+    pub awake: u32,
+    pub items: u32,
+    pub heap_bytes: usize,
+}
+
+/// All transport lanes of a world.
+#[derive(Clone, Debug, Default)]
+pub struct BeltNet {
+    pub(crate) now: u64,
+    pub(crate) cap: u32,
+    // hot
+    pub(crate) segs: Vec<Seg>,
+    pub(crate) ring: Vec<Slot>,
+    pub(crate) awake: Vec<u64>,
+    pub(crate) order: Vec<u32>,
+    /// Second half of a splitter input pair already handled this tick.
+    pub(crate) skip: u32,
+    // warm
+    pub(crate) cold: Vec<SegCold>,
+    /// Order entries feeding each segment, in runs named by `SegCold`.
+    pub(crate) feeds: Vec<u32>,
+    pub(crate) cuts: Vec<CutNode>,
+    pub(crate) free_cuts: Vec<u32>,
+    /// Unused places in `order` and unused entries in `feeds`.
+    pub(crate) holes: u32,
+    pub(crate) stale_feeds: u32,
+    pub(crate) lanes: Vec<SplitLane>,
+    pub(crate) log: Vec<LogEntry>,
+    pub(crate) dirty: Vec<u32>,
+    pub(crate) woken: Vec<u32>,
+    /// Tokens released by `commit`, reported by the next tick.
+    pub(crate) carry: Vec<u32>,
+    pub(crate) waiters: Vec<Waiter>,
+    pub(crate) free_waiters: Vec<u32>,
+    // topology
+    pub(crate) lines: Vec<Line>,
+    pub(crate) free_lines: Vec<u32>,
+    pub(crate) splitters: Vec<Splitter>,
+    pub(crate) free_splitters: Vec<u32>,
+    pub(crate) free_segs: Vec<u32>,
+    pub(crate) free_rings: Vec<Vec<u32>>,
+    pub(crate) by_owner: std::collections::HashMap<u32, u32>,
+    pub(crate) touched: Vec<u32>,
+    pub(crate) dead_lines: Vec<u32>,
+    pub(crate) resized: Vec<(u32, u16)>,
+    pub(crate) seeds: Vec<(u32, u16, u32)>,
+    pub(crate) spilled: Vec<Spill>,
+    /// Occupied cut nodes of segments being rebuilt.
+    pub(crate) held: Vec<CutNode>,
+    /// Per segment, all clear between commits.
+    pub(crate) scratch: Vec<u32>,
+    /// Segments dissolved during a commit.
+    pub(crate) gone: Vec<u32>,
+    pub(crate) version: u32,
+    pub(crate) topo_dirty: bool,
+}
+
+impl BeltNet {
+    #[inline(always)]
+    pub(crate) fn wake_slot(&mut self, slot: u32) {
+        self.awake[slot as usize >> 6] |= 1 << (slot & 63);
+    }
+    #[inline(always)]
+    fn sleep_slot(&mut self, slot: u32) {
+        self.awake[slot as usize >> 6] &= !(1 << (slot & 63));
+    }
+    #[inline(always)]
+    pub(crate) fn is_awake(&self, slot: u32) -> bool {
+        self.awake[slot as usize >> 6] >> (slot & 63) & 1 != 0
+    }
+
+    /// Slot of an order entry.
+    #[inline(always)]
+    pub(crate) fn slot_of(&self, e: u32) -> u32 {
+        if e & (TAG_CUT | TAG_SPLIT) == 0 {
+            self.segs[(e & IDX) as usize].slot
+        } else if e & TAG_CUT != 0 {
+            self.cuts[(e & IDX) as usize].slot
+        } else {
+            self.lanes[(e & IDX) as usize].slot
+        }
+    }
+
+    /// Wakes whatever sleeps on `id`'s tail.
+    #[inline]
+    pub(crate) fn wake_feeders(&mut self, id: u32) {
+        let s = &mut self.segs[id as usize];
+        if s.flags & WAITED == 0 {
+            return;
+        }
+        s.flags &= !WAITED;
+        let c = &self.cold[id as usize];
+        for i in c.feed_start..c.feed_start + c.feed_n {
+            let f = self.feeds[i as usize];
+            let slot = self.slot_of(f);
+            self.wake_slot(slot);
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn mark_dirty(&mut self, id: u32) {
+        let s = &mut self.segs[id as usize];
+        if s.flags & (HAS_WAITERS | DIRTY) == HAS_WAITERS {
+            s.flags |= DIRTY;
+            self.dirty.push(id);
+        }
+    }
+
+    /// Distance from the start of `id` to the first item an entering one meets.
+    #[inline(always)]
+    pub(crate) fn clearance(&self, id: u32) -> i32 {
+        let s = &self.segs[id as usize];
+        if s.n > 0 || s.len as i32 >= LONG {
+            s.back as i32
+        } else {
+            self.clearance_short(id)
+        }
+    }
+    #[cold]
+    fn clearance_short(&self, mut id: u32) -> i32 {
+        let mut acc = 0;
+        loop {
+            let s = &self.segs[id as usize];
+            if s.n > 0 || s.len as i32 >= LONG {
+                return acc + s.back as i32;
+            }
+            acc += s.len as i32;
+            match s.kind() {
+                START => id = s.next,
+                DEAD => return acc + SPACING - DEAD_END_INSET,
+                _ => return acc + SPACING,
+            }
+        }
+    }
+
+    /// Asks to be woken when the item that limits entry to `id` moves.
+    fn wait_on(&mut self, mut id: u32) {
+        let mut reach = 0;
+        loop {
+            let s = &mut self.segs[id as usize];
+            s.flags |= WAITED;
+            if s.n > 0 || reach >= LONG {
+                return;
+            }
+            id = match s.kind() {
+                START => s.next,
+                HAND if !self.cuts[s.next as usize].side => self.cuts[s.next as usize].tgt,
+                _ => return,
+            };
+            reach += self.segs[id as usize].len as i32;
+        }
+    }
+
+    /// The hand at the end of `src` was emptied.
+    fn hand_freed(&mut self, src: u32, waited: bool) {
+        if waited {
+            let slot = self.segs[src as usize].slot;
+            self.wake_slot(slot);
+        }
+        self.wake_feeders(src);
+        self.mark_dirty(src);
+    }
+
+    pub(crate) fn log_change(&mut self, id: u32, idx: usize, d: i32) {
+        let s = &mut self.segs[id as usize];
+        let c = &mut self.cold[id as usize];
+        let next = if s.flags & HAS_LOG != 0 { c.log_head } else { NONE };
+        s.flags |= HAS_LOG;
+        c.log_head = self.log.len() as u32;
+        self.log.push(LogEntry { next, idx: idx as u16, d: d as i16 });
+    }
+
+    /// Appends an item behind all others at `p`; `moved` is what it travelled
+    /// this tick. The caller has checked the room.
+    #[inline(always)]
+    fn push_back(&mut self, id: u32, p: i32, payload: u32, moved: i32) {
+        let s = &mut self.segs[id as usize];
+        let n = s.n as usize;
+        let gap = (s.back as i32 - p) as u16;
+        debug_assert!(n == 0 || gap as i32 >= SPACING);
+        let k = s.at(n);
+        s.back = p as u16;
+        s.n += 1;
+        let slot = s.slot;
+        let mut change = 0;
+        if n == 0 {
+            s.g0 = gap;
+            s.fs = 1;
+            s.m0 = moved as u8;
+            s.flags &= !HAS_LOG;
+        } else {
+            change = moved - s.tv as i32;
+        }
+        s.tv = moved as u8;
+        self.ring[k] = Slot::new(gap, payload);
+        self.wake_slot(slot);
+        self.mark_dirty(id);
+        if change != 0 {
+            self.log_change(id, n, change);
+        }
+    }
+
+    /// Puts an item down at `p` from the start of `id`, walking on through
+    /// segments shorter than one step. The caller has checked the room.
+    fn place(&mut self, mut id: u32, mut p: i32, payload: u32, moved: i32) {
+        loop {
+            let s = &self.segs[id as usize];
+            if p <= s.len as i32 {
+                break;
+            }
+            p -= s.len as i32;
+            id = s.next;
+        }
+        let s = &self.segs[id as usize];
+        if s.n == 0 || p < s.back as i32 {
+            self.push_back(id, p, payload, moved);
+        } else {
+            let k = self.around(id, p).k;
+            self.insert_at(id, k, p, payload, moved);
+        }
+    }
+
+    /// Lets an item standing at the end of a lane enter `tgt` from the side.
+    /// Returns how far past the end it moved.
+    fn exit_side(&mut self, tgt: u32, e: i32, want: i32, reach: i32, payload: u32) -> Option<i32> {
+        let p = self.fit(tgt, e, e + want).ok()?;
+        self.place(tgt, p, payload, reach + p - e);
+        self.recheck(tgt);
+        Some(p - e)
+    }
+
+    /// Same for a splitter lane: picks the output.
+    fn exit_split(&mut self, lane: u32, input: usize, want: i32, reach: i32, payload: u32) -> Option<i32> {
+        let l = &self.lanes[lane as usize];
+        let (first, tries) = if l.mask != 0 {
+            let matches = payload & l.mask == l.key;
+            let side = if l.out_prio == 1 { 1 } else { 0 };
+            (if matches { side } else { 1 - side }, 1)
+        } else if l.out_prio < 2 {
+            (l.out_prio as usize, 2)
+        } else {
+            (l.out_turn as usize, 2)
+        };
+        let outs = l.outs;
+        // See `step_cut` for why an item in a hand may go down at 0.
+        let least = !l.cut as i32;
+        for t in 0..tries {
+            let o = first ^ t;
+            if outs[o] == NONE {
+                continue;
+            }
+            let p = want.min(self.clearance(outs[o]) - SPACING);
+            if p >= least {
+                let l = &mut self.lanes[lane as usize];
+                l.out_turn = 1 - o as u8;
+                l.in_turn = 1 - input as u8;
+                self.place(outs[o], p, payload, reach + p);
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    /// Front item of `id` reaches the end with `want > 0` units left.
+    fn exit(&mut self, id: u32, want: i32) -> Option<i32> {
+        let s = &self.segs[id as usize];
+        let (kind, next, entry, g0, speed) = (s.kind(), s.next, s.entry, s.g0 as i32, s.speed);
+        let payload = self.ring[s.at(0)].payload();
+        match kind {
+            SIDE => self.exit_side(next, entry as i32, want, g0, payload),
+            SPLIT => {
+                let i = entry as usize;
+                if !self.lanes[next as usize].cut {
+                    return self.exit_split(next, i, want, g0, payload);
+                }
+                let l = &mut self.lanes[next as usize];
+                if l.occupied[i] {
+                    return None;
+                }
+                l.occupied[i] = true;
+                l.hand[i] = payload;
+                l.hand_want[i] = want as u8;
+                let slot = l.slot;
+                self.wake_slot(slot);
+                Some(want)
+            }
+            HAND => {
+                let c = &mut self.cuts[next as usize];
+                if c.occupied {
+                    return None;
+                }
+                c.occupied = true;
+                c.payload = payload;
+                c.want = want as u8;
+                debug_assert_eq!(c.speed, speed);
+                let slot = c.slot;
+                self.wake_slot(slot);
+                Some(want)
+            }
+            _ => None,
+        }
+    }
+
+    /// Nothing in `id` moved: sleep until whatever blocks the front changes.
+    fn fall_asleep(&mut self, id: u32) {
+        let s = &mut self.segs[id as usize];
+        s.m0 = 0;
+        s.tv = 0;
+        let (slot, kind, next, entry) = (s.slot, s.kind(), s.next, s.entry);
+        self.sleep_slot(slot);
+        match kind {
+            START | SIDE => self.wait_on(next),
+            SPLIT => {
+                let l = &mut self.lanes[next as usize];
+                if l.cut {
+                    l.waited[entry as usize] = true;
+                } else {
+                    for o in l.outs {
+                        if o != NONE {
+                            self.wait_on(o);
+                        }
+                    }
+                }
+            }
+            HAND => self.cuts[next as usize].waited = true,
+            _ => {}
+        }
+    }
+
+    #[inline]
+    fn step_seg(&mut self, id: u32) {
+        let s = &mut self.segs[id as usize];
+        s.flags &= !HAS_LOG;
+        let n = s.n as usize;
+        if n == 0 {
+            let slot = s.slot;
+            self.sleep_slot(slot);
+            self.wake_feeders(id);
+            return;
+        }
+        let speed = s.speed as i32;
+        let g0 = s.g0 as i32;
+        // `front` is the new distance to the end, negative once handed over.
+        let mut front = g0 - speed;
+        let mut popped = false;
+        if front < SPACING {
+            let kind = s.kind();
+            if kind == START {
+                let next = s.next;
+                front = front.max(SPACING - self.clearance(next)).min(g0);
+                if front < 0 {
+                    let s = &self.segs[id as usize];
+                    let payload = self.ring[s.at(0)].payload();
+                    popped = true;
+                    let t = &self.segs[next as usize];
+                    if t.len as i32 >= MAX_SPEED as i32 {
+                        self.push_back(next, -front, payload, g0 - front);
+                    } else {
+                        self.place(next, -front, payload, g0 - front);
+                    }
+                }
+            } else if kind == DEAD {
+                front = front.max(DEAD_END_INSET).min(g0);
+            } else if front < 0 {
+                // Once through a side entry or splitter an item is on another
+                // lane and no longer holds back the ones behind it, even if it
+                // could not use its whole step: `front` stays as it is.
+                popped = self.exit(id, -front).is_some();
+                if !popped {
+                    front = 0;
+                }
+            }
+        }
+        let m0 = g0 - front;
+        let mut left = speed - m0;
+        if left > 0 && n > 1 {
+            left = self.absorb(id, left, popped);
+        }
+        let tail = speed - left;
+        if tail == 0 && !popped {
+            self.fall_asleep(id);
+            return;
+        }
+        let s = &mut self.segs[id as usize];
+        s.m0 = m0 as u8;
+        s.tv = tail as u8;
+        s.back = (s.back as i32 + tail) as u16;
+        if popped {
+            let cap = ring_cap(s.len) as u16;
+            s.head = if s.head + 1 == cap { 0 } else { s.head + 1 };
+            s.n -= 1;
+            s.fs = (s.fs - 1).max(1);
+            if n > 1 {
+                s.g0 = (self.ring[s.at(0)].gap as i32 + front) as u16;
+            } else {
+                s.back = s.len;
+            }
+        } else {
+            s.g0 = front as u16;
+        }
+        if s.flags & (WAITED | HAS_WAITERS) != 0 {
+            self.wake_feeders(id);
+            self.mark_dirty(id);
+        }
+    }
+
+    /// The front fell short by `left`: items behind close up their gaps.
+    /// Returns what is left for the last item. Amortised O(1): `fs` only moves
+    /// towards the back.
+    fn absorb(&mut self, id: u32, mut left: i32, popped: bool) -> i32 {
+        let s = &self.segs[id as usize];
+        let n = s.n as usize;
+        let mut k = s.fs as usize;
+        while k < n {
+            let i = self.segs[id as usize].at(k);
+            let slack = self.ring[i].gap as i32 - SPACING;
+            if slack > 0 {
+                let a = slack.min(left);
+                self.ring[i].gap -= a as u16;
+                left -= a;
+                self.log_change(id, k - popped as usize, a);
+                if left == 0 {
+                    break;
+                }
+            }
+            k += 1;
+        }
+        self.segs[id as usize].fs = k as u16;
+        left
+    }
+
+    fn step_cut(&mut self, idx: u32) {
+        let c = self.cuts[idx as usize].clone();
+        self.sleep_slot(c.slot);
+        if !c.occupied {
+            // Woken by the target on behalf of whoever looks across the cut.
+            self.wake_feeders(c.src);
+            return;
+        }
+        let want = c.want as i32;
+        let reach = (c.speed - c.want) as i32;
+        let done = if c.side {
+            self.exit_side(c.tgt, c.entry as i32, want, reach, c.payload).is_some()
+        } else {
+            let p = want.min(self.clearance(c.tgt) - SPACING);
+            // Unlike a lane's front, a parked item may go down at 0: it stands
+            // there already, and a crammed loop needs the place it leaves.
+            if p >= 0 {
+                self.place(c.tgt, p, c.payload, reach + p);
+            }
+            p >= 0
+        };
+        let node = &mut self.cuts[idx as usize];
+        if done {
+            node.occupied = false;
+            node.waited = false;
+            self.hand_freed(c.src, c.waited);
+        } else {
+            node.want = c.speed;
+            self.wait_on(c.tgt);
+        }
+    }
+
+    fn step_split_hands(&mut self, idx: u32) {
+        let l = &self.lanes[idx as usize];
+        let (slot, first) = (l.slot, l.first_input());
+        self.sleep_slot(slot);
+        for i in [first, 1 - first] {
+            let l = &self.lanes[idx as usize];
+            if !l.occupied[i] {
+                continue;
+            }
+            let speed = self.segs[l.ins[i] as usize].speed;
+            let (want, payload, outs, src) = (l.hand_want[i], l.hand[i], l.outs, l.ins[i]);
+            let done = self.exit_split(idx, i, want as i32, (speed - want) as i32, payload).is_some();
+            let l = &mut self.lanes[idx as usize];
+            if done {
+                l.occupied[i] = false;
+                let waited = core::mem::take(&mut l.waited[i]);
+                self.hand_freed(src, waited);
+            } else {
+                l.hand_want[i] = speed;
+                for o in outs {
+                    if o != NONE {
+                        self.wait_on(o);
+                    }
+                }
+            }
+        }
+    }
+
+    #[inline]
+    fn step(&mut self, slot: u32) {
+        let entry = self.order[slot as usize];
+        if entry & (TAG_CUT | TAG_SPLIT) != 0 {
+            if entry & TAG_CUT != 0 {
+                self.step_cut(entry & IDX);
+            } else {
+                self.step_split_hands(entry & IDX);
+            }
+            return;
+        }
+        let id = entry & IDX;
+        if entry & TAG_FIRST != 0 && self.is_awake(slot + 1) {
+            // Both inputs of a splitter lane, side by side. Whose turn it is
+            // only matters if both have an item leaving now.
+            let other = self.order[slot as usize + 1] & IDX;
+            let (a, b) = (&self.segs[id as usize], &self.segs[other as usize]);
+            if a.g0 < a.speed as u16 && b.g0 < b.speed as u16 {
+                let l = &self.lanes[a.next as usize];
+                if l.first_input() != a.entry as usize {
+                    self.skip = slot + 1;
+                    self.step_seg(other);
+                }
+            }
+        }
+        self.step_seg(id);
+    }
+
+    /// Advances every awake lane by one tick. Returns the tokens of waiters
+    /// whose condition came true (see [`BeltNet::wait`]); they are unregistered.
+    /// Pending topology changes must have been committed.
+    pub fn tick(&mut self) -> &[u32] {
+        assert!(!self.topo_dirty, "commit() before tick()");
+        self.now += 1;
+        self.log.clear();
+        self.woken.clear();
+        self.woken.append(&mut self.carry);
+        self.skip = NONE;
+        for w in 0..self.awake.len() {
+            // Re-read the word each time: a step may wake later slots.
+            let mut mask = !0u64;
+            loop {
+                let bits = self.awake[w] & mask;
+                if bits == 0 {
+                    break;
+                }
+                let b = bits.trailing_zeros();
+                mask = (!0u64 << b) << 1;
+                let slot = (w as u32) << 6 | b;
+                if slot != self.skip {
+                    self.step(slot);
+                }
+            }
+        }
+        if !self.dirty.is_empty() {
+            self.check_waiters();
+        }
+        &self.woken
+    }
+
+    pub fn stats(&self) -> Stats {
+        let vec = |len: usize, size: usize| len * size;
+        Stats {
+            lines: (self.lines.len() - self.free_lines.len()) as u32,
+            segments: (self.segs.len() - self.free_segs.len()) as u32,
+            awake: self.awake.iter().map(|w| w.count_ones()).sum(),
+            items: self.segs.iter().filter(|s| s.flags & LIVE != 0).map(|s| s.n as u32).sum::<u32>()
+                + self.held_items().count() as u32,
+            heap_bytes: vec(self.segs.capacity(), 32)
+                + vec(self.cold.capacity(), 32)
+                + vec(self.ring.capacity(), 6)
+                + vec(self.awake.capacity(), 8)
+                + vec(self.order.capacity(), 4)
+                + vec(self.feeds.capacity(), 4)
+                + vec(self.lanes.capacity(), core::mem::size_of::<SplitLane>())
+                + vec(self.lines.capacity(), core::mem::size_of::<Line>())
+                + vec(self.splitters.capacity(), core::mem::size_of::<Splitter>())
+                + vec(self.by_owner.capacity(), 10),
+        }
+    }
+}
+
+impl SplitLane {
+    #[inline]
+    fn first_input(&self) -> usize {
+        if self.in_prio < 2 {
+            self.in_prio as usize
+        } else {
+            self.in_turn as usize
+        }
+    }
+}

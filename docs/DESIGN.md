@@ -224,6 +224,24 @@ lines the game reports per splitter: per lane a toggle alternates outputs;
 input/output priority and filter are honoured; a blocked output sends
 everything to the other.
 
+**Refinements from the implementation and the first export.**
+- Positions are distances from the exit end of a line, the same convention the
+  export uses.
+- The front gap lives in the 32-byte segment struct; ring slots are 6 bytes.
+- Exported items are sometimes closer than `SPACING` (0.24% of pairs in the
+  first save). They are accepted as they are: a pair never closes below the
+  gap it has, and opens normally.
+- A cycle is cut at its lowest line that leaves by side entry or splitter,
+  else its lowest line. The cut holds a one-item hand that is flushed after
+  its target moves, so a full loop rotates without a special case.
+- Order is depth-first upstream: straight feeder first, then side feeders by
+  `(entry, line)`.
+- A side entry lands in `[e, e + leftover]`, clamped behind the item ahead.
+- Edits are staged and applied by one `commit()` per tick.
+- Measured line lengths: straight 256; curve 295 outer and 106 inner;
+  splitter 179 in and 128 out; underground half 128 plus the buried run on
+  the input end.
+
 **External access** (inserters, drills, loaders): `peek(seg, lo, hi)`,
 `take(seg, index)`, `try_insert(seg, pos, payload)`, each a bounded scan of one
 segment. `next_arrival(seg, pos) -> Option<ticks>` lets a waiting inserter
@@ -370,14 +388,18 @@ surfaces/<i>-<name>/surface.json
 surfaces/<i>-<name>/tiles.jsonl       one chunk per line: palette + 1024 indices
 surfaces/<i>-<name>/entities.jsonl    one entity per line, ordered by unit number
 surfaces/<i>-<name>/resources.jsonl   ore amounts per chunk
-trains.jsonl, logistics.jsonl, circuits.jsonl
+surfaces/<i>-<name>/fluids.jsonl      pooled fluid segments
+trains.jsonl, logistics.jsonl, circuits.jsonl, electric.jsonl,
+platforms.jsonl, players.jsonl, defines.json, census.json
 ```
 
 Positions are written as integers in 1/256 tile so nothing is lost to float
 formatting. Belt pieces write every transport line: its length in units, its
 items as `[position, name, quality, count]`, and its input and output line
 links, so import can reproduce lanes exactly and our own topology builder can
-be tested against the game's.
+be tested against the game's. The reported links describe merged runs, so
+each belt piece also lists its piece-to-piece `belt_neighbours`. Entities the
+game gives no unit number (trees, rocks, ore) are written last, by position.
 
 ## 14. Art
 

@@ -1,0 +1,712 @@
+//! Item access for machines, waiters, and the renderer's view.
+
+use crate::geom::DEAD_END_INSET;
+use crate::net::*;
+use crate::{BeltNet, LineId, Loc, Payload, SegId, SPACING};
+
+/// An item found by [`BeltNet::peek`]. `index` counts from the segment's front
+/// and is valid until the segment changes.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct Hit {
+    pub index: u32,
+    pub pos: i32,
+    pub payload: Payload,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct LaneItem {
+    pub index: u32,
+    pub pos: i32,
+    pub payload: Payload,
+    /// Units moved in the last tick.
+    pub velocity: i32,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum WaitKind {
+    /// An item is somewhere in `[lo, hi]`.
+    Item { lo: i32, hi: i32 },
+    /// An item could be inserted at the position.
+    Space { pos: i32 },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Waiter {
+    pub next: u32,
+    pub token: u32,
+    /// The segment asked about. The waiter is listed at the segment holding
+    /// whatever blocks it, which may be a neighbour.
+    pub seg: u32,
+    pub lo: u16,
+    pub hi: u16,
+    pub space: bool,
+    /// Tick before which the condition cannot come true by belt motion alone.
+    pub check: u64,
+}
+
+pub(crate) struct Around {
+    /// Number of items at or ahead of the position.
+    pub k: usize,
+    pub ahead: Option<i32>,
+    pub behind: Option<i32>,
+}
+
+impl BeltNet {
+    /// The items on both sides of `p`; one exactly at `p` counts as ahead.
+    pub(crate) fn around(&self, id: u32, p: i32) -> Around {
+        let s = &self.segs[id as usize];
+        let n = s.n as usize;
+        if n == 0 {
+            return Around { k: 0, ahead: None, behind: None };
+        }
+        let (front, back) = (s.len as i32 - s.g0 as i32, s.back as i32);
+        if p <= back {
+            return Around { k: n, ahead: Some(back), behind: None };
+        }
+        if p > front {
+            return Around { k: 0, ahead: None, behind: Some(front) };
+        }
+        if p - back < front - p {
+            let (mut i, mut pos) = (n - 1, back);
+            loop {
+                let ahead = pos + self.ring[s.at(i)].gap as i32;
+                if ahead >= p {
+                    return Around { k: i, ahead: Some(ahead), behind: Some(pos) };
+                }
+                (i, pos) = (i - 1, ahead);
+            }
+        }
+        let (mut i, mut pos) = (0, front);
+        loop {
+            let behind = pos - self.ring[s.at(i + 1)].gap as i32;
+            if behind < p {
+                return Around { k: i + 1, ahead: Some(pos), behind: Some(behind) };
+            }
+            (i, pos) = (i + 1, behind);
+        }
+    }
+
+    /// Distance from the end of `id` to the nearest item beyond, at most
+    /// roughly `LONG`, and the segment holding it. Unlike the tick's
+    /// `clearance` this also sees across cuts and into their hands. `SPACING`
+    /// if an item has to stop at the end anyway.
+    pub(crate) fn beyond(&self, id: u32) -> (i32, u32) {
+        let (mut acc, mut cur) = (0, id);
+        let mut most = i32::MAX;
+        loop {
+            let s = &self.segs[cur as usize];
+            let next = match s.kind() {
+                START => s.next,
+                HAND => {
+                    let c = &self.cuts[s.next as usize];
+                    if c.occupied {
+                        return (acc.min(most), cur);
+                    }
+                    most = most.min(acc + SPACING);
+                    if c.side {
+                        return (most, cur);
+                    }
+                    c.tgt
+                }
+                SPLIT => {
+                    let l = &self.lanes[s.next as usize];
+                    let held = l.cut && l.occupied[s.entry as usize];
+                    return (most.min(acc + if held { 0 } else { SPACING }), cur);
+                }
+                DEAD => return (most.min(acc + SPACING - DEAD_END_INSET), cur),
+                _ => return (most.min(acc + SPACING), cur),
+            };
+            let t = &self.segs[next as usize];
+            acc += t.back as i32; // the length if empty
+            if t.n > 0 || acc >= LONG {
+                return (acc.min(most), next);
+            }
+            cur = next;
+        }
+    }
+
+    /// The furthest position in `[lo, hi]` an item can take without passing or
+    /// crowding the item ahead of `lo`, provided the one behind keeps its
+    /// distance too. Otherwise the segment holding the blocker.
+    pub(crate) fn fit(&self, id: u32, lo: i32, hi: i32) -> Result<i32, u32> {
+        let a = self.around(id, lo);
+        let (ahead, holder) = match a.ahead {
+            Some(p) => (p, id),
+            None => {
+                let (d, holder) = self.beyond(id);
+                (self.segs[id as usize].len as i32 + d, holder)
+            }
+        };
+        let p = hi.min(ahead - SPACING);
+        if p < lo {
+            return Err(holder);
+        }
+        if let Some(b) = a.behind {
+            return if p - b < SPACING { Err(id) } else { Ok(p) };
+        }
+        // Items still upstream of this segment.
+        let (mut dist, mut cur) = (p, id);
+        while dist < SPACING {
+            let prev = self.cold[cur as usize].prev;
+            if prev == NONE {
+                break;
+            }
+            let src = if prev & TAG_CUT != 0 {
+                let c = &self.cuts[(prev & IDX) as usize];
+                if c.occupied {
+                    return Err(cur);
+                }
+                c.src
+            } else {
+                prev
+            };
+            let u = &self.segs[src as usize];
+            if u.n > 0 {
+                if dist + (u.g0 as i32) < SPACING {
+                    return Err(src);
+                }
+                break;
+            }
+            dist += u.len as i32;
+            cur = src;
+        }
+        Ok(p)
+    }
+
+    /// The item in `[lo, hi]` nearest the segment's end.
+    pub fn peek(&self, seg: SegId, lo: i32, hi: i32) -> Option<Hit> {
+        let it = self.items(seg, lo, hi).next()?;
+        Some(Hit { index: it.index, pos: it.pos, payload: it.payload })
+    }
+
+    /// Items in `[lo, hi]`, front first.
+    pub fn items(&self, seg: SegId, lo: i32, hi: i32) -> impl Iterator<Item = LaneItem> + '_ {
+        let id = seg.0;
+        let s = &self.segs[seg.idx()];
+        let a = self.around(id, hi.min(s.len as i32) + 1);
+        let mut i = a.k;
+        let mut next = a.behind;
+        let mut velocity = s.m0 as i32 + (0..i).map(|j| self.velocity_step(id, j)).sum::<i32>();
+        core::iter::from_fn(move || {
+            let pos = next.filter(|p| *p >= lo)?;
+            velocity += self.velocity_step(id, i);
+            let payload = Payload(self.ring[s.at(i)].payload());
+            let r = LaneItem { index: i as u32, pos, payload, velocity };
+            i += 1;
+            next = (i < s.n as usize).then(|| pos - self.ring[s.at(i)].gap as i32);
+            Some(r)
+        })
+    }
+
+    fn velocity_step(&self, id: u32, i: usize) -> i32 {
+        if self.segs[id as usize].flags & HAS_LOG == 0 {
+            return 0;
+        }
+        let (mut e, mut d) = (self.cold[id as usize].log_head, 0);
+        while e != NONE {
+            let l = self.log[e as usize];
+            if l.idx as usize == i {
+                d += l.d as i32;
+            }
+            e = l.next;
+        }
+        d
+    }
+
+    /// Items held between lanes at a cut in a cycle, with the line they left.
+    /// They belong at that line's end. Rarely more than none.
+    pub fn held_items(&self) -> impl Iterator<Item = (LineId, Payload)> + '_ {
+        let cuts = self.cuts.iter().filter(|c| c.occupied && c.src != NONE).map(|c| (LineId(c.src_line), Payload(c.payload)));
+        let lanes = self.lanes.iter().filter(|l| l.cut).flat_map(move |l| {
+            (0..2).filter(|&i| l.occupied[i]).map(move |i| {
+                (LineId(self.cold[l.ins[i] as usize].last), Payload(l.hand[i]))
+            })
+        });
+        cuts.chain(lanes)
+    }
+
+    fn shift_log(&mut self, id: u32, from: usize, by: i32) {
+        if self.segs[id as usize].flags & HAS_LOG == 0 {
+            return;
+        }
+        let mut e = self.cold[id as usize].log_head;
+        while e != NONE {
+            let l = &mut self.log[e as usize];
+            if l.idx as usize >= from {
+                l.idx = (l.idx as i32 + by) as u16;
+            }
+            e = l.next;
+        }
+    }
+
+    /// Opens ring position `k` and fills it. The caller has checked the room.
+    pub(crate) fn insert_at(&mut self, id: u32, k: usize, p: i32, payload: u32, moved: i32) {
+        // Neighbouring velocities, to keep the renderer's record right.
+        let vel = |net: &Self, i: usize| {
+            net.segs[id as usize].m0 as i32 + (0..=i).map(|j| net.velocity_step(id, j)).sum::<i32>()
+        };
+        let n = self.segs[id as usize].n as usize;
+        let ahead = if k > 0 { Some(vel(self, k - 1)) } else { None };
+        let behind = if k < n { Some(vel(self, k)) } else { None };
+        let a = self.around(id, p);
+        let s = &mut self.segs[id as usize];
+        let cap = ring_cap(s.len);
+        debug_assert!(n < cap);
+        if k < n - k {
+            s.head = if s.head == 0 { cap as u16 - 1 } else { s.head - 1 };
+            let s = &self.segs[id as usize];
+            for i in 0..k {
+                let (to, from) = (s.at(i), s.at(i + 1));
+                self.ring[to] = self.ring[from];
+            }
+        } else {
+            let s = &self.segs[id as usize];
+            for i in (k..n).rev() {
+                let (to, from) = (s.at(i + 1), s.at(i));
+                self.ring[to] = self.ring[from];
+            }
+        }
+        self.shift_log(id, k, 1);
+        let s = &mut self.segs[id as usize];
+        s.n += 1;
+        s.fs = s.fs.min(k as u16).max(1);
+        let gap = (a.ahead.unwrap_or(s.len as i32) - p) as u16;
+        if k == 0 {
+            s.g0 = gap;
+        }
+        if a.behind.is_none() {
+            s.back = p as u16;
+        }
+        let (at, after, slot) = (s.at(k), s.at((k + 1) % cap), s.slot);
+        self.ring[at] = Slot::new(gap, payload);
+        if let Some(b) = a.behind {
+            self.ring[after].gap = (p - b) as u16;
+        }
+        // Record `moved` for this item only.
+        match ahead {
+            None => {
+                let old = self.segs[id as usize].m0 as i32;
+                self.segs[id as usize].m0 = moved as u8;
+                if n > 0 && old != moved {
+                    self.log_change(id, 1, old - moved);
+                } else if n == 0 {
+                    self.segs[id as usize].tv = moved as u8;
+                }
+            }
+            Some(v) => {
+                // An old step at `k` moved on to `k + 1`; bridge around it.
+                if v != moved {
+                    self.log_change(id, k, moved - v);
+                    if behind.is_some() {
+                        self.log_change(id, k + 1, v - moved);
+                    }
+                }
+                if behind.is_none() {
+                    self.segs[id as usize].tv = moved as u8;
+                }
+            }
+        }
+        self.wake_slot(slot);
+        self.recheck(id);
+        self.mark_dirty(id);
+    }
+
+    /// Puts an item on the lane if `SPACING` is free on both sides of `pos`,
+    /// looking past the segment's ends as well. On a seamless joint (`pos == 0`)
+    /// the item is stored at the end of the segment upstream.
+    pub fn try_insert(&mut self, seg: SegId, pos: i32, payload: Payload) -> bool {
+        let len = self.segs[seg.idx()].len as i32;
+        if pos < 0 || pos > len || self.fit(seg.0, pos, pos).is_err() {
+            return false;
+        }
+        let (mut id, mut pos) = (seg.0, pos);
+        while pos == 0 && self.cold[id as usize].feed_n == 1 {
+            // NONE and cut nodes both lie outside the segment range.
+            let prev = self.cold[id as usize].prev;
+            match self.segs.get(prev as usize) {
+                Some(p) if p.speed == self.segs[id as usize].speed => (id, pos) = (prev, p.len as i32),
+                _ => break,
+            }
+        }
+        let k = self.around(id, pos).k;
+        self.insert_at(id, k, pos, payload.0, 0);
+        true
+    }
+
+    /// The position nearest the end in `[lo, hi]` where `try_insert` succeeds.
+    pub fn find_space(&self, seg: SegId, lo: i32, hi: i32) -> Option<i32> {
+        let s = &self.segs[seg.idx()];
+        let lo = lo.max(0);
+        let mut p = hi.min(s.len as i32);
+        while p >= lo {
+            if self.fit(seg.0, p, p).is_ok() {
+                return Some(p);
+            }
+            let a = self.around(seg.0, p);
+            let ahead = a.ahead.unwrap_or_else(|| s.len as i32 + self.beyond(seg.0).0);
+            if ahead - SPACING < p {
+                p = ahead - SPACING;
+            } else {
+                p = a.behind? - SPACING;
+            }
+        }
+        None
+    }
+
+    /// Removes an item by its index from `peek` or `items`.
+    pub fn take(&mut self, seg: SegId, index: u32) -> Option<Payload> {
+        let (id, i) = (seg.0, index as usize);
+        let s = &self.segs[seg.idx()];
+        let n = s.n as usize;
+        if i >= n {
+            return None;
+        }
+        let payload = self.ring[s.at(i)].payload();
+        let gap = if i == 0 { s.g0 } else { self.ring[s.at(i)].gap };
+        // Velocity of the new item at `i` must survive the merge of two steps.
+        if i == 0 && n > 1 {
+            let d = self.velocity_step(id, 0) + self.velocity_step(id, 1);
+            self.drop_log(id, 0);
+            self.drop_log(id, 1);
+            let s = &mut self.segs[seg.idx()];
+            s.m0 = (s.m0 as i32 + d) as u8;
+            self.shift_log(id, 1, -1);
+        } else {
+            if i + 1 == n {
+                let d = self.velocity_step(id, i);
+                self.drop_log(id, i);
+                let s = &mut self.segs[seg.idx()];
+                s.tv = (s.tv as i32 - d) as u8;
+            }
+            self.shift_log(id, i + 1, -1);
+        }
+        if i + 1 < n {
+            let s = &self.segs[seg.idx()];
+            let k = s.at(i + 1);
+            self.ring[k].gap += gap;
+            if i == 0 {
+                let g = self.ring[k].gap;
+                self.segs[seg.idx()].g0 = g;
+            }
+        } else {
+            self.segs[seg.idx()].back += gap;
+        }
+        if i < n - i {
+            let s = &self.segs[seg.idx()];
+            for j in (0..i).rev() {
+                let (to, from) = (s.at(j + 1), s.at(j));
+                self.ring[to] = self.ring[from];
+            }
+            let s = &mut self.segs[seg.idx()];
+            s.head = if s.head as usize + 1 == ring_cap(s.len) { 0 } else { s.head + 1 };
+        } else {
+            let s = &self.segs[seg.idx()];
+            for j in i + 1..n {
+                let (to, from) = (s.at(j - 1), s.at(j));
+                self.ring[to] = self.ring[from];
+            }
+        }
+        let s = &mut self.segs[seg.idx()];
+        s.n -= 1;
+        s.fs = s.fs.min(i as u16).max(1);
+        if s.n == 0 {
+            s.back = s.len;
+        }
+        // Wake what the item may have blocked: this lane, those behind it, and
+        // side feeders just downstream that were giving way to it.
+        let slot = s.slot;
+        self.wake_slot(slot);
+        self.wake_feeders(id);
+        let (mut cur, mut reach) = (id, 0);
+        while reach < LONG {
+            let s = &self.segs[cur as usize];
+            cur = match s.kind() {
+                START => s.next,
+                HAND if !self.cuts[s.next as usize].side => self.cuts[s.next as usize].tgt,
+                _ => break,
+            };
+            self.wake_feeders(cur);
+            reach += self.segs[cur as usize].len as i32;
+        }
+        self.recheck(id);
+        self.mark_dirty(id);
+        Some(Payload(payload))
+    }
+
+    fn drop_log(&mut self, id: u32, idx: usize) {
+        if self.segs[id as usize].flags & HAS_LOG == 0 {
+            return;
+        }
+        let mut e = self.cold[id as usize].log_head;
+        while e != NONE {
+            let l = &mut self.log[e as usize];
+            if l.idx as usize == idx {
+                l.d = 0;
+            }
+            e = l.next;
+        }
+    }
+
+    /// Ticks until the next item now behind `pos` reaches it, assuming nothing
+    /// blocks it and nothing joins from the side; 0 if one is there. Follows
+    /// straight feeders a little way. `None` if there is none or its lane is at
+    /// a standstill: use [`BeltNet::wait`] then.
+    pub fn next_arrival(&self, seg: SegId, pos: i32) -> Option<u32> {
+        let s = &self.segs[seg.idx()];
+        let a = self.around(seg.0, pos);
+        if a.ahead == Some(pos) {
+            return Some(0);
+        }
+        if let Some(b) = a.behind {
+            return self.is_awake(s.slot).then(|| ((pos - b + s.speed as i32 - 1) / s.speed as i32) as u32);
+        }
+        // Walk upstream to the first item, then replay its way down.
+        let mut path = [0u32; 4];
+        let (mut depth, mut cur) = (0, seg.0);
+        while depth < path.len() {
+            let mut prev = self.cold[cur as usize].prev;
+            if prev == NONE {
+                return None;
+            }
+            if prev & TAG_CUT != 0 {
+                prev = self.cuts[(prev & IDX) as usize].src;
+            }
+            path[depth] = prev;
+            depth += 1;
+            let u = &self.segs[prev as usize];
+            if u.n > 0 {
+                if !self.is_awake(u.slot) {
+                    return None;
+                }
+                let (mut ticks, mut at) = (0, u.len as i32 - u.g0 as i32);
+                for &p in path[..depth].iter().rev() {
+                    let q = &self.segs[p as usize];
+                    let left = q.len as i32 - at;
+                    if left < 0 {
+                        at = -left;
+                        continue;
+                    }
+                    let t = left / q.speed as i32 + 1;
+                    ticks += t;
+                    at = t * q.speed as i32 - left;
+                }
+                let speed = s.speed as i32;
+                return Some((ticks + ((pos - at).max(0) + speed - 1) / speed) as u32);
+            }
+            cur = prev;
+        }
+        None
+    }
+
+    // ---- waiters ----
+
+    /// Registers `token` to be returned once by a later `tick`, when the
+    /// condition holds at the end of that tick. Returns false, registering
+    /// nothing, if it holds already. Rebuilding the segment also returns the
+    /// token. A wake is a hint: look again, and wait again if beaten to it.
+    pub fn wait(&mut self, seg: SegId, kind: WaitKind, token: u32) -> bool {
+        let len = self.segs[seg.idx()].len as i32;
+        let (lo, hi, space) = match kind {
+            WaitKind::Item { lo, hi } => (lo, hi, false),
+            WaitKind::Space { pos } => (pos, pos, true),
+        };
+        let (lo, hi) = (lo.clamp(0, len) as u16, hi.clamp(0, len) as u16);
+        let mut w = Waiter { next: NONE, token, seg: seg.0, lo, hi, space, check: 0 };
+        let Some(home) = self.blocked(&mut w) else { return false };
+        let i = match self.free_waiters.pop() {
+            Some(i) => {
+                self.waiters[i as usize] = w;
+                i
+            }
+            None => {
+                self.waiters.push(w);
+                self.waiters.len() as u32 - 1
+            }
+        };
+        self.enlist(home, i);
+        true
+    }
+
+    /// Withdraws a waiter registered for `seg`. Not required: a stale token
+    /// can also simply be ignored when it is returned.
+    pub fn cancel_wait(&mut self, seg: SegId, token: u32) -> bool {
+        for home in 0..self.segs.len() as u32 {
+            // Nearly always listed at `seg` itself; try it first.
+            let home = if home == 0 { seg.0 } else if home <= seg.0 { home - 1 } else { home };
+            let (mut prev, mut i) = (NONE, self.cold[home as usize].wait_head);
+            while i != NONE {
+                let w = &self.waiters[i as usize];
+                let next = w.next;
+                if w.seg == seg.0 && w.token == token {
+                    if prev == NONE {
+                        self.cold[home as usize].wait_head = next;
+                    } else {
+                        self.waiters[prev as usize].next = next;
+                    }
+                    self.free_waiters.push(i);
+                    if self.cold[home as usize].wait_head == NONE {
+                        self.segs[home as usize].flags &= !HAS_WAITERS;
+                    }
+                    return true;
+                }
+                (prev, i) = (i, next);
+            }
+        }
+        false
+    }
+
+    /// If the condition fails, updates `check` and returns the segment whose
+    /// change could make it true.
+    fn blocked(&self, w: &mut Waiter) -> Option<u32> {
+        let s = &self.segs[w.seg as usize];
+        let speed = s.speed as i32;
+        if w.space {
+            let pos = w.lo as i32;
+            let home = self.fit(w.seg, pos, pos).err()?;
+            w.check = self.now + 1;
+            if home == w.seg {
+                // The rearmost item in the way has to pass or leave first.
+                let a = self.around(w.seg, pos);
+                let rear = a.behind.filter(|b| pos - b < SPACING).or(a.ahead).unwrap_or(pos + SPACING);
+                w.check = self.now + (((pos + SPACING).min(s.len as i32 + 1) - rear + speed - 1) / speed).max(1) as u64;
+            }
+            return Some(home);
+        }
+        let a = self.around(w.seg, w.hi as i32 + 1);
+        if a.behind.is_some_and(|b| b >= w.lo as i32) {
+            return None;
+        }
+        // Newcomers enter at most one step from the start; side entries and
+        // inserts reset `check`.
+        let ticks = match a.behind {
+            Some(b) => (w.lo as i32 - b + speed - 1) / speed,
+            None => 1 + (w.lo as i32 - crate::MAX_SPEED as i32).max(0) / speed,
+        };
+        w.check = self.now + ticks.max(1) as u64;
+        Some(w.seg)
+    }
+
+    fn enlist(&mut self, home: u32, i: u32) {
+        self.segs[home as usize].flags |= HAS_WAITERS;
+        self.waiters[i as usize].next = NONE;
+        let mut p = self.cold[home as usize].wait_head;
+        if p == NONE {
+            self.cold[home as usize].wait_head = i;
+            return;
+        }
+        while self.waiters[p as usize].next != NONE {
+            p = self.waiters[p as usize].next;
+        }
+        self.waiters[p as usize].next = i;
+    }
+
+    /// Items appeared or vanished other than by moving: arrival bounds are off.
+    pub(crate) fn recheck(&mut self, id: u32) {
+        let mut i = self.cold[id as usize].wait_head;
+        while i != NONE {
+            let w = &mut self.waiters[i as usize];
+            w.check = 0;
+            i = w.next;
+        }
+    }
+
+    pub(crate) fn check_waiters(&mut self) {
+        let mut d = 0;
+        while d < self.dirty.len() {
+            let id = self.dirty[d];
+            d += 1;
+            let s = &mut self.segs[id as usize];
+            if s.flags & DIRTY == 0 {
+                continue;
+            }
+            s.flags &= !DIRTY;
+            let (mut prev, mut i) = (NONE, self.cold[id as usize].wait_head);
+            while i != NONE {
+                let next = self.waiters[i as usize].next;
+                if self.waiters[i as usize].check > self.now {
+                    (prev, i) = (i, next);
+                    continue;
+                }
+                let mut w = self.waiters[i as usize].clone();
+                let home = self.blocked(&mut w);
+                self.waiters[i as usize].check = w.check;
+                if home == Some(id) {
+                    (prev, i) = (i, next);
+                    continue;
+                }
+                if prev == NONE {
+                    self.cold[id as usize].wait_head = next;
+                } else {
+                    self.waiters[prev as usize].next = next;
+                }
+                match home {
+                    Some(h) => self.enlist(h, i),
+                    None => {
+                        self.woken.push(w.token);
+                        self.free_waiters.push(i);
+                    }
+                }
+                i = next;
+            }
+            if self.cold[id as usize].wait_head == NONE {
+                self.segs[id as usize].flags &= !HAS_WAITERS;
+            }
+        }
+        self.dirty.clear();
+    }
+
+    /// `seg` is about to be rebuilt: hands back every waiter listed there.
+    /// Waiters asking about `seg` from a neighbour's list are caught when that
+    /// list is next checked, so they are handed back here as well.
+    pub(crate) fn release_waiters(&mut self, seg: u32) {
+        let mut i = core::mem::replace(&mut self.cold[seg as usize].wait_head, NONE);
+        while i != NONE {
+            let w = &self.waiters[i as usize];
+            self.carry.push(w.token);
+            self.free_waiters.push(i);
+            i = w.next;
+        }
+        self.segs[seg as usize].flags &= !(HAS_WAITERS | DIRTY);
+    }
+
+    /// Hands back waiters that ask about a segment that no longer exists or was
+    /// rebuilt but are listed at one of `homes`.
+    pub(crate) fn release_strays(&mut self, gone: &[u32], homes: &[u32]) {
+        for &home in homes {
+            let home = home as usize;
+            if self.segs[home].flags & HAS_WAITERS == 0 {
+                continue;
+            }
+            let (mut prev, mut i) = (NONE, self.cold[home].wait_head);
+            while i != NONE {
+                let next = self.waiters[i as usize].next;
+                if gone.binary_search(&self.waiters[i as usize].seg).is_ok() {
+                    if prev == NONE {
+                        self.cold[home].wait_head = next;
+                    } else {
+                        self.waiters[prev as usize].next = next;
+                    }
+                    self.carry.push(self.waiters[i as usize].token);
+                    self.free_waiters.push(i);
+                } else {
+                    prev = i;
+                }
+                i = next;
+            }
+            if self.cold[home].wait_head == NONE {
+                self.segs[home].flags &= !HAS_WAITERS;
+            }
+        }
+    }
+
+    /// The segment-relative place of a waiter is only meaningful to the net;
+    /// callers holding a line position go through this.
+    pub fn wait_on_line(&mut self, line: LineId, kind: WaitKind, token: u32) -> bool {
+        let Loc { seg, pos: off } = self.locate(line, 0);
+        let kind = match kind {
+            WaitKind::Item { lo, hi } => WaitKind::Item { lo: lo + off, hi: hi + off },
+            WaitKind::Space { pos } => WaitKind::Space { pos: pos + off },
+        };
+        self.wait(seg, kind, token)
+    }
+}

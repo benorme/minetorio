@@ -1,0 +1,9 @@
+{
+  "name": "throughput-exporter",
+  "version": "0.1.0",
+  "title": "Throughput exporter",
+  "author": "Throughput",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1"],
+  "description": "Writes a complete description of the loaded save to script-output for the Throughput importer."
+}
