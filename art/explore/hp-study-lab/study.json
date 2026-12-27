@@ -1,0 +1,15 @@
+[{"title": "Lab: four ideas of an advanced research building", "alternatives": [
+  {"label": "A: cleanroom bay", "model": "lab-cleanroom"},
+  {"label": "B: instrument dome", "model": "lab-observatory"},
+  {"label": "C: containment gallery", "model": "lab-containment"},
+  {"label": "D: vacuum test cell", "model": "lab-testcell"}]},
+ {"title": "Beacon: the matching field transmitter", "alternatives": [
+  {"label": "A: phased-array mast", "model": "beacon-cleanroom"},
+  {"label": "B: ground-station dish", "model": "beacon-observatory"},
+  {"label": "C: high-voltage shield rings", "model": "beacon-containment"},
+  {"label": "D: coil pair", "model": "beacon-testcell"}]},
+ {"title": "Assembling machine 3: the matching press-shop flagship", "alternatives": [
+  {"label": "A: enclosed machining centre", "model": "assembling-machine-3-cleanroom"},
+  {"label": "B: rotary indexing machine", "model": "assembling-machine-3-observatory"},
+  {"label": "C: yoke-frame press", "model": "assembling-machine-3-containment"},
+  {"label": "D: robot cell", "model": "assembling-machine-3-testcell"}]}]
