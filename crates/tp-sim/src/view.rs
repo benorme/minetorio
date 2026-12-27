@@ -42,6 +42,14 @@ pub struct Anim {
     pub power: u32,
 }
 
+/// What [`World::visit_all`] comes across.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seen {
+    Item(BeltItem),
+    Arm(Arm),
+    Anim(Anim),
+}
+
 /// Values of [`World::shape_code`].
 pub mod shape {
     pub const PLAIN: u16 = 0;
@@ -51,8 +59,8 @@ pub mod shape {
     /// An underground end, or a loader filling or emptying its store.
     pub const ENTRY: u16 = 3;
     pub const EXIT: u16 = 4;
-    // Pipes, tanks and heat pipes have a bit per joined side instead: north 1,
-    // east 2, south 4, west 8.
+    // Pipes, tanks, heat pipes, walls and gates have a bit per joined side
+    // instead: north 1, east 2, south 4, west 8.
 }
 
 /// Sine and cosine of a quarter turn's part `t` (0..1).
@@ -173,15 +181,19 @@ impl World {
 
     /// Items on the belts in `r`. Those in buried runs are left out.
     pub fn visit_belt_items(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(BeltItem)) {
-        self.visit(s, r, |id, _, _| {
-            self.visit_runs(id, |run| {
-                let net = &self.belts[s.idx()].net;
-                let at = net.locate(run.line, 0);
-                // An item on a joint belongs to the line before it.
-                for it in net.items(at.seg, at.pos + (at.pos > 0) as i32, at.pos + run.len) {
-                    f(run.item(it.pos - at.pos, it.velocity, it.payload));
-                }
-            });
+        self.visit(s, r, |id, class, i| self.piece_items(s, id, class, i, &mut f));
+    }
+    fn piece_items(&self, s: SurfaceId, id: EntityId, class: Class, _i: usize, f: &mut impl FnMut(BeltItem)) {
+        if !matches!(class, Class::Belt | Class::Loader) {
+            return;
+        }
+        self.visit_runs(id, |run| {
+            let net = &self.belts[s.idx()].net;
+            let at = net.locate(run.line, 0);
+            // An item on a joint belongs to the line before it.
+            for it in net.items(at.seg, at.pos + (at.pos > 0) as i32, at.pos + run.len) {
+                f(run.item(it.pos - at.pos, it.velocity, it.payload));
+            }
         });
     }
 
@@ -199,6 +211,24 @@ impl World {
         self.visit(s, r, |entity, _, _| {
             if let Some(a) = self.anim(entity) {
                 f(a);
+            }
+        });
+    }
+
+    // --- world-fix ---
+    /// Belt items, arms and machines in `r` in one pass over its tiles, in the
+    /// order of the tiles.
+    pub fn visit_all(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(Seen)) {
+        self.visit(s, r, |entity, class, i| match class {
+            Class::Belt | Class::Loader => self.piece_items(s, entity, class, i, &mut |item| f(Seen::Item(item))),
+            Class::Inserter => {
+                let base = self.ents.info(entity).expect("just located").pos;
+                f(Seen::Arm(Arm { entity, base, pose: self.arm_pose(i) }));
+            }
+            _ => {
+                if let Some(a) = self.anim(entity) {
+                    f(Seen::Anim(a));
+                }
             }
         });
     }
@@ -253,6 +283,9 @@ impl World {
         let Some(info) = self.ents.info(id) else { return shape::PLAIN };
         if let Some((Class::Pipe, _)) = self.ents.locate(id) {
             return self.joined_sides(id);
+        }
+        if self.protos.extra.joins.contains_key(&info.proto) {
+            return self.wall_sides(id);
         }
         match self.protos.entities[info.proto.idx()].data {
             EntityData::Belt { kind: 1 | 3, .. } => if self.is_exit(id) { shape::EXIT } else { shape::ENTRY },

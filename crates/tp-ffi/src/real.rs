@@ -32,7 +32,7 @@ impl Real {
             size,
             dir: info.dir,
             quality: info.quality.0,
-            shape: self.shape(id, info, size),
+            shape: self.shape(id),
         };
         Some((s, info))
     }
@@ -41,19 +41,10 @@ impl Real {
 // --- static looks ---------------------------------------------------------------
 
 impl Real {
-    fn shape(&self, id: EntityId, info: &EntityInfo, size: (i32, i32)) -> u16 {
+    fn shape(&self, id: EntityId) -> u16 {
         let (w, code) = (&self.world, self.world.shape_code(id));
         match w.entities().locate(id) {
             Some((Class::Belt, _)) if w.belt_stopped(id) => code | SHAPE_STOPPED,
-            Some((Class::Inert, _)) if size == (1, 1) && w.protos().entities[info.proto.idx()].solid => {
-                let (x, y) = w.corner_of(id);
-                let like = |dx, dy| {
-                    let other = w.entity_at(info.surface, x + dx, y + dy).and_then(|e| w.entities().info(e));
-                    other.is_some_and(|o| o.proto == info.proto)
-                };
-                let sides = [(like(0, -1), SHAPE_NORTH), (like(1, 0), SHAPE_EAST), (like(0, 1), SHAPE_SOUTH), (like(-1, 0), SHAPE_WEST)];
-                sides.iter().filter(|s| s.0).fold(0, |m, s| m | s.1)
-            }
             _ => code,
         }
     }
@@ -274,13 +265,10 @@ impl Core for Real {
                     w.i32(z);
                 })
             }
+            // --- world-fix ---
             TABLE_FORCES => {
-                let forces: Vec<_> = (0..u8::MAX).map_while(|f| self.world.force(ForceId(f))).collect();
-                table(forces.iter().map(|f| (f.name.as_str(), ())), |w, _, ()| {
-                    // --- player forces --- Fill this in from the world's list of
-                    // who is on which force once it has one.
-                    w.u16(0);
-                })
+                let own = self.world.default_force();
+                table(self.world.forces().map(|(id, name)| (name, id)), |w, _, id| w.u8((id == own) as u8))
             }
             TABLE_RESOURCES => table(rows(&p.resources), |w, _, r| {
                 w.u16(r.products.first().map_or(u16::MAX, |p| p.item.0));

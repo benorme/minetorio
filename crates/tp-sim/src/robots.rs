@@ -217,6 +217,7 @@ impl World {
     pub(crate) fn stage_robots(&mut self) {
         self.robots.logi.tick(self.now, self.clocks.values());
         self.drain_robots(None);
+        self.touch_network_readers(); // world-fix
         self.apply_toggles();
         // Entities that robots built or removed find their neighbours now.
         self.flush_edits();
@@ -354,6 +355,10 @@ impl World {
             Effect::Draw { port, .. } => {
                 let id = EntityId(self.robots.logi.port_tag(port));
                 if let Some(i) = self.roboport_row(id) {
+                    // A store asks for what it needs when it is reckoned up.
+                    if self.watch.stores.contains_key(&id) {
+                        return self.store_wake(id);
+                    }
                     let draw = self.roboport_draw(i);
                     self.grid.set_draw(id, draw);
                 }
@@ -686,16 +691,21 @@ impl World {
         let specs = &self.robots.port_specs;
         let k = specs.binary_search_by_key(&info.proto, |s| s.0).expect("a spec for every roboport");
         let (spec, clock) = (specs[k].1, ClockId::FROZEN);
-        // It joins a network when it gets a clock that runs.
+        // It joins a network when it gets a clock that runs, or its store does.
         let port = self.robots.logi.add_port(info.surface, info.force, info.pos, spec, clock.0, false, id.0);
         let material = self.inv.alloc(r.material_slots, false);
         self.robots.ports.push(RoboportRow { id, port, clock, material });
+        if self.store_insert(id) {
+            self.robots.logi.set_port_clock(port, ClockId::WORLD.0, 0);
+        }
         self.drain_robots(None);
     }
 
     pub(crate) fn roboport_remove(&mut self, i: usize, player: PlayerId) {
         let row = self.robots.ports[i];
-        self.robots.logi.remove_port(row.port, self.clocks.value(row.clock));
+        let clock = if self.watch.stores.contains_key(&row.id) { ClockId::WORLD } else { row.clock };
+        self.store_remove(row.id);
+        self.robots.logi.remove_port(row.port, self.clocks.value(clock));
         self.drain_robots(Some(player));
         self.give_all(row.material, player);
         self.inv.release(&mut self.ents, row.material);
@@ -711,7 +721,11 @@ impl World {
     pub(crate) fn roboport_shift(&mut self, i: usize, clock: ClockId, delta: i64) {
         let row = &mut self.robots.ports[i];
         let old = std::mem::replace(&mut row.clock, clock);
-        let port = row.port;
+        let (id, port) = (row.id, row.port);
+        // With a store of its own it does not follow the grid's clock.
+        if self.watch.stores.contains_key(&id) {
+            return self.store_wake(id);
+        }
         let logi = &mut self.robots.logi;
         if clock == ClockId::FROZEN {
             logi.set_port_active(port, false, self.clocks.value(old));
@@ -723,7 +737,19 @@ impl World {
         self.drain_robots(None);
     }
 
+    /// The energy store of a roboport ran out, or is back in business.
+    pub(crate) fn roboport_active(&mut self, i: usize, on: bool) {
+        let port = self.robots.ports[i].port;
+        self.robots.logi.set_port_active(port, on, self.clocks.value(ClockId::WORLD));
+        self.drain_robots(None);
+    }
+
     pub(crate) fn roboport_draw(&self, i: usize) -> u64 {
+        let used = self.roboport_use(i);
+        self.store_draw(self.robots.ports[i].id, used).unwrap_or(used)
+    }
+    /// What it and the robots charging there use up.
+    pub(crate) fn roboport_use(&self, i: usize) -> u64 {
         let row = &self.robots.ports[i];
         let info = self.ents.info(row.id).expect("a roboport");
         let idle = match &self.protos.entities[info.proto.idx()].data {

@@ -21,6 +21,9 @@ pub mod read {
     pub const EMPTY_SLOTS: u32 = 1 << 3;
     /// Tanks: the temperature, as `signals[0]`.
     pub const TEMPERATURE: u32 = 1 << 4;
+    // --- world-fix ---
+    /// Roboports and logistic chests: what their network can supply.
+    pub const NETWORK: u32 = 1 << 12;
     // Kept, but not acted on yet; see `UNREAD`.
     /// Machines: count what is being made into the contents.
     pub const IN_CRAFTING: u32 = 1 << 5;

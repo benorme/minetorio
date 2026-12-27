@@ -62,8 +62,8 @@ public final class Protos {
 	public record ResourceProto(String name, int item, boolean infinite) {
 	}
 
-	/** {@code players} stays empty until the core knows who is on which force. */
-	public record ForceProto(String name, List<Integer> players) {
+	/** Row index is the force id; players belong to the {@code standard} one unless told otherwise. */
+	public record ForceProto(String name, boolean standard) {
 	}
 
 	public record Pack(int item, int count) {
@@ -99,15 +99,7 @@ public final class Protos {
 				(n, s) -> new QualityProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), u8(s, 8) == 0xFF ? -1 : u8(s, 8)));
 		this.resources = rows(w.protoTable(Layout.TABLE_RESOURCES), (n, s) -> new ResourceProto(n, id16(s, 0), (u8(s, 2) & 1) != 0));
 		this.techs = rows(w.protoTable(Layout.TABLE_TECHS), (n, s) -> new TechProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), packs(s)));
-		this.forces = rows(w.protoTable(Layout.TABLE_FORCES), (n, s) -> {
-			Integer[] players = new Integer[Short.toUnsignedInt(s.get(Layout.U16, 0))];
-
-			for (int i = 0; i < players.length; i++) {
-				players[i] = Short.toUnsignedInt(s.get(Layout.U16, 2 + i * 2L));
-			}
-
-			return new ForceProto(n, List.of(players));
-		});
+		this.forces = rows(w.protoTable(Layout.TABLE_FORCES), (n, s) -> new ForceProto(n, (u8(s, 0) & 1) != 0));
 
 		int base = 0;
 

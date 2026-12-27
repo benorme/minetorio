@@ -27,7 +27,8 @@ public sealed interface SimEvent {
 	record Changed(int entity, int oldDir) implements SimEvent {
 	}
 
-	record GiveItems(int player, int item, int quality, int count) implements SimEvent {
+	/** {@code seq} is that of the action it answers, or -1 if none asked for it. */
+	record GiveItems(int player, int seq, int item, int quality, int count) implements SimEvent {
 	}
 
 	/** The action had no effect; {@code reason} is a {@code Layout.REJECT_*}. */
@@ -123,8 +124,8 @@ public sealed interface SimEvent {
 				o += 5;
 			}
 			case Layout.EV_GIVE_ITEMS -> {
-				out.accept(new GiveItems(u16(s, o), u16(s, o + 2), u8(s, o + 4), s.get(Layout.I32, o + 5)));
-				o += 9;
+				out.accept(new GiveItems(u16(s, o), s.get(Layout.I32, o + 2), u16(s, o + 6), u8(s, o + 8), s.get(Layout.I32, o + 9)));
+				o += 13;
 			}
 			case Layout.EV_REJECTED -> {
 				out.accept(new Rejected(u16(s, o), s.get(Layout.I32, o + 2), u8(s, o + 6)));

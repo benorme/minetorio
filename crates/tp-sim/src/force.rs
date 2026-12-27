@@ -52,6 +52,8 @@ impl Bonuses {
             // --- robots ---
             TechEffect::RobotSpeed { bp } => self.robot_speed += bp,
             TechEffect::RobotCargo { add } => self.robot_cargo += add,
+            // Follows from the levels; see `World::recipe_open`.
+            TechEffect::UnlockRecipe { .. } => {}
         }
     }
 }
@@ -69,6 +71,32 @@ state_struct! {
         pub current: TechId,
         /// What follows.
         pub queue: Vec<TechId>,
+    }
+}
+
+// --- world-fix ---
+state_struct! {
+    /// Who is on which side.
+    #[derive(Clone, Debug)]
+    pub struct Sides {
+        pub(crate) default: ForceId,
+        pub(crate) players: std::collections::BTreeMap<PlayerId, ForceId>,
+    }
+}
+impl Default for Sides {
+    fn default() -> Self {
+        Sides { default: ForceId(0), players: Default::default() }
+    }
+}
+impl crate::WorldBuilder {
+    /// The force of players that are not assigned to one.
+    pub fn default_force(&mut self, f: ForceId) {
+        self.w.force_mut(f);
+        self.w.sides.default = f;
+    }
+    pub fn player(&mut self, p: PlayerId, f: ForceId) {
+        self.w.force_mut(f);
+        self.w.sides.players.insert(p, f);
     }
 }
 
@@ -101,6 +129,33 @@ impl World {
     }
     pub(crate) fn bonuses(&self, f: ForceId) -> &Bonuses {
         self.force(f).map_or(&self.no_bonuses, |f| &f.bonuses)
+    }
+
+    // --- world-fix ---
+    /// Whether a force may use a recipe: it is there from the start, or one of
+    /// the technologies that unlock it is done. One that nothing unlocks is not
+    /// held back.
+    pub fn recipe_open(&self, f: ForceId, r: RecipeId) -> bool {
+        let Some(p) = self.protos.recipes.get(r.idx()) else { return false };
+        let done = |t: TechId| self.force(f).is_some_and(|f| f.levels.get(t.idx()).is_some_and(|l| *l > 0));
+        let mut by = self.protos.unlocked_by(r).peekable();
+        p.enabled || by.peek().is_none() || by.any(done)
+    }
+    /// All forces with their names, in id order.
+    pub fn forces(&self) -> impl ExactSizeIterator<Item = (ForceId, &str)> {
+        self.forces.iter().enumerate().map(|(i, f)| (ForceId(i as u8), f.name.as_str()))
+    }
+    /// The force a player belongs to: the one it was given, or the default.
+    pub fn player_force(&self, p: PlayerId) -> ForceId {
+        self.sides.players.get(&p).copied().unwrap_or(self.sides.default)
+    }
+    pub fn default_force(&self) -> ForceId {
+        self.sides.default
+    }
+    /// The force an action of a player is for. `NONE` means its own.
+    pub(crate) fn acting_force(&self, p: PlayerId, f: ForceId) -> Result<ForceId, Reject> {
+        let own = self.player_force(p);
+        if f.is_none() || f == own { Ok(own) } else { Err(Reject::WrongForce) }
     }
 
     /// Choose what to research; `NONE` stops. Progress on others is kept.
@@ -156,7 +211,7 @@ impl World {
             }
         }
         self.events.push(Event::ResearchFinished { force: f, tech: t.0, level });
-        if p.effects.iter().any(|e| !matches!(e, TechEffect::Other {})) {
+        if p.effects.iter().any(|e| !matches!(e, TechEffect::Other {} | TechEffect::UnlockRecipe { .. })) {
             self.apply_bonuses(f);
         }
         self.wake_labs(f);

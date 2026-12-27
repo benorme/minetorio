@@ -49,7 +49,7 @@ class GoldenWireTest {
 			new SimEvent.Built(SURFACE, new ChunkData.Entity(ENTITY, 0x090A, X, Z, 12, 2, 0)),
 			new SimEvent.Removed(SURFACE, new ChunkData.Entity(ENTITY, 0x090A, X, Z, 12, 2, 0)),
 			new SimEvent.Changed(ENTITY, 8),
-			new SimEvent.GiveItems(0x1314, 0x0708, 3, 1_000_000),
+			new SimEvent.GiveItems(0x1314, 0x15161718, 0x0708, 3, 1_000_000),
 			new SimEvent.Rejected(0x1314, 0x15161718, Layout.REJECT_BLOCKED),
 			new SimEvent.ItemSpilled(SURFACE, X, Z, 0x0708, 3, 1_000_000),
 			new SimEvent.ResearchFinished(1, 0x1D1E, 0x1F202122),

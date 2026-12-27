@@ -231,6 +231,11 @@ impl Inventories {
             _ => ItemId::NONE,
         }
     }
+    /// The filters of all slots, or nothing if none was ever set.
+    pub fn filters_of(&self, id: InvId) -> &[ItemId] {
+        let h = &self.head[id.idx()];
+        if h.filters < PINNED { &self.filters.data[h.filters as usize..][..h.len as usize] } else { &[] }
+    }
     pub(crate) fn set_filter(&mut self, ents: &mut Entities, id: InvId, slot: u16, item: ItemId) {
         let h = &mut self.head[id.idx()];
         if h.filters == PINNED || slot >= h.len {

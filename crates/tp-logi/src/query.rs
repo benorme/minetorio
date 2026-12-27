@@ -140,6 +140,18 @@ impl Logi {
         v
     }
 
+    /// Takes note of what changed since the last call: each network whose supply
+    /// of some item did, and as the result whether any port changed network.
+    pub fn drain_changed(&mut self, mut f: impl FnMut(NetId)) -> bool {
+        self.news.drain(..).for_each(|n| f(NetId(n)));
+        std::mem::take(&mut self.regrouped)
+    }
+    /// Items a network can supply, in no particular order.
+    pub fn supplies(&self, n: NetId) -> impl Iterator<Item = (Key, u64)> + '_ {
+        let rows = self.net_rows.get(n.idx()).into_iter().flatten().map(|&r| &self.rows[r as usize]);
+        rows.filter(|r| r.supply > 0).map(|r| (r.key, r.supply))
+    }
+
     /// Reserved for pick-up at a point, and on the way to it.
     pub fn targeted(&self, p: PointId, key: Key) -> (u32, u32) {
         self.find_slot(p.0, key).map_or((0, 0), |s| (self.slots[s as usize].out, self.slots[s as usize].inc))

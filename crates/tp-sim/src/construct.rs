@@ -255,7 +255,7 @@ impl World {
         let events = self.events.split_off(from);
         for e in events {
             match e {
-                Event::GiveItems { player: NOBODY, stack } => {
+                Event::GiveItems { player: NOBODY, stack, .. } => {
                     let key = Key::new(stack.item, stack.quality);
                     match items.iter_mut().find(|i| i.0 == key) {
                         Some(i) => i.1 += stack.count,

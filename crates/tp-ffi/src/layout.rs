@@ -126,8 +126,8 @@ pub const SHAPE_BELT_RIGHT: u16 = 2;
 /// An underground's way down or up; a loader filling or emptying its store.
 pub const SHAPE_ENTRY: u16 = 3;
 pub const SHAPE_EXIT: u16 = 4;
-/// Pipes, heat pipes, and plain one-tile entities beside others of their own
-/// prototype (walls): one bit per joined side instead of the values above.
+/// Pipes, tanks, heat pipes, walls and gates have one bit per joined side
+/// instead of the values above.
 pub const SHAPE_NORTH: u16 = 1;
 pub const SHAPE_EAST: u16 = 2;
 pub const SHAPE_SOUTH: u16 = 4;
@@ -226,6 +226,8 @@ pub const CLASS_TRACK: u8 = 17;
 pub const CLASS_RAIL_SIGNAL: u8 = 18;
 pub const CLASS_TRAIN_STOP: u8 = 19;
 pub const CLASS_STOCK: u8 = 20;
+// --- world-fix ---
+pub const CLASS_BEACON: u8 = 21;
 
 /// What a status lamp shows, for every class.
 pub const STATUS_NONE: u8 = 0;
@@ -342,7 +344,8 @@ pub const EV_BUILT: u8 = 2;
 pub const EV_REMOVED: u8 = 3;
 /// entity u32, old_dir u8 (the current one unless it was turned)
 pub const EV_CHANGED: u8 = 4;
-/// player u16, item u16, quality u8, count u32
+/// player u16, seq u32 (of the action it answers, 0xFFFFFFFF = none), item u16,
+/// quality u8, count u32
 pub const EV_GIVE_ITEMS: u8 = 5;
 /// player u16, seq u32, reason u8 (REJECT_*)
 pub const EV_REJECTED: u8 = 6;
@@ -373,6 +376,11 @@ pub const EV_TRAIN_ARRIVED: u8 = 71;
 pub const EV_TRAIN_DEPARTED: u8 = 72;
 /// a u32, b u32 (first carriages of two trains that overlap)
 pub const EV_TRAINS_MET: u8 = 73;
+
+// --- world-fix ---
+/// For a force the player is not in; the recipe is not researched yet.
+pub const REJECT_WRONG_FORCE: u8 = 80;
+pub const REJECT_LOCKED: u8 = 81;
 
 pub const REJECT_NO_ENTITY: u8 = 1;
 pub const REJECT_NO_SURFACE: u8 = 2;
@@ -512,12 +520,12 @@ pub const TABLE_RESOURCES: u32 = 7;
 /// max_level u32, ticks u32 (per unit at lab speed 1), n_packs u8, then per
 /// pack item u16, count u32
 pub const TABLE_TECHS: u32 = 8;
+// --- world-fix ---
+/// Row = force id. flags u8 (1 = players belong to it unless told otherwise)
+pub const TABLE_FORCES: u32 = 20;
 // kind u8 (0 item, 1 fluid), id u16, min u64, max u64 (fluids in 1/65536 unit),
 // chance u16 (65535 = certain)
 pub const RECIPE_PART: usize = 21;
-/// Row index is the force id. n_players u16, then that many player ids u16; no
-/// players are listed until the world says which force each is on.
-pub const TABLE_FORCES: u32 = 9;
 
 pub const GROUND_SOIL: u8 = 0;
 pub const GROUND_TURF: u8 = 1;

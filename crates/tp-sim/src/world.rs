@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 7;
+pub const SNAPSHOT_VERSION: u32 = 8;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -83,6 +83,15 @@ pub struct World {
     pub(crate) robots: Robots,
     // --- rail ---
     pub(crate) rails: crate::rail::Rails,
+    // --- world-fix ---
+    pub(crate) beacons: crate::beacon::Beacons,
+    pub(crate) watch: crate::extras::Watch,
+    pub(crate) sides: crate::force::Sides,
+    /// Sequence number of the action being applied, else `NO_SEQ`.
+    acting: u32,
+    /// Scratch.
+    pub(crate) net_news: Vec<tp_logi::NetId>,
+    pub(crate) loads: Vec<crate::steam::Load>,
     /// Saved but not hashed: peers may hold different future input.
     actions: BTreeMap<(Tick, (PlayerId, u32)), ActionKind>,
     /// Saved but not hashed: drained at the host's pace.
@@ -109,7 +118,9 @@ macro_rules! world_state {
             // --- robots ---
             robots,
             // --- rail ---
-            rails)
+            rails,
+            // --- world-fix ---
+            beacons, watch, sides)
     };
 }
 
@@ -157,6 +168,12 @@ impl World {
             forces: Vec::new(),
             pipes: Default::default(),
             rails: Default::default(),
+            beacons: Default::default(),
+            watch: Default::default(),
+            sides: Default::default(),
+            acting: NO_SEQ,
+            net_news: Vec::new(),
+            loads: Vec::new(),
             actions: BTreeMap::new(),
             events: Vec::new(),
             edits: Vec::new(),
@@ -220,10 +237,12 @@ impl World {
                 break;
             }
             let kind = e.remove();
+            self.acting = seq;
             if let Err(why) = self.apply(player, kind) {
                 self.events.push(Event::ActionRejected { player, seq, reason: why as u8 });
             }
         }
+        self.acting = NO_SEQ;
         self.apply_toggles(); // --- circuits ---
         self.flush_edits();
     }
@@ -331,6 +350,11 @@ impl World {
             }
             Some((Class::Pump, i)) => self.pipes.pumps[i].clock = clock,
             Some((Class::Roboport, i)) => self.roboport_shift(i, clock, delta), // robots
+            // --- world-fix ---
+            Some((Class::Beacon, i)) => {
+                self.beacons.rows[i].clock = clock;
+                self.beacons.moved = true;
+            }
             _ => {}
         }
     }
@@ -344,6 +368,7 @@ impl World {
             (Class::Device, i) => self.circ.devices[i].clock,
             (Class::Pump, i) => self.pump_clock(i),
             (Class::Roboport, i) => self.robots.ports[i].clock, // robots
+            (Class::Beacon, i) => self.beacons.rows[i].clock, // world-fix
             _ => return None,
         })
     }
@@ -386,7 +411,7 @@ impl World {
             Class::Reactor => self.reactor_timer(i),
             Class::Pipe | Class::Pump | Class::Boiler | Class::Generator => {}
             Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source | Class::Device => {}
-            Class::Roboport => {} // robots
+            Class::Roboport | Class::Beacon => {} // robots, world-fix
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => {}
         }
@@ -405,7 +430,7 @@ impl World {
                 self.chest_wake(i); // robots
             }
             Class::Inert | Class::Belt | Class::Pole | Class::Source | Class::Device => {}
-            Class::Roboport => {} // robots
+            Class::Roboport | Class::Beacon => {} // robots, world-fix
             // --- rail ---
             Class::Stock => self.stock_wake(i),
             Class::Track | Class::RailSignal | Class::TrainStop => {}
@@ -462,6 +487,12 @@ impl World {
                 self.roboport_insert(id, &info, r);
                 id
             }
+            // --- world-fix ---
+            (Class::Beacon, _) => {
+                let id = self.ents.add(info, class, self.beacons.rows.len() as u32);
+                self.beacon_insert(id, data);
+                id
+            }
             // Its row is made by `connect_pole`, once the tiles are covered.
             (Class::Pole, _) => self.ents.add(info, class, self.poles.len() as u32),
             // --- circuits ---
@@ -505,6 +536,7 @@ impl World {
             Class::Lab => self.lab_remove(i, player),
             Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor => self.fluid_remove(class, i, player),
             Class::Roboport => self.roboport_remove(i, player), // robots
+            Class::Beacon => self.beacon_remove(i, player), // world-fix
             Class::Chest => {
                 self.logi_chest_remove(i, player); // robots
                 let inv = self.chests[i].inv;
@@ -551,6 +583,7 @@ impl World {
             (Class::Lab, i) if r == role::MODULES => self.labs.cold[i].modules,
             // --- rail ---
             (Class::Stock, i) => crate::rail::stock_inventory(&self.rails.stock[i], r),
+            (Class::Beacon, i) if r == role::MODULES => self.beacons.rows[i].modules, // world-fix
             (c, i) if r == role::FUEL => self.fire_of(c, i)?.fuel,
             (c, i) if r == role::BURNT => self.fire_of(c, i)?.burnt,
             _ => return None,
@@ -610,6 +643,7 @@ impl World {
                 self.events.push(Event::TilesChanged { surface, cx, cy });
             }
             ActionKind::Build { surface, proto, pos, dir, quality, force } => {
+                let force = self.acting_force(player, force)?; // world-fix
                 self.build(EntityInfo { pos, proto, surface, dir, quality, force })?;
             }
             ActionKind::Mine { entity } => self.mine(entity, player)?,
@@ -617,11 +651,18 @@ impl World {
             ActionKind::SetRecipe { entity, recipe, quality } => {
                 self.ents.locate(entity).ok_or(Reject::NoSuchEntity)?;
                 let i = self.crafter_row(entity).ok_or(Reject::NotSupported)?;
+                // --- world-fix ---
+                let info = *self.ents.info(entity).ok_or(Reject::NoSuchEntity)?;
+                if recipe.is_some() && recipe.idx() < self.protos.recipes.len() && !self.recipe_open(info.force, recipe) {
+                    return Err(Reject::Locked);
+                }
+                let around = self.masks_around(info.surface, self.rect(&info));
                 self.recipe_fits(entity, recipe)?;
                 if !self.crafter_set_recipe(i, recipe, quality, player) {
                     return Err(Reject::BadRecipe);
                 }
                 self.changed(entity);
+                self.masks_changed(around, entity);
             }
             // --- robots ---
             ActionKind::PutStack { entity, role: role::ROBOTS, stack, .. } => {
@@ -708,7 +749,10 @@ impl World {
             | ActionKind::SetCombinator { .. }
             | ActionKind::SetDevice { .. }
             | ActionKind::SetFiltering { .. }) => self.apply_circuit(k)?,
-            ActionKind::SetResearch { force, tech, queue } => self.set_research(force, tech, queue)?,
+            ActionKind::SetResearch { force, tech, queue } => {
+                let force = self.acting_force(player, force)?; // world-fix
+                self.set_research(force, tech, queue)?
+            }
             ActionKind::SetDay { surface, day } => {
                 self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?.day = day;
             }
@@ -834,9 +878,11 @@ impl World {
         self.pipes_fit(&info, false, fixed, EntityId::NONE)?;
         let class = self.protos.class_of(info.proto);
         self.rail_check(&info, class)?; // --- rail ---
+        let around = self.masks_around(info.surface, self.rect(&info)); // world-fix
         let id = self.place(info, class, p.solid, true);
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
+        self.masks_changed(around, id); // world-fix
         self.site_built(&info); // robots
         Ok(())
     }
@@ -870,10 +916,11 @@ impl World {
             Class::Crafter | Class::Inserter | Class::Drill | Class::Lab | Class::Source | Class::Device => {
                 self.connect_member(id)
             }
-            Class::Roboport => self.connect_member(id), // robots
+            Class::Roboport | Class::Beacon => self.connect_member(id), // robots, world-fix
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => self.connect_rail(id, class),
         }
+        self.beacon_join(id); // world-fix
         self.plumb(id);
         self.watch(id);
         self.edits.push((info.surface, rect));
@@ -888,6 +935,8 @@ impl World {
         let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         let info = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         let rect = self.rect(&info);
+        let around = self.masks_around(info.surface, rect); // world-fix
+        self.beacon_leave(id);
         self.unwatch(id);
         cancel_waits(&mut self.ents, &mut self.inv, id);
         self.lift(id);
@@ -920,6 +969,7 @@ impl World {
         }
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityRemoved { entity: id, surface, pos, proto, dir, quality });
+        self.masks_changed(around, id); // world-fix
         self.site_cleared(id, &info); // robots
         Ok(())
     }
@@ -940,6 +990,10 @@ impl World {
         }
         let new = EntityInfo { dir, ..old };
         let (from, to) = (self.rect(&old), self.rect(&new));
+        let mut around = self.masks_around(old.surface, from); // world-fix
+        around.extend(self.masks_around(old.surface, to));
+        around.sort_unstable();
+        around.dedup();
         let mut held = None;
         if self.has_ports(old.proto) {
             self.placeable(&new, id)?;
@@ -974,6 +1028,12 @@ impl World {
         self.touched(old.surface, to);
         self.fresh.push(id);
         self.events.push(Event::EntityChanged { entity: id, old_dir: old.dir });
+        // --- world-fix ---
+        self.masks_changed(around, id);
+        if from != to {
+            self.beacon_leave(id);
+            self.beacon_join(id);
+        }
         Ok(())
     }
 
@@ -990,6 +1050,7 @@ impl World {
             (Class::Crafter, role::MODULES) if self.crafter_takes_module(i, st.item) => 1,
             (Class::Drill, role::FUEL) if self.drill_burns(i, st.item) => stack,
             (c, role::FUEL) if self.fire_burns(c, i, st.item) => stack,
+            (Class::Beacon, role::MODULES) if self.beacon_takes_module(i, st.item) => 1, // world-fix
             (Class::Drill | Class::Lab, role::MODULES) if self.protos.items[st.item.idx()].is_module => 1,
             // The slots' own filters sort the packs.
             (Class::Lab, role::INPUT) => stack,
@@ -1010,6 +1071,7 @@ impl World {
             Some((Class::Drill, i)) if r == role::MODULES => self.drill_refresh(i),
             Some((Class::Lab, i)) if r == role::MODULES => self.lab_refresh(i),
             Some((Class::Chest, _)) if r == role::TRASH => self.ents.enqueue(id), // robots
+            Some((Class::Beacon, _)) if r == role::MODULES => self.beacon_changed(id), // world-fix
             _ => {}
         }
     }
@@ -1022,7 +1084,7 @@ impl World {
 
     pub(crate) fn give(&mut self, player: PlayerId, stack: ItemStack) {
         if stack.count > 0 {
-            self.events.push(Event::GiveItems { player, stack });
+            self.events.push(Event::GiveItems { player, seq: self.acting, stack });
         }
     }
     /// Announce the contents of an inventory as given; the caller then frees or
@@ -1030,7 +1092,7 @@ impl World {
     pub(crate) fn give_all(&mut self, inv: InvId, player: PlayerId) {
         if inv.is_some() {
             for s in self.inv.slots(inv).iter().filter(|s| s.count > 0) {
-                self.events.push(Event::GiveItems { player, stack: s.stack() });
+                self.events.push(Event::GiveItems { player, seq: self.acting, stack: s.stack() });
             }
         }
     }
@@ -1088,9 +1150,39 @@ impl World {
         if let Some((Class::Drill, i)) = self.ents.locate(id) {
             return self.drill_tank(i);
         }
-        let (from, n) = self.crafter_fluids(self.crafter_row(id)?);
+        let (from, n) = self.crafter_tanks(self.crafter_row(id)?);
         (n > 0).then(|| &self.fluids.data[from..from + n])
     }
+    // --- world-fix ---
+    /// Fluid a crafting machine holds in 1/65536 unit, for its recipe's
+    /// ingredients and for its products. `None` if it is no such machine.
+    pub fn crafter_fluids(&self, id: EntityId) -> Option<(&[u64], &[u64])> {
+        let i = self.crafter_row(id)?;
+        let (from, n) = self.crafter_tanks(i);
+        let ins = self.protos.recipes.get(self.crafter_recipe(i).idx()).map_or(0, |r| r.fluids_in.len());
+        Some(self.fluids.data[from..from + n].split_at(ins))
+    }
+    /// The first slot automation leaves alone, and the filter of each slot;
+    /// the latter is empty if none was ever set.
+    pub fn inventory_settings(&self, id: EntityId, r: InvRole) -> Option<(u16, &[ItemId])> {
+        self.inventory_of(id, r).map(|i| (self.inv.bar(i), self.inv.filters_of(i)))
+    }
+    /// A splitter's own settings, which signals may overrule.
+    pub fn splitter_config(&self, id: EntityId) -> Option<tp_belt::SplitterConfig> {
+        self.belts[self.ents.info(id)?.surface.idx()].tiles.splitter(id)?;
+        let ((a, b), item) = self.circ.splitters.get(&id).copied().unwrap_or(((2, 2), ItemId::NONE));
+        let side = |s: u8| (s < 2).then_some(s);
+        let filter = item.is_some().then_some((item.0 as u32, tp_belt::Payload::ITEM_MASK));
+        Some(tp_belt::SplitterConfig { in_prio: side(a), out_prio: side(b), filter })
+    }
+    /// What a loader fills or empties, if anything is there.
+    pub fn loader_store(&self, id: EntityId) -> Option<EntityId> {
+        match self.ents.locate(id)? {
+            (Class::Loader, i) => Some(self.loaders[i].store).filter(|s| s.is_some()),
+            _ => None,
+        }
+    }
+
     /// Name and spawn position.
     pub fn surface_info(&self, s: SurfaceId) -> Option<(&str, Pos)> {
         self.surface(s).map(|s| (s.name.as_str(), s.spawn))

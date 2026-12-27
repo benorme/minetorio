@@ -289,6 +289,8 @@ fn names_match_the_sim() {
         (REJECT_UNSUPPORTED, Reject::NotSupported),
         (REJECT_BAD_RECIPE, Reject::BadRecipe),
         (REJECT_FLUID_MIX, Reject::FluidMix),
+        (REJECT_WRONG_FORCE, Reject::WrongForce),
+        (REJECT_LOCKED, Reject::Locked),
     ];
     assert!(rejects.iter().all(|(a, b)| *a == *b as u8));
     let classes = [
@@ -306,6 +308,7 @@ fn names_match_the_sim() {
         (CLASS_PIPE, Class::Pipe),
         (CLASS_PUMP, Class::Pump),
         (CLASS_BOILER, Class::Boiler),
+        (CLASS_BEACON, Class::Beacon),
         (CLASS_GENERATOR, Class::Generator),
         (CLASS_REACTOR, Class::Reactor),
         (CLASS_ROBOPORT, Class::Roboport),
@@ -393,7 +396,7 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         },
         Event::EntityRemoved { entity: e, surface: s, pos, proto: EntityProtoId(0x090A), dir: Dir::W, quality: QualityId(2) },
         Event::EntityChanged { entity: e, old_dir: Dir::S },
-        Event::GiveItems { player: PlayerId(0x1314), stack },
+        Event::GiveItems { player: PlayerId(0x1314), seq: 0x15161718, stack },
         Event::ActionRejected { player: PlayerId(0x1314), seq: 0x15161718, reason: REJECT_BLOCKED },
         Event::ItemSpilled { surface: s, pos, stack },
         Event::ResearchFinished { force: ForceId(1), tech: 0x1D1E, level: 0x1F202122 },
@@ -1847,13 +1850,14 @@ fn static_looks_carry_joints_wires_and_stops() {
     let shape = |id| u16_at(&w.entity(id).unwrap(), 20);
     assert_eq!(shape(3), SHAPE_STOPPED);
 
-    // Plain one-tile things join others of their kind, and nothing else does.
+    // Walls join their neighbours, and nothing else does.
     let mut p = protos();
     let mut list: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
     let mut wall = p.entities[p.entity("trough").unwrap().idx()].clone();
     (wall.w, wall.h) = (1, 1);
     list.push(("rampart".into(), wall));
     p.entities = tp_sim::proto::Table::new(list).unwrap();
+    p.extra.joins = [(p.entity("rampart").unwrap(), 1)].into();
     p.index();
     let mut d = tp_sim::testing::Driver::new(p);
     [(0, 0), (1, 0), (1, 1), (5, 5)].iter().for_each(|(x, y)| d.build("rampart", *x, *y));

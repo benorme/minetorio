@@ -115,6 +115,7 @@ public final class Layout {
 	public static final int CLASS_RAIL_SIGNAL = 18;
 	public static final int CLASS_TRAIN_STOP = 19;
 	public static final int CLASS_STOCK = 20;
+	public static final int CLASS_BEACON = 21;
 
 	public static final int STATUS_NONE = 0;
 	public static final int STATUS_WORKING = 1;
@@ -217,6 +218,9 @@ public final class Layout {
 	public static final byte EV_TRAIN_DEPARTED = 72;
 	public static final byte EV_TRAINS_MET = 73;
 
+	public static final int REJECT_WRONG_FORCE = 80;
+	public static final int REJECT_LOCKED = 81;
+
 	public static final int REJECT_NO_ENTITY = 1;
 	public static final int REJECT_NO_SURFACE = 2;
 	public static final int REJECT_BAD_PROTO = 3;
@@ -286,8 +290,8 @@ public final class Layout {
 	public static final int TABLE_QUALITIES = 6;
 	public static final int TABLE_RESOURCES = 7;
 	public static final int TABLE_TECHS = 8;
+	public static final int TABLE_FORCES = 20;
 	public static final int RECIPE_PART = 21;
-	public static final int TABLE_FORCES = 9;
 
 	public static final int GROUND_SOIL = 0;
 	public static final int GROUND_TURF = 1;
