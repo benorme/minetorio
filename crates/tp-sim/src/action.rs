@@ -2,6 +2,7 @@
 //! per kind followed by little-endian fields, as `Snapshot` writes them.
 
 use crate::proto::{ResourceId, TechId};
+use crate::robots::{RequestRules, RequestSection}; // robots
 use crate::surface::Day;
 use tp_base::*;
 
@@ -13,6 +14,11 @@ pub mod role {
     pub const FUEL: u8 = 3;
     pub const MODULES: u8 = 4;
     pub const BURNT: u8 = 5;
+    // --- robots ---
+    /// Trash of a requester or buffer chest.
+    pub const TRASH: u8 = 6;
+    /// Robots docked in a roboport, for `PutStack` and `TakeStack` only.
+    pub const ROBOTS: u8 = 7;
 }
 pub type InvRole = u8;
 
@@ -55,6 +61,22 @@ state_enum! {
         15 => SetDay { surface: SurfaceId, day: Day },
         /// Set the ore of tiles: `(x, y)`, kind, amount.
         16 => SetOre { surface: SurfaceId, tiles: Vec<(Pos, (ResourceId, u32))> },
+        // --- robots ---
+        /// Replace the request sections of a requester or buffer chest. Sections
+        /// of the same group elsewhere get the same filters.
+        40 => SetRequests { entity: EntityId, sections: Vec<RequestSection> },
+        41 => SetRequestRules { entity: EntityId, rules: RequestRules },
+        /// What a storage chest accepts from robots. `QualityId::NONE` is any
+        /// quality, `ItemId::NONE` anything.
+        42 => SetStorageFilter { entity: EntityId, item: ItemId, quality: QualityId },
+        /// Plan an entity for robots to build.
+        43 => PlaceGhost {
+            surface: SurfaceId, proto: EntityProtoId, pos: Pos, dir: Dir,
+            quality: QualityId, force: ForceId
+        },
+        44 => CancelGhost { ghost: u32 },
+        /// Have robots take an entity and its contents to storage, or not.
+        45 => MarkDeconstruct { entity: EntityId, on: bool },
     }
 }
 
@@ -114,6 +136,16 @@ state_enum! {
         8 => ResearchFinished { force: ForceId, tech: u16, level: u32 },
         /// The ore on a tile (tile coordinates) is used up.
         9 => OreGone { surface: SurfaceId, x: i32, y: i32 },
+        // --- robots ---
+        40 => GhostPlaced {
+            ghost: u32, surface: SurfaceId, proto: EntityProtoId, pos: Pos,
+            dir: Dir, quality: QualityId
+        },
+        /// `built` is the entity it became, or `NONE`.
+        41 => GhostRemoved { ghost: u32, built: EntityId },
+        42 => DeconstructMarked { entity: EntityId, on: bool },
+        /// A robot crashed with its cargo.
+        43 => RobotLost { robot: ItemStack, cargo: ItemStack },
     }
 }
 

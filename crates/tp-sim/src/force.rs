@@ -20,6 +20,10 @@ state_struct! {
         pub mining_productivity: i32,
         pub lab_speed: i32,
         pub lab_productivity: i32,
+        // --- robots ---
+        pub robot_speed: i32,
+        /// Extra items per robot.
+        pub robot_cargo: u32,
         /// Sorted by recipe.
         pub recipe_productivity: Vec<(RecipeId, i32)>,
     }
@@ -45,6 +49,9 @@ impl Bonuses {
             TechEffect::LabSpeed { bp } => self.lab_speed += bp,
             TechEffect::LabProductivity { bp } => self.lab_productivity += bp,
             TechEffect::RecipeProductivity { recipe, bp } => self.add_recipe(recipe, bp),
+            // --- robots ---
+            TechEffect::RobotSpeed { bp } => self.robot_speed += bp,
+            TechEffect::RobotCargo { add } => self.robot_cargo += add,
         }
     }
 }
@@ -157,6 +164,7 @@ impl World {
 
     /// Fold changed bonuses into every machine of a force. Rare.
     pub(crate) fn apply_bonuses(&mut self, f: ForceId) {
+        self.robot_bonuses(f);
         let of = |w: &World, id: EntityId| w.ents.info(id).is_some_and(|i| i.force == f);
         for i in 0..self.inserters.hot.len() {
             if of(self, self.inserters.hot[i].id) {

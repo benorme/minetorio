@@ -6,6 +6,7 @@
 //! durations, temperatures) are inputs to cached integers, never sim state.
 
 use crate::snap::Snap;
+use std::collections::BTreeMap;
 use tp_base::*;
 
 /// 100 % in effect units.
@@ -320,6 +321,9 @@ state_enum! {
         5 => LabSpeed { bp: i32 },
         6 => LabProductivity { bp: i32 },
         7 => RecipeProductivity { recipe: RecipeId, bp: i32 },
+        // --- robots ---
+        40 => RobotSpeed { bp: i32 },
+        41 => RobotCargo { add: u32 },
     }
 }
 
@@ -381,6 +385,51 @@ state_struct! {
     }
 }
 
+// --- robots ---
+state_struct! {
+    /// Lengths are in 1/256 tile, power in micro-joules per tick.
+    #[derive(Clone, Debug, Default)]
+    pub struct RoboportProto {
+        /// Half edges of its areas.
+        pub logistic_radius: i32,
+        /// Roboports connect when these areas touch.
+        pub connection_radius: i32,
+        pub construction_radius: i32,
+        /// Distance at which robots queue for a pad.
+        pub approach: u32,
+        /// Draw without anyone charging, and power of one pad.
+        pub usage: u64,
+        pub charge_rate: u64,
+        /// Pad positions relative to the centre.
+        pub pads: Vec<Pos>,
+        /// Stacks of robots and of repair kits.
+        pub robot_slots: u16,
+        pub material_slots: u16,
+        pub source: EnergySource,
+    }
+}
+state_struct! {
+    #[derive(Clone, Debug, Default)]
+    pub struct RobotProto {
+        pub construction: bool,
+        /// Tiles per tick, and the most that research can make of it (zero for
+        /// no limit).
+        pub speed: f64,
+        pub max_speed: f64,
+        /// Micro-joules.
+        pub max_energy: u64,
+        pub energy_per_tick: u64,
+        pub energy_per_tile: u64,
+        /// Speed on an empty battery; zero: it crashes.
+        pub slow: f64,
+        /// Fractions of the battery.
+        pub min_to_charge: f64,
+        pub max_to_charge: f64,
+        pub payload: u32,
+        pub max_payload: u32,
+    }
+}
+
 state_enum! {
     /// Per-class numbers. Lengths are in 1/256 tile, power in micro-joules per tick.
     #[derive(Clone, Debug)]
@@ -418,6 +467,10 @@ state_enum! {
             usage: u64, source: EnergySource, module_slots: u16, allowed: u8
         },
         14 => Pump { rate: u64, usage: u64, source: EnergySource },
+        // --- robots ---
+        40 => Roboport { r: RoboportProto },
+        /// Never placed; an item that `places` one is that robot.
+        41 => Robot { r: RobotProto },
     }
 }
 
@@ -495,6 +548,8 @@ pub struct Prototypes {
     pub resources: Table<ResourceProto>,
     pub techs: Table<TechProto>,
     pub tuning: Tuning,
+    /// Robots: trash slots of requester and buffer chests, by prototype.
+    pub trash_slots: BTreeMap<EntityProtoId, u16>,
     /// `(item, recipe)` for single-ingredient recipes, sorted. Derived.
     by_input: Vec<(ItemId, RecipeId)>,
     /// Derived.
@@ -512,6 +567,7 @@ impl Snap for Prototypes {
         self.resources.put(w);
         self.techs.put(w);
         self.tuning.put(w);
+        self.trash_slots.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut p = Prototypes {
@@ -524,6 +580,7 @@ impl Snap for Prototypes {
             resources: Snap::get(r)?,
             techs: Snap::get(r)?,
             tuning: Snap::get(r)?,
+            trash_slots: Snap::get(r)?,
             by_input: Vec::new(),
             max_supply: 0,
         };
@@ -540,6 +597,7 @@ impl Snap for Prototypes {
         self.resources.feed(h);
         self.techs.feed(h);
         self.tuning.feed(h);
+        self.trash_slots.feed(h);
     }
 }
 

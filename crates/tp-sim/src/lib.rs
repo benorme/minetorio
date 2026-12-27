@@ -65,3 +65,11 @@ pub use proto::{Prototypes, ResourceId, TechId};
 pub use surface::Day;
 pub use timing::{Stage, StageTimes};
 pub use world::World;
+
+// --- robots ---
+pub mod construct;
+pub mod robot_build;
+pub mod robot_view;
+pub mod robots;
+pub use robot_build::{RobotSetup, RobotTask};
+pub use robots::{RequestFilter, RequestRules, RequestSection};

@@ -12,6 +12,7 @@ use crate::job::{ClockId, Clocks, Job};
 use crate::lab::Labs;
 use crate::power::{Grid, PoleRow, SourceRow};
 use crate::proto::*;
+use crate::robots::{Robots, ROBOT}; // robots
 use crate::snap::Snap;
 use crate::stats::Stats;
 use crate::surface::{Surface, TileRect};
@@ -22,7 +23,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 2;
+pub const SNAPSHOT_VERSION: u32 = 3;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -33,7 +34,12 @@ state_struct! {
 }
 state_struct! {
     #[derive(Clone, Copy, Debug)]
-    pub struct ChestRow { pub id: EntityId, pub inv: InvId }
+    pub struct ChestRow {
+        pub id: EntityId,
+        pub inv: InvId,
+        /// Robots: index of its network side, `u32::MAX` for plain storage.
+        pub(crate) logi: u32,
+    }
 }
 pub struct World {
     pub(crate) protos: Arc<Prototypes>,
@@ -63,6 +69,8 @@ pub struct World {
     pub(crate) poles: Vec<PoleRow>,
     pub(crate) sources: Vec<SourceRow>,
     pub(crate) forces: Vec<Force>,
+    // --- robots ---
+    pub(crate) robots: Robots,
     /// Saved but not hashed: peers may hold different future input.
     actions: BTreeMap<(Tick, (PlayerId, u32)), ActionKind>,
     /// Saved but not hashed: drained at the host's pace.
@@ -84,7 +92,9 @@ pub struct World {
 macro_rules! world_state {
     ($m:ident) => {
         $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, chests, crafters,
-            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces)
+            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces,
+            // --- robots ---
+            robots)
     };
 }
 
@@ -100,6 +110,7 @@ impl World {
         let mut inv = Inventories::default();
         inv.set_stack_sizes(protos.items.iter().map(|(_, p)| p.stack_size).collect());
         World {
+            robots: Robots::new(&protos), // robots
             protos,
             now: 0,
             seed,
@@ -240,6 +251,8 @@ impl World {
             if self.ents.token(e.entity) == e.token {
                 self.on_timer(class, i);
             }
+        } else if e.entity == ROBOT {
+            self.robot_timer(e.token);
         }
     }
 
@@ -285,6 +298,7 @@ impl World {
                 self.lab_restart_timer(i);
             }
             Some((Class::Inserter, i)) => self.inserter_shift(i, clock, delta),
+            Some((Class::Roboport, i)) => self.roboport_shift(i, clock, delta), // robots
             _ => {}
         }
     }
@@ -295,6 +309,7 @@ impl World {
             (Class::Drill, i) => self.drills.hot[i].job.clock,
             (Class::Lab, i) => self.labs.hot[i].job.clock,
             (Class::Inserter, i) => self.inserters.hot[i].job.clock,
+            (Class::Roboport, i) => self.robots.ports[i].clock, // robots
             _ => return None,
         })
     }
@@ -324,7 +339,6 @@ impl World {
     fn stage_fluids(&mut self) {}
     fn stage_circuits(&mut self) {}
     fn stage_trains(&mut self) {}
-    fn stage_robots(&mut self) {}
 
     // --- class dispatch ---------------------------------------------------------
 
@@ -335,6 +349,7 @@ impl World {
             Class::Drill => self.drill_timer(i),
             Class::Lab => self.lab_timer(i),
             Class::Loader => self.ents.enqueue(self.loaders[i].id),
+            Class::Roboport => {} // robots
             Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
         }
     }
@@ -346,7 +361,10 @@ impl World {
             Class::Drill => self.drill_wake(i),
             Class::Lab => self.lab_wake(i),
             Class::Loader => self.loader_wake(i),
-            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
+            // --- robots ---
+            Class::Chest => self.chest_wake(i),
+            Class::Roboport => {}
+            Class::Inert | Class::Belt | Class::Pole | Class::Source => {}
         }
     }
 
@@ -354,11 +372,13 @@ impl World {
         let protos = self.protos.clone();
         let data = &protos.entities[info.proto.idx()].data;
         match (class, data) {
-            (Class::Chest, EntityData::Chest { slots, .. }) => {
+            (Class::Chest, EntityData::Chest { slots, logistic }) => {
                 let id = self.ents.add(info, class, self.chests.len() as u32);
                 let power = protos.qualities[info.quality.idx()].power;
                 let n = (*slots as i64 * power as i64 / BP as i64).clamp(0, u16::MAX as i64);
-                self.chests.push(ChestRow { id, inv: self.inv.alloc(n as u16, false) });
+                let inv = self.inv.alloc(n as u16, false);
+                let logi = self.logi_chest_insert(id, &info, *logistic, inv); // robots
+                self.chests.push(ChestRow { id, inv, logi });
                 id
             }
             (Class::Crafter, EntityData::Crafter { c }) => {
@@ -389,6 +409,12 @@ impl World {
             (Class::Lab, _) => {
                 let id = self.ents.add(info, class, self.labs.hot.len() as u32);
                 self.lab_insert(id, &info, data);
+                id
+            }
+            // --- robots ---
+            (Class::Roboport, EntityData::Roboport { r }) => {
+                let id = self.ents.add(info, class, self.robots.ports.len() as u32);
+                self.roboport_insert(id, &info, r);
                 id
             }
             // Its row is made by `connect_pole`, once the tiles are covered.
@@ -423,7 +449,9 @@ impl World {
             Class::Inserter => self.inserter_remove(i, player),
             Class::Drill => self.drill_remove(i, player),
             Class::Lab => self.lab_remove(i, player),
+            Class::Roboport => self.roboport_remove(i, player), // robots
             Class::Chest => {
+                self.logi_chest_remove(i, player); // robots
                 let inv = self.chests[i].inv;
                 self.give_all(inv, player);
                 self.inv.release(&mut self.ents, inv);
@@ -436,6 +464,9 @@ impl World {
     pub(crate) fn inventory_of(&self, id: EntityId, r: InvRole) -> Option<InvId> {
         let inv = match self.ents.locate(id)? {
             (Class::Chest, i) if r == role::MAIN => self.chests[i].inv,
+            // --- robots ---
+            (Class::Chest, _) if r == role::TRASH => self.robots.chests[self.logi_chest(id)?].trash,
+            (Class::Roboport, i) if r == role::MAIN => self.robots.ports[i].material,
             (Class::Chest, _) => return None,
             (Class::Crafter, i) => {
                 let h = &self.crafters.hot[i];
@@ -530,6 +561,21 @@ impl World {
                 }
                 self.changed(entity);
             }
+            // --- robots ---
+            ActionKind::PutStack { entity, role: role::ROBOTS, stack, .. } => {
+                let n = self.put_robots(entity, stack, u64::MAX)?;
+                self.give(player, ItemStack { count: stack.count - n, ..stack });
+            }
+            ActionKind::TakeStack { entity, role: role::ROBOTS, item, count, .. } => {
+                let st = self.take_robots(entity, item, count)?;
+                self.give(player, st);
+            }
+            kind @ (ActionKind::SetRequests { .. }
+            | ActionKind::SetRequestRules { .. }
+            | ActionKind::SetStorageFilter { .. }
+            | ActionKind::PlaceGhost { .. }
+            | ActionKind::CancelGhost { .. }
+            | ActionKind::MarkDeconstruct { .. }) => self.apply_robots(kind)?,
             ActionKind::PutStack { entity, role, slot, stack } => {
                 let n = self.put_stack(entity, role, slot, stack)?;
                 self.give(player, ItemStack { count: stack.count - n, ..stack });
@@ -550,6 +596,9 @@ impl World {
                     self.inserter_set_filter(i, slot, item, None)?;
                     self.changed(entity);
                     return Ok(());
+                }
+                if self.logi_chest(entity).is_some() {
+                    return Err(Reject::NotSupported); // robots: see SetStorageFilter
                 }
                 let inv = self.chest_setting(entity, role)?;
                 self.inv.set_filter(&mut self.ents, inv, slot, item);
@@ -661,7 +710,8 @@ impl World {
         Ok(())
     }
 
-    fn build(&mut self, info: EntityInfo) -> Result<(), Reject> {
+    /// Whether such an entity can exist at all, wherever it stands.
+    pub(crate) fn vet(&self, info: &EntityInfo) -> Result<(), Reject> {
         self.surfaces.get(info.surface.idx()).ok_or(Reject::NoSuchSurface)?;
         let p = self.protos.entities.get(info.proto.idx()).ok_or(Reject::BadPrototype)?;
         self.protos.qualities.get(info.quality.idx()).ok_or(Reject::BadPrototype)?;
@@ -673,10 +723,22 @@ impl World {
         if square && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
+        // --- robots ---
+        if matches!(p.data, EntityData::Robot { .. }) {
+            return Err(Reject::NotSupported);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn build(&mut self, info: EntityInfo) -> Result<(), Reject> {
+        self.vet(&info)?;
+        let protos = self.protos.clone();
+        let p = &protos.entities[info.proto.idx()];
         self.placeable(&info, EntityId::NONE)?;
         let id = self.place(info, Class::of(&p.data), p.solid, true);
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
+        self.site_built(&info); // robots
         Ok(())
     }
 
@@ -696,6 +758,7 @@ impl World {
             Class::Pole => self.connect_pole(id, auto_wire),
             Class::Belt | Class::Loader => self.connect_belt(id, &info),
             Class::Inert | Class::Chest => {}
+            Class::Roboport => self.connect_member(id), // robots
             Class::Crafter | Class::Inserter | Class::Drill | Class::Lab | Class::Source => self.connect_member(id),
         }
         self.watch(id);
@@ -706,7 +769,7 @@ impl World {
         id
     }
 
-    fn mine(&mut self, id: EntityId, player: PlayerId) -> Result<(), Reject> {
+    pub(crate) fn mine(&mut self, id: EntityId, player: PlayerId) -> Result<(), Reject> {
         let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         let info = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         let rect = self.rect(&info);
@@ -738,6 +801,7 @@ impl World {
         }
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityRemoved { entity: id, surface, pos, proto, dir, quality });
+        self.site_cleared(id, &info); // robots
         Ok(())
     }
 
@@ -809,6 +873,7 @@ impl World {
             Some((Class::Crafter, i)) if r == role::MODULES => self.crafter_refresh(i),
             Some((Class::Drill, i)) if r == role::MODULES => self.drill_refresh(i),
             Some((Class::Lab, i)) if r == role::MODULES => self.lab_refresh(i),
+            Some((Class::Chest, _)) if r == role::TRASH => self.ents.enqueue(id), // robots
             _ => {}
         }
     }

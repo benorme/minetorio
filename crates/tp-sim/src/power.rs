@@ -188,6 +188,7 @@ impl World {
         match data {
             Crafter { c } => c.source.kind == source::ELECTRIC,
             Inserter { source, .. } | Drill { source, .. } | Lab { source, .. } => source.kind == source::ELECTRIC,
+            Roboport { r } => r.source.kind == source::ELECTRIC, // robots
             _ => false,
         }
     }
@@ -250,6 +251,7 @@ impl World {
             Some((Class::Inserter, i)) => self.inserter_draw(i),
             Some((Class::Drill, i)) => self.drill_draw(i),
             Some((Class::Lab, i)) => self.lab_draw(i),
+            Some((Class::Roboport, i)) => self.roboport_draw(i), // robots
             _ => 0,
         }
     }
