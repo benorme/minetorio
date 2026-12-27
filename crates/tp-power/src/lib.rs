@@ -12,9 +12,15 @@
 //! energy here is therefore an integer number of microjoules: inputs in joules
 //! are rounded once, at the API boundary, and every total is exact and
 //! independent of event order. Loading a snapshot rebuilds the totals from the
-//! members and gets the same bits. The only float in the state is the
-//! satisfaction ratio, one division of two integers. A single rate is capped at
-//! [`MAX_RATE_UJ`], so a network total overflows `u64` only above about 1 PW.
+//! members and gets the same bits. No float is stored anywhere. A single rate
+//! is capped at [`MAX_RATE_UJ`], so a network total overflows `u64` only above
+//! about 1 PW.
+//!
+//! **Clocks.** Satisfaction is an integer in units of `1 / CLOCK_ONE`. Each
+//! network has one clock per [`Class`] that advances by that class's
+//! satisfaction every tick, so nothing needs to be told when it changes. A
+//! consumer reads [`Power::member_clock`]. When a topology change moves it to a
+//! different clock, the jump is queued for [`Power::drain_rehomed`].
 //!
 //! **Membership.** A member is attached to every pole whose supply area covers
 //! it. Its networks are the distinct networks of those poles, in attach order,
@@ -23,7 +29,13 @@
 //! **Members in several networks.** With `k` networks every quantity (draw,
 //! generator output, solar peak, accumulator capacity, limits and charge) is
 //! divided equally: network `i` gets `q / k`, plus one microjoule if
-//! `i < q % k`. A consumer's satisfaction is the mean over its networks.
+//! `i < q % k`. A consumer's clock is the mean of its networks' clocks.
+//!
+//! **Re-homing.** One call re-homes each affected member at most once, in
+//! member id order: all of them leave their old networks, then all join the
+//! new ones. An accumulator leaves with the average charge of its pools; if it
+//! is in as many networks as before, part `i` stays part `i`, otherwise the
+//! total is divided again.
 #![forbid(unsafe_code)]
 
 mod snap;
@@ -33,8 +45,6 @@ mod topology;
 use std::collections::BTreeMap;
 use tp_base::{dense_id, f2i, SurfaceId};
 
-pub use tick::TickReport;
-
 dense_id!(/// A pole: a node of the wire graph.
     PoleId, u32);
 dense_id!(/// An electric network. Freed ids are reused, last freed first.
@@ -42,6 +52,8 @@ dense_id!(/// An electric network. Freed ids are reused, last freed first.
 dense_id!(/// A consumer, generator, solar panel or accumulator.
     MemberId, u32);
 
+/// Clock units per tick at full satisfaction (Q20).
+pub const CLOCK_ONE: u64 = 1 << 20;
 /// Microjoules per joule.
 pub const UJ: f64 = 1_000_000.0;
 /// Largest rate one member can have, in microjoules per tick (about 1 GW).
@@ -177,7 +189,10 @@ struct Net {
     surface: u16,
     demand: [u64; 3],
     solar_peak: u64,
-    sat: [f64; 3],
+    /// Satisfaction per class in the last tick, `0..=CLOCK_ONE`.
+    sat: [u64; 3],
+    /// Clock per class, up to `Power::counted`.
+    clock: [u64; 3],
     gens: Vec<GenTier>,
     accs: Vec<AccGroup>,
     flow: Flow,
@@ -190,7 +205,8 @@ impl Net {
             surface,
             demand: [0; 3],
             solar_peak: 0,
-            sat: [1.0; 3],
+            sat: [CLOCK_ONE; 3],
+            clock: [0; 3],
             gens: Vec::new(),
             accs: Vec::new(),
             flow: Flow::default(),
@@ -248,7 +264,8 @@ pub struct Power {
     /// Whether each network can be skipped: `ACTIVE`, `RESTING`, or the surface
     /// whose sun must not change for it to rest. Derived; not in snapshots.
     rest: Vec<u32>,
-    /// Up to which tick `stats` includes the network's (constant) flow.
+    /// Up to which tick `stats` and `Net::clock` include the network's flow
+    /// and satisfaction, which are constant from there to `now`.
     counted: Vec<u64>,
     /// Ticks run by this instance. Only differences to `counted` matter.
     now: u64,
@@ -256,11 +273,11 @@ pub struct Power {
     suns: Vec<u64>,
     free_nets: Vec<u32>,
     acc_specs: Vec<AccSpec>,
-    /// Consumers re-homed since the last tick, reported by the next one.
-    pending: Vec<MemberId>,
-    // Scratch and report buffers; not state.
-    changed: Vec<NetId>,
-    rehomed: Vec<MemberId>,
+    /// Clocks of detached consumers, where not zero.
+    frozen: BTreeMap<u32, u64>,
+    /// Clock jumps not yet drained.
+    rehomed: Vec<(MemberId, i64)>,
+    /// Scratch for `split`; all `NIL` between calls.
     mark: Vec<u32>,
 }
 
@@ -349,6 +366,11 @@ impl Power {
         }
         let mem = &mut self.members[m.idx()];
         let charge = if mem.kind == Kind::Accumulator { mem.amount } else { 0 };
+        if mem.kind == Kind::Consumer {
+            self.frozen.remove(&m.0);
+            // The id may be reused before the queue is drained.
+            self.rehomed.retain(|r| r.0 != m);
+        }
         *mem = Member { amount: 0, net: NIL, slot: 0, head: NIL, aux: 0, kind: Kind::Free };
         self.free_members.push(m.0);
         charge
@@ -368,7 +390,7 @@ impl Power {
         }
         self.push_link(m.0, tail, pole.0);
         self.poles[pole.idx()].members.push(m.0);
-        self.refresh(m.0);
+        self.rehome(vec![m.0]);
         true
     }
 
@@ -377,7 +399,7 @@ impl Power {
     pub fn detach(&mut self, m: MemberId, pole: PoleId) -> bool {
         let found = self.unlink(m.0, pole.0);
         if found {
-            self.refresh(m.0);
+            self.rehome(vec![m.0]);
         }
         found
     }
@@ -469,8 +491,8 @@ impl Power {
     // --- moving members between networks ----------------------------------
 
     /// Distinct networks of the member's poles, in attach order.
-    fn resolve_nets(&self, m: u32) -> Vec<u32> {
-        let mut out = Vec::new();
+    fn resolve_nets(&self, m: u32, out: &mut Vec<u32>) {
+        out.clear();
         let mut l = self.members[m as usize].head;
         while l != NIL {
             let link = self.links[l as usize];
@@ -480,39 +502,65 @@ impl Power {
             }
             l = link.next;
         }
-        out
     }
 
-    /// Re-homes a member after its poles, or their networks, changed.
-    fn refresh(&mut self, m: u32) {
-        let want = self.resolve_nets(m);
-        let mem = self.members[m as usize];
-        let same = match mem.net {
-            NIL => want.is_empty(),
-            MULTI => self.multi[&m].iter().map(|e| e.0).eq(want.iter().copied()),
-            n => want == [n],
-        };
-        if same {
-            return;
+    /// Moves the listed members to the networks their poles are now in.
+    fn rehome(&mut self, mut list: Vec<u32>) {
+        list.sort_unstable();
+        list.dedup();
+        let mut nets = Vec::new();
+        let mut moved = Vec::new();
+        for m in list {
+            self.resolve_nets(m, &mut nets);
+            let same = match self.members[m as usize].net {
+                NIL => nets.is_empty(),
+                MULTI => self.multi[&m].iter().map(|e| e.0).eq(nets.iter().copied()),
+                n => nets == [n],
+            };
+            if !same {
+                let clock = self.member_clock(MemberId(m));
+                moved.push((m, clock, self.leave(m)));
+            }
         }
-        let before = self.member_satisfaction(MemberId(m));
-        self.leave(m);
-        self.join(m, &want);
-        if mem.kind == Kind::Consumer
-            && self.member_satisfaction(MemberId(m)).to_bits() != before.to_bits()
-        {
-            self.pending.push(MemberId(m));
+        for (m, old, parts) in moved {
+            self.resolve_nets(m, &mut nets);
+            self.join(m, &nets, &parts);
+            if self.members[m as usize].kind != Kind::Consumer {
+                continue;
+            }
+            self.frozen.remove(&m);
+            if nets.is_empty() {
+                if old != 0 {
+                    self.frozen.insert(m, old);
+                }
+                continue;
+            }
+            let delta = self.member_clock(MemberId(m)).wrapping_sub(old) as i64;
+            if delta != 0 {
+                self.rehomed.push((MemberId(m), delta));
+            }
         }
     }
 
-    /// Takes the member out of all its networks; an accumulator takes the
-    /// average charge of its pool along.
-    fn leave(&mut self, m: u32) {
+    /// Takes the clock jumps queued by topology calls: `(consumer, new clock -
+    /// old clock)`, to be added to the start and end of its jobs.
+    ///
+    /// Drain after each topology call, before comparing or starting any job on
+    /// a member's clock. (A jump stays correct across ticks, but a job started
+    /// after the move is already on the new clock and must not be shifted.) A
+    /// consumer appears once per call that moved it; jumps add up.
+    pub fn drain_rehomed(&mut self) -> std::vec::Drain<'_, (MemberId, i64)> {
+        self.rehomed.drain(..)
+    }
+
+    /// Takes the member out of all its networks. Returns, for an accumulator,
+    /// the charge it took from each.
+    fn leave(&mut self, m: u32) -> Vec<u64> {
         let mem = self.members[m as usize];
         let single = [(mem.net, mem.slot)];
         let many;
         let ents: &[(u32, u32)] = match mem.net {
-            NIL => return,
+            NIL => return Vec::new(),
             MULTI => {
                 many = self.multi.remove(&m).expect("multi entry");
                 &many
@@ -520,7 +568,7 @@ impl Power {
             _ => &single,
         };
         let k = ents.len();
-        let mut charge = 0;
+        let mut parts = Vec::new();
         for (i, &(n, slot)) in ents.iter().enumerate() {
             let net = &mut self.nets[n as usize];
             self.rest[n as usize] = ACTIVE;
@@ -532,7 +580,7 @@ impl Power {
                     let part = g.charge / g.count as u128;
                     g.charge -= part;
                     g.count -= 1;
-                    charge += part as u64;
+                    parts.push(part as u64);
                     if g.count == 0 {
                         net.accs.remove(at);
                     }
@@ -556,8 +604,9 @@ impl Power {
         let mem = &mut self.members[m as usize];
         mem.net = NIL;
         if mem.kind == Kind::Accumulator {
-            mem.amount = charge;
+            mem.amount = parts.iter().sum();
         }
+        parts
     }
 
     fn set_slot(&mut self, m: u32, n: u32, slot: u32) {
@@ -570,8 +619,8 @@ impl Power {
         }
     }
 
-    /// Puts a detached member into `nets`.
-    fn join(&mut self, m: u32, nets: &[u32]) {
+    /// Puts a detached member into `nets`. `parts` is what `leave` returned.
+    fn join(&mut self, m: u32, nets: &[u32], parts: &[u64]) {
         let k = nets.len();
         if k == 0 {
             return;
@@ -579,7 +628,7 @@ impl Power {
         let mem = self.members[m as usize];
         let mut ents = Vec::new();
         for (i, &n) in nets.iter().enumerate() {
-            let part = share(mem.amount, k, i);
+            let part = if parts.len() == k { parts[i] } else { share(mem.amount, k, i) };
             self.add_to_totals(n, &mem, k, i, part as u128);
             let list = self.lists[n as usize].of(mem.kind);
             list.push(MemberId(m));
@@ -640,39 +689,65 @@ impl Power {
 
     /// Networks a member draws from or feeds.
     pub fn networks_of(&self, m: MemberId) -> Vec<NetId> {
-        self.resolve_nets(m.0).into_iter().map(NetId).collect()
+        let mut nets = Vec::new();
+        self.resolve_nets(m.0, &mut nets);
+        nets.into_iter().map(NetId).collect()
     }
 
-    /// Satisfaction of normal ([`Class::Primary`]) consumers.
+    /// Satisfaction of a class in the last tick, `0..=CLOCK_ONE`.
     #[inline]
-    pub fn satisfaction(&self, net: NetId) -> f64 {
-        self.nets[net.idx()].sat[0]
-    }
-
-    #[inline]
-    pub fn class_satisfaction(&self, net: NetId, class: Class) -> f64 {
+    pub fn satisfaction(&self, net: NetId, class: Class) -> u64 {
         self.nets[net.idx()].sat[class as usize]
     }
 
-    /// What a consumer should run at: its class's satisfaction, averaged over
-    /// its networks, or 0 when attached to none.
-    pub fn member_satisfaction(&self, m: MemberId) -> f64 {
+    /// Whether primary or secondary demand went short in the last tick. (A
+    /// short tertiary class only means there was no surplus.)
+    #[inline]
+    pub fn in_brownout(&self, net: NetId) -> bool {
+        let sat = &self.nets[net.idx()].sat;
+        sat[0].min(sat[1]) < CLOCK_ONE
+    }
+
+    /// The class's clock: the sum of its satisfaction over all ticks so far.
+    /// On a split the new network continues from the old one's clocks; after a
+    /// merge the surviving id keeps its own.
+    #[inline]
+    pub fn clock(&self, net: NetId, class: Class) -> u64 {
+        let (n, c) = (&self.nets[net.idx()], class as usize);
+        n.clock[c] + n.sat[c] * (self.now - self.counted[net.idx()])
+    }
+
+    /// The clock a consumer's jobs run on: `floor(sum / k)` over its class's
+    /// clocks in its `k` networks. While its networks stay the same this never
+    /// decreases and gains at most `CLOCK_ONE` per tick.
+    ///
+    /// With no network the clock is frozen at its value on detachment (0 if
+    /// never attached), so detaching queues no jump; attaching again queues
+    /// the jump from the frozen value. Always 0 for other members.
+    pub fn member_clock(&self, m: MemberId) -> u64 {
+        self.member_mean(m, Power::clock)
+            .unwrap_or_else(|| self.frozen.get(&m.0).copied().unwrap_or(0))
+    }
+
+    /// Mean satisfaction over a consumer's networks, for display. 0 if none.
+    pub fn member_satisfaction(&self, m: MemberId) -> u64 {
+        self.member_mean(m, Power::satisfaction).unwrap_or(0)
+    }
+
+    fn member_mean(&self, m: MemberId, of: fn(&Power, NetId, Class) -> u64) -> Option<u64> {
         let mem = &self.members[m.idx()];
         if mem.kind != Kind::Consumer {
-            return 0.0;
+            return None;
         }
-        let c = mem.aux as usize;
+        let class = [Class::Primary, Class::Secondary, Class::Tertiary][mem.aux as usize];
         match mem.net {
-            NIL => 0.0,
+            NIL => None,
             MULTI => {
                 let ents = &self.multi[&m.0];
-                let mut sum = 0.0;
-                for e in ents {
-                    sum += self.nets[e.0 as usize].sat[c];
-                }
-                sum / ents.len() as f64
+                let sum: u128 = ents.iter().map(|e| of(self, NetId(e.0), class) as u128).sum();
+                Some((sum / ents.len() as u128) as u64)
             }
-            n => self.nets[n as usize].sat[c],
+            n => Some(of(self, NetId(n), class)),
         }
     }
 
@@ -698,8 +773,7 @@ impl Power {
         })
     }
 
-    /// Consumers of a network: the list to rebase when its satisfaction
-    /// changes. The order is part of the state.
+    /// Consumers of a network. The order is part of the state.
     pub fn consumers(&self, net: NetId) -> &[MemberId] {
         &self.lists[net.idx()].consumers
     }

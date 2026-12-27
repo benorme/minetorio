@@ -54,7 +54,9 @@ impl Sink for Hasher64 {
     }
 }
 
-const VERSION: u8 = 1;
+const CLASSES: [Class; 3] = [Class::Primary, Class::Secondary, Class::Tertiary];
+
+const VERSION: u8 = 2;
 
 impl Power {
     fn emit<S: Sink>(&self, s: &mut S) {
@@ -85,7 +87,10 @@ impl Power {
             s.list(&l.poles);
             s.ids(&l.consumers);
             s.ids(&l.suppliers);
-            n.sat.iter().for_each(|&v| s.n64(v.to_bits()));
+            n.sat.iter().for_each(|&v| s.n64(v));
+            for c in CLASSES {
+                s.n64(self.clock(NetId(i as u32), c));
+            }
             let f = &n.flow;
             f.demand.iter().for_each(|&v| s.n64(v));
             f.delivered.iter().for_each(|&v| s.n64(v));
@@ -105,7 +110,7 @@ impl Power {
         s.list(&self.free_nets);
 
         s.n32(self.members.len() as u32);
-        for m in &self.members {
+        for (i, m) in self.members.iter().enumerate() {
             s.n8(m.kind as u8);
             if m.kind == Kind::Free {
                 continue;
@@ -118,9 +123,16 @@ impl Power {
                 l = self.links[l as usize].next;
             }
             s.n32(NIL);
+            if m.kind == Kind::Consumer && m.net == NIL {
+                s.n64(self.frozen.get(&(i as u32)).copied().unwrap_or(0));
+            }
         }
         s.list(&self.free_members);
-        s.ids(&self.pending);
+        s.n32(self.rehomed.len() as u32);
+        for &(m, delta) in &self.rehomed {
+            s.n32(m.0);
+            s.n64(delta as u64);
+        }
     }
 }
 
@@ -221,8 +233,10 @@ impl Snapshot for Power {
                 l.poles = list(r)?;
                 l.consumers = ids(r)?;
                 l.suppliers = ids(r)?;
-                n.sat = arr(|| r.f64())?;
-                check(n.sat.iter().all(|s| (0.0..=1.0).contains(s)), "satisfaction")?;
+                n.sat = arr(|| r.u64())?;
+                check(n.sat.iter().all(|&s| s <= CLOCK_ONE), "satisfaction")?;
+                n.clock = arr(|| r.u64())?;
+                check(n.clock.iter().all(|&c| c < 1 << 63), "clock")?;
                 n.flow.demand = arr(|| r.u64())?;
                 n.flow.delivered = arr(|| r.u64())?;
                 let f = &mut n.flow;
@@ -260,6 +274,7 @@ impl Snapshot for Power {
         check_free(&pw.free_nets, pw.nets.iter().map(|n| n.alive))?;
 
         let mut n_links = 0;
+        let mut nets = Vec::new();
         for m in 0..r.u32()? {
             let kind = match r.u8()? {
                 0 => Kind::Free,
@@ -297,13 +312,20 @@ impl Snapshot for Power {
                 tail = pw.push_link(m, tail, p);
                 n_links += 1;
             }
-            let nets = pw.resolve_nets(m);
+            pw.resolve_nets(m, &mut nets);
             match nets.len() {
                 0 => {}
                 1 => pw.members[m as usize].net = nets[0],
                 _ => {
                     pw.members[m as usize].net = MULTI;
                     pw.multi.insert(m, nets.iter().map(|&n| (n, NIL)).collect());
+                }
+            }
+            if kind == Kind::Consumer && nets.is_empty() {
+                let clock = r.u64()?;
+                check(clock < 1 << 63, "clock")?;
+                if clock != 0 {
+                    pw.frozen.insert(m, clock);
                 }
             }
             let k = nets.len();
@@ -363,8 +385,12 @@ impl Snapshot for Power {
         check(seen == expect, "network members")?;
         pw.free_members = list(r)?;
         check_free(&pw.free_members, pw.members.iter().map(|m| m.kind != Kind::Free))?;
-        pw.pending = ids(r)?;
-        check(pw.pending.iter().all(|m| m.idx() < pw.members.len()), "pending")?;
+        for _ in 0..r.u32()? {
+            let (m, delta) = (MemberId(r.u32()?), r.u64()? as i64);
+            let kind = pw.members.get(m.idx()).map(|m| m.kind);
+            check(kind == Some(Kind::Consumer), "re-homed member")?;
+            pw.rehomed.push((m, delta));
+        }
         Ok(pw)
     }
 }

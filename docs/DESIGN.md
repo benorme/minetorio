@@ -93,10 +93,14 @@ is skipped when absent.
 ## 5. Tick order
 
 ```
-1  apply actions stamped for this tick, ordered by (player, sequence)
-2  power: per network, satisfaction from current demand and supply (§10)
-3  timing wheel: fire due events in (slot order, insertion order)
-4  re-home: shift the jobs of members the power stage moved to another clock
+1  apply actions stamped for this tick, ordered by (player, sequence);
+   after each action that changes power topology, shift the jobs of every
+   member the power crate reports as moved to another clock, before anything
+   else reads a clock
+2  power: per network, satisfaction and clock advance (§10)
+3  deadlines: fire the timing wheel slot (insertion order), then pop each
+   clock's brownout queue while its head is due (§6)
+4  (reserved)
 5  belts: advance awake lanes downstream-first, hand items over (§7)
 6  drain the wake queue (FIFO): woken entities run one state-machine step
 7  later phases: fluids, circuits, trains, robots (each its own stage)
@@ -141,12 +145,23 @@ an inserter swing, a fuel burn) is `Job { clock, start, end }` with
 not at the current clock value, so overshoot carries and a machine faster than
 one cycle per tick simply completes several jobs in a loop. No float is stored.
 
-**Optimistic events.** A deadline is a clock value, not a known tick, so the
-wheel event is scheduled for the earliest tick it could be reached:
-`now + ceil((end - clock) / CLOCK_ONE)`. When it fires and the clock is short
-of `end`, it reschedules by the same rule. With full power that is exactly one
-event per job. In a brownout a job re-checks a logarithmic number of times, and
-no member list is ever walked because satisfaction changed.
+**Where a deadline waits.** A deadline is a clock value, not a known tick.
+
+- A job on a clock that is running at full speed goes on the timing wheel at
+  the tick it will finish if nothing changes: `now + ceil((end - clock) /
+  CLOCK_ONE)`. With steady power that is exactly one event per job.
+- If that event fires and the clock is short of `end`, the network browned out
+  in the meantime. The job moves to that clock's **brownout queue**, a binary
+  heap ordered by `(end, entity)`. A job started while its clock is already
+  slow goes straight there.
+- Each tick, after clocks advance, every clock with a non-empty queue pops
+  entries while `head.end <= clock`. Nothing is re-checked, a blackout costs
+  nothing (the heap just waits), and completion ticks are exact whatever the
+  satisfaction does.
+
+Heap entries carry the entity's token like wheel events, so cancelling or
+moving a job is a token bump and a fresh insert. The heap only allocates when a
+network first browns out.
 
 Only two things touch a running job: a change to that machine's own speed
 (modules, beacons: rescale the remaining `end - clock`), and being moved to a
@@ -242,8 +257,8 @@ progress line, waiters.
 Networks are connected components of poles (union-find on build, component
 re-walk on removal). Each network keeps running totals that change only on
 events: `demand` (sum of the draw of working consumers plus idle drain),
-solar count per prototype, accumulator charge and capacity per prototype,
-and a list of dispatchable generators.
+solar peak output, generator capacity per priority, and accumulator charge and
+capacity pooled per spec.
 
 All energy is integer micro-joules, rounded once on input, so totals are exact
 and independent of update order.
@@ -257,8 +272,14 @@ this pass, whatever the satisfaction does.
 
 A member covered by poles of several networks draws an equal share from each,
 and its clock is the mean of those networks' clocks. When a merge, split or
-pole removal moves a member to a different clock, the tick report lists the
-member with the clock difference so its jobs can be shifted.
+pole removal moves a member to a different clock, `drain_rehomed()` yields
+`(member, delta)` so its jobs can be shifted (§5 step 1). A split keeps the old
+clocks on both pieces; a merge re-homes the lighter side. A member with no
+network has a frozen clock.
+
+Solar and generator capacity are plain per-network sums kept up to date by
+`add/remove/set_generator_max`; the caller reads back what each priority
+actually produced to burn fuel.
 
 ## 11. Actions, events, snapshots
 

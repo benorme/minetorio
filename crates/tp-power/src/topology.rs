@@ -5,7 +5,7 @@
 //! side. That is amortised O(log n) per element over any sequence of merges,
 //! and leaves the hot path (`set_draw`) without a find step.
 
-use super::{Net, NetId, NetLists, Pole, PoleId, Power, Stats, ACTIVE, NIL, RESTING};
+use super::{Class, Net, NetId, NetLists, Pole, PoleId, Power, Stats, ACTIVE, NIL, RESTING};
 use tp_base::SurfaceId;
 
 /// One breadth-first search of a split check: `seen[..head]` is expanded.
@@ -68,19 +68,21 @@ impl Power {
         true
     }
 
-    /// Removes a wire, splitting the network if that disconnects it.
+    /// Removes a wire, splitting the network if that disconnects it. False if
+    /// there was none.
     pub fn disconnect(&mut self, a: PoleId, b: PoleId) -> bool {
         let Ok(at) = self.poles[a.idx()].wires.binary_search(&b.0) else {
             return false;
         };
         self.poles[a.idx()].wires.remove(at);
         self.drop_wire(b.0, a.0);
-        self.split(&[a.0, b.0]);
+        let moved = self.split(&[a.0, b.0]);
+        self.rehome(moved);
         true
     }
 
     /// Removes a pole with its wires and attachments. Members it alone covered
-    /// become detached and are reported by the next tick.
+    /// become detached and their clocks freeze.
     pub fn remove_pole(&mut self, p: PoleId) {
         debug_assert!(self.poles[p.idx()].alive);
         let Pole { net, slot, wires, members, .. } = std::mem::take(&mut self.poles[p.idx()]);
@@ -93,10 +95,9 @@ impl Power {
             self.unlink(m, p.0);
         }
         self.drop_from_net(net, slot);
-        self.split(&wires);
-        for &m in &members {
-            self.refresh(m);
-        }
+        let mut moved = self.split(&wires);
+        moved.extend(members);
+        self.rehome(moved);
         if self.lists[net as usize].poles.is_empty() {
             self.free_net(net);
         }
@@ -158,13 +159,9 @@ impl Power {
         for p in std::mem::take(&mut self.lists[gone as usize].poles) {
             self.put_in_net(p, keep);
         }
-        // No pole is left in `gone`, so refreshing its last member removes it.
-        while let Some(m) = self.lists[gone as usize].consumers.last() {
-            self.refresh(m.0);
-        }
-        while let Some(m) = self.lists[gone as usize].suppliers.last() {
-            self.refresh(m.0);
-        }
+        let l = &self.lists[gone as usize];
+        let moved = l.consumers.iter().chain(&l.suppliers).map(|m| m.0).collect();
+        self.rehome(moved);
         let s = self.stats(NetId(gone));
         let k = &mut self.stats[keep as usize];
         for (total, v) in k.delivered.iter_mut().zip(s.delivered) {
@@ -184,10 +181,11 @@ impl Power {
     /// the cost follows the smaller pieces (or the detour round the gap), not
     /// the network. The unfinished piece keeps the network id; if all finished
     /// in the same round, the piece with most poles does, then lowest pole id.
-    /// The others get new ids in order of their lowest pole id.
-    fn split(&mut self, starts: &[u32]) {
+    /// The others get new ids in order of their lowest pole id, and continue
+    /// the old network's clocks. Returns the members to re-home.
+    fn split(&mut self, starts: &[u32]) -> Vec<u32> {
         if starts.len() < 2 {
-            return;
+            return Vec::new();
         }
         let mut s: Vec<Search> = Vec::with_capacity(starts.len());
         for (i, &p) in starts.iter().enumerate() {
@@ -230,7 +228,7 @@ impl Power {
             }
         }
         if roots == 1 {
-            return;
+            return Vec::new();
         }
 
         let mut pieces: Vec<(usize, Vec<u32>)> = Vec::new();
@@ -256,20 +254,23 @@ impl Power {
         pieces.remove(keep);
 
         let old = self.poles[starts[0] as usize].net;
+        let classes = [Class::Primary, Class::Secondary, Class::Tertiary];
+        let clock = classes.map(|c| self.clock(NetId(old), c));
+        let sat = self.nets[old as usize].sat;
+        let mut moved = Vec::new();
         for (_, piece) in pieces {
             let new = self.new_net(self.nets[old as usize].surface);
-            // Inherit, so the next tick reports a change only if there is one.
-            self.nets[new as usize].sat = self.nets[old as usize].sat;
+            self.nets[new as usize].sat = sat;
+            self.nets[new as usize].clock = clock;
             for &p in &piece {
                 self.drop_from_net(old, self.poles[p as usize].slot);
                 self.put_in_net(p, new);
             }
             for &p in &piece {
-                for i in 0..self.poles[p as usize].members.len() {
-                    self.refresh(self.poles[p as usize].members[i]);
-                }
+                moved.extend_from_slice(&self.poles[p as usize].members);
             }
         }
+        moved
     }
 
     /// Poles of a network. The order is part of the state.

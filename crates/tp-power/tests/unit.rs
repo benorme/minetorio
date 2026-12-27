@@ -3,6 +3,8 @@ use tp_power::*;
 
 const S: SurfaceId = SurfaceId(0);
 const J: u64 = 1_000_000;
+const ONE: u64 = CLOCK_ONE;
+const P: Class = Class::Primary;
 
 fn poles<const N: usize>(p: &mut Power) -> [PoleId; N] {
     std::array::from_fn(|_| p.add_pole(S))
@@ -38,29 +40,52 @@ fn hash(p: &Power) -> u64 {
 fn zero_demand_is_satisfied() {
     let mut p = Power::new();
     let [a] = poles(&mut p);
-    consumer(&mut p, a, Class::Primary, 0.0);
+    consumer(&mut p, a, P, 0.0);
     p.tick(&[]);
-    let r = p.tick(&[]);
-    assert!(r.networks.is_empty() && r.members.is_empty());
-    assert_eq!(p.satisfaction(p.network_of(a)), 1.0);
+    p.tick(&[]);
+    let n = p.network_of(a);
+    assert_eq!((p.satisfaction(n, P), p.clock(n, P)), (ONE, 2 * ONE));
+    assert!(!p.in_brownout(n));
 }
 
 #[test]
-fn brownout_ratio_and_change_report() {
+fn brownout_ratio_and_clock() {
     let mut p = Power::new();
     let [a] = poles(&mut p);
     let n = p.network_of(a);
-    let c = consumer(&mut p, a, Class::Primary, 100.0);
+    let c = consumer(&mut p, a, P, 100.0);
     let g = generator(&mut p, a, 0, 25.0);
-    assert_eq!(p.tick(&[]).networks, &[n]);
-    assert_eq!(p.satisfaction(n), 0.25);
-    assert_eq!(p.member_satisfaction(c), 0.25);
+    p.tick(&[]);
+    assert_eq!(p.satisfaction(n, P), ONE / 4);
+    assert!(p.in_brownout(n));
     assert_eq!(p.produced(g), 25 * J);
-    assert!(p.tick(&[]).networks.is_empty());
+    p.tick(&[]);
+    assert_eq!(p.member_clock(c), ONE / 2);
+    assert_eq!(p.clock(n, Class::Secondary), 2 * ONE); // no demand there
     p.set_generator_max(g, 200.0);
-    assert_eq!(p.tick(&[]).networks, &[n]);
-    assert_eq!((p.satisfaction(n), p.produced(g)), (1.0, 100 * J));
+    p.tick(&[]);
+    assert_eq!((p.satisfaction(n, P), p.produced(g)), (ONE, 100 * J));
+    assert_eq!(p.member_clock(c), ONE / 2 + ONE);
     assert_eq!(p.stats(n).delivered[0], 150 * J as u128);
+}
+
+#[test]
+fn energy_matches_the_rounded_clock() {
+    let mut p = Power::new();
+    let [a] = poles(&mut p);
+    let n = p.network_of(a);
+    consumer(&mut p, a, P, 7000.0);
+    consumer(&mut p, a, Class::Secondary, 10.0);
+    accumulator(&mut p, a, 0.0);
+    let g = generator(&mut p, a, 0, 1000.0);
+    p.tick(&[]);
+    let (sat, f) = (p.satisfaction(n, P), *p.flow(n));
+    assert_eq!(sat, ONE / 7);
+    assert_eq!(f.delivered[0], (7000 * J * sat).div_ceil(ONE));
+    // The crumb goes to nobody: it is not generated.
+    assert_eq!((f.delivered[1], f.charged), (0, 0));
+    assert_eq!(p.produced(g), f.delivered[0]);
+    assert!(f.delivered[0] < 1000 * J);
 }
 
 #[test]
@@ -68,26 +93,27 @@ fn classes_are_served_in_order() {
     let mut p = Power::new();
     let [a] = poles(&mut p);
     let n = p.network_of(a);
-    consumer(&mut p, a, Class::Primary, 100.0);
+    consumer(&mut p, a, P, 100.0);
     consumer(&mut p, a, Class::Secondary, 100.0);
     consumer(&mut p, a, Class::Tertiary, 100.0);
     let g = generator(&mut p, a, 0, 150.0);
     p.tick(&[]);
     let sat = |p: &Power| {
-        [Class::Primary, Class::Secondary, Class::Tertiary].map(|c| p.class_satisfaction(n, c))
+        [P, Class::Secondary, Class::Tertiary].map(|c| p.satisfaction(n, c))
     };
-    assert_eq!(sat(&p), [1.0, 0.5, 0.0]);
+    assert_eq!(sat(&p), [ONE, ONE / 2, 0]);
     // Accumulators cover secondary demand but never tertiary.
     for _ in 0..10 {
         accumulator(&mut p, a, 1000.0);
     }
     p.tick(&[]);
-    assert_eq!(sat(&p), [1.0, 1.0, 0.0]);
+    assert_eq!(sat(&p), [ONE, ONE, 0]);
+    assert!(!p.in_brownout(n));
     assert_eq!(p.flow(n).discharged, 50 * J);
     // Tertiary comes before charging.
     p.set_generator_max(g, 310.0);
     p.tick(&[]);
-    assert_eq!(sat(&p), [1.0, 1.0, 1.0]);
+    assert_eq!(sat(&p), [ONE; 3]);
     assert_eq!(p.flow(n).charged, 10 * J);
 }
 
@@ -96,7 +122,7 @@ fn solar_then_generators_by_priority() {
     let mut p = Power::new();
     let [a] = poles(&mut p);
     let n = p.network_of(a);
-    let c = consumer(&mut p, a, Class::Primary, 100.0);
+    let c = consumer(&mut p, a, P, 100.0);
     for _ in 0..4 {
         let s = p.add_solar(10.0);
         p.attach(s, a);
@@ -121,7 +147,7 @@ fn accumulator_limits() {
     let mut p = Power::new();
     let [a] = poles(&mut p);
     let n = p.network_of(a);
-    let c = consumer(&mut p, a, Class::Primary, 0.0);
+    let c = consumer(&mut p, a, P, 0.0);
     let g = generator(&mut p, a, 0, 1e6);
     let acc = accumulator(&mut p, a, 985.0);
     accumulator(&mut p, a, 985.0);
@@ -135,20 +161,23 @@ fn accumulator_limits() {
     p.set_generator_max(g, 0.0);
     p.set_draw(c, 100.0);
     p.tick(&[]);
-    assert_eq!((p.flow(n).discharged, p.satisfaction(n)), (40 * J, 0.4)); // output limit
+    let part = ONE * 2 / 5;
+    let got = (100 * J * part).div_ceil(ONE);
+    assert_eq!((p.flow(n).discharged, p.satisfaction(n, P)), (got, part)); // output limit
     for _ in 0..49 {
         p.tick(&[]);
     }
-    assert_eq!((p.charge(acc), p.satisfaction(n)), (0, 0.4));
+    assert_eq!((p.charge(acc) / J, p.satisfaction(n, P)), (0, part));
     p.tick(&[]);
-    assert_eq!(p.satisfaction(n), 0.0);
+    p.tick(&[]);
+    assert_eq!(p.satisfaction(n, P), 0);
 }
 
 #[test]
 fn merge_and_split() {
     let mut p = Power::new();
     let [a, b, c, d] = poles(&mut p);
-    let m: Vec<_> = [a, b, c, d].map(|x| consumer(&mut p, x, Class::Primary, 10.0)).into();
+    let m: Vec<_> = [a, b, c, d].map(|x| consumer(&mut p, x, P, 10.0)).into();
     generator(&mut p, a, 0, 20.0);
     assert!(p.connect(a, b) && p.connect(b, c) && p.connect(c, d) && p.connect(d, a));
     assert!(!p.connect(a, b) && !p.connect(a, a));
@@ -156,7 +185,8 @@ fn merge_and_split() {
     assert_eq!(p.networks().collect::<Vec<_>>(), [n]);
     assert_eq!(p.demand(n)[0], 40 * J);
     p.tick(&[]);
-    assert_eq!(p.satisfaction(n), 0.5);
+    assert_eq!(p.satisfaction(n, P), ONE / 2);
+    p.drain_rehomed();
 
     assert!(p.disconnect(a, b)); // the ring still connects them
     assert_eq!(p.networks().count(), 1);
@@ -164,18 +194,20 @@ fn merge_and_split() {
     assert_eq!(p.network_of(a), p.network_of(d));
     assert_eq!(p.network_of(b), p.network_of(c));
     assert_ne!(p.network_of(a), p.network_of(b));
-    // The new piece inherits 0.5, so nothing changes until the tick.
-    let both: Vec<_> = p.networks().collect();
-    let r = p.tick(&[]);
-    assert!(r.members.is_empty());
-    assert_eq!(r.networks, both);
-    assert_eq!(p.satisfaction(p.network_of(a)), 1.0);
-    assert_eq!(p.satisfaction(p.network_of(b)), 0.0);
+    // Both pieces continue the same clocks: no job has to move.
+    assert_eq!(p.drain_rehomed().len(), 0);
+    p.tick(&[]);
+    let [fed, dark] = [a, b].map(|x| p.network_of(x));
+    assert_eq!((p.clock(fed, P), p.clock(dark, P)), (ONE / 2 + ONE, ONE / 2));
+    assert!(p.in_brownout(dark) && !p.in_brownout(fed));
 
-    // Merging moves one side to the other's satisfaction: only it is reported.
+    // Merging moves one side to the other's clock: only that side is listed.
     p.connect(b, a);
     let kept = p.network_of(a);
-    assert_eq!(p.tick(&[]).members.len(), 2);
+    let delta = if kept == fed { ONE as i64 } else { -(ONE as i64) };
+    let side = if kept == fed { [m[1], m[2]] } else { [m[0], m[3]] };
+    let jumps: Vec<_> = p.drain_rehomed().collect();
+    assert_eq!(jumps, side.map(|m| (m, delta)));
     let mut all = p.consumers(kept).to_vec();
     all.sort();
     assert_eq!(all, m);
@@ -192,18 +224,40 @@ fn hub_removal_makes_pieces_in_pole_order() {
     // Use up the ids freed by merging, so that new ones ascend.
     let spare: [PoleId; 4] = poles(&mut p);
     let old = p.network_of(hub);
-    let m = consumer(&mut p, hub, Class::Primary, 1.0);
-    p.tick(&[]);
-    p.set_draw(m, 0.0);
-    p.tick(&[]);
+    let m = consumer(&mut p, hub, P, 1.0);
     p.remove_pole(hub);
     assert_eq!(p.network_of(c), old);
     assert!(p.network_of(a) < p.network_of(b));
     assert_eq!(p.networks().count(), 3 + spare.len());
-    // Its only pole is gone: detached, unpowered, and reported.
     assert!(p.networks_of(m).is_empty());
-    assert_eq!(p.member_satisfaction(m), 0.0);
-    assert_eq!(p.tick(&[]).members, &[m]);
+}
+
+#[test]
+fn detached_clock_is_frozen() {
+    let mut p = Power::new();
+    let [a, b] = poles(&mut p);
+    let m = p.add_consumer(P);
+    assert_eq!(p.member_clock(m), 0);
+    for _ in 0..3 {
+        p.tick(&[]);
+    }
+    p.attach(m, a);
+    assert_eq!(p.drain_rehomed().collect::<Vec<_>>(), [(m, 3 * ONE as i64)]);
+    p.remove_pole(a);
+    assert_eq!(p.drain_rehomed().len(), 0);
+    for _ in 0..4 {
+        p.tick(&[]);
+    }
+    assert_eq!((p.member_clock(m), p.member_satisfaction(m)), (3 * ONE, 0));
+    p.attach(m, b);
+    assert_eq!(p.drain_rehomed().collect::<Vec<_>>(), [(m, 4 * ONE as i64)]);
+    // A removed member leaves no jump behind for the next owner of its id.
+    let late = p.add_pole(S);
+    p.detach(m, b);
+    p.attach(m, late);
+    p.remove_member(m);
+    assert_eq!(p.add_consumer(P), m);
+    assert_eq!((p.member_clock(m), p.drain_rehomed().len()), (0, 0));
 }
 
 #[test]
@@ -211,14 +265,15 @@ fn resting_networks_wake_and_keep_counting() {
     let mut p = Power::new();
     let [a] = poles(&mut p);
     let n = p.network_of(a);
-    let c = consumer(&mut p, a, Class::Primary, 100.0);
+    let c = consumer(&mut p, a, P, 100.0);
     let s = p.add_solar(50.0);
     p.attach(s, a);
     for _ in 0..10 {
         p.tick(&[1.0]);
     }
     assert_eq!(p.stats(n).solar, 500 * J as u128);
-    assert_eq!(p.tick(&[2.0]).networks, &[n]); // only the sun changed
+    p.tick(&[2.0]); // only the sun changed
+    assert_eq!(p.member_clock(c), 6 * ONE);
     assert_eq!(p.stats(n).solar, 600 * J as u128);
     p.set_draw(c, 50.0);
     p.tick(&[2.0]);
@@ -248,12 +303,12 @@ fn surfaces_do_not_connect() {
     let b = p.add_pole(SurfaceId(1));
     assert!(!p.connect(a, b));
     for x in [a, b] {
-        consumer(&mut p, x, Class::Primary, 10.0);
+        consumer(&mut p, x, P, 10.0);
         let s = p.add_solar(10.0);
         p.attach(s, x);
     }
     p.tick(&[0.25, 0.5]);
-    assert_eq!([a, b].map(|x| p.satisfaction(p.network_of(x))), [0.25, 0.5]);
+    assert_eq!([a, b].map(|x| p.satisfaction(p.network_of(x), P)), [ONE / 4, ONE / 2]);
 }
 
 #[test]
@@ -261,7 +316,7 @@ fn members_in_two_networks_split_equally() {
     let mut p = Power::new();
     let [a, b, b2] = poles(&mut p);
     p.connect(b, b2);
-    let m = consumer(&mut p, a, Class::Primary, 0.000_101); // 101 uJ
+    let m = consumer(&mut p, a, P, 0.000_101); // 101 uJ
     p.attach(m, b);
     p.attach(m, b2); // same network as b
     let (na, nb) = (p.network_of(a), p.network_of(b));
@@ -271,12 +326,12 @@ fn members_in_two_networks_split_equally() {
     assert_eq!((p.demand(na)[0], p.demand(nb)[0]), (50 * J, 50 * J));
     generator(&mut p, a, 0, 100.0);
     p.tick(&[]);
-    assert_eq!(p.member_satisfaction(m), 0.5);
+    assert_eq!((p.member_satisfaction(m), p.member_clock(m)), (ONE / 2, ONE / 2));
     // A generator feeds both halves.
     let g = generator(&mut p, a, 0, 60.0);
     p.attach(g, b);
     p.tick(&[]);
-    assert_eq!(p.satisfaction(nb), 0.6);
+    assert_eq!(p.satisfaction(nb, P), ONE * 3 / 5);
     // An accumulator keeps its charge through any regrouping.
     let acc = accumulator(&mut p, a, 501.0);
     p.attach(acc, b);
@@ -298,7 +353,7 @@ fn members_in_two_networks_split_equally() {
 fn bad_inputs_are_clamped() {
     let mut p = Power::new();
     let [a] = poles(&mut p);
-    let m = consumer(&mut p, a, Class::Primary, -5.0);
+    let m = consumer(&mut p, a, P, -5.0);
     p.set_draw(m, f64::NAN);
     assert_eq!(p.demand(p.network_of(a))[0], 0);
     p.set_draw(m, 1e300);
@@ -310,7 +365,7 @@ fn corrupt_snapshots_fail_cleanly() {
     let mut p = Power::new();
     let [a, b, c] = poles(&mut p);
     p.connect(a, b);
-    let m = consumer(&mut p, a, Class::Primary, 10.0);
+    let m = consumer(&mut p, a, P, 10.0);
     p.attach(m, c);
     accumulator(&mut p, b, 5.0);
     generator(&mut p, c, 3, 4.0);
@@ -327,7 +382,7 @@ fn corrupt_snapshots_fail_cleanly() {
         let mut bytes = w.buf.clone();
         bytes[bit / 8] ^= 1 << (bit % 8);
         if let Ok(q) = Power::load(&mut Reader::new(&bytes)) {
-            q.member_satisfaction(m);
+            q.member_clock(m);
         }
     }
 }

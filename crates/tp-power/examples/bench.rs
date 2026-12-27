@@ -45,36 +45,36 @@ fn main() {
     p.tick(&[1.0]);
     println!("({NETS} networks, {} members, {TICKS} ticks per case)", NETS * PER_NET);
 
-    let report = |name: &str, ns: u128, changed: usize| {
-        println!("{name:<30} {:>10} ns/tick, {} networks changed/tick",
-            ns / TICKS as u128, changed / TICKS);
+    let report = |p: &Power, name: &str, ns: u128| {
+        let short = p.networks().filter(|&n| p.in_brownout(n)).count();
+        println!("{name:<42} {:>9} ns/tick ({short} networks short)", ns / TICKS as u128);
     };
 
-    let (t, mut changed) = (Instant::now(), 0);
+    let t = Instant::now();
     for _ in 0..TICKS {
-        changed += black_box(p.tick(&[1.0])).networks.len();
+        black_box(&mut p).tick(&[1.0]);
     }
-    report("accumulators charging", t.elapsed().as_nanos(), changed);
+    report(&p, "accumulators charging", t.elapsed().as_nanos());
 
     for _ in 0..1000 {
         p.tick(&[1.0]);
     }
-    let (t, mut changed) = (Instant::now(), 0);
+    let t = Instant::now();
     for _ in 0..TICKS {
-        changed += black_box(p.tick(&[1.0])).networks.len();
+        black_box(&mut p).tick(&[1.0]);
     }
-    report("steady", t.elapsed().as_nanos(), changed);
+    report(&p, "steady", t.elapsed().as_nanos());
 
-    let (t, mut changed) = (Instant::now(), 0);
+    let t = Instant::now();
     for i in 0..TICKS {
-        changed += black_box(p.tick(&[i as f64 / TICKS as f64])).networks.len();
+        black_box(&mut p).tick(&[i as f64 / TICKS as f64]);
     }
-    report("sun moving", t.elapsed().as_nanos(), changed);
+    report(&p, "sun moving", t.elapsed().as_nanos());
 
     // 1% of members change draw each tick, at random addresses.
     let n = NETS * PER_NET / 100;
     let mut churn = |p: &mut Power, name: &str| {
-        let (mut edit, mut tick, mut changed) = (0, 0, 0);
+        let (mut edit, mut tick) = (0, 0);
         for _ in 0..TICKS {
             let script: Vec<(MemberId, f64)> = (0..n)
                 .map(|_| {
@@ -88,11 +88,11 @@ fn main() {
             }
             edit += t.elapsed().as_nanos();
             let t = Instant::now();
-            changed += black_box(p.tick(&[1.0])).networks.len();
+            black_box(&mut *p).tick(&[1.0]);
             tick += t.elapsed().as_nanos();
         }
-        report(&format!("{name}: set_draw x{n}"), edit, 0);
-        report(&format!("{name}: tick"), tick, changed);
+        report(p, &format!("{name}: set_draw x{n}"), edit);
+        report(p, &format!("{name}: tick"), tick);
     };
     churn(&mut p, "1% churn, enough power");
     for &g in &gens {
@@ -102,6 +102,11 @@ fn main() {
     for _ in 0..3000 {
         p.tick(&[0.0]);
     }
+    let t = Instant::now();
+    for _ in 0..TICKS {
+        black_box(&mut p).tick(&[0.0]);
+    }
+    report(&p, "steady brownout", t.elapsed().as_nanos());
     churn(&mut p, "1% churn, brownout");
 
     // One 40,000-pole grid: cut and rejoin wires in the middle.
