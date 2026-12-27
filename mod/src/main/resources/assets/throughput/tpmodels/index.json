@@ -1,0 +1,121 @@
+{
+ "format": 1,
+ "models": [
+  "accumulator",
+  "active-provider-chest",
+  "assembling-machine-1",
+  "assembling-machine-2",
+  "assembling-machine-3",
+  "big-electric-pole",
+  "boiler",
+  "buffer-chest",
+  "bulk-inserter",
+  "burner-inserter",
+  "burner-mining-drill",
+  "electric-furnace",
+  "electric-mining-drill",
+  "express-splitter",
+  "express-transport-belt",
+  "express-underground-belt",
+  "fast-inserter",
+  "fast-splitter",
+  "fast-transport-belt",
+  "fast-underground-belt",
+  "inserter",
+  "iron-chest",
+  "lab",
+  "long-handed-inserter",
+  "medium-electric-pole",
+  "offshore-pump",
+  "passive-provider-chest",
+  "pipe",
+  "pipe-to-ground",
+  "requester-chest",
+  "small-electric-pole",
+  "solar-panel",
+  "splitter",
+  "stack-inserter",
+  "steam-engine",
+  "steel-chest",
+  "steel-furnace",
+  "stone-furnace",
+  "storage-chest",
+  "storage-tank",
+  "substation",
+  "transport-belt",
+  "turbo-splitter",
+  "turbo-transport-belt",
+  "turbo-underground-belt",
+  "underground-belt",
+  "wooden-chest"
+ ],
+ "families": {
+  "assemblers": [
+   "assembling-machine-1",
+   "assembling-machine-2",
+   "assembling-machine-3"
+  ],
+  "belts": [
+   "transport-belt",
+   "fast-transport-belt",
+   "express-transport-belt",
+   "turbo-transport-belt",
+   "underground-belt",
+   "fast-underground-belt",
+   "express-underground-belt",
+   "turbo-underground-belt",
+   "splitter",
+   "fast-splitter",
+   "express-splitter",
+   "turbo-splitter"
+  ],
+  "chests": [
+   "wooden-chest",
+   "iron-chest",
+   "steel-chest",
+   "active-provider-chest",
+   "passive-provider-chest",
+   "storage-chest",
+   "buffer-chest",
+   "requester-chest"
+  ],
+  "drills": [
+   "burner-mining-drill",
+   "electric-mining-drill"
+  ],
+  "fluids": [
+   "pipe",
+   "pipe-to-ground",
+   "storage-tank"
+  ],
+  "inserters": [
+   "burner-inserter",
+   "inserter",
+   "long-handed-inserter",
+   "fast-inserter",
+   "bulk-inserter",
+   "stack-inserter"
+  ],
+  "power": [
+   "small-electric-pole",
+   "medium-electric-pole",
+   "big-electric-pole",
+   "substation",
+   "solar-panel",
+   "accumulator"
+  ],
+  "science": [
+   "lab"
+  ],
+  "smelters": [
+   "stone-furnace",
+   "steel-furnace",
+   "electric-furnace"
+  ],
+  "steam": [
+   "boiler",
+   "steam-engine",
+   "offshore-pump"
+  ]
+ }
+}
