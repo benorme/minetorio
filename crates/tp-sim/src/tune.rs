@@ -60,6 +60,11 @@ pub const HEAT_FULL_GRADIENT: u64 = 1;
 /// VERIFY: temperature of newly built heat buffers, hundredths of a degree.
 pub const AMBIENT_TEMP: u32 = 1500;
 
+// --- space ---
+/// Thrust from burning one unit of each fluid per tick at full effectivity.
+/// With it a thruster's rated numbers give the thrust the game shows.
+pub const THRUST_PER_UNIT: u64 = 100_000;
+
 // --- circuits ---
 /// VERIFY: wire reach of entities that are neither poles nor circuit devices,
 /// for wires made by a player, in units.

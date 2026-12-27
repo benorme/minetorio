@@ -199,6 +199,7 @@ impl World {
             Inserter { source, .. } | Drill { source, .. } | Lab { source, .. } | Device { source, .. } => source.kind == source::ELECTRIC,
             Roboport { r } => r.source.kind == source::ELECTRIC, // robots
             Beacon { source, .. } => source.kind == source::ELECTRIC, // world-fix
+            Collector { c } => c.source.kind == source::ELECTRIC, // space
             _ => false,
         }
     }
@@ -243,6 +244,10 @@ impl World {
                 self.grid.net.attach(m, pole);
             }
         }
+        // --- space ---
+        if let Some(pole) = self.space.pole_on(info.surface) {
+            self.grid.net.attach(m, pole);
+        }
         if electric {
             self.set_clock(id, ClockId::FROZEN);
             self.sync_member(m);
@@ -267,6 +272,7 @@ impl World {
             Some((Class::Pump, i)) => self.pump_draw(i),
             Some((Class::Roboport, i)) => self.roboport_draw(i), // robots
             Some((Class::Beacon, i)) => self.beacon_draw(i), // world-fix
+            Some((Class::Collector, i)) => self.collector_draw(i), // space
             _ => 0,
         }
     }

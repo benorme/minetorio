@@ -44,10 +44,14 @@ pub enum Class {
     Stock = 20,
     // --- world-fix ---
     Beacon = 21,
+    // --- space --- (22 to 29 are combat's)
+    CargoBay = 30,
+    Thruster = 31,
+    Collector = 32,
 }
 
 impl Class {
-    pub const COUNT: usize = 22;
+    pub const COUNT: usize = 33;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -74,6 +78,19 @@ impl Class {
         Class::Stock,
         // --- world-fix ---
         Class::Beacon,
+        // --- combat --- (22 to 29, not in use yet)
+        Class::Inert,
+        Class::Inert,
+        Class::Inert,
+        Class::Inert,
+        Class::Inert,
+        Class::Inert,
+        Class::Inert,
+        Class::Inert,
+        // --- space ---
+        Class::CargoBay,
+        Class::Thruster,
+        Class::Collector,
     ];
 
     pub fn of(data: &EntityData) -> Class {
@@ -105,6 +122,10 @@ impl Class {
             EntityData::TrainStop {} => Class::TrainStop,
             EntityData::Stock { .. } => Class::Stock,
             EntityData::Beacon { .. } => Class::Beacon,
+            // --- space ---
+            EntityData::CargoBay { .. } => Class::CargoBay,
+            EntityData::Thruster { .. } => Class::Thruster,
+            EntityData::Collector { .. } => Class::Collector,
             _ => Class::Inert,
         }
     }

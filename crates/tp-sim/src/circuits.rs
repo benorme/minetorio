@@ -476,6 +476,9 @@ impl World {
         if class == Class::TrainStop {
             self.stop_rewired(id, false); // --- rail ---
         }
+        if class == Class::Chest {
+            self.hub_rewired(id); // --- space ---
+        }
         if class == Class::Belt && !wired {
             self.splitter_sides(id);
         }
@@ -772,7 +775,10 @@ impl World {
                     self.ents.enqueue(id);
                 }
             }
-            slot::TRAIN => self.stop_told(id), // --- rail ---
+            slot::TRAIN => {
+                self.stop_told(id); // --- rail ---
+                self.hub_told(id); // --- space ---
+            }
             s if s >= slot::MESSAGE => self.device_update(id),
             _ => self.splitter_sides(id),
         }
@@ -792,6 +798,7 @@ impl World {
             Some((Class::Belt, _)) => self.belt_run(id, on),
             Some((Class::Device, _)) => self.device_update(id),
             Some((Class::TrainStop | Class::RailSignal, _)) => self.rail_run(id, on), // --- rail ---
+            Some((Class::Collector, i)) => self.collector_refresh(i), // --- space ---
             _ => {}
         }
     }

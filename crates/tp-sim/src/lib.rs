@@ -101,3 +101,12 @@ pub use robots::{RequestFilter, RequestRules, RequestSection};
 pub mod beacon;
 pub mod extras;
 pub use extras::{Extras, StoreProto};
+
+// --- space ---
+pub mod space;
+pub mod space_build;
+mod space_docks;
+pub use space_docks::rocket;
+pub mod space_proto;
+pub mod space_testing;
+pub mod space_view;

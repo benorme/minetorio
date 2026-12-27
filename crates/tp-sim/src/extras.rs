@@ -98,6 +98,10 @@ impl World {
         if switched || self.beacons.moved {
             self.beacons_power();
         }
+        // --- space ---
+        if switched || self.space.moved {
+            self.collectors_power();
+        }
         if slower && !self.watch.stores.is_empty() {
             let all: Vec<EntityId> = self.watch.stores.keys().copied().collect();
             all.into_iter().for_each(|id| self.store_wake(id));

@@ -20,6 +20,9 @@ pub mod role {
     pub const TRASH: u8 = 60;
     /// Robots docked in a roboport, for `PutStack` and `TakeStack` only.
     pub const ROBOTS: u8 = 61;
+    // --- space ---
+    /// What a rocket silo is to send up.
+    pub const CARGO: u8 = 100;
 }
 pub type InvRole = u8;
 
@@ -109,6 +112,29 @@ state_enum! {
         /// Uncouple behind a carriage, and couple with what touches the ends.
         74 => PartTrain { entity: EntityId },
         75 => JoinTrain { entity: EntityId },
+        // --- space --- (platforms are numbered by the space crate)
+        /// Plan a platform over a location. It gets its surface at once, and its
+        /// hub when a rocket brings a starter pack.
+        100 => CreatePlatform { force: ForceId, location: tp_space::LocationId, name: String },
+        /// Say which place a surface on the ground is.
+        101 => SetPlanet { surface: SurfaceId, location: tp_space::LocationId },
+        102 => SetPlatformSchedule { platform: u32, schedule: crate::space::PlatformSchedule, current: u32 },
+        103 => SetPlatformPaused { platform: u32, paused: bool },
+        /// Leave for a location now. Unless the schedule goes there, a passing
+        /// stop is added.
+        104 => SendPlatform { platform: u32, to: tp_space::LocationId },
+        /// Send up all the cargo a silo's rocket lifts.
+        105 => LaunchRocket { silo: EntityId, platform: u32 },
+        /// Replace what a hub or landing pad asks for.
+        106 => SetSpaceRequests { entity: EntityId, sections: Vec<crate::space::SpaceSection> },
+        /// Have a silo ask for what platforms overhead lack. Off, arms fill it
+        /// with whatever they bring.
+        107 => SetSilo { entity: EntityId, automatic: bool },
+        /// The chunks a collector takes; an empty list is any.
+        108 => SetCollector { entity: EntityId, chunks: Vec<crate::proto::AsteroidChunkId> },
+        /// Drop items from a hub to a landing pad, or without one to the origin
+        /// of the place below.
+        109 => DropCargo { hub: EntityId, pad: EntityId, item: ItemId, quality: QualityId, count: u32 },
     }
 }
 
@@ -149,6 +175,15 @@ pub enum Reject {
     WrongForce = 80,
     /// The recipe has not been researched.
     Locked = 81,
+    // --- space ---
+    NoSuchPlatform = 100,
+    /// The two ends are not at the same place.
+    NotThere = 101,
+    /// No rocket stands ready.
+    NoRocket = 102,
+    /// It has to stand on a platform's foundation, with open space where it
+    /// needs that.
+    NoFoundation = 103,
 }
 
 state_enum! {
@@ -199,6 +234,20 @@ state_enum! {
         72 => TrainDeparted { train: EntityId, stop: EntityId },
         /// Two trains started to overlap.
         73 => TrainsMet { a: EntityId, b: EntityId },
+        // --- space ---
+        100 => PlatformCreated { platform: u32, surface: SurfaceId },
+        /// `state` is a `tp_space::State`.
+        101 => PlatformState { platform: u32, state: u8 },
+        102 => PlatformArrived { platform: u32, location: tp_space::LocationId },
+        103 => PlatformDeparted { platform: u32, location: tp_space::LocationId },
+        /// A rocket left a silo, or a pod a hub.
+        104 => PodSent { pod: u32, from: EntityId },
+        /// `at` is a hub or landing pad, or `NONE`.
+        105 => PodLanded { pod: u32, at: EntityId },
+        /// `(x, y)` is the tile, `health` what the asteroid had left.
+        106 => AsteroidHit { platform: u32, x: i32, y: i32, health: u32 },
+        /// It went through without stopping.
+        107 => PlatformPassed { platform: u32, location: tp_space::LocationId },
     }
 }
 

@@ -57,6 +57,7 @@ pub struct WorldBuilder {
     /// Robots, for `finish_robots`.
     pub(crate) robots: crate::robot_build::Pending,
     pub(crate) trains: Vec<crate::rail_build::Restore>, // --- rail ---
+    pub(crate) space: crate::space_build::Pending, // --- space ---
     auto_wires: bool,
     lens: Vec<(EntityId, u8, u16)>,
     links: Vec<((EntityId, u8), Option<(EntityId, u8, u16)>)>,
@@ -82,6 +83,7 @@ impl WorldBuilder {
             w: World::new(protos, seed),
             robots: Default::default(),
             trains: vec![],
+            space: Default::default(),
             auto_wires: false,
             lens: vec![],
             links: vec![],
@@ -422,6 +424,7 @@ impl WorldBuilder {
         }
         self.finish_running();
         self.finish_robots();
+        self.finish_space(); // --- space ---
         self.w.beacons_settle(); // world-fix
         // Every machine is on the wake queue since it was placed, so the first
         // tick puts each to work or to sleep.

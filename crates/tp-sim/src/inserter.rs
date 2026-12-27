@@ -431,6 +431,10 @@ impl World {
                 if let Some((Class::Chest | Class::Stock, _)) = self.ents.locate(e) {
                     n.flags |= DST_STORE;
                 }
+                // --- space ---
+                if self.crafter_row(e).is_some_and(|c| self.crafter_is_silo(c)) {
+                    n.flags |= DST_STORE;
+                }
             }
         }
         if n.src != h.src || n.src_at != h.src_at {

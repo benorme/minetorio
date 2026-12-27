@@ -220,6 +220,16 @@ impl World {
                 let v = self.reactor_view(entity)?;
                 make(c, v.burning.is_some() as u8, v.burning.is_some(), v.progress, ClockId::WORLD)
             }
+            // --- space --- The part of its rated fluid a thruster burnt, and the
+            // part of its arms a collector has out.
+            c @ Class::Thruster => {
+                let level = self.thruster_level(entity)?;
+                make(c, (level > 0) as u8, level > 0, level, ClockId::WORLD)
+            }
+            c @ Class::Collector => {
+                let v = self.collector_view(entity)?;
+                make(c, (v.arms_out > 0) as u8, v.arms_out > 0, v.arms_out * 65536 / v.arms.max(1), self.clock_of(entity)?)
+            }
             _ => None,
         }
     }

@@ -588,7 +588,7 @@ impl World {
                     Err(_) => self.pipes.left_open += 1,
                 }
             }
-            if matches!(class, Class::Crafter | Class::Boiler | Class::Generator | Class::Drill) {
+            if matches!(class, Class::Crafter | Class::Boiler | Class::Generator | Class::Drill | Class::Thruster) {
                 self.pipes.runs.data[run + n + b] = self.pipes.net.add_tap(node, id.0).0;
             }
         }
@@ -639,6 +639,7 @@ impl World {
             Class::Drill => self.drills.cold[row].taps = [tap(into), tap(out)],
             Class::Boiler => (self.pipes.boilers[row].water, self.pipes.boilers[row].steam) = (tap(into), tap(out)),
             Class::Generator => self.pipes.generators[row].tap = tap(into),
+            Class::Thruster => self.space.thrusters[row].taps = [taps[0], taps.get(1).copied().unwrap_or(TapId::NONE)], // space
             // Its circuit condition may forbid it to run.
             Class::Pump if self.circuit_enabled(id) => {
                 let node = |b: Option<usize>| b.and_then(|b| self.pipes.node(id, b));

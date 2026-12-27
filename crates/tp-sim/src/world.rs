@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 8;
+pub const SNAPSHOT_VERSION: u32 = 9;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -40,6 +40,8 @@ state_struct! {
         pub inv: InvId,
         /// Robots: index of its network side, `u32::MAX` for plain storage.
         pub(crate) logi: u32,
+        /// Space: a constant of `space_docks::dock`, 0 for other chests.
+        pub(crate) dock: u8,
     }
 }
 pub struct World {
@@ -87,6 +89,8 @@ pub struct World {
     pub(crate) beacons: crate::beacon::Beacons,
     pub(crate) watch: crate::extras::Watch,
     pub(crate) sides: crate::force::Sides,
+    // --- space ---
+    pub(crate) space: crate::space::Sky,
     /// Sequence number of the action being applied, else `NO_SEQ`.
     acting: u32,
     /// Scratch.
@@ -120,7 +124,9 @@ macro_rules! world_state {
             // --- rail ---
             rails,
             // --- world-fix ---
-            beacons, watch, sides)
+            beacons, watch, sides,
+            // --- space ---
+            space)
     };
 }
 
@@ -142,6 +148,7 @@ impl World {
             flips: Vec::new(),
             days: Vec::new(),
             robots: Robots::new(&protos), // robots
+            space: crate::space::Sky::new(&protos),
             protos,
             now: 0,
             seed,
@@ -219,6 +226,7 @@ impl World {
         self.run(Stage::Circuits, World::stage_circuits);
         self.run(Stage::Trains, World::stage_trains);
         self.run(Stage::Robots, World::stage_robots);
+        self.run(Stage::Space, World::stage_space);
         self.now += 1;
         self.times.ticks += 1;
     }
@@ -295,6 +303,8 @@ impl World {
             }
         } else if e.entity == ROBOT {
             self.robot_timer(e.token);
+        } else if e.entity == crate::space::SPACE {
+            self.space_timer(e.token);
         }
     }
 
@@ -355,6 +365,11 @@ impl World {
                 self.beacons.rows[i].clock = clock;
                 self.beacons.moved = true;
             }
+            // --- space ---
+            Some((Class::Collector, i)) => {
+                self.space.collectors[i].clock = clock;
+                self.space.moved = true;
+            }
             _ => {}
         }
     }
@@ -369,6 +384,7 @@ impl World {
             (Class::Pump, i) => self.pump_clock(i),
             (Class::Roboport, i) => self.robots.ports[i].clock, // robots
             (Class::Beacon, i) => self.beacons.rows[i].clock, // world-fix
+            (Class::Collector, i) => self.space.collectors[i].clock, // space
             _ => return None,
         })
     }
@@ -414,6 +430,7 @@ impl World {
             Class::Roboport | Class::Beacon => {} // robots, world-fix
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => {}
+            Class::CargoBay | Class::Thruster | Class::Collector => {} // space
         }
     }
 
@@ -428,11 +445,18 @@ impl World {
             Class::Chest => {
                 self.circ.touch(self.chests[i].id); // --- circuits ---
                 self.chest_wake(i); // robots
+                if self.chests[i].dock != 0 {
+                    self.dock_wake(self.chests[i].id); // --- space ---
+                }
             }
             Class::Inert | Class::Belt | Class::Pole | Class::Source | Class::Device => {}
             Class::Roboport | Class::Beacon => {} // robots, world-fix
             // --- rail ---
             Class::Stock => self.stock_wake(i),
+            // --- space ---
+            Class::Thruster => self.thruster_wake(i),
+            Class::Collector => self.collector_refresh(i),
+            Class::CargoBay => {}
             Class::Track | Class::RailSignal | Class::TrainStop => {}
         }
     }
@@ -447,7 +471,7 @@ impl World {
                 let n = (*slots as i64 * power as i64 / BP as i64).clamp(0, u16::MAX as i64);
                 let inv = self.inv.alloc(n as u16, false);
                 let logi = self.logi_chest_insert(id, &info, *logistic, inv); // robots
-                self.chests.push(ChestRow { id, inv, logi });
+                self.chests.push(ChestRow { id, inv, logi, dock: 0 });
                 id
             }
             (Class::Crafter, EntityData::Crafter { c }) => {
@@ -508,6 +532,7 @@ impl World {
             }
             // --- rail ---
             (Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock, _) => self.rail_row_insert(class, info),
+            (Class::CargoBay | Class::Thruster | Class::Collector, _) => self.space_row_insert(class, info), // space
             _ => {
                 let id = self.ents.add(info, Class::Inert, self.inert.len() as u32);
                 self.inert.push(InertRow { id });
@@ -547,12 +572,17 @@ impl World {
             Class::Crafter => self.crafter_remove(i, player),
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => self.rail_row_remove(class, i, player),
+            Class::CargoBay | Class::Thruster | Class::Collector => self.space_row_remove(class, i, player), // space
         }
     }
 
     pub(crate) fn inventory_of(&self, id: EntityId, r: InvRole) -> Option<InvId> {
         let inv = match self.ents.locate(id)? {
             (Class::Chest, i) if r == role::MAIN => self.chests[i].inv,
+            // --- space ---
+            (Class::Chest, i) if r == role::TRASH && self.chests[i].dock != 0 => self.space.docks[self.dock_row(id)?].trash,
+            (Class::Crafter, i) if r == role::CARGO && self.crafter_is_silo(i) => self.silo_cargo(id)?,
+            (Class::Collector, i) if r == role::MAIN => self.space.collectors[i].inv,
             // --- robots ---
             (Class::Chest, _) if r == role::TRASH => self.robots.chests[self.logi_chest(id)?].trash,
             (Class::Roboport, i) if r == role::MAIN => self.robots.ports[i].material,
@@ -630,7 +660,7 @@ impl World {
                 self.events.push(Event::SurfaceCreated { surface });
             }
             ActionKind::SetTiles { surface, cx, cy, tiles } => {
-                let s = self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?;
+                let s = self.surfaces.get(surface.idx()).ok_or(Reject::NoSuchSurface)?;
                 let known = |t: &TileId| t.is_none() || t.idx() < self.protos.tiles.len();
                 if tiles.len() != (CHUNK * CHUNK) as usize || !tiles.iter().all(known) {
                     return Err(Reject::BadPrototype);
@@ -639,7 +669,14 @@ impl World {
                 if cx.unsigned_abs() > edge || cy.unsigned_abs() > edge {
                     return Err(Reject::Blocked);
                 }
-                s.set_tiles(cx, cy, &tiles);
+                // --- space ---
+                let old = s.chunk(cx, cy).map_or_else(|| vec![TileId::NONE; tiles.len()], |c| c.tiles.clone());
+                self.tiles_fit(surface, cx, cy, &tiles)?;
+                self.surfaces[surface.idx()].set_tiles(cx, cy, &tiles);
+                if let Some(p) = self.space.platform_on(surface) {
+                    self.platform_tiles(p, cx, cy, &old, &tiles);
+                    self.weigh_platform(p);
+                }
                 self.events.push(Event::TilesChanged { surface, cx, cy });
             }
             ActionKind::Build { surface, proto, pos, dir, quality, force } => {
@@ -774,6 +811,17 @@ impl World {
             | ActionKind::SendTrain { .. }
             | ActionKind::PartTrain { .. }
             | ActionKind::JoinTrain { .. }) => self.rail_action(kind)?,
+            // --- space ---
+            kind @ (ActionKind::CreatePlatform { .. }
+            | ActionKind::SetPlanet { .. }
+            | ActionKind::SetPlatformSchedule { .. }
+            | ActionKind::SetPlatformPaused { .. }
+            | ActionKind::SendPlatform { .. }
+            | ActionKind::LaunchRocket { .. }
+            | ActionKind::SetSpaceRequests { .. }
+            | ActionKind::SetSilo { .. }
+            | ActionKind::SetCollector { .. }
+            | ActionKind::DropCargo { .. }) => self.space_action(player, kind)?,
         }
         Ok(())
     }
@@ -838,6 +886,7 @@ impl World {
         if p.solid && self.track_in(info.surface, self.rect(info)) {
             return Err(Reject::Blocked);
         }
+        self.ground_fits(info)?; // space
         let s = &self.surfaces[info.surface.idx()];
         for (x, y) in self.rect(info).tiles() {
             let (tile, at) = (s.tile(x, y), s.at(x, y));
@@ -919,8 +968,12 @@ impl World {
             Class::Roboport | Class::Beacon => self.connect_member(id), // robots, world-fix
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => self.connect_rail(id, class),
+            // --- space ---
+            Class::Collector => self.connect_member(id),
+            Class::CargoBay | Class::Thruster => {}
         }
         self.beacon_join(id); // world-fix
+        self.space_join(id); // space
         self.plumb(id);
         self.watch(id);
         self.edits.push((info.surface, rect));
@@ -937,6 +990,7 @@ impl World {
         let rect = self.rect(&info);
         let around = self.masks_around(info.surface, rect); // world-fix
         self.beacon_leave(id);
+        self.space_leave(id, player); // space
         self.unwatch(id);
         cancel_waits(&mut self.ents, &mut self.inv, id);
         self.lift(id);
@@ -982,6 +1036,10 @@ impl World {
         let (class, row) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         // --- rail ---
         if matches!(class, Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock) {
+            return Err(Reject::NotSupported);
+        }
+        // --- space ---
+        if matches!(class, Class::CargoBay | Class::Thruster | Class::Collector) {
             return Err(Reject::NotSupported);
         }
         let square = matches!(class, Class::Belt | Class::Loader | Class::Inserter | Class::Drill);
@@ -1056,6 +1114,7 @@ impl World {
             (Class::Lab, role::INPUT) => stack,
             // --- rail ---
             (Class::Stock, role::MAIN) => stack,
+            (Class::Crafter, role::CARGO) => stack, // space
             (Class::Stock, role::FUEL) if self.engine_burns(i, st.item) => stack,
             _ => 0,
         };
@@ -1071,6 +1130,11 @@ impl World {
             Some((Class::Drill, i)) if r == role::MODULES => self.drill_refresh(i),
             Some((Class::Lab, i)) if r == role::MODULES => self.lab_refresh(i),
             Some((Class::Chest, _)) if r == role::TRASH => self.ents.enqueue(id), // robots
+            // --- space ---
+            Some((Class::Crafter, _)) if r == role::CARGO => {
+                self.ents.enqueue(id);
+                self.silo_arms(id);
+            }
             Some((Class::Beacon, _)) if r == role::MODULES => self.beacon_changed(id), // world-fix
             _ => {}
         }
