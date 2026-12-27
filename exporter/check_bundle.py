@@ -3,7 +3,7 @@
 
     check_bundle.py <bundle-dir>
 
-Exit status 0 when everything holds. Counts are compared with what the game
+Reads format 2. Exit status 0 when everything holds. Counts are compared with what the game
 itself reported through its counting API, not with the writer's own tally.
 """
 import collections
@@ -11,9 +11,15 @@ import json
 import sys
 from pathlib import Path
 
-SURFACE_FILES = ("surface.json", "tiles.jsonl", "resources.jsonl", "entities.jsonl", "fluids.jsonl")
-ROOT_FILES = ("manifest.json", "prototypes.json", "locale.json", "defines.json", "census.json",
-              "forces.jsonl", "trains.jsonl", "platforms.jsonl", "circuits.jsonl",
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import railgeom  # noqa: E402
+
+FORMAT = 2
+
+SURFACE_FILES = ("surface.json", "tiles.jsonl", "resources.jsonl", "entities.jsonl", "fluids.jsonl",
+                 "rail_segments.jsonl", "rail_crossings.jsonl")
+ROOT_FILES = ("manifest.json", "prototypes.json", "locale.json", "defines.json", "footprints.json",
+              "census.json",              "forces.jsonl", "trains.jsonl", "platforms.jsonl", "circuits.jsonl",
               "electric.jsonl", "logistics.jsonl", "players.jsonl")
 ITEM_TYPES = ("item", "ammo", "armor", "capsule", "gun", "module", "tool", "repair-tool",
               "rail-planner", "item-with-entity-data", "item-with-label", "item-with-inventory",
@@ -34,6 +40,91 @@ def has_empty_field(value):
     if isinstance(value, dict):
         return any(v in ({}, []) or has_empty_field(v) for v in value.values())
     return isinstance(value, list) and any(map(has_empty_field, value))
+
+
+def check_rails(c, rails, signals, stops, segments, crossings, trains):
+    """Rail records against each other and against the game's own answers."""
+    sides = ("front", "back")
+    joints = collections.defaultdict(set)
+    for r in rails.values():
+        for i, (x, y, _, layer) in enumerate(r["rail_ends"]):
+            joints[x, y, layer].add((r["id"], i))
+    pieces = {i: railgeom.Piece(r) for i, r in rails.items()}
+
+    for r in rails.values():
+        where = f"{r['name']} {r['id']}"
+        c.expect(len(r["rail_ends"]) == 2, "two rail ends", where)
+        layers = [e[3] for e in r["rail_ends"]]
+        c.expect((layers[0] != layers[1]) == (r["type"] == "rail-ramp"), "only ramps change layer", where)
+        p = pieces[r["id"]]
+        if r["type"] != "rail-ramp":  # a ramp's length includes its climb
+            # The inner curve's stated length is about 0.9 % over its line.
+            slack = 13 if r["type"].endswith("curved-rail-b") else 1
+            c.expect(abs(p.drawn_length - r["length"]) <= slack, "rebuilt line has the game's length",
+                     f"{where}: {p.drawn_length:.1f} against {r['length']}")
+        linked = collections.defaultdict(set)
+        for end, _, other, other_end in r.get("rail_links", ()):
+            linked[sides.index(end)].add((other, sides.index(other_end)))
+        for i, (x, y, d, layer) in enumerate(r["rail_ends"]):
+            facing = {(o, oi) for o, oi in joints[x, y, layer]
+                      if o != r["id"] and rails[o]["rail_ends"][oi][2] == (d + 8) % 16}
+            c.expect(facing == linked[i], "rail links match meeting ends",
+                     f"{where} {sides[i]}: links {linked[i]}, geometry {facing}")
+
+    for s in signals:
+        guards = s.get("signal_guards", [])
+        if s.get("status") in ("not_connected_to_rail", "cant_divide_segments"):
+            c.notes[f"signals doing nothing, {s['status']}"] += 1
+            c.expect(not guards, "idle signal guards nothing", s["id"])
+            continue
+        c.expect(guards, "signal guards a rail end", s["id"])
+        c.expect({g[0] for g in guards} == set(s.get("signal_rails", ())), "signal slot found on every rail", s["id"])
+    for s in stops:
+        if "connected_rail" in s:
+            on = s["stop_on"]
+            c.expect(on["rail"] == s["connected_rail"], "stop rail", s["id"])
+            c.expect(0 <= on["offset"] <= rails[on["rail"]]["length"], "stop inside its piece", s["id"])
+
+    seen = set()
+    for g in segments.values():
+        c.expect(not seen & set(g["rails"]), "rail in one segment", g["id"])
+        seen |= set(g["rails"])
+        c.expect(all(rails[r]["rail_segment"] == g["id"] for r in g["rails"]), "segment membership", g["id"])
+        c.expect(set(g.get("overlaps", ())) <= set(segments), "overlapping segment exists", g["id"])
+        total = sum(rails[r]["length"] for r in g["rails"])
+        c.expect(0 <= total - g["length"] <= len(g["rails"]), "segment length is its rails' sum", g["id"])
+    c.expect(seen == set(rails), "every rail in a segment")
+
+    explained = set()
+    for x in crossings:
+        a, b = rails[x["a"]]["rail_segment"], rails[x["b"]]["rail_segment"]
+        explained.add((min(a, b), max(a, b)))
+        c.expect(a == b or b in segments[a].get("overlaps", ()), "game agrees that crossing pieces overlap", x)
+    c.notes["rail crossings"] += len(crossings)
+    for g in segments.values():
+        for o in g.get("overlaps", ()):
+            if g["id"] < o:
+                c.notes["overlapping segment pairs"] += 1
+                if (g["id"], o) not in explained:
+                    ends = [{(x, y, l) for r in segments[s]["rails"] for x, y, _, l in rails[r]["rail_ends"]}
+                            for s in (g["id"], o)]
+                    kind = "sharing an end" if ends[0] & ends[1] else "side by side"
+                    c.notes[f"overlapping segment pairs without a crossing, {kind}"] += 1
+
+    for t in trains:
+        under, where = t.get("rails", []), f"train {t['id']}"
+        if not under or under[0] not in rails:
+            continue
+        c.expect(under[0] == t["front_end"]["rail"] and under[-1] == t["back_end"]["rail"],
+                 "train rails run head to tail", where)
+        for a, b in zip(under, under[1:]):
+            c.expect(any(l[2] == b for l in rails[a].get("rail_links", ())), "train rails connect", where)
+        c.expect([r["id"] for r in t["carriage_track"]] == t["carriages"], "carriage track order", where)
+        for r in t["carriage_track"]:
+            c.expect(r["off_track"] <= 8, "carriage joints on the track", f"{where}: {r}")
+            c.notes["largest carriage joint error, 1/256 tile"] = max(
+                c.notes["largest carriage joint error, 1/256 tile"], r["off_track"])
+            c.expect(r["front"][0] in under and r["back"][0] in under, "carriage on the train's rails", where)
 
 
 class Checker:
@@ -68,6 +159,10 @@ def main():
     if c.failures:
         report(c)
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    c.expect(manifest["format"] == FORMAT, "format version", manifest["format"])
+    if c.failures:
+        report(c)
+    footprints = json.loads((root / "footprints.json").read_text(encoding="utf-8"))
     protos = json.loads((root / "prototypes.json").read_text(encoding="utf-8"))
     for name in ("locale.json", "defines.json", "census.json"):
         json.loads((root / name).read_text(encoding="utf-8"))
@@ -80,6 +175,7 @@ def main():
     ids, refs, links = {}, [], []
     train_ids = collections.defaultdict(set)
     nets = collections.defaultdict(set)
+    by_surface = []
 
     def stack(row, where):
         c.expect(row[1] in items, "item exists", f"{row[1]} in {where}")
@@ -126,6 +222,17 @@ def main():
         segments = {f["id"] for f in c.lines(folder / "fluids.jsonl")}
         c.expect(len(segments) == s["fluid_segments"], "fluid segment count", label)
 
+        for u in surface.get("segmented_units", ()):
+            for i, one in enumerate(u.get("segments", ())):
+                if "id" not in one:  # dormant: no live entity to count
+                    continue
+                kind = "segment" if i else "segmented-unit"
+                names[one["name"]] += 1
+                types[kind] += 1
+                c.expect(one["id"] not in ids, "unit number unique", one["id"])
+                ids[one["id"]] = 0
+        rails, signals, stops = {}, [], []
+
         belt_items, last = 0, 0
         for e in c.lines(folder / "entities.jsonl"):
             where = f"{e['name']} {e.get('id')} on {label}"
@@ -141,6 +248,26 @@ def main():
                 c.expect(e["id"] > last, "sorted by unit number", where)
                 last = e["id"]
                 ids[last] = len(e.get("lines", ()))
+            c.expect(e["type"] not in ("segment", "segmented-unit"), "demolishers live in surface.json", where)
+            if "rail_ends" in e:
+                rails[e["id"]] = e
+                for link in e.get("rail_links", ()):
+                    reference(link[2], f"rail link of {where}")
+            elif e["type"] in ("rail-signal", "rail-chain-signal"):
+                signals.append(e)
+            elif e["type"] == "train-stop":
+                stops.append(e)
+            f = footprints.get(e["name"])
+            if f and "tiles" in e and e["type"] not in ("rail-ramp", "straight-rail", "elevated-straight-rail"):
+                w, h = f["tiles"]
+                if f["turns"] and e.get("dir", 0) % 8 >= 4:
+                    w, h = h, w
+                c.expect(e["tiles"] == [w, h], "tiles follow the footprint rule", f"{where}: {e['tiles']}")
+            if "mining_time" in e:
+                for key in ("mining_progress", "bonus_mining_progress"):
+                    c.expect(0 <= e.get(key, 0) <= e["mining_time"] + 1e-9, f"{key} within mining_time", where)
+                t = e["mining_target"]
+                c.expect([t["x"], t["y"]] in e.get("resources", {}).get(t["name"], []), "drill's target is in its area", where)
             for field in REF_FIELDS:
                 v = e.get(field)
                 for r in v if isinstance(v, list) else (v,):
@@ -171,6 +298,9 @@ def main():
                     c.expect(f["name"] in fluids, "fluid exists", where)
                 if "segment" in f:
                     c.expect(f["segment"] in segments, "fluid segment exists", where)
+                near = {(str(r[0]), r[1]) for r in f.get("connections", ())}
+                ends = {(str(p["target"]), p["target_index"]) for p in f.get("ports", ()) if "target" in p}
+                c.expect(near == ends, "ports agree with connections", where)
                 for r in f.get("connections", ()):
                     reference(r[0], f"fluid connection of {where}")
             if "recipe" in e:
@@ -182,6 +312,9 @@ def main():
             nets["electric"].update(e.get("electric_networks", ()))
             if "train" in e:
                 train_ids[e["train"]].add(e["id"])
+        segs = {g["id"]: g for g in c.lines(folder / "rail_segments.jsonl")}
+        c.expect(len(segs) == s["rail_segments"], "rail segment count", label)
+        by_surface.append((s["index"], rails, signals, stops, segs, list(c.lines(folder / "rail_crossings.jsonl"))))
         c.expect(names == s["by_name"], "entity counts by name",
                  {n: (names[n], s["by_name"].get(n, 0)) for n in names | s["by_name"]
                   if names[n] != s["by_name"].get(n, 0)})
@@ -201,12 +334,18 @@ def main():
     c.expect(set(trains) == set(train_ids), "every train id has a train record")
     for t in trains.values():
         c.expect(set(t["carriages"]) == train_ids[t["id"]], "train carriages match", t["id"])
+    for index, rails, signals, stops, segs, crossings in by_surface:
+        check_rails(c, rails, signals, stops, segs, crossings,
+                    [t for t in trains.values() if t.get("surface") == index])
     electric = {n["id"] for n in c.lines(root / "electric.jsonl")}
     c.expect(nets["electric"] <= electric, "electric network exists", nets["electric"] - electric)
     for n in c.lines(root / "circuits.jsonl"):
         for r, _ in n.get("members", ()):
             c.expect(not isinstance(r, int) or r in ids, "circuit member exists", n["id"])
     for n in c.lines(root / "logistics.jsonl"):
+        held = {(i["name"], i["quality"]): i["count"] for i in n.get("reserved", ())}
+        for i in n.get("contents", ()):
+            c.expect(i["count"] + held.get((i["name"], i["quality"]), 0) >= 0, "stock is not negative", f"{n['id']}: {i}")
         for r in n.get("cells", ()):
             c.expect(not isinstance(r, int) or r in ids, "logistic cell exists", n["id"])
     for p in c.lines(root / "platforms.jsonl"):

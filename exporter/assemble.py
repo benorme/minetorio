@@ -7,7 +7,12 @@ gathers display names, and writes census.json. Works one surface at a time.
 import argparse
 import json
 import shutil
+import sys
 from pathlib import Path
+
+# python3 -I leaves the script's own folder off the path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import railgeom  # noqa: E402
 
 
 def dump(value):
@@ -27,16 +32,22 @@ def tidy(value):
     return value
 
 
-def rewrite_lines(src, dst, key=None):
-    """Copy a JSONL file in tidy form, optionally sorted by key(record)."""
+def rewrite_lines(src, dst, key=None, see=None):
+    """Copy a JSONL file in tidy form, optionally sorted by key(record).
+    `see` is shown every record first and may change it."""
     with src.open(encoding="utf-8") as f, dst.open("w", encoding="utf-8") as out:
         if key is None:
             for line in f:
-                out.write(dump(tidy(json.loads(line))) + "\n")
+                record = json.loads(line)
+                if see:
+                    see(record)
+                out.write(dump(tidy(record)) + "\n")
             return
         rows = []
         for line in f:
             record = json.loads(line)
+            if see:
+                see(record)
             rows.append((key(record), dump(tidy(record))))
         rows.sort()
         for _, text in rows:
@@ -113,21 +124,44 @@ def main():
         print(f"assemble: {manifest['entities']} entities, {manifest['samples']} samples")
         return
 
+    prototypes = a.bundle / "prototypes.json"
+    shutil.copyfile(a.script_output / "data-raw-dump.json", prototypes)
+    dump_data = json.loads(prototypes.read_text(encoding="utf-8"))
+    joint_distance = {name: p["joint_distance"] for kind in dump_data.values()
+                      for name, p in kind.items() if "joint_distance" in p}
+    del dump_data
+    pieces = {}
+
+    def collect_rail(record):
+        if "rail_ends" in record:
+            pieces[record["id"]] = railgeom.Piece(record)
+
+    def place_carriages(train):
+        train["carriage_track"] = railgeom.carriage_track(train, pieces, joint_distance)
+        del train["stock"]
+
     # Only this script's own folder is cleared.
     shutil.rmtree(a.bundle / "surfaces", ignore_errors=True)
+    placed = set()
     for s in manifest["surfaces"]:
         src = a.raw / "surfaces" / s["folder"]
         dst = a.bundle / "surfaces" / s["folder"]
         dst.mkdir(parents=True)
         rewrite_document(src / "surface.json", dst / "surface.json")
-        for name in ("tiles", "resources", "fluids"):
+        for name in ("tiles", "resources", "fluids", "rail_segments"):
             rewrite_lines(src / f"{name}.jsonl", dst / f"{name}.jsonl")
-        rewrite_lines(src / "entities.jsonl", dst / "entities.jsonl", entity_key)
-    rewrite_document(a.raw / "defines.json", a.bundle / "defines.json")
-    for name in ("forces", "trains", "platforms", "circuits", "electric", "logistics", "players"):
+        rewrite_lines(src / "entities.jsonl", dst / "entities.jsonl", entity_key, collect_rail)
+        here = [p for p in pieces.values() if p.id not in placed]
+        placed.update(p.id for p in here)
+        with (dst / "rail_crossings.jsonl").open("w", encoding="utf-8") as out:
+            for row in railgeom.crossings(here):
+                out.write(dump(row) + "\n")
+    for name in ("defines", "footprints"):
+        rewrite_document(a.raw / f"{name}.json", a.bundle / f"{name}.json")
+    rewrite_lines(a.raw / "trains.jsonl", a.bundle / "trains.jsonl", see=place_carriages)
+    for name in ("forces", "platforms", "circuits", "electric", "logistics", "players"):
         rewrite_lines(a.raw / f"{name}.jsonl", a.bundle / f"{name}.jsonl")
 
-    shutil.copyfile(a.script_output / "data-raw-dump.json", a.bundle / "prototypes.json")
     (a.bundle / "locale.json").write_text(dump(locale(a.script_output)) + "\n", encoding="utf-8")
     forces = [json.loads(l) for l in (a.bundle / "forces.jsonl").open(encoding="utf-8")]
     text = json.dumps(census(manifest, forces), indent=1, ensure_ascii=False)
