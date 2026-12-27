@@ -600,6 +600,23 @@ impl BeltNet {
         self.segs.iter().enumerate().filter(|(_, s)| s.flags & LIVE != 0).map(|(i, _)| SegId(i as u32))
     }
 
+    /// Segments that are awake. After a tick, and until the next edit is
+    /// committed, a segment whose items are not exactly where they were at the
+    /// end of the tick before is awake; one that just came to rest was then.
+    pub fn awake_segments(&self) -> impl Iterator<Item = SegId> + '_ {
+        let slots = self.awake.iter().enumerate().flat_map(|(w, &bits)| {
+            let mut left = bits;
+            core::iter::from_fn(move || {
+                let b = left.trailing_zeros();
+                (left != 0).then(|| {
+                    left &= left - 1;
+                    w << 6 | b as usize
+                })
+            })
+        });
+        slots.map(|s| self.order[s]).filter(|e| e & (TAG_CUT | TAG_SPLIT) == 0).map(|e| SegId(e & IDX))
+    }
+
     pub fn segment_len(&self, seg: SegId) -> i32 {
         self.segs[seg.idx()].len as i32
     }
