@@ -390,6 +390,10 @@ impl Logi {
         JobId(j)
     }
 
+    /// Whether no robot has taken a job on yet.
+    pub fn job_waits(&self, id: JobId) -> bool {
+        self.jobs.get(id.idx()).is_some_and(|j| j.alive && j.inc + j.done == 0)
+    }
     /// Withdraws a job. Items already delivered to the site are the caller's.
     pub fn cancel_job(&mut self, id: JobId) {
         let j = id.0;

@@ -45,6 +45,7 @@ pub use math::{gap2, heading, isqrt, turn_between};
 pub use pollution::PollutionTotals;
 pub use query::{Counts, CreatureView, ShotView, TurretView};
 pub use rules::{Tuning, PERIOD};
+pub use snap::Field;
 pub use specs::*;
 
 use index::{Index, Node};
@@ -316,6 +317,8 @@ record! {
         body: u32,
         state: u8,
         at: u64,
+        /// Stays open until told otherwise.
+        held: bool,
     }
 }
 
@@ -587,6 +590,8 @@ pub struct Combat {
     /// False between ticks and in the turret stage.
     in_tick: bool,
     scratch: Vec<u32>,
+    /// Where creatures set off or entered a chunk since the last drain.
+    entered: Vec<(SurfaceId, Pos)>,
     work: Work,
     /// Drained by the caller.
     pub out: Outbox,
@@ -634,6 +639,7 @@ impl Default for Combat {
             due: vec![],
             in_tick: false,
             scratch: vec![],
+            entered: vec![],
             work: Work::default(),
             out: Outbox::default(),
         }
@@ -756,12 +762,43 @@ impl Combat {
         self.due.push(token);
     }
 
+    /// For a caller that puts clock deadlines on a timing wheel: the clock and
+    /// value a token waits for, if it still waits for a clock. An event that
+    /// came early because the clock slowed has to be filed again.
+    pub fn awaited(&self, token: u32) -> Option<(u32, u64)> {
+        if token >> TOKEN_BITS != T_TURRET {
+            return None;
+        }
+        let t = self.turrets.get(token & ((1 << TOKEN_BITS) - 1))?;
+        (t.engaged && t.clock < NO_CLOCK).then_some((t.clock, t.ready))
+    }
+
+    /// Chunks that creatures set off in or entered since the last call, for a
+    /// caller that enters bodies only where there may be a fight. They repeat.
+    pub fn drain_entered(&mut self, mut f: impl FnMut(SurfaceId, i32, i32)) {
+        self.entered.drain(..).for_each(|(s, c)| f(s, c.x, c.y));
+    }
+    fn enters(&mut self, body: u32) {
+        let b = &self.bodies[body];
+        let at = (SurfaceId(b.surface), chunk_of(b.pos));
+        if self.entered.last() != Some(&at) {
+            self.entered.push(at);
+        }
+    }
+    /// Whether an enemy turret could hit a body of this class and force that
+    /// has its centre in this chunk.
+    pub fn is_watched(&self, surface: SurfaceId, pos: Pos, force: ForceId, class: u8) -> bool {
+        let c = self.find_chunk(surface.0, chunk_of(pos));
+        c.is_some_and(|c| self.chunks[c as usize].cover.iter().any(|e| e.mask & class != 0 && self.hostile(e.force, force.0)))
+    }
+
     /// The combat stage of tick `now`. `clocks` holds the current value of every
     /// clock given to a turret.
     pub fn tick(&mut self, now: Tick, rng: &mut Rng, clocks: &[u64], q: &impl Query) {
         assert!(now > self.now || now == 0);
         self.now = now;
         self.in_tick = true;
+        self.entered.clear();
         self.pollution_stage(q);
 
         let mut due = std::mem::take(&mut self.due);
@@ -913,7 +950,7 @@ impl Combat {
     pub fn add_structure(&mut self, spec: BodySpecId, surface: SurfaceId, force: ForceId, pos: Pos, tag: u32) -> BodyId {
         let id = self.add_body(Kind::Structure, spec, surface.0, force.0, pos, tag, NIL);
         if self.body_specs[spec.idx()].gate_ticks > 0 {
-            self.bodies[id].part = self.gates.add(Gate { body: id, state: GateState::Closed as u8, at: 0 });
+            self.bodies[id].part = self.gates.add(Gate { body: id, state: GateState::Closed as u8, at: 0, held: false });
         }
         self.stir(id);
         BodyId(id)
@@ -959,6 +996,20 @@ impl Combat {
         let at = g.at;
         self.wake(at, T_GATE, b.part);
     }
+    /// Opens the gate and keeps it open, or lets it close when its time is up.
+    pub fn hold_gate(&mut self, id: BodyId, on: bool) {
+        let part = self.bodies[id.0].part;
+        if std::mem::replace(&mut self.gates[part].held, on) != on {
+            // Either way: its time to stay open starts again now.
+            self.approach_gate(id);
+        }
+    }
+    /// For imports: a gate that stands open closes as if just passed.
+    pub fn set_gate_open(&mut self, id: BodyId) {
+        let part = self.bodies[id.0].part;
+        self.gates[part].state = GateState::Open as u8;
+        self.approach_gate(id);
+    }
     fn gate_timer(&mut self, i: u32) {
         let Some(&g) = self.gates.get(i) else { return };
         if g.state == GateState::Closed as u8 || g.at > self.now {
@@ -969,6 +1020,7 @@ impl Combat {
         let (ticks, hold) = (s.gate_ticks as u64, s.gate_hold as u64);
         let mut tell = |open| self.out.effects.push(Effect::Gate { body: BodyId(g.body), tag: b.tag, open });
         let (state, wait) = match GateState::from_u8(g.state) {
+            Some(GateState::Open) if g.held => (GateState::Open, 0),
             Some(GateState::Opening) => {
                 tell(true);
                 (GateState::Open, hold.max(1))
@@ -979,7 +1031,7 @@ impl Combat {
             }
             _ => (GateState::Closed, 0),
         };
-        self.gates[i] = Gate { body: g.body, state: state as u8, at: self.now + wait };
+        self.gates[i] = Gate { state: state as u8, at: self.now + wait, ..g };
         if wait > 0 {
             self.wake(self.now + wait, T_GATE, i);
         }

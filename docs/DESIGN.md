@@ -129,7 +129,7 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 
 - `EntityId(u32)`: stable, monotonic, never reused, below 2^30 because lane tokens use the top
   two bits. A 16-byte `EntitySlot` per id holds the class and dense row index in one word (class
-  in the top 5 bits, row in the low 27), the timer token, and the first waiter link. A second
+  in the top 6 bits, row in the low 26), the timer token, and the first waiter link. A second
   waiter link and the cold fields every entity has (`EntityInfo`: position, prototype, surface,
   direction, quality, force) are kept apart, by entity id.
 - Each class has its own dense rows with swap-remove and back-pointer fix-up. Crafters,
@@ -144,8 +144,10 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 | 3 | Belt (also underground, splitter) | 11 | Pipe (also tank, heat pipe) | 19 | TrainStop |
 | 4 | Loader | 12 | Pump (also offshore) | 20 | Stock (rolling stock) |
 | 5 | Inserter | 13 | Boiler (also heat exchanger) | 21 | Beacon |
-| 6 | Drill | 14 | Generator (uses fluid or fuel) | 22.. | free; keep them contiguous |
-| 7 | Lab | 15 | Reactor | | |
+| 6 | Drill | 14 | Generator (uses fluid or fuel) | 22 | Turret |
+| 7 | Lab | 15 | Reactor | 23 | Wall |
+| 24 | Gate | 25 | Radar | 26 | Nest |
+| 27 | Tree | | | 28, 29 | free |
 
 - Per surface: chunk map (`BTreeMap<(i32, i32), Chunk>`). A chunk holds the tile ids, the solid
   entity covering each tile, an overlay list of entities that overlap without claiming tiles
@@ -167,7 +169,7 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 
 ## 5. Tick order
 
-`World::tick` runs nine stages (`timing::Stage`, also the order in `tp_stats`):
+`World::tick` runs ten stages (`timing::Stage`, also the order in `tp_stats`):
 
 | # | Stage | What happens |
 |---|---|---|
@@ -180,8 +182,9 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 | 7 | Circuits | Emitters that were touched are sampled, networks settle, conditions that flipped are applied (§17) |
 | 8 | Trains | Per surface: timers, claims, schedules, motion, signals (§18) |
 | 9 | Robots | Robots that finish something, then new assignments; their effects on inventories, then on entities (§19) |
+| 10 | Combat | Gates for trains that come near, then the combat crate's tick, then its effects: rounds, draw, deaths, nests founded, repairs asked for (§20) |
 
-Then `now += 1`. Whatever stages 6 to 9 wake runs in the next tick. The order is fixed and part
+Then `now += 1`. Whatever stages 6 to 10 wake runs in the next tick. The order is fixed and part
 of the snapshot version. Where the real game's observable timing differs by a tick, we change
 the order here, in one place, guided by recorded traces.
 
@@ -445,11 +448,11 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
 | 70..79 | rail | actions 70..75, events 70..73 |
 | 80..89 | world fixes | rejects 80 and 81 |
-| 90..99 | combat | reserved |
+| 90..99 | combat | actions 90..96 (92 to 96 are debug actions), events 90..95, role 90 |
 | 100..109 | space | reserved |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 8), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 9), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -814,8 +817,16 @@ without a store follows its power clock and leaves its network on the frozen one
 
 ## 20. Combat and pollution (`tp-combat`)
 
-Built and tested on its own. **Nothing in the world calls it yet**: no pollution, health, turret
-or creature exists in `tp-sim`.
+Live in the world through `combat*.rs`; the importer does not fill `Prototypes::combat` yet, so an
+imported world has none of it.
+
+**The glue.** World tick `t` is the crate's tick `t + 1`, so that both world clocks read the same
+and a shot due at a time goes off in the world's tick of that time; `file_wakes` alone converts.
+`crate_clock` alone translates clock names. An entity becomes a body of the crate when it is a wall,
+gate, turret or nest, when it is first damaged, or when a fight may reach it: creatures that set off
+or enter a chunk awaken the chunks around them, and a hostile turret those it covers. Emission
+changes where power draw does; boilers report theirs in eighths. Repair is a construction job
+that uses a kit from a roboport, else from the network. Creatures are records, nests entities.
 
 **Pollution** is an integer per chunk. A machine changes its chunk's emission rate when it
 starts or stops (`change_emission`), so cost follows polluted chunks, not machines. A polluted

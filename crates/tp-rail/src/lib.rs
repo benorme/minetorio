@@ -295,6 +295,8 @@ pub struct Rail {
     dirty_sections: Vec<u32>,
 
     dirty_blocks: Vec<u32>,
+    /// Not saved: the caller names them again.
+    watched: Vec<u32>,
     events: Vec<Event>,
     counters: Counters,
     search: route::Search,
@@ -338,6 +340,7 @@ impl Rail {
             dirty_joints: Vec::new(),
             dirty_sections: Vec::new(),
             dirty_blocks: Vec::new(),
+            watched: Vec::new(),
             events: Vec::new(),
             counters: Counters::default(),
             search: route::Search::default(),
@@ -696,6 +699,43 @@ impl Rail {
     /// Trains in the section a piece belongs to. A train may be named twice.
     pub fn section_trains(&self, section: SectionId) -> impl Iterator<Item = TrainId> + '_ {
         self.sections.get(section.idx()).into_iter().flat_map(|s| s.trains.iter().map(|&t| TrainId(t)))
+    }
+
+    /// Report trains that are about to use a piece as [`Event::Near`], or stop
+    /// doing so. Costs nothing but when a train is given more track. Not part of
+    /// the snapshot: say it again after loading.
+    pub fn watch_piece(&mut self, piece: PieceId, on: bool) {
+        match (self.watched.binary_search(&piece.0), on) {
+            (Err(at), true) => self.watched.insert(at, piece.0),
+            (Ok(at), false) => {
+                self.watched.remove(at);
+            }
+            _ => {}
+        }
+    }
+
+    /// Units from the head of a train to the start of a piece that it is about
+    /// to use: negative once it is there. `None` if the piece is not on the
+    /// track it has been given, or lies behind it.
+    pub fn gap_ahead(&self, train: TrainId, piece: PieceId) -> Option<i64> {
+        let tr = self.train_ref(train).ok()?;
+        let p = self.pieces.get(piece.idx()).filter(|p| p.alive && p.sec != NIL)?;
+        let head = self.motion[train.idx()].head;
+        let mut at = tr.tail_start;
+        let mut best: Option<i64> = None;
+        for h in tr.route.get(tr.tail as usize..=tr.auth as usize)? {
+            if self.sections[(h.dart >> 1) as usize].gen != h.gen {
+                break;
+            }
+            if h.dart >> 1 == p.sec {
+                let from = at + self.offset_in_dart(piece.0, h.dart) as i64;
+                if from + p.len as i64 > head - tr.len {
+                    best = Some(best.map_or(from - head, |b| b.min(from - head)));
+                }
+            }
+            at += self.nodes[h.dart as usize].len as i64;
+        }
+        best
     }
 
     /// Whether a train of this length could be put here without touching

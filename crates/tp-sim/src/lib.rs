@@ -101,3 +101,13 @@ pub use robots::{RequestFilter, RequestRules, RequestSection};
 pub mod beacon;
 pub mod extras;
 pub use extras::{Extras, StoreProto};
+
+// --- combat ---
+pub mod combat;
+pub mod combat_build;
+pub mod combat_class;
+pub mod combat_protos;
+pub mod combat_view;
+pub mod testing_combat;
+pub use combat_build::TurretSetup;
+pub use combat_view::{CreatureSeen, Flight, NestSeen, TurretSeen};

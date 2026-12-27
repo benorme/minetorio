@@ -749,6 +749,7 @@ impl Sink for Builder<'_> {
             robot_speed: effect_bp(f.worker_robots_speed_modifier),
             robot_cargo: whole(f.worker_robots_storage_bonus),
             recipe_productivity: f.recipe_productivity.iter().map(|(r, v)| (*r, effect_bp(*v))).collect(),
+            ..Default::default() // combat: damage and shooting speed
         };
         for (t, state) in f.technologies.iter().filter(|t| t.0.is_some()) {
             let p = &protos.techs[t.idx()];

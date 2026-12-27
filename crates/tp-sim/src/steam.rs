@@ -248,11 +248,21 @@ impl World {
                 let own = self.loads.binary_search_by_key(&id, |l| l.id).map(|k| (self.loads[k].room, self.loads[k].there));
                 let stay = self.run_boiler(i, own.unwrap_or((0, 0)));
                 self.pipes.boilers[i].on = stay;
+                self.boiler_emits(i); // combat
                 stay
             }
             _ => false,
         });
         self.pipes.boilers_on = list;
+    }
+
+    // --- combat ---
+    /// In proportion to what it made, in eighths rounded up.
+    fn boiler_emits(&mut self, i: usize) {
+        if !self.protos.combat.emission.is_empty() {
+            let level = (self.boiler_level(i) as u64 * crate::combat::FULL).div_ceil(65536);
+            self.combat.emit(&self.ents, self.pipes.boilers[i].id, level);
+        }
     }
 
     fn boiler_load(&self, id: EntityId) -> Option<Load> {

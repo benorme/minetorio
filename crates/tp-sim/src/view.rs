@@ -273,6 +273,19 @@ impl World {
                 let v = self.reactor_view(entity)?;
                 make(c, v.burning.is_some() as u8, v.burning.is_some(), v.progress, ClockId::WORLD)
             }
+            // --- combat --- `progress` of a turret is where it points.
+            c @ Class::Turret => {
+                let v = self.turret_view(entity)?;
+                Some(Anim { entity, class: c, state: v.unfolded as u8, working: v.target.is_some(), progress: v.facing as u32, power: v.power })
+            }
+            c @ Class::Gate => {
+                let open = self.gate_is_open(entity);
+                make(c, open as u8, open, 0, ClockId::WORLD)
+            }
+            c @ Class::Radar => {
+                let clock = self.clock_of(entity)?;
+                make(c, 1, self.clock_step(clock) > 0, self.radar_progress(entity).unwrap_or(0), clock)
+            }
             _ => None,
         }
     }
@@ -286,6 +299,9 @@ impl World {
         }
         if self.protos.extra.joins.contains_key(&info.proto) {
             return self.wall_sides(id);
+        }
+        if let Some(stage) = self.tree_stage(id) {
+            return stage as u16; // --- combat ---
         }
         match self.protos.entities[info.proto.idx()].data {
             EntityData::Belt { kind: 1 | 3, .. } => if self.is_exit(id) { shape::EXIT } else { shape::ENTRY },

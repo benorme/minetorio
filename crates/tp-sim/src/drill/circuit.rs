@@ -12,6 +12,7 @@ impl World {
         let (id, mining) = (h.id, h.state == Mining as u8);
         let draw = self.drill_draw(i);
         self.grid.set_draw(id, draw);
+        self.drill_emits(i); // combat
         self.freeze(id, stop);
         if !stop && !mining {
             self.ents.enqueue(id);

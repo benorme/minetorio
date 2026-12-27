@@ -28,6 +28,20 @@ impl Combat {
         })
     }
 
+    /// Sends creatures of one force and surface off on a raid at once. It climbs
+    /// up the pollution, or without any goes for whatever is near.
+    pub fn start_raid(&mut self, creatures: &[BodyId]) {
+        let Some(first) = creatures.first() else { return };
+        let b = self.bodies[first.0];
+        let depart = self.turn();
+        let g = self.new_group(b.surface, b.force, Purpose::Raid, b.pos, Pos::default(), depart);
+        for id in creatures {
+            let c = self.bodies[id.0];
+            assert!(c.kind == Kind::Creature as u8 && (c.surface, c.force) == (b.surface, b.force));
+            self.join(c.part, g);
+        }
+    }
+
     pub(crate) fn join(&mut self, c: u32, g: u32) {
         self.leave_nest(c);
         let slot = self.groups[g].places;

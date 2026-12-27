@@ -21,6 +21,7 @@ fn energy(d: &EntityData) -> Option<&EnergySource> {
         | EntityData::Device { source, .. }
         | EntityData::Pump { source, .. } => Some(source),
         EntityData::Roboport { r } => Some(&r.source),
+        EntityData::Turret { source, .. } | EntityData::Radar { source, .. } => Some(source), // combat
         _ => None,
     }
 }
@@ -131,7 +132,7 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
     d.energy = energy(&proto.data).map_or(ENERGY_VOID, |s| s.kind);
 
     let mut invs: Vec<Inventory> = (0..ROLE_HAND)
-        .chain([ROLE_TRASH])
+        .chain([ROLE_TRASH, ROLE_AMMO])
         .filter_map(|role| {
             let slots = w.slots(id, role)?;
             let settings = class == Class::Chest && role == ROLE_MAIN;

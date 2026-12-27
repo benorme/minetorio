@@ -14,8 +14,10 @@ pub enum Stage {
     Circuits,
     Trains,
     Robots,
+    // --- combat ---
+    Combat,
 }
-pub const STAGES: usize = 9;
+pub const STAGES: usize = 10;
 
 /// Counters always run (one add per batch); clocks are read only when enabled.
 #[derive(Clone, Debug, Default)]
@@ -36,6 +38,9 @@ pub struct StageTimes {
     /// Emitters looked at, and networks, combinators and readers evaluated.
     pub sampled: u64,
     pub evaluated: u64,
+    // --- combat ---
+    /// Chunks, timers, groups, creatures and turrets the combat stage visited.
+    pub combat: u64,
 }
 
 impl StageTimes {
