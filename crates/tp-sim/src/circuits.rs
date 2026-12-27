@@ -209,7 +209,9 @@ fn default_settings(kind: u8) -> DeviceSettings {
             note: 0,
             pitched: false,
             stop: false,
+            polyphony: false,
             volume: BP as u16,
+            volume_from: SignalId::NONE,
             reach: 0,
             alert: false,
             on_map: false,
@@ -886,6 +888,10 @@ impl World {
 
     // --- views ----------------------------------------------------------------------------
 
+    /// The networks themselves, to read.
+    pub fn circuits(&self) -> &Circuits {
+        &self.circ.net
+    }
     /// Whether an entity's circuit condition lets it work. True without one.
     /// SEAM: pumps and other classes to come ask this.
     pub fn circuit_enabled(&self, id: EntityId) -> bool {

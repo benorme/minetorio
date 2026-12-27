@@ -98,10 +98,11 @@ state_enum! {
         /// `colour` is `0xRRGGBB`, shown when no signal colours it.
         1 => Lamp { always_on: bool, coloured: bool, mode: u8, colour: u32 },
         /// `reach`: 0 near it, 1 its surface, 2 everywhere. `volume` in basis
-        /// points. With `pitched` the signal's value picks the note.
+        /// points, or the value of `volume_from` in percent if that is set. With
+        /// `pitched` the signal's value picks the note.
         2 => Speaker {
-            instrument: u16, note: u16, pitched: bool, stop: bool, volume: u16, reach: u8,
-            alert: bool, on_map: bool, icon: SignalId, text: String
+            instrument: u16, note: u16, pitched: bool, stop: bool, polyphony: bool, volume: u16,
+            volume_from: SignalId, reach: u8, alert: bool, on_map: bool, icon: SignalId, text: String
         },
         3 => Panel { always_show: bool, on_map: bool, messages: Vec<PanelMessage> },
         /// The handle, which counts while no wire controls the switch.
