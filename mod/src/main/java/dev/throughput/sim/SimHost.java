@@ -8,6 +8,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.Tiles;
 import dev.throughput.world.WorldSync;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
@@ -18,6 +19,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
@@ -51,6 +53,12 @@ public final class SimHost implements AutoCloseable {
 	private final PlayerIds players;
 	private final WorldSync sync;
 	private final Thread thread;
+	/** Sim chunks as last read, so that several readers cost the core one query. */
+	private record ChunkKey(int surface, int cx, int cz) {
+	}
+
+	private static final int CACHED_CHUNKS = 2048;
+	private final ConcurrentHashMap<ChunkKey, Tiles> chunks = new ConcurrentHashMap<>();
 	private final Ledger ledger;
 	private final PlayerPurse purse;
 	private final List<Consumer<SimEvent>> listeners = new CopyOnWriteArrayList<>();
@@ -304,6 +312,8 @@ public final class SimHost implements AutoCloseable {
 	}
 
 	private void dispatch(SimEvent event) {
+		forget(event);
+
 		switch (event) {
 		// The table of surfaces is read with the rest.
 		case SimEvent.SurfaceCreated s -> this.protos = new Protos(this.world);
@@ -363,6 +373,26 @@ public final class SimHost implements AutoCloseable {
 		case Layout.REJECT_BAD_RECIPE -> "This machine cannot make that";
 		default -> "The factory refused (" + reason + ")";
 		};
+	}
+
+	/** Drops cached chunks an event made stale, before anyone is told of it. */
+	private void forget(SimEvent event) {
+		switch (event) {
+		case SimEvent.SurfaceCreated s -> this.chunks.clear();
+		case SimEvent.TilesChanged t -> this.chunks.remove(new ChunkKey(t.surface(), t.cx(), t.cz()));
+		case SimEvent.OreGone o -> this.chunks.remove(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
+		case SimEvent.EntityEvent e -> {
+			Protos.EntityProto p = this.protos.entity(e.entity().proto());
+
+			for (int cz = p == null ? 1 : e.entity().minZ(p) >> 5; p != null && cz <= e.entity().minZ(p) + e.entity().depth(p) - 1 >> 5; cz++) {
+				for (int cx = e.entity().minX(p) >> 5; cx <= e.entity().minX(p) + e.entity().width(p) - 1 >> 5; cx++) {
+					this.chunks.remove(new ChunkKey(e.surface(), cx, cz));
+				}
+			}
+		}
+		default -> {
+		}
+		}
 	}
 
 	/** The tiles an entity event touches, or null if it touches none. */
@@ -587,9 +617,7 @@ public final class SimHost implements AutoCloseable {
 
 	/** The entity over a tile, or null. */
 	public ChunkData.@Nullable Entity at(int surface, int x, int z) {
-		ChunkData chunk = chunk(surface, x >> 5, z >> 5);
-		int i = chunk.coverage(this.protos)[ChunkData.index(x, z)];
-		return i == 0 ? null : chunk.entities[i - 1];
+		return chunk(surface, x >> 5, z >> 5).entity(x, z);
 	}
 
 	// ---- reads, any thread ----
@@ -602,8 +630,16 @@ public final class SimHost implements AutoCloseable {
 		return this.sync;
 	}
 
-	public ChunkData chunk(int surface, int cx, int cz) {
-		return this.world.queryChunk(surface, cx, cz);
+	/**
+	 * What stands in a sim chunk. May lag the core by the events not yet drained,
+	 * each of which marks its chunk to be read and compared again.
+	 */
+	public Tiles chunk(int surface, int cx, int cz) {
+		if (this.chunks.size() > CACHED_CHUNKS) {
+			this.chunks.clear();
+		}
+
+		return this.chunks.computeIfAbsent(new ChunkKey(surface, cx, cz), k -> new Tiles(this.world.queryChunk(k.surface, k.cx, k.cz), this.protos));
 	}
 
 	/** Everything a machine's screen shows; null when it is gone. */

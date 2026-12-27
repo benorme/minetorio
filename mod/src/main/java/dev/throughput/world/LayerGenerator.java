@@ -2,6 +2,7 @@ package dev.throughput.world;
 
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
@@ -25,11 +26,15 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
 /** A layer of ground, what stands on it, and nothing else. */
-abstract class LayerGenerator extends ChunkGenerator {
+public abstract class LayerGenerator extends ChunkGenerator {
 	/** Block at a world column. */
 	interface Column {
 		BlockState at(int x, int z);
 	}
+
+	/** Chunks laid and the time it took, for measurements. */
+	public static final LongAdder CHUNKS = new LongAdder();
+	public static final LongAdder NANOS = new LongAdder();
 
 	private final Holder<Biome> biome;
 
@@ -70,7 +75,10 @@ abstract class LayerGenerator extends ChunkGenerator {
 	@Override
 	public CompletableFuture<ChunkAccess> buildTerrain(ChunkAccess chunk, Blender blender, RandomState randomState,
 			StructureManager structureManager, WorldGenRegion carverBiomeRegion, Set<Holder<Biome>> possibleBiomes) {
+		long start = System.nanoTime();
 		fill(chunk);
+		NANOS.add(System.nanoTime() - start);
+		CHUNKS.increment();
 		return CompletableFuture.completedFuture(chunk);
 	}
 

@@ -100,7 +100,7 @@ public final class WorldSync {
 	private void reconcile(int surface, ServerLevel level, LevelChunk chunk) {
 		int x0 = chunk.getPos().getMinBlockX();
 		int z0 = chunk.getPos().getMinBlockZ();
-		Tiles tiles = new Tiles(this.host.chunk(surface, x0 >> 5, z0 >> 5), this.host.protos());
+		Tiles tiles = this.host.chunk(surface, x0 >> 5, z0 >> 5);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
 		for (int z = z0; z < z0 + 16; z++) {

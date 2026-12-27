@@ -1,6 +1,5 @@
 package dev.throughput.client;
 
-import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Frame;
 import dev.throughput.nat.NativeWorld;
@@ -62,8 +61,8 @@ final class LocalSimClient implements SimClient {
 
 	@Override
 	public Statics chunk(int surface, int cx, int cz) {
-		ChunkData data = this.host.chunk(surface, cx, cz);
-		return new Statics(data.entities, data.coverage(this.host.protos()), Tiles.ore(data));
+		Tiles tiles = this.host.chunk(surface, cx, cz);
+		return new Statics(tiles.entities(), tiles.coverage(), tiles.ore());
 	}
 
 	@Override

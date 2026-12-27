@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
-/** The single definition of which blocks a sim chunk maps to. */
+/** One sim chunk as read, and the single definition of which blocks it maps to. Immutable. */
 public final class Tiles {
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
@@ -24,8 +24,26 @@ public final class Tiles {
 		this.ore = ore(data);
 	}
 
-	/** Per tile, 1 + the resource on it, or 0. */
-	public static short[] ore(ChunkData data) {
+	public ChunkData.@Nullable Entity entity(int x, int z) {
+		int i = this.coverage[ChunkData.index(x, z)];
+		return i == 0 ? null : this.data.entities[i - 1];
+	}
+
+	public ChunkData.Entity[] entities() {
+		return this.data.entities;
+	}
+
+	/** Per tile, 1 + the index into {@link #entities}, or 0. Not to be written to. */
+	public short[] coverage() {
+		return this.coverage;
+	}
+
+	/** Per tile, 1 + the resource on it, or 0. Not to be written to. */
+	public short[] ore() {
+		return this.ore;
+	}
+
+	private static short[] ore(ChunkData data) {
 		short[] out = new short[Layout.CHUNK * Layout.CHUNK];
 
 		for (ChunkData.Ore o : data.ore) {

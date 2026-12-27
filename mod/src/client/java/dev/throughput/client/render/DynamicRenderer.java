@@ -128,6 +128,8 @@ public final class DynamicRenderer {
 	private int light;
 	private double lastTime;
 
+	/** Longest spent since last asked: finding entities, reading the frame, drawing. For measurements. */
+	private final long[] worst = new long[3];
 	private long frameNanos;
 	private int frameVertices;
 	private double avgNanos;
@@ -139,6 +141,13 @@ public final class DynamicRenderer {
 	/** Vertices written last frame. */
 	public int vertices() {
 		return this.vertices;
+	}
+
+	/** Milliseconds, and starts over. */
+	public double[] takeWorst() {
+		double[] out = {this.worst[0] / 1e6, this.worst[1] / 1e6, this.worst[2] / 1e6};
+		java.util.Arrays.fill(this.worst, 0);
+		return out;
 	}
 
 	/** Render-thread time per frame, smoothed. */
@@ -167,14 +176,17 @@ public final class DynamicRenderer {
 		int cz = (int) Math.floor(cam.z) >> 5;
 		view.sim().setView(view.surface(), cx, cz, RenderConfig.NEAR_CHUNKS, RenderConfig.NEAR_CHUNKS);
 		index(view, cx, cz);
+		long indexed = System.nanoTime();
 		SimFrame frame = view.sim().frame();
+		this.worst[0] = Math.max(this.worst[0], indexed - start);
+		this.worst[1] = Math.max(this.worst[1], System.nanoTime() - indexed);
 		// Never run ahead by more than two ticks: a stalled sim should look stalled.
 		float ahead = (float) Math.clamp(view.sim().simTime() - frame.tick(), 0, 2);
 		boolean holding = pose(frame, ahead);
 		boolean moving = false;
 
 		for (Live l : this.live) {
-			l.visible = frustum.isVisible(l.bounds);
+			l.visible = frustum.isVisible(l.bounds) && level.hasChunk(l.entity.x() >> 12, l.entity.z() >> 12);
 			l.spins = l.bounds.distanceToSqr(cam) < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE;
 			moving |= l.visible;
 
@@ -209,7 +221,9 @@ public final class DynamicRenderer {
 	private void timed(Runnable r) {
 		long start = System.nanoTime();
 		r.run();
-		this.frameNanos += System.nanoTime() - start;
+		long spent = System.nanoTime() - start;
+		this.frameNanos += spent;
+		this.worst[2] = Math.max(this.worst[2], spent);
 	}
 
 	/** Finds the entities with moving parts again, when any of them may have changed. */
@@ -282,7 +296,7 @@ public final class DynamicRenderer {
 		return holding;
 	}
 
-	/** Items come in belt order, so remembering one tile saves most lookups. */
+	/** Negative where no chunk is loaded. Items come in belt order, so remembering one tile saves most lookups. */
 	private int light(ClientLevel level, double x, double z) {
 		int bx = (int) Math.floor(x);
 		int bz = (int) Math.floor(z);
@@ -290,7 +304,8 @@ public final class DynamicRenderer {
 		if (bx != this.lightX || bz != this.lightZ) {
 			this.lightX = bx;
 			this.lightZ = bz;
-			this.light = LightCoordsUtil.getLightCoords(level, this.lightPos.set(bx, Surfaces.PART_Y, bz));
+			// Nothing may hang in the air over ground that has not arrived.
+			this.light = level.hasChunk(bx >> 4, bz >> 4) ? LightCoordsUtil.getLightCoords(level, this.lightPos.set(bx, Surfaces.PART_Y, bz)) : -1;
 		}
 
 		return this.light;
@@ -315,6 +330,9 @@ public final class DynamicRenderer {
 
 	private void items(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, SimFrame f, TextureAtlasSprite[] icons, Frustum frustum,
 			Vec3 cam, float ahead) {
+		double dy = DECK - cam.y;
+		double far = RenderConfig.ITEM_DISTANCE * RenderConfig.ITEM_DISTANCE;
+
 		for (int i = 0, n = f.items(); i < n; i++) {
 			int id = f.itemId(i);
 
@@ -326,7 +344,10 @@ public final class DynamicRenderer {
 			double x = (f.itemX(i) + f.itemVx(i) * ahead) * (double) FX;
 			double z = (f.itemZ(i) + f.itemVz(i) * ahead) * (double) FX;
 
-			if (frustum.pointInFrustum(x, DECK, z)) {
+			double dx = x - cam.x;
+			double dz = z - cam.z;
+
+			if (dx * dx + dy * dy + dz * dz < far && frustum.pointInFrustum(x, DECK, z) && light(level, x, z) >= 0) {
 				sprite(pose, out, icons[id], (float) (x - cam.x), (float) (DECK - cam.y), (float) (z - cam.z), light(level, x, z));
 			}
 		}
