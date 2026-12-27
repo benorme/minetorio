@@ -4,7 +4,9 @@
     python3 art/explore/_shared2/review.py art/review/sheet-01.json          draw a sheet again
     python3 art/explore/_shared2/review.py new "Title" [group ...]           the next sheet
 
-A group is `@Heading` or `@same Heading` followed by items `slug:key[:Label]`.
+A group is `@Heading` or `@same Heading` followed by items `slug:key[:Label]`. A key may
+name the shapes to stand side by side, as `underground-belt[0,1]` for entry and exit.
+`+file:Caption` after a group's items adds a picture the agent drew, full width.
 `@same` is for several designs of one machine: equal panels, one scale, one camera.
 `new` takes the next sheet number and the next item numbers from art/review/items.json
 (numbers run on from sheet to sheet and are never reused), writes art/review/sheet-NN.json,
@@ -29,6 +31,16 @@ DOWNLOADS = Path.home() / "Downloads" / "Throughput art review"
 LIBS = {}
 
 
+SHAPES, _posed = {}, V.posed                                     # (model folder, key): shapes to show
+
+
+def posed(lb, key, shapes=None):
+    return _posed(lb, key, shapes or SHAPES.get((id(lb), key)))
+
+
+V.posed = posed
+
+
 def lib(slug):
     if slug not in LIBS:
         LIBS[slug] = P.load(slug)
@@ -39,8 +51,19 @@ def draw(spec):
     groups = spec.get("groups") or [{"title": "", "same": bool(spec.get("same")), "items": spec["items"]}]
     parts = []
     for g in groups:
+        for i in g["items"]:
+            if i.get("shapes"):
+                SHAPES[id(lib(i["slug"])), i["key"]] = i["shapes"]
         items = [(lib(i["slug"]), i["key"], "%s.  %s" % (i["n"], i.get("name") or V.plain(i["key"])), i.get("note", "")) for i in g["items"]]
         body = V.panels(items, most=g.get("across", spec.get("across", 3)), same=bool(g.get("same")), name_size=56, cap=30)
+        for pic in g.get("pictures", []):
+            im = Image.open(ROOT / pic["file"]).convert("RGB")
+            k = min(1, V.FULL / im.width, 1500 / im.height)
+            im = im if k == 1 else im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+            row = Image.new("RGB", (V.FULL, im.height + 70), BG)
+            V.text(row, (0, 8), pic["caption"], 34, INK)
+            row.paste(im, ((V.FULL - im.width) // 2, 64))
+            body = V.down([body, row], 20)
         if g.get("title"):
             head = Image.new("RGB", (V.FULL, 96), BG)
             V.text(head, (0, 14), g["title"], V.SECTION, INK)
@@ -82,14 +105,20 @@ def new(title, args):
             same = a.startswith("@same ")
             groups.append({"title": a[6:] if same else a[1:].strip(), "same": same, "items": []})
             continue
+        if a.startswith("+"):
+            file, _, caption = a[1:].partition(":")
+            groups[-1].setdefault("pictures", []).append({"file": file, "caption": caption})
+            continue
         slug, key, *label = a.split(":", 2)
+        key, _, sh = key.partition("[")
+        shapes = [int(v) for v in sh.rstrip("]").split(",")] if sh else None
         c = card(slug)
         if not groups:
             groups.append({"title": "", "same": False, "items": []})
         one = (c.get("items") or {}).get(key) or {}             # a task that drew several items keeps a card entry for each
         one = one if isinstance(one, dict) else {"caption": one}
         groups[-1]["items"].append({"n": n, "slug": slug, "key": key, "name": (label[0] if label else one.get("name") or c.get("name") or V.plain(key)),
-                                    "note": str(one.get("caption") or c.get("caption") or "")})
+                                    "note": str(one.get("caption") or c.get("caption") or ""), **({"shapes": shapes} if shapes else {})})
         reg.setdefault("shown", []).append({"n": n, "sheet": sheet, "slug": slug, "key": key})
         it = by_key.get(key)
         if it and it["status"] in ("drawing", "redo"):

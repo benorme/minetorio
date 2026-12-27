@@ -1,0 +1,103 @@
+{
+ "name": "sheet-08",
+ "title": "Field Plant: review sheet 8 (items 52 to 59)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Splitters",
+   "same": false,
+   "items": [
+    {
+     "n": 52,
+     "slug": "fp-splitters",
+     "key": "splitter",
+     "name": "Splitter (tier 1)",
+     "note": "Swing-gate belt diverter; a cast weight throws the gate over"
+    },
+    {
+     "n": 53,
+     "slug": "fp-splitters",
+     "key": "fast-splitter",
+     "name": "Fast splitter (tier 2)",
+     "note": "Swing-gate belt diverter; two air rams shove the gate"
+    },
+    {
+     "n": 54,
+     "slug": "fp-splitters",
+     "key": "express-splitter",
+     "name": "Express splitter (tier 3)",
+     "note": "Belt diverter; twin gates swing in step on servo drums"
+    },
+    {
+     "n": 55,
+     "slug": "fp-splitters",
+     "key": "turbo-splitter",
+     "name": "Turbo splitter (tier 4)",
+     "note": "Belt diverter; a V plough shuttles on a linear motor beam"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-review/pics/splitters-with-belts.png",
+     "caption": "The four splitters with their belts"
+    }
+   ]
+  },
+  {
+   "title": "Underground belts (entry, then exit)",
+   "same": false,
+   "items": [
+    {
+     "n": 56,
+     "slug": "fp-underground-belts",
+     "key": "underground-belt",
+     "name": "Underground belt (tier 1)",
+     "note": "Riveted drift portal: striped lip goes in, motor on top comes out",
+     "shapes": [
+      0,
+      1
+     ]
+    },
+    {
+     "n": 57,
+     "slug": "fp-underground-belts",
+     "key": "fast-underground-belt",
+     "name": "Fast underground belt (tier 2)",
+     "note": "Drift portal, galvanised edges, two bars; bigger finned motor",
+     "shapes": [
+      0,
+      1
+     ]
+    },
+    {
+     "n": 58,
+     "slug": "fp-underground-belts",
+     "key": "express-underground-belt",
+     "name": "Express underground belt (tier 3)",
+     "note": "Stainless drift portal, three bars, a light across the mouth",
+     "shapes": [
+      0,
+      1
+     ]
+    },
+    {
+     "n": 59,
+     "slug": "fp-underground-belts",
+     "key": "turbo-underground-belt",
+     "name": "Turbo underground belt (tier 4)",
+     "note": "Stainless drift portal, four bars; black linear-motor fins",
+     "shapes": [
+      0,
+      1
+     ]
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-underground-belts/sheets/bus-iso.png",
+     "caption": "In use"
+    }
+   ]
+  }
+ ]
+}
