@@ -207,3 +207,31 @@ fn a_reactor_feeds_an_exchanger() {
     }
     assert_eq!((h.temp(n[0]), h.produced(n[0])), (80_000, 0));
 }
+
+#[test]
+fn a_node_reports_once_when_it_is_warm_enough() {
+    let mut h = Heat::new();
+    let s = HeatSpec { per_degree: 100_000, max_temp: 100_000, conductance: 50_000, max_transfer: 1 << 40, min_gradient: 0 };
+    let (a, b) = (h.add_node(s, 1500), h.add_node(s, 1500));
+    h.connect(a, b);
+    assert!(!h.wait_temp(b, 1500));
+    assert!(h.wait_temp(b, 5000));
+    h.set_source(a, 1_000_000);
+    let mut at = None;
+    for t in 0..2000 {
+        // The wait survives a save.
+        let mut w = Writer::default();
+        h.save(&mut w);
+        h = Heat::load(&mut Reader::new(&w.buf)).unwrap();
+        h.tick();
+        let warm: Vec<u32> = h.drain_warm().collect();
+        if !warm.is_empty() {
+            assert_eq!((warm, at), (vec![b.0], None));
+            assert!(h.temp(b) >= 5000);
+            at = Some(t);
+        }
+    }
+    assert!(at.is_some());
+    h.set_temp(a, 700);
+    assert_eq!(h.temp(a), 700);
+}

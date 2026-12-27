@@ -224,6 +224,7 @@ fn names_match_the_sim() {
         (REJECT_BLOCKED, Reject::Blocked),
         (REJECT_UNSUPPORTED, Reject::NotSupported),
         (REJECT_BAD_RECIPE, Reject::BadRecipe),
+        (REJECT_FLUID_MIX, Reject::FluidMix),
     ];
     assert!(rejects.iter().all(|(a, b)| *a == *b as u8));
     let classes = [
@@ -238,6 +239,11 @@ fn names_match_the_sim() {
         (CLASS_POLE, Class::Pole),
         (CLASS_SOURCE, Class::Source),
         (CLASS_DEVICE, Class::Device),
+        (CLASS_PIPE, Class::Pipe),
+        (CLASS_PUMP, Class::Pump),
+        (CLASS_BOILER, Class::Boiler),
+        (CLASS_GENERATOR, Class::Generator),
+        (CLASS_REACTOR, Class::Reactor),
     ];
     assert_eq!(classes.len(), Class::COUNT);
     assert!(classes.iter().all(|(a, b)| *a == *b as u8));
@@ -254,6 +260,7 @@ fn names_match_the_sim() {
         (DRILL_MINING, DrillState::Mining),
         (DRILL_OUTPUT_FULL, DrillState::OutputFull),
         (DRILL_NO_FUEL, DrillState::NoFuel),
+        (DRILL_NO_FLUID, DrillState::NoFluid),
     ];
     assert!(drills.iter().all(|(a, b)| *a == *b as u8));
     let labs = [(LAB_NO_RESEARCH, LabState::NoResearch), (LAB_WAIT_PACKS, LabState::WaitPacks), (LAB_WORKING, LabState::Working)];
@@ -349,6 +356,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SET_COMBINATOR, ActionKind::SetCombinator { entity: e, params }),
         (AC_SET_DEVICE, ActionKind::SetDevice { entity: e, settings }),
         (AC_SET_FILTERING, ActionKind::SetFiltering { entity: e, on: true }),
+        (AC_SET_PUMP_FILTER, ActionKind::SetPumpFilter { entity: e, fluid: FluidId(0x2122) }),
     ];
     (actions, vec![(EV_SPEAKER, Event::Speaker { entity: e, playing: true, value: -5 })])
 }

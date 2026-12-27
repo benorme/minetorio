@@ -775,6 +775,8 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
             infinite: flag(v, "infinite", false),
             minimum,
             depletion,
+            // Which fluid, how much, and fluid products: not mapped yet.
+            ..Default::default()
         };
         (name.clone(), row)
     });

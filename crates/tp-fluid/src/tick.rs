@@ -12,6 +12,7 @@ impl Fluids {
     /// every tick from sleeping and waking every tick.
     pub fn tick(&mut self, mut advance: impl FnMut(u32) -> u64) {
         self.reports.clear();
+        self.pump_changes.clear();
         self.work = Work::default();
         let mut at = 0;
         while let Some(f) = self.sources_on.next(at) {
@@ -97,6 +98,7 @@ impl Fluids {
             }
             self.pumps_on.clear(p);
             self.pumps[p as usize].moved = 0;
+            self.pump_changes.push((token, false));
             return;
         }
 
@@ -110,6 +112,9 @@ impl Fluids {
         let n = (owed / CLOCK_ONE).min(src.amount).min(dst.room());
         let pump = &mut self.pumps[p as usize];
         pump.frac = owed % CLOCK_ONE;
+        if pump.moved == 0 && n > 0 {
+            self.pump_changes.push((token, true));
+        }
         pump.moved = n;
         if n > 0 {
             let out = self.drain(a, n);

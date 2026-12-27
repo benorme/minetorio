@@ -42,6 +42,7 @@ state_enum! {
         8 => SetFilter { entity: EntityId, role: u8, slot: u16, item: ItemId },
         9 => SetBar { entity: EntityId, role: u8, bar: u16 },
         /// Turn an underground entrance into an exit or back, or a loader round.
+        /// Mirrors a machine with fluid boxes.
         10 => Flip { entity: EntityId },
         /// Sides are 0 left, 1 right, 2 none. With a filter item, `out_side` is
         /// where that item goes.
@@ -70,6 +71,9 @@ state_enum! {
         /// Have an arm filter even while its list is empty, which then lets
         /// nothing through. Off, an empty list is no filter.
         45 => SetFiltering { entity: EntityId, on: bool },
+        // --- fluids ---
+        /// The one fluid a pump may move, `FluidId::NONE` for any.
+        50 => SetPumpFilter { entity: EntityId, fluid: FluidId },
     }
 }
 
@@ -102,6 +106,9 @@ pub enum Reject {
     Blocked = 4,
     NotSupported = 5,
     BadRecipe = 6,
+    // --- fluids ---
+    /// It would join pipes that hold or are meant for different fluids.
+    FluidMix = 50,
 }
 
 state_enum! {
