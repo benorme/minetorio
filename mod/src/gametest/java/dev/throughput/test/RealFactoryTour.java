@@ -1,17 +1,34 @@
 package dev.throughput.test;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.throughput.Names;
 import dev.throughput.Throughput;
+import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.render.DynamicRenderer;
+import dev.throughput.client.render.ItemIcons;
+import dev.throughput.client.screen.Facts;
+import dev.throughput.client.screen.SimScreen;
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.EntityDetail;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
+import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.LayerGenerator;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.Volume;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -27,6 +44,11 @@ public final class RealFactoryTour implements FabricClientGameTest {
 	private static final double[][] LOOP = {{-64, 105, -660}, {-190, 100, -600}, {-190, 95, -300}, {-190, 100, 180}, {-60, 100, 60}, {-60, 95, -400}};
 	private static final double[][] WALK = {{-190, 66.7, -560}, {-190, 66.7, -480}};
 
+	/** The busiest parts of three other surfaces: x, z. */
+	private static final int[] VULCANUS = {120, 24};
+	private static final int[] FULGORA = {-840, 150};
+	private static final int[] PLATFORM = {-24, 24};
+
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
 	private final long[] frames = new long[1 << 18];
@@ -37,6 +59,7 @@ public final class RealFactoryTour implements FabricClientGameTest {
 	private long dynamicVertices;
 	private int maxVertices;
 	private double worstTick;
+	private Hitches hitches;
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
@@ -87,6 +110,10 @@ public final class RealFactoryTour implements FabricClientGameTest {
 
 			walk();
 			memory("at the end");
+			audit();
+			elsewhere("vulcanus", VULCANUS);
+			elsewhere("fulgora", FULGORA);
+			elsewhere("platform-1", PLATFORM);
 		}
 	}
 
@@ -96,15 +123,22 @@ public final class RealFactoryTour implements FabricClientGameTest {
 	}
 
 	private void shot(String name) {
+		// Players do not write pictures; the stall it makes is not ours.
+		this.resume = Long.MAX_VALUE;
 		this.context.takeScreenshot(TestScreenshotOptions.of("real-" + name + SUFFIX).withSize(1600, 900).disableCounterPrefix()
 				.withDestinationDir(Path.of("../../../run/screenshots")));
-		// Writing the picture stalls the frames right after it.
 		this.resume = System.nanoTime() + 400_000_000L;
 	}
 
 	/** Time between frames; the pause of a screenshot does not count. */
 	private void frame() {
 		long now = System.nanoTime();
+
+		if (this.hitches == null) {
+			this.hitches = new Hitches(Thread.currentThread());
+		}
+
+		this.hitches.frame(now >= this.resume && this.last != 0 ? now - this.last : 0);
 
 		if (now >= this.resume && this.last != 0 && this.count < this.frames.length) {
 			this.frames[this.count++] = now - this.last;
@@ -134,8 +168,10 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			long[] sorted = Arrays.copyOf(this.frames, this.count);
 			Arrays.sort(sorted);
 			int n = Math.max(1, this.count);
-			double[] w = DynamicRenderer.INSTANCE.takeWorst();
-			log("%s: worst index %.2f ms, frame read %.2f, draw %.2f", what, w[0], w[1], w[2]);
+			this.hitches.report(what);
+			NativeWorld.Stats t = SimHost.active().stats();
+			log("%s: core %.2f ms a tick, of which filling the frame %.2f; frame %d KB", what, t.avgTickNanos() / 1e6, t.avgFrameNanos() / 1e6,
+					t.frameBytes() / 1024);
 			log("%s: %d frames, median %.2f ms, p99 %.2f, worst %.2f; dynamic %d vertices mean, %d most, %.3f ms; sim %.2f ms/tick, worst seen %.2f", what,
 					this.count, at(sorted, 0.5), at(sorted, 0.99), at(sorted, 1), this.dynamicVertices / n, this.maxVertices, this.dynamicMillis / n,
 					ThroughputClient.sim().stats().avgTickNanos() / 1e6, this.worstTick);
@@ -223,6 +259,115 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		}
 
 		end("walking at 16");
+	}
+
+	/** Another surface, from above its busiest part and from the ground. */
+	private void elsewhere(String name, int[] at) {
+		this.game.getServer().runCommand("gamemode spectator @a");
+		this.game.getServer().runCommand("execute as @a run throughput goto " + name);
+		int surface = this.game.getServer().computeOnServer(s -> SimHost.active().protos().surfaces.stream().map(p -> p.name()).toList().indexOf(name));
+		this.context.waitFor(mc -> Surfaces.of(mc.level) == surface && ThroughputClient.view(mc.level) != null, 400);
+		String in = "execute in throughput:surface_" + surface + " run teleport @a ";
+		this.game.getServer().runCommand(in + at[0] + " 100 " + (at[1] + 40) + " 180 50");
+		this.context.waitTicks(100);
+		begin();
+		this.context.waitTicks(60);
+		end(name);
+		shot(name + "-above");
+		this.game.getServer().runCommand(in + at[0] + " 70 " + (at[1] + 14) + " 180 18");
+		this.context.waitTicks(40);
+		shot(name + "-low");
+	}
+
+	/** Opens the screens of many different machines, each by looking down on it and clicking. */
+	private void audit() {
+		this.game.getServer().runCommand("gamemode creative @a");
+		List<ChunkData.Entity> picks = this.game.getServer().computeOnServer(s -> {
+			SimHost host = SimHost.active();
+			Map<String, ChunkData.Entity> found = new LinkedHashMap<>();
+			Map<Integer, Integer> perClass = new HashMap<>();
+
+			for (int r = 0; r < 26; r++) {
+				for (int cz = -20 - r; cz <= -20 + r; cz++) {
+					for (int cx = -6 - r; cx <= -6 + r; cx++) {
+						if (Math.max(Math.abs(cx + 6), Math.abs(cz + 20)) != r) {
+							continue;
+						}
+
+						for (ChunkData.Entity e : host.chunk(0, cx, cz).entities()) {
+							Protos.EntityProto p = host.protos().entity(e.proto());
+							String kind = p.name();
+
+							if (p.entityClass() == Layout.CLASS_CRAFTER) {
+								// One of each machine per recipe is too many; two of each will do.
+								EntityDetail d = host.entity(e.id());
+								kind += d.recipe() >= 0 && found.containsKey(kind) ? "+" : "";
+							}
+
+							if (p.entityClass() != Layout.CLASS_INERT && !found.containsKey(kind) && perClass.getOrDefault(p.entityClass(), 0) < 6) {
+								found.put(kind, e);
+								perClass.merge(p.entityClass(), 1, Integer::sum);
+							}
+						}
+					}
+				}
+			}
+
+			return List.copyOf(found.values());
+		});
+		log("audit: %d machines", picks.size());
+		int n = 0;
+
+		for (ChunkData.Entity e : picks) {
+			String name = this.game.getServer().computeOnServer(s -> SimHost.active().protos().entity(e.proto()).name());
+			this.context.runOnClient(mc -> {
+				mc.player.getAbilities().flying = true;
+				mc.player.onUpdateAbilities();
+			});
+			double top = this.context.computeOnClient(mc -> {
+				Protos.EntityProto p = ThroughputClient.sim().entity(e.proto());
+				long column = Volume.of(p).column(e, p, e.x() >> 8, e.z() >> 8);
+				return Surfaces.PART_Y + (64 - Long.numberOfLeadingZeros(column) + 3) / 4;
+			}).doubleValue();
+			this.game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f 180 90",
+					(e.x() >> 8) + 0.5, top + 0.7, (e.z() >> 8) + 0.5));
+			this.context.waitTicks(8);
+			boolean aimed = false;
+
+			try {
+				this.context.waitFor(mc -> Interaction.target() != null && Interaction.target().entity().id() == e.id(), 60);
+				aimed = true;
+				this.context.getInput().pressKey(o -> o.keyUse);
+				this.context.waitFor(mc -> mc.gui.screen() instanceof SimScreen, 40);
+				this.context.waitTicks(6);
+				String says = this.context.computeOnClient(mc -> {
+					EntityDetail d = ThroughputClient.sim().detail(e.id());
+					Protos p = ThroughputClient.sim().protos();
+					Set<String> items = new TreeSet<>();
+					Set<String> bare = new TreeSet<>();
+					d.inventories().forEach(i -> i.slots().stream().filter(x -> x.item() >= 0).forEach(x -> {
+						items.add(Throughput.stack(p, x.item(), x.quality(), 1).getHoverName().getString());
+
+						if (ItemIcons.missing(p.item(x.item()).name())) {
+							bare.add(p.item(x.item()).name());
+						}
+					}));
+					return mc.gui.screen().getTitle().getString() + " | " + mc.gui.screen().getClass().getSimpleName() + " | " + Facts.status(d)
+							+ (d.recipe() < 0 ? "" : " | makes " + Names.of(Names.Kind.RECIPE, p.recipes.get(d.recipe()).name()).getString()) + " | "
+							+ Facts.lines(d, ThroughputClient.sim(), p).stream().map(l -> l.label() + "=" + l.value()).toList() + " | items " + items
+							+ (bare.isEmpty() ? "" : " | NO ICON " + bare);
+				});
+				log("audit %02d %s: %s", n, name, says);
+				shot(String.format(Locale.ROOT, "screen-%02d-%s", n, name));
+				this.context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+				this.context.waitFor(mc -> mc.gui.screen() == null, 40);
+			} catch (AssertionError x) {
+				log("audit %02d %s: FAILED, %s", n, name, aimed ? "no screen" : "could not aim at it");
+				this.context.runOnClient(mc -> mc.gui.setScreen(null));
+			}
+
+			n++;
+		}
 	}
 
 	private static void memory(String when) {
