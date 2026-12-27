@@ -3,6 +3,7 @@
 
     python3 art/explore/_shared2/present.py <slug>                 every sheet
     python3 art/explore/_shared2/present.py <slug> lineup tiers    only these
+    python3 art/explore/_shared2/present.py <slug> version         everything on one tall sheet, png and jpg
     python3 art/explore/_shared2/present.py <slug> --model lab     one model, large, all round
 
 Reads local/art-directions/<slug>/models, writes .../<slug>/sheets.
@@ -858,12 +859,12 @@ SHEETS = {
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("slug")
-    ap.add_argument("sheets", nargs="*", help=", ".join(SHEETS) + ", page")
+    ap.add_argument("sheets", nargs="*", help=", ".join(SHEETS) + ", page, version (version only when named)")
     ap.add_argument("--model", action="append", default=[])
     ap.add_argument("--shape", type=int, default=0)
     ap.add_argument("--no-ao", action="store_true", help="flat light, as round one drew it")
     a = ap.parse_args()
-    bad = set(a.sheets) - set(SHEETS) - {"page"}
+    bad = set(a.sheets) - set(SHEETS) - {"page", "version"}
     if bad:
         ap.error("no such sheet: " + ", ".join(bad))
     lib = load(a.slug, not a.no_ao)
@@ -903,6 +904,9 @@ def main():
             save(headed(made(n), lib.title, SHEETS[n][1]), out / (n + ".png"))
     if not a.sheets or "page" in a.sheets:
         save(board(lib, made), out / "page.png")
+    if "version" in a.sheets:
+        import version                          # it imports this module, so not at the top
+        version.write(lib, made, out)
     print("%.1fs -> %s" % (time.time() - t0, out))
 
 

@@ -15,6 +15,24 @@ python3 art/explore/_shared2/compare.py --machine lab          only that machine
 The kit here is the same as `_shared/kit`; use either. Modelling, shape codes, poses and the
 exported format are in `_shared/README.md` and unchanged. Author with `Model(..., res=32)`.
 
+## Round three
+
+```
+python3 art/explore/_shared2/present.py <slug> version         one tall sheet with everything: version.png and version.jpg (only when named)
+python3 art/explore/_shared2/round3.py                         all finished bw-* versions; open local/art-directions/round3/index.html
+python3 art/explore/_shared2/round3.py --machine lab           only that machine's sheet
+python3 art/explore/_shared2/round3.py bw-control bw-real      only these, finished or not
+```
+
+The version sheet (`version.py`) shows the header, every machine, the changed machines large and at eye level, the world,
+and the field. Its text comes from `bible.md` and the optional `card.json`; `READY3.md` has the details. `round3.py` leaves out a
+version that lacks anything its line-up lists or any of the eight changed machines, and says so.
+
+- The changed machines fill their panels on a version sheet, so they are not at one scale there. On the
+  `round3/changed/` sheets they are: one scale and one camera for every version.
+- Both sheets turn the mining drills to direction 8, so the side the ore leaves by faces the viewer.
+- The yard (`scene-yard`, `scene-yard-eye`) is the same layout and cameras for every version; edit them in `layout.py`.
+
 ## Settings files
 
 Put these beside your code in `art/explore/<slug>/` (or in `local/art-directions/<slug>/`). All optional.

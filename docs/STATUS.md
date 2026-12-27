@@ -215,7 +215,7 @@ its own answer.
 Next, once the owner chooses: merge the choices into one style bible, rebuild
 about ten hero machines, put them in the game for sign-off, then scale out.
 
-## Art round three: Black Works, varied (owner, 2026-12-27, late; running)
+## Art round three: Black Works, varied (owner, 2026-12-27, late; done, waiting for the owner to choose)
 
 The owner looked at round two and said "I like the full freedom ones the
 most". He chose **Black Works** (`hp-free-dark`) with the lab replaced by the
@@ -237,9 +237,25 @@ world.
   rails); a `version` sheet per version and `round3.py` (overview, one sheet
   per changed machine, index) were being built by an agent when this was
   written; `READY3.md` appears there when they work.
-- Eight Opus agents were started at about 22:35. If this session was lost,
-  check each `local/art-directions/bw-*/notes.md` and `sheets/` to see how far
-  each got; none of them commits.
+- All seven versions finished at about 23:00, pass `check.py`, and are inside
+  the budgets (refinery and big drill up to 900; inserters 150; chemical plant
+  600). Sheets were sent to the owner.
+- Rebuild: `present.py <slug> version` per version (one tall sheet each:
+  what is different, every machine, the changed machines close up, in the
+  world, at scale); `round3.py` (per-machine sheets in
+  `local/art-directions/round3/changed/`, index, and a very tall overview);
+  `round3_summary.py` (the one-page summary: the same yard in all seven).
+- The reviewer's read: `bw-skyline` is the easiest to tell machines apart
+  (furnace tiers as bottle kiln, blast furnace, electrode smelter; hook and T
+  inserters; mast and A-frame drills); `bw-pitch` is the darkest and still
+  reads from above (paint on roofs and bands, a lamp colour per family);
+  `bw-welded` is the calmest; `bw-field` has the best electric furnace from
+  above; `bw-foundry` has the weakest mine and its locomotive's side rods lean
+  towards the steampunk the owner rejected; `bw-real` has the quietest
+  surfaces. Recommended to the owner: Skyline's shapes with Pitch's darkness
+  part-way. Not yet decided by the owner.
+- Every version's lab glass needs a translucent render layer in the game, and
+  round vessels are many turned boxes: both are work for the mod's renderer.
 
 ## Queue
 

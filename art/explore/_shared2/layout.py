@@ -168,14 +168,14 @@ YARD = (34, 22)
 Y_TRACK = 16                    # the track's north edge; two tiles wide, the ground's whole length
 Y_ORE = lambda x, z: 0 <= x <= 13 and 0 <= z <= 10 and (x, z) not in ((0, 0), (13, 0), (12, 10), (13, 10), (13, 9), (0, 10))    # noqa: E731
 Y_STONE = lambda x, z: (x >= 25 and z <= 14) or Y_TRACK - 1 <= z < Y_TRACK + 3                                                  # noqa: E731
-Y_PEOPLE = [(19.6, 11.8), (24.6, 5.4), (29.6, 14.7), (20.5, 18.6), (6.4, 11.2)]
+Y_PEOPLE = [(17.15, 10.3), (24.6, 5.4), (30.25, 14.5), (20.5, 18.6), (6.4, 11.2)]
 YARD_KEYS = ("locomotive", "oil-refinery", "big-mining-drill")
-Y_EYES = [("Train on rails", dict(pos=(29.8, 19.2), yaw=292, pitch=5)),
-          ("The mine, along the ore belt", dict(pos=(15.5, 6.5), yaw=270, pitch=5)),
-          ("Big mining drill", dict(pos=(-2.6, 7.6), yaw=56, pitch=14)),
-          ("Smelters", dict(pos=(13.8, 12.6), yaw=55, pitch=8)),
-          ("Refinery", dict(pos=(21.5, 3.5), yaw=90, pitch=14)),
-          ("Lab and beacon", dict(pos=(30.5, 18.8), yaw=355, pitch=10))]
+Y_EYES = [("Train on rails", dict(pos=(29.3, 18.95), yaw=297, pitch=7)),
+          ("The mine, along the ore belt", dict(pos=(13.95, 6.5), yaw=270, pitch=11)),
+          ("Big mining drill", dict(pos=(-4.4, 7.9), yaw=61, pitch=16)),
+          ("Smelters", dict(pos=(15.8, 13.8), yaw=29, pitch=8)),
+          ("Refinery", dict(pos=(33.9, -1.6), yaw=229, pitch=19)),
+          ("Lab and beacon", dict(pos=(30.5, 18.2), yaw=0, pitch=8))]
 
 
 def yard(has):
