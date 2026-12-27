@@ -7,6 +7,11 @@
 //! inside the area show as one item more or less away from a line's start and
 //! end; they are applied and counted. Everything else that differs is a
 //! divergence, after which the line is reset so that later ticks still count.
+//!
+//! What is left is nearly all of one kind: a queue at a splitter moves up one
+//! tick later than here. The same splitter does it at some times and not at
+//! others, so it is no rule of place; it looks like the order in which the game
+//! happens to visit its active lanes, which no export shows.
 mod export_data;
 use export_data::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -205,6 +210,7 @@ fn recorded_motion_is_reproduced() {
         let r = run(&frames);
         let bad: usize = r.kinds.values().map(|k| k.0).sum();
         println!("{name}: {} pieces, {} ticks, {} line states, fed {}, machine edits {}, turns learnt {}, diverged {bad}, first at {:?}", frames[0].len(), r.ticks, r.line_ticks, r.fed, r.edits, r.learnt, r.first);
+        assert!(bad * 100 < r.line_ticks * 3, "{name}: {bad} of {} line states differ", r.line_ticks);
         for (k, v) in &r.kinds {
             println!("   {:>6}  {k} (first at {}){}", v.0, v.1, v.2);
         }

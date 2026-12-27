@@ -480,6 +480,7 @@ impl BeltNet {
     /// `SPLITTER_ENTRY`, or right behind the item ahead if that is nearer.
     fn exit_split(&mut self, lane: u32, input: usize, want: i32, reach: i32, payload: u32) -> Option<i32> {
         let l = &self.lanes[lane as usize];
+        let (cut, cram) = (l.cut, l.in_prio < 2);
         let (first, tries) = if l.mask != 0 {
             let matches = payload & l.mask == l.key;
             let side = if l.out_prio == 1 { 1 } else { 0 };
@@ -491,24 +492,37 @@ impl BeltNet {
         };
         let outs = l.outs;
         // See `step_cut` for why an item in a hand may go down at 0.
-        let least = !l.cut as i32;
+        let least = !cut as i32;
         for t in 0..tries {
             let o = first ^ t;
             if outs[o] == NONE {
                 continue;
             }
-            let room = self.clearance_within(outs[o], LONG + SPLITTER_ENTRY);
+            let t = &self.segs[outs[o] as usize];
+            let (back, some) = (t.back as i32, t.n > 0);
+            // Nearly always the output holds an item or is long enough.
+            let room = if some || t.len as i32 >= LONG + SPLITTER_ENTRY {
+                back
+            } else {
+                self.clearance_within(outs[o], LONG + SPLITTER_ENTRY)
+            };
             let mut p = (SPLITTER_ENTRY + want).min(room - SPACING);
             // A splitter with an input priority crams items in: the spot at the
             // very start of the output only has to be free.
-            if self.lanes[lane as usize].in_prio < 2 && room > 1 {
+            if cram && room > 1 {
                 p = p.max(1);
             }
             if p >= least {
                 let l = &mut self.lanes[lane as usize];
                 l.out_turn = 1 - o as u8;
                 l.in_turn = 1 - input as u8;
-                self.place(outs[o], p, payload, (reach + p - SPLITTER_ENTRY).max(0));
+                let moved = (reach + p - SPLITTER_ENTRY).max(0);
+                if some {
+                    // Behind what is there: `p < room == back`.
+                    self.push_back(outs[o], p, payload, moved);
+                } else {
+                    self.place(outs[o], p, payload, moved);
+                }
                 return Some(p);
             }
         }
@@ -805,6 +819,25 @@ impl BeltNet {
         }
     }
 
+    /// The common case, a whole step with nothing in reach: the front stays
+    /// `SPACING` from a joint, or short of the end where only that matters, and
+    /// nobody waits for the tail. False, changing nothing, if it is not that.
+    #[inline(always)]
+    fn slide(&mut self, id: u32) -> bool {
+        let s = &mut self.segs[id as usize];
+        let speed = s.speed as u16;
+        let kind = s.flags & KIND;
+        let near = if kind >= SIDE { speed } else { speed + SPACING as u16 };
+        if s.n == 0 || s.g0 < near || s.flags & (TIGHT | WAITED | HAS_WAITERS) != 0 {
+            return false;
+        }
+        s.flags &= !HAS_LOG;
+        s.g0 -= speed;
+        s.back += speed;
+        (s.m0, s.tv) = (s.speed, s.speed);
+        true
+    }
+
     #[inline]
     fn step(&mut self, slot: u32) {
         let entry = self.order[slot as usize];
@@ -817,6 +850,9 @@ impl BeltNet {
             return;
         }
         let id = entry & IDX;
+        if self.slide(id) {
+            return;
+        }
         if entry & TAG_FIRST != 0 && self.is_awake(slot + 1) {
             // Both inputs of a splitter lane, side by side. Whose turn it is
             // only matters if both have an item leaving now.

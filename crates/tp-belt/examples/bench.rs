@@ -76,6 +76,7 @@ fn main() {
     // `bench mesh` runs one part for longer, to profile it.
     match std::env::args().nth(1).as_deref() {
         Some("mesh") => return mesh(),
+        Some("mesh-long") => return (0..5).for_each(|_| mesh()),
         Some("arms") => return arms(),
         Some("moving") => return measure("moving", &mut rows(200, 1000, 8, true, 1), 200, 60_000, |_| {}),
         _ => {}
