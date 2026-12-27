@@ -67,7 +67,8 @@ state_struct! {
         pub intakes: BTreeMap<EntityProtoId, Pos>,
         /// For recipes that say which boxes they use: for each fluid ingredient,
         /// then each fluid product, the number of the input or output box, from
-        /// zero. Others use the boxes in order.
+        /// zero. A side that names none is empty: it uses the boxes in order,
+        /// and a single fluid all of them (see `Prototypes::opens_all`).
         pub recipe_boxes: BTreeMap<RecipeId, (Vec<u8>, Vec<u8>)>,
     }
 }
@@ -127,15 +128,31 @@ impl Prototypes {
     }
     /// The box a recipe's `k`-th fluid ingredient or product uses.
     fn recipe_box(&self, plan: &[NodePlan], r: RecipeId, output: bool, k: usize) -> Option<usize> {
-        let k = match self.plumbing.recipe_boxes.get(&r) {
-            Some((ins, outs)) => *if output { outs } else { ins }.get(k)? as usize,
+        let k = match self.named_boxes(r, output) {
+            Some(boxes) => *boxes.get(k)? as usize,
             None => k,
         };
         plan.iter().enumerate().filter(|(_, b)| if output { b.gives } else { b.takes }).nth(k).map(|b| b.0)
     }
+    fn named_boxes(&self, r: RecipeId, output: bool) -> Option<&[u8]> {
+        let (ins, outs) = self.plumbing.recipe_boxes.get(&r)?;
+        Some(if output { &outs[..] } else { &ins[..] }).filter(|b| !b.is_empty())
+    }
+    /// The only fluid on one side of a recipe can use every opening on that side
+    /// of the machine, unless the recipe names its box.
+    fn opens_all(&self, r: RecipeId, output: bool) -> bool {
+        let n = self.recipes.get(r.idx()).map_or(0, |p| if output { p.fluids_out.len() } else { p.fluids_in.len() });
+        n == 1 && self.named_boxes(r, output).is_none()
+    }
     /// What box `b` of a crafter holds under a recipe; `None` if it is unused.
     fn crafter_box(&self, plan: &[NodePlan], r: RecipeId, b: usize) -> Option<FluidId> {
         let p = self.recipes.get(r.idx())?;
+        if plan[b].takes && self.opens_all(r, false) {
+            return Some(p.fluids_in[0].fluid);
+        }
+        if plan[b].gives && self.opens_all(r, true) {
+            return Some(p.fluids_out[0].fluid);
+        }
         let find = |out: bool, n: usize| (0..n).find(|&k| self.recipe_box(plan, r, out, k) == Some(b));
         let taken = find(false, p.fluids_in.len()).map(|k| p.fluids_in[k].fluid);
         taken.or_else(|| find(true, p.fluids_out.len()).map(|k| p.fluids_out[k].fluid))
@@ -474,6 +491,10 @@ impl World {
             if let Some((e, n, r)) = self.port_at(s, tile, dir.opposite(), reach > 0, skip) {
                 return (reach == 0 || k <= r as i32).then_some((e, n, tile));
             }
+            // Whatever lies behind another that looks the same way is its to join.
+            if reach > 0 && self.port_at(s, tile, dir, true, skip).is_some() {
+                return None;
+            }
         }
         None
     }
@@ -570,6 +591,13 @@ impl World {
                 max_extent: if limit == 0 { u32::MAX } else { limit },
             });
             self.pipes.runs.data[run + b] = node.0;
+            if class == Class::Crafter && protos.opens_all(recipe, !p.takes) {
+                // All openings of the side lead to the same stock.
+                let twin = (0..b).find(|&a| plan[a].takes == p.takes).and_then(|a| self.pipes.node(id, a));
+                if let Some(twin) = twin {
+                    self.pipes.net.connect(node, twin).expect("the same fluid");
+                }
+            }
             for port in &p.ports {
                 let at = self.point(&info, mirrored, port);
                 let Some((other, there, tile)) = self.facing(info.surface, at, port.underground, id) else { continue };

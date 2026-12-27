@@ -1,0 +1,149 @@
+[
+ {
+  "title": "Transport belt",
+  "alternatives": [
+   {
+    "label": "A  Quarry trough belt",
+    "key": "trough-transport-belt"
+   },
+   {
+    "label": "B  Steel apron conveyor",
+    "key": "apron-transport-belt"
+   },
+   {
+    "label": "C  Mill roller table",
+    "key": "roller-transport-belt"
+   },
+   {
+    "label": "D  Covered gallery belt",
+    "key": "gallery-transport-belt"
+   }
+  ]
+ },
+ {
+  "title": "Fast belt",
+  "alternatives": [
+   {
+    "label": "A  Quarry trough belt",
+    "key": "trough-fast-transport-belt"
+   },
+   {
+    "label": "B  Steel apron conveyor",
+    "key": "apron-fast-transport-belt"
+   },
+   {
+    "label": "C  Mill roller table",
+    "key": "roller-fast-transport-belt"
+   },
+   {
+    "label": "D  Covered gallery belt",
+    "key": "gallery-fast-transport-belt"
+   }
+  ]
+ },
+ {
+  "title": "Express belt",
+  "alternatives": [
+   {
+    "label": "A  Quarry trough belt",
+    "key": "trough-express-transport-belt"
+   },
+   {
+    "label": "B  Steel apron conveyor",
+    "key": "apron-express-transport-belt"
+   },
+   {
+    "label": "C  Mill roller table",
+    "key": "roller-express-transport-belt"
+   },
+   {
+    "label": "D  Covered gallery belt",
+    "key": "gallery-express-transport-belt"
+   }
+  ]
+ },
+ {
+  "title": "Turbo belt",
+  "alternatives": [
+   {
+    "label": "A  Quarry trough belt",
+    "key": "trough-turbo-transport-belt"
+   },
+   {
+    "label": "B  Steel apron conveyor",
+    "key": "apron-turbo-transport-belt"
+   },
+   {
+    "label": "C  Mill roller table",
+    "key": "roller-turbo-transport-belt"
+   },
+   {
+    "label": "D  Covered gallery belt",
+    "key": "gallery-turbo-transport-belt"
+   }
+  ]
+ },
+ {
+  "title": "Underground belt",
+  "alternatives": [
+   {
+    "label": "A  Quarry trough belt",
+    "key": "trough-underground-belt"
+   },
+   {
+    "label": "B  Steel apron conveyor",
+    "key": "apron-underground-belt"
+   },
+   {
+    "label": "C  Mill roller table",
+    "key": "roller-underground-belt"
+   },
+   {
+    "label": "D  Covered gallery belt",
+    "key": "gallery-underground-belt"
+   }
+  ]
+ },
+ {
+  "title": "Splitter",
+  "alternatives": [
+   {
+    "label": "A  Quarry trough belt",
+    "key": "trough-splitter"
+   },
+   {
+    "label": "B  Steel apron conveyor",
+    "key": "apron-splitter"
+   },
+   {
+    "label": "C  Mill roller table",
+    "key": "roller-splitter"
+   },
+   {
+    "label": "D  Covered gallery belt",
+    "key": "gallery-splitter"
+   }
+  ]
+ },
+ {
+  "title": "Turbo splitter",
+  "alternatives": [
+   {
+    "label": "A  Quarry trough belt",
+    "key": "trough-turbo-splitter"
+   },
+   {
+    "label": "B  Steel apron conveyor",
+    "key": "apron-turbo-splitter"
+   },
+   {
+    "label": "C  Mill roller table",
+    "key": "roller-turbo-splitter"
+   },
+   {
+    "label": "D  Covered gallery belt",
+    "key": "gallery-turbo-splitter"
+   }
+  ]
+ }
+]

@@ -1,0 +1,128 @@
+[
+ {
+  "title": "Burner inserter",
+  "alternatives": [
+   {
+    "label": "A  Knuckle-boom loader",
+    "key": "knuckle-burner-inserter"
+   },
+   {
+    "label": "B  Pillar jib with trolley",
+    "key": "jib-burner-inserter"
+   },
+   {
+    "label": "C  Parallel-link palletiser",
+    "key": "pallet-burner-inserter"
+   },
+   {
+    "label": "D  Forge manipulator",
+    "key": "forge-burner-inserter"
+   }
+  ]
+ },
+ {
+  "title": "Inserter",
+  "alternatives": [
+   {
+    "label": "A  Knuckle-boom loader",
+    "key": "knuckle-inserter"
+   },
+   {
+    "label": "B  Pillar jib with trolley",
+    "key": "jib-inserter"
+   },
+   {
+    "label": "C  Parallel-link palletiser",
+    "key": "pallet-inserter"
+   },
+   {
+    "label": "D  Forge manipulator",
+    "key": "forge-inserter"
+   }
+  ]
+ },
+ {
+  "title": "Long-handed inserter",
+  "alternatives": [
+   {
+    "label": "A  Knuckle-boom loader",
+    "key": "knuckle-long-handed-inserter"
+   },
+   {
+    "label": "B  Pillar jib with trolley",
+    "key": "jib-long-handed-inserter"
+   },
+   {
+    "label": "C  Parallel-link palletiser",
+    "key": "pallet-long-handed-inserter"
+   },
+   {
+    "label": "D  Forge manipulator",
+    "key": "forge-long-handed-inserter"
+   }
+  ]
+ },
+ {
+  "title": "Fast inserter",
+  "alternatives": [
+   {
+    "label": "A  Knuckle-boom loader",
+    "key": "knuckle-fast-inserter"
+   },
+   {
+    "label": "B  Pillar jib with trolley",
+    "key": "jib-fast-inserter"
+   },
+   {
+    "label": "C  Parallel-link palletiser",
+    "key": "pallet-fast-inserter"
+   },
+   {
+    "label": "D  Forge manipulator",
+    "key": "forge-fast-inserter"
+   }
+  ]
+ },
+ {
+  "title": "Bulk inserter",
+  "alternatives": [
+   {
+    "label": "A  Knuckle-boom loader",
+    "key": "knuckle-bulk-inserter"
+   },
+   {
+    "label": "B  Pillar jib with trolley",
+    "key": "jib-bulk-inserter"
+   },
+   {
+    "label": "C  Parallel-link palletiser",
+    "key": "pallet-bulk-inserter"
+   },
+   {
+    "label": "D  Forge manipulator",
+    "key": "forge-bulk-inserter"
+   }
+  ]
+ },
+ {
+  "title": "Stack inserter",
+  "alternatives": [
+   {
+    "label": "A  Knuckle-boom loader",
+    "key": "knuckle-stack-inserter"
+   },
+   {
+    "label": "B  Pillar jib with trolley",
+    "key": "jib-stack-inserter"
+   },
+   {
+    "label": "C  Parallel-link palletiser",
+    "key": "pallet-stack-inserter"
+   },
+   {
+    "label": "D  Forge manipulator",
+    "key": "forge-stack-inserter"
+   }
+  ]
+ }
+]

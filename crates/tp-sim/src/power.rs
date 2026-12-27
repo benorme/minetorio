@@ -7,6 +7,8 @@
 
 // --- circuits ---
 mod circuit;
+// --- importer ---
+mod shared;
 
 use crate::entity::{Class, EntityInfo};
 use crate::job::{ClockId, Clocks};

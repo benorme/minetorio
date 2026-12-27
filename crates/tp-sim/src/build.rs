@@ -119,6 +119,11 @@ impl WorldBuilder {
     pub fn free_power(&mut self, s: SurfaceId) {
         self.w.surfaces[s.idx()].free_power = true;
     }
+    /// Put all machines and sources of a surface on one network, as on a surface
+    /// that is its own grid. Call it once everything stands.
+    pub fn shared_grid(&mut self, s: SurfaceId) {
+        self.w.share_grid(s);
+    }
     /// All 1024 tiles of a chunk, row by row.
     pub fn tiles(&mut self, s: SurfaceId, cx: i32, cy: i32, tiles: &[TileId]) {
         self.w.surfaces[s.idx()].set_tiles(cx, cy, tiles);
@@ -461,5 +466,42 @@ impl World {
     /// Items that lost their place on a belt, among the undrained events.
     pub fn undrained_spills(&self) -> usize {
         self.events.iter().filter(|e| matches!(e, crate::Event::ItemSpilled { .. })).count()
+    }
+    /// All fluid there is, by kind, in 1/65536 unit: pipes, tanks, and what
+    /// machines keep to themselves.
+    pub fn fluid_totals(&self) -> Vec<u64> {
+        let mut sum = vec![0; self.protos.fluids.len()];
+        let mut add = |f: FluidId, n: u64| {
+            if let Some(s) = sum.get_mut(f.idx()) {
+                *s += n;
+            }
+        };
+        for s in self.pipes.net.segments() {
+            let i = self.pipes.net.info(s);
+            add(i.fluid, i.amount);
+        }
+        for h in &self.crafters.hot {
+            let recipe = self.crafter_view(h.id).and_then(|v| self.protos.recipes.get(v.recipe.idx()));
+            if let (Some(r), Some((ins, outs))) = (recipe, self.crafter_fluids(h.id)) {
+                r.fluids_in.iter().zip(ins).for_each(|(f, n)| add(f.fluid, *n));
+                r.fluids_out.iter().zip(outs).for_each(|(f, n)| add(f.fluid, *n));
+            }
+        }
+        // A wagon at a pump is part of the pipes.
+        for c in self.rails.stock.iter().filter(|c| c.node.is_none()) {
+            add(c.fluid, c.amount);
+        }
+        for (id, tank) in self.drills.hot.iter().map(|h| h.id).zip(self.drills.cold.iter().map(|c| c.tank)) {
+            // One that has not begun stands on what it will mine.
+            let info = self.ents.info(id).expect("row without entity");
+            let (x, y) = info.pos.tile();
+            let under = self.surfaces[info.surface.idx()].ore(x, y).map(|o| o.0);
+            let kind = self.drill_view(id).map(|v| v.ore).filter(|o| o.is_some()).or(under);
+            if let Some(r) = kind.and_then(|k| self.protos.resources.get(k.idx())) {
+                add(r.fluid, tank[0]);
+                add(r.fluids_out.first().map_or(FluidId::NONE, |f| f.fluid), tank[1]);
+            }
+        }
+        sum
     }
 }

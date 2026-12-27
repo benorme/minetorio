@@ -119,6 +119,8 @@ pub struct Names {
     /// What an omitted quality and an omitted force stand for.
     pub normal: QualityId,
     pub neutral: ForceId,
+    /// Solar power in orbit of each location, percent.
+    pub orbit_sun: Vec<f64>,
     /// The deposit each entity prototype of that sort stands for.
     pub deposits: Vec<ResourceId>,
 }
@@ -133,7 +135,10 @@ impl Names {
     /// file order.
     /// `footprints` is `footprints.json`, the game's word on how entities stand.
     pub fn new(dump: &str, defines: &Value, footprints: &Value, forces: &[String]) -> Result<Names, String> {
-        let mut protos = protos::parse(dump)?;
+        let root = crate::slim::parse(dump).map_err(|e| e.to_string())?;
+        let mut protos = protos::from_value(&root)?;
+        let sun = |n: &str| ["planet", "space-location"].iter().find_map(|k| root[*k][n]["solar_power_in_space"].as_f64());
+        let orbit_sun = protos.locations.iter().map(|l| sun(l.0).unwrap_or(100.0)).collect();
         for (name, f) in footprints.as_object().into_iter().flatten() {
             let side = |i: usize| f["tiles"][i].as_u64().and_then(|n| u8::try_from(n).ok()).filter(|n| *n > 0);
             let (Some(w), Some(h)) = (side(0), side(1)) else { return Err(format!("{name}: bad footprint")) };
@@ -159,6 +164,7 @@ impl Names {
             routes: table(&protos.routes),
             ammo_categories: table(&protos.ammo_categories),
             forces: NameTable::ordered(forces.iter().map(String::as_str)),
+            orbit_sun,
             deposits: protos.entities.iter().map(|e| protos.resource(e.0).unwrap_or(ResourceId::NONE)).collect(),
             defines: Defines::from_value(defines),
             protos: Arc::new(protos),

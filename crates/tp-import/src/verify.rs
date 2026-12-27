@@ -7,13 +7,16 @@ mod robots;
 mod rail;
 
 use crate::bundle::*;
-use crate::load::Imported;
+use crate::load::{circuits::signal, Imported};
 use crate::model::*;
+use crate::names::Names;
 use crate::report::Findings;
 use std::collections::BTreeMap;
 use std::fmt;
 use tp_base::*;
 use tp_belt::{BeltNet, LineId};
+use tp_circuit::{Sel, SignalId, Wire};
+use tp_sim::World;
 use tp_sim::action::role;
 use tp_sim::job::CLOCK_ONE;
 use tp_sim::proto::EntityData;
@@ -64,6 +67,7 @@ struct Run {
 }
 
 struct Check<'a> {
+    names: &'a Names,
     to: &'a Imported,
     out: Verified,
     runs: Vec<Run>,
@@ -71,14 +75,30 @@ struct Check<'a> {
     back: BTreeMap<u32, u64>,
     /// All accumulators together, joules: theirs and ours.
     charge: (f64, f64),
+    // --- circuits ---
+    /// The circuit networks as given: colour, members, values.
+    circuits: Vec<Given>,
+    // --- fluids ---
+    /// All fluid in the source by kind, 1/65536 unit.
+    fluids: Vec<u64>,
     // --- robots ---
     robots: robots::Seen,
 }
 
+/// A circuit network of the source.
+struct Given {
+    id: u64,
+    wire: Wire,
+    ends: Vec<(u64, u8)>,
+    values: Vec<(SignalId, i64)>,
+}
+
 pub fn verify(bundle: &Bundle, to: &Imported) -> Result<Verified, ImportError> {
-    let mut c = Check { to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), robots: Default::default() };
+    let mut c = Check { names: &bundle.names, to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), circuits: vec![], fluids: vec![0; bundle.names.fluids.len()], robots: Default::default() };
     bundle.read(OnBadLine::Stop, &mut c)?;
     c.links();
+    c.circuits(&bundle.names);
+    c.fluids(&bundle.names);
     let (want, ours) = c.charge;
     c.out.check("charge of all accumulators", (want - ours).abs() <= want * 1e-6 + 1.0, || format!("{ours} J instead of {want} J"));
     Ok(c.out)
@@ -155,6 +175,60 @@ impl Check<'_> {
                 format!("line {} of {} leads to {next:?}, its run to {:?}", r.line, r.unit, r.outs)
             });
         }
+    }
+
+    /// Same members on one wire, and the same values after one tick.
+    fn circuits(&mut self, names: &Names) {
+        let mut later = World::load(&self.to.world.save()).expect("its own snapshot");
+        later.tick();
+        let w = &self.to.world;
+        let mut seen = BTreeMap::new();
+        for g in std::mem::take(&mut self.circuits) {
+            let ends: Vec<_> = g.ends.iter().filter_map(|e| Some((self.to.entity(e.0)?, e.1))).collect();
+            let nets: Vec<_> = ends.iter().map(|e| w.signal_network(*e, g.wire)).collect();
+            let first = nets.first().copied().flatten();
+            let size = first.map_or(0, |n| w.circuits().network_size(n));
+            let together = first.is_some() && nets.iter().all(|n| *n == first);
+            let own = first.is_some_and(|n| seen.insert(n, g.id).is_none());
+            let ok = together && own && size == g.ends.len();
+            self.out.check("circuit network members", ok, || format!("network {}: {size} instead of {}", g.id, g.ends.len()));
+            let (Some(&end), true) = (ends.first(), ok) else { continue };
+            let mut got: Vec<(SignalId, i64)> = later.signals_at(end, Sel::new(g.wire == Wire::Red, g.wire == Wire::Green)).map(|e| (e.0, e.1 as i64)).collect();
+            let mut want = g.values;
+            // Tanks: as they are now. By the next reading a tick has passed, in
+            // which machines hand over what they had in stock.
+            let is_tank = |id: EntityId| w.control(id).is_some() && w.fluid_boxes(id) == 1 && w.crafter_view(id).is_none();
+            let tanks: Vec<EntityId> = ends.iter().map(|e| e.0).filter(|id| is_tank(*id)).collect();
+            if !tanks.is_empty() {
+                let mut sum = BTreeMap::new();
+                for v in tanks.iter().filter_map(|t| w.fluid_view(*t, 0)).filter(|v| v.fluid.is_some()) {
+                    *sum.entry(names.protos.signals.fluid(v.fluid)).or_insert(0) += (v.amount / 65_536) as i64;
+                }
+                got = sum.into_iter().filter(|e| e.1 != 0).collect();
+            }
+            got.sort_unstable();
+            want.sort_unstable();
+            // Boxes of pumps and boilers are part of the pool here, so a tank's
+            // share of it differs a little. The source's own readings are also a
+            // tick older than its contents.
+            let near = got.len() == want.len() && got.iter().zip(&want).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() * 200 <= b.1.abs().max(200));
+            let named = |v: &[(SignalId, i64)]| v.iter().map(|e| (e.0 .0, e.1)).collect::<Vec<_>>();
+            if got != want && near {
+                self.out.explained("circuit values within 0.5 %".into(), || format!("network {}: {:?} instead of {:?}", g.id, named(&got), named(&want)));
+            } else {
+                self.out.check("circuit values", got == want, || format!("network {}: {:?} instead of {:?}", g.id, named(&got), named(&want)));
+            }
+        }
+    }
+    fn fluids(&mut self, names: &Names) {
+        let ours = self.to.world.fluid_totals();
+        for (i, (&want, &have)) in self.fluids.clone().iter().zip(&ours).enumerate().filter(|(_, v)| *v.0 > 0 || *v.1 > 0) {
+            let ok = want.abs_diff(have) <= want / 100_000 + 65_536;
+            let units = |v: u64| v as f64 / 65_536.0;
+            self.out.check("fluid total", ok, || format!("{}: {:.1} instead of {:.1}", names.fluids.name(i as u16), units(have), units(want)));
+        }
+        let open = self.to.world.open_joints();
+        self.out.check("fluid joints closed", open == 0, || format!("{open} open"));
     }
 
     fn entity(&mut self, e: &Entity<'_>) {
@@ -279,7 +353,24 @@ fn places(v: &[(i32, ItemStack)]) -> Vec<i32> {
 impl Visitor for Check<'_> {
     fn record(&mut self, _: &At<'_>, r: &Record<'_>) -> Result<(), String> {
         match r {
-            Record::Entity(e) => self.entity(e),
+            Record::Entity(e) => {
+                self.entity(e);
+                let held = e.body.iter().flat_map(|b| &b.fluids);
+                for f in held.filter(|f| f.segment.is_none() && f.name.is_some()) {
+                    self.fluids[f.name.idx()] += (f.amount * 65_536.0) as u64;
+                }
+            }
+            Record::FluidSegment(f) if f.name.is_some() => self.fluids[f.name.idx()] += (f.amount * 65_536.0) as u64,
+            Record::CircuitNetwork(n) => {
+                let side = |c: Connector| matches!(c, Connector::OutputRed | Connector::OutputGreen) as u8;
+                let names = self.names;
+                self.circuits.push(Given {
+                    id: n.id,
+                    wire: if n.wire == Some(WireColor::Green) { Wire::Green } else { Wire::Red },
+                    ends: n.members.iter().filter_map(|m| Some((m.entity.unit()?, side(m.connector)))).collect(),
+                    values: n.signals.iter().map(|s| (signal(names, &s.signal), s.count)).collect(),
+                });
+            }
             Record::LogisticNetwork(n) => self.logistic_network(n), // robots
             Record::Train(t) => self.train(t), // rail
             _ => {}

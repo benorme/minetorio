@@ -103,7 +103,7 @@ Floats appear only in prototype tables (speeds, durations, temperatures) and in 
 that folds them into a cached integer. Angles and curves use short series in `+ - * /` and
 `sqrt`, so every platform agrees.
 
-Sim (x, y) maps to Minecraft (x, z). One tile is one block. Ground is MC y=64, machines stand at
+Sim (x, y) maps to Minecraft (x, z). One tile is two blocks on each horizontal axis, and machines are twice as tall (owner's decision, 2026-12-27; it was one block before, and the mod's code still assumes that until its next pass: see docs/STATUS.md). The simulation works in tiles and is unaffected. Ground is MC y=64, machines stand at
 y=65.
 
 ## 3. Prototypes
