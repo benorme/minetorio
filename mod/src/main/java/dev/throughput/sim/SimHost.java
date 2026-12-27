@@ -8,6 +8,7 @@ import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Tiles;
 import dev.throughput.world.WorldSync;
@@ -406,6 +407,9 @@ public final class SimHost implements AutoCloseable {
 		case Layout.REJECT_BLOCKED -> "Something is in the way";
 		case Layout.REJECT_UNSUPPORTED -> "That cannot be done to this machine";
 		case Layout.REJECT_BAD_RECIPE -> "This machine cannot make that";
+		case Layout.REJECT_FLUID_MIX -> "That would mix two fluids";
+		case Layout.REJECT_WRONG_FORCE -> "That belongs to another force";
+		case Layout.REJECT_LOCKED -> "That has not been researched yet";
 		default -> "The factory refused (" + reason + ")";
 		};
 	}
@@ -495,7 +499,7 @@ public final class SimHost implements AutoCloseable {
 	 * @param cursor items come from, and return to, the open screen's cursor
 	 */
 	public void push(ServerPlayer player, Action action, boolean cursor) {
-		if (this.closing || failure() != null || player.isSpectator()) {
+		if (this.closing || failure() != null || player.isSpectator() || action.payload().length > action.limit()) {
 			return;
 		}
 
@@ -528,7 +532,10 @@ public final class SimHost implements AutoCloseable {
 				}
 			}
 			case Layout.AC_MINE, Layout.AC_ROTATE, Layout.AC_SET_RECIPE, Layout.AC_SET_FILTER, Layout.AC_SET_BAR, Layout.AC_FLIP,
-					Layout.AC_SET_SPLITTER, Layout.AC_SET_INSERTER -> {
+					Layout.AC_SET_SPLITTER, Layout.AC_SET_INSERTER, Layout.AC_WIRE_SIGNAL, Layout.AC_WIRE_COPPER, Layout.AC_SET_CONTROL,
+					Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_FILTERING, Layout.AC_SET_PUMP_FILTER, Layout.AC_SET_REQUESTS,
+					Layout.AC_SET_REQUEST_RULES, Layout.AC_SET_STORAGE_FILTER, Layout.AC_MARK_DECONSTRUCT, Layout.AC_SET_STOP,
+					Layout.AC_SET_SCHEDULE, Layout.AC_SET_TRAIN_MANUAL, Layout.AC_SEND_TRAIN, Layout.AC_PART_TRAIN, Layout.AC_JOIN_TRAIN -> {
 				if (mayTouch(player, b.getInt())) {
 					send(player, action);
 				}
@@ -583,9 +590,12 @@ public final class SimHost implements AutoCloseable {
 		carry(player, Action.build(surface, proto, x, z, dir, quality, forceOf(player)), cost, false);
 	}
 
-	/** The one place a player's side is decided. The core does not name its forces yet, so all are on the first. */
+	/**
+	 * The one place a player's side is decided: the force that players belong to
+	 * unless told otherwise. The bridge does not say yet who was told otherwise.
+	 */
 	private int forceOf(ServerPlayer player) {
-		return 0;
+		return Math.max(0, this.protos.forces.indexOf(this.protos.forces.stream().filter(Protos.ForceProto::standard).findFirst().orElse(null)));
 	}
 
 	private void put(ServerPlayer player, int entity, int role, int slot, Ledger.Stack stack, boolean cursor) {
@@ -645,6 +655,8 @@ public final class SimHost implements AutoCloseable {
 			return Layout.ROLE_MODULES;
 		} else if (p.is(Layout.IF_FUEL) && d.inventory(Layout.ROLE_FUEL) != null) {
 			return Layout.ROLE_FUEL;
+		} else if (d.inventory(Layout.ROLE_ROBOTS) != null) {
+			return Layout.ROLE_ROBOTS;
 		}
 
 		return d.inventory(Layout.ROLE_INPUT) != null ? Layout.ROLE_INPUT : -1;
@@ -697,5 +709,10 @@ public final class SimHost implements AutoCloseable {
 
 	public void copyFrame(int view, Frame into) {
 		this.world.copyFrame(view, into);
+	}
+
+	/** One thread per view. */
+	public void copySections(int view, SectionFrame into) {
+		this.world.copySections(view, into);
 	}
 }

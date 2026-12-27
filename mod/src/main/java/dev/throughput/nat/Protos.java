@@ -4,10 +4,12 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 
 /** The core's prototype tables, read once per world. Row index is the id. */
@@ -69,8 +71,24 @@ public final class Protos {
 	public record Pack(int item, int count) {
 	}
 
-	/** {@code ticks} and {@code packs} are per unit, at lab speed 1. */
-	public record TechProto(String name, int maxLevel, int ticks, List<Pack> packs) {
+	/**
+	 * {@code ticks} and {@code packs} are per unit, at lab speed 1. {@code needs}
+	 * are the technologies that have to be done first.
+	 */
+	public record TechProto(String name, int maxLevel, int ticks, List<Pack> packs, int firstLevel, List<Integer> needs) {
+	}
+
+	/** What a signal stands for; the ordinal is the core's {@code SignalKind}. */
+	public enum SignalKind {
+		VIRTUAL, ITEM, FLUID, RECIPE, ENTITY, LOCATION, CHUNK, QUALITY
+	}
+
+	/**
+	 * A signal of the ordinary quality. {@code index} is a row in the table of its
+	 * kind; {@code special} is 0, or 1 each, 2 anything, 3 everything; {@code colour}
+	 * is 0xRRGGBB, or -1 if it colours nothing.
+	 */
+	public record SignalProto(String name, SignalKind kind, int index, int special, int colour) {
 	}
 
 	public final List<TileProto> tiles;
@@ -83,6 +101,11 @@ public final class Protos {
 	public final List<ResourceProto> resources;
 	public final List<TechProto> techs;
 	public final List<ForceProto> forces;
+	/** By signal id divided by the number of qualities. Empty if the core does not list them. */
+	public final List<SignalProto> signals;
+	/** Qualities from the lowest level up: the remainder of a signal id. */
+	private final List<Integer> ranked;
+	private final Map<Long, Integer> signalRows = new HashMap<>();
 	private final Map<String, Integer> itemIds = new HashMap<>();
 	/** The ordinary quality, which items do not mention. */
 	public final int baseQuality;
@@ -98,8 +121,16 @@ public final class Protos {
 		this.qualities = rows(w.protoTable(Layout.TABLE_QUALITIES),
 				(n, s) -> new QualityProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), u8(s, 8) == 0xFF ? -1 : u8(s, 8)));
 		this.resources = rows(w.protoTable(Layout.TABLE_RESOURCES), (n, s) -> new ResourceProto(n, id16(s, 0), (u8(s, 2) & 1) != 0));
-		this.techs = rows(w.protoTable(Layout.TABLE_TECHS), (n, s) -> new TechProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), packs(s)));
+		this.techs = rows(w.protoTable(Layout.TABLE_TECHS), (n, s) -> new TechProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), packs(s),
+				after(s) < s.byteSize() ? s.get(Layout.I32, after(s)) : 1, needs(s)));
 		this.forces = rows(w.protoTable(Layout.TABLE_FORCES), (n, s) -> new ForceProto(n, (u8(s, 0) & 1) != 0));
+		this.signals = rows(w.protoTable(Part.TABLE_SIGNALS), (n, s) -> new SignalProto(n, SignalKind.values()[u8(s, 0)], id16(s, 1), u8(s, 3),
+				s.get(Layout.I32, 4)));
+		this.ranked = IntStream.range(0, this.qualities.size()).boxed().sorted(Comparator.comparing(q -> this.qualities.get(q).level())).toList();
+
+		for (int i = 0; i < this.signals.size(); i++) {
+			this.signalRows.put(row(this.signals.get(i).kind(), this.signals.get(i).index()), i);
+		}
 
 		int base = 0;
 
@@ -129,6 +160,22 @@ public final class Protos {
 		int out = u8(s, 14);
 		return new RecipeProto(name, s.get(Layout.I64, 0), s.get(Layout.I32, 8), (flags & Layout.RF_ENABLED) != 0,
 				(flags & Layout.RF_HIDDEN) != 0, parts(s, 15, in), parts(s, 15 + (long) in * Layout.RECIPE_PART, out));
+	}
+
+	/** Where a technology's packs end. */
+	private static long after(MemorySegment s) {
+		return 9 + u8(s, 8) * 6L;
+	}
+
+	private static List<Integer> needs(MemorySegment s) {
+		List<Integer> out = new ArrayList<>();
+		long o = after(s) + 4;
+
+		for (int i = o < s.byteSize() ? id16(s, o) : 0; i > 0; i--) {
+			out.add(id16(s, o += 2));
+		}
+
+		return List.copyOf(out);
 	}
 
 	private static List<Pack> packs(MemorySegment s) {
@@ -170,6 +217,36 @@ public final class Protos {
 		}
 
 		return List.copyOf(out);
+	}
+
+	private static long row(SignalKind kind, int index) {
+		return (long) kind.ordinal() << 32 | index;
+	}
+
+	/** The id of a signal, or {@link Circuit#NO_SIGNAL} if there is none. */
+	public int signal(SignalKind kind, int index, int quality) {
+		Integer base = this.signalRows.get(row(kind, index));
+
+		if (base == null || this.ranked.indexOf(quality) < 0) {
+			return Circuit.NO_SIGNAL;
+		}
+
+		return this.signals.get(base).special() == 0 ? base * this.ranked.size() + this.ranked.indexOf(quality)
+				: Circuit.NO_SIGNAL - this.signals.get(base).special();
+	}
+
+	/** What a signal id stands for, or null for none and unknown ones. */
+	public @Nullable SignalProto signal(int id) {
+		if (id >= Circuit.EVERYTHING && id < Circuit.NO_SIGNAL) {
+			return this.signals.stream().filter(s -> s.special() == Circuit.NO_SIGNAL - id).findFirst().orElse(null);
+		}
+
+		int base = this.ranked.isEmpty() || id < 0 ? -1 : id / this.ranked.size();
+		return base < 0 || base >= this.signals.size() ? null : this.signals.get(base);
+	}
+
+	public int signalQuality(int id) {
+		return id < 0 || this.ranked.isEmpty() ? this.baseQuality : this.ranked.get(id % this.ranked.size());
 	}
 
 	public @Nullable EntityProto entity(int id) {

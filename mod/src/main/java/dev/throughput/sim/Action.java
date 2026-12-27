@@ -1,9 +1,14 @@
 package dev.throughput.sim;
 
+import dev.throughput.nat.Bytes;
+import dev.throughput.nat.Circuit;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Requests;
+import dev.throughput.nat.Schedule;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * What a player asks the sim to do, without the header: the server stamps
@@ -12,6 +17,8 @@ import java.util.List;
 public record Action(byte kind, byte[] payload) {
 	/** What a client may send. Whole-chunk tiles do not fit, by intent. */
 	public static final int MAX_PAYLOAD = 256;
+	/** The same for settings that are lists, such as schedules; Minecraft itself stops at 32 KiB. */
+	public static final int MAX_SETTINGS = 30_000;
 
 	private static ByteBuffer buf(int n) {
 		return ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN);
@@ -22,6 +29,15 @@ public record Action(byte kind, byte[] payload) {
 		return switch (this.kind) {
 		case Layout.AC_CREATE_SURFACE, Layout.AC_SET_TILES, Layout.AC_SET_DAY, Layout.AC_SET_ORE -> false;
 		default -> true;
+		};
+	}
+
+	/** The most its payload may take. */
+	public int limit() {
+		return switch (this.kind) {
+		case Layout.AC_SET_CONTROL, Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_REQUESTS, Layout.AC_SET_STOP,
+				Layout.AC_SET_SCHEDULE -> MAX_SETTINGS;
+		default -> MAX_PAYLOAD;
 		};
 	}
 
@@ -132,6 +148,123 @@ public record Action(byte kind, byte[] payload) {
 		}
 
 		return new Action(Layout.AC_SET_ORE, b.array());
+	}
+
+	private static Action settings(byte kind, int entity, Consumer<Bytes.Out> rest) {
+		Bytes.Out out = new Bytes.Out().i32(entity);
+		rest.accept(out);
+		return new Action(kind, out.done());
+	}
+
+	private static Action toggle(byte kind, int entity, boolean on) {
+		return settings(kind, entity, o -> o.bool(on));
+	}
+
+	// ---- circuits ----
+
+	/** An end of a wire. Side 1 is a combinator's output or the right of a power switch, else 0. */
+	public record WireEnd(int entity, int side) {
+	}
+
+	/** Adds or cuts a red or green wire. */
+	public static Action wireSignal(WireEnd a, WireEnd b, boolean green, boolean on) {
+		return settings(Layout.AC_WIRE_SIGNAL, a.entity, o -> o.u8(a.side).i32(b.entity).u8(b.side).bool(green).bool(on));
+	}
+
+	/** Adds or cuts a copper wire with a power switch at an end. */
+	public static Action wireCopper(WireEnd a, WireEnd b, boolean on) {
+		return settings(Layout.AC_WIRE_COPPER, a.entity, o -> o.u8(a.side).i32(b.entity).u8(b.side).bool(on));
+	}
+
+	public static Action setControl(int entity, Circuit.Control control) {
+		return settings(Layout.AC_SET_CONTROL, entity, control::write);
+	}
+
+	/** The kind has to be that of the combinator. */
+	public static Action setCombinator(int entity, Circuit.Params params) {
+		return settings(Layout.AC_SET_COMBINATOR, entity, params::write);
+	}
+
+	public static Action setDevice(int entity, Circuit.Device settings) {
+		return settings(Layout.AC_SET_DEVICE, entity, settings::write);
+	}
+
+	/** Has an arm filter even while its list is empty, which then lets nothing through. */
+	public static Action setFiltering(int entity, boolean on) {
+		return toggle(Layout.AC_SET_FILTERING, entity, on);
+	}
+
+	// ---- fluids ----
+
+	/** A fluid of -1 lets any through. */
+	public static Action setPumpFilter(int entity, int fluid) {
+		return settings(Layout.AC_SET_PUMP_FILTER, entity, o -> o.u16(fluid));
+	}
+
+	// ---- robots ----
+
+	/** Replaces all sections; others of the same group follow. */
+	public static Action setRequests(int entity, List<Requests.Section> sections) {
+		return settings(Layout.AC_SET_REQUESTS, entity, o -> o.list(sections, Requests.Section::write));
+	}
+
+	public static Action setRequestRules(int entity, Requests.Rules rules) {
+		return settings(Layout.AC_SET_REQUEST_RULES, entity, rules::write);
+	}
+
+	/** -1 for any item, and for any quality. */
+	public static Action setStorageFilter(int entity, int item, int quality) {
+		return settings(Layout.AC_SET_STORAGE_FILTER, entity, o -> o.u16(item).u8(quality));
+	}
+
+	/** Plans something for robots to build. Position as in {@link #build}. */
+	public static Action placeGhost(int surface, int proto, int x, int z, int dir, int quality, int force) {
+		return new Action(Layout.AC_PLACE_GHOST, build(surface, proto, x, z, dir, quality, force).payload);
+	}
+
+	public static Action cancelGhost(int ghost) {
+		return settings(Layout.AC_CANCEL_GHOST, ghost, o -> {
+		});
+	}
+
+	/** Has robots take it away, or not. */
+	public static Action markDeconstruct(int entity, boolean on) {
+		return toggle(Layout.AC_MARK_DECONSTRUCT, entity, on);
+	}
+
+	// ---- rail; a train goes by any of its carriages ----
+
+	/** A {@code limit} of -1 is none. */
+	public static Action setStop(int entity, String name, int limit, int priority, boolean enabled) {
+		return settings(Layout.AC_SET_STOP, entity, o -> o.string(name).i32(limit).u8(priority).bool(enabled));
+	}
+
+	public static Action setSchedule(int entity, Schedule schedule, int current) {
+		return settings(Layout.AC_SET_SCHEDULE, entity, o -> {
+			schedule.write(o);
+			o.i32(current);
+		});
+	}
+
+	public static Action setTrainManual(int entity, boolean manual) {
+		return toggle(Layout.AC_SET_TRAIN_MANUAL, entity, manual);
+	}
+
+	/** Leaves for a stop of its schedule now. */
+	public static Action sendTrain(int entity, int stop) {
+		return settings(Layout.AC_SEND_TRAIN, entity, o -> o.i32(stop));
+	}
+
+	/** Uncouples behind this carriage. */
+	public static Action partTrain(int entity) {
+		return settings(Layout.AC_PART_TRAIN, entity, o -> {
+		});
+	}
+
+	/** Couples with whatever touches the ends of the train. */
+	public static Action joinTrain(int entity) {
+		return settings(Layout.AC_JOIN_TRAIN, entity, o -> {
+		});
 	}
 
 	/** Tick 0 means the next tick. */
