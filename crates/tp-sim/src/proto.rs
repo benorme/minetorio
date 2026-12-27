@@ -201,6 +201,9 @@ state_struct! {
     pub struct TileProto {
         /// Bit set of collision layers.
         pub mask: u64,
+        /// Coarse kind of ground, for display: 0 unknown, 1 earth, 2 grass,
+        /// 3 sand, 4 stone path, 5 concrete, 6 water, 7 other paving.
+        pub ground: u8,
     }
 }
 
@@ -278,6 +281,60 @@ state_struct! {
         pub max_productivity: i32,
         pub enabled: bool,
         pub hidden: bool,
+    }
+}
+
+dense_id!(/// A kind of ore.
+    ResourceId, u8);
+dense_id!(TechId, u16);
+ids!(ResourceId, TechId);
+
+state_struct! {
+    #[derive(Clone, Debug, Default)]
+    pub struct ResourceProto {
+        /// Bit of its category, as in `EntityData::Drill::categories`.
+        pub categories: u64,
+        /// Seconds per cycle at mining speed 1.
+        pub mining_time: f64,
+        /// Item products. Empty if it yields only fluid.
+        pub products: Vec<Product>,
+        /// Mining it uses up a fluid.
+        pub needs_fluid: bool,
+        pub infinite: bool,
+        /// For infinite ones: the least amount left, and the loss per cycle.
+        pub minimum: u32,
+        pub depletion: u32,
+    }
+}
+
+state_enum! {
+    /// What finishing a technology does. Amounts are added per level; those of
+    /// `bp` kind are basis points.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum TechEffect {
+        0 => Other {},
+        1 => HandSize { add: u32 },
+        2 => BulkHandSize { add: u32 },
+        3 => BeltStack { add: u32 },
+        4 => MiningProductivity { bp: i32 },
+        5 => LabSpeed { bp: i32 },
+        6 => LabProductivity { bp: i32 },
+        7 => RecipeProductivity { recipe: RecipeId, bp: i32 },
+    }
+}
+
+state_struct! {
+    #[derive(Clone, Debug, Default)]
+    pub struct TechProto {
+        /// Packs per unit.
+        pub packs: Vec<(ItemId, u32)>,
+        /// Seconds per unit at lab speed 1.
+        pub time: f64,
+        /// Units for the first level, the second, and so on; the last repeats.
+        pub units: Vec<u64>,
+        pub max_level: u32,
+        pub needs: Vec<TechId>,
+        pub effects: Vec<TechEffect>,
     }
 }
 
@@ -435,9 +492,13 @@ pub struct Prototypes {
     pub qualities: Table<QualityProto>,
     pub tiles: Table<TileProto>,
     pub entities: Table<EntityProto>,
+    pub resources: Table<ResourceProto>,
+    pub techs: Table<TechProto>,
     pub tuning: Tuning,
     /// `(item, recipe)` for single-ingredient recipes, sorted. Derived.
     by_input: Vec<(ItemId, RecipeId)>,
+    /// Derived.
+    max_supply: i32,
 }
 
 impl Snap for Prototypes {
@@ -448,6 +509,8 @@ impl Snap for Prototypes {
         self.qualities.put(w);
         self.tiles.put(w);
         self.entities.put(w);
+        self.resources.put(w);
+        self.techs.put(w);
         self.tuning.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
@@ -458,8 +521,11 @@ impl Snap for Prototypes {
             qualities: Snap::get(r)?,
             tiles: Snap::get(r)?,
             entities: Snap::get(r)?,
+            resources: Snap::get(r)?,
+            techs: Snap::get(r)?,
             tuning: Snap::get(r)?,
             by_input: Vec::new(),
+            max_supply: 0,
         };
         p.index();
         Ok(p)
@@ -471,6 +537,8 @@ impl Snap for Prototypes {
         self.qualities.feed(h);
         self.tiles.feed(h);
         self.entities.feed(h);
+        self.resources.feed(h);
+        self.techs.feed(h);
         self.tuning.feed(h);
     }
 }
@@ -486,6 +554,8 @@ impl Prototypes {
             }
         }
         self.by_input.sort_unstable();
+        let supply = |e: &EntityProto| if let EntityData::Pole { supply, .. } = e.data { supply } else { 0 };
+        self.max_supply = self.entities.iter().map(|(_, e)| supply(e)).max().unwrap_or(0);
     }
 
     /// The recipe an auto-recipe machine runs for `item`; lowest id wins.
@@ -493,6 +563,11 @@ impl Prototypes {
         let from = self.by_input.partition_point(|e| e.0 < item);
         let mut same = self.by_input[from..].iter().take_while(|e| e.0 == item);
         same.find(|e| self.recipes[e.1.idx()].categories & categories != 0).map(|e| e.1)
+    }
+
+    /// Largest supply reach of any pole.
+    pub(crate) fn max_supply(&self) -> i32 {
+        self.max_supply
     }
 
     /// Identifies a prototype set, for refusing mismatched peers.
@@ -513,6 +588,12 @@ impl Prototypes {
     }
     pub fn quality(&self, name: &str) -> Option<QualityId> {
         self.qualities.find(name).map(|i| QualityId(i as u8))
+    }
+    pub fn resource(&self, name: &str) -> Option<ResourceId> {
+        self.resources.find(name).map(|i| ResourceId(i as u8))
+    }
+    pub fn tech(&self, name: &str) -> Option<TechId> {
+        self.techs.find(name).map(|i| TechId(i as u16))
     }
     pub fn tile(&self, name: &str) -> Option<TileId> {
         self.tiles.find(name).map(|i| TileId(i as u16))

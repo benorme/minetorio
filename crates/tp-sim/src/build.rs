@@ -1,0 +1,333 @@
+//! Building a world in a given state, for importing. Everything goes through
+//! the code that player actions use; [`WorldBuilder`] then puts saved state on
+//! top, so the first tick finds a world like any other.
+//!
+//! Order of calls: surfaces with tiles and ore, forces, then entities (poles
+//! and machines in any order), then their state. `finish` does the rest.
+
+use crate::action::{InvRole, Reject};
+use crate::entity::{Class, EntityInfo};
+use crate::force::Force;
+use crate::inventory::Slot;
+use crate::proto::*;
+use crate::surface::{Day, Surface};
+use crate::world::World;
+use std::sync::Arc;
+use tp_base::*;
+use tp_belt::{Payload, SplitterConfig};
+
+/// Saved state of a crafting machine besides its inventories.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CraftProgress {
+    /// Finished part (0..1) of the craft under way, whose ingredients are used
+    /// up already; `None` if it is not crafting.
+    pub done: Option<f64>,
+    /// Towards the next bonus cycle, basis points.
+    pub bonus: u32,
+    pub cycles: u32,
+}
+
+/// Saved state of an arm.
+#[derive(Clone, Copy, Debug)]
+pub struct ArmSetup {
+    /// Pickup and drop points relative to the base, if not the prototype's.
+    pub aim: Option<(Pos, Pos)>,
+    pub held: ItemStack,
+    /// The hand, relative to the base. `None`: at the end of its swing.
+    pub hand: Option<Pos>,
+    /// Hand size limit, zero for none.
+    pub limit: u8,
+    pub leave_listed: bool,
+    /// Lanes it may take from, bit per lane; zero for both.
+    pub lanes: u8,
+}
+impl Default for ArmSetup {
+    fn default() -> Self {
+        ArmSetup { aim: None, held: ItemStack::EMPTY, hand: None, limit: 0, leave_listed: false, lanes: 0 }
+    }
+}
+
+pub struct WorldBuilder {
+    w: World,
+    auto_wires: bool,
+    lens: Vec<(EntityId, u8, u16)>,
+    links: Vec<((EntityId, u8), Option<(EntityId, u8, u16)>)>,
+    items: Vec<(EntityId, u8, u16, ItemStack)>,
+    splitters: Vec<(EntityId, SplitterConfig)>,
+    arms: Vec<(EntityId, ItemStack, Option<Pos>)>,
+    crafts: Vec<(EntityId, CraftProgress)>,
+    drills: Vec<(EntityId, f64, u32)>,
+    /// References that named no entity or line of the right kind.
+    pub ignored: u32,
+}
+
+impl WorldBuilder {
+    pub fn new(protos: Arc<Prototypes>, seed: u64) -> WorldBuilder {
+        WorldBuilder {
+            w: World::new(protos, seed),
+            auto_wires: false,
+            lens: vec![],
+            links: vec![],
+            items: vec![],
+            splitters: vec![],
+            arms: vec![],
+            crafts: vec![],
+            drills: vec![],
+            ignored: 0,
+        }
+    }
+    pub fn protos(&self) -> &Arc<Prototypes> {
+        self.w.protos()
+    }
+    fn count(&mut self, ok: bool) {
+        self.ignored += !ok as u32;
+    }
+
+    // --- ground -----------------------------------------------------------
+
+    pub fn surface(&mut self, name: &str, spawn: Pos, day: Day) -> SurfaceId {
+        let mut s = Surface::default();
+        (s.name, s.spawn, s.day) = (name.into(), spawn, day);
+        self.w.add_surface(s)
+    }
+    /// Let electric machines on a surface run without a network.
+    pub fn free_power(&mut self, s: SurfaceId) {
+        self.w.surfaces[s.idx()].free_power = true;
+    }
+    /// All 1024 tiles of a chunk, row by row.
+    pub fn tiles(&mut self, s: SurfaceId, cx: i32, cy: i32, tiles: &[TileId]) {
+        self.w.surfaces[s.idx()].set_tiles(cx, cy, tiles);
+    }
+    pub fn ore(&mut self, s: SurfaceId, x: i32, y: i32, kind: ResourceId, amount: u32) {
+        self.w.surfaces[s.idx()].set_ore(x, y, kind, amount);
+    }
+
+    // --- forces -------------------------------------------------------------
+
+    /// Bonuses, levels, progress and current research, to be filled in.
+    pub fn force(&mut self, f: ForceId) -> &mut Force {
+        self.w.force_mut(f)
+    }
+
+    // --- entities -------------------------------------------------------------
+
+    /// Wire each pole on placement as if a player had built it. Off by default:
+    /// an export lists its wires.
+    pub fn auto_wires(&mut self, on: bool) {
+        self.auto_wires = on;
+    }
+
+    /// Place an entity. The ground is not checked; another solid entity in the
+    /// way of a solid one is an error.
+    pub fn entity(&mut self, info: EntityInfo) -> Result<EntityId, Reject> {
+        let protos = self.w.protos.clone();
+        let p = protos.entities.get(info.proto.idx()).ok_or(Reject::BadPrototype)?;
+        protos.qualities.get(info.quality.idx()).ok_or(Reject::BadPrototype)?;
+        let s = self.w.surfaces.get(info.surface.idx()).ok_or(Reject::NoSuchSurface)?;
+        let class = Class::of(&p.data);
+        if matches!(class, Class::Belt | Class::Loader | Class::Inserter | Class::Drill) && !info.dir.is_cardinal() {
+            return Err(Reject::NotSupported);
+        }
+        let taken = p.solid && self.w.rect(&info).tiles().any(|(x, y)| s.at(x, y).is_some());
+        if taken {
+            return Err(Reject::Blocked);
+        }
+        Ok(self.w.place(info, class, p.solid, self.auto_wires))
+    }
+
+    /// Fill a slot. Machines need their recipe first. False if there is no such
+    /// slot.
+    pub fn slot(&mut self, id: EntityId, role: InvRole, slot: u16, st: ItemStack) -> bool {
+        let inv = self.w.inventory_of(id, role);
+        let ok = inv.is_some_and(|inv| match self.w.inv.slots_mut(inv).get_mut(slot as usize) {
+            Some(s) if st.count > 0 => {
+                *s = Slot { count: st.count, item: st.item, quality: st.quality };
+                true
+            }
+            s => s.is_some(),
+        });
+        self.w.modules_changed(id, role);
+        self.count(ok);
+        ok
+    }
+    /// First slot automation leaves alone, from zero.
+    pub fn bar(&mut self, id: EntityId, role: InvRole, bar: u16) {
+        if let Some(inv) = self.w.inventory_of(id, role) {
+            self.w.inv.set_bar(&mut self.w.ents, inv, bar);
+        }
+    }
+    /// A slot filter of storage, or of an arm (any role).
+    pub fn filter(&mut self, id: EntityId, role: InvRole, slot: u16, item: ItemId, quality: Option<QualityId>) {
+        let ok = if let Some(i) = self.w.inserter_row(id) {
+            self.w.inserter_set_filter(i, slot, item, quality).is_ok()
+        } else if let Some(inv) = self.w.inventory_of(id, role) {
+            self.w.inv.set_filter(&mut self.w.ents, inv, slot, item);
+            true
+        } else {
+            false
+        };
+        self.count(ok);
+    }
+
+    /// Set a machine's recipe. For automatic machines the input decides.
+    pub fn recipe(&mut self, id: EntityId, recipe: RecipeId, quality: QualityId) -> bool {
+        let ok = self.w.crafter_row(id).is_some_and(|i| self.w.crafter_import_recipe(i, recipe, quality));
+        self.count(ok);
+        ok
+    }
+    pub fn craft(&mut self, id: EntityId, p: CraftProgress) {
+        self.crafts.push((id, p));
+    }
+    /// Heat left in a burner, micro-joules.
+    pub fn burner(&mut self, id: EntityId, uj: u64) {
+        match self.w.ents.locate(id) {
+            Some((Class::Crafter, i)) => self.w.crafter_set_fuel(i, uj),
+            Some((Class::Drill, i)) => self.w.drill_set_fuel(i, uj),
+            _ => self.count(false),
+        }
+    }
+    /// Summed beacon effects a machine receives.
+    pub fn beacon_effects(&mut self, id: EntityId, e: Effects) {
+        self.w.set_beacon_effects(id, e);
+    }
+    /// Finished part (0..1) of the ore being mined, and bonus progress in basis
+    /// points.
+    pub fn drill(&mut self, id: EntityId, done: f64, bonus: u32) {
+        self.drills.push((id, done, bonus));
+    }
+    /// What is left of an opened science pack, basis points.
+    pub fn lab_pack(&mut self, id: EntityId, slot: u16, left: u32) {
+        match self.w.ents.locate(id) {
+            Some((Class::Lab, i)) => self.w.lab_set_opened(i, slot as usize, left),
+            _ => self.count(false),
+        }
+    }
+    /// Charge of an accumulator, micro-joules. Equal accumulators of a network
+    /// share theirs.
+    pub fn charge(&mut self, id: EntityId, uj: u64) {
+        if self.w.accumulator_charge(id).is_some() {
+            self.w.disconnect_member(id);
+            self.w.connect_member_charged(id, uj);
+        } else {
+            self.count(false);
+        }
+    }
+    /// A wire between two poles, whatever their distance. Naming it from both
+    /// ends is fine.
+    pub fn wire(&mut self, a: EntityId, b: EntityId) {
+        let ok = self.w.pole_of(a).is_some() && self.w.pole_of(b).is_some();
+        self.w.set_wire(a, b, true, false);
+        self.count(ok);
+    }
+
+    pub fn arm(&mut self, id: EntityId, a: ArmSetup) {
+        let Some(i) = self.w.inserter_row(id) else { return self.count(false) };
+        if let Some((pickup, drop)) = a.aim {
+            self.w.unwatch(id);
+            self.w.inserter_aim(i, pickup, drop);
+            self.w.watch(id);
+        }
+        let ok = self.w.inserter_set(id, a.limit, a.leave_listed, a.lanes).is_ok();
+        self.count(ok);
+        if !a.held.is_empty() || a.hand.is_some() {
+            self.arms.push((id, a.held, a.hand));
+        }
+    }
+
+    // --- belts: `line` counts from 0 in the order of the export --------------
+
+    /// Make an underground end an exit or entrance, or a loader (un)load.
+    pub fn exit(&mut self, id: EntityId, exit: bool) {
+        if self.w.is_exit(id) != exit {
+            let ok = self.w.flip(id).is_ok();
+            self.count(ok);
+        }
+    }
+    pub fn line_len(&mut self, id: EntityId, line: u8, len: u16) {
+        self.lens.push((id, line, len));
+    }
+    /// Where a line leads and how far from that line's start it enters. Links
+    /// that follow from the layout need not be given.
+    pub fn line_link(&mut self, id: EntityId, line: u8, to: Option<(EntityId, u8, u16)>) {
+        self.links.push(((id, line), to));
+    }
+    /// An item at `from_exit` units before the end of its line. Give the items
+    /// of a line front first.
+    pub fn line_item(&mut self, id: EntityId, line: u8, from_exit: u16, st: ItemStack) {
+        self.items.push((id, line, from_exit, st));
+    }
+    pub fn splitter(&mut self, id: EntityId, cfg: SplitterConfig) {
+        self.splitters.push((id, cfg));
+    }
+
+    // --- done -------------------------------------------------------------------
+
+    fn line(&self, id: EntityId, k: u8) -> Option<(usize, tp_belt::LineId)> {
+        let s = self.w.ents.info(id)?.surface.idx();
+        let l = *self.w.belts[s].tiles.lines(id)?.get(k as usize)?;
+        l.is_some().then_some((s, l))
+    }
+
+    /// Items that found no room on their line are events of the new world.
+    pub fn finish(mut self) -> World {
+        for (id, k, len) in std::mem::take(&mut self.lens) {
+            let ok = self.line(id, k).is_some_and(|(s, l)| {
+                let net = &mut self.w.belts[s].net;
+                let d = net.line_desc(l);
+                d.len == len || net.set_line(l, len, d.speed).is_ok()
+            });
+            self.count(ok);
+        }
+        for ((id, k), to) in std::mem::take(&mut self.links) {
+            let to = to.map(|(t, n, at)| self.line(t, n).map(|(s, l)| (s, l, at)));
+            let ok = match (self.line(id, k), to) {
+                (Some((s, l)), None) => self.w.belts[s].net.link(l, None).is_ok(),
+                (Some((s, l)), Some(Some((t, to, at)))) if s == t => self.w.belts[s].net.link(l, Some((to, at))).is_ok(),
+                _ => false,
+            };
+            self.count(ok);
+        }
+        for (id, k, from_exit, st) in std::mem::take(&mut self.items) {
+            let line = self.line(id, k);
+            if let Some((s, l)) = line {
+                let pos = self.w.belts[s].net.line_desc(l).len.saturating_sub(from_exit);
+                let payload = Payload::new(st.item, st.quality, st.count.min(255) as u8);
+                self.w.reseed.push((s as u16, l, pos, payload));
+            }
+            self.count(line.is_some());
+        }
+        for (id, cfg) in std::mem::take(&mut self.splitters) {
+            let ok = self.w.set_splitter(id, cfg).is_ok();
+            self.count(ok);
+        }
+        for f in 0..self.w.forces.len() {
+            if self.w.forces[f].bonuses != Default::default() {
+                self.w.apply_bonuses(ForceId(f as u8));
+            }
+        }
+        // Nobody saw these entities being changed.
+        self.w.events.clear();
+        self.w.commit_belts();
+        self.w.flush_edits();
+        for (id, held, hand) in std::mem::take(&mut self.arms) {
+            if let Some(i) = self.w.inserter_row(id) {
+                self.w.inserter_restore(i, held, hand);
+            }
+        }
+        for (id, p) in std::mem::take(&mut self.crafts) {
+            match self.w.crafter_row(id) {
+                Some(i) => self.w.crafter_restore(i, p.done, p.bonus, p.cycles),
+                None => self.count(false),
+            }
+        }
+        for (id, done, bonus) in std::mem::take(&mut self.drills) {
+            match self.w.ents.locate(id) {
+                Some((Class::Drill, i)) => self.w.drill_restore(i, done, bonus),
+                _ => self.count(false),
+            }
+        }
+        // Every machine is on the wake queue since it was placed, so the first
+        // tick puts each to work or to sleep.
+        self.w
+    }
+}

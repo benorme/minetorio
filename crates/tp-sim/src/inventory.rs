@@ -1,6 +1,7 @@
 //! One arena for every inventory in the world.
 
 use crate::entity::{Entities, WaitKey, WaitKind, WaitList};
+use crate::proto::Prototypes;
 use crate::snap::Snap;
 use std::collections::BTreeMap;
 use tp_base::*;
@@ -260,7 +261,6 @@ impl Inventories {
         match key.kind() {
             WaitKind::InvAdd => Some(&mut h.on_add),
             WaitKind::InvRemove => Some(&mut h.on_remove),
-            WaitKind::LaneItem | WaitKind::LaneSpace => None,
         }
     }
 
@@ -379,6 +379,33 @@ impl Inventories {
         out
     }
 
+    /// Take `need` micro-joules from a burner's store, lighting items of its
+    /// fuel inventory as required. False if the fuel runs out first; what was
+    /// lit stays in the store.
+    pub(crate) fn burn(
+        &mut self,
+        ents: &mut Entities,
+        protos: &Prototypes,
+        (fuel, burnt): (InvId, InvId),
+        store: &mut u64,
+        need: u64,
+    ) -> bool {
+        while *store < need {
+            let one = self.remove(ents, fuel, 1, None, |_| true);
+            if one.is_empty() {
+                return false;
+            }
+            let item = &protos.items[one.item.idx()];
+            *store = store.saturating_add(item.fuel_value);
+            if item.burnt_result.is_some() && burnt.is_some() {
+                let ash = ItemStack { item: item.burnt_result, quality: one.quality, count: 1 };
+                self.insert(ents, burnt, ash, u32::MAX, None);
+            }
+        }
+        *store -= need;
+        true
+    }
+
     /// Bytes per inventory header and per slot, for the layout report.
     pub const LAYOUT: (usize, usize) = (size_of::<Header>(), size_of::<Slot>());
 
@@ -389,28 +416,33 @@ impl Inventories {
     }
 }
 
-/// Register `id` on exactly one source, dropping any earlier registration.
+/// Register link `link` of `id` on a source, dropping its earlier registration.
 #[inline]
-pub(crate) fn sleep_on(ents: &mut Entities, inv: &mut Inventories, id: EntityId, key: WaitKey) {
-    let cur = ents.waiting_on(id);
+pub(crate) fn sleep_on(ents: &mut Entities, inv: &mut Inventories, id: EntityId, link: usize, key: WaitKey) {
+    let cur = ents.waiting_on(id, link);
     if cur == key {
         return;
     }
     if cur != WaitKey::NONE {
-        cancel_wait(ents, inv, id);
+        cancel_link(ents, inv, id, link);
     }
     if let Some(list) = inv.list_mut(key) {
-        ents.link(list, key, id);
+        ents.link(list, key, id, link);
     }
 }
 
-pub(crate) fn cancel_wait(ents: &mut Entities, inv: &mut Inventories, id: EntityId) {
-    let key = ents.waiting_on(id);
+fn cancel_link(ents: &mut Entities, inv: &mut Inventories, id: EntityId, link: usize) {
+    let key = ents.waiting_on(id, link);
     if key != WaitKey::NONE {
         if let Some(list) = inv.list_mut(key) {
-            ents.unlink(list, id);
+            ents.unlink(list, id, link);
         }
     }
+}
+
+pub(crate) fn cancel_waits(ents: &mut Entities, inv: &mut Inventories, id: EntityId) {
+    cancel_link(ents, inv, id, 0);
+    cancel_link(ents, inv, id, 1);
 }
 
 #[cfg(test)]

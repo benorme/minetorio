@@ -1,0 +1,467 @@
+//! Electricity in the world: poles, sources, and who is on which clock
+//! (DESIGN section 10).
+//!
+//! `tp_power` knows members and poles; [`Grid`] maps them to entities and its
+//! network clocks to entries of the world's clock table. Machines call
+//! [`Grid::set_draw`] when they start or stop, and nothing else.
+
+use crate::entity::{Class, EntityInfo};
+use crate::job::{ClockId, Clocks};
+use crate::proto::*;
+use crate::surface::{Surface, TileRect};
+use crate::tune;
+use crate::world::World;
+use std::collections::BTreeMap;
+use tp_base::*;
+use tp_power::{MemberId, NetId, PoleId, Power};
+
+/// Every machine is in the class served before surplus consumers.
+const CLASS: tp_power::Class = tp_power::Class::Secondary;
+
+state_struct! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct PoleRow { pub id: EntityId, pub(crate) pole: PoleId }
+}
+state_struct! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct SourceRow { pub id: EntityId }
+}
+state_struct! {
+    /// A clock for consumers in several networks at once.
+    #[derive(Clone, Copy, Debug)]
+    struct Shared { clock: ClockId, users: u32 }
+}
+
+state_struct! {
+    #[derive(Default)]
+    pub struct Grid {
+        pub(crate) net: Power,
+        /// Power member of each entity, `NONE` for most.
+        member: Vec<MemberId>,
+        /// The reverse, by member and by pole.
+        owner: Vec<EntityId>,
+        pole_owner: Vec<EntityId>,
+        /// Clock of each network, by network id.
+        clocks: Vec<ClockId>,
+        /// By sorted network ids.
+        shared: BTreeMap<Vec<u32>, Shared>,
+        spare: Vec<ClockId>,
+    }
+}
+
+fn joules(uj: u64) -> f64 {
+    // Exact again after `tp_power::to_uj` for anything below 2^44.
+    uj as f64 / tp_power::UJ
+}
+
+fn slot<T: Copy>(v: &mut Vec<T>, i: usize, fill: T) -> &mut T {
+    if v.len() <= i {
+        v.resize(i + 1, fill);
+    }
+    &mut v[i]
+}
+
+impl Grid {
+    /// A machine's draw in micro-joules per tick, idle part included. Ignored
+    /// for machines that are not on electricity.
+    #[inline]
+    pub(crate) fn set_draw(&mut self, id: EntityId, uj: u64) {
+        let m = self.member_of(id);
+        if m.is_some() {
+            self.net.set_draw(m, joules(uj));
+        }
+    }
+    #[inline]
+    pub(crate) fn member_of(&self, id: EntityId) -> MemberId {
+        self.member.get(id.idx()).copied().unwrap_or(MemberId::NONE)
+    }
+
+    fn clock_of_net(&mut self, n: NetId, clocks: &mut Clocks) -> ClockId {
+        let c = slot(&mut self.clocks, n.idx(), ClockId::NONE);
+        if c.is_none() {
+            *c = self.spare.pop().unwrap_or_else(|| clocks.add());
+        }
+        // The id may have belonged to another network before.
+        clocks.set_value(*c, self.net.clock(n, CLASS));
+        clocks.set_step(*c, self.net.satisfaction(n, CLASS));
+        *c
+    }
+
+    fn mean(net: &Power, nets: &[u32]) -> (u64, u64) {
+        let k = nets.len() as u128;
+        let of = |f: fn(&Power, NetId, tp_power::Class) -> u64| {
+            (nets.iter().map(|&n| f(net, NetId(n), CLASS) as u128).sum::<u128>() / k) as u64
+        };
+        (of(Power::clock), of(Power::satisfaction))
+    }
+
+    /// Take a user off `c`, if that is a shared clock.
+    fn unshare(&mut self, c: ClockId) {
+        let Some((key, _)) = self.shared.iter().find(|(_, s)| s.clock == c) else { return };
+        let key = key.clone();
+        let s = self.shared.get_mut(&key).expect("just found");
+        s.users -= 1;
+        if s.users == 0 {
+            self.shared.remove(&key);
+            self.spare.push(c);
+        }
+    }
+
+    /// The clock a consumer belongs on now.
+    fn clock_for(&mut self, m: MemberId, clocks: &mut Clocks) -> ClockId {
+        let nets = self.net.networks_of(m);
+        match nets.len() {
+            0 => ClockId::FROZEN,
+            1 => self.clock_of_net(nets[0], clocks),
+            _ => {
+                let mut key: Vec<u32> = nets.iter().map(|n| n.0).collect();
+                key.sort_unstable();
+                let (value, step) = Grid::mean(&self.net, &key);
+                let spare = &mut self.spare;
+                let s = self.shared.entry(key).or_insert_with(|| Shared {
+                    clock: spare.pop().unwrap_or_else(|| clocks.add()),
+                    users: 0,
+                });
+                s.users += 1;
+                clocks.set_value(s.clock, value);
+                clocks.set_step(s.clock, step);
+                s.clock
+            }
+        }
+    }
+
+    /// One tick of every network, then their clocks. A resting network costs
+    /// one read.
+    pub(crate) fn tick(&mut self, suns: &[f64], clocks: &mut Clocks) {
+        self.net.tick(suns);
+        for n in self.net.networks() {
+            if let Some(&c) = self.clocks.get(n.idx()).filter(|c| c.is_some()) {
+                clocks.set_step(c, self.net.satisfaction(n, CLASS));
+            }
+        }
+        for (key, s) in &self.shared {
+            clocks.set_step(s.clock, Grid::mean(&self.net, key).1);
+        }
+        clocks.advance();
+        // A mean is rounded down once, not every tick, so set it outright.
+        for (key, s) in &self.shared {
+            clocks.set_value(s.clock, Grid::mean(&self.net, key).0);
+        }
+    }
+
+    pub fn power(&self) -> &Power {
+        &self.net
+    }
+}
+
+/// Whether a footprint overlaps the square of half-size `reach` around `c`.
+fn covers(c: Pos, reach: i32, r: TileRect) -> bool {
+    let hit = |c: i32, lo: i32, n: i32| c - reach < (lo + n) * FX && c + reach > lo * FX;
+    hit(c.x, r.x0, r.w) && hit(c.y, r.y0, r.h)
+}
+
+impl World {
+    pub(crate) fn stage_power(&mut self) {
+        let one = (1u64 << 32) as f64;
+        self.suns.clear();
+        self.suns.extend(self.surfaces.iter().map(|s| s.day.sun(self.now) as f64 / one));
+        self.grid.tick(&self.suns, &mut self.clocks);
+    }
+
+    fn pole_reach(&self, id: EntityId) -> (i32, i32) {
+        let info = self.ents.info(id).expect("a pole");
+        match self.protos.entities[info.proto.idx()].data {
+            EntityData::Pole { wire_reach, supply } => (wire_reach, supply),
+            _ => (0, 0),
+        }
+    }
+    pub(crate) fn pole_of(&self, id: EntityId) -> Option<PoleId> {
+        match self.ents.locate(id)? {
+            (Class::Pole, i) => Some(self.poles[i].pole),
+            _ => None,
+        }
+    }
+
+    /// Whether this entity takes electricity, as its prototype says.
+    fn is_electric(data: &EntityData) -> bool {
+        use EntityData::*;
+        match data {
+            Crafter { c } => c.source.kind == source::ELECTRIC,
+            Inserter { source, .. } | Drill { source, .. } | Lab { source, .. } => source.kind == source::ELECTRIC,
+            _ => false,
+        }
+    }
+
+    /// Give a new entity its member and attach it to every pole that covers it.
+    pub(crate) fn connect_member(&mut self, id: EntityId) {
+        self.connect_member_charged(id, 0)
+    }
+    /// The charge matters for accumulators only.
+    pub(crate) fn connect_member_charged(&mut self, id: EntityId, charge: u64) {
+        let info = *self.ents.info(id).expect("just built");
+        let protos = self.protos.clone();
+        let p = &protos.entities[info.proto.idx()];
+        let net = &mut self.grid.net;
+        let electric = World::is_electric(&p.data);
+        let m = match &p.data {
+            _ if electric => {
+                if self.surfaces[info.surface.idx()].free_power {
+                    return self.set_clock(id, ClockId::WORLD);
+                }
+                net.add_consumer(CLASS)
+            }
+            // Better panels and accumulators give and hold more.
+            EntityData::Solar { output } => {
+                net.add_solar(joules(*output) * protos.qualities[info.quality.idx()].power as f64 / BP as f64)
+            }
+            EntityData::Accumulator { capacity, input, output } => {
+                let q = protos.qualities[info.quality.idx()].power as f64 / BP as f64;
+                net.add_accumulator(joules(*capacity) * q, joules(*input) * q, joules(*output) * q, joules(charge))
+            }
+            EntityData::Generator { .. } => net.add_generator(1),
+            _ => return,
+        };
+        *slot(&mut self.grid.member, id.idx(), MemberId::NONE) = m;
+        *slot(&mut self.grid.owner, m.idx(), EntityId::NONE) = id;
+        let rect = self.rect(&info);
+        let far = protos.max_supply().div_euclid(FX) + 1;
+        for pole in self.surfaces[info.surface.idx()].poles_near(rect.grown(far)) {
+            let at = self.ents.info(pole).expect("listed pole").pos;
+            if covers(at, self.pole_reach(pole).1, rect) {
+                let pole = self.pole_of(pole).expect("listed pole");
+                self.grid.net.attach(m, pole);
+            }
+        }
+        if electric {
+            self.set_clock(id, ClockId::FROZEN);
+            self.sync_member(m);
+            let draw = self.draw_of(id);
+            self.grid.set_draw(id, draw);
+        } else if let EntityData::Generator { .. } = p.data {
+            self.set_generator_output(id, generator_rating(&protos, p));
+        }
+        self.drop_reported_jumps();
+    }
+
+    /// What a machine draws in its present state.
+    fn draw_of(&self, id: EntityId) -> u64 {
+        match self.ents.locate(id) {
+            Some((Class::Crafter, i)) => self.crafter_draw(i),
+            Some((Class::Inserter, i)) => self.inserter_draw(i),
+            Some((Class::Drill, i)) => self.drill_draw(i),
+            Some((Class::Lab, i)) => self.lab_draw(i),
+            _ => 0,
+        }
+    }
+
+    /// SEAM for the fluid stage: what a generator could give this tick, in
+    /// micro-joules. Until fluids are wired every generator, burning ones
+    /// included, is taken to run at its full rating.
+    pub(crate) fn set_generator_output(&mut self, id: EntityId, uj: u64) {
+        let m = self.grid.member_of(id);
+        if m.is_some() {
+            self.grid.net.set_generator_max(m, joules(uj));
+        }
+    }
+
+    pub(crate) fn disconnect_member(&mut self, id: EntityId) {
+        let m = self.grid.member_of(id);
+        if m.is_some() {
+            if let Some(c) = self.clock_of(id) {
+                self.grid.unshare(c);
+            }
+            self.grid.net.remove_member(m);
+            self.grid.member[id.idx()] = MemberId::NONE;
+            self.grid.owner[m.idx()] = EntityId::NONE;
+        }
+    }
+
+    /// Move a consumer's jobs to the clock it belongs on.
+    fn sync_member(&mut self, m: MemberId) -> bool {
+        let id = self.grid.owner[m.idx()];
+        let Some(old) = self.clock_of(id) else { return false };
+        let new = self.grid.clock_for(m, &mut self.clocks);
+        // Also undoes the extra user if it already was on this shared clock.
+        self.grid.unshare(old);
+        if new == old {
+            return false;
+        }
+        let delta = self.clocks.value(new).wrapping_sub(self.clocks.value(old)) as i64;
+        self.shift_jobs(id, new, delta);
+        true
+    }
+
+    /// Re-home whoever a topology change moved into a network. The power crate
+    /// appends them to its consumer list, so they are its tail.
+    fn sync_net(&mut self, n: NetId) {
+        let mut i = self.grid.net.consumers(n).len();
+        while i > 0 {
+            i -= 1;
+            let m = self.grid.net.consumers(n)[i];
+            // One in several networks may have been moved by another's walk
+            // already and says nothing about those before it.
+            if !self.sync_member(m) && self.grid.net.networks_of(m).len() == 1 {
+                break;
+            }
+        }
+    }
+
+    /// `tp_power` reports jumps only where the clock value differs, but the
+    /// world must also follow a member to another clock with the same value
+    /// (after every split). `sync_member` covers both, from the clock table.
+    fn drop_reported_jumps(&mut self) {
+        self.grid.net.drain_rehomed().for_each(drop);
+    }
+
+    pub(crate) fn connect_pole(&mut self, id: EntityId, auto_wire: bool) {
+        let info = *self.ents.info(id).expect("just built");
+        let pole = self.grid.net.add_pole(info.surface);
+        self.poles.push(PoleRow { id, pole });
+        *slot(&mut self.grid.pole_owner, pole.idx(), EntityId::NONE) = id;
+        self.surfaces[info.surface.idx()].set_pole(info.pos, id, true);
+        if auto_wire {
+            self.auto_wire(id);
+        }
+        let (_, supply) = self.pole_reach(id);
+        for e in self.members_in(&info, supply) {
+            self.grid.net.attach(self.grid.member_of(e), pole);
+        }
+        self.sync_net(self.grid.net.network_of(pole));
+        // Someone may now be between this network and others.
+        for e in self.members_in(&info, supply) {
+            self.sync_member(self.grid.member_of(e));
+        }
+        self.drop_reported_jumps();
+    }
+
+    /// Entities with a power member inside a pole's supply area.
+    fn members_in(&self, pole: &EntityInfo, supply: i32) -> Vec<EntityId> {
+        let lo = Pos::new(pole.pos.x - supply, pole.pos.y - supply).tile();
+        let hi = Pos::new(pole.pos.x + supply - 1, pole.pos.y + supply - 1).tile();
+        let r = TileRect { x0: lo.0, y0: lo.1, w: hi.0 - lo.0 + 1, h: hi.1 - lo.1 + 1 };
+        let mut v = vec![];
+        if supply > 0 {
+            self.surfaces[pole.surface.idx()].visit(r, |e| self.corner(e), |e| v.push(e));
+        }
+        v.retain(|e| self.grid.member_of(*e).is_some());
+        v.sort_unstable();
+        v
+    }
+
+    /// Wire a new pole to the nearest pole in reach of each network it is not
+    /// in yet.
+    pub(crate) fn auto_wire(&mut self, id: EntityId) {
+        let info = *self.ents.info(id).expect("a pole");
+        let (reach, _) = self.pole_reach(id);
+        let r = TileRect::footprint(info.pos, (1, 1)).grown(reach / FX + 1);
+        let mut near: Vec<(i64, EntityId)> = vec![];
+        for e in self.surfaces[info.surface.idx()].poles_near(r) {
+            let d = self.wire_length(id, e);
+            if e != id && d <= sq(reach.min(self.pole_reach(e).0)) {
+                near.push((d, e));
+            }
+        }
+        near.sort_unstable();
+        let pole = self.pole_of(id).expect("a pole");
+        let mut wires = 0;
+        for (_, e) in near {
+            let other = self.pole_of(e).expect("a pole");
+            if wires < tune::AUTO_WIRES && self.grid.net.network_of(pole) != self.grid.net.network_of(other) {
+                self.grid.net.connect(pole, other);
+                self.sync_net(self.grid.net.network_of(pole));
+                wires += 1;
+            }
+        }
+    }
+
+    /// Squared distance between two entities.
+    fn wire_length(&self, a: EntityId, b: EntityId) -> i64 {
+        let p = |e| self.ents.info(e).expect("a pole").pos;
+        let (a, b) = (p(a), p(b));
+        sq(a.x - b.x) + sq(a.y - b.y)
+    }
+
+    /// Add or cut one wire. `check` applies the reach a player is held to.
+    pub(crate) fn set_wire(&mut self, a: EntityId, b: EntityId, on: bool, check: bool) -> bool {
+        let (Some(pa), Some(pb)) = (self.pole_of(a), self.pole_of(b)) else { return false };
+        if on && check && self.wire_length(a, b) > sq(self.pole_reach(a).0.min(self.pole_reach(b).0)) {
+            return false;
+        }
+        let net = &mut self.grid.net;
+        let done = if on { net.connect(pa, pb) } else { net.disconnect(pa, pb) };
+        if done {
+            for n in [self.grid.net.network_of(pa), self.grid.net.network_of(pb)] {
+                self.sync_net(n);
+            }
+            self.drop_reported_jumps();
+        }
+        done
+    }
+
+    /// Take a pole out of the network. Its entity is still in place.
+    pub(crate) fn disconnect_pole(&mut self, id: EntityId) {
+        let info = *self.ents.info(id).expect("a pole");
+        let pole = self.pole_of(id).expect("a pole");
+        let near: Vec<PoleId> = self.grid.net.wires(pole).collect();
+        let covered = self.members_in(&info, self.pole_reach(id).1);
+        self.grid.net.remove_pole(pole);
+        self.grid.pole_owner[pole.idx()] = EntityId::NONE;
+        self.surfaces[info.surface.idx()].set_pole(info.pos, id, false);
+        for p in near {
+            self.sync_net(self.grid.net.network_of(p));
+        }
+        for e in covered {
+            self.sync_member(self.grid.member_of(e));
+        }
+        self.drop_reported_jumps();
+    }
+
+    // --- views --------------------------------------------------------------
+
+    pub fn grid(&self) -> &Grid {
+        &self.grid
+    }
+    /// Networks an entity is part of: one for a pole, several for a machine
+    /// between grids.
+    pub fn networks_of(&self, id: EntityId) -> Vec<NetId> {
+        match (self.pole_of(id), self.grid.member_of(id)) {
+            (Some(p), _) => vec![self.grid.net.network_of(p)],
+            (_, m) if m.is_some() => self.grid.net.networks_of(m),
+            _ => vec![],
+        }
+    }
+    /// Charge of an accumulator in micro-joules.
+    pub fn accumulator_charge(&self, id: EntityId) -> Option<u64> {
+        let info = self.ents.info(id)?;
+        let is = matches!(self.protos.entities[info.proto.idx()].data, EntityData::Accumulator { .. });
+        is.then(|| self.grid.net.charge(self.grid.member_of(id)))
+    }
+    /// Poles wired to a pole.
+    pub fn wires(&self, id: EntityId) -> impl Iterator<Item = EntityId> + '_ {
+        self.pole_of(id).into_iter().flat_map(|p| self.grid.net.wires(p)).map(|p| self.grid.pole_owner[p.idx()])
+    }
+}
+
+fn sq(v: i32) -> i64 {
+    v as i64 * v as i64
+}
+
+/// Stated output, or what follows from burning or cooling its fluid.
+fn generator_rating(protos: &Prototypes, p: &EntityProto) -> u64 {
+    let EntityData::Generator { fluid_per_tick, max_temp, effectivity, max_output, .. } = &p.data else { return 0 };
+    if *max_output > 0 {
+        return *max_output;
+    }
+    let fluid = p.fluid_boxes.iter().find_map(|b| protos.fluids.get(b.filter.idx()));
+    fluid.map_or(0, |f| {
+        let units = *fluid_per_tick as f64 / FLUID_ONE as f64;
+        let per_unit = f.heat_capacity as f64 * (max_temp - f.default_temp) + f.fuel_value as f64;
+        f2i(units * per_unit * effectivity + 0.5).max(0) as u64
+    })
+}
+
+impl Surface {
+    pub fn has_free_power(&self) -> bool {
+        self.free_power
+    }
+}

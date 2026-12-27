@@ -1,5 +1,6 @@
 //! Surfaces: chunked tiles and the occupancy grid.
 
+use crate::proto::ResourceId;
 use crate::snap::Snap;
 use std::collections::BTreeMap;
 use tp_base::*;
@@ -12,11 +13,27 @@ pub struct Chunk {
     pub cover: Vec<EntityId>,
     /// Entities that overlap the chunk without claiming tiles, in build order.
     pub overlay: Vec<EntityId>,
+    /// Kind and amount of ore per tile. Both empty in a chunk without ore.
+    pub ore: Vec<ResourceId>,
+    pub ore_left: Vec<u32>,
+    /// Poles centred here, in build order.
+    pub(crate) poles: Vec<EntityId>,
+    /// `(tile, entity)`, sorted: who picks from or drops to a tile and has to
+    /// look again when something appears or disappears there.
+    pub(crate) watch: Vec<(u16, EntityId)>,
 }
 
 impl Default for Chunk {
     fn default() -> Self {
-        Chunk { tiles: vec![TileId::NONE; CELLS], cover: vec![EntityId::NONE; CELLS], overlay: vec![] }
+        Chunk {
+            tiles: vec![TileId::NONE; CELLS],
+            cover: vec![EntityId::NONE; CELLS],
+            overlay: vec![],
+            ore: vec![],
+            ore_left: vec![],
+            poles: vec![],
+            watch: vec![],
+        }
     }
 }
 
@@ -48,9 +65,18 @@ impl Snap for Chunk {
         put_runs(&self.tiles, w);
         put_runs(&self.cover, w);
         self.overlay.put(w);
+        w.bool(!self.ore.is_empty());
+        if !self.ore.is_empty() {
+            put_runs(&self.ore, w);
+            put_runs(&self.ore_left, w);
+        }
+        self.poles.put(w);
+        self.watch.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        Ok(Chunk { tiles: get_runs(r)?, cover: get_runs(r)?, overlay: Snap::get(r)? })
+        let (tiles, cover, overlay) = (get_runs(r)?, get_runs(r)?, Snap::get(r)?);
+        let (ore, ore_left) = if r.bool()? { (get_runs(r)?, get_runs(r)?) } else { (vec![], vec![]) };
+        Ok(Chunk { tiles, cover, overlay, ore, ore_left, poles: Snap::get(r)?, watch: Snap::get(r)? })
     }
     fn feed(&self, h: &mut Hasher64) {
         for t in self.tiles.chunks_exact(4) {
@@ -60,12 +86,72 @@ impl Snap for Chunk {
             h.u64((c[0].0 as u64) << 32 | c[1].0 as u64);
         }
         self.overlay.feed(h);
+        self.ore.feed(h);
+        self.ore_left.feed(h);
+        self.poles.feed(h);
+        self.watch.feed(h);
+    }
+}
+
+/// `Day::phase` and its marks count in 1/2^24 day.
+pub const DAY_ONE: u32 = 1 << 24;
+
+state_struct! {
+    /// The sun. Full from the start of the day to `dusk`, fading to nothing at
+    /// `evening`, dark until `morning`, and full again from `dawn`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Day {
+        /// Time of day at tick 0.
+        pub phase: u32,
+        /// Ticks per day. Zero stops the sun at `phase`.
+        pub length: u32,
+        pub dusk: u32,
+        pub evening: u32,
+        pub morning: u32,
+        pub dawn: u32,
+        /// Solar power at full sun, in 1/65536.
+        pub strength: u32,
+    }
+}
+impl Default for Day {
+    /// Always noon.
+    fn default() -> Self {
+        let at = |percent: u32| DAY_ONE / 100 * percent;
+        Day { phase: 0, length: 0, dusk: at(25), evening: at(45), morning: at(55), dawn: at(75), strength: 1 << 16 }
+    }
+}
+impl Day {
+    pub fn time(&self, now: Tick) -> u32 {
+        match self.length as u64 {
+            0 => self.phase % DAY_ONE,
+            n => ((self.phase as u64 + now % n * DAY_ONE as u64 / n) % DAY_ONE as u64) as u32,
+        }
+    }
+    /// Solar multiplier in 1/2^32.
+    pub fn sun(&self, now: Tick) -> u64 {
+        let t = self.time(now);
+        let part = |over: u32, whole: u32| ((over as u64) << 16) / whole.max(1) as u64;
+        let light = if t <= self.dusk || t >= self.dawn {
+            1 << 16
+        } else if t < self.evening {
+            part(self.evening - t, self.evening - self.dusk)
+        } else if t <= self.morning {
+            0
+        } else {
+            part(t - self.morning, self.dawn - self.morning)
+        };
+        light * self.strength as u64
     }
 }
 
 state_struct! {
     #[derive(Default)]
     pub struct Surface {
+        pub(crate) day: Day,
+        /// Electric machines run without a network. For tests and showcases.
+        pub(crate) free_power: bool,
+        pub(crate) name: String,
+        pub(crate) spawn: Pos,
         chunks: BTreeMap<(i32, i32), Chunk>,
     }
 }
@@ -92,6 +178,18 @@ impl TileRect {
         let c = |v: i32| v.div_euclid(CHUNK);
         (c(self.y0)..=c(self.y0 + self.h - 1))
             .flat_map(move |y| (c(self.x0)..=c(self.x0 + self.w - 1)).map(move |x| (x, y)))
+    }
+}
+
+impl TileRect {
+    pub fn grown(self, n: i32) -> TileRect {
+        TileRect { x0: self.x0 - n, y0: self.y0 - n, w: self.w + 2 * n, h: self.h + 2 * n }
+    }
+    pub fn contains(self, x: i32, y: i32) -> bool {
+        (self.x0..self.x0 + self.w).contains(&x) && (self.y0..self.y0 + self.h).contains(&y)
+    }
+    fn tile_of(chunk: (i32, i32), i: usize) -> (i32, i32) {
+        (chunk.0 * CHUNK + i as i32 % CHUNK, chunk.1 * CHUNK + i as i32 / CHUNK)
     }
 }
 
@@ -138,6 +236,85 @@ impl Surface {
         }
     }
 
+    pub fn day(&self) -> &Day {
+        &self.day
+    }
+    /// Kind and amount of ore on a tile.
+    pub fn ore(&self, x: i32, y: i32) -> Option<(ResourceId, u32)> {
+        let (c, i) = split(x, y);
+        let c = self.chunks.get(&c)?;
+        let kind = *c.ore.get(i)?;
+        kind.is_some().then(|| (kind, c.ore_left[i]))
+    }
+    /// An amount of zero clears the tile.
+    pub(crate) fn set_ore(&mut self, x: i32, y: i32, kind: ResourceId, left: u32) {
+        let (c, i) = split(x, y);
+        let c = self.chunks.entry(c).or_default();
+        if c.ore.is_empty() {
+            c.ore = vec![ResourceId::NONE; CELLS];
+            c.ore_left = vec![0; CELLS];
+        }
+        c.ore[i] = if left > 0 { kind } else { ResourceId::NONE };
+        c.ore_left[i] = left;
+    }
+
+    pub(crate) fn set_watch(&mut self, (x, y): (i32, i32), id: EntityId, on: bool) {
+        let (c, i) = split(x, y);
+        let list = &mut self.chunks.entry(c).or_default().watch;
+        match (list.binary_search(&(i as u16, id)), on) {
+            (Err(at), true) => list.insert(at, (i as u16, id)),
+            (Ok(at), false) => {
+                list.remove(at);
+            }
+            _ => {}
+        }
+    }
+    pub(crate) fn watchers(&self, r: TileRect, out: &mut Vec<EntityId>) {
+        for c in r.chunks() {
+            let Some(chunk) = self.chunks.get(&c) else { continue };
+            let inside = |e: &&(u16, EntityId)| {
+                let (x, y) = TileRect::tile_of(c, e.0 as usize);
+                r.contains(x, y)
+            };
+            out.extend(chunk.watch.iter().filter(inside).map(|e| e.1));
+        }
+    }
+
+    pub(crate) fn set_pole(&mut self, pos: Pos, id: EntityId, on: bool) {
+        let list = &mut self.chunks.entry(pos.chunk()).or_default().poles;
+        list.retain(|e| *e != id);
+        if on {
+            list.push(id);
+        }
+    }
+    /// Poles in the chunks a rectangle touches.
+    pub(crate) fn poles_near(&self, r: TileRect) -> Vec<EntityId> {
+        let mut v: Vec<_> = r.chunks().filter_map(|c| self.chunks.get(&c)).flat_map(|c| &c.poles).copied().collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// Visits every solid entity touching `r` once, chunk by chunk. `corner`
+    /// gives the north-west tile of an entity's footprint.
+    pub(crate) fn visit(&self, r: TileRect, corner: impl Fn(EntityId) -> (i32, i32), mut f: impl FnMut(EntityId)) {
+        for (cx, cy) in r.chunks() {
+            let Some(c) = self.chunks.get(&(cx, cy)) else { continue };
+            let (ox, oy) = (cx * CHUNK, cy * CHUNK);
+            for y in r.y0.max(oy)..(r.y0 + r.h).min(oy + CHUNK) {
+                for x in r.x0.max(ox)..(r.x0 + r.w).min(ox + CHUNK) {
+                    let id = c.cover[((y - oy) * CHUNK + x - ox) as usize];
+                    if id.is_some() {
+                        // Only at its first tile inside the rectangle.
+                        let (ex, ey) = corner(id);
+                        if x == ex.max(r.x0) && y == ey.max(r.y0) {
+                            f(id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Every entity overlapping a chunk, in id order.
     pub fn entities_in(&self, cx: i32, cy: i32) -> Vec<EntityId> {
         let Some(c) = self.chunk(cx, cy) else { return vec![] };
@@ -151,6 +328,17 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sun_goes_down_and_comes_back() {
+        let d = Day { length: 1000, strength: 2 << 16, ..Day::default() };
+        let full = 2u64 << 32;
+        assert_eq!([0, 200, 800, 1000].map(|t| d.sun(t)), [full; 4]);
+        assert_eq!([460, 500, 540].map(|t| d.sun(t)), [0; 3]);
+        assert!(d.sun(300) > d.sun(400) && d.sun(400) > 0);
+        assert!(d.sun(600) < d.sun(700) && d.sun(600) > 0);
+        assert_eq!(Day::default().sun(12345), 1 << 32);
+    }
 
     #[test]
     fn footprints_snap_across_zero() {

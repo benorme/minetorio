@@ -12,16 +12,43 @@ pub enum Class {
     Inert = 0,
     Chest = 1,
     Crafter = 2,
+    /// Belts, undergrounds, splitters: everything that is only lanes.
+    Belt = 3,
+    Loader = 4,
+    Inserter = 5,
+    Drill = 6,
+    Lab = 7,
+    Pole = 8,
+    /// Solar panels, generators and accumulators.
+    Source = 9,
 }
 
 impl Class {
-    pub const COUNT: usize = 3;
-    const ALL: [Class; Class::COUNT] = [Class::Inert, Class::Chest, Class::Crafter];
+    pub const COUNT: usize = 10;
+    const ALL: [Class; Class::COUNT] = [
+        Class::Inert,
+        Class::Chest,
+        Class::Crafter,
+        Class::Belt,
+        Class::Loader,
+        Class::Inserter,
+        Class::Drill,
+        Class::Lab,
+        Class::Pole,
+        Class::Source,
+    ];
 
     pub fn of(data: &EntityData) -> Class {
         match data {
             EntityData::Chest { .. } => Class::Chest,
             EntityData::Crafter { .. } => Class::Crafter,
+            EntityData::Belt { kind: 3, .. } => Class::Loader,
+            EntityData::Belt { .. } => Class::Belt,
+            EntityData::Inserter { .. } => Class::Inserter,
+            EntityData::Drill { .. } => Class::Drill,
+            EntityData::Lab { .. } => Class::Lab,
+            EntityData::Pole { .. } => Class::Pole,
+            EntityData::Solar { .. } | EntityData::Accumulator { .. } | EntityData::Generator { .. } => Class::Source,
             _ => Class::Inert,
         }
     }
@@ -30,8 +57,13 @@ impl Class {
 const CLASS_SHIFT: u32 = 27;
 const DEAD: u32 = u32::MAX;
 const NONE: u32 = u32::MAX;
+/// Marks an entity's second waiter link.
+const SECOND: u32 = 1 << 31;
+/// Lane tokens use the top two bits of an entity id.
+pub const MAX_ENTITIES: u32 = 1 << 30;
 
-/// What a sleeping entity is registered on.
+/// What a sleeping entity is registered on. Lane conditions are kept by the
+/// belt network itself, which hands back a token (see `belts::token`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum WaitKind {
@@ -39,10 +71,6 @@ pub enum WaitKind {
     InvAdd = 0,
     /// Something was removed from an inventory.
     InvRemove = 1,
-    /// Reserved for belts: an item came into a watched window.
-    LaneItem = 2,
-    /// Reserved for belts: space opened in a watched window.
-    LaneSpace = 3,
 }
 
 /// `WaitKind` in the top three bits, source index in the rest.
@@ -59,9 +87,7 @@ impl WaitKey {
     pub fn kind(self) -> WaitKind {
         match self.0 >> 29 {
             0 => WaitKind::InvAdd,
-            1 => WaitKind::InvRemove,
-            2 => WaitKind::LaneItem,
-            _ => WaitKind::LaneSpace,
+            _ => WaitKind::InvRemove,
         }
     }
     pub fn index(self) -> u32 {
@@ -122,9 +148,16 @@ impl Snap for WaitList {
 }
 
 state_struct! {
+    #[derive(Clone, Copy, Debug)]
+    struct Second { next: u32, on: u32 }
+}
+
+state_struct! {
     #[derive(Default)]
     pub struct Entities {
         slots: Vec<EntitySlot>,
+        /// Second waiter links, apart from the hot slots.
+        second: Vec<Second>,
         info: Vec<EntityInfo>,
         /// One bit per entity: already on the wake queue.
         queued: Vec<u64>,
@@ -140,12 +173,17 @@ impl Entities {
     pub fn is_empty(&self) -> bool {
         self.live == 0
     }
+    /// The id the next entity gets.
+    pub fn next_id(&self) -> EntityId {
+        EntityId(self.slots.len() as u32)
+    }
 
     pub(crate) fn add(&mut self, info: EntityInfo, class: Class, index: u32) -> EntityId {
         debug_assert!(index < 1 << CLASS_SHIFT);
         let id = EntityId(self.slots.len() as u32);
         let loc = (class as u32) << CLASS_SHIFT | index;
         self.slots.push(EntitySlot { loc, token: 0, next_waiter: NONE, wait_on: NONE });
+        self.second.push(Second { next: NONE, on: NONE });
         self.info.push(info);
         if self.slots.len() > self.queued.len() * 64 {
             self.queued.push(0);
@@ -155,7 +193,7 @@ impl Entities {
     }
 
     pub(crate) fn kill(&mut self, id: EntityId) {
-        debug_assert_eq!(self.slots[id.idx()].wait_on, NONE);
+        debug_assert!(self.slots[id.idx()].wait_on == NONE && self.second[id.idx()].on == NONE);
         self.slots[id.idx()].loc = DEAD;
         self.live -= 1;
     }
@@ -214,6 +252,11 @@ impl Entities {
         }
     }
 
+    /// Entries of the wake queue from `cursor` on.
+    pub(crate) fn upcoming(&self, cursor: usize) -> impl Iterator<Item = EntityId> + '_ {
+        self.wake.get(cursor..).unwrap_or(&[]).iter().copied()
+    }
+
     /// Take the entry at `cursor`; the queue is reset once it is exhausted.
     #[inline]
     pub(crate) fn pop_wake(&mut self, cursor: &mut usize) -> Option<EntityId> {
@@ -231,42 +274,57 @@ impl Entities {
     }
 
     // --- waiter lists -----------------------------------------------------
+    //
+    // A list links *nodes*. Node `id` is an entity's first link, `id | SECOND`
+    // its second. Nearly everything needs only the first; an arm between a
+    // source and a machine can be blocked by either and uses both.
 
-    pub fn waiting_on(&self, id: EntityId) -> WaitKey {
-        WaitKey(self.slots[id.idx()].wait_on)
+    /// `(next, on)` of a node.
+    #[inline]
+    fn node(&mut self, n: u32) -> (&mut u32, &mut u32) {
+        if n & SECOND == 0 {
+            let s = &mut self.slots[n as usize];
+            (&mut s.next_waiter, &mut s.wait_on)
+        } else {
+            let l = &mut self.second[(n & !SECOND) as usize];
+            (&mut l.next, &mut l.on)
+        }
+    }
+
+    /// What link 0 or 1 of an entity is registered on.
+    pub fn waiting_on(&self, id: EntityId, link: usize) -> WaitKey {
+        WaitKey(if link == 0 { self.slots[id.idx()].wait_on } else { self.second[id.idx()].on })
     }
 
     #[inline]
-    pub(crate) fn link(&mut self, list: &mut WaitList, key: WaitKey, id: EntityId) {
-        let next = if list.0 == NONE {
-            id.0
-        } else {
-            std::mem::replace(&mut self.slots[list.0 as usize].next_waiter, id.0)
-        };
-        let s = &mut self.slots[id.idx()];
-        debug_assert_eq!(s.wait_on, NONE);
-        s.next_waiter = next;
-        s.wait_on = key.0;
-        list.0 = id.0;
+    pub(crate) fn link(&mut self, list: &mut WaitList, key: WaitKey, id: EntityId, link: usize) {
+        let n = id.0 | if link == 0 { 0 } else { SECOND };
+        let next = if list.0 == NONE { n } else { std::mem::replace(self.node(list.0).0, n) };
+        let (nx, on) = self.node(n);
+        debug_assert_eq!(*on, NONE);
+        *nx = next;
+        *on = key.0;
+        list.0 = n;
     }
 
     /// Remove one waiter. Linear in the list, which only holds entities that
-    /// touch the same inventory or lane window.
-    pub(crate) fn unlink(&mut self, list: &mut WaitList, id: EntityId) {
+    /// touch the same inventory.
+    pub(crate) fn unlink(&mut self, list: &mut WaitList, id: EntityId, link: usize) {
+        let n = id.0 | if link == 0 { 0 } else { SECOND };
         let mut prev = list.0;
-        while self.slots[prev as usize].next_waiter != id.0 {
-            prev = self.slots[prev as usize].next_waiter;
+        while *self.node(prev).0 != n {
+            prev = *self.node(prev).0;
         }
-        let next = self.slots[id.idx()].next_waiter;
-        if prev == id.0 {
+        let next = *self.node(n).0;
+        if prev == n {
             *list = WaitList::EMPTY;
         } else {
-            self.slots[prev as usize].next_waiter = next;
-            if list.0 == id.0 {
+            *self.node(prev).0 = next;
+            if list.0 == n {
                 list.0 = prev;
             }
         }
-        self.slots[id.idx()].wait_on = NONE;
+        *self.node(n).1 = NONE;
     }
 
     /// Move a whole list onto the wake queue, oldest waiter first.
@@ -277,12 +335,12 @@ impl Entities {
         }
     }
     fn wake_all(&mut self, list: WaitList) {
-        let mut cur = self.slots[list.0 as usize].next_waiter;
+        let mut cur = *self.node(list.0).0;
         loop {
-            let s = &mut self.slots[cur as usize];
-            s.wait_on = NONE;
-            let next = s.next_waiter;
-            self.enqueue(EntityId(cur));
+            let (next, on) = self.node(cur);
+            *on = NONE;
+            let next = *next;
+            self.enqueue(EntityId(cur & !SECOND));
             if cur == list.0 {
                 break;
             }
@@ -292,6 +350,7 @@ impl Entities {
 
     pub fn heap_bytes(&self) -> usize {
         self.slots.capacity() * size_of::<EntitySlot>()
+            + self.second.capacity() * size_of::<Second>()
             + self.info.capacity() * size_of::<EntityInfo>()
             + self.queued.capacity() * 8
             + self.wake.capacity() * 4
@@ -328,8 +387,8 @@ mod tests {
         for gone in 0..5u32 {
             let mut e = world(5);
             let mut l = WaitList::EMPTY;
-            (0..5).for_each(|i| e.link(&mut l, key, EntityId(i)));
-            e.unlink(&mut l, EntityId(gone));
+            (0..5).for_each(|i| e.link(&mut l, key, EntityId(i), i as usize % 2));
+            e.unlink(&mut l, EntityId(gone), gone as usize % 2);
             e.enqueue(EntityId(4));
             e.wake_list(&mut l);
             assert!(l.is_empty());
@@ -340,8 +399,8 @@ mod tests {
         }
         let mut e = world(1);
         let mut l = WaitList::EMPTY;
-        e.link(&mut l, key, EntityId(0));
-        e.unlink(&mut l, EntityId(0));
+        e.link(&mut l, key, EntityId(0), 0);
+        e.unlink(&mut l, EntityId(0), 0);
         assert!(l.is_empty());
     }
 }

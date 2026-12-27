@@ -1,24 +1,29 @@
 //! What automation sees of an entity: how much it wants, put, take, and what to
-//! sleep on. Inserters use only this file, so they need not know classes.
+//! sleep on. Arms, drills and loaders use only this file, so they need not know
+//! classes.
 
-use crate::entity::{Class, WaitKey, WaitKind};
-use crate::inventory::{sleep_on, InvId, Slot};
+use crate::entity::{Class, WaitKind};
+use crate::inventory::{InvId, Slot};
+use crate::tune::{FUEL_TARGET, LAB_TARGET};
 use crate::world::World;
 use tp_base::*;
 
-/// Fuel items automation keeps in a burner.
-const FUEL_TARGET: u32 = 5;
-
 impl World {
+    fn fuel_target(&self, fuel: InvId, item: ItemId, q: QualityId) -> (InvId, u32, u32) {
+        let stack = self.inv.stack_size(item);
+        let have: u32 = self.inv.slots(fuel).iter().map(|s| s.count).sum();
+        (fuel, self.inv.space_for(fuel, item, q, stack, FUEL_TARGET.saturating_sub(have)), stack)
+    }
+
     /// Inventory that would take `item`, how many are wanted, and the slot cap.
-    fn port_target(&self, id: EntityId, item: ItemId, q: QualityId) -> Option<(InvId, u32, u32)> {
+    /// Free room in storage is only counted up to `most`.
+    fn port_target(&self, id: EntityId, item: ItemId, q: QualityId, most: u32) -> Option<(InvId, u32, u32)> {
         let (class, i) = self.ents.locate(id)?;
         match class {
-            Class::Inert => None,
             Class::Chest => {
                 let stack = self.protos.items.get(item.idx())?.stack_size;
                 let inv = self.chests[i].inv;
-                Some((inv, self.inv.space_for(inv, item, q, stack, u32::MAX), stack))
+                Some((inv, self.inv.space_for(inv, item, q, stack, most), stack))
             }
             Class::Crafter => {
                 let mut found = None;
@@ -31,59 +36,106 @@ impl World {
                     found = Some((input, 0, cap));
                 }
                 if self.crafter_burns(i, item) {
-                    let (fuel, stack) = (self.crafters.side_inventories(i).0, self.inv.stack_size(item));
-                    let have: u32 = self.inv.slots(fuel).iter().map(|s| s.count).sum();
-                    let n = self.inv.space_for(fuel, item, q, stack, FUEL_TARGET.saturating_sub(have));
-                    if n > 0 || found.is_none() {
-                        found = Some((fuel, n, stack));
+                    let t = self.fuel_target(self.crafters.side_inventories(i).0, item, q);
+                    if t.1 > 0 || found.is_none() {
+                        found = Some(t);
                     }
                 }
                 found
             }
+            Class::Lab => {
+                let inv = self.labs.hot[i].input;
+                let k = (0..self.inv.slots(inv).len()).find(|&k| self.inv.filter(inv, k as u16) == item)?;
+                let s = self.inv.slots(inv)[k];
+                let ok = s.count == 0 || s.quality == q;
+                let n = if ok { LAB_TARGET.saturating_sub(s.count) } else { 0 };
+                Some((inv, n, self.inv.stack_size(item)))
+            }
+            Class::Drill if self.drill_burns(i, item) => Some(self.fuel_target(self.drills.cold[i].fuel, item, q)),
+            _ => None,
         }
     }
 
-    /// How many of `item` an inserter should bring here now.
-    pub(crate) fn port_wants(&self, id: EntityId, item: ItemId, q: QualityId) -> u32 {
-        self.port_target(id, item, q).map_or(0, |t| t.1)
+    /// How many of `item` an arm should bring here now. Storage says at most
+    /// `most`, so that it need not look through all its slots.
+    #[inline]
+    pub(crate) fn port_wants(&self, id: EntityId, item: ItemId, q: QualityId, most: u32) -> u32 {
+        self.port_target(id, item, q, most).map_or(0, |t| t.1)
+    }
+
+    /// Whether there is anything at all it wants. May say yes when in doubt.
+    pub(crate) fn port_wants_any(&self, id: EntityId) -> bool {
+        let Some((class, i)) = self.ents.locate(id) else { return false };
+        let low_fuel = |fuel: InvId| {
+            fuel.is_some() && self.inv.slots(fuel).iter().map(|s| s.count).sum::<u32>() < FUEL_TARGET
+        };
+        match class {
+            Class::Chest => {
+                let inv = self.chests[i].inv;
+                let open = &self.inv.slots(inv)[..self.inv.bar(inv) as usize];
+                open.iter().any(|s| s.count == 0 || s.count < self.inv.stack_size(s.item))
+            }
+            Class::Crafter => self.crafter_wants_any(i) || low_fuel(self.crafters.side_inventories(i).0),
+            Class::Lab => self.inv.slots(self.labs.hot[i].input).iter().any(|s| s.count < LAB_TARGET),
+            Class::Drill => low_fuel(self.drills.cold[i].fuel),
+            _ => false,
+        }
+    }
+
+    /// The inventory whose emptying can make an entity want something again. A
+    /// burner takes fuel only when it starts, and that takes input as well.
+    pub(crate) fn port_room(&self, id: EntityId) -> Option<InvId> {
+        let inv = match self.ents.locate(id)? {
+            (Class::Chest, i) => self.chests[i].inv,
+            (Class::Crafter, i) => self.crafters.hot[i].input,
+            (Class::Lab, i) => self.labs.hot[i].input,
+            (Class::Drill, i) => self.drills.cold[i].fuel,
+            _ => return None,
+        };
+        inv.is_some().then_some(inv)
     }
 
     /// Drop a hand. A hand already on its way may exceed what is wanted, up to
     /// the slot cap. Returns how much moved.
     pub(crate) fn port_put(&mut self, id: EntityId, st: ItemStack) -> u32 {
-        let Some((inv, _, cap)) = self.port_target(id, st.item, st.quality) else { return 0 };
+        let Some((inv, _, cap)) = self.port_target(id, st.item, st.quality, 0) else { return 0 };
         self.inv.insert(&mut self.ents, inv, st, cap, None)
     }
 
-    fn port_source(&self, id: EntityId) -> Option<InvId> {
+    /// Where `port_take` draws from. Labs only give to other labs.
+    pub(crate) fn port_source(&self, id: EntityId, for_lab: bool) -> Option<InvId> {
         match self.ents.locate(id)? {
-            (Class::Inert, _) => None,
             (Class::Chest, i) => Some(self.chests[i].inv),
             (Class::Crafter, i) => Some(self.crafters.hot[i].output),
+            (Class::Lab, i) if for_lab => Some(self.labs.hot[i].input),
+            _ => None,
         }
     }
 
     /// Take up to `max` of the first kind of item that passes `pick`.
     pub(crate) fn port_take(&mut self, id: EntityId, max: u32, pick: impl Fn(&Slot) -> bool) -> ItemStack {
-        match self.port_source(id) {
+        match self.port_source(id, false) {
             Some(inv) => self.inv.remove(&mut self.ents, inv, max, None, pick),
             None => ItemStack::EMPTY,
         }
     }
 
-    /// Sleep until something is added to what `port_take` draws from.
-    pub(crate) fn port_wait_supply(&mut self, waiter: EntityId, id: EntityId) -> bool {
-        self.port_sleep(waiter, self.port_source(id), WaitKind::InvAdd)
+    /// Sleep on `link` until something is added to what `port_take` draws from.
+    pub(crate) fn port_wait_supply(&mut self, waiter: EntityId, link: usize, id: EntityId) -> bool {
+        let inv = self.port_source(id, false);
+        self.port_sleep(waiter, link, inv, WaitKind::InvAdd)
     }
 
-    /// Sleep until something leaves the inventory that would take `item`.
-    pub(crate) fn port_wait_room(&mut self, waiter: EntityId, id: EntityId, item: ItemId, q: QualityId) -> bool {
-        self.port_sleep(waiter, self.port_target(id, item, q).map(|t| t.0), WaitKind::InvRemove)
+    /// Sleep on `link` until something leaves the inventory that would take
+    /// `item`, or that would tell of a change if none would.
+    pub(crate) fn port_wait_room(&mut self, waiter: EntityId, link: usize, id: EntityId, item: ItemId, q: QualityId) -> bool {
+        let inv = self.port_target(id, item, q, 0).map(|t| t.0).or_else(|| self.port_room(id));
+        self.port_sleep(waiter, link, inv, WaitKind::InvRemove)
     }
 
-    fn port_sleep(&mut self, waiter: EntityId, inv: Option<InvId>, kind: WaitKind) -> bool {
+    fn port_sleep(&mut self, waiter: EntityId, link: usize, inv: Option<InvId>, kind: WaitKind) -> bool {
         if let Some(inv) = inv {
-            sleep_on(&mut self.ents, &mut self.inv, waiter, WaitKey::new(kind, inv.0));
+            self.sleep_link(waiter, link, inv, kind);
         }
         inv.is_some()
     }

@@ -4,6 +4,8 @@
 
 use std::collections::BTreeMap;
 use tp_base::*;
+use tp_belt::LineId;
+use tp_power::{MemberId, PoleId};
 
 pub trait Snap: Sized {
     fn put(&self, w: &mut Writer);
@@ -81,6 +83,36 @@ impl Snap for ItemStack {
         self.item.feed(h);
         self.quality.feed(h);
         self.count.feed(h);
+    }
+}
+
+/// Adapts a type of another crate that has the `tp_base` traits.
+macro_rules! foreign {
+    ($($t:ty),*) => {$(
+        impl Snap for $t {
+            fn put(&self, w: &mut Writer) { Snapshot::save(self, w) }
+            fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> { Snapshot::load(r) }
+            fn feed(&self, h: &mut Hasher64) { StateHash::state_hash(self, h) }
+        }
+    )*};
+}
+foreign!(tp_belt::BeltNet, tp_belt::TileBuilder, tp_power::Power);
+
+ids!(LineId, MemberId, PoleId);
+
+impl<T: Snap + Copy + Default, const N: usize> Snap for [T; N] {
+    fn put(&self, w: &mut Writer) {
+        self.iter().for_each(|x| x.put(w));
+    }
+    fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
+        let mut a = [T::default(); N];
+        for x in &mut a {
+            *x = T::get(r)?;
+        }
+        Ok(a)
+    }
+    fn feed(&self, h: &mut Hasher64) {
+        self.iter().for_each(|x| x.feed(h));
     }
 }
 

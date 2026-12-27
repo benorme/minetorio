@@ -12,21 +12,26 @@ pub fn put(w: &mut World, id: EntityId, st: ItemStack) -> u32 {
     w.port_put(id, st)
 }
 pub fn wants(w: &World, id: EntityId, item: ItemId) -> u32 {
-    w.port_wants(id, item, QualityId(0))
+    w.port_wants(id, item, QualityId(0), u32::MAX)
 }
 pub fn take(w: &mut World, id: EntityId, max: u32) -> ItemStack {
     w.port_take(id, max, |_| true)
 }
 /// Register a sleeping entity on another, as an inserter would.
 pub fn wait_supply(w: &mut World, waiter: EntityId, id: EntityId) -> bool {
-    w.port_wait_supply(waiter, id)
+    w.port_wait_supply(waiter, 0, id)
 }
 pub fn wait_room(w: &mut World, waiter: EntityId, id: EntityId, item: ItemId) -> bool {
-    w.port_wait_room(waiter, id, item, QualityId(0))
+    w.port_wait_room(waiter, 0, id, item, QualityId(0))
 }
 /// A clock as a power network would own it.
 pub fn add_clock(w: &mut World) -> ClockId {
     w.clocks.add()
+}
+/// Have every arm look around next tick, as if it polled.
+pub fn poke_arms(w: &mut World) {
+    let ids: Vec<EntityId> = w.inserters.hot.iter().map(|h| h.id).collect();
+    ids.into_iter().for_each(|id| w.ents.enqueue(id));
 }
 /// Units the clock gains per tick from now on, at most `CLOCK_ONE`.
 pub fn set_clock_step(w: &mut World, c: ClockId, step: u64) {
@@ -38,9 +43,17 @@ pub fn rehome(w: &mut World, id: EntityId, clock: ClockId) {
     let delta = w.clock_value(clock) as i64 - w.clock_value(from) as i64;
     w.shift_jobs(id, clock, delta);
 }
-/// Sum of draw changes not yet read by the power stage.
-pub fn pending_draw(w: &World) -> i64 {
-    w.power.draw_changes.iter().map(|d| d.delta).sum()
+/// Let electric machines on a surface run at full speed without a network.
+pub fn free_power(w: &mut World, s: SurfaceId) {
+    w.surfaces[s.idx()].free_power = true;
+}
+/// Total demand of the network a pole is in, micro-joules per tick.
+pub fn demand(w: &World, pole: EntityId) -> u64 {
+    w.grid().power().demand(w.networks_of(pole)[0]).iter().sum()
+}
+/// What a generator can give from now on, as the fluid stage would say.
+pub fn set_generator_output(w: &mut World, id: EntityId, uj: u64) {
+    w.set_generator_output(id, uj);
 }
 pub fn set_beacon_effects(w: &mut World, id: EntityId, e: Effects) {
     w.set_beacon_effects(id, e);
@@ -59,10 +72,35 @@ pub struct Driver {
 }
 
 impl Driver {
+    /// One surface on which electric machines need no network.
     pub fn new(protos: Prototypes) -> Driver {
+        let mut d = Driver::powered(protos);
+        d.world.tick();
+        free_power(&mut d.world, SurfaceId(0));
+        d
+    }
+    /// One surface with nothing on it.
+    pub fn powered(protos: Prototypes) -> Driver {
         let mut d = Driver { world: World::new(Arc::new(protos), 77), seq: 0 };
         d.act(ActionKind::CreateSurface {});
         d
+    }
+    /// The entity on a tile.
+    pub fn at(&self, x: i32, y: i32) -> EntityId {
+        self.world.entity_at(SurfaceId(0), x, y).expect("an entity here")
+    }
+    pub fn build_dir(&mut self, name: &str, x: i32, y: i32, dir: Dir) {
+        self.build_with(name, x, y, dir, QualityId(0));
+    }
+    pub fn ore(&mut self, x0: i32, y0: i32, w: i32, h: i32, amount: u32) {
+        let kind = self.world.protos().resource("murk-seam").expect("known ore");
+        let tiles = (0..w * h).map(|i| (Pos::new(x0 + i % w, y0 + i / w), (kind, amount))).collect();
+        self.act(ActionKind::SetOre { surface: SurfaceId(0), tiles });
+    }
+    /// Items of a kind in one inventory.
+    pub fn count(&self, e: EntityId, role: u8, item: &str) -> u32 {
+        let id = self.world.protos().item(item).expect("known item");
+        self.world.slots(e, role).unwrap_or(&[]).iter().filter(|s| s.item == id).map(|s| s.count).sum()
     }
     /// Continue with another world, such as a reloaded one.
     pub fn resume(&self, world: World) -> Driver {
@@ -173,6 +211,50 @@ pub fn protos() -> Prototypes {
         let c = CrafterProto { categories: 1, speed, usage: 1000, source, module_slots: slots, allowed: allow::ALL, ..Default::default() };
         EntityData::Crafter { c }
     };
+    let electric = EnergySource { kind: source::ELECTRIC, drain: 40, effectivity: BP as u32, ..Default::default() };
+    let kiln_fire = EnergySource {
+        kind: source::BURNER,
+        effectivity: BP as u32,
+        fuel_mask: 1,
+        fuel_slots: 1,
+        burnt_slots: 1,
+        drain: 0,
+    };
+    let arm = |rotation: f64, reach: i32, bulk: bool| EntityData::Inserter {
+        rotation,
+        extension: 0.1,
+        pickup: Pos::new(0, -reach * FX),
+        drop: Pos::new(0, reach * FX + FX / 5),
+        filter_slots: 5,
+        bulk,
+        stack_bonus: 0,
+        belt_stack: 1,
+        move_energy: parse_energy("5kJ").unwrap(),
+        turn_energy: parse_energy("5kJ").unwrap(),
+        source: electric,
+    };
+    let auger = |source: EnergySource| EntityData::Drill {
+        speed: 0.5,
+        radius: 5 * FX / 2,
+        categories: 1,
+        usage: parse_energy("90kW").unwrap(),
+        source,
+        module_slots: 3,
+        allowed: allow::ALL,
+        base: Effects::default(),
+        drop: Pos::new(0, -3 * FX / 2 - FX / 4),
+        drain_percent: 100,
+    };
+    let study = EntityData::Lab {
+        speed: 1.0,
+        inputs: vec![id("ratchet"), id("glow-bead")],
+        usage: parse_energy("60kW").unwrap(),
+        source: electric,
+        module_slots: 2,
+        allowed: allow::ALL,
+        base: Effects::default(),
+        drain_percent: 100,
+    };
     let kiln = CrafterProto {
         categories: 2,
         speed: 1.0,
@@ -200,6 +282,34 @@ pub fn protos() -> Prototypes {
         ent("kiln", 2, 2, EntityData::Crafter { c: kiln }),
         ent("trough", 1, 3, EntityData::Inert {}),
         ("streamer".into(), streamer),
+        ent("bin", 1, 1, EntityData::Chest { slots: 40, logistic: 0 }),
+        ent("slatway", 1, 1, EntityData::Belt { kind: 0, speed: 8, max_distance: 0 }),
+        ent("slatway-swift", 1, 1, EntityData::Belt { kind: 0, speed: 16, max_distance: 0 }),
+        ent("slat-dive", 1, 1, EntityData::Belt { kind: 1, speed: 8, max_distance: 5 }),
+        ent("slat-fork", 2, 1, EntityData::Belt { kind: 2, speed: 8, max_distance: 0 }),
+        ent("slat-hopper", 1, 2, EntityData::Belt { kind: 3, speed: 8, max_distance: 0 }),
+        ent("claw-slow", 1, 1, arm(0.014, 1, false)),
+        ent("claw", 1, 1, arm(0.04, 1, false)),
+        ent("claw-long", 1, 1, arm(0.02, 2, false)),
+        ent("claw-bulk", 1, 1, arm(0.04, 1, true)),
+        ent("auger", 3, 3, auger(electric)),
+        ent("auger-coal", 3, 3, auger(kiln_fire)),
+        ent("study", 3, 3, study),
+        ent("mast", 1, 1, EntityData::Pole { wire_reach: 9 * FX, supply: 7 * FX / 2 }),
+        ent("mast-long", 1, 1, EntityData::Pole { wire_reach: 30 * FX, supply: 2 * FX }),
+        ent("sunplate", 3, 3, EntityData::Solar { output: parse_energy("60kW").unwrap() }),
+        ent("cell", 2, 2, EntityData::Accumulator {
+            capacity: parse_energy("5MJ").unwrap(),
+            input: parse_energy("300kW").unwrap(),
+            output: parse_energy("300kW").unwrap(),
+        }),
+        ent("dynamo", 3, 3, EntityData::Generator {
+            fluid_per_tick: 0,
+            max_temp: 0.0,
+            effectivity: 1.0,
+            max_output: parse_energy("900kW").unwrap(),
+            source: EnergySource::default(),
+        }),
     ])
     .unwrap();
     let plain = QualityProto {
@@ -213,7 +323,33 @@ pub fn protos() -> Prototypes {
     let mut p = Prototypes::default();
     p.fluids = Table::new(vec![("brine".into(), FluidProto::default())]).unwrap();
     p.qualities = Table::new(vec![("a-plain".into(), plain), ("b-fine".into(), fine)]).unwrap();
-    p.tiles = Table::new(vec![("bog".into(), TileProto { mask: 1 }), ("turf".into(), TileProto { mask: 0 })]).unwrap();
+    p.tiles = Table::new(vec![("bog".into(), TileProto { mask: 1, ground: 6 }), ("turf".into(), TileProto { mask: 0, ground: 2 })]).unwrap();
+    let seam = |minimum: u32| ResourceProto {
+        categories: 1,
+        mining_time: 1.0,
+        products: vec![Product::plain(id("murk-lump"), 1)],
+        infinite: minimum > 0,
+        minimum,
+        depletion: 10,
+        ..Default::default()
+    };
+    p.resources = Table::new(vec![("murk-seam".into(), seam(0)), ("deep-seam".into(), seam(50))]).unwrap();
+    let tech = |packs: Vec<(ItemId, u32)>, units: Vec<u64>, max_level: u32, needs: Vec<TechId>, effects: Vec<TechEffect>| {
+        TechProto { packs, time: 0.5, units, max_level, needs, effects }
+    };
+    // Sorted: broad-claws 0, keen-study 1, rich-seams 2.
+    p.techs = Table::new(vec![
+        ("broad-claws".into(), tech(vec![(id("ratchet"), 1)], vec![4], 1, vec![], vec![
+            TechEffect::HandSize { add: 2 }, TechEffect::BulkHandSize { add: 5 }, TechEffect::BeltStack { add: 1 },
+        ])),
+        ("keen-study".into(), tech(vec![(id("ratchet"), 1), (id("glow-bead"), 2)], vec![3], 1, vec![TechId(0)], vec![
+            TechEffect::LabSpeed { bp: 10_000 }, TechEffect::LabProductivity { bp: 5_000 },
+        ])),
+        ("rich-seams".into(), tech(vec![(id("ratchet"), 1)], vec![2, 4], 3, vec![], vec![
+            TechEffect::MiningProductivity { bp: 5_000 },
+            TechEffect::RecipeProductivity { recipe: RecipeId(recipes.find("press-ratchet").unwrap() as u16), bp: 1_000 },
+        ])),
+    ]).unwrap();
     p.items = items;
     p.recipes = recipes;
     p.entities = entities;
