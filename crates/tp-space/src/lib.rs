@@ -498,6 +498,8 @@ pub struct Space {
     half: i64,
     due: Vec<u32>,
     scratch: Vec<u32>,
+    /// Empty; they swap places with `todo` and `trades`.
+    todo_done: Vec<u32>,
     trades_done: Vec<Trade>,
     rates: Vec<u64>,
     work: Work,
@@ -825,16 +827,14 @@ impl Space {
             self.due = due;
         }
         if !self.todo.is_empty() {
-            let mut todo = std::mem::take(&mut self.todo);
+            // What a decision queues again is for the next tick.
+            let mut todo = std::mem::replace(&mut self.todo, std::mem::take(&mut self.todo_done));
             todo.sort_unstable();
-            for i in 0..todo.len() {
-                // Queued again by its own decision: that is for the next tick.
-                self.decide(todo[i], query);
+            for &p in &todo {
+                self.decide(p, query);
             }
             todo.clear();
-            // Keep the larger buffer.
-            todo.append(&mut self.todo);
-            self.todo = todo;
+            self.todo_done = todo;
         }
         fields.append(&mut self.stirred);
         fields.extend_from_slice(&self.flying);

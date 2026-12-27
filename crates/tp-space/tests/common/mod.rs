@@ -663,7 +663,7 @@ impl Model {
                 if let Some((d, c, arm)) = best {
                     let col = pl.collectors[c].as_mut().unwrap();
                     let speed = col.spec.arm_speed as u128;
-                    let back = now + ((2 * d.isqrt() as u128 + speed - 1) / speed).max(1) as u64;
+                    let back = now + (2 * d.isqrt() as u128).div_ceil(speed).max(1) as u64;
                     col.arms[arm] = Some((back, r.kind));
                     self.out.push(Effect::Caught { platform: id, collector: CollectorId(c as u32), arm: arm as u32, kind, pos, back });
                     continue;

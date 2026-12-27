@@ -28,7 +28,7 @@ impl Space {
             let half = t.thrust_half_mass.max(1) as u128;
             // Forces in Q16.
             let square = (v * v) >> 32;
-            let drag = (square * pl.drag as u128 >> 32) + (v * t.drag_linear_q16 as u128 >> 32) + ((t.drag_base as u128) << 16);
+            let drag = ((square * pl.drag as u128) >> 32) + ((v * t.drag_linear_q16 as u128) >> 32) + ((t.drag_base as u128) << 16);
             let push = |thrust: u64| ((thrust as u128) << 16) * half / (half + m);
             let heavy = (m * t.inertia.max(1) as u128) as i128;
             let gain = |thrust: u64| ((push(thrust) as i128 - drag as i128) << 16) / heavy;

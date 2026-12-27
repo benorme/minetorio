@@ -196,7 +196,6 @@ impl Space {
         if goal == pl.at {
             pl.standing = true;
             pl.need_route = false;
-            pl.fired = false;
             self.start_clocks(p);
             self.set_state(p, State::Waiting);
             return self.enqueue(p);
