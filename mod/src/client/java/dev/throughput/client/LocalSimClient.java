@@ -1,0 +1,55 @@
+package dev.throughput.client;
+
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Frame;
+import dev.throughput.nat.NativeWorld;
+import dev.throughput.nat.Protos;
+import dev.throughput.sim.SimEvent;
+import dev.throughput.sim.SimHost;
+import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
+
+/** Single-player: a read-only window onto the integrated server's sim. */
+final class LocalSimClient implements SimClient {
+	private static final int VIEW = 0;
+	final SimHost host;
+
+	LocalSimClient(SimHost host) {
+		this.host = host;
+	}
+
+	@Override
+	public Protos protos() {
+		return this.host.protos();
+	}
+
+	@Override
+	public double simTime() {
+		return this.host.simTime();
+	}
+
+	@Override
+	public void setView(int surface, int cx, int cz, int near, int far) {
+		this.host.setView(VIEW, surface, cx, cz, near, far);
+	}
+
+	@Override
+	public void copyFrame(Frame into) {
+		this.host.copyFrame(VIEW, into);
+	}
+
+	@Override
+	public ChunkData chunk(int surface, int cx, int cz) {
+		return this.host.chunk(surface, cx, cz);
+	}
+
+	@Override
+	public NativeWorld.Stats stats() {
+		return this.host.stats();
+	}
+
+	@Override
+	public void onEvent(Consumer<SimEvent> listener) {
+		this.host.addListener(e -> Minecraft.getInstance().execute(() -> listener.accept(e)));
+	}
+}

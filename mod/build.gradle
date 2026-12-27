@@ -1,0 +1,90 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+loom {
+	splitEnvironmentSourceSets()
+	mods {
+		"throughput" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = 'throughput-test'
+		// Server game tests need the EULA accepted; only the client run is used.
+		enableGameTests = false
+		enableClientGameTests = true
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	testImplementation platform('org.junit:junit-bom:5.13.4')
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// ---- native core -----------------------------------------------------------
+// One entry per platform. Only the host is built here; other libraries can be
+// dropped into build/natives/<os>-<arch>/ by a CI step before `jar`.
+def osName = System.getProperty('os.name').toLowerCase()
+def nativeOs = osName.contains('mac') ? 'macos' : osName.contains('win') ? 'windows' : 'linux'
+def nativeArch = System.getProperty('os.arch') in ['aarch64', 'arm64'] ? 'arm64' : 'x64'
+def nativeFile = [macos: 'libtp_ffi.dylib', linux: 'libtp_ffi.so', windows: 'tp_ffi.dll'][nativeOs]
+def repoRoot = rootDir.parentFile
+def cargoTarget = new File(repoRoot, 'target/ffi')
+def nativesDir = layout.buildDirectory.dir('natives')
+
+def cargoBuild = tasks.register('cargoBuild', Exec) {
+	workingDir = repoRoot
+	environment 'CARGO_TARGET_DIR', cargoTarget.absolutePath
+	commandLine 'cargo', 'build', '--release', '-p', 'tp-ffi'
+	// Cargo does its own up-to-date check.
+}
+
+def bundleNatives = tasks.register('bundleNatives', Copy) {
+	dependsOn cargoBuild
+	from new File(cargoTarget, "release/${nativeFile}")
+	into nativesDir.map { it.dir("natives/${nativeOs}-${nativeArch}") }
+}
+
+sourceSets.main.output.dir(nativesDir, builtBy: bundleNatives)
+
+processResources {
+	def version = project.version
+	inputs.property 'version', version
+	filesMatching('fabric.mod.json') {
+		expand 'version': version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+tasks.named('sourcesJar') {
+	exclude 'natives/**'
+}
+
+test {
+	useJUnitPlatform()
+	jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+
+loom.runs.configureEach {
+	vmArg '--enable-native-access=ALL-UNNAMED'
+}

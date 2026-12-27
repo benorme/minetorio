@@ -1,0 +1,18 @@
+{
+	"schemaVersion": 1,
+	"id": "throughput",
+	"version": "${version}",
+	"name": "Throughput",
+	"description": "An original factory-automation mod with a native simulation core.",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["dev.throughput.Throughput"],
+		"client": ["dev.throughput.client.ThroughputClient"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

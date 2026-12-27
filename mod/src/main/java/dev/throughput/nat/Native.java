@@ -1,0 +1,217 @@
+package dev.throughput.nat;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static java.lang.foreign.ValueLayout.JAVA_SHORT;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemoryLayout;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.invoke.MethodHandle;
+import java.nio.file.Path;
+
+/**
+ * Every binding to the core, one method per C function, nothing else. Use
+ * {@link NativeWorld} instead: it owns the handle and makes closing safe.
+ */
+final class Native {
+	private static final MemoryLayout[] NO_ARGS = {};
+
+	private final Linker linker = Linker.nativeLinker();
+	private final SymbolLookup lookup;
+
+	private final MethodHandle worldFromBundle;
+	private final MethodHandle worldLoad;
+	private final MethodHandle worldSave;
+	private final MethodHandle worldFree;
+	private final MethodHandle tick;
+	private final MethodHandle now;
+	private final MethodHandle checksum;
+	private final MethodHandle actionPush;
+	private final MethodHandle eventsDrain;
+	private final MethodHandle viewSet;
+	private final MethodHandle frameAcquire;
+	private final MethodHandle queryChunk;
+	private final MethodHandle queryEntity;
+	private final MethodHandle protoTable;
+	private final MethodHandle stats;
+
+	Native(Path library) {
+		this.lookup = SymbolLookup.libraryLookup(library, Arena.global());
+
+		int abi;
+
+		try {
+			abi = (int) bind("tp_abi_version", FunctionDescriptor.of(JAVA_INT, NO_ARGS), true).invokeExact();
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+
+		if (abi != Layout.ABI_VERSION) {
+			throw new IllegalStateException("Core ABI " + abi + ", expected " + Layout.ABI_VERSION);
+		}
+
+		FunctionDescriptor open = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS);
+		FunctionDescriptor buffer = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT);
+		FunctionDescriptor keyed = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT);
+		this.worldFromBundle = bind("tp_world_from_bundle", open, false);
+		this.worldLoad = bind("tp_world_load", open, false);
+		this.worldSave = bind("tp_world_save", buffer, false);
+		this.worldFree = bind("tp_world_free", FunctionDescriptor.ofVoid(ADDRESS), false);
+		this.tick = bind("tp_tick", FunctionDescriptor.of(JAVA_INT, ADDRESS), false);
+		// Critical calls skip the thread-state change, which also stalls GC
+		// safepoints while they run: only for calls that never take a lock.
+		this.now = bind("tp_now", FunctionDescriptor.of(JAVA_LONG, ADDRESS), true);
+		this.frameAcquire = bind("tp_frame_acquire", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), true);
+		this.checksum = bind("tp_checksum", FunctionDescriptor.of(JAVA_LONG, ADDRESS), false);
+		this.actionPush = bind("tp_action_push", buffer, false);
+		this.eventsDrain = bind("tp_events_drain", buffer, false);
+		this.viewSet = bind("tp_view_set",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_SHORT, JAVA_INT, JAVA_INT, JAVA_SHORT, JAVA_SHORT), false);
+		this.queryChunk = bind("tp_query_chunk",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
+		this.queryEntity = bind("tp_query_entity", keyed, false);
+		this.protoTable = bind("tp_proto_table", keyed, false);
+		this.stats = bind("tp_stats", buffer, false);
+	}
+
+	private MethodHandle bind(String name, FunctionDescriptor type, boolean critical) {
+		MemorySegment symbol = this.lookup.findOrThrow(name);
+		return critical
+				? this.linker.downcallHandle(symbol, type, Linker.Option.critical(false))
+				: this.linker.downcallHandle(symbol, type);
+	}
+
+	/** Downcalls declare Throwable but only ever throw unchecked. */
+	private static RuntimeException rethrow(Throwable t) {
+		if (t instanceof Error e) {
+			throw e;
+		}
+
+		return t instanceof RuntimeException r ? r : new IllegalStateException(t);
+	}
+
+	int worldFromBundle(MemorySegment path, int len, MemorySegment out) {
+		try {
+			return (int) this.worldFromBundle.invokeExact(path, len, out);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int worldLoad(MemorySegment path, int len, MemorySegment out) {
+		try {
+			return (int) this.worldLoad.invokeExact(path, len, out);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int worldSave(MemorySegment w, MemorySegment path, int len) {
+		try {
+			return (int) this.worldSave.invokeExact(w, path, len);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	void worldFree(MemorySegment w) {
+		try {
+			this.worldFree.invokeExact(w);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int tick(MemorySegment w) {
+		try {
+			return (int) this.tick.invokeExact(w);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	long now(MemorySegment w) {
+		try {
+			return (long) this.now.invokeExact(w);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	long checksum(MemorySegment w) {
+		try {
+			return (long) this.checksum.invokeExact(w);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int actionPush(MemorySegment w, MemorySegment buf, int len) {
+		try {
+			return (int) this.actionPush.invokeExact(w, buf, len);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int eventsDrain(MemorySegment w, MemorySegment buf, int cap) {
+		try {
+			return (int) this.eventsDrain.invokeExact(w, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int viewSet(MemorySegment w, int view, short surface, int cx, int cz, short near, short far) {
+		try {
+			return (int) this.viewSet.invokeExact(w, view, surface, cx, cz, near, far);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int frameAcquire(MemorySegment w, int view, MemorySegment ptr, MemorySegment len) {
+		try {
+			return (int) this.frameAcquire.invokeExact(w, view, ptr, len);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int queryChunk(MemorySegment w, short surface, int cx, int cz, MemorySegment buf, int cap) {
+		try {
+			return (int) this.queryChunk.invokeExact(w, surface, cx, cz, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int queryEntity(MemorySegment w, int entity, MemorySegment buf, int cap) {
+		try {
+			return (int) this.queryEntity.invokeExact(w, entity, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int protoTable(MemorySegment w, int kind, MemorySegment buf, int cap) {
+		try {
+			return (int) this.protoTable.invokeExact(w, kind, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int stats(MemorySegment w, MemorySegment buf, int cap) {
+		try {
+			return (int) this.stats.invokeExact(w, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+}

@@ -1,0 +1,112 @@
+package dev.throughput.nat;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.file.Path;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Drives the bundled core with no Minecraft on the scene. */
+class NativeWorldTest {
+	@TempDir
+	static Path dir;
+
+	@BeforeAll
+	static void load() throws Exception {
+		NativeWorld.loadLibrary(dir.resolve("cache"));
+	}
+
+	@Test
+	void ticksFramesAndChunks() throws Exception {
+		try (NativeWorld w = NativeWorld.fromBundle("ignored")) {
+			Protos protos = new Protos(w);
+			assertEquals(1, protos.surfaces.size());
+			w.setView(0, 0, 0, 0, 2, 0);
+			Frame frame = new Frame();
+			long moved = 0;
+			int lastX = 0;
+
+			for (int i = 1; i <= 600; i++) {
+				w.tick();
+				w.copyFrame(0, frame);
+				assertEquals(i, frame.tick);
+				assertTrue(frame.items > 100 && frame.arms > 0 && frame.anims > 0);
+				assertTrue(protos.item(frame.itemId(0)) != null);
+				moved += frame.itemX(0) != lastX ? 1 : 0;
+				lastX = frame.itemX(0);
+			}
+
+			assertTrue(moved > 300, "belt items must move");
+			assertEquals(600, w.now());
+			assertEquals(600, w.stats().tick());
+
+			ChunkData chunk = w.queryChunk(0, 0, 0);
+			assertTrue(chunk.entities.length > 10);
+			assertNotEquals(Layout.TILE_NONE, chunk.tile(3, 3));
+			short[] cover = chunk.coverage(protos);
+
+			// An entity covers exactly its footprint; a press sits wholly in chunk (0, -1).
+			ChunkData north = w.queryChunk(0, 0, -1);
+			short[] northCover = north.coverage(protos);
+			int press = -1;
+
+			for (int i = 0; i < north.entities.length; i++) {
+				if (protos.entity(north.entities[i].proto()).name().equals("stub-press") && north.entities[i].x() > 2 * 256) {
+					press = i;
+				}
+			}
+
+			int tiles = 0;
+
+			for (short c : northCover) {
+				tiles += c == press + 1 ? 1 : 0;
+			}
+
+			assertEquals(9, tiles);
+			assertEquals(1024, cover.length);
+			assertEquals(Layout.TILE_NONE, w.queryChunk(0, 500, 500).tile(500 * 32, 500 * 32));
+			assertEquals(0, w.queryEntity(1 << 30).byteSize());
+		}
+	}
+
+	@Test
+	void saveLoadKeepsTheChecksum() throws Exception {
+		Path file = dir.resolve("a.tps");
+		long sum;
+
+		try (NativeWorld w = NativeWorld.fromBundle("ignored")) {
+			for (int i = 0; i < 100; i++) {
+				w.tick();
+			}
+
+			w.save(file);
+			sum = w.checksum();
+		}
+
+		try (NativeWorld w = NativeWorld.load(file)) {
+			assertEquals(sum, w.checksum());
+		}
+	}
+
+	@Test
+	void closedWorldIsHarmless() throws Exception {
+		NativeWorld w = NativeWorld.fromBundle("ignored");
+		w.close();
+		w.close();
+		w.tick();
+		Frame f = new Frame();
+		w.copyFrame(0, f);
+		assertEquals(0, f.items);
+		assertEquals(0, w.queryChunk(0, 0, 0).entities.length);
+
+		try (Arena arena = Arena.ofConfined()) {
+			MemorySegment buf = arena.allocate(64);
+			assertEquals(0, w.drainEvents(buf));
+		}
+	}
+}

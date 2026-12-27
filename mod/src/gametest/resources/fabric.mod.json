@@ -1,0 +1,13 @@
+{
+	"schemaVersion": 1,
+	"id": "throughput-test",
+	"version": "1.0.0",
+	"name": "Throughput tests",
+	"environment": "client",
+	"entrypoints": {
+		"fabric-client-gametest": ["dev.throughput.test.FactoryClientTest"]
+	},
+	"depends": {
+		"throughput": "*"
+	}
+}

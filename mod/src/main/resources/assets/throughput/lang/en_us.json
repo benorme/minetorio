@@ -1,0 +1,10 @@
+{
+	"item.throughput.item": "Factory Item",
+	"block.throughput.part": "Factory Part",
+	"block.throughput.ground_soil": "Soil",
+	"block.throughput.ground_turf": "Turf",
+	"block.throughput.ground_sand": "Sand",
+	"block.throughput.ground_rock": "Rock",
+	"block.throughput.ground_paved": "Paving",
+	"block.throughput.ground_water": "Shallows"
+}

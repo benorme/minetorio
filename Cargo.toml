@@ -18,7 +18,8 @@ tp-import = { path = "crates/tp-import" }
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+# Unwinding stays on so tp-ffi can catch a core panic at the boundary and
+# report it instead of taking the whole game down.
 debug = 1
 
 [profile.dev]

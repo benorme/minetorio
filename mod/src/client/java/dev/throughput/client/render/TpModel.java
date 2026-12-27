@@ -1,0 +1,252 @@
+package dev.throughput.client.render;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.GsonHelper;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A parsed {@code tpmodel}: boxes in pixels from the footprint's north-west
+ * bottom corner, authored facing north.
+ */
+public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand) {
+	/** One rectangle; corners run top-left, bottom-left, bottom-right, top-right as seen from outside. */
+	public record Quad(float[] pos, float[] uv, Direction face, Identifier texture, boolean glow, int color) {
+	}
+
+	/** value = offset + scale * wave(rate * driver); degrees or pixels. */
+	public record Anim(boolean slide, float[] pivot, float[] axis, Driver driver, float scale, float offset, float rate, boolean triangle) {
+		float value(float v) {
+			v *= this.rate;
+
+			if (this.triangle) {
+				float f = v - (float) Math.floor(v);
+				v = 1 - Math.abs(2 * f - 1);
+			}
+
+			return this.offset + this.scale * v;
+		}
+	}
+
+	/** Inputs an animation can follow. */
+	public enum Driver {
+		/** Seconds spent working. */
+		WORK,
+		/** 0 to 1 through the current cycle. */
+		PROGRESS,
+		/** Turns clockwise from the model's own north. */
+		ARM_ROT,
+		/** Hand distance in tiles. */
+		ARM_EXT;
+
+		static Driver of(String name) {
+			return switch (name) {
+			case "work" -> WORK;
+			case "progress" -> PROGRESS;
+			case "arm_rot" -> ARM_ROT;
+			case "arm_ext" -> ARM_EXT;
+			default -> throw new JsonParseException("Unknown driver " + name);
+			};
+		}
+	}
+
+	/** {@code parent} indexes an earlier part, or is -1. */
+	public record Part(int parent, @Nullable Anim anim, int @Nullable [] shapes, boolean dynamic, List<Quad> quads) {
+		boolean visible(int shape) {
+			if (this.shapes == null) {
+				return true;
+			}
+
+			for (int s : this.shapes) {
+				if (s == shape) {
+					return true;
+				}
+			}
+
+			return false;
+		}
+	}
+
+	/** Where a carried item sits, in the space of a part. */
+	public record Hand(int part, float[] pos) {
+	}
+
+	private static float[] floats(JsonArray a) {
+		float[] out = new float[a.size()];
+
+		for (int i = 0; i < out.length; i++) {
+			out[i] = a.get(i).getAsFloat();
+		}
+
+		return out;
+	}
+
+	public static TpModel parse(JsonObject json) {
+		int format = GsonHelper.getAsInt(json, "format", 1);
+
+		if (format != 1) {
+			throw new JsonParseException("Unsupported tpmodel format " + format);
+		}
+
+		float[] footprint = floats(GsonHelper.getAsJsonArray(json, "footprint"));
+		Identifier texture = Identifier.parse(GsonHelper.getAsString(json, "texture"));
+		float[] size = floats(GsonHelper.getAsJsonArray(json, "texture_size"));
+		JsonObject strips = GsonHelper.getAsJsonObject(json, "strips", new JsonObject());
+		Map<String, Integer> names = new HashMap<>();
+		List<Part> parts = new ArrayList<>();
+
+		for (JsonElement el : GsonHelper.getAsJsonArray(json, "parts")) {
+			JsonObject p = el.getAsJsonObject();
+			String parentName = GsonHelper.getAsString(p, "parent", null);
+			int parent = -1;
+
+			if (parentName != null) {
+				Integer found = names.get(parentName);
+
+				if (found == null) {
+					throw new JsonParseException("Parent " + parentName + " must come before its children");
+				}
+
+				parent = found;
+			}
+
+			Anim anim = p.has("anim") ? parseAnim(p.getAsJsonObject("anim")) : null;
+			int[] shapes = null;
+
+			if (p.has("shapes")) {
+				JsonArray a = p.getAsJsonArray("shapes");
+				shapes = new int[a.size()];
+
+				for (int i = 0; i < shapes.length; i++) {
+					shapes[i] = a.get(i).getAsInt();
+				}
+			}
+
+			Identifier tex = texture;
+			float[] texSize = size;
+
+			if (p.has("strip")) {
+				JsonObject strip = GsonHelper.getAsJsonObject(strips, GsonHelper.getAsString(p, "strip"));
+				tex = Identifier.parse(GsonHelper.getAsString(strip, "texture"));
+				texSize = floats(GsonHelper.getAsJsonArray(strip, "frame"));
+			}
+
+			List<Quad> quads = new ArrayList<>();
+
+			for (JsonElement b : GsonHelper.getAsJsonArray(p, "boxes")) {
+				JsonObject box = b.getAsJsonObject();
+				float[] from = floats(GsonHelper.getAsJsonArray(box, "from"));
+				float[] to = floats(GsonHelper.getAsJsonArray(box, "to"));
+				boolean glow = GsonHelper.getAsBoolean(box, "glow", false);
+
+				for (Map.Entry<String, JsonElement> f : GsonHelper.getAsJsonObject(box, "faces").entrySet()) {
+					Direction face = Direction.byName(f.getKey());
+
+					if (face == null) {
+						throw new JsonParseException("Unknown face " + f.getKey());
+					}
+
+					float[] uv = floats(f.getValue().getAsJsonArray());
+					quads.add(quad(from, to, face, uv[0] / texSize[0], uv[1] / texSize[1], uv[2] / texSize[0], uv[3] / texSize[1], tex,
+							glow, -1));
+				}
+			}
+
+			names.put(GsonHelper.getAsString(p, "name"), parts.size());
+			parts.add(new Part(parent, anim, shapes, anim != null || parent >= 0 && parts.get(parent).dynamic, List.copyOf(quads)));
+		}
+
+		Hand hand = null;
+		JsonObject attach = GsonHelper.getAsJsonObject(json, "attach", new JsonObject());
+
+		if (attach.has("hand")) {
+			JsonObject h = attach.getAsJsonObject("hand");
+			Integer part = names.get(GsonHelper.getAsString(h, "part"));
+
+			if (part != null) {
+				hand = new Hand(part, floats(GsonHelper.getAsJsonArray(h, "pos")));
+			}
+		}
+
+		return new TpModel((int) footprint[0], (int) footprint[1], List.copyOf(parts), hand);
+	}
+
+	private static Anim parseAnim(JsonObject a) {
+		String kind = GsonHelper.getAsString(a, "kind");
+		boolean slide = switch (kind) {
+		case "slide" -> true;
+		case "spin", "swing" -> false;
+		default -> throw new JsonParseException("Unknown animation " + kind);
+		};
+		return new Anim(slide, floats(GsonHelper.getAsJsonArray(a, "pivot")), floats(GsonHelper.getAsJsonArray(a, "axis")),
+				Driver.of(GsonHelper.getAsString(a, "driver")), GsonHelper.getAsFloat(a, "scale", 1), GsonHelper.getAsFloat(a, "offset", 0),
+				GsonHelper.getAsFloat(a, "rate", 1), GsonHelper.getAsString(a, "wave", "none").equals("tri"));
+	}
+
+	/** UVs are fractions of the texture. */
+	static Quad quad(float[] from, float[] to, Direction face, float u0, float v0, float u1, float v1, Identifier texture, boolean glow,
+			int color) {
+		float x0 = from[0];
+		float y0 = from[1];
+		float z0 = from[2];
+		float x1 = to[0];
+		float y1 = to[1];
+		float z1 = to[2];
+		float[] pos = switch (face) {
+		case NORTH -> new float[] {x1, y1, z0, x1, y0, z0, x0, y0, z0, x0, y1, z0};
+		case SOUTH -> new float[] {x0, y1, z1, x0, y0, z1, x1, y0, z1, x1, y1, z1};
+		case WEST -> new float[] {x0, y1, z0, x0, y0, z0, x0, y0, z1, x0, y1, z1};
+		case EAST -> new float[] {x1, y1, z1, x1, y0, z1, x1, y0, z0, x1, y1, z0};
+		case UP -> new float[] {x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0};
+		case DOWN -> new float[] {x0, y0, z1, x0, y0, z0, x1, y0, z0, x1, y0, z1};
+		};
+		return new Quad(pos, new float[] {u0, v0, u0, v1, u1, v1, u1, v0}, face, texture, glow, color);
+	}
+
+	private static void box(List<Quad> out, int color, float x0, float y0, float z0, float x1, float y1, float z1) {
+		float[] from = {x0, y0, z0};
+		float[] to = {x1, y1, z1};
+
+		for (Direction d : Direction.values()) {
+			if (d != Direction.DOWN || y0 > 0) {
+				out.add(quad(from, to, d, 0, 0, 1, 1, Models.PLAIN, false, color));
+			}
+		}
+	}
+
+	/**
+	 * What a prototype with no model looks like: a plain tinted box of the right
+	 * size, or a bar on a stub for arms. Obvious, never invisible.
+	 */
+	static TpModel fallback(String name, int w, int h, int height, boolean belt, boolean arm) {
+		int color = fallbackColor(name);
+		List<Quad> body = new ArrayList<>();
+
+		if (!arm) {
+			box(body, color, 0, 0, 0, w * 16, belt ? 4 : height * 16, h * 16);
+			return new TpModel(w, h, List.of(new Part(-1, null, null, false, List.copyOf(body))), null);
+		}
+
+		box(body, color, 4, 0, 4, 12, 9, 12);
+		List<Quad> boom = new ArrayList<>();
+		// Drawn at full reach; arm_ext slides it back from there.
+		box(boom, color, 7, 9, -8, 9, 11, 9);
+		Anim turn = new Anim(false, new float[] {8, 0, 8}, new float[] {0, -1, 0}, Driver.ARM_ROT, 360, 0, 1, false);
+		Anim reach = new Anim(true, new float[3], new float[] {0, 0, -1}, Driver.ARM_EXT, 16, -16, 1, false);
+		return new TpModel(w, h, List.of(new Part(-1, null, null, false, List.copyOf(body)), new Part(-1, turn, null, true, List.of()),
+				new Part(1, reach, null, true, List.copyOf(boom))), new Hand(2, new float[] {8, 7, -8}));
+	}
+
+	static int fallbackColor(String name) {
+		int h = name.hashCode() * 0x9E3779B9;
+		return 0xFF000000 | (0x70 + (h >>> 26)) << 16 | (0x70 + (h >>> 20 & 63)) << 8 | 0x70 + (h >>> 14 & 63);
+	}
+}
