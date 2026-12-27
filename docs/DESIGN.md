@@ -129,7 +129,7 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 
 - `EntityId(u32)`: stable, monotonic, never reused, below 2^30 because lane tokens use the top
   two bits. A 16-byte `EntitySlot` per id holds the class and dense row index in one word (class
-  in the top 5 bits, row in the low 27), the timer token, and the first waiter link. A second
+  in the top 6 bits, row in the low 26), the timer token, and the first waiter link. A second
   waiter link and the cold fields every entity has (`EntityInfo`: position, prototype, surface,
   direction, quality, force) are kept apart, by entity id.
 - Each class has its own dense rows with swap-remove and back-pointer fix-up. Crafters,
@@ -145,7 +145,8 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 | 4 | Loader | 12 | Pump (also offshore) | 20 | Stock (rolling stock) |
 | 5 | Inserter | 13 | Boiler (also heat exchanger) | 21 | Beacon |
 | 6 | Drill | 14 | Generator (uses fluid or fuel) | 22.. | free; keep them contiguous |
-| 7 | Lab | 15 | Reactor | | |
+| 7 | Lab | 15 | Reactor | 22..29 | combat |
+| 30 | CargoBay | 31 | Thruster | 32 | Collector (of asteroid chunks) |
 
 - Per surface: chunk map (`BTreeMap<(i32, i32), Chunk>`). A chunk holds the tile ids, the solid
   entity covering each tile, an overlay list of entities that overlap without claiming tiles
@@ -167,7 +168,7 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 
 ## 5. Tick order
 
-`World::tick` runs nine stages (`timing::Stage`, also the order in `tp_stats`):
+`World::tick` runs ten stages (`timing::Stage`, also the order in `tp_stats`):
 
 | # | Stage | What happens |
 |---|---|---|
@@ -180,8 +181,9 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 | 7 | Circuits | Emitters that were touched are sampled, networks settle, conditions that flipped are applied (§17) |
 | 8 | Trains | Per surface: timers, claims, schedules, motion, signals (§18) |
 | 9 | Robots | Robots that finish something, then new assignments; their effects on inventories, then on entities (§19) |
+| 10 | Space | Pods that land, platforms' decisions, motion and asteroids, then trade; their effects in the order the crate gave them (§21). Nothing at all while no platform is under way and no timer is due |
 
-Then `now += 1`. Whatever stages 6 to 9 wake runs in the next tick. The order is fixed and part
+Then `now += 1`. Whatever stages 6 to 10 wake runs in the next tick. The order is fixed and part
 of the snapshot version. Where the real game's observable timing differs by a tick, we change
 the order here, in one place, guided by recorded traces.
 
@@ -446,10 +448,10 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 70..79 | rail | actions 70..75, events 70..73 |
 | 80..89 | world fixes | rejects 80 and 81 |
 | 90..99 | combat | reserved |
-| 100..109 | space | reserved |
+| 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 8), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 9), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -841,8 +843,21 @@ removes the entity and leaves what the spec names. Gates open when told somethin
 
 ## 21. Space (`tp-space`)
 
-Built and tested on its own and against the platforms of a real export. **Nothing in the world
-calls it yet.**
+Tested on its own and against the platforms of a real export. In the world, `space.rs` is the
+glue and `space_docks.rs` the entities:
+
+- A platform is a surface bound to a `PlatformId`; a surface on the ground is bound to a
+  `LocationId`. Property 0 of a location is the solar strength of platforms there. A platform
+  has one electric network of its own, without poles. It weighs its tiles and its hub.
+- **Hubs and landing pads** are chests with a row that says what they ask for. **Silos** are
+  crafters with a row that counts rocket parts, raises the rocket and holds its cargo. So arms,
+  robots, wires, modules and beacons treat them like any other chest and crafter. Cargo bays add
+  slots to the hub or pad they touch. Cargo that finds no room waits in the row; none is lost.
+- An automatic silo is told what platforms overhead lack; any other takes what arms bring.
+- **Thrusters** are two taps, read each tick only while their platform travels. **Collectors**
+  tell the crate which chunks they have the filter, power and room for.
+- An asteroid's impact goes through one function, `World::asteroid_damage`. Until combat takes
+  it over, it destroys what stands on the tile, except for the hub.
 
 **Platforms** wait at a location or travel a route. Waiting ones sleep. Travelling ones are
 visited every tick: thrust (asked of the caller, who burns the fuel for what was used), drag by
@@ -869,7 +884,7 @@ game did, not merely tested.
 
 | Module | What it holds | Checked against the game? |
 |---|---|---|
-| `tp-sim/src/tune.rs` | arms (reach, lanes, fill wait, overfill), stocks of fuel and packs, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, rocket lift | no. Its comments say two are backed by exports: lane offset, and machines freezing in mid-craft |
+| `tp-sim/src/tune.rs` | arms (reach, lanes, fill wait, overfill), stocks of fuel and packs, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, thrust per unit burnt | no. Its comments say two are backed by exports: lane offset, and machines freezing in mid-craft |
 | `tp-belt/src/geom.rs` | line lengths, side and splitter entry points | yes, partly. Lengths on 180 709 exported pieces; entry points and motion on recorded traces; the splitter queue difference of §7 is open |
 | `tp-rail/src/tuning.rs` | path penalties, re-path interval, search budget, braking factor | no. Penalties are replaced by the player's prototype data; the rest are placeholders |
 | `tp-sim/src/rail.rs`, `mod rule` | overhang, platform footprint, coupling distance, manual trains served, activity rules | only the overhang (73 platforms) |
@@ -888,10 +903,10 @@ translate these:
   time is `u32::MAX` (`WORLD_CLOCK`), "no network" is `u32::MAX - 1` (`NO_CLOCK`), and only
   other ids index the clock table it is given. It reckons world time as `now * CLOCK_ONE`, while
   the world's clock 0 already reads `(now + 1) * CLOCK_ONE` in the stages after power.
-- **The first tick.** The world's first tick is 0, for an import too. `tp-space` was built to
-  start at 1: `tick` asserts `now == last + 1` and `Space::new(0)` expects 1 next. `tp-combat`
-  accepts 0. `tp-rail` counts its own ticks and starts at `EPOCH` (§18).
-- **Rocket capacity.** `tp-sim` derives it from item weight and `tune::ROCKET_LIFT`, for
-  signals. `tp-space` is told per item (`set_item_loads`). Both must come from one number.
+- **The first tick.** The world's first tick is 0, for an import too. World tick `t` is tick
+  `t + EPOCH` of `tp-space` (`space.rs`), which is made with the tick before the first.
+  `tp-combat` accepts 0. `tp-rail` counts its own ticks and starts at `EPOCH` (§18).
+- **Rocket capacity.** `Prototypes::rocket_load` is the one source: for signals, silos and what
+  `tp-space` is told per item.
 - **Signal states.** The core counts from closed (0) to open (4), the art's `signal` shape codes
   from clear (0) to stop (2) (`art/TPMODEL.md`).

@@ -326,8 +326,13 @@ impl Load {
             let name = e.get("name").str().unwrap();
             if kind == "asteroid" {
                 let k = self.p.space.asteroid_kind(self.p.entity(name).unwrap()).unwrap();
-                assert!(self.b.asteroid(up.unwrap(), k, pos, (0, 0), None).is_some());
-                self.lost.insert("movement of larger asteroids (not in the export)".into());
+                // From format 3 on.
+                let v = |i: usize| fx(e.get("movement").at(i), Q24) as i32;
+                let health = e.get("health").num().map(|h| h as u32);
+                assert!(self.b.asteroid(up.unwrap(), k, pos, (v(0), v(1)), health).is_some());
+                if e.get("movement").list().is_empty() {
+                    self.lost.insert("movement of larger asteroids (not in format 2)".into());
+                }
                 continue;
             }
             if matches!(&kind[..], "cargo-pod" | "rocket-silo-rocket") {
@@ -428,8 +433,8 @@ fn the_exported_platforms_live() {
         let wanted = match d.get("state").str().unwrap() {
             "paused" => State::Paused,
             "waiting_at_station" => State::Waiting,
-            // Its thrusters are full: it leaves at once.
-            "waiting_for_departure" => State::OnPath,
+            // There are only traces of fuel in its tanks.
+            "waiting_for_departure" => State::NoThrust,
             s => panic!("{s}"),
         };
         eprintln!(

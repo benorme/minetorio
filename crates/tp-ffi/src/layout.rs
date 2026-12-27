@@ -236,6 +236,12 @@ pub const CLASS_TRAIN_STOP: u8 = 19;
 pub const CLASS_STOCK: u8 = 20;
 // --- world-fix ---
 pub const CLASS_BEACON: u8 = 21;
+// --- space ---
+/// Adds slots to a hub or landing pad.
+pub const CLASS_CARGO_BAY: u8 = 30;
+pub const CLASS_THRUSTER: u8 = 31;
+/// Of asteroid chunks.
+pub const CLASS_COLLECTOR: u8 = 32;
 
 /// What a status lamp shows, for every class.
 pub const STATUS_NONE: u8 = 0;
@@ -397,11 +403,35 @@ pub const EV_TRAIN_ARRIVED: u8 = 71;
 pub const EV_TRAIN_DEPARTED: u8 = 72;
 /// a u32, b u32 (first carriages of two trains that overlap)
 pub const EV_TRAINS_MET: u8 = 73;
+// --- space ---
+/// platform u32, surface u16
+pub const EV_PLATFORM_CREATED: u8 = 100;
+/// platform u32, state u8 (tp_space::State)
+pub const EV_PLATFORM_STATE: u8 = 101;
+/// platform u32, location u16
+pub const EV_PLATFORM_ARRIVED: u8 = 102;
+/// platform u32, location u16
+pub const EV_PLATFORM_DEPARTED: u8 = 103;
+/// pod u32, from u32 (a silo or hub)
+pub const EV_POD_SENT: u8 = 104;
+/// pod u32, at u32 (a hub or landing pad, or NO_ENTITY)
+pub const EV_POD_LANDED: u8 = 105;
+/// platform u32, x i32, z i32 (tile), health u32
+pub const EV_ASTEROID_HIT: u8 = 106;
+/// platform u32, location u16
+pub const EV_PLATFORM_PASSED: u8 = 107;
 
 // --- world-fix ---
 /// For a force the player is not in; the recipe is not researched yet.
 pub const REJECT_WRONG_FORCE: u8 = 80;
 pub const REJECT_LOCKED: u8 = 81;
+// --- space ---
+pub const REJECT_NO_PLATFORM: u8 = 100;
+/// The two ends are not at the same place.
+pub const REJECT_NOT_THERE: u8 = 101;
+pub const REJECT_NO_ROCKET: u8 = 102;
+/// Not on foundation, or without the open space it needs.
+pub const REJECT_NO_FOUNDATION: u8 = 103;
 
 pub const REJECT_NO_ENTITY: u8 = 1;
 pub const REJECT_NO_SURFACE: u8 = 2;
@@ -498,6 +528,27 @@ pub const AC_SEND_TRAIN: u8 = 73;
 pub const AC_PART_TRAIN: u8 = 74;
 /// entity u32
 pub const AC_JOIN_TRAIN: u8 = 75;
+// --- space ---
+/// force u8, location u16, name str
+pub const AC_CREATE_PLATFORM: u8 = 100;
+/// surface u16, location u16
+pub const AC_SET_PLANET: u8 = 101;
+/// platform u32, schedule as `space::PlatformSchedule` saves it, current u32
+pub const AC_SET_PLATFORM_SCHEDULE: u8 = 102;
+/// platform u32, paused u8 (bool)
+pub const AC_SET_PLATFORM_PAUSED: u8 = 103;
+/// platform u32, to u16 (location)
+pub const AC_SEND_PLATFORM: u8 = 104;
+/// silo u32, platform u32
+pub const AC_LAUNCH_ROCKET: u8 = 105;
+/// entity u32, sections as in `space::SpaceSection`
+pub const AC_SET_SPACE_REQUESTS: u8 = 106;
+/// entity u32, automatic u8 (bool)
+pub const AC_SET_SILO: u8 = 107;
+/// entity u32, n u32, n chunk ids u16
+pub const AC_SET_COLLECTOR: u8 = 108;
+/// hub u32, pad u32 (NO_ENTITY for the open ground), item u16, quality u8, count u32
+pub const AC_DROP_CARGO: u8 = 109;
 
 pub const ROLE_MAIN: u8 = 0;
 pub const ROLE_INPUT: u8 = 1;
@@ -510,6 +561,9 @@ pub const ROLE_BURNT: u8 = 5;
 pub const ROLE_TRASH: u8 = 60;
 /// Robots docked in a roboport; for putting and taking only.
 pub const ROLE_ROBOTS: u8 = 61;
+// --- space ---
+/// What a rocket silo is to send up.
+pub const ROLE_CARGO: u8 = 100;
 /// Not addressable by actions: what an arm holds, and what lies on each lane
 /// of a belt piece (ROLE_LANE + 0 left, + 1 right; a splitter's left half has
 /// 0 and 1, its right half 2 and 3), summed by item.
@@ -585,5 +639,5 @@ pub const RF_HIDDEN: u8 = 2;
 // (frame fill part), then totals since the world was opened: ticks u64,
 // timers_fired u64, woken u64, deferred u64, popped u64, n_stages u32, and per
 // stage ns u64 in tick order: actions, power, deadlines, belts, wake, fluids,
-// circuits, trains, robots.
+// circuits, trains, robots, space.
 pub const STATS: usize = 92;

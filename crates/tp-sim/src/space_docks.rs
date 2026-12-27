@@ -137,7 +137,8 @@ state_struct! {
 ///
 /// VERIFY: the emptier of its tanks decides how it runs. Its tanks are its part
 /// of the pipes they are joined to, so that thrusters on one pipe can never
-/// count on the same fluid.
+/// count on the same fluid. Without a tick's worth of both it does nothing; that
+/// is measured: an exported platform waits with traces of fuel in its tanks.
 pub(crate) fn thrust_of(t: &ThrusterRow, pipes: &Pipes, protos: &Prototypes, ents: &Entities) -> (u64, u64) {
     let Some(info) = ents.info(t.id) else { return (0, 0) };
     let EntityData::Thruster { low, high } = &protos.entities[info.proto.idx()].data else { return (0, 0) };
@@ -161,7 +162,10 @@ pub(crate) fn thrust_of(t: &ThrusterRow, pipes: &Pipes, protos: &Prototypes, ent
         }
     };
     let quality = &protos.qualities[info.quality.idx()];
-    let usage = by_quality(mix(low.usage, high.usage), quality).min(share);
+    let usage = by_quality(mix(low.usage, high.usage), quality);
+    if share < usage {
+        return (0, 0);
+    }
     let effectivity = mix(low.effectivity as u64, high.effectivity as u64);
     let thrust = usage as u128 * effectivity as u128 * tune::THRUST_PER_UNIT as u128 / (FLUID_ONE as u128 * BP as u128);
     (usage, thrust as u64)

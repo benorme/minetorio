@@ -316,8 +316,13 @@ fn names_match_the_sim() {
         (CLASS_RAIL_SIGNAL, Class::RailSignal),
         (CLASS_TRAIN_STOP, Class::TrainStop),
         (CLASS_STOCK, Class::Stock),
+        // --- space ---
+        (CLASS_CARGO_BAY, Class::CargoBay),
+        (CLASS_THRUSTER, Class::Thruster),
+        (CLASS_COLLECTOR, Class::Collector),
     ];
-    assert_eq!(classes.len(), Class::COUNT);
+    // Ids 22 to 29 are combat's and not in use yet.
+    assert_eq!(classes.len() + 8, Class::COUNT);
     assert!(classes.iter().all(|(a, b)| *a == *b as u8));
     let states = [
         (STATE_NO_RECIPE, CrafterState::NoRecipe),
@@ -441,6 +446,17 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         }],
     };
     let (surface, proto, pos) = (SurfaceId(0x0506), EntityProtoId(0x090A), Pos::new(-70_000, 80_000));
+    // --- space ---
+    use tp_space::{Cond, Interrupt, Key, LocationId, Record, Request, Schedule, Wait};
+    let key = Key::new(ItemId(0x2324), QualityId(2));
+    let stop = Record::new(LocationId(3), &[Wait::and(Cond::Time(500)), Wait::or(Cond::Circuit(0))]);
+    let detour = Interrupt { tag: 0, when: vec![Wait::and(Cond::Items { key, cmp: tp_space::Cmp::Lt, count: 5 })], targets: vec![stop.clone()], inside_interrupt: true };
+    let flight = tp_sim::space::PlatformSchedule {
+        schedule: Schedule { records: vec![stop], interrupts: vec![detour] },
+        names: vec!["low".into()],
+        conditions: vec![Condition::new(sig(1), Cmp::Gt, Operand::constant(9))],
+    };
+    let wanted = tp_sim::space::SpaceSection { active: true, multiplier: 1 << 16, group: "ammo".into(), requests: vec![Request::from_planet(key, 300, LocationId(3))] };
     let actions = vec![
         (AC_WIRE_SIGNAL, ActionKind::WireSignal { a: (e, 0), b: (o, 1), green: true, on: false }),
         (AC_WIRE_COPPER, ActionKind::WireCopper { a: (e, 1), b: (o, 0), on: true }),
@@ -461,6 +477,17 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEND_TRAIN, ActionKind::SendTrain { entity: e, record: 2 }),
         (AC_PART_TRAIN, ActionKind::PartTrain { entity: e }),
         (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
+        // --- space ---
+        (AC_CREATE_PLATFORM, ActionKind::CreatePlatform { force: ForceId(1), location: LocationId(3), name: "scow".into() }),
+        (AC_SET_PLANET, ActionKind::SetPlanet { surface, location: LocationId(3) }),
+        (AC_SET_PLATFORM_SCHEDULE, ActionKind::SetPlatformSchedule { platform: 7, schedule: flight, current: 1 }),
+        (AC_SET_PLATFORM_PAUSED, ActionKind::SetPlatformPaused { platform: 7, paused: true }),
+        (AC_SEND_PLATFORM, ActionKind::SendPlatform { platform: 7, to: LocationId(3) }),
+        (AC_LAUNCH_ROCKET, ActionKind::LaunchRocket { silo: e, platform: 7 }),
+        (AC_SET_SPACE_REQUESTS, ActionKind::SetSpaceRequests { entity: e, sections: vec![wanted] }),
+        (AC_SET_SILO, ActionKind::SetSilo { entity: e, automatic: true }),
+        (AC_SET_COLLECTOR, ActionKind::SetCollector { entity: e, chunks: vec![tp_sim::proto::AsteroidChunkId(2)] }),
+        (AC_DROP_CARGO, ActionKind::DropCargo { hub: e, pad: o, item: ItemId(0x2324), quality: QualityId(2), count: 300 }),
     ];
     let stack = |item, count| ItemStack { item: ItemId(item), quality: QualityId(3), count };
     let events = vec![
@@ -473,6 +500,15 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (EV_TRAIN_ARRIVED, Event::TrainArrived { train: e, stop: o }),
         (EV_TRAIN_DEPARTED, Event::TrainDeparted { train: e, stop: EntityId::NONE }),
         (EV_TRAINS_MET, Event::TrainsMet { a: e, b: o }),
+        // --- space ---
+        (EV_PLATFORM_CREATED, Event::PlatformCreated { platform: 7, surface }),
+        (EV_PLATFORM_STATE, Event::PlatformState { platform: 7, state: 2 }),
+        (EV_PLATFORM_ARRIVED, Event::PlatformArrived { platform: 7, location: LocationId(3) }),
+        (EV_PLATFORM_DEPARTED, Event::PlatformDeparted { platform: 7, location: LocationId(3) }),
+        (EV_POD_SENT, Event::PodSent { pod: 9, from: e }),
+        (EV_POD_LANDED, Event::PodLanded { pod: 9, at: EntityId::NONE }),
+        (EV_ASTEROID_HIT, Event::AsteroidHit { platform: 7, x: -5, y: 6, health: 100 }),
+        (EV_PLATFORM_PASSED, Event::PlatformPassed { platform: 7, location: LocationId(3) }),
     ];
     (actions, events)
 }
