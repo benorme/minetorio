@@ -204,7 +204,7 @@ pub fn protos() -> Prototypes {
     .unwrap();
     let ent = |n: &str, w: u8, h: u8, data: EntityData| {
         let mined = vec![(id("ash"), 1)];
-        (n.to_string(), EntityProto { w, h, solid: true, mask: 1, mined, fluid_boxes: vec![], data })
+        (n.to_string(), EntityProto { w, h, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined, fluid_boxes: vec![], data })
     };
     let bench = |speed: f64, slots: u16| {
         let source = EnergySource { kind: source::ELECTRIC, drain: 40, effectivity: BP as u32, ..Default::default() };
@@ -335,7 +335,7 @@ pub fn protos() -> Prototypes {
     };
     p.resources = Table::new(vec![("murk-seam".into(), seam(0)), ("deep-seam".into(), seam(50))]).unwrap();
     let tech = |packs: Vec<(ItemId, u32)>, units: Vec<u64>, max_level: u32, needs: Vec<TechId>, effects: Vec<TechEffect>| {
-        TechProto { packs, time: 0.5, units, max_level, needs, effects }
+        TechProto { packs, time: 0.5, units, first_level: 1, max_level, needs, effects }
     };
     // Sorted: broad-claws 0, keen-study 1, rich-seams 2.
     p.techs = Table::new(vec![

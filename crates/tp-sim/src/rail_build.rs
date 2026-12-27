@@ -173,12 +173,11 @@ impl WorldBuilder {
         Ok(cars)
     }
 
-    /// Fluid in a wagon, 1/65536 unit.
-    pub fn wagon_fluid(&mut self, id: EntityId, fluid: FluidId, amount: u64) {
+    /// Fluid in a wagon, 1/65536 unit, and its temperature in degrees.
+    pub fn wagon_fluid(&mut self, id: EntityId, fluid: FluidId, amount: u64, temp: f64) {
         let row = self.w.stock_row(id).filter(|&i| self.w.rails.stock[i].kind == stock::FLUID);
         if let Some(i) = row {
-            let c = &mut self.w.rails.stock[i];
-            (c.fluid, c.amount) = (if amount > 0 { fluid } else { FluidId::NONE }, amount);
+            self.w.wagon_fill(i, fluid, amount, crate::plumbing::centi(temp));
         }
         self.count(row.is_some());
     }
@@ -298,7 +297,7 @@ impl WorldBuilder {
                 if d < from || d > end || (d == from && depth > 0) {
                     continue;
                 }
-                let q = self.w.point(s, TrackPos { piece, dir, offset: enter - (d - from) })?.pos;
+                let q = self.w.track_spot(s, TrackPos { piece, dir, offset: enter - (d - from) })?.pos;
                 let (dx, dy) = ((q.x - c.info.pos.x) as i64, (q.y - c.info.pos.y) as i64);
                 let d = dx * dx + dy * dy;
                 lost |= d > OFF_TRACK;
@@ -359,6 +358,7 @@ impl WorldBuilder {
                 let ok = stop(&self.w, e).is_some_and(|x| self.w.rails.nets[s].rail.dock(t, x, waited, idle).is_ok());
                 if ok {
                     self.w.berth(s, t);
+                    self.w.train_listen(s, t);
                 }
                 self.count(ok);
             } else if let Some(e) = r.bound_for {

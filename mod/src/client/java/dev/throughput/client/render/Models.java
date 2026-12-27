@@ -24,6 +24,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.GsonHelper;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Loads every {@code tpmodels/<prototype>.json} and binds it to the atlas. */
@@ -32,19 +33,26 @@ public final class Models {
 	static final Identifier PLAIN = Identifier.withDefaultNamespace("block/white_concrete");
 	private static final FileToIdConverter FILES = FileToIdConverter.json("tpmodels");
 
-	private static volatile Models current = new Models(Map.of(), id -> {
+	private static volatile Models current = new Models(new Source(Map.of(), Map.of(), Map.of()), id -> {
 		throw new IllegalStateException("Models are not baked yet");
 	});
 
-	private final Map<String, TpModel> source;
-	private final Map<String, BakedTpModel> byName = new HashMap<>();
-	private final Map<String, BakedTpModel> fallbacks = new ConcurrentHashMap<>();
+	/** Another prototype's model, drawn {@code scale} times as big. */
+	private record Alias(String model, float scale) {
+	}
+
+	/** Everything read from {@code tpmodels/}. */
+	private record Source(Map<String, TpModel> models, Map<String, Alias> aliases, Map<String, String> skipped) {
+	}
+
+	private final Source source;
+	/** By prototype; footprints are fixed per prototype within a world. */
+	private final Map<String, BakedTpModel> byName = new ConcurrentHashMap<>();
 	private final Function<Identifier, TextureAtlasSprite> sprites;
 
-	private Models(Map<String, TpModel> models, Function<Identifier, TextureAtlasSprite> sprites) {
-		this.source = models;
+	private Models(Source source, Function<Identifier, TextureAtlasSprite> sprites) {
+		this.source = source;
 		this.sprites = sprites;
-		models.forEach((name, m) -> this.byName.put(name, new BakedTpModel(m, sprites)));
 	}
 
 	public static Models current() {
@@ -52,52 +60,85 @@ public final class Models {
 	}
 
 	public int count() {
-		return this.byName.size();
+		return this.source.models.size();
 	}
 
+	/** The model of a prototype: its own, one it borrows, a plain box, or nothing at all. */
 	public BakedTpModel get(Protos.EntityProto p) {
 		BakedTpModel m = this.byName.get(p.name());
+		return m != null ? m : this.byName.computeIfAbsent(p.name(), n -> new BakedTpModel(choose(p), this.sprites));
+	}
 
-		// A model of the wrong size would leave holes, so treat it as missing.
-		return m != null && m.model.w() == p.w() && m.model.h() == p.h() ? m : this.fallbacks.computeIfAbsent(p.name(),
-				n -> new BakedTpModel(TpModel.fallback(n, p.w(), p.h(), p.height(), p.is(Layout.PF_BELT), p.is(Layout.PF_ARM)), this.sprites));
+	private TpModel choose(Protos.EntityProto p) {
+		TpModel own = this.source.models.get(p.name());
+		Alias alias = this.source.aliases.get(p.name());
+		String none = this.source.skipped.get(p.name());
+
+		if (own == null && alias != null) {
+			own = this.source.models.get(alias.model);
+		}
+
+		if (own != null) {
+			return own.fitted(p.w(), p.h(), alias == null ? 1 : alias.scale);
+		} else if (TrackKit.draws(p.name())) {
+			return TrackKit.model(this.source.models, p.name(), p.w(), p.h());
+		} else if (none != null && !none.startsWith("track")) {
+			// Shadows, sparks and the like: bodiless by intent.
+			return TpModel.nothing(p.w(), p.h());
+		}
+
+		return TpModel.fallback(p.name(), p.w(), p.h(), p.height(), p.is(Layout.PF_BELT), p.is(Layout.PF_ARM));
 	}
 
 	public static void register() {
 		PreparableModelLoadingPlugin.register((shared, executor) -> CompletableFuture.supplyAsync(() -> load(shared.resourceManager()), executor),
-				(models, context) -> context.registerBlockStateResolver(Throughput.PART, resolver -> {
-					Root root = new Root(models);
-					Throughput.PART.getStateDefinition().getPossibleStates().forEach(s -> resolver.setModel(s, root));
-				}));
+				(source, context) -> {
+					Root root = new Root(source);
+
+					for (Block block : new Block[] {Throughput.PART, Throughput.ORE}) {
+						context.registerBlockStateResolver(block,
+								resolver -> block.getStateDefinition().getPossibleStates().forEach(s -> resolver.setModel(s, root)));
+					}
+				});
 	}
 
-	private static Map<String, TpModel> load(ResourceManager resources) {
+	private static Source load(ResourceManager resources) {
 		Map<String, TpModel> out = new HashMap<>();
+		Map<String, Alias> aliases = new HashMap<>();
+		Map<String, String> skipped = new HashMap<>();
 
 		for (Map.Entry<Identifier, Resource> e : FILES.listMatchingResources(resources).entrySet()) {
 			String name = FILES.fileToId(e.getKey()).getPath();
 
-			// The art generator's table of contents sits beside the models.
-			if (!e.getKey().getNamespace().equals(Throughput.MOD_ID) || name.equals("index")) {
+			if (!e.getKey().getNamespace().equals(Throughput.MOD_ID)) {
 				continue;
 			}
 
 			try (Reader reader = e.getValue().openAsReader()) {
 				JsonObject json = GsonHelper.parse(reader);
+
+				// The art generator's table of contents sits beside the models.
+				if (name.equals("index")) {
+					GsonHelper.getAsJsonObject(json, "aliases", new JsonObject()).asMap().forEach((k, v) -> aliases.put(k,
+							new Alias(GsonHelper.getAsString(v.getAsJsonObject(), "model"), GsonHelper.getAsFloat(v.getAsJsonObject(), "scale", 1))));
+					GsonHelper.getAsJsonObject(json, "skipped", new JsonObject()).asMap().forEach((k, v) -> skipped.put(k, v.getAsString()));
+					continue;
+				}
+
 				out.put(name, TpModel.parse(json));
 			} catch (IOException | JsonParseException | IllegalStateException | IndexOutOfBoundsException ex) {
 				Throughput.LOG.error("Skipping tpmodel {}: {}", name, ex.toString());
 			}
 		}
 
-		Throughput.LOG.info("Loaded {} tpmodels", out.size());
-		return out;
+		Throughput.LOG.info("Loaded {} tpmodels, {} aliases", out.size(), aliases.size());
+		return new Source(out, aliases, skipped);
 	}
 
-	private record Root(Map<String, TpModel> models) implements BlockStateModel.UnbakedRoot {
+	private record Root(Source source) implements BlockStateModel.UnbakedRoot {
 		@Override
 		public BlockStateModel bake(BlockState state, ModelBaker baker) {
-			return baker.compute(new Key(this.models, state.getValue(PartBlock.LOOK)));
+			return baker.compute(new Key(this.source, state.getValue(PartBlock.LOOK)));
 		}
 
 		@Override
@@ -111,15 +152,15 @@ public final class Models {
 	}
 
 	/** Shares one bake between all states of one look. */
-	private record Key(Map<String, TpModel> models, Look look) implements ModelBaker.SharedOperationKey<BlockStateModel> {
+	private record Key(Source source, Look look) implements ModelBaker.SharedOperationKey<BlockStateModel> {
 		@Override
 		public BlockStateModel compute(ModelBaker baker) {
 			Function<Identifier, TextureAtlasSprite> sprites = id -> baker.materials().get(new Material(id), () -> "tpmodel").sprite();
 			Models now = current;
 
 			// Every look shares the one set of baked models.
-			if (now.source != this.models) {
-				current = new Models(this.models, sprites);
+			if (now.source != this.source) {
+				current = new Models(this.source, sprites);
 			}
 
 			return new PartModel(baker.materials().get(new Material(Identifier.withDefaultNamespace(this.look.sprite)), () -> "tpmodel"));
@@ -127,12 +168,12 @@ public final class Models {
 
 		@Override
 		public boolean equals(Object o) {
-			return o instanceof Key k && k.models == this.models && k.look == this.look;
+			return o instanceof Key k && k.source == this.source && k.look == this.look;
 		}
 
 		@Override
 		public int hashCode() {
-			return System.identityHashCode(this.models) + this.look.ordinal();
+			return System.identityHashCode(this.source) + this.look.ordinal();
 		}
 	}
 }

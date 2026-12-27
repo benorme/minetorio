@@ -22,8 +22,8 @@ def slat(lat, s, tier, stretch=1.0):
     tone = (0, 1, 2, 1)[q]
     if lat in (0, 13):
         return ("rubber", max(0, tone - 1))
-    if d < 5 and 0 <= back < 3 and P._hash(int(lat), int(back), 27) % 11:     # worn paint chevron
-        return ("t%d" % tier, 2 if back < 2 else 1)
+    if d < 4 and 0 <= back < 2 and P._hash(int(lat), int(back), 27) % 9:      # worn paint chevron
+        return ("t%d" % tier, 1 if q else 0)
     return ("rubber", tone)
 
 
@@ -70,17 +70,31 @@ def _surface(m, name, strip, lo, hi, shapes=None):
     m.part(name, strip=strip, shapes=shapes).box((lo[0], RIDE - 1, lo[1]), (hi[0], RIDE, hi[1]), None, up=P.solid("rubber"))
 
 
-def _rail(p, lo, hi, tier):
-    """Slate sill with an enamel cap that carries the tier colour."""
+def _rail(p, lo, hi, tier=None):
+    """Iron rail on a gunmetal sill. Belts are most of a factory, so colour is
+    rationed: with a `tier` the cap carries one short dash of worn paint."""
     p.box((lo[0], 0, lo[1]), (hi[0], 4, hi[1]), P.plate("gun", seam=0))
-    p.box((lo[0], 4, lo[1]), (hi[0], 6, hi[1]), P.solid("t%d" % tier, 1), up=P.solid("t%d" % tier, 2) + P.Paint(_studs))
+    p.box((lo[0], 4, lo[1]), (hi[0], 6, hi[1]), P.solid("gun", 2), up=P.solid("iron", 1) + (_dash(tier) if tier else P.solid("iron", 1)))
 
 
-def _studs(f):
-    L = max(f.w, f.h)
-    for k in ((3, L - 4) if L >= 12 else ()):
-        f.set(k if f.w == L else 0, k if f.h == L else 0, ("gun", 1))
-        f.set(k + 1 if f.w == L else 0, k + 1 if f.h == L else 0, ("gun", 1))
+def _dash(tier):
+    def fn(f):
+        L = max(f.w, f.h)
+        a, b = (4, 12) if L >= 12 else (0, L)
+        for k in range(a, b):
+            if P._hash(k, L, 33) % 5:
+                f.rect(k if f.w == L else 0, k if f.h == L and f.w != L else 0, 1 if f.w == L else f.w, f.h if f.w == L else 1, ("t%d" % tier, 1))
+    return Paint(fn)
+
+
+def tag(tier, x, y, w=4, h=4):
+    """A small painted plate: the tier mark for hoods and housings."""
+    def fn(f):
+        X, Y = P._pos(x, w, f.w), P._pos(y, h, f.h)
+        f.rect(X, Y, w, h, ("t%d" % tier, 1))
+        f.rect(X, Y, w, 1, ("t%d" % tier, 2))
+        f.set(X + w - 1, Y + h - 1, ("iron", 1))
+    return Paint(fn)
 
 
 def belt(tier):
@@ -96,20 +110,20 @@ def belt(tier):
     m.part("bed_w", shapes=[1]).box((0, 0, 1), (16, 3, 15), end, only=("west",), solid=False)
     m.part("bed_e", shapes=[2]).box((0, 0, 1), (16, 3, 15), end, only=("east",), solid=False)
     p = m.part("rails", shapes=[0])
-    _rail(p, (0, 0), (1, 16), tier)
-    _rail(p, (15, 0), (16, 16), tier)
+    _rail(p, (0, 0), (1, 16))
+    _rail(p, (15, 0), (16, 16), tier)         # the right-hand rail is marked
     for name, shape, fx in (("rails_w", 1, lambda a, b: (a, b)), ("rails_e", 2, lambda a, b: (16 - b, 16 - a))):
         p = m.part(name, shapes=[shape])
 
-        def rail(x0, z0, x1, z1):
+        def rail(x0, z0, x1, z1, mark=False):
             a, b = fx(x0, x1)
-            _rail(p, (a, z0), (b, z1), tier)
+            _rail(p, (a, z0), (b, z1), tier if mark else None)
         rail(0, 0, 1, 1)                    # inner post
         rail(15, 0, 16, 5)                  # outer rail, stepped round the bend
         rail(14, 5, 16, 8)
-        rail(12, 8, 14, 11)
+        rail(12, 8, 14, 11, True)
         rail(8, 12, 11, 14)
-        rail(11, 11, 12, 12)
+        rail(11, 11, 12, 12, True)
         rail(5, 14, 8, 16)
         rail(0, 15, 5, 16)
     return m
@@ -128,8 +142,8 @@ def underground(tier):
         a, b = z(4, 16)
         p.box((2, 0, a), (14, 3, b), P.plate("gun", 1, seam=0), only=("south",) if shape == 0 else ("north",))
         a, b = z(9, 16)
-        _rail(p, (0, a), (1, b), tier)
-        _rail(p, (15, a), (16, b), tier)
+        _rail(p, (0, a), (1, b))
+        _rail(p, (15, a), (16, b))
         a, b = z(0, 9)                      # hood: cheeks, roof, dark throat
         for x in (0, 14):
             p.box((x, 0, a), (x + 2, 10, b), P.plate("iron", seam=0))
@@ -137,8 +151,9 @@ def underground(tier):
         p.box((2, 0, a), (14, 10, b), P.plate("iron", seam=0) + P.vent(None, 3, 8, 4),
               **({"south": P.solid("rubber", 0)} if shape == 0 else {"north": P.solid("rubber", 0)}))
         a, b = z(0, 10)
-        p.box((0, 10, a), (16, 13, b), P.enamel(tier), up=P.plate("iron", seam=0) + P.raised(None, 4 if shape == 0 else 0, 12, 6, "t%d" % tier)
-              + P.glyph(("...##...", "..####..", ".##..##.", "##....##"), "coal", 0, y=5 if shape == 0 else 1, shade=False))
+        p.box((0, 10, a), (16, 13, b), P.plate("iron", 1, seam=0) + tag(tier, None, 0, 4, 3), up=P.plate("gun", seam=0)
+              + P.glyph(("...##...", "..####..", ".##..##.", "##....##"), "coal", 0, x=1, y=5 if shape == 0 else 1, shade=False)
+              + tag(tier, -3, 5 if shape == 0 else 1))
         a, b = z(1, 4)
         p.box((3, 13, a), (13, 15, b), P.plate("gun", seam=0))
     return m
@@ -155,17 +170,16 @@ def splitter(tier):
     p = m.part("frame")
     for x in (1, 17):
         p.box((x, 0, 0), (x + 14, 3, 16), P.plate("gun", 1, seam=0) + P.vent(None, 1, 10, 1), only=("north", "south"))
-    _rail(p, (0, 0), (1, 16), tier)
-    _rail(p, (31, 0), (32, 16), tier)
-    _rail(p, (15, 0), (17, 5), tier)
-    _rail(p, (15, 11), (17, 16), tier)
+    _rail(p, (0, 0), (1, 16))
+    _rail(p, (31, 0), (32, 16))
+    _rail(p, (15, 0), (17, 5))
+    _rail(p, (15, 11), (17, 16))
     p.box((14, 0, 5), (18, 10, 11), P.plate("iron", seam=0))       # diverter pier
     p.box((0, 6, 4), (2, 10, 12), P.plate("iron", seam=0))
     p.box((30, 6, 4), (32, 10, 12), P.plate("iron", seam=0))
-    p.box((0, 10, 3), (32, 14, 13), P.enamel(tier), up=P.plate("iron", seam=0) + P.rivets()
-          + P.raised(2, 1, 8, 8, "t%d" % tier) + P.raised(-2, 1, 8, 8, "t%d" % tier)
-          + P.glyph(("..#..", ".###.", "#####"), "coal", 0, x=4, shade=False)
-          + P.glyph(("..#..", ".###.", "#####"), "coal", 0, x=-4, shade=False))
+    p.box((0, 10, 3), (32, 14, 13), P.plate("iron", 1, seam=0) + tag(tier, None, 0, 6, 3), up=P.plate("gun", seam=0) + P.rivets()
+          + P.glyph(("..#..", ".###.", "#####"), "coal", 0, x=2, shade=False) + P.glyph(("..#..", ".###.", "#####"), "coal", 0, x=-2, shade=False)
+          + tag(tier, 7, None, 3, 4) + tag(tier, -7, None, 3, 4))
     m.rotor("cam", 16, 15, 8, 3, 1, way=-1, speed=300)
     return m
 

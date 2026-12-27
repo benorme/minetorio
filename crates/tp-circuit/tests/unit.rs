@@ -483,3 +483,19 @@ fn damaged_snapshots_never_panic() {
         }
     }
 }
+
+#[test]
+fn parameters_have_an_encoding_of_their_own() {
+    use tp_base::{Reader, Snapshot, Writer};
+    let test = Condition::new(SignalId::ANYTHING, Cmp::Ge, Operand::constant(-7)).within(Sel::RED);
+    assert_eq!((test.first.nets, test.second.nets), (Sel::RED, Sel::RED));
+    let p = Params::Decider {
+        conditions: vec![DeciderCondition { join: Join::And, test }],
+        outputs: vec![DeciderOutput { signal: SignalId(3), copy: false, constant: 2, nets: Sel::GREEN }],
+        else_outputs: vec![],
+    };
+    let mut w = Writer::default();
+    p.save(&mut w);
+    assert_eq!(Params::load(&mut Reader::new(&w.buf)), Ok(p));
+    assert!(Params::load(&mut Reader::new(&w.buf[..w.buf.len() - 1])).is_err());
+}

@@ -298,7 +298,7 @@ impl Logi {
         self.refresh_slot(s);
         self.touch_point(old.point);
     }
-    fn touch_point(&mut self, p: u32) {
+    pub(crate) fn touch_point(&mut self, p: u32) {
         let pt = &mut self.points[p as usize];
         let open = pt.free.cmp(&pt.reserved) as i8;
         let crossed = open != pt.open;

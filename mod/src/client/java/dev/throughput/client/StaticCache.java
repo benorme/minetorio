@@ -34,6 +34,11 @@ public final class StaticCache {
 		return i == 0 ? null : s.entities()[i - 1];
 	}
 
+	/** The resource lying on a tile, or -1. */
+	public int ore(int surface, int x, int z) {
+		return chunk(surface, x >> 5, z >> 5).ore()[ChunkData.index(x, z)] - 1;
+	}
+
 	/** Static entities of a sim chunk; ones on a border appear in each chunk. */
 	public ChunkData.Entity[] entities(int surface, int cx, int cz) {
 		return chunk(surface, cx, cz).entities();

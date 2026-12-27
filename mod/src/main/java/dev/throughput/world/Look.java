@@ -9,18 +9,21 @@ import net.minecraft.world.level.material.MapColor;
  * terrain, which takes its colour from {@link #sprite}.
  */
 public enum Look implements StringRepresentable {
-	RUBBER(0x23222C, MapColor.COLOR_BLACK, "black_concrete"),
-	SLATE(0x434D60, MapColor.COLOR_GRAY, "gray_concrete"),
-	STEEL(0x73808F, MapColor.STONE, "stone"),
-	CHALK(0xC2BFB3, MapColor.COLOR_LIGHT_GRAY, "light_gray_concrete"),
-	LIMESTONE(0xCABFA3, MapColor.SAND, "sandstone_top"),
-	BRICK(0xAD6347, MapColor.TERRACOTTA_ORANGE, "terracotta"),
-	WOOD(0x8F6743, MapColor.WOOD, "oak_planks"),
-	BRASS(0xC9983F, MapColor.TERRACOTTA_YELLOW, "yellow_terracotta"),
-	EMBER(0xE26B39, MapColor.COLOR_ORANGE, "orange_concrete"),
-	TEAL(0x42A59D, MapColor.COLOR_CYAN, "cyan_concrete"),
-	PLUM(0x985A98, MapColor.TERRACOTTA_PURPLE, "purple_terracotta"),
-	CELL(0x2B3963, MapColor.TERRACOTTA_BLUE, "blue_terracotta");
+	SOOT(0x191A1D, MapColor.COLOR_BLACK, "black_concrete"),
+	GUNMETAL(0x303436, MapColor.TERRACOTTA_BLACK, "polished_blackstone"),
+	IRON(0x4F514F, MapColor.COLOR_GRAY, "cobbled_deepslate"),
+	WORN(0x69655A, MapColor.DEEPSLATE, "tuff"),
+	RUST(0x7C4529, MapColor.TERRACOTTA_BROWN, "brown_terracotta"),
+	OLIVE(0x575D3D, MapColor.TERRACOTTA_GREEN, "green_terracotta"),
+	OCHRE(0x876C35, MapColor.WOOD, "spruce_planks"),
+	SAGE(0x59675E, MapColor.TERRACOTTA_CYAN, "cyan_terracotta"),
+	CONCRETE(0x6C6961, MapColor.STONE, "andesite"),
+	BRICK(0x573329, MapColor.TERRACOTTA_RED, "nether_bricks"),
+	CHALK(0x9B9788, MapColor.COLOR_LIGHT_GRAY, "light_gray_concrete"),
+	TEAL(0x36797A, MapColor.WARPED_STEM, "warped_planks"),
+	PLUM(0x7A4B7E, MapColor.CRIMSON_STEM, "crimson_planks"),
+	EMBER(0xB84A25, MapColor.TERRACOTTA_ORANGE, "terracotta"),
+	CELL(0x27303F, MapColor.TERRACOTTA_BLUE, "blue_terracotta");
 
 	/** The art palette's middle tone for the material. */
 	private final int tone;
@@ -35,7 +38,7 @@ public enum Look implements StringRepresentable {
 	}
 
 	static Look nearest(int rgb) {
-		Look best = STEEL;
+		Look best = IRON;
 		int least = Integer.MAX_VALUE;
 
 		for (Look l : values()) {

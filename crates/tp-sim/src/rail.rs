@@ -97,9 +97,12 @@ state_struct! {
         /// Out of fuel and asleep on its fuel inventory.
         pub(crate) dry: bool,
         pub(crate) train: TrainId,
-        /// Fluid held, 1/65536 unit. SEAM fluids: nothing pumps yet.
+        /// Fluid held, 1/65536 unit, and its temperature. While berthed it is in
+        /// `node`, and these follow; see `rail_links.rs`.
         pub(crate) fluid: FluidId,
         pub(crate) amount: u64,
+        pub(crate) temp: i32,
+        pub(crate) node: tp_fluid::NodeId,
         /// Heat left when the train had pulled `since` ticks, micro-joules.
         pub(crate) heat: u64,
         pub(crate) since: u64,
@@ -112,6 +115,8 @@ state_struct! {
         /// Carriage 0 first. Empty once the train is gone.
         pub(crate) cars: Vec<EntityId>,
         pub(crate) berthed: bool,
+        /// Circuit conditions it waits for, by index, while at a stop.
+        pub(crate) readers: Vec<(u32, tp_circuit::ReaderId)>,
     }
 }
 
@@ -138,6 +143,8 @@ pub struct Rails {
     pub(crate) stops: Vec<StopRow>,
     pub(crate) stock: Vec<StockRow>,
     names: Vec<String>,
+    /// Circuit conditions that schedules name, by `Cond::Circuit`.
+    pub(crate) conditions: Vec<tp_circuit::Condition>,
     /// Added to every braking force, basis points.
     pub(crate) braking: i32,
     /// Derived from `names`.
@@ -149,7 +156,7 @@ pub struct Rails {
 
 macro_rules! rails_state {
     ($m:ident) => {
-        $m!(nets, tracks, signals, stops, stock, names, braking)
+        $m!(nets, tracks, signals, stops, stock, names, conditions, braking)
     };
 }
 impl Snap for Rails {
@@ -226,6 +233,7 @@ struct Conditions<'a> {
     stock: &'a [StockRow],
     inv: &'a Inventories,
     protos: &'a Prototypes,
+    wires: &'a tp_circuit::Circuits,
 }
 
 impl Conditions<'_> {
@@ -286,9 +294,10 @@ impl tr::Query for Conditions<'_> {
             Cond::Passenger => false,
             Cond::NoPassenger | Cond::RobotsIdle => true,
             Cond::Damage(_) => false,
-            // SEAM circuits: the handle is to name a condition of the circuit
-            // stage, which calls `Rail::touch` when its truth value flips.
-            Cond::Circuit(_) => false,
+            Cond::Circuit(h) => {
+                let row = self.trains.get(t.idx());
+                row.is_some_and(|r| r.readers.iter().any(|x| x.0 == h && self.wires.is_true(x.1)))
+            }
             // Answered by the rail crate itself.
             _ => false,
         }
@@ -300,10 +309,10 @@ impl World {
 
     pub(crate) fn stage_rail(&mut self) {
         for s in 0..self.rails.nets.len() {
-            let World { rails, ents, inv, protos, .. } = self;
+            let World { rails, ents, inv, protos, circ, .. } = self;
             let Rails { nets, stock, heard, .. } = rails;
             let SurfaceRail { rail, trains, .. } = &mut nets[s];
-            rail.tick(&Conditions { trains, ents, stock, inv, protos });
+            rail.tick(&Conditions { trains, ents, stock, inv, protos, wires: &circ.net });
             if rail.events().is_empty() {
                 continue;
             }
@@ -329,10 +338,12 @@ impl World {
             tr::Event::Arrived { train, stop } => {
                 self.events.push(Event::TrainArrived { train: front(train), stop: stop_of(stop) });
                 self.berth(s, train);
+                self.train_listen(s, train);
             }
             tr::Event::Departed { train, stop } => {
                 self.events.push(Event::TrainDeparted { train: front(train), stop: stop_of(stop) });
                 self.unberth(s, train);
+                self.train_unlisten(s, train);
             }
             tr::Event::Overlap { a, b } => self.events.push(Event::TrainsMet { a: front(a), b: front(b) }),
             tr::Event::Halted { train } => {
@@ -372,7 +383,7 @@ impl World {
     /// The solid entity or berthed carriage on a tile, for whatever takes from
     /// or gives to it.
     #[inline]
-    pub(crate) fn port_at(&self, s: SurfaceId, x: i32, y: i32) -> EntityId {
+    pub(crate) fn store_at(&self, s: SurfaceId, x: i32, y: i32) -> EntityId {
         let e = self.surfaces[s.idx()].at(x, y);
         if e.is_some() {
             return e;
@@ -403,6 +414,7 @@ impl World {
                 berths.entry(tile).or_insert(id);
             }
             self.look_again(s, around(at.pos, half));
+            self.wagon_join(i, &at, around(at.pos, half));
         }
     }
 
@@ -419,6 +431,7 @@ impl World {
     fn unberth_car(&mut self, s: usize, id: EntityId, half: i32) {
         let i = self.stock_row(id).expect("a carriage");
         self.rails.stock[i].berthed = false;
+        self.wagon_part(i);
         cancel_waits(&mut self.ents, &mut self.inv, id);
         if self.rails.stock[i].dry {
             self.sleep_link(id, 0, self.rails.stock[i].main, WaitKind::InvAdd);
@@ -451,7 +464,7 @@ impl World {
         self.rails.nets[s].rail.carriages(t)[k]
     }
 
-    pub(crate) fn point(&self, s: usize, p: TrackPos) -> Option<Spot> {
+    pub(crate) fn track_spot(&self, s: usize, p: TrackPos) -> Option<Spot> {
         let net = &self.rails.nets[s];
         let (_, i) = self.ents.locate(*net.pieces.get(p.piece.idx())?)?;
         let r = &self.rails.tracks[i];
@@ -465,8 +478,8 @@ impl World {
         let rail = &self.rails.nets[s].rail;
         let parts = rail.carriages(t);
         let d = joint_offset(parts, k);
-        let front = self.point(s, rail.train_point(t, d)?)?;
-        let back = self.point(s, rail.train_point(t, d + parts[k].joint_distance)?)?;
+        let front = self.track_spot(s, rail.train_point(t, d)?)?;
+        let back = self.track_spot(s, rail.train_point(t, d + parts[k].joint_distance)?)?;
         Some(between(&front, &back))
     }
 
@@ -592,6 +605,8 @@ impl World {
                     train: TrainId::NONE,
                     fluid: FluidId::NONE,
                     amount: 0,
+                    temp: 0,
+                    node: tp_fluid::NodeId::NONE,
                     heat: 0,
                     since: 0,
                     burning: ItemId::NONE,
@@ -642,6 +657,7 @@ impl World {
             }
             Class::TrainStop => {
                 let x = self.rails.stops[i].stop;
+                self.stop_rewired(id, true);
                 if x.is_some() {
                     self.rails.nets[s].rail.remove_stop(x).expect("a live stop");
                 }
@@ -947,6 +963,7 @@ impl World {
         let Ok(signal) = net.rail.add_signal(p, end, kind) else { return false };
         set_at(&mut net.signals, signal.idx(), id, EntityId::NONE);
         self.rails.signals[i].signal = signal;
+        self.rail_run(id, self.circuit_enabled(id));
         true
     }
 
@@ -961,6 +978,7 @@ impl World {
         let Ok(stop) = net.rail.add_stop(tr::StopSpec { at, name, limit, priority, enabled }) else { return false };
         set_at(&mut net.stops, stop.idx(), id, EntityId::NONE);
         self.rails.stops[i].stop = stop;
+        self.rail_run(id, self.circuit_enabled(id));
         true
     }
 
@@ -1013,6 +1031,7 @@ impl World {
     /// Take a train off the track, its fuel accounts closed.
     fn lift_train(&mut self, s: usize, t: TrainId) -> Consist {
         self.unberth(s, t);
+        self.train_unlisten(s, t);
         self.refuel(s, t);
         let rail = &self.rails.nets[s].rail;
         let mut pieces = vec![];
@@ -1053,7 +1072,7 @@ impl World {
         while trains.len() <= t.idx() {
             trains.push(TrainRow::default());
         }
-        trains[t.idx()] = TrainRow { cars: c.cars.clone(), berthed: false };
+        trains[t.idx()] = TrainRow { cars: c.cars.clone(), ..Default::default() };
         for (&id, p) in c.cars.iter().zip(&c.parts) {
             let i = self.stock_row(id).expect("a carriage");
             let r = &mut self.rails.stock[i];
@@ -1098,7 +1117,7 @@ impl World {
         let rail = &self.rails.nets[s].rail;
         let parts = rail.carriages(t);
         let d = if back { rail.train_length(t) - parts.last()?.overhang } else { parts.first()?.overhang };
-        self.point(s, rail.train_point(t, d)?)
+        self.track_spot(s, rail.train_point(t, d)?)
     }
 
     /// Couple a train at rest with those at rest that touch its ends.
@@ -1214,6 +1233,7 @@ impl World {
         let r = &mut self.rails.stops[i];
         (r.name, r.limit, r.priority, r.enabled) = (name.0, limit, priority, enabled);
         let stop = r.stop;
+        let enabled = enabled && self.circuit_enabled(id);
         if stop.is_some() {
             let rail = &mut self.rails.nets[s].rail;
             let set = [
@@ -1228,6 +1248,14 @@ impl World {
     }
 
     pub(crate) fn schedule_set(&mut self, s: usize, t: TrainId, schedule: &crate::rail_sched::TrainSchedule, current: u32) -> Result<(), Reject> {
+        let all = schedule.records.iter().chain(schedule.interrupts.iter().flat_map(|i| &i.targets)).flat_map(|r| &r.wait);
+        for w in all.chain(schedule.interrupts.iter().flat_map(|i| &i.when)) {
+            if let crate::rail_sched::WaitCond::Circuit { when } = &w.cond {
+                if !crate::rail_links::condition_signals(when).iter().all(|x| self.protos.signals.is_known(*x)) {
+                    return Err(Reject::BadPrototype);
+                }
+            }
+        }
         let World { rails, ents, .. } = self;
         let tracks: BTreeMap<EntityId, PieceId> = schedule_rails(schedule)
             .filter_map(|e| match ents.locate(e)? {
@@ -1236,7 +1264,9 @@ impl World {
             })
             .collect();
         let sched = rails.intern(schedule, |e| tracks.get(&e).copied()).ok_or(Reject::NotSupported)?;
-        rails.nets[s].rail.set_schedule(t, sched, current).map_err(|_| Reject::NotSupported)
+        rails.nets[s].rail.set_schedule(t, sched, current).map_err(|_| Reject::NotSupported)?;
+        self.train_listen(s, t);
+        Ok(())
     }
 
     pub(crate) fn manual_set(&mut self, s: usize, t: TrainId, manual: bool) {

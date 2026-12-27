@@ -6,9 +6,10 @@ use tp_base::*;
 use tp_rail::TrainState;
 use tp_sim::action::role;
 use tp_sim::entity::EntityInfo;
+use tp_sim::proto::FLUID_ONE;
 use tp_sim::rail_build::{CarSetup, StopSetup, TrainSetup};
 use tp_sim::rail_sched::*;
-use tp_sim::rail_testing::{rail_protos, Laid, Pen};
+use tp_sim::rail_testing::{rail_protos, with_rails, Laid, Pen};
 use tp_sim::rail_view::TrainScan;
 use tp_sim::surface::TileRect;
 use tp_sim::testing::Driver;
@@ -735,7 +736,7 @@ fn wagons_answer_every_condition() {
     let mut p = oval();
     let halts = p.ids("halt");
     let hauler = EntityId(p.car("hauler", 24, 0, Dir::E));
-    let (tub, vat) = (EntityId(p.car("tub", 17, 0, Dir::E)), EntityId(p.car("vat", 10, 0, Dir::E)));
+    let (tub, bowser) = (EntityId(p.car("tub", 17, 0, Dir::E)), EntityId(p.car("bowser", 10, 0, Dir::E)));
     let mut d = yard(&p);
     name_stop(&mut d, halts[0], "pit", 1);
     name_stop(&mut d, halts[1], "mill", 1);
@@ -774,14 +775,15 @@ fn wagons_answer_every_condition() {
         (WaitCond::Passenger {}, false),
         (WaitCond::NoPassenger {}, true),
         (WaitCond::RobotsIdle {}, true),
-        (WaitCond::Circuit { handle: 3 }, false),
+        // No wires at the stop.
+        (WaitCond::Circuit { when: Default::default() }, false),
         (WaitCond::StopFull { name: "mill".into() }, false),
         (WaitCond::StopNotFull { name: "mill".into() }, true),
         (WaitCond::AtStop { name: "pit".into() }, true),
     ] {
         assert_eq!(leaves(&mut d, cond.clone()), want, "{cond:?}");
     }
-    // A filter and a bar work as in a chest; the vat still has room.
+    // A filter and a bar work as in a chest; the bowser still has room.
     d.act(ActionKind::SetFilter { entity: tub, role: role::MAIN, slot: 9, item: peat });
     d.put(tub, role::MAIN, "murk-lump", 9999);
     d.run(1);
@@ -789,5 +791,153 @@ fn wagons_answer_every_condition() {
     d.act(ActionKind::SetBar { entity: tub, role: role::MAIN, bar: 9 });
     d.run(1);
     assert!(!leaves(&mut d, WaitCond::Full {}));
-    assert_eq!(d.world.wagon_fluid(vat), Some((FluidId::NONE, 0)));
+    assert_eq!(d.world.wagon_fluid(bowser), Some((FluidId::NONE, 0)));
+}
+
+#[test]
+fn pumps_fill_and_empty_fluid_wagons() {
+    use tp_sim::testing_fluids::{protos, GRUEL};
+    let mut p = oval();
+    let halts = p.ids("halt");
+    let hauler = EntityId(p.car("hauler", 24, 0, Dir::E));
+    let bowser = EntityId(p.car("bowser", 17, 0, Dir::E));
+    // It rests at tile 29 of the first stop, and ten past the second.
+    let (x, y) = (p.0[halts[1].idx()].pos.x / FX + 10, p.0[halts[1].idx()].pos.y / FX + 2);
+    let protos = Arc::new(with_rails(protos()));
+    let build = || {
+        let mut b = WorldBuilder::new(protos.clone(), 5);
+        b.surface("", Pos::new(0, 0), Day::default());
+        b.free_power(S);
+        p.0.iter().for_each(|l| {
+            b.entity(p.info(l, &protos)).unwrap();
+        });
+        let mut put = |n: &str, x: i32, y: i32, w: i32, h: i32, dir| {
+            let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+            let l = Laid { name: n.into(), pos, dir };
+            b.entity(p.info(&l, &protos)).unwrap()
+        };
+        let from = put("vat", 27, -6, 3, 3, Dir::N);
+        put("shunt", 29, -3, 1, 2, Dir::S);
+        put("shunt", x, y + 1, 1, 2, Dir::S);
+        let to = put("vat", x, y + 3, 3, 3, Dir::N);
+        b.segment(from, 0, GRUEL, 20_000 * FLUID_ONE, 1500);
+        let set = |name: &str| StopSetup { name: name.into(), limit: 1, priority: 50, enabled: true };
+        b.stop_settings(halts[0], &set("pit"));
+        b.stop_settings(halts[1], &set("mill"));
+        for i in 0..2 {
+            b.slot(hauler, role::FUEL, i, ItemStack { item: protos.item("peat-brick").unwrap(), quality: QualityId(0), count: 50 });
+        }
+        let records = vec![
+            TrainRecord::stop("pit", vec![WaitFor::and(WaitCond::Full {})]),
+            TrainRecord::stop("mill", vec![WaitFor::and(WaitCond::Empty {}), WaitFor::and(WaitCond::Inactivity { ticks: 20 })]),
+        ];
+        b.train_orders(hauler, &TrainSchedule { records, interrupts: vec![] }, 0, false);
+        assert_eq!(b.ignored, 0);
+        (b.finish(), from, to)
+    };
+    let (mut w, from, to) = build();
+    let held = |w: &World, tank| w.fluid_view(tank, 0).map_or(0, |v| v.amount);
+    let (mut most, mut cut, mut loading) = (0, None, 0);
+    let mut events = vec![];
+    for tick in 0..4000 {
+        w.tick();
+        let on_board = w.wagon_fluid(bowser).unwrap().1;
+        most = most.max(on_board);
+        let v = w.train_view(hauler).unwrap();
+        loading += (tick < 400 && v.stop == halts[0] && v.state == TrainState::WaitStop) as u32;
+        if on_board > 300 * FLUID_ONE && cut.is_none() {
+            // Half loaded: a copy goes on the same.
+            cut = Some((tick, World::load(&w.save()).unwrap()));
+        }
+        w.drain_events(&mut events);
+    }
+    let trips = events.iter().filter(|e| matches!(e, Event::TrainDeparted { stop, .. } if *stop == halts[1])).count();
+    let (tick, mut copy) = cut.expect("it was loading once");
+    (tick + 1..4000).for_each(|_| copy.tick());
+    assert_eq!(copy.checksum(), w.checksum());
+    assert_eq!(most, 900 * FLUID_ONE);
+    // One pump moves 20 a tick.
+    assert!((45..=47).contains(&loading), "{loading} ticks");
+    assert!(trips >= 3, "{trips} trips");
+    // All of it arrived but for what is in pumps and on the way.
+    let gone = 20_000 * FLUID_ONE - held(&w, from);
+    let there = held(&w, to) + w.wagon_fluid(bowser).unwrap().1;
+    assert!(held(&w, to) >= (trips as u64 * 900 - 400) * FLUID_ONE);
+    assert!(gone >= there && gone - there <= 1600 * FLUID_ONE, "{gone} {there}");
+    // Mined at the platform it takes its fluid along.
+    w.push_action(Action { tick: w.now(), player: PlayerId(0), seq: 1, kind: ActionKind::Mine { entity: bowser } }).unwrap();
+    (0..50).for_each(|_| w.tick());
+    assert_eq!(w.wagon_fluid(bowser), None);
+}
+
+#[test]
+fn wires_hold_trains_stops_and_signals() {
+    use tp_circuit::*;
+    use tp_sim::control::Control;
+    let mut p = oval();
+    let (halts, lamps) = (p.ids("halt"), p.ids("lamp"));
+    // Wires do not reach across the oval, so each side has its own.
+    p.put("teller", 38, 4, Dir::N);
+    let mill = p.0[halts[1].idx()].pos;
+    p.put("teller", mill.x / FX, mill.y / FX - 4, Dir::N);
+    let tellers = p.ids("teller");
+    let hauler = EntityId(p.car("hauler", 24, 0, Dir::E));
+    let mut d = Driver::new(with_rails(tp_sim::testing_circuits::protos()));
+    p.act(&mut d);
+    d.run(1);
+    clean(&mut d);
+    let s = |d: &Driver, n: &str| {
+        d.world.protos().signals.named(n)
+    };
+    let (a, b) = (s(&d, "sig-a"), s(&d, "sig-b"));
+    let tell = |d: &mut Driver, v: &[(SignalId, i32)]| {
+        let values = v.iter().map(|&(signal, count)| (signal, count)).collect();
+        let params = Params::Constant { enabled: true, sections: vec![Section { active: true, values }] };
+        for &entity in &tellers {
+            d.act(ActionKind::SetCombinator { entity, params: params.clone() });
+        }
+    };
+    name_stop(&mut d, halts[0], "pit", 1);
+    name_stop(&mut d, halts[1], "mill", 1);
+    d.put(hauler, role::FUEL, "peat-brick", 100);
+    tell(&mut d, &[(a, 3)]);
+    for (teller, e) in [(tellers[0], halts[0]), (tellers[1], halts[1]), (tellers[0], lamps[0])] {
+        d.act(ActionKind::WireSignal { a: (teller, 0), b: (e, 0), green: false, on: true });
+    }
+    let above = |x, n| Condition::new(x, Cmp::Gt, Operand::constant(n));
+    orders(&mut d, hauler, vec![
+        TrainRecord::stop("pit", vec![WaitFor::and(WaitCond::Circuit { when: above(a, 5) })]),
+        TrainRecord::stop("mill", vec![WaitFor::and(WaitCond::Time { ticks: 10 })]),
+    ]);
+    d.run(1);
+    clean(&mut d);
+    until(&mut d, 3000, |d| state(d, hauler) == TrainState::WaitStop);
+    d.run(5);
+    // It waits, asleep, for as long as it takes.
+    let before = d.world.rail_stats(S).counters;
+    d.run(500);
+    assert_eq!(d.world.rail_stats(S).counters, before);
+    let mut e = d.resume(World::load(&d.world.save()).unwrap());
+    for d in [&mut d, &mut e] {
+        tell(d, &[(a, 9)]);
+        d.run(4);
+        assert_ne!(state(d, hauler), TrainState::WaitStop);
+    }
+    assert_eq!(d.world.checksum(), e.world.checksum());
+    // Back at a stop whose signal already holds, it does not even wait.
+    until(&mut d, 5000, |d| state(d, hauler) == TrainState::WaitStop && d.world.train_view(hauler).unwrap().stop == halts[0]);
+    d.run(5);
+    assert_ne!(state(&d, hauler), TrainState::WaitStop);
+    // A stop closes and a signal shuts while their condition is false.
+    for entity in [halts[1], lamps[0]] {
+        d.act(ActionKind::SetControl { entity, control: Control { gated: true, when: above(b, 0), ..Default::default() } });
+    }
+    d.run(4);
+    clean(&mut d);
+    assert_eq!(d.world.signal_state(lamps[0]), Some(tp_rail::SignalState::ClosedByCircuit));
+    until(&mut d, 5000, |d| matches!(state(d, hauler), TrainState::NoPath | TrainState::WaitSignal | TrainState::DestinationFull));
+    tell(&mut d, &[(a, 9), (b, 1)]);
+    d.run(5);
+    assert_ne!(d.world.signal_state(lamps[0]), Some(tp_rail::SignalState::ClosedByCircuit));
+    until(&mut d, 5000, |d| state(d, hauler) == TrainState::WaitStop);
 }

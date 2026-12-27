@@ -1,5 +1,8 @@
 package dev.throughput.client.render;
 
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
+import dev.throughput.world.ModelInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,7 +26,7 @@ public final class BakedTpModel {
 	private final List<BakedQuad[]> dynamic = new ArrayList<>();
 	public final boolean hasDynamic;
 	private final Function<Identifier, TextureAtlasSprite> sprites;
-	/** (shape, turns) to quads per tile, row by row of the turned footprint. */
+	/** (shape, dir) to quads per tile, row by row of the turned footprint. */
 	private final ConcurrentHashMap<Integer, BakedQuad[][]> poses = new ConcurrentHashMap<>();
 
 	BakedTpModel(TpModel model, Function<Identifier, TextureAtlasSprite> sprites) {
@@ -39,21 +42,33 @@ public final class BakedTpModel {
 		this.hasDynamic = any;
 	}
 
+	/** The shape code to draw an entity with; where looks vary at will, by place. */
+	public int shape(ChunkData.Entity e) {
+		int n = this.model.variants();
+
+		if (this.model.buried()) {
+			return e.shape() == Layout.SHAPE_EXIT ? 1 : e.shape() == Layout.SHAPE_ENTRY ? 0 : e.shape();
+		}
+
+		return n == 0 ? e.shape() : ModelInfo.variant(e.x(), e.z(), e.shape(), n);
+	}
+
 	/** Quads of a moving part, in blocks in the model's own space. */
 	public BakedQuad[] dynamicQuads(int part) {
 		return this.dynamic.get(part);
 	}
 
 	/** Static quads of one tile, relative to that tile. */
-	public BakedQuad[] cell(int shape, int turns, int cellX, int cellZ) {
-		int w = (turns & 1) == 0 ? this.model.w() : this.model.h();
-		int h = (turns & 1) == 0 ? this.model.h() : this.model.w();
+	public BakedQuad[] cell(int shape, int dir, int cellX, int cellZ) {
+		// As in the core: only due east and west lie sideways.
+		int w = (dir & 7) != 4 ? this.model.w() : this.model.h();
+		int h = (dir & 7) != 4 ? this.model.h() : this.model.w();
 
 		if (cellX < 0 || cellZ < 0 || cellX >= w || cellZ >= h) {
 			return EMPTY;
 		}
 
-		return this.poses.computeIfAbsent(shape << 2 | turns, k -> pose(shape, turns))[cellZ * w + cellX];
+		return this.poses.computeIfAbsent(shape << 4 | dir & 15, k -> (dir & 3) == 0 && !this.model.oblique() ? pose(shape, dir >> 2 & 3) : slanted(shape, dir))[cellZ * w + cellX];
 	}
 
 	private BakedQuad bake(float[] px, float[] frac, TpModel.Quad q) {
@@ -71,6 +86,63 @@ public final class BakedTpModel {
 		}
 
 		return new BakedQuad(pos, uv, q.face(), q.glow(), sprite.contents().isAnimated(), q.color());
+	}
+
+	/**
+	 * Directions between the four main ones. Turned faces do not lie along tile
+	 * borders, so they are not cut; each goes whole to the tile under its middle.
+	 */
+	private BakedQuad[][] slanted(int shape, int dir) {
+		int fromW = this.model.w();
+		int fromH = this.model.h();
+		int w = (dir & 7) != 4 ? fromW : fromH;
+		int h = (dir & 7) != 4 ? fromH : fromW;
+		float sin = (float) Math.sin(dir * Math.PI / 8);
+		float cos = (float) Math.cos(dir * Math.PI / 8);
+		List<List<BakedQuad>> cells = new ArrayList<>();
+
+		for (int i = 0; i < w * h; i++) {
+			cells.add(new ArrayList<>());
+		}
+
+		for (TpModel.Part part : this.model.parts()) {
+			if (part.dynamic() || !part.visible(shape)) {
+				continue;
+			}
+
+			for (TpModel.Quad q : part.quads()) {
+				float[] pos = q.pos().clone();
+				float mx = 0;
+				float mz = 0;
+
+				for (int i = 0; i < 4; i++) {
+					float x = pos[i * 3] - fromW * 8;
+					float z = pos[i * 3 + 2] - fromH * 8;
+					pos[i * 3] = w * 8 + x * cos - z * sin;
+					pos[i * 3 + 2] = h * 8 + x * sin + z * cos;
+					mx += pos[i * 3] / 64;
+					mz += pos[i * 3 + 2] / 64;
+				}
+
+				int cx = Math.clamp((int) Math.floor(mx), 0, w - 1);
+				int cz = Math.clamp((int) Math.floor(mz), 0, h - 1);
+				Direction face = q.face();
+
+				for (int i = 0; i < 4; i++) {
+					pos[i * 3] -= cx * 16;
+					pos[i * 3 + 2] -= cz * 16;
+				}
+
+				// Shading goes by the nearest main direction.
+				for (int t = 0; face.getAxis().isHorizontal() && t < (dir + 2 >> 2 & 3); t++) {
+					face = face.getClockWise();
+				}
+
+				cells.get(cz * w + cx).add(bake(pos, q.uv(), new TpModel.Quad(pos, q.uv(), face, q.texture(), q.glow(), q.color())));
+			}
+		}
+
+		return cells.stream().map(c -> c.toArray(BakedQuad[]::new)).toArray(BakedQuad[][]::new);
 	}
 
 	private BakedQuad[][] pose(int shape, int turns) {

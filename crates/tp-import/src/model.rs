@@ -101,8 +101,8 @@ impl ItemRow<'_> {
     }
 }
 record! {
-    /// A tally in a network. Can be negative: the game takes promised items off
-    /// before robots collect them.
+    /// A tally in a network. What is available can be negative, when more is
+    /// promised than is there.
     pub struct ItemCount { name: ItemId, quality: QualityId, count: i64 }
 }
 record! {
@@ -295,12 +295,26 @@ record! {
 row! {
     pub struct FluidLink { to: Ref, index: u32 }
 }
+named! {
+    pub enum PortKind: "" { Normal = "normal", Underground = "underground", Linked = "linked" }
+}
+named! {
+    pub enum PortFlow: "" { Input = "input", Output = "output", Both = "input-output" }
+}
+record! {
+    /// An opening of a fluid box: the tile it is on and the tile it faces.
+    pub struct Port {
+        kind: Option<PortKind>, flow: Option<PortFlow>, x: i32, y: i32, to_x: i32, to_y: i32, target: Option<Ref>,
+        /// Fluid index and 1-based port there.
+        target_index: Option<u32>, target_port: Option<u32>,
+    }
+}
 record! {
     pub struct FluidStore {
         index: u32, capacity: f64, name: FluidId, amount: f64, temperature: Option<f64>, filter: FluidId,
         /// The pool this belongs to; when present, the pool holds the truth.
         segment: Option<u64>,
-        connections: Vec<FluidLink>,
+        connections: Vec<FluidLink>, ports: Vec<Port>,
     }
 }
 named! {
@@ -509,6 +523,35 @@ row! {
 named! {
     pub enum RailLayer: "rail_layer" { Ground = "ground", Elevated = "elevated" }
 }
+row! {
+    /// An end of a rail piece; `dir` points out of the piece.
+    pub struct RailPoint { x: i32, y: i32, dir: u8, layer: RailLayer }
+}
+named! {
+    /// Where a signal stands at a rail end. The second pair are positions only
+    /// some pieces have.
+    pub enum GuardSlot: "" { In = "in", Out = "out", SecondIn = "alternative_in", SecondOut = "alternative_out" }
+}
+row! {
+    pub struct Guard { rail: Ref, end: RailEnd, slot: GuardSlot }
+}
+record! {
+    /// `offset` runs from the piece's front end.
+    pub struct StopOn { rail: Option<Ref>, towards: Option<RailEnd>, offset: i32 }
+}
+record! {
+    pub struct SegmentEnd {
+        rail: Option<Ref>, rail_end: Option<RailEnd>, in_signal: Option<Ref>, out_signal: Option<Ref>, stop: Option<Ref>,
+    }
+}
+record! {
+    /// A run of track without branch, signal or stop. `ends`: front, back.
+    pub struct RailSegment { id: u64, length: i64, rails: Vec<Ref>, ends: Vec<SegmentEnd>, overlaps: Vec<u64> }
+}
+record! {
+    /// Two pieces on one layer whose centre lines cross.
+    pub struct RailCrossing { a: u64, b: u64, x: i32, y: i32, offset_a: i32, offset_b: i32 }
+}
 named! {
     pub enum SignalState: "signal_state" {
         Open = "open", Closed = "closed", Reserved = "reserved", ReservedByCircuit = "reserved_by_circuit_network",
@@ -601,6 +644,7 @@ drained_record! {
         transitional_request_target: Option<Json<'a>>,
         // mining and research
         mining_target: Option<Ref>, mining_progress: Option<f64>, bonus_mining_progress: Option<f64>,
+        mining_time: Option<f64>, resources: Map<EntityProtoId, Vec<Pair>>,
         mining_area: Option<Box2>, mining_drill_filter_mode: Option<FilterMode>, lab_packs: Vec<LabPack>,
         // containers
         storage_filter: Option<Box<ItemFilter>>, infinity_container_filters: Option<Json<'a>>,
@@ -614,7 +658,8 @@ drained_record! {
         // robots
         logistic_cell: Option<Box<LogisticCell>>, robot_order_queue: Vec<RobotOrder<'a>>,
         // rail
-        rail_length: Option<f64>, rail_links: Vec<RailLink>, inbound_signals: Vec<Ref>, outbound_signals: Vec<Ref>,
+        length: Option<i32>, rail_ends: Vec<RailPoint>, rail_segment: Option<u64>, signal_guards: Vec<Guard>,
+        stop_on: Option<StopOn>, rail_length: Option<f64>, rail_links: Vec<RailLink>, inbound_signals: Vec<Ref>, outbound_signals: Vec<Ref>,
         signal_state: Option<SignalState>, chain_signal_state: Option<ChainState>, rail_layer: Option<RailLayer>,
         signal_rails: Vec<Ref>, child_signals: Vec<Ref>, connected_rail: Option<Ref>,
         connected_rail_direction: Option<RailEnd>, trains_limit: Option<u32>, trains_count: Option<u32>,
@@ -708,7 +753,7 @@ macro_rules! refs {
     )*};
 }
 refs! {
-    Neighbours: inputs, outputs; FluidStore: connections; FluidLink: to; Wire: connections; WireLink: to;
+    Neighbours: inputs, outputs; FluidStore: connections, ports; FluidLink: to; Port: target; Guard: rail; StopOn: rail; Wire: connections; WireLink: to;
     LogisticCell: charging, to_charge; RobotOrder<'_>: target, secondary_target; RailLink: to;
     Coupled: front, back; WallNeighbours: north, east, south, west; Hatch: owner;
 }
@@ -717,7 +762,7 @@ no_refs! {
     bool, u16, u32, u64, i64, f64, Str<'_>, Json<'_>, Pos, Point, Pair, Box2, Color, Effects, Burner, Grid, Plan, Stack<'_>,
     EntityKind, RecipeKind, Inventory<'_>, SlotFilterText<'_>, ControlBehavior<'_>, LogisticPoint<'_>, Section<'_>,
     Line<'_>, BeltShape, Flow, Side, FilterMode, SpoilPriority, ItemFilter, QualityId, LabPack, SignalState,
-    ChainState, RailLayer, RailEnd, Signal, CargoDestination<'_>,
+    ChainState, RailLayer, RailEnd, RailPoint, i32, Map<EntityProtoId, Vec<Pair>>, Signal, CargoDestination<'_>,
 }
 
 classes! {
@@ -764,8 +809,11 @@ classes! {
         send_to_orbit_automatically: bool, use_transitional_requests: bool,
         transitional_request_target: Option<Json<'a>>, cargo_hatches: Vec<Hatch>,
     }
+    /// Progress counts from 0 to `mining_time`, that of the target. `resources`
+    /// lists every ore it reaches.
     pub struct Drill {
         mining_target: Option<Ref>, mining_progress: Option<f64>, bonus_mining_progress: Option<f64>,
+        mining_time: Option<f64>, resources: Map<EntityProtoId, Vec<Pair>>,
         mining_area: Option<Box2>, mining_drill_filter_mode: Option<FilterMode>, drop_position: Option<Pos>,
         drop_target: Option<Ref>,
     }
@@ -789,15 +837,16 @@ classes! {
     pub struct Roboport { logistic_cell: Option<Box<LogisticCell>> }
     pub struct Robot<'a> { robot_order_queue: Vec<RobotOrder<'a>> }
     pub struct Rail {
+        length: Option<i32>, rail_ends: Vec<RailPoint>, rail_segment: Option<u64>,
         rail_length: Option<f64>, rail_links: Vec<RailLink>, inbound_signals: Vec<Ref>, outbound_signals: Vec<Ref>,
     }
     pub struct RailSignal {
         signal_state: Option<SignalState>, chain_signal_state: Option<ChainState>, rail_layer: Option<RailLayer>,
-        signal_rails: Vec<Ref>, child_signals: Vec<Ref>,
+        signal_rails: Vec<Ref>, child_signals: Vec<Ref>, signal_guards: Vec<Guard>,
     }
     /// The station name is `backer_name` in the shared part.
     pub struct TrainStop {
-        connected_rail: Option<Ref>, connected_rail_direction: Option<RailEnd>, trains_limit: Option<u32>,
+        stop_on: Option<StopOn>, connected_rail: Option<Ref>, connected_rail_direction: Option<RailEnd>, trains_limit: Option<u32>,
         trains_count: Option<u32>, train_reservations_count: Option<u32>, train_stop_priority: Option<u32>,
     }
     pub struct RollingStock {
@@ -1097,11 +1146,16 @@ record! {
     pub struct DayParameters { dusk: f64, evening: f64, morning: f64, dawn: f64 }
 }
 record! {
-    pub struct SegmentedUnit<'a> {
-        id: u64, name: Str<'a>, health: f64, max_health: f64, speed: f64, target_speed: f64,
+    /// `id` is its unit number while it is awake.
+    pub struct BodySegment { id: Option<u64>, name: EntityProtoId, x: i32, y: i32, orientation: u16 }
+}
+record! {
+    /// A long creature. It and its segments are in no entity file.
+    pub struct SegmentedUnit {
+        id: u64, name: EntityProtoId, force: Option<ForceId>, health: f64, max_health: f64, speed: f64, target_speed: f64,
         /// Head first.
         body: Vec<Pos>,
-        segments: Vec<Ref>,
+        segments: Vec<BodySegment>,
     }
 }
 record! {
@@ -1116,7 +1170,7 @@ record! {
         peaceful_mode: bool, no_enemies_mode: bool, pollutant_type: Option<Str<'a>>,
         has_global_electric_network: bool, global_electric_network: Option<u64>, global_effect: Option<Effects>,
         ignore_surface_conditions: bool, generate_with_lab_tiles: bool, map_gen_settings: Option<Json<'a>>,
-        segmented_units: Vec<SegmentedUnit<'a>>, territories: Vec<Territory>,
+        segmented_units: Vec<SegmentedUnit>, territories: Vec<Territory>,
     }
 }
 
@@ -1284,12 +1338,24 @@ record! {
         is_front: bool, rails: Vec<Ref>, total_distance: f64, travelled_distance: f64,
     }
 }
+row! {
+    /// A place on a rail, from the piece's front end.
+    pub struct OnRail { rail: Ref, offset: i32 }
+}
+record! {
+    /// Joints of a carriage: the one nearer the train's head, and the other.
+    pub struct CarriageTrack { id: u64, front: OnRail, back: OnRail, off_track: f64 }
+}
 record! {
     pub struct Train<'a> {
         id: u64, surface: Option<u32>, force: Option<ForceId>, state: Option<TrainState>, manual_mode: bool, speed: f64,
         weight: f64, group: Option<Str<'a>>, max_forward_speed: f64, max_backward_speed: f64,
         /// Front to back.
         carriages: Vec<Ref>,
+        /// In the order of `carriages`.
+        carriage_track: Vec<CarriageTrack>,
+        /// Every piece under the train, head to tail.
+        rails: Vec<Ref>,
         locomotives: Locomotives, front_end: Option<TrainEnd>, back_end: Option<TrainEnd>, station: Option<Ref>,
         signal: Option<Ref>, path_end_stop: Option<Ref>, path: Option<TrainPath>, schedule: Option<Schedule<'a>>,
     }
@@ -1298,7 +1364,10 @@ record! {
     pub struct LogisticNetwork<'a> {
         id: u64, force: ForceId, surface: u32, name: Option<Str<'a>>, cells: Vec<Ref>, robot_limit: Option<u64>,
         all_logistic_robots: u64, all_construction_robots: u64, available_logistic_robots: u64,
-        available_construction_robots: u64, contents: Vec<ItemCount>,
+        available_construction_robots: u64,
+        /// Stock minus what robots were sent to collect, and those pickups.
+        contents: Vec<ItemCount>,
+        reserved: Vec<ItemCount>,
     }
 }
 named! {

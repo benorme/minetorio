@@ -31,6 +31,8 @@ pub const MAX_ENERGY: u64 = 1 << 46;
 /// Highest temperature, in `1 / DEGREE` of a degree.
 pub const MAX_TEMP: u32 = 1 << 22;
 
+const NEVER: u32 = u32::MAX;
+
 /// Energies are in microjoules and temperatures in `1 / DEGREE` of a degree
 /// above zero.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -71,6 +73,8 @@ struct Node {
     sink_min: u32,
     produced: u64,
     drawn: u64,
+    /// Report the node once it is this warm; `NEVER` if nobody waits.
+    wake_at: u32,
     alive: bool,
     /// Sorted. The order decides which ids `remove_node` frees first, so it
     /// must not depend on history that a snapshot does not hold.
@@ -121,6 +125,8 @@ pub struct Heat {
     /// Scratch for the tick: energy change per node, and which have one.
     delta: Vec<i64>,
     touched: Bits,
+    /// Nodes that reached their `wake_at` and are not drained yet.
+    warm: Vec<u32>,
     work: HeatWork,
 }
 
@@ -144,6 +150,7 @@ impl Heat {
             sink_min: 0,
             produced: 0,
             drawn: 0,
+            wake_at: NEVER,
             alive: true,
             edges: Vec::new(),
         };
@@ -169,6 +176,7 @@ impl Heat {
         self.sources_on.clear(n.0);
         self.sinks_on.clear(n.0);
         self.nodes[n.idx()].alive = false;
+        self.warm.retain(|&w| w != n.0);
         self.free_nodes.push(n.0);
         self.nodes[n.idx()].energy
     }
@@ -295,6 +303,31 @@ impl Heat {
                 self.edges_on.set(e);
             }
         }
+        if node.temp >= node.wake_at {
+            node.wake_at = NEVER;
+            self.warm.push(n);
+        }
+    }
+
+    /// Sleeps until the node is at least at `temp`, when [`Heat::drain_warm`]
+    /// lists it. False, without waiting, if it already is. A node has one wait;
+    /// a new one replaces it.
+    pub fn wait_temp(&mut self, n: HeatId, temp: u32) -> bool {
+        let node = &mut self.nodes[n.idx()];
+        let cold = node.temp < temp;
+        node.wake_at = if cold { temp } else { NEVER };
+        cold
+    }
+
+    /// Nodes that became warm enough since the last call, in that order.
+    pub fn drain_warm(&mut self) -> std::vec::Drain<'_, u32> {
+        self.warm.drain(..)
+    }
+
+    /// Sets a node's temperature, for loading a world.
+    pub fn set_temp(&mut self, n: HeatId, temp: u32) {
+        let energy = temp.min(MAX_TEMP) as u64 * self.nodes[n.idx()].step;
+        self.change(n.0, energy);
     }
 
     /// Adds up to `energy` at once and returns how much fitted.
@@ -390,7 +423,7 @@ impl Heat {
     }
 }
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
 impl Snapshot for Heat {
     /// Active sets are saved because a connection that is on but idle is
@@ -406,7 +439,7 @@ impl Snapshot for Heat {
             [n.energy, n.step, n.conductance, n.max_transfer, n.source, n.sink, n.produced, n.drawn]
                 .iter()
                 .for_each(|&v| w.u64(v));
-            [n.max_temp, n.min_gradient, n.sink_min].iter().for_each(|&v| w.u32(v));
+            [n.max_temp, n.min_gradient, n.sink_min, n.wake_at].iter().for_each(|&v| w.u32(v));
             w.bool(self.sources_on.has(i as u32));
             w.bool(self.sinks_on.has(i as u32));
         }
@@ -423,6 +456,8 @@ impl Snapshot for Heat {
         }
         w.u32(self.free_edges.len() as u32);
         self.free_edges.iter().for_each(|&v| w.u32(v));
+        w.u32(self.warm.len() as u32);
+        self.warm.iter().for_each(|&v| w.u32(v));
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
@@ -433,7 +468,7 @@ impl Snapshot for Heat {
         for i in 0..r.u32()? {
             let alive = r.bool()?;
             let mut v = [0u64; 8];
-            let mut t = [0u32; 3];
+            let mut t = [0u32; 4];
             let mut on = [false; 2];
             if alive {
                 for x in &mut v {
@@ -464,6 +499,7 @@ impl Snapshot for Heat {
                 sink_min: t[2],
                 produced: v[6],
                 drawn: v[7],
+                wake_at: t[3],
                 alive,
                 edges: Vec::new(),
             };
@@ -501,6 +537,13 @@ impl Snapshot for Heat {
             }
         }
         h.free_edges = crate::snap::load_free(r, h.edges.iter().map(|e| e.alive))?;
+        for _ in 0..r.u32()? {
+            let n = r.u32()?;
+            if !h.nodes.get(n as usize).is_some_and(|n| n.alive) {
+                return Err(SnapError::Invalid("warm node"));
+            }
+            h.warm.push(n);
+        }
         Ok(h)
     }
 }

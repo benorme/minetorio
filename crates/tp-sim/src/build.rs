@@ -5,6 +5,9 @@
 //! Order of calls: surfaces with tiles and ore, forces, then entities (poles
 //! and machines in any order), then their state. `finish` does the rest.
 
+// --- circuits ---
+mod circuits;
+
 use crate::action::{InvRole, Reject};
 use crate::entity::{Class, EntityInfo};
 use crate::force::Force;
@@ -38,17 +41,21 @@ pub struct ArmSetup {
     /// Hand size limit, zero for none.
     pub limit: u8,
     pub leave_listed: bool,
+    /// It filters even if nothing is listed, and then moves nothing.
+    pub filtering: bool,
     /// Lanes it may take from, bit per lane; zero for both.
     pub lanes: u8,
 }
 impl Default for ArmSetup {
     fn default() -> Self {
-        ArmSetup { aim: None, held: ItemStack::EMPTY, hand: None, limit: 0, leave_listed: false, lanes: 0 }
+        ArmSetup { aim: None, held: ItemStack::EMPTY, hand: None, limit: 0, leave_listed: false, filtering: false, lanes: 0 }
     }
 }
 
 pub struct WorldBuilder {
     pub(crate) w: World,
+    /// Robots, for `finish_robots`.
+    pub(crate) robots: crate::robot_build::Pending,
     pub(crate) trains: Vec<crate::rail_build::Restore>, // --- rail ---
     auto_wires: bool,
     lens: Vec<(EntityId, u8, u16)>,
@@ -58,6 +65,13 @@ pub struct WorldBuilder {
     arms: Vec<(EntityId, ItemStack, Option<Pos>)>,
     crafts: Vec<(EntityId, CraftProgress)>,
     drills: Vec<(EntityId, f64, u32)>,
+    charges: Vec<(EntityId, u64)>,
+    // --- circuits ---
+    running: Vec<(EntityId, bool)>,
+    // --- fluids ---
+    segments: Vec<(EntityId, usize, FluidId, u64, i32)>,
+    parts: Vec<(EntityId, usize, FluidId, u64, i32)>,
+    fires: Vec<(EntityId, ItemStack, u64)>,
     /// References that named no entity or line of the right kind.
     pub ignored: u32,
 }
@@ -66,6 +80,7 @@ impl WorldBuilder {
     pub fn new(protos: Arc<Prototypes>, seed: u64) -> WorldBuilder {
         WorldBuilder {
             w: World::new(protos, seed),
+            robots: Default::default(),
             trains: vec![],
             auto_wires: false,
             lens: vec![],
@@ -75,6 +90,11 @@ impl WorldBuilder {
             arms: vec![],
             crafts: vec![],
             drills: vec![],
+            charges: vec![],
+            running: vec![],
+            segments: vec![],
+            parts: vec![],
+            fires: vec![],
             ignored: 0,
         }
     }
@@ -126,7 +146,10 @@ impl WorldBuilder {
         let p = protos.entities.get(info.proto.idx()).ok_or(Reject::BadPrototype)?;
         protos.qualities.get(info.quality.idx()).ok_or(Reject::BadPrototype)?;
         let s = self.w.surfaces.get(info.surface.idx()).ok_or(Reject::NoSuchSurface)?;
-        let class = Class::of(&p.data);
+        let class = protos.class_of(info.proto);
+        if self.w.has_ports(info.proto) && !info.dir.is_cardinal() {
+            return Err(Reject::NotSupported);
+        }
         if matches!(class, Class::Belt | Class::Loader | Class::Inserter | Class::Drill) && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
@@ -185,6 +208,7 @@ impl WorldBuilder {
         match self.w.ents.locate(id) {
             Some((Class::Crafter, i)) => self.w.crafter_set_fuel(i, uj),
             Some((Class::Drill, i)) => self.w.drill_set_fuel(i, uj),
+            Some((c @ (Class::Boiler | Class::Generator), i)) => self.w.fire_set(c, i, uj),
             _ => self.count(false),
         }
     }
@@ -207,12 +231,11 @@ impl WorldBuilder {
     /// Charge of an accumulator, micro-joules. Equal accumulators of a network
     /// share theirs.
     pub fn charge(&mut self, id: EntityId, uj: u64) {
-        if self.w.accumulator_charge(id).is_some() {
-            self.w.disconnect_member(id);
-            self.w.connect_member_charged(id, uj);
-        } else {
-            self.count(false);
+        let ok = self.w.accumulator_charge(id).is_some();
+        if ok {
+            self.charges.push((id, uj));
         }
+        self.count(ok);
     }
     /// A wire between two poles, whatever their distance. Naming it from both
     /// ends is fine.
@@ -220,6 +243,48 @@ impl WorldBuilder {
         let ok = self.w.pole_of(a).is_some() && self.w.pole_of(b).is_some();
         self.w.set_wire(a, b, true, false);
         self.count(ok);
+    }
+
+    // --- fluids: a box is numbered in the order of the prototype's fluid boxes.
+    // A pump has two, 0 behind and 1 in front. Amounts are in 1/65536 unit,
+    // temperatures in 1/100 degree. ---
+
+    /// Build a machine as a mirror image. Say so before setting its recipe.
+    pub fn mirrored(&mut self, id: EntityId) {
+        let ok = self.w.is_mirrored(id) || self.w.mirror(id).is_some_and(|r| r.is_ok());
+        self.count(ok);
+    }
+    /// Contents of the whole segment that box `b` of this entity is part of.
+    /// Name each segment once, by any member.
+    pub fn segment(&mut self, id: EntityId, b: usize, fluid: FluidId, amount: u64, temp: i32) {
+        self.segments.push((id, b, fluid, amount, temp));
+    }
+    /// What a box holds that is not part of a pooled segment. A crafter keeps
+    /// it as its own stock; elsewhere it is added to whatever the box joins.
+    pub fn box_contents(&mut self, id: EntityId, b: usize, fluid: FluidId, amount: u64, temp: i32) {
+        self.parts.push((id, b, fluid, amount, temp));
+    }
+    /// The fluid an offshore pump draws, if the ground does not say.
+    pub fn pump_source(&mut self, id: EntityId, fluid: FluidId) {
+        let ok = self.w.pump_set_source(id, fluid);
+        self.count(ok);
+    }
+    /// The one fluid a pump may move.
+    pub fn pump_filter(&mut self, id: EntityId, fluid: FluidId) {
+        let ok = self.w.pump_set_filter(id, fluid);
+        self.count(ok);
+    }
+    /// Temperature of a reactor, heat exchanger or heat pipe.
+    pub fn heat(&mut self, id: EntityId, temp: u32) {
+        let node = self.w.pipes.heat_node(id);
+        if let Some(n) = node {
+            self.w.pipes.heat.set_temp(n, temp);
+        }
+        self.count(node.is_some());
+    }
+    /// The fuel item burning in a reactor and the micro-joules left in it.
+    pub fn reactor_fuel(&mut self, id: EntityId, item: ItemId, quality: QualityId, left: u64) {
+        self.fires.push((id, ItemStack { item, quality, count: 1 }, left));
     }
 
     pub fn arm(&mut self, id: EntityId, a: ArmSetup) {
@@ -231,6 +296,10 @@ impl WorldBuilder {
         }
         let ok = self.w.inserter_set(id, a.limit, a.leave_listed, a.lanes).is_ok();
         self.count(ok);
+        if a.filtering {
+            let ok = self.w.inserter_filtering(id, true).is_ok();
+            self.count(ok);
+        }
         if !a.held.is_empty() || a.hand.is_some() {
             self.arms.push((id, a.held, a.hand));
         }
@@ -271,7 +340,11 @@ impl WorldBuilder {
     }
 
     /// Items that found no room on their line are events of the new world.
-    pub fn finish(mut self) -> World {
+    pub fn finish(self) -> World {
+        self.finish_counted().0
+    }
+    /// Also returns the final count of `ignored` references.
+    pub fn finish_counted(mut self) -> (World, u32) {
         for (id, k, len) in std::mem::take(&mut self.lens) {
             let ok = self.line(id, k).is_some_and(|(s, l)| {
                 let net = &mut self.w.belts[s].net;
@@ -302,15 +375,33 @@ impl WorldBuilder {
             let ok = self.w.set_splitter(id, cfg).is_ok();
             self.count(ok);
         }
+        // All out before any goes back in: one that leaves takes its share of
+        // the charge its network holds by then.
+        let charges = std::mem::take(&mut self.charges);
+        charges.iter().for_each(|c| self.w.disconnect_member(c.0));
+        charges.iter().for_each(|c| self.w.connect_member_charged(c.0, c.1));
         for f in 0..self.w.forces.len() {
             if self.w.forces[f].bonuses != Default::default() {
                 self.w.apply_bonuses(ForceId(f as u8));
             }
         }
+        self.finish_wires();
         // Nobody saw these entities being changed.
         self.w.events.clear();
         self.w.commit_belts();
         self.w.flush_edits();
+        for (id, b, fluid, amount, temp) in std::mem::take(&mut self.segments) {
+            let ok = self.w.fill_segment(id, b, fluid, amount, temp);
+            self.count(ok);
+        }
+        for (id, b, fluid, amount, temp) in std::mem::take(&mut self.parts) {
+            let ok = self.w.fill_box(id, b, fluid, amount, temp);
+            self.count(ok);
+        }
+        for (id, st, left) in std::mem::take(&mut self.fires) {
+            let ok = self.w.reactor_restore(id, st.item, st.quality, left);
+            self.count(ok);
+        }
         self.finish_rails(); // --- rail ---
         for (id, held, hand) in std::mem::take(&mut self.arms) {
             if let Some(i) = self.w.inserter_row(id) {
@@ -329,8 +420,30 @@ impl WorldBuilder {
                 _ => self.count(false),
             }
         }
+        self.finish_running();
+        self.finish_robots();
         // Every machine is on the wake queue since it was placed, so the first
         // tick puts each to work or to sleep.
-        self.w
+        (self.w, self.ignored)
+    }
+}
+
+// --- importer ---------------------------------------------------------------
+
+/// What an importer checks a built world with.
+impl World {
+    /// The entities under an arm's pickup and drop points, `NONE` for bare
+    /// ground.
+    pub fn arm_targets(&self, id: EntityId) -> Option<[EntityId; 2]> {
+        let i = self.inserter_row(id)?;
+        let s = &self.surfaces[self.ents.info(id)?.surface.idx()];
+        Some(self.inserter_points(i).map(|p| {
+            let (x, y) = p.tile();
+            s.at(x, y)
+        }))
+    }
+    /// Items that lost their place on a belt, among the undrained events.
+    pub fn undrained_spills(&self) -> usize {
+        self.events.iter().filter(|e| matches!(e, crate::Event::ItemSpilled { .. })).count()
     }
 }

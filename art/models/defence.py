@@ -38,15 +38,33 @@ def gate():
     return m
 
 
-def mount(name, w, h, tier, fp=None, spec=""):
-    """Shared turret base: skid, drum, tier hoop. Returns (model, base, head)."""
+def mount(name, w, h, tier, base="drum", spec=""):
+    """Turret base up to y 10, each kind built for its load. Returns (model,
+    base part, turning head, centre)."""
     m = Model(name, (w, h), "none")
-    cx, cz = w * 8, h * 8
+    cx, cz, W, H = w * 8, h * 8, w * 16, h * 16
     b = m.part("mount")
-    plinth(b, w, h, 4)
     r = min(w, h) * 8 - 4
-    b.cyl((cx, 4, cz), r, 6, P.plate("iron", seam=0) + P.rivets(), cap=DECK)
-    b.cyl((cx, 7, cz), r + 1, 2, P.enamel(tier), cap=P.solid("t%d" % tier, 3))
+    if base == "pad":                                   # poured block behind sandbags
+        b.box((1, 0, 1), (W - 1, 3, H - 1), P.ashlar(), up=P.ashlar())
+        bag = P.brick("dust", ("dust", 0), 6, 3)
+        for lo, hi in (((2, 3, 2), (W - 2, 8, 6)), ((2, 3, 6), (6, 8, H - 6)), ((W - 6, 3, 6), (W - 2, 8, H - 6))):
+            b.box(lo, hi, bag, up=P.brick("dust", ("dust", 0), 6, 4))
+        b.cyl((cx, 3, cz), r - 4, 7, P.enamel(tier), cap=SLATE)
+    elif base == "cross":                               # beams on four jacks
+        for lo, hi in (((cx - 4, 2, 1), (cx + 4, 8, H - 1)), ((1, 2, cz - 4), (W - 1, 8, cz + 4))):
+            b.box(lo, hi, STEEL + P.rivets(), up=SLATE)
+        for x, z in ((cx - 5, 0), (cx - 5, H - 8), (0, cz - 5), (W - 8, cz - 5)):
+            b.box((x, 0, z), (x + (10 if x == cx - 5 else 8), 2, z + (8 if x == cx - 5 else 10)), P.ashlar())
+        b.cyl((cx, 3, cz), r - 3, 7, P.enamel(tier), cap=SLATE)
+    elif base == "bunker":                              # square concrete barbette
+        b.box((1, 0, 1), (W - 1, 9, H - 1), P.ashlar() + P.vent(None, 3, 12, 3), up=P.ashlar())
+        b.box((0, 5, 0), (W, 7, H), P.enamel(tier), up=P.solid("t%d" % tier, 1))
+        b.cyl((cx, 9, cz), r - 3, 1, DARK)
+    else:                                               # plate drum on a skid
+        plinth(b, w, h, 4)
+        b.cyl((cx, 4, cz), r, 6, P.plate("iron", seam=0) + P.rivets(), cap=SLATE)
+        b.cyl((cx, 7, cz), r + 1, 2, P.enamel(tier), cap=P.solid("t%d" % tier, 1))
     if spec:
         ports(b, w, h, spec, 5)
     t = m.part("head", anim=anim("swing", (cx, 0, cz), (0, -1, 0), "aim", scale=360))
@@ -56,7 +74,7 @@ def mount(name, w, h, tier, fp=None, spec=""):
 
 def gun():
     """Twin barrels with a drum magazine on each cheek."""
-    m, b, t, x, z = mount("gun-turret", 2, 2, 1)
+    m, b, t, x, z = mount("gun-turret", 2, 2, 1, "pad")
     t.box((x - 6, 13, z - 6), (x + 6, 22, z + 8), HULL + P.rivets())
     t.box((x - 5, 22, z - 3), (x + 5, 24, z + 6), P.plate("t1", seam=0))
     for d in (-4, 1):
@@ -79,7 +97,7 @@ def laser():
 
 
 def flame():
-    m, b, t, x, z = mount("flamethrower-turret", 2, 3, 2, spec="W1 E1")
+    m, b, t, x, z = mount("flamethrower-turret", 2, 3, 2, "cross", spec="W1 E1")
     for d in (-6, 6):                                   # pressure bottles
         b.cyl((x + d, 4, z + 17), 5, 18, P.barrel("t4")), b.cyl((x + d, 22, z + 17), 2, 3, FIT)
     t.box((x - 5, 13, z - 5), (x + 5, 21, z + 6), HULL + P.rivets())
@@ -91,7 +109,7 @@ def flame():
 
 def rocket():
     """Six launch tubes in a tilting crate."""
-    m, b, t, x, z = mount("rocket-turret", 3, 3, 4)
+    m, b, t, x, z = mount("rocket-turret", 3, 3, 4, "bunker")
     t.box((x - 12, 13, z - 3), (x - 9, 28, z + 7), HULL), t.box((x + 9, 13, z - 3), (x + 12, 28, z + 7), HULL)
     t.box((x - 9, 18, z - 14), (x + 9, 32, z + 12), P.plate("t4", seam=0) + P.rivets("worn"),
           north=DARK + P.ring(1, 1, 5, "worn", ("coal", 0)) + P.ring(None, 1, 5, "worn", ("coal", 0)) + P.ring(-2, 1, 5, "worn", ("coal", 0))
@@ -102,7 +120,7 @@ def rocket():
 
 def railgun():
     """Two long bus bars with a gap you can see daylight through."""
-    m, b, t, x, z = mount("railgun-turret", 3, 5, 4)
+    m, b, t, x, z = mount("railgun-turret", 3, 5, 4, "cross")
     t.box((x - 9, 13, z - 8), (x + 9, 26, z + 16), HULL + P.rivets(), up=DECK)
     t.box((x - 10, 18, z - 9), (x + 10, 21, z + 17), P.enamel(4))
     for d in (-6, 3):
@@ -135,7 +153,7 @@ def howitzer(t, x, y, z, k=1):
 
 
 def artillery():
-    m, b, t, x, z = mount("artillery-turret", 3, 3, 3)
+    m, b, t, x, z = mount("artillery-turret", 3, 3, 3, "bunker")
     howitzer(t, x, 13, z)
     return m
 

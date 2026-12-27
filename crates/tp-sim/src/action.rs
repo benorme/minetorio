@@ -1,7 +1,9 @@
 //! Everything that crosses the sim boundary, with its wire encoding: a `u8` tag
 //! per kind followed by little-endian fields, as `Snapshot` writes them.
 
+use crate::control::{Control, DeviceSettings, WireEnd}; // --- circuits ---
 use crate::proto::{ResourceId, TechId};
+use crate::robots::{RequestRules, RequestSection}; // robots
 use crate::surface::Day;
 use tp_base::*;
 
@@ -13,6 +15,11 @@ pub mod role {
     pub const FUEL: u8 = 3;
     pub const MODULES: u8 = 4;
     pub const BURNT: u8 = 5;
+    // --- robots ---
+    /// Trash of a requester or buffer chest.
+    pub const TRASH: u8 = 60;
+    /// Robots docked in a roboport, for `PutStack` and `TakeStack` only.
+    pub const ROBOTS: u8 = 61;
 }
 pub type InvRole = u8;
 
@@ -41,6 +48,7 @@ state_enum! {
         8 => SetFilter { entity: EntityId, role: u8, slot: u16, item: ItemId },
         9 => SetBar { entity: EntityId, role: u8, bar: u16 },
         /// Turn an underground entrance into an exit or back, or a loader round.
+        /// Mirrors a machine with fluid boxes.
         10 => Flip { entity: EntityId },
         /// Sides are 0 left, 1 right, 2 none. With a filter item, `out_side` is
         /// where that item goes.
@@ -55,16 +63,49 @@ state_enum! {
         15 => SetDay { surface: SurfaceId, day: Day },
         /// Set the ore of tiles: `(x, y)`, kind, amount.
         16 => SetOre { surface: SurfaceId, tiles: Vec<(Pos, (ResourceId, u32))> },
+        // --- circuits ---
+        /// Add or cut a red or green wire.
+        40 => WireSignal { a: WireEnd, b: WireEnd, green: bool, on: bool },
+        /// Add or cut a copper wire with a power switch at an end.
+        41 => WireCopper { a: WireEnd, b: WireEnd, on: bool },
+        /// Circuit settings of anything but a combinator.
+        42 => SetControl { entity: EntityId, control: Control },
+        /// A combinator's settings; the kind has to match.
+        43 => SetCombinator { entity: EntityId, params: tp_circuit::Params },
+        /// Settings of a lamp, speaker, display panel or power switch.
+        44 => SetDevice { entity: EntityId, settings: DeviceSettings },
+        /// Have an arm filter even while its list is empty, which then lets
+        /// nothing through. Off, an empty list is no filter.
+        45 => SetFiltering { entity: EntityId, on: bool },
+        // --- fluids ---
+        /// The one fluid a pump may move, `FluidId::NONE` for any.
+        50 => SetPumpFilter { entity: EntityId, fluid: FluidId },
+        // --- robots ---
+        /// Replace the request sections of a requester or buffer chest. Sections
+        /// of the same group elsewhere get the same filters.
+        60 => SetRequests { entity: EntityId, sections: Vec<RequestSection> },
+        61 => SetRequestRules { entity: EntityId, rules: RequestRules },
+        /// What a storage chest accepts from robots. `QualityId::NONE` is any
+        /// quality, `ItemId::NONE` anything.
+        62 => SetStorageFilter { entity: EntityId, item: ItemId, quality: QualityId },
+        /// Plan an entity for robots to build.
+        63 => PlaceGhost {
+            surface: SurfaceId, proto: EntityProtoId, pos: Pos, dir: Dir,
+            quality: QualityId, force: ForceId
+        },
+        64 => CancelGhost { ghost: u32 },
+        /// Have robots take an entity and its contents to storage, or not.
+        65 => MarkDeconstruct { entity: EntityId, on: bool },
         // --- rail --- (a train is named by any of its carriages)
         /// `limit` of `u32::MAX` for none.
-        40 => SetStop { entity: EntityId, name: String, limit: u32, priority: u8, enabled: bool },
-        41 => SetSchedule { entity: EntityId, schedule: crate::rail_sched::TrainSchedule, current: u32 },
-        42 => SetTrainManual { entity: EntityId, manual: bool },
+        70 => SetStop { entity: EntityId, name: String, limit: u32, priority: u8, enabled: bool },
+        71 => SetSchedule { entity: EntityId, schedule: crate::rail_sched::TrainSchedule, current: u32 },
+        72 => SetTrainManual { entity: EntityId, manual: bool },
         /// Leave for a record now.
-        43 => SendTrain { entity: EntityId, record: u32 },
+        73 => SendTrain { entity: EntityId, record: u32 },
         /// Uncouple behind a carriage, and couple with what touches the ends.
-        44 => PartTrain { entity: EntityId },
-        45 => JoinTrain { entity: EntityId },
+        74 => PartTrain { entity: EntityId },
+        75 => JoinTrain { entity: EntityId },
     }
 }
 
@@ -97,6 +138,9 @@ pub enum Reject {
     Blocked = 4,
     NotSupported = 5,
     BadRecipe = 6,
+    // --- fluids ---
+    /// It would join pipes that hold or are meant for different fluids.
+    FluidMix = 50,
 }
 
 state_enum! {
@@ -124,14 +168,28 @@ state_enum! {
         8 => ResearchFinished { force: ForceId, tech: u16, level: u32 },
         /// The ore on a tile (tile coordinates) is used up.
         9 => OreGone { surface: SurfaceId, x: i32, y: i32 },
+        // --- circuits ---
+        /// A speaker starts or stops. `value` is the signal its condition
+        /// looks at. What to play or show is in its settings.
+        40 => Speaker { entity: EntityId, playing: bool, value: i32 },
+        // --- robots ---
+        60 => GhostPlaced {
+            ghost: u32, surface: SurfaceId, proto: EntityProtoId, pos: Pos,
+            dir: Dir, quality: QualityId
+        },
+        /// `built` is the entity it became, or `NONE`.
+        61 => GhostRemoved { ghost: u32, built: EntityId },
+        62 => DeconstructMarked { entity: EntityId, on: bool },
+        /// A robot crashed with its cargo.
+        63 => RobotLost { robot: ItemStack, cargo: ItemStack },
         // --- rail --- (a train is named by its first carriage)
         /// `state` is a `tp_rail::SignalState`.
-        40 => SignalChanged { entity: EntityId, state: u8 },
+        70 => SignalChanged { entity: EntityId, state: u8 },
         /// `stop` is `NONE` where it went to a piece of track.
-        41 => TrainArrived { train: EntityId, stop: EntityId },
-        42 => TrainDeparted { train: EntityId, stop: EntityId },
+        71 => TrainArrived { train: EntityId, stop: EntityId },
+        72 => TrainDeparted { train: EntityId, stop: EntityId },
         /// Two trains started to overlap.
-        43 => TrainsMet { a: EntityId, b: EntityId },
+        73 => TrainsMet { a: EntityId, b: EntityId },
     }
 }
 

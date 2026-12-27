@@ -166,7 +166,7 @@ def grounds(assets):
     return im
 
 
-SCENES = ("tracks", "yard", "yard-walk", "wild", "street", "walk", "items", "ground")
+SCENES = ("belt-field", "ground-tiled", "forest-top", "tracks", "yard", "yard-walk", "wild", "street", "walk", "items", "ground")
 
 
 def run(assets, out, index, only):
@@ -202,6 +202,45 @@ def _one(job):
         sizes(scene(lib, f, eye, 1100, 620, floor, (0, -12, 40, 15)), "walk", out)
         eye = Eye(1100, 620, (9.6 * 16, 27, 13.9 * 16), -42, -8)
         sizes(scene(lib, f, eye, 1100, 620, floor, (-14, -12, 26, 16)), "walk2", out)
+    if want("belt-field"):                                      # 40x40 belts of one tier, from above and from eye height
+        im = Image.new("RGB", (4 * 650, 1040), BG)
+        for i, f in enumerate(("", "fast-", "express-", "turbo-")):
+            qs = []
+            for x in range(40):
+                for z in range(40):
+                    n = f + "transport-belt"
+                    if x % 10 == 9:
+                        n = "inserter" if f == "" else {"fast-": "fast-inserter", "express-": "bulk-inserter", "turbo-": "stack-inserter"}[f]
+                        if z % 3:
+                            continue
+                    elif z in (10, 14) and x % 5 == 2:
+                        n = f + "underground-belt"
+                    elif 10 < z < 14 and x % 5 == 2 or z == 25 and x % 10 == 5:
+                        continue
+                    elif z == 25 and x % 10 == 4:
+                        n = f + "splitter"
+                    qs += quads(lib, n, (x, z), 0, int(z == 10 and "under" in n), {"arm_rot": .25})
+            g = list(ground(turf, -6, -6, 46, 46))
+            im.paste(Canvas(640, 640).draw(lib, Top(0, 0, 1), g + qs).image(), (i * 650, 0))
+            im.paste(Canvas(640, 390).draw(lib, Eye(640, 390, (330, 40, 652), 6, -9), g + qs).image(), (i * 650, 650))
+        sizes(im, "belt-field", out)
+    if want("ground-tiled"):                                    # 16x16 tiles, any variant anywhere, an ore patch on each
+        from tp_art.ground import GROUND
+        ores = ("iron-ore", "copper-ore", "coal", "stone", "uranium-ore", "calcite", "tungsten-ore", "scrap")
+        im = Image.new("RGB", (4 * 520, 2 * 520), BG)
+        for i, g in enumerate(GROUND):
+            c = Canvas(512, 512).draw(lib, Top(0, 0, 2), ground(lambda x, z: G + "%s_%d" % (g, _hash(x, z, i, 77) % 3), 0, 0, 16, 16))
+            for k, n in enumerate(ores):
+                for t in range(4):
+                    c.draw(lib, Top(0, 0, 2), quads(lib, n, (1 + k % 4 * 4 + t % 2, 10 + k // 4 * 3 + t // 2), 0, (t + k) % 3))
+            im.paste(c.image(), (i % 4 * 520, i // 4 * 520))
+        sizes(im, "ground-tiled", out)
+    if want("forest-top"):
+        names = [n for n in lib.model("index")["families"]["nature"] if "tree" in n or "trunk" in n]
+        c = Canvas(1280, 768).draw(lib, Top(0, 0, 2), ground(turf, 0, 0, 40, 24))
+        for i in range(330):
+            c.draw(lib, Top(0, 0, 2), quads(lib, names[_hash(i, 70) % len(names)], (_hash(i, 71) % 39, _hash(i, 72) % 23), 0, i % 3))
+        sizes(c.image(), "forest-top", out)
     if want("yard"):
         sizes(scene(lib, yard(), Iso(2 * 30 * 16, 190), 2360, 1240, yard_floor, (0, -4, 44, 29)), "yard", out)
     if want("yard-walk"):

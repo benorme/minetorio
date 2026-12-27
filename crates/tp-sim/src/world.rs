@@ -1,6 +1,7 @@
 //! The world: storage, the tick, actions, snapshots.
 
 use crate::action::*;
+use crate::circuits::Circ; // --- circuits ---
 use crate::belts::{BeltRow, LoaderRow, SurfaceBelts};
 use crate::crafter::Crafters;
 use crate::drill::Drills;
@@ -12,6 +13,7 @@ use crate::job::{ClockId, Clocks, Job};
 use crate::lab::Labs;
 use crate::power::{Grid, PoleRow, SourceRow};
 use crate::proto::*;
+use crate::robots::{Robots, ROBOT}; // robots
 use crate::snap::Snap;
 use crate::stats::Stats;
 use crate::surface::{Surface, TileRect};
@@ -22,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 3;
+pub const SNAPSHOT_VERSION: u32 = 7;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -33,7 +35,12 @@ state_struct! {
 }
 state_struct! {
     #[derive(Clone, Copy, Debug)]
-    pub struct ChestRow { pub id: EntityId, pub inv: InvId }
+    pub struct ChestRow {
+        pub id: EntityId,
+        pub inv: InvId,
+        /// Robots: index of its network side, `u32::MAX` for plain storage.
+        pub(crate) logi: u32,
+    }
 }
 pub struct World {
     pub(crate) protos: Arc<Prototypes>,
@@ -48,7 +55,7 @@ pub struct World {
     pub(crate) surfaces: Vec<Surface>,
     pub(crate) stats: Stats,
     pub(crate) grid: Grid,
-    /// Fluid amounts held by machines, 1/65536 unit.
+    /// Fluid amounts held by machines, 1/65536 unit, then a tap for each.
     pub(crate) fluids: RangePool<u64>,
     pub(crate) inert: Vec<InertRow>,
     pub(crate) chests: Vec<ChestRow>,
@@ -63,6 +70,17 @@ pub struct World {
     pub(crate) poles: Vec<PoleRow>,
     pub(crate) sources: Vec<SourceRow>,
     pub(crate) forces: Vec<Force>,
+    // --- circuits ---
+    pub(crate) circ: Circ,
+    /// Scratch of the circuit stage.
+    pub(crate) entries: Vec<tp_circuit::Entry>,
+    pub(crate) counts: Vec<((ItemId, QualityId), i32)>,
+    pub(crate) flips: Vec<tp_circuit::ReaderId>,
+    pub(crate) days: Vec<tp_circuit::Day>,
+    // --- fluids ---
+    pub(crate) pipes: crate::plumbing::Pipes,
+    // --- robots ---
+    pub(crate) robots: Robots,
     // --- rail ---
     pub(crate) rails: crate::rail::Rails,
     /// Saved but not hashed: peers may hold different future input.
@@ -86,7 +104,12 @@ pub struct World {
 macro_rules! world_state {
     ($m:ident) => {
         $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, chests, crafters,
-            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces, rails)
+            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces,
+            circ, pipes,
+            // --- robots ---
+            robots,
+            // --- rail ---
+            rails)
     };
 }
 
@@ -102,6 +125,12 @@ impl World {
         let mut inv = Inventories::default();
         inv.set_stack_sizes(protos.items.iter().map(|(_, p)| p.stack_size).collect());
         World {
+            circ: Circ::new(&protos, seed), // --- circuits ---
+            entries: Vec::new(),
+            counts: Vec::new(),
+            flips: Vec::new(),
+            days: Vec::new(),
+            robots: Robots::new(&protos), // robots
             protos,
             now: 0,
             seed,
@@ -126,6 +155,7 @@ impl World {
             poles: Vec::new(),
             sources: Vec::new(),
             forces: Vec::new(),
+            pipes: Default::default(),
             rails: Default::default(),
             actions: BTreeMap::new(),
             events: Vec::new(),
@@ -194,6 +224,7 @@ impl World {
                 self.events.push(Event::ActionRejected { player, seq, reason: why as u8 });
             }
         }
+        self.apply_toggles(); // --- circuits ---
         self.flush_edits();
     }
 
@@ -243,6 +274,8 @@ impl World {
             if self.ents.token(e.entity) == e.token {
                 self.on_timer(class, i);
             }
+        } else if e.entity == ROBOT {
+            self.robot_timer(e.token);
         }
     }
 
@@ -252,6 +285,9 @@ impl World {
     /// runs at full speed, else in the clock's queue.
     #[inline]
     pub(crate) fn wait_for(&mut self, id: EntityId, job: &Job) {
+        if job.clock == ClockId::FROZEN {
+            return; // Nothing comes due there; leaving it starts a new wait.
+        }
         let token = self.ents.token(id);
         match self.clocks.due(job) {
             Some(at) => self.wheel.schedule(at, id, token),
@@ -288,6 +324,13 @@ impl World {
                 self.lab_restart_timer(i);
             }
             Some((Class::Inserter, i)) => self.inserter_shift(i, clock, delta),
+            // --- circuits ---
+            Some((Class::Device, i)) => {
+                self.circ.devices[i].clock = clock;
+                self.circ.moved.push(id);
+            }
+            Some((Class::Pump, i)) => self.pipes.pumps[i].clock = clock,
+            Some((Class::Roboport, i)) => self.roboport_shift(i, clock, delta), // robots
             _ => {}
         }
     }
@@ -298,6 +341,9 @@ impl World {
             (Class::Drill, i) => self.drills.hot[i].job.clock,
             (Class::Lab, i) => self.labs.hot[i].job.clock,
             (Class::Inserter, i) => self.inserters.hot[i].job.clock,
+            (Class::Device, i) => self.circ.devices[i].clock,
+            (Class::Pump, i) => self.pump_clock(i),
+            (Class::Roboport, i) => self.robots.ports[i].clock, // robots
             _ => return None,
         })
     }
@@ -324,12 +370,9 @@ impl World {
     }
 
     /// Seams for later phases. Anything they wake runs next tick.
-    fn stage_fluids(&mut self) {}
-    fn stage_circuits(&mut self) {}
     fn stage_trains(&mut self) {
         self.stage_rail()
     }
-    fn stage_robots(&mut self) {}
 
     // --- class dispatch ---------------------------------------------------------
 
@@ -340,7 +383,10 @@ impl World {
             Class::Drill => self.drill_timer(i),
             Class::Lab => self.lab_timer(i),
             Class::Loader => self.ents.enqueue(self.loaders[i].id),
-            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
+            Class::Reactor => self.reactor_timer(i),
+            Class::Pipe | Class::Pump | Class::Boiler | Class::Generator => {}
+            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source | Class::Device => {}
+            Class::Roboport => {} // robots
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => {}
         }
@@ -353,7 +399,13 @@ impl World {
             Class::Drill => self.drill_wake(i),
             Class::Lab => self.lab_wake(i),
             Class::Loader => self.loader_wake(i),
-            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
+            Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor => self.fluid_wake(class, i),
+            Class::Chest => {
+                self.circ.touch(self.chests[i].id); // --- circuits ---
+                self.chest_wake(i); // robots
+            }
+            Class::Inert | Class::Belt | Class::Pole | Class::Source | Class::Device => {}
+            Class::Roboport => {} // robots
             // --- rail ---
             Class::Stock => self.stock_wake(i),
             Class::Track | Class::RailSignal | Class::TrainStop => {}
@@ -364,11 +416,13 @@ impl World {
         let protos = self.protos.clone();
         let data = &protos.entities[info.proto.idx()].data;
         match (class, data) {
-            (Class::Chest, EntityData::Chest { slots, .. }) => {
+            (Class::Chest, EntityData::Chest { slots, logistic }) => {
                 let id = self.ents.add(info, class, self.chests.len() as u32);
                 let power = protos.qualities[info.quality.idx()].power;
                 let n = (*slots as i64 * power as i64 / BP as i64).clamp(0, u16::MAX as i64);
-                self.chests.push(ChestRow { id, inv: self.inv.alloc(n as u16, false) });
+                let inv = self.inv.alloc(n as u16, false);
+                let logi = self.logi_chest_insert(id, &info, *logistic, inv); // robots
+                self.chests.push(ChestRow { id, inv, logi });
                 id
             }
             (Class::Crafter, EntityData::Crafter { c }) => {
@@ -401,8 +455,21 @@ impl World {
                 self.lab_insert(id, &info, data);
                 id
             }
+            (Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor, _) => self.fluid_insert(class, info),
+            // --- robots ---
+            (Class::Roboport, EntityData::Roboport { r }) => {
+                let id = self.ents.add(info, class, self.robots.ports.len() as u32);
+                self.roboport_insert(id, &info, r);
+                id
+            }
             // Its row is made by `connect_pole`, once the tiles are covered.
             (Class::Pole, _) => self.ents.add(info, class, self.poles.len() as u32),
+            // --- circuits ---
+            (Class::Device, EntityData::Device { kind, .. }) => {
+                let id = self.ents.add(info, class, self.circ.devices.len() as u32);
+                self.device_insert(id, &info, *kind);
+                id
+            }
             (Class::Source, _) => {
                 let id = self.ents.add(info, class, self.sources.len() as u32);
                 self.sources.push(SourceRow { id });
@@ -433,9 +500,13 @@ impl World {
             Class::Pole => drop_row!(poles),
             Class::Source => drop_row!(sources),
             Class::Inserter => self.inserter_remove(i, player),
+            Class::Device => self.device_remove(i), // --- circuits ---
             Class::Drill => self.drill_remove(i, player),
             Class::Lab => self.lab_remove(i, player),
+            Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor => self.fluid_remove(class, i, player),
+            Class::Roboport => self.roboport_remove(i, player), // robots
             Class::Chest => {
+                self.logi_chest_remove(i, player); // robots
                 let inv = self.chests[i].inv;
                 self.give_all(inv, player);
                 self.inv.release(&mut self.ents, inv);
@@ -450,6 +521,9 @@ impl World {
     pub(crate) fn inventory_of(&self, id: EntityId, r: InvRole) -> Option<InvId> {
         let inv = match self.ents.locate(id)? {
             (Class::Chest, i) if r == role::MAIN => self.chests[i].inv,
+            // --- robots ---
+            (Class::Chest, _) if r == role::TRASH => self.robots.chests[self.logi_chest(id)?].trash,
+            (Class::Roboport, i) if r == role::MAIN => self.robots.ports[i].material,
             (Class::Chest, _) => return None,
             (Class::Crafter, i) => {
                 let h = &self.crafters.hot[i];
@@ -477,6 +551,8 @@ impl World {
             (Class::Lab, i) if r == role::MODULES => self.labs.cold[i].modules,
             // --- rail ---
             (Class::Stock, i) => crate::rail::stock_inventory(&self.rails.stock[i], r),
+            (c, i) if r == role::FUEL => self.fire_of(c, i)?.fuel,
+            (c, i) if r == role::BURNT => self.fire_of(c, i)?.burnt,
             _ => return None,
         };
         inv.is_some().then_some(inv)
@@ -541,11 +617,27 @@ impl World {
             ActionKind::SetRecipe { entity, recipe, quality } => {
                 self.ents.locate(entity).ok_or(Reject::NoSuchEntity)?;
                 let i = self.crafter_row(entity).ok_or(Reject::NotSupported)?;
+                self.recipe_fits(entity, recipe)?;
                 if !self.crafter_set_recipe(i, recipe, quality, player) {
                     return Err(Reject::BadRecipe);
                 }
                 self.changed(entity);
             }
+            // --- robots ---
+            ActionKind::PutStack { entity, role: role::ROBOTS, stack, .. } => {
+                let n = self.put_robots(entity, stack, u64::MAX)?;
+                self.give(player, ItemStack { count: stack.count - n, ..stack });
+            }
+            ActionKind::TakeStack { entity, role: role::ROBOTS, item, count, .. } => {
+                let st = self.take_robots(entity, item, count)?;
+                self.give(player, st);
+            }
+            kind @ (ActionKind::SetRequests { .. }
+            | ActionKind::SetRequestRules { .. }
+            | ActionKind::SetStorageFilter { .. }
+            | ActionKind::PlaceGhost { .. }
+            | ActionKind::CancelGhost { .. }
+            | ActionKind::MarkDeconstruct { .. }) => self.apply_robots(kind)?,
             ActionKind::PutStack { entity, role, slot, stack } => {
                 let n = self.put_stack(entity, role, slot, stack)?;
                 self.give(player, ItemStack { count: stack.count - n, ..stack });
@@ -567,6 +659,9 @@ impl World {
                     self.changed(entity);
                     return Ok(());
                 }
+                if self.logi_chest(entity).is_some() {
+                    return Err(Reject::NotSupported); // robots: see SetStorageFilter
+                }
                 let inv = self.chest_setting(entity, role)?;
                 self.inv.set_filter(&mut self.ents, inv, slot, item);
                 self.changed(entity);
@@ -576,7 +671,17 @@ impl World {
                 self.inv.set_bar(&mut self.ents, inv, bar);
                 self.changed(entity);
             }
-            ActionKind::Flip { entity } => self.flip(entity)?,
+            ActionKind::Flip { entity } => match self.mirror(entity) {
+                Some(done) => done?,
+                None => self.flip(entity)?,
+            },
+            ActionKind::SetPumpFilter { entity, fluid } => {
+                self.ents.locate(entity).ok_or(Reject::NoSuchEntity)?;
+                if !self.pump_set_filter(entity, fluid) {
+                    return Err(Reject::NotSupported);
+                }
+                self.changed(entity);
+            }
             ActionKind::SetSplitter { entity, in_side, out_side, filter } => {
                 let side = |s: u8| (s < 2).then_some(s);
                 let filter = filter.is_some().then_some((filter.0 as u32, tp_belt::Payload::ITEM_MASK));
@@ -596,6 +701,13 @@ impl World {
                 self.changed(a);
                 self.changed(b);
             }
+            // --- circuits ---
+            k @ (ActionKind::WireSignal { .. }
+            | ActionKind::WireCopper { .. }
+            | ActionKind::SetControl { .. }
+            | ActionKind::SetCombinator { .. }
+            | ActionKind::SetDevice { .. }
+            | ActionKind::SetFiltering { .. }) => self.apply_circuit(k)?,
             ActionKind::SetResearch { force, tech, queue } => self.set_research(force, tech, queue)?,
             ActionKind::SetDay { surface, day } => {
                 self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?.day = day;
@@ -645,6 +757,11 @@ impl World {
         // Only a committed network knows its splitter lanes.
         self.edits.push((info.surface, TileRect { x0: 0, y0: 0, w: 0, h: 0 }));
         b.net.configure_splitter(s, cfg);
+        // --- circuits ---
+        let side = |s: Option<u8>| s.unwrap_or(2);
+        let item = cfg.filter.map_or(ItemId::NONE, |f| ItemId(f.0 as u16));
+        self.circ.splitters.insert(id, ((side(cfg.in_prio), side(cfg.out_prio)), item));
+        self.splitter_sides(id);
         Ok(())
     }
 
@@ -688,7 +805,8 @@ impl World {
         Ok(())
     }
 
-    fn build(&mut self, info: EntityInfo) -> Result<(), Reject> {
+    /// Whether such an entity can exist at all, wherever it stands.
+    pub(crate) fn vet(&self, info: &EntityInfo) -> Result<(), Reject> {
         self.surfaces.get(info.surface.idx()).ok_or(Reject::NoSuchSurface)?;
         let p = self.protos.entities.get(info.proto.idx()).ok_or(Reject::BadPrototype)?;
         self.protos.qualities.get(info.quality.idx()).ok_or(Reject::BadPrototype)?;
@@ -700,12 +818,26 @@ impl World {
         if square && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
-        let (class, solid) = (Class::of(&p.data), p.solid);
+        // --- robots ---
+        if matches!(p.data, EntityData::Robot { .. }) {
+            return Err(Reject::NotSupported);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn build(&mut self, info: EntityInfo) -> Result<(), Reject> {
+        self.vet(&info)?;
+        let protos = self.protos.clone();
+        let p = &protos.entities[info.proto.idx()];
         self.placeable(&info, EntityId::NONE)?;
+        let fixed = if let EntityData::Crafter { c } = &p.data { c.fixed_recipe } else { RecipeId::NONE };
+        self.pipes_fit(&info, false, fixed, EntityId::NONE)?;
+        let class = self.protos.class_of(info.proto);
         self.rail_check(&info, class)?; // --- rail ---
-        let id = self.place(info, class, solid, true);
+        let id = self.place(info, class, p.solid, true);
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
+        self.site_built(&info); // robots
         Ok(())
     }
 
@@ -733,10 +865,16 @@ impl World {
             Class::Pole => self.connect_pole(id, auto_wire),
             Class::Belt | Class::Loader => self.connect_belt(id, &info),
             Class::Inert | Class::Chest => {}
-            Class::Crafter | Class::Inserter | Class::Drill | Class::Lab | Class::Source => self.connect_member(id),
+            Class::Pipe | Class::Boiler | Class::Reactor => {}
+            Class::Pump | Class::Generator => self.connect_member(id),
+            Class::Crafter | Class::Inserter | Class::Drill | Class::Lab | Class::Source | Class::Device => {
+                self.connect_member(id)
+            }
+            Class::Roboport => self.connect_member(id), // robots
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => self.connect_rail(id, class),
         }
+        self.plumb(id);
         self.watch(id);
         self.edits.push((info.surface, rect));
         if matches!(class, Class::Inserter | Class::Drill | Class::Loader) {
@@ -745,15 +883,19 @@ impl World {
         id
     }
 
-    fn mine(&mut self, id: EntityId, player: PlayerId) -> Result<(), Reject> {
+    pub(crate) fn mine(&mut self, id: EntityId, player: PlayerId) -> Result<(), Reject> {
         self.rail_detach(id)?; // --- rail ---
         let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         let info = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         let rect = self.rect(&info);
         self.unwatch(id);
         cancel_waits(&mut self.ents, &mut self.inv, id);
+        self.lift(id);
+        self.set_mirrored(id, false);
         self.disconnect_member(id);
+        self.circuit_remove(id); // --- circuits ---
         match class {
+            Class::Device => self.remove_switch_poles(i),
             Class::Pole => self.disconnect_pole(id),
             Class::Belt | Class::Loader => {
                 let b = &mut self.belts[info.surface.idx()];
@@ -778,6 +920,7 @@ impl World {
         }
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityRemoved { entity: id, surface, pos, proto, dir, quality });
+        self.site_cleared(id, &info); // robots
         Ok(())
     }
 
@@ -797,6 +940,12 @@ impl World {
         }
         let new = EntityInfo { dir, ..old };
         let (from, to) = (self.rect(&old), self.rect(&new));
+        let mut held = None;
+        if self.has_ports(old.proto) {
+            self.placeable(&new, id)?;
+            let recipe = if class == Class::Crafter { self.crafter_recipe(row) } else { RecipeId::NONE };
+            held = Some(self.lift_for(id, &new, self.is_mirrored(id), recipe)?);
+        }
         if from != to {
             self.placeable(&new, id)?;
             let solid = self.protos.entities[old.proto.idx()].solid;
@@ -816,6 +965,9 @@ impl World {
         }
         if class == Class::Inserter {
             self.inserter_turn(row, old.dir, dir);
+        }
+        if let Some(held) = held {
+            self.replumb(id, &held);
         }
         self.watch(id);
         self.touched(old.surface, from);
@@ -837,6 +989,7 @@ impl World {
             (Class::Crafter, role::FUEL) if self.crafter_burns(i, st.item) => stack,
             (Class::Crafter, role::MODULES) if self.crafter_takes_module(i, st.item) => 1,
             (Class::Drill, role::FUEL) if self.drill_burns(i, st.item) => stack,
+            (c, role::FUEL) if self.fire_burns(c, i, st.item) => stack,
             (Class::Drill | Class::Lab, role::MODULES) if self.protos.items[st.item.idx()].is_module => 1,
             // The slots' own filters sort the packs.
             (Class::Lab, role::INPUT) => stack,
@@ -856,6 +1009,7 @@ impl World {
             Some((Class::Crafter, i)) if r == role::MODULES => self.crafter_refresh(i),
             Some((Class::Drill, i)) if r == role::MODULES => self.drill_refresh(i),
             Some((Class::Lab, i)) if r == role::MODULES => self.lab_refresh(i),
+            Some((Class::Chest, _)) if r == role::TRASH => self.ents.enqueue(id), // robots
             _ => {}
         }
     }
@@ -928,8 +1082,12 @@ impl World {
         self.clocks.step(c)
     }
     /// Fluid held by a machine in 1/65536 unit: inputs, then outputs, in recipe
-    /// order. `None` if it is not a machine or its recipe has no fluids.
+    /// order. For a drill, what it needs, then what it extracted. `None` if it is
+    /// not such a machine or its recipe has no fluids. See also `fluid_view`.
     pub fn fluid_amounts(&self, id: EntityId) -> Option<&[u64]> {
+        if let Some((Class::Drill, i)) = self.ents.locate(id) {
+            return self.drill_tank(i);
+        }
         let (from, n) = self.crafter_fluids(self.crafter_row(id)?);
         (n > 0).then(|| &self.fluids.data[from..from + n])
     }

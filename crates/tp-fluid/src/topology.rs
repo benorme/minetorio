@@ -58,6 +58,7 @@ impl Fluids {
             slot: 0,
             ports: NIL,
             filter: spec.filter.0,
+            watcher: NIL,
             alive: true,
             links: Vec::new(),
         };
@@ -239,7 +240,11 @@ impl Fluids {
                 seg.filter = node.filter;
                 cold.filtered += 1;
             }
+            if node.watcher != NIL {
+                cold.watched.push(n);
+            }
         }
+        seg.watched = !cold.watched.is_empty();
         seg.blocked = extent(cold.tiles) > cold.limit;
     }
 
@@ -257,6 +262,10 @@ impl Fluids {
             if cold.filtered == 0 {
                 seg.filter = NO_FLUID;
             }
+        }
+        if node.watcher != NIL {
+            cold.watched.retain(|&w| w != n);
+            seg.watched = !cold.watched.is_empty();
         }
         cold.stale = true;
         if let Some(&moved) = cold.nodes.get(slot as usize) {
@@ -283,6 +292,7 @@ impl Fluids {
         let Seg { fluid, amount, temp, rem, .. } = self.segs[gone as usize];
         self.segs[keep as usize].mix(fluid, amount, temp, rem);
         self.free_seg(gone);
+        self.note_change(keep);
     }
 
     fn drop_link(&mut self, of: u32, to: u32) {
@@ -376,5 +386,6 @@ impl Fluids {
             }
         }
         debug_assert_eq!(left, 0);
+        pieces.into_iter().for_each(|p| self.note_change(p));
     }
 }

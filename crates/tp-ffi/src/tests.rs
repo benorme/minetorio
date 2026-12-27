@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tp_base::*;
 use tp_sim::action::role;
 use tp_sim::testing::protos;
-use tp_sim::{ActionKind, Class, CrafterState, Reject, StageTimes, World};
+use tp_sim::{ActionKind, ArmState, Class, CrafterState, Day, DrillState, LabState, Reject, ResourceId, StageTimes, TechId, World};
 
 // --- driving the C functions ----------------------------------------------------
 
@@ -59,13 +59,21 @@ impl Drop for Temp {
 }
 
 /// A real world with one empty surface, opened from a plain `World::save`.
-fn real(name: &str) -> W {
+fn bare(name: &str, free_power: bool) -> W {
     let mut w = World::new(Arc::new(protos()), 7);
     w.push_action(Action { tick: 0, player: PlayerId(0), seq: 0, kind: ActionKind::CreateSurface {} }).unwrap();
     w.tick();
+    if free_power {
+        tp_sim::testing::free_power(&mut w, SurfaceId(0));
+    }
     let file = Temp::new(name);
     std::fs::write(&file.0, w.save()).unwrap();
     open_with(tp_world_load, file.str()).unwrap()
+}
+
+/// On which electric machines need no grid.
+fn real(name: &str) -> W {
+    bare(name, true)
 }
 
 impl W {
@@ -100,6 +108,9 @@ impl W {
     }
     fn chunk_into(&self, cx: i32, cz: i32, buf: &mut [u8]) -> i32 {
         unsafe { tp_query_chunk(self.0, 0, cx, cz, buf.as_mut_ptr(), buf.len() as u32) }
+    }
+    fn entity_into(&self, id: u32, buf: &mut [u8]) -> i32 {
+        unsafe { tp_query_entity(self.0, id, buf.as_mut_ptr(), buf.len() as u32) }
     }
     fn entity(&self, id: u32) -> Result<Vec<u8>, i32> {
         self.query(|w, b, n| unsafe { tp_query_entity(w, id, b, n) })
@@ -145,11 +156,14 @@ fn u64_at(b: &[u8], o: usize) -> u64 {
 }
 
 fn build(proto: &str, tx: i32, ty: i32) -> ActionKind {
+    build_dir(proto, tx, ty, Dir::N)
+}
+fn build_dir(proto: &str, tx: i32, ty: i32, dir: Dir) -> ActionKind {
     let p = protos();
     let id = p.entity(proto).unwrap();
-    let (w, h) = p.entities[id.idx()].size(Dir::N);
+    let (w, h) = p.entities[id.idx()].size(dir);
     let pos = Pos::new(tx * FX + w * FX / 2, ty * FX + h * FX / 2);
-    ActionKind::Build { surface: SurfaceId(0), proto: id, pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0) }
+    ActionKind::Build { surface: SurfaceId(0), proto: id, pos, dir, quality: QualityId(0), force: ForceId(0) }
 }
 fn put(id: u32, role: u8, item: &str, count: u32) -> ActionKind {
     let stack = ItemStack { item: protos().item(item).unwrap(), quality: QualityId(0), count };
@@ -195,13 +209,14 @@ fn java_matches_layout() {
             assert!(["U16", "I32", "I64", "FX", "CHUNK"].contains(&name), "{name} is not in layout.rs");
         }
     }
-    assert!(checked > 60);
+    assert!(checked > 130);
 }
 
 #[test]
 fn names_match_the_sim() {
     assert_eq!([ROLE_MAIN, ROLE_INPUT, ROLE_OUTPUT], [role::MAIN, role::INPUT, role::OUTPUT]);
     assert_eq!([ROLE_FUEL, ROLE_MODULES, ROLE_BURNT], [role::FUEL, role::MODULES, role::BURNT]);
+    assert_eq!([ROLE_TRASH, ROLE_ROBOTS], [role::TRASH, role::ROBOTS]);
     assert_eq!(ANY_SLOT, tp_sim::action::ANY_SLOT);
     let rejects = [
         (REJECT_NO_ENTITY, Reject::NoSuchEntity),
@@ -210,9 +225,33 @@ fn names_match_the_sim() {
         (REJECT_BLOCKED, Reject::Blocked),
         (REJECT_UNSUPPORTED, Reject::NotSupported),
         (REJECT_BAD_RECIPE, Reject::BadRecipe),
+        (REJECT_FLUID_MIX, Reject::FluidMix),
     ];
     assert!(rejects.iter().all(|(a, b)| *a == *b as u8));
-    let classes = [(CLASS_INERT, Class::Inert), (CLASS_CHEST, Class::Chest), (CLASS_CRAFTER, Class::Crafter)];
+    let classes = [
+        (CLASS_INERT, Class::Inert),
+        (CLASS_CHEST, Class::Chest),
+        (CLASS_CRAFTER, Class::Crafter),
+        (CLASS_BELT, Class::Belt),
+        (CLASS_LOADER, Class::Loader),
+        (CLASS_INSERTER, Class::Inserter),
+        (CLASS_DRILL, Class::Drill),
+        (CLASS_LAB, Class::Lab),
+        (CLASS_POLE, Class::Pole),
+        (CLASS_SOURCE, Class::Source),
+        (CLASS_DEVICE, Class::Device),
+        (CLASS_PIPE, Class::Pipe),
+        (CLASS_PUMP, Class::Pump),
+        (CLASS_BOILER, Class::Boiler),
+        (CLASS_GENERATOR, Class::Generator),
+        (CLASS_REACTOR, Class::Reactor),
+        (CLASS_ROBOPORT, Class::Roboport),
+        (CLASS_TRACK, Class::Track),
+        (CLASS_RAIL_SIGNAL, Class::RailSignal),
+        (CLASS_TRAIN_STOP, Class::TrainStop),
+        (CLASS_STOCK, Class::Stock),
+    ];
+    assert_eq!(classes.len(), Class::COUNT);
     assert!(classes.iter().all(|(a, b)| *a == *b as u8));
     let states = [
         (STATE_NO_RECIPE, CrafterState::NoRecipe),
@@ -222,6 +261,25 @@ fn names_match_the_sim() {
         (STATE_NO_FUEL, CrafterState::NoPower),
     ];
     assert!(states.iter().all(|(a, b)| *a == *b as u8));
+    let drills = [
+        (DRILL_NO_ORE, DrillState::NoOre),
+        (DRILL_MINING, DrillState::Mining),
+        (DRILL_OUTPUT_FULL, DrillState::OutputFull),
+        (DRILL_NO_FUEL, DrillState::NoFuel),
+        (DRILL_NO_FLUID, DrillState::NoFluid),
+    ];
+    assert!(drills.iter().all(|(a, b)| *a == *b as u8));
+    let labs = [(LAB_NO_RESEARCH, LabState::NoResearch), (LAB_WAIT_PACKS, LabState::WaitPacks), (LAB_WORKING, LabState::Working)];
+    assert!(labs.iter().all(|(a, b)| *a == *b as u8));
+    let arms = [
+        (ARM_TO_PICKUP, ArmState::ToPickup),
+        (ARM_AT_PICKUP, ArmState::AtPickup),
+        (ARM_TO_DROP, ArmState::ToDrop),
+        (ARM_AT_DROP, ArmState::AtDrop),
+    ];
+    assert!(arms.iter().all(|(a, b)| *a == *b as u8));
+    use tp_sim::view::shape;
+    assert_eq!([SHAPE_BELT_LEFT, SHAPE_BELT_RIGHT, SHAPE_ENTRY, SHAPE_EXIT], [shape::FROM_LEFT, shape::FROM_RIGHT, shape::ENTRY, shape::EXIT]);
 }
 
 // --- golden wire file -----------------------------------------------------------------
@@ -253,6 +311,16 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         ActionKind::TakeStack { entity: e, role: role::OUTPUT, slot: ANY_SLOT, item: ItemId(0x0D0E), count: 77 },
         ActionKind::SetFilter { entity: e, role: role::MAIN, slot: 6, item: ItemId(0x0F10) },
         ActionKind::SetBar { entity: e, role: role::MAIN, bar: 0x1112 },
+        ActionKind::Flip { entity: e },
+        ActionKind::SetSplitter { entity: e, in_side: 2, out_side: 1, filter: ItemId(0x0708) },
+        ActionKind::SetInserter { entity: e, limit: 7, leave_listed: true, lanes: 2 },
+        ActionKind::Wire { a: e, b: EntityId(0x191A1B1C), on: true },
+        ActionKind::SetResearch { force: ForceId(1), tech: TechId(0x1D1E), queue: true },
+        ActionKind::SetDay {
+            surface: s,
+            day: Day { phase: 1, length: 25_000, dusk: 2, evening: 3, morning: 4, dawn: 5, strength: 70_000 },
+        },
+        ActionKind::SetOre { surface: s, tiles: vec![(Pos::new(-5, 6), (ResourceId(3), 900_000)), (Pos::new(7, -8), (ResourceId(1), 0))] },
     ];
     let events = vec![
         Event::SurfaceCreated { surface: s },
@@ -260,12 +328,119 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         Event::EntityBuilt {
             entity: e, surface: s, proto: EntityProtoId(0x090A), pos, dir: Dir::W, quality: QualityId(2),
         },
-        Event::EntityRemoved { entity: e, surface: s, pos },
-        Event::EntityChanged { entity: e },
+        Event::EntityRemoved { entity: e, surface: s, pos, proto: EntityProtoId(0x090A), dir: Dir::W, quality: QualityId(2) },
+        Event::EntityChanged { entity: e, old_dir: Dir::S },
         Event::GiveItems { player: PlayerId(0x1314), stack },
         Event::ActionRejected { player: PlayerId(0x1314), seq: 0x15161718, reason: REJECT_BLOCKED },
+        Event::ItemSpilled { surface: s, pos, stack },
+        Event::ResearchFinished { force: ForceId(1), tech: 0x1D1E, level: 0x1F202122 },
+        Event::OreGone { surface: s, x: -5, y: 6 },
     ];
     (actions, events)
+}
+
+/// Kinds of the later subsystems, numbered from a block of ten each. They have a
+/// golden file of their own until the Java side knows them.
+fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
+    use tp_circuit::{Cmp, Condition, Op, Operand, Params, Sel, SignalId};
+    use tp_sim::control::{Control, DeviceSettings, PanelMessage};
+    use tp_sim::rail_sched::{TrainInterrupt, TrainRecord, TrainSchedule, WaitCond, WaitFor};
+    use tp_sim::{RequestFilter, RequestRules, RequestSection};
+    let (e, o) = (EntityId(0x01020304), EntityId(0x05060708));
+    let sig = |n: u32| SignalId(0x0A0B_0C00 + n);
+    let when = Condition { first: Operand::signal(sig(1)).on(Sel::RED), cmp: Cmp::Ge, second: Operand::constant(-9) };
+    let control = Control {
+        gated: true, when, input: Sel::GREEN, output: Sel::RED, reads: 0x0D0E0F, sets: 0x11,
+        signals: [sig(2), sig(3), SignalId::NONE, SignalId::EACH], sides: vec![when],
+    };
+    let params = Params::Arithmetic { first: Operand::signal(sig(4)), op: Op::Shl, second: Operand::constant(3), output: sig(5) };
+    let settings = DeviceSettings::Panel {
+        always_show: true, on_map: false, messages: vec![PanelMessage { when, icon: sig(6), text: "low".into() }],
+    };
+    let filters = vec![RequestFilter { item: ItemId(0x2324), quality: QualityId(1), min: 0x2526, max: u32::MAX }];
+    let sections = vec![RequestSection { active: true, multiplier: 0x18000, group: "ammo".into(), filters }];
+    let rules = RequestRules { from_buffers: true, exact: false, trash_unrequested: true };
+    let wait = vec![
+        WaitFor::and(WaitCond::Items { item: ItemId(0x2324), quality: QualityId(1), cmp: 3, count: 500 }),
+        WaitFor::or(WaitCond::Inactivity { ticks: 0x2526 }),
+    ];
+    let refuel = TrainRecord { station: String::new(), rail: o, wait: vec![], temporary: true, by_interrupt: true };
+    let schedule = TrainSchedule {
+        records: vec![TrainRecord::stop("yard", wait)],
+        interrupts: vec![TrainInterrupt {
+            name: "dry".into(),
+            when: vec![WaitFor::and(WaitCond::Circuit { when })],
+            targets: vec![refuel],
+            inside_interrupt: true,
+        }],
+    };
+    let (surface, proto, pos) = (SurfaceId(0x0506), EntityProtoId(0x090A), Pos::new(-70_000, 80_000));
+    let actions = vec![
+        (AC_WIRE_SIGNAL, ActionKind::WireSignal { a: (e, 0), b: (o, 1), green: true, on: false }),
+        (AC_WIRE_COPPER, ActionKind::WireCopper { a: (e, 1), b: (o, 0), on: true }),
+        (AC_SET_CONTROL, ActionKind::SetControl { entity: e, control }),
+        (AC_SET_COMBINATOR, ActionKind::SetCombinator { entity: e, params }),
+        (AC_SET_DEVICE, ActionKind::SetDevice { entity: e, settings }),
+        (AC_SET_FILTERING, ActionKind::SetFiltering { entity: e, on: true }),
+        (AC_SET_PUMP_FILTER, ActionKind::SetPumpFilter { entity: e, fluid: FluidId(0x2122) }),
+        (AC_SET_REQUESTS, ActionKind::SetRequests { entity: e, sections }),
+        (AC_SET_REQUEST_RULES, ActionKind::SetRequestRules { entity: e, rules }),
+        (AC_SET_STORAGE_FILTER, ActionKind::SetStorageFilter { entity: e, item: ItemId(0x2324), quality: QualityId::NONE }),
+        (AC_PLACE_GHOST, ActionKind::PlaceGhost { surface, proto, pos, dir: Dir::W, quality: QualityId(2), force: ForceId(1) }),
+        (AC_CANCEL_GHOST, ActionKind::CancelGhost { ghost: 0x25262728 }),
+        (AC_MARK_DECONSTRUCT, ActionKind::MarkDeconstruct { entity: e, on: true }),
+        (AC_SET_STOP, ActionKind::SetStop { entity: e, name: "yard".into(), limit: 3, priority: 60, enabled: true }),
+        (AC_SET_SCHEDULE, ActionKind::SetSchedule { entity: e, schedule, current: 1 }),
+        (AC_SET_TRAIN_MANUAL, ActionKind::SetTrainManual { entity: e, manual: true }),
+        (AC_SEND_TRAIN, ActionKind::SendTrain { entity: e, record: 2 }),
+        (AC_PART_TRAIN, ActionKind::PartTrain { entity: e }),
+        (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
+    ];
+    let stack = |item, count| ItemStack { item: ItemId(item), quality: QualityId(3), count };
+    let events = vec![
+        (EV_SPEAKER, Event::Speaker { entity: e, playing: true, value: -5 }),
+        (EV_GHOST_PLACED, Event::GhostPlaced { ghost: 0x25262728, surface, proto, pos, dir: Dir::W, quality: QualityId(2) }),
+        (EV_GHOST_REMOVED, Event::GhostRemoved { ghost: 0x25262728, built: o }),
+        (EV_DECONSTRUCT_MARKED, Event::DeconstructMarked { entity: e, on: true }),
+        (EV_ROBOT_LOST, Event::RobotLost { robot: stack(0x292A, 1), cargo: stack(0x2B2C, 0x2D2E) }),
+        (EV_SIGNAL_CHANGED, Event::SignalChanged { entity: e, state: 3 }),
+        (EV_TRAIN_ARRIVED, Event::TrainArrived { train: e, stop: o }),
+        (EV_TRAIN_DEPARTED, Event::TrainDeparted { train: e, stop: EntityId::NONE }),
+        (EV_TRAINS_MET, Event::TrainsMet { a: e, b: o }),
+    ];
+    (actions, events)
+}
+
+#[test]
+fn later_kinds_round_trip() {
+    let (actions, events) = later_samples();
+    let mut text = String::new();
+    // Every tag past the first block that decodes has a sample here.
+    let known: Vec<u8> = actions.iter().map(|a| a.0).collect();
+    let tags = |head: usize, tag: u8| [&[0; 64][..head], &[tag], &[0; 200]].concat();
+    for tag in AC_SET_ORE + 1..=u8::MAX {
+        assert_eq!(Action::load(&mut Reader::new(&tags(ACTION_HEADER - 1, tag))).is_ok(), known.contains(&tag), "action {tag}");
+        let known = events.iter().any(|e| e.0 == tag);
+        assert_eq!(tag > EV_ORE_GONE && Event::load(&mut Reader::new(&tags(0, tag))).is_ok(), known, "event {tag}");
+    }
+    for (tag, kind) in actions {
+        let a = Action { tick: 0x1122334455, player: PlayerId(0x1314), seq: 0x15161718, kind };
+        let mut w = Writer::default();
+        a.save(&mut w);
+        assert_eq!((w.buf[ACTION_HEADER - 1], Action::load(&mut Reader::new(&w.buf))), (tag, Ok(a)));
+        text += &format!("action {tag} {}\n", hex(&w.buf));
+    }
+    for (tag, e) in events {
+        let mut w = Writer::default();
+        e.save(&mut w);
+        assert_eq!((w.buf[0], Event::load(&mut Reader::new(&w.buf))), (tag, Ok(e)));
+        text += &format!("event {tag} {}\n", hex(&w.buf));
+    }
+    let file = resource("golden-wire-later.txt");
+    if blessing() {
+        std::fs::write(&file, &text).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(&file).expect("golden file; TP_BLESS=1 writes it"), text, "the wire format changed");
 }
 
 fn hex(b: &[u8]) -> String {
@@ -298,7 +473,7 @@ fn golden_wire_file_round_trips_every_kind() {
     let next = |head: usize, tag: u8| [&zeros[..head], &[tag], &zeros[..]].concat();
     assert!(Action::load(&mut Reader::new(&next(ACTION_HEADER - 1, n_actions))).is_err(), "add a sample");
     assert!(Event::load(&mut Reader::new(&next(0, n_events))).is_err(), "add a sample");
-    assert_eq!((AC_SET_BAR + 1, EV_REJECTED + 1), (n_actions, n_events));
+    assert_eq!((AC_SET_ORE + 1, EV_ORE_GONE + 1), (n_actions, n_events));
 
     let text: String = lines.iter().map(|(k, b)| format!("{k} {}\n", hex(b))).collect();
     let file = resource("golden-wire.txt");
@@ -310,12 +485,21 @@ fn golden_wire_file_round_trips_every_kind() {
     assert_eq!(golden, text, "the wire format changed: bless, then fix GoldenWireTest.java");
 }
 
+/// Open a checked-in snapshot, writing it first with `make` when blessing.
+fn fixture(name: &str, make: impl Fn() -> W) -> W {
+    let file = resource(name);
+    if blessing() {
+        assert_eq!(make().save(file.to_str().unwrap()), OK);
+    }
+    open_with(tp_world_load, file.to_str().unwrap())
+        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()))
+}
+
 /// The snapshot `RealWorldTest.java` opens. Its contents are asserted here and
 /// there; only a new snapshot format makes it stale.
 #[test]
 fn java_fixture_is_current() {
-    let file = resource("workshop.tps");
-    if blessing() {
+    let w = fixture("workshop.tps", || {
         let w = real("fixture");
         w.push(0, 0, 1, ActionKind::SetTiles { surface: SurfaceId(0), cx: 0, cy: 0, tiles: vec![TileId(1); 1024] });
         w.push(0, 0, 2, build("bench-mid", 4, 4));
@@ -332,14 +516,103 @@ fn java_fixture_is_current() {
         w.push(0, 0, 8, build("crate", 1, 1));
         w.tick();
         w.push(0, 0, 9, build("crate", 2, 1));
-        assert_eq!(w.save(file.to_str().unwrap()), OK);
-    }
-    let w = open_with(tp_world_load, file.to_str().unwrap())
-        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
+        w
+    });
     assert_eq!(unsafe { tp_now(w.0) }, 63);
     assert_eq!(w.events(), [Event::ActionRejected { player: PlayerId(0), seq: 8, reason: REJECT_BLOCKED }]);
     w.tick();
     assert!(matches!(w.events()[..], [Event::EntityBuilt { entity: EntityId(3), .. }]));
+}
+
+/// The invented prototypes, plus what a player needs: a deep chest, and items
+/// that build machines and come back when these are taken down. New names sort
+/// last, so the ids inside recipes stay right.
+fn yard_protos() -> tp_sim::proto::Prototypes {
+    use tp_sim::proto::{EntityData, ItemProto, Table};
+    fn rows<T: Clone>(t: &Table<T>) -> Vec<(String, T)> {
+        (0..t.len()).map(|i| (t.name(i).to_string(), t[i].clone())).collect()
+    }
+    let mut p = protos();
+    let mut ents = rows(&p.entities);
+    let mut vault = ents.iter().find(|e| e.0 == "crate").unwrap().1.clone();
+    vault.data = EntityData::Chest { slots: 60, logistic: 0 };
+    ents.push(("vault".into(), vault));
+    ents.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut items = rows(&p.items);
+    let first = items.len();
+    for (i, name) in ["bench-mid", "crate", "kiln", "trough", "vault"].iter().enumerate() {
+        let at = ents.iter().position(|e| e.0 == *name).unwrap();
+        items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
+        ents[at].1.mined = vec![(ItemId((first + i) as u16), 1)];
+    }
+    p.items = Table::new(items).unwrap();
+    p.entities = Table::new(ents).unwrap();
+    p.index();
+    p
+}
+
+/// The snapshot the client game test plays in: two surfaces with working
+/// machines. Entity ids follow build order; the test looks things up by tile.
+#[test]
+fn game_test_fixture_is_current() {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/yard.tps");
+    if blessing() {
+        let mut w = World::new(Arc::new(yard_protos()), 7);
+        let mut seq = 0;
+        let mut act = |w: &mut World, kind| {
+            seq += 1;
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        };
+        act(&mut w, ActionKind::CreateSurface {});
+        act(&mut w, ActionKind::CreateSurface {});
+        for s in 0..2 {
+            for c in 0..36 {
+                let tiles = vec![TileId(1 - s); 1024];
+                act(&mut w, ActionKind::SetTiles { surface: SurfaceId(s), cx: c % 6 - 3, cy: c / 6 - 3, tiles });
+            }
+        }
+        // Rows of benches and kilns with crates before them, then deep chests.
+        let mut id = 0;
+        for s in 0..2u16 {
+            for i in 0..8 {
+                for (name, x, y) in [("bench-mid", i * 5 - 20, -8), ("crate", i * 5 - 19, -4), ("kiln", i * 5 - 20, 2), ("vault", i * 5 - 19, 6)] {
+                    let proto = w.protos().entity(name).unwrap();
+                    let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
+                    let pos = Pos::new(x * FX + pw * FX / 2, y * FX + ph * FX / 2);
+                    // The second surface is bog, which only overlays may stand on.
+                    if s == 1 { continue; }
+                    act(&mut w, ActionKind::Build { surface: SurfaceId(s), proto, pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0) });
+                    let mut fill = |w: &mut World, role, item: &str, count| {
+                        let stack = ItemStack { item: w.protos().item(item).unwrap(), quality: QualityId(0), count };
+                        act(w, ActionKind::PutStack { entity: EntityId(id), role, slot: tp_sim::action::ANY_SLOT, stack });
+                    };
+                    match name {
+                        "crate" => fill(&mut w, role::MAIN, "ratchet", 60),
+                        "vault" => (0..9).for_each(|_| fill(&mut w, role::MAIN, "plate-blank", 100)),
+                        "kiln" => {
+                            fill(&mut w, role::FUEL, "peat-brick", 20);
+                            fill(&mut w, role::INPUT, "murk-lump", 40);
+                        }
+                        _ if i < 6 => act(&mut w, recipe(id, ["press-ratchet", "string-beads"][i as usize % 2])),
+                        _ => {}
+                    }
+                    if name == "bench-mid" && i < 6 {
+                        let stack = ItemStack { item: w.protos().item("plate-blank").unwrap(), quality: QualityId(0), count: 100 };
+                        act(&mut w, ActionKind::PutStack { entity: EntityId(id), role: role::INPUT, slot: tp_sim::action::ANY_SLOT, stack });
+                    }
+                    id += 1;
+                }
+            }
+        }
+        (0..90).for_each(|_| w.tick());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, w.save()).unwrap();
+    }
+    let w = open_with(tp_world_load, file.to_str().unwrap())
+        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
+    assert_eq!(unsafe { tp_now(w.0) }, 90);
+    let d = w.entity(3).unwrap();
+    assert_eq!(d[22], CLASS_CHEST);
 }
 
 // --- demo world ---------------------------------------------------------------------
@@ -381,7 +654,7 @@ fn demo_actions_events_and_queries() {
     let ev = w.events();
     let Event::EntityBuilt { entity, .. } = ev[0] else { panic!("{ev:?}") };
     assert_eq!(ev[1], Event::ActionRejected { player: PlayerId(0), seq: 1, reason: REJECT_BLOCKED });
-    assert_eq!(w.entity(entity.0).unwrap().len(), DETAIL_HEAD);
+    assert_eq!(w.entity(entity.0).unwrap().len(), DETAIL_HEAD + 2);
     w.push(0, 0, 2, ActionKind::Mine { entity });
     w.tick();
     assert_eq!(w.entity(entity.0), Err(E_NOT_FOUND));
@@ -403,7 +676,7 @@ fn demo_replays_and_round_trips() {
 
 #[test]
 fn paths_choose_the_backend() {
-    assert_eq!(open_with(tp_world_from_bundle, "somewhere").err(), Some(E_FORMAT));
+    assert_eq!(open_with(tp_world_from_bundle, "somewhere").err(), Some(E_IO));
     assert!(last_error().contains("somewhere"));
     assert_eq!(open_with(tp_world_from_bundle, "demo#nonsense").err(), Some(E_ARG));
     assert!(open_with(tp_world_from_bundle, "demo#stress=2").is_ok());
@@ -495,7 +768,7 @@ fn readers_never_block_or_change_the_sim() {
                 let len = busy.chunk_into(cx, cz, &mut buf);
                 assert!(len >= 0);
                 let count = u32_at(&buf, CHUNK_TILES_BYTES) as usize;
-                assert_eq!(len as usize, CHUNK_TILES_BYTES + 4 + count * ENTITY);
+                assert_eq!(len as usize, CHUNK_TILES_BYTES + 8 + count * ENTITY);
                 n += 1;
             }
             n
@@ -573,7 +846,8 @@ fn real_entity_detail_chunk_and_stats() {
     assert_eq!(u32_at(&d, input + INVENTORY + 4), 38);
     // A crate holds two stacks: 50 and 10.
     let c = w.entity(1).unwrap();
-    assert_eq!(c.len(), DETAIL_HEAD + INVENTORY + 4 * SLOT);
+    assert_eq!(c.len(), DETAIL_HEAD + INVENTORY + 4 * SLOT + 2);
+    assert_eq!(c[DETAIL_HEAD + 1], INV_SETTINGS);
     let slot = |i: usize| u32_at(&c, DETAIL_HEAD + INVENTORY + i * SLOT + 4);
     assert_eq!([slot(0), slot(1), slot(2)], [50, 10, 0]);
 
@@ -581,7 +855,7 @@ fn real_entity_detail_chunk_and_stats() {
     assert_eq!((u16_at(&k, 0), u32_at(&k, CHUNK_TILES_BYTES)), (TILE_NONE, 2));
     let e = CHUNK_TILES_BYTES + 4;
     assert_eq!((u32_at(&k, e), u32_at(&k, e + 6), u32_at(&k, e + 10)), (0, 1408, 1408));
-    assert_eq!(w.chunk(900, 0).unwrap().len(), CHUNK_TILES_BYTES + 4);
+    assert_eq!(w.chunk(900, 0).unwrap().len(), CHUNK_TILES_BYTES + 8);
     assert_eq!(w.chunk(i32::MAX, 0), Err(E_ARG));
 
     let s = w.query(|w, b, n| unsafe { tp_stats(w, b, n) }).unwrap();
@@ -602,6 +876,8 @@ fn tables_have_every_row() {
         (TABLE_FLUIDS, p.fluids.len()),
         (TABLE_RECIPES, p.recipes.len()),
         (TABLE_QUALITIES, p.qualities.len()),
+        (TABLE_RESOURCES, p.resources.len()),
+        (TABLE_TECHS, p.techs.len()),
     ];
     for world in [&w, &demo()] {
         for (kind, len) in lens {
@@ -647,7 +923,7 @@ fn views_follow_builds_moves_and_removals() {
     };
     assert_eq!(w.view(0, 0, 0), OK);
     assert_eq!(unsafe { tp_view_set(w.0, 0, 1, 0, 0, 1, 0) }, E_ARG);
-    // The first straddles the chunk border, with its centre in chunk 0.
+    // The first straddles the border of chunks 0 and 1, so both show it.
     w.push(0, 0, 1, build("bench-mid", 30, 0));
     w.push(0, 0, 2, build("bench-mid", 40, 0));
     w.push(0, 0, 3, build("crate", 0, 0));
@@ -655,7 +931,7 @@ fn views_follow_builds_moves_and_removals() {
     assert_eq!(ids(&w), [0]);
     w.view(1, 0, 0);
     w.tick();
-    assert_eq!(ids(&w), [1]);
+    assert_eq!(ids(&w), [0, 1]);
     for near in [1, 40, u16::MAX] {
         w.view(0, 0, near);
         w.tick();
@@ -664,7 +940,365 @@ fn views_follow_builds_moves_and_removals() {
     w.push(0, 0, 4, ActionKind::Mine { entity: EntityId(0) });
     w.push(0, 0, 5, build("bench-mid", 30, 0));
     w.tick();
-    assert_eq!(ids(&w), [1, 3]);
+    assert_eq!(ids(&w), [3, 1]);
+}
+
+// --- a powered line -----------------------------------------------------------------------
+
+/// Entity numbers of `line`, in building order.
+mod part {
+    pub const FIRST_BELT: u32 = 0;
+    pub const BEND: u32 = 20;
+    pub const LAST_BELT: u32 = 29;
+    pub const AUGER: u32 = 30;
+    pub const CLAW: u32 = 31;
+    pub const BENCH: u32 = 32;
+    pub const BIN: u32 = 34;
+    pub const STUDY: u32 = 35;
+    pub const MAST: u32 = 36;
+    pub const DYNAMO: u32 = 40;
+    pub const CELL: u32 = 41;
+    pub const FORK: u32 = 42;
+    pub const FEED: u32 = 43;
+}
+
+/// An auger digs onto a belt that turns a corner and runs through a splitter; a
+/// bin of blanks feeds the belt too, a claw feeds a bench from it, another
+/// empties the bench into a bin, and a study has half its packs. A dynamo and a
+/// cell run it all through four masts.
+fn line(name: &str) -> W {
+    let w = bare(name, false);
+    let mut seq = 0;
+    let mut act = |kind| { seq += 1; w.push(0, 1, seq, kind) };
+    act(ActionKind::SetTiles { surface: SurfaceId(0), cx: 0, cy: 0, tiles: vec![TileId(1); 1024] });
+    let ore = (0..25).map(|i| (Pos::new(i % 5, 6 + i / 5), (protos().resource("murk-seam").unwrap(), 1000))).collect();
+    act(ActionKind::SetOre { surface: SurfaceId(0), tiles: ore });
+    (0..20).for_each(|x| act(build_dir("slatway", x, 10, Dir::E)));
+    (0..10).for_each(|y| act(build_dir("slatway", 20, 10 + y, Dir::S)));
+    act(build_dir("auger", 1, 7, Dir::S));
+    act(build_dir("claw", 12, 9, Dir::S)); // from the belt, up into the bench
+    act(build("bench-mid", 11, 6));
+    act(build_dir("claw-slow", 14, 7, Dir::W));
+    act(build("bin", 15, 7));
+    act(build("study", 24, 12));
+    for (x, y) in [(5, 9), (14, 9), (21, 13), (10, 11)] {
+        act(build("mast", x, y));
+    }
+    act(build("dynamo", 6, 12));
+    act(build("cell", 11, 12));
+    act(build_dir("slat-fork", 20, 20, Dir::S));
+    act(build("claw", 9, 9)); // onto the far lane, where the auger does not drop
+    act(build("bin", 9, 8));
+    act(recipe(part::BENCH, "press-ratchet"));
+    act(put(44, role::MAIN, "plate-blank", 3000));
+    act(put(part::STUDY, role::INPUT, "ratchet", 3));
+    act(ActionKind::SetResearch { force: ForceId(0), tech: protos().tech("broad-claws").unwrap(), queue: false });
+    act(ActionKind::SetFilter { entity: EntityId(part::CLAW), role: role::MAIN, slot: 1, item: protos().item("plate-blank").unwrap() });
+    act(ActionKind::SetFilter { entity: EntityId(part::BIN), role: role::MAIN, slot: 39, item: protos().item("ash").unwrap() });
+    act(ActionKind::SetBar { entity: EntityId(part::BIN), role: role::MAIN, bar: 20 });
+    w
+}
+
+/// Head, inventories by role, facts.
+struct Detail {
+    head: Vec<u8>,
+    invs: Vec<(u8, u8, u16, Vec<(u16, u32, u16)>)>,
+    facts: Vec<(u16, u8, i64)>,
+}
+impl Detail {
+    fn of(w: &W, id: u32) -> Detail {
+        Detail::read(w.entity(id).unwrap())
+    }
+    fn read(b: Vec<u8>) -> Detail {
+        let mut o = DETAIL_HEAD;
+        let invs = (0..b[39])
+            .map(|_| {
+                let (head, n) = (o, u16_at(&b, o + 4) as usize);
+                let slot = |i: usize| head + INVENTORY + i * SLOT;
+                o = slot(n);
+                let slots = (0..n).map(|i| (u16_at(&b, slot(i)), u32_at(&b, slot(i) + 4), u16_at(&b, slot(i) + 8))).collect();
+                (b[head], b[head + 1], u16_at(&b, head + 2), slots)
+            })
+            .collect();
+        let n = u16_at(&b, o) as usize;
+        assert_eq!(b.len(), o + 2 + n * FACT);
+        let facts = (0..n).map(|i| o + 2 + i * FACT).map(|o| (u16_at(&b, o), b[o + 2], u64_at(&b, o + 4) as i64)).collect();
+        Detail { head: b[..DETAIL_HEAD].to_vec(), invs, facts }
+    }
+    fn inv(&self, role: u8) -> &(u8, u8, u16, Vec<(u16, u32, u16)>) {
+        self.invs.iter().find(|i| i.0 == role).unwrap()
+    }
+    fn fact(&self, key: u16) -> i64 {
+        self.facts.iter().find(|f| f.0 == key).unwrap_or_else(|| panic!("no fact {key}")).2
+    }
+    fn class_state_status(&self) -> (u8, u8, u8) {
+        (self.head[22], self.head[23], self.head[56])
+    }
+}
+
+#[test]
+fn every_class_describes_itself() {
+    let w = line("classes");
+    // Long enough for ore to back up along the whole belt.
+    (0..18_000).for_each(|_| w.tick());
+    let ev = w.events();
+    assert!(!ev.iter().any(|e| matches!(e, Event::ActionRejected { .. })), "{ev:?}");
+    let item = |n: &str| protos().item(n).unwrap().0;
+    let at = |id| Detail::of(&w, id);
+
+    let d = at(part::AUGER);
+    assert_eq!((d.head[22], d.head[29]), (CLASS_DRILL, ENERGY_ELECTRIC));
+    assert_eq!((d.fact(FACT_ORE), d.fact(FACT_DROP_ENTITY)), (1, part::FIRST_BELT as i64 + 2));
+    let left = d.fact(FACT_ORE_LEFT);
+    assert!(left < 25_000 && left > 20_000, "{left}");
+
+    let d = at(part::CLAW);
+    assert_eq!(d.head[22], CLASS_INSERTER);
+    assert_eq!((d.fact(FACT_PICKUP_ENTITY), d.fact(FACT_DROP_ENTITY)), (part::FIRST_BELT as i64 + 12, part::BENCH as i64));
+    assert_eq!((d.fact(FACT_PICKUP_X), d.fact(FACT_PICKUP_Z)), (12 * 256 + 128, 10 * 256 + 128));
+    assert_eq!((d.fact(FACT_HAND_SIZE), d.fact(FACT_SWING_TICKS)), (1, 13));
+    let filters = d.inv(ROLE_MAIN);
+    assert_eq!((filters.1, filters.3.len(), filters.3[1].2), (INV_SETTINGS | INV_READ_ONLY | INV_FILTERS, 5, item("plate-blank")));
+    assert_eq!((d.inv(ROLE_HAND).1, d.inv(ROLE_HAND).3.len()), (INV_READ_ONLY, 1));
+
+    let d = at(part::BIN);
+    let main = d.inv(ROLE_MAIN);
+    assert_eq!((main.1, main.2, main.3[39].2, main.3[0].0), (INV_SETTINGS, 20, item("ash"), item("ratchet")));
+
+    // Four units of one pack each, and only three packs.
+    let d = at(part::STUDY);
+    assert_eq!(d.class_state_status(), (CLASS_LAB, LAB_WAIT_PACKS, STATUS_WAIT_INPUT));
+    assert_eq!((d.fact(FACT_RESEARCH), d.fact(FACT_RESEARCH_PROGRESS)), (0, 49152));
+
+    let d = at(part::MAST);
+    assert_eq!((d.head[22], d.facts.iter().filter(|f| f.0 == FACT_NETWORK).count()), (CLASS_POLE, 1));
+    assert!(d.facts.iter().filter(|f| f.0 == FACT_WIRE).count() >= 1);
+    assert_eq!(d.fact(FACT_NET_SATISFACTION), 65536);
+    assert!(d.fact(FACT_NET_DEMAND) > 0 && d.fact(FACT_NET_SUPPLY) >= d.fact(FACT_NET_DEMAND));
+    let c = at(part::CELL);
+    assert_eq!(c.head[22], CLASS_SOURCE);
+    assert_eq!((c.fact(FACT_CHARGE), c.fact(FACT_CHARGE_CAPACITY)), (d.fact(FACT_NET_STORED), d.fact(FACT_NET_CAPACITY)));
+    assert!(c.fact(FACT_CHARGE) > 0);
+
+    // Belts are full by now: four items per lane and tile, blanks right of ore.
+    let d = at(part::BEND - 2);
+    assert_eq!((d.head[22], d.fact(FACT_BELT_ITEMS)), (CLASS_BELT, d.inv(ROLE_LANE).3.iter().chain(&d.inv(ROLE_LANE + 1).3).map(|s| s.1 as i64).sum()));
+    assert_eq!(d.fact(FACT_BELT_ITEMS), 8);
+    let bend = at(part::BEND);
+    let lane = |d: &Detail, k: u8| d.inv(ROLE_LANE + k).3.iter().map(|s| s.0).collect::<Vec<_>>();
+    assert_eq!((u16_at(&bend.head, 20), at(part::LAST_BELT).fact(FACT_BELT_SPEED)), (SHAPE_BELT_RIGHT, 8));
+    assert_eq!((lane(&d, 0), lane(&d, 1)), (lane(&bend, 0), lane(&bend, 1)));
+    assert_ne!(lane(&d, 0), lane(&d, 1));
+    assert_eq!(at(part::FORK).invs.len(), 4);
+
+    let k = w.chunk(0, 0).unwrap();
+    let ore = CHUNK_TILES_BYTES + 4 + u32_at(&k, CHUNK_TILES_BYTES) as usize * ENTITY;
+    assert_eq!((u32_at(&k, ore), u16_at(&k, ore + 4), u16_at(&k, ore + 6)), (25, 6 * 32, 1));
+    assert_eq!(k.len(), ore + 4 + 25 * ORE);
+
+    // Cut the dynamo off: machines slow, then stop, and say so.
+    w.push(0, 1, 9999, ActionKind::Mine { entity: EntityId(part::DYNAMO) });
+    w.push(0, 1, 10_000, ActionKind::Mine { entity: EntityId(part::CELL) });
+    (0..3).for_each(|_| w.tick());
+    let d = at(part::AUGER);
+    assert_eq!((d.head[56], u16_at(&d.head, 36)), (STATUS_NO_POWER, 0));
+}
+
+struct Item {
+    x: i32,
+    z: i32,
+    item: u16,
+    v: (i32, i32),
+}
+fn items(f: &[u8]) -> Vec<Item> {
+    (0..u32_at(f, 8) as usize)
+        .map(|i| FRAME_HEADER + i * BELT_ITEM)
+        .map(|o| {
+            assert_eq!((u16_at(f, o + 8), f[o + 13]), (BELT_ITEM_Y as u16, 1));
+            let v = (f[o + 14] as i8 as i32, f[o + 15] as i8 as i32);
+            Item { x: u32_at(f, o) as i32, z: u32_at(f, o + 4) as i32, item: u16_at(f, o + 10), v }
+        })
+        .collect()
+}
+
+#[test]
+fn frames_carry_belts_arms_and_machines() {
+    let w = line("frames");
+    assert_eq!(w.view(0, 0, 0), OK);
+    let (mut last, mut followed, mut turned, mut loads) = (vec![], 0, 0, 0);
+    let (mut rot, mut phases) = (None::<u16>, [false; 4]);
+    for t in 0..1200 {
+        w.tick();
+        let f = w.frame().unwrap();
+        let (n, arms, anims) = (u32_at(&f, 8) as usize, u32_at(&f, 12) as usize, u32_at(&f, 16));
+        assert_eq!(f.len(), FRAME_HEADER + n * BELT_ITEM + arms * ARM + anims as usize * ANIM);
+        assert!(t < 1 || (arms, anims) == (3, 3), "{arms} arms and {anims} machines in tick {t}");
+        // Every item that moved is where one of its kind was, plus its velocity.
+        let now = items(&f);
+        for i in &now {
+            let from = (i.x - i.v.0, i.z - i.v.1);
+            let straight = i.v.0 == 0 || i.v.1 == 0;
+            if i.v != (0, 0) && straight {
+                // Within a unit where it left or entered the bend.
+                let near = |p: &Item| p.item == i.item && (p.x - from.0).abs() <= 8 && (p.z - from.1).abs() <= 8;
+                let exact = |p: &Item| p.item == i.item && (p.x, p.z) == from;
+                followed += last.iter().any(exact) as u32;
+                assert!(last.iter().any(near) || i.v.0.abs() + i.v.1.abs() < 8 || fresh(i), "tick {t}: from nowhere at {} {}", i.x, i.z);
+            }
+            turned += !straight as u32;
+        }
+        last = now;
+        if t >= 1 {
+            // In tile order, not by number.
+            let arm = |id| (0..arms).map(|i| FRAME_HEADER + n * BELT_ITEM + i * ARM).find(|&o| u32_at(&f, o) == id);
+            assert!(arm(part::FEED).is_some());
+            let o = arm(part::CLAW).unwrap();
+            let (r, held, state) = (u16_at(&f, o + 12), f[o + 19], f[o + 20]);
+            assert_eq!(held > 0, u16_at(&f, o + 16) != NO_ITEM);
+            phases[state as usize] = true;
+            if let Some(before) = rot {
+                let step = (r.wrapping_sub(before) as i16).unsigned_abs();
+                loads += (step > 0) as u32;
+                assert!(step <= 65535 / 24, "an arm jumped {step}");
+            }
+            rot = Some(r);
+        }
+    }
+    assert!(followed > 5000 && turned > 50, "{followed} followed, {turned} on the bend");
+    assert!(loads > 50 && phases[ARM_TO_DROP as usize] && phases[ARM_AT_PICKUP as usize], "{loads} {phases:?}");
+}
+
+/// Just put down by the auger or a claw, or changing sides in the splitter.
+fn fresh(i: &Item) -> bool {
+    [(2, 10), (9, 10), (20, 20), (21, 20)].contains(&(i.x.div_euclid(FX), i.z.div_euclid(FX)))
+}
+
+#[test]
+fn readers_do_not_disturb_a_powered_line() {
+    const TICKS: usize = 2000;
+    let alone = line("line-alone");
+    alone.view(0, 0, 1);
+    let mut frames = vec![0; TICKS + 1];
+    for t in 1..=TICKS {
+        alone.tick();
+        let f = alone.frame().unwrap();
+        frames[(u64_at(&f, 0) - 1) as usize] = hash(&f);
+        assert_eq!(u64_at(&f, 0), t as u64 + 1);
+    }
+    let busy = line("line-busy");
+    busy.view(0, 0, 1);
+    busy.tick(); // so that everything is built
+    let done = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let chunks = s.spawn(|| {
+            let (mut n, mut buf) = (0u32, vec![0; 1 << 16]);
+            while !done.load(Relaxed) {
+                assert!(busy.chunk_into(n as i32 % 3 - 1, 0, &mut buf) > 0);
+                n += 1;
+            }
+            n
+        });
+        let details = s.spawn(|| {
+            let (mut n, mut buf) = (0u32, vec![0; 1 << 12]);
+            while !done.load(Relaxed) {
+                let len = busy.entity_into(n % 45, &mut buf);
+                assert!(len >= 0, "{len}");
+                if len >= 0 {
+                    Detail::read(buf[..len as usize].to_vec());
+                }
+                n += 1;
+            }
+            n
+        });
+        let reader = s.spawn(|| {
+            let (mut seen, mut last) = (0, 0);
+            while !done.load(Relaxed) {
+                let f = busy.frame().unwrap();
+                let tick = u64_at(&f, 0);
+                if tick > 1 {
+                    assert_eq!(hash(&f), frames[tick as usize - 1], "frame of tick {tick}");
+                }
+                seen += (tick != last) as u32;
+                last = tick;
+            }
+            seen
+        });
+        (1..TICKS).for_each(|_| busy.tick());
+        done.store(true, Relaxed);
+        let n = [chunks.join().unwrap(), details.join().unwrap(), reader.join().unwrap()];
+        assert!(n.iter().all(|&n| n > 100), "{n:?}");
+    });
+    assert_eq!(busy.sum(), alone.sum());
+    assert_eq!(busy.events(), alone.events());
+}
+
+/// The snapshot `PoweredLineTest.java` opens.
+#[test]
+fn java_line_fixture_is_current() {
+    let w = fixture("line.tps", || {
+        let w = line("line-fixture");
+        (0..299).for_each(|_| w.tick());
+        w.events();
+        w
+    });
+    assert_eq!(unsafe { tp_now(w.0) }, 300);
+    assert_eq!(Detail::of(&w, part::AUGER).head[22], CLASS_DRILL);
+}
+
+#[test]
+fn any_surface_can_be_viewed_and_queried() {
+    let mut b = tp_sim::WorldBuilder::new(Arc::new(protos()), 1);
+    for (i, name) in ["home", "", "moon"].iter().enumerate() {
+        let s = b.surface(name, Pos::new(i as i32 * 256 * 10, -256), Day::default());
+        b.free_power(s);
+        for k in 0..=i as i32 {
+            let ActionKind::Build { proto, pos, dir, quality, force, .. } = build("bench-mid", k * 4, 0) else { unreachable!() };
+            b.entity(tp_sim::EntityInfo { pos, proto, surface: s, dir, quality, force }).unwrap();
+        }
+    }
+    let file = Temp::new("surfaces");
+    std::fs::write(&file.0, b.finish().save()).unwrap();
+    let w = open_with(tp_world_load, file.str()).unwrap();
+    let t = w.table(TABLE_SURFACES);
+    let mut rows = vec![];
+    let mut o = 4;
+    while o < t.len() {
+        let (len, n) = (u16_at(&t, o) as usize, u16_at(&t, o + 2) as usize);
+        let at = o + 4 + n;
+        rows.push((String::from_utf8(t[o + 4..at].to_vec()).unwrap(), u32_at(&t, at) as i32, u32_at(&t, at + 4) as i32));
+        o += 2 + len;
+    }
+    assert_eq!(rows, [("home".into(), 0, -1), ("surface-1".into(), 10, -1), ("moon".into(), 20, -1)]);
+    for s in 0..3u16 {
+        let k = w.query(|w, b, n| unsafe { tp_query_chunk(w, s, 0, 0, b, n) }).unwrap();
+        assert_eq!(u32_at(&k, CHUNK_TILES_BYTES), s as u32 + 1);
+        assert_eq!(unsafe { tp_view_set(w.0, 0, s, 0, 0, 1, 0) }, OK);
+        w.tick();
+        assert_eq!(u32_at(&w.frame().unwrap(), 16), s as u32 + 1);
+        let last = (0..=s as u32).sum::<u32>() + s as u32;
+        assert_eq!(u16_at(&w.entity(last).unwrap(), 2), s);
+    }
+    assert_eq!(unsafe { tp_view_set(w.0, 0, 3, 0, 0, 1, 0) }, E_ARG);
+    assert_eq!(w.query(|w, b, n| unsafe { tp_query_chunk(w, 3, 0, 0, b, n) }), Err(E_ARG));
+}
+
+/// Checks the importer's world as soon as it can build one.
+#[test]
+fn a_bundle_opens_through_the_importer() {
+    let bundle = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tp-import/tests/data/mini");
+    match open_with(tp_world_from_bundle, bundle.to_str().unwrap()) {
+        Err(e) => {
+            assert_eq!(e, E_FORMAT, "{}", last_error());
+            assert!(last_error().contains("not wired"), "{}", last_error());
+            eprintln!("skipped: {}", last_error());
+        }
+        Ok(w) => {
+            assert!(u32_at(&w.table(TABLE_SURFACES), 0) > 0);
+            (0..60).for_each(|_| w.tick());
+            let s = w.query(|w, b, n| unsafe { tp_stats(w, b, n) }).unwrap();
+            assert!(u32_at(&s, 8) > 0, "no entities");
+        }
+    }
 }
 
 // --- panics ------------------------------------------------------------------------------
@@ -685,7 +1319,7 @@ impl Core for Faulty {
         assert!(!self.tick, "the tick hook failed");
     }
     fn take_events(&mut self, out: &mut Vec<Event>) { self.inner.take_events(out) }
-    fn frame(&mut self, i: usize, p: &ViewParams, out: &mut Vec<u8>) { self.inner.frame(i, p, out) }
+    fn frame(&self, p: &ViewParams, out: &mut Vec<u8>) { self.inner.frame(p, out) }
     fn chunk(&self, s: u16, x: i32, z: i32, w: &mut Writer) {
         assert!(!self.query, "the query hook failed");
         self.inner.chunk(s, x, z, w)

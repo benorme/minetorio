@@ -32,9 +32,8 @@ state_enum! {
         16 => NoPassenger {},
         17 => RobotsIdle {},
         18 => Damage { amount: u32 },
-        /// SEAM circuits: never holds until the circuit stage keeps conditions
-        /// under this handle.
-        19 => Circuit { handle: u32 },
+        /// On the wires of the stop. Does not hold at one without wires.
+        19 => Circuit { when: tp_circuit::Condition },
     }
 }
 state_struct! {
@@ -107,6 +106,14 @@ impl Rails {
         })
     }
 
+    fn condition(&mut self, c: &tp_circuit::Condition) -> u32 {
+        let at = self.conditions.iter().position(|k| k == c);
+        at.unwrap_or_else(|| {
+            self.conditions.push(*c);
+            self.conditions.len() - 1
+        }) as u32
+    }
+
     fn record(&mut self, r: &TrainRecord, piece: &impl Fn(EntityId) -> Option<PieceId>) -> Option<tr::Record> {
         let target = match r.rail {
             e if e.is_none() => Target::Stop(self.name(&r.station)),
@@ -141,7 +148,7 @@ impl Rails {
             WaitCond::NoPassenger {} => Cond::NoPassenger,
             WaitCond::RobotsIdle {} => Cond::RobotsIdle,
             WaitCond::Damage { amount } => Cond::Damage(*amount),
-            WaitCond::Circuit { handle } => Cond::Circuit(*handle),
+            WaitCond::Circuit { when } => Cond::Circuit(self.condition(when)),
         })
     }
 
@@ -194,7 +201,7 @@ impl Rails {
             Cond::NoPassenger => WaitCond::NoPassenger {},
             Cond::RobotsIdle => WaitCond::RobotsIdle {},
             Cond::Damage(amount) => WaitCond::Damage { amount },
-            Cond::Circuit(handle) => WaitCond::Circuit { handle },
+            Cond::Circuit(h) => WaitCond::Circuit { when: self.conditions[h as usize] },
         };
         list.iter().map(|w| WaitFor { or: w.or, cond: one(&w.cond) }).collect()
     }

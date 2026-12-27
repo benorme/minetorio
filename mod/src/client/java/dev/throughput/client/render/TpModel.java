@@ -15,14 +15,46 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A parsed {@code tpmodel}: boxes in pixels from the footprint's north-west
- * bottom corner, authored facing north.
+ * bottom corner, authored facing north. An {@code oblique} one has faces that lie
+ * along no axis, so it cannot be cut on tile borders. A {@code buried}
+ * one is an underground's end.
  */
-public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt) {
-	/**
-	 * Texels cut from each side of a face. The terrain shader blends a little
-	 * across texel borders, and faces lie side by side in a machine's sheet.
-	 */
-	private static final float UV_INSET = 0.1f;
+public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean oblique, boolean buried) {
+	/** Draws nothing, for things that have no body. */
+	static TpModel nothing(int w, int h) {
+		return new TpModel(w, h, List.of(), null, 1, 0, false, false);
+	}
+
+	/** This model scaled about its centre on the ground and set on another footprint. */
+	TpModel fitted(int toW, int toH, float scale) {
+		if (toW == this.w && toH == this.h && scale == 1) {
+			return this;
+		}
+
+		List<Part> out = new ArrayList<>();
+
+		for (Part p : this.parts) {
+			Anim a = p.anim;
+			out.add(new Part(p.parent, a == null ? null : new Anim(a.slide, a.free, fit(a.pivot, toW, toH, scale), a.axis, a.driver,
+					a.slide ? a.scale * scale : a.scale, a.slide ? a.offset * scale : a.offset, a.rate, a.triangle), p.shapes, p.dynamic, p.spins,
+					p.quads.stream().map(q -> new Quad(fit(q.pos, toW, toH, scale), q.uv, q.face, q.texture, q.glow, q.color)).toList()));
+		}
+
+		return new TpModel(toW, toH, List.copyOf(out), this.hand == null ? null : new Hand(this.hand.part, fit(this.hand.pos, toW, toH, scale)),
+				this.restExt, this.variants, this.oblique, this.buried);
+	}
+
+	private float[] fit(float[] pos, int toW, int toH, float scale) {
+		float[] out = new float[pos.length];
+
+		for (int i = 0; i < pos.length; i += 3) {
+			out[i] = (pos[i] - this.w * 8) * scale + toW * 8;
+			out[i + 1] = pos[i + 1] * scale;
+			out[i + 2] = (pos[i + 2] - this.h * 8) * scale + toH * 8;
+		}
+
+		return out;
+	}
 
 	/** One rectangle; corners run top-left, bottom-left, bottom-right, top-right as seen from outside. */
 	public record Quad(float[] pos, float[] uv, Direction face, Identifier texture, boolean glow, int color) {
@@ -51,7 +83,11 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		/** Turns clockwise from the model's own north. */
 		ARM_ROT,
 		/** Hand distance in tiles. */
-		ARM_EXT;
+		ARM_EXT,
+		/** Heading in turns clockwise from the model's own north. */
+		AIM,
+		/** Tiles moved so far. */
+		TRAVEL;
 
 		static Driver of(String name) {
 			return switch (name) {
@@ -59,6 +95,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 			case "progress" -> PROGRESS;
 			case "arm_rot" -> ARM_ROT;
 			case "arm_ext" -> ARM_EXT;
+			case "aim" -> AIM;
+			case "travel" -> TRAVEL;
 			default -> throw new JsonParseException("Unknown driver " + name);
 			};
 		}
@@ -164,8 +202,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 					}
 
 					float[] uv = floats(f.getValue().getAsJsonArray());
-					quads.add(quad(from, to, face, (uv[0] + UV_INSET) / texSize[0], (uv[1] + UV_INSET) / texSize[1],
-							(uv[2] - UV_INSET) / texSize[0], (uv[3] - UV_INSET) / texSize[1], tex, glow, -1));
+					quads.add(quad(from, to, face, uv[0] / texSize[0], uv[1] / texSize[1], uv[2] / texSize[0], uv[3] / texSize[1], tex,
+							glow, -1));
 				}
 			}
 
@@ -186,7 +224,9 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 			}
 		}
 
-		return new TpModel((int) footprint[0], (int) footprint[1], List.copyOf(parts), hand, GsonHelper.getAsFloat(attach, "rest_ext", 1));
+		return new TpModel((int) footprint[0], (int) footprint[1], List.copyOf(parts), hand, GsonHelper.getAsFloat(attach, "rest_ext", 1),
+				GsonHelper.getAsInt(json, "variants", 0), false,
+				GsonHelper.getAsString(json, "shape_key", "none").equals("underground"));
 	}
 
 	private static Anim parseAnim(JsonObject a) {
@@ -242,7 +282,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 		if (!arm) {
 			box(body, color, 0, 0, 0, w * 16, belt ? 4 : height * 16, h * 16);
-			return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body))), null, 1);
+			return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body))), null, 1, 0, false, false);
 		}
 
 		box(body, color, 4, 0, 4, 12, 9, 12);
@@ -252,7 +292,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		Anim turn = new Anim(false, false, new float[] {8, 0, 8}, new float[] {0, -1, 0}, Driver.ARM_ROT, 360, 0, 1, false);
 		Anim reach = new Anim(true, false, new float[3], new float[] {0, 0, -1}, Driver.ARM_EXT, 16, -16, 1, false);
 		return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body)), new Part(-1, turn, null, true, false, List.of()),
-				new Part(1, reach, null, true, false, List.copyOf(boom))), new Hand(2, new float[] {8, 7, -8}), 1);
+				new Part(1, reach, null, true, false, List.copyOf(boom))), new Hand(2, new float[] {8, 7, -8}), 1, 0, false, false);
 	}
 
 	static int fallbackColor(String name) {

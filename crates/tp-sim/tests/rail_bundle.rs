@@ -273,7 +273,7 @@ fn the_exported_railways_come_to_life() {
             let car = |e: &&J| {
                 let name = match e.get("type").str() {
                     "locomotive" => "hauler",
-                    "fluid-wagon" => "vat",
+                    "fluid-wagon" => "bowser",
                     _ => "tub",
                 };
                 CarSetup { info: info(name, e), forward: *e.get("is_headed_to_trains_front") == J::Bool(true) }

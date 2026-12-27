@@ -8,7 +8,11 @@ use tp_base::*;
 
 /// The small test set plus track, signals, stops and rolling stock.
 pub fn rail_protos() -> Prototypes {
-    let mut p = protos();
+    with_rails(protos())
+}
+
+/// Any test set plus those.
+pub fn with_rails(mut p: Prototypes) -> Prototypes {
     let mut rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
     // An arm that needs no power.
     let mut crank = rows.iter().find(|r| r.0 == "claw").unwrap().1.clone();
@@ -17,7 +21,9 @@ pub fn rail_protos() -> Prototypes {
     }
     rows.push(("claw-crank".into(), crank));
     let mut add = |n: &str, w: u8, h: u8, solid: bool, data: EntityData| {
-        rows.push((n.into(), EntityProto { w, h, solid, mask: 1, mined: vec![], fluid_boxes: vec![], data }));
+        rows.push((n.into(), EntityProto {
+            w, h, kind: Default::default(), turns: true, solid, mask: 1, mined: vec![], fluid_boxes: vec![], data,
+        }));
     };
     for (n, w, h, kind) in [
         ("tieway", 2, 2, track::STRAIGHT),
@@ -64,7 +70,7 @@ pub fn rail_protos() -> Prototypes {
         ..car.clone()
     };
     add("tub", 2, 6, false, EntityData::Stock { s: car.clone() });
-    add("vat", 2, 6, false, EntityData::Stock { s: StockProto { kind: stock::FLUID, slots: 0, capacity: 900 * FLUID_ONE, ..car } });
+    add("bowser", 2, 6, false, EntityData::Stock { s: StockProto { kind: stock::FLUID, slots: 0, capacity: 900 * FLUID_ONE, ..car } });
     add("hauler", 2, 6, false, EntityData::Stock { s: hauler });
     p.entities = Table::new(rows).unwrap();
     p.index();

@@ -1,87 +1,679 @@
-//! From a bundle on disk to a world.
+//! From a bundle on disk to a running world.
 
-use crate::bundle::{Bundle, ImportError, OnBadLine};
+use crate::bundle::*;
 use crate::model::*;
+use crate::names::{Names, TypeId};
 use crate::sink::*;
+use std::collections::BTreeMap;
+use std::fmt;
 use std::path::Path;
 use tp_base::*;
-use tp_sim::World;
+use tp_belt::{Payload, SplitterConfig};
+use tp_sim::action::role;
+use tp_sim::build::{ArmSetup, CraftProgress, WorldBuilder};
+use tp_sim::entity::EntityInfo;
+use tp_sim::force::UNIT;
+use tp_sim::proto::{EntityData, BP, CERTAIN};
+use tp_sim::surface::{Day, DAY_ONE};
+use tp_sim::{proto, Class as Live, InvRole, World};
+
+/// A world built from a bundle.
+pub struct Imported {
+    pub world: World,
+    pub summary: ImportSummary,
+    /// Unit number to entity, sorted.
+    pub units: Vec<(u64, EntityId)>,
+    /// Bundle surface index to surface.
+    pub surfaces: Vec<(u32, SurfaceId)>,
+}
+impl Imported {
+    pub fn entity(&self, unit: u64) -> Option<EntityId> {
+        find(&self.units, unit)
+    }
+}
+fn find(units: &[(u64, EntityId)], unit: u64) -> Option<EntityId> {
+    units.binary_search_by_key(&unit, |u| u.0).ok().map(|i| units[i].1)
+}
+
+/// What became of everything in the bundle.
+#[derive(Clone, Default, Debug)]
+pub struct ImportSummary {
+    /// Entities by storage class of the world, and the inert ones by sort.
+    pub live: BTreeMap<String, u64>,
+    pub inert: BTreeMap<String, u64>,
+    /// Entities the builder would not take: `sort: reason`.
+    pub refused: BTreeMap<String, u64>,
+    /// State that is in the bundle but has no place in the world yet.
+    pub waiting: BTreeMap<String, u64>,
+    /// Items by where they went: belts, inventories, hands, and those that are
+    /// waiting, by holder.
+    pub items: BTreeMap<&'static str, u64>,
+    pub items_waiting: BTreeMap<String, u64>,
+    pub pole_wires: u64,
+    /// References the builder could not use.
+    pub ignored: u32,
+    /// Belt items that found no room.
+    pub spilled: u64,
+    /// Deliberate differences from the source.
+    pub notes: Vec<String>,
+}
+impl ImportSummary {
+    fn wait(&mut self, what: impl Into<String>) {
+        *self.waiting.entry(what.into()).or_default() += 1;
+    }
+    fn wait_items(&mut self, holder: impl Into<String>, n: u32) {
+        *self.items_waiting.entry(holder.into()).or_default() += n as u64;
+    }
+    fn items(&mut self, place: &'static str, n: u32) {
+        *self.items.entry(place).or_default() += n as u64;
+    }
+    pub fn live_total(&self) -> u64 {
+        self.live.values().sum()
+    }
+    pub fn inert_total(&self) -> u64 {
+        self.inert.values().sum()
+    }
+}
+impl fmt::Display for ImportSummary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fn part<K: fmt::Display>(f: &mut fmt::Formatter<'_>, title: &str, rows: &BTreeMap<K, u64>) -> fmt::Result {
+            writeln!(f, "{title}: {}", rows.values().sum::<u64>())?;
+            rows.iter().try_for_each(|(k, n)| writeln!(f, "  {n:>9}  {k}"))
+        }
+        part(f, "live entities", &self.live)?;
+        part(f, "inert entities", &self.inert)?;
+        part(f, "refused entities", &self.refused)?;
+        part(f, "items placed", &self.items)?;
+        part(f, "items waiting for their holder", &self.items_waiting)?;
+        part(f, "state waiting for its subsystem", &self.waiting)?;
+        writeln!(f, "pole wires: {}", self.pole_wires)?;
+        writeln!(f, "belt items spilled: {}", self.spilled)?;
+        writeln!(f, "references ignored: {}", self.ignored)?;
+        self.notes.iter().try_for_each(|n| writeln!(f, "note: {n}"))
+    }
+}
 
 /// Read a bundle and build its world.
-///
-/// The construction side is not connected yet: everything is read, mapped and
-/// discarded, and the result is always [`ImportError::NotWired`] or the first
-/// real error. The builder takes [`Discard`]'s place here.
 pub fn load_bundle(path: impl AsRef<Path>) -> Result<World, ImportError> {
-    let bundle = Bundle::open(path)?;
-    let mut sink = Discard::default();
-    let log = bundle.read(OnBadLine::Stop, &mut Mapper(&mut sink))?;
-    Err(ImportError::NotWired { records: log.records })
+    build(&Bundle::open(path)?).map(|i| i.world)
 }
 
-/// A sink that accepts everything and keeps nothing.
-#[derive(Default, Debug)]
-pub struct Discard {
-    pub placed: u64,
-    pub calls: u64,
-    /// When set, every call is written down: its name, then its arguments.
-    pub trace: Option<Vec<String>>,
-}
-
-macro_rules! discard {
-    ($($name:ident($($arg:ident: $t:ty),*);)*) => {$(
-        fn $name(&mut self, $($arg: $t),*) -> Take {
-            self.calls += 1;
-            if let Some(t) = &mut self.trace {
-                t.push([stringify!($name).to_string(), $(format!("{:?}", $arg)),*].join(" "));
+/// Build the world of an opened bundle. Drop entries of `bundle.surfaces` first
+/// to import only some of them.
+pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
+    let names = &bundle.names;
+    // The builder wants a surface's spawn point with the surface, and that is
+    // kept per force: take the first player's.
+    let mut home = ForceId(0);
+    bundle.read_global(Global::Players, &mut |_: &At<'_>, r: &Record<'_>| {
+        if let Record::Player(p) = r {
+            if p.index == 1 {
+                home = p.force;
             }
-            Ok(())
         }
-    )*};
+        Ok(())
+    })?;
+    let mut spawns = BTreeMap::new();
+    bundle.read_global(Global::Forces, &mut |_: &At<'_>, r: &Record<'_>| {
+        if let Record::Force(f) = r {
+            if f.name == home {
+                spawns.extend(f.surfaces.iter().map(|(i, s)| (*i, s.spawn)));
+            }
+        }
+        Ok(())
+    })?;
+    let mut b = Builder {
+        names,
+        b: WorldBuilder::new(names.protos.clone(), bundle.tick),
+        spawns,
+        units: Vec::new(),
+        surfaces: Vec::new(),
+        surface: SurfaceId::NONE,
+        cur: Current::default(),
+        wires: Vec::new(),
+        empty_lists: 0,
+        summary: ImportSummary::default(),
+    };
+    bundle.read(OnBadLine::Stop, &mut Mapper(&mut b))?;
+    Ok(b.finish())
 }
-impl Sink for Discard {
-    fn place(&mut self, _: &Placement) -> Take {
-        self.placed += 1;
+
+/// The entity whose state is arriving.
+#[derive(Clone, Copy)]
+struct Current {
+    id: Option<EntityId>,
+    kind: TypeId,
+    class: Live,
+    proto: EntityProtoId,
+    pos: Pos,
+    recipe: RecipeId,
+    recipe_quality: QualityId,
+    /// Sum over its modules.
+    modules: proto::Effects,
+    filters: u32,
+    /// An underground end without a partner.
+    open_end: bool,
+}
+impl Default for Current {
+    fn default() -> Self {
+        Current {
+            id: None,
+            kind: TypeId::NONE,
+            class: Live::Inert,
+            proto: EntityProtoId::NONE,
+            pos: Pos::default(),
+            recipe: RecipeId::NONE,
+            recipe_quality: QualityId::NONE,
+            modules: Default::default(),
+            filters: 0,
+            open_end: false,
+        }
+    }
+}
+
+/// [`Sink`] over the world crate's builder.
+struct Builder<'n> {
+    names: &'n Names,
+    b: WorldBuilder,
+    spawns: BTreeMap<u32, Pos>,
+    units: Vec<(u64, EntityId)>,
+    surfaces: Vec<(u32, SurfaceId)>,
+    surface: SurfaceId,
+    cur: Current,
+    /// Pole to pole, by unit number, each once.
+    wires: Vec<(u64, u64)>,
+    /// Arms told to filter by a list with nothing on it.
+    empty_lists: u64,
+    summary: ImportSummary,
+}
+
+/// A share in 1/2^32 to basis points.
+fn to_bp(share: u64) -> u32 {
+    (share as u128 * BP as u128 / CERTAIN as u128) as u32
+}
+fn part(share: u64) -> f64 {
+    share as f64 / CERTAIN as f64
+}
+fn effect_bp(v: f64) -> i32 {
+    f2i(v * BP as f64 + if v < 0.0 { -0.5 } else { 0.5 }) as i32
+}
+
+fn day(s: &Surface<'_>) -> Day {
+    let at = |v: f64| f2i(v * DAY_ONE as f64 + 0.5).clamp(0, DAY_ONE as i64) as u32;
+    let d = Day::default();
+    let (dusk, evening, morning, dawn) = match &s.daytime_parameters {
+        Some(p) => (at(p.dusk), at(p.evening), at(p.morning), at(p.dawn)),
+        None => (d.dusk, d.evening, d.morning, d.dawn),
+    };
+    let solar = s.properties.iter().find(|p| p.0 == "solar-power").map_or(100.0, |p| p.1);
+    let strength = solar / 100.0 * s.solar_power_multiplier.unwrap_or(1.0);
+    Day {
+        phase: if s.always_day { 0 } else { at(s.daytime) },
+        length: if s.always_day || s.freeze_daytime { 0 } else { s.ticks_per_day.unwrap_or(0) as u32 },
+        dusk,
+        evening,
+        morning,
+        dawn,
+        strength: f2i(strength * 65536.0 + 0.5).max(0) as u32,
+    }
+}
+
+impl Builder<'_> {
+    fn kind(&self) -> &str {
+        self.names.types.name(self.cur.kind.0)
+    }
+    /// State of the current entity that nothing takes yet.
+    fn wait(&mut self, what: &str) -> Take {
+        self.summary.wait(what);
         Ok(())
     }
-    discard! {
-        surface(s: &Surface<'_>);
-        ground(c: &TileChunk);
-        ore(p: EntityProtoId, o: &Ore);
-        inventory(u: u64, i: &Inventory<'_>);
-        stack(u: u64, i: &Inventory<'_>, r: &ItemRow<'_>);
-        fluid(u: u64, i: u32, f: FluidFill);
-        fluid_member(u: u64, i: u32, s: u64);
-        energy(u: u64, e: u64);
-        heat(u: u64, t: f64);
-        burning(u: u64, f: ItemId, q: QualityId, l: u64);
-        filters(u: u64, f: &[SlotFilter]);
-        wire(a: WireEnd, b: WireEnd);
-        control(u: u64, c: &ControlBehavior<'_>);
-        logistic_point(u: u64, p: &LogisticPoint<'_>);
-        belt(u: u64, b: &Belt<'_>);
-        belt_line(u: u64, n: u8, l: i32);
-        belt_item(u: u64, n: u8, a: i32, s: ItemStack);
-        inserter(u: u64, i: &Inserter<'_>);
-        crafter(u: u64, c: &CraftState);
-        drill(u: u64, d: &Drill, p: u64, b: u64);
-        lab_pack(u: u64, p: ItemId, q: QualityId, l: u64);
-        roboport(u: u64, c: &LogisticCell);
-        robot(u: u64, o: &[RobotOrder<'_>]);
-        rail(u: u64, r: &Rail);
-        rail_signal(u: u64, s: &RailSignal);
-        train_stop(u: u64, n: &str, s: &TrainStop);
-        rolling_stock(u: u64, s: &RollingStock);
-        combinator(u: u64, p: &CombinatorParams<'_>);
-        loose_item(p: Pos, s: ItemStack);
-        special(u: u64, e: &Entity<'_>);
-        fluid_pool(s: u64, f: FluidFill);
-        force(f: &Force<'_>);
-        train(t: &Train<'_>);
-        logistic_network(n: &LogisticNetwork<'_>);
-        circuit_network(n: &CircuitNetwork);
-        electric_network(n: &ElectricNetwork);
-        platform(p: &Platform<'_>);
-        player(p: &Player<'_>);
+
+    /// Which inventory of the world this one is, if it has it.
+    fn role(&self, name: &str) -> Option<InvRole> {
+        if !matches!(self.cur.class, Live::Chest | Live::Crafter | Live::Drill | Live::Lab) {
+            return None;
+        }
+        Some(match name {
+            "chest" => role::MAIN,
+            "crafter_input" | "lab_input" => role::INPUT,
+            "crafter_output" => role::OUTPUT,
+            "fuel" => role::FUEL,
+            "burnt_result" => role::BURNT,
+            n if n.ends_with("_modules") => role::MODULES,
+            _ => return None,
+        })
+    }
+
+    /// Slot of the world's inventory for a stack. Machines keep theirs in the
+    /// order of the recipe, labs in that of their packs.
+    fn slot(&self, r: InvRole, row: &ItemRow<'_>) -> Option<u16> {
+        let as_is = u16::try_from(row.lead - 1).ok();
+        let protos = &self.names.protos;
+        match (&protos.entities[self.cur.proto.idx()].data, r) {
+            (EntityData::Crafter { c }, role::INPUT | role::OUTPUT) if !c.auto_recipe => {
+                let recipe = protos.recipes.get(self.cur.recipe.idx())?;
+                let at = match r {
+                    role::INPUT => recipe.ingredients.iter().position(|i| i.item == row.item),
+                    _ => recipe.products.iter().position(|p| p.item == row.item),
+                };
+                at.filter(|_| row.quality == self.cur.recipe_quality).map(|i| i as u16)
+            }
+            (EntityData::Lab { inputs, .. }, role::INPUT) => {
+                inputs.iter().position(|i| *i == row.item).map(|i| i as u16)
+            }
+            _ => as_is,
+        }
+    }
+
+    fn finish(mut self) -> Imported {
+        self.units.sort_unstable();
+        for (a, b) in std::mem::take(&mut self.wires) {
+            if let (Some(a), Some(b)) = (find(&self.units, a), find(&self.units, b)) {
+                self.b.wire(a, b);
+                self.summary.pole_wires += 1;
+            } else {
+                self.summary.wait("pole wires to a missing pole");
+            }
+        }
+        if self.empty_lists > 0 {
+            self.summary.notes.push(format!(
+                "{} arms filter by an empty list and stand idle, as in the source",
+                self.empty_lists
+            ));
+        }
+        self.summary.notes.push(
+            "electric machines run without a network on every surface, because generators are not simulated yet".into(),
+        );
+        let Builder { b, mut summary, units, surfaces, .. } = self;
+        let (world, ignored) = b.finish_counted();
+        summary.ignored = ignored;
+        summary.spilled = world.undrained_spills() as u64;
+        Imported { world, summary, units, surfaces }
+    }
+}
+
+impl Sink for Builder<'_> {
+    fn surface(&mut self, s: &Surface<'_>) -> Take {
+        let spawn = self.spawns.get(&s.index).copied().unwrap_or_default();
+        self.surface = self.b.surface(&s.name, spawn, day(s));
+        // Has to be known before the first machine is placed.
+        self.b.free_power(self.surface);
+        self.surfaces.push((s.index, self.surface));
+        s.segmented_units.iter().for_each(|_| self.summary.wait("segmented creatures"));
+        s.territories.iter().for_each(|_| self.summary.wait("creature territories"));
+        Ok(())
+    }
+    fn ground(&mut self, c: &TileChunk) -> Take {
+        self.b.tiles(self.surface, c.cx, c.cy, &c.tiles);
+        if c.pollution > 0.0 {
+            self.summary.wait("polluted chunks");
+        }
+        if !c.hidden.is_empty() {
+            self.summary.wait("chunks with ground under paving");
+        }
+        Ok(())
+    }
+    fn ore(&mut self, p: EntityProtoId, o: &Ore) -> Take {
+        let kind = self.names.deposits[p.idx()];
+        let (x, y) = Pos::new(o.x, o.y).tile();
+        self.b.ore(self.surface, x, y, kind, u32::try_from(o.amount).unwrap_or(u32::MAX));
+        Ok(())
+    }
+
+    fn place(&mut self, p: &Placement) -> Take {
+        let protos = &self.names.protos;
+        let Some(e) = protos.entities.get(p.proto.idx()) else {
+            return Err("an entity without a prototype".into());
+        };
+        self.cur = Current { kind: e.kind, proto: p.proto, pos: p.pos, ..Default::default() };
+        let class = Live::of(&e.data);
+        let info = EntityInfo {
+            pos: p.pos,
+            proto: p.proto,
+            surface: self.surface,
+            dir: p.dir,
+            quality: p.quality,
+            force: p.force,
+        };
+        match self.b.entity(info) {
+            Ok(id) => {
+                self.cur.id = Some(id);
+                self.cur.class = class;
+                if p.unit != 0 {
+                    self.units.push((p.unit, id));
+                }
+                let kind = self.names.types.name(e.kind.0).to_string();
+                let (rows, name) =
+                    if class == Live::Inert { (&mut self.summary.inert, kind) } else { (&mut self.summary.live, format!("{class:?}")) };
+                *rows.entry(name).or_default() += 1;
+            }
+            Err(why) => {
+                let what = format!("{}: {why:?}", self.names.types.name(e.kind.0));
+                *self.summary.refused.entry(what).or_default() += 1;
+            }
+        }
+        if p.health.is_some() {
+            self.summary.wait("damage");
+        }
+        if p.to_be_deconstructed {
+            self.summary.wait("marks for removal");
+        }
+        if p.mirrored {
+            self.summary.wait("mirrored machines");
+        }
+        if p.orientation != p.dir.0 as u16 * 4096 {
+            self.summary.wait("odd-angle orientations");
+        }
+        Ok(())
+    }
+
+    fn inventory(&mut self, _: u64, inv: &Inventory<'_>) -> Take {
+        let (Some(id), Some(r)) = (self.cur.id, self.role(&inv.name)) else { return Ok(()) };
+        if let Some(bar) = inv.bar {
+            self.b.bar(id, r, (bar - 1).min(u16::MAX as u32) as u16);
+        }
+        for f in &inv.filters {
+            self.b.filter(id, r, (f.slot - 1) as u16, f.filter.item, f.filter.quality);
+        }
+        Ok(())
+    }
+    fn stack(&mut self, _: u64, inv: &Inventory<'_>, row: &ItemRow<'_>) -> Take {
+        let place = self.cur.id.zip(self.role(&inv.name));
+        let place = place.and_then(|(id, r)| Some((id, r, self.slot(r, row)?)));
+        let ok = place.is_some_and(|(id, r, slot)| self.b.slot(id, r, slot, row.stack()));
+        if !ok {
+            let holder = format!("{}: {}", self.kind(), &*inv.name);
+            self.summary.wait_items(holder, row.count);
+            return Ok(());
+        }
+        self.summary.items("inventories", row.count);
+        if place.is_some_and(|p| p.1 == role::MODULES) {
+            let p = &self.names.protos;
+            let power = p.qualities[row.quality.idx()].power;
+            self.cur.modules.add(&p.items[row.item.idx()].module.at_quality(power));
+        }
+        if row.extra.is_some() {
+            self.summary.wait("stack details (wear, partial magazines, contents)");
+        }
+        Ok(())
+    }
+    fn effects(&mut self, _: u64, total: &Effects, beacons: u32) -> Take {
+        let Some(id) = self.cur.id.filter(|_| beacons > 0) else { return Ok(()) };
+        let base = match &self.names.protos.entities[self.cur.proto.idx()].data {
+            EntityData::Crafter { c } => c.base,
+            EntityData::Drill { base, .. } | EntityData::Lab { base, .. } => *base,
+            _ => return Ok(()),
+        };
+        // What the beacons add is what neither the machine nor its modules
+        // explain.
+        let mut inside = self.cur.modules;
+        inside.add(&base);
+        self.b.beacon_effects(id, proto::Effects {
+            speed: effect_bp(total.speed) - inside.speed,
+            consumption: effect_bp(total.consumption) - inside.consumption,
+            productivity: effect_bp(total.productivity) - inside.productivity,
+            quality: effect_bp(total.quality) - inside.quality,
+            pollution: effect_bp(total.pollution) - inside.pollution,
+        });
+        Ok(())
+    }
+
+    fn fluid(&mut self, _: u64, _: u32, _: FluidFill) -> Take {
+        self.wait("fluid storages of machines")
+    }
+    fn fluid_member(&mut self, _: u64, _: u32, _: u64) -> Take {
+        self.wait("fluid storages in a pool")
+    }
+    fn fluid_pool(&mut self, _: u64, _: FluidFill) -> Take {
+        self.wait("fluid pools")
+    }
+    fn rail_segment(&mut self, _: &RailSegment) -> Take {
+        self.wait("rail segments")
+    }
+    fn rail_crossing(&mut self, _: &RailCrossing) -> Take {
+        self.wait("rail crossings")
+    }
+    fn energy(&mut self, _: u64, stored: u64) -> Take {
+        let accumulator = matches!(self.names.protos.entities[self.cur.proto.idx()].data, EntityData::Accumulator { .. });
+        if let Some(id) = self.cur.id.filter(|_| accumulator) {
+            self.b.charge(id, stored);
+        } else {
+            self.summary.wait("electric buffers of machines (the world has none)");
+        }
+        Ok(())
+    }
+    fn heat(&mut self, _: u64, _: f64) -> Take {
+        self.wait("heat buffers")
+    }
+    fn burning(&mut self, _: u64, _: ItemId, _: QualityId, left: u64) -> Take {
+        match self.cur.id.filter(|_| matches!(self.cur.class, Live::Crafter | Live::Drill)) {
+            Some(id) => self.b.burner(id, left),
+            None => self.summary.wait(format!("burning fuel: {}", self.kind())),
+        }
+        Ok(())
+    }
+    fn filters(&mut self, _: u64, filters: &[SlotFilter]) -> Take {
+        let Some(id) = self.cur.id.filter(|_| self.cur.class == Live::Inserter) else {
+            self.summary.wait(format!("filters: {}", self.kind()));
+            return Ok(());
+        };
+        for f in filters {
+            if let FilterTarget::Item(item) = f.what {
+                let quality = f.quality.filter(|_| matches!(f.comparator, None | Some(Comparator::Eq)));
+                if f.quality.is_some() && quality.is_none() {
+                    self.summary.wait("filters comparing quality");
+                }
+                self.b.filter(id, role::MAIN, (f.slot - 1) as u16, item, quality);
+                self.cur.filters += 1;
+            }
+        }
+        Ok(())
+    }
+    fn wire(&mut self, from: WireEnd, to: WireEnd) -> Take {
+        match (from.connector, to.connector, from.entity.unit(), to.entity.unit()) {
+            (Connector::PoleCopper, Connector::PoleCopper, Some(a), Some(b)) => {
+                if a < b {
+                    self.wires.push((a, b));
+                }
+                Ok(())
+            }
+            (Connector::PoleCopper | Connector::LeftCopper | Connector::RightCopper, ..) => {
+                self.wait("ends of power switch wires")
+            }
+            _ => self.wait("ends of circuit wires"),
+        }
+    }
+    fn control(&mut self, _: u64, _: &ControlBehavior<'_>) -> Take {
+        self.wait("circuit behaviours")
+    }
+    fn logistic_point(&mut self, _: u64, _: &LogisticPoint<'_>) -> Take {
+        self.wait("logistic points")
+    }
+
+    fn belt(&mut self, _: u64, p: &Belt<'_>) -> Take {
+        let Some(id) = self.cur.id else { return Ok(()) };
+        if let Some(end) = p.belt_to_ground_type.or(p.loader_type) {
+            self.b.exit(id, end == Flow::Output);
+        }
+        self.cur.open_end = p.belt_to_ground_type.is_some() && p.underground_belt_neighbour.is_none();
+        if p.linked_belt_neighbour.is_some() {
+            self.summary.wait("linked belt pairs");
+        }
+        let side = |s: Option<Side>| match s {
+            Some(Side::Left) => Some(0),
+            Some(Side::Right) => Some(1),
+            _ => None,
+        };
+        let filter = p.splitter_filter.as_ref().map(|f| {
+            let exact = f.quality.filter(|_| matches!(f.comparator, None | Some(Comparator::Eq)));
+            match exact {
+                Some(q) => (Payload::new(f.item, q, 0).0, Payload::ITEM_QUALITY_MASK),
+                None => (f.item.0 as u32, Payload::ITEM_MASK),
+            }
+        });
+        let cfg = SplitterConfig {
+            in_prio: side(p.splitter_input_priority),
+            out_prio: side(p.splitter_output_priority),
+            filter,
+        };
+        if cfg != SplitterConfig::NONE {
+            self.b.splitter(id, cfg);
+        }
+        Ok(())
+    }
+    fn belt_line(&mut self, _: u64, line: u8, len: i32) -> Take {
+        // The run of an end without a partner is not there.
+        if let Some(id) = self.cur.id.filter(|_| line <= 2 || !self.cur.open_end) {
+            self.b.line_len(id, line - 1, len.clamp(1, u16::MAX as i32) as u16);
+        }
+        Ok(())
+    }
+    fn belt_item(&mut self, _: u64, line: u8, at: i32, stack: ItemStack) -> Take {
+        match self.cur.id.filter(|_| line <= 2 || !self.cur.open_end) {
+            Some(id) => {
+                self.b.line_item(id, line - 1, at.clamp(0, u16::MAX as i32) as u16, stack);
+                self.summary.items("belts", stack.count);
+            }
+            None => self.summary.wait_items("belts that are not there", stack.count),
+        }
+        Ok(())
+    }
+
+    fn inserter(&mut self, _: u64, s: &Inserter<'_>) -> Take {
+        let Some(id) = self.cur.id else { return Ok(()) };
+        let base = self.cur.pos;
+        let local = |p: Option<Pos>| p.map(|p| Pos::new(p.x - base.x, p.y - base.y));
+        let held = s.held_stack.as_ref().map_or(ItemStack::EMPTY, |h| h.stack());
+        self.summary.items("hands", held.count);
+        let list = s.inserter_filter_mode;
+        if s.use_filters && self.cur.filters == 0 && list != Some(FilterMode::Blacklist) {
+            self.empty_lists += 1;
+        }
+        if s.inserter_spoil_priority.is_some_and(|p| p != SpoilPriority::None) {
+            self.summary.wait("arms that pick by freshness");
+        }
+        self.b.arm(id, ArmSetup {
+            aim: local(s.pickup_position).zip(local(s.drop_position)),
+            held,
+            hand: local(s.held_stack_position),
+            limit: s.inserter_stack_size_override.unwrap_or(0).min(255) as u8,
+            leave_listed: list == Some(FilterMode::Blacklist),
+            filtering: s.use_filters,
+            lanes: s.pickup_from_left_lane as u8 | (s.pickup_from_right_lane as u8) << 1,
+        });
+        Ok(())
+    }
+    fn crafter(&mut self, _: u64, s: &CraftState) -> Take {
+        let Some(id) = self.cur.id else { return Ok(()) };
+        (self.cur.recipe, self.cur.recipe_quality) = (s.recipe, s.recipe_quality);
+        if s.recipe.is_some() {
+            self.b.recipe(id, s.recipe, s.recipe_quality);
+        }
+        self.b.craft(id, CraftProgress {
+            done: s.crafting.then(|| part(s.progress)),
+            bonus: to_bp(s.bonus),
+            cycles: s.finished.min(u32::MAX as u64) as u32,
+        });
+        if s.rocket_parts > 0 {
+            self.summary.wait("silos with rocket parts");
+        }
+        Ok(())
+    }
+    fn drill(&mut self, _: u64, _: &Drill, progress: u64, bonus: u64) -> Take {
+        let Some(id) = self.cur.id else { return Ok(()) };
+        self.b.drill(id, part(progress), to_bp(bonus));
+        Ok(())
+    }
+    fn lab_pack(&mut self, _: u64, pack: ItemId, _: QualityId, left: u64) -> Take {
+        let Some(id) = self.cur.id else { return Ok(()) };
+        if let EntityData::Lab { inputs, .. } = &self.names.protos.entities[self.cur.proto.idx()].data {
+            if let Some(slot) = inputs.iter().position(|i| *i == pack) {
+                self.b.lab_pack(id, slot as u16, to_bp(left));
+            }
+        }
+        Ok(())
+    }
+
+    fn roboport(&mut self, _: u64, _: &LogisticCell) -> Take {
+        self.wait("robot ports")
+    }
+    fn robot(&mut self, _: u64, _: &[RobotOrder<'_>]) -> Take {
+        self.wait("robots in flight")
+    }
+    fn rail(&mut self, _: u64, _: &Rail) -> Take {
+        self.wait("rails")
+    }
+    fn rail_signal(&mut self, _: u64, _: &RailSignal) -> Take {
+        self.wait("rail signals")
+    }
+    fn train_stop(&mut self, _: u64, _: &str, _: &TrainStop) -> Take {
+        self.wait("train stops")
+    }
+    fn rolling_stock(&mut self, _: u64, _: &RollingStock) -> Take {
+        self.wait("rolling stock")
+    }
+    fn combinator(&mut self, _: u64, _: &CombinatorParams<'_>) -> Take {
+        self.wait("combinators")
+    }
+    fn loose_item(&mut self, _: Pos, stack: ItemStack) -> Take {
+        self.summary.wait_items("ground", stack.count);
+        Ok(())
+    }
+    fn special(&mut self, _: u64, _: &Entity<'_>) -> Take {
+        self.summary.wait(format!("state: {}", self.kind()));
+        Ok(())
+    }
+
+    fn force(&mut self, f: &Force<'_>) -> Take {
+        let names = self.names;
+        let protos = &names.protos;
+        let whole = |v: f64| f2i(v + 0.5).max(0) as u32;
+        let to = self.b.force(f.name);
+        to.name = names.forces.name(f.name.0 as u16).into();
+        to.bonuses = tp_sim::force::Bonuses {
+            hand: whole(f.inserter_stack_size_bonus),
+            bulk_hand: whole(f.bulk_inserter_capacity_bonus),
+            belt_stack: whole(f.belt_stack_size_bonus),
+            mining_productivity: effect_bp(f.mining_drill_productivity_bonus),
+            lab_speed: effect_bp(f.laboratory_speed_modifier),
+            lab_productivity: effect_bp(f.laboratory_productivity_bonus),
+            robot_speed: effect_bp(f.worker_robots_speed_modifier),
+            robot_cargo: whole(f.worker_robots_storage_bonus),
+            recipe_productivity: f.recipe_productivity.iter().map(|(r, v)| (*r, effect_bp(*v))).collect(),
+        };
+        for (t, state) in f.technologies.iter().filter(|t| t.0.is_some()) {
+            let p = &protos.techs[t.idx()];
+            // `level` is the next one to research, counted from the first
+            // level this technology stands for.
+            let done = if state.researched { p.max_level } else { state.level.saturating_sub(p.first_level) };
+            to.levels[t.idx()] = done;
+            let progress = if *t == f.current_research { f.research_progress } else { state.saved_progress };
+            let price = p.units.get((done as usize).min(p.units.len().saturating_sub(1))).copied().unwrap_or(1);
+            to.done[t.idx()] = f2i(progress * price as f64 * UNIT as f64).max(0) as u64;
+        }
+        to.current = f.current_research;
+        to.queue = f.research_queue.iter().copied().filter(|t| *t != f.current_research).collect();
+        Ok(())
+    }
+    fn train(&mut self, _: &Train<'_>) -> Take {
+        self.wait("trains")
+    }
+    fn logistic_network(&mut self, _: &LogisticNetwork<'_>) -> Take {
+        self.wait("robot networks")
+    }
+    fn circuit_network(&mut self, _: &CircuitNetwork) -> Take {
+        self.wait("circuit networks")
+    }
+    fn electric_network(&mut self, _: &ElectricNetwork) -> Take {
+        // Follows from the poles and their wires.
+        Ok(())
+    }
+    fn platform(&mut self, _: &Platform<'_>) -> Take {
+        self.wait("platforms")
+    }
+    fn player(&mut self, p: &Player<'_>) -> Take {
+        let n = p.inventories.iter().flat_map(|i| &i.slots).map(|s| s.count).sum();
+        self.summary.wait_items("players", n);
+        self.wait("players")
     }
 }

@@ -1,6 +1,8 @@
 //! Command-line tools around a bundle.
 #![forbid(unsafe_code)]
 
+mod world;
+
 use std::process::ExitCode;
 use std::time::Instant;
 use tp_import::bundle::{Bundle, ImportError, OnBadLine};
@@ -13,13 +15,43 @@ struct Command {
     name: &'static str,
     args: &'static str,
     about: &'static str,
-    run: fn(&[String]) -> Outcome,
+    run: fn(Args) -> Outcome,
 }
 
 const COMMANDS: &[Command] = &[
     Command { name: "census", args: "<bundle>", about: "recount the bundle and compare with its census.json", run: census },
     Command { name: "check", args: "<bundle>", about: "read everything and report what does not fit", run: check },
     Command { name: "protos", args: "<bundle>", about: "print the sizes of the prototype tables", run: protos },
+    Command {
+        name: "import",
+        args: "<bundle> <out.tps> [--surface NAME]",
+        about: "build a world, save it and say what became of everything",
+        run: world::import,
+    },
+    Command {
+        name: "check-world",
+        args: "<bundle> [--surface NAME]",
+        about: "build a world and test it: against the bundle, for replay, saving and lost items",
+        run: world::check_world,
+    },
+    Command {
+        name: "run",
+        args: "<world.tps> --ticks N [--out FILE]",
+        about: "run a world and save it",
+        run: world::run,
+    },
+    Command {
+        name: "checksum",
+        args: "<world.tps> [--ticks N]",
+        about: "print the state hash, after N ticks",
+        run: world::checksum,
+    },
+    Command {
+        name: "bench",
+        args: "<world.tps> --ticks N [--warm N]",
+        about: "time every stage of every tick, after warming up",
+        run: world::bench,
+    },
 ];
 
 fn main() -> ExitCode {
@@ -31,11 +63,11 @@ fn main() -> ExitCode {
         }
         eprintln!("usage: tp-cli <command> ...\n");
         for c in COMMANDS {
-            eprintln!("  {:<20} {}", format!("{} {}", c.name, c.args), c.about);
+            eprintln!("  {} {}\n      {}", c.name, c.args, c.about);
         }
         return ExitCode::from(2);
     };
-    match (command.run)(&args[1..]) {
+    match (command.run)(Args { rest: args[1..].to_vec() }) {
         Ok(code) => code,
         Err(message) => {
             eprintln!("tp-cli {}: {message}", command.name);
@@ -44,13 +76,33 @@ fn main() -> ExitCode {
     }
 }
 
+/// Arguments after the command's name.
+pub struct Args {
+    pub rest: Vec<String>,
+}
+impl Args {
+    /// Takes `name VALUE` out of the arguments.
+    fn option(&mut self, name: &str) -> Result<Option<String>, String> {
+        let Some(i) = self.rest.iter().position(|a| a == name) else { return Ok(None) };
+        if i + 1 >= self.rest.len() {
+            return Err(format!("{name} needs a value"));
+        }
+        self.rest.remove(i);
+        Ok(Some(self.rest.remove(i)))
+    }
+    fn number(&mut self, name: &str) -> Result<Option<u64>, String> {
+        let v = self.option(name)?;
+        v.map(|v| v.parse().map_err(|_| format!("{name} needs a number, not {v:?}"))).transpose()
+    }
+}
+
 fn text(e: ImportError) -> String {
     e.to_string()
 }
 
-/// Opens the bundle named by the only argument.
-fn open(args: &[String]) -> Result<Bundle, String> {
-    let [path] = args else { return Err("expected one argument, the bundle folder".into()) };
+/// Opens the bundle named by the only argument left.
+fn open(args: &Args) -> Result<Bundle, String> {
+    let [path] = &args.rest[..] else { return Err("expected one argument, the bundle folder".into()) };
     Bundle::open(path).map_err(text)
 }
 
@@ -58,17 +110,17 @@ fn verdict(good: bool) -> ExitCode {
     ExitCode::from(!good as u8)
 }
 
-fn census(args: &[String]) -> Outcome {
-    let c = census::compare(&open(args)?).map_err(text)?;
+fn census(args: Args) -> Outcome {
+    let c = census::compare(&open(&args)?).map_err(text)?;
     c.differences.iter().for_each(|d| println!("{d}"));
     let good = c.differences.is_empty();
     println!("{}: {} values, {} differences", if good { "match" } else { "mismatch" }, c.lines, c.differences.len());
     Ok(verdict(good))
 }
 
-fn check(args: &[String]) -> Outcome {
+fn check(args: Args) -> Outcome {
     let start = Instant::now();
-    let bundle = open(args)?;
+    let bundle = open(&args)?;
     let opened = start.elapsed();
     let report = report::check(&bundle, OnBadLine::Continue).map_err(text)?;
     print!("{report}");
@@ -78,8 +130,8 @@ fn check(args: &[String]) -> Outcome {
     Ok(verdict(report.is_clean()))
 }
 
-fn protos(args: &[String]) -> Outcome {
-    let n = open(args)?.names;
+fn protos(args: Args) -> Outcome {
+    let n = open(&args)?.names;
     let rows = [
         ("items", n.items.len()),
         ("fluids", n.fluids.len()),

@@ -898,6 +898,8 @@ fn play(seed: u64, ticks: u64, sum: &mut Totals) {
         }
         w.tick(&satisfaction);
         m.tick(&satisfaction);
+        // A hint to whoever waits for room at a port, not something robots do.
+        w.out.log.retain(|e| !matches!(e, Effect::Room { .. }));
         assert_eq!(w.out.log, m.log, "seed {seed} tick {t}");
         sum.effects += m.log.len();
         w.out.log.clear();

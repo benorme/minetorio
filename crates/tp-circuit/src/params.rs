@@ -31,6 +31,10 @@ impl Sel {
     pub const fn has(self, w: Wire) -> bool {
         self.0 >> w as u8 & 1 != 0
     }
+    /// The colours in both sets.
+    pub const fn and(self, o: Sel) -> Sel {
+        Sel(self.0 & o.0)
+    }
     /// What a reader of these colours sees, given both wires' values.
     #[inline]
     pub(crate) fn sum(self, red: i32, green: i32) -> i32 {
@@ -170,6 +174,12 @@ pub struct Condition {
 impl Condition {
     pub fn new(first: SignalId, cmp: Cmp, second: Operand) -> Self {
         Condition { first: Operand::signal(first), cmp, second }
+    }
+    /// The same test seeing only the wires in `nets`.
+    pub fn within(mut self, nets: Sel) -> Self {
+        self.first.nets = self.first.nets.and(nets);
+        self.second.nets = self.second.nets.and(nets);
+        self
     }
 }
 
