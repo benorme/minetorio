@@ -9,19 +9,21 @@ use std::fmt;
 /// Every key `protos` reads directly on a prototype. Nested values are kept
 /// whole. `tests/real.rs` proves the list complete against a full parse.
 const KEYS: &[&str] = &[
-    "allow_consumption", "allow_pollution", "allow_productivity", "allow_quality", "allow_speed", "allowed_effects",
-    "bulk", "burner", "burnt_result", "categories", "category", "chain_probability", "charge_approach_distance",
-    "charging_energy", "charging_offsets", "collision_box", "collision_mask", "construction_radius", "consumption",
-    "crafting_categories", "crafting_speed", "default_temperature", "distribution_effectivity",
+    "air_resistance", "allow_consumption", "allow_pollution", "allow_productivity", "allow_quality", "allow_speed",
+    "allowed_effects", "braking_force", "bulk", "burner", "burnt_result", "capacity", "categories", "category",
+    "chain_probability", "charge_approach_distance", "charging_energy", "charging_offsets", "collision_box",
+    "collision_mask", "connection_distance", "construction_radius", "consumption", "crafting_categories",
+    "crafting_speed", "default_temperature", "distribution_effectivity",
     "distribution_effectivity_bonus_per_quality_level", "durability", "dynamic_recipe_overload_factor", "effect",
     "effect_receiver", "effectivity", "effects", "enabled", "energy_consumption", "energy_per_move",
     "energy_per_movement", "energy_per_rotation", "energy_per_tick", "energy_required", "energy_source",
     "energy_usage", "extension_speed", "filter_count", "fixed_recipe", "fluid_box", "fluid_boxes",
-    "fluid_usage_per_tick", "fuel_categories", "fuel_category", "fuel_value", "heat_capacity", "hidden", "infinite",
-    "infinite_depletion_amount", "ingredients", "input_fluid_box", "inputs", "insert_position", "inventory_size",
-    "level", "logistic_mode", "logistics_connection_distance", "logistics_radius", "magazine_size",
-    "material_slots_count", "max_belt_stack_size", "max_distance", "max_energy", "max_level", "max_payload_size",
-    "max_payload_size_after_bonus", "max_power_output", "max_speed", "max_temperature", "max_to_charge",
+    "fluid_usage_per_tick", "friction_force", "fuel_acceleration_multiplier", "fuel_categories", "fuel_category",
+    "fuel_top_speed_multiplier", "fuel_value", "heat_capacity", "hidden", "infinite", "infinite_depletion_amount",
+    "ingredients", "input_fluid_box", "inputs", "insert_position", "inventory_size", "joint_distance", "level",
+    "logistic_mode", "logistics_connection_distance", "logistics_radius", "magazine_size", "material_slots_count",
+    "max_belt_stack_size", "max_distance", "max_energy", "max_level", "max_payload_size",
+    "max_payload_size_after_bonus", "max_power", "max_power_output", "max_speed", "max_temperature", "max_to_charge",
     "maximum_productivity", "maximum_recipe_overload_multiplier", "maximum_temperature", "maximum_wire_distance",
     "min_to_charge", "minable", "minimum", "minimum_recipe_overload_multiplier", "mining_speed", "module_slots",
     "neighbour_bonus", "next", "next_probability", "output_fluid_box", "pickup_position", "place_result",
@@ -29,8 +31,8 @@ const KEYS: &[&str] = &[
     "resource_drain_rate_percent", "resource_searching_radius", "result_inventory_size", "results",
     "robot_slots_count", "rotation_speed", "science_pack_drain_rate_percent", "source_inventory_size", "speed",
     "speed_multiplier_when_out_of_energy", "spoil_result", "spoil_ticks", "stack_size", "stack_size_bonus",
-    "supply_area_distance", "target_temperature", "tile_height", "tile_width", "trash_inventory_size", "type", "unit",
-    "vector_to_place_result", "weight",
+    "supply_area_distance", "target_temperature", "tile_height", "tile_width", "train_path_finding",
+    "trash_inventory_size", "type", "unit", "vector_to_place_result", "weight",
 ];
 
 /// Levels above the prototype's own keys: the root, then the category.

@@ -444,14 +444,14 @@ impl WorldBuilder {
 
 /// What an importer checks a built world with.
 impl World {
-    /// The entities under an arm's pickup and drop points, `NONE` for bare
-    /// ground.
+    /// The entities under an arm's pickup and drop points, berthed carriages
+    /// included; `NONE` for bare ground.
     pub fn arm_targets(&self, id: EntityId) -> Option<[EntityId; 2]> {
         let i = self.inserter_row(id)?;
-        let s = &self.surfaces[self.ents.info(id)?.surface.idx()];
+        let s = self.ents.info(id)?.surface;
         Some(self.inserter_points(i).map(|p| {
             let (x, y) = p.tile();
-            s.at(x, y)
+            self.store_at(s, x, y)
         }))
     }
     /// Items that lost their place on a belt, among the undrained events.

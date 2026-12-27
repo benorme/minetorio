@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use tp_base::*;
 use tp_sim::proto::*;
+use tp_sim::rail_geom::track;
 
 type Res<T> = Result<T, String>;
 
@@ -333,6 +334,50 @@ impl Ctx<'_> {
             "pump" | "offshore-pump" => {
                 let (usage, source, ..) = self.machine(v)?;
                 EntityData::Pump { rate: flow(num(v, "pumping_speed", 0.0) * FLUID_ONE as f64), usage, source }
+            }
+            // --- rail ---
+            "straight-rail" | "elevated-straight-rail" | "half-diagonal-rail" | "elevated-half-diagonal-rail"
+            | "curved-rail-a" | "elevated-curved-rail-a" | "curved-rail-b" | "elevated-curved-rail-b" | "rail-ramp"
+            | "legacy-straight-rail" | "legacy-curved-rail" => {
+                let ground = kind.strip_prefix("elevated-");
+                let shape = match ground.unwrap_or(kind) {
+                    "straight-rail" => track::STRAIGHT,
+                    "half-diagonal-rail" => track::HALF_DIAGONAL,
+                    "curved-rail-a" => track::CURVE_A,
+                    "curved-rail-b" => track::CURVE_B,
+                    "rail-ramp" => track::RAMP,
+                    _ => track::OTHER,
+                };
+                EntityData::Track { kind: shape, elevated: ground.is_some() }
+            }
+            "rail-signal" => EntityData::RailSignal { chain: false },
+            "rail-chain-signal" => EntityData::RailSignal { chain: true },
+            "train-stop" => EntityData::TrainStop {},
+            "locomotive" | "cargo-wagon" | "fluid-wagon" | "artillery-wagon" => {
+                let q16 = |key: &str| scaled(num(v, key, 0.0), 65536.0).clamp(0, u32::MAX as i64) as u32;
+                let length = |key: &str| units(num(v, key, 0.0)).max(0) as u32;
+                let engine = kind == "locomotive";
+                EntityData::Stock {
+                    s: StockProto {
+                        kind: match kind {
+                            "locomotive" => stock::ENGINE,
+                            "cargo-wagon" => stock::CARGO,
+                            "fluid-wagon" => stock::FLUID,
+                            _ => stock::ARTILLERY,
+                        },
+                        weight: scaled(num(v, "weight", 1.0), 1.0).clamp(1, u32::MAX as i64) as u32,
+                        max_speed: scaled(num(v, "max_speed", 0.0), (1u32 << 24) as f64).clamp(0, u32::MAX as i64) as u32,
+                        braking_q16: q16("braking_force"),
+                        friction_q16: q16("friction_force"),
+                        air_q16: q16("air_resistance"),
+                        joint_distance: length("joint_distance"),
+                        connection_distance: length("connection_distance"),
+                        usage: energy(v, "max_power")?,
+                        source: if engine { self.source(&v["energy_source"], 0)? } else { EnergySource::default() },
+                        slots: small(v, "inventory_size", 0),
+                        capacity: if kind == "fluid-wagon" { fluid_units(num(v, "capacity", 0.0)) } else { 0 },
+                    },
+                }
             }
             // --- robots ---
             "roboport" => {
@@ -866,6 +911,32 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
         overload_min: uint(u, "minimum_recipe_overload_multiplier", d.overload_min),
         overload_max: uint(u, "maximum_recipe_overload_multiplier", d.overload_max),
     };
+    // --- rail ---
+    let (way, d) = (&u["train_path_finding"], RailProto::default());
+    p.rail = RailProto {
+        pass_stop: uint(way, "train_stop_penalty", d.pass_stop),
+        circuit_signal: uint(way, "signal_reserved_by_circuit_network_penalty", d.circuit_signal),
+        // Nobody rides trains here.
+        train_manual: uint(way, "stopped_manually_controlled_train_without_passenger_penalty", d.train_manual),
+        train_at_stop: uint(way, "train_in_station_penalty", d.train_at_stop),
+        train_arriving_stop: uint(way, "train_arriving_to_station_penalty", d.train_arriving_stop),
+        train_arriving_signal: uint(way, "train_arriving_to_signal_penalty", d.train_arriving_signal),
+        train_at_signal: uint(way, "train_waiting_at_signal_penalty", d.train_at_signal),
+        train_at_signal_per_tick_q16: way["train_waiting_at_signal_tick_multiplier_penalty"]
+            .as_f64()
+            .map_or(d.train_at_signal_per_tick_q16, |v| scaled(v, 65536.0).clamp(0, u32::MAX as i64) as u32),
+        train_no_path: uint(way, "train_with_no_path_penalty", d.train_no_path),
+        train_no_schedule: uint(way, "train_auto_without_schedule_penalty", d.train_no_schedule),
+        fuels: vec![],
+    };
+    for (name, v) in &item_rows {
+        let times = |key: &str| scaled(num(v, key, 1.0), 65536.0).clamp(0, u32::MAX as i64) as u32;
+        let (pull, top) = (times("fuel_acceleration_multiplier"), times("fuel_top_speed_multiplier"));
+        if let Some(item) = p.item(name).filter(|_| (pull, top) != (65536, 65536)) {
+            p.rail.fuels.push((item, (pull, top)));
+        }
+    }
+    p.rail.fuels.sort_unstable();
     // A plain dump always has a quality; make sure of one for hand-made sets.
     if p.qualities.is_empty() {
         p.qualities = Table::new(vec![("plain".into(), QualityProto { power: BP, ..Default::default() })])?;
