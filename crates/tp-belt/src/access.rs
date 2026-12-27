@@ -66,8 +66,8 @@ const NOBODY: u16 = u16::MAX;
 const NEWCOMER: i32 = crate::MAX_SPEED as i32 + SPLITTER_ENTRY;
 
 /// How far before its drop point a machine may leave an item that has to line
-/// up. Measured: 59 is done, 63 is not.
-const DROP_BACK: i32 = 60;
+/// up. Measured: 61 is done, 63 is not.
+const DROP_BACK: i32 = 61;
 
 pub(crate) struct Around {
     /// Number of items at or ahead of the position.
@@ -389,7 +389,7 @@ impl BeltNet {
     /// lines up behind the item in front, at most `DROP_BACK` before `pos`.
     /// Whatever follows may be closer than `SPACING`; it waits.
     /// Measured on recorded ticks.
-    fn gap_near(&self, id: u32, pos: i32) -> Result<i32, u32> {
+    fn gap_near(&self, id: u32, pos: i32) -> Result<(u32, i32), u32> {
         let a = self.around(id, pos);
         let s = &self.segs[id as usize];
         let len = s.len as i32;
@@ -401,13 +401,25 @@ impl BeltNet {
             }
         };
         let p = (pos + s.speed as i32).min(len).min(ahead - SPACING);
-        if p < pos - DROP_BACK || p < 0 {
+        if p < pos - DROP_BACK {
             return Err(holder);
         }
         if a.behind.is_some_and(|b| b >= p) {
             return Err(id);
         }
-        Ok(p)
+        if p >= 0 {
+            return Ok((id, p));
+        }
+        // It ends up before the joint to the segment upstream.
+        let c = &self.cold[id as usize];
+        match self.segs.get(c.prev as usize) {
+            Some(u) if c.feed_n == 1 && u.speed == s.speed && u.flags & HELD == 0 => {
+                let q = u.len as i32 + p;
+                let clear = q >= 0 && (u.n == 0 || u.len as i32 - (u.g0 as i32) < q);
+                if clear { Ok((c.prev, q)) } else { Err(c.prev) }
+            }
+            _ => Err(id),
+        }
     }
 
     /// Leaves an item near `pos`, as an arm or drill does. False if there is no
@@ -416,9 +428,9 @@ impl BeltNet {
         if pos < 0 || pos > self.segs[seg.idx()].len as i32 {
             return false;
         }
-        let Ok(p) = self.gap_near(seg.0, pos) else { return false };
-        let a = self.around(seg.0, p);
-        self.put_at(seg.0, a, p, payload);
+        let Ok((id, p)) = self.gap_near(seg.0, pos) else { return false };
+        let a = self.around(id, p);
+        self.put_at(id, a, p, payload);
         true
     }
 

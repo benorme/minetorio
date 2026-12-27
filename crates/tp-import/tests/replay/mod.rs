@@ -266,7 +266,8 @@ impl<'t> Follow<'t> {
             match (text(v, "type"), text(v, "belt_to_ground_type")) {
                 ("underground-belt", "input") => {
                     if v["underground_belt_neighbour"].as_u64().is_some_and(|p| !first.contains_key(&p)) {
-                        open.extend([(*id, 2), (*id, 3)]);
+                        // Its buried run is not built without the other end.
+                        open.extend((0..4).map(|k| (*id, k)));
                     }
                 }
                 ("splitter", _) if out => open.extend((4..8).map(|k| (*id, k))),
@@ -318,6 +319,10 @@ impl<'t> Follow<'t> {
                     let Some(l) = net.line_of(id, k as u8) else { continue };
                     let got = lane(net, l);
                     let len = net.line_desc(l).len;
+                    if got != want && std::env::var("TP_LANES").is_ok_and(|v| v == unit.to_string()) {
+                        let show = |v: &Vec<(u16, u32)>| v.iter().map(|x| x.0).collect::<Vec<_>>();
+                        println!("lane {unit}/{k} t{t}: want {:?} got {:?}", show(&want), show(&got));
+                    }
                     for (lead, p) in got.iter().filter(|x| !want.contains(x)) {
                         let at = net.locate(l, (len - lead) as i32);
                         let hit = net.items(at.seg, at.pos, at.pos).find(|i| i.payload.0 == *p).map(|i| i.index);
