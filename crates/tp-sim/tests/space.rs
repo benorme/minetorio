@@ -888,3 +888,23 @@ fn one_number_says_what_a_rocket_carries() {
     // By weight, by slots, and just one.
     assert_eq!(["ratchet", "zzz-clod-ore", "zzz-stage", "zzz-kit"].map(load), [100, 4, 40, 1]);
 }
+
+/// A platform is one grid from the start; asking for one changes nothing.
+#[test]
+fn a_platform_has_one_grid() {
+    let make = |ask: bool| {
+        let mut s = Site::new(st::protos());
+        let (_, up) = s.platform("scow", vec![], History::default());
+        let e = s.put(up, "zzz-net", 0, -13, Dir::N);
+        s.put(up, "sunplate", -20, 5, Dir::N);
+        if ask {
+            s.b.shared_grid(up);
+        }
+        let mut w = s.b.finish();
+        (0..10).for_each(|_| w.tick());
+        assert_eq!(w.networks_of(e).len(), 1);
+        assert_eq!(w.clock_step(w.clock_of(e).unwrap()), CLOCK_ONE);
+        w.checksum()
+    };
+    assert_eq!(make(true), make(false));
+}
