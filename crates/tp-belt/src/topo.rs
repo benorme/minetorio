@@ -62,7 +62,7 @@ pub enum TopoError {
     InUse,
 }
 
-/// An item that lost its place in a `commit`: its line was removed or shrunk.
+/// An item that lost its place in a `commit`: its line was removed.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct Spill {
     pub owner: EntityId,
@@ -79,6 +79,10 @@ pub(crate) const L_FROM_SPLIT: u8 = 2;
 pub(crate) const L_BREAK: u8 = 4;
 /// Queued for rebuilding.
 pub(crate) const L_TOUCHED: u8 = 8;
+/// Stands still, see `set_hold`.
+pub(crate) const L_HOLD: u8 = 16;
+/// Has an entry in `Watches::of`.
+pub(crate) const L_WATCHED: u8 = 32;
 // Line.kind
 pub(crate) const T_NONE: u8 = 0;
 pub(crate) const T_LINE: u8 = 1;
@@ -120,8 +124,6 @@ struct Loose {
     line: u32,
     off: u16,
     payload: u32,
-    /// Put there by `seed_item` since the last commit.
-    seeded: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -178,8 +180,10 @@ impl BeltNet {
         Ok(LineId(id))
     }
 
-    /// Changes length and speed. Items keep their relative place on the line;
-    /// those that no longer fit are spilled by the next `commit`.
+    /// Changes length and speed. Items keep their relative place on the line,
+    /// so on a shorter one they stand closer together: in the export, items on
+    /// shortened lines are 64 times the ratio of the lengths apart. The
+    /// distance opens again once they move.
     pub fn set_line(&mut self, line: LineId, len: u16, speed: u8) -> Result<(), TopoError> {
         self.check(line)?;
         check_len_speed(len, speed)?;
@@ -249,6 +253,38 @@ impl BeltNet {
             self.touch(t.0);
         }
         Ok(())
+    }
+
+    /// Stops a line or lets it go. While held, its items stay where they are and
+    /// nothing comes in from upstream, so the lanes behind fill up and sleep.
+    /// It stays linked, and machines can still take from it and insert. Takes
+    /// effect at once, without a `commit`.
+    pub fn set_hold(&mut self, line: LineId, hold: bool) -> Result<(), TopoError> {
+        self.check(line)?;
+        let l = &mut self.lines[line.idx()];
+        if (l.flags & L_HOLD != 0) == hold {
+            return Ok(());
+        }
+        l.flags ^= L_HOLD;
+        let id = l.seg;
+        if id == NONE {
+            return Ok(()); // the commit that places it will see
+        }
+        let any = self.held_from(id) < FAR;
+        let s = &mut self.segs[id as usize];
+        s.flags = s.flags & !HELD | if any { HELD } else { 0 };
+        let slot = s.slot;
+        if slot != NONE {
+            self.wake_slot(slot);
+            self.wake_feeders(id);
+        }
+        self.recheck(id);
+        self.mark_dirty(id);
+        Ok(())
+    }
+
+    pub fn is_held(&self, line: LineId) -> bool {
+        self.check(line).is_ok() && self.lines[line.idx()].flags & L_HOLD != 0
     }
 
     fn unlink(&mut self, from: u32) {
@@ -409,6 +445,7 @@ impl BeltNet {
                 if core::mem::take(&mut l.occupied[side]) {
                     let payload = Payload(l.hand[side]);
                     self.spilled.push(Spill { owner: EntityId(s.owner), index: 0, payload });
+                    self.crossed_line(s.ins[side][lane], NONE, payload.0);
                 }
                 if i != NONE {
                     self.touch(i);
@@ -483,14 +520,14 @@ impl BeltNet {
         Ok(())
     }
 
-    fn check(&self, line: LineId) -> Result<(), TopoError> {
+    pub(crate) fn check(&self, line: LineId) -> Result<(), TopoError> {
         match self.lines.get(line.idx()) {
             Some(l) if l.flags & L_LIVE != 0 => Ok(()),
             _ => Err(TopoError::BadLine),
         }
     }
 
-    fn touch(&mut self, line: u32) {
+    pub(crate) fn touch(&mut self, line: u32) {
         self.topo_dirty = true;
         let l = &mut self.lines[line as usize];
         if l.flags & L_TOUCHED == 0 {
@@ -587,7 +624,9 @@ impl BeltNet {
         let t = &self.lines[self.lines[a as usize].tgt as usize];
         // A side-fed line starts its own segment, which keeps the search for a
         // gap at its entries short.
-        t.speed == self.lines[a as usize].speed && self.lines[a as usize].feed_next == NONE
+        let l = &self.lines[a as usize];
+        let alike = (l.flags | t.flags) & L_WATCHED == 0 || self.same_watches(a, l.tgt);
+        t.speed == l.speed && l.feed_next == NONE && alike
     }
 
     /// Applies all edits since the last call and returns the items that lost
@@ -644,20 +683,26 @@ impl BeltNet {
                 it.off = (it.off as u32 * len / old as u32).min(len) as u16;
             }
         }
+        let mut came = Vec::new();
         // Seeds were placed knowing the length, unless it changed after them.
         for s in self.seeds.drain(..) {
             let len = self.lines[s.line as usize].len as u32;
             let off = (s.pos as u32 * len / s.len as u32) as u16;
-            items.push(Loose { line: s.line, off, payload: s.payload, seeded: true });
+            came.push((s.line, s.payload));
+            items.push(Loose { line: s.line, off, payload: s.payload });
         }
         for &l in &loose {
             self.lines[l as usize].flags &= !L_BREAK;
         }
-        self.settle(&mut items, &resized);
+        for (l, p) in came {
+            self.crossed_line(NONE, l, p);
+        }
+        self.settle(&mut items);
         let mut fresh = Vec::new();
         self.chain(&loose, &mut fresh);
         self.refill(items);
         for l in core::mem::take(&mut self.dead_lines) {
+            self.drop_watched(l);
             self.free_lines.push(l);
         }
         // Finding a new pure cycle may ask for one more cut in a segment.
@@ -750,7 +795,7 @@ impl BeltNet {
     fn dissolve(&mut self, s: u32, loose: &mut Vec<u32>, items: &mut Vec<Loose>) {
         for it in self.items(SegId(s), 0, i32::MAX) {
             let (line, off) = self.line_at(Loc { seg: SegId(s), pos: it.pos });
-            items.push(Loose { line: line.0, off: off as u16, payload: it.payload.0, seeded: false });
+            items.push(Loose { line: line.0, off: off as u16, payload: it.payload.0 });
         }
         let mut l = self.cold[s as usize].last;
         while l != NONE {
@@ -847,7 +892,10 @@ impl BeltNet {
     /// Sets up an empty segment whose lines are already in place.
     pub(crate) fn init_seg(&mut self, id: u32, last: u32, len: u16) {
         let (mut l, mut first, mut min) = (last, last, last);
+        let mut flags = LIVE;
         while l != NONE {
+            let own = self.lines[l as usize].flags;
+            flags |= if own & L_HOLD != 0 { HELD } else { 0 } | if own & L_WATCHED != 0 { WATCHED } else { 0 };
             first = l;
             min = min.min(l);
             l = self.lines[l as usize].up;
@@ -858,30 +906,23 @@ impl BeltNet {
         (c.wait_head, c.log_head, c.feed_n) = (NONE, NONE, 0);
         self.segs[id as usize] = Seg {
             base, next: NONE, slot: NONE, g0: 0, back: len, len, n: 0, head: 0, fs: 1,
-            entry: 0, flags: LIVE, speed: self.lines[last as usize].speed, m0: 0, tv: 0,
+            entry: 0, flags, speed: self.lines[last as usize].speed, m0: 0, tv: 0,
         };
     }
 
-    /// Drops items of removed lines and, on lines that changed length, restores
-    /// the spacing of those that were there, spilling what no longer fits.
-    /// Elsewhere, and among seeds, items keep their places however close.
-    fn settle(&mut self, items: &mut Vec<Loose>, resized: &[(u32, u16)]) {
+    /// Spills the items of removed lines. All others keep their places however
+    /// close they stand.
+    fn settle(&mut self, items: &mut Vec<Loose>) {
         items.sort_by_key(|it| (it.line, u16::MAX - it.off));
-        let (mut line, mut ahead, mut spread, mut seeded) = (NONE, 0, false, false);
-        items.retain_mut(|it| {
+        items.retain(|it| {
             let l = &self.lines[it.line as usize];
-            if it.line != line {
-                (line, ahead) = (it.line, i32::MAX);
-                spread = resized.iter().any(|r| r.0 == line);
-            }
-            let p = (it.off as i32).min(if spread && !(seeded && it.seeded) { ahead - SPACING } else { ahead });
-            if l.flags & L_LIVE == 0 || p < 0 {
+            let live = l.flags & L_LIVE != 0;
+            if !live {
                 let (owner, index) = (EntityId(l.owner), l.index);
                 self.spilled.push(Spill { owner, index, payload: Payload(it.payload) });
-                return false;
+                self.crossed_line(it.line, NONE, it.payload);
             }
-            (it.off, ahead, seeded) = (p as u16, p, it.seeded);
-            true
+            live
         });
         // An item at the very start would change hands to the line before.
         for it in items.iter().filter(|it| it.off == 0) {
@@ -983,6 +1024,7 @@ impl BeltNet {
             if !ok {
                 let (owner, index) = (EntityId(l.owner), l.index);
                 self.spilled.push(Spill { owner, index, payload: Payload(c.payload) });
+                self.crossed_line(c.src_line, NONE, c.payload);
             }
             ok
         });

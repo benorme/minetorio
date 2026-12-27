@@ -16,6 +16,7 @@ mod net;
 mod snap;
 mod tiles;
 mod topo;
+mod watch;
 
 pub use access::{Hit, LaneItem, WaitKind};
 pub use net::{BeltNet, Stats};
@@ -36,6 +37,8 @@ dense_id!(/// A line: one lane of one piece. Slot index, reused after removal.
 dense_id!(/// A segment. Valid until the next `commit` that rebuilds it.
     SegId, u32);
 dense_id!(SplitterId, u32);
+dense_id!(/// A subscription, see [`BeltNet::watch`].
+    WatchId, u32);
 
 /// A place on a lane: segment and distance from its start.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

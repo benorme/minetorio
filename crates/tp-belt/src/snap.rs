@@ -7,11 +7,13 @@
 
 use crate::access::{Waiter, W_MOVED};
 use crate::net::*;
-use crate::topo::{Line, Splitter, L_FROM_SPLIT, L_LIVE, T_LINE, T_NONE, T_SPLIT};
-use crate::{BeltNet, MAX_SPEED};
+use crate::topo::{Line, Splitter, L_FROM_SPLIT, L_HOLD, L_LIVE, L_WATCHED, T_LINE, T_NONE, T_SPLIT};
+use crate::watch::Watch;
+use crate::{BeltNet, Payload, MAX_SPEED};
 use tp_base::{Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
 
-const VERSION: u16 = 1;
+/// 2 added subscriptions at the end; 1 still loads.
+const VERSION: u16 = 2;
 
 fn ids(w: &mut Writer, v: &[u32]) {
     w.u32(v.len() as u32);
@@ -116,10 +118,24 @@ impl Snapshot for BeltNet {
         ids(w, &self.free_waiters);
         ids(w, &self.dirty);
         ids(w, &self.carry);
+        w.u32(self.watches.list.len() as u32);
+        for x in &self.watches.list {
+            w.bool(x.live);
+            w.u32(x.token);
+            ids(w, &x.lines);
+        }
+        ids(w, &self.watches.free);
+        ids(w, &self.watches.next);
+        w.u32(self.watches.incoming.len() as u32);
+        for (t, p) in &self.watches.incoming {
+            w.u32(*t);
+            w.u32(p.0);
+        }
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        ensure(r.u16()? == VERSION, "belt version")?;
+        let version = r.u16()?;
+        ensure((1..=VERSION).contains(&version), "belt version")?;
         let mut net = BeltNet { now: r.u64()?, cap: r.u32()?, version: r.u32()?, ..Default::default() };
         let n_lines = r.u32()?;
         for i in 0..n_lines {
@@ -264,6 +280,26 @@ impl Snapshot for BeltNet {
                 net.segs[d as usize].flags |= DIRTY;
             }
         }
+        if version >= 2 {
+            for i in 0..r.u32()? {
+                let x = Watch { live: r.bool()?, token: r.u32()?, lines: read_ids(r)?, pending: false };
+                for &l in &x.lines {
+                    let known = net.lines.get(l as usize).is_some_and(|l| l.flags & L_LIVE != 0 && l.flags & L_WATCHED != 0);
+                    ensure(known, "watched line")?;
+                    net.watches.of.entry(l).or_default().push(i);
+                }
+                net.watches.list.push(x);
+            }
+            net.watches.free = read_ids(r)?;
+            net.watches.next = read_ids(r)?;
+            for &i in &net.watches.next {
+                ensure((i as usize) < net.watches.list.len(), "changed watch")?;
+                net.watches.list[i as usize].pending = true;
+            }
+            for _ in 0..r.u32()? {
+                net.watches.incoming.push((r.u32()?, Payload(r.u32()?)));
+            }
+        }
         net.restore(order);
         Ok(net)
     }
@@ -275,7 +311,7 @@ impl StateHash for BeltNet {
         for (i, l) in self.lines.iter().enumerate().filter(|(_, l)| l.flags & L_LIVE != 0) {
             h.u64((i as u64) << 32 | l.owner as u64);
             h.u64((l.seg as u64) << 32 | (l.off as u64) << 16 | l.len as u64);
-            h.u64((l.tgt as u64) << 32 | (l.entry as u64) << 16 | (l.speed as u64) << 8 | l.kind as u64);
+            h.u64((l.tgt as u64) << 32 | (l.entry as u64) << 16 | (l.speed as u64) << 8 | ((l.flags & L_HOLD) as u64) << 3 | l.kind as u64);
         }
         for (i, s) in self.segs.iter().enumerate().filter(|(_, s)| s.flags & LIVE != 0) {
             h.u64((i as u64) << 32 | s.n as u64);
@@ -306,5 +342,11 @@ impl StateHash for BeltNet {
             }
         }
         self.carry.iter().for_each(|t| h.u32(*t));
+        for (i, x) in self.watches.list.iter().enumerate().filter(|(_, x)| x.live) {
+            h.u64((i as u64) << 32 | x.token as u64);
+            h.u64((x.lines.len() as u64) << 1 | x.pending as u64);
+            x.lines.iter().for_each(|l| h.u32(*l));
+        }
+        self.watches.incoming.iter().for_each(|(t, p)| h.u64((*t as u64) << 32 | p.0 as u64));
     }
 }

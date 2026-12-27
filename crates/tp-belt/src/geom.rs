@@ -19,6 +19,8 @@ pub const UNDERGROUND_OUT_LEN: u16 = 128;
 /// Hidden part, per tile of distance between the two ends. 7,669 pairs, at
 /// distances 1 to 11.
 pub const UNDERGROUND_LEN_PER_TILE: u16 = 256;
+/// Hidden part of an entrance without an exit. 42 pieces.
+pub const UNDERGROUND_STUB_LEN: u16 = 256;
 /// Splitter input half: reaches past the middle. 2,823 pieces.
 pub const SPLITTER_IN_LEN: u16 = 179;
 /// Splitter output half. 2,823 pieces.

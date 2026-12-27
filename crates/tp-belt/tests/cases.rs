@@ -376,21 +376,72 @@ fn tiles_pair_undergrounds_with_the_nearest_end() {
     assert_eq!(target(&net, &b, 1, 2), Some((4, 0, 0)));
     assert_eq!(net.line_desc(b.lines(EntityId(1)).unwrap()[2]).len, 2 * 256);
     assert_eq!(count(&net), 1);
-    // Without any exit the hidden part goes, and hands its item back.
+    // Without any exit the hidden part becomes a stub on its own, and the item
+    // stays in it.
     b.remove(&mut net, EntityId(4));
     b.remove(&mut net, EntityId(2));
-    let spill = net.commit();
-    assert_eq!(spill, vec![Spill { owner: EntityId(1), index: 2, payload: payload(7) }]);
+    assert!(net.commit().is_empty());
     assert_eq!(target(&net, &b, 1, 0), None);
+    assert!(b.lines(EntityId(1)).unwrap()[2].is_none());
+    let stub = b.stub(EntityId(1)).unwrap();
+    assert_eq!((net.line_desc(stub[0]).len, net.line_target(stub[0])), (geom::UNDERGROUND_STUB_LEN, None));
+    assert_eq!(count(&net), 1);
     // An entrance in between cuts the outer pair off.
     b.add(&mut net, piece(2, 5, 0, Dir::E, out));
     b.add(&mut net, piece(5, 2, 0, Dir::E, into));
     net.commit();
     assert_eq!(target(&net, &b, 1, 0), None);
     assert_eq!(target(&net, &b, 5, 2), Some((2, 0, 0)));
+    assert!(b.stub(EntityId(1)).is_some() && b.stub(EntityId(5)).is_none());
     b.remove(&mut net, EntityId(5));
     net.commit();
     assert_eq!(target(&net, &b, 1, 2), Some((2, 0, 0)));
+    assert!(b.stub(EntityId(1)).is_none());
+    // The item is on its way again, and mining the entrance gives it back.
+    assert_eq!(count(&net), 1);
+    b.remove(&mut net, EntityId(1));
+    assert_eq!(net.commit(), vec![Spill { owner: EntityId(1), index: 2, payload: payload(7) }]);
+}
+
+/// Items on a line that gets shorter are pressed together, none is lost, and
+/// they spread out again when they can move.
+#[test]
+fn shrinking_squeezes() {
+    let (into, out) = (PieceKind::UndergroundIn { tier: 1, reach: 9 }, PieceKind::UndergroundOut { tier: 1, reach: 9 });
+    let (mut net, mut b) = (BeltNet::new(), TileBuilder::new());
+    b.add(&mut net, piece(1, 0, 0, Dir::E, into));
+    b.add(&mut net, piece(2, 6, 0, Dir::E, out));
+    net.commit();
+    let l = b.lines(EntityId(1)).unwrap()[2];
+    for k in 0..24 {
+        assert!(put(&mut net, l, 1536 - 64 * k, k as u32));
+    }
+    b.remove(&mut net, EntityId(2));
+    assert!(net.commit().is_empty());
+    let stub = b.stub(EntityId(1)).unwrap()[0];
+    let p = along(&net, &[stub]);
+    assert_eq!(p.len(), 24);
+    // Six tiles into one: 64 / 6 apart.
+    assert!(p.windows(2).all(|w| (10..=11).contains(&(w[0] - w[1]))), "{p:?}");
+    (0..50).for_each(|_| drop(net.tick().to_vec()));
+    assert_eq!(along(&net, &[stub]), p, "nowhere to go");
+    b.add(&mut net, piece(3, 6, 0, Dir::E, out));
+    b.add(&mut net, piece(4, 7, 0, Dir::E, PieceKind::Belt));
+    net.commit();
+    assert_eq!(count(&net), 24);
+    for _ in 0..600 {
+        net.tick();
+    }
+    let lines: Vec<LineId> = [(1, 2), (3, 0), (4, 0)].map(|(e, i)| b.lines(EntityId(e)).unwrap()[i]).to_vec();
+    let mut q = vec![];
+    let mut base = 0;
+    for l in lines {
+        q.extend(along(&net, &[l]).iter().map(|p| base + p));
+        base += net.line_desc(l).len as i32;
+    }
+    q.sort_by_key(|p| -p);
+    assert_eq!(q.len(), 24);
+    assert!(q.windows(2).all(|w| w[0] - w[1] >= SPACING), "{q:?}");
 }
 
 #[test]
@@ -490,6 +541,7 @@ fn tiles_incremental_equals_from_scratch() {
         for p in &placed {
             for (n2, b2) in &sims {
                 assert_eq!(b.shape(p.entity), b2.shape(p.entity));
+                assert_eq!(b.stub(p.entity).is_some(), b2.stub(p.entity).is_some());
                 for i in 0..8 {
                     let (l, l2) = (b.lines(p.entity).unwrap()[i], b2.lines(p.entity).unwrap()[i]);
                     assert_eq!(l.is_some(), l2.is_some());
@@ -562,4 +614,66 @@ fn seeds_survive_a_resize_in_the_same_commit() {
     net.seed_item(l, 32, payload(2)).unwrap();
     net.commit();
     assert_eq!(places(&net, l), vec![64, 32]);
+}
+
+/// A stopped belt in the middle of a merged run: nothing is rebuilt, what is on
+/// it stays put, the queue behind it sleeps, and all moves on when it is let go.
+#[test]
+fn hold_and_release() {
+    let mut net = BeltNet::new();
+    let v = chain(&mut net, 6, 256, 8, false);
+    let mut x = 0;
+    for _ in 0..80 {
+        x += put(&mut net, v[0], 1, x) as u32;
+        net.tick();
+    }
+    let version = net.version();
+    let on = |net: &BeltNet, l: LineId| along(net, &[l]);
+    let there = on(&net, v[2]);
+    assert!(!there.is_empty());
+    net.set_hold(v[2], true).unwrap();
+    for _ in 0..400 {
+        x += put(&mut net, v[0], 1, x) as u32;
+        net.tick();
+    }
+    assert_eq!(on(&net, v[2]), there);
+    assert_eq!(net.stats().awake, 0);
+    assert_eq!(on(&net, v[1])[0], 256.min(256 + there.last().unwrap() - SPACING));
+    // Machines still reach it.
+    let at = net.locate(v[2], there[0]);
+    let hit = net.peek(at.seg, at.pos, at.pos).unwrap();
+    net.take(at.seg, hit.index);
+    net.set_hold(v[2], false).unwrap();
+    net.tick();
+    assert!(net.stats().awake > 0 && net.version() == version);
+    for _ in 0..400 {
+        net.tick();
+    }
+    assert!(along(&net, &v).windows(2).all(|w| w[0] - w[1] == SPACING));
+    assert_eq!(count(&net), x - 1);
+}
+
+/// A run goes on past belts joining from the side, and ends at splitters, side
+/// entries and changes of speed, whatever the segments.
+#[test]
+fn runs_follow_the_lane() {
+    for cap in [1, 8192] {
+        let mut net = BeltNet::with_segment_cap(cap);
+        let main = chain(&mut net, 5, 256, 8, false);
+        let side = chain(&mut net, 2, 256, 8, false);
+        let fast = chain(&mut net, 2, 256, 16, false);
+        let ring = chain(&mut net, 3, 256, 8, true);
+        net.link(side[1], Some((main[2], 68))).unwrap();
+        net.link(main[4], Some((fast[0], 0))).unwrap();
+        net.commit();
+        let run = |l: LineId| {
+            let mut v = vec![];
+            net.run_of(l, &mut v);
+            v
+        };
+        assert!(main.iter().all(|l| run(*l) == main));
+        assert!(side.iter().all(|l| run(*l) == side));
+        assert!(fast.iter().all(|l| run(*l) == fast));
+        assert!(ring.iter().all(|l| run(*l) == ring));
+    }
 }
