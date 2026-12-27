@@ -273,6 +273,9 @@ def imported(code, log, out):
     if code != "0" or None in n:
         return verdict(out, "FAIL", "exit code %s: %s" % (code, last_words(text)))
     detail = "%d live, %d inert, %d refused; %d belt items spilled, %d references ignored" % tuple(n)
+    joints = number(text, "open fluid joints")
+    if joints is not None:
+        detail += ", %d open fluid joints" % joints
     verdict(out, "WARN" if any(n[2:]) else "PASS", detail)
 
 
@@ -282,7 +285,7 @@ def check_world(code, log, out):
     bad = re.findall(r"^FAIL  (.+)", text, re.M)
     if code != "0" and not bad or not good + bad:
         return verdict(out, "FAIL", "exit code %s: %s" % (code, last_words(text)))
-    table = text.partition(" subject\n")[2]
+    table = text.partition(" subject\n")[2].partition("\n\n")[0]
     rows = re.findall(r"^ *(\d+) +(\d+)  (\S.*)$", table, re.M)
     off = [(int(d), s) for _, d, s in rows if int(d)]
     detail = "%d of %d checks hold" % (len(good), len(good + bad))

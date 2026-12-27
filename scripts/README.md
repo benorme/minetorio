@@ -33,3 +33,4 @@ Notes:
   main checkout's export while the save steps are skipped.
 - Builds go to `CARGO_TARGET_DIR`, or `target/verify`. The imported world is a
   temporary file; nothing under `local/` is written.
+- On a shared machine: `CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3 nice scripts/verify.sh`.
