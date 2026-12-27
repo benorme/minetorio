@@ -20,17 +20,41 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 3;
+	public static final int ABI_VERSION = 4;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
 	public static final int E_POISONED = -6;
 
-	public static final int FRAME_HEADER = 24;
+	public static final int FRAME_HEADER = 48;
+	public static final int SECTION = 88;
+	public static final int KINDS = 6;
+	public static final int KIND_ITEMS = 0;
+	public static final int KIND_ARMS = 1;
+	public static final int KIND_ANIMS = 2;
+	public static final int KIND_ROBOTS = 3;
+	public static final int KIND_CARRIAGES = 4;
+	public static final int KIND_SIGNALS = 5;
+	public static final int SECTION_MOVES = 63;
+	public static final int SECTION_HAS_ITEMS = 256;
 	public static final int BELT_ITEM = 16;
 	public static final int BELT_ITEM_Y = 5;
 	public static final int ARM = 24;
 	public static final int ANIM = 8;
+	public static final int ROBOT = 32;
+	public static final int ROBOT_LOGISTIC = 0;
+	public static final int ROBOT_CONSTRUCTION = 1;
+	public static final int ROBOT_FLYING = 2;
+	public static final int ROBOT_TO_CHARGE = 3;
+	public static final int ROBOT_WAITING = 4;
+	public static final int ROBOT_TO_PAD = 5;
+	public static final int ROBOT_CHARGING = 6;
+	public static final int ROBOT_TO_DOCK = 7;
+	public static final int ROBOT_HOVERING = 8;
+	public static final int ROBOT_STUCK = 9;
+	public static final int ROBOT_WORKING = 10;
+	public static final int CARRIAGE = 24;
+	public static final int SIGNAL = 8;
 	public static final int NO_ITEM = 0xFFFF;
 	public static final int MAX_NEAR = 16;
 
@@ -40,7 +64,17 @@ public final class Layout {
 	public static final int SHAPE_BELT_RIGHT = 2;
 	public static final int SHAPE_ENTRY = 3;
 	public static final int SHAPE_EXIT = 4;
+	public static final int SHAPE_NORTH = 1;
+	public static final int SHAPE_EAST = 2;
+	public static final int SHAPE_SOUTH = 4;
+	public static final int SHAPE_WEST = 8;
+	public static final int SHAPE_STOPPED = 0x8000;
 	public static final int ORE = 8;
+	public static final int WIRE = 28;
+	public static final int WIRE_COPPER = 0;
+	public static final int WIRE_RED = 1;
+	public static final int WIRE_GREEN = 2;
+	public static final int RAIL = 24;
 
 	public static final int DETAIL_HEAD = 60;
 	public static final int INVENTORY = 6;
@@ -59,6 +93,13 @@ public final class Layout {
 	public static final int CLASS_LAB = 7;
 	public static final int CLASS_POLE = 8;
 	public static final int CLASS_SOURCE = 9;
+	public static final int CLASS_DEVICE = 10;
+	public static final int CLASS_PIPE = 11;
+	public static final int CLASS_PUMP = 12;
+	public static final int CLASS_BOILER = 13;
+	public static final int CLASS_GENERATOR = 14;
+	public static final int CLASS_REACTOR = 15;
+	public static final int CLASS_ROBOPORT = 16;
 
 	public static final int STATUS_NONE = 0;
 	public static final int STATUS_WORKING = 1;
@@ -78,6 +119,11 @@ public final class Layout {
 	public static final int DRILL_MINING = 1;
 	public static final int DRILL_OUTPUT_FULL = 2;
 	public static final int DRILL_NO_FUEL = 3;
+	public static final int DRILL_NO_FLUID = 4;
+	public static final int BOILER_NO_INPUT = 0;
+	public static final int BOILER_WORKING = 1;
+	public static final int BOILER_OUTPUT_FULL = 2;
+	public static final int BOILER_NO_HEAT = 3;
 	public static final int LAB_NO_RESEARCH = 0;
 	public static final int LAB_WAIT_PACKS = 1;
 	public static final int LAB_WORKING = 2;
@@ -146,6 +192,11 @@ public final class Layout {
 	public static final byte EV_ITEM_SPILLED = 7;
 	public static final byte EV_RESEARCH_FINISHED = 8;
 	public static final byte EV_ORE_GONE = 9;
+	public static final byte EV_SPEAKER = 40;
+	public static final byte EV_GHOST_PLACED = 60;
+	public static final byte EV_GHOST_REMOVED = 61;
+	public static final byte EV_DECONSTRUCT_MARKED = 62;
+	public static final byte EV_ROBOT_LOST = 63;
 
 	public static final int REJECT_NO_ENTITY = 1;
 	public static final int REJECT_NO_SURFACE = 2;
@@ -153,6 +204,7 @@ public final class Layout {
 	public static final int REJECT_BLOCKED = 4;
 	public static final int REJECT_UNSUPPORTED = 5;
 	public static final int REJECT_BAD_RECIPE = 6;
+	public static final int REJECT_FLUID_MIX = 50;
 	public static final int REJECT_LATE = 240;
 	public static final int REJECT_DUPLICATE = 241;
 
@@ -174,6 +226,19 @@ public final class Layout {
 	public static final byte AC_SET_RESEARCH = 14;
 	public static final byte AC_SET_DAY = 15;
 	public static final byte AC_SET_ORE = 16;
+	public static final byte AC_WIRE_SIGNAL = 40;
+	public static final byte AC_WIRE_COPPER = 41;
+	public static final byte AC_SET_CONTROL = 42;
+	public static final byte AC_SET_COMBINATOR = 43;
+	public static final byte AC_SET_DEVICE = 44;
+	public static final byte AC_SET_FILTERING = 45;
+	public static final byte AC_SET_PUMP_FILTER = 50;
+	public static final byte AC_SET_REQUESTS = 60;
+	public static final byte AC_SET_REQUEST_RULES = 61;
+	public static final byte AC_SET_STORAGE_FILTER = 62;
+	public static final byte AC_PLACE_GHOST = 63;
+	public static final byte AC_CANCEL_GHOST = 64;
+	public static final byte AC_MARK_DECONSTRUCT = 65;
 
 	public static final int ROLE_MAIN = 0;
 	public static final int ROLE_INPUT = 1;
@@ -181,6 +246,8 @@ public final class Layout {
 	public static final int ROLE_FUEL = 3;
 	public static final int ROLE_MODULES = 4;
 	public static final int ROLE_BURNT = 5;
+	public static final int ROLE_TRASH = 60;
+	public static final int ROLE_ROBOTS = 61;
 	public static final int ROLE_HAND = 16;
 	public static final int ROLE_LANE = 17;
 	public static final int ANY_SLOT = 0xFFFF;
@@ -195,6 +262,7 @@ public final class Layout {
 	public static final int TABLE_RESOURCES = 7;
 	public static final int TABLE_TECHS = 8;
 	public static final int RECIPE_PART = 21;
+	public static final int TABLE_FORCES = 9;
 
 	public static final int GROUND_SOIL = 0;
 	public static final int GROUND_TURF = 1;

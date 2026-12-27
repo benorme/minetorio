@@ -10,7 +10,9 @@ mod encode;
 mod frames;
 mod guard;
 pub mod layout;
+mod live;
 mod real;
+mod sections;
 mod synth;
 #[cfg(test)]
 mod tests;
@@ -109,10 +111,10 @@ impl Handle {
         core.take_events(&mut *self.lock(&self.events)?);
         let filling = Instant::now();
         let mut bytes = 0;
-        for v in &self.views {
+        for (i, v) in self.views.iter().enumerate() {
             let Some(p) = *self.lock(&v.params)? else { continue };
             // SAFETY: the world write lock makes this the only producer.
-            bytes += unsafe { v.frames.publish(|buf| core.frame(&p, buf)) };
+            bytes += unsafe { v.frames.publish(|back, buf| core.frame(i, &p, back, buf)) };
         }
         self.surfaces.store(core.surfaces(), Relaxed);
         self.now.store(core.now(), Relaxed);
@@ -344,7 +346,7 @@ pub unsafe extern "C" fn tp_events_drain(w: *mut c_void, buf: *mut u8, cap: u32)
 
 #[no_mangle]
 pub unsafe extern "C" fn tp_view_set(
-    w: *mut c_void, view: u32, surface: u16, cx: i32, cz: i32, near: u16, _far: u16,
+    w: *mut c_void, view: u32, surface: u16, cx: i32, cz: i32, near: u16, items: u16,
 ) -> i32 {
     code(on_world(w, |h| {
         let Some(v) = h.views.get(view as usize) else { return fail(E_ARG, "no such view") };
@@ -352,7 +354,7 @@ pub unsafe extern "C" fn tp_view_set(
         if surface as usize >= h.surfaces.load(Relaxed) {
             return fail(E_ARG, "no such surface");
         }
-        *h.lock(&v.params)? = Some(ViewParams { surface, cx, cz, near: near.min(MAX_NEAR) });
+        *h.lock(&v.params)? = Some(ViewParams { surface, cx, cz, near: near.min(MAX_NEAR), items: items.min(near).min(MAX_NEAR) });
         Ok(OK)
     }))
 }

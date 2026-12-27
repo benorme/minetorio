@@ -600,9 +600,9 @@ impl BeltNet {
         self.segs.iter().enumerate().filter(|(_, s)| s.flags & LIVE != 0).map(|(i, _)| SegId(i as u32))
     }
 
-    /// Segments that are awake. After a tick, and until the next edit is
-    /// committed, a segment whose items are not exactly where they were at the
-    /// end of the tick before is awake; one that just came to rest was then.
+    /// Segments that are awake. After a tick, a segment whose items are not
+    /// exactly where they were at the end of the tick before is awake, except
+    /// near an edit; one that just came to rest was awake then.
     pub fn awake_segments(&self) -> impl Iterator<Item = SegId> + '_ {
         let slots = self.awake.iter().enumerate().flat_map(|(w, &bits)| {
             let mut left = bits;

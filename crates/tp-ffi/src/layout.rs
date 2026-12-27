@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -23,8 +23,44 @@ pub const E_FORMAT: i32 = -5;
 pub const E_POISONED: i32 = -6;
 
 // ---- render frame ----
-// header: tick u64, n_items u32, n_arms u32, n_anims u32, reserved u32
-pub const FRAME_HEADER: usize = 24;
+// header, FRAME_HEADER bytes:
+//    0 tick u64
+//    8 records of each kind over all sections, u32[KINDS]
+//   32 n_sections u32 (always (2 * near + 1) squared)
+//   36 n_changed u32 (sections whose version is this tick's)
+//   40 surface u16, 42 near u16, 44 item_radius u16, 46 kinds u16 (KINDS)
+// then the directory: n_sections SECTION records, one for every chunk in view,
+// north to south and west to east within a row, chunks with nothing included:
+//    0 chunk_x i32, 4 chunk_z i32
+//    8 version u32 (the newest of those below)
+//   12 flags u32 (SECTION_*)
+//   16 per kind: version u32, at u32, n u32
+// `at` is a byte offset from the start of the frame. The records behind it are
+// packed; between sections there may be gaps of any content, and offsets may
+// differ from frame to frame for the same section.
+//
+// A version is the low half of the tick in which records of that kind in that
+// chunk last changed, or in which the chunk came into view. Equal surface,
+// chunk and version mean equal records. An entity is in the section of the
+// chunk that holds its footprint's north-west tile; what flies or rolls is in
+// that of its position.
+pub const FRAME_HEADER: usize = 48;
+pub const SECTION: usize = 88;
+/// Record kinds, in this order everywhere.
+pub const KINDS: usize = 6;
+pub const KIND_ITEMS: usize = 0;
+pub const KIND_ARMS: usize = 1;
+pub const KIND_ANIMS: usize = 2;
+pub const KIND_ROBOTS: usize = 3;
+/// Reserved: always empty until rail is wired in.
+pub const KIND_CARRIAGES: usize = 4;
+/// Reserved: always empty until rail is wired in.
+pub const KIND_SIGNALS: usize = 5;
+/// Bit `1 << kind`: some record of that kind moves, swings or works, so the next
+/// tick will change it.
+pub const SECTION_MOVES: u32 = 63;
+/// It is within the item radius. Without this flag it never lists items.
+pub const SECTION_HAS_ITEMS: u32 = 256;
 // x i32, z i32 (1/256 tile), y i16 (1/16 block above ground top), item u16,
 // quality u8, count u8, vx i8, vz i8 (movement in the last tick, 1/256 tile).
 // The core knows no heights: y is always BELT_ITEM_Y, a nominal belt deck. A
@@ -39,14 +75,37 @@ pub const ARM: usize = 24;
 // entity u32, state u8 (0 idle, 1 working), progress u8 (phase, 256/cycle),
 // status u8 (STATUS_*), power u8 (speed of its power clock, 255 = full)
 pub const ANIM: usize = 8;
+// robot u32, x i32, z i32, to_x i32, to_z i32 (end of its leg, for the heading;
+// equal to x, z while it hovers), vx i16, vz i16 (movement in the last tick,
+// 1/256 tile; 0 in the first tick it is seen), robot_item u16 (what it is),
+// cargo u16 (NO_ITEM = none), cargo_quality u8, cargo_count u8 (255 = or more),
+// kind u8 (ROBOT_*), state u8 (ROBOT_*)
+pub const ROBOT: usize = 32;
+pub const ROBOT_LOGISTIC: u8 = 0;
+pub const ROBOT_CONSTRUCTION: u8 = 1;
+pub const ROBOT_FLYING: u8 = 2;
+pub const ROBOT_TO_CHARGE: u8 = 3;
+pub const ROBOT_WAITING: u8 = 4;
+pub const ROBOT_TO_PAD: u8 = 5;
+pub const ROBOT_CHARGING: u8 = 6;
+pub const ROBOT_TO_DOCK: u8 = 7;
+pub const ROBOT_HOVERING: u8 = 8;
+pub const ROBOT_STUCK: u8 = 9;
+pub const ROBOT_WORKING: u8 = 10;
+// Reserved. entity u32, train u32, x i32, z i32, orientation u16 (65536/turn,
+// 0 = north, clockwise), speed i16 (along it, 1/256 tile per tick), proto u16,
+// layer u8 (0 ground, 1 elevated), quality u8
+pub const CARRIAGE: usize = 24;
+// Reserved. entity u32, state u8, pad u8[3]
+pub const SIGNAL: usize = 8;
 pub const NO_ITEM: u16 = u16::MAX;
 pub const MAX_VIEWS: usize = 4;
-/// A larger near radius, in chunks, is cut to this.
+/// Larger radii, in chunks, are cut to this.
 pub const MAX_NEAR: u16 = 16;
 
 // ---- chunk query ----
-// 1024 tile ids u16, row-major (z * 32 + x); count u32; ENTITY records; then
-// the ore: count u32; ORE records in tile order.
+// 1024 tile ids u16, row-major (z * 32 + x); then four lists, each a count u32
+// and its records: ENTITY, ORE (in tile order), WIRE, RAIL.
 pub const TILE_NONE: u16 = u16::MAX;
 pub const CHUNK_TILES_BYTES: usize = 32 * 32 * 2;
 // entity u32, proto u16, x i32, z i32 (centre of the footprint as snapped to
@@ -59,8 +118,29 @@ pub const SHAPE_BELT_RIGHT: u16 = 2;
 /// An underground's way down or up; a loader filling or emptying its store.
 pub const SHAPE_ENTRY: u16 = 3;
 pub const SHAPE_EXIT: u16 = 4;
+/// Pipes, heat pipes, and plain one-tile entities beside others of their own
+/// prototype (walls): one bit per joined side instead of the values above.
+pub const SHAPE_NORTH: u16 = 1;
+pub const SHAPE_EAST: u16 = 2;
+pub const SHAPE_SOUTH: u16 = 4;
+pub const SHAPE_WEST: u16 = 8;
+/// Added to a belt's shape while a circuit condition holds it still. Nothing
+/// announces a change of it: read the chunk again to see one.
+pub const SHAPE_STOPPED: u16 = 0x8000;
 // tile u16 (index as above), resource u16, amount u32
 pub const ORE: usize = 8;
+// a u32, b u32 (entities, a < b), ax i32, az i32, bx i32, bz i32 (centres of
+// their footprints, 1/256 tile), a_side u8, b_side u8 (which connector),
+// colour u8 (WIRE_*), own u8. A wire between two chunks is listed by both;
+// `own` is 1 in exactly one of them, that of a's north-west tile.
+pub const WIRE: usize = 28;
+pub const WIRE_COPPER: u8 = 0;
+pub const WIRE_RED: u8 = 1;
+pub const WIRE_GREEN: u8 = 2;
+// Reserved, the count is always 0. entity u32, ax i32, az i32, bx i32, bz i32
+// (the piece's two ends, 1/256 tile), a_dir u8, b_dir u8 (0..15, pointing out),
+// layer u8 (as for CARRIAGE), kind u8
+pub const RAIL: usize = 24;
 
 // ---- tp_query_entity ----
 // Three parts: head, inventories, facts. A generic screen can show any class
@@ -391,6 +471,9 @@ pub const TABLE_TECHS: u32 = 8;
 // kind u8 (0 item, 1 fluid), id u16, min u64, max u64 (fluids in 1/65536 unit),
 // chance u16 (65535 = certain)
 pub const RECIPE_PART: usize = 21;
+/// Row index is the force id. n_players u16, then that many player ids u16; no
+/// players are listed until the world says which force each is on.
+pub const TABLE_FORCES: u32 = 9;
 
 pub const GROUND_SOIL: u8 = 0;
 pub const GROUND_TURF: u8 = 1;
@@ -421,7 +504,8 @@ pub const RF_HIDDEN: u8 = 2;
 
 // ---- stats ----
 // tick u64, entities u32, belt_items u32, last_tick_ns u64, avg_tick_ns u64
-// (whole tp_tick call), frame_bytes u32, pending_events u32, avg_frame_ns u64
+// (whole tp_tick call), frame_bytes u32 (written for the last frame, not its
+// length), pending_events u32, avg_frame_ns u64
 // (frame fill part), then totals since the world was opened: ticks u64,
 // timers_fired u64, woken u64, deferred u64, popped u64, n_stages u32, and per
 // stage ns u64 in tick order: actions, power, deadlines, belts, wake, fluids,

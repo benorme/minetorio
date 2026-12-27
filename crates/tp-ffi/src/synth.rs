@@ -5,6 +5,7 @@
 use crate::backend::{Core, ViewParams};
 use crate::encode::*;
 use crate::layout::*;
+use crate::sections::{stamp, Grid};
 use std::collections::BTreeMap;
 use tp_base::*;
 use tp_sim::action::PushError;
@@ -167,6 +168,7 @@ pub struct World {
     panic_at: Option<u64>,
     actions: BTreeMap<(Tick, PlayerId, u32), ActionKind>,
     events: Vec<Event>,
+    views: [Grid<()>; MAX_VIEWS],
     /// Chunk range is `-extent..extent` on both axes.
     extent: i32,
 }
@@ -199,6 +201,7 @@ impl World {
             panic_at: None,
             actions: BTreeMap::new(),
             events: Vec::new(),
+            views: Default::default(),
             extent: 2,
         };
         w.add_loop(-14, -4, 28, 8);
@@ -414,46 +417,54 @@ impl Core for World {
         out.append(&mut self.events);
     }
 
-    fn frame(&self, p: &ViewParams, out: &mut Vec<u8>) {
-        let inside = |at: Pos| p.surface == 0 && p.sees(at);
-        begin_frame(out);
-        let mut counts = [0u32; 3];
+    fn frame(&mut self, view: usize, p: &ViewParams, back: usize, out: &mut Vec<u8>) -> usize {
+        // Small enough to be read whole every tick.
+        let now = stamp(self.tick);
+        self.views[view].point(p, now);
+        let mut parts: Vec<[Vec<u8>; KINDS]> = vec![Default::default(); p.side() * p.side()];
+        let mut moving = vec![[false; KINDS]; parts.len()];
+        let place = |at: Pos| if p.surface == 0 { p.index(at.chunk()) } else { None };
         for l in &self.loops {
             for lane in 0..2 {
                 for (i, &d) in l.items[lane].iter().enumerate() {
-                    let p = l.at(lane, d);
-                    if !inside(p) { continue; }
+                    let at = l.at(lane, d);
+                    let Some(k) = place(at).filter(|_| p.shows_items(at.chunk())) else { continue };
                     let q = l.at(lane, d + SPEED);
-                    let v = ((q.x - p.x) as i8, (q.y - p.y) as i8);
-                    put_belt_item(out, p, BELT_ITEM_Y, (i / 6 % ITEMS.len()) as u16, 0, 1, v);
-                    counts[0] += 1;
+                    let v = ((q.x - at.x) as i8, (q.y - at.y) as i8);
+                    put_belt_item(&mut parts[k][KIND_ITEMS], at, BELT_ITEM_Y, (i / 6 % ITEMS.len()) as u16, 0, 1, v);
+                    moving[k][KIND_ITEMS] = true;
                 }
             }
         }
-        let live = || self.entities.iter().enumerate().filter_map(|(i, e)| Some((i as u32, e.as_ref()?)));
-        for (id, e) in live().filter(|(_, e)| e.proto == ARM_P && inside(e.pos)) {
-            let (rot, item) = self.arm_pose(id, e);
-            let held = item != NO_ITEM;
-            put_arm(out, &ArmRecord {
-                id,
-                base: e.pos,
-                rotation: rot,
-                extension: FX as u16,
-                item,
-                quality: 0,
-                count: held as u8,
-                state: if held { ARM_TO_DROP } else { ARM_TO_PICKUP },
-            });
-            counts[1] += 1;
+        for (id, e) in self.entities.iter().enumerate().filter_map(|(i, e)| Some((i as u32, e.as_ref()?))) {
+            let r = e.rect();
+            let Some(k) = place(Pos::from_tile(r.x0, r.y0)) else { continue };
+            if e.proto == ARM_P {
+                let (rot, item) = self.arm_pose(id, e);
+                let held = item != NO_ITEM;
+                put_arm(&mut parts[k][KIND_ARMS], &ArmRecord {
+                    id,
+                    base: e.pos,
+                    rotation: rot,
+                    extension: FX as u16,
+                    item,
+                    quality: 0,
+                    count: held as u8,
+                    state: if held { ARM_TO_DROP } else { ARM_TO_PICKUP },
+                });
+                moving[k][KIND_ARMS] = true;
+            } else if ENTITIES[e.proto as usize].flags & PF_ANIMATED != 0 {
+                let (state, progress) = self.anim(id);
+                let status = if state != 0 { STATUS_WORKING } else { STATUS_WAIT_INPUT };
+                put_anim(&mut parts[k][KIND_ANIMS], id, state != 0, progress, status, u8::MAX);
+                moving[k][KIND_ANIMS] |= state != 0;
+            }
         }
-        for (id, _) in live().filter(|(_, e)| {
-            ENTITIES[e.proto as usize].flags & PF_ANIMATED != 0 && inside(e.pos)
-        }) {
-            let (state, progress) = self.anim(id);
-            put_anim(out, id, state != 0, progress, if state != 0 { STATUS_WORKING } else { STATUS_WAIT_INPUT }, u8::MAX);
-            counts[2] += 1;
+        let grid = &mut self.views[view];
+        for (s, (new, moving)) in grid.sections.iter_mut().zip(parts.iter_mut().zip(moving)) {
+            (0..KINDS).for_each(|k| s.put(k, &mut new[k], moving[k], now));
         }
-        end_frame(out, self.tick, counts);
+        grid.write(back, out, self.tick)
     }
 
     fn chunk(&self, _surface: u16, cx: i32, cz: i32, w: &mut Writer) {
@@ -467,7 +478,7 @@ impl Core for World {
         ids.dedup();
         w.u32(ids.len() as u32);
         for id in ids { put_entity(w, &self.get(id).unwrap().stat(id)); }
-        w.u32(0);
+        (0..3).for_each(|_| w.u32(0)); // ore, wires, rail
     }
 
     fn entity(&self, id: u32) -> Option<Vec<u8>> {
@@ -509,6 +520,7 @@ impl Core for World {
                 w.i32(10_000);
                 w.u8(u8::MAX);
             }),
+            TABLE_FORCES => table([("stub-force", ())].into_iter(), |w, _, ()| w.u16(0)),
             TABLE_FLUIDS | TABLE_RECIPES | TABLE_RESOURCES | TABLE_TECHS => table(std::iter::empty::<(&str, ())>(), |_, _, ()| {}),
             _ => return None,
         })

@@ -49,7 +49,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 3
+#define TP_ABI_VERSION 4
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -57,11 +57,35 @@ extern "C" {
 #define TP_E_IO (-4)
 #define TP_E_FORMAT (-5)
 #define TP_E_POISONED (-6)
-#define TP_FRAME_HEADER 24
+#define TP_FRAME_HEADER 48
+#define TP_SECTION 88
+#define TP_KINDS 6
+#define TP_KIND_ITEMS 0
+#define TP_KIND_ARMS 1
+#define TP_KIND_ANIMS 2
+#define TP_KIND_ROBOTS 3
+#define TP_KIND_CARRIAGES 4
+#define TP_KIND_SIGNALS 5
+#define TP_SECTION_MOVES 63
+#define TP_SECTION_HAS_ITEMS 256
 #define TP_BELT_ITEM 16
 #define TP_BELT_ITEM_Y 5
 #define TP_ARM 24
 #define TP_ANIM 8
+#define TP_ROBOT 32
+#define TP_ROBOT_LOGISTIC 0
+#define TP_ROBOT_CONSTRUCTION 1
+#define TP_ROBOT_FLYING 2
+#define TP_ROBOT_TO_CHARGE 3
+#define TP_ROBOT_WAITING 4
+#define TP_ROBOT_TO_PAD 5
+#define TP_ROBOT_CHARGING 6
+#define TP_ROBOT_TO_DOCK 7
+#define TP_ROBOT_HOVERING 8
+#define TP_ROBOT_STUCK 9
+#define TP_ROBOT_WORKING 10
+#define TP_CARRIAGE 24
+#define TP_SIGNAL 8
 #define TP_NO_ITEM 65535
 #define TP_MAX_VIEWS 4
 #define TP_MAX_NEAR 16
@@ -72,7 +96,17 @@ extern "C" {
 #define TP_SHAPE_BELT_RIGHT 2
 #define TP_SHAPE_ENTRY 3
 #define TP_SHAPE_EXIT 4
+#define TP_SHAPE_NORTH 1
+#define TP_SHAPE_EAST 2
+#define TP_SHAPE_SOUTH 4
+#define TP_SHAPE_WEST 8
+#define TP_SHAPE_STOPPED 0x8000
 #define TP_ORE 8
+#define TP_WIRE 28
+#define TP_WIRE_COPPER 0
+#define TP_WIRE_RED 1
+#define TP_WIRE_GREEN 2
+#define TP_RAIL 24
 #define TP_DETAIL_HEAD 60
 #define TP_INVENTORY 6
 #define TP_SLOT 10
@@ -248,6 +282,7 @@ extern "C" {
 #define TP_TABLE_RESOURCES 7
 #define TP_TABLE_TECHS 8
 #define TP_RECIPE_PART 21
+#define TP_TABLE_FORCES 9
 #define TP_GROUND_SOIL 0
 #define TP_GROUND_TURF 1
 #define TP_GROUND_SAND 2
@@ -296,10 +331,15 @@ int32_t  tp_action_push(void *w, const uint8_t *buf, uint32_t len);
 /* Whole events only, oldest first; repeat until 0. */
 int32_t  tp_events_drain(void *w, uint8_t *buf, uint32_t cap);
 
-/* Centre and radii in 32x32 sim chunks. Takes effect with the next tick. The
- * near radius is cut to TP_MAX_NEAR; the far radius is reserved. */
+/* Centre and radii in 32x32 sim chunks: near_radius for arms and machines,
+ * item_radius for belt items, which is cut to near_radius; both are cut to
+ * TP_MAX_NEAR. Takes effect with the next tick. Chunks that stay in view keep
+ * their versions, so moving the centre costs what comes into view. */
 int32_t  tp_view_set(void *w, uint32_t view, uint16_t surface, int32_t cx, int32_t cz,
-                     uint16_t near_radius, uint16_t far_radius);
+                     uint16_t near_radius, uint16_t item_radius);
+/* The latest frame: a header, a directory of one section per chunk, and their
+ * records (src/layout.rs). A reader that keeps what it made of a section needs
+ * to look at it again only when its version changed. */
 int32_t  tp_frame_acquire(void *w, uint32_t view, const uint8_t **ptr, uint32_t *len);
 /* Queries return the byte count; buf = NULL only reports it. */
 int32_t  tp_query_chunk(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
