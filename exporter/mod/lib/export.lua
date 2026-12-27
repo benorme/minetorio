@@ -5,7 +5,7 @@ local out = require("lib.out")
 
 local export = {}
 
-export.FORMAT = 2
+export.FORMAT = 3
 
 local u256, ref, refs, value = conv.u256, conv.ref, conv.refs, conv.value
 local try = attrs.try
@@ -215,6 +215,27 @@ local function footprints()
   return t
 end
 
+-- Defaults filled in by the game, which the raw data dump leaves out.
+local function destructibles()
+  local t = {}
+  for name, p in pairs(prototypes.entity) do
+    local ok, healing = pcall(function() return p.healing_per_tick end)
+    local health = p.get_max_health()
+    if ok and healing and health and health > 0 then
+      local mask = p.collision_mask
+      local layers = sorted_keys(mask.layers)
+      t[name] = {
+        type = p.type, max_health = health, healing_per_tick = healing,
+        resistances = p.resistances, loot = p.loot, collision_box = conv.box(p.collision_box),
+        collision_layers = layers, collides_with_tiles_only = mask.colliding_with_tiles_only,
+        not_colliding_with_itself = mask.not_colliding_with_itself,
+        military_target = p.is_military_target,
+      }
+    end
+  end
+  return t
+end
+
 local function force_record(f)
   local r = attrs.copy("force", f, attrs.force, { name = f.name })
   r.current_research = f.current_research and f.current_research.name
@@ -257,6 +278,9 @@ local function force_record(f)
     local p = f.get_spawn_position(s)
     r.surfaces[tostring(s.index)] = {
       evolution = f.get_evolution_factor(s), spawn = value(p),
+      evolution_by_time = f.get_evolution_factor_by_time(s),
+      evolution_by_pollution = f.get_evolution_factor_by_pollution(s),
+      evolution_by_killing_spawners = f.get_evolution_factor_by_killing_spawners(s),
       items = statistics(f.get_item_production_statistics(s)),
       fluids = statistics(f.get_fluid_production_statistics(s)),
     }
@@ -321,6 +345,33 @@ local function train_record(t)
   return r
 end
 
+-- Where a platform is on its connection and where it is going.
+local function travel(p)
+  local schedule = p.get_schedule()
+  local target = schedule and schedule.get_record { schedule_index = schedule.current }
+  local r = {
+    target_record = target and schedule.current, target = target and target.station,
+  }
+  -- The game's own acceleration formula with no thrust: what drag alone does.
+  if p.weight > 0 then
+    r.acceleration_without_thrust = helpers.evaluate_expression(
+      prototypes.utility_constants.space_platform_acceleration_expression,
+      { thrust = 0, weight = p.weight, speed = p.speed })
+  end
+  local c = p.space_connection
+  if c then
+    local length, at, last = c.length, p.distance, p.last_visited_space_location
+    r.connection_length, r.from_start = length, at * length
+    -- Not stated by the API: inferred from the end it last left.
+    if last and last.name == c.from.name then
+      r.direction, r.next_location, r.remaining = 1, c.to.name, (1 - at) * length
+    elseif last and last.name == c.to.name then
+      r.direction, r.next_location, r.remaining = -1, c.from.name, at * length
+    end
+  end
+  return r
+end
+
 local function platform_record(p)
   local connection, location, last = p.space_connection, p.space_location, p.last_visited_space_location
   return {
@@ -329,7 +380,8 @@ local function platform_record(p)
     weight = p.weight, distance = p.distance, connection = connection and connection.name,
     location = location and location.name, last_location = last and last.name,
     schedule = schedule_record(p.get_schedule()), damaged_tiles = value(p.damaged_tiles),
-    ejected_items = value(p.ejected_items), completed_trips = p.completed_trips,
+    ejected_items = value(p.ejected_items), travel = try("platform", "travel", travel, p),
+    completed_trips = p.completed_trips,
     scheduled_for_deletion = p.scheduled_for_deletion,
     asteroid_chunks = p.surface and value(p.find_asteroid_chunks_filtered {}),
   }
@@ -428,12 +480,23 @@ local map_setting_fields = {
     "enabled", "diffusion_ratio", "min_to_diffuse", "ageing", "expected_max_per_chunk",
     "min_pollution_to_damage_trees", "pollution_with_max_forest_damage",
     "pollution_per_tree_damage", "pollution_restored_per_tree_damage",
-    "enemy_attack_pollution_consumption_modifier",
+    "enemy_attack_pollution_consumption_modifier", "min_to_show_per_chunk",
   },
   enemy_evolution = { "enabled", "time_factor", "destroy_factor", "pollution_factor" },
   enemy_expansion = {
     "enabled", "max_expansion_distance", "min_expansion_distance", "settler_group_min_size",
     "settler_group_max_size", "min_expansion_cooldown", "max_expansion_cooldown",
+    "friendly_base_influence_radius", "enemy_building_influence_radius",
+    "building_coefficient", "other_base_coefficient", "neighbouring_chunk_coefficient",
+    "neighbouring_base_chunk_coefficient", "max_colliding_tiles_coefficient",
+    "build_base_unit_dispatch_cooldown",
+  },
+  unit_group = {
+    "min_group_gathering_time", "max_group_gathering_time", "max_wait_time_for_late_members",
+    "min_group_radius", "max_group_radius", "max_member_speedup_when_behind",
+    "max_member_slowdown_when_ahead", "max_group_slowdown_factor",
+    "max_group_member_fallback_factor", "member_disown_distance",
+    "tick_tolerance_when_member_arrives", "max_gathering_unit_groups", "max_unit_group_size",
   },
   asteroids = { "spawning_rate", "max_ray_portals_expanded_per_tick" },
 }
@@ -463,6 +526,7 @@ function export.run(config)
   end
   out.document(dir .. "defines.json", enums)
   out.document(dir .. "footprints.json", footprints())
+  out.document(dir .. "destructibles.json", destructibles())
   local covering = covering_tiles()
 
   for _, surface in pairs(game.surfaces) do
@@ -472,6 +536,7 @@ function export.run(config)
     ctx.belts = { items = 0, stacks = 0, game_items = 0 }
     ctx.fluid_segments = {}
     ctx.rail_segments = { of = {}, list = {} }
+    ctx.unit_groups = {}
     local written, tiles = {}, {}
 
     out.document(base .. "surface.json", surface_record(surface, chunks))
@@ -481,6 +546,9 @@ function export.run(config)
     local w = out.writer(base .. "fluids.jsonl")
     for _, id in ipairs(sorted_keys(ctx.fluid_segments)) do w:put(ctx.fluid_segments[id]) end
     w:flush()
+    local groups = out.writer(base .. "unit_groups.jsonl")
+    for _, id in ipairs(sorted_keys(ctx.unit_groups)) do groups:put(ctx.unit_groups[id]) end
+    groups:flush()
     local rails = ctx.rail_segments
     local r = out.writer(base .. "rail_segments.jsonl")
     for _, id in ipairs(sorted_keys(rails.list)) do
@@ -500,6 +568,7 @@ function export.run(config)
       platform = surface.platform and surface.platform.name,
       chunks = #chunks, entities = total, by_name = by_name, by_type = by_type,
       written = written, tiles = tiles, belts = ctx.belts, fluid_segments = w.lines, rail_segments = r.lines,
+      unit_groups = groups.lines, pollution = surface.get_total_pollution(),
     }
     log("throughput-exporter: " .. surface.name .. " done, " .. total .. " entities")
   end

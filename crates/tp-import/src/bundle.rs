@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 /// Version of `FORMAT.md` this reads.
 pub const FORMAT: i64 = 2;
+/// Newest version this reads; later versions are supersets of `FORMAT`.
+pub const FORMAT_NEWEST: i64 = 3;
 
 #[derive(Debug)]
 pub enum ImportError {
@@ -233,8 +235,12 @@ impl Bundle {
         let path = root.join("manifest.json");
         let manifest = read_json(&path)?;
         let bad = |message: String| ImportError::Bad { file: path.clone(), line: 0, message };
-        if manifest["format"].as_i64() != Some(FORMAT) {
-            return Err(bad(format!("format {} is not supported, expected {FORMAT}", manifest["format"])));
+        // Format 3 only adds files and fields to format 2, so both are read.
+        if !matches!(manifest["format"].as_i64(), Some(f) if (FORMAT..=FORMAT_NEWEST).contains(&f)) {
+            return Err(bad(format!(
+                "format {} is not supported, expected {FORMAT} to {FORMAT_NEWEST}",
+                manifest["format"]
+            )));
         }
         if manifest["mode"].as_str() != Some("export") {
             return Err(bad(format!("mode {} is not an export", manifest["mode"])));
