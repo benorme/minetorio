@@ -5,10 +5,10 @@
 //! segment ids, survive a round trip. All lanes wake up after loading; going
 //! back to sleep has no visible effect.
 
-use crate::access::Waiter;
+use crate::access::{Waiter, W_MOVED};
 use crate::net::*;
 use crate::topo::{Line, Splitter, L_FROM_SPLIT, L_LIVE, T_LINE, T_NONE, T_SPLIT};
-use crate::{BeltNet, MAX_SPEED, SPACING};
+use crate::{BeltNet, MAX_SPEED};
 use tp_base::{Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
 
 const VERSION: u16 = 1;
@@ -110,7 +110,7 @@ impl Snapshot for BeltNet {
             }
             w.u16(t.lo);
             w.u16(t.hi);
-            w.bool(t.space);
+            w.u8(t.kind);
             w.u64(t.check);
         }
         ids(w, &self.free_waiters);
@@ -217,7 +217,7 @@ impl Snapshot for BeltNet {
             ensure((last as usize) < net.lines.len(), "segment line")?;
             let wait_head = r.u32()?;
             let (len, items) = (r.u16()?, r.u16()?);
-            ensure(len > 0 && (items as usize) <= ring_cap(len), "segment size")?;
+            ensure(len > 0 && (items as usize) <= ring_cap(len) << 7, "segment size")?;
             net.init_seg(id, last, len);
             net.cold[id as usize].wait_head = wait_head;
             if wait_head != NONE {
@@ -227,7 +227,7 @@ impl Snapshot for BeltNet {
             for i in 0..items {
                 p -= r.u16()? as i32;
                 let s = &net.segs[id as usize];
-                ensure(p >= 0 && (i == 0 || s.back as i32 - p >= SPACING), "item gap")?;
+                ensure(p >= 0 && (i == 0 || p <= s.back as i32), "item gap")?;
                 let payload = r.u32()?;
                 net.append(id, p, payload);
             }
@@ -251,9 +251,10 @@ impl Snapshot for BeltNet {
         ensure(order.iter().all(known), "order")?;
         for _ in 0..r.u32()? {
             net.waiters.push(Waiter {
-                next: r.u32()?, token: r.u32()?, seg: r.u32()?, lo: r.u16()?, hi: r.u16()?, space: r.bool()?, check: r.u64()?,
+                next: r.u32()?, token: r.u32()?, seg: r.u32()?, lo: r.u16()?, hi: r.u16()?, kind: r.u8()?, check: r.u64()?,
             });
         }
+        ensure(net.waiters.iter().all(|w| w.kind <= W_MOVED), "waiter kind")?;
         net.free_waiters = read_ids(r)?;
         net.dirty = read_ids(r)?;
         net.carry = read_ids(r)?;
@@ -300,7 +301,7 @@ impl StateHash for BeltNet {
             while w != NONE {
                 let t = &self.waiters[w as usize];
                 h.u64((t.seg as u64) << 32 | t.token as u64);
-                h.u64((t.lo as u64) << 32 | (t.hi as u64) << 1 | t.space as u64);
+                h.u64((t.lo as u64) << 32 | (t.hi as u64) << 2 | t.kind as u64);
                 w = t.next;
             }
         }

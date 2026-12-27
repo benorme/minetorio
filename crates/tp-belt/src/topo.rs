@@ -74,8 +74,8 @@ pub struct Spill {
 pub(crate) const L_LIVE: u8 = 1;
 /// Fed by a splitter: `feed` holds the split lane.
 pub(crate) const L_FROM_SPLIT: u8 = 2;
-/// Never merge with the line downstream: a cycle is cut here, or items stood
-/// too close across the joint at the last commit.
+/// Never merge with the line downstream: a cycle is cut here, or an item
+/// stood exactly at that line's start at the last commit.
 pub(crate) const L_BREAK: u8 = 4;
 /// Queued for rebuilding.
 pub(crate) const L_TOUCHED: u8 = 8;
@@ -120,6 +120,17 @@ struct Loose {
     line: u32,
     off: u16,
     payload: u32,
+    /// Put there by `seed_item` since the last commit.
+    seeded: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Seed {
+    line: u32,
+    pos: u16,
+    payload: u32,
+    /// The line's length when `pos` was given.
+    len: u16,
 }
 
 impl BeltNet {
@@ -373,6 +384,20 @@ impl BeltNet {
         }
     }
 
+    /// Whose turn it is on lane 0 (left) or 1: `(input, output)` sides tried
+    /// first next time, where no priority or filter decides.
+    pub fn splitter_turn(&self, id: SplitterId, lane: u8) -> (u8, u8) {
+        let l = &self.lanes[id.idx() * 2 + (lane & 1) as usize];
+        (l.in_turn, l.out_turn)
+    }
+
+    /// Sets it. Part of the state the game does not reveal, so an importer that
+    /// learns it some other way can put it here.
+    pub fn set_splitter_turn(&mut self, id: SplitterId, lane: u8, input: u8, output: u8) {
+        let l = &mut self.lanes[id.idx() * 2 + (lane & 1) as usize];
+        (l.in_turn, l.out_turn) = (input & 1, output & 1);
+    }
+
     pub fn remove_splitter(&mut self, id: SplitterId) {
         let Some(s) = self.splitters.get_mut(id.idx()).filter(|s| s.live) else { return };
         s.live = false;
@@ -446,12 +471,15 @@ impl BeltNet {
         Ok(())
     }
 
-    /// Queues an item for a line; the next `commit` puts it down. Items too
-    /// close to the one ahead are moved back until they fit on the line. For import.
+    /// Queues an item for a line; the next `commit` puts it down. Items may
+    /// stand closer than `SPACING`; they keep their places and the distance
+    /// opens once they move. `pos` is on the line's length as it is now, after
+    /// any `set_line`. For import.
     pub fn seed_item(&mut self, line: LineId, pos: u16, payload: Payload) -> Result<(), TopoError> {
         self.check(line)?;
         self.touch(line.0);
-        self.seeds.push((line.0, pos.min(self.lines[line.idx()].len), payload.0));
+        let len = self.lines[line.idx()].len;
+        self.seeds.push(Seed { line: line.0, pos: pos.min(len), payload: payload.0, len });
         Ok(())
     }
 
@@ -609,21 +637,23 @@ impl BeltNet {
                 loose.push(l);
             }
         }
-        for &(l, off, payload) in &self.seeds {
-            items.push(Loose { line: l, off, payload });
-        }
-        self.seeds.clear();
+        let resized = core::mem::take(&mut self.resized);
         for it in &mut items {
-            if let Some(&(_, old)) = self.resized.iter().find(|r| r.0 == it.line) {
+            if let Some(&(_, old)) = resized.iter().find(|r| r.0 == it.line) {
                 let len = self.lines[it.line as usize].len as u32;
                 it.off = (it.off as u32 * len / old as u32).min(len) as u16;
             }
         }
-        self.resized.clear();
+        // Seeds were placed knowing the length, unless it changed after them.
+        for s in self.seeds.drain(..) {
+            let len = self.lines[s.line as usize].len as u32;
+            let off = (s.pos as u32 * len / s.len as u32) as u16;
+            items.push(Loose { line: s.line, off, payload: s.payload, seeded: true });
+        }
         for &l in &loose {
             self.lines[l as usize].flags &= !L_BREAK;
         }
-        self.settle(&mut items);
+        self.settle(&mut items, &resized);
         let mut fresh = Vec::new();
         self.chain(&loose, &mut fresh);
         self.refill(items);
@@ -720,7 +750,7 @@ impl BeltNet {
     fn dissolve(&mut self, s: u32, loose: &mut Vec<u32>, items: &mut Vec<Loose>) {
         for it in self.items(SegId(s), 0, i32::MAX) {
             let (line, off) = self.line_at(Loc { seg: SegId(s), pos: it.pos });
-            items.push(Loose { line: line.0, off: off as u16, payload: it.payload.0 });
+            items.push(Loose { line: line.0, off: off as u16, payload: it.payload.0, seeded: false });
         }
         let mut l = self.cold[s as usize].last;
         while l != NONE {
@@ -740,13 +770,10 @@ impl BeltNet {
         self.vacate(slot);
         self.stale_feeds += self.cold[s as usize].feed_n;
         let seg = &mut self.segs[s as usize];
-        let class = ring_cap(seg.len) / 4;
+        let (base, cap) = (seg.base, seg.cap());
         seg.flags = 0;
         seg.n = 0;
-        if self.free_rings.len() <= class {
-            self.free_rings.resize(class + 1, Vec::new());
-        }
-        self.free_rings[class].push(seg.base);
+        self.free_ring(base, cap);
         self.free_segs.push(s);
     }
 
@@ -825,15 +852,7 @@ impl BeltNet {
             min = min.min(l);
             l = self.lines[l as usize].up;
         }
-        let cap = ring_cap(len);
-        let base = match self.free_rings.get_mut(cap / 4).and_then(|f| f.pop()) {
-            Some(b) => b,
-            None => {
-                let b = self.ring.len();
-                self.ring.resize(b + cap, Slot::default());
-                b as u32
-            }
-        };
+        let base = self.take_ring(ring_cap(len));
         let c = &mut self.cold[id as usize];
         (c.first, c.last, c.min_line) = (first, last, min);
         (c.wait_head, c.log_head, c.feed_n) = (NONE, NONE, 0);
@@ -843,53 +862,33 @@ impl BeltNet {
         };
     }
 
-    /// Restores the spacing of items within each line, spilling what does not
-    /// fit, and keeps lines apart whose items stand too close across the joint:
-    /// there the follower simply waits. Works per line so that the outcome does
-    /// not depend on segments.
-    fn settle(&mut self, items: &mut Vec<Loose>) {
+    /// Drops items of removed lines and, on lines that changed length, restores
+    /// the spacing of those that were there, spilling what no longer fits.
+    /// Elsewhere, and among seeds, items keep their places however close.
+    fn settle(&mut self, items: &mut Vec<Loose>, resized: &[(u32, u16)]) {
         items.sort_by_key(|it| (it.line, u16::MAX - it.off));
-        let (mut line, mut ahead) = (NONE, 0);
-        // First and last item of each line that has any.
-        let mut ends: Vec<(u32, u16, u16)> = Vec::new();
+        let (mut line, mut ahead, mut spread, mut seeded) = (NONE, 0, false, false);
         items.retain_mut(|it| {
             let l = &self.lines[it.line as usize];
             if it.line != line {
                 (line, ahead) = (it.line, i32::MAX);
+                spread = resized.iter().any(|r| r.0 == line);
             }
-            let p = (it.off as i32).min(ahead - SPACING);
+            let p = (it.off as i32).min(if spread && !(seeded && it.seeded) { ahead - SPACING } else { ahead });
             if l.flags & L_LIVE == 0 || p < 0 {
                 let (owner, index) = (EntityId(l.owner), l.index);
                 self.spilled.push(Spill { owner, index, payload: Payload(it.payload) });
                 return false;
             }
-            (it.off, ahead) = (p as u16, p);
-            match ends.last_mut() {
-                Some(e) if e.0 == line => e.2 = it.off,
-                _ => ends.push((line, it.off, it.off)),
-            }
+            (it.off, ahead, seeded) = (p as u16, p, it.seeded);
             true
         });
-        for &(a, first, last) in &ends {
-            // An item at the very start would change hands to the line before.
-            let l = &self.lines[a as usize];
-            if last == 0 && l.flags & L_FROM_SPLIT == 0 && l.feed != NONE && self.can_merge(l.feed) {
+        // An item at the very start would change hands to the line before.
+        for it in items.iter().filter(|it| it.off == 0) {
+            let l = &self.lines[it.line as usize];
+            if l.flags & L_FROM_SPLIT == 0 && l.feed != NONE && self.can_merge(l.feed) {
                 let f = l.feed;
                 self.lines[f as usize].flags |= L_BREAK;
-            }
-            let mut dist = self.lines[a as usize].len as i32 - first as i32;
-            let mut cur = a;
-            while dist < SPACING && self.can_merge(cur) {
-                cur = self.lines[cur as usize].tgt;
-                match ends.binary_search_by_key(&cur, |e| e.0) {
-                    Ok(i) => {
-                        if dist + (ends[i].2 as i32) < SPACING {
-                            self.lines[a as usize].flags |= L_BREAK;
-                        }
-                        break;
-                    }
-                    Err(_) => dist += self.lines[cur as usize].len as i32,
-                }
             }
         }
     }
@@ -911,12 +910,16 @@ impl BeltNet {
     }
 
     pub(crate) fn append(&mut self, seg: u32, p: i32, payload: u32) {
+        if self.segs[seg as usize].n as usize == self.segs[seg as usize].cap() {
+            self.grow(seg);
+        }
         let s = &mut self.segs[seg as usize];
         let k = s.at(s.n as usize);
         let gap = (s.back as i32 - p) as u16;
-        debug_assert!(s.n == 0 || gap as i32 >= SPACING);
         if s.n == 0 {
             s.g0 = gap;
+        } else if (gap as i32) < SPACING {
+            s.flags |= TIGHT;
         }
         s.back = p as u16;
         s.n += 1;
@@ -1139,6 +1142,8 @@ impl BeltNet {
         while let Some(e) = w.stack.pop() {
             if e & PAIR == PAIR {
                 self.place_inputs(w, e & IDX);
+            } else if e & BEHIND != 0 {
+                self.push_feeders(w, e & IDX);
             } else if e & (TAG_CUT | TAG_SPLIT) != 0 {
                 w.order.push(e);
             } else {
@@ -1157,9 +1162,11 @@ impl BeltNet {
                 self.place_seg(w, i, if both && n == 0 { TAG_FIRST } else { 0 });
             }
         }
+        // Everything behind the first input comes before anything behind the
+        // second, however many lines share the second one's segment.
         for i in [ins[1], ins[0]] {
             if i != NONE {
-                self.push_feeders(w, i);
+                w.stack.push(BEHIND | i);
             }
         }
     }
@@ -1332,7 +1339,7 @@ impl BeltNet {
             let mut s = self.segs[i].clone();
             let from = s.base as usize;
             s.base = ring.len() as u32;
-            ring.extend_from_slice(&self.ring[from..from + ring_cap(s.len)]);
+            ring.extend_from_slice(&self.ring[from..from + s.cap()]);
             map[i] = segs.len() as u32;
             cold.push(self.cold[i].clone());
             *e = segs.len() as u32 | *e & TAG_FIRST;
@@ -1382,6 +1389,8 @@ impl BeltNet {
 
 /// Walk stack entry: place both inputs of a splitter lane.
 const PAIR: u32 = TAG_CUT | TAG_SPLIT;
+/// Walk stack entry: a segment already placed, go on with its feeders.
+const BEHIND: u32 = TAG_FIRST;
 
 struct Walk<'a> {
     order: &'a mut Vec<u32>,

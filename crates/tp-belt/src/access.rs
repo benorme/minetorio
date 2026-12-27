@@ -1,6 +1,6 @@
 //! Item access for machines, waiters, and the renderer's view.
 
-use crate::geom::DEAD_END_INSET;
+use crate::geom::{DEAD_END_INSET, SPLITTER_ENTRY};
 use crate::net::*;
 use crate::{BeltNet, LineId, Loc, Payload, SegId, SPACING};
 
@@ -28,7 +28,16 @@ pub enum WaitKind {
     Item { lo: i32, hi: i32 },
     /// An item could be inserted at the position.
     Space { pos: i32 },
+    /// An item that was at or behind the position has gone past it. Never
+    /// holds when asked, so `wait` always registers. For a machine that has
+    /// seen what lies in its window and wants none of it. May also fire when an
+    /// item joins from the side nearby.
+    Moved { pos: i32 },
 }
+
+pub(crate) const W_ITEM: u8 = 0;
+pub(crate) const W_SPACE: u8 = 1;
+pub(crate) const W_MOVED: u8 = 2;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Waiter {
@@ -39,10 +48,19 @@ pub(crate) struct Waiter {
     pub seg: u32,
     pub lo: u16,
     pub hi: u16,
-    pub space: bool,
+    /// One of `W_*`. For `W_MOVED`, `hi` is the position and `lo` where the
+    /// nearest item at or behind it stood when last looked at.
+    pub kind: u8,
     /// Tick before which the condition cannot come true by belt motion alone.
     pub check: u64,
 }
+
+/// `Waiter::lo` of a `W_MOVED` waiter with nothing behind it yet.
+const NOBODY: u16 = u16::MAX;
+
+/// Furthest from the start of a lane that an item from upstream or out of a
+/// splitter appears.
+const NEWCOMER: i32 = crate::MAX_SPEED as i32 + SPLITTER_ENTRY;
 
 pub(crate) struct Around {
     /// Number of items at or ahead of the position.
@@ -66,7 +84,13 @@ impl BeltNet {
         if p > front {
             return Around { k: 0, ahead: None, behind: Some(front) };
         }
-        if p - back < front - p {
+        let (mut i, mut pos) = (0, front);
+        if s.flags & TIGHT == 0 {
+            // The first `fs` items stand `SPACING` apart: skip along them.
+            i = ((front - p) / SPACING).min(s.fs as i32 - 1) as usize;
+            pos -= i as i32 * SPACING;
+        }
+        if p - back < pos - p {
             let (mut i, mut pos) = (n - 1, back);
             loop {
                 let ahead = pos + self.ring[s.at(i)].gap as i32;
@@ -76,7 +100,6 @@ impl BeltNet {
                 (i, pos) = (i - 1, ahead);
             }
         }
-        let (mut i, mut pos) = (0, front);
         loop {
             let behind = pos - self.ring[s.at(i + 1)].gap as i32;
             if behind < p {
@@ -129,7 +152,11 @@ impl BeltNet {
     /// crowding the item ahead of `lo`, provided the one behind keeps its
     /// distance too. Otherwise the segment holding the blocker.
     pub(crate) fn fit(&self, id: u32, lo: i32, hi: i32) -> Result<i32, u32> {
-        let a = self.around(id, lo);
+        self.fit_in(id, lo, hi, &self.around(id, lo))
+    }
+
+    /// `fit` with the neighbours of `lo` already looked up.
+    fn fit_in(&self, id: u32, lo: i32, hi: i32, a: &Around) -> Result<i32, u32> {
         let (ahead, holder) = match a.ahead {
             Some(p) => (p, id),
             None => {
@@ -186,7 +213,7 @@ impl BeltNet {
         let a = self.around(id, hi.min(s.len as i32) + 1);
         let mut i = a.k;
         let mut next = a.behind;
-        let mut velocity = s.m0 as i32 + (0..i).map(|j| self.velocity_step(id, j)).sum::<i32>();
+        let mut velocity = self.velocity_before(id, i);
         core::iter::from_fn(move || {
             let pos = next.filter(|p| *p >= lo)?;
             velocity += self.velocity_step(id, i);
@@ -211,6 +238,21 @@ impl BeltNet {
             e = l.next;
         }
         d
+    }
+
+    /// Units moved by the items just ahead of index `i`; for `i == 0`, what the
+    /// front item's own steps are counted from.
+    fn velocity_before(&self, id: u32, i: usize) -> i32 {
+        let s = &self.segs[id as usize];
+        let (mut e, mut v) = (if s.flags & HAS_LOG != 0 { self.cold[id as usize].log_head } else { NONE }, s.m0 as i32);
+        while e != NONE {
+            let l = self.log[e as usize];
+            if (l.idx as usize) < i {
+                v += l.d as i32;
+            }
+            e = l.next;
+        }
+        v
     }
 
     /// Items held between lanes at a cut in a cycle, with the line they left.
@@ -239,19 +281,20 @@ impl BeltNet {
         }
     }
 
-    /// Opens ring position `k` and fills it. The caller has checked the room.
-    pub(crate) fn insert_at(&mut self, id: u32, k: usize, p: i32, payload: u32, moved: i32) {
+    /// Fills the gap between the neighbours `a` of `p`. The caller has checked
+    /// the room.
+    pub(crate) fn insert_at(&mut self, id: u32, a: Around, p: i32, payload: u32, moved: i32) {
+        let k = a.k;
         // Neighbouring velocities, to keep the renderer's record right.
-        let vel = |net: &Self, i: usize| {
-            net.segs[id as usize].m0 as i32 + (0..=i).map(|j| net.velocity_step(id, j)).sum::<i32>()
-        };
+        let vel = |net: &Self, i: usize| net.velocity_before(id, i + 1);
         let n = self.segs[id as usize].n as usize;
+        if n == self.segs[id as usize].cap() {
+            self.grow(id);
+        }
         let ahead = if k > 0 { Some(vel(self, k - 1)) } else { None };
         let behind = if k < n { Some(vel(self, k)) } else { None };
-        let a = self.around(id, p);
         let s = &mut self.segs[id as usize];
-        let cap = ring_cap(s.len);
-        debug_assert!(n < cap);
+        let cap = s.cap();
         if k < n - k {
             s.head = if s.head == 0 { cap as u16 - 1 } else { s.head - 1 };
             let s = &self.segs[id as usize];
@@ -276,6 +319,9 @@ impl BeltNet {
         }
         if a.behind.is_none() {
             s.back = p as u16;
+        }
+        if (k > 0 && (gap as i32) < SPACING) || a.behind.is_some_and(|b| p - b < SPACING) {
+            s.flags |= TIGHT;
         }
         let (at, after, slot) = (s.at(k), s.at((k + 1) % cap), s.slot);
         self.ring[at] = Slot::new(gap, payload);
@@ -316,7 +362,11 @@ impl BeltNet {
     /// the item is stored at the end of the segment upstream.
     pub fn try_insert(&mut self, seg: SegId, pos: i32, payload: Payload) -> bool {
         let len = self.segs[seg.idx()].len as i32;
-        if pos < 0 || pos > len || self.fit(seg.0, pos, pos).is_err() {
+        if pos < 0 || pos > len {
+            return false;
+        }
+        let mut a = self.around(seg.0, pos);
+        if self.fit_in(seg.0, pos, pos, &a).is_err() {
             return false;
         }
         let (mut id, mut pos) = (seg.0, pos);
@@ -324,12 +374,15 @@ impl BeltNet {
             // NONE and cut nodes both lie outside the segment range.
             let prev = self.cold[id as usize].prev;
             match self.segs.get(prev as usize) {
-                Some(p) if p.speed == self.segs[id as usize].speed => (id, pos) = (prev, p.len as i32),
+                Some(p) if p.speed == self.segs[id as usize].speed => {
+                    (id, pos) = (prev, p.len as i32);
+                    a = self.around(id, pos);
+                }
                 _ => break,
             }
         }
-        let k = self.around(id, pos).k;
-        self.insert_at(id, k, pos, payload.0, 0);
+        self.insert_at(id, a, pos, payload.0, 0);
+        self.retrack(id);
         true
     }
 
@@ -398,7 +451,7 @@ impl BeltNet {
                 self.ring[to] = self.ring[from];
             }
             let s = &mut self.segs[seg.idx()];
-            s.head = if s.head as usize + 1 == ring_cap(s.len) { 0 } else { s.head + 1 };
+            s.head = if s.head as usize + 1 == s.cap() { 0 } else { s.head + 1 };
         } else {
             let s = &self.segs[seg.idx()];
             for j in i + 1..n {
@@ -429,6 +482,7 @@ impl BeltNet {
             reach += self.segs[cur as usize].len as i32;
         }
         self.recheck(id);
+        self.retrack(id);
         self.mark_dirty(id);
         Some(Payload(payload))
     }
@@ -506,13 +560,20 @@ impl BeltNet {
     /// token. A wake is a hint: look again, and wait again if beaten to it.
     pub fn wait(&mut self, seg: SegId, kind: WaitKind, token: u32) -> bool {
         let len = self.segs[seg.idx()].len as i32;
-        let (lo, hi, space) = match kind {
-            WaitKind::Item { lo, hi } => (lo, hi, false),
-            WaitKind::Space { pos } => (pos, pos, true),
+        let (lo, hi, kind) = match kind {
+            WaitKind::Item { lo, hi } => (lo, hi, W_ITEM),
+            WaitKind::Space { pos } => (pos, pos, W_SPACE),
+            WaitKind::Moved { pos } => (pos, pos, W_MOVED),
         };
         let (lo, hi) = (lo.clamp(0, len) as u16, hi.clamp(0, len) as u16);
-        let mut w = Waiter { next: NONE, token, seg: seg.0, lo, hi, space, check: 0 };
-        let Some(home) = self.blocked(&mut w) else { return false };
+        let mut w = Waiter { next: NONE, token, seg: seg.0, lo, hi, kind, check: 0 };
+        let home = if kind == W_MOVED {
+            self.track(&mut w);
+            seg.0
+        } else {
+            let Some(home) = self.blocked(&mut w) else { return false };
+            home
+        };
         let i = match self.free_waiters.pop() {
             Some(i) => {
                 self.waiters[i as usize] = w;
@@ -560,7 +621,24 @@ impl BeltNet {
     fn blocked(&self, w: &mut Waiter) -> Option<u32> {
         let s = &self.segs[w.seg as usize];
         let speed = s.speed as i32;
-        if w.space {
+        if w.kind == W_MOVED {
+            let pos = w.hi as i32;
+            let a = self.around(w.seg, pos + 1);
+            // An item now past the position that was not a tick ago.
+            // Not only the nearest: another may have joined in between. One
+            // from a faster lane upstream may be further on than `speed`.
+            let crossed = self.items(SegId(w.seg), pos + 1, pos + crate::MAX_SPEED as i32).any(|i| i.pos - i.velocity <= pos);
+            // Close to the end it may have left altogether: then the nearest
+            // one behind did not stand where the tracked one was.
+            let tracked = |b: i32| b - self.velocity_before(w.seg, a.k + 1) == w.lo as i32;
+            let left = w.lo != NOBODY && pos + speed > s.len as i32 && !a.behind.is_some_and(tracked);
+            if crossed || left {
+                return None;
+            }
+            self.track(w);
+            return Some(w.seg);
+        }
+        if w.kind == W_SPACE {
             let pos = w.lo as i32;
             let home = self.fit(w.seg, pos, pos).err()?;
             w.check = self.now + 1;
@@ -576,14 +654,44 @@ impl BeltNet {
         if a.behind.is_some_and(|b| b >= w.lo as i32) {
             return None;
         }
-        // Newcomers enter at most one step from the start; side entries and
+        // Newcomers enter at most `NEWCOMER` from the start; side entries and
         // inserts reset `check`.
         let ticks = match a.behind {
             Some(b) => (w.lo as i32 - b + speed - 1) / speed,
-            None => 1 + (w.lo as i32 - crate::MAX_SPEED as i32).max(0) / speed,
+            None => 1 + (w.lo as i32 - NEWCOMER).max(0) / speed,
         };
         w.check = self.now + ticks.max(1) as u64;
         Some(w.seg)
+    }
+
+    /// Notes where the item stands that a `W_MOVED` waiter waits for, and the
+    /// first tick at which it can be past the position.
+    fn track(&self, w: &mut Waiter) {
+        let s = &self.segs[w.seg as usize];
+        let (pos, speed) = (w.hi as i32, s.speed as i32);
+        let behind = self.around(w.seg, pos + 1).behind;
+        w.lo = behind.map_or(NOBODY, |b| b as u16);
+        let ticks = match behind {
+            _ if pos + speed > s.len as i32 => 1, // follow it tick by tick
+            Some(b) => (pos - b) / speed + 1,
+            None => 1 + (pos + 1 - NEWCOMER).max(0) / speed,
+        };
+        w.check = self.now + ticks as u64;
+    }
+
+    /// A machine changed the lane between ticks: `W_MOVED` waiters may have
+    /// another item to look out for.
+    fn retrack(&mut self, id: u32) {
+        let mut i = self.cold[id as usize].wait_head;
+        while i != NONE {
+            let next = self.waiters[i as usize].next;
+            if self.waiters[i as usize].kind == W_MOVED {
+                let mut w = self.waiters[i as usize].clone();
+                self.track(&mut w);
+                self.waiters[i as usize] = w;
+            }
+            i = next;
+        }
     }
 
     fn enlist(&mut self, home: u32, i: u32) {
@@ -629,7 +737,7 @@ impl BeltNet {
                 }
                 let mut w = self.waiters[i as usize].clone();
                 let home = self.blocked(&mut w);
-                self.waiters[i as usize].check = w.check;
+                (self.waiters[i as usize].check, self.waiters[i as usize].lo) = (w.check, w.lo);
                 if home == Some(id) {
                     (prev, i) = (i, next);
                     continue;
@@ -706,6 +814,7 @@ impl BeltNet {
         let kind = match kind {
             WaitKind::Item { lo, hi } => WaitKind::Item { lo: lo + off, hi: hi + off },
             WaitKind::Space { pos } => WaitKind::Space { pos: pos + off },
+            WaitKind::Moved { pos } => WaitKind::Moved { pos: pos + off },
         };
         self.wait(seg, kind, token)
     }
