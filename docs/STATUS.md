@@ -215,6 +215,32 @@ its own answer.
 Next, once the owner chooses: merge the choices into one style bible, rebuild
 about ten hero machines, put them in the game for sign-off, then scale out.
 
+## Art round three: Black Works, varied (owner, 2026-12-27, late; running)
+
+The owner looked at round two and said "I like the full freedom ones the
+most". He chose **Black Works** (`hp-free-dark`) with the lab replaced by the
+lab study's design C, the containment gallery, and said the beacon "doesn't
+look good", the furnaces "need a ground up redesign" and the mining drill is
+"pretty mid". He asked for six more full-freedom variations plus a control
+(Black Works with only those changes), each to include a train on rails, a
+refinery and a large mining drill, and for the presentation to be "super
+clear": one sheet per version showing every machine and the machines in the
+world.
+
+- Brief: `art/explore/ROUND3.md`. Versions: `bw-control`, `bw-pitch`
+  (blacker), `bw-foundry` (older and heavier), `bw-welded` (later),
+  `bw-field` (field plant), `bw-skyline` (outline first), `bw-real` (crossed
+  with Heavy Plant, Real). Code in `art/explore/bw-*`, outputs in
+  `local/art-directions/bw-*`.
+- Presenter additions in `art/explore/_shared2`: `scene-yard` and
+  `scene-yard-eye` (a mine, smelters, refinery, lab and beacon, and a train on
+  rails); a `version` sheet per version and `round3.py` (overview, one sheet
+  per changed machine, index) were being built by an agent when this was
+  written; `READY3.md` appears there when they work.
+- Eight Opus agents were started at about 22:35. If this session was lost,
+  check each `local/art-directions/bw-*/notes.md` and `sheets/` to see how far
+  each got; none of them commits.
+
 ## Queue
 
 1. Map export format 3 (combat and space) onto the two wirings once merged.
