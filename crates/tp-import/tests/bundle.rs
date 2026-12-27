@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use tp_base::*;
 use tp_import::bundle::*;
 use tp_import::model::*;
+use tp_import::names::LocationId;
 use tp_import::sink::*;
 use tp_import::{census, report};
 
@@ -14,21 +15,42 @@ fn mini() -> PathBuf {
 
 /// A copy of the mini bundle that can be damaged; removed when dropped.
 struct Copy(PathBuf);
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+        let target = to.join(e.file_name());
+        match e.file_type().unwrap().is_dir() {
+            true => copy_tree(&e.path(), &target),
+            false => drop(std::fs::copy(e.path(), target).unwrap()),
+        }
+    }
+}
 impl Copy {
     fn new(name: &str) -> Copy {
-        fn copy(from: &Path, to: &Path) {
-            std::fs::create_dir_all(to).unwrap();
-            for e in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
-                let target = to.join(e.file_name());
-                match e.file_type().unwrap().is_dir() {
-                    true => copy(&e.path(), &target),
-                    false => drop(std::fs::copy(e.path(), target).unwrap()),
-                }
-            }
-        }
         let to = std::env::temp_dir().join(format!("tp-import-{name}-{}", std::process::id()));
-        copy(&mini(), &to);
+        copy_tree(&mini(), &to);
         Copy(to)
+    }
+    /// The mini bundle as format 3 would write it: the files of
+    /// `tests/data/mini-3` and the new fields.
+    fn third(name: &str) -> Copy {
+        let c = Copy::new(name);
+        copy_tree(&mini().with_file_name("mini-3"), &c.0);
+        c.edit("manifest.json", r#""format": 2"#, r#""format": 3, "map_settings": {
+            "pollution": {"enabled": true, "min_to_show_per_chunk": 5}, "enemy_evolution": {"time_factor": 0.5},
+            "enemy_expansion": {"building_coefficient": 0.1}, "unit_group": {"max_unit_group_size": 9}}"#);
+        c.edit("manifest.json", r#""folder": "1-meadow""#, r#""folder": "1-meadow", "unit_groups": 1"#);
+        c.edit("prototypes.json", "{", r#"{"asteroid": {"boulder": {}}, "cargo-pod": {"seed": {}}, "unit-spawner": {"mound": {}},"#);
+        c.edit(ENTITIES, r#""type":"unit","#, r#""type":"unit","creature":{"group":500,"moving_state":"moving","command":{"type":"group","group":500,"use_group_distraction":true}},"#);
+        c.edit(ENTITIES, r#""rocket_parts":3,"#, r#""rocket_parts":3,"silo":{"parts_required":8,"launch_ready":false,"pod":163},"#);
+        c.edit("forces.jsonl", r#""evolution":0.5,"#, r#""evolution":0.5,"evolution_by_time":0.25,"evolution_by_pollution":0.75,"evolution_by_killing_spawners":0,"#);
+        c.edit("platforms.jsonl", r#""completed_trips""#, r#""travel":{"target_record":1,"target":"far-shoal","acceleration_without_thrust":-0.001,"connection_length":900,"from_start":300,"direction":1,"next_location":"far-shoal","remaining":600},"completed_trips""#);
+        // Before the ones without a number.
+        c.edit(ENTITIES, "\n{\"name\"", concat!("\n", r#"{"id":163,"name":"seed","type":"cargo-pod","x":2560,"y":2560,"force":"crew"}"#, "\n{\"name\""));
+        let barge = c.0.join("surfaces/3-barge/entities.jsonl");
+        let more = r#"{"id":162,"name":"boulder","type":"asteroid","x":5000,"y":-7000,"movement":[0.01,0.125]}"#.to_string() + "\n";
+        std::fs::write(&barge, std::fs::read_to_string(&barge).unwrap() + &more).unwrap();
+        c
     }
     /// Replace the first `from` in a file.
     fn edit(&self, file: &str, from: &str, to: &str) {
@@ -97,6 +119,7 @@ fn records_arrive_in_the_promised_order() {
             Record::ElectricNetwork(_) => 11,
             Record::Platform(_) => 12,
             Record::Player(_) => 13,
+            _ => panic!("not in a format 2 bundle"),
         };
         order.push((at.surface.map_or(u32::MAX, |s| s.index), kind));
         Ok(())
@@ -361,4 +384,124 @@ fn everything_reaches_the_sink() {
     // Out of the two seconds this ore takes.
     assert!(calls.iter().any(|c| c.starts_with("drill 13 ") && c.ends_with(&format!("{} {}", 3u64 << 30, 1u64 << 30))));
     assert_eq!((count("rail_segment "), count("rail_crossing ")), (2, 1));
+}
+
+#[test]
+fn format_3_is_clean_and_its_contradictions_are_found() {
+    let c = Copy::third("third");
+    let r = c.check();
+    assert!(r.is_clean(), "{r}");
+    for kind in ["unit group", "cargo pod", "requests by location", "combat data", "space data", "map rules"] {
+        assert_eq!(r.records[kind], 1, "{kind}");
+    }
+    c.edit("surfaces/1-meadow/unit_groups.jsonl", r#""members":[45]"#, r#""members":[41]"#);
+    c.edit("forces.jsonl", r#""evolution_by_time":0.25"#, r#""evolution_by_time":2.25"#);
+    c.edit("combat.json", r#""percent":0.25"#, r#""percent":25"#);
+    c.edit("manifest.json", r#""unit_groups": 1"#, r#""unit_groups": 2"#);
+    c.edit("manifest.json", r#""folder": "3-barge""#, r#""folder": "3-barge", "pollution": 8"#);
+    c.edit("pods.jsonl", r#""origin":10"#, r#""origin":1010"#);
+    c.edit("space.json", r#""length":900"#, r#""length":0"#);
+    let a = c.check().anomalies;
+    for what in [
+        "creatures and their group disagree",
+        "evolution does not follow from its parts",
+        "resistance above 1",
+        "unit groups differ from the manifest's count",
+        "pollution differs from the manifest's total",
+        "cargo pod origin points at a missing entity",
+        "space connection without two ends or length",
+    ] {
+        assert_eq!(a.count(what), 1, "{what}: {a:?}");
+    }
+    // They are part of the format, so a missing one is an error.
+    std::fs::remove_file(c.0.join("space.json")).unwrap();
+    let e = Bundle::open(&c.0).unwrap().read(OnBadLine::Stop, &mut Mapper(&mut Discard::default())).unwrap_err();
+    assert!(matches!(e, ImportError::Io { .. }));
+}
+
+#[test]
+fn format_3_records() {
+    let c = Copy::third("records");
+    let b = Bundle::open(&c.0).unwrap();
+    let n = &b.names;
+    let (beetle, shot) = (n.protos.entity("beetle").unwrap(), n.protos.item("tin-shot").unwrap());
+    let mut seen = 0;
+    b.read(OnBadLine::Stop, &mut |_: &At<'_>, r: &Record<'_>| {
+        match r {
+            Record::UnitGroup(g) => {
+                assert_eq!((g.state, &g.members[..]), (Some(GroupState::Gathering), &[Ref::Unit(45)][..]));
+                let all = g.command.as_ref().unwrap();
+                // Its kind of combination is a bare number.
+                assert_eq!(all.structure_type, Some(CompoundKind::Or));
+                assert_eq!((all.kind, all.commands.len()), (Some(CommandKind::Compound), 2));
+                assert_eq!((all.commands[0].target, all.commands[0].distraction), (Some(Ref::Unit(42)), Some(Distraction::ByDamage)));
+                assert_eq!((all.commands[1].destination, all.commands[1].radius), (Some(Pos::new(100, -200)), Some(3.0)));
+            }
+            Record::Pod(p) => {
+                let to = p.destination.as_ref().unwrap();
+                assert_eq!((p.in_flight, p.origin, to.kind, to.space_platform), (true, Some(Ref::Unit(10)), Some(CargoGoal::Platform), Some(1)));
+                assert_eq!((p.contents[0].count, p.procession_tick), (25, 40));
+            }
+            Record::Requests(r) => {
+                let meadow = Origin::Location(LocationId(n.locations.find("meadow").unwrap()));
+                assert_eq!(r.from.iter().map(|f| f.0).collect::<Vec<_>>(), [Origin::Any, meadow]);
+                assert_eq!((r.from[1].1[0].max, r.from[0].1[0].min), (Some(80.0), Some(0.0)));
+            }
+            Record::Combat(c) => {
+                let e = &c.entities.iter().find(|e| e.0 == beetle).unwrap().1;
+                assert_eq!((e.max_health, e.resistances[0].1.percent, e.attack.as_ref().unwrap().cooldown), (40.0, 0.25, 30.0));
+                assert_eq!((e.damage[0].amount, e.damage[0].per), (6.0, Some(DamagePer::Hit)));
+                let nest = &c.entities.iter().find(|e| !e.1.result_units.is_empty()).unwrap().1;
+                let row = &nest.result_units[0];
+                assert_eq!((row.unit, row.weights[1].weight, nest.spawning_cooldown.as_ref().unwrap().evolved), (beetle, 0.25, 120.0));
+                assert_eq!(nest.absorptions_per_second[0].1.absolute, 3.0);
+                assert_eq!((c.items[0].0, c.items[0].1.magazine_size), (shot, Some(10.0)));
+                let spark = &c.effects[0].1;
+                assert_eq!((spark.kind.as_str(), spark.number("initial_lifetime"), spark.number("speed")), ("fire", Some(45.0), None));
+            }
+            Record::Space(m) => {
+                let route = &m.connections[0].1;
+                assert!(matches!(route.asteroids[0].what, Drifting::Chunk(c) if c.is_some()));
+                assert_eq!((route.length, route.asteroids[0].points[1].distance), (900.0, 0.9));
+                let far = m.locations.iter().find(|l| n.locations.name(l.0 .0) == "far-shoal").unwrap();
+                assert_eq!(far.1.asteroids[0].what, Drifting::Asteroid(n.protos.entity("boulder").unwrap()));
+                assert_eq!((far.1.kind, far.1.asteroids[0].points.len()), (Some(LocationKind::Plain), 1));
+            }
+            Record::Rules(r) => {
+                assert_eq!(r.pollution.as_ref().unwrap().min_to_show_per_chunk, 5.0);
+                assert_eq!(r.unit_group.as_ref().unwrap().max_unit_group_size, 9.0);
+            }
+            _ => return Ok(()),
+        }
+        seen += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(seen, 6);
+}
+
+#[test]
+fn format_3_reaches_the_sink_and_the_summary() {
+    let c = Copy::third("sink");
+    let b = Bundle::open(&c.0).unwrap();
+    let mut sink = Discard { trace: Some(Vec::new()), ..Default::default() };
+    b.read(OnBadLine::Stop, &mut Mapper(&mut sink)).unwrap();
+    let calls = sink.trace.unwrap();
+    let at = |start: &str| {
+        let found: Vec<usize> = (0..calls.len()).filter(|i| calls[*i].starts_with(start)).collect();
+        assert_eq!(found.len(), 1, "{start}");
+        found[0]
+    };
+    assert!(at("creature 45 ") < at("special 45 ") && at("movement 162 ") < at("special 162 "));
+    assert!(at("crafter 10 ") < at("silo 10 ") && at("special 45 ") < at("unit_group "));
+    assert!(calls[at("movement 162 ")].contains("0.125") && at("platform ") < at("travel 1 "));
+    ["pod ", "location_requests ", "combat ", "space ", "rules "].map(at);
+    let i = tp_import::load::build(&b).unwrap();
+    for (what, n) in [
+        ("creatures in a group", 1), ("creature groups", 1), ("silos not ready to launch", 1), ("cargo pods in flight", 1),
+        ("velocities of asteroids and combat robots", 1), ("platforms between two places", 1), ("requests by location", 2),
+        ("combat numbers: entities", 3), ("space map: connections", 1), ("surfaces with evolution, per force", 1),
+    ] {
+        assert_eq!(i.summary.waiting.get(what), Some(&n), "{what}: {}", i.summary);
+    }
 }

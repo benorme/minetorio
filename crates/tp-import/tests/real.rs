@@ -8,22 +8,29 @@ use tp_import::{census, load, protos, report, verify};
 use tp_sim::Prototypes;
 
 fn real() -> Option<PathBuf> {
-    // Exports of other format versions may lie beside it.
-    let is_bundle = |p: &PathBuf| {
-        let manifest = std::fs::read(p.join("manifest.json")).ok();
-        let manifest = manifest.and_then(|m| serde_json::from_slice::<serde_json::Value>(&m).ok());
-        manifest.is_some_and(|m| m["format"].as_i64() == Some(FORMAT) && m["mode"].as_str() == Some("export"))
+    // Its format, if this reader knows it.
+    let format = |p: &PathBuf| {
+        let manifest = std::fs::read(p.join("manifest.json")).ok()?;
+        let m = serde_json::from_slice::<serde_json::Value>(&manifest).ok()?;
+        let format = m["format"].as_i64().filter(|f| (FORMAT..=FORMAT_NEWEST).contains(f));
+        format.filter(|_| m["mode"].as_str() == Some("export"))
     };
     let found = match std::env::var_os("TP_BUNDLE") {
-        Some(p) => Some(PathBuf::from(p)).filter(is_bundle),
+        Some(p) => Some(PathBuf::from(p)).filter(|p| format(p).is_some()),
         None => Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .filter_map(|a| std::fs::read_dir(a.join("local/export")).ok())
             .flat_map(|dir| dir.flatten().map(|e| e.path()))
-            .find(is_bundle),
+            // The newest of those that lie side by side.
+            .filter_map(|p| Some((format(&p)?, p)))
+            .max()
+            .map(|f| f.1),
     };
     if found.is_none() {
         eprintln!("skipped: no bundle");
+    }
+    if let Some(p) = &found {
+        eprintln!("bundle: {}", p.display());
     }
     found
 }

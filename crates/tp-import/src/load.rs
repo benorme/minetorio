@@ -76,6 +76,11 @@ impl ImportSummary {
     fn wait(&mut self, what: impl Into<String>) {
         *self.waiting.entry(what.into()).or_default() += 1;
     }
+    fn wait_n(&mut self, what: &str, n: usize) {
+        if n > 0 {
+            *self.waiting.entry(what.into()).or_default() += n as u64;
+        }
+    }
     fn wait_items(&mut self, holder: impl Into<String>, n: u32) {
         *self.items_waiting.entry(holder.into()).or_default() += n as u64;
     }
@@ -757,6 +762,8 @@ impl Sink for Builder<'_> {
         }
         to.current = f.current_research;
         to.queue = f.research_queue.iter().copied().filter(|t| *t != f.current_research).collect();
+        let evolved = f.surfaces.iter().filter(|s| s.1.evolution > 0.0).count();
+        self.summary.wait_n("surfaces with evolution, per force", evolved);
         Ok(())
     }
     fn train(&mut self, t: &Train<'_>) -> Take {
@@ -778,6 +785,49 @@ impl Sink for Builder<'_> {
     fn platform(&mut self, _: &Platform<'_>) -> Take {
         self.wait("platforms")
     }
+
+    // --- combat and space: counted until their subsystems are here ---
+    fn creature(&mut self, _: u64, c: &Conduct) -> Take {
+        self.wait(match (c.group, c.nest) {
+            (Some(_), _) => "creatures in a group",
+            (None, Some(_)) => "creatures at their nest",
+            (None, None) => "creatures on their own",
+        })
+    }
+    fn unit_group(&mut self, _: &UnitGroup) -> Take {
+        self.wait("creature groups")
+    }
+    fn movement(&mut self, _: u64, _: Velocity) -> Take {
+        self.wait("velocities of asteroids and combat robots")
+    }
+    fn silo(&mut self, _: u64, s: &Silo) -> Take {
+        self.wait(if s.launch_ready { "silos ready to launch" } else { "silos not ready to launch" })
+    }
+    fn travel(&mut self, _: u32, t: &Travel) -> Take {
+        self.wait(if t.connection_length.is_some() { "platforms between two places" } else { "platforms at a place" })
+    }
+    fn pod(&mut self, p: &Pod<'_>) -> Take {
+        self.wait(if p.in_flight { "cargo pods in flight" } else { "cargo pods waiting in a silo" })
+    }
+    fn location_requests(&mut self, r: &LocationRequests<'_>) -> Take {
+        self.summary.wait_n("requests by location", r.from.iter().map(|f| f.1.len()).sum());
+        Ok(())
+    }
+    fn combat(&mut self, c: &Combat<'_>) -> Take {
+        self.summary.wait_n("combat numbers: entities", c.entities.len());
+        self.summary.wait_n("combat numbers: ammunition, guns, capsules", c.items.len());
+        self.summary.wait_n("combat numbers: effects", c.effects.len());
+        Ok(())
+    }
+    fn space(&mut self, m: &SpaceMap<'_>) -> Take {
+        self.summary.wait_n("space map: places", m.locations.len());
+        self.summary.wait_n("space map: connections", m.connections.len());
+        Ok(())
+    }
+    fn rules(&mut self, _: &Rules) -> Take {
+        self.wait("map rules (pollution, evolution, expansion, groups)")
+    }
+
     fn player(&mut self, p: &Player<'_>) -> Take {
         // The host counts its players from zero.
         self.b.player(PlayerId(p.index.saturating_sub(1).min(u16::MAX as u32 - 1) as u16), p.force);

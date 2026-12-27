@@ -7,7 +7,8 @@
 //!
 //! Order of calls: per surface `surface`, `ground`, `ore`, then for each entity
 //! `place` followed directly by its state calls (a machine's `crafter` before
-//! its inventories), then `fluid_pool`; at the end the global records. Entities may refer to units placed later, so a builder
+//! its inventories), then `fluid_pool`; then the surface's unit groups;
+//! at the end the global records. Entities may refer to units placed later, so a builder
 //! resolves [`Ref`]s after the surface (or everything) is in.
 
 use crate::bundle::{At, Record, Visitor};
@@ -133,6 +134,13 @@ pub trait Sink {
     /// Classes the sim has no design for yet, whole: turrets, gates, vehicles,
     /// creatures, farms, platform parts, markers, lamps and speakers.
     fn special(&mut self, unit: u64, entity: &Entity<'_>) -> Take;
+    /// Nest, group and orders of a creature. Comes before its `special`, and
+    /// only from format 3 on, like the two after it.
+    fn creature(&mut self, unit: u64, conduct: &Conduct) -> Take;
+    /// Velocity of an asteroid or a combat robot. Comes before its `special`.
+    fn movement(&mut self, unit: u64, per_tick: Velocity) -> Take;
+    /// Comes after the silo's `crafter`.
+    fn silo(&mut self, unit: u64, silo: &Silo) -> Take;
 
     // --- joined things ---
     fn fluid_pool(&mut self, segment: u64, fill: FluidFill) -> Take;
@@ -145,7 +153,20 @@ pub trait Sink {
     fn circuit_network(&mut self, n: &CircuitNetwork) -> Take;
     fn electric_network(&mut self, n: &ElectricNetwork) -> Take;
     fn platform(&mut self, p: &Platform<'_>) -> Take;
+    /// Where a platform is going; follows its `platform`. Since format 3.
+    fn travel(&mut self, platform: u32, t: &Travel) -> Take;
     fn player(&mut self, p: &Player<'_>) -> Take;
+    /// How the map treats pollution, evolution, expansion and groups. Pollution
+    /// itself comes with `ground`, evolution with `force`.
+    fn rules(&mut self, r: &Rules) -> Take;
+
+    // --- since format 3 ---
+    /// Per surface, after its entities.
+    fn unit_group(&mut self, g: &UnitGroup) -> Take;
+    fn pod(&mut self, p: &Pod<'_>) -> Take;
+    fn location_requests(&mut self, r: &LocationRequests<'_>) -> Take;
+    fn combat(&mut self, c: &Combat<'_>) -> Take;
+    fn space(&mut self, m: &SpaceMap<'_>) -> Take;
 }
 
 /// A non-negative amount times a scale, to the nearest whole number.
@@ -183,8 +204,17 @@ impl<S: Sink> Visitor for Mapper<'_, S> {
             Record::LogisticNetwork(r) => s.logistic_network(r),
             Record::CircuitNetwork(r) => s.circuit_network(r),
             Record::ElectricNetwork(r) => s.electric_network(r),
-            Record::Platform(r) => s.platform(r),
+            Record::Platform(r) => {
+                s.platform(r)?;
+                r.travel.iter().try_for_each(|t| s.travel(r.index, t))
+            }
             Record::Player(r) => s.player(r),
+            Record::UnitGroup(r) => s.unit_group(r),
+            Record::Pod(r) => s.pod(r),
+            Record::Requests(r) => s.location_requests(r),
+            Record::Combat(r) => s.combat(r),
+            Record::Space(r) => s.space(r),
+            Record::Rules(r) => s.rules(r),
         }
     }
 }
@@ -224,6 +254,13 @@ fn entity(e: &Entity<'_>, s: &mut impl Sink) -> Take {
     if !e.filters.is_empty() {
         s.filters(unit, &e.filters)?;
     }
+    let (conduct, movement) = match &e.class {
+        Class::Creature(c) => (c.creature.as_deref(), c.movement.as_ref()),
+        Class::Space(c) => (None, c.movement.as_ref()),
+        _ => (None, None),
+    };
+    conduct.into_iter().try_for_each(|c| s.creature(unit, c))?;
+    movement.into_iter().try_for_each(|m| s.movement(unit, m.clone()))?;
     match &e.class {
         Class::Belt(c) => belt(unit, c, s),
         Class::Inserter(c) => s.inserter(unit, c),
@@ -243,7 +280,8 @@ fn entity(e: &Entity<'_>, s: &mut impl Sink) -> Take {
         }
         // The shared part says it all.
         Class::Scenery { .. } | Class::Container(_) | Class::Pole | Class::Power(_) | Class::Plumbing(_)
-        | Class::Beacon(_) | Class::LooseItem(_) | Class::Crafter(_) | Class::Other => Ok(()),
+        | Class::Beacon(_) | Class::LooseItem(_) | Class::Other => Ok(()),
+        Class::Crafter(c) => c.silo.iter().try_for_each(|c| s.silo(unit, c)),
         Class::Circuit(_) | Class::Turret(_) | Class::Wall(_) | Class::Vehicle(_) | Class::Creature(_)
         | Class::Farm(_) | Class::Space(_) | Class::Ghost(_) => s.special(unit, e),
     }
@@ -381,6 +419,9 @@ impl Sink for Discard {
         combinator(u: u64, p: Option<&CombinatorParams<'_>>, b: Option<&ControlBehavior<'_>>);
         loose_item(p: Pos, s: ItemStack);
         special(u: u64, e: &Entity<'_>);
+        creature(u: u64, c: &Conduct);
+        movement(u: u64, v: Velocity);
+        silo(u: u64, s: &Silo);
         fluid_pool(s: u64, f: FluidFill);
         rail_segment(s: &RailSegment);
         rail_crossing(c: &RailCrossing);
@@ -390,6 +431,13 @@ impl Sink for Discard {
         circuit_network(n: &CircuitNetwork);
         electric_network(n: &ElectricNetwork);
         platform(p: &Platform<'_>);
+        travel(p: u32, t: &Travel);
         player(p: &Player<'_>);
+        rules(r: &Rules);
+        unit_group(g: &UnitGroup);
+        pod(p: &Pod<'_>);
+        location_requests(r: &LocationRequests<'_>);
+        combat(c: &Combat<'_>);
+        space(m: &SpaceMap<'_>);
     }
 }
