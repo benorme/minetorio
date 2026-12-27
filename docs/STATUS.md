@@ -104,6 +104,24 @@ tags 100 to 109 and makes the same widening, so reconcile the two.
 Limits agreed with the owner: ask how much of the machine is free before
 fanning out; stop at once when asked.
 
+## Owner feedback from the first demo (not acted on yet; work is paused)
+
+Mechanics: "looking like it works really well". Rail corners are not drawn.
+
+Art: rejected. Needs a ground-up redo, not a repaint. One weathered style was
+applied to everything; machines have no distinct silhouette, colour or
+design; inserters look wrong; late-game machines such as labs should look
+clean and new; concrete walls were drawn as small bricks with capitals.
+
+Minecraft-nativeness, all wanted:
+- one hover outline per machine, not one per block;
+- pick-block on machines;
+- walls (and anything else that should) connect;
+- Minecraft's own water, with lakes that are actually deep, and a more real
+  world generally instead of purpose-made ground blocks;
+- the mod's machines placeable in an ordinary Minecraft world, and vanilla
+  blocks placeable in a factory world.
+
 ## Queue
 
 1. Map export format 3 (combat and space) onto the two wirings once merged.
