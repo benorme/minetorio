@@ -52,6 +52,15 @@ impl<T> Table<T> {
     pub fn get(&self, i: usize) -> Option<&T> {
         self.rows.get(i)
     }
+    /// Change a row in place, for whoever fills the table. False if there is
+    /// no such name.
+    pub fn edit(&mut self, name: &str, change: impl FnOnce(&mut T)) -> bool {
+        let row = self.find(name);
+        if let Some(i) = row {
+            change(&mut self.rows[i]);
+        }
+        row.is_some()
+    }
     pub fn iter(&self) -> impl Iterator<Item = (&str, &T)> {
         self.names.iter().map(String::as_str).zip(&self.rows)
     }
@@ -167,6 +176,10 @@ state_struct! {
         pub places: EntityProtoId,
         pub is_module: bool,
         pub module: Effects,
+        /// Rounds in one magazine; zero if it is not ammunition.
+        pub magazine_size: u32,
+        /// Uses of one item; zero if it does not wear out.
+        pub durability: f64,
     }
 }
 
@@ -332,10 +345,36 @@ state_struct! {
         pub time: f64,
         /// Units for the first level, the second, and so on; the last repeats.
         pub units: Vec<u64>,
+        /// Number of the first level, for display ("Drills 3").
+        pub first_level: u32,
+        /// How many levels there are.
         pub max_level: u32,
         pub needs: Vec<TechId>,
         pub effects: Vec<TechEffect>,
     }
+}
+
+dense_id!(/// What sort of entity a prototype is ("inserter", "tree", ...).
+    KindId, u16);
+dense_id!(VirtualSignalId, u16);
+dense_id!(EquipmentId, u16);
+dense_id!(AsteroidChunkId, u16);
+dense_id!(/// A planet or another place a platform can stop at.
+    LocationId, u16);
+dense_id!(/// A connection between two locations.
+    RouteId, u16);
+dense_id!(AmmoCategoryId, u16);
+ids!(KindId, VirtualSignalId, EquipmentId, AsteroidChunkId, LocationId, RouteId, AmmoCategoryId);
+
+/// Row of a table that so far only gives names their ids.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Named;
+impl Snap for Named {
+    fn put(&self, _: &mut Writer) {}
+    fn get(_: &mut Reader<'_>) -> Result<Self, SnapError> {
+        Ok(Named)
+    }
+    fn feed(&self, _: &mut Hasher64) {}
 }
 
 /// Values of `EnergySource::kind`.
@@ -448,6 +487,9 @@ state_struct! {
         /// Footprint in tiles when facing north.
         pub w: u8,
         pub h: u8,
+        pub kind: KindId,
+        /// The footprint turns with the direction.
+        pub turns: bool,
         /// Claims its tiles. Rails and other overlapping things do not.
         pub solid: bool,
         /// Collision layers, compared with the tiles underneath.
@@ -461,7 +503,7 @@ state_struct! {
 impl EntityProto {
     /// Footprint in tiles for a direction.
     pub fn size(&self, dir: Dir) -> (i32, i32) {
-        if dir.0 & 7 == 4 {
+        if self.turns && dir.0 & 7 >= 4 {
             (self.h as i32, self.w as i32)
         } else {
             (self.w as i32, self.h as i32)
@@ -494,6 +536,13 @@ pub struct Prototypes {
     pub entities: Table<EntityProto>,
     pub resources: Table<ResourceProto>,
     pub techs: Table<TechProto>,
+    pub kinds: Table<Named>,
+    pub virtual_signals: Table<Named>,
+    pub equipment: Table<Named>,
+    pub asteroid_chunks: Table<Named>,
+    pub locations: Table<Named>,
+    pub routes: Table<Named>,
+    pub ammo_categories: Table<Named>,
     pub tuning: Tuning,
     /// `(item, recipe)` for single-ingredient recipes, sorted. Derived.
     by_input: Vec<(ItemId, RecipeId)>,
@@ -511,6 +560,13 @@ impl Snap for Prototypes {
         self.entities.put(w);
         self.resources.put(w);
         self.techs.put(w);
+        self.kinds.put(w);
+        self.virtual_signals.put(w);
+        self.equipment.put(w);
+        self.asteroid_chunks.put(w);
+        self.locations.put(w);
+        self.routes.put(w);
+        self.ammo_categories.put(w);
         self.tuning.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
@@ -523,6 +579,13 @@ impl Snap for Prototypes {
             entities: Snap::get(r)?,
             resources: Snap::get(r)?,
             techs: Snap::get(r)?,
+            kinds: Snap::get(r)?,
+            virtual_signals: Snap::get(r)?,
+            equipment: Snap::get(r)?,
+            asteroid_chunks: Snap::get(r)?,
+            locations: Snap::get(r)?,
+            routes: Snap::get(r)?,
+            ammo_categories: Snap::get(r)?,
             tuning: Snap::get(r)?,
             by_input: Vec::new(),
             max_supply: 0,
@@ -539,6 +602,13 @@ impl Snap for Prototypes {
         self.entities.feed(h);
         self.resources.feed(h);
         self.techs.feed(h);
+        self.kinds.feed(h);
+        self.virtual_signals.feed(h);
+        self.equipment.feed(h);
+        self.asteroid_chunks.feed(h);
+        self.locations.feed(h);
+        self.routes.feed(h);
+        self.ammo_categories.feed(h);
         self.tuning.feed(h);
     }
 }

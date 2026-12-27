@@ -57,6 +57,7 @@ pub struct WorldBuilder {
     arms: Vec<(EntityId, ItemStack, Option<Pos>)>,
     crafts: Vec<(EntityId, CraftProgress)>,
     drills: Vec<(EntityId, f64, u32)>,
+    charges: Vec<(EntityId, u64)>,
     /// References that named no entity or line of the right kind.
     pub ignored: u32,
 }
@@ -73,6 +74,7 @@ impl WorldBuilder {
             arms: vec![],
             crafts: vec![],
             drills: vec![],
+            charges: vec![],
             ignored: 0,
         }
     }
@@ -205,12 +207,11 @@ impl WorldBuilder {
     /// Charge of an accumulator, micro-joules. Equal accumulators of a network
     /// share theirs.
     pub fn charge(&mut self, id: EntityId, uj: u64) {
-        if self.w.accumulator_charge(id).is_some() {
-            self.w.disconnect_member(id);
-            self.w.connect_member_charged(id, uj);
-        } else {
-            self.count(false);
+        let ok = self.w.accumulator_charge(id).is_some();
+        if ok {
+            self.charges.push((id, uj));
         }
+        self.count(ok);
     }
     /// A wire between two poles, whatever their distance. Naming it from both
     /// ends is fine.
@@ -269,7 +270,11 @@ impl WorldBuilder {
     }
 
     /// Items that found no room on their line are events of the new world.
-    pub fn finish(mut self) -> World {
+    pub fn finish(self) -> World {
+        self.finish_counted().0
+    }
+    /// Also returns the final count of `ignored` references.
+    pub fn finish_counted(mut self) -> (World, u32) {
         for (id, k, len) in std::mem::take(&mut self.lens) {
             let ok = self.line(id, k).is_some_and(|(s, l)| {
                 let net = &mut self.w.belts[s].net;
@@ -300,6 +305,11 @@ impl WorldBuilder {
             let ok = self.w.set_splitter(id, cfg).is_ok();
             self.count(ok);
         }
+        // All out before any goes back in: one that leaves takes its share of
+        // the charge its network holds by then.
+        let charges = std::mem::take(&mut self.charges);
+        charges.iter().for_each(|c| self.w.disconnect_member(c.0));
+        charges.iter().for_each(|c| self.w.connect_member_charged(c.0, c.1));
         for f in 0..self.w.forces.len() {
             if self.w.forces[f].bonuses != Default::default() {
                 self.w.apply_bonuses(ForceId(f as u8));
@@ -328,6 +338,26 @@ impl WorldBuilder {
         }
         // Every machine is on the wake queue since it was placed, so the first
         // tick puts each to work or to sleep.
-        self.w
+        (self.w, self.ignored)
+    }
+}
+
+// --- importer ---------------------------------------------------------------
+
+/// What an importer checks a built world with.
+impl World {
+    /// The entities under an arm's pickup and drop points, `NONE` for bare
+    /// ground.
+    pub fn arm_targets(&self, id: EntityId) -> Option<[EntityId; 2]> {
+        let i = self.inserter_row(id)?;
+        let s = &self.surfaces[self.ents.info(id)?.surface.idx()];
+        Some(self.inserter_points(i).map(|p| {
+            let (x, y) = p.tile();
+            s.at(x, y)
+        }))
+    }
+    /// Items that lost their place on a belt, among the undrained events.
+    pub fn undrained_spills(&self) -> usize {
+        self.events.iter().filter(|e| matches!(e, crate::Event::ItemSpilled { .. })).count()
     }
 }

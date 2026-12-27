@@ -2,7 +2,8 @@
 //!
 //! [`Bundle::open`] loads the name tables; [`Bundle::read`] then hands every
 //! record to a [`Visitor`] in a fixed order: for each surface its properties,
-//! ground, ore, entities (file order) and fluid pools, then forces, trains,
+//! ground, ore, entities (file order), fluid pools, rail segments and rail
+//! crossings, then forces, trains,
 //! logistic, circuit and electric networks, platforms and players. One line is
 //! in memory at a time.
 
@@ -16,7 +17,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 /// Version of `FORMAT.md` this reads.
-pub const FORMAT: i64 = 1;
+pub const FORMAT: i64 = 2;
 
 #[derive(Debug)]
 pub enum ImportError {
@@ -25,8 +26,6 @@ pub enum ImportError {
     Bad { file: PathBuf, line: u64, message: String },
     /// The visitor asked to stop.
     Stopped { file: PathBuf, line: u64, message: String },
-    /// The bundle was read, but there is nothing to build a world with yet.
-    NotWired { records: u64 },
 }
 impl fmt::Display for ImportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -35,9 +34,6 @@ impl fmt::Display for ImportError {
             ImportError::Bad { file, line: 0, message } => write!(f, "{}: {message}", file.display()),
             ImportError::Bad { file, line, message } | ImportError::Stopped { file, line, message } => {
                 write!(f, "{}:{line}: {message}", file.display())
-            }
-            ImportError::NotWired { records } => {
-                write!(f, "world construction not wired yet (read {records} records without error)")
             }
         }
     }
@@ -78,6 +74,8 @@ pub enum Record<'a> {
     Ore(OreChunk),
     Entity(Entity<'a>),
     FluidSegment(FluidSegment),
+    RailSegment(RailSegment),
+    RailCrossing(RailCrossing),
     Force(Force<'a>),
     Train(Train<'a>),
     LogisticNetwork(LogisticNetwork<'a>),
@@ -102,6 +100,29 @@ impl<A: Visitor, B: Visitor> Visitor for (&mut A, &mut B) {
         self.0.record(at, record)?;
         self.1.record(at, record)
     }
+}
+
+/// The files that belong to no surface, in reading order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Global {
+    Forces,
+    Trains,
+    Logistics,
+    Circuits,
+    Electric,
+    Platforms,
+    Players,
+}
+impl Global {
+    const ALL: [Global; 7] = [
+        Global::Forces,
+        Global::Trains,
+        Global::Logistics,
+        Global::Circuits,
+        Global::Electric,
+        Global::Platforms,
+        Global::Players,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,7 +266,8 @@ impl Bundle {
 
         let defines = read_json(&root.join("defines.json"))?;
         let file = root.join("prototypes.json");
-        let names = Names::new(&read_text(&file)?, &defines, &forces)
+        let footprints = read_json(&root.join("footprints.json"))?;
+        let names = Names::new(&read_text(&file)?, &defines, &footprints, &forces)
             .map_err(|message| ImportError::Bad { file, line: 0, message })?;
         Ok(Bundle { root: root.into(), tick, manifest, surfaces, names })
     }
@@ -256,16 +278,31 @@ impl Bundle {
         for surface in &self.surfaces {
             self.surface(surface, &mut s)?;
         }
-        let file = |n: &str| self.root.join(n);
-        stream!(&mut s, file("forces.jsonl"), None, |r, _| Ok(Record::Force(r)))?;
-        stream!(&mut s, file("trains.jsonl"), None, |r, _| Ok(Record::Train(r)))?;
-        stream!(&mut s, file("logistics.jsonl"), None, |r, _| Ok(Record::LogisticNetwork(r)))?;
-        stream!(&mut s, file("circuits.jsonl"), None, |r, _| Ok(Record::CircuitNetwork(r)))?;
-        stream!(&mut s, file("electric.jsonl"), None, |r, _| Ok(Record::ElectricNetwork(r)))?;
-        stream!(&mut s, file("platforms.jsonl"), None, |r, _| Ok(Record::Platform(r)))?;
-        stream!(&mut s, file("players.jsonl"), None, |r, _| Ok(Record::Player(r)))?;
+        for part in Global::ALL {
+            self.global(part, &mut s)?;
+        }
         s.log.drift = s.cx.drift.into_inner();
         Ok(s.log)
+    }
+
+    /// Reads one of the global files alone, for what is needed ahead of its
+    /// turn.
+    pub fn read_global(&self, part: Global, visitor: &mut dyn Visitor) -> Result<(), ImportError> {
+        let mut s = Session { cx: Cx::new(&self.names), on_bad: OnBadLine::Stop, log: ReadLog::default(), visitor };
+        self.global(part, &mut s)
+    }
+
+    fn global(&self, part: Global, s: &mut Session<'_, '_>) -> Result<(), ImportError> {
+        let file = |n: &str| self.root.join(n);
+        match part {
+            Global::Forces => stream!(s, file("forces.jsonl"), None, |r, _| Ok(Record::Force(r))),
+            Global::Trains => stream!(s, file("trains.jsonl"), None, |r, _| Ok(Record::Train(r))),
+            Global::Logistics => stream!(s, file("logistics.jsonl"), None, |r, _| Ok(Record::LogisticNetwork(r))),
+            Global::Circuits => stream!(s, file("circuits.jsonl"), None, |r, _| Ok(Record::CircuitNetwork(r))),
+            Global::Electric => stream!(s, file("electric.jsonl"), None, |r, _| Ok(Record::ElectricNetwork(r))),
+            Global::Platforms => stream!(s, file("platforms.jsonl"), None, |r, _| Ok(Record::Platform(r))),
+            Global::Players => stream!(s, file("players.jsonl"), None, |r, _| Ok(Record::Player(r))),
+        }
     }
 
     fn surface(&self, entry: &SurfaceEntry, s: &mut Session<'_, '_>) -> Result<(), ImportError> {
@@ -277,6 +314,8 @@ impl Bundle {
         stream!(s, file("tiles.jsonl"), on, |r, _| TileChunk::from_raw(r).map(Record::Tiles))?;
         stream!(s, file("resources.jsonl"), on, |r, _| Ok(Record::Ore(r)))?;
         stream!(s, file("entities.jsonl"), on, |r, cx| Entity::from_raw(r, cx).map(Record::Entity))?;
-        stream!(s, file("fluids.jsonl"), on, |r, _| Ok(Record::FluidSegment(r)))
+        stream!(s, file("fluids.jsonl"), on, |r, _| Ok(Record::FluidSegment(r)))?;
+        stream!(s, file("rail_segments.jsonl"), on, |r, _| Ok(Record::RailSegment(r)))?;
+        stream!(s, file("rail_crossings.jsonl"), on, |r, _| Ok(Record::RailCrossing(r)))
     }
 }
