@@ -6,15 +6,25 @@ import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.OpenPayload;
 import dev.throughput.world.SimMenu;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
@@ -23,55 +33,60 @@ import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What every machine screen shares. Subclasses say what goes where in
- * {@link #arrange}; the machine's slots, clicks, drags and tooltips are handled
- * here. The screen shows the sim as it is each tick and changes it only by
- * asking: nothing moves on screen until the sim has moved it.
+ * What every machine screen shares. A subclass says in {@link #main} what goes
+ * on its first page; pages that depend only on what the core reports, such as
+ * the one for circuits, are added to every screen by {@link Pages}. Slots,
+ * clicks, drags, tooltips and settings are handled here. The screen shows the
+ * sim as it is each tick and changes it only by asking: nothing moves on screen
+ * until the sim has moved it.
  */
 public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	/** Machine area, relative to the panel. */
 	static final int LEFT = 10;
 	static final int TOP = 24;
 	static final int INNER = SimMenu.WIDTH - 2 * LEFT;
+	/** Where the first page has to end, for the player's inventory is below. */
+	static final int BOTTOM = SimMenu.INVENTORY_Y - 20;
+	/** Where a page without the inventory ends. */
+	static final int FULL_BOTTOM = SimMenu.HEIGHT - 8;
 
-	/**
-	 * One of the machine's slots. {@code ghost} is an item shown faintly while it
-	 * is empty, or -1.
-	 */
-	record Cell(int x, int y, int role, int index, EntityDetail.Slot slot, int ghost, int flags) {
+	interface Build {
+		void build(Ui ui, EntityDetail d, Protos p);
 	}
 
-	/** Something to click that is not a slot. */
-	record Button(int x, int y, int w, int h, Runnable press, List<Component> tooltip) {
+	/** {@code full} pages take the inventory's place too. */
+	record Page(String name, boolean full, Build layout) {
 	}
 
 	/** Null until the first answer, and once the machine is gone. */
 	protected @Nullable EntityDetail detail;
-	protected final List<Cell> cells = new ArrayList<>();
-	protected final List<Button> buttons = new ArrayList<>();
-	private final List<Cell> dragged = new ArrayList<>();
+	protected final Ui ui;
+	private final Pages shared = new Pages(this);
+	private List<Page> pages = List.of();
+	private String open = "";
+	private boolean full;
+	private final List<Ui.Cell> dragged = new ArrayList<>();
 	private int dragButton = -1;
 
 	SimScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title, SimMenu.WIDTH, SimMenu.HEIGHT);
+		this.ui = new Ui(this.font);
 	}
 
-	/** Fills {@link #cells} and {@link #buttons} from {@link #detail}. */
-	protected abstract void arrange(EntityDetail d, Protos protos);
+	/** The first page. */
+	protected abstract void main(Ui ui, EntityDetail d, Protos p);
 
-	/** Everything but slots; {@code x, y} is the panel's corner. */
-	protected abstract void draw(GuiGraphicsExtractor g, EntityDetail d, Protos protos, int x, int y);
-
-	/** Drawn over everything, for pop-ups. */
-	protected void drawOver(GuiGraphicsExtractor g, EntityDetail d, Protos protos, int x, int y) {
+	/** This class's own pages, first of all {@link #main}. */
+	protected List<Page> pages(EntityDetail d, Protos p) {
+		return List.of(new Page("Machine", false, this::main));
 	}
 
-	protected @Nullable Protos protos() {
+	protected static @Nullable Protos protos() {
 		SimClient sim = ThroughputClient.sim();
 		return sim == null ? null : sim.protos();
 	}
 
-	protected void push(Action action, boolean cursor) {
+	protected static void push(Action action, boolean cursor) {
 		SimClient sim = ThroughputClient.sim();
 
 		if (sim != null) {
@@ -79,14 +94,133 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		}
 	}
 
+	protected static void push(Action action) {
+		push(action, false);
+	}
+
+	/** Asks for the screen of another entity, which has to be in reach. */
+	protected static void visit(int entity) {
+		ClientPlayNetworking.send(new OpenPayload(entity));
+	}
+
+	// ---- settings ----
+
+	/**
+	 * Settings travel whole, so one change must build on the last. Changes wait
+	 * here until the core reports the one before; only then is the next made, to
+	 * a fresh copy of what it reports.
+	 *
+	 * @param now the action that would leave everything as it is
+	 */
+	private record Edit<T>(Part<T> part, Function<T, Action> now, Function<T, Action> change) {
+		@Nullable Action apply(EntityDetail d, boolean changed) {
+			T t = d.part(this.part);
+
+			try {
+				return t == null ? null : (changed ? this.change : this.now).apply(t);
+			} catch (IndexOutOfBoundsException e) {
+				// The line it was for is gone.
+				return null;
+			}
+		}
+	}
+
+	/** Ticks to wait for a change to show before taking it as refused. */
+	private static final int PATIENCE = 20;
+	private final Deque<Edit<?>> edits = new ArrayDeque<>();
+	private @Nullable Edit<?> sent;
+	private byte[] sentBytes = {};
+	private int waited;
+
+	protected <T> void edit(Part<T> part, Function<T, Action> now, Function<T, Action> change) {
+		this.edits.add(new Edit<>(part, now, change));
+	}
+
+	/** For settings that are changed in place. */
+	protected <T> void change(Part<T> part, Function<T, Action> now, Consumer<T> change) {
+		edit(part, now, t -> {
+			change.accept(t);
+			return now.apply(t);
+		});
+	}
+
+	private void settle(EntityDetail d) {
+		if (this.sent != null) {
+			Action now = this.sent.apply(d, false);
+
+			if (now == null || Arrays.equals(now.payload(), this.sentBytes) || ++this.waited > PATIENCE) {
+				this.sent = null;
+			}
+		}
+
+		while (this.sent == null && !this.edits.isEmpty()) {
+			Edit<?> e = this.edits.poll();
+			Action a = e.apply(d, true);
+
+			if (a != null) {
+				push(a);
+				this.sent = e;
+				this.sentBytes = a.payload();
+				this.waited = 0;
+			}
+		}
+	}
+
+	// ---- layout ----
+
 	private void refresh() {
 		SimClient sim = ThroughputClient.sim();
+		Protos p = protos();
 		this.detail = sim == null ? null : sim.detail(this.menu.entity);
-		this.cells.clear();
-		this.buttons.clear();
+		this.ui.begin();
 
-		if (this.detail != null && protos() != null) {
-			arrange(this.detail, protos());
+		if (this.detail == null || p == null) {
+			return;
+		}
+
+		settle(this.detail);
+		List<Page> all = new ArrayList<>(pages(this.detail, p));
+		all.addAll(this.shared.of(this.detail));
+		this.pages = all;
+		Page page = all.stream().filter(k -> k.name.equals(this.open)).findFirst().orElse(all.getFirst());
+		this.open = page.name;
+
+		if (page.full != this.full) {
+			this.full = page.full;
+			updateSlotWidgets();
+		}
+
+		if (all.size() > 1) {
+			tabs(page);
+		}
+
+		page.layout.build(this.ui, this.detail, p);
+		this.ui.end(p);
+	}
+
+	/** Down the left side, outside the panel. */
+	private void tabs(Page now) {
+		int w = this.pages.stream().mapToInt(k -> this.font.width(k.name)).max().orElse(0) + 12;
+		int y = 6;
+
+		for (Page k : this.pages) {
+			this.ui.add(-w, y, w + 1, 16, "tab:" + k.name, (g, px, py, hot) -> {
+				Style.plate(g, px, py, w, 16);
+				g.text(this.font, k.name, px + 6, py + 4, k == now ? Style.AMBER : hot ? Style.TEXT : Style.DIM, false);
+			}, b -> {
+				this.open = k.name;
+				this.ui.leave();
+			}, List.of());
+			y += 18;
+		}
+	}
+
+	@Override
+	protected void updateSlotWidgets() {
+		if (this.full) {
+			setSlotWidgets(List.of());
+		} else {
+			super.updateSlotWidgets();
 		}
 	}
 
@@ -115,7 +249,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		for (int i = firstRow * columns; i < Math.min(n, (firstRow + rows) * columns); i++) {
 			int at = i - firstRow * columns;
 			EntityDetail.Slot s = inv.slots().get(i);
-			this.cells.add(new Cell(x + 1 + at % columns * 18, y + 1 + at / columns * 18, inv.role(), i, s,
+			this.ui.cells.add(new Ui.Cell(x + 1 + at % columns * 18, y + 1 + at / columns * 18, inv.role(), i, s,
 					s.count() == 0 ? s.item() >= 0 ? s.item() : s.filter() : -1, inv.flags()));
 		}
 
@@ -129,9 +263,15 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		super.extractBackground(g);
 		int x = this.leftPos;
 		int y = this.topPos;
-		Style.panel(g, x, y, this.imageWidth, SimMenu.INVENTORY_Y - 16);
-		Style.panel(g, x + SimMenu.INVENTORY_X - 10, y + SimMenu.INVENTORY_Y - 15, 9 * 18 + 19, this.imageHeight - SimMenu.INVENTORY_Y + 15);
-		this.menu.slots.forEach(s -> Style.slot(g, x + s.x, y + s.y));
+
+		if (this.full) {
+			Style.panel(g, x, y, this.imageWidth, this.imageHeight);
+		} else {
+			Style.panel(g, x, y, this.imageWidth, SimMenu.INVENTORY_Y - 16);
+			Style.panel(g, x + SimMenu.INVENTORY_X - 10, y + SimMenu.INVENTORY_Y - 15, 9 * 18 + 19, this.imageHeight - SimMenu.INVENTORY_Y + 15);
+			this.menu.slots.forEach(s -> Style.slot(g, x + s.x, y + s.y));
+		}
+
 		Protos p = protos();
 
 		if (this.detail == null || p == null) {
@@ -139,22 +279,22 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		}
 
 		Style.lamp(g, x + 11, y + 9, Style.stateColor(this.detail));
-		draw(g, this.detail, p, x, y);
+		this.ui.drawBase(g, x, y);
 
-		for (Cell c : this.cells) {
-			Style.slot(g, x + c.x, y + c.y);
+		for (Ui.Cell c : this.ui.cells) {
+			Style.slot(g, x + c.x(), y + c.y());
 
-			if (c.slot.count() > 0) {
-				item(g, p, c.slot.item(), c.slot.quality(), x + c.x, y + c.y, count(c.slot.count()));
-			} else if (c.ghost >= 0) {
-				item(g, p, c.ghost, p.baseQuality, x + c.x, y + c.y, null);
+			if (c.slot().count() > 0) {
+				item(g, p, c.slot().item(), c.slot().quality(), x + c.x(), y + c.y(), count(c.slot().count()));
+			} else if (c.ghost() >= 0) {
+				item(g, p, c.ghost(), p.baseQuality, x + c.x(), y + c.y(), null);
 				g.nextStratum();
-				g.fill(x + c.x, y + c.y, x + c.x + 16, y + c.y + 16, 0xB0343634);
+				g.fill(x + c.x(), y + c.y(), x + c.x() + 16, y + c.y() + 16, 0xB0343634);
 			}
 
-			if (this.dragged.contains(c) || c == cellAt(g.mouseX(), g.mouseY())) {
+			if (this.dragged.contains(c) || !this.ui.picking() && c == cellAt(g.mouseX(), g.mouseY())) {
 				g.nextStratum();
-				g.fill(x + c.x, y + c.y, x + c.x + 16, y + c.y + 16, 0x50E0A030);
+				g.fill(x + c.x(), y + c.y(), x + c.x() + 16, y + c.y() + 16, 0x50E0A030);
 			}
 		}
 	}
@@ -166,32 +306,49 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 
 		if (this.detail != null && p != null) {
 			g.nextStratum();
-			drawOver(g, this.detail, p, this.leftPos, this.topPos);
-			tooltip(g, p);
+			this.ui.drawTop(g, this.leftPos, this.topPos);
+
+			if (!this.ui.tooltip(g, this.leftPos, this.topPos) && !this.ui.picking()) {
+				tooltip(g, p);
+			}
 		}
 	}
 
 	@Override
 	protected void extractLabels(GuiGraphicsExtractor g) {
-		g.text(this.font, this.title, 21, 8, Style.TEXT, false);
-		g.text(this.font, this.playerInventoryTitle, SimMenu.INVENTORY_X, SimMenu.INVENTORY_Y - 11, Style.DIM, false);
+		g.text(this.font, this.font.plainSubstrByWidth(this.title.getString(), INNER - 80), 21, 8, Style.TEXT, false);
+
+		if (!this.full) {
+			g.text(this.font, this.playerInventoryTitle, SimMenu.INVENTORY_X, SimMenu.INVENTORY_Y - 11, Style.DIM, false);
+		}
 	}
 
 	private void tooltip(GuiGraphicsExtractor g, Protos p) {
-		Button b = buttonAt(g.mouseX(), g.mouseY());
-		Cell c = b != null || covered(g.mouseX(), g.mouseY()) ? null : cellAt(g.mouseX(), g.mouseY());
+		Ui.Cell c = cellAt(g.mouseX(), g.mouseY());
 
-		if (b != null && !b.tooltip.isEmpty()) {
-			g.setTooltipForNextFrame(this.font, b.tooltip, Optional.empty(), g.mouseX(), g.mouseY());
-		} else if (c != null && this.menu.getCarried().isEmpty() && (c.slot.count() > 0 || c.ghost >= 0)) {
-			int item = c.slot.count() > 0 ? c.slot.item() : c.ghost;
-			List<Component> lines = new ArrayList<>();
-			lines.add(Throughput.stack(p, item, c.slot.count() > 0 ? c.slot.quality() : p.baseQuality, 1).getHoverName());
+		if (c == null || !this.menu.getCarried().isEmpty()) {
+			return;
+		}
 
-			if (c.slot.count() > 0) {
-				lines.add(Component.literal(String.format(Locale.ROOT, "%,d", c.slot.count())).withColor(Style.DIM));
+		List<Component> lines = new ArrayList<>();
+
+		if (c.slot().count() > 0 || c.ghost() >= 0) {
+			boolean held = c.slot().count() > 0;
+			lines.add(Component.literal(Icons.itemName(p, held ? c.slot().item() : c.ghost(), held ? c.slot().quality() : p.baseQuality)));
+
+			if (held) {
+				lines.add(Component.literal(String.format(Locale.ROOT, "%,d", c.slot().count())).withColor(Style.DIM));
 			}
+		}
 
+		if ((c.flags() & Layout.INV_FILTERS) != 0) {
+			lines.add(Component.literal("Click to choose, right-click to clear").withColor(Style.DIM));
+		} else if ((c.flags() & Layout.INV_SETTINGS) != 0) {
+			lines.add(Component.literal(c.slot().filter() >= 0 ? "Only for " + Icons.itemName(p, c.slot().filter(), p.baseQuality)
+					: "Middle-click to keep it for one item").withColor(Style.DIM));
+		}
+
+		if (!lines.isEmpty()) {
 			g.setTooltipForNextFrame(this.font, lines, Optional.empty(), g.mouseX(), g.mouseY());
 		}
 	}
@@ -213,12 +370,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 				: n < 1_000_000 ? n / 1000 + "k" : n / 1_000_000 + "M";
 	}
 
-	protected void text(GuiGraphicsExtractor g, String s, int x, int y, int color) {
-		g.text(this.font, s, x, y, color, false);
-	}
-
 	/** One line on where its energy comes from and whether that suffices. */
-	protected String energy(EntityDetail d) {
+	static String energy(EntityDetail d) {
 		return switch (d.energy()) {
 		// 60 ticks a second, millionths of a joule.
 		case Layout.ENERGY_ELECTRIC -> Facts.scaled(d.draw() * 60 / 1e6, "W") + ", network at " + d.clockRate() * 100 / 65535 + "%";
@@ -241,6 +394,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		case Layout.ROLE_FUEL -> "Fuel";
 		case Layout.ROLE_MODULES -> "Modules";
 		case Layout.ROLE_BURNT -> "Spent";
+		case Layout.ROLE_TRASH -> "To be taken away";
+		case Layout.ROLE_ROBOTS -> "Robots";
 		case Layout.ROLE_HAND -> "In hand";
 		case Layout.ROLE_LANE -> "Left lane";
 		case Layout.ROLE_LANE + 1 -> "Right lane";
@@ -270,17 +425,12 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 
 	// ---- input ----
 
-	/** True where a pop-up hides the slots beneath. */
-	protected boolean covered(double mouseX, double mouseY) {
-		return false;
-	}
-
-	private @Nullable Cell cellAt(double mouseX, double mouseY) {
+	private Ui.@Nullable Cell cellAt(double mouseX, double mouseY) {
 		double x = mouseX - this.leftPos;
 		double y = mouseY - this.topPos;
 
-		for (Cell c : this.cells) {
-			if (x >= c.x - 1 && x < c.x + 17 && y >= c.y - 1 && y < c.y + 17) {
+		for (Ui.Cell c : this.ui.cells) {
+			if (x >= c.x() - 1 && x < c.x() + 17 && y >= c.y() - 1 && y < c.y() + 17) {
 				return c;
 			}
 		}
@@ -288,44 +438,75 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		return null;
 	}
 
-	private @Nullable Button buttonAt(double mouseX, double mouseY) {
-		double x = mouseX - this.leftPos;
-		double y = mouseY - this.topPos;
-
-		// Later ones lie on top.
-		for (Button b : this.buttons.reversed()) {
-			if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
-				return b;
-			}
+	@Override
+	public boolean keyPressed(KeyEvent event) {
+		if (this.ui.key(event)) {
+			refresh();
+			return true;
 		}
 
-		return null;
+		return super.keyPressed(event);
+	}
+
+	@Override
+	public boolean charTyped(CharacterEvent event) {
+		if (this.ui.typed(event)) {
+			refresh();
+			return true;
+		}
+
+		return super.charTyped(event);
+	}
+
+	@Override
+	public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+		if (this.ui.wheel(x - this.leftPos, y - this.topPos, scrollY)) {
+			refresh();
+			return true;
+		}
+
+		return super.mouseScrolled(x, y, scrollX, scrollY);
+	}
+
+	private void setFilter(Ui.Cell c, int item) {
+		push(Action.setFilter(this.menu.entity, c.role(), c.index(), item));
+	}
+
+	/** Filters name items, they do not hold them: nothing is spent. */
+	private void filter(Ui.Cell c, boolean clear, Protos p) {
+		String name = this.menu.getCarried().get(Throughput.SIM_ITEM);
+
+		if (clear || name != null) {
+			setFilter(c, clear ? -1 : p.itemId(name));
+		} else {
+			this.ui.open(Picker.plainItem(p, "No filter", item -> setFilter(c, item)));
+		}
 	}
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		Button b = event.isLeftMouse() ? buttonAt(event.x(), event.y()) : null;
+		Protos p = protos();
 
-		if (b != null) {
-			b.press.run();
-			return true;
-		} else if (covered(event.x(), event.y())) {
+		if (this.ui.click(event.x() - this.leftPos, event.y() - this.topPos, event)) {
+			refresh();
 			return true;
 		}
 
-		Cell c = event.isLeftMouse() || event.isRightMouse() ? cellAt(event.x(), event.y()) : null;
+		Ui.Cell c = p == null ? null : cellAt(event.x(), event.y());
 
 		if (c == null) {
 			return super.mouseClicked(event, doubleClick);
 		}
 
-		if ((c.flags & Layout.INV_FILTERS) != 0) {
-			// Filters name items, they do not hold them: nothing is spent.
-			String name = this.menu.getCarried().get(Throughput.SIM_ITEM);
-			int item = event.isRightMouse() || name == null || protos() == null ? -1 : protos().itemId(name);
-			push(Action.setFilter(this.menu.entity, c.role, c.index, item), false);
+		if ((c.flags() & Layout.INV_FILTERS) != 0) {
+			filter(c, event.isRightMouse(), p);
+			refresh();
 			return true;
-		} else if ((c.flags & Layout.INV_READ_ONLY) != 0) {
+		} else if (event.isMiddleMouse() && (c.flags() & Layout.INV_SETTINGS) != 0) {
+			filter(c, false, p);
+			refresh();
+			return true;
+		} else if ((c.flags() & Layout.INV_READ_ONLY) != 0 || !event.isLeftMouse() && !event.isRightMouse()) {
 			return true;
 		}
 
@@ -334,12 +515,12 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 			this.dragButton = event.button();
 			this.dragged.clear();
 			this.dragged.add(c);
-		} else if (c.slot.count() > 0) {
-			int n = event.isRightMouse() ? (c.slot.count() + 1) / 2 : c.slot.count();
+		} else if (c.slot().count() > 0) {
+			int n = event.isRightMouse() ? (c.slot().count() + 1) / 2 : c.slot().count();
 			boolean cursor = !event.hasShiftDown();
 			// The cursor holds one Minecraft stack; the rest stays put.
 			n = cursor ? Math.min(n, Throughput.ITEM.getDefaultMaxStackSize()) : n;
-			push(Action.takeStack(this.menu.entity, c.role, c.index, c.slot.item(), n), cursor);
+			push(Action.takeStack(this.menu.entity, c.role(), c.index(), c.slot().item(), n), cursor);
 		}
 
 		return true;
@@ -351,9 +532,9 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 			return super.mouseDragged(event, dx, dy);
 		}
 
-		Cell c = cellAt(event.x(), event.y());
+		Ui.Cell c = cellAt(event.x(), event.y());
 
-		if (c != null && (c.flags & (Layout.INV_FILTERS | Layout.INV_READ_ONLY)) == 0 && this.dragged.stream().noneMatch(o -> o.role == c.role && o.index == c.index)
+		if (c != null && (c.flags() & (Layout.INV_FILTERS | Layout.INV_READ_ONLY)) == 0 && this.dragged.stream().noneMatch(o -> o.role() == c.role() && o.index() == c.index())
 				&& this.dragged.size() < this.menu.getCarried().getCount()) {
 			this.dragged.add(c);
 		}
@@ -390,29 +571,29 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 
 		int each = single ? 1 : carried.getCount() / this.dragged.size();
 
-		for (Cell c : this.dragged) {
-			EntityDetail.Slot s = c.slot;
+		for (Ui.Cell c : this.dragged) {
+			EntityDetail.Slot s = c.slot();
 
 			// A chest slot with something else in it: swap, as players expect.
-			if (this.dragged.size() == 1 && !single && c.role == Layout.ROLE_MAIN && s.count() > 0 && s.count() <= Throughput.ITEM.getDefaultMaxStackSize()
+			if (this.dragged.size() == 1 && !single && c.role() == Layout.ROLE_MAIN && s.count() > 0 && s.count() <= Throughput.ITEM.getDefaultMaxStackSize()
 					&& (s.item() != item || s.quality() != quality)) {
-				push(Action.takeStack(this.menu.entity, c.role, c.index, s.item(), s.count()), true);
+				push(Action.takeStack(this.menu.entity, c.role(), c.index(), s.item(), s.count()), true);
 			}
 
-			push(Action.putStack(this.menu.entity, c.role, c.index, item, quality, each), true);
+			push(Action.putStack(this.menu.entity, c.role(), c.index(), item, quality, each), true);
 		}
 	}
 
 	/** For tests: the middle of a machine slot on screen, or null. */
 	public double @Nullable [] slotCentre(int role, int index) {
-		return this.cells.stream().filter(c -> c.role == role && c.index == index).findFirst()
-				.map(c -> new double[] {this.leftPos + c.x + 8, this.topPos + c.y + 8}).orElse(null);
+		return this.ui.cells.stream().filter(c -> c.role() == role && c.index() == index).findFirst()
+				.map(c -> new double[] {this.leftPos + c.x() + 8, this.topPos + c.y() + 8}).orElse(null);
 	}
 
-	/** For tests: the middle of the button whose tooltip starts like this, or null. */
-	public double @Nullable [] buttonCentre(String tooltip) {
-		return this.buttons.reversed().stream().filter(b -> !b.tooltip.isEmpty() && b.tooltip.getFirst().getString().startsWith(tooltip)).findFirst()
-				.map(b -> new double[] {this.leftPos + b.x + b.w / 2.0, this.topPos + b.y + b.h / 2.0}).orElse(null);
+	/** For tests: the middle of the button, field or icon whose name starts like this, or null. */
+	public double @Nullable [] buttonCentre(String name) {
+		double[] at = this.ui.centre(name);
+		return at == null ? null : new double[] {this.leftPos + at[0], this.topPos + at[1]};
 	}
 
 	/** For tests: the middle of one of the player's slots on screen. */

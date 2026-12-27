@@ -1,0 +1,634 @@
+diff --git a/crates/tp-ffi/include/throughput.h b/crates/tp-ffi/include/throughput.h
+index eab9baa..f25e081 100644
+--- a/crates/tp-ffi/include/throughput.h
++++ b/crates/tp-ffi/include/throughput.h
+@@ -203,6 +203,7 @@ extern "C" {
+ #define TP_UNIT_RESOURCE 10
+ #define TP_UNIT_TECH 11
+ #define TP_UNIT_NETWORK 12
++#define TP_UNIT_TEMPERATURE 13
+ #define TP_FACT_PICKUP_ENTITY 1
+ #define TP_FACT_PICKUP_X 2
+ #define TP_FACT_PICKUP_Z 3
+@@ -239,6 +240,28 @@ extern "C" {
+ #define TP_FACT_SPLIT_FILTER 34
+ #define TP_FACT_STORE 35
+ #define TP_FACT_PRODUCED 36
++#define TP_FACT_TEMPERATURE 60
++#define TP_FACT_PUMP_FLOW 61
++#define TP_FACT_MADE 62
++#define TP_FACT_OFFERED 63
++#define TP_FACT_BURNING 64
++#define TP_FACT_NEIGHBOURS 65
++#define TP_FACT_HEAT_OUTPUT 66
++#define TP_PART_CONTROL 1
++#define TP_PART_COMBINATOR 2
++#define TP_PART_SIGNALS 3
++#define TP_PART_DEVICE 4
++#define TP_PART_FLUIDS 5
++#define TP_PART_LOGISTIC_CHEST 6
++#define TP_PART_ROBOPORT 7
++#define TP_PART_LOGISTIC_NETWORK 8
++#define TP_PART_STOP 9
++#define TP_PART_RAIL_SIGNAL 10
++#define TP_PART_TRAIN 11
++#define TP_PART_STATIONS 12
++#define TP_PART_CARRIAGE 13
++#define TP_PART_RESEARCH 14
++#define TP_PART_BEACON 15
+ #define TP_EV_SURFACE_CREATED 0
+ #define TP_EV_TILES_CHANGED 1
+ #define TP_EV_BUILT 2
+@@ -327,6 +350,7 @@ extern "C" {
+ #define TP_TABLE_RESOURCES 7
+ #define TP_TABLE_TECHS 8
+ #define TP_TABLE_FORCES 20
++#define TP_TABLE_SIGNALS 21
+ #define TP_RECIPE_PART 21
+ #define TP_GROUND_SOIL 0
+ #define TP_GROUND_TURF 1
+diff --git a/crates/tp-ffi/src/detail.rs b/crates/tp-ffi/src/detail.rs
+index e281c99..8efc4cd 100644
+--- a/crates/tp-ffi/src/detail.rs
++++ b/crates/tp-ffi/src/detail.rs
+@@ -240,10 +240,33 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
+             facts.big(FACT_CHARGE, UNIT_MICROJOULE, w.accumulator_charge(id).unwrap_or(0) as u128);
+             facts.big(FACT_CHARGE_CAPACITY, UNIT_MICROJOULE, *capacity as u128);
+         }
++        EntityData::Pump { .. } => facts.big(FACT_PUMP_FLOW, UNIT_FLUID_AMOUNT, w.pump_moved(id).unwrap_or(0) as u128 * TICKS_PER_SECOND as u128),
++        EntityData::Boiler { .. } => {
++            let v = w.boiler_view(id).expect("a boiler has a view");
++            facts.big(FACT_FUEL_ENERGY, UNIT_MICROJOULE, v.fuel_energy as u128);
++            facts.big(FACT_MADE, UNIT_FLUID_AMOUNT, v.made as u128 * TICKS_PER_SECOND as u128);
++        }
++        EntityData::Generator { .. } if class == Class::Generator => {
++            let v = w.generator_view(id).expect("a generator has a view");
++            facts.big(FACT_OFFERED, UNIT_POWER, v.offered as u128);
++        }
++        EntityData::Reactor { .. } => {
++            let v = w.reactor_view(id).expect("a reactor has a view");
++            d.progress = v.progress.min(0xFFFF) as u16;
++            facts.add(FACT_BURNING, UNIT_ITEM, if v.burning.is_some() { v.burning.0 as i64 } else { -1 });
++            facts.add(FACT_NEIGHBOURS, UNIT_COUNT, v.neighbours as i64);
++            facts.big(FACT_HEAT_OUTPUT, UNIT_POWER, v.output as u128);
++        }
+         EntityData::Pole { .. } => w.wires(id).for_each(|p| facts.entity(FACT_WIRE, Some(p))),
+         _ => {}
+     }
+ 
++    if let Some(t) = w.heat_temp(id) {
++        facts.add(FACT_TEMPERATURE, UNIT_TEMPERATURE, t as i64);
++    }
++    if let Some(v) = w.roboport_view(id) {
++        invs.push(Inventory { role: ROLE_ROBOTS, flags: 0, bar: v.robots.len() as u16, slots: v.robots.iter().map(|s| (*s, ItemId::NONE)).collect() });
++    }
+     if let Some(uj) = w.produced(id) {
+         facts.big(FACT_PRODUCED, UNIT_POWER, uj as u128);
+     }
+@@ -287,5 +310,6 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
+         out.u8(0);
+         out.i64(v);
+     }
++    crate::parts::put(w, id, info, class, &mut out);
+     out.buf
+ }
+diff --git a/crates/tp-ffi/src/layout.rs b/crates/tp-ffi/src/layout.rs
+index 7afacf2..3190809 100644
+--- a/crates/tp-ffi/src/layout.rs
++++ b/crates/tp-ffi/src/layout.rs
+@@ -190,7 +190,8 @@ pub const RAIL_OTHER: u8 = 5;
+ //   48 draw u64 (electric draw at full power, micro-joules per tick)
+ //   56 status u8 (STATUS_*), pad u8[3]
+ // then per inventory an INVENTORY head and `n_slots` SLOT records,
+-// then n_facts u16 and FACT records. Ignore bytes after that.
++// then n_facts u16 and FACT records, then n_parts u16 and per part tag u16
++// (PART_*), len u32 and that many bytes; see `parts.rs`. Skip unknown tags.
+ pub const DETAIL_HEAD: usize = 60;
+ // role u8 (ROLE_*), flags u8 (INV_*), bar u16, n_slots u16
+ pub const INVENTORY: usize = 6;
+@@ -299,6 +300,8 @@ pub const UNIT_ENTITY: u8 = 9;
+ pub const UNIT_RESOURCE: u8 = 10;
+ pub const UNIT_TECH: u8 = 11;
+ pub const UNIT_NETWORK: u8 = 12;
++/// 1/100 degree
++pub const UNIT_TEMPERATURE: u8 = 13;
+ 
+ /// Where an arm, drill or loader takes from and gives to. The entity is what
+ /// covers that point now, -1 for bare ground.
+@@ -351,6 +354,33 @@ pub const FACT_SPLIT_FILTER: u16 = 34;
+ pub const FACT_STORE: u16 = 35;
+ /// What a generator or solar panel gave in the last tick.
+ pub const FACT_PRODUCED: u16 = 36;
++/// Of a heat buffer.
++pub const FACT_TEMPERATURE: u16 = 60;
++/// What a pump moves, and a boiler makes, a second.
++pub const FACT_PUMP_FLOW: u16 = 61;
++pub const FACT_MADE: u16 = 62;
++/// What a generator could give.
++pub const FACT_OFFERED: u16 = 63;
++/// A reactor's fuel, working neighbours and heat given.
++pub const FACT_BURNING: u16 = 64;
++pub const FACT_NEIGHBOURS: u16 = 65;
++pub const FACT_HEAT_OUTPUT: u16 = 66;
++
++pub const PART_CONTROL: u16 = 1;
++pub const PART_COMBINATOR: u16 = 2;
++pub const PART_SIGNALS: u16 = 3;
++pub const PART_DEVICE: u16 = 4;
++pub const PART_FLUIDS: u16 = 5;
++pub const PART_LOGISTIC_CHEST: u16 = 6;
++pub const PART_ROBOPORT: u16 = 7;
++pub const PART_LOGISTIC_NETWORK: u16 = 8;
++pub const PART_STOP: u16 = 9;
++pub const PART_RAIL_SIGNAL: u16 = 10;
++pub const PART_TRAIN: u16 = 11;
++pub const PART_STATIONS: u16 = 12;
++pub const PART_CARRIAGE: u16 = 13;
++pub const PART_RESEARCH: u16 = 14;
++pub const PART_BEACON: u16 = 15;
+ 
+ // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
+ // know every kind, which ABI_VERSION guarantees. ----
+@@ -539,11 +569,16 @@ pub const TABLE_QUALITIES: u32 = 6;
+ /// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out)
+ pub const TABLE_RESOURCES: u32 = 7;
+ /// max_level u32, ticks u32 (per unit at lab speed 1), n_packs u8, then per
+-/// pack item u16, count u32
++/// pack item u16, count u32; then first_level u32, n_needs u16 and tech u16 each
+ pub const TABLE_TECHS: u32 = 8;
+ // --- world-fix ---
+ /// Row = force id. flags u8 (1 = players belong to it unless told otherwise)
+ pub const TABLE_FORCES: u32 = 20;
++/// Row = signal id / number of qualities; the remainder is the rank of the
++/// quality by level. kind u8 (`SignalKind`), index u16 (in the table of that
++/// kind), special u8 (`signals::special`; such a row's ids are not used),
++/// colour u32 (0xRRGGBB, all ones for none)
++pub const TABLE_SIGNALS: u32 = 21;
+ // kind u8 (0 item, 1 fluid), id u16, min u64, max u64 (fluids in 1/65536 unit),
+ // chance u16 (65535 = certain)
+ pub const RECIPE_PART: usize = 21;
+diff --git a/crates/tp-ffi/src/lib.rs b/crates/tp-ffi/src/lib.rs
+index 68b9c2d..57fe6e5 100644
+--- a/crates/tp-ffi/src/lib.rs
++++ b/crates/tp-ffi/src/lib.rs
+@@ -11,6 +11,7 @@ mod frames;
+ mod guard;
+ pub mod layout;
+ mod live;
++mod parts;
+ mod real;
+ mod sections;
+ mod synth;
+diff --git a/crates/tp-ffi/src/parts.rs b/crates/tp-ffi/src/parts.rs
+new file mode 100644
+index 0000000..a08e6c8
+--- /dev/null
++++ b/crates/tp-ffi/src/parts.rs
+@@ -0,0 +1,216 @@
++//! The tail of `tp_query_entity`: settings and state too rich for a fact. Each
++//! part is self-contained and carries its length, so a reader skips what it does
++//! not know. What an action can set is written exactly as the action carries it.
++
++use crate::layout::*;
++use tp_base::*;
++use tp_circuit::{Sel, Wire};
++use tp_logi::NetId;
++use tp_sim::proto::EntityData;
++use tp_sim::snap::Snap;
++use tp_sim::surface::TileRect;
++use tp_sim::*;
++
++#[derive(Default)]
++struct Parts {
++    n: u16,
++    out: Writer,
++}
++
++impl Parts {
++    fn add(&mut self, tag: u16, f: impl FnOnce(&mut Writer)) {
++        self.out.u16(tag);
++        let at = self.out.buf.len();
++        self.out.u32(0);
++        f(&mut self.out);
++        let len = (self.out.buf.len() - at - 4) as u32;
++        self.out.buf[at..at + 4].copy_from_slice(&len.to_le_bytes());
++        self.n += 1;
++    }
++}
++
++/// A count, then the rows, for lists whose length is known only at the end.
++fn list(w: &mut Writer, f: impl FnOnce(&mut Writer) -> u32) {
++    let at = w.buf.len();
++    w.u32(0);
++    let n = f(w);
++    w.buf[at..at + 4].copy_from_slice(&n.to_le_bytes());
++}
++
++fn network(w: &World, n: NetId, out: &mut Writer) {
++    let v = w.logistic_networks().find(|v| v.id == n).expect("the network of an entity");
++    out.u32(n.0 as u32);
++    out.u32(v.roboports);
++    for c in [v.logistic, v.construction] {
++        [c.total, c.docked, c.available, c.charging, c.waiting].iter().for_each(|v| out.u32(*v));
++    }
++    let items = w.network_items(n);
++    out.u32(items.len() as u32);
++    for (k, t) in items {
++        out.u16(k.item().0);
++        out.u8(k.quality().0);
++        out.u64(t.supply);
++        out.u64(t.demand);
++    }
++}
++
++pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut Writer) {
++    let mut p = Parts::default();
++    let data = &w.protos().entities[info.proto.idx()].data;
++
++    // Circuits.
++    if let Some(params) = w.combinator(id) {
++        p.add(PART_COMBINATOR, |o| {
++            params.put(o);
++            w.combinator_output(id).map(|v| v.to_vec()).unwrap_or_default().put(o);
++        });
++    } else if let Some(c) = w.control(id) {
++        p.add(PART_CONTROL, |o| {
++            o.bool(w.circuit_enabled(id));
++            c.put(o);
++        });
++    }
++    let nets = [0u8, 1].into_iter().flat_map(|side| [(side, Wire::Red), (side, Wire::Green)]);
++    let nets: Vec<_> = nets.filter_map(|(side, c)| Some((side, c, w.signal_network((id, side), c)?))).collect();
++    if !nets.is_empty() {
++        p.add(PART_SIGNALS, |o| {
++            o.u32(nets.len() as u32);
++            for (side, colour, net) in nets {
++                o.u8(side);
++                o.u8(colour as u8);
++                o.u32(net.0);
++                let sel = Sel::new(colour == Wire::Red, colour == Wire::Green);
++                w.signals_at((id, side), sel).collect::<Vec<_>>().put(o);
++            }
++        });
++    }
++    if let (EntityData::Device { kind, .. }, Some(s)) = (data, w.device_settings(id)) {
++        p.add(PART_DEVICE, |o| {
++            o.u8(*kind);
++            s.put(o);
++            // Lamp colour, or whether a switch is closed or a speaker plays.
++            o.u32(w.lamp(id).unwrap_or(u32::MAX));
++            o.bool(w.switch_closed(id).unwrap_or_else(|| w.speaker_playing(id)));
++        });
++    }
++
++    // Fluids.
++    let boxes: Vec<_> = (0..w.fluid_boxes(id)).filter_map(|b| w.fluid_view(id, b)).collect();
++    if !boxes.is_empty() {
++        p.add(PART_FLUIDS, |o| {
++            o.u32(boxes.len() as u32);
++            for f in boxes {
++                o.u16(f.fluid.0);
++                o.u16(f.filter.0);
++                [f.amount, f.capacity, f.total, f.total_capacity].iter().for_each(|v| o.u64(*v));
++                o.i32(f.temp);
++                o.bool(f.over_extent);
++            }
++        });
++    }
++
++    // Robots.
++    if let Some(c) = w.logistic_chest(id) {
++        p.add(PART_LOGISTIC_CHEST, |o| {
++            o.u8(c.mode as u8);
++            c.sections.to_vec().put(o);
++            c.rules.put(o);
++            c.filter.0.put(o);
++            c.filter.1.put(o);
++        });
++    }
++    if let Some(r) = w.roboport_view(id) {
++        p.add(PART_ROBOPORT, |o| {
++            [r.docked[0], r.docked[1], r.charging, r.waiting, r.power].iter().for_each(|v| o.u32(*v));
++            o.u64(r.draw);
++            o.i32(r.logistic_radius);
++            o.i32(r.construction_radius);
++        });
++    }
++    if let Some(n) = w.logistic_network_of(id) {
++        p.add(PART_LOGISTIC_NETWORK, |o| network(w, n, o));
++    }
++
++    // Rail.
++    if let Some(s) = w.stop_view(id) {
++        p.add(PART_STOP, |o| {
++            s.name.to_string().put(o);
++            o.u32(s.limit);
++            o.u8(s.priority);
++            o.bool(s.enabled);
++            o.u32(s.trains);
++            o.u32(s.rail.map_or(u32::MAX, |r| r.0 .0));
++        });
++    }
++    if let Some((block, occupied, claimed)) = w.signal_block(id) {
++        p.add(PART_RAIL_SIGNAL, |o| {
++            o.u8(w.signal_state(id).map_or(0, |s| s as u8));
++            o.u32(block);
++            o.bool(occupied);
++            o.u32(claimed.0);
++        });
++    }
++    if let (Some(t), Some(s)) = (w.train_view(id), w.train_schedule(id)) {
++        p.add(PART_TRAIN, |o| {
++            o.u8(t.state as u8);
++            o.bool(t.manual);
++            o.i32(t.speed);
++            o.u32(t.current);
++            o.u32(t.stop.0);
++            t.cars.to_vec().put(o);
++            s.put(o);
++        });
++        p.add(PART_STATIONS, |o| w.stop_names(info.surface).put(o));
++    }
++    if let EntityData::Stock { s } = data {
++        p.add(PART_CARRIAGE, |o| {
++            o.u8(s.kind);
++            let (burning, heat) = w.engine_fuel(id).unwrap_or((ItemId::NONE, 0));
++            o.u16(burning.0);
++            o.u64(heat);
++            let (fluid, amount) = w.wagon_fluid(id).unwrap_or((FluidId::NONE, 0));
++            o.u16(fluid.0);
++            o.u64(amount);
++            o.u64(s.capacity);
++        });
++    }
++
++    // Research, on whatever does it.
++    if class == Class::Lab {
++        if let Some(f) = w.force(info.force) {
++            p.add(PART_RESEARCH, |o| {
++                f.current.put(o);
++                f.queue.put(o);
++                o.u32(f.levels.len() as u32);
++                for (t, (&level, &done)) in f.levels.iter().zip(&f.done).enumerate() {
++                    let units = &w.protos().techs[t].units;
++                    let k = (level as usize).min(units.len().saturating_sub(1));
++                    let goal = units.get(k).copied().unwrap_or(1).max(1);
++                    o.u32(level);
++                    o.u64(goal);
++                    o.u32(((done as u128 * 65536) / (goal as u128 * tp_sim::force::UNIT as u128)) as u32);
++                }
++            });
++        }
++    }
++
++    if let EntityData::Beacon { supply, .. } = data {
++        p.add(PART_BEACON, |o| {
++            o.bool(w.beacon_view(id).is_some_and(|b| b.0));
++            let r = TileRect::footprint(info.pos, w.protos().entities[info.proto.idx()].size(info.dir)).grown(supply / FX);
++            list(o, |o| {
++                let mut n = 0;
++                w.visit_entities(info.surface, r, |e, _| {
++                    if w.beacons_on(e).is_some_and(|b| b.0.contains(&id)) {
++                        o.u32(e.0);
++                        n += 1;
++                    }
++                });
++                n
++            });
++        });
++    }
++
++    out.u16(p.n);
++    out.buf.extend_from_slice(&p.out.buf);
++}
+diff --git a/crates/tp-ffi/src/real.rs b/crates/tp-ffi/src/real.rs
+index f4b7a97..ecbd847 100644
+--- a/crates/tp-ffi/src/real.rs
++++ b/crates/tp-ffi/src/real.rs
+@@ -225,7 +225,11 @@ impl Core for Real {
+     }
+ 
+     fn entity(&self, id: u32) -> Option<Vec<u8>> {
+-        let (e, info) = self.stat(EntityId(id))?;
++        let (mut e, info) = self.stat(EntityId(id))?;
++        // A carriage is where its train is, not where it last stood.
++        if let Some(c) = self.world.carriage(EntityId(id)) {
++            e.pos = c.pos;
++        }
+         Some(detail(&self.world, &e, info))
+     }
+ 
+@@ -284,7 +288,34 @@ impl Core for Real {
+                     w.u16(item.0);
+                     w.u32(*n);
+                 }
++                w.u32(t.first_level);
++                w.u16(t.needs.len() as u16);
++                t.needs.iter().for_each(|n| w.u16(n.0));
+             }),
++            TABLE_SIGNALS => {
++                use tp_sim::signals::SignalKind as K;
++                let named = |(k, i): (K, u16)| {
++                    let i = i as usize;
++                    (match k {
++                        K::Virtual => p.signals.virtuals.name(i),
++                        K::Item => p.items.name(i),
++                        K::Fluid => p.fluids.name(i),
++                        K::Recipe => p.recipes.name(i),
++                        K::Entity => p.entities.name(i),
++                        K::Location => p.locations.name(i),
++                        K::Chunk => p.asteroid_chunks.name(i),
++                        K::Quality => p.qualities.name(i),
++                    }, (k, i))
++                };
++                let all: Vec<_> = p.signals.bases().iter().map(|b| named(*b)).collect();
++                table(all.into_iter(), |w, _, (k, i)| {
++                    let v = if k == K::Virtual { p.signals.virtuals[i] } else { Default::default() };
++                    w.u8(k as u8);
++                    w.u16(i as u16);
++                    w.u8(v.special);
++                    w.u32(if v.is_colour { v.colour } else { u32::MAX });
++                })
++            }
+             TABLE_FLUIDS => table(rows(&p.fluids), |w, _, f| {
+                 let milli = |t: f64| f2i(t * 1000.0).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+                 w.i32(milli(f.default_temp));
+diff --git a/crates/tp-ffi/src/synth.rs b/crates/tp-ffi/src/synth.rs
+index 39dc2eb..71b2bd0 100644
+--- a/crates/tp-ffi/src/synth.rs
++++ b/crates/tp-ffi/src/synth.rs
+@@ -496,7 +496,8 @@ impl Core for World {
+         }
+         let mut w = Writer::default();
+         d.put(&mut w, &e.stat(id), 0);
+-        w.u16(0);
++        w.u16(0); // facts
++        w.u16(0); // parts
+         Some(w.buf)
+     }
+ 
+diff --git a/crates/tp-ffi/src/tests.rs b/crates/tp-ffi/src/tests.rs
+index 9259419..6b62297 100644
+--- a/crates/tp-ffi/src/tests.rs
++++ b/crates/tp-ffi/src/tests.rs
+@@ -720,7 +720,7 @@ fn demo_actions_events_and_queries() {
+     let ev = w.events();
+     let Event::EntityBuilt { entity, .. } = ev[0] else { panic!("{ev:?}") };
+     assert_eq!(ev[1], Event::ActionRejected { player: PlayerId(0), seq: 1, reason: REJECT_BLOCKED });
+-    assert_eq!(w.entity(entity.0).unwrap().len(), DETAIL_HEAD + 2);
++    assert_eq!(w.entity(entity.0).unwrap().len(), DETAIL_HEAD + 4);
+     w.push(0, 0, 2, ActionKind::Mine { entity });
+     w.tick();
+     assert_eq!(w.entity(entity.0), Err(E_NOT_FOUND));
+@@ -918,7 +918,7 @@ fn real_entity_detail_chunk_and_stats() {
+     assert_eq!(u32_at(&d, input + INVENTORY + 4), 38);
+     // A crate holds two stacks: 50 and 10.
+     let c = w.entity(1).unwrap();
+-    assert_eq!(c.len(), DETAIL_HEAD + INVENTORY + 4 * SLOT + 2);
++    assert_eq!(c.len(), DETAIL_HEAD + INVENTORY + 4 * SLOT + 4);
+     assert_eq!(c[DETAIL_HEAD + 1], INV_SETTINGS);
+     let slot = |i: usize| u32_at(&c, DETAIL_HEAD + INVENTORY + i * SLOT + 4);
+     assert_eq!([slot(0), slot(1), slot(2)], [50, 10, 0]);
+@@ -1095,10 +1095,26 @@ impl Detail {
+             })
+             .collect();
+         let n = u16_at(&b, o) as usize;
+-        assert_eq!(b.len(), o + 2 + n * FACT);
++        Detail::tail(&b);
+         let facts = (0..n).map(|i| o + 2 + i * FACT).map(|o| (u16_at(&b, o), b[o + 2], u64_at(&b, o + 4) as i64)).collect();
+         Detail { head: b[..DETAIL_HEAD].to_vec(), invs, facts }
+     }
++    /// The parts after the facts, which have to fill the rest exactly.
++    fn tail(b: &[u8]) -> Vec<(u16, Vec<u8>)> {
++        let slots = |o: usize| o + INVENTORY + u16_at(b, o + 4) as usize * SLOT;
++        let facts = (0..b[39]).fold(DETAIL_HEAD, |o, _| slots(o));
++        let mut o = facts + 2 + u16_at(b, facts) as usize * FACT;
++        let n = u16_at(b, o);
++        o += 2;
++        let parts = (0..n).map(|_| {
++            let (tag, len) = (u16_at(b, o), u32_at(b, o + 2) as usize);
++            o += 6 + len;
++            (tag, b[o - len..o].to_vec())
++        });
++        let parts = parts.collect();
++        assert_eq!(b.len(), o);
++        parts
++    }
+     fn inv(&self, role: u8) -> &(u8, u8, u16, Vec<(u16, u32, u16)>) {
+         self.invs.iter().find(|i| i.0 == role).unwrap()
+     }
+@@ -1338,6 +1354,54 @@ fn readers_do_not_disturb_a_powered_line() {
+     assert_eq!(busy.events(), alone.events());
+ }
+ 
++/// The world `ScreensTest.java` and the client test of circuit screens open:
++/// every circuit device in a row, wired in red to a constant combinator.
++#[test]
++fn java_circuit_fixture_is_current() {
++    use tp_circuit::{Entry, Op, Operand, Params, Section};
++    let w = fixture("circuits.tps", || {
++        let mut w = World::new(Arc::new(tp_sim::testing_circuits::protos()), 7);
++        let mut seq = 0;
++        let mut act = |w: &mut World, kind| {
++            seq += 1;
++            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
++        };
++        act(&mut w, ActionKind::CreateSurface {});
++        for c in 0..36 {
++            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![TileId(1); 1024] });
++        }
++        let row = ["teller", "reckoner", "judge", "picker", "glim", "breaker", "klaxon", "slate", "crate"];
++        for (i, name) in row.iter().enumerate() {
++            let proto = w.protos().entity(name).unwrap();
++            let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
++            let pos = Pos::new(i as i32 * 3 * FX + pw * FX / 2, ph * FX / 2);
++            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0) });
++        }
++        w.tick();
++        let sig = |w: &World, n: &str| w.protos().signals.named(n);
++        let (a, b) = (sig(&w, "sig-a"), sig(&w, "sig-b"));
++        let values: Vec<Entry> = vec![(a, 7), (b, -1200)];
++        act(&mut w, ActionKind::SetCombinator { entity: EntityId(0), params: Params::Constant { enabled: true, sections: vec![Section { active: true, values }] } });
++        let sum = Params::Arithmetic { first: Operand::signal(a), op: Op::Mul, second: Operand::constant(3), output: sig(&w, "sig-c") };
++        act(&mut w, ActionKind::SetCombinator { entity: EntityId(1), params: sum });
++        // From neighbour to neighbour, to stay in reach.
++        for i in 1..row.len() as u32 {
++            act(&mut w, ActionKind::WireSignal { a: (EntityId(i - 1), 0), b: (EntityId(i), 0), green: false, on: true });
++        }
++        w.tick();
++        let file = Temp::new("circuits-fixture");
++        std::fs::write(&file.0, w.save()).unwrap();
++        open_with(tp_world_load, file.str()).unwrap()
++    });
++    let refused = w.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
++    assert_eq!(refused, 0);
++    // The parts of a combinator that is wired: what it does, and its network.
++    let b = w.entity(1).unwrap();
++    let tail = Detail::tail(&b);
++    let tags: Vec<u16> = tail.iter().map(|p| p.0).collect();
++    assert_eq!(tags, [PART_COMBINATOR, PART_SIGNALS, PART_DEVICE]);
++}
++
+ /// The snapshot `PoweredLineTest.java` opens.
+ #[test]
+ fn java_line_fixture_is_current() {
+diff --git a/crates/tp-rail/src/signal.rs b/crates/tp-rail/src/signal.rs
+index 6bbcd39..1ccebfd 100644
+--- a/crates/tp-rail/src/signal.rs
++++ b/crates/tp-rail/src/signal.rs
+@@ -8,6 +8,13 @@ impl Rail {
+         self.signals.get(signal.idx()).filter(|s| s.alive).map(|s| s.state)
+     }
+ 
++    /// The block a signal leads into.
++    pub fn signal_block(&self, signal: SignalId) -> Option<BlockId> {
++        let s = self.signals.get(signal.idx()).filter(|s| s.alive)?;
++        let &(p, _) = self.joints[s.joint as usize].ends[s.side as usize ^ 1].first()?;
++        Some(self.block_of(PieceId(p)))
++    }
++
+     /// The signals at the exits of a chain signal's block.
+     pub fn signal_exits(&self, signal: SignalId) -> impl Iterator<Item = SignalId> + '_ {
+         self.signals.get(signal.idx()).into_iter().flat_map(|s| s.next.iter().map(|&n| SignalId(n)))
+diff --git a/crates/tp-sim/src/rail_view.rs b/crates/tp-sim/src/rail_view.rs
+index 0c3b7ae..3943e80 100644
+--- a/crates/tp-sim/src/rail_view.rs
++++ b/crates/tp-sim/src/rail_view.rs
+@@ -138,6 +138,22 @@ impl World {
+         let s = self.ents.info(id)?.surface.idx();
+         self.rails.nets.get(s)?.rail.signal_state(self.rails.signals[i].signal)
+     }
++    /// The block a signal guards: its number, whether a train is in it, and the
++    /// first carriage of the train that has claimed it, or `NONE`.
++    pub fn signal_block(&self, id: EntityId) -> Option<(u32, bool, EntityId)> {
++        let (Class::RailSignal, i) = self.ents.locate(id)? else { return None };
++        let net = self.rails.nets.get(self.ents.info(id)?.surface.idx())?;
++        let b = net.rail.signal_block(self.rails.signals[i].signal)?;
++        let by = net.rail.block_claimant(b);
++        let first = net.trains.get(by.idx()).and_then(|t| t.cars.first()).copied();
++        Some((b.0, net.rail.is_block_occupied(b), first.filter(|_| by.is_some()).unwrap_or(EntityId::NONE)))
++    }
++    /// Names of the stops on a surface, sorted, each once.
++    pub fn stop_names(&self, s: SurfaceId) -> Vec<String> {
++        let here = self.rails.stops.iter().filter(|x| self.ents.info(x.id).is_some_and(|i| i.surface == s));
++        let names: std::collections::BTreeSet<&str> = here.map(|x| self.rails.name_of(tp_rail::NameId(x.name))).collect();
++        names.into_iter().map(Into::into).collect()
++    }
+     pub fn visit_signals(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(EntityId, SignalState)) {
+         self.visit(s, r, |id, class, _| {
+             if class == Class::RailSignal {
+diff --git a/crates/tp-sim/src/signals.rs b/crates/tp-sim/src/signals.rs
+index 5eb6749..17f386b 100644
+--- a/crates/tp-sim/src/signals.rs
++++ b/crates/tp-sim/src/signals.rs
+@@ -161,6 +161,10 @@ impl SignalProtos {
+     pub fn is_known(&self, s: SignalId) -> bool {
+         s.is_none() || s.is_special() || self.decode(s).is_some()
+     }
++    /// Kind and index of each base, in id order.
++    pub fn bases(&self) -> &[(SignalKind, u16)] {
++        &self.of_base
++    }
+     /// Signals that colour lamps, in display order.
+     pub(crate) fn colours(&self) -> impl Iterator<Item = (SignalId, u32)> + '_ {
+         let mapped = self.of_base.iter().filter(|b| b.0 == SignalKind::Virtual).map(|b| b.1 as usize);
