@@ -150,6 +150,12 @@ impl Rail {
         }
     }
 
+    /// The present speed, or less if the train could not stop in time.
+    pub(crate) fn speed_within_limit(&self, t: u32) -> u32 {
+        let m = &self.motion[t as usize];
+        m.v.min(m.perf.vmax).min(safe_speed(m.room(), m.perf.brake as u64) as u32)
+    }
+
     // ---- the pass ----
 
     pub(crate) fn move_trains(&mut self) {
@@ -197,8 +203,15 @@ impl Rail {
         }
         let m = &mut self.motion[t as usize];
         m.state = state;
-        if v > before {
-            self.trains[t as usize].traction_ticks += 1;
+        if v >= before && v > 0 && m.perf.accel > 0 {
+            // Holding a steady speed takes the engine too.
+            let tr = &mut self.trains[t as usize];
+            let way = tr.flipped as usize;
+            tr.traction[way] += 1;
+            if tr.traction[way] >= tr.refuel[way] {
+                tr.refuel[way] = u64::MAX;
+                self.events.push(Event::Refuel { train: TrainId(t) });
+            }
         }
         m.v = v;
         let moved = m.frac + (v & 0xFFFF);
@@ -282,6 +295,9 @@ impl Rail {
             self.stop_waiting(t);
             let tr = &self.trains[t as usize];
             self.motion[t as usize].state = if tr.manual { TrainState::Manual } else { TrainState::NoSchedule };
+            if tr.manual {
+                self.events.push(Event::Halted { train: TrainId(t) });
+            }
             return;
         }
         if !at_limit {
@@ -363,16 +379,15 @@ impl Rail {
         }
     }
 
-    fn covers(&self, t: u32, sec: u32, from: u32, to: u32) -> bool {
+    pub(crate) fn covers(&self, t: u32, sec: u32, from: u32, to: u32) -> bool {
         let mut hit = false;
         self.covered(t, sec, |a, b| hit |= a < to && from < b);
         hit
     }
 
-    /// Compares a train with the others in its blocks.
-    fn check_overlap(&mut self, t: u32) {
-        let mut found = core::mem::take(&mut self.scratch);
-        found.clear();
+    /// Compares a train with the others in its blocks. Returns whether it
+    /// shares one.
+    fn find_overlaps(&self, t: u32, found: &mut Vec<u32>) -> bool {
         let tr = &self.trains[t as usize];
         let mut shared = false;
         for h in &tr.route[tr.tail as usize..=tr.front as usize] {
@@ -404,6 +419,13 @@ impl Rail {
                 }
             }
         }
+        shared
+    }
+
+    fn check_overlap(&mut self, t: u32) {
+        let mut found = core::mem::take(&mut self.scratch);
+        found.clear();
+        let shared = self.find_overlaps(t, &mut found);
         sort_dedup(&mut found);
         self.overlaps.retain(|&(a, b)| (a != t && b != t) || found.binary_search(&(a ^ b ^ t)).is_ok());
         for &u in &found {

@@ -47,7 +47,7 @@ impl Sink for Hasher64 {
     }
 }
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const CMPS: [Cmp; 6] = [Cmp::Lt, Cmp::Le, Cmp::Eq, Cmp::Ge, Cmp::Gt, Cmp::Ne];
 
 /// A condition as a code and four numbers.
@@ -310,7 +310,9 @@ fn emit_train<S: Sink>(s: &mut S, t: &Train, m: &Motion) {
     }
     s.n8(t.fail as u8);
     s.n8(m.state as u8);
-    [t.ticket, t.since, t.activity, t.timer, t.traction_ticks].iter().for_each(|&v| s.n64(v));
+    [t.ticket, t.since, t.activity, t.timer].iter().for_each(|&v| s.n64(v));
+    t.traction.iter().chain(&t.refuel).for_each(|&v| s.n64(v));
+    s.n32(t.launch);
     [t.tail_start, t.auth_end, m.head, m.enter, m.leave, m.limit].iter().for_each(|&v| s.n64(v as u64));
     s.n32(m.v);
     s.n32(m.frac);
@@ -374,9 +376,14 @@ fn read_train(r: &mut Reader<'_>) -> Result<(Train, Motion), SnapError> {
     for v in [&mut t.fail, &mut m.state] {
         *v = *TrainState::ALL.get(r.u8()? as usize).ok_or(SnapError::Invalid("train state"))?;
     }
-    for v in [&mut t.ticket, &mut t.since, &mut t.activity, &mut t.timer, &mut t.traction_ticks] {
+    for v in [&mut t.ticket, &mut t.since, &mut t.activity, &mut t.timer] {
         *v = r.u64()?;
     }
+    for v in t.traction.iter_mut().chain(&mut t.refuel) {
+        *v = r.u64()?;
+    }
+    t.launch = r.u32()?;
+    ensure(t.launch <= MAX_SPEED, "launch speed")?;
     for v in [&mut t.tail_start, &mut t.auth_end, &mut m.head, &mut m.enter, &mut m.leave, &mut m.limit] {
         *v = r.i64()?;
         ensure(*v >= 0 && *v < 1 << 46, "odometer")?;

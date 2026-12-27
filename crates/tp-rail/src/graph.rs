@@ -183,6 +183,24 @@ impl Rail {
         self.sections.len() - self.free_sections.len()
     }
 
+    /// Pieces that end on one side of a joint, with the end that does.
+    pub fn ends_at(&self, joint: u64, side: u8) -> impl Iterator<Item = (PieceId, u8)> + '_ {
+        let j = self.joint_of.get(&joint).map(|&j| &self.joints[j as usize]);
+        j.into_iter().flat_map(move |j| j.ends[(side & 1) as usize].iter().map(|&(p, e)| (PieceId(p), e)))
+    }
+
+    /// Whether trains leaving a piece through `end` meet a signal there.
+    pub fn has_signal(&self, piece: PieceId, end: u8) -> bool {
+        self.piece_ref(piece).is_ok_and(|p| {
+            let e = (end & 1) as usize;
+            self.joints[p.joint[e] as usize].sig[p.side[e] as usize] != NIL
+        })
+    }
+
+    pub fn block_count(&self) -> usize {
+        self.blocks.iter().filter(|b| b.alive).count()
+    }
+
     pub fn block_of(&self, piece: PieceId) -> BlockId {
         match self.section_of(piece) {
             s if s.is_none() => BlockId::NONE,

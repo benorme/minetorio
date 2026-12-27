@@ -124,6 +124,11 @@ pub const CLASS_GENERATOR: u8 = 14;
 pub const CLASS_REACTOR: u8 = 15;
 // --- robots ---
 pub const CLASS_ROBOPORT: u8 = 16;
+// --- rail ---
+pub const CLASS_TRACK: u8 = 17;
+pub const CLASS_RAIL_SIGNAL: u8 = 18;
+pub const CLASS_TRAIN_STOP: u8 = 19;
+pub const CLASS_STOCK: u8 = 20;
 
 /// What a status lamp shows, for every class.
 pub const STATUS_NONE: u8 = 0;
@@ -262,6 +267,15 @@ pub const EV_GHOST_REMOVED: u8 = 61;
 pub const EV_DECONSTRUCT_MARKED: u8 = 62;
 /// robot, then cargo, each item u16, quality u8, count u32
 pub const EV_ROBOT_LOST: u8 = 63;
+// --- rail ---
+/// entity u32, state u8: 0 closed, 1 shut by its wires, 2 reserved, 3 some ways open, 4 open
+pub const EV_SIGNAL_CHANGED: u8 = 70;
+/// train u32 (its first carriage), stop u32 (NO_ENTITY at a bare piece of track)
+pub const EV_TRAIN_ARRIVED: u8 = 71;
+/// train u32, stop u32
+pub const EV_TRAIN_DEPARTED: u8 = 72;
+/// a u32, b u32 (first carriages of two trains that overlap)
+pub const EV_TRAINS_MET: u8 = 73;
 
 pub const REJECT_NO_ENTITY: u8 = 1;
 pub const REJECT_NO_SURFACE: u8 = 2;
@@ -345,6 +359,19 @@ pub const AC_PLACE_GHOST: u8 = 63;
 pub const AC_CANCEL_GHOST: u8 = 64;
 /// entity u32, on u8 (bool)
 pub const AC_MARK_DECONSTRUCT: u8 = 65;
+// --- rail ---
+/// entity u32, name str, limit u32 (0xFFFFFFFF none), priority u8, enabled u8 (bool)
+pub const AC_SET_STOP: u8 = 70;
+/// entity u32 (any carriage), schedule as in `rail_sched.rs`, current u32
+pub const AC_SET_SCHEDULE: u8 = 71;
+/// entity u32, manual u8 (bool)
+pub const AC_SET_TRAIN_MANUAL: u8 = 72;
+/// entity u32, record u32
+pub const AC_SEND_TRAIN: u8 = 73;
+/// entity u32; uncouples behind it
+pub const AC_PART_TRAIN: u8 = 74;
+/// entity u32
+pub const AC_JOIN_TRAIN: u8 = 75;
 
 pub const ROLE_MAIN: u8 = 0;
 pub const ROLE_INPUT: u8 = 1;

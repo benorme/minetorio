@@ -592,8 +592,29 @@ impl World {
                 self.pipes.runs.data[run + n + b] = self.pipes.net.add_tap(node, id.0).0;
             }
         }
+        // --- rail ---
+        if class == Class::Pump {
+            self.pump_meets_wagons(id);
+        }
         self.hand_out(id, class, row, plan, recipe);
         self.tank_watch(id);
+    }
+
+    // --- rail ---
+    /// An entity's boxes that have a node, with the tile each open connection
+    /// point of theirs looks at.
+    pub(crate) fn open_points(&self, id: EntityId) -> Vec<(NodeId, (i32, i32))> {
+        let Some(info) = self.ents.info(id) else { return vec![] };
+        let mut out = vec![];
+        for (b, plan) in self.protos.plans[info.proto.idx()].iter().enumerate() {
+            let Some(node) = self.pipes.node(id, b) else { continue };
+            for port in plan.ports.iter().filter(|p| p.underground == 0) {
+                let ((x, y), dir) = self.point(info, self.pipes.is_mirrored(id), port);
+                let (dx, dy) = dir.step();
+                out.push((node, (x + dx, y + dy)));
+            }
+        }
+        out
     }
 
     /// Give an entity's row its taps, or its pump or flow.
@@ -944,6 +965,9 @@ impl World {
     /// What a tank's signals say: its own part of the segment, rounded down, as
     /// the exports show.
     fn tank_level(&mut self, id: EntityId) {
+        if self.wagon_level(id) {
+            return; // --- rail ---
+        }
         if let Some(node) = self.pipes.node(id, 0) {
             let s = self.pipes.net.info(self.pipes.net.segment(node));
             let amount = (self.pipes.net.node_amount(node) / FLUID_ONE).min(i32::MAX as u64) as i32;

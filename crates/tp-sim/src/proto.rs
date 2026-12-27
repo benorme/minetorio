@@ -523,6 +523,99 @@ state_enum! {
         60 => Roboport { r: RoboportProto },
         /// Never placed; an item that `places` one is that robot.
         61 => Robot { r: RobotProto },
+        // --- rail ---
+        /// `kind` is a constant of `rail_geom::track`.
+        70 => Track { kind: u8, elevated: bool },
+        71 => RailSignal { chain: bool },
+        72 => TrainStop {},
+        73 => Stock { s: StockProto },
+    }
+}
+
+// --- rail ---
+/// Values of `StockProto::kind`.
+pub mod stock {
+    pub const ENGINE: u8 = 0;
+    pub const CARGO: u8 = 1;
+    pub const FLUID: u8 = 2;
+    pub const ARTILLERY: u8 = 3;
+}
+state_struct! {
+    /// Rolling stock. Lengths in 1/256 tile, forces in 1/65536 of the
+    /// prototype's unit.
+    #[derive(Clone, Debug, Default)]
+    pub struct StockProto {
+        pub kind: u8,
+        pub weight: u32,
+        /// 1/2^24 tile per tick; zero sets no limit.
+        pub max_speed: u32,
+        pub braking_q16: u32,
+        pub friction_q16: u32,
+        pub air_q16: u32,
+        pub joint_distance: u32,
+        pub connection_distance: u32,
+        /// Engines: rated power, micro-joules per tick, and their fuel.
+        pub usage: u64,
+        pub source: EnergySource,
+        /// Cargo slots, and fluid capacity in 1/65536 unit.
+        pub slots: u16,
+        pub capacity: u64,
+    }
+}
+state_struct! {
+    /// Path penalties in tiles, from the prototype data's utility constants,
+    /// and what each fuel does to an engine.
+    #[derive(Clone, Debug)]
+    pub struct RailProto {
+        pub pass_stop: u32,
+        pub circuit_signal: u32,
+        pub train_manual: u32,
+        pub train_at_stop: u32,
+        pub train_arriving_stop: u32,
+        pub train_arriving_signal: u32,
+        pub train_at_signal: u32,
+        /// Per tick waited, 1/65536 tile.
+        pub train_at_signal_per_tick_q16: u32,
+        pub train_no_path: u32,
+        pub train_no_schedule: u32,
+        /// `(item, (acceleration, top speed))`, multipliers in 1/65536, sorted
+        /// by item. Fuels not listed change nothing.
+        pub fuels: Vec<(ItemId, (u32, u32))>,
+    }
+}
+impl RailProto {
+    pub(crate) fn tuning(&self) -> tp_rail::Tuning {
+        tp_rail::Tuning {
+            pass_stop: self.pass_stop,
+            circuit_signal: self.circuit_signal,
+            train_manual: self.train_manual,
+            train_at_stop: self.train_at_stop,
+            train_arriving_stop: self.train_arriving_stop,
+            train_arriving_signal: self.train_arriving_signal,
+            train_at_signal: self.train_at_signal,
+            train_at_signal_per_tick_q16: self.train_at_signal_per_tick_q16,
+            train_no_path: self.train_no_path,
+            train_no_schedule: self.train_no_schedule,
+            ..Default::default()
+        }
+    }
+}
+impl Default for RailProto {
+    fn default() -> Self {
+        let t = tp_rail::Tuning::default();
+        RailProto {
+            pass_stop: t.pass_stop,
+            circuit_signal: t.circuit_signal,
+            train_manual: t.train_manual,
+            train_at_stop: t.train_at_stop,
+            train_arriving_stop: t.train_arriving_stop,
+            train_arriving_signal: t.train_arriving_signal,
+            train_at_signal: t.train_at_signal,
+            train_at_signal_per_tick_q16: t.train_at_signal_per_tick_q16,
+            train_no_path: t.train_no_path,
+            train_no_schedule: t.train_no_schedule,
+            fuels: vec![],
+        }
     }
 }
 
@@ -567,6 +660,10 @@ state_struct! {
     }
 }
 impl EntityProto {
+    // --- rail ---
+    pub(crate) fn stock(&self) -> Option<&StockProto> {
+        if let EntityData::Stock { s } = &self.data { Some(s) } else { None }
+    }
     /// Footprint in tiles for a direction.
     pub fn size(&self, dir: Dir) -> (i32, i32) {
         if self.turns && dir.0 & 7 >= 4 {
@@ -614,6 +711,8 @@ pub struct Prototypes {
     pub signals: crate::signals::SignalProtos,
     /// Robots: trash slots of requester and buffer chests, by prototype.
     pub trash_slots: BTreeMap<EntityProtoId, u16>,
+    // --- rail ---
+    pub rail: RailProto,
     /// `(item, recipe)` for single-ingredient recipes, sorted. Derived.
     by_input: Vec<(ItemId, RecipeId)>,
     /// Derived.
@@ -645,6 +744,7 @@ impl Snap for Prototypes {
         self.signals.put(w);
         self.trash_slots.put(w);
         self.plumbing.put(w);
+        self.rail.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut p = Prototypes {
@@ -669,6 +769,7 @@ impl Snap for Prototypes {
             by_input: Vec::new(),
             max_supply: 0,
             plumbing: Snap::get(r)?,
+            rail: Snap::get(r)?,
             plans: Vec::new(),
         };
         p.index();
@@ -694,6 +795,7 @@ impl Snap for Prototypes {
         self.signals.feed(h);
         self.trash_slots.feed(h);
         self.plumbing.feed(h);
+        self.rail.feed(h);
     }
 }
 
