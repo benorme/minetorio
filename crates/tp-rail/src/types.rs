@@ -317,6 +317,10 @@ pub enum Event {
     Departed { train: TrainId, stop: StopId },
     /// Two trains started to overlap. They pass through each other here.
     Overlap { a: TrainId, b: TrainId },
+    /// It came to rest in manual mode.
+    Halted { train: TrainId },
+    /// It has pulled for as long as [`crate::Rail::set_refuel`] said.
+    Refuel { train: TrainId },
     /// An edit took away track or a signal a moving train was relying on, and
     /// it could not stop in time.
     Overrun { train: TrainId },

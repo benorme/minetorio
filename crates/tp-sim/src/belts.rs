@@ -309,7 +309,7 @@ impl World {
             Some((Class::Drill, i)) => self.drill_resolve(i),
             Some((Class::Loader, i)) => {
                 let (surface, at) = (self.loaders[i].surface, self.loader_tiles(i).1);
-                self.loaders[i].store = self.surfaces[surface.idx()].at(at.0, at.1);
+                self.loaders[i].store = self.store_at(surface, at.0, at.1); // --- rail ---
                 self.loaders[i].waits = 0;
                 self.ents.enqueue(id);
             }

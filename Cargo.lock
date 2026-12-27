@@ -116,6 +116,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tp-combat"
+version = "0.1.0"
+dependencies = [
+ "tp-base",
+]
+
+[[package]]
 name = "tp-ffi"
 version = "0.1.0"
 dependencies = [
@@ -176,6 +183,14 @@ dependencies = [
  "tp-fluid",
  "tp-logi",
  "tp-power",
+ "tp-rail",
+]
+
+[[package]]
+name = "tp-space"
+version = "0.1.0"
+dependencies = [
+ "tp-base",
 ]
 
 [[package]]
