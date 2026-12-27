@@ -116,6 +116,8 @@ name = "tp-ffi"
 version = "0.1.0"
 dependencies = [
  "tp-base",
+ "tp-import",
+ "tp-sim",
 ]
 
 [[package]]
