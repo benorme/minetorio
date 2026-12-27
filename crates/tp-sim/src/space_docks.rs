@@ -38,6 +38,8 @@ use tp_fluid::TapId;
 use tp_space::{CollectorId, CollectorSpec, End, Key, KindId as AsteroidKind, LocationId, PadId, PlatformId, Request, SiloId, Stage, State};
 
 const NIL: u32 = u32::MAX;
+/// VERIFY: how robots serve an automatic silo.
+const SILO_RULES: RequestRules = RequestRules { trash_unrequested: false, exact: true, from_buffers: true };
 
 /// `ChestRow::dock`.
 pub(crate) mod dock {
@@ -743,10 +745,8 @@ impl World {
         }
         s.task = Key::NONE;
         if s.logi != NIL {
-            // Robots clear away what nobody asked for.
-            let rules = RequestRules { trash_unrequested: on, exact: true, from_buffers: true };
             self.set_requests(id, vec![])?;
-            self.set_request_rules(id, rules)?;
+            self.set_request_rules(id, SILO_RULES)?;
         }
         self.silo_arms(id);
         self.unsettle(id);
@@ -821,6 +821,8 @@ impl World {
                 let filters = if task.is_some() { vec![load()] } else { vec![] };
                 let all = RequestSection { active: true, multiplier: crate::robots::TIMES_ONE, group: String::new(), filters };
                 let _ = self.set_requests(id, vec![all]);
+                // What an earlier task left makes way for the next one.
+                let _ = self.set_request_rules(id, RequestRules { trash_unrequested: task.is_some(), ..SILO_RULES });
             }
             self.silo_arms(id);
         }

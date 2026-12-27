@@ -591,3 +591,248 @@ fn a_hub_reads_and_answers_wires() {
     assert_eq!(d.world.platform_schedule(p), Some(schedule));
     quiet(&mut d);
 }
+
+// --- cost, replay, snapshots ------------------------------------------------------------------
+
+/// Sound out a layout with a builder. Ids follow the order of `put`.
+struct Site {
+    b: WorldBuilder,
+    p: Arc<Prototypes>,
+}
+impl Site {
+    fn new(p: Prototypes) -> Site {
+        let p = Arc::new(p);
+        let mut b = WorldBuilder::new(p.clone(), 77);
+        b.surface("", Pos::new(0, 0), Day::default());
+        b.auto_wires(true);
+        assert!(b.planet(GROUND, HOME));
+        Site { b, p }
+    }
+    fn put(&mut self, s: SurfaceId, n: &str, x: i32, y: i32, dir: Dir) -> EntityId {
+        self.b.entity(info(&self.p, s, n, x, y, dir)).unwrap_or_else(|e| panic!("{n} at {x},{y}: {e:?}"))
+    }
+    fn stack(&self, n: &str, count: u32) -> ItemStack {
+        ItemStack { item: self.p.item(n).unwrap(), quality: Q, count }
+    }
+    fn platform(&mut self, name: &str, records: Vec<Record>, history: History) -> (PlatformId, SurfaceId) {
+        let surface = self.b.surface(name, Pos::new(0, 0), Day::default());
+        for ((cx, cy), tiles) in deck(&self.p, -20, -12, 20, 12) {
+            self.b.tiles(surface, cx, cy, &tiles);
+        }
+        let schedule = PlatformSchedule { schedule: Schedule { records, interrupts: vec![] }, ..Default::default() };
+        let place = Place::At(HOME);
+        let setup = PlatformSetup { surface, force: F, name: name.into(), stage: Stage::Built, place, paused: false, schedule, current: 0, history };
+        (self.b.platform(&setup).unwrap(), surface)
+    }
+}
+
+#[test]
+fn parked_platforms_and_idle_silos_cost_nothing() {
+    let mut s = Site::new(st::protos());
+    s.b.free_power(GROUND);
+    let ratchet = Key::new(s.p.item("ratchet").unwrap(), Q);
+    for i in 0..1000 {
+        let e = s.put(GROUND, "zzz-silo", i % 40 * 6, i / 40 * 6, Dir::N);
+        assert!(s.b.silo(e, SiloSetup { parts: st::PARTS, rocket: true, automatic: i % 2 == 0 }));
+    }
+    for k in 0..7 {
+        let waits = [Wait::and(Cond::AllRequests), Wait::and(Cond::Items { key: ratchet, cmp: tp_space::Cmp::Eq, count: 0 })];
+        let (_, up) = s.platform(&format!("barge {k}"), vec![Record::new(HOME, &waits), Record::new(MOOR, &[])], History { waited: 5000, ..Default::default() });
+        let hub = s.put(up, "zzz-helm", -2, -2, Dir::N);
+        let requests = vec![Request::from_planet(ratchet, 10, HOME)];
+        assert!(s.b.space_requests(hub, vec![SpaceSection { active: true, multiplier: TIMES_ONE, group: "stock".into(), requests }]));
+        for i in 0..8 {
+            s.put(up, "zzz-net", -20 + i * 3, -13, Dir::N);
+        }
+        s.put(up, "zzz-burner", 0, 9, Dir::N);
+        s.put(up, "sunplate", -20, 5, Dir::N);
+        s.put(up, "sunplate", -17, 5, Dir::N);
+    }
+    assert_eq!(s.b.ignored, 0);
+    let mut w = s.b.finish();
+    (0..300).for_each(|_| w.tick());
+    let views: Vec<_> = w.platforms().map(|p| (p.view.state, p.name.to_string())).collect();
+    assert_eq!(views[6], (State::Waiting, "barge 6".to_string()));
+    assert_eq!(w.space().demands().map(|d| d.3).sum::<u32>(), 70);
+    w.set_timing(false);
+    let (before, sum) = (w.space().work(), w.space().platforms().map(|p| p.since).sum::<u64>());
+    (0..5000).for_each(|_| w.tick());
+    let t = w.stage_times();
+    assert_eq!((t.space_ticks, t.events_fired, t.woken, w.space().work()), (0, 0, 0, before));
+    assert_eq!(w.space().platforms().map(|p| p.since).sum::<u64>(), sum);
+}
+
+/// All of it at once: rockets up, pods down, a platform under way in a storm.
+fn busy() -> Driver {
+    let mut d = yard(st::with_spawns(&[st::ORE_CLOD, st::ICE_CLOD, st::BOULDER], 40));
+    let silo = put(&mut d, GROUND, "zzz-silo", 0, 0, Dir::N);
+    for (x, what) in [(1, "plate-blank"), (3, "ratchet")] {
+        let bin = put(&mut d, GROUND, "bin", x, -2, Dir::N);
+        put(&mut d, GROUND, "claw-bulk", x, -1, Dir::N);
+        d.put(bin, role::MAIN, what, 2000);
+    }
+    d.put(silo, role::INPUT, "plate-blank", 20);
+    let pad = put(&mut d, GROUND, "zzz-pad", 0, 10, Dir::N);
+    let (p, hub) = platform(&mut d, HOME);
+    engines(&mut d, UP);
+    let bins = brewery(&mut d, UP);
+    bins.iter().for_each(|&b| d.put(b, role::MAIN, "ash", 500));
+    let net = put(&mut d, UP, "zzz-net", -6, -13, Dir::N);
+    put(&mut d, UP, "claw", -5, -10, Dir::N);
+    put(&mut d, UP, "bin", -5, -9, Dir::N);
+    let _ = net;
+    ask(&mut d, hub, &[("ratchet", 100, HOME)]);
+    ask(&mut d, pad, &[("ash", 60, HOME)]);
+    d.put(hub, role::MAIN, "ash", 300);
+    plan(&mut d, p, &[(HOME, &[Cond::AllRequests, Cond::Inactivity(50)]), (REEF, &[Cond::Time(200)])]);
+    d.run(1);
+    quiet(&mut d);
+    d
+}
+
+#[test]
+fn replays_and_snapshots_agree() {
+    let (mut a, mut b) = (busy(), busy());
+    let (mut flew, mut pods, mut hits) = (false, false, false);
+    for i in 0..120 {
+        a.run(100);
+        b.run(100);
+        assert_eq!(a.world.checksum(), b.world.checksum(), "after {i}");
+        flew |= state(&a, P) == State::OnPath;
+        pods |= a.world.pods().count() > 0;
+        hits |= a.events().iter().any(|e| matches!(e, Event::AsteroidHit { .. }));
+        b.events();
+        if i % 7 == 3 {
+            // From here on `b` is what was saved.
+            let saved = a.world.save();
+            b = b.resume(World::load(&saved).unwrap());
+            assert_eq!(b.world.checksum(), a.world.checksum());
+            assert_eq!(b.world.save(), saved);
+        }
+    }
+    assert!(flew && pods && hits, "{flew} {pods} {hits}");
+}
+
+#[test]
+fn built_worlds_equal_those_made_by_actions() {
+    let protos = st::with_spawns(&[st::ORE_CLOD], 30);
+    let records = || vec![Record::new(HOME, &[Wait::and(Cond::AllRequests)]), Record::new(MOOR, &[Wait::and(Cond::Time(50))])];
+    // Surface, name, place; what is in it; and what has to be said of it.
+    let parts: Vec<(SurfaceId, &str, i32, i32, Dir)> = vec![
+        (GROUND, "dynamo", -8, 0, Dir::N),
+        (GROUND, "mast", -5, 1, Dir::N),
+        (GROUND, "mast", -2, 1, Dir::N),
+        (GROUND, "zzz-silo", 0, 0, Dir::N),
+        (GROUND, "zzz-pad", 0, 10, Dir::N),
+        (UP, "zzz-helm", -2, -2, Dir::N),
+        (UP, "sunplate", -20, 5, Dir::N),
+        (UP, "sunplate", -17, 5, Dir::N),
+        (UP, "sunplate", -14, 5, Dir::N),
+        (UP, "zzz-net", -6, -13, Dir::N),
+        (UP, "zzz-bay", 2, 0, Dir::N),
+        (UP, "zzz-burner", 0, 9, Dir::N),
+        (UP, "bench-wet", -6, 6, Dir::N),
+        (UP, "bench-wet", 9, 7, Dir::N),
+        (UP, "claw", 3, 2, Dir::W),
+    ];
+    let mut all = parts.clone();
+    (-6..0).for_each(|x| all.push((UP, "duct", x, 9, Dir::N)));
+    (3..10).for_each(|x| all.push((UP, "duct", x, 10, Dir::N)));
+    let id = |n: &str, nth: usize| EntityId(all.iter().enumerate().filter(|p| p.1 .1 == n).nth(nth).unwrap().0 as u32);
+    let (silo, pad, hub, net) = (id("zzz-silo", 0), id("zzz-pad", 0), id("zzz-helm", 0), id("zzz-net", 0));
+    let brewers = [(id("bench-wet", 0), "zz-brew-fuel"), (id("bench-wet", 1), "zz-brew-oxide")];
+    let cargo = [(silo, role::CARGO, 0, "ratchet", 50), (silo, role::CARGO, 1, "ratchet", 50), (hub, role::MAIN, 0, "murk-lump", 40), (pad, role::MAIN, 0, "ash", 9)];
+    let feed: Vec<_> = brewers.iter().map(|b| (b.0, role::INPUT, 0, "ash", 40)).chain([(silo, role::INPUT, 0, "plate-blank", 40)]).collect();
+    let section = |p: &Prototypes, n: &str, count| {
+        let requests = vec![Request::from_planet(Key::new(p.item(n).unwrap(), Q), count, HOME)];
+        vec![SpaceSection { active: true, multiplier: TIMES_ONE, group: String::new(), requests }]
+    };
+
+    let mut d = Driver::powered(protos.clone());
+    let p = d.world.protos().clone();
+    d.act(ActionKind::SetPlanet { surface: GROUND, location: HOME });
+    d.act(ActionKind::CreatePlatform { force: F, location: HOME, name: "scow".into() });
+    for ((cx, cy), tiles) in deck(&p, -20, -12, 20, 12) {
+        d.act(ActionKind::SetTiles { surface: UP, cx, cy, tiles });
+    }
+    let schedule = PlatformSchedule { schedule: Schedule { records: records(), interrupts: vec![] }, ..Default::default() };
+    d.act(ActionKind::SetPlatformSchedule { platform: 0, schedule, current: 0 });
+    for &(s, n, x, y, dir) in &all {
+        let EntityInfo { pos, proto, surface, dir, quality, force } = info(&p, s, n, x, y, dir);
+        d.act(ActionKind::Build { surface, proto, pos, dir, quality, force });
+    }
+    brewers.iter().for_each(|b| d.recipe(b.0, b.1));
+    d.act(ActionKind::SetSilo { entity: silo, automatic: true });
+    d.act(ActionKind::SetSpaceRequests { entity: hub, sections: section(&p, "ratchet", 90) });
+    d.act(ActionKind::SetSpaceRequests { entity: pad, sections: section(&p, "murk-lump", 25) });
+    d.act(ActionKind::SetCollector { entity: net, chunks: vec![AsteroidChunkId(1)] });
+    for &(e, role, slot, n, count) in cargo.iter().chain(&feed) {
+        let stack = d.stack(n, count);
+        d.act(ActionKind::PutStack { entity: e, role, slot, stack });
+    }
+
+    let mut s = Site::new(protos);
+    s.platform("scow", records(), History::default());
+    for (i, &(on, n, x, y, dir)) in all.iter().enumerate() {
+        assert_eq!(s.put(on, n, x, y, dir), EntityId(i as u32), "{n}");
+    }
+    brewers.iter().for_each(|b| assert!(s.b.recipe(b.0, p.recipe(b.1).unwrap(), Q)));
+    assert!(s.b.silo(silo, SiloSetup { automatic: true, ..Default::default() }));
+    assert!(s.b.space_requests(hub, section(&p, "ratchet", 90)));
+    assert!(s.b.space_requests(pad, section(&p, "murk-lump", 25)));
+    assert!(s.b.collector_filter(net, &[AsteroidChunkId(1)]));
+    for &(e, role, slot, n, count) in cargo.iter().chain(&feed) {
+        let stack = s.stack(n, count);
+        assert!(s.b.slot(e, role, slot, stack), "{n}");
+    }
+    assert_eq!(s.b.ignored, 0);
+    let mut w = s.b.finish();
+    let mut trips = 0;
+    for t in 0..12_000 {
+        d.run(1);
+        w.tick();
+        if t < 50 || t % 20 == 0 {
+            assert_eq!(d.world.checksum(), w.checksum(), "tick {t}");
+        }
+        trips = w.platform(P).unwrap().view.trips;
+    }
+    quiet(&mut d);
+    assert!(trips > 0 && w.stats().made(p.item("zzz-stage").unwrap()) >= 10, "{trips}");
+    assert_eq!(d.count(pad, role::MAIN, "murk-lump"), 25);
+}
+
+/// A platform in mid-flight, pods and asteroids go on where an export left them.
+#[test]
+fn what_is_under_way_can_be_restored() {
+    let mut s = Site::new(st::protos());
+    let up = s.b.surface("dinghy", Pos::new(0, 0), Day::default());
+    for ((cx, cy), tiles) in deck(&s.p, -20, -12, 20, 12) {
+        s.b.tiles(up, cx, cy, &tiles);
+    }
+    let place = Place::On { route: tp_space::RouteId(0), pos: 700 << 32, speed: 1 << 31, forward: false };
+    let schedule = PlatformSchedule { schedule: Schedule { records: vec![Record::new(HOME, &[])], interrupts: vec![] }, ..Default::default() };
+    let setup = PlatformSetup { surface: up, force: F, name: "dinghy".into(), stage: Stage::Built, place, paused: false, schedule, current: 0, history: History { trips: 9, ..Default::default() } };
+    let p = s.b.platform(&setup).unwrap();
+    s.put(up, "zzz-helm", -2, -2, Dir::N);
+    let e = s.put(up, "zzz-burner", 0, 9, Dir::N);
+    s.b.segment(e, 0, FUEL, 900 * UNIT, 1500);
+    s.b.segment(e, 1, OXIDE, 900 * UNIT, 1500);
+    let pad = s.put(GROUND, "zzz-pad", 0, 0, Dir::N);
+    let silo = s.put(GROUND, "zzz-silo", 10, 0, Dir::N);
+    let cargo = vec![s.stack("ratchet", 33)];
+    assert!(s.b.pod(&PodSetup { from: PodEnd::Platform(p), to: PodEnd::Entity(pad), cargo: cargo.clone(), left: 40 }).is_some());
+    assert!(s.b.asteroid(p, st::BOULDER, Pos::new(3000, -9000), (0, 1000), Some(40)).is_some());
+    assert_eq!(s.b.ignored, 0);
+    assert!(s.b.pod(&PodSetup { from: PodEnd::Entity(pad), to: PodEnd::Entity(silo), cargo, left: 40 }).is_none(), "nothing lands in a silo");
+    let mut w = s.b.finish();
+    let i = w.platform(p).unwrap();
+    assert_eq!((i.progress, i.ahead, i.view.trips), ((1u64 << 32) - 700 * (1 << 32) / 2000, HOME, 9));
+    let mut seen = vec![];
+    w.visit_asteroids(up, TileRect { x0: -100, y0: -100, w: 200, h: 200 }, |a| seen.push((a.kind, a.pos, a.health)));
+    assert_eq!(seen, [(st::BOULDER, Pos::new(3000, -9000), 40)]);
+    (0..41).for_each(|_| w.tick());
+    let ratchet = w.protos().item("ratchet").unwrap();
+    assert_eq!(w.slots(pad, role::MAIN).unwrap()[0].stack(), ItemStack { item: ratchet, quality: Q, count: 33 });
+    (0..3000).for_each(|_| w.tick());
+    assert_eq!(w.platform(p).unwrap().view.place, Place::At(HOME));
+}
