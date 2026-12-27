@@ -109,7 +109,10 @@ dependencies = [
 name = "tp-cli"
 version = "0.1.0"
 dependencies = [
+ "tp-base",
+ "tp-belt",
  "tp-import",
+ "tp-sim",
 ]
 
 [[package]]
@@ -135,6 +138,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tp-base",
+ "tp-belt",
  "tp-sim",
 ]
 
