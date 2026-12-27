@@ -5,6 +5,9 @@
 //! Order of calls: surfaces with tiles and ore, forces, then entities (poles
 //! and machines in any order), then their state. `finish` does the rest.
 
+// --- circuits ---
+mod circuits;
+
 use crate::action::{InvRole, Reject};
 use crate::entity::{Class, EntityInfo};
 use crate::force::Force;
@@ -57,6 +60,8 @@ pub struct WorldBuilder {
     arms: Vec<(EntityId, ItemStack, Option<Pos>)>,
     crafts: Vec<(EntityId, CraftProgress)>,
     drills: Vec<(EntityId, f64, u32)>,
+    // --- circuits ---
+    running: Vec<(EntityId, bool)>,
     /// References that named no entity or line of the right kind.
     pub ignored: u32,
 }
@@ -73,6 +78,7 @@ impl WorldBuilder {
             arms: vec![],
             crafts: vec![],
             drills: vec![],
+            running: vec![],
             ignored: 0,
         }
     }
@@ -305,6 +311,7 @@ impl WorldBuilder {
                 self.w.apply_bonuses(ForceId(f as u8));
             }
         }
+        self.finish_wires();
         // Nobody saw these entities being changed.
         self.w.events.clear();
         self.w.commit_belts();
@@ -326,6 +333,7 @@ impl WorldBuilder {
                 _ => self.count(false),
             }
         }
+        self.finish_running();
         // Every machine is on the wake queue since it was placed, so the first
         // tick puts each to work or to sleep.
         self.w

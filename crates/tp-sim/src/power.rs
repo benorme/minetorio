@@ -5,6 +5,9 @@
 //! network clocks to entries of the world's clock table. Machines call
 //! [`Grid::set_draw`] when they start or stop, and nothing else.
 
+// --- circuits ---
+mod circuit;
+
 use crate::entity::{Class, EntityInfo};
 use crate::job::{ClockId, Clocks};
 use crate::proto::*;
@@ -187,7 +190,7 @@ impl World {
         use EntityData::*;
         match data {
             Crafter { c } => c.source.kind == source::ELECTRIC,
-            Inserter { source, .. } | Drill { source, .. } | Lab { source, .. } => source.kind == source::ELECTRIC,
+            Inserter { source, .. } | Drill { source, .. } | Lab { source, .. } | Device { source, .. } => source.kind == source::ELECTRIC,
             _ => false,
         }
     }
@@ -250,6 +253,7 @@ impl World {
             Some((Class::Inserter, i)) => self.inserter_draw(i),
             Some((Class::Drill, i)) => self.drill_draw(i),
             Some((Class::Lab, i)) => self.lab_draw(i),
+            Some((Class::Device, i)) => self.device_draw(i),
             _ => 0,
         }
     }
@@ -280,6 +284,16 @@ impl World {
     fn sync_member(&mut self, m: MemberId) -> bool {
         let id = self.grid.owner[m.idx()];
         let Some(old) = self.clock_of(id) else { return false };
+        // --- circuits ---
+        if self.is_stopped(id) {
+            self.grid.unshare(old);
+            if old != ClockId::FROZEN {
+                let delta = self.clocks.value(ClockId::FROZEN).wrapping_sub(self.clocks.value(old)) as i64;
+                self.shift_jobs(id, ClockId::FROZEN, delta);
+            }
+            // Says nothing about the members listed before it.
+            return true;
+        }
         let new = self.grid.clock_for(m, &mut self.clocks);
         // Also undoes the extra user if it already was on this shared clock.
         self.grid.unshare(old);
@@ -311,6 +325,7 @@ impl World {
     /// (after every split). `sync_member` covers both, from the clock table.
     fn drop_reported_jumps(&mut self) {
         self.grid.net.drain_rehomed().for_each(drop);
+        self.circ.regrid = true;
     }
 
     pub(crate) fn connect_pole(&mut self, id: EntityId, auto_wire: bool) {

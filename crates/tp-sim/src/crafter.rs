@@ -3,6 +3,9 @@
 //! A running machine is one timer event. A blocked one is one waiter on the
 //! inventory that blocks it. Neither is visited in between.
 
+// --- circuits ---
+mod circuit;
+
 use crate::entity::{WaitKey, WaitKind};
 use crate::inventory::{sleep_on, Inventories, InvId, Slot};
 use crate::job::{job_len, ClockId, Job, CLOCK_ONE};
@@ -419,6 +422,9 @@ impl World {
     /// Woken: see whether a craft can start now.
     pub(crate) fn crafter_wake(&mut self, i: usize) {
         let h = &self.crafters.hot[i];
+        if h.flags & circuit::STOPPED != 0 {
+            return;
+        }
         if h.state != Crafting as u8 && self.crafter_start(i, self.clocks.value(h.job.clock)) {
             self.crafter_schedule(i);
         }
