@@ -571,3 +571,11 @@ and a charge is a job on the roboport's power clock.
 
 Construction work (ghosts, repair, deconstruction, upgrades) is the same
 dispatch with other order kinds.
+
+Refinements from the implementation: robots due in the same tick run in id
+order, so wake order never matters. Orders are served oldest first, and
+blocked ones wait per item. A robot on its last leg can book one follow-up
+task. Robots queue at an approach distance before taking a pad. A delivery
+uses the space actually free on arrival and carries leftovers to storage. The
+crate owns no timers and no inventories: it returns wake requests and effects,
+and the world applies them. Every behavioural number lives in `rules.rs`.
