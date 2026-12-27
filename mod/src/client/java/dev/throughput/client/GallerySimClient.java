@@ -86,12 +86,12 @@ final class GallerySimClient implements SimClient {
 			}
 		}
 
-		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage);
+		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage, new short[coverage.length]);
 	}
 
 	@Override
 	public NativeWorld.Stats stats() {
-		return new NativeWorld.Stats(this.motion.tick, this.gallery.entities.size(), this.items.size(), 0, 0, 0);
+		return new NativeWorld.Stats(this.motion.tick, this.gallery.entities.size(), this.items.size(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, new long[0]);
 	}
 
 	@Override
@@ -179,6 +179,16 @@ final class GallerySimClient implements SimClient {
 		@Override
 		public int armItem(int i) {
 			return phase(i) < 40 && items() > 0 ? (int) ((this.tick + i * 13L) / 96 + i) % items() : Layout.NO_ITEM;
+		}
+
+		@Override
+		public float aim(int entity) {
+			return (float) Math.sin(simTime() / 90 + entity) * 0.2f;
+		}
+
+		@Override
+		public float travel(int entity) {
+			return (float) (simTime() / 60 * 1.5) + entity;
 		}
 
 		@Override
