@@ -253,6 +253,11 @@ impl Core for Real {
                     w.i32(z);
                 })
             }
+            // --- world-fix ---
+            TABLE_FORCES => {
+                let own = self.world.default_force();
+                table(self.world.forces().map(|(id, name)| (name, id)), |w, _, id| w.u8((id == own) as u8))
+            }
             TABLE_RESOURCES => table(rows(&p.resources), |w, _, r| {
                 w.u16(r.products.first().map_or(u16::MAX, |p| p.item.0));
                 w.u8(r.infinite as u8);

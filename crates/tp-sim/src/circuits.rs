@@ -115,6 +115,8 @@ state_struct! {
         pub(crate) belts: BTreeMap<EntityId, BeltRead>,
         /// Cells that report their charge, sorted.
         pub(crate) cells: Vec<EntityId>,
+        /// Entities that report what their logistic network holds, sorted.
+        networks: Vec<EntityId>,
         /// Charges may have jumped because grids merged or split.
         pub(crate) regrid: bool,
         /// Devices put on another clock.
@@ -152,6 +154,7 @@ impl Circ {
             stopped: vec![],
             belts: BTreeMap::new(),
             cells: vec![],
+            networks: vec![],
             regrid: false,
             moved: vec![],
             live: vec![],
@@ -372,6 +375,7 @@ impl World {
         let near: Vec<EntityId> = self.wire_ends(id).map(|w| w.b.0).filter(|e| *e != id).collect();
         self.belt_reads(id, false);
         self.cell_reads(id, false);
+        self.network_reads(id, false);
         let c = &mut self.circ;
         match self.ents.locate(id) {
             Some((Class::Device, i)) if c.devices[i].comb.is_some() => c.net.remove_combinator(c.devices[i].comb),
@@ -426,8 +430,9 @@ impl World {
             if class == Class::Inserter && ctl.sets & set::FILTERS != 0 {
                 readers.push((slot::FILTERS, c.net.watch_all(at, ctl.input)));
             }
-            let reads = read::CONTENTS | read::PULSE | read::EMPTY_SLOTS | read::TEMPERATURE;
-            if ctl.reads & reads != 0 && matches!(class, Class::Chest | Class::Belt | Class::Inserter | Class::Source | Class::Inert | Class::Pipe) {
+            let reads = read::CONTENTS | read::PULSE | read::EMPTY_SLOTS | read::TEMPERATURE | read::NETWORK;
+            let port = class == Class::Roboport && ctl.reads & read::NETWORK != 0;
+            if port || ctl.reads & reads != 0 && matches!(class, Class::Chest | Class::Belt | Class::Inserter | Class::Source | Class::Inert | Class::Pipe) {
                 emitter = c.net.add_emitter(at, ctl.output);
             }
         }
@@ -448,6 +453,7 @@ impl World {
         }
         self.belt_reads(id, class == Class::Belt && emitter.is_some());
         self.cell_reads(id, class == Class::Source && emitter.is_some());
+        self.network_reads(id, emitter.is_some() && row.control.reads & read::NETWORK != 0);
         if !gated {
             self.set_running(id, true);
         }
@@ -700,6 +706,7 @@ impl World {
         self.follow_sun();
         self.read_belts();
         self.watch_cells();
+        self.touch_network_readers();
         if !self.circ.dirty.is_empty() {
             let mut list = std::mem::take(&mut self.circ.dirty);
             self.times.sampled += list.len() as u64;
@@ -822,7 +829,9 @@ impl World {
                 }
                 self.sleep_link(id, 0, inv, WaitKind::InvAdd);
                 self.sleep_link(id, 1, inv, WaitKind::InvRemove);
+                self.network_sample(id, reads, &mut out);
             }
+            Some((Class::Roboport, _)) => self.network_sample(id, reads, &mut out),
             Some((Class::Inserter, i)) => {
                 let now = self.inserter_hand(i);
                 let mut show = now;
@@ -857,6 +866,38 @@ impl World {
         }
         self.circ.net.set_output(emitter, &out);
         self.entries = out;
+    }
+
+    // --- world-fix ---
+    fn network_reads(&mut self, id: EntityId, on: bool) {
+        let list = &mut self.circ.networks;
+        match (list.binary_search(&id), on) {
+            (Err(at), true) => list.insert(at, id),
+            (Ok(at), false) => {
+                list.remove(at);
+            }
+            _ => {}
+        }
+    }
+    /// Have those that report a network's contents look again if it changed.
+    pub(crate) fn touch_network_readers(&mut self) {
+        let mut changed = std::mem::take(&mut self.net_news);
+        let regrouped = self.robots.logi.drain_changed(|n| changed.push(n));
+        if regrouped || !changed.is_empty() {
+            for k in 0..self.circ.networks.len() {
+                let id = self.circ.networks[k];
+                if regrouped || self.logistic_network_of(id).is_some_and(|n| changed.contains(&n)) {
+                    self.circ.touch(id);
+                }
+            }
+        }
+        changed.clear();
+        self.net_news = changed;
+    }
+    fn network_sample(&self, id: EntityId, reads: u32, out: &mut Vec<Entry>) {
+        let Some(n) = self.logistic_network_of(id).filter(|_| reads & read::NETWORK != 0) else { return };
+        let signal = |k: tp_logi::Key| self.protos.signals.item(k.item(), k.quality());
+        out.extend(self.robots.logi.supplies(n).map(|(k, v)| (signal(k), v.min(i32::MAX as u64) as i32)));
     }
 
     /// Let a combinator go on from an output it had.

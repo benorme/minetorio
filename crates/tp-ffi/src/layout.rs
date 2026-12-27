@@ -59,6 +59,8 @@ pub const SHAPE_BELT_RIGHT: u16 = 2;
 /// An underground's way down or up; a loader filling or emptying its store.
 pub const SHAPE_ENTRY: u16 = 3;
 pub const SHAPE_EXIT: u16 = 4;
+// Pipes, tanks, heat pipes, walls and gates: a bit per joined side instead,
+// north 1, east 2, south 4, west 8.
 // tile u16 (index as above), resource u16, amount u32
 pub const ORE: usize = 8;
 
@@ -124,6 +126,8 @@ pub const CLASS_GENERATOR: u8 = 14;
 pub const CLASS_REACTOR: u8 = 15;
 // --- robots ---
 pub const CLASS_ROBOPORT: u8 = 16;
+// --- world-fix ---
+pub const CLASS_BEACON: u8 = 21;
 
 /// What a status lamp shows, for every class.
 pub const STATUS_NONE: u8 = 0;
@@ -240,7 +244,8 @@ pub const EV_BUILT: u8 = 2;
 pub const EV_REMOVED: u8 = 3;
 /// entity u32, old_dir u8 (the current one unless it was turned)
 pub const EV_CHANGED: u8 = 4;
-/// player u16, item u16, quality u8, count u32
+/// player u16, seq u32 (of the action it answers, 0xFFFFFFFF = none), item u16,
+/// quality u8, count u32
 pub const EV_GIVE_ITEMS: u8 = 5;
 /// player u16, seq u32, reason u8 (REJECT_*)
 pub const EV_REJECTED: u8 = 6;
@@ -262,6 +267,11 @@ pub const EV_GHOST_REMOVED: u8 = 61;
 pub const EV_DECONSTRUCT_MARKED: u8 = 62;
 /// robot, then cargo, each item u16, quality u8, count u32
 pub const EV_ROBOT_LOST: u8 = 63;
+
+// --- world-fix ---
+/// For a force the player is not in; the recipe is not researched yet.
+pub const REJECT_WRONG_FORCE: u8 = 80;
+pub const REJECT_LOCKED: u8 = 81;
 
 pub const REJECT_NO_ENTITY: u8 = 1;
 pub const REJECT_NO_SURFACE: u8 = 2;
@@ -388,6 +398,9 @@ pub const TABLE_RESOURCES: u32 = 7;
 /// max_level u32, ticks u32 (per unit at lab speed 1), n_packs u8, then per
 /// pack item u16, count u32
 pub const TABLE_TECHS: u32 = 8;
+// --- world-fix ---
+/// Row = force id. flags u8 (1 = players belong to it unless told otherwise)
+pub const TABLE_FORCES: u32 = 20;
 // kind u8 (0 item, 1 fluid), id u16, min u64, max u64 (fluids in 1/65536 unit),
 // chance u16 (65535 = certain)
 pub const RECIPE_PART: usize = 21;

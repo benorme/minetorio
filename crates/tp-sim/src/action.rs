@@ -23,6 +23,9 @@ pub mod role {
 }
 pub type InvRole = u8;
 
+/// `Event::GiveItems::seq` of items no action asked for.
+pub const NO_SEQ: u32 = u32::MAX;
+
 /// Slot value meaning "any slot".
 pub const ANY_SLOT: u16 = u16::MAX;
 
@@ -131,6 +134,11 @@ pub enum Reject {
     // --- fluids ---
     /// It would join pipes that hold or are meant for different fluids.
     FluidMix = 50,
+    // --- world-fix ---
+    /// It is for a force the player is not in.
+    WrongForce = 80,
+    /// The recipe has not been researched.
+    Locked = 81,
 }
 
 state_enum! {
@@ -150,7 +158,8 @@ state_enum! {
         /// direction before; it equals the current one unless it was rotated.
         4 => EntityChanged { entity: EntityId, old_dir: Dir },
         /// Items leaving the sim for a player's own inventory.
-        5 => GiveItems { player: PlayerId, stack: ItemStack },
+        /// `seq` is that of the action they answer, or `NO_SEQ` if none does.
+        5 => GiveItems { player: PlayerId, seq: u32, stack: ItemStack },
         /// The host returns whatever it took for this action.
         6 => ActionRejected { player: PlayerId, seq: u32, reason: u8 },
         /// An item lost its place on a belt that was changed.

@@ -650,7 +650,7 @@ impl World {
     }
     /// The taps of a machine's fluids, in the order of their amounts.
     pub(crate) fn crafter_set_taps(&mut self, i: usize, taps: &[TapId]) {
-        let (from, n) = self.crafter_fluids(i);
+        let (from, n) = self.crafter_tanks(i);
         debug_assert_eq!(taps.len(), n);
         let row = &mut self.fluids.data[from + n..from + 2 * n];
         row.iter_mut().zip(taps).for_each(|(d, t)| *d = t.0 as u64);
@@ -767,7 +767,7 @@ impl World {
     }
 
     /// Start and length of a machine's run of fluid amounts.
-    pub(crate) fn crafter_fluids(&self, i: usize) -> (usize, usize) {
+    pub(crate) fn crafter_tanks(&self, i: usize) -> (usize, usize) {
         let h = &self.crafters.hot[i];
         let n = self.protos.recipes.get(h.recipe.idx()).map_or(0, |r| r.fluids_in.len() + r.fluids_out.len());
         (h.fluids as usize, n)

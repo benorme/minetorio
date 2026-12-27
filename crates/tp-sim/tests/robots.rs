@@ -346,11 +346,11 @@ fn power_makes_a_nest_part_of_a_network() {
     d.run(1);
     let v = d.world.roboport_view(nest).unwrap();
     assert_eq!((v.docked, v.robots.len()), ([200, 0], 1), "four stacks of fifty");
-    assert!(d.events().contains(&Event::GiveItems { player: PlayerId(0), stack: d.stack("zz-porter", 100) }));
+    assert!(d.events().contains(&Event::GiveItems { player: PlayerId(0), seq: d.last_seq(), stack: d.stack("zz-porter", 100) }));
     d.take(nest, role::ROBOTS, 60);
     d.act(ActionKind::Mine { entity: mast });
     d.run(1);
-    assert!(d.events().contains(&Event::GiveItems { player: PlayerId(0), stack: d.stack("zz-porter", 60) }));
+    assert!(d.events().contains(&Event::GiveItems { player: PlayerId(0), seq: d.last_seq() - 1, stack: d.stack("zz-porter", 60) }));
     assert_eq!((d.world.logistic_networks().count(), d.world.roboport_view(nest).unwrap().docked[0]), (0, 140));
 }
 

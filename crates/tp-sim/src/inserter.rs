@@ -11,6 +11,8 @@
 
 // --- circuits ---
 mod circuit;
+// --- world-fix ---
+mod read;
 
 use crate::action::Reject;
 use crate::belts::{stack_of, token, SurfaceBelts};

@@ -208,6 +208,7 @@ impl Logi {
     /// Moves a port's index entries to network `net`.
     fn move_port(&mut self, p: u32, net: u32) {
         let old = std::mem::replace(&mut self.ports[p as usize].net, net);
+        self.regrouped |= old != net;
         if old != NIL {
             self.nets[old as usize].ports -= 1;
         }

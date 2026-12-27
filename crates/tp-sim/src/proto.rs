@@ -344,6 +344,8 @@ state_enum! {
         // --- robots ---
         60 => RobotSpeed { bp: i32 },
         61 => RobotCargo { add: u32 },
+        // --- world-fix ---
+        80 => UnlockRecipe { recipe: RecipeId },
     }
 }
 
@@ -620,6 +622,12 @@ pub struct Prototypes {
     max_supply: i32,
     // --- fluids ---
     pub plumbing: crate::plumbing::Plumbing,
+    // --- world-fix ---
+    pub extra: crate::extras::Extras,
+    /// Which technologies unlock a recipe, sorted. Derived.
+    unlocks: Vec<(RecipeId, TechId)>,
+    /// Farthest any beacon reaches, in tiles. Derived.
+    max_beacon_reach: i32,
     /// Nodes each entity makes. Derived.
     pub(crate) plans: Vec<Vec<crate::plumbing::NodePlan>>,
 }
@@ -645,6 +653,7 @@ impl Snap for Prototypes {
         self.signals.put(w);
         self.trash_slots.put(w);
         self.plumbing.put(w);
+        self.extra.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut p = Prototypes {
@@ -669,6 +678,9 @@ impl Snap for Prototypes {
             by_input: Vec::new(),
             max_supply: 0,
             plumbing: Snap::get(r)?,
+            extra: Snap::get(r)?,
+            unlocks: Vec::new(),
+            max_beacon_reach: 0,
             plans: Vec::new(),
         };
         p.index();
@@ -694,6 +706,7 @@ impl Snap for Prototypes {
         self.signals.feed(h);
         self.trash_slots.feed(h);
         self.plumbing.feed(h);
+        self.extra.feed(h);
     }
 }
 
@@ -719,6 +732,26 @@ impl Prototypes {
         let levels: Vec<u32> = self.qualities.iter().map(|q| q.1.level).collect();
         self.signals.index(sizes, &levels);
         self.max_supply = self.entities.iter().map(|(_, e)| supply(e)).max().unwrap_or(0);
+        // --- world-fix ---
+        let reach = |e: &EntityProto| if let EntityData::Beacon { supply, .. } = e.data { supply / FX } else { 0 };
+        self.max_beacon_reach = self.entities.iter().map(|(_, e)| reach(e)).max().unwrap_or(0);
+        self.unlocks.clear();
+        for (t, (_, p)) in self.techs.iter().enumerate() {
+            for e in &p.effects {
+                if let TechEffect::UnlockRecipe { recipe } = e {
+                    self.unlocks.push((*recipe, TechId(t as u16)));
+                }
+            }
+        }
+        self.unlocks.sort_unstable();
+    }
+    pub(crate) fn max_beacon_reach(&self) -> i32 {
+        self.max_beacon_reach
+    }
+    /// Technologies that unlock a recipe.
+    pub fn unlocked_by(&self, r: RecipeId) -> impl Iterator<Item = TechId> + '_ {
+        let from = self.unlocks.partition_point(|u| u.0 < r);
+        self.unlocks[from..].iter().take_while(move |u| u.0 == r).map(|u| u.1)
     }
 
     /// The recipe an auto-recipe machine runs for `item`; lowest id wins.
