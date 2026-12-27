@@ -1,1 +1,2 @@
-{"id":70,"surface":1,"wire":"red","signals":[{"signal":{"name":"zinc-peg"},"count":12}],"members":[[7,"circuit_red"],[30,"combinator_output_red"]]}
+{"id":70,"surface":1,"wire":"red","members":[[7,"circuit_red"],[30,"combinator_output_red"]],"signals":[{"signal":{"type":"virtual","name":"mark-a"},"count":-3}]}
+{"id":72,"surface":1,"wire":"green","signals":[{"signal":{"type":"virtual","name":"mark-b"},"count":7},{"signal":{"name":"zinc-peg"},"count":7}],"members":[[31,"circuit_green"],[32,"circuit_green"]]}

@@ -1,0 +1,1 @@
+{"id":163,"surface":1,"force":"crew","x":2560,"y":2560,"state":"ascending","in_flight":true,"origin":10,"destination":{"type":"space_platform","space_platform":1},"contents":[[1,"zinc-peg","normal",25]],"procession_tick":40}
