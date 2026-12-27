@@ -53,7 +53,7 @@ final class TrackKit {
 			lay(out, kit, raised, h * 16, s -> new At(w * 8, h * 16 - s, 0));
 		}
 
-		return new TpModel(w, h, List.of(new TpModel.Part(-1, null, null, false, false, List.copyOf(out))), null, 1, 0, true);
+		return new TpModel(w, h, List.of(new TpModel.Part(-1, null, null, false, false, List.copyOf(out))), null, 1, 0, true, false);
 	}
 
 	private static void lay(List<TpModel.Quad> out, Map<String, TpModel> kit, boolean raised, float length, Path path) {

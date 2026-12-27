@@ -3,6 +3,7 @@ package dev.throughput.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
+import dev.throughput.client.screen.Facts;
 import dev.throughput.client.screen.Style;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
@@ -190,9 +191,9 @@ public final class Interaction {
 		}
 
 		Component name = Names.of(p.name());
-		String state = d.stateName() == null ? "" : d.stateName();
+		String state = Facts.status(d);
 
-		if (d.state() == Layout.STATE_WORKING && d.entityClass() == Layout.CLASS_CRAFTER) {
+		if (d.status() == Layout.STATUS_WORKING && d.entityClass() == Layout.CLASS_CRAFTER) {
 			state += " " + d.progress() * 100 / 65536 + "%";
 		}
 

@@ -1,6 +1,7 @@
 package dev.throughput.client.render;
 
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.world.ModelInfo;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +45,11 @@ public final class BakedTpModel {
 	/** The shape code to draw an entity with; where looks vary at will, by place. */
 	public int shape(ChunkData.Entity e) {
 		int n = this.model.variants();
+
+		if (this.model.buried()) {
+			return e.shape() == Layout.SHAPE_EXIT ? 1 : e.shape() == Layout.SHAPE_ENTRY ? 0 : e.shape();
+		}
+
 		return n == 0 ? e.shape() : ModelInfo.variant(e.x(), e.z(), e.shape(), n);
 	}
 

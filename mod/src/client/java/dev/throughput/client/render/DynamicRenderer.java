@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.throughput.client.SimFrame;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Surfaces;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -35,6 +36,8 @@ public final class DynamicRenderer {
 
 	private static final float FX = 1f / 256;
 	private static final float ITEM_HALF = 0.19f;
+	/** Belt decks of all our models, and a hair, so items do not share their plane. */
+	private static final double DECK = Surfaces.PART_Y + 4 / 16.0 + 0.01;
 
 	/** An entity near the camera that has moving parts, and its pose. */
 	private static final class Live {
@@ -258,8 +261,10 @@ public final class DynamicRenderer {
 			Live l = this.byId.get(f.armEntity(i));
 
 			if (l != null) {
-				l.reach(f.tick(), f.armExt(i) * FX, ahead);
-				l.turn = (l.feed(f.tick(), f.armRot(i), 0xFFFF, ahead) - l.entity.dir() * 4096) / 65536f;
+				// One that rests must not creep on with the speed it came in at.
+				boolean rests = f.armState(i) == Layout.ARM_AT_PICKUP || f.armState(i) == Layout.ARM_AT_DROP;
+				l.reach(f.tick(), f.armExt(i) * FX, rests ? 0 : ahead);
+				l.turn = (l.feed(f.tick(), f.armRot(i), 0xFFFF, rests ? 0 : ahead) - l.entity.dir() * 4096) / 65536f;
 				l.item = f.armItem(i);
 				holding = true;
 			}
@@ -270,7 +275,7 @@ public final class DynamicRenderer {
 
 			if (l != null) {
 				l.progress = Math.clamp(l.feed(f.tick(), f.animProgress(i), 0xFF, ahead) / 255f, 0, 1);
-				l.work += f.animState(i) != 0 ? seconds : 0;
+				l.work += f.animState(i) != 0 ? seconds * f.animPower(i) / 255 : 0;
 			}
 		}
 
@@ -320,11 +325,9 @@ public final class DynamicRenderer {
 			// Subtract in double: far from the origin a float loses sub-pixels.
 			double x = (f.itemX(i) + f.itemVx(i) * ahead) * (double) FX;
 			double z = (f.itemZ(i) + f.itemVz(i) * ahead) * (double) FX;
-			// A hair above the belt, whose surface it would otherwise share.
-			double y = Surfaces.PART_Y + f.itemY(i) / 16.0 + 0.01;
 
-			if (frustum.pointInFrustum(x, y, z)) {
-				sprite(pose, out, icons[id], (float) (x - cam.x), (float) (y - cam.y), (float) (z - cam.z), light(level, x, z));
+			if (frustum.pointInFrustum(x, DECK, z)) {
+				sprite(pose, out, icons[id], (float) (x - cam.x), (float) (DECK - cam.y), (float) (z - cam.z), light(level, x, z));
 			}
 		}
 	}

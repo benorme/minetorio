@@ -60,7 +60,7 @@ final class ChestScreen extends SimScreen {
 		String fill = used + " / " + n + " slots";
 		text(g, fill, x + this.imageWidth - LEFT - this.font.width(fill), y + 8, Style.DIM);
 		Style.bar(g, x + LEFT, y + BAR_Y, INNER, 8, n == 0 ? 0 : inv.bar() / (float) n, 0xFF8A6A2A);
-		text(g, inv.hasSettings() ? "Open to machines: " + inv.bar() + " slots" : "Click to limit (not shown by the core yet)",
+		text(g, inv.is(Layout.INV_SETTINGS) ? "Machines may fill " + inv.bar() + " of " + n + " slots" : "Has no limit to set",
 				x + LEFT, y + BAR_Y + 11, Style.DIM);
 
 		if (rows(inv) > ROWS) {

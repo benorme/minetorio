@@ -19,8 +19,11 @@ import org.jspecify.annotations.Nullable;
  * gallery is a third, with no sim at all.
  */
 public interface SimClient {
-	/** Static entities of a sim chunk, and per tile 1 + the index of what covers it, or 0. */
-	record Statics(ChunkData.Entity[] entities, short[] coverage) {
+	/**
+	 * Static entities of a sim chunk; per tile 1 + the index of what covers it, or
+	 * 0; and per tile 1 + the resource lying there, or 0.
+	 */
+	record Statics(ChunkData.Entity[] entities, short[] coverage, short[] ore) {
 	}
 
 	/** Prototype tables; the row index is the id. */

@@ -1,6 +1,7 @@
 package dev.throughput.client.screen;
 
 import dev.throughput.Names;
+import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
@@ -109,22 +110,18 @@ final class CrafterScreen extends SimScreen {
 		}
 
 		text(g, r == null ? "No recipe" : Names.of(r.name()).getString(), x + LEFT + 32, y + TOP + 1, Style.TEXT);
-		text(g, d.stateName(), x + LEFT + 32, y + TOP + 11, Style.stateColor(d));
+		text(g, Facts.status(d), x + LEFT + 32, y + TOP + 11, Style.stateColor(d));
 		text(g, energy(d), x + LEFT + 32, y + TOP + 21, Style.DIM);
 
 		Style.bar(g, x + LEFT + 78, y + FLOW_Y + 5, 46, 9, d.progress() / 65535f, 0xFFB07A24);
 		Style.bar(g, x + LEFT + 78, y + FLOW_Y + 17, 46, 4, d.bonusProgress() / 10000f, 0xFF6A4470);
 		text(g, count(d.cycles()) == null ? d.cycles() + " made" : count(d.cycles()) + " made", x + LEFT + 78, y + FLOW_Y + 25, Style.DIM);
 
-		if (r != null) {
-			int line = 0;
+		int line = 0;
 
-			// Amounts present are not reported yet, only what each craft takes.
-			for (Protos.RecipePart f : r.in()) {
-				if (f.fluid()) {
-					text(g, f.min() / 65536 + " " + Names.of(p.fluids.get(f.id()).name()).getString() + " each", x + OUT_X, y + SIDE_Y + 9 * line++,
-							Style.DIM);
-				}
+		for (Facts.Line f : Facts.lines(d, ThroughputClient.sim(), p)) {
+			if (line < 4) {
+				text(g, this.font.plainSubstrByWidth(f.label() + " " + f.value(), INNER - 104), x + LEFT + 104, y + SIDE_Y + 9 * line++, Style.DIM);
 			}
 		}
 

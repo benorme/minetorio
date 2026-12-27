@@ -86,7 +86,7 @@ final class GallerySimClient implements SimClient {
 			}
 		}
 
-		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage);
+		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage, new short[coverage.length]);
 	}
 
 	@Override

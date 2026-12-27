@@ -7,6 +7,7 @@ import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Tiles;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -62,7 +63,7 @@ final class LocalSimClient implements SimClient {
 	@Override
 	public Statics chunk(int surface, int cx, int cz) {
 		ChunkData data = this.host.chunk(surface, cx, cz);
-		return new Statics(data.entities, data.coverage(this.host.protos()));
+		return new Statics(data.entities, data.coverage(this.host.protos()), Tiles.ore(data));
 	}
 
 	@Override
@@ -167,6 +168,16 @@ final class LocalSimClient implements SimClient {
 		@Override
 		public int animProgress(int i) {
 			return this.data.animProgress(i);
+		}
+
+		@Override
+		public int animPower(int i) {
+			return this.data.animPower(i);
+		}
+
+		@Override
+		public int armState(int i) {
+			return this.data.armState(i);
 		}
 	}
 }

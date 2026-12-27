@@ -24,6 +24,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.GsonHelper;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Loads every {@code tpmodels/<prototype>.json} and binds it to the atlas. */
@@ -91,10 +92,14 @@ public final class Models {
 
 	public static void register() {
 		PreparableModelLoadingPlugin.register((shared, executor) -> CompletableFuture.supplyAsync(() -> load(shared.resourceManager()), executor),
-				(models, context) -> context.registerBlockStateResolver(Throughput.PART, resolver -> {
-					Root root = new Root(models);
-					Throughput.PART.getStateDefinition().getPossibleStates().forEach(s -> resolver.setModel(s, root));
-				}));
+				(source, context) -> {
+					Root root = new Root(source);
+
+					for (Block block : new Block[] {Throughput.PART, Throughput.ORE}) {
+						context.registerBlockStateResolver(block,
+								resolver -> block.getStateDefinition().getPossibleStates().forEach(s -> resolver.setModel(s, root)));
+					}
+				});
 	}
 
 	private static Source load(ResourceManager resources) {

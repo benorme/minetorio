@@ -38,7 +38,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	 * One of the machine's slots. {@code ghost} is an item shown faintly while it
 	 * is empty, or -1.
 	 */
-	record Cell(int x, int y, int role, int index, EntityDetail.Slot slot, int ghost) {
+	record Cell(int x, int y, int role, int index, EntityDetail.Slot slot, int ghost, int flags) {
 	}
 
 	/** Something to click that is not a slot. */
@@ -114,7 +114,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 			int at = i - firstRow * columns;
 			EntityDetail.Slot s = inv.slots().get(i);
 			this.cells.add(new Cell(x + 1 + at % columns * 18, y + 1 + at / columns * 18, inv.role(), i, s,
-					s.count() == 0 ? s.item() >= 0 ? s.item() : s.filter() : -1));
+					s.count() == 0 ? s.item() >= 0 ? s.item() : s.filter() : -1, inv.flags()));
 		}
 
 		return y + Math.min(rows, (n + columns - 1) / columns - firstRow) * 18;
@@ -211,11 +211,6 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 				: n < 1_000_000 ? n / 1000 + "k" : n / 1_000_000 + "M";
 	}
 
-	static String watts(double w) {
-		return w < 1e3 ? String.format(Locale.ROOT, "%.0f W", w) : w < 1e6 ? String.format(Locale.ROOT, "%.1f kW", w / 1e3)
-				: String.format(Locale.ROOT, "%.2f MW", w / 1e6);
-	}
-
 	protected void text(GuiGraphicsExtractor g, String s, int x, int y, int color) {
 		g.text(this.font, s, x, y, color, false);
 	}
@@ -224,12 +219,16 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	protected String energy(EntityDetail d) {
 		return switch (d.energy()) {
 		// 60 ticks a second, millionths of a joule.
-		case Layout.ENERGY_ELECTRIC -> watts(d.draw() * 60 / 1e6) + ", network at " + d.clockRate() * 100 / 65535 + "%";
+		case Layout.ENERGY_ELECTRIC -> Facts.scaled(d.draw() * 60 / 1e6, "W") + ", network at " + d.clockRate() * 100 / 65535 + "%";
 		case Layout.ENERGY_BURNER -> "Burns fuel";
 		case Layout.ENERGY_HEAT -> "Runs on heat";
 		case Layout.ENERGY_FLUID -> "Runs on fluid";
 		default -> "Needs no power";
 		};
+	}
+
+	static String inventoryName(EntityDetail.Inventory inv) {
+		return inv.is(Layout.INV_FILTERS) ? "Filters" : roleName(inv.role());
 	}
 
 	static String roleName(int role) {
@@ -240,6 +239,11 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		case Layout.ROLE_FUEL -> "Fuel";
 		case Layout.ROLE_MODULES -> "Modules";
 		case Layout.ROLE_BURNT -> "Spent";
+		case Layout.ROLE_HAND -> "In hand";
+		case Layout.ROLE_LANE -> "Left lane";
+		case Layout.ROLE_LANE + 1 -> "Right lane";
+		case Layout.ROLE_LANE + 2 -> "Second left";
+		case Layout.ROLE_LANE + 3 -> "Second right";
 		default -> "Slots";
 		};
 	}
@@ -313,6 +317,16 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 			return super.mouseClicked(event, doubleClick);
 		}
 
+		if ((c.flags & Layout.INV_FILTERS) != 0) {
+			// Filters name items, they do not hold them: nothing is spent.
+			String name = this.menu.getCarried().get(Throughput.SIM_ITEM);
+			int item = event.isRightMouse() || name == null || protos() == null ? -1 : protos().itemId(name);
+			push(Action.setFilter(this.menu.entity, c.role, c.index, item), false);
+			return true;
+		} else if ((c.flags & Layout.INV_READ_ONLY) != 0) {
+			return true;
+		}
+
 		if (!this.menu.getCarried().isEmpty()) {
 			// Like Minecraft's own slots, decided on release: it may become a drag.
 			this.dragButton = event.button();
@@ -337,7 +351,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 
 		Cell c = cellAt(event.x(), event.y());
 
-		if (c != null && this.dragged.stream().noneMatch(o -> o.role == c.role && o.index == c.index)
+		if (c != null && (c.flags & (Layout.INV_FILTERS | Layout.INV_READ_ONLY)) == 0 && this.dragged.stream().noneMatch(o -> o.role == c.role && o.index == c.index)
 				&& this.dragged.size() < this.menu.getCarried().getCount()) {
 			this.dragged.add(c);
 		}

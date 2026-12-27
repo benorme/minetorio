@@ -72,9 +72,10 @@ public final class Style {
 	}
 
 	public static int stateColor(EntityDetail d) {
-		return d.entityClass() != Layout.CLASS_CRAFTER ? DIM : switch (d.state()) {
-		case Layout.STATE_WORKING -> GREEN;
-		case Layout.STATE_NO_FUEL -> RED;
+		return switch (d.status()) {
+		case Layout.STATUS_NONE -> DIM;
+		case Layout.STATUS_WORKING -> GREEN;
+		case Layout.STATUS_NO_POWER, Layout.STATUS_NO_FUEL -> RED;
 		default -> AMBER;
 		};
 	}

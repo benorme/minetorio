@@ -3,6 +3,7 @@ package dev.throughput.client.render;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
+import dev.throughput.world.Surfaces;
 import java.util.List;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadAtlas;
@@ -40,13 +41,29 @@ final class PartModel implements BlockStateModel {
 		// has one level at a time and drops meshes in flight when it changes.
 		ClientLevel client = Minecraft.getInstance().level;
 		ThroughputClient.View view = ThroughputClient.view(client);
-		ChunkData.Entity e = view == null ? null : view.statics().at(view.surface(), pos.getX(), pos.getZ());
 
-		if (e == null) {
+		// All of a column is meshed with its lowest block; the rest is only solid.
+		if (view == null || pos.getY() != Surfaces.PART_Y) {
 			return;
 		}
 
-		Protos.EntityProto p = view.sim().entity(e.proto());
+		ChunkData.Entity e = view.statics().at(view.surface(), pos.getX(), pos.getZ());
+		Protos all = view.sim().protos();
+		Protos.EntityProto p;
+
+		if (e != null) {
+			p = view.sim().entity(e.proto());
+		} else {
+			int ore = all == null ? -1 : view.statics().ore(view.surface(), pos.getX(), pos.getZ());
+
+			if (ore < 0) {
+				return;
+			}
+
+			// Ore is drawn like a one-tile entity named after it.
+			p = new Protos.EntityProto(all.resources.get(ore).name(), 1, 1, 1, 0, 0, 0, 0);
+			e = new ChunkData.Entity(-1, -1, pos.getX() * 256 + 128, pos.getZ() * 256 + 128, 0, 0, 0);
+		}
 
 		BakedTpModel model = Models.current().get(p);
 

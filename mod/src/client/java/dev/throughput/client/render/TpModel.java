@@ -16,12 +16,13 @@ import org.jspecify.annotations.Nullable;
 /**
  * A parsed {@code tpmodel}: boxes in pixels from the footprint's north-west
  * bottom corner, authored facing north. An {@code oblique} one has faces that lie
- * along no axis, so it cannot be cut on tile borders.
+ * along no axis, so it cannot be cut on tile borders. A {@code buried}
+ * one is an underground's end.
  */
-public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean oblique) {
+public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean oblique, boolean buried) {
 	/** Draws nothing, for things that have no body. */
 	static TpModel nothing(int w, int h) {
-		return new TpModel(w, h, List.of(), null, 1, 0, false);
+		return new TpModel(w, h, List.of(), null, 1, 0, false, false);
 	}
 
 	/** This model scaled about its centre on the ground and set on another footprint. */
@@ -40,7 +41,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		}
 
 		return new TpModel(toW, toH, List.copyOf(out), this.hand == null ? null : new Hand(this.hand.part, fit(this.hand.pos, toW, toH, scale)),
-				this.restExt, this.variants, this.oblique);
+				this.restExt, this.variants, this.oblique, this.buried);
 	}
 
 	private float[] fit(float[] pos, int toW, int toH, float scale) {
@@ -224,7 +225,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		}
 
 		return new TpModel((int) footprint[0], (int) footprint[1], List.copyOf(parts), hand, GsonHelper.getAsFloat(attach, "rest_ext", 1),
-				GsonHelper.getAsInt(json, "variants", 0), false);
+				GsonHelper.getAsInt(json, "variants", 0), false,
+				GsonHelper.getAsString(json, "shape_key", "none").equals("underground"));
 	}
 
 	private static Anim parseAnim(JsonObject a) {
@@ -280,7 +282,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 		if (!arm) {
 			box(body, color, 0, 0, 0, w * 16, belt ? 4 : height * 16, h * 16);
-			return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body))), null, 1, 0, false);
+			return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body))), null, 1, 0, false, false);
 		}
 
 		box(body, color, 4, 0, 4, 12, 9, 12);
@@ -290,7 +292,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		Anim turn = new Anim(false, false, new float[] {8, 0, 8}, new float[] {0, -1, 0}, Driver.ARM_ROT, 360, 0, 1, false);
 		Anim reach = new Anim(true, false, new float[3], new float[] {0, 0, -1}, Driver.ARM_EXT, 16, -16, 1, false);
 		return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body)), new Part(-1, turn, null, true, false, List.of()),
-				new Part(1, reach, null, true, false, List.copyOf(boom))), new Hand(2, new float[] {8, 7, -8}), 1, 0, false);
+				new Part(1, reach, null, true, false, List.copyOf(boom))), new Hand(2, new float[] {8, 7, -8}), 1, 0, false, false);
 	}
 
 	static int fallbackColor(String name) {
