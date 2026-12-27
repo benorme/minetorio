@@ -23,9 +23,11 @@ pub const UNDERGROUND_LEN_PER_TILE: u16 = 256;
 pub const SPLITTER_IN_LEN: u16 = 179;
 /// Splitter output half. 2,823 pieces.
 pub const SPLITTER_OUT_LEN: u16 = 128;
-/// VERIFY: where a side-feeding belt's lanes land, measured along the target
-/// tile: the lane nearer the target's start, and the one nearer its end.
+/// Where a side-feeding belt's lanes land, measured along the target tile: the
+/// lane nearer the target's start, and the one nearer its end. From recorded
+/// motion: an item that crosses with `x` units of its step left appears at
+/// `entry + x` on a free lane (several hundred entries at three speeds).
 pub const SIDE_ENTRY_NEAR: u16 = 68;
-pub const SIDE_ENTRY_FAR: u16 = 188;
-/// VERIFY: distance from the end of a dead-end lane at which its front item stops.
+pub const SIDE_ENTRY_FAR: u16 = 189;
+/// Distance from the end of a dead-end lane at which its front item stops.
 pub const DEAD_END_INSET: i32 = 0;

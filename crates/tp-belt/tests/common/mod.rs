@@ -233,8 +233,15 @@ impl Model {
         match self.lines[l].to {
             To::End => None,
             To::Line(t, e) if self.straight(l).is_none() => {
-                let p = self.fit(t, e, e + want)?;
-                self.put(t, p, payload, moved + p - e);
+                // Right behind the item ahead if there is one, else a whole step;
+                // only an item already there or further on is in the way.
+                let on = || self.lines[t].items.iter().map(|i| i.0);
+                let ahead = on().filter(|p| *p > e).min().unwrap_or_else(|| self.lines[t].len + self.beyond(t, 2 * S));
+                let p = (e + want).min(ahead - S);
+                if p < 1 || on().any(|q| q <= e && q >= p) {
+                    return None;
+                }
+                self.put(t, p, payload, (moved + p - e).max(0));
                 Some(p - e)
             }
             To::Line(t, _) => {
@@ -257,7 +264,10 @@ impl Model {
                 };
                 for o in choice {
                     let t = self.splits[k].outs[o];
-                    let p = want.min(self.room(t) - S);
+                    let mut p = want.min(self.room(t) - S);
+                    if c.in_prio.is_some() && self.room(t) > 1 {
+                        p = p.max(1);
+                    }
                     if p >= !self.splits[k].cut as i32 {
                         self.put(t, p, payload, moved + p);
                         self.splits[k].out_turn = 1 - o;

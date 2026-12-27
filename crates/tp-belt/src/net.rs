@@ -407,7 +407,6 @@ impl BeltNet {
         let s = &mut self.segs[id as usize];
         let n = s.n as usize;
         let gap = (s.back as i32 - p) as u16;
-        debug_assert!(n == 0 || gap as i32 >= SPACING);
         let k = s.at(n);
         s.back = p as u16;
         s.n += 1;
@@ -420,6 +419,9 @@ impl BeltNet {
             s.flags &= !HAS_LOG;
         } else {
             change = moved - s.tv as i32;
+            if (gap as i32) < SPACING {
+                s.flags |= TIGHT;
+            }
         }
         s.tv = moved as u8;
         self.ring[k] = Slot::new(gap, payload);
@@ -452,9 +454,19 @@ impl BeltNet {
 
     /// Lets an item standing at the end of a lane enter `tgt` from the side.
     /// Returns how far past the end it moved.
+    ///
+    /// It lands `want` past the entry, or right behind the item ahead if that is
+    /// nearer, even when this is upstream of the entry. Only an item standing
+    /// there or further on keeps it out; one closer behind than `SPACING` has
+    /// to wait for the distance to open.
     fn exit_side(&mut self, tgt: u32, e: i32, want: i32, reach: i32, payload: u32) -> Option<i32> {
-        let p = self.fit(tgt, e, e + want).ok()?;
-        self.place(tgt, p, payload, reach + p - e);
+        let a = self.around(tgt, e + 1);
+        let ahead = a.ahead.unwrap_or_else(|| self.segs[tgt as usize].len as i32 + self.beyond(tgt).0);
+        let p = (e + want).min(ahead - SPACING);
+        if p < 1 || a.behind.is_some_and(|b| b >= p) {
+            return None;
+        }
+        self.place(tgt, p, payload, (reach + p - e).max(0));
         self.recheck(tgt);
         Some(p - e)
     }
@@ -479,7 +491,13 @@ impl BeltNet {
             if outs[o] == NONE {
                 continue;
             }
-            let p = want.min(self.clearance(outs[o]) - SPACING);
+            let room = self.clearance(outs[o]);
+            let mut p = want.min(room - SPACING);
+            // A splitter with an input priority crams items in: the spot at the
+            // very start of the output only has to be free.
+            if self.lanes[lane as usize].in_prio < 2 && room > 1 {
+                p = p.max(1);
+            }
             if p >= least {
                 let l = &mut self.lanes[lane as usize];
                 l.out_turn = 1 - o as u8;

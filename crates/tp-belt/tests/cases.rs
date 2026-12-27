@@ -183,9 +183,10 @@ fn side_entry_waits_for_a_clear_window() {
     net.link(side[0], Some((main[1], 100))).unwrap();
     net.commit();
     // A compressed train passes on the main lane; the side item gives way.
-    assert!(put(&mut net, main[1], 60, 1));
-    for k in 1..4 {
-        assert!(put(&mut net, main[0], 316 - k * 64, 1));
+    // It spans the entry, or the side item would slip in before it.
+    assert!(put(&mut net, main[1], 124, 1) && put(&mut net, main[1], 60, 1));
+    for k in 2..4 {
+        assert!(put(&mut net, main[0], 380 - k * 64, 1));
     }
     assert!(put(&mut net, side[0], 250, 2));
     let mut entered = None;
@@ -195,12 +196,14 @@ fn side_entry_waits_for_a_clear_window() {
         let hit = net.items(at.seg, 0, i32::MAX).find(|i| i.payload == payload(2));
         if let (Some(h), None) = (hit, entered) {
             entered = Some(t);
-            // The last of the train started at -132 on this line: just clear.
-            assert_eq!(h.pos - at.pos, 100);
-            assert_eq!(8 * t - 132, 100 + SPACING);
+            // The last of the train started at -68 on this line. It has just
+            // passed the entry, and the side item falls in right behind it.
+            let last = 8 * t - 68;
+            assert!(last > 100 && last - 8 <= 100);
+            assert_eq!(h.pos - at.pos, last - SPACING);
         }
     }
-    assert_eq!(entered, Some(37));
+    assert_eq!(entered, Some(22));
 }
 
 fn split(cfg: SplitterConfig) -> (BeltNet, [Vec<LineId>; 4]) {
