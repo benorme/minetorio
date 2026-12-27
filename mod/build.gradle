@@ -50,9 +50,16 @@ def cargoBuild = tasks.register('cargoBuild', Exec) {
 	// Cargo does its own up-to-date check.
 }
 
+// `-Pnative=<library>` packs a library built elsewhere instead of building one,
+// for when the crates are ahead of the bridge.
+def prebuilt = project.findProperty('native')
+
 def bundleNatives = tasks.register('bundleNatives', Copy) {
-	dependsOn cargoBuild
-	from new File(cargoTarget, "release/${nativeFile}")
+	if (prebuilt == null) {
+		dependsOn cargoBuild
+	}
+
+	from prebuilt != null ? new File(prebuilt.toString()) : new File(cargoTarget, "release/${nativeFile}")
 	into nativesDir.map { it.dir("natives/${nativeOs}-${nativeArch}") }
 }
 
@@ -102,5 +109,13 @@ if (project.hasProperty('compat')) {
 if (project.hasProperty('only')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.only=${project.property('only')}"
+	}
+}
+
+// `-Preview` photographs the whole gallery, row by row, and does nothing else.
+if (project.hasProperty('review')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg '-Dthroughput.test.review=true'
+		vmArg '-Dthroughput.test.only=FactoryClientTest'
 	}
 }
