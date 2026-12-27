@@ -659,7 +659,7 @@ fn idle_circuits_cost_nothing() {
     b.surface("", Pos::new(0, 0), Day::default());
     b.free_power(S);
     let p = b.protos().clone();
-    let mut put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, dir: Dir| {
+    let put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, dir: Dir| {
         let proto = p.entity(n).unwrap();
         let (w, h) = p.entities[proto.idx()].size(dir);
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);

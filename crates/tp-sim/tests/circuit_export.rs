@@ -463,7 +463,7 @@ fn the_real_circuits_fit_and_match() {
                 expect.push((id, k.when, on));
             }
             b.control(id, k.clone(), Some(on));
-            for s in extra {
+            if let Some(s) = extra {
                 b.device(id, s.clone());
                 assert_eq!(b.world().device_settings(id), Some(&s));
             }
