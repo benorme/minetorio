@@ -122,6 +122,8 @@ pub const CLASS_BOILER: u8 = 13;
 /// Generators that use up fluid or fuel.
 pub const CLASS_GENERATOR: u8 = 14;
 pub const CLASS_REACTOR: u8 = 15;
+// --- robots ---
+pub const CLASS_ROBOPORT: u8 = 16;
 
 /// What a status lamp shows, for every class.
 pub const STATUS_NONE: u8 = 0;
@@ -251,6 +253,15 @@ pub const EV_ORE_GONE: u8 = 9;
 // --- circuits ---
 /// entity u32, playing u8 (bool), value i32
 pub const EV_SPEAKER: u8 = 40;
+// --- robots ---
+/// ghost u32, surface u16, proto u16, x i32, z i32, dir u8, quality u8
+pub const EV_GHOST_PLACED: u8 = 60;
+/// ghost u32, built u32 (the entity it became, or NO_ENTITY)
+pub const EV_GHOST_REMOVED: u8 = 61;
+/// entity u32, on u8 (bool)
+pub const EV_DECONSTRUCT_MARKED: u8 = 62;
+/// robot, then cargo, each item u16, quality u8, count u32
+pub const EV_ROBOT_LOST: u8 = 63;
 
 pub const REJECT_NO_ENTITY: u8 = 1;
 pub const REJECT_NO_SURFACE: u8 = 2;
@@ -319,6 +330,21 @@ pub const AC_SET_FILTERING: u8 = 45;
 // --- fluids ---
 /// entity u32, fluid u16 (0xFFFF for any)
 pub const AC_SET_PUMP_FILTER: u8 = 50;
+// --- robots ---
+/// entity u32, count u32, then per section: active u8 (bool), multiplier u32
+/// (1/65536), group (u32 length, UTF-8), count u32, then per filter: item u16,
+/// quality u8, min u32, max u32 (all ones for no limit)
+pub const AC_SET_REQUESTS: u8 = 60;
+/// entity u32, from_buffers u8, exact u8, trash_unrequested u8 (bools)
+pub const AC_SET_REQUEST_RULES: u8 = 61;
+/// entity u32, item u16 (NO_ITEM for anything), quality u8 (255 for any)
+pub const AC_SET_STORAGE_FILTER: u8 = 62;
+/// surface u16, proto u16, x i32, z i32 (centre), dir u8, quality u8, force u8
+pub const AC_PLACE_GHOST: u8 = 63;
+/// ghost u32
+pub const AC_CANCEL_GHOST: u8 = 64;
+/// entity u32, on u8 (bool)
+pub const AC_MARK_DECONSTRUCT: u8 = 65;
 
 pub const ROLE_MAIN: u8 = 0;
 pub const ROLE_INPUT: u8 = 1;
@@ -326,6 +352,11 @@ pub const ROLE_OUTPUT: u8 = 2;
 pub const ROLE_FUEL: u8 = 3;
 pub const ROLE_MODULES: u8 = 4;
 pub const ROLE_BURNT: u8 = 5;
+// --- robots ---
+/// Trash of a requester or buffer chest.
+pub const ROLE_TRASH: u8 = 60;
+/// Robots docked in a roboport; for putting and taking only.
+pub const ROLE_ROBOTS: u8 = 61;
 /// Not addressable by actions: what an arm holds, and what lies on each lane
 /// of a belt piece (ROLE_LANE + 0 left, + 1 right; a splitter's left half has
 /// 0 and 1, its right half 2 and 3), summed by item.

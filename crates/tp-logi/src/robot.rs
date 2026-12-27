@@ -56,7 +56,7 @@ impl Logi {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn new_robot(&mut self, surface: SurfaceId, force: ForceId, pos: Pos, spec: RobotSpecId, tag: u32, energy: u64, net: u32) -> u32 {
+    pub(crate) fn new_robot(&mut self, surface: SurfaceId, force: ForceId, pos: Pos, spec: RobotSpecId, tag: u32, energy: u64, net: u32) -> u32 {
         self.need_force(force);
         let rob = Robot {
             state: State::Hover as u8,
@@ -255,6 +255,10 @@ impl Logi {
         }
     }
     fn room_to_dock(&mut self, p: u32) {
+        // Called after each robot less.
+        if self.dock_room(p) == 1 {
+            self.out.effects.push(Effect::Room { port: PortId(p) });
+        }
         let net = self.ports[p as usize].net;
         if net != NIL {
             self.mark_retry(net);

@@ -34,10 +34,12 @@ pub enum Class {
     /// Generators that use up fluid or fuel.
     Generator = 14,
     Reactor = 15,
+    // --- robots ---
+    Roboport = 16,
 }
 
 impl Class {
-    pub const COUNT: usize = 16;
+    pub const COUNT: usize = 17;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -55,6 +57,8 @@ impl Class {
         Class::Boiler,
         Class::Generator,
         Class::Reactor,
+        // --- robots ---
+        Class::Roboport,
     ];
 
     pub fn of(data: &EntityData) -> Class {
@@ -78,6 +82,8 @@ impl Class {
             }
             EntityData::Solar { .. } | EntityData::Accumulator { .. } | EntityData::Generator { .. } => Class::Source,
             EntityData::Device { .. } => Class::Device,
+            // --- robots ---
+            EntityData::Roboport { .. } => Class::Roboport,
             _ => Class::Inert,
         }
     }

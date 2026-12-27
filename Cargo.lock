@@ -172,6 +172,7 @@ dependencies = [
  "tp-belt",
  "tp-circuit",
  "tp-fluid",
+ "tp-logi",
  "tp-power",
 ]
 

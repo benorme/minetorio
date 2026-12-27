@@ -192,6 +192,7 @@ impl World {
             Crafter { c } => c.source.kind == source::ELECTRIC,
             Pump { source, .. } => source.kind == source::ELECTRIC,
             Inserter { source, .. } | Drill { source, .. } | Lab { source, .. } | Device { source, .. } => source.kind == source::ELECTRIC,
+            Roboport { r } => r.source.kind == source::ELECTRIC, // robots
             _ => false,
         }
     }
@@ -258,6 +259,7 @@ impl World {
             Some((Class::Lab, i)) => self.lab_draw(i),
             Some((Class::Device, i)) => self.device_draw(i),
             Some((Class::Pump, i)) => self.pump_draw(i),
+            Some((Class::Roboport, i)) => self.roboport_draw(i), // robots
             _ => 0,
         }
     }

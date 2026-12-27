@@ -53,7 +53,9 @@ impl Default for ArmSetup {
 }
 
 pub struct WorldBuilder {
-    w: World,
+    pub(crate) w: World,
+    /// Robots, for `finish_robots`.
+    pub(crate) robots: crate::robot_build::Pending,
     auto_wires: bool,
     lens: Vec<(EntityId, u8, u16)>,
     links: Vec<((EntityId, u8), Option<(EntityId, u8, u16)>)>,
@@ -77,6 +79,7 @@ impl WorldBuilder {
     pub fn new(protos: Arc<Prototypes>, seed: u64) -> WorldBuilder {
         WorldBuilder {
             w: World::new(protos, seed),
+            robots: Default::default(),
             auto_wires: false,
             lens: vec![],
             links: vec![],
@@ -415,6 +418,7 @@ impl WorldBuilder {
             }
         }
         self.finish_running();
+        self.finish_robots();
         // Every machine is on the wake queue since it was placed, so the first
         // tick puts each to work or to sleep.
         (self.w, self.ignored)

@@ -10,3 +10,5 @@ tp-belt.workspace = true
 tp-power.workspace = true
 tp-circuit.workspace = true
 tp-fluid.workspace = true
+# --- robots ---
+tp-logi.workspace = true

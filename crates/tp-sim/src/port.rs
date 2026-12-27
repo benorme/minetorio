@@ -52,6 +52,7 @@ impl World {
                 Some((inv, n, self.inv.stack_size(item)))
             }
             Class::Drill if self.drill_burns(i, item) => Some(self.fuel_target(self.drills.cold[i].fuel, item, q)),
+            Class::Roboport => self.roboport_kits(i, item, q, most), // robots
             c if self.fire_burns(c, i, item) => Some(self.fuel_target(self.fire_of(c, i)?.fuel, item, q)),
             _ => None,
         }
@@ -61,7 +62,7 @@ impl World {
     /// `most`, so that it need not look through all its slots.
     #[inline]
     pub(crate) fn port_wants(&self, id: EntityId, item: ItemId, q: QualityId, most: u32) -> u32 {
-        self.port_target(id, item, q, most).map_or(0, |t| t.1)
+        self.port_target(id, item, q, most).map_or_else(|| self.robot_room(id, item), |t| t.1)
     }
 
     /// Whether there is anything at all it wants. May say yes when in doubt.
@@ -79,6 +80,7 @@ impl World {
             Class::Crafter => self.crafter_wants_any(i) || low_fuel(self.crafters.side_inventories(i).0),
             Class::Lab => self.inv.slots(self.labs.hot[i].input).iter().any(|s| s.count < LAB_TARGET),
             Class::Drill => low_fuel(self.drills.cold[i].fuel),
+            Class::Roboport => self.roboport_wants_any(i), // robots
             c => self.fire_of(c, i).is_some_and(|f| low_fuel(f.fuel)),
         }
     }
@@ -91,6 +93,7 @@ impl World {
             (Class::Crafter, i) => self.crafters.hot[i].input,
             (Class::Lab, i) => self.labs.hot[i].input,
             (Class::Drill, i) => self.drills.cold[i].fuel,
+            (Class::Roboport, i) => self.robots.ports[i].material, // robots
             (c, i) => self.fire_of(c, i)?.fuel,
         };
         inv.is_some().then_some(inv)
@@ -99,7 +102,9 @@ impl World {
     /// Drop a hand. A hand already on its way may exceed what is wanted, up to
     /// the slot cap. Returns how much moved.
     pub(crate) fn port_put(&mut self, id: EntityId, st: ItemStack) -> u32 {
-        let Some((inv, _, cap)) = self.port_target(id, st.item, st.quality, 0) else { return 0 };
+        let Some((inv, _, cap)) = self.port_target(id, st.item, st.quality, 0) else {
+            return self.put_robots(id, st, u64::MAX).unwrap_or(0); // robots
+        };
         self.inv.insert(&mut self.ents, inv, st, cap, None)
     }
 

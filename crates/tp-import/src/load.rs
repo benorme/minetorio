@@ -637,6 +637,8 @@ impl Sink for Builder<'_> {
             mining_productivity: effect_bp(f.mining_drill_productivity_bonus),
             lab_speed: effect_bp(f.laboratory_speed_modifier),
             lab_productivity: effect_bp(f.laboratory_productivity_bonus),
+            robot_speed: effect_bp(f.worker_robots_speed_modifier),
+            robot_cargo: whole(f.worker_robots_storage_bonus),
             recipe_productivity: f.recipe_productivity.iter().map(|(r, v)| (*r, effect_bp(*v))).collect(),
         };
         for (t, state) in f.technologies.iter().filter(|t| t.0.is_some()) {

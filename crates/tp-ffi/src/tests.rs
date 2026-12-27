@@ -216,6 +216,7 @@ fn java_matches_layout() {
 fn names_match_the_sim() {
     assert_eq!([ROLE_MAIN, ROLE_INPUT, ROLE_OUTPUT], [role::MAIN, role::INPUT, role::OUTPUT]);
     assert_eq!([ROLE_FUEL, ROLE_MODULES, ROLE_BURNT], [role::FUEL, role::MODULES, role::BURNT]);
+    assert_eq!([ROLE_TRASH, ROLE_ROBOTS], [role::TRASH, role::ROBOTS]);
     assert_eq!(ANY_SLOT, tp_sim::action::ANY_SLOT);
     let rejects = [
         (REJECT_NO_ENTITY, Reject::NoSuchEntity),
@@ -244,6 +245,7 @@ fn names_match_the_sim() {
         (CLASS_BOILER, Class::Boiler),
         (CLASS_GENERATOR, Class::Generator),
         (CLASS_REACTOR, Class::Reactor),
+        (CLASS_ROBOPORT, Class::Roboport),
     ];
     assert_eq!(classes.len(), Class::COUNT);
     assert!(classes.iter().all(|(a, b)| *a == *b as u8));
@@ -338,6 +340,7 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
 fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
     use tp_circuit::{Cmp, Condition, Op, Operand, Params, Sel, SignalId};
     use tp_sim::control::{Control, DeviceSettings, PanelMessage};
+    use tp_sim::{RequestFilter, RequestRules, RequestSection};
     let (e, o) = (EntityId(0x01020304), EntityId(0x05060708));
     let sig = |n: u32| SignalId(0x0A0B_0C00 + n);
     let when = Condition { first: Operand::signal(sig(1)).on(Sel::RED), cmp: Cmp::Ge, second: Operand::constant(-9) };
@@ -349,6 +352,10 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
     let settings = DeviceSettings::Panel {
         always_show: true, on_map: false, messages: vec![PanelMessage { when, icon: sig(6), text: "low".into() }],
     };
+    let filters = vec![RequestFilter { item: ItemId(0x2324), quality: QualityId(1), min: 0x2526, max: u32::MAX }];
+    let sections = vec![RequestSection { active: true, multiplier: 0x18000, group: "ammo".into(), filters }];
+    let rules = RequestRules { from_buffers: true, exact: false, trash_unrequested: true };
+    let (surface, proto, pos) = (SurfaceId(0x0506), EntityProtoId(0x090A), Pos::new(-70_000, 80_000));
     let actions = vec![
         (AC_WIRE_SIGNAL, ActionKind::WireSignal { a: (e, 0), b: (o, 1), green: true, on: false }),
         (AC_WIRE_COPPER, ActionKind::WireCopper { a: (e, 1), b: (o, 0), on: true }),
@@ -357,8 +364,22 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SET_DEVICE, ActionKind::SetDevice { entity: e, settings }),
         (AC_SET_FILTERING, ActionKind::SetFiltering { entity: e, on: true }),
         (AC_SET_PUMP_FILTER, ActionKind::SetPumpFilter { entity: e, fluid: FluidId(0x2122) }),
+        (AC_SET_REQUESTS, ActionKind::SetRequests { entity: e, sections }),
+        (AC_SET_REQUEST_RULES, ActionKind::SetRequestRules { entity: e, rules }),
+        (AC_SET_STORAGE_FILTER, ActionKind::SetStorageFilter { entity: e, item: ItemId(0x2324), quality: QualityId::NONE }),
+        (AC_PLACE_GHOST, ActionKind::PlaceGhost { surface, proto, pos, dir: Dir::W, quality: QualityId(2), force: ForceId(1) }),
+        (AC_CANCEL_GHOST, ActionKind::CancelGhost { ghost: 0x25262728 }),
+        (AC_MARK_DECONSTRUCT, ActionKind::MarkDeconstruct { entity: e, on: true }),
     ];
-    (actions, vec![(EV_SPEAKER, Event::Speaker { entity: e, playing: true, value: -5 })])
+    let stack = |item, count| ItemStack { item: ItemId(item), quality: QualityId(3), count };
+    let events = vec![
+        (EV_SPEAKER, Event::Speaker { entity: e, playing: true, value: -5 }),
+        (EV_GHOST_PLACED, Event::GhostPlaced { ghost: 0x25262728, surface, proto, pos, dir: Dir::W, quality: QualityId(2) }),
+        (EV_GHOST_REMOVED, Event::GhostRemoved { ghost: 0x25262728, built: o }),
+        (EV_DECONSTRUCT_MARKED, Event::DeconstructMarked { entity: e, on: true }),
+        (EV_ROBOT_LOST, Event::RobotLost { robot: stack(0x292A, 1), cargo: stack(0x2B2C, 0x2D2E) }),
+    ];
+    (actions, events)
 }
 
 #[test]

@@ -79,3 +79,12 @@ pub use world::World;
 pub use heat::ReactorView;
 pub use plumbing::{FluidView, HeatProto, Plumbing};
 pub use steam::{BoilerState, BoilerView, GeneratorView};
+
+// --- robots ---
+pub mod construct;
+pub mod robot_build;
+pub mod robot_testing;
+pub mod robot_view;
+pub mod robots;
+pub use robot_build::{RobotSetup, RobotTask};
+pub use robots::{RequestFilter, RequestRules, RequestSection};

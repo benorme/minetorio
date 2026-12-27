@@ -25,6 +25,7 @@
 mod record;
 mod audit;
 mod dispatch;
+mod host;
 mod math;
 mod near;
 mod network;
@@ -34,6 +35,7 @@ pub mod rules;
 mod snap;
 mod stock;
 
+pub use host::Errand;
 pub use math::{isqrt, Flight};
 pub use query::{ItemTotals, NetCounts, RobotView};
 pub use rules::Tuning;
@@ -210,6 +212,8 @@ pub enum Effect {
     /// The site has everything and the work is done: build, repair, upgrade or
     /// remove the entity. The id is free again.
     JobDone { job: JobId, tag: u32, robot: RobotId },
+    /// A port that had no room for another robot has some now.
+    Room { port: PortId },
     /// The charging pads of `port` now draw `rate` microjoules per tick.
     Draw { port: PortId, rate: u64 },
     /// The robot crashed or lost its port. The cargo is gone from the crate.
