@@ -1,0 +1,699 @@
+//! Crafting machines: chosen, fixed or automatic recipe (DESIGN section 9).
+//!
+//! A running machine is one timer event. A blocked one is one waiter on the
+//! inventory that blocks it. Neither is visited in between.
+
+use crate::entity::{WaitKey, WaitKind};
+use crate::inventory::{sleep_on, Inventories, InvId, Slot};
+use crate::job::{job_len, ClockId, Job, CLOCK_ONE};
+use crate::proto::*;
+use crate::world::{next_rng, DrawChange, World};
+use tp_base::*;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum CrafterState {
+    NoRecipe = 0,
+    WaitIngredients = 1,
+    Crafting = 2,
+    OutputFull = 3,
+    /// Out of fuel. An electric machine without power stays `Crafting` on a
+    /// clock that stands still.
+    NoPower = 4,
+}
+use CrafterState::*;
+
+/// Picks its recipe from its input.
+const AUTO: u8 = 1;
+const BURNER: u8 = 2;
+/// The working draw is currently reported to the power stage.
+const WORKING: u8 = 4;
+
+state_struct! {
+    /// Everything a craft cycle touches: one cache line per machine.
+    #[repr(align(64))]
+    #[derive(Clone, Copy, Debug)]
+    pub struct Hot {
+        /// Its length is the current time per craft, also while idle.
+        pub(crate) job: Job,
+        pub(crate) id: EntityId,
+        pub(crate) input: InvId,
+        pub(crate) output: InvId,
+        /// Start of the fluid amounts: inputs, then outputs, in recipe order.
+        fluids: u32,
+        /// Productivity progress, basis points below 10_000.
+        bar: u32,
+        /// Finished cycles, bonus cycles included.
+        cycles: u32,
+        /// Productivity and quality effects, basis points.
+        bonus: u16,
+        quality_chance: u16,
+        recipe: RecipeId,
+        stat_row: u16,
+        state: u8,
+        flags: u8,
+        recipe_quality: QualityId,
+        /// Crafts' worth of ingredients automation keeps in stock.
+        overload: u8,
+    }
+}
+const _: () = assert!(size_of::<Hot>() == 64);
+
+state_struct! {
+    /// Touched only when modules, beacons, recipe or fuel change.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Cold {
+        /// Electric draw in micro-joules per tick, idle part included.
+        draw_working: u64,
+        draw_idle: u64,
+        /// Heat left in the burner and heat one craft needs, micro-joules.
+        fuel_energy: u64,
+        craft_energy: u64,
+        modules: InvId,
+        fuel: InvId,
+        burnt: InvId,
+        beacon: Effects,
+    }
+}
+
+state_struct! {
+    #[derive(Default)]
+    pub struct Crafters {
+        pub(crate) hot: Vec<Hot>,
+        cold: Vec<Cold>,
+    }
+}
+
+impl Crafters {
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.hot.capacity() * size_of::<Hot>() + self.cold.capacity() * size_of::<Cold>()
+    }
+    /// See `World::preload`. Rows of other classes are `usize::MAX`.
+    #[inline]
+    pub(crate) fn preload(&self, rows: &[usize], inv: &Inventories) {
+        let hot = |i: &usize| self.hot.get(*i);
+        let mut sum = 0;
+        for h in rows.iter().filter_map(hot) {
+            sum ^= h.input.0;
+        }
+        for h in rows.iter().filter_map(hot) {
+            sum ^= inv.start(h.input) ^ inv.start(h.output);
+        }
+        for h in rows.iter().filter_map(hot) {
+            for id in [h.input, h.output] {
+                sum ^= inv.slots(id).first().map_or(0, |s| s.count);
+            }
+        }
+        std::hint::black_box(sum);
+    }
+    /// Fuel, module and burnt-fuel inventories, `NONE` where absent.
+    pub(crate) fn side_inventories(&self, i: usize) -> (InvId, InvId, InvId) {
+        let c = &self.cold[i];
+        (c.fuel, c.modules, c.burnt)
+    }
+}
+
+/// Read-only summary for GUIs, frames and tests.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CrafterView {
+    pub state: CrafterState,
+    pub recipe: RecipeId,
+    pub quality: QualityId,
+    /// Current craft, in 1/65536.
+    pub progress: u32,
+    /// Towards the next bonus cycle, basis points.
+    pub bonus_progress: u32,
+    pub cycles: u32,
+    /// Time per craft in clock units.
+    pub craft_len: u64,
+    pub clock: ClockId,
+    /// Electric draw at full satisfaction, micro-joules per tick.
+    pub draw: u64,
+}
+
+/// Slot holding `item`, trying the recipe-order position first.
+#[inline]
+fn find(slots: &[Slot], hint: usize, item: ItemId, q: QualityId) -> Option<usize> {
+    if slots.get(hint).is_some_and(|s| s.holds(item, q)) {
+        return Some(hint);
+    }
+    slots.iter().position(|s| s.holds(item, q))
+}
+
+/// Room for one more craft's products. A product may fill its slot to a stack,
+/// or to one craft's worth where that is more.
+#[inline]
+fn output_ready(r: &RecipeProto, slots: &[Slot], q: QualityId, auto: bool, stack: impl Fn(ItemId) -> u32) -> bool {
+    let mut need_empty = 0;
+    for (i, p) in r.products.iter().enumerate() {
+        match find(slots, i, p.item, q) {
+            Some(at) => {
+                let most = p.most();
+                if slots[at].count + most > stack(p.item).max(most) {
+                    return false;
+                }
+            }
+            None => need_empty += 1,
+        }
+    }
+    if need_empty > 0 && slots.iter().filter(|s| s.item.is_none()).count() < need_empty {
+        return false;
+    }
+    // Slots past the recipe's own hold better-quality products.
+    auto || slots.iter().skip(r.products.len()).all(|s| s.item.is_none() || s.count < stack(s.item))
+}
+
+/// Add to the matching or first free slot; false if there is neither.
+#[inline]
+fn deposit(slots: &mut [Slot], hint: usize, item: ItemId, quality: QualityId, count: u32) -> bool {
+    let at = find(slots, hint, item, quality).or_else(|| slots.iter().position(|s| s.item.is_none()));
+    match at {
+        Some(i) => {
+            slots[i] = Slot { count: slots[i].count + count, item, quality };
+            true
+        }
+        None => false,
+    }
+}
+
+/// Quality of one product: a first step at `chance`, then further steps at each
+/// quality's own chain chance.
+fn roll_quality(p: &Table<QualityProto>, rng: &mut Rng, from: QualityId, chance: u16) -> QualityId {
+    let q = &p[from.idx()];
+    let first = (q.next_chance as u128 * chance as u128 / BP as u128) as u64;
+    if q.next.is_none() || rng.next_u32() as u64 >= first {
+        return from;
+    }
+    let mut at = q.next;
+    loop {
+        let q = &p[at.idx()];
+        if q.next.is_none() || rng.next_u32() as u64 >= q.chain_chance {
+            return at;
+        }
+        at = q.next;
+    }
+}
+
+impl World {
+    fn crafter_proto(&self, i: usize) -> (&CrafterProto, QualityId) {
+        let info = self.ents.info(self.crafters.hot[i].id).expect("row without entity");
+        match &self.protos.entities[info.proto.idx()].data {
+            EntityData::Crafter { c } => (c, info.quality),
+            _ => unreachable!("crafter row with another prototype"),
+        }
+    }
+
+    pub(crate) fn crafter_insert(&mut self, id: EntityId, c: &CrafterProto, surface: SurfaceId, force: ForceId) {
+        let burner = c.source.kind == source::BURNER;
+        let auto = c.auto_recipe;
+        let stat_row = self.stats.row(surface, force, self.protos.items.len(), self.protos.fluids.len());
+        let (ins, outs) = if auto { (c.input_slots, c.output_slots) } else { (0, 0) };
+        self.crafters.hot.push(Hot {
+            job: Job::idle(ClockId::WORLD, 1),
+            id,
+            // Allocated together so both headers and both slot runs are adjacent.
+            input: self.inv.alloc(ins, !auto),
+            output: self.inv.alloc(outs, !auto),
+            fluids: 0,
+            bar: 0,
+            cycles: 0,
+            bonus: 0,
+            quality_chance: 0,
+            recipe: RecipeId::NONE,
+            stat_row,
+            state: NoRecipe as u8,
+            flags: if auto { AUTO } else { 0 } | if burner { BURNER } else { 0 },
+            recipe_quality: QualityId(0),
+            overload: 1,
+        });
+        let opt = |inv: &mut Inventories, n: u16| if n > 0 { inv.alloc(n, false) } else { InvId::NONE };
+        self.crafters.cold.push(Cold {
+            draw_working: 0,
+            draw_idle: 0,
+            fuel_energy: 0,
+            craft_energy: 0,
+            modules: opt(&mut self.inv, c.module_slots),
+            fuel: opt(&mut self.inv, if burner { c.source.fuel_slots.max(1) } else { 0 }),
+            burnt: opt(&mut self.inv, if burner { c.source.burnt_slots } else { 0 }),
+            beacon: Effects::default(),
+        });
+        let i = self.crafters.hot.len() - 1;
+        if c.fixed_recipe.is_some() {
+            self.crafter_assign(i, c.fixed_recipe, QualityId(0));
+        } else {
+            self.crafter_refresh(i);
+        }
+        self.ents.enqueue(id);
+    }
+
+    /// Return everything inside to `player` and free the row.
+    pub(crate) fn crafter_remove(&mut self, i: usize, player: PlayerId) {
+        self.crafter_eject(i, player);
+        let (h, c) = (self.crafters.hot[i], self.crafters.cold[i]);
+        for inv in [c.modules, c.fuel, c.burnt] {
+            self.give_all(inv, player);
+        }
+        for inv in [h.input, h.output, c.modules, c.fuel, c.burnt] {
+            self.inv.release(&mut self.ents, inv);
+        }
+        self.report_draw(h.id, self.crafter_draw(i), 0);
+        self.crafters.hot.swap_remove(i);
+        self.crafters.cold.swap_remove(i);
+        if let Some(m) = self.crafters.hot.get(i) {
+            self.ents.moved(m.id, i as u32);
+        }
+    }
+
+    /// Stop, refund the craft in progress, and hand over inputs and outputs.
+    fn crafter_eject(&mut self, i: usize, player: PlayerId) {
+        let h = self.crafters.hot[i];
+        self.ents.bump_token(h.id);
+        if h.recipe.is_some() {
+            let protos = self.protos.clone();
+            let r = &protos.recipes[h.recipe.idx()];
+            if h.state == Crafting as u8 {
+                for g in &r.ingredients {
+                    self.give(player, ItemStack { item: g.item, quality: h.recipe_quality, count: g.count });
+                }
+            }
+            self.fluids.free(h.fluids, (r.fluids_in.len() + r.fluids_out.len()) as u32);
+        }
+        self.give_all(h.input, player);
+        self.give_all(h.output, player);
+        self.crafters.hot[i].state = NoRecipe as u8;
+        self.crafters.hot[i].recipe = RecipeId::NONE;
+    }
+
+    /// Player-chosen recipe. `NONE` clears it. False if it cannot be made here.
+    pub(crate) fn crafter_set_recipe(&mut self, i: usize, r: RecipeId, q: QualityId, player: PlayerId) -> bool {
+        let (c, _) = self.crafter_proto(i);
+        if c.auto_recipe || c.fixed_recipe.is_some() || q.idx() >= self.protos.qualities.len() {
+            return false;
+        }
+        if r.is_some() && self.protos.recipes.get(r.idx()).is_none_or(|p| p.categories & c.categories == 0) {
+            return false;
+        }
+        self.crafter_eject(i, player);
+        self.crafter_assign(i, r, q);
+        let h = self.crafters.hot[i];
+        self.inv.wake_both(&mut self.ents, h.input);
+        self.inv.wake_both(&mut self.ents, h.output);
+        self.ents.enqueue(h.id);
+        true
+    }
+
+    /// Shape the buffers of a non-automatic machine for a recipe.
+    fn crafter_assign(&mut self, i: usize, r: RecipeId, q: QualityId) {
+        let protos = self.protos.clone();
+        let h = &mut self.crafters.hot[i];
+        h.recipe = r;
+        h.recipe_quality = q;
+        h.bar = 0;
+        let recipe = if r.is_some() { protos.recipes.get(r.idx()) } else { None };
+        let (ings, prods): (&[Ingredient], &[Product]) = match recipe {
+            Some(p) => {
+                h.fluids = self.fluids.alloc((p.fluids_in.len() + p.fluids_out.len()) as u32, 0);
+                (&p.ingredients, &p.products)
+            }
+            None => (&[], &[]),
+        };
+        self.inv.reshape(h.input, ings.iter().map(|g| Slot::reserved(g.item, q)));
+        self.inv.reshape(h.output, prods.iter().map(|p| Slot::reserved(p.item, q)));
+        self.crafter_refresh(i);
+    }
+
+    /// Fold modules, beacons, quality and recipe into the cached numbers, and
+    /// rescale the craft in progress if the speed changed.
+    pub(crate) fn crafter_refresh(&mut self, i: usize) {
+        let h = self.crafters.hot[i];
+        let cold = self.crafters.cold[i];
+        let (c, quality) = self.crafter_proto(i);
+        let recipe = h.recipe.is_some().then(|| &self.protos.recipes[h.recipe.idx()]);
+        let mut outside = cold.beacon;
+        if cold.modules.is_some() {
+            for s in self.inv.slots(cold.modules).iter().filter(|s| s.count > 0) {
+                let power = self.protos.qualities[s.quality.idx()].power;
+                outside.add(&self.protos.items[s.item.idx()].module.at_quality(power));
+            }
+        }
+        let mut e = outside.masked(c.allowed & recipe.map_or(allow::ALL, |r| r.allowed));
+        e.add(&c.base);
+
+        // No effect takes speed or consumption below a fifth.
+        let mult = |v: i32| (BP + v).max(BP / 5);
+        let power = self.protos.qualities[quality.idx()].power as f64 / BP as f64;
+        let speed = c.speed * power * (mult(e.speed) as f64 / BP as f64);
+        let usage = (c.usage as u128 * mult(e.consumption) as u128 / BP as u128) as u64;
+        let len = recipe.map_or(1, |r| job_len(r.energy * TICKS_PER_SECOND as f64 / speed));
+        let electric = c.source.kind == source::ELECTRIC;
+        let (idle, working) = if electric { (c.source.drain, c.source.drain + usage) } else { (0, 0) };
+        let heat = usage as u128 * len as u128 / CLOCK_ONE as u128 * BP as u128 / c.source.effectivity.max(1) as u128;
+
+        let t = &self.protos.tuning;
+        let per_second = TICKS_PER_SECOND as f64 * CLOCK_ONE as f64 / len as f64;
+        let ahead = t.overload_factor * per_second;
+        let whole = f2i(ahead);
+        let ahead = (whole + (ahead > whole as f64) as i64 + 1).min(255) as u32;
+        let overload = ahead.min(t.overload_max).max(t.overload_min).min(255) as u8;
+        let bonus = e.productivity.clamp(0, recipe.map_or(0, |r| r.max_productivity).clamp(0, 60_000)) as u16;
+        let chance = e.quality.clamp(0, BP) as u16;
+
+        let before = self.crafter_draw(i);
+        let k = &mut self.crafters.cold[i];
+        k.draw_idle = idle;
+        k.draw_working = working;
+        k.craft_energy = heat.min(u64::MAX as u128) as u64;
+        let hot = &mut self.crafters.hot[i];
+        hot.overload = overload;
+        hot.bonus = bonus;
+        hot.quality_chance = chance;
+        self.report_draw(h.id, before, self.crafter_draw(i));
+
+        if len != h.job.length() {
+            let job = &mut self.crafters.hot[i].job;
+            job.rescale(self.clocks.value(job.clock), len);
+            self.crafter_restart_timer(i);
+        }
+    }
+
+    /// The deadline of a running craft moved: replace its timer.
+    pub(crate) fn crafter_restart_timer(&mut self, i: usize) {
+        let h = self.crafters.hot[i];
+        if h.state == Crafting as u8 {
+            self.ents.bump_token(h.id);
+            self.wait_for(h.id, &h.job);
+        }
+    }
+
+    pub(crate) fn crafter_draw(&self, i: usize) -> u64 {
+        let c = &self.crafters.cold[i];
+        if self.crafters.hot[i].flags & WORKING != 0 {
+            c.draw_working
+        } else {
+            c.draw_idle
+        }
+    }
+
+    fn report_draw(&mut self, entity: EntityId, before: u64, after: u64) {
+        if before != after {
+            self.power.draw_changes.push(DrawChange { entity, delta: after as i64 - before as i64 });
+        }
+    }
+
+    pub(crate) fn crafter_set_beacon(&mut self, i: usize, e: Effects) {
+        self.crafters.cold[i].beacon = e;
+        self.crafter_refresh(i);
+    }
+
+    /// Woken: see whether a craft can start now.
+    pub(crate) fn crafter_wake(&mut self, i: usize) {
+        let h = &self.crafters.hot[i];
+        if h.state != Crafting as u8 && self.crafter_start(i, self.clocks.value(h.job.clock)) {
+            self.crafter_schedule(i);
+        }
+    }
+
+    #[inline]
+    fn crafter_schedule(&mut self, i: usize) {
+        let h = &self.crafters.hot[i];
+        let (id, job) = (h.id, h.job);
+        self.wait_for(id, &job);
+    }
+
+    /// The timer fired: deliver, and start the next craft where this one ended.
+    /// A machine faster than one craft per tick goes round several times.
+    pub(crate) fn crafter_timer(&mut self, i: usize) {
+        let h = &self.crafters.hot[i];
+        let (id, job) = (h.id, h.job);
+        if !self.job_ready(id, &job) {
+            return;
+        }
+        let clock = self.clocks.value(job.clock);
+        loop {
+            let end = self.crafters.hot[i].job.end;
+            self.crafter_complete(i);
+            if !self.crafter_start(i, end) {
+                return;
+            }
+            if !self.crafters.hot[i].job.done(clock) {
+                return self.crafter_schedule(i);
+            }
+        }
+    }
+
+    /// Deliver one finished craft plus any bonus cycles.
+    #[inline]
+    fn crafter_complete(&mut self, i: usize) {
+        let World { protos, crafters, inv, ents, stats, fluids, seed, draws, .. } = self;
+        let h = &mut crafters.hot[i];
+        let r = &protos.recipes[h.recipe.idx()];
+        h.bar += h.bonus as u32;
+        let mut extra = 0;
+        while h.bar >= BP as u32 {
+            h.bar -= BP as u32;
+            extra += 1;
+        }
+        h.cycles = h.cycles.wrapping_add(1 + extra);
+        let row = &mut stats.rows[h.stat_row as usize];
+        let output = h.output;
+        let mut put = |slot: usize, p: &Product, q: QualityId, n: u32| {
+            row.made[p.item.idx()] += n.saturating_sub(p.no_stats) as u64;
+            if n > 0 && !deposit(inv.slots_mut(output), slot, p.item, q, n) {
+                // A quality this machine has not made before: add a slot.
+                let new = Slot { count: n, item: p.item, quality: q };
+                let grown: Vec<Slot> = inv.slots(output).iter().copied().chain([new]).collect();
+                inv.reshape(output, grown.into_iter());
+            }
+        };
+        if h.quality_chance == 0 && r.products.iter().all(Product::is_fixed) {
+            for (k, p) in r.products.iter().enumerate() {
+                put(k, p, h.recipe_quality, p.min + extra * p.min.saturating_sub(p.no_bonus));
+            }
+        } else {
+            let mut rng = next_rng(*seed, draws);
+            for cycle in 0..=extra {
+                let shared = rng.next_u32() as u64;
+                for (k, p) in r.products.iter().enumerate() {
+                    if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
+                        continue;
+                    }
+                    let mut n = p.min;
+                    if p.max > p.min {
+                        n += rng.below(p.max - p.min + 1);
+                    }
+                    if p.extra > 0 && (rng.next_u32() as u64) < p.extra {
+                        n += 1;
+                    }
+                    if cycle > 0 {
+                        n = n.saturating_sub(p.no_bonus);
+                    }
+                    let mut q = h.recipe_quality;
+                    if h.quality_chance > 0 {
+                        q = roll_quality(&protos.qualities, &mut rng, q, h.quality_chance);
+                    }
+                    put(k, p, q, n);
+                }
+            }
+        }
+        for (k, p) in r.fluids_out.iter().enumerate() {
+            let n = p.amount + extra as u64 * p.amount.saturating_sub(p.no_bonus);
+            fluids.data[h.fluids as usize + r.fluids_in.len() + k] += n;
+            row.fluid_made[p.fluid.idx()] += n;
+        }
+        inv.wake_add(ents, output);
+    }
+
+    /// Begin a craft at clock value `at`, or record why not and go to sleep.
+    #[inline]
+    fn crafter_start(&mut self, i: usize, at: u64) -> bool {
+        if self.crafters.hot[i].flags & AUTO != 0 {
+            self.crafter_pick_recipe(i);
+        }
+        let World { protos, crafters, inv, ents, stats, fluids, power, .. } = self;
+        let h = &mut crafters.hot[i];
+        let auto = h.flags & AUTO != 0;
+        let block = 'check: {
+            if h.recipe.is_none() {
+                let key = auto.then(|| WaitKey::new(WaitKind::InvAdd, h.input.0));
+                break 'check Some((NoRecipe, key));
+            }
+            let r = &protos.recipes[h.recipe.idx()];
+            let q = h.recipe_quality;
+            if !output_ready(r, inv.slots(h.output), q, auto, |it| inv.stack_size(it)) {
+                break 'check Some((OutputFull, Some(WaitKey::new(WaitKind::InvRemove, h.output.0))));
+            }
+            let slots = inv.slots(h.input);
+            let has = |(k, g): (usize, &Ingredient)| find(slots, k, g.item, q).is_some_and(|s| slots[s].count >= g.count);
+            if !r.ingredients.iter().enumerate().all(has) {
+                break 'check Some((WaitIngredients, Some(WaitKey::new(WaitKind::InvAdd, h.input.0))));
+            }
+            // Fluid buffers belong to the machine alone, so `fluid_put` and
+            // `fluid_take` wake it directly and no waiter is needed.
+            let (fin, fout) = (h.fluids as usize, h.fluids as usize + r.fluids_in.len());
+            if r.fluids_out.iter().enumerate().any(|(k, f)| fluids.data[fout + k] >= 2 * f.amount) {
+                break 'check Some((OutputFull, None));
+            }
+            if r.fluids_in.iter().enumerate().any(|(k, f)| fluids.data[fin + k] < f.amount) {
+                break 'check Some((WaitIngredients, None));
+            }
+            if h.flags & BURNER != 0 {
+                let c = &mut crafters.cold[i];
+                while c.fuel_energy < c.craft_energy {
+                    let one = inv.remove(ents, c.fuel, 1, None, |_| true);
+                    if one.is_empty() {
+                        break 'check Some((NoPower, Some(WaitKey::new(WaitKind::InvAdd, c.fuel.0))));
+                    }
+                    let item = &protos.items[one.item.idx()];
+                    c.fuel_energy = c.fuel_energy.saturating_add(item.fuel_value);
+                    if item.burnt_result.is_some() && c.burnt.is_some() {
+                        let ash = ItemStack { item: item.burnt_result, quality: one.quality, count: 1 };
+                        inv.insert(ents, c.burnt, ash, u32::MAX, None);
+                    }
+                }
+                c.fuel_energy -= c.craft_energy;
+            }
+
+            let row = &mut stats.rows[h.stat_row as usize];
+            let slots = inv.slots_mut(h.input);
+            for (k, g) in r.ingredients.iter().enumerate() {
+                let at = find(slots, k, g.item, q).expect("checked above");
+                slots[at].count -= g.count;
+                if auto && slots[at].count == 0 {
+                    slots[at] = Slot::EMPTY;
+                }
+                row.used[g.item.idx()] += g.count.saturating_sub(g.no_stats) as u64;
+            }
+            for (k, f) in r.fluids_in.iter().enumerate() {
+                fluids.data[fin + k] -= f.amount;
+                row.fluid_used[f.fluid.idx()] += f.amount;
+            }
+            inv.wake_remove(ents, h.input);
+            None
+        };
+
+        let working = block.is_none();
+        if working != (h.flags & WORKING != 0) {
+            h.flags ^= WORKING;
+            let c = &crafters.cold[i];
+            let delta = (c.draw_working - c.draw_idle) as i64;
+            if delta != 0 {
+                power.draw_changes.push(DrawChange { entity: h.id, delta: if working { delta } else { -delta } });
+            }
+        }
+        match block {
+            None => {
+                h.state = Crafting as u8;
+                h.job.begin(at);
+            }
+            Some((state, key)) => {
+                h.state = state as u8;
+                if let Some(key) = key {
+                    sleep_on(ents, inv, h.id, key);
+                }
+            }
+        }
+        working
+    }
+
+    /// Match the recipe of an automatic machine to what is in its input. With an
+    /// empty input the last recipe stays selected.
+    #[inline]
+    fn crafter_pick_recipe(&mut self, i: usize) {
+        let h = &self.crafters.hot[i];
+        let Some(s) = self.inv.slots(h.input).iter().find(|s| s.count > 0).copied() else { return };
+        if h.recipe.is_some()
+            && h.recipe_quality == s.quality
+            && self.protos.recipes[h.recipe.idx()].ingredients[0].item == s.item
+        {
+            return;
+        }
+        let (c, _) = self.crafter_proto(i);
+        let r = self.protos.recipe_for_input(c.categories, s.item).unwrap_or(RecipeId::NONE);
+        // Not running at this point, so there is no job to rescale.
+        let h = &mut self.crafters.hot[i];
+        h.state = NoRecipe as u8;
+        h.recipe = r;
+        h.recipe_quality = s.quality;
+        self.crafter_refresh(i);
+    }
+
+    /// Fluid stage seam: add to input `port` (recipe order). Returns how much
+    /// fitted below the stock automation keeps.
+    pub(crate) fn fluid_put(&mut self, id: EntityId, port: usize, amount: u64) -> u64 {
+        let Some(i) = self.crafter_row(id) else { return 0 };
+        let h = &self.crafters.hot[i];
+        let Some(f) = self.protos.recipes.get(h.recipe.idx()).and_then(|r| r.fluids_in.get(port)) else { return 0 };
+        let have = &mut self.fluids.data[h.fluids as usize + port];
+        let n = amount.min((f.amount * h.overload.max(2) as u64).saturating_sub(*have));
+        *have += n;
+        if n > 0 && h.state == WaitIngredients as u8 && *have >= f.amount {
+            self.ents.enqueue(id);
+        }
+        n
+    }
+
+    /// Fluid stage seam: take from output `port` (recipe order).
+    pub(crate) fn fluid_take(&mut self, id: EntityId, port: usize, amount: u64) -> u64 {
+        let Some(i) = self.crafter_row(id) else { return 0 };
+        let h = &self.crafters.hot[i];
+        let Some(r) = self.protos.recipes.get(h.recipe.idx()) else { return 0 };
+        if port >= r.fluids_out.len() {
+            return 0;
+        }
+        let have = &mut self.fluids.data[h.fluids as usize + r.fluids_in.len() + port];
+        let n = amount.min(*have);
+        *have -= n;
+        if n > 0 && h.state == OutputFull as u8 {
+            self.ents.enqueue(id);
+        }
+        n
+    }
+
+    /// Most of `item` automation should bring, and the hard limit for a slot.
+    pub(crate) fn crafter_input_caps(&self, i: usize, item: ItemId, q: QualityId) -> Option<(u32, u32)> {
+        let h = &self.crafters.hot[i];
+        let stack = self.protos.items.get(item.idx())?.stack_size;
+        let need = if h.flags & AUTO != 0 {
+            let r = self.protos.recipe_for_input(self.crafter_proto(i).0.categories, item)?;
+            self.protos.recipes[r.idx()].ingredients[0].count
+        } else {
+            let r = self.protos.recipes.get(h.recipe.idx())?;
+            if q != h.recipe_quality {
+                return None;
+            }
+            r.ingredients.iter().find(|g| g.item == item)?.count
+        };
+        let want = need * h.overload as u32;
+        Some((want, want.max(stack)))
+    }
+
+    /// Whether `item` burns in this machine.
+    pub(crate) fn crafter_burns(&self, i: usize, item: ItemId) -> bool {
+        let mask = self.crafter_proto(i).0.source.fuel_mask;
+        self.crafters.cold[i].fuel.is_some()
+            && self.protos.items.get(item.idx()).is_some_and(|p| p.fuel_mask & mask != 0 && p.fuel_value > 0)
+    }
+
+    pub(crate) fn crafter_takes_module(&self, i: usize, item: ItemId) -> bool {
+        let allowed = self.crafter_proto(i).0.allowed;
+        self.protos.items.get(item.idx()).is_some_and(|p| p.is_module && p.module.benefits() & !allowed == 0)
+    }
+
+    pub fn crafter_view(&self, id: EntityId) -> Option<CrafterView> {
+        let i = self.crafter_row(id)?;
+        let h = &self.crafters.hot[i];
+        let state = [NoRecipe, WaitIngredients, Crafting, OutputFull, NoPower][h.state as usize];
+        let running = state == Crafting;
+        Some(CrafterView {
+            state,
+            recipe: h.recipe,
+            quality: h.recipe_quality,
+            progress: if running { h.job.progress(self.clocks.value(h.job.clock)) } else { 0 },
+            bonus_progress: h.bar,
+            cycles: h.cycles,
+            craft_len: h.job.length(),
+            clock: h.job.clock,
+            draw: self.crafter_draw(i),
+        })
+    }
+}

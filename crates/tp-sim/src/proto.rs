@@ -1,0 +1,569 @@
+//! Prototype tables: plain numbers the sim needs, in dense id-ordered rows.
+//!
+//! Effects and probabilities are integers so that folding them is exact:
+//! effects in basis points (10_000 = 100 %), probabilities in 1/2^32, energy in
+//! micro-joules and fluid amounts in 1/65536 unit. The remaining floats (speeds,
+//! durations, temperatures) are inputs to cached integers, never sim state.
+
+use crate::snap::Snap;
+use tp_base::*;
+
+/// 100 % in effect units.
+pub const BP: i32 = 10_000;
+/// A certain event in probability units.
+pub const CERTAIN: u64 = 1 << 32;
+
+/// One unit of fluid.
+pub const FLUID_ONE: u64 = 1 << 16;
+
+/// Rows sorted by name; the row index is the id.
+#[derive(Clone, Debug)]
+pub struct Table<T> {
+    names: Vec<String>,
+    rows: Vec<T>,
+}
+impl<T> Default for Table<T> {
+    fn default() -> Self {
+        Table { names: Vec::new(), rows: Vec::new() }
+    }
+}
+impl<T> Table<T> {
+    /// Sorts by name, which fixes the ids. Names must be unique.
+    pub fn new(mut entries: Vec<(String, T)>) -> Result<Self, String> {
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        if let Some(w) = entries.windows(2).find(|w| w[0].0 == w[1].0) {
+            return Err(format!("duplicate prototype name: {}", w[0].0));
+        }
+        let (names, rows) = entries.into_iter().unzip();
+        Ok(Table { names, rows })
+    }
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+    pub fn find(&self, name: &str) -> Option<usize> {
+        self.names.binary_search_by(|n| n.as_str().cmp(name)).ok()
+    }
+    pub fn name(&self, i: usize) -> &str {
+        &self.names[i]
+    }
+    pub fn get(&self, i: usize) -> Option<&T> {
+        self.rows.get(i)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &T)> {
+        self.names.iter().map(String::as_str).zip(&self.rows)
+    }
+}
+impl<T> std::ops::Index<usize> for Table<T> {
+    type Output = T;
+    #[inline]
+    fn index(&self, i: usize) -> &T {
+        &self.rows[i]
+    }
+}
+impl<T: Snap> Snap for Table<T> {
+    fn put(&self, w: &mut Writer) {
+        self.names.put(w);
+        self.rows.put(w);
+    }
+    fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
+        let t = Table { names: Snap::get(r)?, rows: Snap::get(r)? };
+        if t.names.len() != t.rows.len() {
+            return Err(SnapError::Invalid("table"));
+        }
+        Ok(t)
+    }
+    fn feed(&self, h: &mut Hasher64) {
+        self.names.feed(h);
+        self.rows.feed(h);
+    }
+}
+
+/// Bits for which effects a machine or recipe accepts.
+pub mod allow {
+    pub const SPEED: u8 = 1;
+    pub const CONSUMPTION: u8 = 2;
+    pub const PRODUCTIVITY: u8 = 4;
+    pub const QUALITY: u8 = 8;
+    pub const POLLUTION: u8 = 16;
+    pub const ALL: u8 = 31;
+}
+
+state_struct! {
+    /// Effect deltas in basis points.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Effects {
+        pub speed: i32,
+        pub consumption: i32,
+        pub productivity: i32,
+        pub quality: i32,
+        pub pollution: i32,
+    }
+}
+impl Effects {
+    pub fn add(&mut self, o: &Effects) {
+        self.speed += o.speed;
+        self.consumption += o.consumption;
+        self.productivity += o.productivity;
+        self.quality += o.quality;
+        self.pollution += o.pollution;
+    }
+    /// Keep only the effects in `mask` (see [`allow`]).
+    pub fn masked(&self, mask: u8) -> Effects {
+        let on = |bit, v| if mask & bit != 0 { v } else { 0 };
+        Effects {
+            speed: on(allow::SPEED, self.speed),
+            consumption: on(allow::CONSUMPTION, self.consumption),
+            productivity: on(allow::PRODUCTIVITY, self.productivity),
+            quality: on(allow::QUALITY, self.quality),
+            pollution: on(allow::POLLUTION, self.pollution),
+        }
+    }
+    /// The effect kinds this helps with; a module is refused where one of these
+    /// is not allowed.
+    pub fn benefits(&self) -> u8 {
+        let on = |c: bool, bit| if c { bit } else { 0 };
+        on(self.speed > 0, allow::SPEED)
+            | on(self.consumption < 0, allow::CONSUMPTION)
+            | on(self.productivity > 0, allow::PRODUCTIVITY)
+            | on(self.quality > 0, allow::QUALITY)
+    }
+    /// A module's effects at a given quality: helpful parts scale and are
+    /// rounded down to a whole percent (a tenth for quality).
+    pub fn at_quality(&self, power: i32) -> Effects {
+        let up = |v: i32, step: i32| v * power / BP / step * step;
+        let mut e = *self;
+        if e.speed > 0 {
+            e.speed = up(e.speed, 100);
+        }
+        if e.consumption < 0 {
+            e.consumption = up(e.consumption, 100);
+        }
+        if e.productivity > 0 {
+            e.productivity = up(e.productivity, 100);
+        }
+        if e.quality > 0 {
+            e.quality = up(e.quality, 10);
+        }
+        e
+    }
+}
+
+state_struct! {
+    #[derive(Clone, Debug, Default)]
+    pub struct ItemProto {
+        pub stack_size: u32,
+        /// Micro-joules.
+        pub fuel_value: u64,
+        /// Bit set of fuel categories.
+        pub fuel_mask: u64,
+        pub burnt_result: ItemId,
+        pub weight: f64,
+        /// Zero if it does not spoil.
+        pub spoil_ticks: u32,
+        pub spoil_result: ItemId,
+        pub places: EntityProtoId,
+        pub is_module: bool,
+        pub module: Effects,
+    }
+}
+
+state_struct! {
+    #[derive(Clone, Debug, Default)]
+    pub struct FluidProto {
+        pub default_temp: f64,
+        pub max_temp: f64,
+        /// Micro-joules per unit per degree, and per unit.
+        pub heat_capacity: u64,
+        pub fuel_value: u64,
+    }
+}
+
+state_struct! {
+    #[derive(Clone, Debug, Default)]
+    pub struct QualityProto {
+        pub level: u32,
+        /// Multiplier for machine speed, inventory size and helpful module
+        /// effects, in basis points.
+        pub power: i32,
+        pub next: QualityId,
+        /// Weight of the first step up from this quality, in 1/2^32.
+        pub next_chance: u64,
+        /// Chance of each further step once past this quality, in 1/2^32.
+        pub chain_chance: u64,
+    }
+}
+
+state_struct! {
+    #[derive(Clone, Debug, Default)]
+    pub struct TileProto {
+        /// Bit set of collision layers.
+        pub mask: u64,
+    }
+}
+
+state_struct! {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Ingredient { pub item: ItemId, pub count: u32, pub no_stats: u32 }
+}
+state_struct! {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Product {
+        pub item: ItemId,
+        pub min: u32,
+        pub max: u32,
+        /// Chance of one more, in 1/2^32.
+        pub extra: u64,
+        /// Independent chance to appear at all.
+        pub chance: u64,
+        /// Window on the roll shared by the whole craft: `[lo, hi)`.
+        pub shared_lo: u64,
+        pub shared_hi: u64,
+        /// Part of the amount that productivity does not multiply.
+        pub no_bonus: u32,
+        pub no_stats: u32,
+    }
+}
+impl Product {
+    pub fn plain(item: ItemId, count: u32) -> Product {
+        Product {
+            item,
+            min: count,
+            max: count,
+            extra: 0,
+            chance: CERTAIN,
+            shared_lo: 0,
+            shared_hi: CERTAIN,
+            no_bonus: 0,
+            no_stats: 0,
+        }
+    }
+    /// True if every craft yields exactly `min`.
+    pub fn is_fixed(&self) -> bool {
+        self.min == self.max
+            && self.extra == 0
+            && self.chance >= CERTAIN
+            && self.shared_lo == 0
+            && self.shared_hi >= CERTAIN
+    }
+    /// The most one craft can yield, bonus cycles aside.
+    pub fn most(&self) -> u32 {
+        self.max + (self.extra > 0) as u32
+    }
+}
+state_struct! {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct FluidIn { pub fluid: FluidId, pub amount: u64, pub min_temp: f64, pub max_temp: f64 }
+}
+state_struct! {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct FluidOut { pub fluid: FluidId, pub amount: u64, pub temp: f64, pub no_bonus: u64 }
+}
+
+state_struct! {
+    #[derive(Clone, Debug, Default)]
+    pub struct RecipeProto {
+        /// Bit set of crafting categories that can make this.
+        pub categories: u64,
+        /// Seconds at crafting speed 1.
+        pub energy: f64,
+        pub ingredients: Vec<Ingredient>,
+        pub fluids_in: Vec<FluidIn>,
+        pub products: Vec<Product>,
+        pub fluids_out: Vec<FluidOut>,
+        pub allowed: u8,
+        /// Cap on the productivity bonus, basis points.
+        pub max_productivity: i32,
+        pub enabled: bool,
+        pub hidden: bool,
+    }
+}
+
+/// Values of `EnergySource::kind`.
+pub mod source {
+    pub const VOID: u8 = 0;
+    pub const ELECTRIC: u8 = 1;
+    pub const BURNER: u8 = 2;
+    pub const HEAT: u8 = 3;
+    pub const FLUID: u8 = 4;
+}
+
+state_struct! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct EnergySource {
+        pub kind: u8,
+        /// Idle draw, micro-joules per tick.
+        pub drain: u64,
+        /// Useful share of the fuel's energy, basis points.
+        pub effectivity: u32,
+        pub fuel_mask: u64,
+        pub fuel_slots: u16,
+        pub burnt_slots: u16,
+    }
+}
+
+state_struct! {
+    #[derive(Clone, Debug, Default)]
+    pub struct CrafterProto {
+        pub categories: u64,
+        pub speed: f64,
+        /// Working draw before effects, micro-joules per tick, idle draw excluded.
+        pub usage: u64,
+        pub source: EnergySource,
+        pub module_slots: u16,
+        pub allowed: u8,
+        pub base: Effects,
+        /// Picks its recipe from what is put in (furnaces and kin).
+        pub auto_recipe: bool,
+        pub fixed_recipe: RecipeId,
+        /// Slot counts for auto-recipe machines.
+        pub input_slots: u16,
+        pub output_slots: u16,
+    }
+}
+
+state_enum! {
+    /// Per-class numbers. Lengths are in 1/256 tile, power in micro-joules per tick.
+    #[derive(Clone, Debug)]
+    pub enum EntityData {
+        0 => Inert {},
+        /// `logistic`: 0 plain, then passive, active, storage, buffer, requester.
+        1 => Chest { slots: u16, logistic: u8 },
+        2 => Crafter { c: CrafterProto },
+        /// `kind`: 0 belt, 1 underground, 2 splitter, 3 loader, 4 linked, 5 lane splitter.
+        3 => Belt { kind: u8, speed: u32, max_distance: u8 },
+        /// Rotation in turns per tick, extension in tiles per tick, and pickup
+        /// and drop offsets for a north-facing machine.
+        4 => Inserter {
+            rotation: f64, extension: f64, pickup: Pos, drop: Pos, filter_slots: u16,
+            bulk: bool, stack_bonus: u32, belt_stack: u32, move_energy: u64,
+            turn_energy: u64, source: EnergySource
+        },
+        5 => Drill {
+            speed: f64, radius: i32, categories: u64, usage: u64, source: EnergySource,
+            module_slots: u16, allowed: u8, base: Effects, drop: Pos, drain_percent: u32
+        },
+        6 => Pole { wire_reach: i32, supply: i32 },
+        7 => Solar { output: u64 },
+        8 => Accumulator { capacity: u64, input: u64, output: u64 },
+        /// `max_output` is zero when it follows from the fluid.
+        9 => Generator { fluid_per_tick: u64, max_temp: f64, effectivity: f64, max_output: u64, source: EnergySource },
+        10 => Boiler { usage: u64, target_temp: f64, source: EnergySource },
+        11 => Reactor { usage: u64, neighbour_bonus: f64, source: EnergySource },
+        12 => Lab {
+            speed: f64, inputs: Vec<ItemId>, usage: u64, source: EnergySource,
+            module_slots: u16, allowed: u8, base: Effects, drain_percent: u32
+        },
+        13 => Beacon {
+            supply: i32, effectivity: f64, quality_bonus: f64, profile: Vec<f64>,
+            usage: u64, source: EnergySource, module_slots: u16, allowed: u8
+        },
+        14 => Pump { rate: u64, usage: u64, source: EnergySource },
+    }
+}
+
+state_struct! {
+    #[derive(Clone, Debug)]
+    pub struct PipePort {
+        /// Offset from the entity centre when facing north, 1/256 tile.
+        pub pos: Pos,
+        pub dir: Dir,
+        /// Zero for a plain connection, else the reach of an underground one.
+        pub underground: u8,
+    }
+}
+state_struct! {
+    #[derive(Clone, Debug)]
+    pub struct FluidBox {
+        pub volume: u64,
+        /// 0 none, 1 input, 2 output, 3 input and output.
+        pub role: u8,
+        pub filter: FluidId,
+        pub ports: Vec<PipePort>,
+    }
+}
+
+state_struct! {
+    #[derive(Clone, Debug)]
+    pub struct EntityProto {
+        /// Footprint in tiles when facing north.
+        pub w: u8,
+        pub h: u8,
+        /// Claims its tiles. Rails and other overlapping things do not.
+        pub solid: bool,
+        /// Collision layers, compared with the tiles underneath.
+        pub mask: u64,
+        /// What mining it returns.
+        pub mined: Vec<(ItemId, u32)>,
+        pub fluid_boxes: Vec<FluidBox>,
+        pub data: EntityData,
+    }
+}
+impl EntityProto {
+    /// Footprint in tiles for a direction.
+    pub fn size(&self, dir: Dir) -> (i32, i32) {
+        if dir.0 & 7 == 4 {
+            (self.h as i32, self.w as i32)
+        } else {
+            (self.w as i32, self.h as i32)
+        }
+    }
+}
+
+state_struct! {
+    /// How far ahead automation stocks a machine.
+    #[derive(Clone, Debug)]
+    pub struct Tuning {
+        pub overload_factor: f64,
+        pub overload_min: u32,
+        pub overload_max: u32,
+    }
+}
+impl Default for Tuning {
+    fn default() -> Self {
+        Tuning { overload_factor: 1.0, overload_min: 2, overload_max: 100 }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Prototypes {
+    pub items: Table<ItemProto>,
+    pub fluids: Table<FluidProto>,
+    pub recipes: Table<RecipeProto>,
+    pub qualities: Table<QualityProto>,
+    pub tiles: Table<TileProto>,
+    pub entities: Table<EntityProto>,
+    pub tuning: Tuning,
+    /// `(item, recipe)` for single-ingredient recipes, sorted. Derived.
+    by_input: Vec<(ItemId, RecipeId)>,
+}
+
+impl Snap for Prototypes {
+    fn put(&self, w: &mut Writer) {
+        self.items.put(w);
+        self.fluids.put(w);
+        self.recipes.put(w);
+        self.qualities.put(w);
+        self.tiles.put(w);
+        self.entities.put(w);
+        self.tuning.put(w);
+    }
+    fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
+        let mut p = Prototypes {
+            items: Snap::get(r)?,
+            fluids: Snap::get(r)?,
+            recipes: Snap::get(r)?,
+            qualities: Snap::get(r)?,
+            tiles: Snap::get(r)?,
+            entities: Snap::get(r)?,
+            tuning: Snap::get(r)?,
+            by_input: Vec::new(),
+        };
+        p.index();
+        Ok(p)
+    }
+    fn feed(&self, h: &mut Hasher64) {
+        self.items.feed(h);
+        self.fluids.feed(h);
+        self.recipes.feed(h);
+        self.qualities.feed(h);
+        self.tiles.feed(h);
+        self.entities.feed(h);
+        self.tuning.feed(h);
+    }
+}
+
+impl Prototypes {
+    /// Build the derived lookup tables. Call once after filling the rows.
+    pub fn index(&mut self) {
+        self.by_input.clear();
+        for i in 0..self.recipes.len() {
+            let r = &self.recipes[i];
+            if r.ingredients.len() == 1 && r.fluids_in.is_empty() && r.fluids_out.is_empty() {
+                self.by_input.push((r.ingredients[0].item, RecipeId(i as u16)));
+            }
+        }
+        self.by_input.sort_unstable();
+    }
+
+    /// The recipe an auto-recipe machine runs for `item`; lowest id wins.
+    pub fn recipe_for_input(&self, categories: u64, item: ItemId) -> Option<RecipeId> {
+        let from = self.by_input.partition_point(|e| e.0 < item);
+        let mut same = self.by_input[from..].iter().take_while(|e| e.0 == item);
+        same.find(|e| self.recipes[e.1.idx()].categories & categories != 0).map(|e| e.1)
+    }
+
+    /// Identifies a prototype set, for refusing mismatched peers.
+    pub fn digest(&self) -> u64 {
+        let mut h = Hasher64::default();
+        self.feed(&mut h);
+        h.finish()
+    }
+
+    pub fn item(&self, name: &str) -> Option<ItemId> {
+        self.items.find(name).map(|i| ItemId(i as u16))
+    }
+    pub fn recipe(&self, name: &str) -> Option<RecipeId> {
+        self.recipes.find(name).map(|i| RecipeId(i as u16))
+    }
+    pub fn entity(&self, name: &str) -> Option<EntityProtoId> {
+        self.entities.find(name).map(|i| EntityProtoId(i as u16))
+    }
+    pub fn quality(&self, name: &str) -> Option<QualityId> {
+        self.qualities.find(name).map(|i| QualityId(i as u8))
+    }
+    pub fn tile(&self, name: &str) -> Option<TileId> {
+        self.tiles.find(name).map(|i| TileId(i as u16))
+    }
+}
+
+/// Parse a power or energy string such as `75kW` or `5MJ`. Energy comes back in
+/// micro-joules, power in micro-joules per tick, both rounded.
+pub fn parse_energy(s: &str) -> Option<u64> {
+    let s = s.trim();
+    let (body, div) = match s.as_bytes().last()? {
+        b'W' => (&s[..s.len() - 1], TICKS_PER_SECOND as f64),
+        b'J' => (&s[..s.len() - 1], 1.0),
+        _ => return None,
+    };
+    let scale = match body.as_bytes().last()? {
+        b'k' | b'K' => 1e3,
+        b'M' => 1e6,
+        b'G' => 1e9,
+        b'T' => 1e12,
+        b'P' => 1e15,
+        b'E' => 1e18,
+        b'Z' => 1e21,
+        b'Y' => 1e24,
+        _ => 1.0,
+    };
+    let digits = if scale == 1.0 { body } else { &body[..body.len() - 1] };
+    digits.trim().parse::<f64>().ok().map(|v| f2i(v * scale * 1e6 / div + 0.5).max(0) as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn energy_strings() {
+        assert_eq!(parse_energy("75kW"), Some(1_250_000_000));
+        assert_eq!(parse_energy("5MJ"), Some(5_000_000_000_000));
+        assert_eq!(parse_energy("60W"), Some(1_000_000));
+        assert_eq!(parse_energy("0.4 kW"), Some(6_666_667));
+        assert_eq!(parse_energy("12"), None);
+        assert_eq!(parse_energy("kW"), None);
+        assert_eq!(parse_energy(""), None);
+    }
+
+    #[test]
+    fn module_quality_scales_only_the_helpful_parts() {
+        let e = Effects { speed: 2000, consumption: 5000, quality: -100, ..Default::default() };
+        let up = e.at_quality(13_000);
+        assert_eq!((up.speed, up.consumption, up.quality), (2600, 5000, -100));
+        let p = Effects { productivity: 400, speed: -500, ..Default::default() }.at_quality(13_000);
+        assert_eq!((p.productivity, p.speed), (500, -500));
+    }
+}
