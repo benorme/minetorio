@@ -7,17 +7,18 @@
 //! # When things happen
 //! `stage_circuits` runs late in tick `t`, after belts, machines and fluids:
 //! 1. Combinators whose clock stopped or started turn off or on.
-//! 2. World emitters are sampled as tick `t` left them. All but moving belts
-//!    are sampled only if something touched them: storage waits on its own
-//!    inventory, an arm reports after its own step, a cell uses a timer set to
-//!    the first tick its percentage can change.
+//! 2. World emitters are sampled as tick `t` left them, and only if something
+//!    touched them: storage waits on its own inventory, an arm reports after
+//!    its own step, the belt network names the readers whose belts changed.
+//!    Cells are told when their grid's charge leaves the window in which its
+//!    percentage is the same: one comparison per grid and kind of cell.
 //! 3. The networks settle and combinators evaluate. What was sampled in 2 is
 //!    visible at once; a combinator's output one tick later.
 //! 4. Conditions that flipped are applied. Machines stop or are woken here and
-//!    so act, or do not, from tick `t + 1`. Belts and power switches change
-//!    topology, which is only allowed in stage 1, so they are listed and
-//!    changed at the end of stage 1 of tick `t + 1`, before power and belts
-//!    move. A switch thrown by hand changes in that same place.
+//!    so act, or do not, from tick `t + 1`; so do belts, which are held where
+//!    they stand. Power switches change topology, which is only allowed in
+//!    stage 1, so they are listed and changed at the end of stage 1 of tick
+//!    `t + 1`, before power moves. A switch thrown by hand changes in that same place.
 //!
 //! So a chest that fills in tick `t` stops an arm wired to it from tick
 //! `t + 1`, and each combinator in between adds one tick.
@@ -28,7 +29,7 @@
 //! waiter, running ones move to the clock that stands still.
 
 use crate::action::{ActionKind, Event, Reject};
-use crate::circuit_belts::BeltRead;
+use crate::circuit_belts::{BeltRead, Derived};
 use crate::control::*;
 use crate::entity::{Class, EntityInfo, WaitKind};
 use crate::job::ClockId;
@@ -106,13 +107,14 @@ state_struct! {
         dirty: Vec<EntityId>,
         /// Entities whose new conditions have not been evaluated yet.
         news: Vec<EntityId>,
-        /// Belts and switches to change in stage 1.
+        /// Switches to change in stage 1.
         toggles: Vec<EntityId>,
         /// Belts that stand still, sorted.
         pub(crate) stopped: Vec<EntityId>,
-        pub(crate) belts: Vec<BeltRead>,
-        /// Cells that report their charge.
-        cells: Vec<EntityId>,
+        /// Belts that report what is on them.
+        pub(crate) belts: BTreeMap<EntityId, BeltRead>,
+        /// Cells that report their charge, sorted.
+        pub(crate) cells: Vec<EntityId>,
         /// Charges may have jumped because grids merged or split.
         pub(crate) regrid: bool,
         /// Devices put on another clock.
@@ -123,6 +125,7 @@ state_struct! {
         dark: Vec<bool>,
         /// Splitter settings from before a wire took over: sides and filter.
         pub(crate) splitters: BTreeMap<EntityId, ((u8, u8), ItemId)>,
+        pub(crate) derived: Derived,
     }
 }
 
@@ -147,13 +150,14 @@ impl Circ {
             news: vec![],
             toggles: vec![],
             stopped: vec![],
-            belts: vec![],
+            belts: BTreeMap::new(),
             cells: vec![],
             regrid: false,
             moved: vec![],
             live: vec![],
             dark: vec![],
             splitters: BTreeMap::new(),
+            derived: Derived::default(),
         }
     }
     #[inline]
@@ -366,8 +370,8 @@ impl World {
         self.circ.stopped.retain(|e| *e != id);
         let Some(row) = self.circ.row(id).cloned() else { return };
         let near: Vec<EntityId> = self.wire_ends(id).map(|w| w.b.0).filter(|e| *e != id).collect();
-        self.circ.belts.retain(|b| b.id != id);
-        self.circ.cells.retain(|c| *c != id);
+        self.belt_reads(id, false);
+        self.cell_reads(id, false);
         let c = &mut self.circ;
         match self.ents.locate(id) {
             Some((Class::Device, i)) if c.devices[i].comb.is_some() => c.net.remove_combinator(c.devices[i].comb),
@@ -396,8 +400,6 @@ impl World {
         if row.emitter.is_some() {
             c.net.remove_emitter(row.emitter);
         }
-        c.belts.retain(|b| b.id != id);
-        c.cells.retain(|c| *c != id);
         let (ctl, at) = (&row.control, row.conn[0]);
         let wired = c.is_wired(c.row(id).expect("attached"));
         let class = self.ents.locate(id).expect("attached").0;
@@ -427,11 +429,6 @@ impl World {
             let reads = read::CONTENTS | read::PULSE | read::EMPTY_SLOTS | read::TEMPERATURE;
             if ctl.reads & reads != 0 && matches!(class, Class::Chest | Class::Belt | Class::Inserter | Class::Source | Class::Inert) {
                 emitter = c.net.add_emitter(at, ctl.output);
-                match class {
-                    Class::Belt => c.belts.push(BeltRead::new(id)),
-                    Class::Source => c.cells.push(id),
-                    _ => {}
-                }
             }
         }
         for &(s, r) in &readers {
@@ -449,6 +446,8 @@ impl World {
             // Until the network has been asked, all stays as it is.
             c.news.push(id);
         }
+        self.belt_reads(id, class == Class::Belt && emitter.is_some());
+        self.cell_reads(id, class == Class::Source && emitter.is_some());
         if !gated {
             self.set_running(id, true);
         }
@@ -699,9 +698,7 @@ impl World {
         self.follow_power();
         self.follow_sun();
         self.read_belts();
-        if std::mem::take(&mut self.circ.regrid) {
-            (0..self.circ.cells.len()).for_each(|i| self.circ.touch(self.circ.cells[i]));
-        }
+        self.watch_cells();
         if !self.circ.dirty.is_empty() {
             let mut list = std::mem::take(&mut self.circ.dirty);
             self.times.sampled += list.len() as u64;
@@ -776,30 +773,23 @@ impl World {
             Some((Class::Inserter, i)) => self.inserter_stop(i, !on),
             Some((Class::Crafter, i)) => self.crafter_stop(i, !on),
             Some((Class::Drill, i)) => self.drill_stop(i, !on),
-            Some((Class::Belt, _)) => self.circ.toggles.push(id),
+            Some((Class::Belt, _)) => self.belt_run(id, on),
             Some((Class::Device, _)) => self.device_update(id),
             _ => {}
         }
     }
 
-    /// End of stage 1: change the belts and switches that were told to by the
+    /// End of stage 1: change the switches that were told to by the
     /// last circuit stage or by this tick's actions.
     pub(crate) fn apply_toggles(&mut self) {
         if self.circ.toggles.is_empty() {
             return;
         }
         for id in std::mem::take(&mut self.circ.toggles) {
-            match self.ents.locate(id) {
-                Some((Class::Device, i)) => {
-                    let closed = self.circ.devices[i].lit;
-                    self.set_switch(i, closed);
-                    self.changed(id);
-                }
-                Some((Class::Belt, _)) => {
-                    let on = self.circ.row(id).is_none_or(|a| a.on);
-                    self.belt_run(id, on);
-                }
-                _ => {}
+            if let Some(i) = self.device_row(id) {
+                let closed = self.circ.devices[i].lit;
+                self.set_switch(i, closed);
+                self.changed(id);
             }
         }
     }
@@ -815,7 +805,8 @@ impl World {
         }
         let mut out = std::mem::take(&mut self.entries);
         out.clear();
-        let signals = &self.protos.signals;
+        let protos = self.protos.clone();
+        let signals = &protos.signals;
         match self.ents.locate(id) {
             Some((Class::Chest, i)) => {
                 let inv = self.chests[i].inv;
@@ -846,11 +837,9 @@ impl World {
                 }
             }
             Some((Class::Source, _)) => {
-                let (percent, next) = self.cell_reading(id);
-                out.push((first, percent));
-                let token = self.ents.bump_token(id);
-                self.wheel.schedule(self.now + next, id, token);
+                out.push((first, self.cell_reading(id).0));
             }
+            Some((Class::Belt, _)) => self.belt_sample(id, reads, &mut out),
             Some((Class::Inert, _)) => {
                 let (fluid, (amount, degrees)) = tank;
                 if fluid.is_some() {

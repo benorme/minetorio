@@ -262,6 +262,7 @@ impl World {
         let edits = std::mem::take(&mut self.edits);
         self.hold_stopped_belts(); // --- circuits ---
         self.commit_belts();
+        self.watch_belts(); // --- circuits ---
         let mut who = std::mem::take(&mut self.fresh);
         for (s, r) in &edits {
             // A belt can change the shape of the ones around it.
