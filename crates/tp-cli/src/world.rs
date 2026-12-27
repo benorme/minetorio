@@ -95,6 +95,7 @@ const STAGE_NAMES: [(Stage, &str); STAGES] = [
     (Stage::Circuits, "circuits"),
     (Stage::Trains, "trains"),
     (Stage::Robots, "robots"),
+    (Stage::Combat, "combat"),
 ];
 
 pub fn bench(mut args: Args) -> Outcome {

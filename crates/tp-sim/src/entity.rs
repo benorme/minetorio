@@ -44,10 +44,18 @@ pub enum Class {
     Stock = 20,
     // --- world-fix ---
     Beacon = 21,
+    // --- combat ---
+    Turret = 22,
+    Wall = 23,
+    Gate = 24,
+    Radar = 25,
+    /// What creatures come from.
+    Nest = 26,
+    Tree = 27,
 }
 
 impl Class {
-    pub const COUNT: usize = 22;
+    pub const COUNT: usize = 28;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -74,6 +82,13 @@ impl Class {
         Class::Stock,
         // --- world-fix ---
         Class::Beacon,
+        // --- combat ---
+        Class::Turret,
+        Class::Wall,
+        Class::Gate,
+        Class::Radar,
+        Class::Nest,
+        Class::Tree,
     ];
 
     pub fn of(data: &EntityData) -> Class {
@@ -105,6 +120,13 @@ impl Class {
             EntityData::TrainStop {} => Class::TrainStop,
             EntityData::Stock { .. } => Class::Stock,
             EntityData::Beacon { .. } => Class::Beacon,
+            // --- combat ---
+            EntityData::Turret { .. } => Class::Turret,
+            EntityData::Wall {} => Class::Wall,
+            EntityData::Gate {} => Class::Gate,
+            EntityData::Radar { .. } => Class::Radar,
+            EntityData::Nest { .. } => Class::Nest,
+            EntityData::Tree { .. } => Class::Tree,
             _ => Class::Inert,
         }
     }

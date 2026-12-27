@@ -121,6 +121,7 @@ impl Prototypes {
     /// have no data of their own to tell it by.
     pub fn class_of(&self, id: EntityProtoId) -> Class {
         match Class::of(&self.entities[id.idx()].data) {
+            Class::Turret | Class::Nest if !self.combat.knows(&self.entities[id.idx()].data) => Class::Inert, // combat
             Class::Inert if !self.plans[id.idx()].is_empty() || self.plumbing.heat.contains_key(&id) => Class::Pipe,
             c => c,
         }
@@ -588,7 +589,7 @@ impl World {
                     Err(_) => self.pipes.left_open += 1,
                 }
             }
-            if matches!(class, Class::Crafter | Class::Boiler | Class::Generator | Class::Drill) {
+            if matches!(class, Class::Crafter | Class::Boiler | Class::Generator | Class::Drill | Class::Turret) {
                 self.pipes.runs.data[run + n + b] = self.pipes.net.add_tap(node, id.0).0;
             }
         }
@@ -639,6 +640,7 @@ impl World {
             Class::Drill => self.drills.cold[row].taps = [tap(into), tap(out)],
             Class::Boiler => (self.pipes.boilers[row].water, self.pipes.boilers[row].steam) = (tap(into), tap(out)),
             Class::Generator => self.pipes.generators[row].tap = tap(into),
+            Class::Turret => self.turret_set_tap(row, tap(into)), // combat
             // Its circuit condition may forbid it to run.
             Class::Pump if self.circuit_enabled(id) => {
                 let node = |b: Option<usize>| b.and_then(|b| self.pipes.node(id, b));

@@ -5,6 +5,7 @@
 //!
 //! `cargo run --release -p tp-sim --example bench [ticks]`
 //!
+//! With `combat` as the first argument: a front of 9,000 turrets.
 //! With `rail` as the first argument: 500 trains on one connected network.
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -21,6 +22,9 @@ use tp_sim::*;
 // --- robots ---
 #[path = "support/robots.rs"]
 mod robots;
+// --- combat ---
+#[path = "support/combat.rs"]
+mod combat;
 
 struct Counting;
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
@@ -376,6 +380,10 @@ fn main() {
     if args.first().is_some_and(|a| a == "robots") {
         return robots::run(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(3000), || ALLOCS.load(Relaxed));
     }
+    // --- combat --- `bench combat [ticks]`
+    if args.first().is_some_and(|a| a == "combat") {
+        return combat::run(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(3000), || ALLOCS.load(Relaxed));
+    }
     if args.first().is_some_and(|a| a == "rail") {
         return rail(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(5000));
     }
@@ -453,7 +461,7 @@ fn main() {
     }
     let allocs = ALLOCS.load(Relaxed) - allocs;
     println!("{:10} {:>8} {:>8} {:>8} {:>8}  ms per tick over {n} ticks", "stage", "best", "median", "mean", "worst");
-    let names = ["actions", "power", "deadlines", "belts", "wake", "fluids", "circuits", "trains", "robots", "total"];
+    let names = ["actions", "power", "deadlines", "belts", "wake", "fluids", "circuits", "trains", "robots", "combat", "total"];
     for (i, name) in names.iter().enumerate() {
         let mut v: Vec<u64> = all.iter().map(|r| r[i]).collect();
         v.sort_unstable();

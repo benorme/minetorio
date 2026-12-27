@@ -63,6 +63,7 @@ impl World {
             }
             Class::Drill if self.drill_burns(i, item) => Some(self.fuel_target(self.drills.cold[i].fuel, item, q)),
             Class::Roboport => self.roboport_kits(i, item, q, most), // robots
+            Class::Turret => self.turret_port(i, item, q), // combat
             c if self.fire_burns(c, i, item) => Some(self.fuel_target(self.fire_of(c, i)?.fuel, item, q)),
             _ => None,
         }
@@ -98,6 +99,7 @@ impl World {
                 open.iter().any(|s| s.count == 0 || s.count < self.inv.stack_size(s.item))
             }
             Class::Roboport => self.roboport_wants_any(i), // robots
+            Class::Turret => self.turret_wants_any(i), // combat
             c => self.fire_of(c, i).is_some_and(|f| low_fuel(f.fuel)),
         }
     }
@@ -112,6 +114,7 @@ impl World {
             (Class::Drill, i) => self.drills.cold[i].fuel,
             (Class::Stock, i) => self.rails.stock[i].main, // --- rail ---
             (Class::Roboport, i) => self.robots.ports[i].material, // robots
+            (Class::Turret, i) => self.combat.turrets[i].ammo, // combat
             (c, i) => self.fire_of(c, i)?.fuel,
         };
         inv.is_some().then_some(inv)
@@ -123,6 +126,7 @@ impl World {
         let Some((inv, _, cap)) = self.port_target(id, st.item, st.quality, 0) else {
             return self.put_robots(id, st, u64::MAX).unwrap_or(0); // robots
         };
+        self.kits_came(id); // combat
         self.inv.insert(&mut self.ents, inv, st, cap, None)
     }
 

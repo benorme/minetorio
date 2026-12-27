@@ -217,6 +217,7 @@ fn names_match_the_sim() {
     assert_eq!([ROLE_MAIN, ROLE_INPUT, ROLE_OUTPUT], [role::MAIN, role::INPUT, role::OUTPUT]);
     assert_eq!([ROLE_FUEL, ROLE_MODULES, ROLE_BURNT], [role::FUEL, role::MODULES, role::BURNT]);
     assert_eq!([ROLE_TRASH, ROLE_ROBOTS], [role::TRASH, role::ROBOTS]);
+    assert_eq!(ROLE_AMMO, role::AMMO); // combat
     assert_eq!(ANY_SLOT, tp_sim::action::ANY_SLOT);
     let rejects = [
         (REJECT_NO_ENTITY, Reject::NoSuchEntity),
@@ -246,6 +247,13 @@ fn names_match_the_sim() {
         (CLASS_PUMP, Class::Pump),
         (CLASS_BOILER, Class::Boiler),
         (CLASS_BEACON, Class::Beacon),
+        // --- combat ---
+        (CLASS_TURRET, Class::Turret),
+        (CLASS_WALL, Class::Wall),
+        (CLASS_GATE, Class::Gate),
+        (CLASS_RADAR, Class::Radar),
+        (CLASS_NEST, Class::Nest),
+        (CLASS_TREE, Class::Tree),
         (CLASS_GENERATOR, Class::Generator),
         (CLASS_REACTOR, Class::Reactor),
         (CLASS_ROBOPORT, Class::Roboport),
@@ -398,6 +406,14 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEND_TRAIN, ActionKind::SendTrain { entity: e, record: 2 }),
         (AC_PART_TRAIN, ActionKind::PartTrain { entity: e }),
         (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
+        // --- combat ---
+        (AC_SET_PRIORITY, ActionKind::SetPriority { entity: e, targets: vec![proto, EntityProtoId(0x2F30)], only: true }),
+        (AC_SET_REBUILD, ActionKind::SetRebuild { force: ForceId(1), on: true }),
+        (AC_DEBUG_HIVE, ActionKind::DebugHive { force: ForceId(2), evolution: 0x3132 }),
+        (AC_DEBUG_BUILD, ActionKind::DebugBuild { surface, proto, pos, dir: Dir::S, quality: QualityId(2), force: ForceId(1) }),
+        (AC_DEBUG_CREATURES, ActionKind::DebugCreatures { surface, proto, pos, count: 0x3334, force: ForceId(2), raid: true }),
+        (AC_DEBUG_DAMAGE, ActionKind::DebugDamage { entity: e, kind: 3, amount: 0x35363738 }),
+        (AC_DEBUG_POLLUTION, ActionKind::DebugPollution { surface, cx: -4, cy: 5, amount: 0x393A }),
     ];
     let stack = |item, count| ItemStack { item: ItemId(item), quality: QualityId(3), count };
     let events = vec![
@@ -410,6 +426,13 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (EV_TRAIN_ARRIVED, Event::TrainArrived { train: e, stop: o }),
         (EV_TRAIN_DEPARTED, Event::TrainDeparted { train: e, stop: EntityId::NONE }),
         (EV_TRAINS_MET, Event::TrainsMet { a: e, b: o }),
+        // --- combat ---
+        (EV_ENTITY_HURT, Event::EntityHurt { entity: e, surface, pos }),
+        (EV_ENTITY_MENDED, Event::EntityMended { entity: e }),
+        (EV_ENTITY_DESTROYED, Event::EntityDestroyed { entity: e, surface, proto, pos, by: ForceId(2) }),
+        (EV_CREATURE_DIED, Event::CreatureDied { surface, proto, pos, by: ForceId(1) }),
+        (EV_GATE_MOVED, Event::GateMoved { entity: e, open: true }),
+        (EV_CHUNKS_SEEN, Event::ChunksSeen { entity: e, surface, cx: -6, cy: 7, reach: 3 }),
     ];
     (actions, events)
 }

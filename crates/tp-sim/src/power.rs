@@ -199,6 +199,7 @@ impl World {
             Inserter { source, .. } | Drill { source, .. } | Lab { source, .. } | Device { source, .. } => source.kind == source::ELECTRIC,
             Roboport { r } => r.source.kind == source::ELECTRIC, // robots
             Beacon { source, .. } => source.kind == source::ELECTRIC, // world-fix
+            Turret { source, .. } | Radar { source, .. } => source.kind == source::ELECTRIC, // combat
             _ => false,
         }
     }
@@ -267,6 +268,9 @@ impl World {
             Some((Class::Pump, i)) => self.pump_draw(i),
             Some((Class::Roboport, i)) => self.roboport_draw(i), // robots
             Some((Class::Beacon, i)) => self.beacon_draw(i), // world-fix
+            // --- combat ---
+            Some((Class::Turret, i)) => self.turret_draw(i),
+            Some((Class::Radar, i)) => self.radar_draw(i),
             _ => 0,
         }
     }

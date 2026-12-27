@@ -120,6 +120,7 @@ impl WorldBuilder {
     /// All 1024 tiles of a chunk, row by row.
     pub fn tiles(&mut self, s: SurfaceId, cx: i32, cy: i32, tiles: &[TileId]) {
         self.w.surfaces[s.idx()].set_tiles(cx, cy, tiles);
+        self.w.survey(s, cx, cy); // combat
     }
     pub fn ore(&mut self, s: SurfaceId, x: i32, y: i32, kind: ResourceId, amount: u32) {
         self.w.surfaces[s.idx()].set_ore(x, y, kind, amount);
@@ -435,6 +436,7 @@ impl WorldBuilder {
         self.finish_running();
         self.finish_robots();
         self.w.beacons_settle(); // world-fix
+        self.finish_combat(); // combat
         // Every machine is on the wake queue since it was placed, so the first
         // tick puts each to work or to sleep.
         (self.w, self.ignored)

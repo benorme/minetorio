@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 8;
+pub const SNAPSHOT_VERSION: u32 = 9;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -87,6 +87,8 @@ pub struct World {
     pub(crate) beacons: crate::beacon::Beacons,
     pub(crate) watch: crate::extras::Watch,
     pub(crate) sides: crate::force::Sides,
+    // --- combat ---
+    pub(crate) combat: crate::combat::Fight,
     /// Sequence number of the action being applied, else `NO_SEQ`.
     acting: u32,
     /// Scratch.
@@ -120,7 +122,9 @@ macro_rules! world_state {
             // --- rail ---
             rails,
             // --- world-fix ---
-            beacons, watch, sides)
+            beacons, watch, sides,
+            // --- combat ---
+            combat)
     };
 }
 
@@ -142,6 +146,7 @@ impl World {
             flips: Vec::new(),
             days: Vec::new(),
             robots: Robots::new(&protos), // robots
+            combat: crate::combat::Fight::new(&protos), // combat
             protos,
             now: 0,
             seed,
@@ -219,6 +224,7 @@ impl World {
         self.run(Stage::Circuits, World::stage_circuits);
         self.run(Stage::Trains, World::stage_trains);
         self.run(Stage::Robots, World::stage_robots);
+        self.run(Stage::Combat, World::stage_combat); // combat
         self.now += 1;
         self.times.ticks += 1;
     }
@@ -245,6 +251,7 @@ impl World {
         self.acting = NO_SEQ;
         self.apply_toggles(); // --- circuits ---
         self.flush_edits();
+        self.file_wakes(false); // combat
     }
 
     /// The wheel slot in insertion order, then each clock's queue while its head
@@ -295,6 +302,8 @@ impl World {
             }
         } else if e.entity == ROBOT {
             self.robot_timer(e.token);
+        } else if e.entity == crate::combat::COMBAT {
+            self.combat_timer(e.token); // combat
         }
     }
 
@@ -355,6 +364,9 @@ impl World {
                 self.beacons.rows[i].clock = clock;
                 self.beacons.moved = true;
             }
+            // --- combat ---
+            Some((Class::Turret, i)) => self.turret_shift(i, clock, delta),
+            Some((Class::Radar, i)) => self.radar_shift(i, clock, delta),
             _ => {}
         }
     }
@@ -369,6 +381,9 @@ impl World {
             (Class::Pump, i) => self.pump_clock(i),
             (Class::Roboport, i) => self.robots.ports[i].clock, // robots
             (Class::Beacon, i) => self.beacons.rows[i].clock, // world-fix
+            // --- combat ---
+            (Class::Turret, i) => self.combat.turrets[i].clock,
+            (Class::Radar, i) => self.combat.radars[i].job.clock,
             _ => return None,
         })
     }
@@ -414,6 +429,9 @@ impl World {
             Class::Roboport | Class::Beacon => {} // robots, world-fix
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => {}
+            // --- combat ---
+            Class::Radar => self.radar_timer(i),
+            Class::Turret | Class::Wall | Class::Gate | Class::Nest | Class::Tree => {}
         }
     }
 
@@ -434,6 +452,10 @@ impl World {
             // --- rail ---
             Class::Stock => self.stock_wake(i),
             Class::Track | Class::RailSignal | Class::TrainStop => {}
+            // --- combat ---
+            Class::Turret => self.turret_load(i),
+            Class::Radar => self.radar_wake(i),
+            Class::Wall | Class::Gate | Class::Nest | Class::Tree => {}
         }
     }
 
@@ -508,6 +530,8 @@ impl World {
             }
             // --- rail ---
             (Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock, _) => self.rail_row_insert(class, info),
+            // --- combat ---
+            (Class::Turret | Class::Wall | Class::Gate | Class::Radar | Class::Nest | Class::Tree, _) => self.combat_insert(class, info),
             _ => {
                 let id = self.ents.add(info, Class::Inert, self.inert.len() as u32);
                 self.inert.push(InertRow { id });
@@ -547,6 +571,8 @@ impl World {
             Class::Crafter => self.crafter_remove(i, player),
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => self.rail_row_remove(class, i, player),
+            // --- combat ---
+            Class::Turret | Class::Wall | Class::Gate | Class::Radar | Class::Nest | Class::Tree => self.combat_remove(class, i, player),
         }
     }
 
@@ -584,6 +610,7 @@ impl World {
             // --- rail ---
             (Class::Stock, i) => crate::rail::stock_inventory(&self.rails.stock[i], r),
             (Class::Beacon, i) if r == role::MODULES => self.beacons.rows[i].modules, // world-fix
+            (Class::Turret, i) if r == role::AMMO => self.combat.turrets[i].ammo, // combat
             (c, i) if r == role::FUEL => self.fire_of(c, i)?.fuel,
             (c, i) if r == role::BURNT => self.fire_of(c, i)?.burnt,
             _ => return None,
@@ -640,6 +667,7 @@ impl World {
                     return Err(Reject::Blocked);
                 }
                 s.set_tiles(cx, cy, &tiles);
+                self.survey(surface, cx, cy); // combat
                 self.events.push(Event::TilesChanged { surface, cx, cy });
             }
             ActionKind::Build { surface, proto, pos, dir, quality, force } => {
@@ -774,6 +802,14 @@ impl World {
             | ActionKind::SendTrain { .. }
             | ActionKind::PartTrain { .. }
             | ActionKind::JoinTrain { .. }) => self.rail_action(kind)?,
+            // --- combat ---
+            kind @ (ActionKind::SetPriority { .. }
+            | ActionKind::SetRebuild { .. }
+            | ActionKind::DebugHive { .. }
+            | ActionKind::DebugBuild { .. }
+            | ActionKind::DebugCreatures { .. }
+            | ActionKind::DebugDamage { .. }
+            | ActionKind::DebugPollution { .. }) => self.apply_combat(player, kind)?,
         }
         Ok(())
     }
@@ -832,10 +868,12 @@ impl World {
     }
 
     /// Whether an entity may stand here, ignoring `except` itself.
-    fn placeable(&self, info: &EntityInfo, except: EntityId) -> Result<(), Reject> {
+    pub(crate) fn placeable(&self, info: &EntityInfo, except: EntityId) -> Result<(), Reject> {
         let p = &self.protos.entities[info.proto.idx()];
         // --- rail ---
-        if p.solid && self.track_in(info.surface, self.rect(info)) {
+        // A gate may stand on track. --- combat ---
+        let gate = matches!(p.data, EntityData::Gate {});
+        if p.solid && !gate && self.track_in(info.surface, self.rect(info)) {
             return Err(Reject::Blocked);
         }
         let s = &self.surfaces[info.surface.idx()];
@@ -864,6 +902,10 @@ impl World {
         }
         // --- robots ---
         if matches!(p.data, EntityData::Robot { .. }) {
+            return Err(Reject::NotSupported);
+        }
+        // --- combat ---
+        if !self.combat_vet(&p.data) {
             return Err(Reject::NotSupported);
         }
         Ok(())
@@ -917,6 +959,9 @@ impl World {
                 self.connect_member(id)
             }
             Class::Roboport | Class::Beacon => self.connect_member(id), // robots, world-fix
+            // --- combat ---
+            Class::Turret | Class::Radar => self.connect_member(id),
+            Class::Wall | Class::Gate | Class::Nest | Class::Tree => {}
             // --- rail ---
             Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => self.connect_rail(id, class),
         }
@@ -927,6 +972,7 @@ impl World {
         if matches!(class, Class::Inserter | Class::Drill | Class::Loader) {
             self.fresh.push(id);
         }
+        self.combat_join(id, class, &info); // combat
         id
     }
 
@@ -937,6 +983,7 @@ impl World {
         let rect = self.rect(&info);
         let around = self.masks_around(info.surface, rect); // world-fix
         self.beacon_leave(id);
+        self.combat_leave(id); // combat
         self.unwatch(id);
         cancel_waits(&mut self.ents, &mut self.inv, id);
         self.lift(id);
@@ -964,13 +1011,15 @@ impl World {
         } else {
             s.drop_overlay(rect, id);
         }
-        for &(item, count) in &p.mined {
+        let dying = self.combat.dying; // combat
+        for &(item, count) in p.mined.iter().filter(|_| !dying) {
             self.give(player, ItemStack { item, quality: info.quality, count });
         }
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityRemoved { entity: id, surface, pos, proto, dir, quality });
         self.masks_changed(around, id); // world-fix
         self.site_cleared(id, &info); // robots
+        self.combat_left(class, &info); // combat
         Ok(())
     }
 
@@ -1028,6 +1077,7 @@ impl World {
         self.touched(old.surface, to);
         self.fresh.push(id);
         self.events.push(Event::EntityChanged { entity: id, old_dir: old.dir });
+        self.combat_turned(id, dir); // combat
         // --- world-fix ---
         self.masks_changed(around, id);
         if from != to {
@@ -1056,12 +1106,14 @@ impl World {
             (Class::Lab, role::INPUT) => stack,
             // --- rail ---
             (Class::Stock, role::MAIN) => stack,
+            (Class::Turret, role::AMMO) if self.turret_eats(i, st.item) => stack, // combat
             (Class::Stock, role::FUEL) if self.engine_burns(i, st.item) => stack,
             _ => 0,
         };
         let only = (slot != ANY_SLOT).then_some(slot);
         let n = self.inv.insert(&mut self.ents, inv, st, cap, only);
         self.modules_changed(id, r);
+        self.kits_came(id); // combat
         Ok(n)
     }
 
@@ -1265,6 +1317,7 @@ impl World {
         if !r.is_done() {
             return Err(SnapError::Invalid("trailing bytes"));
         }
+        world.combat_loaded(); // combat
         Ok(world)
     }
 }

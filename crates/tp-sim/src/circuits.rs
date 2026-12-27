@@ -271,6 +271,7 @@ impl World {
         match (&self.protos.entities[info.proto.idx()].data, class) {
             (EntityData::Belt { kind: 1, .. }, _) | (_, Class::Lab) => 0,
             (_, Class::Track | Class::Stock) => 0, // --- rail ---
+            (_, Class::Nest | Class::Tree) => 0,   // --- combat ---
             (EntityData::Accumulator { .. }, _) => 1,
             (_, Class::Source) => 0,
             (_, Class::Device) => 1 + (device::ARITHMETIC..=device::SELECTOR).contains(&self.circ.devices[i].kind) as u8,
@@ -435,7 +436,7 @@ impl World {
             }
             let reads = read::CONTENTS | read::PULSE | read::EMPTY_SLOTS | read::TEMPERATURE | read::NETWORK;
             let port = class == Class::Roboport && ctl.reads & read::NETWORK != 0;
-            if port || ctl.reads & reads != 0 && matches!(class, Class::Chest | Class::Belt | Class::Inserter | Class::Source | Class::Inert | Class::Pipe) {
+            if port || ctl.reads & reads != 0 && matches!(class, Class::Chest | Class::Belt | Class::Inserter | Class::Source | Class::Inert | Class::Pipe | Class::Gate) {
                 emitter = c.net.add_emitter(at, ctl.output);
             }
         }
@@ -478,6 +479,9 @@ impl World {
         }
         if class == Class::Belt && !wired {
             self.splitter_sides(id);
+        }
+        if class == Class::Gate && !gated {
+            self.combat_told(id); // --- combat ---
         }
     }
 
@@ -753,6 +757,10 @@ impl World {
             slot::ENABLE => {
                 let on = self.circ.net.is_true(r);
                 self.set_running(id, on);
+                // --- combat --- (a gate without a condition is not held open)
+                if let Some((Class::Gate, _)) = self.ents.locate(id) {
+                    self.combat_told(id);
+                }
             }
             slot::HAND_SIZE => {
                 let n = self.circ.net.watched(r);
@@ -792,6 +800,7 @@ impl World {
             Some((Class::Belt, _)) => self.belt_run(id, on),
             Some((Class::Device, _)) => self.device_update(id),
             Some((Class::TrainStop | Class::RailSignal, _)) => self.rail_run(id, on), // --- rail ---
+            Some((Class::Turret, _)) => self.combat_told(id), // --- combat ---
             _ => {}
         }
     }
@@ -872,6 +881,8 @@ impl World {
                 out.push((first, self.cell_reading(id).0));
             }
             Some((Class::Belt, _)) => self.belt_sample(id, reads, &mut out),
+            // --- combat ---
+            Some((Class::Gate, _)) => out.push((first, self.gate_is_open(id) as i32)),
             Some((Class::Inert | Class::Pipe, _)) => {
                 let (fluid, (amount, degrees)) = tank;
                 if fluid.is_some() {

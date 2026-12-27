@@ -1,0 +1,711 @@
+//! Pollution, creatures, turrets, walls, gates, radars and repair in the world.
+
+use tp_base::*;
+use tp_sim::action::role;
+use tp_sim::combat_protos::*;
+use tp_sim::control::{read, Control};
+use tp_sim::entity::EntityInfo;
+use tp_sim::surface::TileRect;
+use tp_sim::testing::{self as t, Driver};
+use tp_sim::testing_combat::{self as c, HIVE, MAGAZINE, US, WILD};
+use tp_sim::*;
+
+const S: SurfaceId = SurfaceId(0);
+
+fn protos() -> Prototypes {
+    c::add(tp_sim::robot_testing::protos())
+}
+/// Free power, open ground around the origin, and a hive.
+fn site() -> Driver {
+    site_with(0)
+}
+fn site_with(evolution: u32) -> Driver {
+    let mut d = Driver::new(protos());
+    ground(&mut d);
+    d.act(ActionKind::DebugHive { force: HIVE, evolution });
+    d.run(1);
+    d.events();
+    d
+}
+fn ground(d: &mut Driver) {
+    let turf = d.world.protos().tile("turf").unwrap();
+    for cy in -3..=3 {
+        for cx in -3..=5 {
+            d.act(ActionKind::SetTiles { surface: S, cx, cy, tiles: vec![turf; 1024] });
+        }
+    }
+}
+fn conjure(d: &mut Driver, name: &str, x: i32, y: i32, force: ForceId) {
+    let proto = d.world.protos().entity(name).unwrap();
+    let w = d.world.protos().entities[proto.idx()].w as i32;
+    let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
+    d.act(ActionKind::DebugBuild { surface: S, proto, pos, dir: Dir::N, quality: QualityId(0), force });
+}
+fn creatures(d: &mut Driver, name: &str, x: i32, y: i32, count: u32, raid: bool) {
+    let proto = d.world.protos().entity(name).unwrap();
+    d.act(ActionKind::DebugCreatures { surface: S, proto, pos: Pos::from_tile(x, y), count, force: HIVE, raid });
+}
+/// A turret with magazines, from the turret's corner.
+fn popper(d: &mut Driver, x: i32, y: i32, magazines: u32) -> EntityId {
+    d.build("zzz-popper", x, y);
+    d.run(1);
+    let e = d.at(x, y);
+    if magazines > 0 {
+        d.put(e, role::AMMO, "zzz-pellets", magazines);
+    }
+    e
+}
+fn hash_after(w: &World, ticks: u64) -> Vec<u64> {
+    let mut w = World::load(&w.save()).unwrap();
+    (0..ticks).map(|_| { w.tick(); w.checksum() }).collect()
+}
+fn no_rejects(events: &[Event]) {
+    assert!(!events.iter().any(|e| matches!(e, Event::ActionRejected { .. })), "{events:?}");
+}
+
+/// A factory at the origin, a wall to the east with armed turrets behind it,
+/// arms that feed them from chests, a roboport with masons, and a nest.
+fn defended_base() -> Driver {
+    let mut d = site_with(45_000);
+    for i in 0..12 {
+        let (x, y) = (i % 4 * 4, i / 4 * 4);
+        d.build("bench-mid", x, y);
+        d.run(1);
+        let e = d.at(x, y);
+        d.recipe(e, "press-ratchet");
+        d.build("bin", x + 3, y);
+        d.build("claw", x + 3, y + 1);
+        d.run(1);
+    }
+    for k in 0..12 {
+        let e = EntityId((0..d.world.entities().next_id().0).filter(|&i| d.world.crafter_view(EntityId(i)).is_some()).nth(k).unwrap());
+        d.put(e, role::INPUT, "plate-blank", 100);
+    }
+    for y in -12..12 {
+        d.build("zzz-wall", 40, y);
+    }
+    for k in 0..4 {
+        let y = -9 + k * 5;
+        popper(&mut d, 36, y, 1);
+        d.build("crate", 34, y);
+        d.build_dir("claw", 35, y, Dir::W);
+        d.run(1);
+        let bin = d.at(34, y);
+        d.put(bin, role::MAIN, "zzz-pellets", 60);
+    }
+    d.build("zz-nest", 26, 0);
+    d.run(1);
+    let port = d.at(26, 0);
+    d.put(port, role::ROBOTS, "zz-mason", 8);
+    d.act(ActionKind::SetRebuild { force: US, on: true });
+    d.build("zz-bin-offer", 26, 6);
+    d.run(1);
+    let bin = d.at(26, 6);
+    d.put(bin, role::MAIN, "zzz-wall", 40);
+    d.put(bin, role::MAIN, "zzz-putty", 80);
+    d.put(bin, role::MAIN, "zzz-popper", 10);
+    conjure(&mut d, "zzz-burrow", 84, -4, HIVE);
+    conjure(&mut d, "zzz-burrow", 84, 6, HIVE);
+    d.run(2);
+    no_rejects(&d.events());
+    d
+}
+
+#[test]
+fn a_polluting_factory_is_raided_defended_and_mended() {
+    let mut d = defended_base();
+    let crafters: Vec<EntityId> =
+        (0..d.world.entities().next_id().0).map(EntityId).filter(|e| d.world.crafter_view(*e).is_some()).collect();
+    let start: u32 = (0..4).filter_map(|k| d.world.entity_at(S, 34, -9 + k * 5)).map(|e| d.count(e, role::MAIN, "zzz-pellets")).sum();
+    let (mut hurt, mut mended, mut died, mut lost, mut rebuilt) = (0, 0, 0, 0, 0);
+    let walls = |d: &Driver| (-12..12).filter(|y| d.world.entity_at(S, 40, *y).is_some()).count();
+    for round in 0..160 {
+        for e in &crafters {
+            d.put(*e, role::INPUT, "plate-blank", 60);
+        }
+        // The air reaches the nests sooner in a small test.
+        if round == 20 {
+            d.act(ActionKind::DebugPollution { surface: S, cx: 2, cy: 0, amount: 500 });
+        }
+        // More than the guns can stop at once.
+        if round == 60 {
+            creatures(&mut d, "zzz-gnasher", 75, 0, 24, true);
+        }
+        d.run(100);
+        for e in d.events() {
+            match e {
+                Event::EntityHurt { .. } => hurt += 1,
+                Event::EntityMended { .. } => mended += 1,
+                Event::CreatureDied { by, .. } => died += (by == US) as u32,
+                Event::EntityDestroyed { by, .. } => lost += (by == HIVE) as u32,
+                Event::GhostRemoved { built, .. } => rebuilt += built.is_some() as u32,
+                _ => {}
+            }
+        }
+    }
+    let left: u32 = (0..4).filter_map(|k| d.world.entity_at(S, 34, -9 + k * 5)).map(|e| d.count(e, role::MAIN, "zzz-pellets")).sum();
+    println!("hurt {hurt} mended {mended} died {died} lost {lost} rebuilt {rebuilt} magazines {start} -> {left} walls {}", walls(&d));
+    assert!(d.world.pollution_at(S, 0, 0) > 0 && d.world.evolution(HIVE) > 0.0);
+    assert!(died > 50 && hurt > 5 && mended > 0 && lost > 0 && rebuilt > 0);
+    // Arms refilled the turrets from the chests.
+    assert!(left < start - 4);
+    // A breach by hand: robots close it.
+    let gap = d.at(40, 0);
+    d.act(ActionKind::DebugDamage { entity: gap, kind: 0, amount: 1000 });
+    d.run(1);
+    assert_eq!(d.world.entity_at(S, 40, 0), None);
+    let events = d.events();
+    let destroyed = events.iter().position(|e| matches!(e, Event::EntityDestroyed { entity, .. } if *entity == gap)).unwrap();
+    assert!(events[..destroyed].iter().any(|e| matches!(e, Event::EntityRemoved { entity, .. } if *entity == gap)));
+    assert!(!events.iter().any(|e| matches!(e, Event::GiveItems { .. } | Event::ItemSpilled { .. })));
+    d.run(1500);
+    assert!(d.world.entity_at(S, 40, 0).is_some_and(|e| e != gap));
+}
+
+#[test]
+fn worlds_replay_and_reload_in_the_middle_of_a_fight() {
+    let run = || {
+        let mut d = defended_base();
+        creatures(&mut d, "zzz-nipper", 70, 0, 25, true);
+        creatures(&mut d, "zzz-gnasher", 75, 0, 24, true);
+        d.run(250);
+        d
+    };
+    let (a, b) = (run(), run());
+    assert_eq!(a.world.checksum(), b.world.checksum());
+    let mut w = a.world;
+    let busy = w.combat().counts();
+    assert!(busy.groups > 0 && busy.damaged > 0, "{busy:?}");
+    for _ in 0..4 {
+        let copy = hash_after(&w, 150);
+        let own: Vec<u64> = (0..150).map(|_| { w.tick(); w.checksum() }).collect();
+        assert_eq!(copy, own);
+    }
+}
+
+#[test]
+fn creatures_find_a_factory_that_was_never_registered() {
+    let mut d = site();
+    d.build("bench-mid", 0, 0);
+    d.build("bin", 5, 0);
+    d.run(1);
+    let (bench, bin) = (d.at(0, 0), d.at(5, 0));
+    d.put(bin, role::MAIN, "murk-lump", 30);
+    d.run(10);
+    // Nobody can hurt anything yet, so nothing is kept about it.
+    assert_eq!(d.world.combat().counts().bodies, 0);
+    creatures(&mut d, "zzz-gnasher", 30, 0, 8, true);
+    d.run(1);
+    assert_eq!(d.world.combat().counts().structures(), 2);
+    // What is built where they roam is noticed as well.
+    d.build("bin", 10, 10);
+    d.run(1500);
+    assert!([bench, bin].iter().all(|e| d.world.entities().info(*e).is_none()));
+    assert_eq!(d.world.entity_at(S, 10, 10), None);
+    let events = d.events();
+    assert_eq!(events.iter().filter(|e| matches!(e, Event::EntityDestroyed { .. })).count(), 3);
+    // No loot: a machine takes its contents with it.
+    assert!(!events.iter().any(|e| matches!(e, Event::GiveItems { .. } | Event::ItemSpilled { .. })));
+    assert_eq!(d.world.combat().counts().structures(), 0);
+}
+
+trait Structures {
+    fn structures(&self) -> usize;
+}
+impl Structures for Counts {
+    fn structures(&self) -> usize {
+        self.bodies - self.creatures - self.nests - self.turrets
+    }
+}
+
+#[test]
+fn gun_turrets_eat_magazines_and_stop_on_a_signal() {
+    let mut d = site();
+    let e = popper(&mut d, 0, 0, 2);
+    d.build("mast", 5, 5);
+    d.run(2);
+    // One magazine went into the chamber.
+    assert_eq!((d.count(e, role::AMMO, "zzz-pellets"), d.world.turret_view(e).unwrap().rounds), (1, MAGAZINE));
+    assert_eq!(t::wants(&d.world, e, d.stack("zzz-pellets", 1).item), 9);
+    assert_eq!(t::wants(&d.world, e, d.stack("ash", 1).item), 0);
+    // A false condition: it holds its fire.
+    let mast = d.at(5, 5);
+    d.act(ActionKind::WireSignal { a: (e, 0), b: (mast, 0), green: false, on: true });
+    let never = tp_circuit_condition(&d);
+    d.act(ActionKind::SetControl { entity: e, control: Control { gated: true, when: never, ..Default::default() } });
+    d.run(3);
+    creatures(&mut d, "zzz-gnasher", 12, 1, 3, false);
+    d.run(200);
+    assert_eq!(d.world.turret_view(e).unwrap().rounds, MAGAZINE);
+    d.act(ActionKind::WireSignal { a: (e, 0), b: (mast, 0), green: false, on: false });
+    d.run(400);
+    let v = d.world.turret_view(e).unwrap();
+    assert!(d.count(e, role::AMMO, "zzz-pellets") == 0 && (v.rounds < MAGAZINE || v.empty));
+    no_rejects(&d.events());
+    // Its magazines come back when it is taken away.
+    d.put(e, role::AMMO, "zzz-pellets", 5);
+    d.act(ActionKind::Mine { entity: e });
+    d.run(1);
+    let back: u32 = d.events().iter().filter_map(|e| if let Event::GiveItems { stack, .. } = e { Some(stack.count) } else { None }).sum();
+    assert!(back >= 5);
+}
+
+/// "Ratchets > 0", which nobody ever sends.
+fn tp_circuit_condition(d: &Driver) -> tp_circuit::Condition {
+    let s = d.world.protos().signals.item(d.stack("ratchet", 1).item, QualityId(0));
+    tp_circuit::Condition::new(s, tp_circuit::Cmp::Gt, tp_circuit::Operand::constant(0))
+}
+
+#[test]
+fn priorities_name_prototypes() {
+    let mut d = site();
+    let e = popper(&mut d, 0, 0, 5);
+    let p = |d: &Driver, n: &str| d.world.protos().entity(n).unwrap();
+    let targets = vec![p(&d, "zzz-gnasher")];
+    d.act(ActionKind::SetPriority { entity: e, targets: targets.clone(), only: true });
+    d.run(1);
+    assert_eq!(d.world.turret_priority(e), Some((&targets[..], true)));
+    creatures(&mut d, "zzz-nipper", 8, 1, 1, false);
+    d.run(200);
+    assert_eq!(d.world.turret_view(e).unwrap().rounds, MAGAZINE);
+    creatures(&mut d, "zzz-gnasher", 14, 1, 1, false);
+    d.run(100);
+    assert!(d.world.turret_view(e).unwrap().rounds < MAGAZINE);
+    let targets = vec![p(&d, "zz-porter")];
+    d.act(ActionKind::SetPriority { entity: e, targets, only: true });
+    d.run(1);
+    assert!(d.events().iter().any(|e| matches!(e, Event::ActionRejected { .. })));
+}
+
+#[test]
+fn electric_turrets_slow_down_with_their_grid() {
+    let shots = |share: u64| {
+        let mut d = Driver::powered(protos());
+        ground(&mut d);
+        d.act(ActionKind::DebugHive { force: HIVE, evolution: 0 });
+        d.build("mast", 3, 0);
+        d.build("dynamo", 4, 3);
+        d.build("zzz-lamp", 0, 0);
+        d.run(1);
+        let (e, dynamo) = (d.at(0, 0), d.at(4, 3));
+        t::set_generator_output(&mut d.world, dynamo, 1 << 50);
+        d.run(5);
+        let idle = d.world.turret_view(e).unwrap().draw;
+        assert_eq!((idle, t::demand(&d.world, d.at(3, 0))), (1_000_000, 1_000_000));
+        // A target it cannot kill soon: a nest.
+        conjure(&mut d, "zzz-burrow", 12, 0, HIVE);
+        d.run(20);
+        let v = d.world.turret_view(e).unwrap();
+        assert!(v.target.is_some() && v.draw > idle);
+        assert_eq!(t::demand(&d.world, d.at(3, 0)), v.draw);
+        t::set_generator_output(&mut d.world, dynamo, v.draw * share / 100);
+        let mut beams = 0;
+        for _ in 0..600 {
+            d.run(1);
+            d.world.visit_beams(S, TileRect { x0: -5, y0: -5, w: 30, h: 30 }, |b| beams += (b.shot == ShotSpecId(1)) as u32);
+        }
+        // Reloaded in the middle of it.
+        let copy = hash_after(&d.world, 100);
+        let own: Vec<u64> = (0..100).map(|_| { d.run(1); d.world.checksum() }).collect();
+        assert_eq!(copy, own);
+        beams
+    };
+    let (full, half, none) = (shots(100), shots(50), shots(0));
+    assert!((19..=21).contains(&full) && (9..=11).contains(&half) && none <= 1, "{full} {half} {none}");
+}
+
+#[test]
+fn a_turret_without_a_grid_holds_its_fire() {
+    let mut d = Driver::powered(protos());
+    ground(&mut d);
+    d.act(ActionKind::DebugHive { force: HIVE, evolution: 0 });
+    d.build("zzz-lamp", 0, 0);
+    creatures(&mut d, "zzz-nipper", 6, 0, 1, false);
+    d.run(300);
+    assert_eq!(d.world.combat().counts().creatures, 1);
+    d.build("mast", 3, 0);
+    d.build("dynamo", 4, 3);
+    d.run(1);
+    let dynamo = d.at(4, 3);
+    t::set_generator_output(&mut d.world, dynamo, 1 << 50);
+    d.run(300);
+    assert_eq!(d.world.combat().counts().creatures, 0);
+}
+
+#[test]
+fn fluid_turrets_drink_from_the_pipes() {
+    let mut p = tp_sim::testing_fluids::protos();
+    p.signals = Default::default();
+    p.index();
+    let mut b = WorldBuilder::new(std::sync::Arc::new(c::add(p)), 1);
+    b.surface("s", Pos::default(), Day::default());
+    b.hive(HIVE, 0.0);
+    let info = |b: &WorldBuilder, n: &str, x: i32, y: i32, w: i32, force| EntityInfo {
+        pos: Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2),
+        proto: b.protos().entity(n).unwrap(),
+        surface: S,
+        dir: Dir::N,
+        quality: QualityId(0),
+        force,
+    };
+    let spray = b.entity(info(&b, "zzz-spray", 0, 0, 2, US)).unwrap();
+    let duct = b.entity(info(&b, "duct", -1, 1, 1, US)).unwrap();
+    b.segment(duct, 0, FluidId(0), 3 * proto::FLUID_ONE, 1500);
+    let nipper = b.protos().entity("zzz-gnasher").unwrap();
+    assert!(b.creature(nipper, S, HIVE, Pos::from_tile(10, 0), None));
+    let (mut w, ignored) = b.finish_counted();
+    assert_eq!((ignored, w.open_joints()), (0, 0));
+    let have = |w: &World| w.fluid_view(duct, 0).unwrap().total;
+    let mut flights = 0;
+    for _ in 0..400 {
+        w.tick();
+        w.visit_shots(S, TileRect { x0: -5, y0: -5, w: 30, h: 30 }, |f| flights += (f.progress <= 65536) as u32);
+    }
+    assert!(flights > 0 && have(&w) < 3 * proto::FLUID_ONE);
+    assert!(w.turret_view(spray).unwrap().rounds > 0);
+}
+
+#[test]
+fn pollution_is_conserved_while_machines_start_and_stop() {
+    let mut d = site();
+    for i in 0..10 {
+        d.build(["bench-mid", "bench-quick"][i as usize % 2], i % 5 * 9, i / 5 * 40);
+        d.run(1);
+        let e = d.at(i % 5 * 9, i / 5 * 40);
+        d.recipe(e, "press-ratchet");
+        if i == 3 {
+            // Quicker, and twice the energy: half as much again to give off.
+            d.put(e, role::MODULES, "tuner-swift", 1);
+        }
+    }
+    let e = |d: &Driver, i: i32| d.at(i % 5 * 9, i / 5 * 40);
+    let mut rng = Rng::new(4);
+    let mut sum = 0u128;
+    for _ in 0..3000 {
+        if rng.below(20) == 0 {
+            let m = e(&d, rng.below(10) as i32);
+            d.put(m, role::INPUT, "plate-blank", 2 + rng.below(9));
+            d.take(m, role::OUTPUT, 100);
+        }
+        d.run(1);
+        for i in 0..10 {
+            let m = e(&d, i);
+            let on = d.world.crafter_view(m).unwrap().state == CrafterState::Crafting;
+            let full = if i == 3 { c::FUMES * 3 / 2 } else { c::FUMES };
+            assert_eq!(d.world.emission(m), if on { full } else { 0 });
+            sum += d.world.emission(m) as u128;
+        }
+    }
+    // A rate set in a tick counts from that tick on; the last has not passed.
+    let t = d.world.combat().pollution_totals();
+    assert_eq!(t.emitted, t.stored + t.absorbed);
+    let now: u64 = (0..10).map(|i| d.world.emission(e(&d, i))).sum();
+    assert!(sum > 0 && (t.emitted as u128).abs_diff(sum) <= now as u128, "{} {sum}", t.emitted);
+    assert!(t.absorbed > 0, "the ground takes some");
+    // Mining a machine at work stops it.
+    let m = e(&d, 0);
+    d.put(m, role::INPUT, "plate-blank", 50);
+    d.run(2);
+    assert!(d.world.emission(m) > 0);
+    (0..10).for_each(|i| d.act(ActionKind::Mine { entity: e(&d, i) }));
+    d.run(200);
+    let a = d.world.combat().pollution_totals();
+    d.run(200);
+    assert_eq!(d.world.combat().pollution_totals().emitted, a.emitted);
+}
+
+#[test]
+fn trees_wither_in_dirty_air() {
+    let mut d = site();
+    for i in 0..20 {
+        conjure(&mut d, "zzz-fir", i, 3, WILD);
+    }
+    d.run(1);
+    let tree = d.at(4, 3);
+    assert_eq!(d.world.tree_stage(tree), Some(0));
+    d.act(ActionKind::DebugPollution { surface: S, cx: 0, cy: 0, amount: 20_000 });
+    d.run(64 * 25);
+    let events = d.events();
+    let changed = events.iter().filter(|e| matches!(e, Event::EntityChanged { .. })).count();
+    let gone = events.iter().filter(|e| matches!(e, Event::EntityRemoved { .. })).count();
+    assert!(changed > 0 && gone > 0, "{changed} {gone}");
+    assert!(!events.iter().any(|e| matches!(e, Event::GiveItems { .. })));
+    let t = d.world.combat().pollution_totals();
+    assert_eq!(t.emitted, t.stored + t.absorbed);
+}
+
+#[test]
+fn radars_show_what_is_near_and_then_sector_by_sector() {
+    let mut d = site();
+    d.build("zzz-radar", 0, 0);
+    d.run(2 + 200 * 45);
+    let seen: Vec<(i32, i32, u8)> =
+        d.events().iter().filter_map(|e| if let Event::ChunksSeen { cx, cy, reach, .. } = e { Some((*cx, *cy, *reach)) } else { None }).collect();
+    assert_eq!(seen[0], (0, 0, 1));
+    // The ring of chunks beyond the near ones, all of them once in 40 sectors.
+    let mut ring: Vec<_> = seen[1..41].iter().map(|s| (s.0, s.1)).collect();
+    ring.sort_unstable();
+    ring.dedup();
+    assert_eq!(ring.len(), 40);
+    assert!(ring.iter().all(|p| (2..=3).contains(&p.0.abs().max(p.1.abs()))));
+    assert_eq!(seen.len(), 46);
+}
+
+#[test]
+fn a_gate_obeys_a_wire() {
+    let mut d = site();
+    d.build("zzz-gate", 0, 0);
+    d.build("bin", 3, 0);
+    d.build("mast", 5, 5);
+    d.run(2);
+    let (gate, bin, mast) = (d.at(0, 0), d.at(3, 0), d.at(5, 5));
+    assert!(!d.world.gate_is_open(gate));
+    d.act(ActionKind::WireSignal { a: (gate, 0), b: (mast, 0), green: false, on: true });
+    d.act(ActionKind::WireSignal { a: (bin, 0), b: (mast, 0), green: false, on: true });
+    d.act(ActionKind::SetControl { entity: bin, control: Control { reads: read::CONTENTS, ..Default::default() } });
+    let when = tp_circuit_condition(&d);
+    d.act(ActionKind::SetControl { entity: gate, control: Control { gated: true, when, ..Default::default() } });
+    d.run(100);
+    assert!(!d.world.gate_is_open(gate));
+    d.put(bin, role::MAIN, "ratchet", 1);
+    d.run(30);
+    assert!(d.world.gate_is_open(gate));
+    d.run(500);
+    assert!(d.world.gate_is_open(gate));
+    d.take(bin, role::MAIN, 1);
+    d.run(80);
+    assert!(!d.world.gate_is_open(gate));
+    let moves: Vec<bool> = d.events().iter().filter_map(|e| if let Event::GateMoved { open, .. } = e { Some(*open) } else { None }).collect();
+    assert_eq!(moves, [true, false]);
+}
+
+/// Who belongs where in the two worlds below.
+fn plan() -> Vec<(&'static str, i32, i32, ForceId)> {
+    let mut v = vec![("zzz-burrow", 40, 0, HIVE), ("bench-mid", 0, 0, US), ("zzz-stalk", 30, 10, HIVE), ("crate", 25, 12, US)];
+    v.extend((0..6).map(|i| ("zzz-wall", 15, i, US)));
+    v.extend([("zzz-gate", 15, 6, US), ("zzz-popper", 10, 0, US), ("zzz-lamp", 10, 4, US), ("zzz-radar", 0, 10, US)]);
+    v.extend((0..5).map(|i| ("zzz-fir", 5, 20 + i, WILD)));
+    v
+}
+
+#[test]
+fn built_and_played_worlds_are_the_same() {
+    let mut d = Driver::powered(protos());
+    ground(&mut d);
+    d.act(ActionKind::DebugHive { force: HIVE, evolution: 1 << 14 });
+    plan().iter().for_each(|&(n, x, y, f)| conjure(&mut d, n, x, y, f));
+    d.act(ActionKind::DebugPollution { surface: S, cx: 1, cy: 0, amount: 90 });
+    let nipper = d.world.protos().entity("zzz-nipper").unwrap();
+    d.act(ActionKind::DebugCreatures { surface: S, proto: nipper, pos: Pos::from_tile(60, 0), count: 1, force: HIVE, raid: false });
+
+    let protos = d.world.protos().clone();
+    let mut b = WorldBuilder::new(protos.clone(), 77);
+    b.surface("", Pos::default(), Day::default());
+    let turf = protos.tile("turf").unwrap();
+    for cy in -3..=3 {
+        for cx in -3..=5 {
+            b.tiles(S, cx, cy, &[turf; 1024]);
+        }
+    }
+    b.hive(HIVE, 0.25);
+    for (n, x, y, force) in plan() {
+        let proto = protos.entity(n).unwrap();
+        let w = protos.entities[proto.idx()].w as i32;
+        let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap();
+    }
+    b.pollution(S, 1, 0, 90.0);
+    assert!(b.creature(nipper, S, HIVE, Pos::from_tile(60, 0), None));
+    let (mut w, ignored) = b.finish_counted();
+    assert_eq!(ignored, 0);
+    // The worm covers the chest that was there and the one built later.
+    d.run(1);
+    w.tick();
+    for _ in 0..1000 {
+        assert_eq!(w.checksum(), d.world.checksum());
+        w.tick();
+        d.run(1);
+    }
+    no_rejects(&d.events());
+    let c = w.combat().counts();
+    assert!(c.damaged > 0 || c.structures() < 9, "{c:?}");
+}
+
+#[test]
+fn a_saved_state_is_put_back() {
+    let protos = std::sync::Arc::new(protos());
+    let mut b = WorldBuilder::new(protos.clone(), 5);
+    b.surface("", Pos::default(), Day::default());
+    b.hive(HIVE, 0.5);
+    b.neutral(WILD);
+    b.free_power(S);
+    let put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, force| {
+        let proto = protos.entity(n).unwrap();
+        let w = protos.entities[proto.idx()].w as i32;
+        let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap()
+    };
+    let item = |n: &str| protos.item(n).unwrap();
+    let nest = put(&mut b, "zzz-burrow", 100, 0, HIVE);
+    b.nest(nest, 3.0, Some(50));
+    let nipper = protos.entity("zzz-nipper").unwrap();
+    (0..4).for_each(|i| assert!(b.creature(nipper, S, HIVE, Pos::from_tile(100 + i, 10), Some(nest))));
+    let gun = put(&mut b, "zzz-popper", 0, 0, US);
+    b.slot(gun, role::AMMO, 0, ItemStack { item: item("zzz-pellets"), quality: QualityId(0), count: 7 });
+    b.turret(gun, TurretSetup { loaded: Some((item("zzz-pellets"), 3)), aim: Some(1234), ..Default::default() });
+    let wall = put(&mut b, "zzz-wall", 5, 0, US);
+    b.health(wall, 0.5);
+    let bench = put(&mut b, "bench-mid", 10, 0, US);
+    b.health(bench, 0.25);
+    let gate = put(&mut b, "zzz-gate", 6, 0, US);
+    b.gate_open(gate);
+    let radar = put(&mut b, "zzz-radar", 0, 10, US);
+    b.radar(radar, 0.5, 3);
+    let tree = put(&mut b, "zzz-fir", 0, 20, WILD);
+    b.tree(tree, 1);
+    let port = put(&mut b, "zz-nest", 14, 10, US);
+    b.docked_robots(port, ItemStack { item: item("zz-mason"), quality: QualityId(0), count: 2 }, None);
+    b.slot(port, role::MAIN, 0, ItemStack { item: item("zzz-putty"), quality: QualityId(0), count: 9 });
+    b.pollution(S, 0, 0, 12.5);
+    let (w, ignored) = b.finish_counted();
+    assert_eq!(ignored, 0);
+    let half = |id| w.health(id).map(|h| h.0 * 4 / h.1);
+    assert_eq!((half(wall), half(bench), half(gun)), (Some(2), Some(1), Some(4)));
+    let mut n = 0;
+    w.visit_damaged(S, TileRect { x0: 0, y0: 0, w: 20, h: 5 }, |_, _| n += 1);
+    assert_eq!(n, 2);
+    let v = w.turret_view(gun).unwrap();
+    assert_eq!((v.rounds, v.facing, v.empty), (3, 1234, false));
+    assert!(w.gate_is_open(gate));
+    assert_eq!((w.tree_stage(tree), w.pollution_at(S, 0, 0)), (Some(1), 12 * POLLUTION + POLLUTION / 2));
+    assert_eq!(w.nest_view(nest).map(|n| (n.absorbed, n.creatures)), Some((3 * POLLUTION, 4)));
+    assert!((w.evolution(HIVE) - 0.5).abs() < 1e-9);
+    assert!((32000..=32800).contains(&w.radar_progress(radar).unwrap()));
+    assert_eq!(hash_after(&w, 50), hash_after(&w, 50));
+
+    let mut d = Driver::powered(Prototypes::default());
+    d.world = w;
+    d.run(52);
+    assert_eq!(d.world.nest_view(nest).unwrap().creatures, 5);
+    // Kits out of the roboport: two for the wall, three for the bench.
+    d.run(1500);
+    assert_eq!((half_of(&d, wall), half_of(&d, bench)), (4, 4));
+    assert_eq!(d.count(port, role::MAIN, "zzz-putty"), 9 - 2 - 3);
+    assert_eq!(d.events().iter().filter(|e| matches!(e, Event::EntityMended { .. })).count(), 2);
+    assert!(!d.world.gate_is_open(gate));
+}
+fn half_of(d: &Driver, id: EntityId) -> u64 {
+    d.world.health(id).map(|h| h.0 * 4 / h.1).unwrap()
+}
+
+/// The numbers of the owner's own save.
+#[test]
+fn a_quiet_front_costs_nothing() {
+    let protos = std::sync::Arc::new(protos());
+    let mut b = WorldBuilder::new(protos.clone(), 5);
+    b.surface("", Pos::default(), Day::default());
+    b.free_power(S);
+    b.hive(HIVE, 0.9);
+    let put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, force| {
+        let proto = protos.entity(n).unwrap();
+        let w = protos.entities[proto.idx()].w as i32;
+        let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap()
+    };
+    let gnasher = protos.entity("zzz-gnasher").unwrap();
+    for i in 0..4300 {
+        let (x, y) = (1000 + i % 80 * 12, i / 80 * 14);
+        let nest = put(&mut b, "zzz-burrow", x, y, HIVE);
+        // Full nests.
+        (0..6).for_each(|k| assert!(b.creature(gnasher, S, HIVE, Pos::from_tile(x + k, y + 7), Some(nest))));
+    }
+    for i in 0..9000 {
+        put(&mut b, ["zzz-popper", "zzz-lamp"][i as usize % 2], i % 200 * 3, i / 200 * 4, US);
+    }
+    for i in 0..19_000 {
+        put(&mut b, "zzz-wall", i % 500, 200 + i / 500 * 2, US);
+    }
+    let (mut w, ignored) = b.finish_counted();
+    assert_eq!(ignored, 0);
+    // Each turret looks around once, and each nest finds that it is full.
+    (0..400).for_each(|_| w.tick());
+    let work = w.combat().work();
+    w.set_timing(true);
+    (0..1000).for_each(|_| w.tick());
+    assert_eq!((w.combat().work(), w.stage_times().combat, w.stage_times().woken), (work, 0, 0));
+    let c = w.combat().counts();
+    assert_eq!((c.turrets, c.creatures, c.nests, c.moving), (9000, 25_800, 4300, 0));
+    println!("combat stage: {:.6} ms per tick", w.stage_times().ns[Stage::Combat as usize] as f64 / 1e9);
+}
+
+#[test]
+fn gates_open_for_friendly_trains() {
+    use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
+    use tp_sim::rail_testing::{rail_protos, Pen};
+    for gates_first in [false, true] {
+        let mut d = Driver::new(c::add(rail_protos()));
+        let gates = |d: &mut Driver| (-1..=0).for_each(|y| d.build("zzz-gate", 80, y));
+        if gates_first {
+            gates(&mut d);
+        }
+        let mut pen = Pen::new(0, 0, Dir::E);
+        pen.ahead(65).stop().ahead(2);
+        pen.laid.sort_by_key(|l| l.name == "halt");
+        for l in &pen.laid {
+            let proto = d.world.protos().entity(&l.name).unwrap();
+            d.act(ActionKind::Build { surface: S, proto, pos: l.pos, dir: l.dir, quality: QualityId(0), force: US });
+        }
+        if !gates_first {
+            gates(&mut d);
+        }
+        // A wall may not stand on the track.
+        d.build("zzz-wall", 90, 0);
+        for (n, x) in [("hauler", 24), ("tub", 17), ("tub", 10)] {
+            let proto = d.world.protos().entity(n).unwrap();
+            d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x * FX, 0), dir: Dir::E, quality: QualityId(0), force: US });
+        }
+        d.run(2);
+        let bad = d.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
+        assert_eq!(bad, 1);
+        let ids: Vec<EntityId> = (0..d.world.entities().next_id().0).map(EntityId).collect();
+        let named = |d: &Driver, n: &str| {
+            let p = d.world.protos().entity(n);
+            ids.iter().copied().filter(|e| d.world.entities().info(*e).map(|i| i.proto) == p).collect::<Vec<_>>()
+        };
+        let (halt, hauler, tubs, gate) = (named(&d, "halt")[0], named(&d, "hauler")[0], named(&d, "tub"), d.at(80, 0));
+        d.put(hauler, role::FUEL, "peat-brick", 50);
+        d.act(ActionKind::SetStop { entity: halt, name: "far".into(), limit: u32::MAX, priority: 50, enabled: true });
+        let records = vec![TrainRecord::stop("far", vec![WaitFor::and(WaitCond::Time { ticks: 1_000_000 })])];
+        d.act(ActionKind::SetSchedule { entity: hauler, schedule: TrainSchedule { records, interrupts: vec![] }, current: 0 });
+        d.run(1);
+        assert!(!d.world.gate_is_open(gate));
+        d.act(ActionKind::SetTrainManual { entity: hauler, manual: false });
+        let x = |d: &Driver, e: EntityId| d.world.carriage(e).unwrap().pos.x / FX;
+        let (mut opened_at, mut crossed) = (None, false);
+        for tick in 0..4000 {
+            d.run(1);
+            let open = d.world.gate_is_open(gate) && d.world.gate_is_open(d.at(80, -1));
+            if open && opened_at.is_none() {
+                opened_at = Some(x(&d, hauler));
+                assert_eq!(hash_after(&d.world, 60), hash_after(&d.world, 60));
+                let copy = hash_after(&d.world, 60);
+                let own: Vec<u64> = (0..60).map(|_| { d.run(1); d.world.checksum() }).collect();
+                assert_eq!(copy, own);
+            }
+            // No carriage ever stands in a closed gate.
+            for e in [hauler, tubs[0], tubs[1]] {
+                let there = (x(&d, e) - 80).abs() < 3;
+                crossed |= there;
+                assert!(!there || d.world.gate_is_open(gate), "tick {tick}");
+            }
+        }
+        let far = opened_at.expect("it opened");
+        assert!(crossed && (30..77).contains(&far), "opened with the train at {far}");
+        assert!(x(&d, tubs[1]) > 90 && !d.world.gate_is_open(gate));
+        let moves = d.events().iter().filter(|e| matches!(e, Event::GateMoved { entity, .. } if *entity == gate)).count();
+        assert_eq!(moves, 2);
+        // Without the track nobody waits for trains there.
+        d.act(ActionKind::Mine { entity: gate });
+        d.run(1);
+    }
+}
