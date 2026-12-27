@@ -64,6 +64,21 @@ public sealed interface SimEvent {
 	record RobotLost(int item, int quality, int count, int cargo, int cargoQuality, int cargoCount) implements SimEvent {
 	}
 
+	/** {@code state} is a {@code Layout.SIGNAL_*}. */
+	record SignalChanged(int entity, int state) implements SimEvent {
+	}
+
+	/** Trains go by their first carriage; {@code stop} is -1 at a bare piece of track. */
+	record TrainArrived(int train, int stop) implements SimEvent {
+	}
+
+	record TrainDeparted(int train, int stop) implements SimEvent {
+	}
+
+	/** Two trains overlap. */
+	record TrainsMet(int a, int b) implements SimEvent {
+	}
+
 	/**
 	 * Not on the wire: {@link SimHost} sends this after each of the three entity
 	 * events, with the footprint whose tiles need a refresh.
@@ -148,6 +163,22 @@ public sealed interface SimEvent {
 			case Layout.EV_ROBOT_LOST -> {
 				out.accept(new RobotLost(u16(s, o), u8(s, o + 2), s.get(Layout.I32, o + 3), u16(s, o + 7), u8(s, o + 9), s.get(Layout.I32, o + 10)));
 				o += 14;
+			}
+			case Layout.EV_SIGNAL_CHANGED -> {
+				out.accept(new SignalChanged(s.get(Layout.I32, o), u8(s, o + 4)));
+				o += 5;
+			}
+			case Layout.EV_TRAIN_ARRIVED -> {
+				out.accept(new TrainArrived(s.get(Layout.I32, o), s.get(Layout.I32, o + 4)));
+				o += 8;
+			}
+			case Layout.EV_TRAIN_DEPARTED -> {
+				out.accept(new TrainDeparted(s.get(Layout.I32, o), s.get(Layout.I32, o + 4)));
+				o += 8;
+			}
+			case Layout.EV_TRAINS_MET -> {
+				out.accept(new TrainsMet(s.get(Layout.I32, o), s.get(Layout.I32, o + 4)));
+				o += 8;
 			}
 			// The ABI version pins the set of kinds, so this is a bug.
 			default -> throw new IllegalStateException("Unknown event kind " + kind);

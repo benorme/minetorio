@@ -82,7 +82,6 @@ class SectionFrameTest {
 						kept = true;
 					}
 
-					assertEquals(0, s.count(Layout.KIND_CARRIAGES) + s.count(Layout.KIND_SIGNALS));
 				}
 
 				for (int i = 0; i < flat.items; i++) {
@@ -162,6 +161,51 @@ class SectionFrameTest {
 			assertTrue(followed > 100 && loaded > 0, followed + " followed, " + loaded + " carried");
 			assertEquals(1, p.forces.size());
 			assertTrue(p.forces.get(0).players().isEmpty());
+		}
+	}
+
+	@Test
+	void trainsRun() throws Exception {
+		try (NativeWorld w = open("rail.tps")) {
+			Protos p = new Protos(w);
+			w.setView(0, 0, 1, 0, 3, 0);
+			SectionFrame f = new SectionFrame();
+			Map<Integer, SectionFrame.Carriage> before = new HashMap<>();
+			java.util.Set<Integer> states = new java.util.HashSet<>();
+			int moved = 0;
+
+			for (int t = 0; t < 1500; t++) {
+				w.tick();
+				w.copySections(0, f);
+				assertEquals(3, f.total(Layout.KIND_CARRIAGES));
+				assertTrue(f.total(Layout.KIND_SIGNALS) > 0);
+
+				for (SectionFrame.Section s : f.sections) {
+					for (int i = 0; i < s.count(Layout.KIND_CARRIAGES); i++) {
+						SectionFrame.Carriage c = s.carriage(i);
+						SectionFrame.Carriage old = before.put(c.entity(), c);
+						assertEquals(Layout.CLASS_STOCK, p.entity(c.proto()).entityClass());
+						assertEquals("hauler", p.entity(before.getOrDefault(c.train(), c).proto()).name());
+
+						if (old != null && c.speed() != 0) {
+							double d = Math.hypot(c.x() - old.x(), c.z() - old.z());
+							assertEquals(Math.abs(c.speed()), d, 24);
+							moved++;
+						}
+					}
+
+					for (int i = 0; i < s.count(Layout.KIND_SIGNALS); i++) {
+						states.add(s.u8(Layout.KIND_SIGNALS, i, 4));
+					}
+				}
+			}
+
+			assertTrue(moved > 500, moved + " moves");
+			assertTrue(states.contains(Layout.SIGNAL_OPEN) && states.contains(Layout.SIGNAL_CLOSED));
+			ChunkData.Rail first = w.queryChunk(0, 0, 0).rails[0];
+			assertEquals(Layout.RAIL_STRAIGHT, first.kind());
+			assertEquals(512, Math.abs(first.ax() - first.bx()) + Math.abs(first.az() - first.bz()));
+			assertEquals(8, Math.floorMod(first.aDir() - first.bDir(), 16));
 		}
 	}
 

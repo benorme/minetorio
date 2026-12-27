@@ -52,9 +52,7 @@ pub const KIND_ITEMS: usize = 0;
 pub const KIND_ARMS: usize = 1;
 pub const KIND_ANIMS: usize = 2;
 pub const KIND_ROBOTS: usize = 3;
-/// Reserved: always empty until rail is wired in.
 pub const KIND_CARRIAGES: usize = 4;
-/// Reserved: always empty until rail is wired in.
 pub const KIND_SIGNALS: usize = 5;
 /// Bit `1 << kind`: some record of that kind moves, swings or works, so the next
 /// tick will change it.
@@ -92,12 +90,22 @@ pub const ROBOT_TO_DOCK: u8 = 7;
 pub const ROBOT_HOVERING: u8 = 8;
 pub const ROBOT_STUCK: u8 = 9;
 pub const ROBOT_WORKING: u8 = 10;
-// Reserved. entity u32, train u32, x i32, z i32, orientation u16 (65536/turn,
-// 0 = north, clockwise), speed i16 (along it, 1/256 tile per tick), proto u16,
-// layer u8 (0 ground, 1 elevated), quality u8
+// entity u32, train u32 (its first carriage), x i32, z i32 (its middle),
+// orientation u16 (where its own front points, 65536/turn, 0 = north,
+// clockwise), speed i16 (towards its front, 1/256 tile per tick), proto u16,
+// height u8 (0 on the ground, 255 on elevated track, between on a ramp),
+// quality u8
 pub const CARRIAGE: usize = 24;
-// Reserved. entity u32, state u8, pad u8[3]
+// entity u32, state u8 (SIGNAL_*), pad u8[3]
 pub const SIGNAL: usize = 8;
+pub const SIGNAL_CLOSED: u8 = 0;
+/// Held shut by its wires.
+pub const SIGNAL_SHUT: u8 = 1;
+/// Claimed by a train on its way.
+pub const SIGNAL_RESERVED: u8 = 2;
+/// Some of the ways out are open.
+pub const SIGNAL_PARTIAL: u8 = 3;
+pub const SIGNAL_OPEN: u8 = 4;
 pub const NO_ITEM: u16 = u16::MAX;
 pub const MAX_VIEWS: usize = 4;
 /// Larger radii, in chunks, are cut to this.
@@ -137,10 +145,19 @@ pub const WIRE: usize = 28;
 pub const WIRE_COPPER: u8 = 0;
 pub const WIRE_RED: u8 = 1;
 pub const WIRE_GREEN: u8 = 2;
-// Reserved, the count is always 0. entity u32, ax i32, az i32, bx i32, bz i32
-// (the piece's two ends, 1/256 tile), a_dir u8, b_dir u8 (0..15, pointing out),
-// layer u8 (as for CARRIAGE), kind u8
+// Every piece of track that touches the chunk, so a long one is in several.
+// entity u32, ax i32, az i32, bx i32, bz i32 (its two ends, 1/256 tile), a_dir
+// u8, b_dir u8 (0..15, pointing out of the piece), layers u8 (bit 0: end a is
+// elevated, bit 1: end b), kind u8 (RAIL_*)
 pub const RAIL: usize = 24;
+pub const RAIL_STRAIGHT: u8 = 0;
+/// A straight at a slope of one in two.
+pub const RAIL_SLANT: u8 = 1;
+/// From an axis to that slope, and from that slope to a diagonal.
+pub const RAIL_CURVE_A: u8 = 2;
+pub const RAIL_CURVE_B: u8 = 3;
+pub const RAIL_RAMP: u8 = 4;
+pub const RAIL_OTHER: u8 = 5;
 
 // ---- tp_query_entity ----
 // Three parts: head, inventories, facts. A generic screen can show any class

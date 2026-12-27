@@ -131,6 +131,7 @@ dependencies = [
  "tp-circuit",
  "tp-import",
  "tp-logi",
+ "tp-rail",
  "tp-sim",
 ]
 

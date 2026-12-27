@@ -193,8 +193,6 @@ fn sections(f: &[u8]) -> Vec<Sec> {
     }
     let tick = u64_at(f, 0) as u32;
     assert_eq!(all.iter().filter(|s| s.versions.contains(&tick)).count(), u32_at(f, 36) as usize);
-    // Reserved kinds stay empty.
-    assert!(all.iter().all(|s| s.records[KIND_CARRIAGES].is_empty() && s.records[KIND_SIGNALS].is_empty()));
     all
 }
 
@@ -1443,7 +1441,9 @@ impl Watched {
                 let only = |a: &[Vec<u8>], b: &[Vec<u8>]| a.iter().filter(|x| !b.contains(x)).map(|x| (u32_at(x, 0) as i32, u32_at(x, 4) as i32, x[14] as i8, x[15] as i8)).collect::<Vec<_>>();
                 panic!("items of {:?} in tick {now}: only in the section {:?}, only in the world {:?}", g.chunk, only(&items, &want), only(&want, &items));
             }
-            assert!(g.records[1] == w[1] && g.records[2] == w[2], "machines of {:?} in tick {now}", g.chunk);
+            for k in [KIND_ARMS, KIND_ANIMS, KIND_SIGNALS] {
+                assert!(g.records[k] == w[k], "kind {k} of {:?} in tick {now}", g.chunk);
+            }
             let moves = g.records[0].chunks(BELT_ITEM).any(|r| r[14] != 0 || r[15] != 0);
             assert_eq!(g.flags & 1 << KIND_ITEMS != 0, moves);
             assert_eq!(g.flags & SECTION_HAS_ITEMS != 0, self.aim.shows_items(g.chunk));
@@ -1679,6 +1679,127 @@ fn java_robot_fixture_is_current() {
     w.view(0, 0, 2);
     (0..60).for_each(|_| w.tick());
     assert!(sections(&w.raw_frame().unwrap()).iter().any(|s| !s.records[KIND_ROBOTS].is_empty()));
+}
+
+/// A closed loop with a stop on either long side, signals, and an engine with
+/// two cars that goes round between them. Tracks come first, then the rest.
+fn rail_yard() -> World {
+    use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
+    use tp_sim::rail_testing::{rail_protos, Pen};
+    let mut d = tp_sim::testing::Driver::new(rail_protos());
+    let mut pen = Pen::new(0, 0, Dir::E);
+    for _ in 0..2 {
+        pen.ahead(20).stop().signal(false).ahead(20).signal(false).quarter(1).quarter(1);
+    }
+    assert_eq!((pen.at, pen.heading), (Pos::new(0, 0), Dir::E));
+    let mut laid: Vec<(String, Pos, Dir)> = pen.laid.iter().map(|l| (l.name.clone(), l.pos, l.dir)).collect();
+    laid.sort_by_key(|l| !l.0.contains("tieway"));
+    for (name, x) in [("hauler", 24), ("tub", 17), ("tub", 10)] {
+        laid.push((name.into(), Pos::new(x * FX, 0), Dir::E));
+    }
+    for (name, pos, dir) in &laid {
+        let proto = d.world.protos().entity(name).unwrap();
+        d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: *pos, dir: *dir, quality: QualityId(0), force: ForceId(0) });
+    }
+    d.run(1);
+    let id = |name: &str, n: usize| EntityId(laid.iter().enumerate().filter(|l| l.1 .0 == name).nth(n).unwrap().0 as u32);
+    let hauler = id("hauler", 0);
+    for (n, name) in ["east", "west"].into_iter().enumerate() {
+        d.act(ActionKind::SetStop { entity: id("halt", n), name: name.into(), limit: u32::MAX, priority: 50, enabled: true });
+    }
+    d.put(hauler, role::FUEL, "peat-brick", 100);
+    let rest = || vec![WaitFor::and(WaitCond::Inactivity { ticks: 60 })];
+    let records = vec![TrainRecord::stop("east", rest()), TrainRecord::stop("west", rest())];
+    d.act(ActionKind::SetSchedule { entity: hauler, schedule: TrainSchedule { records, interrupts: vec![] }, current: 0 });
+    d.act(ActionKind::SetTrainManual { entity: hauler, manual: false });
+    d.run(1);
+    let ev = d.events();
+    assert!(!ev.iter().any(|e| matches!(e, Event::ActionRejected { .. })), "{ev:?}");
+    d.world
+}
+
+#[test]
+fn trains_and_signals_in_the_sections() {
+    let mut v = Watched::new(rail_yard(), aim(1, 0, 3, 0));
+    let (mut moved, mut states, mut chunks) = (0, std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    let mut last: std::collections::BTreeMap<u32, (i32, i32)> = Default::default();
+    for _ in 0..3000 {
+        v.step(); // which also checks signals and versions
+        let mut now = std::collections::BTreeMap::new();
+        for s in &v.last {
+            for r in s.records[KIND_CARRIAGES].chunks(CARRIAGE) {
+                let (id, x, z, speed) = (u32_at(r, 0), u32_at(r, 8) as i32, u32_at(r, 12) as i32, u16_at(r, 18) as i16);
+                let c = v.real.world.carriage(EntityId(id)).unwrap();
+                assert_eq!((c.pos, c.orientation), (Pos::new(x, z), u16_at(r, 16)));
+                assert_eq!(c.pos.chunk(), s.chunk);
+                let train = v.real.world.train_view(EntityId(id)).unwrap();
+                assert_eq!(u32_at(r, 4), train.cars[0].0);
+                assert!(speed == 0 || s.flags & 1 << KIND_CARRIAGES != 0);
+                assert!(["hauler", "tub"].contains(&v.real.world.protos().entities.name(u16_at(r, 20) as usize)));
+                if let Some(old) = last.get(&id) {
+                    // Along the track it goes as far as its speed says, or a
+                    // little less as the crow flies in a curve.
+                    let d = (((x - old.0) as f64).powi(2) + ((z - old.1) as f64).powi(2)).sqrt();
+                    assert!((d - (speed as f64).abs()).abs() < 24.0, "{d} at {speed}");
+                    moved += (d > 0.0) as u32;
+                }
+                chunks.insert(s.chunk);
+                now.insert(id, (x, z));
+            }
+            s.records[KIND_SIGNALS].chunks(SIGNAL).for_each(|r| { states.insert(r[4]); });
+        }
+        assert_eq!(now.len(), 3);
+        last = now;
+    }
+    assert!(moved > 3000 && chunks.len() > 3, "{moved} {chunks:?}");
+    assert!(states.contains(&SIGNAL_CLOSED) && states.contains(&SIGNAL_OPEN), "{states:?}");
+
+    // Every joint of the closed loop joins two ends that face each other.
+    let mut ends = std::collections::BTreeMap::<(i32, i32), Vec<u8>>::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for (cx, cz) in (-3..5).flat_map(|z| (-3..5).map(move |x| (x, z))) {
+        let mut w = Writer::default();
+        v.real.chunk(0, cx, cz, &mut w);
+        let mut o = CHUNK_TILES_BYTES;
+        for size in [ENTITY, ORE, WIRE] {
+            o += 4 + u32_at(&w.buf, o) as usize * size;
+        }
+        assert_eq!(w.buf.len(), o + 4 + u32_at(&w.buf, o) as usize * RAIL);
+        for r in w.buf[o + 4..].chunks(RAIL).filter(|r| seen.insert(u32_at(r, 0))) {
+            assert!(r[22] == 0 && r[23] <= RAIL_CURVE_B);
+            for k in 0..2 {
+                ends.entry((u32_at(r, 4 + k * 8) as i32, u32_at(r, 8 + k * 8) as i32)).or_default().push(r[20 + k]);
+            }
+        }
+    }
+    assert_eq!(seen.len(), 96);
+    assert!(ends.values().all(|d| d.len() == 2 && (d[0] + 8) % 16 == d[1]), "{ends:?}");
+}
+
+/// The snapshot the train of `SectionFrameTest.java` runs in.
+#[test]
+fn java_rail_fixture_is_current() {
+    let w = fixture("rail.tps", || {
+        let file = Temp::new("rail");
+        std::fs::write(&file.0, rail_yard().save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    w.tick();
+    w.view(0, 0, 3);
+    w.tick();
+    assert_eq!(sections(&w.raw_frame().unwrap()).iter().map(|s| s.records[KIND_CARRIAGES].len()).sum::<usize>(), 3 * CARRIAGE);
+}
+
+#[test]
+fn rail_names_match_the_sim() {
+    use tp_sim::rail_geom::track;
+    assert_eq!(
+        [RAIL_STRAIGHT, RAIL_SLANT, RAIL_CURVE_A, RAIL_CURVE_B, RAIL_RAMP, RAIL_OTHER],
+        [track::STRAIGHT, track::HALF_DIAGONAL, track::CURVE_A, track::CURVE_B, track::RAMP, track::OTHER]
+    );
+    use tp_rail::SignalState as S;
+    let states = [S::Closed, S::ClosedByCircuit, S::Reserved, S::Partial, S::Open].map(|s| s as u8);
+    assert_eq!([SIGNAL_CLOSED, SIGNAL_SHUT, SIGNAL_RESERVED, SIGNAL_PARTIAL, SIGNAL_OPEN], states);
 }
 
 #[test]

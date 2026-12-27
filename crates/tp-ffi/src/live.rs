@@ -20,6 +20,7 @@ use tp_base::*;
 use tp_belt::SegId;
 use tp_logi::RobotView;
 use tp_sim::proto::EntityData;
+use tp_sim::rail_view::{CarriageView, TrainScan};
 use tp_sim::surface::TileRect;
 use tp_sim::view::Run;
 use tp_sim::*;
@@ -36,6 +37,7 @@ struct Chunk {
     laid: bool,
     arms: Vec<EntityId>,
     machines: Vec<EntityId>,
+    signals: Vec<EntityId>,
     /// Lines with their segment and where on it they start, by strip and then
     /// from the segment's end to its start.
     runs: Vec<(Run, u32, i32)>,
@@ -80,6 +82,8 @@ pub struct Live {
     /// list being built.
     robots: Vec<(u32, Pos)>,
     seen: Vec<RobotView>,
+    trains: TrainScan,
+    cars: Vec<CarriageView>,
     buf: Vec<u8>,
 }
 
@@ -125,6 +129,33 @@ fn machine(w: &World, id: EntityId, out: &mut Vec<u8>) -> bool {
     a.working
 }
 
+fn view_rect(p: &ViewParams) -> TileRect {
+    let (n, side) = (p.near as i32, p.side() as i32 * CHUNK);
+    TileRect { x0: (p.cx - n) * CHUNK, y0: (p.cz - n) * CHUNK, w: side, h: side }
+}
+
+fn signal(w: &World, id: EntityId, out: &mut Vec<u8>) {
+    // One without track shows as closed.
+    let state = w.signal_state(id).map_or(SIGNAL_CLOSED, |s| s as u8);
+    out.extend_from_slice(&id.0.to_le_bytes());
+    out.extend_from_slice(&[state, 0, 0, 0]);
+}
+
+fn put_carriage(out: &mut Vec<u8>, w: &World, c: &CarriageView) {
+    let info = w.entities().info(c.entity).expect("a carriage is an entity");
+    let train = w.train_view(c.entity).and_then(|t| t.cars.first().copied()).unwrap_or(c.entity);
+    let mut b = [0; CARRIAGE];
+    for (k, x) in [c.entity.0 as i32, train.0 as i32, c.pos.x, c.pos.y].into_iter().enumerate() {
+        b[k * 4..k * 4 + 4].copy_from_slice(&x.to_le_bytes());
+    }
+    let speed = (c.speed / (1 << 16)).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+    for (k, x) in [c.orientation, speed as u16, info.proto.0].into_iter().enumerate() {
+        b[16 + k * 2..18 + k * 2].copy_from_slice(&x.to_le_bytes());
+    }
+    (b[22], b[23]) = (c.height.min(255) as u8, info.quality.0);
+    out.extend_from_slice(&b);
+}
+
 fn put_robot(out: &mut Vec<u8>, w: &World, r: &RobotView, v: (i32, i32)) {
     let own = World::robot_item(r);
     let kind = w.protos().items.get(own.item.idx()).and_then(|i| w.protos().entities.get(i.places.idx()));
@@ -149,6 +180,7 @@ impl Chunk {
         self.known = true;
         self.arms.clear();
         self.machines.clear();
+        self.signals.clear();
         w.visit_entities(s, rect(c), |id, class| {
             let (x, y) = w.corner_of(id);
             if (x.div_euclid(CHUNK), y.div_euclid(CHUNK)) != c {
@@ -156,6 +188,8 @@ impl Chunk {
             }
             if class == Class::Inserter {
                 self.arms.push(id);
+            } else if class == Class::RailSignal {
+                self.signals.push(id);
             } else if w.anim(id).is_some() {
                 self.machines.push(id);
             }
@@ -281,19 +315,18 @@ impl Live {
             self.buf.clear();
             let moving = sec.cache.machines.iter().fold(false, |m, &id| machine(w, id, &mut self.buf) | m);
             sec.put(KIND_ANIMS, &mut self.buf, moving, now);
+            self.buf.clear();
+            sec.cache.signals.iter().for_each(|&id| signal(w, id, &mut self.buf));
+            sec.put(KIND_SIGNALS, &mut self.buf, false, now);
         }
         self.robots(w, p, now);
-        // --- rail --- KIND_CARRIAGES and KIND_SIGNALS go here, the same way.
+        self.carriages(w, p, now);
         self.grid.write(back, out, w.now())
     }
 
     fn robots(&mut self, w: &World, p: &ViewParams, now: u32) {
-        let n = p.near as i32;
-        let all = TileRect {
-            x0: (p.cx - n) * CHUNK, y0: (p.cz - n) * CHUNK, w: p.side() as i32 * CHUNK, h: p.side() as i32 * CHUNK,
-        };
         self.seen.clear();
-        w.visit_robots(SurfaceId(p.surface), all, |r| self.seen.push(r));
+        w.visit_robots(SurfaceId(p.surface), view_rect(p), |r| self.seen.push(r));
         // By chunk, and within one by number, so that the order says nothing.
         let place = |r: &RobotView| p.index(r.pos.chunk());
         self.seen.retain(|r| place(r).is_some());
@@ -318,6 +351,26 @@ impl Live {
         self.robots.clear();
         self.robots.extend(self.seen.iter().map(|r| (r.robot.0, r.pos)));
         self.robots.sort_unstable_by_key(|r| r.0);
+    }
+
+    fn carriages(&mut self, w: &World, p: &ViewParams, now: u32) {
+        let Live { grid, trains, cars, buf, .. } = self;
+        cars.clear();
+        w.visit_carriages(SurfaceId(p.surface), view_rect(p), trains, |c| cars.push(c));
+        let place = |c: &CarriageView| p.index(c.pos.chunk());
+        cars.sort_unstable_by_key(|c| (place(c), c.entity));
+        let mut rest = &cars[..];
+        for (i, sec) in grid.sections.iter_mut().enumerate() {
+            let here = rest.iter().take_while(|c| place(c) == Some(i)).count();
+            if here == 0 && sec.records[KIND_CARRIAGES].is_empty() {
+                continue;
+            }
+            buf.clear();
+            rest[..here].iter().for_each(|c| put_carriage(buf, w, c));
+            let moving = rest[..here].iter().any(|c| c.speed != 0);
+            rest = &rest[here..];
+            sec.put(KIND_CARRIAGES, buf, moving, now);
+        }
     }
 
     /// Links from segments to strips, after strips came or went.
@@ -413,6 +466,9 @@ pub fn flat(w: &World, p: &ViewParams) -> Vec<[Vec<u8>; KINDS]> {
                 return;
             }
             arm(w, id, &mut r[KIND_ARMS]);
+            if w.entities().locate(id).is_some_and(|l| l.0 == Class::RailSignal) {
+                signal(w, id, &mut r[KIND_SIGNALS]);
+            }
             machine(w, id, &mut r[KIND_ANIMS]);
             let size = w.protos().entities[w.entities().info(id).unwrap().proto.idx()].size(w.entities().info(id).unwrap().dir);
             let own = TileRect::footprint(w.entities().info(id).unwrap().pos, size);

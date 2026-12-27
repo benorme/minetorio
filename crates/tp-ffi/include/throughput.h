@@ -86,6 +86,11 @@ extern "C" {
 #define TP_ROBOT_WORKING 10
 #define TP_CARRIAGE 24
 #define TP_SIGNAL 8
+#define TP_SIGNAL_CLOSED 0
+#define TP_SIGNAL_SHUT 1
+#define TP_SIGNAL_RESERVED 2
+#define TP_SIGNAL_PARTIAL 3
+#define TP_SIGNAL_OPEN 4
 #define TP_NO_ITEM 65535
 #define TP_MAX_VIEWS 4
 #define TP_MAX_NEAR 16
@@ -107,6 +112,12 @@ extern "C" {
 #define TP_WIRE_RED 1
 #define TP_WIRE_GREEN 2
 #define TP_RAIL 24
+#define TP_RAIL_STRAIGHT 0
+#define TP_RAIL_SLANT 1
+#define TP_RAIL_CURVE_A 2
+#define TP_RAIL_CURVE_B 3
+#define TP_RAIL_RAMP 4
+#define TP_RAIL_OTHER 5
 #define TP_DETAIL_HEAD 60
 #define TP_INVENTORY 6
 #define TP_SLOT 10

@@ -213,8 +213,22 @@ impl Core for Real {
             w.u32(*left);
         }
         self.wires(SurfaceId(surface), (cx, cz), w);
-        // --- rail --- RAIL records of the track pieces go here.
+        let at = w.buf.len();
         w.u32(0);
+        let mut n = 0u32;
+        for &id in &c.overlay {
+            let Some((ends, _)) = self.world.track_ends(id) else { continue };
+            let info = self.world.entities().info(id).expect("track in the overlay");
+            let EntityData::Track { kind, .. } = self.world.protos().entities[info.proto.idx()].data else { continue };
+            w.u32(id.0);
+            ends.iter().for_each(|e| {
+                w.i32(e.pos.x);
+                w.i32(e.pos.y);
+            });
+            [ends[0].dir.0, ends[1].dir.0, ends[0].layer & 1 | (ends[1].layer & 1) << 1, kind].iter().for_each(|v| w.u8(*v));
+            n += 1;
+        }
+        w.buf[at..at + 4].copy_from_slice(&n.to_le_bytes());
     }
 
     fn entity(&self, id: u32) -> Option<Vec<u8>> {

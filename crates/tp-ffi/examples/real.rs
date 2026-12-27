@@ -42,8 +42,23 @@ unsafe fn frame(w: *mut c_void) -> (Vec<u32>, usize) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let ticks: usize = args.get(2).map_or(400, |n| n.parse().unwrap());
-    let (s, c) = densest(&World::load(&std::fs::read(&args[1]).unwrap()).unwrap());
+    let mut plain = World::load(&std::fs::read(&args[1]).unwrap()).unwrap();
+    let (s, c) = densest(&plain);
     println!("around chunk {c:?} of surface {}", s.0);
+    // What a frame cost when it was read whole every tick.
+    for n in [3, 8, 16] {
+        let r = TileRect { x0: (c.0 - n) * CHUNK, y0: (c.1 - n) * CHUNK, w: (2 * n + 1) * CHUNK, h: (2 * n + 1) * CHUNK };
+        let mut t = [vec![], vec![], vec![]];
+        for _ in 0..30 {
+            plain.tick();
+            t[0].push(us(|| plain.visit_belt_items(s, r, |i| { std::hint::black_box(i); })));
+            t[1].push(us(|| plain.visit_arms(s, r, |i| { std::hint::black_box(i); })));
+            t[2].push(us(|| plain.visit_anims(s, r, |i| { std::hint::black_box(i); })));
+        }
+        let [items, arms, machines] = t.map(|mut t| at(&mut t, 0.5));
+        println!("read whole, radius {n:2}: items {items:.0} us, arms {arms:.0} us, machines {machines:.0} us");
+    }
+    drop(plain);
     unsafe {
         let mut w = std::ptr::null_mut();
         assert_eq!(tp_world_load(args[1].as_ptr(), args[1].len() as u32, &mut w), 0);
@@ -75,8 +90,8 @@ fn main() {
             let (mut whole, mut rest, changed) = run(ticks, Box::new(|_| {}));
             let (n, len) = frame(w);
             println!(
-                "radius {near:2}, items {items:2}: {:6} items {:5} arms {:4} machines {:4} robots | frame {:6.0} us (95%: {:.0}), tp_tick {:.0} us | {changed} of {} sections changed, buffer {} KB",
-                n[0], n[1], n[2], n[3], at(&mut rest, 0.5), at(&mut rest, 0.95), at(&mut whole, 0.5), n[6], len / 1024
+                "radius {near:2}, items {items:2}: {:6} items {:5} arms {:4} machines {:4} robots {:3} carriages {:4} signals | frame {:6.0} us (95%: {:.0}), tp_tick {:.0} us | {changed} of {} sections changed, buffer {} KB",
+                n[0], n[1], n[2], n[3], n[4], n[5], at(&mut rest, 0.5), at(&mut rest, 0.95), at(&mut whole, 0.5), n[6], len / 1024
             );
         }
         for (near, items) in [(3, 3), (8, 3), (8, 8), (16, 3)] {

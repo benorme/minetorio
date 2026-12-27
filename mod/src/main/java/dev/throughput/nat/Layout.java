@@ -55,6 +55,11 @@ public final class Layout {
 	public static final int ROBOT_WORKING = 10;
 	public static final int CARRIAGE = 24;
 	public static final int SIGNAL = 8;
+	public static final int SIGNAL_CLOSED = 0;
+	public static final int SIGNAL_SHUT = 1;
+	public static final int SIGNAL_RESERVED = 2;
+	public static final int SIGNAL_PARTIAL = 3;
+	public static final int SIGNAL_OPEN = 4;
 	public static final int NO_ITEM = 0xFFFF;
 	public static final int MAX_NEAR = 16;
 
@@ -75,6 +80,12 @@ public final class Layout {
 	public static final int WIRE_RED = 1;
 	public static final int WIRE_GREEN = 2;
 	public static final int RAIL = 24;
+	public static final int RAIL_STRAIGHT = 0;
+	public static final int RAIL_SLANT = 1;
+	public static final int RAIL_CURVE_A = 2;
+	public static final int RAIL_CURVE_B = 3;
+	public static final int RAIL_RAMP = 4;
+	public static final int RAIL_OTHER = 5;
 
 	public static final int DETAIL_HEAD = 60;
 	public static final int INVENTORY = 6;
@@ -100,6 +111,10 @@ public final class Layout {
 	public static final int CLASS_GENERATOR = 14;
 	public static final int CLASS_REACTOR = 15;
 	public static final int CLASS_ROBOPORT = 16;
+	public static final int CLASS_TRACK = 17;
+	public static final int CLASS_RAIL_SIGNAL = 18;
+	public static final int CLASS_TRAIN_STOP = 19;
+	public static final int CLASS_STOCK = 20;
 
 	public static final int STATUS_NONE = 0;
 	public static final int STATUS_WORKING = 1;
@@ -197,6 +212,10 @@ public final class Layout {
 	public static final byte EV_GHOST_REMOVED = 61;
 	public static final byte EV_DECONSTRUCT_MARKED = 62;
 	public static final byte EV_ROBOT_LOST = 63;
+	public static final byte EV_SIGNAL_CHANGED = 70;
+	public static final byte EV_TRAIN_ARRIVED = 71;
+	public static final byte EV_TRAIN_DEPARTED = 72;
+	public static final byte EV_TRAINS_MET = 73;
 
 	public static final int REJECT_NO_ENTITY = 1;
 	public static final int REJECT_NO_SURFACE = 2;
@@ -239,6 +258,12 @@ public final class Layout {
 	public static final byte AC_PLACE_GHOST = 63;
 	public static final byte AC_CANCEL_GHOST = 64;
 	public static final byte AC_MARK_DECONSTRUCT = 65;
+	public static final byte AC_SET_STOP = 70;
+	public static final byte AC_SET_SCHEDULE = 71;
+	public static final byte AC_SET_TRAIN_MANUAL = 72;
+	public static final byte AC_SEND_TRAIN = 73;
+	public static final byte AC_PART_TRAIN = 74;
+	public static final byte AC_JOIN_TRAIN = 75;
 
 	public static final int ROLE_MAIN = 0;
 	public static final int ROLE_INPUT = 1;

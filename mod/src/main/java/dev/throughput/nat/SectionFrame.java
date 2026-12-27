@@ -67,11 +67,25 @@ public final class SectionFrame {
 			return this.records[kind].get(ValueLayout.JAVA_BYTE, (long) i * SIZE[kind] + offset) & 0xFF;
 		}
 
+		public Carriage carriage(int i) {
+			int k = Layout.KIND_CARRIAGES;
+			return new Carriage(i32(k, i, 0), i32(k, i, 4), i32(k, i, 8), i32(k, i, 12), u16(k, i, 16), i16(k, i, 18), u16(k, i, 20),
+					u8(k, i, 22), u8(k, i, 23));
+		}
+
 		public Robot robot(int i) {
 			int k = Layout.KIND_ROBOTS;
 			return new Robot(i32(k, i, 0), i32(k, i, 4), i32(k, i, 8), i32(k, i, 12), i32(k, i, 16), i16(k, i, 20), i16(k, i, 22),
 					u16(k, i, 24), u16(k, i, 26), u8(k, i, 28), u8(k, i, 29), u8(k, i, 30), u8(k, i, 31));
 		}
+	}
+
+	/**
+	 * A carriage, by its middle in 1/256 tile. {@code train} is its first carriage,
+	 * {@code orientation} where its own front points (65536 a turn, 0 north),
+	 * {@code speed} towards that front, {@code height} 0 to 255 for elevated.
+	 */
+	public record Carriage(int entity, int train, int x, int z, int orientation, int speed, int proto, int height, int quality) {
 	}
 
 	/**

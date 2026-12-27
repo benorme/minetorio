@@ -115,7 +115,11 @@ class GoldenWireTest {
 				new SimEvent.GhostPlaced(SURFACE, new ChunkData.Entity(0x25262728, 0x090A, X, Z, 12, 2, 0)),
 				new SimEvent.GhostRemoved(0x25262728, 0x05060708),
 				new SimEvent.DeconstructMarked(ENTITY, true),
-				new SimEvent.RobotLost(0x292A, 3, 1, 0x2B2C, 3, 0x2D2E));
+				new SimEvent.RobotLost(0x292A, 3, 1, 0x2B2C, 3, 0x2D2E),
+				new SimEvent.SignalChanged(ENTITY, Layout.SIGNAL_PARTIAL),
+				new SimEvent.TrainArrived(ENTITY, 0x05060708),
+				new SimEvent.TrainDeparted(ENTITY, -1),
+				new SimEvent.TrainsMet(ENTITY, 0x05060708));
 		List<SimEvent> got = new ArrayList<>();
 		StringBuilder all = new StringBuilder();
 
