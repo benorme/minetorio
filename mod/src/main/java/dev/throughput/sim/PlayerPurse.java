@@ -1,0 +1,93 @@
+package dev.throughput.sim;
+
+import dev.throughput.Throughput;
+import dev.throughput.nat.Protos;
+import dev.throughput.world.SimMenu;
+import java.util.function.Supplier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+
+/** Moves sim items in and out of Minecraft inventories. Server thread. */
+final class PlayerPurse implements Ledger.Purse {
+	private final PlayerIds players;
+	private final Supplier<Protos> protos;
+
+	PlayerPurse(PlayerIds players, Supplier<Protos> protos) {
+		this.players = players;
+		this.protos = protos;
+	}
+
+	/** What a Minecraft stack is to the core, or null if it is nothing to it. */
+	Ledger.Stack read(ItemStack stack) {
+		String name = stack.isEmpty() ? null : stack.get(Throughput.SIM_ITEM);
+		int item = name == null ? -1 : this.protos.get().itemId(name);
+		int quality = this.protos.get().qualityId(stack.get(Throughput.SIM_QUALITY));
+		return item < 0 || quality < 0 ? null : new Ledger.Stack(item, quality, stack.getCount());
+	}
+
+	private int take(ItemStack from, int item, int quality, int max) {
+		Ledger.Stack s = read(from);
+
+		if (max <= 0 || s == null || s.item() != item || s.quality() != quality) {
+			return 0;
+		}
+
+		int n = Math.min(max, s.count());
+		from.shrink(n);
+		return n;
+	}
+
+	/** Removes up to {@code max} items and says how many there were. */
+	int take(ServerPlayer player, int item, int quality, int max, boolean fromCursor) {
+		if (fromCursor) {
+			return player.containerMenu instanceof SimMenu ? take(player.containerMenu.getCarried(), item, quality, max) : 0;
+		}
+
+		Inventory inventory = player.getInventory();
+		// What is in hand goes first: it is what the player means.
+		int n = take(inventory.getSelectedItem(), item, quality, max);
+
+		for (int i = 0; i < inventory.getContainerSize() && n < max; i++) {
+			n += take(inventory.getItem(i), item, quality, max - n);
+		}
+
+		inventory.setChanged();
+		return n;
+	}
+
+	@Override
+	public boolean give(int id, Ledger.Stack stack, boolean toCursor) {
+		ServerPlayer player = this.players.player(id);
+		Protos p = this.protos.get();
+		Protos.ItemProto item = p.item(stack.item());
+
+		if (player == null) {
+			return false;
+		}
+
+		if (item == null) {
+			Throughput.LOG.error("The core gave away an item it does not know: {}", stack);
+			return true;
+		}
+
+		int left = stack.count();
+		ItemStack one = Throughput.stack(p, stack.item(), stack.quality(), 1);
+
+		if (toCursor && player.containerMenu instanceof SimMenu menu) {
+			ItemStack carried = menu.getCarried();
+
+			if (carried.isEmpty() || ItemStack.isSameItemSameComponents(carried, one)) {
+				int n = Math.min(left, one.getMaxStackSize() - carried.getCount());
+
+				if (n > 0) {
+					menu.setCarried(one.copyWithCount(carried.getCount() + n));
+					left -= n;
+				}
+			}
+		}
+
+		Throughput.give(player, one, left);
+		return true;
+	}
+}

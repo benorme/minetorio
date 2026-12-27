@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.throughput.client.SimFrame;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Surfaces;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -35,6 +36,8 @@ public final class DynamicRenderer {
 
 	private static final float FX = 1f / 256;
 	private static final float ITEM_HALF = 0.19f;
+	/** Belt decks of all our models, and a hair, so items do not share their plane. */
+	private static final double DECK = Surfaces.PART_Y + 4 / 16.0 + 0.01;
 
 	/** An entity near the camera that has moving parts, and its pose. */
 	private static final class Live {
@@ -50,19 +53,26 @@ public final class DynamicRenderer {
 		/** Turns clockwise from the model's north. */
 		float turn;
 		float ext;
+		/** The extension at the last tick, and its step per tick. */
+		float extValue;
+		float extDelta;
 		int item = -1;
+		float aim;
+		float travel;
 		boolean visible;
 		boolean spins;
 
 		Live(ChunkData.Entity entity, BakedTpModel model, @Nullable Live before) {
 			this.entity = entity;
 			this.model = model;
-			this.ext = model.model.restExt();
+			this.ext = this.extValue = model.model.restExt();
 
 			if (before != null) {
 				this.tick = before.tick;
 				this.value = before.value;
 				this.delta = before.delta;
+				this.extValue = before.extValue;
+				this.extDelta = before.extDelta;
 				this.work = before.work;
 			}
 
@@ -71,6 +81,17 @@ public final class DynamicRenderer {
 			double x = entity.x() * (double) FX;
 			double z = entity.z() * (double) FX;
 			this.bounds = new AABB(x - r, Surfaces.PART_Y, z - r, x + r, Surfaces.PART_Y + 5, z + r);
+		}
+
+		/** Like {@link #feed}, for the arm's length. Call it first: that one moves the tick on. */
+		void reach(long now, float next, float ahead) {
+			if (now != this.tick) {
+				long ticks = now - this.tick;
+				this.extDelta = this.tick >= 0 && ticks > 0 && ticks < 8 ? (next - this.extValue) / ticks : 0;
+				this.extValue = next;
+			}
+
+			this.ext = this.extValue + this.extDelta * ahead;
 		}
 
 		/** Follows a wrapping counter and remembers its last step per tick. */
@@ -107,6 +128,8 @@ public final class DynamicRenderer {
 	private int light;
 	private double lastTime;
 
+	/** Longest spent since last asked: finding entities, reading the frame, drawing. For measurements. */
+	private final long[] worst = new long[3];
 	private long frameNanos;
 	private int frameVertices;
 	private double avgNanos;
@@ -118,6 +141,13 @@ public final class DynamicRenderer {
 	/** Vertices written last frame. */
 	public int vertices() {
 		return this.vertices;
+	}
+
+	/** Milliseconds, and starts over. */
+	public double[] takeWorst() {
+		double[] out = {this.worst[0] / 1e6, this.worst[1] / 1e6, this.worst[2] / 1e6};
+		java.util.Arrays.fill(this.worst, 0);
+		return out;
 	}
 
 	/** Render-thread time per frame, smoothed. */
@@ -146,16 +176,24 @@ public final class DynamicRenderer {
 		int cz = (int) Math.floor(cam.z) >> 5;
 		view.sim().setView(view.surface(), cx, cz, RenderConfig.NEAR_CHUNKS, RenderConfig.NEAR_CHUNKS);
 		index(view, cx, cz);
+		long indexed = System.nanoTime();
 		SimFrame frame = view.sim().frame();
+		this.worst[0] = Math.max(this.worst[0], indexed - start);
+		this.worst[1] = Math.max(this.worst[1], System.nanoTime() - indexed);
 		// Never run ahead by more than two ticks: a stalled sim should look stalled.
 		float ahead = (float) Math.clamp(view.sim().simTime() - frame.tick(), 0, 2);
 		boolean holding = pose(frame, ahead);
 		boolean moving = false;
 
 		for (Live l : this.live) {
-			l.visible = frustum.isVisible(l.bounds);
+			l.visible = frustum.isVisible(l.bounds) && level.hasChunk(l.entity.x() >> 12, l.entity.z() >> 12);
 			l.spins = l.bounds.distanceToSqr(cam) < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE;
 			moving |= l.visible;
+
+			if (l.visible) {
+				l.aim = frame.aim(l.entity.id()) - l.entity.dir() / 16f;
+				l.travel = frame.travel(l.entity.id());
+			}
 		}
 
 		this.lightX = Integer.MIN_VALUE;
@@ -183,7 +221,9 @@ public final class DynamicRenderer {
 	private void timed(Runnable r) {
 		long start = System.nanoTime();
 		r.run();
-		this.frameNanos += System.nanoTime() - start;
+		long spent = System.nanoTime() - start;
+		this.frameNanos += spent;
+		this.worst[2] = Math.max(this.worst[2], spent);
 	}
 
 	/** Finds the entities with moving parts again, when any of them may have changed. */
@@ -235,8 +275,10 @@ public final class DynamicRenderer {
 			Live l = this.byId.get(f.armEntity(i));
 
 			if (l != null) {
-				l.turn = (l.feed(f.tick(), f.armRot(i), 0xFFFF, ahead) - l.entity.dir() * 4096) / 65536f;
-				l.ext = f.armExt(i) * FX;
+				// One that rests must not creep on with the speed it came in at.
+				boolean rests = f.armState(i) == Layout.ARM_AT_PICKUP || f.armState(i) == Layout.ARM_AT_DROP;
+				l.reach(f.tick(), f.armExt(i) * FX, rests ? 0 : ahead);
+				l.turn = (l.feed(f.tick(), f.armRot(i), 0xFFFF, rests ? 0 : ahead) - l.entity.dir() * 4096) / 65536f;
 				l.item = f.armItem(i);
 				holding = true;
 			}
@@ -247,14 +289,14 @@ public final class DynamicRenderer {
 
 			if (l != null) {
 				l.progress = Math.clamp(l.feed(f.tick(), f.animProgress(i), 0xFF, ahead) / 255f, 0, 1);
-				l.work += f.animState(i) != 0 ? seconds : 0;
+				l.work += f.animState(i) != 0 ? seconds * f.animPower(i) / 255 : 0;
 			}
 		}
 
 		return holding;
 	}
 
-	/** Items come in belt order, so remembering one tile saves most lookups. */
+	/** Negative where no chunk is loaded. Items come in belt order, so remembering one tile saves most lookups. */
 	private int light(ClientLevel level, double x, double z) {
 		int bx = (int) Math.floor(x);
 		int bz = (int) Math.floor(z);
@@ -262,7 +304,8 @@ public final class DynamicRenderer {
 		if (bx != this.lightX || bz != this.lightZ) {
 			this.lightX = bx;
 			this.lightZ = bz;
-			this.light = LightCoordsUtil.getLightCoords(level, this.lightPos.set(bx, Surfaces.PART_Y, bz));
+			// Nothing may hang in the air over ground that has not arrived.
+			this.light = level.hasChunk(bx >> 4, bz >> 4) ? LightCoordsUtil.getLightCoords(level, this.lightPos.set(bx, Surfaces.PART_Y, bz)) : -1;
 		}
 
 		return this.light;
@@ -287,6 +330,9 @@ public final class DynamicRenderer {
 
 	private void items(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, SimFrame f, TextureAtlasSprite[] icons, Frustum frustum,
 			Vec3 cam, float ahead) {
+		double dy = DECK - cam.y;
+		double far = RenderConfig.ITEM_DISTANCE * RenderConfig.ITEM_DISTANCE;
+
 		for (int i = 0, n = f.items(); i < n; i++) {
 			int id = f.itemId(i);
 
@@ -297,11 +343,12 @@ public final class DynamicRenderer {
 			// Subtract in double: far from the origin a float loses sub-pixels.
 			double x = (f.itemX(i) + f.itemVx(i) * ahead) * (double) FX;
 			double z = (f.itemZ(i) + f.itemVz(i) * ahead) * (double) FX;
-			// A hair above the belt, whose surface it would otherwise share.
-			double y = Surfaces.PART_Y + f.itemY(i) / 16.0 + 0.01;
 
-			if (frustum.pointInFrustum(x, y, z)) {
-				sprite(pose, out, icons[id], (float) (x - cam.x), (float) (y - cam.y), (float) (z - cam.z), light(level, x, z));
+			double dx = x - cam.x;
+			double dz = z - cam.z;
+
+			if (dx * dx + dy * dy + dz * dz < far && frustum.pointInFrustum(x, DECK, z) && light(level, x, z) >= 0) {
+				sprite(pose, out, icons[id], (float) (x - cam.x), (float) (DECK - cam.y), (float) (z - cam.z), light(level, x, z));
 			}
 		}
 	}
@@ -344,7 +391,7 @@ public final class DynamicRenderer {
 				t.set(this.world[p.parent()]);
 			} else {
 				t.translation((float) (l.entity.x() * (double) FX - cam.x), (float) (Surfaces.PART_Y - cam.y),
-						(float) (l.entity.z() * (double) FX - cam.z)).rotateY((float) (-Math.PI / 2) * l.entity.turns())
+						(float) (l.entity.z() * (double) FX - cam.z)).rotateY((float) (-Math.PI / 8) * l.entity.dir())
 						.translate(-m.w() / 2f, 0, -m.h() / 2f);
 			}
 
@@ -356,6 +403,8 @@ public final class DynamicRenderer {
 				case PROGRESS -> l.progress;
 				case ARM_ROT -> l.turn;
 				case ARM_EXT -> l.ext;
+				case AIM -> l.aim;
+				case TRAVEL -> l.travel;
 				});
 				float[] axis = a.axis();
 
@@ -374,12 +423,13 @@ public final class DynamicRenderer {
 		transforms(l, cam);
 		int light = light(level, l.entity.x() * (double) FX, l.entity.z() * (double) FX);
 		List<TpModel.Part> parts = l.model.model.parts();
+		int shape = l.model.shape(l.entity);
 
 		for (int i = 0; i < parts.size(); i++) {
 			BakedTpModel.BakedQuad[] quads = l.model.dynamicQuads(i);
 			TpModel.Part part = parts.get(i);
 
-			if (quads.length == 0 || part.spins() && !l.spins || !part.visible(l.entity.shape())) {
+			if (quads.length == 0 || part.spins() && !l.spins || !part.visible(shape)) {
 				continue;
 			}
 

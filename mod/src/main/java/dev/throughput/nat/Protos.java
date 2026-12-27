@@ -79,6 +79,8 @@ public final class Protos {
 	public final List<ResourceProto> resources;
 	public final List<TechProto> techs;
 	private final Map<String, Integer> itemIds = new HashMap<>();
+	/** The ordinary quality, which items do not mention. */
+	public final int baseQuality;
 
 	public Protos(NativeWorld w) {
 		this.tiles = rows(w.protoTable(Layout.TABLE_TILES), (n, s) -> new TileProto(n, u8(s, 0)));
@@ -92,6 +94,14 @@ public final class Protos {
 				(n, s) -> new QualityProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), u8(s, 8) == 0xFF ? -1 : u8(s, 8)));
 		this.resources = rows(w.protoTable(Layout.TABLE_RESOURCES), (n, s) -> new ResourceProto(n, id16(s, 0), (u8(s, 2) & 1) != 0));
 		this.techs = rows(w.protoTable(Layout.TABLE_TECHS), (n, s) -> new TechProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), packs(s)));
+
+		int base = 0;
+
+		for (int i = 1; i < this.qualities.size(); i++) {
+			base = this.qualities.get(i).level() < this.qualities.get(base).level() ? i : base;
+		}
+
+		this.baseQuality = base;
 
 		for (int i = 0; i < this.items.size(); i++) {
 			this.itemIds.put(this.items.get(i).name(), i);
@@ -167,6 +177,17 @@ public final class Protos {
 	/** Tiles along the longest side of the largest entity. */
 	public int maxSpan() {
 		return this.entities.stream().mapToInt(e -> Math.max(e.w(), e.h())).max().orElse(1);
+	}
+
+	/** Null names the ordinary quality; -1 when the name is unknown to this world. */
+	public int qualityId(@Nullable String name) {
+		for (int i = 0; name != null && i < this.qualities.size(); i++) {
+			if (this.qualities.get(i).name().equals(name)) {
+				return i;
+			}
+		}
+
+		return name == null ? this.baseQuality : -1;
 	}
 
 	/** -1 when the name is unknown to this world. */

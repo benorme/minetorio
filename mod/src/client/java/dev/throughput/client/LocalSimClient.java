@@ -1,11 +1,13 @@
 package dev.throughput.client;
 
-import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Frame;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Tiles;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
@@ -14,6 +16,7 @@ import net.minecraft.client.Minecraft;
 final class LocalSimClient implements SimClient {
 	private static final int VIEW = 0;
 	final SimHost host;
+	private final List<Consumer<SimEvent>> relays = new ArrayList<>();
 	private final NativeFrame frame = new NativeFrame(new Frame());
 
 	LocalSimClient(SimHost host) {
@@ -28,6 +31,16 @@ final class LocalSimClient implements SimClient {
 	@Override
 	public List<Protos.ItemProto> items() {
 		return this.host.protos().items;
+	}
+
+	@Override
+	public Protos protos() {
+		return this.host.protos();
+	}
+
+	@Override
+	public EntityDetail detail(int entity) {
+		return this.host.entity(entity);
 	}
 
 	@Override
@@ -48,8 +61,8 @@ final class LocalSimClient implements SimClient {
 
 	@Override
 	public Statics chunk(int surface, int cx, int cz) {
-		ChunkData data = this.host.chunk(surface, cx, cz);
-		return new Statics(data.entities, data.coverage(this.host.protos()));
+		Tiles tiles = this.host.chunk(surface, cx, cz);
+		return new Statics(tiles.entities(), tiles.coverage(), tiles.ore());
 	}
 
 	@Override
@@ -59,7 +72,15 @@ final class LocalSimClient implements SimClient {
 
 	@Override
 	public void onEvent(Consumer<SimEvent> listener) {
-		this.host.addListener(e -> Minecraft.getInstance().execute(() -> listener.accept(e)));
+		Consumer<SimEvent> relay = e -> Minecraft.getInstance().execute(() -> listener.accept(e));
+		this.relays.add(relay);
+		this.host.addListener(relay);
+	}
+
+	/** Lets go of the host. */
+	void close() {
+		this.relays.forEach(this.host::removeListener);
+		this.relays.clear();
 	}
 
 	private record NativeFrame(Frame data) implements SimFrame {
@@ -146,6 +167,16 @@ final class LocalSimClient implements SimClient {
 		@Override
 		public int animProgress(int i) {
 			return this.data.animProgress(i);
+		}
+
+		@Override
+		public int animPower(int i) {
+			return this.data.animPower(i);
+		}
+
+		@Override
+		public int armState(int i) {
+			return this.data.armState(i);
 		}
 	}
 }

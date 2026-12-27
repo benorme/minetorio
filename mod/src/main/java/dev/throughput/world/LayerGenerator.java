@@ -2,6 +2,7 @@ package dev.throughput.world;
 
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
@@ -22,13 +23,18 @@ import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jspecify.annotations.Nullable;
 
-/** Two layers of blocks, ground and parts, and nothing else. */
-abstract class LayerGenerator extends ChunkGenerator {
+/** A layer of ground, what stands on it, and nothing else. */
+public abstract class LayerGenerator extends ChunkGenerator {
 	/** Block at a world column. */
 	interface Column {
 		BlockState at(int x, int z);
 	}
+
+	/** Chunks laid and the time it took, for measurements. */
+	public static final LongAdder CHUNKS = new LongAdder();
+	public static final LongAdder NANOS = new LongAdder();
 
 	private final Holder<Biome> biome;
 
@@ -44,7 +50,12 @@ abstract class LayerGenerator extends ChunkGenerator {
 	/** Puts blocks into an empty chunk, if there is anything to put. */
 	abstract void fill(ChunkAccess chunk);
 
-	static void lay(ChunkAccess chunk, Column ground, Column part) {
+	/** What stands {@code level} blocks above the ground; null ends the column. */
+	interface Stack {
+		@Nullable BlockState at(int x, int level, int z);
+	}
+
+	static void lay(ChunkAccess chunk, Column ground, Stack parts) {
 		int x0 = chunk.getPos().getMinBlockX();
 		int z0 = chunk.getPos().getMinBlockZ();
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -52,7 +63,11 @@ abstract class LayerGenerator extends ChunkGenerator {
 		for (int z = z0; z < z0 + 16; z++) {
 			for (int x = x0; x < x0 + 16; x++) {
 				chunk.setBlockState(pos.set(x, Surfaces.GROUND_Y, z), ground.at(x, z));
-				chunk.setBlockState(pos.set(x, Surfaces.PART_Y, z), part.at(x, z));
+				BlockState part;
+
+				for (int level = 0; level < Volume.LEVELS && (part = parts.at(x, level, z)) != null; level++) {
+					chunk.setBlockState(pos.set(x, Surfaces.PART_Y + level, z), part);
+				}
 			}
 		}
 	}
@@ -60,7 +75,10 @@ abstract class LayerGenerator extends ChunkGenerator {
 	@Override
 	public CompletableFuture<ChunkAccess> buildTerrain(ChunkAccess chunk, Blender blender, RandomState randomState,
 			StructureManager structureManager, WorldGenRegion carverBiomeRegion, Set<Holder<Biome>> possibleBiomes) {
+		long start = System.nanoTime();
 		fill(chunk);
+		NANOS.add(System.nanoTime() - start);
+		CHUNKS.increment();
 		return CompletableFuture.completedFuture(chunk);
 	}
 
