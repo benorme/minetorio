@@ -595,6 +595,39 @@ def scene_works_eye(lib, w=1280, h=720):
     return im
 
 
+# ---- the yard -------------------------------------------------------------------------
+def yard_kind(x, z):
+    return "ore" if L.Y_ORE(int(x), int(z)) else "stone" if L.Y_STONE(x, z) else "grass"
+
+
+def has_yard(lib):
+    return any(lib.has(n) and n not in lib.missing for n in L.YARD_KEYS)
+
+
+def yard(lib):
+    if "yard" not in lib.kept:
+        ok = lambda n: lib.has(n) and n not in lib.missing                                 # noqa: E731
+        items = L.yard(ok)
+        items += track(lib, 0, L.Y_TRACK, L.YARD[0]) if ok("locomotive") else []
+        lib.kept["yard"] = Place(lib, "y", L.YARD, yard_kind, items, L.Y_PEOPLE)
+    return lib.kept["yard"]
+
+
+def scene_yard(lib, k=2):
+    return yard(lib).iso(k)
+
+
+def scene_yard_eye(lib, w=1280, h=720):
+    p, cols, G = yard(lib), 2, 16
+    im = Image.new("RGB", (w * cols + G, -(-len(L.Y_EYES) // cols) * (h + 44)), BG)
+    for i, (name, spec) in enumerate(L.Y_EYES):
+        x, y = i % cols * (w + G), i // cols * (h + 44)
+        text(im, (x + 12, y + 8), name, 24)
+        spec = {**spec, "pos": (spec["pos"][0] * 16, 1.6 * 8, spec["pos"][1] * 16)}
+        im.paste(p.eye(spec, w, h), (x, y + 44))
+    return im
+
+
 # ---- the field ----------------------------------------------------------------------------
 def field_kind(x, z):
     x, z = int(x), int(z)
@@ -813,6 +846,8 @@ SHEETS = {
     "scene-foot": (scene_foot, "Standing at the foot of an assembling machine, looking up. The grey figure is a player."),
     "scene-works": (scene_works, "The works: rail, power, refining, defence, robots. Small cubes are single blocks; grey figures are players."),
     "scene-works-eye": (scene_works_eye, "Each corner of the works from a player's eyes, 1.6 blocks up."),
+    "scene-yard": (scene_yard, "The yard: a mine, smelters, a refinery, the lab and beacon, and a train on rails. Grey figures are players."),
+    "scene-yard-eye": (scene_yard_eye, "The yard from a player's eyes, 1.6 blocks up."),
     "scale-high": (scale_high, "The large-scale test, from straight above."),
     "scale-oblique": (None, "The large-scale test from a high angle: 160 by 156 tiles, about 1,150 machines."),
     "scale-night": (None, "The same view at night: only light-giving pixels keep their brightness."),
@@ -845,7 +880,7 @@ def main():
     if gone:
         print("missing, drawn as hatched boxes: " + ", ".join(gone))
     want = a.sheets or [n for n in SHEETS if (n != "study" or lib.studies) and (n not in FACTORY or not lib.studies or not lib.missing)
-                        and ("works" not in n or has_works(lib))]
+                        and ("works" not in n or has_works(lib)) and ("yard" not in n or has_yard(lib))]
     if not a.sheets:                            # a sheet this direction no longer earns goes away
         for n in SHEETS:
             if n not in want:

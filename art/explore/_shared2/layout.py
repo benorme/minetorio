@@ -162,6 +162,52 @@ def works(has):
 WORKS_KEYS = ("locomotive", "cargo-wagon", "train-stop", "rail-signal", "boiler", "steam-engine", "solar-panel", "accumulator", "pumpjack", "oil-refinery",
               "gun-turret", "laser-turret", "radar", "roboport", "splitter", "underground-belt")
 
+# ---- the yard: a mine, smelters, a refinery, the lab and beacon, and a train on rails ----
+# Drawn when a direction has a locomotive, a refinery or a big mining drill. Whatever it lacks is left out.
+YARD = (34, 22)
+Y_TRACK = 16                    # the track's north edge; two tiles wide, the ground's whole length
+Y_ORE = lambda x, z: 0 <= x <= 13 and 0 <= z <= 10 and (x, z) not in ((0, 0), (13, 0), (12, 10), (13, 10), (13, 9), (0, 10))    # noqa: E731
+Y_STONE = lambda x, z: (x >= 25 and z <= 14) or Y_TRACK - 1 <= z < Y_TRACK + 3                                                  # noqa: E731
+Y_PEOPLE = [(19.6, 11.8), (24.6, 5.4), (29.6, 14.7), (20.5, 18.6), (6.4, 11.2)]
+YARD_KEYS = ("locomotive", "oil-refinery", "big-mining-drill")
+Y_EYES = [("Train on rails", dict(pos=(29.8, 19.2), yaw=292, pitch=5)),
+          ("The mine, along the ore belt", dict(pos=(15.5, 6.5), yaw=270, pitch=5)),
+          ("Big mining drill", dict(pos=(-2.6, 7.6), yaw=56, pitch=14)),
+          ("Smelters", dict(pos=(13.8, 12.6), yaw=55, pitch=8)),
+          ("Refinery", dict(pos=(21.5, 3.5), yaw=90, pitch=14)),
+          ("Lab and beacon", dict(pos=(30.5, 18.8), yaw=355, pitch=10))]
+
+
+def yard(has):
+    """`has(name)` says whether the direction has a model. A drill's direction is the side its ore leaves by."""
+    s = []
+
+    def put(n, x, z, d=0, sh=0, **pose):
+        if has(n):
+            s.append((n, (x, z), d, sh, pose or None))
+    put("big-mining-drill", 1, 1, 8)                    # ore south on to the belt
+    for x in (7, 10):
+        put("electric-mining-drill", x, 3, 8)
+    for x in (1, 4, 7, 10):
+        put("electric-mining-drill", x, 7, 0)
+    for x in range(1, 24):
+        put(B, x, 6, 4)
+    for i, x in enumerate((15, 18)):                    # ore belt -> furnaces
+        put("inserter", x, 7, 0, arm_rot=(.1, .5)[i])
+        put("stone-furnace", x, 8)
+    put("inserter", 22, 7, 0, arm_rot=.3)
+    put("electric-furnace", 21, 8)
+    put("oil-refinery", 26, 1), put("storage-tank", 26, 7), put("storage-tank", 30, 7)
+    put("lab", 27, 11), put("beacon", 31, 11)
+    for x, z in ((13, 5), (24, 7), (24, 12)):
+        put("small-electric-pole", x, z)
+    put("locomotive", 22, Y_TRACK, 4), put("cargo-wagon", 16, Y_TRACK, 4), put("cargo-wagon", 10, Y_TRACK, 4)       # heading east
+    for i, x in enumerate((17, 19)):
+        put("inserter", x, Y_TRACK - 1, 8, arm_rot=(.4, .1)[i])
+        put("steel-chest", x, Y_TRACK - 2)
+    return s
+
+
 # ---- at the foot of an assembler --------------------------------------------------
 A2 = "assembling-machine-2"
 FOOT = [(A2, (0, 0), 0, 0, None), ("assembling-machine-3", (4, 0), 0, 0, None), ("assembling-machine-1", (-4, 0), 0, 0, None),
