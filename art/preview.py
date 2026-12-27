@@ -166,7 +166,7 @@ def grounds(assets):
     return im
 
 
-SCENES = ("ground-tiled", "forest-top", "tracks", "yard", "yard-walk", "wild", "street", "walk", "items", "ground")
+SCENES = ("belt-field", "ground-tiled", "forest-top", "tracks", "yard", "yard-walk", "wild", "street", "walk", "items", "ground")
 
 
 def run(assets, out, index, only):
@@ -202,6 +202,28 @@ def _one(job):
         sizes(scene(lib, f, eye, 1100, 620, floor, (0, -12, 40, 15)), "walk", out)
         eye = Eye(1100, 620, (9.6 * 16, 27, 13.9 * 16), -42, -8)
         sizes(scene(lib, f, eye, 1100, 620, floor, (-14, -12, 26, 16)), "walk2", out)
+    if want("belt-field"):                                      # 40x40 belts of one tier, from above and from eye height
+        im = Image.new("RGB", (4 * 650, 1040), BG)
+        for i, f in enumerate(("", "fast-", "express-", "turbo-")):
+            qs = []
+            for x in range(40):
+                for z in range(40):
+                    n = f + "transport-belt"
+                    if x % 10 == 9:
+                        n = "inserter" if f == "" else {"fast-": "fast-inserter", "express-": "bulk-inserter", "turbo-": "stack-inserter"}[f]
+                        if z % 3:
+                            continue
+                    elif z in (10, 14) and x % 5 == 2:
+                        n = f + "underground-belt"
+                    elif 10 < z < 14 and x % 5 == 2 or z == 25 and x % 10 == 5:
+                        continue
+                    elif z == 25 and x % 10 == 4:
+                        n = f + "splitter"
+                    qs += quads(lib, n, (x, z), 0, int(z == 10 and "under" in n), {"arm_rot": .25})
+            g = list(ground(turf, -6, -6, 46, 46))
+            im.paste(Canvas(640, 640).draw(lib, Top(0, 0, 1), g + qs).image(), (i * 650, 0))
+            im.paste(Canvas(640, 390).draw(lib, Eye(640, 390, (330, 40, 652), 6, -9), g + qs).image(), (i * 650, 650))
+        sizes(im, "belt-field", out)
     if want("ground-tiled"):                                    # 16x16 tiles, any variant anywhere, an ore patch on each
         from tp_art.ground import GROUND
         ores = ("iron-ore", "copper-ore", "coal", "stone", "uranium-ore", "calcite", "tungsten-ore", "scrap")
