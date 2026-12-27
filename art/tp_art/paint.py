@@ -1,5 +1,5 @@
 """Pixel painter. A `Paint` draws on a `Face` of any size; add paints to layer
-them: `plate("steel") + rivets() + vent(4, 3, 8, 5)`.
+them: `plate("iron") + rivets() + vent(4, 3, 8, 5)`.
 
 Stamp positions count from the top-left of the face. None centres the stamp on
 that axis and a negative number counts from the right or bottom edge.
@@ -62,14 +62,16 @@ def _hash(*n):
 
 
 def _bevel(f, x, y, w, h, m, base=2):
-    """Lit top and left edge, dark right and bottom edge."""
+    """One lit edge along the top, one dark edge along the bottom and right.
+    The lit edge breaks up, so nothing looks outlined."""
     f.rect(x, y, w, h, (m, base))
     hi, lo = min(3, base + 1), max(0, base - 1)
     if w >= 4:
-        f.rect(x, y, 1, h, (m, hi))
         f.rect(x + w - 1, y, 1, h, (m, lo))
     if h >= 3:
-        f.rect(x, y, w, 1, (m, hi))
+        for i in range(w):
+            if _hash(i // 3, w, h, 17) % 4:
+                f.set(x + i, y, (m, hi))
         f.rect(x, y + h - 1, w, 1, (m, lo))
 
 
@@ -87,12 +89,14 @@ def plate(m, base=2, seam=16):
             n = max(2, round(f.w / seam))
             for i in range(1, n):
                 x = i * f.w // n
-                f.rect(x - 1, 1, 1, f.h - 2, (m, base - 1))
-                f.rect(x, 1, 1, f.h - 2, (m, min(3, base + 1)))
+                f.rect(x, 1, 1, f.h - 2, (m, max(0, base - 2)))
+                for y in range(2, f.h - 1, 4):          # bolts each side of the joint
+                    f.set(x - 2, y, (m, min(3, base + 1)))
+                    f.set(x + 2, y, (m, min(3, base + 1)))
     return Paint(fn)
 
 
-def deck(m="slate", base=2):
+def deck(m="gun", base=2):
     """Walkway tread: short raised dashes in alternating directions."""
     def fn(f):
         _bevel(f, 0, 0, f.w, f.h, m, base)
@@ -126,11 +130,32 @@ def brick(m, mortar=None, bw=8, bh=4):
         if f.h > 4:
             for x in range(f.w):
                 f.step(x, f.h - 1, -1)
+        for y in range(f.h):                            # broad soot patches
+            for x in range(f.w):
+                if _hash((x + y // 3) // 7, y // 5, f.w, 19) % 4 == 0:
+                    f.step(x, y, -1)
     return Paint(fn)
 
 
-def ashlar(m="lime"):
-    return brick(m, (m, 1), bw=12, bh=6)
+def ashlar(m="conc"):
+    """Poured concrete: shutter lines, pores, one crack."""
+    def fn(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                t = 2 if _hash(x // 4, y // 3, f.w, 20) % 5 else 1
+                if f.h > 7 and y % 8 == 7:
+                    t = 1
+                if _hash(x, y, f.h, 21) % 37 == 0:
+                    t = 0
+                f.set(x, y, (m, t))
+        if f.h > 2:
+            f.rect(0, f.h - 1, f.w, 1, (m, 1))
+        x, y = _hash(f.w, f.h, 22) % f.w, 0
+        while y < f.h * 2 // 3 and f.h > 5 and f.w > 12:
+            f.set(x, y, (m, 0))
+            x += _hash(x, y, 23) % 3 - 1
+            y += 1
+    return Paint(fn)
 
 
 def planks(m="wood", vertical=False, n=4):
@@ -148,19 +173,20 @@ def planks(m="wood", vertical=False, n=4):
 
 
 def enamel(tier, base=2):
-    """The tier band. Glossy: bright top row, dark bottom, brass studs."""
+    """The tier band: faded enamel over iron. The weathering pass chips it."""
     m = "t%d" % tier
 
     def fn(f):
         f.rect(0, 0, f.w, f.h, (m, base))
-        if f.h >= 3:
-            f.rect(0, 0, f.w, 1, (m, 3))
-            f.rect(0, f.h - 1, f.w, 1, (m, base - 1))
+        for x in range(f.w):
+            if f.h >= 3:
+                f.set(x, f.h - 1, (m, base - 1))
+            if _hash(x // 3, f.w, 18) % 3 == 0:
+                f.set(x, 0, (m, base - 1))
         if f.h >= 3 and f.w >= 12:
             n = max(1, round(f.w / 16))
             for i in range(n + 1):
-                x = min(f.w - 2, max(1, i * f.w // n - (1 if i else -1)))
-                f.set(x, f.h // 2, ("brass", 3))
+                f.set(min(f.w - 2, max(1, i * f.w // n - (1 if i else -1))), f.h // 2, ("gun", 1))
     return Paint(fn)
 
 
@@ -179,7 +205,7 @@ def flaps(m="rubber"):
     return Paint(fn)
 
 
-def fins(m="steel", vertical=True, p=3):
+def fins(m="iron", vertical=True, p=3):
     def fn(f):
         for y in range(f.h):
             for x in range(f.w):
@@ -188,7 +214,7 @@ def fins(m="steel", vertical=True, p=3):
     return Paint(fn)
 
 
-def coil(m="copper", p=3, vertical=False):
+def coil(m="rust", p=3, vertical=False):
     def fn(f):
         for y in range(f.h):
             for x in range(f.w):
@@ -217,22 +243,15 @@ def barrel(m, base=2, vertical=True):
     return Paint(fn)
 
 
-def pane(m="glass", frame="steel", grid=0):
-    """Clear glazing: cut-out centre, frame, two diagonal glints."""
+def pane(m="glass", frame="iron", grid=0):
+    """Wired glass gone blind with dirt, in an iron frame."""
     def fn(f):
         for y in range(f.h):
             for x in range(f.w):
-                d = (x + y) % 22
-                edge = x in (0, f.w - 1) or y in (0, f.h - 1)
-                bar = grid and (x % grid == 0)
-                if edge or bar:
-                    f.set(x, y, (frame, 3 if (y == 0 or x == 0) else 2))
-                elif d == 5 or d == 6:
-                    f.set(x, y, (m, 3))
-                elif d == 9:
-                    f.set(x, y, (m, 2))
+                if x in (0, f.w - 1) or y in (0, f.h - 1) or (grid and x % grid == 0):
+                    f.set(x, y, (frame, 2 if y == 0 else 1))
                 else:
-                    f.set(x, y, None)
+                    f.set(x, y, (m, 2 if (x + y) % 22 in (5, 6) else 0 if _hash(x // 2, y // 2, 26) % 3 == 0 else 1))
     return Paint(fn)
 
 
@@ -276,14 +295,14 @@ def rivets(m=None, inset=1, tone=3):
             return
         for x in (inset + 1, f.w - inset - 2):
             for y in (inset + 1, f.h - inset - 2):
-                r = m or (f.px[y][x] or ("steel", 0))[0]
+                r = m or (f.px[y][x] or ("iron", 0))[0]
                 f.set(x, y, (r, tone))
                 if y + 1 < f.h - 1:
                     f.set(x, y + 1, (r, 0 if m else 1))
     return Paint(fn)
 
 
-def vent(x, y, w, h, m="slate"):
+def vent(x, y, w, h, m="gun"):
     def fn(f):
         X, Y = _pos(x, w, f.w), _pos(y, h, f.h)
         for j in range(h):
@@ -291,7 +310,7 @@ def vent(x, y, w, h, m="slate"):
     return Paint(fn)
 
 
-def panel(x, y, w, h, m="steel", base=1):
+def panel(x, y, w, h, m="iron", base=1):
     """Recessed panel: the bevel inverted."""
     def fn(f):
         X, Y = _pos(x, w, f.w), _pos(y, h, f.h)
@@ -302,7 +321,7 @@ def panel(x, y, w, h, m="steel", base=1):
     return Paint(fn)
 
 
-def raised(x, y, w, h, m="steel", base=2):
+def raised(x, y, w, h, m="iron", base=2):
     return Paint(lambda f: _bevel(f, _pos(x, w, f.w), _pos(y, h, f.h), w, h, m, base))
 
 
@@ -320,25 +339,28 @@ def stripe(x, w, m, tone=2):
         X = _pos(x, w, f.w)
         for i in range(w):
             f.rect(X + i, 0, 1, f.h, (m, tone + (1 if i == 0 else 0) - (1 if i == w - 1 and w > 1 else 0)))
-        f.set(X + w // 2, 2, ("brass", 3))
-        f.set(X + w // 2, f.h - 3, ("brass", 3))
+        f.set(X + w // 2, 2, ("worn", 3))
+        f.set(X + w // 2, f.h - 3, ("worn", 3))
     return Paint(fn)
 
 
-def hoop(y, m="brass", tone=2, h=2):
+def hoop(y, m="worn", tone=2, h=2):
     """Full-width strap."""
     def fn(f):
         Y = _pos(y, h, f.h)
-        f.rect(0, Y, f.w, 1, (m, min(3, tone + 1)))
+        f.rect(0, Y, f.w, 1, (m, tone))
         f.rect(0, Y + 1, f.w, h - 1, (m, tone - 1))
     return Paint(fn)
 
 
-def arch(x, y, w, h, rim="lime"):
+def arch(x, y, w, h, rim="iron"):
     """Firebox mouth: voussoir rim, hot core, grate bars."""
     def fn(f):
         X, Y = _pos(x, w, f.w), _pos(y, h, f.h)
         r = w / 2
+        for i in range(-1, w + 1):                      # soot licked up the wall
+            for j in range(-(_hash(i, w, 24) % 5) - 2, h // 2):
+                f.set(X + i, Y + j, ("coal", 1 + (_hash(i, j & 255, 25) % 3 == 0)))
         for j in range(h):
             for i in range(w):
                 dx, dy = i + .5 - r, max(0, r - (j + .5))
@@ -346,12 +368,12 @@ def arch(x, y, w, h, rim="lime"):
                 if d > r:
                     continue
                 if d > r - 2:
-                    f.set(X + i, Y + j, (rim, 1 if (i * 3 + j * 5) % 4 == 0 else 3 if j < h // 2 else 2))
+                    f.set(X + i, Y + j, (rim, 1 if (i * 3 + j * 5) % 4 == 0 else 2))
                 elif d > r - 3:
                     f.set(X + i, Y + j, ("rubber", 0))
                 else:
                     k = h - j
-                    t = 3 if k <= 3 else 2 if k <= 6 else 1 if k <= 9 else 0
+                    t = 3 if k <= 2 else 2 if k <= 4 else 1 if k <= 7 else 0
                     f.set(X + i, Y + j, ("glow", t))
                     if i % 3 == 1 and k <= 5:
                         f.set(X + i, Y + j, ("rubber", 1))
@@ -388,4 +410,118 @@ def glyph(rows, m, tone=3, x=None, y=None, shade=True):
                 f.step(X + i, Y + j + 1, -2)
         for i, j in on:
             f.set(X + i, Y + j, (m, tone))
+    return Paint(fn)
+
+
+# ---- wild surfaces -----------------------------------------------------------
+
+def leaves(m, seed=0, drip=False):
+    """Foliage in 2 px clumps, lit from above, with a ragged cut-out rim."""
+    def fn(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                h = _hash(x // 2, (y + x // 4) // 2, seed, 11) % 9
+                t = 0 if h < 2 else 1 if h < 5 else 2 if h < 8 else 3
+                if y < 2 and t < 3:
+                    t += 1
+                edge = min(x, f.w - 1 - x, y, f.h - 1 - y)
+                if drip and f.h - 1 - y < 6 and _hash(x, seed, 12) % 6 > f.h - 1 - y:
+                    f.set(x, y, None)
+                elif _hash(x // 2, y // 2, seed, 13) % 10 < (6 if edge == 0 else 4 if edge < 3 else 2):
+                    f.set(x, y, None)
+                else:
+                    f.set(x, y, (m, t))
+    return Paint(fn)
+
+
+def bark(m="wood", base=1):
+    def fn(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                t = base + 1 if x == 0 else base
+                if _hash(x, y // 4, f.h) % 4 == 0:
+                    t = base - 1
+                f.set(x, y, (m, max(0, t)))
+    return Paint(fn)
+
+
+def crag(m="stone", seam=None, base=2, seed=0):
+    """Split rock: slanted facets, a lit crown, optional glowing seams."""
+    def fn(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                a = (x + y // 2) // 5
+                t = base - (_hash(a, (y + a * 3) // 6, seed) % 3 == 0) + (_hash(a, (y + a * 3) // 6, seed, 2) % 4 == 0)
+                if (y + a * 3) % 6 == 5 and _hash(a, y, seed) % 3:
+                    t = base - 2
+                if y == 0:
+                    t = base + 1
+                if y == f.h - 1 and f.h > 3:
+                    t = base - 1
+                f.set(x, y, (m, max(0, min(3, t))))
+                if seam and (y + a * 3) % 6 == 5 and _hash(a, y, seed, 4) % 2:
+                    f.set(x, y, (seam, 2))
+    return Paint(fn)
+
+
+def shell(m="chitin", base=2, rib=5):
+    """Overlapping plates: a lit lip, then a dark lap, across the face."""
+    def fn(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                q = y % rib
+                t = base + 1 if q == 0 else base - 1 if q == rib - 1 else base
+                if x in (0, f.w - 1):
+                    t -= 1
+                f.set(x, y, (m, max(0, min(3, t))))
+    return Paint(fn)
+
+
+def scatter(m, n, seed=0, bed=None):
+    """Loose bits on a clear ground: a decal for ore and rubble."""
+    def fn(f):
+        for i in range(n):
+            x, y = _hash(seed, i, 21) % max(1, f.w - 2), _hash(seed, i, 22) % max(1, f.h - 2)
+            if bed:
+                f.rect(x, y + 1, 3, 2, (bed, 0))
+            f.rect(x, y, 2, 2, (m, 1))
+            f.set(x, y, (m, 3))
+            f.set(x + 1, y, (m, 2))
+    return Paint(fn)
+
+
+def pool(m, rim, tone=1):
+    """A round pool with a crusted rim; the corners are clear."""
+    def fn(f):
+        r = f.w / 2
+        for y in range(f.h):
+            for x in range(f.w):
+                q = ((x + .5 - r) ** 2 + (y + .5 - r) ** 2) ** .5 + _hash(x // 3, y // 3, 31) % 3
+                if q > r:
+                    f.set(x, y, None)
+                elif q > r - 3:
+                    f.set(x, y, (rim, 1 + (x + y < f.w)))
+                else:
+                    f.set(x, y, (m, tone + (1 if (x * 2 + y) % 13 in (0, 1) and q < r - 6 else 0)))
+    return Paint(fn)
+
+
+def windows(m="glow", w=3, h=3, gap=3, y=None, tone=2):
+    """A row of lit ports across the face."""
+    def fn(f):
+        Y = _pos(y, h, f.h)
+        n = (f.w - 4 + gap) // (w + gap)
+        x0 = (f.w - n * (w + gap) + gap) // 2
+        for i in range(n):
+            f.rect(x0 + i * (w + gap), Y, w, h, (m, tone))
+            f.rect(x0 + i * (w + gap), Y, w, 1, ("rubber", 0))
+    return Paint(fn)
+
+
+def hazard(a="ochre", b="gun"):
+    """Diagonal warning stripes."""
+    def fn(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                f.set(x, y, (a, 2) if (x + y) // 3 % 2 else (b, 1))
     return Paint(fn)

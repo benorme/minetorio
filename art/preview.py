@@ -1,18 +1,20 @@
 """Contact sheets and scenes for the review loop. Output is git-ignored."""
 from concurrent.futures import ProcessPoolExecutor
 from PIL import Image, ImageDraw
+from tp_art.paint import _hash
 from tp_art.render import BG, Canvas, Eye, Iso, Library, Top, card, ground, quads, sheet
 
 G = "throughput:block/ground/"
 
 
 def turf(x, z):
-    return G + "turf_%d" % ((x * 7 + z * 5 + x * z) % 3)
+    r = _hash(x // 3, z // 3, 5) % 5
+    return G + ("bare_earth" if r < 3 else "turf") + "_%d" % ((x * 7 + z * 5 + x * z) % 3)
 
 
 def floor(x, z):
     if 1 <= x < 25 and 1 <= z < 14:
-        return G + "concrete_%d" % ((x * 3 + z * 7) % 3)
+        return G + "concrete_%d" % (0 if (h := _hash(x, z, 9) % 11) < 8 else 1 if h < 10 else 2)
     if x == 0 or z == 14 or z == 0:
         return G + "stone_path_%d" % ((x + z) % 3)
     return turf(x, z)
@@ -85,6 +87,57 @@ def tracks(lib):
     return scene(lib, s, Iso(260, 20), 940, 470, turf, (0, 0, 20, 7))
 
 
+def yard():
+    """The big scene: siding, robot depot, fluid works, a walled corner and
+    the edge of a dead wood."""
+    s = []
+
+    def put(n, x, z, d=0, sh=0, **drv):
+        s.append((n, (x, z), d, sh, drv or None))
+    for x in range(0, 44):                                      # rail siding, east-west
+        put("kit-rail", x, 25, 4), put("kit-rail", x, 26.12, 4), put("kit-sleeper", x + .1, 25, 4), put("kit-sleeper", x + .6, 25, 4)
+    put("locomotive", 1, 25, 12), put("cargo-wagon", 8.5, 25, 12), put("fluid-wagon", 15.5, 25, 12), put("artillery-wagon", 22.5, 25, 12)
+    put("train-stop", 2, 22), put("rail-signal", 9, 23), put("rail-chain-signal", 29, 23)
+    for x in (9, 11, 13):                                       # unloading to chests
+        put("bulk-inserter", x, 24, 8, arm_rot=.5), put("steel-chest", x, 23)
+    put("roboport", 13, 16), put("roboport", 13, 11)
+    for i, n in enumerate(("active-provider-chest", "passive-provider-chest", "storage-chest", "buffer-chest", "requester-chest")):
+        put(n, 11, 12 + i)
+        put("fast-inserter", 10, 12 + i, 4, arm_rot=.2 * i)
+    put("assembling-machine-3", 7, 11), put("assembling-machine-2", 7, 14), put("beacon", 4, 12), put("beacon", 4, 15)
+    put("medium-electric-pole", 12, 21), put("big-electric-pole", 18, 19), put("substation", 18, 15)
+    put("oil-refinery", 21, 11), put("chemical-plant", 27, 10), put("chemical-plant", 27, 14), put("storage-tank", 31, 10), put("storage-tank", 31, 14)
+    put("foundry", 21, 17), put("centrifuge", 27, 18), put("steam-turbine", 35, 9), put("steam-turbine", 38, 9), put("heat-exchanger", 35, 15), put("nuclear-reactor", 35, 17)
+    for x in range(22, 31):
+        put("pipe", x, 8, 0, 10)
+    put("pump", 31, 8, 4), put("pumpjack", 17, 5), put("big-mining-drill", 1, 5), put("electric-mining-drill", 7, 6), put("recycler", 12, 5), put("radar", 21, 4)
+    for x in range(26, 42):                                     # walled corner
+        put("stone-wall", x, 3, 0, 10 if 26 < x < 41 else 6 if x == 26 else 12)
+    for z in range(4, 9):
+        put("stone-wall", 41, z, 0, 5)
+    put("gun-turret", 38, 5, aim=.1), put("laser-turret", 34, 5, aim=.05), put("artillery-turret", 29, 5, aim=.95), put("flamethrower-turret", 36, 5)
+    for i, (n, x, z) in enumerate((("medium-biter", 31, 0), ("big-biter", 34, 0), ("big-spitter", 37, 1), ("behemoth-biter", 28, 0))):
+        put(n, x, z, 8, travel=i * .3)
+    for i in range(3):
+        put("logistic-robot", 12 + i * 1.7, 13 + i, i * 2, lift=36 + 9 * i), put("construction-robot", 16 + i, 11 + 2 * i, 4, lift=44)
+    kinds = ("dead-grey-trunk", "tree-08-brown", "tree-02", "dry-tree", "tree-06-brown", "tree-09", "tree-08-red", "dead-tree-desert", "tree-03")
+    for i in range(90):
+        x, z = _hash(i, 3, 50) % 24, _hash(i, 4, 50) % 5
+        put(kinds[_hash(i, 51) % len(kinds)], x, z - 1, 0, i % 3)
+    put("big-rock", 24, 1, 0, 0), put("huge-rock", 14, -1, 0, 1), put("biter-spawner", 38, -4), put("medium-worm-turret", 34, -3, aim=.5)
+    for i in range(34):
+        put(("iron-ore", "coal")[i % 2], 1 + (i * 7) % 11, 9 + (i * 5) % 2, 0, i % 3)
+    return s
+
+
+def yard_floor(x, z):
+    if z in (25, 26):
+        return G + "rock_%d" % (_hash(x, z) % 3)
+    if 3 <= x < 41 and 10 <= z < 25:
+        return floor(4, 4) if _hash(x, z, 3) % 9 else G + "concrete_%d" % (_hash(x, z) % 3)
+    return turf(x, z)
+
+
 def items(assets, zoom=4):
     names = sorted(p.stem for p in (assets / "textures/item").glob("*.png"))
     cols = 14
@@ -113,7 +166,7 @@ def grounds(assets):
     return im
 
 
-SCENES = ("tracks", "street", "walk", "items", "ground")
+SCENES = ("tracks", "yard", "yard-walk", "wild", "street", "walk", "items", "ground")
 
 
 def run(assets, out, index, only):
@@ -149,6 +202,17 @@ def _one(job):
         sizes(scene(lib, f, eye, 1100, 620, floor, (0, -12, 40, 15)), "walk", out)
         eye = Eye(1100, 620, (9.6 * 16, 27, 13.9 * 16), -42, -8)
         sizes(scene(lib, f, eye, 1100, 620, floor, (-14, -12, 26, 16)), "walk2", out)
+    if want("yard"):
+        sizes(scene(lib, yard(), Iso(2 * 30 * 16, 190), 2360, 1240, yard_floor, (0, -4, 44, 29)), "yard", out)
+    if want("yard-walk"):
+        sizes(scene(lib, yard(), Eye(1200, 640, (19.5 * 16, 27, 23.6 * 16), -28, 3), 1200, 640, yard_floor, (-10, -10, 50, 30)), "yard-walk", out)
+    if want("wild"):
+        put = []
+        for i in range(260):
+            x, z = _hash(i, 60) % 30, _hash(i, 61) % 18
+            put.append((("dead-grey-trunk", "tree-07", "tree-08", "tree-05", "tree-04", "dry-tree", "tree-06", "tree-01", "tree-02-red")[_hash(i, 62) % 9], (x, z), 0, i % 3, None))
+        put += [("big-rock", (3, 19), 0, 0, None), ("huge-rock", (12, 19), 0, 1, None), ("small-biter", (18, 20), 6, 0, None), ("medium-spitter", (21, 20), 8, 0, None)]
+        sizes(scene(lib, put, Iso(2 * 23 * 16, 100), 1660, 900, lambda x, z: turf(x, z), (0, 0, 30, 23)), "wild", out)
     if want("items"):
         sizes(items(assets), "items", out)
     if want("ground"):

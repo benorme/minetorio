@@ -1,0 +1,11 @@
+{"format":1,"name":"gate","footprint":[1,1],"height":16,"texture":"throughput:block/machine/gate","texture_size":[64,64],"shape_key":"none","parts":[
+{"name":"sill","boxes":[
+{"from":[0,0,4],"to":[16,1,12],"faces":{"up":[37,1,53,9],"north":[19,33,35,34],"south":[37,33,53,34],"west":[55,27,63,28],"east":[55,27,63,28]}}]},
+{"name":"leaf","anim":{"kind":"slide","pivot":[0,0,0],"axis":[0,-1,0],"driver":"progress","scale":15},"boxes":[
+{"from":[0,1,6],"to":[16,16,10],"faces":{"north":[1,1,17,16],"south":[19,1,35,16],"up":[1,27,17,31],"down":[19,27,35,31]}},
+{"from":[0,8,5],"to":[16,11,11],"faces":{"up":[7,18,23,24],"down":[25,18,41,24],"north":[37,27,53,30],"south":[1,33,17,36],"west":[49,18,55,21],"east":[57,18,63,21]}},
+{"from":[0,1,6],"to":[16,8,10],"faces":{"west":[55,1,59,8]}},
+{"from":[0,11,6],"to":[16,16,10],"faces":{"west":[43,18,47,23]}},
+{"from":[0,1,6],"to":[16,8,10],"faces":{"east":[1,18,5,25]}},
+{"from":[0,11,6],"to":[16,16,10],"faces":{"east":[43,18,47,23]}}]}
+]}

@@ -9,7 +9,7 @@ SHADE = {"up": 1.0, "down": .5, "north": .8, "south": .8, "east": .62, "west": .
 NORMAL = {"up": (1, 1), "down": (1, -1), "north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1)}
 UV = {"up": (0, 1, 2, 1), "down": (0, 1, 2, -1), "north": (0, -1, 1, -1),
       "south": (0, 1, 1, -1), "west": (2, 1, 1, -1), "east": (2, -1, 1, -1)}
-BG = (54, 58, 66)
+BG = (47, 48, 48)                 # overcast
 
 
 # ---- 3x4 rigid transforms ---------------------------------------------------
@@ -77,9 +77,9 @@ def quads(lib, name, at=(0, 0), direction=0, shape=0, drivers=None):
     ox, oz = at[0] * 16, at[1] * 16
     # rotate about the footprint centre, then keep the rotated corner on `at`
     rw, rh = (h, w) if (direction // 4) % 2 else (w, h)
-    base = mul(shift(ox + rw * 8 - w * 8, 0, oz + rh * 8 - h * 8),
+    base = mul(shift(ox + rw * 8 - w * 8, (drivers or {}).get("lift", 0), oz + rh * 8 - h * 8),
                rotate((0, -1, 0), direction * 22.5, (w * 8, 0, h * 8)))
-    drv = dict(work=0.0, progress=0.0, arm_rot=0.0, arm_ext=None)
+    drv = dict(work=.3, progress=0.0, arm_rot=0.0, arm_ext=None, aim=0.0, travel=0.0)
     drv.update(drivers or {})
     world = {}
     for p in m["parts"]:
@@ -169,6 +169,9 @@ class Eye:
         return self.pos, tuple(self.f[n] + a * self.r[n] + b * self.u[n] for n in range(3))
 
 
+TINT = (.93, .95, .97)              # flat grey light
+
+
 class Canvas:
     def __init__(self, w, h, bg=BG):
         self.w, self.h = w, h
@@ -247,7 +250,7 @@ class Canvas:
                                 zb[i] = k
                                 q = lit.get(c)
                                 if q is None:
-                                    q = lit[c] = (int(c[0] * sh), int(c[1] * sh), int(c[2] * sh))
+                                    q = lit[c] = (int(c[0] * sh * TINT[0]), int(c[1] * sh * TINT[1]), int(c[2] * sh * TINT[2])) if not glow else c[:3]
                                 col[i] = q
                 oa += di[ax]
                 ou += di[ua]

@@ -15,26 +15,39 @@ BLADE = [((0, 0), (0, 1)), ((0, 0), (1, 1)), ((0, 0), (0, 1), (1, 1))]
 RIPPLE = [((0, 0), (1, 0), (2, 0), (3, 1)), ((0, 1), (1, 0), (2, 0)), ((0, 0), (1, 0))]
 
 
+def _cracks(f, m, tone, n, seed):
+    """Thin drying cracks that wander and wrap."""
+    for i in range(n):
+        x, y = _hash(seed, i, 4) % 16, _hash(seed, i, 5) % 16
+        for k in range(6 + _hash(seed, i, 6) % 6):
+            f.set(x % 16, y % 16, (m, tone))
+            step = _hash(seed, i, k, 7) % 5
+            x, y = x + (step < 3), y + (step > 1) - 2 * (step == 0) * (i % 2)
+
+
 def earth(v):
     f = Face(16, 16, ("earth", 2))
-    _blobs(f, "earth", 1, 9, 10 + v, CLOD)
-    _blobs(f, "earth", 3, 6, 20 + v, CLOD)
-    _blobs(f, "stone", 1, 1, 30 + v, CLOD[:1])
+    _blobs(f, "earth", 1, 10, 10 + v, CLOD)
+    _blobs(f, "earth", 3, 4, 20 + v, CLOD)
+    _cracks(f, "earth", 0, 2, 30 + v)
     return f
 
 
 def turf(v):
-    f = Face(16, 16, ("moss", 1))
-    _blobs(f, "moss", 0, 9, 40 + v, BLADE)
-    _blobs(f, "moss", 2, 13, 50 + v, BLADE)
-    _blobs(f, "moss", 3, 3, 60 + v, BLADE[:1])
+    """Dead grass thinning to dirt."""
+    f = Face(16, 16, ("earth", 2))
+    _blobs(f, "earth", 1, 7, 45 + v, CLOD)
+    _blobs(f, "scrub", 1, 16, 40 + v, BLADE)
+    _blobs(f, "scrub", 2, 12, 50 + v, BLADE)
+    _blobs(f, "scrub", 3, 3, 60 + v, BLADE[:1])
     return f
 
 
 def sand(v):
     f = Face(16, 16, ("sand", 2))
-    _blobs(f, "sand", 1, 6, 70 + v, RIPPLE)
-    _blobs(f, "sand", 3, 6, 80 + v, RIPPLE)
+    _blobs(f, "sand", 1, 7, 70 + v, RIPPLE)
+    _blobs(f, "sand", 3, 3, 80 + v, RIPPLE)
+    _blobs(f, "earth", 3, 1, 85 + v, CLOD[:1])
     return f
 
 
@@ -46,26 +59,56 @@ FLAGS = {   # flagstone layouts on an 8-cell grid: (x, y, w, h) in texels
 
 
 def path(v):
-    f = Face(16, 16, ("lime", 0))
+    """Worn setts sunk in dirt."""
+    f = Face(16, 16, ("earth", 1))
     for i, (x, y, w, h) in enumerate(FLAGS[v]):
         t = 1 + _hash(v, i, 5) % 2
-        f.rect(x, y, w - 1, h - 1, ("lime", t))
-        f.rect(x, y, w - 1, 1, ("lime", t + 1))
-        f.set(x + 2 + i, y + h // 2, ("lime", t - 1))
+        f.rect(x, y, w - 1, h - 1, ("stone", t))
+        f.rect(x, y + h - 2, w - 1, 1, ("stone", t - 1))
+        f.set(x, y, ("earth", 1)), f.set(x + w - 2, y + h - 2, ("earth", 1))
+    _blobs(f, "dust", 1, 3, 95 + v, CLOD)
     return f
 
 
 def concrete(v):
-    f = Face(16, 16, ("stone", 2))
-    f.rect(0, 15, 16, 1, ("stone", 1))
-    f.rect(15, 0, 1, 16, ("stone", 1))
-    for i in range(2 + v):
-        x, y = 3 + _hash(v, i, 8) % 10, 3 + _hash(v, i, 9) % 10
-        f.set(x, y, ("stone", 1))
+    """A poured slab: joints, a crack, an oil stain on one in three."""
+    f = Face(16, 16, ("conc", 1))
+    _blobs(f, "conc", 0, 3, 130 + v, CLOD)
+    _blobs(f, "conc", 2, 3, 135 + v, CLOD)
+    if v == 1:
+        _cracks(f, "conc", 0, 1, 141)
+    if v == 2:
+        for y in range(16):
+            for x in range(16):
+                q = ((x - 9) ** 2 + (y - 8) ** 2) ** .5 + _hash(x // 2, y // 2, 142) % 3
+                if q < 5:
+                    f.set(x, y, ("oil", 3) if q < 3 else ("conc", 0))
+    f.rect(0, 15, 16, 1, ("conc", 0))
+    f.rect(15, 0, 1, 16, ("conc", 0))
     return f
 
 
-GROUND = {"bare_earth": earth, "turf": turf, "sand": sand, "stone_path": path, "concrete": concrete}
+CRACK = [((0, 0), (1, 1), (2, 1), (3, 2)), ((0, 0), (0, 1), (1, 2)), ((0, 1), (1, 1), (2, 0))]
+
+
+def rock(v):
+    f = Face(16, 16, ("basalt", 2))
+    _blobs(f, "basalt", 3, 6, 90 + v, CLOD)
+    _blobs(f, "basalt", 1, 6, 100 + v, CRACK)
+    _cracks(f, "basalt", 0, 1, 105 + v)
+    return f
+
+
+def shallows(v):
+    f = Face(16, 16, ("water", 1))
+    _blobs(f, "water", 0, 5, 110 + v, RIPPLE)
+    _blobs(f, "water", 2, 3, 120 + v, RIPPLE)
+    _blobs(f, "earth", 1, 3, 125 + v, CLOD)
+    return f
+
+
+GROUND = {"bare_earth": earth, "turf": turf, "sand": sand, "stone_path": path, "concrete": concrete,
+          "rock": rock, "shallows": shallows}
 
 
 def textures():

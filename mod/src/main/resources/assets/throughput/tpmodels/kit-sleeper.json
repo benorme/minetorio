@@ -1,0 +1,4 @@
+{"format":1,"name":"kit-sleeper","footprint":[2,1],"height":4,"texture":"throughput:block/machine/kit-sleeper","texture_size":[32,32],"shape_key":"none","parts":[
+{"name":"sleeper","boxes":[
+{"from":[1,1,5],"to":[31,4,11],"faces":{"up":[1,1,31,7],"down":[1,9,31,15],"north":[1,17,31,20],"south":[1,17,31,20],"west":[1,22,7,25],"east":[1,22,7,25]}}]}
+]}

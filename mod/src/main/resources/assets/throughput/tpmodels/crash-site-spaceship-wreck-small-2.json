@@ -1,0 +1,7 @@
+{"format":1,"name":"crash-site-spaceship-wreck-small-2","footprint":[2,1],"height":10,"texture":"throughput:block/machine/crash-site-spaceship-wreck-small-2","texture_size":[64,32],"shape_key":"none","parts":[
+{"name":"heap","boxes":[
+{"from":[2,0,3],"to":[20,3,13],"faces":{"up":[1,1,19,11],"north":[33,20,51,23],"south":[1,26,19,29],"west":[53,20,63,23],"east":[36,26,46,29]}},
+{"from":[3,3,4],"to":[16,10,7],"faces":{"north":[21,1,34,8],"south":[36,1,49,8],"west":[51,1,54,8],"east":[56,1,59,8],"up":[21,26,34,29]}},
+{"from":[15,0,5],"to":[29,4,9],"faces":{"north":[36,13,50,17],"south":[1,20,15,24],"up":[17,20,31,24],"west":[52,13,56,17],"east":[58,13,62,17]}},
+{"from":[25,0,8],"to":[30,5,13],"faces":{"north":[1,13,6,18],"south":[8,13,13,18],"west":[15,13,20,18],"east":[22,13,27,18],"up":[29,13,34,18]}}]}
+]}

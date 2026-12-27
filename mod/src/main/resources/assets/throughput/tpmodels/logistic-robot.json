@@ -1,0 +1,15 @@
+{"format":1,"name":"logistic-robot","footprint":[1,1],"height":9,"texture":"throughput:block/machine/logistic-robot","texture_size":[32,32],"shape_key":"none","overhang":true,"attach":{"hand":{"part":"body","pos":[8,1,8]}},"parts":[
+{"name":"body","boxes":[
+{"from":[5,4,5],"to":[11,8,11],"faces":{"up":[1,1,7,7],"down":[9,1,15,7],"north":[17,1,23,5],"south":[25,1,31,5],"west":[1,9,7,13],"east":[9,9,15,13]}},
+{"from":[7,5,4],"to":[9,7,5],"faces":{"north":[28,9,30,11],"west":[9,15,10,17],"east":[9,15,10,17],"up":[15,15,17,16],"down":[15,15,17,16]},"glow":true},
+{"from":[5,1,7],"to":[6,4,9],"faces":{"west":[17,9,19,12],"east":[21,9,23,12],"north":[25,9,26,12],"south":[25,9,26,12],"down":[12,15,13,17]}},
+{"from":[10,1,7],"to":[11,4,9],"faces":{"east":[17,9,19,12],"west":[21,9,23,12],"north":[25,9,26,12],"south":[25,9,26,12],"down":[12,15,13,17]}}]},
+{"name":"fan0","anim":{"kind":"spin","pivot":[4,0,4],"axis":[0,1,0],"driver":"work","scale":1440},"boxes":[
+{"from":[1,8,3],"to":[7,9,5],"faces":{"up":[1,15,7,17],"down":[1,15,7,17]}}]},
+{"name":"fan1","anim":{"kind":"spin","pivot":[12,0,4],"axis":[0,1,0],"driver":"work","scale":1440},"boxes":[
+{"from":[9,8,3],"to":[15,9,5],"faces":{"up":[1,15,7,17],"down":[1,15,7,17]}}]},
+{"name":"fan2","anim":{"kind":"spin","pivot":[4,0,12],"axis":[0,1,0],"driver":"work","scale":1440},"boxes":[
+{"from":[1,8,11],"to":[7,9,13],"faces":{"up":[1,15,7,17],"down":[1,15,7,17]}}]},
+{"name":"fan3","anim":{"kind":"spin","pivot":[12,0,12],"axis":[0,1,0],"driver":"work","scale":1440},"boxes":[
+{"from":[9,8,11],"to":[15,9,13],"faces":{"up":[1,15,7,17],"down":[1,15,7,17]}}]}
+]}

@@ -1,0 +1,6 @@
+{"format":1,"name":"kit-carcass","footprint":[1,1],"height":5,"texture":"throughput:block/machine/kit-carcass","texture_size":[64,32],"shape_key":"none","overhang":true,"parts":[
+{"name":"shell","boxes":[
+{"from":[0,0,2],"to":[16,3,17],"faces":{"up":[1,1,17,16],"north":[13,18,29,21],"south":[31,18,47,21],"west":[1,24,16,27],"east":[1,24,16,27]}},
+{"from":[3,3,5],"to":[13,5,15],"faces":{"up":[19,1,29,11],"north":[49,18,59,20],"south":[49,18,59,20],"west":[49,18,59,20],"east":[49,18,59,20]}},
+{"from":[1,0,-2],"to":[15,4,2],"faces":{"north":[31,1,45,5],"up":[31,1,45,5],"south":[47,1,61,5],"west":[1,18,5,22],"east":[7,18,11,22]}}]}
+]}

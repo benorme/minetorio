@@ -1,0 +1,7 @@
+{"format":1,"name":"fulgoran-ruin-small","footprint":[2,2],"height":16,"texture":"throughput:block/machine/fulgoran-ruin-small","texture_size":[64,64],"shape_key":"none","parts":[
+{"name":"ruin","boxes":[
+{"from":[3,0,3],"to":[16,16,16],"faces":{"north":[1,1,14,17],"south":[16,1,29,17],"west":[31,1,44,17],"east":[46,1,59,17],"up":[1,19,14,32]}},
+{"from":[16,0,5],"to":[28,8,14],"faces":{"up":[1,34,13,43],"north":[15,34,27,42],"south":[29,34,41,42],"east":[54,19,63,27]}},
+{"from":[5,0,16],"to":[9,10,27],"faces":{"up":[16,19,20,30],"west":[22,19,33,29],"east":[35,19,46,29],"south":[48,19,52,29]}},
+{"from":[20,0,21],"to":[29,4,29],"faces":{"up":[43,34,52,42],"north":[54,34,63,38],"south":[1,45,10,49],"west":[12,45,20,49],"east":[22,45,30,49]}}]}
+]}

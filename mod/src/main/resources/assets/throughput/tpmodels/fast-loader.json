@@ -1,0 +1,17 @@
+{"format":1,"name":"fast-loader","footprint":[1,2],"height":16,"texture":"throughput:block/machine/fast-loader","texture_size":[128,64],"shape_key":"none","strips":{"straight":{"texture":"throughput:block/strip/belt_t2_straight","stopped":"throughput:block/strip/belt_t2_straight_stopped","frame":[16,16],"frames":16}},"attach":{"item_y":4},"parts":[
+{"name":"surface","strip":"straight","boxes":[
+{"from":[1,3,0],"to":[15,4,16],"faces":{"up":[1,0,15,16]}}]},
+{"name":"surface_s","strip":"straight","boxes":[
+{"from":[1,3,16],"to":[15,4,32],"faces":{"up":[1,0,15,16]}}]},
+{"name":"frame","boxes":[
+{"from":[1,0,0],"to":[15,3,32],"faces":{"south":[35,35,49,38]}},
+{"from":[0,0,14],"to":[1,4,32],"faces":{"west":[37,21,55,25],"south":[113,21,114,25]}},
+{"from":[0,4,14],"to":[1,6,32],"faces":{"up":[1,1,2,19],"west":[51,35,69,37],"east":[71,35,89,37],"south":[116,21,117,23]}},
+{"from":[15,0,14],"to":[16,4,32],"faces":{"east":[57,21,75,25],"south":[113,21,114,25]}},
+{"from":[15,4,14],"to":[16,6,32],"faces":{"up":[4,1,5,19],"west":[91,35,109,37],"east":[1,41,19,43],"south":[116,21,117,23]}},
+{"from":[0,0,0],"to":[2,12,14],"faces":{"west":[43,1,57,13],"east":[59,1,73,13],"north":[121,1,123,13],"south":[125,1,127,13]}},
+{"from":[14,0,0],"to":[16,12,14],"faces":{"west":[75,1,89,13],"east":[91,1,105,13],"north":[15,21,17,33],"south":[19,21,21,33]}},
+{"from":[2,4,9],"to":[14,12,11],"faces":{"north":[23,21,35,29],"south":[23,21,35,29]}},
+{"from":[2,0,0],"to":[14,12,2],"faces":{"north":[107,1,119,13],"south":[1,21,13,33]}},
+{"from":[0,12,0],"to":[16,16,15],"faces":{"up":[7,1,23,16],"down":[25,1,41,16],"north":[77,21,93,25],"south":[95,21,111,25],"west":[1,35,16,39],"east":[18,35,33,39]}}]}
+]}
