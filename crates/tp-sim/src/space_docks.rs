@@ -434,7 +434,10 @@ impl World {
         let mut all = vec![];
         for s in d.sections.iter().filter(|s| s.active) {
             let times = |n: u32| (n as u64 * s.multiplier as u64).div_ceil(crate::space::TIMES_ONE as u64).min(u32::MAX as u64) as u32;
-            all.extend(s.requests.iter().map(|r| Request { count: times(r.count), ..*r }));
+            // To a pad, where something was made is no matter: any platform
+            // overhead that has it may bring it.
+            let from = |r: &Request| if d.hub { r.from } else { LocationId::NONE };
+            all.extend(s.requests.iter().map(|r| Request { count: times(r.count), from: from(r), ..*r }));
         }
         let (hub, owner) = (d.hub, d.owner);
         let core = &mut self.space.core;

@@ -161,14 +161,16 @@ impl SpaceProtos {
 }
 
 impl Prototypes {
-    /// The most of an item one rocket carries. Zero: too heavy.
+    /// The most of an item one rocket carries. Zero: too heavy. The one place
+    /// that knows: silos, the space crate and the capacity signal ask here.
     pub fn rocket_load(&self, item: ItemId) -> u32 {
         let Some(p) = self.items.get(item.idx()) else { return 0 };
-        let slots = self.space.silos.values().map(|s| s.slots).max().unwrap_or(0) as u32;
-        let room = slots.saturating_mul(p.stack_size);
-        match p.weight {
-            w if w > 0.0 => f2i(self.space.rocket_lift as f64 / w).clamp(0, room as i64) as u32,
-            _ => room,
+        let lift = if p.weight > 0.0 { f2i(self.space.rocket_lift as f64 / p.weight).clamp(0, u32::MAX as i64) as u32 } else { u32::MAX };
+        match self.space.silos.values().map(|s| s.slots).max() {
+            Some(slots) => lift.min((slots as u32).saturating_mul(p.stack_size)),
+            // No silo is known; an item without a weight has no capacity then.
+            None if lift == u32::MAX => 0,
+            None => lift,
         }
     }
 

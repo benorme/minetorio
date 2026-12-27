@@ -836,3 +836,55 @@ fn what_is_under_way_can_be_restored() {
     (0..3000).for_each(|_| w.tick());
     assert_eq!(w.platform(p).unwrap().view.place, Place::At(HOME));
 }
+
+/// What the crate asks for at a tick happens in that tick of the world, from the
+/// first one on and far beyond the reach of the timing wheel's near slots.
+#[test]
+fn timers_fire_in_the_tick_they_name() {
+    // The tick, by the world's count, that runs when the pod lands.
+    let lands = |w: &mut World| {
+        let due = w.pods().next().unwrap().0.arrive;
+        while w.pods().count() > 0 {
+            w.tick();
+        }
+        assert_eq!(w.now() - 1, due);
+        due
+    };
+    for (left, first) in [(1, 0), (2, 1), (4096, 4095), (4097, 4096), (9000, 8999)] {
+        let mut s = Site::new(st::protos());
+        let pad = s.put(GROUND, "zzz-pad", 0, 0, Dir::N);
+        let nowhere = PodEnd::Ground { location: HOME, pos: Pos::new(0, 0) };
+        let cargo = vec![s.stack("ash", 1)];
+        assert!(s.b.pod(&PodSetup { from: nowhere, to: PodEnd::Entity(pad), cargo: cargo.clone(), left }).is_some());
+        // One that has waited 1000 ticks of the 1500 it has to, though the world
+        // is new.
+        let (p, _) = s.platform("late", vec![Record::new(HOME, &[Wait::and(Cond::Time(1500))]), Record::new(MOOR, &[])], History { waited: 1000, ..Default::default() });
+        let mut w = s.b.finish();
+        assert_eq!(lands(&mut w), first);
+        if left == 1 {
+            // It counts ticks since the last one before the world.
+            let left = |w: &World| w.platform(p).unwrap().view.state != State::Waiting;
+            while !left(&w) {
+                w.tick();
+            }
+            assert_eq!(w.now() - 1, 499);
+        }
+        if left == 9000 {
+            // Late in a world's life, and after loading it there.
+            (0..1_000_000).for_each(|_| w.tick());
+            let mut w = World::load(&w.save()).unwrap();
+            tp_sim::space_testing::fly(&mut w, &PodSetup { from: nowhere, to: PodEnd::Entity(pad), cargo, left: 5000 });
+            let now = w.now();
+            assert_eq!(lands(&mut w), now + 4999);
+        }
+    }
+}
+
+/// The capacity a signal shows is what a rocket takes.
+#[test]
+fn one_number_says_what_a_rocket_carries() {
+    let p = st::protos();
+    let load = |n: &str| p.rocket_load(p.item(n).unwrap());
+    // By weight, by slots, and just one.
+    assert_eq!(["ratchet", "zzz-clod-ore", "zzz-stage", "zzz-kit"].map(load), [100, 4, 40, 1]);
+}

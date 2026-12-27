@@ -76,8 +76,6 @@ pub const STOPPED_ARM_DELIVERS: bool = true;
 /// VERIFY: lamps without a condition shine while sunlight is at most this much
 /// of full, in 1/2^32.
 pub const LAMP_LIGHT: u64 = 1 << 31;
-/// VERIFY: weight one rocket lifts, for the rocket capacity signal.
-pub const ROCKET_LIFT: f64 = 1_000_000.0;
 
 /// Cost only, not behaviour that a trace could show: arrivals nearer than this
 /// many ticks use the timing wheel, later ones a lane waiter.

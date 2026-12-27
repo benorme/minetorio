@@ -13,7 +13,9 @@
 //! What they wake runs in the next tick.
 //!
 //! **Time.** The crate's tick is the world's plus [`EPOCH`], so that imported
-//! platforms can have waited since before the world began.
+//! platforms can have waited since before the world began. A world's first tick
+//! is 0, imported or not; the crate is made with the tick before it. So what is
+//! due in crate tick `EPOCH + t` happens in the world's tick `t`.
 //!
 //! **Timers** share the wheel. Their events carry [`SPACE`] for an entity and
 //! the crate's token, or `SILO_TOKEN` and the id of a silo.
