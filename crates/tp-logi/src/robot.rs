@@ -56,7 +56,7 @@ impl Logi {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn new_robot(&mut self, surface: SurfaceId, force: ForceId, pos: Pos, spec: RobotSpecId, tag: u32, energy: u64, net: u32) -> u32 {
+    pub(crate) fn new_robot(&mut self, surface: SurfaceId, force: ForceId, pos: Pos, spec: RobotSpecId, tag: u32, energy: u64, net: u32) -> u32 {
         self.need_force(force);
         let rob = Robot {
             state: State::Hover as u8,

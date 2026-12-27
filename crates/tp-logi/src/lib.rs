@@ -25,6 +25,7 @@
 mod record;
 mod audit;
 mod dispatch;
+mod host;
 mod math;
 mod near;
 mod network;
@@ -34,6 +35,7 @@ pub mod rules;
 mod snap;
 mod stock;
 
+pub use host::Errand;
 pub use math::{isqrt, Flight};
 pub use query::{ItemTotals, NetCounts, RobotView};
 pub use rules::Tuning;

@@ -395,7 +395,10 @@ impl Logi {
         let j = id.0;
         self.drop_job_orders(j);
         self.jobs[id.idx()].alive = false;
-        for r in 0..self.robots.len() as u32 {
+        // Nobody is on it: spare the search.
+        let Job { inc, done, .. } = self.jobs[id.idx()];
+        let robots = if inc + done > 0 { self.robots.len() } else { 0 };
+        for r in 0..robots as u32 {
             for i in [1, 0] {
                 if self.tasks[r as usize][i].job == j {
                     self.cancel_task(r, i);
