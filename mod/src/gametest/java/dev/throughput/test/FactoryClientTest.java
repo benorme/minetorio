@@ -2,13 +2,14 @@ package dev.throughput.test;
 
 import dev.throughput.Throughput;
 import dev.throughput.client.SimClient;
-import dev.throughput.client.StaticCache;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.Models;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Gallery;
 import dev.throughput.world.Surfaces;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -17,15 +18,27 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.core.BlockPos;
+import org.jspecify.annotations.Nullable;
 
 /** Opens a factory, looks at it, changes it, and measures drawing it. */
 public final class FactoryClientTest implements FabricClientGameTest {
+	/** Set for the run with other mods, so screenshots sit side by side. */
+	private static final String SUFFIX = System.getProperty("throughput.test.suffix", "");
+
+	/** What the test framework starts with. */
+	private static final int DISTANCE = 5;
+
 	private static void check(boolean ok, String what) {
 		if (!ok) {
 			throw new AssertionError(what);
 		}
+	}
+
+	private static ChunkData.@Nullable Entity at(Minecraft mc, int x, int z) {
+		return ThroughputClient.view(mc.level).statics().at(0, x, z);
 	}
 
 	private static void sleep(long ms) {
@@ -38,7 +51,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 
 	/** Into mod/run/screenshots; tests run in mod/build/run/clientGameTest. */
 	private static void shot(ClientGameTestContext context, String name) {
-		context.takeScreenshot(TestScreenshotOptions.of(name).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
+		context.takeScreenshot(TestScreenshotOptions.of(name + SUFFIX).withSize(1600, 900).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
 	}
 
 	private static void look(TestSingleplayerContext game, ClientGameTestContext context, String where) {
@@ -56,9 +69,10 @@ public final class FactoryClientTest implements FabricClientGameTest {
 		try (TestSingleplayerContext game = context.worldBuilder().create()) {
 			save = game.getWorldSave();
 			game.getServer().runCommand("gamemode spectator @a");
-			game.getServer().runCommand("tp open anything");
-			check(game.getServer().computeOnServer(s -> SimHost.active() != null), "/tp open must start a sim");
-			game.getServer().runCommand("execute as @a run tp goto 0");
+			gallery(context, game);
+			game.getServer().runCommand("throughput open anything");
+			check(game.getServer().computeOnServer(s -> SimHost.active() != null), "/throughput open must start a sim");
+			game.getServer().runCommand("execute as @a run throughput goto 0");
 			context.waitFor(mc -> mc.level != null && Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null);
 
 			look(game, context, "0 78 14 180 50");
@@ -82,7 +96,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			context.waitTicks(5);
 			shot(context, "items-held");
 			game.getServer().runCommand("gamemode spectator @a");
-			game.getServer().runCommand("execute as @a run tp stats");
+			game.getServer().runCommand("execute as @a run throughput stats");
 
 			measure(context, game);
 		}
@@ -106,8 +120,8 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			SimClient sim = ThroughputClient.sim();
 			int press = -1;
 
-			for (int i = 0; i < sim.protos().entities.size(); i++) {
-				press = sim.protos().entities.get(i).name().equals("stub-press") ? i : press;
+			for (int i = 0; i < sim.entities().size(); i++) {
+				press = sim.entities().get(i).name().equals("stub-press") ? i : press;
 			}
 
 			// Turned east, straddling the sim chunk border at z = 0.
@@ -118,21 +132,87 @@ public final class FactoryClientTest implements FabricClientGameTest {
 		game.getConnection().waitForChunksRender();
 		shot(context, "after-build");
 		int id = context.computeOnClient(mc -> {
-			StaticCache statics = ThroughputClient.statics();
-			ChunkData.Entity a = statics.at(0, 3, 1);
-			ChunkData.Entity b = statics.at(0, 3, -1);
+			ChunkData.Entity a = at(mc, 3, 1);
+			ChunkData.Entity b = at(mc, 3, -1);
 			check(a != null && b != null && a.id() == b.id(), "both sim chunks must know the new entity");
 			return a.id();
 		});
 		context.runOnClient(mc -> ThroughputClient.sim().push(Action.mine(id)));
-		context.waitFor(mc -> mc.level.getBlockState(pos).isAir() && ThroughputClient.statics().at(0, 3, 1) == null, 100);
+		context.waitFor(mc -> mc.level.getBlockState(pos).isAir() && at(mc, 3, 1) == null, 100);
 	}
 
-	private static void measure(ClientGameTestContext context, TestSingleplayerContext game) {
-		game.getServer().runCommand("tp open anything#stress=24");
-		context.waitTicks(20);
-		look(game, context, "-10 90 58 180 45");
+	private static void gallery(ClientGameTestContext context, TestSingleplayerContext game) {
+		context.runOnClient(mc -> mc.gui.hud.toggle());
+		game.getServer().runCommand("execute as @a run throughput gallery");
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Gallery.DIMENSION && ThroughputClient.sim() != null);
+		inGallery(context, game, "gallery-eye", "0.5 65 13.5 180 5");
+		inGallery(context, game, "gallery-items", "0.5 67 7.5 180 40");
+		inGallery(context, game, "gallery-top-a", "0 99 -14 180 89");
+		sleep(400);
+		shot(context, "gallery-top-b");
 
+		// Along the rows, close enough to judge texels and slices.
+		int row = 0;
+
+		for (int z = 2; z > -52; z -= 9) {
+			for (int x = -20; x <= 20; x += 20) {
+				inGallery(context, game, "gallery-row" + row + "-" + (x + 20) / 20, x + " 74 " + z + " 180 45");
+			}
+
+			row++;
+		}
+
+		// Multi-tile machines from the corner, where slices and moving parts meet.
+		closeUp(context, game, "assembling-machine-3", 1, 0);
+		closeUp(context, game, "assembling-machine-2", 1, 4);
+		closeUp(context, game, "steam-engine", 0, 4);
+		closeUp(context, game, "electric-mining-drill", 1, 8);
+		closeUp(context, game, "lab", 0, 12);
+		closeUp(context, game, "storage-tank", 0, 0);
+		closeUp(context, game, "transport-belt", 1, 0);
+		closeUp(context, game, "bulk-inserter", 0, 0);
+		inGallery(context, game, "gallery-turned", "0 95 -45 180 50");
+		inGallery(context, game, "gallery-measure", "0.5 80 18 180 30");
+		report(context, "gallery");
+
+		// The same view at a usual render distance, then a short one from high up:
+		// whatever lies beyond it can only come from a distant-terrain mod.
+		distance(context, game, 12, "gallery-far12", "0.5 80 18 180 30");
+		distance(context, game, 3, "gallery-far3", "0.5 120 60 180 40");
+		distance(context, game, DISTANCE, "gallery-restored", "0.5 80 18 180 30");
+		context.runOnClient(mc -> mc.gui.hud.toggle());
+	}
+
+	private static void distance(ClientGameTestContext context, TestSingleplayerContext game, int chunks, String name, String where) {
+		context.runOnClient(mc -> mc.options.renderDistance().set(chunks));
+		game.getServer().runCommand("execute in throughput:gallery run teleport @a " + where);
+
+		// Not waitForChunksRender: it expects every chunk of the new distance at
+		// once, but the server hands them over at its own pace.
+		for (int i = 0; i < 10; i++) {
+			context.waitTicks(20);
+			sleep(300);
+		}
+
+		shot(context, name);
+	}
+
+	private static void closeUp(ClientGameTestContext context, TestSingleplayerContext game, String model, int shape, int dir) {
+		ChunkData.Entity e = Gallery.get().find(model, shape, dir);
+		Protos.EntityProto p = Gallery.get().protos.get(e.proto());
+		double back = 1 + Math.max(p.w(), p.h()) * 0.75;
+		inGallery(context, game, "close-" + model, String.format(Locale.ROOT, "%.2f %.2f %.2f 135 35", e.x() / 256.0 + back,
+				Surfaces.PART_Y + back - 0.6, e.z() / 256.0 + back));
+	}
+
+	private static void inGallery(ClientGameTestContext context, TestSingleplayerContext game, String name, String where) {
+		game.getServer().runCommand("execute in throughput:gallery run teleport @a " + where);
+		context.waitTicks(3);
+		game.getConnection().waitForChunksRender();
+		shot(context, name);
+	}
+
+	private static void report(ClientGameTestContext context, String what) {
 		for (int i = 0; i < 10; i++) {
 			sleep(100);
 			context.waitTicks(20);
@@ -142,7 +222,14 @@ public final class FactoryClientTest implements FabricClientGameTest {
 				"%d vertices, %.3f ms render thread, %d belt items, sim %.3f ms/tick, %d fps", DynamicRenderer.INSTANCE.vertices(),
 				DynamicRenderer.INSTANCE.millis(), ThroughputClient.sim().stats().beltItems(),
 				ThroughputClient.sim().stats().avgTickNanos() / 1e6, mc.getFps()));
-		Throughput.LOG.info("TEST dynamic layer under load: {}", result);
+		Throughput.LOG.info("TEST dynamic layer{}, {}: {}", SUFFIX, what, result);
+	}
+
+	private static void measure(ClientGameTestContext context, TestSingleplayerContext game) {
+		game.getServer().runCommand("throughput open anything#stress=24");
+		context.waitTicks(20);
+		look(game, context, "-10 90 58 180 45");
+		report(context, "stress");
 		shot(context, "stress");
 	}
 }

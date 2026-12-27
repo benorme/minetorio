@@ -6,5 +6,6 @@
 	"block.throughput.ground_sand": "Sand",
 	"block.throughput.ground_rock": "Rock",
 	"block.throughput.ground_paved": "Paving",
-	"block.throughput.ground_water": "Shallows"
+	"block.throughput.ground_water": "Shallows",
+	"block.throughput.ground_path": "Stone Path"
 }

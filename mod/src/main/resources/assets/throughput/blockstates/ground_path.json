@@ -1,0 +1,5 @@
+{"variants": {"": [
+	{"model": "throughput:block/ground_path_0"},
+	{"model": "throughput:block/ground_path_1"},
+	{"model": "throughput:block/ground_path_2"}
+]}}

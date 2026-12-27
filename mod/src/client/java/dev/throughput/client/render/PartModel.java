@@ -1,10 +1,8 @@
 package dev.throughput.client.render;
 
-import dev.throughput.client.StaticCache;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
-import dev.throughput.world.Surfaces;
 import java.util.List;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadAtlas;
@@ -38,18 +36,17 @@ final class PartModel implements BlockStateModel {
 	@Override
 	public void emitQuads(QuadEmitter out, BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random,
 			Predicate<@Nullable Direction> cullTest) {
-		StaticCache statics = ThroughputClient.statics();
 		// The region being meshed does not say which level it is from, but a client
 		// has one level at a time and drops meshes in flight when it changes.
 		ClientLevel client = Minecraft.getInstance().level;
-		int surface = client == null ? -1 : Surfaces.of(client);
-		ChunkData.Entity e = statics == null || surface < 0 ? null : statics.at(surface, pos.getX(), pos.getZ());
+		ThroughputClient.View view = ThroughputClient.view(client);
+		ChunkData.Entity e = view == null ? null : view.statics().at(view.surface(), pos.getX(), pos.getZ());
 
 		if (e == null) {
 			return;
 		}
 
-		Protos.EntityProto p = statics.protos().entity(e.proto());
+		Protos.EntityProto p = view.sim().entity(e.proto());
 
 		for (BakedTpModel.BakedQuad q : Models.current().get(p).cell(e.shape(), e.turns(), pos.getX() - e.minX(p), pos.getZ() - e.minZ(p))) {
 			for (int i = 0; i < 4; i++) {
@@ -72,7 +69,8 @@ final class PartModel implements BlockStateModel {
 
 	@Override
 	public void collectParts(RandomSource random, List<BlockStateModelPart> parts) {
-		// Without a position there is nothing to show.
+		// Without a position there is nothing to show. Distant terrain asks this,
+		// gets nothing, and falls back on the colour of the particle sprite.
 	}
 
 	@Override

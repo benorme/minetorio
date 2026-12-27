@@ -5,6 +5,8 @@ import com.google.gson.JsonParseException;
 import dev.throughput.Throughput;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.world.Look;
+import dev.throughput.world.PartBlock;
 import java.io.IOException;
 import java.io.Reader;
 import java.util.HashMap;
@@ -34,11 +36,13 @@ public final class Models {
 		throw new IllegalStateException("Models are not baked yet");
 	});
 
+	private final Map<String, TpModel> source;
 	private final Map<String, BakedTpModel> byName = new HashMap<>();
 	private final Map<String, BakedTpModel> fallbacks = new ConcurrentHashMap<>();
 	private final Function<Identifier, TextureAtlasSprite> sprites;
 
 	private Models(Map<String, TpModel> models, Function<Identifier, TextureAtlasSprite> sprites) {
+		this.source = models;
 		this.sprites = sprites;
 		models.forEach((name, m) -> this.byName.put(name, new BakedTpModel(m, sprites)));
 	}
@@ -93,12 +97,12 @@ public final class Models {
 	private record Root(Map<String, TpModel> models) implements BlockStateModel.UnbakedRoot {
 		@Override
 		public BlockStateModel bake(BlockState state, ModelBaker baker) {
-			return baker.compute(new Key(this.models));
+			return baker.compute(new Key(this.models, state.getValue(PartBlock.LOOK)));
 		}
 
 		@Override
 		public Object visualEqualityGroup(BlockState state) {
-			return this;
+			return state.getValue(PartBlock.LOOK);
 		}
 
 		@Override
@@ -106,23 +110,29 @@ public final class Models {
 		}
 	}
 
-	/** Shares one bake between all states of the block. */
-	private record Key(Map<String, TpModel> models) implements ModelBaker.SharedOperationKey<BlockStateModel> {
+	/** Shares one bake between all states of one look. */
+	private record Key(Map<String, TpModel> models, Look look) implements ModelBaker.SharedOperationKey<BlockStateModel> {
 		@Override
 		public BlockStateModel compute(ModelBaker baker) {
 			Function<Identifier, TextureAtlasSprite> sprites = id -> baker.materials().get(new Material(id), () -> "tpmodel").sprite();
-			current = new Models(this.models, sprites);
-			return new PartModel(baker.materials().get(new Material(PLAIN), () -> "tpmodel"));
+			Models now = current;
+
+			// Every look shares the one set of baked models.
+			if (now.source != this.models) {
+				current = new Models(this.models, sprites);
+			}
+
+			return new PartModel(baker.materials().get(new Material(Identifier.withDefaultNamespace(this.look.sprite)), () -> "tpmodel"));
 		}
 
 		@Override
 		public boolean equals(Object o) {
-			return o instanceof Key k && k.models == this.models;
+			return o instanceof Key k && k.models == this.models && k.look == this.look;
 		}
 
 		@Override
 		public int hashCode() {
-			return System.identityHashCode(this.models);
+			return System.identityHashCode(this.models) + this.look.ordinal();
 		}
 	}
 }

@@ -1,1 +1,14 @@
-{"variants": {"": {"model": "throughput:block/ground_soil"}}}
+{"variants": {"": [
+	{"model": "throughput:block/ground_soil_0"},
+	{"model": "throughput:block/ground_soil_0", "y": 90},
+	{"model": "throughput:block/ground_soil_0", "y": 180},
+	{"model": "throughput:block/ground_soil_0", "y": 270},
+	{"model": "throughput:block/ground_soil_1"},
+	{"model": "throughput:block/ground_soil_1", "y": 90},
+	{"model": "throughput:block/ground_soil_1", "y": 180},
+	{"model": "throughput:block/ground_soil_1", "y": 270},
+	{"model": "throughput:block/ground_soil_2"},
+	{"model": "throughput:block/ground_soil_2", "y": 90},
+	{"model": "throughput:block/ground_soil_2", "y": 180},
+	{"model": "throughput:block/ground_soil_2", "y": 270}
+]}}

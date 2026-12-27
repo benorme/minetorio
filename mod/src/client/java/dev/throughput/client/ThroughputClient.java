@@ -2,12 +2,14 @@ package dev.throughput.client;
 
 import dev.throughput.Throughput;
 import dev.throughput.client.render.DynamicRenderer;
+import dev.throughput.client.render.GalleryLabels;
 import dev.throughput.client.render.Models;
 import dev.throughput.client.render.SimItemModel;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Gallery;
 import dev.throughput.world.Surfaces;
 import java.util.Locale;
 import net.fabricmc.api.ClientModInitializer;
@@ -30,17 +32,25 @@ public final class ThroughputClient implements ClientModInitializer {
 	public static final ResourceKey<DebugScreenEntry> DEBUG_LINE = ResourceKey.create(ClientRegistries.DEBUG_SCREEN_ENTRY,
 			Throughput.id("dynamic_layer"));
 
-	private static volatile @Nullable StaticCache statics;
-	private static @Nullable LocalSimClient sim;
-
-	/** The sim this client is looking at, or null. Client thread. */
-	public static @Nullable SimClient sim() {
-		return sim;
+	/** What the current level shows, and where it is in that sim. */
+	public record View(SimClient sim, StaticCache statics, int surface, ResourceKey<Level> dimension) {
 	}
 
-	/** Any thread; null when no sim is open. */
-	public static @Nullable StaticCache statics() {
-		return statics;
+	private static volatile @Nullable View view;
+	/** Kept while the player is elsewhere, so its event listener stays the only one. */
+	private static @Nullable LocalSimClient local;
+	private static @Nullable StaticCache localStatics;
+
+	/** The sim shown in the level the client is in, or null. Client thread. */
+	public static @Nullable SimClient sim() {
+		View v = view;
+		return v == null ? null : v.sim;
+	}
+
+	/** Any thread. Null unless {@code level} shows a sim. */
+	public static @Nullable View view(@Nullable Level level) {
+		View v = view;
+		return v == null || level == null || level.dimension() != v.dimension ? null : v;
 	}
 
 	@Override
@@ -50,41 +60,53 @@ public final class ThroughputClient implements ClientModInitializer {
 		Registry.register(BuiltInClientRegistries.DEBUG_SCREEN_ENTRY, DEBUG_LINE, new DebugLine());
 		ClientTickEvents.END_CLIENT_TICK.register(ThroughputClient::follow);
 		LevelRenderEvents.COLLECT_SUBMITS.register(DynamicRenderer.INSTANCE::submit);
+		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 	}
 
-	/** Picks up a sim being opened, replaced or closed. */
+	/** Picks up a sim being opened, replaced or closed, and changes of level. */
 	private static void follow(Minecraft mc) {
 		SimHost host = mc.level != null && mc.hasSingleplayerServer() ? SimHost.active() : null;
 
-		if (sim == null ? host == null : sim.host == host) {
-			return;
-		}
+		if (local == null ? host != null : local.host != host) {
+			local = host == null ? null : new LocalSimClient(host);
+			StaticCache cache = local == null ? null : new StaticCache(local);
+			localStatics = cache;
 
-		if (host == null) {
-			sim = null;
-			statics = null;
-			return;
-		}
-
-		LocalSimClient client = new LocalSimClient(host);
-		StaticCache cache = new StaticCache(client);
-		client.onEvent(e -> {
-			if (statics == cache && e instanceof SimEvent.EntityEvent entity) {
-				onEntity(cache, entity);
+			if (local != null) {
+				local.onEvent(e -> {
+					if (localStatics == cache && e instanceof SimEvent.EntityEvent entity) {
+						onEntity(local, cache, entity);
+					}
+				});
 			}
-		});
-		sim = client;
-		statics = cache;
+		}
 
-		// Sections meshed before the sim appeared drew no parts.
-		if (mc.level != null && Surfaces.of(mc.level) >= 0) {
-			mc.levelExtractor.allChanged();
+		ClientLevel level = mc.level;
+		View old = view;
+		View now = null;
+
+		if (level != null && level.dimension() == Gallery.DIMENSION) {
+			boolean same = old != null && old.sim instanceof GallerySimClient;
+			SimClient gallery = same ? old.sim : new GallerySimClient();
+			now = same ? old : new View(gallery, new StaticCache(gallery), 0, Gallery.DIMENSION);
+		} else if (level != null && local != null && Surfaces.of(level) >= 0) {
+			boolean same = old != null && old.sim == local && old.dimension == level.dimension();
+			now = same ? old : new View(local, localStatics, Surfaces.of(level), level.dimension());
+		}
+
+		if (now != old) {
+			view = now;
+
+			// Sections meshed before the sim appeared drew no parts.
+			if (now != null) {
+				mc.levelExtractor.allChanged();
+			}
 		}
 	}
 
-	private static void onEntity(StaticCache cache, SimEvent.EntityEvent event) {
+	private static void onEntity(SimClient sim, StaticCache cache, SimEvent.EntityEvent event) {
 		ChunkData.Entity e = event.entity();
-		Protos.EntityProto p = cache.protos().entity(e.proto());
+		Protos.EntityProto p = sim.entity(e.proto());
 
 		if (p == null) {
 			return;
@@ -109,6 +131,8 @@ public final class ThroughputClient implements ClientModInitializer {
 		@Override
 		public void display(DebugScreenDisplayer out, @Nullable Level level, @Nullable LevelChunk clientChunk,
 				@Nullable LevelChunk serverChunk) {
+			SimClient sim = sim();
+
 			if (sim != null) {
 				DynamicRenderer r = DynamicRenderer.INSTANCE;
 				out.addPriorityLine(String.format(Locale.ROOT, "Throughput: %d verts, %.3f ms cpu | sim %.3f ms/tick", r.vertices(),

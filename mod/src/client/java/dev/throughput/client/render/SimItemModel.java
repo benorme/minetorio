@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.item.ItemModel;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.item.ModelRenderProperties;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.ResolvedModel;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.Direction;
@@ -38,14 +39,14 @@ public final class SimItemModel implements ItemModel {
 	public void update(ItemStackRenderState out, ItemStack stack, ItemModelResolver resolver, ItemDisplayContext context,
 			@Nullable ClientLevel level, @Nullable ItemOwner owner, int seed) {
 		String name = stack.getOrDefault(Throughput.SIM_ITEM, "");
-		ItemIcons.Icon icon = ItemIcons.byName(name);
+		TextureAtlasSprite icon = ItemIcons.byName(name);
 		out.appendModelIdentityElement(this);
 		out.appendModelIdentityElement(name);
 		ItemStackRenderState.LayerRenderState layer = out.newLayer();
 		layer.setExtents(EXTENTS);
 		layer.setLocalTransform(this.transformation);
 		this.properties.applyToLayer(layer, context);
-		Material.Baked material = new Material.Baked(icon.sprite(), false);
+		Material.Baked material = new Material.Baked(icon, false);
 		layer.setParticleMaterial(material);
 		QuadEmitter emitter = layer.emitter();
 
@@ -58,8 +59,6 @@ public final class SimItemModel implements ItemModel {
 				emitter.uv(0, 1, 0).uv(1, 1, 1).uv(2, 0, 1).uv(3, 0, 0);
 			}
 
-			int c = icon.color();
-			emitter.color(c, c, c, c);
 			emitter.materialBake(material, QuadEmitter.BAKE_NORMALIZED);
 			emitter.emit();
 		}

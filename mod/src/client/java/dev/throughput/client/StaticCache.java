@@ -1,7 +1,6 @@
 package dev.throughput.client;
 
 import dev.throughput.nat.ChunkData;
-import dev.throughput.nat.Protos;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
@@ -15,40 +14,34 @@ public final class StaticCache {
 	private record Key(int surface, int cx, int cz) {
 	}
 
-	private record Entry(ChunkData data, short[] coverage) {
-	}
-
 	private final SimClient sim;
-	private final ConcurrentHashMap<Key, Entry> chunks = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<Key, SimClient.Statics> chunks = new ConcurrentHashMap<>();
+	private volatile int version;
 
 	StaticCache(SimClient sim) {
 		this.sim = sim;
 	}
 
-	public Protos protos() {
-		return this.sim.protos();
+	private SimClient.Statics chunk(int surface, int cx, int cz) {
+		Key key = new Key(surface, cx, cz);
+		SimClient.Statics s = this.chunks.get(key);
+		return s != null ? s : this.chunks.computeIfAbsent(key, k -> this.sim.chunk(k.surface, k.cx, k.cz));
 	}
 
 	public ChunkData.@Nullable Entity at(int surface, int x, int z) {
-		Key key = new Key(surface, x >> 5, z >> 5);
-		Entry e = this.chunks.get(key);
-
-		if (e == null) {
-			e = this.chunks.computeIfAbsent(key, k -> {
-				ChunkData data = this.sim.chunk(k.surface, k.cx, k.cz);
-				return new Entry(data, data.coverage(this.sim.protos()));
-			});
-		}
-
-		int i = e.coverage[ChunkData.index(x, z)];
-		return i == 0 ? null : e.data.entities[i - 1];
+		SimClient.Statics s = chunk(surface, x >> 5, z >> 5);
+		int i = s.coverage()[ChunkData.index(x, z)];
+		return i == 0 ? null : s.entities()[i - 1];
 	}
 
 	/** Static entities of a sim chunk; ones on a border appear in each chunk. */
 	public ChunkData.Entity[] entities(int surface, int cx, int cz) {
-		at(surface, cx << 5, cz << 5);
-		Entry e = this.chunks.get(new Key(surface, cx, cz));
-		return e == null ? new ChunkData.Entity[0] : e.data.entities;
+		return chunk(surface, cx, cz).entities();
+	}
+
+	/** Changes whenever anything read from here may have. Client thread. */
+	public int version() {
+		return this.version;
 	}
 
 	void invalidate(int surface, int minX, int minZ, int maxX, int maxZ) {
@@ -57,5 +50,7 @@ public final class StaticCache {
 				this.chunks.remove(new Key(surface, cx, cz));
 			}
 		}
+
+		this.version++;
 	}
 }

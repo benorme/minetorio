@@ -6,6 +6,7 @@ import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
+import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 
@@ -13,14 +14,20 @@ import net.minecraft.client.Minecraft;
 final class LocalSimClient implements SimClient {
 	private static final int VIEW = 0;
 	final SimHost host;
+	private final NativeFrame frame = new NativeFrame(new Frame());
 
 	LocalSimClient(SimHost host) {
 		this.host = host;
 	}
 
 	@Override
-	public Protos protos() {
-		return this.host.protos();
+	public List<Protos.EntityProto> entities() {
+		return this.host.protos().entities;
+	}
+
+	@Override
+	public List<Protos.ItemProto> items() {
+		return this.host.protos().items;
 	}
 
 	@Override
@@ -34,13 +41,15 @@ final class LocalSimClient implements SimClient {
 	}
 
 	@Override
-	public void copyFrame(Frame into) {
-		this.host.copyFrame(VIEW, into);
+	public SimFrame frame() {
+		this.host.copyFrame(VIEW, this.frame.data);
+		return this.frame;
 	}
 
 	@Override
-	public ChunkData chunk(int surface, int cx, int cz) {
-		return this.host.chunk(surface, cx, cz);
+	public Statics chunk(int surface, int cx, int cz) {
+		ChunkData data = this.host.chunk(surface, cx, cz);
+		return new Statics(data.entities, data.coverage(this.host.protos()));
 	}
 
 	@Override
@@ -51,5 +60,92 @@ final class LocalSimClient implements SimClient {
 	@Override
 	public void onEvent(Consumer<SimEvent> listener) {
 		this.host.addListener(e -> Minecraft.getInstance().execute(() -> listener.accept(e)));
+	}
+
+	private record NativeFrame(Frame data) implements SimFrame {
+		@Override
+		public long tick() {
+			return this.data.tick;
+		}
+
+		@Override
+		public int items() {
+			return this.data.items;
+		}
+
+		@Override
+		public int arms() {
+			return this.data.arms;
+		}
+
+		@Override
+		public int anims() {
+			return this.data.anims;
+		}
+
+		@Override
+		public int itemX(int i) {
+			return this.data.itemX(i);
+		}
+
+		@Override
+		public int itemZ(int i) {
+			return this.data.itemZ(i);
+		}
+
+		@Override
+		public int itemY(int i) {
+			return this.data.itemY(i);
+		}
+
+		@Override
+		public int itemId(int i) {
+			return this.data.itemId(i);
+		}
+
+		@Override
+		public int itemVx(int i) {
+			return this.data.itemVx(i);
+		}
+
+		@Override
+		public int itemVz(int i) {
+			return this.data.itemVz(i);
+		}
+
+		@Override
+		public int armEntity(int i) {
+			return this.data.armEntity(i);
+		}
+
+		@Override
+		public int armRot(int i) {
+			return this.data.armRot(i);
+		}
+
+		@Override
+		public int armExt(int i) {
+			return this.data.armExt(i);
+		}
+
+		@Override
+		public int armItem(int i) {
+			return this.data.armItem(i);
+		}
+
+		@Override
+		public int animEntity(int i) {
+			return this.data.animEntity(i);
+		}
+
+		@Override
+		public int animState(int i) {
+			return this.data.animState(i);
+		}
+
+		@Override
+		public int animProgress(int i) {
+			return this.data.animProgress(i);
+		}
 	}
 }

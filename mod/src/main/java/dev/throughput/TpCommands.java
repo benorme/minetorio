@@ -1,15 +1,13 @@
 package dev.throughput;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import com.mojang.brigadier.tree.CommandNode;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Gallery;
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
-import java.util.List;
 import java.util.Locale;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandPermissionLevels;
@@ -22,31 +20,37 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
-/** {@code open}, {@code goto} and {@code stats}. */
+/** {@code /throughput open|goto|gallery|stats}. */
 final class TpCommands {
 	private TpCommands() {
 	}
 
 	static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-		List<LiteralArgumentBuilder<CommandSourceStack>> subs = List.of(
-				Commands.literal("open").then(Commands.argument("bundle", StringArgument.greedyString())
-						.executes(c -> open(c.getSource(), StringArgument.getString(c, "bundle")))),
-				Commands.literal("goto").then(Commands.argument("surface", IntegerArgument.integer(0, Surfaces.POOL - 1))
-						.executes(c -> goTo(c.getSource(), IntegerArgument.getInteger(c, "surface")))),
-				Commands.literal("stats").executes(c -> stats(c.getSource())));
+		dispatcher.register(Commands.literal("throughput")
+				.requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
+				.then(Commands.literal("open").then(Commands.argument("bundle", StringArgument.greedyString())
+						.executes(c -> open(c.getSource(), StringArgument.getString(c, "bundle")))))
+				.then(Commands.literal("goto").then(Commands.argument("surface", IntegerArgument.integer(0, Surfaces.POOL - 1))
+						.executes(c -> goTo(c.getSource(), IntegerArgument.getInteger(c, "surface")))))
+				.then(Commands.literal("gallery").executes(c -> gallery(c.getSource())))
+				.then(Commands.literal("stats").executes(c -> stats(c.getSource()))));
+	}
 
-		LiteralArgumentBuilder<CommandSourceStack> own = Commands.literal("throughput")
-				.requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS));
-		subs.forEach(own::then);
-		dispatcher.register(own);
+	private static void send(ServerPlayer player, ServerLevel level, double x, double z) {
+		player.teleport(new TeleportTransition(level, new Vec3(x, Surfaces.PART_Y + 1, z), Vec3.ZERO, 180, 20, TeleportTransition.DO_NOTHING));
+	}
 
-		// Vanilla's /tp is a redirect to /teleport, and Brigadier ignores the
-		// children of a redirecting node, so ours have to hang off the target.
-		CommandNode<CommandSourceStack> teleport = dispatcher.getRoot().getChild("teleport");
+	private static int gallery(CommandSourceStack source) throws CommandSyntaxException {
+		ServerPlayer player = source.getPlayerOrException();
+		ServerLevel level = source.getServer().getLevel(Gallery.DIMENSION);
 
-		if (teleport != null) {
-			subs.forEach(s -> teleport.addChild(s.build()));
+		if (level == null) {
+			source.sendFailure(Component.literal("The gallery dimension is missing from this world"));
+			return 0;
 		}
+
+		send(player, level, 0.5, 14.5);
+		return 1;
 	}
 
 	private static int open(CommandSourceStack source, String bundle) {
@@ -67,13 +71,12 @@ final class TpCommands {
 		ServerLevel level = source.getServer().getLevel(Surfaces.dimension(surface));
 
 		if (host == null || level == null || surface >= host.protos().surfaces.size()) {
-			source.sendFailure(Component.literal(host == null ? "No factory is open; use /tp open <bundle> first" : "No such surface"));
+			source.sendFailure(Component.literal(host == null ? "No factory is open; use /throughput open <bundle> first" : "No such surface"));
 			return 0;
 		}
 
 		Protos.SurfaceProto s = host.protos().surfaces.get(surface);
-		Vec3 pos = new Vec3(s.spawnX() + 0.5, Surfaces.PART_Y + 1, s.spawnZ() + 0.5);
-		player.teleport(new TeleportTransition(level, pos, Vec3.ZERO, 180, 20, TeleportTransition.DO_NOTHING));
+		send(player, level, s.spawnX() + 0.5, s.spawnZ() + 0.5);
 		source.sendSuccess(() -> Component.literal("Arrived at " + s.name()), false);
 		return 1;
 	}

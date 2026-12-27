@@ -88,3 +88,12 @@ test {
 loom.runs.configureEach {
 	vmArg '--enable-native-access=ALL-UNNAMED'
 }
+
+// `./gradlew runClientGameTest -Pcompat` adds the jars in run/mods. Screenshots
+// and measurements are then marked "compat" so the two runs can be compared.
+if (project.hasProperty('compat')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dfabric.addMods=${file('run/mods').absolutePath}"
+		vmArg '-Dthroughput.test.suffix=-compat'
+	}
+}

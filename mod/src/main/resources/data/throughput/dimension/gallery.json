@@ -1,0 +1,7 @@
+{
+	"type": "throughput:surface",
+	"generator": {
+		"type": "throughput:gallery",
+		"biome": "throughput:surface"
+	}
+}

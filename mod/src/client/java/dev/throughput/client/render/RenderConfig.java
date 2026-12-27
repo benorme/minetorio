@@ -1,0 +1,16 @@
+package dev.throughput.client.render;
+
+import net.minecraft.util.LightCoordsUtil;
+
+/** Reach of the moving layer. Constants until there is a settings screen. */
+final class RenderConfig {
+	/** Sim chunks around the camera's own in which anything moves: 64 to 96 tiles. */
+	static final int NEAR_CHUNKS = 2;
+	/** Freely turning parts (gears, fans, augers) are left out beyond this many tiles. */
+	static final float SPIN_DISTANCE = 48;
+	static final float LABEL_DISTANCE = 64;
+	static final int FULL_BRIGHT = LightCoordsUtil.pack(15, 15);
+
+	private RenderConfig() {
+	}
+}

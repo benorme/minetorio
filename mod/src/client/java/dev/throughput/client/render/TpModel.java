@@ -17,13 +17,19 @@ import org.jspecify.annotations.Nullable;
  * A parsed {@code tpmodel}: boxes in pixels from the footprint's north-west
  * bottom corner, authored facing north.
  */
-public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand) {
+public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt) {
+	/**
+	 * Texels cut from each side of a face. The terrain shader blends a little
+	 * across texel borders, and faces lie side by side in a machine's sheet.
+	 */
+	private static final float UV_INSET = 0.1f;
+
 	/** One rectangle; corners run top-left, bottom-left, bottom-right, top-right as seen from outside. */
 	public record Quad(float[] pos, float[] uv, Direction face, Identifier texture, boolean glow, int color) {
 	}
 
 	/** value = offset + scale * wave(rate * driver); degrees or pixels. */
-	public record Anim(boolean slide, float[] pivot, float[] axis, Driver driver, float scale, float offset, float rate, boolean triangle) {
+	public record Anim(boolean slide, boolean free, float[] pivot, float[] axis, Driver driver, float scale, float offset, float rate, boolean triangle) {
 		float value(float v) {
 			v *= this.rate;
 
@@ -58,8 +64,11 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand) {
 		}
 	}
 
-	/** {@code parent} indexes an earlier part, or is -1. */
-	public record Part(int parent, @Nullable Anim anim, int @Nullable [] shapes, boolean dynamic, List<Quad> quads) {
+	/**
+	 * {@code parent} indexes an earlier part, or is -1. {@code spins} if it or
+	 * anything it hangs on turns freely.
+	 */
+	public record Part(int parent, @Nullable Anim anim, int @Nullable [] shapes, boolean dynamic, boolean spins, List<Quad> quads) {
 		boolean visible(int shape) {
 			if (this.shapes == null) {
 				return true;
@@ -155,13 +164,14 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand) {
 					}
 
 					float[] uv = floats(f.getValue().getAsJsonArray());
-					quads.add(quad(from, to, face, uv[0] / texSize[0], uv[1] / texSize[1], uv[2] / texSize[0], uv[3] / texSize[1], tex,
-							glow, -1));
+					quads.add(quad(from, to, face, (uv[0] + UV_INSET) / texSize[0], (uv[1] + UV_INSET) / texSize[1],
+							(uv[2] - UV_INSET) / texSize[0], (uv[3] - UV_INSET) / texSize[1], tex, glow, -1));
 				}
 			}
 
 			names.put(GsonHelper.getAsString(p, "name"), parts.size());
-			parts.add(new Part(parent, anim, shapes, anim != null || parent >= 0 && parts.get(parent).dynamic, List.copyOf(quads)));
+			parts.add(new Part(parent, anim, shapes, anim != null || parent >= 0 && parts.get(parent).dynamic,
+					anim != null && anim.free || parent >= 0 && parts.get(parent).spins, List.copyOf(quads)));
 		}
 
 		Hand hand = null;
@@ -176,7 +186,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand) {
 			}
 		}
 
-		return new TpModel((int) footprint[0], (int) footprint[1], List.copyOf(parts), hand);
+		return new TpModel((int) footprint[0], (int) footprint[1], List.copyOf(parts), hand, GsonHelper.getAsFloat(attach, "rest_ext", 1));
 	}
 
 	private static Anim parseAnim(JsonObject a) {
@@ -186,7 +196,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand) {
 		case "spin", "swing" -> false;
 		default -> throw new JsonParseException("Unknown animation " + kind);
 		};
-		return new Anim(slide, floats(GsonHelper.getAsJsonArray(a, "pivot")), floats(GsonHelper.getAsJsonArray(a, "axis")),
+		return new Anim(slide, kind.equals("spin"), a.has("pivot") ? floats(GsonHelper.getAsJsonArray(a, "pivot")) : new float[3], floats(GsonHelper.getAsJsonArray(a, "axis")),
 				Driver.of(GsonHelper.getAsString(a, "driver")), GsonHelper.getAsFloat(a, "scale", 1), GsonHelper.getAsFloat(a, "offset", 0),
 				GsonHelper.getAsFloat(a, "rate", 1), GsonHelper.getAsString(a, "wave", "none").equals("tri"));
 	}
@@ -232,17 +242,17 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand) {
 
 		if (!arm) {
 			box(body, color, 0, 0, 0, w * 16, belt ? 4 : height * 16, h * 16);
-			return new TpModel(w, h, List.of(new Part(-1, null, null, false, List.copyOf(body))), null);
+			return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body))), null, 1);
 		}
 
 		box(body, color, 4, 0, 4, 12, 9, 12);
 		List<Quad> boom = new ArrayList<>();
 		// Drawn at full reach; arm_ext slides it back from there.
 		box(boom, color, 7, 9, -8, 9, 11, 9);
-		Anim turn = new Anim(false, new float[] {8, 0, 8}, new float[] {0, -1, 0}, Driver.ARM_ROT, 360, 0, 1, false);
-		Anim reach = new Anim(true, new float[3], new float[] {0, 0, -1}, Driver.ARM_EXT, 16, -16, 1, false);
-		return new TpModel(w, h, List.of(new Part(-1, null, null, false, List.copyOf(body)), new Part(-1, turn, null, true, List.of()),
-				new Part(1, reach, null, true, List.copyOf(boom))), new Hand(2, new float[] {8, 7, -8}));
+		Anim turn = new Anim(false, false, new float[] {8, 0, 8}, new float[] {0, -1, 0}, Driver.ARM_ROT, 360, 0, 1, false);
+		Anim reach = new Anim(true, false, new float[3], new float[] {0, 0, -1}, Driver.ARM_EXT, 16, -16, 1, false);
+		return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body)), new Part(-1, turn, null, true, false, List.of()),
+				new Part(1, reach, null, true, false, List.copyOf(boom))), new Hand(2, new float[] {8, 7, -8}), 1);
 	}
 
 	static int fallbackColor(String name) {

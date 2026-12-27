@@ -1,1 +1,14 @@
-{"variants": {"": {"model": "throughput:block/ground_sand"}}}
+{"variants": {"": [
+	{"model": "throughput:block/ground_sand_0"},
+	{"model": "throughput:block/ground_sand_0", "y": 90},
+	{"model": "throughput:block/ground_sand_0", "y": 180},
+	{"model": "throughput:block/ground_sand_0", "y": 270},
+	{"model": "throughput:block/ground_sand_1"},
+	{"model": "throughput:block/ground_sand_1", "y": 90},
+	{"model": "throughput:block/ground_sand_1", "y": 180},
+	{"model": "throughput:block/ground_sand_1", "y": 270},
+	{"model": "throughput:block/ground_sand_2"},
+	{"model": "throughput:block/ground_sand_2", "y": 90},
+	{"model": "throughput:block/ground_sand_2", "y": 180},
+	{"model": "throughput:block/ground_sand_2", "y": 270}
+]}}

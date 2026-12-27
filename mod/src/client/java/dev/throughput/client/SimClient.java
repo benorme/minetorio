@@ -1,22 +1,35 @@
 package dev.throughput.client;
 
 import dev.throughput.nat.ChunkData;
-import dev.throughput.nat.Frame;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.ActionPayload;
 import dev.throughput.sim.SimEvent;
+import java.util.List;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import org.jspecify.annotations.Nullable;
 
 /**
  * All that rendering and screens may know about the sim. Single-player reads
  * the server's world in place ({@link LocalSimClient}); multiplayer will read a
- * local replica fed by the action stream, behind this same interface.
+ * local replica fed by the action stream, behind this same interface. The
+ * gallery is a third, with no sim at all.
  */
 public interface SimClient {
-	Protos protos();
+	/** Static entities of a sim chunk, and per tile 1 + the index of what covers it, or 0. */
+	record Statics(ChunkData.Entity[] entities, short[] coverage) {
+	}
+
+	/** Prototype tables; the row index is the id. */
+	List<Protos.EntityProto> entities();
+
+	List<Protos.ItemProto> items();
+
+	default Protos.@Nullable EntityProto entity(int id) {
+		return id < entities().size() ? entities().get(id) : null;
+	}
 
 	/** Fractional sim time now; minus a frame's tick, how far to extrapolate. */
 	double simTime();
@@ -24,11 +37,11 @@ public interface SimClient {
 	/** Centre and radius in 32x32 sim chunks. */
 	void setView(int surface, int cx, int cz, int near, int far);
 
-	/** Render thread only. */
-	void copyFrame(Frame into);
+	/** The latest frame, valid until the next call. Render thread only. */
+	SimFrame frame();
 
 	/** Any thread; chunk meshing calls this. */
-	ChunkData chunk(int surface, int cx, int cz);
+	Statics chunk(int surface, int cx, int cz);
 
 	NativeWorld.Stats stats();
 
