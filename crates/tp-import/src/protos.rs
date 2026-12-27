@@ -35,6 +35,16 @@ const LOOSE: &[&str] = &[
     "legacy-straight-rail", "locomotive", "logistic-robot", "plant", "rail-ramp", "resource",
     "simple-entity", "spider-vehicle", "straight-rail", "tree", "unit",
 ];
+/// Things a layout can contain that the sim gives no behaviour of its own:
+/// markers, remains, loose items, passing effects. They get rows (always inert)
+/// so that every entity in a bundle has a prototype id.
+const PASSIVE: &[&str] = &[
+    "arrow", "artillery-flare", "artillery-projectile", "beam", "capture-robot", "character", "character-corpse",
+    "corpse", "deconstructible-tile-proxy", "entity-ghost", "explosion", "fire", "highlight-box", "item-entity",
+    "item-request-proxy", "lightning", "particle-source", "projectile", "rail-remnants", "rocket-silo-rocket",
+    "rocket-silo-rocket-shadow", "segment", "segmented-unit", "smoke-with-trigger", "speech-bubble", "spider-leg",
+    "spider-unit", "sticker", "stream", "tile-ghost",
+];
 /// Layers a building collides with when its prototype names none.
 const DEFAULT_LAYERS: &[&str] = &["is_lower_object", "is_object", "item", "object", "player", "water_tile"];
 
@@ -484,9 +494,14 @@ fn allowed(v: &Value) -> u8 {
     list(v).iter().fold(0, |a, n| a | bit(n))
 }
 
+/// Categories whose prototypes are entities, in no particular order.
+pub(crate) fn entity_kinds() -> impl Iterator<Item = &'static str> {
+    [SOLID, LOOSE, PASSIVE].into_iter().flatten().copied()
+}
+
 /// Parse the text of a dump.
 pub fn parse(json: &str) -> Res<Prototypes> {
-    from_value(&serde_json::from_str(json).map_err(|e| e.to_string())?)
+    from_value(&crate::slim::parse(json).map_err(|e| e.to_string())?)
 }
 
 pub fn from_value(root: &Value) -> Res<Prototypes> {
@@ -498,7 +513,7 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
         .flatten()
         .filter(|(_, p)| !p["stack_size"].is_null())
         .collect();
-    let entity_rows: Vec<(&str, bool, &String, &Value)> = [(SOLID, true), (LOOSE, false)]
+    let entity_rows: Vec<(&str, bool, &String, &Value)> = [(SOLID, true), (LOOSE, false), (PASSIVE, false)]
         .into_iter()
         .flat_map(|(kinds, solid)| kinds.iter().map(move |k| (*k, solid)))
         .flat_map(|(k, solid)| category(root, k).map(move |(n, p)| (k, solid, n, p)))

@@ -1,0 +1,2 @@
+{"id":60,"name":"bridge","type":"space-platform-hub","x":0,"y":0,"tiles":[8,8],"box":[-999,-999,999,999],"force":"crew","cargo_hatches":[{"owner":60,"busy":false,"reserved":false}],"inventories":[{"index":1,"name":"hub_main","size":60,"slots":[[1,"zinc-peg","normal",30]]}]}
+{"id":61,"name":"net","type":"asteroid-collector","x":2176,"y":-1920,"tiles":[3,3],"box":[1817,-2279,2535,-1561],"force":"crew","filters":[[1,"grit"]]}

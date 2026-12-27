@@ -1,0 +1,30 @@
+{
+ "index": 3,
+ "name": "barge-1",
+ "platform": 1,
+ "chunks": [
+  [
+   -1,
+   -1
+  ],
+  [
+   0,
+   -1
+  ],
+  [
+   -1,
+   0
+  ],
+  [
+   0,
+   0
+  ]
+ ],
+ "properties": {
+  "pull": 0
+ },
+ "daytime": 0,
+ "always_day": true,
+ "has_global_electric_network": true,
+ "global_electric_network": 61
+}

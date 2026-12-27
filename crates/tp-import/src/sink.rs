@@ -1,0 +1,295 @@
+//! The boundary between a bundle and whatever builds a world from it.
+//!
+//! [`Mapper`] turns records into calls on a [`Sink`], one function per record
+//! class. It converts units to the sim's (micro-joules, 1/65536 fluid, shares
+//! in 1/2^32) and drops what the format says to ignore; it holds no state and
+//! makes no decisions about the world.
+//!
+//! Order of calls: per surface `surface`, `ground`, `ore`, then for each entity
+//! `place` followed directly by its state calls, then `fluid_pool`; at the end
+//! the global records. Entities may refer to units placed later, so a builder
+//! resolves [`Ref`]s after the surface (or everything) is in.
+
+use crate::bundle::{At, Record, Visitor};
+use crate::model::*;
+use tp_base::*;
+use tp_sim::proto::{CERTAIN, FLUID_ONE};
+
+/// Whether the builder took something. The error stops the import.
+pub type Take = Result<(), String>;
+
+/// What every entity has. `unit` is its unit number, or 0 for the scenery and
+/// loose items that have none; those get no further calls except `loose_item`.
+#[derive(Clone, Copy, Debug)]
+pub struct Placement {
+    pub unit: u64,
+    pub proto: EntityProtoId,
+    pub pos: Pos,
+    pub dir: Dir,
+    /// 65536 per turn; `dir` as an orientation unless it stands at an angle.
+    pub orientation: u16,
+    pub mirrored: bool,
+    pub quality: QualityId,
+    pub force: ForceId,
+    /// Remaining health when damaged.
+    pub health: Option<f64>,
+    pub to_be_deconstructed: bool,
+}
+
+/// Progress of a machine that turns inputs into outputs.
+#[derive(Clone, Copy, Debug)]
+pub struct CraftState {
+    pub recipe: RecipeId,
+    pub recipe_quality: QualityId,
+    /// A craft is under way: its ingredients are already taken.
+    pub crafting: bool,
+    /// Shares of the current craft and of the bonus craft, 1/2^32.
+    pub progress: u64,
+    pub bonus: u64,
+    pub finished: u64,
+    /// Finished parts of the rocket, for silos.
+    pub rocket_parts: u32,
+}
+
+/// One end of a wire.
+#[derive(Clone, Copy, Debug)]
+pub struct WireEnd {
+    pub entity: Ref,
+    pub connector: Connector,
+}
+
+/// Contents of one fluid storage.
+#[derive(Clone, Copy, Debug)]
+pub struct FluidFill {
+    /// `NONE` when empty.
+    pub fluid: FluidId,
+    /// 1/65536 unit.
+    pub amount: u64,
+    pub temperature: f64,
+}
+
+/// What a world builder must accept. No method has a default, so a builder
+/// that leaves something out says so in its own code.
+pub trait Sink {
+    // --- a surface ---
+    fn surface(&mut self, s: &Surface<'_>) -> Take;
+    fn ground(&mut self, chunk: &TileChunk) -> Take;
+    fn ore(&mut self, proto: EntityProtoId, ore: &Ore) -> Take;
+
+    // --- any entity ---
+    /// Put an entity down without any state.
+    fn place(&mut self, p: &Placement) -> Take;
+    /// Declare an inventory; `bar` is the first blocked slot, 1-based.
+    fn inventory(&mut self, unit: u64, inv: &Inventory<'_>) -> Take;
+    /// Fill one slot (1-based) of a declared inventory.
+    fn stack(&mut self, unit: u64, inv: &Inventory<'_>, row: &ItemRow<'_>) -> Take;
+    /// Set a storage that is not part of a pool; pools come as `fluid_pool`.
+    fn fluid(&mut self, unit: u64, index: u32, fill: FluidFill) -> Take;
+    /// This entity's storage `index` belongs to pool `segment`.
+    fn fluid_member(&mut self, unit: u64, index: u32, segment: u64) -> Take;
+    /// Stored electric energy, micro-joules.
+    fn energy(&mut self, unit: u64, stored: u64) -> Take;
+    /// Heat buffer temperature, degrees.
+    fn heat(&mut self, unit: u64, temperature: f64) -> Take;
+    /// The fuel item burning now and its micro-joules left.
+    fn burning(&mut self, unit: u64, fuel: ItemId, quality: QualityId, left: u64) -> Take;
+    /// Filter slots of inserters, loaders, drills, collectors, storage chests.
+    fn filters(&mut self, unit: u64, filters: &[SlotFilter]) -> Take;
+    /// Every wire arrives twice, once from each end.
+    fn wire(&mut self, from: WireEnd, to: WireEnd) -> Take;
+    fn control(&mut self, unit: u64, behavior: &ControlBehavior<'_>) -> Take;
+    fn logistic_point(&mut self, unit: u64, point: &LogisticPoint<'_>) -> Take;
+
+    // --- by class ---
+    /// Everything about a belt piece but its lines.
+    fn belt(&mut self, unit: u64, piece: &Belt<'_>) -> Take;
+    /// Declare a line (1-based) and its length.
+    fn belt_line(&mut self, unit: u64, line: u8, len: i32) -> Take;
+    /// Put a stack on a declared line, front to back; `at` counts from the exit.
+    fn belt_item(&mut self, unit: u64, line: u8, at: i32, stack: ItemStack) -> Take;
+    fn inserter(&mut self, unit: u64, state: &Inserter<'_>) -> Take;
+    fn crafter(&mut self, unit: u64, state: &CraftState) -> Take;
+    /// Work done on the current ore and on the bonus ore, in 1/2^32 of a unit
+    /// of the ore's mining time (so up to that time, not up to 1).
+    fn drill(&mut self, unit: u64, state: &Drill, progress: u64, bonus: u64) -> Take;
+    /// What is left of the top pack of one kind, 1/2^32 of a pack.
+    fn lab_pack(&mut self, unit: u64, pack: ItemId, quality: QualityId, left: u64) -> Take;
+    fn roboport(&mut self, unit: u64, cell: &LogisticCell) -> Take;
+    fn robot(&mut self, unit: u64, orders: &[RobotOrder<'_>]) -> Take;
+    fn rail(&mut self, unit: u64, rail: &Rail) -> Take;
+    fn rail_signal(&mut self, unit: u64, signal: &RailSignal) -> Take;
+    fn train_stop(&mut self, unit: u64, name: &str, stop: &TrainStop) -> Take;
+    fn rolling_stock(&mut self, unit: u64, stock: &RollingStock) -> Take;
+    fn combinator(&mut self, unit: u64, params: &CombinatorParams<'_>) -> Take;
+    fn loose_item(&mut self, pos: Pos, stack: ItemStack) -> Take;
+    /// Classes the sim has no design for yet, whole: turrets, gates, vehicles,
+    /// creatures, farms, platform parts, markers, lamps and speakers.
+    fn special(&mut self, unit: u64, entity: &Entity<'_>) -> Take;
+
+    // --- joined things ---
+    fn fluid_pool(&mut self, segment: u64, fill: FluidFill) -> Take;
+    fn force(&mut self, f: &Force<'_>) -> Take;
+    fn train(&mut self, t: &Train<'_>) -> Take;
+    fn logistic_network(&mut self, n: &LogisticNetwork<'_>) -> Take;
+    fn circuit_network(&mut self, n: &CircuitNetwork) -> Take;
+    fn electric_network(&mut self, n: &ElectricNetwork) -> Take;
+    fn platform(&mut self, p: &Platform<'_>) -> Take;
+    fn player(&mut self, p: &Player<'_>) -> Take;
+}
+
+/// A non-negative amount times a scale, to the nearest whole number.
+fn scaled(v: f64, by: f64) -> u64 {
+    f2i(v * by + 0.5).max(0) as u64
+}
+/// Joules to micro-joules.
+pub fn micro(joules: f64) -> u64 {
+    scaled(joules, 1e6)
+}
+/// To 1/2^32 parts.
+pub fn share(v: f64) -> u64 {
+    scaled(v, CERTAIN as f64)
+}
+pub fn fill(fluid: FluidId, amount: f64, temperature: Option<f64>) -> FluidFill {
+    FluidFill { fluid, amount: scaled(amount, FLUID_ONE as f64), temperature: temperature.unwrap_or(0.0) }
+}
+
+/// Feeds the records of a read to a sink.
+pub struct Mapper<'s, S: Sink>(pub &'s mut S);
+
+impl<S: Sink> Visitor for Mapper<'_, S> {
+    fn record(&mut self, _: &At<'_>, record: &Record<'_>) -> Take {
+        let s = &mut *self.0;
+        match record {
+            Record::Surface(r) => s.surface(r),
+            Record::Tiles(r) => s.ground(r),
+            Record::Ore(r) => ore(r, s),
+            Record::Entity(r) => entity(r, s),
+            Record::FluidSegment(r) => s.fluid_pool(r.id, fill(r.name, r.amount, r.temperature)),
+            Record::Force(r) => s.force(r),
+            Record::Train(r) => s.train(r),
+            Record::LogisticNetwork(r) => s.logistic_network(r),
+            Record::CircuitNetwork(r) => s.circuit_network(r),
+            Record::ElectricNetwork(r) => s.electric_network(r),
+            Record::Platform(r) => s.platform(r),
+            Record::Player(r) => s.player(r),
+        }
+    }
+}
+
+fn ore(chunk: &OreChunk, s: &mut impl Sink) -> Take {
+    chunk.resources.iter().flat_map(|(proto, rows)| rows.iter().map(|r| (*proto, r))).try_for_each(|(p, r)| s.ore(p, r))
+}
+
+fn entity(e: &Entity<'_>, s: &mut impl Sink) -> Take {
+    let unit = e.id.unwrap_or(0);
+    let body = e.body.as_deref();
+    s.place(&Placement {
+        unit,
+        proto: e.proto,
+        pos: e.pos,
+        dir: e.dir,
+        orientation: body.and_then(|b| b.orientation).unwrap_or(e.dir.0 as u16 * 4096),
+        mirrored: body.is_some_and(|b| b.mirrored),
+        quality: e.quality,
+        force: e.force,
+        health: e.health,
+        to_be_deconstructed: e.to_be_deconstructed,
+    })?;
+    if let Class::LooseItem(Some(stack)) = &e.class {
+        return s.loose_item(e.pos, stack.stack());
+    }
+    if unit == 0 {
+        return Ok(());
+    }
+    if let Some(b) = body {
+        shared(unit, b, s)?;
+    }
+    if !e.filters.is_empty() {
+        s.filters(unit, &e.filters)?;
+    }
+    match &e.class {
+        Class::Belt(c) => belt(unit, c, s),
+        Class::Inserter(c) => s.inserter(unit, c),
+        Class::Crafter(c) => crafter(unit, c, e.quality, s),
+        Class::Drill(c) => drill(unit, c, s),
+        Class::Lab(c) => lab(unit, c, s),
+        Class::Roboport(c) => c.logistic_cell.iter().try_for_each(|c| s.roboport(unit, c)),
+        Class::Robot(c) => s.robot(unit, &c.robot_order_queue),
+        Class::Rail(c) => s.rail(unit, c),
+        Class::RailSignal(c) => s.rail_signal(unit, c),
+        Class::TrainStop(c) => {
+            let name = body.and_then(|b| b.backer_name.as_deref()).unwrap_or("");
+            s.train_stop(unit, name, c)
+        }
+        Class::RollingStock(c) => s.rolling_stock(unit, c),
+        Class::Combinator { params, .. } => params.iter().try_for_each(|p| s.combinator(unit, p)),
+        // The shared part says it all.
+        Class::Scenery { .. } | Class::Container(_) | Class::Pole | Class::Power(_) | Class::Plumbing(_)
+        | Class::Beacon(_) | Class::LooseItem(_) | Class::Other => Ok(()),
+        Class::Circuit(_) | Class::Turret(_) | Class::Wall(_) | Class::Vehicle(_) | Class::Creature(_)
+        | Class::Farm(_) | Class::Space(_) | Class::Ghost(_) => s.special(unit, e),
+    }
+}
+
+fn shared(unit: u64, b: &Body<'_>, s: &mut impl Sink) -> Take {
+    for inv in &b.inventories {
+        s.inventory(unit, inv)?;
+        inv.slots.iter().try_for_each(|row| s.stack(unit, inv, row))?;
+    }
+    for f in &b.fluids {
+        match f.segment {
+            Some(pool) => s.fluid_member(unit, f.index, pool)?,
+            None if f.name.is_some() => s.fluid(unit, f.index, fill(f.name, f.amount, f.temperature))?,
+            None => {}
+        }
+    }
+    if let Some(j) = b.energy {
+        s.energy(unit, micro(j))?;
+    }
+    if let Some(t) = b.temperature {
+        s.heat(unit, t)?;
+    }
+    if let Some((burner, fuel)) = b.burner.as_ref().and_then(|b| Some((b, b.fuel.as_ref()?))) {
+        s.burning(unit, fuel.name, fuel.quality, micro(burner.remaining))?;
+    }
+    for w in &b.wires {
+        let from = WireEnd { entity: Ref::Unit(unit), connector: w.connector };
+        w.connections.iter().try_for_each(|c| s.wire(from, WireEnd { entity: c.to, connector: c.connector }))?;
+    }
+    if let Some(c) = &b.control_behavior {
+        s.control(unit, c)?;
+    }
+    b.logistic_points.iter().try_for_each(|p| s.logistic_point(unit, p))
+}
+
+fn belt(unit: u64, b: &Belt<'_>, s: &mut impl Sink) -> Take {
+    s.belt(unit, b)?;
+    // The exit piece of an underground repeats the buried run without content.
+    let own = if b.belt_to_ground_type == Some(Flow::Output) { 2 } else { b.lines.len() };
+    for (line, n) in b.lines.iter().take(own).zip(1..) {
+        s.belt_line(unit, n, line.len)?;
+        line.items.iter().try_for_each(|row| s.belt_item(unit, n, row.lead, row.stack()))?;
+    }
+    Ok(())
+}
+
+fn crafter(unit: u64, c: &Crafter<'_>, own: QualityId, s: &mut impl Sink) -> Take {
+    let recipe = c.recipe.as_deref();
+    s.crafter(unit, &CraftState {
+        recipe: recipe.map_or(RecipeId::NONE, |r| r.name),
+        recipe_quality: recipe.map_or(own, |r| r.quality),
+        crafting: c.is_crafting,
+        progress: share(c.crafting_progress.unwrap_or(0.0)),
+        bonus: share(c.bonus_progress.unwrap_or(0.0)),
+        finished: c.products_finished.unwrap_or(0),
+        rocket_parts: c.rocket_parts.unwrap_or(0),
+    })
+}
+
+fn drill(unit: u64, d: &Drill, s: &mut impl Sink) -> Take {
+    s.drill(unit, d, share(d.mining_progress.unwrap_or(0.0)), share(d.bonus_mining_progress.unwrap_or(0.0)))
+}
+
+fn lab(unit: u64, l: &Lab, s: &mut impl Sink) -> Take {
+    l.lab_packs.iter().try_for_each(|p| s.lab_pack(unit, p.pack, p.quality, share(p.durability)))
+}
