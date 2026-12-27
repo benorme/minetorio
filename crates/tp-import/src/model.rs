@@ -411,7 +411,7 @@ record! {
 record! {
     /// Settings of an entity's circuit behaviour under their API names.
     pub struct ControlBehavior<'a> {
-        kind = "type": Option<Str<'a>>, input_networks: Networks, output_networks: Networks,
+        kind = "type": Option<Str<'a>>, input_networks: Option<Networks>, output_networks: Option<Networks>,
         circuit_condition: Option<Condition>, circuit_enable_disable: bool, circuit_condition_enabled: bool,
         connect_to_logistic_network: bool, logistic_condition: Option<Condition>, disabled: bool,
         /// Raw; see `combinator` for the typed form.

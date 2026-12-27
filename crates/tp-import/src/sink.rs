@@ -86,7 +86,10 @@ pub trait Sink {
     /// Set a storage that is not part of a pool; pools come as `fluid_pool`.
     fn fluid(&mut self, unit: u64, index: u32, fill: FluidFill) -> Take;
     /// This entity's storage `index` belongs to pool `segment`.
-    fn fluid_member(&mut self, unit: u64, index: u32, segment: u64) -> Take;
+    /// `share` is what the source counts as this storage's part of the pool.
+    fn fluid_member(&mut self, unit: u64, index: u32, segment: u64, share: FluidFill) -> Take;
+    /// The only fluid storage `index` accepts. Comes before its contents.
+    fn fluid_filter(&mut self, unit: u64, index: u32, fluid: FluidId) -> Take;
     /// Stored electric energy, micro-joules.
     fn energy(&mut self, unit: u64, stored: u64) -> Take;
     /// Heat buffer temperature, degrees.
@@ -122,7 +125,9 @@ pub trait Sink {
     fn rail_signal(&mut self, unit: u64, signal: &RailSignal) -> Take;
     fn train_stop(&mut self, unit: u64, name: &str, stop: &TrainStop) -> Take;
     fn rolling_stock(&mut self, unit: u64, stock: &RollingStock) -> Take;
-    fn combinator(&mut self, unit: u64, params: &CombinatorParams<'_>) -> Take;
+    /// Constant combinators keep all of it in `behavior`, others the last
+    /// output only.
+    fn combinator(&mut self, unit: u64, params: Option<&CombinatorParams<'_>>, behavior: Option<&ControlBehavior<'_>>) -> Take;
     fn loose_item(&mut self, pos: Pos, stack: ItemStack) -> Take;
     /// Classes the sim has no design for yet, whole: turrets, gates, vehicles,
     /// creatures, farms, platform parts, markers, lamps and speakers.
@@ -232,7 +237,9 @@ fn entity(e: &Entity<'_>, s: &mut impl Sink) -> Take {
             s.train_stop(unit, name, c)
         }
         Class::RollingStock(c) => s.rolling_stock(unit, c),
-        Class::Combinator { params, .. } => params.iter().try_for_each(|p| s.combinator(unit, p)),
+        Class::Combinator { params, .. } => {
+            s.combinator(unit, params.as_deref(), body.and_then(|b| b.control_behavior.as_deref()))
+        }
         // The shared part says it all.
         Class::Scenery { .. } | Class::Container(_) | Class::Pole | Class::Power(_) | Class::Plumbing(_)
         | Class::Beacon(_) | Class::LooseItem(_) | Class::Crafter(_) | Class::Other => Ok(()),
@@ -250,8 +257,11 @@ fn shared(unit: u64, b: &Body<'_>, s: &mut impl Sink) -> Take {
         s.effects(unit, e, b.beacons_count.unwrap_or(0))?;
     }
     for f in &b.fluids {
+        if f.filter.is_some() {
+            s.fluid_filter(unit, f.index, f.filter)?;
+        }
         match f.segment {
-            Some(pool) => s.fluid_member(unit, f.index, pool)?,
+            Some(pool) => s.fluid_member(unit, f.index, pool, fill(f.name, f.amount, f.temperature))?,
             None if f.name.is_some() => s.fluid(unit, f.index, fill(f.name, f.amount, f.temperature))?,
             None => {}
         }
@@ -344,7 +354,8 @@ impl Sink for Discard {
         inventory(u: u64, i: &Inventory<'_>);
         stack(u: u64, i: &Inventory<'_>, r: &ItemRow<'_>);
         fluid(u: u64, i: u32, f: FluidFill);
-        fluid_member(u: u64, i: u32, s: u64);
+        fluid_member(u: u64, i: u32, s: u64, f: FluidFill);
+        fluid_filter(u: u64, i: u32, f: FluidId);
         energy(u: u64, e: u64);
         heat(u: u64, t: f64);
         burning(u: u64, f: ItemId, q: QualityId, l: u64);
@@ -366,7 +377,7 @@ impl Sink for Discard {
         rail_signal(u: u64, s: &RailSignal);
         train_stop(u: u64, n: &str, s: &TrainStop);
         rolling_stock(u: u64, s: &RollingStock);
-        combinator(u: u64, p: &CombinatorParams<'_>);
+        combinator(u: u64, p: Option<&CombinatorParams<'_>>, b: Option<&ControlBehavior<'_>>);
         loose_item(p: Pos, s: ItemStack);
         special(u: u64, e: &Entity<'_>);
         fluid_pool(s: u64, f: FluidFill);

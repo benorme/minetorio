@@ -3,6 +3,11 @@
 //! Only numbers the sim uses are read. All floats are rounded to integers here,
 //! once, so every peer that reads the same file gets the same tables.
 
+// --- circuits ---
+mod circuits;
+// --- fluids ---
+mod fluids;
+
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tp_base::*;
@@ -332,7 +337,8 @@ impl Ctx<'_> {
                 let (usage, source, ..) = self.machine(v)?;
                 EntityData::Pump { rate: flow(num(v, "pumping_speed", 0.0) * FLUID_ONE as f64), usage, source }
             }
-            _ => EntityData::Inert {},
+            // --- circuits ---
+            _ => circuits::device(self, kind, v)?.unwrap_or(EntityData::Inert {}),
         })
     }
 
@@ -351,7 +357,8 @@ impl Ctx<'_> {
                 .map(|c| {
                     let underground = c["connection_type"].as_str() == Some("underground");
                     PipePort {
-                        pos: point(&c["position"]),
+                        // Stated once, or for each way the entity can face.
+                        pos: point(if c["position"].is_array() { &c["position"] } else { &c["positions"][0] }),
                         dir: Dir((int(c, "direction", 0) & 15) as u8),
                         underground: if underground { uint(c, "max_underground_distance", 0).min(255) as u8 } else { 0 },
                     }
@@ -377,7 +384,8 @@ impl Ctx<'_> {
             ([], true) => vec![(self.item(&mine["result"]), uint(mine, "count", 1))],
             (many, _) => many.iter().map(|r| (self.item(&r["name"]), uint(r, "amount", 1))).collect(),
         };
-        let boxes = ["fluid_box", "input_fluid_box", "output_fluid_box"].iter().map(|k| &v[*k]).filter(|b| b.is_object());
+        let single = ["fluid_box", "input_fluid_box", "output_fluid_box", "fuel_fluid_box", "oxidizer_fluid_box"];
+        let boxes = single.iter().map(|k| &v[*k]).filter(|b| b.is_object());
         Ok(EntityProto {
             kind: KindId(self.kinds.binary_search(&kind).map_or(u16::MAX, |i| i as u16)),
             // A bundle's `footprints.json` knows better; see `Names::new`.
@@ -775,8 +783,11 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
             infinite: flag(v, "infinite", false),
             minimum,
             depletion,
-            // Which fluid, how much, and fluid products: not mapped yet.
-            ..Default::default()
+            // --- fluids ---
+            fluid: c.fluid(&mine["required_fluid"]),
+            fluid_amount: fluid_units(num(mine, "fluid_amount", 0.0)),
+            fluids_out: c.mined_fluids(mine),
+            normal: uint(v, "normal", 0),
         };
         (name.clone(), row)
     });
@@ -822,6 +833,10 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     if p.qualities.is_empty() {
         p.qualities = Table::new(vec![("plain".into(), QualityProto { power: BP, ..Default::default() })])?;
     }
+    // --- circuits ---
+    circuits::fill(&mut p, root)?;
+    // --- fluids ---
+    fluids::fill(&mut p, &c, root)?;
     p.index();
     Ok(p)
 }

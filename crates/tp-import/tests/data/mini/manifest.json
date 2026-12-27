@@ -7,7 +7,11 @@
   {
    "index": 1,
    "name": "meadow",
-   "folder": "1-meadow"
+   "folder": "1-meadow",
+   "by_type": {
+    "solar-panel": 1,
+    "generator": 1
+   }
   },
   {
    "index": 3,

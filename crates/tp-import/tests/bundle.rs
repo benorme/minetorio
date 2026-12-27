@@ -135,7 +135,8 @@ fn belts_inserters_and_machines() {
         let c = cb.circuit_condition.as_ref().unwrap();
         assert_eq!((c.comparator, c.constant, c.fulfilled), (Some(Comparator::Ge), Some(5), false));
         assert!(matches!(c.first_signal.unwrap().id, SignalId::Virtual(_)));
-        assert!(cb.input_networks.red && !cb.input_networks.green && cb.circuit_enable_disable);
+        let nets = cb.input_networks.as_ref().unwrap();
+        assert!(nets.red && !nets.green && cb.circuit_enable_disable);
     });
     with_entity(&b, 8, |e| {
         let Class::Crafter(c) = &e.class else { panic!() };
@@ -350,7 +351,7 @@ fn everything_reaches_the_sink() {
     assert_eq!((count("belt_line 3 "), count("belt_line 4 "), count("belt_line 5 ")), (4, 2, 8));
     assert_eq!((count("belt_item 1 "), count("belt_item 3 3 0 ")), (3, 1));
     // Both ends of a wire report it.
-    assert_eq!((count("wire "), count("combinator "), count("train_stop 37 \"Peg yard\"")), (4, 1, 1));
+    assert_eq!((count("wire "), count("combinator "), count("train_stop 37 \"Peg yard\"")), (8, 2, 1));
     // Pool members say which pool; only loose storages carry an amount.
     assert_eq!((count("fluid_member 23 1 90"), count("fluid 23 "), count("fluid 9 1 ")), (1, 0, 1));
     let has = |start: &str, part: &str| calls.iter().any(|c| c.starts_with(start) && c.contains(part));

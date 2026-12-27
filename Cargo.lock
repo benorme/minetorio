@@ -112,7 +112,15 @@ dependencies = [
  "tp-base",
  "tp-belt",
  "tp-import",
+ "tp-power",
  "tp-sim",
+]
+
+[[package]]
+name = "tp-combat"
+version = "0.1.0"
+dependencies = [
+ "tp-base",
 ]
 
 [[package]]
@@ -140,6 +148,7 @@ dependencies = [
  "serde_json",
  "tp-base",
  "tp-belt",
+ "tp-circuit",
  "tp-sim",
 ]
 
@@ -174,6 +183,13 @@ dependencies = [
  "tp-fluid",
  "tp-logi",
  "tp-power",
+]
+
+[[package]]
+name = "tp-space"
+version = "0.1.0"
+dependencies = [
+ "tp-base",
 ]
 
 [[package]]

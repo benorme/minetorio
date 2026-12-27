@@ -8,5 +8,6 @@ publish.workspace = true
 tp-base.workspace = true
 tp-sim.workspace = true
 tp-belt.workspace = true
+tp-circuit.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

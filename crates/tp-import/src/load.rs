@@ -1,5 +1,10 @@
 //! From a bundle on disk to a running world.
 
+// --- circuits ---
+pub(crate) mod circuits;
+// --- fluids ---
+mod fluids;
+
 use crate::bundle::*;
 use crate::model::*;
 use crate::names::{Names, TypeId};
@@ -50,6 +55,10 @@ pub struct ImportSummary {
     pub items: BTreeMap<&'static str, u64>,
     pub items_waiting: BTreeMap<String, u64>,
     pub pole_wires: u64,
+    /// Entities with circuit settings.
+    pub placed_controls: u64,
+    /// Fluid connections left open; see `World::open_joints`.
+    pub open_joints: u32,
     /// References the builder could not use.
     pub ignored: u32,
     /// Belt items that found no room.
@@ -87,6 +96,8 @@ impl fmt::Display for ImportSummary {
         part(f, "items waiting for their holder", &self.items_waiting)?;
         part(f, "state waiting for its subsystem", &self.waiting)?;
         writeln!(f, "pole wires: {}", self.pole_wires)?;
+        writeln!(f, "circuit settings: {}", self.placed_controls)?;
+        writeln!(f, "open fluid joints: {}", self.open_joints)?;
         writeln!(f, "belt items spilled: {}", self.spilled)?;
         writeln!(f, "references ignored: {}", self.ignored)?;
         self.notes.iter().try_for_each(|n| writeln!(f, "note: {n}"))
@@ -122,7 +133,18 @@ pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
         }
         Ok(())
     })?;
+    // --- fluids: what a platform's panels get depends on where it is ---
+    let mut orbits = BTreeMap::new();
+    bundle.read_global(Global::Platforms, &mut |_: &At<'_>, r: &Record<'_>| {
+        if let Record::Platform(p) = r {
+            let at = if p.location.is_some() { p.location } else { p.last_location };
+            orbits.extend(p.surface.zip(names.orbit_sun.get(at.idx()).copied()));
+        }
+        Ok(())
+    })?;
     let mut b = Builder {
+        orbits,
+        bundle,
         names,
         b: WorldBuilder::new(names.protos.clone(), bundle.tick),
         spawns,
@@ -132,6 +154,9 @@ pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
         cur: Current::default(),
         wires: Vec::new(),
         empty_lists: 0,
+        circuit_wires: Default::default(),
+        pools: Default::default(),
+        shared_grids: Vec::new(),
         summary: ImportSummary::default(),
     };
     bundle.read(OnBadLine::Stop, &mut Mapper(&mut b))?;
@@ -173,6 +198,9 @@ impl Default for Current {
 
 /// [`Sink`] over the world crate's builder.
 struct Builder<'n> {
+    bundle: &'n Bundle,
+    /// Solar power on the surfaces of platforms, percent.
+    orbits: BTreeMap<u32, f64>,
     names: &'n Names,
     b: WorldBuilder,
     spawns: BTreeMap<u32, Pos>,
@@ -184,6 +212,12 @@ struct Builder<'n> {
     wires: Vec<(u64, u64)>,
     /// Arms told to filter by a list with nothing on it.
     empty_lists: u64,
+    // --- circuits ---
+    circuit_wires: circuits::Wires,
+    // --- fluids ---
+    pools: fluids::Pools,
+    /// Surfaces whose machines and sources are all on one network.
+    shared_grids: Vec<SurfaceId>,
     summary: ImportSummary,
 }
 
@@ -198,14 +232,15 @@ fn effect_bp(v: f64) -> i32 {
     f2i(v * BP as f64 + if v < 0.0 { -0.5 } else { 0.5 }) as i32
 }
 
-fn day(s: &Surface<'_>) -> Day {
+/// `orbit` is the sun out there, for a platform.
+fn day(s: &Surface<'_>, orbit: Option<f64>) -> Day {
     let at = |v: f64| f2i(v * DAY_ONE as f64 + 0.5).clamp(0, DAY_ONE as i64) as u32;
     let d = Day::default();
     let (dusk, evening, morning, dawn) = match &s.daytime_parameters {
         Some(p) => (at(p.dusk), at(p.evening), at(p.morning), at(p.dawn)),
         None => (d.dusk, d.evening, d.morning, d.dawn),
     };
-    let solar = s.properties.iter().find(|p| p.0 == "solar-power").map_or(100.0, |p| p.1);
+    let solar = orbit.unwrap_or_else(|| s.properties.iter().find(|p| p.0 == "solar-power").map_or(100.0, |p| p.1));
     let strength = solar / 100.0 * s.solar_power_multiplier.unwrap_or(1.0);
     Day {
         phase: if s.always_day { 0 } else { at(s.daytime) },
@@ -230,7 +265,8 @@ impl Builder<'_> {
 
     /// Which inventory of the world this one is, if it has it.
     fn role(&self, name: &str) -> Option<InvRole> {
-        if !matches!(self.cur.class, Live::Chest | Live::Crafter | Live::Drill | Live::Lab) {
+        use Live::*;
+        if !matches!(self.cur.class, Chest | Crafter | Drill | Lab | Boiler | Generator | Reactor) {
             return None;
         }
         Some(match name {
@@ -281,12 +317,12 @@ impl Builder<'_> {
                 self.empty_lists
             ));
         }
-        self.summary.notes.push(
-            "electric machines run without a network on every surface, because generators are not simulated yet".into(),
-        );
+        self.finish_circuits();
+        std::mem::take(&mut self.shared_grids).into_iter().for_each(|s| self.b.shared_grid(s));
         let Builder { b, mut summary, units, surfaces, .. } = self;
         let (world, ignored) = b.finish_counted();
         summary.ignored = ignored;
+        summary.open_joints = world.open_joints();
         summary.spilled = world.undrained_spills() as u64;
         Imported { world, summary, units, surfaces }
     }
@@ -295,9 +331,17 @@ impl Builder<'_> {
 impl Sink for Builder<'_> {
     fn surface(&mut self, s: &Surface<'_>) -> Take {
         let spawn = self.spawns.get(&s.index).copied().unwrap_or_default();
-        self.surface = self.b.surface(&s.name, spawn, day(s));
+        self.surface = self.b.surface(&s.name, spawn, day(s, self.orbits.get(&s.index).copied()));
         // Has to be known before the first machine is placed.
-        self.b.free_power(self.surface);
+        self.pools = Default::default();
+        match fluids::supply(self.bundle, s.index, s.has_global_electric_network) {
+            fluids::Supply::Poles => {}
+            fluids::Supply::Shared => self.shared_grids.push(self.surface),
+            fluids::Supply::Free => {
+                self.b.free_power(self.surface);
+                self.summary.notes.push(format!("{}: machines run without a network; what powers it is not simulated", &*s.name));
+            }
+        }
         self.surfaces.push((s.index, self.surface));
         s.segmented_units.iter().for_each(|_| self.summary.wait("segmented creatures"));
         s.territories.iter().for_each(|_| self.summary.wait("creature territories"));
@@ -326,7 +370,7 @@ impl Sink for Builder<'_> {
             return Err("an entity without a prototype".into());
         };
         self.cur = Current { kind: e.kind, proto: p.proto, pos: p.pos, ..Default::default() };
-        let class = Live::of(&e.data);
+        let class = protos.class_of(p.proto);
         let info = EntityInfo {
             pos: p.pos,
             proto: p.proto,
@@ -341,6 +385,9 @@ impl Sink for Builder<'_> {
                 self.cur.class = class;
                 if p.unit != 0 {
                     self.units.push((p.unit, id));
+                }
+                if self.kind() == "entity-ghost" {
+                    self.circuit_wires.markers.push(p.unit);
                 }
                 let kind = self.names.types.name(e.kind.0).to_string();
                 let (rows, name) =
@@ -358,8 +405,9 @@ impl Sink for Builder<'_> {
         if p.to_be_deconstructed {
             self.summary.wait("marks for removal");
         }
-        if p.mirrored {
-            self.summary.wait("mirrored machines");
+        // Only fluid connections are affected; an arm's aim says it all.
+        if let Some(id) = self.cur.id.filter(|_| p.mirrored && self.has_boxes()) {
+            self.b.mirrored(id);
         }
         if p.orientation != p.dir.0 as u16 * 4096 {
             self.summary.wait("odd-angle orientations");
@@ -418,14 +466,18 @@ impl Sink for Builder<'_> {
         Ok(())
     }
 
-    fn fluid(&mut self, _: u64, _: u32, _: FluidFill) -> Take {
-        self.wait("fluid storages of machines")
+    // --- fluids ---
+    fn fluid(&mut self, _: u64, index: u32, f: FluidFill) -> Take {
+        self.put_fluid(index, f)
     }
-    fn fluid_member(&mut self, _: u64, _: u32, _: u64) -> Take {
-        self.wait("fluid storages in a pool")
+    fn fluid_member(&mut self, _: u64, index: u32, pool: u64, share: FluidFill) -> Take {
+        self.join_pool(index, pool, share)
     }
-    fn fluid_pool(&mut self, _: u64, _: FluidFill) -> Take {
-        self.wait("fluid pools")
+    fn fluid_filter(&mut self, _: u64, _: u32, fluid: FluidId) -> Take {
+        self.only_fluid(fluid)
+    }
+    fn fluid_pool(&mut self, pool: u64, f: FluidFill) -> Take {
+        self.fill_pool(pool, f)
     }
     fn rail_segment(&mut self, _: &RailSegment) -> Take {
         self.wait("rail segments")
@@ -442,15 +494,11 @@ impl Sink for Builder<'_> {
         }
         Ok(())
     }
-    fn heat(&mut self, _: u64, _: f64) -> Take {
-        self.wait("heat buffers")
+    fn heat(&mut self, _: u64, degrees: f64) -> Take {
+        self.set_heat(degrees)
     }
-    fn burning(&mut self, _: u64, _: ItemId, _: QualityId, left: u64) -> Take {
-        match self.cur.id.filter(|_| matches!(self.cur.class, Live::Crafter | Live::Drill)) {
-            Some(id) => self.b.burner(id, left),
-            None => self.summary.wait(format!("burning fuel: {}", self.kind())),
-        }
-        Ok(())
+    fn burning(&mut self, _: u64, item: ItemId, quality: QualityId, left: u64) -> Take {
+        self.set_fire(item, quality, left)
     }
     fn filters(&mut self, _: u64, filters: &[SlotFilter]) -> Take {
         let Some(id) = self.cur.id.filter(|_| self.cur.class == Live::Inserter) else {
@@ -469,22 +517,12 @@ impl Sink for Builder<'_> {
         }
         Ok(())
     }
+    // --- circuits ---
     fn wire(&mut self, from: WireEnd, to: WireEnd) -> Take {
-        match (from.connector, to.connector, from.entity.unit(), to.entity.unit()) {
-            (Connector::PoleCopper, Connector::PoleCopper, Some(a), Some(b)) => {
-                if a < b {
-                    self.wires.push((a, b));
-                }
-                Ok(())
-            }
-            (Connector::PoleCopper | Connector::LeftCopper | Connector::RightCopper, ..) => {
-                self.wait("ends of power switch wires")
-            }
-            _ => self.wait("ends of circuit wires"),
-        }
+        self.add_wire(from, to)
     }
-    fn control(&mut self, _: u64, _: &ControlBehavior<'_>) -> Take {
-        self.wait("circuit behaviours")
+    fn control(&mut self, _: u64, b: &ControlBehavior<'_>) -> Take {
+        self.set_control(b)
     }
     fn logistic_point(&mut self, _: u64, _: &LogisticPoint<'_>) -> Take {
         self.wait("logistic points")
@@ -612,14 +650,17 @@ impl Sink for Builder<'_> {
     fn rolling_stock(&mut self, _: u64, _: &RollingStock) -> Take {
         self.wait("rolling stock")
     }
-    fn combinator(&mut self, _: u64, _: &CombinatorParams<'_>) -> Take {
-        self.wait("combinators")
+    fn combinator(&mut self, _: u64, p: Option<&CombinatorParams<'_>>, b: Option<&ControlBehavior<'_>>) -> Take {
+        self.set_combinator(p, b)
     }
     fn loose_item(&mut self, _: Pos, stack: ItemStack) -> Take {
         self.summary.wait_items("ground", stack.count);
         Ok(())
     }
-    fn special(&mut self, _: u64, _: &Entity<'_>) -> Take {
+    fn special(&mut self, _: u64, e: &Entity<'_>) -> Take {
+        if let Class::Circuit(d) = &e.class {
+            return self.set_device(e, d);
+        }
         self.summary.wait(format!("state: {}", self.kind()));
         Ok(())
     }
@@ -662,7 +703,8 @@ impl Sink for Builder<'_> {
         self.wait("robot networks")
     }
     fn circuit_network(&mut self, _: &CircuitNetwork) -> Take {
-        self.wait("circuit networks")
+        // Follows from the wires; `verify` compares.
+        Ok(())
     }
     fn electric_network(&mut self, _: &ElectricNetwork) -> Take {
         // Follows from the poles and their wires.

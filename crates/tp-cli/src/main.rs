@@ -47,6 +47,12 @@ const COMMANDS: &[Command] = &[
         run: world::checksum,
     },
     Command {
+        name: "power",
+        args: "<world.tps> [--ticks N]",
+        about: "say how each surface's electric networks do, after N ticks",
+        run: world::power,
+    },
+    Command {
         name: "bench",
         args: "<world.tps> --ticks N [--warm N]",
         about: "time every stage of every tick, after warming up",
