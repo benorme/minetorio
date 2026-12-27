@@ -62,6 +62,7 @@ public final class RealFactoryTour implements FabricClientGameTest {
 	private long dynamicVertices;
 	private int maxVertices;
 	private long keptVertices;
+	private long itemVertices;
 	private long builtBefore;
 	/** Where the most robots were seen in the air: how many, x, z. */
 	private final int[] swarm = new int[3];
@@ -162,6 +163,7 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			this.dynamicMillis += DynamicRenderer.INSTANCE.millis();
 			this.dynamicVertices += DynamicRenderer.INSTANCE.vertices();
 			this.keptVertices += DynamicRenderer.INSTANCE.kept();
+			this.itemVertices += DynamicRenderer.INSTANCE.itemVertices();
 			robots();
 			this.maxVertices = Math.max(this.maxVertices, DynamicRenderer.INSTANCE.vertices());
 			this.worstTick = Math.max(this.worstTick, SimHost.active() == null ? 0 : SimHost.active().stats().lastTickNanos() / 1e6);
@@ -178,6 +180,7 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			this.dynamicVertices = 0;
 			this.maxVertices = 0;
 			this.keptVertices = 0;
+			this.itemVertices = 0;
 			this.builtBefore = DynamicRenderer.INSTANCE.builtTotal();
 			this.worstTick = 0;
 			DynamicRenderer.INSTANCE.takeWorst();
@@ -192,8 +195,8 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			NativeWorld.Stats t = SimHost.active().stats();
 			log("%s: core %.2f ms a tick, of which filling the frame %.2f; frame %d KB", what, t.avgTickNanos() / 1e6, t.avgFrameNanos() / 1e6,
 					t.frameBytes() / 1024);
-			log("%s: kept %d vertices mean, %d built a frame", what, this.keptVertices / n,
-					(DynamicRenderer.INSTANCE.builtTotal() - this.builtBefore) / n);
+			log("%s: kept %d vertices mean, %d built a frame; of those written %d are belt items", what, this.keptVertices / n,
+					(DynamicRenderer.INSTANCE.builtTotal() - this.builtBefore) / n, this.itemVertices / n);
 			this.hitches.report(what);
 			log("%s: %d frames, median %.2f ms, p99 %.2f, worst %.2f; dynamic %d vertices mean, %d most, %.3f ms; sim %.2f ms/tick, worst seen %.2f", what,
 					this.count, at(sorted, 0.5), at(sorted, 0.99), at(sorted, 1), this.dynamicVertices / n, this.maxVertices, this.dynamicMillis / n,

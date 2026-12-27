@@ -208,6 +208,9 @@ public final class DynamicRenderer {
 	private final long[] worst = new long[3];
 	private long frameNanos;
 	private int written;
+	/** Of the vertices written, those of items on belts. */
+	private int writtenItems;
+	private int itemVertices;
 	private double avgNanos;
 	private int vertices;
 	private int kept;
@@ -220,6 +223,11 @@ public final class DynamicRenderer {
 	/** Vertices written last frame. */
 	public int vertices() {
 		return this.vertices;
+	}
+
+	/** How many of {@link #vertices} were items on belts. */
+	public int itemVertices() {
+		return this.itemVertices;
 	}
 
 	/** Vertices drawn last frame from meshes built earlier. */
@@ -269,6 +277,8 @@ public final class DynamicRenderer {
 
 		// Close out the previous frame's measurement.
 		this.vertices = this.written;
+		this.itemVertices = this.writtenItems;
+		this.writtenItems = 0;
 		this.avgNanos += (this.frameNanos - this.avgNanos) * 0.05;
 		this.written = 0;
 
@@ -851,6 +861,7 @@ public final class DynamicRenderer {
 				if (d2 < far && id < icons.length) {
 					sprite(pose, out, icons[id], (float) dx, (float) dy, (float) dz, size(d2), light(level, x, z));
 					this.written += 4;
+					this.writtenItems += 4;
 				}
 			}
 
