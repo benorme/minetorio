@@ -110,7 +110,7 @@ impl Class {
     }
 }
 
-const CLASS_SHIFT: u32 = 27;
+const CLASS_SHIFT: u32 = 26;
 const DEAD: u32 = u32::MAX;
 const NONE: u32 = u32::MAX;
 /// Marks an entity's second waiter link.
@@ -156,7 +156,7 @@ state_struct! {
     /// so that machinery is independent of the entity's class.
     #[derive(Clone, Copy, Debug)]
     pub struct EntitySlot {
-        /// Class in the top five bits, dense row index below; `DEAD` if removed.
+        /// Class in the top six bits, dense row index below; `DEAD` if removed.
         loc: u32,
         /// Timer events carrying any other token are stale.
         pub token: u32,
