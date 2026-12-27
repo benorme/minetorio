@@ -97,3 +97,10 @@ if (project.hasProperty('compat')) {
 		vmArg '-Dthroughput.test.suffix=-compat'
 	}
 }
+
+// `-Ponly=InteractionClientTest` runs just that one.
+if (project.hasProperty('only')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.only=${project.property('only')}"
+	}
+}
