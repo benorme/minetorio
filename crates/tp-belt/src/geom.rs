@@ -3,7 +3,7 @@
 //! Measured on an exported factory of 180,709 belt pieces (tests/topology.rs
 //! checks all of them again when the export is there). Counts are pieces that
 //! confirm the value; none contradicts it. Only the tile builder reads these
-//! (plus `DEAD_END_INSET` in the core); imported layouts bring their own
+//! (plus `DEAD_END_INSET` and `SPLITTER_ENTRY` in the core); imported layouts bring their own
 //! lengths and links.
 
 /// Straight belt lane. 154,791 pieces.
@@ -23,6 +23,10 @@ pub const UNDERGROUND_LEN_PER_TILE: u16 = 256;
 pub const SPLITTER_IN_LEN: u16 = 179;
 /// Splitter output half. 2,823 pieces.
 pub const SPLITTER_OUT_LEN: u16 = 128;
+/// Where an item enters a splitter's output half: the input half reaches this
+/// far into it. From recorded motion: an item crossing with `x` units of its
+/// step left appears at `51 + x` on a free lane (5,000 crossings, none else).
+pub const SPLITTER_ENTRY: i32 = (SPLITTER_IN_LEN + SPLITTER_OUT_LEN) as i32 - 256;
 /// Where a side-feeding belt's lanes land, measured along the target tile: the
 /// lane nearer the target's start, and the one nearer its end. From recorded
 /// motion: an item that crosses with `x` units of its step left appears at

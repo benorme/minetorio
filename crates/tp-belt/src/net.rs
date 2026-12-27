@@ -1,7 +1,7 @@
 //! Runtime storage and the per-tick pass.
 
 use crate::access::Waiter;
-use crate::geom::DEAD_END_INSET;
+use crate::geom::{DEAD_END_INSET, SPLITTER_ENTRY};
 use crate::topo::{Line, Seed, Spill, Splitter};
 use crate::{MAX_SPEED, SPACING};
 
@@ -312,11 +312,16 @@ impl BeltNet {
         }
     }
     #[cold]
-    fn clearance_short(&self, mut id: u32) -> i32 {
+    fn clearance_short(&self, id: u32) -> i32 {
+        self.clearance_within(id, LONG)
+    }
+    /// `clearance` for an item that may land up to `reach - SPACING` in: an
+    /// empty segment shorter than `reach` does not hide what is beyond.
+    fn clearance_within(&self, mut id: u32, reach: i32) -> i32 {
         let mut acc = 0;
         loop {
             let s = &self.segs[id as usize];
-            if s.n > 0 || s.len as i32 >= LONG {
+            if s.n > 0 || s.len as i32 >= reach {
                 return acc + s.back as i32;
             }
             acc += s.len as i32;
@@ -471,7 +476,8 @@ impl BeltNet {
         Some(p - e)
     }
 
-    /// Same for a splitter lane: picks the output.
+    /// Same for a splitter lane: picks the output. The item lands a step past
+    /// `SPLITTER_ENTRY`, or right behind the item ahead if that is nearer.
     fn exit_split(&mut self, lane: u32, input: usize, want: i32, reach: i32, payload: u32) -> Option<i32> {
         let l = &self.lanes[lane as usize];
         let (first, tries) = if l.mask != 0 {
@@ -491,8 +497,8 @@ impl BeltNet {
             if outs[o] == NONE {
                 continue;
             }
-            let room = self.clearance(outs[o]);
-            let mut p = want.min(room - SPACING);
+            let room = self.clearance_within(outs[o], LONG + SPLITTER_ENTRY);
+            let mut p = (SPLITTER_ENTRY + want).min(room - SPACING);
             // A splitter with an input priority crams items in: the spot at the
             // very start of the output only has to be free.
             if self.lanes[lane as usize].in_prio < 2 && room > 1 {
@@ -502,7 +508,7 @@ impl BeltNet {
                 let l = &mut self.lanes[lane as usize];
                 l.out_turn = 1 - o as u8;
                 l.in_turn = 1 - input as u8;
-                self.place(outs[o], p, payload, reach + p);
+                self.place(outs[o], p, payload, (reach + p - SPLITTER_ENTRY).max(0));
                 return Some(p);
             }
         }

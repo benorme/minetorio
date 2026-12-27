@@ -1,6 +1,6 @@
 //! Item access for machines, waiters, and the renderer's view.
 
-use crate::geom::DEAD_END_INSET;
+use crate::geom::{DEAD_END_INSET, SPLITTER_ENTRY};
 use crate::net::*;
 use crate::{BeltNet, LineId, Loc, Payload, SegId, SPACING};
 
@@ -57,6 +57,10 @@ pub(crate) struct Waiter {
 
 /// `Waiter::lo` of a `W_MOVED` waiter with nothing behind it yet.
 const NOBODY: u16 = u16::MAX;
+
+/// Furthest from the start of a lane that an item from upstream or out of a
+/// splitter appears.
+const NEWCOMER: i32 = crate::MAX_SPEED as i32 + SPLITTER_ENTRY;
 
 pub(crate) struct Around {
     /// Number of items at or ahead of the position.
@@ -650,11 +654,11 @@ impl BeltNet {
         if a.behind.is_some_and(|b| b >= w.lo as i32) {
             return None;
         }
-        // Newcomers enter at most one step from the start; side entries and
+        // Newcomers enter at most `NEWCOMER` from the start; side entries and
         // inserts reset `check`.
         let ticks = match a.behind {
             Some(b) => (w.lo as i32 - b + speed - 1) / speed,
-            None => 1 + (w.lo as i32 - crate::MAX_SPEED as i32).max(0) / speed,
+            None => 1 + (w.lo as i32 - NEWCOMER).max(0) / speed,
         };
         w.check = self.now + ticks.max(1) as u64;
         Some(w.seg)
@@ -670,7 +674,7 @@ impl BeltNet {
         let ticks = match behind {
             _ if pos + speed > s.len as i32 => 1, // follow it tick by tick
             Some(b) => (pos - b) / speed + 1,
-            None => 1 + (pos + 1 - crate::MAX_SPEED as i32).max(0) / speed,
+            None => 1 + (pos + 1 - NEWCOMER).max(0) / speed,
         };
         w.check = self.now + ticks as u64;
     }

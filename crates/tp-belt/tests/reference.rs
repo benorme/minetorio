@@ -261,9 +261,9 @@ fn damaged_snapshots_do_not_panic() {
 /// Every waiter fires on the first tick at whose end its condition holds.
 #[test]
 fn waiters_fire_exactly_on_time() {
-    for seed in 0..60 {
+    for seed in 0..200 {
         let mut r = Rng::new(seed);
-        let st = Style { lines: 14, splits: 2, loops: 30, short: true, one_speed: false };
+        let st = Style { lines: 14, splits: 2 + seed as u32 % 3, loops: 30, short: true, one_speed: false };
         let m = random_layout(&mut r, &st);
         let mut net = build(&m, 1024);
         let mut open: Vec<(u32, Loc, bool)> = vec![];
@@ -311,9 +311,9 @@ fn waiters_fire_exactly_on_time() {
 fn moved_waiters_fire_when_something_passes() {
     for seed in 0..80 {
         let mut r = Rng::new(seed);
-        let st = Style { lines: 14, splits: 2, loops: 30 * (seed % 2) as u32, short: true, one_speed: false };
+        let st = Style { lines: 14, splits: seed as u32 / 2 % 2 * 2, loops: 30 * (seed % 2) as u32, short: true, one_speed: false };
         let m = random_layout(&mut r, &st);
-        let sides = m.lines.iter().any(|l| matches!(l.to, To::Line(_, e) if e > 0)) || seed % 2 == 1;
+        let sides = !m.splits.is_empty() || m.lines.iter().any(|l| matches!(l.to, To::Line(_, e) if e > 0)) || seed % 2 == 1;
         let mut net = build(&m, 1024);
         let mut open: Vec<(u32, Loc)> = vec![];
         let (mut serial, mut fired) = (0, 0);
@@ -335,7 +335,8 @@ fn moved_waiters_fire_when_something_passes() {
             for ((o, was), had) in open.iter().zip(before).zip(ahead) {
                 let now = at_or_behind(&net, &o.1);
                 // Gone from behind it, or come in from upstream and past it at
-                // once. What joins from the side beyond it did not pass.
+                // once. What joins beyond it from the side or
+                // out of a splitter did not pass.
                 let came = !sides && beyond(&net, &o.1).iter().any(|p| !had.contains(p));
                 let passed = was.iter().any(|p| !now.contains(p)) || came;
                 let woke = woken.contains(&o.0);

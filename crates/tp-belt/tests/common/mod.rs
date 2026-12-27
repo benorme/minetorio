@@ -264,12 +264,12 @@ impl Model {
                 };
                 for o in choice {
                     let t = self.splits[k].outs[o];
-                    let mut p = want.min(self.room(t) - S);
+                    let mut p = (geom::SPLITTER_ENTRY + want).min(self.room(t) - S);
                     if c.in_prio.is_some() && self.room(t) > 1 {
                         p = p.max(1);
                     }
                     if p >= !self.splits[k].cut as i32 {
-                        self.put(t, p, payload, moved + p);
+                        self.put(t, p, payload, (moved + p - geom::SPLITTER_ENTRY).max(0));
                         self.splits[k].out_turn = 1 - o;
                         self.splits[k].in_turn = 1 - side;
                         return Some(p);
