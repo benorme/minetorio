@@ -386,3 +386,119 @@ fn corrupt_snapshots_fail_cleanly() {
         }
     }
 }
+
+#[test]
+fn moved_lists_equal_clocks_too() {
+    let mut p = Power::new();
+    p.set_track_moved(true);
+    let [a, b] = poles(&mut p);
+    let m = consumer(&mut p, a, P, 1.0);
+    let g = generator(&mut p, a, 0, 1.0);
+    assert_eq!(p.drain_moved().collect::<Vec<_>>(), [m]); // not the generator
+    p.tick(&[]);
+    // Both clocks read 1 tick, so there is a move but no jump.
+    p.detach(m, a);
+    p.attach(m, b);
+    assert_eq!(p.drain_rehomed().len(), 0);
+    assert_eq!(p.drain_moved().collect::<Vec<_>>(), [m, m]);
+    assert_eq!(p.drain_moved().len(), 0);
+    // The network with `g` and `m` side by side: a second pole changes nothing.
+    p.connect(a, b);
+    p.drain_moved();
+    p.attach(m, a);
+    p.attach(g, b);
+    assert_eq!(p.drain_moved().len(), 0);
+    p.detach(m, a);
+    p.detach(m, b);
+    assert_eq!(p.drain_moved().len(), 1);
+    p.attach(m, a);
+    p.remove_member(m);
+    assert_eq!(p.drain_moved().len(), 0);
+}
+
+#[test]
+fn set_charge_detached_and_pooled() {
+    let mut p = Power::new();
+    let [a, b] = poles(&mut p);
+    let n = p.network_of(a);
+    let m: Vec<_> = [7 * J + 1, 900 * J, 2000 * J]
+        .map(|q| {
+            let m = p.add_accumulator(1000.0, 10.0, 20.0, 1.0);
+            p.set_charge(m, q);
+            m
+        })
+        .into();
+    assert_eq!([m[0], m[1], m[2]].map(|m| p.charge(m)), [7 * J + 1, 900 * J, 1000 * J]);
+    m.iter().for_each(|&m| assert!(p.attach(m, a)));
+    assert_eq!(p.stored(n).0, (1907 * J + 1) as u128);
+    // Attached: the pool changes by the difference to the average.
+    let before = p.stored(n).0;
+    let own = p.charge(m[0]) as u128;
+    p.set_charge(m[0], 5 * J);
+    assert_eq!(p.stored(n).0, before - own + 5 * J as u128);
+    // In two networks, alone in both pools: exact.
+    let two = accumulator(&mut p, a, 0.0);
+    p.attach(two, b);
+    p.set_charge(two, 333 * J + 1);
+    assert_eq!(p.charge(two), 333 * J + 1);
+    // A resting network notices.
+    let [c] = poles(&mut p);
+    let nc = p.network_of(c);
+    consumer(&mut p, c, P, 10.0);
+    let acc = accumulator(&mut p, c, 0.0);
+    p.tick(&[]);
+    p.tick(&[]);
+    assert_eq!(p.satisfaction(nc, P), 0);
+    p.set_charge(acc, 10 * J);
+    p.tick(&[]);
+    assert_eq!((p.satisfaction(nc, P), p.charge(acc)), (ONE, 0));
+}
+
+#[test]
+fn integer_draw_is_exact() {
+    let mut p = Power::new();
+    let [a] = poles(&mut p);
+    let n = p.network_of(a);
+    let m = consumer(&mut p, a, P, 1.0);
+    p.set_draw_uj(m, 1_234_567);
+    assert_eq!(p.demand(n)[0], 1_234_567);
+    p.set_draw_uj(m, u64::MAX);
+    assert_eq!(p.demand(n)[0], MAX_RATE_UJ);
+}
+
+#[test]
+fn moved_is_not_tracked_by_default() {
+    let play = |p: &mut Power| {
+        let [a, b, c] = poles(p);
+        for x in [a, b, c] {
+            consumer(p, x, P, 1.0);
+        }
+        p.connect(a, b);
+        p.connect(b, c);
+        p.tick(&[]);
+        p.disconnect(a, b);
+        p.connect(a, b);
+        p.remove_pole(b);
+    };
+    let reload = |p: &Power| {
+        let mut w = Writer::default();
+        p.save(&mut w);
+        Power::load(&mut Reader::new(&w.buf)).unwrap()
+    };
+    let mut p = Power::new();
+    play(&mut p);
+    assert_eq!(p.drain_moved().len(), 0);
+    // The setting survives a snapshot, and turning it off empties the queue.
+    p.set_track_moved(true);
+    let mut p = reload(&p);
+    play(&mut p);
+    let mut q = reload(&p);
+    let queued: Vec<_> = p.drain_moved().collect();
+    assert!(!queued.is_empty());
+    assert_eq!(q.drain_moved().collect::<Vec<_>>(), queued);
+    play(&mut q);
+    q.set_track_moved(false);
+    assert_eq!(q.drain_moved().len(), 0);
+    play(&mut q);
+    assert_eq!(q.drain_moved().len(), 0);
+}

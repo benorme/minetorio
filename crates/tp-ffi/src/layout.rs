@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -26,37 +26,53 @@ pub const E_POISONED: i32 = -6;
 // header: tick u64, n_items u32, n_arms u32, n_anims u32, reserved u32
 pub const FRAME_HEADER: usize = 24;
 // x i32, z i32 (1/256 tile), y i16 (1/16 block above ground top), item u16,
-// quality u8, count u8, vx i8, vz i8 (units per tick)
+// quality u8, count u8, vx i8, vz i8 (movement in the last tick, 1/256 tile).
+// The core knows no heights: y is always BELT_ITEM_Y, a nominal belt deck. A
+// renderer with a better idea (its model's attach point) uses that instead.
+// Items in buried runs are not sent.
 pub const BELT_ITEM: usize = 16;
+pub const BELT_ITEM_Y: i16 = 5;
 // entity u32, x i32, z i32 (pivot), rot u16 (65536/turn, 0 = north,
 // clockwise), ext u16 (hand distance, 1/256 tile), item u16 (NO_ITEM = empty),
-// quality u8, count u8, pad u32
+// quality u8, count u8, state u8 (ARM_*), pad u8[3]
 pub const ARM: usize = 24;
-// entity u32, state u8 (0 idle, 1 working), progress u8 (phase, 256/cycle), pad u16
+// entity u32, state u8 (0 idle, 1 working), progress u8 (phase, 256/cycle),
+// status u8 (STATUS_*), power u8 (speed of its power clock, 255 = full)
 pub const ANIM: usize = 8;
 pub const NO_ITEM: u16 = u16::MAX;
 pub const MAX_VIEWS: usize = 4;
+/// A larger near radius, in chunks, is cut to this.
+pub const MAX_NEAR: u16 = 16;
 
 // ---- chunk query ----
-// 1024 tile ids u16, row-major (z * 32 + x); count u32; ENTITY records.
+// 1024 tile ids u16, row-major (z * 32 + x); count u32; ENTITY records; then
+// the ore: count u32; ORE records in tile order.
 pub const TILE_NONE: u16 = u16::MAX;
 pub const CHUNK_TILES_BYTES: usize = 32 * 32 * 2;
 // entity u32, proto u16, x i32, z i32 (centre of the footprint as snapped to
 // tiles, 1/256 tile), dir u8 (0..15), quality u8, shape u16. Packed: 18 bytes.
 // Footprint w/h swap when dir & 7 == 4 (east and west).
 pub const ENTITY: usize = 18;
-/// Belt `shape`: 0 straight, 1 fed from its left side, 2 fed from its right side.
+/// `shape`: 0 plain, 1 a belt fed from its left side only, 2 from its right.
 pub const SHAPE_BELT_LEFT: u16 = 1;
 pub const SHAPE_BELT_RIGHT: u16 = 2;
+/// An underground's way down or up; a loader filling or emptying its store.
+pub const SHAPE_ENTRY: u16 = 3;
+pub const SHAPE_EXIT: u16 = 4;
+// tile u16 (index as above), resource u16, amount u32
+pub const ORE: usize = 8;
 
 // ---- tp_query_entity ----
+// Three parts: head, inventories, facts. A generic screen can show any class
+// from `status`, the inventories and the facts, without knowing the class.
+//
 // head, DETAIL_HEAD bytes:
 //    0 head_len u16 (skip to it: later versions append fields)
 //    2 surface u16
 //    4 ENTITY record
 //   22 class u8 (CLASS_*)
-//   23 state u8 (STATE_*)
-//   24 progress u16 (of the current job, 0..65535)
+//   23 state u8 (STATE_*, DRILL_*, LAB_*, ARM_* or BOILER_*, by class; else 0)
+//   24 progress u16 (of the current craft, swing, ..., 0..65535)
 //   26 recipe u16 (65535 = none)
 //   28 recipe_quality u8
 //   29 energy u8 (ENERGY_*)
@@ -67,32 +83,149 @@ pub const SHAPE_BELT_RIGHT: u16 = 2;
 //   39 n_inventories u8
 //   40 craft_len u64 (time per craft at full power, 1/2^20 tick)
 //   48 draw u64 (electric draw at full power, micro-joules per tick)
-// then per inventory an INVENTORY head and `n_slots` SLOT records. Trailing
-// bytes after the last inventory belong to later versions; ignore them.
-pub const DETAIL_HEAD: usize = 56;
+//   56 status u8 (STATUS_*), pad u8[3]
+// then per inventory an INVENTORY head and `n_slots` SLOT records,
+// then n_facts u16 and FACT records. Ignore bytes after that.
+pub const DETAIL_HEAD: usize = 60;
 // role u8 (ROLE_*), flags u8 (INV_*), bar u16, n_slots u16
 pub const INVENTORY: usize = 6;
 // item u16 (NO_ITEM = empty; with count 0, reserved for that item), quality u8,
 // pad u8, count u32, filter u16 (NO_ITEM = none)
 pub const SLOT: usize = 10;
-/// `bar` and `filter` are real. Without it the core did not report them.
+/// Actions may set `filter`, and `bar` unless INV_FILTERS is set too.
 pub const INV_SETTINGS: u8 = 1;
+/// Only a view: no action puts into or takes from this inventory.
+pub const INV_READ_ONLY: u8 = 2;
+/// The slots hold no items, only filters.
+pub const INV_FILTERS: u8 = 4;
 
 pub const CLASS_INERT: u8 = 0;
 pub const CLASS_CHEST: u8 = 1;
 pub const CLASS_CRAFTER: u8 = 2;
+pub const CLASS_BELT: u8 = 3;
+pub const CLASS_LOADER: u8 = 4;
+pub const CLASS_INSERTER: u8 = 5;
+pub const CLASS_DRILL: u8 = 6;
+pub const CLASS_LAB: u8 = 7;
+pub const CLASS_POLE: u8 = 8;
+pub const CLASS_SOURCE: u8 = 9;
+// --- circuits ---
+/// Combinators, lamps, power switches, speakers, display panels.
+pub const CLASS_DEVICE: u8 = 10;
+// --- fluids: the state of all but boilers is 1 while they work ---
+/// Pipes, tanks and heat pipes.
+pub const CLASS_PIPE: u8 = 11;
+/// Pumps and offshore pumps.
+pub const CLASS_PUMP: u8 = 12;
+/// Boilers and heat exchangers.
+pub const CLASS_BOILER: u8 = 13;
+/// Generators that use up fluid or fuel.
+pub const CLASS_GENERATOR: u8 = 14;
+pub const CLASS_REACTOR: u8 = 15;
+// --- robots ---
+pub const CLASS_ROBOPORT: u8 = 16;
+
+/// What a status lamp shows, for every class.
+pub const STATUS_NONE: u8 = 0;
+pub const STATUS_WORKING: u8 = 1;
+/// Working, but slowed by lack of power.
+pub const STATUS_LOW_POWER: u8 = 2;
+pub const STATUS_NO_POWER: u8 = 3;
+pub const STATUS_NO_FUEL: u8 = 4;
+/// Nothing chosen or left to do: no recipe, no research, no ore.
+pub const STATUS_NO_TASK: u8 = 5;
+pub const STATUS_WAIT_INPUT: u8 = 6;
+pub const STATUS_WAIT_OUTPUT: u8 = 7;
 
 pub const STATE_NO_RECIPE: u8 = 0;
 pub const STATE_WAITING: u8 = 1;
 pub const STATE_WORKING: u8 = 2;
 pub const STATE_OUTPUT_FULL: u8 = 3;
 pub const STATE_NO_FUEL: u8 = 4;
+pub const DRILL_NO_ORE: u8 = 0;
+pub const DRILL_MINING: u8 = 1;
+pub const DRILL_OUTPUT_FULL: u8 = 2;
+pub const DRILL_NO_FUEL: u8 = 3;
+/// Its ore needs a fluid that has run out.
+pub const DRILL_NO_FLUID: u8 = 4;
+pub const BOILER_NO_INPUT: u8 = 0;
+pub const BOILER_WORKING: u8 = 1;
+pub const BOILER_OUTPUT_FULL: u8 = 2;
+pub const BOILER_NO_HEAT: u8 = 3;
+pub const LAB_NO_RESEARCH: u8 = 0;
+pub const LAB_WAIT_PACKS: u8 = 1;
+pub const LAB_WORKING: u8 = 2;
+pub const ARM_TO_PICKUP: u8 = 0;
+pub const ARM_AT_PICKUP: u8 = 1;
+pub const ARM_TO_DROP: u8 = 2;
+pub const ARM_AT_DROP: u8 = 3;
 
 pub const ENERGY_VOID: u8 = 0;
 pub const ENERGY_ELECTRIC: u8 = 1;
 pub const ENERGY_BURNER: u8 = 2;
 pub const ENERGY_HEAT: u8 = 3;
 pub const ENERGY_FLUID: u8 = 4;
+
+// key u16 (FACT_*), unit u8 (UNIT_*), pad u8, value i64. The unit says how to
+// print the value, so an unknown key can still be shown. A key may repeat; ids
+// are -1 for none.
+pub const FACT: usize = 12;
+pub const UNIT_COUNT: u8 = 0;
+/// 1/65536
+pub const UNIT_FRACTION: u8 = 1;
+pub const UNIT_MICROJOULE: u8 = 2;
+/// Micro-joules per tick.
+pub const UNIT_POWER: u8 = 3;
+pub const UNIT_TICKS: u8 = 4;
+/// 1/256 tile, a world coordinate.
+pub const UNIT_POSITION: u8 = 5;
+/// 1/65536 unit of fluid.
+pub const UNIT_FLUID_AMOUNT: u8 = 6;
+pub const UNIT_ITEM: u8 = 7;
+pub const UNIT_FLUID: u8 = 8;
+pub const UNIT_ENTITY: u8 = 9;
+pub const UNIT_RESOURCE: u8 = 10;
+pub const UNIT_TECH: u8 = 11;
+pub const UNIT_NETWORK: u8 = 12;
+
+/// Where an arm, drill or loader takes from and gives to. The entity is what
+/// covers that point now, -1 for bare ground.
+pub const FACT_PICKUP_ENTITY: u16 = 1;
+pub const FACT_PICKUP_X: u16 = 2;
+pub const FACT_PICKUP_Z: u16 = 3;
+pub const FACT_DROP_ENTITY: u16 = 4;
+pub const FACT_DROP_X: u16 = 5;
+pub const FACT_DROP_Z: u16 = 6;
+pub const FACT_HAND_SIZE: u16 = 7;
+pub const FACT_SWING_TICKS: u16 = 8;
+/// What a drill is on, and all that is left in its reach.
+pub const FACT_ORE: u16 = 9;
+pub const FACT_ORE_LEFT: u16 = 10;
+pub const FACT_RESEARCH: u16 = 11;
+pub const FACT_RESEARCH_PROGRESS: u16 = 12;
+/// Items on the piece, buried ones excluded; lanes are ROLE_LANE inventories.
+pub const FACT_BELT_ITEMS: u16 = 13;
+pub const FACT_BELT_SPEED: u16 = 14;
+pub const FACT_FUEL_ENERGY: u16 = 15;
+/// Fuel energy one craft takes.
+pub const FACT_CRAFT_ENERGY: u16 = 16;
+/// Each fluid in recipe order: which, then how much the machine holds.
+pub const FACT_FLUID_IN: u16 = 17;
+pub const FACT_FLUID_OUT: u16 = 18;
+pub const FACT_FLUID_AMOUNT: u16 = 19;
+/// Each electric network it is on: its id, then the five after it.
+pub const FACT_NETWORK: u16 = 20;
+pub const FACT_NET_SATISFACTION: u16 = 21;
+pub const FACT_NET_DEMAND: u16 = 22;
+/// Actually produced, accumulators included.
+pub const FACT_NET_SUPPLY: u16 = 23;
+pub const FACT_NET_STORED: u16 = 24;
+pub const FACT_NET_CAPACITY: u16 = 25;
+/// Charge of this accumulator, and what it can hold.
+pub const FACT_CHARGE: u16 = 26;
+pub const FACT_CHARGE_CAPACITY: u16 = 27;
+/// Each pole wired to this one.
+pub const FACT_WIRE: u16 = 28;
 
 // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
 // know every kind, which ABI_VERSION guarantees. ----
@@ -103,14 +236,32 @@ pub const EV_TILES_CHANGED: u8 = 1;
 /// entity u32, surface u16, proto u16, x i32, z i32, dir u8, quality u8.
 /// x, z are as built, not snapped to tiles.
 pub const EV_BUILT: u8 = 2;
-/// entity u32, surface u16, x i32, z i32
+/// entity u32, surface u16, x i32, z i32, proto u16, dir u8, quality u8
 pub const EV_REMOVED: u8 = 3;
-/// entity u32
+/// entity u32, old_dir u8 (the current one unless it was turned)
 pub const EV_CHANGED: u8 = 4;
 /// player u16, item u16, quality u8, count u32
 pub const EV_GIVE_ITEMS: u8 = 5;
 /// player u16, seq u32, reason u8 (REJECT_*)
 pub const EV_REJECTED: u8 = 6;
+/// surface u16, x i32, z i32 (1/256 tile), item u16, quality u8, count u32
+pub const EV_ITEM_SPILLED: u8 = 7;
+/// force u8, tech u16, level u32
+pub const EV_RESEARCH_FINISHED: u8 = 8;
+/// surface u16, x i32, z i32 (tiles)
+pub const EV_ORE_GONE: u8 = 9;
+// --- circuits ---
+/// entity u32, playing u8 (bool), value i32
+pub const EV_SPEAKER: u8 = 40;
+// --- robots ---
+/// ghost u32, surface u16, proto u16, x i32, z i32, dir u8, quality u8
+pub const EV_GHOST_PLACED: u8 = 60;
+/// ghost u32, built u32 (the entity it became, or NO_ENTITY)
+pub const EV_GHOST_REMOVED: u8 = 61;
+/// entity u32, on u8 (bool)
+pub const EV_DECONSTRUCT_MARKED: u8 = 62;
+/// robot, then cargo, each item u16, quality u8, count u32
+pub const EV_ROBOT_LOST: u8 = 63;
 
 pub const REJECT_NO_ENTITY: u8 = 1;
 pub const REJECT_NO_SURFACE: u8 = 2;
@@ -118,6 +269,8 @@ pub const REJECT_BAD_PROTO: u8 = 3;
 pub const REJECT_BLOCKED: u8 = 4;
 pub const REJECT_UNSUPPORTED: u8 = 5;
 pub const REJECT_BAD_RECIPE: u8 = 6;
+/// It would join pipes for different fluids.
+pub const REJECT_FLUID_MIX: u8 = 50;
 /// Raised here, not in the sim: the stamped tick had already run.
 pub const REJECT_LATE: u8 = 240;
 /// Raised here: the player already used this sequence number for that tick.
@@ -146,6 +299,52 @@ pub const AC_TAKE_STACK: u8 = 7;
 pub const AC_SET_FILTER: u8 = 8;
 /// entity u32, role u8, bar u16
 pub const AC_SET_BAR: u8 = 9;
+/// entity u32
+pub const AC_FLIP: u8 = 10;
+/// entity u32, in_side u8, out_side u8 (0 left, 1 right, 2 none), item u16
+pub const AC_SET_SPLITTER: u8 = 11;
+/// entity u32, limit u8 (0 = none), leave_listed u8 (bool), lanes u8 (bits)
+pub const AC_SET_INSERTER: u8 = 12;
+/// a u32, b u32, on u8 (bool)
+pub const AC_WIRE: u8 = 13;
+/// force u8, tech u16 (65535 stops), queue u8 (bool)
+pub const AC_SET_RESEARCH: u8 = 14;
+/// surface u16, phase u32, length u32, dusk u32, evening u32, morning u32,
+/// dawn u32 (of 1/2^24 day, length in ticks), strength u32 (1/65536)
+pub const AC_SET_DAY: u8 = 15;
+/// surface u16, count u32, then x i32, z i32 (tiles), resource u8, amount u32
+pub const AC_SET_ORE: u8 = 16;
+// --- circuits: a wire end is entity u32, side u8; a SIGNAL is u32 ---
+/// a wire end, b wire end, green u8 (bool), on u8 (bool)
+pub const AC_WIRE_SIGNAL: u8 = 40;
+/// a wire end, b wire end, on u8 (bool)
+pub const AC_WIRE_COPPER: u8 = 41;
+/// entity u32, then `tp_sim::control::Control` as it saves itself
+pub const AC_SET_CONTROL: u8 = 42;
+/// entity u32, then `tp_circuit::Params`
+pub const AC_SET_COMBINATOR: u8 = 43;
+/// entity u32, then `tp_sim::control::DeviceSettings`
+pub const AC_SET_DEVICE: u8 = 44;
+/// entity u32, on u8 (bool)
+pub const AC_SET_FILTERING: u8 = 45;
+// --- fluids ---
+/// entity u32, fluid u16 (0xFFFF for any)
+pub const AC_SET_PUMP_FILTER: u8 = 50;
+// --- robots ---
+/// entity u32, count u32, then per section: active u8 (bool), multiplier u32
+/// (1/65536), group (u32 length, UTF-8), count u32, then per filter: item u16,
+/// quality u8, min u32, max u32 (all ones for no limit)
+pub const AC_SET_REQUESTS: u8 = 60;
+/// entity u32, from_buffers u8, exact u8, trash_unrequested u8 (bools)
+pub const AC_SET_REQUEST_RULES: u8 = 61;
+/// entity u32, item u16 (NO_ITEM for anything), quality u8 (255 for any)
+pub const AC_SET_STORAGE_FILTER: u8 = 62;
+/// surface u16, proto u16, x i32, z i32 (centre), dir u8, quality u8, force u8
+pub const AC_PLACE_GHOST: u8 = 63;
+/// ghost u32
+pub const AC_CANCEL_GHOST: u8 = 64;
+/// entity u32, on u8 (bool)
+pub const AC_MARK_DECONSTRUCT: u8 = 65;
 
 pub const ROLE_MAIN: u8 = 0;
 pub const ROLE_INPUT: u8 = 1;
@@ -153,6 +352,16 @@ pub const ROLE_OUTPUT: u8 = 2;
 pub const ROLE_FUEL: u8 = 3;
 pub const ROLE_MODULES: u8 = 4;
 pub const ROLE_BURNT: u8 = 5;
+// --- robots ---
+/// Trash of a requester or buffer chest.
+pub const ROLE_TRASH: u8 = 60;
+/// Robots docked in a roboport; for putting and taking only.
+pub const ROLE_ROBOTS: u8 = 61;
+/// Not addressable by actions: what an arm holds, and what lies on each lane
+/// of a belt piece (ROLE_LANE + 0 left, + 1 right; a splitter's left half has
+/// 0 and 1, its right half 2 and 3), summed by item.
+pub const ROLE_HAND: u8 = 16;
+pub const ROLE_LANE: u8 = 17;
 pub const ANY_SLOT: u16 = u16::MAX;
 
 // ---- prototype tables: count u32, then per row: row_len u16 (bytes after this
@@ -162,9 +371,10 @@ pub const TABLE_TILES: u32 = 0;
 /// stack_size u32, places u16 (entity prototype, 65535 = none), flags u8 (IF_*)
 pub const TABLE_ITEMS: u32 = 1;
 /// w u8, h u8 (tiles, facing north), height u8 (blocks), flags u8 (PF_*),
-/// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make)
+/// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),
+/// variant u8 (BELT_* for belts, else 0), filter_slots u16
 pub const TABLE_ENTITIES: u32 = 2;
-/// spawn_x i32, spawn_z i32 (tiles)
+/// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles)
 pub const TABLE_SURFACES: u32 = 3;
 /// default_temp i32, max_temp i32 (1/1000 degree)
 pub const TABLE_FLUIDS: u32 = 4;
@@ -173,6 +383,11 @@ pub const TABLE_FLUIDS: u32 = 4;
 pub const TABLE_RECIPES: u32 = 5;
 /// level u32, power i32 (basis points), next u8 (255 = none)
 pub const TABLE_QUALITIES: u32 = 6;
+/// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out)
+pub const TABLE_RESOURCES: u32 = 7;
+/// max_level u32, ticks u32 (per unit at lab speed 1), n_packs u8, then per
+/// pack item u16, count u32
+pub const TABLE_TECHS: u32 = 8;
 // kind u8 (0 item, 1 fluid), id u16, min u64, max u64 (fluids in 1/65536 unit),
 // chance u16 (65535 = certain)
 pub const RECIPE_PART: usize = 21;
@@ -183,6 +398,15 @@ pub const GROUND_SAND: u8 = 2;
 pub const GROUND_ROCK: u8 = 3;
 pub const GROUND_PAVED: u8 = 4;
 pub const GROUND_WATER: u8 = 5;
+/// Laid stone, as opposed to poured paving.
+pub const GROUND_PATH: u8 = 6;
+
+pub const BELT_PLAIN: u8 = 0;
+pub const BELT_UNDERGROUND: u8 = 1;
+pub const BELT_SPLITTER: u8 = 2;
+pub const BELT_LOADER: u8 = 3;
+pub const BELT_LINKED: u8 = 4;
+pub const BELT_LANE_SPLITTER: u8 = 5;
 
 pub const PF_BELT: u8 = 1;
 pub const PF_ARM: u8 = 2;

@@ -1,6 +1,9 @@
 //! Mining drills: one job per ore, taken in turn from the tiles they cover,
 //! dropped on whatever is in front of them.
 
+// --- circuits ---
+mod circuit;
+
 use crate::action::Event;
 use crate::belts::token;
 use crate::entity::{Class, EntityInfo, WaitKind};
@@ -13,6 +16,7 @@ use crate::tune;
 use crate::world::{next_rng, World};
 use tp_base::*;
 use tp_belt::{LineId, Payload};
+use tp_fluid::TapId;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -23,6 +27,8 @@ pub enum DrillState {
     /// What it mined does not fit in front of it.
     OutputFull = 2,
     NoFuel = 3,
+    /// The ore needs a fluid that has run out.
+    NoFluid = 4,
 }
 use DrillState::*;
 
@@ -70,6 +76,10 @@ state_struct! {
         pub(crate) fuel: InvId,
         pub(crate) burnt: InvId,
         beacon: Effects,
+        // --- fluids ---
+        /// Fluid for the ore, and fluid extracted, 1/65536 unit.
+        pub(crate) tank: [u64; 2],
+        pub(crate) taps: [TapId; 2],
     }
 }
 state_struct! {
@@ -107,6 +117,8 @@ impl World {
             fuel: side(if burner { source.fuel_slots.max(1) } else { 0 }),
             burnt: side(if burner { source.burnt_slots } else { 0 }),
             beacon: Effects::default(),
+            tank: [0; 2],
+            taps: [TapId::NONE; 2],
         };
         let stat_row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len());
         self.drills.hot.push(Hot {
@@ -179,7 +191,8 @@ impl World {
 
     pub(crate) fn drill_draw(&self, i: usize) -> u64 {
         let c = &self.drills.cold[i];
-        if self.drills.hot[i].state == Mining as u8 { c.draw_working } else { c.draw_idle }
+        let h = &self.drills.hot[i];
+        if h.state == Mining as u8 && h.flags & circuit::STOPPED == 0 { c.draw_working } else { c.draw_idle }
     }
 
     /// The tiles a drill reaches.
@@ -217,7 +230,7 @@ impl World {
         if (dst, dst_at) != (h.dst, h.dst_at) {
             h.waits = 0;
         }
-        (h.dst, h.dst_at, h.flags) = (dst, dst_at, flags);
+        (h.dst, h.dst_at, h.flags) = (dst, dst_at, flags | (h.flags & circuit::STOPPED));
         self.ents.enqueue(h.id);
     }
 
@@ -230,7 +243,11 @@ impl World {
     }
 
     pub(crate) fn drill_wake(&mut self, i: usize) {
+        self.drill_pour(i);
         let h = self.drills.hot[i];
+        if h.flags & circuit::STOPPED != 0 {
+            return;
+        }
         if h.state != Mining as u8 && self.drill_deliver(i) {
             self.drill_start(i, self.clocks.value(h.job.clock));
         }
@@ -271,6 +288,7 @@ impl World {
         let h = *h;
         let (x, y) = (area.x0 + h.tile as i32 % area.w, area.y0 + h.tile as i32 / area.w);
         let s = &mut self.surfaces[info.surface.idx()];
+        let there = s.ore(x, y).filter(|o| o.0 == h.kind).map_or(0, |o| o.1);
         // Drills share tiles, so it may be gone already.
         if let (Some((kind, left)), true) = (s.ore(x, y).filter(|o| o.0 == h.kind), owed >= 100) {
             let left = match ore.infinite {
@@ -282,6 +300,7 @@ impl World {
                 self.events.push(Event::OreGone { surface: info.surface, x, y });
             }
         }
+        self.drill_extract(i, ore, there, cycles);
         for _ in 0..cycles {
             for p in &ore.products {
                 let mut n = p.min;
@@ -358,13 +377,18 @@ impl World {
         let h = self.drills.hot[i];
         let s = &self.surfaces[info.surface.idx()];
         let n = area.w * area.h;
-        // SEAM: ore that needs a fluid waits for the fluid stage.
-        let usable = |r: &ResourceProto| r.categories & categories != 0 && !r.needs_fluid && !r.products.is_empty();
+        let piped = self.drills.cold[i].taps[0].is_some();
+        let usable = |r: &ResourceProto| {
+            r.categories & categories != 0
+                && (!r.needs_fluid || r.fluid.is_some() && piped)
+                && !(r.products.is_empty() && r.fluids_out.is_empty())
+        };
         let next = (1..=n).map(|k| (h.tile as i32 + k) % n).find_map(|t| {
             let (kind, _) = s.ore(area.x0 + t % area.w, area.y0 + t / area.w)?;
             usable(&protos.resources[kind.idx()]).then_some((t, kind))
         });
         let Some((tile, kind)) = next else { return self.drill_set_state(i, NoOre) };
+        let Some(fluid) = self.drill_supply(i, &protos.resources[kind.idx()]) else { return };
         let len = f2i(h.second as f64 * protos.resources[kind.idx()].mining_time + 0.5).max(1) as u64;
         if source.kind == source::BURNER {
             let c = &mut self.drills.cold[i];
@@ -375,12 +399,67 @@ impl World {
                 return self.sleep_link(h.id, 0, fuel, WaitKind::InvAdd);
             }
         }
+        self.drills.cold[i].tank[0] -= fluid;
         let job = Job { start: at, end: at + len, clock: h.job.clock };
         let h = &mut self.drills.hot[i];
         (h.tile, h.kind, h.job) = (tile as u16, kind, job);
         let id = h.id;
         self.drill_set_state(i, Mining);
         self.wait_for(id, &job);
+    }
+
+    // --- fluids ---
+
+    /// Whether the fluid side lets a cycle on this ore begin, and how much it
+    /// uses up. `None` if not; the drill is then asleep.
+    fn drill_supply(&mut self, i: usize, ore: &ResourceProto) -> Option<u64> {
+        let c = &mut self.drills.cold[i];
+        if !ore.fluids_out.is_empty() && c.tank[1] >= self.drill_tank_size(i) {
+            // `drill_pour` has left it waiting for room.
+            self.drill_set_state(i, OutputFull);
+            return None;
+        }
+        if !ore.needs_fluid {
+            return Some(0);
+        }
+        let need = ore.fluid_amount / tune::MINING_FLUID_SHARE;
+        let f = FluidIn { fluid: ore.fluid, amount: need, min_temp: f64::MIN, max_temp: f64::MAX };
+        let c = &mut self.drills.cold[i];
+        if self.pipes.draw_in(c.taps[0], &f, &mut c.tank[0], need, need * tune::FLUID_INPUT_CRAFTS) {
+            return Some(need);
+        }
+        self.drill_set_state(i, NoFluid);
+        None
+    }
+    fn drill_tank_size(&self, i: usize) -> u64 {
+        let info = self.ents.info(self.drills.hot[i].id).expect("row without entity");
+        self.protos.plans[info.proto.idx()].iter().find(|b| b.gives).map_or(0, |b| b.capacity)
+    }
+    /// Fluid products of `cycles` on an ore of which `there` was left. An
+    /// infinite one yields in proportion to that.
+    fn drill_extract(&mut self, i: usize, ore: &ResourceProto, there: u32, cycles: u32) {
+        let row = self.drills.hot[i].stat_row as usize;
+        for p in &ore.fluids_out {
+            let one = match ore.infinite && ore.normal > 0 {
+                true => (p.amount as u128 * there as u128 / ore.normal as u128) as u64,
+                false => p.amount,
+            };
+            self.drills.cold[i].tank[1] += one * cycles as u64;
+            self.stats.rows[row].fluid_made[p.fluid.idx()] += one * cycles as u64;
+        }
+        self.drill_pour(i);
+    }
+    /// Move extracted fluid on into the pipes.
+    fn drill_pour(&mut self, i: usize) {
+        let h = &self.drills.hot[i];
+        let Some(p) = self.protos.resources.get(h.kind.idx()).and_then(|r| r.fluids_out.first()) else { return };
+        let c = &mut self.drills.cold[i];
+        self.pipes.pour_out(c.taps[1], p.fluid, self.protos.product_temp(p), &mut c.tank[1]);
+    }
+    /// `None` for a drill without fluid boxes.
+    pub(crate) fn drill_tank(&self, i: usize) -> Option<&[u64]> {
+        let c = &self.drills.cold[i];
+        c.taps.iter().any(|t| t.is_some()).then_some(&c.tank[..])
     }
 
     /// Resume part way through a cycle, before the first tick.
@@ -418,7 +497,7 @@ impl World {
     pub fn drill_view(&self, id: EntityId) -> Option<DrillView> {
         let Some((Class::Drill, i)) = self.ents.locate(id) else { return None };
         let h = &self.drills.hot[i];
-        let state = [NoOre, Mining, OutputFull, NoFuel][h.state as usize & 3];
+        let state = [NoOre, Mining, OutputFull, NoFuel, NoFluid][h.state as usize];
         let clock = h.job.clock;
         let progress = if state == Mining { h.job.progress(self.clocks.value(clock)) } else { 0 };
         Some(DrillView { state, ore: h.kind, progress, bonus_progress: h.bar, clock, draw: self.drill_draw(i) })

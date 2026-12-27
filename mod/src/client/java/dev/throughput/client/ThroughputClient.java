@@ -5,6 +5,7 @@ import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.GalleryLabels;
 import dev.throughput.client.render.Models;
 import dev.throughput.client.render.SimItemModel;
+import dev.throughput.client.screen.SimScreens;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimEvent;
@@ -61,6 +62,8 @@ public final class ThroughputClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(ThroughputClient::follow);
 		LevelRenderEvents.COLLECT_SUBMITS.register(DynamicRenderer.INSTANCE::submit);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
+		Interaction.register();
+		SimScreens.register();
 	}
 
 	/** Picks up a sim being opened, replaced or closed, and changes of level. */
@@ -68,6 +71,10 @@ public final class ThroughputClient implements ClientModInitializer {
 		SimHost host = mc.level != null && mc.hasSingleplayerServer() ? SimHost.active() : null;
 
 		if (local == null ? host != null : local.host != host) {
+			if (local != null) {
+				local.close();
+			}
+
 			local = host == null ? null : new LocalSimClient(host);
 			StaticCache cache = local == null ? null : new StaticCache(local);
 			localStatics = cache;
@@ -76,6 +83,8 @@ public final class ThroughputClient implements ClientModInitializer {
 				local.onEvent(e -> {
 					if (localStatics == cache && e instanceof SimEvent.EntityEvent entity) {
 						onEntity(local, cache, entity);
+					} else if (localStatics == cache && e instanceof SimEvent.OreGone o) {
+						cache.invalidate(o.surface(), o.x(), o.z(), o.x(), o.z());
 					}
 				});
 			}

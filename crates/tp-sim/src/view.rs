@@ -32,7 +32,8 @@ pub struct Arm {
 pub struct Anim {
     pub entity: EntityId,
     pub class: Class,
-    /// `CrafterState`, `DrillState` or `LabState`, by class.
+    /// `CrafterState`, `DrillState`, `LabState` or `BoilerState`, by class; for
+    /// others 1 while they work.
     pub state: u8,
     pub working: bool,
     /// Of the current cycle, in 1/65536.
@@ -50,6 +51,8 @@ pub mod shape {
     /// An underground end, or a loader filling or emptying its store.
     pub const ENTRY: u16 = 3;
     pub const EXIT: u16 = 4;
+    // Pipes, tanks and heat pipes have a bit per joined side instead: north 1,
+    // east 2, south 4, west 8.
 }
 
 /// Sine and cosine of a quarter turn's part `t` (0..1).
@@ -169,6 +172,27 @@ impl World {
                 let v = self.lab_view(entity)?;
                 make(c, v.state as u8, v.state == crate::LabState::Working, v.progress, v.clock)
             }
+            // --- fluids --- For these `progress` is the level they work at, for
+            // a reactor how far its fuel is burnt.
+            c @ Class::Pump => {
+                let (_, i) = self.ents.locate(entity)?;
+                let moved = self.pump_moved(entity)?;
+                make(c, (moved > 0) as u8, moved > 0, self.pump_level(i, moved), self.pump_clock(i))
+            }
+            c @ Class::Boiler => {
+                let (_, i) = self.ents.locate(entity)?;
+                let v = self.boiler_view(entity)?;
+                make(c, v.state as u8, v.made > 0, self.boiler_level(i), ClockId::WORLD)
+            }
+            c @ Class::Generator => {
+                let v = self.generator_view(entity)?;
+                let level = (v.given as u128 * 65536 / v.offered.max(v.given).max(1) as u128) as u32;
+                make(c, (v.given > 0) as u8, v.given > 0, level, ClockId::WORLD)
+            }
+            c @ Class::Reactor => {
+                let v = self.reactor_view(entity)?;
+                make(c, v.burning.is_some() as u8, v.burning.is_some(), v.progress, ClockId::WORLD)
+            }
             _ => None,
         }
     }
@@ -177,6 +201,9 @@ impl World {
     pub fn shape_code(&self, id: EntityId) -> u16 {
         use crate::proto::EntityData;
         let Some(info) = self.ents.info(id) else { return shape::PLAIN };
+        if let Some((Class::Pipe, _)) = self.ents.locate(id) {
+            return self.joined_sides(id);
+        }
         match self.protos.entities[info.proto.idx()].data {
             EntityData::Belt { kind: 1 | 3, .. } => if self.is_exit(id) { shape::EXIT } else { shape::ENTRY },
             EntityData::Belt { .. } => match self.belt_shape(id) {

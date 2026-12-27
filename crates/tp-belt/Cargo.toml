@@ -6,3 +6,7 @@ publish.workspace = true
 
 [dependencies]
 tp-base.workspace = true
+
+# Tests and examples that read an exported factory only.
+[dev-dependencies]
+serde_json = "1"

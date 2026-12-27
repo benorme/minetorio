@@ -543,3 +543,28 @@ impl StateHash for Circuits {
         self.emit(h);
     }
 }
+
+/// Settings travel in actions and are stored outside [`Circuits`] too, in the
+/// same encoding.
+macro_rules! plain {
+    ($($t:ty: $emit:expr, $load:expr;)*) => {$(
+        impl Snapshot for $t {
+            fn save(&self, w: &mut Writer) {
+                $emit(self, w)
+            }
+            fn load(r: &mut Reader<'_>) -> Res<Self> {
+                $load(r)
+            }
+        }
+        impl StateHash for $t {
+            fn state_hash(&self, h: &mut Hasher64) {
+                $emit(self, h)
+            }
+        }
+    )*};
+}
+plain! {
+    Params: |p: &Params, s: &mut dyn Sink| s.params(p), params;
+    Condition: |c: &Condition, s: &mut dyn Sink| s.condition(c), condition;
+    Sel: |x: &Sel, s: &mut dyn Sink| s.n8(x.0), sel;
+}

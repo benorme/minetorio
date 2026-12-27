@@ -1,6 +1,7 @@
 //! Everything that crosses the sim boundary, with its wire encoding: a `u8` tag
 //! per kind followed by little-endian fields, as `Snapshot` writes them.
 
+use crate::control::{Control, DeviceSettings, WireEnd}; // --- circuits ---
 use crate::proto::{ResourceId, TechId};
 use crate::robots::{RequestRules, RequestSection}; // robots
 use crate::surface::Day;
@@ -16,9 +17,9 @@ pub mod role {
     pub const BURNT: u8 = 5;
     // --- robots ---
     /// Trash of a requester or buffer chest.
-    pub const TRASH: u8 = 6;
+    pub const TRASH: u8 = 60;
     /// Robots docked in a roboport, for `PutStack` and `TakeStack` only.
-    pub const ROBOTS: u8 = 7;
+    pub const ROBOTS: u8 = 61;
 }
 pub type InvRole = u8;
 
@@ -47,6 +48,7 @@ state_enum! {
         8 => SetFilter { entity: EntityId, role: u8, slot: u16, item: ItemId },
         9 => SetBar { entity: EntityId, role: u8, bar: u16 },
         /// Turn an underground entrance into an exit or back, or a loader round.
+        /// Mirrors a machine with fluid boxes.
         10 => Flip { entity: EntityId },
         /// Sides are 0 left, 1 right, 2 none. With a filter item, `out_side` is
         /// where that item goes.
@@ -61,22 +63,39 @@ state_enum! {
         15 => SetDay { surface: SurfaceId, day: Day },
         /// Set the ore of tiles: `(x, y)`, kind, amount.
         16 => SetOre { surface: SurfaceId, tiles: Vec<(Pos, (ResourceId, u32))> },
+        // --- circuits ---
+        /// Add or cut a red or green wire.
+        40 => WireSignal { a: WireEnd, b: WireEnd, green: bool, on: bool },
+        /// Add or cut a copper wire with a power switch at an end.
+        41 => WireCopper { a: WireEnd, b: WireEnd, on: bool },
+        /// Circuit settings of anything but a combinator.
+        42 => SetControl { entity: EntityId, control: Control },
+        /// A combinator's settings; the kind has to match.
+        43 => SetCombinator { entity: EntityId, params: tp_circuit::Params },
+        /// Settings of a lamp, speaker, display panel or power switch.
+        44 => SetDevice { entity: EntityId, settings: DeviceSettings },
+        /// Have an arm filter even while its list is empty, which then lets
+        /// nothing through. Off, an empty list is no filter.
+        45 => SetFiltering { entity: EntityId, on: bool },
+        // --- fluids ---
+        /// The one fluid a pump may move, `FluidId::NONE` for any.
+        50 => SetPumpFilter { entity: EntityId, fluid: FluidId },
         // --- robots ---
         /// Replace the request sections of a requester or buffer chest. Sections
         /// of the same group elsewhere get the same filters.
-        40 => SetRequests { entity: EntityId, sections: Vec<RequestSection> },
-        41 => SetRequestRules { entity: EntityId, rules: RequestRules },
+        60 => SetRequests { entity: EntityId, sections: Vec<RequestSection> },
+        61 => SetRequestRules { entity: EntityId, rules: RequestRules },
         /// What a storage chest accepts from robots. `QualityId::NONE` is any
         /// quality, `ItemId::NONE` anything.
-        42 => SetStorageFilter { entity: EntityId, item: ItemId, quality: QualityId },
+        62 => SetStorageFilter { entity: EntityId, item: ItemId, quality: QualityId },
         /// Plan an entity for robots to build.
-        43 => PlaceGhost {
+        63 => PlaceGhost {
             surface: SurfaceId, proto: EntityProtoId, pos: Pos, dir: Dir,
             quality: QualityId, force: ForceId
         },
-        44 => CancelGhost { ghost: u32 },
+        64 => CancelGhost { ghost: u32 },
         /// Have robots take an entity and its contents to storage, or not.
-        45 => MarkDeconstruct { entity: EntityId, on: bool },
+        65 => MarkDeconstruct { entity: EntityId, on: bool },
     }
 }
 
@@ -109,6 +128,9 @@ pub enum Reject {
     Blocked = 4,
     NotSupported = 5,
     BadRecipe = 6,
+    // --- fluids ---
+    /// It would join pipes that hold or are meant for different fluids.
+    FluidMix = 50,
 }
 
 state_enum! {
@@ -136,16 +158,20 @@ state_enum! {
         8 => ResearchFinished { force: ForceId, tech: u16, level: u32 },
         /// The ore on a tile (tile coordinates) is used up.
         9 => OreGone { surface: SurfaceId, x: i32, y: i32 },
+        // --- circuits ---
+        /// A speaker starts or stops. `value` is the signal its condition
+        /// looks at. What to play or show is in its settings.
+        40 => Speaker { entity: EntityId, playing: bool, value: i32 },
         // --- robots ---
-        40 => GhostPlaced {
+        60 => GhostPlaced {
             ghost: u32, surface: SurfaceId, proto: EntityProtoId, pos: Pos,
             dir: Dir, quality: QualityId
         },
         /// `built` is the entity it became, or `NONE`.
-        41 => GhostRemoved { ghost: u32, built: EntityId },
-        42 => DeconstructMarked { entity: EntityId, on: bool },
+        61 => GhostRemoved { ghost: u32, built: EntityId },
+        62 => DeconstructMarked { entity: EntityId, on: bool },
         /// A robot crashed with its cargo.
-        43 => RobotLost { robot: ItemStack, cargo: ItemStack },
+        63 => RobotLost { robot: ItemStack, cargo: ItemStack },
     }
 }
 

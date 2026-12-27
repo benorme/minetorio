@@ -8,12 +8,13 @@ import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
+import java.util.List;
 import java.util.Locale;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.IntegerArgument;
 import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,14 +31,14 @@ final class TpCommands {
 				.requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
 				.then(Commands.literal("open").then(Commands.argument("bundle", StringArgument.greedyString())
 						.executes(c -> open(c.getSource(), StringArgument.getString(c, "bundle")))))
-				.then(Commands.literal("goto").then(Commands.argument("surface", IntegerArgument.integer(0, Surfaces.POOL - 1))
-						.executes(c -> goTo(c.getSource(), IntegerArgument.getInteger(c, "surface")))))
+				.then(Commands.literal("goto").then(Commands.argument("surface", StringArgument.greedyString())
+						.suggests(SuggestionProviders.serverOnly((server, c, out) -> {
+							surfaces().stream().filter(n -> n.startsWith(out.getRemaining())).forEach(out::suggest);
+							return out.buildFuture();
+						}))
+						.executes(c -> goTo(c.getSource(), StringArgument.getString(c, "surface")))))
 				.then(Commands.literal("gallery").executes(c -> gallery(c.getSource())))
 				.then(Commands.literal("stats").executes(c -> stats(c.getSource()))));
-	}
-
-	private static void send(ServerPlayer player, ServerLevel level, double x, double z) {
-		player.teleport(new TeleportTransition(level, new Vec3(x, Surfaces.PART_Y + 1, z), Vec3.ZERO, 180, 20, TeleportTransition.DO_NOTHING));
 	}
 
 	private static int gallery(CommandSourceStack source) throws CommandSyntaxException {
@@ -49,7 +50,7 @@ final class TpCommands {
 			return 0;
 		}
 
-		send(player, level, 0.5, 14.5);
+		player.teleport(new TeleportTransition(level, new Vec3(0.5, Surfaces.PART_Y + 1, 14.5), Vec3.ZERO, 180, 20, TeleportTransition.DO_NOTHING));
 		return 1;
 	}
 
@@ -65,19 +66,24 @@ final class TpCommands {
 		}
 	}
 
-	private static int goTo(CommandSourceStack source, int surface) throws CommandSyntaxException {
+	/** Names of the surfaces that have a dimension. */
+	private static List<String> surfaces() {
 		SimHost host = SimHost.active();
-		ServerPlayer player = source.getPlayerOrException();
-		ServerLevel level = source.getServer().getLevel(Surfaces.dimension(surface));
+		return host == null ? List.of() : host.protos().surfaces.stream().limit(Surfaces.POOL).map(Protos.SurfaceProto::name).toList();
+	}
 
-		if (host == null || level == null || surface >= host.protos().surfaces.size()) {
-			source.sendFailure(Component.literal(host == null ? "No factory is open; use /throughput open <bundle> first" : "No such surface"));
+	private static int goTo(CommandSourceStack source, String name) throws CommandSyntaxException {
+		ServerPlayer player = source.getPlayerOrException();
+		int surface = surfaces().indexOf(name);
+
+		if (surface < 0 || source.getServer().getLevel(Surfaces.dimension(surface)) == null) {
+			source.sendFailure(Component.literal(SimHost.active() == null ? "No factory is open; use /throughput open <bundle> first"
+					: "There is no surface called " + name));
 			return 0;
 		}
 
-		Protos.SurfaceProto s = host.protos().surfaces.get(surface);
-		send(player, level, s.spawnX() + 0.5, s.spawnZ() + 0.5);
-		source.sendSuccess(() -> Component.literal("Arrived at " + s.name()), false);
+		SimHost.active().send(player, surface);
+		source.sendSuccess(() -> Component.literal("Arrived at " + name), false);
 		return 1;
 	}
 

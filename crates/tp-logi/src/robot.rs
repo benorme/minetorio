@@ -255,6 +255,10 @@ impl Logi {
         }
     }
     fn room_to_dock(&mut self, p: u32) {
+        // Called after each robot less.
+        if self.dock_room(p) == 1 {
+            self.out.effects.push(Effect::Room { port: PortId(p) });
+        }
         let net = self.ports[p as usize].net;
         if net != NIL {
             self.mark_retry(net);

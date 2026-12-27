@@ -5,7 +5,7 @@ local out = require("lib.out")
 
 local export = {}
 
-export.FORMAT = 1
+export.FORMAT = 2
 
 local u256, ref, refs, value = conv.u256, conv.ref, conv.refs, conv.value
 local try = attrs.try
@@ -111,12 +111,16 @@ local function write_resources(surface, chunks, path, tally)
   w:flush()
 end
 
+-- Types with a home of their own: resources.jsonl, and surface.json's
+-- segmented_units.
+local elsewhere = { resource = true, segment = true, ["segmented-unit"] = true }
+
 -- Entities type by type, so only one type's handles are alive at a time.
 local function write_entities(surface, path, ctx, tally)
   local w = out.writer(path)
   local types = {}
   for _, p in pairs(prototypes.entity) do
-    if p.type ~= "resource" then types[p.type] = true end
+    if not elsewhere[p.type] then types[p.type] = true end
   end
   for _, ty in ipairs(sorted_keys(types)) do
     for _, e in pairs(surface.find_entities_filtered { type = ty }) do
@@ -133,9 +137,15 @@ local function segmented_units(surface)
   local t = {}
   for _, s in pairs(surface.get_segmented_units()) do
     local segments = {}
-    for _, seg in pairs(s.segments) do segments[#segments + 1] = ref(seg.entity) end
+    for _, seg in pairs(s.segments) do
+      local e, p, o = seg.entity, seg.position, seg.orientation
+      segments[#segments + 1] = {
+        id = ref(e), name = seg.prototype.name, x = p and u256(p.x), y = p and u256(p.y),
+        orientation = o and math.floor(o * 65536 + 0.5) % 65536,
+      }
+    end
     t[#t + 1] = {
-      id = s.unit_number, name = s.prototype.name, health = s.health,
+      id = s.unit_number, name = s.prototype.name, force = s.force.name, health = s.health,
       max_health = s.max_health, speed = s.speed, target_speed = s.target_speed,
       body = value(s.get_body_nodes()), segments = segments,
     }
@@ -192,6 +202,17 @@ end
 
 local function statistics(s)
   return { produced = s.input_counts, consumed = s.output_counts }
+end
+
+-- Tiles covered facing north, and whether they turn with the entity.
+local function footprints()
+  local t = {}
+  for name, p in pairs(prototypes.entity) do
+    if p.tile_width > 0 and p.tile_height > 0 then
+      t[name] = { tiles = { p.tile_width, p.tile_height }, turns = p.supports_direction }
+    end
+  end
+  return t
 end
 
 local function force_record(f)
@@ -272,11 +293,19 @@ local function train_record(t)
     max_forward_speed = t.max_forward_speed, max_backward_speed = t.max_backward_speed,
     carriages = refs(t.carriages), front_end = conv.rail_end(t.front_end),
     back_end = conv.rail_end(t.back_end), station = ref(t.station), signal = ref(t.signal),
-    path_end_stop = ref(t.path_end_stop), schedule = schedule_record(t.get_schedule()),
+    path_end_stop = ref(t.path_end_stop), rails = refs(t.get_rails()), schedule = schedule_record(t.get_schedule()),
     locomotives = {
       front_movers = refs(t.locomotives.front_movers), back_movers = refs(t.locomotives.back_movers),
     },
   }
+  -- Input for assemble.py, which turns it into carriage_track.
+  r.stock = {}
+  for i, c in pairs(t.carriages) do
+    local p = c.position
+    r.stock[i] = {
+      ref(c), c.name, u256(p.x), u256(p.y), c.orientation, c.is_headed_to_trains_front,
+    }
+  end
   local front = t.front_stock
   r.surface = front and front.surface_index
   r.force = front and front.force.name
@@ -309,13 +338,26 @@ end
 local function logistic_record(n, surface)
   local cells = {}
   for _, c in pairs(n.cells) do cells[#cells + 1] = ref(c.owner) end
+  local reserved, slot = {}, {}
+  for _, point in pairs(n.provider_points) do
+    for _, item in pairs(point.targeted_items_pickup) do
+      local key = item.name .. "/" .. item.quality
+      local row = slot[key]
+      if not row then
+        row = { name = item.name, quality = item.quality, count = 0 }
+        slot[key] = row
+        reserved[#reserved + 1] = row
+      end
+      row.count = row.count + item.count
+    end
+  end
   return {
     id = n.network_id, force = n.force.name, surface = surface, name = n.custom_name,
     cells = cells, robot_limit = n.robot_limit,
     all_logistic_robots = n.all_logistic_robots, all_construction_robots = n.all_construction_robots,
     available_logistic_robots = n.available_logistic_robots,
     available_construction_robots = n.available_construction_robots,
-    contents = value(n.get_contents()),
+    contents = value(n.get_contents()), reserved = reserved,
   }
 end
 
@@ -420,6 +462,7 @@ function export.run(config)
     if name ~= "events" and name ~= "prototypes" then enums[name] = item end
   end
   out.document(dir .. "defines.json", enums)
+  out.document(dir .. "footprints.json", footprints())
   local covering = covering_tiles()
 
   for _, surface in pairs(game.surfaces) do
@@ -428,6 +471,7 @@ function export.run(config)
     local chunks = generated_chunks(surface)
     ctx.belts = { items = 0, stacks = 0, game_items = 0 }
     ctx.fluid_segments = {}
+    ctx.rail_segments = { of = {}, list = {} }
     local written, tiles = {}, {}
 
     out.document(base .. "surface.json", surface_record(surface, chunks))
@@ -437,6 +481,17 @@ function export.run(config)
     local w = out.writer(base .. "fluids.jsonl")
     for _, id in ipairs(sorted_keys(ctx.fluid_segments)) do w:put(ctx.fluid_segments[id]) end
     w:flush()
+    local rails = ctx.rail_segments
+    local r = out.writer(base .. "rail_segments.jsonl")
+    for _, id in ipairs(sorted_keys(rails.list)) do
+      local seg = rails.list[id]
+      local over = {}
+      for i, rail in pairs(seg.overlaps or {}) do over[i] = rails.of[rail] or rail end
+      table.sort(over)
+      seg.overlaps = over
+      r:put(seg)
+    end
+    r:flush()
 
     local by_name, by_type, total = game_counts(surface)
     manifest.surfaces[#manifest.surfaces + 1] = {
@@ -444,7 +499,7 @@ function export.run(config)
       planet = surface.planet and surface.planet.name,
       platform = surface.platform and surface.platform.name,
       chunks = #chunks, entities = total, by_name = by_name, by_type = by_type,
-      written = written, tiles = tiles, belts = ctx.belts, fluid_segments = w.lines,
+      written = written, tiles = tiles, belts = ctx.belts, fluid_segments = w.lines, rail_segments = r.lines,
     }
     log("throughput-exporter: " .. surface.name .. " done, " .. total .. " entities")
   end

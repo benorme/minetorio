@@ -486,7 +486,13 @@ TABLE = {
 
 
 def model_icon(m):
-    return from_model(m, 10 if m.shape_key == "pipe" else 0)
+    f = from_model(m, 10 if m.shape_key == "pipe" else 0)
+    if m.name.startswith("assembling-machine-"):        # same silhouette: count the pips
+        n = int(m.name[-1])
+        f.rect(0, 12, 1 + 4 * n, 4, ("oil", 0))
+        for i in range(n):
+            f.rect(1 + 4 * i, 13, 3, 2, ("t%d" % n, 3))
+    return f
 
 
 def icons(drawn, aliases, no_icon):

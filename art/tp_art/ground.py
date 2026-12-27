@@ -71,18 +71,19 @@ def path(v):
 
 
 def concrete(v):
-    """A poured slab: joints, a crack, an oil stain on one in three."""
+    """A poured slab, nearly clean. Any variant may land anywhere, so no mark
+    is pale or strong enough to be picked out as a repeat."""
     f = Face(16, 16, ("conc", 1))
-    _blobs(f, "conc", 0, 3, 130 + v, CLOD)
-    _blobs(f, "conc", 2, 3, 135 + v, CLOD)
-    if v == 1:
-        _cracks(f, "conc", 0, 1, 141)
-    if v == 2:
-        for y in range(16):
-            for x in range(16):
-                q = ((x - 9) ** 2 + (y - 8) ** 2) ** .5 + _hash(x // 2, y // 2, 142) % 3
-                if q < 5:
-                    f.set(x, y, ("oil", 3) if q < 3 else ("conc", 0))
+    for i in range(2):
+        f.set(2 + _hash(v, i, 130) % 11, 2 + _hash(v, i, 131) % 11, ("conc", 0))
+    if v == 1:                                      # hairline crack off one joint
+        x, y = 11, 15
+        for k in range(5):
+            f.set(x, y, ("conc", 0))
+            x, y = x - (_hash(k, 141) % 3 == 0), y - 1
+    if v == 2:                                      # a little pitting by the joint
+        for x, y in ((3, 12), (4, 13), (6, 13), (12, 4)):
+            f.set(x, y, ("conc", 0))
     f.rect(0, 15, 16, 1, ("conc", 0))
     f.rect(15, 0, 1, 16, ("conc", 0))
     return f

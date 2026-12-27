@@ -133,6 +133,7 @@ struct Ctx<'a> {
     crafts: Bits,
     ores: Bits,
     layers: Bits,
+    kinds: Vec<&'a str>,
 }
 
 impl Ctx<'_> {
@@ -378,6 +379,9 @@ impl Ctx<'_> {
         };
         let boxes = ["fluid_box", "input_fluid_box", "output_fluid_box"].iter().map(|k| &v[*k]).filter(|b| b.is_object());
         Ok(EntityProto {
+            kind: KindId(self.kinds.binary_search(&kind).map_or(u16::MAX, |i| i as u16)),
+            // A bundle's `footprints.json` knows better; see `Names::new`.
+            turns: true,
             w: side("tile_width", 0),
             h: side("tile_height", 1),
             solid,
@@ -386,6 +390,23 @@ impl Ctx<'_> {
             fluid_boxes: boxes.chain(list(&v["fluid_boxes"])).map(|b| self.fluid_box(b)).collect(),
             data: self.data(kind, v)?,
         })
+    }
+
+    /// An item product of a recipe or of mining.
+    fn product(&self, p: &Value) -> Product {
+        let min = uint(p, "amount_min", uint(p, "amount", 1));
+        let shared = &p["shared_probability"];
+        Product {
+            item: self.item(&p["name"]),
+            min,
+            max: uint(p, "amount_max", min).max(min),
+            extra: chance(num(p, "extra_count_fraction", 0.0)),
+            chance: chance(num(p, "independent_probability", num(p, "probability", 1.0))),
+            shared_lo: chance(num(shared, "min", 0.0)),
+            shared_hi: chance(num(shared, "max", 1.0)),
+            no_bonus: uint(p, "ignored_by_productivity", 0),
+            no_stats: uint(p, "ignored_by_stats", 0),
+        }
     }
 
     fn recipe(&self, v: &Value) -> RecipeProto {
@@ -435,23 +456,159 @@ impl Ctx<'_> {
                     no_bonus: fluid_units(num(p, "ignored_by_productivity", 0.0)),
                 });
             } else {
-                let min = uint(p, "amount_min", uint(p, "amount", 1));
-                let shared = &p["shared_probability"];
-                r.products.push(Product {
-                    item: self.item(&p["name"]),
-                    min,
-                    max: uint(p, "amount_max", min).max(min),
-                    extra: chance(num(p, "extra_count_fraction", 0.0)),
-                    chance: chance(num(p, "independent_probability", num(p, "probability", 1.0))),
-                    shared_lo: chance(num(shared, "min", 0.0)),
-                    shared_hi: chance(num(shared, "max", 1.0)),
-                    no_bonus: uint(p, "ignored_by_productivity", 0),
-                    no_stats: uint(p, "ignored_by_stats", 0),
-                });
+                r.products.push(self.product(p));
             }
         }
         r
     }
+}
+
+/// Levels of an endless technology that get their own price; later ones cost
+/// what the last of these does.
+const PRICED_LEVELS: u64 = 200;
+
+impl Ctx<'_> {
+    /// Items one mining cycle gives.
+    fn mined_products(&self, mine: &Value) -> Vec<Product> {
+        if mine["result"].is_string() {
+            return vec![Product::plain(self.item(&mine["result"]), uint(mine, "count", 1))];
+        }
+        let items = list(&mine["results"]).iter().filter(|r| r["type"].as_str() != Some("fluid"));
+        items.map(|r| self.product(r)).collect()
+    }
+
+    fn tech(&self, name: &str, v: &Value, all: &[&str]) -> Res<TechProto> {
+        let unit = &v["unit"];
+        // An upgrade line's level is the number its name ends in.
+        let named = name.rsplit('-').next().and_then(|n| n.parse().ok()).unwrap_or(1);
+        let first = v["level"].as_u64().unwrap_or(named).max(1);
+        let levels = match (&v["max_level"], v["max_level"].as_u64()) {
+            (_, Some(last)) => last.saturating_sub(first) + 1,
+            (Value::String(_), _) => u32::MAX as u64,
+            _ => 1,
+        };
+        let units = match (unit["count_formula"].as_str(), unit["count"].as_f64()) {
+            (Some(f), _) => {
+                let price = |k| formula(f, (first + k) as f64).map(|n| scaled(n, 1.0).max(1) as u64);
+                let all = (0..levels.min(PRICED_LEVELS)).map(price).collect::<Option<Vec<_>>>();
+                all.ok_or_else(|| format!("cannot read the price {f:?}"))?
+            }
+            (None, Some(n)) => vec![scaled(n, 1.0).max(1) as u64],
+            // Unlocked by doing something, never by labs.
+            (None, None) => vec![u64::MAX],
+        };
+        let bp = |e: &Value, key: &str| scaled(num(e, key, 0.0), BP as f64) as i32;
+        let effect = |e: &Value| {
+            let (add, share) = (uint(e, "modifier", 0), bp(e, "modifier"));
+            Some(match e["type"].as_str()? {
+                "inserter-stack-size-bonus" => TechEffect::HandSize { add },
+                "bulk-inserter-capacity-bonus" => TechEffect::BulkHandSize { add },
+                "belt-stack-size-bonus" => TechEffect::BeltStack { add },
+                "mining-drill-productivity-bonus" => TechEffect::MiningProductivity { bp: share },
+                "laboratory-speed" => TechEffect::LabSpeed { bp: share },
+                "laboratory-productivity" => TechEffect::LabProductivity { bp: share },
+                "change-recipe-productivity" => {
+                    let recipe = RecipeId(index(&self.recipes, &e["recipe"])? as u16);
+                    TechEffect::RecipeProductivity { recipe, bp: bp(e, "change") }
+                }
+                _ => return None,
+            })
+        };
+        let pack = |i: &Value| match i.as_array() {
+            Some(pair) => (self.item(&pair[0]), pair.get(1).and_then(Value::as_f64).map_or(1, f2i) as u32),
+            None => (self.item(&i["name"]), uint(i, "amount", 1)),
+        };
+        Ok(TechProto {
+            packs: list(&unit["ingredients"]).iter().map(pack).collect(),
+            time: num(unit, "time", 1.0),
+            units,
+            first_level: first.min(u32::MAX as u64) as u32,
+            max_level: levels.min(u32::MAX as u64) as u32,
+            needs: list(&v["prerequisites"]).iter().filter_map(|n| index(all, n)).map(|i| TechId(i as u16)).collect(),
+            effects: list(&v["effects"]).iter().filter_map(effect).collect(),
+        })
+    }
+}
+
+/// Values of `TileProto::ground` for a tile, from what it collides with and
+/// what its name says it is.
+fn ground(name: &str, v: &Value) -> u8 {
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    let blocks = |layer: &str| v["collision_mask"]["layers"][layer].as_bool() == Some(true);
+    if blocks("empty_space") || blocks("out_of_map") {
+        0
+    } else if blocks("water_tile") {
+        6
+    } else if has(&["concrete"]) {
+        5
+    } else if has(&["stone-path"]) {
+        4
+    } else if has(&["grass"]) {
+        2
+    } else if has(&["sand", "desert", "dune"]) {
+        3
+    } else if v["minable"].is_object() && !has(&["fill", "soil", "ice"]) || has(&["paving"]) {
+        7
+    } else {
+        1
+    }
+}
+
+/// Value of a price formula: numbers, `L` for the level, `+ - * / ^` and
+/// parentheses. Powers take whole exponents, by repeated multiplication.
+fn formula(text: &str, level: f64) -> Option<f64> {
+    struct P<'a>(std::iter::Peekable<std::str::Chars<'a>>, f64);
+    impl P<'_> {
+        fn next_is(&mut self, any: &str) -> Option<char> {
+            while self.0.peek() == Some(&' ') {
+                self.0.next();
+            }
+            self.0.next_if(|c| any.contains(*c))
+        }
+        fn sum(&mut self) -> Option<f64> {
+            let mut v = self.product()?;
+            while let Some(op) = self.next_is("+-") {
+                let r = self.product()?;
+                v = if op == '+' { v + r } else { v - r };
+            }
+            Some(v)
+        }
+        fn product(&mut self) -> Option<f64> {
+            let mut v = self.power()?;
+            while let Some(op) = self.next_is("*/") {
+                let r = self.power()?;
+                v = if op == '*' { v * r } else { v / r };
+            }
+            Some(v)
+        }
+        fn power(&mut self) -> Option<f64> {
+            let base = self.atom()?;
+            if self.next_is("^").is_none() {
+                return Some(base);
+            }
+            let e = self.power()?;
+            let n = f2i(e);
+            let whole = n as f64 == e && (0..10_000).contains(&n);
+            whole.then(|| (0..n).fold(1.0, |v, _| v * base))
+        }
+        fn atom(&mut self) -> Option<f64> {
+            if self.next_is("(").is_some() {
+                let v = self.sum()?;
+                return self.next_is(")").map(|_| v);
+            }
+            if self.next_is("lL").is_some() {
+                return Some(self.1);
+            }
+            let mut n = String::new();
+            while let Some(c) = self.0.next_if(|c| c.is_ascii_digit() || *c == '.') {
+                n.push(c);
+            }
+            n.parse().ok()
+        }
+    }
+    let mut p = P(text.chars().peekable(), level);
+    let v = p.sum()?;
+    (p.next_is("").is_none() && p.0.next().is_none() && v.is_finite()).then_some(v)
 }
 
 trait DivCeilTo {
@@ -534,6 +691,11 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
         fuels: Bits::new("fuel categories", category(root, "fuel-category").map(|f| f.0.as_str()))?,
         crafts: Bits::new("crafting categories", craft_names)?,
         ores: Bits::new("resource categories", category(root, "resource-category").map(|f| f.0.as_str()))?,
+        kinds: {
+            let mut kinds: Vec<_> = entity_kinds().collect();
+            kinds.sort_unstable();
+            kinds
+        },
         layers: Bits::new("collision layers", category(root, "collision-layer").map(|f| f.0.as_str()))?,
     };
     for (what, n) in [("items", c.items.len()), ("recipes", c.recipes.len()), ("entities", entity_names.len())] {
@@ -559,6 +721,8 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
             places: places.map_or(EntityProtoId::NONE, |i| EntityProtoId(i as u16)),
             is_module: v["type"].as_str() == Some("module"),
             module: effects(&v["effect"]),
+            magazine_size: uint(v, "magazine_size", 0),
+            durability: num(v, "durability", 0.0),
         };
         Ok((name.to_string(), row))
     });
@@ -593,14 +757,54 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     let tiles = category(root, "tile").map(|(name, v)| {
         let layers = v["collision_mask"]["layers"].as_object();
         let mask = layers.map_or(0, |m| c.layers.of(m.keys().map(String::as_str)));
-        (name.clone(), TileProto { mask, ground: 0 })
+        (name.clone(), TileProto { mask, ground: ground(name, v) })
     });
     let entities = entity_rows.iter().map(|(kind, solid, name, v)| {
         let row = c.entity(kind, *solid, v).map_err(|e| format!("{name}: {e}"))?;
         Ok((name.to_string(), row))
     });
 
+    let resources = category(root, "resource").map(|(name, v)| {
+        let mine = &v["minable"];
+        let (minimum, depletion) = (uint(v, "minimum", 0), uint(v, "infinite_depletion_amount", 1));
+        let row = ResourceProto {
+            categories: c.ores.of([v["category"].as_str().unwrap_or("basic-solid")].into_iter()),
+            mining_time: num(mine, "mining_time", 1.0),
+            products: c.mined_products(mine),
+            needs_fluid: mine["required_fluid"].is_string(),
+            infinite: flag(v, "infinite", false),
+            minimum,
+            depletion,
+            // Which fluid, how much, and fluid products: not mapped yet.
+            ..Default::default()
+        };
+        (name.clone(), row)
+    });
+    let techs: Vec<_> = category(root, "technology").collect();
+    let tech_names = sorted_names(techs.iter().map(|t| t.0));
+    let techs = techs.iter().map(|(name, v)| {
+        let row = c.tech(name, v, &tech_names).map_err(|e| format!("{name}: {e}"))?;
+        Ok((name.to_string(), row))
+    });
+    let named = |kinds: &[&str]| {
+        let names: std::collections::BTreeSet<_> = kinds.iter().flat_map(|k| category(root, k)).map(|e| e.0).collect();
+        Table::new(names.into_iter().map(|n| (n.clone(), Named)).collect())
+    };
+    let gear: Vec<&str> = all.keys().map(String::as_str).filter(|k| k.ends_with("equipment")).collect();
+
     let mut p = Prototypes::default();
+    p.resources = Table::new(resources.collect())?;
+    if p.resources.len() >= u8::MAX as usize {
+        return Err("too many kinds of ore".into());
+    }
+    p.techs = Table::new(techs.collect::<Res<_>>()?)?;
+    p.kinds = Table::new(c.kinds.iter().map(|k| (k.to_string(), Named)).collect())?;
+    p.virtual_signals = named(&["virtual-signal"])?;
+    p.equipment = named(&gear)?;
+    p.asteroid_chunks = named(&["asteroid-chunk"])?;
+    p.locations = named(&["planet", "space-location"])?;
+    p.routes = named(&["space-connection"])?;
+    p.ammo_categories = named(&["ammo-category"])?;
     p.items = Table::new(items.collect::<Res<_>>()?)?;
     p.fluids = Table::new(fluids.collect::<Res<_>>()?)?;
     p.recipes = Table::new(recipes.iter().map(|(n, v)| (n.to_string(), c.recipe(v))).collect())?;
@@ -620,4 +824,14 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     }
     p.index();
     Ok(p)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn price_formulas() {
+        let f = |t| super::formula(t, 5.0);
+        assert_eq!([f("2^(L-3)*100"), f("100*(L - 2)"), f("1.5^2*L"), f("7")], [Some(400.0), Some(300.0), Some(11.25), Some(7.0)]);
+        assert_eq!([f("2^"), f("(L"), f("L L"), f("x"), f("2^0.5")], [None; 5]);
+    }
 }

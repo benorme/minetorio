@@ -5,11 +5,11 @@ from tp_art.kit import STEEL, SLATE, FIT
 from tp_art.model import Model
 
 ROLES = {   # lid ramp, glyph ramp, arrows: out = gives, in = asks, bars = keeps
-    "active-provider-chest": ("t4", "coal", ("...##...", "..####..", ".######.", "...##...", "..####..", ".######.")),
-    "passive-provider-chest": ("t2", "coal", ("...##...", "..####..", ".######.", "...##...", "...##...", "...##...")),
-    "storage-chest": ("t1", "coal", (".######.", "........", ".######.", "........", ".######.")),
-    "buffer-chest": ("t3", "coal", ("..#.....", ".###..#.", "#####.#.", "..#..###", "..#...#.")),
-    "requester-chest": ("ochre", "coal", ("...##...", "...##...", "...##...", ".######.", "..####..", "...##...")),
+    "active-provider-chest": ("rust", "bone", ("...##...", "..####..", ".######.", "...##...", "..####..", ".######.")),
+    "passive-provider-chest": ("sage", "bone", ("...##...", "..####..", ".######.", "...##...", "...##...", "...##...")),
+    "storage-chest": ("conc", "coal", (".######.", "........", ".######.", "........", ".######.")),
+    "buffer-chest": ("raw", "bone", ("..#.....", ".###..#.", "#####.#.", "..#..###", "..#...#.")),
+    "requester-chest": ("ochre", "bone", ("...##...", "...##...", "...##...", ".######.", "..####..", "...##...")),
 }
 
 
@@ -49,7 +49,7 @@ def courier(name):
     for x in (1, 12):
         for z in (1, 12):
             b.box((x, 0, z), (x + 3, 9, z + 3), P.plate("gun", seam=0))
-    b.box((1, 9, 1), (15, 12, 15), P.plate(lid, seam=0), up=P.plate(lid, seam=0) + P.glyph(rows, ink, 0, shade=False))
+    b.box((1, 9, 1), (15, 12, 15), P.plate("iron", seam=0), up=P.plate("iron", seam=0) + P.raised(None, None, 11, 10, lid, 1) + P.glyph(rows, ink, 2 if ink == "bone" else 0, shade=False))
     for x in (1, 13):                                   # docking pins for robots
         for z in (1, 13):
             b.box((x, 12, z), (x + 2, 14, z + 2), P.solid("worn", 2), up=P.solid("worn", 3))

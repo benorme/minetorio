@@ -39,6 +39,7 @@ pub fn protos() -> Prototypes {
         pads: vec![Pos::new(-300, -200), Pos::new(300, -200), Pos::new(-300, 200), Pos::new(300, 200)],
         robot_slots: 4,
         material_slots: 2,
+        kits: vec![ItemId(0)],
         source: electric,
     };
     let bin = |logistic: u8| EntityData::Chest { slots: 12, logistic };
@@ -60,7 +61,7 @@ pub fn protos() -> Prototypes {
     let mut rows: Vec<(String, EntityProto)> = p.entities.iter().map(|(n, e)| (n.into(), e.clone())).collect();
     for (name, w, data) in new {
         let mined = vec![(ItemId(names.find(name).expect("just added") as u16), 1)];
-        rows.push((name.into(), EntityProto { w, h: w, solid: true, mask: 1, mined, fluid_boxes: vec![], data }));
+        rows.push((name.into(), EntityProto { w, h: w, solid: true, mask: 1, mined, fluid_boxes: vec![], data, kind: Default::default(), turns: Default::default() }));
     }
     p.entities = Table::new(rows).expect("unique names");
     for (name, item) in &mut items {

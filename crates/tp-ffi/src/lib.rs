@@ -5,6 +5,7 @@
 //! world, bundle path `demo`).
 
 mod backend;
+mod detail;
 mod encode;
 mod frames;
 mod guard;
@@ -108,10 +109,10 @@ impl Handle {
         core.take_events(&mut *self.lock(&self.events)?);
         let filling = Instant::now();
         let mut bytes = 0;
-        for (i, v) in self.views.iter().enumerate() {
+        for v in &self.views {
             let Some(p) = *self.lock(&v.params)? else { continue };
             // SAFETY: the world write lock makes this the only producer.
-            bytes += unsafe { v.frames.publish(|buf| core.frame(i, &p, buf)) };
+            bytes += unsafe { v.frames.publish(|buf| core.frame(&p, buf)) };
         }
         self.surfaces.store(core.surfaces(), Relaxed);
         self.now.store(core.now(), Relaxed);
@@ -269,9 +270,10 @@ pub unsafe extern "C" fn tp_world_from_bundle(p: *const u8, len: u32, out: *mut 
     open(p, len, out, |path| match synth::World::from_path(path) {
         Some(Ok(demo)) => Ok(Box::new(demo)),
         Some(Err(why)) => fail(E_ARG, why),
-        None => match real::load_bundle(path) {
+        None => match tp_import::load_bundle(path) {
             Ok(world) => Ok(Box::new(real::Real::new(world))),
-            Err(why) => fail(E_FORMAT, format!("{path}: {why}")),
+            Err(e @ tp_import::ImportError::Io { .. }) => fail(E_IO, e.to_string()),
+            Err(e) => fail(E_FORMAT, e.to_string()),
         },
     })
 }
@@ -350,7 +352,7 @@ pub unsafe extern "C" fn tp_view_set(
         if surface as usize >= h.surfaces.load(Relaxed) {
             return fail(E_ARG, "no such surface");
         }
-        *h.lock(&v.params)? = Some(ViewParams { surface, cx, cz, near });
+        *h.lock(&v.params)? = Some(ViewParams { surface, cx, cz, near: near.min(MAX_NEAR) });
         Ok(OK)
     }))
 }

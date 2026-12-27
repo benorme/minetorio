@@ -301,7 +301,7 @@ impl World {
     }
     /// The class a ghost will have.
     pub fn ghost_class(&self, g: &Ghost) -> Class {
-        Class::of(&self.protos.entities[g.info.proto.idx()].data)
+        self.protos.class_of(g.info.proto)
     }
 }
 

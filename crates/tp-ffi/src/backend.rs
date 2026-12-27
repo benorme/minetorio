@@ -28,8 +28,8 @@ pub trait Core: Send + Sync {
     fn tick(&mut self);
     /// Move events out of the world. Called after opening and after each tick.
     fn take_events(&mut self, out: &mut Vec<Event>);
-    /// Fill `out` with one frame for view number `view`.
-    fn frame(&mut self, view: usize, p: &ViewParams, out: &mut Vec<u8>);
+    /// Fill `out` with one frame, reusing its capacity.
+    fn frame(&self, p: &ViewParams, out: &mut Vec<u8>);
     fn chunk(&self, surface: u16, cx: i32, cz: i32, out: &mut Writer);
     fn entity(&self, id: u32) -> Option<Vec<u8>>;
     fn table(&self, kind: u32) -> Option<Vec<u8>>;

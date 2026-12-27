@@ -224,7 +224,12 @@ public final class NativeWorld implements AutoCloseable {
 	 */
 	public record Stats(long tick, int entities, int beltItems, long lastTickNanos, long avgTickNanos, int frameBytes, int pendingEvents,
 			long avgFrameNanos, long ticksRun, long timersFired, long woken, long deferred, long popped, long[] stageNanos) {
-		static final Stats EMPTY = new Stats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, new long[0]);
+		static final Stats EMPTY = new Stats(0, 0, 0, 0, 0, 0);
+
+		/** For worlds that are not simulated. */
+		public Stats(long tick, int entities, int beltItems, long lastTickNanos, long avgTickNanos, int frameBytes) {
+			this(tick, entities, beltItems, lastTickNanos, avgTickNanos, frameBytes, 0, 0, 0, 0, 0, 0, 0, new long[0]);
+		}
 	}
 
 	public static final List<String> STAGES = List.of("actions", "power", "deadlines", "belts", "wake", "fluids", "circuits", "trains", "robots");

@@ -99,13 +99,21 @@ impl Counter<'_> {
 impl Visitor for Counter<'_> {
     fn record(&mut self, _: &At<'_>, record: &Record<'_>) -> Result<(), String> {
         match record {
-            Record::Surface(s) => self.surfaces.push(Tally {
+            Record::Surface(s) => {
+                self.surfaces.push(Tally {
                 platform: json!(s.platform),
                 types: vec![0; self.names.types.len()],
                 names: vec![0; self.names.entities.len()],
                 tiles: vec![0; self.names.tiles.len()],
                 ..Default::default()
-            }),
+                });
+                // Awake parts are entities to the game, wherever we keep them.
+                let t = self.surfaces.last_mut().expect("just added");
+                for part in s.segmented_units.iter().flat_map(|u| &u.segments).filter(|p| p.id.is_some() && p.name.is_some()) {
+                    t.names[part.name.idx()] += 1;
+                    t.types[self.names.type_of(part.name).idx()] += 1;
+                }
+            }
             Record::Tiles(c) => {
                 if let Some(t) = self.surfaces.last_mut() {
                     t.chunks += 1;
@@ -118,7 +126,7 @@ impl Visitor for Counter<'_> {
                 if let Some(t) = self.surfaces.last_mut() {
                     for (proto, rows) in o.resources.iter().filter(|r| r.0.is_some()) {
                         t.names[proto.idx()] += rows.len() as u64;
-                        t.types[self.names.type_of[proto.idx()].idx()] += rows.len() as u64;
+                        t.types[self.names.type_of(*proto).idx()] += rows.len() as u64;
                     }
                 }
             }
@@ -140,7 +148,7 @@ impl Visitor for Counter<'_> {
                 self.total("platforms", 1);
                 self.platform_names.insert(p.index, p.name.to_string());
             }
-            Record::Player(_) => {}
+            Record::RailSegment(_) | Record::RailCrossing(_) | Record::Player(_) => {}
         }
         Ok(())
     }

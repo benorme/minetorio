@@ -58,6 +58,10 @@ impl Logi {
         std::iter::successors(some(self.ports[p.idx()].first[kind as usize]), move |&r| some(self.robots[r as usize].next))
             .map(RobotId)
     }
+    /// Robots a port could still take in.
+    pub fn room_to_dock_at(&self, p: PortId) -> u32 {
+        self.dock_room(p.0)
+    }
     /// Robots charging at a port, and waiting there for a pad.
     pub fn pad_use(&self, p: PortId) -> (u32, u32) {
         let port = &self.ports[p.idx()];

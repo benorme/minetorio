@@ -104,7 +104,7 @@ state_struct! {
         pub id: EntityId,
         pub(crate) port: PortId,
         pub(crate) clock: ClockId,
-        /// Repair kits.
+        /// Repair kits. Whoever waits to put a robot in sleeps on this too.
         pub(crate) material: InvId,
     }
 }
@@ -217,6 +217,7 @@ impl World {
     pub(crate) fn stage_robots(&mut self) {
         self.robots.logi.tick(self.now, self.clocks.values());
         self.drain_robots(None);
+        self.apply_toggles();
         // Entities that robots built or removed find their neighbours now.
         self.flush_edits();
     }
@@ -367,6 +368,11 @@ impl World {
                 }
             },
             Effect::JobDone { tag, .. } => self.site_done(tag),
+            Effect::Room { port } => {
+                if let Some(i) = self.roboport_row(EntityId(self.robots.logi.port_tag(port))) {
+                    self.inv.wake_remove(&mut self.ents, self.robots.ports[i].material);
+                }
+            }
             // What a site gets is used up when its job is done, in this tick.
             Effect::Delivered { .. } | Effect::Docked { .. } | Effect::Take { .. } | Effect::Put { .. } => {}
         }
@@ -737,6 +743,28 @@ impl World {
         let n = (0..st.count).take_while(|_| self.robots.logi.add_robot(port, spec, tag, energy).is_some()).count();
         self.drain_robots(None);
         Ok(n as u32)
+    }
+
+    // What arms see; `port.rs` calls these.
+
+    pub(crate) fn roboport_kits(&self, i: usize, item: ItemId, q: QualityId, most: u32) -> Option<(InvId, u32, u32)> {
+        let row = &self.robots.ports[i];
+        let EntityData::Roboport { r } = &self.protos.entities[self.ents.info(row.id)?.proto.idx()].data else { return None };
+        r.kits.contains(&item).then(|| {
+            let stack = self.inv.stack_size(item);
+            (row.material, self.inv.space_for(row.material, item, q, stack, most), stack)
+        })
+    }
+    /// VERIFY: arms fill a roboport to the brim.
+    pub(crate) fn robot_room(&self, id: EntityId, item: ItemId) -> u32 {
+        match self.roboport_row(id) {
+            Some(i) if self.robots.spec_of(item).is_some() => self.robots.logi.room_to_dock_at(self.robots.ports[i].port),
+            _ => 0,
+        }
+    }
+    pub(crate) fn roboport_wants_any(&self, i: usize) -> bool {
+        let row = &self.robots.ports[i];
+        self.robots.logi.room_to_dock_at(row.port) > 0 || self.inv.slots(row.material).iter().any(|s| s.count == 0 || s.count < self.inv.stack_size(s.item))
     }
 
     /// Take up to `count` docked robots of the first kind that fits.

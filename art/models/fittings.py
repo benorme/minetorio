@@ -2,7 +2,7 @@
 from tp_art import paint as P
 from tp_art.kit import FIT, PIPEWORK, DARK, DECK, HULL, SLATE, STEEL, band, lamp, plinth, ports, slot
 from tp_art.model import Model, anim
-from models.belts import FAMILY, RIDE, _rail, _strips, _surface
+from models.belts import FAMILY, RIDE, _rail, _strips, _surface, tag
 
 
 def pump():
@@ -37,11 +37,11 @@ def loader(tier):
     s.uv_override = [1, 0, 15, 16]
     p = m.part("frame")
     p.box((1, 0, 0), (15, 3, 32), P.plate("gun", 1, seam=0), only=("north", "south"))
-    _rail(p, (0, 14), (1, 32), tier), _rail(p, (15, 14), (16, 32), tier)
+    _rail(p, (0, 14), (1, 32)), _rail(p, (15, 14), (16, 32), tier)
     p.box((0, 0, 0), (2, 12, 14), HULL), p.box((14, 0, 0), (16, 12, 14), HULL)
     p.box((2, 4, 9), (14, 12, 11), P.flaps())
     p.box((2, 0, 0), (14, 12, 2), HULL + P.vent(None, 3, 8, 5))
-    p.box((0, 12, 0), (16, 16, 15), P.enamel(tier), up=P.plate("t%d" % tier, seam=0) + P.glyph(("...##...", "..####..", ".######.", "...##...", "...##..."), "gun", 0, shade=False))
+    p.box((0, 12, 0), (16, 16, 15), P.plate("iron", 1, seam=0) + tag(tier, None, 0, 4, 3), up=P.plate("gun", seam=0) + P.glyph(("...##...", "..####..", ".######.", "...##...", "...##..."), "coal", 0, y=2, shade=False) + tag(tier, None, -3, 6, 3))
     return m
 
 
@@ -52,10 +52,10 @@ def lane_splitter():
     _surface(m, "surface", "straight", (1, 0), (15, 16))
     p = m.part("frame")
     p.box((1, 0, 0), (15, 3, 16), P.plate("gun", 1, seam=0), only=("north", "south"))
-    _rail(p, (0, 0), (1, 16), 1), _rail(p, (15, 0), (16, 16), 1)
+    _rail(p, (0, 0), (1, 16)), _rail(p, (15, 0), (16, 16), 1)
     p.box((7, 4, 3), (9, 10, 13), HULL)
     p.box((0, 6, 5), (1, 10, 11), HULL), p.box((15, 6, 5), (16, 10, 11), HULL)
-    p.box((0, 10, 4), (16, 13, 12), P.enamel(1), up=P.plate("t1", seam=0) + P.glyph(("#..#", "#..#", "#..#"), "gun", 0))
+    p.box((0, 10, 4), (16, 13, 12), P.plate("iron", 1, seam=0), up=P.plate("gun", seam=0) + P.glyph(("#..#", "#..#", "#..#"), "coal", 0, x=2, shade=False) + tag(1, -3, None))
     return m
 
 

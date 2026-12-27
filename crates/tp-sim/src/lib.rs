@@ -19,11 +19,10 @@
 //!    add arms in `belts.rs` (`watched_tiles`, `resolve`).
 //!
 //! # Integration seams
-//! - Fluids: `World::stage_fluids` calls `fluid_put` / `fluid_take`, and
-//!   `World::set_generator_output` for what a generator could give. Ores with
-//!   `needs_fluid` are skipped by `drill_start`.
+//! - Fluids: `plumbing.rs`. A class with fluid boxes gets its taps in
+//!   `World::hand_out`; wagons at a pump would join there as well.
 //! - Beacons: `World::set_beacon_effects`.
-//! - Circuits, trains, robots: their stages in `world.rs`.
+//! - Trains, robots: their stages in `world.rs`.
 #![forbid(unsafe_code)]
 
 #[macro_use]
@@ -31,6 +30,12 @@ pub mod snap;
 pub mod action;
 pub mod belts;
 pub mod build;
+// --- circuits ---
+mod circuit_belts;
+pub mod circuits;
+pub mod control;
+pub mod signals;
+pub mod testing_circuits;
 pub mod crafter;
 pub mod drill;
 pub mod entity;
@@ -50,6 +55,11 @@ pub mod tune;
 pub mod view;
 pub mod wheel;
 pub mod world;
+// --- fluids ---
+pub mod heat;
+pub mod plumbing;
+pub mod steam;
+pub mod testing_fluids;
 
 pub use action::{Action, ActionKind, Event, InvRole, PushError, Reject};
 pub use build::WorldBuilder;
@@ -65,6 +75,10 @@ pub use proto::{Prototypes, ResourceId, TechId};
 pub use surface::Day;
 pub use timing::{Stage, StageTimes};
 pub use world::World;
+// --- fluids ---
+pub use heat::ReactorView;
+pub use plumbing::{FluidView, HeatProto, Plumbing};
+pub use steam::{BoilerState, BoilerView, GeneratorView};
 
 // --- robots ---
 pub mod construct;

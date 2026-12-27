@@ -6,6 +6,7 @@ one model reaches every distance. Geometry is authored at `rest_ext` tiles.
 from tp_art import paint as P
 from tp_art.kit import STEEL, SLATE, FIT, OCT, stack
 from tp_art.model import Model, anim
+from models.belts import tag
 
 BOOM = (12, 15)
 
@@ -15,7 +16,7 @@ def inserter(name, tier, reach=1, jaw="pinch", fuel=False, twin=False):
     m.attach = {"rest_ext": reach, "hand": {"part": "grab", "pos": [8, 8, 8 - 16 * reach]}}
     base = m.part("base")
     base.box((2, 0, 2), (14, 2, 14), P.ashlar() if fuel else SLATE)
-    base.round((3, 2, 3), (13, 5, 13), [(2, 0), (0, 2)], P.enamel(tier), cap=P.plate("gun", seam=0))
+    base.round((3, 2, 3), (13, 5, 13), [(2, 0), (0, 2)], P.plate("iron", 1, seam=0), cap=P.plate("gun", seam=0))
     if fuel:                                            # its own little firebox
         base.box((10, 2, 10), (15, 9, 15), P.brick("brick", bw=4, bh=3), south=P.brick("brick", bw=4, bh=3) + P.panel(None, 3, 3, 3, "glow", 2))
         base.box((11, 9, 11), (14, 11, 14), P.plate("gun", seam=0), up=P.solid("coal", 0))
@@ -26,7 +27,7 @@ def inserter(name, tier, reach=1, jaw="pinch", fuel=False, twin=False):
     t.box((8 - w, 7, 5), (8 + w, 11, 11), P.plate("iron", seam=0))
     for x in (7 - w, 7 + w):                            # cheeks holding the boom
         t.box((x, 9, 4), (x + 2, 17, 12), P.plate("iron", seam=0) + P.rivets("worn", 1, 1))
-    t.box((8 - w + 1, 15, 4), (8 + w - 1, 17, 12), P.enamel(tier), up=P.plate("t%d" % tier, seam=0))
+    t.box((8 - w + 1, 15, 4), (8 + w - 1, 17, 12), P.plate("iron", 1, seam=0), up=P.plate("gun", seam=0) + tag(tier, None, 2, 4, 4))
     t.box((7 - w, 11, 12), (9 - w, 13, 15), P.solid("rubber", 1)), t.box((7 + w, 11, 12), (9 + w, 13, 15), P.solid("rubber", 1))      # hoses
     if fuel:
         t.box((6, 7, 11), (10, 11, 14), P.barrel("rust", vertical=False))
@@ -46,7 +47,7 @@ def inserter(name, tier, reach=1, jaw="pinch", fuel=False, twin=False):
         boom.box((5, a - 1, 14), (11, b, 17), P.plate("gun", seam=0) + P.rivets("worn"))
     g = m.part("grab", parent="boom")
     k = {"pinch": 2, "clam": 4, "platen": 5}[jaw]
-    g.box((8 - k, a - 1, hand - 2), (8 + k, b, hand + 2), P.enamel(tier), up=P.plate("t%d" % tier, seam=0))
+    g.box((8 - k, a - 1, hand - 2), (8 + k, b, hand + 2), P.plate("iron", 1, seam=0), up=P.plate("iron", seam=0) + tag(tier, None, 1, 4, 2))
     if jaw == "pinch":
         for x in (5, 10):
             g.box((x, 7, hand - 1), (x + 1, 13, hand + 1), P.plate("worn", seam=0))

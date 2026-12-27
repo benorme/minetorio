@@ -18,37 +18,41 @@ def grow(m, v, form, leaf, trunk, seed):
         p.box((c - w + dx, 0, c - w), (c + w + dx, h, c + w), P.bark(trunk), only=TRUNK_FACES, solid=False)
 
     def tuft(dx, dz, r, y0, y1, k=0, drip=False):
-        p.box((c + dx - r, y0, c + dz - r), (c + dx + r, y1, c + dz + r), P.leaves(leaf, seed + v * 7 + k, drip), only=CROWN, solid=False)
+        ramp, _, ember = leaf.partition("+")
+        q = seed + v * 7 + k
+        p.box((c + dx - r, y0, c + dz - r), (c + dx + r, y1, c + dz + r), P.leaves(ramp, q, drip, ember=ember or None),
+              up=P.leaves(ramp, q, crown=True, ember=ember or None), only=CROWN, solid=False)
+    s = (1, -1, 1)[v]
+    e = (1, 1, -1)[v]
     if form == "round":
         stem(16 + j)
-        tuft(0, 0, 11, 14 + j, 30 + j), tuft((2, -2, 1)[v], (-1, 2, 2)[v], 7, 30 + j, 38 + j, 1)
+        tuft(-3 * s, 2 * e, 8, 14 + j, 27 + j), tuft(5 * s, -4 * e, 6, 18 + j, 32 + j, 1), tuft(-1 * s, -6 * e, 5, 12 + j, 22 + j, 2)
     elif form == "fir":
         stem(12)
-        tuft(0, 0, 11, 9 + j, 20 + j), tuft(0, 0, 7, 20 + j, 32 + j, 1), tuft(0, 0, 3, 32 + j, 43 + j, 2)
+        tuft(s, 0, 10, 9 + j, 18 + j), tuft(-s, e, 7, 18 + j, 29 + j, 1), tuft(0, 0, 3, 29 + j, 42 + j, 2)
     elif form == "poplar":
         stem(10)
-        tuft(0, 0, 6, 8, 44 + j * 2), tuft(0, 0, 3, 44 + j * 2, 50 + j * 2, 1)
+        tuft(0, 0, 5, 8, 34 + j * 2), tuft(2 * s, -2 * e, 4, 20, 46 + j * 2, 1)
     elif form == "flat":
-        stem(28 + j)
-        tuft((3, -3, 0)[v], (0, 2, -3)[v], 14, 26 + j, 33 + j), tuft((-4, 5, 3)[v], (3, -4, 4)[v], 7, 33 + j, 38 + j, 1)
+        stem(27 + j)
+        tuft(-4 * s, 3 * e, 9, 25 + j, 31 + j), tuft(7 * s, -3 * e, 7, 28 + j, 34 + j, 1), tuft(-1 * s, -9 * e, 5, 23 + j, 28 + j, 2)
     elif form == "weep":
         stem(20 + j)
-        tuft(0, 0, 11, 9 + j, 30 + j, 0, True), tuft(0, 0, 7, 30 + j, 35 + j, 1)
+        tuft(-3 * s, 0, 8, 9 + j, 29 + j, 0, True), tuft(5 * s, 4 * e, 6, 12 + j, 25 + j, 1, True), tuft(3 * s, -5 * e, 5, 16 + j, 33 + j, 2)
     elif form == "twin":
-        stem(18 + j, 2, -3), tuft(-5, 1, 8, 16 + j, 30 + j)
-        tuft(6, -3, 7, 11 + j, 23 + j, 1)
+        stem(18 + j, 2, -3), tuft(-6, 2 * e, 7, 16 + j, 30 + j)
+        tuft(6, -4 * e, 6, 11 + j, 23 + j, 1), tuft(3, 6 * e, 5, 17 + j, 26 + j, 2)
     elif form == "bare":
-        # A leaning snag: the trunk steps over as it thins, limbs turn up.
-        h, k = 15 + j, (1, -1, 1)[v]
+        # A broken snag: the bole splits into two uneven spikes, one stub limb.
+        h, k = 14 + j, (1, -1, 1)[v]
         p.box((c - 2, 0, c - 2), (c + 2, h, c + 2), P.bark(trunk), only=CROWN)
-        p.box((c - 1 + k, h, c - 1), (c + 1 + k, h + 12, c + 1), P.bark(trunk), only=CROWN)
-        n = 5 + v
-        a, b = (c + 2, c + 2 + n) if k > 0 else (c - 2 - n, c - 2)
-        p.box((a, h - 5, c - 1), (b, h - 3, c + 1), P.bark(trunk, 2), only=("up", "south"))
-        t = b - 2 if k > 0 else a
-        p.box((t, h - 3, c - 1), (t + 2, h + 4 + v, c + 1), P.bark(trunk, 2), only=CROWN)
-        if v:
-            p.box((c - 1, h - 9, c + 2), (c + 1, h - 7, c + 7), P.bark(trunk, 2), only=("up", "east", "south"))
+        a, b = (c - 2, c) if k > 0 else (c, c + 2)
+        p.box((a, h, c - 2), (b, h + 14 + v, c), P.bark(trunk), only=CROWN)
+        a, b = (c, c + 2) if k > 0 else (c - 2, c)
+        p.box((a, h, c), (b, h + 5 + 2 * v, c + 2), P.bark(trunk), only=CROWN)
+        a, b = (c + 2, c + 6 + v) if k > 0 else (c - 6 - v, c - 2)
+        p.box((a, h - 4, c - 1), (b, h - 2, c + 1), P.bark(trunk, 2), only=("up", "south", "east"))
+        p.box((c - 1, h + 7, c - 6), (c, h + 8, c - 2), P.bark(trunk, 2), only=("up", "east"))
 
 
 SPECIES = {     # name: (form, foliage, bark, footprint)
@@ -57,7 +61,7 @@ SPECIES = {     # name: (form, foliage, bark, footprint)
     "tree-06": ("weep", "scrub", "ash"), "tree-06-brown": ("weep", "straw", "ash"), "tree-07": ("fir", "pine", "ash"),
     "tree-08": ("round", "scrub", "wood"), "tree-08-brown": ("round", "straw", "wood"), "tree-08-red": ("round", "russet", "wood"),
     "tree-09": ("flat", "leaf", "wood"), "tree-09-brown": ("flat", "straw", "wood"), "tree-09-red": ("flat", "russet", "wood"),
-    "ashland-lichen-tree": ("flat", "ash", "basalt"), "ashland-lichen-tree-flaming": ("flat", "glow", "basalt"),
+    "ashland-lichen-tree": ("flat", "ash", "basalt"), "ashland-lichen-tree-flaming": ("flat", "ash+glow", "basalt"),
     "dead-grey-trunk": ("bare", None, "ash", 2), "dead-tree-desert": ("bare", None, "straw", 2), "dead-dry-hairy-tree": ("bare", None, "wood", 2),
     "dry-tree": ("bare", None, "conc", 1), "dry-hairy-tree": ("weep", "straw", "wood", 2),
     "yumako-tree": ("twin", "raw", "wood", 2), "jellystem": ("flat", "raw", "frost", 2),
@@ -92,15 +96,19 @@ def rock(name, n, m1, h, seam=None):
     return m
 
 
-def ore(name, m1, bed="earth"):
-    """A flat scatter plus two nuggets: 11 quads. Shape = variant, 0..2."""
+def ore(name, m1, base=3, vein=None):
+    """Three broken lumps on a dark, dug-over bed: 16 quads. The bed gives the
+    patch an edge on pale ground, the lit lumps give it one on dark ground."""
     m = Model(name, (1, 1), "variant")
     m.variants = 3
     for v in range(3):
         p = m.part("v%d" % v, shapes=[v])
-        p.box((0, 0, 0), (16, 1, 16), P.scatter(m1, 9, v * 5 + len(name), bed), only=("up",), solid=False)
-        for i, (x, z, w, h) in enumerate((((3, 4, 5, 4), (9, 9, 4, 3)), ((9, 3, 5, 3), (3, 9, 4, 4)), ((5, 8, 6, 4), (10, 2, 4, 2)))[v]):
-            p.box((x, 0, z), (x + w, h, z + w), P.crag(m1, None, 2, i + v), only=CROWN)
+        p.box((0, 0, 0), (16, 1, 16), P.leaves("oil", v * 5 + len(name), crown=True) + P.scatter(m1, 4, v * 5 + len(name)), only=("up",), solid=False)
+        for i, (x, z, w, h) in enumerate((((1, 2, 7, 6), (8, 8, 7, 4), (9, 1, 5, 3)), ((7, 1, 8, 5), (1, 7, 7, 7), (9, 10, 5, 3)), ((4, 6, 8, 7), (10, 1, 5, 4), (1, 1, 5, 3)))[v]):
+            top = P.crag(m1, None, base, i + v)
+            if vein:
+                top = top + P.spot(1, 1, vein, 2, 2, 2) + P.spot(-1, -2, vein, 2, 2, 1)
+            p.box((x, 0, z), (x + w, h, z + w), P.crag(m1, None, max(1, base - 1), i + v), up=top, only=CROWN)
     return m
 
 
@@ -176,8 +184,8 @@ def models():
     out = [tree(n, *s) for n, s in SPECIES.items()] + [stump()]
     out += [rock("big-rock", 2, "stone", 20), rock("huge-rock", 3, "stone", 34), rock("big-sand-rock", 2, "sand", 18),
             rock("big-volcanic-rock", 2, "basalt", 22), rock("huge-volcanic-rock", 3, "basalt", 38, "glow"), rock("big-fulgora-rock", 2, "russet", 22)]
-    out += [ore("iron-ore", "iron"), ore("copper-ore", "rust"), ore("coal", "coal"), ore("stone", "conc"), ore("uranium-ore", "leaf"),
-            ore("calcite", "frost"), ore("tungsten-ore", "chitin"), ore("scrap", "worn")]
+    out += [ore("iron-ore", "frost", 1, "rust"), ore("copper-ore", "rust", 3, "t2"), ore("coal", "coal", 2), ore("stone", "conc", 3), ore("uranium-ore", "acid", 1, "stone"),
+            ore("calcite", "bone", 3), ore("tungsten-ore", "cell", 3, "worn"), ore("scrap", "worn", 2, "rust")]
     out += [geyser("crude-oil", "coal", "earth"), geyser("sulfuric-acid-geyser", "acid", "basalt")]
     out += [cliff("cliff-vulcanus", "basalt"), cliff("crater-cliff", "stone")]
     out += [chimney("vulcanus-chimney", 3, 54, True), chimney("vulcanus-chimney-faded", 3, 48, False), chimney("vulcanus-chimney-cold", 3, 40, False),

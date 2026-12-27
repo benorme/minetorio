@@ -70,6 +70,7 @@ fn protos(root: &Json) -> Prototypes {
                         pads: v.get("charging_offsets").list().iter().map(|p| Pos::new(units(p.at(0)), units(p.at(1)))).collect(),
                         robot_slots: n("robot_slots_count", 0.0) as u16,
                         material_slots: n("material_slots_count", 0.0) as u16,
+                        kits: vec![],
                         source: electric,
                     } }
                 }
@@ -101,7 +102,7 @@ fn protos(root: &Json) -> Prototypes {
             };
             let b = v.get("collision_box");
             let edge = |i: usize| (b.at(1).at(i).num().unwrap_or(0.5) - b.at(0).at(i).num().unwrap_or(-0.5)).ceil().max(1.0) as u8;
-            let e = EntityProto { w: edge(0), h: edge(1), solid: true, mask: 0, mined: vec![], fluid_boxes: vec![], data };
+            let e = EntityProto { w: edge(0), h: edge(1), solid: true, mask: 0, mined: vec![], fluid_boxes: vec![], data, kind: Default::default(), turns: Default::default() };
             entities.push((name.clone(), e));
         }
     }

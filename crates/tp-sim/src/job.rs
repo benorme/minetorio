@@ -101,6 +101,10 @@ impl Clocks {
     pub fn value(&self, c: ClockId) -> u64 {
         self.value[c.idx()]
     }
+    // --- circuits ---
+    pub(crate) fn len(&self) -> usize {
+        self.value.len()
+    }
     // --- robots ---
     /// Every clock's value, by clock id.
     pub(crate) fn values(&self) -> &[u64] {

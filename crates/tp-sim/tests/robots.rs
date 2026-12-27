@@ -762,3 +762,40 @@ fn the_view_shows_robots_where_they_are() {
     d.world.visit_robots(S, TileRect { x0: 500, y0: 500, w: 100, h: 100 }, |_| none += 1);
     assert_eq!(none, 0);
 }
+
+#[test]
+fn arms_stock_a_nest_with_robots_and_kits_until_it_is_full() {
+    let mut d = yard();
+    d.build("zz-nest", 0, 0);
+    d.build("claw", 1, 5);
+    d.build("claw", 1, 4);
+    d.build("bin", 1, 6);
+    d.build("bin", 2, 5);
+    d.build("claw", 2, 4);
+    d.run(1);
+    let mine = d.at(1, 5);
+    d.act(ActionKind::Mine { entity: mine });
+    d.build("bin", 1, 5);
+    for x in [1, 2] {
+        let entity = d.at(x, 4);
+        d.act(ActionKind::Rotate { entity, dir: Dir::S });
+    }
+    d.run(1);
+    let (nest, robots_in, kits) = (d.at(0, 0), d.at(1, 5), d.at(2, 5));
+    d.put(robots_in, role::MAIN, "zz-porter", 230);
+    d.put(kits, role::MAIN, "ash", 130); // two stacks fit
+    d.put(kits, role::MAIN, "ratchet", 5); // no business there
+    d.run(20_000);
+    let docked = |d: &Driver| d.world.roboport_view(nest).unwrap().docked[0];
+    let held = |d: &Driver, x| d.world.arm(d.at(x, 4)).unwrap().held.count;
+    assert_eq!((docked(&d), d.count(robots_in, role::MAIN, "zz-porter") + held(&d, 1)), (200, 30));
+    assert_eq!((d.count(nest, role::MAIN, "ash"), d.count(kits, role::MAIN, "ratchet")), (100, 5));
+    // Full and asleep, until one robot leaves.
+    d.world.set_timing(false);
+    d.run(500);
+    let s = d.world.stage_times();
+    assert_eq!((s.woken, s.events_fired), (0, 0));
+    d.take(nest, role::ROBOTS, 7);
+    d.run(2000);
+    assert_eq!((docked(&d), d.count(robots_in, role::MAIN, "zz-porter") + held(&d, 1)), (200, 23));
+}
