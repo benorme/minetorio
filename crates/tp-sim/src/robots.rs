@@ -433,7 +433,7 @@ impl World {
 
     /// Move what the chest should not hold to its trash, as far as that has
     /// room. A robot emptying the trash wakes the chest again.
-    fn chest_tidy(&mut self, l: usize) {
+    pub(crate) fn chest_tidy(&mut self, l: usize) {
         let c = &self.robots.chests[l];
         let (inv, trash) = (c.inv, c.trash);
         if trash.is_none() || !(c.rules.trash_unrequested || c.wants.iter().any(|w| w.max != NO_MAX)) {

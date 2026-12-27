@@ -69,6 +69,7 @@ pub use world::World;
 // --- robots ---
 pub mod construct;
 pub mod robot_build;
+pub mod robot_testing;
 pub mod robot_view;
 pub mod robots;
 pub use robot_build::{RobotSetup, RobotTask};

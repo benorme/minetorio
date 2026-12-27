@@ -83,7 +83,10 @@ impl WorldBuilder {
         let Pending { docked, flying } = std::mem::take(&mut self.robots);
         // Only told, not put to sleep: that is up to its first wake, as for a
         // chest just built.
-        (0..self.w.robots.chests.len()).for_each(|l| self.w.chest_report(l));
+        for l in 0..self.w.robots.chests.len() {
+            self.w.chest_tidy(l);
+            self.w.chest_report(l);
+        }
         for (id, st, energy) in docked {
             let n = self.w.put_robots(id, st, energy).unwrap_or(0);
             self.ignored += (n < st.count) as u32;
