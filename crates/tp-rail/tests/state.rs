@@ -484,3 +484,77 @@ fn damaged_snapshots_are_refused() {
         }
     }
 }
+
+#[test]
+fn restored_trains_carry_on() {
+    let (mut y, p, s) = ring(6);
+    let mut y2 = ring(6).0;
+    let q = Outside::default();
+    let t = place(&mut y, p[0]);
+    let wait = [Wait::and(Cond::Time(500))];
+    let sched = Schedule { records: vec![Record::stop(name(2), &wait), Record::stop(name(4), &wait)], interrupts: vec![] };
+    y.rail.set_schedule(t, sched.clone(), 0).unwrap();
+    for _ in 0..80 {
+        y.rail.tick(&q);
+    }
+    let (v, head) = (y.rail.train_speed(t), y.rail.train_head(t).unwrap());
+    assert!(v > 0);
+    // Moving: the same speed from the same place.
+    let u = y2.rail.add_train(&consist(1, false), head, &[p[5]]).unwrap();
+    y2.rail.set_schedule(u, sched.clone(), 0).unwrap();
+    y2.rail.set_launch_speed(u, v as u32).unwrap();
+    y2.rail.tick(&q);
+    assert!(y2.rail.train_speed(u) >= v);
+    // Standing: only the rest of the wait is left.
+    assert_eq!(until_arrival(&mut y, &q, t), s[2]);
+    let mut y3 = ring(6).0;
+    y3.rail.start_at(1 << 20);
+    let u = y3.rail.add_train(&consist(1, false), y.rail.train_head(t).unwrap(), &[]).unwrap();
+    y3.rail.set_schedule(u, sched, 0).unwrap();
+    y3.rail.dock(u, s[2], 420, 7).unwrap();
+    assert_eq!(stays(&mut y3, &q, u), 80);
+    assert_eq!(until_arrival(&mut y3, &q, u), s[4]);
+}
+
+#[test]
+fn a_renamed_stop_and_a_booked_one() {
+    let (mut y, p, s) = ring(6);
+    let q = Outside::default();
+    let (t, u) = (place(&mut y, p[0]), place(&mut y, p[3]));
+    y.rail.set_stop_limit(s[2], 1).unwrap();
+    let to = |n| Schedule { records: vec![Record::stop(name(n), &[Wait::and(Cond::Full)])], interrupts: vec![] };
+    y.rail.set_schedule(t, to(2), 0).unwrap();
+    y.rail.set_schedule(u, to(2), 0).unwrap();
+    y.rail.book(u, s[2]).unwrap();
+    y.rail.tick(&q);
+    assert_eq!((y.rail.train_state(t), y.rail.train_stop(u)), (Some(TrainState::DestinationFull), s[2]));
+    y.rail.rename_stop(s[5], name(2)).unwrap();
+    assert_eq!(until_arrival(&mut y, &q, t), s[5]);
+    assert_eq!(hash(&reload(&y.rail)), hash(&y.rail));
+}
+
+#[test]
+fn clear_track_and_refuel_marks() {
+    let (mut y, p, _) = ring(6);
+    let q = Outside::default();
+    let t = place(&mut y, p[0]);
+    let at = |o: u32, dir| TrackPos { piece: p[0], dir, offset: o * TILE };
+    let len = y.rail.train_length(t) / TILE;
+    assert_eq!(y.rail.is_vacant(at(30 + 6, 0), 5 * TILE), Ok(true));
+    assert_eq!(y.rail.is_vacant(at(30 + 4, 0), 5 * TILE), Ok(false));
+    assert_eq!(y.rail.is_vacant(at(60 - (30 - len), 1), 5 * TILE), Ok(false));
+    assert_eq!(y.rail.is_vacant(at(60 - (30 - len) + 5, 1), 5 * TILE), Ok(true));
+    y.rail.set_refuel(t, [25, 1]).unwrap();
+    let sched = Schedule { records: vec![Record::stop(name(3), &[])], interrupts: vec![] };
+    y.rail.set_schedule(t, sched, 0).unwrap();
+    let mut told = 0;
+    for _ in 0..200 {
+        y.rail.clear_events();
+        y.rail.tick(&q);
+        if y.rail.events().contains(&Event::Refuel { train: t }) {
+            told += 1;
+            assert_eq!(y.rail.traction_ticks(t), [25, 0]);
+        }
+    }
+    assert_eq!(told, 1);
+}

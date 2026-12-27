@@ -698,9 +698,27 @@ impl Rail {
         self.sections.get(section.idx()).into_iter().flat_map(|s| s.trains.iter().map(|&t| TrainId(t)))
     }
 
-    /// Whether a train stands where another one is.
-    pub fn is_overlapping(&self, train: TrainId) -> bool {
-        self.train_ref(train).is_ok() && self.meets_other(train.0)
+    /// Whether a train of this length could be put here without touching
+    /// another. Fails where [`Rail::add_train`] would.
+    pub fn is_vacant(&mut self, head: TrackPos, length: u32) -> Result<bool, RailError> {
+        self.commit();
+        let (run, mut left) = self.trace_back(head, &[], length as i64)?;
+        let tail = left - length as i64;
+        let mut start = 0;
+        for &(p, dir) in &run {
+            let q = &self.pieces[p as usize];
+            let (a, b) = ((tail - start).max(0), left.min(q.len as i64));
+            let (a, b) = if dir == 0 { (a, b) } else { (q.len as i64 - b, q.len as i64 - a) };
+            // From the start of the section, which may run the other way.
+            let (a, b) = if q.flip { (q.len as i64 - b, q.len as i64 - a) } else { (a, b) };
+            let (from, to) = (q.off + a.max(0) as u32, q.off + b.max(0) as u32);
+            if self.sections[q.sec as usize].trains.iter().any(|&u| self.covers(u, q.sec, from, to)) {
+                return Ok(false);
+            }
+            left -= q.len as i64;
+            start += q.len as i64;
+        }
+        Ok(true)
     }
 
     /// Pieces under the train, head first, for saving a train elsewhere.

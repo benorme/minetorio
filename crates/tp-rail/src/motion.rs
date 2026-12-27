@@ -379,16 +379,10 @@ impl Rail {
         }
     }
 
-    fn covers(&self, t: u32, sec: u32, from: u32, to: u32) -> bool {
+    pub(crate) fn covers(&self, t: u32, sec: u32, from: u32, to: u32) -> bool {
         let mut hit = false;
         self.covered(t, sec, |a, b| hit |= a < to && from < b);
         hit
-    }
-
-    pub(crate) fn meets_other(&self, t: u32) -> bool {
-        let mut found = Vec::new();
-        self.find_overlaps(t, &mut found);
-        !found.is_empty()
     }
 
     /// Compares a train with the others in its blocks. Returns whether it
