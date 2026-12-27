@@ -45,6 +45,7 @@
    "lamp": 4
   }
  },
+ "compound_command": {"logical_and": 0, "logical_or": 1},
  "wire_type": {
   "copper": 1,
   "red": 2,

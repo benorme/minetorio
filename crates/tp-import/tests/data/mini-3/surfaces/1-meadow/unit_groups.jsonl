@@ -1,0 +1,1 @@
+{"id":500,"force":"wilds","state":"gathering","moving_state":"moving","x":6500,"y":5200,"members":[45],"command":{"type":"compound","structure_type":1,"commands":[{"type":"attack","target":42,"distraction":"by_damage"},{"type":"go_to_location","destination":{"x":100,"y":-200},"radius":3,"distraction":"none"}]}}

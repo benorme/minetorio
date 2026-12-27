@@ -360,6 +360,61 @@ fn buried_pipes_join_the_nearest_end() {
 }
 
 #[test]
+fn buried_pipes_pair_up_whatever_the_order() {
+    // Two tunnels in one line: 0 to 2 and 3 to 5.
+    let ends = [(0, Dir::W), (2, Dir::E), (3, Dir::W), (5, Dir::E)];
+    let orders = [[0, 1, 2, 3], [3, 2, 0, 1], [3, 0, 2, 1], [1, 2, 3, 0], [0, 3, 1, 2], [2, 3, 0, 1]];
+    for order in orders {
+        let mut d = Driver::powered(protos());
+        order.iter().for_each(|&k: &usize| d.build_dir("duct-dive", ends[k].0, 0, ends[k].1));
+        d.run(1);
+        let joined = |x: i32| {
+            let e = d.at(x, 0);
+            d.world.fluid_view(e, 0).unwrap().total_capacity / FLUID_ONE
+        };
+        // The inner two stand back to back, so the tunnels meet above ground.
+        assert_eq!([0, 2, 3, 5].map(joined), [400; 4], "{order:?}");
+        let mid = d.at(3, 0);
+        d.act(ActionKind::Mine { entity: mid });
+        d.run(1);
+        let left = [0, 2, 5].map(|x| d.world.fluid_view(d.at(x, 0), 0).unwrap().total_capacity / FLUID_ONE);
+        assert_eq!(left, [200, 200, 100], "{order:?}");
+    }
+}
+
+/// A single fluid on one side of a recipe goes through every opening there.
+#[test]
+fn a_lone_fluid_uses_all_openings() {
+    use tp_sim::proto::{EntityProto, FluidBox, PipePort, Table};
+    let mut p = protos();
+    let wet = p.entities[p.entity("bench-wet").unwrap().idx()].clone();
+    let opening = |role: u8, x: i32, dir: Dir| {
+        let y = if role == 1 { -FX } else { FX };
+        FluidBox { volume: 1000 * FLUID_ONE, role, filter: FluidId::NONE, ports: vec![PipePort { pos: Pos::new(x * FX, y), dir, underground: 0 }] }
+    };
+    let fluid_boxes = vec![opening(1, -1, Dir::N), opening(1, 1, Dir::N), opening(2, -1, Dir::S), opening(2, 1, Dir::S)];
+    let mut rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
+    rows.push(("bench-wide".into(), EntityProto { fluid_boxes, ..wet }));
+    p.entities = Table::new(rows).unwrap();
+    // Ids moved with the new row, and only heat goes by entity id.
+    p.plumbing.heat.clear();
+    p.index();
+
+    let mut d = Driver::new(p);
+    lake(&mut d);
+    // Water comes in at the second opening, and what it makes leaves there too.
+    d.build("dredge", 2, 0);
+    d.build("bench-wide", 0, 1);
+    d.build("duct", 2, 4);
+    d.run(1);
+    let (bench, out) = (d.at(1, 2), d.at(2, 4));
+    d.recipe(bench, "t-stew");
+    d.run(400);
+    assert_eq!(rejected(&mut d), []);
+    assert!(d.world.fluid_view(out, 0).unwrap().amount > 0);
+}
+
+#[test]
 fn a_tank_farm_fills_blocks_and_falls_silent() {
     let mut d = yard();
     d.build("dredge", 0, 0);
