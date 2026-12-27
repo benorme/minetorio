@@ -593,7 +593,7 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     let tiles = category(root, "tile").map(|(name, v)| {
         let layers = v["collision_mask"]["layers"].as_object();
         let mask = layers.map_or(0, |m| c.layers.of(m.keys().map(String::as_str)));
-        (name.clone(), TileProto { mask })
+        (name.clone(), TileProto { mask, ground: 0 })
     });
     let entities = entity_rows.iter().map(|(kind, solid, name, v)| {
         let row = c.entity(kind, *solid, v).map_err(|e| format!("{name}: {e}"))?;
