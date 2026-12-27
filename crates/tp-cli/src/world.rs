@@ -1,6 +1,6 @@
 //! Commands that build, run and measure a world.
 
-use crate::robots; // robots
+use crate::{rail, robots}; // rail, robots
 use crate::{open, text, verdict, Args, Outcome};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
@@ -144,7 +144,7 @@ pub fn bench(mut args: Args) -> Outcome {
     Ok(ExitCode::SUCCESS)
 }
 
-fn surfaces(w: &World) -> impl Iterator<Item = SurfaceId> + '_ {
+pub(crate) fn surfaces(w: &World) -> impl Iterator<Item = SurfaceId> + '_ {
     (0..).map(SurfaceId).take_while(|s| w.surface(*s).is_some())
 }
 
@@ -245,5 +245,9 @@ pub fn check_world(mut args: Args) -> Outcome {
     // --- robots ---
     let mut five = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
     robots::check(&mut five, names, &mut say);
+    // --- rail ---
+    let mut six = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
+    drop(five);
+    rail::check(&mut six, &mut say);
     Ok(verdict(good))
 }

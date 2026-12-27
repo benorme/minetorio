@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 tp-base.workspace = true
 tp-belt.workspace = true
+tp-rail.workspace = true
 tp-import.workspace = true
 tp-sim.workspace = true
 tp-logi.workspace = true
