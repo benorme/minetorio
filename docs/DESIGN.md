@@ -374,18 +374,26 @@ reserved u32}` then three arrays for the view's near radius:
 
 ```
 BeltItem  16 B: x i32, z i32, y i16 (1/16 block), item u16, quality u8, count u8, vx i8, vz i8
-Arm       24 B: entity u32, x i32, z i32, rot u16, ext u16, item u16, quality u8, count u8, pad u32
-Anim       8 B: entity u32, state u8, progress u8, pad u16
+Arm       24 B: entity u32, x i32, z i32, rot u16, ext u16, item u16, quality u8, count u8, state u8, pad u8[3]
+Anim       8 B: entity u32, state u8, progress u8, status u8, power u8
 ```
 
-`vx, vz` are units per tick so the renderer extrapolates between ticks.
+`vx, vz` are units moved in the last tick so the renderer extrapolates between
+ticks. The core knows no heights: `y` is one nominal belt deck, and the mod puts
+items where its belt model says.
 
 **Chunk query.** For one 32x32 sim chunk: 1024 tile ids (`u16`), then a count
 and an array of static entity records `{entity u32, proto u16, x i32, z i32,
 dir u8, quality u8, shape u16}` for every entity overlapping the chunk; `x, z`
 is the centre of the footprint as snapped to tiles.
 `shape` carries per-class static variation (belt curve, underground end, pipe
-connection mask).
+connection mask). The ore follows: a count and `{tile u16, resource u16, amount
+u32}` for every tile that has some.
+
+**Entity query.** A fixed head (class, state, progress, a class-independent
+status), then every inventory with its slots, then a list of facts `{key, unit,
+value i64}`. The unit says how to print a value, so one generic screen can show
+any class, and a new fact does not change the layout.
 
 ## 13. Export bundle
 

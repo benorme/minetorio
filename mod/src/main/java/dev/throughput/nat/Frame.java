@@ -48,6 +48,7 @@ public final class Frame {
 		return this.data.get(Layout.I32, item(i) + 4);
 	}
 
+	/** Nominal, always {@code BELT_ITEM_Y}: the core knows no heights. */
 	public int itemY(int i) {
 		return this.data.get(Layout.U16, item(i) + 8);
 	}
@@ -92,6 +93,11 @@ public final class Frame {
 		return Short.toUnsignedInt(this.data.get(Layout.U16, arm(i) + 16));
 	}
 
+	/** A {@code Layout.ARM_*}. */
+	public int armState(int i) {
+		return Byte.toUnsignedInt(this.data.get(ValueLayout.JAVA_BYTE, arm(i) + 20));
+	}
+
 	private long anim(int i) {
 		return this.animBase + (long) i * Layout.ANIM;
 	}
@@ -106,5 +112,15 @@ public final class Frame {
 
 	public int animProgress(int i) {
 		return Byte.toUnsignedInt(this.data.get(ValueLayout.JAVA_BYTE, anim(i) + 5));
+	}
+
+	/** A {@code Layout.STATUS_*}, for lamps. */
+	public int animStatus(int i) {
+		return Byte.toUnsignedInt(this.data.get(ValueLayout.JAVA_BYTE, anim(i) + 6));
+	}
+
+	/** Speed its power allows, 255 for full. */
+	public int animPower(int i) {
+		return Byte.toUnsignedInt(this.data.get(ValueLayout.JAVA_BYTE, anim(i) + 7));
 	}
 }

@@ -96,6 +96,22 @@ function entity.inventories(kind, owner)
   return list
 end
 
+-- Where a fluid box opens to the outside, connected or not.
+local function ports(list)
+  if not list or #list == 0 then return nil end
+  local t = {}
+  for i, c in pairs(list) do
+    local p, q = c.position, c.target_position
+    t[i] = {
+      kind = c.connection_type, flow = c.flow_direction,
+      x = u256(p.x), y = u256(p.y), to_x = u256(q.x), to_y = u256(q.y),
+      target = ref(c.target), target_index = c.target_fluidbox_index,
+      target_port = c.target_pipe_connection_index,
+    }
+  end
+  return t
+end
+
 local function fluids(e, ctx)
   local n = e.fluids_count
   if n == 0 then return nil end
@@ -125,6 +141,7 @@ local function fluids(e, ctx)
       for k, link in pairs(near) do c[k] = { ref(link.entity), link.index } end
       rec.connections = c
     end
+    rec.ports = ports(e.get_fluid_box_pipe_connections(i))
     list[i] = rec
   end
   return list
@@ -312,6 +329,107 @@ local function rail_links(e)
   return t
 end
 
+-- Ends in the order front, back.
+local function rail_end_rows(e)
+  local t = {}
+  for i, d in ipairs(rail_ends) do
+    local at = e.get_rail_end(d[2]).location
+    t[i] = { u256(at.position.x), u256(at.position.y), at.direction, at.rail_layer }
+  end
+  return t
+end
+
+-- A segment's rails all name it by its lowest unit number. ctx.rail_segments
+-- is absent in trace mode, where this would be far too much work per tick.
+local function rail_segment(e, ctx)
+  local done = ctx.rail_segments
+  if not done then return nil end
+  local id = done.of[e.unit_number]
+  if id then return id end
+  local rails = refs(e.get_rail_segment_rails(rail_dir.front)) or { e.unit_number }
+  id = rails[1]
+  for _, r in pairs(rails) do if r < id then id = r end end
+  for _, r in pairs(rails) do done.of[r] = id end
+  local seg = {
+    id = id, length = math.ceil(e.get_rail_segment_length() * 256 - 1e-6), rails = rails,
+    overlaps = refs(e.get_rail_segment_overlaps()), ends = {},
+  }
+  for i, d in ipairs(rail_ends) do
+    local last, facing = e.get_rail_segment_end(d[2])
+    seg.ends[i] = {
+      rail = ref(last), rail_end = rail_dir_name[facing],
+      in_signal = ref(e.get_rail_segment_signal(d[2], true)),
+      out_signal = ref(e.get_rail_segment_signal(d[2], false)),
+      stop = ref(e.get_rail_segment_stop(d[2])),
+    }
+  end
+  done.list[id] = seg
+  return id
+end
+
+-- Which signal position of which rail end the signal stands on.
+local signal_slots = {
+  { "in", "in_signal_location" }, { "out", "out_signal_location" },
+  { "alternative_in", "alternative_in_signal_location" },
+  { "alternative_out", "alternative_out_signal_location" },
+}
+
+local function signal_guards(e)
+  local t = {}
+  local p, dir, layer = e.position, e.direction, e.rail_layer
+  for _, rail in pairs(e.get_connected_rails()) do
+    for _, d in ipairs(rail_ends) do
+      local rail_end = rail.get_rail_end(d[2])
+      for _, slot in ipairs(signal_slots) do
+        local at = rail_end[slot[2]]
+        if at and at.position.x == p.x and at.position.y == p.y
+          and at.direction == dir and at.rail_layer == layer then
+          t[#t + 1] = { ref(rail), d[1], slot[1] }
+        end
+      end
+    end
+  end
+  if #t == 0 then return nil end
+  return t
+end
+
+-- The stop's own position projected onto its piece, measured from the front end.
+local function stop_on(e)
+  local rail = e.connected_rail
+  if not rail then return nil end
+  local a = rail.get_rail_end(rail_dir.front).location.position
+  local b = rail.get_rail_end(rail_dir.back).location.position
+  local p, dx, dy = e.position, b.x - a.x, b.y - a.y
+  local along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)
+  return {
+    rail = ref(rail), towards = rail_dir_name[e.connected_rail_direction],
+    offset = u256(along * rail.rail_length),
+  }
+end
+
+-- Ore whose centre is inside the drill's area and that it is able to mine.
+local function drill_resources(e)
+  local a = e.mining_area
+  local lt, rb = a.left_top, a.right_bottom
+  local able = e.prototype.resource_categories
+  local t = {}
+  for _, ore in pairs(e.surface.find_entities_filtered { type = "resource", area = a }) do
+    local p = ore.position
+    if p.x > lt.x and p.x < rb.x and p.y > lt.y and p.y < rb.y
+      and able[ore.prototype.resource_category] then
+      local list = t[ore.name]
+      if not list then list = {}; t[ore.name] = list end
+      list[#list + 1] = { u256(p.x), u256(p.y) }
+    end
+  end
+  return t
+end
+
+local function mining_time(e)
+  local target = e.mining_target
+  return target and target.prototype.mineable_properties.mining_time
+end
+
 local function coupled(e)
   local t = {}
   for _, d in ipairs(rail_ends) do
@@ -408,7 +526,20 @@ function entity.record(e, ctx)
     r[m[1]] = refs(try(ty, m[2], call, e, m[2]))
   end
   if ty == "lab" then r.lab_packs = try(ty, "lab_packs", lab_packs, e) end
-  if r.rail_length then r.rail_links = try(ty, "rail_links", rail_links, e) end
+  if r.rail_length then
+    r.length = math.ceil(r.rail_length * 256 - 1e-6)
+    r.rail_ends = try(ty, "rail_ends", rail_end_rows, e)
+    r.rail_links = try(ty, "rail_links", rail_links, e)
+    r.rail_segment = try(ty, "rail_segment", rail_segment, e, ctx)
+  end
+  if ty == "rail-signal" or ty == "rail-chain-signal" then
+    r.signal_guards = try(ty, "signal_guards", signal_guards, e)
+  end
+  if ty == "train-stop" then r.stop_on = try(ty, "stop_on", stop_on, e) end
+  if ty == "mining-drill" then
+    r.mining_time = try(ty, "mining_time", mining_time, e)
+    if ctx.rail_segments then r.resources = try(ty, "resources", drill_resources, e) end
+  end
   if rolling[ty] then r.coupled = try(ty, "coupled", coupled, e) end
   return r
 end
