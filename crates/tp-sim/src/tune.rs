@@ -32,6 +32,34 @@ pub const AUTO_WIRES: usize = 5;
 /// only; it matches the measured curve lengths.
 pub const LANE_OFFSET: i32 = 60;
 
+// --- fluids ---
+
+/// VERIFY: part of an ore's stated fluid amount that one mining cycle uses.
+pub const MINING_FLUID_SHARE: u64 = 10;
+/// VERIFY: volume of a crafter's connection point, 1/65536 unit. Its own stock
+/// is apart from it, so this only carries fluid between machines that touch.
+pub const PORT_VOLUME: u64 = 10 << 16;
+/// VERIFY: crafts' worth of a fluid product a crafter holds before it stops.
+pub const FLUID_OUTPUT_CRAFTS: u64 = 2;
+/// VERIFY: crafts' worth of a fluid ingredient a crafter stocks, at least.
+pub const FLUID_INPUT_CRAFTS: u64 = 2;
+/// VERIFY: whether a pump slows as its source runs low.
+pub const PUMP_SLOWS_WITH_SOURCE: bool = false;
+/// VERIFY: where an offshore pump draws if its prototype does not say, from its
+/// centre when facing north.
+pub const OFFSHORE_INTAKE: tp_base::Pos = tp_base::Pos::new(0, -tp_base::FX);
+/// VERIFY: better pumps move more.
+pub const QUALITY_SCALES_PUMPS: bool = true;
+/// VERIFY: better boilers, generators and reactors do more per tick.
+pub const QUALITY_SCALES_HEAT: bool = true;
+/// VERIFY: a reactor's bonus counts only neighbours that burn at the moment.
+pub const REACTOR_NEIGHBOURS_MUST_BURN: bool = true;
+/// VERIFY: degrees of difference at which a heat connection carries the most it
+/// can. The limit for a stable graph is usually lower.
+pub const HEAT_FULL_GRADIENT: u64 = 1;
+/// VERIFY: temperature of newly built heat buffers, hundredths of a degree.
+pub const AMBIENT_TEMP: u32 = 1500;
+
 /// Cost only, not behaviour that a trace could show: arrivals nearer than this
 /// many ticks use the timing wheel, later ones a lane waiter.
 pub const ARRIVAL_TIMER: u32 = 16;

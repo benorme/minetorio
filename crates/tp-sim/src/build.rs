@@ -57,6 +57,10 @@ pub struct WorldBuilder {
     arms: Vec<(EntityId, ItemStack, Option<Pos>)>,
     crafts: Vec<(EntityId, CraftProgress)>,
     drills: Vec<(EntityId, f64, u32)>,
+    // --- fluids ---
+    segments: Vec<(EntityId, usize, FluidId, u64, i32)>,
+    parts: Vec<(EntityId, usize, FluidId, u64, i32)>,
+    fires: Vec<(EntityId, ItemStack, u64)>,
     /// References that named no entity or line of the right kind.
     pub ignored: u32,
 }
@@ -73,6 +77,9 @@ impl WorldBuilder {
             arms: vec![],
             crafts: vec![],
             drills: vec![],
+            segments: vec![],
+            parts: vec![],
+            fires: vec![],
             ignored: 0,
         }
     }
@@ -124,7 +131,10 @@ impl WorldBuilder {
         let p = protos.entities.get(info.proto.idx()).ok_or(Reject::BadPrototype)?;
         protos.qualities.get(info.quality.idx()).ok_or(Reject::BadPrototype)?;
         let s = self.w.surfaces.get(info.surface.idx()).ok_or(Reject::NoSuchSurface)?;
-        let class = Class::of(&p.data);
+        let class = protos.class_of(info.proto);
+        if self.w.has_ports(info.proto) && !info.dir.is_cardinal() {
+            return Err(Reject::NotSupported);
+        }
         if matches!(class, Class::Belt | Class::Loader | Class::Inserter | Class::Drill) && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
@@ -183,6 +193,7 @@ impl WorldBuilder {
         match self.w.ents.locate(id) {
             Some((Class::Crafter, i)) => self.w.crafter_set_fuel(i, uj),
             Some((Class::Drill, i)) => self.w.drill_set_fuel(i, uj),
+            Some((c @ (Class::Boiler | Class::Generator), i)) => self.w.fire_set(c, i, uj),
             _ => self.count(false),
         }
     }
@@ -218,6 +229,48 @@ impl WorldBuilder {
         let ok = self.w.pole_of(a).is_some() && self.w.pole_of(b).is_some();
         self.w.set_wire(a, b, true, false);
         self.count(ok);
+    }
+
+    // --- fluids: a box is numbered in the order of the prototype's fluid boxes.
+    // A pump has two, 0 behind and 1 in front. Amounts are in 1/65536 unit,
+    // temperatures in 1/100 degree. ---
+
+    /// Build a machine as a mirror image. Say so before setting its recipe.
+    pub fn mirrored(&mut self, id: EntityId) {
+        let ok = self.w.is_mirrored(id) || self.w.mirror(id).is_some_and(|r| r.is_ok());
+        self.count(ok);
+    }
+    /// Contents of the whole segment that box `b` of this entity is part of.
+    /// Name each segment once, by any member.
+    pub fn segment(&mut self, id: EntityId, b: usize, fluid: FluidId, amount: u64, temp: i32) {
+        self.segments.push((id, b, fluid, amount, temp));
+    }
+    /// What a box holds that is not part of a pooled segment. A crafter keeps
+    /// it as its own stock; elsewhere it is added to whatever the box joins.
+    pub fn box_contents(&mut self, id: EntityId, b: usize, fluid: FluidId, amount: u64, temp: i32) {
+        self.parts.push((id, b, fluid, amount, temp));
+    }
+    /// The fluid an offshore pump draws, if the ground does not say.
+    pub fn pump_source(&mut self, id: EntityId, fluid: FluidId) {
+        let ok = self.w.pump_set_source(id, fluid);
+        self.count(ok);
+    }
+    /// The one fluid a pump may move.
+    pub fn pump_filter(&mut self, id: EntityId, fluid: FluidId) {
+        let ok = self.w.pump_set_filter(id, fluid);
+        self.count(ok);
+    }
+    /// Temperature of a reactor, heat exchanger or heat pipe.
+    pub fn heat(&mut self, id: EntityId, temp: u32) {
+        let node = self.w.pipes.heat_node(id);
+        if let Some(n) = node {
+            self.w.pipes.heat.set_temp(n, temp);
+        }
+        self.count(node.is_some());
+    }
+    /// The fuel item burning in a reactor and the micro-joules left in it.
+    pub fn reactor_fuel(&mut self, id: EntityId, item: ItemId, quality: QualityId, left: u64) {
+        self.fires.push((id, ItemStack { item, quality, count: 1 }, left));
     }
 
     pub fn arm(&mut self, id: EntityId, a: ArmSetup) {
@@ -309,6 +362,19 @@ impl WorldBuilder {
         self.w.events.clear();
         self.w.commit_belts();
         self.w.flush_edits();
+        self.ignored += std::mem::take(&mut self.w.pipes.left_open);
+        for (id, b, fluid, amount, temp) in std::mem::take(&mut self.segments) {
+            let ok = self.w.fill_segment(id, b, fluid, amount, temp);
+            self.count(ok);
+        }
+        for (id, b, fluid, amount, temp) in std::mem::take(&mut self.parts) {
+            let ok = self.w.fill_box(id, b, fluid, amount, temp);
+            self.count(ok);
+        }
+        for (id, st, left) in std::mem::take(&mut self.fires) {
+            let ok = self.w.reactor_restore(id, st.item, st.quality, left);
+            self.count(ok);
+        }
         for (id, held, hand) in std::mem::take(&mut self.arms) {
             if let Some(i) = self.w.inserter_row(id) {
                 self.w.inserter_restore(i, held, hand);

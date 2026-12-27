@@ -1,0 +1,984 @@
+//! Pipes in the world: which boxes of an entity are nodes, what they touch,
+//! and the fluid stage (DESIGN section 16).
+//!
+//! Every fluid box of an entity is a node of one `tp_fluid::Fluids`, and every
+//! heat buffer one of `tp_fluid::heat::Heat`. [`World::plumb`] makes an entity's
+//! nodes, joins them to what its connection points face and hands taps, pumps
+//! and flows to its row; [`World::lift`] undoes that. Building, removing,
+//! turning, mirroring and changing a recipe are all made of these two.
+//!
+//! A crafter's boxes exist only while its recipe uses them. It works from a
+//! small stock of its own, filled from and emptied into the segment by its taps,
+//! so its nodes hold next to nothing; every other box is part of the segment.
+//!
+//! A tap's or pump's token is its entity's id: whatever is woken goes on the
+//! wake queue and runs in the next tick.
+
+use crate::action::Reject;
+use crate::entity::{Class, EntityInfo};
+use crate::heat::ReactorRow;
+use crate::inserter::turned;
+use crate::inventory::RangePool;
+use crate::job::ClockId;
+use crate::proto::*;
+use crate::snap::Snap;
+use crate::steam::{BoilerRow, GeneratorRow};
+use crate::surface::TileRect;
+use crate::tune;
+use crate::world::{InertRow, World};
+use std::collections::BTreeMap;
+use tp_base::*;
+use tp_fluid::heat::{Heat, HeatId, HeatSpec};
+use tp_fluid::{FlowId, Fluids, NodeId, NodeSpec, Parcel, PumpId, PumpSpec, TapId, DEGREE};
+
+foreign!(Fluids, Heat);
+ids!(NodeId, TapId, PumpId, FlowId, HeatId);
+
+// --- prototypes -------------------------------------------------------------
+
+state_struct! {
+    /// A heat buffer: of a reactor, a heat exchanger or a heat pipe.
+    #[derive(Clone, Debug, Default)]
+    pub struct HeatProto {
+        /// Micro-joules per degree, and most micro-joules per tick through one
+        /// connection.
+        pub per_degree: u64,
+        pub max_transfer: u64,
+        pub max_temp: f64,
+        /// Differences up to this move nothing.
+        pub min_gradient: f64,
+        /// A machine heated by it works from this temperature on.
+        pub min_working: f64,
+        pub ports: Vec<PipePort>,
+    }
+}
+
+state_struct! {
+    /// What fluids and heat need to know beyond the entity prototypes.
+    #[derive(Clone, Debug, Default)]
+    pub struct Plumbing {
+        /// Longest side of a segment in tiles. Zero for no limit.
+        pub max_extent: u32,
+        pub heat: BTreeMap<EntityProtoId, HeatProto>,
+        /// What an offshore pump draws from a tile.
+        pub tile_fluids: BTreeMap<TileId, FluidId>,
+        /// Where an offshore pump draws, from its centre when facing north.
+        pub intakes: BTreeMap<EntityProtoId, Pos>,
+        /// For recipes that say which boxes they use: for each fluid ingredient,
+        /// then each fluid product, the number of the input or output box, from
+        /// zero. Others use the boxes in order.
+        pub recipe_boxes: BTreeMap<RecipeId, (Vec<u8>, Vec<u8>)>,
+    }
+}
+
+/// One node an entity makes. Derived from its fluid boxes.
+#[derive(Clone, Debug)]
+pub struct NodePlan {
+    pub(crate) capacity: u64,
+    pub(crate) filter: FluidId,
+    pub(crate) takes: bool,
+    pub(crate) gives: bool,
+    pub(crate) ports: Vec<PipePort>,
+}
+
+/// The nodes of a prototype, in the order of its fluid boxes. A pump's one box
+/// is two nodes: it moves fluid from the points at its back to those in front.
+pub(crate) fn plan_nodes(p: &EntityProto) -> Vec<NodePlan> {
+    let node = |b: &FluidBox| NodePlan {
+        capacity: b.volume,
+        filter: b.filter,
+        takes: b.role != 2,
+        gives: b.role != 1,
+        ports: b.ports.clone(),
+    };
+    match (&p.data, &p.fluid_boxes[..]) {
+        (EntityData::Pump { .. }, [b]) if b.role == 0 => {
+            let half = |front: bool| {
+                let ports = b.ports.iter().filter(|c| (c.dir == Dir::N) == front).cloned().collect();
+                NodePlan { capacity: b.volume / 2, takes: !front, gives: front, ports, ..node(b) }
+            };
+            vec![half(false), half(true)]
+        }
+        (EntityData::Drill { .. }, boxes) => {
+            // Its boxes need not say what they are for: fluid for the ore passes
+            // through from drill to drill, what it extracts leaves at one point.
+            let sided = |b: &FluidBox| match b.role {
+                0 => NodePlan { takes: b.ports.len() > 1, gives: b.ports.len() <= 1, ..node(b) },
+                _ => node(b),
+            };
+            boxes.iter().map(sided).collect()
+        }
+        (_, boxes) => boxes.iter().map(node).collect(),
+    }
+}
+
+impl Prototypes {
+    pub fn fluid(&self, name: &str) -> Option<FluidId> {
+        self.fluids.find(name).map(|i| FluidId(i as u16))
+    }
+    /// Storage class of an entity prototype. Things that only connect others
+    /// have no data of their own to tell it by.
+    pub fn class_of(&self, id: EntityProtoId) -> Class {
+        match Class::of(&self.entities[id.idx()].data) {
+            Class::Inert if !self.plans[id.idx()].is_empty() || self.plumbing.heat.contains_key(&id) => Class::Pipe,
+            c => c,
+        }
+    }
+    /// The box a recipe's `k`-th fluid ingredient or product uses.
+    fn recipe_box(&self, plan: &[NodePlan], r: RecipeId, output: bool, k: usize) -> Option<usize> {
+        let k = match self.plumbing.recipe_boxes.get(&r) {
+            Some((ins, outs)) => *if output { outs } else { ins }.get(k)? as usize,
+            None => k,
+        };
+        plan.iter().enumerate().filter(|(_, b)| if output { b.gives } else { b.takes }).nth(k).map(|b| b.0)
+    }
+    /// What box `b` of a crafter holds under a recipe; `None` if it is unused.
+    fn crafter_box(&self, plan: &[NodePlan], r: RecipeId, b: usize) -> Option<FluidId> {
+        let p = self.recipes.get(r.idx())?;
+        let find = |out: bool, n: usize| (0..n).find(|&k| self.recipe_box(plan, r, out, k) == Some(b));
+        let taken = find(false, p.fluids_in.len()).map(|k| p.fluids_in[k].fluid);
+        taken.or_else(|| find(true, p.fluids_out.len()).map(|k| p.fluids_out[k].fluid))
+    }
+    pub(crate) fn default_temp(&self, f: FluidId) -> i32 {
+        self.fluids.get(f.idx()).map_or(0, |p| centi(p.default_temp))
+    }
+    pub(crate) fn product_temp(&self, f: &FluidOut) -> i32 {
+        // Products without a temperature of their own say so with a huge value.
+        if f.temp > -1e6 { centi(f.temp) } else { self.default_temp(f.fluid) }
+    }
+}
+
+/// Degrees to the hundredths fluids are kept in.
+pub(crate) fn centi(t: f64) -> i32 {
+    let v = t * DEGREE as f64;
+    f2i(if v < 0.0 { v - 0.5 } else { v + 0.5 }).clamp(i32::MIN as i64, i32::MAX as i64) as i32
+}
+
+/// Scale a rate by a quality's power.
+pub(crate) fn by_quality(v: u64, q: &QualityProto) -> u64 {
+    (v as u128 * q.power.max(0) as u128 / BP as u128) as u64
+}
+
+// --- storage ------------------------------------------------------------------
+
+state_struct! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct PumpRow {
+        pub id: EntityId,
+        pub(crate) clock: ClockId,
+        /// Micro-joules per tick, idle part included.
+        draw_working: u64,
+        draw_idle: u64,
+        rate: u64,
+        /// The only fluid it moves; for an offshore pump, what it draws.
+        filter: FluidId,
+        /// `NONE` for an offshore pump, which has a flow instead.
+        link: PumpId,
+        flow: FlowId,
+        working: bool,
+    }
+}
+
+/// `Pipes::at` and `Pipes::heat_at` of an entity without nodes.
+const NIL: u32 = u32::MAX;
+
+state_struct! {
+    /// Everything about fluids and heat.
+    #[derive(Default)]
+    pub struct Pipes {
+        pub(crate) net: Fluids,
+        pub(crate) heat: Heat,
+        /// Start of each entity's run: a node per box, then a tap per box.
+        at: Vec<u32>,
+        runs: RangePool<u32>,
+        heat_at: Vec<u32>,
+        heat_owner: Vec<EntityId>,
+        /// Built as a mirror image. Sorted.
+        mirrored: Vec<EntityId>,
+        /// Class `Pipe`: pipes, tanks and heat pipes, which are only nodes.
+        pub(crate) pipes: Vec<InertRow>,
+        pub(crate) pumps: Vec<PumpRow>,
+        pub(crate) boilers: Vec<BoilerRow>,
+        pub(crate) generators: Vec<GeneratorRow>,
+        pub(crate) reactors: Vec<ReactorRow>,
+        /// Boilers and generators visited every tick, oldest first.
+        pub(crate) boilers_on: Vec<EntityId>,
+        pub(crate) generators_on: Vec<EntityId>,
+        /// Generators at full output in networks that use none of it, and the
+        /// networks that used some in the last tick, by id.
+        pub(crate) generators_idle: Vec<EntityId>,
+        pub(crate) lit: Vec<bool>,
+        /// Who is in which electric network has changed.
+        pub(crate) rewired: bool,
+        /// Joints not made because the fluids differ. For the builder.
+        pub(crate) left_open: u32,
+    }
+}
+
+fn entry<T: Copy>(v: &mut Vec<T>, i: usize, fill: T) -> &mut T {
+    if v.len() <= i {
+        v.resize(i + 1, fill);
+    }
+    &mut v[i]
+}
+
+/// Contents of an entity's nodes while it is lifted out of the network.
+#[derive(Default)]
+pub(crate) struct Lifted {
+    boxes: Vec<(usize, Parcel)>,
+    temp: Option<u32>,
+}
+
+/// Where a connection point is and which way it looks.
+type Point = ((i32, i32), Dir);
+
+impl Pipes {
+    fn run(&self, id: EntityId) -> Option<usize> {
+        self.at.get(id.idx()).copied().filter(|&r| r != NIL).map(|r| r as usize)
+    }
+    fn node(&self, id: EntityId, b: usize) -> Option<NodeId> {
+        let n = NodeId(self.runs.data[self.run(id)? + b]);
+        n.is_some().then_some(n)
+    }
+    pub(crate) fn heat_node(&self, id: EntityId) -> Option<HeatId> {
+        self.heat_at.get(id.idx()).copied().filter(|&n| n != NIL).map(HeatId)
+    }
+    fn is_mirrored(&self, id: EntityId) -> bool {
+        self.mirrored.binary_search(&id).is_ok()
+    }
+    fn set_mirrored(&mut self, id: EntityId, on: bool) {
+        match (self.mirrored.binary_search(&id), on) {
+            (Err(at), true) => self.mirrored.insert(at, id),
+            (Ok(at), false) => {
+                self.mirrored.remove(at);
+            }
+            _ => {}
+        }
+    }
+
+    /// Top up a machine's own stock `have` of `fluid` to `want` once it is below
+    /// `need`. False if it still is; the tap then waits for more.
+    #[inline]
+    pub(crate) fn draw_in(&mut self, tap: TapId, f: &FluidIn, have: &mut u64, need: u64, want: u64) -> bool {
+        if *have >= need {
+            return true;
+        }
+        if tap.is_none() {
+            return false;
+        }
+        let free = f.min_temp < -1e6 && f.max_temp > 1e6;
+        let Some(seg) = self.net.tap_segment(tap) else { return false };
+        if !free {
+            let s = self.net.info(seg);
+            if s.fluid == f.fluid && !(centi(f.min_temp)..=centi(f.max_temp)).contains(&s.temp) {
+                // Only more fluid can bring the temperature into range.
+                self.net.wait_take(tap, f.fluid, s.amount + 1);
+                return false;
+            }
+        }
+        let there = self.net.available(tap, f.fluid);
+        *have += self.net.take(tap, there.min(want.max(need) - *have)).amount;
+        if *have >= need {
+            return true;
+        }
+        // Wait for what a craft lacks, or as much of it as the pipes can hold.
+        let most = self.net.info(seg).capacity;
+        self.net.wait_take(tap, f.fluid, (need - *have).min(most));
+        false
+    }
+
+    /// Empty a machine's stock into its segment. What does not fit stays, and
+    /// the tap waits for room.
+    #[inline]
+    pub(crate) fn pour_out(&mut self, tap: TapId, fluid: FluidId, temp: i32, have: &mut u64) {
+        if *have == 0 || tap.is_none() {
+            return;
+        }
+        *have -= Fluids::put(&mut self.net, tap, fluid, *have, temp);
+        if *have > 0 {
+            if let Some(seg) = self.net.tap_segment(tap) {
+                let most = self.net.info(seg).capacity;
+                self.net.wait_put(tap, fluid, (*have).min(most));
+            }
+        }
+    }
+}
+
+// --- views --------------------------------------------------------------------
+
+/// Contents of one fluid box as shown to a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FluidView {
+    /// `NONE` when empty.
+    pub fluid: FluidId,
+    /// The only fluid allowed, or `NONE`.
+    pub filter: FluidId,
+    /// Of the whole segment, `0..=65536`. Not zero unless it is empty.
+    pub fill: u32,
+    /// This box's part, and its volume, in 1/65536 unit.
+    pub amount: u64,
+    pub capacity: u64,
+    /// Of everything it is joined to.
+    pub total: u64,
+    pub total_capacity: u64,
+    /// Hundredths of a degree.
+    pub temp: i32,
+    /// Too long to work.
+    pub over_extent: bool,
+}
+
+impl World {
+    /// Fluid boxes of an entity, used or not. A pump has two: in and out.
+    pub fn fluid_boxes(&self, id: EntityId) -> usize {
+        self.ents.info(id).map_or(0, |i| self.protos.plans[i.proto.idx()].len())
+    }
+    /// A box of a pipe, tank or machine; `None` if its recipe does not use it.
+    /// A crafter's own stock is not part of it: see `fluid_amounts`.
+    pub fn fluid_view(&self, id: EntityId, b: usize) -> Option<FluidView> {
+        if b >= self.fluid_boxes(id) {
+            return None;
+        }
+        let node = self.pipes.node(id, b)?;
+        let s = self.pipes.net.info(self.pipes.net.segment(node));
+        let capacity = self.box_capacity(id, b);
+        Some(FluidView {
+            fluid: s.fluid,
+            filter: s.filter,
+            fill: self.pipes.net.node_fill(node),
+            amount: self.pipes.net.node_amount(node),
+            capacity,
+            total: s.amount,
+            total_capacity: s.capacity,
+            temp: s.temp,
+            over_extent: s.over_extent(),
+        })
+    }
+    /// Temperature of a heat buffer, hundredths of a degree.
+    pub fn heat_temp(&self, id: EntityId) -> Option<u32> {
+        self.ents.locate(id)?;
+        self.pipes.heat_node(id).map(|n| self.pipes.heat.temp(n))
+    }
+    /// What a pump or offshore pump moved in the last tick, 1/65536 unit.
+    pub fn pump_moved(&self, id: EntityId) -> Option<u64> {
+        let Some((Class::Pump, i)) = self.ents.locate(id) else { return None };
+        let p = &self.pipes.pumps[i];
+        Some(match (p.link.is_some(), p.flow.is_some()) {
+            (true, _) => self.pipes.net.pump_moved(p.link),
+            (_, true) => self.pipes.net.flow_moved(p.flow),
+            _ => 0,
+        })
+    }
+    pub(crate) fn pump_clock(&self, i: usize) -> ClockId {
+        self.pipes.pumps[i].clock
+    }
+    pub fn is_mirrored(&self, id: EntityId) -> bool {
+        self.pipes.is_mirrored(id)
+    }
+    /// The segments of the world, for statistics.
+    pub fn fluid_net(&self) -> &Fluids {
+        &self.pipes.net
+    }
+    pub fn heat_net(&self) -> &Heat {
+        &self.pipes.heat
+    }
+    /// Things the next fluid stage will visit. Zero when all is quiet.
+    pub fn fluid_active(&self) -> u32 {
+        let p = &self.pipes;
+        p.net.active() + p.heat.active() + (p.boilers_on.len() + p.generators_on.len()) as u32
+    }
+    /// Which sides of a pipe, tank or heat pipe are joined to something, a bit
+    /// each for north, east, south and west. Buried connections do not count.
+    pub(crate) fn joined_sides(&self, id: EntityId) -> u16 {
+        let Some(info) = self.ents.info(id) else { return 0 };
+        let mut mask = 0;
+        for (b, plan) in self.protos.plans[info.proto.idx()].iter().enumerate() {
+            let Some(node) = self.pipes.node(id, b) else { continue };
+            for port in plan.ports.iter().filter(|p| p.underground == 0) {
+                let p = self.point(info, self.pipes.is_mirrored(id), port);
+                let other = self.facing(info.surface, p, 0, id);
+                if other.is_some_and(|o| self.pipes.net.links(node).any(|n| n == o.1)) {
+                    mask |= 1 << (p.1 .0 / 4);
+                }
+            }
+        }
+        if let Some(h) = self.protos.plumbing.heat.get(&info.proto) {
+            for port in &h.ports {
+                let p = self.point(info, false, port);
+                if self.heat_facing(info.surface, p, id).is_some() {
+                    mask |= 1 << (p.1 .0 / 4);
+                }
+            }
+        }
+        mask
+    }
+
+    // --- geometry -----------------------------------------------------------
+
+    fn box_capacity(&self, id: EntityId, b: usize) -> u64 {
+        let (Some(info), Some((class, _))) = (self.ents.info(id), self.ents.locate(id)) else { return 0 };
+        let plan = &self.protos.plans[info.proto.idx()][b];
+        match class {
+            Class::Crafter => tune::PORT_VOLUME,
+            // What it extracts is in its own tank until it leaves.
+            Class::Drill if !plan.takes => tune::PORT_VOLUME,
+            _ => plan.capacity,
+        }
+    }
+
+    fn point(&self, info: &EntityInfo, mirrored: bool, port: &PipePort) -> Point {
+        let (mut p, mut d) = (port.pos, port.dir);
+        if mirrored {
+            (p.x, d) = (-p.x, Dir((16 - d.0) & 15));
+        }
+        let (p, r) = (turned(p, info.dir), self.rect(info));
+        let at = Pos::new(r.x0 * FX + r.w * FX / 2 + p.x, r.y0 * FX + r.h * FX / 2 + p.y);
+        (at.tile(), d.rotated(info.dir.0))
+    }
+
+    /// The box on a tile with a connection point looking in `dir`, and its reach.
+    fn port_at(&self, s: SurfaceId, tile: (i32, i32), dir: Dir, buried: bool, skip: EntityId) -> Option<(EntityId, NodeId, u8)> {
+        let e = self.surfaces[s.idx()].at(tile.0, tile.1);
+        if e.is_none() || e == skip {
+            return None;
+        }
+        self.pipes.run(e)?;
+        let info = self.ents.info(e)?;
+        let mirrored = self.pipes.is_mirrored(e);
+        for (b, plan) in self.protos.plans[info.proto.idx()].iter().enumerate() {
+            for port in plan.ports.iter().filter(|p| (p.underground > 0) == buried) {
+                if self.point(info, mirrored, port) == (tile, dir) {
+                    if let Some(n) = self.pipes.node(e, b) {
+                        return Some((e, n, port.underground));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// The box a connection point joins: next to it, or for a buried one the
+    /// nearest that looks back, with the tile it is on.
+    fn facing(&self, s: SurfaceId, (at, dir): Point, reach: u8, skip: EntityId) -> Option<(EntityId, NodeId, (i32, i32))> {
+        let (dx, dy) = dir.step();
+        for k in 1..=reach.max(1) as i32 {
+            let tile = (at.0 + dx * k, at.1 + dy * k);
+            if let Some((e, n, r)) = self.port_at(s, tile, dir.opposite(), reach > 0, skip) {
+                return (reach == 0 || k <= r as i32).then_some((e, n, tile));
+            }
+        }
+        None
+    }
+
+    fn heat_facing(&self, s: SurfaceId, (at, dir): Point, skip: EntityId) -> Option<HeatId> {
+        let (dx, dy) = dir.step();
+        let tile = (at.0 + dx, at.1 + dy);
+        let e = self.surfaces[s.idx()].at(tile.0, tile.1);
+        if e.is_none() || e == skip {
+            return None;
+        }
+        let (n, info) = (self.pipes.heat_node(e)?, self.ents.info(e)?);
+        let h = self.protos.plumbing.heat.get(&info.proto)?;
+        h.ports.iter().any(|p| self.point(info, false, p) == (tile, dir.opposite())).then_some(n)
+    }
+
+    /// What an offshore pump standing here draws.
+    fn intake_fluid(&self, info: &EntityInfo) -> FluidId {
+        let plan = &self.protos.plans[info.proto.idx()];
+        if let Some(f) = plan.iter().map(|b| b.filter).find(|f| f.is_some()) {
+            return f;
+        }
+        let from = self.protos.plumbing.intakes.get(&info.proto).copied().unwrap_or(tune::OFFSHORE_INTAKE);
+        let d = turned(from, info.dir);
+        let (x, y) = Pos::new(info.pos.x + d.x, info.pos.y + d.y).tile();
+        let tile = self.surfaces[info.surface.idx()].tile(x, y);
+        self.protos.plumbing.tile_fluids.get(&tile).copied().unwrap_or_default()
+    }
+
+    /// The filter of box `b`, or `None` if it is not in use.
+    fn box_filter(&self, info: &EntityInfo, b: usize, recipe: RecipeId, drawn: FluidId) -> Option<FluidId> {
+        let plan = &self.protos.plans[info.proto.idx()];
+        match &self.protos.entities[info.proto.idx()].data {
+            EntityData::Crafter { .. } => self.protos.crafter_box(plan, recipe, b),
+            EntityData::Pump { .. } if !plan.iter().any(|b| b.takes) => Some(drawn),
+            _ => Some(plan[b].filter),
+        }
+    }
+
+    // --- building -----------------------------------------------------------
+
+    /// Whether an entity can stand here without joining different fluids. Its
+    /// own nodes, if it has any, must be lifted out first.
+    pub(crate) fn pipes_fit(&self, info: &EntityInfo, mirrored: bool, recipe: RecipeId, id: EntityId) -> Result<(), Reject> {
+        let plan = &self.protos.plans[info.proto.idx()];
+        let hot = self.protos.plumbing.heat.contains_key(&info.proto);
+        if (!plan.is_empty() || hot) && !info.dir.is_cardinal() {
+            return Err(Reject::NotSupported);
+        }
+        let offshore = Class::of(&self.protos.entities[info.proto.idx()].data) == Class::Pump && !plan.iter().any(|b| b.takes);
+        let drawn = if offshore { self.intake_fluid(info) } else { FluidId::NONE };
+        if offshore && drawn.is_none() {
+            return Err(Reject::Blocked);
+        }
+        for (b, p) in plan.iter().enumerate() {
+            let Some(filter) = self.box_filter(info, b, recipe, drawn) else { continue };
+            let near: Vec<NodeId> = p
+                .ports
+                .iter()
+                .filter_map(|c| self.facing(info.surface, self.point(info, mirrored, c), c.underground, id))
+                .map(|o| o.1)
+                .collect();
+            self.pipes.net.can_join(filter, &near).map_err(|_| Reject::FluidMix)?;
+        }
+        Ok(())
+    }
+
+    /// Make the nodes of an entity that stands in its place and join them to
+    /// what is around. Joints between different fluids are left open and counted
+    /// in `Pipes::left_open`; there are none if `pipes_fit` said yes.
+    pub(crate) fn plumb(&mut self, id: EntityId) {
+        let protos = self.protos.clone();
+        let (Some(info), Some((class, row))) = (self.ents.info(id).copied(), self.ents.locate(id)) else { return };
+        self.plumb_heat(id, &info, &protos);
+        let plan = &protos.plans[info.proto.idx()];
+        if plan.is_empty() {
+            return;
+        }
+        let n = plan.len();
+        let run = self.pipes.runs.alloc(2 * n as u32, NIL);
+        *entry(&mut self.pipes.at, id.idx(), NIL) = run;
+        let run = run as usize;
+        let recipe = if class == Class::Crafter { self.crafter_recipe(row) } else { RecipeId::NONE };
+        let drawn = if class == Class::Pump { self.pipes.pumps[row].filter } else { FluidId::NONE };
+        let r = self.rect(&info);
+        let limit = protos.plumbing.max_extent;
+        let mirrored = self.pipes.is_mirrored(id);
+        for (b, p) in plan.iter().enumerate() {
+            let Some(filter) = self.box_filter(&info, b, recipe, drawn) else { continue };
+            let node = self.pipes.net.add_node(NodeSpec {
+                capacity: self.box_capacity(id, b),
+                filter,
+                tiles: [r.x0, r.y0, r.x0 + r.w, r.y0 + r.h],
+                max_extent: if limit == 0 { u32::MAX } else { limit },
+            });
+            self.pipes.runs.data[run + b] = node.0;
+            for port in &p.ports {
+                let at = self.point(&info, mirrored, port);
+                let Some((other, there, tile)) = self.facing(info.surface, at, port.underground, id) else { continue };
+                if port.underground > 0 {
+                    // It may have come between two that were joined until now.
+                    let back = (tile, at.1.opposite());
+                    let reach = self.port_at(info.surface, tile, back.1, true, id).map_or(0, |p| p.2);
+                    if let Some((_, far, _)) = self.facing(info.surface, back, reach, id) {
+                        self.pipes.net.disconnect(there, far);
+                    }
+                }
+                debug_assert!(other != id);
+                use tp_fluid::ConnectError::*;
+                match self.pipes.net.connect(node, there) {
+                    Ok(()) | Err(AlreadyConnected | SameNode) => {}
+                    Err(_) => self.pipes.left_open += 1,
+                }
+            }
+            if matches!(class, Class::Crafter | Class::Boiler | Class::Generator | Class::Drill) {
+                self.pipes.runs.data[run + n + b] = self.pipes.net.add_tap(node, id.0).0;
+            }
+        }
+        self.hand_out(id, class, row, plan, recipe);
+    }
+
+    /// Give an entity's row its taps, or its pump or flow.
+    fn hand_out(&mut self, id: EntityId, class: Class, row: usize, plan: &[NodePlan], recipe: RecipeId) {
+        let Some(run) = self.pipes.run(id) else { return };
+        let taps: Vec<TapId> = self.pipes.runs.data[run + plan.len()..run + 2 * plan.len()].iter().map(|&t| TapId(t)).collect();
+        let first = |pick: fn(&NodePlan) -> bool| plan.iter().position(pick);
+        let (into, out) = (first(|b| b.takes), first(|b| b.gives));
+        let tap = |b: Option<usize>| b.map_or(TapId::NONE, |b| taps[b]);
+        match class {
+            Class::Crafter => {
+                let protos = self.protos.clone();
+                let boxes = |out: bool, n: usize| {
+                    let (protos, taps) = (&protos, &taps);
+                    (0..n).map(move |k| protos.recipe_box(plan, recipe, out, k).map_or(TapId::NONE, |b| taps[b]))
+                };
+                if let Some(r) = protos.recipes.get(recipe.idx()) {
+                    let all: Vec<TapId> = boxes(false, r.fluids_in.len()).chain(boxes(true, r.fluids_out.len())).collect();
+                    self.crafter_set_taps(row, &all);
+                }
+            }
+            Class::Drill => self.drills.cold[row].taps = [tap(into), tap(out)],
+            Class::Boiler => (self.pipes.boilers[row].water, self.pipes.boilers[row].steam) = (tap(into), tap(out)),
+            Class::Generator => self.pipes.generators[row].tap = tap(into),
+            Class::Pump => {
+                let node = |b: Option<usize>| b.and_then(|b| self.pipes.node(id, b));
+                let p = self.pipes.pumps[row];
+                match (node(into), node(out)) {
+                    (Some(a), Some(b)) => {
+                        self.pipes.pumps[row].link = self.pipes.net.add_pump(a, b, World::pump_spec(&p), id.0);
+                    }
+                    (None, Some(b)) if p.filter.is_some() => {
+                        let temp = self.protos.default_temp(p.filter);
+                        self.pipes.pumps[row].flow = self.pipes.net.add_source(b, p.filter, temp, p.rate, id.0);
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        // Whatever it was waiting on is gone.
+        self.ents.enqueue(id);
+    }
+
+    /// Take an entity's nodes out of the network, with their part of the
+    /// contents. It still stands in its place.
+    pub(crate) fn lift(&mut self, id: EntityId) -> Lifted {
+        let mut out = Lifted { temp: self.lift_heat(id), ..Default::default() };
+        let (Some(run), Some(info)) = (self.pipes.run(id), self.ents.info(id).copied()) else { return out };
+        let protos = self.protos.clone();
+        let plan = &protos.plans[info.proto.idx()];
+        let mirrored = self.pipes.is_mirrored(id);
+        if let Some((Class::Pump, i)) = self.ents.locate(id) {
+            let p = &mut self.pipes.pumps[i];
+            let (link, flow) = (std::mem::take(&mut p.link), std::mem::take(&mut p.flow));
+            if link.is_some() {
+                self.pipes.net.remove_pump(link);
+            }
+            if flow.is_some() {
+                self.pipes.net.remove_flow(flow);
+            }
+            self.pump_working(i, false);
+        }
+        for (b, p) in plan.iter().enumerate() {
+            let tap = TapId(self.pipes.runs.data[run + plan.len() + b]);
+            if tap.is_some() {
+                self.pipes.net.remove_tap(tap);
+            }
+            let Some(node) = self.pipes.node(id, b) else { continue };
+            let mut buried = vec![];
+            for port in p.ports.iter().filter(|p| p.underground > 0) {
+                let at = self.point(&info, mirrored, port);
+                if let Some((_, n, tile)) = self.facing(info.surface, at, port.underground, id) {
+                    buried.push((n, tile, at.1.opposite()));
+                }
+            }
+            out.boxes.push((b, self.pipes.net.remove_node(node)));
+            self.pipes.runs.data[run + b] = NIL;
+            // With it gone, the end it was joined to may reach the next one.
+            for (near, tile, dir) in buried {
+                let reach = self.port_at(info.surface, tile, dir, true, id).map_or(0, |p| p.2);
+                let Some((_, far, at)) = self.facing(info.surface, (tile, dir), reach, id) else { continue };
+                let back = self.facing(info.surface, (at, dir.opposite()), reach, id);
+                if back.is_some_and(|b| b.1 == near) {
+                    // Different fluids stay apart.
+                    let _ = self.pipes.net.connect(near, far);
+                }
+            }
+        }
+        self.pipes.runs.free(run as u32, 2 * plan.len() as u32);
+        self.pipes.at[id.idx()] = NIL;
+        out
+    }
+
+    /// Put back what `lift` took out, as far as it fits.
+    pub(crate) fn refill(&mut self, id: EntityId, held: &Lifted) {
+        for (b, p) in &held.boxes {
+            self.pour_into_box(id, *b, p.fluid, p.amount, p.temp);
+        }
+        if let (Some(t), Some(n)) = (held.temp, self.pipes.heat_node(id)) {
+            self.pipes.heat.set_temp(n, t);
+        }
+    }
+
+    pub(crate) fn pour_into_box(&mut self, id: EntityId, b: usize, fluid: FluidId, amount: u64, temp: i32) -> u64 {
+        let Some(node) = self.pipes.node(id, b).filter(|_| amount > 0) else { return 0 };
+        let tap = self.pipes.net.add_tap(node, id.0);
+        let n = Fluids::put(&mut self.pipes.net, tap, fluid, amount, temp);
+        self.pipes.net.remove_tap(tap);
+        n
+    }
+
+    /// Fill in the whole segment a box is part of.
+    pub(crate) fn fill_segment(&mut self, id: EntityId, b: usize, fluid: FluidId, amount: u64, temp: i32) -> bool {
+        let Some(node) = (b < self.fluid_boxes(id)).then(|| self.pipes.node(id, b)).flatten() else { return false };
+        let seg = self.pipes.net.segment(node);
+        self.pipes.net.set_contents(seg, fluid, amount, temp)
+    }
+
+    /// Add to one box: a crafter's stock, or whatever else it is joined to.
+    pub(crate) fn fill_box(&mut self, id: EntityId, b: usize, fluid: FluidId, amount: u64, temp: i32) -> bool {
+        let (Some((class, i)), Some(info)) = (self.ents.locate(id), self.ents.info(id).copied()) else { return false };
+        if b >= self.fluid_boxes(id) {
+            return false;
+        }
+        match class {
+            Class::Crafter => {
+                let protos = self.protos.clone();
+                let (plan, recipe) = (&protos.plans[info.proto.idx()], self.crafter_recipe(i));
+                let Some(r) = protos.recipes.get(recipe.idx()) else { return false };
+                let ins = (0..r.fluids_in.len()).map(|k| (r.fluids_in[k].fluid, protos.recipe_box(plan, recipe, false, k)));
+                let outs = (0..r.fluids_out.len()).map(|k| (r.fluids_out[k].fluid, protos.recipe_box(plan, recipe, true, k)));
+                let Some(k) = ins.chain(outs).position(|x| x == (fluid, Some(b))) else { return amount == 0 };
+                let at = self.crafter_fluids(i).0 + k;
+                self.fluids.data[at] = amount;
+            }
+            Class::Drill => {
+                let gives = !self.protos.plans[info.proto.idx()][b].takes;
+                self.drills.cold[i].tank[gives as usize] = amount;
+            }
+            // A pump's one box is two here.
+            Class::Pump if self.fluid_boxes(id) == 2 && b == 0 => {
+                let n = self.pour_into_box(id, 1, fluid, amount / 2, temp);
+                self.pour_into_box(id, 0, fluid, amount - n, temp);
+            }
+            _ => {
+                self.pour_into_box(id, b, fluid, amount, temp);
+            }
+        }
+        true
+    }
+
+    /// Lift an entity out to change it, if `new` fits in its place; otherwise
+    /// put it back. Callers change it, then call `replumb`.
+    pub(crate) fn lift_for(&mut self, id: EntityId, new: &EntityInfo, mirrored: bool, recipe: RecipeId) -> Result<Lifted, Reject> {
+        let held = self.lift(id);
+        if let Err(why) = self.pipes_fit(new, mirrored, recipe, id) {
+            self.replumb(id, &held);
+            return Err(why);
+        }
+        Ok(held)
+    }
+    pub(crate) fn replumb(&mut self, id: EntityId, held: &Lifted) {
+        self.plumb(id);
+        self.refill(id, held);
+    }
+
+    /// Whether anything about an entity has to do with fluid or heat.
+    pub(crate) fn has_ports(&self, proto: EntityProtoId) -> bool {
+        !self.protos.plans[proto.idx()].is_empty() || self.protos.plumbing.heat.contains_key(&proto)
+    }
+
+    /// Refuse a recipe whose fluids are not those in the pipes at its boxes.
+    pub(crate) fn recipe_fits(&mut self, id: EntityId, recipe: RecipeId) -> Result<(), Reject> {
+        let Some(info) = self.ents.info(id).copied().filter(|i| self.has_ports(i.proto)) else { return Ok(()) };
+        let held = self.lift_for(id, &info, self.pipes.is_mirrored(id), recipe)?;
+        self.replumb(id, &held);
+        Ok(())
+    }
+
+    /// Mirror a machine with fluid boxes. `None` if it is something else.
+    pub(crate) fn mirror(&mut self, id: EntityId) -> Option<Result<(), Reject>> {
+        let info = *self.ents.info(id)?;
+        let (class, row) = self.ents.locate(id)?;
+        if self.protos.plans[info.proto.idx()].is_empty() {
+            return None;
+        }
+        let recipe = if class == Class::Crafter { self.crafter_recipe(row) } else { RecipeId::NONE };
+        let to = !self.pipes.is_mirrored(id);
+        Some(self.lift_for(id, &info, to, recipe).map(|held| {
+            self.pipes.set_mirrored(id, to);
+            self.replumb(id, &held);
+            self.changed(id);
+        }))
+    }
+    pub(crate) fn set_mirrored(&mut self, id: EntityId, on: bool) {
+        self.pipes.set_mirrored(id, on);
+    }
+
+    // --- heat ---------------------------------------------------------------
+
+    fn plumb_heat(&mut self, id: EntityId, info: &EntityInfo, protos: &Prototypes) {
+        let Some(h) = protos.plumbing.heat.get(&info.proto) else { return };
+        let up = |t: f64| centi(t).max(0) as u32;
+        let node = self.pipes.heat.add_node(
+            HeatSpec {
+                per_degree: h.per_degree,
+                max_temp: up(h.max_temp),
+                conductance: h.max_transfer / tune::HEAT_FULL_GRADIENT,
+                max_transfer: h.max_transfer,
+                min_gradient: up(h.min_gradient),
+            },
+            tune::AMBIENT_TEMP,
+        );
+        *entry(&mut self.pipes.heat_at, id.idx(), NIL) = node.0;
+        *entry(&mut self.pipes.heat_owner, node.idx(), EntityId::NONE) = id;
+        for port in &h.ports {
+            let at = self.point(info, false, port);
+            if let Some(other) = self.heat_facing(info.surface, at, id) {
+                self.pipes.heat.connect(node, other);
+            }
+        }
+        match self.ents.locate(id) {
+            Some((Class::Boiler, i)) => self.pipes.boilers[i].heat = node,
+            Some((Class::Reactor, _)) => self.reactors_around(id, EntityId::NONE),
+            _ => {}
+        }
+        self.ents.enqueue(id);
+    }
+
+    fn lift_heat(&mut self, id: EntityId) -> Option<u32> {
+        let n = self.pipes.heat_node(id)?;
+        let temp = self.pipes.heat.temp(n);
+        self.pipes.heat.remove_node(n);
+        self.pipes.heat_at[id.idx()] = NIL;
+        self.pipes.heat_owner[n.idx()] = EntityId::NONE;
+        if let Some((Class::Reactor, _)) = self.ents.locate(id) {
+            self.reactors_around(id, id);
+        }
+        Some(temp)
+    }
+
+    // --- rows -----------------------------------------------------------------
+
+    /// Make the row of a class kept in [`Pipes`].
+    pub(crate) fn fluid_insert(&mut self, class: Class, info: EntityInfo) -> EntityId {
+        let protos = self.protos.clone();
+        let quality = &protos.qualities[info.quality.idx()];
+        let index = match class {
+            Class::Pump => self.pipes.pumps.len(),
+            Class::Boiler => self.pipes.boilers.len(),
+            Class::Generator => self.pipes.generators.len(),
+            Class::Reactor => self.pipes.reactors.len(),
+            _ => self.pipes.pipes.len(),
+        };
+        let id = self.ents.add(info, class, index as u32);
+        match (class, &protos.entities[info.proto.idx()].data) {
+            (Class::Pump, EntityData::Pump { rate, usage, source }) => {
+                let electric = source.kind == source::ELECTRIC;
+                let offshore = !protos.plans[info.proto.idx()].iter().any(|b| b.takes);
+                self.pipes.pumps.push(PumpRow {
+                    id,
+                    clock: ClockId::WORLD,
+                    draw_working: if electric { usage + source.drain } else { 0 },
+                    draw_idle: if electric { source.drain } else { 0 },
+                    rate: if tune::QUALITY_SCALES_PUMPS { by_quality(*rate, quality) } else { *rate },
+                    filter: if offshore { self.intake_fluid(&info) } else { FluidId::NONE },
+                    link: PumpId::NONE,
+                    flow: FlowId::NONE,
+                    working: false,
+                });
+            }
+            (Class::Boiler, d) => self.boiler_insert(id, &info, d),
+            (Class::Generator, d) => self.generator_insert(id, &info, d),
+            (Class::Reactor, d) => self.reactor_insert(id, &info, d),
+            _ => self.pipes.pipes.push(InertRow { id }),
+        }
+        // Not every one has boxes for `plumb` to queue it for.
+        self.ents.enqueue(id);
+        id
+    }
+
+    /// Free the row, handing fuel and ash to `player`. Its nodes are out already.
+    pub(crate) fn fluid_remove(&mut self, class: Class, i: usize, player: PlayerId) {
+        if let Some(f) = self.fire_of(class, i).copied() {
+            for inv in [f.fuel, f.burnt] {
+                self.give_all(inv, player);
+                self.inv.release(&mut self.ents, inv);
+            }
+        }
+        macro_rules! drop_row { ($rows:ident) => {{
+            self.pipes.$rows.swap_remove(i);
+            if let Some(m) = self.pipes.$rows.get(i) {
+                self.ents.moved(m.id, i as u32);
+            }
+        }} }
+        match class {
+            Class::Pump => drop_row!(pumps),
+            Class::Boiler => drop_row!(boilers),
+            Class::Generator => drop_row!(generators),
+            Class::Reactor => drop_row!(reactors),
+            _ => drop_row!(pipes),
+        }
+    }
+
+    pub(crate) fn fluid_wake(&mut self, class: Class, i: usize) {
+        match class {
+            Class::Boiler if !self.pipes.boilers[i].on => {
+                self.pipes.boilers[i].on = true;
+                self.pipes.boilers_on.push(self.pipes.boilers[i].id);
+            }
+            Class::Generator if !self.pipes.generators[i].on => {
+                self.pipes.generators[i].on = true;
+                self.pipes.generators_on.push(self.pipes.generators[i].id);
+            }
+            Class::Reactor => self.reactor_wake(i),
+            _ => {}
+        }
+    }
+
+    // --- pumps ------------------------------------------------------------------
+
+    fn pump_spec(p: &PumpRow) -> PumpSpec {
+        PumpSpec { rate: p.rate, filter: p.filter, scaled: tune::PUMP_SLOWS_WITH_SOURCE }
+    }
+    pub(crate) fn pump_draw(&self, i: usize) -> u64 {
+        let p = &self.pipes.pumps[i];
+        if p.working { p.draw_working } else { p.draw_idle }
+    }
+    fn pump_working(&mut self, i: usize, on: bool) {
+        if self.pipes.pumps[i].working != on {
+            self.pipes.pumps[i].working = on;
+            let draw = self.pump_draw(i);
+            self.grid.set_draw(self.pipes.pumps[i].id, draw);
+        }
+    }
+    /// Part of its full rate a pump moved, in 1/65536.
+    pub(crate) fn pump_level(&self, i: usize, moved: u64) -> u32 {
+        (moved as u128 * 65536 / self.pipes.pumps[i].rate.max(1) as u128).min(65536) as u32
+    }
+    /// The one fluid a pump may move, or `NONE` for any. False for others.
+    pub(crate) fn pump_set_filter(&mut self, id: EntityId, fluid: FluidId) -> bool {
+        let Some((Class::Pump, i)) = self.ents.locate(id) else { return false };
+        let known = fluid.is_none() || fluid.idx() < self.protos.fluids.len();
+        if self.pipes.pumps[i].link.is_none() || !known {
+            return false;
+        }
+        self.pipes.pumps[i].filter = fluid;
+        let p = self.pipes.pumps[i];
+        self.pipes.net.set_pump(p.link, World::pump_spec(&p));
+        true
+    }
+    /// What an offshore pump draws, whatever it stands on. For importing.
+    pub(crate) fn pump_set_source(&mut self, id: EntityId, fluid: FluidId) -> bool {
+        let Some((Class::Pump, i)) = self.ents.locate(id) else { return false };
+        if self.pipes.pumps[i].link.is_some() || fluid.idx() >= self.protos.fluids.len() {
+            return false;
+        }
+        if self.pipes.pumps[i].filter != fluid {
+            self.lift(id);
+            self.pipes.pumps[i].filter = fluid;
+            self.plumb(id);
+        }
+        true
+    }
+
+    // --- the stage --------------------------------------------------------------
+
+    /// Heat spreads, boilers fill, sources and pumps run, then generators use up
+    /// what they gave this tick and say what they can give in the next. All that
+    /// was woken since the last stage runs in the next tick.
+    pub(crate) fn stage_fluids(&mut self) {
+        self.pipes.heat.tick();
+        self.run_boilers();
+        let World { pipes, ents, clocks, .. } = self;
+        let Pipes { net, pumps, .. } = pipes;
+        net.tick(|token| match ents.locate(EntityId(token)) {
+            Some((Class::Pump, i)) => clocks.step(pumps[i].clock),
+            _ => 0,
+        });
+        for k in 0..self.pipes.net.pump_changes().len() {
+            let (token, on) = self.pipes.net.pump_changes()[k];
+            if let Some((Class::Pump, i)) = self.ents.locate(EntityId(token)) {
+                self.pump_working(i, on);
+            }
+        }
+        self.run_generators();
+        let World { pipes, ents, .. } = self;
+        pipes.net.drain_woken().for_each(|t| ents.enqueue(EntityId(t)));
+        let owner = &pipes.heat_owner;
+        pipes.heat.drain_warm().for_each(|n| ents.enqueue(owner[n as usize]));
+    }
+
+    /// Where a machine is and how big, for the rule on neighbouring reactors.
+    pub(crate) fn rect_of(&self, id: EntityId) -> Option<TileRect> {
+        self.ents.info(id).map(|i| self.rect(i))
+    }
+}

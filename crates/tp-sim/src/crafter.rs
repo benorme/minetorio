@@ -7,8 +7,10 @@ use crate::entity::{WaitKey, WaitKind};
 use crate::inventory::{sleep_on, Inventories, InvId, Slot};
 use crate::job::{job_len, ClockId, Job, CLOCK_ONE};
 use crate::proto::*;
+use crate::tune;
 use crate::world::{next_rng, World};
 use tp_base::*;
+use tp_fluid::TapId;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -278,7 +280,7 @@ impl World {
                     self.give(player, ItemStack { item: g.item, quality: h.recipe_quality, count: g.count });
                 }
             }
-            self.fluids.free(h.fluids, (r.fluids_in.len() + r.fluids_out.len()) as u32);
+            self.fluids.free(h.fluids, 2 * (r.fluids_in.len() + r.fluids_out.len()) as u32);
         }
         self.give_all(h.input, player);
         self.give_all(h.output, player);
@@ -295,8 +297,11 @@ impl World {
         if r.is_some() && self.protos.recipes.get(r.idx()).is_none_or(|p| p.categories & c.categories == 0) {
             return false;
         }
+        let id = self.crafters.hot[i].id;
+        self.lift(id);
         self.crafter_eject(i, player);
         self.crafter_assign(i, r, q);
+        self.plumb(id);
         let h = self.crafters.hot[i];
         self.inv.wake_both(&mut self.ents, h.input);
         self.inv.wake_both(&mut self.ents, h.output);
@@ -314,8 +319,11 @@ impl World {
             (h.recipe, h.recipe_quality) = (r, q);
             self.crafter_refresh(i);
         } else {
+            let id = self.crafters.hot[i].id;
+            self.lift(id);
             self.crafter_eject(i, PlayerId::NONE);
             self.crafter_assign(i, r, q);
+            self.plumb(id);
         }
         true
     }
@@ -330,7 +338,10 @@ impl World {
         let recipe = if r.is_some() { protos.recipes.get(r.idx()) } else { None };
         let (ings, prods): (&[Ingredient], &[Product]) = match recipe {
             Some(p) => {
-                h.fluids = self.fluids.alloc((p.fluids_in.len() + p.fluids_out.len()) as u32, 0);
+                // An amount for each fluid, then a tap for each.
+                let n = p.fluids_in.len() + p.fluids_out.len();
+                h.fluids = self.fluids.alloc(2 * n as u32, 0);
+                self.fluids.data[h.fluids as usize + n..][..n].fill(TapId::NONE.0 as u64);
                 (&p.ingredients, &p.products)
             }
             None => (&[], &[]),
@@ -418,6 +429,7 @@ impl World {
 
     /// Woken: see whether a craft can start now.
     pub(crate) fn crafter_wake(&mut self, i: usize) {
+        self.crafter_pour(i);
         let h = &self.crafters.hot[i];
         if h.state != Crafting as u8 && self.crafter_start(i, self.clocks.value(h.job.clock)) {
             self.crafter_schedule(i);
@@ -455,7 +467,7 @@ impl World {
     /// Deliver one finished craft plus any bonus cycles.
     #[inline]
     fn crafter_complete(&mut self, i: usize) {
-        let World { protos, crafters, inv, ents, stats, fluids, seed, draws, .. } = self;
+        let World { protos, crafters, inv, ents, stats, fluids, seed, draws, pipes, .. } = self;
         let h = &mut crafters.hot[i];
         let r = &protos.recipes[h.recipe.idx()];
         h.bar += h.bonus as u32;
@@ -508,8 +520,11 @@ impl World {
         }
         for (k, p) in r.fluids_out.iter().enumerate() {
             let n = p.amount + extra as u64 * p.amount.saturating_sub(p.no_bonus);
-            fluids.data[h.fluids as usize + r.fluids_in.len() + k] += n;
+            let at = h.fluids as usize + r.fluids_in.len() + k;
+            let tap = TapId(fluids.data[at + r.fluids_in.len() + r.fluids_out.len()] as u32);
+            fluids.data[at] += n;
             row.fluid_made[p.fluid.idx()] += n;
+            pipes.pour_out(tap, p.fluid, protos.product_temp(p), &mut fluids.data[at]);
         }
         inv.wake_add(ents, output);
     }
@@ -520,7 +535,7 @@ impl World {
         if self.crafters.hot[i].flags & AUTO != 0 {
             self.crafter_pick_recipe(i);
         }
-        let World { protos, crafters, inv, ents, stats, fluids, grid, .. } = self;
+        let World { protos, crafters, inv, ents, stats, fluids, grid, pipes, .. } = self;
         let h = &mut crafters.hot[i];
         let auto = h.flags & AUTO != 0;
         let block = 'check: {
@@ -538,13 +553,20 @@ impl World {
             if !r.ingredients.iter().enumerate().all(has) {
                 break 'check Some((WaitIngredients, Some(WaitKey::new(WaitKind::InvAdd, h.input.0))));
             }
-            // Fluid buffers belong to the machine alone, so `fluid_put` and
-            // `fluid_take` wake it directly and no waiter is needed.
+            // The stock of fluids is the machine's own. Below one craft's worth
+            // it is filled from the tap, which waits if it cannot be; what does
+            // not fit into the output is already waiting for room.
             let (fin, fout) = (h.fluids as usize, h.fluids as usize + r.fluids_in.len());
-            if r.fluids_out.iter().enumerate().any(|(k, f)| fluids.data[fout + k] >= 2 * f.amount) {
+            if r.fluids_out.iter().enumerate().any(|(k, f)| fluids.data[fout + k] >= tune::FLUID_OUTPUT_CRAFTS * f.amount) {
                 break 'check Some((OutputFull, None));
             }
-            if r.fluids_in.iter().enumerate().any(|(k, f)| fluids.data[fin + k] < f.amount) {
+            let taps = fout + r.fluids_out.len();
+            let mut short = |(k, f): (usize, &FluidIn)| {
+                let tap = TapId(fluids.data[taps + k] as u32);
+                let want = f.amount * tune::FLUID_INPUT_CRAFTS.max(h.overload as u64);
+                !pipes.draw_in(tap, f, &mut fluids.data[fin + k], f.amount, want)
+            };
+            if r.fluids_in.iter().enumerate().any(&mut short) {
                 break 'check Some((WaitIngredients, None));
             }
             if h.flags & BURNER != 0 {
@@ -615,8 +637,32 @@ impl World {
         self.crafter_refresh(i);
     }
 
-    /// Fluid stage seam: add to input `port` (recipe order). Returns how much
-    /// fitted below the stock automation keeps.
+    // --- fluids ---
+
+    pub(crate) fn crafter_recipe(&self, i: usize) -> RecipeId {
+        self.crafters.hot[i].recipe
+    }
+    /// The taps of a machine's fluids, in the order of their amounts.
+    pub(crate) fn crafter_set_taps(&mut self, i: usize, taps: &[TapId]) {
+        let (from, n) = self.crafter_fluids(i);
+        debug_assert_eq!(taps.len(), n);
+        let row = &mut self.fluids.data[from + n..from + 2 * n];
+        row.iter_mut().zip(taps).for_each(|(d, t)| *d = t.0 as u64);
+    }
+    /// Move products left in the machine on into the pipes.
+    fn crafter_pour(&mut self, i: usize) {
+        let h = &self.crafters.hot[i];
+        let Some(r) = self.protos.recipes.get(h.recipe.idx()).filter(|r| !r.fluids_out.is_empty()) else { return };
+        let n = r.fluids_in.len() + r.fluids_out.len();
+        for (k, p) in r.fluids_out.iter().enumerate() {
+            let at = h.fluids as usize + r.fluids_in.len() + k;
+            let tap = TapId(self.fluids.data[at + n] as u32);
+            self.pipes.pour_out(tap, p.fluid, self.protos.product_temp(p), &mut self.fluids.data[at]);
+        }
+    }
+
+    /// Add to input `port` (recipe order) by hand. Returns how much fitted below
+    /// the stock automation keeps.
     pub(crate) fn fluid_put(&mut self, id: EntityId, port: usize, amount: u64) -> u64 {
         let Some(i) = self.crafter_row(id) else { return 0 };
         let h = &self.crafters.hot[i];
@@ -630,7 +676,7 @@ impl World {
         n
     }
 
-    /// Fluid stage seam: take from output `port` (recipe order).
+    /// Take from output `port` (recipe order) by hand.
     pub(crate) fn fluid_take(&mut self, id: EntityId, port: usize, amount: u64) -> u64 {
         let Some(i) = self.crafter_row(id) else { return 0 };
         let h = &self.crafters.hot[i];

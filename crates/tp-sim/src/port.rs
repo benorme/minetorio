@@ -52,6 +52,7 @@ impl World {
                 Some((inv, n, self.inv.stack_size(item)))
             }
             Class::Drill if self.drill_burns(i, item) => Some(self.fuel_target(self.drills.cold[i].fuel, item, q)),
+            c if self.fire_burns(c, i, item) => Some(self.fuel_target(self.fire_of(c, i)?.fuel, item, q)),
             _ => None,
         }
     }
@@ -78,7 +79,7 @@ impl World {
             Class::Crafter => self.crafter_wants_any(i) || low_fuel(self.crafters.side_inventories(i).0),
             Class::Lab => self.inv.slots(self.labs.hot[i].input).iter().any(|s| s.count < LAB_TARGET),
             Class::Drill => low_fuel(self.drills.cold[i].fuel),
-            _ => false,
+            c => self.fire_of(c, i).is_some_and(|f| low_fuel(f.fuel)),
         }
     }
 
@@ -90,7 +91,7 @@ impl World {
             (Class::Crafter, i) => self.crafters.hot[i].input,
             (Class::Lab, i) => self.labs.hot[i].input,
             (Class::Drill, i) => self.drills.cold[i].fuel,
-            _ => return None,
+            (c, i) => self.fire_of(c, i)?.fuel,
         };
         inv.is_some().then_some(inv)
     }
@@ -108,7 +109,7 @@ impl World {
             (Class::Chest, i) => Some(self.chests[i].inv),
             (Class::Crafter, i) => Some(self.crafters.hot[i].output),
             (Class::Lab, i) if for_lab => Some(self.labs.hot[i].input),
-            _ => None,
+            (c, i) => self.fire_of(c, i).map(|f| f.burnt).filter(|b| b.is_some()),
         }
     }
 

@@ -187,6 +187,7 @@ impl World {
         use EntityData::*;
         match data {
             Crafter { c } => c.source.kind == source::ELECTRIC,
+            Pump { source, .. } => source.kind == source::ELECTRIC,
             Inserter { source, .. } | Drill { source, .. } | Lab { source, .. } => source.kind == source::ELECTRIC,
             _ => false,
         }
@@ -237,6 +238,8 @@ impl World {
             self.sync_member(m);
             let draw = self.draw_of(id);
             self.grid.set_draw(id, draw);
+        } else if Class::of(&p.data) == Class::Generator {
+            // It offers nothing until the fluid stage finds steam or fuel in it.
         } else if let EntityData::Generator { .. } = p.data {
             self.set_generator_output(id, generator_rating(&protos, p));
         }
@@ -250,13 +253,14 @@ impl World {
             Some((Class::Inserter, i)) => self.inserter_draw(i),
             Some((Class::Drill, i)) => self.drill_draw(i),
             Some((Class::Lab, i)) => self.lab_draw(i),
+            Some((Class::Pump, i)) => self.pump_draw(i),
             _ => 0,
         }
     }
 
-    /// SEAM for the fluid stage: what a generator could give this tick, in
-    /// micro-joules. Until fluids are wired every generator, burning ones
-    /// included, is taken to run at its full rating.
+    /// What a generator could give in the next tick, in micro-joules. The fluid
+    /// stage says so for those that use fluid or fuel; one that needs neither
+    /// keeps its rating.
     pub(crate) fn set_generator_output(&mut self, id: EntityId, uj: u64) {
         let m = self.grid.member_of(id);
         if m.is_some() {
@@ -311,6 +315,7 @@ impl World {
     /// (after every split). `sync_member` covers both, from the clock table.
     fn drop_reported_jumps(&mut self) {
         self.grid.net.drain_rehomed().for_each(drop);
+        self.pipes.rewired = true; // fluids: idle generators look again
     }
 
     pub(crate) fn connect_pole(&mut self, id: EntityId, auto_wire: bool) {

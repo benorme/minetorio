@@ -8,3 +8,4 @@ publish.workspace = true
 tp-base.workspace = true
 tp-belt.workspace = true
 tp-power.workspace = true
+tp-fluid.workspace = true

@@ -21,10 +21,20 @@ pub enum Class {
     Pole = 8,
     /// Solar panels, generators and accumulators.
     Source = 9,
+    // --- fluids ---
+    /// Pipes, tanks and heat pipes: everything that is only connections.
+    Pipe = 10,
+    /// Pumps and offshore pumps.
+    Pump = 11,
+    /// Boilers and heat exchangers.
+    Boiler = 12,
+    /// Generators that use up fluid or fuel.
+    Generator = 13,
+    Reactor = 14,
 }
 
 impl Class {
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 15;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -36,6 +46,11 @@ impl Class {
         Class::Lab,
         Class::Pole,
         Class::Source,
+        Class::Pipe,
+        Class::Pump,
+        Class::Boiler,
+        Class::Generator,
+        Class::Reactor,
     ];
 
     pub fn of(data: &EntityData) -> Class {
@@ -48,6 +63,15 @@ impl Class {
             EntityData::Drill { .. } => Class::Drill,
             EntityData::Lab { .. } => Class::Lab,
             EntityData::Pole { .. } => Class::Pole,
+            // --- fluids --- (pipes: see `Prototypes::class_of`)
+            EntityData::Pump { .. } => Class::Pump,
+            EntityData::Boiler { .. } => Class::Boiler,
+            EntityData::Reactor { .. } => Class::Reactor,
+            EntityData::Generator { fluid_per_tick, source, .. }
+                if *fluid_per_tick > 0 || source.kind == crate::proto::source::BURNER =>
+            {
+                Class::Generator
+            }
             EntityData::Solar { .. } | EntityData::Accumulator { .. } | EntityData::Generator { .. } => Class::Source,
             _ => Class::Inert,
         }

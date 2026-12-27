@@ -48,7 +48,7 @@ pub struct World {
     pub(crate) surfaces: Vec<Surface>,
     pub(crate) stats: Stats,
     pub(crate) grid: Grid,
-    /// Fluid amounts held by machines, 1/65536 unit.
+    /// Fluid amounts held by machines, 1/65536 unit, then a tap for each.
     pub(crate) fluids: RangePool<u64>,
     pub(crate) inert: Vec<InertRow>,
     pub(crate) chests: Vec<ChestRow>,
@@ -63,6 +63,8 @@ pub struct World {
     pub(crate) poles: Vec<PoleRow>,
     pub(crate) sources: Vec<SourceRow>,
     pub(crate) forces: Vec<Force>,
+    // --- fluids ---
+    pub(crate) pipes: crate::plumbing::Pipes,
     /// Saved but not hashed: peers may hold different future input.
     actions: BTreeMap<(Tick, (PlayerId, u32)), ActionKind>,
     /// Saved but not hashed: drained at the host's pace.
@@ -84,7 +86,7 @@ pub struct World {
 macro_rules! world_state {
     ($m:ident) => {
         $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, chests, crafters,
-            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces)
+            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces, pipes)
     };
 }
 
@@ -124,6 +126,7 @@ impl World {
             poles: Vec::new(),
             sources: Vec::new(),
             forces: Vec::new(),
+            pipes: Default::default(),
             actions: BTreeMap::new(),
             events: Vec::new(),
             edits: Vec::new(),
@@ -285,6 +288,7 @@ impl World {
                 self.lab_restart_timer(i);
             }
             Some((Class::Inserter, i)) => self.inserter_shift(i, clock, delta),
+            Some((Class::Pump, i)) => self.pipes.pumps[i].clock = clock,
             _ => {}
         }
     }
@@ -295,6 +299,7 @@ impl World {
             (Class::Drill, i) => self.drills.hot[i].job.clock,
             (Class::Lab, i) => self.labs.hot[i].job.clock,
             (Class::Inserter, i) => self.inserters.hot[i].job.clock,
+            (Class::Pump, i) => self.pump_clock(i),
             _ => return None,
         })
     }
@@ -321,7 +326,6 @@ impl World {
     }
 
     /// Seams for later phases. Anything they wake runs next tick.
-    fn stage_fluids(&mut self) {}
     fn stage_circuits(&mut self) {}
     fn stage_trains(&mut self) {}
     fn stage_robots(&mut self) {}
@@ -335,6 +339,8 @@ impl World {
             Class::Drill => self.drill_timer(i),
             Class::Lab => self.lab_timer(i),
             Class::Loader => self.ents.enqueue(self.loaders[i].id),
+            Class::Reactor => self.reactor_timer(i),
+            Class::Pipe | Class::Pump | Class::Boiler | Class::Generator => {}
             Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
         }
     }
@@ -346,6 +352,7 @@ impl World {
             Class::Drill => self.drill_wake(i),
             Class::Lab => self.lab_wake(i),
             Class::Loader => self.loader_wake(i),
+            Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor => self.fluid_wake(class, i),
             Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
         }
     }
@@ -391,6 +398,7 @@ impl World {
                 self.lab_insert(id, &info, data);
                 id
             }
+            (Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor, _) => self.fluid_insert(class, info),
             // Its row is made by `connect_pole`, once the tiles are covered.
             (Class::Pole, _) => self.ents.add(info, class, self.poles.len() as u32),
             (Class::Source, _) => {
@@ -423,6 +431,7 @@ impl World {
             Class::Inserter => self.inserter_remove(i, player),
             Class::Drill => self.drill_remove(i, player),
             Class::Lab => self.lab_remove(i, player),
+            Class::Pipe | Class::Pump | Class::Boiler | Class::Generator | Class::Reactor => self.fluid_remove(class, i, player),
             Class::Chest => {
                 let inv = self.chests[i].inv;
                 self.give_all(inv, player);
@@ -461,6 +470,8 @@ impl World {
             }
             (Class::Lab, i) if r == role::INPUT => self.labs.hot[i].input,
             (Class::Lab, i) if r == role::MODULES => self.labs.cold[i].modules,
+            (c, i) if r == role::FUEL => self.fire_of(c, i)?.fuel,
+            (c, i) if r == role::BURNT => self.fire_of(c, i)?.burnt,
             _ => return None,
         };
         inv.is_some().then_some(inv)
@@ -525,6 +536,7 @@ impl World {
             ActionKind::SetRecipe { entity, recipe, quality } => {
                 self.ents.locate(entity).ok_or(Reject::NoSuchEntity)?;
                 let i = self.crafter_row(entity).ok_or(Reject::NotSupported)?;
+                self.recipe_fits(entity, recipe)?;
                 if !self.crafter_set_recipe(i, recipe, quality, player) {
                     return Err(Reject::BadRecipe);
                 }
@@ -560,7 +572,17 @@ impl World {
                 self.inv.set_bar(&mut self.ents, inv, bar);
                 self.changed(entity);
             }
-            ActionKind::Flip { entity } => self.flip(entity)?,
+            ActionKind::Flip { entity } => match self.mirror(entity) {
+                Some(done) => done?,
+                None => self.flip(entity)?,
+            },
+            ActionKind::SetPumpFilter { entity, fluid } => {
+                self.ents.locate(entity).ok_or(Reject::NoSuchEntity)?;
+                if !self.pump_set_filter(entity, fluid) {
+                    return Err(Reject::NotSupported);
+                }
+                self.changed(entity);
+            }
             ActionKind::SetSplitter { entity, in_side, out_side, filter } => {
                 let side = |s: u8| (s < 2).then_some(s);
                 let filter = filter.is_some().then_some((filter.0 as u32, tp_belt::Payload::ITEM_MASK));
@@ -674,7 +696,9 @@ impl World {
             return Err(Reject::NotSupported);
         }
         self.placeable(&info, EntityId::NONE)?;
-        let id = self.place(info, Class::of(&p.data), p.solid, true);
+        let fixed = if let EntityData::Crafter { c } = &p.data { c.fixed_recipe } else { RecipeId::NONE };
+        self.pipes_fit(&info, false, fixed, EntityId::NONE)?;
+        let id = self.place(info, self.protos.class_of(info.proto), p.solid, true);
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
         Ok(())
@@ -696,8 +720,11 @@ impl World {
             Class::Pole => self.connect_pole(id, auto_wire),
             Class::Belt | Class::Loader => self.connect_belt(id, &info),
             Class::Inert | Class::Chest => {}
+            Class::Pipe | Class::Boiler | Class::Reactor => {}
+            Class::Pump | Class::Generator => self.connect_member(id),
             Class::Crafter | Class::Inserter | Class::Drill | Class::Lab | Class::Source => self.connect_member(id),
         }
+        self.plumb(id);
         self.watch(id);
         self.edits.push((info.surface, rect));
         if matches!(class, Class::Inserter | Class::Drill | Class::Loader) {
@@ -712,6 +739,8 @@ impl World {
         let rect = self.rect(&info);
         self.unwatch(id);
         cancel_waits(&mut self.ents, &mut self.inv, id);
+        self.lift(id);
+        self.set_mirrored(id, false);
         self.disconnect_member(id);
         match class {
             Class::Pole => self.disconnect_pole(id),
@@ -753,6 +782,12 @@ impl World {
         }
         let new = EntityInfo { dir, ..old };
         let (from, to) = (self.rect(&old), self.rect(&new));
+        let mut held = None;
+        if self.has_ports(old.proto) {
+            self.placeable(&new, id)?;
+            let recipe = if class == Class::Crafter { self.crafter_recipe(row) } else { RecipeId::NONE };
+            held = Some(self.lift_for(id, &new, self.is_mirrored(id), recipe)?);
+        }
         if from != to {
             self.placeable(&new, id)?;
             let solid = self.protos.entities[old.proto.idx()].solid;
@@ -772,6 +807,9 @@ impl World {
         }
         if class == Class::Inserter {
             self.inserter_turn(row, old.dir, dir);
+        }
+        if let Some(held) = held {
+            self.replumb(id, &held);
         }
         self.watch(id);
         self.touched(old.surface, from);
@@ -793,6 +831,7 @@ impl World {
             (Class::Crafter, role::FUEL) if self.crafter_burns(i, st.item) => stack,
             (Class::Crafter, role::MODULES) if self.crafter_takes_module(i, st.item) => 1,
             (Class::Drill, role::FUEL) if self.drill_burns(i, st.item) => stack,
+            (c, role::FUEL) if self.fire_burns(c, i, st.item) => stack,
             (Class::Drill | Class::Lab, role::MODULES) if self.protos.items[st.item.idx()].is_module => 1,
             // The slots' own filters sort the packs.
             (Class::Lab, role::INPUT) => stack,
@@ -881,8 +920,12 @@ impl World {
         self.clocks.step(c)
     }
     /// Fluid held by a machine in 1/65536 unit: inputs, then outputs, in recipe
-    /// order. `None` if it is not a machine or its recipe has no fluids.
+    /// order. For a drill, what it needs, then what it extracted. `None` if it is
+    /// not such a machine or its recipe has no fluids. See also `fluid_view`.
     pub fn fluid_amounts(&self, id: EntityId) -> Option<&[u64]> {
+        if let Some((Class::Drill, i)) = self.ents.locate(id) {
+            return self.drill_tank(i);
+        }
         let (from, n) = self.crafter_fluids(self.crafter_row(id)?);
         (n > 0).then(|| &self.fluids.data[from..from + n])
     }

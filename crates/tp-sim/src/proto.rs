@@ -300,6 +300,13 @@ state_struct! {
         pub products: Vec<Product>,
         /// Mining it uses up a fluid.
         pub needs_fluid: bool,
+        // --- fluids ---
+        pub fluid: FluidId,
+        /// As its prototype states it; see `tune::MINING_FLUID_SHARE`.
+        pub fluid_amount: u64,
+        /// Fluid products. Of infinite ones, `amount` is the yield at `normal`.
+        pub fluids_out: Vec<FluidOut>,
+        pub normal: u32,
         pub infinite: bool,
         /// For infinite ones: the least amount left, and the loss per cycle.
         pub minimum: u32,
@@ -499,6 +506,10 @@ pub struct Prototypes {
     by_input: Vec<(ItemId, RecipeId)>,
     /// Derived.
     max_supply: i32,
+    // --- fluids ---
+    pub plumbing: crate::plumbing::Plumbing,
+    /// Nodes each entity makes. Derived.
+    pub(crate) plans: Vec<Vec<crate::plumbing::NodePlan>>,
 }
 
 impl Snap for Prototypes {
@@ -512,6 +523,7 @@ impl Snap for Prototypes {
         self.resources.put(w);
         self.techs.put(w);
         self.tuning.put(w);
+        self.plumbing.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut p = Prototypes {
@@ -526,6 +538,8 @@ impl Snap for Prototypes {
             tuning: Snap::get(r)?,
             by_input: Vec::new(),
             max_supply: 0,
+            plumbing: Snap::get(r)?,
+            plans: Vec::new(),
         };
         p.index();
         Ok(p)
@@ -540,6 +554,7 @@ impl Snap for Prototypes {
         self.resources.feed(h);
         self.techs.feed(h);
         self.tuning.feed(h);
+        self.plumbing.feed(h);
     }
 }
 
@@ -547,6 +562,7 @@ impl Prototypes {
     /// Build the derived lookup tables. Call once after filling the rows.
     pub fn index(&mut self) {
         self.by_input.clear();
+        self.plans = self.entities.iter().map(|(_, e)| crate::plumbing::plan_nodes(e)).collect();
         for i in 0..self.recipes.len() {
             let r = &self.recipes[i];
             if r.ingredients.len() == 1 && r.fluids_in.is_empty() && r.fluids_out.is_empty() {
