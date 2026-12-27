@@ -1,0 +1,8 @@
+[{"title": "Logistics", "models": ["transport-belt", "express-transport-belt", "splitter", {"key": "underground-belt", "shapes": [0, 1], "label": "underground belt, entry and exit"}, "inserter", "long-handed-inserter", "fast-inserter", "bulk-inserter", "steel-chest", "roboport"]},
+ {"title": "Production", "models": ["assembling-machine-1", "assembling-machine-2", "assembling-machine-3", "stone-furnace", "electric-furnace"]},
+ {"title": "Extraction", "models": ["electric-mining-drill", "pumpjack"]},
+ {"title": "Power", "models": ["small-electric-pole", "medium-electric-pole", "big-electric-pole", "substation", "boiler", "steam-engine", "solar-panel", "accumulator"]},
+ {"title": "Fluids", "models": ["pipe", "storage-tank", "chemical-plant", "oil-refinery"]},
+ {"title": "Rail", "models": ["locomotive", "cargo-wagon", "straight-rail", "train-stop", "rail-signal"]},
+ {"title": "Defence", "models": ["stone-wall", "gun-turret", "laser-turret", "radar"]},
+ {"title": "Science", "models": ["lab", "beacon"]}]

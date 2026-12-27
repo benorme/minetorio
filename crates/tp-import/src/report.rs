@@ -119,6 +119,12 @@ pub struct Checker<'b> {
     electric_used: BTreeSet<u64>,
     electric: BTreeSet<u64>,
     trains: BTreeMap<u64, Vec<u64>>,
+    // --- since format 3 ---
+    /// Creatures by the group they say they are in, and the groups there are.
+    in_group: BTreeMap<u64, Vec<u64>>,
+    groups: BTreeMap<u64, Vec<u64>>,
+    /// Surface index to unit groups and pollution read.
+    enemies: BTreeMap<u32, (u64, f64)>,
 }
 
 /// Lines a belt piece has.
@@ -149,6 +155,9 @@ impl<'b> Checker<'b> {
             electric_used: BTreeSet::new(),
             electric: BTreeSet::new(),
             trains: BTreeMap::new(),
+            in_group: BTreeMap::new(),
+            groups: BTreeMap::new(),
+            enemies: BTreeMap::new(),
         }
     }
 
@@ -173,6 +182,14 @@ impl<'b> Checker<'b> {
             self.report.anomalies.add("rail segment does not exist", || format!("segment {id}"));
         }
         self.rail_segments.clear();
+        // A group also lists the members of groups inside it.
+        for (id, units) in std::mem::take(&mut self.in_group) {
+            let listed = self.groups.get(&id);
+            if !units.iter().all(|u| listed.is_some_and(|l| l.binary_search(u).is_ok())) {
+                self.report.anomalies.add("creatures and their group disagree", || format!("group {id}"));
+            }
+        }
+        self.groups.clear();
         self.pools.clear();
         self.pools_used.clear();
         self.chunks.clear();
@@ -229,6 +246,11 @@ impl<'b> Checker<'b> {
                 }
             }
             self.electric_used.extend(&b.electric_networks);
+        }
+        if let (Some(id), Class::Creature(Creature { creature: Some(c), .. })) = (e.id, &e.class) {
+            if let Some(g) = c.group {
+                self.in_group.entry(g).or_default().push(id);
+            }
         }
         if let Class::Rail(Rail { rail_segment: Some(s), .. }) = &e.class {
             *self.rail_segments.entry(*s).or_default() += 1;
@@ -361,6 +383,7 @@ impl Visitor for Checker<'_> {
                     self.report.anomalies.add("chunk listed twice", || format!("{}, {}", t.cx, t.cy));
                 }
                 self.count("tile chunk");
+                self.enemies.entry(self.surface as u32).or_default().1 += t.pollution;
             }
             Record::Ore(o) => {
                 self.count("ore chunk");
@@ -393,9 +416,24 @@ impl Visitor for Checker<'_> {
                 self.refer("rail crossing", Ref::Unit(r.a));
                 self.refer("rail crossing", Ref::Unit(r.b));
             }
-            Record::Force(_) => {
+            Record::UnitGroup(g) => {
+                self.count("unit group");
+                self.enemies.entry(self.surface as u32).or_default().0 += 1;
+                g.members.iter().for_each(|r| self.refer("unit group", *r));
+                let mut members: Vec<u64> = g.members.iter().filter_map(|r| r.unit()).collect();
+                members.sort_unstable();
+                self.groups.insert(g.id, members);
+            }
+            Record::Force(f) => {
                 self.surface = 0;
                 self.count("force");
+                for (index, s) in f.surfaces.iter() {
+                    let sum = s.evolution_by_time + s.evolution_by_pollution + s.evolution_by_killing_spawners;
+                    // All 0 in format 2, which does not have them.
+                    if sum > 0.0 && (sum / (1.0 + sum) - s.evolution).abs() > 1e-5 {
+                        self.report.anomalies.add("evolution does not follow from its parts", || format!("surface {index}"));
+                    }
+                }
             }
             Record::Train(t) => {
                 self.count("train");
@@ -424,6 +462,39 @@ impl Visitor for Checker<'_> {
                 p.hub.iter().for_each(|r| self.refer("platform hub", *r));
             }
             Record::Player(_) => self.count("player"),
+            Record::Pod(p) => {
+                self.count("cargo pod");
+                self.refer("cargo pod", Ref::Unit(p.id));
+                p.origin.iter().for_each(|r| self.refer("cargo pod origin", *r));
+            }
+            Record::Requests(r) => {
+                self.count("requests by location");
+                self.refer("requests by location", Ref::Unit(r.id));
+            }
+            Record::Combat(c) => {
+                self.count("combat data");
+                let names = self.names;
+                for (proto, e) in c.entities.iter().filter(|e| e.0.is_some()) {
+                    if names.type_of(*proto) != e.kind {
+                        self.report.anomalies.add("combat type differs from the prototype's", || names.entities.name(proto.0).into());
+                    }
+                    // A share here; 100 would be the other file's percent.
+                    if e.resistances.iter().any(|r| r.1.percent > 1.0) {
+                        self.report.anomalies.add("resistance above 1", || names.entities.name(proto.0).into());
+                    }
+                }
+            }
+            Record::Space(m) => {
+                self.count("space data");
+                for (route, c) in m.connections.iter() {
+                    let ends = [c.from, c.to];
+                    if c.length <= 0.0 || !ends.iter().all(|e| m.locations.iter().any(|l| l.0 == *e)) {
+                        let name = || self.names.routes.name(route.0 as u16).to_string();
+                        self.report.anomalies.add("space connection without two ends or length", name);
+                    }
+                }
+            }
+            Record::Rules(_) => self.count("map rules"),
         }
         Ok(())
     }
@@ -433,5 +504,17 @@ impl Visitor for Checker<'_> {
 pub fn check(bundle: &Bundle, on_bad: OnBadLine) -> Result<Report, ImportError> {
     let mut c = Checker::new(&bundle.names);
     let log = bundle.read(on_bad, &mut c)?;
+    // The game's own totals, since format 3.
+    for s in bundle.manifest["surfaces"].as_array().into_iter().flatten() {
+        let (groups, pollution) = c.enemies.get(&(s["index"].as_u64().unwrap_or(0) as u32)).copied().unwrap_or_default();
+        let name = || s["name"].to_string();
+        if s["unit_groups"].as_u64().is_some_and(|n| n != groups) {
+            c.report.anomalies.add("unit groups differ from the manifest's count", name);
+        }
+        // Summed there in another order.
+        if s["pollution"].as_f64().is_some_and(|p| (p - pollution).abs() > 1e-6 * p.max(1.0)) {
+            c.report.anomalies.add("pollution differs from the manifest's total", name);
+        }
+    }
     Ok(c.finish(log))
 }

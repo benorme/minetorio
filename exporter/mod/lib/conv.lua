@@ -125,6 +125,7 @@ local by_class = {
   LuaSpacePlatform = function(o) return o.index end,
   LuaLogisticNetwork = function(o) return o.network_id end,
   LuaElectricSubNetwork = function(o) return o.id end,
+  LuaCommandable = function(o) return o.unique_id end,
   LuaCargoHatch = function(o)
     return { owner = ref(o.owner), busy = o.busy, reserved = o.reserved }
   end,

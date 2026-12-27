@@ -1,0 +1,52 @@
+"""Salvage Frontier palette. Ramps run dark to light; see bible.md section 3."""
+from kit import Palette
+
+PALETTE = Palette({
+    "structure": {
+        "iron": ["#1c1a19", "#2b2826", "#3d3935", "#524d47"],
+        "zinc": ["#5b6468", "#7c878b", "#9ea9ac", "#c2cacb"],
+        "hull": ["#615e57", "#7e7a71", "#9b968b", "#b6b1a4"],
+        "livery": ["#2a2c30"],
+        "graphite": ["#15171a", "#212428", "#2e3237", "#454a51"],
+        "rubber": ["#121212", "#1d1d1e", "#2a2a2c"],
+        "glass": ["#0d1418", "#16252c", "#24404a"],
+        "timber": ["#33241a", "#4c3624", "#664a30", "#82603f"],
+        "concrete": ["#62605b", "#7a7873", "#86847e", "#a3a19a"],
+        "stone": ["#34312d", "#46423d", "#5f5a53", "#7a746b"],
+        "clay": ["#6e5440"],
+        "porcelain": ["#b9b7ae", "#e2e0d6", "#f4f2ea"],
+        "glaze": ["#5a3a28"],
+        "rust": ["#4f2a1b", "#7c4325", "#a65f2e"],
+        "soot": ["#121110"],
+        "canvas": ["#6b5f45", "#857755", "#a08f68"],
+    },
+    "family": {
+        "blue": ["#23455c", "#32617f", "#4a82a3"],
+        "blue_f": ["#577888", "#6f93a6"],
+        "red": ["#5e2419", "#8e3a27", "#b4533a"],
+        "red_f": ["#93604d", "#b07a66"],
+        "green": ["#1b4a3e", "#277058", "#3a9475"],
+        "white": ["#a9adaa", "#cfd2cc", "#eef0ea"],
+        "yellow": ["#8c6f10", "#cfa616", "#e8c63a"],
+        "yellow_f": ["#ad9c58", "#c9b870"],
+        "orange": ["#964210", "#d25f16", "#f07f2c"],
+        "orange_f": ["#b5764a", "#d9925e"],
+        "drab": ["#4e4a2c", "#6f693d", "#8d8650"],
+        "violet": ["#2c2250", "#42337a", "#5a46a3"],
+    },
+    "tier": {
+        "chalk": ["#b4afa1", "#d9d4c4"],
+        "stencil": ["#ece9e0"],
+        "plate": ["#101112"],
+    },
+    "light": {
+        "flame": ["#ff7a1a", "#ffb347"],
+        "bulb": ["#ffe2a8"],
+        "amber": ["#ffb52e"],
+        "ice": ["#ddf4ff"],
+        "heat": ["#ff9a3c", "#ffd9a0"],
+        "cyan": ["#5fd4e6", "#b5f0f7"],
+        "uv": ["#b48cff", "#e3d4ff"],
+        "reagent": ["#bfe87a"],
+    },
+})

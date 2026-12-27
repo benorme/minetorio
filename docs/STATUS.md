@@ -1,122 +1,316 @@
 # Throughput: where the work stands
 
-Paused on 2026-12-27 at the owner's request. Nothing is running. Do not start
-builds, tests, agents or game runs until the owner says to resume.
+Current state of `main` at `1df6069` (2026-12-27), read from the code and the
+git log. `docs/DESIGN.md` says how things work; each of its sections ends with
+the places where code and intent differ. The two sections marked COORDINATOR
+cannot be read from the repository.
 
-## State of `main`
+## Merged on `main`
 
-`main` is at `6a545d6` and is pushed to `github.com/benorme/minetorio`.
+- **World** (`tp-sim`): nine stages per tick; belts, power, inserters, crafters,
+  drills, labs, beacons, circuits, fluids and heat, railways, robots, forces and
+  research. Snapshot version 8.
+- **Subsystem crates** wired into it: `tp-belt`, `tp-power`, `tp-fluid`,
+  `tp-circuit`, `tp-rail`, `tp-logi`.
+- **`tp-combat` and `tp-space`**: built and tested alone. Nothing calls them.
+- **Exporter**, format 3. **Importer** (`tp-import`), formats 2 and 3: belts,
+  machines, power, research, robots, railways. `tp-cli census | check | protos |
+  import | check-world | run | checksum | bench`.
+- **Bridge** (`tp-ffi`), ABI 4: frames as versioned sections per chunk, an item
+  radius, records for robots, carriages, signals and standing belts; wires and
+  track in the chunk query.
+- **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
+  imported surfaces, real names and icons. No client thread that draws waits for
+  the core.
+- **Art**: 242 models, 98 aliases, 18 effects, about 380 icons.
 
-Merged and tested on `main` (295 tests pass across the world, belt, power,
-fluid, circuit, robot, importer and bridge crates; the real save imports with
-0 belt items spilled and 0 references ignored):
+There are 413 Rust test functions. This file was written without running them.
 
-- Core primitives, design contract (`docs/DESIGN.md`).
-- Six subsystem crates: `tp-belt`, `tp-power`, `tp-fluid`, `tp-circuit`,
-  `tp-rail`, `tp-logi`.
-- World crate `tp-sim` running in one tick: belts, power, inserters, crafters,
-  drills, labs, circuits, fluids and heat, robots. World snapshot version 6.
-- Exporter (format 2) and importer; `tp-cli import | run | bench | checksum |
-  check-world`.
-- Native bridge `tp-ffi` (ABI 3) and the Fabric mod: interaction, screens,
-  surfaces, the real save opening in game.
-- Art generator with 230 models and 375 icons in the dieselpunk style.
+## Known broken, missing or unverified
 
-Not merged yet:
+**Import.** The importer is general, not tied to one save. Still missing, though
+the world supports them: fluid contents and heat, mirrored machines, reactor fuel,
+signal wires, combinators and circuit settings, power switches, circuit wait
+conditions of trains, beacon modules. The prototype tables for these (`extra`,
+`plumbing`, `signals.virtuals`) are not filled either. All surfaces run on
+`free_power`, so imported networks supply nobody. Combat, space, damage, pollution
+and players are in the bundle and not imported.
 
-- **Rail wiring.** Branch `worktree-agent-a9331729b551a0044`, finished and
-  tested on its own base, never rebased. `tp-rail` itself is on `main`, but
-  trains do not run in the world on `main`.
-- **Bridge part 3.** Branch `bridge-3`, stopped mid-work (see below).
+**World.** Burner inserters use no fuel. A drill cannot resume on its exported ore
+tile. A restored part-filled hand leaves at once. Machines and drills do not
+report to circuits, and signals cannot set recipes or requests. Train stops do not
+write to or read limits from wires. Repair and upgrade jobs are never posted.
+Linked belts and lane splitters behave as plain belts.
 
-## What was in flight when paused
+**Mod.** The renderer rebuilds everything every frame through `nat/Frame.java`
+instead of using sections. Robots, trains, signals, wires and connected track reach
+Java and are not drawn. Players can send world actions only (no circuits, pump
+filters, requests, ghosts or trains). Everybody is on force 0.
 
-1. **Bridge part 3** (`bridge-3`, checked out in
-   `.claude/worktrees/agent-af47bc5f14f541450`). It has uncommitted edits in
-   `crates/tp-belt/src/topo.rs` and `crates/tp-sim/src/view.rs`, and had only
-   taken baseline measurements. Its brief:
-   - Find the cause of the flaky test
-     `tp-ffi tests::readers_do_not_disturb_a_powered_line` (a frame hash
-     mismatch under load; passes alone).
-   - Measure why the sim tick is 3.7 to 13.5 ms in game against about 0.3 ms
-     headless. Suspected, not measured: filling the frame with every belt item
-     in view each tick.
-   - Rework frames into per-chunk sections with a version, rebuilt only when
-     something in the chunk changed, plus a separate view radius for belt
-     items. The mod's renderer then keeps vertex data per section.
-2. **Rail merge round** (not started). The rail agent must merge `main` into
-   its branch and then: class ids from 17 (they are packed in 5 bits and must
-   be contiguous; 10 circuits, 11 to 15 fluids, 16 robots); action, event,
-   reject and data tags in 70 to 79; world snapshot version 7; add its kinds
-   to `tp-ffi` and re-bless fixtures (`TP_BLESS=1 cargo test -p tp-ffi`); put
-   kinds Java cannot decode yet in `golden-wire-later.txt`. Seams to close
-   now that circuits and fluids are on `main`: circuit wait conditions for
-   trains, pumps at fluid wagons.
+**Wiring combat and space in** has to translate clock ids, the first tick, the
+source of random numbers and rocket capacity (DESIGN §0 and §22). Classes from 22;
+tags 90 to 99 for combat, 100 to 109 for space.
 
-## Queue after that, in order
+**Behaviour against the real game.** Only belts are compared with recorded motion;
+a queue at a splitter sometimes moves a tick later in the game. All other rules
+are unverified; DESIGN §22 says where each lives. Long free-running drift is not
+measured.
 
-1. **Importer part 3.** Map the four new subsystems onto their builder
-   methods (each wiring report lists them):
-   - Fluids: mirrored machines (this closes the 140 open pipe joints in the
-     real save), pooled segments, box contents, pump filters, heat, reactor
-     fuel; fill `Prototypes.plumbing` and the fluid fields of `ResourceProto`.
-   - Circuits: wires, combinator parameters, control behaviours, devices;
-     fill `Prototypes.signals.virtuals` before `index()`.
-   - Robots: roboports with docked robots, robots in flight, requests,
-     storage filters, ghosts; fill `RoboportProto.kits`, `trash_slots`, the
-     robot bonuses.
-   - Rail: track with exported ends, crossings, signals, stops, trains; fill
-     `Prototypes.rail`.
-   Then stop using `free_power` on surfaces that have generators.
-2. **World-crate fixes found by the import:** a drill cannot resume on its
-   exported ore tile; a part-filled inserter hand leaves at once; burner
-   inserters use no fuel; boilers on one pipe run do not share load; a
-   roboport has no energy buffer; logistic-network contents are not available
-   as a circuit signal.
-3. **Accessors the bridge and mod asked for:** `arm_settings`, `arm_progress`,
-   `splitter_config`, `loader_store`, `produced`, one combined view visitor;
-   `GiveItems` with a sequence number; a forces table (the mod's `forceOf`
-   returns 0, so building in the real save may use the wrong force); a
-   belt-stalled signal for stopped-belt textures; connection masks for pipes,
-   walls and heat pipes in `shape`; rail paths.
-4. **Mod wave 5:** adopt sectioned frames; find the 130 to 210 ms worst
-   frames; draw trains, robots, electric wires, connected pipes, and curved
-   and diagonal rails from the track kit; tour the other surfaces; Distant
-   Horizons slabs; Iris with a shader pack.
-5. **Check against the real game** with recorded traces: inserters, crafters,
-   fluids, trains, robots. Every unverified rule is in a table: `tp-sim`
-   `tune.rs`, `tp-rail` `tuning.rs`, `tp-logi` `rules.rs`, `tp-belt`
-   `geom.rs`. Known difference: a queued splitter sometimes moves one tick
-   later in the game. Free-running drift is not measured.
-6. **Benchmarks on an idle machine**, headless and in game. Every number so
-   far was taken at a load average of 25 to 110.
-7. **Packaging:** build the jar's library with `--profile dist`; natives for
-   Windows and Linux.
+**Performance.** There are no trustworthy numbers: earlier ones were taken on a
+loaded machine and before frames were sectioned. Measure headless with `tp-cli
+bench`, and in game with the tour (`./gradlew runClientGameTest -Pfactory=...`),
+on an idle machine.
 
-## Not built at all
+**Not built at all:** map generation beyond the explored area, blueprints, riding
+and driving, multiplayer transport (the core is ready for it: deterministic,
+action-only, snapshots, checksums), natives for Windows and Linux.
 
-Enemies and combat, map generation beyond the explored area, blueprints,
-space-platform mechanics, player driving and train coupling, multiplayer
-transport (the core is ready for it: deterministic, action-only, snapshots,
-checksums).
+## Paused (second pause, 2026-12-27 evening)
+
+The owner is using the machine. Nothing is running. Do not start builds,
+tests, agents or game runs until the owner says to resume.
+
+`main` is at the merge of the fluids-and-circuits import (`977241c`) plus this
+file. That merge was tested by its agent on its branch (all suites passing,
+real save importing from `huel-v3` with 318,440 entities live) but the
+coordinator's own run on `main` was interrupted by the pause: **re-run the
+checks on `main` first when resuming** (all Rust suites with `--no-fail-fast`,
+`tp-cli import local/export/huel-v3`, `check-world`, two `checksum` runs,
+`bench`).
+
+A playable demo of an earlier `main` is installed in the owner's Minecraft
+(`throughput-0.1.0.jar`); the kit is in `local/demo/`. It predates the fluids
+and circuits import and the drawing of trains and robots.
+
+Branches stopped mid-work, each in its own checkout under `.claude/worktrees`
+(all work committed; none pushed):
+
+| Work | Checkout | Branch | Head | State when stopped |
+|---|---|---|---|---|
+| Machines against the game | `agent-a78dcc195b126fe84` | `worktree-agent-a78dcc195b126fe84` | WIP commit | Mid-work; 16 trace recordings in `local/export/trace-m-*`; output-full rule is its first priority |
+| Combat wiring | `agent-a4fda211bb8e59fa9` | `worktree-agent-a4fda211bb8e59fa9` | `e26dae9` | About to run the full workspace and the real import |
+| Space wiring | `agent-a7d311d02559fa5a1` | `worktree-agent-a7d311d02559fa5a1` | `defa242` | Fixtures blessed; was checking an importer test failure |
+| Mod drawing | `mod-wave3` | `mod-wave5b` | `d5f3fb5` | Final four client runs were in progress |
+| Mod screens | `agent-a3fa4f2b8d3da0a65` | `worktree-agent-a3fa4f2b8d3da0a65` | WIP commit | Most scenes passed; three failures being looked at |
+| Verification script | `agent-a2327608c93c85dd2` | `worktree-agent-a2327608c93c85dd2` | `ad60573` | Script written; finishing its own checks |
+
+None of these has reported, so none is reviewed. When resuming, continue each
+agent if the session still has it, or brief a fresh one from this table and the
+branch. Anything touching `tp-sim` merges one at a time: merge `main` into the
+branch, re-run tests, re-bless `tp-ffi` fixtures last. Combat widens the class
+field to six bits (ids 22 to 29, tags 90 to 99); space takes ids 30 to 39 and
+tags 100 to 109 and makes the same widening, so reconcile the two.
+
+Limits agreed with the owner: ask how much of the machine is free before
+fanning out; stop at once when asked.
+
+## Owner feedback from the first demo (not acted on yet; work is paused)
+
+Mechanics: "looking like it works really well". Rail corners are not drawn.
+
+Art: rejected. Needs a ground-up redo, not a repaint. One weathered style was
+applied to everything; machines have no distinct silhouette, colour or
+design; inserters look wrong; late-game machines such as labs should look
+clean and new; concrete walls were drawn as small bricks with capitals.
+
+Minecraft-nativeness, all wanted:
+- one hover outline per machine, not one per block;
+- pick-block on machines;
+- walls (and anything else that should) connect;
+- Minecraft's own water, with lakes that are actually deep, and a more real
+  world generally instead of purpose-made ground blocks;
+- the mod's machines placeable in an ordinary Minecraft world, and vanilla
+  blocks placeable in a factory world.
+
+## Art exploration (done; waiting for the owner to choose)
+
+After the demo feedback the owner asked for several art directions to choose
+between. Six were built, each with a style bible and the same 19 hero machines
+on identical sheets: `brutalist-works`, `precision-works`, `salvage-frontier`,
+`heavy-plant`, `dark-foundry`, `block-native`.
+
+- Brief and method: `art/explore/BRIEF.md`, `art/explore/PHASE2.md`.
+- Shared kit, presenter, checker and comparison: `art/explore/_shared/`.
+- Each direction's code: `art/explore/<slug>/`.
+- Outputs (git-ignored): `local/art-directions/<slug>/` (bible, review log,
+  models, sheets) and `local/art-directions/compare/index.html`.
+
+Next: the owner picks a direction or a mix; that becomes the single bible; the
+ten hero machines are taken into the game for sign-off before any scale-out.
+The mod's loader needs the kit's additions (rotated boxes, emissive pixels)
+before these models can be shown in game. The art under `art/models` and the
+mod's current assets are the rejected second pass and are to be replaced.
+
+## Decision: one tile is two blocks (owner, 2026-12-27)
+
+The owner decided that everything placed in Minecraft is double the size it
+was: **one simulation tile is two Minecraft blocks** on each horizontal axis,
+and machines are twice as tall. The simulation is unchanged (it works in
+tiles). Nothing below has been done yet; every agent working on the mod, the
+bridge's consumers or the art must build to it from now on.
+
+What it changes:
+- **Mod mapping.** Tile to block is a factor of two everywhere: chunk
+  generation (a 32-tile sim chunk is 64 blocks, four by four Minecraft
+  chunks), entity positions, frame records (belt items, arms, robots,
+  carriages), the part block's occupied volume (four times the footprint,
+  twice the height), wires, track, the view centre and radii. Put the factor
+  in one constant.
+- **Placement.** Machines snap to a two-block grid. Ghost outline, pick-block,
+  breaking and the single hover outline work on the whole doubled volume.
+- **Ground.** A tile covers two by two blocks, so terrain is generated at
+  block resolution from the tile type (variation within a tile), with
+  Minecraft's own water and real depth, per the owner's demo feedback.
+- **Art.** Models are authored at 32 pixels per tile so texel density stays at
+  Minecraft's 16 pixels per block. Item sprites, robots and rolling stock
+  scale with it.
+- **Feel.** A belt is two blocks wide; an assembler is six by six blocks and
+  about five tall. The same render distance shows a quarter of the factory
+  area. Walking covers tiles at half the rate it did.
+- **Not affected:** the simulation crates, the exporter and importer, the C
+  ABI's units (still tiles and 1/256 tile).
+
+## Art direction chosen: Heavy Plant (owner, 2026-12-27)
+
+The owner picked **Heavy Plant** from the six directions as the base, with
+this verdict on round one: "far too arcadey"; wants "much more realistic
+textures and shapes" and a version that is "more dieselpunk and darker". Round
+two (brief in `art/explore/VARIANTS.md`) explores variants of Heavy Plant at
+the doubled scale with different amounts of freedom (texture only, colour
+only, shape, full, and studies of inserters, the lab and the belt family),
+plus an expanded hero set. Outputs go to `local/art-directions/hp-*/`. The
+main build stays paused during this round.
+
+### Round two: done, waiting for the owner to choose (2026-12-27, late)
+
+All sixteen agents finished. Code is in `art/explore/hp-*` with the double-scale
+presenter in `art/explore/_shared2`; sheets are under `local/art-directions/`
+(not committed). Rebuild the comparison with
+`python3 art/explore/_shared2/compare.py` (about two minutes), then open
+`local/art-directions/compare2/index.html`; `by-machine/<name>.png` shows one
+machine across every variant and `feet.png` shows every variant from the same
+spot at ground level.
+
+| Folder | Freedom | Result in one line |
+|---|---|---|
+| `hp-base2x` | control | round one's art at the new scale |
+| `hp-tex-dark`, `hp-tex-real`, `hp-tex-worn` | texture only | paint alone removes much of the arcade look; thick slabs and stepped drums remain |
+| `hp-col-iron`, `-drab`, `-dulled`, `-night`, `-two-tone` | colour only | my order: Iron, Drab, Dulled, Night, Two-tone; families stop reading below about Oklab lightness 0.35 |
+| `hp-shape-mass`, `-diesel`, `-eng`, `-detail` | shape | Diesel Works and Full kit (`-detail`) are strongest from the ground; Full kit has true round vessels |
+| `hp-free-dark` ("Black Works"), `hp-free-real` | full | Black Works is the closest single answer to "darker, more dieselpunk"; both overrun the 600-quad budget on the chemical plant |
+| `hp-study-arms`, `-belts`, `-lab` | study | arms: A knuckle-boom; belts: A trough for early tiers, D covered gallery for late; lab: D vacuum test cell |
+| `hp-reference` | reference | 40 machines (adds rail, power, refining, defence, robots) in one style, 12,018 quads |
+
+Ideas worth carrying whichever set wins: age follows technology (`hp-tex-worn`:
+early machines rusted, late ones clean), true round vessels built from turned
+boxes, shading worked out from each model's own shape, human-size ladders,
+rails and doors.
+
+What the game must gain for any of these: rotated boxes drawn in bulk, a
+translucent layer for glass, light-giving pixels, 32-pixel-per-tile models, and
+the within-machine corner darkening the presenter adds (the game will not do it
+by default). Every set's inserter and fast inserter look too alike; that needs
+its own answer.
+
+Next, once the owner chooses: merge the choices into one style bible, rebuild
+about ten hero machines, put them in the game for sign-off, then scale out.
+
+## Art round three: Black Works, varied (owner, 2026-12-27, late; done, waiting for the owner to choose)
+
+The owner looked at round two and said "I like the full freedom ones the
+most". He chose **Black Works** (`hp-free-dark`) with the lab replaced by the
+lab study's design C, the containment gallery, and said the beacon "doesn't
+look good", the furnaces "need a ground up redesign" and the mining drill is
+"pretty mid". He asked for six more full-freedom variations plus a control
+(Black Works with only those changes), each to include a train on rails, a
+refinery and a large mining drill, and for the presentation to be "super
+clear": one sheet per version showing every machine and the machines in the
+world.
+
+- Brief: `art/explore/ROUND3.md`. Versions: `bw-control`, `bw-pitch`
+  (blacker), `bw-foundry` (older and heavier), `bw-welded` (later),
+  `bw-field` (field plant), `bw-skyline` (outline first), `bw-real` (crossed
+  with Heavy Plant, Real). Code in `art/explore/bw-*`, outputs in
+  `local/art-directions/bw-*`.
+- Presenter additions in `art/explore/_shared2`: `scene-yard` and
+  `scene-yard-eye` (a mine, smelters, refinery, lab and beacon, and a train on
+  rails); a `version` sheet per version and `round3.py` (overview, one sheet
+  per changed machine, index) were being built by an agent when this was
+  written; `READY3.md` appears there when they work.
+- All seven versions finished at about 23:00, pass `check.py`, and are inside
+  the budgets (refinery and big drill up to 900; inserters 150; chemical plant
+  600). Sheets were sent to the owner.
+- Rebuild: `present.py <slug> version` per version (one tall sheet each:
+  what is different, every machine, the changed machines close up, in the
+  world, at scale); `round3.py` (per-machine sheets in
+  `local/art-directions/round3/changed/`, index, and a very tall overview);
+  `round3_summary.py` (the one-page summary: the same yard in all seven).
+- The reviewer's read: `bw-skyline` is the easiest to tell machines apart
+  (furnace tiers as bottle kiln, blast furnace, electrode smelter; hook and T
+  inserters; mast and A-frame drills); `bw-pitch` is the darkest and still
+  reads from above (paint on roofs and bands, a lamp colour per family);
+  `bw-welded` is the calmest; `bw-field` has the best electric furnace from
+  above; `bw-foundry` has the weakest mine and its locomotive's side rods lean
+  towards the steampunk the owner rejected; `bw-real` has the quietest
+  surfaces. Recommended to the owner: Skyline's shapes with Pitch's darkness
+  part-way. Not yet decided by the owner.
+- Every version's lab glass needs a translucent render layer in the game, and
+  round vessels are many turned boxes: both are work for the mod's renderer.
+
+## Queue
+
+1. Map export format 3 (combat and space) onto the two wirings once merged.
+2. Check trains, robots and fluids against recorded game ticks, reusing the
+   machine-check harness.
+3. World-crate differences found by the doc reconcile: a power switch flips in
+   the same tick in `stage_robots` but the next tick per `circuits.rs`; the
+   circuit crate keeps its own RNG; burner inserters use no fuel; pump and
+   boiler boxes count as part of a pipe pool.
+4. Crate disagreements to settle while wiring: clock ids (`tp-sim` 0 and 1,
+   `tp-combat` `u32::MAX` and `MAX - 1`, and its time reads a tick behind);
+   first tick (world starts at 0, `tp-space` asserts 1); rocket capacity
+   (`tune::ROCKET_LIFT` versus `set_item_loads`); signal codes run opposite
+   ways in the core and `art/TPMODEL.md`.
+5. Lightning on Fulgora, so that surface can stop using free power.
+6. One command in game that exports and opens a save `.zip` (offered to the
+   owner; not yet asked for).
+7. Benchmarks on a quiet machine, headless and in game.
+8. Packaging: `--profile dist` for the jar's library; Windows and Linux.
+9. Not started: blueprints, vehicles and player driving, train coupling by
+   hand, map generation past the explored area, multiplayer transport.
 
 ## Things to know before resuming
 
 - **The save.** The owner's save is never touched. The working copy is
   `local/save/huel.zip` (sha256 starts `d1f706bc0a913213`). Factorio only runs
   headless with `local/factorio-run/config.ini`.
-- **Data.** The export in use is `local/export/huel-v2` (format 2). The world
-  file is `local/world/huel.tps`. Three trace recordings are kept for the
-  belt motion test: `trace-blocked`, `trace-curves`, `trace-split`.
-- **Disk.** The machine's disk was full once. Build profiles are slim now
-  (thin LTO, no debug info). Use one `CARGO_TARGET_DIR` per checkout and
-  delete it after committing. Agents' worktrees are under `.claude/worktrees`.
-- **Load.** Many agents building at once pushed the load average past 100 and
-  made the owner's machine unusable for anything else. Run fewer at a time,
-  and ask before starting heavy work.
-- **Art and identity.** The mod has its own name, models, palette and tier
-  colours; the look is dark, weathered dieselpunk (`docs/DESIGN.md` §14).
-  Nothing from the game's install goes in the repo; prototype data and names
-  come from the owner's own install at export time and stay under `local/`.
-- **Ignore rules.** `.gitignore` once hid a source folder named `build`. It
-  is fixed; check `git status --ignored` before merging an agent's branch.
+- **Data.** `local/export/` holds two exports of the same tick: `huel-v3` (format
+  3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
+  `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
+  set `TP_BUNDLE` when it matters which. The world file is
+  `local/world/huel.tps`, snapshot version 8. A change of version means importing
+  again; there is no migration.
+- **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
+  and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
+  `6`, which are no longer there and are skipped. The `trace-m-*` recordings (drills, furnaces, assemblers,
+  arms, labs, boiler, pumpjack) are there too, and nothing on `main` reads them.
+- **Fixtures.** After changing a wire format or snapshot, rewrite the files both
+  languages test with: `TP_BLESS=1 cargo test -p tp-ffi`. Kinds from tag 40 up are in
+  `golden-wire-later.txt`, the rest in `golden-wire.txt`. Changing the ABI means changing `layout.rs`,
+  `throughput.h` and `Layout.java` together; a test compares them.
+- **Build profiles.** `release` is thin LTO without debug info. The library for the
+  jar should be built with `--profile dist`; `mod/build.gradle` still builds
+  `--release` and only for the host platform. `-Pnative=<library>` packs one built
+  elsewhere.
+- **Disk.** The machine's disk was full once. Use one `CARGO_TARGET_DIR` per
+  checkout and delete it after committing. Agents' worktrees are under
+  `.claude/worktrees`.
+- **Load.** Many agents building at once pushed the load average past 100 and made
+  the owner's machine unusable for anything else. Ask before starting heavy work,
+  and stop it when told to.
+- **Art and identity.** The mod has its own name, models, palette and tier colours;
+  the look is dark, weathered dieselpunk (`docs/DESIGN.md` §14). Nothing from the
+  game's install goes in the repo; prototype data and names come from the owner's
+  own install at export time and stay under `local/`.
+- **Ignore rules.** `.gitignore` once hid a source folder named `build`. Check
+  `git status --ignored` before merging an agent's branch.

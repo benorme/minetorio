@@ -3,7 +3,7 @@
  "totals": {
   "trains": 1,
   "platforms": 1,
-  "circuit_networks": 1,
+  "circuit_networks": 2,
   "electric_networks": 2,
   "logistic_networks": 1,
   "robots_in_networks": 7,
