@@ -91,7 +91,7 @@ final class GallerySimClient implements SimClient {
 
 	@Override
 	public NativeWorld.Stats stats() {
-		return new NativeWorld.Stats(this.motion.tick, this.gallery.entities.size(), this.items.size(), 0, 0, 0);
+		return new NativeWorld.Stats(this.motion.tick, this.gallery.entities.size(), this.items.size(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, new long[0]);
 	}
 
 	@Override

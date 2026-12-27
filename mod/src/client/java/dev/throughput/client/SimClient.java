@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
@@ -48,8 +49,23 @@ public interface SimClient {
 	/** Events arrive on the client thread, after the change is readable. */
 	void onEvent(Consumer<SimEvent> listener);
 
+	/** Null in the gallery, which has nothing but looks. */
+	default @Nullable Protos protos() {
+		return null;
+	}
+
+	/** Everything a screen shows about one entity; null when it is gone. */
+	default @Nullable EntityDetail detail(int entity) {
+		return null;
+	}
+
 	/** Asks the server to queue an action; nothing changes until it is ticked. */
 	default void push(Action action) {
-		ClientPlayNetworking.send(new ActionPayload(action));
+		push(action, false);
+	}
+
+	/** {@code cursor}: items move from or to the open screen's cursor. */
+	default void push(Action action, boolean cursor) {
+		ClientPlayNetworking.send(new ActionPayload(action, cursor));
 	}
 }
