@@ -1,23 +1,27 @@
 //! Every geometric constant of the tile layer, in one place.
 //!
-//! VERIFY: none of these has been checked against exported data yet. Only the
-//! tile builder reads them (plus `DEAD_END_INSET` in the core); imported
-//! layouts bring their own lengths and links.
+//! Measured on an exported factory of 180,709 belt pieces (tests/topology.rs
+//! checks all of them again when the export is there). Counts are pieces that
+//! confirm the value; none contradicts it. Only the tile builder reads these
+//! (plus `DEAD_END_INSET` in the core); imported layouts bring their own
+//! lengths and links.
 
-/// VERIFY: straight belt lane.
+/// Straight belt lane. 154,791 pieces.
 pub const STRAIGHT_LEN: u16 = 256;
-/// VERIFY: inner lane of a curve.
+/// Inner lane of a curve. 7,574 pieces.
 pub const CURVE_INNER_LEN: u16 = 106;
-/// VERIFY: outer lane of a curve.
+/// Outer lane of a curve. 7,574 pieces.
 pub const CURVE_OUTER_LEN: u16 = 295;
-/// VERIFY: visible part of an underground entrance (tile edge to centre).
+/// Visible part of an underground entrance (tile edge to centre). 7,711 pieces.
 pub const UNDERGROUND_IN_LEN: u16 = 128;
-/// VERIFY: visible part of an underground exit (tile centre to edge).
+/// Visible part of an underground exit (tile centre to edge). 7,810 pieces.
 pub const UNDERGROUND_OUT_LEN: u16 = 128;
-/// VERIFY: hidden part, per tile of distance between the two ends.
+/// Hidden part, per tile of distance between the two ends. 7,669 pairs, at
+/// distances 1 to 11.
 pub const UNDERGROUND_LEN_PER_TILE: u16 = 256;
-/// VERIFY: splitter input half and output half.
-pub const SPLITTER_IN_LEN: u16 = 128;
+/// Splitter input half: reaches past the middle. 2,823 pieces.
+pub const SPLITTER_IN_LEN: u16 = 179;
+/// Splitter output half. 2,823 pieces.
 pub const SPLITTER_OUT_LEN: u16 = 128;
 /// VERIFY: where a side-feeding belt's lanes land, measured along the target
 /// tile: the lane nearer the target's start, and the one nearer its end.
