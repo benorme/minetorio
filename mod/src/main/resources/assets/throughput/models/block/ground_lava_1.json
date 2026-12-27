@@ -1,0 +1,102 @@
+{
+	"parent": "minecraft:block/block",
+	"textures": {
+		"particle": "throughput:block/ground/lava_1",
+		"crust": "throughput:block/ground/lava_1",
+		"glow": "throughput:block/ground/lava_1_glow"
+	},
+	"elements": [
+		{
+			"from": [
+				0,
+				0,
+				0
+			],
+			"to": [
+				16,
+				16,
+				16
+			],
+			"faces": {
+				"up": {
+					"texture": "#crust",
+					"uv": [
+						0,
+						0,
+						16,
+						16
+					]
+				},
+				"down": {
+					"texture": "#crust",
+					"uv": [
+						0,
+						0,
+						16,
+						16
+					]
+				},
+				"north": {
+					"texture": "#crust",
+					"uv": [
+						0,
+						0,
+						16,
+						16
+					]
+				},
+				"south": {
+					"texture": "#crust",
+					"uv": [
+						0,
+						0,
+						16,
+						16
+					]
+				},
+				"east": {
+					"texture": "#crust",
+					"uv": [
+						0,
+						0,
+						16,
+						16
+					]
+				},
+				"west": {
+					"texture": "#crust",
+					"uv": [
+						0,
+						0,
+						16,
+						16
+					]
+				}
+			}
+		},
+		{
+			"from": [
+				0,
+				16.02,
+				0
+			],
+			"to": [
+				16,
+				16.02,
+				16
+			],
+			"light_emission": 15,
+			"faces": {
+				"up": {
+					"texture": "#glow",
+					"uv": [
+						0,
+						0,
+						16,
+						16
+					]
+				}
+			}
+		}
+	]
+}

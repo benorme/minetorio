@@ -10,6 +10,7 @@ import java.util.function.Function;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A model bound to the block atlas. Static parts are cut on tile borders and
@@ -17,13 +18,15 @@ import net.minecraft.resources.Identifier;
  */
 public final class BakedTpModel {
 	/** Positions in blocks, UVs in atlas space. */
-	public record BakedQuad(float[] pos, float[] uv, Direction face, boolean glow, boolean animated, int color) {
+	public record BakedQuad(float[] pos, float[] uv, Direction face, boolean glow, boolean animated, int color, boolean strip) {
 	}
 
 	private static final BakedQuad[] EMPTY = {};
 
 	public final TpModel model;
 	private final List<BakedQuad[]> dynamic = new ArrayList<>();
+	/** Every part, for things drawn whole; made when first asked for. */
+	private @Nullable List<BakedQuad[]> all;
 	public final boolean hasDynamic;
 	private final Function<Identifier, TextureAtlasSprite> sprites;
 	/** (shape, dir) to quads per tile, row by row of the turned footprint. */
@@ -36,7 +39,7 @@ public final class BakedTpModel {
 
 		for (TpModel.Part p : model.parts()) {
 			any |= p.dynamic();
-			this.dynamic.add(p.dynamic() ? p.quads().stream().map(q -> bake(q.pos(), q.uv(), q)).toArray(BakedQuad[]::new) : EMPTY);
+			this.dynamic.add(p.dynamic() ? p.quads().stream().map(q -> bake(q.pos(), q.uv(), q, false)).toArray(BakedQuad[]::new) : EMPTY);
 		}
 
 		this.hasDynamic = any;
@@ -47,7 +50,8 @@ public final class BakedTpModel {
 		int n = this.model.variants();
 
 		if (this.model.buried()) {
-			return e.shape() == Layout.SHAPE_EXIT ? 1 : e.shape() == Layout.SHAPE_ENTRY ? 0 : e.shape();
+			int code = e.shape() & ~Layout.SHAPE_STOPPED;
+			return (code == Layout.SHAPE_EXIT ? 1 : code == Layout.SHAPE_ENTRY ? 0 : code) | e.shape() & Layout.SHAPE_STOPPED;
 		}
 
 		return n == 0 ? e.shape() : ModelInfo.variant(e.x(), e.z(), e.shape(), n);
@@ -56,6 +60,15 @@ public final class BakedTpModel {
 	/** Quads of a moving part, in blocks in the model's own space. */
 	public BakedQuad[] dynamicQuads(int part) {
 		return this.dynamic.get(part);
+	}
+
+	/** Quads of any part, in blocks in the model's own space. */
+	public BakedQuad[] allQuads(int part) {
+		if (this.all == null) {
+			this.all = this.model.parts().stream().map(p -> p.quads().stream().map(q -> bake(q.pos(), q.uv(), q, false)).toArray(BakedQuad[]::new)).toList();
+		}
+
+		return this.all.get(part);
 	}
 
 	/** Static quads of one tile, relative to that tile. */
@@ -68,11 +81,11 @@ public final class BakedTpModel {
 			return EMPTY;
 		}
 
-		return this.poses.computeIfAbsent(shape << 4 | dir & 15, k -> (dir & 3) == 0 && !this.model.oblique() ? pose(shape, dir >> 2 & 3) : slanted(shape, dir))[cellZ * w + cellX];
+		return this.poses.computeIfAbsent((shape & 0xFFFF) << 4 | dir & 15, k -> (dir & 3) == 0 && !this.model.oblique() ? pose(shape, dir >> 2 & 3) : slanted(shape, dir))[cellZ * w + cellX];
 	}
 
-	private BakedQuad bake(float[] px, float[] frac, TpModel.Quad q) {
-		TextureAtlasSprite sprite = this.sprites.apply(q.texture());
+	private BakedQuad bake(float[] px, float[] frac, TpModel.Quad q, boolean stopped) {
+		TextureAtlasSprite sprite = this.sprites.apply(stopped && q.still() != null ? q.still() : q.texture());
 		float[] pos = new float[12];
 		float[] uv = new float[8];
 
@@ -85,14 +98,16 @@ public final class BakedTpModel {
 			uv[i * 2 + 1] = sprite.getV(frac[i * 2 + 1]);
 		}
 
-		return new BakedQuad(pos, uv, q.face(), q.glow(), sprite.contents().isAnimated(), q.color());
+		return new BakedQuad(pos, uv, q.face(), q.glow(), sprite.contents().isAnimated(), q.color(), q.still() != null);
 	}
 
 	/**
 	 * Directions between the four main ones. Turned faces do not lie along tile
 	 * borders, so they are not cut; each goes whole to the tile under its middle.
 	 */
-	private BakedQuad[][] slanted(int shape, int dir) {
+	private BakedQuad[][] slanted(int code, int dir) {
+		boolean stopped = (code & Layout.SHAPE_STOPPED) != 0;
+		int shape = code & ~Layout.SHAPE_STOPPED;
 		int fromW = this.model.w();
 		int fromH = this.model.h();
 		int w = (dir & 7) != 4 ? fromW : fromH;
@@ -138,14 +153,16 @@ public final class BakedTpModel {
 					face = face.getClockWise();
 				}
 
-				cells.get(cz * w + cx).add(bake(pos, q.uv(), new TpModel.Quad(pos, q.uv(), face, q.texture(), q.glow(), q.color())));
+				cells.get(cz * w + cx).add(bake(pos, q.uv(), new TpModel.Quad(pos, q.uv(), face, q.texture(), q.glow(), q.color(), q.still()), stopped));
 			}
 		}
 
 		return cells.stream().map(c -> c.toArray(BakedQuad[]::new)).toArray(BakedQuad[][]::new);
 	}
 
-	private BakedQuad[][] pose(int shape, int turns) {
+	private BakedQuad[][] pose(int code, int turns) {
+		boolean stopped = (code & Layout.SHAPE_STOPPED) != 0;
+		int shape = code & ~Layout.SHAPE_STOPPED;
 		int w = this.model.w();
 		int h = this.model.h();
 		int tw = (turns & 1) == 0 ? w : h;
@@ -197,7 +214,7 @@ public final class BakedTpModel {
 							face = face.getAxis().isHorizontal() ? face.getClockWise() : face;
 						}
 
-						cells.get(tz * tw + tx).add(bake(pos, uv, new TpModel.Quad(pos, uv, face, q.texture(), q.glow(), q.color())));
+						cells.get(tz * tw + tx).add(bake(pos, uv, new TpModel.Quad(pos, uv, face, q.texture(), q.glow(), q.color(), q.still()), stopped));
 					}
 				}
 			}

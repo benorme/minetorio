@@ -3,14 +3,18 @@ package dev.throughput.client.render;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import dev.throughput.Throughput;
+import dev.throughput.client.SimClient;
+import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Look;
 import dev.throughput.world.PartBlock;
 import java.io.IOException;
 import java.io.Reader;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -26,6 +30,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jspecify.annotations.Nullable;
 
 /** Loads every {@code tpmodels/<prototype>.json} and binds it to the atlas. */
 public final class Models {
@@ -45,6 +50,9 @@ public final class Models {
 	private record Source(Map<String, TpModel> models, Map<String, Alias> aliases, Map<String, String> skipped) {
 	}
 
+	private static final BakedTpModel.BakedQuad[] NO_QUADS = {};
+	/** By the chunk's own list of track, for as long as that is in use. */
+	private final Map<ChunkData.Rail[], Map<Integer, BakedTpModel.BakedQuad[]>> tracks = Collections.synchronizedMap(new WeakHashMap<>());
 	private final Source source;
 	/** By prototype; footprints are fixed per prototype within a world. */
 	private final Map<String, BakedTpModel> byName = new ConcurrentHashMap<>();
@@ -69,6 +77,26 @@ public final class Models {
 		return m != null ? m : this.byName.computeIfAbsent(p.name(), n -> new BakedTpModel(choose(p), this.sprites));
 	}
 
+	/** A model by the name of the thing itself, or null if there is none. */
+	public @Nullable BakedTpModel named(String name, int w, int h) {
+		return this.source.models.containsKey(name) ? get(new Protos.EntityProto(name, w, h, 1, 0, 0, 0, 0)) : null;
+	}
+
+	/** A plain light sprite of the block atlas, for things that bring their own colour. */
+	TextureAtlasSprite plain() {
+		return this.sprites.apply(PLAIN);
+	}
+
+	/** What track, if any, lies on a tile, relative to that tile. */
+	public BakedTpModel.BakedQuad[] track(SimClient.Statics statics, int x, int z) {
+		if (statics.rails().length == 0) {
+			return NO_QUADS;
+		}
+
+		return this.tracks.computeIfAbsent(statics.rails(), r -> TrackKit.tiles(this.source.models, this.sprites, statics.rails(), x >> 5, z >> 5))
+				.getOrDefault(ChunkData.index(x, z), NO_QUADS);
+	}
+
 	private TpModel choose(Protos.EntityProto p) {
 		TpModel own = this.source.models.get(p.name());
 		Alias alias = this.source.aliases.get(p.name());
@@ -78,7 +106,10 @@ public final class Models {
 			own = this.source.models.get(alias.model);
 		}
 
-		if (own != null) {
+		// Track and trains are drawn where they are, not as blocks of a footprint.
+		if (p.entityClass() == Layout.CLASS_TRACK) {
+			return TpModel.nothing(p.w(), p.h());
+		} else if (own != null) {
 			return own.fitted(p.w(), p.h(), alias == null ? 1 : alias.scale);
 		} else if (TrackKit.draws(p.name())) {
 			return TrackKit.model(this.source.models, p.name(), p.w(), p.h());
