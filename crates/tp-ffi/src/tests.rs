@@ -237,6 +237,7 @@ fn names_match_the_sim() {
         (CLASS_LAB, Class::Lab),
         (CLASS_POLE, Class::Pole),
         (CLASS_SOURCE, Class::Source),
+        (CLASS_DEVICE, Class::Device),
     ];
     assert_eq!(classes.len(), Class::COUNT);
     assert!(classes.iter().all(|(a, b)| *a == *b as u8));
@@ -323,6 +324,65 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         Event::OreGone { surface: s, x: -5, y: 6 },
     ];
     (actions, events)
+}
+
+/// Kinds of the later subsystems, numbered from a block of ten each. They have a
+/// golden file of their own until the Java side knows them.
+fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
+    use tp_circuit::{Cmp, Condition, Op, Operand, Params, Sel, SignalId};
+    use tp_sim::control::{Control, DeviceSettings, PanelMessage};
+    let (e, o) = (EntityId(0x01020304), EntityId(0x05060708));
+    let sig = |n: u32| SignalId(0x0A0B_0C00 + n);
+    let when = Condition { first: Operand::signal(sig(1)).on(Sel::RED), cmp: Cmp::Ge, second: Operand::constant(-9) };
+    let control = Control {
+        gated: true, when, input: Sel::GREEN, output: Sel::RED, reads: 0x0D0E0F, sets: 0x11,
+        signals: [sig(2), sig(3), SignalId::NONE, SignalId::EACH], sides: vec![when],
+    };
+    let params = Params::Arithmetic { first: Operand::signal(sig(4)), op: Op::Shl, second: Operand::constant(3), output: sig(5) };
+    let settings = DeviceSettings::Panel {
+        always_show: true, on_map: false, messages: vec![PanelMessage { when, icon: sig(6), text: "low".into() }],
+    };
+    let actions = vec![
+        (AC_WIRE_SIGNAL, ActionKind::WireSignal { a: (e, 0), b: (o, 1), green: true, on: false }),
+        (AC_WIRE_COPPER, ActionKind::WireCopper { a: (e, 1), b: (o, 0), on: true }),
+        (AC_SET_CONTROL, ActionKind::SetControl { entity: e, control }),
+        (AC_SET_COMBINATOR, ActionKind::SetCombinator { entity: e, params }),
+        (AC_SET_DEVICE, ActionKind::SetDevice { entity: e, settings }),
+        (AC_SET_FILTERING, ActionKind::SetFiltering { entity: e, on: true }),
+    ];
+    (actions, vec![(EV_SPEAKER, Event::Speaker { entity: e, playing: true, value: -5 })])
+}
+
+#[test]
+fn later_kinds_round_trip() {
+    let (actions, events) = later_samples();
+    let mut text = String::new();
+    // Every tag past the first block that decodes has a sample here.
+    let known: Vec<u8> = actions.iter().map(|a| a.0).collect();
+    let tags = |head: usize, tag: u8| [&[0; 64][..head], &[tag], &[0; 200]].concat();
+    for tag in AC_SET_ORE + 1..=u8::MAX {
+        assert_eq!(Action::load(&mut Reader::new(&tags(ACTION_HEADER - 1, tag))).is_ok(), known.contains(&tag), "action {tag}");
+        let known = events.iter().any(|e| e.0 == tag);
+        assert_eq!(tag > EV_ORE_GONE && Event::load(&mut Reader::new(&tags(0, tag))).is_ok(), known, "event {tag}");
+    }
+    for (tag, kind) in actions {
+        let a = Action { tick: 0x1122334455, player: PlayerId(0x1314), seq: 0x15161718, kind };
+        let mut w = Writer::default();
+        a.save(&mut w);
+        assert_eq!((w.buf[ACTION_HEADER - 1], Action::load(&mut Reader::new(&w.buf))), (tag, Ok(a)));
+        text += &format!("action {tag} {}\n", hex(&w.buf));
+    }
+    for (tag, e) in events {
+        let mut w = Writer::default();
+        e.save(&mut w);
+        assert_eq!((w.buf[0], Event::load(&mut Reader::new(&w.buf))), (tag, Ok(e)));
+        text += &format!("event {tag} {}\n", hex(&w.buf));
+    }
+    let file = resource("golden-wire-later.txt");
+    if blessing() {
+        std::fs::write(&file, &text).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(&file).expect("golden file; TP_BLESS=1 writes it"), text, "the wire format changed");
 }
 
 fn hex(b: &[u8]) -> String {

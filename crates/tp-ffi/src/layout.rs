@@ -109,6 +109,9 @@ pub const CLASS_DRILL: u8 = 6;
 pub const CLASS_LAB: u8 = 7;
 pub const CLASS_POLE: u8 = 8;
 pub const CLASS_SOURCE: u8 = 9;
+// --- circuits ---
+/// Combinators, lamps, power switches, speakers, display panels.
+pub const CLASS_DEVICE: u8 = 10;
 
 /// What a status lamp shows, for every class.
 pub const STATUS_NONE: u8 = 0;
@@ -229,6 +232,9 @@ pub const EV_ITEM_SPILLED: u8 = 7;
 pub const EV_RESEARCH_FINISHED: u8 = 8;
 /// surface u16, x i32, z i32 (tiles)
 pub const EV_ORE_GONE: u8 = 9;
+// --- circuits ---
+/// entity u32, playing u8 (bool), value i32
+pub const EV_SPEAKER: u8 = 40;
 
 pub const REJECT_NO_ENTITY: u8 = 1;
 pub const REJECT_NO_SURFACE: u8 = 2;
@@ -279,6 +285,19 @@ pub const AC_SET_RESEARCH: u8 = 14;
 pub const AC_SET_DAY: u8 = 15;
 /// surface u16, count u32, then x i32, z i32 (tiles), resource u8, amount u32
 pub const AC_SET_ORE: u8 = 16;
+// --- circuits: a wire end is entity u32, side u8; a SIGNAL is u32 ---
+/// a wire end, b wire end, green u8 (bool), on u8 (bool)
+pub const AC_WIRE_SIGNAL: u8 = 40;
+/// a wire end, b wire end, on u8 (bool)
+pub const AC_WIRE_COPPER: u8 = 41;
+/// entity u32, then `tp_sim::control::Control` as it saves itself
+pub const AC_SET_CONTROL: u8 = 42;
+/// entity u32, then `tp_circuit::Params`
+pub const AC_SET_COMBINATOR: u8 = 43;
+/// entity u32, then `tp_sim::control::DeviceSettings`
+pub const AC_SET_DEVICE: u8 = 44;
+/// entity u32, on u8 (bool)
+pub const AC_SET_FILTERING: u8 = 45;
 
 pub const ROLE_MAIN: u8 = 0;
 pub const ROLE_INPUT: u8 = 1;

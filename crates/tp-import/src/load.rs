@@ -277,7 +277,7 @@ impl Builder<'_> {
         }
         if self.empty_lists > 0 {
             self.summary.notes.push(format!(
-                "{} arms filter by an empty list and stand idle in the source; the world lets them move anything",
+                "{} arms filter by an empty list and stand idle, as in the source",
                 self.empty_lists
             ));
         }
@@ -558,6 +558,7 @@ impl Sink for Builder<'_> {
             hand: local(s.held_stack_position),
             limit: s.inserter_stack_size_override.unwrap_or(0).min(255) as u8,
             leave_listed: list == Some(FilterMode::Blacklist),
+            filtering: s.use_filters,
             lanes: s.pickup_from_left_lane as u8 | (s.pickup_from_right_lane as u8) << 1,
         });
         Ok(())

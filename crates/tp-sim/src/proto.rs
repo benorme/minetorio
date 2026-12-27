@@ -457,6 +457,10 @@ state_enum! {
             usage: u64, source: EnergySource, module_slots: u16, allowed: u8
         },
         14 => Pump { rate: u64, usage: u64, source: EnergySource },
+        // --- circuits ---
+        /// `kind` as in `control::device`; `usage` while it works; `reach` of
+        /// its wires.
+        40 => Device { kind: u8, usage: u64, source: EnergySource, reach: i32 },
     }
 }
 
@@ -544,6 +548,8 @@ pub struct Prototypes {
     pub routes: Table<Named>,
     pub ammo_categories: Table<Named>,
     pub tuning: Tuning,
+    // --- circuits ---
+    pub signals: crate::signals::SignalProtos,
     /// `(item, recipe)` for single-ingredient recipes, sorted. Derived.
     by_input: Vec<(ItemId, RecipeId)>,
     /// Derived.
@@ -568,6 +574,7 @@ impl Snap for Prototypes {
         self.routes.put(w);
         self.ammo_categories.put(w);
         self.tuning.put(w);
+        self.signals.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut p = Prototypes {
@@ -587,6 +594,7 @@ impl Snap for Prototypes {
             routes: Snap::get(r)?,
             ammo_categories: Snap::get(r)?,
             tuning: Snap::get(r)?,
+            signals: Snap::get(r)?,
             by_input: Vec::new(),
             max_supply: 0,
         };
@@ -610,6 +618,7 @@ impl Snap for Prototypes {
         self.routes.feed(h);
         self.ammo_categories.feed(h);
         self.tuning.feed(h);
+        self.signals.feed(h);
     }
 }
 
@@ -625,6 +634,14 @@ impl Prototypes {
         }
         self.by_input.sort_unstable();
         let supply = |e: &EntityProto| if let EntityData::Pole { supply, .. } = e.data { supply } else { 0 };
+        // --- circuits ---
+        let s = &self.signals;
+        let sizes = [
+            s.virtuals.len(), self.items.len(), self.fluids.len(), self.recipes.len(), self.entities.len(),
+            self.locations.len(), self.asteroid_chunks.len(), self.qualities.len(),
+        ];
+        let levels: Vec<u32> = self.qualities.iter().map(|q| q.1.level).collect();
+        self.signals.index(sizes, &levels);
         self.max_supply = self.entities.iter().map(|(_, e)| supply(e)).max().unwrap_or(0);
     }
 

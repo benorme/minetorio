@@ -1,9 +1,9 @@
 # Player data and anything derived from the game install never enters the repo.
 /local/
 target/
-.gradle/
-build/
-run/
+/mod/.gradle/
+/mod/build/
+/mod/run/
 *.class
 .DS_Store
 __pycache__/

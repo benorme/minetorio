@@ -32,6 +32,10 @@ pub struct StageTimes {
     pub deferred: u64,
     /// Deadlines taken off clock queues, stale ones included.
     pub popped: u64,
+    // --- circuits ---
+    /// Emitters looked at, and networks, combinators and readers evaluated.
+    pub sampled: u64,
+    pub evaluated: u64,
 }
 
 impl StageTimes {
