@@ -482,6 +482,22 @@ impl Space {
         }
     }
 
+    /// Puts back a pod that was already on its way, `left` ticks from landing.
+    pub fn add_pod(&mut self, from: End, to: End, cargo: &[(Key, u32)], tag: u32, left: u32) -> Result<PodId, SpaceError> {
+        for e in [from, to] {
+            match e {
+                End::Silo(s) => _ = self.node_ref(s.0, NodeKind::Silo)?,
+                End::Pad(d) => _ = self.node_ref(d.0, NodeKind::Pad)?,
+                End::Hub(p) => self.check(p)?,
+                End::Ground { location, .. } => _ = self.location(location).ok_or(SpaceError::Unknown)?,
+            }
+        }
+        if matches!(to, End::Silo(_)) || !Self::cargo_is_sound(cargo) {
+            return Err(SpaceError::Invalid);
+        }
+        Ok(self.start_pod_for(from, to, cargo, tag, left))
+    }
+
     fn start_pod(&mut self, from: End, to: End, cargo: &[(Key, u32)], tag: u32) -> PodId {
         let t = &self.tuning;
         let ticks = match (from, to) {
@@ -489,6 +505,9 @@ impl Space {
             (_, End::Hub(_)) => t.pod_across,
             _ => t.pod_down,
         };
+        self.start_pod_for(from, to, cargo, tag, ticks)
+    }
+    fn start_pod_for(&mut self, from: End, to: End, cargo: &[(Key, u32)], tag: u32, ticks: u32) -> PodId {
         let arrive = self.now + ticks.max(1) as Tick;
         let id = self.free_pods.pop().unwrap_or(self.pods.len() as u32);
         if id as usize == self.pods.len() {

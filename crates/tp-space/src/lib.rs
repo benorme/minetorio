@@ -806,6 +806,20 @@ impl Space {
         self.due.push(token);
     }
 
+    /// Whether the next tick has nothing to do.
+    pub fn is_quiet(&self) -> bool {
+        self.due.is_empty() && self.todo.is_empty() && self.stirred.is_empty() && self.flying.is_empty() && self.trades.is_empty()
+    }
+    /// Stands in for [`Space::tick`] if that has nothing to do; else false.
+    pub fn rest(&mut self, now: Tick) -> bool {
+        let quiet = self.is_quiet();
+        if quiet {
+            assert_eq!(now, self.now + 1, "every tick, in order");
+            self.now = now;
+        }
+        quiet
+    }
+
     pub fn tick(&mut self, now: Tick, rng: &mut Rng, query: &impl Query) {
         assert_eq!(now, self.now + 1, "every tick, in order");
         self.now = now;
