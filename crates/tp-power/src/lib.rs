@@ -277,6 +277,10 @@ pub struct Power {
     frozen: BTreeMap<u32, u64>,
     /// Clock jumps not yet drained.
     rehomed: Vec<(MemberId, i64)>,
+    /// Consumers whose clock source changed, not yet drained. Filled only
+    /// while `track_moved` is set.
+    moved: Vec<MemberId>,
+    track_moved: bool,
     /// Scratch for `split`; all `NIL` between calls.
     mark: Vec<u32>,
 }
@@ -370,6 +374,7 @@ impl Power {
             self.frozen.remove(&m.0);
             // The id may be reused before the queue is drained.
             self.rehomed.retain(|r| r.0 != m);
+            self.moved.retain(|&r| r != m);
         }
         *mem = Member { amount: 0, net: NIL, slot: 0, head: NIL, aux: 0, kind: Kind::Free };
         self.free_members.push(m.0);
@@ -449,8 +454,47 @@ impl Power {
     /// Sets a consumer's draw in joules per tick, idle drain included. O(1).
     #[inline]
     pub fn set_draw(&mut self, m: MemberId, joules_per_tick: f64) {
+        self.set_draw_uj(m, to_uj(joules_per_tick, MAX_RATE_UJ));
+    }
+
+    /// [`Power::set_draw`] in microjoules per tick, capped at [`MAX_RATE_UJ`].
+    #[inline]
+    pub fn set_draw_uj(&mut self, m: MemberId, uj_per_tick: u64) {
         debug_assert!(self.members[m.idx()].kind == Kind::Consumer);
-        self.set_amount(m, to_uj(joules_per_tick, MAX_RATE_UJ));
+        self.set_amount(m, uj_per_tick.min(MAX_RATE_UJ));
+    }
+
+    /// Sets an accumulator's stored energy in microjoules, capped at its
+    /// capacity.
+    ///
+    /// Exact only while detached: call it before [`Power::attach`]. An attached accumulator only owns the average of
+    /// its pool, so there this replaces that average: the network's store
+    /// changes by `uj - charge(m)`, and the result is shared by the pool. To
+    /// restore several individual charges, set each one before attaching it;
+    /// the pool then holds exactly their sum.
+    pub fn set_charge(&mut self, m: MemberId, uj: u64) {
+        let mem = self.members[m.idx()];
+        debug_assert!(mem.kind == Kind::Accumulator);
+        let spec = self.acc_specs[mem.aux as usize];
+        let uj = uj.min(spec.capacity);
+        let single = [(mem.net, mem.slot)];
+        let ents: &[(u32, u32)] = match mem.net {
+            NIL => {
+                self.members[m.idx()].amount = uj;
+                return;
+            }
+            MULTI => &self.multi[&m.0],
+            _ => &single,
+        };
+        let k = ents.len();
+        for (i, &(n, _)) in ents.iter().enumerate() {
+            let spec = spec.share(k, i);
+            let accs = &mut self.nets[n as usize].accs;
+            let at = accs.binary_search_by(|g| g.spec.cmp(&spec)).expect("pool");
+            let g = &mut accs[at];
+            g.charge = g.charge - g.charge / g.count as u128 + share(uj, k, i) as u128;
+            self.rest[n as usize] = ACTIVE;
+        }
     }
 
     /// Sets what a generator could produce this tick, in joules. Call it only
@@ -528,6 +572,9 @@ impl Power {
             if self.members[m as usize].kind != Kind::Consumer {
                 continue;
             }
+            if self.track_moved {
+                self.moved.push(MemberId(m));
+            }
             self.frozen.remove(&m);
             if nets.is_empty() {
                 if old != 0 {
@@ -551,6 +598,27 @@ impl Power {
     /// consumer appears once per call that moved it; jumps add up.
     pub fn drain_rehomed(&mut self) -> std::vec::Drain<'_, (MemberId, i64)> {
         self.rehomed.drain(..)
+    }
+
+    /// Takes every consumer whose clock source (its list of networks) changed,
+    /// including attaching, detaching, and moves between clocks that read the
+    /// same, which [`Power::drain_rehomed`] leaves out. Once per call that
+    /// moved it. Other members have no clock and are never listed.
+    ///
+    /// The caller must enable this with [`Power::set_track_moved`]; otherwise
+    /// it is always empty. Once enabled, drain it regularly: the queue is
+    /// independent of `drain_rehomed` and part of every snapshot.
+    pub fn drain_moved(&mut self) -> std::vec::Drain<'_, MemberId> {
+        self.moved.drain(..)
+    }
+
+    /// Turns the [`Power::drain_moved`] queue on or off (off by default). The
+    /// setting is part of the state. Turning it off empties the queue.
+    pub fn set_track_moved(&mut self, on: bool) {
+        self.track_moved = on;
+        if !on {
+            self.moved.clear();
+        }
     }
 
     /// Takes the member out of all its networks. Returns, for an accumulator,

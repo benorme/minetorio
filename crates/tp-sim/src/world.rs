@@ -617,7 +617,8 @@ impl World {
             | ActionKind::WireCopper { .. }
             | ActionKind::SetControl { .. }
             | ActionKind::SetCombinator { .. }
-            | ActionKind::SetDevice { .. }) => self.apply_circuit(k)?,
+            | ActionKind::SetDevice { .. }
+            | ActionKind::SetFiltering { .. }) => self.apply_circuit(k)?,
             ActionKind::SetResearch { force, tech, queue } => self.set_research(force, tech, queue)?,
             ActionKind::SetDay { surface, day } => {
                 self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?.day = day;

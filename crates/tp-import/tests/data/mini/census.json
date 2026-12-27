@@ -7,7 +7,7 @@
   "electric_networks": 2,
   "logistic_networks": 1,
   "robots_in_networks": 7,
-  "entities": 60,
+  "entities": 61,
   "belt_items": 5,
   "robots_in_flight": 2,
   "rolling_stock": 2
@@ -17,7 +17,7 @@
    "platform": null,
    "chunks": 2,
    "fluid_segments": 2,
-   "entities": 58,
+   "entities": 59,
    "entities_by_type": {
     "transport-belt": 2,
     "underground-belt": 2,
@@ -69,7 +69,8 @@
     "cliff": 1,
     "item-entity": 1,
     "fish": 1,
-    "resource": 3
+    "resource": 3,
+    "segmented-unit": 1
    },
    "entities_by_name": {
     "slats": 2,
@@ -123,7 +124,8 @@
     "dropped": 1,
     "minnow": 1,
     "soft-ore": 2,
-    "seep": 1
+    "seep": 1,
+    "worm": 1
    },
    "tiles_by_name": {
     "pond": 1025,
@@ -157,7 +159,7 @@
   "crew": {
    "technologies_researched": 1,
    "technologies_total": 2,
-   "current_research": "wider-pegs",
+   "current_research": "wider-pegs-2",
    "research_progress": 0.75,
    "bonuses": {
     "inserter_stack_size_bonus": 2

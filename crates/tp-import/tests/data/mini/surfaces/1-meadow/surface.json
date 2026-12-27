@@ -31,8 +31,9 @@
  },
  "segmented_units": [
   {
-   "id": 99,
+   "id": 7,
    "name": "worm",
+   "force": "wilds",
    "health": 5,
    "max_health": 9,
    "speed": 0,
@@ -44,7 +45,19 @@
     }
    ],
    "segments": [
-    45
+    {
+     "id": 98,
+     "name": "worm",
+     "x": 1,
+     "y": 2,
+     "orientation": 5
+    },
+    {
+     "name": "worm-part",
+     "x": 1,
+     "y": 9,
+     "orientation": 6
+    }
    ]
   }
  ],
@@ -63,7 +76,7 @@
     }
    ],
    "units": [
-    99
+    7
    ]
   }
  ]

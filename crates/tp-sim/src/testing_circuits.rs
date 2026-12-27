@@ -12,7 +12,7 @@ pub fn protos() -> Prototypes {
     let electric = EnergySource { kind: source::ELECTRIC, effectivity: BP as u32, ..Default::default() };
     let unit = |n: &str, h: u8, kind: u8, usage: u64, source: EnergySource| {
         let data = EntityData::Device { kind, usage, source, reach: 9 * FX };
-        (n.to_string(), EntityProto { w: 1, h, solid: true, mask: 1, mined: vec![], fluid_boxes: vec![], data })
+        (n.to_string(), EntityProto { w: 1, h, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined: vec![], fluid_boxes: vec![], data })
     };
     let mut rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
     let kw = |n: u64| n * parse_energy("1kW").unwrap();

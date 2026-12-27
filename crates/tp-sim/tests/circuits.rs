@@ -857,3 +857,60 @@ fn replays_and_reloads_agree() {
     seen.dedup();
     assert_eq!(seen.len(), whole.len());
 }
+
+/// Filter mode with nothing listed moves nothing, from a bin or a belt, by the
+/// builder or by an action; a list, or leaving the listed alone, works as ever.
+#[test]
+fn filtering_by_an_empty_list_moves_nothing() {
+    let mut b = WorldBuilder::new(Arc::new(c::protos()), 1);
+    b.surface("", Pos::new(0, 0), Day::default());
+    b.free_power(S);
+    let p = b.protos().clone();
+    let put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, dir: Dir| {
+        let pos = Pos::new(x * FX + FX / 2, y * FX + FX / 2);
+        b.entity(EntityInfo { pos, proto: p.entity(n).unwrap(), surface: S, dir, quality: PLAIN, force: ForceId(0) }).unwrap()
+    };
+    let ratchets = ItemStack { item: p.item("ratchet").unwrap(), quality: PLAIN, count: 20 };
+    let mut rows = vec![];
+    // Filtering, leaving the listed, and one ratchet listed.
+    for (y, (filtering, leave_listed, listed)) in
+        [(true, false, false), (true, true, false), (true, false, true), (false, false, false)].into_iter().enumerate()
+    {
+        let y = y as i32 * 3;
+        let from = put(&mut b, "bin", 0, y, Dir::N);
+        let arm = put(&mut b, "claw", 1, y, Dir::W);
+        let to = put(&mut b, "bin", 2, y, Dir::N);
+        let belt = put(&mut b, "slatway", 5, y, Dir::N);
+        let other = put(&mut b, "claw", 6, y, Dir::W);
+        let end = put(&mut b, "bin", 7, y, Dir::N);
+        b.slot(from, role::MAIN, 0, ratchets);
+        // Upstream of the arm, so it passes within reach.
+        b.line_item(belt, 0, 200, ItemStack { count: 1, ..ratchets });
+        for a in [arm, other] {
+            if listed {
+                b.filter(a, role::MAIN, 3, ratchets.item, None);
+            }
+            b.arm(a, tp_sim::build::ArmSetup { filtering, leave_listed, ..Default::default() });
+        }
+        rows.push((arm, to, end));
+    }
+    assert_eq!(b.ignored, 0);
+    let mut d = Driver::powered(c::protos()).resume(b.finish());
+    d.run(1200);
+    let have = |d: &Driver| rows.iter().map(|r| (d.count(r.1, role::MAIN, "ratchet"), d.count(r.2, role::MAIN, "ratchet"))).collect::<Vec<_>>();
+    assert_eq!(have(&d), [(0, 0), (20, 1), (20, 1), (20, 1)]);
+    assert!(d.world.arm_filtering(rows[0].0) && !d.world.arm_filtering(rows[3].0));
+    assert_eq!(quiet(&mut d, 500), (0, 0, 0, 0));
+    // A wire that comes and goes leaves the player's choice alone.
+    let teller = { d.build("teller", 1, -2); d.run(1); d.at(1, -2) };
+    d.control(rows[0].0, Control { sets: set::FILTERS, ..Default::default() });
+    d.wire((rows[0].0, 0), (teller, 0));
+    d.run(100);
+    d.act(ActionKind::Mine { entity: teller });
+    d.run(300);
+    assert_eq!(have(&d)[0], (0, 0));
+    d.act(ActionKind::SetFiltering { entity: rows[0].0, on: false });
+    d.run(1200);
+    assert_eq!(have(&d)[0], (20, 0));
+    assert_eq!(refused(&mut d), 0);
+}

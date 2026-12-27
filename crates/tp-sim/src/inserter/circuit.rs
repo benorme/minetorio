@@ -19,8 +19,8 @@ impl Inserters {
         let list = &mut self.filters.data[at as usize..];
         let (head, slots) = list.split_first_mut().expect("has a header");
         let slots = &mut slots[..head.item.idx()];
-        let mut changed = head.quality != STRICT;
-        head.quality = STRICT;
+        let mut changed = head.quality.0 & BY_WIRE == 0;
+        head.quality.0 |= BY_WIRE;
         let mut items = items.map(|(item, quality)| Filter { item, quality, any: false });
         for s in slots {
             let new = items.next().unwrap_or_default();
@@ -31,19 +31,41 @@ impl Inserters {
     }
 }
 
-/// In a list's header: filters come from a network, so an empty list means
+/// Bits of `quality` in a list's header. With any set, an empty list means
 /// "none of these" and not "no filter".
-pub(super) const STRICT: QualityId = QualityId(1);
+const BY_WIRE: u8 = 1;
+const BY_PLAYER: u8 = 2;
 
 impl World {
-    /// The filters stay as the network left them, but an empty list is no
-    /// filter again.
-    pub(crate) fn inserter_release_filters(&mut self, i: usize) {
+    /// Set or clear a header bit; true if that changed it.
+    fn inserter_strict(&mut self, i: usize, bit: u8, on: bool) -> bool {
         let h = &self.inserters.hot[i];
-        if h.filters != NOTHING && self.inserters.filters.data[h.filters as usize].quality == STRICT {
-            self.inserters.filters.data[h.filters as usize].quality = QualityId(0);
+        let Some(head) = self.inserters.filters.data.get_mut(h.filters as usize) else { return false };
+        let new = if on { head.quality.0 | bit } else { head.quality.0 & !bit };
+        let changed = std::mem::replace(&mut head.quality.0, new) != new;
+        if changed {
             self.ents.enqueue(h.id);
         }
+        changed
+    }
+    /// The filters stay as the network left them, but an empty list is no
+    /// filter again, unless the player said so.
+    pub(crate) fn inserter_release_filters(&mut self, i: usize) {
+        self.inserter_strict(i, BY_WIRE, false);
+    }
+    /// Filter even by an empty list, which then lets nothing through.
+    pub(crate) fn inserter_filtering(&mut self, id: EntityId, on: bool) -> Result<(), Reject> {
+        self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
+        let i = self.inserter_row(id).ok_or(Reject::NotSupported)?;
+        if self.inserters.hot[i].filters == NOTHING {
+            return Err(Reject::NotSupported);
+        }
+        self.inserter_strict(i, BY_PLAYER, on);
+        Ok(())
+    }
+    pub fn arm_filtering(&self, id: EntityId) -> bool {
+        let list = self.inserter_row(id).map_or(NOTHING, |i| self.inserters.hot[i].filters);
+        self.inserters.filters.data.get(list as usize).is_some_and(|f| f.quality.0 & BY_PLAYER != 0)
     }
 
     /// Zero gives the hand back its own size.

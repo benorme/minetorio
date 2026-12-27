@@ -171,7 +171,7 @@ impl Inserters {
         let head = self.filters.data[list as usize];
         let slots = &self.filters.data[list as usize + 1..][..head.item.idx()];
         let mut set = slots.iter().filter(|f| f.item.is_some()).peekable();
-        (set.peek().is_none() && head.quality != circuit::STRICT) || set.any(|f| f.item == item && (f.any || f.quality == q)) != head.any
+        (set.peek().is_none() && head.quality.0 == 0) || set.any(|f| f.item == item && (f.any || f.quality == q)) != head.any
     }
 }
 

@@ -166,7 +166,7 @@ def grounds(assets):
     return im
 
 
-SCENES = ("tracks", "yard", "yard-walk", "wild", "street", "walk", "items", "ground")
+SCENES = ("ground-tiled", "forest-top", "tracks", "yard", "yard-walk", "wild", "street", "walk", "items", "ground")
 
 
 def run(assets, out, index, only):
@@ -202,6 +202,23 @@ def _one(job):
         sizes(scene(lib, f, eye, 1100, 620, floor, (0, -12, 40, 15)), "walk", out)
         eye = Eye(1100, 620, (9.6 * 16, 27, 13.9 * 16), -42, -8)
         sizes(scene(lib, f, eye, 1100, 620, floor, (-14, -12, 26, 16)), "walk2", out)
+    if want("ground-tiled"):                                    # 16x16 tiles, any variant anywhere, an ore patch on each
+        from tp_art.ground import GROUND
+        ores = ("iron-ore", "copper-ore", "coal", "stone", "uranium-ore", "calcite", "tungsten-ore", "scrap")
+        im = Image.new("RGB", (4 * 520, 2 * 520), BG)
+        for i, g in enumerate(GROUND):
+            c = Canvas(512, 512).draw(lib, Top(0, 0, 2), ground(lambda x, z: G + "%s_%d" % (g, _hash(x, z, i, 77) % 3), 0, 0, 16, 16))
+            for k, n in enumerate(ores):
+                for t in range(4):
+                    c.draw(lib, Top(0, 0, 2), quads(lib, n, (1 + k % 4 * 4 + t % 2, 10 + k // 4 * 3 + t // 2), 0, (t + k) % 3))
+            im.paste(c.image(), (i % 4 * 520, i // 4 * 520))
+        sizes(im, "ground-tiled", out)
+    if want("forest-top"):
+        names = [n for n in lib.model("index")["families"]["nature"] if "tree" in n or "trunk" in n]
+        c = Canvas(1280, 768).draw(lib, Top(0, 0, 2), ground(turf, 0, 0, 40, 24))
+        for i in range(330):
+            c.draw(lib, Top(0, 0, 2), quads(lib, names[_hash(i, 70) % len(names)], (_hash(i, 71) % 39, _hash(i, 72) % 23), 0, i % 3))
+        sizes(c.image(), "forest-top", out)
     if want("yard"):
         sizes(scene(lib, yard(), Iso(2 * 30 * 16, 190), 2360, 1240, yard_floor, (0, -4, 44, 29)), "yard", out)
     if want("yard-walk"):

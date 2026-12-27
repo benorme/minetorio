@@ -21,9 +21,9 @@ pub enum SignalKind {
     Fluid = 2,
     Recipe = 3,
     Entity = 4,
-    /// `SignalProtos::locations`.
+    /// `Prototypes::locations`.
     Location = 5,
-    /// `SignalProtos::chunks`.
+    /// `Prototypes::asteroid_chunks`.
     Chunk = 6,
     Quality = 7,
 }
@@ -63,13 +63,11 @@ state_struct! {
     }
 }
 
-/// Signal data in [`Prototypes`]. The tables may stay empty.
+/// Signal data in [`Prototypes`].
 #[derive(Clone, Debug, Default)]
 pub struct SignalProtos {
+    /// The names of `Prototypes::virtual_signals` with what the sim needs.
     pub virtuals: Table<VirtualProto>,
-    /// Kinds without a table of their own in the sim: names only.
-    pub locations: Table<VirtualProto>,
-    pub chunks: Table<VirtualProto>,
     /// `(kind, index)` in display order. What is not listed comes after, by
     /// kind and index.
     pub order: Vec<(u8, u16)>,
@@ -85,23 +83,17 @@ pub struct SignalProtos {
 impl Snap for SignalProtos {
     fn put(&self, w: &mut Writer) {
         self.virtuals.put(w);
-        self.locations.put(w);
-        self.chunks.put(w);
         self.order.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         Ok(SignalProtos {
             virtuals: Snap::get(r)?,
-            locations: Snap::get(r)?,
-            chunks: Snap::get(r)?,
             order: Snap::get(r)?,
             ..Default::default()
         })
     }
     fn feed(&self, h: &mut Hasher64) {
         self.virtuals.feed(h);
-        self.locations.feed(h);
-        self.chunks.feed(h);
         self.order.feed(h);
     }
 }

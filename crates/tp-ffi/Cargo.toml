@@ -10,5 +10,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 tp-base.workspace = true
 tp-sim.workspace = true
-# Used by `real::load_bundle` only.
 tp-import.workspace = true
+
+[dev-dependencies]
+tp-circuit.workspace = true

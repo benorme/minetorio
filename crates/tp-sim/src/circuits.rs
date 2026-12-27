@@ -542,6 +542,10 @@ impl World {
                 self.set_device(entity, settings)?;
                 self.changed(entity);
             }
+            ActionKind::SetFiltering { entity, on } => {
+                self.inserter_filtering(entity, on)?;
+                self.changed(entity);
+            }
             _ => return Err(Reject::NotSupported),
         }
         Ok(())

@@ -6,10 +6,11 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One entity as a GUI shows it.
+ * One entity as a GUI shows it. A screen that knows nothing of its class can
+ * still show {@code status}, the inventories, and every fact by its unit.
  *
  * @param entityClass a {@code Layout.CLASS_*}
- * @param state a {@code Layout.STATE_*}
+ * @param state a {@code Layout.STATE_*, DRILL_*, LAB_*} or {@code ARM_*}, by class
  * @param progress of the current job, 0..65535
  * @param recipe -1 for none
  * @param energy a {@code Layout.ENERGY_*}
@@ -17,15 +18,35 @@ import org.jspecify.annotations.Nullable;
  * @param clockRate speed its power network allows, 0..65535
  * @param craftLen time per craft at full power, in 1/2^20 tick
  * @param draw electric draw at full power, micro-joules per tick
+ * @param status a {@code Layout.STATUS_*}, whatever the class
  */
 public record EntityDetail(int surface, ChunkData.Entity entity, int entityClass, int state, int progress, int recipe, int recipeQuality,
-		int energy, int bonusProgress, int cycles, int clockRate, int force, long craftLen, long draw, List<Inventory> inventories) {
+		int energy, int bonusProgress, int cycles, int clockRate, int force, long craftLen, long draw, int status, List<Inventory> inventories,
+		List<Fact> facts) {
 	/** {@code item} is -1 when empty; with a count of 0 the slot is reserved for it. */
 	public record Slot(int item, int quality, int count, int filter) {
 	}
 
-	/** {@code bar} and slot filters mean something only if {@code hasSettings}. */
-	public record Inventory(int role, boolean hasSettings, int bar, List<Slot> slots) {
+	/** {@code flags} are {@code Layout.INV_*}. */
+	public record Inventory(int role, int flags, int bar, List<Slot> slots) {
+		public boolean is(int flag) {
+			return (this.flags & flag) != 0;
+		}
+	}
+
+	/** {@code key} is a {@code Layout.FACT_*}, {@code unit} a {@code Layout.UNIT_*}. */
+	public record Fact(int key, int unit, long value) {
+	}
+
+	/** The first fact with this key, or {@code otherwise}. */
+	public long fact(int key, long otherwise) {
+		for (Fact f : this.facts) {
+			if (f.key == key) {
+				return f.value;
+			}
+		}
+
+		return otherwise;
 	}
 
 	/** The inventory with this {@code Layout.ROLE_*}, or null. */
@@ -64,11 +85,19 @@ public record EntityDetail(int surface, ChunkData.Entity entity, int entityClass
 				slots[k] = new Slot(id(s, p), u8(s, p + 2), s.get(Layout.I32, p + 4), id(s, p + 8));
 			}
 
-			inventories[i] = new Inventory(u8(s, o), (u8(s, o + 1) & Layout.INV_SETTINGS) != 0, u16(s, o + 2), List.of(slots));
+			inventories[i] = new Inventory(u8(s, o), u8(s, o + 1), u16(s, o + 2), List.of(slots));
 			o = p;
 		}
 
+		Fact[] facts = new Fact[u16(s, o)];
+		o += 2;
+
+		for (int i = 0; i < facts.length; i++, o += Layout.FACT) {
+			facts[i] = new Fact(u16(s, o), u8(s, o + 2), s.get(Layout.I64, o + 4));
+		}
+
 		return new EntityDetail(u16(s, 2), ChunkData.Entity.read(s, 4), u8(s, 22), u8(s, 23), u16(s, 24), id(s, 26), u8(s, 28), u8(s, 29),
-				u16(s, 30), s.get(Layout.I32, 32), u16(s, 36), u8(s, 38), s.get(Layout.I64, 40), s.get(Layout.I64, 48), List.of(inventories));
+				u16(s, 30), s.get(Layout.I32, 32), u16(s, 36), u8(s, 38), s.get(Layout.I64, 40), s.get(Layout.I64, 48), u8(s, 56),
+				List.of(inventories), List.of(facts));
 	}
 }

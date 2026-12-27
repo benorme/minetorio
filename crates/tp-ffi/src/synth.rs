@@ -273,14 +273,16 @@ impl World {
                 if e.proto == BELT { return Err(Reject::NotSupported); }
                 self.grid.retain(|_, v| *v != entity.0);
                 self.entities[entity.idx()] = None;
-                self.events.push(Event::EntityRemoved { entity, surface: SurfaceId(0), pos: e.pos });
+                self.events.push(Event::EntityRemoved {
+                    entity, surface: SurfaceId(0), pos: e.pos, proto: EntityProtoId(e.proto), dir: e.dir, quality: QualityId(0),
+                });
             }
             ActionKind::Rotate { entity, dir } => {
                 let e = live(self, entity)?;
                 if e.proto == BELT { return Err(Reject::NotSupported); }
                 // Every rotatable demo footprint is square.
                 self.entities[entity.idx()] = Some(Entity { dir: Dir(dir.0 & 12), ..e });
-                self.events.push(Event::EntityChanged { entity });
+                self.events.push(Event::EntityChanged { entity, old_dir: e.dir });
             }
             // Every entity is a bottomless source of anything.
             ActionKind::TakeStack { entity, item, count, .. } => {
@@ -294,11 +296,7 @@ impl World {
                 live(self, entity)?;
                 self.events.push(Event::GiveItems { player, stack });
             }
-            ActionKind::CreateSurface {}
-            | ActionKind::SetTiles { .. }
-            | ActionKind::SetRecipe { .. }
-            | ActionKind::SetFilter { .. }
-            | ActionKind::SetBar { .. } => return Err(Reject::NotSupported),
+            _ => return Err(Reject::NotSupported),
         }
         Ok(())
     }
@@ -416,7 +414,7 @@ impl Core for World {
         out.append(&mut self.events);
     }
 
-    fn frame(&mut self, _view: usize, p: &ViewParams, out: &mut Vec<u8>) {
+    fn frame(&self, p: &ViewParams, out: &mut Vec<u8>) {
         let inside = |at: Pos| p.surface == 0 && p.sees(at);
         begin_frame(out);
         let mut counts = [0u32; 3];
@@ -426,11 +424,8 @@ impl Core for World {
                     let p = l.at(lane, d);
                     if !inside(p) { continue; }
                     let q = l.at(lane, d + SPEED);
-                    out.extend_from_slice(&p.x.to_le_bytes());
-                    out.extend_from_slice(&p.y.to_le_bytes());
-                    out.extend_from_slice(&5i16.to_le_bytes());
-                    out.extend_from_slice(&((i / 6 % ITEMS.len()) as u16).to_le_bytes());
-                    out.extend_from_slice(&[0, 1, (q.x - p.x) as i8 as u8, (q.y - p.y) as i8 as u8]);
+                    let v = ((q.x - p.x) as i8, (q.y - p.y) as i8);
+                    put_belt_item(out, p, BELT_ITEM_Y, (i / 6 % ITEMS.len()) as u16, 0, 1, v);
                     counts[0] += 1;
                 }
             }
@@ -438,20 +433,24 @@ impl Core for World {
         let live = || self.entities.iter().enumerate().filter_map(|(i, e)| Some((i as u32, e.as_ref()?)));
         for (id, e) in live().filter(|(_, e)| e.proto == ARM_P && inside(e.pos)) {
             let (rot, item) = self.arm_pose(id, e);
-            out.extend_from_slice(&id.to_le_bytes());
-            out.extend_from_slice(&e.pos.x.to_le_bytes());
-            out.extend_from_slice(&e.pos.y.to_le_bytes());
-            out.extend_from_slice(&rot.to_le_bytes());
-            out.extend_from_slice(&(FX as u16).to_le_bytes());
-            out.extend_from_slice(&item.to_le_bytes());
-            out.extend_from_slice(&[0, (item != NO_ITEM) as u8, 0, 0, 0, 0]);
+            let held = item != NO_ITEM;
+            put_arm(out, &ArmRecord {
+                id,
+                base: e.pos,
+                rotation: rot,
+                extension: FX as u16,
+                item,
+                quality: 0,
+                count: held as u8,
+                state: if held { ARM_TO_DROP } else { ARM_TO_PICKUP },
+            });
             counts[1] += 1;
         }
         for (id, _) in live().filter(|(_, e)| {
             ENTITIES[e.proto as usize].flags & PF_ANIMATED != 0 && inside(e.pos)
         }) {
             let (state, progress) = self.anim(id);
-            put_anim(out, id, state, progress);
+            put_anim(out, id, state != 0, progress, if state != 0 { STATUS_WORKING } else { STATUS_WAIT_INPUT }, u8::MAX);
             counts[2] += 1;
         }
         end_frame(out, self.tick, counts);
@@ -468,6 +467,7 @@ impl Core for World {
         ids.dedup();
         w.u32(ids.len() as u32);
         for id in ids { put_entity(w, &self.get(id).unwrap().stat(id)); }
+        w.u32(0);
     }
 
     fn entity(&self, id: u32) -> Option<Vec<u8>> {
@@ -476,11 +476,12 @@ impl Core for World {
         let mut d = Detail::idle(0, class_of(&ENTITIES[e.proto as usize]));
         if animated {
             let (working, progress) = self.anim(id);
-            d.state = if working != 0 { STATE_WORKING } else { STATE_WAITING };
+            (d.state, d.status) = if working != 0 { (STATE_WORKING, STATUS_WORKING) } else { (STATE_WAITING, STATUS_WAIT_INPUT) };
             d.progress = progress as u16 * 257;
         }
         let mut w = Writer::default();
         d.put(&mut w, &e.stat(id), 0);
+        w.u16(0);
         Some(w.buf)
     }
 
@@ -496,6 +497,8 @@ impl Core for World {
                 w.buf.extend_from_slice(&[p.w, p.h, p.height, p.flags, class_of(p)]);
                 w.u16(0);
                 w.u64(0);
+                w.u8(0);
+                w.u16(0);
             }),
             TABLE_SURFACES => table(SURFACES.iter().map(|s| (s.0, s)), |w, _, s| {
                 w.i32(s.1);
@@ -506,7 +509,7 @@ impl Core for World {
                 w.i32(10_000);
                 w.u8(u8::MAX);
             }),
-            TABLE_FLUIDS | TABLE_RECIPES => table(std::iter::empty::<(&str, ())>(), |_, _, ()| {}),
+            TABLE_FLUIDS | TABLE_RECIPES | TABLE_RESOURCES | TABLE_TECHS => table(std::iter::empty::<(&str, ())>(), |_, _, ()| {}),
             _ => return None,
         })
     }
@@ -543,6 +546,8 @@ fn class_of(p: &ProtoRow) -> u8 {
     match p.name {
         "stub-crate" => CLASS_CHEST,
         _ if p.flags & PF_ANIMATED != 0 => CLASS_CRAFTER,
+        _ if p.flags & PF_BELT != 0 => CLASS_BELT,
+        _ if p.flags & PF_ARM != 0 => CLASS_INSERTER,
         _ => CLASS_INERT,
     }
 }

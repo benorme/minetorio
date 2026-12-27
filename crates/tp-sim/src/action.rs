@@ -67,6 +67,9 @@ state_enum! {
         43 => SetCombinator { entity: EntityId, params: tp_circuit::Params },
         /// Settings of a lamp, speaker, display panel or power switch.
         44 => SetDevice { entity: EntityId, settings: DeviceSettings },
+        /// Have an arm filter even while its list is empty, which then lets
+        /// nothing through. Off, an empty list is no filter.
+        45 => SetFiltering { entity: EntityId, on: bool },
     }
 }
 
@@ -129,7 +132,7 @@ state_enum! {
         // --- circuits ---
         /// A speaker starts or stops. `value` is the signal its condition
         /// looks at. What to play or show is in its settings.
-        30 => Speaker { entity: EntityId, playing: bool, value: i32 },
+        40 => Speaker { entity: EntityId, playing: bool, value: i32 },
     }
 }
 

@@ -19,11 +19,12 @@ public sealed interface SimEvent {
 	record Built(int surface, ChunkData.Entity entity) implements SimEvent {
 	}
 
-	record Removed(int entity, int surface, int x, int z) implements SimEvent {
+	/** As it was, position as built. */
+	record Removed(int surface, ChunkData.Entity entity) implements SimEvent {
 	}
 
-	/** Direction, recipe or another setting. */
-	record Changed(int entity) implements SimEvent {
+	/** Direction, recipe or another setting; {@code oldDir} differs only if it was turned. */
+	record Changed(int entity, int oldDir) implements SimEvent {
 	}
 
 	record GiveItems(int player, int item, int quality, int count) implements SimEvent {
@@ -33,11 +34,20 @@ public sealed interface SimEvent {
 	record Rejected(int player, int seq, int reason) implements SimEvent {
 	}
 
+	/** An item lost its place on a belt that changed. Position in 1/256 tile. */
+	record ItemSpilled(int surface, int x, int z, int item, int quality, int count) implements SimEvent {
+	}
+
+	record ResearchFinished(int force, int tech, int level) implements SimEvent {
+	}
+
+	/** Tile coordinates. */
+	record OreGone(int surface, int x, int z) implements SimEvent {
+	}
+
 	/**
 	 * Not on the wire: {@link SimHost} sends this after each of the three entity
-	 * events, with everything needed to refresh the tiles involved. Where the core
-	 * does not say what stood there before, {@code entity} has a {@code span}
-	 * wide enough to cover it; after a removal its prototype is unknown and 0.
+	 * events, with the footprint whose tiles need a refresh.
 	 */
 	record EntityEvent(byte kind, int surface, ChunkData.Entity entity) implements SimEvent {
 	}
@@ -70,12 +80,13 @@ public sealed interface SimEvent {
 				o += 18;
 			}
 			case Layout.EV_REMOVED -> {
-				out.accept(new Removed(s.get(Layout.I32, o), u16(s, o + 4), s.get(Layout.I32, o + 6), s.get(Layout.I32, o + 10)));
-				o += 14;
+				out.accept(new Removed(u16(s, o + 4), new ChunkData.Entity(s.get(Layout.I32, o), u16(s, o + 14), s.get(Layout.I32, o + 6),
+						s.get(Layout.I32, o + 10), u8(s, o + 16), u8(s, o + 17), 0)));
+				o += 18;
 			}
 			case Layout.EV_CHANGED -> {
-				out.accept(new Changed(s.get(Layout.I32, o)));
-				o += 4;
+				out.accept(new Changed(s.get(Layout.I32, o), u8(s, o + 4)));
+				o += 5;
 			}
 			case Layout.EV_GIVE_ITEMS -> {
 				out.accept(new GiveItems(u16(s, o), u16(s, o + 2), u8(s, o + 4), s.get(Layout.I32, o + 5)));
@@ -84,6 +95,19 @@ public sealed interface SimEvent {
 			case Layout.EV_REJECTED -> {
 				out.accept(new Rejected(u16(s, o), s.get(Layout.I32, o + 2), u8(s, o + 6)));
 				o += 7;
+			}
+			case Layout.EV_ITEM_SPILLED -> {
+				out.accept(new ItemSpilled(u16(s, o), s.get(Layout.I32, o + 2), s.get(Layout.I32, o + 6), u16(s, o + 10), u8(s, o + 12),
+						s.get(Layout.I32, o + 13)));
+				o += 17;
+			}
+			case Layout.EV_RESEARCH_FINISHED -> {
+				out.accept(new ResearchFinished(u8(s, o), u16(s, o + 1), s.get(Layout.I32, o + 3)));
+				o += 7;
+			}
+			case Layout.EV_ORE_GONE -> {
+				out.accept(new OreGone(u16(s, o), s.get(Layout.I32, o + 2), s.get(Layout.I32, o + 6)));
+				o += 10;
 			}
 			// The ABI version pins the set of kinds, so this is a bug.
 			default -> throw new IllegalStateException("Unknown event kind " + kind);

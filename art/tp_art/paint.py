@@ -103,6 +103,8 @@ def deck(m="gun", base=2):
         for y in range(2, f.h - 2):
             for x in range(2, f.w - 2):
                 a, b = x % 8, y % 8
+                if f.w * f.h > 900 and (x // 8 + y // 8) % 3:
+                    continue
                 if (b == 1 and a in (1, 2, 3)) or (b == 5 and a in (5, 6, 7)):
                     f.set(x, y, (m, min(3, base + 1)))
                 elif (b == 2 and a in (1, 2, 3)) or (b == 6 and a in (5, 6, 7)):
@@ -415,20 +417,29 @@ def glyph(rows, m, tone=3, x=None, y=None, shade=True):
 
 # ---- wild surfaces -----------------------------------------------------------
 
-def leaves(m, seed=0, drip=False):
-    """Foliage in 2 px clumps, lit from above, with a ragged cut-out rim."""
+def leaves(m, seed=0, drip=False, crown=False, ember=None):
+    """Foliage in 2 px clumps with ragged gaps. `crown` is for the face seen
+    from above: its corners fall away, so the canopy is a rough round. `ember`
+    smoulders in a few clumps."""
     def fn(f):
+        r = min(f.w, f.h) / 2
         for y in range(f.h):
             for x in range(f.w):
                 h = _hash(x // 2, (y + x // 4) // 2, seed, 11) % 9
                 t = 0 if h < 2 else 1 if h < 5 else 2 if h < 8 else 3
-                if y < 2 and t < 3:
+                if y < 2 and t < 3 and not crown:
                     t += 1
+                gap = _hash(x // 2, y // 2, seed, 13) % 10
                 edge = min(x, f.w - 1 - x, y, f.h - 1 - y)
-                if drip and f.h - 1 - y < 6 and _hash(x, seed, 12) % 6 > f.h - 1 - y:
+                if crown:
+                    q = ((x + .5 - f.w / 2) ** 2 + (y + .5 - f.h / 2) ** 2) ** .5 / r
+                    hole = q + gap * .05 > 1.12 or gap < 2
+                else:
+                    hole = gap < (6 if edge == 0 else 4 if edge < 3 else 2)
+                if hole or (drip and f.h - 1 - y < 6 and _hash(x, seed, 12) % 6 > f.h - 1 - y):
                     f.set(x, y, None)
-                elif _hash(x // 2, y // 2, seed, 13) % 10 < (6 if edge == 0 else 4 if edge < 3 else 2):
-                    f.set(x, y, None)
+                elif ember and _hash(x // 3, y // 2, seed, 14) % 17 == 0:
+                    f.set(x, y, (ember, 1 if x % 3 == 1 else 0))
                 else:
                     f.set(x, y, (m, t))
     return Paint(fn)
@@ -459,8 +470,13 @@ def crag(m="stone", seam=None, base=2, seed=0):
                 if y == f.h - 1 and f.h > 3:
                     t = base - 1
                 f.set(x, y, (m, max(0, min(3, t))))
-                if seam and (y + a * 3) % 6 == 5 and _hash(a, y, seed, 4) % 2:
-                    f.set(x, y, (seam, 2))
+        for i in range(max(1, f.w * f.h // 900) if seam and f.w > 7 and f.h > 7 else 0):
+            # A few long fissures: dull red, two wide, hotter where they start.
+            x, y = f.w // 5 + _hash(seed, i, f.w, 4) % max(1, f.w * 3 // 5), _hash(seed, i, f.h, 5) % max(1, f.h // 2)
+            for k in range(min(f.h, 9 + _hash(seed, i, 6) % 14)):
+                f.set(x, y + k, (seam, 1 if 1 < k < 6 else 0))
+                f.set(x + 1, y + k, (seam, 0) if k % 5 < 3 else (m, 0))
+                x += (_hash(seed, i, k // 2, 7) % 3 - 1) * (k % 2)
     return Paint(fn)
 
 

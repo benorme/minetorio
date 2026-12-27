@@ -1,8 +1,8 @@
 //! Runtime storage and the per-tick pass.
 
 use crate::access::Waiter;
-use crate::geom::DEAD_END_INSET;
-use crate::topo::{Line, Spill, Splitter};
+use crate::geom::{DEAD_END_INSET, SPLITTER_ENTRY};
+use crate::topo::{Line, Seed, Spill, Splitter};
 use crate::{MAX_SPEED, SPACING};
 
 pub(crate) const NONE: u32 = u32::MAX;
@@ -36,6 +36,12 @@ pub(crate) const HAS_WAITERS: u16 = 1 << 4;
 pub(crate) const DIRTY: u16 = 1 << 5;
 pub(crate) const HAS_LOG: u16 = 1 << 6;
 pub(crate) const LIVE: u16 = 1 << 7;
+/// Some pair stands closer than `SPACING`: advance item by item.
+pub(crate) const TIGHT: u16 = 1 << 8;
+/// Three bits: the ring has `ring_cap << wide` slots. Only lanes with close
+/// pairs ever need more than their length suggests.
+pub(crate) const WIDE_SHIFT: u16 = 9;
+const WIDE_MASK: u16 = 7 << WIDE_SHIFT;
 
 /// One ring slot: gap to the item ahead (stale for the front item, see
 /// `Seg::g0`) and payload. Six bytes, so that handing an item over touches one
@@ -109,9 +115,14 @@ pub(crate) fn ring_cap(len: u16) -> usize {
 }
 
 impl Seg {
+    /// Ring slots.
+    #[inline(always)]
+    pub fn cap(&self) -> usize {
+        ring_cap(self.len) << ((self.flags & WIDE_MASK) >> WIDE_SHIFT)
+    }
     #[inline(always)]
     pub fn at(&self, i: usize) -> usize {
-        let cap = ring_cap(self.len);
+        let cap = self.cap();
         let mut k = self.head as usize + i;
         if k >= cap {
             k -= cap;
@@ -227,7 +238,7 @@ pub struct BeltNet {
     pub(crate) touched: Vec<u32>,
     pub(crate) dead_lines: Vec<u32>,
     pub(crate) resized: Vec<(u32, u16)>,
-    pub(crate) seeds: Vec<(u32, u16, u32)>,
+    pub(crate) seeds: Vec<Seed>,
     pub(crate) spilled: Vec<Spill>,
     /// Occupied cut nodes of segments being rebuilt.
     pub(crate) held: Vec<CutNode>,
@@ -301,11 +312,16 @@ impl BeltNet {
         }
     }
     #[cold]
-    fn clearance_short(&self, mut id: u32) -> i32 {
+    fn clearance_short(&self, id: u32) -> i32 {
+        self.clearance_within(id, LONG)
+    }
+    /// `clearance` for an item that may land up to `reach - SPACING` in: an
+    /// empty segment shorter than `reach` does not hide what is beyond.
+    fn clearance_within(&self, mut id: u32, reach: i32) -> i32 {
         let mut acc = 0;
         loop {
             let s = &self.segs[id as usize];
-            if s.n > 0 || s.len as i32 >= LONG {
+            if s.n > 0 || s.len as i32 >= reach {
                 return acc + s.back as i32;
             }
             acc += s.len as i32;
@@ -354,14 +370,48 @@ impl BeltNet {
         self.log.push(LogEntry { next, idx: idx as u16, d: d as i16 });
     }
 
+    /// Doubles the ring of `id`.
+    #[cold]
+    pub(crate) fn grow(&mut self, id: u32) {
+        let s = &self.segs[id as usize];
+        let cap = s.cap();
+        let items: Vec<Slot> = (0..s.n as usize).map(|i| self.ring[s.at(i)]).collect();
+        self.free_ring(s.base, cap);
+        let base = self.take_ring(cap * 2);
+        self.ring[base as usize..base as usize + items.len()].copy_from_slice(&items);
+        let s = &mut self.segs[id as usize];
+        assert!(s.flags & WIDE_MASK != WIDE_MASK, "lane overfull");
+        s.flags += 1 << WIDE_SHIFT;
+        (s.base, s.head) = (base, 0);
+    }
+
+    pub(crate) fn free_ring(&mut self, base: u32, cap: usize) {
+        let class = cap / 4;
+        if self.free_rings.len() <= class {
+            self.free_rings.resize(class + 1, Vec::new());
+        }
+        self.free_rings[class].push(base);
+    }
+
+    pub(crate) fn take_ring(&mut self, cap: usize) -> u32 {
+        if let Some(b) = self.free_rings.get_mut(cap / 4).and_then(|f| f.pop()) {
+            return b;
+        }
+        let b = self.ring.len();
+        self.ring.resize(b + cap, Slot::default());
+        b as u32
+    }
+
     /// Appends an item behind all others at `p`; `moved` is what it travelled
     /// this tick. The caller has checked the room.
     #[inline(always)]
     fn push_back(&mut self, id: u32, p: i32, payload: u32, moved: i32) {
+        if self.segs[id as usize].n as usize == self.segs[id as usize].cap() {
+            self.grow(id);
+        }
         let s = &mut self.segs[id as usize];
         let n = s.n as usize;
         let gap = (s.back as i32 - p) as u16;
-        debug_assert!(n == 0 || gap as i32 >= SPACING);
         let k = s.at(n);
         s.back = p as u16;
         s.n += 1;
@@ -374,6 +424,9 @@ impl BeltNet {
             s.flags &= !HAS_LOG;
         } else {
             change = moved - s.tv as i32;
+            if (gap as i32) < SPACING {
+                s.flags |= TIGHT;
+            }
         }
         s.tv = moved as u8;
         self.ring[k] = Slot::new(gap, payload);
@@ -399,23 +452,35 @@ impl BeltNet {
         if s.n == 0 || p < s.back as i32 {
             self.push_back(id, p, payload, moved);
         } else {
-            let k = self.around(id, p).k;
-            self.insert_at(id, k, p, payload, moved);
+            let a = self.around(id, p);
+            self.insert_at(id, a, p, payload, moved);
         }
     }
 
     /// Lets an item standing at the end of a lane enter `tgt` from the side.
     /// Returns how far past the end it moved.
+    ///
+    /// It lands `want` past the entry, or right behind the item ahead if that is
+    /// nearer, even when this is upstream of the entry. Only an item standing
+    /// there or further on keeps it out; one closer behind than `SPACING` has
+    /// to wait for the distance to open.
     fn exit_side(&mut self, tgt: u32, e: i32, want: i32, reach: i32, payload: u32) -> Option<i32> {
-        let p = self.fit(tgt, e, e + want).ok()?;
-        self.place(tgt, p, payload, reach + p - e);
+        let a = self.around(tgt, e + 1);
+        let ahead = a.ahead.unwrap_or_else(|| self.segs[tgt as usize].len as i32 + self.beyond(tgt).0);
+        let p = (e + want).min(ahead - SPACING);
+        if p < 1 || a.behind.is_some_and(|b| b >= p) {
+            return None;
+        }
+        self.place(tgt, p, payload, (reach + p - e).max(0));
         self.recheck(tgt);
         Some(p - e)
     }
 
-    /// Same for a splitter lane: picks the output.
+    /// Same for a splitter lane: picks the output. The item lands a step past
+    /// `SPLITTER_ENTRY`, or right behind the item ahead if that is nearer.
     fn exit_split(&mut self, lane: u32, input: usize, want: i32, reach: i32, payload: u32) -> Option<i32> {
         let l = &self.lanes[lane as usize];
+        let (cut, cram) = (l.cut, l.in_prio < 2);
         let (first, tries) = if l.mask != 0 {
             let matches = payload & l.mask == l.key;
             let side = if l.out_prio == 1 { 1 } else { 0 };
@@ -427,18 +492,37 @@ impl BeltNet {
         };
         let outs = l.outs;
         // See `step_cut` for why an item in a hand may go down at 0.
-        let least = !l.cut as i32;
+        let least = !cut as i32;
         for t in 0..tries {
             let o = first ^ t;
             if outs[o] == NONE {
                 continue;
             }
-            let p = want.min(self.clearance(outs[o]) - SPACING);
+            let t = &self.segs[outs[o] as usize];
+            let (back, some) = (t.back as i32, t.n > 0);
+            // Nearly always the output holds an item or is long enough.
+            let room = if some || t.len as i32 >= LONG + SPLITTER_ENTRY {
+                back
+            } else {
+                self.clearance_within(outs[o], LONG + SPLITTER_ENTRY)
+            };
+            let mut p = (SPLITTER_ENTRY + want).min(room - SPACING);
+            // A splitter with an input priority crams items in: the spot at the
+            // very start of the output only has to be free.
+            if cram && room > 1 {
+                p = p.max(1);
+            }
             if p >= least {
                 let l = &mut self.lanes[lane as usize];
                 l.out_turn = 1 - o as u8;
                 l.in_turn = 1 - input as u8;
-                self.place(outs[o], p, payload, reach + p);
+                let moved = (reach + p - SPLITTER_ENTRY).max(0);
+                if some {
+                    // Behind what is there: `p < room == back`.
+                    self.push_back(outs[o], p, payload, moved);
+                } else {
+                    self.place(outs[o], p, payload, moved);
+                }
                 return Some(p);
             }
         }
@@ -555,6 +639,9 @@ impl BeltNet {
                 }
             }
         }
+        if self.segs[id as usize].flags & TIGHT != 0 {
+            return self.follow_tight(id, front, popped);
+        }
         let m0 = g0 - front;
         let mut left = speed - m0;
         if left > 0 && n > 1 {
@@ -570,7 +657,7 @@ impl BeltNet {
         s.tv = tail as u8;
         s.back = (s.back as i32 + tail) as u16;
         if popped {
-            let cap = ring_cap(s.len) as u16;
+            let cap = s.cap() as u16;
             s.head = if s.head + 1 == cap { 0 } else { s.head + 1 };
             s.n -= 1;
             s.fs = (s.fs - 1).max(1);
@@ -586,6 +673,65 @@ impl BeltNet {
             self.wake_feeders(id);
             self.mark_dirty(id);
         }
+    }
+
+    /// Rest of `step_seg` for a lane with close pairs, one item at a time. An
+    /// item closer than `SPACING` to the one ahead waits until the distance has
+    /// opened, so such pairs last only while something blocks them.
+    #[cold]
+    fn follow_tight(&mut self, id: u32, front: i32, popped: bool) {
+        let s = &self.segs[id as usize];
+        let (n, len, speed, g0) = (s.n as usize, s.len as i32, s.speed as i32, s.g0 as i32);
+        // An item that left through a side entry or splitter holds nobody back.
+        let free = popped && s.kind() != START;
+        let m0 = g0 - front;
+        let mut moved = m0;
+        let mut any = popped || m0 > 0;
+        // Distance of the item ahead to the end, and the new one of the next.
+        let (mut ahead, mut old, mut g_front) = (front, g0, front);
+        let (mut fs, mut tight) = (NONE as usize, false);
+        for k in 1..n {
+            let i = self.segs[id as usize].at(k);
+            old += self.ring[i].gap as i32;
+            let least = if free && k == 1 { 0 } else { ahead + SPACING };
+            let new = (old - speed).max(least).min(old);
+            let gap = new - ahead;
+            let first = popped && k == 1;
+            if first {
+                g_front = new;
+            } else {
+                self.ring[i].gap = gap as u16;
+                tight |= gap < SPACING;
+                if gap > SPACING && fs == NONE as usize {
+                    fs = k - popped as usize;
+                }
+            }
+            let m = old - new;
+            if m != moved {
+                self.log_change(id, k - popped as usize, m - moved);
+                moved = m;
+            }
+            any |= m > 0;
+            ahead = new;
+        }
+        if !any {
+            return self.fall_asleep(id);
+        }
+        let s = &mut self.segs[id as usize];
+        s.m0 = m0 as u8;
+        s.tv = moved as u8;
+        if popped {
+            s.head = if s.head as usize + 1 == s.cap() { 0 } else { s.head + 1 };
+            s.n -= 1;
+        }
+        s.g0 = g_front.max(0) as u16;
+        s.back = if s.n == 0 { s.len } else { (len - ahead) as u16 };
+        s.fs = fs.min(s.n as usize).max(1) as u16;
+        if !tight {
+            s.flags &= !TIGHT;
+        }
+        self.wake_feeders(id);
+        self.mark_dirty(id);
     }
 
     /// The front fell short by `left`: items behind close up their gaps.
@@ -673,6 +819,25 @@ impl BeltNet {
         }
     }
 
+    /// The common case, a whole step with nothing in reach: the front stays
+    /// `SPACING` from a joint, or short of the end where only that matters, and
+    /// nobody waits for the tail. False, changing nothing, if it is not that.
+    #[inline(always)]
+    fn slide(&mut self, id: u32) -> bool {
+        let s = &mut self.segs[id as usize];
+        let speed = s.speed as u16;
+        let kind = s.flags & KIND;
+        let near = if kind >= SIDE { speed } else { speed + SPACING as u16 };
+        if s.n == 0 || s.g0 < near || s.flags & (TIGHT | WAITED | HAS_WAITERS) != 0 {
+            return false;
+        }
+        s.flags &= !HAS_LOG;
+        s.g0 -= speed;
+        s.back += speed;
+        (s.m0, s.tv) = (s.speed, s.speed);
+        true
+    }
+
     #[inline]
     fn step(&mut self, slot: u32) {
         let entry = self.order[slot as usize];
@@ -685,6 +850,9 @@ impl BeltNet {
             return;
         }
         let id = entry & IDX;
+        if self.slide(id) {
+            return;
+        }
         if entry & TAG_FIRST != 0 && self.is_awake(slot + 1) {
             // Both inputs of a splitter lane, side by side. Whose turn it is
             // only matters if both have an item leaving now.

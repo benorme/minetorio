@@ -94,6 +94,7 @@ version = "0.1.0"
 name = "tp-belt"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tp-base",
 ]
 
@@ -108,7 +109,10 @@ dependencies = [
 name = "tp-cli"
 version = "0.1.0"
 dependencies = [
+ "tp-base",
+ "tp-belt",
  "tp-import",
+ "tp-sim",
 ]
 
 [[package]]
@@ -116,6 +120,7 @@ name = "tp-ffi"
 version = "0.1.0"
 dependencies = [
  "tp-base",
+ "tp-circuit",
  "tp-import",
  "tp-sim",
 ]
@@ -134,6 +139,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tp-base",
+ "tp-belt",
  "tp-sim",
 ]
 

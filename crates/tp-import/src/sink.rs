@@ -6,8 +6,8 @@
 //! makes no decisions about the world.
 //!
 //! Order of calls: per surface `surface`, `ground`, `ore`, then for each entity
-//! `place` followed directly by its state calls, then `fluid_pool`; at the end
-//! the global records. Entities may refer to units placed later, so a builder
+//! `place` followed directly by its state calls (a machine's `crafter` before
+//! its inventories), then `fluid_pool`; at the end the global records. Entities may refer to units placed later, so a builder
 //! resolves [`Ref`]s after the surface (or everything) is in.
 
 use crate::bundle::{At, Record, Visitor};
@@ -109,8 +109,10 @@ pub trait Sink {
     fn belt_item(&mut self, unit: u64, line: u8, at: i32, stack: ItemStack) -> Take;
     fn inserter(&mut self, unit: u64, state: &Inserter<'_>) -> Take;
     fn crafter(&mut self, unit: u64, state: &CraftState) -> Take;
-    /// Work done on the current ore and on the bonus ore, in 1/2^32 of a unit
-    /// of the ore's mining time (so up to that time, not up to 1).
+    /// Effects a machine works under, from its own bonus, its modules and
+    /// `beacons` beacons together. Comes after its inventories.
+    fn effects(&mut self, unit: u64, total: &Effects, beacons: u32) -> Take;
+    /// Finished shares of the current ore and of the bonus ore, 1/2^32.
     fn drill(&mut self, unit: u64, state: &Drill, progress: u64, bonus: u64) -> Take;
     /// What is left of the top pack of one kind, 1/2^32 of a pack.
     fn lab_pack(&mut self, unit: u64, pack: ItemId, quality: QualityId, left: u64) -> Take;
@@ -128,6 +130,9 @@ pub trait Sink {
 
     // --- joined things ---
     fn fluid_pool(&mut self, segment: u64, fill: FluidFill) -> Take;
+    /// Both per surface, after its entities.
+    fn rail_segment(&mut self, s: &RailSegment) -> Take;
+    fn rail_crossing(&mut self, c: &RailCrossing) -> Take;
     fn force(&mut self, f: &Force<'_>) -> Take;
     fn train(&mut self, t: &Train<'_>) -> Take;
     fn logistic_network(&mut self, n: &LogisticNetwork<'_>) -> Take;
@@ -165,6 +170,8 @@ impl<S: Sink> Visitor for Mapper<'_, S> {
             Record::Ore(r) => ore(r, s),
             Record::Entity(r) => entity(r, s),
             Record::FluidSegment(r) => s.fluid_pool(r.id, fill(r.name, r.amount, r.temperature)),
+            Record::RailSegment(r) => s.rail_segment(r),
+            Record::RailCrossing(r) => s.rail_crossing(r),
             Record::Force(r) => s.force(r),
             Record::Train(r) => s.train(r),
             Record::LogisticNetwork(r) => s.logistic_network(r),
@@ -201,6 +208,10 @@ fn entity(e: &Entity<'_>, s: &mut impl Sink) -> Take {
     if unit == 0 {
         return Ok(());
     }
+    // A machine's recipe shapes the inventories that follow.
+    if let Class::Crafter(c) = &e.class {
+        crafter(unit, c, e.quality, s)?;
+    }
     if let Some(b) = body {
         shared(unit, b, s)?;
     }
@@ -210,7 +221,6 @@ fn entity(e: &Entity<'_>, s: &mut impl Sink) -> Take {
     match &e.class {
         Class::Belt(c) => belt(unit, c, s),
         Class::Inserter(c) => s.inserter(unit, c),
-        Class::Crafter(c) => crafter(unit, c, e.quality, s),
         Class::Drill(c) => drill(unit, c, s),
         Class::Lab(c) => lab(unit, c, s),
         Class::Roboport(c) => c.logistic_cell.iter().try_for_each(|c| s.roboport(unit, c)),
@@ -225,7 +235,7 @@ fn entity(e: &Entity<'_>, s: &mut impl Sink) -> Take {
         Class::Combinator { params, .. } => params.iter().try_for_each(|p| s.combinator(unit, p)),
         // The shared part says it all.
         Class::Scenery { .. } | Class::Container(_) | Class::Pole | Class::Power(_) | Class::Plumbing(_)
-        | Class::Beacon(_) | Class::LooseItem(_) | Class::Other => Ok(()),
+        | Class::Beacon(_) | Class::LooseItem(_) | Class::Crafter(_) | Class::Other => Ok(()),
         Class::Circuit(_) | Class::Turret(_) | Class::Wall(_) | Class::Vehicle(_) | Class::Creature(_)
         | Class::Farm(_) | Class::Space(_) | Class::Ghost(_) => s.special(unit, e),
     }
@@ -235,6 +245,9 @@ fn shared(unit: u64, b: &Body<'_>, s: &mut impl Sink) -> Take {
     for inv in &b.inventories {
         s.inventory(unit, inv)?;
         inv.slots.iter().try_for_each(|row| s.stack(unit, inv, row))?;
+    }
+    if let Some(e) = &b.effects {
+        s.effects(unit, e, b.beacons_count.unwrap_or(0))?;
     }
     for f in &b.fluids {
         match f.segment {
@@ -287,9 +300,84 @@ fn crafter(unit: u64, c: &Crafter<'_>, own: QualityId, s: &mut impl Sink) -> Tak
 }
 
 fn drill(unit: u64, d: &Drill, s: &mut impl Sink) -> Take {
-    s.drill(unit, d, share(d.mining_progress.unwrap_or(0.0)), share(d.bonus_mining_progress.unwrap_or(0.0)))
+    // Without a target there is no ore the progress could be on.
+    let of = |v: Option<f64>| match (v, d.mining_time) {
+        (Some(v), Some(whole)) if whole > 0.0 => share((v / whole).min(1.0)),
+        _ => 0,
+    };
+    s.drill(unit, d, of(d.mining_progress), of(d.bonus_mining_progress))
 }
 
 fn lab(unit: u64, l: &Lab, s: &mut impl Sink) -> Take {
     l.lab_packs.iter().try_for_each(|p| s.lab_pack(unit, p.pack, p.quality, share(p.durability)))
+}
+
+/// A sink that accepts everything and keeps nothing.
+#[derive(Default, Debug)]
+pub struct Discard {
+    pub placed: u64,
+    pub calls: u64,
+    /// When set, every call is written down: its name, then its arguments.
+    pub trace: Option<Vec<String>>,
+}
+
+macro_rules! discard {
+    ($($name:ident($($arg:ident: $t:ty),*);)*) => {$(
+        fn $name(&mut self, $($arg: $t),*) -> Take {
+            self.calls += 1;
+            if let Some(t) = &mut self.trace {
+                t.push([stringify!($name).to_string(), $(format!("{:?}", $arg)),*].join(" "));
+            }
+            Ok(())
+        }
+    )*};
+}
+impl Sink for Discard {
+    fn place(&mut self, _: &Placement) -> Take {
+        self.placed += 1;
+        Ok(())
+    }
+    discard! {
+        surface(s: &Surface<'_>);
+        ground(c: &TileChunk);
+        ore(p: EntityProtoId, o: &Ore);
+        inventory(u: u64, i: &Inventory<'_>);
+        stack(u: u64, i: &Inventory<'_>, r: &ItemRow<'_>);
+        fluid(u: u64, i: u32, f: FluidFill);
+        fluid_member(u: u64, i: u32, s: u64);
+        energy(u: u64, e: u64);
+        heat(u: u64, t: f64);
+        burning(u: u64, f: ItemId, q: QualityId, l: u64);
+        filters(u: u64, f: &[SlotFilter]);
+        wire(a: WireEnd, b: WireEnd);
+        control(u: u64, c: &ControlBehavior<'_>);
+        logistic_point(u: u64, p: &LogisticPoint<'_>);
+        belt(u: u64, b: &Belt<'_>);
+        belt_line(u: u64, n: u8, l: i32);
+        belt_item(u: u64, n: u8, a: i32, s: ItemStack);
+        inserter(u: u64, i: &Inserter<'_>);
+        crafter(u: u64, c: &CraftState);
+        effects(u: u64, t: &Effects, b: u32);
+        drill(u: u64, d: &Drill, p: u64, b: u64);
+        lab_pack(u: u64, p: ItemId, q: QualityId, l: u64);
+        roboport(u: u64, c: &LogisticCell);
+        robot(u: u64, o: &[RobotOrder<'_>]);
+        rail(u: u64, r: &Rail);
+        rail_signal(u: u64, s: &RailSignal);
+        train_stop(u: u64, n: &str, s: &TrainStop);
+        rolling_stock(u: u64, s: &RollingStock);
+        combinator(u: u64, p: &CombinatorParams<'_>);
+        loose_item(p: Pos, s: ItemStack);
+        special(u: u64, e: &Entity<'_>);
+        fluid_pool(s: u64, f: FluidFill);
+        rail_segment(s: &RailSegment);
+        rail_crossing(c: &RailCrossing);
+        force(f: &Force<'_>);
+        train(t: &Train<'_>);
+        logistic_network(n: &LogisticNetwork<'_>);
+        circuit_network(n: &CircuitNetwork);
+        electric_network(n: &ElectricNetwork);
+        platform(p: &Platform<'_>);
+        player(p: &Player<'_>);
+    }
 }
