@@ -29,6 +29,24 @@
    "fuel_categories": [
     "chemical"
    ]
+  },
+  "finch": {
+   "name": "finch",
+   "type": "item",
+   "stack_size": 50,
+   "place_result": "finch"
+  },
+  "wren": {
+   "name": "wren",
+   "type": "item",
+   "stack_size": 50,
+   "place_result": "wren"
+  },
+  "hopper": {
+   "name": "hopper",
+   "type": "item",
+   "stack_size": 50,
+   "place_result": "hopper"
   }
  },
  "module": {
@@ -142,6 +160,14 @@
    "effects": [
     {
      "type": "inserter-stack-size-bonus",
+     "modifier": 1
+    },
+    {
+     "type": "worker-robot-speed",
+     "modifier": 0.5
+    },
+    {
+     "type": "worker-robot-storage",
      "modifier": 1
     }
    ]
@@ -671,7 +697,54 @@
     ]
    },
    "inventory_size": 12,
-   "logistic_mode": "requester"
+   "logistic_mode": "requester",
+   "trash_inventory_size": 4
+  },
+  "keeper": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "inventory_size": 12,
+   "logistic_mode": "storage"
+  },
+  "giver": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "inventory_size": 12,
+   "logistic_mode": "passive-provider"
   }
  },
  "electric-pole": {
@@ -956,7 +1029,28 @@
       "deep": true
      }
     ]
-   }
+   },
+   "logistics_radius": 25,
+   "construction_radius": 55,
+   "logistics_connection_distance": 50,
+   "charge_approach_distance": 5,
+   "energy_usage": "60kW",
+   "charging_energy": "600kW",
+   "energy_source": {
+    "type": "electric"
+   },
+   "robot_slots_count": 3,
+   "material_slots_count": 2,
+   "charging_offsets": [
+    [
+     -1,
+     0.5
+    ],
+    [
+     1,
+     0.5
+    ]
+   ]
   }
  },
  "logistic-robot": {
@@ -979,7 +1073,13 @@
       "deep": true
      }
     ]
-   }
+   },
+   "max_energy": "2MJ",
+   "energy_per_tick": "0.06kJ",
+   "energy_per_move": "6kJ",
+   "speed_multiplier_when_out_of_energy": 0.25,
+   "max_payload_size": 1,
+   "speed": 0.125
   }
  },
  "construction-robot": {
@@ -1002,7 +1102,13 @@
       "deep": true
      }
     ]
-   }
+   },
+   "max_energy": "2MJ",
+   "energy_per_tick": "0.06kJ",
+   "energy_per_move": "6kJ",
+   "speed_multiplier_when_out_of_energy": 0.25,
+   "max_payload_size": 1,
+   "speed": 0.0625
   }
  },
  "straight-rail": {
@@ -1482,5 +1588,12 @@
  },
  "segment": {
   "worm-part": {}
+ },
+ "repair-tool": {
+  "darning-kit": {
+   "name": "darning-kit",
+   "type": "repair-tool",
+   "stack_size": 20
+  }
  }
 }

@@ -345,7 +345,7 @@ fn everything_reaches_the_sink() {
     b.read(OnBadLine::Stop, &mut Mapper(&mut sink)).unwrap();
     let calls = sink.trace.unwrap();
     let count = |start: &str| calls.iter().filter(|c| c.starts_with(start)).count();
-    assert_eq!((sink.placed, count("ground "), count("ore "), count("fluid_pool ")), (57, 6, 3, 2));
+    assert_eq!((sink.placed, count("ground "), count("ore "), count("fluid_pool ")), (59, 6, 3, 2));
     // The exit piece of a tunnel has two lines of its own, the entry all four.
     assert_eq!((count("belt_line 3 "), count("belt_line 4 "), count("belt_line 5 ")), (4, 2, 8));
     assert_eq!((count("belt_item 1 "), count("belt_item 3 3 0 ")), (3, 1));

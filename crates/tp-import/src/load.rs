@@ -1,5 +1,8 @@
 //! From a bundle on disk to a running world.
 
+// --- robots ---
+mod robots;
+
 use crate::bundle::*;
 use crate::model::*;
 use crate::names::{Names, TypeId};
@@ -25,6 +28,8 @@ pub struct Imported {
     pub units: Vec<(u64, EntityId)>,
     /// Bundle surface index to surface.
     pub surfaces: Vec<(u32, SurfaceId)>,
+    /// Unit number of a marker to the ghost it became, sorted.
+    pub ghosts: Vec<(u64, u32)>,
 }
 impl Imported {
     pub fn entity(&self, unit: u64) -> Option<EntityId> {
@@ -132,6 +137,7 @@ pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
         cur: Current::default(),
         wires: Vec::new(),
         empty_lists: 0,
+        robots: Default::default(),
         summary: ImportSummary::default(),
     };
     bundle.read(OnBadLine::Stop, &mut Mapper(&mut b))?;
@@ -184,6 +190,8 @@ struct Builder<'n> {
     wires: Vec<(u64, u64)>,
     /// Arms told to filter by a list with nothing on it.
     empty_lists: u64,
+    // --- robots ---
+    robots: robots::Robots,
     summary: ImportSummary,
 }
 
@@ -230,6 +238,12 @@ impl Builder<'_> {
 
     /// Which inventory of the world this one is, if it has it.
     fn role(&self, name: &str) -> Option<InvRole> {
+        // --- robots ---
+        match (self.cur.class, name) {
+            (Live::Chest, "logistic_container_trash") => return Some(role::TRASH),
+            (Live::Roboport, "roboport_material") => return Some(role::MAIN),
+            _ => {}
+        }
         if !matches!(self.cur.class, Live::Chest | Live::Crafter | Live::Drill | Live::Lab) {
             return None;
         }
@@ -266,7 +280,9 @@ impl Builder<'_> {
     }
 
     fn finish(mut self) -> Imported {
+        let ghosts = self.finish_ghosts(); // robots
         self.units.sort_unstable();
+        self.finish_flying(&ghosts); // robots
         for (a, b) in std::mem::take(&mut self.wires) {
             if let (Some(a), Some(b)) = (find(&self.units, a), find(&self.units, b)) {
                 self.b.wire(a, b);
@@ -288,7 +304,7 @@ impl Builder<'_> {
         let (world, ignored) = b.finish_counted();
         summary.ignored = ignored;
         summary.spilled = world.undrained_spills() as u64;
-        Imported { world, summary, units, surfaces }
+        Imported { world, summary, units, surfaces, ghosts }
     }
 }
 
@@ -335,6 +351,9 @@ impl Sink for Builder<'_> {
             quality: p.quality,
             force: p.force,
         };
+        if self.robots_place(p, info) {
+            return Ok(());
+        }
         match self.b.entity(info) {
             Ok(id) => {
                 self.cur.id = Some(id);
@@ -356,7 +375,7 @@ impl Sink for Builder<'_> {
             self.summary.wait("damage");
         }
         if p.to_be_deconstructed {
-            self.summary.wait("marks for removal");
+            self.robots_mark();
         }
         if p.mirrored {
             self.summary.wait("mirrored machines");
@@ -378,6 +397,9 @@ impl Sink for Builder<'_> {
         Ok(())
     }
     fn stack(&mut self, _: u64, inv: &Inventory<'_>, row: &ItemRow<'_>) -> Take {
+        if self.robots_stack(&inv.name, row.stack()) {
+            return Ok(());
+        }
         let place = self.cur.id.zip(self.role(&inv.name));
         let place = place.and_then(|(id, r)| Some((id, r, self.slot(r, row)?)));
         let ok = place.is_some_and(|(id, r, slot)| self.b.slot(id, r, slot, row.stack()));
@@ -434,6 +456,9 @@ impl Sink for Builder<'_> {
         self.wait("rail crossings")
     }
     fn energy(&mut self, _: u64, stored: u64) -> Take {
+        if self.robots_energy(stored) {
+            return Ok(());
+        }
         let accumulator = matches!(self.names.protos.entities[self.cur.proto.idx()].data, EntityData::Accumulator { .. });
         if let Some(id) = self.cur.id.filter(|_| accumulator) {
             self.b.charge(id, stored);
@@ -453,6 +478,9 @@ impl Sink for Builder<'_> {
         Ok(())
     }
     fn filters(&mut self, _: u64, filters: &[SlotFilter]) -> Take {
+        if self.robots_filters(filters) {
+            return Ok(());
+        }
         let Some(id) = self.cur.id.filter(|_| self.cur.class == Live::Inserter) else {
             self.summary.wait(format!("filters: {}", self.kind()));
             return Ok(());
@@ -486,8 +514,9 @@ impl Sink for Builder<'_> {
     fn control(&mut self, _: u64, _: &ControlBehavior<'_>) -> Take {
         self.wait("circuit behaviours")
     }
-    fn logistic_point(&mut self, _: u64, _: &LogisticPoint<'_>) -> Take {
-        self.wait("logistic points")
+    fn logistic_point(&mut self, _: u64, p: &LogisticPoint<'_>, from_buffers: bool) -> Take {
+        self.robots_point(p, from_buffers);
+        Ok(())
     }
 
     fn belt(&mut self, _: u64, p: &Belt<'_>) -> Take {
@@ -594,11 +623,13 @@ impl Sink for Builder<'_> {
         Ok(())
     }
 
-    fn roboport(&mut self, _: u64, _: &LogisticCell) -> Take {
-        self.wait("robot ports")
+    fn roboport(&mut self, _: u64, cell: &LogisticCell) -> Take {
+        self.robots_port(cell);
+        Ok(())
     }
-    fn robot(&mut self, _: u64, _: &[RobotOrder<'_>]) -> Take {
-        self.wait("robots in flight")
+    fn robot(&mut self, _: u64, orders: &[RobotOrder<'_>]) -> Take {
+        self.robots_orders(orders);
+        Ok(())
     }
     fn rail(&mut self, _: u64, _: &Rail) -> Take {
         self.wait("rails")
@@ -619,7 +650,10 @@ impl Sink for Builder<'_> {
         self.summary.wait_items("ground", stack.count);
         Ok(())
     }
-    fn special(&mut self, _: u64, _: &Entity<'_>) -> Take {
+    fn special(&mut self, _: u64, e: &Entity<'_>) -> Take {
+        if self.robots_ghost(e) {
+            return Ok(());
+        }
         self.summary.wait(format!("state: {}", self.kind()));
         Ok(())
     }
@@ -659,7 +693,8 @@ impl Sink for Builder<'_> {
         self.wait("trains")
     }
     fn logistic_network(&mut self, _: &LogisticNetwork<'_>) -> Take {
-        self.wait("robot networks")
+        // Follows from the roboports and their power.
+        Ok(())
     }
     fn circuit_network(&mut self, _: &CircuitNetwork) -> Take {
         self.wait("circuit networks")

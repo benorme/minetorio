@@ -7,7 +7,7 @@
   "electric_networks": 2,
   "logistic_networks": 1,
   "robots_in_networks": 7,
-  "entities": 61,
+  "entities": 63,
   "belt_items": 5,
   "robots_in_flight": 2,
   "rolling_stock": 2
@@ -17,7 +17,7 @@
    "platform": null,
    "chunks": 2,
    "fluid_segments": 2,
-   "entities": 59,
+   "entities": 61,
    "entities_by_type": {
     "transport-belt": 2,
     "underground-belt": 2,
@@ -28,7 +28,7 @@
     "assembling-machine": 1,
     "rocket-silo": 1,
     "container": 1,
-    "logistic-container": 1,
+    "logistic-container": 3,
     "mining-drill": 1,
     "lab": 1,
     "electric-pole": 2,
@@ -125,7 +125,9 @@
     "minnow": 1,
     "soft-ore": 2,
     "seep": 1,
-    "worm": 1
+    "worm": 1,
+    "keeper": 1,
+    "giver": 1
    },
    "tiles_by_name": {
     "pond": 1025,

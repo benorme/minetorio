@@ -6,6 +6,7 @@ use tp_import::load::{build, Imported};
 use tp_import::verify::verify;
 use tp_import::Bundle;
 use tp_sim::action::role;
+use tp_sim::proto::{EntityData, TechEffect};
 use tp_sim::{Class, CrafterState, World};
 
 fn open() -> Bundle {
@@ -20,8 +21,8 @@ fn everything_is_placed_and_agrees_with_the_bundle() {
     let b = open();
     let i = build(&b).unwrap();
     let s = &i.summary;
-    assert_eq!((s.live_total() + s.inert_total(), s.refused.len(), s.ignored, s.spilled), (57, 0, 0, 0), "{s}");
-    for class in ["Belt", "Loader", "Inserter", "Crafter", "Drill", "Lab", "Chest", "Pole", "Source"] {
+    assert_eq!((s.live_total() + s.inert_total(), s.refused.len(), s.ignored, s.spilled), (59, 0, 0, 0), "{s}");
+    for class in ["Belt", "Loader", "Inserter", "Crafter", "Drill", "Lab", "Chest", "Pole", "Source", "Roboport", "Ghost", "Robot in flight"] {
         assert!(s.live.contains_key(class), "no {class}: {s}");
     }
     for (what, n) in [("rails", 2), ("rail segments", 1), ("rail crossings", 1), ("trains", 1), ("combinators", 1)] {
@@ -116,4 +117,46 @@ fn it_runs_and_survives_saving() {
     assert!(one.stats().made(b.names.protos.item("wax-log").unwrap()) > 0);
     let of = |c: Class| one.entities().iter().filter(|e| one.entities().locate(e.0).is_some_and(|l| l.0 == c)).count();
     assert_eq!((of(Class::Belt), of(Class::Pole)), (5, 2));
+}
+
+#[test]
+fn robots_chests_and_ghosts() {
+    let b = open();
+    let i = build(&b).unwrap();
+    let (w, p) = (&i.world, &b.names.protos);
+    let item = |n: &str| p.item(n).unwrap();
+    let id = |unit| i.entity(unit).unwrap();
+    let port = w.roboport_view(id(27)).unwrap();
+    assert_eq!((port.docked, port.logistic_radius, port.construction_radius), ([3, 2], 25 * 256, 55 * 256));
+    assert_eq!(slots(&i, 27, role::MAIN)[1], (item("darning-kit"), 6));
+    let EntityData::Roboport { r } = &p.entities[p.entity("perch").unwrap().idx()].data else { panic!() };
+    assert_eq!((&r.kits[..], r.pads.len(), r.connection_radius), (&[item("darning-kit")][..], 2, 50 * 256));
+
+    // One network, with the two in the air.
+    let nets: Vec<_> = w.logistic_networks().collect();
+    assert_eq!((nets.len(), nets[0].logistic.total, nets[0].construction.total), (1, 4, 3));
+    let asker = w.logistic_chest(id(12)).unwrap();
+    assert_eq!((asker.network, asker.rules.from_buffers, asker.sections.len()), (nets[0].id, true, 1));
+    let s = &asker.sections[0];
+    let f = s.filters[0];
+    assert_eq!((s.group.as_str(), s.multiplier, f.item, f.min, f.max), ("pegs", 3 << 15, item("zinc-peg"), 40, 60));
+    assert_eq!(slots(&i, 12, role::TRASH)[1], (item("tin-shot"), 5));
+    assert_eq!(w.logistic_chest(id(55)).unwrap().filter, (item("tin-shot"), p.quality("normal").unwrap()));
+    assert_eq!(w.robots_due(id(12), item("zinc-peg"), p.quality("normal").unwrap()), (0, 4));
+    let ghost = w.ghost(i.ghosts[0].1).unwrap();
+    assert_eq!((i.ghosts[0].0, ghost.item, ghost.info.proto), (53, item("hopper"), p.entity("hopper").unwrap()));
+    let t = &p.techs[p.tech("better-pegs").unwrap().idx()].effects;
+    assert!(t.contains(&TechEffect::RobotSpeed { bp: 5000 }) && t.contains(&TechEffect::RobotCargo { add: 1 }));
+
+    let mut w = i.world;
+    let hoppers = |w: &World| w.entities().iter().filter(|e| e.1.proto == p.entity("hopper").unwrap()).count();
+    assert_eq!(hoppers(&w), 1);
+    (0..3000).for_each(|_| w.tick());
+    w.robots().audit();
+    // Built what was planned; brought what was asked for and there; cleared
+    // the trash into the chest that keeps it.
+    let held = |unit: u64, r| w.slots(i.units[i.units.binary_search_by_key(&unit, |u| u.0).unwrap()].1, r).unwrap().iter().map(|s| s.count).sum::<u32>();
+    assert_eq!((hoppers(&w), w.ghosts_in(SurfaceId(0), tp_sim::surface::TileRect { x0: 0, y0: 0, w: 64, h: 64 }).len()), (2, 0));
+    assert_eq!((held(12, role::MAIN), held(56, role::MAIN)), (44, 0));
+    assert_eq!((held(12, role::TRASH), held(55, role::MAIN)), (0, 5));
 }
