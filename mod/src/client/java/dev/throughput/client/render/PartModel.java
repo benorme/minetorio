@@ -48,7 +48,9 @@ final class PartModel implements BlockStateModel {
 
 		Protos.EntityProto p = view.sim().entity(e.proto());
 
-		for (BakedTpModel.BakedQuad q : Models.current().get(p).cell(e.shape(), e.dir(), pos.getX() - e.minX(p), pos.getZ() - e.minZ(p))) {
+		BakedTpModel model = Models.current().get(p);
+
+		for (BakedTpModel.BakedQuad q : model.cell(model.shape(e), e.dir(), pos.getX() - e.minX(p), pos.getZ() - e.minZ(p))) {
 			for (int i = 0; i < 4; i++) {
 				out.pos(i, q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
 				out.uv(i, q.uv()[i * 2], q.uv()[i * 2 + 1]);

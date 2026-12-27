@@ -25,8 +25,13 @@ import net.minecraft.util.GsonHelper;
  * codes and its colour from afar. Read from the mod's own jar, so both sides
  * of a connection agree.
  */
-public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, boolean arm, boolean animated, Look look) {
+public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look) {
 	private static final Map<String, Optional<ModelInfo>> CACHE = new ConcurrentHashMap<>();
+
+	/** The art generator's name for its group, or "". */
+	public String family() {
+		return families().entrySet().stream().filter(f -> f.getValue().contains(this.name)).map(Map.Entry::getKey).findFirst().orElse("");
+	}
 
 	/** Null when no model ships for the prototype. */
 	public static ModelInfo of(String name) {
@@ -65,8 +70,20 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		}
 	}
 
+	/** Which of {@code n} equal looks stands at a place; {@code shape} shifts the choice. */
+	public static int variant(int x, int z, int shape, int n) {
+		int h = (x >> 7) * 0x9E3779B1 ^ (z >> 7) * 0x85EBCA77;
+		h = (h ^ h >>> 15) * 0x2C1B3C6D;
+		return Math.floorMod((h >>> 16) + shape, n);
+	}
+
 	private static ModelInfo read(String name) throws IOException {
 		JsonObject m = json("tpmodels/" + name + ".json");
+
+		if (m == null) {
+			JsonObject alias = GsonHelper.getAsJsonObject(json("tpmodels/index.json"), "aliases", new JsonObject()).getAsJsonObject(name);
+			m = alias == null ? null : json("tpmodels/" + alias.get("model").getAsString() + ".json");
+		}
 
 		if (m == null) {
 			return null;
@@ -84,6 +101,10 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 				p.getAsJsonArray("shapes").forEach(s -> shapes.add(s.getAsInt()));
 			}
 
+			for (int i = 1; i < GsonHelper.getAsInt(m, "variants", 0); i++) {
+				shapes.add(i);
+			}
+
 			if (p.has("anim")) {
 				boolean isArm = p.getAsJsonObject("anim").get("driver").getAsString().startsWith("arm_");
 				arm |= isArm;
@@ -92,7 +113,8 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		}
 
 		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (m.get("height").getAsInt() + 15) / 16,
-				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes), arm, animated, look(m));
+				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes),
+				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m));
 	}
 
 	/** The material that covers most of what faces up, as seen from far above. */
@@ -105,7 +127,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		}
 
 		int[] votes = new int[Look.values().length];
-		int most = Look.STEEL.ordinal();
+		int most = Look.IRON.ordinal();
 
 		for (JsonElement el : m.getAsJsonArray("parts")) {
 			JsonObject p = el.getAsJsonObject();

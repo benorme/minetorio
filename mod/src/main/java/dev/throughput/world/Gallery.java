@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -26,7 +27,7 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public final class Gallery {
 	public static final ResourceKey<Level> DIMENSION = ResourceKey.create(Registries.DIMENSION, Throughput.id("gallery"));
-	private static final int WIDTH = 64;
+	private static final int WIDTH = 104;
 	private static final int MARGIN = 24;
 	public static final int BELT_LENGTH = 44;
 	public static final int BELT_Z = 3;
@@ -34,6 +35,8 @@ public final class Gallery {
 	/** Text on the ground; {@code x} is its centre, {@code z} its north edge. */
 	public record Label(String text, float x, float z, int width) {
 	}
+
+	private static final Set<String> WILD = Set.of("nature", "wrecks", "fauna");
 
 	private record Exhibit(int proto, int shape, int dir) {
 	}
@@ -73,6 +76,11 @@ public final class Gallery {
 						(flat ? Layout.PF_BELT : 0) | (m.arm() ? Layout.PF_ARM : 0) | (m.animated() ? Layout.PF_ANIMATED : 0), 0, 0, 0L));
 				m.shapes().forEach(s -> upright.add(new Exhibit(id, s, 0)));
 
+				// Turning a rock or a wreck proves nothing.
+				if (WILD.contains(m.family())) {
+					continue;
+				}
+
 				// A few in between, to check the sixteen-way turns.
 				for (int dir = 1; dir < 4 && m.name().equals("steam-engine"); dir++) {
 					turned.add(new Exhibit(id, 0, dir));
@@ -82,6 +90,15 @@ public final class Gallery {
 					turned.add(new Exhibit(id, m.shapes().getLast(), dir));
 				}
 			}
+		}
+
+		// Laid from the track kit rather than from a model of their own.
+		for (String track : List.of("straight-rail", "elevated-straight-rail", "track-curve")) {
+			int size = track.equals("track-curve") ? 6 : 2;
+			this.protos.add(new Protos.EntityProto(track, size, track.equals("track-curve") ? 6 : 8, 1, 0, 0, 0, 0));
+			upright.add(new Exhibit(this.protos.size() - 1, 0, 0));
+			upright.add(new Exhibit(this.protos.size() - 1, 0, 4));
+			upright.add(new Exhibit(this.protos.size() - 1, 0, 2));
 		}
 
 		for (int i = 0; belt >= 0 && i < BELT_LENGTH; i++) {
@@ -115,7 +132,8 @@ public final class Gallery {
 			for (; i < end; i++) {
 				Exhibit e = all.get(i);
 				place(e, x, z - 2 - depth(e));
-				String shape = e.dir != 0 ? " " + ((e.dir & 3) == 0 ? "NESW".substring(e.dir / 4, e.dir / 4 + 1) : e.dir + "/16") : ModelInfo.of(this.protos.get(e.proto).name()).shapes().size() > 1
+				ModelInfo info = ModelInfo.of(this.protos.get(e.proto).name());
+				String shape = e.dir != 0 ? " " + ((e.dir & 3) == 0 ? "NESW".substring(e.dir / 4, e.dir / 4 + 1) : e.dir + "/16") : info != null && info.shapes().size() > 1
 						? " #" + e.shape : "";
 				this.labels.add(new Label(this.protos.get(e.proto).name() + shape, x + width(e) / 2f, z - 1.9f, width(e) + 1));
 				x += width(e) + 2;
@@ -141,16 +159,22 @@ public final class Gallery {
 		int id = this.entities.size();
 		int w = width(e);
 		int d = depth(e);
-		this.entities.add(new ChunkData.Entity(id, e.proto, x * 256 + w * 128, z * 256 + d * 128, e.dir, 0, e.shape));
+		int cx = x * 256 + w * 128;
+		int cz = z * 256 + d * 128;
+		ModelInfo info = ModelInfo.of(this.protos.get(e.proto).name());
+		// Looks are picked by place; shift the pick so that each is on show.
+		int shape = info == null || info.variants() == 0 ? e.shape
+				: Math.floorMod(e.shape - ModelInfo.variant(cx, cz, 0, info.variants()), info.variants());
+		this.entities.add(new ChunkData.Entity(id, e.proto, cx, cz, e.dir, 0, shape));
 
 		for (int i = 0; i < w * d; i++) {
 			this.covered.put(BlockPos.asLong(x + i % w, 0, z + i / w), id);
 		}
 	}
 
-	/** Where a model stands in a given pose, for pointing a camera at it; null if it does not. */
-	public ChunkData.Entity find(String name, int shape, int dir) {
-		return this.entities.stream().filter(e -> e.shape() == shape && e.dir() == dir && this.protos.get(e.proto()).name().equals(name))
+	/** Where a model stands facing a way, for pointing a camera at it; null if it does not. */
+	public ChunkData.Entity find(String name, int dir) {
+		return this.entities.stream().filter(e -> e.dir() == dir && this.protos.get(e.proto()).name().equals(name))
 				.findFirst().orElse(null);
 	}
 

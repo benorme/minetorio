@@ -36,7 +36,7 @@ public final class PartBlock extends Block {
 
 	public PartBlock(Properties properties) {
 		super(properties);
-		registerDefaultState(this.stateDefinition.any().setValue(LOW, false).setValue(LOOK, Look.STEEL));
+		registerDefaultState(this.stateDefinition.any().setValue(LOW, false).setValue(LOOK, Look.IRON));
 	}
 
 	@Override
@@ -76,6 +76,12 @@ public final class PartBlock extends Block {
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
 		return state.getValue(LOW) ? LOW_SHAPE : Shapes.block();
+	}
+
+	/** A contact shadow. As a full block it would blacken the ground under open frames and wide ruins. */
+	@Override
+	protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
+		return 0.7f;
 	}
 
 	@Override

@@ -77,12 +77,12 @@ public final class Throughput implements ModInitializer {
 	/** Indexed by the {@code GROUND_*} codes of the C ABI, then the mod's own. */
 	public static final List<Block> GROUND = List.of(
 			ground("soil", MapColor.DIRT),
-			ground("turf", MapColor.COLOR_GREEN),
+			ground("turf", MapColor.PODZOL),
 			ground("sand", MapColor.SAND),
-			ground("rock", MapColor.STONE),
-			ground("paved", MapColor.COLOR_LIGHT_GRAY),
+			ground("rock", MapColor.COLOR_GRAY),
+			ground("paved", MapColor.STONE),
 			ground("water", MapColor.WATER),
-			ground("path", MapColor.TERRACOTTA_WHITE));
+			ground("path", MapColor.DEEPSLATE));
 	public static final Item ITEM = item();
 
 	public static Identifier id(String path) {

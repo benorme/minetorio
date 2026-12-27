@@ -54,6 +54,8 @@ public final class DynamicRenderer {
 		float extValue;
 		float extDelta;
 		int item = -1;
+		float aim;
+		float travel;
 		boolean visible;
 		boolean spins;
 
@@ -172,6 +174,11 @@ public final class DynamicRenderer {
 			l.visible = frustum.isVisible(l.bounds);
 			l.spins = l.bounds.distanceToSqr(cam) < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE;
 			moving |= l.visible;
+
+			if (l.visible) {
+				l.aim = frame.aim(l.entity.id()) - l.entity.dir() / 16f;
+				l.travel = frame.travel(l.entity.id());
+			}
 		}
 
 		this.lightX = Integer.MIN_VALUE;
@@ -372,6 +379,8 @@ public final class DynamicRenderer {
 				case PROGRESS -> l.progress;
 				case ARM_ROT -> l.turn;
 				case ARM_EXT -> l.ext;
+				case AIM -> l.aim;
+				case TRAVEL -> l.travel;
 				});
 				float[] axis = a.axis();
 
@@ -390,12 +399,13 @@ public final class DynamicRenderer {
 		transforms(l, cam);
 		int light = light(level, l.entity.x() * (double) FX, l.entity.z() * (double) FX);
 		List<TpModel.Part> parts = l.model.model.parts();
+		int shape = l.model.shape(l.entity);
 
 		for (int i = 0; i < parts.size(); i++) {
 			BakedTpModel.BakedQuad[] quads = l.model.dynamicQuads(i);
 			TpModel.Part part = parts.get(i);
 
-			if (quads.length == 0 || part.spins() && !l.spins || !part.visible(l.entity.shape())) {
+			if (quads.length == 0 || part.spins() && !l.spins || !part.visible(shape)) {
 				continue;
 			}
 

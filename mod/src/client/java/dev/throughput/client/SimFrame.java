@@ -35,4 +35,14 @@ public interface SimFrame {
 	int animState(int i);
 
 	int animProgress(int i);
+
+	/** Heading of a gun in turns clockwise from north. The core has none yet. */
+	default float aim(int entity) {
+		return 0;
+	}
+
+	/** Tiles a vehicle or creature has moved. The core has none yet. */
+	default float travel(int entity) {
+		return 0;
+	}
 }

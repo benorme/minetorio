@@ -50,6 +50,6 @@ public final class Tiles {
 	static BlockState part(Protos.EntityProto p) {
 		ModelInfo model = ModelInfo.of(p.name());
 		return Throughput.PART.defaultBlockState().setValue(PartBlock.LOW, p.is(Layout.PF_BELT))
-				.setValue(PartBlock.LOOK, model == null ? Look.STEEL : model.look());
+				.setValue(PartBlock.LOOK, model == null ? Look.IRON : model.look());
 	}
 }

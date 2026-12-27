@@ -1,5 +1,5 @@
 {"variants": {"": [
-	{"model": "throughput:block/ground_paved_0"},
-	{"model": "throughput:block/ground_paved_1"},
-	{"model": "throughput:block/ground_paved_2"}
+	{"model": "throughput:block/ground_paved_0", "weight": 8},
+	{"model": "throughput:block/ground_paved_1", "weight": 1},
+	{"model": "throughput:block/ground_paved_2", "weight": 1}
 ]}}

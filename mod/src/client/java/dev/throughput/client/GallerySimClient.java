@@ -182,6 +182,16 @@ final class GallerySimClient implements SimClient {
 		}
 
 		@Override
+		public float aim(int entity) {
+			return (float) Math.sin(simTime() / 90 + entity) * 0.2f;
+		}
+
+		@Override
+		public float travel(int entity) {
+			return (float) (simTime() / 60 * 1.5) + entity;
+		}
+
+		@Override
 		public int anims() {
 			return GallerySimClient.this.anims.length;
 		}

@@ -1,5 +1,7 @@
 package dev.throughput.client.render;
 
+import dev.throughput.nat.ChunkData;
+import dev.throughput.world.ModelInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,6 +41,12 @@ public final class BakedTpModel {
 		this.hasDynamic = any;
 	}
 
+	/** The shape code to draw an entity with; where looks vary at will, by place. */
+	public int shape(ChunkData.Entity e) {
+		int n = this.model.variants();
+		return n == 0 ? e.shape() : ModelInfo.variant(e.x(), e.z(), e.shape(), n);
+	}
+
 	/** Quads of a moving part, in blocks in the model's own space. */
 	public BakedQuad[] dynamicQuads(int part) {
 		return this.dynamic.get(part);
@@ -54,7 +62,7 @@ public final class BakedTpModel {
 			return EMPTY;
 		}
 
-		return this.poses.computeIfAbsent(shape << 4 | dir & 15, k -> (dir & 3) == 0 ? pose(shape, dir >> 2 & 3) : slanted(shape, dir))[cellZ * w + cellX];
+		return this.poses.computeIfAbsent(shape << 4 | dir & 15, k -> (dir & 3) == 0 && !this.model.oblique() ? pose(shape, dir >> 2 & 3) : slanted(shape, dir))[cellZ * w + cellX];
 	}
 
 	private BakedQuad bake(float[] px, float[] frac, TpModel.Quad q) {
@@ -79,8 +87,10 @@ public final class BakedTpModel {
 	 * borders, so they are not cut; each goes whole to the tile under its middle.
 	 */
 	private BakedQuad[][] slanted(int shape, int dir) {
-		int w = this.model.w();
-		int h = this.model.h();
+		int fromW = this.model.w();
+		int fromH = this.model.h();
+		int w = (dir & 7) != 4 ? fromW : fromH;
+		int h = (dir & 7) != 4 ? fromH : fromW;
 		float sin = (float) Math.sin(dir * Math.PI / 8);
 		float cos = (float) Math.cos(dir * Math.PI / 8);
 		List<List<BakedQuad>> cells = new ArrayList<>();
@@ -100,8 +110,8 @@ public final class BakedTpModel {
 				float mz = 0;
 
 				for (int i = 0; i < 4; i++) {
-					float x = pos[i * 3] - w * 8;
-					float z = pos[i * 3 + 2] - h * 8;
+					float x = pos[i * 3] - fromW * 8;
+					float z = pos[i * 3 + 2] - fromH * 8;
 					pos[i * 3] = w * 8 + x * cos - z * sin;
 					pos[i * 3 + 2] = h * 8 + x * sin + z * cos;
 					mx += pos[i * 3] / 64;
