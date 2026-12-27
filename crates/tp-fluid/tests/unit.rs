@@ -1,0 +1,280 @@
+//! Behaviour of single features, with invented fluids and numbers.
+
+use tp_base::{FluidId, Hasher64, Reader, Rng, Snapshot, StateHash, Writer};
+use tp_fluid::*;
+
+const BRINE: FluidId = FluidId(3);
+const SYRUP: FluidId = FluidId(5);
+
+fn spec(capacity: u64) -> NodeSpec {
+    NodeSpec { capacity, filter: FluidId::NONE, tiles: [0, 0, 1, 1], max_extent: 50 }
+}
+
+fn pump(rate: u64) -> PumpSpec {
+    PumpSpec { rate, filter: FluidId::NONE, scaled: false }
+}
+
+fn line(f: &mut Fluids, n: usize, capacity: u64) -> Vec<NodeId> {
+    let v: Vec<NodeId> = (0..n).map(|_| f.add_node(spec(capacity))).collect();
+    v.windows(2).for_each(|p| f.connect(p[0], p[1]).unwrap());
+    v
+}
+
+fn amount(f: &Fluids, n: NodeId) -> u64 {
+    f.info(f.segment(n)).amount
+}
+
+#[test]
+fn a_segment_is_one_volume() {
+    let mut f = Fluids::new();
+    let v = line(&mut f, 5, 40);
+    let (a, b) = (f.add_tap(v[0], 1), f.add_tap(v[4], 2));
+    assert_eq!(f.put(a, BRINE, 500, 1000), 200);
+    assert_eq!(f.take(b, 150), Parcel { fluid: BRINE, amount: 150, temp: 1000 });
+    assert_eq!(f.node_fill(v[2]), 65536 / 4);
+    assert_eq!(f.node_amount(v[2]), 10);
+    assert_eq!(f.put(a, SYRUP, 1, 0), 0);
+    assert_eq!(f.take(b, 999).amount, 50);
+    assert_eq!(f.info(f.segment(v[0])).fluid, FluidId::NONE);
+    assert_eq!(f.put(a, SYRUP, 1, 0), 1);
+}
+
+#[test]
+fn mixing_fluids_is_refused() {
+    let mut f = Fluids::new();
+    let (a, b, c) = (f.add_node(spec(40)), f.add_node(spec(40)), f.add_node(spec(40)));
+    f.set_contents(f.segment(a), BRINE, 5, 0);
+    f.set_contents(f.segment(b), SYRUP, 5, 0);
+    assert_eq!(f.connect(a, b), Err(ConnectError::Fluids(BRINE, SYRUP)));
+    assert_eq!(f.can_join(FluidId::NONE, &[a, c, b]), Err(ConnectError::Fluids(BRINE, SYRUP)));
+    assert_eq!(f.can_join(SYRUP, &[a]), Err(ConnectError::Filtered { filter: SYRUP, fluid: BRINE }));
+    f.set_filter(c, SYRUP).unwrap();
+    assert_eq!(f.connect(a, c), Err(ConnectError::Filtered { filter: SYRUP, fluid: BRINE }));
+    assert_eq!(f.connect(b, c), Ok(()));
+    assert_eq!(f.connect(c, b), Err(ConnectError::AlreadyConnected));
+    assert_eq!(f.connect(c, c), Err(ConnectError::SameNode));
+    assert_eq!(f.set_filter(b, BRINE), Err(ConnectError::Filters(SYRUP, BRINE)));
+}
+
+#[test]
+fn a_cut_divides_by_capacity() {
+    let mut f = Fluids::new();
+    let v: Vec<NodeId> = [10, 20, 30].map(|c| f.add_node(spec(c))).into();
+    f.connect(v[0], v[1]).unwrap();
+    f.connect(v[1], v[2]).unwrap();
+    f.set_contents(f.segment(v[0]), BRINE, 31, 700);
+    // Shares are 15.5 and 15.5; the odd one goes to the lower node's piece.
+    f.disconnect(v[1], v[2]);
+    assert_eq!((amount(&f, v[0]), amount(&f, v[2])), (16, 15));
+    assert_eq!(f.info(f.segment(v[2])).temp, 700);
+    // A removed node takes its share, rounded down, with it.
+    assert_eq!(f.remove_node(v[1]), Parcel { fluid: BRINE, amount: 10, temp: 700 });
+    assert_eq!(amount(&f, v[0]), 6);
+    assert_eq!(f.remove_node(v[0]).amount, 6);
+}
+
+#[test]
+fn temperature_is_exact_and_order_free() {
+    let mut rng = Rng::new(4);
+    for _ in 0..200 {
+        let parts: Vec<(u64, i32)> =
+            (0..6).map(|_| (1 + rng.below(1 << 20) as u64, rng.below(90_000) as i32 - 30_000)).collect();
+        let total: i128 = parts.iter().map(|p| p.0 as i128 * p.1 as i128).sum();
+        let sum: u64 = parts.iter().map(|p| p.0).sum();
+        let mix = |order: &[usize]| {
+            let mut f = Fluids::new();
+            let n = f.add_node(spec(1 << 30));
+            let t = f.add_tap(n, 0);
+            for &i in order {
+                assert_eq!(f.put(t, BRINE, parts[i].0, parts[i].1), parts[i].0);
+            }
+            let mut w = Writer::default();
+            f.save(&mut w);
+            (f.info(f.segment(n)).temp, w.buf)
+        };
+        let a = mix(&[0, 1, 2, 3, 4, 5]);
+        assert_eq!(a, mix(&[5, 2, 0, 4, 1, 3]));
+        assert_eq!(a.0 as i128, total.div_euclid(sum as i128));
+    }
+}
+
+#[test]
+fn a_flushed_tank_reaches_the_new_temperature() {
+    // Slow inflow into a big volume must not stall on rounding.
+    for (from, to) in [(1500, 9000), (9000, 1500)] {
+        let mut f = Fluids::new();
+        let n = f.add_node(spec(20_000 * UNIT));
+        f.set_contents(f.segment(n), BRINE, 19_999 * UNIT, from);
+        f.add_source(n, BRINE, to, UNIT / 2, 0);
+        f.add_sink(n, UNIT / 2, 0);
+        for _ in 0..1_200_000 {
+            f.tick(|_| CLOCK_ONE);
+        }
+        assert!((f.info(f.segment(n)).temp - to).abs() <= 1, "{:?}", f.info(f.segment(n)));
+    }
+}
+
+#[test]
+fn waiters_wake_only_when_satisfied() {
+    let mut f = Fluids::new();
+    let v = line(&mut f, 2, 50);
+    let (a, b, c) = (f.add_tap(v[0], 10), f.add_tap(v[1], 11), f.add_tap(v[1], 12));
+    assert!(f.wait_take(a, BRINE, 30));
+    assert!(f.wait_take(b, BRINE, 20));
+    f.put(c, BRINE, 19, 0);
+    assert_eq!(f.drain_woken().count(), 0);
+    f.put(c, BRINE, 1, 0);
+    assert_eq!(f.drain_woken().collect::<Vec<_>>(), [11]);
+    f.put(c, BRINE, 80, 0);
+    assert_eq!(f.drain_woken().collect::<Vec<_>>(), [10]);
+    assert!(!f.wait_take(a, BRINE, 100));
+    assert!(f.wait_put(a, BRINE, 5));
+    // Another fluid must wait for the segment to empty.
+    assert!(f.wait_put(b, SYRUP, 1));
+    f.take(c, 99);
+    assert_eq!(f.drain_woken().collect::<Vec<_>>(), [10]);
+    f.take(c, 1);
+    assert_eq!(f.drain_woken().collect::<Vec<_>>(), [11]);
+    // Topology changes wake everyone, in waiting order.
+    assert!(f.wait_take(b, BRINE, 1));
+    assert!(f.wait_take(a, BRINE, 1));
+    f.remove_node(v[0]);
+    assert_eq!(f.drain_woken().collect::<Vec<_>>(), [11, 10]);
+    assert_eq!(f.tap_segment(a), None);
+    assert_eq!(f.put(a, BRINE, 1, 0), 0);
+}
+
+#[test]
+fn pumps_follow_their_clock() {
+    let mut f = Fluids::new();
+    let (a, b) = (f.add_node(spec(1 << 30)), f.add_node(spec(1 << 30)));
+    f.set_contents(f.segment(a), BRINE, 1 << 30, 0);
+    let p = f.add_pump(a, b, pump(100), 9);
+    for _ in 0..30 {
+        f.tick(|token| {
+            assert_eq!(token, 9);
+            CLOCK_ONE / 8
+        });
+    }
+    // An eighth of 100, thirty times, with no rounding loss.
+    assert_eq!(amount(&f, b), 375);
+    f.tick(|_| 0);
+    assert_eq!((f.pump_moved(p), f.active()), (0, 1));
+    f.set_pump(p, PumpSpec { scaled: true, ..pump(1 << 20) });
+    let full = amount(&f, a);
+    f.tick(|_| CLOCK_ONE);
+    assert_eq!(f.pump_moved(p), full.div_ceil(1 << 10));
+}
+
+#[test]
+fn an_overlong_segment_stops() {
+    let mut f = Fluids::new();
+    let at = |x: i32| NodeSpec { tiles: [x, 0, x + 1, 1], max_extent: 10, ..spec(40) };
+    let (a, b, c) = (f.add_node(at(0)), f.add_node(at(9)), f.add_node(at(10)));
+    let t = f.add_tap(a, 0);
+    f.connect(a, b).unwrap();
+    assert_eq!(f.put(t, BRINE, 5, 0), 5);
+    f.connect(b, c).unwrap();
+    let i = f.info(f.segment(a));
+    assert_eq!((i.extent, i.max_extent, i.over_extent()), (11, 10, true));
+    assert_eq!((f.put(t, BRINE, 5, 0), f.take(t, 5).amount), (0, 0));
+    assert!(f.wait_take(t, BRINE, 1));
+    f.disconnect(b, c);
+    assert_eq!(f.drain_woken().count(), 1);
+    assert!(!f.over_extent(f.segment(a)));
+    assert!(f.take(t, 5).amount > 0);
+}
+
+#[test]
+fn results_do_not_depend_on_node_order() {
+    // The same plant, with its nodes added in several orders.
+    let build = |order: &[usize]| {
+        let mut f = Fluids::new();
+        let mut n = [NodeId::NONE; 12];
+        for &i in order {
+            n[i] = f.add_node(spec(700 + 90 * i as u64));
+        }
+        for c in n.chunks(4) {
+            c.windows(2).for_each(|p| f.connect(p[0], p[1]).unwrap());
+        }
+        f.add_source(n[0], BRINE, 1500, 130, 0);
+        f.add_source(n[3], BRINE, 8000, 70, 1);
+        f.add_pump(n[1], n[4], pump(150), 0);
+        f.add_pump(n[2], n[8], pump(110), 1);
+        f.add_pump(n[6], n[11], pump(45), 2);
+        f.add_sink(n[9], 60, 2);
+        let mut log = Vec::new();
+        for _ in 0..500 {
+            f.tick(|p| CLOCK_ONE / (1 + p as u64));
+            log.extend([n[0], n[4], n[8]].map(|x| f.info(f.segment(x))).map(|i| (i.amount, i.temp)));
+        }
+        log
+    };
+    let a = build(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    assert_eq!(a, build(&[11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]));
+    assert_eq!(a, build(&[5, 0, 11, 3, 8, 1, 6, 10, 2, 7, 4, 9]));
+}
+
+#[test]
+fn an_idle_network_does_no_work() {
+    let mut f = Fluids::new();
+    let mut lines = Vec::new();
+    for _ in 0..1000 {
+        lines.push(line(&mut f, 100, 10 * UNIT));
+    }
+    f.add_source(lines[0][0], BRINE, 0, 700 * UNIT, 0);
+    for p in lines.windows(2) {
+        f.add_pump(p[0][99], p[1][0], pump(600 * UNIT), 0);
+    }
+    f.add_sink(lines[999][50], 0, 0);
+    let mut ticks = 0;
+    while f.active() > 0 {
+        f.tick(|_| CLOCK_ONE);
+        ticks += 1;
+        assert!(ticks < 20_000);
+    }
+    assert!(lines.iter().all(|l| f.node_fill(l[7]) == 65536));
+    f.tick(|_| panic!("asked for a clock"));
+    assert_eq!(f.work(), Work::default());
+    assert!(f.flow_reports().is_empty());
+    // One draw at the end wakes the chain back to the source.
+    let t = f.add_tap(lines[999][0], 0);
+    f.take(t, UNIT);
+    assert_eq!(f.active(), 1);
+    while f.active() > 0 {
+        f.tick(|_| CLOCK_ONE);
+    }
+    assert_eq!(f.node_fill(lines[0][0]), 65536);
+}
+
+#[test]
+fn damaged_snapshots_are_errors_not_panics() {
+    let mut f = Fluids::new();
+    let v = line(&mut f, 6, 90);
+    let far = f.add_node(spec(50));
+    f.add_pump(v[2], far, pump(7), 1);
+    f.add_source(v[0], BRINE, 100, 9, 2);
+    f.add_sink(far, 1, 3);
+    let t = f.add_tap(far, 4);
+    f.wait_take(t, BRINE, 40);
+    f.remove_node(v[4]);
+    for _ in 0..3 {
+        f.tick(|_| CLOCK_ONE);
+    }
+    let mut w = Writer::default();
+    f.save(&mut w);
+    for cut in 0..w.buf.len() {
+        assert!(Fluids::load(&mut Reader::new(&w.buf[..cut])).is_err());
+    }
+    let mut rng = Rng::new(8);
+    for _ in 0..20_000 {
+        let mut bad = w.buf.clone();
+        let at = rng.below(bad.len() as u32) as usize;
+        bad[at] ^= 1 << rng.below(8);
+        if let Ok(mut f) = Fluids::load(&mut Reader::new(&bad)) {
+            let mut h = Hasher64::default();
+            f.state_hash(&mut h);
+            f.tick(|_| CLOCK_ONE);
+        }
+    }
+}

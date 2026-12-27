@@ -466,6 +466,14 @@ is empty or its sink is full.
 Heat (reactors, heat pipes, exchangers) is a separate small graph, relaxed per
 tick only while some node's temperature is still changing.
 
+Refinements from the implementation: a wait carries the amount it needs and
+each list keeps its minimum, so a trickle does not wake everyone. Tick order is
+sources, pumps, sinks, each by ascending id, and node order never matters
+within a tick. Temperature is kept in 1/100 degree with an exact remainder. A
+split divides contents by capacity, rounded down, with leftovers handed out one
+each in a fixed order. A segment over the extent limit neither gives nor
+accepts.
+
 ## 17. Circuits (`tp-circuit`)
 
 A network is a connected component of connectors of one wire colour. Values are
