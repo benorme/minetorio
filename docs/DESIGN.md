@@ -46,6 +46,10 @@ the same change.
 crates/tp-base     shared primitives (ids, fixed point, RNG, snapshot, hash)
 crates/tp-belt     transport lanes
 crates/tp-power    electric networks
+crates/tp-fluid    pipe segments, pumps, heat
+crates/tp-circuit  signal networks and combinators
+crates/tp-rail     track graph, signals, routing, train motion
+crates/tp-logi     logistic networks and robots
 crates/tp-sim      world, entities, inventories, machines, inserters, actions
 crates/tp-import   export bundle -> World (serde lives here)
 crates/tp-ffi      C ABI cdylib used by the mod (§12)
@@ -87,6 +91,12 @@ is skipped when absent.
 - Per surface: chunk map (`BTreeMap<(i32, i32), Chunk>`), each chunk holding a
   32x32 occupancy grid of `EntityId` and the tile ids. This serves build
   collision, inserter target resolution, and the mod's chunk queries.
+- Each class keeps a 64-byte hot row (what a wake or timer touches) and a cold
+  row. Cold per-entity fields shared by all classes are indexed by entity id.
+- Robots are not entities (§19); they have their own id space.
+- Fluid amounts are integers in 1/65536 of a unit.
+- Saves embed the prototype tables. Pending actions and undrained events are
+  saved but not part of the checksum.
 - Inventories live in one arena per world: `InvId(u32)` -> slot range. Each
   inventory has two waiter list heads: `on_add` and `on_remove` (§6).
 
@@ -410,3 +420,85 @@ and texture from code, so the look stays coherent and nothing is hand-copied.
   `SimClient` (client side) is the only thing rendering and GUIs talk to. In
   single-player it wraps the same native handle; in multiplayer it will wrap a
   local replica fed by the action stream.
+
+## 16. Fluids (`tp-fluid`)
+
+A **segment** is a maximal set of connected pipes, underground pipes and tanks.
+It is one shared volume: `amount`, `capacity`, one fluid id (none when empty)
+and a temperature kept as an amount-weighted integer. Segments merge on build
+(union-find) and are re-walked on removal, like power networks. Connecting two
+segments holding different fluids is refused at build time.
+
+A machine's fluid port is a **tap** on a segment, not a buffer that is trickled
+into every tick. `take(tap, amount)` and `put(tap, amount)` act at once on the
+segment, limited by one per-tap rate rule that lives in a single function
+(marked VERIFY until compared with the game). A segment has `on_rise` and
+`on_fall` waiter lists exactly like an inventory, so a machine short of fluid
+sleeps and costs nothing.
+
+Only things that are inherently continuous are visited per tick, and only while
+active: pumps (a directed, rate-limited link between two segments, on their
+power clock), offshore pumps, boilers, generators. Each sleeps when its source
+is empty or its sink is full.
+
+Heat (reactors, heat pipes, exchangers) is a separate small graph, relaxed per
+tick only while some node's temperature is still changing.
+
+## 17. Circuits (`tp-circuit`)
+
+A network is a connected component of connectors of one wire colour. Values are
+sparse vectors of `(SignalId, i32)` sorted by id, with wrapping arithmetic.
+
+Evaluation is **change-driven**. A network's value is recomputed only in a tick
+where one of its emitters changed output. A combinator is evaluated only when
+one of its input networks changed in the previous tick, and its output takes
+effect one tick later. A quiet circuit costs nothing; a clock costs its own
+size.
+
+The world pushes emitter deltas when the underlying thing changes (chest
+contents, belt reads, tank levels, accumulator charge, train stops). Readers
+(enable conditions on inserters, belts, pumps, machines, lamps, stops, power
+switches) register a condition and are told only when its truth value flips.
+
+## 18. Rail (`tp-rail`)
+
+Track pieces are edges between connection points. Maximal runs with no junction
+and no signal merge into **sections**, the node of the routing graph. Signals
+partition sections into **blocks**.
+
+Only moving trains are advanced each tick: integer speed from prototype
+numbers, position as `(section, offset)` along a stored path, with enter and
+leave events when either end crosses a section boundary. Those events are the
+only thing that changes block occupancy. Signal states are derived and
+recomputed only when a neighbouring block's occupancy or reservation changes. A
+moving train reserves blocks ahead out to its braking distance.
+
+Routing is A* over `(section, direction)`: cost is length plus penalties,
+heuristic is straight-line distance to the nearest goal, and every stop
+sharing the destination name is a goal of the same search. A train re-paths
+only on events: departure, a reserved signal withdrawn, a wait threshold, its
+destination closing or filling.
+
+Stopped trains sleep. Wait conditions are timers and waiters. A wagon standing
+at a stop exposes its inventory as a port for inserters and pumps.
+
+## 19. Logistic robots (`tp-logi`)
+
+A network is the set of roboports whose logistic areas connect. Per network and
+item it keeps provider lists by priority with available counts. A requester
+posts an **order** when its contents drop below its request (an inventory
+event), net of what is already on the way.
+
+Dispatch handles a bounded number of orders per tick: choose the source by
+priority then distance, choose the robot that can arrive soonest (idle in a
+roboport, or about to finish nearby), reserve the items and the space.
+
+**Robots are records, not world entities:** `(from, to, depart, arrive, cargo,
+energy)`. A flight leg is one timing event at its arrival tick; the renderer
+interpolates the position. There is no per-tick work per robot. Energy is
+charged per leg in closed form; a leg that would run the robot flat is split
+where it must divert to charge. Charging pads are a FIFO resource per roboport,
+and a charge is a job on the roboport's power clock.
+
+Construction work (ghosts, repair, deconstruction, upgrades) is the same
+dispatch with other order kinds.

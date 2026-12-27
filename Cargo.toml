@@ -11,6 +11,10 @@ publish = false
 tp-base = { path = "crates/tp-base" }
 tp-belt = { path = "crates/tp-belt" }
 tp-power = { path = "crates/tp-power" }
+tp-fluid = { path = "crates/tp-fluid" }
+tp-circuit = { path = "crates/tp-circuit" }
+tp-rail = { path = "crates/tp-rail" }
+tp-logi = { path = "crates/tp-logi" }
 tp-sim = { path = "crates/tp-sim" }
 tp-import = { path = "crates/tp-import" }
 

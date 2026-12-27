@@ -172,6 +172,25 @@ impl Rng {
     }
 }
 
+impl Rng {
+    pub fn save(&self, w: &mut Writer) {
+        w.u64(self.state);
+        w.u64(self.inc);
+    }
+    pub fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
+        let state = r.u64()?;
+        let inc = r.u64()?;
+        if inc & 1 == 0 {
+            return Err(SnapError::Invalid("rng increment"));
+        }
+        Ok(Rng { state, inc })
+    }
+    pub fn state_hash(&self, h: &mut Hasher64) {
+        h.u64(self.state);
+        h.u64(self.inc);
+    }
+}
+
 /// Order-sensitive 64-bit state hash. Feed values, never raw memory.
 #[derive(Clone, Debug)]
 pub struct Hasher64(u64);
@@ -345,6 +364,13 @@ mod tests {
         assert_eq!(r.bytes(), Ok(&b"abc"[..]));
         assert!(r.is_done());
         assert_eq!(r.u8(), Err(SnapError::Truncated));
+
+        let mut rng = Rng::new(7);
+        rng.next_u32();
+        let mut w = Writer::default();
+        rng.save(&mut w);
+        let mut back = Rng::load(&mut Reader::new(&w.buf)).unwrap();
+        assert_eq!(rng.next_u32(), back.next_u32());
 
         let (mut h1, mut h2) = (Hasher64::default(), Hasher64::default());
         h1.u64(1);
