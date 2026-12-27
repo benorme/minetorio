@@ -1,0 +1,121 @@
+package dev.throughput.nat;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.throughput.sim.Action;
+import dev.throughput.sim.SimEvent;
+import java.io.InputStream;
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The Rust side writes {@code golden-wire.txt} and reads it back; this side must
+ * encode the same actions to the same bytes and decode the same events. The
+ * values mirror {@code samples()} in {@code crates/tp-ffi/src/tests.rs}.
+ */
+class GoldenWireTest {
+	private static final int ENTITY = 0x01020304;
+	private static final int SURFACE = 0x0506;
+	private static final int X = -70_000;
+	private static final int Z = 80_000;
+
+	private static final List<Action> ACTIONS = List.of(
+			Action.createSurface(),
+			Action.setTiles(SURFACE, -2, 3, new int[] {9, Layout.TILE_NONE, 258}),
+			Action.build(SURFACE, 0x090A, X, Z, 12, 2, 1),
+			Action.mine(ENTITY),
+			Action.rotate(ENTITY, 4),
+			Action.setRecipe(ENTITY, 0x0B0C, 4),
+			Action.putStack(ENTITY, Layout.ROLE_FUEL, 5, 0x0708, 3, 1_000_000),
+			Action.takeStack(ENTITY, Layout.ROLE_OUTPUT, Layout.ANY_SLOT, 0x0D0E, 77),
+			Action.setFilter(ENTITY, Layout.ROLE_MAIN, 6, 0x0F10),
+			Action.setBar(ENTITY, Layout.ROLE_MAIN, 0x1112));
+
+	private static final List<SimEvent> EVENTS = List.of(
+			new SimEvent.SurfaceCreated(SURFACE),
+			new SimEvent.TilesChanged(SURFACE, -2, 3),
+			new SimEvent.Built(SURFACE, new ChunkData.Entity(ENTITY, 0x090A, X, Z, 12, 2, 0)),
+			new SimEvent.Removed(ENTITY, SURFACE, X, Z),
+			new SimEvent.Changed(ENTITY),
+			new SimEvent.GiveItems(0x1314, 0x0708, 3, 1_000_000),
+			new SimEvent.Rejected(0x1314, 0x15161718, Layout.REJECT_BLOCKED));
+
+	private static List<byte[]> golden(String what) throws Exception {
+		List<byte[]> out = new ArrayList<>();
+
+		try (InputStream in = GoldenWireTest.class.getResourceAsStream("/golden-wire.txt")) {
+			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+				String[] part = line.split(" ");
+
+				if (part[0].equals(what)) {
+					assertEquals(out.size(), Integer.parseInt(part[1]), "kinds in order, without gaps");
+					out.add(HexFormat.of().parseHex(part[2]));
+				}
+			}
+		}
+
+		return out;
+	}
+
+	@Test
+	void everyActionEncodesToTheGoldenBytes() throws Exception {
+		List<byte[]> golden = golden("action");
+		assertEquals(golden.size(), ACTIONS.size());
+
+		for (int i = 0; i < golden.size(); i++) {
+			assertEquals(i, ACTIONS.get(i).kind());
+			byte[] bytes = ACTIONS.get(i).encode(0x1122334455L, 0x1314, 0x15161718);
+			assertEquals(HexFormat.of().formatHex(golden.get(i)), HexFormat.of().formatHex(bytes), "action " + i);
+		}
+	}
+
+	@Test
+	void everyEventDecodesFromTheGoldenBytes() throws Exception {
+		List<byte[]> golden = golden("event");
+		assertEquals(golden.size(), EVENTS.size());
+		int size = golden.stream().mapToInt(b -> b.length).sum();
+		byte[] stream = new byte[size];
+		int at = 0;
+
+		for (int i = 0; i < golden.size(); i++) {
+			assertEquals(i, golden.get(i)[0]);
+			List<SimEvent> one = new ArrayList<>();
+			SimEvent.decode(MemorySegment.ofArray(golden.get(i)), one::add);
+			assertEquals(List.of(EVENTS.get(i)), one);
+			System.arraycopy(golden.get(i), 0, stream, at, golden.get(i).length);
+			at += golden.get(i).length;
+		}
+
+		// Back to back, as a drain delivers them.
+		List<SimEvent> all = new ArrayList<>();
+		SimEvent.decode(MemorySegment.ofArray(stream), all::add);
+		assertEquals(EVENTS, all);
+	}
+
+	@Test
+	void playersMayNotShapeTheWorld() {
+		assertEquals(ACTIONS.size() - 2, ACTIONS.stream().filter(Action::allowedForPlayers).count());
+		assertTrue(ACTIONS.stream().filter(Action::allowedForPlayers).allMatch(a -> a.payload().length <= Action.MAX_PAYLOAD));
+	}
+
+	@Test
+	void outlinesMatchTheCoresFootprints() {
+		// The same cases as `footprints_snap_across_zero` in tp-sim.
+		Protos.EntityProto p = new Protos.EntityProto("p", 2, 1, 1, 0, 0, 0, 0);
+		ChunkData.Entity flat = new ChunkData.Entity(0, 0, 0, 128, 0, 0, 0);
+		assertEquals(-1, flat.snapped(p).minX(p));
+		assertEquals(0, flat.snapped(p).minZ(p));
+		ChunkData.Entity offGrid = new ChunkData.Entity(0, 0, 100, 128, 0, 0, 0);
+		assertEquals(0, offGrid.snapped(p).x());
+		// Diagonals keep the north footprint, east and west swap it.
+		assertEquals(2, new ChunkData.Entity(0, 0, 0, 0, 6, 0, 0).width(p));
+		assertEquals(1, new ChunkData.Entity(0, 0, 0, 0, 12, 0, 0).width(p));
+		ChunkData.Entity wide = offGrid.widened(2);
+		assertTrue(wide.minX(p) <= -1 && wide.minX(p) + wide.width(p) >= 1);
+	}
+}

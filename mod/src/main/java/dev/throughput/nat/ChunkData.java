@@ -5,11 +5,19 @@ import java.lang.foreign.ValueLayout;
 
 /** Immutable tiles and static entities of one 32x32 sim chunk. */
 public final class ChunkData {
-	/** Position is the footprint centre in 1/256 tile. */
-	public record Entity(int id, int proto, int x, int z, int dir, int quality, int shape) {
+	/**
+	 * Position is the centre of the footprint as it lies on the tiles, in 1/256
+	 * tile. A {@code span} above 0 replaces the footprint by a square that wide,
+	 * for events about something whose exact outline is no longer known.
+	 */
+	public record Entity(int id, int proto, int x, int z, int dir, int quality, int shape, int span) {
+		public Entity(int id, int proto, int x, int z, int dir, int quality, int shape) {
+			this(id, proto, x, z, dir, quality, shape, 0);
+		}
+
 		public static Entity read(MemorySegment s, long o) {
 			return new Entity(s.get(Layout.I32, o), Short.toUnsignedInt(s.get(Layout.U16, o + 4)), s.get(Layout.I32, o + 6),
-					s.get(Layout.I32, o + 10), s.get(ValueLayout.JAVA_BYTE, o + 14), s.get(ValueLayout.JAVA_BYTE, o + 15),
+					s.get(Layout.I32, o + 10), s.get(ValueLayout.JAVA_BYTE, o + 14), Byte.toUnsignedInt(s.get(ValueLayout.JAVA_BYTE, o + 15)),
 					Short.toUnsignedInt(s.get(Layout.U16, o + 16)));
 		}
 
@@ -18,12 +26,32 @@ public final class ChunkData {
 			return (this.dir >> 2) & 3;
 		}
 
+		/** Only due east and west lie sideways; diagonals keep the north footprint. */
+		private static boolean sideways(int dir) {
+			return (dir & 7) == 4;
+		}
+
 		public int width(Protos.EntityProto p) {
-			return (turns() & 1) == 0 ? p.w() : p.h();
+			return this.span > 0 ? this.span : sideways(this.dir) ? p.h() : p.w();
 		}
 
 		public int depth(Protos.EntityProto p) {
-			return (turns() & 1) == 0 ? p.h() : p.w();
+			return this.span > 0 ? this.span : sideways(this.dir) ? p.w() : p.h();
+		}
+
+		/** Moves a position as built onto the tiles it covers, as the core does. */
+		public Entity snapped(Protos.EntityProto p) {
+			return new Entity(this.id, this.proto, snap(this.x, width(p)), snap(this.z, depth(p)), this.dir, this.quality, this.shape);
+		}
+
+		/** Covers any footprint up to {@code tiles} wide or deep around this centre. */
+		public Entity widened(int tiles) {
+			return new Entity(this.id, this.proto, this.x, this.z, this.dir, this.quality, this.shape, tiles + 2);
+		}
+
+		private static int snap(int c, int tiles) {
+			int half = tiles * Layout.FX / 2;
+			return Math.floorDiv(c - half + Layout.FX / 2, Layout.FX) * Layout.FX + half;
 		}
 
 		public int minX(Protos.EntityProto p) {

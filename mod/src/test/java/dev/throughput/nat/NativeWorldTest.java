@@ -1,11 +1,16 @@
 package dev.throughput.nat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -23,7 +28,7 @@ class NativeWorldTest {
 
 	@Test
 	void ticksFramesAndChunks() throws Exception {
-		try (NativeWorld w = NativeWorld.fromBundle("ignored")) {
+		try (NativeWorld w = NativeWorld.fromBundle("demo")) {
 			Protos protos = new Protos(w);
 			assertEquals(1, protos.surfaces.size());
 			w.setView(0, 0, 0, 0, 2, 0);
@@ -70,7 +75,7 @@ class NativeWorldTest {
 			assertEquals(9, tiles);
 			assertEquals(1024, cover.length);
 			assertEquals(Layout.TILE_NONE, w.queryChunk(0, 500, 500).tile(500 * 32, 500 * 32));
-			assertEquals(0, w.queryEntity(1 << 30).byteSize());
+			assertNull(w.queryEntity(1 << 30));
 		}
 	}
 
@@ -79,7 +84,7 @@ class NativeWorldTest {
 		Path file = dir.resolve("a.tps");
 		long sum;
 
-		try (NativeWorld w = NativeWorld.fromBundle("ignored")) {
+		try (NativeWorld w = NativeWorld.fromBundle("demo")) {
 			for (int i = 0; i < 100; i++) {
 				w.tick();
 			}
@@ -95,7 +100,7 @@ class NativeWorldTest {
 
 	@Test
 	void closedWorldIsHarmless() throws Exception {
-		NativeWorld w = NativeWorld.fromBundle("ignored");
+		NativeWorld w = NativeWorld.fromBundle("demo");
 		w.close();
 		w.close();
 		w.tick();
@@ -108,5 +113,37 @@ class NativeWorldTest {
 			MemorySegment buf = arena.allocate(64);
 			assertEquals(0, w.drainEvents(buf));
 		}
+	}
+
+	@Test
+	void aFailedCoreIsReportedNotThrown() throws Exception {
+		Path file = dir.resolve("never.tps");
+
+		try (NativeWorld w = NativeWorld.fromBundle("demo#panic=3")) {
+			assertTrue(w.tick() && w.tick() && w.tick());
+			assertNull(w.failure());
+			assertFalse(w.tick());
+			assertTrue(w.failure().contains("requested for tick 3"), w.failure());
+			// From here on everything is empty, on any thread, and nothing is saved.
+			assertFalse(w.tick());
+			assertEquals(0, w.now());
+			assertEquals(0, w.checksum());
+			assertEquals(0, w.queryChunk(0, 0, 0).entities.length);
+			assertNull(w.queryEntity(0));
+			assertEquals(0, w.stats().tick());
+			Frame f = new Frame();
+			w.copyFrame(0, f);
+			assertEquals(0, f.items);
+			IOException e = assertThrows(IOException.class, () -> w.save(file));
+			assertTrue(e.getMessage().contains("requested for tick 3"), e.getMessage());
+			assertFalse(Files.exists(file));
+		}
+	}
+
+	@Test
+	void openingErrorsSayWhy() {
+		IOException e = assertThrows(IOException.class, () -> NativeWorld.fromBundle("no-such-bundle"));
+		assertTrue(e.getMessage().contains("no-such-bundle"), e.getMessage());
+		assertThrows(IOException.class, () -> NativeWorld.load(dir.resolve("missing.tps")));
 	}
 }

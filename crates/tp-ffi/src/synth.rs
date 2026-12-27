@@ -1,10 +1,16 @@
-//! Stand-in world: a few chunks of ground, belt loops, machines and arms. It
-//! exists so the mod can be built and tested before the real core lands. All
-//! content here is invented.
+//! The demo world, bundle path `demo`: a few chunks of ground, belt loops,
+//! machines and arms. It lets the mod be built and tested without an export and
+//! moves things the real core does not have yet. All content here is invented.
 
+use crate::backend::{Core, ViewParams};
+use crate::encode::*;
 use crate::layout::*;
 use std::collections::BTreeMap;
-use tp_base::{Dir, Hasher64, Pos, Reader, SnapError, Writer, FX};
+use tp_base::*;
+use tp_sim::action::PushError;
+use tp_sim::snap::Snap;
+use tp_sim::surface::TileRect;
+use tp_sim::{Action, ActionKind, Event, Reject, StageTimes};
 
 pub struct ProtoRow {
     pub name: &'static str,
@@ -61,13 +67,19 @@ pub struct Entity {
 }
 
 impl Entity {
-    /// Tile rectangle `(x0, y0, x1, y1)`, half open.
-    fn rect(&self) -> (i32, i32, i32, i32) {
+    fn size(&self) -> (i32, i32) {
         let p = &ENTITIES[self.proto as usize];
-        let (w, h) = if self.dir.0 & 7 == 4 { (p.h, p.w) } else { (p.w, p.h) };
-        let x0 = (self.pos.x - w as i32 * FX / 2).div_euclid(FX);
-        let y0 = (self.pos.y - h as i32 * FX / 2).div_euclid(FX);
-        (x0, y0, x0 + w as i32, y0 + h as i32)
+        let (w, h) = (p.w as i32, p.h as i32);
+        if self.dir.0 & 7 == 4 { (h, w) } else { (w, h) }
+    }
+
+    fn rect(&self) -> TileRect {
+        TileRect::footprint(self.pos, self.size())
+    }
+
+    fn stat(&self, id: u32) -> Static {
+        let Entity { proto, pos, dir, quality, shape } = *self;
+        Static { id, proto, pos, size: self.size(), dir, quality, shape }
     }
 }
 
@@ -151,11 +163,31 @@ pub struct World {
     grid: BTreeMap<(i32, i32), u32>,
     loops: Vec<Loop>,
     stress: u32,
+    /// Fail on purpose in this tick, to test what happens then. Not saved.
+    panic_at: Option<u64>,
+    actions: BTreeMap<(Tick, PlayerId, u32), ActionKind>,
+    events: Vec<Event>,
     /// Chunk range is `-extent..extent` on both axes.
     extent: i32,
 }
 
 impl World {
+    /// `None` if `path` does not name the demo world, else the world or what is
+    /// wrong with its options.
+    pub fn from_path(path: &str) -> Option<Result<World, String>> {
+        let mut parts = path.split('#');
+        if parts.next() != Some("demo") { return None; }
+        let (mut stress, mut panic_at) = (0, None);
+        for p in parts {
+            match p.split_once('=').and_then(|(k, v)| Some((k, v.parse::<u64>().ok()?))) {
+                Some(("stress", n)) => stress = n.min(MAX_STRESS as u64) as u32,
+                Some(("panic", n)) => panic_at = Some(n),
+                _ => return Some(Err(format!("unknown demo option: {p}"))),
+            }
+        }
+        Some(Ok(World { panic_at, ..World::new(stress) }))
+    }
+
     /// `stress` adds that many extra loops for renderer measurements.
     pub fn new(stress: u32) -> World {
         let mut w = World {
@@ -164,6 +196,9 @@ impl World {
             grid: BTreeMap::new(),
             loops: Vec::new(),
             stress,
+            panic_at: None,
+            actions: BTreeMap::new(),
+            events: Vec::new(),
             extent: 2,
         };
         w.add_loop(-14, -4, 28, 8);
@@ -206,8 +241,7 @@ impl World {
     }
 
     fn build(&mut self, e: Entity) -> Option<u32> {
-        let (x0, y0, x1, y1) = e.rect();
-        let tiles = || (y0..y1).flat_map(move |y| (x0..x1).map(move |x| (x, y)));
+        let tiles = || e.rect().tiles();
         if tiles().any(|t| self.grid.contains_key(&t)) { return None; }
         let id = self.entities.len() as u32;
         self.entities.push(Some(e));
@@ -215,72 +249,56 @@ impl World {
         Some(id)
     }
 
-    pub fn get(&self, id: u32) -> Option<&Entity> {
+    fn get(&self, id: u32) -> Option<&Entity> {
         self.entities.get(id as usize)?.as_ref()
     }
 
-    pub fn tick(&mut self, actions: &mut Vec<Vec<u8>>, events: &mut Vec<u8>) {
-        let now = self.tick;
-        // Stable order whatever thread pushed first: (player, sequence).
-        actions.sort_by_key(|a| action_key(a));
-        actions.retain(|a| {
-            let due = u64::from_le_bytes(a[..8].try_into().unwrap()) <= now;
-            // A malformed payload is dropped; the header was checked on push.
-            if due { let _ = self.apply(a, events); }
-            !due
-        });
-        for l in &mut self.loops { l.advance(); }
-        self.tick += 1;
-    }
-
-    fn apply(&mut self, a: &[u8], events: &mut Vec<u8>) -> Result<(), SnapError> {
-        let mut r = Reader::new(&a[8..]);
-        let player = r.u16()?;
-        r.u32()?;
-        match r.u8()? {
-            AC_BUILD => {
-                let (surface, proto) = (r.u16()?, r.u16()?);
-                let pos = Pos::new(r.i32()?, r.i32()?);
-                let e = Entity { proto, pos, dir: Dir(r.u8()? & 12), quality: r.u8()?, shape: 0 };
-                if surface as usize >= SURFACES.len() || proto as usize >= ENTITIES.len() {
-                    return Err(SnapError::Invalid("build"));
-                }
-                if let Some(id) = self.build(e) { entity_event(events, EV_BUILT, id, &e); }
+    fn apply(&mut self, player: PlayerId, kind: ActionKind) -> Result<(), Reject> {
+        let live = |w: &World, id: EntityId| w.get(id.0).copied().ok_or(Reject::NoSuchEntity);
+        match kind {
+            ActionKind::Build { surface, proto, pos, dir, quality, .. } => {
+                if surface.idx() >= SURFACES.len() { return Err(Reject::NoSuchSurface); }
+                if proto.idx() >= ENTITIES.len() || quality.0 != 0 { return Err(Reject::BadPrototype); }
+                // Keeps every tile of the footprint far from overflow.
+                let far = |v: i32| v.unsigned_abs() > 1 << 30;
+                if far(pos.x) || far(pos.y) { return Err(Reject::Blocked); }
+                let dir = Dir(dir.0 & 12);
+                let e = Entity { proto: proto.0, pos, dir, quality: 0, shape: 0 };
+                let entity = EntityId(self.build(e).ok_or(Reject::Blocked)?);
+                self.events.push(Event::EntityBuilt { entity, surface, proto, pos, dir, quality });
             }
-            AC_MINE => {
-                let id = r.u32()?;
-                // Loop belts carry items the stub cannot re-route, so they stay.
-                if let Some(e) = self.get(id).copied().filter(|e| e.proto != BELT) {
-                    self.grid.retain(|_, v| *v != id);
-                    self.entities[id as usize] = None;
-                    entity_event(events, EV_REMOVED, id, &e);
-                }
+            ActionKind::Mine { entity } => {
+                let e = live(self, entity)?;
+                // Loop belts carry items the demo cannot re-route, so they stay.
+                if e.proto == BELT { return Err(Reject::NotSupported); }
+                self.grid.retain(|_, v| *v != entity.0);
+                self.entities[entity.idx()] = None;
+                self.events.push(Event::EntityRemoved { entity, surface: SurfaceId(0), pos: e.pos });
             }
-            AC_ROTATE => {
-                let (id, dir) = (r.u32()?, Dir(r.u8()? & 12));
-                if let Some(Some(e)) = self.entities.get_mut(id as usize) {
-                    if e.proto != BELT {
-                        // Every rotatable stub footprint is square.
-                        e.dir = dir;
-                        entity_event(events, EV_CHANGED, id, e);
-                    }
-                }
+            ActionKind::Rotate { entity, dir } => {
+                let e = live(self, entity)?;
+                if e.proto == BELT { return Err(Reject::NotSupported); }
+                // Every rotatable demo footprint is square.
+                self.entities[entity.idx()] = Some(Entity { dir: Dir(dir.0 & 12), ..e });
+                self.events.push(Event::EntityChanged { entity });
             }
-            AC_TAKE_STACK => {
-                let (id, item, quality, count) = (r.u32()?, r.u16()?, r.u8()?, r.u32()?);
-                if self.get(id).is_some() && (item as usize) < ITEMS.len() {
-                    let mut w = Writer::default();
-                    w.u16(player);
-                    w.u16(item);
-                    w.u8(quality);
-                    w.u8(0);
-                    w.u32(count.min(ITEMS[item as usize].1));
-                    push_event(events, EV_GIVE_ITEMS, &w.buf);
-                }
+            // Every entity is a bottomless source of anything.
+            ActionKind::TakeStack { entity, item, count, .. } => {
+                live(self, entity)?;
+                let (_, stack) = ITEMS.get(item.idx()).ok_or(Reject::BadPrototype)?;
+                let stack = ItemStack { item, quality: QualityId(0), count: count.min(*stack) };
+                self.events.push(Event::GiveItems { player, stack });
             }
-            // Accepted, but the stub has no inventories, recipes or filters.
-            AC_SET_RECIPE | AC_PUT_STACK | AC_SET_FILTER => {}
-            _ => return Err(SnapError::Invalid("action kind")),
+            // There are no inventories, so all of it comes back.
+            ActionKind::PutStack { entity, stack, .. } => {
+                live(self, entity)?;
+                self.events.push(Event::GiveItems { player, stack });
+            }
+            ActionKind::CreateSurface {}
+            | ActionKind::SetTiles { .. }
+            | ActionKind::SetRecipe { .. }
+            | ActionKind::SetFilter { .. }
+            | ActionKind::SetBar { .. } => return Err(Reject::NotSupported),
         }
         Ok(())
     }
@@ -298,15 +316,109 @@ impl World {
         if id % 4 == 3 { (0, 0) } else { (1, ((self.tick * 4 + id as u64 * 31) & 255) as u8) }
     }
 
-    /// Fill a frame for chunks within `near` of `(cx, cz)`.
-    pub fn frame(&self, cx: i32, cz: i32, near: u16, out: &mut Vec<u8>) {
-        let n = near as i32;
-        let inside = |p: Pos| {
-            let (x, y) = p.chunk();
-            (x - cx).abs() <= n && (y - cz).abs() <= n
-        };
-        out.clear();
-        out.resize(FRAME_HEADER, 0);
+    fn save_state(&self) -> Writer {
+        let mut w = Writer::default();
+        w.buf.extend_from_slice(MAGIC);
+        w.u64(self.tick);
+        w.u32(self.stress);
+        w.u32(self.entities.len() as u32);
+        for (i, e) in self.entities.iter().enumerate() {
+            w.bool(e.is_some());
+            if let Some(e) = e { put_entity(&mut w, &e.stat(i as u32)); }
+        }
+        for l in &self.loops {
+            for lane in &l.items {
+                for d in lane { w.i32(*d); }
+            }
+        }
+        w
+    }
+}
+
+impl World {
+    pub fn load(b: &[u8]) -> Result<World, SnapError> {
+        let mut r = Reader::new(b);
+        if r.take(MAGIC.len())? != MAGIC { return Err(SnapError::Invalid("magic")); }
+        let tick = r.u64()?;
+        let stress = r.u32()?;
+        if stress > MAX_STRESS { return Err(SnapError::Invalid("stress")); }
+        let mut w = World::new(stress);
+        w.tick = tick;
+        w.entities.clear();
+        w.grid.clear();
+        for _ in 0..r.u32()? {
+            if !r.bool()? { w.entities.push(None); continue; }
+            r.u32()?;
+            let e = Entity {
+                proto: r.u16()?,
+                pos: Pos::new(r.i32()?, r.i32()?),
+                dir: Dir(r.u8()?),
+                quality: r.u8()?,
+                shape: r.u16()?,
+            };
+            if e.proto as usize >= ENTITIES.len() || w.build(e).is_none() {
+                return Err(SnapError::Invalid("entity"));
+            }
+        }
+        for l in &mut w.loops {
+            let len = l.len();
+            for d in l.items.iter_mut().flatten() {
+                *d = r.i32()?;
+                if !(0..len).contains(d) { return Err(SnapError::Invalid("belt item")); }
+            }
+        }
+        for a in Vec::<Action>::get(&mut r)? {
+            w.push(a).map_err(|_| SnapError::Invalid("pending action"))?;
+        }
+        w.events = Snap::get(&mut r)?;
+        if !r.is_done() { return Err(SnapError::Invalid("trailing bytes")); }
+        Ok(w)
+    }
+
+    /// Whether a save file came from this backend.
+    pub fn wrote(b: &[u8]) -> bool {
+        b.starts_with(MAGIC)
+    }
+}
+
+impl Core for World {
+    fn now(&self) -> u64 {
+        self.tick
+    }
+
+    fn surfaces(&self) -> usize {
+        SURFACES.len()
+    }
+
+    fn push(&mut self, a: Action) -> Result<(), PushError> {
+        if a.tick < self.tick { return Err(PushError::Late); }
+        let key = (a.tick, a.player, a.seq);
+        if self.actions.contains_key(&key) { return Err(PushError::Duplicate); }
+        self.actions.insert(key, a.kind);
+        Ok(())
+    }
+
+    fn tick(&mut self) {
+        while let Some(e) = self.actions.first_entry() {
+            let (tick, player, seq) = *e.key();
+            if tick > self.tick { break; }
+            let kind = e.remove();
+            if let Err(why) = self.apply(player, kind) {
+                self.events.push(Event::ActionRejected { player, seq, reason: why as u8 });
+            }
+        }
+        for l in &mut self.loops { l.advance(); }
+        if self.panic_at == Some(self.tick) { panic!("demo failure requested for tick {}", self.tick); }
+        self.tick += 1;
+    }
+
+    fn take_events(&mut self, out: &mut Vec<Event>) {
+        out.append(&mut self.events);
+    }
+
+    fn frame(&mut self, _view: usize, p: &ViewParams, out: &mut Vec<u8>) {
+        let inside = |at: Pos| p.surface == 0 && p.sees(at);
+        begin_frame(out);
         let mut counts = [0u32; 3];
         for l in &self.loops {
             for lane in 0..2 {
@@ -339,137 +451,100 @@ impl World {
             ENTITIES[e.proto as usize].flags & PF_ANIMATED != 0 && inside(e.pos)
         }) {
             let (state, progress) = self.anim(id);
-            out.extend_from_slice(&id.to_le_bytes());
-            out.extend_from_slice(&[state, progress, 0, 0]);
+            put_anim(out, id, state, progress);
             counts[2] += 1;
         }
-        out[..8].copy_from_slice(&self.tick.to_le_bytes());
-        for (i, c) in counts.iter().enumerate() {
-            out[8 + i * 4..12 + i * 4].copy_from_slice(&c.to_le_bytes());
-        }
+        end_frame(out, self.tick, counts);
     }
 
-    pub fn chunk(&self, cx: i32, cz: i32) -> Vec<u8> {
-        let mut w = Writer::default();
+    fn chunk(&self, _surface: u16, cx: i32, cz: i32, w: &mut Writer) {
         let known = (-self.extent..self.extent).contains(&cx) && (-self.extent..self.extent).contains(&cz);
-        for z in cz * 32..cz * 32 + 32 {
-            for x in cx * 32..cx * 32 + 32 {
-                w.u16(if known { tile_at(x, z) } else { TILE_NONE });
-            }
+        let tiles = || (cz * 32..cz * 32 + 32).flat_map(move |z| (cx * 32..cx * 32 + 32).map(move |x| (x, z)));
+        for (x, z) in tiles() {
+            w.u16(if known { tile_at(x, z) } else { TILE_NONE });
         }
-        let mut ids: Vec<u32> = (cz * 32..cz * 32 + 32)
-            .flat_map(|z| (cx * 32..cx * 32 + 32).map(move |x| (x, z)))
-            .filter_map(|t| self.grid.get(&t).copied())
-            .collect();
+        let mut ids: Vec<u32> = tiles().filter_map(|t| self.grid.get(&t).copied()).collect();
         ids.sort_unstable();
         ids.dedup();
         w.u32(ids.len() as u32);
-        for id in ids { put_entity(&mut w, id, self.get(id).unwrap()); }
-        w.buf
+        for id in ids { put_entity(w, &self.get(id).unwrap().stat(id)); }
     }
 
-    pub fn entity(&self, id: u32) -> Option<Vec<u8>> {
+    fn entity(&self, id: u32) -> Option<Vec<u8>> {
         let e = self.get(id)?;
+        let animated = ENTITIES[e.proto as usize].flags & PF_ANIMATED != 0;
+        let mut d = Detail::idle(0, class_of(&ENTITIES[e.proto as usize]));
+        if animated {
+            let (working, progress) = self.anim(id);
+            d.state = if working != 0 { STATE_WORKING } else { STATE_WAITING };
+            d.progress = progress as u16 * 257;
+        }
         let mut w = Writer::default();
-        w.u16(0);
-        put_entity(&mut w, id, e);
-        let (state, progress) = self.anim(id);
-        w.u8(state);
-        w.u8(progress);
+        d.put(&mut w, &e.stat(id), 0);
         Some(w.buf)
     }
 
-    pub fn counts(&self) -> (u32, u32) {
+    fn table(&self, kind: u32) -> Option<Vec<u8>> {
+        Some(match kind {
+            TABLE_TILES => table(TILES.into_iter(), |w, _, ground| w.u8(ground)),
+            TABLE_ITEMS => table(ITEMS.into_iter(), |w, _, stack| {
+                w.u32(stack);
+                w.u16(u16::MAX);
+                w.u8(0);
+            }),
+            TABLE_ENTITIES => table(ENTITIES.iter().map(|p| (p.name, p)), |w, _, p| {
+                w.buf.extend_from_slice(&[p.w, p.h, p.height, p.flags, class_of(p)]);
+                w.u16(0);
+                w.u64(0);
+            }),
+            TABLE_SURFACES => table(SURFACES.iter().map(|s| (s.0, s)), |w, _, s| {
+                w.i32(s.1);
+                w.i32(s.2);
+            }),
+            TABLE_QUALITIES => table([("stub-plain", ())].into_iter(), |w, _, ()| {
+                w.u32(0);
+                w.i32(10_000);
+                w.u8(u8::MAX);
+            }),
+            TABLE_FLUIDS | TABLE_RECIPES => table(std::iter::empty::<(&str, ())>(), |_, _, ()| {}),
+            _ => return None,
+        })
+    }
+
+    fn stage_times(&self) -> StageTimes {
+        StageTimes { ticks: self.tick, ..Default::default() }
+    }
+
+    fn counts(&self) -> (u32, u32) {
         let items = self.loops.iter().map(|l| l.items[0].len() + l.items[1].len()).sum::<usize>();
         (self.entities.iter().flatten().count() as u32, items as u32)
     }
 
-    pub fn checksum(&self) -> u64 {
+    fn checksum(&self) -> u64 {
         let mut h = Hasher64::default();
-        h.bytes(&self.save());
+        h.bytes(&self.save_state().buf);
         h.finish()
     }
 
-    pub fn save(&self) -> Vec<u8> {
-        let mut w = Writer::default();
-        w.bytes(b"TPSTUB1");
-        w.u64(self.tick);
-        w.u32(self.stress);
-        w.u32(self.entities.len() as u32);
-        for (i, e) in self.entities.iter().enumerate() {
-            w.bool(e.is_some());
-            if let Some(e) = e { put_entity(&mut w, i as u32, e); }
-        }
-        for l in &self.loops {
-            for lane in &l.items {
-                for d in lane { w.i32(*d); }
-            }
-        }
+    fn save(&self, undrained: &[Event]) -> Vec<u8> {
+        let mut w = self.save_state();
+        let pending = self.actions.iter().map(|(&(tick, player, seq), kind)| Action { tick, player, seq, kind: kind.clone() });
+        pending.collect::<Vec<_>>().put(&mut w);
+        undrained.to_vec().put(&mut w);
         w.buf
-    }
-
-    pub fn load(b: &[u8]) -> Result<World, SnapError> {
-        let mut r = Reader::new(b);
-        if r.bytes()? != b"TPSTUB1" { return Err(SnapError::Invalid("magic")); }
-        let tick = r.u64()?;
-        let stress = r.u32()?;
-        if stress > MAX_STRESS { return Err(SnapError::Invalid("stress")); }
-        let mut w = World::new(stress);
-        w.tick = tick;
-        w.entities.clear();
-        w.grid.clear();
-        for _ in 0..r.u32()? {
-            if !r.bool()? { w.entities.push(None); continue; }
-            r.u32()?;
-            let e = Entity {
-                proto: r.u16()?,
-                pos: Pos::new(r.i32()?, r.i32()?),
-                dir: Dir(r.u8()?),
-                quality: r.u8()?,
-                shape: r.u16()?,
-            };
-            if e.proto as usize >= ENTITIES.len() || w.build(e).is_none() {
-                return Err(SnapError::Invalid("entity"));
-            }
-        }
-        for l in &mut w.loops {
-            let len = l.len();
-            for d in l.items.iter_mut().flatten() {
-                *d = r.i32()?;
-                if !(0..len).contains(d) { return Err(SnapError::Invalid("belt item")); }
-            }
-        }
-        Ok(w)
     }
 }
 
 pub const MAX_STRESS: u32 = 64;
 
-fn action_key(a: &[u8]) -> (u16, u32) {
-    (u16::from_le_bytes([a[8], a[9]]), u32::from_le_bytes([a[10], a[11], a[12], a[13]]))
-}
+const MAGIC: &[u8] = b"TPDEMO2\n";
 
-fn put_entity(w: &mut Writer, id: u32, e: &Entity) {
-    w.u32(id);
-    w.u16(e.proto);
-    w.i32(e.pos.x);
-    w.i32(e.pos.y);
-    w.u8(e.dir.0);
-    w.u8(e.quality);
-    w.u16(e.shape);
-}
-
-fn push_event(out: &mut Vec<u8>, kind: u8, payload: &[u8]) {
-    out.extend_from_slice(&[kind, 0]);
-    out.extend_from_slice(&(payload.len() as u16).to_le_bytes());
-    out.extend_from_slice(payload);
-}
-
-fn entity_event(out: &mut Vec<u8>, kind: u8, id: u32, e: &Entity) {
-    let mut w = Writer::default();
-    w.u16(0);
-    put_entity(&mut w, id, e);
-    push_event(out, kind, &w.buf);
+fn class_of(p: &ProtoRow) -> u8 {
+    match p.name {
+        "stub-crate" => CLASS_CHEST,
+        _ if p.flags & PF_ANIMATED != 0 => CLASS_CRAFTER,
+        _ => CLASS_INERT,
+    }
 }
 
 /// Patches of ground from integer value noise, paved around the machines.
@@ -491,38 +566,4 @@ fn tile_at(x: i32, z: i32) -> u16 {
         150..=189 => 0,
         _ => 3,
     }
-}
-
-pub fn table(kind: u32) -> Option<Vec<u8>> {
-    let mut w = Writer::default();
-    let row = |w: &mut Writer, name: &str, fields: &[u8]| {
-        w.u16((2 + name.len() + fields.len()) as u16);
-        w.u16(name.len() as u16);
-        w.buf.extend_from_slice(name.as_bytes());
-        w.buf.extend_from_slice(fields);
-    };
-    match kind {
-        TABLE_TILES => {
-            w.u32(TILES.len() as u32);
-            for (n, g) in TILES { row(&mut w, n, &[g]); }
-        }
-        TABLE_ITEMS => {
-            w.u32(ITEMS.len() as u32);
-            for (n, s) in ITEMS { row(&mut w, n, &s.to_le_bytes()); }
-        }
-        TABLE_ENTITIES => {
-            w.u32(ENTITIES.len() as u32);
-            for p in &ENTITIES { row(&mut w, p.name, &[p.w, p.h, p.height, p.flags]); }
-        }
-        TABLE_SURFACES => {
-            w.u32(SURFACES.len() as u32);
-            for (n, x, z) in SURFACES {
-                let mut f = x.to_le_bytes().to_vec();
-                f.extend_from_slice(&z.to_le_bytes());
-                row(&mut w, n, &f);
-            }
-        }
-        _ => return None,
-    }
-    Some(w.buf)
 }

@@ -1,0 +1,802 @@
+use super::*;
+use std::path::PathBuf;
+use std::ptr::null_mut;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use tp_base::*;
+use tp_sim::action::role;
+use tp_sim::testing::protos;
+use tp_sim::{ActionKind, Class, CrafterState, Reject, StageTimes, World};
+
+// --- driving the C functions ----------------------------------------------------
+
+/// A world behind the ABI, freed on drop.
+struct W(*mut c_void);
+// SAFETY: the ABI is what is under test; the tests keep to its thread rules.
+unsafe impl Sync for W {}
+unsafe impl Send for W {}
+
+impl Drop for W {
+    fn drop(&mut self) {
+        unsafe { tp_world_free(self.0) }
+    }
+}
+
+type Opener = unsafe extern "C" fn(*const u8, u32, *mut *mut c_void) -> i32;
+
+fn open_with(f: Opener, path: &str) -> Result<W, i32> {
+    let mut w = null_mut();
+    match unsafe { f(path.as_ptr(), path.len() as u32, &mut w) } {
+        OK => Ok(W(w)),
+        e => Err(e),
+    }
+}
+
+fn demo() -> W {
+    open_with(tp_world_from_bundle, "demo").unwrap()
+}
+
+fn last_error() -> String {
+    let mut b = vec![0; 4096];
+    let n = unsafe { tp_last_error(b.as_mut_ptr(), b.len() as u32) };
+    b.truncate(n as usize);
+    String::from_utf8(b).unwrap()
+}
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new(name: &str) -> Temp {
+        Temp(std::env::temp_dir().join(format!("tp-ffi-{}-{name}", std::process::id())))
+    }
+    fn str(&self) -> &str {
+        self.0.to_str().unwrap()
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// A real world with one empty surface, opened from a plain `World::save`.
+fn real(name: &str) -> W {
+    let mut w = World::new(Arc::new(protos()), 7);
+    w.push_action(Action { tick: 0, player: PlayerId(0), seq: 0, kind: ActionKind::CreateSurface {} }).unwrap();
+    w.tick();
+    let file = Temp::new(name);
+    std::fs::write(&file.0, w.save()).unwrap();
+    open_with(tp_world_load, file.str()).unwrap()
+}
+
+impl W {
+    fn tick(&self) {
+        assert_eq!(unsafe { tp_tick(self.0) }, OK);
+    }
+    fn sum(&self) -> u64 {
+        unsafe { tp_checksum(self.0) }
+    }
+    fn push_raw(&self, b: &[u8]) -> i32 {
+        unsafe { tp_action_push(self.0, b.as_ptr(), b.len() as u32) }
+    }
+    fn push(&self, tick: u64, player: u16, seq: u32, kind: ActionKind) {
+        let mut w = Writer::default();
+        Action { tick, player: PlayerId(player), seq, kind }.save(&mut w);
+        assert_eq!(self.push_raw(&w.buf), OK);
+    }
+    fn save(&self, path: &str) -> i32 {
+        unsafe { tp_world_save(self.0, path.as_ptr(), path.len() as u32) }
+    }
+    fn query(&self, f: impl Fn(*mut c_void, *mut u8, u32) -> i32) -> Result<Vec<u8>, i32> {
+        let n = f(self.0, null_mut(), 0);
+        if n < 0 {
+            return Err(n);
+        }
+        let mut b = vec![0; n as usize];
+        assert_eq!(f(self.0, b.as_mut_ptr(), n as u32), n);
+        Ok(b)
+    }
+    fn chunk(&self, cx: i32, cz: i32) -> Result<Vec<u8>, i32> {
+        self.query(|w, b, n| unsafe { tp_query_chunk(w, 0, cx, cz, b, n) })
+    }
+    fn chunk_into(&self, cx: i32, cz: i32, buf: &mut [u8]) -> i32 {
+        unsafe { tp_query_chunk(self.0, 0, cx, cz, buf.as_mut_ptr(), buf.len() as u32) }
+    }
+    fn entity(&self, id: u32) -> Result<Vec<u8>, i32> {
+        self.query(|w, b, n| unsafe { tp_query_entity(w, id, b, n) })
+    }
+    fn table(&self, kind: u32) -> Vec<u8> {
+        self.query(|w, b, n| unsafe { tp_proto_table(w, kind, b, n) }).unwrap()
+    }
+    fn events(&self) -> Vec<Event> {
+        let mut b = vec![0; 1 << 16];
+        let mut out = vec![];
+        loop {
+            let n = unsafe { tp_events_drain(self.0, b.as_mut_ptr(), b.len() as u32) };
+            assert!(n >= 0);
+            if n == 0 {
+                return out;
+            }
+            let mut r = Reader::new(&b[..n as usize]);
+            while !r.is_done() {
+                out.push(Event::load(&mut r).unwrap());
+            }
+        }
+    }
+    fn view(&self, cx: i32, cz: i32, near: u16) -> i32 {
+        unsafe { tp_view_set(self.0, 0, 0, cx, cz, near, 0) }
+    }
+    fn frame(&self) -> Result<Vec<u8>, i32> {
+        let (mut p, mut n) = (std::ptr::null(), 0);
+        match unsafe { tp_frame_acquire(self.0, 0, &mut p, &mut n) } {
+            OK => Ok(unsafe { std::slice::from_raw_parts(p, n as usize) }.to_vec()),
+            e => Err(e),
+        }
+    }
+}
+
+fn u16_at(b: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes(b[o..o + 2].try_into().unwrap())
+}
+fn u32_at(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+}
+fn u64_at(b: &[u8], o: usize) -> u64 {
+    u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
+}
+
+fn build(proto: &str, tx: i32, ty: i32) -> ActionKind {
+    let p = protos();
+    let id = p.entity(proto).unwrap();
+    let (w, h) = p.entities[id.idx()].size(Dir::N);
+    let pos = Pos::new(tx * FX + w * FX / 2, ty * FX + h * FX / 2);
+    ActionKind::Build { surface: SurfaceId(0), proto: id, pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0) }
+}
+fn put(id: u32, role: u8, item: &str, count: u32) -> ActionKind {
+    let stack = ItemStack { item: protos().item(item).unwrap(), quality: QualityId(0), count };
+    ActionKind::PutStack { entity: EntityId(id), role, slot: ANY_SLOT, stack }
+}
+fn recipe(id: u32, name: &str) -> ActionKind {
+    ActionKind::SetRecipe { entity: EntityId(id), recipe: protos().recipe(name).unwrap(), quality: QualityId(0) }
+}
+
+// --- one source of truth ----------------------------------------------------------
+
+fn layout_constants() -> Vec<(&'static str, String)> {
+    let lines = include_str!("layout.rs").lines().filter_map(|l| l.strip_prefix("pub const "));
+    let parse = |l: &'static str| {
+        let (name, value) = (l.split(':').next().unwrap(), l.split(" = ").nth(1).unwrap());
+        (name, value.trim_end_matches(';').replace("u16::MAX", "65535"))
+    };
+    lines.map(parse).collect()
+}
+
+#[test]
+fn header_matches_layout() {
+    let header = include_str!("../include/throughput.h");
+    for (name, value) in layout_constants() {
+        let line = header.lines().find_map(|l| l.strip_prefix(&format!("#define TP_{name} ")));
+        assert_eq!(line.map(|v| v.trim_matches(['(', ')'])), Some(value.as_str()), "TP_{name}");
+    }
+}
+
+#[test]
+fn java_matches_layout() {
+    let java = include_str!("../../../mod/src/main/java/dev/throughput/nat/Layout.java");
+    let ours: std::collections::BTreeMap<_, _> = layout_constants().into_iter().collect();
+    let mut checked = 0;
+    for l in java.lines().filter_map(|l| l.trim().strip_prefix("public static final ")) {
+        let Some((name, value)) = l.split_once(' ').and_then(|(_, r)| r.trim_end_matches(';').split_once(" = ")) else {
+            continue;
+        };
+        if let Some(want) = ours.get(name) {
+            assert_eq!(value.replace("0xFFFF", "65535"), *want, "{name} in Layout.java");
+            checked += 1;
+        } else {
+            assert!(["U16", "I32", "I64", "FX", "CHUNK"].contains(&name), "{name} is not in layout.rs");
+        }
+    }
+    assert!(checked > 60);
+}
+
+#[test]
+fn names_match_the_sim() {
+    assert_eq!([ROLE_MAIN, ROLE_INPUT, ROLE_OUTPUT], [role::MAIN, role::INPUT, role::OUTPUT]);
+    assert_eq!([ROLE_FUEL, ROLE_MODULES, ROLE_BURNT], [role::FUEL, role::MODULES, role::BURNT]);
+    assert_eq!(ANY_SLOT, tp_sim::action::ANY_SLOT);
+    let rejects = [
+        (REJECT_NO_ENTITY, Reject::NoSuchEntity),
+        (REJECT_NO_SURFACE, Reject::NoSuchSurface),
+        (REJECT_BAD_PROTO, Reject::BadPrototype),
+        (REJECT_BLOCKED, Reject::Blocked),
+        (REJECT_UNSUPPORTED, Reject::NotSupported),
+        (REJECT_BAD_RECIPE, Reject::BadRecipe),
+    ];
+    assert!(rejects.iter().all(|(a, b)| *a == *b as u8));
+    let classes = [(CLASS_INERT, Class::Inert), (CLASS_CHEST, Class::Chest), (CLASS_CRAFTER, Class::Crafter)];
+    assert!(classes.iter().all(|(a, b)| *a == *b as u8));
+    let states = [
+        (STATE_NO_RECIPE, CrafterState::NoRecipe),
+        (STATE_WAITING, CrafterState::WaitIngredients),
+        (STATE_WORKING, CrafterState::Crafting),
+        (STATE_OUTPUT_FULL, CrafterState::OutputFull),
+        (STATE_NO_FUEL, CrafterState::NoPower),
+    ];
+    assert!(states.iter().all(|(a, b)| *a == *b as u8));
+}
+
+// --- golden wire file -----------------------------------------------------------------
+
+fn resource(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/test/resources").join(name)
+}
+/// `TP_BLESS=1 cargo test -p tp-ffi` rewrites the files both languages test with.
+fn blessing() -> bool {
+    std::env::var_os("TP_BLESS").is_some()
+}
+
+/// One of every kind, every field distinct. `GoldenWireTest.java` spells out the
+/// same values, so change both together.
+fn samples() -> (Vec<ActionKind>, Vec<Event>) {
+    let (e, s) = (EntityId(0x01020304), SurfaceId(0x0506));
+    let pos = Pos::new(-70_000, 80_000);
+    let stack = ItemStack { item: ItemId(0x0708), quality: QualityId(3), count: 1_000_000 };
+    let actions = vec![
+        ActionKind::CreateSurface {},
+        ActionKind::SetTiles { surface: s, cx: -2, cy: 3, tiles: vec![TileId(9), TileId::NONE, TileId(258)] },
+        ActionKind::Build {
+            surface: s, proto: EntityProtoId(0x090A), pos, dir: Dir::W, quality: QualityId(2), force: ForceId(1),
+        },
+        ActionKind::Mine { entity: e },
+        ActionKind::Rotate { entity: e, dir: Dir::E },
+        ActionKind::SetRecipe { entity: e, recipe: RecipeId(0x0B0C), quality: QualityId(4) },
+        ActionKind::PutStack { entity: e, role: role::FUEL, slot: 5, stack },
+        ActionKind::TakeStack { entity: e, role: role::OUTPUT, slot: ANY_SLOT, item: ItemId(0x0D0E), count: 77 },
+        ActionKind::SetFilter { entity: e, role: role::MAIN, slot: 6, item: ItemId(0x0F10) },
+        ActionKind::SetBar { entity: e, role: role::MAIN, bar: 0x1112 },
+    ];
+    let events = vec![
+        Event::SurfaceCreated { surface: s },
+        Event::TilesChanged { surface: s, cx: -2, cy: 3 },
+        Event::EntityBuilt {
+            entity: e, surface: s, proto: EntityProtoId(0x090A), pos, dir: Dir::W, quality: QualityId(2),
+        },
+        Event::EntityRemoved { entity: e, surface: s, pos },
+        Event::EntityChanged { entity: e },
+        Event::GiveItems { player: PlayerId(0x1314), stack },
+        Event::ActionRejected { player: PlayerId(0x1314), seq: 0x15161718, reason: REJECT_BLOCKED },
+    ];
+    (actions, events)
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[test]
+fn golden_wire_file_round_trips_every_kind() {
+    let (actions, events) = samples();
+    let (n_actions, n_events) = (actions.len() as u8, events.len() as u8);
+    let mut lines = vec![];
+    for kind in actions {
+        let a = Action { tick: 0x1122334455, player: PlayerId(0x1314), seq: 0x15161718, kind };
+        let mut w = Writer::default();
+        a.save(&mut w);
+        assert_eq!(Action::load(&mut Reader::new(&w.buf)), Ok(a));
+        lines.push((format!("action {}", w.buf[ACTION_HEADER - 1]), w.buf));
+    }
+    for e in events {
+        let mut w = Writer::default();
+        e.save(&mut w);
+        assert_eq!(Event::load(&mut Reader::new(&w.buf)), Ok(e));
+        lines.push((format!("event {}", w.buf[0]), w.buf));
+    }
+    // Kinds are numbered without gaps, and there is none we have no sample of.
+    let kinds: Vec<_> = lines.iter().map(|l| l.0.clone()).collect();
+    let want = (0..n_actions).map(|i| format!("action {i}")).chain((0..n_events).map(|i| format!("event {i}")));
+    assert_eq!(kinds, want.collect::<Vec<_>>());
+    let zeros = [0; 64];
+    let next = |head: usize, tag: u8| [&zeros[..head], &[tag], &zeros[..]].concat();
+    assert!(Action::load(&mut Reader::new(&next(ACTION_HEADER - 1, n_actions))).is_err(), "add a sample");
+    assert!(Event::load(&mut Reader::new(&next(0, n_events))).is_err(), "add a sample");
+    assert_eq!((AC_SET_BAR + 1, EV_REJECTED + 1), (n_actions, n_events));
+
+    let text: String = lines.iter().map(|(k, b)| format!("{k} {}\n", hex(b))).collect();
+    let file = resource("golden-wire.txt");
+    if blessing() {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, &text).unwrap();
+    }
+    let golden = std::fs::read_to_string(&file).expect("golden file; TP_BLESS=1 writes it");
+    assert_eq!(golden, text, "the wire format changed: bless, then fix GoldenWireTest.java");
+}
+
+/// The snapshot `RealWorldTest.java` opens. Its contents are asserted here and
+/// there; only a new snapshot format makes it stale.
+#[test]
+fn java_fixture_is_current() {
+    let file = resource("workshop.tps");
+    if blessing() {
+        let w = real("fixture");
+        w.push(0, 0, 1, ActionKind::SetTiles { surface: SurfaceId(0), cx: 0, cy: 0, tiles: vec![TileId(1); 1024] });
+        w.push(0, 0, 2, build("bench-mid", 4, 4));
+        w.push(0, 0, 3, build("crate", 1, 1));
+        w.push(0, 0, 4, build("trough", 31, 10));
+        w.push(0, 0, 5, recipe(0, "press-ratchet"));
+        w.push(0, 0, 6, put(0, role::INPUT, "plate-blank", 40));
+        w.push(0, 0, 7, put(1, role::MAIN, "ratchet", 60));
+        for _ in 0..61 {
+            w.tick();
+        }
+        w.events();
+        // One undrained event and one pending action travel along.
+        w.push(0, 0, 8, build("crate", 1, 1));
+        w.tick();
+        w.push(0, 0, 9, build("crate", 2, 1));
+        assert_eq!(w.save(file.to_str().unwrap()), OK);
+    }
+    let w = open_with(tp_world_load, file.to_str().unwrap())
+        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
+    assert_eq!(unsafe { tp_now(w.0) }, 63);
+    assert_eq!(w.events(), [Event::ActionRejected { player: PlayerId(0), seq: 8, reason: REJECT_BLOCKED }]);
+    w.tick();
+    assert!(matches!(w.events()[..], [Event::EntityBuilt { entity: EntityId(3), .. }]));
+}
+
+// --- demo world ---------------------------------------------------------------------
+
+#[test]
+fn demo_frames_move_and_match_velocity() {
+    let w = demo();
+    assert_eq!(w.view(0, 0, 2), OK);
+    w.tick();
+    let a = w.frame().unwrap();
+    w.tick();
+    let b = w.frame().unwrap();
+    let n = u32_at(&a, 8) as usize;
+    assert!(n > 100);
+    for i in 0..n {
+        let o = FRAME_HEADER + i * BELT_ITEM;
+        let (vx, vz) = (a[o + 14] as i8 as i32, a[o + 15] as i8 as i32);
+        assert_ne!((vx, vz), (0, 0));
+        assert_eq!(u32_at(&b, o) as i32, u32_at(&a, o) as i32 + vx);
+        assert_eq!(u32_at(&b, o + 4) as i32, u32_at(&a, o + 4) as i32 + vz);
+    }
+}
+
+#[test]
+fn demo_actions_events_and_queries() {
+    let w = demo();
+    let pos = Pos::new(20 * 256 + 128, 20 * 256 + 128);
+    let crate_ = ActionKind::Build {
+        surface: SurfaceId(0), proto: EntityProtoId(synth::CRATE), pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0),
+    };
+    // The second build hits the same tile and must be refused.
+    w.push(0, 0, 0, crate_.clone());
+    w.push(0, 0, 1, crate_);
+    let before = w.chunk(0, 0).unwrap().len();
+    w.tick();
+    assert_eq!(w.chunk(0, 0).unwrap().len(), before + ENTITY);
+    let mut small = [0u8; 8];
+    assert_eq!(unsafe { tp_events_drain(w.0, small.as_mut_ptr(), 8) }, E_SMALL);
+    let ev = w.events();
+    let Event::EntityBuilt { entity, .. } = ev[0] else { panic!("{ev:?}") };
+    assert_eq!(ev[1], Event::ActionRejected { player: PlayerId(0), seq: 1, reason: REJECT_BLOCKED });
+    assert_eq!(w.entity(entity.0).unwrap().len(), DETAIL_HEAD);
+    w.push(0, 0, 2, ActionKind::Mine { entity });
+    w.tick();
+    assert_eq!(w.entity(entity.0), Err(E_NOT_FOUND));
+    assert_eq!(last_error(), "no such entity");
+}
+
+#[test]
+fn demo_replays_and_round_trips() {
+    let (a, b, file) = (demo(), demo(), Temp::new("demo"));
+    (0..500).for_each(|_| { a.tick(); b.tick() });
+    assert_eq!(a.sum(), b.sum());
+    a.push(600, 0, 1, ActionKind::Mine { entity: EntityId(70) });
+    assert_eq!(a.save(file.str()), OK);
+    let c = open_with(tp_world_load, file.str()).unwrap();
+    (0..500).for_each(|_| { a.tick(); c.tick() });
+    assert_eq!(a.sum(), c.sum());
+    assert_eq!(a.events(), c.events());
+}
+
+#[test]
+fn paths_choose_the_backend() {
+    assert_eq!(open_with(tp_world_from_bundle, "somewhere").err(), Some(E_FORMAT));
+    assert!(last_error().contains("somewhere"));
+    assert_eq!(open_with(tp_world_from_bundle, "demo#nonsense").err(), Some(E_ARG));
+    assert!(open_with(tp_world_from_bundle, "demo#stress=2").is_ok());
+    assert_eq!(open_with(tp_world_load, "/no/such/file").err(), Some(E_IO));
+    let junk = Temp::new("junk");
+    std::fs::write(&junk.0, b"junk").unwrap();
+    assert_eq!(open_with(tp_world_load, junk.str()).err(), Some(E_FORMAT));
+}
+
+// --- real world -----------------------------------------------------------------------
+
+const CRAFTERS: u32 = 3000;
+const CHESTS: u32 = 1000;
+
+/// 3,000 crafters then 1,000 chests, built and stocked through the ABI.
+fn factory(name: &str) -> W {
+    let w = real(name);
+    let mut seq = 0;
+    let mut act = |kind| { seq += 1; w.push(0, 1, seq, kind) };
+    for i in 0..CRAFTERS as i32 {
+        act(build(["bench-slow", "bench-mid", "bench-quick"][i as usize % 3], i % 60 * 3 - 90, i / 60 * 3 - 75));
+    }
+    for i in 0..CHESTS as i32 {
+        act(build("crate", i % 100 - 50, 80 + i / 100));
+    }
+    for i in 0..CRAFTERS {
+        act(recipe(i, "press-ratchet"));
+        act(put(i, role::INPUT, "plate-blank", 20 + i % 80));
+    }
+    for i in 0..CHESTS {
+        act(put(CRAFTERS + i, role::MAIN, "ratchet", 1 + i % 50));
+    }
+    w.tick();
+    w.events();
+    w
+}
+
+/// Restocks and empties a few machines per tick, and builds and mines a crate.
+fn meddle(w: &W, t: u32) {
+    let seq = |k: u32| t * 16 + k;
+    for k in 0..4 {
+        let id = (t * 4 + k) % CRAFTERS;
+        let take = ActionKind::TakeStack {
+            entity: EntityId(id), role: role::OUTPUT, slot: ANY_SLOT, item: ItemId::NONE, count: 50,
+        };
+        w.push(0, 2, seq(k * 2), take);
+        w.push(0, 2, seq(k * 2 + 1), put(id, role::INPUT, "plate-blank", 60));
+    }
+    if t % 10 == 0 {
+        w.push(0, 2, seq(8), build("bench-quick", 100, 100));
+    } else if t % 10 == 5 {
+        w.push(0, 2, seq(8), ActionKind::Mine { entity: EntityId(CRAFTERS + CHESTS + t / 10) });
+    }
+}
+
+fn hash(b: &[u8]) -> u64 {
+    let mut h = Hasher64::default();
+    h.bytes(b);
+    h.finish()
+}
+
+#[test]
+fn readers_never_block_or_change_the_sim() {
+    const TICKS: u32 = 2000;
+    // Alone first: the checksum, and the frame that belongs to each tick.
+    let alone = factory("alone");
+    assert_eq!(alone.view(0, 0, 3), OK);
+    let base = unsafe { tp_now(alone.0) };
+    let mut frames = vec![];
+    for t in 0..TICKS {
+        meddle(&alone, t);
+        alone.tick();
+        let f = alone.frame().unwrap();
+        assert_eq!(u64_at(&f, 0), base + t as u64 + 1);
+        frames.push(hash(&f));
+    }
+    let f = alone.frame().unwrap();
+    assert!(u32_at(&f, 16) > 2000, "{} machines in view", u32_at(&f, 16));
+
+    let busy = factory("busy");
+    assert_eq!(busy.view(0, 0, 3), OK);
+    let done = AtomicBool::new(false);
+    let (chunks, seen) = std::thread::scope(|s| {
+        let chunks = s.spawn(|| {
+            let mut n = 0u64;
+            let mut buf = vec![0u8; 1 << 16];
+            while !done.load(Relaxed) {
+                let (cx, cz) = ((n % 7) as i32 - 3, (n / 7 % 7) as i32 - 3);
+                let len = busy.chunk_into(cx, cz, &mut buf);
+                assert!(len >= 0);
+                let count = u32_at(&buf, CHUNK_TILES_BYTES) as usize;
+                assert_eq!(len as usize, CHUNK_TILES_BYTES + 4 + count * ENTITY);
+                n += 1;
+            }
+            n
+        });
+        let reader = s.spawn(|| {
+            let (mut n, mut last) = (0u64, 0);
+            while !done.load(Relaxed) {
+                let f = busy.frame().unwrap();
+                let tick = u64_at(&f, 0);
+                if tick > base {
+                    assert_eq!(hash(&f), frames[(tick - base - 1) as usize], "frame of tick {tick}");
+                }
+                assert!(tick >= last);
+                n += (tick != last) as u64;
+                last = tick;
+            }
+            n
+        });
+        for t in 0..TICKS {
+            meddle(&busy, t);
+            busy.tick();
+        }
+        done.store(true, Relaxed);
+        (chunks.join().unwrap(), reader.join().unwrap())
+    });
+    assert!(chunks > 100 && seen > 100, "{chunks} chunk queries, {seen} distinct frames");
+    assert_eq!(busy.sum(), alone.sum());
+    assert_eq!(busy.events(), alone.events());
+}
+
+#[test]
+fn real_world_saves_and_continues_the_same() {
+    let (a, file) = (factory("saved"), Temp::new("saved-out"));
+    for t in 0..300 {
+        meddle(&a, t);
+        a.tick();
+    }
+    // Undrained events, one queued action, and one stamped for later.
+    meddle(&a, 300);
+    a.push(unsafe { tp_now(a.0) } + 50, 3, 1, ActionKind::Mine { entity: EntityId(5) });
+    assert_eq!(a.save(file.str()), OK);
+    let b = open_with(tp_world_load, file.str()).unwrap();
+    assert_eq!(a.sum(), b.sum());
+    for t in 301..700 {
+        for w in [&a, &b] {
+            meddle(w, t);
+            w.tick();
+        }
+    }
+    assert_eq!(a.sum(), b.sum());
+    let (ea, eb) = (a.events(), b.events());
+    assert!(ea.len() > 2000);
+    assert_eq!(ea, eb);
+}
+
+#[test]
+fn real_entity_detail_chunk_and_stats() {
+    let w = real("detail");
+    w.push(0, 0, 1, build("bench-mid", 4, 4));
+    w.push(0, 0, 2, build("crate", 1, 1));
+    w.push(0, 0, 3, recipe(0, "press-ratchet"));
+    w.push(0, 0, 4, put(0, role::INPUT, "plate-blank", 40));
+    w.push(0, 0, 5, put(1, role::MAIN, "ratchet", 60));
+    (0..21).for_each(|_| w.tick());
+    // 0.5 s at speed 0.75 is 40 ticks; it started in tick 1's wake stage.
+    let d = w.entity(0).unwrap();
+    assert_eq!(u16_at(&d, 0) as usize, DETAIL_HEAD);
+    assert_eq!((d[22], d[23], d[29]), (CLASS_CRAFTER, STATE_WORKING, ENERGY_ELECTRIC));
+    assert_eq!(u16_at(&d, 24), 32768);
+    assert_eq!(u16_at(&d, 26), protos().recipe("press-ratchet").unwrap().0);
+    assert_eq!((u64_at(&d, 40), u64_at(&d, 48)), (40 << 20, 1040));
+    assert_eq!(d[39], 3); // input, output, modules
+    let input = DETAIL_HEAD;
+    assert_eq!((d[input], u16_at(&d, input + 4)), (ROLE_INPUT, 1));
+    assert_eq!(u32_at(&d, input + INVENTORY + 4), 38);
+    // A crate holds two stacks: 50 and 10.
+    let c = w.entity(1).unwrap();
+    assert_eq!(c.len(), DETAIL_HEAD + INVENTORY + 4 * SLOT);
+    let slot = |i: usize| u32_at(&c, DETAIL_HEAD + INVENTORY + i * SLOT + 4);
+    assert_eq!([slot(0), slot(1), slot(2)], [50, 10, 0]);
+
+    let k = w.chunk(0, 0).unwrap();
+    assert_eq!((u16_at(&k, 0), u32_at(&k, CHUNK_TILES_BYTES)), (TILE_NONE, 2));
+    let e = CHUNK_TILES_BYTES + 4;
+    assert_eq!((u32_at(&k, e), u32_at(&k, e + 6), u32_at(&k, e + 10)), (0, 1408, 1408));
+    assert_eq!(w.chunk(900, 0).unwrap().len(), CHUNK_TILES_BYTES + 4);
+    assert_eq!(w.chunk(i32::MAX, 0), Err(E_ARG));
+
+    let s = w.query(|w, b, n| unsafe { tp_stats(w, b, n) }).unwrap();
+    let stages = u32_at(&s, STATS - 4) as usize;
+    assert_eq!(s.len(), STATS + stages * 8);
+    assert_eq!((u64_at(&s, 0), u32_at(&s, 8), u64_at(&s, 48)), (22, 2, 21));
+    assert!((0..stages).map(|i| u64_at(&s, STATS + i * 8)).sum::<u64>() > 0);
+}
+
+#[test]
+fn tables_have_every_row() {
+    let (w, p) = (real("tables"), protos());
+    let lens = [
+        (TABLE_TILES, p.tiles.len()),
+        (TABLE_ITEMS, p.items.len()),
+        (TABLE_ENTITIES, p.entities.len()),
+        (TABLE_SURFACES, 1),
+        (TABLE_FLUIDS, p.fluids.len()),
+        (TABLE_RECIPES, p.recipes.len()),
+        (TABLE_QUALITIES, p.qualities.len()),
+    ];
+    for world in [&w, &demo()] {
+        for (kind, len) in lens {
+            let t = world.table(kind);
+            let (mut o, mut n) = (4, 0);
+            while o < t.len() {
+                o += 2 + u16_at(&t, o) as usize;
+                n += 1;
+            }
+            assert_eq!((o, n), (t.len(), u32_at(&t, 0)), "table {kind}");
+            assert!(world.0 != w.0 || n as usize == len);
+        }
+    }
+    assert_eq!(w.query(|w, b, n| unsafe { tp_proto_table(w, 99, b, n) }), Err(E_ARG));
+}
+
+#[test]
+fn bad_late_and_duplicate_actions_are_reported() {
+    let w = real("bad");
+    assert_eq!(w.events(), [Event::SurfaceCreated { surface: SurfaceId(0) }]);
+    (0..5).for_each(|_| w.tick());
+    assert_eq!(w.push_raw(&[1, 2, 3]), E_FORMAT);
+    let mut long = Writer::default();
+    Action { tick: 0, player: PlayerId(0), seq: 1, kind: ActionKind::Mine { entity: EntityId(0) } }.save(&mut long);
+    long.u8(0);
+    assert_eq!(w.push_raw(&long.buf), E_FORMAT);
+    w.push(2, 4, 1, build("crate", 0, 0));
+    w.push(0, 4, 2, build("crate", 0, 0));
+    w.push(0, 4, 2, build("crate", 5, 0));
+    w.tick();
+    let ev = w.events();
+    let no = |seq, reason| Event::ActionRejected { player: PlayerId(4), seq, reason };
+    assert_eq!(ev[..2], [no(1, REJECT_LATE), no(2, REJECT_DUPLICATE)]);
+    assert!(matches!(ev[2..], [Event::EntityBuilt { .. }]));
+}
+
+#[test]
+fn views_follow_builds_moves_and_removals() {
+    let w = real("views");
+    let ids = |w: &W| {
+        let f = w.frame().unwrap();
+        (0..u32_at(&f, 16) as usize).map(|i| u32_at(&f, FRAME_HEADER + i * ANIM)).collect::<Vec<_>>()
+    };
+    assert_eq!(w.view(0, 0, 0), OK);
+    assert_eq!(unsafe { tp_view_set(w.0, 0, 1, 0, 0, 1, 0) }, E_ARG);
+    // The first straddles the chunk border, with its centre in chunk 0.
+    w.push(0, 0, 1, build("bench-mid", 30, 0));
+    w.push(0, 0, 2, build("bench-mid", 40, 0));
+    w.push(0, 0, 3, build("crate", 0, 0));
+    w.tick();
+    assert_eq!(ids(&w), [0]);
+    w.view(1, 0, 0);
+    w.tick();
+    assert_eq!(ids(&w), [1]);
+    for near in [1, 40, u16::MAX] {
+        w.view(0, 0, near);
+        w.tick();
+        assert_eq!(ids(&w), [0, 1]);
+    }
+    w.push(0, 0, 4, ActionKind::Mine { entity: EntityId(0) });
+    w.push(0, 0, 5, build("bench-mid", 30, 0));
+    w.tick();
+    assert_eq!(ids(&w), [1, 3]);
+}
+
+// --- panics ------------------------------------------------------------------------------
+
+/// Works until told to fail in one call.
+struct Faulty {
+    inner: synth::World,
+    tick: bool,
+    query: bool,
+}
+#[rustfmt::skip]
+impl Core for Faulty {
+    fn now(&self) -> u64 { self.inner.now() }
+    fn surfaces(&self) -> usize { self.inner.surfaces() }
+    fn push(&mut self, a: Action) -> Result<(), PushError> { self.inner.push(a) }
+    fn tick(&mut self) {
+        self.inner.tick();
+        assert!(!self.tick, "the tick hook failed");
+    }
+    fn take_events(&mut self, out: &mut Vec<Event>) { self.inner.take_events(out) }
+    fn frame(&mut self, i: usize, p: &ViewParams, out: &mut Vec<u8>) { self.inner.frame(i, p, out) }
+    fn chunk(&self, s: u16, x: i32, z: i32, w: &mut Writer) {
+        assert!(!self.query, "the query hook failed");
+        self.inner.chunk(s, x, z, w)
+    }
+    fn entity(&self, id: u32) -> Option<Vec<u8>> { self.inner.entity(id) }
+    fn table(&self, kind: u32) -> Option<Vec<u8>> { self.inner.table(kind) }
+    fn counts(&self) -> (u32, u32) { self.inner.counts() }
+    fn stage_times(&self) -> StageTimes { self.inner.stage_times() }
+    fn checksum(&self) -> u64 { self.inner.checksum() }
+    fn save(&self, e: &[Event]) -> Vec<u8> { self.inner.save(e) }
+}
+
+fn faulty(tick: bool, query: bool) -> W {
+    let core = Faulty { inner: synth::World::new(0), tick, query };
+    W(Box::into_raw(Box::new(Handle::new(Box::new(core)))).cast())
+}
+
+fn assert_poisoned(w: &W, why: &str) {
+    let file = Temp::new("poisoned");
+    let mut a = Writer::default();
+    Action { tick: 0, player: PlayerId(0), seq: 1, kind: ActionKind::CreateSurface {} }.save(&mut a);
+    let mut buf = [0u8; 64];
+    let codes = [
+        unsafe { tp_tick(w.0) },
+        w.save(file.str()),
+        w.push_raw(&a.buf),
+        unsafe { tp_events_drain(w.0, buf.as_mut_ptr(), 64) },
+        w.view(0, 0, 1),
+        w.frame().unwrap_err(),
+        w.chunk(0, 0).unwrap_err(),
+        w.entity(0).unwrap_err(),
+        unsafe { tp_proto_table(w.0, TABLE_ITEMS, null_mut(), 0) },
+        unsafe { tp_stats(w.0, null_mut(), 0) },
+        unsafe { tp_now(w.0) } as i32,
+        w.sum() as i32,
+    ];
+    assert_eq!(codes, [E_POISONED; 12]);
+    assert!(!file.0.exists());
+    // The text reaches a thread that did not see the panic itself.
+    let text = std::thread::scope(|s| {
+        s.spawn(|| (w.chunk(0, 0).unwrap_err(), last_error())).join().unwrap()
+    });
+    assert_eq!(text.0, E_POISONED);
+    assert!(text.1.contains(why) && text.1.contains("tests.rs"), "{}", text.1);
+}
+
+#[test]
+fn a_panic_poisons_the_world_and_keeps_its_message() {
+    let w = faulty(true, false);
+    assert_eq!(unsafe { tp_tick(w.0) }, E_POISONED);
+    assert!(last_error().contains("the tick hook failed"));
+    assert_poisoned(&w, "the tick hook failed");
+
+    // A read-only call poisons just the same.
+    let w = faulty(false, true);
+    w.tick();
+    assert_eq!(w.chunk(0, 0), Err(E_POISONED));
+    assert_poisoned(&w, "the query hook failed");
+
+    // Other worlds carry on, and one can be asked to fail from outside.
+    let w = open_with(tp_world_from_bundle, "demo#panic=2").unwrap();
+    w.tick();
+    w.tick();
+    assert_eq!(unsafe { tp_tick(w.0) }, E_POISONED);
+    assert!(last_error().contains("requested for tick 2"));
+    demo().tick();
+}
+
+#[test]
+fn threads_waiting_on_a_panicking_tick_get_the_message() {
+    for _ in 0..50 {
+        let w = faulty(true, false);
+        std::thread::scope(|s| {
+            for _ in 0..3 {
+                s.spawn(|| {
+                    let mut buf = vec![0; 1 << 16];
+                    while w.chunk_into(0, 0, &mut buf) >= 0 {}
+                    assert!(last_error().contains("the tick hook failed"));
+                });
+            }
+            assert_eq!(unsafe { tp_tick(w.0) }, E_POISONED);
+        });
+    }
+}
+
+#[test]
+fn null_arguments_and_error_text_limits() {
+    unsafe {
+        assert_eq!(tp_tick(null_mut()), E_ARG);
+        assert_eq!(last_error(), "null world");
+        let mut b = [0u8; 4];
+        assert_eq!(tp_last_error(b.as_mut_ptr(), 4), 4);
+        assert_eq!(&b, b"null");
+        tp_world_free(null_mut());
+        assert_eq!(tp_world_from_bundle(std::ptr::null(), 0, null_mut()), E_ARG);
+    }
+}
+
+// --- triple buffer --------------------------------------------------------------------------
+
+#[test]
+fn triple_buffer_never_tears() {
+    let t = Triple::new();
+    std::thread::scope(|s| {
+        s.spawn(|| for i in 0..200_000u32 {
+            unsafe { t.publish(|b| { b.clear(); b.resize(64 + (i % 64) as usize, i as u8) }) };
+        });
+        for _ in 0..200_000 {
+            let (p, n) = unsafe { t.acquire() };
+            let b = unsafe { std::slice::from_raw_parts(p, n) };
+            assert!(b.iter().all(|x| *x == b[0]));
+        }
+    });
+}

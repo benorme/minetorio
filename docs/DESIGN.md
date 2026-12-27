@@ -329,10 +329,15 @@ resulting `GiveItems` event. The GUI never writes sim state.
 The core is a passive library. The host owns the clock and calls `tp_tick` 60
 times a second from one dedicated thread. No callbacks into the host. All
 integers little-endian, all strings UTF-8 with explicit length. Negative return
-values are errors.
+values are errors. `include/throughput.h` holds the thread, lock and pointer
+rules; `src/layout.rs` holds every byte layout.
+
+Two worlds stand behind the ABI: a `tp_sim::World`, and a small invented demo
+world for the bundle path `demo`, used to test the mod.
 
 ```
 u32  tp_abi_version(void)
+i32  tp_last_error(u8* buf, u32 cap)               // text of this thread's last error
 i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
 i32  tp_world_load(const u8* path, u32 len, void** out)
 i32  tp_world_save(void* w, const u8* path, u32 len)
@@ -352,7 +357,14 @@ i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_stats(void* w, u8* buf, u32 cap)
 ```
 
-`tp_tick` takes the world write lock; `tp_query_*` take the read lock.
+`tp_tick` takes the world write lock; `tp_query_*` take the read lock. Pushed
+actions and undrained events wait in queues of their own, so neither side waits
+for a tick. An action stamped tick 0 runs in the next tick.
+
+**Panics** never cross the boundary. The world that panicked is poisoned: every
+later call on it returns `TP_E_POISONED` (-6) and the message is kept. The host
+logs it and stops its clock.
+
 Frames use a triple buffer: the tick thread fills the back buffer and publishes
 it atomically; `tp_frame_acquire` returns the latest complete frame and the
 pointer stays valid until the next acquire on that view.
@@ -370,7 +382,8 @@ Anim       8 B: entity u32, state u8, progress u8, pad u16
 
 **Chunk query.** For one 32x32 sim chunk: 1024 tile ids (`u16`), then a count
 and an array of static entity records `{entity u32, proto u16, x i32, z i32,
-dir u8, quality u8, shape u16}` for every entity overlapping the chunk.
+dir u8, quality u8, shape u16}` for every entity overlapping the chunk; `x, z`
+is the centre of the footprint as snapped to tiles.
 `shape` carries per-class static variation (belt curve, underground end, pipe
 connection mask).
 

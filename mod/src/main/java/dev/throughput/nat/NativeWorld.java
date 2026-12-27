@@ -6,19 +6,26 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.ToIntFunction;
+import java.util.function.ToLongFunction;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Owns one core handle. Every call holds the read side of a lock and
  * {@link #close} takes the write side, so the handle cannot be freed under a
  * running call on another thread. Calls after closing return empty results.
+ *
+ * <p>If the core fails internally it refuses everything from then on. Calls then
+ * return empty results too, and {@link #failure} says what happened.
  */
 public final class NativeWorld implements AutoCloseable {
 	private static volatile Native lib;
 
 	private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
 	private MemorySegment handle;
+	private volatile @Nullable String failure;
 
 	/** Must be called once before any world is opened. */
 	public static synchronized void loadLibrary(Path cacheDir) throws IOException {
@@ -31,6 +38,7 @@ public final class NativeWorld implements AutoCloseable {
 		this.handle = handle;
 	}
 
+	/** The path {@code demo} opens the built-in demo world. */
 	public static NativeWorld fromBundle(String path) throws IOException {
 		return open(path, true);
 	}
@@ -51,7 +59,7 @@ public final class NativeWorld implements AutoCloseable {
 			int rc = bundle ? lib.worldFromBundle(p, len, out) : lib.worldLoad(p, len, out);
 
 			if (rc < 0) {
-				throw new IOException("The core could not open " + path + " (error " + rc + ")");
+				throw new IOException("The core could not open the factory: " + lib.lastError());
 			}
 
 			return new NativeWorld(out.get(ValueLayout.ADDRESS, 0));
@@ -80,54 +88,73 @@ public final class NativeWorld implements AutoCloseable {
 		this.lock.readLock().lock();
 
 		try {
-			return this.handle == null ? 0 : f.applyAsInt(this.handle);
+			return this.handle == null ? 0 : check(f.applyAsInt(this.handle));
 		} finally {
 			this.lock.readLock().unlock();
 		}
+	}
+
+	/** Remembers the first sign of a failed core. On the calling thread. */
+	private int check(int rc) {
+		if (rc == Layout.E_POISONED && this.failure == null) {
+			this.failure = lib.lastError();
+		}
+
+		return rc;
+	}
+
+	/** Why the core stopped for good, or null while it works. */
+	public @Nullable String failure() {
+		return this.failure;
 	}
 
 	public void save(Path path) throws IOException {
-		int rc;
-
 		try (Arena arena = Arena.ofConfined()) {
 			MemorySegment p = utf8(arena, path.toString());
-			rc = call(w -> lib.worldSave(w, p, (int) p.byteSize()));
-		}
 
-		if (rc < 0) {
-			throw new IOException("The core could not save to " + path + " (error " + rc + ")");
+			if (call(w -> lib.worldSave(w, p, (int) p.byteSize())) < 0) {
+				throw new IOException("The core could not save the factory: " + lib.lastError());
+			}
 		}
 	}
 
-	/** Runs exactly one tick. Only the tick thread may call this. */
-	public void tick() {
-		call(w -> lib.tick(w));
+	/** Runs exactly one tick; false once the core has failed. Tick thread only. */
+	public boolean tick() {
+		return call(w -> lib.tick(w)) >= 0;
 	}
 
+	/** The next tick to run; 0 when closed or failed. */
 	public long now() {
-		this.lock.readLock().lock();
-
-		try {
-			return this.handle == null ? 0 : lib.now(this.handle);
-		} finally {
-			this.lock.readLock().unlock();
-		}
+		return number(w -> lib.now(w));
 	}
 
+	/** 0 when closed or failed. */
 	public long checksum() {
+		return number(w -> lib.checksum(w));
+	}
+
+	private long number(ToLongFunction<MemorySegment> f) {
 		this.lock.readLock().lock();
 
 		try {
-			return this.handle == null ? 0 : lib.checksum(this.handle);
+			long v = this.handle == null ? 0 : f.applyAsLong(this.handle);
+
+			if (v == Layout.E_POISONED) {
+				check(Layout.E_POISONED);
+				return 0;
+			}
+
+			return v;
 		} finally {
 			this.lock.readLock().unlock();
 		}
 	}
 
-	public int pushAction(byte[] action) {
+	/** One encoded action. False if the core could not read it. */
+	public boolean pushAction(byte[] action) {
 		try (Arena arena = Arena.ofConfined()) {
 			MemorySegment a = arena.allocateFrom(ValueLayout.JAVA_BYTE, action);
-			return call(w -> lib.actionPush(w, a, action.length));
+			return call(w -> lib.actionPush(w, a, action.length)) >= 0;
 		}
 	}
 
@@ -145,7 +172,7 @@ public final class NativeWorld implements AutoCloseable {
 		this.lock.readLock().lock();
 
 		try {
-			if (this.handle == null || lib.frameAcquire(this.handle, view, into.ptrOut, into.lenOut) < 0) {
+			if (this.handle == null || check(lib.frameAcquire(this.handle, view, into.ptrOut, into.lenOut)) < 0) {
 				into.clear();
 				return;
 			}
@@ -181,22 +208,38 @@ public final class NativeWorld implements AutoCloseable {
 		return ChunkData.parse(cx, cz, query(8192, (w, buf, cap) -> lib.queryChunk(w, (short) surface, cx, cz, buf, cap)));
 	}
 
-	/** Raw {@code tp_query_entity} record; empty when there is no such entity. */
-	public MemorySegment queryEntity(int entity) {
-		return query(256, (w, buf, cap) -> lib.queryEntity(w, entity, buf, cap));
+	/** What a GUI shows about one entity; null when there is no such entity. */
+	public @Nullable EntityDetail queryEntity(int entity) {
+		MemorySegment s = query(1024, (w, buf, cap) -> lib.queryEntity(w, entity, buf, cap));
+		return s.byteSize() == 0 ? null : EntityDetail.parse(s);
 	}
 
 	MemorySegment protoTable(int kind) {
 		return query(65536, (w, buf, cap) -> lib.protoTable(w, kind, buf, cap));
 	}
 
-	public record Stats(long tick, int entities, int beltItems, long lastTickNanos, long avgTickNanos, int frameBytes) {
-		static final Stats EMPTY = new Stats(0, 0, 0, 0, 0, 0);
+	/**
+	 * Times are per {@code tp_tick} call; {@code stageNanos} are totals since the
+	 * world was opened, over {@code ticksRun} ticks, in {@link #STAGES} order.
+	 */
+	public record Stats(long tick, int entities, int beltItems, long lastTickNanos, long avgTickNanos, int frameBytes, int pendingEvents,
+			long avgFrameNanos, long ticksRun, long timersFired, long woken, long deferred, long popped, long[] stageNanos) {
+		static final Stats EMPTY = new Stats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, new long[0]);
 	}
 
+	public static final List<String> STAGES = List.of("actions", "power", "deadlines", "belts", "wake", "fluids", "circuits", "trains", "robots");
+
 	public Stats stats() {
-		MemorySegment s = query(64, (w, buf, cap) -> lib.stats(w, buf, cap));
-		return s.byteSize() < 40 ? Stats.EMPTY : new Stats(s.get(Layout.I64, 0), s.get(Layout.I32, 8), s.get(Layout.I32, 12),
-				s.get(Layout.I64, 16), s.get(Layout.I64, 24), s.get(Layout.I32, 32));
+		MemorySegment s = query(256, (w, buf, cap) -> lib.stats(w, buf, cap));
+
+		if (s.byteSize() < Layout.STATS) {
+			return Stats.EMPTY;
+		}
+
+		long[] stages = new long[s.get(Layout.I32, 88)];
+		MemorySegment.copy(s, Layout.I64, Layout.STATS, stages, 0, stages.length);
+		return new Stats(s.get(Layout.I64, 0), s.get(Layout.I32, 8), s.get(Layout.I32, 12), s.get(Layout.I64, 16), s.get(Layout.I64, 24),
+				s.get(Layout.I32, 32), s.get(Layout.I32, 36), s.get(Layout.I64, 40), s.get(Layout.I64, 48), s.get(Layout.I64, 56),
+				s.get(Layout.I64, 64), s.get(Layout.I64, 72), s.get(Layout.I64, 80), stages);
 	}
 }
