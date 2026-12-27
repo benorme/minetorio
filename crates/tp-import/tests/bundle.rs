@@ -4,10 +4,9 @@
 use std::path::{Path, PathBuf};
 use tp_base::*;
 use tp_import::bundle::*;
-use tp_import::load::Discard;
 use tp_import::model::*;
 use tp_import::sink::*;
-use tp_import::{census, load_bundle, report};
+use tp_import::{census, report};
 
 fn mini() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mini")
@@ -89,13 +88,15 @@ fn records_arrive_in_the_promised_order() {
             Record::Ore(_) => 2,
             Record::Entity(_) => 3,
             Record::FluidSegment(_) => 4,
-            Record::Force(_) => 5,
-            Record::Train(_) => 6,
-            Record::LogisticNetwork(_) => 7,
-            Record::CircuitNetwork(_) => 8,
-            Record::ElectricNetwork(_) => 9,
-            Record::Platform(_) => 10,
-            Record::Player(_) => 11,
+            Record::RailSegment(_) => 5,
+            Record::RailCrossing(_) => 6,
+            Record::Force(_) => 7,
+            Record::Train(_) => 8,
+            Record::LogisticNetwork(_) => 9,
+            Record::CircuitNetwork(_) => 10,
+            Record::ElectricNetwork(_) => 11,
+            Record::Platform(_) => 12,
+            Record::Player(_) => 13,
         };
         order.push((at.surface.map_or(u32::MAX, |s| s.index), kind));
         Ok(())
@@ -103,7 +104,7 @@ fn records_arrive_in_the_promised_order() {
     .unwrap();
     assert!(order.is_sorted());
     order.dedup();
-    assert_eq!(order.len(), 5 + 3 + 7);
+    assert_eq!(order.len(), 7 + 3 + 7);
 }
 
 #[test]
@@ -121,7 +122,7 @@ fn belts_inserters_and_machines() {
         let rows: Vec<_> = c.lines[0].items.iter().map(|r| (r.lead, r.item, r.quality, r.count)).collect();
         assert_eq!(rows[..2], [(10, item("zinc-peg"), normal, 1), (74, item("zinc-peg"), fine, 2)]);
         assert_eq!(c.lines[0].items[2].extra.as_ref().unwrap().ammo, Some(7));
-        assert_eq!((c.lines[0].output_lines[0].unit, c.lines[0].output_lines[0].line), (3, 1));
+        assert_eq!((c.lines[0].output_lines[0].unit, c.lines[0].output_lines[0].line), (5, 5));
     });
     with_entity(&b, 7, |e| {
         let Class::Inserter(c) = &e.class else { panic!() };
@@ -191,12 +192,16 @@ fn rails_markers_and_things_without_a_number() {
         let Class::Rail(r) = &e.class else { panic!() };
         let l = &r.rail_links[0];
         assert_eq!((l.end, l.turn, l.to, l.to_end), (RailEnd::Front, Turn::Straight, Ref::Unit(34), RailEnd::Back));
+        let end = &r.rail_ends[1];
+        assert_eq!((r.length, end.y, end.dir, end.layer, r.rail_segment), (Some(512), 5120, 8, RailLayer::Ground, Some(33)));
     });
     with_entity(&b, 37, |e| {
         let Class::TrainStop(s) = &e.class else { panic!() };
         // A bare number, named through defines.json.
         assert_eq!((s.connected_rail_direction, s.trains_limit), (Some(RailEnd::Front), Some(2)));
         assert_eq!(e.body.as_ref().unwrap().backer_name.as_deref(), Some("Peg yard"));
+        let on = s.stop_on.as_ref().unwrap();
+        assert_eq!((on.rail, on.towards, on.offset), (Some(Ref::Unit(33)), Some(RailEnd::Front), 256));
     });
     with_entity(&b, 28, |e| {
         let Class::Robot(r) = &e.class else { panic!() };
@@ -237,7 +242,7 @@ fn ground_ore_and_global_files() {
                 assert_eq!(all, [(3000, Some(9000)), (500, None), (20, None)]);
             }
             Record::Force(f) if f.index == 1 => {
-                assert_eq!(n.technologies.name(f.current_research.0), "wider-pegs");
+                assert_eq!(n.technologies.name(f.current_research.0), "wider-pegs-2");
                 assert_eq!((f.technologies.len(), f.technologies[1].1.saved_progress), (2, 0.5));
                 // Sorted by index, whatever the order on disk.
                 assert_eq!(f.surfaces.iter().map(|s| s.0).collect::<Vec<_>>(), [1, 3]);
@@ -247,7 +252,7 @@ fn ground_ore_and_global_files() {
                 assert_eq!((s.records[0].wait_conditions[1].ticks, s.interrupts.len()), (Some(300), 1));
                 assert_eq!((t.state, t.front_end.as_ref().unwrap().layer), (Some(TrainState::WaitStation), Some(RailLayer::Ground)));
             }
-            Record::LogisticNetwork(l) => assert_eq!(l.contents[1].count, -2),
+            Record::LogisticNetwork(l) => assert_eq!((l.contents[1].count, l.reserved[0].count), (-2, 2)),
             Record::Platform(p) => {
                 assert_eq!((p.state, p.asteroid_chunks[0].movement.y), (Some(PlatformState::WaitingAtStation), -0.02));
             }
@@ -294,8 +299,8 @@ fn drift_is_counted_never_fatal() {
 #[test]
 fn contradictions_are_found() {
     let c = Copy::new("contradictions");
-    c.edit(ENTITIES, r#"[130,"tin-shot""#, r#"[300,"tin-shot""#);
-    c.edit(ENTITIES, r#""output_lines":[[3,1]]"#, r#""output_lines":[[3,9]]"#);
+    c.edit(ENTITIES, r#"[140,"tin-shot""#, r#"[300,"tin-shot""#);
+    c.edit(ENTITIES, r#""output_lines":[[5,5]"#, r#""output_lines":[[5,9]"#);
     c.edit(ENTITIES, r#""outputs":[3]"#, r#""outputs":[3333]"#);
     c.edit(ENTITIES, r#""segment":90"#, r#""segment":95"#);
     c.edit(ENTITIES, r#""x":2688,"y":384"#, r#""x":2432,"y":384"#);
@@ -324,8 +329,8 @@ fn a_changed_count_shows_in_the_census() {
 #[test]
 fn bad_documents_are_errors() {
     let c = Copy::new("documents");
-    c.edit("manifest.json", r#""format": 1"#, r#""format": 2"#);
-    assert!(Bundle::open(&c.0).err().unwrap().to_string().contains("format 2"));
+    c.edit("manifest.json", r#""format": 2"#, r#""format": 1"#);
+    assert!(Bundle::open(&c.0).err().unwrap().to_string().contains("format 1"));
     let c = Copy::new("tiles");
     c.edit("surfaces/1-meadow/tiles.jsonl", r#""tiles":[0,"#, r#""tiles":["#);
     let r = c.check();
@@ -352,7 +357,7 @@ fn everything_reaches_the_sink() {
     assert!(has("fluid 9 1 ", &format!("amount: {}", 12 * 65536 + 32768)));
     assert!(has("energy 7 ", "1000500000") && has("burning 8 ", " 1500250000"));
     assert!(has("crafter 8 ", &format!("progress: {}", 1u64 << 31)));
-    // Mining progress counts up to the ore's mining time, so it can pass one.
-    assert!(calls.iter().any(|c| c.starts_with("drill 13 ") && c.ends_with(&format!("{} {}", 3u64 << 31, 3u64 << 30))));
-    assert!(matches!(load_bundle(mini()), Err(ImportError::NotWired { records }) if records > 70));
+    // Out of the two seconds this ore takes.
+    assert!(calls.iter().any(|c| c.starts_with("drill 13 ") && c.ends_with(&format!("{} {}", 3u64 << 30, 1u64 << 30))));
+    assert_eq!((count("rail_segment "), count("rail_crossing ")), (1, 1));
 }

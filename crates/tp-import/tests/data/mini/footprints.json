@@ -1,0 +1,359 @@
+{
+ "bramble": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": false
+ },
+ "minnow": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "bluff": {
+  "tiles": [
+   2,
+   2
+  ],
+  "turns": false
+ },
+ "soft-ore": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "seep": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "slats": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "slat-tunnel": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "slat-fork": {
+  "tiles": [
+   2,
+   1
+  ],
+  "turns": true
+ },
+ "slat-feeder": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "grabber": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "bench": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": true
+ },
+ "oven": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": true
+ },
+ "launcher": {
+  "tiles": [
+   9,
+   9
+  ],
+  "turns": true
+ },
+ "digger": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": true
+ },
+ "study": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": false
+ },
+ "hopper": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": false
+ },
+ "asker": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": false
+ },
+ "mast": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": false
+ },
+ "sun-sheet": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": true
+ },
+ "jar": {
+  "tiles": [
+   2,
+   2
+  ],
+  "turns": true
+ },
+ "spinner": {
+  "tiles": [
+   3,
+   5
+  ],
+  "turns": true
+ },
+ "kettle": {
+  "tiles": [
+   3,
+   2
+  ],
+  "turns": true
+ },
+ "warm-heart": {
+  "tiles": [
+   5,
+   5
+  ],
+  "turns": true
+ },
+ "warm-rod": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "tube": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "vat": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": true
+ },
+ "pusher": {
+  "tiles": [
+   1,
+   2
+  ],
+  "turns": true
+ },
+ "mast-horn": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": true
+ },
+ "perch": {
+  "tiles": [
+   4,
+   4
+  ],
+  "turns": true
+ },
+ "finch": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "wren": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "track": {
+  "tiles": [
+   2,
+   2
+  ],
+  "turns": false
+ },
+ "flag": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "twin-flag": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "halt": {
+  "tiles": [
+   2,
+   2
+  ],
+  "turns": true
+ },
+ "tug": {
+  "tiles": [
+   2,
+   6
+  ],
+  "turns": false
+ },
+ "crate-car": {
+  "tiles": [
+   2,
+   6
+  ],
+  "turns": false
+ },
+ "chooser": {
+  "tiles": [
+   1,
+   2
+  ],
+  "turns": true
+ },
+ "teller": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "glow": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "breaker": {
+  "tiles": [
+   2,
+   2
+  ],
+  "turns": true
+ },
+ "thrower": {
+  "tiles": [
+   2,
+   2
+  ],
+  "turns": true
+ },
+ "hedge": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "wicket": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "buggy": {
+  "tiles": [
+   2,
+   2
+  ],
+  "turns": false
+ },
+ "beetle": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "bean": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": true
+ },
+ "gardener": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": true
+ },
+ "bridge": {
+  "tiles": [
+   8,
+   8
+  ],
+  "turns": true
+ },
+ "net": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": true
+ },
+ "stall": {
+  "tiles": [
+   3,
+   3
+  ],
+  "turns": true
+ }
+}

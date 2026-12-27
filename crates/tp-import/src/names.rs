@@ -1,26 +1,20 @@
 //! Name to dense id lookup for everything a bundle can mention.
 //!
-//! Items, fluids, recipes, qualities, tiles and entities use the ids of
-//! [`tp_sim::Prototypes`]. The other kinds have no table in the sim yet; they
-//! get ids here by the same rule (sorted name), so every peer agrees.
+//! All ids are those of [`tp_sim::Prototypes`]; the tables here only add a hash
+//! index, because a bundle asks for millions of names.
 
 use crate::protos;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 use tp_base::*;
+use std::sync::Arc;
+use tp_sim::proto::ResourceId;
 use tp_sim::Prototypes;
 
-dense_id!(/// Prototype category of an entity ("inserter", "tree", ...).
-    TypeId, u16);
-dense_id!(TechId, u16);
-dense_id!(VirtualSignalId, u16);
-dense_id!(EquipmentId, u16);
-dense_id!(AsteroidChunkId, u16);
-dense_id!(/// A planet or another place a platform can stop at.
-    LocationId, u16);
-dense_id!(RouteId, u16);
-dense_id!(AmmoCategoryId, u16);
+pub use tp_sim::proto::{
+    AmmoCategoryId, AsteroidChunkId, EquipmentId, KindId as TypeId, LocationId, RouteId, TechId, VirtualSignalId,
+};
 
 /// Short-string hash: multiply and rotate over 8-byte words. Maps using it are only ever
 /// looked up, never iterated.
@@ -102,7 +96,7 @@ impl Defines {
 
 #[derive(Default)]
 pub struct Names {
-    pub protos: Prototypes,
+    pub protos: Arc<Prototypes>,
     pub defines: Defines,
     pub items: NameTable,
     pub fluids: NameTable,
@@ -125,51 +119,51 @@ pub struct Names {
     /// What an omitted quality and an omitted force stand for.
     pub normal: QualityId,
     pub neutral: ForceId,
-    /// Prototype category of each entity prototype.
-    pub type_of: Vec<TypeId>,
+    /// The deposit each entity prototype of that sort stands for.
+    pub deposits: Vec<ResourceId>,
 }
 
 impl Names {
+    /// What sort of entity a prototype is.
+    pub fn type_of(&self, p: EntityProtoId) -> TypeId {
+        self.protos.entities.get(p.idx()).map_or(TypeId::NONE, |e| e.kind)
+    }
+
     /// `dump` is the text of `prototypes.json`; `forces` are the force names in
     /// file order.
-    pub fn new(dump: &str, defines: &Value, forces: &[String]) -> Result<Names, String> {
-        let root = crate::slim::parse(dump).map_err(|e| e.to_string())?;
-        let protos = protos::from_value(&root)?;
-        let names_in = |kinds: &[&str]| {
-            NameTable::sorted(kinds.iter().filter_map(|k| root[*k].as_object()).flatten().map(|e| e.0.as_str()))
-        };
-        let all = root.as_object().ok_or("the dump is not an object")?;
-        let gear: Vec<&str> = all.keys().map(String::as_str).filter(|k| k.ends_with("equipment")).collect();
-        let types = NameTable::sorted(protos::entity_kinds());
+    /// `footprints` is `footprints.json`, the game's word on how entities stand.
+    pub fn new(dump: &str, defines: &Value, footprints: &Value, forces: &[String]) -> Result<Names, String> {
+        let mut protos = protos::parse(dump)?;
+        for (name, f) in footprints.as_object().into_iter().flatten() {
+            let side = |i: usize| f["tiles"][i].as_u64().and_then(|n| u8::try_from(n).ok()).filter(|n| *n > 0);
+            let (Some(w), Some(h)) = (side(0), side(1)) else { return Err(format!("{name}: bad footprint")) };
+            let turns = f["turns"].as_bool().unwrap_or(false);
+            protos.entities.edit(name, |e| (e.w, e.h, e.turns) = (w, h, turns));
+        }
+        fn table<T>(t: &tp_sim::proto::Table<T>) -> NameTable {
+            NameTable::ordered(t.iter().map(|e| e.0))
+        }
         let mut n = Names {
-            items: NameTable::ordered(protos.items.iter().map(|e| e.0)),
-            fluids: NameTable::ordered(protos.fluids.iter().map(|e| e.0)),
-            recipes: NameTable::ordered(protos.recipes.iter().map(|e| e.0)),
-            qualities: NameTable::ordered(protos.qualities.iter().map(|e| e.0)),
-            tiles: NameTable::ordered(protos.tiles.iter().map(|e| e.0)),
-            entities: NameTable::ordered(protos.entities.iter().map(|e| e.0)),
-            technologies: names_in(&["technology"]),
-            virtual_signals: names_in(&["virtual-signal"]),
-            equipment: names_in(&gear),
-            asteroid_chunks: names_in(&["asteroid-chunk"]),
-            locations: names_in(&["planet", "space-location"]),
-            routes: names_in(&["space-connection"]),
-            ammo_categories: names_in(&["ammo-category"]),
+            items: table(&protos.items),
+            fluids: table(&protos.fluids),
+            recipes: table(&protos.recipes),
+            qualities: table(&protos.qualities),
+            tiles: table(&protos.tiles),
+            entities: table(&protos.entities),
+            types: table(&protos.kinds),
+            technologies: table(&protos.techs),
+            virtual_signals: table(&protos.virtual_signals),
+            equipment: table(&protos.equipment),
+            asteroid_chunks: table(&protos.asteroid_chunks),
+            locations: table(&protos.locations),
+            routes: table(&protos.routes),
+            ammo_categories: table(&protos.ammo_categories),
             forces: NameTable::ordered(forces.iter().map(String::as_str)),
+            deposits: protos.entities.iter().map(|e| protos.resource(e.0).unwrap_or(ResourceId::NONE)).collect(),
             defines: Defines::from_value(defines),
-            type_of: vec![TypeId::NONE; protos.entities.len()],
-            types,
-            protos,
+            protos: Arc::new(protos),
             ..Default::default()
         };
-        for kind in protos::entity_kinds() {
-            let id = TypeId(n.types.find(kind).unwrap_or(u16::MAX));
-            for name in root[kind].as_object().into_iter().flatten().map(|e| e.0) {
-                if let Some(e) = n.entities.find(name) {
-                    n.type_of[e as usize] = id;
-                }
-            }
-        }
         let statuses = n.defines.0.get("entity_status").into_iter().flatten().map(|e| e.0.as_str());
         n.statuses = NameTable::sorted(statuses);
         n.normal = n.qualities.find("normal").map_or(QualityId::NONE, |i| QualityId(i as u8));
