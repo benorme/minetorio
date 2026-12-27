@@ -48,6 +48,8 @@ mod slot {
     pub const HAND_SIZE: u8 = 1;
     pub const FILTERS: u8 = 2;
     pub const SIDES: u8 = 4;
+    /// At a train stop: what a train there waits for. --- rail ---
+    pub const TRAIN: u8 = 7;
     pub const MESSAGE: u8 = 8;
 }
 const NOWHERE: u32 = u32::MAX;
@@ -268,6 +270,7 @@ impl World {
         let info = self.ents.info(id).expect("just located");
         match (&self.protos.entities[info.proto.idx()].data, class) {
             (EntityData::Belt { kind: 1, .. }, _) | (_, Class::Lab) => 0,
+            (_, Class::Track | Class::Stock) => 0, // --- rail ---
             (EntityData::Accumulator { .. }, _) => 1,
             (_, Class::Source) => 0,
             (_, Class::Device) => 1 + (device::ARITHMETIC..=device::SELECTOR).contains(&self.circ.devices[i].kind) as u8,
@@ -469,6 +472,9 @@ impl World {
         self.tank_watch(id); // --- fluids ---
         if class == Class::Device {
             self.device_update(id);
+        }
+        if class == Class::TrainStop {
+            self.stop_rewired(id, false); // --- rail ---
         }
         if class == Class::Belt && !wired {
             self.splitter_sides(id);
@@ -766,6 +772,7 @@ impl World {
                     self.ents.enqueue(id);
                 }
             }
+            slot::TRAIN => self.stop_told(id), // --- rail ---
             s if s >= slot::MESSAGE => self.device_update(id),
             _ => self.splitter_sides(id),
         }
@@ -784,8 +791,22 @@ impl World {
             Some((Class::Pump, i)) => self.pump_run(i, on), // --- fluids ---
             Some((Class::Belt, _)) => self.belt_run(id, on),
             Some((Class::Device, _)) => self.device_update(id),
+            Some((Class::TrainStop | Class::RailSignal, _)) => self.rail_run(id, on), // --- rail ---
             _ => {}
         }
+    }
+
+    // --- rail ---
+    /// A reader for a train at a stop, if that has wires.
+    pub(crate) fn stop_condition(&mut self, stop: EntityId, when: &Condition) -> Option<ReaderId> {
+        let at = self.circ.row(stop).filter(|a| a.wired)?.conn[0];
+        let c = &mut self.circ;
+        let r = c.net.add_condition(at, *when);
+        if c.readers.len() <= r.idx() {
+            c.readers.resize(r.idx() + 1, (EntityId::NONE, 0));
+        }
+        c.readers[r.idx()] = (stop, slot::TRAIN);
+        Some(r)
     }
 
     /// End of stage 1: change the switches that were told to by the

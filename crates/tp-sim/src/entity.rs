@@ -36,7 +36,12 @@ pub enum Class {
     Reactor = 15,
     // --- robots ---
     Roboport = 16,
-    // 17 to 20 belong to rail.
+    // --- rail ---
+    Track = 17,
+    RailSignal = 18,
+    TrainStop = 19,
+    /// Locomotives and wagons.
+    Stock = 20,
     // --- world-fix ---
     Beacon = 21,
 }
@@ -62,11 +67,11 @@ impl Class {
         Class::Reactor,
         // --- robots ---
         Class::Roboport,
-        // Kept free for rail.
-        Class::Inert,
-        Class::Inert,
-        Class::Inert,
-        Class::Inert,
+        // --- rail ---
+        Class::Track,
+        Class::RailSignal,
+        Class::TrainStop,
+        Class::Stock,
         // --- world-fix ---
         Class::Beacon,
     ];
@@ -94,6 +99,11 @@ impl Class {
             EntityData::Device { .. } => Class::Device,
             // --- robots ---
             EntityData::Roboport { .. } => Class::Roboport,
+            // --- rail ---
+            EntityData::Track { .. } => Class::Track,
+            EntityData::RailSignal { .. } => Class::RailSignal,
+            EntityData::TrainStop {} => Class::TrainStop,
+            EntityData::Stock { .. } => Class::Stock,
             EntityData::Beacon { .. } => Class::Beacon,
             _ => Class::Inert,
         }

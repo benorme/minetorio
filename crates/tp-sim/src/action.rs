@@ -99,6 +99,16 @@ state_enum! {
         64 => CancelGhost { ghost: u32 },
         /// Have robots take an entity and its contents to storage, or not.
         65 => MarkDeconstruct { entity: EntityId, on: bool },
+        // --- rail --- (a train is named by any of its carriages)
+        /// `limit` of `u32::MAX` for none.
+        70 => SetStop { entity: EntityId, name: String, limit: u32, priority: u8, enabled: bool },
+        71 => SetSchedule { entity: EntityId, schedule: crate::rail_sched::TrainSchedule, current: u32 },
+        72 => SetTrainManual { entity: EntityId, manual: bool },
+        /// Leave for a record now.
+        73 => SendTrain { entity: EntityId, record: u32 },
+        /// Uncouple behind a carriage, and couple with what touches the ends.
+        74 => PartTrain { entity: EntityId },
+        75 => JoinTrain { entity: EntityId },
     }
 }
 
@@ -181,6 +191,14 @@ state_enum! {
         62 => DeconstructMarked { entity: EntityId, on: bool },
         /// A robot crashed with its cargo.
         63 => RobotLost { robot: ItemStack, cargo: ItemStack },
+        // --- rail --- (a train is named by its first carriage)
+        /// `state` is a `tp_rail::SignalState`.
+        70 => SignalChanged { entity: EntityId, state: u8 },
+        /// `stop` is `NONE` where it went to a piece of track.
+        71 => TrainArrived { train: EntityId, stop: EntityId },
+        72 => TrainDeparted { train: EntityId, stop: EntityId },
+        /// Two trains started to overlap.
+        73 => TrainsMet { a: EntityId, b: EntityId },
     }
 }
 

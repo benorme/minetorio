@@ -22,7 +22,7 @@
 //! - Fluids: `plumbing.rs`. A class with fluid boxes gets its taps in
 //!   `World::hand_out`; wagons at a pump would join there as well.
 //! - Beacons: `World::set_beacon_effects`.
-//! - Trains, robots: their stages in `world.rs`.
+//! - Trains (`rail.rs`): search for `SEAM`.
 #![forbid(unsafe_code)]
 
 #[macro_use]
@@ -47,6 +47,14 @@ pub mod lab;
 pub mod port;
 pub mod power;
 pub mod proto;
+// --- rail ---
+pub mod rail;
+pub mod rail_build;
+pub mod rail_geom;
+pub mod rail_links;
+pub mod rail_sched;
+pub mod rail_testing;
+pub mod rail_view;
 pub mod stats;
 pub mod surface;
 pub mod testing;
