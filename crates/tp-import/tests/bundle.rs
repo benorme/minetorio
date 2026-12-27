@@ -495,7 +495,9 @@ fn format_3_reaches_the_sink_and_the_summary() {
     assert!(at("creature 45 ") < at("special 45 ") && at("movement 162 ") < at("special 162 "));
     assert!(at("crafter 10 ") < at("silo 10 ") && at("special 45 ") < at("unit_group "));
     assert!(calls[at("movement 162 ")].contains("0.125") && at("platform ") < at("travel 1 "));
-    ["pod ", "location_requests ", "combat ", "space ", "rules "].map(at);
+    for call in ["pod ", "location_requests ", "combat ", "space ", "rules "] {
+        at(call);
+    }
     let i = tp_import::load::build(&b).unwrap();
     for (what, n) in [
         ("creatures in a group", 1), ("creature groups", 1), ("silos not ready to launch", 1), ("cargo pods in flight", 1),
