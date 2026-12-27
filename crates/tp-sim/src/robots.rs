@@ -311,8 +311,41 @@ impl World {
         let slots = self.inv.slots_mut(inv);
         slots.iter_mut().filter(|s| s.count > 0 && s.holds(st.item, st.quality)).for_each(&mut fill);
         slots.iter_mut().take(bar).filter(|s| s.count == 0).for_each(&mut fill);
+        if left > 0 {
+            left = self.squeeze_in(inv, ItemStack { count: left, ..st });
+        }
         self.inv.wake_add(&mut self.ents, inv);
         left
+    }
+
+    /// The network counts stacks as if each item filled its slots in turn. When
+    /// a robot takes from two half stacks and another brings something else in
+    /// the same tick, the slot it counts on is there only once the halves are
+    /// put together, or lies past the bar. Then there is always room.
+    #[cold]
+    fn squeeze_in(&mut self, inv: InvId, st: ItemStack) -> u32 {
+        let mut all = vec![];
+        tally(self.inv.slots(inv), &mut all);
+        let new = Key::new(st.item, st.quality);
+        match all.iter_mut().find(|e| e.0 == new) {
+            Some(e) => e.1 += st.count,
+            None => all.push((new, st.count)),
+        }
+        let mut packed = vec![];
+        for (key, mut n) in all {
+            let cap = self.inv.stack_size(key.item()).max(1);
+            while n > 0 {
+                packed.push(Slot { count: n.min(cap), item: key.item(), quality: key.quality() });
+                n -= n.min(cap);
+            }
+        }
+        let slots = self.inv.slots_mut(inv);
+        if packed.len() > slots.len() {
+            return st.count;
+        }
+        slots.fill(Slot::EMPTY);
+        slots[..packed.len()].copy_from_slice(&packed);
+        0
     }
 
     fn apply_effect(&mut self, e: &Effect, owner: Option<PlayerId>) {

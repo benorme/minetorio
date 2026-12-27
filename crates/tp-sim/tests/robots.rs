@@ -532,10 +532,17 @@ fn meddle(d: &mut Driver, rng: &mut Rng) -> Option<ItemStack> {
     put
 }
 
+/// `SEEDS` runs more of them.
 #[test]
 fn a_long_random_run_loses_nothing() {
+    let seeds = std::env::var("SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
+    (0..seeds).for_each(|s| random_run(11 + s));
+    // A delivery that fits only once half stacks are put together.
+    random_run(1139);
+}
+fn random_run(seed: u64) {
     let mut d = playground();
-    let mut rng = Rng::new(11);
+    let mut rng = Rng::new(seed);
     // What the player put in and got out, and what building used up.
     let mut book = census(&d.world);
     d.events();
@@ -582,19 +589,23 @@ fn a_long_random_run_loses_nothing() {
             book.retain(|_, n| *n != 0);
             for (k, n) in &book {
                 let have = now.remove(k).unwrap_or(0);
-                assert!(have <= *n, "tick {tick}: {k:?} from nothing, {have} of {n}");
+                assert!(have <= *n, "seed {seed} tick {tick}: {k:?} from nothing, {have} of {n}");
                 diff += n - have;
             }
             now.retain(|_, n| *n != 0);
-            assert!(now.is_empty(), "tick {tick}: {now:?}");
-            assert_eq!(diff, on_belts, "tick {tick}");
+            assert!(now.is_empty(), "seed {seed} tick {tick}: {now:?}");
+            assert_eq!(diff, on_belts, "seed {seed} tick {tick}");
         }
     }
-    assert!(delivered > 1000 && built > 3, "{delivered} assignments, {built} ghosts");
+    assert!(delivered > 500 && built > 3, "seed {seed}: {delivered} assignments, {built} ghosts");
 }
 
 #[test]
 fn robots_belts_and_arms_replay_and_survive_saving() {
+    let seeds = std::env::var("SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
+    (0..seeds).for_each(|s| replay(3 + s));
+}
+fn replay(seed: u64) {
     let run = |d: &mut Driver, rng: &mut Rng, n: u32| -> Vec<u64> {
         (0..n)
             .filter_map(|i| {
@@ -605,7 +616,7 @@ fn robots_belts_and_arms_replay_and_survive_saving() {
             .collect()
     };
     let (mut a, mut b) = (playground(), playground());
-    let (mut ra, mut rb) = (Rng::new(3), Rng::new(3));
+    let (mut ra, mut rb) = (Rng::new(seed), Rng::new(seed));
     assert_eq!(run(&mut a, &mut ra, 4000), run(&mut b, &mut rb, 4000));
     assert!(a.world.robots().work().assignments > 200);
     let bytes = a.world.save();

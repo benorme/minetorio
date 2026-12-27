@@ -14,6 +14,10 @@ use tp_sim::testing as t;
 use tp_sim::timing::STAGES;
 use tp_sim::*;
 
+// --- robots ---
+#[path = "support/robots.rs"]
+mod robots;
+
 struct Counting;
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
 // SAFETY: forwards to the system allocator unchanged.
@@ -151,6 +155,11 @@ fn protos() -> Prototypes {
 }
 
 fn main() {
+    // --- robots --- `bench robots [ticks]` runs only that part.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "robots") {
+        return robots::run(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(3000), || ALLOCS.load(Relaxed));
+    }
     let protos = Arc::new(protos());
     let start = Instant::now();
     let mut b = WorldBuilder::new(protos.clone(), 1);
@@ -244,4 +253,5 @@ fn main() {
     let t0 = Instant::now();
     let bytes = w.save();
     println!("save {} MB in {} ms", bytes.len() / 1_000_000, t0.elapsed().as_millis());
+    robots::run(3000, || ALLOCS.load(Relaxed)); // robots
 }
