@@ -12,6 +12,7 @@ use crate::action::{InvRole, Reject};
 use crate::entity::{Class, EntityInfo};
 use crate::force::Force;
 use crate::inventory::Slot;
+use crate::job::ClockId;
 use crate::proto::*;
 use crate::surface::{Day, Surface};
 use crate::world::World;
@@ -156,6 +157,17 @@ impl WorldBuilder {
             return Err(Reject::Blocked);
         }
         Ok(self.w.place(info, class, p.solid, self.auto_wires))
+    }
+
+    /// What was placed under an id.
+    pub fn info(&self, id: EntityId) -> Option<&EntityInfo> {
+        self.w.ents.info(id)
+    }
+    /// The machine has no power although its surface has it for free.
+    pub fn without_power(&mut self, id: EntityId) {
+        if self.w.grid.member_of(id).is_none() {
+            self.w.set_clock(id, ClockId::FROZEN);
+        }
     }
 
     /// Fill a slot. Machines need their recipe first. False if there is no such

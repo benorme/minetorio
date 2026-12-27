@@ -134,6 +134,8 @@ struct Ctx<'a> {
     ores: Bits,
     layers: Bits,
     kinds: Vec<&'a str>,
+    /// Items a roboport stocks for repairs.
+    kits: Vec<ItemId>,
 }
 
 impl Ctx<'_> {
@@ -332,6 +334,41 @@ impl Ctx<'_> {
                 let (usage, source, ..) = self.machine(v)?;
                 EntityData::Pump { rate: flow(num(v, "pumping_speed", 0.0) * FLUID_ONE as f64), usage, source }
             }
+            // --- robots ---
+            "roboport" => {
+                let logistic = units(num(v, "logistics_radius", 0.0));
+                let usage = energy(v, "energy_usage")?;
+                EntityData::Roboport {
+                    r: RoboportProto {
+                        logistic_radius: logistic,
+                        connection_radius: v["logistics_connection_distance"].as_f64().map_or(logistic, units),
+                        construction_radius: units(num(v, "construction_radius", 0.0)),
+                        approach: units(num(v, "charge_approach_distance", 0.0)).max(0) as u32,
+                        usage,
+                        charge_rate: energy(v, "charging_energy")?,
+                        pads: list(&v["charging_offsets"]).iter().map(point).collect(),
+                        robot_slots: small(v, "robot_slots_count", 0),
+                        material_slots: small(v, "material_slots_count", 0),
+                        kits: self.kits.clone(),
+                        source: self.source(&v["energy_source"], 0)?,
+                    },
+                }
+            }
+            "logistic-robot" | "construction-robot" => EntityData::Robot {
+                r: RobotProto {
+                    construction: kind == "construction-robot",
+                    speed: num(v, "speed", 0.0),
+                    max_speed: num(v, "max_speed", 0.0),
+                    max_energy: energy(v, "max_energy")?,
+                    energy_per_tick: energy(v, "energy_per_tick")?,
+                    energy_per_tile: energy(v, "energy_per_move")?,
+                    slow: num(v, "speed_multiplier_when_out_of_energy", 0.0),
+                    min_to_charge: num(v, "min_to_charge", 0.2),
+                    max_to_charge: num(v, "max_to_charge", 0.95),
+                    payload: uint(v, "max_payload_size", 1),
+                    max_payload: uint(v, "max_payload_size_after_bonus", 0),
+                },
+            },
             _ => EntityData::Inert {},
         })
     }
@@ -507,6 +544,9 @@ impl Ctx<'_> {
                 "mining-drill-productivity-bonus" => TechEffect::MiningProductivity { bp: share },
                 "laboratory-speed" => TechEffect::LabSpeed { bp: share },
                 "laboratory-productivity" => TechEffect::LabProductivity { bp: share },
+                // --- robots ---
+                "worker-robot-speed" => TechEffect::RobotSpeed { bp: share },
+                "worker-robot-storage" => TechEffect::RobotCargo { add },
                 "change-recipe-productivity" => {
                     let recipe = RecipeId(index(&self.recipes, &e["recipe"])? as u16);
                     TechEffect::RecipeProductivity { recipe, bp: bp(e, "change") }
@@ -684,8 +724,11 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
         .chain(category(root, "recipe-category").map(|c| c.0.as_str()))
         .chain(["crafting"]);
 
+    let item_names = sorted_names(item_rows.iter().map(|i| i.0));
+    let kits = category(root, "repair-tool").filter_map(|(n, _)| item_names.binary_search(&n.as_str()).ok());
     let c = Ctx {
-        items: sorted_names(item_rows.iter().map(|i| i.0)),
+        kits: kits.map(|i| ItemId(i as u16)).collect(),
+        items: item_names,
         fluids: sorted_names(category(root, "fluid").map(|f| f.0)),
         recipes: sorted_names(recipes.iter().map(|r| r.0)),
         fuels: Bits::new("fuel categories", category(root, "fuel-category").map(|f| f.0.as_str()))?,
@@ -811,6 +854,11 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     p.qualities = Table::new(qualities.collect())?;
     p.tiles = Table::new(tiles.collect())?;
     p.entities = Table::new(entities.collect::<Res<_>>()?)?;
+    // --- robots ---
+    p.trash_slots = category(root, "logistic-container")
+        .filter_map(|(n, v)| Some((p.entity(n)?, small(v, "trash_inventory_size", 0))))
+        .filter(|t| t.1 > 0)
+        .collect();
     let u = &root["utility-constants"]["default"];
     let d = Tuning::default();
     p.tuning = Tuning {
