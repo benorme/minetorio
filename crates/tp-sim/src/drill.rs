@@ -5,7 +5,7 @@
 mod circuit;
 
 use crate::action::Event;
-use crate::belts::token;
+use crate::belts::{drop_place, token};
 use crate::entity::{Class, EntityInfo, WaitKind};
 use crate::inventory::InvId;
 use crate::inserter::turned;
@@ -15,7 +15,7 @@ use crate::surface::TileRect;
 use crate::tune;
 use crate::world::{next_rng, World};
 use tp_base::*;
-use tp_belt::{LineId, Payload};
+use tp_belt::Payload;
 use tp_fluid::TapId;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -238,7 +238,7 @@ impl World {
         if e.is_some() && e != h.id {
             if let Some(l) = self.lane_point(e, at) {
                 let k = if l.right == 0 { tune::CENTRE_DROP_LANE } else { (l.right > 0) as usize };
-                (dst, dst_at, flags) = (l.lines[k].0, l.pos[k], DST_LANE);
+                (dst, dst_at, flags) = (l.lines[k].0, l.drop_at(k), DST_LANE);
             } else {
                 dst = e.0;
             }
@@ -406,7 +406,7 @@ impl World {
             } else {
                 let s = self.ents.info(h.id).expect("row without entity").surface.idx();
                 let net = &mut self.belts[s].net;
-                let l = net.locate(LineId(h.dst), h.dst_at as i32);
+                let l = drop_place(net, h.dst, h.dst_at);
                 if net.drop_near(l.seg, l.pos, Payload::new(st.item, st.quality, 1)) {
                     moved = 1;
                 } else if h.waits == 0 {

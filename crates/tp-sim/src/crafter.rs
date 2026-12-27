@@ -8,7 +8,7 @@ mod circuit;
 
 use crate::entity::{WaitKey, WaitKind};
 use crate::inventory::{sleep_on, Inventories, InvId, Slot};
-use crate::job::{job_len, ClockId, Job, CLOCK_ONE};
+use crate::job::{job_len_up, ClockId, Job, CLOCK_ONE};
 use crate::proto::*;
 use crate::tune;
 use crate::world::{next_rng, World};
@@ -382,7 +382,7 @@ impl World {
         let power = self.protos.qualities[quality.idx()].power as f64 / BP as f64;
         let speed = c.speed * power * (mult(e.speed) as f64 / BP as f64);
         let usage = (c.usage as u128 * mult(e.consumption) as u128 / BP as u128) as u64;
-        let len = recipe.map_or(1, |r| job_len(r.energy * TICKS_PER_SECOND as f64 / speed));
+        let len = recipe.map_or(1, |r| job_len_up(r.energy * TICKS_PER_SECOND as f64 / speed));
         let electric = c.source.kind == source::ELECTRIC;
         let (idle, working) = if electric { (c.source.drain, c.source.drain + usage) } else { (0, 0) };
         let heat = usage as u128 * len as u128 / CLOCK_ONE as u128 * BP as u128 / c.source.effectivity.max(1) as u128;
@@ -534,7 +534,12 @@ impl World {
         let r = &self.protos.recipes[h.recipe.idx()];
         let out = h.fluids as usize + r.fluids_in.len();
         output_ready(r, self.inv.slots(h.output), h.recipe_quality, h.flags & AUTO != 0, |it| self.inv.stack_size(it))
-            && r.fluids_out.iter().enumerate().all(|(k, f)| self.fluids.data[out + k] < tune::FLUID_OUTPUT_CRAFTS * f.amount)
+            && r.fluids_out.iter().enumerate().all(|(k, f)| {
+                // What a machine can hold grows with what it makes.
+                let crafts = f.amount as u128 * (BP + h.bonus as i32) as u128 / BP as u128 * tune::FLUID_OUTPUT_CRAFTS as u128;
+                let most = (crafts as u64).max(self.crafter_output_volume(i, k));
+                self.fluids.data[out + k] + f.amount <= most
+            })
     }
     /// Fluids that found no room are waiting for it in their pipe already.
     fn crafter_wait_room(&mut self, i: usize) {
@@ -737,10 +742,17 @@ impl World {
         let h = &self.crafters.hot[i];
         let Some(r) = self.protos.recipes.get(h.recipe.idx()).filter(|r| !r.fluids_out.is_empty()) else { return };
         let n = r.fluids_in.len() + r.fluids_out.len();
+        let (output, mut left) = (h.output, false);
         for (k, p) in r.fluids_out.iter().enumerate() {
             let at = h.fluids as usize + r.fluids_in.len() + k;
             let tap = TapId(self.fluids.data[at + n] as u32);
+            let had = self.fluids.data[at];
             self.pipes.pour_out(tap, p.fluid, self.protos.product_temp(p), &mut self.fluids.data[at]);
+            left |= self.fluids.data[at] < had;
+        }
+        if left {
+            // Arms may be waiting for that as they do for solid products.
+            self.inv.wake_remove(&mut self.ents, output);
         }
     }
 
@@ -805,6 +817,11 @@ impl World {
         }
         let slots = self.inv.slots(h.output);
         self.protos.recipes.get(h.recipe.idx()).is_some_and(|r| {
+            let made = h.fluids as usize + r.fluids_in.len();
+            let full = |(k, f): (usize, &FluidOut)| self.fluids.data[made + k] >= f.amount.max(1) * h.overload as u64;
+            if r.fluids_out.iter().enumerate().any(full) {
+                return true;
+            }
             let mut of = r.products.iter().map(|p| (p, slots.iter().filter(|s| s.item == p.item).map(|s| s.count).sum::<u32>()));
             of.any(|(p, n)| n >= p.most().max(1) * h.overload as u32)
         })

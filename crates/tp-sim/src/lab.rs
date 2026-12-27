@@ -6,7 +6,7 @@ use crate::action::Event;
 use crate::entity::{Class, EntityInfo, WaitKind};
 use crate::force::UNIT;
 use crate::inventory::{InvId, RangePool, Slot};
-use crate::job::{job_len, ClockId, Job, CLOCK_ONE};
+use crate::job::{job_len, job_len_up, ClockId, Job, CLOCK_ONE};
 use crate::proto::*;
 use crate::world::World;
 use tp_base::*;
@@ -209,7 +209,7 @@ impl World {
 
     /// Clock units a pack lasts when a unit of research takes `n` of its kind.
     fn pack_life(second: u64, time: f64, n: u32, drain: u32) -> u64 {
-        f2i(second as f64 * time / n.max(1) as f64 * 100.0 / drain.max(1) as f64 + 0.5).max(1) as u64
+        job_len_up(second as f64 / CLOCK_ONE as f64 * time / n.max(1) as f64 * 100.0 / drain.max(1) as f64)
     }
 
     /// Begin at clock value `at`, or record why not. The caller sets the timer.

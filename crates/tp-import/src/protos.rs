@@ -559,6 +559,17 @@ impl Ctx<'_> {
         items.map(|r| self.product(r)).collect()
     }
 
+    fn mined_fluids(&self, mine: &Value) -> Vec<FluidOut> {
+        let fluids = list(&mine["results"]).iter().filter(|r| r["type"].as_str() == Some("fluid"));
+        let one = |p: &Value| FluidOut {
+            fluid: self.fluid(&p["name"]),
+            amount: fluid_units(num(p, "amount", 0.0)),
+            temp: num(p, "temperature", f64::MIN),
+            no_bonus: fluid_units(num(p, "ignored_by_productivity", 0.0)),
+        };
+        fluids.map(one).collect()
+    }
+
     fn tech(&self, name: &str, v: &Value, all: &[&str]) -> Res<TechProto> {
         let unit = &v["unit"];
         // An upgrade line's level is the number its name ends in.
@@ -863,8 +874,10 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
             infinite: flag(v, "infinite", false),
             minimum,
             depletion,
-            // Which fluid, how much, and fluid products: not mapped yet.
-            ..Default::default()
+            fluid: if mine["required_fluid"].is_string() { c.fluid(&mine["required_fluid"]) } else { FluidId::NONE },
+            fluid_amount: fluid_units(num(mine, "fluid_amount", 0.0)),
+            fluids_out: c.mined_fluids(mine),
+            normal: uint(v, "normal", 0),
         };
         (name.clone(), row)
     });

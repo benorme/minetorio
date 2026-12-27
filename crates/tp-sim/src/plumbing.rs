@@ -434,6 +434,13 @@ impl World {
         }
     }
 
+    /// Volume of the box that takes a crafter's `k`-th fluid product.
+    pub(crate) fn crafter_output_volume(&self, i: usize, k: usize) -> u64 {
+        let info = self.ents.info(self.crafters.hot[i].id).expect("row without entity");
+        let plan = &self.protos.plans[info.proto.idx()];
+        self.protos.recipe_box(plan, self.crafter_recipe(i), true, k).map_or(0, |b| plan[b].capacity)
+    }
+
     fn point(&self, info: &EntityInfo, mirrored: bool, port: &PipePort) -> Point {
         let (mut p, mut d) = (port.pos, port.dir);
         if mirrored {

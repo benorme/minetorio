@@ -183,6 +183,15 @@ pub fn job_len(work_ticks: f64) -> u64 {
     f2i(work_ticks * CLOCK_ONE as f64 + 0.5).clamp(1, 1 << 62) as u64
 }
 
+/// The same rounded up, for work that is over only when more than its time has
+/// passed: three crafts of 40/3 ticks must not take less than 40.
+#[inline]
+pub fn job_len_up(work_ticks: f64) -> u64 {
+    let len = work_ticks * CLOCK_ONE as f64;
+    let whole = f2i(len);
+    (whole + (len > whole as f64) as i64).clamp(1, 1 << 62) as u64
+}
+
 state_struct! {
     /// `end - start` is always the length of one job at the machine's current
     /// speed, also while idle. `start` may wrap below zero near time zero.

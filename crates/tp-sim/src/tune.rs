@@ -14,9 +14,14 @@ pub const CENTRE_DROP_LANE: usize = 1;
 /// Measured: an arm looks at the lane nearer to its base first, whatever is on
 /// the other.
 pub const NEAR_LANE_FIRST: bool = true;
+/// Measured: on its way back an arm goes after items as soon as its hand is this
+/// near the pickup point, in units. Hands 158 away did, hands 191 away did not.
+/// VERIFY: that it is a distance and not three ticks' movement, which fits the
+/// two speeds seen as well.
+pub const HUNT_FROM: i32 = 179;
 /// Measured, for reading exports: how high the hand is drawn half way through a
 /// swing, in units.
-pub const ARM_LIFT: i32 = 137;
+pub const ARM_LIFT: i32 = 140;
 /// Measured: a partly filled hand leaves the belt this many ticks after its last
 /// pickup if it has nothing to go after (62 of 62 such swings).
 pub const FILL_WAIT: u64 = 21;
@@ -49,8 +54,10 @@ pub const MINING_FLUID_SHARE: u64 = 10;
 /// VERIFY: volume of a crafter's connection point, 1/65536 unit. Its own stock
 /// is apart from it, so this only carries fluid between machines that touch.
 pub const PORT_VOLUME: u64 = 10 << 16;
-/// VERIFY: crafts' worth of a fluid product a crafter holds before it stops.
-pub const FLUID_OUTPUT_CRAFTS: u64 = 2;
+/// Measured on the fluid stocks of the reference save: crafts' worth of a fluid
+/// product, bonus included, that a crafter can hold if its fluid box is not
+/// larger. A finished craft that does not fit waits in the machine.
+pub const FLUID_OUTPUT_CRAFTS: u64 = 3;
 /// VERIFY: crafts' worth of a fluid ingredient a crafter stocks, at least.
 pub const FLUID_INPUT_CRAFTS: u64 = 2;
 /// VERIFY: whether a pump slows as its source runs low.

@@ -69,6 +69,21 @@ pub(crate) struct LanePoint {
     pub pos: [u16; 2],
     /// Distance to the right of the centre line, looking along the belt.
     pub right: i32,
+    /// How far the point lies past the end of the visible line, or before its
+    /// start if below zero. At an underground end the belt goes on there.
+    pub over: i32,
+}
+impl LanePoint {
+    /// Where on line `k` something dropped at the point goes; see `drop_place`.
+    pub fn drop_at(&self, k: usize) -> u16 {
+        (self.pos[k] as i32 + self.over) as i16 as u16
+    }
+}
+/// The place for `LanePoint::drop_at`, which may lie on a line before or after
+/// as long as that is part of the same segment.
+pub(crate) fn drop_place(net: &tp_belt::BeltNet, line: u32, at: u16) -> tp_belt::Loc {
+    let l = net.locate(LineId(line), 0);
+    tp_belt::Loc { seg: l.seg, pos: (l.pos + at as i16 as i32).clamp(0, net.segment_len(l.seg)) }
 }
 
 fn dot(p: Pos, d: Dir) -> i32 {
@@ -101,7 +116,7 @@ impl World {
         };
         let lines = [lines[first], lines[first + 1]];
         let pos = lines.map(|l| (from.clamp(0, whole) * len(l) / whole) as u16);
-        Some(LanePoint { lines, pos, right })
+        Some(LanePoint { lines, pos, right, over: from - from.clamp(0, whole) })
     }
 
     fn piece_kind(&self, id: EntityId) -> Option<PieceKind> {

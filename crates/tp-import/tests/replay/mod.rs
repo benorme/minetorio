@@ -124,7 +124,14 @@ impl Trace {
         let bundle = Bundle::open(&dir).unwrap();
 
         // Which entities have all their neighbours in the recording.
-        let known = |v: &Value| v.as_u64().is_some_and(|u| first.contains_key(&u));
+        let known = |v: &Value| match v.as_u64().and_then(|u| first.get(&u)) {
+            // What comes along a belt has to be seen coming.
+            Some(b) if is_belt(b) => {
+                let near = b["belt_neighbours"]["inputs"].as_array().into_iter().flatten().chain([&b["underground_belt_neighbour"]]);
+                near.filter(|n| !n.is_null()).all(|n| n.as_u64().is_some_and(|u| first.contains_key(&u)))
+            }
+            found => found.is_some(),
+        };
         let mut closed = BTreeSet::new();
         for (id, v) in first {
             let b: Vec<i64> = v["box"].as_array().map_or(vec![0; 4], |b| b.iter().map(int).collect());
@@ -143,11 +150,27 @@ impl Trace {
                 closed.insert(*id);
             }
         }
-        for (id, a) in first.iter().filter(|(_, v)| text(v, "type") == "inserter") {
-            if !closed.contains(id) {
+        // One open arm opens its machines, and an open machine its arms: who else
+        // took or brought something is not known. Belts are as recorded.
+        let fluid = |v: &Value| v["fluids"].as_array().is_some_and(|f| !f.is_empty());
+        loop {
+            let before = closed.len();
+            for (id, a) in first.iter().filter(|(_, v)| text(v, "type") == "inserter") {
                 for k in ["pickup_target", "drop_target"] {
-                    closed.remove(&a[k].as_u64().unwrap_or(0));
+                    let Some((unit, v)) = a[k].as_u64().and_then(|u| Some((u, first.get(&u)?))) else { continue };
+                    if is_belt(v) {
+                        continue;
+                    }
+                    if !closed.contains(id) {
+                        closed.remove(&unit);
+                    }
+                    if !closed.contains(&unit) && text(v, "type") != "logistic-container" || fluid(v) {
+                        closed.remove(id);
+                    }
                 }
+            }
+            if closed.len() == before {
+                break;
             }
         }
         Some(Trace { name: name.into(), bundle, dir, raw, frames, closed })
@@ -380,8 +403,14 @@ impl<'t> Follow<'t> {
         let turn = pose.rotation as f64 / 65536.0 * std::f64::consts::TAU;
         let (x, y) = (pose.extension as f64 * turn.sin(), -(pose.extension as f64) * turn.cos());
         let h = offset(v);
-        let (dx, dy) = (h.0 as f64 - x, h.1 as f64 - y);
         let rests = matches!(pose.state, ArmState::AtPickup | ArmState::AtDrop);
+        // Half turns alternate sides; which was last is not exported.
+        let (mut dx, mut dy) = (h.0 as f64 - x, h.1 as f64 - y);
+        match int(&v["dir"]) {
+            0 | 8 if !rests && h.0 as f64 * x < 0.0 => dx = h.0 as f64 + x,
+            4 | 12 if !rests && (dy < -160.0 || dy > 4.0) => dy = h.1 as f64 + y,
+            _ => {}
+        }
         let ok = dx.abs() <= 4.0 && dy <= 4.0 && dy >= if rests { -30.0 } else { -160.0 };
         out.entry(format!("{route}: pose")).or_default().add(t, ok, || note(format!("off by {dx:.0} {dy:.0} {:?}", pose.state)));
     }

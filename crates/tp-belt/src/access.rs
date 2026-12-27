@@ -65,6 +65,10 @@ const NOBODY: u16 = u16::MAX;
 /// splitter appears.
 const NEWCOMER: i32 = crate::MAX_SPEED as i32 + SPLITTER_ENTRY;
 
+/// How far before its drop point a machine may leave an item that has to line
+/// up. Measured: 59 is done, 63 is not.
+const DROP_BACK: i32 = 60;
+
 pub(crate) struct Around {
     /// Number of items at or ahead of the position.
     pub k: usize,
@@ -382,8 +386,8 @@ impl BeltNet {
 
     /// Where a machine that drops at `pos` leaves an item, or the segment that
     /// holds whatever is in the way. The item already takes this tick's step, or
-    /// lines up behind the item in front, back to just short of `SPACING` before
-    /// `pos`. Whatever follows may be closer than `SPACING`; it waits.
+    /// lines up behind the item in front, at most `DROP_BACK` before `pos`.
+    /// Whatever follows may be closer than `SPACING`; it waits.
     /// Measured on recorded ticks.
     fn gap_near(&self, id: u32, pos: i32) -> Result<i32, u32> {
         let a = self.around(id, pos);
@@ -397,7 +401,7 @@ impl BeltNet {
             }
         };
         let p = (pos + s.speed as i32).min(len).min(ahead - SPACING);
-        if p <= pos - SPACING || p < 0 {
+        if p < pos - DROP_BACK || p < 0 {
             return Err(holder);
         }
         if a.behind.is_some_and(|b| b >= p) {

@@ -69,6 +69,19 @@ pub(super) fn swing_ticks(a: (u32, i32), b: (u32, i32), c: &Cold) -> u32 {
     around.max(along).clamp(1, 255) as u32
 }
 
+/// The first tick of the swing back in which the hand may go after an item: the
+/// one after it has come within `HUNT_FROM` of the pickup point.
+pub(super) fn back_ticks(swing: u8, c: &Cold) -> u8 {
+    let (from, to) = (aim(c.drop), aim(c.pickup));
+    let far = |k: u8| {
+        let (a, r) = moved(from, to, true, (k as u64) << 16, c);
+        let p = point(a, r);
+        let (dx, dy) = ((p.x - c.pickup.x) as i64, (p.y - c.pickup.y) as i64);
+        dx * dx + dy * dy > (tune::HUNT_FROM as i64).pow(2)
+    };
+    (0..swing).find(|&k| !far(k)).map_or(swing, |k| k + 1)
+}
+
 /// `from` moved towards `to` by `ticks` (1/65536).
 pub(super) fn moved(from: (u32, i32), to: (u32, i32), clockwise: bool, ticks: u64, c: &Cold) -> (u32, i32) {
     let most = |step: u64| (step as u128 * ticks as u128 >> 16).min(i64::MAX as u128) as i64;
@@ -115,8 +128,8 @@ impl World {
         let u = &mut self.inserters.hunts[i];
         (u.angle, u.reach, u.lane) = (angle, reach, NO_LANE);
     }
-    /// The swing back ends this tick: the hand is one step short of its place,
-    /// free to go after something instead.
+    /// The hand has come near its place and may go after something instead. What
+    /// is left of the way home it makes tick by tick.
     pub(super) fn hunt_arrive(&mut self, i: usize) {
         let (h, c) = (&self.inserters.hot[i], self.inserters.cold[i]);
         let u = &self.inserters.hunts[i];
@@ -225,8 +238,10 @@ impl World {
             }
             None => aim(c.pickup),
         };
-        let near = |left: i64, one: i64| left <= (one as i128 * step as i128 * tune::ARRIVE as i128 >> 16) as i64 + 1;
-        let there = near(way(from.0, to.0, true).abs(), c.turn_step as i64) && near((from.1 - to.1).abs() as i64, c.reach_step as i64);
+        // The slack is for the rounding of the steps before.
+        let near = |left: i64, one: i64, slack: i64| left <= (one as i128 * step as i128 * tune::ARRIVE as i128 >> 16) as i64 + slack;
+        let there = near(way(from.0, to.0, true).abs(), c.turn_step as i64, 1 << 12)
+            && near((from.1 - to.1).abs() as i64, c.reach_step as i64, 1 << 6);
         (u.angle, u.reach) = if there { to } else { moved(from, to, true, step, &c) };
         match target {
             Some((_, seg, index, _, payload)) if there => {
