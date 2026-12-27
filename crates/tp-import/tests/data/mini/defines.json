@@ -1,0 +1,47 @@
+{
+ "entity_status": {
+  "working": 1,
+  "no_power": 2,
+  "normal": 3
+ },
+ "inventory": {
+  "chest": 1,
+  "fuel": 1,
+  "crafter_input": 2,
+  "crafter_output": 3,
+  "crafter_modules": 4,
+  "turret_ammo": 1,
+  "cargo_wagon": 1,
+  "hub_main": 1
+ },
+ "robot_order_type": {
+  "pickup": 0,
+  "construct": 2,
+  "deliver": 7
+ },
+ "logistic_section_type": {
+  "manual": 0,
+  "circuit_controlled": 1
+ },
+ "rail_direction": {
+  "front": 0,
+  "back": 1
+ },
+ "rail_layer": {
+  "ground": 0,
+  "elevated": 1
+ },
+ "control_behavior": {
+  "type": {
+   "inserter": 3,
+   "decider_combinator": 9,
+   "constant_combinator": 11,
+   "lamp": 4
+  }
+ },
+ "wire_type": {
+  "copper": 1,
+  "red": 2,
+  "green": 3
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "format": 1,
+ "mode": "export",
+ "game_version": "0",
+ "tick": 777,
+ "surfaces": [
+  {
+   "index": 1,
+   "name": "meadow",
+   "folder": "1-meadow"
+  },
+  {
+   "index": 3,
+   "name": "barge-1",
+   "folder": "3-barge"
+  }
+ ]
+}

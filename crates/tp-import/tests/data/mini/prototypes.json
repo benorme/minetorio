@@ -1,0 +1,1358 @@
+{
+ "item": {
+  "zinc-peg": {
+   "name": "zinc-peg",
+   "type": "item",
+   "stack_size": 50
+  },
+  "wax-log": {
+   "name": "wax-log",
+   "type": "item",
+   "stack_size": 50
+  },
+  "tin-shot": {
+   "name": "tin-shot",
+   "type": "item",
+   "stack_size": 50
+  },
+  "red-vial": {
+   "name": "red-vial",
+   "type": "item",
+   "stack_size": 50
+  },
+  "ember-rod": {
+   "name": "ember-rod",
+   "type": "item",
+   "stack_size": 50
+  }
+ },
+ "module": {
+  "hush-chip": {
+   "name": "hush-chip",
+   "type": "module",
+   "stack_size": 5,
+   "effect": {
+    "speed": 0.1
+   }
+  }
+ },
+ "fluid": {
+  "syrup": {
+   "name": "syrup",
+   "default_temperature": 15
+  }
+ },
+ "fuel-category": {
+  "chemical": {}
+ },
+ "recipe-category": {
+  "smelting": {},
+  "crafting": {}
+ },
+ "resource-category": {
+  "soft": {}
+ },
+ "collision-layer": {
+  "object": {},
+  "water_tile": {}
+ },
+ "quality": {
+  "normal": {
+   "level": 0
+  },
+  "fine": {
+   "level": 1
+  }
+ },
+ "tile": {
+  "loam": {},
+  "pond": {
+   "collision_mask": {
+    "layers": {
+     "water_tile": true
+    }
+   }
+  },
+  "slab": {}
+ },
+ "recipe": {
+  "melt": {
+   "categories": [
+    "smelting"
+   ],
+   "ingredients": [
+    {
+     "type": "item",
+     "name": "zinc-peg",
+     "amount": 1
+    }
+   ],
+   "results": [
+    {
+     "type": "item",
+     "name": "wax-log",
+     "amount": 1
+    }
+   ]
+  }
+ },
+ "technology": {
+  "better-pegs": {},
+  "wider-pegs": {}
+ },
+ "virtual-signal": {
+  "mark-a": {},
+  "mark-b": {}
+ },
+ "asteroid-chunk": {
+  "grit": {}
+ },
+ "planet": {
+  "meadow": {}
+ },
+ "space-location": {
+  "far-shoal": {}
+ },
+ "space-connection": {
+  "meadow-shoal": {}
+ },
+ "ammo-category": {
+  "shot": {}
+ },
+ "battery-equipment": {
+  "jar-cell": {}
+ },
+ "surface-property": {
+  "pull": {}
+ },
+ "tree": {
+  "bramble": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "fish": {
+  "minnow": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "cliff": {
+  "bluff": {
+   "collision_box": [
+    [
+     -0.9,
+     -0.9
+    ],
+    [
+     0.9,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "resource": {
+  "soft-ore": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  },
+  "seep": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "transport-belt": {
+  "slats": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "speed": 0.03125
+  }
+ },
+ "underground-belt": {
+  "slat-tunnel": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "speed": 0.03125,
+   "max_distance": 5
+  }
+ },
+ "splitter": {
+  "slat-fork": {
+   "collision_box": [
+    [
+     -0.9,
+     -0.4
+    ],
+    [
+     0.9,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "speed": 0.03125
+  }
+ },
+ "loader-1x1": {
+  "slat-feeder": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "speed": 0.03125
+  }
+ },
+ "inserter": {
+  "grabber": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "rotation_speed": 0.01,
+   "energy_source": {
+    "type": "electric"
+   }
+  }
+ },
+ "assembling-machine": {
+  "bench": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "crafting_categories": [
+    "crafting"
+   ],
+   "energy_usage": "60kW",
+   "energy_source": {
+    "type": "electric"
+   }
+  }
+ },
+ "furnace": {
+  "oven": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "crafting_categories": [
+    "smelting"
+   ],
+   "energy_usage": "90kW",
+   "energy_source": {
+    "type": "burner"
+   }
+  }
+ },
+ "rocket-silo": {
+  "launcher": {
+   "collision_box": [
+    [
+     -4.4,
+     -4.4
+    ],
+    [
+     4.4,
+     4.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "crafting_categories": [
+    "crafting"
+   ],
+   "energy_usage": "60kW",
+   "energy_source": {
+    "type": "electric"
+   }
+  }
+ },
+ "mining-drill": {
+  "digger": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "resource_categories": [
+    "soft"
+   ],
+   "energy_usage": "60kW",
+   "energy_source": {
+    "type": "electric"
+   }
+  }
+ },
+ "lab": {
+  "study": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "inputs": [
+    "red-vial"
+   ],
+   "energy_usage": "60kW",
+   "energy_source": {
+    "type": "electric"
+   }
+  }
+ },
+ "container": {
+  "hopper": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "inventory_size": 12
+  }
+ },
+ "logistic-container": {
+  "asker": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   },
+   "inventory_size": 12,
+   "logistic_mode": "requester"
+  }
+ },
+ "electric-pole": {
+  "mast": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "solar-panel": {
+  "sun-sheet": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "accumulator": {
+  "jar": {
+   "collision_box": [
+    [
+     -0.9,
+     -0.9
+    ],
+    [
+     0.9,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "generator": {
+  "spinner": {
+   "collision_box": [
+    [
+     -1.4,
+     -2.4
+    ],
+    [
+     1.4,
+     2.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "boiler": {
+  "kettle": {
+   "collision_box": [
+    [
+     -1.4,
+     -0.9
+    ],
+    [
+     1.4,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "reactor": {
+  "warm-heart": {
+   "collision_box": [
+    [
+     -2.4,
+     -2.4
+    ],
+    [
+     2.4,
+     2.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "heat-pipe": {
+  "warm-rod": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "pipe": {
+  "tube": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "storage-tank": {
+  "vat": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "pump": {
+  "pusher": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.9
+    ],
+    [
+     0.4,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "beacon": {
+  "mast-horn": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "roboport": {
+  "perch": {
+   "collision_box": [
+    [
+     -1.9,
+     -1.9
+    ],
+    [
+     1.9,
+     1.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "logistic-robot": {
+  "finch": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "construction-robot": {
+  "wren": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "straight-rail": {
+  "track": {
+   "collision_box": [
+    [
+     -0.9,
+     -0.9
+    ],
+    [
+     0.9,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "rail-signal": {
+  "flag": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "rail-chain-signal": {
+  "twin-flag": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "train-stop": {
+  "halt": {
+   "collision_box": [
+    [
+     -0.9,
+     -0.9
+    ],
+    [
+     0.9,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "locomotive": {
+  "tug": {
+   "collision_box": [
+    [
+     -0.9,
+     -2.9
+    ],
+    [
+     0.9,
+     2.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "cargo-wagon": {
+  "crate-car": {
+   "collision_box": [
+    [
+     -0.9,
+     -2.9
+    ],
+    [
+     0.9,
+     2.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "decider-combinator": {
+  "chooser": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.9
+    ],
+    [
+     0.4,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "constant-combinator": {
+  "teller": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "lamp": {
+  "glow": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "power-switch": {
+  "breaker": {
+   "collision_box": [
+    [
+     -0.9,
+     -0.9
+    ],
+    [
+     0.9,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "ammo-turret": {
+  "thrower": {
+   "collision_box": [
+    [
+     -0.9,
+     -0.9
+    ],
+    [
+     0.9,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "wall": {
+  "hedge": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "gate": {
+  "wicket": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "car": {
+  "buggy": {
+   "collision_box": [
+    [
+     -0.9,
+     -0.9
+    ],
+    [
+     0.9,
+     0.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "unit": {
+  "beetle": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "plant": {
+  "bean": {
+   "collision_box": [
+    [
+     -0.4,
+     -0.4
+    ],
+    [
+     0.4,
+     0.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "agricultural-tower": {
+  "gardener": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "space-platform-hub": {
+  "bridge": {
+   "collision_box": [
+    [
+     -3.9,
+     -3.9
+    ],
+    [
+     3.9,
+     3.9
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "asteroid-collector": {
+  "net": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ },
+ "entity-ghost": {
+  "outline": {}
+ },
+ "tile-ghost": {
+  "tile-outline": {}
+ },
+ "item-entity": {
+  "dropped": {}
+ },
+ "explosion": {
+  "puff": {}
+ },
+ "market": {
+  "stall": {
+   "collision_box": [
+    [
+     -1.4,
+     -1.4
+    ],
+    [
+     1.4,
+     1.4
+    ]
+   ],
+   "picture": {
+    "ignored": [
+     1,
+     2,
+     {
+      "deep": true
+     }
+    ]
+   }
+  }
+ }
+}
