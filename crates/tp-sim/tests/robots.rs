@@ -809,17 +809,19 @@ fn a_wired_chest_tells_its_network_and_its_wires() {
     d.build("zz-nest", 6, 6);
     d.build("zz-bin-offer", 0, 0);
     d.build("zz-bin-call", 12, 0);
+    d.build("bin", 3, 0); // the other end of the wire
     d.run(1);
-    let (nest, offer, call) = (d.at(6, 6), d.at(0, 0), d.at(12, 0));
+    let (nest, offer, call, end) = (d.at(6, 6), d.at(0, 0), d.at(12, 0), d.at(3, 0));
     d.act(ActionKind::SetControl { entity: offer, control: Control { reads: read::CONTENTS, ..Default::default() } });
-    d.act(ActionKind::WireSignal { a: (offer, 0), b: (call, 0), green: false, on: true });
+    d.act(ActionKind::WireSignal { a: (offer, 0), b: (end, 0), green: false, on: true });
     d.put(offer, role::MAIN, "ratchet", 90);
     robots(&mut d, nest, "zz-porter", 10);
     request(&mut d, call, &[("ratchet", 30)]);
     let ratchet = item(&d, "ratchet");
     let signal = d.world.protos().signals.item(ratchet, Q);
-    let shown = |d: &Driver| d.world.signal_at((call, 0), tp_circuit::Sel::RED, signal);
+    let shown = |d: &Driver| d.world.signal_at((end, 0), tp_circuit::Sel::RED, signal);
     d.run(5);
+    no_rejects(&mut d);
     assert_eq!(shown(&d), 90);
     d.run(1500);
     no_rejects(&mut d);
