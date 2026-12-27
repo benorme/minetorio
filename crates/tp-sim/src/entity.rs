@@ -91,6 +91,17 @@ impl Class {
         Class::Tree,
     ];
 
+    /// By the value of the class field. Ids may leave gaps.
+    const BY_ID: [Class; 1 << (32 - CLASS_SHIFT)] = {
+        let mut t = [Class::Inert; 1 << (32 - CLASS_SHIFT)];
+        let mut i = 0;
+        while i < Class::COUNT {
+            t[Class::ALL[i] as usize] = Class::ALL[i];
+            i += 1;
+        }
+        t
+    };
+
     pub fn of(data: &EntityData) -> Class {
         match data {
             EntityData::Chest { .. } => Class::Chest,
@@ -289,7 +300,7 @@ impl Entities {
         if loc == DEAD {
             return None;
         }
-        let class = *Class::ALL.get((loc >> CLASS_SHIFT) as usize)?;
+        let class = Class::BY_ID[(loc >> CLASS_SHIFT) as usize];
         Some((class, (loc & ((1 << CLASS_SHIFT) - 1)) as usize))
     }
 

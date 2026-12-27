@@ -62,6 +62,10 @@ public final class Protos {
 	public record ResourceProto(String name, int item, boolean infinite) {
 	}
 
+	/** Row index is the force id; players belong to the {@code standard} one unless told otherwise. */
+	public record ForceProto(String name, boolean standard) {
+	}
+
 	public record Pack(int item, int count) {
 	}
 
@@ -78,6 +82,7 @@ public final class Protos {
 	public final List<QualityProto> qualities;
 	public final List<ResourceProto> resources;
 	public final List<TechProto> techs;
+	public final List<ForceProto> forces;
 	private final Map<String, Integer> itemIds = new HashMap<>();
 	/** The ordinary quality, which items do not mention. */
 	public final int baseQuality;
@@ -94,6 +99,7 @@ public final class Protos {
 				(n, s) -> new QualityProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), u8(s, 8) == 0xFF ? -1 : u8(s, 8)));
 		this.resources = rows(w.protoTable(Layout.TABLE_RESOURCES), (n, s) -> new ResourceProto(n, id16(s, 0), (u8(s, 2) & 1) != 0));
 		this.techs = rows(w.protoTable(Layout.TABLE_TECHS), (n, s) -> new TechProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), packs(s)));
+		this.forces = rows(w.protoTable(Layout.TABLE_FORCES), (n, s) -> new ForceProto(n, (u8(s, 0) & 1) != 0));
 
 		int base = 0;
 

@@ -171,12 +171,29 @@ def fish():
     return m
 
 
-def asteroid(name, n, m1, seam):
-    m = Model(name, (n, n), "none")
+ROCKS = {"metallic": ("iron", "rust"), "carbonic": ("coal", None), "oxide": ("frost", None), "promethium": ("raw", "glow")}
+
+
+def asteroid(kind, size, n):
+    """A tumbling lump: a core and three offset shoulders, about 20 quads."""
+    m1, seam = ROCKS[kind]
+    chunk = size == "chunk"
+    m = Model("kit-chunk-" + kind if chunk else "%s-%s-asteroid" % (size, kind), (n, n), "none", virtual=chunk)
+    m.wear = False
     p = m.part("body")
-    w = n * 16
-    p.round((2, 2, 2), (w - 2, w - 4, w - 2), [(w // 4, 0), (0, w // 4)], P.crag(m1, seam))
-    p.box((w // 4, 0, w // 4), (w - w // 4, w - 1, w - w // 4), P.crag(m1, seam, 2, 3))
+    w = 8 if chunk else n * 16
+    o = 4 if chunk else 0
+    q = sum(map(ord, kind)) % 4
+
+    def lump(x0, y0, z0, x1, y1, z1, k):
+        a = [(x0, z0, x1, z1), (1 - z1, x0, 1 - z0, x1), (1 - x1, 1 - z1, 1 - x0, 1 - z0), (z0, 1 - x1, z1, 1 - x0)][q]
+        lo = [o + int(w * a[0]), int(w * y0), o + int(w * a[1])]
+        hi = [o + round(w * a[2]), round(w * y1), o + round(w * a[3])]
+        p.box(lo, [max(h, l + 1) for l, h in zip(lo, hi)], P.crag(m1, seam, 2, k + q))
+    lump(.22, .16, .2, .74, .74, .76, 0)
+    lump(0, .3, .34, .4, .62, .98, 1)
+    if not chunk:
+        lump(.52, .5, 0, 1, .96, .46, 2), lump(.4, 0, .46, .88, .4, .9, 3)
     return m
 
 
@@ -191,6 +208,5 @@ def models():
     out += [chimney("vulcanus-chimney", 3, 54, True), chimney("vulcanus-chimney-faded", 3, 48, False), chimney("vulcanus-chimney-cold", 3, 40, False),
             chimney("vulcanus-chimney-short", 2, 26, False), chimney("vulcanus-chimney-truncated", 2, 18, False)]
     out += [fulgurite("fulgurite", 2, 30), fulgurite("fulgurite-small", 1, 16), fish()]
-    out += [asteroid("medium-metallic-asteroid", 2, "iron", "rust"), asteroid("small-metallic-asteroid", 1, "iron", "rust"),
-            asteroid("medium-carbonic-asteroid", 2, "coal", None), asteroid("medium-oxide-asteroid", 2, "frost", None)]
+    out += [asteroid(k, s, n) for k in ROCKS for s, n in (("chunk", 1), ("small", 1), ("medium", 2), ("big", 4))]
     return out

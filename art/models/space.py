@@ -33,9 +33,14 @@ def silo():
 
 
 def rocket(name="rocket-silo-rocket"):
-    m = Model(name, (4, 11), "none", overhang=True)
+    """Climbs by `travel` tiles. Shape 1 has the engines lit."""
+    m = Model(name, (4, 11), "lit", overhang=True)
     x, z = 32, 88
-    b = m.part("rocket")
+    b = m.part("rocket", anim=anim("slide", (0, 0, 0), (0, 1, 0), "travel", scale=16))
+    e = m.part("fire", parent="rocket", shapes=[1])
+    for dx, dz in ((-10, -10), (10, -10), (-10, 10), (10, 10)):
+        e.box((x + dx - 4, -14, z + dz - 4), (x + dx + 4, 0, z + dz + 4), P.solid("glow", 2) + P.panel(None, 0, 4, 9, "glow", 3), glow=True)
+        e.box((x + dx - 2, -26, z + dz - 2), (x + dx + 2, -14, z + dz + 2), P.solid("glow", 1), glow=True)
     for dx, dz in ((-10, -10), (10, -10), (-10, 10), (10, 10)):
         b.cyl((x + dx, 0, z + dz), 7, 9, PIPEWORK, cap=PIPEWORK)
     b.cyl((x, 9, z), 20, 60, P.plate("sage", seam=0) + P.rivets("gun"))

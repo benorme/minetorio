@@ -24,7 +24,13 @@
  *   Own locks      tp_action_push, tp_events_drain and tp_view_set use small
  *                  queues of their own. They do not wait for a tick, except for
  *                  the moment in which it empties or fills those queues.
+ *                  Of these tp_view_set is held up least: the tick takes its
+ *                  lock only to copy a few numbers, so a render thread may
+ *                  call it.
  *   No lock        tp_now, tp_frame_acquire, tp_abi_version, tp_last_error.
+ *
+ *   A render thread should call tp_view_set, tp_frame_acquire and tp_now and
+ *   nothing else: everything under "Read lock" can wait for a whole tick.
  *
  * POINTERS
  *   Input pointers are read during the call only. Output buffers are written
@@ -49,7 +55,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 3
+#define TP_ABI_VERSION 4
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -57,11 +63,43 @@ extern "C" {
 #define TP_E_IO (-4)
 #define TP_E_FORMAT (-5)
 #define TP_E_POISONED (-6)
-#define TP_FRAME_HEADER 24
+#define TP_FRAME_HEADER 56
+#define TP_SECTION 100
+#define TP_KINDS 7
+#define TP_KIND_ITEMS 0
+#define TP_KIND_ARMS 1
+#define TP_KIND_ANIMS 2
+#define TP_KIND_ROBOTS 3
+#define TP_KIND_CARRIAGES 4
+#define TP_KIND_SIGNALS 5
+#define TP_KIND_STALLS 6
+#define TP_SECTION_MOVES 127
+#define TP_SECTION_HAS_ITEMS 256
 #define TP_BELT_ITEM 16
 #define TP_BELT_ITEM_Y 5
 #define TP_ARM 24
 #define TP_ANIM 8
+#define TP_ROBOT 32
+#define TP_ROBOT_LOGISTIC 0
+#define TP_ROBOT_CONSTRUCTION 1
+#define TP_ROBOT_FLYING 2
+#define TP_ROBOT_TO_CHARGE 3
+#define TP_ROBOT_WAITING 4
+#define TP_ROBOT_TO_PAD 5
+#define TP_ROBOT_CHARGING 6
+#define TP_ROBOT_TO_DOCK 7
+#define TP_ROBOT_HOVERING 8
+#define TP_ROBOT_STUCK 9
+#define TP_ROBOT_WORKING 10
+#define TP_CARRIAGE 24
+#define TP_SIGNAL 8
+#define TP_SIGNAL_CLOSED 0
+#define TP_SIGNAL_SHUT 1
+#define TP_SIGNAL_RESERVED 2
+#define TP_SIGNAL_PARTIAL 3
+#define TP_SIGNAL_OPEN 4
+#define TP_STALL 8
+#define TP_STALL_TICKS 30
 #define TP_NO_ITEM 65535
 #define TP_MAX_VIEWS 4
 #define TP_MAX_NEAR 16
@@ -72,7 +110,23 @@ extern "C" {
 #define TP_SHAPE_BELT_RIGHT 2
 #define TP_SHAPE_ENTRY 3
 #define TP_SHAPE_EXIT 4
+#define TP_SHAPE_NORTH 1
+#define TP_SHAPE_EAST 2
+#define TP_SHAPE_SOUTH 4
+#define TP_SHAPE_WEST 8
+#define TP_SHAPE_STOPPED 0x8000
 #define TP_ORE 8
+#define TP_WIRE 28
+#define TP_WIRE_COPPER 0
+#define TP_WIRE_RED 1
+#define TP_WIRE_GREEN 2
+#define TP_RAIL 24
+#define TP_RAIL_STRAIGHT 0
+#define TP_RAIL_SLANT 1
+#define TP_RAIL_CURVE_A 2
+#define TP_RAIL_CURVE_B 3
+#define TP_RAIL_RAMP 4
+#define TP_RAIL_OTHER 5
 #define TP_DETAIL_HEAD 60
 #define TP_INVENTORY 6
 #define TP_SLOT 10
@@ -183,6 +237,14 @@ extern "C" {
 #define TP_FACT_CHARGE 26
 #define TP_FACT_CHARGE_CAPACITY 27
 #define TP_FACT_WIRE 28
+#define TP_FACT_HAND_LIMIT 29
+#define TP_FACT_LEAVE_LISTED 30
+#define TP_FACT_LANES 31
+#define TP_FACT_IN_SIDE 32
+#define TP_FACT_OUT_SIDE 33
+#define TP_FACT_SPLIT_FILTER 34
+#define TP_FACT_STORE 35
+#define TP_FACT_PRODUCED 36
 #define TP_EV_SURFACE_CREATED 0
 #define TP_EV_TILES_CHANGED 1
 #define TP_EV_BUILT 2
@@ -208,6 +270,8 @@ extern "C" {
 #define TP_EV_CREATURE_DIED 93
 #define TP_EV_GATE_MOVED 94
 #define TP_EV_CHUNKS_SEEN 95
+#define TP_REJECT_WRONG_FORCE 80
+#define TP_REJECT_LOCKED 81
 #define TP_REJECT_NO_ENTITY 1
 #define TP_REJECT_NO_SURFACE 2
 #define TP_REJECT_BAD_PROTO 3
@@ -215,8 +279,6 @@ extern "C" {
 #define TP_REJECT_UNSUPPORTED 5
 #define TP_REJECT_BAD_RECIPE 6
 #define TP_REJECT_FLUID_MIX 50
-#define TP_REJECT_WRONG_FORCE 80
-#define TP_REJECT_LOCKED 81
 #define TP_REJECT_LATE 240
 #define TP_REJECT_DUPLICATE 241
 #define TP_ACTION_HEADER 15
@@ -293,6 +355,8 @@ extern "C" {
 #define TP_GROUND_PAVED 4
 #define TP_GROUND_WATER 5
 #define TP_GROUND_PATH 6
+#define TP_GROUND_LAVA 7
+#define TP_GROUND_SPACE 8
 #define TP_BELT_PLAIN 0
 #define TP_BELT_UNDERGROUND 1
 #define TP_BELT_SPLITTER 2
@@ -334,10 +398,15 @@ int32_t  tp_action_push(void *w, const uint8_t *buf, uint32_t len);
 /* Whole events only, oldest first; repeat until 0. */
 int32_t  tp_events_drain(void *w, uint8_t *buf, uint32_t cap);
 
-/* Centre and radii in 32x32 sim chunks. Takes effect with the next tick. The
- * near radius is cut to TP_MAX_NEAR; the far radius is reserved. */
+/* Centre and radii in 32x32 sim chunks: near_radius for arms and machines,
+ * item_radius for belt items, which is cut to near_radius; both are cut to
+ * TP_MAX_NEAR. Takes effect with the next tick. Chunks that stay in view keep
+ * their versions, so moving the centre costs what comes into view. */
 int32_t  tp_view_set(void *w, uint32_t view, uint16_t surface, int32_t cx, int32_t cz,
-                     uint16_t near_radius, uint16_t far_radius);
+                     uint16_t near_radius, uint16_t item_radius);
+/* The latest frame: a header, a directory of one section per chunk, and their
+ * records (src/layout.rs). A reader that keeps what it made of a section needs
+ * to look at it again only when its version changed. */
 int32_t  tp_frame_acquire(void *w, uint32_t view, const uint8_t **ptr, uint32_t *len);
 /* Queries return the byte count; buf = NULL only reports it. */
 int32_t  tp_query_chunk(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);

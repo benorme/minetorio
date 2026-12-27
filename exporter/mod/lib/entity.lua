@@ -430,6 +430,63 @@ local function mining_time(e)
   return target and target.prototype.mineable_properties.mining_time
 end
 
+local moving_state = conv.names_of(defines.moving_state)
+local group_state = conv.names_of(defines.group_state)
+local command_type = conv.names_of(defines.command)
+local distraction = conv.names_of(defines.distraction)
+
+local function command(c)
+  if not c then return nil end
+  local r = value(c)
+  r.type = command_type[c.type] or c.type
+  if c.distraction then r.distraction = distraction[c.distraction] end
+  if c.commands then
+    r.commands = {}
+    for i, sub in pairs(c.commands) do r.commands[i] = command(sub) end
+  end
+  return r
+end
+
+local function unit_group(g, ctx)
+  local id = g.unique_id
+  local seen = ctx.unit_groups
+  if seen and not seen[id] then
+    local p, parent = g.position, g.parent_group
+    seen[id] = {
+      id = id, force = g.force.name, state = group_state[g.state],
+      moving_state = moving_state[g.moving_state], x = u256(p.x), y = u256(p.y),
+      script_driven = g.is_script_driven or nil, command = command(g.command),
+      distraction_command = command(g.distraction_command), members = refs(g.members),
+    }
+    if parent then seen[id].group = unit_group(parent, ctx) end
+  end
+  return id
+end
+
+local function creature(e, ctx)
+  local c = e.commandable
+  if not c then return nil end
+  local group = c.parent_group
+  return {
+    nest = ref(c.spawner), group = group and unit_group(group, ctx),
+    moving_state = moving_state[c.moving_state], command = command(c.command),
+    distraction_command = command(c.distraction_command),
+  }
+end
+
+local function movement(e)
+  local v = e.get_movement()
+  return { v.x or v[1], v.y or v[2] }
+end
+
+local function silo(e)
+  return {
+    parts_required = e.prototype.rocket_parts_required,
+    launch_ready = e.rocket_silo_status == defines.rocket_silo_status.rocket_ready,
+    pod = ref(e.cargo_pod),
+  }
+end
+
 local function coupled(e)
   local t = {}
   for _, d in ipairs(rail_ends) do
@@ -539,6 +596,13 @@ function entity.record(e, ctx)
   if ty == "mining-drill" then
     r.mining_time = try(ty, "mining_time", mining_time, e)
     if ctx.rail_segments then r.resources = try(ty, "resources", drill_resources, e) end
+  end
+  if ty == "unit" or ty == "spider-unit" then
+    r.creature = try(ty, "creature", creature, e, ctx)
+  elseif ty == "asteroid" or ty == "combat-robot" then
+    r.movement = try(ty, "movement", movement, e)
+  elseif ty == "rocket-silo" then
+    r.silo = try(ty, "silo", silo, e)
   end
   if rolling[ty] then r.coupled = try(ty, "coupled", coupled, e) end
   return r

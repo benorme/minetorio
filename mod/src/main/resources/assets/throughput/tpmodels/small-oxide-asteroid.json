@@ -1,0 +1,7 @@
+{"format":1,"name":"small-oxide-asteroid","footprint":[1,1],"height":15,"texture":"throughput:block/machine/small-oxide-asteroid","texture_size":[64,64],"shape_key":"none","parts":[
+{"name":"body","boxes":[
+{"from":[3,2,3],"to":[13,12,12],"faces":{"north":[1,1,11,11],"south":[13,1,23,11],"west":[25,1,34,11],"east":[36,1,45,11],"up":[47,1,57,10],"down":[1,13,11,22]}},
+{"from":[0,4,0],"to":[11,10,6],"faces":{"north":[11,24,22,30],"south":[24,24,35,30],"up":[37,24,48,30],"down":[50,24,61,30],"west":[41,33,47,39],"east":[49,33,55,39]}},
+{"from":[8,8,8],"to":[16,15,16],"faces":{"up":[13,13,21,21],"down":[23,13,31,21],"north":[43,13,51,20],"south":[53,13,61,20],"east":[53,13,61,20],"west":[1,24,9,31]}},
+{"from":[1,0,6],"to":[9,6,14],"faces":{"up":[33,13,41,21],"north":[1,33,9,39],"south":[11,33,19,39],"west":[21,33,29,39],"east":[31,33,39,39]}}]}
+]}

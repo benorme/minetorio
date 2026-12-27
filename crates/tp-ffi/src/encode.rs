@@ -109,24 +109,6 @@ pub fn table<'a, T: 'a>(
     w.buf
 }
 
-/// Start a frame: the header is filled in by [`end_frame`].
-pub fn begin_frame(out: &mut Vec<u8>) {
-    out.clear();
-    out.resize(FRAME_HEADER, 0);
-}
-
-/// `counts`: belt items, arms, anims, as appended in that order.
-pub fn end_frame(out: &mut [u8], tick: u64, counts: [u32; 3]) {
-    debug_assert_eq!(
-        out.len(),
-        FRAME_HEADER + counts[0] as usize * BELT_ITEM + counts[1] as usize * ARM + counts[2] as usize * ANIM
-    );
-    out[..8].copy_from_slice(&tick.to_le_bytes());
-    for (i, c) in counts.iter().enumerate() {
-        out[8 + i * 4..12 + i * 4].copy_from_slice(&c.to_le_bytes());
-    }
-}
-
 #[inline]
 pub fn put_belt_item(out: &mut Vec<u8>, p: Pos, y: i16, item: u16, quality: u8, count: u8, (vx, vz): (i8, i8)) {
     let mut r = [0; BELT_ITEM];

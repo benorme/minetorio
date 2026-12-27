@@ -12,6 +12,7 @@ from pathlib import Path
 
 # python3 -I leaves the script's own folder off the path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import digest  # noqa: E402
 import railgeom  # noqa: E402
 
 
@@ -129,10 +130,19 @@ def main():
     dump_data = json.loads(prototypes.read_text(encoding="utf-8"))
     joint_distance = {name: p["joint_distance"] for kind in dump_data.values()
                       for name, p in kind.items() if "joint_distance" in p}
-    del dump_data
     pieces = {}
+    pods, wanted = [], []
+    here_index = None
+    kinds = json.loads((a.raw / "defines.json").read_text(encoding="utf-8"))["cargo_destination"]
+    destinations = {number: name for name, number in kinds.items()}
 
-    def collect_rail(record):
+    def collect(record):
+        if record["type"] == "cargo-pod":
+            pods.append(digest.pod(record, here_index, destinations))
+        elif record["type"] in ("cargo-landing-pad", "space-platform-hub"):
+            row = digest.requests(record, here_index)
+            if row:
+                wanted.append(row)
         if "rail_ends" in record:
             pieces[record["id"]] = railgeom.Piece(record)
 
@@ -146,16 +156,27 @@ def main():
     for s in manifest["surfaces"]:
         src = a.raw / "surfaces" / s["folder"]
         dst = a.bundle / "surfaces" / s["folder"]
+        here_index = s["index"]
         dst.mkdir(parents=True)
         rewrite_document(src / "surface.json", dst / "surface.json")
-        for name in ("tiles", "resources", "fluids", "rail_segments"):
+        for name in ("tiles", "resources", "fluids", "rail_segments", "unit_groups"):
             rewrite_lines(src / f"{name}.jsonl", dst / f"{name}.jsonl")
-        rewrite_lines(src / "entities.jsonl", dst / "entities.jsonl", entity_key, collect_rail)
+        rewrite_lines(src / "entities.jsonl", dst / "entities.jsonl", entity_key, collect)
         here = [p for p in pieces.values() if p.id not in placed]
         placed.update(p.id for p in here)
         with (dst / "rail_crossings.jsonl").open("w", encoding="utf-8") as out:
             for row in railgeom.crossings(here):
                 out.write(dump(row) + "\n")
+    for name, rows in (("pods", pods), ("requests", wanted)):
+        with (a.bundle / f"{name}.jsonl").open("w", encoding="utf-8") as out:
+            for row in rows:
+                out.write(dump(tidy(row)) + "\n")
+    runtime = json.loads((a.raw / "destructibles.json").read_text(encoding="utf-8"))
+    in_use = {n for s in manifest["surfaces"] for n in s["by_name"]}
+    for name, value in (("combat", digest.combat(dump_data, runtime, in_use)),
+                        ("space", digest.space(dump_data))):
+        (a.bundle / f"{name}.json").write_text(dump(tidy(value)) + "\n", encoding="utf-8")
+    del dump_data
     for name in ("defines", "footprints"):
         rewrite_document(a.raw / f"{name}.json", a.bundle / f"{name}.json")
     rewrite_lines(a.raw / "trains.jsonl", a.bundle / "trains.jsonl", see=place_carriages)

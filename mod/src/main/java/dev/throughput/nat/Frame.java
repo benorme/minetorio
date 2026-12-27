@@ -4,10 +4,13 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
-/** A reusable copy of one render frame with typed access to its records. */
+/**
+ * One render frame as three flat lists. A stopgap over {@link SectionFrame} for
+ * readers that do not know sections yet: it copies every record in view, every
+ * time, and leaves out robots.
+ */
 public final class Frame {
-	final MemorySegment ptrOut = Arena.ofAuto().allocate(ValueLayout.ADDRESS);
-	final MemorySegment lenOut = Arena.ofAuto().allocate(ValueLayout.JAVA_INT);
+	final SectionFrame sections = new SectionFrame();
 	private MemorySegment data = Arena.ofAuto().allocate(64 * 1024);
 
 	public long tick;
@@ -17,27 +20,40 @@ public final class Frame {
 	private long armBase;
 	private long animBase;
 
-	void set(MemorySegment src) {
-		if (src.byteSize() > this.data.byteSize()) {
-			this.data = Arena.ofAuto().allocate(src.byteSize() * 2);
+	/** Lays the sections end to end. */
+	void flatten() {
+		SectionFrame f = this.sections;
+		this.tick = f.tick;
+		this.items = f.total(Layout.KIND_ITEMS);
+		this.arms = f.total(Layout.KIND_ARMS);
+		this.anims = f.total(Layout.KIND_ANIMS);
+		this.armBase = (long) this.items * Layout.BELT_ITEM;
+		this.animBase = this.armBase + (long) this.arms * Layout.ARM;
+		long size = this.animBase + (long) this.anims * Layout.ANIM;
+
+		if (size > this.data.byteSize()) {
+			this.data = Arena.ofAuto().allocate(size * 2);
 		}
 
-		MemorySegment.copy(src, 0, this.data, 0, src.byteSize());
-		this.tick = this.data.get(Layout.I64, 0);
-		this.items = this.data.get(Layout.I32, 8);
-		this.arms = this.data.get(Layout.I32, 12);
-		this.anims = this.data.get(Layout.I32, 16);
-		this.armBase = Layout.FRAME_HEADER + (long) this.items * Layout.BELT_ITEM;
-		this.animBase = this.armBase + (long) this.arms * Layout.ARM;
+		long o = 0;
+
+		for (int kind = Layout.KIND_ITEMS; kind <= Layout.KIND_ANIMS; kind++) {
+			for (SectionFrame.Section s : f.sections) {
+				MemorySegment r = s.records(kind);
+				MemorySegment.copy(r, 0, this.data, o, r.byteSize());
+				o += r.byteSize();
+			}
+		}
 	}
 
 	public void clear() {
 		this.tick = 0;
 		this.items = this.arms = this.anims = 0;
+		this.sections.clear();
 	}
 
 	private static long item(int i) {
-		return Layout.FRAME_HEADER + (long) i * Layout.BELT_ITEM;
+		return (long) i * Layout.BELT_ITEM;
 	}
 
 	public int itemX(int i) {
