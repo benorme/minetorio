@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 5;
+pub const SNAPSHOT_VERSION: u32 = 6;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -378,8 +378,7 @@ impl World {
             Class::Loader => self.ents.enqueue(self.loaders[i].id),
             Class::Reactor => self.reactor_timer(i),
             Class::Pipe | Class::Pump | Class::Boiler | Class::Generator => {}
-            Class::Source => self.circ.touch(self.sources[i].id), // --- circuits ---
-            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Device => {}
+            Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source | Class::Device => {}
             Class::Roboport => {} // robots
         }
     }

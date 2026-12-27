@@ -465,7 +465,8 @@ fn drills_stop_and_go_on() {
 #[test]
 fn belts_are_read_whole_by_the_piece_or_by_arrival() {
     let mut d = Driver::new(c::protos());
-    // A bend and a tunnel are part of the run; the splitter ends it.
+    // A bend and a tunnel are part of the run; it ends in the splitter, whose
+    // way in still belongs to it.
     (0..6).for_each(|x| d.build_dir("slatway", x, 1, Dir::E));
     d.build_dir("slatway", 6, 1, Dir::S);
     d.build_dir("slat-dive", 6, 2, Dir::S);
@@ -480,8 +481,8 @@ fn belts_are_read_whole_by_the_piece_or_by_arrival() {
     let (from, whole, piece, pulse) = (d.at(1, -1), d.at(3, 1), d.at(4, 1), d.at(5, 1));
     let watch = [d.at(2, -3), d.at(4, -3), d.at(6, -3)];
     let run = d.world.belt_read_run(whole);
-    assert_eq!(run.len(), 10);
-    assert_eq!(run, { let mut v = vec![whole]; v.extend(run[1..].iter()); v });
+    assert_eq!(run.len(), 11);
+    assert_eq!((run[0], run[3], run[10]), (d.at(0, 1), whole, d.at(6, 8)));
     for (e, bits, w) in [(whole, read::WHOLE_BELT, 0), (piece, 0, 1), (pulse, read::PULSE, 2)] {
         d.control(e, reads(read::CONTENTS | bits));
         d.wire((e, 0), (watch[w], 0));
@@ -491,14 +492,17 @@ fn belts_are_read_whole_by_the_piece_or_by_arrival() {
     let on = |d: &Driver, k: usize| d.world.signal_at((watch[k], 0), Sel::BOTH, ratchet) as u32;
     let mut arrived = 0;
     let mut seen = [0; 2];
+    let mut last = 0;
     for _ in 0..3000 {
         d.run(1);
         let mut count = [0, 0];
         for (k, r) in [(0, TileRect { x0: 0, y0: 1, w: 7, h: 7 }), (1, TileRect { x0: 4, y0: 1, w: 1, h: 1 })] {
             d.world.visit_belt_items(S, r, |i| count[k] += i.payload.count() as u32);
         }
-        // The view leaves out what is underground.
-        assert!(on(&d, 0) >= count[0], "{} {}", on(&d, 0), count[0]);
+        // The view leaves out what is underground, and what an arm has just
+        // dropped shows a tick later.
+        assert!(on(&d, 0) >= count[0].min(last), "{} {}", on(&d, 0), count[0]);
+        last = count[0];
         assert_eq!(on(&d, 1), count[1]);
         seen = [seen[0].max(on(&d, 0)), seen[1].max(on(&d, 1))];
         arrived += on(&d, 2);
@@ -913,4 +917,248 @@ fn filtering_by_an_empty_list_moves_nothing() {
     d.run(1200);
     assert_eq!(have(&d)[0], (20, 0));
     assert_eq!(refused(&mut d), 0);
+}
+
+/// Every item on the belts of a rectangle, sorted.
+fn lying(d: &Driver, r: TileRect) -> Vec<(i32, i32, u32)> {
+    let mut v = vec![];
+    d.world.visit_belt_items(S, r, |i| v.push((i.pos.x, i.pos.y, i.payload.0)));
+    v.sort_unstable();
+    v
+}
+
+#[test]
+fn a_stopped_belt_keeps_every_item_in_place() {
+    let build = || {
+        let mut d = Driver::new(c::protos());
+        (0..30).for_each(|x| d.build_dir("slatway", x, 1, Dir::E));
+        d.build("bin", 1, -1);
+        d.build("claw", 1, 0);
+        d.build("teller", 14, 3);
+        d.run(1);
+        let from = d.at(1, -1);
+        d.put(from, role::MAIN, "ratchet", 12);
+        d
+    };
+    let (mut d, mut free) = (build(), build());
+    let (gate, teller, a) = (d.at(14, 1), d.at(14, 3), d.sig("sig-a"));
+    for x in [&mut d, &mut free] {
+        x.control(gate, when(a, Cmp::Eq, 0));
+        x.wire((gate, 0), (teller, 0));
+    }
+    // Stop it with an item in the middle of the piece.
+    let on_gate = TileRect { x0: 14, y0: 1, w: 1, h: 1 };
+    while lying(&d, on_gate).is_empty() {
+        d.run(1);
+        free.run(1);
+    }
+    d.run(4);
+    free.run(4);
+    let topology = d.world.belt_net(S).unwrap().version();
+    d.params(teller, constant(&[(a, 1)]));
+    d.run(1); // told at the end of this tick
+    free.run(1);
+    assert!(d.world.belt_stopped(gate));
+    let held = lying(&d, on_gate);
+    let beyond = TileRect { x0: 15, y0: 1, w: 15, h: 1 };
+    let ahead = lying(&d, beyond).len();
+    assert_eq!((held.len(), lying(&free, on_gate)), (1, held.clone()));
+    for _ in 0..1000 {
+        d.run(1);
+        assert_eq!(lying(&d, on_gate), held);
+    }
+    // What had passed went on; the rest waits upstream.
+    assert_eq!(lying(&d, beyond).len(), ahead);
+    assert_eq!(lying(&d, TileRect { x0: 0, y0: 1, w: 30, h: 1 }).len(), 12);
+    d.params(teller, constant(&[]));
+    d.run(1);
+    // From where it stood it moves just as the one that never stopped.
+    for _ in 0..8 {
+        d.run(1);
+        free.run(1);
+        assert_eq!(lying(&d, on_gate).last(), lying(&free, on_gate).last());
+    }
+    assert_eq!(d.world.belt_net(S).unwrap().version(), topology, "no topology change");
+    d.run(1500);
+    assert_eq!(lying(&d, beyond).len(), 12);
+    // A piece that is turned round and back is a new one, but still stopped.
+    d.params(teller, constant(&[(a, 1)]));
+    d.act(ActionKind::Rotate { entity: gate, dir: Dir::S });
+    d.run(2);
+    d.act(ActionKind::Rotate { entity: gate, dir: Dir::E });
+    d.run(1);
+    let from = d.at(1, -1);
+    d.put(from, role::MAIN, "ratchet", 5);
+    d.run(1500);
+    assert_eq!(lying(&d, beyond).len(), 12);
+    assert_eq!(refused(&mut d), 0);
+}
+
+#[test]
+fn belts_that_stand_still_cost_their_readers_nothing() {
+    let mut b = WorldBuilder::new(Arc::new(c::protos()), 3);
+    b.surface("", Pos::new(0, 0), Day::default());
+    b.free_power(S);
+    let p = b.protos().clone();
+    let put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, dir: Dir| {
+        let pos = Pos::new(x * FX + FX / 2, y * FX + FX / 2);
+        b.entity(EntityInfo { pos, proto: p.entity(n).unwrap(), surface: S, dir, quality: PLAIN, force: ForceId(0) }).unwrap()
+    };
+    let one = ItemStack { item: p.item("ratchet").unwrap(), quality: PLAIN, count: 1 };
+    let teller = put(&mut b, "teller", -2, 0, Dir::N);
+    for i in 0..20_000 {
+        let e = put(&mut b, "slatway", i % 100, i / 100 * 2, Dir::E);
+        // Every third row stays empty, the others jam at their ends.
+        if i / 100 % 3 != 0 {
+            (0..4).for_each(|k| b.line_item(e, 1, k * 64, one));
+        }
+        let bits = [read::CONTENTS, read::CONTENTS | read::PULSE][i as usize % 2];
+        b.control(e, reads(bits), None);
+        b.signal_wire((e, 0), (teller, 0), Wire::Red);
+    }
+    // And one closed loop going round for ever, read whole.
+    let ring = [(0, 0, Dir::E), (1, 0, Dir::S), (1, 1, Dir::W), (0, 1, Dir::N)];
+    let ring = ring.map(|(x, y, dir)| put(&mut b, "slatway", x + 200, y, dir));
+    ring.iter().for_each(|e| b.line_item(*e, 0, 0, one));
+    let slate = put(&mut b, "slate", 203, 0, Dir::N);
+    b.control(ring[0], reads(read::CONTENTS | read::WHOLE_BELT), None);
+    b.signal_wire((ring[0], 0), (slate, 0), Wire::Red);
+    assert_eq!(b.ignored, 0);
+    let mut d = Driver::powered(c::protos()).resume(b.finish());
+    d.run(200);
+    let ratchet = d.item_sig("ratchet");
+    let all = d.world.signal_at((teller, 0), Sel::BOTH, ratchet);
+    assert!(all > 20_000, "{all}");
+    assert_eq!(quiet(&mut d, 300), (0, 0, 0, 0));
+    assert_eq!(d.world.signal_at((slate, 0), Sel::BOTH, ratchet), 4);
+    let v = d.world.belt_net(S).unwrap().stats().awake;
+    assert!(v > 0, "the loop goes round");
+}
+
+/// Mixed traffic with arms taking and dropping: each reader against a count
+/// made from the items themselves.
+#[test]
+fn belt_readers_agree_with_a_brute_force_count() {
+    let mut d = Driver::new(c::protos());
+    (0..20).for_each(|x| d.build_dir("slatway", x, 1, Dir::E));
+    // A side feed, and arms in the middle.
+    (2..6).rev().for_each(|y| d.build_dir("slatway", 8, y, Dir::N));
+    for (bin, claw, x, y, dir) in [(-1, 0, 1, 1, Dir::N), (-1, 0, 16, 1, Dir::S), (-1, 0, 12, 1, Dir::N), (-1, 0, 5, 1, Dir::S)] {
+        d.build("bin", x, y + bin - 1);
+        d.build_dir("claw", x, y + claw - 1, dir);
+    }
+    d.build("bin", 6, 5);
+    d.build_dir("claw", 7, 5, Dir::W);
+    let near = [5, 8, 12, 10, 9, 16];
+    near.iter().for_each(|x| d.build("slate", *x, -4));
+    d.run(1);
+    for (x, y, item, n) in [(1, -1, "ratchet", 60), (1, -1, "ash", 100), (12, -1, "ash", 200), (6, 5, "glow-bead", 200)] {
+        let e = d.at(x, y);
+        d.put(e, role::MAIN, item, n);
+    }
+    // The first arm on the way takes ash only, so the rest gets past it.
+    let (arm, ash) = (d.at(5, 0), d.stack("ash", 1).item);
+    d.act(ActionKind::SetFilter { entity: arm, role: role::MAIN, slot: 0, item: ash });
+    let spots = [(5, 1), (8, 1), (12, 1), (10, 1), (8, 3), (16, 1)];
+    let kinds: Vec<(ItemId, SignalId)> = ["ratchet", "ash", "glow-bead"].iter().map(|n| (d.stack(n, 1).item, d.item_sig(n))).collect();
+    let slates: Vec<_> = near.iter().map(|x| d.at(*x, -4)).collect();
+    for (i, (x, y)) in spots.into_iter().enumerate() {
+        let e = d.at(x, y);
+        d.control(e, reads(read::CONTENTS | if i % 2 == 1 { read::PULSE } else { 0 }));
+        d.wire((e, 0), (slates[i], 0));
+    }
+    d.run(2);
+    assert_eq!(refused(&mut d), 0);
+    let count = |d: &Driver, (x, y): (i32, i32)| {
+        let mut n = [0i32; 3];
+        d.world.visit_belt_items(S, TileRect { x0: x, y0: y, w: 1, h: 1 }, |i| {
+            n[kinds.iter().position(|k| k.0 == i.payload.item()).unwrap()] += i.payload.count() as i32;
+        });
+        n
+    };
+    let shown = |d: &Driver, i: usize| [0, 1, 2].map(|k| d.world.signal_at((slates[i], 0), Sel::BOTH, kinds[k].1));
+    let mut late = [0; 6];
+    let mut pulses = [0i32; 3];
+    let past = |d: &Driver, from: i32| {
+        let mut n = [0i32; 3];
+        d.world.visit_belt_items(S, TileRect { x0: from, y0: 1, w: 20 - from, h: 1 }, |i| {
+            n[kinds.iter().position(|k| k.0 == i.payload.item()).unwrap()] += 1;
+        });
+        n
+    };
+    let start = past(&d, 10);
+    for _ in 0..4000 {
+        d.run(1);
+        for i in [0, 2, 4] {
+            let now = count(&d, spots[i]);
+            // An arm's own move shows a tick later; belt motion at once.
+            if shown(&d, i) != now {
+                late[i] += 1;
+                assert_eq!(shown(&d, i).iter().zip(now).filter(|(a, b)| **a != *b).count(), 1, "{i}: {:?} {now:?}", shown(&d, i));
+                assert!(i != 4, "no arm there");
+            }
+        }
+        let p = shown(&d, 3);
+        (0..3).for_each(|k| pulses[k] += p[k]);
+    }
+    assert!(late[0] + late[2] > 0);
+    // Everything beyond (10, 1) came past it, except the ash dropped at 12.
+    let taken = d.count(d.at(16, -1), role::MAIN, "ratchet") as i32;
+    let beads = d.count(d.at(16, -1), role::MAIN, "glow-bead") as i32;
+    let end = past(&d, 10);
+    let mut gone = [end[0] - start[0] + taken, 0, end[2] - start[2] + beads];
+    let in_hand = d.world.arm(d.at(16, 0)).unwrap().held;
+    for (k, kind) in kinds.iter().enumerate() {
+        gone[k] += if in_hand.item == kind.0 { in_hand.count as i32 } else { 0 };
+    }
+    assert_eq!([pulses[0], pulses[2]], [gone[0], gone[2]]);
+    assert!(pulses[0] > 10 && pulses[2] > 10, "{pulses:?}");
+
+}
+
+#[test]
+fn full_and_hovering_cells_are_left_alone() {
+    let mut d = Driver::powered(c::protos());
+    d.build("mast", 0, 0);
+    [(1, 1), (1, -2), (-3, 1)].iter().for_each(|c| d.build("cell", c.0, c.1));
+    d.build("dynamo", -3, -3);
+    d.build("glim", 0, 1);
+    d.build("teller", -1, 0);
+    d.run(1);
+    let (dynamo, lamp, teller) = (d.at(-3, -3), d.at(0, 1), d.at(-1, 0));
+    let cells = [d.at(1, 1), d.at(1, -2), d.at(-3, 1)];
+    let charge = d.sig("sig-c");
+    let read = Control { reads: read::CONTENTS, signals: [charge, SignalId::NONE, SignalId::NONE, SignalId::NONE], ..Default::default() };
+    for e in cells {
+        d.control(e, read.clone());
+        d.wire((e, 0), (teller, 0));
+    }
+    let shown = |d: &Driver| d.world.signal_at((teller, 0), Sel::BOTH, charge);
+    let real = |d: &Driver| cells.iter().map(|e| (d.world.accumulator_charge(*e).unwrap() * 100 / parse("5MJ")) as i32).sum::<i32>();
+    // Charging: right in every tick, but looked at once per percent.
+    d.world.set_timing(false);
+    for _ in 0..4000 {
+        d.run(1);
+        assert_eq!(shown(&d), real(&d));
+    }
+    assert_eq!(shown(&d), 300);
+    assert!(d.world.stage_times().sampled <= 3 * 101);
+    assert_eq!(quiet(&mut d, 500), (0, 0, 0, 0));
+    // A small load alone on the cells: they creep down and hover for long.
+    t::set_generator_output(&mut d.world, dynamo, 0);
+    let always = DeviceSettings::Lamp { always_on: true, coloured: false, mode: 0, colour: 0xFFFFFF };
+    d.device(lamp, always);
+    d.world.set_timing(false);
+    for _ in 0..3000 {
+        d.run(1);
+        assert_eq!(shown(&d), real(&d));
+    }
+    let falls = 300 - shown(&d);
+    assert!(falls > 0 && d.world.stage_times().sampled <= falls as u64 + 6, "{falls}");
+    // One leaves, a grid splits: still right.
+    d.act(ActionKind::Mine { entity: cells[1] });
+    d.run(1);
+    assert_eq!(refused(&mut d), 0);
+    let two: i32 = [0, 2].map(|k: usize| (d.world.accumulator_charge(cells[k]).unwrap() * 100 / parse("5MJ")) as i32).iter().sum();
+    assert_eq!(shown(&d), two);
 }

@@ -4,6 +4,7 @@
 //! them together, so all the rest is what happens to any two poles.
 
 use super::*;
+use crate::circuit_belts::CellGroup;
 use crate::control::{WireEnd, WireLine};
 
 impl World {
@@ -103,22 +104,59 @@ impl World {
 
     // --- cells ------------------------------------------------------------------
 
-    /// Charge in whole percent, and in how many ticks that can change at the
-    /// earliest given the most a cell takes and gives per tick.
-    pub(crate) fn cell_reading(&self, id: EntityId) -> (i32, u64) {
+    /// A cell starts or stops being read.
+    pub(crate) fn cell_reads(&mut self, id: EntityId, on: bool) {
+        let list = &mut self.circ.cells;
+        match (list.binary_search(&id), on) {
+            (Err(at), true) => list.insert(at, id),
+            (Ok(at), false) => {
+                list.remove(at);
+            }
+            _ => return,
+        }
+        self.circ.derived.groups = None;
+    }
+
+    /// Touch the cells whose percentage changed. Cells of one kind on the same
+    /// grids hold the same charge, so one look at it does for all of them.
+    pub(crate) fn watch_cells(&mut self) {
+        if std::mem::take(&mut self.circ.regrid) {
+            self.circ.derived.groups = None;
+        }
+        if self.circ.cells.is_empty() {
+            return;
+        }
+        let mut groups = self.circ.derived.groups.take().unwrap_or_else(|| {
+            let mut by = BTreeMap::<_, Vec<EntityId>>::new();
+            for &c in &self.circ.cells {
+                let info = self.ents.info(c).expect("listed while alive");
+                let nets: Vec<u32> = self.grid.net.networks_of(self.grid.member_of(c)).iter().map(|n| n.0).collect();
+                // One without a grid keeps its own charge.
+                let alone = if nets.is_empty() { c } else { EntityId::NONE };
+                by.entry((nets, info.proto, info.quality, alone)).or_default().push(c);
+            }
+            by.into_values().map(|cells| CellGroup { cells, window: 0..0 }).collect()
+        });
+        for g in &mut groups {
+            if !g.window.contains(&self.grid.net.charge(self.grid.member_of(g.cells[0]))) {
+                g.window = self.cell_reading(g.cells[0]).1;
+                g.cells.iter().for_each(|c| self.circ.touch(*c));
+            }
+        }
+        self.circ.derived.groups = Some(groups);
+    }
+
+    /// Charge in whole percent, and the charges for which that is the same.
+    pub(crate) fn cell_reading(&self, id: EntityId) -> (i32, std::ops::Range<u64>) {
         let info = self.ents.info(id).expect("a cell");
-        let EntityData::Accumulator { capacity, input, output } = self.protos.entities[info.proto.idx()].data else {
-            return (0, u32::MAX as u64);
+        let EntityData::Accumulator { capacity, .. } = self.protos.entities[info.proto.idx()].data else {
+            return (0, 0..u64::MAX);
         };
         let q = self.protos.qualities[info.quality.idx()].power as f64 / BP as f64;
-        let real = |uj: u64, most: u64| tp_power::to_uj(joules(uj) * q, most).max(1) as u128;
-        let cap = real(capacity, tp_power::MAX_CAPACITY_UJ);
-        let (up, down) = (real(input, tp_power::MAX_RATE_UJ), real(output, tp_power::MAX_RATE_UJ));
-        let charge = (self.grid.net.charge(self.grid.member_of(id)) as u128).min(cap);
-        let percent = charge * 100 / cap;
-        let floor = (percent * cap).div_ceil(100);
-        let fall = (charge - floor) / down + 1;
-        let rise = if percent < 100 { (((percent + 1) * cap).div_ceil(100) - charge).div_ceil(up) } else { u128::MAX };
-        (percent as i32, fall.min(rise).clamp(1, u32::MAX as u128) as u64)
+        let cap = tp_power::to_uj(joules(capacity) * q, tp_power::MAX_CAPACITY_UJ).max(1) as u128;
+        let charge = self.grid.net.charge(self.grid.member_of(id)) as u128;
+        let percent = (charge * 100 / cap).min(100);
+        let from = |p: u128| (p * cap).div_ceil(100) as u64;
+        (percent as i32, from(percent)..if percent < 100 { from(percent + 1) } else { u64::MAX })
     }
 }

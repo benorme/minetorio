@@ -799,3 +799,34 @@ fn arms_stock_a_nest_with_robots_and_kits_until_it_is_full() {
     d.run(2000);
     assert_eq!((docked(&d), d.count(robots_in, role::MAIN, "zz-porter") + held(&d, 1)), (200, 23));
 }
+
+/// Its wires and its network both follow a chest's contents by the same two
+/// waiter links.
+#[test]
+fn a_wired_chest_tells_its_network_and_its_wires() {
+    use tp_sim::control::{read, Control};
+    let mut d = yard();
+    d.build("zz-nest", 6, 6);
+    d.build("zz-bin-offer", 0, 0);
+    d.build("zz-bin-call", 12, 0);
+    d.run(1);
+    let (nest, offer, call) = (d.at(6, 6), d.at(0, 0), d.at(12, 0));
+    d.act(ActionKind::SetControl { entity: offer, control: Control { reads: read::CONTENTS, ..Default::default() } });
+    d.act(ActionKind::WireSignal { a: (offer, 0), b: (call, 0), green: false, on: true });
+    d.put(offer, role::MAIN, "ratchet", 90);
+    robots(&mut d, nest, "zz-porter", 10);
+    request(&mut d, call, &[("ratchet", 30)]);
+    let ratchet = item(&d, "ratchet");
+    let signal = d.world.protos().signals.item(ratchet, Q);
+    let shown = |d: &Driver| d.world.signal_at((call, 0), tp_circuit::Sel::RED, signal);
+    d.run(5);
+    assert_eq!(shown(&d), 90);
+    d.run(1500);
+    no_rejects(&mut d);
+    let left = d.count(offer, role::MAIN, "ratchet");
+    assert!(left <= 60);
+    assert_eq!(shown(&d), left as i32);
+    let net = d.world.logistic_network_of(offer).unwrap();
+    assert_eq!(d.world.network_item(net, ratchet, Q).supply, left as u64);
+    d.world.robots().audit();
+}
