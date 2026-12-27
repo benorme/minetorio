@@ -23,7 +23,7 @@ public interface SimClient {
 	 * Static entities of a sim chunk; per tile 1 + the index of what covers it, or
 	 * 0; and per tile 1 + the resource lying there, or 0.
 	 */
-	record Statics(ChunkData.Entity[] entities, short[] coverage, short[] ore) {
+	record Statics(ChunkData.Entity[] entities, short[] coverage, short[] ore, ChunkData.Wire[] wires, ChunkData.Rail[] rails) {
 	}
 
 	/** Prototype tables; the row index is the id. */
@@ -38,8 +38,8 @@ public interface SimClient {
 	/** Fractional sim time now; minus a frame's tick, how far to extrapolate. */
 	double simTime();
 
-	/** Centre and radius in 32x32 sim chunks. */
-	void setView(int surface, int cx, int cz, int near, int far);
+	/** Centre and radii in 32x32 sim chunks: of all that moves, and of items on belts. */
+	void setView(int surface, int cx, int cz, int near, int items);
 
 	/** The latest frame, valid until the next call. Render thread only. */
 	SimFrame frame();

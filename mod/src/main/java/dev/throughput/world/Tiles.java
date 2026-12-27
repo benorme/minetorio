@@ -16,12 +16,60 @@ public final class Tiles {
 	private final Protos protos;
 	private final short[] coverage;
 	private final short[] ore;
+	/** Tiles track lies on, or null for none. */
+	private final boolean @Nullable [] track;
 
 	public Tiles(ChunkData data, Protos protos) {
 		this.data = data;
 		this.protos = protos;
-		this.coverage = data.coverage(protos);
+		this.coverage = cover(data, protos);
+		this.track = data.rails.length == 0 ? null : new boolean[Layout.CHUNK * Layout.CHUNK];
+
+		for (ChunkData.Rail r : data.rails) {
+			new TrackPath(r).mark(this.track, data.cx, data.cz);
+		}
+
 		this.ore = ore(data);
+	}
+
+	/**
+	 * Which entity answers for each tile. Where several share one, the machine
+	 * wins over things that only lie or stand about, and those over track.
+	 */
+	private static short[] cover(ChunkData data, Protos protos) {
+		short[] grid = new short[Layout.CHUNK * Layout.CHUNK];
+		int x0 = data.cx * 32;
+		int z0 = data.cz * 32;
+
+		for (int i = 0; i < data.entities.length; i++) {
+			ChunkData.Entity e = data.entities[i];
+			Protos.EntityProto p = protos.entity(e.proto());
+
+			// Rolling stock is drawn where it is now, and is nowhere in particular.
+			if (p == null || p.entityClass() == Layout.CLASS_STOCK) {
+				continue;
+			}
+
+			for (int z = Math.max(e.minZ(p), z0); z < Math.min(e.minZ(p) + e.depth(p), z0 + 32); z++) {
+				for (int x = Math.max(e.minX(p), x0); x < Math.min(e.minX(p) + e.width(p), x0 + 32); x++) {
+					int at = ChunkData.index(x, z);
+
+					if (grid[at] == 0 || rank(p) > rank(protos.entity(data.entities[grid[at] - 1].proto()))) {
+						grid[at] = (short) (i + 1);
+					}
+				}
+			}
+		}
+
+		return grid;
+	}
+
+	private static int rank(Protos.EntityProto p) {
+		return p.entityClass() == Layout.CLASS_TRACK ? 0 : p.entityClass() == Layout.CLASS_INERT ? 1 : 2;
+	}
+
+	public ChunkData data() {
+		return this.data;
 	}
 
 	public ChunkData.@Nullable Entity entity(int x, int z) {
@@ -53,6 +101,18 @@ public final class Tiles {
 		return out;
 	}
 
+	/**
+	 * A tile's {@code Layout.GROUND_*}. The importer does not tell lava from water
+	 * or open space from soil yet, so those go by name; drop this once it does.
+	 */
+	public static int groundOf(Protos.TileProto tile) {
+		return switch (tile.name()) {
+		case "lava", "lava-hot" -> Layout.GROUND_LAVA;
+		case "empty-space", "out-of-map" -> Layout.GROUND_SPACE;
+		default -> tile.ground();
+		};
+	}
+
 	public BlockState ground(int x, int z) {
 		int id = this.data.tile(x, z);
 
@@ -62,12 +122,12 @@ public final class Tiles {
 
 		Protos.TileProto tile = this.protos.tiles.get(id);
 
-		// The core has no class for "nothing there", which is what surrounds a platform.
-		if (tile.name().equals("empty-space") || tile.name().equals("out-of-map")) {
+		int ground = groundOf(tile);
+
+		if (ground == Layout.GROUND_SPACE) {
 			return AIR;
 		}
 
-		int ground = tile.ground();
 		return Throughput.GROUND.get(ground < Throughput.GROUND.size() ? ground : 0).defaultBlockState();
 	}
 
@@ -77,6 +137,12 @@ public final class Tiles {
 
 		if (i == 0) {
 			int ore = level > 0 ? 0 : this.ore[ChunkData.index(x, z)];
+
+			// Curves leave the footprint of their piece: something has to carry them there.
+			if (ore == 0 && level == 0 && this.track != null && this.track[ChunkData.index(x, z)]) {
+				return Throughput.ORE.defaultBlockState().setValue(PartBlock.LOOK, Look.plain());
+			}
+
 			return ore == 0 ? null : ore(this.protos.resources.get(ore - 1).name());
 		}
 

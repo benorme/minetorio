@@ -5,10 +5,14 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.world.Gallery;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import net.minecraft.client.Minecraft;
@@ -54,12 +58,12 @@ final class GallerySimClient implements SimClient {
 	}
 
 	@Override
-	public void setView(int surface, int cx, int cz, int near, int far) {
+	public void setView(int surface, int cx, int cz, int near, int items) {
 	}
 
 	@Override
 	public SimFrame frame() {
-		this.motion.tick = (long) simTime();
+		this.motion.at((long) simTime());
 		return this.motion;
 	}
 
@@ -86,7 +90,7 @@ final class GallerySimClient implements SimClient {
 			}
 		}
 
-		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage, new short[coverage.length]);
+		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage, new short[coverage.length], new ChunkData.Wire[0], new ChunkData.Rail[0]);
 	}
 
 	@Override
@@ -98,9 +102,67 @@ final class GallerySimClient implements SimClient {
 	public void onEvent(Consumer<SimEvent> listener) {
 	}
 
-	/** Every pose is a function of the tick, so nothing is stored. */
+	private List<Part> sections() {
+		Map<Long, Part> out = new LinkedHashMap<>();
+		// The belt has a section on either side of the origin even while no item is on it.
+		part(out, -1, 0);
+		part(out, 0, 0);
+
+		for (int id : this.arms) {
+			at(out, id).arms.add(id);
+		}
+
+		for (int id : this.anims) {
+			at(out, id).anims.add(id);
+		}
+
+		// Sections also carry wires and standing models, so every chunk in use needs one.
+		for (int id = 0; id < this.gallery.entities.size(); id++) {
+			at(out, id);
+		}
+
+		return List.copyOf(out.values());
+	}
+
+	private Part at(Map<Long, Part> out, int id) {
+		ChunkData.Entity e = this.gallery.entities.get(id);
+		Protos.EntityProto p = entity(e.proto());
+		return part(out, e.minX(p) >> 5, e.minZ(p) >> 5);
+	}
+
+	private Part part(Map<Long, Part> out, int cx, int cz) {
+		return out.computeIfAbsent((long) cx << 32 | cz & 0xFFFFFFFFL, k -> new Part(cx, cz));
+	}
+
+	private int beltX(int i) {
+		long along = (long) (i / 2) * BELT_SPAN / ((this.items.size() + 1) / 2) + this.motion.tick * BELT_SPEED;
+		return (int) (along % BELT_SPAN) - BELT_SPAN / 2;
+	}
+
 	private final class Motion implements SimFrame {
 		private long tick;
+		private List<Part> parts = List.of();
+
+		void at(long tick) {
+			if (this.parts.isEmpty()) {
+				this.parts = GallerySimClient.this.sections();
+			} else if (tick == this.tick) {
+				return;
+			}
+
+			this.tick = tick;
+			this.parts.forEach(p -> p.items.clear());
+
+			for (int i = 0; i < GallerySimClient.this.items.size(); i++) {
+				int cx = beltX(i) >> 13;
+
+				for (Part p : this.parts) {
+					if (p.cx == cx && p.cz == 0) {
+						p.items.add(i);
+					}
+				}
+			}
+		}
 
 		@Override
 		public long tick() {
@@ -108,29 +170,76 @@ final class GallerySimClient implements SimClient {
 		}
 
 		@Override
-		public int items() {
-			return GallerySimClient.this.items.size();
+		public List<Part> sections() {
+			return this.parts;
+		}
+
+		@Override
+		public float aim(int entity) {
+			return (float) Math.sin(simTime() / 90 + entity) * 0.2f;
+		}
+
+		@Override
+		public float travel(int entity) {
+			return (float) (simTime() / 60 * 1.5) + entity;
+		}
+	}
+
+	/** Every pose is a function of the tick, so little is stored. */
+	private final class Part implements SimSection {
+		private final int cx;
+		private final int cz;
+		private final IntArrayList items = new IntArrayList();
+		private final IntArrayList arms = new IntArrayList();
+		private final IntArrayList anims = new IntArrayList();
+
+		Part(int cx, int cz) {
+			this.cx = cx;
+			this.cz = cz;
+		}
+
+		private long tick() {
+			return GallerySimClient.this.motion.tick;
+		}
+
+		@Override
+		public int cx() {
+			return this.cx;
+		}
+
+		@Override
+		public int cz() {
+			return this.cz;
+		}
+
+		@Override
+		public int version(int kind) {
+			return count(kind) == 0 && kind != Layout.KIND_ITEMS ? 0 : (int) tick();
+		}
+
+		@Override
+		public int count(int kind) {
+			return switch (kind) {
+			case Layout.KIND_ITEMS -> this.items.size();
+			case Layout.KIND_ARMS -> this.arms.size();
+			case Layout.KIND_ANIMS -> this.anims.size();
+			default -> 0;
+			};
 		}
 
 		@Override
 		public int itemX(int i) {
-			long along = (long) (i / 2) * BELT_SPAN / ((items() + 1) / 2) + this.tick * BELT_SPEED;
-			return (int) (along % BELT_SPAN) - BELT_SPAN / 2;
+			return beltX(this.items.getInt(i));
 		}
 
 		@Override
 		public int itemZ(int i) {
-			return Gallery.BELT_Z * Layout.FX + 128 + ((i & 1) == 0 ? -LANE : LANE);
-		}
-
-		@Override
-		public int itemY(int i) {
-			return 4;
+			return Gallery.BELT_Z * Layout.FX + 128 + ((this.items.getInt(i) & 1) == 0 ? -LANE : LANE);
 		}
 
 		@Override
 		public int itemId(int i) {
-			return i;
+			return this.items.getInt(i);
 		}
 
 		@Override
@@ -144,18 +253,13 @@ final class GallerySimClient implements SimClient {
 		}
 
 		@Override
-		public int arms() {
-			return GallerySimClient.this.arms.length;
-		}
-
-		@Override
 		public int armEntity(int i) {
-			return GallerySimClient.this.arms[i];
+			return this.arms.getInt(i);
 		}
 
 		/** A 96-tick cycle: 40 across, 8 at rest, and back. */
 		private int phase(int i) {
-			return (int) ((this.tick + i * 13L) % 96);
+			return (int) ((tick() + armEntity(i) * 13L) % 96);
 		}
 
 		private int swing(int i) {
@@ -178,27 +282,18 @@ final class GallerySimClient implements SimClient {
 
 		@Override
 		public int armItem(int i) {
-			return phase(i) < 40 && items() > 0 ? (int) ((this.tick + i * 13L) / 96 + i) % items() : Layout.NO_ITEM;
+			int n = GallerySimClient.this.items.size();
+			return phase(i) < 40 && n > 0 ? (int) ((tick() + armEntity(i) * 13L) / 96 + armEntity(i)) % n : Layout.NO_ITEM;
 		}
 
 		@Override
-		public float aim(int entity) {
-			return (float) Math.sin(simTime() / 90 + entity) * 0.2f;
-		}
-
-		@Override
-		public float travel(int entity) {
-			return (float) (simTime() / 60 * 1.5) + entity;
-		}
-
-		@Override
-		public int anims() {
-			return GallerySimClient.this.anims.length;
+		public int armState(int i) {
+			return phase(i) < 48 ? Layout.ARM_TO_DROP : Layout.ARM_TO_PICKUP;
 		}
 
 		@Override
 		public int animEntity(int i) {
-			return GallerySimClient.this.anims[i];
+			return this.anims.getInt(i);
 		}
 
 		@Override
@@ -208,7 +303,37 @@ final class GallerySimClient implements SimClient {
 
 		@Override
 		public int animProgress(int i) {
-			return (int) (this.tick * 2 + i * 37L) & 0xFF;
+			return (int) (tick() * 2 + animEntity(i) * 37L) & 0xFF;
+		}
+
+		@Override
+		public int animPower(int i) {
+			return 255;
+		}
+
+		@Override
+		public SectionFrame.Robot robot(int i) {
+			throw new IndexOutOfBoundsException(i);
+		}
+
+		@Override
+		public SectionFrame.Carriage carriage(int i) {
+			throw new IndexOutOfBoundsException(i);
+		}
+
+		@Override
+		public int signalEntity(int i) {
+			throw new IndexOutOfBoundsException(i);
+		}
+
+		@Override
+		public int signalState(int i) {
+			throw new IndexOutOfBoundsException(i);
+		}
+
+		@Override
+		public int stallEntity(int i) {
+			throw new IndexOutOfBoundsException(i);
 		}
 	}
 }

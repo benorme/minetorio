@@ -1,5 +1,6 @@
 package dev.throughput.client.render;
 
+import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
@@ -47,27 +48,35 @@ final class PartModel implements BlockStateModel {
 			return;
 		}
 
+		SimClient.Statics statics = view.statics().chunk(view.surface(), pos.getX() >> 5, pos.getZ() >> 5);
 		ChunkData.Entity e = view.statics().at(view.surface(), pos.getX(), pos.getZ());
 		Protos all = view.sim().protos();
-		Protos.EntityProto p;
+		Protos.EntityProto p = null;
 
 		if (e != null) {
 			p = view.sim().entity(e.proto());
 		} else {
 			int ore = all == null ? -1 : view.statics().ore(view.surface(), pos.getX(), pos.getZ());
 
-			if (ore < 0) {
-				return;
+			if (ore >= 0) {
+				// Ore is drawn like a one-tile entity named after it.
+				p = new Protos.EntityProto(all.resources.get(ore).name(), 1, 1, 1, 0, 0, 0, 0);
+				e = new ChunkData.Entity(-1, -1, pos.getX() * 256 + 128, pos.getZ() * 256 + 128, 0, 0, 0);
 			}
-
-			// Ore is drawn like a one-tile entity named after it.
-			p = new Protos.EntityProto(all.resources.get(ore).name(), 1, 1, 1, 0, 0, 0, 0);
-			e = new ChunkData.Entity(-1, -1, pos.getX() * 256 + 128, pos.getZ() * 256 + 128, 0, 0, 0);
 		}
 
-		BakedTpModel model = Models.current().get(p);
+		Models models = Models.current();
 
-		for (BakedTpModel.BakedQuad q : model.cell(model.shape(e), e.dir(), pos.getX() - e.minX(p), pos.getZ() - e.minZ(p))) {
+		if (p != null) {
+			BakedTpModel model = models.get(p);
+			emit(out, model.cell(model.shape(e), e.dir(), pos.getX() - e.minX(p), pos.getZ() - e.minZ(p)));
+		}
+
+		emit(out, models.track(statics, pos.getX(), pos.getZ()));
+	}
+
+	private static void emit(QuadEmitter out, BakedTpModel.BakedQuad[] quads) {
+		for (BakedTpModel.BakedQuad q : quads) {
 			for (int i = 0; i < 4; i++) {
 				out.pos(i, q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
 				out.uv(i, q.uv()[i * 2], q.uv()[i * 2 + 1]);
