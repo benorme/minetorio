@@ -376,7 +376,9 @@ impl BeltNet {
             let line = &self.lines[l as usize];
             let held = line.flags & L_HOLD != 0;
             if len - s.g0 as i32 > line.off as i32 || line.up == NONE {
-                return if held { Some(s.g0 as i32) } else { wall };
+                // An item just past the held lines still counts.
+                let past = if s.kind() == START { SPACING - self.clearance(s.next) } else { 0 };
+                return if held { Some(s.g0 as i32) } else { wall.map(|w: i32| w.max(past)) };
             }
             if held {
                 wall = Some(len - line.off as i32);
@@ -558,11 +560,14 @@ impl BeltNet {
         let least = !cut as i32;
         for t in 0..tries {
             let o = first ^ t;
-            if outs[o] == NONE || self.shut(outs[o]) {
+            if outs[o] == NONE {
                 continue;
             }
             let t = &self.segs[outs[o] as usize];
             let open = t.flags & HELD == 0;
+            if !open && self.held_from(outs[o]) == 0 {
+                continue; // shut
+            }
             let (back, some) = (t.back as i32, t.n > 0 && open);
             // Nearly always the output holds an item or is long enough.
             let room = if some || (open && t.len as i32 >= LONG + SPLITTER_ENTRY) {
@@ -679,14 +684,10 @@ impl BeltNet {
         let mut popped = false;
         let special = s.flags & (TIGHT | HELD);
         let wall = if special & HELD != 0 { self.front_wall(id) } else { None };
-        let s = &self.segs[id as usize];
-        if let Some(mut w) = wall {
-            // An item just past the held lines still counts.
-            if s.kind() == START {
-                w = w.max(SPACING - self.clearance(s.next));
-            }
+        if let Some(w) = wall {
             front = front.max(w).min(g0);
         } else if front < SPACING {
+            let s = &self.segs[id as usize];
             let kind = s.kind();
             if kind == START {
                 let next = s.next;

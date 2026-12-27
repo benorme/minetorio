@@ -144,6 +144,9 @@ impl BeltNet {
     /// An item changed segments, `NONE` standing for elsewhere.
     #[inline(always)]
     pub(crate) fn crossed(&mut self, from: u32, to: u32, payload: u32) {
+        if self.watches.of.is_empty() {
+            return;
+        }
         let watched = |s: u32| s != NONE && self.segs[s as usize].flags & WATCHED != 0;
         if watched(from) || watched(to) {
             self.report(from, to, payload);
