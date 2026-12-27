@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 2;
+	public static final int ABI_VERSION = 3;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -28,33 +28,113 @@ public final class Layout {
 
 	public static final int FRAME_HEADER = 24;
 	public static final int BELT_ITEM = 16;
+	public static final int BELT_ITEM_Y = 5;
 	public static final int ARM = 24;
 	public static final int ANIM = 8;
 	public static final int NO_ITEM = 0xFFFF;
+	public static final int MAX_NEAR = 16;
 
 	public static final int TILE_NONE = 0xFFFF;
 	public static final int ENTITY = 18;
+	public static final int SHAPE_BELT_LEFT = 1;
+	public static final int SHAPE_BELT_RIGHT = 2;
+	public static final int SHAPE_ENTRY = 3;
+	public static final int SHAPE_EXIT = 4;
+	public static final int ORE = 8;
 
-	public static final int DETAIL_HEAD = 56;
+	public static final int DETAIL_HEAD = 60;
 	public static final int INVENTORY = 6;
 	public static final int SLOT = 10;
 	public static final int INV_SETTINGS = 1;
+	public static final int INV_READ_ONLY = 2;
+	public static final int INV_FILTERS = 4;
 
 	public static final int CLASS_INERT = 0;
 	public static final int CLASS_CHEST = 1;
 	public static final int CLASS_CRAFTER = 2;
+	public static final int CLASS_BELT = 3;
+	public static final int CLASS_LOADER = 4;
+	public static final int CLASS_INSERTER = 5;
+	public static final int CLASS_DRILL = 6;
+	public static final int CLASS_LAB = 7;
+	public static final int CLASS_POLE = 8;
+	public static final int CLASS_SOURCE = 9;
+
+	public static final int STATUS_NONE = 0;
+	public static final int STATUS_WORKING = 1;
+	public static final int STATUS_LOW_POWER = 2;
+	public static final int STATUS_NO_POWER = 3;
+	public static final int STATUS_NO_FUEL = 4;
+	public static final int STATUS_NO_TASK = 5;
+	public static final int STATUS_WAIT_INPUT = 6;
+	public static final int STATUS_WAIT_OUTPUT = 7;
 
 	public static final int STATE_NO_RECIPE = 0;
 	public static final int STATE_WAITING = 1;
 	public static final int STATE_WORKING = 2;
 	public static final int STATE_OUTPUT_FULL = 3;
 	public static final int STATE_NO_FUEL = 4;
+	public static final int DRILL_NO_ORE = 0;
+	public static final int DRILL_MINING = 1;
+	public static final int DRILL_OUTPUT_FULL = 2;
+	public static final int DRILL_NO_FUEL = 3;
+	public static final int LAB_NO_RESEARCH = 0;
+	public static final int LAB_WAIT_PACKS = 1;
+	public static final int LAB_WORKING = 2;
+	public static final int ARM_TO_PICKUP = 0;
+	public static final int ARM_AT_PICKUP = 1;
+	public static final int ARM_TO_DROP = 2;
+	public static final int ARM_AT_DROP = 3;
 
 	public static final int ENERGY_VOID = 0;
 	public static final int ENERGY_ELECTRIC = 1;
 	public static final int ENERGY_BURNER = 2;
 	public static final int ENERGY_HEAT = 3;
 	public static final int ENERGY_FLUID = 4;
+
+	public static final int FACT = 12;
+	public static final int UNIT_COUNT = 0;
+	public static final int UNIT_FRACTION = 1;
+	public static final int UNIT_MICROJOULE = 2;
+	public static final int UNIT_POWER = 3;
+	public static final int UNIT_TICKS = 4;
+	public static final int UNIT_POSITION = 5;
+	public static final int UNIT_FLUID_AMOUNT = 6;
+	public static final int UNIT_ITEM = 7;
+	public static final int UNIT_FLUID = 8;
+	public static final int UNIT_ENTITY = 9;
+	public static final int UNIT_RESOURCE = 10;
+	public static final int UNIT_TECH = 11;
+	public static final int UNIT_NETWORK = 12;
+
+	public static final int FACT_PICKUP_ENTITY = 1;
+	public static final int FACT_PICKUP_X = 2;
+	public static final int FACT_PICKUP_Z = 3;
+	public static final int FACT_DROP_ENTITY = 4;
+	public static final int FACT_DROP_X = 5;
+	public static final int FACT_DROP_Z = 6;
+	public static final int FACT_HAND_SIZE = 7;
+	public static final int FACT_SWING_TICKS = 8;
+	public static final int FACT_ORE = 9;
+	public static final int FACT_ORE_LEFT = 10;
+	public static final int FACT_RESEARCH = 11;
+	public static final int FACT_RESEARCH_PROGRESS = 12;
+	public static final int FACT_BELT_ITEMS = 13;
+	public static final int FACT_BELT_SPEED = 14;
+	public static final int FACT_FUEL_ENERGY = 15;
+	public static final int FACT_CRAFT_ENERGY = 16;
+	public static final int FACT_FLUID_IN = 17;
+	public static final int FACT_FLUID_OUT = 18;
+	public static final int FACT_FLUID_AMOUNT = 19;
+	public static final int FACT_NETWORK = 20;
+	public static final int FACT_NET_SATISFACTION = 21;
+	public static final int FACT_NET_DEMAND = 22;
+	public static final int FACT_NET_SUPPLY = 23;
+	public static final int FACT_NET_STORED = 24;
+	public static final int FACT_NET_CAPACITY = 25;
+	public static final int FACT_CHARGE = 26;
+	public static final int FACT_CHARGE_CAPACITY = 27;
+	public static final int FACT_WIRE = 28;
 
 	public static final byte EV_SURFACE_CREATED = 0;
 	public static final byte EV_TILES_CHANGED = 1;
@@ -63,6 +143,9 @@ public final class Layout {
 	public static final byte EV_CHANGED = 4;
 	public static final byte EV_GIVE_ITEMS = 5;
 	public static final byte EV_REJECTED = 6;
+	public static final byte EV_ITEM_SPILLED = 7;
+	public static final byte EV_RESEARCH_FINISHED = 8;
+	public static final byte EV_ORE_GONE = 9;
 
 	public static final int REJECT_NO_ENTITY = 1;
 	public static final int REJECT_NO_SURFACE = 2;
@@ -84,6 +167,13 @@ public final class Layout {
 	public static final byte AC_TAKE_STACK = 7;
 	public static final byte AC_SET_FILTER = 8;
 	public static final byte AC_SET_BAR = 9;
+	public static final byte AC_FLIP = 10;
+	public static final byte AC_SET_SPLITTER = 11;
+	public static final byte AC_SET_INSERTER = 12;
+	public static final byte AC_WIRE = 13;
+	public static final byte AC_SET_RESEARCH = 14;
+	public static final byte AC_SET_DAY = 15;
+	public static final byte AC_SET_ORE = 16;
 
 	public static final int ROLE_MAIN = 0;
 	public static final int ROLE_INPUT = 1;
@@ -91,6 +181,8 @@ public final class Layout {
 	public static final int ROLE_FUEL = 3;
 	public static final int ROLE_MODULES = 4;
 	public static final int ROLE_BURNT = 5;
+	public static final int ROLE_HAND = 16;
+	public static final int ROLE_LANE = 17;
 	public static final int ANY_SLOT = 0xFFFF;
 
 	public static final int TABLE_TILES = 0;
@@ -100,6 +192,8 @@ public final class Layout {
 	public static final int TABLE_FLUIDS = 4;
 	public static final int TABLE_RECIPES = 5;
 	public static final int TABLE_QUALITIES = 6;
+	public static final int TABLE_RESOURCES = 7;
+	public static final int TABLE_TECHS = 8;
 	public static final int RECIPE_PART = 21;
 
 	public static final int GROUND_SOIL = 0;
@@ -108,6 +202,14 @@ public final class Layout {
 	public static final int GROUND_ROCK = 3;
 	public static final int GROUND_PAVED = 4;
 	public static final int GROUND_WATER = 5;
+	public static final int GROUND_PATH = 6;
+
+	public static final int BELT_PLAIN = 0;
+	public static final int BELT_UNDERGROUND = 1;
+	public static final int BELT_SPLITTER = 2;
+	public static final int BELT_LOADER = 3;
+	public static final int BELT_LINKED = 4;
+	public static final int BELT_LANE_SPLITTER = 5;
 
 	public static final int PF_BELT = 1;
 	public static final int PF_ARM = 2;
