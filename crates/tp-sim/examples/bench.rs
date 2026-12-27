@@ -1,7 +1,9 @@
 //! A large factory running steadily: 150,000 belt tiles with about a million
 //! items, 25,000 arms, 10,000 crafters, 2,000 drills, 20 grids of which 5 brown out.
 //!
-//! `cargo run --release -p tp-sim --example bench`
+//! `cargo run --release -p tp-sim --example bench [ticks]`
+//!
+//! With `rail` as the first argument: 500 trains on one connected network.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -150,7 +152,139 @@ fn protos() -> Prototypes {
     p
 }
 
+// --- rail ---
+/// 50 rings of 1,200 tiles of track side by side, linked both ways to their
+/// neighbours, with 10 trains each. They shuttle between the two sides of their ring; every
+/// tenth ring lends one train to its neighbour.
+fn rail(ticks: usize) {
+    use tp_sim::rail_build::{CarSetup, StopSetup, TrainSetup};
+    use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
+    use tp_sim::rail_testing::{rail_protos, Pen};
+    const RINGS: i32 = 50;
+    let protos = Arc::new(rail_protos());
+    let mut b = WorldBuilder::new(protos.clone(), 1);
+    b.surface("bench", Pos::new(0, 0), Day::default());
+    let info = |n: &str, pos, dir| EntityInfo {
+        pos, proto: protos.entity(n).unwrap(), surface: S, dir, quality: QualityId(0), force: ForceId(0),
+    };
+    let mut laid = vec![];
+    let mut names = vec![];
+    let mut spots = vec![];
+    let mut y = 0;
+    let mut link: Option<(Pen, Pen)> = None;
+    for i in 0..RINGS {
+        let mut p = Pen::new(0, y, Dir::E);
+        let mut down = None;
+        for side in 0..2 {
+            for k in 0..15 {
+                // Places to leave for the next ring and to come from it, clear
+                // of the stops.
+                if side == 1 && k == 2 {
+                    down = Some(p.clone());
+                }
+                p.ahead(10);
+                if (4..12).contains(&k) && k % 2 == 0 {
+                    p.stop();
+                    names.push(format!("yard-{i}-{side}"));
+                }
+                p.ahead(8).signal(k == 1 || k == 12).ahead(2);
+                if k % 3 == 1 {
+                    let back = if side == 0 { -5 } else { 5 };
+                    spots.push((Pos::new(p.at.x + back * FX, p.at.y), p.heading, i));
+                }
+            }
+            p.quarter(1).quarter(1).signal(false);
+        }
+        assert_eq!(p.at, Pos::new(0, y * FX));
+        if let Some((from, to)) = link.take() {
+            // Down from the ring above, and back up to it.
+            let (mut a, mut c) = (Pen { laid: vec![], ..from }, Pen { laid: vec![], ..to });
+            a.quarter(-1).quarter(-1);
+            c.quarter(-1).quarter(-1);
+            assert_eq!((a.at.y, c.heading), (y * FX, Dir::W));
+            laid.extend(a.laid);
+            laid.extend(c.laid);
+        }
+        let turn = { let mut t = Pen::new(0, 0, Dir::E); t.quarter(1).quarter(1); t.at.y / FX };
+        let mut up = Pen::new(520, y + 2 * turn, Dir::E);
+        up.laid.clear();
+        link = down.map(|d| (d, up));
+        laid.extend(p.laid);
+        y += 2 * turn;
+    }
+    laid.sort_by_key(|l| !l.name.contains("tieway"));
+    let mut n = 0;
+    for l in &laid {
+        let id = b.entity(info(&l.name, l.pos, l.dir)).unwrap_or_else(|e| panic!("{l:?}: {e:?}"));
+        if l.name == "halt" {
+            b.stop_settings(id, &StopSetup { name: names[n].clone(), limit: u32::MAX, priority: 50, enabled: true });
+            n += 1;
+        }
+    }
+    let coal = ItemStack { item: protos.item("peat-brick").unwrap(), quality: QualityId(0), count: 50_000 };
+    let mut rng = Rng::new(3);
+    let mut heads = vec![];
+    for &(at, dir, i) in &spots {
+        let (dx, _) = dir.step();
+        let car = |n: &str, k: i32| CarSetup { info: info(n, Pos::new(at.x - dx * k * 7 * FX, at.y), dir), forward: true };
+        let mut to = |r: i32, side: i32| {
+            let ticks = 10 + rng.below(30);
+            TrainRecord::stop(&format!("yard-{r}-{side}"), vec![WaitFor::and(WaitCond::Time { ticks })])
+        };
+        let away = if i % 10 == 0 && at.x < 200 * FX && dir == Dir::E { i + 1 } else { i };
+        let records = [(i, 1), (away, 0)].map(|(r, side)| to(r, side)).to_vec();
+        let made = b.train(&TrainSetup {
+            cars: vec![car("hauler", 0), car("tub", 1), car("tub", 2)],
+            schedule: TrainSchedule { records, interrupts: vec![] },
+            ..Default::default()
+        }).unwrap_or_else(|e| panic!("train at {at:?}: {e:?}"));
+        b.slot(made[0], role::FUEL, 0, coal);
+        heads.push(made[0]);
+    }
+    assert_eq!(b.ignored, 0);
+    let mut w = b.finish();
+    (0..3000).for_each(|_| w.tick());
+    w.drain_events(&mut vec![]);
+    let s = w.rail_stats(S);
+    println!("{} pieces, {} sections, {} blocks, {} signals, {} stops, {} trains", s.pieces, s.sections, s.blocks, s.signals, s.stops, s.trains);
+    w.set_timing(true);
+    let mut events = Vec::with_capacity(1 << 20);
+    let (mut v, mut stock, mut arrivals) = (vec![], 0, 0);
+    let allocs = ALLOCS.load(Relaxed);
+    for _ in 0..ticks {
+        let before = w.stage_times().ns[Stage::Trains as usize];
+        w.tick();
+        v.push(w.stage_times().ns[Stage::Trains as usize] - before);
+        w.drain_events(&mut events);
+        arrivals += events.iter().filter(|e| matches!(e, Event::TrainArrived { .. })).count();
+        assert!(!events.iter().any(|e| matches!(e, Event::TrainsMet { .. })));
+        events.clear();
+    }
+    let allocs = ALLOCS.load(Relaxed) - allocs;
+    v.sort_unstable();
+    let ms = |ns: u64| ns as f64 / 1e6;
+    let c = w.rail_stats(S).counters;
+    let per = |a: u64, b: u64| (a - b) as f64 / ticks as f64;
+    println!("rail stage over {ticks} ticks: best {:.4} median {:.4} p99 {:.4} worst {:.4} ms", ms(v[0]), ms(v[ticks / 2]), ms(v[ticks * 99 / 100]), ms(v[ticks - 1]));
+    println!(
+        "per tick: {:.0} trains moving, {:.2} searches, {:.0} nodes, {:.1} allocations; {arrivals} arrivals",
+        per(c.moved, s.counters.moved), per(c.searches, s.counters.searches), per(c.expanded, s.counters.expanded), allocs as f64 / ticks as f64
+    );
+    let mut states = std::collections::BTreeMap::new();
+    heads.iter().for_each(|&h| *states.entry(format!("{:?}", w.train_view(h).unwrap().state)).or_insert(0) += 1);
+    println!("{states:?}");
+    let mut scan = rail_view::TrainScan::default();
+    let t0 = Instant::now();
+    for _ in 0..100 {
+        w.visit_carriages(S, surface::TileRect { x0: 200, y0: 0, w: 128, h: 128 }, &mut scan, |_| stock += 1);
+    }
+    println!("carriages in 128 x 128 tiles: {} in {:.1} us", stock / 100, t0.elapsed().as_micros() as f64 / 100.0);
+}
+
 fn main() {
+    if std::env::args().nth(1).is_some_and(|a| a == "rail") {
+        return rail(std::env::args().nth(2).and_then(|a| a.parse().ok()).unwrap_or(5000));
+    }
     let protos = Arc::new(protos());
     let start = Instant::now();
     let mut b = WorldBuilder::new(protos.clone(), 1);
