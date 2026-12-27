@@ -35,7 +35,8 @@ impl Builder<'_> {
         let side = |output: bool, n: usize| {
             let of_side = boxes.iter().enumerate().filter(move |(_, b)| if output { b.role != 1 } else { b.role != 2 });
             let of_side: Vec<usize> = of_side.map(|b| b.0).collect();
-            let at = move |k: usize| named.map_or(Some(k), |b| if output { &b.1 } else { &b.0 }.get(k).map(|b| *b as usize));
+            let boxes = named.map(|b| if output { &b.1 } else { &b.0 }).filter(|b| !b.is_empty());
+            let at = move |k: usize| boxes.map_or(Some(k), |b| b.get(k).map(|b| *b as usize));
             (0..n).filter_map(move |k| of_side.get(at(k)?).copied()).collect::<Vec<_>>()
         };
         let mut used = side(false, recipe.fluids_in.len());

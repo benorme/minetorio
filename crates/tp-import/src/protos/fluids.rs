@@ -27,17 +27,18 @@ fn heat(b: &Value) -> Res<HeatProto> {
 }
 
 /// The boxes a recipe's fluids name, counted from zero; those that name none
-/// take what is left, in order.
-fn boxes(rows: &Value) -> Option<Vec<u8>> {
+/// take what is left, in order. Empty if none is named.
+fn boxes(rows: &Value) -> Vec<u8> {
     let named: Vec<Option<u8>> = list(rows)
         .iter()
         .filter(|i| i["type"].as_str() == Some("fluid"))
         .map(|i| i["fluidbox_index"].as_u64().map(|n| n.clamp(1, 255) as u8 - 1))
         .collect();
-    named.iter().any(Option::is_some).then(|| {
-        let mut free = (0u8..).filter(|b| !named.contains(&Some(*b)));
-        named.iter().map(|n| n.unwrap_or_else(|| free.next().unwrap_or(u8::MAX))).collect()
-    })
+    if named.iter().all(Option::is_none) {
+        return vec![];
+    }
+    let mut free = (0u8..).filter(|b| !named.contains(&Some(*b)));
+    named.iter().map(|n| n.unwrap_or_else(|| free.next().unwrap_or(u8::MAX))).collect()
 }
 
 impl Ctx<'_> {
@@ -75,11 +76,8 @@ pub(super) fn fill(p: &mut Prototypes, c: &Ctx<'_>, root: &Value) -> Res<()> {
     }
     for (name, v) in category(root, "recipe") {
         let (ins, outs) = (boxes(&v["ingredients"]), boxes(&v["results"]));
-        if let (Some(r), true) = (p.recipe(name), ins.is_some() || outs.is_some()) {
-            let order = |n: usize| (0..n as u8).collect();
-            let row = &p.recipes[r.idx()];
-            let both = (ins.unwrap_or_else(|| order(row.fluids_in.len())), outs.unwrap_or_else(|| order(row.fluids_out.len())));
-            p.plumbing.recipe_boxes.insert(r, both);
+        if let (Some(r), false) = (p.recipe(name), ins.is_empty() && outs.is_empty()) {
+            p.plumbing.recipe_boxes.insert(r, (ins, outs));
         }
     }
     Ok(())
