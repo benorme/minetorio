@@ -133,6 +133,7 @@ impl Reference {
         }
 
         let jumps: Vec<(MemberId, i64)> = p.drain_rehomed().collect();
+        let moved: Vec<MemberId> = p.drain_moved().collect();
         let mut order: Vec<usize> = (0..self.members.len()).collect();
         order.sort_by_key(|&i| self.members[i].id);
         let mut moves = Vec::new();
@@ -149,6 +150,9 @@ impl Reference {
             }
         }
         let mut expected = Vec::new();
+        let consumer = |i: usize| matches!(self.members[i].kind, K::Consumer(_));
+        let movers = moves.iter().filter(|m| consumer(m.0)).map(|m| self.members[m.0].id);
+        assert_eq!(moved, movers.collect::<Vec<_>>());
         for (i, parts, nets) in moves {
             let m = &mut self.members[i];
             let k = nets.len();
@@ -186,6 +190,17 @@ impl Reference {
             if let K::Acc(_) = m.kind {
                 assert_eq!(p.charge(m.id), self.charge(i));
             }
+        }
+    }
+
+    fn set_charge(&mut self, i: usize, q: u64) {
+        let m = self.members[i].clone();
+        if m.nets.is_empty() {
+            self.members[i].amount = q;
+        }
+        for n in 0..m.nets.len() {
+            let pool = self.pools.get_mut(&m.pool(&m.nets, n)).unwrap();
+            pool.1 = pool.1 - pool.1 / pool.0 + share(q, m.nets.len(), n);
         }
     }
 
@@ -422,9 +437,15 @@ impl Play {
                 let v = self.rng.below(4_000_000) as u64 * 1000 + 7;
                 let m = &mut self.r.members[i];
                 match m.kind {
-                    K::Consumer(_) => p.set_draw(m.id, v as f64 / 1e6),
+                    K::Consumer(_) => p.set_draw_uj(m.id, v),
                     K::Gen(_) => p.set_generator_max(m.id, v as f64 / 1e6),
-                    _ => return None,
+                    K::Acc(s) => {
+                        let q = (v * 13).min(SPECS[s][0] * J);
+                        p.set_charge(m.id, q);
+                        self.r.set_charge(i, q);
+                        return None;
+                    }
+                    K::Solar => return None,
                 }
                 m.amount = v;
             }
@@ -453,6 +474,12 @@ impl Play {
     }
 }
 
+fn tracking() -> Power {
+    let mut p = Power::new();
+    p.set_track_moved(true);
+    p
+}
+
 fn hash(p: &Power) -> u64 {
     let mut h = Hasher64::default();
     p.state_hash(&mut h);
@@ -463,7 +490,7 @@ fn hash(p: &Power) -> u64 {
 fn matches_recomputation_from_scratch() {
     let (mut brownouts, mut shared) = (0, 0);
     for seed in 0..80 {
-        let (mut p, mut play) = (Power::new(), Play::new(seed));
+        let (mut p, mut play) = (tracking(), Play::new(seed));
         for _ in 0..500 {
             for _ in 0..play.rng.below(4) {
                 play.edit(&mut p);
@@ -479,7 +506,7 @@ fn matches_recomputation_from_scratch() {
 #[test]
 fn replay_gives_equal_checksums() {
     let run = || {
-        let (mut p, mut play) = (Power::new(), Play::new(7));
+        let (mut p, mut play) = (tracking(), Play::new(7));
         let mut sums = Vec::new();
         for t in 0..1500 {
             play.edit(&mut p);
@@ -496,7 +523,7 @@ fn replay_gives_equal_checksums() {
 #[test]
 fn snapshot_round_trip_then_continue() {
     for seed in 200..220 {
-        let (mut a, mut play) = (Power::new(), Play::new(seed));
+        let (mut a, mut play) = (tracking(), Play::new(seed));
         for _ in 0..8 {
             for _ in 0..60 {
                 play.edit(&mut a);

@@ -56,7 +56,7 @@ impl Sink for Hasher64 {
 
 const CLASSES: [Class; 3] = [Class::Primary, Class::Secondary, Class::Tertiary];
 
-const VERSION: u8 = 2;
+const VERSION: u8 = 4;
 
 impl Power {
     fn emit<S: Sink>(&self, s: &mut S) {
@@ -133,6 +133,8 @@ impl Power {
             s.n32(m.0);
             s.n64(delta as u64);
         }
+        s.n8(self.track_moved as u8);
+        s.ids(&self.moved);
     }
 }
 
@@ -391,6 +393,13 @@ impl Snapshot for Power {
             check(kind == Some(Kind::Consumer), "re-homed member")?;
             pw.rehomed.push((m, delta));
         }
+        pw.track_moved = r.bool()?;
+        pw.moved = ids(r)?;
+        check(pw.track_moved || pw.moved.is_empty(), "moved while not tracking")?;
+        let consumer = |m: &MemberId| {
+            pw.members.get(m.idx()).is_some_and(|m| m.kind == Kind::Consumer)
+        };
+        check(pw.moved.iter().all(consumer), "moved member")?;
         Ok(pw)
     }
 }
