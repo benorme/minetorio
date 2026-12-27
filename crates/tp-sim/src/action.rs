@@ -20,6 +20,9 @@ pub mod role {
     pub const TRASH: u8 = 60;
     /// Robots docked in a roboport, for `PutStack` and `TakeStack` only.
     pub const ROBOTS: u8 = 61;
+    // --- combat ---
+    /// Magazines in a turret.
+    pub const AMMO: u8 = 90;
     // --- space ---
     /// What a rocket silo is to send up.
     pub const CARGO: u8 = 100;
@@ -112,6 +115,29 @@ state_enum! {
         /// Uncouple behind a carriage, and couple with what touches the ends.
         74 => PartTrain { entity: EntityId },
         75 => JoinTrain { entity: EntityId },
+        // --- combat ---
+        /// Targets a turret shoots at first, best first, by prototype; with
+        /// `only` it spares all others.
+        90 => SetPriority { entity: EntityId, targets: Vec<EntityProtoId>, only: bool },
+        /// Whether what a force loses in a fight is planned anew for robots.
+        91 => SetRebuild { force: ForceId, on: bool },
+        // The rest is for tests and the mod's test world.
+        /// The force's creatures attack every other force from now on. `evolution`
+        /// in 1/65536. Say so before the force has any entities.
+        92 => DebugHive { force: ForceId, evolution: u32 },
+        /// Build anything for anyone, nests included.
+        93 => DebugBuild {
+            surface: SurfaceId, proto: EntityProtoId, pos: Pos, dir: Dir,
+            quality: QualityId, force: ForceId
+        },
+        /// Creatures in a block around `pos`, at rest or (`raid`) on the attack.
+        94 => DebugCreatures {
+            surface: SurfaceId, proto: EntityProtoId, pos: Pos, count: u32, force: ForceId, raid: bool
+        },
+        /// Hurt an entity: whole points of damage of a type.
+        95 => DebugDamage { entity: EntityId, kind: u8, amount: u32 },
+        /// Whole units of pollution into the air of a chunk.
+        96 => DebugPollution { surface: SurfaceId, cx: i32, cy: i32, amount: u32 },
         // --- space --- (platforms are numbered by the space crate)
         /// Plan a platform over a location. It gets its surface at once, and its
         /// hub when a rocket brings a starter pack.
@@ -234,6 +260,18 @@ state_enum! {
         72 => TrainDeparted { train: EntityId, stop: EntityId },
         /// Two trains started to overlap.
         73 => TrainsMet { a: EntityId, b: EntityId },
+        // --- combat ---
+        /// An entity at full health was hit. Not repeated until it is whole
+        /// again. Its health is a view: `World::health`.
+        90 => EntityHurt { entity: EntityId, surface: SurfaceId, pos: Pos },
+        /// It is at full health again.
+        91 => EntityMended { entity: EntityId },
+        /// It was destroyed by a force. Comes after its `EntityRemoved`.
+        92 => EntityDestroyed { entity: EntityId, surface: SurfaceId, proto: EntityProtoId, pos: Pos, by: ForceId },
+        93 => CreatureDied { surface: SurfaceId, proto: EntityProtoId, pos: Pos, by: ForceId },
+        94 => GateMoved { entity: EntityId, open: bool },
+        /// A radar sees the chunks up to `reach` around this one.
+        95 => ChunksSeen { entity: EntityId, surface: SurfaceId, cx: i32, cy: i32, reach: u8 },
         // --- space ---
         100 => PlatformCreated { platform: u32, surface: SurfaceId },
         /// `state` is a `tp_space::State`.

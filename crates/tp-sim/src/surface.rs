@@ -21,6 +21,10 @@ pub struct Chunk {
     /// `(tile, entity)`, sorted: who picks from or drops to a tile and has to
     /// look again when something appears or disappears there.
     pub(crate) watch: Vec<(u16, EntityId)>,
+    // --- combat ---
+    /// How hard it is for creatures to cross, zero if they cannot. Follows from
+    /// the tiles; see `World::survey`.
+    pub(crate) walk: u8,
 }
 
 impl Default for Chunk {
@@ -33,6 +37,7 @@ impl Default for Chunk {
             ore_left: vec![],
             poles: vec![],
             watch: vec![],
+            walk: 1, // combat
         }
     }
 }
@@ -76,7 +81,7 @@ impl Snap for Chunk {
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let (tiles, cover, overlay) = (get_runs(r)?, get_runs(r)?, Snap::get(r)?);
         let (ore, ore_left) = if r.bool()? { (get_runs(r)?, get_runs(r)?) } else { (vec![], vec![]) };
-        Ok(Chunk { tiles, cover, overlay, ore, ore_left, poles: Snap::get(r)?, watch: Snap::get(r)? })
+        Ok(Chunk { tiles, cover, overlay, ore, ore_left, poles: Snap::get(r)?, watch: Snap::get(r)?, walk: 1 })
     }
     fn feed(&self, h: &mut Hasher64) {
         for t in self.tiles.chunks_exact(4) {
@@ -216,6 +221,10 @@ impl Surface {
     }
     pub(crate) fn set_tiles(&mut self, cx: i32, cy: i32, tiles: &[TileId]) {
         self.chunks.entry((cx, cy)).or_default().tiles.copy_from_slice(tiles);
+    }
+    // --- combat ---
+    pub(crate) fn chunk_mut(&mut self, cx: i32, cy: i32) -> Option<&mut Chunk> {
+        self.chunks.get_mut(&(cx, cy))
     }
     pub(crate) fn cover(&mut self, r: TileRect, id: EntityId) {
         for (x, y) in r.tiles() {

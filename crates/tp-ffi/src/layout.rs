@@ -236,6 +236,15 @@ pub const CLASS_TRAIN_STOP: u8 = 19;
 pub const CLASS_STOCK: u8 = 20;
 // --- world-fix ---
 pub const CLASS_BEACON: u8 = 21;
+// --- combat ---
+pub const CLASS_TURRET: u8 = 22;
+pub const CLASS_WALL: u8 = 23;
+pub const CLASS_GATE: u8 = 24;
+pub const CLASS_RADAR: u8 = 25;
+/// What hostile creatures come from.
+pub const CLASS_NEST: u8 = 26;
+/// `shape` is the damage it has taken, in stages.
+pub const CLASS_TREE: u8 = 27;
 // --- space ---
 /// Adds slots to a hub or landing pad.
 pub const CLASS_CARGO_BAY: u8 = 30;
@@ -403,6 +412,19 @@ pub const EV_TRAIN_ARRIVED: u8 = 71;
 pub const EV_TRAIN_DEPARTED: u8 = 72;
 /// a u32, b u32 (first carriages of two trains that overlap)
 pub const EV_TRAINS_MET: u8 = 73;
+// --- combat ---
+/// entity u32, surface u16, x i32, y i32: hit for the first time since it was whole
+pub const EV_ENTITY_HURT: u8 = 90;
+/// entity u32
+pub const EV_ENTITY_MENDED: u8 = 91;
+/// entity u32, surface u16, proto u16, x i32, y i32, by u8 (force); after its EV_REMOVED
+pub const EV_ENTITY_DESTROYED: u8 = 92;
+/// surface u16, proto u16, x i32, y i32, by u8 (force)
+pub const EV_CREATURE_DIED: u8 = 93;
+/// entity u32, open u8 (bool)
+pub const EV_GATE_MOVED: u8 = 94;
+/// entity u32 (the radar), surface u16, cx i32, cy i32, reach u8 (chunks around it)
+pub const EV_CHUNKS_SEEN: u8 = 95;
 // --- space ---
 /// platform u32, surface u16
 pub const EV_PLATFORM_CREATED: u8 = 100;
@@ -528,6 +550,21 @@ pub const AC_SEND_TRAIN: u8 = 73;
 pub const AC_PART_TRAIN: u8 = 74;
 /// entity u32
 pub const AC_JOIN_TRAIN: u8 = 75;
+// --- combat ---
+/// entity u32, n u32, n target protos u16, only u8 (bool)
+pub const AC_SET_PRIORITY: u8 = 90;
+/// force u8, on u8 (bool)
+pub const AC_SET_REBUILD: u8 = 91;
+/// For the test world: force u8, evolution u32 (1/65536)
+pub const AC_DEBUG_HIVE: u8 = 92;
+/// Fields of AC_BUILD; builds anything for anyone
+pub const AC_DEBUG_BUILD: u8 = 93;
+/// surface u16, proto u16, x i32, y i32, count u32, force u8, raid u8 (bool)
+pub const AC_DEBUG_CREATURES: u8 = 94;
+/// entity u32, damage type u8, amount u32
+pub const AC_DEBUG_DAMAGE: u8 = 95;
+/// surface u16, cx i32, cy i32, amount u32
+pub const AC_DEBUG_POLLUTION: u8 = 96;
 // --- space ---
 /// force u8, location u16, name str
 pub const AC_CREATE_PLATFORM: u8 = 100;
@@ -561,6 +598,9 @@ pub const ROLE_BURNT: u8 = 5;
 pub const ROLE_TRASH: u8 = 60;
 /// Robots docked in a roboport; for putting and taking only.
 pub const ROLE_ROBOTS: u8 = 61;
+// --- combat ---
+/// Magazines in a turret.
+pub const ROLE_AMMO: u8 = 90;
 // --- space ---
 /// What a rocket silo is to send up.
 pub const ROLE_CARGO: u8 = 100;
@@ -639,5 +679,5 @@ pub const RF_HIDDEN: u8 = 2;
 // (frame fill part), then totals since the world was opened: ticks u64,
 // timers_fired u64, woken u64, deferred u64, popped u64, n_stages u32, and per
 // stage ns u64 in tick order: actions, power, deadlines, belts, wake, fluids,
-// circuits, trains, robots, space.
+// circuits, trains, robots, combat, space.
 pub const STATS: usize = 92;

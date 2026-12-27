@@ -44,14 +44,22 @@ pub enum Class {
     Stock = 20,
     // --- world-fix ---
     Beacon = 21,
-    // --- space --- (22 to 29 are combat's)
+    // --- combat ---
+    Turret = 22,
+    Wall = 23,
+    Gate = 24,
+    Radar = 25,
+    /// What creatures come from.
+    Nest = 26,
+    Tree = 27,
+    // --- space ---
     CargoBay = 30,
     Thruster = 31,
     Collector = 32,
 }
 
 impl Class {
-    pub const COUNT: usize = 33;
+    pub const COUNT: usize = 31;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -78,20 +86,29 @@ impl Class {
         Class::Stock,
         // --- world-fix ---
         Class::Beacon,
-        // --- combat --- (22 to 29, not in use yet)
-        Class::Inert,
-        Class::Inert,
-        Class::Inert,
-        Class::Inert,
-        Class::Inert,
-        Class::Inert,
-        Class::Inert,
-        Class::Inert,
+        // --- combat ---
+        Class::Turret,
+        Class::Wall,
+        Class::Gate,
+        Class::Radar,
+        Class::Nest,
+        Class::Tree,
         // --- space ---
         Class::CargoBay,
         Class::Thruster,
         Class::Collector,
     ];
+
+    /// By the value of the class field. Ids may leave gaps.
+    const BY_ID: [Class; 1 << (32 - CLASS_SHIFT)] = {
+        let mut t = [Class::Inert; 1 << (32 - CLASS_SHIFT)];
+        let mut i = 0;
+        while i < Class::COUNT {
+            t[Class::ALL[i] as usize] = Class::ALL[i];
+            i += 1;
+        }
+        t
+    };
 
     pub fn of(data: &EntityData) -> Class {
         match data {
@@ -122,6 +139,13 @@ impl Class {
             EntityData::TrainStop {} => Class::TrainStop,
             EntityData::Stock { .. } => Class::Stock,
             EntityData::Beacon { .. } => Class::Beacon,
+            // --- combat ---
+            EntityData::Turret { .. } => Class::Turret,
+            EntityData::Wall {} => Class::Wall,
+            EntityData::Gate {} => Class::Gate,
+            EntityData::Radar { .. } => Class::Radar,
+            EntityData::Nest { .. } => Class::Nest,
+            EntityData::Tree { .. } => Class::Tree,
             // --- space ---
             EntityData::CargoBay { .. } => Class::CargoBay,
             EntityData::Thruster { .. } => Class::Thruster,
@@ -288,7 +312,7 @@ impl Entities {
         if loc == DEAD {
             return None;
         }
-        let class = *Class::ALL.get((loc >> CLASS_SHIFT) as usize)?;
+        let class = Class::BY_ID[(loc >> CLASS_SHIFT) as usize];
         Some((class, (loc & ((1 << CLASS_SHIFT) - 1)) as usize))
     }
 

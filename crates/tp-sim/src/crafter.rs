@@ -401,6 +401,7 @@ impl World {
         hot.quality_chance = chance;
         let draw = self.crafter_draw(i);
         self.grid.set_draw(h.id, draw);
+        self.emission_full(h.id, e.consumption, e.pollution); // combat
 
         if len != h.job.length() {
             let job = &mut self.crafters.hot[i].job;
@@ -551,7 +552,7 @@ impl World {
         if self.crafters.hot[i].flags & AUTO != 0 {
             self.crafter_pick_recipe(i);
         }
-        let World { protos, crafters, inv, ents, stats, fluids, grid, pipes, .. } = self;
+        let World { protos, crafters, inv, ents, stats, fluids, grid, pipes, combat, .. } = self;
         let h = &mut crafters.hot[i];
         let auto = h.flags & AUTO != 0;
         let block = 'check: {
@@ -619,6 +620,7 @@ impl World {
             h.flags ^= WORKING;
             let c = &crafters.cold[i];
             grid.set_draw(h.id, if working { c.draw_working } else { c.draw_idle });
+            combat.emit(ents, h.id, if working { crate::combat::FULL } else { 0 }); // combat
         }
         match block {
             None => {
@@ -762,6 +764,7 @@ impl World {
         let id = h.id;
         let draw = self.crafter_draw(i);
         self.grid.set_draw(id, draw);
+        self.combat.emit(&self.ents, id, crate::combat::FULL); // combat
         self.crafter_restart_timer(i);
     }
     pub(crate) fn crafter_set_fuel(&mut self, i: usize, uj: u64) {

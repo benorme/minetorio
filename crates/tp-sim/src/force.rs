@@ -26,6 +26,10 @@ state_struct! {
         pub robot_cargo: u32,
         /// Sorted by recipe.
         pub recipe_productivity: Vec<(RecipeId, i32)>,
+        // --- combat --- (by ammunition category, and by turret; sorted)
+        pub ammo_damage: Vec<(u8, i32)>,
+        pub shooting_speed: Vec<(u8, i32)>,
+        pub turret_damage: Vec<(EntityProtoId, i32)>,
     }
 }
 
@@ -54,7 +58,20 @@ impl Bonuses {
             TechEffect::RobotCargo { add } => self.robot_cargo += add,
             // Follows from the levels; see `World::recipe_open`.
             TechEffect::UnlockRecipe { .. } => {}
+            // --- combat ---
+            TechEffect::AmmoDamage { category, bp } => add_to(&mut self.ammo_damage, category, bp),
+            TechEffect::ShootingSpeed { category, bp } => add_to(&mut self.shooting_speed, category, bp),
+            TechEffect::TurretDamage { turret, bp } => add_to(&mut self.turret_damage, turret, bp),
         }
+    }
+}
+
+// --- combat ---
+/// Adds to the entry of a sorted list.
+fn add_to<K: Ord>(list: &mut Vec<(K, i32)>, key: K, bp: i32) {
+    match list.binary_search_by(|e| e.0.cmp(&key)) {
+        Ok(i) => list[i].1 += bp,
+        Err(i) => list.insert(i, (key, bp)),
     }
 }
 
@@ -220,6 +237,7 @@ impl World {
     /// Fold changed bonuses into every machine of a force. Rare.
     pub(crate) fn apply_bonuses(&mut self, f: ForceId) {
         self.robot_bonuses(f);
+        self.combat_bonuses(f); // combat
         let of = |w: &World, id: EntityId| w.ents.info(id).is_some_and(|i| i.force == f);
         for i in 0..self.inserters.hot.len() {
             if of(self, self.inserters.hot[i].id) {

@@ -5,8 +5,7 @@
 //! world does the rest by the same code that player actions run: `build` for a
 //! ghost, `mine` for a marked entity.
 //!
-//! SEAMS: repair is a job with a kit for `needs` and some `work`; an upgrade
-//! has both `needs` and `gives`. Neither is posted yet.
+//! SEAM: an upgrade has both `needs` and `gives`. None is posted yet.
 
 use crate::action::*;
 use crate::entity::{Class, EntityInfo};
@@ -22,8 +21,10 @@ const KIND: u32 = 3 << 30;
 const GHOST: u32 = 0;
 const REMOVE: u32 = 1 << 30;
 const LOOSE: u32 = 2 << 30;
+/// Repair of a damaged entity; see `combat.rs`.
+pub(crate) const MEND: u32 = 3 << 30;
 /// Stands in for the player when a robot takes something apart.
-const NOBODY: PlayerId = PlayerId::NONE;
+pub(crate) const NOBODY: PlayerId = PlayerId::NONE;
 
 type Chunk = (u16, (i32, i32));
 
@@ -157,7 +158,7 @@ impl World {
         self.events.push(Event::GhostRemoved { ghost: id, built: EntityId::NONE });
         Ok(())
     }
-    fn withdraw(&mut self, job: JobId) {
+    pub(crate) fn withdraw(&mut self, job: JobId) {
         if job.is_some() {
             self.robots.logi.cancel_job(job);
             self.drain_robots(None);
@@ -235,6 +236,7 @@ impl World {
                 self.events.push(Event::GhostRemoved { ghost: id, built });
             }
             REMOVE => self.take_apart(EntityId(id)),
+            MEND => self.repaired(EntityId(id)), // combat
             _ => {
                 // The robot has it.
                 self.robots.sites.loose.remove(&id);

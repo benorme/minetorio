@@ -16,6 +16,7 @@ impl World {
         let id = h.id;
         let draw = self.crafter_draw(i);
         self.grid.set_draw(id, draw);
+        self.combat.emit(&self.ents, id, if crafting && !stop { crate::combat::FULL } else { 0 }); // combat
         self.freeze(id, stop);
         if !stop && !crafting {
             self.ents.enqueue(id);

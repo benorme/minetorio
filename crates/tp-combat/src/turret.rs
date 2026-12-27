@@ -95,6 +95,20 @@ impl Combat {
         t.asked = false;
         self.look_soon(i);
     }
+    /// It was turned: its arc is around another direction now.
+    pub fn set_facing(&mut self, id: BodyId, facing: u16) {
+        let (i, t) = self.turret_mut(id);
+        t.facing = facing;
+        self.look_soon(i);
+    }
+    /// For imports: where it points.
+    pub fn set_aim(&mut self, id: BodyId, aim: u16) {
+        self.turret_mut(id).1.aim = aim;
+    }
+    /// The chunks a target of a turret can be in: from and to, inclusive.
+    pub fn turret_reach(&self, id: BodyId) -> (Pos, Pos) {
+        self.covered(self.bodies[id.0].part)
+    }
     /// Allowed to shoot, for circuit conditions.
     pub fn set_enabled(&mut self, id: BodyId, on: bool) {
         let (i, t) = self.turret_mut(id);
