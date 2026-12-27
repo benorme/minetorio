@@ -361,6 +361,25 @@ public final class SimHost implements AutoCloseable {
 		}
 		case SimEvent.ResearchFinished r -> {
 		}
+		// For listeners only, so far.
+		case SimEvent.Speaker e -> {
+		}
+		case SimEvent.GhostPlaced g -> {
+		}
+		case SimEvent.GhostRemoved g -> {
+		}
+		case SimEvent.DeconstructMarked d -> {
+		}
+		case SimEvent.RobotLost r -> {
+		}
+		case SimEvent.SignalChanged c -> {
+		}
+		case SimEvent.TrainArrived t -> {
+		}
+		case SimEvent.TrainDeparted t -> {
+		}
+		case SimEvent.TrainsMet t -> {
+		}
 		case SimEvent.OreGone o -> {
 			if (o.surface() < Surfaces.POOL) {
 				this.sync.markLoaded(o.surface(), new ChunkPos(o.x() >> 4, o.z() >> 4));

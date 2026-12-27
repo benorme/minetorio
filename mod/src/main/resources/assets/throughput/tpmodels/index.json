@@ -18,11 +18,15 @@
   "behemoth-spitter",
   "behemoth-worm-turret",
   "big-biter",
+  "big-carbonic-asteroid",
   "big-demolisher",
   "big-demolisher-segment-x1_27",
   "big-electric-pole",
   "big-fulgora-rock",
+  "big-metallic-asteroid",
   "big-mining-drill",
+  "big-oxide-asteroid",
+  "big-promethium-asteroid",
   "big-rock",
   "big-sand-rock",
   "big-spitter",
@@ -112,6 +116,10 @@
   "iron-ore",
   "jellystem",
   "kit-carcass",
+  "kit-chunk-carbonic",
+  "kit-chunk-metallic",
+  "kit-chunk-oxide",
+  "kit-chunk-promethium",
   "kit-debris-1",
   "kit-debris-2",
   "kit-debris-3",
@@ -141,6 +149,7 @@
   "medium-electric-pole",
   "medium-metallic-asteroid",
   "medium-oxide-asteroid",
+  "medium-promethium-asteroid",
   "medium-spitter",
   "medium-worm-turret",
   "nuclear-reactor",
@@ -169,6 +178,7 @@
   "scrap",
   "selector-combinator",
   "small-biter",
+  "small-carbonic-asteroid",
   "small-demolisher",
   "small-demolisher-corpse",
   "small-demolisher-segment-x0_435",
@@ -177,6 +187,8 @@
   "small-electric-pole",
   "small-lamp",
   "small-metallic-asteroid",
+  "small-oxide-asteroid",
+  "small-promethium-asteroid",
   "small-spitter",
   "small-worm-turret",
   "solar-panel",
@@ -551,6 +563,34 @@
   "big-demolisher-segment-x1_36": {
    "model": "big-demolisher-segment-x1_27",
    "scale": 1.071
+  },
+  "metallic-asteroid-chunk": {
+   "model": "kit-chunk-metallic"
+  },
+  "huge-metallic-asteroid": {
+   "model": "big-metallic-asteroid",
+   "scale": 2.25
+  },
+  "carbonic-asteroid-chunk": {
+   "model": "kit-chunk-carbonic"
+  },
+  "huge-carbonic-asteroid": {
+   "model": "big-carbonic-asteroid",
+   "scale": 2.25
+  },
+  "oxide-asteroid-chunk": {
+   "model": "kit-chunk-oxide"
+  },
+  "huge-oxide-asteroid": {
+   "model": "big-oxide-asteroid",
+   "scale": 2.25
+  },
+  "promethium-asteroid-chunk": {
+   "model": "kit-chunk-promethium"
+  },
+  "huge-promethium-asteroid": {
+   "model": "big-promethium-asteroid",
+   "scale": 2.25
   }
  },
  "skipped": {
@@ -579,6 +619,173 @@
   "tile-ghost": "draw the target's own tile, translucent",
   "item-on-ground": "draw the item's icon",
   "character": "the Minecraft player stands here"
+ },
+ "effects": {
+  "slug": {
+   "texture": "throughput:effect/slug",
+   "frame": [
+    8,
+    8
+   ],
+   "frames": 1,
+   "ticks": 0
+  },
+  "shell": {
+   "texture": "throughput:effect/shell",
+   "frame": [
+    8,
+    8
+   ],
+   "frames": 1,
+   "ticks": 0
+  },
+  "rocket": {
+   "texture": "throughput:effect/rocket",
+   "frame": [
+    16,
+    8
+   ],
+   "frames": 2,
+   "ticks": 2
+  },
+  "acid": {
+   "texture": "throughput:effect/acid",
+   "frame": [
+    8,
+    8
+   ],
+   "frames": 2,
+   "ticks": 3
+  },
+  "tracer": {
+   "texture": "throughput:effect/tracer",
+   "frame": [
+    16,
+    3
+   ],
+   "frames": 1,
+   "ticks": 0
+  },
+  "beam_laser": {
+   "texture": "throughput:effect/beam_laser",
+   "frame": [
+    16,
+    5
+   ],
+   "frames": 2,
+   "ticks": 2
+  },
+  "beam_arc": {
+   "texture": "throughput:effect/beam_arc",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 4,
+   "ticks": 1
+  },
+  "flame": {
+   "texture": "throughput:effect/flame",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 4,
+   "ticks": 2
+  },
+  "muzzle": {
+   "texture": "throughput:effect/muzzle",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 2,
+   "ticks": 1
+  },
+  "impact_flash": {
+   "texture": "throughput:effect/impact_flash",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 4,
+   "ticks": 1
+  },
+  "impact_dust": {
+   "texture": "throughput:effect/impact_dust",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 4,
+   "ticks": 2
+  },
+  "impact_acid": {
+   "texture": "throughput:effect/impact_acid",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 4,
+   "ticks": 2
+  },
+  "blast": {
+   "texture": "throughput:effect/blast",
+   "frame": [
+    32,
+    32
+   ],
+   "frames": 5,
+   "ticks": 2
+  },
+  "smoke": {
+   "texture": "throughput:effect/smoke",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 4,
+   "ticks": 3
+  },
+  "health_bar": {
+   "texture": "throughput:effect/health_bar",
+   "frame": [
+    32,
+    4
+   ],
+   "frames": 4,
+   "ticks": 0
+  },
+  "haze_1": {
+   "texture": "throughput:effect/haze_1",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 1,
+   "ticks": 0,
+   "blend": true
+  },
+  "haze_2": {
+   "texture": "throughput:effect/haze_2",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 1,
+   "ticks": 0,
+   "blend": true
+  },
+  "haze_3": {
+   "texture": "throughput:effect/haze_3",
+   "frame": [
+    16,
+    16
+   ],
+   "frames": 1,
+   "ticks": 0,
+   "blend": true
+  }
  },
  "families": {
   "assemblers": [
@@ -746,10 +953,22 @@
    "fulgurite",
    "fulgurite-small",
    "fish",
-   "medium-metallic-asteroid",
+   "kit-chunk-metallic",
    "small-metallic-asteroid",
+   "medium-metallic-asteroid",
+   "big-metallic-asteroid",
+   "kit-chunk-carbonic",
+   "small-carbonic-asteroid",
    "medium-carbonic-asteroid",
-   "medium-oxide-asteroid"
+   "big-carbonic-asteroid",
+   "kit-chunk-oxide",
+   "small-oxide-asteroid",
+   "medium-oxide-asteroid",
+   "big-oxide-asteroid",
+   "kit-chunk-promethium",
+   "small-promethium-asteroid",
+   "medium-promethium-asteroid",
+   "big-promethium-asteroid"
   ],
   "power": [
    "small-electric-pole",

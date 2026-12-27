@@ -108,9 +108,54 @@ def shallows(v):
     return f
 
 
+def _crust(v):
+    """Distance to the nearest join between plates of cooled crust. Seeds near
+    the edge are shared, so cracks carry on from any variant to any other."""
+    seeds = [(0, 4), (15, 12), (8, 0)] + [[(7, 9)], [(9, 8)], []][v]
+    out = []
+    for y in range(16):
+        row = []
+        for x in range(16):
+            d = sorted((min(abs(x - a), 16 - abs(x - a)) ** 2 + min(abs(y - b), 16 - abs(y - b)) ** 2) ** .5 for a, b in seeds)
+            row.append(d[1] - d[0])
+        out.append(row)
+    return out
+
+
+def lava(v):
+    """Black crust over melt: only the joins are alight, and dully."""
+    f, c = Face(16, 16, ("basalt", 1)), _crust(v)
+    _blobs(f, "basalt", 2, 7, 150 + v, CLOD)
+    _blobs(f, "basalt", 0, 5, 155 + v, CLOD)
+    for y in range(16):
+        for x in range(16):
+            if c[y][x] < 1.1:                       # most joins have skinned over
+                live = _hash(x // 5, y // 5, v, 161) % 5 < 2
+                f.set(x, y, ("glow", 1 if live and c[y][x] < .5 else 0) if live else ("scale", 0))
+    return f
+
+
+def lava_glow(v):
+    """The emissive layer: the alight texels of `lava` and nothing else."""
+    f = lava(v)
+    f.px = [[t if t[0] == "glow" else None for t in row] for row in f.px]
+    return f
+
+
+def space(v):
+    """The void round a platform: black, a dim star or two, often none."""
+    f = Face(16, 16, ("coal", 0))
+    for x, y, t in (((3, 12, ("gun", 3)),), ((11, 4, ("gun", 2)), (6, 9, ("frost", 1))), ())[v]:
+        f.set(x, y, t)
+    return f
+
+
 GROUND = {"bare_earth": earth, "turf": turf, "sand": sand, "stone_path": path, "concrete": concrete,
-          "rock": rock, "shallows": shallows}
+          "rock": rock, "shallows": shallows,
+          "lava": lava, "open-space": space}
 
 
 def textures():
-    return {"%s_%d" % (n, v): fn(v) for n, fn in GROUND.items() for v in range(3)}
+    out = {"%s_%d" % (n, v): fn(v) for n, fn in GROUND.items() for v in range(3)}
+    out.update({"lava_%d_glow" % v: lava_glow(v) for v in range(3)})
+    return out

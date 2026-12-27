@@ -13,7 +13,12 @@
   "lab_input": 2,
   "turret_ammo": 1,
   "cargo_wagon": 1,
-  "hub_main": 1
+  "hub_main": 1,
+  "logistic_container_trash": 2,
+  "roboport_robot": 1,
+  "roboport_material": 2,
+  "robot_cargo": 1,
+  "robot_repair": 2
  },
  "robot_order_type": {
   "pickup": 0,

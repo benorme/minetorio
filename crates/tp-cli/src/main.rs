@@ -1,6 +1,8 @@
 //! Command-line tools around a bundle.
 #![forbid(unsafe_code)]
 
+mod rail;
+mod robots;
 mod world;
 
 use std::process::ExitCode;

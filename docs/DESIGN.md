@@ -40,389 +40,541 @@ the same change.
 7. **Small.** Sim crates depend on `std` and `tp-base` only. `serde` is allowed
    in `tp-import` and `tp-cli` only.
 
+**Open differences**
+
+- Rule 3, one RNG. The world keeps a seed and a count of draws and makes a fresh `Rng` per draw
+  (`tp-sim/src/world.rs`, `next_rng`; its comment that `Rng` cannot be saved is out of date).
+  `tp-circuit` keeps an `Rng` of its own, made from the same seed. `tp-combat` and `tp-space`
+  expect a `&mut Rng` from their caller, which the world does not have yet.
+- Rule 6, nothing polls. An arm in front of a standing lane that holds only things it does not
+  want may look again every `ARRIVAL_TIMER` (16) ticks (`tp-sim/src/inserter.rs`, `watch`).
+  `tp_belt::WaitKind::Moved` was made for this and is not used there.
+- Rule 7. `tp-belt` has `serde_json` as a dev-dependency, for the tests that read an export
+  (`tp-belt/Cargo.toml`).
+
 ## 1. Repository
 
 ```
 crates/tp-base     shared primitives (ids, fixed point, RNG, snapshot, hash)
-crates/tp-belt     transport lanes
-crates/tp-power    electric networks
-crates/tp-fluid    pipe segments, pumps, heat
-crates/tp-circuit  signal networks and combinators
-crates/tp-rail     track graph, signals, routing, train motion
-crates/tp-logi     logistic networks and robots
-crates/tp-combat   pollution, enemies, turrets, damage
-crates/tp-space    platforms, routes, rockets and cargo pods
+crates/tp-belt     transport lanes (§7)
+crates/tp-power    electric networks (§10)
+crates/tp-fluid    pipe segments, pumps, heat (§16)
+crates/tp-circuit  signal networks and combinators (§17)
+crates/tp-rail     track graph, signals, routing, train motion (§18)
+crates/tp-logi     logistic networks and robots (§19)
+crates/tp-combat   pollution, enemies, turrets, damage (§20; not in the world yet)
+crates/tp-space    platforms, routes, rockets and cargo pods (§21; not in the world yet)
 crates/tp-sim      world, entities, inventories, machines, inserters, actions
 crates/tp-import   export bundle -> World (serde lives here)
 crates/tp-ffi      C ABI cdylib used by the mod (§12)
-crates/tp-cli      headless: import, run, bench, checksum, compare
+crates/tp-cli      headless: census, check, protos, import, check-world, run, checksum, bench
 exporter/          runs inside the player's Factorio, writes the bundle (§13)
 mod/               Fabric mod (Java 25)
 art/               model + texture generator (original art, §14)
-local/             git-ignored: save copy, exports, dumps
+local/             git-ignored: save copy, exports, worlds, dumps
 ```
+
+The subsystem crates know nothing of each other or of the world. Each is checked against a naive
+reference model by random play. `tp-sim` owns the glue, in files named after the subsystem. How
+to add an entity class is written at the top of `tp-sim/src/lib.rs`.
+
+Build profiles: `release` (thin LTO, no debug info) for daily work, `dist` (fat LTO) for the
+library shipped in the jar. Both unwind, so that `tp-ffi` can contain a panic.
 
 ## 2. Units
 
 | Thing | Representation |
 |---|---|
-| Time | `Tick = u64`, 60 per second |
+| Time | `Tick = u64`, 60 per second. `World::now()` is the next tick to run |
+| Clock | `u64` in Q20: `CLOCK_ONE = 1 << 20` per tick at full speed (§6) |
 | Position | `i32` fixed point, 256 units per tile (`Pos {x, y}`) |
 | Tile / chunk | `i32` tile coords, chunk = 32 x 32 tiles |
 | Direction | `Dir(u8)` 0..15, N=0, E=4, S=8, W=12 |
-| Orientation | `u16`, 65536 per full turn |
-| Energy / power | integer micro-joules: `u64` per-tick amounts, `u128` pooled stores. Floats only when parsing prototypes |
+| Orientation | `u16`, 65536 per full turn, north 0, clockwise |
+| Energy / power | integer micro-joules: `u64` per tick, `u128` pooled stores |
+| Fluid amount | `u64` in 1/65536 of a unit |
+| Temperature | `i32` in 1/100 degree |
+| Effects, bonuses | `i32` basis points (10 000 = 100 %) |
+| Probability | 1/2^32 |
+| Train speed | 1/2^24 tile per tick |
 | Items | `ItemStack {item: ItemId(u16), quality: QualityId(u8), count: u32}` |
 
-Sim (x, y) maps to Minecraft (x, z). One tile is one block. Ground is MC y=64.
+Floats appear only in prototype tables (speeds, durations, temperatures) and in the arithmetic
+that folds them into a cached integer. Angles and curves use short series in `+ - * /` and
+`sqrt`, so every platform agrees.
+
+Sim (x, y) maps to Minecraft (x, z). One tile is one block. Ground is MC y=64, machines stand at
+y=65.
 
 ## 3. Prototypes
 
-`tp-import` parses the bundle's `prototypes.json` (the game's own data dump)
-into `tp_sim::Prototypes`: plain structs in dense tables. Ids are assigned by
-sorted name inside each category, so every peer derives the same ids. The sim
-only reads the numeric fields it needs. Tests use small synthetic prototype sets
-with invented names; a test that needs the real dump reads it from `local/` and
-is skipped when absent.
+`tp-import` parses the bundle's `prototypes.json` (the game's own data dump) into
+`tp_sim::Prototypes`: plain structs in dense tables. Ids are assigned by sorted name inside each
+category, so every peer derives the same ids. Forces are the exception: they keep the order of
+`forces.jsonl`. The sim only reads the numeric fields it needs. Tests use small synthetic
+prototype sets with invented names; a test that needs a real export finds it through `TP_BUNDLE`
+or `local/export/` and is skipped when absent.
+
+Facts that only some prototypes have sit beside the tables: `signals` (display order, virtual
+signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path penalties), and
+`extra` (consumer priority, roboport stores, beacon counting, what joins walls and gates).
+
+**Open differences**
+
+- The importer fills neither `extra`, `plumbing` nor `signals.virtuals`
+  (`tp-import/src/protos.rs`). In an imported world every consumer therefore has the default
+  priority, roboports have no energy store and walls do not join.
 
 ## 4. World storage
 
-- `EntityId(u32)`: stable, monotonic, never reused. An indirection table maps it
-  to `(class, dense index)`. Each class (belt piece, inserter, crafter, drill,
-  chest, pole, ...) is its own SoA with swap-remove and back-pointer fix-up.
-- Per surface: chunk map (`BTreeMap<(i32, i32), Chunk>`), each chunk holding a
-  32x32 occupancy grid of `EntityId` and the tile ids. This serves build
-  collision, inserter target resolution, and the mod's chunk queries.
-- Each class keeps a 64-byte hot row (what a wake or timer touches) and a cold
-  row. Cold per-entity fields shared by all classes are indexed by entity id.
-- Robots are not entities (§19); they have their own id space.
-- Fluid amounts are integers in 1/65536 of a unit.
-- Saves embed the prototype tables. Pending actions and undrained events are
-  saved but not part of the checksum.
-- Inventories live in one arena per world: `InvId(u32)` -> slot range. Each
-  inventory has two waiter list heads: `on_add` and `on_remove` (§6).
+- `EntityId(u32)`: stable, monotonic, never reused, below 2^30 because lane tokens use the top
+  two bits. A 16-byte `EntitySlot` per id holds the class and dense row index in one word (class
+  in the top 5 bits, row in the low 27), the timer token, and the first waiter link. A second
+  waiter link and the cold fields every entity has (`EntityInfo`: position, prototype, surface,
+  direction, quality, force) are kept apart, by entity id.
+- Each class has its own dense rows with swap-remove and back-pointer fix-up. Crafters,
+  inserters, drills and labs split them into a 64-byte hot row (what a wake or timer touches)
+  and a cold row.
+
+| Id | Class | Id | Class | Id | Class |
+|---|---|---|---|---|---|
+| 0 | Inert | 8 | Pole | 16 | Roboport |
+| 1 | Chest | 9 | Source (solar, accumulator, plain generator) | 17 | Track |
+| 2 | Crafter | 10 | Device (combinator, lamp, switch, speaker, panel) | 18 | RailSignal |
+| 3 | Belt (also underground, splitter) | 11 | Pipe (also tank, heat pipe) | 19 | TrainStop |
+| 4 | Loader | 12 | Pump (also offshore) | 20 | Stock (rolling stock) |
+| 5 | Inserter | 13 | Boiler (also heat exchanger) | 21 | Beacon |
+| 6 | Drill | 14 | Generator (uses fluid or fuel) | 22.. | free; keep them contiguous |
+| 7 | Lab | 15 | Reactor | | |
+
+- Per surface: chunk map (`BTreeMap<(i32, i32), Chunk>`). A chunk holds the tile ids, the solid
+  entity covering each tile, an overlay list of entities that overlap without claiming tiles
+  (track), ore kind and amount, the poles centred in it, and the *watches*: who picks from or
+  drops to a tile and has to look again when something appears or disappears there.
+- Robots, ghosts and loose items at building sites are not entities; they have their own id
+  spaces (§19). A train is a list of `Stock` entities, but only the rail crate knows where it is
+  (§18).
+- Inventories live in one arena per world: `InvId(u32)` -> slot range, a bar, an optional filter
+  run, and two waiter list heads, `on_add` and `on_remove` (§6). A *pinned* inventory (input and
+  output of a crafter whose recipe is chosen or fixed) keeps an emptied slot reserved for its
+  item.
+- Automation reaches an entity only through `port.rs` (wants, put, take, what to sleep on), so
+  arms, drills and loaders do not know classes.
+- `WorldBuilder` builds a world in a given state, for importing and tests. It runs the code that
+  player actions run and then puts saved state on top. Order: surfaces with tiles and ore,
+  forces, entities, their state, `finish`. Railways want all track first, then crossings,
+  signals and stops, then trains. A reference it cannot use is counted, not fatal.
 
 ## 5. Tick order
 
-```
-1  apply actions stamped for this tick, ordered by (player, sequence);
-   after each action that changes power topology, shift the jobs of every
-   member the power crate reports as moved to another clock, before anything
-   else reads a clock
-2  power: per network, satisfaction and clock advance (§10)
-3  deadlines: fire the timing wheel slot (insertion order), then pop each
-   clock's brownout queue while its head is due (§6)
-4  (reserved)
-5  belts: advance awake lanes downstream-first, hand items over (§7)
-6  drain the wake queue (FIFO): woken entities run one state-machine step
-7  later phases: fluids, circuits, trains, robots (each its own stage)
-8  flush events, publish render frames, tick += 1
-```
+`World::tick` runs nine stages (`timing::Stage`, also the order in `tp_stats`):
 
-The order is fixed and part of the snapshot format version. Where the real
-game's observable timing differs by a tick, we change the order here, in one
-place, guided by the comparison harness.
+| # | Stage | What happens |
+|---|---|---|
+| 1 | Actions | Actions stamped for this tick, by `(player, sequence)`. Then power switches told to change, then one commit of all belt edits, after which every machine near an edit finds its targets again |
+| 2 | Power | Each network's satisfaction, then every clock advances (§10). Then whoever cares that a clock started, stopped or slowed: beacons, roboport stores |
+| 3 | Deadlines | The timing wheel slot in insertion order, then each clock's brownout queue while its head is due (§6) |
+| 4 | Belts | Awake lanes, downstream first (§7). Lane waiters whose condition came true join the wake queue |
+| 5 | Wake | The wake queue, first in first out: each entity runs one step of its state machine. Entities woken meanwhile are appended and run in the same stage |
+| 6 | Fluids | Heat, boilers, then sources, pumps and sinks, then generators, which pay for this tick and offer for the next (§16) |
+| 7 | Circuits | Emitters that were touched are sampled, networks settle, conditions that flipped are applied (§17) |
+| 8 | Trains | Per surface: timers, claims, schedules, motion, signals (§18) |
+| 9 | Robots | Robots that finish something, then new assignments; their effects on inventories, then on entities (§19) |
+
+Then `now += 1`. Whatever stages 6 to 9 wake runs in the next tick. The order is fixed and part
+of the snapshot version. Where the real game's observable timing differs by a tick, we change
+the order here, in one place, guided by recorded traces.
+
+A change of power topology may move a machine to another clock; its jobs are shifted at once
+(§10).
+
+**Open differences**
+
+- `circuits.rs` says a power switch flipped by a signal changes at the end of stage 1 of the
+  next tick, topology being off limits elsewhere. Stage 9 also applies pending switches
+  (`robots.rs`, `stage_robots`), so it changes in the tick of the flip, and robots build and
+  remove poles there too. Power runs next either way; only the event is a tick earlier.
 
 ## 6. Sleep and wake
 
-An entity that cannot progress registers exactly one waiter on the thing it is
-waiting for, then does nothing until woken:
+An entity that cannot progress registers a waiter on what it is waiting for, then does nothing
+until woken:
 
 - inventory `on_add` (something to take) or `on_remove` (room to put)
-- a belt lane window (item arrives / space appears)
-- a timer on the timing wheel
+- a belt lane condition, kept by the belt crate under a token (§7)
+- a fluid tap or heat node, kept by the fluid crate (§16)
+- a timer
 
-Waiter lists are intrusive singly linked lists through a `next_waiter: u32`
-column, so registering never allocates. A source that changes moves its whole
-list onto the world wake queue. Each entity has a `queued` bit so it is queued
-once. A woken entity re-checks its condition and may sleep again.
+Inventory waiter lists are circular singly linked lists held by their tail, so registering is
+O(1), order is first in first out, and nothing allocates. An entity has two links; nearly all
+use one, while an arm can wait on source and target at once. A source that changes moves its
+whole list onto the world wake queue; a bit per entity keeps it from being queued twice. A wake
+is a hint: the entity checks its condition again and may go back to sleep. Waits may be left in
+place when an entity moves on for another reason.
 
-**Timing wheel.** Anything whose finish time is computable schedules one event
-instead of being visited every tick: a crafting cycle, an inserter swing, an
-item reaching a watched belt window (see Jobs below). Wheel: 4096 one-tick slots plus a
-`BTreeMap` overflow. Events carry `(EntityId, token: u32)`; the entity keeps its
-current token, so cancelling is just bumping the token.
+**Timing wheel.** Anything whose finish time is computable schedules one event: 4096 one-tick
+slots, each a chain of 15-event blocks from one pool, plus an ordered map for later ticks.
+Events carry `(EntityId, token)`; the entity keeps its current token, so cancelling is bumping
+the token. Robots share the wheel under a reserved entity id with the robot crate's own tokens.
 
-**Clocks.** A clock is a `u64` in Q20: `CLOCK_ONE = 1 << 20` per tick at full
-speed. The world clock advances `CLOCK_ONE` every tick. Every power network has
-one clock per consumer class, which advances by that class's satisfaction each
-tick (§10). A brownout slows the clock, so every machine on it slows by the
-same factor without any machine being visited.
+**Clocks.** The world clock (id 0) advances `CLOCK_ONE` every tick. Clock 1 is frozen:
+everything electric without a network, and every machine stopped by a circuit condition, is on
+it. The other clocks belong to power networks, one per consumer class, and advance by that
+class's satisfaction (§10). A brownout slows the clock, so every machine on it slows without
+being visited.
 
-**Jobs are deadlines on a clock.** Anything that takes time (a crafting cycle,
-an inserter swing, a fuel burn) is `Job { clock, start, end }` with
-`end = start + round(work_ticks * CLOCK_ONE)`. It is finished when
-`clock >= end`. Progress for the GUI and renderer is
-`(clock - start) / (end - start)`. The next job starts at the previous `end`,
-not at the current clock value, so overshoot carries and a machine faster than
-one cycle per tick simply completes several jobs in a loop. No float is stored.
+**Jobs are deadlines on a clock.** Anything that takes time is `Job { clock, start, end }`,
+`end - start` being the work in clock units. It is finished when `clock >= end`; progress is
+`(clock - start) / (end - start)`. The next job starts at the previous `end`, so overshoot
+carries and a machine faster than one cycle per tick completes several in a loop.
 
-**Where a deadline waits.** A deadline is a clock value, not a known tick.
+**Where a deadline waits.** A job on a clock at full speed goes on the wheel at the tick it will
+finish if nothing changes: with steady power, exactly one event per job. If the clock is short
+of `end` when that fires, or was already slow at the start, the job goes to that clock's
+*brownout queue*, a heap ordered by `(end, entity)`. After clocks advance, every non-empty queue
+pops while `head.end <= clock`. A blackout costs nothing and completion ticks are exact whatever
+the satisfaction does. A job on the frozen clock waits nowhere.
 
-- A job on a clock that is running at full speed goes on the timing wheel at
-  the tick it will finish if nothing changes: `now + ceil((end - clock) /
-  CLOCK_ONE)`. With steady power that is exactly one event per job.
-- If that event fires and the clock is short of `end`, the network browned out
-  in the meantime. The job moves to that clock's **brownout queue**, a binary
-  heap ordered by `(end, entity)`. A job started while its clock is already
-  slow goes straight there.
-- Each tick, after clocks advance, every clock with a non-empty queue pops
-  entries while `head.end <= clock`. Nothing is re-checked, a blackout costs
-  nothing (the heap just waits), and completion ticks are exact whatever the
-  satisfaction does.
-
-Heap entries carry the entity's token like wheel events, so cancelling or
-moving a job is a token bump and a fresh insert. The heap only allocates when a
-network first browns out.
-
-Only two things touch a running job: a change to that machine's own speed
-(modules, beacons: rescale the remaining `end - clock`), and being moved to a
-different clock when networks merge or split (shift `start` and `end` by the
-clock difference reported by the power crate).
+Only two things touch a running job: a change to that machine's own speed (rescale what is left,
+keeping the fraction), and a move to another clock (shift `start` and `end` by the difference
+between the clocks).
 
 ## 7. Belts (`tp-belt`)
 
-A belt path is two lanes. A lane is cut into **segments**: runs with one speed,
-one downstream target, and a length cap (`SEG_CAP = 8192` units, 32 tiles). The
-cap bounds positional lookups; segment updates are O(1) so the extra segment
-count is cheap.
+There is one `BeltNet` per surface. Three layers:
 
-Constants: straight lane length 256 per tile, `SPACING = 64` between items,
-speed in units per tick. Exact line lengths per piece (curves, undergrounds,
-splitter halves) come from the export, never from guesses.
+- **Lines.** A line is one lane of one piece, with a length, a speed and a link: to the start of
+  another line, into the side of one, or into a splitter.
+- **Segments.** Runs of lines with one speed and one exit, cut at `SEG_CAP = 8192` units (32
+  tiles). They are rebuilt from lines and invisible to results: behaviour does not depend on
+  where a cut falls.
+- **`TileBuilder`** derives lines and links from pieces on a tile grid.
 
-**Storage.** Per segment a ring of items, front first:
-`gap[i]: u16` = distance from item `i` to the item ahead of it, or to the
-segment end for `i = 0`; `payload[i]: u32` = item id, quality, stack count.
-Plus `len`, `speed`, `n`, `back_dist` (segment start to last item, `len` if
-empty), `first_slack` (lowest `i >= 1` with `gap[i] > SPACING`, else `n`),
-`next` (downstream segment and entry position), flags.
+A position is the distance from the **start** of a line or segment. (The export counts from the
+exit end; `WorldBuilder::line_item` converts.) Items keep `SPACING = 64` units; speeds are at
+most 63 units per tick, so at most one item leaves a lane per tick.
 
-**Advance one awake segment by `s = speed`.**
-1. Front limit: with downstream `T` entered at its start,
-   `g_min = SPACING - T.back_dist` (may be negative); with no downstream,
-   `g_min = 0`. New `gap[0] = max(gap[0] - s, g_min)`.
-2. If the new `gap[0] < 0` the front item moves into `T` at position
-   `-gap[0]`; pop it here, push it at `T`'s back, wake `T`.
-3. If the front moved the full `s`, every gap behind is unchanged: done, O(1).
-   Otherwise the remainder is absorbed by `gap[first_slack]` down to `SPACING`,
-   moving `first_slack` back while remainder is left. Amortised O(1).
-4. `back_dist += ` what the last item moved.
-5. Nothing moved: clear the awake bit. An empty segment also sleeps.
+**Storage.** A 32-byte segment struct holds the front gap, the start-to-last-item distance, a
+hint to the first gap with slack, and the exit. A ring holds 6 bytes per item: the gap to the
+item ahead and the payload (item, quality, stack count).
 
-A segment is woken when its downstream's `back_dist` grows, or an item is
-inserted or removed. Awake segments are iterated from a bitset laid out in
-reverse topological order (rebuilt only when topology changes), so each segment
-sees its downstream already advanced and no gaps open at boundaries. A cycle is
-cut at its lowest segment id; a pure cycle that is completely full must still
-rotate, handled as a special case.
+**A tick** advances each awake segment, downstream first. The front item moves by the speed, or
+as far as what is ahead allows; past the end it is handed over. If it moved its whole step,
+nothing behind changes: O(1). Otherwise the shortfall is absorbed by the first gaps with slack,
+amortised O(1). A segment in which nothing moved sleeps until whatever blocks it moves. Exported
+items are sometimes closer than `SPACING` (0.24 % of pairs in the first save); such a pair is
+accepted, never closes further, and opens normally.
 
-**Side entry** (a lane feeding the middle of another): the source's front item
-enters at position `e` only if no item of the target is within `SPACING` of
-`e`. The target has priority. The source stays awake while the target is awake.
+**Order.** Depth-first upstream from lanes that end nowhere: a lane, its straight feeder with
+everything behind it, then its side feeders by `(entry, line)`. A cycle is cut at its lowest
+line that leaves by side entry or splitter, else at its lowest line. The cut holds a one-item
+*hand* that is put down after its target has moved, so a full loop rotates.
 
-**Splitters** are nodes between input and output segments, mirroring the eight
-lines the game reports per splitter: per lane a toggle alternates outputs;
-input/output priority and filter are honoured; a blocked output sends
-everything to the other.
+**Side entry.** The item lands as far past the entry as its step has left, or right behind the
+item ahead if that is nearer. Only an item standing there or further on, or one closer behind
+than `SPACING`, keeps it out.
 
-**Refinements from the implementation and the first export.**
-- Positions are distances from the exit end of a line, the same convention the
-  export uses.
-- The front gap lives in the 32-byte segment struct; ring slots are 6 bytes.
-- Exported items are sometimes closer than `SPACING` (0.24% of pairs in the
-  first save). They are accepted as they are: a pair never closes below the
-  gap it has, and opens normally.
-- A cycle is cut at its lowest line that leaves by side entry or splitter,
-  else its lowest line. The cut holds a one-item hand that is flushed after
-  its target moves, so a full loop rotates without a special case.
-- Order is depth-first upstream: straight feeder first, then side feeders by
-  `(entry, line)`.
-- A side entry lands in `[e, e + leftover]`, clamped behind the item ahead.
-- Edits are staged and applied by one `commit()` per tick.
-- Measured line lengths: straight 256; curve 295 outer and 106 inner;
-  splitter 179 in and 128 out; underground half 128 plus the buried run on
-  the input end.
+**Splitters** have eight lines: inputs 0..4, outputs 4..8, each left half then right half, left
+lane then right lane. The two lanes are independent. Per lane a turn alternates outputs and
+another alternates inputs; priorities replace the turns; a filter sends matching items to one
+side and all others to the other. An item lands `SPLITTER_ENTRY` (51 units) plus the rest of its
+step into the output. With an input priority set, an item is squeezed in at the very start of
+the output if only that spot is free.
 
-**External access** (inserters, drills, loaders): `peek(seg, lo, hi)`,
-`take(seg, index)`, `try_insert(seg, pos, payload)`, each a bounded scan of one
-segment. `next_arrival(seg, pos) -> Option<ticks>` lets a waiting inserter
-schedule a wheel event instead of polling. Each belt piece stores its
-`(segment, offset)` per line so entity-local positions map both ways.
+**Geometry** is measured, not guessed: straight 256; curve 295 outer and 106 inner; splitter 179
+in and 128 out; underground half 128 plus 256 per tile of buried run, which belongs to the
+entrance; side entries at 68 and 189 along the target. All of it is in `geom.rs`, with the
+counts that confirm it.
 
-## 8. Inserters (`tp-sim`)
+**Machine access.** `peek`, `items`, `take`, `try_insert` and `find_space` are bounded scans of
+one segment. `next_arrival` predicts when an item gets somewhere. `wait` registers a token for
+`Item {lo, hi}`, `Space {pos}` or `Moved {pos}` and returns it once when that holds. The world's
+token is the entity id with a tag in the top two bits: 0 and 1 for the lanes it takes from, 2
+for its drop point.
 
-SoA columns: state, pickup target, drop target, hand stack, swing job plus
-`(from, to)` pose, filter handle, waiter link, clock.
+**Holds.** `set_hold` stops a line in place, for belts switched off by a circuit. Its items
+stay, nothing enters, the lanes behind fill up and sleep. Machines can still take from it and
+insert.
 
-Targets are resolved when built and whenever an entity appears or disappears on
-the pickup or drop tile: `None | Inventory(InvId, role) | Lane(seg, pos) |
-Ground(tile)`.
+**Watches.** `watch(lines, token)` reports when the set of items on some lines changes, but not
+movement within them; `changed` and `arrived` are read after the tick. `run_of` lists the lines
+between two junctions, for reading a whole belt.
 
-Cycle: at pickup, take what the drop target will accept (recipe ingredients up
-to the target's cap, fuel, science, filter match) up to the hand size; if
-nothing, sleep on the source. Swing: `ticks = ceil(angle / rotation_speed)`
-with extension in parallel, scheduled as one wheel event under steady power. At
-drop, put what fits; if nothing fits, sleep on the target's `on_remove`. Swing
-back the same way.
+**Edits** are collected and applied by one `commit` per tick, which rebuilds only the segments
+around them and returns items that lost their place.
 
-Rendering reads the arm pose from the swing job's progress between `from`
-and `to`.
+**Loaders** (`tp-sim/src/belts.rs`) move at most one item per lane and tick between their belt
+half and the entity in front, lanes taking turns.
+
+**Open differences**
+
+- Queues at splitters: in recorded motion a queue sometimes moves up one tick later than here.
+  The same splitter does it at some times and not at others, so no rule of place explains it
+  (`tp-belt/tests/motion.rs`, which allows 3 % of line states to differ and learns the initial
+  turns, because the game does not export them).
+- Linked belts and lane splitters are treated as plain belts (`tp-sim/src/belts.rs`,
+  `piece_kind`).
+
+## 8. Inserters (`tp-sim/src/inserter.rs`)
+
+States: `ToPickup | AtPickup | ToDrop | AtDrop`. A swing is a job; its timer only puts the arm
+on the wake queue, so arms act in stage 5, after the belts of that tick have moved.
+
+Targets are resolved when the arm is built, turned, or when anything appears or disappears on
+its pickup or drop tile: two lanes of a belt piece, an entity (a berthed carriage included), or
+nothing. An arm with nothing to drop to does not pick up.
+
+- **Pick from storage or a machine:** the first item the filters pass and the target wants. Labs
+  give packs only to other labs.
+- **Pick from a belt:** from a window around the pickup point, the lane nearer the base first,
+  one item per tick. A part-filled hand waits a few ticks for the next item, then leaves.
+- **How many:** the hand size, or what a store has room for. A machine that wants any is brought
+  a whole hand.
+- **Swing:** whole ticks of the longer of turning and extending.
+- **Drop:** what fits, then wait for room. Onto a belt, up to the researched stack per slot; the
+  lane is the one the drop point lies on.
+
+A blocked arm waits on up to three things: source (link 0), target (link 1) and its lanes. An
+arrival within `ARRIVAL_TIMER` ticks uses the wheel, a later one a lane waiter. Hand size is
+`1 + prototype + research`, capped by the player's limit and by a signal. An arm stopped by its
+circuit condition still delivers what it holds. All these choices are in `tune.rs` and
+unverified. Rendering reads the pose from the swing's progress between the two points.
+
+**Open differences**
+
+- Burner inserters use no fuel: only electric ones have a draw and nothing checks a burner
+  (`inserter.rs`, `inserter_insert`).
+- A part-filled hand is restored from an export as leaving at once (`inserter_restore`).
 
 ## 9. Machines (`tp-sim`)
 
-Crafters (assemblers, furnaces, chemical plants and kin): recipe, state
-(`NoRecipe | WaitIngredients | Crafting | OutputFull | NoPower`), per-ingredient
-counts, product counts, modules, productivity bar. Module and beacon effects are
-folded into `speed, productivity, consumption, quality` when they change, never
-per tick. Start: consume ingredients, wake `on_remove` waiters, add the working
-draw to the network, schedule the finish. Finish: add products, wake `on_add`
-waiters, count statistics, try to start the next cycle in the same tick.
+**Crafters** (assemblers, furnaces, chemical plants and kin) are
+`NoRecipe | WaitIngredients | Crafting | OutputFull | NoPower`, the last meaning out of fuel; an
+electric machine without power stays `Crafting` on a clock that stands still. The recipe is
+chosen, fixed, or picked from the input. To start, one more craft's products must fit, the
+ingredients be there, the fluid stock suffice, and a burner have or light the heat for the whole
+craft. Ingredients are consumed at the start; the finish delivers products and bonus cycles and
+starts the next craft in the same step. Output slots grow when a new quality appears. Modules,
+beacons, quality, research and recipe are folded into the job length, draw, productivity and
+quality chance when one of them changes, never per tick; no effect takes speed or consumption
+below a fifth. Automation stocks `Prototypes::tuning`'s overload of each ingredient.
 
-Mining drills, labs and chests follow the same pattern: an inventory, a
-progress line, waiters.
+**Drills** mine the tiles they cover in turn, one job per ore, and hand over to what is in front
+of them before starting the next. Quality makes them wear the ore less, not mine faster.
+Infinite ore falls to a minimum. Some ores need a fluid; some yield one, an infinite ore in
+proportion to what is left.
+
+**Labs** run one job per research unit: packs are used at the start, the force is credited at
+the end. Opened packs are kept in basis points.
+
+**Beacons** tell the machines they reach what they add up to, when a beacon or machine comes or
+goes, modules change, or power starts or stops. Each gives its modules' sum times its efficiency
+times the profile entry for the number of beacons; `extra.own_kind_beacons` count only their own
+kind.
+
+**Forces** hold research levels, progress, queue and the bonuses that follow. A player belongs
+to a default force unless told otherwise. Actions for another force are refused, and so are
+recipes that are not researched.
+
+A machine stopped by a circuit condition keeps the craft it is in, on the frozen clock, and
+draws its idle power.
+
+**Open differences**
+
+- A drill cannot be told which ore tile it was on: `WorldBuilder::drill` takes the progress only
+  and starts at the next tile in turn.
+- Beacons count towards the number on a machine even when empty or without power; the constant
+  is in `beacon.rs`, not `tune.rs`.
 
 ## 10. Power (`tp-power`)
 
-Networks are connected components of poles (union-find on build, component
-re-walk on removal). Each network keeps running totals that change only on
-events: `demand` (sum of the draw of working consumers plus idle drain),
-solar peak output, generator capacity per priority, and accumulator charge and
-capacity pooled per spec.
+Networks are connected components of poles. Every pole and member stores its network directly
+and a merge relabels the lighter side; a removal re-walks. Each network keeps running totals
+that change only on events. All energy is integer micro-joules, rounded once on input, so totals
+are exact and independent of update order.
 
-All energy is integer micro-joules, rounded once on input, so totals are exact
-and independent of update order.
+**Classes.** Consumers are `Primary`, `Secondary` (the default) or `Tertiary`
+(`extra.priority`). Per tick and network: supply is solar, then generators by priority, then
+accumulators. Classes are served in order, and once one goes short nothing is left for those
+after it. Tertiary demand is served from generation only, never from accumulators. What is left
+charges accumulators, and generators do run to charge them. Satisfaction is
+`min(CLOCK_ONE, supply * CLOCK_ONE / demand)` as an integer.
 
-Per tick per network, O(1): supply = solar(time of day) + generators +
-accumulator discharge, served to consumer classes in priority order;
-satisfaction per class is the integer `min(CLOCK_ONE, supply * CLOCK_ONE /
-demand)` (zero demand counts as full); surplus charges accumulators. Each
-class clock then advances by its satisfaction (§6). No machine is visited in
-this pass, whatever the satisfaction does.
+**Clocks.** A network has one clock per class, which advances by that class's satisfaction. The
+world gives each an entry in its clock table when it gets a consumer. No machine is visited,
+whatever the satisfaction does, and a network whose inputs did not change *rests*: a tick costs
+one read.
 
-A member covered by poles of several networks draws an equal share from each,
-and its clock is the mean of those networks' clocks. When a merge, split or
-pole removal moves a member to a different clock, `drain_rehomed()` yields
-`(member, delta)` so its jobs can be shifted (§5 step 1). A split keeps the old
-clocks on both pieces; a merge re-homes the lighter side. A member with no
-network has a frozen clock.
+**Several networks.** A member covered by poles of `k` networks is divided equally between them,
+to the micro-joule. Its clock is the mean of theirs, kept once per set of networks and class.
 
-Solar and generator capacity are plain per-network sums kept up to date by
-`add/remove/set_generator_max`; the caller reads back what each priority
-actually produced to burn fuel.
+**Re-homing.** After a merge, split or pole change the world puts every affected consumer on the
+clock it belongs on and shifts its jobs by the difference between the two clocks. It works from
+the clock table, not from `Power::drain_rehomed`, which reports only members whose clock *value*
+changed and would miss a move to a clock that reads the same.
+
+**Accumulators** of one spec in one network share a pool and so have equal charge. To restore an
+export, the builder takes all of them out and puts them back with their charges, so none leaves
+with a share of another's.
+
+**Generators.** Ones that use fluid or fuel are run by the fluid stage, which tells the network
+what each could give in the next tick and afterwards pays for what was taken. `free_power` on a
+surface runs its electric machines on the world clock, without a network.
+
+**Open differences**
+
+- All generators have the same priority (`tp-sim/src/power.rs`, `add_generator(1)`), so the
+  crate's tiers are unused.
 
 ## 11. Actions, events, snapshots
 
-`Action { tick, player, seq, kind }` with kinds such as `Build`, `Mine`,
-`Rotate`, `SetRecipe`, `PutStack`, `TakeStack`, `SetFilter`. `Event` kinds such
-as `EntityBuilt`, `EntityRemoved`, `EntityChanged`, `GiveItems { player }`.
-Both have a little-endian tagged binary encoding defined in `tp-sim`, used
-unchanged by the FFI and, later, the network.
+`Action { tick, player, seq, kind }` and `Event` have a little-endian encoding, a `u8` tag and
+the fields, defined in `tp-sim/src/action.rs` and used unchanged by the FFI and, later, the
+network. Pushing refuses an action for a tick that has run, or a sequence number used twice;
+everything else is answered by events. A refused action gives `ActionRejected`. `GiveItems`
+carries the sequence number of the action it answers, or `NO_SEQ`.
 
-`World::save() -> Vec<u8>` and `World::load(&[u8])` are exact. `World::checksum()`
-hashes every sim-visible field in a fixed order.
+Tags are allotted by subsystem. The same ranges hold for actions, events, reject reasons,
+`EntityData`, `TechEffect` and inventory roles:
 
-Player inventories stay in Minecraft. Moving items is always: the server takes
-from the MC inventory, pushes `PutStack`; or pushes `TakeStack` and applies the
-resulting `GiveItems` event. The GUI never writes sim state.
+| Tags | Subsystem | In use |
+|---|---|---|
+| 0..39 | world | actions 0..16, events 0..9, rejects 1..6 |
+| 40..49 | circuits | actions 40..45, event 40 |
+| 50..59 | fluids | action 50, reject 50 |
+| 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
+| 70..79 | rail | actions 70..75, events 70..73 |
+| 80..89 | world fixes | rejects 80 and 81 |
+| 90..99 | combat | reserved |
+| 100..109 | space | reserved |
+| 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-## 12. C ABI (`tp-ffi`)
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 8), the prototype
+tables, every hashed field, pending actions and undrained events, and a hash of all of it.
+`load` refuses any other version; there is no migration, so re-import. Bump the version on any
+change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
+a fixed order. Pending actions, undrained events and the prototype tables are saved but not in
+the checksum. `state_struct!` and `state_enum!` derive save, load and hash from one field list,
+so a new column cannot be left out.
 
-The core is a passive library. The host owns the clock and calls `tp_tick` 60
-times a second from one dedicated thread. No callbacks into the host. All
-integers little-endian, all strings UTF-8 with explicit length. Negative return
-values are errors. `include/throughput.h` holds the thread, lock and pointer
-rules; `src/layout.rs` holds every byte layout.
+Player inventories stay in Minecraft. Moving items is always: the server takes from the MC
+inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
+The GUI never writes sim state.
 
-Two worlds stand behind the ABI: a `tp_sim::World`, and a small invented demo
-world for the bundle path `demo`, used to test the mod.
+## 12. C ABI (`tp-ffi`, version 4)
+
+The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
+from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
+all strings UTF-8 with explicit length. `include/throughput.h` is the contract for threads,
+locks and pointers; `src/layout.rs` holds every byte layout. A test compares both, and the mod's
+`Layout.java`, constant by constant. Two worlds stand behind the ABI: a `tp_sim::World`, and a
+small invented demo world for the bundle path `demo`.
 
 ```
 u32  tp_abi_version(void)
-i32  tp_last_error(u8* buf, u32 cap)               // text of this thread's last error
+i32  tp_last_error(u8* buf, u32 cap)
 i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
 i32  tp_world_load(const u8* path, u32 len, void** out)
 i32  tp_world_save(void* w, const u8* path, u32 len)
 void tp_world_free(void* w)
-
-i32  tp_tick(void* w)                              // exactly one tick
+i32  tp_tick(void* w)                                   // one tick, then one frame per view
 u64  tp_now(void* w)
 u64  tp_checksum(void* w)
-i32  tp_action_push(void* w, const u8* buf, u32 len)   // any thread
-i32  tp_events_drain(void* w, u8* buf, u32 cap)        // returns bytes written
-
-i32  tp_view_set(void* w, u32 view, u16 surface, i32 cx, i32 cz, u16 near, u16 far)
-i32  tp_frame_acquire(void* w, u32 view, const u8** ptr, u32* len)  // lock-free
+i32  tp_action_push(void* w, const u8* buf, u32 len)
+i32  tp_events_drain(void* w, u8* buf, u32 cap)
+i32  tp_view_set(void* w, u32 view, u16 surface, i32 cx, i32 cz, u16 near_radius, u16 item_radius)
+i32  tp_frame_acquire(void* w, u32 view, const u8** ptr, u32* len)
 i32  tp_query_chunk(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_stats(void* w, u8* buf, u32 cap)
 ```
 
-`tp_tick` takes the world write lock; `tp_query_*` take the read lock. Pushed
-actions and undrained events wait in queues of their own, so neither side waits
-for a tick. An action stamped tick 0 runs in the next tick.
+**Threads.** `tp_tick` holds the world's write lock for the whole tick, frames included.
+`tp_query_*`, `tp_proto_table`, `tp_stats` and `tp_checksum` take the read lock and can wait for
+a whole tick. **A render thread calls `tp_view_set`, `tp_frame_acquire` and `tp_now` and nothing
+else.** Actions and events have queues of their own, so neither side waits for a tick. An action
+stamped tick 0 runs in the next tick.
 
-**Panics** never cross the boundary. The world that panicked is poisoned: every
-later call on it returns `TP_E_POISONED` (-6) and the message is kept. The host
-logs it and stops its clock.
+**Errors.** Zero or more is success, usually a byte count. `TP_E_ARG` -1, `TP_E_SMALL` -2 (pass
+a null buffer to ask for the size), `TP_E_NOT_FOUND` -3, `TP_E_IO` -4, `TP_E_FORMAT` -5,
+`TP_E_POISONED` -6. A panic never crosses the boundary. The world it happened in is poisoned:
+every later call on it returns -6, the message is kept, and it can only be freed, not saved.
 
-Frames use a triple buffer: the tick thread fills the back buffer and publishes
-it atomically; `tp_frame_acquire` returns the latest complete frame and the
-pointer stays valid until the next acquire on that view.
+**Frames.** Up to 4 views, each a triple buffer; the acquired pointer stays valid until the next
+acquire on that view. A frame is a header, a directory of one *section* per 32x32 chunk in view
+(`(2 * near + 1)` squared, empty ones included), and the records:
 
-**Frame layout.** Header `{tick u64, n_items u32, n_arms u32, n_anims u32,
-reserved u32}` then three arrays for the view's near radius:
+| Kind | Bytes | Records |
+|---|---|---|
+| 0 items | 16 | belt items, only within `item_radius`; buried runs are not sent |
+| 1 arms | 24 | base, rotation, extension, hand, state |
+| 2 anims | 8 | machines: working, progress, status, power |
+| 3 robots | 32 | position, end of the leg, movement, cargo, state |
+| 4 carriages | 24 | middle, orientation, speed, height |
+| 5 signals | 8 | state |
+| 6 stalls | 8 | belt pieces whose lanes have stood for 30 ticks; within `item_radius` |
 
-```
-BeltItem  16 B: x i32, z i32, y i16 (1/16 block), item u16, quality u8, count u8, vx i8, vz i8
-Arm       24 B: entity u32, x i32, z i32, rot u16, ext u16, item u16, quality u8, count u8, state u8, pad u8[3]
-Anim       8 B: entity u32, state u8, progress u8, status u8, power u8
-```
+`near_radius` is cut to 16 chunks and `item_radius` to `near_radius`. A section gives each kind
+a version: the low half of the tick in which its records last changed, or in which the chunk
+came into view. Equal surface, chunk and version mean equal records, so a renderer rebuilds only
+sections whose version moved. The low seven flag bits say which kinds will change in the next
+tick; flag 256 says the section is within the item radius. An entity is in the section of its
+north-west tile; what flies or rolls is in that of its position. The core reads a lane again
+only if its segment is awake or was when last read, and writes only what changed since each of
+the three buffers was last written. Velocities are units moved in the last tick, for
+extrapolation. The core knows no belt height: an item's `y` is a nominal deck.
 
-`vx, vz` are units moved in the last tick so the renderer extrapolates between
-ticks. The core knows no heights: `y` is one nominal belt deck, and the mod puts
-items where its belt model says.
+**Chunk query.** 1024 tile ids, then four counted lists: entities (18 bytes, with a `shape` code
+for belt curve, underground end, or joined sides), ore, wires (copper, red, green), and track
+(both ends, their directions and layers, kind). Wires and track that touch several chunks are
+listed by each.
 
-**Chunk query.** For one 32x32 sim chunk: 1024 tile ids (`u16`), then a count
-and an array of static entity records `{entity u32, proto u16, x i32, z i32,
-dir u8, quality u8, shape u16}` for every entity overlapping the chunk; `x, z`
-is the centre of the footprint as snapped to tiles.
-`shape` carries per-class static variation (belt curve, underground end, pipe
-connection mask). The ore follows: a count and `{tile u16, resource u16, amount
-u32}` for every tile that has some.
+**Entity query.** A head (class, state, progress, a class-independent status), the inventories
+with their slots, and a list of facts `{key, unit, value i64}`. The unit says how to print a
+value, so one generic screen can show any class and a new fact does not change the layout.
 
-**Entity query.** A fixed head (class, state, progress, a class-independent
-status), then every inventory with its slots, then a list of facts `{key, unit,
-value i64}`. The unit says how to print a value, so one generic screen can show
-any class, and a new fact does not change the layout.
+**Open differences**
+
+- Nothing announces that a circuit stopped or released a belt; its shape bit `0x8000` is seen
+  only when the chunk is read again (`layout.rs`, `SHAPE_STOPPED`).
 
 ## 13. Export bundle
 
-Written by `exporter/` through the game's scripting API, into `local/export/<name>/`.
-The exporter documents the exact fields in `exporter/FORMAT.md`; the shape is:
+Written by `exporter/` through the game's scripting API into `local/export/<name>/`: `.json`
+documents and `.jsonl` files with one object per line. **`exporter/FORMAT.md` is the only
+description of the fields.** What the rest of the system relies on:
 
-```
-manifest.json            format version, game version, tick, surface list, counts
-prototypes.json          the game's own data dump, copied as is
-locale.json              display names for items, entities, recipes, fluids
-forces.jsonl             research, bonuses, current research per force
-surfaces/<i>-<name>/surface.json
-surfaces/<i>-<name>/tiles.jsonl       one chunk per line: palette + 1024 indices
-surfaces/<i>-<name>/entities.jsonl    one entity per line, ordered by unit number
-surfaces/<i>-<name>/resources.jsonl   ore amounts per chunk
-surfaces/<i>-<name>/fluids.jsonl      pooled fluid segments
-trains.jsonl, logistics.jsonl, circuits.jsonl, electric.jsonl,
-platforms.jsonl, players.jsonl, defines.json, census.json
-```
+- Positions are integers in 1/256 tile. Energy is joules, speeds tiles per tick.
+- Belt pieces write every transport line with its length and items, positions counted from the
+  exit end. The reported links describe merged runs; `belt_neighbours` is piece to piece.
+- Entities are ordered by unit number; those without one come last, by position.
+- All state is read at the start of one tick.
 
-Positions are written as integers in 1/256 tile so nothing is lost to float
-formatting. Belt pieces write every transport line: its length in units, its
-items as `[position, name, quality, count]`, and its input and output line
-links, so import can reproduce lanes exactly and our own topology builder can
-be tested against the game's. The reported links describe merged runs, so
-each belt piece also lists its piece-to-piece `belt_neighbours`. Entities the
-game gives no unit number (trees, rocks, ore) are written last, by position.
+Format 3 only adds to format 2: combat numbers (`combat.json`), space numbers (`space.json`),
+cargo pods, platform requests, unit groups, and more in `forces.jsonl` and `platforms.jsonl`.
+The importer and `check_bundle.py` read both; the importer does not use the new files yet.
+
+A trace (`run_export.sh --trace`) records chosen entities tick by tick instead, for comparing
+behaviour.
+
+**Importing** is general: `tp-import` turns any bundle into a world through the `Sink` trait and
+`WorldBuilder`, and nothing is specific to one save. It reports every entity, item and piece of
+state it could not place. `tp-cli check-world` then compares the world with the bundle and tests
+replay, snapshots, item conservation, robots and trains. An imported world starts at tick 0 and
+takes the export's tick as its random seed. Live after import: belts, inserters, crafters,
+drills, labs, chests, poles, accumulators, research, robots with their requests and ghosts, and
+railways.
+
+**Open differences**
+
+- Beacons are imported without their modules. Each machine gets the sum its export states, which
+  stays when the beacon is removed or loses power.
+- Not imported yet, though the world supports them: fluid contents and heat, mirrored machines,
+  reactor fuel, signal wires, combinators and circuit settings, power switches, circuit wait
+  conditions of trains (`tp-import/src/load.rs`, the calls to `wait`).
+- Every surface is imported with `free_power`, so imported networks supply nobody. The note it
+  prints, that generators are not simulated, is out of date.
 
 ## 14. Art
 
@@ -467,181 +619,279 @@ and texture from code, so the look stays coherent and nothing is hand-copied.
 
 ## 15. Mod
 
-- One block (`throughput:part`) stands in every occupied tile for collision and
-  interaction. Its model is dynamic: it asks the client's static cache which
-  entity covers the block and emits that cell's slice of the entity mesh, so
-  static geometry rides the normal chunk mesher (and Sodium).
-- One item (`throughput:item`) with a data component naming the sim item, so
-  content is data-driven and nothing is registered per item.
-- Each sim surface is a dimension whose chunk generator reads tiles and
-  footprints from the core. The core is the source of truth; blocks in loaded
-  chunks are patched from `EntityBuilt/Removed` events.
-- Moving things (belt items, arms, spinning parts) are drawn from the frame
-  buffer, near the camera only, in one batched upload per layer.
-- A `SimHost` (server side) owns the native world and the tick thread; a
-  `SimClient` (client side) is the only thing rendering and GUIs talk to. In
-  single-player it wraps the same native handle; in multiplayer it will wrap a
-  local replica fed by the action stream.
+Nothing in Minecraft holds factory state. Everything it stores about the factory can be made
+again from the core.
+
+**Blocks.** One block (`throughput:part`) stands wherever a machine is solid. `Volume` takes
+this from the boxes of the machine's model, in quarters of a block, up to ten blocks high; parts
+that swing out do not count. Every tile of the footprint has at least a quarter block, so it
+answers to the machine. The block state holds only that fill and a colour tone for maps and
+distant terrain. Its block model asks the client's static cache what covers the tile and emits
+that tile's slice of the machine's mesh, so static geometry rides the normal chunk mesher (and
+Sodium). Ground and ore are blocks of their own.
+
+**Items.** One item (`throughput:item`) with components naming the sim item and its quality.
+Nothing is registered per item. Display names come from the export's `locale.json`, are kept
+beside the save, and never ship.
+
+**Surfaces.** Sim surface `n` is the dimension `throughput:surface_n`, from a fixed pool of 16.
+`WorldSync` has one operation: compare a Minecraft chunk with the sim and fix what differs.
+Entity events mark chunks, and so does loading one. `throughput:gallery` shows every model
+without a core.
+
+**`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
+events once per server tick, checks reach and force, stamps player and sequence, and saves the
+core beside the Minecraft world. If the core fails, its clock stops, items on their way are
+refunded, and the last good save is kept.
+
+**Ledger.** Items a player puts in are taken before the action is pushed and held under its
+sequence number. A rejection returns them, what did not fit comes back as `GiveItems`, and
+silence once the tick has run means accepted. Nothing else gives a player items.
+
+**`SimClient`** is the only thing rendering and screens talk to. In single-player it reads the
+same native world; in multiplayer it will read a replica fed by the action stream. No client
+thread that draws waits for the core: entity details are fetched by a reader thread for entities
+somebody looks at, statistics are published by the tick thread, and chunk reads happen on
+meshing threads or in the background.
+
+**Screens.** `SimScreen` does the work every machine screen shares (slots, clicks, drags,
+tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. Chests and
+crafters have screens of their own; every other class gets `MachineScreen`, built from status,
+inventories and facts. A new screen is one more case in `SimScreens`.
+
+**Moving things** are drawn by `DynamicRenderer` from the frame, near the camera only, in two
+batches (item sprites and moving parts). `SectionFrame` mirrors the core's sections and copies
+only records that changed.
+
+**Open differences**
+
+- The renderer does not use sections yet. It reads through `nat/Frame.java`, a stopgap that lays
+  all sections end to end each time, and rebuilds everything every frame.
+- Robots, carriages, signals, stalls, wires and connected track reach Java and are not drawn
+  (`Frame.java`, `DynamicRenderer.java`).
+- `SimHost.forceOf` puts every player on force 0, saying the core does not name its forces;
+  table 20 now does. Force 0 is right for the present save.
+- `SimHost.push` accepts world actions only, none of the tags from 40 up.
+- Lava and open-space ground have no block yet and show as soil, except that tiles named as
+  empty space are left out (`Tiles.ground`).
 
 ## 16. Fluids (`tp-fluid`)
 
-A **segment** is a maximal set of connected pipes, underground pipes and tanks.
-It is one shared volume: `amount`, `capacity`, one fluid id (none when empty)
-and a temperature kept as an amount-weighted integer. Segments merge on build
-(union-find) and are re-walked on removal, like power networks. Connecting two
-segments holding different fluids is refused at build time.
-
-A machine's fluid port is a **tap** on a segment, not a buffer that is trickled
-into every tick. `take(tap, amount)` and `put(tap, amount)` act at once on the
-segment, limited by one per-tap rate rule that lives in a single function
-(marked VERIFY until compared with the game). A segment has `on_rise` and
-`on_fall` waiter lists exactly like an inventory, so a machine short of fluid
-sleeps and costs nothing.
-
-Only things that are inherently continuous are visited per tick, and only while
-active: pumps (a directed, rate-limited link between two segments, on their
-power clock), offshore pumps, boilers, generators. Each sleeps when its source
-is empty or its sink is full.
-
-Heat (reactors, heat pipes, exchangers) is a separate small graph, relaxed per
-tick only while some node's temperature is still changing.
-
-Refinements from the implementation: a wait carries the amount it needs and
-each list keeps its minimum, so a trickle does not wake everyone. Tick order is
-sources, pumps, sinks, each by ascending id, and node order never matters
-within a tick. Temperature is kept in 1/100 degree with an exact remainder. A
-split divides contents by capacity, rounded down, with leftovers handed out one
-each in a fixed order. A segment over the extent limit neither gives nor
+A **segment** is a maximal set of connected nodes sharing one volume: `amount`, `capacity`, one
+fluid id (none when empty) and one temperature. Nothing flows inside it, so pipes cost nothing
+per tick. Every fluid box of an entity is a node. Segments merge on build and are re-walked on
+removal. Connecting two segments with different fluids or filters is refused. A split divides
+contents by capacity, rounded down, with leftovers handed out one each in a fixed order;
+removing a node takes its share out. A segment longer than the extent limit neither gives nor
 accepts.
+
+A machine's fluid port is a **tap** on a node. `take` and `put` act at once, limited by one rule
+in one function (`tap_limit`). A tap that cannot proceed waits for an amount (`rise`) or for
+room (`fall`). Each list keeps the smallest requirement of its waiters, so a trickle does not
+wake everyone.
+
+Pumps, sources and sinks are visited per tick, only while active: sources, then pumps, then
+sinks, each by ascending id. Pumps follow their power clock. The temperature is kept with an
+exact remainder, so inflows mix the same in any order.
+
+**Heat** is a separate graph of nodes that store energy. Only connections that carried
+something, or whose ends changed, are visited. Transfer is bounded so that the graph always
+comes to rest.
+
+**In the world** (`plumbing.rs`, `steam.rs`, `heat.rs`): `plumb` makes an entity's nodes, joins
+what its connection points face, and hands out taps; `lift` undoes it. Building, removing,
+turning, mirroring and changing a recipe are made of these two. A crafter's boxes exist only
+while its recipe uses them, and it works from a small stock of its own. A boiler burns fuel only
+for the fluid it makes. Boilers on one pipe run get equal parts for equal needs before any of
+them runs. A generator offers what its own part of the segment allows, and rests at full offer
+while its network needs none. A reactor's fuel item is a job on the world clock; its output
+changes when it or a neighbour starts or stops. A berthed fluid wagon is a node joined to the
+pumps that face it.
 
 ## 17. Circuits (`tp-circuit`)
 
-A network is a connected component of connectors of one wire colour. Values are
-sparse vectors of `(SignalId, i32)` sorted by id, with wrapping arithmetic.
+A **connector** is a place on an entity that takes red and green wires. Connectors joined by one
+colour form a network. Values are sparse vectors of `(SignalId, i32)` sorted by id, with
+wrapping sums. Signal ids are dense, in display order times quality rank
+(`tp-sim/src/signals.rs`), so every peer has the same ones.
 
-Evaluation is **change-driven**. A network's value is recomputed only in a tick
-where one of its emitters changed output. A combinator is evaluated only when
-one of its input networks changed in the previous tick, and its output takes
-effect one tick later. A quiet circuit costs nothing; a clock costs its own
-size.
+**Timing.** Outputs set before the tick's circuit stage, and combinator outputs computed in the
+previous tick, are what networks show in this tick. Combinators whose inputs changed compute
+from that; their output shows one tick later. Conditions are tested on this tick's values. So
+each combinator adds one tick.
 
-The world pushes emitter deltas when the underlying thing changes (chest
-contents, belt reads, tank levels, accumulator charge, train stops). Readers
-(enable conditions on inserters, belts, pumps, machines, lamps, stops, power
-switches) register a condition and are told only when its truth value flips.
+**Cost.** Only networks whose sum changed are touched, and only what depends on a changed signal
+is woken. Readers are told only when a condition's truth or a watched value changes.
+
+**In the world** (`circuits.rs`): an entity gets an `Attach` row when it is first wired or given
+settings. Settings count only while it has a wire. Emitters are sampled only when something
+touched them: storage waits on its own inventory, an arm reports after its own step, belts
+through watches, accumulators once per grid when their percentage changes, roboports and
+logistic chests when their network's contents change. A condition that flips acts from the next
+tick. It can stop arms, crafters, drills, pumps, belts, lamps, speakers, switches, train stops
+and rail signals. Signals can also set an arm's filters and hand size and a splitter's
+priorities.
+
+**Open differences**
+
+- Settings that are kept but not acted on (`tp-sim/src/control.rs`): machines reporting
+  contents, fuel, ingredients, work or finished crafts; drills reporting ore; signals that set a
+  recipe or requests.
+- A train stop puts nothing on its wires and does not take its limit or priority from them
+  (`rail_links.rs`, `SEAM`).
 
 ## 18. Rail (`tp-rail`)
 
-Track pieces are edges between connection points. Maximal runs with no junction
-and no signal merge into **sections**, the node of the routing graph. Signals
-partition sections into **blocks**.
+**Track.** Pieces are edges between joints; the crate knows a length and two joint positions, no
+geometry (that is `tp-sim/src/rail_geom.rs`). A joint has two sides, and an end continues only
+to the opposite side. Runs without a junction or signal form a **section**; a section seen in
+one direction is the node of the routing graph. Sections not separated by a signal form a
+**block**. Track crossing at grade is declared by the caller and joins blocks. A signal facing
+one way makes its joint one-way. Edits wait for `commit`, which the tick calls first.
 
-Only moving trains are advanced each tick: integer speed from prototype
-numbers, position as `(section, offset)` along a stored path, with enter and
-leave events when either end crosses a section boundary. Those events are the
-only thing that changes block occupancy. Signal states are derived and
-recomputed only when a neighbouring block's occupancy or reservation changes. A
-moving train reserves blocks ahead out to its braking distance.
+**Motion.** Only moving trains are visited. A train knows how far it may go (its *authority*),
+accelerates while it could still stop within it, claims more when it could not, and otherwise
+takes the highest speed from which it can. So it stops exactly at the signal or stop.
 
-Routing is A* over `(section, direction)`: cost is length plus penalties,
-heuristic is straight-line distance to the nearest goal, and every stop
-sharing the destination name is a goal of the same search. A train re-paths
-only on events: departure, a reserved signal withdrawn, a wait threshold, its
-destination closing or filling.
+**Claims.** A block may be claimed when empty and unclaimed. A normal signal needs the next
+block; a chain signal every block up to and including the one behind the next normal signal. A
+train may claim a block it is still in only if its tail will be out first. A refused train waits
+on that block, longest-waiting first. Signal states follow from this and are recomputed only
+near a change.
 
-Stopped trains sleep. Wait conditions are timers and waiters. A wagon standing
-at a stop exposes its inventory as a port for inserters and pumps.
+**Routing** is A* over sections: length plus penalties, every open stop of the name being a
+goal. Searches are budgeted by nodes per tick. Trains re-path on departure, when a stop closes
+or fills, and at intervals while held at a signal. Penalties come from the prototype data.
 
-Refinements from the implementation: a joint has two sides and an end
-continues only to the opposite side; ends on the same side share a block.
-At-grade crossings are declared by the caller and join blocks. A signal facing
-one way makes its joint one-way. A train may re-enter a block it already
-occupies only if its tail clears first. Refused trains retry longest-waiting
-first. Route searches are budgeted by nodes per tick. Edits batch until
-`commit`. Every behavioural number lives in `tuning.rs`; path penalties are
-loaded from the prototype data at run time.
+**Schedules** have records, wait conditions (an "or" of "and" groups) and interrupts. The crate
+answers conditions about time and stops; the world answers those about cargo, fuel and circuits.
+Trains that are not moving sleep on a block, a stop name, a timer or a `touch`.
+
+**In the world** (`rail*.rs`): one `Rail` per surface. While a train stands at a stop, or at
+rest in manual mode, its carriages on ground-level track are *berthed*: their tiles name them,
+so arms, drills, loaders and pumps find them like chests. Fuel burns by the ticks a train has
+pulled. Trains can be parted behind a carriage and joined with those that touch their ends. The
+rail crate's clock runs `EPOCH` (2^32) ticks ahead of the world's, so that restored trains can
+have been waiting since before tick 0.
+
+**Open differences**
+
+- A researched braking bonus applies to every train of the world, not to those of the force
+  (`rail.rs`, `set_braking`).
+- Nobody can ride or drive yet: passenger and damage conditions have fixed answers (`rail.rs`,
+  `Conditions::check`).
 
 ## 19. Logistic robots (`tp-logi`)
 
-A network is the set of roboports whose logistic areas connect. Per network and
-item it keeps provider lists by priority with available counts. A requester
-posts an **order** when its contents drop below its request (an inventory
-event), net of what is already on the way.
+A network is the set of active roboports of a force whose logistic areas touch. Points (chests,
+trash) report absolute contents; requesters post an **order** when contents plus what is on the
+way fall short.
 
-Dispatch handles a bounded number of orders per tick: choose the source by
-priority then distance, choose the robot that can arrive soonest (idle in a
-roboport, or about to finish nearby), reserve the items and the space.
+**Dispatch.** Each tick each network serves a bounded number of orders, oldest first. An order
+that lacks a source or storage waits in a heap per item and costs nothing. The source is chosen
+by class, then distance; the robot by earliest arrival, among the docked and those on their last
+leg, which may book one follow-up task. Every choice is the minimum of a total order ending in
+an id, so wake order never matters.
 
-**Robots are records, not world entities:** `(from, to, depart, arrive, cargo,
-energy)`. A flight leg is one timing event at its arrival tick; the renderer
-interpolates the position. There is no per-tick work per robot. Energy is
-charged per leg in closed form; a leg that would run the robot flat is split
-where it must divert to charge. Charging pads are a FIFO resource per roboport,
-and a charge is a job on the roboport's power clock.
+**Robots are records, not entities.** A leg is one timer and the renderer interpolates. Energy
+is charged per leg in closed form. Robots divert to charge, queue at an approach distance, and
+take pads first in first out; a charge is a deadline on the roboport's clock. A delivery uses
+the space actually free on arrival and carries leftovers to storage.
 
-Construction work (ghosts, repair, deconstruction, upgrades) is the same
-dispatch with other order kinds.
+The crate owns no timers and no inventories. It returns `Wake` requests and `Effect`s; the world
+applies all item movements of a stage first, then what may add or remove entities.
 
-Refinements from the implementation: robots due in the same tick run in id
-order, so wake order never matters. Orders are served oldest first, and
-blocked ones wait per item. A robot on its last leg can book one follow-up
-task. Robots queue at an approach distance before taking a pad. A delivery
-uses the space actually free on arrival and carries leftovers to storage. The
-crate owns no timers and no inventories: it returns wake requests and effects,
-and the world applies them. Every behavioural number lives in `rules.rs`.
+**In the world** (`robots.rs`, `construct.rs`, `extras.rs`): a logistic chest sleeps on its own
+inventory and reports what changed when woken. Ghosts, entities marked for removal and loose
+items at sites are jobs; a finished one runs the same `build` or `mine` a player action does. A
+roboport with an energy store lives off it: an empty store takes the port out of its network
+until it holds the restart level, and robots charge at full speed while it is active. A port
+without a store follows its power clock and leaves its network on the frozen one.
+
+**Open differences**
+
+- Repair and upgrades fit the job model and are never posted (`construct.rs`, `SEAMS`).
 
 ## 20. Combat and pollution (`tp-combat`)
 
-**Pollution** is an integer per chunk. Machines do not emit per tick: each
-chunk keeps a running emission rate that changes only when a machine in it
-starts or stops working (like power draw). Chunks are visited in rotation, a
-fixed fraction per tick, so each is handled once per period: add `rate *
-period`, pass a share to the four neighbours, subtract what tiles and trees
-absorb. Cost follows the number of polluted chunks, never the number of
-machines.
+Built and tested on its own. **Nothing in the world calls it yet**: no pollution, health, turret
+or creature exists in `tp-sim`.
 
-**Enemies.** Nests absorb pollution from their chunk and turn it into attack
-groups; an evolution value rises with time, pollution and nests destroyed; idle
-groups settle new nests. A unit standing at a nest is asleep and costs nothing.
-Only units in a moving group are advanced each tick. Groups path on a coarse
-grid of chunks (A* with cached results per target), and units steer locally
-toward the next waypoint.
+**Pollution** is an integer per chunk. A machine changes its chunk's emission rate when it
+starts or stops (`change_emission`), so cost follows polluted chunks, not machines. A polluted
+chunk is visited once per `PERIOD` (64 ticks): emission of the period and inflow are added,
+nests, then trees, then tiles absorb, and a share of the rest goes to the four neighbours. A
+visit uses only what was there when the period began, so visiting order does not matter.
 
-**Turrets** sleep. A unit entering a chunk that some turret covers wakes those
-turrets through a per-chunk coverage list. A woken turret picks a target by its
-priority rules, and each shot is a job on its clock: gun turrets use ammunition
-from their inventory, electric turrets raise their power draw while firing,
-fluid turrets draw from their tap. Projectiles are records with an arrival
-tick, like robots; beams apply at once.
+**Enemies.** Nests store absorbed pollution and spend it on raiders, who gather, travel as a
+group, and hunt at the target. Evolution rises with time, pollution produced and nests
+destroyed, each scaled by the square of what is left to one. Expansion parties settle new nests.
+A creature at rest costs nothing; only those on the move are advanced. Paths run over chunks and
+are canonical, so the cache is not state.
 
-**Damage** is integer health with typed resistances. Health is stored only for
-damaged entities. Death is an ordinary removal with an event (and a corpse or
-loot record). Repair is a robot order kind. Walls are inert; gates open on a
-timer when a friendly train or vehicle approaches.
+**Turrets** sleep until a moving enemy could be in range, by a coverage list per chunk. An
+engaged one sleeps until its next shot is due on its clock. It asks for rounds with
+`NeedRounds`, or reports its draw while firing. Projectiles are records with an arrival tick;
+fire and acid are patches that pulse.
 
-The crate owns no inventories, power or timers: like the robot crate it
-returns effects and wake requests, and the world applies them.
+**Damage** is integer health with typed resistances: a flat reduction, then a percentage. Health
+is stored only for damaged bodies and heals in closed form. Death is an effect; the caller
+removes the entity and leaves what the spec names. Gates open when told something approaches
+(`approach_gate`) and close on a timer. Terrain is asked through `Query`.
 
 ## 21. Space (`tp-space`)
 
-A **platform** is a surface with a position on a graph of locations joined by
-routes of a given length. While it waits at a location it sleeps. While it
-travels it is the only per-tick work in this crate: thrust from running
-thrusters (which burn two fluids from their taps), mass from its tiles and
-contents, drag by speed, position along the route in fixed point, arrival as
-an event. Schedules and wait conditions use the same shape as train schedules.
+Built and tested on its own and against the platforms of a real export. **Nothing in the world
+calls it yet.**
 
-**Asteroids** are records in the platform's frame, spawned from the route's
-table by position and speed, drifting toward and past the platform. Collectors
-take what enters their reach; anything that reaches a tile damages it through
-the combat crate. A parked platform still gets its location's trickle.
+**Platforms** wait at a location or travel a route. Waiting ones sleep. Travelling ones are
+visited every tick: thrust (asked of the caller, who burns the fuel for what was used), drag by
+speed and mass, the pull of both ends, position in Q32 distance units. Surface properties change
+in steps along the way (`Property`). Schedules, wait conditions and interrupts have the shape of
+train schedules. A platform whose conditions are met still waits for pods on their way to it.
 
-**Rockets and pods.** A silo is a crafter that accumulates rocket parts; a
-launch is a job, and the cargo travels as a pod record with an arrival tick,
-into the hub of the platform that requested it. Platforms request items from
-the planet below (the hub is a logistic point for silos); drops to a planet's
-landing pad are pods going the other way. Nothing here runs per tick.
+**Asteroids** are records in the platform's frame, spawned from the route's or location's table.
+In flight each moves every tick; at rest they move in straight lines, so the field asks for one
+wake-up at the next event. Collector arms catch chunks in reach. One that touches a tile is used
+up and reported as `Impact` with its health left; damaging the tile is the caller's business.
+One shot to pieces splits.
 
-**Per-location effects** (solar strength, gravity, pressure) are surface
-properties the world already reads; a travelling platform interpolates them
-between the two ends of its route.
+**Rockets and pods.** Hubs, silos and landing pads are nodes at a location, and a market per
+location, force and item matches what is wanted with what is there. The crate decides *that*
+something is sent; the caller builds rocket parts, says when a rocket stands ready, and moves
+the items. A pod is a record with an arrival tick.
+
+## 22. Where the unverified rules live
+
+Behaviour we chose and could not read from data is kept in these places, marked `VERIFY`, so
+that a comparison with the game changes one line. "Checked" means compared with what the real
+game did, not merely tested.
+
+| Module | What it holds | Checked against the game? |
+|---|---|---|
+| `tp-sim/src/tune.rs` | arms (reach, lanes, fill wait, overfill), stocks of fuel and packs, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, rocket lift | no. Its comments say two are backed by exports: lane offset, and machines freezing in mid-craft |
+| `tp-belt/src/geom.rs` | line lengths, side and splitter entry points | yes, partly. Lengths on 180 709 exported pieces; entry points and motion on recorded traces; the splitter queue difference of §7 is open |
+| `tp-rail/src/tuning.rs` | path penalties, re-path interval, search budget, braking factor | no. Penalties are replaced by the player's prototype data; the rest are placeholders |
+| `tp-sim/src/rail.rs`, `mod rule` | overhang, platform footprint, coupling distance, manual trains served, activity rules | only the overhang (73 platforms) |
+| `tp-sim/src/rail_geom.rs` | ends, lengths and signal places of track | mostly, against an export; the directions marked VERIFY had few or no examples |
+| `tp-logi/src/rules.rs` | source order, assignments per tick, charging and follow-up rules | no |
+| `tp-fluid/src/lib.rs`, `tap_limit` | what a port may move at once (now: everything) | no |
+| `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, scaled pumps, the share lost with a pipe | no |
+| `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | no |
+| `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | no. The caller is meant to override them from exported data |
+| `tp-sim`: `beacon.rs`, `robots.rs` | whether idle beacons count; arms fill a roboport to the brim | no (empty beacons counting is seen in an export) |
+
+**Conventions that differ between crates.** Wiring combat and space into the world has to
+translate these:
+
+- **Clock ids.** In `tp-sim` the world clock is 0 and the frozen one 1. In `tp-combat` world
+  time is `u32::MAX` (`WORLD_CLOCK`), "no network" is `u32::MAX - 1` (`NO_CLOCK`), and only
+  other ids index the clock table it is given. It reckons world time as `now * CLOCK_ONE`, while
+  the world's clock 0 already reads `(now + 1) * CLOCK_ONE` in the stages after power.
+- **The first tick.** The world's first tick is 0, for an import too. `tp-space` was built to
+  start at 1: `tick` asserts `now == last + 1` and `Space::new(0)` expects 1 next. `tp-combat`
+  accepts 0. `tp-rail` counts its own ticks and starts at `EPOCH` (§18).
+- **Rocket capacity.** `tp-sim` derives it from item weight and `tune::ROCKET_LIFT`, for
+  signals. `tp-space` is told per item (`set_item_loads`). Both must come from one number.
+- **Signal states.** The core counts from closed (0) to open (4), the art's `signal` shape codes
+  from clear (0) to stop (2) (`art/TPMODEL.md`).

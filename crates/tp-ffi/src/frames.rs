@@ -28,15 +28,17 @@ impl Triple {
         }
     }
 
+    /// `fill` gets the number of the buffer and what it held when it was last
+    /// published; it returns a count that is passed on.
+    ///
     /// # Safety
     /// Only one thread may publish at a time.
-    pub unsafe fn publish(&self, fill: impl FnOnce(&mut Vec<u8>)) -> usize {
+    pub unsafe fn publish(&self, fill: impl FnOnce(usize, &mut Vec<u8>) -> usize) -> usize {
         let back = &mut *self.back.get();
         let buf = &mut *self.bufs[*back as usize].get();
-        fill(buf);
-        let len = buf.len();
+        let written = fill(*back as usize, buf);
         *back = self.middle.swap(*back | FRESH, Ordering::AcqRel) & 3;
-        len
+        written
     }
 
     /// Latest complete frame; valid until the next `acquire`.
