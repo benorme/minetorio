@@ -34,16 +34,26 @@ class GoldenWireTest {
 			Action.putStack(ENTITY, Layout.ROLE_FUEL, 5, 0x0708, 3, 1_000_000),
 			Action.takeStack(ENTITY, Layout.ROLE_OUTPUT, Layout.ANY_SLOT, 0x0D0E, 77),
 			Action.setFilter(ENTITY, Layout.ROLE_MAIN, 6, 0x0F10),
-			Action.setBar(ENTITY, Layout.ROLE_MAIN, 0x1112));
+			Action.setBar(ENTITY, Layout.ROLE_MAIN, 0x1112),
+			Action.flip(ENTITY),
+			Action.setSplitter(ENTITY, 2, 1, 0x0708),
+			Action.setInserter(ENTITY, 7, true, 2),
+			Action.wire(ENTITY, 0x191A1B1C, true),
+			Action.setResearch(1, 0x1D1E, true),
+			Action.setDay(SURFACE, new Action.Day(1, 25_000, 2, 3, 4, 5, 70_000)),
+			Action.setOre(SURFACE, List.of(new Action.OreTile(-5, 6, 3, 900_000), new Action.OreTile(7, -8, 1, 0))));
 
 	private static final List<SimEvent> EVENTS = List.of(
 			new SimEvent.SurfaceCreated(SURFACE),
 			new SimEvent.TilesChanged(SURFACE, -2, 3),
 			new SimEvent.Built(SURFACE, new ChunkData.Entity(ENTITY, 0x090A, X, Z, 12, 2, 0)),
-			new SimEvent.Removed(ENTITY, SURFACE, X, Z),
-			new SimEvent.Changed(ENTITY),
+			new SimEvent.Removed(SURFACE, new ChunkData.Entity(ENTITY, 0x090A, X, Z, 12, 2, 0)),
+			new SimEvent.Changed(ENTITY, 8),
 			new SimEvent.GiveItems(0x1314, 0x0708, 3, 1_000_000),
-			new SimEvent.Rejected(0x1314, 0x15161718, Layout.REJECT_BLOCKED));
+			new SimEvent.Rejected(0x1314, 0x15161718, Layout.REJECT_BLOCKED),
+			new SimEvent.ItemSpilled(SURFACE, X, Z, 0x0708, 3, 1_000_000),
+			new SimEvent.ResearchFinished(1, 0x1D1E, 0x1F202122),
+			new SimEvent.OreGone(SURFACE, -5, 6));
 
 	private static List<byte[]> golden(String what) throws Exception {
 		List<byte[]> out = new ArrayList<>();
@@ -99,7 +109,7 @@ class GoldenWireTest {
 
 	@Test
 	void playersMayNotShapeTheWorld() {
-		assertEquals(ACTIONS.size() - 2, ACTIONS.stream().filter(Action::allowedForPlayers).count());
+		assertEquals(ACTIONS.size() - 4, ACTIONS.stream().filter(Action::allowedForPlayers).count());
 		assertTrue(ACTIONS.stream().filter(Action::allowedForPlayers).allMatch(a -> a.payload().length <= Action.MAX_PAYLOAD));
 	}
 
