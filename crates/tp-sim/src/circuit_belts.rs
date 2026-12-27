@@ -1,180 +1,208 @@
 //! Belts on signal wires: what lies on them, and stopping them.
 //!
-//! A belt that is read is the one thing here looked at every tick, because its
-//! contents change through nothing but motion. The cost is the items on the
-//! belts that are read; the network hears only of differences.
+//! The belt network says which readers' belts gained or lost an item, so a
+//! belt that stands still, or on which things only move along, costs nothing.
+//! It reports in its tick; what an arm does to a belt after that is therefore
+//! seen one tick later.
 
 use crate::belts::stack_of;
-use crate::circuits::Circ;
 use crate::control::{read, set};
-use crate::entity::Class;
 use crate::proto::EntityData;
 use crate::snap::Snap;
+use crate::surface::TileRect;
 use crate::world::World;
 use tp_base::*;
-use tp_belt::{BeltNet, LineId, SegId};
+use tp_belt::{LineId, Payload, WatchId, MAX_SPEED};
+use tp_circuit::Entry;
 
-/// A belt piece that reports what is on it.
-#[derive(Clone, Debug)]
-pub(crate) struct BeltRead {
-    pub id: EntityId,
-    // Derived: the stretches of lane to look at, and the network version they
-    // are valid for.
-    spans: Vec<(SegId, i32, i32)>,
-    version: Option<u32>,
+ids!(WatchId);
+
+state_struct! {
+    /// The lines a belt piece reports on, and its subscription to them.
+    #[derive(Clone, Debug)]
+    pub(crate) struct BeltRead {
+        watch: WatchId,
+        lines: Vec<LineId>,
+    }
 }
 impl BeltRead {
-    pub fn new(id: EntityId) -> Self {
-        BeltRead { id, spans: vec![], version: None }
-    }
+    /// Not watching yet: `World::watch_belts` sees to that.
+    pub const NEW: BeltRead = BeltRead { watch: WatchId::NONE, lines: Vec::new() };
 }
-impl Snap for BeltRead {
-    fn put(&self, w: &mut Writer) {
-        self.id.put(w)
+
+/// Cells of one kind on the same grids. They share their charge.
+#[derive(Debug)]
+pub(crate) struct CellGroup {
+    pub cells: Vec<EntityId>,
+    /// The charge may move in here without changing its percentage.
+    pub window: std::ops::Range<u64>,
+}
+
+/// What follows from the rest of the state, and scratch. Not saved.
+#[derive(Debug, Default)]
+pub(crate) struct Derived {
+    /// Network version, by surface, that the watches are right for.
+    seen: Vec<u32>,
+    /// This tick's arrivals by reader, sorted.
+    arrivals: Vec<(u32, Payload)>,
+    /// By surface: items parked between two lines, and the tick after the one
+    /// they were looked up in.
+    parked: Vec<(Tick, Vec<(LineId, Payload)>)>,
+    /// `None` when cells or grids have changed.
+    pub groups: Option<Vec<CellGroup>>,
+}
+impl Snap for Derived {
+    fn put(&self, _: &mut Writer) {}
+    fn get(_: &mut Reader<'_>) -> Result<Self, SnapError> {
+        Ok(Derived::default())
     }
-    fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        Ok(BeltRead::new(Snap::get(r)?))
-    }
-    fn feed(&self, h: &mut Hasher64) {
-        self.id.feed(h)
-    }
+    fn feed(&self, _: &mut Hasher64) {}
 }
 
 /// Counts per kind of item. Belts hold few kinds, so a search is quickest.
-type Counts = Vec<((ItemId, QualityId), i32)>;
-
-fn count(net: &BeltNet, spans: &[(SegId, i32, i32)], arrivals: bool, out: &mut Counts) {
-    for &(seg, start, end) in spans {
-        // An item on a joint belongs to the line before it.
-        for it in net.items(seg, start + (start > 0) as i32, end) {
-            if arrivals && it.pos - it.velocity > start {
-                continue;
-            }
-            let st = stack_of(it.payload);
-            let key = (st.item, st.quality);
-            match out.iter_mut().find(|c| c.0 == key) {
-                Some(c) => c.1 += st.count as i32,
-                None => out.push((key, st.count as i32)),
-            }
-        }
+fn add(counts: &mut Vec<((ItemId, QualityId), i32)>, p: Payload) {
+    let st = stack_of(p);
+    let key = (st.item, st.quality);
+    match counts.iter_mut().find(|c| c.0 == key) {
+        Some(c) => c.1 += st.count as i32,
+        None => counts.push((key, st.count as i32)),
     }
 }
 
 impl World {
+    // --- reading ----------------------------------------------------------------
+
+    /// Mark the readers whose belts changed this tick.
     pub(crate) fn read_belts(&mut self) {
-        if self.circ.belts.is_empty() {
+        let World { circ, belts, .. } = self;
+        if circ.belts.is_empty() {
             return;
         }
-        let mut list = std::mem::take(&mut self.circ.belts);
-        let mut out = std::mem::take(&mut self.entries);
+        circ.derived.arrivals.clear();
+        for b in belts.iter() {
+            b.net.changed().iter().for_each(|t| circ.touch(EntityId(*t)));
+            circ.derived.arrivals.extend_from_slice(b.net.arrived());
+        }
+        circ.derived.arrivals.sort_unstable_by_key(|a| (a.0, a.1 .0));
+    }
+
+    /// What a belt reader puts on its wires.
+    pub(crate) fn belt_sample(&mut self, id: EntityId, reads: u32, out: &mut Vec<Entry>) {
         let mut counts = std::mem::take(&mut self.counts);
-        for b in &mut list {
-            let a = self.circ.row(b.id).expect("listed while attached");
-            let (reads, emitter) = (a.control.reads, a.emitter);
-            let s = self.ents.info(b.id).expect("listed while alive").surface.idx();
-            let version = Some(self.belts[s].net.version());
-            if b.version != version {
-                b.version = version;
-                self.belt_spans(b, reads & read::WHOLE_BELT != 0);
+        counts.clear();
+        if reads & read::PULSE != 0 {
+            let all = &self.circ.derived.arrivals;
+            let from = all.partition_point(|a| a.0 < id.0);
+            all[from..].iter().take_while(|a| a.0 == id.0).for_each(|a| add(&mut counts, a.1));
+        } else if let Some(r) = self.circ.belts.get(&id) {
+            let s = self.ents.info(id).expect("listed while alive").surface.idx();
+            let net = &self.belts[s].net;
+            let mut lines = r.lines.iter().map(|&l| (net.locate(l, 0), net.line_desc(l).len as i32)).peekable();
+            while let Some((at, len)) = lines.next() {
+                let mut end = at.pos + len;
+                // One walk along a segment instead of one per piece.
+                while let Some((_, more)) = lines.next_if(|n| n.0.seg == at.seg && n.0.pos == end) {
+                    end += more;
+                }
+                // An item on a joint belongs to the line before it.
+                net.items(at.seg, at.pos + (at.pos > 0) as i32, end).for_each(|it| add(&mut counts, it.payload));
             }
-            counts.clear();
-            count(&self.belts[s].net, &b.spans, reads & read::PULSE != 0, &mut counts);
-            out.clear();
-            out.extend(counts.iter().map(|c| (self.protos.signals.item(c.0 .0, c.0 .1), c.1)));
-            self.circ.net.set_output(emitter, &out);
+            // An item between two lines has not left the first.
+            let parked = &mut self.circ.derived.parked;
+            if parked.len() <= s {
+                parked.resize_with(s + 1, Default::default);
+            }
+            let (when, list) = &mut parked[s];
+            if *when != self.now + 1 {
+                *when = self.now + 1;
+                list.clear();
+                list.extend(net.held_items());
+            }
+            list.iter().filter(|p| r.lines.contains(&p.0)).for_each(|p| add(&mut counts, p.1));
         }
-        self.times.sampled += list.len() as u64;
-        (self.entries, self.counts, self.circ.belts) = (out, counts, list);
+        out.extend(counts.iter().map(|c| (self.protos.signals.item(c.0 .0, c.0 .1), c.1)));
+        if reads & read::PULSE != 0 && !counts.is_empty() {
+            self.circ.touch(id); // to end the pulse
+        }
+        self.counts = counts;
     }
 
-    fn belt_spans(&self, b: &mut BeltRead, whole: bool) {
-        let s = self.ents.info(b.id).expect("listed while alive").surface;
-        let net = &self.belts[s.idx()].net;
-        let pieces = if whole { self.belt_run_of(s, b.id) } else { vec![b.id] };
-        b.spans.clear();
-        for id in pieces {
-            let Some(lines) = self.belts[s.idx()].tiles.lines(id) else { continue };
-            for &l in lines.iter().take(4).filter(|l| l.is_some()) {
-                let (at, len) = (net.locate(l, 0), net.line_desc(l).len as i32);
-                b.spans.push((at.seg, at.pos, at.pos + len));
-            }
+    // --- watching ------------------------------------------------------------------
+
+    /// A belt starts or stops being read. Stage 1 only, like any belt edit.
+    pub(crate) fn belt_reads(&mut self, id: EntityId, on: bool) {
+        let s = self.ents.info(id).expect("a live belt").surface;
+        if let Some(r) = self.circ.belts.remove(&id) {
+            self.belts[s.idx()].net.unwatch(r.watch);
+        } else if !on {
+            return;
         }
-        b.spans.sort_unstable();
-        // One walk along a segment instead of one per piece.
-        b.spans.dedup_by(|next, prev| {
-            let joined = next.0 == prev.0 && next.1 == prev.2;
-            if joined {
-                prev.2 = next.2;
-            }
-            joined
-        });
+        if on {
+            self.circ.belts.insert(id, BeltRead::NEW);
+        }
+        self.circ.derived.seen.clear();
+        // An edit of nothing in particular has the belts committed.
+        self.touched(s, TileRect { x0: 0, y0: 0, w: 0, h: 0 });
     }
 
-    /// The pieces joined end to end with this one, up to the next splitter or
-    /// side entry in either direction.
-    fn belt_run_of(&self, s: SurfaceId, id: EntityId) -> Vec<EntityId> {
-        let (net, tiles) = (&self.belts[s.idx()].net, &self.belts[s.idx()].tiles);
-        let plain = |e: EntityId| tiles.splitter(e).is_none();
-        // First and last line of a piece's left lane.
-        let ends = |e: EntityId| {
-            let l = tiles.lines(e)?;
-            Some((l[0], if l[2].is_some() { l[2] } else { l[0] }))
+    /// After belts were committed: have each reader watch the lines it covers
+    /// now. Looks at nothing unless belts were edited or readers changed.
+    pub(crate) fn watch_belts(&mut self) {
+        let stale = |w: &World| {
+            let seen = &w.circ.derived.seen;
+            (0..w.belts.len()).any(|s| seen.get(s) != Some(&w.belts[s].net.version()))
         };
-        let mut run = vec![id];
-        if !plain(id) {
-            return run;
+        if self.circ.belts.is_empty() || !stale(self) {
+            return;
         }
-        let next = |e: EntityId| {
-            let (to, at) = net.line_target(ends(e)?.1)?;
-            let owner = net.line_desc(to).owner;
-            (at == 0 && plain(owner)).then_some(owner)
-        };
-        let mut e = id;
-        while let Some(n) = next(e).filter(|n| *n != id) {
-            run.push(n);
-            e = n;
-            if run.len() > tiles_limit(net) {
-                break;
+        let seen = std::mem::take(&mut self.circ.derived.seen);
+        let mut list = std::mem::take(&mut self.circ.belts);
+        let mut edited = false;
+        for (&id, r) in &mut list {
+            let s = self.ents.info(id).expect("listed while alive").surface.idx();
+            if seen.get(s) == Some(&self.belts[s].net.version()) {
+                continue;
             }
-        }
-        if next(e) == Some(id) {
-            return run; // a ring
-        }
-        let mut e = id;
-        while let Some(p) = self.belt_before(s, e, |p| next(p) == Some(e)).filter(|p| *p != id) {
-            run.push(p);
-            e = p;
-            if run.len() > tiles_limit(net) {
-                break;
+            let whole = self.circ.row(id).expect("listed while attached").control.reads & read::WHOLE_BELT != 0;
+            let mut lines = self.belt_lines(id, whole);
+            let net = &mut self.belts[s].net;
+            // Shorter ones are stubs that no item rests on.
+            lines.retain(|l| net.line_desc(*l).len >= MAX_SPEED as u16);
+            if lines == r.lines && net.watch_token(r.watch) == Some(id.0) {
+                continue;
             }
+            net.unwatch(r.watch);
+            r.watch = net.watch(&lines, id.0).expect("lines of a live belt");
+            r.lines = lines;
+            edited = true;
+            self.circ.touch(id);
         }
-        run
+        self.circ.belts = list;
+        if edited {
+            self.commit_belts();
+        }
+        self.circ.derived.seen = self.belts.iter().map(|b| b.net.version()).collect();
     }
 
-    /// The piece that `leads` here: next to it, or the other end of a tunnel.
-    fn belt_before(&self, s: SurfaceId, id: EntityId, leads: impl Fn(EntityId) -> bool) -> Option<EntityId> {
-        let info = self.ents.info(id)?;
-        let (x, y) = info.pos.tile();
-        let at = |d: Dir, n: i32| {
-            let (dx, dy) = d.step();
-            self.surfaces[s.idx()].at(x + dx * n, y + dy * n)
-        };
-        let ok = |e: &EntityId| e.is_some() && self.belts[s.idx()].tiles.lines(*e).is_some() && leads(*e);
-        let reach = match self.protos.entities[info.proto.idx()].data {
-            EntityData::Belt { kind: 1, max_distance, .. } => max_distance as i32,
-            _ => 1,
-        };
-        let back = info.dir.opposite();
-        let sides = [info.dir.rotated(12), info.dir.rotated(4)];
-        (1..=reach).map(|n| at(back, n)).chain(sides.map(|d| at(d, 1))).find(|e| ok(e))
+    /// Lines of one piece, or of the whole runs its lanes are part of.
+    fn belt_lines(&self, id: EntityId, whole: bool) -> Vec<LineId> {
+        let Some(info) = self.ents.info(id) else { return vec![] };
+        let b = &self.belts[info.surface.idx()];
+        let own = b.tiles.lines(id).copied().unwrap_or([LineId::NONE; 8]);
+        let mut lines = vec![];
+        if whole {
+            own.iter().take(2).filter(|l| l.is_some()).for_each(|l| b.net.run_of(*l, &mut lines));
+        } else {
+            lines.extend(own.iter().take(4).filter(|l| l.is_some()));
+        }
+        lines
     }
 
-    // --- stopping ---------------------------------------------------------------
+    // --- stopping -------------------------------------------------------------------
 
-    /// Stage 1: let a belt run or stop it. A stopped piece hands nothing on, so
-    /// what is on it closes up to its end and stands.
+    /// Let a belt run or hold it where it stands.
     pub(crate) fn belt_run(&mut self, id: EntityId, on: bool) {
-        let info = *self.ents.info(id).expect("a live belt");
+        let info = self.ents.info(id).expect("a live belt");
         if !matches!(self.protos.entities[info.proto.idx()].data, EntityData::Belt { kind: 0, .. }) {
             return;
         }
@@ -183,25 +211,23 @@ impl World {
             (Err(at), false) => list.insert(at, id),
             (Ok(at), true) => {
                 list.remove(at);
-                // Putting it back finds its links as the layout is now.
-                self.rebuild_piece(id, |_| {});
             }
             _ => return,
         }
-        self.touched(info.surface, self.rect(&info));
+        self.hold_belt(id, !on);
+    }
+    fn hold_belt(&mut self, id: EntityId, hold: bool) {
+        let b = &mut self.belts[self.ents.info(id).expect("a live belt").surface.idx()];
+        let lines = b.tiles.lines(id).copied().unwrap_or([LineId::NONE; 8]);
+        for l in lines.into_iter().filter(|l| l.is_some()) {
+            b.net.set_hold(l, hold).expect("a belt's own line");
+        }
     }
 
-    /// Before belt edits are committed: they may have joined up stopped pieces.
+    /// Before belt edits are committed: a piece that was rebuilt has new lines.
     pub(crate) fn hold_stopped_belts(&mut self) {
-        let World { circ: Circ { stopped, .. }, belts, ents, .. } = self;
-        for id in stopped.iter() {
-            let b = &mut belts[ents.info(*id).expect("a live belt").surface.idx()];
-            let lines = b.tiles.lines(*id).copied().unwrap_or([LineId::NONE; 8]);
-            for l in lines.into_iter().take(2).filter(|l| l.is_some()) {
-                if b.net.line_target(l).is_some() {
-                    b.net.link(l, None).expect("a belt's own line");
-                }
-            }
+        for i in 0..self.circ.stopped.len() {
+            self.hold_belt(self.circ.stopped[i], true);
         }
     }
 
@@ -229,20 +255,21 @@ impl World {
         b.net.configure_splitter(s, cfg);
     }
 
-    /// For the redraw of a stopped belt: whether it stands still.
+    /// Whether a condition holds this belt.
     pub fn belt_stopped(&self, id: EntityId) -> bool {
         self.circ.stopped.binary_search(&id).is_ok()
     }
-    /// Pieces a belt reads, itself first.
+    /// The pieces a belt reads when it reads its whole run, along the belt.
     pub fn belt_read_run(&self, id: EntityId) -> Vec<EntityId> {
-        match self.ents.locate(id) {
-            Some((Class::Belt, _)) => self.belt_run_of(self.ents.info(id).expect("located").surface, id),
-            _ => vec![],
+        let mut run = vec![];
+        if let Some(info) = self.ents.info(id) {
+            for l in self.belt_lines(id, true) {
+                let e = self.belts[info.surface.idx()].net.line_desc(l).owner;
+                if !run.contains(&e) {
+                    run.push(e);
+                }
+            }
         }
+        run
     }
-}
-
-/// More pieces than exist: a guard against rings that do not lead back.
-fn tiles_limit(net: &BeltNet) -> usize {
-    net.segments().count() * (tp_belt::SEG_CAP as usize / 64) + 8
 }
