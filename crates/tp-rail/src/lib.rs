@@ -253,7 +253,12 @@ struct Train {
     since: Tick,
     activity: Tick,
     timer: Tick,
-    traction_ticks: u64,
+    /// Ticks spent pulling towards the first and towards the last carriage,
+    /// and the counts at which to report [`Event::Refuel`].
+    traction: [u64; 2],
+    refuel: [u64; 2],
+    /// Speed to start with on the next departure, for restored trains.
+    launch: u32,
     watching: Vec<u32>,
 }
 
@@ -353,6 +358,13 @@ impl Rail {
         self.refresh_signals();
     }
 
+    /// Sets the time of a railway that has no trains yet, so that restored
+    /// trains can have arrived before it.
+    pub fn start_at(&mut self, now: Tick) {
+        debug_assert!(self.trains.is_empty());
+        self.now = now;
+    }
+
     pub fn now(&self) -> Tick {
         self.now
     }
@@ -423,6 +435,31 @@ impl Rail {
         }
         self.abandon_stop(stop.0, true);
         self.wake_name(name);
+        Ok(())
+    }
+
+    /// Gives a stop another name. Trains bound for it look for a new way; one
+    /// that stands there stays.
+    pub fn rename_stop(&mut self, stop: StopId, name: NameId) -> Result<(), RailError> {
+        let old = self.stop_ref(stop)?.name;
+        if name.is_none() {
+            return Err(RailError::Invalid);
+        }
+        if old == name.0 {
+            return Ok(());
+        }
+        self.abandon_stop(stop.0, false);
+        if let Some(n) = self.names.get_mut(&old) {
+            n.stops.retain(|&x| x != stop.0);
+        }
+        self.stops[stop.idx()].name = name.0;
+        // In id order, as after loading.
+        let list = &mut self.names.entry(name.0).or_default().stops;
+        let at = list.binary_search(&stop.0).unwrap_or_else(|i| i);
+        list.insert(at, stop.0);
+        self.wake_name(old);
+        self.wake_name(name.0);
+        self.wake_no_path();
         Ok(())
     }
 
@@ -600,9 +637,18 @@ impl Rail {
         self.train_ref(train).map_or(&[], |t| &t.cars)
     }
 
-    /// Ticks this train has spent pulling, for fuel use.
-    pub fn traction_ticks(&self, train: TrainId) -> u64 {
-        self.train_ref(train).map_or(0, |t| t.traction_ticks)
+    /// Ticks this train has spent pulling, for fuel use: towards its first and
+    /// towards its last carriage.
+    pub fn traction_ticks(&self, train: TrainId) -> [u64; 2] {
+        self.train_ref(train).map_or([0; 2], |t| t.traction)
+    }
+
+    /// Asks for [`Event::Refuel`] once the counts of [`Rail::traction_ticks`]
+    /// reach these. Each is reported once.
+    pub fn set_refuel(&mut self, train: TrainId, at: [u64; 2]) -> Result<(), RailError> {
+        self.train_ref(train)?;
+        self.trains[train.idx()].refuel = at;
+        Ok(())
     }
 
     /// The leading end in the direction of travel.
@@ -627,16 +673,34 @@ impl Rail {
                 d += sched::coupling(&tr.cars[i - 1], c);
             }
             let e = d + c.joint_distance as i64;
-            let at = |d: i64| {
-                if !tr.flipped {
-                    return self.behind(train.0, d);
-                }
-                let p = self.behind(train.0, tr.len - d);
-                TrackPos { piece: p.piece, dir: p.dir ^ 1, offset: self.pieces[p.piece.idx()].len - p.offset }
-            };
-            out.push(CarriageSpot { index: i as u32, front: at(d), back: at(e) });
+            out.push(CarriageSpot { index: i as u32, front: self.from_front(train.0, d), back: self.from_front(train.0, e) });
             d = e;
         }
+    }
+
+    fn from_front(&self, t: u32, d: i64) -> TrackPos {
+        let tr = &self.trains[t as usize];
+        if !tr.flipped {
+            return self.behind(t, d);
+        }
+        let p = self.behind(t, tr.len - d);
+        TrackPos { piece: p.piece, dir: p.dir ^ 1, offset: self.pieces[p.piece.idx()].len - p.offset }
+    }
+
+    /// The track position `distance` behind the outer end of carriage 0, seen
+    /// facing that end.
+    pub fn train_point(&self, train: TrainId, distance: u32) -> Option<TrackPos> {
+        self.train_ref(train).ok().map(|_| self.from_front(train.0, distance as i64))
+    }
+
+    /// Trains in the section a piece belongs to. A train may be named twice.
+    pub fn section_trains(&self, section: SectionId) -> impl Iterator<Item = TrainId> + '_ {
+        self.sections.get(section.idx()).into_iter().flat_map(|s| s.trains.iter().map(|&t| TrainId(t)))
+    }
+
+    /// Whether a train stands where another one is.
+    pub fn is_overlapping(&self, train: TrainId) -> bool {
+        self.train_ref(train).is_ok() && self.meets_other(train.0)
     }
 
     /// Pieces under the train, head first, for saving a train elsewhere.
@@ -691,7 +755,9 @@ impl Train {
             since: 0,
             activity: 0,
             timer: 0,
-            traction_ticks: 0,
+            traction: [0; 2],
+            refuel: [u64::MAX; 2],
+            launch: 0,
             watching: Vec::new(),
         }
     }
