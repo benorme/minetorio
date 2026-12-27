@@ -23,7 +23,9 @@
 //!   `World::set_generator_output` for what a generator could give. Ores with
 //!   `needs_fluid` are skipped by `drill_start`.
 //! - Beacons: `World::set_beacon_effects`.
-//! - Circuits, trains, robots: their stages in `world.rs`.
+//! - Trains, robots: their stages in `world.rs`.
+//! - Tanks and pumps on wires: call `World::set_tank_reading`, ask
+//!   `World::circuit_enabled`.
 #![forbid(unsafe_code)]
 
 #[macro_use]
@@ -31,6 +33,12 @@ pub mod snap;
 pub mod action;
 pub mod belts;
 pub mod build;
+// --- circuits ---
+mod circuit_belts;
+pub mod circuits;
+pub mod control;
+pub mod signals;
+pub mod testing_circuits;
 pub mod crafter;
 pub mod drill;
 pub mod entity;

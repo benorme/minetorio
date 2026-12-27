@@ -89,6 +89,8 @@ def _top(f, pos, seed):
     if min(f.w, f.h) <= 2:
         return _scuff(f, pos, seed)
     big = f.w >= 6 and f.h >= 6
+    calm = f.w * f.h > 900          # a wide roof gets fewer, larger marks
+    cell, rare, speck = (9, 30, 97) if calm else (5, 40, 41) if f.w * f.h <= 256 else (5, 12, 29)
     for y in range(f.h):
         for x in range(f.w):
             t = f.px[y][x]
@@ -96,11 +98,11 @@ def _top(f, pos, seed):
                 continue
             px, _, pz = pos[y][x]
             wob = _hash(px, pz // 2, seed, 10) % 3
-            a = _hash((px + wob) // 5, (pz + wob) // 4, seed, 11) % 12
+            a = _hash((px + wob) // cell, (pz + wob) // (cell - 1), seed, 11) % rare
             if t[0] in PAINT:
                 edge = min(x, f.w - 1 - x, y, f.h - 1 - y)
                 r = _hash(px // 2, pz // 2, seed, 12)
-                if (edge == 0 and r % 4 == 0) or r % 23 == 0:
+                if (edge == 0 and r % 4 == 0) or r % (61 if calm else 23) == 0:
                     f.set(x, y, ("iron", 1) if r % 3 else ("rust", 1))
                     continue
             if not big:
@@ -111,5 +113,5 @@ def _top(f, pos, seed):
                 f.set(x, y, ("oil", 3)) if _hash(px, pz, seed, 14) % 4 else f.step(x, y, -1)
             elif a == 2 and _hash(px, pz, seed, 15) % 3 == 0:
                 f.set(x, y, ("dust", 1))
-            elif _hash(px // 2, pz, seed, 16) % 29 == 0:
+            elif _hash(px // 2, pz, seed, 16) % speck == 0:
                 f.set(x, y, ("dust", 0))

@@ -120,6 +120,7 @@ name = "tp-ffi"
 version = "0.1.0"
 dependencies = [
  "tp-base",
+ "tp-circuit",
  "tp-import",
  "tp-sim",
 ]
@@ -169,6 +170,7 @@ version = "0.1.0"
 dependencies = [
  "tp-base",
  "tp-belt",
+ "tp-circuit",
  "tp-power",
 ]
 

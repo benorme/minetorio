@@ -18,13 +18,21 @@ tp-logi = { path = "crates/tp-logi" }
 tp-sim = { path = "crates/tp-sim" }
 tp-import = { path = "crates/tp-import" }
 
+# Day-to-day builds are kept small and quick: no debug info, thin LTO.
+# The library shipped inside the mod jar is built with `--profile dist`.
 [profile.release]
 opt-level = 3
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+debug = false
 # Unwinding stays on so tp-ffi can catch a core panic at the boundary and
 # report it instead of taking the whole game down.
-debug = 1
+
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
 
 [profile.dev]
 opt-level = 1
+debug = false
+incremental = false

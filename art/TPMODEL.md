@@ -26,8 +26,9 @@ it has no model. Names starting `kit-` are parts and stand-ins, not prototypes.
 
 Seven kinds, three interchangeable variants each (`_0`, `_1`, `_2`):
 `bare_earth`, `turf` (dead grass), `sand`, `stone_path`, `concrete`, `rock`,
-`shallows`. Variant 2 of `concrete` has an oil stain and variant 1 a crack: use
-them for about one tile in ten each, or the stains line up in a pattern.
+`shallows`. Variants are quiet enough to pick evenly by position.
+`concrete_1` has a hairline crack and `concrete_2` light pitting; weighting them
+lower (8:1:1) looks a little better still.
 
 ## Space
 

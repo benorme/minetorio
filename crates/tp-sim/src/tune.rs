@@ -32,6 +32,20 @@ pub const AUTO_WIRES: usize = 5;
 /// only; it matches the measured curve lengths.
 pub const LANE_OFFSET: i32 = 60;
 
+// --- circuits ---
+/// VERIFY: wire reach of entities that are neither poles nor circuit devices,
+/// for wires made by a player, in units.
+pub const CIRCUIT_REACH: i32 = 9 * tp_base::FX;
+/// VERIFY: an arm whose condition fails still delivers what it holds and
+/// swings back; otherwise it stops at either end of its swing. (Machines
+/// freeze in mid-craft; that is measured.)
+pub const STOPPED_ARM_DELIVERS: bool = true;
+/// VERIFY: lamps without a condition shine while sunlight is at most this much
+/// of full, in 1/2^32.
+pub const LAMP_LIGHT: u64 = 1 << 31;
+/// VERIFY: weight one rocket lifts, for the rocket capacity signal.
+pub const ROCKET_LIFT: f64 = 1_000_000.0;
+
 /// Cost only, not behaviour that a trace could show: arrivals nearer than this
 /// many ticks use the timing wheel, later ones a lane waiter.
 pub const ARRIVAL_TIMER: u32 = 16;
