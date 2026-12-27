@@ -181,6 +181,40 @@ only, shape, full, and studies of inserters, the lab and the belt family),
 plus an expanded hero set. Outputs go to `local/art-directions/hp-*/`. The
 main build stays paused during this round.
 
+### Round two: done, waiting for the owner to choose (2026-12-27, late)
+
+All sixteen agents finished. Code is in `art/explore/hp-*` with the double-scale
+presenter in `art/explore/_shared2`; sheets are under `local/art-directions/`
+(not committed). Rebuild the comparison with
+`python3 art/explore/_shared2/compare.py` (about two minutes), then open
+`local/art-directions/compare2/index.html`; `by-machine/<name>.png` shows one
+machine across every variant and `feet.png` shows every variant from the same
+spot at ground level.
+
+| Folder | Freedom | Result in one line |
+|---|---|---|
+| `hp-base2x` | control | round one's art at the new scale |
+| `hp-tex-dark`, `hp-tex-real`, `hp-tex-worn` | texture only | paint alone removes much of the arcade look; thick slabs and stepped drums remain |
+| `hp-col-iron`, `-drab`, `-dulled`, `-night`, `-two-tone` | colour only | my order: Iron, Drab, Dulled, Night, Two-tone; families stop reading below about Oklab lightness 0.35 |
+| `hp-shape-mass`, `-diesel`, `-eng`, `-detail` | shape | Diesel Works and Full kit (`-detail`) are strongest from the ground; Full kit has true round vessels |
+| `hp-free-dark` ("Black Works"), `hp-free-real` | full | Black Works is the closest single answer to "darker, more dieselpunk"; both overrun the 600-quad budget on the chemical plant |
+| `hp-study-arms`, `-belts`, `-lab` | study | arms: A knuckle-boom; belts: A trough for early tiers, D covered gallery for late; lab: D vacuum test cell |
+| `hp-reference` | reference | 40 machines (adds rail, power, refining, defence, robots) in one style, 12,018 quads |
+
+Ideas worth carrying whichever set wins: age follows technology (`hp-tex-worn`:
+early machines rusted, late ones clean), true round vessels built from turned
+boxes, shading worked out from each model's own shape, human-size ladders,
+rails and doors.
+
+What the game must gain for any of these: rotated boxes drawn in bulk, a
+translucent layer for glass, light-giving pixels, 32-pixel-per-tile models, and
+the within-machine corner darkening the presenter adds (the game will not do it
+by default). Every set's inserter and fast inserter look too alike; that needs
+its own answer.
+
+Next, once the owner chooses: merge the choices into one style bible, rebuild
+about ten hero machines, put them in the game for sign-off, then scale out.
+
 ## Queue
 
 1. Map export format 3 (combat and space) onto the two wirings once merged.
