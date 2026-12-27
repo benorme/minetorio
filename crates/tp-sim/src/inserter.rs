@@ -386,10 +386,10 @@ impl World {
         let [from, to] = self.inserter_points(i);
         let h = self.inserters.hot[i];
         let base = self.ents.info(h.id).expect("row without entity").pos;
-        let s = &self.surfaces[h.surface.idx()];
         let at = |p: Pos| {
             let (x, y) = p.tile();
-            Some(s.at(x, y)).filter(|e| e.is_some() && *e != h.id)
+            Some(self.port_at(h.surface, x, y)) // --- rail ---
+                .filter(|e| e.is_some() && *e != h.id)
         };
         let (from_e, to_e) = (at(from), at(to));
         let mut n = Hot { src: [NOTHING; 2], dst: NOTHING, src_at: [0; 2], dst_at: 0, ..h };
@@ -419,7 +419,7 @@ impl World {
                 n.flags |= DST_LANE;
             } else {
                 n.dst = e.0;
-                if let Some((Class::Chest, _)) = self.ents.locate(e) {
+                if let Some((Class::Chest | Class::Stock, _)) = self.ents.locate(e) {
                     n.flags |= DST_STORE;
                 }
             }

@@ -21,10 +21,16 @@ pub enum Class {
     Pole = 8,
     /// Solar panels, generators and accumulators.
     Source = 9,
+    // --- rail ---
+    Track = 10,
+    RailSignal = 11,
+    TrainStop = 12,
+    /// Locomotives and wagons.
+    Stock = 13,
 }
 
 impl Class {
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 14;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -36,6 +42,11 @@ impl Class {
         Class::Lab,
         Class::Pole,
         Class::Source,
+        // --- rail ---
+        Class::Track,
+        Class::RailSignal,
+        Class::TrainStop,
+        Class::Stock,
     ];
 
     pub fn of(data: &EntityData) -> Class {
@@ -49,6 +60,11 @@ impl Class {
             EntityData::Lab { .. } => Class::Lab,
             EntityData::Pole { .. } => Class::Pole,
             EntityData::Solar { .. } | EntityData::Accumulator { .. } | EntityData::Generator { .. } => Class::Source,
+            // --- rail ---
+            EntityData::Track { .. } => Class::Track,
+            EntityData::RailSignal { .. } => Class::RailSignal,
+            EntityData::TrainStop {} => Class::TrainStop,
+            EntityData::Stock { .. } => Class::Stock,
             _ => Class::Inert,
         }
     }

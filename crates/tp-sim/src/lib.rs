@@ -23,7 +23,8 @@
 //!   `World::set_generator_output` for what a generator could give. Ores with
 //!   `needs_fluid` are skipped by `drill_start`.
 //! - Beacons: `World::set_beacon_effects`.
-//! - Circuits, trains, robots: their stages in `world.rs`.
+//! - Circuits, robots: their stages in `world.rs`.
+//! - Trains (`rail.rs`): search for `SEAM` for circuit conditions and pumps.
 #![forbid(unsafe_code)]
 
 #[macro_use]
@@ -42,6 +43,13 @@ pub mod lab;
 pub mod port;
 pub mod power;
 pub mod proto;
+// --- rail ---
+pub mod rail;
+pub mod rail_build;
+pub mod rail_geom;
+pub mod rail_sched;
+pub mod rail_testing;
+pub mod rail_view;
 pub mod stats;
 pub mod surface;
 pub mod testing;

@@ -22,7 +22,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 2;
+pub const SNAPSHOT_VERSION: u32 = 3;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -63,6 +63,8 @@ pub struct World {
     pub(crate) poles: Vec<PoleRow>,
     pub(crate) sources: Vec<SourceRow>,
     pub(crate) forces: Vec<Force>,
+    // --- rail ---
+    pub(crate) rails: crate::rail::Rails,
     /// Saved but not hashed: peers may hold different future input.
     actions: BTreeMap<(Tick, (PlayerId, u32)), ActionKind>,
     /// Saved but not hashed: drained at the host's pace.
@@ -84,7 +86,7 @@ pub struct World {
 macro_rules! world_state {
     ($m:ident) => {
         $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, chests, crafters,
-            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces)
+            belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces, rails)
     };
 }
 
@@ -124,6 +126,7 @@ impl World {
             poles: Vec::new(),
             sources: Vec::new(),
             forces: Vec::new(),
+            rails: Default::default(),
             actions: BTreeMap::new(),
             events: Vec::new(),
             edits: Vec::new(),
@@ -323,7 +326,9 @@ impl World {
     /// Seams for later phases. Anything they wake runs next tick.
     fn stage_fluids(&mut self) {}
     fn stage_circuits(&mut self) {}
-    fn stage_trains(&mut self) {}
+    fn stage_trains(&mut self) {
+        self.stage_rail()
+    }
     fn stage_robots(&mut self) {}
 
     // --- class dispatch ---------------------------------------------------------
@@ -336,6 +341,8 @@ impl World {
             Class::Lab => self.lab_timer(i),
             Class::Loader => self.ents.enqueue(self.loaders[i].id),
             Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
+            // --- rail ---
+            Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => {}
         }
     }
 
@@ -347,6 +354,9 @@ impl World {
             Class::Lab => self.lab_wake(i),
             Class::Loader => self.loader_wake(i),
             Class::Inert | Class::Chest | Class::Belt | Class::Pole | Class::Source => {}
+            // --- rail ---
+            Class::Stock => self.stock_wake(i),
+            Class::Track | Class::RailSignal | Class::TrainStop => {}
         }
     }
 
@@ -398,6 +408,8 @@ impl World {
                 self.sources.push(SourceRow { id });
                 id
             }
+            // --- rail ---
+            (Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock, _) => self.rail_row_insert(class, info),
             _ => {
                 let id = self.ents.add(info, Class::Inert, self.inert.len() as u32);
                 self.inert.push(InertRow { id });
@@ -430,6 +442,8 @@ impl World {
                 drop_row!(chests)
             }
             Class::Crafter => self.crafter_remove(i, player),
+            // --- rail ---
+            Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => self.rail_row_remove(class, i, player),
         }
     }
 
@@ -461,6 +475,8 @@ impl World {
             }
             (Class::Lab, i) if r == role::INPUT => self.labs.hot[i].input,
             (Class::Lab, i) if r == role::MODULES => self.labs.cold[i].modules,
+            // --- rail ---
+            (Class::Stock, i) => crate::rail::stock_inventory(&self.rails.stock[i], r),
             _ => return None,
         };
         inv.is_some().then_some(inv)
@@ -595,6 +611,13 @@ impl World {
                 }
                 self.set_ores(surface, &tiles);
             }
+            // --- rail ---
+            kind @ (ActionKind::SetStop { .. }
+            | ActionKind::SetSchedule { .. }
+            | ActionKind::SetTrainManual { .. }
+            | ActionKind::SendTrain { .. }
+            | ActionKind::PartTrain { .. }
+            | ActionKind::JoinTrain { .. }) => self.rail_action(kind)?,
         }
         Ok(())
     }
@@ -650,6 +673,10 @@ impl World {
     /// Whether an entity may stand here, ignoring `except` itself.
     fn placeable(&self, info: &EntityInfo, except: EntityId) -> Result<(), Reject> {
         let p = &self.protos.entities[info.proto.idx()];
+        // --- rail ---
+        if p.solid && self.track_in(info.surface, self.rect(info)) {
+            return Err(Reject::Blocked);
+        }
         let s = &self.surfaces[info.surface.idx()];
         for (x, y) in self.rect(info).tiles() {
             let (tile, at) = (s.tile(x, y), s.at(x, y));
@@ -673,15 +700,18 @@ impl World {
         if square && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
+        let (class, solid) = (Class::of(&p.data), p.solid);
         self.placeable(&info, EntityId::NONE)?;
-        let id = self.place(info, Class::of(&p.data), p.solid, true);
+        self.rail_check(&info, class)?; // --- rail ---
+        let id = self.place(info, class, solid, true);
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
         Ok(())
     }
 
-    /// Put an entity down: its row, its tiles, its power, lanes and watches.
-    pub(crate) fn place(&mut self, info: EntityInfo, class: Class, solid: bool, auto_wire: bool) -> EntityId {
+    /// The first half of `place`: the row and the tiles. Rolling stock has no
+    /// tiles; it moves.
+    pub(crate) fn place_unlinked(&mut self, info: EntityInfo, class: Class, solid: bool) -> EntityId {
         assert!(self.ents.next_id().0 < MAX_ENTITIES, "out of entity ids");
         self.force_mut(info.force);
         let id = self.class_insert(class, info);
@@ -689,14 +719,23 @@ impl World {
         let s = &mut self.surfaces[info.surface.idx()];
         if solid {
             s.cover(rect, id);
-        } else {
+        } else if class != Class::Stock {
             s.add_overlay(rect, id);
         }
+        id
+    }
+
+    /// Put an entity down: its row, its tiles, its power, lanes and watches.
+    pub(crate) fn place(&mut self, info: EntityInfo, class: Class, solid: bool, auto_wire: bool) -> EntityId {
+        let id = self.place_unlinked(info, class, solid);
+        let rect = self.rect(&info);
         match class {
             Class::Pole => self.connect_pole(id, auto_wire),
             Class::Belt | Class::Loader => self.connect_belt(id, &info),
             Class::Inert | Class::Chest => {}
             Class::Crafter | Class::Inserter | Class::Drill | Class::Lab | Class::Source => self.connect_member(id),
+            // --- rail ---
+            Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock => self.connect_rail(id, class),
         }
         self.watch(id);
         self.edits.push((info.surface, rect));
@@ -707,6 +746,7 @@ impl World {
     }
 
     fn mine(&mut self, id: EntityId, player: PlayerId) -> Result<(), Reject> {
+        self.rail_detach(id)?; // --- rail ---
         let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         let info = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         let rect = self.rect(&info);
@@ -747,6 +787,10 @@ impl World {
             return Err(Reject::NotSupported);
         }
         let (class, row) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
+        // --- rail ---
+        if matches!(class, Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock) {
+            return Err(Reject::NotSupported);
+        }
         let square = matches!(class, Class::Belt | Class::Loader | Class::Inserter | Class::Drill);
         if square && !dir.is_cardinal() {
             return Err(Reject::NotSupported);
@@ -796,6 +840,9 @@ impl World {
             (Class::Drill | Class::Lab, role::MODULES) if self.protos.items[st.item.idx()].is_module => 1,
             // The slots' own filters sort the packs.
             (Class::Lab, role::INPUT) => stack,
+            // --- rail ---
+            (Class::Stock, role::MAIN) => stack,
+            (Class::Stock, role::FUEL) if self.engine_burns(i, st.item) => stack,
             _ => 0,
         };
         let only = (slot != ANY_SLOT).then_some(slot);

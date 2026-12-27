@@ -48,7 +48,8 @@ impl Default for ArmSetup {
 }
 
 pub struct WorldBuilder {
-    w: World,
+    pub(crate) w: World,
+    pub(crate) trains: Vec<crate::rail_build::Restore>, // --- rail ---
     auto_wires: bool,
     lens: Vec<(EntityId, u8, u16)>,
     links: Vec<((EntityId, u8), Option<(EntityId, u8, u16)>)>,
@@ -65,6 +66,7 @@ impl WorldBuilder {
     pub fn new(protos: Arc<Prototypes>, seed: u64) -> WorldBuilder {
         WorldBuilder {
             w: World::new(protos, seed),
+            trains: vec![],
             auto_wires: false,
             lens: vec![],
             links: vec![],
@@ -79,7 +81,7 @@ impl WorldBuilder {
     pub fn protos(&self) -> &Arc<Prototypes> {
         self.w.protos()
     }
-    fn count(&mut self, ok: bool) {
+    pub(crate) fn count(&mut self, ok: bool) {
         self.ignored += !ok as u32;
     }
 
@@ -309,6 +311,7 @@ impl WorldBuilder {
         self.w.events.clear();
         self.w.commit_belts();
         self.w.flush_edits();
+        self.finish_rails(); // --- rail ---
         for (id, held, hand) in std::mem::take(&mut self.arms) {
             if let Some(i) = self.w.inserter_row(id) {
                 self.w.inserter_restore(i, held, hand);

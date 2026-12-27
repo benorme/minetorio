@@ -55,6 +55,16 @@ state_enum! {
         15 => SetDay { surface: SurfaceId, day: Day },
         /// Set the ore of tiles: `(x, y)`, kind, amount.
         16 => SetOre { surface: SurfaceId, tiles: Vec<(Pos, (ResourceId, u32))> },
+        // --- rail --- (a train is named by any of its carriages)
+        /// `limit` of `u32::MAX` for none.
+        40 => SetStop { entity: EntityId, name: String, limit: u32, priority: u8, enabled: bool },
+        41 => SetSchedule { entity: EntityId, schedule: crate::rail_sched::TrainSchedule, current: u32 },
+        42 => SetTrainManual { entity: EntityId, manual: bool },
+        /// Leave for a record now.
+        43 => SendTrain { entity: EntityId, record: u32 },
+        /// Uncouple behind a carriage, and couple with what touches the ends.
+        44 => PartTrain { entity: EntityId },
+        45 => JoinTrain { entity: EntityId },
     }
 }
 
@@ -114,6 +124,14 @@ state_enum! {
         8 => ResearchFinished { force: ForceId, tech: u16, level: u32 },
         /// The ore on a tile (tile coordinates) is used up.
         9 => OreGone { surface: SurfaceId, x: i32, y: i32 },
+        // --- rail --- (a train is named by its first carriage)
+        /// `state` is a `tp_rail::SignalState`.
+        40 => SignalChanged { entity: EntityId, state: u8 },
+        /// `stop` is `NONE` where it went to a piece of track.
+        41 => TrainArrived { train: EntityId, stop: EntityId },
+        42 => TrainDeparted { train: EntityId, stop: EntityId },
+        /// Two trains started to overlap.
+        43 => TrainsMet { a: EntityId, b: EntityId },
     }
 }
 

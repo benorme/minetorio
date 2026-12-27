@@ -4,6 +4,7 @@
 
 use crate::entity::{Class, WaitKind};
 use crate::inventory::{InvId, Slot};
+use crate::proto::stock;
 use crate::tune::{FUEL_TARGET, LAB_TARGET};
 use crate::world::World;
 use tp_base::*;
@@ -51,6 +52,15 @@ impl World {
                 let n = if ok { LAB_TARGET.saturating_sub(s.count) } else { 0 };
                 Some((inv, n, self.inv.stack_size(item)))
             }
+            // --- rail ---
+            Class::Stock if self.rails.stock[i].main.is_some() => {
+                let inv = self.rails.stock[i].main;
+                if self.rails.stock[i].kind == stock::ENGINE {
+                    return self.engine_burns(i, item).then(|| self.fuel_target(inv, item, q));
+                }
+                let stack = self.protos.items.get(item.idx())?.stack_size;
+                Some((inv, self.inv.space_for(inv, item, q, stack, most), stack))
+            }
             Class::Drill if self.drill_burns(i, item) => Some(self.fuel_target(self.drills.cold[i].fuel, item, q)),
             _ => None,
         }
@@ -78,6 +88,13 @@ impl World {
             Class::Crafter => self.crafter_wants_any(i) || low_fuel(self.crafters.side_inventories(i).0),
             Class::Lab => self.inv.slots(self.labs.hot[i].input).iter().any(|s| s.count < LAB_TARGET),
             Class::Drill => low_fuel(self.drills.cold[i].fuel),
+            // --- rail ---
+            Class::Stock if self.rails.stock[i].kind == stock::ENGINE => low_fuel(self.rails.stock[i].main),
+            Class::Stock if self.rails.stock[i].main.is_some() => {
+                let inv = self.rails.stock[i].main;
+                let open = &self.inv.slots(inv)[..self.inv.bar(inv) as usize];
+                open.iter().any(|s| s.count == 0 || s.count < self.inv.stack_size(s.item))
+            }
             _ => false,
         }
     }
@@ -90,6 +107,7 @@ impl World {
             (Class::Crafter, i) => self.crafters.hot[i].input,
             (Class::Lab, i) => self.labs.hot[i].input,
             (Class::Drill, i) => self.drills.cold[i].fuel,
+            (Class::Stock, i) => self.rails.stock[i].main, // --- rail ---
             _ => return None,
         };
         inv.is_some().then_some(inv)
@@ -108,6 +126,10 @@ impl World {
             (Class::Chest, i) => Some(self.chests[i].inv),
             (Class::Crafter, i) => Some(self.crafters.hot[i].output),
             (Class::Lab, i) if for_lab => Some(self.labs.hot[i].input),
+            // --- rail ---
+            (Class::Stock, i) if self.rails.stock[i].kind != stock::ENGINE => {
+                Some(self.rails.stock[i].main).filter(|inv| inv.is_some())
+            }
             _ => None,
         }
     }

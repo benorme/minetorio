@@ -203,7 +203,7 @@ impl World {
         let at = self.drill_drop_point(i);
         let h = self.drills.hot[i];
         let (x, y) = at.tile();
-        let e = self.surfaces[self.ents.info(h.id).expect("row without entity").surface.idx()].at(x, y);
+        let e = self.port_at(self.ents.info(h.id).expect("row without entity").surface, x, y); // --- rail ---
         let (mut dst, mut dst_at, mut flags) = (NOTHING, 0, 0);
         if e.is_some() && e != h.id {
             if let Some(l) = self.lane_point(e, at) {

@@ -165,6 +165,7 @@ dependencies = [
  "tp-base",
  "tp-belt",
  "tp-power",
+ "tp-rail",
 ]
 
 [[package]]
