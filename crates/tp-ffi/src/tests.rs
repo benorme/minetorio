@@ -789,6 +789,9 @@ fn readers_never_block_or_change_the_sim() {
     let busy = factory("busy");
     assert_eq!(busy.view(0, 0, 3), OK);
     let done = AtomicBool::new(false);
+    // Under load a thread may not get a turn for thousands of ticks, so the
+    // ticking starts once every reader has read something.
+    let reading = std::sync::atomic::AtomicU32::new(0);
     let (chunks, seen) = std::thread::scope(|s| {
         let chunks = s.spawn(|| {
             let mut n = 0u64;
@@ -799,6 +802,9 @@ fn readers_never_block_or_change_the_sim() {
                 assert!(len >= 0);
                 let count = u32_at(&buf, CHUNK_TILES_BYTES) as usize;
                 assert_eq!(len as usize, CHUNK_TILES_BYTES + 16 + count * ENTITY);
+                if n == 0 {
+                    reading.fetch_add(1, Relaxed);
+                }
                 n += 1;
             }
             n
@@ -812,11 +818,17 @@ fn readers_never_block_or_change_the_sim() {
                     assert_eq!(meaning(&f), frames[(tick - base - 1) as usize], "frame of tick {tick}");
                 }
                 assert!(tick >= last);
+                if last == 0 {
+                    reading.fetch_add(1, Relaxed);
+                }
                 n += (tick != last) as u64;
                 last = tick;
             }
             n
         });
+        while reading.load(Relaxed) < 2 && !(chunks.is_finished() || reader.is_finished()) {
+            std::thread::yield_now();
+        }
         for t in 0..TICKS {
             meddle(&busy, t);
             busy.tick();
@@ -1232,11 +1244,17 @@ fn readers_do_not_disturb_a_powered_line() {
     busy.view(0, 0, 1);
     busy.tick(); // so that everything is built
     let done = AtomicBool::new(false);
+    // Under load a thread may not get a turn for thousands of ticks, so the
+    // ticking starts once every reader has read something.
+    let reading = std::sync::atomic::AtomicU32::new(0);
     std::thread::scope(|s| {
         let chunks = s.spawn(|| {
             let (mut n, mut buf) = (0u32, vec![0; 1 << 16]);
             while !done.load(Relaxed) {
                 assert!(busy.chunk_into(n as i32 % 3 - 1, 0, &mut buf) > 0);
+                if n == 0 {
+                    reading.fetch_add(1, Relaxed);
+                }
                 n += 1;
             }
             n
@@ -1248,6 +1266,9 @@ fn readers_do_not_disturb_a_powered_line() {
                 assert!(len >= 0, "{len}");
                 if len >= 0 {
                     Detail::read(buf[..len as usize].to_vec());
+                }
+                if n == 0 {
+                    reading.fetch_add(1, Relaxed);
                 }
                 n += 1;
             }
@@ -1261,11 +1282,17 @@ fn readers_do_not_disturb_a_powered_line() {
                 if tick > 1 {
                     assert_eq!(meaning(&f), frames[tick as usize - 1], "frame of tick {tick}");
                 }
+                if last == 0 {
+                    reading.fetch_add(1, Relaxed);
+                }
                 seen += (tick != last) as u32;
                 last = tick;
             }
             seen
         });
+        while reading.load(Relaxed) < 3 && !(chunks.is_finished() || details.is_finished() || reader.is_finished()) {
+            std::thread::yield_now();
+        }
         (1..TICKS).for_each(|_| busy.tick());
         done.store(true, Relaxed);
         let n = [chunks.join().unwrap(), details.join().unwrap(), reader.join().unwrap()];
@@ -1610,6 +1637,19 @@ fn robots_fly_through_the_sections() {
         last = now;
     }
     assert!(moved > 500 && loaded > 100 && chunks.len() > 1, "{moved} {loaded} {chunks:?}");
+}
+
+/// The snapshot the robots of `SectionFrameTest.java` fly in.
+#[test]
+fn java_robot_fixture_is_current() {
+    let w = fixture("robots.tps", || {
+        let file = Temp::new("robots");
+        std::fs::write(&file.0, robot_yard().save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    w.view(0, 0, 2);
+    (0..60).for_each(|_| w.tick());
+    assert!(sections(&w.raw_frame().unwrap()).iter().any(|s| !s.records[KIND_ROBOTS].is_empty()));
 }
 
 #[test]

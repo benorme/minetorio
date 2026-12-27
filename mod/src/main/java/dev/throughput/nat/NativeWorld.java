@@ -163,12 +163,16 @@ public final class NativeWorld implements AutoCloseable {
 		return call(w -> lib.eventsDrain(w, buf, (int) buf.byteSize()));
 	}
 
-	public void setView(int view, int surface, int cx, int cz, int near, int far) {
-		call(w -> lib.viewSet(w, view, (short) surface, cx, cz, (short) near, (short) far));
+	/** Radii in chunks: {@code near} for arms, machines and robots, {@code items} for belt items, at most {@code near}. */
+	public void setView(int view, int surface, int cx, int cz, int near, int items) {
+		call(w -> lib.viewSet(w, view, (short) surface, cx, cz, (short) near, (short) items));
 	}
 
-	/** Copies the latest frame, so it outlives the handle. One thread per view. */
-	public void copyFrame(int view, Frame into) {
+	/**
+	 * Brings {@code into} up to the latest frame, copying what changed. One thread
+	 * per view, and one {@code SectionFrame} per view.
+	 */
+	public void copySections(int view, SectionFrame into) {
 		this.lock.readLock().lock();
 
 		try {
@@ -178,9 +182,20 @@ public final class NativeWorld implements AutoCloseable {
 			}
 
 			long len = Integer.toUnsignedLong(into.lenOut.get(ValueLayout.JAVA_INT, 0));
-			into.set(into.ptrOut.get(ValueLayout.ADDRESS, 0).reinterpret(len));
+			into.update(into.ptrOut.get(ValueLayout.ADDRESS, 0).reinterpret(len));
 		} finally {
 			this.lock.readLock().unlock();
+		}
+	}
+
+	/** The same as flat lists; see {@link Frame} for what that costs. */
+	public void copyFrame(int view, Frame into) {
+		copySections(view, into.sections);
+
+		if (into.sections.sections.length == 0) {
+			into.clear();
+		} else {
+			into.flatten();
 		}
 	}
 

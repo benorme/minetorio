@@ -799,6 +799,15 @@ impl World {
     pub fn arm(&self, id: EntityId) -> Option<ArmPose> {
         self.inserter_row(id).map(|i| self.arm_pose(i))
     }
+    /// State and hand only, without working out the pose. An arm that stands
+    /// keeps its pose until one of these changes or it is turned.
+    #[inline]
+    pub fn arm_brief(&self, id: EntityId) -> Option<(ArmState, ItemStack)> {
+        let h = &self.inserters.hot[self.inserter_row(id)?];
+        let item = if h.count > 0 { h.item } else { ItemId::NONE };
+        let state = [ToPickup, AtPickup, ToDrop, AtDrop][h.state as usize & 3];
+        Some((state, ItemStack { item, quality: h.quality, count: h.count as u32 }))
+    }
     pub(crate) fn arm_pose(&self, i: usize) -> ArmPose {
         let (h, c) = (&self.inserters.hot[i], &self.inserters.cold[i]);
         let state = [ToPickup, AtPickup, ToDrop, AtDrop][h.state as usize & 3];

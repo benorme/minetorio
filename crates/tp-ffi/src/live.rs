@@ -30,6 +30,8 @@ const NONE: u32 = u32::MAX;
 struct Chunk {
     /// `arms` and `machines` are right.
     known: bool,
+    /// They were listed anew for this frame, so old records may be of others.
+    fresh: bool,
     /// `runs` are right; only within the item radius.
     laid: bool,
     arms: Vec<EntityId>,
@@ -104,6 +106,13 @@ fn arm(w: &World, id: EntityId, out: &mut Vec<u8>) -> bool {
         state: pose.state as u8,
     });
     matches!(pose.state, ArmState::ToPickup | ArmState::ToDrop)
+}
+
+/// Whether an arm stands as `old`, its last record, says.
+fn rests(w: &World, id: EntityId, old: &[u8]) -> bool {
+    let Some((state, held)) = w.arm_brief(id) else { return false };
+    let [a, b] = held.item.0.to_le_bytes();
+    matches!(state, ArmState::AtPickup | ArmState::AtDrop) && old[16..21] == [a, b, held.quality.0, held.count as u8, state as u8]
 }
 
 /// The record of a machine, and whether it is working.
@@ -235,6 +244,7 @@ impl Live {
         let rebuilt = std::mem::replace(&mut self.net_version, version) != version;
         for (i, sec) in self.grid.sections.iter_mut().enumerate() {
             let c = p.chunk(i);
+            sec.cache.fresh = !sec.cache.known;
             if !sec.cache.known {
                 sec.cache.learn(w, s, c);
             }
@@ -260,7 +270,13 @@ impl Live {
         self.items(w, s, now);
         for sec in &mut self.grid.sections {
             self.buf.clear();
-            let moving = sec.cache.arms.iter().fold(false, |m, &id| arm(w, id, &mut self.buf) | m);
+            let mut moving = false;
+            for (k, &id) in sec.cache.arms.iter().enumerate() {
+                match sec.records[KIND_ARMS].get(k * ARM..(k + 1) * ARM) {
+                    Some(old) if !sec.cache.fresh && rests(w, id, old) => self.buf.extend_from_slice(old),
+                    _ => moving |= arm(w, id, &mut self.buf),
+                }
+            }
             sec.put(KIND_ARMS, &mut self.buf, moving, now);
             self.buf.clear();
             let moving = sec.cache.machines.iter().fold(false, |m, &id| machine(w, id, &mut self.buf) | m);

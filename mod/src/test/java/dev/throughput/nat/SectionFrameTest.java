@@ -1,0 +1,182 @@
+package dev.throughput.nat;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.InputStream;
+import java.lang.foreign.ValueLayout;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Sections, on snapshots written by tp-ffi's tests. */
+class SectionFrameTest {
+	@TempDir
+	static Path dir;
+
+	@BeforeAll
+	static void load() throws Exception {
+		NativeWorld.loadLibrary(dir.resolve("cache"));
+	}
+
+	private static NativeWorld open(String name) throws Exception {
+		Path file = dir.resolve(name);
+
+		try (InputStream in = SectionFrameTest.class.getResourceAsStream("/" + name)) {
+			Files.write(file, in.readAllBytes());
+		}
+
+		return NativeWorld.load(file);
+	}
+
+	private static byte[] bytes(SectionFrame.Section s, int kind) {
+		return s.records(kind).toArray(ValueLayout.JAVA_BYTE);
+	}
+
+	@Test
+	void sectionsHoldWhatTheFlatFrameLists() throws Exception {
+		try (NativeWorld w = open("line.tps")) {
+			w.setView(0, 0, 0, 0, 1, 0);
+			w.setView(1, 0, 0, 0, 1, 1);
+			SectionFrame f = new SectionFrame();
+			Frame flat = new Frame();
+			Map<SectionFrame.Section, byte[]> before = new HashMap<>();
+			Map<SectionFrame.Section, Integer> versions = new HashMap<>();
+			boolean kept = false;
+
+			for (int t = 0; t < 300; t++) {
+				w.tick();
+				w.copySections(1, f);
+				w.copyFrame(1, flat);
+				assertEquals(w.now(), f.tick);
+				assertEquals(9, f.sections.length);
+				assertEquals(3, flat.arms);
+				assertEquals(3, flat.anims);
+				List<Long> a = new ArrayList<>();
+				List<Long> b = new ArrayList<>();
+
+				for (SectionFrame.Section s : f.sections) {
+					for (int i = 0; i < s.count(Layout.KIND_ITEMS); i++) {
+						int x = s.i32(Layout.KIND_ITEMS, i, 0);
+						int z = s.i32(Layout.KIND_ITEMS, i, 4);
+						assertEquals(s.cx, Math.floorDiv(x, 256 * 32));
+						a.add((long) x << 32 | z & 0xFFFFFFFFL);
+					}
+
+					// Same version, same records.
+					Integer v = versions.put(s, s.version(Layout.KIND_ITEMS));
+					byte[] old = before.put(s, bytes(s, Layout.KIND_ITEMS));
+
+					if (v != null && v == s.version(Layout.KIND_ITEMS)) {
+						assertEquals(-1, java.util.Arrays.mismatch(old, before.get(s)));
+						kept = true;
+					}
+
+					assertEquals(0, s.count(Layout.KIND_CARRIAGES) + s.count(Layout.KIND_SIGNALS));
+				}
+
+				for (int i = 0; i < flat.items; i++) {
+					b.add((long) flat.itemX(i) << 32 | flat.itemZ(i) & 0xFFFFFFFFL);
+				}
+
+				Collections.sort(a);
+				Collections.sort(b);
+				assertEquals(b, a);
+			}
+
+			assertTrue(kept);
+			assertTrue(f.at(0, 0).moves(Layout.KIND_ITEMS));
+			assertTrue(f.total(Layout.KIND_ITEMS) > 5);
+
+			// Items have a radius of their own: 0 is the centre chunk only.
+			w.copySections(0, f);
+			assertTrue((f.at(0, 0).flags & Layout.SECTION_HAS_ITEMS) != 0);
+			assertEquals(0, f.at(1, 0).flags & Layout.SECTION_HAS_ITEMS);
+
+			// Asked again without a tick, nothing is copied and nothing replaced.
+			SectionFrame.Section centre = f.at(0, 0);
+			w.copySections(0, f);
+			assertEquals(0, f.copied);
+			assertSame(centre, f.at(0, 0));
+
+			// Sections stay the same objects while in view.
+			w.setView(0, 0, 1, 0, 1, 0);
+			w.tick();
+			w.copySections(0, f);
+			assertSame(centre, f.at(0, 0));
+			assertNotNull(f.at(2, 0));
+			assertNull(f.at(-1, 0));
+			assertNull(f.at(0, 2));
+		}
+	}
+
+	@Test
+	void robotsFly() throws Exception {
+		try (NativeWorld w = open("robots.tps")) {
+			Protos p = new Protos(w);
+			w.setView(0, 0, 0, 0, 2, 0);
+			SectionFrame f = new SectionFrame();
+			Map<Integer, SectionFrame.Robot> before = new HashMap<>();
+			int followed = 0;
+			int loaded = 0;
+
+			for (int t = 0; t < 300; t++) {
+				w.tick();
+				w.copySections(0, f);
+				Map<Integer, SectionFrame.Robot> now = new HashMap<>();
+
+				for (SectionFrame.Section s : f.sections) {
+					for (int i = 0; i < s.count(Layout.KIND_ROBOTS); i++) {
+						SectionFrame.Robot r = s.robot(i);
+						SectionFrame.Robot old = before.get(r.id());
+						now.put(r.id(), r);
+						assertEquals("zz-porter", p.item(r.item()).name());
+						assertEquals(Layout.ROBOT_LOGISTIC, r.kind());
+
+						if (old != null) {
+							assertEquals(r.x(), old.x() + r.vx());
+							assertEquals(r.z(), old.z() + r.vz());
+							followed += r.vx() != 0 ? 1 : 0;
+						}
+
+						if (r.cargo() != Layout.NO_ITEM) {
+							assertEquals("ratchet", p.item(r.cargo()).name());
+							loaded += r.cargoCount();
+						}
+					}
+				}
+
+				before = now;
+			}
+
+			assertTrue(followed > 100 && loaded > 0, followed + " followed, " + loaded + " carried");
+			assertEquals(1, p.forces.size());
+			assertTrue(p.forces.get(0).players().isEmpty());
+		}
+	}
+
+	@Test
+	void wiresAreListed() throws Exception {
+		try (NativeWorld w = open("line.tps")) {
+			ChunkData c = w.queryChunk(0, 0, 0);
+			assertTrue(c.wires.length >= 3);
+
+			for (ChunkData.Wire wire : c.wires) {
+				assertTrue(wire.a() < wire.b() && wire.own());
+				assertEquals(Layout.WIRE_COPPER, wire.colour());
+				assertEquals(w.queryEntity(wire.a()).entity().x(), wire.ax());
+				assertEquals(w.queryEntity(wire.b()).entity().z(), wire.bz());
+			}
+		}
+	}
+}

@@ -107,6 +107,31 @@ class GoldenWireTest {
 		assertEquals(EVENTS, all);
 	}
 
+	/** Kinds past the first block, numbered in blocks of their own. */
+	@Test
+	void laterEventsDecodeToo() throws Exception {
+		List<SimEvent> want = List.of(
+				new SimEvent.Speaker(ENTITY, true, -5),
+				new SimEvent.GhostPlaced(SURFACE, new ChunkData.Entity(0x25262728, 0x090A, X, Z, 12, 2, 0)),
+				new SimEvent.GhostRemoved(0x25262728, 0x05060708),
+				new SimEvent.DeconstructMarked(ENTITY, true),
+				new SimEvent.RobotLost(0x292A, 3, 1, 0x2B2C, 3, 0x2D2E));
+		List<SimEvent> got = new ArrayList<>();
+		StringBuilder all = new StringBuilder();
+
+		try (InputStream in = GoldenWireTest.class.getResourceAsStream("/golden-wire-later.txt")) {
+			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+				if (line.startsWith("event ")) {
+					all.append(line.split(" ")[2]);
+				}
+			}
+		}
+
+		// All in one buffer, so a wrong length would derail the next.
+		SimEvent.decode(MemorySegment.ofArray(HexFormat.of().parseHex(all)), got::add);
+		assertEquals(want, got);
+	}
+
 	@Test
 	void playersMayNotShapeTheWorld() {
 		assertEquals(ACTIONS.size() - 4, ACTIONS.stream().filter(Action::allowedForPlayers).count());
