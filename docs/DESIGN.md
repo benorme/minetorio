@@ -406,18 +406,35 @@ game gives no unit number (trees, rocks, ore) are written last, by position.
 One Python generator (`art/`, standard library plus Pillow) builds every model
 and texture from code, so the look stays coherent and nothing is hand-copied.
 
+- **Mood:** heavy industry after years of hard use. Dieselpunk, not
+  steampunk: desolate, dark, rusted iron, oil and soot. Machines are hard,
+  heavy and plausible: bolted plate, cast housings, I-beams, pipe runs,
+  exhaust stacks, grilles, cable looms, poured footings. Nothing whimsical,
+  nothing shiny, no brass ornament, no oversized gears, no toy proportions.
 - **Density:** 16 px per block, the same as Minecraft. Boxes on a 1/16 grid.
-- **Palette (ours):** structure in cool slate steel; fittings in brass;
-  first-tier masonry in pale limestone and terracotta; rubber and soot for
-  moving parts. Tiers are marked by an enamel band:
-  T1 chalk, T2 teal, T3 plum, T4 ember. Three or four tones per material,
-  hue-shifted, light from the top-left, a darker bottom row, no gradients, no
-  anti-aliasing.
-- **Readable by function:** a drill is an auger in an open gantry; a
-  first-tier furnace is a squat brick kiln with a glowing arch; an assembler
-  is an enclosed press with a visible gear train; an inserter is a jointed arm
-  on a turntable; a belt is a slatted conveyor between rails. The shape says
-  what it does, the band says which tier.
+- **Palette (ours):** dark cast iron and oiled gunmetal for structure; rust in
+  three depths; weathered, chipped industrial paint for panels in drab olive,
+  dull ochre and grey-green; soot black around anything that burns; stained
+  concrete; dull, dirty glass. Low saturation and a dark value range, so the
+  only bright points are fire, molten metal and small amber indicator lamps.
+- **Weathering is part of every material**, painted deterministically: rust
+  streaks under bolts and seams, oil stains at the base and under moving
+  parts, chipped edges on paint, soot above exhausts and fireboxes, dust on
+  flat tops. Surfaces get their texture from plate seams, rivet rows and wear,
+  never from flat fills or clean outlines.
+- **Shading:** light from the top-left, darker lower courses, one restrained
+  highlight tone on edges (never white), no gradients, no anti-aliasing.
+- **Tiers** are marked by a band of chipped enamel in a fixed place on the
+  machine. The tier colours are the mod's own code and live in exactly one
+  table in the generator's palette module; nothing else names a tier hue.
+- **Ground:** dry and desolate: cracked earth, sparse dead grass, dust,
+  oil-stained concrete. Trees and rocks are drab and sparse-looking.
+- **Readable by function:** a drill is an auger in an open steel gantry; a
+  first-tier furnace is a squat, soot-blackened brick kiln with a glowing
+  firebox; an assembler is an enclosed press with access hatches and a drive
+  housing; an inserter is a jointed hydraulic arm on a turntable; a belt is a
+  slatted conveyor between steel rails. The shape says what it does, the band
+  says which tier.
 - **Format:** `tpmodel` JSON per entity: footprint in tiles, texture reference,
   and parts. Each part is a list of boxes `{from, to, faces{dir: [u0,v0,u1,v1]}}`
   in pixels from the footprint's north-west bottom corner, and is either static
