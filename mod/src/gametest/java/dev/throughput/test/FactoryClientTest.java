@@ -72,6 +72,11 @@ public final class FactoryClientTest implements FabricClientGameTest {
 		try (TestSingleplayerContext game = context.worldBuilder().create()) {
 			save = game.getWorldSave();
 			game.getServer().runCommand("gamemode spectator @a");
+			if (Boolean.getBoolean("throughput.test.review")) {
+				review(context, game);
+				return;
+			}
+
 			gallery(context, game);
 			game.getServer().runCommand("throughput open demo");
 			check(game.getServer().computeOnServer(s -> SimHost.active() != null), "/throughput open must start a sim");
@@ -144,6 +149,38 @@ public final class FactoryClientTest implements FabricClientGameTest {
 		});
 		context.runOnClient(mc -> ThroughputClient.sim().push(Action.mine(id)));
 		context.waitFor(mc -> mc.level.getBlockState(pos).isAir() && at(mc, 3, 1) == null, 100);
+	}
+
+	/** Every exhibit, from in front and above, then a few from eye level and close by. */
+	private static void review(ClientGameTestContext context, TestSingleplayerContext game) {
+		context.runOnClient(mc -> mc.gui.hud.toggle());
+		game.getServer().runCommand("execute as @a run throughput gallery");
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Gallery.DIMENSION && ThroughputClient.sim() != null);
+		int north = Gallery.get().entities.stream().mapToInt(e -> e.z() >> 8).min().orElse(0);
+		inGallery(context, game, "review-eye", "0.5 65 13.5 180 2");
+
+		for (int z = 4, row = 0; z > north - 2; z -= 13, row++) {
+			for (int x = -36; x <= 36; x += 24) {
+				inGallery(context, game, String.format(Locale.ROOT, "review-%02d-%d", row, (x + 36) / 24), x + " 77 " + z + " 180 48");
+			}
+		}
+
+		for (String model : new String[] {"assembling-machine-2", "steam-engine", "electric-mining-drill", "stone-furnace", "oil-refinery", "bulk-inserter",
+				"locomotive", "gun-turret", "track-curve", "straight-rail", "tree-05", "iron-ore", "transport-belt", "lab"}) {
+			ChunkData.Entity e = Gallery.get().find(model, 0);
+
+			if (e != null) {
+				double back = 1.2 + Math.max(e.width(Gallery.get().protos.get(e.proto())), e.depth(Gallery.get().protos.get(e.proto()))) * 0.75;
+				inGallery(context, game, "close-" + model, String.format(Locale.ROOT, "%.2f %.2f %.2f 145 30", e.x() / 256.0 + back * 0.7,
+						Surfaces.PART_Y + back * 0.9 - 0.8, e.z() / 256.0 + back * 1.1));
+			}
+		}
+
+		int middle = (north + 16) / 2;
+		distance(context, game, 14, "review-top-a", "0 " + (90 + (16 - north) / 2) + " " + middle + " 180 89");
+		sleep(400);
+		shot(context, "review-top-b");
+		report(context, "review");
 	}
 
 	private static void gallery(ClientGameTestContext context, TestSingleplayerContext game) {
