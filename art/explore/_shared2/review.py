@@ -86,8 +86,10 @@ def new(title, args):
         c = card(slug)
         if not groups:
             groups.append({"title": "", "same": False, "items": []})
-        groups[-1]["items"].append({"n": n, "slug": slug, "key": key, "name": (label[0] if label else c.get("name") or V.plain(key)),
-                                    "note": str(c.get("caption") or "")})
+        one = (c.get("items") or {}).get(key) or {}             # a task that drew several items keeps a card entry for each
+        one = one if isinstance(one, dict) else {"caption": one}
+        groups[-1]["items"].append({"n": n, "slug": slug, "key": key, "name": (label[0] if label else one.get("name") or c.get("name") or V.plain(key)),
+                                    "note": str(one.get("caption") or c.get("caption") or "")})
         reg.setdefault("shown", []).append({"n": n, "sheet": sheet, "slug": slug, "key": key})
         it = by_key.get(key)
         if it and it["status"] in ("drawing", "redo"):

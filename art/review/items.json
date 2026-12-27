@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 45,
+ "next_number": 52,
  "items": [
   {
    "key": "transport-belt",
@@ -14,8 +14,10 @@
   {
    "key": "fast-transport-belt",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-belt-tiers"
+   "status": "review",
+   "design": "fp-belt-tiers",
+   "n": 46,
+   "sheet": "sheet-07"
   },
   {
    "key": "express-transport-belt",
@@ -29,8 +31,10 @@
   {
    "key": "turbo-transport-belt",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-belt-tiers"
+   "status": "review",
+   "design": "fp-belt-tiers",
+   "n": 47,
+   "sheet": "sheet-07"
   },
   {
    "key": "underground-belt",
@@ -83,8 +87,10 @@
   {
    "key": "burner-inserter",
    "family": "Inserters",
-   "status": "drawing",
-   "design": "fp-burner-inserter"
+   "status": "review",
+   "design": "fp-burner-inserter",
+   "n": 48,
+   "sheet": "sheet-07"
   },
   {
    "key": "inserter",
@@ -98,8 +104,10 @@
   {
    "key": "long-handed-inserter",
    "family": "Inserters",
-   "status": "drawing",
-   "design": "fp-long-handed-inserter"
+   "status": "review",
+   "design": "fp-long-handed-inserter",
+   "n": 49,
+   "sheet": "sheet-07"
   },
   {
    "key": "fast-inserter",
@@ -125,14 +133,18 @@
   {
    "key": "wooden-chest",
    "family": "Chests",
-   "status": "drawing",
-   "design": "fp-early-chests"
+   "status": "review",
+   "design": "fp-early-chests",
+   "n": 50,
+   "sheet": "sheet-07"
   },
   {
    "key": "iron-chest",
    "family": "Chests",
-   "status": "drawing",
-   "design": "fp-early-chests"
+   "status": "review",
+   "design": "fp-early-chests",
+   "n": 51,
+   "sheet": "sheet-07"
   },
   {
    "key": "steel-chest",
@@ -221,19 +233,23 @@
   {
    "key": "steel-furnace",
    "family": "Smelting",
-   "status": "redo",
-   "said": "The steel furnace is the worst design so far and needs a redo - something that looks metallic and looks like an industrial wood burning stove. | 23 would be good but please remove the weird ridges on the edges, let me check it first (2026-12-27)",
+   "status": "choices",
+   "said": "The steel furnace is the worst design so far and needs a redo - something that looks metallic and looks like an industrial wood burning stove. | 23 would be good but please remove the weird ridges on the edges, let me check it first (2026-12-27) | steel furnace 45 rejected, it shouldnt be a steep pyramid, more boxy but on the right track (2026-12-28)",
    "choices": [
-    "fp-steel-furnace-a",
-    "fp-steel-furnace-b",
-    "fp-steel-furnace-c"
+    "fp-steel-furnace-d",
+    "fp-steel-furnace-e",
+    "fp-steel-furnace-f"
    ],
    "numbers": [
     21,
     22,
     23
    ],
-   "fix": "fp-steel-furnace-c"
+   "fix": "fp-steel-furnace-c",
+   "n": 45,
+   "sheet": "sheet-06",
+   "design": "fp-steel-furnace-c",
+   "base": "fp-steel-furnace-c"
   },
   {
    "key": "electric-furnace",
@@ -250,7 +266,8 @@
   {
    "key": "burner-mining-drill",
    "family": "Mining",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-burner-mining-drill"
   },
   {
    "key": "electric-mining-drill",
@@ -269,10 +286,11 @@
   {
    "key": "pumpjack",
    "family": "Mining",
-   "status": "review",
+   "status": "approved",
    "design": "fp-pumpjack",
    "n": 34,
-   "sheet": "sheet-04"
+   "sheet": "sheet-04",
+   "said": "34 pumpjack accepted (2026-12-28)"
   },
   {
    "key": "lab",
@@ -307,11 +325,11 @@
   {
    "key": "pipe",
    "family": "Fluids and refining",
-   "status": "choices",
-   "n": 11,
+   "status": "approved",
+   "n": 41,
    "sheet": "sheet-01",
-   "design": "bw-field",
-   "said": "11 the pipe needs to be a wider radius and appear more circular and more realistic to industrial large pipe.",
+   "design": "fp-pipe-c",
+   "said": "11 the pipe needs to be a wider radius and appear more circular and more realistic to industrial large pipe. | pipe 41 accepted (2026-12-28)",
    "choices": [
     "fp-pipe-a",
     "fp-pipe-b",
@@ -321,17 +339,20 @@
     39,
     40,
     41
-   ]
+   ],
+   "follow": "machines' pipe stubs, pipe-to-ground, pump and tank connections must be redrawn to this pipe (round, 20 px)"
   },
   {
    "key": "pipe-to-ground",
    "family": "Fluids and refining",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-pipe-fittings"
   },
   {
    "key": "pump",
    "family": "Fluids and refining",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-pipe-fittings"
   },
   {
    "key": "storage-tank",
@@ -345,10 +366,16 @@
   {
    "key": "offshore-pump",
    "family": "Fluids and refining",
-   "status": "review",
+   "status": "choices",
    "design": "fp-offshore-pump",
    "n": 33,
-   "sheet": "sheet-04"
+   "sheet": "sheet-04",
+   "choices": [
+    "fp-offshore-pump-a",
+    "fp-offshore-pump-b",
+    "fp-offshore-pump-c"
+   ],
+   "said": "33 offshore pump rejected, hard to tell what it is (2026-12-28)"
   },
   {
    "key": "chemical-plant",
@@ -403,31 +430,35 @@
   {
    "key": "boiler",
    "family": "Power",
-   "status": "review",
+   "status": "approved",
    "design": "fp-boiler",
    "n": 31,
-   "sheet": "sheet-04"
+   "sheet": "sheet-04",
+   "said": "31 accepted (2026-12-28)"
   },
   {
    "key": "steam-engine",
    "family": "Power",
-   "status": "review",
+   "status": "approved",
    "design": "fp-steam-engine",
    "n": 32,
-   "sheet": "sheet-04"
+   "sheet": "sheet-04",
+   "said": "32 accepted (2026-12-28)"
   },
   {
    "key": "steam-turbine",
    "family": "Power",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-steam-turbine"
   },
   {
    "key": "solar-panel",
    "family": "Power",
-   "status": "review",
+   "status": "approved",
    "design": "fp-solar-panel",
    "n": 35,
-   "sheet": "sheet-04"
+   "sheet": "sheet-04",
+   "said": "35 accepted (2026-12-28)"
   },
   {
    "key": "accumulator",
@@ -441,17 +472,20 @@
   {
    "key": "nuclear-reactor",
    "family": "Power",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-nuclear-reactor"
   },
   {
    "key": "heat-exchanger",
    "family": "Power",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-heat"
   },
   {
    "key": "heat-pipe",
    "family": "Power",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-heat"
   },
   {
    "key": "straight-rail",
@@ -489,17 +523,18 @@
    "key": "locomotive",
    "family": "Rail",
    "status": "choices",
-   "said": "The train needs redoing to look faster and more sleek yet still industrial. The train colour should be more reddy than mauve/maroon.",
+   "said": "The train needs redoing to look faster and more sleek yet still industrial. The train colour should be more reddy than mauve/maroon. | 28 is a good train start but I'd like it to look a bit cooler / less silly, give a few more from that as a base (2026-12-28)",
    "choices": [
-    "fp-train-a",
-    "fp-train-b",
-    "fp-train-c"
+    "fp-train-d",
+    "fp-train-e",
+    "fp-train-f"
    ],
    "numbers": [
     28,
     29,
     30
-   ]
+   ],
+   "base": "fp-train-a"
   },
   {
    "key": "cargo-wagon",
@@ -507,10 +542,11 @@
    "status": "choices",
    "said": "The carriages of black works foundry look pretty good. The train colour should be more reddy than mauve/maroon.",
    "choices": [
-    "fp-train-a",
-    "fp-train-b",
-    "fp-train-c"
-   ]
+    "fp-train-d",
+    "fp-train-e",
+    "fp-train-f"
+   ],
+   "base": "fp-train-a"
   },
   {
    "key": "fluid-wagon",
@@ -525,10 +561,16 @@
   {
    "key": "roboport",
    "family": "Robots",
-   "status": "review",
+   "status": "choices",
    "design": "fp-roboport",
    "n": 36,
-   "sheet": "sheet-04"
+   "sheet": "sheet-04",
+   "choices": [
+    "fp-roboport-a",
+    "fp-roboport-b",
+    "fp-roboport-c"
+   ],
+   "said": "36 rejected, shouldn't look like a control tower, more like a landing port and robot comms array hub with charging coils or something like that (2026-12-28)"
   },
   {
    "key": "logistic-robot",
@@ -543,42 +585,50 @@
   {
    "key": "small-lamp",
    "family": "Circuits",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-circuit-fixtures"
   },
   {
    "key": "arithmetic-combinator",
    "family": "Circuits",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-combinators"
   },
   {
    "key": "decider-combinator",
    "family": "Circuits",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-combinators"
   },
   {
    "key": "selector-combinator",
    "family": "Circuits",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-combinators"
   },
   {
    "key": "constant-combinator",
    "family": "Circuits",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-combinators"
   },
   {
    "key": "power-switch",
    "family": "Circuits",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-circuit-fixtures"
   },
   {
    "key": "programmable-speaker",
    "family": "Circuits",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-circuit-fixtures"
   },
   {
    "key": "display-panel",
    "family": "Circuits",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-circuit-fixtures"
   },
   {
    "key": "stone-wall",
@@ -587,11 +637,11 @@
    "n": 14,
    "sheet": "sheet-01",
    "design": "bw-field",
-   "said": "14 wall is decent but I'd like a few quite different versions to check out.",
+   "said": "14 wall is decent but I'd like a few quite different versions to check out. | all 42-44 walls rejected, they should still be concrete - think big concrete prefab walls (2026-12-28)",
    "choices": [
-    "fp-stone-wall-a",
-    "fp-stone-wall-b",
-    "fp-stone-wall-c"
+    "fp-stone-wall-d",
+    "fp-stone-wall-e",
+    "fp-stone-wall-f"
    ],
    "numbers": [
     42,
@@ -607,20 +657,23 @@
   {
    "key": "gun-turret",
    "family": "Defence",
-   "status": "review",
+   "status": "approved",
    "design": "fp-gun-turret",
    "n": 38,
-   "sheet": "sheet-04"
+   "sheet": "sheet-04",
+   "said": "38 accepted (2026-12-28)"
   },
   {
    "key": "laser-turret",
    "family": "Defence",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-laser-turret"
   },
   {
    "key": "flamethrower-turret",
    "family": "Defence",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-flamethrower-turret"
   },
   {
    "key": "artillery-turret",
@@ -645,10 +698,11 @@
   {
    "key": "radar",
    "family": "Defence",
-   "status": "review",
+   "status": "approved",
    "design": "fp-radar",
    "n": 37,
-   "sheet": "sheet-04"
+   "sheet": "sheet-04",
+   "said": "37 accepted (2026-12-28)"
   },
   {
    "key": "land-mine",
@@ -673,7 +727,8 @@
   {
    "key": "centrifuge",
    "family": "Later production",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-centrifuge"
   },
   {
    "key": "electromagnetic-plant",
@@ -946,6 +1001,48 @@
    "sheet": 5,
    "slug": "fp-stone-wall-c",
    "key": "stone-wall"
+  },
+  {
+   "n": 45,
+   "sheet": 6,
+   "slug": "fp-steel-furnace-c",
+   "key": "steel-furnace"
+  },
+  {
+   "n": 46,
+   "sheet": 7,
+   "slug": "fp-belt-tiers",
+   "key": "fast-transport-belt"
+  },
+  {
+   "n": 47,
+   "sheet": 7,
+   "slug": "fp-belt-tiers",
+   "key": "turbo-transport-belt"
+  },
+  {
+   "n": 48,
+   "sheet": 7,
+   "slug": "fp-burner-inserter",
+   "key": "burner-inserter"
+  },
+  {
+   "n": 49,
+   "sheet": 7,
+   "slug": "fp-long-handed-inserter",
+   "key": "long-handed-inserter"
+  },
+  {
+   "n": 50,
+   "sheet": 7,
+   "slug": "fp-early-chests",
+   "key": "wooden-chest"
+  },
+  {
+   "n": 51,
+   "sheet": 7,
+   "slug": "fp-early-chests",
+   "key": "iron-chest"
   }
  ]
 }
