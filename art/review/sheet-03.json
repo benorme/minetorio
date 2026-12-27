@@ -1,0 +1,74 @@
+{
+ "name": "sheet-03",
+ "title": "Field Plant: review sheet 3 (items 21 to 27)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Steel furnace, three ways (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 21,
+     "slug": "fp-steel-furnace-a",
+     "key": "steel-furnace",
+     "name": "Steel furnace: cast box stove",
+     "note": "Cast-iron box stove; fire doors on all sides, a glowing round lid"
+    },
+    {
+     "n": 22,
+     "slug": "fp-steel-furnace-b",
+     "key": "steel-furnace",
+     "name": "Steel furnace: pot-belly stove",
+     "note": "Pot-belly stove in riveted steel; four fire doors, spinning registers"
+    },
+    {
+     "n": 23,
+     "slug": "fp-steel-furnace-c",
+     "key": "steel-furnace",
+     "name": "Steel furnace: steel pyramid",
+     "note": "Sawmill plate burner with stove doors; steel blued toward the throat"
+    }
+   ]
+  },
+  {
+   "title": "Beacon, three ways (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 24,
+     "slug": "fp-beacon-a",
+     "key": "beacon",
+     "name": "Beacon: shelter and tower",
+     "note": "Transportable microwave relay: eight drums, two facing each way"
+    },
+    {
+     "n": 25,
+     "slug": "fp-beacon-b",
+     "key": "beacon",
+     "name": "Beacon: tall mast",
+     "note": "Microwave relay mast: four horns over four drums, one set each way"
+    },
+    {
+     "n": 26,
+     "slug": "fp-beacon-c",
+     "key": "beacon",
+     "name": "Beacon: heavy drum tower",
+     "note": "Microwave relay: eight drums, one for every direction, on a container"
+    }
+   ]
+  },
+  {
+   "title": "Corrected",
+   "same": false,
+   "items": [
+    {
+     "n": 27,
+     "slug": "fp-small-electric-pole",
+     "key": "small-electric-pole",
+     "name": "Small electric pole, braces fixed",
+     "note": "Rural timber line pole; steel braces run from pole to crossarm"
+    }
+   ]
+  }
+ ]
+}

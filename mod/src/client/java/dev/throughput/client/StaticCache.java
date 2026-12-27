@@ -27,7 +27,7 @@ public final class StaticCache {
 	}
 
 	/** Waits for the core if need be: for meshing threads. */
-	private SimClient.Statics chunk(int surface, int cx, int cz) {
+	public SimClient.Statics chunk(int surface, int cx, int cz) {
 		Key key = new Key(surface, cx, cz);
 		CompletableFuture<SimClient.Statics> found = this.chunks.get(key);
 

@@ -61,6 +61,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		Registry.register(BuiltInClientRegistries.DEBUG_SCREEN_ENTRY, DEBUG_LINE, new DebugLine());
 		ClientTickEvents.END_CLIENT_TICK.register(ThroughputClient::follow);
 		LevelRenderEvents.COLLECT_SUBMITS.register(DynamicRenderer.INSTANCE::submit);
+		LevelRenderEvents.AFTER_SOLID_FEATURES.register(DynamicRenderer.INSTANCE::drawKept);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 		Interaction.register();
 		SimScreens.register();
@@ -144,8 +145,8 @@ public final class ThroughputClient implements ClientModInitializer {
 
 			if (sim != null) {
 				DynamicRenderer r = DynamicRenderer.INSTANCE;
-				out.addPriorityLine(String.format(Locale.ROOT, "Throughput: %d verts, %.3f ms cpu | sim %.3f ms/tick", r.vertices(),
-						r.millis(), sim.stats().avgTickNanos() / 1e6));
+				out.addPriorityLine(String.format(Locale.ROOT, "Throughput: %d + %d verts, %.3f ms cpu | sim %.3f ms/tick", r.vertices(),
+						r.kept(), r.millis(), sim.stats().avgTickNanos() / 1e6));
 			}
 		}
 	}

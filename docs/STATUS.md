@@ -65,10 +65,33 @@ on an idle machine.
 and driving, multiplayer transport (the core is ready for it: deterministic,
 action-only, snapshots, checksums), natives for Windows and Linux.
 
-## Paused (second pause, 2026-12-27 evening)
+## Resumed (2026-12-27, about 23:55)
 
-The owner is using the machine. Nothing is running. Do not start builds,
-tests, agents or game runs until the owner says to resume.
+The owner freed the machine and asked for all build work to continue alongside
+the art review: "all the original building agents can resume, keeping in mind
+the new scale change and the ongoing texturing." The six agents in the table
+below were resumed with their own context (SendMessage to each agent id) and
+told: merge `main` first; the scale decision; keep out of `art/explore`,
+`art/review` and `local/art-*`; `nice`, at most three build jobs, own target
+directory; commit to their own branch, no merge, no push.
+
+- The verification-script agent was also asked to run the whole verification on
+  main's content and report: that is the check of the fluids-and-circuits
+  import merge (`977241c`) still owed.
+- Both mod agents were told not to start the scale change: it is its own pass
+  after their two branches are merged, by one agent, because it touches the
+  mapping everywhere. Each is to list where the tile-to-block factor must go;
+  the drawing agent also lists what the model loader needs for the new art.
+- Merge order when they report: verification script; machines; combat; then
+  space (it reconciles the class-field widening after combat); the two mod
+  branches; then the scale pass and the new art loader.
+- With six builds and about thirty art agents the load average passed 80 for
+  some minutes on this 10-core machine, then fell. The owner said he does not
+  mind while he is not playing.
+
+The text under the next heading describes the state at the pause.
+
+## Paused (second pause, 2026-12-27 evening; over, see above)
 
 `main` is at the merge of the fluids-and-circuits import (`977241c`) plus this
 file. That merge was tested by its agent on its branch (all suites passing,
@@ -256,6 +279,39 @@ world.
   part-way. Not yet decided by the owner.
 - Every version's lab glass needs a translucent render layer in the game, and
   round vessels are many turned boxes: both are work for the mod's renderer.
+
+## Field Plant, item by item (owner, from 2026-12-27 about 23:20; running)
+
+After round three the owner chose **Field Plant** (`art/explore/bw-field`) and
+set the process: he approves every placed item by hand. `art/review/README.md`
+is the process and the brief every art agent works to; `art/review/items.json`
+is the register of all 113 placed items with status, the number each was shown
+under and what he said; `art/review/sheet-NN.json` are the sheets sent.
+
+- A sheet is made with `python3 art/explore/_shared2/review.py new "Title"
+  [@Heading | @same Heading] slug:key:Label ...`. It takes the next numbers
+  (they run on across sheets and are never reused), draws into
+  `local/art-review/`, and copies the JPEG to the owner's
+  `~/Downloads/Throughput art review/`, as he asked.
+- He said: do not wait for his feedback before starting the next items; about
+  ten agents on the next ten while he reviews; for anything he does not
+  approve, three agents each make one new variation in line with what he said.
+  A small correction goes back to the agent that drew it (SendMessage).
+- Each task is one agent in `art/explore/fp-<task>/` (a copy of
+  `art/explore/_task/`), output in `local/art-directions/fp-<task>/`. Single
+  items take an agent four to eight minutes.
+- State when written: sheets 1 to 5 sent (items 1 to 44); 22 items approved;
+  train, pipe and wall choices and eight new items awaiting his answer; the
+  steel furnace (23) back for a correction; ten tasks covering 25 more items
+  drawing (splitters, underground belts, belt tiers, three inserter tasks, two
+  chest tasks, medium pole, train stop and signals). Read `items.json` for the
+  current truth.
+- Later work this creates for the mod: the chosen pipe will be wider than the
+  machines' pipe stubs (redraw the stubs); the solar panel tilts as one moving
+  part; the accumulator shows charge by swapping textures; the offshore pump
+  was drawn one tile by two though the checker reads one by one from the data.
+- Approved designs are still scattered across `bw-field` and `fp-*` folders.
+  Gathering them into one production set that the mod loads is not started.
 
 ## Queue
 

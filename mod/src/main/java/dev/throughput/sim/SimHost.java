@@ -8,6 +8,7 @@ import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Tiles;
 import dev.throughput.world.WorldSync;
@@ -142,6 +143,7 @@ public final class SimHost implements AutoCloseable {
 
 		shutdown();
 		SimHost host = new SimHost(server, world, players);
+		Surfaces.bind(host.protos.surfaces);
 		active = host;
 		host.sync.markAllLoaded();
 		host.thread.start();
@@ -693,6 +695,10 @@ public final class SimHost implements AutoCloseable {
 	/** Views are read-only projections, so the local client may steer them. */
 	public void setView(int view, int surface, int cx, int cz, int near, int far) {
 		this.world.setView(view, surface, cx, cz, near, far);
+	}
+
+	public void copySections(int view, SectionFrame into) {
+		this.world.copySections(view, into);
 	}
 
 	public void copyFrame(int view, Frame into) {

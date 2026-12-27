@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
+import dev.throughput.client.SimSection;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.ItemIcons;
@@ -17,6 +18,7 @@ import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.LayerGenerator;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackPath;
 import dev.throughput.world.Volume;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +37,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.InactivityFpsLimit;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 
 /** Flies over a factory given with {@code -Pfactory=} and measures it. Does nothing otherwise. */
@@ -58,6 +61,11 @@ public final class RealFactoryTour implements FabricClientGameTest {
 	private double dynamicMillis;
 	private long dynamicVertices;
 	private int maxVertices;
+	private long keptVertices;
+	private long itemVertices;
+	private long builtBefore;
+	/** Where the most robots were seen in the air: how many, x, z. */
+	private final int[] swarm = new int[3];
 	private double worstTick;
 	private Hitches hitches;
 
@@ -96,6 +104,14 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			context.waitTicks(40);
 			shot("spawn");
 
+			// TP_TOUR=short looks at trains and other surfaces only.
+			if ("short".equals(System.getenv("TP_TOUR"))) {
+				station();
+				elsewhere("vulcanus", VULCANUS);
+				elsewhere("platform-1", PLATFORM);
+				return;
+			}
+
 			for (int distance : new int[] {8, 16}) {
 				context.runOnClient(mc -> {
 					mc.options.renderDistance().set(distance);
@@ -110,6 +126,8 @@ public final class RealFactoryTour implements FabricClientGameTest {
 
 			walk();
 			memory("at the end");
+			station();
+			swarm();
 			audit();
 			elsewhere("vulcanus", VULCANUS);
 			elsewhere("fulgora", FULGORA);
@@ -144,6 +162,9 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			this.frames[this.count++] = now - this.last;
 			this.dynamicMillis += DynamicRenderer.INSTANCE.millis();
 			this.dynamicVertices += DynamicRenderer.INSTANCE.vertices();
+			this.keptVertices += DynamicRenderer.INSTANCE.kept();
+			this.itemVertices += DynamicRenderer.INSTANCE.itemVertices();
+			robots();
 			this.maxVertices = Math.max(this.maxVertices, DynamicRenderer.INSTANCE.vertices());
 			this.worstTick = Math.max(this.worstTick, SimHost.active() == null ? 0 : SimHost.active().stats().lastTickNanos() / 1e6);
 		}
@@ -158,6 +179,9 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			this.dynamicMillis = 0;
 			this.dynamicVertices = 0;
 			this.maxVertices = 0;
+			this.keptVertices = 0;
+			this.itemVertices = 0;
+			this.builtBefore = DynamicRenderer.INSTANCE.builtTotal();
 			this.worstTick = 0;
 			DynamicRenderer.INSTANCE.takeWorst();
 		});
@@ -168,10 +192,12 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			long[] sorted = Arrays.copyOf(this.frames, this.count);
 			Arrays.sort(sorted);
 			int n = Math.max(1, this.count);
-			this.hitches.report(what);
 			NativeWorld.Stats t = SimHost.active().stats();
 			log("%s: core %.2f ms a tick, of which filling the frame %.2f; frame %d KB", what, t.avgTickNanos() / 1e6, t.avgFrameNanos() / 1e6,
 					t.frameBytes() / 1024);
+			log("%s: kept %d vertices mean, %d built a frame; of those written %d are belt items", what, this.keptVertices / n,
+					(DynamicRenderer.INSTANCE.builtTotal() - this.builtBefore) / n, this.itemVertices / n);
+			this.hitches.report(what);
 			log("%s: %d frames, median %.2f ms, p99 %.2f, worst %.2f; dynamic %d vertices mean, %d most, %.3f ms; sim %.2f ms/tick, worst seen %.2f", what,
 					this.count, at(sorted, 0.5), at(sorted, 0.99), at(sorted, 1), this.dynamicVertices / n, this.maxVertices, this.dynamicMillis / n,
 					ThroughputClient.sim().stats().avgTickNanos() / 1e6, this.worstTick);
@@ -261,13 +287,185 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		end("walking at 16");
 	}
 
+	private void robots() {
+		if (ThroughputClient.sim() == null || Surfaces.of(Minecraft.getInstance().level) != 0) {
+			return;
+		}
+
+		for (SimSection s : ThroughputClient.sim().frame().sections()) {
+			if (s.count(Layout.KIND_ROBOTS) > this.swarm[0]) {
+				this.swarm[0] = s.count(Layout.KIND_ROBOTS);
+				this.swarm[1] = s.cx() * 32 + 16;
+				this.swarm[2] = s.cz() * 32 + 16;
+			}
+		}
+	}
+
+	private void go(double x, double y, double z, double lookX, double lookY, double lookZ) {
+		this.game.getServer().runCommand(String.format(Locale.ROOT,
+				"execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f facing %.2f %.2f %.2f", x, y, z, lookX, lookY, lookZ));
+		this.context.waitTicks(80);
+	}
+
+	private void swarm() {
+		log("robots: %d at %d %d", this.swarm[0], this.swarm[1], this.swarm[2]);
+
+		if (this.swarm[0] > 0) {
+			go(this.swarm[1], 82, this.swarm[2] + 24, this.swarm[1], 68, this.swarm[2]);
+			shot("robots");
+		}
+	}
+
+	/** Whether every chunk that track crosses lists it, and where track ends without a neighbour. */
+	private void track(int cx, int cz) {
+		String found = this.game.getServer().computeOnServer(s -> {
+			Map<Integer, ChunkData.Rail> rails = new HashMap<>();
+			Map<Long, Set<Integer>> listed = new HashMap<>();
+
+			for (int z = cz - 4; z <= cz + 4; z++) {
+				for (int x = cx - 4; x <= cx + 4; x++) {
+					for (ChunkData.Rail r : SimHost.active().chunk(0, x, z).data().rails) {
+						rails.put(r.entity(), r);
+						listed.computeIfAbsent((long) x << 32 | z & 0xFFFFFFFFL, k -> new TreeSet<>()).add(r.entity());
+					}
+				}
+			}
+
+			Map<Long, Integer> ends = new HashMap<>();
+			StringBuilder out = new StringBuilder();
+			int unlisted = 0;
+
+			for (ChunkData.Rail r : rails.values()) {
+				ends.merge((long) r.ax() << 32 | r.az() & 0xFFFFFFFFL, 1, Integer::sum);
+				ends.merge((long) r.bx() << 32 | r.bz() & 0xFFFFFFFFL, 1, Integer::sum);
+				TrackPath path = new TrackPath(r);
+
+				for (double d = 0.25; d < path.length(); d += 0.5) {
+					TrackPath.At p = path.at(d);
+					int x = (int) Math.floor(p.x()) >> 5;
+					int z = (int) Math.floor(p.z()) >> 5;
+
+					if (Math.abs(x - cx) < 4 && Math.abs(z - cz) < 4 && !listed.getOrDefault((long) x << 32 | z & 0xFFFFFFFFL, Set.of()).contains(r.entity())) {
+						unlisted++;
+						out.append(' ').append(r);
+						break;
+					}
+				}
+			}
+
+			long open = ends.values().stream().filter(n -> n == 1).count();
+			return rails.size() + " pieces, " + unlisted + " missing from a chunk they cross, " + open + " open ends;"
+					+ out.substring(0, Math.min(out.length(), 700));
+		});
+		log("track: %s", found);
+	}
+
+	/** A stop with a train at it, then the signal nearest to a carriage. */
+	private void station() {
+		List<ChunkData.Entity> stops = this.game.getServer().computeOnServer(s -> {
+			SimHost host = SimHost.active();
+			List<ChunkData.Entity> found = new java.util.ArrayList<>();
+
+			for (int cz = -60; cz <= 60; cz++) {
+				for (int cx = -60; cx <= 60; cx++) {
+					for (ChunkData.Entity e : host.chunk(0, cx, cz).entities()) {
+						if (host.protos().entity(e.proto()).entityClass() == Layout.CLASS_TRAIN_STOP) {
+							found.add(e);
+						}
+					}
+				}
+			}
+
+			return found;
+		});
+		ChunkData.Entity stop = null;
+
+		// Carriages are only in the frames, so go and see.
+		for (int i = 0; i < Math.min(40, stops.size()) && stop == null; i++) {
+			ChunkData.Entity e = stops.get(i);
+			this.game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f 78 %.2f",
+					e.x() / 256.0, e.z() / 256.0));
+			this.context.waitTicks(10);
+			boolean train = this.context.computeOnClient(mc -> {
+				for (SimSection s : ThroughputClient.sim().frame().sections()) {
+					for (int k = 0; k < s.count(Layout.KIND_CARRIAGES); k++) {
+						if (s.carriage(k).speed() == 0 && Math.hypot(s.carriage(k).x() - e.x(), s.carriage(k).z() - e.z()) < 8 * 256) {
+							return true;
+						}
+					}
+				}
+
+				return false;
+			});
+			stop = train ? e : null;
+		}
+
+		log("station: %d stops, %s", stops.size(), stop == null ? "none with a train" : "one with a train");
+
+		if (stop == null) {
+			return;
+		}
+
+		double x = stop.x() / 256.0;
+		double z = stop.z() / 256.0;
+		go(x + 14, 78, z + 14, x, 66, z);
+		shot("station");
+		track((int) Math.floor(x) >> 5, (int) Math.floor(z) >> 5);
+		double[] at = this.context.computeOnClient(mc -> {
+			double[] best = null;
+			double least = Double.MAX_VALUE;
+			int[] states = new int[5];
+
+			for (SimSection s : ThroughputClient.sim().frame().sections()) {
+				for (int i = 0; i < s.count(Layout.KIND_SIGNALS); i++) {
+					int id = s.signalEntity(i);
+					states[s.signalState(i)]++;
+					ChunkData.Entity e = Arrays.stream(ThroughputClient.view(mc.level).statics().chunk(0, s.cx(), s.cz()).entities())
+							.filter(k -> k.id() == id).findFirst().orElse(null);
+
+					for (SimSection o : ThroughputClient.sim().frame().sections()) {
+						for (int k = 0; e != null && k < o.count(Layout.KIND_CARRIAGES); k++) {
+							double d = Math.hypot(o.carriage(k).x() - e.x(), o.carriage(k).z() - e.z()) / 256;
+
+							if (d < least) {
+								least = d;
+								best = new double[] {e.x() / 256.0, e.z() / 256.0, d, e.dir(), id};
+							}
+						}
+					}
+				}
+			}
+
+			log("signals in view by core state, closed to open: %s", Arrays.toString(states));
+			return best;
+		});
+
+		if (at != null) {
+			log("signal %d at %.1f %.1f facing %d, a carriage %.1f tiles off", (int) at[4], at[0], at[1], (int) at[3], at[2]);
+			go(at[0] + 4, 69, at[1] + 5, at[0], 66, at[1]);
+			int now = this.context.computeOnClient(mc -> {
+				for (SimSection s : ThroughputClient.sim().frame().sections()) {
+					for (int i = 0; i < s.count(Layout.KIND_SIGNALS); i++) {
+						if (s.signalEntity(i) == (int) at[4]) {
+							return s.signalState(i);
+						}
+					}
+				}
+
+				return -1;
+			});
+			shot("signal");
+			log("signal %d in the picture has core state %d", (int) at[4], now);
+		}
+	}
+
 	/** Another surface, from above its busiest part and from the ground. */
 	private void elsewhere(String name, int[] at) {
 		this.game.getServer().runCommand("gamemode spectator @a");
 		this.game.getServer().runCommand("execute as @a run throughput goto " + name);
 		int surface = this.game.getServer().computeOnServer(s -> SimHost.active().protos().surfaces.stream().map(p -> p.name()).toList().indexOf(name));
 		this.context.waitFor(mc -> Surfaces.of(mc.level) == surface && ThroughputClient.view(mc.level) != null, 400);
-		String in = "execute in throughput:surface_" + surface + " run teleport @a ";
+		String in = "execute in " + Surfaces.dimension(surface).identifier() + " run teleport @a ";
 		this.game.getServer().runCommand(in + at[0] + " 100 " + (at[1] + 40) + " 180 50");
 		this.context.waitTicks(100);
 		begin();

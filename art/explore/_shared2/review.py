@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""A numbered review sheet: the owner approves designs one by one.
+"""Numbered review sheets: the owner approves designs one by one.
 
-    python3 art/explore/_shared2/review.py art/review/sheet-01.json
+    python3 art/explore/_shared2/review.py art/review/sheet-01.json          draw a sheet again
+    python3 art/explore/_shared2/review.py new "Title" [group ...]           the next sheet
 
-The file lists the items: {"name": "sheet-01", "title": "...", "note": "...", "across": 3,
-"items": [{"n": 1, "slug": "bw-field", "key": "transport-belt", "name": "Transport belt", "note": "..."}]}.
-Each item is drawn large from the south-east and from a player's eyes beside the grey
-player figure, under its number. `n` may be a number or a letter (A, B, C for choices).
-Writes local/art-review/<name>.png and .jpg.
+A group is `@Heading` or `@same Heading` followed by items `slug:key[:Label]`.
+`@same` is for several designs of one machine: equal panels, one scale, one camera.
+`new` takes the next sheet number and the next item numbers from art/review/items.json
+(numbers run on from sheet to sheet and are never reused), writes art/review/sheet-NN.json,
+draws it into local/art-review/, copies the JPEG to the owner's Downloads, and records in
+items.json what each number was. Captions come from each design's card.json.
 """
 import json
+import shutil
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -21,19 +24,30 @@ import version as V                                              # noqa: E402
 from kit.heroes import OUT, ROOT                                 # noqa: E402
 from present import BG, INK, SOFT                                # noqa: E402
 
-DEST = ROOT / "local/art-review"
+DEST, REG = ROOT / "local/art-review", ROOT / "art/review"
+DOWNLOADS = Path.home() / "Downloads" / "Throughput art review"
+LIBS = {}
 
 
-def main():
-    spec = json.loads(Path(sys.argv[1]).read_text())
-    libs = {}
+def lib(slug):
+    if slug not in LIBS:
+        LIBS[slug] = P.load(slug)
+    return LIBS[slug]
 
-    def lib(slug):
-        if slug not in libs:
-            libs[slug] = P.load(slug)
-        return libs[slug]
-    items = [(lib(i["slug"]), i["key"], "%s.  %s" % (i["n"], i.get("name") or V.plain(i["key"])), i.get("note", "")) for i in spec["items"]]
-    body = V.panels(items, most=spec.get("across", 3), same=bool(spec.get("same")), name_size=56, cap=30)
+
+def draw(spec):
+    groups = spec.get("groups") or [{"title": "", "same": bool(spec.get("same")), "items": spec["items"]}]
+    parts = []
+    for g in groups:
+        items = [(lib(i["slug"]), i["key"], "%s.  %s" % (i["n"], i.get("name") or V.plain(i["key"])), i.get("note", "")) for i in g["items"]]
+        body = V.panels(items, most=g.get("across", spec.get("across", 3)), same=bool(g.get("same")), name_size=56, cap=30)
+        if g.get("title"):
+            head = Image.new("RGB", (V.FULL, 96), BG)
+            V.text(head, (0, 14), g["title"], V.SECTION, INK)
+            ImageDraw.Draw(head).line((0, 88, V.FULL, 88), SOFT, 2)
+            body = V.down([head, body], 24)
+        parts.append(body)
+    body = V.down(parts, 70)
     notes = V.wrap(spec.get("note", ""), V.BODY, V.FULL)
     top = 60 + 110 + len(notes) * 44 + 50
     page = Image.new("RGB", (V.W, top + body.height + 60), BG)
@@ -47,7 +61,57 @@ def main():
     P.save(page, f)
     V.save_jpg(page, f.with_suffix(".jpg"))
     print(f, page.size)
+    return f.with_suffix(".jpg")
+
+
+def card(slug):
+    f = OUT / slug / "card.json"
+    try:
+        return json.loads(f.read_text()) if f.exists() else {}
+    except ValueError:
+        return {}
+
+
+def new(title, args):
+    reg = json.loads((REG / "items.json").read_text())
+    n = first = reg["next_number"]
+    sheet = len(list(REG.glob("sheet-*.json"))) + 1
+    groups, by_key = [], {i["key"]: i for i in reg["items"]}
+    for a in args:
+        if a.startswith("@"):
+            same = a.startswith("@same ")
+            groups.append({"title": a[6:] if same else a[1:].strip(), "same": same, "items": []})
+            continue
+        slug, key, *label = a.split(":", 2)
+        c = card(slug)
+        if not groups:
+            groups.append({"title": "", "same": False, "items": []})
+        one = (c.get("items") or {}).get(key) or {}             # a task that drew several items keeps a card entry for each
+        one = one if isinstance(one, dict) else {"caption": one}
+        groups[-1]["items"].append({"n": n, "slug": slug, "key": key, "name": (label[0] if label else one.get("name") or c.get("name") or V.plain(key)),
+                                    "note": str(one.get("caption") or c.get("caption") or "")})
+        reg.setdefault("shown", []).append({"n": n, "sheet": sheet, "slug": slug, "key": key})
+        it = by_key.get(key)
+        if it and it["status"] in ("drawing", "redo"):
+            it.update(status="review", n=n, sheet="sheet-%02d" % sheet, design=slug)
+        elif it and it["status"] == "choices":
+            it.setdefault("numbers", []).append(n)
+        n += 1
+    name = "sheet-%02d" % sheet
+    spec = {"name": name, "title": "%s (items %d to %d)" % (title, first, n - 1) if n - first > 1 else "%s (item %d)" % (title, first),
+            "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.", "groups": groups}
+    (REG / (name + ".json")).write_text(json.dumps(spec, indent=1) + "\n")
+    reg["next_number"] = n
+    (REG / "items.json").write_text(json.dumps(reg, indent=1) + "\n")
+    jpg = draw(spec)
+    DOWNLOADS.mkdir(parents=True, exist_ok=True)
+    to = DOWNLOADS / ("Sheet %02d - items %d to %d.jpg" % (sheet, first, n - 1))
+    shutil.copyfile(jpg, to)
+    print(to)
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1] == "new":
+        new(sys.argv[2], sys.argv[3:])
+    else:
+        draw(json.loads(Path(sys.argv[1]).read_text()))

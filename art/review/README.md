@@ -53,8 +53,10 @@ your model in a new `.py` file there with a `models()` function, using Field
 Plant's `painters` and `shapes` (imported as in its own modules) and the kit
 (`art/explore/_shared/README.md`, `art/explore/_shared2/README.md`). Do not
 name a file `palette`, `painters` or `shapes`. If you truly need a colour
-Field Plant lacks, add `PAINTS = {"name": "#rrggbb"}` to your module (see
-`_task/build.py`); otherwise use its paints. If your item is in
+Field Plant lacks, put a `paints.json` in your folder (see `_task/build.py`);
+otherwise use its paints. Field Plant's `finish` pass stamps some marks by
+model name (panel marks on anything called `stone-wall`, for one): if it fights
+your design, say so in your notes and skip it for that model. If your item is in
 `art/explore/hp-reference/`, `bw-*` or another explore folder, you may start
 from that module, but the result must be Field Plant.
 
@@ -91,7 +93,8 @@ scene, and revise: at least three passes, logged in
   `{"name": "Plain name", "ancestor": "the real machine", "caption": "under 70 characters: the ancestor and one thing to notice", "moves": "what turns or moves", "quads": 0}`
 - `python3 art/explore/_shared2/present.py <slug> --model <key>` run last.
 
-One Python process at a time, run with `nice`. No git commits. Touch nothing
+One Python process at a time, run with `nice`. Keep scratch scripts in your own
+folder, not in the shared scratchpad: agents have overwritten each other's there. No git commits. Touch nothing
 outside `art/explore/<slug>/` and `local/art-directions/<slug>/`; in
 particular do not edit `art/explore/bw-field/` or `_shared*`.
 
