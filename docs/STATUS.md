@@ -122,6 +122,25 @@ Minecraft-nativeness, all wanted:
 - the mod's machines placeable in an ordinary Minecraft world, and vanilla
   blocks placeable in a factory world.
 
+## Art exploration (done; waiting for the owner to choose)
+
+After the demo feedback the owner asked for several art directions to choose
+between. Six were built, each with a style bible and the same 19 hero machines
+on identical sheets: `brutalist-works`, `precision-works`, `salvage-frontier`,
+`heavy-plant`, `dark-foundry`, `block-native`.
+
+- Brief and method: `art/explore/BRIEF.md`, `art/explore/PHASE2.md`.
+- Shared kit, presenter, checker and comparison: `art/explore/_shared/`.
+- Each direction's code: `art/explore/<slug>/`.
+- Outputs (git-ignored): `local/art-directions/<slug>/` (bible, review log,
+  models, sheets) and `local/art-directions/compare/index.html`.
+
+Next: the owner picks a direction or a mix; that becomes the single bible; the
+ten hero machines are taken into the game for sign-off before any scale-out.
+The mod's loader needs the kit's additions (rotated boxes, emissive pixels)
+before these models can be shown in game. The art under `art/models` and the
+mod's current assets are the rejected second pass and are to be replaced.
+
 ## Queue
 
 1. Map export format 3 (combat and space) onto the two wirings once merged.
