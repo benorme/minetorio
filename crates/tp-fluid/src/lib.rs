@@ -345,6 +345,7 @@ pub struct Fluids {
     /// Tokens of woken taps not yet drained.
     woken: Vec<u32>,
     reports: Vec<FlowReport>,
+    pump_changes: Vec<(u32, bool)>,
     work: Work,
     lists: u32,
     /// Scratch for `split`; all `NIL` between calls.
@@ -739,6 +740,13 @@ impl Fluids {
         }
     }
 
+    /// Tokens of pumps that began to move fluid (true) or went to sleep (false)
+    /// in the last tick, in id order. A pump slowed to a stop by its clock is
+    /// not asleep, and may be listed as begun again. Not saved.
+    pub fn pump_changes(&self) -> &[(u32, bool)] {
+        &self.pump_changes
+    }
+
     /// Amount moved in the last tick.
     pub fn pump_moved(&self, pump: PumpId) -> u64 {
         self.pumps[pump.idx()].moved
@@ -808,6 +816,11 @@ impl Fluids {
     pub fn segment(&self, node: NodeId) -> SegId {
         debug_assert!(self.nodes[node.idx()].alive);
         SegId(self.node_seg[node.idx()])
+    }
+
+    /// Nodes directly connected to one, in id order.
+    pub fn links(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.nodes[node.idx()].links.iter().map(|&n| NodeId(n))
     }
 
     /// Live segments, in id order.

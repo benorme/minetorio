@@ -278,3 +278,24 @@ fn damaged_snapshots_are_errors_not_panics() {
         }
     }
 }
+
+#[test]
+fn pumps_tell_when_they_start_and_stop() {
+    let mut f = Fluids::new();
+    let node = |f: &mut Fluids| f.add_node(NodeSpec { capacity: 100, filter: FluidId::NONE, tiles: [0, 0, 1, 1], max_extent: 9 });
+    let (a, b) = (node(&mut f), node(&mut f));
+    f.add_pump(a, b, PumpSpec { rate: 30, filter: FluidId::NONE, scaled: false }, 7);
+    let mut log = vec![];
+    let run = |f: &mut Fluids, log: &mut Vec<_>| {
+        for _ in 0..6 {
+            f.tick(|_| CLOCK_ONE);
+            log.extend_from_slice(f.pump_changes());
+        }
+    };
+    run(&mut f, &mut log);
+    let tap = f.add_tap(a, 0);
+    f.put(tap, FluidId(1), 60, 0);
+    run(&mut f, &mut log);
+    assert_eq!(log, [(7, false), (7, true), (7, false)]);
+    assert_eq!(f.links(a).count(), 0);
+}
