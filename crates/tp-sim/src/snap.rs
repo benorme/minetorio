@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use tp_base::*;
 use tp_belt::LineId;
 use tp_power::{MemberId, PoleId};
+use tp_rail::{PieceId, SignalId, StopId, TrainId};
 
 pub trait Snap: Sized {
     fn put(&self, w: &mut Writer);
@@ -97,6 +98,9 @@ macro_rules! foreign {
     )*};
 }
 foreign!(tp_belt::BeltNet, tp_belt::TileBuilder, tp_power::Power);
+// --- rail ---
+foreign!(tp_rail::Rail);
+ids!(PieceId, SignalId, StopId, TrainId);
 
 ids!(LineId, MemberId, PoleId);
 

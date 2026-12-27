@@ -12,3 +12,4 @@ tp-circuit.workspace = true
 tp-fluid.workspace = true
 # --- robots ---
 tp-logi.workspace = true
+tp-rail.workspace = true
