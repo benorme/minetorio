@@ -1,0 +1,10 @@
+[package]
+name = "tp-sim"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+tp-base.workspace = true
+tp-belt.workspace = true
+tp-power.workspace = true

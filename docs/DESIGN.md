@@ -1,0 +1,360 @@
+# Throughput: design contract
+
+Throughput is an original factory-automation mod for Minecraft (Fabric, 26.4.1).
+It imports a factory layout exported from the player's own Factorio install and
+runs it in a native simulation core. This file is the contract every crate and
+module is written against. If code and this file disagree, fix one of them in
+the same change.
+
+## 0. Hard rules
+
+1. **Nothing of Wube's goes in the repo.** No game images, sounds, locale text,
+   Lua data files, prototype dumps, or API doc pages. Prototype data and display
+   names are read from the player's own install at export time and live under
+   `local/` (git-ignored). Art is original: do not open the game's graphics
+   files, and do not imitate its sprites or palette. Design each machine from
+   what it does (see §14).
+2. **The core owns all simulation state.** Minecraft is a renderer and an input
+   device. No factory state lives in block entities, block states or MC ticks.
+3. **Determinism.** Same snapshot + same action stream gives bit-identical state
+   on every platform and thread count.
+   - Positions and belt maths are integers. `f64` is allowed for energy and
+     progress with `+ - * /` and `sqrt` only. No libm, no `mul_add`, no
+     `f32`, no `as` casts from float to int except through `tp_base::f2i`.
+   - Never iterate a `HashMap`/`HashSet`. Use `Vec`, `BTreeMap`, sorted keys.
+   - No wall clock, no addresses, no thread ids in sim-visible state. One RNG
+     (`tp_base::Rng`) stored in the world.
+   - Any parallel pass must give the same result as the serial pass.
+4. **One way in, one way out.** External code changes the sim only by pushing
+   `Action`s, and learns of side effects only through `Event`s and views.
+   Single-player uses exactly this path. This is what makes lockstep
+   multiplayer a transport patch later, so there are no exceptions.
+5. **Snapshot and checksum from day one.** Every stateful type implements
+   `Snapshot` and `StateHash`. Required tests in every sim crate:
+   *replay* (two runs, same checksum every N ticks) and *round-trip* (run,
+   save, load, continue both, same checksums).
+6. **Hot-loop discipline.** No allocation in steady-state ticks. Struct-of-arrays
+   in dense `Vec`s, `u32` indices not pointers, no `dyn` per entity. Idle things
+   cost zero: they sleep and are woken (§6). Nothing polls.
+7. **Small.** Sim crates depend on `std` and `tp-base` only. `serde` is allowed
+   in `tp-import` and `tp-cli` only.
+
+## 1. Repository
+
+```
+crates/tp-base     shared primitives (ids, fixed point, RNG, snapshot, hash)
+crates/tp-belt     transport lanes
+crates/tp-power    electric networks
+crates/tp-sim      world, entities, inventories, machines, inserters, actions
+crates/tp-import   export bundle -> World (serde lives here)
+crates/tp-ffi      C ABI cdylib used by the mod (§12)
+crates/tp-cli      headless: import, run, bench, checksum, compare
+exporter/          runs inside the player's Factorio, writes the bundle (§13)
+mod/               Fabric mod (Java 25)
+art/               model + texture generator (original art, §14)
+local/             git-ignored: save copy, exports, dumps
+```
+
+## 2. Units
+
+| Thing | Representation |
+|---|---|
+| Time | `Tick = u64`, 60 per second |
+| Position | `i32` fixed point, 256 units per tile (`Pos {x, y}`) |
+| Tile / chunk | `i32` tile coords, chunk = 32 x 32 tiles |
+| Direction | `Dir(u8)` 0..15, N=0, E=4, S=8, W=12 |
+| Orientation | `u16`, 65536 per full turn |
+| Energy / power | `f64` joules, joules per tick |
+| Items | `ItemStack {item: ItemId(u16), quality: QualityId(u8), count: u32}` |
+
+Sim (x, y) maps to Minecraft (x, z). One tile is one block. Ground is MC y=64.
+
+## 3. Prototypes
+
+`tp-import` parses the bundle's `prototypes.json` (the game's own data dump)
+into `tp_sim::Prototypes`: plain structs in dense tables. Ids are assigned by
+sorted name inside each category, so every peer derives the same ids. The sim
+only reads the numeric fields it needs. Tests use small synthetic prototype sets
+with invented names; a test that needs the real dump reads it from `local/` and
+is skipped when absent.
+
+## 4. World storage
+
+- `EntityId(u32)`: stable, monotonic, never reused. An indirection table maps it
+  to `(class, dense index)`. Each class (belt piece, inserter, crafter, drill,
+  chest, pole, ...) is its own SoA with swap-remove and back-pointer fix-up.
+- Per surface: chunk map (`BTreeMap<(i32, i32), Chunk>`), each chunk holding a
+  32x32 occupancy grid of `EntityId` and the tile ids. This serves build
+  collision, inserter target resolution, and the mod's chunk queries.
+- Inventories live in one arena per world: `InvId(u32)` -> slot range. Each
+  inventory has two waiter list heads: `on_add` and `on_remove` (§6).
+
+## 5. Tick order
+
+```
+1  apply actions stamped for this tick, ordered by (player, sequence)
+2  power: per network, satisfaction from current demand and supply (§10)
+3  timing wheel: fire due events in (slot order, insertion order)
+4  per-tick list: entities on networks whose satisfaction changed this tick
+5  belts: advance awake lanes downstream-first, hand items over (§7)
+6  drain the wake queue (FIFO): woken entities run one state-machine step
+7  later phases: fluids, circuits, trains, robots (each its own stage)
+8  flush events, publish render frames, tick += 1
+```
+
+The order is fixed and part of the snapshot format version. Where the real
+game's observable timing differs by a tick, we change the order here, in one
+place, guided by the comparison harness.
+
+## 6. Sleep and wake
+
+An entity that cannot progress registers exactly one waiter on the thing it is
+waiting for, then does nothing until woken:
+
+- inventory `on_add` (something to take) or `on_remove` (room to put)
+- a belt lane window (item arrives / space appears)
+- a timer on the timing wheel
+- its power network (satisfaction changed)
+
+Waiter lists are intrusive singly linked lists through a `next_waiter: u32`
+column, so registering never allocates. A source that changes moves its whole
+list onto the world wake queue. Each entity has a `queued` bit so it is queued
+once. A woken entity re-checks its condition and may sleep again.
+
+**Timing wheel.** Anything whose finish time is computable schedules one event
+instead of being visited every tick: a crafting cycle, an inserter swing, an
+item reaching a watched belt window. Wheel: 4096 one-tick slots plus a
+`BTreeMap` overflow. Events carry `(EntityId, token: u32)`; the entity keeps its
+current token, so cancelling is just bumping the token.
+
+**Progress is piecewise linear.** State is `(p0, t0, rate)`; progress at tick
+`t` is `p0 + (t - t0) * rate`. Any rate change (power satisfaction, modules,
+beacons) rebases `p0, t0` and reschedules. With steady power nothing is touched
+between start and finish.
+
+## 7. Belts (`tp-belt`)
+
+A belt path is two lanes. A lane is cut into **segments**: runs with one speed,
+one downstream target, and a length cap (`SEG_CAP = 8192` units, 32 tiles). The
+cap bounds positional lookups; segment updates are O(1) so the extra segment
+count is cheap.
+
+Constants: straight lane length 256 per tile, `SPACING = 64` between items,
+speed in units per tick. Exact line lengths per piece (curves, undergrounds,
+splitter halves) come from the export, never from guesses.
+
+**Storage.** Per segment a ring of items, front first:
+`gap[i]: u16` = distance from item `i` to the item ahead of it, or to the
+segment end for `i = 0`; `payload[i]: u32` = item id, quality, stack count.
+Plus `len`, `speed`, `n`, `back_dist` (segment start to last item, `len` if
+empty), `first_slack` (lowest `i >= 1` with `gap[i] > SPACING`, else `n`),
+`next` (downstream segment and entry position), flags.
+
+**Advance one awake segment by `s = speed`.**
+1. Front limit: with downstream `T` entered at its start,
+   `g_min = SPACING - T.back_dist` (may be negative); with no downstream,
+   `g_min = 0`. New `gap[0] = max(gap[0] - s, g_min)`.
+2. If the new `gap[0] < 0` the front item moves into `T` at position
+   `-gap[0]`; pop it here, push it at `T`'s back, wake `T`.
+3. If the front moved the full `s`, every gap behind is unchanged: done, O(1).
+   Otherwise the remainder is absorbed by `gap[first_slack]` down to `SPACING`,
+   moving `first_slack` back while remainder is left. Amortised O(1).
+4. `back_dist += ` what the last item moved.
+5. Nothing moved: clear the awake bit. An empty segment also sleeps.
+
+A segment is woken when its downstream's `back_dist` grows, or an item is
+inserted or removed. Awake segments are iterated from a bitset laid out in
+reverse topological order (rebuilt only when topology changes), so each segment
+sees its downstream already advanced and no gaps open at boundaries. A cycle is
+cut at its lowest segment id; a pure cycle that is completely full must still
+rotate, handled as a special case.
+
+**Side entry** (a lane feeding the middle of another): the source's front item
+enters at position `e` only if no item of the target is within `SPACING` of
+`e`. The target has priority. The source stays awake while the target is awake.
+
+**Splitters** are nodes between input and output segments, mirroring the eight
+lines the game reports per splitter: per lane a toggle alternates outputs;
+input/output priority and filter are honoured; a blocked output sends
+everything to the other.
+
+**External access** (inserters, drills, loaders): `peek(seg, lo, hi)`,
+`take(seg, index)`, `try_insert(seg, pos, payload)`, each a bounded scan of one
+segment. `next_arrival(seg, pos) -> Option<ticks>` lets a waiting inserter
+schedule a wheel event instead of polling. Each belt piece stores its
+`(segment, offset)` per line so entity-local positions map both ways.
+
+## 8. Inserters (`tp-sim`)
+
+SoA columns: state, pickup target, drop target, hand stack, swing
+`(t0, from, to, rate)`, filter handle, waiter link, network.
+
+Targets are resolved when built and whenever an entity appears or disappears on
+the pickup or drop tile: `None | Inventory(InvId, role) | Lane(seg, pos) |
+Ground(tile)`.
+
+Cycle: at pickup, take what the drop target will accept (recipe ingredients up
+to the target's cap, fuel, science, filter match) up to the hand size; if
+nothing, sleep on the source. Swing: `ticks = ceil(angle / rotation_speed)`
+with extension in parallel, scheduled as one wheel event under steady power. At
+drop, put what fits; if nothing fits, sleep on the target's `on_remove`. Swing
+back the same way.
+
+Rendering reads the arm pose analytically from `(t0, from, to, rate)`.
+
+## 9. Machines (`tp-sim`)
+
+Crafters (assemblers, furnaces, chemical plants and kin): recipe, state
+(`NoRecipe | WaitIngredients | Crafting | OutputFull | NoPower`), per-ingredient
+counts, product counts, modules, productivity bar. Module and beacon effects are
+folded into `speed, productivity, consumption, quality` when they change, never
+per tick. Start: consume ingredients, wake `on_remove` waiters, add the working
+draw to the network, schedule the finish. Finish: add products, wake `on_add`
+waiters, count statistics, try to start the next cycle in the same tick.
+
+Mining drills, labs and chests follow the same pattern: an inventory, a
+progress line, waiters.
+
+## 10. Power (`tp-power`)
+
+Networks are connected components of poles (union-find on build, component
+re-walk on removal). Each network keeps running totals that change only on
+events: `demand` (sum of the draw of working consumers plus idle drain),
+solar count per prototype, accumulator charge and capacity per prototype,
+and a list of dispatchable generators.
+
+Per tick per network, O(1) plus generators: supply = solar(time of day) +
+generators + accumulator discharge; `satisfaction = min(1, supply / demand)`;
+surplus charges accumulators. A machine never iterates in this pass. Only when
+a network's satisfaction differs from last tick are its members visited to
+rebase their progress lines (§6).
+
+## 11. Actions, events, snapshots
+
+`Action { tick, player, seq, kind }` with kinds such as `Build`, `Mine`,
+`Rotate`, `SetRecipe`, `PutStack`, `TakeStack`, `SetFilter`. `Event` kinds such
+as `EntityBuilt`, `EntityRemoved`, `EntityChanged`, `GiveItems { player }`.
+Both have a little-endian tagged binary encoding defined in `tp-sim`, used
+unchanged by the FFI and, later, the network.
+
+`World::save() -> Vec<u8>` and `World::load(&[u8])` are exact. `World::checksum()`
+hashes every sim-visible field in a fixed order.
+
+Player inventories stay in Minecraft. Moving items is always: the server takes
+from the MC inventory, pushes `PutStack`; or pushes `TakeStack` and applies the
+resulting `GiveItems` event. The GUI never writes sim state.
+
+## 12. C ABI (`tp-ffi`)
+
+The core is a passive library. The host owns the clock and calls `tp_tick` 60
+times a second from one dedicated thread. No callbacks into the host. All
+integers little-endian, all strings UTF-8 with explicit length. Negative return
+values are errors.
+
+```
+u32  tp_abi_version(void)
+i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
+i32  tp_world_load(const u8* path, u32 len, void** out)
+i32  tp_world_save(void* w, const u8* path, u32 len)
+void tp_world_free(void* w)
+
+i32  tp_tick(void* w)                              // exactly one tick
+u64  tp_now(void* w)
+u64  tp_checksum(void* w)
+i32  tp_action_push(void* w, const u8* buf, u32 len)   // any thread
+i32  tp_events_drain(void* w, u8* buf, u32 cap)        // returns bytes written
+
+i32  tp_view_set(void* w, u32 view, u16 surface, i32 cx, i32 cz, u16 near, u16 far)
+i32  tp_frame_acquire(void* w, u32 view, const u8** ptr, u32* len)  // lock-free
+i32  tp_query_chunk(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
+i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
+i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
+i32  tp_stats(void* w, u8* buf, u32 cap)
+```
+
+`tp_tick` takes the world write lock; `tp_query_*` take the read lock.
+Frames use a triple buffer: the tick thread fills the back buffer and publishes
+it atomically; `tp_frame_acquire` returns the latest complete frame and the
+pointer stays valid until the next acquire on that view.
+
+**Frame layout.** Header `{tick u64, n_items u32, n_arms u32, n_anims u32,
+reserved u32}` then three arrays for the view's near radius:
+
+```
+BeltItem  16 B: x i32, z i32, y i16 (1/16 block), item u16, quality u8, count u8, vx i8, vz i8
+Arm       24 B: entity u32, x i32, z i32, rot u16, ext u16, item u16, quality u8, count u8, pad u32
+Anim       8 B: entity u32, state u8, progress u8, pad u16
+```
+
+`vx, vz` are units per tick so the renderer extrapolates between ticks.
+
+**Chunk query.** For one 32x32 sim chunk: 1024 tile ids (`u16`), then a count
+and an array of static entity records `{entity u32, proto u16, x i32, z i32,
+dir u8, quality u8, shape u16}` for every entity overlapping the chunk.
+`shape` carries per-class static variation (belt curve, underground end, pipe
+connection mask).
+
+## 13. Export bundle
+
+Written by `exporter/` through the game's scripting API, into `local/export/<name>/`.
+The exporter documents the exact fields in `exporter/FORMAT.md`; the shape is:
+
+```
+manifest.json            format version, game version, tick, surface list, counts
+prototypes.json          the game's own data dump, copied as is
+locale.json              display names for items, entities, recipes, fluids
+forces.jsonl             research, bonuses, current research per force
+surfaces/<i>-<name>/surface.json
+surfaces/<i>-<name>/tiles.jsonl       one chunk per line: palette + 1024 indices
+surfaces/<i>-<name>/entities.jsonl    one entity per line, ordered by unit number
+surfaces/<i>-<name>/resources.jsonl   ore amounts per chunk
+trains.jsonl, logistics.jsonl, circuits.jsonl
+```
+
+Positions are written as integers in 1/256 tile so nothing is lost to float
+formatting. Belt pieces write every transport line: its length in units, its
+items as `[position, name, quality, count]`, and its input and output line
+links, so import can reproduce lanes exactly and our own topology builder can
+be tested against the game's.
+
+## 14. Art
+
+One Python generator (`art/`, standard library plus Pillow) builds every model
+and texture from code, so the look stays coherent and nothing is hand-copied.
+
+- **Density:** 16 px per block, the same as Minecraft. Boxes on a 1/16 grid.
+- **Palette (ours):** structure in cool slate steel; fittings in brass;
+  first-tier masonry in pale limestone and terracotta; rubber and soot for
+  moving parts. Tiers are marked by an enamel band:
+  T1 chalk, T2 teal, T3 plum, T4 ember. Three or four tones per material,
+  hue-shifted, light from the top-left, a darker bottom row, no gradients, no
+  anti-aliasing.
+- **Readable by function:** a drill is an auger in an open gantry; a
+  first-tier furnace is a squat brick kiln with a glowing arch; an assembler
+  is an enclosed press with a visible gear train; an inserter is a jointed arm
+  on a turntable; a belt is a slatted conveyor between rails. The shape says
+  what it does, the band says which tier.
+- **Format:** `tpmodel` JSON per entity: footprint in tiles, texture reference,
+  and parts. Each part is a list of boxes `{from, to, faces{dir: [u0,v0,u1,v1]}}`
+  in pixels from the footprint's north-west bottom corner, and is either static
+  (baked into the chunk mesh) or animated `{kind: spin|swing|slide, pivot,
+  axis, driver}` (drawn per frame from the frame's `Arm` and `Anim` records).
+- Items get a 16x16 icon each.
+
+## 15. Mod
+
+- One block (`throughput:part`) stands in every occupied tile for collision and
+  interaction. Its model is dynamic: it asks the client's static cache which
+  entity covers the block and emits that cell's slice of the entity mesh, so
+  static geometry rides the normal chunk mesher (and Sodium).
+- One item (`throughput:item`) with a data component naming the sim item, so
+  content is data-driven and nothing is registered per item.
+- Each sim surface is a dimension whose chunk generator reads tiles and
+  footprints from the core. The core is the source of truth; blocks in loaded
+  chunks are patched from `EntityBuilt/Removed` events.
+- Moving things (belt items, arms, spinning parts) are drawn from the frame
+  buffer, near the camera only, in one batched upload per layer.
+- A `SimHost` (server side) owns the native world and the tick thread; a
+  `SimClient` (client side) is the only thing rendering and GUIs talk to. In
+  single-player it wraps the same native handle; in multiplayer it will wrap a
+  local replica fed by the action stream.

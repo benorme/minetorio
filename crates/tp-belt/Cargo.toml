@@ -1,0 +1,8 @@
+[package]
+name = "tp-belt"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+tp-base.workspace = true
