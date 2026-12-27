@@ -49,7 +49,13 @@ fn it_becomes_a_world_and_runs() {
     let ore: u64 = b.manifest["surfaces"].as_array().unwrap().iter().map(|s| s["by_type"]["resource"].as_u64().unwrap_or(0)).sum();
     assert_eq!((s.live_total() + s.inert_total(), s.refused.len(), s.ignored), (entities - ore, 0, 0), "{s}");
     let v = verify::verify(&b, &i).unwrap();
-    for subject in ["belt line leads where it did", "belt line length", "machine recipe", "machine speed", "craft progress", "arm hand size", "inventory total", "pole network"] {
+    for subject in [
+        "belt line leads where it did", "belt line length", "machine recipe", "machine speed", "craft progress", "arm hand size", "inventory total", "pole network", "roboport's docked robots", "roboport in a network or not",
+        "logistic chest in a network or not", "logistic network has the same roboports", "logistic network has the same robots",
+        "network stock", "requests add up to the same", "ghost",
+        "track ends and length", "signal guards something or not", "signal state", "chain signal state", "stop", "trains at or bound for a stop",
+        "carriage on its place", "train has its carriages in order", "train stands at its stop",
+    ] {
         assert_eq!(v.different.count(subject), 0, "{v}");
         assert!(v.same[subject] > 0, "{subject}");
     }

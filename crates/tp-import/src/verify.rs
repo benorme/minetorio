@@ -1,6 +1,11 @@
 //! Compares a freshly built world with the bundle it came from, before its
 //! first tick.
 
+// --- robots ---
+mod robots;
+// --- rail ---
+mod rail;
+
 use crate::bundle::*;
 use crate::load::Imported;
 use crate::model::*;
@@ -66,10 +71,12 @@ struct Check<'a> {
     back: BTreeMap<u32, u64>,
     /// All accumulators together, joules: theirs and ours.
     charge: (f64, f64),
+    // --- robots ---
+    robots: robots::Seen,
 }
 
 pub fn verify(bundle: &Bundle, to: &Imported) -> Result<Verified, ImportError> {
-    let mut c = Check { to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0) };
+    let mut c = Check { to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), robots: Default::default() };
     bundle.read(OnBadLine::Stop, &mut c)?;
     c.links();
     let (want, ours) = c.charge;
@@ -152,6 +159,9 @@ impl Check<'_> {
 
     fn entity(&mut self, e: &Entity<'_>) {
         let (Some(unit), Some(body)) = (e.id, &e.body) else { return };
+        if self.robots_entity(unit, e, body) {
+            return;
+        }
         let Some(id) = self.to.entity(unit) else {
             self.out.check("entity placed", false, || unit.to_string());
             return;
@@ -242,12 +252,15 @@ impl Check<'_> {
                     });
                 }
             }
+            // --- rail ---
+            Class::Rail(_) | Class::RailSignal(_) | Class::TrainStop(_) | Class::RollingStock(_) => self.rail_entity(id, unit, e, body),
             _ => {}
         }
         for inv in &body.inventories {
             let r = match &*inv.name {
-                "chest" => role::MAIN,
+                "chest" | "cargo_wagon" => role::MAIN,
                 "crafter_output" => role::OUTPUT,
+                "fuel" if matches!(e.class, Class::RollingStock(_)) => role::FUEL, // rail
                 "crafter_input" | "lab_input" => role::INPUT,
                 _ => continue,
             };
@@ -265,8 +278,11 @@ fn places(v: &[(i32, ItemStack)]) -> Vec<i32> {
 
 impl Visitor for Check<'_> {
     fn record(&mut self, _: &At<'_>, r: &Record<'_>) -> Result<(), String> {
-        if let Record::Entity(e) = r {
-            self.entity(e);
+        match r {
+            Record::Entity(e) => self.entity(e),
+            Record::LogisticNetwork(n) => self.logistic_network(n), // robots
+            Record::Train(t) => self.train(t), // rail
+            _ => {}
         }
         Ok(())
     }

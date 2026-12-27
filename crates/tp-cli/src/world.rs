@@ -1,7 +1,8 @@
 //! Commands that build, run and measure a world.
 
+use crate::{rail, robots}; // rail, robots
 use crate::{open, text, verdict, Args, Outcome};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
 use std::time::Instant;
 use tp_base::*;
@@ -48,7 +49,7 @@ fn save(w: &World, path: &str) -> Result<(), String> {
     Ok(())
 }
 /// Events are the host's to read; here nobody does.
-fn run_ticks(w: &mut World, n: u64) {
+pub(crate) fn run_ticks(w: &mut World, n: u64) {
     let mut events = Vec::new();
     for _ in 0..n {
         w.tick();
@@ -143,13 +144,13 @@ pub fn bench(mut args: Args) -> Outcome {
     Ok(ExitCode::SUCCESS)
 }
 
-fn surfaces(w: &World) -> impl Iterator<Item = SurfaceId> + '_ {
+pub(crate) fn surfaces(w: &World) -> impl Iterator<Item = SurfaceId> + '_ {
     (0..).map(SurfaceId).take_while(|s| w.surface(*s).is_some())
 }
 
 /// Every item in the world by kind: belts, hands and inventories, plus what
 /// machines used up, minus what they made. Constant while nothing leaks.
-fn ledger(w: &World) -> BTreeMap<ItemId, i64> {
+pub(crate) fn ledger(w: &World) -> BTreeMap<ItemId, i64> {
     let mut sum = BTreeMap::new();
     let mut add = |item: ItemId, n: i64| *sum.entry(item).or_insert(0) += n;
     for net in surfaces(w).filter_map(|s| w.belt_net(s)) {
@@ -160,10 +161,11 @@ fn ledger(w: &World) -> BTreeMap<ItemId, i64> {
         if let Some(a) = w.arm(id).filter(|a| a.held.count > 0) {
             add(a.held.item, a.held.count as i64);
         }
-        for r in [role::MAIN, role::INPUT, role::OUTPUT, role::FUEL, role::MODULES, role::BURNT] {
+        for r in [role::MAIN, role::INPUT, role::OUTPUT, role::FUEL, role::MODULES, role::BURNT, role::TRASH] {
             w.slots(id, r).into_iter().flatten().filter(|s| s.count > 0).for_each(|s| add(s.item, s.count as i64));
         }
     }
+    robots::holdings(w, &mut add); // robots
     for row in &w.stats().rows {
         for (i, (made, used)) in row.made.iter().zip(&row.used).enumerate() {
             add(ItemId(i as u16), *used as i64 - *made as i64);
@@ -171,6 +173,25 @@ fn ledger(w: &World) -> BTreeMap<ItemId, i64> {
     }
     sum.retain(|_, n| *n != 0);
     sum
+}
+
+/// Items whose number differs between two ledgers, by name.
+pub(crate) fn changes(names: &tp_import::names::Names, before: &BTreeMap<ItemId, i64>, after: &BTreeMap<ItemId, i64>) -> Vec<String> {
+    let untold = untold(names);
+    let kinds: BTreeSet<_> = before.keys().chain(after.keys()).filter(|i| !untold.contains(i)).collect();
+    let change = |i: &ItemId| after.get(i).unwrap_or(&0) - before.get(i).unwrap_or(&0);
+    kinds.into_iter().filter(|i| change(i) != 0).map(|i| format!("{} {:+}", names.items.name(i.0), change(i))).collect()
+}
+/// Recipes that hand part of an ingredient back keep it out of the
+/// statistics, so the ledger cannot follow those items.
+fn untold(names: &tp_import::names::Names) -> BTreeSet<ItemId> {
+    let recipes = names.protos.recipes.iter().map(|r| r.1);
+    recipes
+        .flat_map(|r| {
+            let used = r.ingredients.iter().filter(|i| i.no_stats > 0).map(|i| i.item);
+            used.chain(r.products.iter().filter(|p| p.no_stats > 0).map(|p| p.item))
+        })
+        .collect()
 }
 
 const RUN: u64 = 600;
@@ -207,7 +228,6 @@ pub fn check_world(mut args: Args) -> Outcome {
     drop(two);
 
     let mut three = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
-    drop(start);
     let half = trail(&mut three, RUN / 2);
     let mut four = World::load(&three.save()).map_err(|e| format!("own snapshot: {e:?}"))?;
     drop(three);
@@ -217,21 +237,17 @@ pub fn check_world(mut args: Args) -> Outcome {
 
     let after = ledger(&one);
     let names = &b.names;
-    // Recipes that hand part of an ingredient back keep it out of the
-    // statistics, so the ledger cannot follow those items.
-    let recipes = names.protos.recipes.iter().map(|r| r.1);
-    let untold: std::collections::BTreeSet<ItemId> = recipes
-        .flat_map(|r| {
-            let used = r.ingredients.iter().filter(|i| i.no_stats > 0).map(|i| i.item);
-            used.chain(r.products.iter().filter(|p| p.no_stats > 0).map(|p| p.item))
-        })
-        .collect();
-    let off: Vec<String> = before.keys().chain(after.keys()).collect::<std::collections::BTreeSet<_>>().into_iter().filter_map(|i| {
-        let d = after.get(i).unwrap_or(&0) - before.get(i).unwrap_or(&0);
-        (d != 0 && !untold.contains(i)).then(|| format!("{} {d:+}", names.items.name(i.0)))
-    }).collect();
+    let (untold, off) = (untold(names), changes(names, &before, &after));
     let followed = before.keys().filter(|i| !untold.contains(i)).count();
     println!("      {followed} kinds of item followed for {RUN} ticks, {} left out", before.len() - followed);
     say(&format!("items are conserved{}", if off.is_empty() { String::new() } else { format!(", except {}", off.join(", ")) }), off.is_empty());
+    drop(one);
+    // --- robots ---
+    let mut five = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
+    robots::check(&mut five, names, &mut say);
+    // --- rail ---
+    let mut six = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
+    drop(five);
+    rail::check(&mut six, &mut say);
     Ok(verdict(good))
 }

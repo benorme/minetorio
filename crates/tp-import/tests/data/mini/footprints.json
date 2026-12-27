@@ -355,5 +355,19 @@
    3
   ],
   "turns": true
+ },
+ "keeper": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": false
+ },
+ "giver": {
+  "tiles": [
+   1,
+   1
+  ],
+  "turns": false
  }
 }
