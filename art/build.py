@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 
 import models as model_pkg                                      # noqa: E402
-from tp_art import ground, icons                                # noqa: E402
+from tp_art import effects, ground, icons                                # noqa: E402
 from tp_art.model import DIRS, image                            # noqa: E402
 from tp_art.palette import ALLOWED                              # noqa: E402
 
@@ -35,11 +35,15 @@ def families():
         yield info.name, importlib.import_module("models." + info.name)
 
 
-def png(face):
+def png(face, alpha=None):
     im = image(face)
     bad = {c for _, c in im.getcolors(65536)} - ALLOWED
     if bad:
         raise SystemExit("colour outside the palette: %s" % sorted(bad)[:3])
+    if alpha:
+        a = im.getchannel("A")
+        a.putdata([v for row in alpha for v in row])
+        im.putalpha(a)
     buf = io.BytesIO()
     im.save(buf, "PNG", optimize=False, compress_level=9)
     return buf.getvalue()
@@ -148,6 +152,10 @@ def build():
             files["textures/block/strip/%s.png.mcmeta" % name] = (json.dumps(meta, separators=(",", ":")) + "\n").encode()
     for name, face in ground.textures().items():
         files["textures/block/ground/%s.png" % name] = png(face)
+    for name, face in effects.sprites().items():
+        files["textures/effect/%s.png" % name] = png(face)
+    for s in effects.HAZE:                          # the one place alpha is not 0 or 255
+        files["textures/effect/haze_%d.png" % s] = png(*effects.haze(s))
     from models import ALIASES, SKIPPED
     wild = {n for f in ("nature", "fauna", "wrecks") for n in index[f]} - {"captive-biter-spawner"}
     wild |= {a for a, t in ALIASES.items() if t["model"] in wild or t["model"].startswith("kit-")}
@@ -158,7 +166,7 @@ def build():
         if t["model"] not in names or a in names:
             errors.append("alias %s -> %s is broken" % (a, t["model"]))
     files["tpmodels/index.json"] = (json.dumps({"format": 1, "models": sorted(n for v in index.values() for n in v),
-                                                "aliases": ALIASES, "skipped": SKIPPED,
+                                                "aliases": ALIASES, "skipped": SKIPPED, "effects": effects.manifest(),
                                                 "families": index}, indent=1) + "\n").encode()
     return files, errors, index, stats
 

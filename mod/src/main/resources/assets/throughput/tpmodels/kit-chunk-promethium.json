@@ -1,0 +1,5 @@
+{"format":1,"name":"kit-chunk-promethium","footprint":[1,1],"height":6,"texture":"throughput:block/machine/kit-chunk-promethium","texture_size":[32,16],"shape_key":"none","parts":[
+{"name":"body","boxes":[
+{"from":[6,1,5],"to":[10,6,10],"faces":{"west":[1,1,6,6],"east":[8,1,13,6],"north":[15,1,19,6],"south":[21,1,25,6],"up":[21,1,25,6],"down":[21,1,25,6]}},
+{"from":[8,2,4],"to":[12,5,9],"faces":{"up":[27,1,31,6],"down":[1,8,5,13],"west":[7,8,12,11],"east":[14,8,19,11],"north":[21,8,25,11],"south":[27,8,31,11]}}]}
+]}

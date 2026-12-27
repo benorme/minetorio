@@ -49,7 +49,7 @@ class GoldenWireTest {
 			new SimEvent.Built(SURFACE, new ChunkData.Entity(ENTITY, 0x090A, X, Z, 12, 2, 0)),
 			new SimEvent.Removed(SURFACE, new ChunkData.Entity(ENTITY, 0x090A, X, Z, 12, 2, 0)),
 			new SimEvent.Changed(ENTITY, 8),
-			new SimEvent.GiveItems(0x1314, 0x0708, 3, 1_000_000),
+			new SimEvent.GiveItems(0x1314, 0x15161718, 0x0708, 3, 1_000_000),
 			new SimEvent.Rejected(0x1314, 0x15161718, Layout.REJECT_BLOCKED),
 			new SimEvent.ItemSpilled(SURFACE, X, Z, 0x0708, 3, 1_000_000),
 			new SimEvent.ResearchFinished(1, 0x1D1E, 0x1F202122),
@@ -105,6 +105,35 @@ class GoldenWireTest {
 		List<SimEvent> all = new ArrayList<>();
 		SimEvent.decode(MemorySegment.ofArray(stream), all::add);
 		assertEquals(EVENTS, all);
+	}
+
+	/** Kinds past the first block, numbered in blocks of their own. */
+	@Test
+	void laterEventsDecodeToo() throws Exception {
+		List<SimEvent> want = List.of(
+				new SimEvent.Speaker(ENTITY, true, -5),
+				new SimEvent.GhostPlaced(SURFACE, new ChunkData.Entity(0x25262728, 0x090A, X, Z, 12, 2, 0)),
+				new SimEvent.GhostRemoved(0x25262728, 0x05060708),
+				new SimEvent.DeconstructMarked(ENTITY, true),
+				new SimEvent.RobotLost(0x292A, 3, 1, 0x2B2C, 3, 0x2D2E),
+				new SimEvent.SignalChanged(ENTITY, Layout.SIGNAL_PARTIAL),
+				new SimEvent.TrainArrived(ENTITY, 0x05060708),
+				new SimEvent.TrainDeparted(ENTITY, -1),
+				new SimEvent.TrainsMet(ENTITY, 0x05060708));
+		List<SimEvent> got = new ArrayList<>();
+		StringBuilder all = new StringBuilder();
+
+		try (InputStream in = GoldenWireTest.class.getResourceAsStream("/golden-wire-later.txt")) {
+			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+				if (line.startsWith("event ")) {
+					all.append(line.split(" ")[2]);
+				}
+			}
+		}
+
+		// All in one buffer, so a wrong length would derail the next.
+		SimEvent.decode(MemorySegment.ofArray(HexFormat.of().parseHex(all)), got::add);
+		assertEquals(want, got);
 	}
 
 	@Test

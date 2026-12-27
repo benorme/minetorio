@@ -1,9 +1,10 @@
 //! The real backend: a `tp_sim::World`.
 
 use crate::backend::{Core, ViewParams};
-use crate::detail::{detail, status};
+use crate::detail::detail;
 use crate::encode::*;
 use crate::layout::*;
+use crate::live::Live;
 use tp_base::*;
 use tp_sim::action::PushError;
 use tp_sim::proto::{EntityData, RecipeProto};
@@ -11,13 +12,14 @@ use tp_sim::surface::TileRect;
 use tp_sim::*;
 
 pub struct Real {
-    world: World,
+    pub(crate) world: World,
+    views: [Live; MAX_VIEWS],
 }
 
 impl Real {
     pub fn new(mut world: World) -> Real {
         world.set_timing(true);
-        Real { world }
+        Real { world, views: Default::default() }
     }
 
     fn stat(&self, id: EntityId) -> Option<(Static, &EntityInfo)> {
@@ -30,59 +32,44 @@ impl Real {
             size,
             dir: info.dir,
             quality: info.quality.0,
-            shape: self.world.shape_code(id),
+            shape: self.shape(id),
         };
         Some((s, info))
     }
 }
 
-// --- frames ---------------------------------------------------------------------
-// The world visits the rectangle of the view and nothing else; each record goes
-// straight into the back buffer, which keeps its capacity from frame to frame.
+// --- static looks ---------------------------------------------------------------
 
-fn view_rect(p: &ViewParams) -> TileRect {
-    let n = p.near as i32;
-    TileRect { x0: (p.cx - n) * CHUNK, y0: (p.cz - n) * CHUNK, w: (2 * n + 1) * CHUNK, h: (2 * n + 1) * CHUNK }
-}
+impl Real {
+    fn shape(&self, id: EntityId) -> u16 {
+        let (w, code) = (&self.world, self.world.shape_code(id));
+        match w.entities().locate(id) {
+            Some((Class::Belt, _)) if w.belt_stopped(id) => code | SHAPE_STOPPED,
+            _ => code,
+        }
+    }
 
-fn belt_items(w: &World, s: SurfaceId, r: TileRect, out: &mut Vec<u8>) -> u32 {
-    let mut n = 0;
-    w.visit_belt_items(s, r, |i| {
-        let p = i.payload;
-        put_belt_item(out, i.pos, BELT_ITEM_Y, p.item().0, p.quality().0, p.count(), (i.vx, i.vy));
-        n += 1;
-    });
-    n
-}
-
-fn arms(w: &World, s: SurfaceId, r: TileRect, out: &mut Vec<u8>) -> u32 {
-    let mut n = 0;
-    w.visit_arms(s, r, |a| {
-        put_arm(out, &ArmRecord {
-            id: a.entity.0,
-            base: a.base,
-            rotation: a.pose.rotation,
-            extension: a.pose.extension,
-            item: a.pose.held.item.0,
-            quality: a.pose.held.quality.0,
-            count: a.pose.held.count as u8,
-            state: a.pose.state as u8,
+    fn wires(&self, s: SurfaceId, c: (i32, i32), out: &mut Writer) {
+        let (w, at) = (&self.world, out.buf.len());
+        out.u32(0);
+        let mut n = 0u32;
+        w.visit_wires(s, TileRect { x0: c.0 * CHUNK, y0: c.1 * CHUNK, w: CHUNK, h: CHUNK }, |l| {
+            let (a, b) = if l.a.0 < l.b.0 { (l.a, l.b) } else { (l.b, l.a) };
+            let (Some(ea), Some(eb)) = (w.entities().info(a.0), w.entities().info(b.0)) else { return };
+            let corner = w.corner_of(a.0);
+            let own = (corner.0.div_euclid(CHUNK), corner.1.div_euclid(CHUNK)) == c;
+            [a.0 .0, b.0 .0].iter().for_each(|v| out.u32(*v));
+            [ea.pos.x, ea.pos.y, eb.pos.x, eb.pos.y].iter().for_each(|v| out.i32(*v));
+            let colour = match l.colour {
+                None => WIRE_COPPER,
+                Some(tp_circuit::Wire::Red) => WIRE_RED,
+                Some(tp_circuit::Wire::Green) => WIRE_GREEN,
+            };
+            [a.1, b.1, colour, own as u8].iter().for_each(|v| out.u8(*v));
+            n += 1;
         });
-        n += 1;
-    });
-    n
-}
-
-fn anims(w: &World, s: SurfaceId, r: TileRect, out: &mut Vec<u8>) -> u32 {
-    let mut n = 0;
-    w.visit_anims(s, r, |a| {
-        // Burners run on the world clock, which is never slow.
-        let status = status(a.class, a.state, true, a.power as u64);
-        let power = (a.power as u64 * 255 / CLOCK_ONE) as u8;
-        put_anim(out, a.entity.0, a.working, (a.progress.min(0xFFFF) >> 8) as u8, status, power);
-        n += 1;
-    });
-    n
+        out.buf[at..at + 4].copy_from_slice(&n.to_le_bytes());
+    }
 }
 
 // --- prototype numbers ------------------------------------------------------------
@@ -94,8 +81,9 @@ fn ground(class: u8) -> u8 {
         3 => GROUND_SAND,
         4 => GROUND_PATH,
         5 | 7 => GROUND_PAVED,
-        // Lava, 8, has no class of its own on this side yet.
-        6 | 8 => GROUND_WATER,
+        6 => GROUND_WATER,
+        8 => GROUND_LAVA,
+        9 => GROUND_SPACE,
         _ => GROUND_SOIL,
     }
 }
@@ -180,21 +168,29 @@ impl Core for Real {
     }
 
     fn take_events(&mut self, out: &mut Vec<Event>) {
+        let from = out.len();
         self.world.drain_events(out);
+        for e in &out[from..] {
+            let at = match e {
+                Event::EntityBuilt { surface, pos, .. } | Event::EntityRemoved { surface, pos, .. } => Some((*surface, *pos)),
+                Event::EntityChanged { entity, .. } => self.world.entities().info(*entity).map(|i| (i.surface, i.pos)),
+                _ => None,
+            };
+            if let Some((surface, pos)) = at {
+                self.views.iter_mut().for_each(|v| v.disturb(surface, pos));
+            }
+        }
     }
 
-    fn frame(&self, p: &ViewParams, out: &mut Vec<u8>) {
-        let (w, s, r) = (&self.world, SurfaceId(p.surface), view_rect(p));
-        begin_frame(out);
-        let counts = [belt_items(w, s, r, out), arms(w, s, r, out), anims(w, s, r, out)];
-        end_frame(out, w.now(), counts);
+    fn frame(&mut self, view: usize, p: &ViewParams, back: usize, out: &mut Vec<u8>) -> usize {
+        self.views[view].frame(&self.world, p, back, out)
     }
 
     fn chunk(&self, surface: u16, cx: i32, cz: i32, w: &mut Writer) {
         let s = self.world.surface(SurfaceId(surface));
         let Some((s, c)) = s.and_then(|s| Some((s, s.chunk(cx, cz)?))) else {
             w.buf.resize(CHUNK_TILES_BYTES, 0xFF);
-            return w.u64(0);
+            return (0..4).for_each(|_| w.u32(0));
         };
         c.tiles.iter().for_each(|t| w.u16(t.0));
         let ids = s.entities_in(cx, cz);
@@ -209,6 +205,23 @@ impl Core for Real {
             w.u16(kind.0 as u16);
             w.u32(*left);
         }
+        self.wires(SurfaceId(surface), (cx, cz), w);
+        let at = w.buf.len();
+        w.u32(0);
+        let mut n = 0u32;
+        for &id in &c.overlay {
+            let Some((ends, _)) = self.world.track_ends(id) else { continue };
+            let info = self.world.entities().info(id).expect("track in the overlay");
+            let EntityData::Track { kind, .. } = self.world.protos().entities[info.proto.idx()].data else { continue };
+            w.u32(id.0);
+            ends.iter().for_each(|e| {
+                w.i32(e.pos.x);
+                w.i32(e.pos.y);
+            });
+            [ends[0].dir.0, ends[1].dir.0, ends[0].layer & 1 | (ends[1].layer & 1) << 1, kind].iter().for_each(|v| w.u8(*v));
+            n += 1;
+        }
+        w.buf[at..at + 4].copy_from_slice(&n.to_le_bytes());
     }
 
     fn entity(&self, id: u32) -> Option<Vec<u8>> {
