@@ -27,10 +27,34 @@ fn compare(m: &Model, nets: &[BeltNet], what: &str) {
 /// Random inserts and removals on the model and nets of three different
 /// segment caps, comparing every item's place and movement every tick.
 fn run(seed: u64, st: &Style, ticks: u32) -> usize {
+    run_from(seed, st, ticks, false)
+}
+
+/// With `crowded`, lanes start out with items at random distances, also below
+/// `SPACING` and in places nothing could be inserted.
+fn run_from(seed: u64, st: &Style, ticks: u32, crowded: bool) -> usize {
     let mut r = Rng::new(seed);
     let mut m = random_layout(&mut r, st);
     let mut nets = [build(&m, 1), build(&m, 512), build(&m, 8192)];
     let mut serial = 0;
+    if crowded {
+        for l in 0..m.lines.len() {
+            let most = [1, 12, 40, 64, 90][r.below(5) as usize];
+            let mut p = m.lines[l].len - r.below(100) as i32;
+            while p >= 0 && r.below(12) > 0 {
+                serial += 1;
+                m.lines[l].items.push((p, payload(serial).0, 0));
+                for net in &mut nets {
+                    net.seed_item(LineId(l as u32), p as u16, payload(serial)).unwrap();
+                }
+                p -= r.below(most) as i32;
+            }
+        }
+        for net in &mut nets {
+            assert!(net.commit().is_empty(), "seed {seed}");
+        }
+        compare(&m, &nets, &format!("seed {seed} crowded start"));
+    }
     let mut peak = 0;
     for t in 0..ticks {
         // Phases of filling, idling and draining, so lanes jam and run dry.
@@ -51,6 +75,8 @@ fn run(seed: u64, st: &Style, ticks: u32) -> usize {
                 continue;
             }
             let k = r.below(m.lines[l].items.len() as u32) as usize;
+            // Of several items in one place, `peek` finds the front one.
+            let k = m.lines[l].items.iter().position(|i| i.0 == m.lines[l].items[k].0).unwrap();
             let (p, what, _) = m.lines[l].items[k];
             if p == 0 {
                 continue; // may count to either line
@@ -98,6 +124,18 @@ fn loops() {
 fn loops_with_splitters() {
     for seed in 300..380 {
         run(seed, &Style { lines: 20, splits: 5, loops: 50, short: seed % 2 == 0, one_speed: seed % 3 > 0 }, 3000);
+    }
+}
+
+#[test]
+fn crowded_lanes_open_up() {
+    for seed in 5000..6500 {
+        let mut r = Rng::new(seed ^ 0x77);
+        let st = Style {
+            lines: 5 + r.below(12), splits: r.below(3), loops: [0, 30, 100][r.below(3) as usize],
+            short: r.below(2) == 0, one_speed: r.below(2) == 0,
+        };
+        run_from(seed, &st, 400, true);
     }
 }
 

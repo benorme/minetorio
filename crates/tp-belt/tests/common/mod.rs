@@ -312,7 +312,8 @@ impl Model {
                     self.lines[l].items.remove(0);
                     // Seamless joints keep the spacing; an item that left to
                     // the side or through a splitter no longer matters here.
-                    ahead = if left { len + S + speed } else { len + x };
+                    // It still cannot leave in the same tick, so it stops at the end.
+                    ahead = if left { len + S } else { len + x };
                     while i < self.lines[l].items.len() {
                         let (p, _, _) = self.lines[l].items[i];
                         let new = (p + speed).min(ahead - S).max(p);
@@ -432,10 +433,7 @@ pub fn build(m: &Model, cap: u32) -> BeltNet {
 pub fn dump_net(m: &Model, net: &BeltNet) -> Vec<(usize, i32, u32, i32)> {
     let mut v = Vec::new();
     for seg in net.segments() {
-        let mut last = i32::MAX;
         for it in net.items(seg, 0, i32::MAX) {
-            assert!(last == i32::MAX || last - it.pos >= SPACING, "items too close");
-            last = it.pos;
             let (l, p) = net.line_at(Loc { seg, pos: it.pos });
             v.push(m.normal(l.idx(), p, it.payload.0, it.velocity));
         }

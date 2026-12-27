@@ -246,12 +246,14 @@ impl BeltNet {
             net.segs[id as usize].m0 as i32 + (0..=i).map(|j| net.velocity_step(id, j)).sum::<i32>()
         };
         let n = self.segs[id as usize].n as usize;
+        if n == self.segs[id as usize].cap() {
+            self.grow(id);
+        }
         let ahead = if k > 0 { Some(vel(self, k - 1)) } else { None };
         let behind = if k < n { Some(vel(self, k)) } else { None };
         let a = self.around(id, p);
         let s = &mut self.segs[id as usize];
-        let cap = ring_cap(s.len);
-        debug_assert!(n < cap);
+        let cap = s.cap();
         if k < n - k {
             s.head = if s.head == 0 { cap as u16 - 1 } else { s.head - 1 };
             let s = &self.segs[id as usize];
@@ -276,6 +278,9 @@ impl BeltNet {
         }
         if a.behind.is_none() {
             s.back = p as u16;
+        }
+        if (k > 0 && (gap as i32) < SPACING) || a.behind.is_some_and(|b| p - b < SPACING) {
+            s.flags |= TIGHT;
         }
         let (at, after, slot) = (s.at(k), s.at((k + 1) % cap), s.slot);
         self.ring[at] = Slot::new(gap, payload);
@@ -398,7 +403,7 @@ impl BeltNet {
                 self.ring[to] = self.ring[from];
             }
             let s = &mut self.segs[seg.idx()];
-            s.head = if s.head as usize + 1 == ring_cap(s.len) { 0 } else { s.head + 1 };
+            s.head = if s.head as usize + 1 == s.cap() { 0 } else { s.head + 1 };
         } else {
             let s = &self.segs[seg.idx()];
             for j in i + 1..n {

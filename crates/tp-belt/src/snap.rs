@@ -8,7 +8,7 @@
 use crate::access::Waiter;
 use crate::net::*;
 use crate::topo::{Line, Splitter, L_FROM_SPLIT, L_LIVE, T_LINE, T_NONE, T_SPLIT};
-use crate::{BeltNet, MAX_SPEED, SPACING};
+use crate::{BeltNet, MAX_SPEED};
 use tp_base::{Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
 
 const VERSION: u16 = 1;
@@ -217,7 +217,7 @@ impl Snapshot for BeltNet {
             ensure((last as usize) < net.lines.len(), "segment line")?;
             let wait_head = r.u32()?;
             let (len, items) = (r.u16()?, r.u16()?);
-            ensure(len > 0 && (items as usize) <= ring_cap(len), "segment size")?;
+            ensure(len > 0 && (items as usize) <= ring_cap(len) << 7, "segment size")?;
             net.init_seg(id, last, len);
             net.cold[id as usize].wait_head = wait_head;
             if wait_head != NONE {
@@ -227,7 +227,7 @@ impl Snapshot for BeltNet {
             for i in 0..items {
                 p -= r.u16()? as i32;
                 let s = &net.segs[id as usize];
-                ensure(p >= 0 && (i == 0 || s.back as i32 - p >= SPACING), "item gap")?;
+                ensure(p >= 0 && (i == 0 || p <= s.back as i32), "item gap")?;
                 let payload = r.u32()?;
                 net.append(id, p, payload);
             }
