@@ -1,0 +1,666 @@
+{
+ "style": "Field Plant (art/explore/bw-field)",
+ "next_number": 16,
+ "items": [
+  {
+   "key": "transport-belt",
+   "family": "Belts",
+   "status": "review",
+   "n": 1,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "fast-transport-belt",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "express-transport-belt",
+   "family": "Belts",
+   "status": "review",
+   "n": 2,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "turbo-transport-belt",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "underground-belt",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "fast-underground-belt",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "express-underground-belt",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "turbo-underground-belt",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "splitter",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "fast-splitter",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "express-splitter",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "turbo-splitter",
+   "family": "Belts",
+   "status": "todo"
+  },
+  {
+   "key": "burner-inserter",
+   "family": "Inserters",
+   "status": "todo"
+  },
+  {
+   "key": "inserter",
+   "family": "Inserters",
+   "status": "review",
+   "n": 3,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "long-handed-inserter",
+   "family": "Inserters",
+   "status": "todo"
+  },
+  {
+   "key": "fast-inserter",
+   "family": "Inserters",
+   "status": "review",
+   "n": 4,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "bulk-inserter",
+   "family": "Inserters",
+   "status": "todo"
+  },
+  {
+   "key": "stack-inserter",
+   "family": "Inserters",
+   "status": "todo"
+  },
+  {
+   "key": "wooden-chest",
+   "family": "Chests",
+   "status": "todo"
+  },
+  {
+   "key": "iron-chest",
+   "family": "Chests",
+   "status": "todo"
+  },
+  {
+   "key": "steel-chest",
+   "family": "Chests",
+   "status": "review",
+   "n": 5,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "storage-chest",
+   "family": "Chests",
+   "status": "todo"
+  },
+  {
+   "key": "passive-provider-chest",
+   "family": "Chests",
+   "status": "todo"
+  },
+  {
+   "key": "active-provider-chest",
+   "family": "Chests",
+   "status": "todo"
+  },
+  {
+   "key": "requester-chest",
+   "family": "Chests",
+   "status": "todo"
+  },
+  {
+   "key": "buffer-chest",
+   "family": "Chests",
+   "status": "todo"
+  },
+  {
+   "key": "assembling-machine-1",
+   "family": "Assembly",
+   "status": "review",
+   "n": 6,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "assembling-machine-2",
+   "family": "Assembly",
+   "status": "review",
+   "n": 7,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "assembling-machine-3",
+   "family": "Assembly",
+   "status": "review",
+   "n": 8,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "stone-furnace",
+   "family": "Smelting",
+   "status": "choices",
+   "said": "The stone furnace should look like a very steep pyramid with a hole in the top and be clearly made out of firebricks.",
+   "choices": [
+    "fp-stone-furnace-a",
+    "fp-stone-furnace-b",
+    "fp-stone-furnace-c"
+   ]
+  },
+  {
+   "key": "steel-furnace",
+   "family": "Smelting",
+   "status": "choices",
+   "said": "The steel furnace is the worst design so far and needs a redo - something that looks metallic and looks like an industrial wood burning stove.",
+   "choices": [
+    "fp-steel-furnace-a",
+    "fp-steel-furnace-b",
+    "fp-steel-furnace-c"
+   ]
+  },
+  {
+   "key": "electric-furnace",
+   "family": "Smelting",
+   "status": "approved",
+   "design": "bw-field",
+   "said": "go ahead (2026-12-27)"
+  },
+  {
+   "key": "foundry",
+   "family": "Smelting",
+   "status": "todo"
+  },
+  {
+   "key": "burner-mining-drill",
+   "family": "Mining",
+   "status": "todo"
+  },
+  {
+   "key": "electric-mining-drill",
+   "family": "Mining",
+   "status": "approved",
+   "design": "bw-field",
+   "said": "go ahead (2026-12-27)"
+  },
+  {
+   "key": "big-mining-drill",
+   "family": "Mining",
+   "status": "approved",
+   "design": "bw-field",
+   "said": "go ahead (2026-12-27)"
+  },
+  {
+   "key": "pumpjack",
+   "family": "Mining",
+   "status": "drawing",
+   "design": "fp-pumpjack"
+  },
+  {
+   "key": "lab",
+   "family": "Science",
+   "status": "approved",
+   "design": "bw-field",
+   "said": "go ahead (2026-12-27)"
+  },
+  {
+   "key": "biolab",
+   "family": "Science",
+   "status": "todo"
+  },
+  {
+   "key": "beacon",
+   "family": "Science",
+   "status": "choices",
+   "said": "The beacon should be more like black works real looking like a microwave relay tower.",
+   "choices": [
+    "fp-beacon-a",
+    "fp-beacon-b",
+    "fp-beacon-c"
+   ]
+  },
+  {
+   "key": "pipe",
+   "family": "Fluids and refining",
+   "status": "review",
+   "n": 11,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "pipe-to-ground",
+   "family": "Fluids and refining",
+   "status": "todo"
+  },
+  {
+   "key": "pump",
+   "family": "Fluids and refining",
+   "status": "todo"
+  },
+  {
+   "key": "storage-tank",
+   "family": "Fluids and refining",
+   "status": "review",
+   "n": 10,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "offshore-pump",
+   "family": "Fluids and refining",
+   "status": "drawing",
+   "design": "fp-offshore-pump"
+  },
+  {
+   "key": "chemical-plant",
+   "family": "Fluids and refining",
+   "status": "review",
+   "n": 9,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "oil-refinery",
+   "family": "Fluids and refining",
+   "status": "approved",
+   "design": "bw-field",
+   "said": "go ahead (2026-12-27)"
+  },
+  {
+   "key": "small-electric-pole",
+   "family": "Power",
+   "status": "review",
+   "n": 12,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "medium-electric-pole",
+   "family": "Power",
+   "status": "todo"
+  },
+  {
+   "key": "big-electric-pole",
+   "family": "Power",
+   "status": "drawing",
+   "design": "fp-big-electric-pole"
+  },
+  {
+   "key": "substation",
+   "family": "Power",
+   "status": "review",
+   "n": 13,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "boiler",
+   "family": "Power",
+   "status": "drawing",
+   "design": "fp-boiler"
+  },
+  {
+   "key": "steam-engine",
+   "family": "Power",
+   "status": "drawing",
+   "design": "fp-steam-engine"
+  },
+  {
+   "key": "steam-turbine",
+   "family": "Power",
+   "status": "todo"
+  },
+  {
+   "key": "solar-panel",
+   "family": "Power",
+   "status": "drawing",
+   "design": "fp-solar-panel"
+  },
+  {
+   "key": "accumulator",
+   "family": "Power",
+   "status": "drawing",
+   "design": "fp-accumulator"
+  },
+  {
+   "key": "nuclear-reactor",
+   "family": "Power",
+   "status": "todo"
+  },
+  {
+   "key": "heat-exchanger",
+   "family": "Power",
+   "status": "todo"
+  },
+  {
+   "key": "heat-pipe",
+   "family": "Power",
+   "status": "todo"
+  },
+  {
+   "key": "straight-rail",
+   "family": "Rail",
+   "status": "review",
+   "n": 15,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "rail-support",
+   "family": "Rail",
+   "status": "todo"
+  },
+  {
+   "key": "train-stop",
+   "family": "Rail",
+   "status": "todo"
+  },
+  {
+   "key": "rail-signal",
+   "family": "Rail",
+   "status": "todo"
+  },
+  {
+   "key": "rail-chain-signal",
+   "family": "Rail",
+   "status": "todo"
+  },
+  {
+   "key": "locomotive",
+   "family": "Rail",
+   "status": "choices",
+   "said": "The train needs redoing to look faster and more sleek yet still industrial. The train colour should be more reddy than mauve/maroon.",
+   "choices": [
+    "fp-train-a",
+    "fp-train-b",
+    "fp-train-c"
+   ]
+  },
+  {
+   "key": "cargo-wagon",
+   "family": "Rail",
+   "status": "choices",
+   "said": "The carriages of black works foundry look pretty good. The train colour should be more reddy than mauve/maroon.",
+   "choices": [
+    "fp-train-a",
+    "fp-train-b",
+    "fp-train-c"
+   ]
+  },
+  {
+   "key": "fluid-wagon",
+   "family": "Rail",
+   "status": "todo"
+  },
+  {
+   "key": "artillery-wagon",
+   "family": "Rail",
+   "status": "todo"
+  },
+  {
+   "key": "roboport",
+   "family": "Robots",
+   "status": "drawing",
+   "design": "fp-roboport"
+  },
+  {
+   "key": "logistic-robot",
+   "family": "Robots",
+   "status": "todo"
+  },
+  {
+   "key": "construction-robot",
+   "family": "Robots",
+   "status": "todo"
+  },
+  {
+   "key": "small-lamp",
+   "family": "Circuits",
+   "status": "todo"
+  },
+  {
+   "key": "arithmetic-combinator",
+   "family": "Circuits",
+   "status": "todo"
+  },
+  {
+   "key": "decider-combinator",
+   "family": "Circuits",
+   "status": "todo"
+  },
+  {
+   "key": "selector-combinator",
+   "family": "Circuits",
+   "status": "todo"
+  },
+  {
+   "key": "constant-combinator",
+   "family": "Circuits",
+   "status": "todo"
+  },
+  {
+   "key": "power-switch",
+   "family": "Circuits",
+   "status": "todo"
+  },
+  {
+   "key": "programmable-speaker",
+   "family": "Circuits",
+   "status": "todo"
+  },
+  {
+   "key": "display-panel",
+   "family": "Circuits",
+   "status": "todo"
+  },
+  {
+   "key": "stone-wall",
+   "family": "Defence",
+   "status": "review",
+   "n": 14,
+   "sheet": "sheet-01",
+   "design": "bw-field"
+  },
+  {
+   "key": "gate",
+   "family": "Defence",
+   "status": "todo"
+  },
+  {
+   "key": "gun-turret",
+   "family": "Defence",
+   "status": "drawing",
+   "design": "fp-gun-turret"
+  },
+  {
+   "key": "laser-turret",
+   "family": "Defence",
+   "status": "todo"
+  },
+  {
+   "key": "flamethrower-turret",
+   "family": "Defence",
+   "status": "todo"
+  },
+  {
+   "key": "artillery-turret",
+   "family": "Defence",
+   "status": "todo"
+  },
+  {
+   "key": "rocket-turret",
+   "family": "Defence",
+   "status": "todo"
+  },
+  {
+   "key": "tesla-turret",
+   "family": "Defence",
+   "status": "todo"
+  },
+  {
+   "key": "railgun-turret",
+   "family": "Defence",
+   "status": "todo"
+  },
+  {
+   "key": "radar",
+   "family": "Defence",
+   "status": "drawing",
+   "design": "fp-radar"
+  },
+  {
+   "key": "land-mine",
+   "family": "Defence",
+   "status": "todo"
+  },
+  {
+   "key": "car",
+   "family": "Vehicles",
+   "status": "todo"
+  },
+  {
+   "key": "tank",
+   "family": "Vehicles",
+   "status": "todo"
+  },
+  {
+   "key": "spidertron",
+   "family": "Vehicles",
+   "status": "todo"
+  },
+  {
+   "key": "centrifuge",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "electromagnetic-plant",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "biochamber",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "cryogenic-plant",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "recycler",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "crusher",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "agricultural-tower",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "captive-biter-spawner",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "heating-tower",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "fusion-reactor",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "fusion-generator",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "lightning-rod",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "lightning-collector",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "rocket-silo",
+   "family": "Later production",
+   "status": "todo"
+  },
+  {
+   "key": "space-platform-hub",
+   "family": "Space",
+   "status": "todo"
+  },
+  {
+   "key": "cargo-bay",
+   "family": "Space",
+   "status": "todo"
+  },
+  {
+   "key": "cargo-landing-pad",
+   "family": "Space",
+   "status": "todo"
+  },
+  {
+   "key": "asteroid-collector",
+   "family": "Space",
+   "status": "todo"
+  },
+  {
+   "key": "thruster",
+   "family": "Space",
+   "status": "todo"
+  },
+  {
+   "key": "cargo-pod",
+   "family": "Space",
+   "status": "todo"
+  }
+ ]
+}

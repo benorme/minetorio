@@ -3,7 +3,7 @@
 
     check_bundle.py <bundle-dir>
 
-Reads format 2. Exit status 0 when everything holds. Counts are compared with what the game
+Reads formats 2 and 3. Exit status 0 when everything holds. Counts are compared with what the game
 itself reported through its counting API, not with the writer's own tally.
 """
 import collections
@@ -14,13 +14,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import railgeom  # noqa: E402
 
-FORMAT = 2
+FORMATS = (2, 3)
 
 SURFACE_FILES = ("surface.json", "tiles.jsonl", "resources.jsonl", "entities.jsonl", "fluids.jsonl",
                  "rail_segments.jsonl", "rail_crossings.jsonl")
 ROOT_FILES = ("manifest.json", "prototypes.json", "locale.json", "defines.json", "footprints.json",
               "census.json",              "forces.jsonl", "trains.jsonl", "platforms.jsonl", "circuits.jsonl",
               "electric.jsonl", "logistics.jsonl", "players.jsonl")
+# Since format 3.
+ROOT_FILES_3 = ("combat.json", "space.json", "pods.jsonl", "requests.jsonl")
+SURFACE_FILES_3 = ("unit_groups.jsonl",)
 ITEM_TYPES = ("item", "ammo", "armor", "capsule", "gun", "module", "tool", "repair-tool",
               "rail-planner", "item-with-entity-data", "item-with-label", "item-with-inventory",
               "item-with-tags", "selection-tool", "blueprint", "blueprint-book",
@@ -127,6 +130,33 @@ def check_rails(c, rails, signals, stops, segments, crossings, trains):
             c.expect(r["front"][0] in under and r["back"][0] in under, "carriage on the train's rails", where)
 
 
+def check_combat_and_space(c, root, manifest, protos, combat, ids):
+    for name, e in combat["entities"].items():
+        raw = protos.get(e["type"], {}).get(name, {})
+        c.expect(raw, "combat entity has a prototype", name)
+        if "max_health" in raw:
+            c.expect(abs(e["max_health"] - raw["max_health"]) <= 1e-3 * raw["max_health"], "max health agrees", name)
+        for r in raw.get("resistances") or ():
+            live = e.get("resistances", {}).get(r["type"], {"percent": 0, "decrease": 0})
+            c.expect(abs(live["percent"] * 100 - r.get("percent", 0)) < 1e-3
+                     and abs(live["decrease"] - r.get("decrease", 0)) < 1e-3, "resistance agrees", f"{name} {r}")
+    damaging = {row["type"] for part in ("entities", "items") for e in combat[part].values() for row in e.get("damage", ())}
+    c.expect(damaging <= set(protos["damage-type"]), "damage types exist", damaging)
+    space = json.loads((root / "space.json").read_text(encoding="utf-8"))
+    for name, link in space["connections"].items():
+        c.expect({link["from"], link["to"]} <= set(space["locations"]) and link["length"] > 0, "connection ends exist", name)
+    for p in c.lines(root / "platforms.jsonl"):
+        c.expect("travel" in p, "platform has a travel record", p["name"])
+        c.expect("connection" not in p or "connection_length" in p["travel"], "travelling platform is placed", p["name"])
+    pods = list(c.lines(root / "pods.jsonl"))
+    c.expect(len(pods) == sum(s["by_type"].get("cargo-pod", 0) for s in manifest["surfaces"]), "pod count", len(pods))
+    for p in pods:
+        c.expect(p["id"] in ids and p.get("origin", p["id"]) in ids, "pod and origin exist", p["id"])
+    for r in c.lines(root / "requests.jsonl"):
+        c.expect(r["id"] in ids, "requester exists", r["id"])
+        c.expect(set(r["from"]) - {"any"} <= set(space["locations"]), "request location exists", r["id"])
+
+
 class Checker:
     def __init__(self, root):
         self.root = root
@@ -159,7 +189,13 @@ def main():
     if c.failures:
         report(c)
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    c.expect(manifest["format"] == FORMAT, "format version", manifest["format"])
+    c.expect(manifest["format"] in FORMATS, "format version", manifest["format"])
+    if c.failures:
+        report(c)
+    third = manifest["format"] >= 3
+    surface_files = SURFACE_FILES + (SURFACE_FILES_3 if third else ())
+    for name in ROOT_FILES_3 if third else ():
+        c.expect((root / name).is_file(), "file present", name)
     if c.failures:
         report(c)
     footprints = json.loads((root / "footprints.json").read_text(encoding="utf-8"))
@@ -172,6 +208,7 @@ def main():
     qualities, recipes, fluids = protos["quality"], protos["recipe"], protos["fluid"]
     tiles, technologies = protos["tile"], protos["technology"]
 
+    combat = json.loads((root / "combat.json").read_text(encoding="utf-8")) if third else {}
     ids, refs, links = {}, [], []
     train_ids = collections.defaultdict(set)
     nets = collections.defaultdict(set)
@@ -188,17 +225,18 @@ def main():
 
     for s in manifest["surfaces"]:
         folder = root / "surfaces" / s["folder"]
-        missing = [n for n in SURFACE_FILES if not (folder / n).is_file()]
+        missing = [n for n in surface_files if not (folder / n).is_file()]
         c.expect(not missing, "file present", f"{s['folder']}: {missing}")
         if missing:
             continue
         surface = json.loads((folder / "surface.json").read_text(encoding="utf-8"))
         label = s["name"]
 
-        chunks, tile_counts = set(), collections.Counter()
+        chunks, tile_counts, pollution = set(), collections.Counter(), 0
         for t in c.lines(folder / "tiles.jsonl"):
             chunks.add((t["cx"], t["cy"]))
             palette = t["palette"]
+            pollution += t.get("pollution", 0)
             c.expect(len(t["tiles"]) == 1024, "1024 tiles per chunk", t["cx"])
             c.expect(all(0 <= i < len(palette) for i in t["tiles"]), "tile index in palette", label)
             c.expect(all(n in tiles for n in palette), "tile exists", palette)
@@ -232,6 +270,13 @@ def main():
                 c.expect(one["id"] not in ids, "unit number unique", one["id"])
                 ids[one["id"]] = 0
         rails, signals, stops = {}, [], []
+        groups = {g["id"]: g for g in c.lines(folder / "unit_groups.jsonl")} if third else {}
+        joined, nests, owned = collections.defaultdict(set), {}, {}
+        if third:
+            c.expect(len(groups) == s["unit_groups"], "unit group count", label)
+            # The game adds its chunks up in another order, so allow rounding.
+            c.expect(abs(pollution - s["pollution"]) <= 1e-6 * max(1, s["pollution"]),
+                     "chunk pollution adds up to the game's total", f"{label}: {pollution} {s['pollution']}")
 
         belt_items, last = 0, 0
         for e in c.lines(folder / "entities.jsonl"):
@@ -263,6 +308,25 @@ def main():
                 if f["turns"] and e.get("dir", 0) % 8 >= 4:
                     w, h = h, w
                 c.expect(e["tiles"] == [w, h], "tiles follow the footprint rule", f"{where}: {e['tiles']}")
+            if "health" in e:
+                c.notes[f"damaged: {e['type']}"] += 1
+            if third:
+                if e["type"] == "unit":
+                    who = e.get("creature")
+                    c.expect(who and "moving_state" in who, "unit has a creature record", where)
+                    if "group" in who:
+                        joined[who["group"]].add(e["id"])
+                    if "nest" in who:
+                        nests[e["id"]] = who["nest"]
+                elif e["type"] == "unit-spawner":
+                    owned.update((u, e["id"]) for u in e.get("units", ()))
+                elif e["type"] == "asteroid":
+                    c.expect(len(e.get("movement", ())) == 2, "asteroid has a velocity", where)
+                elif e["type"] == "rocket-silo":
+                    c.expect(e["silo"]["launch_ready"] == (e["rocket_silo_status"] == "rocket_ready"), "silo readiness", where)
+                if "health" in e:
+                    top = combat["entities"][e["name"]]["max_health"]
+                    c.expect(0 <= e["health"] and (e["health"] <= top or e.get("quality")), "health below maximum", where)
             if "mining_time" in e:
                 for key in ("mining_progress", "bonus_mining_progress"):
                     c.expect(0 <= e.get(key, 0) <= e["mining_time"] + 1e-9, f"{key} within mining_time", where)
@@ -312,6 +376,12 @@ def main():
             nets["electric"].update(e.get("electric_networks", ()))
             if "train" in e:
                 train_ids[e["train"]].add(e["id"])
+        if third:
+            c.expect(nests == owned, "creatures and nests agree", f"{label}: {len(nests)} {len(owned)}")
+            for g in groups.values():
+                direct = {m for m in g.get("members", ()) if m in joined[g["id"]]}
+                c.expect(joined[g["id"]] == direct, "group members agree", g["id"])
+            c.expect({k for k, v in joined.items() if v} <= set(groups), "unit's group exists", label)
         segs = {g["id"]: g for g in c.lines(folder / "rail_segments.jsonl")}
         c.expect(len(segs) == s["rail_segments"], "rail segment count", label)
         by_surface.append((s["index"], rails, signals, stops, segs, list(c.lines(folder / "rail_crossings.jsonl"))))
@@ -352,7 +422,13 @@ def main():
         c.expect("hub" not in p or p["hub"] in ids, "platform hub exists", p["name"])
     for f in c.lines(root / "forces.jsonl"):
         c.expect(set(f["technologies"]) <= set(technologies), "technology exists", f["name"])
+        for index, s in f["surfaces"].items() if third else ():
+            total = sum(s[f"evolution_by_{k}"] for k in ("time", "pollution", "killing_spawners"))
+            # The game steps towards this limit, so it is a hair above it.
+            c.expect(abs(total / (1 + total) - s["evolution"]) < 1e-5, "evolution follows from its parts", (f["name"], index))
     list(c.lines(root / "players.jsonl"))
+    if third:
+        check_combat_and_space(c, root, manifest, protos, combat, ids)
     c.notes["entities checked"] = sum(s["entities"] for s in manifest["surfaces"])
     c.notes["references checked"] = len(refs) + len(links)
     c.notes["read problems in manifest"] = len(manifest.get("problems", ()))

@@ -2,10 +2,13 @@
 //!
 //! [`Bundle::open`] loads the name tables; [`Bundle::read`] then hands every
 //! record to a [`Visitor`] in a fixed order: for each surface its properties,
-//! ground, ore, entities (file order), fluid pools, rail segments and rail
-//! crossings, then forces, trains,
-//! logistic, circuit and electric networks, platforms and players. One line is
-//! in memory at a time.
+//! ground, ore, entities (file order), fluid pools, rail segments, rail
+//! crossings and unit groups, then forces, trains, logistic, circuit and electric
+//! networks, platforms, players, cargo pods, requests per location, combat and
+//! space data and the map rules. One line is in memory at a time.
+//!
+//! Unit groups, pods, requests, combat and space data exist since format 3 and
+//! are left out of an older bundle.
 
 use crate::de::{self, Cx, De, Drift};
 use crate::model::*;
@@ -16,8 +19,10 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-/// Version of `FORMAT.md` this reads.
+/// Oldest version of `FORMAT.md` this reads.
 pub const FORMAT: i64 = 2;
+/// Newest version this reads; later versions are supersets of `FORMAT`.
+pub const FORMAT_NEWEST: i64 = 3;
 
 #[derive(Debug)]
 pub enum ImportError {
@@ -50,6 +55,8 @@ pub struct SurfaceEntry {
 
 pub struct Bundle {
     pub root: PathBuf,
+    /// Version of `FORMAT.md` it was written in.
+    pub format: i64,
     /// Tick the state was read at.
     pub tick: u64,
     pub manifest: Value,
@@ -83,6 +90,13 @@ pub enum Record<'a> {
     ElectricNetwork(ElectricNetwork),
     Platform(Platform<'a>),
     Player(Player<'a>),
+    // since format 3
+    UnitGroup(UnitGroup),
+    Pod(Pod<'a>),
+    Requests(LocationRequests<'a>),
+    Combat(Box<Combat<'a>>),
+    Space(Box<SpaceMap<'a>>),
+    Rules(Rules),
 }
 
 /// Receives the records. An `Err` stops the read.
@@ -112,9 +126,15 @@ pub enum Global {
     Electric,
     Platforms,
     Players,
+    Pods,
+    Requests,
+    Combat,
+    Space,
+    /// `map_settings` of the manifest, when it has them.
+    Rules,
 }
 impl Global {
-    const ALL: [Global; 7] = [
+    const ALL: [Global; 12] = [
         Global::Forces,
         Global::Trains,
         Global::Logistics,
@@ -122,7 +142,19 @@ impl Global {
         Global::Electric,
         Global::Platforms,
         Global::Players,
+        Global::Pods,
+        Global::Requests,
+        Global::Combat,
+        Global::Space,
+        Global::Rules,
     ];
+    /// Format version that introduced the file.
+    fn since(self) -> i64 {
+        match self {
+            Global::Pods | Global::Requests | Global::Combat | Global::Space => 3,
+            _ => FORMAT,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,15 +259,26 @@ macro_rules! stream {
     }};
 }
 
+/// Reads a file that is a single `R`.
+macro_rules! document {
+    ($s:expr, $file:expr, $surface:expr, $wrap:expr) => {{
+        let file = $file;
+        let text = read_text(&file)?;
+        $s.one(&At { file: &file, line: 0, surface: $surface }, text.as_bytes(), $wrap)
+    }};
+}
+
 impl Bundle {
     pub fn open(root: impl AsRef<Path>) -> Result<Bundle, ImportError> {
         let root = root.as_ref();
         let path = root.join("manifest.json");
         let manifest = read_json(&path)?;
         let bad = |message: String| ImportError::Bad { file: path.clone(), line: 0, message };
-        if manifest["format"].as_i64() != Some(FORMAT) {
-            return Err(bad(format!("format {} is not supported, expected {FORMAT}", manifest["format"])));
-        }
+        // Format 3 only adds files and fields to format 2, so both are read.
+        let format = manifest["format"].as_i64().filter(|f| (FORMAT..=FORMAT_NEWEST).contains(f));
+        let format = format.ok_or_else(|| {
+            bad(format!("format {} is not supported, expected {FORMAT} to {FORMAT_NEWEST}", manifest["format"]))
+        })?;
         if manifest["mode"].as_str() != Some("export") {
             return Err(bad(format!("mode {} is not an export", manifest["mode"])));
         }
@@ -269,7 +312,7 @@ impl Bundle {
         let footprints = read_json(&root.join("footprints.json"))?;
         let names = Names::new(&read_text(&file)?, &defines, &footprints, &forces)
             .map_err(|message| ImportError::Bad { file, line: 0, message })?;
-        Ok(Bundle { root: root.into(), tick, manifest, surfaces, names })
+        Ok(Bundle { root: root.into(), format, tick, manifest, surfaces, names })
     }
 
     /// Reads the whole bundle in order.
@@ -293,6 +336,9 @@ impl Bundle {
     }
 
     fn global(&self, part: Global, s: &mut Session<'_, '_>) -> Result<(), ImportError> {
+        if part.since() > self.format {
+            return Ok(());
+        }
         let file = |n: &str| self.root.join(n);
         match part {
             Global::Forces => stream!(s, file("forces.jsonl"), None, |r, _| Ok(Record::Force(r))),
@@ -302,20 +348,32 @@ impl Bundle {
             Global::Electric => stream!(s, file("electric.jsonl"), None, |r, _| Ok(Record::ElectricNetwork(r))),
             Global::Platforms => stream!(s, file("platforms.jsonl"), None, |r, _| Ok(Record::Platform(r))),
             Global::Players => stream!(s, file("players.jsonl"), None, |r, _| Ok(Record::Player(r))),
+            Global::Pods => stream!(s, file("pods.jsonl"), None, |r, _| Ok(Record::Pod(r))),
+            Global::Requests => stream!(s, file("requests.jsonl"), None, |r, _| Ok(Record::Requests(r))),
+            Global::Combat => document!(s, file("combat.json"), None, |r, _| Ok(Record::Combat(r))),
+            Global::Space => document!(s, file("space.json"), None, |r, _| Ok(Record::Space(r))),
+            Global::Rules => match &self.manifest["map_settings"] {
+                Value::Null => Ok(()),
+                v => {
+                    let at = At { file: &file("manifest.json"), line: 0, surface: None };
+                    s.one(&at, v.to_string().as_bytes(), |r, _| Ok(Record::Rules(r)))
+                }
+            },
         }
     }
 
     fn surface(&self, entry: &SurfaceEntry, s: &mut Session<'_, '_>) -> Result<(), ImportError> {
-        let file = entry.folder.join("surface.json");
-        let text = read_text(&file)?;
-        let at = At { file: &file, line: 0, surface: Some(entry) };
-        s.one(&at, text.as_bytes(), |r, _| Ok(Record::Surface(r)))?;
         let (file, on) = (|n: &str| entry.folder.join(n), Some(entry));
+        document!(s, file("surface.json"), on, |r, _| Ok(Record::Surface(r)))?;
         stream!(s, file("tiles.jsonl"), on, |r, _| TileChunk::from_raw(r).map(Record::Tiles))?;
         stream!(s, file("resources.jsonl"), on, |r, _| Ok(Record::Ore(r)))?;
         stream!(s, file("entities.jsonl"), on, |r, cx| Entity::from_raw(r, cx).map(Record::Entity))?;
         stream!(s, file("fluids.jsonl"), on, |r, _| Ok(Record::FluidSegment(r)))?;
         stream!(s, file("rail_segments.jsonl"), on, |r, _| Ok(Record::RailSegment(r)))?;
-        stream!(s, file("rail_crossings.jsonl"), on, |r, _| Ok(Record::RailCrossing(r)))
+        stream!(s, file("rail_crossings.jsonl"), on, |r, _| Ok(Record::RailCrossing(r)))?;
+        if self.format < 3 {
+            return Ok(());
+        }
+        stream!(s, file("unit_groups.jsonl"), on, |r, _| Ok(Record::UnitGroup(r)))
     }
 }

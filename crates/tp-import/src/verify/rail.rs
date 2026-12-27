@@ -5,6 +5,8 @@ use tp_rail::{SignalState as Light, TrainState as Doing};
 
 /// How far a carriage may lie from where the source has it, 1/256 tile.
 const NEAR: i32 = 16;
+/// Units half a pump's box holds.
+const PUMP_SIDE: f64 = 200.0;
 
 impl Check<'_> {
     pub(super) fn rail_entity(&mut self, id: EntityId, unit: u64, e: &Entity<'_>, body: &Body<'_>) {
@@ -62,8 +64,9 @@ impl Check<'_> {
                     // A thousandth of a unit is rounding.
                     let ours = amount as f64 / 65536.0;
                     let same = fluid == f.name && (ours - f.amount).abs() < 1e-3;
-                    if !same && fluid == f.name && ours < f.amount && ours > f.amount * 0.98 {
-                        let what = "fluid of a berthed wagon shared with the empty pump at it";
+                    // Up to three pumps, each with half its box on this side.
+                    if !same && fluid == f.name && (ours - f.amount).abs() <= 3.0 * PUMP_SIDE {
+                        let what = "fluid of a berthed wagon shared with the pumps at it";
                         self.out.explained(what.into(), || format!("{ours} instead of {}, {unit}", f.amount));
                         continue;
                     }

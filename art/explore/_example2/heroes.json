@@ -1,0 +1,104 @@
+[
+ {
+  "title": "Belts",
+  "models": [
+   "transport-belt",
+   "express-transport-belt",
+   {
+    "key": "underground-belt",
+    "shapes": [
+     0,
+     1
+    ]
+   },
+   "splitter"
+  ]
+ },
+ {
+  "title": "Handling",
+  "models": [
+   "inserter",
+   "fast-inserter",
+   "steel-chest"
+  ]
+ },
+ {
+  "title": "Assembly",
+  "models": [
+   "assembling-machine-1",
+   "assembling-machine-2",
+   "assembling-machine-3"
+  ]
+ },
+ {
+  "title": "Smelting and mining",
+  "models": [
+   "stone-furnace",
+   "electric-furnace",
+   "electric-mining-drill"
+  ]
+ },
+ {
+  "title": "Oil and chemistry",
+  "models": [
+   "pumpjack",
+   "oil-refinery",
+   "chemical-plant",
+   "storage-tank",
+   "pipe"
+  ]
+ },
+ {
+  "title": "Science",
+  "models": [
+   "lab",
+   "beacon"
+  ]
+ },
+ {
+  "title": "Power",
+  "models": [
+   "offshore-pump",
+   "boiler",
+   "steam-engine",
+   "solar-panel",
+   "accumulator",
+   "small-electric-pole",
+   "medium-electric-pole",
+   "big-electric-pole",
+   "substation"
+  ]
+ },
+ {
+  "title": "Rail",
+  "models": [
+   "locomotive",
+   "cargo-wagon",
+   "fluid-wagon",
+   {
+    "key": "train-stop",
+    "label": "station"
+   },
+   {
+    "key": "rail-signal",
+    "shapes": [
+     0,
+     1,
+     2
+    ]
+   },
+   "rail-chain-signal"
+  ]
+ },
+ {
+  "title": "Defence and robots",
+  "models": [
+   "stone-wall",
+   "gun-turret",
+   "laser-turret",
+   "radar",
+   "roboport",
+   "glass-test"
+  ]
+ }
+]
