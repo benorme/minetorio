@@ -1,12 +1,25 @@
 package dev.throughput.world;
 
+import dev.throughput.Names;
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Protos;
+import dev.throughput.sim.SimHost;
+import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -29,6 +42,35 @@ public final class PartBlock extends Block {
 	@Override
 	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
 		builder.add(LOW, LOOK);
+	}
+
+	@Override
+	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+		SimHost host = SimHost.active();
+		int surface = Surfaces.of(level);
+
+		if (player instanceof ServerPlayer server && host != null && surface >= 0) {
+			ChunkData.Entity e = host.at(surface, pos.getX(), pos.getZ());
+			Protos.EntityProto p = e == null ? null : host.protos().entity(e.proto());
+
+			if (p != null && host.mayTouch(server, e.id())) {
+				server.openMenu(new Opener(e.id(), Names.of(p.name())));
+			}
+		}
+
+		return surface < 0 ? InteractionResult.PASS : InteractionResult.SUCCESS;
+	}
+
+	private record Opener(int entity, Component getDisplayName) implements ExtendedMenuProvider<Integer> {
+		@Override
+		public Integer getScreenOpeningData(ServerPlayer player) {
+			return this.entity;
+		}
+
+		@Override
+		public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
+			return new SimMenu(containerId, inventory, this.entity);
+		}
 	}
 
 	@Override

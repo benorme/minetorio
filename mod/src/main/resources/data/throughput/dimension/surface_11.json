@@ -1,0 +1,8 @@
+{
+	"type": "throughput:surface",
+	"generator": {
+		"type": "throughput:sim",
+		"surface": 11,
+		"biome": "throughput:surface"
+	}
+}

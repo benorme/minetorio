@@ -10,6 +10,9 @@ import dev.throughput.nat.Protos;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.WorldSync;
 import java.io.IOException;
+import java.nio.BufferUnderflowException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.file.Files;
@@ -18,10 +21,16 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -42,6 +51,8 @@ public final class SimHost implements AutoCloseable {
 	private final PlayerIds players;
 	private final WorldSync sync;
 	private final Thread thread;
+	private final Ledger ledger;
+	private final PlayerPurse purse;
 	private final List<Consumer<SimEvent>> listeners = new CopyOnWriteArrayList<>();
 	private final MemorySegment eventBuffer = Arena.ofAuto().allocate(64 * 1024);
 	private int nextSeq;
@@ -52,12 +63,18 @@ public final class SimHost implements AutoCloseable {
 	private volatile long ticks;
 	private volatile boolean running;
 	private volatile boolean stop;
+	/** The server is going down: finish what was asked, start nothing new. */
+	private boolean closing;
+	private boolean failureTold;
 
 	private SimHost(MinecraftServer server, NativeWorld world, PlayerIds players) {
 		this.server = server;
 		this.world = world;
 		this.players = players;
 		this.protos = new Protos(world);
+		this.purse = new PlayerPurse(players, () -> this.protos);
+		this.ledger = new Ledger(this.purse);
+		this.ledger.restore(players.owed());
 		this.ticks = world.now();
 		this.sync = new WorldSync(server, this);
 		this.thread = new Thread(this::run, "Throughput sim");
@@ -74,9 +91,14 @@ public final class SimHost implements AutoCloseable {
 		return server.getWorldPath(LevelResource.ROOT).resolve("throughput").resolve("core.tps");
 	}
 
+	private static Path playersFile(MinecraftServer server) {
+		return saveFile(server).resolveSibling("players.json");
+	}
+
 	/** Replaces the running world. Call on the server thread. */
 	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
-		return start(server, NativeWorld.fromBundle(bundle));
+		// A snapshot opens as it is; anything else is for the importer.
+		return start(server, bundle.endsWith(".tps") ? NativeWorld.load(Path.of(bundle)) : NativeWorld.fromBundle(bundle), new PlayerIds(server));
 	}
 
 	/** Resumes the world saved with this Minecraft save, if there is one. */
@@ -85,16 +107,22 @@ public final class SimHost implements AutoCloseable {
 
 		if (Files.exists(file)) {
 			try {
-				start(server, NativeWorld.load(file));
+				start(server, NativeWorld.load(file), PlayerIds.load(server, playersFile(server)));
 			} catch (IOException e) {
 				Throughput.LOG.error("Could not resume the factory; its save is left untouched", e);
 			}
 		}
 	}
 
-	private static SimHost start(MinecraftServer server, NativeWorld world) {
+	private static SimHost start(MinecraftServer server, NativeWorld world, PlayerIds players) {
+		SimHost old = active;
+
+		if (old != null) {
+			old.quiesce();
+		}
+
 		shutdown();
-		SimHost host = new SimHost(server, world, new PlayerIds(server));
+		SimHost host = new SimHost(server, world, players);
 		active = host;
 		host.sync.markAllLoaded();
 		host.thread.start();
@@ -121,13 +149,30 @@ public final class SimHost implements AutoCloseable {
 		try {
 			Files.createDirectories(file.getParent());
 			this.world.save(file);
+			this.players.save(playersFile(this.server), this.ledger.debts());
 		} catch (IOException e) {
 			Throughput.LOG.error("Could not save the factory", e);
 		}
 	}
 
-	@Override
-	public void close() {
+	/**
+	 * Stops the clock and settles every item on its way, before the players and
+	 * the core are saved for the last time. Server thread, players still here.
+	 */
+	public void quiesce() {
+		rememberPlaces();
+		this.closing = true;
+		stopClock();
+
+		// An action runs within two ticks of being pushed.
+		for (int i = 0; i < 4 && !this.ledger.settled() && this.world.tick(); i++) {
+			this.ticks++;
+		}
+
+		serverTick();
+	}
+
+	private void stopClock() {
 		this.stop = true;
 		LockSupport.unpark(this.thread);
 
@@ -137,6 +182,12 @@ public final class SimHost implements AutoCloseable {
 			Thread.currentThread().interrupt();
 		}
 
+		this.running = false;
+	}
+
+	@Override
+	public void close() {
+		stopClock();
 		this.world.close();
 	}
 
@@ -202,13 +253,54 @@ public final class SimHost implements AutoCloseable {
 
 	/** Drains events and patches blocks. Server thread, once per server tick. */
 	public void serverTick() {
+		// Before draining: then every event of earlier ticks is among those drained.
+		long now = this.world.now();
 		int n;
 
 		while ((n = this.world.drainEvents(this.eventBuffer)) > 0) {
 			SimEvent.decode(this.eventBuffer.asSlice(0, n), this::dispatch);
 		}
 
+		this.ledger.settle(now);
 		this.sync.flush();
+
+		if (this.server.getTickCount() % 20 == 0) {
+			rememberPlaces();
+		}
+
+		if (failure() != null && !this.failureTold) {
+			this.failureTold = true;
+			this.ledger.refundAll();
+			this.server.getPlayerList().broadcastSystemMessage(Component.literal(
+					"The factory has stopped: its core failed and cannot go on. The last good save is kept. (" + failure() + ")")
+					.withStyle(ChatFormatting.RED), false);
+		}
+	}
+
+	private void rememberPlaces() {
+		for (ServerPlayer p : this.server.getPlayerList().getPlayers()) {
+			int surface = Surfaces.of(p.level());
+
+			if (surface >= 0 && surface < this.protos.surfaces.size()) {
+				this.players.remember(p, surface);
+			}
+		}
+	}
+
+	/** Puts a player on a surface: where they last stood there, or where it begins. */
+	public void send(ServerPlayer player, int surface) {
+		rememberPlaces();
+		ServerLevel level = this.server.getLevel(Surfaces.dimension(surface));
+		PlayerIds.Place at = this.players.place(player, surface);
+		Protos.SurfaceProto s = this.protos.surfaces.get(surface);
+		Vec3 pos = at == null ? new Vec3(s.spawnX() + 0.5, Surfaces.PART_Y + 1, s.spawnZ() + 0.5) : new Vec3(at.x(), at.y(), at.z());
+		player.teleport(new TeleportTransition(level, pos, Vec3.ZERO, at == null ? 180 : at.yaw(), at == null ? 20 : at.pitch(),
+				TeleportTransition.DO_NOTHING));
+	}
+
+	/** Pays what the core owes a player who was away. */
+	public void joined(ServerPlayer player) {
+		this.ledger.joined(this.players.id(player));
 	}
 
 	private void dispatch(SimEvent event) {
@@ -222,15 +314,15 @@ public final class SimHost implements AutoCloseable {
 				}
 			}
 		}
-		case SimEvent.GiveItems g -> {
-			ServerPlayer player = this.players.player(g.player());
-			Protos.ItemProto item = this.protos.item(g.item());
+		case SimEvent.GiveItems g -> this.ledger.onGive(g.player(), new Ledger.Stack(g.item(), g.quality(), g.count()));
+		case SimEvent.Rejected r -> {
+			this.ledger.onRejected(r.player(), r.seq());
+			ServerPlayer player = this.players.player(r.player());
 
-			if (player != null && item != null) {
-				Throughput.give(player, item, g.count());
+			if (player != null) {
+				player.sendOverlayMessage(Component.literal(reason(r.reason())).withStyle(ChatFormatting.GOLD));
 			}
 		}
-		case SimEvent.Rejected r -> Throughput.LOG.debug("Action {} of player {} refused, reason {}", r.seq(), r.player(), r.reason());
 		case SimEvent.EntityEvent e -> this.sync.onEntity(e);
 		case SimEvent.Built b -> {
 		}
@@ -249,6 +341,18 @@ public final class SimHost implements AutoCloseable {
 		if (outline != null) {
 			dispatch(outline);
 		}
+	}
+
+	private static String reason(int reason) {
+		return switch (reason) {
+		case Layout.REJECT_NO_ENTITY -> "It is gone";
+		case Layout.REJECT_NO_SURFACE -> "There is no such surface";
+		case Layout.REJECT_BAD_PROTO -> "The factory does not know that";
+		case Layout.REJECT_BLOCKED -> "Something is in the way";
+		case Layout.REJECT_UNSUPPORTED -> "That cannot be done to this machine";
+		case Layout.REJECT_BAD_RECIPE -> "This machine cannot make that";
+		default -> "The factory refused (" + reason + ")";
+		};
 	}
 
 	/** The tiles an entity event touches, or null if it touches none. */
@@ -282,11 +386,180 @@ public final class SimHost implements AutoCloseable {
 		this.listeners.add(listener);
 	}
 
-	/** The one place actions enter the sim. Server thread. */
-	public void push(ServerPlayer player, Action action) {
-		if (!action.allowedForPlayers() || !this.world.pushAction(action.encode(0, this.players.id(player), this.nextSeq++))) {
-			Throughput.LOG.warn("Ignored a malformed or forbidden action (kind {}) from {}", action.kind(), player.getPlainTextName());
+	public void removeListener(Consumer<SimEvent> listener) {
+		this.listeners.remove(listener);
+	}
+
+	// ---- actions, server thread ----
+
+	/** How far from a machine's edge a player may be to work it, in blocks. */
+	private static final double REACH = 10;
+
+	private static boolean near(ServerPlayer player, int surface, double x, double z, double radius) {
+		double dx = Math.max(0, Math.abs(player.getX() - x) - radius);
+		double dz = Math.max(0, Math.abs(player.getZ() - z) - radius);
+		double dy = player.getEyeY() - Surfaces.PART_Y;
+		return Surfaces.of(player.level()) == surface && dx * dx + dy * dy + dz * dz <= REACH * REACH;
+	}
+
+	/** Whether the player is by the entity, which must still exist. */
+	public boolean mayTouch(ServerPlayer player, int entity) {
+		EntityDetail d = entity(entity);
+		Protos.EntityProto p = d == null ? null : this.protos.entity(d.entity().proto());
+		return p != null && near(player, d.surface(), d.entity().x() / 256.0, d.entity().z() / 256.0, Math.max(p.w(), p.h()) / 2.0);
+	}
+
+	/**
+	 * The one way a player changes the sim. Whatever the action carries is taken
+	 * from the player first and held in the ledger until the core has answered;
+	 * the count is cut to what they really have.
+	 *
+	 * @param cursor items come from, and return to, the open screen's cursor
+	 */
+	public void push(ServerPlayer player, Action action, boolean cursor) {
+		if (this.closing || failure() != null || player.isSpectator()) {
+			return;
 		}
+
+		ByteBuffer b = ByteBuffer.wrap(action.payload()).order(ByteOrder.LITTLE_ENDIAN);
+
+		try {
+			switch (action.kind()) {
+			case Layout.AC_BUILD -> build(player, b);
+			case Layout.AC_PUT_STACK -> {
+				int entity = b.getInt();
+				int role = Byte.toUnsignedInt(b.get());
+				int slot = Short.toUnsignedInt(b.getShort());
+				int item = Short.toUnsignedInt(b.getShort());
+				int quality = Byte.toUnsignedInt(b.get());
+				int count = b.getInt();
+
+				if (mayTouch(player, entity)) {
+					int n = this.purse.take(player, item, quality, count, cursor);
+					put(player, entity, role, slot, new Ledger.Stack(item, quality, n), cursor);
+				}
+			}
+			case Layout.AC_TAKE_STACK -> {
+				int entity = b.getInt();
+				b.get();
+				b.getShort();
+				int item = Short.toUnsignedInt(b.getShort());
+
+				if (mayTouch(player, entity) && send(player, action) >= 0 && cursor) {
+					this.ledger.wish(this.players.id(player), item == Layout.NO_ITEM ? -1 : item, this.world.now());
+				}
+			}
+			case Layout.AC_MINE, Layout.AC_ROTATE, Layout.AC_SET_RECIPE, Layout.AC_SET_FILTER, Layout.AC_SET_BAR -> {
+				if (mayTouch(player, b.getInt())) {
+					send(player, action);
+				}
+			}
+			default -> Throughput.LOG.warn("{} may not send actions of kind {}", player.getPlainTextName(), action.kind());
+			}
+		} catch (BufferUnderflowException e) {
+			Throughput.LOG.warn("Ignored a malformed action (kind {}) from {}", action.kind(), player.getPlainTextName());
+		}
+	}
+
+	private void build(ServerPlayer player, ByteBuffer b) {
+		int surface = Short.toUnsignedInt(b.getShort());
+		int proto = Short.toUnsignedInt(b.getShort());
+		int x = b.getInt();
+		int z = b.getInt();
+		int dir = Byte.toUnsignedInt(b.get());
+		int quality = Byte.toUnsignedInt(b.get());
+		Protos.EntityProto p = this.protos.entity(proto);
+
+		if (p == null || !near(player, surface, x / 256.0, z / 256.0, Math.max(p.w(), p.h()) / 2.0)) {
+			return;
+		}
+
+		Ledger.Stack cost = null;
+
+		// Creative players build for free, as with any block.
+		if (!player.hasInfiniteMaterials()) {
+			for (int i = 0; i < this.protos.items.size() && cost == null; i++) {
+				if (this.protos.items.get(i).places() == proto && this.purse.take(player, i, quality, 1, false) == 1) {
+					cost = new Ledger.Stack(i, quality, 1);
+				}
+			}
+
+			if (cost == null) {
+				return;
+			}
+		}
+
+		// The force is not the client's to choose.
+		carry(player, Action.build(surface, proto, x, z, dir, quality, 0), cost, false);
+	}
+
+	private void put(ServerPlayer player, int entity, int role, int slot, Ledger.Stack stack, boolean cursor) {
+		if (stack.count() > 0) {
+			carry(player, Action.putStack(entity, role, slot, stack.item(), stack.quality(), stack.count()), stack, cursor);
+		}
+	}
+
+	/** Pushes an action whose items have already been taken from the player. */
+	private void carry(ServerPlayer player, Action action, Ledger.@Nullable Stack stack, boolean cursor) {
+		int seq = send(player, action);
+
+		if (stack == null) {
+			return;
+		}
+
+		this.ledger.hold(this.players.id(player), seq, this.world.now(), stack, cursor);
+
+		if (seq < 0) {
+			this.ledger.onRejected(this.players.id(player), seq);
+		}
+	}
+
+	/** The action's sequence number, or -1 if the core would not even queue it. */
+	private int send(ServerPlayer player, Action action) {
+		int seq = this.nextSeq++;
+
+		if (this.world.pushAction(action.encode(0, this.players.id(player), seq))) {
+			return seq;
+		}
+
+		Throughput.LOG.warn("The core could not read an action (kind {}) from {}", action.kind(), player.getPlainTextName());
+		return -1;
+	}
+
+	/** Shift-click: a whole stack goes where this machine can use it best. */
+	public void quickPut(ServerPlayer player, int entity, ItemStack from) {
+		EntityDetail d = entity(entity);
+		Ledger.Stack stack = this.purse.read(from);
+		int role = d == null || stack == null ? -1 : bestRole(d, stack.item());
+
+		if (role >= 0 && !this.closing && failure() == null && mayTouch(player, entity)) {
+			from.setCount(0);
+			put(player, entity, role, Layout.ANY_SLOT, stack, false);
+		}
+	}
+
+	private int bestRole(EntityDetail d, int item) {
+		Protos.ItemProto p = this.protos.item(item);
+		Protos.RecipeProto recipe = d.recipe() < 0 ? null : this.protos.recipes.get(d.recipe());
+
+		if (d.inventory(Layout.ROLE_MAIN) != null) {
+			return Layout.ROLE_MAIN;
+		} else if (recipe != null && recipe.in().stream().anyMatch(i -> !i.fluid() && i.id() == item)) {
+			return Layout.ROLE_INPUT;
+		} else if (p.is(Layout.IF_MODULE) && d.inventory(Layout.ROLE_MODULES) != null) {
+			return Layout.ROLE_MODULES;
+		} else if (p.is(Layout.IF_FUEL) && d.inventory(Layout.ROLE_FUEL) != null) {
+			return Layout.ROLE_FUEL;
+		}
+
+		return d.inventory(Layout.ROLE_INPUT) != null ? Layout.ROLE_INPUT : -1;
+	}
+
+	/** The entity over a tile, or null. */
+	public ChunkData.@Nullable Entity at(int surface, int x, int z) {
+		ChunkData chunk = chunk(surface, x >> 5, z >> 5);
+		int i = chunk.coverage(this.protos)[ChunkData.index(x, z)];
+		return i == 0 ? null : chunk.entities[i - 1];
 	}
 
 	// ---- reads, any thread ----

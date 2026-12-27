@@ -39,6 +39,18 @@ public record EntityDetail(int surface, ChunkData.Entity entity, int entityClass
 		return null;
 	}
 
+	/** What the player sees of its state; machines alone have one. */
+	public @Nullable String stateName() {
+		return this.entityClass != Layout.CLASS_CRAFTER ? null : switch (this.state) {
+		case Layout.STATE_NO_RECIPE -> "No recipe";
+		case Layout.STATE_WAITING -> "Waiting for ingredients";
+		case Layout.STATE_WORKING -> "Working";
+		case Layout.STATE_OUTPUT_FULL -> "Output full";
+		case Layout.STATE_NO_FUEL -> "Out of fuel";
+		default -> "Unknown";
+		};
+	}
+
 	private static int u8(MemorySegment s, long o) {
 		return Byte.toUnsignedInt(s.get(ValueLayout.JAVA_BYTE, o));
 	}

@@ -11,7 +11,7 @@ import net.minecraft.world.level.Level;
  * {@code data/throughput/dimension/surface_<n>.json} and raise {@link #POOL}.
  */
 public final class Surfaces {
-	public static final int POOL = 1;
+	public static final int POOL = 16;
 	/** Y of the ground block; parts stand one above. */
 	public static final int GROUND_Y = 64;
 	public static final int PART_Y = GROUND_Y + 1;

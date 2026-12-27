@@ -73,6 +73,11 @@ public final class Gallery {
 						(flat ? Layout.PF_BELT : 0) | (m.arm() ? Layout.PF_ARM : 0) | (m.animated() ? Layout.PF_ANIMATED : 0), 0, 0, 0L));
 				m.shapes().forEach(s -> upright.add(new Exhibit(id, s, 0)));
 
+				// A few in between, to check the sixteen-way turns.
+				for (int dir = 1; dir < 4 && m.name().equals("steam-engine"); dir++) {
+					turned.add(new Exhibit(id, 0, dir));
+				}
+
 				for (int dir = 4; dir < 16; dir += 4) {
 					turned.add(new Exhibit(id, m.shapes().getLast(), dir));
 				}
@@ -110,7 +115,7 @@ public final class Gallery {
 			for (; i < end; i++) {
 				Exhibit e = all.get(i);
 				place(e, x, z - 2 - depth(e));
-				String shape = e.dir != 0 ? " " + " ESW".charAt(e.dir / 4) : ModelInfo.of(this.protos.get(e.proto).name()).shapes().size() > 1
+				String shape = e.dir != 0 ? " " + ((e.dir & 3) == 0 ? "NESW".substring(e.dir / 4, e.dir / 4 + 1) : e.dir + "/16") : ModelInfo.of(this.protos.get(e.proto).name()).shapes().size() > 1
 						? " #" + e.shape : "";
 				this.labels.add(new Label(this.protos.get(e.proto).name() + shape, x + width(e) / 2f, z - 1.9f, width(e) + 1));
 				x += width(e) + 2;
@@ -124,12 +129,12 @@ public final class Gallery {
 
 	private int width(Exhibit e) {
 		Protos.EntityProto p = this.protos.get(e.proto);
-		return (e.dir & 4) == 0 ? p.w() : p.h();
+		return (e.dir & 7) != 4 ? p.w() : p.h();
 	}
 
 	private int depth(Exhibit e) {
 		Protos.EntityProto p = this.protos.get(e.proto);
-		return (e.dir & 4) == 0 ? p.h() : p.w();
+		return (e.dir & 7) != 4 ? p.h() : p.w();
 	}
 
 	private void place(Exhibit e, int x, int z) {
