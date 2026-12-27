@@ -50,6 +50,9 @@ public final class DynamicRenderer {
 		/** Turns clockwise from the model's north. */
 		float turn;
 		float ext;
+		/** The extension at the last tick, and its step per tick. */
+		float extValue;
+		float extDelta;
 		int item = -1;
 		boolean visible;
 		boolean spins;
@@ -57,12 +60,14 @@ public final class DynamicRenderer {
 		Live(ChunkData.Entity entity, BakedTpModel model, @Nullable Live before) {
 			this.entity = entity;
 			this.model = model;
-			this.ext = model.model.restExt();
+			this.ext = this.extValue = model.model.restExt();
 
 			if (before != null) {
 				this.tick = before.tick;
 				this.value = before.value;
 				this.delta = before.delta;
+				this.extValue = before.extValue;
+				this.extDelta = before.extDelta;
 				this.work = before.work;
 			}
 
@@ -71,6 +76,17 @@ public final class DynamicRenderer {
 			double x = entity.x() * (double) FX;
 			double z = entity.z() * (double) FX;
 			this.bounds = new AABB(x - r, Surfaces.PART_Y, z - r, x + r, Surfaces.PART_Y + 5, z + r);
+		}
+
+		/** Like {@link #feed}, for the arm's length. Call it first: that one moves the tick on. */
+		void reach(long now, float next, float ahead) {
+			if (now != this.tick) {
+				long ticks = now - this.tick;
+				this.extDelta = this.tick >= 0 && ticks > 0 && ticks < 8 ? (next - this.extValue) / ticks : 0;
+				this.extValue = next;
+			}
+
+			this.ext = this.extValue + this.extDelta * ahead;
 		}
 
 		/** Follows a wrapping counter and remembers its last step per tick. */
@@ -235,8 +251,8 @@ public final class DynamicRenderer {
 			Live l = this.byId.get(f.armEntity(i));
 
 			if (l != null) {
+				l.reach(f.tick(), f.armExt(i) * FX, ahead);
 				l.turn = (l.feed(f.tick(), f.armRot(i), 0xFFFF, ahead) - l.entity.dir() * 4096) / 65536f;
-				l.ext = f.armExt(i) * FX;
 				l.item = f.armItem(i);
 				holding = true;
 			}
@@ -344,7 +360,7 @@ public final class DynamicRenderer {
 				t.set(this.world[p.parent()]);
 			} else {
 				t.translation((float) (l.entity.x() * (double) FX - cam.x), (float) (Surfaces.PART_Y - cam.y),
-						(float) (l.entity.z() * (double) FX - cam.z)).rotateY((float) (-Math.PI / 2) * l.entity.turns())
+						(float) (l.entity.z() * (double) FX - cam.z)).rotateY((float) (-Math.PI / 8) * l.entity.dir())
 						.translate(-m.w() / 2f, 0, -m.h() / 2f);
 			}
 
