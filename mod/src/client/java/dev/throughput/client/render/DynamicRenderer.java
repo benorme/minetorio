@@ -163,6 +163,8 @@ public final class DynamicRenderer {
 		LongOpenHashSet standing = new LongOpenHashSet();
 		long looked;
 		boolean wires;
+		/** Of the light its meshes were built in, which can arrive after the chunk. */
+		long lit;
 		boolean visible;
 		double distance;
 		long frame;
@@ -666,7 +668,7 @@ public final class DynamicRenderer {
 			}
 
 			// A few more are not worth building everything again.
-			boolean again = !c.wires || fresh * 8 > resting || more * 8 > keep.size() || stalled * 8 > c.stalls.size();
+			boolean again = !c.wires || c.lit != lightSum(level, c) || fresh * 8 > resting || more * 8 > keep.size() || stalled * 8 > c.stalls.size();
 
 			if (again) {
 				rebuild(c, view, level, keep, first, tick);
@@ -675,8 +677,22 @@ public final class DynamicRenderer {
 		}
 	}
 
+	/** Tells one state of a chunk's light from another, by a sample every four tiles. */
+	private long lightSum(ClientLevel level, Chunk c) {
+		long sum = 0;
+
+		for (int z = 2; z < 32; z += 4) {
+			for (int x = 2; x < 32; x += 4) {
+				sum = sum * 31 + LightCoordsUtil.getLightCoords(level, this.lightPos.set(c.cx * 32 + x, Surfaces.PART_Y, c.cz * 32 + z));
+			}
+		}
+
+		return sum;
+	}
+
 	private void rebuild(Chunk c, ThroughputClient.View view, ClientLevel level, LongOpenHashSet keep, boolean first, long tick) {
 		Vec3 origin = new Vec3(c.cx * 32, Surfaces.PART_Y, c.cz * 32);
+		c.lit = lightSum(level, c);
 		SectionMesh.Builder b = new SectionMesh.Builder();
 
 		for (Live l : c.live.values()) {

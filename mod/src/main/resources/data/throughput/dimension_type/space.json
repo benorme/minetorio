@@ -5,8 +5,8 @@
 		"minecraft:visual/fog_color": "#050608",
 		"minecraft:visual/sky_color": "#040507",
 		"minecraft:visual/star_brightness": 0.35,
-		"minecraft:visual/sun_angle": 180.0,
-		"minecraft:visual/moon_angle": 180.0,
+		"minecraft:visual/sun_angle": 50.0,
+		"minecraft:visual/moon_angle": 50.0,
 		"minecraft:visual/cloud_color": "#00000000",
 		"minecraft:visual/fog_start_distance": 2000.0,
 		"minecraft:visual/fog_end_distance": 4000.0

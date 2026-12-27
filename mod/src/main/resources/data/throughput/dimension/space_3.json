@@ -3,6 +3,6 @@
 	"generator": {
 		"type": "throughput:sim",
 		"surface": 3,
-		"biome": "throughput:surface"
+		"biome": "throughput:space"
 	}
 }

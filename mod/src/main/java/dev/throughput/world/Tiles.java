@@ -101,6 +101,18 @@ public final class Tiles {
 		return out;
 	}
 
+	/**
+	 * A tile's {@code Layout.GROUND_*}. The importer does not tell lava from water
+	 * or open space from soil yet, so those go by name; drop this once it does.
+	 */
+	public static int groundOf(Protos.TileProto tile) {
+		return switch (tile.name()) {
+		case "lava", "lava-hot" -> Layout.GROUND_LAVA;
+		case "empty-space", "out-of-map" -> Layout.GROUND_SPACE;
+		default -> tile.ground();
+		};
+	}
+
 	public BlockState ground(int x, int z) {
 		int id = this.data.tile(x, z);
 
@@ -110,11 +122,12 @@ public final class Tiles {
 
 		Protos.TileProto tile = this.protos.tiles.get(id);
 
-		if (tile.ground() == Layout.GROUND_SPACE) {
+		int ground = groundOf(tile);
+
+		if (ground == Layout.GROUND_SPACE) {
 			return AIR;
 		}
 
-		int ground = tile.ground();
 		return Throughput.GROUND.get(ground < Throughput.GROUND.size() ? ground : 0).defaultBlockState();
 	}
 

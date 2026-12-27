@@ -18,6 +18,7 @@ import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.LayerGenerator;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackPath;
 import dev.throughput.world.Volume;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -102,6 +103,14 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			context.waitTicks(40);
 			shot("spawn");
 
+			// TP_TOUR=short looks at trains and other surfaces only.
+			if ("short".equals(System.getenv("TP_TOUR"))) {
+				station();
+				elsewhere("vulcanus", VULCANUS);
+				elsewhere("platform-1", PLATFORM);
+				return;
+			}
+
 			for (int distance : new int[] {8, 16}) {
 				context.runOnClient(mc -> {
 					mc.options.renderDistance().set(distance);
@@ -183,9 +192,8 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			NativeWorld.Stats t = SimHost.active().stats();
 			log("%s: core %.2f ms a tick, of which filling the frame %.2f; frame %d KB", what, t.avgTickNanos() / 1e6, t.avgFrameNanos() / 1e6,
 					t.frameBytes() / 1024);
-			double[] worst = DynamicRenderer.INSTANCE.takeWorst();
-			log("%s: kept %d vertices mean, %d built a frame; worst ms preparing %.2f, building %.2f, writing %.2f", what, this.keptVertices / n,
-					(DynamicRenderer.INSTANCE.builtTotal() - this.builtBefore) / n, worst[0], worst[1], worst[2]);
+			log("%s: kept %d vertices mean, %d built a frame", what, this.keptVertices / n,
+					(DynamicRenderer.INSTANCE.builtTotal() - this.builtBefore) / n);
 			this.hitches.report(what);
 			log("%s: %d frames, median %.2f ms, p99 %.2f, worst %.2f; dynamic %d vertices mean, %d most, %.3f ms; sim %.2f ms/tick, worst seen %.2f", what,
 					this.count, at(sorted, 0.5), at(sorted, 0.99), at(sorted, 1), this.dynamicVertices / n, this.maxVertices, this.dynamicMillis / n,
@@ -305,6 +313,50 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		}
 	}
 
+	/** Whether every chunk that track crosses lists it, and where track ends without a neighbour. */
+	private void track(int cx, int cz) {
+		String found = this.game.getServer().computeOnServer(s -> {
+			Map<Integer, ChunkData.Rail> rails = new HashMap<>();
+			Map<Long, Set<Integer>> listed = new HashMap<>();
+
+			for (int z = cz - 4; z <= cz + 4; z++) {
+				for (int x = cx - 4; x <= cx + 4; x++) {
+					for (ChunkData.Rail r : SimHost.active().chunk(0, x, z).data().rails) {
+						rails.put(r.entity(), r);
+						listed.computeIfAbsent((long) x << 32 | z & 0xFFFFFFFFL, k -> new TreeSet<>()).add(r.entity());
+					}
+				}
+			}
+
+			Map<Long, Integer> ends = new HashMap<>();
+			StringBuilder out = new StringBuilder();
+			int unlisted = 0;
+
+			for (ChunkData.Rail r : rails.values()) {
+				ends.merge((long) r.ax() << 32 | r.az() & 0xFFFFFFFFL, 1, Integer::sum);
+				ends.merge((long) r.bx() << 32 | r.bz() & 0xFFFFFFFFL, 1, Integer::sum);
+				TrackPath path = new TrackPath(r);
+
+				for (double d = 0.25; d < path.length(); d += 0.5) {
+					TrackPath.At p = path.at(d);
+					int x = (int) Math.floor(p.x()) >> 5;
+					int z = (int) Math.floor(p.z()) >> 5;
+
+					if (Math.abs(x - cx) < 4 && Math.abs(z - cz) < 4 && !listed.getOrDefault((long) x << 32 | z & 0xFFFFFFFFL, Set.of()).contains(r.entity())) {
+						unlisted++;
+						out.append(' ').append(r);
+						break;
+					}
+				}
+			}
+
+			long open = ends.values().stream().filter(n -> n == 1).count();
+			return rails.size() + " pieces, " + unlisted + " missing from a chunk they cross, " + open + " open ends;"
+					+ out.substring(0, Math.min(out.length(), 700));
+		});
+		log("track: %s", found);
+	}
+
 	/** A stop with a train at it, then the signal nearest to a carriage. */
 	private void station() {
 		List<ChunkData.Entity> stops = this.game.getServer().computeOnServer(s -> {
@@ -355,6 +407,7 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		double z = stop.z() / 256.0;
 		go(x + 14, 78, z + 14, x, 66, z);
 		shot("station");
+		track((int) Math.floor(x) >> 5, (int) Math.floor(z) >> 5);
 		double[] at = this.context.computeOnClient(mc -> {
 			double[] best = null;
 			double least = Double.MAX_VALUE;
@@ -371,7 +424,7 @@ public final class RealFactoryTour implements FabricClientGameTest {
 						for (int k = 0; e != null && k < o.count(Layout.KIND_CARRIAGES); k++) {
 							double d = Math.hypot(o.carriage(k).x() - e.x(), o.carriage(k).z() - e.z()) / 256;
 
-							if (s.signalState(i) == Layout.SIGNAL_CLOSED && d < least) {
+							if (d < least) {
 								least = d;
 								best = new double[] {e.x() / 256.0, e.z() / 256.0, d, e.dir(), id};
 							}
@@ -385,9 +438,21 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		});
 
 		if (at != null) {
-			log("signal %d at %.1f %.1f facing %d is closed, a carriage %.1f tiles off", (int) at[4], at[0], at[1], (int) at[3], at[2]);
+			log("signal %d at %.1f %.1f facing %d, a carriage %.1f tiles off", (int) at[4], at[0], at[1], (int) at[3], at[2]);
 			go(at[0] + 4, 69, at[1] + 5, at[0], 66, at[1]);
+			int now = this.context.computeOnClient(mc -> {
+				for (SimSection s : ThroughputClient.sim().frame().sections()) {
+					for (int i = 0; i < s.count(Layout.KIND_SIGNALS); i++) {
+						if (s.signalEntity(i) == (int) at[4]) {
+							return s.signalState(i);
+						}
+					}
+				}
+
+				return -1;
+			});
 			shot("signal");
+			log("signal %d in the picture has core state %d", (int) at[4], now);
 		}
 	}
 
