@@ -58,19 +58,6 @@ fn turned(p: Pos, d: Dir) -> Pos {
     }
 }
 
-/// How far the hand is from pickup (0) to drop (1), from the angle or, for an
-/// arm that only slides, the reach. For display only, so libm is fine here.
-fn swing(pose: &ArmPose, pickup: Pos, drop: Pos) -> f64 {
-    let angle = |p: Pos| ((p.x as f64).atan2(-p.y as f64) / std::f64::consts::TAU * 65536.0).round() as i64 as u16;
-    let reach = |p: Pos| (p.x as f64).hypot(p.y as f64);
-    let apart = |a: u16, b: u16| (b.wrapping_sub(a) as i16 as f64).abs();
-    let (whole, part) = match apart(angle(pickup), angle(drop)) {
-        w if w > 1.0 => (w, apart(angle(pickup), pose.rotation)),
-        _ => (reach(drop) - reach(pickup), pose.extension as f64 - reach(pickup)),
-    };
-    if whole == 0.0 { 1.0 } else { (part / whole).clamp(0.0, 1.0) }
-}
-
 struct Inventory {
     role: u8,
     flags: u8,
@@ -187,13 +174,16 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         EntityData::Inserter { pickup, drop, filter_slots, .. } => {
             let pose = w.arm(id).expect("an inserter has an arm");
             let (from, to) = (turned(*pickup, info.dir), turned(*drop, info.dir));
-            let gone = swing(&pose, from, to);
             d.state = pose.state as u8;
             d.progress = match pose.state {
-                ArmState::ToDrop => (gone * 65535.0) as u16,
-                ArmState::ToPickup => ((1.0 - gone) * 65535.0) as u16,
+                ArmState::ToDrop | ArmState::ToPickup => w.arm_progress(id).map_or(0, |p| p.min(0xFFFF) as u16),
                 ArmState::AtPickup | ArmState::AtDrop => 0,
             };
+            if let Some((limit, leave, lanes)) = w.arm_settings(id) {
+                facts.add(FACT_HAND_LIMIT, UNIT_COUNT, limit as i64);
+                facts.add(FACT_LEAVE_LISTED, UNIT_COUNT, leave as i64);
+                facts.add(FACT_LANES, UNIT_COUNT, lanes as i64);
+            }
             invs.push(Inventory::view(ROLE_HAND, [pose.held]));
             if *filter_slots > 0 {
                 let slots = (0..*filter_slots).map(|i| (ItemStack::EMPTY, w.filter(id, ROLE_MAIN, i))).collect();
@@ -229,9 +219,18 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         }
         EntityData::Belt { speed, kind, .. } => {
             let tile = TileRect::footprint(e.pos, e.size);
-            let lanes = lanes(w, info, e.shape, tile, *kind == BELT_SPLITTER);
+            let lanes = lanes(w, info, e.shape & !SHAPE_STOPPED, tile, *kind == BELT_SPLITTER);
             facts.add(FACT_BELT_ITEMS, UNIT_COUNT, lanes.iter().flat_map(|l| l.values()).map(|&n| n as i64).sum());
             facts.add(FACT_BELT_SPEED, UNIT_COUNT, *speed as i64);
+            if let Some(c) = w.splitter_config(id) {
+                let side = |s: Option<u8>| s.map_or(2, |s| s as i64);
+                facts.add(FACT_IN_SIDE, UNIT_COUNT, side(c.in_prio));
+                facts.add(FACT_OUT_SIDE, UNIT_COUNT, side(c.out_prio));
+                facts.add(FACT_SPLIT_FILTER, UNIT_ITEM, c.filter.map_or(-1, |f| (f.0 & 0xFFFF) as i64));
+            }
+            if class == Class::Loader {
+                facts.entity(FACT_STORE, w.loader_store(id));
+            }
             for (k, lane) in lanes.into_iter().enumerate() {
                 let stack = |(&(item, q), &count): (&(u16, u8), &u32)| ItemStack { item: ItemId(item), quality: QualityId(q), count };
                 invs.push(Inventory::view(ROLE_LANE + k as u8, lane.iter().map(stack)));
@@ -245,6 +244,9 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         _ => {}
     }
 
+    if let Some(uj) = w.produced(id) {
+        facts.big(FACT_PRODUCED, UNIT_POWER, uj as u128);
+    }
     let power = w.grid().power();
     for n in w.networks_of(id) {
         let f = power.flow(n);

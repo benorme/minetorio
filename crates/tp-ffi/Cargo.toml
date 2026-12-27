@@ -10,7 +10,10 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 tp-base.workspace = true
 tp-sim.workspace = true
+tp-belt.workspace = true
+tp-logi.workspace = true
+tp-circuit.workspace = true
 tp-import.workspace = true
 
 [dev-dependencies]
-tp-circuit.workspace = true
+tp-rail.workspace = true

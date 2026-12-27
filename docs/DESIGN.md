@@ -371,17 +371,20 @@ Frames use a triple buffer: the tick thread fills the back buffer and publishes
 it atomically; `tp_frame_acquire` returns the latest complete frame and the
 pointer stays valid until the next acquire on that view.
 
-**Frame layout.** Header `{tick u64, n_items u32, n_arms u32, n_anims u32,
-reserved u32}` then three arrays for the view's near radius:
+**Frame layout.** A header, a directory with one section per chunk in view, and
+the records behind it; `layout.rs` has every offset. A section lists its belt
+items, arms, machines, robots, carriages and signals, each kind with a version:
+the tick in which it last changed. The core reads a lane again only if its
+segment is awake or was when last read, writes only changed sections into the
+three buffers, and a renderer rebuilds only sections whose version moved. Flags
+say which kinds will move next tick. Belt items have a view radius of their own.
 
 ```
-BeltItem  16 B: x i32, z i32, y i16 (1/16 block), item u16, quality u8, count u8, vx i8, vz i8
-Arm       24 B: entity u32, x i32, z i32, rot u16, ext u16, item u16, quality u8, count u8, state u8, pad u8[3]
-Anim       8 B: entity u32, state u8, progress u8, status u8, power u8
+BeltItem  16 B   Arm  24 B   Anim  8 B   Robot  32 B   Carriage  24 B   Signal  8 B
 ```
 
-`vx, vz` are units moved in the last tick so the renderer extrapolates between
-ticks. The core knows no heights: `y` is one nominal belt deck, and the mod puts
+Velocities are units moved in the last tick so the renderer extrapolates between
+ticks. The core knows no belt height: `y` is one nominal deck, and the mod puts
 items where its belt model says.
 
 **Chunk query.** For one 32x32 sim chunk: 1024 tile ids (`u16`), then a count

@@ -67,8 +67,26 @@ public final class ChunkData {
 	public record Ore(int tile, int resource, int amount) {
 	}
 
+	/**
+	 * A wire between two entities, positions being their centres in 1/256 tile and
+	 * sides their connectors. {@code colour} is a {@code Layout.WIRE_*}. One that
+	 * crosses into another chunk is in both, and {@code own} in one of them.
+	 */
+	public record Wire(int a, int b, int ax, int az, int bx, int bz, int aSide, int bSide, int colour, boolean own) {
+	}
+
+	/**
+	 * A piece of track by its two ends, in 1/256 tile, with the directions out of
+	 * it (0..15). {@code kind} is a {@code Layout.RAIL_*}. Every chunk a piece
+	 * touches lists it.
+	 */
+	public record Rail(int entity, int ax, int az, int bx, int bz, int aDir, int bDir, boolean aHigh, boolean bHigh, int kind) {
+	}
+
 	private static final Entity[] NONE = {};
 	private static final Ore[] NO_ORE = {};
+	private static final Wire[] NO_WIRES = {};
+	private static final Rail[] NO_RAILS = {};
 
 	public final int cx;
 	public final int cz;
@@ -76,20 +94,24 @@ public final class ChunkData {
 	public final Entity[] entities;
 	/** In tile order. */
 	public final Ore[] ore;
+	public final Wire[] wires;
+	public final Rail[] rails;
 
-	private ChunkData(int cx, int cz, short[] tiles, Entity[] entities, Ore[] ore) {
+	private ChunkData(int cx, int cz, short[] tiles, Entity[] entities, Ore[] ore, Wire[] wires, Rail[] rails) {
 		this.cx = cx;
 		this.cz = cz;
 		this.tiles = tiles;
 		this.entities = entities;
 		this.ore = ore;
+		this.wires = wires;
+		this.rails = rails;
 	}
 
 	static ChunkData parse(int cx, int cz, MemorySegment s) {
 		int n = Layout.CHUNK * Layout.CHUNK;
 
 		if (s.byteSize() < n * 2L + 4) {
-			return new ChunkData(cx, cz, null, NONE, NO_ORE);
+			return new ChunkData(cx, cz, null, NONE, NO_ORE, NO_WIRES, NO_RAILS);
 		}
 
 		short[] tiles = new short[n];
@@ -109,7 +131,26 @@ public final class ChunkData {
 					s.get(Layout.I32, o + 4));
 		}
 
-		return new ChunkData(cx, cz, tiles, entities, ore);
+		Wire[] wires = new Wire[s.get(Layout.I32, o)];
+		o += 4;
+
+		for (int i = 0; i < wires.length; i++, o += Layout.WIRE) {
+			wires[i] = new Wire(s.get(Layout.I32, o), s.get(Layout.I32, o + 4), s.get(Layout.I32, o + 8), s.get(Layout.I32, o + 12),
+					s.get(Layout.I32, o + 16), s.get(Layout.I32, o + 20), s.get(ValueLayout.JAVA_BYTE, o + 24),
+					s.get(ValueLayout.JAVA_BYTE, o + 25), s.get(ValueLayout.JAVA_BYTE, o + 26), s.get(ValueLayout.JAVA_BYTE, o + 27) != 0);
+		}
+
+		Rail[] rails = new Rail[s.get(Layout.I32, o)];
+		o += 4;
+
+		for (int i = 0; i < rails.length; i++, o += Layout.RAIL) {
+			int high = s.get(ValueLayout.JAVA_BYTE, o + 22);
+			rails[i] = new Rail(s.get(Layout.I32, o), s.get(Layout.I32, o + 4), s.get(Layout.I32, o + 8), s.get(Layout.I32, o + 12),
+					s.get(Layout.I32, o + 16), s.get(ValueLayout.JAVA_BYTE, o + 20), s.get(ValueLayout.JAVA_BYTE, o + 21), (high & 1) != 0,
+					(high & 2) != 0, s.get(ValueLayout.JAVA_BYTE, o + 23));
+		}
+
+		return new ChunkData(cx, cz, tiles, entities, ore, wires, rails);
 	}
 
 	/** Tile id at a world tile inside this chunk. */

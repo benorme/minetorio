@@ -169,7 +169,7 @@ class RealWorldTest {
 			assertFalse(w.pushAction(new byte[] {1, 2, 3}));
 			w.tick();
 			List<SimEvent> got = events(w);
-			assertEquals(new SimEvent.GiveItems(7, ratchet, 0, 55), got.get(0));
+			assertEquals(new SimEvent.GiveItems(7, 1, ratchet, 0, 55), got.get(0));
 			assertEquals(new SimEvent.Changed(2, 0), got.get(1));
 			assertTrue(got.contains(new SimEvent.Removed(0, late.entity())));
 			assertEquals(new SimEvent.Rejected(7, 4, Layout.REJECT_NO_ENTITY), got.get(got.size() - 1));
