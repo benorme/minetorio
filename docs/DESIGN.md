@@ -19,7 +19,8 @@ the same change.
 3. **Determinism.** Same snapshot + same action stream gives bit-identical state
    on every platform and thread count.
    - Positions and belt maths are integers. `f64` is allowed for energy and
-     progress with `+ - * /` and `sqrt` only. No libm, no `mul_add`, no
+     ratios at the edges (prototype parsing, GUI) with `+ - * /` and `sqrt`
+     only; no float is stored in sim state. No libm, no `mul_add`, no
      `f32`, no `as` casts from float to int except through `tp_base::f2i`.
    - Never iterate a `HashMap`/`HashSet`. Use `Vec`, `BTreeMap`, sorted keys.
    - No wall clock, no addresses, no thread ids in sim-visible state. One RNG
@@ -64,7 +65,7 @@ local/             git-ignored: save copy, exports, dumps
 | Tile / chunk | `i32` tile coords, chunk = 32 x 32 tiles |
 | Direction | `Dir(u8)` 0..15, N=0, E=4, S=8, W=12 |
 | Orientation | `u16`, 65536 per full turn |
-| Energy / power | `f64` joules, joules per tick |
+| Energy / power | integer micro-joules: `u64` per-tick amounts, `u128` pooled stores. Floats only when parsing prototypes |
 | Items | `ItemStack {item: ItemId(u16), quality: QualityId(u8), count: u32}` |
 
 Sim (x, y) maps to Minecraft (x, z). One tile is one block. Ground is MC y=64.
@@ -95,7 +96,7 @@ is skipped when absent.
 1  apply actions stamped for this tick, ordered by (player, sequence)
 2  power: per network, satisfaction from current demand and supply (§10)
 3  timing wheel: fire due events in (slot order, insertion order)
-4  per-tick list: entities on networks whose satisfaction changed this tick
+4  re-home: shift the jobs of members the power stage moved to another clock
 5  belts: advance awake lanes downstream-first, hand items over (§7)
 6  drain the wake queue (FIFO): woken entities run one state-machine step
 7  later phases: fluids, circuits, trains, robots (each its own stage)
@@ -114,7 +115,6 @@ waiting for, then does nothing until woken:
 - inventory `on_add` (something to take) or `on_remove` (room to put)
 - a belt lane window (item arrives / space appears)
 - a timer on the timing wheel
-- its power network (satisfaction changed)
 
 Waiter lists are intrusive singly linked lists through a `next_waiter: u32`
 column, so registering never allocates. A source that changes moves its whole
@@ -123,14 +123,35 @@ once. A woken entity re-checks its condition and may sleep again.
 
 **Timing wheel.** Anything whose finish time is computable schedules one event
 instead of being visited every tick: a crafting cycle, an inserter swing, an
-item reaching a watched belt window. Wheel: 4096 one-tick slots plus a
+item reaching a watched belt window (see Jobs below). Wheel: 4096 one-tick slots plus a
 `BTreeMap` overflow. Events carry `(EntityId, token: u32)`; the entity keeps its
 current token, so cancelling is just bumping the token.
 
-**Progress is piecewise linear.** State is `(p0, t0, rate)`; progress at tick
-`t` is `p0 + (t - t0) * rate`. Any rate change (power satisfaction, modules,
-beacons) rebases `p0, t0` and reschedules. With steady power nothing is touched
-between start and finish.
+**Clocks.** A clock is a `u64` in Q20: `CLOCK_ONE = 1 << 20` per tick at full
+speed. The world clock advances `CLOCK_ONE` every tick. Every power network has
+one clock per consumer class, which advances by that class's satisfaction each
+tick (§10). A brownout slows the clock, so every machine on it slows by the
+same factor without any machine being visited.
+
+**Jobs are deadlines on a clock.** Anything that takes time (a crafting cycle,
+an inserter swing, a fuel burn) is `Job { clock, start, end }` with
+`end = start + round(work_ticks * CLOCK_ONE)`. It is finished when
+`clock >= end`. Progress for the GUI and renderer is
+`(clock - start) / (end - start)`. The next job starts at the previous `end`,
+not at the current clock value, so overshoot carries and a machine faster than
+one cycle per tick simply completes several jobs in a loop. No float is stored.
+
+**Optimistic events.** A deadline is a clock value, not a known tick, so the
+wheel event is scheduled for the earliest tick it could be reached:
+`now + ceil((end - clock) / CLOCK_ONE)`. When it fires and the clock is short
+of `end`, it reschedules by the same rule. With full power that is exactly one
+event per job. In a brownout a job re-checks a logarithmic number of times, and
+no member list is ever walked because satisfaction changed.
+
+Only two things touch a running job: a change to that machine's own speed
+(modules, beacons: rescale the remaining `end - clock`), and being moved to a
+different clock when networks merge or split (shift `start` and `end` by the
+clock difference reported by the power crate).
 
 ## 7. Belts (`tp-belt`)
 
@@ -186,8 +207,8 @@ schedule a wheel event instead of polling. Each belt piece stores its
 
 ## 8. Inserters (`tp-sim`)
 
-SoA columns: state, pickup target, drop target, hand stack, swing
-`(t0, from, to, rate)`, filter handle, waiter link, network.
+SoA columns: state, pickup target, drop target, hand stack, swing job plus
+`(from, to)` pose, filter handle, waiter link, clock.
 
 Targets are resolved when built and whenever an entity appears or disappears on
 the pickup or drop tile: `None | Inventory(InvId, role) | Lane(seg, pos) |
@@ -200,7 +221,8 @@ with extension in parallel, scheduled as one wheel event under steady power. At
 drop, put what fits; if nothing fits, sleep on the target's `on_remove`. Swing
 back the same way.
 
-Rendering reads the arm pose analytically from `(t0, from, to, rate)`.
+Rendering reads the arm pose from the swing job's progress between `from`
+and `to`.
 
 ## 9. Machines (`tp-sim`)
 
@@ -223,11 +245,20 @@ events: `demand` (sum of the draw of working consumers plus idle drain),
 solar count per prototype, accumulator charge and capacity per prototype,
 and a list of dispatchable generators.
 
-Per tick per network, O(1) plus generators: supply = solar(time of day) +
-generators + accumulator discharge; `satisfaction = min(1, supply / demand)`;
-surplus charges accumulators. A machine never iterates in this pass. Only when
-a network's satisfaction differs from last tick are its members visited to
-rebase their progress lines (§6).
+All energy is integer micro-joules, rounded once on input, so totals are exact
+and independent of update order.
+
+Per tick per network, O(1): supply = solar(time of day) + generators +
+accumulator discharge, served to consumer classes in priority order;
+satisfaction per class is the integer `min(CLOCK_ONE, supply * CLOCK_ONE /
+demand)` (zero demand counts as full); surplus charges accumulators. Each
+class clock then advances by its satisfaction (§6). No machine is visited in
+this pass, whatever the satisfaction does.
+
+A member covered by poles of several networks draws an equal share from each,
+and its clock is the mean of those networks' clocks. When a merge, split or
+pole removal moves a member to a different clock, the tick report lists the
+member with the clock difference so its jobs can be shifted.
 
 ## 11. Actions, events, snapshots
 

@@ -1,0 +1,333 @@
+use tp_base::{Hasher64, Reader, Snapshot, StateHash, SurfaceId, Writer};
+use tp_power::*;
+
+const S: SurfaceId = SurfaceId(0);
+const J: u64 = 1_000_000;
+
+fn poles<const N: usize>(p: &mut Power) -> [PoleId; N] {
+    std::array::from_fn(|_| p.add_pole(S))
+}
+
+fn consumer(p: &mut Power, at: PoleId, class: Class, draw: f64) -> MemberId {
+    let m = p.add_consumer(class);
+    p.attach(m, at);
+    p.set_draw(m, draw);
+    m
+}
+
+fn generator(p: &mut Power, at: PoleId, priority: u8, max: f64) -> MemberId {
+    let m = p.add_generator(priority);
+    p.attach(m, at);
+    p.set_generator_max(m, max);
+    m
+}
+
+fn accumulator(p: &mut Power, at: PoleId, charge: f64) -> MemberId {
+    let m = p.add_accumulator(1000.0, 10.0, 20.0, charge);
+    p.attach(m, at);
+    m
+}
+
+fn hash(p: &Power) -> u64 {
+    let mut h = Hasher64::default();
+    p.state_hash(&mut h);
+    h.finish()
+}
+
+#[test]
+fn zero_demand_is_satisfied() {
+    let mut p = Power::new();
+    let [a] = poles(&mut p);
+    consumer(&mut p, a, Class::Primary, 0.0);
+    p.tick(&[]);
+    let r = p.tick(&[]);
+    assert!(r.networks.is_empty() && r.members.is_empty());
+    assert_eq!(p.satisfaction(p.network_of(a)), 1.0);
+}
+
+#[test]
+fn brownout_ratio_and_change_report() {
+    let mut p = Power::new();
+    let [a] = poles(&mut p);
+    let n = p.network_of(a);
+    let c = consumer(&mut p, a, Class::Primary, 100.0);
+    let g = generator(&mut p, a, 0, 25.0);
+    assert_eq!(p.tick(&[]).networks, &[n]);
+    assert_eq!(p.satisfaction(n), 0.25);
+    assert_eq!(p.member_satisfaction(c), 0.25);
+    assert_eq!(p.produced(g), 25 * J);
+    assert!(p.tick(&[]).networks.is_empty());
+    p.set_generator_max(g, 200.0);
+    assert_eq!(p.tick(&[]).networks, &[n]);
+    assert_eq!((p.satisfaction(n), p.produced(g)), (1.0, 100 * J));
+    assert_eq!(p.stats(n).delivered[0], 150 * J as u128);
+}
+
+#[test]
+fn classes_are_served_in_order() {
+    let mut p = Power::new();
+    let [a] = poles(&mut p);
+    let n = p.network_of(a);
+    consumer(&mut p, a, Class::Primary, 100.0);
+    consumer(&mut p, a, Class::Secondary, 100.0);
+    consumer(&mut p, a, Class::Tertiary, 100.0);
+    let g = generator(&mut p, a, 0, 150.0);
+    p.tick(&[]);
+    let sat = |p: &Power| {
+        [Class::Primary, Class::Secondary, Class::Tertiary].map(|c| p.class_satisfaction(n, c))
+    };
+    assert_eq!(sat(&p), [1.0, 0.5, 0.0]);
+    // Accumulators cover secondary demand but never tertiary.
+    for _ in 0..10 {
+        accumulator(&mut p, a, 1000.0);
+    }
+    p.tick(&[]);
+    assert_eq!(sat(&p), [1.0, 1.0, 0.0]);
+    assert_eq!(p.flow(n).discharged, 50 * J);
+    // Tertiary comes before charging.
+    p.set_generator_max(g, 310.0);
+    p.tick(&[]);
+    assert_eq!(sat(&p), [1.0, 1.0, 1.0]);
+    assert_eq!(p.flow(n).charged, 10 * J);
+}
+
+#[test]
+fn solar_then_generators_by_priority() {
+    let mut p = Power::new();
+    let [a] = poles(&mut p);
+    let n = p.network_of(a);
+    let c = consumer(&mut p, a, Class::Primary, 100.0);
+    for _ in 0..4 {
+        let s = p.add_solar(10.0);
+        p.attach(s, a);
+    }
+    let late = generator(&mut p, a, 5, 100.0);
+    let g1 = generator(&mut p, a, 1, 20.0);
+    let g2 = generator(&mut p, a, 1, 40.0);
+    p.tick(&[0.5]); // 20 solar, 60 first tier, 20 second
+    let f = *p.flow(n);
+    assert_eq!((f.solar, f.generated), (20 * J, 80 * J));
+    assert_eq!([g1, g2, late].map(|g| p.produced(g)), [20 * J, 40 * J, 20 * J]);
+    p.tick(&[1.75]); // 70 solar: the first tier shares 30 as 1:2
+    assert_eq!([g1, g2, late].map(|g| p.produced(g)), [10 * J, 20 * J, 0]);
+    p.set_draw(c, 30.0);
+    p.tick(&[1.0]);
+    let f = *p.flow(n);
+    assert_eq!((f.solar_available, f.solar, f.generated), (40 * J, 30 * J, 0));
+}
+
+#[test]
+fn accumulator_limits() {
+    let mut p = Power::new();
+    let [a] = poles(&mut p);
+    let n = p.network_of(a);
+    let c = consumer(&mut p, a, Class::Primary, 0.0);
+    let g = generator(&mut p, a, 0, 1e6);
+    let acc = accumulator(&mut p, a, 985.0);
+    accumulator(&mut p, a, 985.0);
+    p.tick(&[]);
+    assert_eq!((p.flow(n).charged, p.produced(g)), (20 * J, 20 * J)); // input limit
+    p.tick(&[]);
+    assert_eq!(p.flow(n).charged, 10 * J); // capacity
+    assert_eq!(p.stored(n), (2000 * J as u128, 2000 * J as u128));
+    p.tick(&[]);
+    assert_eq!(p.produced(g), 0);
+    p.set_generator_max(g, 0.0);
+    p.set_draw(c, 100.0);
+    p.tick(&[]);
+    assert_eq!((p.flow(n).discharged, p.satisfaction(n)), (40 * J, 0.4)); // output limit
+    for _ in 0..49 {
+        p.tick(&[]);
+    }
+    assert_eq!((p.charge(acc), p.satisfaction(n)), (0, 0.4));
+    p.tick(&[]);
+    assert_eq!(p.satisfaction(n), 0.0);
+}
+
+#[test]
+fn merge_and_split() {
+    let mut p = Power::new();
+    let [a, b, c, d] = poles(&mut p);
+    let m: Vec<_> = [a, b, c, d].map(|x| consumer(&mut p, x, Class::Primary, 10.0)).into();
+    generator(&mut p, a, 0, 20.0);
+    assert!(p.connect(a, b) && p.connect(b, c) && p.connect(c, d) && p.connect(d, a));
+    assert!(!p.connect(a, b) && !p.connect(a, a));
+    let n = p.network_of(a);
+    assert_eq!(p.networks().collect::<Vec<_>>(), [n]);
+    assert_eq!(p.demand(n)[0], 40 * J);
+    p.tick(&[]);
+    assert_eq!(p.satisfaction(n), 0.5);
+
+    assert!(p.disconnect(a, b)); // the ring still connects them
+    assert_eq!(p.networks().count(), 1);
+    assert!(p.disconnect(c, d)); // {a, d} and {b, c}
+    assert_eq!(p.network_of(a), p.network_of(d));
+    assert_eq!(p.network_of(b), p.network_of(c));
+    assert_ne!(p.network_of(a), p.network_of(b));
+    // The new piece inherits 0.5, so nothing changes until the tick.
+    let both: Vec<_> = p.networks().collect();
+    let r = p.tick(&[]);
+    assert!(r.members.is_empty());
+    assert_eq!(r.networks, both);
+    assert_eq!(p.satisfaction(p.network_of(a)), 1.0);
+    assert_eq!(p.satisfaction(p.network_of(b)), 0.0);
+
+    // Merging moves one side to the other's satisfaction: only it is reported.
+    p.connect(b, a);
+    let kept = p.network_of(a);
+    assert_eq!(p.tick(&[]).members.len(), 2);
+    let mut all = p.consumers(kept).to_vec();
+    all.sort();
+    assert_eq!(all, m);
+}
+
+#[test]
+fn hub_removal_makes_pieces_in_pole_order() {
+    let mut p = Power::new();
+    let [hub, a, b, c, c2] = poles(&mut p);
+    for x in [c, b, a] {
+        p.connect(hub, x);
+    }
+    p.connect(c, c2);
+    // Use up the ids freed by merging, so that new ones ascend.
+    let spare: [PoleId; 4] = poles(&mut p);
+    let old = p.network_of(hub);
+    let m = consumer(&mut p, hub, Class::Primary, 1.0);
+    p.tick(&[]);
+    p.set_draw(m, 0.0);
+    p.tick(&[]);
+    p.remove_pole(hub);
+    assert_eq!(p.network_of(c), old);
+    assert!(p.network_of(a) < p.network_of(b));
+    assert_eq!(p.networks().count(), 3 + spare.len());
+    // Its only pole is gone: detached, unpowered, and reported.
+    assert!(p.networks_of(m).is_empty());
+    assert_eq!(p.member_satisfaction(m), 0.0);
+    assert_eq!(p.tick(&[]).members, &[m]);
+}
+
+#[test]
+fn resting_networks_wake_and_keep_counting() {
+    let mut p = Power::new();
+    let [a] = poles(&mut p);
+    let n = p.network_of(a);
+    let c = consumer(&mut p, a, Class::Primary, 100.0);
+    let s = p.add_solar(50.0);
+    p.attach(s, a);
+    for _ in 0..10 {
+        p.tick(&[1.0]);
+    }
+    assert_eq!(p.stats(n).solar, 500 * J as u128);
+    assert_eq!(p.tick(&[2.0]).networks, &[n]); // only the sun changed
+    assert_eq!(p.stats(n).solar, 600 * J as u128);
+    p.set_draw(c, 50.0);
+    p.tick(&[2.0]);
+    p.tick(&[2.0]);
+    assert_eq!(p.stats(n).solar, 700 * J as u128);
+    // Fast-forwarding through rests equals recomputing after every load.
+    let mut q = Power::load(&mut Reader::new(&{
+        let mut w = Writer::default();
+        p.save(&mut w);
+        w.buf
+    }))
+    .unwrap();
+    for _ in 0..50 {
+        p.tick(&[1.5]);
+        let mut w = Writer::default();
+        q.tick(&[1.5]);
+        q.save(&mut w);
+        q = Power::load(&mut Reader::new(&w.buf)).unwrap();
+        assert_eq!(hash(&p), hash(&q));
+    }
+}
+
+#[test]
+fn surfaces_do_not_connect() {
+    let mut p = Power::new();
+    let a = p.add_pole(S);
+    let b = p.add_pole(SurfaceId(1));
+    assert!(!p.connect(a, b));
+    for x in [a, b] {
+        consumer(&mut p, x, Class::Primary, 10.0);
+        let s = p.add_solar(10.0);
+        p.attach(s, x);
+    }
+    p.tick(&[0.25, 0.5]);
+    assert_eq!([a, b].map(|x| p.satisfaction(p.network_of(x))), [0.25, 0.5]);
+}
+
+#[test]
+fn members_in_two_networks_split_equally() {
+    let mut p = Power::new();
+    let [a, b, b2] = poles(&mut p);
+    p.connect(b, b2);
+    let m = consumer(&mut p, a, Class::Primary, 0.000_101); // 101 uJ
+    p.attach(m, b);
+    p.attach(m, b2); // same network as b
+    let (na, nb) = (p.network_of(a), p.network_of(b));
+    assert_eq!(p.networks_of(m), [na, nb]);
+    assert_eq!((p.demand(na)[0], p.demand(nb)[0]), (51, 50));
+    p.set_draw(m, 100.0);
+    assert_eq!((p.demand(na)[0], p.demand(nb)[0]), (50 * J, 50 * J));
+    generator(&mut p, a, 0, 100.0);
+    p.tick(&[]);
+    assert_eq!(p.member_satisfaction(m), 0.5);
+    // A generator feeds both halves.
+    let g = generator(&mut p, a, 0, 60.0);
+    p.attach(g, b);
+    p.tick(&[]);
+    assert_eq!(p.satisfaction(nb), 0.6);
+    // An accumulator keeps its charge through any regrouping.
+    let acc = accumulator(&mut p, a, 501.0);
+    p.attach(acc, b);
+    assert_eq!(p.charge(acc), 501 * J);
+    assert_eq!(p.stored(na).0 + p.stored(nb).0, 501 * J as u128);
+    p.connect(a, b);
+    let n = p.network_of(a);
+    assert_eq!(p.networks_of(m), [n]);
+    assert_eq!(p.demand(n)[0], 100 * J);
+    assert_eq!(p.stored(n), (501 * J as u128, 1000 * J as u128));
+    p.disconnect(a, b);
+    assert_eq!(p.charge(acc), 501 * J);
+    assert_eq!(p.remove_member(acc), 501 * J);
+    p.remove_member(m);
+    assert!(p.networks().collect::<Vec<_>>().iter().all(|&n| p.demand(n) == [0; 3]));
+}
+
+#[test]
+fn bad_inputs_are_clamped() {
+    let mut p = Power::new();
+    let [a] = poles(&mut p);
+    let m = consumer(&mut p, a, Class::Primary, -5.0);
+    p.set_draw(m, f64::NAN);
+    assert_eq!(p.demand(p.network_of(a))[0], 0);
+    p.set_draw(m, 1e300);
+    assert_eq!(p.demand(p.network_of(a))[0], MAX_RATE_UJ);
+}
+
+#[test]
+fn corrupt_snapshots_fail_cleanly() {
+    let mut p = Power::new();
+    let [a, b, c] = poles(&mut p);
+    p.connect(a, b);
+    let m = consumer(&mut p, a, Class::Primary, 10.0);
+    p.attach(m, c);
+    accumulator(&mut p, b, 5.0);
+    generator(&mut p, c, 3, 4.0);
+    p.tick(&[]);
+    let mut w = Writer::default();
+    p.save(&mut w);
+    let back = Power::load(&mut Reader::new(&w.buf)).unwrap();
+    assert_eq!(hash(&back), hash(&p));
+    for cut in 0..w.buf.len() {
+        assert!(Power::load(&mut Reader::new(&w.buf[..cut])).is_err());
+    }
+    // Any single flipped bit must load or be refused, never panic.
+    for bit in 0..w.buf.len() * 8 {
+        let mut bytes = w.buf.clone();
+        bytes[bit / 8] ^= 1 << (bit % 8);
+        if let Ok(q) = Power::load(&mut Reader::new(&bytes)) {
+            q.member_satisfaction(m);
+        }
+    }
+}
