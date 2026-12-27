@@ -1,0 +1,5 @@
+{"format":1,"name":"kit-chunk-carbonic","footprint":[1,1],"height":6,"texture":"throughput:block/machine/kit-chunk-carbonic","texture_size":[32,16],"shape_key":"none","parts":[
+{"name":"body","boxes":[
+{"from":[5,1,5],"to":[10,6,10],"faces":{"north":[1,1,6,6],"south":[8,1,13,6],"east":[8,1,13,6],"up":[8,1,13,6],"down":[8,1,13,6],"west":[15,1,20,6]}},
+{"from":[4,2,4],"to":[9,5,7],"faces":{"north":[22,1,27,4],"south":[1,8,6,11],"up":[8,8,13,11],"down":[15,8,20,11],"west":[22,8,25,11],"east":[27,8,30,11]}}]}
+]}

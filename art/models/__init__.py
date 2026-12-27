@@ -44,6 +44,10 @@ for _s, _list in (("small", "325 385 485 495 54 545 585 6 635 64 65 665 68 685 7
         _k = min(_RINGS, key=lambda r: abs(r - _v))
         ALIASES["%s-demolisher-segment-x%s" % (_s, "1_" + _x[1:] if _x[0] == "+" else "0_" + _x)] = _a(_RINGS[_k], round(_v / _k, 3))
 
+for _k in ("metallic", "carbonic", "oxide", "promethium"):
+    ALIASES[_k + "-asteroid-chunk"] = _a("kit-chunk-" + _k)
+    ALIASES["huge-%s-asteroid" % _k] = _a("big-%s-asteroid" % _k, 2.25)
+
 _TRACK = "track: extrude the track kit along the path (TPMODEL.md)"
 _EFFECT = "short-lived visual effect: use particles"
 _SHADOW = "a drawn shadow in a 2D game; real geometry needs none"
