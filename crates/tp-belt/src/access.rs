@@ -140,6 +140,10 @@ impl BeltNet {
                 _ => return (most.min(acc + SPACING), cur),
             };
             let t = &self.segs[next as usize];
+            if t.flags & HELD != 0 {
+                // Items stop where the held line begins.
+                most = most.min(acc + self.held_from(next) + SPACING);
+            }
             acc += t.back as i32; // the length if empty
             if t.n > 0 || acc >= LONG {
                 return (acc.min(most), next);
@@ -382,6 +386,7 @@ impl BeltNet {
             }
         }
         self.insert_at(id, a, pos, payload.0, 0);
+        self.crossed(NONE, id, payload.0);
         self.retrack(id);
         true
     }
@@ -481,6 +486,7 @@ impl BeltNet {
             self.wake_feeders(cur);
             reach += self.segs[cur as usize].len as i32;
         }
+        self.crossed(id, NONE, payload);
         self.recheck(id);
         self.retrack(id);
         self.mark_dirty(id);
@@ -511,6 +517,9 @@ impl BeltNet {
         if a.ahead == Some(pos) {
             return Some(0);
         }
+        if s.flags & HELD != 0 {
+            return None;
+        }
         if let Some(b) = a.behind {
             return self.is_awake(s.slot).then(|| ((pos - b + s.speed as i32 - 1) / s.speed as i32) as u32);
         }
@@ -528,6 +537,9 @@ impl BeltNet {
             path[depth] = prev;
             depth += 1;
             let u = &self.segs[prev as usize];
+            if u.flags & HELD != 0 {
+                return None;
+            }
             if u.n > 0 {
                 if !self.is_awake(u.slot) {
                     return None;
