@@ -31,8 +31,15 @@ final class TrackKit {
 	record Faces(BakedTpModel.BakedQuad[] quads, int[] tiles) {
 	}
 
-	/** {@code always} is there whatever joins the piece; {@code ends} close the first and the second end. */
-	record Piece(String name, int turns, int[][] ends, Faces always, Faces[] sleepers, Faces[] closing, List<Map<String, Integer>> leftOut) {
+	/**
+	 * {@code always} is there whatever joins the piece; {@code closing} close the first and the second end.
+	 * {@code odd} is the same a hair lower, for a curve that lies beside another of its kind and turn.
+	 */
+	record Piece(String name, int turns, int[][] ends, Faces always, Faces[] sleepers, Faces[] closing, List<Map<String, Integer>> leftOut, @Nullable Piece odd) {
+		/** The one to lay with the piece's position on that tile of the world. */
+		Piece at(int x, int z) {
+			return this.odd != null && ((x >> 2) + (z >> 1) & 1) == 1 ? this.odd : this;
+		}
 	}
 
 	private final JsonObject rule;
@@ -59,7 +66,8 @@ final class TrackKit {
 
 			for (int turns = 0; turns < p.get("turns").getAsInt() && p.has("cuts"); turns++) {
 				for (int up = 0; up < 2; up++) {
-					Piece made = make(p, turns, up == 1);
+					Piece odd = p.get("name").getAsString().startsWith("curve") ? make(p, turns, up == 1, rule.get("odd_place_lower").getAsDouble(), null) : null;
+					Piece made = make(p, turns, up == 1, 0, odd);
 					this.pieces[(made.ends[0][2] << 4 | made.ends[1][2]) << 1 | up] = made;
 				}
 			}
@@ -103,6 +111,7 @@ final class TrackKit {
 			boolean swapped = p.ends[0][2] != r.aDir();
 			int x = ((swapped ? r.bx() : r.ax()) >> 8) - p.ends[0][0] - x0;
 			int z = ((swapped ? r.bz() : r.az()) >> 8) - p.ends[0][1] - z0;
+			p = p.at(x + x0, z + z0);
 			lay(out, p.always, x, z);
 			int[] left = new int[2];
 
@@ -180,9 +189,11 @@ final class TrackKit {
 		return out;
 	}
 
-	private Piece make(JsonObject p, int turns, boolean up) {
-		double y = up ? this.raised : 0;
-		double low = y - p.getAsJsonArray("lower").get(turns % 2).getAsDouble();
+	/** Everything {@code down} by that much; what lies over other track has a level of its own besides. */
+	private Piece make(JsonObject p, int turns, boolean up, double down, @Nullable Piece odd) {
+		double lower = p.getAsJsonArray("lower").get(turns).getAsDouble();
+		double low = (up ? this.raised : 0) - down - lower;
+		double y = (up ? this.raised : 0) - down - lower * this.rule.get("rails_lower").getAsDouble();
 		JsonArray cuts = p.getAsJsonArray("cuts");
 		JsonArray rows = p.getAsJsonArray("rows");
 		JsonObject section = this.rule.getAsJsonObject("section");
@@ -260,7 +271,7 @@ final class TrackKit {
 			leftOut.add(left);
 		}
 
-		return new Piece(p.get("name").getAsString(), turns, ends, faces(made), sleepers, closing, leftOut);
+		return new Piece(p.get("name").getAsString(), turns, ends, faces(made), sleepers, closing, leftOut, odd);
 	}
 
 	private static double[] between(double[] a, double[] b, double t) {

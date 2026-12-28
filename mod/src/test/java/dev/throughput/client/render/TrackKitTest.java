@@ -156,6 +156,33 @@ class TrackKitTest {
 		assertEquals(alone + line - gone * piece.sleepers()[0].quads().length - piece.closing()[0].quads().length * 2, both);
 	}
 
+	private static float lowest(Map<Integer, BakedTpModel.BakedQuad[]> tiles) {
+		float y = Float.MAX_VALUE;
+
+		for (BakedTpModel.BakedQuad[] quads : tiles.values()) {
+			for (BakedTpModel.BakedQuad q : quads) {
+				for (int i = 1; i < 12; i += 3) {
+					y = Math.min(y, q.pos()[i]);
+				}
+			}
+		}
+
+		return y * 32 / Scale.BLOCKS_PER_TILE;
+	}
+
+	/** Two faces in one plane flicker: curves side by side in a yard lie over each other and look alike. */
+	@Test
+	void curvesSideBySideHaveLevelsOfTheirOwn() throws IOException {
+		TrackKit kit = new TrackKit(rule(), (net.minecraft.client.renderer.texture.TextureAtlasSprite) null);
+		float a = lowest(kit.tiles(new ChunkData.Rail[] {rail(1, 10, 20, 8, 9, 15, 15)}, null, 0, 0));
+		float aside = lowest(kit.tiles(new ChunkData.Rail[] {rail(1, 14, 20, 8, 13, 15, 15)}, null, 0, 0));
+		float above = lowest(kit.tiles(new ChunkData.Rail[] {rail(1, 10, 18, 8, 9, 13, 15)}, null, 0, 0));
+		float turned = lowest(kit.tiles(new ChunkData.Rail[] {rail(1, 10, 10, 0, 11, 15, 7)}, null, 0, 0));
+		assertEquals(1 / 64f, Math.abs(a - aside), 1e-4);
+		assertEquals(1 / 64f, Math.abs(a - above), 1e-4);
+		assertTrue(Math.min(Math.abs(a - turned), Math.abs(aside - turned)) > 1 / 65f);
+	}
+
 	/** A piece named from its other end is the same piece. */
 	@Test
 	void whichEndComesFirstDoesNotMatter() throws IOException {

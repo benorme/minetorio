@@ -148,6 +148,16 @@ if (project.hasProperty('factory')) {
 	}
 }
 
+// `-Ptracks=<bundle or .tps>` photographs its railways, with a train on each kind of track; `-Pwhich=trains` only those.
+if (project.hasProperty('tracks')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.tracks=${project.property('tracks')}"
+		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
+		vmArg '-Dthroughput.test.only=TrackTour'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pplaces=<bundle or .tps>` photographs its busiest places; `-Pwhich=smelting,labs` only those.
 if (project.hasProperty('places')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {

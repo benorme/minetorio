@@ -173,6 +173,7 @@ class SectionFrameTest {
 			Map<Integer, SectionFrame.Carriage> before = new HashMap<>();
 			java.util.Set<Integer> states = new java.util.HashSet<>();
 			int moved = 0;
+			int bent = 0;
 
 			for (int t = 0; t < 1500; t++) {
 				w.tick();
@@ -186,6 +187,8 @@ class SectionFrameTest {
 						SectionFrame.Carriage old = before.put(c.entity(), c);
 						assertEquals(Layout.CLASS_STOCK, p.entity(c.proto()).entityClass());
 						assertEquals("hauler", p.entity(before.getOrDefault(c.train(), c).proto()).name());
+						assertEquals(0, c.tilt());
+						bent += Math.abs(c.front()) > 400 && Math.abs(c.back()) > 400 ? 1 : 0;
 
 						if (old != null && c.speed() != 0) {
 							double d = Math.hypot(c.x() - old.x(), c.z() - old.z());
@@ -201,6 +204,7 @@ class SectionFrameTest {
 			}
 
 			assertTrue(moved > 500, moved + " moves");
+			assertTrue(bent > 100, bent + " in curves");
 			assertTrue(states.contains(Layout.SIGNAL_OPEN) && states.contains(Layout.SIGNAL_CLOSED));
 			ChunkData.Rail first = w.queryChunk(0, 0, 0).rails[0];
 			assertEquals(Layout.RAIL_STRAIGHT, first.kind());
