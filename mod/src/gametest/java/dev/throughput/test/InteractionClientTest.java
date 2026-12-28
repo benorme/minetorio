@@ -11,6 +11,7 @@ import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,14 +41,19 @@ import net.minecraft.world.phys.BlockHitResult;
  */
 public final class InteractionClientTest implements FabricClientGameTest {
 	private static final String SUFFIX = System.getProperty("throughput.test.suffix", "");
-	private static final BlockPos CRATE = new BlockPos(1, Surfaces.PART_Y, -4);
-	private static final BlockPos BENCH = new BlockPos(1, Surfaces.PART_Y, -6);
-	private static final BlockPos KILN = new BlockPos(1, Surfaces.PART_Y, 3);
-	private static final BlockPos VAULT = new BlockPos(1, Surfaces.PART_Y, 6);
+	private static final BlockPos CRATE = tile(1, -4);
+	private static final BlockPos BENCH = tile(1, -6);
+	private static final BlockPos KILN = tile(1, 3);
+	private static final BlockPos VAULT = tile(1, 6);
 
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
 	private TestInput input;
+
+	/** The first block of a tile, on the ground. */
+	private static BlockPos tile(int x, int z) {
+		return new BlockPos(Scale.block(x), Surfaces.PART_Y, Scale.block(z));
+	}
 
 	private static void check(boolean ok, String what) {
 		if (!ok) {
@@ -87,6 +93,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 			check(g.getServer().computeOnServer(s -> SimHost.active() != null), "the snapshot must open");
 			command("execute as @a run throughput goto surface-0");
 			context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null);
+			picking();
 			chest();
 			dragging();
 			vault();
@@ -102,16 +109,16 @@ public final class InteractionClientTest implements FabricClientGameTest {
 
 	// ---- helpers ----
 
-	/** Stands somewhere and looks at the middle of a block. */
+	/** Stands somewhere, given in tiles, and looks at the middle of a tile, half a block up. */
 	private void face(double x, double z, BlockPos at) {
-		command(String.format(Locale.ROOT, "execute in throughput:surface_0 anchored eyes run teleport @a %.2f 65 %.2f facing %.2f %.2f %.2f", x, z, at.getX() + 0.5,
-				at.getY() + 0.5, at.getZ() + 0.5));
+		command(String.format(Locale.ROOT, "execute in throughput:surface_0 anchored eyes run teleport @a %.2f 65 %.2f facing %.2f %.2f %.2f", Scale.blocks(x),
+				Scale.blocks(z), at.getX() + Scale.blocks(0.5), at.getY() + 0.5, at.getZ() + Scale.blocks(0.5)));
 		this.context.waitTicks(5);
 		this.game.getConnection().waitForChunksRender();
 	}
 
 	private static EntityDetail detail(Minecraft mc, BlockPos at) {
-		ChunkData.Entity e = ThroughputClient.view(mc.level).statics().at(0, at.getX(), at.getZ());
+		ChunkData.Entity e = ThroughputClient.view(mc.level).statics().at(0, Scale.tile(at.getX()), Scale.tile(at.getZ()));
 		return e == null ? null : SimHost.active().entity(e.id());
 	}
 
@@ -272,7 +279,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 
 	private void machine() {
 		// The bench at x = 0..2 makes beads; the player stands north of it.
-		face(1.5, -10.5, new BlockPos(1, Surfaces.PART_Y, -8));
+		face(1.5, -10.5, tile(1, -8));
 		open(BENCH);
 		shot("machine");
 		click(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).slotCentre(Layout.ROLE_OUTPUT, 0)), InputConstants.MOUSE_BUTTON_LEFT);
@@ -308,7 +315,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 	}
 
 	private void kiln() {
-		face(1.5, 0.5, new BlockPos(1, Surfaces.PART_Y, 2));
+		face(1.5, 0.5, tile(1, 2));
 		open(KILN);
 		shot("kiln");
 		int fuel = inside(KILN, Layout.ROLE_FUEL, "peat-brick");
@@ -322,7 +329,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 
 	private void building() {
 		command("give @a throughput:item[throughput:sim_item=\"yard-bench-mid\"] 3");
-		BlockPos ground = new BlockPos(23, Surfaces.GROUND_Y, 20);
+		BlockPos ground = tile(23, 20).below();
 		this.context.runOnClient(mc -> {
 			for (int i = 0; i < 9; i++) {
 				if (count(mc.player.getInventory().getItem(i), "yard-bench-mid") > 0) {
@@ -349,8 +356,8 @@ public final class InteractionClientTest implements FabricClientGameTest {
 
 		// Overlapping what stands there, aimed at the ground: a click on the bench would open it.
 		double edge = this.context.computeOnClient(mc -> detail(mc, ground.above()).entity().z() / 256.0 + 1.5);
-		command(String.format(Locale.ROOT, "execute in throughput:surface_0 anchored eyes run teleport @a 23.5 65 %.2f facing 23.5 65 %.2f", edge + 2,
-				edge + 0.5));
+		command(String.format(Locale.ROOT, "execute in throughput:surface_0 anchored eyes run teleport @a %.2f 65 %.2f facing %.2f 65 %.2f", Scale.blocks(23.5), Scale.blocks(edge + 2),
+				Scale.blocks(23.5), Scale.blocks(edge + 0.5)));
 		this.context.waitTicks(5);
 		this.context.waitFor(mc -> Interaction.ghost(mc) != null && !Interaction.ghost(mc).clear() && Interaction.target() == null);
 		shot("ghost-blocked");
@@ -365,6 +372,8 @@ public final class InteractionClientTest implements FabricClientGameTest {
 		same("a refused build costs nothing", 2, held("yard-bench-mid"));
 		shot("refused");
 
+		snapping();
+
 		// Turn it with an empty hand.
 		command("clear @a throughput:item[throughput:sim_item=\"yard-bench-mid\"]");
 		face(23.5, 23.5, ground.above());
@@ -373,6 +382,36 @@ public final class InteractionClientTest implements FabricClientGameTest {
 		this.input.pressKey(Interaction.ROTATE);
 		settle();
 		same("the rotate key turns it", dir + 4 & 15, this.context.computeOnClient(mc -> Interaction.target().entity().dir()));
+	}
+
+	/** Whichever of a tile's blocks is aimed at, the same tile is meant. */
+	private void snapping() {
+		for (int i = 0; i < Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE; i++) {
+			double x = Scale.block(26) + i % Scale.BLOCKS_PER_TILE + 0.5;
+			double z = Scale.block(20) + i / Scale.BLOCKS_PER_TILE + 0.5;
+			command(String.format(Locale.ROOT, "execute in throughput:surface_0 anchored eyes run teleport @a %.2f 65 %.2f facing %.2f 65 %.2f", x,
+					z + 3, x, z));
+			this.context.waitTicks(5);
+			this.context.waitFor(mc -> Interaction.ghost(mc) != null);
+			int[] at = this.context.computeOnClient(mc -> new int[] {Interaction.ghost(mc).x(), Interaction.ghost(mc).z(), Interaction.ghost(mc).w()});
+			check(at[2] % 2 == 1, "an odd machine is wanted here");
+			same("snapped across", 26 * 256 + 128, at[0]);
+			same("snapped along", 20 * 256 + 128, at[1]);
+		}
+	}
+
+	/** The middle button gives what builds the machine, from any of its blocks. */
+	private void picking() {
+		command("gamemode creative @a");
+		command("clear @a");
+		face(1.5, -1.5, CRATE);
+		this.context.waitFor(mc -> Interaction.target() != null);
+		this.input.pressKey(o -> o.keyPickItem);
+		settle();
+		check(this.context.computeOnClient(mc -> count(mc.player.getMainHandItem(), "yard-crate")) == 1, "picking must give a crate");
+		shot("picked");
+		command("clear @a");
+		command("gamemode survival @a");
 	}
 
 	private void mining() {
@@ -399,7 +438,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 		this.context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.view(mc.level) != null);
 		this.context.waitTicks(10);
 		this.game.getConnection().waitForChunksRender();
-		check(this.context.computeOnClient(mc -> Math.abs(mc.player.getX() - 4.5) < 0.6 && Math.abs(mc.player.getZ() + 1.5) < 0.6),
+		check(this.context.computeOnClient(mc -> Math.abs(mc.player.getX() - Scale.blocks(4.5)) < 0.6 && Math.abs(mc.player.getZ() + Scale.blocks(1.5)) < 0.6),
 				"a surface must remember where the player stood");
 		shot("surface-0-again");
 	}
@@ -437,11 +476,16 @@ public final class InteractionClientTest implements FabricClientGameTest {
 		command("gamemode survival @a");
 	}
 
+	/** All in tiles, heights too, counted from 65. */
 	private void look(double x, double y, double z, double atX, double atY, double atZ) {
-		command(String.format(Locale.ROOT, "execute in throughput:surface_0 anchored eyes run teleport @a %.2f %.2f %.2f facing %.2f %.2f %.2f", x, y, z,
-				atX, atY, atZ));
+		command(String.format(Locale.ROOT, "execute in throughput:surface_0 anchored eyes run teleport @a %.2f %.2f %.2f facing %.2f %.2f %.2f", Scale.blocks(x),
+				up(y), Scale.blocks(z), Scale.blocks(atX), up(atY), Scale.blocks(atZ)));
 		this.context.waitTicks(5);
 		this.game.getConnection().waitForChunksRender();
+	}
+
+	private static double up(double y) {
+		return Surfaces.PART_Y + Scale.blocks(y - Surfaces.PART_Y);
 	}
 
 	private void inspect(String name, int entityClass, String label) {

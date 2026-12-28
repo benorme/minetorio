@@ -2,6 +2,7 @@ package dev.throughput.client.render;
 
 import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.world.ModelBox;
 import dev.throughput.world.TrackPath;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -78,9 +79,9 @@ final class TrackKit {
 			float[] uv = new float[8];
 
 			for (int i = 0; i < 4; i++) {
-				pos[i * 3] = q.pos()[i * 3] / 16 - x;
-				pos[i * 3 + 1] = q.pos()[i * 3 + 1] / 16;
-				pos[i * 3 + 2] = q.pos()[i * 3 + 2] / 16 - z;
+				pos[i * 3] = (q.pos()[i * 3] - x * ModelBox.UNITS) * BakedTpModel.BLOCK;
+				pos[i * 3 + 1] = q.pos()[i * 3 + 1] * BakedTpModel.BLOCK;
+				pos[i * 3 + 2] = (q.pos()[i * 3 + 2] - z * ModelBox.UNITS) * BakedTpModel.BLOCK;
 				uv[i * 2] = s.getU(q.uv()[i * 2]);
 				uv[i * 2 + 1] = s.getV(q.uv()[i * 2 + 1]);
 			}

@@ -5,6 +5,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -14,19 +15,51 @@ import org.joml.Vector3f;
  * swing out, such as arms, do not count.
  */
 public final class Volume {
-	/** Blocks above the ground that parts may stand in. */
-	public static final int LEVELS = 10;
+	/** Blocks above the ground that parts may stand in: ten tiles' worth. */
+	public static final int LEVELS = 10 * Scale.BLOCKS_PER_TILE;
+	/** Of a column, for each level: enough for 0 to 4 quarters, and for all levels in a long. */
+	private static final int BITS = 3;
+	private static final int MASK = (1 << BITS) - 1;
+	/** Model units to a block, and to a quarter of one. */
+	private static final int CELL = ModelBox.UNITS / Scale.BLOCKS_PER_TILE;
+	private static final int QUARTER = CELL / 4;
 	private static final Map<Protos.EntityProto, Volume> CACHE = new ConcurrentHashMap<>();
 
+	/** The footprint facing north, in blocks. */
 	private final int w;
 	private final int h;
-	/** Per tile facing north, row by row: how far up each level is filled, 0 to 4 quarters, 4 bits a level. */
+	/** Per block of it, row by row: how many quarters of each level are filled, lowest first. */
 	private final long[] fill;
+	/** The block to stand there, by quarters less one. */
+	BlockState[] states;
 
+	/** A footprint in tiles. */
 	Volume(int w, int h) {
-		this.w = w;
-		this.h = h;
-		this.fill = new long[w * h];
+		this.w = Scale.block(w);
+		this.h = Scale.block(h);
+		this.fill = new long[this.w * this.h];
+	}
+
+	/** Quarters filled at a level of a column. */
+	public static int quarters(long column, int level) {
+		return (int) (column >>> level * BITS) & MASK;
+	}
+
+	/** Blocks from the ground to the top of a column. */
+	public static int height(long column) {
+		return (Long.SIZE - Long.numberOfLeadingZeros(column) + BITS - 1) / BITS;
+	}
+
+	/** How high the highest column stands, in blocks. */
+	public double top() {
+		double top = 0;
+
+		for (long column : this.fill) {
+			int n = height(column);
+			top = Math.max(top, n == 0 ? 0 : n - 1 + quarters(column, n - 1) / 4.0);
+		}
+
+		return top;
 	}
 
 	public static Volume of(Protos.EntityProto p) {
@@ -47,16 +80,18 @@ public final class Volume {
 		}
 
 		for (int i = 0; i < v.fill.length; i++) {
-			if (m == null && !flat) {
-				for (int y = 0; y < Math.min(LEVELS, p.height()); y++) {
-					v.fill[i] |= 4L << y * 4;
-				}
+			for (int y = 0; m == null && !flat && y < Math.min(LEVELS, Scale.block(p.height())); y++) {
+				v.fill[i] |= 4L << y * BITS;
 			}
 
-			// Every tile of the footprint answers to the machine, even where it is open.
-			v.fill[i] = (v.fill[i] & 15) == 0 ? v.fill[i] | 1 : v.fill[i];
+			// Every block of the footprint answers to the machine, even where it is
+			// open. Belts and track are a quarter of a tile high.
+			if (quarters(v.fill[i], 0) == 0) {
+				v.fill[i] |= flat ? Scale.BLOCKS_PER_TILE : 1;
+			}
 		}
 
+		v.states = PartBlock.states(m == null ? Look.plain() : m.look());
 		return v;
 	}
 
@@ -71,18 +106,17 @@ public final class Volume {
 
 		Matrix4f back = new Matrix4f(b.turn()).invert();
 		Vector3f p = new Vector3f();
-		int tile = ModelBox.UNITS;
 
-		for (int y = Math.max(0, (int) Math.floor(all[1] / 4)); y * 4 < all[4]; y++) {
-			for (int tz = Math.max(0, (int) Math.floor(all[2] / tile)); tz < this.h && tz * tile < all[5]; tz++) {
-				for (int tx = Math.max(0, (int) Math.floor(all[0] / tile)); tx < this.w && tx * tile < all[3]; tx++) {
+		for (int y = Math.max(0, (int) Math.floor(all[1] / QUARTER)); y * QUARTER < all[4]; y++) {
+			for (int bz = Math.max(0, (int) Math.floor(all[2] / CELL)); bz < this.h && bz * CELL < all[5]; bz++) {
+				for (int bx = Math.max(0, (int) Math.floor(all[0] / CELL)); bx < this.w && bx * CELL < all[3]; bx++) {
 					float[] in = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
 
-					for (int i = 0; i < 4 * tile * tile; i++) {
-						int x = tx * tile + i % tile;
-						int z = tz * tile + i / tile % tile;
+					for (int i = 0; i < QUARTER * CELL * CELL; i++) {
+						int x = bx * CELL + i % CELL;
+						int z = bz * CELL + i / CELL % CELL;
 
-						if (b.holds(back.transformPosition(x + 0.5f, y * 4 + i / (tile * tile) + 0.5f, z + 0.5f, p), 0.5f)) {
+						if (b.holds(back.transformPosition(x + 0.5f, y * QUARTER + i / (CELL * CELL) + 0.5f, z + 0.5f, p), 0.5f)) {
 							in[0] = Math.min(in[0], x);
 							in[1] = Math.min(in[1], z);
 							in[2] = Math.max(in[2], x + 1);
@@ -91,7 +125,7 @@ public final class Volume {
 					}
 
 					if (in[0] < in[2]) {
-						add(in[0], y * 4, in[1], in[2], y * 4 + 4, in[3]);
+						add(in[0], y * QUARTER, in[1], in[2], y * QUARTER + QUARTER, in[3]);
 					}
 				}
 			}
@@ -99,35 +133,37 @@ public final class Volume {
 	}
 
 	private void add(float x0, float y0, float z0, float x1, float y1, float z1) {
-		for (int z = Math.max(0, (int) Math.floor(z0 / 16)); z < this.h && z * 16 < z1; z++) {
-			for (int x = Math.max(0, (int) Math.floor(x0 / 16)); x < this.w && x * 16 < x1; x++) {
-				// A box that only grazes a tile does not fill it.
-				if (Math.min(x1, x * 16 + 16) - Math.max(x0, x * 16) < 3 && Math.min(z1, z * 16 + 16) - Math.max(z0, z * 16) < 3) {
+		// A box that only grazes a block does not fill it.
+		float least = CELL * 3 / 16f;
+
+		for (int z = Math.max(0, (int) Math.floor(z0 / CELL)); z < this.h && z * CELL < z1; z++) {
+			for (int x = Math.max(0, (int) Math.floor(x0 / CELL)); x < this.w && x * CELL < x1; x++) {
+				if (Math.min(x1, x * CELL + CELL) - Math.max(x0, x * CELL) < least && Math.min(z1, z * CELL + CELL) - Math.max(z0, z * CELL) < least) {
 					continue;
 				}
 
-				for (int y = Math.max(0, (int) Math.floor(y0 / 16)); y < LEVELS && y * 16 < y1; y++) {
-					int quarters = Math.clamp((int) Math.ceil((y1 - y * 16) / 4), 1, 4);
+				for (int y = Math.max(0, (int) Math.floor(y0 / CELL)); y < LEVELS && y * CELL < y1; y++) {
+					int quarters = Math.clamp((int) Math.ceil((y1 - y * CELL) / QUARTER), 1, 4);
 					int at = z * this.w + x;
-					int old = (int) (this.fill[at] >> y * 4 & 15);
+					int old = quarters(this.fill[at], y);
 
 					if (quarters > old) {
-						this.fill[at] += (long) (quarters - old) << y * 4;
+						this.fill[at] += (long) (quarters - old) << y * BITS;
 					}
 				}
 			}
 		}
 	}
 
-	/** Four bits a level for one tile of the footprint facing north. */
+	/** The column over one block of the footprint facing north. */
 	long at(int x, int z) {
 		return this.fill[z * this.w + x];
 	}
 
-	/** Four bits a level for one world tile under {@code e}, lowest first. */
+	/** The column over a block of the world that {@code e} lies under. */
 	public long column(ChunkData.Entity e, Protos.EntityProto p, int x, int z) {
-		int cx = x - e.minX(p);
-		int cz = z - e.minZ(p);
+		int cx = x - Scale.block(e.minX(p));
+		int cz = z - Scale.block(e.minZ(p));
 
 		// Between the main directions the footprint is that of north.
 		if ((e.dir() & 3) == 0) {

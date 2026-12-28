@@ -11,6 +11,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -46,15 +47,23 @@ import org.jspecify.annotations.Nullable;
 public final class DynamicRenderer {
 	public static final DynamicRenderer INSTANCE = new DynamicRenderer();
 
-	private static final float FX = 1f / 256;
-	private static final float ITEM_HALF = 0.19f;
+	/** Blocks, and tiles, to the core's unit. */
+	private static final float FX = (float) Scale.FX;
+	private static final float TILE = 1f / Layout.FX;
+	private static final float ITEM_HALF = 0.19f * Scale.BLOCKS_PER_TILE;
 	/** Belt decks of all our models, and a hair, so items do not share their plane. */
-	private static final double DECK = Surfaces.PART_Y + 4 / 16.0 + 0.01;
+	private static final double DECK = Surfaces.PART_Y + Scale.blocks(4 / 16.0) + 0.01;
 	/** Ticks between looks at what has come to rest; what stood through two of them is kept. */
 	private static final int SETTLE = 30;
 	/** Meshes built in one frame at most, nearest first. */
 	private static final int BUILDS = 4;
-	private static final int ROBOT_HEIGHT = 5;
+	/** How high robots fly, and the most a machine stands, in blocks. */
+	private static final int ROBOT_HEIGHT = 5 * Scale.BLOCKS_PER_TILE;
+	private static final int TALLEST = 10 * Scale.BLOCKS_PER_TILE;
+	/** What hangs over the edge of a chunk, in blocks. */
+	private static final int OVERHANG = 3 * Scale.BLOCKS_PER_TILE;
+
+	private static final float HALF_TILE = Scale.BLOCKS_PER_TILE / 2f;
 
 	/** Shape codes of {@code signal} models, as art/TPMODEL.md has them. */
 	private static final int LAMP_CLEAR = 0;
@@ -115,10 +124,10 @@ public final class DynamicRenderer {
 			}
 
 			// Arms and rods reach past the footprint, by up to their extension.
-			double r = Math.max(model.model.w(), model.model.h()) / 2.0 + model.model.restExt();
+			double r = Scale.blocks(Math.max(model.model.w(), model.model.h()) / 2.0 + model.model.restExt());
 			double x = entity.x() * (double) FX;
 			double z = entity.z() * (double) FX;
-			this.bounds = new AABB(x - r, Surfaces.PART_Y, z - r, x + r, Surfaces.PART_Y + 9, z + r);
+			this.bounds = new AABB(x - r, Surfaces.PART_Y, z - r, x + r, Surfaces.PART_Y + TALLEST, z + r);
 		}
 
 		/** Like {@link #feed}, for the arm's length. Call it first: that one moves the tick on. */
@@ -286,8 +295,8 @@ public final class DynamicRenderer {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		this.camera = cam;
 		this.frustum = context.levelState().cameraRenderState.cullFrustum;
-		int cx = (int) Math.floor(cam.x) >> 5;
-		int cz = (int) Math.floor(cam.z) >> 5;
+		int cx = Scale.chunk((int) Math.floor(cam.x));
+		int cz = Scale.chunk((int) Math.floor(cam.z));
 		view.sim().setView(view.surface(), cx, cz, RenderConfig.NEAR_CHUNKS, RenderConfig.ITEM_CHUNKS);
 		SimFrame frame = view.sim().frame();
 		// Never run ahead by more than two ticks: a stalled sim should look stalled.
@@ -340,8 +349,8 @@ public final class DynamicRenderer {
 				SectionMesh mesh = layer == 0 ? c.blocks : c.items;
 
 				if (mesh.vertices() > 0) {
-					mesh.draw(context.renderPass(), modelView, (float) (c.cx * 32.0 - this.camera.x), (float) (Surfaces.PART_Y - this.camera.y),
-							(float) (c.cz * 32.0 - this.camera.z));
+					mesh.draw(context.renderPass(), modelView, (float) ((double) c.cx * Scale.CHUNK - this.camera.x), (float) (Surfaces.PART_Y - this.camera.y),
+							(float) ((double) c.cz * Scale.CHUNK - this.camera.z));
 					n += mesh.vertices();
 				}
 			}
@@ -382,11 +391,14 @@ public final class DynamicRenderer {
 				}
 			}
 
-			double dx = Math.max(0, Math.abs(cam.x - c.cx * 32 - 16) - 16);
-			double dz = Math.max(0, Math.abs(cam.z - c.cz * 32 - 16) - 16);
+			int x0 = c.cx * Scale.CHUNK;
+			int z0 = c.cz * Scale.CHUNK;
+			double half = Scale.CHUNK / 2.0;
+			double dx = Math.max(0, Math.abs(cam.x - x0 - half) - half);
+			double dz = Math.max(0, Math.abs(cam.z - z0 - half) - half);
 			c.distance = Math.sqrt(dx * dx + dz * dz);
-			c.visible = here(level, c) && frustum.isVisible(new AABB(c.cx * 32 - 3, Surfaces.PART_Y - 1, c.cz * 32 - 3, c.cx * 32 + 35, Surfaces.PART_Y + 10,
-					c.cz * 32 + 35));
+			c.visible = here(level, c) && frustum.isVisible(new AABB(x0 - OVERHANG, Surfaces.PART_Y - 1, z0 - OVERHANG, x0 + Scale.CHUNK + OVERHANG,
+					Surfaces.PART_Y + TALLEST, z0 + Scale.CHUNK + OVERHANG));
 
 			if (c.visible) {
 				this.drawn.add(c);
@@ -403,10 +415,15 @@ public final class DynamicRenderer {
 		}
 	}
 
-	/** Whether all four Minecraft chunks under it have arrived; nothing may hang in the air before. */
+	/** Whether all the game's chunks under it have arrived; nothing may hang in the air before. */
 	private static boolean here(ClientLevel level, Chunk c) {
-		return level.hasChunk(c.cx * 2, c.cz * 2) && level.hasChunk(c.cx * 2 + 1, c.cz * 2) && level.hasChunk(c.cx * 2, c.cz * 2 + 1)
-				&& level.hasChunk(c.cx * 2 + 1, c.cz * 2 + 1);
+		for (int i = 0; i < Scale.GAME_CHUNKS * Scale.GAME_CHUNKS; i++) {
+			if (!level.hasChunk(c.cx * Scale.GAME_CHUNKS + i % Scale.GAME_CHUNKS, c.cz * Scale.GAME_CHUNKS + i / Scale.GAME_CHUNKS)) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	private static void entities(Chunk c, SimClient.Statics statics, Models models, ThroughputClient.View view) {
@@ -467,11 +484,11 @@ public final class DynamicRenderer {
 				if (l != null) {
 					int item = s.armItem(i);
 					boolean rests = s.armState(i) == Layout.ARM_AT_PICKUP || s.armState(i) == Layout.ARM_AT_DROP;
-					boolean same = l.arm && l.item == item && l.value == s.armRot(i) && l.extValue == s.armExt(i) * FX;
+					boolean same = l.arm && l.item == item && l.value == s.armRot(i) && l.extValue == s.armExt(i) * TILE;
 					l.arm = true;
 					l.record = i;
 					l.item = item;
-					l.reach(tick, s.armExt(i) * FX);
+					l.reach(tick, s.armExt(i) * TILE);
 					l.feed(tick, s.armRot(i), 0xFFFF);
 					wake(c, l, !rests || !same, tick);
 				}
@@ -532,7 +549,7 @@ public final class DynamicRenderer {
 				c.carriages.add(r);
 
 				if (tick != this.lastTick && r.speed() != 0) {
-					this.rolled.computeIfAbsent(r.entity(), k -> new float[1])[0] += r.speed() * FX * Math.clamp(tick - this.lastTick, 0, 8);
+					this.rolled.computeIfAbsent(r.entity(), k -> new float[1])[0] += r.speed() * TILE * Math.clamp(tick - this.lastTick, 0, 8);
 				}
 			}
 		}
@@ -695,7 +712,7 @@ public final class DynamicRenderer {
 
 		for (int z = 2; z < 32; z += 4) {
 			for (int x = 2; x < 32; x += 4) {
-				sum = sum * 31 + LightCoordsUtil.getLightCoords(level, this.lightPos.set(c.cx * 32 + x, Surfaces.PART_Y, c.cz * 32 + z));
+				sum = sum * 31 + LightCoordsUtil.getLightCoords(level, this.lightPos.set(c.cx * Scale.CHUNK + Scale.block(x), Surfaces.PART_Y, c.cz * Scale.CHUNK + Scale.block(z)));
 			}
 		}
 
@@ -703,7 +720,7 @@ public final class DynamicRenderer {
 	}
 
 	private void rebuild(Chunk c, ThroughputClient.View view, ClientLevel level, LongOpenHashSet keep, boolean first, long tick) {
-		Vec3 origin = new Vec3(c.cx * 32, Surfaces.PART_Y, c.cz * 32);
+		Vec3 origin = new Vec3(c.cx * Scale.CHUNK, Surfaces.PART_Y, c.cz * Scale.CHUNK);
 		c.lit = lightSum(level, c);
 		SectionMesh.Builder b = new SectionMesh.Builder();
 
@@ -781,9 +798,9 @@ public final class DynamicRenderer {
 
 		for (int z = 0; z < e.depth(p); z++) {
 			for (int x = 0; x < e.width(p); x++) {
-				double wx = e.minX(p) + x;
-				double wz = e.minZ(p) + z;
-				int light = light(level, wx + 0.5, wz + 0.5);
+				double wx = Scale.block(e.minX(p) + x);
+				double wz = Scale.block(e.minZ(p) + z);
+				int light = light(level, wx, wz);
 
 				for (BakedTpModel.BakedQuad q : m.cell(m.shape(e) | Layout.SHAPE_STOPPED, e.dir(), x, z)) {
 					if (q.strip() && q.face() == Direction.UP) {
@@ -806,13 +823,13 @@ public final class DynamicRenderer {
 
 	/** Negative where no chunk is loaded. Items come in belt order, so remembering one tile saves most lookups. */
 	private int light(ClientLevel level, double x, double z) {
-		int bx = (int) Math.floor(x);
-		int bz = (int) Math.floor(z);
+		int bx = Scale.block(Scale.tile((int) Math.floor(x)));
+		int bz = Scale.block(Scale.tile((int) Math.floor(z)));
 
 		if (bx != this.lightX || bz != this.lightZ) {
 			this.lightX = bx;
 			this.lightZ = bz;
-			this.light = level.hasChunk(bx >> 4, bz >> 4) ? LightCoordsUtil.getLightCoords(level, this.lightPos.set(bx, Surfaces.PART_Y, bz)) : -1;
+			this.light = level.hasChunk(Math.floorDiv(bx, Scale.GAME_CHUNK), Math.floorDiv(bz, Scale.GAME_CHUNK)) ? LightCoordsUtil.getLightCoords(level, this.lightPos.set(bx, Surfaces.PART_Y, bz)) : -1;
 		}
 
 		return this.light;
@@ -933,7 +950,8 @@ public final class DynamicRenderer {
 			double d2 = cam.distanceToSqr(x, Surfaces.PART_Y + ROBOT_HEIGHT, z);
 
 			// Far off, a swarm is told by every other one of it, then every fourth.
-			if (d2 > 64 * 64 && (r.id() & (d2 > 96 * 96 ? 3 : 1)) != 0 || r.item() >= view.sim().items().size()) {
+			if (d2 > RenderConfig.ROBOTS_HALF * RenderConfig.ROBOTS_HALF
+					&& (r.id() & (d2 > RenderConfig.ROBOTS_QUARTER * RenderConfig.ROBOTS_QUARTER ? 3 : 1)) != 0 || r.item() >= view.sim().items().size()) {
 				continue;
 			}
 
@@ -948,7 +966,7 @@ public final class DynamicRenderer {
 			Live l = body(m);
 			l.work = (frame.tick() + ahead + r.id() * 7) / 60f;
 			// A slow bob, each in its own time.
-			double y = Surfaces.PART_Y + ROBOT_HEIGHT + Math.sin((frame.tick() + ahead + r.id() * 13) / 20) * 0.06;
+			double y = Surfaces.PART_Y + ROBOT_HEIGHT + Math.sin((frame.tick() + ahead + r.id() * 13) / 20) * Scale.blocks(0.06);
 			transforms(m, l, x - cam.x, y - cam.y, z - cam.z, heading);
 			this.written += parts(pose, out, m, 0, light(level, x, z), d2 < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE, true, glass);
 		}
@@ -964,10 +982,10 @@ public final class DynamicRenderer {
 			}
 
 			double turn = r.orientation() / 65536.0;
-			double step = r.speed() * ahead * FX;
-			double x = r.x() * (double) FX + Math.sin(turn * 2 * Math.PI) * step;
-			double z = r.z() * (double) FX - Math.cos(turn * 2 * Math.PI) * step;
-			double y = Surfaces.PART_Y + r.height() / 255.0 * 52 / 16;
+			double step = r.speed() * ahead * TILE;
+			double x = r.x() * (double) FX + Math.sin(turn * 2 * Math.PI) * Scale.blocks(step);
+			double z = r.z() * (double) FX - Math.cos(turn * 2 * Math.PI) * Scale.blocks(step);
+			double y = Surfaces.PART_Y + Scale.blocks(r.height() / 255.0 * 52 / 16);
 			BakedTpModel m = c.models.get(p);
 
 			if (glass && !m.hasGlass) {
@@ -1018,7 +1036,7 @@ public final class DynamicRenderer {
 			if (p.parent() >= 0) {
 				t.set(this.world[p.parent()]);
 			} else {
-				t.translation((float) x, (float) y, (float) z).rotateY((float) (-2 * Math.PI) * turns).translate(-m.w() / 2f, 0, -m.h() / 2f);
+				t.translation((float) x, (float) y, (float) z).rotateY((float) (-2 * Math.PI) * turns).translate(-m.w() * HALF_TILE, 0, -m.h() * HALF_TILE);
 			}
 
 			TpModel.Anim a = p.anim();

@@ -8,6 +8,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.ModelInfo;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.nio.file.Path;
 import java.util.List;
@@ -82,15 +83,16 @@ public final class ReviewArtTest implements FabricClientGameTest {
 		for (int side = 0; side < 2; side++) {
 			// From the south-east, then the north-west.
 			int s = side == 0 ? 1 : -1;
-			double back = size * 0.85 + 0.6;
-			game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:gallery run teleport @a %.3f %.3f %.3f %d 28", e.x() / 256.0 + s * back,
-					Surfaces.PART_Y + size * 1.05 + 0.2, e.z() / 256.0 + s * back, side == 0 ? 135 : -45));
+			double back = size * 0.85 + 0.6; // In tiles, like all of this.
+			game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:gallery run teleport @a %.3f %.3f %.3f %d 28", Scale.blocks(e.x() / 256.0 + s * back),
+					Surfaces.PART_Y + Scale.blocks(size * 1.05 + 0.2), Scale.blocks(e.z() / 256.0 + s * back), side == 0 ? 135 : -45));
 			context.waitTicks(4);
 			game.getConnection().waitForChunksRender();
 			String shot = String.format(Locale.ROOT, "%s-%d%s-%s", name, e.shape(), e.dir() == 0 ? "" : "-east", side == 0 ? "se" : "nw");
 			String eye = context.computeOnClient(mc -> {
 				Vec3 at = mc.gameRenderer.mainCamera().position();
-				return String.format(Locale.ROOT, "%.4f %.4f %.4f %.2f %.2f", at.x - e.minX(p), at.y - Surfaces.PART_Y, at.z - e.minZ(p), mc.player.getYRot(),
+				return String.format(Locale.ROOT, "%.4f %.4f %.4f %.2f %.2f", Scale.tiles(at.x) - e.minX(p), Scale.tiles(at.y - Surfaces.PART_Y),
+						Scale.tiles(at.z) - e.minZ(p), mc.player.getYRot(),
 						mc.player.getXRot());
 			});
 			Throughput.LOG.info("REVIEW shot {} {} {} {} {}", shot, name, e.shape(), e.dir(), eye);

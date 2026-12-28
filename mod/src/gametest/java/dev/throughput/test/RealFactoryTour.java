@@ -17,6 +17,7 @@ import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.LayerGenerator;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.TrackPath;
 import dev.throughput.world.Volume;
@@ -38,12 +39,16 @@ import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptio
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 
 /** Flies over a factory given with {@code -Pfactory=} and measures it. Does nothing otherwise. */
 public final class RealFactoryTour implements FabricClientGameTest {
 	private static final String SUFFIX = System.getProperty("throughput.test.suffix", "");
-	/** Over the densest part of the player's base: x, y, z. */
+	/** Over the densest part of the player's base: x, y, z, in tiles like every place here, heights counted from 65. */
 	private static final double[][] LOOP = {{-64, 105, -660}, {-190, 100, -600}, {-190, 95, -300}, {-190, 100, 180}, {-60, 100, 60}, {-60, 95, -400}};
 	private static final double[][] WALK = {{-190, 66.7, -560}, {-190, 66.7, -480}};
 
@@ -112,16 +117,19 @@ public final class RealFactoryTour implements FabricClientGameTest {
 				return;
 			}
 
-			for (int distance : new int[] {8, 16}) {
+			for (int radius : new int[] {8, 16}) {
+				// As many tiles in view whatever their size; the names keep to the old measure.
+				int distance = radius * Scale.BLOCKS_PER_TILE;
 				context.runOnClient(mc -> {
 					mc.options.renderDistance().set(distance);
 					// Otherwise the server goes on sending the old distance.
 					mc.options.broadcastOptions();
 				});
 				arrive(distance);
+				blocks("at distance " + distance);
 				memory("at distance " + distance);
-				still(distance);
-				fly(distance);
+				still(radius);
+				fly(radius);
 			}
 
 			walk();
@@ -133,6 +141,10 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			elsewhere("fulgora", FULGORA);
 			elsewhere("platform-1", PLATFORM);
 		}
+	}
+
+	private static double up(double y) {
+		return Surfaces.PART_Y + Scale.blocks(y - Surfaces.PART_Y);
 	}
 
 	private static void log(String format, Object... args) {
@@ -210,7 +222,7 @@ public final class RealFactoryTour implements FabricClientGameTest {
 
 	private void stand(double x, double y, double z, float yaw, float pitch) {
 		this.context.runOnClient(mc -> {
-			mc.player.snapTo(x, y, z, yaw, pitch);
+			mc.player.snapTo(Scale.blocks(x), up(y), Scale.blocks(z), yaw, pitch);
 			mc.player.setDeltaMovement(0, 0, 0);
 		});
 	}
@@ -221,7 +233,8 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		long nanos = LayerGenerator.NANOS.sum();
 		long start = System.nanoTime();
 		double[] a = LOOP[2];
-		this.game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %.1f %.1f 180 35", a[0], a[1], a[2]));
+		this.game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %.1f %.1f 180 35", Scale.blocks(a[0]), up(a[1]),
+				Scale.blocks(a[2])));
 		this.context.waitTicks(5);
 		String done = "all drawn";
 
@@ -303,7 +316,8 @@ public final class RealFactoryTour implements FabricClientGameTest {
 
 	private void go(double x, double y, double z, double lookX, double lookY, double lookZ) {
 		this.game.getServer().runCommand(String.format(Locale.ROOT,
-				"execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f facing %.2f %.2f %.2f", x, y, z, lookX, lookY, lookZ));
+				"execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f facing %.2f %.2f %.2f", Scale.blocks(x), up(y), Scale.blocks(z), Scale.blocks(lookX), up(lookY),
+				Scale.blocks(lookZ)));
 		this.context.waitTicks(80);
 	}
 
@@ -383,8 +397,8 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		// Carriages are only in the frames, so go and see.
 		for (int i = 0; i < Math.min(40, stops.size()) && stop == null; i++) {
 			ChunkData.Entity e = stops.get(i);
-			this.game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f 78 %.2f",
-					e.x() / 256.0, e.z() / 256.0));
+			this.game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f",
+					e.x() * Scale.FX, up(78), e.z() * Scale.FX));
 			this.context.waitTicks(10);
 			boolean train = this.context.computeOnClient(mc -> {
 				for (SimSection s : ThroughputClient.sim().frame().sections()) {
@@ -466,13 +480,13 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		int surface = this.game.getServer().computeOnServer(s -> SimHost.active().protos().surfaces.stream().map(p -> p.name()).toList().indexOf(name));
 		this.context.waitFor(mc -> Surfaces.of(mc.level) == surface && ThroughputClient.view(mc.level) != null, 400);
 		String in = "execute in " + Surfaces.dimension(surface).identifier() + " run teleport @a ";
-		this.game.getServer().runCommand(in + at[0] + " 100 " + (at[1] + 40) + " 180 50");
+		this.game.getServer().runCommand(in + Scale.blocks(at[0]) + " " + up(100) + " " + Scale.blocks(at[1] + 40) + " 180 50");
 		this.context.waitTicks(100);
 		begin();
 		this.context.waitTicks(60);
 		end(name);
 		shot(name + "-above");
-		this.game.getServer().runCommand(in + at[0] + " 70 " + (at[1] + 14) + " 180 18");
+		this.game.getServer().runCommand(in + Scale.blocks(at[0]) + " " + up(70) + " " + Scale.blocks(at[1] + 14) + " 180 18");
 		this.context.waitTicks(40);
 		shot(name + "-low");
 	}
@@ -524,11 +538,11 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			});
 			double top = this.context.computeOnClient(mc -> {
 				Protos.EntityProto p = ThroughputClient.sim().entity(e.proto());
-				long column = Volume.of(p).column(e, p, e.x() >> 8, e.z() >> 8);
-				return Surfaces.PART_Y + (64 - Long.numberOfLeadingZeros(column) + 3) / 4;
+				long column = Volume.of(p).column(e, p, Scale.block(e.x() >> 8), Scale.block(e.z() >> 8));
+				return Surfaces.PART_Y + Volume.height(column);
 			}).doubleValue();
 			this.game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f 180 90",
-					(e.x() >> 8) + 0.5, top + 0.7, (e.z() >> 8) + 0.5));
+					Scale.block(e.x() >> 8) + 0.5, top + 0.7, Scale.block(e.z() >> 8) + 0.5));
 			this.context.waitTicks(8);
 			boolean aimed = false;
 
@@ -566,6 +580,44 @@ public final class RealFactoryTour implements FabricClientGameTest {
 
 			n++;
 		}
+	}
+
+	/** What the chunks at hand are made of, and their share of the terrain's vertices. */
+	private void blocks(String when) {
+		log("blocks %s: %s", when, this.context.computeOnClient(mc -> {
+			long parts = 0;
+			long ground = 0;
+			long sections = 0;
+			int d = mc.options.getEffectiveRenderDistance() + 1;
+			int cx = mc.player.chunkPosition().x();
+			int cz = mc.player.chunkPosition().z();
+			BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+			for (int z = cz - d; z <= cz + d; z++) {
+				for (int x = cx - d; x <= cx + d; x++) {
+					if (!mc.level.hasChunk(x, z)) {
+						continue;
+					}
+
+					LevelChunk c = mc.level.getChunk(x, z);
+
+					for (LevelChunkSection s : c.getSections()) {
+						sections += s.hasOnlyAir() ? 0 : 1;
+					}
+
+					for (int i = 0; i < 256; i++) {
+						ground += c.getBlockState(pos.set(i & 15, Surfaces.GROUND_Y, i >> 4)).isAir() ? 0 : 1;
+
+						for (int up = 0; up < Volume.LEVELS; up++) {
+							BlockState s = c.getBlockState(pos.set(i & 15, Surfaces.PART_Y + up, i >> 4));
+							parts += s.is(Throughput.PART) || s.is(Throughput.ORE) ? 1 : 0;
+						}
+					}
+				}
+			}
+
+			return parts + " parts, " + ground + " ground, " + sections + " sections with anything in them";
+		}));
 	}
 
 	private static void memory(String when) {

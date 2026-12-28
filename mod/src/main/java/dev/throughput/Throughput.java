@@ -11,6 +11,7 @@ import dev.throughput.world.Gallery;
 import dev.throughput.world.GalleryGenerator;
 import dev.throughput.world.OreBlock;
 import dev.throughput.world.PartBlock;
+import dev.throughput.world.Scale;
 import dev.throughput.world.SimChunkGenerator;
 import dev.throughput.world.SimMenu;
 import dev.throughput.world.Surfaces;
@@ -42,6 +43,9 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
@@ -158,7 +162,7 @@ public final class Throughput implements ModInitializer {
 		SimHost host = SimHost.active();
 
 		if (ours && state.is(PART) && host != null && Surfaces.of(level) >= 0 && player instanceof ServerPlayer server) {
-			ChunkData.Entity e = host.at(Surfaces.of(level), pos.getX(), pos.getZ());
+			ChunkData.Entity e = host.at(Surfaces.of(level), pos);
 
 			if (e != null) {
 				host.push(server, Action.mine(e.id()), false);
@@ -166,6 +170,22 @@ public final class Throughput implements ModInitializer {
 		}
 
 		return !ours || !state.is(PART) && !GROUND.contains(state.getBlock());
+	}
+
+	private static final AttributeModifier REACH = new AttributeModifier(id("reach"), Scale.BLOCKS_PER_TILE - 1, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
+
+	/** Among machines an arm's length is measured in tiles, so that they stay as easy to work however big they are. */
+	private static void reach(ServerPlayer player) {
+		AttributeInstance range = player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
+		boolean here = Surfaces.of(player.level()) >= 0 || player.level().dimension() == Gallery.DIMENSION;
+
+		if (range != null && here != range.hasModifier(REACH.id())) {
+			if (here) {
+				range.addTransientModifier(REACH);
+			} else {
+				range.removeModifier(REACH.id());
+			}
+		}
 	}
 
 	@Override
@@ -218,6 +238,7 @@ public final class Throughput implements ModInitializer {
 		});
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> SimHost.shutdown());
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
+			server.getPlayerList().getPlayers().forEach(Throughput::reach);
 			SimHost host = SimHost.active();
 
 			if (host != null) {

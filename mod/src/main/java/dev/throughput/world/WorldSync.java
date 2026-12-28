@@ -62,17 +62,23 @@ public final class WorldSync {
 	public void onEntity(SimEvent.EntityEvent event) {
 		Protos.EntityProto p = this.host.protos().entity(event.entity().proto());
 
-		if (p == null || event.surface() >= Surfaces.POOL) {
+		if (p == null) {
 			return;
 		}
 
 		ChunkData.Entity e = event.entity();
-		int x0 = e.minX(p);
-		int z0 = e.minZ(p);
+		markTiles(event.surface(), e.minX(p), e.minZ(p), e.width(p), e.depth(p));
+	}
 
-		for (int cz = z0 >> 4; cz <= (z0 + e.depth(p) - 1) >> 4; cz++) {
-			for (int cx = x0 >> 4; cx <= (x0 + e.width(p) - 1) >> 4; cx++) {
-				this.dirty.get(event.surface()).add(ChunkPos.pack(cx, cz));
+	/** Marks every chunk that a rectangle of tiles lies in. */
+	public void markTiles(int surface, int x, int z, int width, int depth) {
+		if (surface >= Surfaces.POOL) {
+			return;
+		}
+
+		for (int cz = Scale.gameChunk(z); cz <= Scale.gameChunk(z + depth - 1); cz++) {
+			for (int cx = Scale.gameChunk(x); cx <= Scale.gameChunk(x + width - 1); cx++) {
+				this.dirty.get(surface).add(ChunkPos.pack(cx, cz));
 			}
 		}
 	}
@@ -100,17 +106,23 @@ public final class WorldSync {
 	private void reconcile(int surface, ServerLevel level, LevelChunk chunk) {
 		int x0 = chunk.getPos().getMinBlockX();
 		int z0 = chunk.getPos().getMinBlockZ();
-		Tiles tiles = this.host.chunk(surface, x0 >> 5, z0 >> 5);
+		Tiles tiles = this.host.chunk(surface, Scale.chunk(x0), Scale.chunk(z0));
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		BlockState[] stack = new BlockState[Volume.LEVELS];
+		// Above this nothing stands yet, so there is nothing to clear away.
+		int most = Volume.LEVELS;
 
-		for (int z = z0; z < z0 + 16; z++) {
-			for (int x = x0; x < x0 + 16; x++) {
+		while (most > 0 && chunk.getSection(chunk.getSectionIndex(Surfaces.PART_Y + most - 1)).hasOnlyAir()) {
+			most--;
+		}
+
+		for (int z = z0; z < z0 + Scale.GAME_CHUNK; z++) {
+			for (int x = x0; x < x0 + Scale.GAME_CHUNK; x++) {
 				set(level, chunk, pos.set(x, Surfaces.GROUND_Y, z), tiles.ground(x, z));
-				BlockState part = AIR;
+				int n = tiles.stack(x, z, stack);
 
-				for (int up = 0; up < Volume.LEVELS; up++) {
-					part = part == null ? null : tiles.part(x, up, z);
-					set(level, chunk, pos.set(x, Surfaces.PART_Y + up, z), part == null ? AIR : part);
+				for (int up = 0; up < Math.max(n, most); up++) {
+					set(level, chunk, pos.set(x, Surfaces.PART_Y + up, z), up < n ? stack[up] : AIR);
 				}
 			}
 		}

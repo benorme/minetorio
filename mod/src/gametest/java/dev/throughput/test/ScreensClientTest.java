@@ -12,6 +12,7 @@ import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Requests;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,6 +33,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptio
  * with {@code -Pscreens=}. Needs a core that sends detail parts.
  */
 public final class ScreensClientTest implements FabricClientGameTest {
+	/** From a player's feet to the eyes, which do not grow with the tiles. */
+	private static final double EYES = 1.62;
+
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
 	private TestInput input;
@@ -160,7 +164,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		double z = d.entity().z() / 256.0;
 		// Off the middle, for some are hollow there.
 		double off = Math.min(p.w(), p.h()) % 2 == 0 ? 0.5 : 0;
-		command(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f 180 90", x + off, Surfaces.PART_Y + Math.max(1.5, p.height()) + 1.2, z + off));
+		command(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f 180 90", Scale.blocks(x + off),
+				Surfaces.PART_Y + Scale.blocks(Math.max(1.5, p.height()) + 1.2) - (Scale.BLOCKS_PER_TILE - 1) * EYES, Scale.blocks(z + off)));
 		this.context.waitTicks(5);
 		this.game.getConnection().waitForChunksRender();
 		this.context.runOnClient(mc -> {

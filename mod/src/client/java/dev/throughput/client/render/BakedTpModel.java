@@ -4,6 +4,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.ModelInfo;
+import dev.throughput.world.Scale;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
@@ -36,8 +37,8 @@ public final class BakedTpModel {
 		}
 	}
 
-	/** Blocks to a model unit: the one place that says how big models are drawn. */
-	static final float BLOCK = 1f / ModelBox.UNITS;
+	/** Blocks to a model unit: how big models are drawn. */
+	static final float BLOCK = (float) Scale.BLOCKS_PER_TILE / ModelBox.UNITS;
 	/** How far off, of full brightness, the light of a face may be anywhere before it is cut finer. */
 	static final float TOLERANCE = 0.1f;
 	/** The same for parts that move, whose every vertex is written every frame. */

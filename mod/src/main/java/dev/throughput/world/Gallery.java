@@ -16,7 +16,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Where everything stands in {@code throughput:gallery}, the dimension for
@@ -33,7 +32,7 @@ public final class Gallery {
 	public static final int BELT_LENGTH = 44;
 	public static final int BELT_Z = 3;
 
-	/** Text on the ground; {@code x} is its centre, {@code z} its north edge. */
+	/** Text on the ground, in tiles; {@code x} is its centre, {@code z} its north edge. */
 	public record Label(String text, float x, float z, int width) {
 	}
 
@@ -188,7 +187,11 @@ public final class Gallery {
 		return (i * 2 - Throughput.GROUND.size()) * 3;
 	}
 
-	BlockState ground(int x, int z) {
+	/** The ground under a block. */
+	BlockState ground(int blockX, int blockZ) {
+		int x = Scale.tile(blockX);
+		int z = Scale.tile(blockZ);
+
 		if (Math.abs(x) > WIDTH / 2 + MARGIN || z < this.north || z > 16 + MARGIN) {
 			return Blocks.AIR.defaultBlockState();
 		}
@@ -202,14 +205,15 @@ public final class Gallery {
 		return Throughput.GROUND.get(Math.abs(x) > WIDTH / 2 + 4 ? Layout.GROUND_PATH : Layout.GROUND_PAVED).defaultBlockState();
 	}
 
-	@Nullable BlockState part(int x, int level, int z) {
-		int id = at(x, z);
+	/** As {@link Tiles#stack}. */
+	int stack(int blockX, int blockZ, BlockState[] out) {
+		int id = at(Scale.tile(blockX), Scale.tile(blockZ));
 
 		if (id < 0) {
-			return null;
+			return 0;
 		}
 
 		ChunkData.Entity e = this.entities.get(id);
-		return Tiles.part(e, this.protos.get(e.proto()), x, level, z);
+		return Tiles.stack(e, this.protos.get(e.proto()), blockX, blockZ, out);
 	}
 }
