@@ -793,7 +793,8 @@ takes the prototypes and what has been researched from an export or a world file
   surfaces with an entity on them (`Entities::surfaces_in_use`, which follows from the entities and is not
   saved). One left empty again costs under a nanosecond a tick. The time of its belts stands still until
   something is built there.
-- *Beginning.* `/throughput start` is refused where a factory stands already, for it would throw that away.
+- *Beginning.* `/throughput start` is refused where a factory stands already, for it would throw that away, and
+  like `open` in a world whose factory could not be read.
 - *Creative inventory.* The tab "Throughput" lists what the running factory's tables know, what can be placed
   first and what does nothing yet after it. It is filled anew when another factory begins.
 

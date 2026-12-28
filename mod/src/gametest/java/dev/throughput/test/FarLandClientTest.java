@@ -145,9 +145,12 @@ public final class FarLandClientTest implements FabricClientGameTest {
 				String why = g.getServer().computeOnServer(s -> SimHost.unopened());
 				expect(why != null && why.contains("another version"), "and why is said: " + why);
 				this.context.takeScreenshot(TestScreenshotOptions.of("far-unreadable").withSize(1600, 900));
-				command("throughput open " + factory);
-				this.context.waitTicks(20);
-				expect(g.getServer().computeOnServer(s -> SimHost.active() == null), "nor may another take its place");
+
+				for (String how : new String[] {"open ", "start "}) {
+					command("throughput " + how + factory);
+					this.context.waitTicks(20);
+					expect(g.getServer().computeOnServer(s -> SimHost.active() == null), "nor may another take its place by /throughput " + how);
+				}
 			}
 
 			expect(Arrays.equals(bytes, Files.readAllBytes(file)), "the save must be left as it was");

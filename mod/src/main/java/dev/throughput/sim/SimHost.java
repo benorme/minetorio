@@ -139,13 +139,16 @@ public final class SimHost implements AutoCloseable {
 		return unopened;
 	}
 
-	/** Replaces the running world. Call on the server thread. */
-	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
+	/** No factory takes the place of one that could not be read, or the next save would be written over it. */
+	private static void writable() throws IOException {
 		if (unopened != null) {
-			// The next save would be written over the one that could not be read.
 			throw new IOException(unopened);
 		}
+	}
 
+	/** Replaces the running world. Call on the server thread. */
+	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
+		writable();
 		Names.load(Path.of(bundle).resolve("locale.json"));
 		// A snapshot opens as it is; anything else is for the importer.
 		return start(server, bundle.endsWith(".tps") ? NativeWorld.load(Path.of(bundle)) : NativeWorld.fromBundle(bundle), new PlayerIds(server));
@@ -153,6 +156,7 @@ public final class SimHost implements AutoCloseable {
 
 	/** Begins with nothing built: only the prototypes of a file, and what has been researched in it. */
 	public static SimHost begin(MinecraftServer server, String bundle) throws IOException {
+		writable();
 		Names.load(Path.of(bundle).resolve("locale.json"));
 
 		try (NativeWorld from = bundle.endsWith(".tps") ? NativeWorld.load(Path.of(bundle)) : NativeWorld.fromBundle(bundle)) {
