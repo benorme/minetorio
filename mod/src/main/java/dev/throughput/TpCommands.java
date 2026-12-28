@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Predicate;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
@@ -33,49 +34,62 @@ final class TpCommands {
 	private TpCommands() {
 	}
 
+	private static final Predicate<CommandSourceStack> CHEATS = Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS);
+
 	static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("throughput")
-				.requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
-				.then(Commands.literal("open").then(Commands.argument("bundle", StringArgument.greedyString())
+				.then(Commands.literal("open").requires(CHEATS).then(Commands.argument("bundle", StringArgument.greedyString())
 						.executes(c -> open(c.getSource(), StringArgument.getString(c, "bundle")))))
-				.then(Commands.literal("start").then(Commands.argument("bundle", StringArgument.greedyString())
+				.then(Commands.literal("start").requires(CHEATS).then(Commands.argument("bundle", StringArgument.greedyString())
 						.executes(c -> begin(c.getSource(), StringArgument.getString(c, "bundle")))))
-				.then(Commands.literal("goto").then(Commands.argument("surface", StringArgument.greedyString())
+				.then(Commands.literal("goto").requires(CHEATS).then(Commands.argument("surface", StringArgument.greedyString())
 						.suggests(SuggestionProviders.serverOnly((server, c, out) -> {
 							surfaces().stream().filter(n -> n.startsWith(out.getRemaining())).forEach(out::suggest);
 							return out.buildFuture();
 						}))
 						.executes(c -> goTo(c.getSource(), StringArgument.getString(c, "surface")))))
 				.then(field())
-				.then(Commands.literal("gallery").executes(c -> gallery(c.getSource())))
-				.then(Commands.literal("stats").executes(c -> stats(c.getSource()))));
+				.then(Commands.literal("gallery").requires(CHEATS).executes(c -> gallery(c.getSource())))
+				.then(Commands.literal("stats").requires(CHEATS).executes(c -> stats(c.getSource()))));
 	}
 
-	/** What {@code /locate} is for structures. */
+	/** The way to the nearest ore. That of the four a world begins with is told to everybody; oil and uranium are to be found, as in the original. */
 	private static LiteralArgumentBuilder<CommandSourceStack> field() {
-		LiteralArgumentBuilder<CommandSourceStack> all = Commands.literal("field");
+		LiteralArgumentBuilder<CommandSourceStack> all = Commands.literal("field").executes(c -> {
+			int found = 0;
+
+			for (Land.Ore ore : START) {
+				found += way(c.getSource(), ore);
+			}
+
+			return found;
+		});
 
 		for (Land.Ore ore : Land.Ore.values()) {
-			String name = ore.name().toLowerCase(Locale.ROOT);
-			all.then(Commands.literal(name).executes(c -> {
-				Vec3 at = c.getSource().getPosition();
-				Optional<Sites.Site> found = c.getSource().getLevel().dimension() == Level.OVERWORLD ? Sites.nearest(c.getSource().getLevel(), BlockPos.containing(at), ore) : Optional.empty();
-
-				if (found.isEmpty()) {
-					c.getSource().sendFailure(Component.literal("There is no field of " + name + " near here"));
-					return 0;
-				}
-
-				Sites.Site s = found.get();
-				int x = Scale.block(s.x());
-				int z = Scale.block(s.z());
-				int far = (int) Math.hypot(x - at.x, z - at.z);
-				c.getSource().sendSuccess(() -> Component.literal("The nearest field of " + name + " is at " + x + " " + (s.y() + 1) + " " + z + ", " + far + " blocks away"), false);
-				return Math.max(1, far);
-			}));
+			LiteralArgumentBuilder<CommandSourceStack> one = Commands.literal(ore.name().toLowerCase(Locale.ROOT)).executes(c -> way(c.getSource(), ore));
+			all.then(START.contains(ore) ? one : one.requires(CHEATS));
 		}
 
 		return all;
+	}
+
+	private static final List<Land.Ore> START = List.of(Land.Ore.IRON, Land.Ore.COPPER, Land.Ore.COAL, Land.Ore.STONE);
+
+	private static int way(CommandSourceStack source, Land.Ore ore) {
+		Vec3 at = source.getPosition();
+		String name = ore.name().charAt(0) + ore.name().substring(1).toLowerCase(Locale.ROOT);
+		Optional<Sites.Site> found = source.getLevel().dimension() == Level.OVERWORLD ? Sites.nearest(source.getLevel(), BlockPos.containing(at), ore) : Optional.empty();
+
+		if (found.isEmpty()) {
+			source.sendFailure(Component.literal(name + ": none near here"));
+			return 0;
+		}
+
+		double dx = Scale.block(found.get().x()) - at.x;
+		double dz = Scale.block(found.get().z()) - at.z;
+		int far = (int) Math.hypot(dx, dz);
+		source.sendSuccess(() -> Component.literal(far < Scale.block(found.get().patch().reach()) / 2 ? name + ": here" : name + ": " + far + " blocks " + Sites.way(dx, dz)), false);
+		return 1;
 	}
 
 	private static int gallery(CommandSourceStack source) throws CommandSyntaxException {

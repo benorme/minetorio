@@ -25,6 +25,7 @@ import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseColumn;
@@ -132,6 +133,8 @@ public final class Sites {
 	/** By patch. */
 	private final Map<Long, Optional<Site>> known = new ConcurrentHashMap<>();
 	private volatile @Nullable List<Site> start;
+	/** What a patch holds, by patch, of those somebody has asked about. */
+	private final Map<Long, Long> amounts = new ConcurrentHashMap<>();
 
 	Sites(ChunkGenerator generator, ChunkGeneratorStructureState structures, LevelHeightAccessor height) {
 		this.generator = generator;
@@ -158,7 +161,71 @@ public final class Sites {
 		}
 	}
 
-	/** The field of an ore nearest to a block, if there is one within {@link #SEARCH} tiles. Takes a while in land that nobody has asked about. */
+	/** A field as a map shows it, in blocks. {@code amount} is what the land was made with: units, or for oil what its wells yield together, in percent. */
+	public record Field(Land.Ore ore, int x, int y, int z, int reach, long amount) {
+	}
+
+	/** The fields whose ore reaches into a rectangle of blocks, whether anybody has been there or not. Each is worked out once; after that a look costs next to nothing. */
+	public static List<Field> fields(ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
+		return NativeWorld.loaded() ? of(level).fields(minX, minZ, maxX, maxZ) : List.of();
+	}
+
+	List<Field> fields(int minX, int minZ, int maxX, int maxZ) {
+		List<Field> out = new ArrayList<>();
+
+		for (Site s : within(minX, minZ, maxX, maxZ)) {
+			int r = Scale.block(s.patch.reach());
+
+			if (Scale.block(s.x()) + r >= minX && Scale.block(s.x()) - r <= maxX && Scale.block(s.z()) + r >= minZ && Scale.block(s.z()) - r <= maxZ) {
+				out.add(new Field(s.patch.ore(), Scale.block(s.x()), s.y, Scale.block(s.z()), r, this.amounts.computeIfAbsent(s.patch.id(), k -> amount(s.patch))));
+			}
+		}
+
+		return out;
+	}
+
+	private long amount(Land.Patch p) {
+		int side = 2 * p.reach() + 1;
+		int[] tiles = new int[side * side];
+		long wells = 0;
+
+		for (Land.Well w : this.land.patch(p, p.x() - p.reach(), p.z() - p.reach(), p.x() + p.reach() + 1, p.z() + p.reach() + 1, tiles)) {
+			wells += w.percent();
+		}
+
+		return Arrays.stream(tiles).asLongStream().sum() + wells;
+	}
+
+	/** Whether the land of a field is there now and has none of its ore: it is mined out, or was made before there were fields. */
+	private boolean bare(ServerLevel level, Site s) {
+		if (level.getChunkSource().getChunkNow(Scale.gameChunk(s.x()), Scale.gameChunk(s.z())) == null) {
+			return false;
+		}
+
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		int r = s.patch.reach();
+
+		for (int z = s.z() - r; z <= s.z() + r; z++) {
+			for (int x = s.x() - r; x <= s.x() + r; x++) {
+				LevelChunk c = level.getChunkSource().getChunkNow(Scale.gameChunk(x), Scale.gameChunk(z));
+
+				if (c != null && c.getBlockState(pos.set(Scale.block(x), s.y, Scale.block(z))).getBlock() instanceof FieldBlock) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	private static final String[] WAYS = {"east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"};
+
+	/** In which direction something lies that is so many blocks further along x and z. */
+	public static String way(double dx, double dz) {
+		return WAYS[Math.floorMod(Math.round(Math.atan2(dz, dx) / (Math.PI / 4)), WAYS.length)];
+	}
+
+	/** The field of an ore nearest to a block that has any left, as far as one can tell from here, if there is one within {@link #SEARCH} tiles. Takes a while in land that nobody has asked about. */
 	public static Optional<Site> nearest(ServerLevel level, BlockPos from, Land.Ore ore) {
 		if (!NativeWorld.loaded()) {
 			return Optional.empty();
@@ -173,7 +240,7 @@ public final class Sites {
 			int within = r;
 			Optional<Site> best = Stream.concat(sites.start().stream().filter(s -> s.patch.ore() == ore),
 					sites.patches(x, z, x, z, r).stream().filter(p -> p.ore() == ore).flatMap(p -> sites.place(p).stream()))
-					.filter(s -> far.applyAsDouble(s) <= within).min(Comparator.comparingDouble(far));
+					.filter(s -> far.applyAsDouble(s) <= within && !sites.bare(level, s)).min(Comparator.comparingDouble(far));
 
 			if (best.isPresent() || r >= SEARCH) {
 				return best;

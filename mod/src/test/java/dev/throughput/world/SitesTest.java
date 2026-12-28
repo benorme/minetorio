@@ -10,6 +10,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -170,6 +171,40 @@ class SitesTest {
 
 		System.out.printf("MAP %.0f %% of what is meant%n", 100 * there / meant);
 		assertTrue(there > 0.8 * meant, there + " of " + meant);
+	}
+
+	@Test
+	void aMapIsToldTheFieldsOfAnArea() {
+		ChunkGeneratorStructureState state = state(3);
+		Sites sites = new Sites(LAND, state, HEIGHT);
+		int mx = state.getDimensionOrigin().getMiddleBlockX();
+		int mz = state.getDimensionOrigin().getMiddleBlockZ();
+		List<Sites.Field> all = sites.fields(mx - 1500, mz - 1500, mx + 1500, mz + 1500);
+
+		for (Sites.Site s : sites.start()) {
+			int[] tiles = new int[121 * 121];
+			sites.land.patch(s.patch(), s.patch().x() - 60, s.patch().z() - 60, s.patch().x() + 61, s.patch().z() + 61, tiles);
+			long holds = Arrays.stream(tiles).asLongStream().sum();
+			assertTrue(holds > 10_000, s + " holds " + holds);
+			assertTrue(all.contains(new Sites.Field(s.patch().ore(), Scale.block(s.x()), s.y(), Scale.block(s.z()), Scale.block(s.patch().reach()), holds)), s.toString());
+			// Asked for from its edge, and not from beside it.
+			int r = Scale.block(s.patch().reach());
+			int x = Scale.block(s.x()) + r;
+			int z = Scale.block(s.z());
+			assertTrue(sites.fields(x, z, x + 15, z).stream().anyMatch(f -> f.amount() == holds));
+			assertTrue(sites.fields(x + 1, z, x + 16, z).stream().noneMatch(f -> f.amount() == holds));
+		}
+
+		assertTrue(all.stream().filter(f -> f.ore() == Land.Ore.OIL).allMatch(f -> f.amount() >= 100), "wells of " + all);
+		long start = System.nanoTime();
+		assertEquals(all, sites.fields(mx - 1500, mz - 1500, mx + 1500, mz + 1500));
+		System.out.printf("MAP %d fields of 9 km² asked for again: %.2f ms%n", all.size(), (System.nanoTime() - start) / 1e6);
+	}
+
+	@Test
+	void aDirectionIsTheNearestOfEight() {
+		assertEquals(List.of("north", "east", "south", "west"), List.of(Sites.way(0, -9), Sites.way(9, 1), Sites.way(2, 9), Sites.way(-9, 0)));
+		assertEquals(List.of("north-east", "south-east", "south-west", "north-west"), List.of(Sites.way(9, -7), Sites.way(9, 9), Sites.way(-7, 9), Sites.way(-9, -9)));
 	}
 
 	/** A map of the land with its fields, for whoever wants to look: THROUGHPUT_MAP names the file. */
