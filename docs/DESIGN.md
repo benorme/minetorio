@@ -625,7 +625,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 22)
+## 12. C ABI (`tp-ffi`, version 32)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -817,6 +817,15 @@ and texture from code, so the look stays coherent and nothing is hand-copied.
   (baked into the chunk mesh) or animated `{kind: spin|swing|slide, pivot,
   axis, driver}` (drawn per frame from the frame's `Arm` and `Anim` records).
 - Items get a 16x16 icon each.
+- An item that can be put down is, wherever it is not a picture in a menu, a small one of what
+  it becomes (`HeldModel`): in either hand, in the hands of others, lying on the ground, in a
+  frame. It is made of the same drawing, at rest, once for each item, and goes through
+  Minecraft's own drawing of items, so shader packs have it too. It takes no more of the view
+  than one of Minecraft's blocks; what is long lies across. On the ground only its
+  largest faces are left, 120 before the feet and 60 from four blocks off, so that a heap of the
+  largest machines costs about as much as one of stone; from sixteen blocks off it is its picture
+  again. A guest's game knows nothing of the factory, and there the item's name says what it
+  becomes. Menus never make one. Seeds and floors stay pictures.
 
 ## 15. Mod
 
