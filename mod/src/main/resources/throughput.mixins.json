@@ -2,8 +2,8 @@
 	"required": true,
 	"package": "dev.throughput.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"mixins": ["CreativeModeTabsAccessor", "RandomStateMixin", "ServerLevelMixin"],
-	"client": ["client.GuiGraphicsAccessor", "client.LevelRendererMixin"],
+	"mixins": ["AbstractContainerMenuMixin", "CreativeModeTabsAccessor", "InventoryMixin", "RandomStateMixin", "ServerGamePacketListenerImplMixin", "ServerLevelMixin"],
+	"client": ["client.AbstractContainerScreenMixin", "client.GuiGraphicsAccessor", "client.HudMixin", "client.LevelRendererMixin", "client.MouseHandlerMixin", "client.SlotWidgetMixin", "client.SlotWrapperAccessor"],
 	"injectors": {
 		"defaultRequire": 1
 	}

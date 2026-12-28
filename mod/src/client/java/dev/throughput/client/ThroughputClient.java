@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import dev.throughput.Throughput;
+import dev.throughput.client.bar.Bar;
 import dev.throughput.client.render.Distance;
 import dev.throughput.mixin.CreativeModeTabsAccessor;
 import dev.throughput.client.render.DynamicRenderer;
@@ -133,6 +134,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		LevelRenderEvents.AFTER_SOLID_FEATURES.register(DynamicRenderer.INSTANCE::drawKept);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 		Interaction.register();
+		Bar.register();
 		SimScreens.register();
 		SimHost.onUnsaved(why -> Minecraft.getInstance().execute(() -> SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), UNSAVED,
 				Component.literal("The factory was not saved"), Component.literal("Reason: " + why + ". Its last good save is kept."))));

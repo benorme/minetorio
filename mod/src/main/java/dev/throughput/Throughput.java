@@ -1,6 +1,7 @@
 package dev.throughput;
 
 import com.mojang.serialization.Codec;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
@@ -285,6 +286,7 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(AnswerPayload.TYPE, AnswerPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(AskPayload.TYPE, (payload, context) -> Statistics.asked(context.player(), payload));
 
+		Toolbar.register();
 		CreativeTab.register();
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
 		// Not when the connection is made: the server does not list the player yet then, and what is owed found nobody.
