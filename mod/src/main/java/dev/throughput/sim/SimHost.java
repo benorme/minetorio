@@ -902,6 +902,8 @@ public final class SimHost implements AutoCloseable {
 			}
 
 			if (cost == null) {
+				// Their side shows something that is not there, as when a screen closes just as the bag changes.
+				player.containerMenu.sendAllDataToRemote();
 				return;
 			}
 		}

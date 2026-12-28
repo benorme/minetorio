@@ -681,18 +681,77 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     let mut vault = ents.iter().find(|e| e.0 == "crate").unwrap().1.clone();
     vault.data = EntityData::Chest { slots: 60, logistic: 0 };
     ents.push(("vault".into(), vault));
+    // As fast as belts get, to walk across.
+    let mut rush = ents.iter().find(|e| e.0 == "slatway").unwrap().1.clone();
+    rush.data = EntityData::Belt { kind: 0, speed: 32, max_distance: 0 };
+    ents.push(("yard-rush".into(), rush));
+    // Named as in the original, so that it is drawn as one and joins its neighbours; and like there it has no direction.
+    let mut wall = ents.iter().find(|e| e.0 == "crate").unwrap().1.clone();
+    (wall.data, wall.turns) = (EntityData::Wall {}, false);
+    ents.push(("stone-wall".into(), wall));
     ents.sort_by(|a, b| a.0.cmp(&b.0));
     let mut items = rows(&p.items);
-    let first = items.len();
-    for (i, name) in ["bench-mid", "crate", "kiln", "trough", "vault"].iter().enumerate() {
-        let at = ents.iter().position(|e| e.0 == *name).unwrap();
+    let built = ["bench-mid", "claw", "crate", "kiln", "slatway", "stone-wall", "trough", "vault"];
+    for name in built {
+        let at = ents.iter().position(|e| e.0 == name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
-        ents[at].1.mined = vec![(ItemId((first + i) as u16), 1)];
     }
     p.items = Table::new(items).unwrap();
     p.entities = Table::new(ents).unwrap();
+    // By name, as only the sorted table knows its ids.
+    for name in built {
+        let item = p.item(&format!("yard-{name}")).unwrap();
+        assert!(p.entities.edit(name, |e| e.mined = vec![(item, 1)]));
+    }
+    let wall = p.entity("stone-wall").unwrap();
+    p.extra.joins.insert(wall, 1);
     p.index();
     p
+}
+
+/// What the original gives no direction stands one way, however it is built, planned or turned, and joins its
+/// neighbours so; and one that was built turned in an older world is shown as if it were not.
+#[test]
+fn what_has_no_direction_stands_one_way() {
+    use tp_sim::EntityInfo;
+    let protos = Arc::new(yard_protos());
+    let [wall, belt] = ["stone-wall", "slatway"].map(|n| protos.entity(n).unwrap());
+    let info = |proto, x: i32, y: i32, dir| EntityInfo {
+        pos: Pos::new(x * FX + FX / 2, y * FX + FX / 2), proto, surface: SurfaceId(0), dir, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER,
+    };
+    let mut b = tp_sim::testing::builder(protos.clone(), 7);
+    b.surface("", Pos::default(), Day::default());
+    b.tiles(SurfaceId(0), 0, 0, &[tile("turf"); 1024]);
+    let old = b.entity(info(wall, 3, 3, Dir::E)).unwrap();
+    let mut w = b.finish();
+    let mut seq = 0;
+    let mut act = |w: &mut World, kind| {
+        seq += 1;
+        w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        w.tick();
+        let mut out = vec![];
+        w.drain_events(&mut out);
+        out
+    };
+    let built = |i: EntityInfo| ActionKind::Build { surface: i.surface, proto: i.proto, pos: i.pos, dir: i.dir, quality: i.quality, force: i.force };
+    let mut ids = vec![];
+    for i in [info(wall, 4, 3, Dir::E), info(wall, 5, 3, Dir::S), info(belt, 9, 9, Dir::E)] {
+        for e in act(&mut w, built(i)) {
+            if let Event::EntityBuilt { entity, dir, .. } = e {
+                ids.push((entity, dir));
+            }
+        }
+    }
+    assert_eq!(ids.iter().map(|i| i.1).collect::<Vec<_>>(), [Dir::N, Dir::N, Dir::E], "walls stand one way, a belt as it is told");
+    act(&mut w, ActionKind::Rotate { entity: ids[0].0, dir: Dir::E });
+    assert_eq!(w.entities().info(ids[0].0).unwrap().dir, Dir::N, "nor does it turn later");
+    let i = info(wall, 7, 7, Dir::W);
+    let plan = act(&mut w, ActionKind::PlaceGhost { surface: i.surface, proto: i.proto, pos: i.pos, dir: i.dir, quality: i.quality, force: i.force });
+    assert!(plan.iter().any(|e| matches!(e, Event::GhostPlaced { dir: Dir::N, .. })), "nor when it is planned: {plan:?}");
+    assert_eq!(w.entities().info(old).unwrap().dir, Dir::E, "the old one is as it was built");
+    let real = real::Real::new(w);
+    let looks = [old, ids[0].0, ids[1].0].map(|id| real.stat(id).unwrap().0).map(|s| (s.dir, s.shape));
+    assert_eq!(looks, [(Dir::N, 2), (Dir::N, 2 | 8), (Dir::N, 8)], "but all are shown alike, joined to east and west");
 }
 
 /// The snapshot the client game test plays in: two surfaces with working
@@ -1076,6 +1135,27 @@ fn tables_have_every_row() {
         }
     }
     assert_eq!(w.query(|w, b, n| unsafe { tp_proto_table(w, 99, b, n) }), Err(E_ARG));
+    // What bears what is the last field of a tile, and before a belt's speed and the arrow in an entity.
+    let tail = |kind, len: usize| {
+        let (t, mut o, mut out) = (w.table(kind), 4, vec![]);
+        while o < t.len() {
+            o += 2 + u16_at(&t, o) as usize;
+            out.push(t[o - len..o].to_vec());
+        }
+        out
+    };
+    let masks = |kind, len| tail(kind, len).iter().map(|r| u64_at(r, 0)).collect::<Vec<_>>();
+    assert_eq!(masks(TABLE_TILES, 8), p.tiles.iter().map(|t| t.1.mask).collect::<Vec<_>>());
+    assert_eq!(masks(TABLE_ENTITIES, 11), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
+    assert!(masks(TABLE_TILES, 8).iter().any(|m| *m != 0) && masks(TABLE_ENTITIES, 11).iter().any(|m| *m != 0));
+    let arrows: Vec<u8> = tail(TABLE_ENTITIES, 1).iter().map(|r| r[0]).collect();
+    assert_eq!(arrows, p.entities.iter().map(|e| e.1.points().map_or(0xFF, |d| d.0)).collect::<Vec<_>>());
+    let arrow = |name| arrows[p.entity(name).unwrap().idx()];
+    assert_eq!((arrow("slatway"), arrow("claw"), arrow("crate")), (0, 8, 0xFF));
+    let speeds: Vec<u32> = tail(TABLE_ENTITIES, 3).iter().map(|r| u16_at(r, 0) as u32).collect();
+    let belts = p.entities.iter().map(|e| if let tp_sim::proto::EntityData::Belt { speed, .. } = e.1.data { speed } else { 0 });
+    assert_eq!(speeds, belts.collect::<Vec<_>>());
+    assert!(speeds.contains(&8));
 }
 
 #[test]

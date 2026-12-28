@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -28,6 +29,11 @@ public final class Obstacles {
 	/** Whether a block keeps machines out. Grass, water, torches and carpets do not: they give way. */
 	static boolean stands(BlockState s) {
 		return !s.isAir() && !ours(s) && !s.canBeReplaced() && s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y) > THIN;
+	}
+
+	/** Whether one points through a block at the ground behind when building: grass and flowers, which are gone afterwards. */
+	public static boolean through(BlockState s) {
+		return !ours(s) && s.getFluidState().isEmpty() && (s.canBeReplaced() || s.getBlock() instanceof VegetationBlock && !stands(s));
 	}
 
 	/** Whether a block is there for the sim. */

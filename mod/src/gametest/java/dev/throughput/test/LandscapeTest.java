@@ -49,6 +49,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Photographs the natural world of every planet of a factory given with {@code -Pland=}. Does nothing otherwise. */
 public final class LandscapeTest implements FabricClientGameTest {
+	/** Nobody's in particular, so that the core takes the players'; number 0 is the enemy's. */
+	private static final int OWN_FORCE = 255;
 	/** Nobody the game knows: the core wants every action of a player numbered, and these are not the player's. */
 	private static final int TESTER = 60_000;
 	private static int seq;
@@ -907,7 +909,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 		this.context.waitTicks(20);
 		check(ask(surface, (h, l) -> h.at(surface, pump[2] >> 8, pump[3] >> 8)) == null, "the pump is gone");
 		ask(surface, (h, l) -> {
-			act(h, Action.build(surface, pump[1], pump[2], pump[3], pump[4], h.protos().baseQuality, 0));
+			act(h, Action.build(surface, pump[1], pump[2], pump[3], pump[4], h.protos().baseQuality, OWN_FORCE));
 			return null;
 		});
 		this.context.waitTicks(20);
