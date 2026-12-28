@@ -1166,8 +1166,9 @@ Trains that are not moving sleep on a block, a stop name, a timer or a `touch`.
 
 **In the world** (`rail*.rs`): one `Rail` per surface. While a train stands at a stop, or at
 rest in manual mode, its carriages on ground-level track are *berthed*: their tiles name them,
-so arms, drills, loaders and pumps find them like chests. Fuel burns by the ticks a train has
-pulled. Trains can be parted behind a carriage and joined with those that touch their ends. The
+so arms, drills, loaders and pumps find them like chests. An engine burns its full power while the
+train gets faster, at top speed the share that holds it there, and nothing in braking, at rest or
+facing backwards; all that pull give the same share (measured on 9 trains). Trains can be parted behind a carriage and joined with those that touch their ends. The
 rail crate's clock runs `EPOCH` (2^32) ticks ahead of the world's, so that restored trains can
 have been waiting since before tick 0.
 

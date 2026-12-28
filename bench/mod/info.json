@@ -1,0 +1,9 @@
+{
+  "name": "throughput-bench",
+  "version": "0.1.0",
+  "title": "Throughput bench",
+  "author": "Throughput",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1", "? space-age", "? quality", "? recycler", "? elevated-rails"],
+  "description": "Builds small scenes on empty surfaces and writes down what they make, for the Throughput core to be compared with."
+}
