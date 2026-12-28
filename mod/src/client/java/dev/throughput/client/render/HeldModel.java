@@ -285,9 +285,13 @@ public final class HeldModel {
 			}
 		}
 
-		far.sort(Comparator.comparingDouble(q -> -length(q)));
+		far.sort(Comparator.comparingDouble(q -> -area(q)));
 		far = far.subList(0, Math.min(LYING, far.size()));
 		return new HeldModel(near, far, box, tints.stream().mapToInt(i -> i).toArray(), behind);
+	}
+
+	private static float area(BakedQuad q) {
+		return q.position0().distance(q.position1()) * q.position1().distance(q.position2());
 	}
 
 	private static float length(BakedQuad q) {

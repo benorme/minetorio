@@ -170,6 +170,24 @@ public final class HeldClientTest implements FabricClientGameTest {
 			}
 
 			heaps(context, game, "stone again", "minecraft:stone", 0);
+
+			for (int n : new int[] {120, 60, 30}) {
+				context.runOnClient(mc -> {
+					HeldModel.LYING = n;
+					HeldModel.forget();
+				});
+
+				for (int i = 0; i < items.size(); i++) {
+					String where = String.format(Locale.ROOT, "~%.2f ~%.2f ~%.2f", (i % ROW - (ROW - 1) / 2.0) * 0.45, 2.9 - i / ROW * 0.35, -2.8);
+					game.getServer().runCommand("execute as @a at @s run summon minecraft:item " + where + " {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:" + data(items.get(i), 1) + "}");
+				}
+
+				context.waitTicks(20);
+				shot(context, "close-" + n);
+				game.getServer().runCommand("kill @e[type=minecraft:item]");
+				context.waitTicks(10);
+			}
+
 			heaps(context, game, "nothing again", null, 0);
 			framed(context, game, "stone", List.of("minecraft:stone"));
 			framed(context, game, "all kinds", items);
