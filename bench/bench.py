@@ -638,10 +638,10 @@ def main():
     if not ready:
         end(0, "SKIP", "no recordings of these scenes")
     if a.command == "prove":
-        # What is red already proves nothing: something else has to turn red.
-        reds = lambda s, ours: {r[0] for r in split(compare(s, game[s["name"]], ours[s["name"]]))[0] if r[3]}
+        # What is red already proves nothing: something else has to turn red, or what is spoiled be red beside our own run.
+        reds = lambda s, ours, beside=game: {r[0] for r in split(compare(s, beside[s["name"]], ours[s["name"]]))[0] if r[3]}
         ours, bad = play(ready, a.cli), play([spoiled(s) for s in ready], a.cli)
-        blind = [s["name"] for s in ready if not reds(s, bad) - reds(s, ours)]
+        blind = [s["name"] for s in ready if not reds(s, bad) - reds(s, ours) and not (reds(s, ours) and reds(s, bad, ours))]
         # Nothing moves on our side, which is red already: there is nothing to spoil.
         moved = lambda s, r: any(n for (_, kind, what), n in figures(s, r).items() if kind.startswith("in ") and kind != "in machine" or kind.startswith("on "))
         dead = [s["name"] for s in ready if s["name"] in blind and reds(s, ours) and not moved(s, ours[s["name"]])]
