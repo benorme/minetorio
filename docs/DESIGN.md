@@ -675,7 +675,7 @@ tags it does not know (`parts.rs`).
 **Marks query.** What the Alt view shows (section 15) of the machines whose north-west tile lies in a chunk, eight bytes
 a mark: where it goes, what it is, its quality. Trains are asked for by id. A tick waits for readers that are inside, and
 this is asked again and again, so a chunk is read in goes of at most `BUDGET`, with the lock let go in between, and under
-it things are only copied. In every chunk of huel (28,366, on a busy ten-core machine, the best of five) half the goes took under
+it things are only copied. In every chunk of the big imported factory (28,366, on a busy ten-core machine, the best of five) half the goes took under
 1.2 us, 99.9 % under 18 and the longest 42; the fullest chunk took 14 goes and 93 us in all. The answer begins with a sum
 over the rest, so a reader knows one that has not changed before it looks into it. It is a view: nothing of it is in a
 snapshot or a checksum, and nothing in the tick keeps it.
