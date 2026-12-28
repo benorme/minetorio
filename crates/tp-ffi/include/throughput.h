@@ -455,7 +455,7 @@ extern "C" {
 #define TP_RF_ENABLED 1
 #define TP_RF_HIDDEN 2
 #define TP_STATS 92
-#define TP_LAND_SETTINGS 68
+#define TP_LAND_SETTINGS 80
 #define TP_LAND_KINDS 6
 #define TP_LAND_PATCH 24
 #define TP_LAND_WELL 12

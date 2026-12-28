@@ -708,8 +708,10 @@ pub const ANY_SLOT: u16 = u16::MAX;
 
 // ---- land made up from a seed. Lengths are tiles from where a player starts. ----
 /// Settings: seed u64, then frequency u16, size u16, richness u16 (each 256 on
-/// an ordinary map) for each of the kinds, water, trees, cliffs and nests
-pub const LAND_SETTINGS: usize = 68;
+/// an ordinary map) for each of the kinds, water, trees, cliffs and nests, then
+/// for each kind least u16: how near its patches may have their middle, but
+/// for those a player begins with; 0 leaves it to the land
+pub const LAND_SETTINGS: usize = 80;
 /// iron-ore, copper-ore, coal, stone, uranium-ore, crude-oil, numbered from 0
 pub const LAND_KINDS: usize = 6;
 /// id u64, x i32, z i32 (the middle), reach i32, kind u8, first u8 (one of

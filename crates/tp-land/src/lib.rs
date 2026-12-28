@@ -7,11 +7,15 @@
 
 mod noise;
 mod ore;
+mod water;
 
 pub use ore::{chunk, patch, patches, reach, wells, Ground, Patch, Well};
+pub use water::{heights, DEEP};
 
+/// Tiles along a chunk.
+pub const SIDE: usize = tp_base::CHUNK as usize;
 /// Tiles of a chunk, row by row.
-pub const TILES: usize = (tp_base::CHUNK * tp_base::CHUNK) as usize;
+pub const TILES: usize = SIDE * SIDE;
 
 /// Tiles from `x0`, `y0` on, as far as `x1`, `y1`, which are the first beyond.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -85,6 +89,10 @@ pub struct Settings {
     pub seed: u64,
     /// By [`Kind`].
     pub ores: [Dial; 6],
+    /// No patch of a kind has its middle nearer to the start than so many tiles,
+    /// but for those one begins with. 0 leaves it to the land, which puts none of
+    /// them close by either.
+    pub least: [u16; 6],
     pub water: Dial,
     pub trees: Dial,
     pub cliffs: Dial,
@@ -93,14 +101,14 @@ pub struct Settings {
 
 impl Settings {
     /// Bytes across the C ABI.
-    pub const BYTES: usize = 8 + 10 * 6;
+    pub const BYTES: usize = 8 + 10 * 6 + 6 * 2;
 
     pub fn usual(seed: u64) -> Settings {
         let d = Dial::USUAL;
-        Settings { seed, ores: [d; 6], water: d, trees: d, cliffs: d, nests: d }
+        Settings { seed, ores: [d; 6], least: [0; 6], water: d, trees: d, cliffs: d, nests: d }
     }
     /// The seed, then the dials in the order of the fields, each as its three
-    /// numbers; little-endian. `None` if it is of another length.
+    /// numbers, then `least`; little-endian. `None` if it is of another length.
     pub fn read(b: &[u8]) -> Option<Settings> {
         if b.len() != Self::BYTES {
             return None;
@@ -108,6 +116,6 @@ impl Settings {
         let half = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
         let dial = |k: usize| Dial { frequency: half(8 + k * 6), size: half(10 + k * 6), richness: half(12 + k * 6) };
         let seed = u64::from_le_bytes(b[..8].try_into().ok()?);
-        Some(Settings { seed, ores: std::array::from_fn(dial), water: dial(6), trees: dial(7), cliffs: dial(8), nests: dial(9) })
+        Some(Settings { seed, ores: std::array::from_fn(dial), least: std::array::from_fn(|k| half(68 + k * 2)), water: dial(6), trees: dial(7), cliffs: dial(8), nests: dial(9) })
     }
 }
