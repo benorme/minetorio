@@ -2,11 +2,13 @@
 //! colours, and the tally of turrets. All names and numbers are invented.
 
 use tp_base::*;
-use tp_sim::action::role;
+use tp_sim::action::{role, ANY_BOX};
+use tp_sim::proto::FLUID_ONE;
 use tp_sim::rail_sched::*;
-use tp_sim::rail_testing::{rail_protos, Pen};
+use tp_sim::rail_testing::{rail_protos, with_rails, Pen};
 use tp_sim::signals::SignalKind;
 use tp_sim::testing::{self as t, Driver, PLAIN, PLAYER};
+use tp_sim::testing_fluids::{self as wet, pour, GRUEL, ICHOR};
 use tp_sim::*;
 
 const S: SurfaceId = SurfaceId(0);
@@ -135,9 +137,18 @@ fn an_arm_that_waits_for_a_slot_gets_the_one_sorting_frees() {
     assert_eq!(d.count(into, role::MAIN, "peat-brick"), 3);
 }
 
+/// To wait at "pit" and go on to "mill".
+fn orders(d: &mut Driver, entity: EntityId, wait: WaitCond) {
+    let leg = |name: &str, wait| TrainRecord { station: name.into(), rail: EntityId::NONE, wait, ..Default::default() };
+    let records = vec![leg("pit", vec![WaitFor { or: false, cond: wait }]), leg("mill", vec![])];
+    d.act(ActionKind::SetSchedule { entity, schedule: TrainSchedule { records, interrupts: vec![] }, current: 0 });
+}
 /// A train of a hauler and a tub that waits at a stop for `wait` and then leaves.
 fn halted(wait: WaitCond) -> (Driver, EntityId, EntityId) {
-    let mut d = Driver::new(listed(rail_protos()));
+    halted_with(listed(rail_protos()), "tub", wait)
+}
+fn halted_with(p: Prototypes, car: &str, wait: WaitCond) -> (Driver, EntityId, EntityId) {
+    let mut d = Driver::new(p);
     let mut pen = Pen::new(0, 0, Dir::E);
     pen.ahead(20).stop().ahead(20).stop();
     pen.laid.sort_by_key(|l| !l.name.contains("tieway"));
@@ -148,16 +159,14 @@ fn halted(wait: WaitCond) -> (Driver, EntityId, EntityId) {
     pen.laid.iter().for_each(|l| build(&mut d, &l.name, l.pos, l.dir));
     let (hauler, tub) = (EntityId(pen.laid.len() as u32), EntityId(pen.laid.len() as u32 + 1));
     build(&mut d, "hauler", Pos::new(24 * FX, 0), Dir::E);
-    build(&mut d, "tub", Pos::new(17 * FX, 0), Dir::E);
+    build(&mut d, car, Pos::new(17 * FX, 0), Dir::E);
     d.run(1);
     let stops: Vec<_> = (0..hauler.0).map(EntityId).filter(|&e| d.world.stop_view(e).is_some()).collect();
     for (e, name) in stops.iter().zip(["pit", "mill"]) {
         d.act(ActionKind::SetStop { entity: *e, name: name.into(), limit: u32::MAX, priority: 50, enabled: true });
     }
     d.put(hauler, role::FUEL, "peat-brick", 20);
-    let leg = |name: &str, wait| TrainRecord { station: name.into(), rail: EntityId::NONE, wait, ..Default::default() };
-    let records = vec![leg("pit", vec![WaitFor { or: false, cond: wait }]), leg("mill", vec![])];
-    d.act(ActionKind::SetSchedule { entity: tub, schedule: TrainSchedule { records, interrupts: vec![] }, current: 0 });
+    orders(&mut d, tub, wait);
     d.act(ActionKind::SetTrainManual { entity: tub, manual: false });
     d.run(1);
     assert!(refused(&mut d).is_empty());
@@ -214,6 +223,189 @@ fn sorting_agrees_after_loading_and_in_a_second_run() {
         &|d| d.act(ActionKind::Sort { entity: d.at(0, 9), role: role::MAIN }),
         &|d| d.take(d.at(0, 9), role::MAIN, 20),
         &|d| d.act(ActionKind::Sort { entity: d.at(0, 9), role: role::MAIN }),
+        &|_| {},
+    ]);
+}
+
+// --- throwing fluid away -----------------------------------------------------------
+
+fn flush(d: &mut Driver, entity: EntityId, slot: u8, all: bool) {
+    d.act(ActionKind::Flush { entity, slot, all });
+    d.run(1);
+}
+/// What lies in the pipes and in machines, in whole units.
+fn held(d: &Driver, f: FluidId) -> u64 {
+    d.world.fluid_totals()[f.idx()] / FLUID_ONE
+}
+
+#[test]
+fn a_tank_is_emptied_alone_or_with_all_it_is_joined_to() {
+    let mut d = Driver::new(wet::protos());
+    d.build("vat", 0, 0);
+    (3..8).for_each(|x| d.build("duct", x, 2)); // where the tank opens to the east
+    d.build("crate", 20, 0);
+    d.run(1);
+    let (vat, duct) = (d.at(0, 0), d.at(3, 2));
+    pour(&mut d.world, vat, 0, GRUEL, 10_000 * FLUID_ONE);
+    let v = d.world.fluid_view(vat, 0).unwrap();
+    assert_eq!((v.total, v.total_capacity), (10_000 * FLUID_ONE, 25_500 * FLUID_ONE));
+
+    flush(&mut d, duct, 0, false);
+    let left = d.world.fluid_view(vat, 0).unwrap();
+    let gone = 10_000 * FLUID_ONE - left.total;
+    assert_eq!(gone, 10_000 * FLUID_ONE * 100 / 25_500, "a duct holds that much of it");
+    flush(&mut d, vat, 0, false);
+    let few = d.world.fluid_view(duct, 0).unwrap().total;
+    assert!(few < 200 * FLUID_ONE && few > 0, "{few}");
+    flush(&mut d, duct, ANY_BOX, true);
+    let v = d.world.fluid_view(vat, 0).unwrap();
+    assert_eq!((v.total, v.fluid), (0, FluidId::NONE));
+    // It is not in the books, and any fluid may come now.
+    assert_eq!(d.world.stats().fluid_used(GRUEL), 0);
+    assert_eq!(pour(&mut d.world, vat, 0, ICHOR, FLUID_ONE), FLUID_ONE);
+    flush(&mut d, vat, 0, true);
+    flush(&mut d, vat, 0, true); // Empty already.
+    assert_eq!(refused(&mut d), []);
+
+    flush(&mut d, vat, 1, true);
+    let chest = d.at(20, 0);
+    flush(&mut d, chest, ANY_BOX, false);
+    flush(&mut d, EntityId(99), 0, false);
+    let no = Reject::NotSupported as u8;
+    assert_eq!(refused(&mut d), [no, no, Reject::NoSuchEntity as u8]);
+}
+
+/// A machine that has filled the duct at its way out and itself.
+fn choked() -> (Driver, EntityId) {
+    let mut d = Driver::new(wet::protos());
+    d.build("bench-wet", 0, 0);
+    (-4..0).for_each(|y| d.build("duct", 0, y));
+    d.build("duct", 0, 3);
+    d.run(1);
+    let bench = d.at(0, 0);
+    d.recipe(bench, "t-stew");
+    d.run(1);
+    for _ in 0..80 {
+        pour(&mut d.world, bench, 0, GRUEL, 200 * FLUID_ONE);
+        d.run(100);
+    }
+    (d, bench)
+}
+
+#[test]
+fn a_machine_loses_what_it_keeps_in_the_box_and_goes_on() {
+    let (mut d, bench) = choked();
+    let made = |d: &Driver| d.world.stats().fluid_made(ICHOR) / FLUID_ONE;
+    let own = |d: &Driver| d.world.crafter_fluids(bench).map(|(a, b)| (a[0] / FLUID_ONE, b[0] / FLUID_ONE)).unwrap();
+    let before = made(&d);
+    assert!(own(&d).1 >= 20 && own(&d).0 >= 20, "{:?}", own(&d));
+    d.run(500);
+    assert_eq!(made(&d), before, "it stands full");
+    let pipes = held(&d, ICHOR);
+    flush(&mut d, bench, 1, false);
+    assert_eq!(refused(&mut d), []);
+    assert!(held(&d, ICHOR) <= pipes / 2, "{} of {pipes}", held(&d, ICHOR));
+    d.run(500);
+    assert!(made(&d) > before, "there is room again");
+
+    // Its supply, of which nothing is left to begin another craft with.
+    flush(&mut d, bench, 0, true);
+    assert_eq!((own(&d).0, held(&d, GRUEL)), (0, 0));
+    d.run(200);
+    let stuck = made(&d);
+    d.run(500);
+    assert_eq!(made(&d), stuck);
+    pour(&mut d.world, bench, 0, GRUEL, 200 * FLUID_ONE);
+    flush(&mut d, bench, 1, true);
+    d.run(500);
+    assert!(made(&d) > stuck, "it takes from the pipes as before");
+    // A box its recipe has no use for is not there.
+    d.recipe(bench, "press-ratchet");
+    d.run(1);
+    flush(&mut d, bench, ANY_BOX, true);
+    assert_eq!(refused(&mut d), [Reject::NotSupported as u8]);
+}
+
+/// A train with a fluid wagon at a stop, and a tank whose pump fills it.
+fn loading(wait: WaitCond) -> (Driver, EntityId, EntityId) {
+    let (mut d, hauler, bowser) = halted_with(with_rails(wet::protos()), "bowser", wait);
+    d.build("vat", 27, -6);
+    d.build_dir("shunt", 29, -3, Dir::S);
+    d.run(1);
+    assert_eq!(refused(&mut d), []);
+    (d, hauler, bowser)
+}
+
+#[test]
+fn a_wagon_is_emptied_at_a_stop_and_on_the_way() {
+    let (mut d, hauler, bowser) = loading(WaitCond::Full {});
+    let vat = d.at(27, -6);
+    let on_board = |d: &Driver| d.world.wagon_fluid(bowser).map(|(f, n)| (f, n / FLUID_ONE)).unwrap();
+    let waits = |d: &Driver| d.world.train_view(bowser).unwrap().state == tp_rail::TrainState::WaitStop;
+    pour(&mut d.world, vat, 0, GRUEL, 500 * FLUID_ONE);
+    d.run(300);
+    let some = on_board(&d);
+    assert!(waits(&d) && some.0 == GRUEL && some.1 > 300, "{some:?}");
+    // Its part alone; the pump's end is joined to it and shares the rest.
+    flush(&mut d, bowser, 0, false);
+    let few = on_board(&d);
+    assert!(few.1 < some.1 / 3, "{few:?} of {some:?}");
+    flush(&mut d, bowser, ANY_BOX, true);
+    assert_eq!(on_board(&d).1, 0, "but for the dregs the pump still brings");
+    flush(&mut d, vat, 0, true);
+    flush(&mut d, bowser, 0, true);
+    assert_eq!(on_board(&d), (FluidId::NONE, 0));
+
+    pour(&mut d.world, vat, 0, ICHOR, 5_000 * FLUID_ONE);
+    d.run(200);
+    assert!(!waits(&d), "full, it left");
+    assert_eq!(on_board(&d), (ICHOR, 900));
+    flush(&mut d, bowser, 0, false);
+    assert_eq!(on_board(&d), (FluidId::NONE, 0));
+    assert_eq!(refused(&mut d), []);
+
+    flush(&mut d, hauler, 0, true);
+    flush(&mut d, bowser, 1, true);
+    assert_eq!(refused(&mut d), [Reject::NotSupported as u8; 2]);
+
+    // A train that waits to be empty hears of it.
+    let (mut d, _, bowser) = loading(WaitCond::Full {});
+    let vat = d.at(27, -6);
+    pour(&mut d.world, vat, 0, GRUEL, 500 * FLUID_ONE);
+    d.run(300);
+    orders(&mut d, bowser, WaitCond::Empty {});
+    d.run(100);
+    let waits = |d: &Driver| d.world.train_view(bowser).unwrap().state == tp_rail::TrainState::WaitStop;
+    flush(&mut d, vat, 0, true); // or the pump would go on
+    d.run(5);
+    assert!(waits(&d));
+    flush(&mut d, bowser, 0, true);
+    d.run(5);
+    assert!(!waits(&d));
+}
+
+#[test]
+fn flushing_agrees_after_loading_and_in_a_second_run() {
+    let bench = choked().1;
+    agrees(|| choked().0, &[
+        &|d| d.act(ActionKind::Flush { entity: bench, slot: 1, all: false }),
+        &|_| {},
+        &|d| d.act(ActionKind::Flush { entity: bench, slot: 0, all: true }),
+        &|d| { pour(&mut d.world, bench, 0, GRUEL, 150 * FLUID_ONE); },
+        &|d| d.act(ActionKind::Flush { entity: d.at(0, -2), slot: 0, all: false }),
+        &|d| d.act(ActionKind::Flush { entity: bench, slot: ANY_BOX, all: true }),
+        &|_| {},
+    ]);
+    let (_, _, bowser) = loading(WaitCond::Full {});
+    agrees(|| loading(WaitCond::Full {}).0, &[
+        &|d| { let vat = d.at(27, -6); pour(&mut d.world, vat, 0, GRUEL, 400 * FLUID_ONE); },
+        &|d| d.act(ActionKind::Flush { entity: bowser, slot: 0, all: false }),
+        &|_| {},
+        &|d| d.act(ActionKind::Flush { entity: bowser, slot: 0, all: true }),
+        &|d| { let vat = d.at(27, -6); pour(&mut d.world, vat, 0, GRUEL, 4_000 * FLUID_ONE); },
+        &|_| {},
+        &|_| {},
+        &|d| d.act(ActionKind::Flush { entity: bowser, slot: 0, all: true }),
         &|_| {},
     ]);
 }

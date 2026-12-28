@@ -35,6 +35,9 @@ pub const NO_SEQ: u32 = u32::MAX;
 /// Slot value meaning "any slot".
 pub const ANY_SLOT: u16 = u16::MAX;
 
+/// The same for the fluid boxes of an entity.
+pub const ANY_BOX: u8 = u8::MAX;
+
 state_enum! {
     #[derive(Clone, Debug, PartialEq)]
     pub enum ActionKind {
@@ -98,6 +101,10 @@ state_enum! {
         // --- fluids ---
         /// The one fluid a pump may move, `FluidId::NONE` for any.
         50 => SetPumpFilter { entity: EntityId, fluid: FluidId },
+        /// Throw away the fluid in one fluid box, by its number, or in every one of
+        /// the entity's for `ANY_BOX`. With `all`, that of all the pipes and tanks
+        /// it is joined to as well.
+        51 => Flush { entity: EntityId, slot: u8, all: bool },
         // --- robots ---
         /// Replace the request sections of a requester or buffer chest. Sections
         /// of the same group elsewhere get the same filters.

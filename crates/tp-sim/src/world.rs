@@ -846,6 +846,7 @@ impl World {
                 }
                 self.changed(entity);
             }
+            ActionKind::Flush { entity, slot, all } => self.flush(entity, slot, all)?,
             ActionKind::SetSplitter { entity, in_side, out_side, filter } => {
                 let side = |s: u8| (s < 2).then_some(s);
                 let filter = filter.is_some().then_some((filter.0 as u32, tp_belt::Payload::ITEM_MASK));
