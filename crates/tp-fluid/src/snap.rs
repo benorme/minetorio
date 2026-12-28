@@ -134,7 +134,7 @@ impl Snapshot for Fluids {
                 [p.rate, p.frac, p.moved].iter().for_each(|&v| w.u64(v));
                 [p.from, p.to, p.token].iter().for_each(|&v| w.u32(v));
                 w.u16(p.filter);
-                w.bool(p.scaled);
+                p.sizes.iter().for_each(|&v| w.u64(v));
             }
         }
         save_list(w, &self.free_pumps);
@@ -292,13 +292,13 @@ impl Snapshot for Fluids {
                 to: NIL,
                 token: 0,
                 filter: NO_FLUID,
-                scaled: false,
+                sizes: [0; 2],
                 alive: r.bool()?,
             };
             if p.alive {
                 (p.rate, p.frac, p.moved) = (r.u64()?, r.u64()?, r.u64()?);
                 (p.from, p.to, p.token) = (r.u32()?, r.u32()?, r.u32()?);
-                (p.filter, p.scaled) = (r.u16()?, r.bool()?);
+                (p.filter, p.sizes) = (r.u16()?, [r.u64()?, r.u64()?]);
                 check(p.rate <= MAX_AMOUNT && p.frac < CLOCK_ONE, "pump rate")?;
                 check(is(&f, p.from, PortKind::PumpIn, i) && is(&f, p.to, PortKind::PumpOut, i), "pump ports")?;
                 owned += 2;

@@ -69,6 +69,19 @@ fn passes(level: u64, capacity: u64, size: u64, openings: u64, ticks: u64) -> u6
     (by.min(u64::MAX as u128) as u64).max(times * UNIT / LEAST)
 }
 
+/// What a pump of this rate moves in a tick at one of its ends, whose segment
+/// holds, or has room for, `level`. Measured on the pumps of the reference save:
+/// 19.386 of 20 from a pipe that is 6.06 % full, 3.455 at 1.08 %, 0.618 into one
+/// that is 99.81 % full. Wagons it empties and fills at full rate to the end.
+#[inline]
+pub(crate) fn narrowed(rate: u64, level: u64, capacity: u64, size: u64) -> u64 {
+    let (by, of) = (size as u128 * level as u128 * PART.0, PART.1 * capacity as u128);
+    if size == 0 || by >= rate as u128 * of {
+        return rate;
+    }
+    ((by / of) as u64).max(UNIT / LEAST).min(rate)
+}
+
 impl Fluids {
     /// What a round of list `list` divides.
     fn to_share(seg: &Seg, list: u8) -> u64 {
@@ -295,6 +308,20 @@ impl Fluids {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pump_is_as_slow_as_was_measured() {
+        let u = |x: f64| (x * UNIT as f64) as u64;
+        let by = |level: f64, rate: u64| narrowed(rate, u(level * 7_200.0), 7_200 * UNIT, 400 * UNIT) as f64 / UNIT as f64;
+        for (level, moved) in [(0.060591, 19.389), (0.0107956, 3.4546), (0.0018965, 0.6069)] {
+            assert!((by(level, 20 * UNIT) - moved).abs() < 1e-3, "{level}");
+        }
+        assert_eq!((by(0.0625, 20 * UNIT), by(1.0, 20 * UNIT)), (20.0, 20.0));
+        // Never less than a tenth, but no more than the pump can.
+        assert!((by(0.0, 20 * UNIT) - 0.1).abs() < 1e-4);
+        assert_eq!(by(0.0, UNIT / 64), 1.0 / 64.0);
+        assert_eq!(narrowed(20 * UNIT, 1, 50_000 * UNIT, 0), 20 * UNIT);
+    }
 
     #[test]
     fn what_passes_is_what_was_measured() {
