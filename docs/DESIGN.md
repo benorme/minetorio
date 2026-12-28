@@ -66,6 +66,7 @@ crates/tp-combat   pollution, enemies, turrets, damage (§20)
 crates/tp-space    platforms, routes, rockets and cargo pods (§21; not in the world yet)
 crates/tp-sim      world, entities, inventories, machines, inserters, actions
 crates/tp-import   export bundle -> World (serde lives here)
+crates/tp-land     land made up from a seed: pure functions, no world (§12)
 crates/tp-ffi      C ABI cdylib used by the mod (§12)
 crates/tp-cli      headless: census, check, protos, import, check-world, run, checksum, bench
 exporter/          runs inside the player's Factorio, writes the bundle (§13)
@@ -547,7 +548,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 13)
+## 12. C ABI (`tp-ffi`, version 15)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,

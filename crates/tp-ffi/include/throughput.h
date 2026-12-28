@@ -55,7 +55,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 13
+#define TP_ABI_VERSION 15
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -454,6 +454,10 @@ extern "C" {
 #define TP_RF_ENABLED 1
 #define TP_RF_HIDDEN 2
 #define TP_STATS 92
+#define TP_LAND_SETTINGS 68
+#define TP_LAND_KINDS 6
+#define TP_LAND_PATCH 24
+#define TP_LAND_WELL 12
 
 uint32_t tp_abi_version(void);
 /* UTF-8 text of this thread's last error; its length, 0 if there was none.
@@ -501,6 +505,25 @@ int32_t  tp_proto_table(void *w, uint32_t kind, uint8_t *buf, uint32_t cap);
  * told about is in the force marked there as the players' own. */
 int32_t  tp_player_force(void *w, uint16_t player);
 int32_t  tp_stats(void *w, uint8_t *buf, uint32_t cap);
+
+/* Land made up from a seed, the same for the same settings whenever, wherever
+ * and in whatever order it is asked for. No world is needed, and any thread may
+ * call. Settings are TP_LAND_SETTINGS bytes; lengths are tiles from where a
+ * player starts; x1 and z1 are the first tiles beyond a rectangle.
+ *
+ * The furthest a patch of each kind goes from its middle, TP_LAND_KINDS numbers. */
+int32_t  tp_land_reach(const uint8_t *settings, uint32_t len, int32_t *out);
+/* The patches that may reach into a rectangle, as records. Returns the bytes. */
+int32_t  tp_land_patches(const uint8_t *settings, uint32_t len, int32_t x0, int32_t z0, int32_t x1, int32_t z1,
+                         uint8_t *buf, uint32_t cap);
+/* One patch alone, whatever else lies there: the content of every tile of the
+ * rectangle, row by row, and its wells as records. Returns the bytes of those. */
+int32_t  tp_land_patch(const uint8_t *settings, uint32_t len, uint64_t id, int32_t x0, int32_t z0, int32_t x1, int32_t z1,
+                       uint32_t *amounts, uint8_t *wells, uint32_t cap);
+/* A chunk of 32x32 tiles with all patches: a kind plus one, or 0, and the
+ * content of every tile, and its wells. Returns the bytes of those. */
+int32_t  tp_land_chunk(const uint8_t *settings, uint32_t len, int32_t cx, int32_t cz,
+                       uint8_t *kinds, uint32_t *amounts, uint8_t *wells, uint32_t cap);
 
 #ifdef __cplusplus
 }
