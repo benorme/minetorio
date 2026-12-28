@@ -380,7 +380,8 @@ def answers():
             {"side": s, "pos": [[round(v, 3) + 0. for v in c] for c in pos], "uv": uv} for s, pos, uv in track.all_of(track.mesh(t, piece, q, up), front, back, ends)]})
     laid = [line({k: v for k, v in w.items() if k != "quads"})[:-1] + ',"quads":[\n  ' + ",\n  ".join(map(line, w["quads"])) + "]}" for w in a["track"]]
     worlds = [line({k: v for k, v in w.items() if k != "quads"})[:-1] + ',"quads":[\n  ' + ",\n  ".join(map(line, w["quads"])) + "]}" for w in a["worlds"]]
-    return '{"places":[\n ' + ",\n ".join(map(line, a["places"])) + '],\n"wild":[\n ' + ",\n ".join(map(line, a["wild"])) + '],\n"worlds":[\n ' + ",\n ".join(worlds) + '],\n"track":[\n ' + ",\n ".join(laid) + "]}\n"
+    whole = {k: map(line, v) for k, v in a.items() if k not in ("worlds", "track")}
+    return "{" + ",\n".join('"%s":[\n ' % k + ",\n ".join(v) + "]" for k, v in {**whole, "worlds": worlds, "track": laid}.items()) + "}\n"
 
 
 def track_json():
