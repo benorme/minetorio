@@ -1003,12 +1003,14 @@ to over the picture, and takes it away again. It is the client's own and reaches
   through if they name what is left alone), splitters, pumps, storage chests, wagons and asteroid collectors; the side a
   splitter prefers; the way of buried belts, loaders and arms; what is in chests, wagons, tanks and at the ends of buried pipes, of
   many things the four there is most of; what requesting and buffer chests ask for, instead of what is in them; ammunition; what a
-  combinator reckons, and with what; icon and text of display panels; the names of train stops; better quality of any of these as
+  combinator reckons, and with what; where pipes join a machine, the fluid that its recipe has there and a blue arrow in or out; icon and text of display panels; the names of train stops; better quality of any of these as
   violet diamonds at the picture's lower left, one for each step and as in the menus, and a machine's own beside its icon. Not
   as bars: by those the item icons themselves tell a fast belt from a slow one.
+- *Joints of pipes* lie on the edge of the machine, low, and unlike its other marks it hides those on its far side: else nobody
+  could tell which side they are on. A drill shows them only where a fluid is wanted, pipes, tanks and pumps never.
 - *Not sure.* Taken from memory of the original, not looked up: whether it shows the ore under a drill, the arrows of
   arms without being told to in its settings, science packs in labs, fuel in boilers, reactors and engines, the requests of hubs and landing pads, the
-  item in a rocket, the arrows where pipes join a machine, and a requester's contents beside its requests. Of these we show the ore and
+  item in a rocket, and a requester's contents beside its requests. Of these we show the ore and
   the arrows of arms and leave the rest out. It has one mark for the quality of anything placed; we have it only on
   machines that show something else too. The core keeps no filters of loaders, so none are shown.
 
