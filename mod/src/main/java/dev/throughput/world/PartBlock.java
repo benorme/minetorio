@@ -35,6 +35,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class PartBlock extends Block {
 	public static final IntegerProperty FILL = IntegerProperty.create("fill", 1, 4);
 	public static final EnumProperty<Look> LOOK = EnumProperty.create("look", Look.class);
+	private static final float[] SHADE = {1, 0.88f, 0.78f, 0.7f};
 	private static final VoxelShape[] SHAPES = {Block.box(0, 0, 0, 16, 4, 16), Block.box(0, 0, 0, 16, 8, 16), Block.box(0, 0, 0, 16, 12, 16),
 			Shapes.block()};
 
@@ -113,10 +114,10 @@ public final class PartBlock extends Block {
 		return SHAPES[state.getValue(FILL) - 1];
 	}
 
-	/** A contact shadow. As a full block it would blacken the ground under open frames and wide ruins. */
+	/** A contact shadow, as deep as the thing is high. As a full block it would blacken the ground under open frames and wide ruins. */
 	@Override
 	protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
-		return 0.7f;
+		return SHADE[state.getValue(FILL) - 1];
 	}
 
 	@Override
