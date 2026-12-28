@@ -6,6 +6,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
@@ -578,13 +579,8 @@ public final class SimHost implements AutoCloseable {
 			}
 		}
 		case SimEvent.OreGone o -> {
-			// What it was is known only as long as the old chunk is at hand; it was read when the drill was built.
-			Tiles old = this.chunks.remove(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
-			int was = old == null ? 0 : old.ore()[ChunkData.index(o.x(), o.z())];
-
-			if (was > 0) {
-				this.sync.spent(o.surface(), o.x(), o.z(), this.protos.resources.get(was - 1).name());
-			}
+			this.chunks.remove(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
+			this.sync.spent(o.surface(), o.x(), o.z(), this.protos.resources.get(o.resource()).name());
 		}
 		case SimEvent.EntityEvent e -> {
 			Protos.EntityProto p = this.protos.entity(e.entity().proto());
@@ -1033,6 +1029,16 @@ public final class SimHost implements AutoCloseable {
 	/** Everything a machine's screen shows; null when it is gone. */
 	public @Nullable EntityDetail entity(int entity) {
 		return this.world.queryEntity(entity);
+	}
+
+	/** What the Alt view shows in a sim chunk, or null if that still has the sum {@code known}. */
+	public @Nullable Marks marks(int surface, int cx, int cz, long known) {
+		return this.world.queryMarks(surface, cx, cz, known);
+	}
+
+	/** The same for entities by id. */
+	public @Nullable Marks marks(int[] ids, long known) {
+		return this.world.queryMarksOf(ids, known);
 	}
 
 	/** See {@link NativeWorld#statistics}. Not for the threads that draw or tick. */

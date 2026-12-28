@@ -8,11 +8,14 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Times the game's main pass on the graphics chip: the terrain and all that moves,
- * without sky, screens or handing the picture over. The game's own timer covers the
- * whole frame, waiting included. Render thread.
+ * Times a part of the picture on the graphics chip: of the game's main pass the terrain
+ * and all that moves, without sky, screens or handing the picture over; of the Alt view
+ * its marks. The game's own timer covers the whole frame, waiting included. Render thread.
  */
-final class PassTimer {
+public final class PassTimer {
+	/** Around the marks of the Alt view, told by a mixin. */
+	public static @Nullable PassTimer marks;
+
 	private static final int SLOTS = 6;
 
 	private final boolean[] asked = new boolean[SLOTS];
@@ -21,12 +24,14 @@ final class PassTimer {
 	private int slot;
 	private int count;
 
-	PassTimer() {
-		LevelRenderEvents.BEFORE_RENDER_PASS.register(c -> before());
-		LevelRenderEvents.AFTER_RENDER_PASS.register(c -> after());
+	static PassTimer ofTheWorld() {
+		PassTimer t = new PassTimer();
+		LevelRenderEvents.BEFORE_RENDER_PASS.register(c -> t.before());
+		LevelRenderEvents.AFTER_RENDER_PASS.register(c -> t.after());
+		return t;
 	}
 
-	private void before() {
+	public void before() {
 		if (this.pool == null) {
 			this.pool = RenderSystem.getDevice().createTimestampQueryPool(SLOTS * 2);
 		}
@@ -46,7 +51,7 @@ final class PassTimer {
 		this.asked[this.slot] = false;
 	}
 
-	private void after() {
+	public void after() {
 		RenderSystem.getDevice().createCommandEncoder().writeTimestamp(this.pool, this.slot * 2 + 1);
 		this.asked[this.slot] = true;
 	}

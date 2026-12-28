@@ -195,20 +195,21 @@ if (project.hasProperty('held')) {
 	}
 }
 
-// `-Pguest=host -Pworld=<file.tps>` opens a factory to this machine alone; `-Pguest=guest`, started beside it, joins with a second game.
+// `-Pguest` starts two games: the one opens a factory (`-Pworld=<file.tps>`, else a made-up one) to this machine alone, and starts
+// the other, which joins it.
 if (project.hasProperty('guest')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
-		vmArg "-Dthroughput.test.guest=${project.property('guest')}"
+		def joins = project.property('guest') == 'joins'
+		vmArg "-Dthroughput.test.guest=${joins ? 'guest' : 'host'}"
 		vmArg '-Dthroughput.test.only=GuestClientTest'
 		vmArg "-Dthroughput.test.meet=${file('run/meet').absolutePath}"
+		programArgs '--username', joins ? 'Guest' : 'Host'
 
-		if (project.property('guest') == 'host') {
-			programArgs '--username', 'Host'
+		if (joins) {
+			runDir 'build/run/guest'
+		} else if (project.hasProperty('world')) {
 			vmArg "-Dthroughput.test.world=${project.property('world')}"
 			vmArg '-Xmx6G'
-		} else {
-			programArgs '--username', 'Guest'
-			runDir 'build/run/guest'
 		}
 	}
 }
@@ -265,7 +266,10 @@ if (project.hasProperty('factory')) {
 // `./gradlew runView -Pworld=<file.tps>`: what views of it cost to draw, in the game
 // as a player has it and not in step with a test. `-Pdistance=16` for a nearer horizon,
 // `-Pherd=100,400` for so many made-up creatures instead, and `-Plook=x,z,up,down,turn;...`
-// for a series of pictures from places of your own: tiles, blocks, degrees.
+// for a series of pictures from places of your own: tiles, blocks, degrees. With `-Palt=true`
+// those are measured without the Alt view, with it and without again, and with `-Pgrades=true`
+// what stands there gets better qualities first. `-Pmods=<jar or folder>`
+// adds other mods; a shader pack is chosen in `run/view/config/iris.properties`.
 if (project.hasProperty('world')) {
 	loom.runs.create('view') {
 		client()
@@ -280,6 +284,12 @@ if (project.hasProperty('world')) {
 
 		if (project.hasProperty('look')) {
 			vmArg "-Dthroughput.view.look=${project.property('look')}"
+			vmArg "-Dthroughput.view.alt=${project.findProperty('alt') ?: false}"
+			vmArg "-Dthroughput.view.grades=${project.findProperty('grades') ?: false}"
+		}
+
+		if (project.hasProperty('mods')) {
+			vmArg "-Dfabric.addMods=${project.property('mods')}"
 		}
 
 		vmArg '-Xmx6G'
@@ -311,10 +321,11 @@ if (project.hasProperty('places')) {
 	}
 }
 
-// `-Pordinary=<file.tps>`: also builds the machines of that file in a world with real hills.
+// `-Pordinary=<file.tps>`: also builds the machines of that file in a world with real hills. `-Pwhich=oil`: of the ore fields only the wells.
 if (project.hasProperty('ordinary')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.ordinary=${project.property('ordinary')}"
+		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
 	}
 }
 

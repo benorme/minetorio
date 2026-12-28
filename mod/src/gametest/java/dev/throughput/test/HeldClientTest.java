@@ -66,7 +66,7 @@ public final class HeldClientTest implements FabricClientGameTest {
 		try (TestSingleplayerContext game = context.worldBuilder().create()) {
 			game.getServer().runCommand("gamemode creative @a");
 			guest(context, game);
-			game.getServer().runCommand("throughput open " + factory);
+			game.getServer().runCommand("throughput open " + Path.of(factory).toAbsolutePath().normalize());
 
 			if (!game.getServer().computeOnServer(s -> SimHost.active() != null)) {
 				throw new AssertionError("the world must open");

@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 16;
+pub const ABI_VERSION: u32 = 20;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -706,6 +706,20 @@ pub const ROLE_HAND: u8 = 16;
 pub const ROLE_LANE: u8 = 17;
 pub const ANY_SLOT: u16 = u16::MAX;
 
+// ---- land made up from a seed. Lengths are tiles from where a player starts. ----
+/// Settings: seed u64, then frequency u16, size u16, richness u16 (each 256 on
+/// an ordinary map) for each of the kinds, water, trees, cliffs and nests, then
+/// for each kind least u16: how near its patches may have their middle, but
+/// for those a player begins with; 0 leaves it to the land
+pub const LAND_SETTINGS: usize = 80;
+/// iron-ore, copper-ore, coal, stone, uranium-ore, crude-oil, numbered from 0
+pub const LAND_KINDS: usize = 6;
+/// id u64, x i32, z i32 (the middle), reach i32, kind u8, first u8 (one of
+/// those a player begins with), pad u16
+pub const LAND_PATCH: usize = 24;
+/// x i32, z i32 (the middle), percent u32 (of a usual yield)
+pub const LAND_WELL: usize = 12;
+
 // ---- prototype tables: count u32, then per row: row_len u16 (bytes after this
 // field), name_len u16, name, fields. Row index is the id. Skip unknown tails.
 /// ground u8 (GROUND_*)
@@ -729,7 +743,8 @@ pub const TABLE_FLUIDS: u32 = 4;
 pub const TABLE_RECIPES: u32 = 5;
 /// level u32, power i32 (basis points), next u8 (255 = none)
 pub const TABLE_QUALITIES: u32 = 6;
-/// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out)
+/// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out),
+/// normal u32 (what is in a tile of one that never runs out and yields 100 %)
 pub const TABLE_RESOURCES: u32 = 7;
 /// max_level u32, ticks u32 (per unit at lab speed 1), n_packs u8, then per
 /// pack item u16, count u32; then first_level u32, n_needs u16 and tech u16 each
@@ -799,3 +814,79 @@ pub const RF_HIDDEN: u8 = 2;
 // stage ns u64 in tick order: actions, power, deadlines, belts, wake, fluids,
 // circuits, trains, robots, combat, space, statistics.
 pub const STATS: usize = 92;
+
+// ---- marks (tp_query_marks, tp_query_marks_of): what the Alt view shows of the entities whose
+// north-west tile lies in a chunk, but for trains, which are asked for by id.
+//    0 sum u64 over all that follows: the same sum, the same answer
+//    8 n_entities u32
+//   12 at_text u32, from the start of the answer
+// then per entity, only those with something to show, MARKED bytes:
+//    0 id u32, 4 x i32, 8 z i32 (the middle of its footprint)
+//   12 proto u16, 14 dir u8, 15 quality u8, 16 n_marks u32
+// and behind each its marks, MARK bytes:
+//    0 place u8 (MARK_MAKES to MARK_JOINT), 1 kind u8 (MARK_ITEM to MARK_SYMBOL)
+//    2 quality u8 (255 for the ordinary one), 3 flags u8 (MARK_LEAVE to MARK_GIVES)
+//    4 id u32
+// A MARK_TEXT is a place behind at_text: length u16 and UTF-8.
+pub const MARKS_HEADER: usize = 16;
+pub const MARKED: usize = 20;
+pub const MARK: usize = 8;
+/// Bytes of a text that are sent.
+pub const MARK_LETTERS: u32 = 32;
+/// The recipe of a machine, what a drill digs, the icon of a panel or speaker.
+pub const MARK_MAKES: u8 = 0;
+pub const MARK_MODULE: u8 = 1;
+pub const MARK_FILTER: u8 = 2;
+/// Up to four things in a chest, a wagon, a tank or a constant combinator.
+pub const MARK_HOLDS: u8 = 3;
+/// Up to four things a chest asks its network for.
+pub const MARK_ASKS: u8 = 4;
+pub const MARK_AMMO: u8 = 5;
+/// The way items go into the ground, and out of it, or through a loader.
+pub const MARK_WAY_IN: u8 = 6;
+pub const MARK_WAY_OUT: u8 = 7;
+/// The way an arm carries: against its direction.
+pub const MARK_CARRIES: u8 = 8;
+/// The side of a splitter served first; its id is 0 for left, 1 for right.
+pub const MARK_SIDE_IN: u8 = 9;
+pub const MARK_SIDE_OUT: u8 = 10;
+/// A combinator's operands, what it does with them and what it puts out.
+pub const MARK_FIRST: u8 = 11;
+pub const MARK_SIGN: u8 = 12;
+pub const MARK_SECOND: u8 = 13;
+pub const MARK_RESULT: u8 = 14;
+/// The name of a train stop, the text of a panel.
+pub const MARK_SAYS: u8 = 15;
+/// Where a pipe can join a machine. The id is the fluid (65535 for none yet) plus,
+/// from bit 16 on, four bits each: the tile of its footprint east and south of
+/// the north-west one, and the way out of it, in quarter turns.
+pub const MARK_JOINT: u8 = 16;
+/// The id is a row of the table of that name.
+pub const MARK_ITEM: u8 = 0;
+pub const MARK_FLUID: u8 = 1;
+pub const MARK_RECIPE: u8 = 2;
+pub const MARK_RESOURCE: u8 = 3;
+/// A signal id, with its quality in it.
+pub const MARK_SIGNAL: u8 = 4;
+/// A chunk of an asteroid, as in SignalKind::Chunk.
+pub const MARK_CHUNK: u8 = 5;
+/// An i32.
+pub const MARK_NUMBER: u8 = 6;
+pub const MARK_TEXT: u8 = 7;
+pub const MARK_ARROW: u8 = 8;
+/// A SIGN_* plus a number of its own.
+pub const MARK_SYMBOL: u8 = 9;
+/// A filter names what is left; a combinator is switched off.
+pub const MARK_LEAVE: u8 = 1;
+/// What a joint does; it can do both.
+pub const MARK_TAKES: u8 = 2;
+pub const MARK_GIVES: u8 = 4;
+/// Operators in the order of `tp_circuit::Op`.
+pub const SIGN_OP: u8 = 0;
+/// Comparisons in the order of `tp_circuit::Cmp`.
+pub const SIGN_CMP: u8 = 16;
+/// 0 the most, 1 the least, 2 how many, 3 any, 4 stack size, 5 rocket load,
+/// 6 by quality, 7 time.
+pub const SIGN_SELECT: u8 = 32;
+/// 0 open, 1 closed.
+pub const SIGN_SWITCH: u8 = 48;

@@ -66,6 +66,7 @@ crates/tp-combat   pollution, enemies, turrets, damage (§20)
 crates/tp-space    platforms, routes, rockets and cargo pods (§21; not in the world yet)
 crates/tp-sim      world, entities, inventories, machines, inserters, actions
 crates/tp-import   export bundle -> World (serde lives here)
+crates/tp-land     land made up from a seed: pure functions, no world (§12)
 crates/tp-ffi      C ABI cdylib used by the mod (§12)
 crates/tp-cli      headless: census, check, protos, import, check-world, run, checksum, bench
 exporter/          runs inside the player's Factorio, writes the bundle (§13)
@@ -583,7 +584,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 25), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 30), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -598,7 +599,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 16)
+## 12. C ABI (`tp-ffi`, version 20)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -626,6 +627,8 @@ i32  tp_view_set(void* w, u32 view, u16 surface, i32 cx, i32 cz, u16 near_radius
 i32  tp_frame_acquire(void* w, u32 view, const u8** ptr, u32* len)
 i32  tp_query_chunk(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
+i32  tp_query_marks(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
+i32  tp_query_marks_of(void* w, const u32* ids, u32 n, u8* buf, u32 cap)
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_player_force(void* w, u16 player)
 i32  tp_stats(void* w, u8* buf, u32 cap)
@@ -696,6 +699,14 @@ with their slots, and a list of facts `{key, unit, value i64}`. The unit says ho
 value, so one generic screen can show any class and a new fact does not change the layout. Then
 come *parts* `{tag, length, bytes}` for settings and state too rich for a fact; a reader skips
 tags it does not know (`parts.rs`).
+
+**Marks query.** What the Alt view shows (section 15) of the machines whose north-west tile lies in a chunk, eight bytes
+a mark: where it goes, what it is, its quality. Trains are asked for by id. A tick waits for readers that are inside, and
+this is asked again and again, so a chunk is read in goes of at most `BUDGET`, with the lock let go in between, and under
+it things are only copied. In every chunk of the big imported factory (28,366, on a busy ten-core machine, the best of five) half the goes took under
+1.2 us, 99.9 % under 18 and the longest 42; the fullest chunk took 14 goes and 93 us in all. The answer begins with a sum
+over the rest, so a reader knows one that has not changed before it looks into it. It is a view: nothing of it is in a
+snapshot or a checksum, and nothing in the tick keeps it.
 
 **Open differences**
 
@@ -917,7 +928,35 @@ takes the prototypes and what has been researched from an export or a world file
   for a block: the core would have to be told of every step anybody takes.
 - *Sun.* Here Minecraft's clock leads: the sheet's day is set to it (`SetDay`), at first and whenever
   it is off by a hundredth, as after a night slept through. Without a sky there is no sun, and none in the end.
-- *Drills* mine what lies below them. When one is built, the server looks down its area to the bottom of the
+- *Fields of ore* lie at the surface of the overworld, as in a factory world, in land that is made from now
+  on; explored land stays as it is, and so do Minecraft's own veins. Where they are, their shape and amounts come
+  from the generator of the core (`tp-land`, `nat.Land`), counted from where a player starts. `Sites` fits
+  them into Minecraft's land: a patch lies at the place nearest to its own, up to 62 tiles off, that is dry,
+  fairly even (most of it within 14 blocks of one height) and not close to a structure on the ground; if there is
+  none it is not there. Fields do not touch. Of two kinds the one that comes later in `Land.Ore` gives way, and two
+  of one kind each keep to their side of the middle between them. So a place depends on few others and
+  on the seed alone, whatever is explored first and by whomever. The four of the start are always
+  there, moved as far as they must be. `SitesTest` holds that, and at least 80 % of the generator's density on land.
+- *A field's ground* is laid by a feature (`FieldFeature`), chunk by chunk, in a step that Minecraft leaves empty,
+  so nothing else comes out in other places. The ore and 5 tiles round it are level; from there the land goes
+  back to what it was within 32 blocks. Rivers stay.
+- *A field's blocks* (`FieldBlock`) are the ground itself: what it looks like below, which ore, how much, in 32 steps.
+  They need no core. A drill's area is told from them (`SetOre`), each tile with its own ore and amount, for a well its
+  share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
+  tile used up (`OreGone`, which says what ore it was) becomes the bare ground, or when its chunk loads next (`Spent`). Uranium and oil take a drill.
+- *Wells of oil* lie in a ring of gravel, on which no tree grows: there is room for a pumpjack, and one sees them from above.
+- *Finding one.* `/throughput field` tells everybody how far and in which direction the nearest iron, copper, coal and stone lie, past
+  those that are mined out as far as loaded land shows it. Uranium and oil take cheats: they are to be found. Land nobody has
+  asked about takes some milliseconds a field to look into, so that is done on a background thread. `Sites.fields` gives the
+  fields of an area with kind, middle, size and amount, for a map; which of them somebody has been near is for the map to know.
+- *Digging a field by hand* (`Dig`) gives a piece and takes one unit from the tile; the block stays, and with the last unit
+  the whole tile becomes bare ground. If the core has the tile, it counts (`SetOre`). If not, the blocks do, without anything
+  saved: a tile goes down a step with the chance of one in the units between the two steps, so on the whole it gives
+  what it holds. With the wrong tool nothing is gained or lost. In Creative a block goes at once, and its share with it: that is
+  how one clears ground. Blasts, pistons, endermen, the wither and the dragon leave a field alone.
+  All four blocks of a tile have ore or none has: a river's bank does not cut one, and trunks put no dirt under
+  themselves there (`cannot_replace_below_tree_trunk`).
+- *Drills* off a field mine what lies below them. When one is built, the server looks down its area to the bottom of the
   world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
   tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.
 - *Pumps* draw from Minecraft's water. Before a pump is built or turned, the server looks at the tile it draws
@@ -951,6 +990,9 @@ flushed to the disk, and renamed once all three are there. One save at a time an
 memory: the next one waits. Leaving the world and `/save-all flush` wait for the disk. If it fails
 (a full disk), what was written is taken away, the last good save stays, and whoever plays is told:
 in the chat and, for those who have left, by a toast.
+How long the copy takes hangs on free processors: on a crowded Mac (load 62 to 120) 544 ms in the middle and 996 at worst with
+one thread, 168 and 348 with two, 70 and 201 with four, 56 and 240 with eight, so it uses eight. One save of 332 ms in a measured
+game was likely that; it is not proven. A save never skips its turn: the players' bags would be newer than the factory.
 
 **Ledger.** Items a player puts in are taken before the action is pushed and held under its
 sequence number. A rejection returns them, what did not fit comes back as `GiveItems`, and
@@ -1010,6 +1052,37 @@ bites, not the head behind it. It turns about its place, and its legs walk as it
 made as the models are read, and the first frame of a world draws one of each and one shot, unseen, so
 that no pipeline is made in the middle of a first fight.
 
+**The Alt view.** A key of ours (left Alt, Option on a Mac, to be changed in Minecraft's controls) lays what machines are set
+to over the picture, and takes it away again. It is the client's own and reaches the server in no way.
+
+- *When it asks* (`AltView`). Off, nothing is asked, kept or drawn. On, a thread of its own asks for the 7 by 7 sim chunks
+  round the camera: at once when an event told of a change in one, else the nearest nine twice a second and the rest every
+  four seconds, as nothing announces what comes and goes in chests, tanks and turrets. At most a hundred a second, five at
+  a time, and none before the last five are answered: on a slow computer the marks get older, not the belts slower.
+- *What it draws* (`AltMarks`, `AltIcons`). One buffer and one draw to a chunk, written again only when its answer changed.
+  The graphics chip turns the pictures to the camera, sizes them and lets them fade, so a frame costs the draws and
+  nothing by machine. Carriages are the exception: their few marks are copied each frame to where the renderer draws them.
+- *Size.* A machine's icon is about 0.6 of its shorter side, for a large one less, and is held between 2 and 13 % of the
+  picture's height. Each picture goes by its own size: it fades from 1.1 % and is gone at 0.6 %. So modules, arms and belts
+  vanish long before what a foundry makes, and a dense base seen from far off has no carpet over it.
+- *What hides it.* The marks are drawn when the world is finished, before the hand (`GameRendererMixin`), and are tested
+  against the world's depth as if they were on the near side of their machine: it does not hide them, and what stands
+  before it does.
+- *What it shows.* Recipes with their quality, and modules in a row below; what a drill digs; filters of arms (struck
+  through if they name what is left alone), splitters, pumps, storage chests, wagons and asteroid collectors; the side a
+  splitter prefers; the way of buried belts, loaders and arms; what is in chests, wagons, tanks and at the ends of buried pipes, of
+  many things the four there is most of; what requesting and buffer chests ask for, instead of what is in them; ammunition; what a
+  combinator reckons, and with what; where pipes join a machine, the fluid that its recipe has there and a blue arrow in or out; icon and text of display panels; the names of train stops; better quality of any of these as
+  violet diamonds at the picture's lower left, one for each step and as in the menus, and a machine's own beside its icon. Not
+  as bars: by those the item icons themselves tell a fast belt from a slow one.
+- *Joints of pipes* lie on the edge of the machine, low, and unlike its other marks it hides those on its far side: else nobody
+  could tell which side they are on. A drill shows them only where a fluid is wanted, pipes, tanks and pumps never.
+- *Not sure.* Taken from memory of the original, not looked up: whether it shows the ore under a drill, the arrows of
+  arms without being told to in its settings, science packs in labs, fuel in boilers, reactors and engines, the requests of hubs and landing pads, the
+  item in a rocket, and a requester's contents beside its requests. Of these we show the ore and
+  the arrows of arms and leave the rest out. It has one mark for the quality of anything placed; we have it only on
+  machines that show something else too. The core keeps no filters of loaders, so none are shown.
+
 **Track** is laid by `TrackKit` as `art/field/TRACK.md` says: each kind of piece is made once for each
 turn and height when the models are bound, and a chunk's mesh only takes those with an offset. The
 tiles under a piece (`TrackPath.mark`) are worked out once for each shape. A carriage is drawn on the
@@ -1027,7 +1100,7 @@ chord between its joints, its frames turned to the line; the core sends the angl
 - Liquid under foundation and ice platform is not one block lower, as their art would like
   (`art/field/README.md`): a lake has one level, and a bank a block high could not be climbed.
 - In an ordinary world: no steps between sheets, no way yet to turn Minecraft's items into the factory's
-  or back, no oil, and an ore block dug by hand under a drill is still counted, as is water taken from a pump.
+  or back, and an ore block of Minecraft's dug by hand under a drill is still counted, as is water taken from a pump.
 - Lake beds next to land made later keep their depth, so they meet it in a wall, not a slope.
 
 ## 16. Fluids (`tp-fluid`)

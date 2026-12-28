@@ -26,12 +26,16 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.util.HttpUtil;
 
 /**
- * Two games on one machine: what a guest has of somebody else's factory. {@code -Pguest=host -Pworld=<file.tps>} opens it to this
- * machine alone, {@code -Pguest=guest}, started beside it, joins. They tell each other through files how far they are.
+ * Two games on one machine: what a guest has of somebody else's factory. {@code -Pguest} opens a made-up one to this machine alone,
+ * or with {@code -Pworld=<file.tps>} that one, and starts the second game, which joins. They tell each other through files how far
+ * they are.
  */
 public final class GuestClientTest implements FabricClientGameTest {
 	private static final Path MEET = Path.of(System.getProperty("throughput.test.meet", "."));
+	/** The folder of the mod. */
+	private static final Path HERE = Path.of("../../..").toAbsolutePath().normalize();
 	private ClientGameTestContext context;
+	private Process other;
 
 	private static void check(boolean ok, String what) {
 		if (!ok) {
@@ -50,7 +54,7 @@ public final class GuestClientTest implements FabricClientGameTest {
 	}
 
 	private String hear(String what) {
-		until(what, 240, () -> Files.exists(MEET.resolve(what)));
+		until(what, 600, () -> Files.exists(MEET.resolve(what)));
 
 		try {
 			return Files.readString(MEET.resolve(what));
@@ -65,12 +69,13 @@ public final class GuestClientTest implements FabricClientGameTest {
 
 		while (!done.getAsBoolean()) {
 			check(System.nanoTime() < end, "waited in vain: " + what);
+			check(this.other == null || this.other.isAlive() || this.other.exitValue() == 0, "the other game broke off; waited for: " + what);
 			this.context.waitTick();
 		}
 	}
 
 	private void shot(String name) {
-		this.context.takeScreenshot(TestScreenshotOptions.of("guest-" + name).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
+		this.context.takeScreenshot(TestScreenshotOptions.of("guest-" + name).disableCounterPrefix().withDestinationDir(HERE.resolve("run/screenshots")));
 	}
 
 	@Override
@@ -92,8 +97,20 @@ public final class GuestClientTest implements FabricClientGameTest {
 	}
 
 	private void host() {
+		String real = System.getProperty("throughput.test.world");
+
+		try {
+			Files.createDirectories(MEET);
+
+			for (String old : new String[] {"port", "placed", "done"}) {
+				Files.deleteIfExists(MEET.resolve(old));
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+
 		try (TestSingleplayerContext game = this.context.worldBuilder().create()) {
-			game.getServer().runCommand("throughput open " + System.getProperty("throughput.test.world"));
+			game.getServer().runCommand("throughput open " + (real != null ? real : HERE.resolve("src/test/resources/line.tps")));
 			String first = game.getServer().computeOnServer(s -> {
 				check(SimHost.active() != null, "the world must open");
 				return SimHost.active().protos().surfaces.getFirst().name();
@@ -110,7 +127,15 @@ public final class GuestClientTest implements FabricClientGameTest {
 				}
 			});
 			say("port", String.valueOf(port));
-			until("the guest", 240, () -> game.getServer().computeOnServer(s -> s.getPlayerList().getPlayerCount()) == 2);
+			String[] start = {HERE.resolve("gradlew").toString(), "--console=plain", "--offline", "runClientGameTest", "-Pguest=joins"};
+
+			try {
+				this.other = new ProcessBuilder(start).directory(HERE.toFile()).inheritIO().start();
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+
+			until("the guest", 600, () -> game.getServer().computeOnServer(s -> s.getPlayerList().getPlayerCount()) == 2);
 
 			for (String c : new String[] {
 				"gamerule minecraft:send_command_feedback false",
@@ -131,6 +156,13 @@ public final class GuestClientTest implements FabricClientGameTest {
 			shot("seen-by-host");
 			say("placed", "");
 			hear("done");
+			until("the other game's end", 120, () -> !this.other.isAlive());
+			check(this.other.exitValue() == 0, "the other game ended with " + this.other.exitValue());
+		} finally {
+			if (this.other != null) {
+				this.other.descendants().forEach(ProcessHandle::destroy);
+				this.other.destroy();
+			}
 		}
 	}
 
@@ -160,7 +192,7 @@ public final class GuestClientTest implements FabricClientGameTest {
 			this.context.waitTicks(10);
 			int[] n = this.context.computeOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).lengths());
 			Throughput.LOG.info("GUEST {}: {} lines", t, Arrays.toString(n));
-			check(t != Tab.values()[0] || n[0] > 5, "a guest has the same figures as the host");
+			check(t != Tab.ITEMS || n[0] > 0, "a guest has the figures of the host's factory");
 			shot("statistics-" + t.name().toLowerCase(java.util.Locale.ROOT));
 		}
 

@@ -182,12 +182,12 @@ class WildTest {
 	@Test
 	void farBeginsBeyondTheChunksNearby() {
 		Vec3 at = new Vec3(8, Surfaces.PART_Y, 8);
-		assertFalse(Distance.beyond(at, 56, 0, 0));
-		assertFalse(Distance.beyond(at, 56, 3, 0));
-		assertFalse(Distance.beyond(at, 56, 4, 0), "its near edge is 56 blocks off");
-		assertTrue(Distance.beyond(at, 56, 5, 0));
-		assertTrue(Distance.beyond(at, 56, -5, 0));
-		assertTrue(Distance.beyond(at, 56, 3, 4));
-		assertTrue(Distance.beyond(at.add(0, 60, 0), 56, 0, 0), "from above too");
+		assertFalse(Distance.beyond(at, 56, 0, Surfaces.PART_Y, 0));
+		assertFalse(Distance.beyond(at, 56, 3, Surfaces.PART_Y, 0));
+		assertFalse(Distance.beyond(at, 56, 4, Surfaces.PART_Y, 0), "its near edge is 56 blocks off");
+		assertTrue(Distance.beyond(at, 56, 5, Surfaces.PART_Y, 0));
+		assertTrue(Distance.beyond(at, 56, -5, Surfaces.PART_Y, 0));
+		assertTrue(Distance.beyond(at, 56, 3, Surfaces.PART_Y, 4));
+		assertTrue(Distance.beyond(at.add(0, 60, 0), 56, 0, Surfaces.PART_Y, 0), "from above too");
 	}
 }
