@@ -792,8 +792,11 @@ and texture from code, so the look stays coherent and nothing is hand-copied.
   it becomes (`HeldModel`): in either hand, in the hands of others, lying on the ground, in a
   frame. It is made of the same drawing, at rest, once for each item, and goes through
   Minecraft's own drawing of items, so shader packs have it too. It takes no more of the view
-  than one of Minecraft's blocks; what is long lies across. On the ground at most 250 of its
-  faces are left, the longest. Seeds and floors stay pictures.
+  than one of Minecraft's blocks; what is long lies across. On the ground only its
+  largest faces are left, 120 before the feet and 60 from four blocks off, so that a heap of the
+  largest machines costs about as much as one of stone; from sixteen blocks off it is its picture
+  again. A guest's game knows nothing of the factory, and there the item's name says what it
+  becomes. Menus never make one. Seeds and floors stay pictures.
 
 ## 15. Mod
 

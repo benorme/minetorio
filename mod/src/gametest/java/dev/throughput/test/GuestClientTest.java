@@ -189,10 +189,14 @@ public final class GuestClientTest implements FabricClientGameTest {
 		for (Tab t : Tab.values()) {
 			this.context.runOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).open(t));
 			until("an answer for " + t, 30, () -> this.context.computeOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).ready()));
+
+			if (t == Tab.ITEMS) {
+				until("the figures of the host's factory", 60, () -> this.context.computeOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).lengths()[0]) > 0);
+			}
+
 			this.context.waitTicks(10);
 			int[] n = this.context.computeOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).lengths());
 			Throughput.LOG.info("GUEST {}: {} lines", t, Arrays.toString(n));
-			check(t != Tab.ITEMS || n[0] > 0, "a guest has the figures of the host's factory");
 			shot("statistics-" + t.name().toLowerCase(java.util.Locale.ROOT));
 		}
 

@@ -111,7 +111,7 @@ public final class HeldClientTest implements FabricClientGameTest {
 
 			for (String item : items) {
 				int[] faces = context.computeOnClient(mc -> HeldModel.faces(item));
-				Throughput.LOG.info("HELD {}: {} faces in the hand, {} on the ground", item, faces[0], faces[1]);
+				Throughput.LOG.info("HELD {}: {} faces in the hand, {} on the ground, {} further off", item, faces[0], faces[1], faces[2]);
 
 				if (faces[0] == 0) {
 					throw new AssertionError(item + " has no small one of itself");
@@ -165,34 +165,13 @@ public final class HeldClientTest implements FabricClientGameTest {
 			shot(context, "all-framed");
 			game.getServer().runCommand("kill @e[type=minecraft:item_frame]");
 			context.waitTicks(20);
-			heaps(context, game, "nothing", null, 0);
-			heaps(context, game, "stone", "minecraft:stone", 0);
-			heaps(context, game, "plates", "iron-plate", 0);
-
-			for (int n : new int[] {250, 120, 60, 30}) {
-				heaps(context, game, "refineries of " + n, "oil-refinery", n);
-			}
-
-			heaps(context, game, "stone again", "minecraft:stone", 0);
-
-			for (int n : new int[] {120, 60, 30}) {
-				context.runOnClient(mc -> {
-					HeldModel.LYING = n;
-					HeldModel.forget();
-				});
-
-				for (int i = 0; i < items.size(); i++) {
-					String where = String.format(Locale.ROOT, "~%.2f ~%.2f ~%.2f", (i % ROW - (ROW - 1) / 2.0) * 0.45, 2.9 - i / ROW * 0.35, -2.8);
-					game.getServer().runCommand("execute as @a at @s run summon minecraft:item " + where + " {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:" + data(items.get(i), 1) + "}");
-				}
-
-				context.waitTicks(20);
-				shot(context, "close-" + n);
-				game.getServer().runCommand("kill @e[type=minecraft:item]");
-				context.waitTicks(10);
-			}
-
-			heaps(context, game, "nothing again", null, 0);
+			heaps(context, game, "nothing", null);
+			heaps(context, game, "stone", "minecraft:stone");
+			heaps(context, game, "plates", "iron-plate");
+			heaps(context, game, "refineries", "oil-refinery");
+			heaps(context, game, "locomotives", "locomotive");
+			heaps(context, game, "stone again", "minecraft:stone");
+			heaps(context, game, "nothing again", null);
 			framed(context, game, "stone", List.of("minecraft:stone"));
 			framed(context, game, "all kinds", items);
 			framed(context, game, "refineries", List.of("oil-refinery"));
@@ -257,14 +236,7 @@ public final class HeldClientTest implements FabricClientGameTest {
 		game.getServer().runCommand("clear @a");
 	}
 
-	private static void heaps(ClientGameTestContext context, TestSingleplayerContext game, String what, String item, int faces) {
-		if (faces > 0) {
-			context.runOnClient(mc -> {
-				HeldModel.LYING = faces;
-				HeldModel.forget();
-			});
-		}
-
+	private static void heaps(ClientGameTestContext context, TestSingleplayerContext game, String what, String item) {
 		for (int i = 0; item != null && i < 64; i++) {
 			String where = String.format(Locale.ROOT, "~%.2f ~%.2f ~%.2f", (i % 8 - 3.5) * 0.7, 2.6 - i / 8 * 0.5, -5.0);
 			game.getServer().runCommand("execute as @a at @s run summon minecraft:item " + where + " {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:" + data(item, 1 + i % 50) + "}");
