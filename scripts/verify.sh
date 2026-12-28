@@ -3,20 +3,21 @@
 # Works on the repository it is started in, else on the one it belongs to.
 usage() {
 	cat <<'U'
-usage: scripts/verify.sh [--quick] [--java] [--art] [--bundle <dir>] [--ticks N]
+usage: scripts/verify.sh [--quick] [--java] [--art] [--bundle <dir>] [--ticks N] [--root <dir>]
 
   --quick         only the crates changed since origin/main, and the rules
   --java          also the mod's unit tests (not the in-game ones)
   --art           also compare the generated art with the generator
   --bundle <dir>  the export to import; default: the newest format under local/export
   --ticks N       length of the determinism and bench runs, default 600
+  --root <dir>    the checkout to check, when not the one it is started in
 
 Exit code: 0 nothing failed, 1 something failed, 2 wrong usage.
 U
 }
 bad_usage() { echo "verify: $1" >&2; usage >&2; exit 2; }
 
-quick= java= art= bundle= ticks=600
+quick= java= art= bundle= root= ticks=600
 while [ $# -gt 0 ]; do
 	case $1 in
 	--quick) quick=1 ;;
@@ -24,6 +25,7 @@ while [ $# -gt 0 ]; do
 	--art) art=1 ;;
 	--bundle) [ $# -gt 1 ] || bad_usage "--bundle needs a folder"; bundle=$2; shift ;;
 	--ticks) [ $# -gt 1 ] || bad_usage "--ticks needs a number"; ticks=$2; shift ;;
+	--root) [ $# -gt 1 ] || bad_usage "--root needs a folder"; root=$2; shift ;;
 	-h | --help) usage; exit 0 ;;
 	*) bad_usage "unknown argument $1" ;;
 	esac
@@ -36,7 +38,12 @@ fi
 
 here=$(cd "$(dirname "$0")" && pwd)
 helper=$here/verify_report.py
-root=$PWD
+if [ -n "$root" ]; then
+	root=$(cd "$root" 2>/dev/null && pwd) || bad_usage "--root: no such folder"
+	[ -d "$root/crates/tp-cli" ] || bad_usage "--root: not a checkout of this repository"
+else
+	root=$PWD
+fi
 while [ "$root" != / ] && [ ! -d "$root/crates/tp-cli" ]; do root=$(dirname "$root"); done
 [ "$root" != / ] || root=$(dirname "$here")
 
@@ -107,6 +114,7 @@ settle() {
 	[ -z "$what" ] || row "exports" WARN "$(printf '%s' "$what" | tr '\n' ';'); tests that read it may fail"
 }
 
+rust_tests() {
 packages=--workspace
 if [ -n "$quick" ]; then
 	if base=$(git merge-base origin/main HEAD 2>/dev/null) &&
@@ -127,13 +135,13 @@ else
 	settle
 	say "building the tests ($packages)"
 	# shellcheck disable=SC2086
-	if ! cargo test $packages --release --no-run --message-format=json-render-diagnostics \
+	if ! cargo test $packages --profile quick --no-run --message-format=json-render-diagnostics \
 		>"$logs/tests-build.json" 2>"$logs/tests-build.log"; then
 		row "rust tests" FAIL "does not build: $(reason "$logs/tests-build.log")"
 	else
 		say "running the tests"
 		# shellcheck disable=SC2086
-		cargo test $packages --release --no-fail-fast 2>&1 | tee "$logs/tests.log" |
+		cargo test $packages --profile quick --no-fail-fast 2>&1 | tee "$logs/tests.log" |
 			python3 "$helper" tests "$logs/tests-build.json" "$logs/tests.row"
 		code=${PIPESTATUS[0]}
 		IFS=$'\t' read -r status detail <"$logs/tests.row"
@@ -145,7 +153,10 @@ else
 	fi
 fi
 
+}
+
 # ---- 2. determinism rules --------------------------------------------------
+rules() {
 if python3 "$helper" rules "$root" "$logs/rules.row" >"$logs/rules.log" 2>&1; then
 	grep '^crates/' "$logs/rules.log"
 	IFS=$'\t' read -r status detail <"$logs/rules.row"
@@ -153,6 +164,7 @@ if python3 "$helper" rules "$root" "$logs/rules.row" >"$logs/rules.log" 2>&1; th
 else
 	row "determinism rules" FAIL "the checker broke: $(reason "$logs/rules.log")"
 fi
+}
 
 # ---- 3. the real save ------------------------------------------------------
 real_save() {
@@ -187,23 +199,37 @@ real_save() {
 	row "import" "${status:-FAIL}" "$(basename "$bundle"): ${detail:-see import.log}"
 	if [ "${status:-FAIL}" = FAIL ] || [ ! -s "$world" ]; then
 		row "determinism" SKIP "no world was imported"
-		row "bench" SKIP "no world was imported"
 		return
 	fi
 
-	say "running $ticks ticks twice"
-	if one=$("$cli" checksum "$world" --ticks "$ticks" 2>"$logs/checksum.log") &&
-		two=$("$cli" checksum "$world" --ticks "$ticks" 2>>"$logs/checksum.log") && [ -n "$one" ]; then
-		printf '%s\n%s\n' "$one" "$two" >>"$logs/checksum.log"
+	say "running $ticks ticks twice, side by side"
+	"$cli" checksum "$world" --ticks "$ticks" >"$logs/checksum.1" 2>"$logs/checksum.log" &
+	one=$!
+	"$cli" checksum "$world" --ticks "$ticks" >"$logs/checksum.2" 2>"$logs/checksum.2.log"
+	two=$?
+	wait "$one"
+	one=$?
+	if [ "$one" -eq 0 ] && [ "$two" -eq 0 ] && [ -s "$logs/checksum.1" ]; then
+		one=$(cat "$logs/checksum.1") two=$(cat "$logs/checksum.2")
 		if [ "$one" = "$two" ]; then
 			row "determinism" PASS "$ticks ticks twice, both $one"
 		else
 			row "determinism" FAIL "$ticks ticks twice: $one, then $two"
 		fi
 	else
+		cat "$logs/checksum.2.log" >>"$logs/checksum.log"
 		row "determinism" FAIL "checksum broke: $(reason "$logs/checksum.log")"
 	fi
+}
 
+# Timed after everything else has finished, never beside it.
+bench() {
+	local cli=$CARGO_TARGET_DIR/release/tp-cli status detail before
+	[ -z "$quick" ] || return 0
+	if [ ! -s "$world" ]; then
+		row "bench" SKIP "no world was imported"
+		return
+	fi
 	say "timing $ticks ticks"
 	before=$(python3 "$helper" load)
 	"$cli" bench "$world" --ticks "$ticks" >"$logs/bench.log" 2>&1
@@ -211,9 +237,9 @@ real_save() {
 	IFS=$'\t' read -r status detail <"$logs/bench.row"
 	row "bench" "${status:-FAIL}" "${detail:-see bench.log}"
 }
-real_save
 
 # ---- 4. Java and art -------------------------------------------------------
+java_tests() {
 if [ -z "$java" ]; then
 	row "java tests" SKIP "not asked for (--java)"
 else
@@ -232,6 +258,8 @@ else
 		row "java tests" "${status:-FAIL}" "${detail:-see java.log}"
 	fi
 fi
+}
+art_check() {
 if [ -z "$art" ]; then
 	row "art" SKIP "not asked for (--art)"
 else
@@ -242,6 +270,21 @@ else
 		row "art" FAIL "$(tail -1 "$logs/art.log" | cut -c1-160)"
 	fi
 fi
+
+}
+
+# ---- running them ----------------------------------------------------------
+# No part needs another's result, so they run side by side; cargo queues their
+# builds by itself. Each writes its own rows, and the table keeps the old order.
+n=0
+for part in rust_tests rules real_save java_tests art_check; do
+	n=$((n + 1))
+	(rows=$logs/rows.$n; : >"$rows"; "$part") &
+done
+wait
+cat "$logs"/rows.[1-5] >"$rows"
+for n in 1 2 3 4 5; do [ -s "$logs/rows.$n" ] || row "part $n" FAIL "ended without a result"; done
+bench
 
 # ---- the table -------------------------------------------------------------
 echo

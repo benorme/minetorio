@@ -29,6 +29,12 @@ debug = false
 # Unwinding stays on so tp-ffi can catch a core panic at the boundary and
 # report it instead of taking the whole game down.
 
+# For tests: the same optimisation without the link-time pass, which is most of
+# the work when some fifty test programs are each linked on their own.
+[profile.quick]
+inherits = "release"
+lto = "off"
+
 [profile.dist]
 inherits = "release"
 lto = "fat"
