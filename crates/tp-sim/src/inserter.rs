@@ -325,7 +325,7 @@ impl World {
         let share = if electric { BP as u64 } else { source.effectivity.max(1) as u64 };
         let paid = electric || source.kind == source::BURNER;
         let cost = |uj: u64| if paid { ((uj * BP as u64 / share + (1 << 15)) >> 16).min(u32::MAX as u64) as u32 } else { 0 };
-        let fire = self.fire_new(source);
+        let fire = self.fire_new(source, info);
         self.inserters.hot.push(Hot {
             job: Job::idle(ClockId::WORLD, CLOCK_ONE),
             id,

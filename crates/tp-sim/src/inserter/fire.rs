@@ -25,6 +25,8 @@ state_struct! {
         burnt: InvId,
         /// Kinds of fuel it burns.
         mask: u64,
+        /// Whose statistics the fuel counts in.
+        row: u16,
         /// Heat left of what is lit, in microjoules.
         heat: u64,
         /// What the present swing takes per tick, and how many ticks of it are
@@ -59,7 +61,7 @@ impl Inserters {
 }
 
 impl World {
-    pub(super) fn fire_new(&mut self, s: &EnergySource) -> u32 {
+    pub(super) fn fire_new(&mut self, s: &EnergySource, info: &crate::entity::EntityInfo) -> u32 {
         if s.kind != source::BURNER {
             return NO_FIRE;
         }
@@ -67,6 +69,7 @@ impl World {
             fuel: self.inv.alloc(s.fuel_slots.max(1), false),
             burnt: if s.burnt_slots > 0 { self.inv.alloc(s.burnt_slots, false) } else { InvId::NONE },
             mask: s.fuel_mask,
+            row: self.stats.row(info.surface, info.force),
             heat: s.start,
             rate: 0,
             short: 0,
@@ -145,7 +148,7 @@ impl World {
             let need = draw * ticks as u64;
             f.rate = draw;
             f.short = 0;
-            if !self.inv.burn(&mut self.ents, &protos, (f.fuel, f.burnt), &mut f.heat, need) {
+            if !self.inv.burn(&mut self.ents, &protos, (f.fuel, f.burnt), &mut f.heat, need, (&mut self.stats, f.row)) {
                 let go = if draw == 0 { ticks } else { (f.heat / draw).min(ticks as u64) as u32 };
                 f.heat -= draw * go as u64;
                 f.short = ticks - go;
@@ -209,7 +212,7 @@ impl World {
         let g = &mut self.inserters.fires[self.inserters.cold[i].fire as usize];
         let need = f.rate * f.short as u64;
         g.dry = false;
-        if self.inv.burn(&mut self.ents, &protos, (f.fuel, f.burnt), &mut g.heat, need) {
+        if self.inv.burn(&mut self.ents, &protos, (f.fuel, f.burnt), &mut g.heat, need, (&mut self.stats, f.row)) {
             g.short = 0;
         } else {
             let go = (g.heat / f.rate.max(1)).min(f.short as u64) as u32;
