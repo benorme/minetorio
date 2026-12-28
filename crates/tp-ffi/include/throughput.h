@@ -17,7 +17,7 @@
  *                  reader sees the world between two ticks and never inside
  *                  one. tp_world_copy takes it for a moment to hand queued
  *                  actions to the world, then only reads.
- *   Read lock      tp_query_chunk, tp_query_entity, tp_proto_table, tp_stats,
+ *   Read lock      tp_query_chunk, tp_query_entity, tp_proto_table, tp_stats, tp_statistics,
  *                  tp_checksum, and tp_world_copy while it copies. They run
  *                  beside each other and wait for at most the tick in progress;
  *                  a tick waits for the readers already inside.
@@ -56,7 +56,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 14
+#define TP_ABI_VERSION 16
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -509,6 +509,11 @@ int32_t  tp_proto_table(void *w, uint32_t kind, uint8_t *buf, uint32_t cap);
  * told about is in the force marked there as the players' own. */
 int32_t  tp_player_force(void *w, uint16_t player);
 int32_t  tp_stats(void *w, uint8_t *buf, uint32_t cap);
+/* What was made, used, built, lost, polluted and drawn, now and over time. The question
+ * is text, such as "kind=items&surface=nauvis&span=1h&top=10", the answer JSON; both are
+ * described in scripts/README.md. TP_E_ARG and tp_last_error tell of a bad question. Sizing
+ * it with buf = NULL costs as much as the answer, so rather begin with a large buffer. */
+int32_t  tp_statistics(void *w, const uint8_t *question, uint32_t len, uint8_t *buf, uint32_t cap);
 
 #ifdef __cplusplus
 }

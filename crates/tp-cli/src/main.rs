@@ -70,6 +70,12 @@ const COMMANDS: &[Command] = &[
         run: world::made,
     },
     Command {
+        name: "stats",
+        args: "<world.tps> [--ticks N] [--json] [kind=items span=1h surface=NAME sort=falling ...]...",
+        about: "ask what was made, used, built, killed, polluted and drawn, or which machines are idle; after N ticks",
+        run: world::stats,
+    },
+    Command {
         name: "scenes",
         args: "<bundle> <scenes.json> [--only NAME]",
         about: "build and run the bench's scenes in empty worlds, as JSON lines (bench/README.md)",

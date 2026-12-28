@@ -51,6 +51,7 @@ impl Ctx<'_> {
                 amount: fluid_units(num(p, "amount", 0.0)),
                 temp: num(p, "temperature", f64::MIN),
                 no_bonus: 0,
+                no_stats: 0,
             })
             .collect()
     }
