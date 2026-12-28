@@ -215,6 +215,7 @@ public final class BakedTpModel {
 	private volatile @Nullable List<Group> whole;
 	/** How far any of it reaches from its middle, across the ground, in blocks. */
 	private final float reach;
+	private final boolean touches;
 	/** Shape to static faces, cut and lit, in units in the model's own space. */
 	private final ConcurrentHashMap<Integer, List<BakedQuad>> shapes = new ConcurrentHashMap<>();
 	/** (shape, dir) to quads per tile, row by row of the turned footprint. */
@@ -224,6 +225,29 @@ public final class BakedTpModel {
 		this.model = model;
 		this.sprites = sprites;
 		this.reach = span();
+		this.touches = touches(model);
+	}
+
+	/** Whether it has still faces on its outline, which may hide or be hidden by those of the next thing. */
+	public boolean touches() {
+		return this.touches;
+	}
+
+	private static boolean touches(TpModel model) {
+		for (TpModel.Part p : model.parts()) {
+			for (TpModel.Quad q : p.dynamic() ? List.<TpModel.Quad>of() : p.quads()) {
+				for (int axis = 0; axis < 3; axis += 2) {
+					float a = q.pos()[axis];
+					float far = (axis == 0 ? model.w() : model.h()) * ModelBox.UNITS;
+
+					if ((a == 0 || a == far) && a == q.pos()[3 + axis] && a == q.pos()[6 + axis] && a == q.pos()[9 + axis]) {
+						return true;
+					}
+				}
+			}
+		}
+
+		return false;
 	}
 
 	float reach() {
