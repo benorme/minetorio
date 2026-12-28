@@ -1,0 +1,45 @@
+# Runs what scripts/try.sh asks for on GitHub's machines, each line of .github/try on one of its own:
+#     game <gradle options>    the game without a screen, `runClientGameTest`
+#     java [gradle options]    the mod's unit tests
+#     rust [cargo options]     the core's tests
+# The log and the pictures come back as refs/results/<name>/<line>, which no clone fetches by itself.
+name: try
+on:
+  push:
+    branches: ['try/**']
+permissions:
+  contents: write
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      lines: ${{ steps.read.outputs.lines }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: echo "lines=$(jq -cRn '[inputs | select(length > 0)] | to_entries' .github/try)" >>"$GITHUB_OUTPUT"
+  run:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        line: ${{ fromJSON(needs.plan.outputs.lines) }}
+    name: ${{ matrix.line.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run it
+        env:
+          LINE: ${{ matrix.line.value }}
+        run: scripts/try_there.sh
+      - name: Send back what came of it
+        if: always()
+        env:
+          PLACE: refs/results/${{ github.ref_name }}/${{ matrix.line.key }}
+        run: |
+          mkdir -p out && cp -r mod/run/screenshots mod/run/crash-reports out/ 2>/dev/null || true
+          export GIT_INDEX_FILE=$RUNNER_TEMP/index
+          (cd out && git --git-dir=../.git --work-tree=. add -A -f .)
+          git config user.name try && git config user.email try@localhost
+          git push -f origin "$(git commit-tree -m result "$(git write-tree)"):$PLACE"
