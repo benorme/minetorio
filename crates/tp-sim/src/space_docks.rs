@@ -618,8 +618,10 @@ impl World {
     /// Raise the next rocket if there is place and parts for one, and have the
     /// machine make parts as long as they are of use.
     pub(crate) fn silo_advance(&mut self, k: usize) {
+        let mut used = 0;
         let s = &mut self.space.silos[k];
         if s.rocket == rocket::NONE && s.parts >= s.need {
+            used = s.need;
             s.parts -= s.need;
             s.rocket = rocket::RAISING;
             let proto = self.ents.info(s.id).map_or(EntityProtoId::NONE, |i| i.proto);
@@ -629,6 +631,9 @@ impl World {
         }
         let (id, held) = (s.id, s.parts >= s.need);
         if let Some(i) = self.crafter_row(id) {
+            if used > 0 {
+                self.silo_use(i, used);
+            }
             self.crafter_hold(i, held);
         }
     }
@@ -923,7 +928,11 @@ impl World {
         let st = ItemStack { item: a.item, quality: QualityId(0), count: 1 };
         if st.item.is_some() {
             let (inv, cap) = (self.space.collectors[i].inv, self.inv.stack_size(st.item));
-            self.inv.insert(&mut self.ents, inv, st, cap, None);
+            let n = self.inv.insert(&mut self.ents, inv, st, cap, None);
+            if let Some(info) = self.ents.info(self.space.collectors[i].id) {
+                let row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len());
+                self.stats.rows[row as usize].made[st.item.idx()] += n as u64;
+            }
         }
         self.collector_refresh(i);
     }

@@ -25,7 +25,8 @@ state_struct! {
         pub entity: EntityProtoId,
         /// Its body in combat is that of `entity`, which must not block. What it
         /// does to what it hits: a damage type, and points for each point of
-        /// health it has left, in 1/65536. VERIFY.
+        /// health the collision costs it, in 1/65536. See
+        /// [`SpaceProtos::impact`] for what is known of it.
         pub damage: u8,
         pub damage_per_health: u32,
         /// Its pieces must be listed before it.
@@ -136,6 +137,11 @@ state_struct! {
         pub rocket_lift: u64,
         /// Slots of a pod that a hub drops.
         pub pod_slots: u16,
+        /// Asteroids do this part of their damage, in 1/65536, to a platform
+        /// that stands still, and all of it from this speed on, in 1/2^32
+        /// distance units per tick.
+        pub impact_at_rest: u32,
+        pub impact_full_speed: u64,
     }
 }
 impl Default for SpaceProtos {
@@ -152,11 +158,30 @@ impl Default for SpaceProtos {
             starter: Default::default(),
             rocket_lift: 1_000_000,
             pod_slots: 10,
+            impact_at_rest: 1 << 16,
+            impact_full_speed: 0,
         }
     }
 }
 
 impl SpaceProtos {
+    /// Damage in 1/65536 point from an asteroid of a kind with `health` left to
+    /// what it hits, on a platform at `speed`.
+    ///
+    /// The game's data gives points per point of health lost in the collision,
+    /// and the part of it done at rest, rising evenly to all of it at a certain
+    /// speed. VERIFY: that it loses all its health at the first thing it hits;
+    /// that the speed is the platform's alone, whatever its own; and the damage
+    /// type, which the data does not name (hubs and silos resist "impact").
+    pub fn impact(&self, kind: AsteroidKind, health: u32, speed: i64) -> u64 {
+        let Some(a) = self.asteroids.get(kind.idx()) else { return 0 };
+        let (rest, speed) = (self.impact_at_rest as u128, speed.unsigned_abs());
+        let part = match self.impact_full_speed {
+            full if speed >= full => 1 << 16,
+            full => rest + (65_536u128.saturating_sub(rest)) * speed as u128 / full as u128,
+        };
+        (health as u128 * a.damage_per_health as u128 * part >> 16) as u64
+    }
     pub fn chunk_kind(&self, c: AsteroidChunkId) -> Option<AsteroidKind> {
         self.asteroids.iter().position(|a| c.is_some() && a.chunk == c).map(|i| AsteroidKind(i as u16))
     }
@@ -205,5 +230,28 @@ impl Prototypes {
             }
         }
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_impact_grows_with_speed_up_to_a_limit() {
+        let mut p = SpaceProtos { impact_at_rest: 1 << 14, impact_full_speed: 1000, ..Default::default() };
+        p.asteroids.push(AsteroidProto {
+            chunk: AsteroidChunkId::NONE,
+            item: ItemId::NONE,
+            entity: EntityProtoId::NONE,
+            damage: 0,
+            damage_per_health: 3 << 16,
+            kind: tp_space::Kind { health: 100, half: 1, pieces: vec![] },
+        });
+        let points = |health, speed| p.impact(AsteroidKind(0), health, speed) as f64 / 65_536.0;
+        assert_eq!([0, 500, 1000, 9000].map(|v| points(100, v)), [75.0, 187.5, 300.0, 300.0]);
+        // What is shot off it does no harm.
+        assert_eq!(points(10, 1000), 30.0);
+        assert_eq!(p.impact(AsteroidKind(1), 100, 1000), 0);
     }
 }
