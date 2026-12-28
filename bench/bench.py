@@ -614,6 +614,7 @@ def main():
     p.add_argument("--cli", default=str(Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "quick/tp-cli"))
     p.add_argument("--all", action="store_true", help="also list the scenes that agree")
     p.add_argument("--missing", action="store_true", help="record only what has no recording or changed")
+    p.add_argument("--marks", help="another file of marks, for a branch that is not in main yet")
     p.add_argument("--row", help=argparse.SUPPRESS)  # for verify.sh
     a = p.parse_intermixed_args()
 
@@ -669,7 +670,7 @@ def main():
                 print("game  %s: %s" % (b, g["arrivals"][b][:24]))
                 print("ours  %s: %s" % (b, o.get("arrivals", {}).get(b, [])[:24]))
         return
-    marks = folder() / "marks.json"
+    marks = Path(a.marks) if a.marks else folder() / "marks.json"
     now = {s["name"]: off(split(compare(s, game[s["name"]], ours[s["name"]]))[0]) for s in ready}
     if a.command == "marks":
         was = json.loads(marks.read_text()) if marks.is_file() else {}
