@@ -63,8 +63,9 @@ impl Builder<'_> {
     }
     pub(super) fn join_pool(&mut self, index: u32, pool: u64, share: FluidFill) -> Take {
         let Some((id, b)) = self.storage(index) else { return Ok(()) };
-        if self.cur.class == Live::Crafter {
-            // A crafter works from a stock of its own, apart from the pipes.
+        // A crafter works from a stock of its own, apart from the pipes, but for a box
+        // that is a piece of them.
+        if self.cur.class == Live::Crafter && !self.names.protos.entities[self.cur.proto.idx()].fluid_boxes[b].through {
             if share.fluid.is_some() {
                 self.b.box_contents(id, b, share.fluid, share.amount, centi(share.temperature));
                 *self.pools.apart.entry(pool).or_default() += share.amount;
