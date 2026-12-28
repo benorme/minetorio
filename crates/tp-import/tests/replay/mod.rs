@@ -65,7 +65,8 @@ fn tile(at: (i64, i64)) -> (i64, i64) {
 }
 fn tiles(b: &Value) -> Vec<(i64, i64)> {
     let b: Vec<i64> = b.as_array().map_or(vec![], |b| b.iter().map(int).collect());
-    let [x0, y0, x1, y1] = b[..] else { return vec![] };
+    // Those that do not stand square have their angle behind.
+    let [x0, y0, x1, y1, ..] = b[..] else { return vec![] };
     let (lo, hi) = (tile((x0, y0)), tile((x1 - 1, y1 - 1)));
     (lo.0..=hi.0).flat_map(|x| (lo.1..=hi.1).map(move |y| (x, y))).collect()
 }
@@ -103,7 +104,7 @@ fn hand_overs(frames: &[Frame], raw: &mut [Vec<String>], dry: &Dry) -> BTreeSet<
     for (giver, g) in arms().filter(|(_, v)| v["drop_target"].is_null() && dry.has(tile(xy(&v["drop_position"])))) {
         let at = &g["drop_position"];
         let takers: Vec<u64> = arms().filter(|(_, v)| tile(xy(&v["pickup_position"])) == tile(xy(at))).map(|(id, _)| *id).collect();
-        if takers.is_empty() {
+        if takers.is_empty() || frames.iter().all(|f| held(&f[giver]) == 0) {
             continue;
         }
         let change = |id: &u64, t: usize| held(&frames[t][id]) - held(&frames[t - 1][id]);
