@@ -4,6 +4,7 @@ import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import java.util.Arrays;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
@@ -18,6 +19,8 @@ public final class Tiles {
 	private final short[] ore;
 	/** Tiles track lies on, or null for none. */
 	private final boolean @Nullable [] track;
+	/** Tiles under the pool of a well, or null for none. */
+	private final boolean @Nullable [] pools;
 
 	public Tiles(ChunkData data, Protos protos) {
 		this.data = data;
@@ -30,6 +33,7 @@ public final class Tiles {
 		}
 
 		this.ore = ore(data);
+		this.pools = pools(data, protos);
 	}
 
 	/**
@@ -99,6 +103,40 @@ public final class Tiles {
 		}
 
 		return out;
+	}
+
+	/** A well has one tile to itself and is drawn over more. One over the edge of its chunk is not known to the next. */
+	private static boolean @Nullable [] pools(ChunkData data, Protos protos) {
+		boolean[] out = null;
+		int last = -1;
+		int reach = 0;
+
+		for (ChunkData.Ore o : data.ore) {
+			if (o.resource() != last) {
+				last = o.resource();
+				ModelInfo m = ModelInfo.of(protos.resources.get(last).name());
+				reach = m == null ? 0 : Math.max(m.w(), m.h()) / 2;
+			}
+
+			if (reach == 0) {
+				continue;
+			}
+
+			out = out == null ? new boolean[Layout.CHUNK * Layout.CHUNK] : out;
+			int cx = o.tile() % Layout.CHUNK;
+			int cz = o.tile() / Layout.CHUNK;
+
+			for (int z = Math.max(0, cz - reach); z <= Math.min(Layout.CHUNK - 1, cz + reach); z++) {
+				Arrays.fill(out, z * Layout.CHUNK + Math.max(0, cx - reach), z * Layout.CHUNK + Math.min(Layout.CHUNK - 1, cx + reach) + 1, true);
+			}
+		}
+
+		return out;
+	}
+
+	/** Whether plants may grow at a block. */
+	boolean fertile(int blockX, int blockZ) {
+		return this.pools == null || !this.pools[ChunkData.index(Scale.tile(blockX), Scale.tile(blockZ))];
 	}
 
 	/** The block of ground that people have laid. */
