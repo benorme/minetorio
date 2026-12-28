@@ -500,10 +500,14 @@ fn format_3_reaches_the_sink_and_the_summary() {
     }
     let i = tp_import::load::build(&b).unwrap();
     for (what, n) in [
-        ("creatures in a group", 1), ("creature groups", 1), ("silos not ready to launch", 1), ("cargo pods in flight", 1),
+        ("silos not ready to launch", 1), ("cargo pods in flight", 1),
         ("velocities of asteroids and combat robots", 1), ("platforms between two places", 1), ("requests by location", 2),
-        ("combat numbers: entities", 3), ("space map: connections", 1), ("surfaces with evolution, per force", 1),
+        ("space map: connections", 1),
     ] {
         assert_eq!(i.summary.waiting.get(what), Some(&n), "{what}: {}", i.summary);
+    }
+    // The fighting is in the world: see `combat.rs`.
+    for what in ["creatures in a group", "creature groups", "combat numbers: entities", "surfaces with evolution, per force"] {
+        assert_eq!(i.summary.waiting.get(what), None, "{what}");
     }
 }

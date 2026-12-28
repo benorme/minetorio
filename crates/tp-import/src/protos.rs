@@ -9,6 +9,8 @@ mod circuits;
 mod fluids;
 // --- world fixes ---
 mod extras;
+// --- combat ---
+pub(crate) mod combat;
 
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -144,6 +146,9 @@ struct Ctx<'a> {
     kinds: Vec<&'a str>,
     /// Items a roboport stocks for repairs.
     kits: Vec<ItemId>,
+    // --- combat ---
+    ammo: Vec<&'a str>,
+    entities: Vec<&'a str>,
 }
 
 impl Ctx<'_> {
@@ -602,6 +607,17 @@ impl Ctx<'_> {
                 // --- robots ---
                 "worker-robot-speed" => TechEffect::RobotSpeed { bp: share },
                 "worker-robot-storage" => TechEffect::RobotCargo { add },
+                // --- combat ---
+                "ammo-damage" | "gun-speed" => {
+                    let category = self.ammo.binary_search(&e["ammo_category"].as_str()?).ok()? as u8;
+                    match e["type"].as_str()? {
+                        "ammo-damage" => TechEffect::AmmoDamage { category, bp: share },
+                        _ => TechEffect::ShootingSpeed { category, bp: share },
+                    }
+                }
+                "turret-attack" => TechEffect::TurretDamage { turret: EntityProtoId(index(&self.entities, &e["turret_id"])? as u16), bp: share },
+                "artillery-range" => TechEffect::ArtilleryRange { bp: share },
+                "create-ghost-on-entity-death" => TechEffect::RebuildLosses {},
                 "unlock-recipe" => TechEffect::UnlockRecipe { recipe: RecipeId(index(&self.recipes, &e["recipe"])? as u16) },
                 "change-recipe-productivity" => {
                     let recipe = RecipeId(index(&self.recipes, &e["recipe"])? as u16);
@@ -787,6 +803,8 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     let item_names = sorted_names(item_rows.iter().map(|i| i.0));
     let kits = category(root, "repair-tool").filter_map(|(n, _)| item_names.binary_search(&n.as_str()).ok());
     let c = Ctx {
+        ammo: sorted_names(category(root, "ammo-category").map(|a| a.0)), // combat
+        entities: entity_names.clone(),                                 // combat
         kits: kits.map(|i| ItemId(i as u16)).collect(),
         items: item_names,
         fluids: sorted_names(category(root, "fluid").map(|f| f.0)),

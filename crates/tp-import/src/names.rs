@@ -134,7 +134,9 @@ impl Names {
     /// `dump` is the text of `prototypes.json`; `forces` are the force names in
     /// file order.
     /// `footprints` is `footprints.json`, the game's word on how entities stand.
-    pub fn new(dump: &str, defines: &Value, footprints: &Value, forces: &[String]) -> Result<Names, String> {
+    /// `combat` is `combat.json` and the `map_settings` of the manifest, since
+    /// format 3.
+    pub fn new(dump: &str, defines: &Value, footprints: &Value, forces: &[String], combat: Option<(&Value, &Value)>) -> Result<Names, String> {
         let root = crate::slim::parse(dump).map_err(|e| e.to_string())?;
         let mut protos = protos::from_value(&root)?;
         let sun = |n: &str| ["planet", "space-location"].iter().find_map(|k| root[*k][n]["solar_power_in_space"].as_f64());
@@ -144,6 +146,9 @@ impl Names {
             let (Some(w), Some(h)) = (side(0), side(1)) else { return Err(format!("{name}: bad footprint")) };
             let turns = f["turns"].as_bool().unwrap_or(false);
             protos.entities.edit(name, |e| (e.w, e.h, e.turns) = (w, h, turns));
+        }
+        if let Some((numbers, rules)) = combat {
+            protos::combat::fill(&mut protos, &root, numbers, rules)?;
         }
         fn table<T>(t: &tp_sim::proto::Table<T>) -> NameTable {
             NameTable::ordered(t.iter().map(|e| e.0))
