@@ -2,7 +2,10 @@ package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Throughput;
+import dev.throughput.bar.Rows;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.bar.Bar;
 import dev.throughput.client.render.HeldModel;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.client.screen.StatisticsScreen.Tab;
@@ -154,6 +157,8 @@ public final class GuestClientTest implements FabricClientGameTest {
 
 			this.context.waitTicks(100);
 			shot("seen-by-host");
+			this.context.getInput().pressKey(Bar.KEEP);
+			until("the host's slot to be set", 30, () -> set(0));
 			say("placed", "");
 			hear("done");
 			until("the other game's end", 120, () -> !this.other.isAlive());
@@ -164,6 +169,35 @@ public final class GuestClientTest implements FabricClientGameTest {
 				this.other.destroy();
 			}
 		}
+	}
+
+	/** Whether this game knows that the player has set a slot of the row in hand. */
+	private boolean set(int slot) {
+		return this.context.computeOnClient(mc -> {
+			Rows rows = Toolbar.of(mc.player);
+			return rows.place(rows.hand(), slot) != null && rows.place(rows.hand(), slot).set();
+		});
+	}
+
+	private String hand() {
+		return this.context.computeOnClient(mc -> Toolbar.of(mc.player).hand() + " " + mc.player.getMainHandItem().getOrDefault(Throughput.SIM_ITEM, "nothing"));
+	}
+
+	/** Rows of a player who is far from the server: they ask, it does, and tells nobody else. */
+	private void toolbar() {
+		check(this.context.computeOnClient(mc -> mc.level.players().stream().filter(p -> p != mc.player).allMatch(p -> Toolbar.of(p).equals(Rows.NONE))), "what the host has set is not told to a guest");
+		check(!set(0), "nor is it the guest's");
+		this.context.getInput().pressKey(Bar.KEEP);
+		until("the guest's slot to be set", 30, () -> set(0));
+		this.context.getInput().pressKey(Bar.OTHER);
+		until("the next row", 30, () -> hand().equals("1 nothing"));
+		// Two presses before the first can have been answered.
+		this.context.runOnClient(mc -> {
+			Bar.ask(Toolbar.STEP, 1);
+			Bar.ask(Toolbar.STEP, -2);
+		});
+		until("the first row again, with what was in it", 30, () -> hand().equals("0 locomotive"));
+		shot("toolbar");
 	}
 
 	private void guest() {
@@ -198,6 +232,7 @@ public final class GuestClientTest implements FabricClientGameTest {
 
 		this.context.setScreen(() -> null);
 		this.context.waitTicks(10);
+		toolbar();
 		shot("after");
 		say("done", "");
 		this.context.runOnClient(mc -> mc.level.disconnect(net.minecraft.network.chat.Component.literal("done")));
