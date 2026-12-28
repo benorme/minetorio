@@ -142,7 +142,7 @@ platform's underside joins only from west to east, for each tile of it is drawn 
    mip level count among all its textures. If they blur or bleed, give them a texture of their own.
 9. Artillery wagon: run `progress` to 1 before the gun leaves dead ahead and back to 0 before the
    train moves. Planted, it stands 26 px outside its footprint on each side. The gun turns about a
-   point 16 px behind the wagon's middle. Only this wagon has parts that do so.
+   point 16 px behind the wagon's middle.
 10. Rail ramp: turn it by quarters, never mirror it, and run trains along the height in its note.
 
 Not settled by the design, and so the game's to choose: at what growth stages 1 to 3 begin
