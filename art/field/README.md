@@ -207,6 +207,49 @@ What the game must do:
 
 `laying.json` has answers for all of these rules.
 
+## Rocks and cliffs
+
+Seventeen rocks and five cliffs, in `rock.py` (what a stone is), `machines/rocks.py` and `machines/cliffs.py`. A stone is cut from
+flat faces, each one quad with holes round its edge, so it is as angular as real rock and costs little.
+
+| quads for one | near | far |
+|---|---|---|
+| rocks of Nauvis | 34 to 47 | 16 to 22 |
+| basalt rocks | 49 to 67 | 33 to 50 |
+| chimneys | 37 to 77 | 16 to 53 |
+| Fulgora's rock and fulgurite | 32 to 61 | 17 to 43 |
+| a cliff's piece of 4 by 4 tiles | 42 to 81 | 7 to 18 |
+| a piece of a crater's rim | 96 to 98 | 30 |
+
+| all in the save | things | near | far | densest 32 by 32 tiles, near and far |
+|---|---|---|---|---|
+| Nauvis | 9,434 | 387,924 | 168,920 | 710, 308 |
+| Vulcanus | 50,569 | 3,092,923 | 1,191,814 | 4,038, 2,346 |
+| Fulgora | 1,449 | 62,878 | 35,443 | 1,847, 1,148 |
+
+Counted from the models, not measured in the game.
+
+What the game must do:
+
+1. A rock's shape code is `look(key, px, pz)`, its turn and size `wild(key, px, pz)`, all by its position in 1/256 tile. Nothing moves:
+   build them into the mesh of the ground they stand on.
+2. Parts with `lod` `near` go beyond about 24 tiles, and parts with `lod` `far` take their place. A cliff has both: never draw the two together.
+   A rock has only `near` parts, the rubble at its foot, and the rest is always drawn.
+3. Cliffs stand on a grid of 4 by 4 tiles, one to a cell, and the entity's position is the middle of the cell. `cliff_ends` tells whether it has
+   a neighbour where it comes from and where it goes to; about one end in a hundred in the save has none. `cliff(orientation, x, z, ends)`
+   gives the shape code and the direction, x and z being the position rounded down. When a cliff is blown up, ask again for its two neighbours.
+4. The low ground is to the right of the way a cliff goes. The ground itself is level on both sides, as in the original.
+5. A crater's rim, `crater-cliff`, is not on that grid. `crater(orientation, x, z)` gives its shape code and direction, by eighths of a circle.
+6. What a player bumps into is `solid` in the model file and in the manifest, by shape code:
+   - a rock: `[width, height]` in pixels, 16 to a block, a square in the middle, whichever way it is turned; multiply both by its size from `wild`;
+   - a cliff: 8 rows of 8 heights in blocks, from the north-west of its cell, for direction 0. Turn the table with the piece, clockwise. No
+     cliff can be walked, stepped or jumped across; that is checked for every shape that goes through;
+   - a crater's rim: 12 rows of 12 about its middle. For the four ways between the compass points take code + 16, and turn that by quarters.
+7. No corner darkening. Take the `.mcmeta` along, as for the trees. The seams in a chimney's mouth are in its `_e` sheet, at full light.
+8. The `-hot` volcanic rocks, of which the save has none, have no drawing. Use the plain ones.
+
+`laying.json` has answers for all of these rules: `looks`, `cliffs` and `craters`.
+
 ## What the game must do for these and for nothing else
 
 1. Read `sheets` and build floors and made ground by rule, not from their models: which piece by

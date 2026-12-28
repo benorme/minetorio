@@ -171,4 +171,82 @@ def mine(lib, w):
     return stack(a, b)
 
 
-PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine)}
+def rock(lib, key, w, ground="grass_block_top"):
+    """A rock in each of its looks: at eye height beside a player, and from above."""
+    size, out, looks = max(ITEMS[key]["footprint"]), [], ITEMS[key]["laid"]["looks"]
+    cw, tall = w // looks, key.startswith("vulcanus-chimney") and size == 3
+    for v in range(looks):
+        s = Scene(lib).ground(lambda x, z: ground, -48, -48, 48, 16)
+        s.put(key, 0, 0, v, direction=0, scale=1).person(-size / 2 - .7, .5)
+        a = s.eye(cw - 6, round(w * .3), (-.35, 1.62, size / 2 + 3 + size * .4), 0, 5 if tall else -5, 50 if tall else 40)
+        s = Scene(lib).ground(lambda x, z: ground, -48, -48, 48, 16)
+        s.put(key, 0, 0, v, direction=0, scale=1)
+        out.append(stack(a, s.eye(cw - 6, round(w * .18), (0, 9 + 3 * size, size * .9 + 1.2), 0, -66, 9 + 4 * size)))
+    im = Image.new("RGB", (w, out[0].height), (180, 184, 186))
+    for v, o in enumerate(out):
+        im.paste(o, (v * cw, 0))
+    return im
+
+
+def stony(lib, w):
+    """Rocks and cliffs beside machines: green country, Vulcanus as it is in the save, and Fulgora."""
+    s = Scene(lib).ground(lambda x, z: "coarse_dirt" if abs(x) < 7 and -6 < z < 1 else "grass_block_top", -64, -72, 64, 24)
+    s.cliffs(winding("cliff", "eeeneesee.", -18, -9.5))
+    for k, x, z, d in (("assembling-machine-2", -4.5, -3.5, 0), ("assembling-machine-2", -.5, -3.5, 0), ("steel-furnace", 3, -3, 0), ("steel-furnace", 5.5, -3, 0), ("medium-electric-pole", 1.5, -1.5, 0), ("big-electric-pole", -10, -4, 0)):
+        s.put(k, x, z, 0, d)
+    for x in range(-7, 8):
+        s.put("transport-belt", x + .5, -.5, 0, 4)
+    for k, x, z, v in (("big-rock", 4.6, 2.4, 0), ("huge-rock", -6.6, 2.2, 1), ("big-rock", 8.4, .8, 1), ("big-rock", 11.5, -3.2, 2), ("big-rock", -12.5, -1.6, 1), ("tree-01", 13, -14, 0), ("tree-07", -8, -14, 0), ("tree-07", 1, -16, 0), ("tree-04", -14, -4.5, 0)):
+        s.put(k, x, z, v)
+    a = s.person(-2.6, .9).eye(w, round(w * .5), (.2, 2.2, 8), -1, 6, 54)
+    s = from_save(lib, "4-vulcanus", -240, 1232, 52, ("cliff", "simple-entity"), None, True)
+    for k, x, z in (("foundry", -9, 17), ("big-mining-drill", 5.5, 18.5), ("medium-electric-pole", -5.5, 18.5)):
+        s.put(k, x, z, 0, 0)
+    b = s.person(0, 19).eye(w, round(w * .55), (-1, 9, 34), 4, -22, 62)
+    s = Scene(lib).ground(lambda x, z: "dripstone_block", -64, -72, 64, 24)
+    for k, x, z, v in (("big-fulgora-rock", -7, -1, 0), ("big-fulgora-rock", 6.5, -6, 1), ("big-fulgora-rock", -11, -8, 2), ("fulgurite", 5.4, -.6, 0), ("fulgurite", -3.4, .6, 1), ("fulgurite-small", 2.6, .8, 0),
+                       ("fulgurite-small", 8.6, .4, 1), ("big-fulgora-rock", 13, -12, 0), ("fulgurite", 10.5, -4, 2)):
+        s.put(k, x, z, v)
+    s.put("electromagnetic-plant", 0, -4, 0, 0).put("recycler", -4, -4, 0, 0)
+    s.cliffs(winding("cliff-fulgora", "eeseneee.", -20, -13.5))
+    c = s.person(1, 1.2).eye(w, round(w * .42), (.2, 2, 8), 0, 3, 56)
+    return stack(stack(a, b), c)
+
+
+def winding(name, way, x=-14, z=2.5):
+    """A cliff that starts at x, z and goes as `way` says: n, e, s, w, and a full stop."""
+    side = {"n": (0, -4, "north", "south"), "e": (4, 0, "east", "west"), "s": (0, 4, "south", "north"), "w": (-4, 0, "west", "east")}
+    out, before = {}, "none"
+    for d in way:
+        i, j, to, back = side.get(d, (0, 0, "none", ""))
+        out[x, z] = name, "%s-to-%s" % (before, to)
+        x, z, before = x + i, z + j, back
+    return out
+
+
+RING = {(0, -4.95): "west-to-east", (4.95, -3.5): "west-to-south", (7, 0): "north-to-south", (4.95, 3.5): "north-to-west", (0, 4.95): "east-to-west",
+        (-4.95, 3.5): "east-to-north", (-7, 0): "south-to-north", (-4.95, -3.5): "south-to-east"}
+
+
+def crater(lib, key, w, ground="smooth_basalt"):
+    """A crater whole, and what is left of two: at eye height from inside and from outside, and from above."""
+    s = Scene(lib).ground(lambda x, z: ground, -56, -56, 56, 40)
+    s.cliffs({(x, z): (key, o) for (x, z), o in RING.items()})
+    s.cliffs({(x + 19, z - 2): (key, o) for (x, z), o in RING.items() if x > -1})
+    s.cliffs({(-17, 1): (key, "west-to-south")}).person(-2, 1.5)
+    a = s.eye(w, round(w * .42), (1.5, 1.62, 4), 0, 0, 74)
+    b = s.eye(w, round(w * .52), (1, 27, 11), 0, -66, 44)
+    return stack(a, b)
+
+
+def cliff(lib, key, w, ground="grass_block_top"):
+    """A cliff that winds: from its low side at eye height, from above, and from its high side."""
+    s = Scene(lib).ground(lambda x, z: ground, -56, -56, 56, 40)
+    s.cliffs(winding(key, "eenneesse.")).person(-5, 6.4)
+    a = s.eye(w, round(w * .34), (-1.5, 1.62, 12), 0, 3, 40)
+    b = s.eye(w, round(w * .46), (-3, 27, 7.5), 0, -58, 44)
+    c = s.eye(w, round(w * .30), (9, 1.62, -11.5), 220, 2, 40)
+    return stack(stack(a, b), c)
+
+
+PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine, rock, cliff, crater, stony)}

@@ -144,7 +144,7 @@ def entry(key, j, pics):
          "screens": {k: {"from": a, "to": b, "faces": d, "means": v} for k, (a, b, d, v) in it["screens"].items()}, "notes": it["notes"],
          "glass": sorted({p["name"] for p in j["parts"] for b in p["boxes"] if "glass" in b}),
          "emissive": "emissive" in j, "strips": sorted(j.get("strips", ())), "texture_size": j["texture_size"],
-         "bits": it["bits"], "laid": it["laid"], "hidden": [{"part": k, "faces": f, "when": w} for k, (f, w) in it["hidden"].items()],
+         "bits": it["bits"], "laid": it["laid"], "solid": j.get("solid"), "hidden": [{"part": k, "faces": f, "when": w} for k, (f, w) in it["hidden"].items()],
          "sheets": {k: {"texture": "throughput:block/" + sheet(key, k), "size": list(pics[sheet(key, k)].size), "emissive": sheet(key, k) + "_e" in pics, "means": v}
                     for k, v in it["sheets"].items()},
          "quads": total, "quads_by_shape": None if it["bits"] else by_shape,
@@ -228,6 +228,25 @@ def wrong_laying(key, j, pics):
     return out
 
 
+def wrong_cliff(j):
+    """A player at the foot of a cliff must not get to the top side, be it round, by a step, or by a jump of one block and a quarter."""
+    out = []
+    for shape, start, goal in (("0", (4, 7), (4, 0)), ("8", (4, 7), (4, 0)), ("1", (7, 7), (0, 0)), ("2", (0, 7), (7, 0))):
+        rows = j["solid"][shape]
+        seen, todo = {start}, [start]
+        while todo:
+            x, z = todo.pop()
+            for a, b in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
+                if 0 <= a < 8 and 0 <= b < 8 and (a, b) not in seen and rows[b][a] - rows[z][x] <= 1.25:
+                    seen.add((a, b))
+                    todo.append((a, b))
+        if goal in seen:
+            out.append("solid: shape %s can be crossed" % shape)
+        if rows[start[1]][start[0]] > .5 or rows[goal[1]][goal[0]] > .5:
+            out.append("solid: shape %s fills its cell" % shape)
+    return out
+
+
 def wrong_hidden(key, j):
     """A hidden face lies in the tile's own side, and a neighbour of its kind has the same face from the other side."""
     faces = {}
@@ -267,6 +286,7 @@ def wrong_table(key, j, pics):
         out.append("sheets: the module draws %s" % sorted(drawn))
     out += wrong_hidden(key, j) if it["hidden"] else []
     out += wrong_laying(key, j, pics) if drawn and drawn == set(it["sheets"]) else []
+    out += wrong_cliff(j) if it["laid"].get("rule") == "cliff" else []
     if set(it["attach"]) != set(j.get("attach", ())):
         out.append("attach: the model has %s" % sorted(j.get("attach", ())))
     for k, (a, b, d, _) in it["screens"].items():
@@ -380,7 +400,8 @@ def answers():
             {"side": s, "pos": [[round(v, 3) + 0. for v in c] for c in pos], "uv": uv} for s, pos, uv in track.all_of(track.mesh(t, piece, q, up), front, back, ends)]})
     laid = [line({k: v for k, v in w.items() if k != "quads"})[:-1] + ',"quads":[\n  ' + ",\n  ".join(map(line, w["quads"])) + "]}" for w in a["track"]]
     worlds = [line({k: v for k, v in w.items() if k != "quads"})[:-1] + ',"quads":[\n  ' + ",\n  ".join(map(line, w["quads"])) + "]}" for w in a["worlds"]]
-    return '{"places":[\n ' + ",\n ".join(map(line, a["places"])) + '],\n"wild":[\n ' + ",\n ".join(map(line, a["wild"])) + '],\n"worlds":[\n ' + ",\n ".join(worlds) + '],\n"track":[\n ' + ",\n ".join(laid) + "]}\n"
+    whole = {k: map(line, v) for k, v in a.items() if k not in ("worlds", "track")}
+    return "{" + ",\n".join('"%s":[\n ' % k + ",\n ".join(v) + "]" for k, v in {**whole, "worlds": worlds, "track": laid}.items()) + "}\n"
 
 
 def track_json():
