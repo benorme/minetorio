@@ -183,6 +183,15 @@ pub fn job_len(work_ticks: f64) -> u64 {
     f2i(work_ticks * CLOCK_ONE as f64 + 0.5).clamp(1, 1 << 62) as u64
 }
 
+/// The same rounded up, for work that is over only when more than its time has
+/// passed: three crafts of 40/3 ticks must not take less than 40.
+#[inline]
+pub fn job_len_up(work_ticks: f64) -> u64 {
+    let len = work_ticks * CLOCK_ONE as f64;
+    let whole = f2i(len);
+    (whole + (len > whole as f64) as i64).clamp(1, 1 << 62) as u64
+}
+
 state_struct! {
     /// `end - start` is always the length of one job at the machine's current
     /// speed, also while idle. `start` may wrap below zero near time zero.
@@ -207,11 +216,27 @@ impl Job {
     pub fn begin(&mut self, start: u64) {
         let len = self.length();
         self.start = start;
-        self.end = start + len;
+        self.end = start.wrapping_add(len);
     }
     #[inline]
     pub fn done(&self, clock: u64) -> bool {
         clock >= self.end
+    }
+    /// The clock value at which a bar that stood at `bar` when the job started,
+    /// and gains `gain` per job, reaches `full`. It keeps rising over the jobs
+    /// that follow back to back.
+    pub fn crossing(&self, bar: i32, gain: u32, full: u32) -> Option<u64> {
+        if gain == 0 {
+            return None;
+        }
+        let left = (full as i64 - bar as i64) as i128 * self.length() as i128;
+        let gain = gain as i128;
+        let ticks = left.div_euclid(gain) + (left.rem_euclid(gain) > 0) as i128;
+        Some((self.start as i64 as i128 + ticks).clamp(0, 1 << 62) as u64)
+    }
+    /// What such a bar shows at `clock`.
+    pub fn bar(&self, clock: u64, bar: i32, gain: u32) -> i32 {
+        bar + (gain as u64 * self.progress(clock) as u64 / 65536) as i32
     }
     /// The machine's speed changed: a job now takes `len`. The fraction left at
     /// `clock` is preserved.

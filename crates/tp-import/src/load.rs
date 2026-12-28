@@ -689,9 +689,12 @@ impl Sink for Builder<'_> {
         self.space_crafter(id, s); // space
         Ok(())
     }
-    fn drill(&mut self, _: u64, _: &Drill, progress: u64, bonus: u64) -> Take {
+    fn drill(&mut self, _: u64, d: &Drill, progress: u64, bonus: u64) -> Take {
         let Some(id) = self.cur.id else { return Ok(()) };
         self.b.drill(id, part(progress), to_bp(bonus));
+        if let Some(Ref::At { pos, .. }) = d.mining_target {
+            self.b.drill_at(id, pos);
+        }
         Ok(())
     }
     fn lab_pack(&mut self, _: u64, pack: ItemId, _: QualityId, left: u64) -> Take {

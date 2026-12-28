@@ -677,3 +677,47 @@ fn runs_follow_the_lane() {
         assert!(ring.iter().all(|l| run(*l) == ring));
     }
 }
+
+/// What an arm or drill lets go of near a point, as recorded ticks show it.
+#[test]
+fn drops_line_up_behind_what_is_ahead() {
+    // Items on the lane, then where one dropped at 128 ends up.
+    let cases: [(&[i32], Option<i32>); 9] = [
+        (&[], Some(136)),            // with this tick's step
+        (&[220], Some(136)),         // nothing near
+        (&[190], Some(126)),         // behind it
+        (&[131], Some(67)),          // as far back as 61
+        (&[129], None),              // 63 is too far
+        (&[192, 128], None),         // a packed lane
+        (&[190, 123], Some(126)),    // closer than usual to the next: that waits
+        (&[190, 126], None),         // the place is taken
+        (&[132, 60], Some(68)),
+    ];
+    for (items, want) in cases {
+        let mut net = BeltNet::new();
+        let v = chain(&mut net, 1, 256, 8, false);
+        items.iter().for_each(|p| net.seed_item(v[0], *p as u16, payload(1)).unwrap());
+        net.commit();
+        let at = net.locate(v[0], 128);
+        assert_eq!(net.wait(at.seg, WaitKind::Gap { pos: at.pos, floor: 0 }, 7), want.is_none(), "{items:?}");
+        assert_eq!(net.drop_near(at.seg, at.pos, 0, payload(2)), want.is_some(), "{items:?}");
+        let new = net.items(at.seg, 0, 256).find(|i| i.payload == payload(2)).map(|i| i.pos);
+        assert_eq!(new, want, "{items:?}");
+    }
+    // A floor may come before the usual distance.
+    let mut net = BeltNet::new();
+    let v = chain(&mut net, 1, 256, 8, false);
+    put(&mut net, v[0], 140, 1);
+    let at = net.locate(v[0], 128);
+    assert!(net.wait(at.seg, WaitKind::Gap { pos: at.pos, floor: 77 }, 7));
+    assert!(!net.drop_near(at.seg, at.pos, 77, payload(2)));
+    assert!(net.drop_near(at.seg, at.pos, 76, payload(2)));
+    // The waiter is told when the lane has moved on.
+    let mut net = BeltNet::new();
+    let v = chain(&mut net, 1, 256, 8, false);
+    put(&mut net, v[0], 128, 1);
+    let at = net.locate(v[0], 128);
+    assert!(net.wait(at.seg, WaitKind::Gap { pos: at.pos, floor: 0 }, 7));
+    assert_eq!(net.tick(), [7]);
+    assert!(net.drop_near(at.seg, at.pos, 0, payload(2)));
+}

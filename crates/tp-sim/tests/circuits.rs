@@ -98,13 +98,13 @@ fn a_chest_level_controls_an_arm() {
     let ratchet = d.item_sig("ratchet");
     d.run(1);
     assert!(d.world.circuit_enabled(arm));
-    // Thirteen ticks each way: the fifth drop is at 9 swings.
+    // Twelve ticks each way: the fifth drop is at 9 swings.
     let start = d.world.now() - 1;
     while d.count(to, role::MAIN, "ratchet") < 5 {
         assert!(d.world.circuit_enabled(arm));
         d.run(1);
     }
-    assert_eq!(d.world.now() - 1 - start, 9 * 13);
+    assert_eq!(d.world.now() - 1 - start, 9 * 12);
     // Sampled, compared and stopped in the tick of the drop.
     assert_eq!(d.world.signal_at((arm, 0), Sel::RED, ratchet), 5);
     assert!(!d.world.circuit_enabled(arm));
@@ -514,13 +514,13 @@ fn belts_are_read_whole_by_the_piece_or_by_arrival() {
 
 #[test]
 fn hands_are_read_held_or_as_a_pulse() {
-    for (bits, want) in [(0, 13), (read::PULSE, 1)] {
+    for (bits, want) in [(0, 12), (read::PULSE, 1)] {
         let (mut d, [_, arm, to]) = level_control(1000);
         d.control(arm, reads(read::CONTENTS | bits));
         d.control(to, Control::default());
         d.run(40);
         let ratchet = d.item_sig("ratchet");
-        let on = (0..26).filter(|_| {
+        let on = (0..24).filter(|_| {
             d.run(1);
             d.world.signal_at((to, 0), Sel::BOTH, ratchet) == 1
         });

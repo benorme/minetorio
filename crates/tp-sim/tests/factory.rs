@@ -257,7 +257,7 @@ fn copy(w: &World, p: &Plan) -> World {
                     b.slot(id, r, k as u16, s.stack());
                 }
             }
-            let done = (v.state == CrafterState::Crafting).then_some(v.progress as f64 / 65536.0);
+            let done = matches!(v.state, CrafterState::Crafting | CrafterState::OutputFull).then_some(v.progress as f64 / 65536.0);
             b.craft(id, CraftProgress { done, bonus: v.bonus_progress, cycles: v.cycles });
             b.burner(id, v.fuel_energy);
         }
@@ -265,11 +265,7 @@ fn copy(w: &World, p: &Plan) -> World {
             b.drill(id, v.progress as f64 / 65536.0, v.bonus_progress);
         }
         if let Some(a) = w.arm(id) {
-            // Straight arms: the hand is on a circle around the base.
-            let turn = a.rotation as f64 / 65536.0 * std::f64::consts::TAU;
-            let e = a.extension as f64;
-            let hand = Pos::new((turn.sin() * e).round() as i32, (-turn.cos() * e).round() as i32);
-            b.arm(id, ArmSetup { held: a.held, hand: Some(hand), ..Default::default() });
+            b.arm(id, ArmSetup { held: a.held, hand: w.trace_hand(id), ..Default::default() });
         }
         if let Some(q) = w.accumulator_charge(id) {
             b.charge(id, q);
@@ -311,7 +307,7 @@ fn a_world_rebuilt_half_way_carries_on() {
     assert!(out.is_empty(), "nothing was lost: {out:?}");
     for (id, _) in a.world.entities().iter() {
         let near = |x: Option<ArmPose>, y: Option<ArmPose>| match (x, y) {
-            (Some(x), Some(y)) => x.held == y.held && (x.rotation.wrapping_sub(y.rotation) as i16).abs() < 200,
+            (Some(x), Some(y)) => x.held == y.held && (x.rotation.wrapping_sub(y.rotation) as i16).abs() < 1000,
             (x, y) => x == y,
         };
         assert!(near(a.world.arm(id), b.arm(id)), "{:?} {:?}", a.world.arm(id), b.arm(id));

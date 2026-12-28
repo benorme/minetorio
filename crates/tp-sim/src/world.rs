@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 11;
+pub const SNAPSHOT_VERSION: u32 = 12;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -350,12 +350,10 @@ impl World {
     pub(crate) fn shift_jobs(&mut self, id: EntityId, clock: ClockId, delta: i64) {
         match self.ents.locate(id) {
             Some((Class::Crafter, i)) => {
-                self.crafters.hot[i].job.rehome(clock, delta);
-                self.crafter_restart_timer(i);
+                self.crafter_shift(i, clock, delta);
             }
             Some((Class::Drill, i)) => {
-                self.drills.hot[i].job.rehome(clock, delta);
-                self.drill_restart_timer(i);
+                self.drill_shift(i, clock, delta);
             }
             Some((Class::Lab, i)) => {
                 self.labs.hot[i].job.rehome(clock, delta);
@@ -412,6 +410,7 @@ impl World {
     }
 
     fn stage_wake(&mut self) {
+        self.ents.wake_put_off();
         let mut cursor = 0;
         loop {
             if cursor % BLOCK == 0 {
@@ -422,7 +421,20 @@ impl World {
                 self.on_wake(class, i);
             }
         }
-        self.times.woken += cursor as u64;
+        // Machines go last: they see what arms did in this tick, and arms see
+        // what they made in the next.
+        let n = self.ents.late_len();
+        for at in 0..n {
+            if at % BLOCK == 0 {
+                self.preload(self.ents.upcoming_late(at, n));
+            }
+            let id = self.ents.take_late(at);
+            if let Some((class, i)) = self.ents.locate(id) {
+                self.on_wake(class, i);
+            }
+        }
+        self.ents.drop_late(n);
+        self.times.woken += (cursor + n) as u64;
     }
 
     /// Seams for later phases. Anything they wake runs next tick.

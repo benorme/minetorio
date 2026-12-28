@@ -263,6 +263,10 @@ state_struct! {
         /// One bit per entity: already on the wake queue.
         queued: Vec<u64>,
         wake: Vec<EntityId>,
+        /// Machines: they run after everything else that was woken.
+        wake_late: Vec<EntityId>,
+        /// To be woken in the next tick.
+        wake_next: Vec<EntityId>,
         live: u32,
     }
 }
@@ -349,7 +353,8 @@ impl Entities {
         let (w, b) = (id.idx() / 64, 1u64 << (id.0 % 64));
         if self.queued[w] & b == 0 {
             self.queued[w] |= b;
-            self.wake.push(id);
+            let late = matches!(self.locate(id), Some((Class::Crafter | Class::Drill | Class::Lab, _)));
+            if late { &mut self.wake_late } else { &mut self.wake }.push(id);
         }
     }
 
@@ -372,6 +377,36 @@ impl Entities {
                 None
             }
         }
+    }
+
+    /// Wake a list, but arms only in the next tick. Measured: one that waits for
+    /// an inventory to change acts a tick after the change, whoever made it.
+    pub fn wake_list_next(&mut self, list: &mut WaitList) {
+        if list.0 != NONE {
+            self.wake_all(std::mem::replace(list, WaitList::EMPTY), true);
+        }
+    }
+    /// The wake stage begins: what was put off is due.
+    pub(crate) fn wake_put_off(&mut self) {
+        self.wake.append(&mut self.wake_next);
+    }
+
+    /// The machines woken so far. Those woken from now on run next tick, as
+    /// does everything else that machines wake.
+    pub(crate) fn late_len(&self) -> usize {
+        self.wake_late.len()
+    }
+    pub(crate) fn upcoming_late(&self, from: usize, to: usize) -> impl Iterator<Item = EntityId> + '_ {
+        self.wake_late[from..to].iter().copied()
+    }
+    #[inline]
+    pub(crate) fn take_late(&mut self, at: usize) -> EntityId {
+        let id = self.wake_late[at];
+        self.queued[id.idx() / 64] &= !(1u64 << (id.0 % 64));
+        id
+    }
+    pub(crate) fn drop_late(&mut self, n: usize) {
+        self.wake_late.drain(..n);
     }
 
     // --- waiter lists -----------------------------------------------------
@@ -432,16 +467,25 @@ impl Entities {
     #[inline]
     pub fn wake_list(&mut self, list: &mut WaitList) {
         if list.0 != NONE {
-            self.wake_all(std::mem::replace(list, WaitList::EMPTY));
+            self.wake_all(std::mem::replace(list, WaitList::EMPTY), false);
         }
     }
-    fn wake_all(&mut self, list: WaitList) {
+    fn wake_all(&mut self, list: WaitList, put_off: bool) {
         let mut cur = *self.node(list.0).0;
         loop {
             let (next, on) = self.node(cur);
             *on = NONE;
             let next = *next;
-            self.enqueue(EntityId(cur & !SECOND));
+            let id = EntityId(cur & !SECOND);
+            if put_off && matches!(self.locate(id), Some((Class::Inserter, _))) {
+                let (w, b) = (id.idx() / 64, 1u64 << (id.0 % 64));
+                if self.queued[w] & b == 0 {
+                    self.queued[w] |= b;
+                    self.wake_next.push(id);
+                }
+            } else {
+                self.enqueue(id);
+            }
             if cur == list.0 {
                 break;
             }
@@ -454,7 +498,7 @@ impl Entities {
             + self.second.capacity() * size_of::<Second>()
             + self.info.capacity() * size_of::<EntityInfo>()
             + self.queued.capacity() * 8
-            + self.wake.capacity() * 4
+            + (self.wake.capacity() + self.wake_late.capacity() + self.wake_next.capacity()) * 4
     }
 }
 
