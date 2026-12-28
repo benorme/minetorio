@@ -18,9 +18,9 @@
  *                  one. tp_world_copy takes it for a moment to hand queued
  *                  actions to the world, then only reads.
  *   Read lock      tp_query_chunk, tp_query_entity, tp_query_marks,
- *                  tp_query_marks_of, tp_proto_table, tp_stats, tp_statistics,
- *                  tp_checksum, and tp_world_copy while it copies. They run beside each
- *                  other and wait for at most the tick in progress; a tick
+ *                  tp_query_marks_of, tp_query_seen, tp_proto_table, tp_stats,
+ *                  tp_statistics, tp_checksum, and tp_world_copy while it copies.
+ *                  They run beside each other and wait for at most the tick in progress; a tick
  *                  waits for the readers already inside. The two for marks are
  *                  asked again and again, so they take the lock several times
  *                  for a moment each.
