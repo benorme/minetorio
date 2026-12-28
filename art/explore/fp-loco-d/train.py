@@ -195,7 +195,7 @@ def loco():
     turn = math.degrees(math.atan2(hx, F.long))                  # half the angle of the wedge in plan
     fall, rake = math.degrees(math.atan(F.fall)), F.rake
     w, h = round(hx / a[0]), round(math.dist(F.tip[::-1], (F.peak[1], F.peak[0])))
-    notch = z1 - F.long                                          # where the sheet stops on the ridge
+    notch = round(z1 - hx * lean)                                # where the sheet stops on the ridge: cut parallel to the brow
     base = (CX, F.tip[1], F.tip[0])
     zb = round(F.prow(SILL[0]) - 2)                              # the point of the sill beam
 
@@ -218,13 +218,14 @@ def loco():
         roof = RED(.45) + weather(10, soot=((112, 0, 30, 13, -1.1),), drips=((61, 4, 12), (93, 4, 9), (120, 3, 14))) + vseam(56, 88, 120, y1=W - 1) + bolts(y=W - 4, pitch=8, d=.5)
         for u in (56, 88):                                       # a cover between two seams: hinges at the ridge, a latch at the eave
             roof = roof + box(u + 5, 2, 4, 2, "char", .5) + box(u + 24, 2, 4, 2, "char", .5) + box(u + 13, W - 6, 7, 2, "ink", 0) + box(u + 13, W - 4, 7, 1, "steel", 0)
-        plane(b, peak, F.D, out, L, W, roof, (0, 1, 0), lambda x, y, z: F.peak[0] + abs(x - CX) * lean <= z <= notch + abs(x - CX) * F.long / hx, inn=RED(-2), clean=True)
+        plane(b, peak, F.D, out, L, W, roof, (0, 1, 0), lambda x, y, z: F.peak[0] + abs(x - CX) * lean <= z <= notch + abs(x - CX) * lean, inn=RED(-2), clean=True)
         # ---- its edges: a steel brow over the glass, a gutter along the eave
         n = _cross(A, F.R) if s > 0 else _cross(F.R, A)
         n = n if n[2] < 0 else neg(n)
         e = go(peak, (F.R, 2), (n, 2))
         within = lambda x, y, z: abs(x - CX) < hx + 1            # noqa: E731
         plane(b, e, A, down, w + 2, 4, DARK(.5), n, within), plane(b, e, A, neg(n), w + 2, 4, DARK(.9), F.R, within), plane(b, go(e, (down, 4)), A, neg(n), w + 1, 2, DARK(-1), down, within)
+        plane(b, go(e, (n, -4)), A, down, w + 2, 4, DARK(.2), neg(n), within)
         ys = F.shoulder(zc)
         x0 = CX + s * hx
         g = b.box((x0 - 1, round(ys) - 2, round(zc)), (x0 + 1, round(ys) + 1, round(zc) + round((z1 - zc) / F.D[2])), RED(.6), only=(d, "up", "down", "north", "south"), down=RED(-1.5), rot=("x", fall, (CX, ys, zc)))
@@ -248,8 +249,8 @@ def loco():
         lo = CX + s * 26
         ladder_at(b, (min(lo, lo - s), 13, 93), (max(lo, lo - s), 26, 106), "steel", -.6)
         # ---- the notch: two walls under the sheet's edge
-        U = (s * math.sin(math.radians(turn)), 0, math.cos(math.radians(turn)))
-        plane(b, (CX, F.ridge(notch) + 1, notch), U, (0, -1, 0), 58, 24, DARK(-.6) + slots((.5, -1, -.4), "v"), (-s, 0, .5), lambda x, y, z: y < F.ridge(z) - F.pitch * abs(x - CX))
+        U = unit((s, 0, lean))
+        plane(b, (CX, F.ridge(notch) + 1, notch), U, (0, -1, 0), round(hx * math.hypot(1, lean)), 24, DARK(-.6) + slots((.5, -1, -.4), "v"), (-s, 0, .5), lambda x, y, z: y < F.ridge(z) - F.pitch * abs(x - CX) - .4)
     # ---- the prow below the sheet: sill beam and plough, one V
     wedge(b, zb, 1, 58, *SILL, 4, turn, DARK(.3) + shade(0, 0, 99, 1, .8) + light(14, 2, 2, 2, "sodium", 0), up=DARK(.6), down=DARK(-1))
     wedge(b, zb + 2, 1, 50, 12, SILL[0], 2, turn, DARK(-.3) + shade(0, 0, 99, 2, -1) + bolts(y=9, pitch=7) + box(0, 12, 99, 2, "steel", .3), inner=DARK(-1.4))
@@ -278,9 +279,9 @@ def loco():
     tail = DARK(.1) + door(17, 3, 16, 11) + light(5, 4, 3, 3, "red", 0) + light(-5, 4, 3, 3, "red", 0)
     b.box((CX - hx + 1, SILL[1], 164), (CX + hx - 1, top, z1), c, south=tail, up=DARK(-.3))
     coupler(b, z1, 1)
-    f = m.part("fan", anim=anim("spin", (32, 0, 182), (0, 1, 0), "work", scale=400))
-    f.box((32 - 13, top, 182 - 13), (32 + 13, top + 1, 182 + 13), None, up=fan("steel", -1.3, 7), solid=False)
-    annulus(b, (32, 182), 15, 13, top + 1, up=fill("steel", -.9))
+    f = m.part("fan", anim=anim("spin", (32, 0, 183), (0, 1, 0), "work", scale=400))
+    f.box((32 - 12, top, 183 - 12), (32 + 12, top + 1, 183 + 12), None, up=fan("steel", -1.3, 7), solid=False)
+    annulus(b, (32, 183), 14, 12, top + 1, up=fill("steel", -.9))
     return m
 
 
@@ -321,7 +322,7 @@ def wagon():
         for s in (-1, 1):                                        # end plates, cut to the lean of the sides
             U = (s * math.sin(math.radians(turn)), 0, d * math.cos(math.radians(turn)))
             n = plane(b, (CX, rim, z + d * 2), U, (0, -1, 0), Lw, rim - SILL[1], RED(.35) + weather(9) + hseam(rim - fold), (0, 0, o),
-                      lambda x, y, z: abs(x - CX) <= hx - max(0, y - fold) * inset / (rim - fold), inn=inside, clean=True)
+                      lambda x, y, z: abs(x - CX) <= hx + 1 - max(0, y - fold) * inset / (rim - fold), inn=inside, clean=True)
         b.box((30, SILL[1], min(z, z + d * 5)), (34, rim + 3, max(z, z + d * 5)), DARK(.6), only=("north", "south", "east", "west", "up"))
         zz = min(z + d * 1, z + d * 7)
         b.box((27, 20, zz - 2), (37, SILL[1] + 1, zz + 8), DARK(.3), only=("north", "south", "east", "west", "up", "down"))
@@ -355,7 +356,7 @@ def wagon():
         (fill("rust", -1) + noise_(1.4))(f)
         for j in range(f.h):
             for i in range(f.w):
-                if abs(i + .5 - f.w / 2) > (min(j, f.h - 1 - j) + 2) * hx / V:
+                if abs(i + .5 - f.w / 2) > (min(j, f.h - 1 - j) - 1.5) * hx / V:
                     f.set(i, j, None)
     b.box((CX - 25, SILL[1], Z0 + 1), (CX + 25, SILL[1] + 2, Z1 - 1), None, up=Paint(floor), solid=False)
     # ---- the load is a part of its own, so that the game can leave it out

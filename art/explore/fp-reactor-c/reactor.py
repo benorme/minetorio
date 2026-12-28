@@ -74,6 +74,10 @@ def poly(p, k, bl, br, tr, tl, paint, lap=.5, over=0, wide=-.1, glow=False):
     u = tuple(v - e * s for v, s in zip(u, t))
     L = math.sqrt(_dot(u, u))
     u = tuple(v / L for v in u)
+    if .7 < u[1] < .7075 and abs(t[1]) < 1e-6:      # at exactly 45 degrees the light level is a toss-up: lean every slope to the sky
+        v = (u[0], u[1] * .999, u[2])
+        n = math.sqrt(_dot(v, v))
+        u = tuple(c / n for c in v)
     a = [_dot(sub(v, q[0]), t) for v in q]
     a0, a1 = min(a), max(a)
     w, h = max(1, math.ceil(a1 - a0 + wide)), max(1, round(L + over))
@@ -305,11 +309,11 @@ def forged(d=0.0):
 
 
 def pin(f):
-    """The head of a pin: eight-sided, with a drilled centre."""
+    """The head of a pin: eight-sided, with a centre mark."""
     for y in range(f.h):
         for x in range(f.w):
             a, b = abs(x + .5 - f.w / 2), abs(y + .5 - f.h / 2)
-            f.set(x, y, T("char", -1) if a + b > 4.5 else T("char", .5) if a < 1 and b < 1 else T("steel", 0 if y < 2 else -.5))
+            f.set(x, y, T("char", -1) if a + b > 4.5 else T("steel", -1.4) if a < 1 and b < 1 else T("steel", -.2 if y < 2 else -.7))
 
 
 def breech(f):
@@ -451,11 +455,11 @@ def reactor():
         poly(j, k, (lo, 93, C + JG), (C + JG, 93, lo), (C + JG, JY, lo), (lo, JY, C + JG), section(lambda r, y: lit(y - LY) or T("stainless", -.2), 0, 38, JY, True))
         strip(j, k, JH, JH - JG, JY, 4, fill("stainless", .9) + shade(0, -1, 99, 1, .7))
         ra, ya, rb, yb, q = JR, JS - JR, JS - JY, JY, 8 * math.sqrt(.5)
-        edge = Paint(lambda f: [f.set(i, n, lit(8.1 - n) or T("stainless", .5 if n == 0 else 0)) for i in range(f.w) for n in range(f.h)] and None)
+        edge = Paint(lambda f: [f.set(i, n, lit(8.6 - n) or T("stainless", .5 if n == 0 else 0)) for i in range(f.w) for n in range(f.h)] and None)
         x_ = C + JG
-        poly(j, k, (x_, yb - q, C + rb - q), (x_, ya - q, C + ra - q), (x_, ya, C + ra), (x_, yb, C + rb), edge, lap=.2)
+        poly(j, k, (x_, yb - q, C + rb - q), (x_, ya - q, C + ra - q), (x_, ya, C + ra), (x_, yb, C + rb), edge, lap=.2, over=.6)
         x_ = C - JG
-        poly(j, k + 1, (x_, ya - q, C + ra - q), (x_, yb - q, C + rb - q), (x_, yb, C + rb), (x_, ya, C + ra), edge, lap=.2)
+        poly(j, k + 1, (x_, ya - q, C + ra - q), (x_, yb - q, C + rb - q), (x_, yb, C + rb), (x_, ya, C + ra), edge, lap=.2, over=.6)
         ram(b, j, k)
     g.box((C - LS + LY, LY - 1, C - LS + LY), (C + LS - LY, LY, C + LS - LY), None, up=plan(pool)(LY - LS, LY - LS), solid=False, glow=True)
     return m

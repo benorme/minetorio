@@ -283,17 +283,19 @@ def approved(design):
 def entries(src, path):
     """[(model's name, expression)], and the piece `models` if it must stay as a function."""
     fn = next(p for p in src.pieces if p.binds == ["models"])
-    body = fn.node.body
-    if len(body) == 1 and isinstance(body[0], ast.Return) and isinstance(body[0].value, ast.List) and all(not isinstance(e, ast.Name) for e in body[0].value.elts):
+    body, comp = fn.node.body, (ast.ListComp, ast.GeneratorExp)
+    back = body[-1].value if isinstance(body[-1], ast.Return) else None
+    back = back.elts if isinstance(back, ast.List) else [back]
+    if len(body) == 1 and all(isinstance(e, (ast.Call, ast.Starred, *comp)) for e in back):
         elts, comps = [], []
-        for e in body[0].value.elts:
+        for e in back:
             e = e.value if isinstance(e, ast.Starred) else e
             elts.append(e)
-            comps += [ast.unparse(e.generators[0].iter)] if isinstance(e, (ast.ListComp, ast.GeneratorExp)) else []
+            comps += [ast.unparse(e.generators[0].iter)] if isinstance(e, comp) else []
         got = probe(path, comps)
         exprs, iters = [], iter(got["iters"])
         for e in elts:
-            if isinstance(e, (ast.ListComp, ast.GeneratorExp)):
+            if isinstance(e, comp):
                 var = e.generators[0].target.id
                 for v in next(iters):
                     t = ast.unparse(e.elt)
@@ -301,13 +303,13 @@ def entries(src, path):
             else:
                 exprs.append(ast.unparse(e).replace("'", '"'))
         return list(zip(got["names"], ["lambda: " + e if not e.endswith("()") else e[:-2] for e in exprs])), None
-    if not (isinstance(body[-1], ast.Return) and isinstance(body[-1].value, ast.List) and len(body[-1].value.elts) == 1):
+    if len(back) != 1 or not isinstance(back[0], ast.Name):
         raise SystemExit("models() in %s is not a list of calls or one model; rewrite it first" % path)
     names = probe(path, [])["names"]
     return [(names[0], None)], fn
 
 
-def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=(), title=None, drop=(), edits=()):
+def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=(), title=None, tag=None, drop=(), edits=()):
     design, stem = design_file.split("/")
     path = EXPLORE / design_file
     text = path.read_text()
@@ -327,7 +329,7 @@ def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=
     if not table:
         raise SystemExit("%s: nothing in it is approved" % design_file)
     rename = dict(rename or {})
-    tag = re.sub(r"\W", "_", title or table[0][0]).split("_")[0]
+    tag = tag or re.sub(r"\W", "_", table[0][0]).split("_")[0]
     if fn:                                          # models() itself is the machine: it becomes a function of that name
         key = table[0][0]
         rename["models"] = key.replace("-", "_")
@@ -373,6 +375,12 @@ def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=
             ident = (mod, a.name)
             sib = path.parent / ((mod or a.name) + ".py")
             sib = sib if sib.exists() else EXPLORE / "bw-field" / sib.name
+            if mod and sib.exists() and mod not in LIBS:    # a name the other file only passes on
+                on = [q for q in Source(sib.read_text()).imports if isinstance(q, ast.ImportFrom) and a.name in [z.asname or z.name for z in q.names]]
+                if on:
+                    mod = on[0].module
+                    ident = (mod, next(z.name for z in on[0].names if (z.asname or z.name) == a.name))
+                    sib = path.parent / (mod + ".py")
             if sib.exists() and (mod or a.name).split(".")[0] not in LIBS:
                 key = "%s/%s" % (sib.parent.name, sib.name)
                 home = section_of(key) if key not in {s[1] for s in fam.sections} else family
@@ -450,6 +458,7 @@ if __name__ == "__main__":
         ap.add_argument("--" + k, type=pairs, action="append", default=[], help=h)
     for k, h in (("share", "a constant that means the same as the family's"), ("also", "a model the register does not list"), ("only", "take only this model"), ("drop", "a statement to leave out")):
         ap.add_argument("--" + k, action="append", default=[], help=h)
+    ap.add_argument("--tag", help="suffix for names the family uses already; else the first word of the model's name")
     ap.add_argument("--title", help="the section's title; else the models' names")
     o = ap.parse_args()
-    adopt(o.file, o.family, dict(o.rename), dict(o.paint), o.share, o.also, o.only, o.title, o.drop)
+    adopt(o.file, o.family, dict(o.rename), dict(o.paint), o.share, o.also, o.only, o.title, o.tag, o.drop)

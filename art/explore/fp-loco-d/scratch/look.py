@@ -61,9 +61,9 @@ for v in views:
         ims[v] = ortho(R.iso(3), 12, 1)
     else:
         spec = {"eye": (4, dict(pos=(38.6, 12.6), yaw=299, pitch=6)), "eyeback": (12, dict(pos=(20.5, 13.2), yaw=296, pitch=5)),
-                "track": (4, dict(pos=(40.6, 10.9), yaw=273, pitch=5)), "near": (4, dict(pos=(33.5, 13.6), yaw=338, pitch=9)), "high": (4, dict(pos=(41, 14.5), yaw=295, pitch=-16, y=7))}[v]
+                "track": (4, dict(pos=(40.6, 10.9), yaw=273, pitch=5)), "tail": (4, dict(pos=(27.2, 13.2), yaw=48, pitch=10)), "tailhigh": (4, dict(pos=(26.6, 12.6), yaw=62, pitch=-14, y=5.2)), "near": (4, dict(pos=(33.5, 13.6), yaw=338, pitch=9)), "high": (4, dict(pos=(41, 14.5), yaw=295, pitch=-16, y=7))}[v]
         d, e = spec
-        pl = P.Place(lib, v + key, SZ, kind, items(d), [(36.2, 11.9)] if v != "track" else [])
+        pl = P.Place(lib, v + key, SZ, kind, items(d, 0 if v.startswith("tail") else 3), [(36.2, 11.9)] if v != "track" else [])
         e = dict(e)
         up = e.pop("y", 1.6)
         e["pos"] = (e["pos"][0] * 16, up * 8, e["pos"][1] * 16)
@@ -75,7 +75,7 @@ y = 0
 for i in ims.values():
     sheet.paste(i, (0, y))
     y += i.height + 10
-f = out / ("train.png" if key == "locomotive" and not EMPTY else "_look_%s.png" % key)
+f = out / ("train.png" if key == "locomotive" and not EMPTY and len(views) > 6 else "_look_%s.png" % key)
 f.unlink(missing_ok=True)
 sheet.save(f)
 print(f, sheet.size)

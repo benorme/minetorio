@@ -18,6 +18,8 @@ import json
 import os
 import shutil
 import sys
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -50,29 +52,37 @@ def lib(slug):
     return LIBS[slug]
 
 
+def section(g, across):
+    """One group of a sheet with its pictures under it. Needs nothing from the other groups."""
+    for i in g["items"]:
+        if i.get("shapes"):
+            SHAPES[id(lib(i["slug"])), i["key"]] = i["shapes"]
+    items = [(lib(i["slug"]), i["key"], "%s.  %s" % (i["n"], i.get("name") or V.plain(i["key"])), i.get("note", "")) for i in g["items"]]
+    body = V.panels(items, most=g.get("across", across), same=bool(g.get("same")), name_size=56, cap=30)
+    for pic in g.get("pictures", []):
+        im = Image.open(ROOT / pic["file"]).convert("RGB")
+        k = min(1, V.FULL / im.width, 1500 / im.height)
+        im = im if k == 1 else im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+        row = Image.new("RGB", (V.FULL, im.height + 70), BG)
+        V.text(row, (0, 8), pic["caption"], 34, INK)
+        row.paste(im, ((V.FULL - im.width) // 2, 64))
+        body = V.down([body, row], 20)
+    if g.get("title"):
+        head = Image.new("RGB", (V.FULL, 96), BG)
+        V.text(head, (0, 14), g["title"], V.SECTION, INK)
+        ImageDraw.Draw(head).line((0, 88, V.FULL, 88), SOFT, 2)
+        body = V.down([head, body], 24)
+    return body
+
+
 def draw(spec):
     groups = spec.get("groups") or [{"title": "", "same": bool(spec.get("same")), "items": spec["items"]}]
-    parts = []
-    for g in groups:
-        for i in g["items"]:
-            if i.get("shapes"):
-                SHAPES[id(lib(i["slug"])), i["key"]] = i["shapes"]
-        items = [(lib(i["slug"]), i["key"], "%s.  %s" % (i["n"], i.get("name") or V.plain(i["key"])), i.get("note", "")) for i in g["items"]]
-        body = V.panels(items, most=g.get("across", spec.get("across", 3)), same=bool(g.get("same")), name_size=56, cap=30)
-        for pic in g.get("pictures", []):
-            im = Image.open(ROOT / pic["file"]).convert("RGB")
-            k = min(1, V.FULL / im.width, 1500 / im.height)
-            im = im if k == 1 else im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
-            row = Image.new("RGB", (V.FULL, im.height + 70), BG)
-            V.text(row, (0, 8), pic["caption"], 34, INK)
-            row.paste(im, ((V.FULL - im.width) // 2, 64))
-            body = V.down([body, row], 20)
-        if g.get("title"):
-            head = Image.new("RGB", (V.FULL, 96), BG)
-            V.text(head, (0, 14), g["title"], V.SECTION, INK)
-            ImageDraw.Draw(head).line((0, 88, V.FULL, 88), SOFT, 2)
-            body = V.down([head, body], 24)
-        parts.append(body)
+    across = spec.get("across", 3)
+    if len(groups) > 1:                                          # the owner is waiting: draw the groups side by side
+        with ProcessPoolExecutor(min(3, len(groups)), mp_context=get_context("spawn")) as pool:
+            parts = list(pool.map(section, groups, [across] * len(groups)))
+    else:
+        parts = [section(groups[0], across)]
     body = V.down(parts, 70)
     notes = V.wrap(spec.get("note", ""), V.BODY, V.FULL)
     top = 60 + 110 + len(notes) * 44 + 50

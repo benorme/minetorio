@@ -10,7 +10,7 @@ from present import font, BG, INK, SOFT
 S, SS = 3, 3
 K = S * SS
 BLACK, MID, PALE = (22, 23, 25), (88, 92, 96), (150, 155, 158)
-W, RH = 1500, 400
+W, RH = 1500, 432
 
 
 def mir(pts, c=96):
@@ -41,7 +41,7 @@ P = [
 def row(i, name, note, up, wh, belly, plan):
     im = Image.new("RGB", (W * SS, RH * SS), BG)
     d = ImageDraw.Draw(im)
-    ox, oy = 60, 230
+    ox, oy = 60, 264
     sx = lambda z: (ox + (z + 20) * S) * SS                         # noqa: E731
     sy = lambda y: (oy - (y - 11) * S) * SS                         # noqa: E731
     pg = lambda pts, c=BLACK: d.polygon([(sx(z), sy(y)) for z, y in pts], c)      # noqa: E731
@@ -65,7 +65,7 @@ def row(i, name, note, up, wh, belly, plan):
         d.rectangle((sx(px + a), sy(hi), sx(px + b), sy(lo)), MID)
     # plan
     X = lambda z: (ox + (z + 20) * S) * SS                          # noqa: E731
-    Y = lambda x: (322 + (x) * S * .72) * SS                        # noqa: E731
+    Y = lambda x: (354 + (x) * S * .72) * SS                        # noqa: E731
     bn, bc, tn, tc, cb, ct, cz, rz = plan
     pl = lambda pts, c: d.polygon([(X(z), Y(x)) for z, x in pts], c)           # noqa: E731
     pl([(-8, -28), (200, -28), (200, 28), (-8, 28)], MID)

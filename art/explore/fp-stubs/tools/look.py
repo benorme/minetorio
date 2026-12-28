@@ -168,6 +168,46 @@ def survey(*keys):
         sheet(ims, 3, OUT / "survey" / (key + ".png"), ["%s  %s" % (key, slug), "turned", "plan"] + ["joint %d" % k for k in range(n)])
 
 
+REFIT = ["chemical-plant", "oil-refinery", "storage-tank", "boiler", "steam-engine", "pumpjack"]
+
+
+def zoom(pl, x, z, w=760, h=600, k=9, d="se", y=6):
+    """A close parallel view from above onto a spot of ground, in tiles."""
+    a = {"se": 45, "sw": -45, "ne": 135, "nw": 225}[d]
+    e, a = math.radians(34), math.radians(a)
+    near = (math.sin(a) * math.cos(e), math.sin(e), math.cos(a) * math.cos(e))
+    right = (math.cos(a), 0, -math.sin(a))
+    up = R.cross(near, right)
+    cam = R.Ortho(tuple(k * v for v in right), tuple(-k * v for v in up), near)
+    c = (x * 16, y, z * 16)
+    cam = cam.to(w / 2 - R.dot(cam.m[0], c), h / 2 - R.dot(cam.m[1], c))
+    cv = R.Canvas(w, h)
+    W, D = pl.size
+    cv.quads(pl.lib, cam, P.ground_quads(pl.lib, pl.key + "z", pl.kind, 0, 0, W, D, dark=pl.dark) + P.group(pl.lib, pl.items) + pl.extra)
+    return cv.image(P.BG)
+
+
+def near(key, which="after", *only):
+    """Each joint from above on both hands, with the pipe and without."""
+    lib = library()
+    borrow(lib, SLUG if which == "after" else REG[key]["design"], key)
+    foot = lib.footprint(key)
+    a = place(lib, key, key, tag=which)
+    bare = P.Place(lib, key + "-bare", a.size, a.kind, a.items[:1])
+    ims, ts = [], []
+    for k, ((x, z), w, _) in enumerate(ports(key, foot)):
+        if only and str(k) not in only:
+            continue
+        dx, dz = STEP[w]
+        jx, jz = 2 + x + .5 - dx * .5, 2 + z + .5 - dz * .5
+        views = {0: ("ne", "nw"), 8: ("se", "sw"), 4: ("se", "ne"), 12: ("sw", "nw")}[w]
+        for pl, t in ((a, "joined"), (bare, "bare")):
+            for v in views:
+                ims.append(zoom(pl, jx, jz, d=v)), ts.append("%d %s %s" % (k, t, v))
+    (OUT / "near").mkdir(exist_ok=True)
+    sheet(ims, 4, OUT / "near" / ("%s-%s.png" % (key, which)), ts)
+
+
 CONNECTED = ["boiler", "heat-exchanger", "steam-engine", "steam-turbine", "offshore-pump", "assembling-machine-2", "assembling-machine-3", "oil-refinery", "chemical-plant",
              "biochamber", "foundry", "electromagnetic-plant", "cryogenic-plant", "storage-tank", "electric-mining-drill", "pumpjack", "big-mining-drill", "flamethrower-turret"]
 

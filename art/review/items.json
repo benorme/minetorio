@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 151,
+ "next_number": 158,
  "items": [
   {
    "key": "transport-belt",
@@ -563,7 +563,12 @@
     "fp-reactor-b",
     "fp-reactor-c"
    ],
-   "said": "97 has good points like the glowing pool but overall colour is wrong and too over the place. Shape could do with some more work too. A good slightly dark green should mean everything nuclear related. A consistent and vibrant dark green uranium glow. (2026-12-28)"
+   "said": "97 has good points like the glowing pool but overall colour is wrong and too over the place. Shape could do with some more work too. A good slightly dark green should mean everything nuclear related. A consistent and vibrant dark green uranium glow. (2026-12-28)",
+   "numbers": [
+    155,
+    156,
+    157
+   ]
   },
   {
    "key": "heat-exchanger",
@@ -661,48 +666,32 @@
   {
    "key": "locomotive",
    "family": "Rail",
-   "status": "choices",
-   "said": "The train needs redoing to look faster and more sleek yet still industrial. The train colour should be more reddy than mauve/maroon. | 28 is a good train start but I'd like it to look a bit cooler / less silly, give a few more from that as a base (2026-12-28) | 69-71 rejected. Lets start over on this from the original idea. Freight train that isn't totally boxy and boring. something a bit sleek but functional and well considered to be iconic form (2026-12-28)",
-   "choices": [
-    "fp-loco-a",
-    "fp-loco-b",
-    "fp-loco-c",
-    "fp-loco-d",
-    "fp-loco-e",
-    "fp-loco-f"
-   ],
-   "numbers": [
-    28,
-    29,
-    30,
-    69,
-    70,
-    71
-   ]
+   "status": "approved",
+   "said": "The train needs redoing to look faster and more sleek yet still industrial. The train colour should be more reddy than mauve/maroon. | 28 is a good train start but I'd like it to look a bit cooler / less silly, give a few more from that as a base (2026-12-28) | 69-71 rejected. Lets start over on this from the original idea. Freight train that isn't totally boxy and boring. something a bit sleek but functional and well considered to be iconic form (2026-12-28) | train 151 accepted (2026-12-28)",
+   "design": "fp-loco-b",
+   "n": 151,
+   "sheet": "sheet-22"
   },
   {
    "key": "cargo-wagon",
    "family": "Rail",
-   "status": "choices",
-   "said": "The carriages of black works foundry look pretty good. The train colour should be more reddy than mauve/maroon. | 69-71 rejected. Lets start over on this from the original idea. Freight train that isn't totally boxy and boring. something a bit sleek but functional and well considered to be iconic form (2026-12-28)",
-   "choices": [
-    "fp-loco-a",
-    "fp-loco-b",
-    "fp-loco-c",
-    "fp-loco-d",
-    "fp-loco-e",
-    "fp-loco-f"
-   ]
+   "status": "approved",
+   "said": "The carriages of black works foundry look pretty good. The train colour should be more reddy than mauve/maroon. | 69-71 rejected. Lets start over on this from the original idea. Freight train that isn't totally boxy and boring. something a bit sleek but functional and well considered to be iconic form (2026-12-28) | train 151 accepted (2026-12-28)",
+   "design": "fp-loco-b",
+   "n": 151,
+   "sheet": "sheet-22"
   },
   {
    "key": "fluid-wagon",
    "family": "Rail",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-wagon-fluid"
   },
   {
    "key": "artillery-wagon",
    "family": "Rail",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-wagon-artillery"
   },
   {
    "key": "roboport",
@@ -1962,6 +1951,72 @@
    "sheet": 21,
    "slug": "fp-laser-turret-c",
    "key": "laser-turret"
+  },
+  {
+   "n": 151,
+   "sheet": 22,
+   "slug": "fp-loco-b",
+   "key": "locomotive"
+  },
+  {
+   "n": 152,
+   "sheet": 22,
+   "slug": "fp-loco-c",
+   "key": "locomotive"
+  },
+  {
+   "n": 153,
+   "sheet": 22,
+   "slug": "fp-loco-d",
+   "key": "locomotive"
+  },
+  {
+   "n": 154,
+   "sheet": 22,
+   "slug": "fp-loco-f",
+   "key": "locomotive"
+  },
+  {
+   "n": 151,
+   "sheet": 22,
+   "slug": "fp-loco-b",
+   "key": "cargo-wagon"
+  },
+  {
+   "n": 152,
+   "sheet": 22,
+   "slug": "fp-loco-c",
+   "key": "cargo-wagon"
+  },
+  {
+   "n": 153,
+   "sheet": 22,
+   "slug": "fp-loco-d",
+   "key": "cargo-wagon"
+  },
+  {
+   "n": 154,
+   "sheet": 22,
+   "slug": "fp-loco-f",
+   "key": "cargo-wagon"
+  },
+  {
+   "n": 155,
+   "sheet": 23,
+   "slug": "fp-reactor-a",
+   "key": "nuclear-reactor"
+  },
+  {
+   "n": 156,
+   "sheet": 23,
+   "slug": "fp-reactor-b",
+   "key": "nuclear-reactor"
+  },
+  {
+   "n": 157,
+   "sheet": 23,
+   "slug": "fp-reactor-c",
+   "key": "nuclear-reactor"
   }
  ]
 }

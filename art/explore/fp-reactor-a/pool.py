@@ -7,9 +7,9 @@ import math
 import painters
 import palette
 from kit import Model, anim
-from kit.paint import Face, Paint, emit
-from painters import T, add, bolts, box, brushed, chequer, fill, frame, h01, light, noise, shade, text
-from shapes import _cross, _dot, round_cap
+from kit.paint import Face, Paint
+from painters import T, add, bolts, box, chequer, fill, frame, h01, light, noise, shade, text
+from shapes import _cross, _dot
 
 painters.ERA["nuclear-reactor"] = painters.LATE
 painters.PAINT.add("uranium")                       # paints.json: the trim of everything nuclear
@@ -19,7 +19,6 @@ palette.PALETTE.ramps["glow"] = [tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) f
 
 W, C = 160, 80
 FRONT = ("south", "east", "north", "west")
-R4 = math.sqrt(.5)
 FOOT, WALL, RIM = 22, 61, 70                        # top of the plinth, of the leaning wall, of the rim
 D0, D1 = 72, 63                                     # how far out the wall stands at its foot and its head
 HALF = 46                                           # half the length of a side plate

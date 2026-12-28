@@ -10,8 +10,8 @@ import painters
 import palette
 from kit import Model, anim
 from kit.paint import Paint
-from painters import T, add, bolts, box, brushed, chequer, fill, frame, h01, noise, shade, text
-from shapes import _cross, lug, ring_, round_cap, sheet
+from painters import T, add, bolts, box, brushed, chequer, fill, frame, h01, shade, text
+from shapes import _cross, lug, sheet
 
 NAME = "nuclear-reactor"
 painters.ERA[NAME] = painters.LATE
@@ -73,27 +73,18 @@ def flat(b, r, r0, y, n, up=None, down=None, **kw):
         ring(b, (r0, y), (r + .1, y), n, down, **kw)
 
 
-def disc(b, r, r0, y, up=None, down=None, n=20, lap=.9, phase=0, **kw):
-    """A flat ring, its top at y + 1, lapping the shell it closes by a hair."""
-    k = 1 if phase else 0
+def disc(b, r, y, up, n=20, **kw):
+    """A whole round of n sides seen from above, its top at y + 1."""
+    ang = [(math.sin(math.tau * i / n), math.cos(math.tau * i / n)) for i in range(n)]
 
-    def cut(paint):
-        if not paint:
-            return None
-        ang = [(math.sin(math.tau * (i + phase) / n), math.cos(math.tau * (i + phase) / n)) for i in range(n)]
-
-        def fn(f):
-            paint(f)
-            for y in range(f.h):
-                for x in range(f.w):
-                    m = max((x + .5 - f.w / 2) * c + (y + .5 - f.h / 2) * s for c, s in ang)
-                    if m > r + lap or m < r0:
-                        f.set(x, y, None)
-        return Paint(fn)
-    R = math.ceil(r + lap) + 1
-    x = b.box((C - R, y, C - R), (C + R, y + 1, C + R), None, solid=False, up=cut(up), down=cut(down), **kw)
-    x.facet = "lrtb"
-    return x
+    def cut(f):
+        up(f)
+        for j in range(f.h):
+            for i in range(f.w):
+                if max((i + .5 - f.w / 2) * c + (j + .5 - f.h / 2) * s for c, s in ang) > r + .9:
+                    f.set(i, j, None)
+    R = math.ceil(r + .9) + 1
+    b.box((C - R, y, C - R), (C + R, y + 1, C + R), None, solid=False, up=Paint(cut), **kw).facet = "lrtb"
 
 
 def around(m, n, phase=0):
@@ -357,7 +348,7 @@ def reactor():
     flat(b, 32, 26, H + 10, N, up=fill("char", 1.2) + box(4, 2, 2, 2, "steel", .4))
     w = m.part("glow_pool")
     ring(w, (26.2, H - 2), (26.2, H + 10), N, inn=Paint(pool_wall), glow=True)
-    disc(w, 26, 0, H - 3, up=Paint(pool), glow=True)
+    disc(w, 26, H - 3, Paint(pool), glow=True)
     # crown of rods: eight fixed drives in the head, eight rods, the ring that ties them
     r = m.part("rods", anim=anim("slide", (0, 0, 0), (0, 1, 0), "work", scale=14, wave="tri"))
     for p in around(b, 8, .5):

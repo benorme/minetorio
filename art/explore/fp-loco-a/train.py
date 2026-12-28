@@ -12,7 +12,7 @@ from painters import (T, add, bars, bolts, box, chequer, door, fan, fill, frame,
                       slots, smudge, text, vseam)
 from shapes import _cross, _dot, ladder_at, lug, slope
 
-BASE, DECK, RIM = 23, 32, 60                                     # underframe, its deck, and the height of a wagon's rim and a snout's top
+BASE, DECK, RIM = 23, 32, 57                                     # underframe, its deck, and a wagon's rim
 RAKE, LEAN = 1 / 3, 1 / 13                                       # how far an end leans back, and a side leans in
 RAIL, AX = (18, 43), 19
 RED = lambda d=0: fill("railred", d)                             # noqa: E731
@@ -212,8 +212,8 @@ def underframe(b, z0, z1, marks):
 
 # ---- the locomotive ----------------------------------------------------------------------
 ROOF, ZR = 86, 80                                                # the top of the cab's plates, and of its windscreen
-NY, CY, ZN = 44, RIM, 1.                                         # a snout's height at the nose and at the cab; the nose face's top edge
-A0, A1, CH = 10, 14, 7                                           # half width of a snout's top at either end; its shoulder
+NY, CY, ZN = 45, 61, 1.                                         # a snout's height at the nose and at the cab; the nose face's top edge
+A0, A1, CH = 11, 15, 8                                           # half width of a snout's top at either end; its shoulder
 
 
 def cabz(y):
@@ -221,7 +221,7 @@ def cabz(y):
 
 
 def cabx(y):
-    return 28 - (y - DECK) * LEAN
+    return 27.3 - (y - DECK) * LEAN
 
 
 def nosez(y):
@@ -311,9 +311,9 @@ def end(m, b, e, back):
         e.plate([W(p, s) for p in (S0, S1, D1, D0)], flip(skin) if s > 0 else skin, grow=.7)
         eave = (.75, -.75, 0)                                    # the shoulder plate laps over the flank and hides its cut edge
         strip = RED(.05) + shade(0, 0, 99, 1, .3) + shade(0, -2, 99, 1, .4)
-        e.plate([W(p, s) for p in (T0, T1, mad(S1, eave, 1), mad(S0, eave, 1))], strip, along=(s * SLOPE[0], SLOPE[1], 1), thick=2, proud=.6, edges=RED(-.4))
+        e.plate([W(p, s) for p in (mad(T0, SLOPE, 1.2), T1, mad(S1, eave, 1), mad(mad(S0, SLOPE, 1.2), eave, 1))], strip, along=(s * SLOPE[0], SLOPE[1], 1), thick=2, proud=.6, edges=RED(-.4))
         e.edge(W(S0, s), W(T0, s), (s, 1, -.7), RED(.35), w=2, d=2, proud=.8, ends=.2), e.edge(W(D0, s), W(S0, s), (s, 0, -.8), RED(.25), w=2, d=2, proud=.8, ends=.2)
-    e.edge(W(T0, 1), W(T0, -1), (0, 1, -1), RED(.45), w=2, d=2, proud=.8, ends=.2)
+    e.edge(W(T0, 1), W(T0, -1), (0, 1, -1), RED(.45), w=2, d=2, proud=.3, ends=0)
     face = RED(0) + shade(0, -3, 60, 3, -.5)
     e.plate([W(p, 1) for p in (T0, S0, D0)] + [W(p, -1) for p in (D0, S0, T0)], face)
     # one lamp bar across the nose, the same dark band as the windscreen above it; lit at the leading end
@@ -331,9 +331,12 @@ def end(m, b, e, back):
     lid = DK(.25) + frame("char", .55, 1) + bolts(x=1, pitch=6) + bolts(x=-2, pitch=6)
     if not back:
         air = lid + at(4, 5, 12, 20, DK(-1.6) + slots((1.1, -.6, -1.2)))
-        exh = lid + smudge(11, 13, 9, 13, -1.6) + at(5, 6, 12, 14, fill("iron", -.6) + box(1, 1, 10, 5, "ink", 0) + box(1, 8, 10, 5, "ink", 0)) + smudge(11, 6, 9, 6, -1)
+        exh = lid + hseam(14) + smudge(11, 28, 12, 12, -1.4) + box(9, 5, 4, 2, "ink", 0) + box(9, 19, 4, 2, "ink", 0)
         for k, w, q in ((18.5, 20, air), (49.5, 22, exh)):
             e.block(mid(k, .1), (1, 0, 0), u, (w, 31, 2), south=q, east=DK(-.2), west=DK(-.2), up=DK(-.2), down=DK(-.2))
+        # the exhaust stands in the angle under the screen, where it breaks neither the slope nor the view
+        pipe = fill("iron", -.2) + shade(0, 0, 30, 1, .8) + smudge(8, 1, 12, 5, -1)
+        e.box((24, 56, 65), (40, 64, 72), pipe, only=("north", "east", "west", "up"), up=fill("iron", .3) + box(2, 1, 5, 3, "ink", 0) + box(9, 1, 5, 3, "ink", 0))
     else:
         for i, (k, w, r) in enumerate(((18.5, 20, 9), (49.5, 22, 10))):
             ring = lid + disc(r - 1, -1.9) + ring_(r - 1, r + .2, "steel", -.4)
@@ -350,7 +353,7 @@ def end(m, b, e, back):
         """Door on the left, window on the right, under one dark band."""
         o = f.w // 2
         (RED(0) + box(0, 6, 80, 17, "char", -1) + shade(0, -4, 80, 4, -.4))(f)
-        (door(o - 16, 4, 15, 49, handle=False) + glaze(o - 14, 8, 11, 13) + glaze(o + 3, 8, 13, 13) + box(o - 3, 29, 2, 4, "ink", 0) + box(o - 18, 14, 1, 38, "steel", .9)
+        (door(o - 16, 4, 15, 49, handle=False) + glaze(o - 14, 8, 11, 13) + glaze(o + 3, 8, 13, 13) + box(o - 3, 29, 2, 4, "ink", 0) + box(o - 18, 27, 1, 25, "steel", .5)
          + text("07", o + 6, 30) + text("118T", o + 4, 44) + run(o + 15, 24, 9))(f)
     e.plate([(32 + cabx(DECK), DECK, z0), (32 + cabx(DECK), DECK, 192 - z0), (32 + cabx(ROOF), ROOF, 192 - z1), (32 + cabx(ROOF), ROOF, z1)], Paint(side))
     for s in (1, -1):
@@ -423,22 +426,22 @@ def wagon():
         for z in posts:                                          # side posts
             e.edge((32 + X(DECK), DECK, z), (32 + X(top), top, z), (1, 0, 0), post, w=4, d=3, proud=3, ends=0)
         x1 = round(32 + X(top) + 4)
-        e.box((x1 - 6, top - 3, 2), (x1, RIM + 1, 158), RED(.2), up=RED(-.1) + bolts(x=2, pitch=8), west=RED(-.8), down=RED(-1))
-        e.box((64 - x1, top - 3, 2), (x1, RIM + 1, 8), RED(.2), up=RED(-.1) + bolts(y=2, pitch=8), south=RED(-.8), down=RED(-1))
-        ladder_at(b, *[(p if not back else q) for p, q in (((60, 13, 146), (3, 13, 6)), ((61, 58, 154), (4, 58, 14)))], "steel", 0)
+        e.box((x1 - 6, top - 3, 2), (x1, RIM + 1, 158), RED(.2), up=RED(-.35) + bolts(x=2, pitch=8), west=RED(-.8), down=RED(-1))
+        e.box((64 - x1, top - 3, 2), (x1, RIM + 1, 8), RED(.2), up=RED(-.35) + bolts(y=2, pitch=8), south=RED(-.8), down=RED(-1))
+        ladder_at(b, *[(p if not back else q) for p, q in (((60, 13, 146), (3, 13, 6)), ((61, 55, 154), (4, 55, 14)))], "steel", 0)
     b.box((8, 33, 0), (56, 34, 160), None, up=DK(-1) + vseam() + hseam(40, 80, 120), solid=False)
     for z in (52, 104):
-        b.box((10, 55, z), (54, 59, z + 4), DK(.3), only=("up", "north", "south", "down"), up=DK(.6))
+        b.box((10, 52, z), (54, 56, z + 4), DK(.3), only=("up", "north", "south", "down"), up=DK(.6))
     # the load, a separate part that rises as the wagon fills
-    ld = m.part("load", anim=anim("slide", (0, 0, 0), (0, 1, 0), "progress", scale=22, offset=-22))
+    ld = m.part("load", anim=anim("slide", (0, 0, 0), (0, 1, 0), "progress", scale=20, offset=-20))
 
     def ore(f):
         for y in range(f.h):
             for x in range(f.w):
                 k = noise(x, y, 3.2, 9)                          # lumps, rust-stained here and there
                 f.set(x, y, T("rust" if noise(x, y, 7, 6) > .62 and h01(x // 2, y // 2, 6) > .3 else "stone", 3.2 * (k - .5) - .5 + (.9 if h01(x // 2, y // 2, 4) > .86 else 0)))
-    slope(ld, (9, 3), (55, 157), 50, 9, (15, 20), Paint(ore))
-    ld.box((23, 58, 22), (41, 59, 138), None, up=Paint(ore), solid=False)
+    slope(ld, (9, 3), (55, 157), 48, 9, (15, 20), Paint(ore))
+    ld.box((23, 56, 22), (41, 57, 138), None, up=Paint(ore), solid=False)
     return m
 
 

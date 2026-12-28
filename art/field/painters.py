@@ -11,8 +11,10 @@ from kit.paint import Face, Paint, at, emit, hash_, pos as place
 from palette import MID, PALETTE
 
 NOTHING = Paint(lambda f: None)
-PAINT = {"blue", "oxide", "yellow", "orange", "green", "white", "kiosk", "radome", "wine", "cream"}
-METAL = {"iron", "char", "graphite", "steel", "galv", "stainless", "alu", "copper"}
+# What the wear pass treats as a coat of paint and as bare metal; the rest it only shades.
+PAINT = {"blue", "oxide", "yellow", "orange", "green", "white", "kiosk", "radome", "wine", "cream", "drab", "darkdrab", "railred",
+         "damson", "uranium", "water", "signal", "wirered", "wiregreen", "foil"}
+METAL = {"iron", "char", "graphite", "steel", "galv", "stainless", "alu", "copper", "blacked", "blued", "purpled", "strawed"}
 SMOOTH = {"stainless", "rubber", "graphite"}
 STEP = math.log(1.24)
 
@@ -514,10 +516,17 @@ def fan(m="steel", d=-1, n=5):
 
 # ---- the light-and-wear pass -------------------------------------------------------
 EARLY, MIDDLE, LATE, NEW = 0, 1, 2, 3        # NEW: a late machine that works in dirt
-ERA = {"transport-belt": EARLY, "inserter": EARLY, "assembling-machine-1": EARLY, "stone-furnace": EARLY, "small-electric-pole": EARLY,
-       "electric-furnace": NEW, "big-mining-drill": NEW, "steel-furnace": MIDDLE,
-       "express-transport-belt": LATE, "assembling-machine-3": LATE, "lab": LATE, "beacon": LATE}
-TILES = {"stone-wall", "transport-belt", "express-transport-belt", "pipe"}
+
+
+class Wear:
+    """How `finish` treats a model; items.py says it for each. `era`: one of the four.
+    `tiles`: it stands beside its own kind, so its grain runs on from tile to tile.
+    `unworn`: paints that this model has drawn as they should stay."""
+
+    def __init__(self, era=MIDDLE, tiles=False, unworn=()):
+        self.era, self.tiles, self.unworn = era, tiles, frozenset(unworn)
+
+
 CHIP = (.71, .79, 9, .84)            # chips start where noise passes this; none on late machines
 RAYS = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (.7, .7, .8), (-.7, .7, .8), (.7, -.7, .8), (-.7, -.7, .8)]
 REACH = (1.4, 3, 5, 8, 12)
@@ -552,15 +561,16 @@ def _solid(model, box):
 
 
 def finish(f, d, pos, model, box):
+    """The last pass over every face, given to Model.bake; `model.wear` is a Wear."""
     if box.glow or getattr(box, "raw", False):
         _round(f)
         return
-    if ERA.get(model.name) == LATE:                 # fresh stencils
+    era, tiles, paint = model.wear.era, model.wear.tiles, PAINT - model.wear.unworn
+    if era == LATE:                                 # fresh stencils
         for row in f.px:
             for i, t in enumerate(row):
                 if t and t[0] == "stencil":
                     row[i] = ("stencil", 2)
-    era = ERA.get(model.name, MIDDLE)
     n, ua, us, va, vs = DIRS[d]
     side = d in SIDES
     occ = _solid(model, box)
@@ -616,7 +626,6 @@ def finish(f, d, pos, model, box):
                 edge[i, j] = edge.get((i, j), "") + name
     sd = ua * 7 + n[0] * 3 + n[1] * 5 + n[2] * 11 + (box.lo[0] * 3 + box.lo[2]) % 97
     foot = model.footprint != (1, 1)
-    tiles = model.name in TILES
     chip = CHIP[era] if foot else .82
     out = []
     for j in range(H):
@@ -632,7 +641,7 @@ def finish(f, d, pos, model, box):
                 gu, gv, gy = (x, z, 99) if not side else (z if d in ("east", "west") else x, y, y)
             k += turn - min(2.4, (.2 if getattr(box, "plain", False) else .52) * ao[i // q, j // q])
             e = edge.get((i, j), "")
-            if m in PAINT or m in METAL or m in ("concrete", "stone", "brick", "timber", "canvas", "crate"):
+            if m in paint or m in METAL or m in ("concrete", "stone", "brick", "timber", "canvas", "crate"):
                 amp = .1 if clean else .75 if m in ("concrete", "iron") and not tiles else .6
                 if m not in SMOOTH:
                     k += amp * 1.6 * ((noise(gu, gv, 8, sd % 5, 4) if tiles else noise(gu, gv, 11, sd)) - .5)
@@ -641,7 +650,7 @@ def finish(f, d, pos, model, box):
                 k += .25
             elif d == "down":
                 k -= .8
-            if side and not clean and m in PAINT | {"char", "iron", "alu", "galv", "concrete"}:
+            if side and not clean and m in paint | {"char", "iron", "alu", "galv", "concrete"}:
                 # rain washes dirt down from the top in narrow runs
                 c = h01(gu, sd, 41)
                 if c > .9:
@@ -658,12 +667,12 @@ def finish(f, d, pos, model, box):
                     k += .35 + .5 * near            # upper edge catches the sky
                 elif not side:
                     k += .3
-                if m in PAINT and not clean:
+                if m in paint and not clean:
                     if near + .12 * h01(gu, gv, 61) > chip:
                         m, k = ("steel", 2.6 + near) if near > chip + .02 else ("rust", 2.4)
                 elif m in ("iron", "char") and not clean and near > .72:
                     k += .8                         # dark steel rubs bright
-            elif m in PAINT and not clean and W > 5 and H > 5:
+            elif m in paint and not clean and W > 5 and H > 5:
                 b = min(i, j, W - 1 - i, H - 1 - j)
                 if b == 1 and noise(gu, gv, 5, sd + 60) > chip + .08 and ((i, 0) in edge or (0, j) in edge or (W - 1, j) in edge):
                     m, k = "rust", 2.5              # the rim of a chip
@@ -674,36 +683,8 @@ def finish(f, d, pos, model, box):
                     m, k = "rust", 1.6 + h01(gu, gv, 97)
             out.append((i, j, m, k))
     for i, j, m, k in out:
-        if model.name == "stone-wall":
-            k += _pour(d, *pos(i, j))
         f.px[j][i] = (m, k)
     _round(f)
-
-
-def _pour(d, x, y, z):
-    """What a precast panel carries: an open joint every tile, a lifting
-    pocket, fork slots through the foot, a wet base and a bleached top."""
-    a = x if d in ("north", "south", "up") else z
-    if d == "up":
-        return (.5 if y > 40 else -.2) - 2.2 * (min(x % 31, z % 31) == 0 and y > 40)
-    k = 0
-    if a in (0, 31):
-        k -= 2.4                                    # the joint
-    elif a in (1, 30):
-        k += .5
-    if y < 6 and (4 <= a < 11 or 21 <= a < 28):
-        k -= 3.4 if y > 0 else 1.5                  # fork slots
-    if 33 <= y < 38 and 13 <= a < 19:
-        k -= 2.6 if y < 37 else 3.2                 # lifting pockets
-    elif 22 < y < 33 and 13 <= a < 19 and h01(a, 5, 3) > .5:
-        k -= .5 * (y - 22) / 11
-    if y == 40:
-        k -= .9                                     # the mould's top fillet
-    elif y == 39:
-        k += .35
-    if y > 26:                                      # rain runs from the top edge
-        k -= .7 * (h01(a, 1, 71) > .82) * (y - 26) / 20
-    return k - max(0, (9 - y) / 9) * .8
 
 
 def _round(f):
