@@ -1271,6 +1271,14 @@ or fills, and at intervals while held at a signal. Penalties come from the proto
 answers conditions about time and stops; the world answers those about cargo, fuel and circuits.
 Trains that are not moving sleep on a block, a stop name, a timer or a `touch`.
 
+**Held trains.** A train whose wait is over but whose next stop has no place stays where it is.
+From then on arms and pumps leave its wagons alone, and those in mid-swing keep what they hold
+(measured: `train-no-room-*`). When a place becomes free, the held train nearest to that stop gets
+it, one tick later. Near is meant in a straight line: a train 48 tiles away with 424 tiles of
+track before it goes before one with 284 tiles of track. How long they have waited and which was
+built first does not matter (measured on 21 set-ups of two or three trains with one engine; for
+long trains we measure from the head, which is a guess).
+
 **In the world** (`rail*.rs`): one `Rail` per surface. While a train stands at a stop, or at
 rest in manual mode, its carriages on ground-level track are *berthed*: their tiles name them,
 so arms, drills, loaders and pumps find them like chests. An engine burns its full power while the
