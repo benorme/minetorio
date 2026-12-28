@@ -1068,7 +1068,7 @@ impl World {
                     return Err(Reject::NotSupported);
                 }
                 self.combat.anything = true;
-                let done = self.build(EntityInfo { pos, proto, surface, dir, quality, force });
+                let done = self.build(EntityInfo { pos, proto, surface, dir, quality, force }, player);
                 self.combat.anything = false;
                 done?;
             }

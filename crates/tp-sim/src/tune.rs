@@ -27,6 +27,9 @@ pub const ARM_LIFT: i32 = 140;
 /// Measured: a partly filled hand leaves the belt this many ticks after its last
 /// pickup if it has nothing to go after (62 of 62 such swings).
 pub const FILL_WAIT: u64 = 21;
+/// How close to each other two items cannot lie, in units: the game's item is
+/// 0.28 of a tile wide. One 60 away was in the way of the next, one 100 was not.
+pub const ITEM_WIDTH: i32 = 72;
 /// Measured: a machine that wants any of an item is brought a whole hand of it,
 /// even if that exceeds the stock it aims for. Storage never overfills.
 pub const OVERFILL_MACHINES: bool = true;

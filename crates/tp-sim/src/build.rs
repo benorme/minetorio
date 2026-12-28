@@ -133,6 +133,10 @@ impl WorldBuilder {
         self.w.surfaces[s.idx()].set_tiles(cx, cy, tiles);
         self.w.survey(s, cx, cy); // combat
     }
+    /// Items on the ground.
+    pub fn lay(&mut self, s: SurfaceId, at: Pos, st: ItemStack) {
+        self.w.ground_restore(s, at, st);
+    }
     pub fn ore(&mut self, s: SurfaceId, x: i32, y: i32, kind: ResourceId, amount: u32) {
         self.w.surfaces[s.idx()].set_ore(x, y, kind, amount);
     }
@@ -485,6 +489,10 @@ impl World {
             let (x, y) = p.tile();
             self.store_at(s, x, y)
         }))
+    }
+    /// Whether an arm takes from bare ground, and whether it lays there.
+    pub fn arm_over_ground(&self, id: EntityId) -> Option<[bool; 2]> {
+        self.inserter_row(id).map(|i| self.inserters.hot[i].ends().map(|e| crate::ground::pile_of(e).is_some()))
     }
     /// Items that lost their place on a belt, among the undrained events.
     pub fn undrained_spills(&self) -> usize {
