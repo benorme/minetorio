@@ -216,8 +216,8 @@ public record Ground(Form form, BlockState[] top, BlockState under, @Nullable Re
 			Map.entry("ammoniacal-ocean", ICE_SEA),
 			Map.entry("brash-ice", ICE_SHALLOWS));
 
-	/** GroundMark by people, so a block of ours whatever else its name looks like. */
-	private static final List<String> MADE = List.of("concrete", "stone-path", "foundation", "lab-", "tutorial-grid");
+	/** Laid by people, though it has no art of its own. */
+	private static final List<String> MADE = List.of("lab-", "tutorial-grid");
 
 	/** The keys of {@link #BY_NAME}. */
 	static Set<String> names() {

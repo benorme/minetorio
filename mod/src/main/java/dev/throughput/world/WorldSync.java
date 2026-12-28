@@ -24,8 +24,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
  * Keeps blocks in step with the sim. The sim is the truth about machines and
@@ -276,7 +274,6 @@ public final class WorldSync {
 		}
 
 		SimChunkGenerator.lay(this.host, surface, chunk);
-		Heightmap.primeHeightmaps(chunk, ChunkStatus.FINAL_HEIGHTMAPS);
 		chunk.initializeLightSources();
 		chunk.markUnsaved();
 		relight(level, chunk);

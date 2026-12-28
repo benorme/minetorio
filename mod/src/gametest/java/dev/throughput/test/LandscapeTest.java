@@ -16,6 +16,8 @@ import dev.throughput.world.Surfaces;
 import dev.throughput.world.Terrain;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BiFunction;
@@ -28,6 +30,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 
 /** Photographs the natural world of every planet of a factory given with {@code -Pland=}. Does nothing otherwise. */
@@ -174,9 +179,41 @@ public final class LandscapeTest implements FabricClientGameTest {
 			shot(name + "-edge");
 		}
 
+		ask(surface, (h, l) -> {
+			heights(l, name);
+			return null;
+		});
 		int made = (int) (LayerGenerator.CHUNKS.sum() - chunks);
 		Throughput.LOG.info("LAND {}: {} chunks, {} ms each", name, made,
 				String.format(Locale.ROOT, "%.3f", made == 0 ? 0 : (LayerGenerator.NANOS.sum() - nanos) / 1e6 / made));
+	}
+
+	/** The height maps laid with the chunks are those the game would find itself. */
+	private static void heights(ServerLevel level, String name) {
+		BlockPos at = level.players().getFirst().blockPosition();
+		int seen = 0;
+
+		for (int z = -8; z <= 8; z++) {
+			for (int x = -8; x <= 8; x++) {
+				LevelChunk chunk = level.getChunkSource().getChunkNow((at.getX() >> 4) + x, (at.getZ() >> 4) + z);
+
+				if (chunk == null) {
+					continue;
+				}
+
+				seen++;
+
+				for (Heightmap.Types t : ChunkStatus.FINAL_HEIGHTMAPS) {
+					long[] map = chunk.getOrCreateHeightmapUnprimed(t).getRawData();
+					long[] laid = map.clone();
+					Arrays.fill(map, 0);
+					Heightmap.primeHeightmaps(chunk, EnumSet.of(t));
+					check(Arrays.equals(laid, map), name + ": " + t + " of chunk " + chunk.getPos());
+				}
+			}
+		}
+
+		check(seen > 200, name + ": chunks to look at");
 	}
 
 	private static void check(boolean ok, String what) {
