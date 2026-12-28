@@ -68,7 +68,8 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 	private void open(String file) {
 		command("throughput open " + file);
 		command("execute as @a run throughput goto surface-0");
-		this.context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null);
+		// The large one takes its time.
+		this.context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null, 2400);
 		command("gamemode creative @a");
 	}
 
