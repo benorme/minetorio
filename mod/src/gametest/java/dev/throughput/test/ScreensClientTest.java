@@ -785,6 +785,45 @@ public final class ScreensClientTest implements FabricClientGameTest {
 
 	private void showroom() {
 		scene("every slot", this::everySlot);
+		scene("splitter", () -> {
+			int id = find("a splitter", Layout.CLASS_BELT, d -> d.fact(Layout.FACT_IN_SIDE, -1) >= 0);
+			visit(id);
+			press("Input: left first");
+			press("Output: right first");
+			until("both sides", () -> entity(id).fact(Layout.FACT_IN_SIDE, -1) == 0 && entity(id).fact(Layout.FACT_OUT_SIDE, -1) == 1);
+			press("Splitter filter");
+			pick("iron gear");
+			until("its filter", () -> entity(id).fact(Layout.FACT_SPLIT_FILTER, -1) >= 0);
+			away();
+			shot("menu-splitter-set");
+			press("Output: both alike");
+			until("no filter without a side", () -> entity(id).fact(Layout.FACT_SPLIT_FILTER, 0) < 0);
+		});
+		scene("turret", () -> {
+			int id = find("a turret", Layout.CLASS_TURRET, d -> d.has(Part.TURRET) && d.part(Part.TURRET).foes().size() > 2);
+			visit(id);
+
+			for (int n = 1; n < 3; n++) {
+				int k = n;
+				press("Add");
+				this.input.pressKey(InputConstants.KEY_RETURN);
+				until("target " + k, () -> part(id, Part.TURRET).first().size() == k);
+				this.context.waitTicks(4);
+			}
+
+			press("Nothing but these");
+			until("only those", () -> part(id, Part.TURRET).only());
+			away();
+			shot("menu-turret-set");
+		});
+		scene("silo", () -> {
+			int id = find("a silo", Layout.CLASS_CRAFTER, d -> d.has(Part.SILO));
+			visit(id);
+			press("Load what platforms ask for");
+			until("an automatic silo", () -> part(id, Part.SILO).automatic());
+			away();
+			shot("menu-silo-set");
+		});
 		scene("burner arm", () -> {
 			int id = find("a burner arm", Layout.CLASS_INSERTER, d -> d.energy() == Layout.ENERGY_BURNER);
 			hold(id, "coal");
