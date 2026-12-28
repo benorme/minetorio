@@ -58,7 +58,7 @@ impl Combat {
     fn covered(&self, t: u32) -> (Pos, Pos) {
         let t = &self.turrets[t];
         let half = self.body_spec(&self.bodies[t.body]).half;
-        let reach = self.turret_specs[t.spec.idx()].attack.range as i32 + half.x.max(half.y) + self.max_half;
+        let reach = self.range_of(t) as i32 + half.x.max(half.y) + self.max_half;
         let r = Rect::around(self.bodies[t.body].pos, reach);
         (chunk_of(r.min), chunk_of(r.max))
     }
@@ -72,12 +72,23 @@ impl Combat {
             for x in min.x..=max.x {
                 let c = self.chunk(b.surface, Pos::new(x, y));
                 let list = &mut self.chunks[c as usize].cover;
-                match on {
-                    true => list.push(entry),
-                    false => list.retain(|e| *e != entry),
+                // By turret, whenever each of them came: a loaded world builds
+                // these lists anew, and wake-ups go out in their order.
+                match (list.binary_search_by_key(&t, |e| e.turret), on) {
+                    (Err(at), true) => list.insert(at, entry),
+                    (Ok(at), false) => {
+                        list.remove(at);
+                    }
+                    _ => {}
                 }
             }
         }
+    }
+
+    /// Its range with the bonus of its force.
+    fn range_of(&self, t: &Turret) -> u32 {
+        let bonus = self.forces[self.bodies[t.body].force as usize].range.get(t.spec.idx()).copied().unwrap_or(0);
+        q16(self.turret_specs[t.spec.idx()].attack.range as u64, ONE as u64 + bonus as u64) as u32
     }
 
     fn turret_mut(&mut self, id: BodyId) -> (u32, &mut Turret) {
@@ -184,7 +195,7 @@ impl Combat {
     /// if it stands still out of range.
     fn steps_away(&self, t: &Turret, n: &Node) -> Option<u64> {
         let b = &self.bodies[t.body];
-        let range = self.turret_specs[t.spec.idx()].attack.range;
+        let range = self.range_of(t);
         let gap = gap2(b.pos, self.body_spec(b).half, n.pos, n.half);
         if gap <= sq(range) {
             // In range as far as the boxes tell.
@@ -339,7 +350,7 @@ impl Combat {
         b.surface == own.surface
             && self.hostile(own.force, b.force)
             && self.body_spec(b).class & a.mask != 0
-            && self.gap(a.mode, own, b) <= sq(a.range)
+            && self.gap(a.mode, own, b) <= sq(self.range_of(t))
             && (a.min_range == 0 || dist2(own.pos, b.pos) >= sq(a.min_range))
             && (a.arc >= ONE || turn_between(heading(own.pos, b.pos), t.facing) <= a.arc / 2)
             && (!t.only_priority || t.priority.contains(&self.body_spec(b).group))
@@ -349,11 +360,12 @@ impl Combat {
     fn pick(&self, t: &Turret, a: &Attack) -> Option<Ref> {
         let own = &self.bodies[t.body];
         let half = self.body_spec(own).half;
-        let area = Rect::around(own.pos, a.range as i32 + half.x.max(half.y) + self.max_half);
+        let range = self.range_of(t);
+        let area = Rect::around(own.pos, range as i32 + half.x.max(half.y) + self.max_half);
         let mut best: Option<(usize, i64, u32)> = None;
         for plane in (0..4).filter(|p| a.mask >> p & 1 != 0) {
             self.index.in_rect(own.surface, plane, area, |id, n| {
-                if !self.hostile(own.force, n.force) || gap2(own.pos, half, n.pos, n.half) > sq(a.range) {
+                if !self.hostile(own.force, n.force) || gap2(own.pos, half, n.pos, n.half) > sq(range) {
                     return;
                 }
                 let b = &self.bodies[id];

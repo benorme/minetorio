@@ -134,6 +134,9 @@ pub struct Land {
     pub trees: u32,
     /// Per tree and tick.
     pub per_tree: u64,
+    /// How many of the trees can still be hurt. Without any, no harm is done
+    /// and none of the pollution goes that way.
+    pub tender: u32,
 }
 
 /// What the crate asks about the world. The answers must be the same whenever
@@ -397,10 +400,11 @@ record! {
         /// Next expansion party, or zero.
         expand: u64,
         /// Bonuses in 1/65536: damage and speed per category, damage per
-        /// turret spec.
+        /// turret spec, and range per turret spec.
         damage: Vec<u32>,
         speed: Vec<u32>,
         turret: Vec<u32>,
+        range: Vec<u32>,
     }
 }
 
@@ -430,6 +434,7 @@ record! {
         tiles: u64,
         trees: u32,
         per_tree: u64,
+        tender: u32,
         wear: u64,
     }
     derived {
@@ -737,6 +742,20 @@ impl Combat {
     }
     pub fn set_turret_bonus(&mut self, force: ForceId, spec: TurretSpecId, damage: u32) {
         put_at(&mut self.forces[force.idx()].turret, spec.idx(), damage);
+    }
+
+    /// Extra range in 1/65536 for turrets of a spec.
+    pub fn set_range_bonus(&mut self, force: ForceId, spec: TurretSpecId, range: u32) {
+        let of = |c: &Combat, t: u32| {
+            c.turrets.get(t).is_some_and(|x| x.spec == spec && c.bodies[x.body].force == force.0)
+        };
+        let ours: Vec<u32> = (0..self.turrets.items.len() as u32).filter(|&t| of(self, t)).collect();
+        ours.iter().for_each(|&t| self.cover(t, false));
+        put_at(&mut self.forces[force.idx()].range, spec.idx(), range);
+        for t in ours {
+            self.cover(t, true);
+            self.look_soon(t);
+        }
     }
 
     #[inline]
