@@ -547,6 +547,8 @@ def death():
 
 # ---- all of them -----------------------------------------------------------------------------------
 FIRST, SHEET, DECIDED = 648, 47, "decided"
+# Drawn after the numbers behind the row had gone to others: 674 to 686 are sounds (art/sound/README.md), which the register does not know.
+LATER = {"flame-cloud": 687}
 SAID = "Decided on their behalf, to be skimmed; every one can still be changed by its number."
 # A shot: name: (what draws it, its picture, (half as wide as it is, as long as a piece of it, in blocks; 0: a fifth of its way), does it give light, words)
 SHOTS = {
@@ -614,6 +616,18 @@ def order():
     """As they are numbered: each shot with its muzzle and its hit, then the rest."""
     first = [n + k for n in SHOTS for k in ("", "-muzzle", "-hit")]
     return first + [n for n in FACING if n not in first]
+
+
+def numbers():
+    """The number of each: one after the other from FIRST on, but for those in LATER."""
+    row = [n for n in order() if n not in LATER]
+    return {n: i for i, n in enumerate(row, FIRST)} | LATER
+
+
+def told():
+    """The numbers in words."""
+    row = [i for n, i in numbers().items() if n not in LATER]
+    return "%d to %d%s" % (row[0], row[-1], "".join(" and %d" % i for i in LATER.values()))
 
 
 def picture(name):
@@ -789,8 +803,7 @@ def sheet(k=6):
     wide = 3240
     im = Image.new("RGB", (wide, 12000), BG)
     d = ImageDraw.Draw(im)
-    names = order()
-    text(im, (60, 60), "Effects (items %d to %d): what flies, burns, smokes and sparks" % (FIRST, FIRST + len(names) - 1), 64)
+    text(im, (60, 60), "Effects (items %s): what flies, burns, smokes and sparks" % told(), 64)
     y = 150
     for s in wrap("Drawn by rule from what they really are: a laser as cold light with dust in it, a beetle's acid, a tracer, high explosive. Small pictures with hard edges, so that "
                   "hundreds of them can be drawn in one go and none has to be sorted. Below them a fight by day, the same by night, and machines at work, each drawn with these pictures "
@@ -816,8 +829,7 @@ def sheet(k=6):
         return x
 
     def says(name, x, y, room):
-        n = FIRST + names.index(name)
-        text(im, (x, y), "%d" % n, 40)
+        text(im, (x, y), "%d" % numbers()[name], 40)
         text(im, (x + 92, y + 5), name.replace("-", " ").capitalize(), 32, INK)
         words = (SHOTS if name in SHOTS else FACING)[name][-1]
         for i, s in enumerate(wrap(words, 26, room)):
@@ -850,7 +862,7 @@ def sheet(k=6):
         y += 90 + pic.height + 30
     im = im.crop((0, 0, wide, y + 30))
     sheets.DEST.mkdir(parents=True, exist_ok=True)
-    f = sheets.DEST / ("Sheet %d - items %d to %d, effects.jpg" % (SHEET, FIRST, FIRST + len(names) - 1))
+    f = sheets.DEST / ("Sheet %d - items %s, effects.jpg" % (SHEET, told()))
     im.save(f, quality=90)
     return f
 
@@ -863,10 +875,10 @@ def record():
         if any(i.get("status") == "approved" for i in reg[k] if i["key"].startswith("effect/")):
             sys.exit("one of these is approved already")
         reg[k] = [i for i in reg[k] if not i["key"].startswith("effect/")]
-    for n, name in enumerate(order(), FIRST):
+    for name, n in numbers().items():
         reg["items"].append({"key": "effect/" + name, "family": "Effects", "status": DECIDED, "design": DECIDED, "n": n, "sheet": "sheet-%d" % SHEET, "said": SAID})
         reg["shown"].append({"n": n, "sheet": SHEET, "slug": DECIDED, "key": "effect/" + name})
-    reg["next_number"] = max(reg["next_number"], FIRST + len(order()))
+    reg["next_number"] = max(reg["next_number"], *(n + 1 for n in numbers().values()))
     REGISTER.write_text(json.dumps(reg, indent=1, ensure_ascii=False) + "\n")
     print("%d effects recorded, next number %d" % (len(order()), reg["next_number"]))
 
@@ -906,7 +918,7 @@ def main():
             if any(e not in FACING or not (0 <= at[0] <= wide and 0 <= at[2] <= deep) for e, at, *_ in v):
                 sys.exit("%s gives off what it cannot" % k)
         said = {i["key"][7:]: i["n"] for i in json.loads(REGISTER.read_text())["items"] if i["key"].startswith("effect/")}
-        if said != {n: i for i, n in enumerate(order(), FIRST)}:
+        if said != numbers():
             sys.exit("the register has other effects, or other numbers: --record")
         bad = [n for n in now if now[n] != old.get(n)] + [n for n in old if n not in THINGS]
         print("%d of %d as decided%s" % (len(now) - len(bad), len(now), "".join("\n  not: " + n for n in bad)))

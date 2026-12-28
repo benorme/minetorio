@@ -363,7 +363,7 @@ What the game must do:
 
 ## Effects
 
-`python3 art/field/effects.py` draws what flies, burns, smokes and sparks, items 648 to 674 on sheet 47: 27 pictures, a tenth of a megapixel in
+`python3 art/field/effects.py` draws what flies, burns, smokes and sparks, items 648 to 673, and 687, on sheet 47: 27 pictures, a tenth of a megapixel in
 all. `--accept` records them in `effects.json`, `--check` compares with that record, and `art/build.py` puts them into the mod's
 `textures/block/effect`, as it does with the icons. They are decided, not approved.
 

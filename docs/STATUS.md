@@ -87,8 +87,8 @@ Things that will bite when merging:
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
    fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, demolishers and asteroids (among
-   the numbers from 600), Fulgora's ruins and the crashed ship. Effects are in the game with the shots and rays (numbers 648 to 673); smoke and steam from
-   machines are not. Drawn as a proposal: the look of screens (643 to 647). Sounds (from 674) wait on a branch for the owner to listen.
+   the numbers from 600), Fulgora's ruins and the crashed ship. Effects are in the game with the shots and rays (numbers 648 to 673 and 687); smoke and steam from
+   machines are not. Drawn as a proposal: the look of screens (643 to 647). Sounds (674 to 686) wait on a branch for the owner to listen.
    Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
    With a shader pack in Iris, items on belts, arms, wires, creatures and shots are not drawn: Iris skips pipelines it does not know.
 6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
