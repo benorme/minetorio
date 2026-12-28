@@ -25,7 +25,7 @@ It holds:
   The newer screens (trains, circuits, robots, fluids, beacons, research, power) are in,
   but nobody has looked at them on a freshly imported world yet.
   At two blocks a tile, in the **approved art**: walls join, floors and track are laid by rule.
-  Still in old art: trees, ores, rocks, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
+  Still in old art: rocks, cliffs, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
   `laying.json`), not drawn from their models. Concrete, stone path, foundation, ice platform and soils have
@@ -67,7 +67,7 @@ Things that will bite when merging:
    ordinary world and vanilla blocks in a factory world. (Walls that
    connect, one outline a machine and pick-block are done.)
 5. **Everything not placed**, the owner's to skim and Claude's to decide; not started:
-   icons, natural ground, ores, trees, rocks, cliffs, enemies, asteroids, effects, the look
+   icons, natural ground, rocks, cliffs, enemies, asteroids, effects, the look
    of screens, sounds.
 6. **Speed on a quiet machine**, headless (`tp-cli bench`) and in game (the tour).
    There is no trustworthy number yet. The best so far for the whole tick of the real save is

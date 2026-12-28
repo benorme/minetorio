@@ -68,6 +68,11 @@ final class GallerySimClient implements SimClient {
 	}
 
 	@Override
+	public Statics fresh(int surface, int cx, int cz) {
+		return chunk(surface, cx, cz);
+	}
+
+	@Override
 	public Statics chunk(int surface, int cx, int cz) {
 		List<ChunkData.Entity> found = new ArrayList<>();
 		short[] coverage = new short[Layout.CHUNK * Layout.CHUNK];

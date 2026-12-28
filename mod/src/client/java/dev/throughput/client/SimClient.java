@@ -53,10 +53,12 @@ public interface SimClient {
 	/** Any thread; chunk meshing calls this. */
 	Statics chunk(int surface, int cx, int cz);
 
-	/** The same with how much ore is left as of now; the other may be behind in that. */
-	default Statics fresh(int surface, int cx, int cz) {
-		return chunk(surface, cx, cz);
-	}
+	/**
+	 * The same with how much ore is left as of now; the other may be behind in that,
+	 * as no event tells of it. A replica has the amounts itself. A client without one
+	 * needs them from its server, or fields would never thin out for it.
+	 */
+	Statics fresh(int surface, int cx, int cz);
 
 	NativeWorld.Stats stats();
 

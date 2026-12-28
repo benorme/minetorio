@@ -691,6 +691,18 @@ tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. 
 crafters have screens of their own; every other class gets `MachineScreen`, built from status,
 inventories and facts. A new screen is one more case in `SimScreens`.
 
+**Trees, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
+mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for
+far off is not used: in the densest forest it saved 5% of the vertices and nothing measurable on the
+graphics chip, and cost ten meshes a second in flight. Ore is a drawing on the ground in six steps, joined within a
+game chunk (`OreField`). Lumps stand on it up to 32 blocks from the player (`Distance`), and not where something is built.
+
+*Ore that dwindles.* The core sends an event when a tile is used up, none when it has less: every
+drill at work would send them without end. So the client looks at its cached chunks with ore again in turn, one every
+five ticks, in the background (`StaticCache.dwindle`), and meshes a game chunk again only if a tile in it is
+drawn a step poorer. It reads the amounts through `SimClient.fresh`, like all else. A replica for
+multiplayer has them itself; a client without a replica would have to be sent them by its server.
+
 **Moving things** are drawn by `DynamicRenderer` from the frame, near the camera only, in two
 batches (item sprites and moving parts). `SectionFrame` mirrors the core's sections and copies
 only records that changed.
