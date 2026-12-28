@@ -107,6 +107,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 				kept(surface, shore);
 			}
 		}
+
+		check(WRONG.isEmpty(), WRONG.size() + " height maps are wrong: " + String.join("; ", WRONG.subList(0, Math.min(20, WRONG.size()))));
 	}
 
 	/** What a player digs and builds on the ground and in a lake: the height maps follow. */
@@ -176,6 +178,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 	/** A view of the core that nothing else here uses. */
 	private static final int VIEW = 3;
+	/** Height maps found wrong. Told at the end, so that everything else is looked at too. */
+	private static final List<String> WRONG = new ArrayList<>();
 	private static final String[] NAMES = new String[Surfaces.POOL];
 
 	/** Surfaces made by an action have no name, so they are told what planet they are. */
@@ -307,11 +311,17 @@ public final class LandscapeTest implements FabricClientGameTest {
 					long[] laid = map.clone();
 					Arrays.fill(map, 0);
 					Heightmap.primeHeightmaps(chunk, EnumSet.of(t));
-					check(Arrays.equals(laid, map), name + ": " + t + " of chunk " + chunk.getPos());
+
+					if (!Arrays.equals(laid, map)) {
+						WRONG.add(name + ": " + t + " of chunk " + chunk.getPos());
+						// As it was, for the next look at it.
+						System.arraycopy(laid, 0, map, 0, map.length);
+					}
 				}
 			}
 		}
 
+		Throughput.LOG.info("LAND {}: height maps of {} chunks looked at, {} wrong so far", name, seen, WRONG.size());
 		check(seen > 200, name + ": chunks to look at");
 	}
 
