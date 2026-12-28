@@ -994,7 +994,7 @@ to over the picture, and takes it away again. It is the client's own and reaches
   The graphics chip turns the pictures to the camera, sizes them and lets them fade, so a frame costs the draws and
   nothing by machine. Carriages are the exception: their few marks are copied each frame to where the renderer draws them.
 - *Size.* A machine's icon is about 0.6 of its shorter side, for a large one less, and is held between 2 and 13 % of the
-  picture's height. Each picture goes by its own size: it fades from 1.6 % and is gone at 0.9 %. So modules, arms and belts
+  picture's height. Each picture goes by its own size: it fades from 1.1 % and is gone at 0.6 %. So modules, arms and belts
   vanish long before what a foundry makes, and a dense base seen from far off has no carpet over it.
 - *What hides it.* The marks are drawn when the world is finished, before the hand (`GameRendererMixin`), and are tested
   against the world's depth as if they were on the near side of their machine: it does not hide them, and what stands
