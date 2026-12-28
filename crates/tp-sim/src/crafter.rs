@@ -661,7 +661,7 @@ impl World {
             let tap = TapId(fluids.data[at + r.fluids_in.len() + r.fluids_out.len()] as u32);
             fluids.data[at] += n;
             row.fluid_made[p.fluid.idx()] += n;
-            pipes.pour_out(tap, p.fluid, protos.product_temp(p), &mut fluids.data[at]);
+            pipes.pour_out(tap, p.fluid, protos.product_temp(p), p.amount, &mut fluids.data[at]);
         }
         inv.wake_add(ents, output);
     }
@@ -790,7 +790,7 @@ impl World {
             let at = h.fluids as usize + r.fluids_in.len() + k;
             let tap = TapId(self.fluids.data[at + n] as u32);
             let had = self.fluids.data[at];
-            self.pipes.pour_out(tap, p.fluid, self.protos.product_temp(p), &mut self.fluids.data[at]);
+            self.pipes.pour_out(tap, p.fluid, self.protos.product_temp(p), p.amount, &mut self.fluids.data[at]);
             left |= self.fluids.data[at] < had;
         }
         if left {

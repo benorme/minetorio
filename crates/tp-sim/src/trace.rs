@@ -45,4 +45,10 @@ impl World {
             self.inserter_waited(i, since);
         }
     }
+
+    /// The hand of an arm relative to its base, as an export gives it.
+    #[doc(hidden)]
+    pub fn trace_hand(&self, id: EntityId) -> Option<Pos> {
+        self.inserter_row(id).map(|i| self.inserter_drawn(i))
+    }
 }

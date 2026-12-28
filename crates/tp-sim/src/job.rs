@@ -216,7 +216,7 @@ impl Job {
     pub fn begin(&mut self, start: u64) {
         let len = self.length();
         self.start = start;
-        self.end = start + len;
+        self.end = start.wrapping_add(len);
     }
     #[inline]
     pub fn done(&self, clock: u64) -> bool {

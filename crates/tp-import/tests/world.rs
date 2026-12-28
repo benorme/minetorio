@@ -63,7 +63,9 @@ fn machines_resume_where_they_were() {
     let view = |unit| w.crafter_view(i.entity(unit).unwrap()).unwrap();
     let oven = view(8);
     assert_eq!((oven.state, oven.recipe, oven.cycles), (CrafterState::Crafting, p.recipe("melt").unwrap(), 12));
-    assert_eq!((oven.progress, oven.bonus_progress, oven.fuel_energy), (32768, 2500, 1_500_250_000));
+    // To within the rounding of a tick's work.
+    assert!(oven.progress.abs_diff(32768) <= 1 && oven.bonus_progress.abs_diff(2500) <= 1);
+    assert_eq!(oven.fuel_energy, 1_500_250_000);
     assert_eq!(slots(&i, 8, role::FUEL), [(item("ember-rod"), 4)]);
     // The bundle lists the bench's stock in another order than its recipe.
     assert_eq!(slots(&i, 9, role::INPUT), [(item("zinc-peg"), 7), (item("wax-log"), 3)]);

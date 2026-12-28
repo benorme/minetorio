@@ -256,9 +256,9 @@ fn watch(net: &BeltNet, seg: SegId, (lo, hi): (i32, i32), last: Option<i32>) -> 
     if let Some(t) = arrival {
         return Watch::In(t.clamp(1, tune::ARRIVAL_TIMER));
     }
-    let behind = if lo > 0 { net.peek(seg, 0, lo - 1).map(|h| h.pos) } else { None };
-    if behind.is_none() && lo > 0 {
-        return Watch::On(tp_belt::WaitKind::Item { lo: 0, hi: lo - 1 });
+    let behind = if last > 0 { net.peek(seg, 0, last - 1).map(|h| h.pos) } else { None };
+    if behind.is_none() && last > 0 {
+        return Watch::On(tp_belt::WaitKind::Item { lo: 0, hi: last - 1 });
     }
     // The lane stands still. Its next move carries the nearest item into the
     // empty stretch just ahead of it.
@@ -646,8 +646,8 @@ impl World {
         if h.flags & DST_LANE != 0 {
             let n = h.count.min(self.inserters.cold[i].belt_stack);
             let net = &mut self.belts[h.surface.idx()].net;
-            let l = drop_place(net, h.dst, h.dst_at);
-            if net.drop_near(l.seg, l.pos, Payload::new(item, quality, n)) {
+            let (l, floor) = drop_place(net, h.dst, h.dst_at);
+            if net.drop_near(l.seg, l.pos, floor, Payload::new(item, quality, n)) {
                 self.inserters.hot[i].count -= n;
                 if h.count == n {
                     return self.inserter_swing(i, ToPickup, at);
@@ -658,7 +658,7 @@ impl World {
             self.inserter_working(i, false);
             if h.waits & DROP_BIT == 0 {
                 let net = &mut self.belts[h.surface.idx()].net;
-                if net.wait(l.seg, tp_belt::WaitKind::Gap { pos: l.pos }, token::new(h.id, token::DROP)) {
+                if net.wait(l.seg, tp_belt::WaitKind::Gap { pos: l.pos, floor }, token::new(h.id, token::DROP)) {
                     self.inserters.hot[i].waits |= DROP_BIT;
                 } else {
                     self.inserter_look_in(i, 1);
@@ -769,9 +769,7 @@ impl World {
                 for k in 0..=whole {
                     let (a, r) = hunt::moved(from, to, clockwise, (k as u64) << 16, &c);
                     let flat = point(a, r);
-                    let part = (k as f64 / (whole as f64 - 0.5)).min(1.0);
-                    let lift = tune::ARM_LIFT as f64 * 4.0 * part * (1.0 - part);
-                    let (dx, dy) = ((p.x - flat.x) as i64, (p.y - flat.y) as i64 + f2i(lift));
+                    let (dx, dy) = ((p.x - flat.x) as i64, (p.y - flat.y) as i64 + f2i(lift(k as f64, whole as f64)));
                     let miss = (dx * dx + dy * dy) * 16 + off.abs();
                     if miss < best.0 {
                         best = (miss, k, clockwise, from, whole);
@@ -800,6 +798,20 @@ impl World {
         let (id, job) = (h.id, h.job);
         self.inserter_working(i, true);
         self.wait_for(id, &job);
+    }
+
+    /// Where an export of this world would say the hand is, relative to the base:
+    /// the inverse of `inserter_restore`.
+    pub(crate) fn inserter_drawn(&self, i: usize) -> Pos {
+        let (h, a) = (&self.inserters.hot[i], self.arm_pose(i));
+        let flat = point((a.rotation as u32) << 16, (a.extension as i32) << 8);
+        let gone = self.clocks.value(h.job.clock).saturating_sub(h.job.start).min(h.job.length()) as f64 / CLOCK_ONE as f64;
+        let whole = match a.state {
+            ToPickup => h.swing as f64,
+            ToDrop => (h.job.length() / CLOCK_ONE) as f64,
+            _ => return flat,
+        };
+        Pos::new(flat.x, flat.y - f2i(lift(gone, whole)) as i32)
     }
 
     // --- views -----------------------------------------------------------------
@@ -841,6 +853,12 @@ impl World {
     pub fn arm_numbers(&self, id: EntityId) -> Option<(u32, u32)> {
         self.inserter_row(id).map(|i| (self.inserters.hot[i].swing as u32, self.inserters.hot[i].size as u32))
     }
+}
+
+/// How high a hand is drawn `gone` ticks into a swing of `whole`.
+fn lift(gone: f64, whole: f64) -> f64 {
+    let part = (gone / (whole - 0.5)).min(1.0);
+    tune::ARM_LIFT as f64 * 4.0 * part * (1.0 - part)
 }
 
 /// The place at a direction and distance from the base.

@@ -319,10 +319,11 @@ impl World {
                 break;
             }
         }
-        let h = &mut self.drills.hot[i];
-        if self.inv.slots(h.output).iter().any(|s| s.count > 0) {
-            h.flags |= HOLDS;
-            self.ents.enqueue(h.id);
+        let h = &self.drills.hot[i];
+        let id = h.id;
+        if self.inv.slots(h.output).iter().any(|s| s.count > 0) || self.drill_brims(i) {
+            self.drills.hot[i].flags |= HOLDS;
+            self.ents.enqueue(id);
         }
     }
 
@@ -390,6 +391,10 @@ impl World {
 
     /// Hand over what was mined. False, and asleep, if some of it is left.
     fn drill_deliver(&mut self, i: usize) -> bool {
+        if self.drill_brims(i) {
+            // `drill_pour` has left it waiting for room.
+            return false;
+        }
         loop {
             let h = self.drills.hot[i];
             let Some(st) = self.inv.slots(h.output).iter().find(|s| s.count > 0).map(|s| s.stack()) else {
@@ -406,11 +411,11 @@ impl World {
             } else {
                 let s = self.ents.info(h.id).expect("row without entity").surface.idx();
                 let net = &mut self.belts[s].net;
-                let l = drop_place(net, h.dst, h.dst_at);
-                if net.drop_near(l.seg, l.pos, Payload::new(st.item, st.quality, 1)) {
+                let (l, floor) = drop_place(net, h.dst, h.dst_at);
+                if net.drop_near(l.seg, l.pos, floor, Payload::new(st.item, st.quality, 1)) {
                     moved = 1;
                 } else if h.waits == 0 {
-                    if net.wait(l.seg, tp_belt::WaitKind::Gap { pos: l.pos }, token::new(h.id, token::DROP)) {
+                    if net.wait(l.seg, tp_belt::WaitKind::Gap { pos: l.pos, floor }, token::new(h.id, token::DROP)) {
                         self.drills.hot[i].waits = 1 << token::DROP;
                     } else {
                         self.wheel.schedule(self.now + 1, h.id, self.ents.token(h.id));
@@ -488,12 +493,6 @@ impl World {
     /// Whether the fluid side lets a cycle on this ore begin, and how much it
     /// uses up. `None` if not; the drill is then asleep.
     fn drill_supply(&mut self, i: usize, ore: &ResourceProto) -> Option<u64> {
-        let c = &mut self.drills.cold[i];
-        if !ore.fluids_out.is_empty() && c.tank[1] >= self.drill_tank_size(i) {
-            // `drill_pour` has left it waiting for room.
-            self.drill_set_state(i, OutputFull);
-            return None;
-        }
         if !ore.needs_fluid {
             return Some(0);
         }
@@ -505,6 +504,12 @@ impl World {
         }
         self.drill_set_state(i, NoFluid);
         None
+    }
+    /// So much fluid has not got away that it stops.
+    fn drill_brims(&self, i: usize) -> bool {
+        let held = self.drills.cold[i].tank[1];
+        // The connection point is part of the box in truth and full by now.
+        held > 0 && (held + tune::PORT_VOLUME) * tune::EXTRACT_STOP >= self.drill_tank_size(i)
     }
     fn drill_tank_size(&self, i: usize) -> u64 {
         let info = self.ents.info(self.drills.hot[i].id).expect("row without entity");
@@ -529,7 +534,7 @@ impl World {
         let h = &self.drills.hot[i];
         let Some(p) = self.protos.resources.get(h.kind.idx()).and_then(|r| r.fluids_out.first()) else { return };
         let c = &mut self.drills.cold[i];
-        self.pipes.pour_out(c.taps[1], p.fluid, self.protos.product_temp(p), &mut c.tank[1]);
+        self.pipes.pour_out(c.taps[1], p.fluid, self.protos.product_temp(p), p.amount, &mut c.tank[1]);
     }
     /// `None` for a drill without fluid boxes.
     pub(crate) fn drill_tank(&self, i: usize) -> Option<&[u64]> {

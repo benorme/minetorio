@@ -30,10 +30,12 @@ fn machine(name: &str, recipe: &str) -> Driver {
 #[test]
 fn exact_tick_counts_at_several_speeds() {
     // 30 ticks of work at speed 1.
-    for (name, ticks) in [("bench-slow", 60), ("bench-mid", 40), ("bench-quick", 24)] {
+    // The tick it starts in counts. Whether one that ends with a tick is handed
+    // over in that tick or the next depends on how seconds add up at its speed.
+    for (name, ticks, early) in [("bench-slow", 60, 1), ("bench-mid", 40, 1), ("bench-quick", 24, 0)] {
         let mut d = machine(name, "press-ratchet");
         d.put(E0, role::INPUT, "plate-blank", 6);
-        d.run(1); // starts during this tick
+        d.run(1 - early); // starts during this tick
         for done in 1..=3 {
             d.run(ticks - 1);
             assert_eq!(count(&d, E0, role::OUTPUT, "ratchet"), done - 1, "{name}");
@@ -46,11 +48,12 @@ fn exact_tick_counts_at_several_speeds() {
 
 #[test]
 fn faster_than_one_craft_per_tick() {
-    // 0.4 ticks per craft: 40 crafts take exactly 16 ticks.
+    // 0.4 ticks per craft: 40 crafts take exactly 16 ticks, the one it starts in
+    // included, and one that ends with a tick is handed over in the next.
     let mut d = machine("bench-frantic", "press-ratchet");
     d.put(E0, role::INPUT, "plate-blank", 80);
-    d.run(1 + 15);
-    assert_eq!(count(&d, E0, role::OUTPUT, "ratchet"), 37);
+    d.run(16);
+    assert_eq!(count(&d, E0, role::OUTPUT, "ratchet"), 39);
     d.run(1);
     assert_eq!(count(&d, E0, role::OUTPUT, "ratchet"), 40);
 }
@@ -83,7 +86,9 @@ fn full_output_sleeps_until_taken() {
     d.events();
     d.take(E0, role::OUTPUT, 1);
     d.run(1);
-    assert_eq!(view(&d, E0).state, CrafterState::Crafting);
+    // It was holding a finished craft and has the next one ready at once.
+    assert_eq!((view(&d, E0).state, view(&d, E0).cycles), (CrafterState::OutputFull, 51));
+    assert_eq!((view(&d, E0).progress, count(&d, E0, role::OUTPUT, "ratchet")), (65536, 50));
     let stack = d.stack("ratchet", 1);
     assert_eq!(d.events(), vec![Event::GiveItems { player: PlayerId(0), seq: d.last_seq(), stack }]);
 }
@@ -95,8 +100,11 @@ fn productivity_yields_bonus_and_modules_change_speed_mid_craft() {
         d.put(E0, role::MODULES, "tuner-yield", 1);
     }
     d.put(E0, role::INPUT, "plate-blank", 100);
-    d.run(1 + 40 * 10);
-    // +40 % over 10 crafts at speed 1.25 * 0.6: 14 ratchets, 40 ticks each.
+    d.run(40 * 10);
+    // +40 % over 10 crafts at speed 1.25 * 0.6: 14 ratchets, 40 ticks each. A
+    // bonus comes a tick after its bar is full.
+    assert_eq!(count(&d, E0, role::OUTPUT, "ratchet"), 13);
+    d.run(1);
     assert_eq!(count(&d, E0, role::OUTPUT, "ratchet"), 14);
     assert_eq!(d.world.stats().made(d.stack("ratchet", 1).item), 14);
     assert_eq!(d.world.stats().used(d.stack("plate-blank", 1).item), 22);
@@ -152,13 +160,15 @@ fn kiln_picks_recipes_and_burns_fuel() {
     d.put(E0, role::FUEL, "peat-brick", 1);
     d.run(193);
     assert_eq!(count(&d, E0, role::OUTPUT, "plate-blank"), 2);
-    // Another input means another recipe, blocked until the output is cleared.
+    // Another input means another recipe. It works on that and keeps the result
+    // until the output is cleared.
     d.put(E0, role::INPUT, "ash", 1);
-    d.run(1);
-    assert_eq!(view(&d, E0).state, CrafterState::OutputFull);
     d.put(E0, role::FUEL, "peat-brick", 1);
-    d.take(E0, role::OUTPUT, 9);
     d.run(1 + 96);
+    assert_eq!(view(&d, E0).state, CrafterState::OutputFull);
+    assert_eq!(count(&d, E0, role::OUTPUT, "glow-bead"), 0);
+    d.take(E0, role::OUTPUT, 9);
+    d.run(1);
     assert_eq!(count(&d, E0, role::OUTPUT, "glow-bead"), 1);
     // Things it cannot use come straight back.
     d.events();
@@ -175,12 +185,15 @@ fn fluids_gate_the_start() {
     assert_eq!(view(&d, E0).state, CrafterState::WaitIngredients);
     assert_eq!(t::fluid_put(&mut d.world, E0, 0, 1000 * FLUID_ONE), 30 * FLUID_ONE);
     d.run(1 + 3 * 48);
-    assert_eq!(count(&d, E0, role::OUTPUT, "ratchet"), 2);
-    // Two crafts of brine fill the output buffer.
-    assert_eq!(view(&d, E0).state, CrafterState::OutputFull);
-    assert_eq!(t::fluid_take(&mut d.world, E0, 0, u64::MAX), 8 * FLUID_ONE);
+    assert_eq!(count(&d, E0, role::OUTPUT, "ratchet"), 3);
+    assert_eq!(view(&d, E0).state, CrafterState::WaitIngredients);
+    // Three crafts of brine fill the machine; the fourth waits inside.
+    t::fluid_put(&mut d.world, E0, 0, 1000 * FLUID_ONE);
+    d.run(1 + 48);
+    assert_eq!((view(&d, E0).state, count(&d, E0, role::OUTPUT, "ratchet")), (CrafterState::OutputFull, 3));
+    assert_eq!(t::fluid_take(&mut d.world, E0, 0, u64::MAX), 12 * FLUID_ONE);
     d.run(1);
-    assert_eq!(view(&d, E0).state, CrafterState::Crafting);
+    assert_eq!((view(&d, E0).state, count(&d, E0, role::OUTPUT, "ratchet")), (CrafterState::Crafting, 4));
 }
 
 #[test]
@@ -268,11 +281,13 @@ fn automation_port_limits_and_waiters() {
     assert_eq!(t::put(&mut d.world, E0, plate), 40); // a full hand may overshoot
     assert!(t::wait_room(&mut d.world, arm, E0, plate.item));
     d.world.set_timing(false);
-    d.run(1); // machine starts, room appears, the waiter wakes in the same tick
+    d.run(1); // machine starts, room appears
+    assert_eq!(d.world.stage_times().woken, 1);
+    d.run(1); // the waiter sees it a tick later
     assert_eq!(d.world.stage_times().woken, 2);
     assert!(t::wait_supply(&mut d.world, arm, E0));
     assert!(t::wait_supply(&mut d.world, arm, crate_)); // replaces the first
-    d.run(60);
+    d.run(55); // short of the end of the craft
     assert_eq!(d.world.stage_times().woken, 2);
     d.act(ActionKind::Mine { entity: crate_ }); // a vanished target wakes its waiters
     d.run(1);
@@ -291,7 +306,7 @@ fn a_blackout_costs_nothing_and_ends_exactly() {
         d.recipe(EntityId(i), "press-ratchet");
         d.put(EntityId(i), role::INPUT, "plate-blank", 2);
     }
-    d.run(1 + 25); // 25 of 60 ticks done at full power
+    d.run(26); // of 60 ticks, at full power
     t::set_clock_step(&mut d.world, grid, 0);
     d.world.set_timing(false);
     d.run(100); // every wheel event fires short once and moves to the queue
@@ -301,11 +316,54 @@ fn a_blackout_costs_nothing_and_ends_exactly() {
     d.run(1000);
     let s = d.world.stage_times().clone();
     assert_eq!((s.events_fired, s.deferred, s.popped, s.woken), (0, 0, 0, 0));
-    // 35 ticks of work left; at 3/8 speed that is 93.3 ticks.
+    // 34 ticks of work left; at 3/8 speed that is 90.7 ticks.
     t::set_clock_step(&mut d.world, grid, CLOCK_ONE * 3 / 8);
     let made = |d: &Driver| d.world.stats().made(d.stack("ratchet", 0).item);
-    d.run(93);
+    d.run(90);
     assert_eq!(made(&d), 0);
     d.run(1);
     assert_eq!((made(&d), d.world.stage_times().popped), (500, 500));
+}
+
+#[test]
+fn arms_stop_feeding_long_before_a_machine_stops() {
+    let mut d = machine("bench-slow", "press-ratchet");
+    let plate = d.stack("plate-blank", 1).item;
+    d.put(E0, role::INPUT, "plate-blank", 6);
+    d.run(61);
+    // One ratchet a craft and stock for two crafts: two ratchets are enough.
+    assert_eq!((count(&d, E0, role::OUTPUT, "ratchet"), t::wants(&d.world, E0, plate) > 0), (1, true));
+    d.run(60);
+    assert_eq!((count(&d, E0, role::OUTPUT, "ratchet"), t::wants(&d.world, E0, plate)), (2, 0));
+    // The bench itself goes on.
+    d.put(E0, role::INPUT, "plate-blank", 2);
+    d.run(61);
+    assert_eq!((count(&d, E0, role::OUTPUT, "ratchet"), count(&d, E0, role::INPUT, "plate-blank")), (3, 0));
+    d.take(E0, role::OUTPUT, 2);
+    d.run(1);
+    assert!(t::wants(&d.world, E0, plate) > 0);
+}
+
+#[test]
+fn a_bonus_that_does_not_fit_stops_the_craft_where_it_is() {
+    let mut d = machine("bench-slow", "press-ratchet");
+    d.put(E0, role::MODULES, "tuner-yield", 1);
+    let len = view(&d, E0).craft_len / CLOCK_ONE;
+    d.put(E0, role::INPUT, "plate-blank", 200);
+    // Ten crafts to a bonus. Keep the output one short of full until the bar is
+    // about to fill up, then full.
+    let id = d.stack("ratchet", 1);
+    d.run(5);
+    while count(&d, E0, role::OUTPUT, "ratchet") < 50 {
+        d.run(1);
+    }
+    d.run(2 * len);
+    let v = view(&d, E0);
+    assert_eq!((v.state, count(&d, E0, role::OUTPUT, "ratchet")), (CrafterState::OutputFull, 50));
+    d.run(300);
+    assert_eq!((view(&d, E0).progress, view(&d, E0).bonus_progress), (v.progress, v.bonus_progress));
+    let before = d.world.stats().made(id.item);
+    d.take(E0, role::OUTPUT, 5);
+    d.run(1);
+    assert_eq!((view(&d, E0).state, d.world.stats().made(id.item)), (CrafterState::Crafting, before + 1));
 }

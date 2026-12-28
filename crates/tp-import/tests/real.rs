@@ -87,3 +87,49 @@ fn slimmed_prototypes_equal_the_full_ones() {
     let full: Prototypes = protos::from_value(&serde_json::from_str(&text).unwrap()).unwrap();
     assert_eq!(protos::parse(&text).unwrap().digest(), full.digest());
 }
+
+/// Machines the real game calls full are left alone by arms at a few crafts'
+/// worth of product, long before a stack: here too they stay as they were unless
+/// something takes from them.
+#[test]
+fn full_machines_stay_full() {
+    let Some(path) = real() else { return };
+    let b = Bundle::open(path).unwrap();
+    let mut i = load::build(&b).unwrap();
+    let mut full = Vec::new();
+    b.read(OnBadLine::Stop, &mut |_: &At<'_>, r: &Record<'_>| {
+        if let Record::Entity(e) = r {
+            let status = e.body.as_ref().and_then(|b| b.status.as_deref());
+            if let (Some(unit), Some("full_output")) = (e.id, status) {
+                full.push(unit);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let made = |i: &load::Imported, unit| {
+        let id = i.entity(unit)?;
+        let v = i.world.crafter_view(id)?;
+        let held: u32 = i.world.slots(id, tp_sim::action::role::OUTPUT).map_or(0, |s| s.iter().map(|s| s.count).sum());
+        Some((v.cycles, held))
+    };
+    let before: Vec<_> = full.iter().filter_map(|u| Some((*u, made(&i, *u)?))).collect();
+    let (mut crafted, mut grown) = (0, 0);
+    for t in 1..=600 {
+        i.world.tick();
+        if [60, 600].contains(&t) {
+            (crafted, grown) = (0, 0);
+            for (u, (cycles, held)) in &before {
+                let now = made(&i, *u).unwrap();
+                crafted += (now.0 != *cycles) as usize;
+                grown += (now.1 > *held) as usize;
+                if t == 600 && now.1 > *held + 20 {
+                    println!("{u}: {held} -> {}", now.1);
+                }
+            }
+            println!("{t} ticks: of {} full machines {crafted} crafted, {grown} hold more", before.len());
+        }
+    }
+    // 165 of 3073 when written; none of the 23 on record did.
+    assert!(before.len() > 1000 && crafted * 10 < before.len(), "{crafted} of {}", before.len());
+}

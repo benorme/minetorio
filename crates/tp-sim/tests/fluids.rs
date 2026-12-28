@@ -212,18 +212,18 @@ fn chain(d: &mut Driver) {
 fn a_fluid_chain_runs_through_pipes_and_a_pump() {
     let mut d = yard();
     chain(&mut d);
-    d.run(8000);
+    d.run(12000);
     assert_eq!(rejected(&mut d), []);
     let (a, b, shunt) = (d.at(1, 10), d.at(4, 14), d.at(1, 12));
     assert_eq!(made(&d, "ratchet"), 40);
     let v = d.world.fluid_view(d.at(3, 12), 0).unwrap();
     assert_eq!((v.fluid, v.filter, v.fill), (ICHOR, ICHOR, 65536));
     assert_eq!(v.temp, 2500);
-    // All is full: the first machine holds two crafts and has stopped.
+    // All is full: the first machine's box holds 1000 and it has stopped.
     assert_eq!(d.world.crafter_view(a).unwrap().state, CrafterState::OutputFull);
     let held = d.world.fluid_amounts(a).unwrap().to_vec();
     assert_eq!(held.len(), 2);
-    assert_eq!(held[1], 20 * FLUID_ONE);
+    assert_eq!(held[1], 1000 * FLUID_ONE);
     assert_eq!(d.world.pump_moved(shunt), Some(0));
     // The shunt is down to its idle draw.
     let idle: u64 = 3 * 1000;
@@ -236,7 +236,7 @@ fn a_fluid_chain_runs_through_pipes_and_a_pump() {
     let stock = d.world.fluid_amounts(b).unwrap()[0];
     assert_eq!(made_units, held[1] + pipes + stock + 40 * 5 * FLUID_ONE);
 
-    // More plates start the whole chain again.
+    // More plates start the whole chain again, though the pipes never run dry.
     d.take(b, role::OUTPUT, 40);
     d.put(b, role::INPUT, "plate-blank", 40);
     d.run(3000);

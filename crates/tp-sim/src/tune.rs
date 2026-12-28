@@ -1,14 +1,16 @@
 //! Every behavioural constant that is a choice of ours, in one place.
 //!
-//! VERIFY: all of these are to be tuned against recorded traces. Nothing else
-//! in the crate may hard-code such a number. Machine speeds, reaches, sizes and
+//! "Measured" entries follow recorded ticks of the real game; tests in
+//! `tp-import/tests/machines.rs` hold the crate to such recordings. "VERIFY"
+//! entries are guesses that no recording has settled yet. Nothing else in the
+//! crate may hard-code such a number. Machine speeds, reaches, sizes and
 //! energies are not here: they come from prototypes at run time.
 
 /// Measured: a hand arrives as soon as no more than this many ticks' movement
 /// is left. A half turn at 1/50 turn a tick takes 24 ticks, at 1/25 it takes 12,
 /// and hands jump to items up to two steps away.
 pub const ARRIVE: u32 = 2;
-/// VERIFY: lane (0 left, 1 right) that gets an item dropped exactly on a
+/// Measured: lane (0 left, 1 right) that gets an item dropped exactly on a
 /// belt's centre line. Otherwise the side the drop point lies on decides.
 pub const CENTRE_DROP_LANE: usize = 1;
 /// Measured: an arm looks at the lane nearer to its base first, whatever is on
@@ -49,6 +51,9 @@ pub const LANE_OFFSET: i32 = 60;
 
 // --- fluids ---
 
+/// Measured on 34 full pumpjacks, all between 500 and 507 of 1000: an extractor
+/// stops once its box is filled to one part in this many.
+pub const EXTRACT_STOP: u64 = 2;
 /// VERIFY: part of an ore's stated fluid amount that one mining cycle uses.
 pub const MINING_FLUID_SHARE: u64 = 10;
 /// VERIFY: volume of a crafter's connection point, 1/65536 unit. Its own stock

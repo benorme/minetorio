@@ -161,7 +161,7 @@ impl Trace {
             let ok = match text(v, "type") {
                 "inserter" => known(&end(v, "pickup_target")) && known(&end(v, "drop_target")) && v["control_behavior"].is_null(),
                 // One whose belt or chest is unknown cannot deliver.
-                "mining-drill" => known(&v["drop_target"]),
+                "mining-drill" => known(&v["drop_target"]) || v["fluids"].is_array() && v["drop_target"].is_null(),
                 "container" => inside,
                 // Robots come and go.
                 "logistic-container" => false,

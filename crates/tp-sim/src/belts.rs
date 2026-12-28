@@ -69,8 +69,9 @@ pub(crate) struct LanePoint {
     pub pos: [u16; 2],
     /// Distance to the right of the centre line, looking along the belt.
     pub right: i32,
-    /// How far the point lies past the end of the visible line, or before its
-    /// start if below zero. At an underground end the belt goes on there.
+    /// How far the point lies past the end of the visible line, where an
+    /// underground entrance goes on. A point before the start of an exit's line
+    /// counts as at its start, so 189 before the exit is reached and 205 is not.
     pub over: i32,
 }
 impl LanePoint {
@@ -80,10 +81,14 @@ impl LanePoint {
     }
 }
 /// The place for `LanePoint::drop_at`, which may lie on a line before or after
-/// as long as that is part of the same segment.
-pub(crate) fn drop_place(net: &tp_belt::BeltNet, line: u32, at: u16) -> tp_belt::Loc {
+/// as long as that is part of the same segment. Also how far back it may line up,
+/// 0 for the usual distance: past the mouth of an underground belt nothing backs
+/// up across the mouth. Measured on recorded ticks.
+pub(crate) fn drop_place(net: &tp_belt::BeltNet, line: u32, at: u16) -> (tp_belt::Loc, i32) {
     let l = net.locate(LineId(line), 0);
-    tp_belt::Loc { seg: l.seg, pos: (l.pos + at as i16 as i32).clamp(0, net.segment_len(l.seg)) }
+    let (at, len) = (at as i16 as i32, net.line_desc(LineId(line)).len as i32);
+    let floor = if at > len { l.pos + len } else { 0 };
+    (tp_belt::Loc { seg: l.seg, pos: (l.pos + at).clamp(0, net.segment_len(l.seg)) }, floor)
 }
 
 fn dot(p: Pos, d: Dir) -> i32 {
@@ -116,7 +121,7 @@ impl World {
         };
         let lines = [lines[first], lines[first + 1]];
         let pos = lines.map(|l| (from.clamp(0, whole) * len(l) / whole) as u16);
-        Some(LanePoint { lines, pos, right, over: from - from.clamp(0, whole) })
+        Some(LanePoint { lines, pos, right, over: (from - whole).max(0) })
     }
 
     fn piece_kind(&self, id: EntityId) -> Option<PieceKind> {
