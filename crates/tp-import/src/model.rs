@@ -1452,3 +1452,7 @@ record! {
         index: u32, force: ForceId, surface: u32, x: i32, y: i32, connected: bool, inventories: Vec<Inventory<'a>>,
     }
 }
+record! {
+    /// Chunks of a surface that a force has seen.
+    pub struct Charted { surface: u32, force: ForceId, chunks: Vec<Pair> }
+}

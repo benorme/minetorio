@@ -3,6 +3,7 @@
 #
 #   run_export.sh <save.zip> <bundle-out-dir>
 #   run_export.sh <save.zip> <out-dir> --trace <box|units> --ticks <n> --every <k>
+#   run_export.sh <save.zip> <bundle-dir> --charted   adds charted.jsonl to a bundle of that save
 #
 #   box    surface:x0,y0,x1,y1   in tiles, e.g. nauvis:-20,-20,20,20
 #   units  units:12,34,56        unit numbers
@@ -12,7 +13,7 @@
 # <repo>/local/factorio-run). FACTORIO overrides the binary.
 set -euo pipefail
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die() { echo "run_export: $*" >&2; exit 1; }
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -22,8 +23,9 @@ timeout_s="${TP_TIMEOUT:-3600}"
 
 [ $# -ge 2 ] || usage
 save="$1"; bundle="$2"; shift 2
-target=""; ticks=600; every=1
+target=""; ticks=600; every=1; charted=""
 while [ $# -gt 0 ]; do
+  if [ "$1" = --charted ]; then charted=--charted; shift; continue; fi
   [ $# -ge 2 ] || usage
   case "$1" in
     --trace) target="$2" ;;
@@ -42,6 +44,7 @@ case "$save" in
     die "that is the live saves folder; copy the save somewhere else first" ;;
 esac
 
+[ -z "$charted" ] || [ -f "$bundle/manifest.json" ] || die "no bundle to add to: $bundle"
 mkdir -p "$work/data" "$work/mods" "$work/saves" "$bundle"
 work="$(cd "$work" && pwd -P)"
 bundle="$(cd "$bundle" && pwd -P)"
@@ -60,7 +63,7 @@ cp "$save" "$work/saves/export-input.zip"
 cp -R "$here/mod" "$work/mods/throughput-exporter"
 
 python3 -I "$here/stage.py" --save "$work/saves/export-input.zip" --data "$data_dir" \
-  --mods "$work/mods" --trace "$target" --ticks "$ticks" --every "$every"
+  --mods "$work/mods" --trace "$target" --ticks "$ticks" --every "$every" $charted
 
 pid=""
 # Stop the game this script started, and nothing else. It only notices a plain
@@ -96,7 +99,7 @@ for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
 stop
 echo "run_export: game finished in $(($(date +%s) - started))s"
 
-if [ -z "$target" ]; then
+if [ -z "$target$charted" ]; then
   "${game[@]}" --dump-data > "$work/dump-data.log" 2>&1 || die "--dump-data failed, see $work/dump-data.log"
   "${game[@]}" --dump-prototype-locale > "$work/dump-locale.log" 2>&1 || die "--dump-prototype-locale failed, see $work/dump-locale.log"
 fi

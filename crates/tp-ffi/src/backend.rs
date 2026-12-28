@@ -68,6 +68,10 @@ pub trait Core: Send + Sync {
     }
     fn table(&self, kind: u32) -> Option<Vec<u8>>;
     fn player_force(&self, player: u16) -> u8;
+    /// See `tp_query_seen`.
+    fn seen(&self, _force: u8, _surface: u16) -> Vec<u8> {
+        vec![]
+    }
     /// The answer to a question about the statistics, still to be written down, or what is
     /// wrong with it.
     fn tell(&self, _question: &str) -> Result<Telling, String> {

@@ -57,6 +57,7 @@ pub mod rail_links;
 pub mod rail_sched;
 pub mod rail_testing;
 pub mod rail_view;
+pub mod seen;
 pub mod stats;
 pub mod surface;
 pub mod testing;
