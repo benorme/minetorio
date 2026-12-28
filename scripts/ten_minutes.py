@@ -7,7 +7,9 @@ For every surface and everything made there: no figure may be further from the
 game's than when the marks were last set. Too much counts like too little. A run
 of 600 ticks does not show what this does: stock on belts hides a stall. The same
 is asked of the last two minutes by themselves, and of each surface as a whole:
-ten minutes in one sum hide a factory that slowly runs dry.
+ten minutes in one sum hide a factory that slowly runs dry. And no arm may stand
+for the last half minute with something in hand for a machine that is not full of
+its own product: the game has none, and such a machine never gets anything else.
 
 The folder is `local/ten-minutes`, of this checkout or of one above it. It holds
 `trace.jsonl`, the game's production statistics as the exporter records them, and
@@ -93,7 +95,9 @@ def main():
     if not where:
         end(2, "SKIP", "no recording under local/ten-minutes")
     game, length = rows(open(where / "trace.jsonl"))
-    mine, ran = rows(ours(a.world, a.cli))
+    lines = ours(a.world, a.cli)
+    mine, ran = rows(lines)
+    stuck = ["%s: %s" % (r["name"], s) for r in map(json.loads, lines) for s in r.get("stuck", ())]
     if (length, ran) != (TICKS, TICKS):
         end(2, "FAIL", "recorded %d ticks, ran %d, want %d" % (length, ran, TICKS))
     mine = {k: tuple(n // UNIT for n in v) if k[1] == "fluid_made" else v for k, v in mine.items()}
@@ -142,11 +146,17 @@ def main():
             print("%s, %d:" % (title, len(found)))
             for _, line in sorted(found, key=lambda x: -abs(x[0])):
                 print("  " + line)
+    if stuck:
+        print("ARMS THAT STAND LOADED AT A MACHINE THAT WANTS FOR SOMETHING, %d:" % len(stuck))
+        for line in stuck[:20]:
+            print("  " + line)
     near = [sum(abs(mine.get(k, none)[i] - game.get(k, none)[i]) <= max(game.get(k, none)[i] * 0.05, PIECES) for k in single)
             for i in (0, 1)]
     text = "%d of %d figures within 5 %% of the game, %d in the last two minutes; %d closer than the marks, %d further" % (
         near[0], len(single), near[1], len(better), len(worse))
-    end(1 if worse else 0, "FAIL" if worse else "PASS", text)
+    if stuck:
+        text += "; %d arms are stuck" % len(stuck)
+    end(1 if worse or stuck else 0, "FAIL" if worse or stuck else "PASS", text)
 
 
 if __name__ == "__main__":

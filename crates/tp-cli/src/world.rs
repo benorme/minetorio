@@ -12,7 +12,7 @@ use tp_import::bundle::{At, Global, Record};
 use tp_import::Bundle;
 use tp_sim::action::role;
 use tp_sim::timing::{Stage, STAGES};
-use tp_sim::{Class, World};
+use tp_sim::{Class, CrafterState, World};
 
 /// Opens the bundle, keeping only the surface `--surface` names, if any.
 fn bundle(args: &mut Args) -> Result<Bundle, String> {
@@ -468,7 +468,44 @@ pub fn made(mut args: Args) -> Outcome {
         if w.now() >= ticks {
             return Ok(ExitCode::SUCCESS);
         }
-        let left = ticks - w.now();
-        run_ticks(&mut w, every.min(left));
+        let to = (w.now() + every).min(ticks);
+        let left = to - w.now();
+        if to == ticks && every >= STILL && left >= STILL {
+            run_ticks(&mut w, left - STILL);
+            stuck_arms(&mut w);
+        } else {
+            run_ticks(&mut w, left);
+        }
+    }
+}
+
+/// Ticks an arm stands with the same in its hand before it counts as stuck.
+const STILL: u64 = 1_800;
+
+/// Run that long and name every arm that did nothing in it but hold something for
+/// a machine that is not full of its own product. The real game has none of them:
+/// of some 6,000 arms that stand loaded so long, those at machines all wait for a
+/// full output. Such an arm keeps its machine from ever getting anything else.
+fn stuck_arms(w: &mut World) {
+    let hand = |w: &World, id| w.arm_brief(id).filter(|a| a.1.count > 0).map(|a| (a.0, a.1));
+    let mut still: Vec<_> = w.entities().iter().filter_map(|(id, _)| Some((id, hand(w, id)?))).collect();
+    for _ in 0..STILL / 60 {
+        run_ticks(w, 60);
+        still.retain(|(id, was)| hand(w, *id).as_ref() == Some(was));
+    }
+    let p = w.protos().clone();
+    let mut found: BTreeMap<u16, Vec<String>> = BTreeMap::new();
+    for (id, (_, held)) in still {
+        let Some(to) = w.arm_feeds(id) else { continue };
+        let (Some(c), Some(at)) = (w.crafter_view(to), w.entities().info(to)) else { continue };
+        if !matches!(c.state, CrafterState::OutputFull | CrafterState::NoPower | CrafterState::NoRecipe) {
+            let (x, y) = (at.pos.x as f64 / 256.0, at.pos.y as f64 / 256.0);
+            let what = format!("{} at {x},{y}: {:?}, the arm holds {} {}", p.entities.name(at.proto.idx()), c.state, held.count, p.items.name(held.item.idx()));
+            found.entry(at.surface.0).or_default().push(format!("{what:?}"));
+        }
+    }
+    for (s, which) in found {
+        let name = w.surface_info(SurfaceId(s)).map_or("", |s| s.0);
+        println!("{{\"tick\":{},\"surface\":{s},\"name\":{name:?},\"stuck\":[{}]}}", w.now(), which.join(","));
     }
 }
