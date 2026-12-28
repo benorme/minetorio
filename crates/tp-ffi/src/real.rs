@@ -33,6 +33,7 @@ impl Real {
             dir: info.dir,
             quality: info.quality.0,
             shape: self.shape(id),
+            off_grid: matches!(self.world.entities().locate(id), Some((Class::Tree | Class::Inert, _))),
         };
         Some((s, info))
     }

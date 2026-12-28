@@ -850,6 +850,12 @@ impl Sink for Builder<'_> {
         self.combat_tree(stage, grey);
         Ok(())
     }
+    fn cliff(&mut self, way: &str) -> Take {
+        if self.cur.id.is_some_and(|id| self.b.cliff(id, way)) {
+            return Ok(());
+        }
+        self.wait("cliffs that run a way unknown here")
+    }
     // --- space ---
     fn movement(&mut self, _: u64, v: Velocity) -> Take {
         if self.space_movement(&v) {

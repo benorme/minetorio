@@ -10,7 +10,7 @@ Written by `art/build.py`, read by the mod. All paths are under
 | `textures/block/machine/<prototype>.png` | its texture, power-of-two sides |
 | `textures/block/strip/<name>.png` | the frames of a surface that runs, one below another |
 | `textures/block/ground/<kind>_<0..2>.png` | ground, listed under Ground |
-| `textures/item/<item>.png` | 16x16 icons; use `missing` when there is no file |
+| `textures/item/<item>.png` | 32x32 icons, drawn by `field/icon.py`; use `missing` when there is no file |
 
 All alpha is 0 or 255, so render everything as **cutout**. The exceptions are
 sheets named by `glass`, and the pollution haze (see Effects).
@@ -124,6 +124,7 @@ second texture.
 | `idle` | 0..1? | brightness left while the thing does not work; 0 is not drawn |
 | `unpowered` | 0..1? | the same while it has no power |
 | `blink` | seconds? | from one flash to the next, while it works |
+| `lod` | `near`, `far`? | draw it only near, or only from 56 blocks on; absent = always |
 | `boxes` | [box] | |
 
 A part with none of `anim`, `idle`, `unpowered`, `blink` or a parent that has is
@@ -148,7 +149,7 @@ of the face and the corner of its picture in `emissive`) and `glass: [dir]`.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `kind` | | `spin` and `swing`: rotate by `value` degrees; `slide`: move by `value` px |
+| `kind` | | `spin` and `swing`: rotate by `value` degrees; `slide`: move by `value` px; `step`: a leg, below |
 | `pivot` | | point on the axis, model space (unused by `slide`) |
 | `axis` | | unit vector; rotation is right-handed about it |
 | `driver` | | input, below |
@@ -156,6 +157,12 @@ of the face and the corner of its picture in `emissive`) and `glass: [dir]`.
 | `offset` | 0 | added after scaling |
 | `rate` | 1 | multiplies the driver before the wave |
 | `wave` | `none` | `tri`: `1 - abs(2 * frac(v) - 1)`, for strokes |
+
+`step` is a leg that walks, in one part: it turns about `axis` and is lifted about `lift_axis`, both through `pivot`.
+With `t = frac(rate * driver + phase)`, while `t < 0.6` the foot stands and `turn = scale * (1 - 2 * t / 0.6)`, `lift = 0`;
+after that `k = (t - 0.6) / 0.4`, `turn = scale * (2 * k * k * (3 - 2 * k) - 1)`, `lift = lift * sin(pi * k)`, all in degrees.
+`M = turn * lift`. `rate` is steps to a tile, just so many that a standing foot does not slide; a model drawn at a scale
+walks on `travel / scale`. `art/field/body.py` has it as `stride`, and `laying.json` answers for it.
 
 `spin` turns freely and may be skipped when far away; `swing` is a real pose and
 must be drawn. A child applies its own transform inside its parent's:
@@ -169,6 +176,8 @@ must be drawn. A child applies its own transform inside its parent's:
 | `arm_ext` | tiles from pivot to hand | `Arm.ext / 256` |
 | `aim` | turns, 0 = model north, clockwise from above | turret or gun heading, less the entity's direction |
 | `travel` | tiles moved since spawn | rolling stock, vehicles, walking creatures |
+| `attack` | 0..1 | through one bite, shot or strike; 0 at rest |
+| `rise` | 0..1 | how far a worm is out of its burrow; 1 when nothing is said |
 | `bogie_front`, `bogie_back` | how the track runs under a carriage's front and its back joint, in turns clockwise from its own heading; 0 on straight track | the side frames of rolling stock, which carry its axles (`cut.py`) |
 
 ## Shape codes

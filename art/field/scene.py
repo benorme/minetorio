@@ -18,6 +18,7 @@ import build                                        # noqa: E402
 import laying                                       # noqa: E402
 import palette                                      # noqa: E402
 import render as R                                  # noqa: E402
+from body import stride                             # noqa: E402
 from items import ITEMS                             # noqa: E402
 
 ROOT = HERE.parents[1]
@@ -65,13 +66,35 @@ class Lib(R.Library):
         return name
 
     def mesh(self, name, shape=0, pose=None):
-        self.ao = ITEMS[name.split("~")[0]]["laid"].get("rule") not in ("wild", "ore")
+        j, it = self.model(name), ITEMS[name.split("~")[0]]
+        if any(p.get("anim", {}).get("kind") == "step" for p in j["parts"]):        # a leg turns about two axes at once
+            drv, name = {**CALM, **(pose or {})}, name + json.dumps(pose)
+            if name not in self.models:
+                self.models[name] = {**j, "parts": [q for p in j["parts"] for q in stepped(p, drv["travel"])]}
+            pose = drv
+        elif it["module"] in ("creatures", "nests", "demolishers", "asteroids") and (pose or any(p.get("anim", {}).get("driver") in CALM for p in j["parts"])):
+            pose = {**CALM, **(pose or {})}         # a machine stands as it was approved, a turret's aim included
+        self.ao = it["laid"].get("rule") not in ("wild", "ore", "cliff", "crater", "creature") and it["module"] != "fish"
         return super().mesh(name, shape, pose)
 
 
+CALM = {"attack": 0.0, "rise": 1.0, "travel": 0.0, "aim": 0.0}
+
+
+def stepped(p, travel):
+    """A leg's part as two that the renderer knows: one turns it about the upright axis, the other lifts it."""
+    a = p.get("anim", {})
+    if a.get("kind") != "step":
+        return [p]
+    turn, lift = stride(a, travel)
+    fixed = dict(kind="swing", pivot=a["pivot"], driver="work", scale=0)
+    return [{"name": p["name"] + "~", "anim": {**fixed, "axis": a["axis"], "offset": turn}, "boxes": [], **({"parent": p["parent"]} if "parent" in p else {})},
+            {**p, "parent": p["name"] + "~", "anim": {**fixed, "axis": a["lift_axis"], "offset": lift}}]
+
+
 class Scene:
-    def __init__(self, lib):
-        self.lib, self.floor, self.things, self.lumps = lib, [], [], []
+    def __init__(self, lib, sky=None):
+        self.lib, self.floor, self.things, self.lumps, self.sky = lib, [], [], [], sky or SKY
 
     def ground(self, at, x0, z0, x1, z1, step=8):
         """`at(x, z)` names the block that a tile's quarter shows."""
@@ -116,6 +139,17 @@ class Scene:
         self.things.append((key, x, z, shape, direction, scale, pose, y))
         return self
 
+    def cliffs(self, them):
+        """`them` is {(x, z) of its middle: (name, orientation)}."""
+        def at(x, z):
+            return them.get((x, z), (0, None))[1]
+        for (x, z), (name, way) in them.items():
+            if ITEMS[name]["laid"]["rule"] == "crater":
+                self.put(name, x, z, *laying.crater(way, math.floor(x), math.floor(z)))
+                continue
+            self.put(name, x, z, *laying.cliff(way, math.floor(x), math.floor(z), laying.cliff_ends(at, x, z)))
+        return self
+
     def person(self, x, z, y=0):
         if "person" not in self.lib.tex:
             self.lib.add("person", Image.new("RGB", (16, 16), (126, 130, 134)))
@@ -133,7 +167,8 @@ class Scene:
         direction = direction or 0
         if (direction // 4) % 2:
             w, h = h, w
-        s = scale or 1
+        own = ITEMS[key]["laid"].get("scale", 1)            # a creature's is one number, a wild thing's the range wild() drew from
+        s = (scale or 1) * (1 if isinstance(own, (list, tuple)) else own)
         q = R.placed(q, *ITEMS[key]["footprint"], (-w / 2, -h / 2), direction)
         return [(tuple(c * s + o for c, o in zip(p, (x * 16, y, z * 16))), tuple(c * s for c in u), tuple(c * s for c in v), *r) for p, u, v, *r in q]
 
@@ -156,7 +191,7 @@ class Scene:
                 qs += q
         self.drawn = n
         cam = R.Eye(w, h, (pos[0] * 16, pos[1] * 8, pos[2] * 16), yaw, pitch, fov)
-        return R.Canvas(w, h, SKY, persp=True).quads(self.lib, cam, qs).settle().image().convert("RGB")
+        return R.Canvas(w, h, self.sky, persp=True).quads(self.lib, cam, qs).settle().image().convert("RGB")
 
 
 def bundle():
@@ -200,12 +235,19 @@ def from_save(lib, surface, cx, cz, reach, kinds=None, blocks=None, ore=False):
                                 s.put(key, x + .5, z + .5, 0)
         s.level = len(tiles), s.ore(tiles)
     with (root / "entities.jsonl").open() as f:
+        cliffs = {}
         for line in f:
             e = json.loads(line)
             x, z = e["x"] / 256 - cx, e["y"] / 256 - cz
+            if "cliff_orientation" in e:
+                if e["name"] in ITEMS and abs(x) < reach + 8 and abs(z) < reach + 8 and (not kinds or "cliff" in kinds):
+                    cliffs[x, z] = e["name"], e["cliff_orientation"]
+                continue
             if e["name"] in ITEMS and abs(x) < reach and abs(z) < reach and (not kinds or e["type"] in kinds or e["name"] in kinds):
-                wild = ITEMS[e["name"]]["laid"].get("rule") == "wild"
-                s.put(e["name"], x, z, max(0, e.get("tree_stage", 1) - 1) if ITEMS[e["name"]]["shapes"] else 0, None if wild else e.get("dir", 0))
+                laid = ITEMS[e["name"]]["laid"]
+                shape = laying.look(e["name"], e["x"], e["y"]) if "looks" in laid else max(0, e.get("tree_stage", 1) - 1) if ITEMS[e["name"]]["shapes"] else 0
+                s.put(e["name"], x, z, shape, None if laid.get("rule") == "wild" else e.get("dir", 0))
+    s.cliffs(cliffs)
     return s
 
 

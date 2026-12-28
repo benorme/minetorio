@@ -7,19 +7,18 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-522 Rust and 103 Java tests pass, `check-world` 21 of 21, the real save imports
+519 Rust and 102 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`2eb66fb114e8e207`; until snapshot 15 it was `92a3750606ba97ea`, and is so again if the new, empty
-table of obstacles is left out of the hash), and the client tests pass in the game window. What has been committed since is notes.
+(`3ebe1ff0861a8a34`), and the client tests pass in the game window. What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 15.
+  combat and space, all in one world of nine stages a tick. Snapshot version 18.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 9: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 12: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
@@ -30,10 +29,10 @@ It holds:
   mixed inside a tile, solid below, each planet with its own look, sky, fog and weather; hills and seas past the
   explored edge (`docs/DESIGN.md` §15, "Natural ground"). Players build with Minecraft's blocks among the machines, and
   the core knows of them. `/throughput start <file>` runs the machines of a factory in an ordinary world: belts, arms,
-  chests, drills on Minecraft's ore, furnaces and power on any flat ground (§15, "Machines in an ordinary world").
-  Everything a factory knows is in the creative inventory, in the tab "Throughput".
-  Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, ore and wells").
-  Still in old art: rocks, cliffs, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
+  chests, drills on Minecraft's ore, furnaces, pumps at Minecraft's water, steam and power on any flat ground
+  (§15, "Machines in an ordinary world"). Everything a factory knows is in the creative inventory, in the tab "Throughput".
+  Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").
+  Still in old art: cliffs, ruins, creatures. Attackers are not drawn at all (the frame does not carry them).
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
   `laying.json`), not drawn from their models. Concrete, stone path, foundation, ice platform and soils have
@@ -54,7 +53,7 @@ this order, one at a time, each with the full check:
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 15. Give each change of format the next number, in
+- **Snapshot version.** `main` says 18. Give each change of format the next number, in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
@@ -75,13 +74,24 @@ Things that will bite when merging:
    and pick-block. In an ordinary world there are still no pumps at Minecraft's water, no way from one height to
    another, none between Minecraft's items and the factory's, and no recipes to get machines in survival.
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
-   recorded as `decided` in `art/review/items.json`): trees, ores and wells are in the game since 2026-12-28.
-   Drawn and not wired in: rocks and cliffs. Being drawn: icons, creatures, asteroids.
-   Not started: effects, the look of screens, sounds, Fulgora's ruins.
+   recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
+   fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, creatures and asteroids (numbers from 600),
+   Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
+   Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
    With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
-6. **Speed on a quiet machine**, headless (`tp-cli bench`) and in game (the tour).
-   There is no trustworthy number yet. The best so far for the whole tick of the real save is
-   0.485 ms, median 0.577 ms, on a busy Mac (load 6.6).
+6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
+   the whole tick takes 0.420 ms in the median, the worst of 18,000 ticks 0.80 ms (five runs of 3,600 after 600 to
+   warm up). Over ten minutes of the factory, 36,000 ticks: median 0.377 ms, worst 2.03 ms. A tick has 16.7 ms.
+
+   | stage | median, ms | | stage | median, ms |
+   |---|---|---|---|---|
+   | fluids | 0.140 | | combat | 0.019 |
+   | belts | 0.097 | | circuits | 0.013 |
+   | wake | 0.095 | | deadlines | 0.007 |
+   | power | 0.043 | | trains, robots, space | 0.002 |
+
+   Fluids cost the same however little happens: the next thing to make faster. In game nothing has been measured on
+   a quiet machine yet.
 7. The queue below.
 
 ## Art
@@ -144,7 +154,7 @@ What it changes:
 5. Lightning on Fulgora, so that surface can stop using free power.
 6. One command in game that exports and opens a save `.zip` (offered to the
    owner; not yet asked for).
-7. Benchmarks on a quiet machine, headless and in game.
+7. Benchmarks in game on a quiet machine.
 8. Packaging: `--profile dist` for the jar's library; Windows and Linux.
 9. Not started: blueprints, vehicles and player driving, train coupling by
    hand, map generation past the explored area, multiplayer transport.
@@ -162,7 +172,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-14.tps`, imported on 2026-12-28 at snapshot version 14. A change of version means
+  `local/world/huel-17.tps`, imported on 2026-12-28 at snapshot version 17. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to

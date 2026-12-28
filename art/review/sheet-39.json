@@ -1,0 +1,109 @@
+{
+ "name": "sheet-39",
+ "family": "Creatures",
+ "title": "Demolishers (items 614 to 622)",
+ "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
+ "note": "What burrows through Vulcanus. Decided for you: nothing waits for an answer, but any number can still be changed. A giant millipede, after Arthropleura, the largest that ever lived: forty rings of basalt slabs behind a shield like a horseshoe crab's, which pushes the rock aside, with two jaws under it that loosen the rock. No fire and no glow; sulphur in its joints.",
+ "groups": [
+  {
+   "title": "Whole",
+   "pictures": [
+    {
+     "caption": "The three sizes, each beside a player, on cooled lava.",
+     "draw": "animal"
+    }
+   ]
+  },
+  {
+   "title": "Heads: a shield for a plough",
+   "draw": "creature",
+   "across": 3,
+   "with": {
+    "ground": "tuff",
+    "up": 0.3
+   },
+   "items": [
+    {
+     "n": 614,
+     "key": "small-demolisher",
+     "name": "Small demolisher: head",
+     "note": "A bare shield, two eyes, two jaws",
+     "small": "4 in the save",
+     "with": {
+      "size": 3.17
+     }
+    },
+    {
+     "n": 617,
+     "key": "medium-demolisher",
+     "name": "Medium demolisher: head",
+     "note": "A horn on the brow",
+     "small": "14 in the save",
+     "with": {
+      "size": 4.75
+     }
+    },
+    {
+     "n": 620,
+     "key": "big-demolisher",
+     "name": "Big demolisher: head",
+     "note": "Three horns",
+     "small": "1 in the save",
+     "with": {
+      "size": 6.48
+     }
+    }
+   ]
+  },
+  {
+   "title": "Rings: forty in a row, each over the next",
+   "draw": "rings",
+   "across": 3,
+   "items": [
+    {
+     "n": 615,
+     "key": "small-demolisher-segment",
+     "name": "Small: ring",
+     "note": "Smooth plates"
+    },
+    {
+     "n": 618,
+     "key": "medium-demolisher-segment",
+     "name": "Medium: ring",
+     "note": "A boss on each shoulder"
+    },
+    {
+     "n": 621,
+     "key": "big-demolisher-segment",
+     "name": "Big: ring",
+     "note": "A horn on every ring"
+    }
+   ]
+  },
+  {
+   "title": "Tails: a spike to prop itself with",
+   "draw": "rings",
+   "across": 3,
+   "items": [
+    {
+     "n": 616,
+     "key": "small-demolisher-tail",
+     "name": "Small: tail",
+     "note": "A spike and two pairs of spurs"
+    },
+    {
+     "n": 619,
+     "key": "medium-demolisher-tail",
+     "name": "Medium: tail",
+     "note": "The same on a larger ring"
+    },
+    {
+     "n": 622,
+     "key": "big-demolisher-tail",
+     "name": "Big: tail",
+     "note": "Three pairs of spurs"
+    }
+   ]
+  }
+ ]
+}

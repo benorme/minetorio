@@ -315,7 +315,7 @@ public final class Interaction {
 		pose.pushPose();
 		int y = Surfaces.partY(Math.max(0, Surfaces.at(mc.level, block.pos().getY(), s -> view.statics().peekAt(s, block.pos()) != null)));
 		pose.translate(Scale.block(e.minX(p)) - cam.x, y - cam.y, Scale.block(e.minZ(p)) - cam.z);
-		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, Scale.block(e.width(p)), Volume.of(p).top(), Scale.block(e.depth(p))),
+		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, Scale.block(e.width(p)), Volume.of(p).top(e), Scale.block(e.depth(p))),
 				RenderTypes.lines(), block.highContrast() ? HOVER_STRONG : HOVER, 3, block.isTranslucent());
 		pose.popPose();
 		return false;

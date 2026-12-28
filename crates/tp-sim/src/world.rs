@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 15;
+pub const SNAPSHOT_VERSION: u32 = 18;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -60,6 +60,9 @@ pub struct World {
     /// Fluid amounts held by machines, 1/65536 unit, then a tap for each.
     pub(crate) fluids: RangePool<u64>,
     pub(crate) inert: Vec<InertRow>,
+    /// Which way each cliff runs, as in [`crate::view::shape::CLIFF`]. Nothing in the tick
+    /// asks: it is kept for whoever draws them.
+    pub(crate) cliffs: BTreeMap<EntityId, u8>,
     pub(crate) chests: Vec<ChestRow>,
     pub(crate) crafters: Crafters,
     /// One lane network per surface.
@@ -121,7 +124,7 @@ pub struct World {
 /// The hashed part of the world, in snapshot order. Add new classes here.
 macro_rules! world_state {
     ($m:ident) => {
-        $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, chests, crafters,
+        $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, cliffs, chests, crafters,
             belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces,
             circ, pipes,
             // --- robots ---
@@ -175,6 +178,7 @@ impl World {
             grid: Grid::default(),
             fluids: RangePool::default(),
             inert: Vec::new(),
+            cliffs: BTreeMap::new(),
             chests: Vec::new(),
             crafters: Crafters::default(),
             belts: Vec::new(),
@@ -596,7 +600,10 @@ impl World {
             }
         }} }
         match class {
-            Class::Inert => drop_row!(inert),
+            Class::Inert => {
+                self.cliffs.remove(&self.inert[i].id);
+                drop_row!(inert)
+            }
             Class::Belt => drop_row!(belt_rows),
             Class::Loader => drop_row!(loaders),
             Class::Pole => drop_row!(poles),

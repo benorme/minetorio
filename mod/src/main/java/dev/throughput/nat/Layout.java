@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 9;
+	public static final int ABI_VERSION = 12;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -76,6 +76,8 @@ public final class Layout {
 	public static final int SHAPE_EAST = 2;
 	public static final int SHAPE_SOUTH = 4;
 	public static final int SHAPE_WEST = 8;
+	/** A cliff's shape is 1 to this many for the way it runs, see {@code layout.rs}; 0 is not known. */
+	public static final int SHAPE_CLIFF_WAYS = 20;
 	public static final int SHAPE_STOPPED = 0x8000;
 	public static final int ORE = 8;
 	public static final int WIRE = 28;

@@ -488,7 +488,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 15), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 18), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -500,7 +500,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 9)
+## 12. C ABI (`tp-ffi`, version 12)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -567,9 +567,12 @@ the three buffers was last written. Velocities are units moved in the last tick,
 extrapolation. The core knows no belt height: an item's `y` is a nominal deck.
 
 **Chunk query.** 1024 tile ids, then four counted lists: entities (18 bytes, with a `shape` code
-for belt curve, underground end, or joined sides), ore, wires (copper, red, green), and track
-(both ends, their directions and layers, kind). Wires and track that touch several chunks are
-listed by each.
+for belt curve, underground end, joined sides, or the way a cliff runs), ore, wires (copper, red,
+green), and track (both ends, their directions and layers, kind). Wires and track that touch
+several chunks are listed by each. Positions are those of the footprint on its tiles, except for
+trees and all that is inert: trees, rocks and the rims of craters stand off the grid, and are told
+as they stand. The world keeps the ways of its cliffs in a table of their own (`World::cliffs`), read when a chunk is asked for and by nothing
+in the tick.
 
 **Entity query.** A head (class, state, progress, a class-independent status), the inventories
 with their slots, and a list of facts `{key, unit, value i64}`. The unit says how to print a
@@ -727,6 +730,15 @@ anew as a whole. Above the ground, `WorldSync` removes only its own blocks.
 agree. Light, fog, water colour, rain and sound come from the biomes. No creature of the game's
 appears by itself.
 
+*Far land.* Distant Horizons makes land far away in two passes. The first never asks our generator: it takes
+the height from the density in the level's `RandomState`, and fills with water what lies below
+`getSeaLevel`. The game gives a generator without noise a density of 0, so every planet began as a sea down
+to the bedrock, and the furthest pieces stay as the first pass left them. `FarLand` answers for our levels, and
+only if that mod is there: solid up to the ground, air above, one biome for the planet; in space no sea. What
+is far away is then level ground, without its lakes and hills, until the second pass, which does ask us. None
+of that mod's code is called; `RandomStateMixin` changes what the game makes for a `SimChunkGenerator` and
+nothing else. `FarLandClientTest` (`-Pfar=`) looks at it, with that mod (`-Pmods=<jar>`) and without.
+
 *Weather* is one for the whole server, and the game has every level under a sky move it on by a
 tick. Ours do not (`Weather`, `ServerLevelMixin`): they follow it, with light rain on the green
 planets and in the fens, none elsewhere, and no thunder, whose dark hides a factory. Everything
@@ -788,7 +800,8 @@ takes the prototypes and what has been researched from an export or a world file
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
 events once per server tick, checks reach and force, stamps player and sequence, and saves the
 core beside the Minecraft world. If the core fails, its clock stops, items on their way are
-refunded, and the last good save is kept.
+refunded, and the last good save is kept. A save that this version cannot read is left alone: no factory runs,
+whoever joins is told why, and none can be opened in that world, for it would be saved over the old one.
 
 **Ledger.** Items a player puts in are taken before the action is pushed and held under its
 sequence number. A rejection returns them, what did not fit comes back as `GiveItems`, and
@@ -805,11 +818,14 @@ tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. 
 crafters have screens of their own; every other class gets `MachineScreen`, built from status,
 inventories and facts. A new screen is one more case in `SimScreens`.
 
-**Trees, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
+**Trees, rocks, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
 mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for
 far off is not used: in the densest forest it saved 5% of the vertices and nothing measurable on the
 graphics chip, and cost ten meshes a second in flight. Ore is a drawing on the ground in six steps, joined within a
 game chunk (`OreField`). Lumps stand on it up to 32 blocks from the player (`Distance`), and not where something is built.
+A rock is drawn like a tree and wears one of a few looks by its place (`Wild`, which both sides read). One bumps into
+what is drawn: `art/build.py` works out from model and texture how high each look stands over every quarter of a block
+(`heights`), and a block of the footprint is as high as the rock over it if that covers a third of it (`Volume`).
 
 *Ore that dwindles.* The core sends an event when a tile is used up, none when it has less: every
 drill at work would send them without end. So the client looks at its cached chunks with ore again in turn, one every

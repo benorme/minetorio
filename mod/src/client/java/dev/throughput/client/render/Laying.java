@@ -3,6 +3,7 @@ package dev.throughput.client.render;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.throughput.world.Laid;
+import dev.throughput.world.Wild;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -126,26 +127,6 @@ final class Laying {
 		return ((z & 7) + 8 * (patch(x, z) >> 1)) * P;
 	}
 
-	private static int hash(int a, int b, int c) {
-		int h = 0x811C9DC5;
-		h = (h ^ a & 0xFFFF) * 16777619;
-		h = (h ^ b & 0xFFFF) * 16777619;
-		h = (h ^ c & 0xFFFF) * 16777619;
-		h ^= h >>> 13;
-		h *= 0x5BD1E995;
-		return h ^ h >>> 15;
-	}
-
-	/** Which of {@code turns} directions a thing that does not stand on the grid faces, clockwise; its place is as the core has it. */
-	static int wildTurn(int px, int pz, int turns) {
-		return (hash(px, pz, 23) >>> 4) % turns;
-	}
-
-	/** And how big it is. */
-	static float wildScale(int px, int pz, float least, float most) {
-		return least + (most - least) * (hash(px, pz, 24) >>> 4 & 255) / 255;
-	}
-
 	/** From how much on ore is drawn a step richer, or null if that is no ore. */
 	int @Nullable [] steps(int code) {
 		return code < 0 || !this.kinds.get(code >> 1).rule.equals("ore") ? null : this.kinds.get(code >> 1).steps;
@@ -168,7 +149,7 @@ final class Laying {
 
 	/** The richest a tile at the edge of a patch is drawn: a full sheet that stops there would show its straight side. */
 	static int oreRim(int x, int z) {
-		return 1 + (hash(x, z, 32) >>> 4) % 3;
+		return 1 + (Wild.hash(x, z, 32) >>> 4) % 3;
 	}
 
 	/** Where a tile of ore is in its sheet of six drawings. */
@@ -182,16 +163,16 @@ final class Laying {
 
 	/** The shape code of what stands on a tile of ore: its step, and one of four arrangements that it keeps. */
 	static int oreLumps(int x, int z, int step) {
-		return step + 8 * (hash(x, z, 31) >>> 4 & 3);
+		return step + 8 * (Wild.hash(x, z, 31) >>> 4 & 3);
 	}
 
 	/** And the way that faces, in sixteenths. */
 	static int oreTurn(int x, int z) {
-		return (hash(x, z, 31) >>> 6 & 3) * 4;
+		return (Wild.hash(x, z, 31) >>> 6 & 3) * 4;
 	}
 
 	private static int corner(int x, int z) {
-		return hash(x, z, 91) >>> 5 & 1;
+		return Wild.hash(x, z, 91) >>> 5 & 1;
 	}
 
 	/** A soil's shape: the kinds of its corners, which neighbours share. */

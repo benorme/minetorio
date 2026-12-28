@@ -3,6 +3,7 @@ package dev.throughput.client.render;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.Scale;
+import dev.throughput.world.Wild;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -13,7 +14,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
 
 /**
- * Something that grew or fell where it stands: trees, for the most part. There are
+ * Something that grew or fell where it stands: trees and rocks, for the most part. There are
  * hundreds of thousands, so each is a few whole faces in the chunk's mesh, neither cut
  * at tiles nor darkened in its corners, turned and sized by its place. The art has a
  * simpler version of each tree for afar. It is not used: it saves 5% of what is drawn
@@ -21,16 +22,13 @@ import net.minecraft.resources.Identifier;
  * and has ten chunks a second meshed again in flight.
  */
 final class WildModel {
-	/** How far from the middle of its footprint one may stand, in tiles either way: its trunk stays in the blocks that are solid. */
-	private static final float STRAY = 0.25f;
-
 	/** Still faces in blocks from the foot, facing north, and which way each looks. */
 	private record Look(BakedTpModel.BakedQuad[] quads, float[][] normals) {
 	}
 
-	private static final TpModel.Wild AS_IT_IS = new TpModel.Wild(16, 1, 1);
+	private static final Wild AS_IT_IS = new Wild(16, 1, 1, 1);
 
-	private final TpModel.Wild wild;
+	private final Wild wild;
 	private final Look[] whole;
 	/** Without what is there near by only. */
 	private final Look[] bare;
@@ -74,8 +72,8 @@ final class WildModel {
 
 	/** Draws one from the tile {@code x}, {@code z} of its footprint, which begins at {@code minX}, {@code minZ} and is {@code w} by {@code h}. */
 	void emit(QuadEmitter out, ChunkData.Entity e, int minX, int minZ, int w, int h, int x, int z, boolean whole) {
-		emit(out, e.shape(), (float) Laying.wildTurn(e.x(), e.z(), this.wild.turns()) / this.wild.turns(),
-				Laying.wildScale(e.x(), e.z(), this.wild.least(), this.wild.most()), minX - x + w / 2f + stray(e.x()), minZ - z + h / 2f + stray(e.z()), whole);
+		emit(out, this.wild.look(e.x(), e.z(), e.shape()), (float) this.wild.turn(e.x(), e.z()) / this.wild.turns(), this.wild.scale(e.x(), e.z()),
+				minX - x + w / 2f + Wild.stray(e.x(), minX, w), minZ - z + h / 2f + Wild.stray(e.z(), minZ, h), whole);
 	}
 
 	/** Draws one round a point given in tiles from the tile being drawn; {@code turns} is clockwise, 1 being all the way round. */
@@ -100,10 +98,5 @@ final class WildModel {
 
 			PartModel.finish(out, ModelBox.nearest(n[0] * cos - n[2] * sin, n[1], n[0] * sin + n[2] * cos), q.glow(), false);
 		}
-	}
-
-	/** Where in its tile the core has it, drawn together so that it stays in the middle half. */
-	private static float stray(int at) {
-		return ((at & 255) / 256f - 0.5f) * 2 * STRAY;
 	}
 }

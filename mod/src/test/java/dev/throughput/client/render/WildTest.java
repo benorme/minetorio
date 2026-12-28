@@ -7,9 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Protos;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.ModelInfo;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.Wild;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -47,18 +50,43 @@ class WildTest {
 	void turnedAndSizedByTheRule() throws IOException {
 		for (JsonElement el : read(Path.of("../art/field/laying.json")).getAsJsonArray("wild")) {
 			JsonObject o = el.getAsJsonObject();
-			TpModel.Wild w = TpModel.parse(read(ASSETS.resolve("tpmodels/" + o.get("key").getAsString() + ".json"))).wild();
+			Wild w = TpModel.parse(read(ASSETS.resolve("tpmodels/" + o.get("key").getAsString() + ".json"))).wild();
 			int x = o.get("px").getAsInt();
 			int z = o.get("pz").getAsInt();
-			assertEquals(o.get("turn").getAsInt(), Laying.wildTurn(x, z, w.turns()));
-			assertEquals(o.get("scale").getAsFloat(), Laying.wildScale(x, z, w.least(), w.most()), 1e-4f);
+			assertEquals(o.get("turn").getAsInt(), w.turn(x, z));
+			assertEquals(o.get("scale").getAsFloat(), w.scale(x, z), 1e-4f);
+		}
+	}
+
+	@Test
+	void rocksWearTheLookOfTheirPlace() throws IOException {
+		for (JsonElement el : read(Path.of("../art/field/laying.json")).getAsJsonArray("looks")) {
+			JsonObject o = el.getAsJsonObject();
+			Wild w = ModelInfo.of(o.get("key").getAsString()).wild();
+			assertEquals(o.get("look").getAsInt(), w.look(o.get("px").getAsInt(), o.get("pz").getAsInt(), 0), o.toString());
+		}
+	}
+
+	/** To the side of its tiles that the core has it on, whether those have a middle tile or not, and not too far. */
+	@Test
+	void standsWhereTheCoreHasIt() {
+		Protos.EntityProto one = new Protos.EntityProto("one", 1, 1, 1, 0, 0, 0, 0);
+		Protos.EntityProto two = new Protos.EntityProto("two", 2, 2, 1, 0, 0, 0, 0);
+
+		for (Protos.EntityProto p : List.of(one, two)) {
+			for (int x = -600; x < 600; x += 7) {
+				int first = new ChunkData.Entity(0, 0, x, 0, 0, 0, 0).minX(p);
+				float off = x / 256f - first - p.w() / 2f;
+				assertTrue(Math.abs(off) <= 0.5f, "covers the tiles it stands on");
+				assertEquals(off / 2, Wild.stray(x, first, p.w()), 1e-5f);
+			}
 		}
 	}
 
 	/** They go in the layer that draws a texel or does not, so none may be half there. */
 	@Test
 	void sheetsAreCutOut() throws IOException {
-		assertEquals(26, wild().size());
+		assertEquals(43, wild().size());
 
 		for (String name : wild()) {
 			BufferedImage image = ImageIO.read(ASSETS.resolve("textures/block/machine/" + name + ".png").toFile());
@@ -74,6 +102,11 @@ class WildTest {
 	@Test
 	void sheetsShowFromBothSides() throws IOException {
 		for (String name : wild()) {
+			// A rock is solid.
+			if (ModelInfo.of(name).rocks() != null) {
+				continue;
+			}
+
 			for (TpModel.Part p : TpModel.parse(read(ASSETS.resolve("tpmodels/" + name + ".json"))).parts()) {
 				for (TpModel.Quad q : p.lod() == 0 ? p.quads() : List.<TpModel.Quad>of()) {
 					float[] n = BakedTpModel.normal(q.pos());

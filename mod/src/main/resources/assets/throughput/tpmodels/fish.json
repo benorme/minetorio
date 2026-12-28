@@ -1,5 +1,9 @@
-{"format":1,"name":"fish","footprint":[2,2],"height":6,"texture":"throughput:block/machine/fish","texture_size":[32,32],"shape_key":"none","parts":[
+{"format":1,"name":"fish","footprint":[1,1],"height":15,"texture":"throughput:block/machine/fish","texture_size":[64,64],"pixels_per_block":32,"shape_key":"variant","overhang":true,"parts":[
 {"name":"fish","boxes":[
-{"from":[14,1,9],"to":[18,5,19],"faces":{"up":[1,1,5,11],"down":[7,1,11,11],"west":[9,13,19,17],"east":[9,13,19,17],"north":[21,13,25,17],"south":[27,13,31,17]}},
-{"from":[15,1,19],"to":[17,6,24],"faces":{"west":[13,1,18,6],"east":[20,1,25,6],"north":[27,1,29,6],"south":[1,13,3,18],"up":[5,13,7,18]}}]}
+{"from":[11,2,6],"to":[24,12,7],"faces":{"south":[21,46,34,56]},"rotation":{"axis":[-0.19419,0.951457,0.238788],"angle":104.5378,"origin":[16.9611,6.8343,6.7219]}},
+{"from":[11,1,8],"to":[24,11,9],"faces":{"south":[36,46,49,56]},"rotation":{"axis":[-0.19419,-0.951457,-0.238788],"angle":104.5378,"origin":[17.6458,6.5031,6.3767]}},
+{"from":[5,2,16],"to":[23,12,17],"faces":{"south":[1,46,19,56]},"rotation":{"axis":[-0.273064,0.93253,0.23627],"angle":85.71387,"origin":[16.7875,7.7398,16.8015]}},
+{"from":[3,3,18],"to":[22,13,19],"faces":{"south":[39,1,58,11]},"rotation":{"axis":[-0.273064,-0.93253,-0.23627],"angle":85.71387,"origin":[13.3529,7.2053,20.6509]}},
+{"from":[1,0,15],"to":[31,15,16],"faces":{"north":[1,29,31,44],"south":[33,29,63,44]},"rotation":{"axis":[0.0,1.0,0.0],"angle":90.0,"origin":[16.25,7.5,15.75]}},
+{"from":[7,-9,13],"to":[24,17,14],"faces":{"north":[1,1,18,27],"south":[20,1,37,27]},"rotation":{"axis":[-1.0,0.0,0.0],"angle":90.0,"origin":[15.5,4.5,13.5]}}]}
 ]}

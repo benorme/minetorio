@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Which blocks above its footprint a machine fills, so that it is as solid and
@@ -30,6 +31,8 @@ public final class Volume {
 	private final int h;
 	/** Per block of it, row by row: how many quarters of each level are filled, lowest first. */
 	private final long[] fill;
+	/** Of a rock, which fills other blocks wherever it lies; null for all else. */
+	private @Nullable ModelInfo rock;
 	/** The block to stand there, by quarters less one. */
 	BlockState[] states;
 
@@ -62,13 +65,78 @@ public final class Volume {
 		return top;
 	}
 
+	/** The same for one of them. */
+	public double top(ChunkData.Entity e) {
+		return this.rock == null ? top() : rockHeight(e) / 4.0;
+	}
+
+	/** Height of a rock in quarters of a block. */
+	private int rockHeight(ChunkData.Entity e) {
+		Wild wild = this.rock.wild();
+		return Math.max(1, Math.round(this.rock.rocks()[wild.look(e.x(), e.z(), e.shape())].height() * wild.scale(e.x(), e.z()) / 4));
+	}
+
+	/**
+	 * What a rock fills over a block of its footprint, turned and sized as it is drawn: as high as
+	 * it stands there, the higher spots counting for more, if it covers a third of the block. A
+	 * player's eyes are that far from what they walk into, so they do not look at a rock from
+	 * inside. The block with its middle always counts, and for half its height at least.
+	 */
+	private long rock(ChunkData.Entity e, int minX, int minZ, int cx, int cz) {
+		Wild wild = this.rock.wild();
+		ModelInfo.Rock rock = this.rock.rocks()[wild.look(e.x(), e.z(), e.shape())];
+		float size = wild.scale(e.x(), e.z());
+		double turn = 2 * Math.PI * wild.turn(e.x(), e.z()) / wild.turns();
+		float sin = (float) Math.sin(turn) / size;
+		float cos = (float) Math.cos(turn) / size;
+		float dx = cx - this.w / 2f - Wild.stray(e.x(), minX, this.w / Scale.BLOCKS_PER_TILE) * Scale.BLOCKS_PER_TILE;
+		float dz = cz - this.h / 2f - Wild.stray(e.z(), minZ, this.h / Scale.BLOCKS_PER_TILE) * Scale.BLOCKS_PER_TILE;
+		int covered = 0;
+		int sum = 0;
+		int squares = 0;
+
+		for (int i = 0; i < 16; i++) {
+			float x = dx + (i & 3) / 4f + 0.125f;
+			float z = dz + (i >> 2) / 4f + 0.125f;
+			int up = rock.at(x * cos + z * sin, z * cos - x * sin);
+			covered += up > 0 ? 1 : 0;
+			sum += up;
+			squares += up * up;
+		}
+
+		boolean middle = dx <= 0 && dx > -1 && dz <= 0 && dz > -1;
+
+		if (covered < 5 && !middle) {
+			return 1;
+		}
+
+		float up = Math.max(sum == 0 ? 0 : (float) squares / sum, middle ? rock.height() / 2f : 0);
+		long column = 0;
+
+		for (int y = 0, left = Math.max(1, Math.round(up * size / 4)); left > 0 && y < LEVELS; y++, left -= 4) {
+			column |= (long) Math.min(left, 4) << y * BITS;
+		}
+
+		return column;
+	}
+
 	public static Volume of(Protos.EntityProto p) {
 		return CACHE.computeIfAbsent(p, Volume::make);
 	}
 
 	private static Volume make(Protos.EntityProto p) {
+		Volume v = filled(p);
+		ModelInfo m = ModelInfo.of(p.name());
+		Look look = m == null ? Look.plain() : m.look();
+		v.states = PartBlock.swims(p) ? PartBlock.bodiless(look) : PartBlock.states(look);
+		return v;
+	}
+
+	/** Without the blocks to stand there. */
+	static Volume filled(Protos.EntityProto p) {
 		Volume v = new Volume(p.w(), p.h());
 		ModelInfo m = ModelInfo.of(p.name());
+		v.rock = m != null && m.rocks() != null ? m : null;
 		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || p.name().contains("rail") && m == null;
 
 		if (m != null && !flat) {
@@ -91,8 +159,6 @@ public final class Volume {
 			}
 		}
 
-		Look look = m == null ? Look.plain() : m.look();
-		v.states = PartBlock.swims(p) ? PartBlock.bodiless(look) : PartBlock.states(look);
 		return v;
 	}
 
@@ -165,6 +231,10 @@ public final class Volume {
 	public long column(ChunkData.Entity e, Protos.EntityProto p, int x, int z) {
 		int cx = x - Scale.block(e.minX(p));
 		int cz = z - Scale.block(e.minZ(p));
+
+		if (this.rock != null) {
+			return rock(e, e.minX(p), e.minZ(p), cx, cz);
+		}
 
 		// Between the main directions the footprint is that of north.
 		if ((e.dir() & 3) == 0) {
