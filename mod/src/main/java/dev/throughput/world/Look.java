@@ -43,6 +43,11 @@ public enum Look implements StringRepresentable {
 		this.sprite = Identifier.fromNamespaceAndPath("throughput_far", String.format(Locale.ROOT, "block/look_%02d", ordinal()));
 	}
 
+	/** Red, green and blue. */
+	public int tone() {
+		return this.tone;
+	}
+
 	private static int distance(int a, int b) {
 		int dr = (a >> 16 & 255) - (b >> 16 & 255);
 		int dg = (a >> 8 & 255) - (b >> 8 & 255);

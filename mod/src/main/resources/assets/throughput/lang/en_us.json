@@ -1,6 +1,8 @@
 {
 	"itemGroup.throughput": "Throughput",
 	"item.throughput.item": "Factory Item",
+	"key.throughput.small_map": "Show or Hide the Small Map",
+	"key.throughput.free_mouse": "Free the Mouse",
 	"block.throughput.part": "Factory Part",
 	"block.throughput.ground_soil": "Soil",
 	"block.throughput.ground_turf": "Turf",
