@@ -341,8 +341,8 @@ fn drain(d: &mut Driver, pipe: EntityId) {
 
 // --- forces, unlocks, events -----------------------------------------------------------
 
-#[test]
-fn players_act_for_their_own_force_and_use_what_it_unlocked() {
+/// `string-beads` waits for the first technology.
+fn beads_locked() -> (std::sync::Arc<Prototypes>, RecipeId) {
     let mut p = t::protos();
     let beads = p.recipe("string-beads").unwrap();
     let mut recipes: Vec<_> = p.recipes.iter().map(|(n, r)| (n.to_string(), r.clone())).collect();
@@ -352,7 +352,49 @@ fn players_act_for_their_own_force_and_use_what_it_unlocked() {
     techs[0].1.effects.push(TechEffect::UnlockRecipe { recipe: beads });
     p.techs = Table::new(techs).unwrap();
     p.index();
-    let protos = std::sync::Arc::new(p);
+    (std::sync::Arc::new(p), beads)
+}
+
+#[test]
+fn a_machine_offers_exactly_what_it_takes() {
+    let (protos, beads) = beads_locked();
+    let all = || (0..protos.recipes.len()).map(|r| RecipeId(r as u16));
+    let offers = |level: u32| {
+        let mut b = WorldBuilder::new(protos.clone(), 1);
+        b.surface("", Pos::new(0, 0), Day::default());
+        b.force(ForceId(0));
+        b.force(ForceId(2)).levels[0] = level;
+        b.default_force(ForceId(2));
+        let put = |b: &mut WorldBuilder, name: &str, x: i32, force| {
+            let proto = protos.entity(name).unwrap();
+            b.entity(EntityInfo { pos: Pos::new(x * FX + 384, 384), proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap()
+        };
+        let (own, other, crate_) = (put(&mut b, "bench-slow", 0, ForceId(2)), put(&mut b, "bench-slow", 3, ForceId(0)), put(&mut b, "crate", 9, ForceId(2)));
+        let mut w = b.finish();
+        assert!(w.recipe_choices(crate_).is_none());
+        for e in [own, other] {
+            let offered: Vec<_> = w.recipe_choices(e).unwrap().collect();
+            let mut seq = 0;
+            let mut takes = |recipe| {
+                seq += 1;
+                let kind = ActionKind::SetRecipe { entity: e, recipe, quality: QualityId(0) };
+                w.push_action(Action { tick: w.now(), player: PlayerId(e.0 as u16), seq, kind }).unwrap();
+                w.tick();
+                let mut ev = vec![];
+                w.drain_events(&mut ev);
+                !ev.iter().any(|e| matches!(e, Event::ActionRejected { .. }))
+            };
+            assert_eq!(offered, all().filter(|r| takes(*r)).collect::<Vec<_>>());
+        }
+        [own, other].map(|e| w.recipe_choices(e).unwrap().any(|r| r == beads))
+    };
+    assert_eq!(offers(0), [false, false]);
+    assert_eq!(offers(1), [true, false]); // for the force that did the research
+}
+
+#[test]
+fn players_act_for_their_own_force_and_use_what_it_unlocked() {
+    let (protos, beads) = beads_locked();
     let mut b = WorldBuilder::new(protos.clone(), 1);
     b.surface("", Pos::new(0, 0), Day::default());
     b.free_power(S);

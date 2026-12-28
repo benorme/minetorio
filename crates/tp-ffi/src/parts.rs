@@ -211,6 +211,17 @@ pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut W
         });
     }
 
+    // What it can be set to. Only the core knows what its force has researched.
+    if let Some(open) = w.recipe_choices(id) {
+        p.add(PART_RECIPES, |o| {
+            list(o, |o| {
+                let mut n = 0;
+                open.for_each(|r| (o.u16(r.0), n += 1).1);
+                n
+            })
+        });
+    }
+
     out.u16(p.n);
     out.buf.extend_from_slice(&p.out.buf);
 }

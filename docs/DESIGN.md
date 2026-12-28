@@ -406,7 +406,8 @@ kind.
 
 **Forces** hold research levels, progress, queue and the bonuses that follow. A player belongs
 to a default force unless told otherwise. Actions for another force are refused, and so are
-recipes that are not researched.
+recipes that are not researched. What a machine offers is the same rule, listed by the core in its
+detail (`PART_RECIPES`); a screen never works it out from the prototypes.
 
 A machine stopped by a circuit condition keeps the craft it is in, on the frozen clock, and
 draws its idle power.

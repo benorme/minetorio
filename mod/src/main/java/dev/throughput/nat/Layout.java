@@ -242,6 +242,7 @@ public final class Layout {
 	public static final int PART_CARRIAGE = 13;
 	public static final int PART_RESEARCH = 14;
 	public static final int PART_BEACON = 15;
+	public static final int PART_RECIPES = 16;
 
 	public static final byte EV_SURFACE_CREATED = 0;
 	public static final byte EV_TILES_CHANGED = 1;

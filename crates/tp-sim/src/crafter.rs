@@ -334,13 +334,28 @@ impl World {
         h.recipe = RecipeId::NONE;
     }
 
+    /// The categories a player chooses a recipe from here. `None` where there is nothing to choose.
+    fn crafter_choosable(&self, i: usize) -> Option<u64> {
+        let (c, _) = self.crafter_proto(i);
+        (!c.auto_recipe && c.fixed_recipe.is_none()).then_some(c.categories)
+    }
+
+    /// The recipes to offer for a machine: what it can make of what its force has open, in
+    /// id order. `None` if it is no machine, or one that takes its recipe from what is put in.
+    pub fn recipe_choices(&self, id: EntityId) -> Option<impl Iterator<Item = RecipeId> + '_> {
+        let made = self.crafter_choosable(self.crafter_row(id)?)?;
+        let force = self.ents.info(id)?.force;
+        let all = self.protos.recipes.iter().enumerate().filter(move |(_, (_, p))| p.categories & made != 0 && !p.hidden);
+        Some(all.map(|(r, _)| RecipeId(r as u16)).filter(move |r| self.recipe_open(force, *r)))
+    }
+
     /// Player-chosen recipe. `NONE` clears it. False if it cannot be made here.
     pub(crate) fn crafter_set_recipe(&mut self, i: usize, r: RecipeId, q: QualityId, player: PlayerId) -> bool {
-        let (c, _) = self.crafter_proto(i);
-        if c.auto_recipe || c.fixed_recipe.is_some() || q.idx() >= self.protos.qualities.len() {
+        let Some(made) = self.crafter_choosable(i) else { return false };
+        if q.idx() >= self.protos.qualities.len() {
             return false;
         }
-        if r.is_some() && self.protos.recipes.get(r.idx()).is_none_or(|p| p.categories & c.categories == 0) {
+        if r.is_some() && self.protos.recipes.get(r.idx()).is_none_or(|p| p.categories & made == 0) {
             return false;
         }
         let id = self.crafters.hot[i].id;
