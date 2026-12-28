@@ -457,6 +457,9 @@ state_struct! {
         /// Slot counts for auto-recipe machines.
         pub input_slots: u16,
         pub output_slots: u16,
+        /// Where it puts its results by itself, from its centre. Zero if it does
+        /// not, and arms fetch them.
+        pub outlet: Pos,
     }
 }
 
@@ -769,6 +772,8 @@ pub struct Prototypes {
     by_input: Vec<(ItemId, RecipeId)>,
     /// Derived.
     max_supply: i32,
+    /// Most any arm carries before research.
+    pub(crate) max_hand: u32,
     // --- fluids ---
     pub plumbing: crate::plumbing::Plumbing,
     // --- world-fix ---
@@ -833,6 +838,7 @@ impl Snap for Prototypes {
             trash_slots: Snap::get(r)?,
             by_input: Vec::new(),
             max_supply: 0,
+            max_hand: 1,
             plumbing: Snap::get(r)?,
             rail: Snap::get(r)?,
             extra: Snap::get(r)?,
@@ -895,6 +901,8 @@ impl Prototypes {
         let levels: Vec<u32> = self.qualities.iter().map(|q| q.1.level).collect();
         self.signals.index(sizes, &levels);
         self.max_supply = self.entities.iter().map(|(_, e)| supply(e)).max().unwrap_or(0);
+        let hand = |e: &EntityProto| if let EntityData::Inserter { stack_bonus, .. } = e.data { 1 + stack_bonus } else { 1 };
+        self.max_hand = self.entities.iter().map(|(_, e)| hand(e)).max().unwrap_or(1);
         // --- world-fix ---
         let reach = |e: &EntityProto| if let EntityData::Beacon { supply, .. } = e.data { supply / FX } else { 0 };
         self.max_beacon_reach = self.entities.iter().map(|(_, e)| reach(e)).max().unwrap_or(0);
