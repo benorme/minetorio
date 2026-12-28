@@ -14,7 +14,7 @@ const S: SurfaceId = SurfaceId(0);
 
 pub fn run(ticks: usize, allocs: impl Fn() -> u64) {
     let protos = Arc::new(add(tp_sim::robot_testing::protos()));
-    let mut b = WorldBuilder::new(protos.clone(), 5);
+    let mut b = tp_sim::testing::builder(protos.clone(), 5);
     b.surface("", Pos::default(), Day::default());
     b.free_power(S);
     b.hive(HIVE, 0.9);

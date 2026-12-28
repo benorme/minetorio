@@ -142,6 +142,11 @@ test {
 
 loom.runs.configureEach {
 	vmArg '--enable-native-access=ALL-UNNAMED'
+
+	// The window of a test is not shown. `-Pwindow=front` lets one watch, `-Pwindow=behind` puts it behind all others.
+	if (project.hasProperty('window')) {
+		vmArg "-Dthroughput.test.window=${project.property('window')}"
+	}
 }
 
 // `./gradlew runClientGameTest -Pcompat` adds the jars in run/mods. Screenshots

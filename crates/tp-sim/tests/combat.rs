@@ -339,7 +339,7 @@ fn fluid_turrets_drink_from_the_pipes() {
     let mut p = tp_sim::testing_fluids::protos();
     p.signals = Default::default();
     p.index();
-    let mut b = WorldBuilder::new(std::sync::Arc::new(c::add(p)), 1);
+    let mut b = tp_sim::testing::builder(std::sync::Arc::new(c::add(p)), 1);
     b.surface("s", Pos::default(), Day::default());
     b.hive(HIVE, 0.0);
     let info = |b: &WorldBuilder, n: &str, x: i32, y: i32, w: i32, force| EntityInfo {
@@ -427,7 +427,7 @@ fn pollution_is_conserved_while_machines_start_and_stop() {
 /// A machine at work under a sky that nothing dirties, and one under another.
 #[test]
 fn only_some_places_can_be_polluted() {
-    let mut b = WorldBuilder::new(std::sync::Arc::new(protos()), 5);
+    let mut b = tp_sim::testing::builder(std::sync::Arc::new(protos()), 5);
     let proto = b.protos().entity("bench-mid").unwrap();
     let recipe = b.protos().recipe("press-ratchet").unwrap();
     let item = b.protos().item("plate-blank").unwrap();
@@ -540,7 +540,7 @@ fn built_and_played_worlds_are_the_same() {
     d.act(ActionKind::DebugCreatures { surface: S, proto: nipper, pos: Pos::from_tile(60, 0), count: 1, force: HIVE, raid: false });
 
     let protos = d.world.protos().clone();
-    let mut b = WorldBuilder::new(protos.clone(), 77);
+    let mut b = tp_sim::testing::builder(protos.clone(), 77);
     b.surface("", Pos::default(), Day::default());
     let turf = protos.tile("turf").unwrap();
     for cy in -3..=3 {
@@ -575,7 +575,7 @@ fn built_and_played_worlds_are_the_same() {
 #[test]
 fn a_saved_state_is_put_back() {
     let protos = std::sync::Arc::new(protos());
-    let mut b = WorldBuilder::new(protos.clone(), 5);
+    let mut b = tp_sim::testing::builder(protos.clone(), 5);
     b.surface("", Pos::default(), Day::default());
     b.hive(HIVE, 0.5);
     b.neutral(WILD);
@@ -643,7 +643,7 @@ fn half_of(d: &Driver, id: EntityId) -> u64 {
 #[test]
 fn a_quiet_front_costs_nothing() {
     let protos = std::sync::Arc::new(protos());
-    let mut b = WorldBuilder::new(protos.clone(), 5);
+    let mut b = tp_sim::testing::builder(protos.clone(), 5);
     b.surface("", Pos::default(), Day::default());
     b.free_power(S);
     b.hive(HIVE, 0.9);
@@ -802,7 +802,7 @@ fn shots_go_off_and_land_in_the_tick_they_are_due() {
 /// A builder on open ground with a hive, and a way to place things.
 fn field(evolution: f64) -> (WorldBuilder, impl Fn(&mut WorldBuilder, &str, i32, i32, ForceId) -> EntityId) {
     let protos = std::sync::Arc::new(protos());
-    let mut b = WorldBuilder::new(protos.clone(), 5);
+    let mut b = tp_sim::testing::builder(protos.clone(), 5);
     b.surface("", Pos::default(), Day::default());
     b.free_power(S);
     b.hive(HIVE, evolution);
@@ -906,7 +906,7 @@ fn parties_go_on_where_they_were() {
 
 /// A forest of a chunk in air that stays dirty, until nothing changes any more.
 fn forest(stage: Option<(u8, Option<u8>)>) -> (World, Vec<EntityId>) {
-    let mut b = WorldBuilder::new(std::sync::Arc::new(protos()), 5);
+    let mut b = tp_sim::testing::builder(std::sync::Arc::new(protos()), 5);
     b.surface("", Pos::default(), Day::default());
     b.pollution(S, 0, 0, 50_000_000.0);
     let proto = b.protos().entity("zzz-fir").unwrap();
@@ -974,7 +974,7 @@ fn a_tree_across_a_chunk_edge_withers_in_one_chunk() {
         (e.w, e.h) = (2, 2);
         e.data = proto::EntityData::Tree { stages: 3 };
     });
-    let mut b = WorldBuilder::new(std::sync::Arc::new(p), 5);
+    let mut b = tp_sim::testing::builder(std::sync::Arc::new(p), 5);
     b.surface("", Pos::default(), Day::default());
     let turf = b.protos().tile("turf").unwrap();
     for (cx, cy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {

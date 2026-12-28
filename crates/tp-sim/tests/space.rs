@@ -18,7 +18,7 @@ use tp_sim::*;
 use tp_space::{Cond, History, Key, Place, PlatformId, Record, Request, Schedule, Stage, State, Wait};
 
 const Q: QualityId = tp_sim::testing::PLAIN;
-const F: ForceId = ForceId(0);
+const F: ForceId = tp_sim::testing::PLAYER;
 const GROUND: SurfaceId = SurfaceId(0);
 const P: PlatformId = PlatformId(0);
 /// The first platform's surface.
@@ -788,7 +788,7 @@ struct Site {
 impl Site {
     fn new(p: Prototypes) -> Site {
         let p = Arc::new(p);
-        let mut b = WorldBuilder::new(p.clone(), 77);
+        let mut b = tp_sim::testing::builder(p.clone(), 77);
         b.surface("", Pos::new(0, 0), Day::default());
         b.auto_wires(true);
         assert!(b.planet(GROUND, HOME));
