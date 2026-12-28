@@ -908,7 +908,10 @@ where it leaves, `<name>-hit.png` where it lands and `death.png` where a creatur
 when it lands, so `Shots.Volley` keeps these until they are over. How wide, how long, how many ticks to a moment and
 which give their own light are the tables at the top of `Shots`, as `art/field/README.md` ("Effects") states them.
 A creature that dies (`CreatureDied`) leaves one record that
-`herd.vsh` plays for 30 ticks: its legs give way, then the ground takes it. The meshes of all creatures are
+`herd.vsh` plays for 30 ticks: its legs give way, then the ground takes it.
+The core stops a creature's box at a wall, and that box is far smaller than the model. So each model is
+set back by a length of its own (`HerdMesh.MOUTH`): the mouth is about in the middle of the piece it
+bites, not the head behind it. It turns about its place, and its legs walk as it does. The meshes of all creatures are
 made as the models are read, and the first frame of a world draws one of each and one shot, unseen, so
 that no pipeline is made in the middle of a first fight.
 

@@ -193,9 +193,10 @@ public final class Herd {
 		/**
 		 * A creature is at a place, in the core's units, and faces so many 65536ths of a turn; its number is used again after a death, for
 		 * another life. Says where the rest is kept; that holds until the next call. One that comes into view, or is somewhere else at
-		 * once, starts with a stride of its own.
+		 * once, starts with a stride of its own. {@code arm}: how far behind its place its body is, in tiles; it walks round as it turns, and
+		 * would seem to be swung about if its legs stood still.
 		 */
-		int seen(int id, int life, long now, int x, int z, int facing, float stridesToATile) {
+		int seen(int id, int life, long now, int x, int z, int facing, float stridesToATile, float arm) {
 			int i = this.slots.get(id);
 			boolean known = i >= 0 && now >= this.tick[i] && life == this.lives[i];
 
@@ -218,11 +219,12 @@ public final class Herd {
 				this.strides[i] = (id * 0x9E3779B9 >>> 8) / (float) (1 << 24);
 				this.facing[i] = facing;
 			} else if (passed > 0) {
-				float s = this.strides[i] + moved * stridesToATile;
-				this.strides[i] = s - (float) Math.floor(s);
 				// One that stood for long turns now, not since it was heard of last.
 				int most = QUICKEST * Math.min(passed, 4);
-				this.facing[i] += Math.clamp((short) (facing - this.facing[i]), -most, most);
+				int turned = Math.clamp((short) (facing - this.facing[i]), -most, most);
+				this.facing[i] += turned;
+				float s = this.strides[i] + (moved + round(turned / 65536f, arm)) * stridesToATile;
+				this.strides[i] = s - (float) Math.floor(s);
 			}
 
 			this.turning[i] = Math.clamp((short) (facing - this.facing[i]), -QUICKEST, QUICKEST);
@@ -231,6 +233,11 @@ public final class Herd {
 			this.z[i] = z;
 			this.tick[i] = now;
 			return i;
+		}
+
+		/** Tiles that a body so far behind its place goes round in so many turns. */
+		static float round(float turns, float arm) {
+			return Math.abs(turns) * TURN * arm;
 		}
 
 		/** Where one is kept, or -1. */

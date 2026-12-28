@@ -3,6 +3,7 @@ package dev.throughput.client.render;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import dev.throughput.world.ModelBox;
+import dev.throughput.world.Scale;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -14,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * A whole creature in one mesh, near or from afar. Each corner brings how its part moves, so
  * the GPU walks it and one creature is one instance. That leaves room for a part to move in
  * one way, on a body that goes up and down as it walks; a model that needs more is refused.
- * In blocks, from the middle of its footprint.
+ * In blocks, from where the core has it, which is under its neck: see {@link #MOUTH}.
  */
 final class HerdMesh {
 	static final VertexFormat FORMAT = VertexFormat.builder(0)
@@ -38,6 +39,14 @@ final class HerdMesh {
 	static final int ATTACK = 2;
 	static final int SPIN = 3;
 	static final int FAR = 4;
+
+	/**
+	 * How far ahead of its place a creature's mouth is, in blocks. The core stops its small box at a wall; a body drawn about the middle
+	 * of that box would have its head come out behind the wall. So the longer ones are set back, and all of them bite about into its middle.
+	 */
+	static final float MOUTH = 0.7f * Scale.BLOCKS_PER_TILE;
+	private static final int Z = 2;
+	private static final int PIVOT_Z = KIND - 1;
 
 	/** Seconds until the shaders' clock starts over. */
 	private static final float ROUND = DynamicRenderer.CLOCK / 60f;
@@ -67,6 +76,8 @@ final class HerdMesh {
 		/** In blocks: how far its body falls when its legs give way, and how high all of it is. */
 		final float drop;
 		final float top;
+		/** How far its model is set back, in blocks as they are seen. */
+		final float back;
 		@Nullable Kind ring;
 		@Nullable Kind tail;
 		/** For whoever lays out a herd: how many are near, on the border and far, and where the next of each goes. */
@@ -74,6 +85,11 @@ final class HerdMesh {
 		final int[] next = new int[3];
 
 		Kind(HerdMesh near, HerdMesh far, float strides, float size, float @Nullable [] muzzle, float behind) {
+			this(near, far, strides, size, muzzle, behind, 0);
+		}
+
+		Kind(HerdMesh near, HerdMesh far, float strides, float size, float @Nullable [] muzzle, float behind, float back) {
+			this.back = back * size;
 			this.near = near;
 			this.far = far;
 			this.strides = strides;
@@ -96,6 +112,15 @@ final class HerdMesh {
 			this.top = high * size;
 		}
 
+		/** Where its model is from its place along x, facing so many turns clockwise from north; and along z. */
+		float backX(float facing) {
+			return -this.back * (float) Math.sin(facing * 2 * Math.PI);
+		}
+
+		float backZ(float facing) {
+			return this.back * (float) Math.cos(facing * 2 * Math.PI);
+		}
+
 		static Kind of(TpModel model, Function<Identifier, TextureAtlasSprite> sprites) {
 			float strides = 0;
 
@@ -109,7 +134,33 @@ final class HerdMesh {
 				}
 			}
 
-			return new Kind(mesh(model, sprites, strides, false), mesh(model, sprites, strides, true), strides, model.size(), model.muzzle(), model.behind() / ModelBox.UNITS);
+			HerdMesh near = mesh(model, sprites, strides, false);
+			HerdMesh far = mesh(model, sprites, strides, true);
+			// Those in a row are held by the ones before and behind them.
+			float back = strides == 0 || model.behind() != 0 ? 0 : Math.max(0, near.front() - MOUTH / model.size());
+			near.setBack(back);
+			far.setBack(back);
+			return new Kind(near, far, strides, model.size(), model.muzzle(), model.behind() / ModelBox.UNITS, back);
+		}
+	}
+
+	/** How far ahead of the middle its head reaches at rest; legs do not count. */
+	float front() {
+		float least = 0;
+
+		for (int i = 0; i < this.data.length; i += STRIDE) {
+			if (Float.intBitsToFloat(this.data[i + KIND]) != STEP) {
+				least = Math.min(least, Float.intBitsToFloat(this.data[i + Z]));
+			}
+		}
+
+		return -least;
+	}
+
+	void setBack(float by) {
+		for (int i = 0; i < this.data.length; i += STRIDE) {
+			this.data[i + Z] = Float.floatToRawIntBits(Float.intBitsToFloat(this.data[i + Z]) + by);
+			this.data[i + PIVOT_Z] = Float.floatToRawIntBits(Float.intBitsToFloat(this.data[i + PIVOT_Z]) + by);
 		}
 	}
 

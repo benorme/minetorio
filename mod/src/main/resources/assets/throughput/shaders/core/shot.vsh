@@ -91,8 +91,9 @@ void main() {
     }
 
     vec3 pos = mix(a, b, Corner.x);
-    // From afar no thinner than can be seen.
-    pos += side / size * max(width, 0.0007 * length(pos)) * (Corner.y * 2.0 - 1.0);
+    // From afar no thinner than can be seen. One in its own colours is a picture, and the light in it is a quarter as wide.
+    float least = Tint == vec4(1.0) ? 0.0028 : 0.0007;
+    pos += side / size * max(width, least * length(pos)) * (Corner.y * 2.0 - 1.0);
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
     sphericalVertexDistance = fog_spherical_distance(pos);
     cylindricalVertexDistance = fog_cylindrical_distance(pos);

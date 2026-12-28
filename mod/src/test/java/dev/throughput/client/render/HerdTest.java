@@ -104,6 +104,29 @@ class HerdTest {
 		return new HerdMesh.Kind(new HerdMesh(new int[8 * HerdMesh.STRIDE]), new HerdMesh(new int[4 * HerdMesh.STRIDE]), 2, 1, null, 0);
 	}
 
+	/** The core stops a creature's box at a wall, so a long one is drawn behind its place, and turns about it with all that turns on it. */
+	@Test
+	void theLongOnesAreSetBack() {
+		int[] mesh = new int[4 * HerdMesh.STRIDE];
+
+		// A leg that reaches farther ahead than the head, which turns about a place of its own.
+		for (int i = 0; i < 4; i++) {
+			mesh[i * HerdMesh.STRIDE + 2] = Float.floatToRawIntBits(i < 2 ? -5 : i == 2 ? -3 : 4);
+			mesh[i * HerdMesh.STRIDE + 9] = Float.floatToRawIntBits(-2);
+			mesh[i * HerdMesh.STRIDE + 10] = Float.floatToRawIntBits(i < 2 ? HerdMesh.STEP : HerdMesh.ATTACK);
+		}
+
+		HerdMesh m = new HerdMesh(mesh);
+		assertEquals(3, m.front());
+		m.setBack(1.5f);
+		assertEquals(1.5f, m.front());
+		assertEquals(5.5f, Float.intBitsToFloat(mesh[3 * HerdMesh.STRIDE + 2]));
+		assertEquals(-0.5f, Float.intBitsToFloat(mesh[9]));
+		HerdMesh.Kind k = new HerdMesh.Kind(m, m, 2, 1, null, 0, 1.5f);
+		// Facing north it is to the south, facing east to the west.
+		assertArrayEquals(new float[] {0, 1.5f, -1.5f, 0}, new float[] {k.backX(0), k.backZ(0), k.backX(0.25f), k.backZ(0.25f)}, 1e-6f);
+	}
+
 	/** One that died is told apart by its pause; the rest of its record says how it falls. */
 	@Test
 	void theDeadGoDownAndVanish() {
@@ -180,30 +203,34 @@ class HerdTest {
 	@Test
 	void aStrideGoesOnFromTickToTick() {
 		Herd.Walkers w = new Herd.Walkers();
-		int i = w.seen(7, 1, 100, 0, 0, 65000, 2);
+		int i = w.seen(7, 1, 100, 0, 0, 65000, 2, 0);
 		float start = w.strides(i);
 		assertEquals(65000 / 65536f, w.facing(i));
 		// A quarter of a tile at two strides to a tile, and past north, which takes it three ticks.
-		i = w.seen(7, 1, 102, 64, 0, 2464, 2);
+		i = w.seen(7, 1, 102, 64, 0, 2464, 2, 0);
 		assertEquals((start + 0.5f) % 1, w.strides(i), 1e-5f);
 		assertEquals((65000 + 2184 - 65536) / 65536f, w.facing(i));
 		assertEquals(816 / 65536f, w.turning(i), 1e-6f);
-		i = w.seen(7, 1, 103, 64, 0, 2464, 2);
+		i = w.seen(7, 1, 103, 64, 0, 2464, 2, 0);
 		assertEquals(2464 / 65536f, w.facing(i));
 		// After a long rest it stands as it stood.
 		float stood = w.strides(i);
-		i = w.seen(7, 1, 90_000, 64, 0, 2464, 2);
+		i = w.seen(7, 1, 90_000, 64, 0, 2464, 2, 0);
 		assertEquals(stood, w.strides(i));
 		assertEquals(0, w.turning(i));
 		// Another life with its number, at the same place, and one far off.
-		i = w.seen(7, 2, 90_000, 64, 0, 100, 2);
+		i = w.seen(7, 2, 90_000, 64, 0, 100, 2, 0);
 		assertEquals(start, w.strides(i));
 		assertEquals(100 / 65536f, w.facing(i));
-		w.seen(7, 2, 90_001, 128, 0, 100, 2);
-		i = w.seen(7, 2, 90_002, 9000, 0, 0, 2);
+		w.seen(7, 2, 90_001, 128, 0, 100, 2, 0);
+		i = w.seen(7, 2, 90_002, 9000, 0, 0, 2, 0);
 		assertEquals(start, w.strides(i));
 		// Others do not walk in step with it.
-		assertNotEquals(start, w.strides(w.seen(8, 1, 90_001, 0, 0, 0, 2)));
+		assertNotEquals(start, w.strides(w.seen(8, 1, 90_001, 0, 0, 0, 2, 0)));
+		// One whose body is a tile behind its place walks round it as it turns on the spot; for the others that is hardly a step.
+		start = w.strides(w.seen(9, 1, 90_000, 0, 0, 0, 0.5f, 1));
+		i = w.seen(9, 1, 90_001, 0, 0, 16384, 0.5f, 1);
+		assertEquals(2 * Math.PI * 1092 / 65536 * 0.5, (w.strides(i) - start + 1) % 1, 1e-4);
 	}
 
 	/** A bite is done when the blow falls, and what is spat leaves in the middle of the motion; both by a clock that starts over. */
@@ -290,13 +317,13 @@ class HerdTest {
 		Herd.Walkers w = new Herd.Walkers();
 
 		for (int id = 0; id < 1000; id++) {
-			w.seen(id, 1, 0, id, 0, 0, 1);
+			w.seen(id, 1, 0, id, 0, 0, 1, 0);
 		}
 
 		float[] before = new float[1000];
 
 		for (int id = 0; id < 1000; id += 10) {
-			before[id] = w.strides(w.seen(id, 1, 500, id, 0, 0, 1));
+			before[id] = w.strides(w.seen(id, 1, 500, id, 0, 0, 1, 0));
 		}
 
 		w.sweep(500, 500);
@@ -305,7 +332,7 @@ class HerdTest {
 		assertEquals(100, w.count());
 
 		for (int id = 0; id < 1000; id += 10) {
-			assertEquals(before[id], w.strides(w.seen(id, 1, 501, id, 0, 0, 1)));
+			assertEquals(before[id], w.strides(w.seen(id, 1, 501, id, 0, 0, 1, 0)));
 		}
 	}
 }
