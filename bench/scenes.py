@@ -1165,7 +1165,7 @@ def fluids(d):
                                " solid-fuel-from-light-oil solid-fuel-from-petroleum-gas thruster-fuel holmium-solution ice-melting acid-neutralisation"),
             ("foundry", "iron-ore-melting copper-ore-melting molten-iron-from-lava casting-iron casting-copper-cable casting-low-density-structure"
                         " concrete-from-molten-iron"),
-            ("cryogenic-plant", "fluoroketone sulfur fluoroketone-cooling cryogenic-science-pack fusion-power-cell"),
+            ("cryogenic-plant", "ammonia-rocket-fuel lithium solid-fuel-from-ammonia fluoroketone sulfur fluoroketone-cooling cryogenic-science-pack fusion-power-cell"),
             ("electromagnetic-plant", "processing-unit electrolyte superconductor supercapacitor quantum-processor"),
             ("assembling-machine-2", "concrete electric-engine-unit"),
             ("assembling-machine-3", "processing-unit rocket-fuel")):
