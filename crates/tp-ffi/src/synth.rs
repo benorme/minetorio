@@ -2,11 +2,12 @@
 //! machines and arms. It lets the mod be built and tested without an export and
 //! moves things the real core does not have yet. All content here is invented.
 
-use crate::backend::{Core, ViewParams};
+use crate::backend::{Core, SaveCopy, ViewParams};
 use crate::encode::*;
 use crate::layout::*;
 use crate::sections::{stamp, Grid};
 use std::collections::BTreeMap;
+use std::io::Write;
 use tp_base::*;
 use tp_sim::action::PushError;
 use tp_sim::snap::Snap;
@@ -552,12 +553,12 @@ impl Core for World {
         h.finish()
     }
 
-    fn save(&self, undrained: &[Event]) -> Vec<u8> {
+    fn copy(&self, undrained: &[Event]) -> SaveCopy {
         let mut w = self.save_state();
         let pending = self.actions.iter().map(|(&(tick, player, seq), kind)| Action { tick, player, seq, kind: kind.clone() });
         pending.collect::<Vec<_>>().put(&mut w);
         undrained.to_vec().put(&mut w);
-        w.buf
+        Box::new(move |f| f.write_all(&w.buf))
     }
 }
 

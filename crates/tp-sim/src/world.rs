@@ -14,12 +14,13 @@ use crate::lab::Labs;
 use crate::power::{Grid, PoleRow, SourceRow};
 use crate::proto::*;
 use crate::robots::{Robots, ROBOT}; // robots
-use crate::snap::Snap;
+use crate::snap::{Snap, side_by_side};
 use crate::stats::{Count, Stats};
 use crate::surface::{Day, Surface, TileRect};
 use crate::timing::{Stage, StageTimes};
 use crate::wheel::{TimerEvent, Wheel, BLOCK};
 use std::collections::BTreeMap;
+use std::io::{self, Write};
 use std::sync::Arc;
 use tp_base::*;
 
@@ -152,6 +153,25 @@ pub(crate) fn next_rng(seed: u64, draws: &mut u64) -> Rng {
 /// When a player's actions run among those of one tick: the host's come first.
 fn turn(player: PlayerId) -> u16 {
     player.0.wrapping_add(1)
+}
+
+/// A world as it stood between two ticks. The world can go on while it is written.
+pub struct WorldCopy(Vec<Vec<u8>>);
+
+impl WorldCopy {
+    /// The parts of the save in their order, then a hash of them all.
+    pub fn write(&self, to: &mut impl Write) -> io::Result<()> {
+        let mut h = Hasher64::default();
+        h.parts(&self.0);
+        self.0.iter().try_for_each(|p| to.write_all(p))?;
+        to.write_all(&h.finish().to_le_bytes())
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut all = Vec::with_capacity(self.0.iter().map(Vec::len).sum::<usize>() + 8);
+        self.write(&mut all).expect("a Vec takes everything");
+        all
+    }
 }
 
 impl World {
@@ -1415,25 +1435,27 @@ impl World {
 
     /// Exact state, prototypes included, so a save stands on its own.
     pub fn save(&self) -> Vec<u8> {
-        self.save_with_events(&[])
+        self.copy(&[]).bytes()
     }
 
-    /// A save that also holds `drained`: events the host took out but has not
-    /// acted on. They come before those still queued.
-    pub fn save_with_events(&self, drained: &[Event]) -> Vec<u8> {
-        let mut w = Writer::default();
-        w.u32(MAGIC);
-        w.u32(SNAPSHOT_VERSION);
-        self.protos.put(&mut w);
-        macro_rules! put { ($($f:ident),*) => { $(self.$f.put(&mut w);)* } }
-        world_state!(put);
-        self.actions.put(&mut w);
-        w.u32((drained.len() + self.events.len()) as u32);
-        drained.iter().chain(&self.events).for_each(|e| e.put(&mut w));
-        let mut h = Hasher64::default();
-        h.bytes(&w.buf);
-        w.u64(h.finish());
-        w.buf
+    /// What a save holds, taken in a fraction of the time that writing it takes.
+    /// It also holds `drained`: events the host took out but has not acted on.
+    /// They come before those still queued.
+    pub fn copy(&self, drained: &[Event]) -> WorldCopy {
+        type Part<'a> = &'a (dyn Fn(&mut Writer) + Sync);
+        let head = |w: &mut Writer| {
+            w.u32(MAGIC);
+            w.u32(SNAPSHOT_VERSION);
+            self.protos.put(w);
+        };
+        let tail = |w: &mut Writer| {
+            self.actions.put(w);
+            w.u32((drained.len() + self.events.len()) as u32);
+            drained.iter().chain(&self.events).for_each(|e| e.put(w));
+        };
+        macro_rules! parts { ($($f:ident),*) => { [&head as Part, $(&|w: &mut Writer| self.$f.put(w)),*, &tail] } }
+        let parts = world_state!(parts);
+        WorldCopy(side_by_side(parts.len(), |i, w| parts[i](w)))
     }
 
     /// A world with the same prototypes and sides, and what they have researched, in

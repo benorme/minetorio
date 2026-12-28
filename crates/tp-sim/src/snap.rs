@@ -3,6 +3,7 @@
 //! field list, so a new column cannot be left out of the snapshot or checksum.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use tp_base::*;
 use tp_belt::LineId;
 use tp_power::{MemberId, PoleId};
@@ -166,13 +167,51 @@ impl<A: Snap, B: Snap> Snap for (A, B) {
     }
 }
 
-impl<K: Snap + Ord, V: Snap> Snap for BTreeMap<K, V> {
+/// Writes `n` parts, several at a time, and returns them in their order: what is
+/// written does not depend on how many threads there are.
+pub(crate) fn side_by_side(n: usize, put: impl Fn(usize, &mut Writer) + Sync) -> Vec<Vec<u8>> {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut done = vec![];
+        loop {
+            let i = next.fetch_add(1, Relaxed);
+            if i >= n {
+                return done;
+            }
+            let mut w = Writer::default();
+            put(i, &mut w);
+            done.push((i, w.buf));
+        }
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |p| p.get()).min(8).min(n);
+    let mut parts = std::thread::scope(|s| {
+        let others: Vec<_> = (1..threads).map(|_| s.spawn(work)).collect();
+        let mut parts = work();
+        others.into_iter().for_each(|t| parts.extend(t.join().unwrap_or_else(|e| std::panic::resume_unwind(e))));
+        parts
+    });
+    parts.sort_unstable_by_key(|p| p.0);
+    parts.into_iter().map(|p| p.1).collect()
+}
+
+/// How many entries of a large map are written in one part.
+const PART: usize = 512;
+
+impl<K: Snap + Ord + Sync, V: Snap + Sync> Snap for BTreeMap<K, V> {
     fn put(&self, w: &mut Writer) {
         w.u32(self.len() as u32);
-        for (k, v) in self {
+        let put = |w: &mut Writer, (k, v): (&K, &V)| {
             k.put(w);
             v.put(w);
+        };
+        if self.len() < 4 * PART {
+            return self.iter().for_each(|e| put(w, e));
         }
+        let all: Vec<_> = self.iter().collect();
+        let parts = side_by_side(all.len().div_ceil(PART), |i, w| {
+            all[i * PART..].iter().take(PART).for_each(|e| put(w, *e));
+        });
+        parts.iter().for_each(|p| w.buf.extend_from_slice(p));
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let n = r.u32()?;
@@ -257,4 +296,26 @@ macro_rules! base_traits {
             }
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_map_is_written_as_one() {
+        for n in [0, 1, 2047, 2048, 2049, 9000u32] {
+            let map: BTreeMap<u32, Vec<u16>> = (0..n).map(|i| (i * 3, vec![i as u16; i as usize % 5])).collect();
+            let (mut plain, mut w) = (Writer::default(), Writer::default());
+            plain.u32(n);
+            for (k, v) in &map {
+                k.put(&mut plain);
+                v.put(&mut plain);
+            }
+            map.put(&mut w);
+            assert!(w.buf == plain.buf, "{n} entries");
+            let back: BTreeMap<u32, Vec<u16>> = Snap::get(&mut Reader::new(&w.buf)).unwrap();
+            assert!(back == map);
+        }
+    }
 }

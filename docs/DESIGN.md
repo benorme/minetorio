@@ -571,6 +571,9 @@ a fixed order. Pending actions, undrained events and the prototype tables are sa
 the checksum. `state_struct!` and `state_enum!` derive save, load and hash from one field list,
 so a new column cannot be left out.
 
+Fields, and the chunks of large maps, are serialised side by side on up to eight threads and put
+together in their order (`World::copy`), so the bytes are the same whatever the number of threads.
+
 Player inventories stay in Minecraft. Moving items is always: the server takes from the MC
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
@@ -590,8 +593,10 @@ i32  tp_last_error(u8* buf, u32 cap)
 i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
 i32  tp_world_load(const u8* path, u32 len, void** out)
 i32  tp_world_fresh(void* w, void** out)          // its prototypes and research, nothing built
-i32  tp_world_save(void* w, const u8* path, u32 len)
 void tp_world_free(void* w)
+i32  tp_world_copy(void* w, void** out)           // what a save holds, now; the caller's own
+i32  tp_copy_write(void* copy, const u8* path, u32 len)
+void tp_copy_free(void* copy)
 i32  tp_tick(void* w)                                   // one tick, then one frame per view
 u64  tp_now(void* w)
 u64  tp_checksum(void* w)
@@ -608,9 +613,10 @@ i32  tp_stats(void* w, u8* buf, u32 cap)
 
 **Threads.** `tp_tick` holds the world's write lock for the whole tick, frames included.
 `tp_query_*`, `tp_proto_table`, `tp_stats` and `tp_checksum` take the read lock and can wait for
-a whole tick. **A render thread calls `tp_view_set`, `tp_frame_acquire` and `tp_now` and nothing
-else.** Actions and events have queues of their own, so neither side waits for a tick. An action
-stamped tick 0 runs in the next tick.
+a whole tick. So does `tp_world_copy`, which is all of a save that the world waits for: a copy is
+written on any thread, needs no lock and outlives the world. **A render thread calls
+`tp_view_set`, `tp_frame_acquire` and `tp_now` and nothing else.** Actions and events have queues of
+their own, so neither side waits for a tick. An action stamped tick 0 runs in the next tick.
 
 **Errors.** Zero or more is success, usually a byte count. `TP_E_ARG` -1, `TP_E_SMALL` -2 (pass
 a null buffer to ask for the size), `TP_E_NOT_FOUND` -3, `TP_E_IO` -4, `TP_E_FORMAT` -5,
@@ -903,10 +909,18 @@ takes the prototypes and what has been researched from an export or a world file
   first and what does nothing yet after it. It is filled anew when another factory begins.
 
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
-events once per server tick, checks reach and force, stamps player and sequence, and saves the
-core beside the Minecraft world. If the core fails, its clock stops, items on their way are
-refunded, and the last good save is kept. A save that this version cannot read is left alone: no factory runs,
-whoever joins is told why, and none can be opened in that world, for it would be saved over the old one.
+events once per server tick, checks reach and force, stamps player and sequence, and saves the core
+beside the Minecraft world. If the core fails, its clock stops, items on their way are refunded, and
+the last good save is kept. A save that this version cannot read is left alone: no factory runs,
+whoever joins is told why, and none can be opened in that world, for it would be saved over the old
+one.
+
+**Saving.** On the server thread a save only takes a copy, in the same moment as Minecraft saves the
+players. `Saver` writes it on a thread of its own: core, names and players beside the good files,
+flushed to the disk, and renamed once all three are there. One save at a time and one copy in
+memory: the next one waits. Leaving the world and `/save-all flush` wait for the disk. If it fails
+(a full disk), what was written is taken away, the last good save stays, and whoever plays is told:
+in the chat and, for those who have left, by a toast.
 
 **Ledger.** Items a player puts in are taken before the action is pushed and held under its
 sequence number. A rejection returns them, what did not fit comes back as `GiveItems`, and
@@ -952,9 +966,10 @@ chunks at 56 blocks, so all of a sort are one or two draws. What the core does n
 remembers for each creature in view (`Herd.Walkers`): how far it is through its stride, and which
 way it is seen to face, as it turns at once in the core. `Shots` writes a shot once, with the tick
 it leaves and the ticks it takes; `shot.vsh` flies it and hides it when it is over. A shot leaves
-from the `muzzle` of the model that stands where it starts, or else from the foremost end of what aims.
+from the `muzzle` of the turret that stands where it starts, or else from the face of the foremost end of what aims, after its tilt and
+about the point it turns on; one that does not aim shoots from the rim of what it has on top. What is as large as a nest is hit on its near side.
 Its picture is `textures/block/effect/<name>.png` (without one it is a plain stripe); `<name>-muzzle.png` is shown
-where it leaves, `<name>-hit.png` where it lands and `death.png` where a creature dies. The frame forgets a shot
+where it leaves, `<name>-hit.png` where it lands, `<name>-cloud.png` flies with it and swells, and `death.png` where a creature dies. The frame forgets a shot
 when it lands, so `Shots.Volley` keeps these until they are over. How wide, how long, how many ticks to a moment and
 which give their own light are the tables at the top of `Shots`, as `art/field/README.md` ("Effects") states them.
 A creature that dies (`CreatureDied`) leaves one record that
@@ -1095,8 +1110,13 @@ one direction is the node of the routing graph. Sections not separated by a sign
 one way makes its joint one-way. Edits wait for `commit`, which the tick calls first.
 
 **Motion.** Only moving trains are visited. A train knows how far it may go (its *authority*),
-accelerates while it could still stop within it, claims more when it could not, and otherwise
-takes the highest speed from which it can. So it stops exactly at the signal or stop.
+pulls while it need not brake for the end of it, claims more when it would have to, and otherwise
+brakes. In a tick of pulling, friction and air act on the speed it has, then the pull is added. It
+brakes when no more is left than `v² / 2b` and a 32nd of a tile, `b` being its brakes and its
+friction (research counts for the brakes only); before a signal one tick's way earlier. From then
+on it loses `v² / 2d` in every tick, `d` being what is left, until it is there or the end moves. So
+it stops exactly at the signal or stop. One that leaves its place finds its way in one tick and
+moves from the next. Measured tick by tick on 39 runs of the real game.
 
 **Claims.** A block may be claimed when empty and unclaimed. A normal signal needs the next
 block; a chain signal every block up to and including the one behind the next normal signal. A
@@ -1131,6 +1151,10 @@ decides what may be built beside a curve; it would need a new snapshot version f
 
 **Open differences**
 
+- The importer rounds a carriage's air resistance to 1/65536, a thousandth too much for a
+  locomotive: up to 0.1 % of speed, seen only on fuels too weak for the top speed.
+- A block is free once a train's last joint and 3 tiles are out of it. In the game that was 3 ticks
+  sooner at 25 tiles per second; one place measured.
 - A researched braking bonus applies to every train of the world, not to those of the force
   (`rail.rs`, `set_braking`).
 - Nobody can ride or drive yet: passenger and damage conditions have fixed answers (`rail.rs`,

@@ -12,6 +12,11 @@ The owner chose **Field Plant** (`art/explore/bw-field`, style bible in
 - The owner is sent numbered review sheets of about ten items
   (`art/explore/_shared2/review.py art/review/sheet-NN.json`, output in
   `local/art-review/`). He answers by number: yes, or what to change.
+- Numbers are given once, whatever they are for. `next_number` in `items.json`
+  is the next free one, but the register holds drawings only: sounds have
+  numbers too, 674 to 686 so far, listed in `art/sound/README.md`. Whoever adds
+  sounds raises `next_number` past them, and whoever draws after something else
+  has taken numbers leaves a gap rather than take one twice.
 - While he reviews one sheet, about ten agents draw the next ten items, one
   agent to an item.
 - An item he does not approve goes to three agents, who each make one new

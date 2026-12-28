@@ -1,0 +1,322 @@
+-- Builds every scene of scenes.lua on a surface of its own, lets it run, and
+-- writes down what was made, used and moved, one JSON object a line. What the
+-- fields mean is in bench/README.md; crates/tp-cli/src/scenes.rs does the same
+-- with the core.
+--
+-- Built at tick 0, set up at SET, filled at GO; ticks are counted from GO.
+local scenes = helpers.json_to_table(require("scenes"))
+local SET, GO, ARRIVALS = 30, 60, 60
+local first, out = nil, {}
+
+local function say(t) out[#out + 1] = helpers.table_to_json(t) end
+local function flush()
+  if #out > 0 then helpers.write_file("bench/out.jsonl", table.concat(out, "\n") .. "\n", true) end
+  out = {}
+end
+local function fault(s, text)
+  if not s.fault then
+    s.fault = text
+    say{scene = s.name, error = text}
+  end
+end
+local function guarded(s, f)
+  if s.fault then return end
+  local ok, err = pcall(f, s)
+  if not ok then fault(s, tostring(err)) end
+end
+
+local function key(name, quality) return quality == "normal" and name or name .. "|" .. quality end
+local function add(sum, list)
+  for _, c in pairs(list) do
+    local k = key(c.name, c.quality or "normal")
+    sum[k] = (sum[k] or 0) + c.count
+  end
+end
+-- Everything inside an entity but its modules.
+local function inventories(e)
+  local list, modules = {}, e.get_module_inventory()
+  for i = 1, e.get_max_inventory_index() do
+    local inv = e.get_inventory(i)
+    if inv and not (modules and inv == modules) then list[#list + 1] = inv end
+  end
+  return list
+end
+local function held(e)
+  local sum = {}
+  for _, inv in pairs(inventories(e)) do add(sum, inv.get_contents()) end
+  return sum
+end
+
+-- Scenes with the same bonuses share a force.
+local forces = {}
+local function force(b)
+  local id = helpers.table_to_json(b)
+  if forces[id] then return forces[id] end
+  local f = game.create_force("bench-" .. table_size(forces))
+  forces[id] = f
+  f.disable_research()
+  f.inserter_stack_size_bonus = b.hand or 0
+  f.bulk_inserter_capacity_bonus = b.bulk_hand or 0
+  f.belt_stack_size_bonus = b.belt_stack or 0
+  f.mining_drill_productivity_bonus = b.mining or 0
+  f.laboratory_speed_modifier = b.lab_speed or 0
+  f.laboratory_productivity_bonus = b.lab_productivity or 0
+  f.worker_robots_speed_modifier = b.robot_speed or 0
+  f.worker_robots_storage_bonus = b.robot_cargo or 0
+  f.train_braking_force_bonus = b.braking or 0
+  for name, v in pairs(b.recipes or {}) do f.recipes[name].productivity_bonus = v end
+  -- A new force has only the plain quality, and its modules then do nothing.
+  for name in pairs(prototypes.quality) do f.unlock_quality(name) end
+  return f
+end
+
+local function place(s, i, t)
+  local p = prototypes.entity[t.is] or error("no entity " .. t.is)
+  local tw, th, dir = p.tile_width, p.tile_height, t.dir or 0
+  if dir % 8 == 4 then tw, th = th, tw end
+  local x, y = t.at[1] + tw / 2, t.at[2] + th / 2
+  if t.mid then x, y = t.mid[1], t.mid[2] end
+  local e = s.at.create_entity{name = t.is, position = {x, y}, direction = dir, force = s.force, quality = t.q, type = t.type}
+  if not e then error(t.is .. " at " .. t.at[1] .. "," .. t.at[2] .. " was not built") end
+  if e.position.x ~= x or e.position.y ~= y then error(t.is .. " went to " .. e.position.x .. "," .. e.position.y) end
+  if e.supports_direction and not t.mid and e.direction ~= dir then error(t.is .. " faces " .. e.direction .. ", not " .. dir) end
+  s.entities[i] = e
+end
+
+local function build(s)
+  local none = {treat_missing_as_default = false}
+  local at = game.create_surface("bench-" .. s.index, {default_enable_all_autoplace_controls = false, no_enemies_mode = true,
+    property_expression_names = {cliffiness = "0"},
+    autoplace_settings = {entity = none, decorative = none, tile = {treat_missing_as_default = false, settings = {["grass-1"] = {}}}}})
+  s.at, s.force = at, force(s.bonus or {})
+  at.ignore_surface_conditions = true
+  at.always_day = true
+  at.solar_power_multiplier = s.sun
+  local w, h = s.size[1], s.size[2]
+  for cx = -1, math.floor(w / 32) + 1 do for cy = -1, math.floor(h / 32) + 1 do
+    at.request_to_generate_chunks({cx * 32 + 16, cy * 32 + 16}, 0)
+  end end
+  at.force_generate_chunk_requests()
+  for _, e in pairs(at.find_entities()) do e.destroy() end
+  local tiles = {}
+  for x = -32, (math.floor(w / 32) + 2) * 32 - 1 do for y = -32, (math.floor(h / 32) + 2) * 32 - 1 do
+    if at.get_tile(x, y).name ~= "grass-1" then tiles[#tiles + 1] = {name = "grass-1", position = {x, y}} end
+  end end
+  at.set_tiles(tiles, false)
+  for _, g in pairs(s.ground or {}) do
+    tiles = {}
+    for x = g.at[1], g.at[1] + g.size[1] - 1 do for y = g.at[2], g.at[2] + g.size[2] - 1 do
+      tiles[#tiles + 1] = {name = g.is, position = {x, y}}
+    end end
+    at.set_tiles(tiles, false)
+  end
+  for _, r in pairs(s.recipes or {}) do s.force.recipes[r].enabled = true end
+  s.entities = {}
+  for i, t in ipairs(s.things) do
+    if not t.later then place(s, i, t) end
+  end
+end
+
+local function put(inv, name, count, quality, what)
+  local n = inv.insert{name = name, count = count, quality = quality}
+  if n ~= count then error((count - n) .. " " .. name .. " did not fit into " .. what) end
+end
+
+local function set(s)
+  for i, t in ipairs(s.things) do
+    local e = s.entities[i]
+    if t.recipe then
+      e.set_recipe(t.recipe, t.recipe_q)
+      local r = e.get_recipe()
+      if not r or r.name ~= t.recipe then error(t.is .. " did not take " .. t.recipe) end
+    end
+    for _, m in pairs(t.modules or {}) do put(e.get_module_inventory(), m[1], m[2], m[3], t.is) end
+    if t.filter then
+      e.use_filters = true
+      for slot, item in ipairs(t.filter) do e.set_filter(slot, item) end
+    end
+    if t.station then e.backer_name = t.station end
+    if t.limit then e.inserter_stack_size_override = t.limit end
+    if t.splitter then
+      if t.splitter["in"] then e.splitter_input_priority = t.splitter["in"] end
+      if t.splitter.out then e.splitter_output_priority = t.splitter.out end
+      if t.splitter.filter then e.splitter_filter = t.splitter.filter end
+    end
+    if t.bar then e.get_inventory(defines.inventory.chest).set_bar(t.bar + 1) end
+  end
+end
+
+local function networks(s)
+  local list, seen = {}, {}
+  for _, p in pairs(s.at.find_entities_filtered{type = "electric-pole"}) do
+    local id = p.electric_network_id
+    if id and not seen[id] then
+      seen[id] = true
+      list[#list + 1] = p.electric_network_statistics
+    end
+  end
+  return list
+end
+local function energy(s)
+  local by = {}
+  for _, n in pairs(networks(s)) do
+    for name, j in pairs(n.input_counts) do by[name] = (by[name] or 0) + j end
+  end
+  return by
+end
+
+local function fill(s)
+  for i, t in ipairs(s.things) do
+    local e = s.entities[i]
+    for _, h in pairs(t.holds or {}) do put(e, h[1], h[2], h[3], t.is) end
+    if t.fluid then
+      local n = e.insert_fluid{name = t.fluid[1], amount = t.fluid[2]}
+      if math.abs(n - t.fluid[2]) > 0.001 then error("only " .. n .. " " .. t.fluid[1] .. " went into " .. t.is) end
+    end
+    for _, h in pairs(t.fuel or {}) do put(e.get_fuel_inventory(), h[1], h[2], h[3], t.is) end
+  end
+  s.traced, s.looks = {}, {}
+  for i, t in ipairs(s.things) do
+    local e = s.entities[i]
+    if t.orders then
+      local records = {}
+      -- A station, and how many ticks it stays there; without a number for good.
+      for _, o in ipairs(t.orders) do
+        local name, stay = o, 2 ^ 30
+        if type(o) == "table" then name, stay = o[1], o[2] end
+        records[#records + 1] = {station = name, wait_conditions = {{type = "time", compare_type = "and", ticks = stay}}}
+      end
+      e.train.schedule = {current = 1, records = records}
+      e.train.manual_mode = false
+    end
+    -- Where a carriage is, 1/256 tile along x, before the first tick and after each.
+    if t.trace then s.traced[t.name or "#" .. (i - 1)] = {of = e, path = {math.floor(e.position.x * 256 + 0.5)}, speed = {0}} end
+  end
+  for _, o in pairs(s.ore or {}) do
+    for x = o.at[1], o.at[1] + o.size[1] - 1 do for y = o.at[2], o.at[2] + o.size[2] - 1 do
+      if not s.at.create_entity{name = o.is, position = {x + 0.5, y + 0.5}, amount = o.amount} then error("no " .. o.is .. " here") end
+    end end
+  end
+  -- A drill does not notice ore that a script puts under it.
+  for i in ipairs(s.things) do
+    if s.entities[i] and s.entities[i].type == "mining-drill" then s.entities[i].update_connections() end
+  end
+  s.energy = energy(s)
+  s.watched = {}
+  for i, t in ipairs(s.things) do
+    if t.watch then
+      s.watched[#s.watched + 1] = {name = t.name or "#" .. (i - 1), of = inventories(s.entities[i]), last = 0, log = {}}
+    end
+  end
+end
+
+-- What an arm holds or a tank contains (thousandths): written down when it changes.
+local function seen(e)
+  if e.type == "inserter" then
+    local h = e.held_stack
+    if h.valid_for_read then return h.count, key(h.name, h.quality.name) end
+    return 0, ""
+  end
+  local sum = 0
+  for _, n in pairs(e.get_fluid_contents()) do sum = sum + n end
+  return math.floor(sum * 1000 + 0.5), ""
+end
+
+local function watch(s, ran)
+  for i, t in ipairs(s.things) do
+    if t.look and ran <= t.look and s.entities[i] then
+      local log = s.looks[t.name] or {}
+      s.looks[t.name] = log
+      local n, what = seen(s.entities[i])
+      local last = log[#log] or {0, 0, ""}
+      if n ~= last[2] or what ~= last[3] then log[#log + 1] = {ran, n, what} end
+    end
+  end
+  for _, c in pairs(s.traced) do
+    c.path[#c.path + 1] = math.floor(c.of.position.x * 256 + 0.5)
+    c.speed[#c.speed + 1] = math.floor(math.abs(c.of.train.speed) * 1e6 + 0.5)
+  end
+  for _, w in ipairs(s.watched) do
+    if #w.log < ARRIVALS then
+      local n = 0
+      for _, inv in ipairs(w.of) do n = n + inv.get_item_count() end
+      if n ~= w.last then
+        w.last = n
+        w.log[#w.log + 1] = {ran, n}
+      end
+    end
+  end
+end
+
+local function flat(by)
+  local sum = {}
+  for quality, list in pairs(by) do for name, n in pairs(list) do sum[name] = (sum[name] or 0) + n end end
+  return sum
+end
+local function report(s, ran)
+  local f = s.force
+  local items, fluids = f.get_item_production_statistics(s.at), f.get_fluid_production_statistics(s.at)
+  local r = {scene = s.name, tick = ran, at = {}, belts = {}, hands = {}, lying = {}, status = {}, energy_by = energy(s), energy = 0,
+    made = flat(items.input_quality_counts), used = flat(items.output_quality_counts),
+    made_q = items.input_quality_counts, fluid_made = fluids.input_counts, fluid_used = fluids.output_counts}
+  for name, j in pairs(r.energy_by) do
+    r.energy_by[name] = j - (s.energy[name] or 0)
+    r.energy = r.energy + r.energy_by[name]
+  end
+  for _, g in pairs(s.at.find_entities_filtered{type = "item-entity"}) do
+    add(r.lying, {{name = g.stack.name, quality = g.stack.quality.name, count = g.stack.count}})
+  end
+  for i, t in ipairs(s.things) do
+    local e = s.entities[i]
+    if t.name then
+      r.at[t.name] = held(e)
+      if e.type == "storage-tank" then
+        for name, n in pairs(e.get_fluid_contents()) do r.at[t.name][name] = n end
+      end
+      for name, code in pairs(defines.entity_status) do if e.status == code then r.status[t.name] = name end end
+    end
+    if e.type == "inserter" and e.held_stack.valid_for_read then
+      add(r.hands, {{name = e.held_stack.name, quality = e.held_stack.quality.name, count = e.held_stack.count}})
+    end
+    if prototypes.entity[t.is].belt_speed then
+      for l = 1, e.get_max_transport_line_index() do add(r.belts, e.get_transport_line(l).get_contents()) end
+    end
+  end
+  say(r)
+end
+
+script.on_event(defines.events.on_tick, function(ev)
+  if not first then
+    first = ev.tick
+    for i, s in ipairs(scenes) do s.index = i end
+    for _, s in ipairs(scenes) do guarded(s, build) end
+  end
+  local t = ev.tick - first
+  if t == SET then for _, s in ipairs(scenes) do guarded(s, set) end end
+  if t == GO then for _, s in ipairs(scenes) do guarded(s, fill) end end
+  local ran = t - GO
+  if ran > 0 then
+    for _, s in ipairs(scenes) do
+      if not s.fault then
+        watch(s, ran)
+        for i, t in ipairs(s.things) do
+          if t.later == ran then guarded(s, function() place(s, i, t) end) end
+        end
+        for k, mark in ipairs(s.ticks) do
+          if ran == mark then
+            guarded(s, function() report(s, ran) end)
+            if k == #s.ticks then
+              local log = {}
+              for _, w in ipairs(s.watched) do log[w.name] = w.log end
+              local paths = {}
+              local speeds = {}
+              for name, c in pairs(s.traced) do paths[name], speeds[name] = c.path, c.speed end
+              say{scene = s.name, arrivals = log, paths = paths, speeds = speeds, looks = s.looks}
+            end
+          end
+        end
+      end
+    end
+  end
+  flush()
+end)
