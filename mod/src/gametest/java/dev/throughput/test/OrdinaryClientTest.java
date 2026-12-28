@@ -383,7 +383,8 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		place(k.pole, 4, 3, 0);
 		place(k.pole, 9, 3, 0);
 		check(host(s -> Surfaces.in(player(s).level()).size()) == 1, "all of it is on one surface");
-		put(9, 1, Layout.ROLE_FUEL, k.fuel, 5);
+		// Enough for all the scenes: a brick is gone in seconds.
+		put(9, 1, Layout.ROLE_FUEL, k.fuel, 40);
 
 		if (k.drill.isEmpty()) {
 			put(1, 1, Layout.ROLE_MAIN, k.ore, 40);
