@@ -3,6 +3,7 @@ package dev.throughput.client;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
@@ -81,6 +82,19 @@ public interface SimClient {
 	/** True once it is known that there is no such entity. */
 	default boolean gone(int entity) {
 		return false;
+	}
+
+	/**
+	 * What the Alt view shows in a sim chunk, or null if that still has the sum
+	 * {@code known}. Waits for the core: not for the client thread.
+	 */
+	default @Nullable Marks marks(int surface, int cx, int cz, long known) {
+		return null;
+	}
+
+	/** The same for entities by id. */
+	default @Nullable Marks marks(int[] ids, long known) {
+		return null;
 	}
 
 	/** Asks the server to queue an action; nothing changes until it is ticked. */

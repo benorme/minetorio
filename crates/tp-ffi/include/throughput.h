@@ -17,10 +17,13 @@
  *                  reader sees the world between two ticks and never inside
  *                  one. tp_world_copy takes it for a moment to hand queued
  *                  actions to the world, then only reads.
- *   Read lock      tp_query_chunk, tp_query_entity, tp_proto_table, tp_stats, tp_statistics,
- *                  tp_checksum, and tp_world_copy while it copies. They run
- *                  beside each other and wait for at most the tick in progress;
- *                  a tick waits for the readers already inside.
+ *   Read lock      tp_query_chunk, tp_query_entity, tp_query_marks,
+ *                  tp_query_marks_of, tp_proto_table, tp_stats, tp_statistics,
+ *                  tp_checksum, and tp_world_copy while it copies. They run beside each
+ *                  other and wait for at most the tick in progress; a tick
+ *                  waits for the readers already inside. The two for marks are
+ *                  asked again and again, so they take the lock several times
+ *                  for a moment each.
  *   Own locks      tp_action_push, tp_events_drain and tp_view_set use small
  *                  queues of their own. They do not wait for a tick, except for
  *                  the moment in which it empties or fills those queues.
@@ -459,6 +462,44 @@ extern "C" {
 #define TP_RF_ENABLED 1
 #define TP_RF_HIDDEN 2
 #define TP_STATS 92
+#define TP_MARKS_HEADER 16
+#define TP_MARKED 20
+#define TP_MARK 8
+#define TP_MARK_LETTERS 32
+#define TP_MARK_MAKES 0
+#define TP_MARK_MODULE 1
+#define TP_MARK_FILTER 2
+#define TP_MARK_HOLDS 3
+#define TP_MARK_ASKS 4
+#define TP_MARK_AMMO 5
+#define TP_MARK_WAY_IN 6
+#define TP_MARK_WAY_OUT 7
+#define TP_MARK_CARRIES 8
+#define TP_MARK_SIDE_IN 9
+#define TP_MARK_SIDE_OUT 10
+#define TP_MARK_FIRST 11
+#define TP_MARK_SIGN 12
+#define TP_MARK_SECOND 13
+#define TP_MARK_RESULT 14
+#define TP_MARK_SAYS 15
+#define TP_MARK_JOINT 16
+#define TP_MARK_ITEM 0
+#define TP_MARK_FLUID 1
+#define TP_MARK_RECIPE 2
+#define TP_MARK_RESOURCE 3
+#define TP_MARK_SIGNAL 4
+#define TP_MARK_CHUNK 5
+#define TP_MARK_NUMBER 6
+#define TP_MARK_TEXT 7
+#define TP_MARK_ARROW 8
+#define TP_MARK_SYMBOL 9
+#define TP_MARK_LEAVE 1
+#define TP_MARK_TAKES 2
+#define TP_MARK_GIVES 4
+#define TP_SIGN_OP 0
+#define TP_SIGN_CMP 16
+#define TP_SIGN_SELECT 32
+#define TP_SIGN_SWITCH 48
 #define TP_LAND_SETTINGS 80
 #define TP_LAND_KINDS 6
 #define TP_LAND_PATCH 24
@@ -512,6 +553,11 @@ int32_t  tp_frame_acquire(void *w, uint32_t view, const uint8_t **ptr, uint32_t 
 /* Queries return the byte count; buf = NULL only reports it. */
 int32_t  tp_query_chunk(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
 int32_t  tp_query_entity(void *w, uint32_t entity, uint8_t *buf, uint32_t cap);
+/* What the Alt view shows in a chunk (src/layout.rs). It starts with a sum over
+ * the rest: if that is the one from last time, nothing changed. Trains are not
+ * in it: they are asked for by their ids, n of them. */
+int32_t  tp_query_marks(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
+int32_t  tp_query_marks_of(void *w, const uint32_t *ids, uint32_t n, uint8_t *buf, uint32_t cap);
 int32_t  tp_proto_table(void *w, uint32_t kind, uint8_t *buf, uint32_t cap);
 /* The force a player belongs to, a row of TP_TABLE_FORCES. One the world was not
  * told about is in the force marked there as the players' own. */

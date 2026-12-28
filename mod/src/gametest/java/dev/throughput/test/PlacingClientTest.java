@@ -698,7 +698,8 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		look(52.5, 42.5, 52.5, 0.2, 39.5);
 		pick();
 		same("from the bar", BELT + " x9", hand());
-		look(52.5, 42.5, 54.5, 41.5);
+		// The same way ahead as before: what is in hand turns with whoever holds it.
+		look(54.5, 43.5, 54.5, 41.5);
 		Placing.Ghost g = ghost();
 		same("and it faces as the one that was picked", EAST, g == null ? -1 : g.dir());
 	}
