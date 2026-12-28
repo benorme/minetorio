@@ -73,23 +73,47 @@ public final class Volume {
 	/** Height of a rock in quarters of a block. */
 	private int rockHeight(ChunkData.Entity e) {
 		Wild wild = this.rock.wild();
-		return Math.max(1, Math.round(this.rock.solid()[wild.look(e.x(), e.z(), e.shape())][1] * wild.scale(e.x(), e.z()) / 4));
+		return Math.max(1, Math.round(this.rock.rocks()[wild.look(e.x(), e.z(), e.shape())].height() * wild.scale(e.x(), e.z()) / 4));
 	}
 
-	/** What a rock fills over a block of its footprint: those whose middle lies in the square that is solid, and at least the one in its own middle. */
+	/**
+	 * What a rock fills over a block of its footprint, turned and sized as it is drawn: as high as
+	 * it stands there, the higher spots counting for more, if it covers a third of the block. A
+	 * player's eyes are that far from what they walk into, so they do not look at a rock from
+	 * inside. The block with its middle always counts, and for half its height at least.
+	 */
 	private long rock(ChunkData.Entity e, int cx, int cz) {
 		Wild wild = this.rock.wild();
-		float half = Math.max(0.5f, this.rock.solid()[wild.look(e.x(), e.z(), e.shape())][0] * wild.scale(e.x(), e.z()) / 32);
-		float dx = cx + 0.5f - this.w / 2f - Wild.stray(e.x()) * Scale.BLOCKS_PER_TILE;
-		float dz = cz + 0.5f - this.h / 2f - Wild.stray(e.z()) * Scale.BLOCKS_PER_TILE;
+		ModelInfo.Rock rock = this.rock.rocks()[wild.look(e.x(), e.z(), e.shape())];
+		float size = wild.scale(e.x(), e.z());
+		double turn = 2 * Math.PI * wild.turn(e.x(), e.z()) / wild.turns();
+		float sin = (float) Math.sin(turn) / size;
+		float cos = (float) Math.cos(turn) / size;
+		float dx = cx - this.w / 2f - Wild.stray(e.x()) * Scale.BLOCKS_PER_TILE;
+		float dz = cz - this.h / 2f - Wild.stray(e.z()) * Scale.BLOCKS_PER_TILE;
+		int covered = 0;
+		int sum = 0;
+		int squares = 0;
 
-		if (Math.abs(dx) > half || Math.abs(dz) > half) {
+		for (int i = 0; i < 16; i++) {
+			float x = dx + (i & 3) / 4f + 0.125f;
+			float z = dz + (i >> 2) / 4f + 0.125f;
+			int up = rock.at(x * cos + z * sin, z * cos - x * sin);
+			covered += up > 0 ? 1 : 0;
+			sum += up;
+			squares += up * up;
+		}
+
+		boolean middle = dx <= 0 && dx > -1 && dz <= 0 && dz > -1;
+
+		if (covered < 5 && !middle) {
 			return 1;
 		}
 
+		float up = Math.max(sum == 0 ? 0 : (float) squares / sum, middle ? rock.height() / 2f : 0);
 		long column = 0;
 
-		for (int y = 0, left = rockHeight(e); left > 0 && y < LEVELS; y++, left -= 4) {
+		for (int y = 0, left = Math.max(1, Math.round(up * size / 4)); left > 0 && y < LEVELS; y++, left -= 4) {
 			column |= (long) Math.min(left, 4) << y * BITS;
 		}
 
@@ -112,7 +136,7 @@ public final class Volume {
 	static Volume filled(Protos.EntityProto p) {
 		Volume v = new Volume(p.w(), p.h());
 		ModelInfo m = ModelInfo.of(p.name());
-		v.rock = m != null && m.solid() != null ? m : null;
+		v.rock = m != null && m.rocks() != null ? m : null;
 		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || p.name().contains("rail") && m == null;
 
 		if (m != null && !flat) {

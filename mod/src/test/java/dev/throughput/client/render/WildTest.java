@@ -85,7 +85,7 @@ class WildTest {
 	void sheetsShowFromBothSides() throws IOException {
 		for (String name : wild()) {
 			// A rock is solid.
-			if (ModelInfo.of(name).solid() != null) {
+			if (ModelInfo.of(name).rocks() != null) {
 				continue;
 			}
 

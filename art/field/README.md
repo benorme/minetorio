@@ -249,7 +249,9 @@ What the game must do:
 4. The low ground is to the right of the way a cliff goes. The ground itself is level on both sides, as in the original.
 5. A crater's rim, `crater-cliff`, is not on that grid. `crater(orientation, x, z)` gives its shape code and direction, by eighths of a circle.
 6. What a player bumps into is `solid` in the model file and in the manifest, by shape code:
-   - a rock: `[width, height]` in pixels, 16 to a block, a square in the middle, whichever way it is turned; multiply both by its size from `wild`;
+   - a rock: `[width, height]` in pixels, 16 to a block, a square in the middle, whichever way it is turned; multiply both by its size from `wild`.
+     The mod takes only the height from it: the square is narrower than the rock, and a player's eyes came to be inside. `art/build.py` adds
+     `heights`, a finer table made from the drawing itself, which the mod turns and sizes with the rock;
    - a cliff: 8 rows of 8 heights in blocks, from the north-west of its cell, for direction 0. Turn the table with the piece, clockwise. No
      cliff can be walked, stepped or jumped across; that is checked for every shape that goes through;
    - a crater's rim: 12 rows of 12 about its middle. For the four ways between the compass points take code + 16, and turn that by quarters.
