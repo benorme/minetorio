@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 158,
+ "next_number": 161,
  "items": [
   {
    "key": "transport-belt",
@@ -618,10 +618,10 @@
   {
    "key": "rail-signal",
    "family": "Rail",
-   "status": "redo",
-   "design": "fp-rail-furniture",
-   "n": 67,
-   "sheet": "sheet-09",
+   "status": "choices",
+   "design": "fp-signals-d",
+   "n": 158,
+   "sheet": "sheet-24",
    "choices": [
     "fp-signals-d",
     "fp-signals-e",
@@ -629,18 +629,18 @@
    ],
    "said": "67&68 rejected try a few different approaches (2026-12-28) | 141-143 all rejected. Way too far the other way now. They should look like the traffic lights originally. I think just trial some more traditional ones but try to make them look good (2026-12-28)",
    "numbers": [
-    141,
-    142,
-    143
+    158,
+    159,
+    160
    ]
   },
   {
    "key": "rail-chain-signal",
    "family": "Rail",
-   "status": "redo",
-   "design": "fp-rail-furniture",
-   "n": 68,
-   "sheet": "sheet-09",
+   "status": "choices",
+   "design": "fp-signals-d",
+   "n": 158,
+   "sheet": "sheet-24",
    "choices": [
     "fp-signals-d",
     "fp-signals-e",
@@ -648,9 +648,9 @@
    ],
    "said": "67&68 rejected try a few different approaches (2026-12-28) | 141-143 all rejected. Way too far the other way now. They should look like the traffic lights originally. I think just trial some more traditional ones but try to make them look good (2026-12-28)",
    "numbers": [
-    141,
-    142,
-    143
+    158,
+    159,
+    160
    ]
   },
   {
@@ -2115,6 +2115,42 @@
    "sheet": 23,
    "slug": "fp-reactor-c",
    "key": "nuclear-reactor"
+  },
+  {
+   "n": 158,
+   "sheet": 24,
+   "slug": "fp-signals-d",
+   "key": "rail-signal"
+  },
+  {
+   "n": 159,
+   "sheet": 24,
+   "slug": "fp-signals-e",
+   "key": "rail-signal"
+  },
+  {
+   "n": 160,
+   "sheet": 24,
+   "slug": "fp-signals-f",
+   "key": "rail-signal"
+  },
+  {
+   "n": 158,
+   "sheet": 24,
+   "slug": "fp-signals-d",
+   "key": "rail-chain-signal"
+  },
+  {
+   "n": 159,
+   "sheet": 24,
+   "slug": "fp-signals-e",
+   "key": "rail-chain-signal"
+  },
+  {
+   "n": 160,
+   "sheet": 24,
+   "slug": "fp-signals-f",
+   "key": "rail-chain-signal"
   }
  ]
 }
