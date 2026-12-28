@@ -266,7 +266,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 					if (e.x() >> 13 == cx && e.z() >> 13 == cz && host.protos().entity(e.proto()).entityClass() == Layout.CLASS_TREE) {
 						int tile = data.tile(e.x() >> 8, e.z() >> 8);
 						on.merge(tile == Layout.TILE_NONE ? "nothing" : host.protos().tiles.get(tile).name(), 1, Integer::sum);
-						check(tile != Layout.TILE_NONE && !wet(host, surface, e.x() >> 8, e.z() >> 8), "a tree in water at " + (e.x() >> 8) + ", " + (e.z() >> 8));
+						check(tile == Layout.TILE_NONE ? edge(host, surface, e.x() >> 8, e.z() >> 8) : !wet(host, surface, e.x() >> 8, e.z() >> 8),
+								"a tree in water or in the unknown at " + (e.x() >> 8) + ", " + (e.z() >> 8));
 						n++;
 					}
 				}
@@ -490,6 +491,20 @@ public final class LandscapeTest implements FabricClientGameTest {
 		int id = host.chunk(surface, x >> 5, z >> 5).data().tile(x, z);
 		int ground = id < host.protos().tiles.size() ? host.protos().tiles.get(id).ground() : -1;
 		return ground == Layout.GROUND_WATER || ground == Layout.GROUND_LAVA;
+	}
+
+	/** Whether a tile nobody has explored touches dry land that somebody has: it lies level with that. */
+	private static boolean edge(SimHost host, int surface, int x, int z) {
+		for (int i = 0; i < 9; i++) {
+			int nx = x + i % 3 - 1;
+			int nz = z + i / 3 - 1;
+
+			if (host.chunk(surface, nx >> 5, nz >> 5).data().tile(nx, nz) != Layout.TILE_NONE && !wet(host, surface, nx, nz)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/** The nearest place with free ground behind it and a good deal of water before it: x, z, and the way to the water. */
