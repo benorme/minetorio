@@ -100,6 +100,8 @@ public final class SmallMap {
 	private static int seenAsked;
 	private static long questions;
 	private static long nanos;
+	private static int shown;
+	private static long drawing;
 
 	private SmallMap() {
 	}
@@ -138,6 +140,15 @@ public final class SmallMap {
 	/** What the last question cost aside, and what a chunk of an ordinary world costs the client. */
 	public static double millis() {
 		return nanos / 1e6;
+	}
+
+	/** Its side in the frame before, 0 for none, and what that frame's took of the client's time. */
+	public static int shown() {
+		return shown;
+	}
+
+	public static double drawing() {
+		return drawing / 1e6;
 	}
 
 	/** Whether all that is in reach has been drawn. */
@@ -428,7 +439,9 @@ public final class SmallMap {
 
 	private static void draw(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
+		long start = System.nanoTime();
 		int side = side(g);
+		shown = side;
 
 		if (side == 0 || mc.player == null) {
 			return;
@@ -474,6 +487,7 @@ public final class SmallMap {
 
 		arrow(g, left + side / 2f, top + side / 2f, mc.player.getViewYRot(part), 0xFFFFFFFF, 0.5f);
 		g.disableScissor();
+		drawing = System.nanoTime() - start;
 	}
 
 	/** Points where somebody looks: south at nought, and on clockwise. */

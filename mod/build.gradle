@@ -260,6 +260,15 @@ if (project.hasProperty('ordinary')) {
 	}
 }
 
+// `-Pmap=<bundle or .tps>` photographs the small map over that factory too.
+if (project.hasProperty('map')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.map=${project.property('map')}"
+		vmArg '-Dthroughput.test.only=SmallMapClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pland=<bundle or .tps>` photographs the natural world of each planet.
 if (project.hasProperty('land')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
