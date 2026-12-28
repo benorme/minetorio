@@ -13,13 +13,13 @@ def nine(h, k=1.25, dust=.05):
 
 
 C = {
-    **{n: nine(PAINTS[n]) for n in ("blue", "oxide", "yellow", "orange", "green", "white", "kiosk", "cream", "drab", "railred", "damson", "uranium", "teal", "violet", "enamel", "signal", "wine", "lime", "rose")},
+    **{n: nine(PAINTS[n]) for n in ("blue", "oxide", "yellow", "orange", "green", "white", "kiosk", "cream", "drab", "ice", "railred", "damson", "uranium", "teal", "violet", "enamel", "signal", "wine", "lime", "rose")},
     **{n: nine(METALS[n]) for n in ("iron", "steel", "stainless", "alu", "copper", "blued", "foil")},
     **{n: nine(EARTH[n]) for n in ("rubber", "timber", "porcelain", "rust", "canvas", "crate", "concrete", "stone")},
     "graphite": nine("#3a3e45", 1.05),
     # what is made
     "ironplate": nine("#686d72", 1), "steelplate": nine("#a3b1bf", 1), "copperplate": nine("#b5653a", 1), "wire": nine("#c4713c", 1), "brass": nine("#b08a3e", 1), "bronze": nine("#8a6a3c", 1),
-    "tungsten": nine("#5c5a66", 1), "carbide": nine("#3b3d45", 1), "holmium": nine("#a27f8e", 1), "lithium": nine("#c3cbd0", 1), "gold": nine("#c79a3a", 1), "lead": nine("#565b62", 1),
+    "tungsten": nine("#5c5a66", 1), "carbide": nine("#3b3d45", 1), "holmium": nine("#a27f8e", 1), "lithium": nine("#c3cbd0", 1), "gold": nine("#c79a3a", 1), "lead": nine("#565b62", 1), "oldiron": nine("#76604f", 1.02),
     "board": nine("#2f6a3c", 1), "pertinax": nine("#8a5a2c", 1), "ceramic": nine("#8d8396", 1), "blueboard": nine("#2c4678", 1), "blackboard": nine("#3a3f45", 1.1),
     "plastic": nine("#d6d3c8", 1), "sulphur": grad("#5d4a10", "#c9ac38", "#f4e79a"), "carbon": grad("#15161a", "#43474f", "#b4bac6"), "coal": grad("#0a0a0d", "#2b2e34", "#aab0bd"), "tarcoke": grad("#1c110a", "#5c3b24", "#b58a5e"), "ember": grad("#5a1a08", "#e0651c", "#ffd98a"),
     "wood": grad("#2b1c10", "#7d5a36", "#c79f6b"), "bark": grad("#1a120c", "#4b3728", "#83684e"), "paper": grad("#6d6654", "#cfc7ae", "#f5f0df"), "ink": nine("#2a2e35", 1),

@@ -6,6 +6,7 @@ what the owner approves there is moved here and proven to be unchanged.
     python3 art/field/build.py [names]             build into local/field/
     python3 art/field/build.py --check [names]     compare with what was approved; writes nothing
     python3 art/field/build.py --accept [names]    the same, then record it in approved.json
+    python3 art/field/build.py --replace name...   record an approved design anew: only once the owner said yes to the change
 
 The approved files are in `local/art-directions/`. From a second worktree the main
 checkout's are used; `--approved DIR` or `TP_ART_APPROVED` names another place.
@@ -28,10 +29,15 @@ Names may be patterns: `'*-belt'`. Python and Pillow are all it needs.
 | `rock.py` | stone cut from flat faces |
 | `icon.py`, `icons/`, `icons.json` | item icons: the command, what draws them, and a hash of each as decided |
 | `sheets.py` | the sheet of all icons |
+| `screens.py` | a proposal for the look of the mod's screens; nothing in the game comes from it |
 | `show.py`, `scene.py`, `pictures.py` | sheets of what was decided and not approved, and the places in them |
 | `adopt.py` | moves an approved design's code into its family's module |
 | `regather.py` | every move made so far, with its options and hand edits; recreates `machines/` |
-| `approved.json` | hash of each item as it was last accepted. Written by `--accept` only |
+| `approved.json` | hash of each item as it was last accepted. Written by `--accept` and `--replace` only |
+| `record.py` | refuses to record an approved design, icon or effect anew unless it is named with `--replace` |
+
+`scripts/verify.sh --art` fails, with the names, when a design is not what this record and the approved files say: `art/build.py --check` compares
+each one as it draws it, so that costs no second drawing.
 
 Nothing patches anything at import. A model gets its wear from its row in `items.py`,
 not from its name.
@@ -95,7 +101,7 @@ by hand inside a section are lost by that. Some files have such edits: `regather
 them, so make those modules with it and not from the command line.
 
 If `--check` says an item is no longer the version that was recorded, both this set and
-the approved files moved together: accept it only if the owner approved that.
+the approved files moved together: `--replace` it only if the owner approved that. `--accept` refuses, and records nothing.
 
 Shared code (`painters.py`, `shapes.py`, `kit/`, `palette.py`) touches every item: run the
 whole check after a change there. It uses about 90 seconds of processor time, in three
@@ -168,6 +174,40 @@ What the game must do:
 6. Take the `.mcmeta` along: it keeps the leaves from thinning out in the smaller mip levels (Minecraft's own leaves
    have the same line).
 7. They reach past their footprint, up to 2.4 tiles from the middle, and stand up to 11 blocks tall at the largest size.
+
+## Gleba's trees
+
+Ten kinds, `swamp.py`, that grow where trees would: a mangrove, a Sigillaria, a tree fern, bracket fungus on a broken alder, black trumpets, pitcher
+plants, puffballs, morels, lotus and giant horsetail. The save has none, as nobody has been to Gleba.
+
+| quads | |
+|---|---|
+| woody | 18 to 26 |
+| fungi and pitchers | 25 to 32 |
+| lotus | 16 |
+| horsetail (`water-cane`) | 4 |
+
+Horsetail is the one that counts: the planet's rules put up to four on every five tiles of shallow water, so a chunk of nothing else has some 3,300 quads.
+
+What the game must do: the same as for the other trees. They have the rule `wild` and the four stages. Stages 1 and 2 look the same, but for the
+mangrove. The prototypes take in `pollution` and not spores, so none should ever wither on Gleba itself. They have no far version, as the game uses none.
+
+## Remains
+
+`remains.py`: what a demolisher and a stomper leave. The rule is `wild` with `looks`, and they are solid as rocks are, so the game treats them as rocks.
+
+| | quads |
+|---|---|
+| `small-`, `medium-`, `big-demolisher-corpse` | 28 to 46, three looks |
+| `small-`, `medium-`, `big-stomper-shell` | 41 to 50, two looks |
+
+A demolisher's head and every one of its forty rings leaves a heap of its own where it dies, each less than a tile from the last. The heaps are meant to
+stand in one another: together they are the broken animal. That is about 1,500 quads for one that was killed. A stomper leaves one shell. The living
+stomper is not drawn yet; its shell says what it must be: a sea urchin on five long spines.
+
+`big-volcanic-rock-hot` and `huge-volcanic-rock-hot` are rocks like the others (`rocks.py`, 28 to 35 quads). The cracks at their foot glow, by the `light` of
+their quads as the chimneys' do. `crash-site-chest-1` and `-2` are in `salvage.py`, with `solid` as the wrecks have it.
+They are chests of 48 places, so a click must open them.
 
 ## Ores and wells
 
@@ -290,10 +330,14 @@ the big ones are meant to be seen from far off, and what is far costs no more th
 
 One picture of 32 by 32 pixels for each of the 314 items and fluids that are not hidden, and for `rocket-part` and `missing`. What can be
 placed is the approved model made small (`icons/placed.py`); the rest is drawn as a solid thing in the same light (`icons/solid.py`).
+The eight chests are drawn too (`icons/boxes.py`, sheet 45): made small, their models are eight boxes in eight colours. Each has a build of its
+own instead, which is left at 16 pixels and in grey: boards, a barrel lid, a tall one with a door, and for the five that robots serve a hatch
+that is shut, half open, heaped, thrown back over nothing, or in two leaves.
 
     python3 art/field/icon.py              draws them into local/field/assets/throughput/textures/item
     python3 art/field/icon.py --check      the same, and compares them with what was decided; no two may look alike
     python3 art/field/icon.py --sheet      the sheet of all of them; --accept and --record as for the models
+    python3 art/field/icon.py --chests     the sheet of the chests, at every interface scale and in grey
 
 What the game must do:
 
@@ -302,14 +346,89 @@ What the game must do:
    `icons.json`, and its `--check` compares the files with that record; `icon.py --check` compares the drawings with it.
 2. What has no icon shows `missing`: barrels of fluids that cannot be barrelled, loaders, the editor's infinite and linked things, parameters,
    unknowns, guns built into vehicles, trees and vents, and `science`, `coin`, `cargo-pod`, `space-platform-hub`, `rocket-silo-rocket`. All are hidden or never held.
-3. In a slot an icon covers 16 by 16 units of the screen: at interface scale 2 one pixel for one pixel, at 4 two for one, at 1 half of them, at 3
-   one and a half, which is uneven, as for every texture of 32 pixels. They must be sampled without smoothing. This was read from the code
-   (`blitSprite`, and quads from the item atlas), not seen in the game: look at a full chest at scales 2 and 3 first.
+3. How a slot shows them, read from the code of 26.4.1, not seen in the game. The atlas `minecraft:items` is made without mipmaps and sampled
+   to the nearest texel (`AtlasManager`: only the atlas of blocks has mipmaps). `GuiItemAtlas` draws each item once into a square of 16 times
+   the interface scale and keeps it, and the screen copies that square, so a hundred slots of one item cost one drawing and a hundred quads.
+   So at scale 2 a pixel of an icon is a pixel of the screen, at 4 it is two by two, at 3 every other one is doubled, and at 1 only every
+   second column and row is taken, the odd ones: nothing is averaged. That is why every stroke that matters is two pixels wide. The names
+   must stay under `textures/item`: under `textures/block` they would get mipmaps, and soft edges with them.
+   The same atlas serves belts and hands. An icon on a belt is smaller than its 32 pixels from some 30 blocks away, and with no mipmap it
+   can only sparkle as one walks. If that is seen, put a second picture of 8 by 8 beside each and take it beyond that distance, by its corner
+   coordinates alone: no other texture, no other draw.
 4. The bars and signs in the upper left corner are part of the picture. Keep counts at the lower right and the notches of quality at the lower
    left, where they are, or they cover each other.
 5. On belts and in hands the same pictures are drawn, two triangles each, so nothing there costs more than before. The atlas takes four times the
    space for them, a third of a megapixel in all.
 6. On a full belt neighbours overlap by a third, now as before, in one plane. If they flicker, lift every other one by a hair.
+
+## Effects
+
+`python3 art/field/effects.py` draws what flies, burns, smokes and sparks, items 648 to 673 on sheet 47: 26 pictures, a tenth of a megapixel in
+all. `--accept` records them in `effects.json`, `--check` compares with that record, and `art/build.py` puts them into the mod's
+`textures/block/effect`, as it does with the icons. They are decided, not approved.
+
+What holds for all: a texel is there or it is not, so nothing has to be sorted and one draw does for all of them. Both sides are multiples
+of 16, because they lie in the atlas of blocks: one narrower picture would cost every block in the game a mipmap level. 16 texels are a block.
+
+**What flies** lies along its way: across is its width, up is where it flies. The picture leaves room beside the light, so it has to be drawn wider than
+the plain stripe is now. In blocks (these are for `Shots.LOOKS`, where there is a picture):
+
+| picture | half its width | length of a piece | |
+|---|---|---|---|
+| `ray` | .21 | a fifth of its way | the white core is a quarter of the width; let it grow thin as it does |
+| `lightning` | .40 | a fifth of its way | begins and ends in the middle, so its pieces join wherever they stray |
+| `bullet` | .11 | 3 | |
+| `spit` | .25 | 1 | |
+| `flame` | .40 | 1.4 | overlaps its neighbours |
+| `shell` | .30 | 1.2 | |
+| `rocket` | .25 | 1.5 | its flame is in the picture |
+
+What gives its own light: `ray`, `lightning` and `flame` with their hits and muzzles, `bullet` and `bullet-muzzle`, `shell-muzzle`, `shell-hit`, `rocket-hit`, `sparks`. The smoke in those
+is drawn as black soot, so that it does not shine by night. The rest takes the light of its place.
+
+**What faces the camera**: `<name>-muzzle`, `<name>-hit`, `death`, `smoke`, `steam`, `dust`, `sparks`. Square frames, one below another. How long each frame should be there,
+in ticks of the sim: `FACING` in `effects.py`; four for all, as the mod has it now, does as well, but a muzzle flash wants two and the great explosion six. `flame-hit` and `sparks`
+go round without a seam; `flame-hit` serves for any fire. `death` belongs where a creature dies, `shell-hit` is the large explosion and `rocket-hit` the small one.
+The middle of a frame is the middle of what it shows, except for five that stand on something: with `shell-hit`, `rocket-hit`, `spit-hit` and `death` the ground is
+0.3 of their size below the middle, with `flame-hit` 0.44.
+
+**Smoke, steam, dust and sparks of machines.** `gives_off` in `tpmodels/index.json` says for each machine what leaves it, `at` which point of its model in pixels (32 to a
+tile, from the north-west corner of its footprint, to be turned with it), the `size` of a face at first and at last (1 is as drawn), how high it `rise`s in blocks and of
+how many `faces` it is. What to do with it:
+
+1. One record for each source, written when a machine starts or stops, not each frame. The vertex shader does the rest from the clock: face `i` of `n` is at the age
+   `t = fract(clock / life + i / n + the source's own number)`, its frame is `floor(t * frames)`, its height `rise * t^0.85`, and the wind takes it aside with
+   `t^1.4`. One draw for all, by the way of the shots.
+2. A hard limit: 200 sources a view, the nearest sections first, none beyond 64 blocks. At six faces that is 2,400 triangles at the most and nothing on the CPU.
+   A row of a hundred furnaces side by side is one bank of smoke anyway: beyond 32 blocks half the faces do.
+3. `dust` does not climb: it rolls away on all sides, a block or so. `sparks` stay where they are and only turn their pages; draw them while the ram is down.
+4. Only while it works: a machine that stands gives off nothing. That tells from afar what has stopped.
+
+## Screens: a proposal
+
+`python3 art/field/screens.py` draws sheet 46, items 643 to 647: machine, chest, recipe list with groups, the counts, and
+machine and chest once more in colours of our own (647: bottle-green enamel, a band in the paint of what was opened, cream for what is chosen). It is **proposed**, not
+decided: nothing of it may be built before the owner has answered. It is drawn in the mod's own measure, 236 by 236 units, which fits the
+smallest window, with rectangles alone, as `Style` draws now. If it is wanted, this is what `client/screen` has to do:
+
+1. **Counts and wells in passes.** Today each count and each icon begins a layer of its own (`nextStratum` in `Ui.count`, `Ui.icon`, `Icons`). Each
+   layer is drawn after the one before, so nothing is put together: three draws a slot or more, some 150 for a full chest, where 3 in all would
+   do (read from `GuiRenderer`, not measured). Draw all wells, then
+   `nextStratum`, all icons, `nextStratum`, all counts and what is lit under the mouse. That holds whatever becomes of the rest.
+2. **Numerals.** A font of our own: a picture of our own numerals, three by five units with their dark line in it, as a `bitmap` provider in
+   `assets/throughput/font/count.json`, and the count as a text in that font. One quad a numeral, no scaling, whole pixels at every
+   interface scale. Shrunk to three quarters, as now, a pixel of a letter is one and a half pixels at scale 2 and two and a quarter at 3.
+3. **What is written over the slots.** In the code it lies above the counts: the game puts it in a last layer. But its ground is the game's own, 240 of
+   255 opaque, so white counts shine through it; a picture of a tooltip over grey words shows them at that strength. If counts were seen
+   at full strength over it, that has another cause, which was not found. The cure for the ground: two pictures of our own, `tooltip/throughput_background` and
+   `tooltip/throughput_frame` under `textures/gui/sprites`, fully opaque, and `throughput:throughput` as the style that `setTooltipForNextFrame` takes
+   last; for things in the player's own slots the item component `tooltip_style`.
+4. **Colours.** `STEEL` and `ENAMEL` in `screens.py` are the two sets; which one is the owner's to say. Wells are lighter with something in them (`#585a55`) than empty (`#2e302e`). Dim words are `#a39f94`: today's `#85827a` is hard to read at scale 2.
+5. **Groups.** The importer reads group, subgroup and order already, to sort the signals (`tp-import`, `protos/circuits.rs`), but does not pass them on. A
+   recipe needs two small numbers more, group and subgroup; the names of the groups come from the player's own game, as all names do. The
+   eight groups in the picture are only an example. Lay the list out when it is opened or searched, not every tick.
+6. **Under each part a bar**: what is there against what the next one takes. The screen has both already: the slot's count and the recipe.
+7. **Sort and Take all** are actions of the core, or they are left out: nothing may move that the core did not move.
 
 ## Fish
 

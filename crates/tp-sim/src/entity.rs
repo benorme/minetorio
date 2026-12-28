@@ -253,6 +253,44 @@ state_struct! {
     struct Second { next: u32, on: u32 }
 }
 
+/// On which surfaces anything stands. What runs every tick goes through these
+/// only, so that one on which nothing was built, or no longer is, costs nothing.
+/// It follows from the entities, so it is neither saved nor hashed.
+#[derive(Default)]
+struct Standing {
+    /// Entities, by surface.
+    count: Vec<u32>,
+    /// Surfaces with any, ascending.
+    on: Vec<u16>,
+}
+
+impl Standing {
+    fn add(&mut self, s: SurfaceId) {
+        if self.count.len() <= s.idx() {
+            self.count.resize(s.idx() + 1, 0);
+        }
+        self.count[s.idx()] += 1;
+        if self.count[s.idx()] == 1 {
+            let at = self.on.partition_point(|&o| o < s.0);
+            self.on.insert(at, s.0);
+        }
+    }
+    fn remove(&mut self, s: SurfaceId) {
+        self.count[s.idx()] -= 1;
+        if self.count[s.idx()] == 0 {
+            self.on.retain(|&o| o != s.0);
+        }
+    }
+}
+
+impl Snap for Standing {
+    fn put(&self, _: &mut Writer) {}
+    fn get(_: &mut Reader<'_>) -> Result<Self, SnapError> {
+        Ok(Standing::default())
+    }
+    fn feed(&self, _: &mut Hasher64) {}
+}
+
 state_struct! {
     #[derive(Default)]
     pub struct Entities {
@@ -268,6 +306,7 @@ state_struct! {
         /// To be woken in the next tick.
         wake_next: Vec<EntityId>,
         live: u32,
+        standing: Standing,
     }
 }
 
@@ -289,6 +328,7 @@ impl Entities {
         let loc = (class as u32) << CLASS_SHIFT | index;
         self.slots.push(EntitySlot { loc, token: 0, next_waiter: NONE, wait_on: NONE });
         self.second.push(Second { next: NONE, on: NONE });
+        self.standing.add(info.surface);
         self.info.push(info);
         if self.slots.len() > self.queued.len() * 64 {
             self.queued.push(0);
@@ -300,7 +340,19 @@ impl Entities {
     pub(crate) fn kill(&mut self, id: EntityId) {
         debug_assert!(self.slots[id.idx()].wait_on == NONE && self.second[id.idx()].on == NONE);
         self.slots[id.idx()].loc = DEAD;
+        self.standing.remove(self.info[id.idx()].surface);
         self.live -= 1;
+    }
+
+    /// The surfaces on which anything stands, ascending.
+    pub fn surfaces_in_use(&self) -> &[u16] {
+        &self.standing.on
+    }
+    /// After loading: what is not saved.
+    pub(crate) fn loaded(&mut self) {
+        let mut standing = Standing::default();
+        self.iter().for_each(|(_, i)| standing.add(i.surface));
+        self.standing = standing;
     }
 
     /// Point `id` at its new dense row after a swap-remove.

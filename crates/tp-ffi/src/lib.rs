@@ -294,6 +294,18 @@ pub unsafe extern "C" fn tp_world_load(p: *const u8, len: u32, out: *mut *mut c_
     })
 }
 
+/// A new world with the prototypes and the research of `w`, and nothing built.
+#[no_mangle]
+pub unsafe extern "C" fn tp_world_fresh(w: *mut c_void, out: *mut *mut c_void) -> i32 {
+    code(on_world(w, |h| match h.read()?.fresh() {
+        Some(core) => {
+            out.write(Box::into_raw(Box::new(Handle::new(core))).cast());
+            Ok(OK)
+        }
+        None => fail(E_ARG, "the demo cannot be begun anew"),
+    }))
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn tp_world_save(w: *mut c_void, p: *const u8, len: u32) -> i32 {
     code(on_world(w, |h| h.save(text(p, len)?).map(|()| OK)))

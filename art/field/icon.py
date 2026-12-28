@@ -7,7 +7,7 @@
     python3 art/field/icon.py --sheet          the sheet of all of them side by side, into local/art-review
     python3 art/field/icon.py --record         put their numbers in the register, as `icon/<name>`
 
-What can be placed is the approved model made small (icons/placed.py). The rest is drawn as a solid thing (icons/solid.py)."""
+What can be placed is the approved model made small (icons/placed.py), but for the chests (icons/boxes.py). The rest is drawn as a solid thing (icons/solid.py)."""
 import argparse
 import hashlib
 import json
@@ -20,21 +20,23 @@ import numpy as np
 from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import record as proof                              # noqa: E402
 from items import DECIDED, ITEMS                    # noqa: E402
-from icons import fluids, lab, life, stuff, war     # noqa: E402
+from icons import boxes, fluids, lab, life, stuff, war     # noqa: E402
 from icons.marks import marked                      # noqa: E402
 
 ROOT = HERE.parents[1]
 OUT, PROVEN, REGISTER = ROOT / "local/field/assets/throughput/textures/item", HERE / "icons.json", ROOT / "art/review/items.json"
 SHEET, FIRST, SAID = 33, 240, "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
-DRAWN = {**stuff.THINGS, **fluids.THINGS, **lab.THINGS, **life.THINGS, **war.THINGS}
+DRAWN = {**stuff.THINGS, **fluids.THINGS, **lab.THINGS, **life.THINGS, **war.THINGS, **boxes.THINGS}
 NOT_HELD = {"accumulator-full", "accumulator-draining", "cargo-pod", "space-platform-hub", "rocket-silo-rocket"}      # models that no item places
-WILD = {"trees", "ores", "wells", "rocks", "cliffs", "fish", "ruins", "wrecks", "creatures", "nests", "demolishers", "asteroids"}
+WILD = {"trees", "swamp", "ores", "wells", "rocks", "cliffs", "fish", "ruins", "wrecks", "salvage", "remains", "creatures", "nests", "demolishers", "asteroids"}
 
 
 def placed():
-    """Items that show their own model: everything approved that has no drawing of its own."""
-    return ["rail" if k == "straight-rail" else k for k, it in ITEMS.items() if it["module"] not in WILD and k not in NOT_HELD and k not in DRAWN]
+    """Items that show their own model: everything approved that has no drawing of its own; and the chests, which have one
+    because their models made small differ by nothing but colour."""
+    return ["rail" if k == "straight-rail" else k for k, it in ITEMS.items() if it["module"] not in WILD and k not in NOT_HELD and (k not in DRAWN or k in boxes.THINGS)]
 
 
 def groups():
@@ -50,7 +52,7 @@ def groups():
            ("Modules: the kind by coat and sign, the level by the bars in the corner", [k for k in d["lab"] if "-module" in k]), ("Fluids: liquids in glass, gases in a bottle, melts in a crucible", d["fluids"]),
            ("Barrels", ["barrel"] + [k + "-barrel" for k in fluids.BARRELS]), ("What grows, crawls or rots", [k for k in d["life"] if k not in dug + tools]), ("Tools and plans", tools),
            ("Ammunition", list(war.AMMO)), ("Guns", list(war.GUNS)), ("Armour", list(war.ARMOUR)), ("Thrown, launched and steered", list(war.THROWN)), ("Worn inside armour", list(war.HELD)),
-           ("What is placed: the designs you approved, made small", placed()), ("Never held, but shown: a part of the rocket, and what stands in for a thing without an icon", rest)]
+           ("What is placed: the designs you approved, made small, and the chests drawn for the size", placed()), ("Never held, but shown: a part of the rocket, and what stands in for a thing without an icon", rest)]
     seen = [n for _, g in out for n in g]
     assert len(seen) == len(set(seen)) and set(DRAWN) <= set(seen), sorted(set(DRAWN) ^ set(seen) & set(DRAWN))
     return out
@@ -99,27 +101,48 @@ def record():
     print("%d icons recorded, next number %d" % (n - FIRST, reg["next_number"]))
 
 
+def chests():
+    """Sheet 45: the chests, whose icons have to be told apart by shape."""
+    import sheets
+    from icons import placed as p
+    said = {i["key"]: i["n"] for i in json.loads(REGISTER.read_text())["items"] if "n" in i}
+    got = pictures(list(boxes.THINGS))
+    rows = [(said["icon/" + k], k.replace("-", " ").capitalize(), boxes.TELLS[k], Image.fromarray(got[k]), Image.fromarray(p.draw(k))) for k in boxes.THINGS]
+    f = sheets.told_apart(rows, 45, "Icons of the chests, drawn anew (items %d to %d)" % (rows[0][0], rows[-1][0]), boxes.NOTE, "Sheet 45 - items %d to %d, chests.jpg" % (rows[0][0], rows[-1][0]))
+    print(f)
+    if sheets.DOWNLOADS.is_dir():
+        shutil.copy2(f, sheets.DOWNLOADS)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("names", nargs="*")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--accept", action="store_true")
+    ap.add_argument("--replace", nargs="+", metavar="NAME", default=[], help="like --accept, for icons that the owner approved and said may change")
     ap.add_argument("--sheet", action="store_true")
     ap.add_argument("--groups", type=int, help="only so many groups on the sheet, and no copy to Downloads")
     ap.add_argument("--record", action="store_true")
+    ap.add_argument("--chests", action="store_true", help="the sheet of the eight chests alone, against what they replace")
     a = ap.parse_args()
     if a.record:
         return record()
+    if a.chests:
+        return chests()
     gs = groups()[:a.groups]
-    names = a.names or [n for _, g in gs for n in g]
+    names = a.replace or a.names or [n for _, g in gs for n in g]
     got = pictures(names)
     OUT.mkdir(parents=True, exist_ok=True)
     for n, im in got.items():
         Image.fromarray(im).save(OUT / (n + ".png"), optimize=True)
     print("%d icons -> %s" % (len(got), OUT.relative_to(ROOT)))
     now = {n: digest(im) for n, im in got.items()}
-    if a.accept:
-        old = json.loads(PROVEN.read_text()) if PROVEN.exists() and a.names else {}
+    if a.accept or a.replace:
+        old = json.loads(PROVEN.read_text()) if PROVEN.exists() else {}
+        kept = proof.kept(now, old, proof.approved("icon/"), a.replace)
+        if kept:
+            sys.exit(proof.refuse(kept, "art/field/icon.py"))
+        old = old if a.names or a.replace else {}
         PROVEN.write_text(json.dumps({**old, **now}, indent=1) + "\n")
     if a.check:
         old = json.loads(PROVEN.read_text())

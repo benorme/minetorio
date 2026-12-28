@@ -60,6 +60,7 @@ public final class FarLandClientTest implements FabricClientGameTest {
 		}
 
 		this.context = context;
+		List<String> which = Arrays.stream(System.getProperty("throughput.test.which", "").split(",")).filter(s -> !s.isBlank()).toList();
 		boolean with = FabricLoader.getInstance().isModLoaded("distanthorizons");
 		Throughput.LOG.info("FAR Distant Horizons is {}", with ? "there" : "not there");
 		context.runOnClient(mc -> mc.options.renderDistance().set(8));
@@ -77,6 +78,10 @@ public final class FarLandClientTest implements FabricClientGameTest {
 			Map<String, Double> blue = new TreeMap<>();
 
 			for (Spot s : SPOTS) {
+				if (!which.isEmpty() && !which.contains(s.name)) {
+					continue;
+				}
+
 				int surface = g.getServer().computeOnServer(x -> SimHost.active().protos().surfaces.stream().map(p -> p.name()).toList().indexOf(s.surface));
 				command(String.format(Locale.ROOT, "execute in %s run tp @a %d %d %d %d %d", Surfaces.dimension(surface).identifier(), s.x, s.y, s.z, s.yaw, s.pitch));
 				context.waitFor(mc -> Surfaces.of(mc.level) == surface, 400);
@@ -93,7 +98,7 @@ public final class FarLandClientTest implements FabricClientGameTest {
 
 			// Nothing on Vulcanus has that colour, nor anything in space.
 			for (String s : new String[] {"vulcanus-low", "vulcanus-above", "vulcanus-rocks", "platform"}) {
-				if (blue.get(s) >= 0.0005) {
+				if (blue.getOrDefault(s, 0.0) >= 0.0005) {
 					this.wrong.add(String.format(Locale.ROOT, "%s: %.2f %% of the picture is sea", s, blue.get(s) * 100));
 				}
 			}
@@ -145,9 +150,12 @@ public final class FarLandClientTest implements FabricClientGameTest {
 				String why = g.getServer().computeOnServer(s -> SimHost.unopened());
 				expect(why != null && why.contains("another version"), "and why is said: " + why);
 				this.context.takeScreenshot(TestScreenshotOptions.of("far-unreadable").withSize(1600, 900));
-				command("throughput open " + factory);
-				this.context.waitTicks(20);
-				expect(g.getServer().computeOnServer(s -> SimHost.active() == null), "nor may another take its place");
+
+				for (String how : new String[] {"open ", "start "}) {
+					command("throughput " + how + factory);
+					this.context.waitTicks(20);
+					expect(g.getServer().computeOnServer(s -> SimHost.active() == null), "nor may another take its place by /throughput " + how);
+				}
 			}
 
 			expect(Arrays.equals(bytes, Files.readAllBytes(file)), "the save must be left as it was");

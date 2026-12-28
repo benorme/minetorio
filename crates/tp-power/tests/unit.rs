@@ -1,4 +1,4 @@
-use tp_base::{Hasher64, Reader, Snapshot, StateHash, SurfaceId, Writer};
+use tp_base::{Hasher64, Reader, Rng, Snapshot, StateHash, SurfaceId, Writer};
 use tp_power::*;
 
 const S: SurfaceId = SurfaceId(0);
@@ -501,4 +501,35 @@ fn moved_is_not_tracked_by_default() {
     assert_eq!(q.drain_moved().len(), 0);
     play(&mut q);
     assert_eq!(q.drain_moved().len(), 0);
+}
+
+/// Every pole starts a network, so a grid leaves many ended ones behind.
+#[test]
+fn only_networks_in_use_are_listed() {
+    let (mut p, mut rng) = (Power::new(), Rng::new(4));
+    let mut all: Vec<PoleId> = (0..300).map(|_| p.add_pole(S)).collect();
+    for t in 0..3000 {
+        let any = |rng: &mut Rng, n: usize| rng.below(n as u32) as usize;
+        let (a, b) = (any(&mut rng, all.len()), any(&mut rng, all.len()));
+        match rng.below(20) {
+            0 => p.remove_pole(all.swap_remove(a)),
+            1 => all.push(p.add_pole(S)),
+            2..=6 if a != b => {
+                p.disconnect(all[a], all[b]);
+            }
+            _ if a != b => {
+                p.connect(all[a], all[b]);
+            }
+            _ => {}
+        }
+        if t % 100 == 0 {
+            let mut w = Writer::default();
+            p.save(&mut w);
+            p = Power::load(&mut Reader::new(&w.buf)).unwrap();
+        }
+        let mut there: Vec<u32> = all.iter().map(|&q| p.network_of(q).0).collect();
+        there.sort_unstable();
+        there.dedup();
+        assert_eq!(p.networks().map(|n| n.0).collect::<Vec<_>>(), there, "step {t}");
+    }
 }

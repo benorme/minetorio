@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use tp_base::*;
-use tp_belt::{BeltNet, LineDesc, LineId, Payload};
+use tp_belt::{SPACING, BeltNet, LineDesc, LineId, Payload};
 use tp_import::load::{build, Imported};
 use tp_import::Bundle;
 use tp_sim::action::role;
@@ -265,6 +265,12 @@ pub struct Follow<'t> {
     pub i: Imported,
     /// Stand-ins behind lines that lead out of the box.
     sinks: Vec<(u64, usize, LineId)>,
+    /// Buried runs without their other end.
+    cut_off: std::collections::BTreeSet<(u64, usize)>,
+    /// Pieces fed from outside the box.
+    open: std::collections::BTreeSet<u64>,
+    /// How whole lanes compared, before they were put right.
+    lanes: Report,
 }
 
 fn held(v: &Value) -> i64 {
@@ -280,11 +286,18 @@ fn offset(v: &Value) -> (i64, i64) {
 
 impl<'t> Follow<'t> {
     pub fn new(t: &'t Trace, at: usize) -> Follow<'t> {
-        let mut f = Follow { t, i: t.world(at), sinks: vec![] };
+        let mut f = Follow { t, i: t.world(at), sinks: vec![], cut_off: Default::default(), open: Default::default(), lanes: Report::new() };
         let first = &t.frames[at];
         let outside = |v: &Value| v.as_array().into_iter().flatten().any(|x| !x.as_u64().is_some_and(|u| first.contains_key(&u)));
         let mut open: Vec<(u64, usize)> = vec![];
         for (id, v) in first.iter().filter(|(_, v)| is_belt(v)) {
+            let far = v["underground_belt_neighbour"].as_u64().is_some_and(|p| !first.contains_key(&p));
+            if outside(&v["belt_neighbours"]["inputs"]) || far {
+                f.open.insert(*id);
+            }
+            if far && text(v, "belt_to_ground_type") == "input" {
+                f.cut_off.extend([(*id, 2), (*id, 3)]);
+            }
             let out = outside(&v["belt_neighbours"]["outputs"]);
             match (text(v, "type"), text(v, "belt_to_ground_type")) {
                 ("underground-belt", "input") => {
@@ -302,8 +315,10 @@ impl<'t> Follow<'t> {
         let net = f.i.world.trace_belts(SurfaceId(0));
         for (id, k) in open {
             let Some(l) = net.line_of(units[&id], k as u8).filter(|l| net.line_target(*l).is_none()) else { continue };
-            let owner = EntityId((1 << 28) - 1 - f.sinks.len() as u32);
-            let s = net.add_line(LineDesc { owner, index: 0, speed: 1, len: 4096 }).unwrap();
+            // Of the same owner and speed, so that it follows on like the next
+            // lane, yet stays one of its own.
+            let d = net.line_desc(l);
+            let s = net.add_line(LineDesc { index: 8 + k as u8, len: 4096, ..d }).unwrap();
             if net.link(l, Some((s, 0))).is_ok() {
                 f.sinks.push((id, k, s));
             }
@@ -324,13 +339,28 @@ impl<'t> Follow<'t> {
         let (old, new) = (&self.t.frames[t], &self.t.frames[t + 1]);
         let net = self.i.world.trace_belts(SurfaceId(0));
         for &(id, k, s) in &self.sinks {
-            clear(net, s);
+            let mut stop = None;
             let front = |f: &Frame| f[&id]["lines"][k]["items"][0][0].as_i64();
             if let (Some(a), Some(b)) = (front(old), front(new)) {
                 // It stayed on the line and fell short of a full step.
                 let stuck = b <= a && b > (a - 32).max(0) || a < 32 && b == 0;
-                if stuck && b < 64 {
-                    net.seed_item(s, (63 - b) as u16, Payload(1)).unwrap();
+                if stuck && b < SPACING as i64 {
+                    stop = Some((SPACING as i64 - b) as u16);
+                }
+            }
+            // What went out is gone.
+            let (at, len) = (net.locate(s, 0), net.line_desc(s).len as i32);
+            while let Some(h) = net.peek(at.seg, at.pos + 512, at.pos + len) {
+                net.take(at.seg, h.index);
+            }
+            // Something out there holds the front back, until it moves on by
+            // itself.
+            net.set_hold(s, stop.is_some()).unwrap();
+            if let Some(p) = stop {
+                let len = net.line_desc(s).len;
+                if lane(net, s).last().map(|i| len - i.0) != Some(p) {
+                    clear(net, s);
+                    net.seed_item(s, p, Payload(1)).unwrap();
                 }
             }
         }
@@ -341,6 +371,7 @@ impl<'t> Follow<'t> {
 
     fn put_right(&mut self, t: usize) {
         let mut seeds = false;
+        let shown = std::env::var("TP_LANES").unwrap_or_default();
         for (unit, v) in &self.t.frames[t] {
             let Some(id) = self.i.entity(*unit) else { continue };
             if is_belt(v) {
@@ -349,7 +380,15 @@ impl<'t> Follow<'t> {
                     let Some(l) = net.line_of(id, k as u8) else { continue };
                     let got = lane(net, l);
                     let len = net.line_desc(l).len;
-                    if got != want && std::env::var("TP_LANES").is_ok_and(|v| v == unit.to_string()) {
+                    let kind = text(v, "type");
+                    if self.cut_off.contains(&(*unit, k)) {
+                        // Its far end is not here.
+                    } else {
+                        // An item that came in from outside is nobody's fault.
+                        let new = self.open.contains(unit) && want.len() == got.len() + 1 && want[..got.len()] == got[..];
+                        self.lanes.entry(kind.into()).or_default().add(t, got == want || new, || format!("{unit}/{k} t{t}"));
+                    }
+                    if got != want && (shown == unit.to_string() || shown == "all") {
                         let show = |v: &Vec<(u16, u32)>| v.iter().map(|x| x.0).collect::<Vec<_>>();
                         println!("lane {unit}/{k} t{t}: want {:?} got {:?}", show(&want), show(&got));
                     }
@@ -506,6 +545,9 @@ pub fn free(t: &Trace) -> Report {
     for k in WARM..t.frames.len() - 1 {
         f.step(k);
         f.compare(k + 1, &mut r);
+    }
+    for (k, v) in f.lanes {
+        r.insert(format!("lanes of {k}"), v);
     }
     r
 }

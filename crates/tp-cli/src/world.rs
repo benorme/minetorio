@@ -446,3 +446,46 @@ fn fluid_crafters(w: &World, then: &BTreeMap<EntityId, u32>) -> [usize; 3] {
 fn cycles(w: &World) -> BTreeMap<EntityId, u32> {
     w.entities().iter().filter_map(|(id, _)| Some((id, w.crafter_view(id)?.cycles))).collect()
 }
+
+/// What every surface made and used so far, and what its machines are at, once
+/// every `--every` ticks: one JSON object a line.
+pub fn made(mut args: Args) -> Outcome {
+    let (ticks, every) = (args.number("--ticks")?.ok_or("--ticks is missing")?, args.number("--every")?.unwrap_or(600).max(1));
+    let mut w = load(world_file(&args)?)?;
+    let list = |v: &[u64], name: &dyn Fn(usize) -> String| {
+        let some = v.iter().enumerate().filter(|x| *x.1 > 0);
+        some.map(|(i, n)| format!("{:?}:{n}", name(i))).collect::<Vec<_>>().join(",")
+    };
+    loop {
+        let p = w.protos().clone();
+        let (item, fluid) = (|i: usize| p.items.name(i).to_string(), |i: usize| p.fluids.name(i).to_string());
+        for r in &w.stats().rows {
+            println!(
+                "{{\"tick\":{},\"surface\":{},\"force\":{},\"made\":{{{}}},\"used\":{{{}}},\"fluid_made\":{{{}}},\"fluid_used\":{{{}}}}}",
+                w.now(), r.surface.0, r.force.0, list(&r.made, &item), list(&r.used, &item), list(&r.fluid_made, &fluid), list(&r.fluid_used, &fluid)
+            );
+        }
+        let mut states: BTreeMap<(u16, String), u32> = BTreeMap::new();
+        for (id, info) in w.entities().iter() {
+            let state = if let Some(c) = w.crafter_view(id) {
+                format!("{:?}", c.state)
+            } else if let Some(d) = w.drill_view(id) {
+                format!("{:?}", d.state)
+            } else if let Some(l) = w.lab_view(id) {
+                format!("{:?}", l.state)
+            } else {
+                continue;
+            };
+            *states.entry((info.surface.0, format!("{}|{state}", p.entities.name(info.proto.idx())))).or_default() += 1;
+        }
+        for s in states.keys().map(|k| k.0).collect::<BTreeSet<_>>() {
+            let of: Vec<_> = states.iter().filter(|x| x.0.0 == s).map(|(k, n)| format!("{:?}:{n}", k.1)).collect();
+            println!("{{\"tick\":{},\"surface\":{s},\"states\":{{{}}}}}", w.now(), of.join(","));
+        }
+        if w.now() >= ticks {
+            return Ok(ExitCode::SUCCESS);
+        }
+        let left = ticks - w.now();
+        run_ticks(&mut w, every.min(left));
+    }
+}

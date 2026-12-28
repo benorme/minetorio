@@ -7,6 +7,7 @@ import dev.throughput.nat.Requests;
 import dev.throughput.nat.Schedule;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -27,7 +28,8 @@ public record Action(byte kind, byte[] payload) {
 	/** Shaping the world itself is up to the server; players may do the rest. */
 	public boolean allowedForPlayers() {
 		return switch (this.kind) {
-		case Layout.AC_CREATE_SURFACE, Layout.AC_SET_TILES, Layout.AC_SET_DAY, Layout.AC_SET_ORE -> false;
+		case Layout.AC_CREATE_SURFACE, Layout.AC_SET_TILES, Layout.AC_SET_DAY, Layout.AC_SET_ORE, Layout.AC_SET_OBSTACLES,
+				Layout.AC_OPEN_SURFACE -> false;
 		default -> true;
 		};
 	}
@@ -153,6 +155,26 @@ public record Action(byte kind, byte[] payload) {
 		}
 
 		return new Action(Layout.AC_SET_ORE, b.array());
+	}
+
+	/** A tile, and whether something the core knows nothing of stands on it. */
+	public record Obstacle(int x, int z, boolean on) {
+	}
+
+	public static Action setObstacles(int surface, List<Obstacle> tiles) {
+		ByteBuffer b = buf(6 + tiles.size() * 9).putShort((short) surface).putInt(tiles.size());
+
+		for (Obstacle t : tiles) {
+			b.putInt(t.x).putInt(t.z).put((byte) (t.on ? 1 : 0));
+		}
+
+		return new Action(Layout.AC_SET_OBSTACLES, b.array());
+	}
+
+	/** A surface by name, made if there is none. */
+	public static Action openSurface(String name) {
+		byte[] utf = name.getBytes(StandardCharsets.UTF_8);
+		return new Action(Layout.AC_OPEN_SURFACE, buf(4 + utf.length).putInt(utf.length).put(utf).array());
 	}
 
 	private static Action settings(byte kind, int entity, Consumer<Bytes.Out> rest) {

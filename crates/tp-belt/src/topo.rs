@@ -23,6 +23,7 @@
 //! edge's targets.
 
 use crate::net::*;
+use crate::units::Units;
 use crate::{BeltNet, LineId, Loc, Payload, SegId, SplitterId, MAX_SPEED, SEG_CAP, SPACING};
 use tp_base::EntityId;
 
@@ -83,6 +84,8 @@ pub(crate) const L_TOUCHED: u8 = 8;
 pub(crate) const L_HOLD: u8 = 16;
 /// Has an entry in `Watches::of`.
 pub(crate) const L_WATCHED: u8 = 32;
+/// While its segment is built anew: it slept, and nobody touched it.
+pub(crate) const L_SLEPT: u8 = 64;
 // Line.kind
 pub(crate) const T_NONE: u8 = 0;
 pub(crate) const T_LINE: u8 = 1;
@@ -275,10 +278,17 @@ impl BeltNet {
         s.flags = s.flags & !HELD | if any { HELD } else { 0 };
         let slot = s.slot;
         if slot != NONE {
-            self.wake_slot(slot);
-            self.wake_feeders(id);
+            let p = self.lines[line.idx()].off as i32 + 1;
+            self.hit(id, p);
+            if self.segs[id as usize].joint & MOUTHS != 0 {
+                self.segs[id as usize].joint |= LOOSE;
+                self.doubt(id);
+            }
+            self.stir_feeders(id, false);
         }
         self.recheck(id);
+        self.recheck_ahead(id);
+        self.recheck_behind(id);
         self.mark_dirty(id);
         Ok(())
     }
@@ -347,6 +357,7 @@ impl BeltNet {
             mask: 0,
             hand: [0; 2],
             hand_want: [0; 2],
+            hand_at: [0; 2],
             occupied: [false; 2],
             waited: [false; 2],
             out_turn: 0,
@@ -393,6 +404,16 @@ impl BeltNet {
         Ok(SplitterId(id))
     }
 
+    /// Lanes out of a splitter that does not cram let go only what has room.
+    fn set_gate(&mut self, lane: u32) {
+        let l = &self.lanes[lane as usize];
+        let gate = if l.in_prio < 2 { 0 } else { GATE };
+        for o in l.outs.into_iter().filter(|o| *o != NONE) {
+            let s = &mut self.segs[o as usize];
+            s.joint = s.joint & !GATE | gate;
+        }
+    }
+
     /// Takes effect at once; no `commit` needed.
     pub fn configure_splitter(&mut self, id: SplitterId, cfg: SplitterConfig) {
         for lane in id.idx() * 2..id.idx() * 2 + 2 {
@@ -402,6 +423,7 @@ impl BeltNet {
             l.mask = mask;
             l.in_prio = cfg.in_prio.map_or(2, |s| s & 1);
             l.out_prio = cfg.out_prio.map_or(2, |s| s & 1);
+            self.set_gate(lane as u32);
             if self.topo_dirty {
                 continue; // everything wakes at commit
             }
@@ -409,12 +431,11 @@ impl BeltNet {
             let l = &self.lanes[lane];
             let (ins, slot) = (l.ins, l.slot);
             if slot != NONE {
-                self.wake_slot(slot);
+                self.stir(TAG_SPLIT | lane as u32, false);
             }
             for i in ins {
                 if i != NONE {
-                    let s = self.segs[i as usize].slot;
-                    self.wake_slot(s);
+                    self.stir(i, false);
                 }
             }
         }
@@ -646,6 +667,19 @@ impl BeltNet {
         t.speed == l.speed && l.feed_next == NONE && alike
     }
 
+    /// `a` leads into the ground: the game ends a lane there, although it goes
+    /// straight on, see `tick`. Seen at every entrance of an underground belt,
+    /// between its two stretches, and nowhere else but at splitters.
+    fn is_mouth(&self, a: u32) -> bool {
+        let l = &self.lines[a as usize];
+        let t = &self.lines[l.tgt as usize];
+        l.owner == t.owner && l.len.min(t.len) as i32 >= LONG
+    }
+    /// Straight on into a piece of the same line.
+    fn is_soft(&self, a: u32) -> bool {
+        self.is_straight(a) && self.lines[a as usize].speed == self.lines[self.lines[a as usize].tgt as usize].speed && !self.is_mouth(a)
+    }
+
     /// Applies all edits since the last call and returns the items that lost
     /// their place. Waiters on rebuilt segments are reported by the next `tick`
     /// so their owners can look again.
@@ -655,8 +689,9 @@ impl BeltNet {
         }
         self.version = self.version.wrapping_add(1);
         let mut touched = core::mem::take(&mut self.touched);
+        let edited = touched.len();
         // Pull in neighbours that would now share a segment.
-        for i in 0..touched.len() {
+        for i in 0..edited {
             let l = touched[i];
             if self.lines[l as usize].flags & L_LIVE == 0 {
                 continue;
@@ -692,6 +727,9 @@ impl BeltNet {
             } else if self.lines[l as usize].flags & L_LIVE != 0 {
                 loose.push(l);
             }
+        }
+        for &l in &touched[..edited] {
+            self.lines[l as usize].flags &= !L_SLEPT;
         }
         let resized = core::mem::take(&mut self.resized);
         for it in &mut items {
@@ -755,6 +793,7 @@ impl BeltNet {
         if self.stale_feeds as usize > self.feeds.len() / 2 {
             self.pack_feeds();
         }
+        self.pack_mouths();
         self.topo_dirty = false;
         core::mem::take(&mut self.spilled)
     }
@@ -814,9 +853,12 @@ impl BeltNet {
             let (line, off) = self.line_at(Loc { seg: SegId(s), pos: it.pos });
             items.push(Loose { line: line.0, off: off as u16, payload: it.payload.0 });
         }
+        let placed = self.segs[s as usize].slot != NONE;
         let mut l = self.cold[s as usize].last;
         while l != NONE {
+            let slept = placed && !self.is_active_at(s, self.lines[l as usize].off as i32 + 1);
             let line = &mut self.lines[l as usize];
+            line.flags = line.flags & !L_SLEPT | if slept { L_SLEPT } else { 0 };
             let up = line.up;
             line.seg = NONE;
             line.up = NONE;
@@ -867,12 +909,13 @@ impl BeltNet {
                     None => {
                         self.segs.push(Seg {
                             base: 0, next: NONE, slot: NONE, g0: 0, back: 0, len: 0, n: 0,
-                            head: 0, fs: 1, entry: 0, flags: 0, speed: 0, m0: 0, tv: 0,
+                            head: 0, fs: 1, entry: 0, flags: 0, speed: 0, m0: 0, tv: 0, joint: 0,
                         });
                         self.cold.push(SegCold {
                             first: NONE, last: NONE, min_line: NONE, prev: NONE,
-                            feed_start: 0, feed_n: 0, wait_head: NONE, log_head: NONE,
+                            feed_start: 0, feed_n: 0, wait_head: NONE, wait_due: 0, log_head: NONE,
                         });
+                        self.units.push(Units::default());
                         self.segs.len() as u32 - 1
                     }
                 };
@@ -910,12 +953,17 @@ impl BeltNet {
     pub(crate) fn init_seg(&mut self, id: u32, last: u32, len: u16) {
         let (mut l, mut first, mut min) = (last, last, last);
         let mut flags = LIVE;
+        let mut mouths = Vec::new();
         while l != NONE {
             let own = self.lines[l as usize].flags;
             flags |= if own & L_HOLD != 0 { HELD } else { 0 } | if own & L_WATCHED != 0 { WATCHED } else { 0 };
             first = l;
             min = min.min(l);
-            l = self.lines[l as usize].up;
+            let up = self.lines[l as usize].up;
+            if up != NONE && self.is_mouth(up) {
+                mouths.push(self.lines[l as usize].off);
+            }
+            l = up;
         }
         let base = self.take_ring(ring_cap(len));
         let c = &mut self.cold[id as usize];
@@ -924,7 +972,9 @@ impl BeltNet {
         self.segs[id as usize] = Seg {
             base, next: NONE, slot: NONE, g0: 0, back: len, len, n: 0, head: 0, fs: 1,
             entry: 0, flags, speed: self.lines[last as usize].speed, m0: 0, tv: 0,
+            joint: if mouths.is_empty() { 0 } else { MOUTHS },
         };
+        self.set_mouths(id, &mouths);
     }
 
     /// Spills the items of removed lines. All others keep their places however
@@ -1130,7 +1180,7 @@ impl BeltNet {
                     let c = CutNode {
                         src_line: self.cold[cut as usize].last,
                         src: cut, tgt: s.next, entry: s.entry, side: s.kind() == SIDE,
-                        occupied: false, waited: false, want: 0, speed: s.speed, payload: 0, slot: NONE,
+                        occupied: false, waited: false, want: 0, at: 0, speed: s.speed, payload: 0, slot: NONE,
                     };
                     self.new_cut(c);
                     self.walk(&mut w, cut);
@@ -1259,11 +1309,22 @@ impl BeltNet {
         w.stack[from..].reverse();
     }
 
-    /// Puts freshly ordered parts at the end of the order, wide awake, and
-    /// derives their feeder lists.
+    /// Puts freshly ordered parts at the end of the order and derives their
+    /// feeder lists. New ones are active, those that slept only if they can move.
     fn install(&mut self, parts: &[u32], order: Vec<u32>) {
+        let mut slept = Vec::new();
         for &s in parts {
             let slot = core::mem::replace(&mut self.segs[s as usize].slot, NONE);
+            if slot != NONE && (!self.is_awake(slot) || self.segs[s as usize].flags & (DOUBT | UNEVEN) != 0) {
+                self.segs[s as usize].slot = slot;
+                slept.push((s, self.active(s)));
+                self.segs[s as usize].slot = NONE;
+            } else if slot == NONE {
+                let act = self.kept_awake(s);
+                if act == 0 || act != !0 && self.segs[s as usize].joint & MOUTHS != 0 {
+                    slept.push((s, act));
+                }
+            }
             self.vacate(slot);
             self.stale_feeds += self.cold[s as usize].feed_n;
         }
@@ -1281,14 +1342,31 @@ impl BeltNet {
         let from = self.assign_slots();
         for slot in from..self.order.len() as u32 {
             self.wake_slot(slot);
+            let e = self.order[slot as usize];
+            if e & (TAG_CUT | TAG_SPLIT) != 0 {
+                self.doubts.push(e);
+            }
+        }
+        for (s, act) in slept {
+            if self.segs[s as usize].joint & MOUTHS != 0 {
+                self.set_active(s, act);
+                // An edit may have left room anywhere.
+                self.segs[s as usize].joint |= LOOSE;
+            }
+            self.segs[s as usize].flags |= DOUBT;
+            self.doubts.push(s);
         }
         for &i in parts {
             self.segs[i as usize].flags &= !WAITED;
+            self.segs[i as usize].joint &= !(SOFT_UP | NEAR | GATE);
             let line = &self.lines[self.cold[i as usize].first as usize];
             let start = self.feeds.len() as u32;
             let mut prev = NONE;
             if line.flags & L_FROM_SPLIT != 0 {
                 let l = &self.lanes[line.feed as usize];
+                if l.in_prio == 2 {
+                    self.segs[i as usize].joint |= GATE;
+                }
                 if l.cut {
                     self.feeds.push(TAG_SPLIT | line.feed);
                 } else {
@@ -1312,6 +1390,40 @@ impl BeltNet {
             c.feed_start = start;
             c.feed_n = self.feeds.len() as u32 - start;
         }
+        for &i in parts {
+            let s = &self.segs[i as usize];
+            let soft = s.kind() == START && self.is_soft(self.cold[i as usize].last);
+            let next = s.next;
+            let s = &mut self.segs[i as usize];
+            s.joint = s.joint & !SOFT_DOWN | if soft { SOFT_DOWN } else { 0 };
+            if soft {
+                self.segs[next as usize].joint |= SOFT_UP;
+            }
+        }
+        for &i in parts {
+            let s = &self.segs[i as usize];
+            if s.joint & SOFT_UP != 0 {
+                let p = &self.segs[self.cold[i as usize].prev as usize];
+                if p.slot == s.slot + 1 && p.joint & SOFT_UP == 0 {
+                    self.segs[i as usize].joint |= NEAR;
+                }
+            }
+        }
+    }
+
+    /// Which lines of a segment just built are active: those that were before,
+    /// and those with an edit in them.
+    fn kept_awake(&mut self, s: u32) -> u64 {
+        let (mut act, mut l) = (0, self.cold[s as usize].last);
+        while l != NONE {
+            let slept = core::mem::replace(&mut self.lines[l as usize].flags, 0);
+            self.lines[l as usize].flags = slept & !L_SLEPT;
+            if slept & L_SLEPT == 0 {
+                act |= self.line_bit(s, self.lines[l as usize].off as i32 + 1);
+            }
+            l = self.lines[l as usize].up;
+        }
+        act
     }
 
     /// The splitter lanes a segment starts and ends at.
@@ -1328,6 +1440,8 @@ impl BeltNet {
     /// found by looking back from the end. Returns the first one.
     fn assign_slots(&mut self) -> u32 {
         self.awake.resize(self.order.len().div_ceil(64), 0);
+        self.fresh.resize(self.awake.len(), 0);
+        self.was.resize(self.awake.len(), 0);
         let mut i = self.order.len();
         while i > 0 {
             let e = self.order[i - 1];
@@ -1352,6 +1466,8 @@ impl BeltNet {
         let old = core::mem::take(&mut self.order);
         let was = core::mem::take(&mut self.awake);
         self.awake.resize((old.len() - self.holes as usize).div_ceil(64), 0);
+        self.fresh.resize(self.awake.len(), 0);
+        self.was.resize(self.awake.len(), 0);
         for (i, e) in old.into_iter().enumerate().filter(|(_, e)| *e != HOLE) {
             let slot = self.order.len() as u32;
             self.order.push(e);
@@ -1388,7 +1504,7 @@ impl BeltNet {
         self.pack_order();
         let mut map = vec![NONE; self.segs.len()];
         let live = self.segs.len() - self.free_segs.len();
-        let (mut segs, mut cold) = (Vec::with_capacity(live), Vec::with_capacity(live));
+        let (mut segs, mut cold, mut units) = (Vec::with_capacity(live), Vec::with_capacity(live), Vec::with_capacity(live));
         let mut ring = Vec::with_capacity(self.ring.len());
         for e in &mut self.order {
             if *e & (TAG_CUT | TAG_SPLIT) != 0 {
@@ -1401,6 +1517,7 @@ impl BeltNet {
             ring.extend_from_slice(&self.ring[from..from + s.cap()]);
             map[i] = segs.len() as u32;
             cold.push(self.cold[i].clone());
+            units.push(core::mem::take(&mut self.units[i]));
             *e = segs.len() as u32 | *e & TAG_FIRST;
             segs.push(s);
         }
@@ -1426,11 +1543,15 @@ impl BeltNet {
         for l in &mut self.lanes {
             l.ins.iter_mut().chain(&mut l.outs).for_each(to);
         }
-        (self.segs, self.cold, self.ring) = (segs, cold, ring);
+        (self.segs, self.cold, self.units, self.ring) = (segs, cold, units, ring);
+        self.stale_mouths = self.mouths.len() as u32;
         self.free_segs.clear();
         self.free_rings.clear();
         self.scratch.clear();
         self.dirty.clear();
+        // What names a lane that is gone falls away.
+        self.doubts.iter_mut().for_each(to);
+        self.doubts.retain(|e| *e != NONE);
     }
 
     /// Rebuilds derived data after loading, from a stored order and set of cuts.

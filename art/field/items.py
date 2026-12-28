@@ -459,6 +459,18 @@ for key, size, caption in (
         ("ashland-lichen-tree", (1, 1), "Charred trunk, frosted with the pale lichen of new lava")):
     item(key, "trees", size, MIDDLE, DECIDED, caption, laid=STANDS, leafy=True)
 item("ashland-lichen-tree-flaming", "trees", (1, 1), MIDDLE, DECIDED, "The same trunk, its cracks still alight", laid=STANDS, leafy=True)
+for key, size, caption in (
+        ("cuttlepop", (2, 2), "Red mangrove: dense dark crown on a cage of stilt roots"),
+        ("slipstack", (2, 2), "Artist's bracket: shelves of woody fungus up a broken alder"),
+        ("funneltrunk", (2, 1), "Black trumpets: thin funnels, ash-grey outside, open to the foot"),
+        ("hairyclubnub", (2, 2), "Sigillaria: a scarred pole that forks once into two mops of blades"),
+        ("teflilly", (1, 1), "Sacred lotus: round leaves held high on bare stalks"),
+        ("lickmaw", (2, 2), "Pitcher plants: tall tubes netted with red, a lid over each mouth"),
+        ("stingfrond", (2, 1), "Tree fern: a black fibrous post and a parasol of fronds"),
+        ("boompuff", (2, 2), "Pestle puffballs on thick necks, the ripe one burst"),
+        ("sunnycomb", (2, 1), "Yellow morels: caps all pits and ribs, on pale stalks"),
+        ("water-cane", (1, 1), "Giant horsetail: jointed canes with a black collar at each joint")):
+    item(key, "swamp", size, MIDDLE, DECIDED, caption, shapes=LEAVES, laid=STANDS, leafy=True)
 
 # ---- ores and wells --------------------------------------------------------------------
 RICH = ("nearly gone", "poor", "thin", "fair", "good", "rich")
@@ -484,13 +496,15 @@ for key, caption in (("crude-oil", "Tar seep: a black pool skinned over, a crust
          notes="Leave its `near` part out while a machine stands on it. Its drawing reaches a quarter of a tile past the footprint.")
 
 # ---- rocks --------------------------------------------------------------------------------
-STANDS = dict(rule="wild", turns=16, scale=(.88, 1.14))
+LIES = dict(rule="wild", turns=16, scale=(.88, 1.14))
 for key, size, looks, caption in (
         ("big-rock", (2, 2), 3, "Grey field stone, broken along its joints; lichen on top, dust at the foot"),
         ("huge-rock", (3, 3), 3, "The same, bigger: a block and what came off it"),
         ("big-sand-rock", (2, 2), 3, "Sandstone in layers, the soft ones worn back"),
         ("big-volcanic-rock", (2, 2), 3, "Basalt: a leaning sheaf of columns, broken off"),
         ("huge-volcanic-rock", (3, 3), 3, "The same, bigger, with fallen lengths beside it"),
+        ("big-volcanic-rock-hot", (2, 2), 3, "Basalt that has only just set: ash on top, its joints dull red at the foot"),
+        ("huge-volcanic-rock-hot", (3, 3), 3, "The same, bigger, with a fallen length beside it"),
         ("vulcanus-chimney", (3, 3), 2, "Hornito: lava thrown out of a vent and welded into a tower; its mouth glows"),
         ("vulcanus-chimney-faded", (3, 3), 2, "The same, dying down"),
         ("vulcanus-chimney-cold", (3, 3), 2, "The same, long cold and grey with ash"),
@@ -503,8 +517,16 @@ for key, size, looks, caption in (
         ("copper-stromatolite", (1, 1), 3, "The same with copper in it, blue-green"),
         ("lithium-iceberg-big", (2, 2), 2, "Ice pushed up and broken, salt dried on top"),
         ("lithium-iceberg-huge", (4, 3), 2, "The same, four blocks together")):
-    item(key, "rocks", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(STANDS, looks=looks), leafy=True,
+    item(key, "rocks", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(LIES, looks=looks), leafy=True,
          attach={"mouth": "smoke or steam may rise here"} if "chimney" in key else None)
+for key, size, looks, caption in (
+        ("small-demolisher-corpse", (4, 4), 3, "A broken ring: slabs of its back, fallen in on the rock it had swallowed"),
+        ("medium-demolisher-corpse", (6, 6), 3, "The same, a boss on each slab"),
+        ("big-demolisher-corpse", (7, 7), 3, "The same, its horn beside it"),
+        ("small-stomper-shell", (4, 3), 2, "A sea urchin's empty shell, five rows of knobs, one side stove in"),
+        ("medium-stomper-shell", (5, 4), 2, "The same, taller than a man, a spine beside it"),
+        ("big-stomper-shell", (7, 6), 2, "The same, as big as a hut, three spines beside it")):
+    item(key, "remains", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(LIES, looks=looks), leafy=True)
 CLIFFS = {s + 8 * v: n + (", other look" if v else "") for v in range(2) for s, n in enumerate(("straight", "turning left", "turning right", "beginning", "ending", "alone")) if v == 0 or s == 0}
 for key, caption in (
         ("cliff-vulcanus", "Basalt columns, the front rank highest, a lower one behind and stumps at the foot"),
@@ -550,6 +572,8 @@ for key, size, caption in (
         ("-wreck-small-5", (2, 1), "Plates and a strut"),
         ("-wreck-small-6", (2, 1), "A plate on a strut")):
     item("crash-site-spaceship" + key, "wrecks", size, MIDDLE, DECIDED, caption, shapes={0: "as it lies"}, leafy=True)
+item("crash-site-chest-1", "salvage", (1, 1), MIDDLE, DECIDED, "A flight case out of the ship, still shut", shapes={0: "as it lies"}, leafy=True)
+item("crash-site-chest-2", "salvage", (1, 1), MIDDLE, DECIDED, "A pressure drum, its lid clamped on", shapes={0: "as it lies"}, leafy=True)
 
 # ---- creatures -------------------------------------------------------------------------
 STEP = "a step: turns about its upright axis, and lifts on the way forward (body.stride)"

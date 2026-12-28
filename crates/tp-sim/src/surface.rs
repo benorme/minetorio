@@ -160,6 +160,9 @@ state_struct! {
         pub(crate) name: String,
         pub(crate) spawn: Pos,
         chunks: BTreeMap<(i32, i32), Chunk>,
+        /// Tiles taken by things that are not the sim's, by chunk: a bit per
+        /// tile, a word per row. A chunk without any is left out.
+        obstacles: BTreeMap<(i32, i32), [u32; CHUNK as usize]>,
     }
 }
 
@@ -220,6 +223,26 @@ impl Surface {
     pub fn at(&self, x: i32, y: i32) -> EntityId {
         let (c, i) = split(x, y);
         self.chunks.get(&c).map_or(EntityId::NONE, |c| c.cover[i])
+    }
+    pub fn obstacle(&self, x: i32, y: i32) -> bool {
+        if self.obstacles.is_empty() {
+            return false;
+        }
+        let (c, i) = split(x, y);
+        self.obstacles.get(&c).is_some_and(|rows| rows[i / CHUNK as usize] >> (i % CHUNK as usize) & 1 != 0)
+    }
+    /// Whether that changed anything.
+    pub(crate) fn set_obstacle(&mut self, x: i32, y: i32, on: bool) -> bool {
+        if self.obstacle(x, y) == on {
+            return false;
+        }
+        let (c, i) = split(x, y);
+        let rows = self.obstacles.entry(c).or_insert([0; CHUNK as usize]);
+        rows[i / CHUNK as usize] ^= 1 << (i % CHUNK as usize);
+        if rows.iter().all(|r| *r == 0) {
+            self.obstacles.remove(&c);
+        }
+        true
     }
     pub(crate) fn set_tiles(&mut self, cx: i32, cy: i32, tiles: &[TileId]) {
         self.chunks.entry((cx, cy)).or_default().tiles.copy_from_slice(tiles);

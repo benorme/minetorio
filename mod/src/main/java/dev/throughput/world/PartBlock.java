@@ -77,10 +77,9 @@ public final class PartBlock extends Block {
 	@Override
 	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
 		SimHost host = SimHost.active();
-		int surface = Surfaces.of(level);
 
-		if (player instanceof ServerPlayer server && host != null && surface >= 0) {
-			ChunkData.Entity e = host.at(surface, pos);
+		if (player instanceof ServerPlayer server && host != null) {
+			ChunkData.Entity e = host.at(level, pos);
 			Protos.EntityProto p = e == null ? null : host.protos().entity(e.proto());
 
 			if (p != null && host.mayTouch(server, e.id())) {
@@ -88,15 +87,14 @@ public final class PartBlock extends Block {
 			}
 		}
 
-		return surface < 0 ? InteractionResult.PASS : InteractionResult.SUCCESS;
+		return host == null || !Surfaces.shown(level) ? InteractionResult.PASS : InteractionResult.SUCCESS;
 	}
 
 	/** Picking a machine gives what builds it. */
 	@Override
 	protected ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state, boolean includeData) {
 		SimHost host = SimHost.active();
-		int surface = level instanceof Level l ? Surfaces.of(l) : -1;
-		ChunkData.Entity e = host == null || surface < 0 ? null : host.at(surface, pos);
+		ChunkData.Entity e = host != null && level instanceof Level l ? host.at(l, pos) : null;
 
 		if (e != null) {
 			Protos protos = host.protos();

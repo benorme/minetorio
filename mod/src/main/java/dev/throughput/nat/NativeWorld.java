@@ -47,6 +47,19 @@ public final class NativeWorld implements AutoCloseable {
 		return open(path.toString(), false);
 	}
 
+	/** A new world with the prototypes and the research of this one, and nothing built. */
+	public NativeWorld fresh() throws IOException {
+		try (Arena arena = Arena.ofConfined()) {
+			MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
+
+			if (call(w -> lib.worldFresh(w, out)) < 0) {
+				throw new IOException("The core could not begin a factory: " + lib.lastError());
+			}
+
+			return new NativeWorld(out.get(ValueLayout.ADDRESS, 0));
+		}
+	}
+
 	private static NativeWorld open(String path, boolean bundle) throws IOException {
 		if (lib == null) {
 			throw new IOException("The native core is not loaded");

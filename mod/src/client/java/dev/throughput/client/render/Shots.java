@@ -57,19 +57,35 @@ final class Shots {
 	 * What a kind of shot looks like. In blocks: half as wide as it is; as long as a piece of it is, 0 for one that is there all the way at
 	 * once; and how high above the straight line it flies, as a part of its way. {@code apart} are the ticks from piece to piece, 0 if it is
 	 * a single one, or how far a flash strays. {@code ticks} is how long one that hits at once is there. {@code height} is where it hits.
+	 * With a picture of its own it is as wide and as long as that says ({@code art/field/README.md}, "Effects"), for a picture has room
+	 * beside the light.
 	 */
-	private record Look(float width, float length, float arc, float apart, int ticks, float height, boolean bright, int tint) {
+	private record Look(float width, float length, float arc, float apart, int ticks, float height, boolean bright, int tint, float own, float ownLength) {
 	}
 
 	/** By {@code Layout.LOOK_*}. The tints are ABGR, as the GPU reads them. */
 	private static final Look[] LOOKS = {null,
-			new Look(0.03f, 3, 0, 0, 3, 1, true, 0xFFB4E2FF),
-			new Look(0.045f, 0, 0, 0, 12, 1, true, 0xFFFFF4EC),
-			new Look(0.04f, 0, 0, 0.45f, 12, 1, true, 0xFFFFE8D8),
-			new Look(0.13f, 0.5f, 0.14f, 1.2f, 20, 0.3f, false, 0xFF3C8A84),
-			new Look(0.2f, 0.7f, 0.06f, 1, 20, 0.3f, true, 0xFF5AB4FF),
-			new Look(0.2f, 1.1f, 0.22f, 0, 20, 0.2f, false, 0xFF3E4246),
-			new Look(0.12f, 1.1f, 0.04f, 0, 20, 0.6f, false, 0xFF6E747A)};
+			new Look(0.03f, 3, 0, 0, 3, 1, true, 0xFFB4E2FF, 0.11f, 3),
+			new Look(0.045f, 0, 0, 0, 12, 1, true, 0xFFFFF4EC, 0.21f, 0),
+			new Look(0.04f, 0, 0, 0.45f, 12, 1, true, 0xFFFFE8D8, 0.4f, 0),
+			new Look(0.13f, 0.5f, 0.14f, 1.2f, 20, 0.3f, false, 0xFF3C8A84, 0.25f, 1),
+			new Look(0.2f, 0.7f, 0.06f, 1, 20, 0.3f, true, 0xFF5AB4FF, 0.4f, 1.4f),
+			new Look(0.2f, 1.1f, 0.22f, 0, 20, 0.2f, false, 0xFF3E4246, 0.3f, 1.2f),
+			new Look(0.12f, 1.1f, 0.04f, 0, 20, 0.6f, false, 0xFF6E747A, 0.25f, 1.5f)};
+
+	/**
+	 * A flash, a splash or a cloud, turned to the camera: ticks to a moment of it, whether it lights itself, and how far the ground is below its
+	 * middle, as a part of its size. 0: it is where the shot is, and stands on nothing.
+	 */
+	private record Flash(int moment, boolean bright, float foot) {
+	}
+
+	/** By {@code Layout.LOOK_*}; how long each moment is there is the pictures' own choice, {@code FACING} in {@code art/field/effects.py}. */
+	private static final Flash[] MUZZLES = {null, new Flash(2, true, 0), new Flash(2, true, 0), new Flash(2, true, 0), new Flash(3, false, 0), new Flash(3, true, 0),
+			new Flash(5, true, 0), new Flash(5, false, 0)};
+	private static final Flash[] HITS = {null, new Flash(3, false, 0), new Flash(4, true, 0), new Flash(3, true, 0), new Flash(5, false, 0.3f), new Flash(5, true, 0.44f),
+			new Flash(6, true, 0.3f), new Flash(5, true, 0.3f)};
+	private static final Flash DEATH = new Flash(5, false, 0.3f);
 
 	/** By {@code Layout.LOOK_*} too. */
 	private static final String[] NAMES = {null, "bullet", "ray", "lightning", "spit", "flame", "shell", "rocket"};
@@ -77,9 +93,6 @@ final class Shots {
 	private static final int WHOLE = 0;
 	private static final int MUZZLE = 1;
 	private static final int HIT = 2;
-	/** Ticks that each moment of a flash or a splash is there. */
-	private static final int MOMENT = 4;
-
 	/** A picture in the atlas: its corners, half its width in blocks, and how many moments it has. */
 	record Picture(float u0, float v0, float u1, float v1, float half, int moments) {
 		static final Picture NONE = new Picture(0, 0, 0, 0, 0, 1);
@@ -90,23 +103,25 @@ final class Shots {
 	}
 
 	/** Which pictures there are: by look, then of all of it, its muzzle and its hit. {@code plain} is there for a stripe without one. */
-	record Pictures(Picture plain, @Nullable Picture[][] own) {
-		static final Pictures NONE = new Pictures(Picture.NONE, new Picture[NAMES.length][PLACES.length]);
+	record Pictures(Picture plain, @Nullable Picture[][] own, @Nullable Picture death) {
+		static final Pictures NONE = new Pictures(Picture.NONE, new Picture[NAMES.length][PLACES.length], null);
 
 		static Pictures of(Models models) {
 			Picture[][] own = new Picture[NAMES.length][PLACES.length];
 
 			for (int i = 1; i < NAMES.length; i++) {
 				for (int k = 0; k < PLACES.length; k++) {
-					String name = "block/effect/" + NAMES[i] + PLACES[k];
-
-					if (Minecraft.getInstance().getResourceManager().getResource(Throughput.id("textures/" + name + ".png")).isPresent()) {
-						own[i][k] = Picture.of(models.sprite(Throughput.id(name)));
-					}
+					own[i][k] = of(models, NAMES[i] + PLACES[k]);
 				}
 			}
 
-			return new Pictures(Picture.of(models.sprite(Models.PLAIN)), own);
+			return new Pictures(Picture.of(models.sprite(Models.PLAIN)), own, of(models, "death"));
+		}
+
+		private static @Nullable Picture of(Models models, String effect) {
+			String name = "block/effect/" + effect;
+			boolean there = Minecraft.getInstance().getResourceManager().getResource(Throughput.id("textures/" + name + ".png")).isPresent();
+			return there ? Picture.of(models.sprite(Throughput.id(name))) : null;
 		}
 	}
 
@@ -129,6 +144,11 @@ final class Shots {
 				this.data = new int[most * STRIDE];
 			}
 
+			sweep(tick);
+		}
+
+		/** Forgets what is over: the clock comes round again, and would show it once more. */
+		void sweep(long tick) {
 			int left = 0;
 
 			for (int i = 0; i < this.marked; i++) {
@@ -149,6 +169,17 @@ final class Shots {
 			return this.count + this.marked;
 		}
 
+		/** The tick at which the last of its flashes is over. */
+		long over() {
+			long last = Long.MIN_VALUE;
+
+			for (int i = 0; i < this.marked; i++) {
+				last = Math.max(last, this.until[i]);
+			}
+
+			return last;
+		}
+
 		/**
 		 * One shot. It leaves at {@code x}, {@code y}, {@code z} in the tick {@code leaves} and is on its way for {@code ticks}, or hits at once if
 		 * they are 0; {@code height} is how high it hits, 0 for as high as such a one does. Says nothing of what flies nowhere, as a bite.
@@ -164,16 +195,22 @@ final class Shots {
 			float way = (float) Math.hypot(toX - x, toZ - z);
 			float toY = height > 0 ? height : l.height;
 			int bright = l.bright ? BRIGHT : light;
-			put(this.data, this.count++, x, y, z, leaves, toX, toY, toZ, ticks > 0 ? ticks : l.ticks, l.width, l.length, l.arc * way, l.apart, bright,
-					own == null ? l.tint : -1, own == null ? pictures.plain : own);
+			boolean plain = own == null;
+			put(this.data, this.count++, x, y, z, leaves, toX, toY, toZ, ticks > 0 ? ticks : l.ticks, plain ? l.width : l.own, plain ? l.length : l.ownLength, l.arc * way,
+					l.apart, bright, plain ? l.tint : -1, plain ? pictures.plain : own);
 
 			if (leaves > this.read) {
-				mark(pictures.own[look][MUZZLE], x, y, z, leaves, bright);
-				mark(pictures.own[look][HIT], toX, toY, toZ, leaves + ticks, bright);
+				mark(pictures.own[look][MUZZLE], MUZZLES[look], 1, x, y, z, leaves, light);
+				mark(pictures.own[look][HIT], HITS[look], 1, toX, toY, toZ, leaves + ticks, light);
 			}
 		}
 
-		private void mark(@Nullable Picture p, float x, float y, float z, long from, int light) {
+		/** A creature's end, {@code size} times as large as it is drawn. */
+		void death(Pictures pictures, float size, float x, float z, long from, int light) {
+			mark(pictures.death, DEATH, size, x, 0, z, from, light);
+		}
+
+		private void mark(@Nullable Picture p, Flash flash, float size, float x, float y, float z, long from, int light) {
 			if (p == null) {
 				return;
 			}
@@ -184,10 +221,12 @@ final class Shots {
 				this.marks = Arrays.copyOf(this.marks, more * STRIDE);
 			}
 
-			int ticks = p.moments * MOMENT;
+			int ticks = p.moments * flash.moment;
+			float half = p.half * size;
+			float at = flash.foot > 0 ? flash.foot * 2 * half : y;
 			this.until[this.marked] = from + ticks;
 			// A length below 0 is the shader's sign for one that faces the camera.
-			put(this.marks, this.marked++, x, y, z, from, x, y, z, ticks, p.half, -1, p.moments, 0, light, -1, p);
+			put(this.marks, this.marked++, x, at, z, from, x, at, z, ticks, half, -1, p.moments, 0, flash.bright ? BRIGHT : light, -1, p);
 		}
 
 		private static void put(int[] to, int i, float x, float y, float z, long from, float toX, float toY, float toZ, float ticks, float width, float length, float rise,

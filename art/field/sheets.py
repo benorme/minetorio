@@ -70,3 +70,46 @@ def icons(groups, got, first, number, scene=None):
     f = DEST / ("Sheet %d - items %d to %d.jpg" % (number, first, first + total - 1))
     im.save(f, quality=92)
     return f
+
+
+def told_apart(rows, number, title, note, name):
+    """A sheet for icons that have to be told apart: `rows` of (number, name, what tells it, icon, the icon it replaces). Each big,
+    then as the game shows it at the four interface scales, then in grey at the smallest: what is left there is its shape."""
+    high, xs = 330, (60, 470, 720, 1010, 1390, 1840, 2110)
+    im = Image.new("RGB", (WIDE, 330 + len(rows) * high + 420), BG)
+    text(im, (60, 60), title, 64)
+    y = 150
+    for s in wrap(note, 30, WIDE - 120):
+        text(im, (60, y), s, 30, SOFT)
+        y += 42
+    y += 30
+    for x, s in zip(xs, ("", "scale 1", "scale 2", "scale 3", "scale 4", "scale 1, grey", "before, grey")):
+        text(im, (x, y), s, 26, SOFT)
+    y += 44
+    grey = lambda a: Image.merge("RGBA", (*[a.convert("RGB").convert("L")] * 3, a.getchannel("A")))        # noqa: E731
+    for n, called, tells, icon, old in rows:
+        ImageDraw.Draw(im).line((60, y, WIDE - 60, y), LINE, 3)
+        slot(im, 60, y + 20, icon, 8)
+        at = [icon.resize((s, s), Image.NEAREST) for s in (16, 32, 48, 64)]        # as the game samples them: the nearest texel
+        for x, a in zip(xs[1:5], at):
+            slot(im, x, y + 20, a.resize((a.width * 4, a.width * 4), Image.NEAREST), 1)
+        slot(im, xs[5], y + 20, grey(at[0]), 12)
+        slot(im, xs[6], y + 20, grey(old.resize((16, 16), Image.NEAREST)), 12)
+        text(im, (xs[6] + 270, y + 20), "%d" % n, 44)
+        text(im, (xs[6] + 270, y + 78), called, 34, INK, WIDE - xs[6] - 320)
+        for i, s in enumerate(wrap(tells, 28, WIDE - xs[6] - 330)):
+            text(im, (xs[6] + 270, y + 130 + i * 38), s, 28, SOFT)
+        y += high
+    ImageDraw.Draw(im).line((60, y, WIDE - 60, y), LINE, 3)
+    text(im, (60, y + 24), "Side by side in a chest, at interface scale 2 and at scale 3", 42)
+    x = 60
+    for k, s in ((2, 32), (3, 48)):
+        for _, _, _, icon, _ in rows:
+            slot(im, x, y + 100, icon.resize((s, s), Image.NEAREST).resize((s * 3, s * 3), Image.NEAREST), 1)
+            x += s * 3 + 8
+        x += 60
+    im = im.crop((0, 0, WIDE, y + 300))
+    DEST.mkdir(parents=True, exist_ok=True)
+    f = DEST / name
+    im.save(f, quality=92)
+    return f
