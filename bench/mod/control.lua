@@ -65,6 +65,8 @@ local function force(b)
   f.worker_robots_storage_bonus = b.robot_cargo or 0
   f.train_braking_force_bonus = b.braking or 0
   for name, v in pairs(b.recipes or {}) do f.recipes[name].productivity_bonus = v end
+  -- A new force has only the plain quality, and its modules then do nothing.
+  for name in pairs(prototypes.quality) do f.unlock_quality(name) end
   return f
 end
 
@@ -184,6 +186,10 @@ local function fill(s)
       if not s.at.create_entity{name = o.is, position = {x + 0.5, y + 0.5}, amount = o.amount} then error("no " .. o.is .. " here") end
     end end
   end
+  -- A drill does not notice ore that a script puts under it.
+  for i in ipairs(s.things) do
+    if s.entities[i].type == "mining-drill" then s.entities[i].update_connections() end
+  end
   s.energy = energy(s)
   s.watched = {}
   for i, t in ipairs(s.things) do
@@ -194,7 +200,7 @@ local function fill(s)
 end
 
 local function watch(s, ran)
-  for _, c in pairs(s.traced) do 
+  for _, c in pairs(s.traced) do
     c.path[#c.path + 1] = math.floor(c.of.position.x * 256 + 0.5)
     c.speed[#c.speed + 1] = math.floor(math.abs(c.of.train.speed) * 1e6 + 0.5)
   end

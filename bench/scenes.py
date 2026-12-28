@@ -204,7 +204,7 @@ class Scene:
 # --- step 1: one machine in and out ---------------------------------------------
 
 def machine(d, what, recipe, *, q=None, modules=(), beacons=0, beacon_modules=(), arm="fast-inserter", step=1,
-            fuel=None, item=None, tag="", bonus=None, luck=False, set_recipe=True, item_q=None):
+            fuel=None, item=None, tag="", bonus=None, luck=False, set_recipe=True, item_q=None, spoil_arm=False):
     """Chests, arms, a machine, an arm, a chest."""
     name = "one-%s-%s%s" % (what, recipe, tag)
     s = Scene(d, name, step, "machine", "%s makes %s" % (what, recipe), bonus=bonus, luck=luck)
@@ -220,11 +220,14 @@ def machine(d, what, recipe, *, q=None, modules=(), beacons=0, beacon_modules=()
         dx, dy = STEP[frm]
         s.arm(ax, ay, frm, arm)
         s.chest(ax + dx, ay + dy, item, name="in-" + item, q=item_q)
-    s.arm(x + w, y, W, arm)
+    out = s.arm(x + w, y, W, arm)
     s.chest(x + w + 1, y)
     for i in range(beacons):
         s.put("beacon", x + 4 * i, y + h + 1, modules=list(beacon_modules))
-    s.wrong = (m, {"q": "uncommon" if q in (None, "normal") else None})
+    # Luck hides a small change.
+    s.wrong = (m, {"q": None if q not in (None, "normal") else "legendary" if luck else "uncommon"})
+    if spoil_arm:
+        s.wrong = (out, {"is": "inserter"})
     return s.done()
 
 
@@ -255,22 +258,28 @@ def machines(d):
                          ("foundry", "transport-belt"), ("biochamber", "iron-gear-wheel")):
         if what != "biochamber":
             yield machine(d, what, recipe)
+    # The machine is to be the slowest link, here and with the modules.
+    quick = {"arm": "bulk-inserter", "bonus": "save"}
     yield machine(d, "centrifuge", "kovarex-enrichment-process")
     yield machine(d, "centrifuge", "uranium-processing", luck=True)
     for recipe in ("metallic-asteroid-crushing", "carbonic-asteroid-crushing", "oxide-asteroid-crushing"):
-        yield machine(d, "crusher", recipe, luck=True)
-    for item in ("iron-gear-wheel", "electronic-circuit", "transport-belt"):
-        yield machine(d, "recycler", item + "-recycling", luck=True, set_recipe=False)
+        yield machine(d, "crusher", recipe, luck=True, **quick)
+    for item in ("engine-unit", "advanced-circuit", "low-density-structure"):
+        yield machine(d, "recycler", item + "-recycling", luck=True, set_recipe=False, **quick)
     # Modules, beacons, quality.
-    gear = "iron-gear-wheel"
-    yield machine(d, asm[2], gear, modules=[["speed-module", 4]], tag="+speed")
-    yield machine(d, asm[2], gear, modules=[["speed-module-3", 4]], tag="+speed3")
-    yield machine(d, asm[2], gear, modules=[["productivity-module-3", 4]], tag="+prod3")
-    yield machine(d, asm[2], gear, modules=[["efficiency-module-2", 4]], tag="+eff2")
-    yield machine(d, asm[2], gear, modules=[["quality-module-3", 4]], tag="+qual3", luck=True)
-    yield machine(d, asm[2], gear, modules=[["speed-module-3", 4, "legendary"]], q="legendary", tag="+speed3-legendary", arm="stack-inserter")
-    yield machine(d, asm[2], gear, beacons=1, beacon_modules=[["speed-module-3", 2]], tag="+beacon")
-    yield machine(d, asm[2], gear, modules=[["productivity-module-3", 4]], beacons=2, beacon_modules=[["speed-module-3", 2]], tag="+prod3-beacons2")
+    gear, slow = "iron-gear-wheel", "engine-unit"
+    fast, more = [["speed-module-3", 4]], [["productivity-module-3", 4]]
+    yield machine(d, asm[2], slow, modules=[["speed-module", 4]], tag="+speed")
+    yield machine(d, asm[2], slow, modules=fast, tag="+speed3")
+    yield machine(d, asm[2], slow, modules=more, tag="+prod3")
+    yield machine(d, asm[2], slow, modules=[["efficiency-module-2", 4]], tag="+eff2")
+    yield machine(d, asm[2], gear, modules=[["quality-module-3", 4]], tag="+qual3", luck=True, **quick)
+    yield machine(d, asm[2], slow, modules=[["speed-module-3", 4, "legendary"]], q="legendary", tag="+speed3-legendary")
+    yield machine(d, asm[2], slow, beacons=1, beacon_modules=[["speed-module-3", 2]], tag="+beacon")
+    yield machine(d, asm[2], slow, modules=more, beacons=2, beacon_modules=[["speed-module-3", 2]], tag="+prod3-beacons2")
+    # Faster than its arms: how they take from a machine that has never much ready.
+    for arm in ("fast-inserter", "bulk-inserter", "stack-inserter"):
+        yield machine(d, asm[2], gear, modules=[["speed-module-3", 4, "legendary"]], q="legendary", tag="+speed3-legendary-" + arm, arm=arm, spoil_arm=True)
     for q in ("uncommon", "rare", "epic", "legendary"):
         yield machine(d, asm[1], gear, q=q, tag="-" + q)
     yield machine(d, "electric-furnace", "iron-plate", set_recipe=False, modules=[["productivity-module-3", 2]], tag="+prod3")
@@ -282,11 +291,12 @@ def machines(d):
         yield drill(d, "burner-mining-drill", ore, fuel="coal")
     for ore in ("iron-ore", "tungsten-ore", "calcite"):
         yield drill(d, "big-mining-drill", ore)
-    yield drill(d, "big-mining-drill", "scrap", luck=True)
+    yield drill(d, "big-mining-drill", "scrap")
     yield drill(d, "electric-mining-drill", "iron-ore", bonus="save", tag="+research")
     yield drill(d, "electric-mining-drill", "iron-ore", modules=[["speed-module-3", 3]], tag="+speed3")
     yield drill(d, "electric-mining-drill", "iron-ore", modules=[["quality-module-3", 3]], tag="+qual3", luck=True)
-    yield drill(d, "electric-mining-drill", "iron-ore", amount=50, tag="-runs-out")
+    yield drill(d, "big-mining-drill", "iron-ore", modules=[["quality-module-3", 4]], tag="+qual3", luck=True)
+    yield drill(d, "electric-mining-drill", "iron-ore", amount=20, tag="-runs-out")
     yield drill(d, "big-mining-drill", "iron-ore", q="legendary", tag="-legendary")
 
 

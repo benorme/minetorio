@@ -35,7 +35,7 @@ FACTORIO = Path.home() / "Library/Application Support/Steam/steamapps/common/Fac
 # first piece arrives, a share for energy.
 PIECES, SHARE, TICKS, ENERGY = 2, 0.005, 2, 0.01
 # Where chance decides, so many standard deviations.
-SIGMAS = 4
+SIGMAS = 3.5
 
 
 def above(path):
@@ -248,7 +248,7 @@ def room(scene, key, a, b):
         # Where it stands in its cycle: judged by what arrived.
         return max(8, a * 0.1)
     if scene.get("luck"):
-        return max(PIECES, a * SHARE, SIGMAS * math.sqrt(max(a, b) * 2))
+        return max(PIECES, a * SHARE, SIGMAS * math.sqrt(a + b))
     return max(PIECES, a * SHARE)
 
 
@@ -278,7 +278,8 @@ def compare(scene, game, ours):
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):
-            red = (x is None) != (y is None) or x is not None and abs(x - y) > TICKS
+            # Where luck decides whether a craft gives anything, only that something came.
+            red = (x is None) != (y is None) or x is not None and abs(x - y) > TICKS and not scene.get("luck")
         else:
             x, y = x or 0, y or 0
             red = abs(x - y) > room(scene, key, x, y)
