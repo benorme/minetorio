@@ -33,7 +33,7 @@ public final class SimChunkGenerator extends LayerGenerator implements Terrain.B
 
 	static {
 		// The game reads chunks as soon as it has a generator, and their notes with them.
-		Laid.register();
+		GroundMark.register();
 	}
 
 	private final int surface;
@@ -95,6 +95,6 @@ public final class SimChunkGenerator extends LayerGenerator implements Terrain.B
 		Terrain.Rules rules = host.rules();
 		Tiles tiles = host.chunk(surface, cx, cz);
 		new Terrain(rules.planet(surface), host.relief(surface, cx, cz), tiles).lay(chunk);
-		chunk.setAttached(Laid.TYPE, Laid.from(rules.stamp, tiles.data(), pos));
+		chunk.setAttached(GroundMark.TYPE, GroundMark.from(rules.stamp, tiles.data(), pos));
 	}
 }

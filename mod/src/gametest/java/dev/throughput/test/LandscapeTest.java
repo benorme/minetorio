@@ -33,6 +33,9 @@ import net.minecraft.world.level.material.FluidState;
 
 /** Photographs the natural world of every planet of a factory given with {@code -Pland=}. Does nothing otherwise. */
 public final class LandscapeTest implements FabricClientGameTest {
+	/** Nobody the game knows: the core wants every action of a player numbered, and these are not the player's. */
+	private static final int TESTER = 60_000;
+	private static int seq;
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
 
@@ -87,7 +90,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 			Field w = SimHost.class.getDeclaredField("world");
 			w.setAccessible(true);
 			NativeWorld world = (NativeWorld) w.get(host);
-			world.pushAction(Action.createSurface().encode(0, 0, 0));
+			world.pushAction(Action.createSurface().encode(0, TESTER, ++seq));
 			List<String> tiles = host.protos().tiles.stream().map(Protos.TileProto::name).toList();
 
 			for (int cz = -5; cz < 5; cz++) {
@@ -101,7 +104,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 						of[i] = tiles.indexOf(kinds[Math.clamp((int) high, 0, kinds.length - 1)]);
 					}
 
-					world.pushAction(Action.setTiles(surface, cx, cz, of).encode(0, 0, 0));
+					world.pushAction(Action.setTiles(surface, cx, cz, of).encode(0, TESTER, ++seq));
 				}
 			}
 
@@ -158,7 +161,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 			go(in, surface, x + at[2] * 2.5, Surfaces.PART_Y, z + at[3] * 2.5, yaw + 75, 22, 40);
 			hour(surface, 4500);
 			shot(name + "-along");
-			go(in, surface, x + at[2] * 9, Surfaces.GROUND_Y - 3.6, z + at[3] * 9, yaw + 180, 5, 40);
+			go(in, surface, x + at[2] * 9, Surfaces.GROUND_Y - 2.4, z + at[3] * 9, yaw + 215, -4, 40);
 			hour(surface, 4500);
 			shot(name + "-under");
 			go(in, surface, x - at[2] * 3, Surfaces.PART_Y, z - at[3] * 3, yaw, 4, 20);
@@ -191,7 +194,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 		try {
 			Field w = SimHost.class.getDeclaredField("world");
 			w.setAccessible(true);
-			((NativeWorld) w.get(host)).pushAction(action.encode(0, 0, 0));
+			((NativeWorld) w.get(host)).pushAction(action.encode(0, TESTER, ++seq));
 		} catch (ReflectiveOperationException e) {
 			throw new AssertionError(e);
 		}
@@ -319,8 +322,9 @@ public final class LandscapeTest implements FabricClientGameTest {
 		this.context.waitTicks(ticks);
 	}
 
-	/** Noon or midnight, whatever the hour in the factory is; only until the next look at its clock. */
+	/** Noon or midnight, whatever the hour in the factory is; only until the next look at its clock, once a second. */
 	private void hour(int surface, int time) {
+		this.context.waitFor(mc -> mc.getSingleplayerServer().getTickCount() % 20 == 1);
 		command("time of " + Surfaces.dimension(surface).identifier() + " set " + time);
 		this.context.waitTicks(4);
 	}

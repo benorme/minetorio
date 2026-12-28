@@ -14,14 +14,14 @@ import net.minecraft.world.level.ChunkPos;
  * dug could not be told from ground that has changed.
  */
 @SuppressWarnings("UnstableApiUsage")
-record Laid(int[] of) {
+record GroundMark(int[] of) {
 	/** Tiles along one of the game's chunks. */
 	static final int TILES = Scale.GAME_CHUNK / Scale.BLOCKS_PER_TILE;
 
-	static final AttachmentType<Laid> TYPE = AttachmentRegistry.create(Throughput.id("laid"),
-			b -> b.persistent(Codec.INT_STREAM.xmap(s -> new Laid(s.toArray()), l -> IntStream.of(l.of))));
+	static final AttachmentType<GroundMark> TYPE = AttachmentRegistry.create(Throughput.id("laid"),
+			b -> b.persistent(Codec.INT_STREAM.xmap(s -> new GroundMark(s.toArray()), l -> IntStream.of(l.of))));
 
-	static Laid from(int stamp, ChunkData data, ChunkPos pos) {
+	static GroundMark from(int stamp, ChunkData data, ChunkPos pos) {
 		int[] of = new int[1 + TILES * TILES];
 		int x0 = Scale.tile(pos.getMinBlockX());
 		int z0 = Scale.tile(pos.getMinBlockZ());
@@ -31,7 +31,7 @@ record Laid(int[] of) {
 			of[i + 1] = data.tile(x0 + i % TILES, z0 + i / TILES);
 		}
 
-		return new Laid(of);
+		return new GroundMark(of);
 	}
 
 	/** Whether this can be compared tile by tile with ground laid by these rules. */

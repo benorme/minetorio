@@ -186,7 +186,7 @@ public final class WorldSync {
 		int x0 = chunk.getPos().getMinBlockX();
 		int z0 = chunk.getPos().getMinBlockZ();
 		Tiles tiles = this.host.chunk(surface, Scale.chunk(x0), Scale.chunk(z0));
-		Laid laid = chunk.getAttached(Laid.TYPE);
+		GroundMark laid = chunk.getAttached(GroundMark.TYPE);
 		int stamp = this.host.rules().stamp;
 
 		if (laid == null || !laid.by(stamp)) {
@@ -222,15 +222,15 @@ public final class WorldSync {
 	}
 
 	/** Puts right the ground of tiles that have become others since it was laid. */
-	private void ground(int surface, ServerLevel level, LevelChunk chunk, Tiles tiles, Laid laid, int stamp) {
+	private void ground(int surface, ServerLevel level, LevelChunk chunk, Tiles tiles, GroundMark laid, int stamp) {
 		int tx = Scale.tile(chunk.getPos().getMinBlockX());
 		int tz = Scale.tile(chunk.getPos().getMinBlockZ());
 		Terrain terrain = null;
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
-		for (int i = 0; i < Laid.TILES * Laid.TILES; i++) {
-			int x = tx + i % Laid.TILES;
-			int z = tz + i / Laid.TILES;
+		for (int i = 0; i < GroundMark.TILES * GroundMark.TILES; i++) {
+			int x = tx + i % GroundMark.TILES;
+			int z = tz + i / GroundMark.TILES;
 
 			if (laid.tile(i) == tiles.data().tile(x, z)) {
 				continue;
@@ -259,7 +259,7 @@ public final class WorldSync {
 		}
 
 		if (terrain != null) {
-			chunk.setAttached(Laid.TYPE, Laid.from(stamp, tiles.data(), chunk.getPos()));
+			chunk.setAttached(GroundMark.TYPE, GroundMark.from(stamp, tiles.data(), chunk.getPos()));
 		}
 	}
 

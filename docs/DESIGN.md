@@ -694,7 +694,7 @@ Nothing flows: water is laid without ticks. A block of water that a bucket, a sp
 broken block leaves empty is noted where the server changes it (`ServerLevelMixin`, the mod's one
 mixin) and filled again within the tick. What a player builds in a lake stays.
 
-*What was laid.* Each chunk remembers the tile ids it was laid by (`Laid`, an attachment). When the
+*What was laid.* Each chunk remembers the tile ids it was laid by (`GroundMark`, an attachment). When the
 core changes a tile, only the ground of that tile is laid again, so digging and building elsewhere
 in the chunk stays. A chunk without that mark, or from other rules (`Terrain.VERSION`), is laid
 anew as a whole. Above the ground, `WorldSync` removes only its own blocks.

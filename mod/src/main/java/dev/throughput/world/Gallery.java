@@ -92,7 +92,7 @@ public final class Gallery {
 			}
 		}
 
-		// Laid from the track kit rather than from a model of their own.
+		// GroundMark from the track kit rather than from a model of their own.
 		for (String track : List.of("straight-rail", "elevated-straight-rail", "track-curve")) {
 			int size = track.equals("track-curve") ? 6 : 2;
 			this.protos.add(new Protos.EntityProto(track, size, track.equals("track-curve") ? 6 : 8, 1, 0, 0, 0, 0));

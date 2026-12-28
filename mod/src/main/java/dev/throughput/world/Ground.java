@@ -101,8 +101,6 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 
 	/** Waxed, or it would go on weathering. */
 	private static final Block WEATHERED = Blocks.CUT_COPPER.waxed().weathered();
-	/** Between sand and mud in colour, so that dunes do not stand out from dust like paint. */
-	private static final Block PALE_CLAY = Blocks.DYED_TERRACOTTA.white();
 	private static final Block OXIDIZED = Blocks.CUT_COPPER.waxed().oxidized();
 
 	private static final Growth MEADOW = growth(170, Blocks.SHORT_GRASS, 24, Blocks.FERN, 2, Blocks.BUSH, 1, Blocks.DANDELION, 1, Blocks.AZURE_BLUET, 1,
@@ -179,11 +177,12 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 			Map.entry("volcanic-pumice-stones", dry(Region.ASH, null, Blocks.TUFF, Blocks.GRAVEL, 10, Blocks.ANDESITE, 12, Blocks.CALCITE, 4, Blocks.TUFF, 6)),
 			Map.entry("lava", LAVA),
 
-			// The planet of storms: a dry tableland of ruins in a sea of oil.
-			Map.entry("fulgoran-dust", dry(Region.RUINS, null, Blocks.DRIPSTONE_BLOCK, Blocks.DRIPSTONE_BLOCK, 18, Blocks.PACKED_MUD, 14)),
-			Map.entry("fulgoran-dunes", dry(Region.RUINS, null, Blocks.SANDSTONE, Blocks.SAND, 24, PALE_CLAY, 8)),
-			Map.entry("fulgoran-sand", dry(Region.RUINS, null, Blocks.SANDSTONE, PALE_CLAY, 20, Blocks.DRIPSTONE_BLOCK, 12)),
-			Map.entry("fulgoran-rock", dry(Region.RUINS, null, Blocks.GRANITE, Blocks.DRIPSTONE_BLOCK, 20, Blocks.GRANITE, 12)),
+			// The planet of storms: a dry tableland of ruins in a sea of oil. Pale sand comes first in every
+			// mix, so that its patches run on from one kind into the next and only grow or shrink.
+			Map.entry("fulgoran-dust", dry(Region.RUINS, null, Blocks.DRIPSTONE_BLOCK, Blocks.SAND, 5, Blocks.PACKED_MUD, 13, Blocks.DRIPSTONE_BLOCK, 14)),
+			Map.entry("fulgoran-dunes", dry(Region.RUINS, null, Blocks.SANDSTONE, Blocks.SAND, 19, Blocks.PACKED_MUD, 13)),
+			Map.entry("fulgoran-sand", dry(Region.RUINS, null, Blocks.SANDSTONE, Blocks.SAND, 12, Blocks.PACKED_MUD, 14, Blocks.DRIPSTONE_BLOCK, 6)),
+			Map.entry("fulgoran-rock", dry(Region.RUINS, null, Blocks.GRANITE, Blocks.SAND, 1, Blocks.PACKED_MUD, 5, Blocks.DRIPSTONE_BLOCK, 14, Blocks.GRANITE, 12)),
 			Map.entry("fulgoran-paving", dry(Region.RUINS, null, Blocks.DEEPSLATE, Blocks.DEEPSLATE_TILES, 18, Blocks.CRACKED_DEEPSLATE_TILES, 8, Blocks.PACKED_MUD, 6)),
 			Map.entry("fulgoran-walls", dry(Region.RUINS, null, Blocks.DEEPSLATE, Blocks.DEEPSLATE_BRICKS, 16, Blocks.CRACKED_DEEPSLATE_BRICKS, 12, Blocks.TUFF_BRICKS, 4)),
 			Map.entry("fulgoran-conduit", dry(Region.RUINS, null, Blocks.DEEPSLATE, Blocks.POLISHED_DEEPSLATE, 16, WEATHERED, 8, Blocks.DEEPSLATE_TILES, 8)),
@@ -221,7 +220,7 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 			Map.entry("ammoniacal-ocean", ICE_SEA),
 			Map.entry("brash-ice", ICE_SHALLOWS));
 
-	/** Laid by people, so a block of ours whatever else its name looks like. */
+	/** GroundMark by people, so a block of ours whatever else its name looks like. */
 	private static final List<String> MADE = List.of("concrete", "stone-path", "foundation", "lab-", "tutorial-grid");
 
 	/** The keys of {@link #BY_NAME}. */
