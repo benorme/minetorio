@@ -42,6 +42,9 @@ pub struct Stock {
     /// Empties into the pipe, at this temperature.
     pub gives: bool,
     pub temp: i32,
+    /// There is nothing behind it: the box is itself a piece of the pipe. Its
+    /// `size` is zero.
+    pub pipe: bool,
     /// Another opening of the same box that leads to a pipe of its own. All of a
     /// box's openings form a ring; `NONE` if there is only this one. They ask,
     /// wait and are served together, through any of them.
@@ -145,13 +148,20 @@ impl Fluids {
         if std::mem::replace(&mut stocks[tap.idx()], stock) == stock {
             return;
         }
-        self.ports[tap.idx()].forked = stock.twin.is_some();
+        let port = &mut self.ports[tap.idx()];
+        (port.forked, port.pipe) = (stock.twin.is_some(), stock.pipe);
         let Port { wait, need, .. } = self.ports[tap.idx()];
         if let (true, Some(s)) = (wait != AWAKE, self.port_seg(tap.0)) {
             let asks = self.asks(tap.0, s, wait, need);
             let least = &mut self.segs[s as usize].need[wait as usize];
             *least = (*least).min(asks);
         }
+    }
+
+    /// Whether the box at a tap is a piece of the pipe. False for no tap.
+    #[inline]
+    pub fn is_pipe(&self, tap: TapId) -> bool {
+        tap.is_some() && self.ports[tap.idx()].pipe
     }
 
     pub fn stock(&self, tap: TapId) -> Stock {

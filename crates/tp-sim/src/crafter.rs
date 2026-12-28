@@ -614,7 +614,13 @@ impl World {
         let r = &self.protos.recipes[h.recipe.idx()];
         let out = h.fluids as usize + r.fluids_in.len();
         output_ready(r, self.inv.slots(h.output), h.recipe_quality, h.flags & AUTO != 0, |it| self.inv.stack_size(it))
-            && r.fluids_out.iter().enumerate().all(|(k, f)| self.fluids.data[out + k] + f.amount <= self.crafter_holds(i, k))
+            && r.fluids_out.iter().enumerate().all(|(k, f)| {
+                let tap = TapId(self.fluids.data[out + k + r.fluids_in.len() + r.fluids_out.len()] as u32);
+                if self.pipes.net.is_pipe(tap) {
+                    return self.pipes.net.room(tap, f.fluid) >= f.amount;
+                }
+                self.fluids.data[out + k] + f.amount <= self.crafter_holds(i, k)
+            })
     }
     /// How much of its `k`-th fluid product a machine can hold: some crafts of
     /// it, bonus included, or what its boxes do if that is more.
@@ -624,10 +630,19 @@ impl World {
         let bonus = p.amount.saturating_sub(p.no_bonus) as u128 * h.bonus as u128 / BP as u128;
         ((p.amount + bonus as u64) * tune::FLUID_OUTPUT_CRAFTS).max(self.crafter_output_volume(i, k))
     }
-    /// Fluids that found no room are waiting for it in their pipe already.
+    /// Fluids that found no room are waiting for it in their pipe already, but
+    /// for those whose box is a piece of it: they are still in the craft.
     fn crafter_wait_room(&mut self, i: usize) {
         let h = &self.crafters.hot[i];
         let (id, output) = (h.id, h.output);
+        let World { protos, pipes, fluids, .. } = self;
+        let r = &protos.recipes[h.recipe.idx()];
+        for (k, f) in r.fluids_out.iter().enumerate() {
+            let tap = TapId(fluids.data[h.fluids as usize + 2 * r.fluids_in.len() + r.fluids_out.len() + k] as u32);
+            if pipes.net.is_pipe(tap) {
+                pipes.net.wait_put(tap, f.fluid, f.amount);
+            }
+        }
         self.sleep_link(id, 0, output, WaitKind::InvRemove);
     }
     #[inline]
@@ -746,6 +761,9 @@ impl World {
             let taps = fout + r.fluids_out.len();
             let mut short = |(k, f): (usize, &FluidIn)| {
                 let tap = TapId(fluids.data[taps + k] as u32);
+                if pipes.net.is_pipe(tap) {
+                    return !pipes.draw_whole(tap, f, &mut fluids.data[fin + k]);
+                }
                 let want = f.amount * tune::FLUID_INPUT_CRAFTS.max(h.overload as u64);
                 !pipes.draw_in(tap, f, &mut fluids.data[fin + k], f.amount, want, World::passage_time(h.job.length()))
             };
@@ -847,6 +865,11 @@ impl World {
             if tap.is_none() {
                 continue;
             }
+            let (output, port) = k.checked_sub(r.fluids_in.len()).map_or((false, k), |k| (true, k));
+            if self.box_is_pipe(h.id, h.recipe, output, port) {
+                self.pipes.net.set_stock(tap, Stock { pipe: true, ..Stock::default() });
+                continue;
+            }
             let stock = match k.checked_sub(r.fluids_in.len()) {
                 // One that insists on a temperature waits for that.
                 None if !r.fluids_in[k].any_temp() => Stock::default(),
@@ -856,7 +879,7 @@ impl World {
                 }
                 Some(k) => {
                     let p = &r.fluids_out[k];
-                    Stock { size: self.crafter_holds(i, k), fluid: p.fluid, gives: true, temp: self.protos.product_temp(p), twin: TapId::NONE }
+                    Stock { size: self.crafter_holds(i, k), fluid: p.fluid, gives: true, temp: self.protos.product_temp(p), ..Stock::default() }
                 }
             };
             // Its other openings, where they lead to pipes of their own.

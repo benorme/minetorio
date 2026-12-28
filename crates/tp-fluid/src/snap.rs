@@ -219,6 +219,7 @@ impl Snapshot for Fluids {
                 kind,
                 wait: AWAKE,
                 forked: false,
+                pipe: false,
             });
             if node != NIL {
                 check(f.nodes.get(node as usize).is_some_and(|n| n.alive), "port node")?;

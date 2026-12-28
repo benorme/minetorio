@@ -313,6 +313,24 @@ impl Pipes {
         false
     }
 
+    /// What one craft takes, for a box that is a piece of the pipe: all of it or
+    /// nothing. False if it is not there; the tap then waits until it may be.
+    pub(crate) fn draw_whole(&mut self, tap: TapId, f: &FluidIn, have: &mut u64) -> bool {
+        if *have >= f.amount {
+            return true;
+        }
+        let need = f.amount - *have;
+        if !f.any_temp() {
+            return self.draw_warm(tap, f, have, f.amount, f.amount);
+        }
+        if self.net.available(tap, f.fluid) < need {
+            self.net.wait_take(tap, f.fluid, need);
+            return false;
+        }
+        *have += self.net.take(tap, need).amount;
+        *have >= f.amount
+    }
+
     /// As `draw_in`, for a fluid that has to have a certain temperature. It has no
     /// part in rounds.
     #[cold]
@@ -528,6 +546,14 @@ impl World {
         let info = self.ents.info(self.crafters.hot[i].id).expect("row without entity");
         let (plan, recipe) = (&self.protos.plans[info.proto.idx()], self.crafter_recipe(i));
         self.protos.recipe_boxes(plan, recipe, true, k).map(|b| plan[b].capacity).sum()
+    }
+
+    /// Whether the box of a crafter's `k`-th fluid product, or ingredient, is a
+    /// piece of the pipe it is on.
+    pub(crate) fn box_is_pipe(&self, id: EntityId, recipe: RecipeId, output: bool, k: usize) -> bool {
+        let Some(info) = self.ents.info(id) else { return false };
+        let plan = &self.protos.plans[info.proto.idx()];
+        self.protos.recipe_box(plan, recipe, output, k).is_some_and(|b| plan[b].through)
     }
 
     /// The taps of the openings that a crafter's `k`-th fluid, ingredients before
