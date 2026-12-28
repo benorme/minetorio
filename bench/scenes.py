@@ -579,6 +579,17 @@ def trains(d):
     s.train(120, "before", [["a", 900], "far"], "rocket-fuel", wagons=2)
     yield s.done()
 
+    # How far before a red signal does it brake? Two tiles apart, for the places between two ticks.
+    for x in range(200, 212, 2):
+        s = Track(d, "train-red-signal-%d" % x, "stops at a signal, someone stands behind it", 360)
+        s.station(350, "far")
+        s.signal(x)
+        s.train(40, "engine", ["far"], "rocket-fuel", wagons=1)
+        wrong = s.wrong
+        s.train(280, "before", None, "rocket-fuel")
+        s.wrong = wrong
+        yield s.done()
+
     s = Track(d, "train-past-signals", "past nine signals that are all green", 1300)
     s.station(1200, "far")
     for x in range(100, 1000, 100):

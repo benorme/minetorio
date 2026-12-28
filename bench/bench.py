@@ -254,16 +254,18 @@ def room(scene, key, a, b):
     return max(PIECES, a * SHARE, hand)
 
 
-def journey(path):
-    """A carriage's way, one place a tick in 1/256 tile: speeds in tiles per second."""
-    at = lambda t: path[min(max(t, 0), len(path) - 1)] / 256
-    speed = lambda t: (at(t + 5) - at(t - 5)) * 6
-    top = max(speed(t) for t in range(5, len(path)))
-    rest = next((t for t in range(1, len(path)) if path[t] == path[-1]), 0)
-    # It brakes from the last tick at which it was as fast as ever, to a share.
-    brake = max(t for t in range(5, len(path)) if speed(t) >= top * 0.995)
+def journey(path, speeds):
+    """A carriage's way: places in 1/256 tile and speeds in millionths of a tile, after every tick."""
+    speed = lambda t: speeds[t] * 60 / 1e6
     out = {"speed after %2d s" % s: speed(60 * s) for s in (1, 2, 5, 10)}
-    out.update({"top speed": top, "braking, tiles": at(rest) - at(brake), "way, tiles": at(rest) - at(0), "at rest, s": rest / 60})
+    if not any(speeds):
+        return out
+    top = max(speeds)
+    # It brakes from the last tick at which it was as fast as ever.
+    brake = max(t for t, v in enumerate(speeds) if v == top)
+    rest = max(t for t, v in enumerate(speeds) if v)
+    out.update({"top speed": top * 60 / 1e6, "braking, tiles": sum(speeds[brake + 1:]) / 1e6,
+                "way, tiles": (path[-1] - path[0]) / 256, "at rest, s": rest / 60})
     return out
 
 
@@ -275,7 +277,7 @@ def compare(scene, game, ours):
     a, b = {**first(scene, game), **figures(scene, game)}, {**first(scene, ours), **figures(scene, ours)}
     rows = []
     for name in game.get("paths", {}):
-        x, y = journey(game["paths"][name]), journey(ours["paths"][name])
+        x, y = (journey(r["paths"][name], r["speeds"][name]) for r in (game, ours))
         rows += [((1, name, k if name == "engine" else name + ", " + k), x[k], y[k], abs(x[k] - y[k]) > max(0.1, x[k] * SHARE)) for k in x]
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
