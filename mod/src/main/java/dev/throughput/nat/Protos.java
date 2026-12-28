@@ -33,11 +33,11 @@ public final class Protos {
 		}
 	}
 
-	/** {@code entityClass} is a {@code Layout.CLASS_*}; {@code variant} a {@code Layout.BELT_*} for belts. */
+	/** {@code entityClass} is a {@code Layout.CLASS_*}; {@code variant} a {@code Layout.BELT_*} for belts, {@code speed} theirs in 1/256 tile a tick. */
 	public record EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
-			int variant, int filterSlots, long mask) {
+			int variant, int filterSlots, long mask, int speed) {
 		public EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories) {
-			this(name, w, h, height, flags, entityClass, moduleSlots, categories, 0, 0, 0);
+			this(name, w, h, height, flags, entityClass, moduleSlots, categories, 0, 0, 0, 0);
 		}
 
 		public boolean is(int flag) {
@@ -129,7 +129,8 @@ public final class Protos {
 		this.tiles = rows(w.protoTable(Layout.TABLE_TILES), (n, s) -> new TileProto(n, u8(s, 0), mask(s, 1)));
 		this.items = rows(w.protoTable(Layout.TABLE_ITEMS), (n, s) -> new ItemProto(n, s.get(Layout.I32, 0), id16(s, 4), u8(s, 6)));
 		this.entities = rows(w.protoTable(Layout.TABLE_ENTITIES), (n, s) -> new EntityProto(n, u8(s, 0), u8(s, 1), u8(s, 2), u8(s, 3), u8(s, 4),
-				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16)), mask(s, 18)));
+				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16)), mask(s, 18),
+				s.byteSize() < 28 ? 0 : Short.toUnsignedInt(s.get(Layout.U16, 26))));
 		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4),
 				s.get(Layout.I32, 8), s.get(Layout.I32, 12)));
 		this.fluids = rows(w.protoTable(Layout.TABLE_FLUIDS), (n, s) -> new FluidProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));

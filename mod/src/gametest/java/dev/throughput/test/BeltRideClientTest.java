@@ -1,0 +1,200 @@
+package dev.throughput.test;
+
+import dev.throughput.client.ThroughputClient;
+import dev.throughput.nat.Layout;
+import dev.throughput.nat.Protos;
+import dev.throughput.sim.Action;
+import dev.throughput.sim.SimHost;
+import dev.throughput.world.Scale;
+import dev.throughput.world.Surfaces;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Locale;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Stands on a belt that runs straight, over a splitter, round a bend and off its end, and is
+ * taken along at its speed, without the server pulling anybody back.
+ */
+public final class BeltRideClientTest implements FabricClientGameTest {
+	private static final int EAST = 4;
+	private static final int SOUTH = 8;
+	/** Tiles a tick of the sim: 8 of 256. */
+	private static final double SPEED = 8 / 256.0;
+	private static final double Z = 50.5;
+
+	private ClientGameTestContext context;
+	private TestSingleplayerContext game;
+
+	/** Where the player is, in tiles, and when, in ticks of the sim. */
+	private record Seen(double x, double z, double up, double at) {
+		static Seen of(Minecraft mc) {
+			Vec3 p = mc.player.position();
+			return new Seen(p.x / Scale.BLOCKS_PER_TILE, p.z / Scale.BLOCKS_PER_TILE, p.y - Surfaces.PART_Y, ThroughputClient.sim().simTime());
+		}
+	}
+
+	private static void check(boolean ok, String what) {
+		if (!ok) {
+			throw new AssertionError(what);
+		}
+	}
+
+	private static void near(String what, double want, double got, double by) {
+		check(Math.abs(want - got) <= by, String.format(Locale.ROOT, "%s: expected %.3f, got %.3f", what, want, got));
+	}
+
+	private void command(String c) {
+		this.game.getServer().runCommand(c);
+	}
+
+	private Seen here() {
+		return this.context.computeOnClient(Seen::of);
+	}
+
+	private void build(String name, double x, double z, int dir) {
+		this.context.runOnClient(mc -> {
+			Protos p = ThroughputClient.sim().protos();
+			int proto = 0;
+
+			while (!p.entities.get(proto).name().equals(name)) {
+				proto++;
+			}
+
+			ThroughputClient.sim().push(Action.build(0, proto, (int) (x * Layout.FX), (int) (z * Layout.FX), dir, p.baseQuality, 0));
+		});
+	}
+
+	/** On the belt or beside it, looking east. */
+	private void stand(double x, double z) {
+		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %.2f %.2f -90 40", Scale.blocks(x), Surfaces.PART_Y + 0.5, Scale.blocks(z)));
+		this.context.waitTicks(4);
+	}
+
+	/** Speed along the belt over some ticks, in its own. */
+	private double pace(double x, Runnable then) {
+		stand(x, Z);
+		then.run();
+		this.context.waitTicks(4);
+		Seen a = here();
+		this.context.waitTicks(16);
+		Seen b = here();
+		check(b.up > 0.4 && a.up > 0.4, "still on the belt, at " + b);
+		return (b.x - a.x) / (b.at - a.at) / SPEED;
+	}
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		if (!Which.runs(this, true)) {
+			return;
+		}
+
+		this.context = context;
+		Path yard = Path.of("ride-yard.tps").toAbsolutePath();
+
+		try (InputStream in = BeltRideClientTest.class.getResourceAsStream("/yard.tps")) {
+			Files.copy(in, yard, StandardCopyOption.REPLACE_EXISTING);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+
+		try (TestSingleplayerContext g = context.worldBuilder().create()) {
+			this.game = g;
+			command("gamemode creative @a");
+			command("throughput open " + yard);
+			command("execute as @a run throughput goto surface-0");
+			context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null);
+			// Whoever builds must not stand there, and creative players fall out of the air only by themselves.
+			context.runOnClient(mc -> mc.player.getAbilities().flying = false);
+			stand(44, 47);
+
+			for (int x = 38; x <= 45; x++) {
+				build("slatway", x + 0.5, Z, EAST);
+			}
+
+			build("slat-fork", 46.5, 51, EAST);
+
+			for (int x = 47; x <= 50; x++) {
+				build("slatway", x + 0.5, Z, EAST);
+			}
+
+			for (int z = 50; z <= 54; z++) {
+				build("slatway", 51.5, z + 0.5, SOUTH);
+			}
+
+			context.waitTicks(20);
+			int shape = g.getServer().computeOnServer(s -> SimHost.active().at(0, 51, 50).shape());
+			check(shape == Layout.SHAPE_BELT_RIGHT, "there is a bend, shape " + shape);
+			ride();
+			walking();
+			beside();
+		}
+	}
+
+	private void ride() {
+		stand(38.3, Z);
+		Seen start = here();
+		Seen fork = null;
+		Seen last = start;
+		double jump = 0;
+
+		for (int i = 0; i < 600; i++) {
+			this.context.waitTick();
+			Seen now = here();
+			// A pull by the server is a step back, or a jump.
+			jump = Math.max(jump, Math.hypot(now.x - last.x, now.z - last.z));
+			check(now.x > last.x - 0.02 && now.z > last.z - 0.02, "never back: from " + last + " to " + now);
+			fork = fork == null && now.x > 47 ? now : fork;
+
+			if (now.x < 50.9) {
+				near("in the middle of the belt at " + now, Z, now.z, 0.05);
+			}
+
+			if (now.up < 0.1) {
+				break;
+			}
+
+			last = now;
+		}
+
+		check(fork != null, "over the splitter: got as far as " + last);
+		near("the speed of the belt, over the splitter", SPEED, (fork.x - start.x) / (fork.at - start.at), SPEED * 0.12);
+		near("round the bend, in the middle of the belt", 51.5, last.x, 0.1);
+		near("off its end", 55, last.z, 0.2);
+		check(jump < 0.3, "smoothly, the longest step was " + jump);
+		this.context.waitTicks(10);
+		Seen end = here();
+		double off = this.game.getServer().computeOnServer(s -> {
+			Vec3 p = s.getPlayerList().getPlayers().getFirst().position();
+			return Math.hypot(p.x / Scale.BLOCKS_PER_TILE - end.x, p.z / Scale.BLOCKS_PER_TILE - end.z);
+		});
+		near("the server has the player at the same place", 0, off, 0.02);
+		near("and there one stands", end.z, last.z, 0.3);
+	}
+
+	/** On foot in this game one does 4.3 blocks a second, which is 1.15 of this belt. */
+	private void walking() {
+		near("standing still", 1, pace(39, () -> {
+		}), 0.12);
+		near("walking with it", 2.15, pace(39, () -> this.context.getInput().holdKey(o -> o.keyUp)), 0.25);
+		this.context.getInput().releaseKey(o -> o.keyUp);
+		near("walking against it", -0.15, pace(43, () -> this.context.getInput().holdKey(o -> o.keyDown)), 0.25);
+		this.context.getInput().releaseKey(o -> o.keyDown);
+	}
+
+	private void beside() {
+		stand(42, 49.2);
+		Seen a = here();
+		this.context.waitTicks(20);
+		Seen b = here();
+		near("beside the belt one stays", 0, Math.hypot(b.x - a.x, b.z - a.z), 0.01);
+	}
+}

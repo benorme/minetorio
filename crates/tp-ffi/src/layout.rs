@@ -717,7 +717,8 @@ pub const TABLE_ITEMS: u32 = 1;
 /// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),
 /// variant u8 (BELT_* for belts, the side of the square a drill works in tiles,
 /// PUMP_GROUND for a pump that draws from the ground, else 0),
-/// filter_slots u16, mask u64 (the ground it cannot stand on, see TABLE_TILES)
+/// filter_slots u16, mask u64 (the ground it cannot stand on, see TABLE_TILES),
+/// speed u16 (of a belt, 1/256 tile a tick, else 0)
 pub const TABLE_ENTITIES: u32 = 2;
 /// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles), day_phase u32
 /// (time of day at tick 0 in 1/2^24, from noon), day_length u32 (ticks, 0 if
