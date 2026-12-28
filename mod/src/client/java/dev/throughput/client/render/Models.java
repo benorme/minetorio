@@ -7,6 +7,7 @@ import dev.throughput.client.SimClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.world.FieldBlock;
 import dev.throughput.world.Look;
 import dev.throughput.world.PartBlock;
 import java.io.IOException;
@@ -171,11 +172,16 @@ public final class Models {
 	}
 
 	public static void register() {
+		FieldModel.colour(Throughput.FIELDS.values().toArray(Block[]::new));
 		PreparableModelLoadingPlugin.register((shared, executor) -> CompletableFuture.supplyAsync(() -> load(shared.resourceManager()), executor),
 				(source, context) -> {
 					Root root = new Root(source);
 
 					context.registerBlockStateResolver(Throughput.LAID, resolver -> resolver.setModel(Throughput.LAID.defaultBlockState(), new Floor()));
+
+					for (FieldBlock block : Throughput.FIELDS.values()) {
+						context.registerBlockStateResolver(block, resolver -> block.getStateDefinition().getPossibleStates().forEach(s -> resolver.setModel(s, new Field())));
+					}
 
 					for (Block block : new Block[] {Throughput.PART, Throughput.ORE}) {
 						context.registerBlockStateResolver(block,
@@ -242,6 +248,22 @@ public final class Models {
 		@Override
 		public Object visualEqualityGroup(BlockState state) {
 			return this;
+		}
+
+		@Override
+		public void resolveDependencies(Resolver resolver) {
+		}
+	}
+
+	private record Field() implements BlockStateModel.UnbakedRoot {
+		@Override
+		public BlockStateModel bake(BlockState state, ModelBaker baker) {
+			return new FieldModel(state);
+		}
+
+		@Override
+		public Object visualEqualityGroup(BlockState state) {
+			return state;
 		}
 
 		@Override

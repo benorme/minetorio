@@ -590,13 +590,8 @@ public final class SimHost implements AutoCloseable {
 			}
 		}
 		case SimEvent.OreGone o -> {
-			// What it was is known only as long as the old chunk is at hand; it was read when the drill was built.
-			Tiles old = drop(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
-			int was = old == null ? 0 : old.ore()[ChunkData.index(o.x(), o.z())];
-
-			if (was > 0) {
-				this.sync.spent(o.surface(), o.x(), o.z(), this.protos.resources.get(was - 1).name());
-			}
+			drop(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
+			this.sync.spent(o.surface(), o.x(), o.z(), this.protos.resources.get(o.resource()).name());
 		}
 		case SimEvent.EntityEvent e -> {
 			Protos.EntityProto p = this.protos.entity(e.entity().proto());

@@ -1,0 +1,8 @@
+{
+	"values": [
+		"throughput:iron-ore_field",
+		"throughput:copper-ore_field",
+		"throughput:coal_field",
+		"throughput:stone_field"
+	]
+}

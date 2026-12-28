@@ -1,5 +1,6 @@
 package dev.throughput.test;
 
+import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.Placing;
 import dev.throughput.client.ThroughputClient;
@@ -302,6 +303,7 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		double longest = 0;
 		double shortest = Double.MAX_VALUE;
 		int ticks = 0;
+		int stood = 0;
 		this.context.getInput().holdKey(o -> o.keyUp);
 
 		for (; ticks < 200 && last.z < 68.4; ticks++) {
@@ -309,7 +311,10 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 			Seen now = here();
 			check(now.z > last.z - 0.001, "always on across: from " + last + " to " + now);
 
-			if (last.z > 60.5 && now.z < 67.5) {
+			if (now.at - last.at < 1) {
+				// The sim was too far behind and has left out the lost time: for that tick the belts stand too.
+				stood++;
+			} else if (last.z > 60.5 && now.z < 67.5) {
 				longest = Math.max(longest, now.x - last.x);
 				shortest = Math.min(shortest, now.x - last.x);
 			}
@@ -318,6 +323,8 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		}
 
 		this.context.getInput().releaseKey(o -> o.keyUp);
+		Throughput.LOG.info("TEST over the bus in {} ticks, in {} of them the sim stood still", ticks, stood);
+		check(stood <= ticks / 4, "the sim runs: it stood still in " + stood + " of " + ticks + " ticks");
 		check(last.z >= 68.4, "over the bus in " + ticks + " ticks, got to " + last);
 		// Three ticks of the sim to one of the game's, each an eighth of a tile.
 		near("the longest step along it", 3 / 8.0, longest, 0.02);

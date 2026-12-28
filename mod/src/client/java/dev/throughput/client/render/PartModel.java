@@ -92,7 +92,11 @@ public final class PartModel implements BlockStateModel {
 			}
 		}
 
-		OreField.emit(out, level, view, models, statics, pos, x, z, p != null);
+		// In an ordinary world ore is blocks, and those draw themselves.
+		if (view.y() == Surfaces.PART_Y && Surfaces.sheet(view.surface()) == null) {
+			OreField.emit(out, level, view, models, statics, pos, x, z, p != null);
+		}
+
 		emit(out, models.track(statics, x, z), 0);
 	}
 

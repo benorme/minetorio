@@ -664,13 +664,13 @@ public final class PlacingClientTest implements FabricClientGameTest {
 
 	/** The pick key, as one meets it: with a full bar, something in hand, from afar, and with and without the thing in the bag. */
 	private void picking() {
-		// The crate the yard came with, from the yard and from further off outside of it, where nothing stands between.
-		double[][] from = {{1.5, -1.5}, {1.5, -15.5}};
+		// Crates the yard came with: one from right before it, and the last of their row from beyond its end, where nothing stands between.
+		double[][] from = {{1.5, -1.5, 1.5, -3.5}, {28.5, -3.5, 16.5, -3.5}};
 		command("gamemode creative @a");
 
 		for (double[] at : from) {
-			String far = " from " + Math.abs(at[1] + 3.5) + " tiles off";
-			look(at[0], at[1], 1.5, 0.7, -3.5);
+			String far = " from " + Math.hypot(at[0] - at[2], at[1] - at[3]) + " tiles off";
+			look(at[0], at[1], at[2], 0.7, at[3]);
 			command("clear @a");
 			this.context.waitTicks(4);
 			pick();
