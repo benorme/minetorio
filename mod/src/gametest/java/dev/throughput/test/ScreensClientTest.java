@@ -887,6 +887,23 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		picture("belt", Layout.CLASS_BELT, d -> d.fact(Layout.FACT_BELT_ITEMS, 0) > 4);
 		picture("splitter", Layout.CLASS_BELT, d -> d.fact(Layout.FACT_IN_SIDE, -1) >= 0);
 		picture("lab", Layout.CLASS_LAB, d -> true);
+		picture("train", Layout.CLASS_STOCK, d -> d.has(Part.TRAIN) && !d.part(Part.TRAIN).schedule().stops.isEmpty());
+		picture("landing-pad", Layout.CLASS_CHEST, d -> d.has(Part.DOCK) && !d.part(Part.DOCK).hub());
+		picture("collector", Layout.CLASS_COLLECTOR, d -> d.has(Part.COLLECTOR));
+		picture("hub", Layout.CLASS_CHEST, d -> d.has(Part.SHIP));
+		scene("hub", () -> {
+			int id = find("a hub", Layout.CLASS_CHEST, d -> d.has(Part.SHIP) && d.part(Part.SHIP).schedule().stops.size() > 1);
+			visit(id);
+			press("Orders");
+			away();
+			shot("menu-hub-orders");
+			boolean paused = part(id, Part.SHIP).paused();
+			press(paused ? "Paused" : "Automatic");
+			until("a pause, or its end", () -> part(id, Part.SHIP).paused() != paused);
+			int stops = part(id, Part.SHIP).schedule().stops.size();
+			press("Remove stop 1");
+			until("a stop less", () -> part(id, Part.SHIP).schedule().stops.size() == stops - 1);
+		});
 		picture("reactor", Layout.CLASS_REACTOR, d -> true);
 		picture("turbine", Layout.CLASS_GENERATOR, d -> d.has(Part.FLUIDS));
 		picture("accumulator", Layout.CLASS_SOURCE, d -> d.fact(Layout.FACT_CHARGE_CAPACITY, 0) > 0);
