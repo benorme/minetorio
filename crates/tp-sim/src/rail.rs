@@ -1307,7 +1307,7 @@ impl World {
     }
 
     /// Paint a stop or a carriage. False for anything else.
-    pub(crate) fn set_colour(&mut self, id: EntityId, colour: u32) -> bool {
+    fn set_colour(&mut self, id: EntityId, colour: u32) -> bool {
         let row = match self.ents.locate(id) {
             Some((Class::TrainStop, i)) => &mut self.rails.stops[i].colour,
             Some((Class::Stock, i)) => &mut self.rails.stock[i].colour,

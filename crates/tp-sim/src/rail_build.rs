@@ -133,12 +133,6 @@ impl WorldBuilder {
         Ok(id)
     }
 
-    /// Paint a stop or a carriage, `0xRRGGBB`.
-    pub fn colour(&mut self, id: EntityId, colour: u32) {
-        let ok = self.w.set_colour(id, colour);
-        self.count(ok);
-    }
-
     /// Settings of a stop that was placed with `entity`.
     pub fn stop_settings(&mut self, id: EntityId, set: &StopSetup) {
         let ok = self.w.stop_set(id, &set.name, set.limit, set.priority, set.enabled);
