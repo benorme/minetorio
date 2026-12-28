@@ -1,7 +1,7 @@
 {
  "name": "sheet-36",
  "family": "Creatures",
- "title": "Biters and spitters (items 260 to 267)",
+ "title": "Biters and spitters (items 600 to 607)",
  "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
  "note": "What attacks the factory on Nauvis. Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. Both come from real beetles. The biter is a tiger beetle: low, long-legged, all jaws. The spitter is a bombardier beetle, the one that really shoots boiling acid: head down, tail raised. The four sizes differ in build as well as in scale.",
  "groups": [
@@ -11,7 +11,7 @@
    "across": 2,
    "items": [
     {
-     "n": 260,
+     "n": 600,
      "key": "small-biter",
      "name": "Small biter",
      "note": "Bare shell, long feelers, thin sickle jaws",
@@ -21,7 +21,7 @@
      }
     },
     {
-     "n": 261,
+     "n": 601,
      "key": "medium-biter",
      "name": "Medium biter",
      "note": "A brim round the shell, a tooth in each jaw",
@@ -31,7 +31,7 @@
      }
     },
     {
-     "n": 262,
+     "n": 602,
      "key": "big-biter",
      "name": "Big biter",
      "note": "Two horns forward from the shoulders, ribs down the back",
@@ -41,7 +41,7 @@
      }
     },
     {
-     "n": 263,
+     "n": 603,
      "key": "behemoth-biter",
      "name": "Behemoth biter",
      "note": "A great horn over the head, thorns down the back, old chalk grown on it",
@@ -58,7 +58,7 @@
    "across": 2,
    "items": [
     {
-     "n": 264,
+     "n": 604,
      "key": "small-spitter",
      "name": "Small spitter",
      "note": "A plain bulb on thin legs",
@@ -69,7 +69,7 @@
      }
     },
     {
-     "n": 265,
+     "n": 605,
      "key": "medium-spitter",
      "name": "Medium spitter",
      "note": "Acid shows through its sides",
@@ -80,7 +80,7 @@
      }
     },
     {
-     "n": 266,
+     "n": 606,
      "key": "big-spitter",
      "name": "Big spitter",
      "note": "Three thorns down the bulb, spiked shoulders",
@@ -91,7 +91,7 @@
      }
     },
     {
-     "n": 267,
+     "n": 607,
      "key": "behemoth-spitter",
      "name": "Behemoth spitter",
      "note": "Six chimneys on the bulb",
