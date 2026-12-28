@@ -11,6 +11,10 @@
  {"x":100,"z":-250,"floor_uv":[128,192],"ground_uv":[128,448],"soil_shape":11,"plant_turn":2},
  {"x":1234,"z":987,"floor_uv":[64,96],"ground_uv":[320,352],"soil_shape":1,"plant_turn":15},
  {"x":-4096,"z":2047,"floor_uv":[0,480],"ground_uv":[0,224],"soil_shape":6,"plant_turn":7}],
+"wild":[
+ {"key":"tree-01","px":0,"pz":0,"turn":0,"scale":0.9071},
+ {"key":"tree-01","px":384,"pz":-128,"turn":13,"scale":0.96},
+ {"key":"tree-01","px":-5121,"pz":70003,"turn":13,"scale":0.8694}],
 "worlds":[
  {"x":3,"z":5,"around":["ground","ground","ground","concrete","concrete","concrete","concrete","concrete","concrete"],"quads":[
   {"sheet":"sheet","face":"up","pos":[[0,0,0],[0,0,32],[32,0,32],[32,0,0]],"uv":[[96,160],[96,192],[128,192],[128,160]]},

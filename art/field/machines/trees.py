@@ -540,7 +540,7 @@ def fallen():
     m = Model("dead-dry-hairy-tree", (2, 2), None, overhang=True, res=32, contact=0)
     p, c = m.part("sheets"), (32, 32)
     pic = Pic(W, H)                                 # from the side: the plate at the left, the crown at the right
-    for a, ln, w, x in ((24, 40, 3.6, 62), (58, 36, 3.2, 70), (-12, 30, 2.8, 52), (84, 28, 3, 74)):
+    for a, ln, w, x in ((24, 40, 3.6, 62), (58, 36, 3.2, 70), (-12, 30, 2.8, 52), (70, 20, 2.6, 76)):
         limb(pic, B, x, H - 12, a, ln, w, 11 + int(a), rise=.1, forks=3, angle=38, curl=2)
     beard(pic, 7, .6, 18)
     limb(pic, B, 16, H - 10, 90, 62, 13, 5, forks=0, thin=.6)

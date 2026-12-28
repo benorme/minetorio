@@ -4,7 +4,8 @@
   module     machines/<module>.py, whose MODELS has the item
   (w, h)     footprint in tiles, facing north
   era        how worn it is (painters.EARLY, MIDDLE, LATE, or NEW: late, but works in dirt)
-  design     the approved exploration folder that `build.py --check` compares with
+  design     the approved exploration folder that `build.py --check` compares with, or DECIDED: drawn here at the owner's
+             word "go ahead with what you decide", so the check compares it with what was last recorded
   caption    the line shown with it
 and, where they apply:
   tiles      it stands beside its own kind, so its grain runs on from tile to tile
@@ -22,6 +23,7 @@ and, where they apply:
   hidden     part: (faces, when): faces that what lies beside them covers, so that the game can leave
              them out. `level`: whatever is beside is as high, and not a drop. `soil`: it is one of the soils
   sheets     drawing beside the model's own texture: what is on it. Made by SHEETS in the module
+  leafy      cut-out foliage: its texture's smaller sizes must keep their cover, or it thins out with distance
   variant_of this is a second texture, or a second body, of that item
   notes      what else the mod must know
 Lengths are pixels, 32 to a tile. Drivers: `work` seconds spent working, `progress` 0 to 1,
@@ -31,15 +33,16 @@ build.py checks the table against the models and puts it in manifest.json."""
 from painters import EARLY, LATE, MIDDLE, NEW
 
 ITEMS = {}
+DECIDED = "decided"
 
 
 def item(key, module, footprint, era, design, caption, *, tiles=False, worn=(), shapes=None, bits=None, codes=None, moves=None, states=None,
-         attach=None, screens=None, opacity=None, laid=None, hidden=None, sheets=None, variant_of=None, notes=""):
+         attach=None, screens=None, opacity=None, laid=None, hidden=None, sheets=None, leafy=False, variant_of=None, notes=""):
     if key in ITEMS:
         raise ValueError(key + " is in the table twice")
     ITEMS[key] = dict(module=module, footprint=footprint, era=era, design=design, caption=caption, tiles=tiles, worn=worn,
                       shapes=shapes or {}, bits=bits or {}, codes=codes, moves=moves or {}, states=states or {}, attach=attach or {}, screens=screens or {},
-                      opacity=opacity or {}, laid=laid or {}, hidden=hidden or {}, sheets=sheets or {}, variant_of=variant_of, notes=notes)
+                      opacity=opacity or {}, laid=laid or {}, hidden=hidden or {}, sheets=sheets or {}, leafy=leafy, variant_of=variant_of, notes=notes)
 
 
 JOINED = {c: "joined " + ", ".join(s for s, b in (("north", 1), ("east", 2), ("south", 4), ("west", 8)) if c & b) if c else "alone" for c in range(16)}
@@ -425,3 +428,33 @@ for key, caption in (("artificial-yumako-soil", "Red laterite raked in ridges, w
          bits={1: "the kind of its north-west corner", 2: "of its north-east corner", 4: "of its south-west corner", 8: "of its south-east corner"},
          notes="The variant is not free: it comes from the kinds of the four corners, so that neighbours meet. Never turn it, for its ridges run west to east. "
                "It lies 1 px high on the ground.")
+
+# ---- trees ----------------------------------------------------------------------------
+LEAVES = {0: "in full leaf", 1: "a third of its leaves gone, some sallow", 2: "a few sallow leaves on bare limbs", 3: "bare and grey"}
+STANDS = dict(rule="wild", turns=16, scale=(.86, 1.16))         # laying.wild: turned and sized by its position
+for key, tall, caption in (
+        ("tree-01", 6.8, "English oak: short bole, wide dome of dark leaves"),
+        ("tree-02", 8.4, "European larch: airy tiers that turn up at the ends"),
+        ("tree-02-red", 8.4, "The same larch in its autumn gold"),
+        ("tree-03", 9.4, "Lombardy poplar: a tall narrow spire, leafy to the ground"),
+        ("tree-04", 7.6, "Silver birch: white bole, thin crown, hanging twigs"),
+        ("tree-05", 4.5, "Coppiced hazel: a round thicket with no trunk"),
+        ("tree-06", 4.8, "Old olive: fat split bole, clouds of grey-green leaves"),
+        ("tree-06-brown", 4.8, "The same olive, browned by drought"),
+        ("tree-07", 8.9, "Norway spruce: dense dark blue-green cone"),
+        ("tree-08", 7.8, "Montpellier maple: smooth grey bole, tall full crown"),
+        ("tree-08-brown", 7.8, "The same maple, turned brown"),
+        ("tree-08-red", 7.8, "The same maple, turned dull red"),
+        ("tree-09", 5.8, "Umbrella thorn: a flat green table on spread limbs"),
+        ("tree-09-brown", 5.8, "The same thorn, dry and straw-brown"),
+        ("tree-09-red", 5.8, "The same thorn, rust-red")):
+    item(key, "trees", (1, 1), MIDDLE, DECIDED, caption, shapes=LEAVES, laid=STANDS, leafy=True)
+for key, size, caption in (
+        ("dead-grey-trunk", (2, 2), "An oak long dead: hollow grey bole, snapped off"),
+        ("dead-tree-desert", (2, 2), "Camel thorn, bleached and bent where it dried"),
+        ("dry-tree", (1, 1), "Young spruce, dead on its feet, twigs snapped short"),
+        ("dry-hairy-tree", (2, 2), "Dying oak hung with curtains of beard lichen"),
+        ("dead-dry-hairy-tree", (2, 2), "The same, blown over: root plate up, limbs in the air"),
+        ("ashland-lichen-tree", (1, 1), "Charred trunk, frosted with the pale lichen of new lava")):
+    item(key, "trees", size, MIDDLE, DECIDED, caption, laid=STANDS, leafy=True)
+item("ashland-lichen-tree-flaming", "trees", (1, 1), MIDDLE, DECIDED, "The same trunk, its cracks still alight", laid=STANDS, leafy=True)

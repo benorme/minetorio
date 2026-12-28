@@ -1,4 +1,4 @@
-"""How floors, made ground, soils and plants are laid: the rules, as code to copy.
+"""How floors, made ground, soils, plants and wild things are laid: the rules, as code to copy.
 
 Nothing here is random and nothing is kept: what a tile shows follows from its place and
 from what lies beside it. x runs east and z south, in tiles; both may be negative, and a
@@ -71,6 +71,14 @@ def plant_turn(x, z):
 def plant_stage(grown):
     """A plant's shape code, from how far it has grown, 0 to 1. The design says only that 4 is ripe."""
     return 4 if grown >= 1 else int(grown * 4)
+
+
+def wild(key, px, pz):
+    """How a thing that grew or fell where it is stands: its direction in `turns`-ths of a circle, clockwise, and its size.
+    px, pz is its position as the core holds it, in 1/256 tile, for these do not stand on the grid."""
+    it = LAID[key]
+    lo, hi = it["scale"]
+    return (hash_(px, pz, 23) >> 4) % it["turns"], lo + (hi - lo) * (hash_(px, pz, 24) >> 4 & 255) / 255
 
 
 # ---- quads --------------------------------------------------------------------------------
@@ -253,13 +261,15 @@ def join(tiles):
 
 
 # ---- for a test in another language -----------------------------------------------------------
+WILD = ("tree-01",)
 PLACES = [(0, 0), (1, 0), (0, 1), (7, 7), (8, 0), (0, 8), (-1, -1), (-8, 3), (-9, -17), (100, -250), (1234, 987), (-4096, 2047)]
 
 
 def answers():
     """The rules at a few places, and all the quads of the middle of a few 3 by 3 pieces of world."""
     out = {"places": [{"x": x, "z": z, "floor_uv": floor_patch(x, z), "ground_uv": ground_patch(x, z), "soil_shape": soil_shape(x, z), "plant_turn": plant_turn(x, z)}
-                      for x, z in PLACES], "worlds": []}
+                      for x, z in PLACES],
+           "wild": [{"key": k, "px": x, "pz": z, "turn": wild(k, x, z)[0], "scale": round(wild(k, x, z)[1], 4)} for k in WILD for x, z in ((0, 0), (384, -128), (-5121, 70003))], "worlds": []}
     a, b, g, d = "concrete", "refined-concrete", GROUND, DROP
     h, r, f, s, l = "hazard-concrete", "hazard-concrete/right", "foundation", "space-platform-foundation", "landfill"
     for x, z, rows in ((3, 5, (g, g, g, a, a, a, a, a, a)), (-1, -9, (b, b, b, a, a, g, a, a, g)), (3, 5, (h,) * 9), (4, 0, (a, a, a, h, r, h, h, h, b)),
