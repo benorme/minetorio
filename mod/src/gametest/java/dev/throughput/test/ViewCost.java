@@ -161,6 +161,11 @@ public final class ViewCost implements ClientModInitializer {
 			plan(mc);
 		}
 
+		// The factory's own hour comes back once a second, and at night there is nothing to see of a herd.
+		if (HERDS != null && this.step > 1 && mc.getSingleplayerServer() != null && mc.level != null && mc.level.getGameTime() % 5 == 0) {
+			command(mc, "time of throughput:surface_0 set 6000");
+		}
+
 		if (this.flying > 0) {
 			this.flying--;
 			mc.player.setPos(mc.player.getX() + SPEED, mc.player.getY(), mc.player.getZ());
