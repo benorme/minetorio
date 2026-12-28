@@ -51,6 +51,9 @@ import net.minecraft.world.phys.HitResult;
  * {@code -Pordinary=<file.tps>} adds the machines of that file, on real hills, with a drill on ore.
  */
 public final class OrdinaryClientTest implements FabricClientGameTest {
+	/** No force named, which is the sender's own. A number would be a force of this world: 0 is the enemy's. */
+	private static final int OWN_FORCE = 255;
+
 	/** What the machines of a file are called; {@code drill} is empty where there is no ore to be had. */
 	private record Kit(String drill, String belt, String arm, String chest, String furnace, String solar, String pole, String ore, String fuel, String made) {
 	}
@@ -271,7 +274,7 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		};
 		this.game.getServer().runOnServer(s -> {
 			SimHost.active().addListener(listen);
-			SimHost.active().tell(Action.build(surface, proto(name), (this.ox + tx) * 256 + 128, (this.oz + tz) * 256 + 128, 0, plain(), 0));
+			SimHost.active().tell(Action.build(surface, proto(name), (this.ox + tx) * 256 + 128, (this.oz + tz) * 256 + 128, 0, plain(), OWN_FORCE));
 		});
 		this.context.waitTicks(5);
 		this.game.getServer().runOnServer(s -> SimHost.active().removeListener(listen));
