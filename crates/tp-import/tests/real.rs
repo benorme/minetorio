@@ -139,7 +139,9 @@ fn arrows_point_to_where_things_go() {
 #[test]
 fn walls_and_chests_stand_one_way() {
     let Some(path) = real() else { return };
-    let p = protos::parse(&std::fs::read_to_string(path.join("prototypes.json")).unwrap()).unwrap();
+    let text = |name: &str| std::fs::read_to_string(path.join(name)).unwrap();
+    let [defines, footprints] = ["defines.json", "footprints.json"].map(|n| serde_json::from_str(&text(n)).unwrap());
+    let p = tp_import::names::Names::new(&text("prototypes.json"), &defines, &footprints, &[], None).unwrap().protos;
     let stands = |name: &str| p.entities[p.entity(name).unwrap_or_else(|| panic!("no {name}")).idx()].stands(Dir::E);
     for name in ["stone-wall", "steel-chest", "medium-electric-pole", "small-lamp", "gun-turret", "beacon", "pipe", "solar-panel", "roboport", "lab"] {
         assert_eq!(stands(name), Dir::N, "{name}");

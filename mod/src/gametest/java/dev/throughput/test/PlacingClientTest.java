@@ -12,17 +12,20 @@ import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -44,6 +47,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 	private static final String BELT = "yard-slatway";
 	private static final String CRATE = "yard-crate";
 	private static final String ARM = "yard-claw";
+	private static final String WALL = "yard-stone-wall";
 	private static final int NORTH = 0;
 	private static final int EAST = 4;
 
@@ -100,6 +104,8 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			runsOut();
 			next();
 			once();
+			walls();
+			bright();
 			close();
 			menu();
 			truth();
@@ -356,6 +362,124 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			look(x, 62.5, x, 58.5);
 			check(!tile(ghost()).equals(first), item + ": where the first one stands there is no room");
 		}
+	}
+
+	/** Without moving, to a place on the ground, in tiles. */
+	private void aim(double atX, double atZ) {
+		double[] eye = this.context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getEyeY(), mc.player.getZ()});
+		double dx = Scale.blocks(atX) - eye[0];
+		double dz = Scale.blocks(atZ) - eye[2];
+		turnTo(Math.toDegrees(Math.atan2(-dx, dz)), Math.toDegrees(Math.atan2(eye[1] - Surfaces.PART_Y, Math.hypot(dx, dz))));
+	}
+
+	/** A belt is turned, and then walls are laid. These have no direction: they stand alike and join, whichever way the row goes and one looks. */
+	private void walls() {
+		hold(BELT, 3);
+		look(76.5, 25.5, 76.5, 23.5);
+		int before = ghost().dir();
+		this.input.pressKey(Interaction.ROTATE);
+		this.context.waitTicks(3);
+		same("a belt turns", before + 4 & 15, ghost().dir());
+		hold(WALL, 40);
+		look(83.5, 25.5, 80.5, 23.5);
+		same("a wall does not", 0, ghost().dir());
+		this.input.pressKey(Interaction.ROTATE);
+		this.context.waitTicks(3);
+		same("nor by the key", 0, ghost().dir());
+		this.input.holdKey(o -> o.keyUse);
+		held(3);
+
+		for (double x = 82; x <= 86.5; x += 1.5) {
+			aim(x, 23.5);
+			held(2);
+		}
+
+		this.input.releaseKey(o -> o.keyUse);
+		settle();
+		look(90.5, 23.5, 92.5, 20.5);
+		same("nor by the way one looks", 0, ghost().dir());
+		this.input.holdKey(o -> o.keyUse);
+		held(3);
+
+		for (double z = 22; z <= 26.5; z += 1.5) {
+			aim(92.5, z);
+			held(2);
+		}
+
+		this.input.releaseKey(o -> o.keyUse);
+		settle();
+		look(86.5, 28.5, 87.5, 23.5);
+		shot("walls");
+
+		for (int i = 0; i <= 6; i++) {
+			// North, east, south and west are 1, 2, 4 and 8.
+			wall("from west to east", 80 + i, 23, (i < 6 ? 2 : 0) | (i > 0 ? 8 : 0));
+			wall("from north to south", 92, 20 + i, (i > 0 ? 1 : 0) | (i < 6 ? 4 : 0));
+		}
+
+		hold(BELT, 3);
+		look(76.5, 25.5, 76.5, 23.5);
+		same("and the belt is turned as it was", before + 4 & 15, ghost().dir());
+	}
+
+	private void wall(String row, int x, int z, int joined) {
+		ChunkData.Entity e = on(x, z);
+		String at = row + ", at " + x + "," + z;
+		same(at, "stone-wall", name(e));
+		same(at + " it stands as all do", 0, e.dir());
+		same(at + " it joins its neighbours", joined, e.shape());
+	}
+
+	/**
+	 * The shape glows blue, by day and before grass, in every start of the game: its glow lies over its texture. Under it,
+	 * as the game would have it in some starts, a grey wall is about as green as it is blue.
+	 */
+	private void bright() {
+		command("time set noon");
+		hold(WALL, 1);
+		look(70.5, 25.5, 70.5, 23.5);
+		check(ghost() != null && ghost().clear(), "a shape to look at");
+		int[] with = middle("bright");
+		command("clear @a");
+		this.context.waitTicks(4);
+		int[] without = middle("bright-none");
+		Throughput.LOG.info("TEST colour of the shape {} and without it {}", Arrays.toString(with), Arrays.toString(without));
+		check(with[2] - with[1] >= BLUE, "bright blue: " + Arrays.toString(with));
+		check(with[2] - without[2] >= 2 * BLUE, "and seen before the grass: " + Arrays.toString(with) + " before " + Arrays.toString(without));
+	}
+
+	/** By how much more blue than green it is at least, of 255. */
+	private static final int BLUE = 12;
+
+	/** The mean red, green and blue round the crosshair, without it. */
+	private int[] middle(String name) {
+		Path file = this.context.takeScreenshot(TestScreenshotOptions.of("placing-" + name).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
+		BufferedImage image;
+
+		try {
+			image = ImageIO.read(file.toFile());
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+
+		long[] sum = new long[3];
+		int n = 0;
+		int far = image.getHeight() / 16;
+		int cross = image.getHeight() / 40;
+
+		for (int y = -far; y <= far; y++) {
+			for (int x = -far; x <= far; x++) {
+				if (Math.abs(x) > cross || Math.abs(y) > cross) {
+					int rgb = image.getRGB(image.getWidth() / 2 + x, image.getHeight() / 2 + y);
+					sum[0] += rgb >> 16 & 255;
+					sum[1] += rgb >> 8 & 255;
+					sum[2] += rgb & 255;
+					n++;
+				}
+			}
+		}
+
+		return new int[] {(int) (sum[0] / n), (int) (sum[1] / n), (int) (sum[2] / n)};
 	}
 
 	/** Pointed at the ground at one's feet, something large stays in front, where one sees it; and grass in between does not matter. */
