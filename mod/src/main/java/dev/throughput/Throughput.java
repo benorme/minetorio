@@ -230,6 +230,13 @@ public final class Throughput implements ModInitializer {
 		CreativeTab.register();
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
 		// Not when the connection is made: the server does not list the player yet then, and what is owed found nobody.
+		ServerPlayerEvents.AFTER_RESPAWN.register((old, player, alive) -> {
+			SimHost host = SimHost.active();
+
+			if (host != null) {
+				host.joined(player);
+			}
+		});
 		ServerPlayerEvents.JOIN.register(player -> {
 			SimHost host = SimHost.active();
 
