@@ -1,0 +1,48 @@
+{
+	"attributes": {
+		"minecraft:gameplay/natural_mob_spawns": {
+			"argument": {
+				"spawn_costs": {},
+				"spawns_by_category": {
+					"ambient": [],
+					"axolotls": [],
+					"creature": [],
+					"misc": [],
+					"monster": [],
+					"underground_water_creature": [],
+					"water_ambient": [],
+					"water_creature": []
+				}
+			},
+			"modifier": "overlay"
+		},
+		"minecraft:visual/ambient_particles": {
+			"argument": [
+				{
+					"particle": {
+						"type": "minecraft:spore_blossom_air"
+					},
+					"probability": 0.004
+				}
+			],
+			"modifier": "append"
+		},
+		"minecraft:visual/fog_color": "#a9b598",
+		"minecraft:visual/fog_end_distance": 640.0,
+		"minecraft:visual/fog_start_distance": 12.0,
+		"minecraft:visual/sky_color": "#8aa694",
+		"minecraft:visual/sky_fog_end_distance": 640.0,
+		"minecraft:visual/water_fog_color": "#2b3218",
+		"minecraft:visual/water_fog_end_distance": 28.0
+	},
+	"carvers": [],
+	"downfall": 0.9,
+	"effects": {
+		"foliage_color": "#7a8a3c",
+		"grass_color": "#6f8f45",
+		"water_color": "#5f6f3d"
+	},
+	"features": [],
+	"has_precipitation": true,
+	"temperature": 0.9
+}

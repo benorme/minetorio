@@ -2,6 +2,7 @@ package dev.throughput.nat;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import org.jspecify.annotations.Nullable;
 
 /** Immutable tiles and static entities of one 32x32 sim chunk. */
 public final class ChunkData {
@@ -90,7 +91,7 @@ public final class ChunkData {
 
 	public final int cx;
 	public final int cz;
-	private final short[] tiles;
+	private final short @Nullable [] tiles;
 	public final Entity[] entities;
 	/** In tile order. */
 	public final Ore[] ore;
@@ -107,11 +108,16 @@ public final class ChunkData {
 		this.rails = rails;
 	}
 
+	/** A chunk of nothing but ground: 1024 tile ids, row by row, or null for one the core does not have. */
+	public static ChunkData bare(int cx, int cz, short @Nullable [] tiles) {
+		return new ChunkData(cx, cz, tiles, NONE, NO_ORE, NO_WIRES, NO_RAILS);
+	}
+
 	static ChunkData parse(int cx, int cz, MemorySegment s) {
 		int n = Layout.CHUNK * Layout.CHUNK;
 
 		if (s.byteSize() < n * 2L + 4) {
-			return new ChunkData(cx, cz, null, NONE, NO_ORE, NO_WIRES, NO_RAILS);
+			return bare(cx, cz, null);
 		}
 
 		short[] tiles = new short[n];

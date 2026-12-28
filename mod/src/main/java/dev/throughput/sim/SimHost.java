@@ -9,8 +9,11 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.world.Planet;
+import dev.throughput.world.Relief;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.Terrain;
 import dev.throughput.world.Tiles;
 import dev.throughput.world.WorldSync;
 import java.io.IOException;
@@ -56,6 +59,7 @@ public final class SimHost implements AutoCloseable {
 	private volatile Protos protos;
 	private final PlayerIds players;
 	private final WorldSync sync;
+	private final Clocks clocks;
 	private final Thread thread;
 	/** Sim chunks as last read, so that several readers cost the core one query. */
 	private record ChunkKey(int surface, int cx, int cz) {
@@ -63,6 +67,9 @@ public final class SimHost implements AutoCloseable {
 
 	private static final int CACHED_CHUNKS = 2048;
 	private final ConcurrentHashMap<ChunkKey, Tiles> chunks = new ConcurrentHashMap<>();
+	/** The lie of the land in them, which outlives what is built there. */
+	private final ConcurrentHashMap<ChunkKey, Relief> reliefs = new ConcurrentHashMap<>();
+	private volatile Terrain.Rules rules;
 	private final Ledger ledger;
 	private final PlayerPurse purse;
 	private final List<Consumer<SimEvent>> listeners = new CopyOnWriteArrayList<>();
@@ -86,12 +93,14 @@ public final class SimHost implements AutoCloseable {
 		this.world = world;
 		this.players = players;
 		this.protos = new Protos(world);
+		this.rules = new Terrain.Rules(this.protos);
 		this.purse = new PlayerPurse(players, () -> this.protos);
 		this.ledger = new Ledger(this.purse);
 		this.ledger.restore(players.owed());
 		this.ticks = world.now();
 		this.stats = world.stats();
 		this.sync = new WorldSync(server, this);
+		this.clocks = new Clocks(server);
 		this.thread = new Thread(this::run, "Throughput sim");
 		this.thread.setDaemon(true);
 		this.thread.setPriority(Thread.NORM_PRIORITY + 1);
@@ -147,6 +156,7 @@ public final class SimHost implements AutoCloseable {
 		SimHost host = new SimHost(server, world, players);
 		Surfaces.bind(host.protos.surfaces);
 		active = host;
+		host.clocks.set(host.protos, host.ticks, true);
 		host.sync.markAllLoaded();
 		host.thread.start();
 		return host;
@@ -294,6 +304,7 @@ public final class SimHost implements AutoCloseable {
 
 		if (this.server.getTickCount() % 20 == 0) {
 			rememberPlaces();
+			this.clocks.set(this.protos, now, false);
 		}
 
 		if (failure() != null && !this.failureTold) {
@@ -336,7 +347,11 @@ public final class SimHost implements AutoCloseable {
 
 		switch (event) {
 		// The table of surfaces is read with the rest.
-		case SimEvent.SurfaceCreated s -> this.protos = new Protos(this.world);
+		case SimEvent.SurfaceCreated s -> {
+			this.protos = new Protos(this.world);
+			this.rules = new Terrain.Rules(this.protos);
+			this.clocks.set(this.protos, this.ticks, true);
+		}
 		case SimEvent.TilesChanged t ->
 				this.sync.markTiles(t.surface(), t.cx() * Layout.CHUNK, t.cz() * Layout.CHUNK, Layout.CHUNK, Layout.CHUNK);
 		case SimEvent.GiveItems g -> this.ledger.onGive(g.player(), new Ledger.Stack(g.item(), g.quality(), g.count()));
@@ -439,8 +454,18 @@ public final class SimHost implements AutoCloseable {
 	/** Drops cached chunks an event made stale, before anyone is told of it. */
 	private void forget(SimEvent event) {
 		switch (event) {
-		case SimEvent.SurfaceCreated s -> this.chunks.clear();
-		case SimEvent.TilesChanged t -> this.chunks.remove(new ChunkKey(t.surface(), t.cx(), t.cz()));
+		case SimEvent.SurfaceCreated s -> {
+			this.chunks.clear();
+			this.reliefs.clear();
+		}
+		case SimEvent.TilesChanged t -> {
+			this.chunks.remove(new ChunkKey(t.surface(), t.cx(), t.cz()));
+
+			// The shape of a lake reaches into the chunks beside it.
+			for (int i = 0; i < 9; i++) {
+				this.reliefs.remove(new ChunkKey(t.surface(), t.cx() + i % 3 - 1, t.cz() + i / 3 - 1));
+			}
+		}
 		case SimEvent.OreGone o -> this.chunks.remove(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
 		case SimEvent.EntityEvent e -> {
 			Protos.EntityProto p = this.protos.entity(e.entity().proto());
@@ -604,6 +629,12 @@ public final class SimHost implements AutoCloseable {
 			return;
 		}
 
+		// Past the edge of what has been explored there are hills and seas the core has never heard of.
+		if (chunk(surface, x >> 13, z >> 13).data().tile(x >> 8, z >> 8) == Layout.TILE_NONE && this.rules.planet(surface) != Planet.SPACE) {
+			player.sendOverlayMessage(Component.literal("Nobody has surveyed this land yet").withStyle(ChatFormatting.GOLD));
+			return;
+		}
+
 		Ledger.Stack cost = null;
 
 		// Creative players build for free, as with any block.
@@ -722,6 +753,28 @@ public final class SimHost implements AutoCloseable {
 		}
 
 		return this.chunks.computeIfAbsent(new ChunkKey(surface, cx, cz), k -> new Tiles(this.world.queryChunk(k.surface, k.cx, k.cz), this.protos));
+	}
+
+	/** The lie of the land in a sim chunk; as {@link #chunk}. */
+	public Relief relief(int surface, int cx, int cz) {
+		if (this.reliefs.size() > CACHED_CHUNKS) {
+			this.reliefs.clear();
+		}
+
+		return this.reliefs.computeIfAbsent(new ChunkKey(surface, cx, cz), k -> {
+			ChunkData[] around = new ChunkData[9];
+
+			for (int i = 0; i < 9; i++) {
+				around[i] = chunk(k.surface, k.cx + i % 3 - 1, k.cz + i / 3 - 1).data();
+			}
+
+			return this.rules.relief(around, k.surface);
+		});
+	}
+
+	/** What natural ground follows from here. */
+	public Terrain.Rules rules() {
+		return this.rules;
 	}
 
 	/** Everything a machine's screen shows; null when it is gone. */

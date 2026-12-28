@@ -147,3 +147,12 @@ if (project.hasProperty('factory')) {
 		vmArg '-Xmx6G'
 	}
 }
+
+// `-Pland=<bundle or .tps>` photographs the natural world of each planet.
+if (project.hasProperty('land')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.land=${project.property('land')}"
+		vmArg '-Dthroughput.test.only=LandscapeTest'
+		vmArg '-Xmx6G'
+	}
+}

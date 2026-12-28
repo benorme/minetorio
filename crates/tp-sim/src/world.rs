@@ -16,7 +16,7 @@ use crate::proto::*;
 use crate::robots::{Robots, ROBOT}; // robots
 use crate::snap::Snap;
 use crate::stats::Stats;
-use crate::surface::{Surface, TileRect};
+use crate::surface::{Day, Surface, TileRect};
 use crate::timing::{Stage, StageTimes};
 use crate::wheel::{TimerEvent, Wheel, BLOCK};
 use std::collections::BTreeMap;
@@ -1321,6 +1321,10 @@ impl World {
     /// Name and spawn position.
     pub fn surface_info(&self, s: SurfaceId) -> Option<(&str, Pos)> {
         self.surface(s).map(|s| (s.name.as_str(), s.spawn))
+    }
+    /// The course of the sun, which only `SetDay` changes.
+    pub fn day(&self, s: SurfaceId) -> Option<Day> {
+        self.surface(s).map(|s| s.day)
     }
     pub fn stage_times(&self) -> &StageTimes {
         &self.times

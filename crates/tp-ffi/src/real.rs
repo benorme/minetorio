@@ -268,14 +268,18 @@ impl Core for Real {
                 w.u16(if let EntityData::Inserter { filter_slots, .. } = e.data { filter_slots } else { 0 });
             }),
             TABLE_SURFACES => {
-                let info = |i| self.world.surface_info(SurfaceId(i as u16)).expect("counted");
-                let rows: Vec<_> = (0..self.surfaces()).map(info).enumerate().collect();
-                let named = |&(i, (n, at)): &(usize, (&str, Pos))| (if n.is_empty() { format!("surface-{i}") } else { n.into() }, at);
-                let rows: Vec<(String, Pos)> = rows.iter().map(named).collect();
-                table(rows.iter().map(|r| (r.0.as_str(), r.1)), |w, _, spawn| {
+                let row = |i| {
+                    let (name, at) = self.world.surface_info(SurfaceId(i as u16)).expect("counted");
+                    let day = self.world.day(SurfaceId(i as u16)).expect("counted");
+                    (if name.is_empty() { format!("surface-{i}") } else { name.into() }, at, day)
+                };
+                let rows: Vec<(String, Pos, Day)> = (0..self.surfaces()).map(row).collect();
+                table(rows.iter().map(|r| (r.0.as_str(), (r.1, r.2))), |w, _, (spawn, day)| {
                     let (x, z) = spawn.tile();
                     w.i32(x);
                     w.i32(z);
+                    w.u32(day.phase);
+                    w.u32(day.length);
                 })
             }
             // --- world-fix ---

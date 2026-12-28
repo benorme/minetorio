@@ -1,8 +1,8 @@
 {
-	"type": "throughput:surface",
 	"generator": {
-		"type": "throughput:sim",
+		"biome": "throughput:grassland",
 		"surface": 2,
-		"biome": "throughput:surface"
-	}
+		"type": "throughput:sim"
+	},
+	"type": "throughput:surface_2"
 }
