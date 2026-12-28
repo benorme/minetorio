@@ -5,6 +5,8 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 /**
  * Which blocks above its footprint a machine fills, so that it is as solid and
@@ -21,7 +23,7 @@ public final class Volume {
 	/** Per tile facing north, row by row: how far up each level is filled, 0 to 4 quarters, 4 bits a level. */
 	private final long[] fill;
 
-	private Volume(int w, int h) {
+	Volume(int w, int h) {
 		this.w = w;
 		this.h = h;
 		this.fill = new long[w * h];
@@ -37,10 +39,10 @@ public final class Volume {
 		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || p.name().contains("rail") && m == null;
 
 		if (m != null && !flat) {
-			for (float[] b : m.boxes()) {
+			for (ModelBox b : m.boxes()) {
 				// As the client fits models: about the centre, on the ground.
-				v.add((b[0] - m.w() * 8) * m.scale() + p.w() * 8, b[1] * m.scale(), (b[2] - m.h() * 8) * m.scale() + p.h() * 8,
-						(b[3] - m.w() * 8) * m.scale() + p.w() * 8, b[4] * m.scale(), (b[5] - m.h() * 8) * m.scale() + p.h() * 8);
+				ModelBox fit = b.fitted(m.scale(), (p.w() - m.w() * m.scale()) * ModelBox.UNITS / 2, (p.h() - m.h() * m.scale()) * ModelBox.UNITS / 2);
+				v.add(fit);
 			}
 		}
 
@@ -56,6 +58,44 @@ public final class Volume {
 		}
 
 		return v;
+	}
+
+	/** A turned box counts slice by slice, so that a brace does not fill the whole block around it. */
+	void add(ModelBox b) {
+		float[] all = b.bounds();
+
+		if (b.turn() == null) {
+			add(all[0], all[1], all[2], all[3], all[4], all[5]);
+			return;
+		}
+
+		Matrix4f back = new Matrix4f(b.turn()).invert();
+		Vector3f p = new Vector3f();
+		int tile = ModelBox.UNITS;
+
+		for (int y = Math.max(0, (int) Math.floor(all[1] / 4)); y * 4 < all[4]; y++) {
+			for (int tz = Math.max(0, (int) Math.floor(all[2] / tile)); tz < this.h && tz * tile < all[5]; tz++) {
+				for (int tx = Math.max(0, (int) Math.floor(all[0] / tile)); tx < this.w && tx * tile < all[3]; tx++) {
+					float[] in = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+
+					for (int i = 0; i < 4 * tile * tile; i++) {
+						int x = tx * tile + i % tile;
+						int z = tz * tile + i / tile % tile;
+
+						if (b.holds(back.transformPosition(x + 0.5f, y * 4 + i / (tile * tile) + 0.5f, z + 0.5f, p), 0.5f)) {
+							in[0] = Math.min(in[0], x);
+							in[1] = Math.min(in[1], z);
+							in[2] = Math.max(in[2], x + 1);
+							in[3] = Math.max(in[3], z + 1);
+						}
+					}
+
+					if (in[0] < in[2]) {
+						add(in[0], y * 4, in[1], in[2], y * 4 + 4, in[3]);
+					}
+				}
+			}
+		}
 	}
 
 	private void add(float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -77,6 +117,11 @@ public final class Volume {
 				}
 			}
 		}
+	}
+
+	/** Four bits a level for one tile of the footprint facing north. */
+	long at(int x, int z) {
+		return this.fill[z * this.w + x];
 	}
 
 	/** Four bits a level for one world tile under {@code e}, lowest first. */

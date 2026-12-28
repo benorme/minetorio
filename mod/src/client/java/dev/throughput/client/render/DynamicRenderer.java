@@ -310,7 +310,9 @@ public final class DynamicRenderer {
 		context.submitNodeCollector().submitCustomGeometry(context.poseStack(), Sheets.cutoutItemSheet(),
 				(pose, out) -> timed(() -> movingItems(pose, out, level, view, icons, cam, ahead)));
 		context.submitNodeCollector().submitCustomGeometry(context.poseStack(), Sheets.cutoutBlockItemSheet(),
-				(pose, out) -> timed(() -> movingParts(pose, out, level, view, frame, cam, ahead)));
+				(pose, out) -> timed(() -> movingParts(pose, out, level, view, frame, cam, ahead, false)));
+		context.submitNodeCollector().submitCustomGeometry(context.poseStack(), Sheets.translucentBlockItemSheet(),
+				(pose, out) -> timed(() -> movingParts(pose, out, level, view, frame, cam, ahead, true)));
 	}
 
 	private void timed(Runnable r) {
@@ -714,7 +716,7 @@ public final class DynamicRenderer {
 					l.turn = (l.value - l.entity.dir() * 4096) / 65536f;
 				}
 
-				b.mark(KEY_ENTITY | l.entity.id() & 0xFFFFFFFFL, draw(this.still, b.out, level, l, origin, true));
+				b.mark(KEY_ENTITY | l.entity.id() & 0xFFFFFFFFL, draw(this.still, b.out, level, l, origin, true, false));
 			}
 		}
 
@@ -901,26 +903,27 @@ public final class DynamicRenderer {
 
 		transforms(l.model, l, l.entity.x() * (double) FX - origin.x, Surfaces.PART_Y - origin.y, l.entity.z() * (double) FX - origin.z,
 				l.entity.dir() / 16f);
-		this.world[h.part()].transformPosition(h.pos()[0] / 16, h.pos()[1] / 16, h.pos()[2] / 16, this.hand);
+		this.world[h.part()].transformPosition(h.pos()[0] * BakedTpModel.BLOCK, h.pos()[1] * BakedTpModel.BLOCK, h.pos()[2] * BakedTpModel.BLOCK, this.hand);
 		return true;
 	}
 
 	private void movingParts(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, ThroughputClient.View view, SimFrame frame, Vec3 cam,
-			float ahead) {
+			float ahead, boolean glass) {
 		for (Chunk c : this.drawn) {
 			for (Live l : c.live.values()) {
-				if (!l.kept && seen(l)) {
-					this.written += draw(pose, out, level, l, cam, l.bounds.distanceToSqr(cam) < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE);
+				if (glass ? l.model.hasMovingGlass && seen(l) : !l.kept && seen(l)) {
+					this.written += draw(pose, out, level, l, cam, l.bounds.distanceToSqr(cam) < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE,
+							glass);
 				}
 			}
 
-			robots(pose, out, level, view, c, frame, cam, ahead);
-			carriages(pose, out, level, view, c, cam, ahead);
+			robots(pose, out, level, view, c, frame, cam, ahead, glass);
+			carriages(pose, out, level, view, c, cam, ahead, glass);
 		}
 	}
 
 	private void robots(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, ThroughputClient.View view, Chunk c, SimFrame frame, Vec3 cam,
-			float ahead) {
+			float ahead, boolean glass) {
 		SimSection s = c.section;
 
 		for (int i = 0, n = s.count(Layout.KIND_ROBOTS); i < n; i++) {
@@ -936,7 +939,7 @@ public final class DynamicRenderer {
 
 			BakedTpModel m = c.models == null ? null : c.models.named(view.sim().items().get(r.item()).name(), 1, 1);
 
-			if (m == null) {
+			if (m == null || glass && !m.hasGlass) {
 				continue;
 			}
 
@@ -947,11 +950,12 @@ public final class DynamicRenderer {
 			// A slow bob, each in its own time.
 			double y = Surfaces.PART_Y + ROBOT_HEIGHT + Math.sin((frame.tick() + ahead + r.id() * 13) / 20) * 0.06;
 			transforms(m, l, x - cam.x, y - cam.y, z - cam.z, heading);
-			this.written += parts(pose, out, m, 0, light(level, x, z), d2 < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE, true);
+			this.written += parts(pose, out, m, 0, light(level, x, z), d2 < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE, true, glass);
 		}
 	}
 
-	private void carriages(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, ThroughputClient.View view, Chunk c, Vec3 cam, float ahead) {
+	private void carriages(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, ThroughputClient.View view, Chunk c, Vec3 cam, float ahead,
+			boolean glass) {
 		for (SectionFrame.Carriage r : c.carriages) {
 			Protos.EntityProto p = view.sim().entity(r.proto());
 
@@ -965,11 +969,16 @@ public final class DynamicRenderer {
 			double z = r.z() * (double) FX - Math.cos(turn * 2 * Math.PI) * step;
 			double y = Surfaces.PART_Y + r.height() / 255.0 * 52 / 16;
 			BakedTpModel m = c.models.get(p);
+
+			if (glass && !m.hasGlass) {
+				continue;
+			}
+
 			Live l = body(m);
 			float[] rolled = this.rolled.get(r.entity());
 			l.travel = (rolled == null ? 0 : rolled[0]) + (float) step;
 			transforms(m, l, x - cam.x, y - cam.y, z - cam.z, (float) turn);
-			this.written += parts(pose, out, m, 0, light(level, x, z), true, true);
+			this.written += parts(pose, out, m, 0, light(level, x, z), true, true, glass);
 		}
 	}
 
@@ -982,11 +991,11 @@ public final class DynamicRenderer {
 	}
 
 	/** Vertices written. {@code origin} is what positions count from. */
-	private int draw(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, Live l, Vec3 origin, boolean spins) {
+	private int draw(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, Live l, Vec3 origin, boolean spins, boolean glass) {
 		double x = l.entity.x() * (double) FX;
 		double z = l.entity.z() * (double) FX;
 		transforms(l.model, l, x - origin.x, Surfaces.PART_Y - origin.y, z - origin.z, l.entity.dir() / 16f);
-		return parts(pose, out, l.model, l.shape >= 0 ? l.shape : l.model.shape(l.entity), light(level, x, z), spins, false);
+		return parts(pose, out, l.model, l.shape >= 0 ? l.shape : l.model.shape(l.entity), light(level, x, z), spins, false, glass);
 	}
 
 	/** Fills {@link #world} with each part's transform for a model standing at a point, turned clockwise. */
@@ -1023,21 +1032,14 @@ public final class DynamicRenderer {
 				case AIM -> l.aim;
 				case TRAVEL -> l.travel;
 				});
-				float[] axis = a.axis();
-
-				if (a.slide()) {
-					t.translate(axis[0] * v / 16, axis[1] * v / 16, axis[2] * v / 16);
-				} else {
-					float[] c = a.pivot();
-					t.translate(c[0] / 16, c[1] / 16, c[2] / 16).rotate((float) Math.toRadians(v % 360), axis[0], axis[1], axis[2])
-							.translate(-c[0] / 16, -c[1] / 16, -c[2] / 16);
-				}
+				a.apply(t, v, BakedTpModel.BLOCK);
 			}
 		}
 	}
 
-	/** Writes the parts posed by {@link #transforms}: the moving ones, or {@code all} of them. */
-	private int parts(PoseStack.Pose pose, VertexConsumer out, BakedTpModel model, int shape, int light, boolean spins, boolean all) {
+	/** Writes the parts posed by {@link #transforms}: the moving ones, or {@code all} of them; either their glass or the rest. */
+	private int parts(PoseStack.Pose pose, VertexConsumer out, BakedTpModel model, int shape, int light, boolean spins, boolean all,
+			boolean glass) {
 		List<TpModel.Part> parts = model.model.parts();
 		int n = 0;
 
@@ -1052,15 +1054,19 @@ public final class DynamicRenderer {
 			Matrix4f t = this.world[i];
 
 			for (BakedTpModel.BakedQuad q : quads) {
+				if (q.glass() != glass) {
+					continue;
+				}
+
 				Direction d = q.face();
 				Vector3f nv = t.transformDirection(d.getStepX(), d.getStepY(), d.getStepZ(), this.normal);
-				int color = q.color();
+				float shade = 1;
 
 				// Terrain shades faces by direction. Do the same, blended while turning,
 				// and give the shader an upright normal so it adds nothing: moving
 				// parts then match the still ones they are attached to.
 				if (!q.glow()) {
-					color = shade(color, nv.x * nv.x * 0.6f + nv.z * nv.z * 0.8f + nv.y * nv.y * (nv.y > 0 ? 1 : 0.5f));
+					shade = nv.x * nv.x * 0.6f + nv.z * nv.z * 0.8f + nv.y * nv.y * (nv.y > 0 ? 1 : 0.5f);
 				}
 
 				int lit = q.glow() ? RenderConfig.FULL_BRIGHT : light;
@@ -1068,12 +1074,13 @@ public final class DynamicRenderer {
 				for (int k = 0; k < 4; k++) {
 					t.transformPosition(q.pos()[k * 3], q.pos()[k * 3 + 1], q.pos()[k * 3 + 2], this.corner);
 					pose.pose().transformPosition(this.corner);
-					out.addVertex(this.corner.x, this.corner.y, this.corner.z, color, q.uv()[k * 2], q.uv()[k * 2 + 1], OverlayTexture.NO_OVERLAY, lit, 0,
+					out.addVertex(this.corner.x, this.corner.y, this.corner.z, q.color(k, shade), q.uv()[k * 2], q.uv()[k * 2 + 1], OverlayTexture.NO_OVERLAY, lit, 0,
 							1, 0);
 				}
+
+				n += 4;
 			}
 
-			n += quads.length * 4;
 		}
 
 		return n;

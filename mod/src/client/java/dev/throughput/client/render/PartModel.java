@@ -80,13 +80,16 @@ final class PartModel implements BlockStateModel {
 			for (int i = 0; i < 4; i++) {
 				out.pos(i, q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
 				out.uv(i, q.uv()[i * 2], q.uv()[i * 2 + 1]);
-				out.color(i, q.color());
+				out.color(i, q.color(i, 1));
 			}
 
 			out.nominalFace(q.face());
+			// Turned faces are lit like the direction they are nearest to, and what
+			// gives light like the brightest one: full light alone would still be dimmed.
+			out.shadeDirectionOverride(q.glow() ? Direction.UP : q.face());
 			out.cullFace(null);
 			out.atlas(QuadAtlas.BLOCK);
-			out.chunkLayer(ChunkSectionLayer.CUTOUT);
+			out.chunkLayer(q.glass() ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.CUTOUT);
 			out.animated(q.animated());
 			out.emissive(q.glow());
 			// Smooth lighting assumes geometry inside one block; machines are not.
@@ -108,6 +111,6 @@ final class PartModel implements BlockStateModel {
 
 	@Override
 	public int materialFlags() {
-		return BakedQuad.FLAG_ANIMATED;
+		return BakedQuad.FLAG_ANIMATED | BakedQuad.FLAG_TRANSLUCENT;
 	}
 }
