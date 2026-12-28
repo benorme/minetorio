@@ -17,7 +17,7 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 | # | Wish | State |
 |---|---|---|
 | 3 | Survival as agreed: six recipes at the crafting table, the exchange of five pairs through a chest, nothing researched, machines never lost | agreed, not begun |
-| 4 | Ore fields in the worlds Minecraft makes | `land/ore-fields` |
+| 4 | Ore fields in the worlds Minecraft makes | **in the main version since 2026-12-28**, waits for the owner to try it |
 | 5 | A flat factory world with a generator of our own that comes out like the original's: density, size, content, spacing and shape of ore, water, forests, cliffs, nests | `land/factory-map`: ore, oil and lakes are there (108 of 159 figures within 10 %); nests, ground, forests, cliffs next |
 | 6 | **Map mode** (large, later): the whole factory from above, as in the original. Place, remove and rotate from the map, blueprints, open the inventories of machines from afar, what an ore field still holds when one points at it, and everything else that map does | not begun |
 | 7 | **Get into trains**, with a proper cockpit view | not begun |
@@ -47,13 +47,20 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 | 20 | Minecraft's toolbar stays, and can do all that the original's can | not begun |
 | 21 | The small map at the top right, with the original's option buttons by it | not begun; goes before map mode (6) |
 
+## Opening and starting worlds (asked for 2026-12-28, wanted in the next version to play)
+
+| # | Wish | State |
+|---|---|---|
+| 26 | **Choose a Factorio save in the game and copy it over**, without typing paths. The screen makes plain what is a Factorio save (never changed, only read) and what has been copied into Minetorio, when, and whether the save has been played on since. "I don't want to edit my actual factorio world" | begun, `land/worlds` |
+| 27 | **Minecraft's own screens for opening and starting a world know Minetorio**: a copy of a Factorio save; flat, with land as Factorio makes it; Minecraft's land with ore fields; plain Minecraft. The list of worlds says of each which it is | begun with 26; the kinds of land are `land/factory-map` and `land/ore-fields` |
+
 ## Ground
 
 | # | Wish | State |
 |---|---|---|
 | 22 | Laying concrete, landfill and other floors, and taking them up again | planned in two steps: laying, then taking up |
 | 23 | **Landfill makes its ground under the water when a player lays it**, with the bed rising round it, as it is round landfill that came with the save | to be built with 22 |
-| 24 | Ore in worlds Minecraft makes: the owner asked how deep it goes and whether one can destroy it for good | answered; what digging by hand does is to be as in the original: a piece at a time, the ore stays until it is used up |
+| 24 | Ore in worlds Minecraft makes: the owner asked how deep it goes and whether one can destroy it for good | answered; what digging by hand does is to be as in the original: a piece at a time, the ore stays until it is used up. **In the main version, with 4** |
 
 Standing: it must run fast, the simulation above all; nothing may make multiplayer harder; nothing of the original game's in here.
 

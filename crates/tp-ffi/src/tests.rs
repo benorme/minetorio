@@ -434,7 +434,7 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         Event::ActionRejected { player: PlayerId(0x1314), seq: 0x15161718, reason: REJECT_BLOCKED },
         Event::ItemSpilled { surface: s, pos, stack },
         Event::ResearchFinished { force: ForceId(1), tech: 0x1D1E, level: 0x1F202122 },
-        Event::OreGone { surface: s, x: -5, y: 6 },
+        Event::OreGone { surface: s, x: -5, y: 6, kind: ResourceId(3) },
     ];
     (actions, events)
 }
