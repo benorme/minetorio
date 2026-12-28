@@ -919,7 +919,7 @@ public final class StatisticsScreen extends Screen {
 		int under = covered() ? -1 : graph.under(g, this.font, x + 1, y + 1, w - 2, h - 2);
 		graph.draw(g, this.font, x + 1, y + 1, w - 2, h - 2, tab == Tab.POWER ? Graph.Unit.WATT : Graph.Unit.PER_MINUTE, 0xFF2C2C2C, under >= 0 ? under : at);
 
-		Graph.small(g, this.font, "-" + SPAN_NAMES.get(span), x, y + h + 2, Grey.DIM, false);
+		Graph.small(g, this.font, "-" + SPAN_NAMES.get(span), x + 1 + Graph.beside(g, this.font), y + h + 2, Grey.DIM, false);
 		Graph.small(g, this.font, "now", x + w - Graph.smallWidth(g, this.font, "now"), y + h + 2, Grey.DIM, false);
 		List<Component> told = covered() ? null : graph.told(g, this.font, x + 1, y + 1, w - 2, h - 2, StatisticsScreen::rate);
 

@@ -245,8 +245,8 @@ final class Graph {
 		return 10 * unit;
 	}
 
-	/** What the figures of the grid need on the left. */
-	private static int beside(GuiGraphicsExtractor g, Font font) {
+	/** What the figures of the grid need on the left, before the lines begin. */
+	static int beside(GuiGraphicsExtractor g, Font font) {
 		return smallWidth(g, font, WIDEST) + 4;
 	}
 

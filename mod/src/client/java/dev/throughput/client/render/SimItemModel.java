@@ -23,7 +23,7 @@ import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
-/** Draws {@code throughput:item} as the icon its component names. */
+/** Draws {@code throughput:item} as the icon its component names; outside of menus, what can be put down is a small one of itself. */
 public final class SimItemModel implements ItemModel {
 	private static final Supplier<Vector3fc[]> EXTENTS = () -> new Vector3fc[] {new Vector3f(0, 0, 0.5f), new Vector3f(1, 1, 0.5f)};
 
@@ -42,11 +42,21 @@ public final class SimItemModel implements ItemModel {
 		TextureAtlasSprite icon = ItemIcons.byName(name);
 		out.appendModelIdentityElement(this);
 		out.appendModelIdentityElement(name);
+		Material.Baked material = new Material.Baked(icon, false);
+		HeldModel.Distance distance = HeldModel.distance(owner);
+		HeldModel held = HeldModel.of(name, context, distance);
+
+		if (held != null) {
+			out.appendModelIdentityElement(held);
+			out.appendModelIdentityElement(distance);
+			held.show(out, context, distance, material);
+			return;
+		}
+
 		ItemStackRenderState.LayerRenderState layer = out.newLayer();
 		layer.setExtents(EXTENTS);
 		layer.setLocalTransform(this.transformation);
 		this.properties.applyToLayer(layer, context);
-		Material.Baked material = new Material.Baked(icon, false);
 		layer.setParticleMaterial(material);
 		QuadEmitter emitter = layer.emitter();
 
