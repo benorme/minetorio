@@ -82,14 +82,14 @@ impl World {
         let net = &self.rails.nets[s];
         let entity = *net.trains.get(t.idx())?.cars.get(k)?;
         let c = &self.rails.stock[self.stock_row(entity)?];
-        let at = self.carriage_spot(s, t, k)?;
+        let at = self.carriage_shown(s, t, k)?;
         let v = net.rail.train_speed(t);
         let (turn, speed) = if c.forward { (0, v) } else { (1 << 15, -v) };
         let orientation = at.heading.wrapping_add(turn);
         Some(CarriageView { entity, pos: at.pos, orientation, height: at.height, speed, kind: c.kind })
     }
 
-    /// Where a carriage is now.
+    /// Where a carriage is now, as it is shown.
     pub fn carriage(&self, id: EntityId) -> Option<CarriageView> {
         let (s, t) = self.train_of(id)?;
         let k = self.rails.nets[s].trains[t.idx()].cars.iter().position(|&c| c == id)?;

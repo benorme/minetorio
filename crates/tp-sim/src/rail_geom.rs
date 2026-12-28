@@ -173,6 +173,80 @@ pub fn point_on(ends: &[RailEnd; 2], len: u32, offset: u32) -> Spot {
     }
 }
 
+/// Steps of the tables below, even in distance.
+const STEPS: usize = 40;
+
+/// The approved line of track, from `art/field/track.json` (a test compares
+/// them), in sixteenths of a unit from the first end: x and y of a curve that
+/// comes in northwards and bends west, height and y of a ramp that climbs north.
+#[rustfmt::skip]
+const CURVE_A_LINE: [(i32, i32); STEPS + 1] = [
+    (0, 0), (0, -527), (-2, -1055), (-6, -1582), (-13, -2110), (-23, -2637), (-37, -3164), (-55, -3692),
+    (-77, -4218), (-104, -4745), (-136, -5272), (-173, -5798), (-216, -6324), (-264, -6849), (-318, -7373),
+    (-378, -7897), (-445, -8421), (-518, -8943), (-597, -9465), (-683, -9985), (-775, -10504), (-874, -11022),
+    (-980, -11539), (-1093, -12054), (-1213, -12568), (-1340, -13080), (-1475, -13590), (-1616, -14098),
+    (-1764, -14604), (-1919, -15108), (-2082, -15610), (-2252, -16109), (-2429, -16606), (-2613, -17101),
+    (-2804, -17592), (-3002, -18081), (-3207, -18567), (-3419, -19050), (-3638, -19530), (-3863, -20007),
+    (-4096, -20480),
+];
+#[rustfmt::skip]
+const CURVE_B_LINE: [(i32, i32); STEPS + 1] = [
+    (0, 0), (-232, -459), (-469, -916), (-710, -1371), (-955, -1823), (-1204, -2273), (-1457, -2721),
+    (-1715, -3166), (-1977, -3609), (-2243, -4049), (-2514, -4487), (-2788, -4922), (-3067, -5354),
+    (-3349, -5784), (-3636, -6211), (-3927, -6636), (-4221, -7058), (-4520, -7477), (-4822, -7893),
+    (-5128, -8306), (-5438, -8717), (-5752, -9125), (-6069, -9530), (-6390, -9932), (-6714, -10332),
+    (-7042, -10728), (-7373, -11122), (-7707, -11513), (-8044, -11902), (-8384, -12288), (-8728, -12671),
+    (-9074, -13052), (-9423, -13430), (-9774, -13806), (-10127, -14179), (-10483, -14551), (-10841, -14921),
+    (-11201, -15288), (-11562, -15655), (-11925, -16020), (-12288, -16384),
+];
+#[rustfmt::skip]
+const RAMP_LINE: [(i32, i32); STEPS + 1] = [
+    (0, 0), (7, -1672), (28, -3343), (64, -5011), (113, -6677), (177, -8338), (254, -9994), (345, -11644),
+    (449, -13286), (566, -14921), (696, -16547), (831, -18169), (967, -19791), (1102, -21413), (1237, -23035),
+    (1372, -24657), (1507, -26279), (1642, -27902), (1778, -29524), (1913, -31146), (2048, -32768),
+    (2183, -34390), (2318, -36012), (2454, -37634), (2589, -39257), (2724, -40879), (2859, -42501),
+    (2994, -44123), (3129, -45745), (3265, -47367), (3400, -48989), (3530, -50615), (3647, -52250),
+    (3751, -53892), (3842, -55542), (3919, -57198), (3983, -58859), (4032, -60525), (4068, -62193),
+    (4089, -63864), (4096, -65536),
+];
+
+/// Where a point `offset` units from the first end is *shown*, and its height:
+/// on the line the track is drawn along, by share of the distance. Straight
+/// track is the same line as [`point_on`]; curves differ by up to 18 units
+/// beside it. Nothing of the state may come from here: which tiles a wagon or a
+/// curve covers, what couples and what crosses all follow `point_on`.
+pub fn shown_on(ends: &[RailEnd; 2], len: u32, offset: u32) -> (Pos, u16) {
+    let [a, b] = ends;
+    // How far it bends, in sixteenths clockwise.
+    let bend = (b.dir.0.wrapping_sub(a.dir.0) + 8) & 15;
+    let (table, base) = match (bend, a.dir.0 & 1) {
+        (0, _) if a.layer != b.layer => (&RAMP_LINE, 8),
+        (1 | 15, 0) => (&CURVE_A_LINE, 8),
+        (15, _) => (&CURVE_B_LINE, 7),
+        (1, _) => (&CURVE_B_LINE, 9),
+        _ => {
+            let at = point_on(ends, len, offset);
+            return (at.pos, at.height);
+        }
+    };
+    let (len, along) = (len.max(1) as i64, offset.min(len) as i64 * STEPS as i64);
+    let (k, part) = ((along / len) as usize, along % len);
+    let (p, q) = (table[k], table[(k + 1).min(STEPS)]);
+    // To whole units, halves away from zero, so that turned and mirrored track is exactly that.
+    let mix = |p: i32, q: i32| {
+        let (v, one) = (p as i64 * len + (q - p) as i64 * part, 16 * len);
+        ((v.abs() + one / 2) / one * v.signum()) as i32
+    };
+    let (x, y) = (mix(p.0, q.0), mix(p.1, q.1));
+    let (x, height) = match bend {
+        0 => (0, x),
+        1 => (-x, a.layer as i32 * 256),
+        _ => (x, a.layer as i32 * 256),
+    };
+    let by = turned(Pos::new(x, y), Dir(a.dir.0.wrapping_sub(base) & 12));
+    (Pos::new(a.pos.x + by.x, a.pos.y + by.y), height as u16)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,6 +275,74 @@ mod tests {
         }
         assert_eq!(shape(track::STRAIGHT, false, Dir(1)), None);
         assert_eq!(shape(track::RAMP, false, Dir(2)), None);
+    }
+
+    /// Every number after `key` in `s`, up to the end of that line.
+    fn numbers(s: &str, key: &str) -> Vec<f64> {
+        let from = s.find(key).unwrap_or_else(|| panic!("no {key}")) + key.len();
+        let line = s[from..].lines().next().unwrap();
+        line.split(|c: char| !matches!(c, '0'..='9' | '.' | '-' | 'e')).filter_map(|w| w.parse().ok()).collect()
+    }
+
+    #[test]
+    fn trains_are_shown_on_the_approved_line() {
+        let export = include_str!("../../../art/field/track.json");
+        let (mut rows, mut worst) = (0, 0.0f64);
+        for row in export.split_once("\"pieces\":").unwrap().1.split("\"name\":").skip(1) {
+            let kind = match row.split('"').nth(1).unwrap() {
+                "straight" | "diagonal" => track::STRAIGHT,
+                "half-diagonal" => track::HALF_DIAGONAL,
+                "curve-a" => track::CURVE_A,
+                "curve-b" => track::CURVE_B,
+                "ramp" => track::RAMP,
+                other => panic!("{other}"),
+            };
+            let dir = numbers(row, "\"direction\":")[0] as u8;
+            // x, height, y, heading, grade; 32 to a tile.
+            let line = numbers(row, "\"line\":");
+            assert_eq!(line.len(), 5 * (STEPS + 1));
+            rows += 1;
+            for quarter in [0, 4, 8, 12] {
+                let Some((ends, len)) = shape(kind, false, Dir(dir + quarter)) else { panic!("{kind} {dir}") };
+                let turn = |x: f64, y: f64| [(x, y), (-y, x), (-x, -y), (y, -x)][quarter as usize / 4];
+                let from = turn(line[0], line[2]);
+                let flip = (from.0 * 8.0 - ends[0].pos.x as f64).abs() + (from.1 * 8.0 - ends[0].pos.y as f64).abs() > 1.0;
+                assert!(!flip || kind == track::STRAIGHT, "{kind} {dir}: the export begins at the other end");
+                for offset in 0..=len {
+                    let at = offset as f64 / len as f64 * STEPS as f64;
+                    let at = if flip { STEPS as f64 - at } else { at };
+                    let k = (at as usize).min(STEPS - 1);
+                    let v = |i: usize| line[5 * k + i] + (line[5 * k + 5 + i] - line[5 * k + i]) * (at - k as f64);
+                    let ((x, y), up) = (turn(v(0), v(2)), v(1) * 8.0 / 3.0);
+                    let (pos, height) = shown_on(&ends, len, offset);
+                    let off = [x * 8.0 - pos.x as f64, y * 8.0 - pos.y as f64, up - height as f64];
+                    worst = off.iter().fold(worst, |w, d| w.max(d.abs()));
+                    assert!(worst < 1.2, "{kind} {dir}+{quarter} at {offset}: {off:?}");
+                    // Never far from where the state has it, and it meets its ends.
+                    let state = point_on(&ends, len, offset);
+                    assert!((state.pos.x - pos.x).abs().max((state.pos.y - pos.y).abs()) <= 18);
+                    assert!((state.height as i32 - height as i32).abs() <= 6);
+                }
+                assert_eq!([0, len].map(|o| shown_on(&ends, len, o)), ends.map(|e| (e.pos, e.layer as u16 * 256)));
+            }
+        }
+        assert_eq!(rows, SHAPES.len());
+        println!("at most {worst:.2} units from the export");
+    }
+
+    #[test]
+    fn a_carriage_is_shown_going_as_far_as_it_goes() {
+        for kind in track::STRAIGHT..=track::RAMP {
+            for dir in 0..16 {
+                let Some((ends, len)) = shape(kind, false, Dir(dir)) else { continue };
+                let plan = if kind == track::RAMP { 4096.0 / len as f64 } else { 1.0 };
+                for i in 0..len / 64 {
+                    let (a, b) = (shown_on(&ends, len, i * 64).0, shown_on(&ends, len, i * 64 + 64).0);
+                    let went = (((a.x - b.x) as f64).powi(2) + ((a.y - b.y) as f64).powi(2)).sqrt();
+                    assert!((went - 64.0 * plan).abs() < 3.0, "{kind} {dir} at {i}: {went}");
+                }
+            }
+        }
     }
 
     #[test]

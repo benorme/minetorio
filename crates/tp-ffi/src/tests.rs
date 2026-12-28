@@ -2004,7 +2004,7 @@ fn java_rail_fixture_is_current() {
 /// width touch. Gives the number of pieces and how often one is outside its
 /// footprint's chunks.
 fn track_is_listed_where_it_lies(w: &World) -> (usize, usize) {
-    use tp_sim::rail_geom::point_on;
+    use tp_sim::rail_geom::{point_on, shown_on};
     let file = Temp::new(&format!("track-{}", w.entities().len()));
     std::fs::write(&file.0, w.save()).unwrap();
     let ours = open_with(tp_world_load, file.str()).unwrap();
@@ -2016,10 +2016,12 @@ fn track_is_listed_where_it_lies(w: &World) -> (usize, usize) {
         pieces += 1;
         let mut touched = std::collections::BTreeSet::new();
         for i in 0..=len / 16 + 1 {
-            let p = point_on(&ends, len, i * 16).pos;
-            // More than the slanted strip itself covers.
-            for (x, y) in [(-FX, -FX), (FX - 1, -FX), (-FX, FX - 1), (FX - 1, FX - 1)] {
-                touched.insert(Pos::new(p.x + x, p.y + y).chunk());
+            // Where the state has it, and where it is drawn.
+            for p in [point_on(&ends, len, i * 16).pos, shown_on(&ends, len, i * 16).0] {
+                // More than the slanted strip itself covers.
+                for (x, y) in [(-FX, -FX), (FX - 1, -FX), (-FX, FX - 1), (FX - 1, FX - 1)] {
+                    touched.insert(Pos::new(p.x + x, p.y + y).chunk());
+                }
             }
         }
         for (cx, cy) in touched {

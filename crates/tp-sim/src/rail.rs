@@ -465,23 +465,41 @@ impl World {
         self.rails.nets[s].rail.carriages(t)[k]
     }
 
-    pub(crate) fn track_spot(&self, s: usize, p: TrackPos) -> Option<Spot> {
-        let net = &self.rails.nets[s];
-        let (_, i) = self.ents.locate(*net.pieces.get(p.piece.idx())?)?;
+    /// The piece at a place on the track, and how far that is from its first end.
+    fn piece_at(&self, s: usize, p: TrackPos) -> Option<(&TrackRow, u32)> {
+        let (_, i) = self.ents.locate(*self.rails.nets[s].pieces.get(p.piece.idx())?)?;
         let r = &self.rails.tracks[i];
-        let mut at = point_on(&r.ends, r.len, if p.dir == 0 { p.offset } else { r.len - p.offset });
+        Some((r, if p.dir == 0 { p.offset } else { r.len - p.offset }))
+    }
+
+    pub(crate) fn track_spot(&self, s: usize, p: TrackPos) -> Option<Spot> {
+        let (r, offset) = self.piece_at(s, p)?;
+        let mut at = point_on(&r.ends, r.len, offset);
         at.heading = at.heading.wrapping_add((p.dir as u16) << 15);
         Some(at)
     }
 
-    /// Middle of a carriage, heading towards carriage 0.
-    pub(crate) fn carriage_spot(&self, s: usize, t: TrainId, k: usize) -> Option<Spot> {
+    /// The two joints of a carriage, the one towards carriage 0 first.
+    fn joints(&self, s: usize, t: TrainId, k: usize) -> Option<[TrackPos; 2]> {
         let rail = &self.rails.nets[s].rail;
         let parts = rail.carriages(t);
         let d = joint_offset(parts, k);
-        let front = self.track_spot(s, rail.train_point(t, d)?)?;
-        let back = self.track_spot(s, rail.train_point(t, d + parts[k].joint_distance)?)?;
-        Some(between(&front, &back))
+        Some([rail.train_point(t, d)?, rail.train_point(t, d + parts[k].joint_distance)?])
+    }
+
+    /// Middle of a carriage, heading towards carriage 0.
+    pub(crate) fn carriage_spot(&self, s: usize, t: TrainId, k: usize) -> Option<Spot> {
+        let [front, back] = self.joints(s, t, k)?;
+        let at = |p| self.track_spot(s, p).map(|at| (at.pos, at.height));
+        Some(between(at(front)?, at(back)?))
+    }
+
+    /// The same as it is shown, on the line the track is drawn along. For views
+    /// alone: see [`geom::shown_on`].
+    pub(crate) fn carriage_shown(&self, s: usize, t: TrainId, k: usize) -> Option<Spot> {
+        let [front, back] = self.joints(s, t, k)?;
+        let at = |p| self.piece_at(s, p).map(|(r, offset)| geom::shown_on(&r.ends, r.len, offset));
+        Some(between(at(front)?, at(back)?))
     }
 
     // --- fuel ---------------------------------------------------------------------
@@ -1303,13 +1321,12 @@ fn schedule_rails(s: &crate::rail_sched::TrainSchedule) -> impl Iterator<Item = 
 }
 
 /// The middle of a carriage from its two joints.
-pub(crate) fn between(front: &Spot, back: &Spot) -> Spot {
+pub(crate) fn between((a, up): (Pos, u16), (b, down): (Pos, u16)) -> Spot {
     let mid = |a: i32, b: i32| a + (b - a) / 2;
-    let (a, b) = (front.pos, back.pos);
     Spot {
         pos: Pos::new(mid(a.x, b.x), mid(a.y, b.y)),
         heading: crate::inserter::polar(Pos::new(a.x - b.x, a.y - b.y)).0,
-        height: ((front.height as u32 + back.height as u32) / 2) as u16,
+        height: ((up as u32 + down as u32) / 2) as u16,
     }
 }
 
