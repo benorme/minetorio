@@ -24,13 +24,15 @@ impl Real {
 
     fn stat(&self, id: EntityId) -> Option<(Static, &EntityInfo)> {
         let info = self.world.entities().info(id)?;
-        let size = self.world.protos().entities[info.proto.idx()].size(info.dir);
+        let proto = &self.world.protos().entities[info.proto.idx()];
+        let size = proto.size(info.dir);
         let s = Static {
             id: id.0,
             proto: info.proto.0,
             pos: info.pos,
             size,
-            dir: info.dir,
+            // Some may have been built turned before `build` saw to it.
+            dir: proto.stands(info.dir),
             quality: info.quality.0,
             shape: self.shape(id),
             off_grid: matches!(self.world.entities().locate(id), Some((Class::Tree | Class::Inert, _))),
@@ -289,7 +291,7 @@ impl Core for Real {
                 w.u8(e.w);
                 w.u8(e.h);
                 w.u8(height(&e.data, e.w, e.h));
-                w.u8(flags(&e.data) | if faces(e) { PF_FACES } else { 0 });
+                w.u8(flags(&e.data) | if faces(e) { PF_FACES } else { 0 } | if e.stands(Dir::E) == Dir::E { PF_TURNS } else { 0 });
                 w.u8(p.entity(name).map_or(Class::of(&e.data), |i| p.class_of(i)) as u8);
                 w.u16(modules);
                 w.u64(categories);

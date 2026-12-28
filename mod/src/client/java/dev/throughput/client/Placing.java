@@ -185,7 +185,7 @@ public final class Placing {
 			return null;
 		}
 
-		int dir = ahead(mc) + turned & 15;
+		int dir = held.p.is(Layout.PF_TURNS) ? ahead(mc) + turned & 15 : 0;
 
 		if (last != null && last.proto == held.proto && run.contains(key(at.tx, at.tz))) {
 			if (!held.line()) {
@@ -630,6 +630,11 @@ public final class Placing {
 
 		if (held == null) {
 			return false;
+		}
+
+		if (!held.p.is(Layout.PF_TURNS)) {
+			// What was turned before stays so for when it is in hand again.
+			return true;
 		}
 
 		turned = turned + step & 15;

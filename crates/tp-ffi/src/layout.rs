@@ -788,6 +788,8 @@ pub const PF_ARM: u8 = 2;
 pub const PF_ANIMATED: u8 = 4;
 /// It matters which way it faces: an arm, say, or a machine with a pipe on one side.
 pub const PF_FACES: u8 = 8;
+/// It has a direction at all. Without this it stands one way only, whichever is asked for.
+pub const PF_TURNS: u8 = 16;
 
 pub const IF_FUEL: u8 = 1;
 pub const IF_MODULE: u8 = 2;

@@ -716,6 +716,11 @@ impl EntityProto {
     pub(crate) fn stock(&self) -> Option<&StockProto> {
         if let EntityData::Stock { s } = &self.data { Some(s) } else { None }
     }
+    /// The way it stands when it is to face `dir`. What the original gives no direction, a wall
+    /// or a chest, stands one way only; a carriage faces as it rolls.
+    pub fn stands(&self, dir: Dir) -> Dir {
+        if self.turns || matches!(self.data, EntityData::Stock { .. }) { dir } else { Dir::N }
+    }
     /// Footprint in tiles for a direction.
     pub fn size(&self, dir: Dir) -> (i32, i32) {
         if self.turns && dir.0 & 7 >= 4 {

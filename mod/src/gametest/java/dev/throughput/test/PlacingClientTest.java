@@ -43,7 +43,7 @@ import net.minecraft.world.phys.HitResult;
 public final class PlacingClientTest implements FabricClientGameTest {
 	private static final String BELT = "yard-slatway";
 	private static final String CRATE = "yard-crate";
-	private static final String ARM = "claw";
+	private static final String ARM = "yard-claw";
 	private static final int NORTH = 0;
 	private static final int EAST = 4;
 
@@ -330,6 +330,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			double x = item.equals(ARM) ? 60.5 : item.equals(CRATE) ? 63.5 : 68.5;
 			look(x, 62.5, x, 58.5);
 			String first = tile(ghost());
+			check(!first.equals("none"), item + ": a shape before the first click");
 			int refusals = this.refused.get();
 			this.input.pressKey(o -> o.keyUse);
 

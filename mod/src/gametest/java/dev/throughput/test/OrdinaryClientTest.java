@@ -320,8 +320,9 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			this.context.waitFor(mc -> mc.level != null && Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null);
 
 			// A block of the game's, put down and broken again by hand, keeps machines out while it stands.
+			// From where the game itself reaches: its own blocks are no nearer for standing in a factory.
 			hold("minecraft:cobblestone", 9);
-			stand(0.75, 0, 3, 0.75, -0.1, 0.25);
+			stand(0.75, 0, 2.2, 0.75, -0.1, 0.25);
 			click();
 			check(is(block(0, 0, 0).east(), Blocks.COBBLESTONE) || is(block(0, 0, 0), Blocks.COBBLESTONE), "a block can be put on the ground");
 			check(inHand() == 8, "and costs one");
