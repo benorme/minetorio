@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tp_base::*;
 use tp_sim::action::role;
 use tp_sim::entity::EntityInfo;
-use tp_sim::proto::FLUID_ONE;
+use tp_sim::proto::{FluidIn, FLUID_ONE};
 use tp_sim::testing::{demand, Driver};
 use tp_sim::testing_fluids::{protos, GRUEL, ICHOR, VAPOUR};
 use tp_sim::*;
@@ -468,15 +468,15 @@ fn a_machine_fills_with_all_its_fluids_at_once() {
     assert_eq!(made(&d, "ash"), 1);
 }
 
-/// A single fluid on one side of a recipe goes through every opening there.
-#[test]
-fn a_lone_fluid_uses_all_openings() {
+/// The fluid bench with two openings on either side; `through` says whether
+/// fluid passes from one to the next.
+fn wide(through: bool) -> Prototypes {
     use tp_sim::proto::{EntityProto, FluidBox, PipePort, Table};
     let mut p = protos();
     let wet = p.entities[p.entity("bench-wet").unwrap().idx()].clone();
     let opening = |role: u8, x: i32, dir: Dir| {
         let y = if role == 1 { -FX } else { FX };
-        FluidBox { volume: 1000 * FLUID_ONE, role, filter: FluidId::NONE, through: false, ports: vec![PipePort { pos: Pos::new(x * FX, y), dir, underground: 0 }] }
+        FluidBox { volume: 1000 * FLUID_ONE, role, filter: FluidId::NONE, through, ports: vec![PipePort { pos: Pos::new(x * FX, y), dir, underground: 0 }] }
     };
     let fluid_boxes = vec![opening(1, -1, Dir::N), opening(1, 1, Dir::N), opening(2, -1, Dir::S), opening(2, 1, Dir::S)];
     let mut rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
@@ -485,8 +485,13 @@ fn a_lone_fluid_uses_all_openings() {
     // Ids moved with the new row, and only heat goes by entity id.
     p.plumbing.heat.clear();
     p.index();
+    p
+}
 
-    let mut d = Driver::new(p);
+/// A single fluid on one side of a recipe goes through every opening there.
+#[test]
+fn a_lone_fluid_uses_all_openings() {
+    let mut d = Driver::new(wide(false));
     lake(&mut d);
     // Water comes in at the second opening, and what it makes leaves there too.
     d.build("dredge", 2, 0);
@@ -498,6 +503,72 @@ fn a_lone_fluid_uses_all_openings() {
     d.run(400);
     assert_eq!(rejected(&mut d), []);
     assert!(d.world.fluid_view(out, 0).unwrap().amount > 0);
+}
+
+/// Recorded: from a full pipe on one side of a chemical plant to a dry one on the
+/// other nothing flows, though both lead to the same box, and it draws from
+/// either. Through an electromagnetic plant it does flow, and the plant's boxes
+/// are a piece of that pipe.
+#[test]
+fn fluid_passes_only_through_openings_made_for_it() {
+    use tp_sim::testing_fluids::pour;
+    for through in [false, true] {
+        let mut d = Driver::new(wide(through));
+        d.build("bench-wide", 0, 1);
+        ducts(&mut d, (0, -3), (0, 0));
+        ducts(&mut d, (2, -3), (2, 0));
+        d.build("duct", 0, 4);
+        d.build("duct", 2, 4);
+        d.run(1);
+        let (bench, first, second) = (d.at(1, 2), d.at(0, 0), d.at(2, 0));
+        d.recipe(bench, "t-stew");
+        d.run(1);
+        pour(&mut d.world, first, 0, GRUEL, 300 * FLUID_ONE);
+        assert_eq!(total(&d, second, 0), if through { 300 * FLUID_ONE } else { 0 });
+        let size = d.world.fluid_view(first, 0).unwrap().total_capacity / FLUID_ONE;
+        assert_eq!(size, if through { 2 * 400 + 2 * 1000 } else { 400 });
+        d.run(300);
+        let used = d.world.stats().fluid_used(GRUEL);
+        assert!(used > 0);
+        // It empties through both openings, too.
+        assert!(total(&d, d.at(0, 4), 0) > 0 && total(&d, d.at(2, 4), 0) > 0);
+        if !through {
+            // Fed from the other side it goes on, and nothing comes across.
+            d.run(3000);
+            let left = total(&d, first, 0);
+            assert!(left < FLUID_ONE, "{left}");
+            pour(&mut d.world, second, 0, GRUEL, 200 * FLUID_ONE);
+            d.run(600);
+            assert!(d.world.stats().fluid_used(GRUEL) > used);
+            assert_eq!(total(&d, first, 0), left);
+        }
+        assert_eq!(rejected(&mut d), []);
+        let mut again = World::load(&d.world.save()).unwrap();
+        for _ in 0..200 {
+            d.run(1);
+            again.tick();
+            assert_eq!(d.world.checksum(), again.checksum());
+        }
+    }
+}
+
+/// Openings that are over belong to the first fluid of a side, unless the recipe
+/// names the box of each: what the game says for 122 pairs of recipe and machine.
+#[test]
+fn spare_openings_belong_to_the_first_fluid() {
+    let mut p = protos();
+    let (one, two) = (p.recipe("t-stew").unwrap(), RecipeId(p.recipes.len() as u16));
+    let mut rows: Vec<_> = p.recipes.iter().map(|(n, r)| (n.to_string(), r.clone())).collect();
+    let mut both = p.recipes[one.idx()].clone();
+    both.fluids_in.push(FluidIn { fluid: ICHOR, ..both.fluids_in[0] });
+    rows.push(("z-both".into(), both));
+    p.recipes = tp_sim::proto::Table::new(rows).unwrap();
+    assert_eq!(p.recipe("z-both").unwrap(), two);
+    assert_eq!(p.openings_of(one, false, 0, 3), 0..3);
+    assert_eq!([0, 1].map(|k| p.openings_of(two, false, k, 3)), [0..2, 2..3]);
+    assert_eq!([0, 1].map(|k| p.openings_of(two, false, k, 2)), [0..1, 1..2]);
+    p.plumbing.recipe_boxes.insert(two, (vec![2, 0], vec![]));
+    assert_eq!([0, 1].map(|k| p.openings_of(two, false, k, 3)), [2..3, 0..1]);
 }
 
 #[test]

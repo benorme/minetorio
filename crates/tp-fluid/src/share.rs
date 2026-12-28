@@ -145,6 +145,7 @@ impl Fluids {
         if std::mem::replace(&mut stocks[tap.idx()], stock) == stock {
             return;
         }
+        self.ports[tap.idx()].forked = stock.twin.is_some();
         let Port { wait, need, .. } = self.ports[tap.idx()];
         if let (true, Some(s)) = (wait != AWAKE, self.port_seg(tap.0)) {
             let asks = self.asks(tap.0, s, wait, need);
@@ -241,7 +242,7 @@ impl Fluids {
         can: impl Fn(&Fluids, TapId) -> u64,
         pass: impl Fn(&mut Fluids, TapId, u64) -> u64,
     ) -> u64 {
-        if self.stock(tap).twin.is_none() {
+        if !self.ports[tap.idx()].forked {
             let n = amount.min(can(self, tap));
             return if n == 0 { 0 } else { pass(self, tap, n) };
         }
@@ -280,9 +281,10 @@ impl Fluids {
     /// Whether the box behind a tap is getting its part in rounds, through any
     /// of its openings.
     pub fn is_sharing(&self, tap: TapId) -> bool {
-        self.in_rounds(tap) || (self.stock(tap).twin.is_some() && self.others(tap).any(|t| self.in_rounds(t)))
+        self.in_rounds(tap) || (self.ports[tap.idx()].forked && self.others(tap).any(|t| self.in_rounds(t)))
     }
 
+    #[inline]
     fn in_rounds(&self, tap: TapId) -> bool {
         let wait = self.ports[tap.idx()].wait;
         wait != AWAKE && self.port_seg(tap.0).is_some_and(|s| self.shares(tap.0, s, wait))
@@ -307,7 +309,7 @@ impl Fluids {
     /// share, it lacks so much more.
     #[inline]
     pub fn need_more(&mut self, tap: TapId, amount: u64) {
-        if tap.is_none() || (self.ports[tap.idx()].wait == AWAKE && self.stock(tap).twin.is_none()) {
+        if tap.is_none() || (self.ports[tap.idx()].wait == AWAKE && !self.ports[tap.idx()].forked) {
             return;
         }
         self.for_all(tap, |f, t| {
@@ -321,6 +323,9 @@ impl Fluids {
     #[inline]
     fn for_all(&mut self, tap: TapId, wait: impl Fn(&mut Fluids, TapId)) {
         wait(self, tap);
+        if !self.ports[tap.idx()].forked {
+            return;
+        }
         let mut t = self.stock(tap).twin;
         while t.is_some() && t != tap {
             wait(self, t);
@@ -420,7 +425,7 @@ impl Fluids {
         for Ask { port: p, gets: amount, .. } in asks.drain(..).filter(|a| a.gets > 0) {
             let (tap, k) = (TapId(p), self.stock(TapId(p)));
             let mut amount = amount;
-            if k.twin.is_some() {
+            if self.ports[p as usize].forked {
                 // The box may have been served through another opening.
                 let Port { wait, need, .. } = self.ports[p as usize];
                 amount = if wait == list { amount.min(need) } else { 0 };
