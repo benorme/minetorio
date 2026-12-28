@@ -165,6 +165,25 @@ local function energy(s)
   return by
 end
 
+-- What an arm holds, a tank contains (thousandths) or an engine has burnt (joules): written down when it changes.
+local function seen(e, w)
+  if e.type == "locomotive" then
+    local b = e.burner
+    local left = b.heat + b.remaining_burning_fuel
+    for _, c in pairs(b.inventory.get_contents()) do left = left + c.count * prototypes.item[c.name].fuel_value end
+    w.full = w.full or left
+    return math.floor(w.full - left + 0.5), ""
+  end
+  if e.type == "inserter" then
+    local h = e.held_stack
+    if h.valid_for_read then return h.count, key(h.name, h.quality.name) end
+    return 0, ""
+  end
+  local sum = 0
+  for _, n in pairs(e.get_fluid_contents()) do sum = sum + n end
+  return math.floor(sum * 1000 + 0.5), ""
+end
+
 local function fill(s)
   for i, t in ipairs(s.things) do
     local e = s.entities[i]
@@ -190,6 +209,7 @@ local function fill(s)
       e.train.manual_mode = false
     end
     -- Where a carriage is, 1/256 tile along x, before the first tick and after each.
+    if t.look and e.type == "locomotive" then seen(e, t) end
     if t.trace then s.traced[t.name or "#" .. (i - 1)] = {of = e, path = {math.floor(e.position.x * 256 + 0.5)}, speed = {0}} end
   end
   for _, o in pairs(s.ore or {}) do
@@ -210,24 +230,12 @@ local function fill(s)
   end
 end
 
--- What an arm holds or a tank contains (thousandths): written down when it changes.
-local function seen(e)
-  if e.type == "inserter" then
-    local h = e.held_stack
-    if h.valid_for_read then return h.count, key(h.name, h.quality.name) end
-    return 0, ""
-  end
-  local sum = 0
-  for _, n in pairs(e.get_fluid_contents()) do sum = sum + n end
-  return math.floor(sum * 1000 + 0.5), ""
-end
-
 local function watch(s, ran)
   for i, t in ipairs(s.things) do
     if t.look and ran <= t.look and s.entities[i] then
       local log = s.looks[t.name] or {}
       s.looks[t.name] = log
-      local n, what = seen(s.entities[i])
+      local n, what = seen(s.entities[i], t)
       local last = log[#log] or {0, 0, ""}
       if n ~= last[2] or what ~= last[3] then log[#log + 1] = {ran, n, what} end
     end
