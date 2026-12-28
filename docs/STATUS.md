@@ -9,7 +9,7 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-603 Rust and 168 Java tests pass, `check-world` 21 of 21, the real save imports
+606 Rust and 169 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
 (`d050623cbb9891ce`), ten minutes of the factory are held against the real game's own figures, 315 of 423 small scenes agree with it (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
@@ -27,7 +27,7 @@ It holds:
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 17: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 20: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.

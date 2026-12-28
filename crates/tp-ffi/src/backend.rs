@@ -1,6 +1,7 @@
 //! What the C functions need from a world. One virtual call per C call or per
 //! view and tick, never per entity.
 
+use crate::marks::Marks;
 use std::fs::File;
 use std::io;
 use tp_base::Writer;
@@ -56,6 +57,15 @@ pub trait Core: Send + Sync {
     fn frame(&mut self, view: usize, p: &ViewParams, back: usize, out: &mut Vec<u8>) -> usize;
     fn chunk(&self, surface: u16, cx: i32, cz: i32, out: &mut Writer);
     fn entity(&self, id: u32) -> Option<Vec<u8>>;
+    /// Add some of the marks of a chunk, going on from `from`, which is 0 at
+    /// first. Returns where to go on, or `None` at the end.
+    fn marks(&self, _surface: u16, _chunk: (i32, i32), _from: u32, _out: &mut Marks) -> Option<u32> {
+        None
+    }
+    /// The same for the entities with these ids.
+    fn marks_of(&self, _ids: &[u32], _from: u32, _out: &mut Marks) -> Option<u32> {
+        None
+    }
     fn table(&self, kind: u32) -> Option<Vec<u8>>;
     fn player_force(&self, player: u16) -> u8;
     /// The answer to a question about the statistics, still to be written down, or what is

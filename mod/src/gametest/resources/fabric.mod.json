@@ -6,7 +6,7 @@
 	"environment": "client",
 	"entrypoints": {
 		"client": ["dev.throughput.test.ViewCost", "dev.throughput.test.LoadTimes", "dev.throughput.test.SaveCost"],
-		"fabric-client-gametest": ["dev.throughput.test.FactoryClientTest", "dev.throughput.test.InteractionClientTest", "dev.throughput.test.ScreensClientTest", "dev.throughput.test.RealFactoryTour", "dev.throughput.test.PlacesTour", "dev.throughput.test.TrackTour", "dev.throughput.test.ReviewArtTest", "dev.throughput.test.FarLandClientTest", "dev.throughput.test.TwoPlayersTest", "dev.throughput.test.SavingTest", "dev.throughput.test.OrdinaryClientTest", "dev.throughput.test.LandscapeTest", "dev.throughput.test.FieldsTest", "dev.throughput.test.StatisticsClientTest"]
+		"fabric-client-gametest": ["dev.throughput.test.FactoryClientTest", "dev.throughput.test.InteractionClientTest", "dev.throughput.test.ScreensClientTest", "dev.throughput.test.RealFactoryTour", "dev.throughput.test.PlacesTour", "dev.throughput.test.TrackTour", "dev.throughput.test.ReviewArtTest", "dev.throughput.test.FarLandClientTest", "dev.throughput.test.TwoPlayersTest", "dev.throughput.test.SavingTest", "dev.throughput.test.OrdinaryClientTest", "dev.throughput.test.LandscapeTest", "dev.throughput.test.FieldsTest", "dev.throughput.test.StatisticsClientTest", "dev.throughput.test.AltViewClientTest"]
 	},
 	"mixins": ["throughput-test.mixins.json"],
 	"depends": {

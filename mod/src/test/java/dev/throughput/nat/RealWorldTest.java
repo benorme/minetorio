@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.throughput.sim.Action;
@@ -124,6 +125,33 @@ class RealWorldTest {
 			EntityDetail crate = w.queryEntity(CRATE);
 			assertEquals(Layout.CLASS_CHEST, crate.entityClass());
 			assertEquals(List.of(50, 10, 0, 0), crate.inventory(Layout.ROLE_MAIN).slots().stream().map(EntityDetail.Slot::count).toList());
+		}
+	}
+
+	@Test
+	void marksOfAChunk() throws Exception {
+		try (NativeWorld w = NativeWorld.load(snapshot)) {
+			Protos p = new Protos(w);
+			Marks all = w.queryMarks(0, 0, 0, 0);
+			assertNotNull(all);
+			Marks.Entity bench = Arrays.stream(all.entities()).filter(e -> e.id() == BENCH).findFirst().orElseThrow();
+			assertEquals("bench-mid", p.entity(bench.proto()).name());
+			assertEquals(w.queryEntity(BENCH).entity().x(), bench.x());
+			assertEquals(1, bench.marks().length);
+			assertEquals(Layout.MARK_MAKES, bench.marks()[0].place());
+			assertEquals(Layout.MARK_RECIPE, bench.marks()[0].kind());
+			assertEquals("press-ratchet", p.recipes.get(bench.marks()[0].id()).name());
+
+			Marks.Entity crate = Arrays.stream(all.entities()).filter(e -> e.id() == CRATE).findFirst().orElseThrow();
+			assertEquals(Layout.MARK_HOLDS, crate.marks()[0].place());
+			assertEquals("ratchet", p.item(crate.marks()[0].id()).name());
+
+			// Nothing new, so nothing to read.
+			assertNull(w.queryMarks(0, 0, 0, all.sum()));
+			assertEquals(0, w.queryMarks(0, 50, 50, 0).entities().length);
+			Marks one = w.queryMarksOf(new int[] {CRATE, 999}, 0);
+			assertEquals(1, one.entities().length);
+			assertEquals(CRATE, one.entities()[0].id());
 		}
 	}
 

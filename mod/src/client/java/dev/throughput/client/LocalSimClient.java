@@ -3,6 +3,7 @@ package dev.throughput.client;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
@@ -122,6 +123,16 @@ final class LocalSimClient implements SimClient {
 	@Override
 	public Statics fresh(int surface, int cx, int cz) {
 		return statics(this.host.read(surface, cx, cz));
+	}
+
+	@Override
+	public @Nullable Marks marks(int surface, int cx, int cz, long known) {
+		return this.host.marks(surface, cx, cz, known);
+	}
+
+	@Override
+	public @Nullable Marks marks(int[] ids, long known) {
+		return this.host.marks(ids, known);
 	}
 
 	private static Statics statics(Tiles tiles) {
