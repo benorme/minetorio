@@ -25,6 +25,7 @@ import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
@@ -34,6 +35,7 @@ sys.dont_write_bytecode = True
 
 import models as model_pkg                                      # noqa: E402
 import cut                                                      # noqa: E402
+import standing                                                 # noqa: E402
 import states                                                   # noqa: E402
 from tp_art import effects, ground, squeeze                     # noqa: E402
 from tp_art.model import DIRS, image                            # noqa: E402
@@ -319,7 +321,10 @@ def field_one(key):
     if key in src.ITEMS and src.ITEMS[key]["module"] == "wrecks":        # they lie as they fell, and never turn
         j["wild"] = {"turns": 1, "scale": [1, 1]}
     if laid.get("rule") in ("cliff", "crater"):                         # field/laying.py: shape and direction from the way it runs
+        rim = laid["rule"] == "crater"
         j["cliff"], laid = laid["rule"], {}
+        alpha = np.asarray(pics[j["texture"].split(":block/")[1]].convert("RGBA"))[..., 3]
+        j["solid"] = standing.closed(j["solid"], lambda code: standing.faces(j, code, alpha), rim)
     if laid.get("rule") in ("creature", "afloat"):                      # it walks and flies where the core says; nothing is laid
         if laid.get("scale", 1) != 1:
             j["size"] = laid["scale"]
