@@ -324,10 +324,14 @@ the big ones are meant to be seen from far off, and what is far costs no more th
 
 One picture of 32 by 32 pixels for each of the 314 items and fluids that are not hidden, and for `rocket-part` and `missing`. What can be
 placed is the approved model made small (`icons/placed.py`); the rest is drawn as a solid thing in the same light (`icons/solid.py`).
+The eight chests are drawn too (`icons/boxes.py`, sheet 45): made small, their models are eight boxes in eight colours. Each has a build of its
+own instead, which is left at 16 pixels and in grey: boards, a barrel lid, a tall one with a door, and for the five that robots serve a hatch
+that is shut, half open, heaped, thrown back over nothing, or in two leaves.
 
     python3 art/field/icon.py              draws them into local/field/assets/throughput/textures/item
     python3 art/field/icon.py --check      the same, and compares them with what was decided; no two may look alike
     python3 art/field/icon.py --sheet      the sheet of all of them; --accept and --record as for the models
+    python3 art/field/icon.py --chests     the sheet of the chests, at every interface scale and in grey
 
 What the game must do:
 
@@ -336,9 +340,15 @@ What the game must do:
    `icons.json`, and its `--check` compares the files with that record; `icon.py --check` compares the drawings with it.
 2. What has no icon shows `missing`: barrels of fluids that cannot be barrelled, loaders, the editor's infinite and linked things, parameters,
    unknowns, guns built into vehicles, trees and vents, and `science`, `coin`, `cargo-pod`, `space-platform-hub`, `rocket-silo-rocket`. All are hidden or never held.
-3. In a slot an icon covers 16 by 16 units of the screen: at interface scale 2 one pixel for one pixel, at 4 two for one, at 1 half of them, at 3
-   one and a half, which is uneven, as for every texture of 32 pixels. They must be sampled without smoothing. This was read from the code
-   (`blitSprite`, and quads from the item atlas), not seen in the game: look at a full chest at scales 2 and 3 first.
+3. How a slot shows them, read from the code of 26.4.1, not seen in the game. The atlas `minecraft:items` is made without mipmaps and sampled
+   to the nearest texel (`AtlasManager`: only the atlas of blocks has mipmaps). `GuiItemAtlas` draws each item once into a square of 16 times
+   the interface scale and keeps it, and the screen copies that square, so a hundred slots of one item cost one drawing and a hundred quads.
+   So at scale 2 a pixel of an icon is a pixel of the screen, at 4 it is two by two, at 3 every other one is doubled, and at 1 only every
+   second column and row is taken, the odd ones: nothing is averaged. That is why every stroke that matters is two pixels wide. The names
+   must stay under `textures/item`: under `textures/block` they would get mipmaps, and soft edges with them.
+   The same atlas serves belts and hands. An icon on a belt is smaller than its 32 pixels from some 30 blocks away, and with no mipmap it
+   can only sparkle as one walks. If that is seen, put a second picture of 8 by 8 beside each and take it beyond that distance, by its corner
+   coordinates alone: no other texture, no other draw.
 4. The bars and signs in the upper left corner are part of the picture. Keep counts at the lower right and the notches of quality at the lower
    left, where they are, or they cover each other.
 5. On belts and in hands the same pictures are drawn, two triangles each, so nothing there costs more than before. The atlas takes four times the
