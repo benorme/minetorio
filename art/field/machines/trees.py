@@ -87,6 +87,20 @@ def dome(cx, w, y0, y1, seed, waist=.55, lobes=.2, foot=.6):
     return inside
 
 
+def within(pic, crowns, y, k=.7):
+    """`pic`, a level sheet at height y, cut to the crown there: seen edge-on it must not stick out of the upright sheets
+    from any side, and from half-way between them those look only `k` as wide as they are."""
+    reach = []
+    for c in crowns:
+        rows = [c.px[r] for r in range(c.h - y - 5, c.h - y + 4)]
+        left = max((c.w / 2 - x for row in rows for x in range(c.w // 2) if row[x]), default=0)
+        right = max((x + 1 - c.w / 2 for row in rows for x in range(c.w // 2, c.w) if row[x]), default=0)
+        reach.append(min(left, right))
+    r = min(reach) * k
+    pic.px = [[t and (t[0], t[1] - 1.7, *t[2:]) for t in row] for row in pic.px]      # the game lights a level face most: without this it is a pale line
+    return pic.cut(lambda x, q: math.hypot(x + .5 - pic.w / 2, q + .5 - pic.h / 2) < r)
+
+
 def tree(name, w, h, wood, crown, near, roof=None, trunk=None, bark_=None, footprint=(1, 1)):
     """One kind in its four stages. Two upright sheets, crossed, carry the whole tree: they alone are its far version, with
     `roof` over them for whoever looks down. `near` hangs boughs round them, `trunk` puts a post through them.
@@ -110,7 +124,7 @@ def tree(name, w, h, wood, crown, near, roof=None, trunk=None, bark_=None, footp
                 p = m.part("far%d" % s, shapes=[s])
                 p.lod = "far"
                 pic, y = roof(s)
-                flat(p, pic, y, 20, c)
+                flat(p, within(pic, pics, y), y, 20, c)
     return m
 
 
@@ -415,11 +429,11 @@ def thorn(name="tree-09", L="thornleaf", seed=5):
 
     def near(p, s):
         ring(p, lambda j: bough(68, 19, L, "thorn", seed + 60 + j, .5, r=5, squash=.5, step=5.4, top=.7, bottom=.8, depth=1.8, **how(s)), 6 - 2 * s, 44, H - 27, 38, 60, seed, .05)
-        flat(p, bough(104, 104, L, "thorn", seed + 91, .9, r=5.5, squash=.6, step=8.4, lobes=.12, depth=.5, top=.42, bottom=.42, **how(s)), H - 9, 20)
+        flat(p, bough(86, 86, L, "thorn", seed + 91, .1, r=5.5, squash=.6, step=8.4, lobes=.12, depth=.5, top=.42, bottom=.42, **how(s)), H - 13, 20)
         if s < 2:
             below(p, bough(104, 104, L, "thorn", seed + 92, -2.4, r=5.5, squash=.6, step=9, lobes=.12, depth=.3, top=.42, bottom=.42, **how(s)), H - 22, 20)
     return tree(name, W, H, wood, lambda k, s, pic: clothed(pic, L, "thorn", seed + 50 + k, table, .5, r=5, squash=.5, step=5.4, depth=1.8, **how(s)), near,
-                lambda s: (bough(104, 104, L, "thorn", seed + 91, .9, r=5.5, squash=.6, step=8.4, lobes=.12, depth=.5, top=.42, bottom=.42, **how(s)), H - 9),
+                lambda s: (bough(104, 104, L, "thorn", seed + 91, .9, r=5.5, squash=.6, step=8.4, lobes=.12, depth=.5, top=.42, bottom=.42, **how(s)), H - 14),
                 lambda p, g: post(p, (C - 4, 0, C - 4), (C + 4, 29, C + 4), bark(g or B, seed, 2.8), 12))
 
 
