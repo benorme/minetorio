@@ -1,5 +1,6 @@
 package dev.throughput.client.screen;
 
+import dev.throughput.Throughput;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Protos;
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,6 +31,8 @@ import org.jspecify.annotations.Nullable;
  */
 final class Ui {
 	static final int ROW = 14;
+	/** Its pictures are {@code tooltip/opaque_background} and {@code tooltip/opaque_frame} among the sprites. */
+	private static final Identifier TOOLTIP = Throughput.id("opaque");
 
 	interface Paint {
 		/** {@code x, y} on screen; {@code hot} under the mouse. */
@@ -53,6 +57,10 @@ final class Ui {
 
 	/** One of the machine's slots; {@code ghost} is shown faintly while it is empty, or -1. */
 	record Cell(int x, int y, int role, int index, EntityDetail.Slot slot, int ghost, int flags) {
+	}
+
+	/** An icon that waits until the wells of all slots are drawn. {@code cover} goes over it, {@code lit} over its count as well; 0 for neither. */
+	private record Held(Icons.Icon icon, int x, int y, @Nullable String count, int right, int bottom, int cover, int lit) {
 	}
 
 	private record Scroller(int x, int y, int w, int h, String id, int most) {
@@ -83,6 +91,7 @@ final class Ui {
 	private final List<Scroller> scrollers = new ArrayList<>();
 	private List<Widget> layer = this.base;
 	private final Map<String, Integer> scrolled = new HashMap<>();
+	private final List<Held> held = new ArrayList<>();
 	private @Nullable Typing typing;
 	private @Nullable Picker picker;
 
@@ -226,23 +235,58 @@ final class Ui {
 	void icon(int x, int y, Icons.Icon icon, @Nullable String count, List<Component> tip, @Nullable Press press) {
 		add(x, y, 18, 18, tip.isEmpty() ? "" : tip.getFirst().getString(), (g, px, py, hot) -> {
 			Style.slot(g, px + 1, py + 1);
-			icon.draw(g, this.font, px + 1, py + 1);
-
-			if (count != null) {
-				count(g, this.font, count, px + 18, py + 18);
-			}
-
-			if (hot && press != null) {
-				g.nextStratum();
-				g.fill(px + 1, py + 1, px + 17, py + 17, 0x50E0A030);
-			}
+			hold(icon, px + 1, py + 1, count, px + 18, py + 18, 0, hot && press != null);
 		}, press, tip);
 	}
 
-	/** Small, to leave the picture alone; long ones shrink rather than run into the next slot. Ends at {@code x, y}. */
-	static void count(GuiGraphicsExtractor g, Font font, String count, int x, int y) {
-		float size = Math.min(0.75f, 17f / font.width(count));
+	/**
+	 * An icon of 16 by 16 pixels and what belongs to it, drawn by {@link #finish}. The game puts into one draw what follows each other and
+	 * wants the same texture, so a well, an icon and a count in turns were three draws to a slot; all of a kind together are one for all slots.
+	 */
+	void hold(Icons.Icon icon, int x, int y, @Nullable String count, int right, int bottom, int cover, boolean lit) {
+		this.held.add(new Held(icon, x, y, count, right, bottom, cover, lit ? 0x50E0A030 : 0));
+	}
+
+	/** Draws the icons that wait: all of them, then all that lies over them. */
+	void finish(GuiGraphicsExtractor g) {
+		if (this.held.isEmpty()) {
+			return;
+		}
+
 		g.nextStratum();
+
+		for (Held h : this.held) {
+			h.icon.draw(g, this.font, h.x, h.y);
+		}
+
+		g.nextStratum();
+
+		for (Held h : this.held) {
+			h.icon.over(g, h.x, h.y);
+
+			if (h.cover != 0) {
+				g.fill(h.x, h.y, h.x + 16, h.y + 16, h.cover);
+			}
+		}
+
+		for (Held h : this.held) {
+			if (h.count != null) {
+				count(g, this.font, h.count, h.right, h.bottom);
+			}
+		}
+
+		for (Held h : this.held) {
+			if (h.lit != 0) {
+				g.fill(h.x, h.y, h.x + 16, h.y + 16, h.lit);
+			}
+		}
+
+		this.held.clear();
+	}
+
+	/** Small, to leave the picture alone; long ones shrink rather than run into the next slot. Ends at {@code x, y}. */
+	private static void count(GuiGraphicsExtractor g, Font font, String count, int x, int y) {
+		float size = Math.min(0.75f, 17f / font.width(count));
 		g.pose().pushMatrix();
 		g.pose().translate(x - font.width(count) * size, y - 8 * size);
 		g.pose().scale(size, size);
@@ -404,11 +448,16 @@ final class Ui {
 		draw(this.top, g, x, y, true);
 	}
 
+	/** At the mouse, on a ground that lets nothing through. */
+	static void tooltip(GuiGraphicsExtractor g, Font font, List<Component> lines) {
+		g.setTooltipForNextFrame(font, lines, Optional.empty(), g.mouseX(), g.mouseY(), TOOLTIP);
+	}
+
 	/** True if a widget here had something to say. */
 	boolean tooltip(GuiGraphicsExtractor g, int x, int y) {
 		for (Widget w : (this.picker == null ? this.base : this.top).reversed()) {
 			if (!w.tip.isEmpty() && w.over(g.mouseX() - x, g.mouseY() - y)) {
-				g.setTooltipForNextFrame(this.font, w.tip, Optional.empty(), g.mouseX(), g.mouseY());
+				tooltip(g, this.font, w.tip);
 				return true;
 			}
 		}

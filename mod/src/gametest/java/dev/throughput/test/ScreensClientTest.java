@@ -11,11 +11,14 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Requests;
+import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Predicate;
@@ -25,6 +28,11 @@ import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.render.GuiRenderer;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.state.gui.GuiRenderState;
 
 /**
  * Opens the screens of trains, robots, fluids and circuits on things in a world,
@@ -381,6 +389,101 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			away();
 			shot("circuit-chest");
 		});
+		scene("chest-full", () -> fullChest(8));
+	}
+
+	/** What the game draws flat on the screen, one draw after another. It empties the list after each frame, so this one remembers. */
+	private static final class Draws extends ArrayList<Object> {
+		int last;
+
+		@Override
+		public void clear() {
+			this.last = size();
+			super.clear();
+		}
+	}
+
+	private static Draws watched() {
+		try {
+			Field renderer = GameRenderer.class.getDeclaredField("guiRenderer");
+			Field list = GuiRenderer.class.getDeclaredField("draws");
+			renderer.setAccessible(true);
+			list.setAccessible(true);
+			Draws out = new Draws();
+			list.set(renderer.get(Minecraft.getInstance().gameRenderer), out);
+			return out;
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+	/** Microseconds to lay the open screen out, the middle one of many times. */
+	private double layout() {
+		return this.context.computeOnClient(mc -> {
+			long[] took = new long[400];
+
+			for (int i = 0; i < took.length; i++) {
+				long t = System.nanoTime();
+				mc.gui.screen().extractRenderStateWithTooltipAndSubtitles(new GuiGraphicsExtractor(mc, new GuiRenderState(), 2, 2));
+				took[i] = System.nanoTime() - t;
+			}
+
+			Arrays.sort(took);
+			return took[took.length / 2] / 1e3;
+		});
+	}
+
+	/** As it is in a real factory: dozens of slots, a dozen kinds of thing. */
+	private void realChest() {
+		int id = find("a full chest", Layout.CLASS_CHEST, d -> d.inventory(Layout.ROLE_MAIN).slots().size() >= 40
+				&& d.inventory(Layout.ROLE_MAIN).slots().stream().allMatch(s -> s.count() > 0));
+		Draws draws = this.context.computeOnClient(mc -> watched());
+		command("clear @a");
+		visit(id);
+		away();
+		int slots = entity(id).inventory(Layout.ROLE_MAIN).slots().size();
+		int full = this.context.computeOnClient(mc -> draws.last);
+		log("chest-real: " + slots + " slots, " + full + " draws, " + layout() + " us to lay out");
+		shot("chest-real");
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).slotCentre(Layout.ROLE_MAIN, slots / 2)), "a slot");
+		this.context.waitTicks(4);
+		shot("chest-real-tooltip");
+		check(full < slots, slots + " slots cost " + full + " draws");
+	}
+
+	/** A chest with something in every slot: icons and counts of all slots go to the GPU together, not one by one. */
+	private void fullChest(int id) {
+		Protos p = SimHost.active().protos();
+		int slots = entity(id).inventory(Layout.ROLE_MAIN).slots().size();
+		Draws draws = this.context.computeOnClient(mc -> watched());
+		command("clear @a");
+		visit(id);
+		press("tab:");
+		away();
+		int before = this.context.computeOnClient(mc -> draws.last);
+		double took = layout();
+		log("chest-full: at first " + before + " draws, " + took + " us to lay out");
+
+		for (int i = 0; i < slots; i++) {
+			if (entity(id).inventory(Layout.ROLE_MAIN).slots().get(i).count() == 0) {
+				int item = i % p.items.size();
+				int at = i;
+				int n = Math.min(p.items.get(item).stackSize(), 2 + i * 7 % 60);
+				command("give @a throughput:item[throughput:sim_item=\"" + p.items.get(item).name() + "\"] " + n);
+				this.context.waitTicks(2);
+				this.context.runOnClient(mc -> ThroughputClient.sim().push(Action.putStack(id, Layout.ROLE_MAIN, at, item, p.baseQuality, n)));
+			}
+		}
+
+		until("a full chest", () -> entity(id).inventory(Layout.ROLE_MAIN).slots().stream().allMatch(s -> s.count() > 0));
+		this.context.waitTicks(10);
+		int full = this.context.computeOnClient(mc -> draws.last);
+		log("chest-full: " + slots + " slots, " + full + " draws, " + layout() + " us to lay out");
+		shot("chest-full");
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).slotCentre(Layout.ROLE_MAIN, slots - 1)), "a slot");
+		this.context.waitTicks(4);
+		shot("chest-tooltip");
+		check(full <= before + 6, slots + " slots cost " + (full - before) + " draws more than what was in it at first");
 	}
 
 	// ---- a real factory ----
@@ -388,6 +491,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 	private void real() {
 		int train = find("a train at a stop", Layout.CLASS_STOCK, d -> d.has(Part.TRAIN) && d.part(Part.TRAIN).state() == 4
 				&& d.part(Part.TRAIN).cars().getFirst() == d.entity().id() && d.part(Part.TRAIN).cars().size() > 1);
+		scene("chest-real", this::realChest);
 		scene("train", () -> train(train));
 		scene("wagon", () -> wagon(train));
 		scene("stop", () -> {
