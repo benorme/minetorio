@@ -993,6 +993,11 @@ tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. 
 crafters have screens of their own; every other class gets `MachineScreen`, built from status,
 inventories and facts. A new screen is one more case in `SimScreens`.
 
+**The toolbar** is Minecraft's own and part of the bag; ours are only wishes laid over it (`docs/TOOLBAR.md`).
+A player has ten rows of nine places, kept with them on the server (`Rows`) and sent to nobody else; the server
+lays the bag out when a row is taken in hand, by changing places two at a time (`Bag`). Whoever takes an item from
+a player's hand does it through `PlayerPurse`, which tells the toolbar when a slot is used up. The core knows nothing of it.
+
 **Trees, rocks, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
 mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for
 far off is not used: in the densest forest it saved 5% of the vertices and nothing measurable on the

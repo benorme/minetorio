@@ -46,17 +46,27 @@ Whoever uses none of this has Minecraft's toolbar, unchanged, in a world with a 
 - **What is in hand** is never taken out of it, except by changing rows. A set slot holding something else (an emptied bucket, what came
   from the off hand) gets its own thing back when there is some in the bag and another slot is in hand.
 - **Taking a set slot in hand** that is empty fetches its thing from elsewhere in the bar too.
+- **Shift and a click on a set slot** puts its stack into the bag, and it comes straight back: that is what the slot is for. K clears it.
 - **Dying** leaves the rows; the things drop as always. The factory's items leave their icons.
 - **Several players.** Rows are saved with each player on the server and sent to nobody else. The client only asks (*row 3*, *set place
   14 for this*); the server decides, so two quick presses, a slow line or a death in between cannot double anything. Setting a
   place for something never makes that thing, but in Creative, where the player could take it anyway.
 - **A server without this mod**: nothing is asked and nothing drawn.
+- **A mod is taken out:** only the places for its things are forgotten.
+- **Other mods that draw over hearts or food** do not know of a second row and stay where they were; with one row nothing moves.
 - **Blueprints and other tools** will be able to lie in a place: what it is for is stored as an item with its data, in a field that may
   be joined by others. Nothing of them is built.
 
 ## Keys
 
 All four are in Minecraft's controls under *Factory*: X other row, Z choose a row (hold), K set or clear a slot, B all rows.
+Whoever types in a search field writes letters with them.
+
+## Where it is
+
+`bar/Bag` lays out the bag (knows nothing of the game, unit tests), `bar/Rows` is what is remembered, `bar/Toolbar` the server's part and
+what the hooks in `mixin/` ask; `client/bar/Bar` has keys, numbers and drawing, `client/screen/RowsScreen` the rows. `ToolbarClientTest` plays
+all of it with keys and mouse: `./gradlew runClientGameTest -Ponly=ToolbarClientTest`.
 
 ## Taken over
 
