@@ -143,6 +143,14 @@ impl Check<'_> {
         Some((net, net.line_of(id, line - 1)?))
     }
 
+    /// What a drill or a crafter puts its goods into. The source names nothing if it
+    /// had not looked yet or there is nothing.
+    fn way_out(&mut self, unit: u64, id: EntityId, want: Option<Ref>) {
+        let Some(want) = want.and_then(|r| r.unit()).and_then(|u| self.to.entity(u)) else { return };
+        let found = self.to.world.outlet_target(id);
+        self.out.check("way out", found == Some(want), || format!("{found:?} instead of {want:?}, machine {unit}"));
+    }
+
     fn belt(&mut self, unit: u64, b: &Belt<'_>) {
         let open = b.belt_to_ground_type.is_some() && b.underground_belt_neighbour.is_none();
         let exit = b.belt_to_ground_type == Some(Flow::Output);
@@ -319,8 +327,10 @@ impl Check<'_> {
                 let bonus = c.bonus_progress.unwrap_or(0.0).min(0.9999);
                 let ok = (v.bonus_progress as f64 / 1e4 - bonus).abs() < 2e-4;
                 self.out.check("bonus progress", ok, || format!("{} instead of {bonus}, machine {unit}", v.bonus_progress));
+                self.way_out(unit, id, c.drop_target);
             }
             Class::Drill(d) => {
+                self.way_out(unit, id, d.drop_target);
                 let Some(v) = w.drill_view(id) else { return };
                 // One with no progress starts in the first tick.
                 let begun = d.mining_progress.is_some_and(|p| p > 1e-6);

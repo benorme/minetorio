@@ -156,6 +156,21 @@ impl World {
         self.inv.insert(&mut self.ents, inv, st, cap, None)
     }
 
+    /// What a machine's outlet puts in here. A crafting machine takes far more from
+    /// one than arms would bring. Measured: 120 and 164 of what stacks to 100, 114
+    /// of what stacks to 50, the first without and the others with research.
+    pub(crate) fn port_pour(&mut self, id: EntityId, st: ItemStack, force: ForceId) -> u32 {
+        if let Some((Class::Crafter, i)) = self.ents.locate(id) {
+            if !self.crafter_is_silo(i) && self.crafter_input_caps(i, st.item, st.quality).is_some() {
+                let hand = self.protos.max_hand + self.bonuses(force).bulk_hand;
+                let most = self.inv.stack_size(st.item) + crate::tune::OUTLET_HANDS * hand;
+                let input = self.crafters.hot[i].input;
+                return self.inv.insert(&mut self.ents, input, st, most, None);
+            }
+        }
+        self.port_put(id, st)
+    }
+
     /// Where `port_take` draws from. Labs only give to other labs.
     pub(crate) fn port_source(&self, id: EntityId, for_lab: bool) -> Option<InvId> {
         match self.ents.locate(id)? {
