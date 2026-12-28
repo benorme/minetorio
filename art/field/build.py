@@ -13,6 +13,7 @@ import fnmatch                                      # noqa: E402
 import hashlib                                      # noqa: E402
 import importlib                                    # noqa: E402
 import json                                         # noqa: E402
+import subprocess                                   # noqa: E402
 import time                                         # noqa: E402
 from concurrent.futures import ProcessPoolExecutor, as_completed   # noqa: E402
 from pathlib import Path                            # noqa: E402
@@ -22,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUT = ROOT / "local/field"
 ASSETS = OUT / "assets/throughput"                  # laid out as the mod's own resources are
-DIRECTIONS = ROOT / "local/art-directions"
+APPROVED = "TP_ART_APPROVED"                        # an environment variable, so that the worker processes see it too
 REGISTER = ROOT / "art/review/items.json"
 LOCK = HERE / "approved.json"
 WORKERS = 3                                         # the Mac is shared
@@ -31,6 +32,23 @@ import painters                                     # noqa: E402
 import palette                                      # noqa: E402
 from items import ITEMS                             # noqa: E402
 from kit.model import dumps                         # noqa: E402
+
+
+def approved_folder():
+    """Where the review folders are: what --approved named, else this checkout's local/art-directions,
+    else that of the main checkout. local/ is not in git, so a second worktree has none of its own."""
+    if os.environ.get(APPROVED):
+        return Path(os.environ[APPROVED]).resolve()
+    here = ROOT / "local/art-directions"
+    if not here.is_dir():
+        git = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True)
+        main = Path(git.stdout.strip()).parent / "local/art-directions"
+        if git.returncode == 0 and main.is_dir():
+            return main
+    return here
+
+
+DIRECTIONS = approved_folder()
 
 
 # ---- one item ---------------------------------------------------------------
@@ -201,7 +219,7 @@ def check(key):
     if not (ref / (key + ".json")).exists():
         lock = json.loads(LOCK.read_text()).get(key) if LOCK.exists() else None
         if not lock:
-            return ["no approved version in %s, and none recorded" % ref.relative_to(ROOT)], faults, now, "nothing"
+            return ["no approved version in %s/models, and none recorded" % ITEMS[key]["design"]], faults, now, "nothing"
         return [] if lock["hash"] == now else ["not the recorded version"], faults, now, "the record"
     old = json.loads((ref / (key + ".json")).read_text())
     j, ours = as_approved(j, pics, ITEMS[key]["codes"], old.get("shape_key"))
@@ -334,7 +352,13 @@ def main():
     a.add_argument("names", nargs="*", help="items, or patterns such as '*-belt'; all when left out")
     a.add_argument("--check", action="store_true")
     a.add_argument("--accept", action="store_true")
+    a.add_argument("--approved", metavar="DIR", help="the folder of approved designs; else local/art-directions, here or in the main checkout")
     a = a.parse_args()
+    if a.approved:                                  # read by approved_folder, here and in the workers
+        global DIRECTIONS
+        os.environ[APPROVED], DIRECTIONS = a.approved, Path(a.approved).resolve()
+        if not DIRECTIONS.is_dir():
+            sys.exit("no such folder: " + a.approved)
     os.nice(10)
     lost = [n for n in a.names if not fnmatch.filter(ITEMS, n)]
     if lost:
