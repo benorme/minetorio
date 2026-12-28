@@ -51,9 +51,9 @@ class SitesTest {
 	}
 
 	private static final RegistryAccess.Frozen VANILLA = load();
-	private static final ChunkGenerator LAND = VANILLA.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).value().createWorldDimensions()
+	static final ChunkGenerator LAND = VANILLA.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).value().createWorldDimensions()
 			.get(LevelStem.OVERWORLD).orElseThrow().generator();
-	private static final LevelHeightAccessor HEIGHT = LevelHeightAccessor.create(-64, 384);
+	static final LevelHeightAccessor HEIGHT = LevelHeightAccessor.create(-64, 384);
 
 	@TempDir
 	static Path dir;
@@ -71,7 +71,7 @@ class SitesTest {
 				.join();
 	}
 
-	private static ChunkGeneratorStructureState state(long seed) {
+	static ChunkGeneratorStructureState state(long seed) {
 		RandomState random = RandomState.createForGenerator(VANILLA.lookupOrThrow(Registries.NOISE), seed, LAND, HEIGHT);
 		return LAND.createState(VANILLA.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
 	}
@@ -123,6 +123,51 @@ class SitesTest {
 
 		assertEquals(found.get(0), found.get(1));
 		assertTrue(found.get(0).size() > 4, found.toString());
+	}
+
+	/** Much of the land will not do for a field, so it is looked for one round about; a player who walks is to come by as many as in a flat world. */
+	@Test
+	void thereAreAsManyOnLandAsTheGeneratorMeans() {
+		double there = 0;
+		double meant = 0;
+
+		for (long seed = 1; seed <= 6; seed++) {
+			ChunkGeneratorStructureState state = state(seed);
+			Sites sites = new Sites(LAND, state, HEIGHT);
+			NoiseBiomeResolver biomes = LAND.getBiomeSource().createResolver(state.randomState().createClimateSampler(SamplerContext.EMPTY_UNCACHED));
+			int half = 2000;
+			int mx = state.getDimensionOrigin().getMiddleBlockX();
+			int mz = state.getDimensionOrigin().getMiddleBlockZ();
+			int land = 0;
+			int all = 0;
+
+			for (int z = mz - half; z < mz + half; z += 16) {
+				for (int x = mx - half; x < mx + half; x += 16) {
+					var b = biomes.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(127), QuartPos.fromBlock(z));
+					land += b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_RIVER) ? 0 : 1;
+					all++;
+				}
+			}
+
+			long start = System.nanoTime();
+			List<Sites.Site> fields = sites.within(mx - half, mz - half, mx + half - 1, mz + half - 1);
+			long took = System.nanoTime() - start;
+			fields.removeIf(s -> Math.abs(Scale.block(s.x()) - mx) > half || Math.abs(Scale.block(s.z()) - mz) > half);
+			int half2 = half / Scale.BLOCKS_PER_TILE;
+			long patches = sites.land.patches(-half2, -half2, half2, half2).stream().filter(p -> Math.abs(p.x()) < half2 && Math.abs(p.z()) < half2)
+					.filter(p -> p.first() || Math.hypot(p.x(), p.z()) >= Sites.least(p.ore())).count();
+			System.out.printf("MAP seed %d: %.1f km² of land, %d fields, %.1f to a km²; the generator means %.1f; %.0f ms%n", seed, 16.0 * land / all, fields.size(),
+					fields.size() / (16.0 * land / all), patches / 16.0, took / 1e6);
+			there += fields.size();
+			meant += (double) patches * land / all;
+
+			for (Sites.Site a : fields) {
+				assertTrue(fields.stream().noneMatch(b -> b != a && b.meets(a, 0)), "seed " + seed + ": " + a + " touches another");
+			}
+		}
+
+		System.out.printf("MAP %.0f %% of what is meant%n", 100 * there / meant);
+		assertTrue(there > 0.8 * meant, there + " of " + meant);
 	}
 
 	/** A map of the land with its fields, for whoever wants to look: THROUGHPUT_MAP names the file. */

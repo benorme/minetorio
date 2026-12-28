@@ -3,7 +3,6 @@ package dev.throughput.world;
 import dev.throughput.nat.Land;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,8 +21,12 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.levelgen.GenerationStep;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseColumn;
+import net.minecraft.world.level.levelgen.NoiseRouter;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
+import net.minecraft.world.level.levelgen.densityfunction.DensitySamplerSet;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
@@ -44,16 +47,15 @@ final class Sites {
 	static final int HILL = 2 * GENTLE;
 	/** Most of the land may be so much higher or lower than a field in it, and all of it twice that. */
 	private static final int RELIEF = 14;
-	/** Of the places looked at, so many may be under water. */
+	/** Of twenty places looked at, so many may be under water. */
 	private static final int POOLS = 2;
-	/** Fields that touch lie at one height. One that would lie so much higher or lower by itself is not there, and with more in a row each is by itself. */
-	private static final int STEP = 5;
-	private static final int ROW = 12;
+	/** Tiles between the level ground of two fields, for the slopes of both. */
+	private static final int GAP = HILL / Scale.BLOCKS_PER_TILE;
 	/** Blocks between a field and where a village or the like begins to be built, and between it and one house. */
 	private static final int VILLAGE = 72;
 	private static final int HOUSE = 24;
 	/** Places a field is tried at when its own will not do, and tiles between them; one that a world begins with has to be somewhere. */
-	private static final int TRIES = 8;
+	private static final int TRIES = 60;
 	private static final int NEAR_BY = 8;
 	private static final int START_TRIES = 160;
 	private static final int START_STEP = 12;
@@ -61,7 +63,14 @@ final class Sites {
 	private static final int OPEN = 10;
 	/** A patch may have been moved by so many tiles. */
 	private static final int MOVED = (int) Math.ceil(NEAR_BY * Math.sqrt(TRIES - 1)) + 1;
-	private static final int SAMPLES = 20;
+	/** Places in a field whose height is guessed, whose kind of land is asked for, and whose ground is worked out. */
+	private static final int GUESSES = 30;
+	private static final int KINDS = 20;
+	private static final int COLUMNS = 12;
+	/** Blocks that a guess may be wrong by. */
+	private static final int GUESS = 4;
+	/** Blocks that the land falls when {@link NoiseRouter#depth} rises by one. */
+	private static final int FALL = 128;
 	/** From one to the next, places on a spiral are spread evenly. */
 	private static final double TURN = Math.PI * (3 - Math.sqrt(5));
 	/** Blocks above the sea at which to ask what kind of land it is: lower down the answer may be a cave. */
@@ -80,6 +89,11 @@ final class Sites {
 		/** Tiles from the middle to the end of the level ground. */
 		int level() {
 			return this.patch.reach() + FLAT;
+		}
+
+		/** Tiles from the middle to where the level ground ends for the most part: the rim of a patch is ragged. */
+		int usual() {
+			return this.patch.reach() * 3 / 4 + FLAT;
 		}
 
 		/** Whether anything of a rectangle of blocks is other than it was for it. */
@@ -107,8 +121,9 @@ final class Sites {
 	/** The tile a player starts from. */
 	private final int zeroX;
 	private final int zeroZ;
-	/** By patch: where it would lie by itself, and where it does. */
-	private final Map<Long, Optional<Site>> alone = new ConcurrentHashMap<>();
+	/** How deep a place lies in the land, before caves and the like; null if this land is not made so. */
+	private final @Nullable DensityFunction depth;
+	/** By patch. */
 	private final Map<Long, Optional<Site>> known = new ConcurrentHashMap<>();
 	private volatile @Nullable List<Site> start;
 
@@ -121,6 +136,7 @@ final class Sites {
 		this.height = height;
 		this.zeroX = Scale.tile(structures.getDimensionOrigin().getMiddleBlockX());
 		this.zeroZ = Scale.tile(structures.getDimensionOrigin().getMiddleBlockZ());
+		this.depth = generator instanceof NoiseBasedChunkGenerator g ? g.generatorSettings().value().noiseRouter().depth() : null;
 		this.built = structures.possibleStructureSets().stream().map(Holder::value)
 				.filter(s -> s.placement() instanceof RandomSpreadStructurePlacement
 						&& s.structures().stream().anyMatch(e -> e.structure().value().step() == GenerationStep.Decoration.SURFACE_STRUCTURES))
@@ -142,15 +158,7 @@ final class Sites {
 		start().stream().filter(s -> s.touches(minX, minZ, maxX, maxZ)).forEach(out::add);
 
 		for (Land.Patch p : patches(Scale.tile(minX), Scale.tile(minZ), Scale.tile(maxX), Scale.tile(maxZ), FLAT + HILL / Scale.BLOCKS_PER_TILE + 1)) {
-			Optional<Site> s = this.known.get(p.id());
-
-			if (s == null) {
-				s = this.known.computeIfAbsent(p.id(), id -> among(p));
-			}
-
-			if (s.isPresent() && s.get().touches(minX, minZ, maxX, maxZ)) {
-				out.add(s.get());
-			}
+			place(p).filter(s -> s.touches(minX, minZ, maxX, maxZ)).ifPresent(out::add);
 		}
 
 		return out;
@@ -188,8 +196,8 @@ final class Sites {
 			for (int i = 0; i < START_TRIES && least > 0 && p.first(); i++) {
 				Site at = moved(p, i, START_STEP);
 
-				if (out.stream().noneMatch(o -> o.meets(at, 0)) && Math.hypot(at.x() - this.zeroX, at.z() - this.zeroZ) > at.level() + OPEN) {
-					Found f = look(at, true);
+				if (out.stream().noneMatch(o -> o.meets(at, 0)) && far(at) > at.level() + OPEN) {
+					Found f = look(at, least);
 
 					if (f.wrong < least) {
 						least = f.wrong;
@@ -212,64 +220,62 @@ final class Sites {
 		return new Site(p, this.zeroX + (int) Math.round(r * Math.cos(i * TURN)), this.zeroZ + (int) Math.round(r * Math.sin(i * TURN)), 0);
 	}
 
-	private Optional<Site> alone(Land.Patch p) {
-		Optional<Site> s = this.alone.get(p.id());
-		return s != null ? s : this.alone.computeIfAbsent(p.id(), id -> {
-			for (int i = 0; i < TRIES; i++) {
-				Site at = moved(p, i, NEAR_BY);
-
-				// The generator keeps clear of those of the start, but not of where they had to go.
-				if (start().stream().noneMatch(o -> o.meets(at, HILL / Scale.BLOCKS_PER_TILE))) {
-					Found f = look(at, false);
-
-					if (f.wrong == 0) {
-						return Optional.of(new Site(p, at.x0, at.z0, f.y));
-					}
-				}
-			}
-
-			return Optional.empty();
-		});
+	/** Tiles from where a player starts. */
+	private double far(Site s) {
+		return Math.hypot(s.x() - this.zeroX, s.z() - this.zeroZ);
 	}
 
-	/** Where a patch lies, given all that touch it, and touch those. */
-	private Optional<Site> among(Land.Patch p) {
-		Optional<Site> self = alone(p);
+	/**
+	 * Where a patch lies: at the nearest place to its own that will do and that is clear of the others, or nowhere.
+	 * It gives way to those of the kinds before its own, and keeps to its side of the middle between it and the next
+	 * of its kind. So whoever asks for one place needs few others, and the answer is the same whichever is asked for first.
+	 */
+	private Optional<Site> place(Land.Patch p) {
+		Optional<Site> known = this.known.get(p.id());
 
-		if (self.isEmpty()) {
-			return self;
+		if (known != null) {
+			return known;
 		}
 
-		List<Site> row = new ArrayList<>(List.of(self.get()));
+		List<Site> others = new ArrayList<>(start());
+		List<Land.Patch> kind = new ArrayList<>();
+		int x = this.zeroX + p.x();
+		int z = this.zeroZ + p.z();
 
-		for (int i = 0; i < row.size() && row.size() <= ROW; i++) {
-			Site s = row.get(i);
-
-			for (Land.Patch q : patches(s.x() - s.level(), s.z() - s.level(), s.x() + s.level(), s.z() + s.level(), FLAT)) {
-				alone(q).filter(o -> o.meets(s, 0) && !row.contains(o)).ifPresent(row::add);
+		for (Land.Patch q : patches(x, z, x, z, p.reach() + 2 * FLAT + GAP + MOVED)) {
+			if (q.ore().ordinal() < p.ore().ordinal()) {
+				place(q).ifPresent(others::add);
+			} else if (q.ore() == p.ore() && q.id() != p.id()) {
+				kind.add(q);
 			}
 		}
 
-		if (row.size() == 1 || row.size() > ROW) {
-			return self;
-		}
+		Optional<Site> found = Optional.empty();
 
-		// The height that suits most of them; of two such, that of the first by number, whoever asks.
-		row.sort(Comparator.comparingLong(s -> s.patch.id()));
-		int y = 0;
-		long most = 0;
+		for (int i = 0; i < TRIES && found.isEmpty(); i++) {
+			Site at = moved(p, i, NEAR_BY);
 
-		for (Site s : row) {
-			long n = row.stream().filter(o -> Math.abs(o.y - s.y) <= STEP).count();
-
-			if (n > most) {
-				most = n;
-				y = s.y;
+			if (far(at) >= least(p.ore()) && kind.stream().allMatch(q -> keeps(at, q)) && others.stream().noneMatch(o -> o.meets(at, GAP))) {
+				Found f = look(at, 1);
+				found = f.wrong == 0 ? Optional.of(new Site(p, at.x0, at.z0, f.y)) : found;
 			}
 		}
 
-		int at = y;
-		return self.filter(s -> Math.abs(s.y - at) <= STEP).map(s -> new Site(s.patch, s.x0, s.z0, at));
+		Optional<Site> before = this.known.putIfAbsent(p.id(), found);
+		return before == null ? found : before;
+	}
+
+	/** Whether all of a field is on its side of the middle between its patch and another. */
+	private boolean keeps(Site s, Land.Patch q) {
+		double dx = q.x() - s.patch.x();
+		double dz = q.z() - s.patch.z();
+		double d = Math.hypot(dx, dz);
+		return ((s.x0 - this.zeroX) * dx + (s.z0 - this.zeroZ) * dz) / d <= d / 2 - s.level() - GAP / 2;
+	}
+
+	/** Tiles from where a player starts to the first of a kind that is not to be had at once. */
+	static int least(Land.Ore ore) {
+		return ore == Land.Ore.URANIUM ? 400 : ore == Land.Ore.OIL ? 300 : 0;
 	}
 
 	/** The height of the ground that suits a place best, and how much is wrong with the place, 0 if it will do. */
@@ -278,52 +284,74 @@ final class Sites {
 
 	private static final Found NOWHERE = new Found(0, Integer.MAX_VALUE);
 
-	private Found look(Site at, boolean always) {
+	/** {@link #NOWHERE} as soon as it is clear that as much is wrong as {@code below}, or more: the cheap questions come first. */
+	private Found look(Site at, int below) {
 		int x = Scale.block(at.x());
 		int z = Scale.block(at.z());
-		int r = Scale.block(at.level());
+		int r = Scale.block(at.usual());
+		int sea = this.generator.getSeaLevel();
+		int[] tops = new int[GUESSES];
+
+		if (this.depth != null) {
+			DensitySamplerSet samplers = this.random.samplersWithContext(SamplerContext.EMPTY_UNCACHED);
+
+			for (int i = 0; i < GUESSES; i++) {
+				tops[i] = Math.round(FALL * samplers.sampleValue(this.depth, across(x, r + GENTLE, i, GUESSES, true), 0, across(z, r + GENTLE, i, GUESSES, false)));
+			}
+
+			if (relief(tops, sea, GUESS).wrong >= below) {
+				return NOWHERE;
+			}
+		}
+
 		int wrong = near(x, z, r) ? 100 : 0;
 
-		// From here on the dear questions, and for most it is over before they are asked.
-		if (wrong > 0 && !always) {
+		if (wrong >= below) {
 			return NOWHERE;
 		}
 
 		NoiseBiomeResolver biomes = this.generator.getBiomeSource().createResolver(this.random.createClimateSampler(SamplerContext.EMPTY_UNCACHED));
-		int sea = this.generator.getSeaLevel();
 		int water = 0;
 
-		for (int i = 0; i < SAMPLES; i++) {
-			Holder<Biome> b = biomes.getNoiseBiome(QuartPos.fromBlock(across(x, r, i, true)), QuartPos.fromBlock(sea + ABOVE), QuartPos.fromBlock(across(z, r, i, false)));
+		for (int i = 0; i < KINDS; i++) {
+			Holder<Biome> b = biomes.getNoiseBiome(QuartPos.fromBlock(across(x, r, i, KINDS, true)), QuartPos.fromBlock(sea + ABOVE), QuartPos.fromBlock(across(z, r, i, KINDS, false)));
 			water += b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_RIVER) ? 1 : 0;
 		}
 
-		int[] tops = new int[SAMPLES];
+		wrong += 10 * Math.max(0, water - POOLS);
+
+		if (wrong >= below) {
+			return NOWHERE;
+		}
+
+		tops = new int[COLUMNS];
 		int pools = 0;
 
-		for (int i = 0; i < SAMPLES; i++) {
-			if (Math.max(water, pools) > POOLS && !always) {
-				return NOWHERE;
-			}
-
-			NoiseColumn c = this.generator.getBaseColumn(across(x, r + HILL / 2, i, true), across(z, r + HILL / 2, i, false), this.height, this.random);
+		for (int i = 0; i < COLUMNS; i++) {
+			NoiseColumn c = this.generator.getBaseColumn(across(x, r + GENTLE, i, COLUMNS, true), across(z, r + GENTLE, i, COLUMNS, false), this.height, this.random);
 			BlockState top = c.getBlock(c.topBlockY());
 			tops[i] = c.findTopSolidBlockY();
 			pools += top != NoiseColumn.SOLID && top != NoiseColumn.AIR ? 1 : 0;
 		}
 
+		Found f = relief(tops, sea, 0);
+		return new Found(f.y, f.wrong + wrong + 10 * Math.max(0, pools - POOLS));
+	}
+
+	/** The height that suits ground of these heights, and how much too uneven it is. */
+	private static Found relief(int[] tops, int sea, int more) {
 		Arrays.sort(tops);
-		int y = Math.max(tops[SAMPLES / 2], sea);
-		int most = Math.max(y - tops[SAMPLES / 10], tops[SAMPLES - 1 - SAMPLES / 10] - y);
-		int all = Math.max(y - tops[0], tops[SAMPLES - 1] - y);
-		wrong += 10 * Math.max(0, Math.max(water, pools) - POOLS) + 3 * Math.max(0, most - RELIEF) + Math.max(0, all - 2 * RELIEF);
-		return new Found(y, wrong);
+		int n = tops.length;
+		int y = Math.max(tops[n / 2], sea);
+		int most = Math.max(y - tops[n / 10], tops[n - 1 - n / 10] - y);
+		int all = Math.max(y - tops[0], tops[n - 1] - y);
+		return new Found(y, 3 * Math.max(0, most - RELIEF - more) + Math.max(0, all - 2 * RELIEF - more));
 	}
 
 	/** Points spread evenly over a disc. */
-	private static int across(int middle, int r, int i, boolean x) {
+	private static int across(int middle, int r, int i, int of, boolean x) {
 		double turn = i * TURN;
-		return middle + (int) Math.round(r * Math.sqrt((i + 0.5) / SAMPLES) * (x ? Math.cos(turn) : Math.sin(turn)));
+		return middle + (int) Math.round(r * Math.sqrt((i + 0.5) / of) * (x ? Math.cos(turn) : Math.sin(turn)));
 	}
 
 	/** Whether Minecraft means to build something on the ground close by. */
