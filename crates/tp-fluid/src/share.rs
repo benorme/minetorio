@@ -184,53 +184,76 @@ impl Fluids {
     /// Take up to `amount` of `fluid`, but no more than passes in `ticks`. What
     /// it got.
     pub fn draw(&mut self, tap: TapId, fluid: FluidId, amount: u64, ticks: u64) -> u64 {
-        self.through_all(tap, amount, |f, t, n| {
-            let most = f.passage(t.0, RISE, ticks).min(f.available(t, fluid));
-            if n == 0 { most } else { f.take(t, n.min(most)).amount }
-        })
+        let can = |f: &Fluids, t: TapId| match f.available(t, fluid) {
+            0 => 0,
+            n => n.min(f.passage(t.0, RISE, ticks)),
+        };
+        self.through_all(tap, amount, can, |f, t, n| f.take(t, n).amount)
     }
 
     /// Put in up to `amount`, but no more than passes in `ticks`. What it is rid
     /// of.
     pub fn push(&mut self, tap: TapId, fluid: FluidId, amount: u64, temp: i32, ticks: u64) -> u64 {
-        self.through_all(tap, amount, |f, t, n| {
-            let most = f.passage(t.0, FALL, ticks).min(f.room(t, fluid));
-            if n == 0 { most } else { f.put(t, fluid, n.min(most), temp) }
-        })
+        let can = |f: &Fluids, t: TapId| match f.room(t, fluid) {
+            0 => 0,
+            n => n.min(f.passage(t.0, FALL, ticks)),
+        };
+        self.through_all(tap, amount, can, |f, t, n| f.put(t, fluid, n, temp))
     }
 
     /// Have `amount` pass through a box's openings, through each in proportion
-    /// to what can. `by` moves so much through one, or for nothing says how much
-    /// could pass.
+    /// to what can: `can` says how much, `pass` moves it.
     #[inline]
-    fn through_all(&mut self, tap: TapId, amount: u64, by: impl Fn(&mut Fluids, TapId, u64) -> u64) -> u64 {
-        if self.stock(tap).twin.is_none() || amount == 0 {
-            let most = by(self, tap, 0);
-            return if most == 0 || amount == 0 { 0 } else { by(self, tap, amount) };
+    fn through_all(
+        &mut self,
+        tap: TapId,
+        amount: u64,
+        can: impl Fn(&Fluids, TapId) -> u64,
+        pass: impl Fn(&mut Fluids, TapId, u64) -> u64,
+    ) -> u64 {
+        if self.stock(tap).twin.is_none() {
+            let n = amount.min(can(self, tap));
+            return if n == 0 { 0 } else { pass(self, tap, n) };
         }
+        self.through_each(tap, amount, can, pass)
+    }
+
+    /// As `through_all`, for a box with several.
+    #[cold]
+    fn through_each(
+        &mut self,
+        tap: TapId,
+        amount: u64,
+        can: impl Fn(&Fluids, TapId) -> u64,
+        pass: impl Fn(&mut Fluids, TapId, u64) -> u64,
+    ) -> u64 {
         let mut open = [(TapId::NONE, 0); OPENINGS];
         let mut n = 0;
-        let taps = std::iter::once(tap).chain(self.others(tap)).take(OPENINGS);
-        taps.for_each(|t| {
-            open[n].0 = t;
+        for t in std::iter::once(tap).chain(self.others(tap)).take(OPENINGS) {
+            open[n] = (t, can(self, t));
             n += 1;
-        });
-        open[..n].iter_mut().for_each(|o| o.1 = by(self, o.0, 0));
-        let mut can: u128 = open[..n].iter().map(|o| o.1 as u128).sum();
+        }
+        let mut all: u128 = open[..n].iter().map(|o| o.1 as u128).sum();
         let mut left = amount;
         for &(t, most) in open[..n].iter().filter(|o| o.1 > 0) {
             // What the last one is left with is what it can, or less.
-            let part = if left as u128 >= can { most } else { (left as u128 * most as u128).div_ceil(can) as u64 };
-            can -= most as u128;
+            let part = if left as u128 >= all { most } else { (left as u128 * most as u128).div_ceil(all) as u64 };
+            all -= most as u128;
+            let part = part.min(left);
             if part > 0 {
-                left -= by(self, t, part.min(left));
+                left -= pass(self, t, part);
             }
         }
         amount - left
     }
 
-    /// Whether the box behind a tap is getting its part in rounds.
+    /// Whether the box behind a tap is getting its part in rounds, through any
+    /// of its openings.
     pub fn is_sharing(&self, tap: TapId) -> bool {
+        self.in_rounds(tap) || (self.stock(tap).twin.is_some() && self.others(tap).any(|t| self.in_rounds(t)))
+    }
+
+    fn in_rounds(&self, tap: TapId) -> bool {
         let wait = self.ports[tap.idx()].wait;
         wait != AWAKE && self.port_seg(tap.0).is_some_and(|s| self.shares(tap.0, s, wait))
     }
@@ -240,7 +263,7 @@ impl Fluids {
         debug_assert!(self.is_sharing(tap) && need > 0);
         let mut t = tap;
         loop {
-            if self.is_sharing(t) {
+            if self.in_rounds(t) {
                 self.ports[t.idx()].need = need;
             }
             t = self.stock(t).twin;
@@ -380,7 +403,7 @@ impl Fluids {
         let mut t = self.stock(tap).twin;
         while t.is_some() && t != tap {
             let Port { wait, need, .. } = self.ports[t.idx()];
-            if wait == list && self.is_sharing(t) {
+            if wait == list && self.in_rounds(t) {
                 if need > amount {
                     self.ports[t.idx()].need = need - amount;
                 } else {

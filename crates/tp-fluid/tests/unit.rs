@@ -440,3 +440,81 @@ fn a_burst_into_an_empty_pipe_is_not_for_the_first_to_ask() {
         assert!(g.abs_diff(2 * got[11]) <= 16, "{got:?}");
     }
 }
+
+/// A box with two openings on pipes of their own, each `capacity` units big.
+fn forked(f: &mut Fluids, capacity: u64, stock: Stock) -> ([NodeId; 2], [TapId; 2]) {
+    let pipes = [0, 1].map(|_| line(f, 2, capacity / 2));
+    let taps = [0, 1].map(|k| f.add_tap(pipes[k][1], 7));
+    f.set_stock(taps[0], Stock { twin: taps[1], ..stock });
+    f.set_stock(taps[1], Stock { twin: taps[0], ..stock });
+    ([pipes[0][0], pipes[1][0]], taps)
+}
+
+/// Recorded on a chemical plant between two pipes of one fluid: it draws from
+/// both, and nothing passes from one to the other.
+#[test]
+fn a_box_draws_through_all_its_openings() {
+    const U: u64 = 1 << 16;
+    let mut f = Fluids::new();
+    let stock = Stock { size: 100 * U, fluid: BRINE, gives: false, ..Stock::default() };
+    let (ends, taps) = forked(&mut f, 1_000 * U, stock);
+    f.share(1_000);
+    let fill = ends.map(|n| f.add_tap(n, 9));
+    f.put(fill[0], BRINE, 900 * U, 0);
+    f.put(fill[1], BRINE, 300 * U, 0);
+    // In one tick 72 could pass on the one side, 24 on the other.
+    assert_eq!(f.draw(taps[1], BRINE, 48 * U, 1), 48 * U);
+    assert_eq!(ends.map(|n| f.info(f.segment(n)).amount / U), [864, 288]);
+    // No more than what passes.
+    assert_eq!(f.draw(taps[0], BRINE, 900 * U, 1) / U, 92);
+    // Another fluid in one of the pipes stays there.
+    f.set_contents(f.segment(ends[1]), SYRUP, 500 * U, 0);
+    let before = f.info(f.segment(ends[0])).amount;
+    let got = f.draw(taps[1], BRINE, 10 * U, 1);
+    assert_eq!((got, before - f.info(f.segment(ends[0])).amount), (10 * U, 10 * U));
+    assert_eq!(f.info(f.segment(ends[1])).amount, 500 * U);
+}
+
+/// What it makes leaves through both, and a full pipe on one side does not
+/// hold it up.
+#[test]
+fn a_box_empties_through_all_its_openings() {
+    const U: u64 = 1 << 16;
+    let mut f = Fluids::new();
+    let (ends, taps) = forked(&mut f, 100 * U, Stock { size: 100 * U, fluid: BRINE, gives: true, ..Stock::default() });
+    f.share(1_000);
+    assert_eq!(f.push(taps[0], BRINE, 40 * U, 0, 100), 40 * U);
+    assert_eq!(ends.map(|n| f.info(f.segment(n)).amount / U), [20, 20]);
+    f.set_contents(f.segment(ends[0]), BRINE, 100 * U, 0);
+    assert_eq!(f.push(taps[0], BRINE, 30 * U, 0, 100), 30 * U);
+    assert_eq!(ends.map(|n| f.info(f.segment(n)).amount / U), [100, 50]);
+}
+
+/// It waits at both pipes at once, gets what it asked for and not that much
+/// from each, and is told once.
+#[test]
+fn a_box_waits_at_all_its_openings_for_one_amount() {
+    const U: u64 = 1 << 16;
+    for lone in [false, true] {
+        let mut f = Fluids::new();
+        let (ends, taps) = forked(&mut f, 1_000 * U, Stock { size: 100 * U, fluid: BRINE, gives: false, ..Stock::default() });
+        f.share(1_000);
+        f.share_take(taps[0], BRINE, 30 * U);
+        assert!(taps.iter().all(|&t| f.is_sharing(t)));
+        let fill = ends.map(|n| f.add_tap(n, 9));
+        f.put(fill[1], BRINE, 200 * U, 0);
+        if !lone {
+            f.put(fill[0], BRINE, 200 * U, 0);
+        }
+        let (mut got, mut woken) = (0, vec![]);
+        for now in 1_001..1_100 {
+            f.share(now);
+            got += f.given().iter().map(|g| g.amount).sum::<u64>();
+            woken.extend(f.drain_woken());
+        }
+        assert_eq!((got, woken), (30 * U, vec![7]));
+        let left: u64 = ends.iter().map(|&n| f.info(f.segment(n)).amount).sum();
+        assert_eq!(left, if lone { 170 } else { 370 } * U);
+        assert!(!taps.iter().any(|&t| f.is_sharing(t)));
+    }
+}
