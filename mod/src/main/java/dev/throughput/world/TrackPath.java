@@ -139,7 +139,7 @@ public final class TrackPath {
 	}
 
 	/** Marks every tile of a sim chunk that a piece of track, two tiles wide, lies on. */
-	static void mark(boolean[] tiles, ChunkData.Rail r, int cx, int cz) {
+	public static void mark(boolean[] tiles, ChunkData.Rail r, int cx, int cz) {
 		int[] under = UNDER.computeIfAbsent(new Shape(r.bx() - r.ax(), r.bz() - r.az(), r.ax() & Layout.FX - 1, r.az() & Layout.FX - 1, r.aDir(), r.bDir()), TrackPath::under);
 		int x0 = Math.floorDiv(r.ax(), Layout.FX);
 		int z0 = Math.floorDiv(r.az(), Layout.FX);

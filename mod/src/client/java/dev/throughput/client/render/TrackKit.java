@@ -24,6 +24,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class TrackKit {
 	/** Longest stretch of rail in one face, in tiles: the game hides a chunk's mesh once the chunk is out of sight. */
+	/** The tiles of a ramp, which its model is fitted to. */
+	static final int RAMP_WIDTH = 2;
+	static final int RAMP_LENGTH = 16;
 	private static final double LONGEST = 2;
 	private static final BakedTpModel.BakedQuad[] NONE = {};
 
@@ -159,12 +162,15 @@ final class TrackKit {
 		}
 	}
 
-	/** The model of a ramp, which climbs north, on the tiles between its ends. */
+	/**
+	 * The model of a ramp, which climbs north, on the tiles between its ends. Only those two
+	 * across hold a block, so they carry the feet of its trestles too, which stand further out.
+	 */
 	private static void ramp(Map<Integer, List<BakedTpModel.BakedQuad>> out, ChunkData.Rail r, BakedTpModel m, int x0, int z0) {
 		int dir = r.aHigh() ? r.aDir() : r.bDir();
 		boolean lies = (dir & 7) == 4;
-		int w = lies ? 16 : 4;
-		int h = lies ? 4 : 16;
+		int w = lies ? RAMP_LENGTH : RAMP_WIDTH;
+		int h = lies ? RAMP_WIDTH : RAMP_LENGTH;
 		int nx = (int) Math.round((r.ax() + r.bx()) / 2.0 / Layout.FX - w / 2.0) - x0;
 		int nz = (int) Math.round((r.az() + r.bz()) / 2.0 / Layout.FX - h / 2.0) - z0;
 
@@ -361,17 +367,18 @@ final class TrackKit {
 		return new BakedTpModel.BakedQuad(pos, uv, face, false, -1, null, null, false, false);
 	}
 
-	/** Each made relative to the tile its middle is over. */
+	/** Each made relative to the tile its middle is over; one on the border, to the tile it closes. */
 	private static Faces faces(List<BakedTpModel.BakedQuad> quads) {
 		int[] tiles = new int[quads.size() * 2];
 
 		for (int i = 0; i < quads.size(); i++) {
 			float[] pos = quads.get(i).pos();
+			float[] out = BakedTpModel.normal(pos);
 
 			for (int way = 0; way < 2; way++) {
 				int k = way * 2;
 				double middle = (pos[k] + pos[k + 3] + pos[k + 6] + pos[k + 9]) / 4 / Scale.BLOCKS_PER_TILE;
-				int tile = (int) Math.floor(middle);
+				int tile = (int) Math.floor(middle - out[k] * 0.01);
 				tiles[i * 2 + way] = tile;
 
 				for (int c = k; c < 12; c += 3) {
