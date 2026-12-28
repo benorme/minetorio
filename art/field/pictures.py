@@ -245,6 +245,39 @@ def rock(lib, key, w, ground="grass_block_top"):
     return im
 
 
+HIGH = {"fulgoran-ruin-colossal": 15, "fulgoran-ruin-huge": 10, "fulgoran-ruin-attractor": 12, "crash-site-spaceship": 6}
+
+
+def ruin(lib, key, w, ground="dripstone_block"):
+    """A ruin in each of its looks: beside a player at eye height, from a little to the right, and from above."""
+    (tw, td), out, looks = ITEMS[key]["footprint"], [], max(1, ITEMS[key]["laid"].get("looks", 1))
+    cw, high = w // looks - 6, HIGH.get(key, 0)
+    for v in range(looks):
+        s = Scene(lib).ground(lambda x, z: ground, -64, -64, 64, 24).put(key, 0, 0, v, direction=0, scale=1).person(-tw / 2 - .35, td / 2 + .2)
+        h, a, wide = round(w * (.42 if high > 6 else .25)), math.radians(24), .92 * tw + .4 * td + 1.7
+        fov = 50 if high > 6 else 34
+        far = max(wide / 2 / math.tan(math.radians(fov / 2)) * h / cw, (high + 1.5) / 4 / math.tan(math.radians(fov / 2))) + td / 3
+        a = s.eye(cw, h, (far * math.sin(a) - .35, 1.62, far * math.cos(a)), -24, math.degrees(math.atan2(max(high * .42, 1.0) - 1.62, 2 * far)), fov)
+        s = Scene(lib).ground(lambda x, z: ground, -64, -64, 64, 24).put(key, 0, 0, v, direction=0, scale=1)
+        up = 2 + (1.5 * max(tw, td * 1.4) + high * .55) / (1 if looks > 1 else 1.7)
+        out.append(stack(a, s.eye(cw, round(w * .22), (up * .42, 2 * up * 1.3 + high * .3, up * .8), -28, -55, 21 if high < 7 else 17)))
+    im = Image.new("RGB", (w, out[0].height), (180, 184, 186))
+    for v, o in enumerate(out):
+        im.paste(o, (v * (cw + 6), 0))
+    return im
+
+
+FULGORA = (("fulgoran-dust", "dripstone_block"), ("fulgoran-dunes", "packed_mud"), ("fulgoran-sand", "packed_mud"), ("fulgoran-rock", "granite"), ("fulgoran-paving", "deepslate_tiles"), ("fulgoran-walls", "deepslate_bricks"),
+           ("fulgoran-conduit", "polished_deepslate"), ("fulgoran-machinery", "weathered_copper"), ("oil-ocean", "black_terracotta"))
+
+
+def fulgora(lib, w, x=0, z=0, eyes=((0, 2, 0, 0, 0, 60),), reach=64):
+    """Fulgora as it is in the save, under its own sky, each time from (x, y, z, yaw, pitch, field of view)."""
+    s = from_save(lib, "6-fulgora", x, z, reach, None, FULGORA)
+    s.sky = (104, 88, 100, 255)
+    return stack(*(s.eye(w, round(w * .5), e[:3], *e[3:]) for e in eyes))
+
+
 def stony(lib, w):
     """Rocks and cliffs beside machines: green country, Vulcanus as it is in the save, and Fulgora."""
     s = Scene(lib).ground(lambda x, z: "coarse_dirt" if abs(x) < 7 and -6 < z < 1 else "grass_block_top", -64, -72, 64, 24)
@@ -306,4 +339,4 @@ def cliff(lib, key, w, ground="grass_block_top"):
     return stack(stack(a, b), c)
 
 
-PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine, rock, cliff, crater, stony, fish, lake)}
+PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine, rock, cliff, crater, stony, fish, lake, ruin, fulgora)}

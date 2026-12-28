@@ -29,7 +29,7 @@ OUT, PROVEN, REGISTER = ROOT / "local/field/assets/throughput/textures/item", HE
 SHEET, FIRST, SAID = 33, 240, "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
 DRAWN = {**stuff.THINGS, **fluids.THINGS, **lab.THINGS, **life.THINGS, **war.THINGS}
 NOT_HELD = {"accumulator-full", "accumulator-draining", "cargo-pod", "space-platform-hub", "rocket-silo-rocket"}      # models that no item places
-WILD = {"trees", "ores", "wells", "rocks", "cliffs", "fish"}
+WILD = {"trees", "ores", "wells", "rocks", "cliffs", "fish", "ruins", "wrecks"}
 
 
 def placed():

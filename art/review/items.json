@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 557,
+ "next_number": 567,
  "items": [
   {
    "key": "transport-belt",
@@ -4615,6 +4615,96 @@
    "n": 556,
    "sheet": "sheet-37",
    "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-small",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 557,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-medium",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 558,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-stonehenge",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 559,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-big",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 560,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-attractor",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 561,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-huge",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 562,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-colossal",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 563,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-vault",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 564,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgora-sunk-ruin-big",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 565,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgora-sunk-ruin-medium-tall",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 566,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -7924,6 +8014,66 @@
    "sheet": 37,
    "slug": "decided",
    "key": "fish"
+  },
+  {
+   "n": 557,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-small"
+  },
+  {
+   "n": 558,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-medium"
+  },
+  {
+   "n": 559,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-stonehenge"
+  },
+  {
+   "n": 560,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-big"
+  },
+  {
+   "n": 561,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-attractor"
+  },
+  {
+   "n": 562,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-huge"
+  },
+  {
+   "n": 563,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-colossal"
+  },
+  {
+   "n": 564,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-vault"
+  },
+  {
+   "n": 565,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgora-sunk-ruin-big"
+  },
+  {
+   "n": 566,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgora-sunk-ruin-medium-tall"
   }
  ]
 }

@@ -189,5 +189,15 @@
  "cliff": {"design": "decided", "hash": "f85ab241e796c05d"},
  "cliff-gleba": {"design": "decided", "hash": "5ae4c8a9223328b3"},
  "cliff-fulgora": {"design": "decided", "hash": "0d86cea58349aa76"},
- "fish": {"design": "decided", "hash": "f3b77cdf6776e66f"}
+ "fish": {"design": "decided", "hash": "f3b77cdf6776e66f"},
+ "fulgoran-ruin-small": {"design": "decided", "hash": "e065937389f6a2c1"},
+ "fulgoran-ruin-medium": {"design": "decided", "hash": "8b1b1764e547449b"},
+ "fulgoran-ruin-stonehenge": {"design": "decided", "hash": "605efe5e39f59f3c"},
+ "fulgoran-ruin-big": {"design": "decided", "hash": "2308da26a7413a34"},
+ "fulgoran-ruin-huge": {"design": "decided", "hash": "4c3fcea46e2697a8"},
+ "fulgoran-ruin-colossal": {"design": "decided", "hash": "ffb2e678e06c164f"},
+ "fulgoran-ruin-vault": {"design": "decided", "hash": "aba875e9af293302"},
+ "fulgoran-ruin-attractor": {"design": "decided", "hash": "9e0d7a85031789a5"},
+ "fulgora-sunk-ruin-big": {"design": "decided", "hash": "835c16d9ac802cf5"},
+ "fulgora-sunk-ruin-medium-tall": {"design": "decided", "hash": "7b1b2237216b300a"}
 }

@@ -519,3 +519,33 @@ for key, caption in (
 # ---- in the water --------------------------------------------------------------------------
 item("fish", "fish", (1, 1), MIDDLE, DECIDED, "A roach: silver sides, dark back, reddish fins, forked tail", leafy=True,
      notes="Drawn twice as big as life, nose to the north: the game halves it, turns it by its number and puts it under the surface.")
+
+# ---- what others left --------------------------------------------------------------------------
+for key, size, looks, caption in (
+        ("fulgoran-ruin-small", (2, 2), 3, "The foot of a hollow mast, broken off low"),
+        ("fulgoran-ruin-medium", (3, 2), 3, "A length of covered way, its roof just out of the sand"),
+        ("fulgoran-ruin-stonehenge", (4, 3), 3, "The ribs of a round roof; the shell hangs between two of them"),
+        ("fulgoran-ruin-big", (4, 3), 3, "A listening dish: a shell on edge, on two buttresses"),
+        ("fulgoran-ruin-huge", (6, 5), 2, "A great tower drawn in at the waist, one side of it down"),
+        ("fulgoran-ruin-colossal", (7, 6), 2, "The tallest: a flue on splayed fins, its head broken and black"),
+        ("fulgoran-ruin-vault", (14, 8), 1, "A long ribbed vault, its middle fallen in"),
+        ("fulgoran-ruin-attractor", (3, 3), 2, "A needle that lightning still finds, glass from the head down"),
+        ("fulgora-sunk-ruin-big", (5, 4), 1, "The head of a great tower, sunk to its rim"),
+        ("fulgora-sunk-ruin-medium-tall", (2, 2), 1, "The head of a mast that went down on end")):
+    item(key, "ruins", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(rule="wild", turns=4 if size[0] == size[1] else 2, scale=(1, 1), looks=looks), leafy=True,
+         notes="It stands by quarters of a turn, or by halves if it is longer than wide, so that `solid` can be turned with it.")
+
+for key, size, caption in (
+        ("", (16, 8), "The ship: a barrel hull, torn open behind, its nose in the ground"),
+        ("-wreck-big-1", (3, 2), "A piece of the hull on its edge, frames inside"),
+        ("-wreck-big-2", (3, 3), "An engine, mouth down"),
+        ("-wreck-medium-1", (3, 2), "A fin stuck in the ground"),
+        ("-wreck-medium-2", (3, 2), "A tank with its pipe torn off"),
+        ("-wreck-medium-3", (2, 3), "Two crates and the rack that held them"),
+        ("-wreck-small-1", (2, 2), "A frame that rolled away"),
+        ("-wreck-small-2", (2, 1), "Bent plates"),
+        ("-wreck-small-3", (2, 2), "A small nozzle"),
+        ("-wreck-small-4", (2, 2), "Torn skin"),
+        ("-wreck-small-5", (2, 1), "Plates and a strut"),
+        ("-wreck-small-6", (2, 1), "A plate on a strut")):
+    item("crash-site-spaceship" + key, "wrecks", size, MIDDLE, DECIDED, caption, shapes={0: "as it lies"}, leafy=True)

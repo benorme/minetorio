@@ -73,6 +73,7 @@ class Lib(R.Library):
 class Scene:
     def __init__(self, lib):
         self.lib, self.floor, self.things, self.lumps = lib, [], [], []
+        self.sky = SKY
 
     def ground(self, at, x0, z0, x1, z1, step=8):
         """`at(x, z)` names the block that a tile's quarter shows."""
@@ -168,7 +169,7 @@ class Scene:
                 qs += q
         self.drawn = n
         cam = R.Eye(w, h, (pos[0] * 16, pos[1] * 8, pos[2] * 16), yaw, pitch, fov)
-        return R.Canvas(w, h, SKY, persp=True).quads(self.lib, cam, qs).settle().image().convert("RGB")
+        return R.Canvas(w, h, self.sky, persp=True).quads(self.lib, cam, qs).settle().image().convert("RGB")
 
 
 def bundle():
