@@ -75,9 +75,19 @@ Things that will bite when merging:
    fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, creatures and asteroids (numbers from 600),
    Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
    With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
-6. **Speed on a quiet machine**, headless (`tp-cli bench`) and in game (the tour).
-   There is no trustworthy number yet. The best so far for the whole tick of the real save is
-   0.485 ms, median 0.577 ms, on a busy Mac (load 6.6).
+6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
+   the whole tick takes 0.420 ms in the median, the worst of 18,000 ticks 0.80 ms (five runs of 3,600 after 600 to
+   warm up). Over ten minutes of the factory, 36,000 ticks: median 0.377 ms, worst 2.03 ms. A tick has 16.7 ms.
+
+   | stage | median, ms | | stage | median, ms |
+   |---|---|---|---|---|
+   | fluids | 0.140 | | combat | 0.019 |
+   | belts | 0.097 | | circuits | 0.013 |
+   | wake | 0.095 | | deadlines | 0.007 |
+   | power | 0.043 | | trains, robots, space | 0.002 |
+
+   Fluids cost the same however little happens: the next thing to make faster. In game nothing has been measured on
+   a quiet machine yet.
 7. The queue below.
 
 ## Art
@@ -140,7 +150,7 @@ What it changes:
 5. Lightning on Fulgora, so that surface can stop using free power.
 6. One command in game that exports and opens a save `.zip` (offered to the
    owner; not yet asked for).
-7. Benchmarks on a quiet machine, headless and in game.
+7. Benchmarks in game on a quiet machine.
 8. Packaging: `--profile dist` for the jar's library; Windows and Linux.
 9. Not started: blueprints, vehicles and player driving, train coupling by
    hand, map generation past the explored area, multiplayer transport.
