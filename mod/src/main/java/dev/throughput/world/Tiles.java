@@ -26,7 +26,7 @@ public final class Tiles {
 		this.track = data.rails.length == 0 ? null : new boolean[Layout.CHUNK * Layout.CHUNK];
 
 		for (ChunkData.Rail r : data.rails) {
-			new TrackPath(r).mark(this.track, data.cx, data.cz);
+			TrackPath.mark(this.track, r, data.cx, data.cz);
 		}
 
 		this.ore = ore(data);

@@ -170,6 +170,9 @@ fn put_carriage(out: &mut Vec<u8>, w: &World, c: &CarriageView) {
         b[16 + k * 2..18 + k * 2].copy_from_slice(&x.to_le_bytes());
     }
     (b[22], b[23]) = (c.height.min(255) as u8, info.quality.0);
+    for (k, x) in [c.bogies[0], c.bogies[1], c.tilt].into_iter().enumerate() {
+        b[24 + k * 2..26 + k * 2].copy_from_slice(&x.to_le_bytes());
+    }
     out.extend_from_slice(&b);
 }
 

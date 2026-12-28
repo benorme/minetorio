@@ -55,7 +55,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 5
+#define TP_ABI_VERSION 6
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -91,7 +91,7 @@ extern "C" {
 #define TP_ROBOT_HOVERING 8
 #define TP_ROBOT_STUCK 9
 #define TP_ROBOT_WORKING 10
-#define TP_CARRIAGE 24
+#define TP_CARRIAGE 32
 #define TP_SIGNAL 8
 #define TP_SIGNAL_CLOSED 0
 #define TP_SIGNAL_SHUT 1

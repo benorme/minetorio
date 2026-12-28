@@ -199,6 +199,7 @@ def field_one(key):
             for p in j["parts"]:
                 if p["name"] in found:
                     p.update(rule)
+    cut.bogies(j)
     if cut.couplers(j):
         j.setdefault("attach", {})["couplers"] = cut.couplers(j)
     if key in states.TURN:

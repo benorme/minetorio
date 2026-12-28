@@ -2,6 +2,11 @@ package dev.throughput.world;
 
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.IntStream;
 
 /**
  * The line a piece of track follows between its two ends, in tiles. It leaves
@@ -71,11 +76,6 @@ public final class TrackPath {
 		return t < 0.25 ? t * t * 8 / 3 : t < 0.75 ? (4 * t - 0.5) / 3 : 1 - (1 - t) * (1 - t) * 8 / 3;
 	}
 
-	/** The same, for one the core says is {@code h} of the way up: it eases all the way along. */
-	public static double climbed(double h) {
-		return ramp(0.5 - Math.sin(Math.asin(1 - 2 * Math.clamp(h, 0, 1)) / 3));
-	}
-
 	private void set(int i, double x, double z) {
 		this.px[i] = x;
 		this.pz[i] = z;
@@ -114,18 +114,42 @@ public final class TrackPath {
 		return new At(point(this.px, t), y, point(this.pz, t), Math.atan2(slope(this.px, t), -slope(this.pz, t)));
 	}
 
-	/** Marks every tile of a sim chunk that the track, two tiles wide, lies on. */
-	void mark(boolean[] tiles, int cx, int cz) {
-		for (double s = 0; s <= length(); s += 0.25) {
-			At p = at(s);
+	/** A kind of piece: from its first end to its second, in the core's units, and where on its tile the first one is. */
+	private record Shape(int x, int z, int fx, int fz, int aDir, int bDir) {
+	}
+
+	/** The tiles each shape lies on, x and z from the tile of its first end. There are some fifty shapes. */
+	private static final Map<Shape, int[]> UNDER = new ConcurrentHashMap<>();
+
+	private static int[] under(Shape s) {
+		TrackPath path = new TrackPath(new ChunkData.Rail(0, s.fx, s.fz, s.fx + s.x, s.fz + s.z, s.aDir, s.bDir, false, false, 0));
+		Set<Long> found = new LinkedHashSet<>();
+
+		for (double d = 0; d <= path.length(); d += 0.25) {
+			At p = path.at(d);
 
 			for (double side = -0.95; side <= 0.96; side += 0.475) {
 				int x = (int) Math.floor(p.x + Math.cos(p.angle) * side);
 				int z = (int) Math.floor(p.z + Math.sin(p.angle) * side);
+				found.add((long) x << 32 | z & 0xFFFFFFFFL);
+			}
+		}
 
-				if (x >> 5 == cx && z >> 5 == cz) {
-					tiles[ChunkData.index(x, z)] = true;
-				}
+		return found.stream().flatMapToInt(at -> IntStream.of((int) (at >> 32), (int) (long) at)).toArray();
+	}
+
+	/** Marks every tile of a sim chunk that a piece of track, two tiles wide, lies on. */
+	public static void mark(boolean[] tiles, ChunkData.Rail r, int cx, int cz) {
+		int[] under = UNDER.computeIfAbsent(new Shape(r.bx() - r.ax(), r.bz() - r.az(), r.ax() & Layout.FX - 1, r.az() & Layout.FX - 1, r.aDir(), r.bDir()), TrackPath::under);
+		int x0 = Math.floorDiv(r.ax(), Layout.FX);
+		int z0 = Math.floorDiv(r.az(), Layout.FX);
+
+		for (int i = 0; i < under.length; i += 2) {
+			int x = x0 + under[i];
+			int z = z0 + under[i + 1];
+
+			if (x >> 5 == cx && z >> 5 == cz) {
+				tiles[ChunkData.index(x, z)] = true;
 			}
 		}
 	}

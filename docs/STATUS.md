@@ -7,7 +7,7 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-512 Rust and 68 Java tests pass, `check-world` 21 of 21, the real save imports
+514 Rust and 70 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
 (`92a3750606ba97ea`), and the client tests pass in the game window. What has been committed since is notes.
 
@@ -59,9 +59,9 @@ Things that will bite when merging:
 2. **New art in the game:** done on 2026-12-28, looked at in 28 pictures of the real factory. Left: the liquid one block
    lower under foundation and ice platform, contact shadows sized to small things, and what the art costs the
    graphics chip, not yet measured. `fp-stubs`, a refit of six older models to the wider pipe, waits for the owner's yes.
-3. **Track:** the rule for curves, diagonals, turnouts and raised track is in `art/field/TRACK.md`, with
-   the numbers in `track.json`. The mod lays track by it since 2026-12-28. Trains still run on the core's older line, up to 2 px beside it;
-   `land/track-in-game` puts them on the same one.
+3. **Track** is laid in the game by the rule in `art/field/TRACK.md`, and trains are shown on its line
+   since 2026-12-28. The state keeps a line of its own, up to 2 px beside it (`docs/DESIGN.md` §18).
+   Open: a simpler version of track for far away, for the owner to decide.
 4. **What the owner asked for after the demo and does not have yet:**
    Minecraft's own water with deep lakes, a more natural world, mod machines in an
    ordinary world and vanilla blocks in a factory world. (Walls that

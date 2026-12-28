@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -96,8 +96,10 @@ pub const ROBOT_WORKING: u8 = 10;
 // orientation u16 (where its own front points, 65536/turn, 0 = north,
 // clockwise), speed i16 (towards its front, 1/256 tile per tick), proto u16,
 // height u8 (0 on the ground, 255 on elevated track, between on a ramp),
-// quality u8
-pub const CARRIAGE: usize = 24;
+// quality u8, bogies i16[2] (how the track runs under its front and its back
+// joint, clockwise from its orientation), tilt i16 (how much its front points
+// up; all 65536/turn), pad u8[2]
+pub const CARRIAGE: usize = 32;
 // entity u32, state u8 (SIGNAL_*), pad u8[3]
 pub const SIGNAL: usize = 8;
 pub const SIGNAL_CLOSED: u8 = 0;

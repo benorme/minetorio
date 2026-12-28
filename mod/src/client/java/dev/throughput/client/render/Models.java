@@ -114,7 +114,7 @@ public final class Models {
 			return NO_QUADS;
 		}
 
-		return this.tracks.computeIfAbsent(statics.rails(), r -> this.rails.tiles(r, named("rail-ramp", 4, 16), x >> 5, z >> 5))
+		return this.tracks.computeIfAbsent(statics.rails(), r -> this.rails.tiles(r, named("rail-ramp", TrackKit.RAMP_WIDTH, TrackKit.RAMP_LENGTH), x >> 5, z >> 5))
 				.getOrDefault(ChunkData.index(x, z), NO_QUADS);
 	}
 

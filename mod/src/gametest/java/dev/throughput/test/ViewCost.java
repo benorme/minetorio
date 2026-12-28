@@ -15,6 +15,7 @@ import java.util.Locale;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
@@ -143,6 +144,8 @@ public final class ViewCost implements ClientModInitializer {
 		mc.options.renderDistance().set(DISTANCE);
 		mc.options.enableVsync().set(false);
 		mc.options.framerateLimit().set(260);
+		// By default the game drops to 30 fps after a minute without input.
+		mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
 		mc.createWorldOpenFlows().createFreshLevel("view-" + System.currentTimeMillis(),
 				new LevelSettings("view", GameType.SPECTATOR, new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true, WorldDataConfiguration.DEFAULT),
 				new WorldOptions(1, false, false), WorldPresets::createNormalWorldDimensions, mc.gui.screen());

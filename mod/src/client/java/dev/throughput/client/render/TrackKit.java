@@ -24,6 +24,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class TrackKit {
 	/** Longest stretch of rail in one face, in tiles: the game hides a chunk's mesh once the chunk is out of sight. */
+	/** The tiles of a ramp, which its model is fitted to. */
+	static final int RAMP_WIDTH = 2;
+	static final int RAMP_LENGTH = 16;
 	private static final double LONGEST = 2;
 	private static final BakedTpModel.BakedQuad[] NONE = {};
 
@@ -31,8 +34,15 @@ final class TrackKit {
 	record Faces(BakedTpModel.BakedQuad[] quads, int[] tiles) {
 	}
 
-	/** {@code always} is there whatever joins the piece; {@code ends} close the first and the second end. */
-	record Piece(String name, int turns, int[][] ends, Faces always, Faces[] sleepers, Faces[] closing, List<Map<String, Integer>> leftOut) {
+	/**
+	 * {@code always} is there whatever joins the piece; {@code closing} close the first and the second end.
+	 * {@code odd} is the same a hair lower, for a curve that lies beside another of its kind and turn.
+	 */
+	record Piece(String name, int turns, int[][] ends, Faces always, Faces[] sleepers, Faces[] closing, List<Map<String, Integer>> leftOut, @Nullable Piece odd) {
+		/** The one to lay with the piece's position on that tile of the world. */
+		Piece at(int x, int z) {
+			return this.odd != null && ((x >> 2) + (z >> 1) & 1) == 1 ? this.odd : this;
+		}
 	}
 
 	private final JsonObject rule;
@@ -59,7 +69,8 @@ final class TrackKit {
 
 			for (int turns = 0; turns < p.get("turns").getAsInt() && p.has("cuts"); turns++) {
 				for (int up = 0; up < 2; up++) {
-					Piece made = make(p, turns, up == 1);
+					Piece odd = p.get("name").getAsString().startsWith("curve") ? make(p, turns, up == 1, rule.get("odd_place_lower").getAsDouble(), null) : null;
+					Piece made = make(p, turns, up == 1, 0, odd);
 					this.pieces[(made.ends[0][2] << 4 | made.ends[1][2]) << 1 | up] = made;
 				}
 			}
@@ -103,6 +114,7 @@ final class TrackKit {
 			boolean swapped = p.ends[0][2] != r.aDir();
 			int x = ((swapped ? r.bx() : r.ax()) >> 8) - p.ends[0][0] - x0;
 			int z = ((swapped ? r.bz() : r.az()) >> 8) - p.ends[0][1] - z0;
+			p = p.at(x + x0, z + z0);
 			lay(out, p.always, x, z);
 			int[] left = new int[2];
 
@@ -150,12 +162,15 @@ final class TrackKit {
 		}
 	}
 
-	/** The model of a ramp, which climbs north, on the tiles between its ends. */
+	/**
+	 * The model of a ramp, which climbs north, on the tiles between its ends. Only those two
+	 * across hold a block, so they carry the feet of its trestles too, which stand further out.
+	 */
 	private static void ramp(Map<Integer, List<BakedTpModel.BakedQuad>> out, ChunkData.Rail r, BakedTpModel m, int x0, int z0) {
 		int dir = r.aHigh() ? r.aDir() : r.bDir();
 		boolean lies = (dir & 7) == 4;
-		int w = lies ? 16 : 4;
-		int h = lies ? 4 : 16;
+		int w = lies ? RAMP_LENGTH : RAMP_WIDTH;
+		int h = lies ? RAMP_WIDTH : RAMP_LENGTH;
 		int nx = (int) Math.round((r.ax() + r.bx()) / 2.0 / Layout.FX - w / 2.0) - x0;
 		int nz = (int) Math.round((r.az() + r.bz()) / 2.0 / Layout.FX - h / 2.0) - z0;
 
@@ -180,9 +195,11 @@ final class TrackKit {
 		return out;
 	}
 
-	private Piece make(JsonObject p, int turns, boolean up) {
-		double y = up ? this.raised : 0;
-		double low = y - p.getAsJsonArray("lower").get(turns % 2).getAsDouble();
+	/** Everything {@code down} by that much; what lies over other track has a level of its own besides. */
+	private Piece make(JsonObject p, int turns, boolean up, double down, @Nullable Piece odd) {
+		double lower = p.getAsJsonArray("lower").get(turns).getAsDouble();
+		double low = (up ? this.raised : 0) - down - lower;
+		double y = (up ? this.raised : 0) - down - lower * this.rule.get("rails_lower").getAsDouble();
 		JsonArray cuts = p.getAsJsonArray("cuts");
 		JsonArray rows = p.getAsJsonArray("rows");
 		JsonObject section = this.rule.getAsJsonObject("section");
@@ -260,7 +277,7 @@ final class TrackKit {
 			leftOut.add(left);
 		}
 
-		return new Piece(p.get("name").getAsString(), turns, ends, faces(made), sleepers, closing, leftOut);
+		return new Piece(p.get("name").getAsString(), turns, ends, faces(made), sleepers, closing, leftOut, odd);
 	}
 
 	private static double[] between(double[] a, double[] b, double t) {
@@ -350,17 +367,18 @@ final class TrackKit {
 		return new BakedTpModel.BakedQuad(pos, uv, face, false, -1, null, null, false, false);
 	}
 
-	/** Each made relative to the tile its middle is over. */
+	/** Each made relative to the tile its middle is over; one on the border, to the tile it closes. */
 	private static Faces faces(List<BakedTpModel.BakedQuad> quads) {
 		int[] tiles = new int[quads.size() * 2];
 
 		for (int i = 0; i < quads.size(); i++) {
 			float[] pos = quads.get(i).pos();
+			float[] out = BakedTpModel.normal(pos);
 
 			for (int way = 0; way < 2; way++) {
 				int k = way * 2;
 				double middle = (pos[k] + pos[k + 3] + pos[k + 6] + pos[k + 9]) / 4 / Scale.BLOCKS_PER_TILE;
-				int tile = (int) Math.floor(middle);
+				int tile = (int) Math.floor(middle - out[k] * 0.01);
 				tiles[i * 2 + way] = tile;
 
 				for (int c = k; c < 12; c += 3) {
