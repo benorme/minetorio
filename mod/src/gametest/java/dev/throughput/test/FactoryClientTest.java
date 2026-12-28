@@ -126,7 +126,26 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			game.getConnection().waitForChunksRender();
 			check(context.computeOnClient(mc -> ThroughputClient.sim().stats().tick()) > 500, "the sim must resume where it was saved");
 			shot(context, "resumed");
+			lateLight(context, game);
 		}
+	}
+
+	/** With the sim stopped at once, what stands in a chunk is still lit when the chunk's light comes after it. */
+	private static void lateLight(ClientGameTestContext context, TestSingleplayerContext game) {
+		game.getServer().runCommand("execute in throughput:gallery run teleport @a 0 78 14 180 50");
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Gallery.DIMENSION);
+		game.getServer().runCommand("execute as @a run throughput goto proving-ground");
+		context.waitFor(mc -> mc.level != null && Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null && ThroughputClient.sim().frame().sections().iterator().hasNext(), 400);
+		game.getServer().runCommand("tick freeze");
+		game.getConnection().waitForChunksRender();
+		context.waitTicks(20);
+		int misread = context.computeOnClient(mc -> DynamicRenderer.INSTANCE.misread(mc.level));
+		int drawn = context.computeOnClient(mc -> DynamicRenderer.INSTANCE.vertices() + DynamicRenderer.INSTANCE.kept());
+		Throughput.LOG.info("TEST late light: {} tiles lit wrong, {} vertices", misread, drawn);
+		shot(context, "late-light");
+		game.getServer().runCommand("tick unfreeze");
+		check(drawn > 0, "something must be drawn in the stopped world");
+		check(misread == 0, misread + " tiles have another light than what stands on them");
 	}
 
 	/** The whole loop: client asks, sim decides, blocks and meshes follow. */

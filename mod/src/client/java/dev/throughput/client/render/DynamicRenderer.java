@@ -32,6 +32,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -72,7 +73,6 @@ public final class DynamicRenderer {
 	private static final int CLOCK = 9600;
 	/** The part of a gate's way it goes in a second. */
 	private static final float GATE_SPEED = 3;
-	private static final int ALL_READY = (1 << Scale.GAME_CHUNKS * Scale.GAME_CHUNKS) - 1;
 
 	/** Shape codes of {@code signal} models, as art/TPMODEL.md has them. */
 	private static final int LAMP_CLEAR = 0;
@@ -255,8 +255,8 @@ public final class DynamicRenderer {
 		/** Of each tile, and what tells it from an older state of it, which can arrive after the chunk. */
 		final int[] light = new int[Layout.CHUNK * Layout.CHUNK];
 		long lit;
-		/** Which of the game's chunks under it are on screen: nothing may hang in the air before. */
-		int ready;
+		/** Which of the game's chunks under it are on screen, and have their light. */
+		final Arrival arrival = new Arrival(Scale.GAME_CHUNKS * Scale.GAME_CHUNKS);
 		boolean first = true;
 		/** What rests must be gone through again; the belts; the wires; the items. */
 		boolean stale;
@@ -277,7 +277,7 @@ public final class DynamicRenderer {
 		}
 
 		boolean ready(int cell) {
-			return (this.ready >> cell & 1) != 0;
+			return this.arrival.built(cell);
 		}
 
 		/** Of a tile, by its place in the world; near ones outside get the edge's. */
@@ -496,7 +496,7 @@ public final class DynamicRenderer {
 		WireMesh.begin(context.renderPass(), this.blockTextures);
 
 		for (Chunk c : this.drawn) {
-			if (c.wires.vertices() > 0 && c.ready == ALL_READY) {
+			if (c.wires.vertices() > 0 && c.arrival.allBuilt()) {
 				c.wires.draw(context.renderPass(), modelView, (float) ((double) c.cx * Scale.CHUNK - this.camera.x), offset.y,
 						(float) ((double) c.cz * Scale.CHUNK - this.camera.z));
 				n += c.wires.vertices();
@@ -576,7 +576,7 @@ public final class DynamicRenderer {
 
 			if (c.visible) {
 				arrived(level, c, frame.tick());
-				c.visible = c.ready != 0;
+				c.visible = c.arrival.anyBuilt();
 			}
 
 			if (c.visible) {
@@ -601,29 +601,57 @@ public final class DynamicRenderer {
 		}
 	}
 
-	/** Finds which of the game's chunks under one are on screen by now, or no longer. */
+	/**
+	 * Finds which of the game's chunks under one are on screen by now, or no longer. As long as any or its light is
+	 * missing this asks every frame, whether the sim runs or not.
+	 */
 	private void arrived(ClientLevel level, Chunk c, long tick) {
-		if (c.ready == ALL_READY && tick % SETTLE != (c.cx * 7 + c.cz * 3 & 15)) {
+		if (c.arrival.complete() && tick % SETTLE != (c.cx * 7 + c.cz * 3 & 15)) {
 			return;
 		}
 
-		int ready = 0;
+		this.under.level = level;
+		this.under.cx = c.cx * Scale.GAME_CHUNKS;
+		this.under.cz = c.cz * Scale.GAME_CHUNKS;
 
-		for (int i = 0; i <= Integer.numberOfTrailingZeros(ALL_READY + 1) - 1; i++) {
-			int gx = c.cx * Scale.GAME_CHUNKS + i % Scale.GAME_CHUNKS;
-			int gz = c.cz * Scale.GAME_CHUNKS + i / Scale.GAME_CHUNKS;
-
-			if (level.hasChunk(gx, gz) && (c.ready(i)
-					|| Minecraft.getInstance().levelRenderer.isSectionCompiledAndVisible(this.lightPos.set(gx * 16 + 8, Surfaces.PART_Y, gz * 16 + 8), 0))) {
-				ready |= 1 << i;
-			}
-		}
-
-		if (ready != c.ready) {
-			c.ready = ready;
+		if (c.arrival.ask(this.under)) {
 			c.stale = c.beltsStale = c.itemsStale = true;
 		}
 	}
+
+	/** The game's chunks under the sim chunk asked about. */
+	private final class Under implements Arrival.Game {
+		@Nullable ClientLevel level;
+		int cx;
+		int cz;
+
+		private int x(int cell) {
+			return this.cx + cell % Scale.GAME_CHUNKS;
+		}
+
+		private int z(int cell) {
+			return this.cz + cell / Scale.GAME_CHUNKS;
+		}
+
+		@Override
+		public boolean there(int cell) {
+			return this.level.hasChunk(x(cell), z(cell));
+		}
+
+		@Override
+		public boolean built(int cell) {
+			return Minecraft.getInstance().levelRenderer.isSectionCompiledAndVisible(
+					DynamicRenderer.this.lightPos.set(x(cell) * 16 + 8, Surfaces.PART_Y, z(cell) * 16 + 8), 0);
+		}
+
+		@Override
+		public boolean lit(int cell) {
+			return this.level.getLightEngine().lightOnInColumn(SectionPos.getZeroNode(x(cell), z(cell)));
+		}
+	}
+
+	private final Under under = new Under();
+
 
 	private void entities(Chunk c, SimClient.Statics statics, ThroughputClient.View view) {
 		Int2ObjectOpenHashMap<Live> before = c.live.clone();
@@ -864,6 +892,14 @@ public final class DynamicRenderer {
 			}
 
 			boolean look = c.first || tick - c.looked >= SETTLE;
+			int came = c.arrival.fresh();
+
+			if (came != 0) {
+				// Read at once and not at the next look: until then its things would stand there black.
+				light(level, c, came);
+				c.stale = c.beltsStale = c.itemsStale = true;
+				c.wired = false;
+			}
 
 			if (look) {
 				c.looked = tick;
@@ -871,7 +907,7 @@ public final class DynamicRenderer {
 
 				if (c.first || lit != c.lit) {
 					c.lit = lit;
-					light(level, c);
+					light(level, c, -1);
 					c.stale = c.beltsStale = c.itemsStale = true;
 					c.wired = false;
 				}
@@ -921,10 +957,31 @@ public final class DynamicRenderer {
 		return sum;
 	}
 
-	private void light(ClientLevel level, Chunk c) {
+	/** Reads the light of the tiles in some of the game's chunks under one, a bit for each. */
+	private void light(ClientLevel level, Chunk c, int cells) {
 		for (int i = 0; i < c.light.length; i++) {
-			c.light[i] = lightAt(level, c.cx * Layout.CHUNK + i % Layout.CHUNK, c.cz * Layout.CHUNK + i / Layout.CHUNK);
+			int x = i % Layout.CHUNK;
+			int z = i / Layout.CHUNK;
+
+			if ((cells >> cell(x, z) & 1) != 0) {
+				c.light[i] = lightAt(level, c.cx * Layout.CHUNK + x, c.cz * Layout.CHUNK + z);
+			}
 		}
+	}
+
+	/** For tests: how many tiles on screen have another light than the one things there are drawn with. */
+	public int misread(ClientLevel level) {
+		int n = 0;
+
+		for (Chunk c : this.drawn) {
+			for (int i = 0; i < c.light.length; i++) {
+				int x = c.cx * Layout.CHUNK + i % Layout.CHUNK;
+				int z = c.cz * Layout.CHUNK + i / Layout.CHUNK;
+				n += c.ready(cell(x, z)) && c.light[i] != lightAt(level, x, z) ? 1 : 0;
+			}
+		}
+
+		return n;
 	}
 
 	private int lightAt(ClientLevel level, int tileX, int tileZ) {
@@ -1040,7 +1097,7 @@ public final class DynamicRenderer {
 			int z = s.itemZ(i);
 			int id = s.itemId(i);
 
-			if (id < this.icons.length && (c.ready == ALL_READY || c.ready(cell(x >> 8, z >> 8)))) {
+			if (id < this.icons.length && (c.arrival.allBuilt() || c.ready(cell(x >> 8, z >> 8)))) {
 				thing(c.items, k++ * T, (x - x0) * FX, DECK, (z - z0) * FX, id, s.itemVx(i), s.itemVz(i), c.light(x >> 8, z >> 8));
 			}
 		}
