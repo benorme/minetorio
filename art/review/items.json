@@ -450,16 +450,16 @@
   {
    "key": "offshore-pump",
    "family": "Fluids and refining",
-   "status": "choices",
-   "design": "fp-offshore-pump",
-   "n": 33,
+   "status": "approved",
+   "design": "fp-offshore-pump-c",
+   "n": 74,
    "sheet": "sheet-04",
    "choices": [
     "fp-offshore-pump-a",
     "fp-offshore-pump-b",
     "fp-offshore-pump-c"
    ],
-   "said": "33 offshore pump rejected, hard to tell what it is (2026-12-28)",
+   "said": "33 offshore pump rejected, hard to tell what it is (2026-12-28) | 74 accepted (2026-12-28)",
    "numbers": [
     72,
     73,
@@ -640,11 +640,14 @@
    "key": "locomotive",
    "family": "Rail",
    "status": "choices",
-   "said": "The train needs redoing to look faster and more sleek yet still industrial. The train colour should be more reddy than mauve/maroon. | 28 is a good train start but I'd like it to look a bit cooler / less silly, give a few more from that as a base (2026-12-28)",
+   "said": "The train needs redoing to look faster and more sleek yet still industrial. The train colour should be more reddy than mauve/maroon. | 28 is a good train start but I'd like it to look a bit cooler / less silly, give a few more from that as a base (2026-12-28) | 69-71 rejected. Lets start over on this from the original idea. Freight train that isn't totally boxy and boring. something a bit sleek but functional and well considered to be iconic form (2026-12-28)",
    "choices": [
-    "fp-train-d",
-    "fp-train-e",
-    "fp-train-f"
+    "fp-loco-a",
+    "fp-loco-b",
+    "fp-loco-c",
+    "fp-loco-d",
+    "fp-loco-e",
+    "fp-loco-f"
    ],
    "numbers": [
     28,
@@ -653,20 +656,21 @@
     69,
     70,
     71
-   ],
-   "base": "fp-train-a"
+   ]
   },
   {
    "key": "cargo-wagon",
    "family": "Rail",
    "status": "choices",
-   "said": "The carriages of black works foundry look pretty good. The train colour should be more reddy than mauve/maroon.",
+   "said": "The carriages of black works foundry look pretty good. The train colour should be more reddy than mauve/maroon. | 69-71 rejected. Lets start over on this from the original idea. Freight train that isn't totally boxy and boring. something a bit sleek but functional and well considered to be iconic form (2026-12-28)",
    "choices": [
-    "fp-train-d",
-    "fp-train-e",
-    "fp-train-f"
-   ],
-   "base": "fp-train-a"
+    "fp-loco-a",
+    "fp-loco-b",
+    "fp-loco-c",
+    "fp-loco-d",
+    "fp-loco-e",
+    "fp-loco-f"
+   ]
   },
   {
    "key": "fluid-wagon",
@@ -681,16 +685,16 @@
   {
    "key": "roboport",
    "family": "Robots",
-   "status": "choices",
-   "design": "fp-roboport",
-   "n": 36,
+   "status": "approved",
+   "design": "fp-roboport-b",
+   "n": 76,
    "sheet": "sheet-04",
    "choices": [
     "fp-roboport-a",
     "fp-roboport-b",
     "fp-roboport-c"
    ],
-   "said": "36 rejected, shouldn't look like a control tower, more like a landing port and robot comms array hub with charging coils or something like that (2026-12-28)",
+   "said": "36 rejected, shouldn't look like a control tower, more like a landing port and robot comms array hub with charging coils or something like that (2026-12-28) | 76 accepted (2026-12-28)",
    "numbers": [
     75,
     76,
@@ -700,12 +704,14 @@
   {
    "key": "logistic-robot",
    "family": "Robots",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-robots"
   },
   {
    "key": "construction-robot",
    "family": "Robots",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-robots"
   },
   {
    "key": "small-lamp",
