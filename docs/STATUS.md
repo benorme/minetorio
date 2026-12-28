@@ -7,7 +7,7 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-514 Rust and 70 Java tests pass, `check-world` 21 of 21, the real save imports
+514 Rust and 78 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
 (`92a3750606ba97ea`), and the client tests pass in the game window. What has been committed since is notes.
 
