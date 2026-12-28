@@ -2,6 +2,7 @@
 	"itemGroup.throughput": "Throughput",
 	"key.category.throughput.factory": "Factory",
 	"key.throughput.rotate": "Turn the machine in hand",
+	"key.throughput.alt_view": "Show what machines are set to",
 	"key.throughput.statistics": "Production statistics",
 	"key.throughput.statistics.others": "Shift + %s opens Other Players",
 	"item.throughput.item": "Factory Item",
