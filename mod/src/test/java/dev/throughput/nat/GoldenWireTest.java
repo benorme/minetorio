@@ -277,7 +277,7 @@ class GoldenWireTest {
 		same(actions.get(44), in -> Action.setDevice(ENTITY, Circuit.Device.read(in)));
 		same(actions.get(60), in -> Action.setRequests(ENTITY, in.list(Requests.Section::read)));
 		same(actions.get(71), in -> Action.setSchedule(ENTITY, Schedule.read(in), in.i32()));
-		same(actions.get(102), in -> Action.setPlatformSchedule(7, Schedule.readPlatform(in), in.i32()));
+		same(7, actions.get(102), in -> Action.setPlatformSchedule(7, Schedule.readPlatform(in), in.i32()));
 
 		for (int mode = 0; mode < Circuit.Selector.MODES.size(); mode++) {
 			for (boolean flag : new boolean[] {false, true}) {
@@ -329,8 +329,12 @@ class GoldenWireTest {
 	}
 
 	private static void same(Action a, Function<Bytes.In, Action> read) {
+		same(ENTITY, a, read);
+	}
+
+	private static void same(int whose, Action a, Function<Bytes.In, Action> read) {
 		Bytes.In in = new Bytes.In(a.payload());
-		assertEquals(ENTITY, in.i32());
+		assertEquals(whose, in.i32());
 		assertEquals(HexFormat.of().formatHex(a.payload()), HexFormat.of().formatHex(read.apply(in).payload()));
 		assertEquals(0, in.left());
 	}
