@@ -315,6 +315,43 @@ What the game must do:
 that the old one had, so that `Swimmer` can halve it, turn it and put it under the surface as it does now. It stands still in the mesh of its
 chunk: nothing in it moves. Its underside has a belly, for a player who dives.
 
+## What attacks
+
+Sheets 36 and 38 to 40, items 600 to 642, all decided and none approved. They are drawn from real animals: the biter is a tiger
+beetle, the spitter a bombardier beetle, the worm a lamprey with a cobra's hood, the demolisher the giant millipede
+Arthropleura behind a horseshoe crab's shield. `body.py` has what they are made of: solids cut by planes, limbs, and
+sheets with the limb drawn on them.
+
+| quads, near / far | small | medium | big | behemoth or huge |
+|---|---|---|---|---|
+| biter | 55 / 36 | 53 / 31 | 86 / 35 | 86 / 37 |
+| spitter | 59 / 33 | 59 / 33 | 82 / 33 | 90 / 33 |
+| worm | 79 / 34 | 97 / 36 | 99 / 40 | 125 / 40 |
+| demolisher's head | 57 / 15 | 65 / 18 | 81 / 24 |  |
+| its ring, forty of them | 17 / 4 | 29 / 4 | 25 / 6 |  |
+| its tail | 33 / 16 | 33 / 16 | 39 / 16 |  |
+| metallic asteroid | 13 / 8 | 17 / 8 | 31 / 8 | 46 / 8 |
+| carbonic asteroid | 18 / 13 | 51 / 13 | 78 / 13 | 112 / 13 |
+| oxide asteroid | 19 / 16 | 29 / 24 | 49 / 24 | 54 / 24 |
+| promethium asteroid | 35 / 26 | 56 / 26 | 75 / 26 | 93 / 27 |
+
+The biters' nest takes 281 / 89, the spitters' 318 / 108, an asteroid's chunk 9 to 33 near.
+
+Until the mod knows `step` and `lod` (TPMODEL.md), all of these are in `states.UNUSED`: the jar does not carry them yet.
+
+1. Walking is `step`, by `travel` alone, so the graphics chip can do all of it: a creature at rest changes nothing. Three
+   legs of a beetle always stand. Give each creature some `travel` of its own to begin with, or a swarm walks in step.
+2. `attack` runs from 0 to 1 through one bite: the jaws open until a half and shut at 1. A spitter lifts its tail and
+   fires at `muzzle` when it is at a half, over its own head. So does a worm, its neck drawn in and its mouth lifted.
+3. `rise` brings a worm out of its burrow; the burrow stays when it is down, and `aim` turns the neck, not the burrow.
+4. A nest breathes by `work`: give each its own start. It costs one instance a part and nothing in the chunk's mesh.
+5. A demolisher is three models. Lay the rings along the path of the head, each at the distance of its own scale behind
+   the one before, and draw it at the ring's scale divided by `at` of its `laid`. `attach.next` of the head says
+   where the first begins. Its legs take `travel / scale - .12 * n`, n its place in the row: a wave runs down the body.
+6. A dead creature needs no model: the same one, turned over by 180 degrees about its length, legs at `lift` 60.
+7. An asteroid tumbles by `work`, about an axis of its own, round its middle at height 0. The huge ones are drawn at half
+   size: `laid.scale` is 2.
+
 ## What the game must do for these and for nothing else
 
 1. Read `sheets` and build floors and made ground by rule, not from their models: which piece by

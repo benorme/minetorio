@@ -30,6 +30,7 @@ Lengths are pixels, 32 to a tile. Drivers: `work` seconds spent working, `progre
 `arm_rot` and `aim` turns clockwise from the model's north, `arm_ext` how far an arm
 reaches, `travel` tiles rolled.
 build.py checks the table against the models and puts it in manifest.json."""
+import math
 from painters import EARLY, LATE, MIDDLE, NEW
 
 ITEMS = {}
@@ -549,3 +550,43 @@ for key, size, caption in (
         ("-wreck-small-5", (2, 1), "Plates and a strut"),
         ("-wreck-small-6", (2, 1), "A plate on a strut")):
     item("crash-site-spaceship" + key, "wrecks", size, MIDDLE, DECIDED, caption, shapes={0: "as it lies"}, leafy=True)
+
+# ---- creatures -------------------------------------------------------------------------
+STEP = "a step: turns about its upright axis, and lifts on the way forward (body.stride)"
+DIPS = "dips a little as each three legs take over"
+for key, caption in (("small-biter", "Tiger beetle, young: thin shell, long feelers, all legs"),
+                     ("medium-biter", "Its shell has grown a brim, its jaws a tooth"),
+                     ("big-biter", "Two shoulder horns, a ribbed back, legs like posts"),
+                     ("behemoth-biter", "Very old: horn over horn, thorns all round, chalk grown on its back")):
+    item(key, "creatures", (1, 1), MIDDLE, DECIDED, caption, laid=dict(rule="creature"), moves={"body": DIPS, "leg*": STEP, "jaw_*": "open and shut once as `attack` runs from 0 to 1"})
+for key, caption in (("small-spitter", "Bombardier beetle, young: a drop on stilts, head down"),
+                     ("medium-spitter", "A bladder of acid shows on each side of its tail"),
+                     ("big-spitter", "Thorns down its tail, two bladders a side, spiked shoulders"),
+                     ("behemoth-spitter", "Four chimneys on its tail, like those of the nest it came from")):
+    item(key, "creatures", (1, 1), MIDDLE, DECIDED, caption, laid=dict(rule="creature"), moves={"body": DIPS, "leg*": STEP, "tail": "rises as `attack` runs from 0 to a half, and sinks back"},
+         attach={"muzzle": "where the acid leaves, in its tail's space"})
+RISES = {"turn": "turns to its target with `aim`", "neck0": "`rise`: 0 is down in its burrow, 1 is up", "neck*": "draws in, the mouth lifted, until `attack` is a half, and lets go",
+         "head": "keeps its mouth on the target while the neck bends"}
+for key, size, caption in (("small-worm-turret", (2, 2), "Lamprey, stood up out of its burrow: a bare neck and a round mouth"),
+                           ("medium-worm-turret", (3, 2), "A fin down its back"),
+                           ("big-worm-turret", (3, 3), "Its neck spreads like a cobra's"),
+                           ("behemoth-worm-turret", (3, 3), "Eight horns round the mouth, a sail down the back")):
+    item(key, "nests", size, MIDDLE, DECIDED, caption, laid=dict(rule="creature"), moves=RISES, attach={"muzzle": "where the acid leaves, in its head's space"})
+BREATHE = "swells and falls back while it lives, slowly"
+item("biter-spawner", "nests", (5, 5), MIDDLE, DECIDED, "The captive nest as it lives wild: pitted flesh between tusks", laid=dict(rule="creature"), moves={"lungs*": BREATHE, "crown": BREATHE})
+item("spitter-spawner", "nests", (5, 5), MIDDLE, DECIDED, "Potter wasps' jars, seven of them, open and full of acid", laid=dict(rule="creature"), moves={"jars*": BREATHE})
+CRAWLS = {"leg_*": "walks with `travel`; a wave runs down the animal if each ring adds its place in the row times .12 to the phase"}
+for size, at, tail, caption in (("small", .68, .40, "smooth plates"), ("medium", 1.02, .60, "a boss on each shoulder of every ring, a horn on the shield"),
+                                ("big", 1.36, .80, "a horn on every ring, three on the shield")):
+    n = dict(small=3, medium=5, big=6)[size]
+    key = size + "-demolisher"
+    item(key, "demolishers", (n, n), LATE, DECIDED, "Giant millipede in slabs of basalt, with a shield for a plough: " + caption, laid=dict(rule="creature"), moves={"jaw_*": "`attack`: opens to a half, shuts to 1"},
+         attach={"next": "where its first ring begins"})
+    item(key + "-segment", "demolishers", (math.ceil(6 * at), 2), LATE, DECIDED, "One ring of it, drawn at scale %s: the game scales it to the ring it is" % at, laid=dict(rule="ring", at=at), moves=CRAWLS, attach={"next": "the middle of the next ring lies here"})
+    item(key + "-tail", "demolishers", (math.ceil(size == "small" and 2 or size == "medium" and 3 or 4),) * 2, LATE, DECIDED, "Its last ring, a spike to prop itself with", laid=dict(rule="ring", at=tail))
+LOOKS = {"metallic": "Iron meteorite: thumbed all over with pits, bright where it broke", "carbonic": "A heap of black rubble in two lobes, boulders sunk in its dust",
+         "oxide": "Dirty ice: long six-sided shards grown through each other", "promethium": "Dark stone split open on a bed of pale crystals"}
+for kind, caption in LOOKS.items():
+    for size, n in (("chunk", 1), ("small", 1), ("medium", 2), ("big", 4), ("huge", 9)):
+        key = kind + "-asteroid-chunk" if size == "chunk" else "%s-%s-asteroid" % (size, kind)
+        item(key, "asteroids", (n, n), LATE, DECIDED, caption, laid=dict(rule="afloat", scale=2 if size == "huge" else 1), moves={"rock": "tumbles: `work` is the seconds it has flown", "far": "as `rock`"})

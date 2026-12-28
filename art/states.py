@@ -71,7 +71,13 @@ HOLD = {
 
 TURN = {"gate": 12}                                     # drawn running east and west, which is facing east
 
-UNUSED = ("accumulator-full", "accumulator-draining")   # the core does not say what it is doing
+ATTACKERS = (*(s + k for s in ("small-", "medium-", "big-", "behemoth-") for k in ("biter", "spitter", "worm-turret")), "biter-spawner", "spitter-spawner",
+             *(s + "-demolisher" + p for s in ("small", "medium", "big") for p in ("", "-segment", "-tail")),
+             *(k + "-asteroid-chunk" for k in ("metallic", "carbonic", "oxide", "promethium")),
+             *("%s-%s-asteroid" % (s, k) for s in ("small", "medium", "big", "huge") for k in ("metallic", "carbonic", "oxide", "promethium")))
+
+UNUSED = ("accumulator-full", "accumulator-draining",   # the core does not say what it is doing
+          *ATTACKERS)                                   # the mod cannot walk a leg yet, nor swap near for far on what moves: `step` and `lod` in TPMODEL.md
 # What stands in the wild and is solid. field/README.md says what the game must do for each: take a family out of here in the
 # change that does it. A cliff without its rule would be laid wrong, and a rock without `solid` could be walked through.
 NOT_YET = ("rocks", "cliffs", "ruins", "wrecks")

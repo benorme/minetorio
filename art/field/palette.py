@@ -162,6 +162,17 @@ MINERAL = {                                     # rock and ore as they lie, brok
     "windstone": ("#2f201d", "#7d6354", "#b9a18d"), "shale": ("#1b1b1d", "#46443f", "#8b887b"), "fulgur": ("#17141c", "#524a5c", "#b9afc8"),
     "turf": ("#1c2710", "#48602a", "#83984e"), "crust": ("#3b3c33", "#7f8272", "#b9bba6"),                     # moss and lichen on it
     "bluerust": ("#122523", "#3d655e", "#8db3a6"), "redrust": ("#2b120c", "#703524", "#b57152"), "berg": ("#345c80", "#84b2d6", "#eef8ff")}
+FAUNA = {                                       # what lives here: horn, shell and hide, never bright
+    "chitin": ("#0a0808", "#2b2320", "#7b6c60"), "keel": ("#261a12", "#6d5339", "#b89e78"),       # biters: the shell, and its worn rim
+    "horn": ("#120c09", "#54402c", "#b59c78"), "joint": ("#160f0c", "#4a3226", "#8c6b52"),        # jaws and spurs; legs
+    "rufous": ("#1d0f0a", "#553122", "#94694c"), "slate": ("#0a0b0d", "#25282b", "#696d6f"),      # spitters: fore body, tail
+    "amber skin": ("#26150a", "#774c22", "#c49a5a"), "ember": ("#1c0a04", "#6e3410", "#d08a3a"),   # what shows between a spitter's plates; eyes
+    "slate skin": ("#1a1a19", "#5a564e", "#a69f8f"),                                             # ribs of the spitters' nest
+    "slime": ("#17170f", "#4a4a34", "#8f8e6c"), "belly": ("#3d382b", "#8f8567", "#cdc4a2"), "gum": ("#2a1311", "#6f3f38", "#b08070"),      # worms
+    "loam": ("#1c130c", "#4c3a29", "#80684c"),                                                    # earth thrown up round a burrow
+    "meteor": ("#141110", "#45403c", "#a09a92"), "chondrite": ("#0b0b0c", "#242322", "#57534e"), "space ice": ("#3c4a52", "#8fa3ad", "#e2ebee"),      # asteroids
+    "matrix": ("#120f12", "#353038", "#7a727c"), "promethium": ("#0f3a3c", "#3f8d8a", "#b9ece2"),
+    "basalt": ("#101112", "#3c3d3e", "#8b8a86"), "scale": ("#23221f", "#6f6b62", "#b5b0a3"), "brimstone": ("#3a2f10", "#8a7534", "#c9b878")}      # demolishers
 SOIL = {
     "laterite": ("#2f1a13", "#5d3626", "#855843"),
     "humus": ("#130e0b", "#33271e", "#5b4a39"),
@@ -191,5 +202,5 @@ PALETTE = Palette({
     "marks": MARKS, "light": LIGHT, "glass": GLASS,
     "floor": {k: fine(v) for k, v in FLOOR.items()},
     "ground": {k: ramp(v, .02, .15, [1.075 ** (i - 4) for i in range(9)]) for k, v in GROUND.items()},
-    "growing": {k: grad(*v) for k, v in {**GROWING, **WILD, **MINERAL}.items()},
+    "growing": {k: grad(*v) for k, v in {**GROWING, **WILD, **MINERAL, **FAUNA}.items()},
     "soil": {k: grad(*v) for k, v in SOIL.items()}})
