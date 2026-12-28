@@ -65,6 +65,9 @@ Things that will bite when merging:
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
+- **Test windows are not shown** (`HandsOff`, 2026-12-28): the game of a test is hidden, silent, takes no real key or mouse
+  and never comes to the front. `-Pwindow=front` with any gradle run lets one watch, still without touching. Any run whose
+  test sources are older than this comes to the front and takes the keyboard: do not start one.
 - Code written for one block a tile merges into the scale branch without a conflict
   and is wrong: search for `>> 5`, `>> 4`, `/ 256.0` and `getX()`.
 
