@@ -74,3 +74,10 @@ to run on a busy machine. Compare two builds in turns, and note the load.
 Without a property the ordinary tests run. `-Ponly` names those that should; `-Pland` adds the
 landscape test, which takes pictures of every planet and checks shores, buckets, landfill, a
 pump, trees, and the height maps, also after digging and after loading the save again.
+
+# On a cloud machine
+
+    scripts/cloud_setup.sh
+
+Brings a fresh Linux machine to where the tests, the mod's build and the game without a screen run, in two to three
+minutes. What works there and what does not: `docs/CLOUD.md`.
