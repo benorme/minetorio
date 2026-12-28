@@ -57,6 +57,8 @@ const TIMER: u8 = 16;
 const WORKING: u8 = 32;
 /// Look at lane 1 first.
 const RIGHT_FIRST: u8 = 64;
+/// Leaves with a full hand only.
+const PATIENT: u8 = 128;
 
 const DROP_BIT: u8 = 1 << token::DROP;
 pub(crate) const NOTHING: u32 = u32::MAX;
@@ -292,7 +294,7 @@ fn watch(net: &BeltNet, seg: SegId, (lo, hi): (i32, i32), last: Option<i32>) -> 
 
 impl World {
     pub(crate) fn inserter_insert(&mut self, id: EntityId, info: &crate::entity::EntityInfo, data: &EntityData) {
-        let EntityData::Inserter { pickup, drop, filter_slots, move_energy, turn_energy, source, .. } = data else {
+        let EntityData::Inserter { pickup, drop, filter_slots, waits_full, move_energy, turn_energy, source, .. } = data else {
             unreachable!("inserter row with another prototype")
         };
         let filters = match *filter_slots {
@@ -320,7 +322,7 @@ impl World {
             count: 0,
             size: 1,
             state: AtPickup as u8,
-            flags: 0,
+            flags: if *waits_full { PATIENT } else { 0 },
             waits: 0,
             swing: 1,
             lanes: 3,
@@ -639,9 +641,14 @@ impl World {
         let from = EntityId(h.src[0]);
         let for_lab = h.flags & DST_LANE == 0 && matches!(self.ents.locate(EntityId(h.dst)), Some((Class::Lab, _)));
         if h.count > 0 {
-            // Taken already, but the target filled up before it left.
-            if h.dst != NOTHING && self.inserter_goal(&h, h.item, h.quality) > 0 {
-                return self.inserter_swing(i, ToDrop, at);
+            // Taken already, but the target filled up before it left, or the
+            // hand is not full yet and this arm waits for that.
+            let goal = if h.dst == NOTHING { 0 } else { self.inserter_goal(&h, h.item, h.quality) };
+            if goal > 0 {
+                if h.flags & PATIENT == 0 || self.inserter_fill(i, for_lab, goal) {
+                    self.inserter_swing(i, ToDrop, at);
+                }
+                return;
             }
             self.inserter_working(i, false);
             return self.inserter_wait_target(&h);
@@ -668,6 +675,9 @@ impl World {
             let got = self.inv.remove_last(&mut self.ents, inv, n, item, q);
             let h = &mut self.inserters.hot[i];
             (h.item, h.quality, h.count) = (item, q, got as u8);
+            if got < n && h.flags & PATIENT != 0 && !self.inserter_fill(i, for_lab, n) {
+                return;
+            }
             return self.inserter_swing(i, ToDrop, at);
         }
         self.inserter_working(i, false);
@@ -675,6 +685,28 @@ impl World {
         if refused.is_some() {
             self.inserter_wait_target(&h);
         }
+    }
+
+    /// Take more of what is in the hand, up to `goal`. False, and asleep until
+    /// something comes, if it is not full then.
+    fn inserter_fill(&mut self, i: usize, for_lab: bool, goal: u32) -> bool {
+        let h = self.inserters.hot[i];
+        let have = h.count as u32;
+        if have >= goal {
+            return true;
+        }
+        let Some(inv) = self.port_source(EntityId(h.src[0]), for_lab) else {
+            self.inserter_working(i, false);
+            return false;
+        };
+        let got = self.inv.remove_last(&mut self.ents, inv, goal - have, h.item, h.quality);
+        self.inserters.hot[i].count += got as u8;
+        if have + got >= goal {
+            return true;
+        }
+        self.inserter_working(i, false);
+        self.sleep_link(h.id, 0, inv, WaitKind::InvAdd);
+        false
     }
 
     /// The target may come to want something it does not want now.

@@ -196,7 +196,7 @@ fn deposit(slots: &mut [Slot], hint: usize, item: ItemId, quality: QualityId, co
 
 /// Quality of one product: a first step at `chance`, then further steps at each
 /// quality's own chain chance.
-fn roll_quality(p: &Table<QualityProto>, rng: &mut Rng, from: QualityId, chance: u16) -> QualityId {
+pub(crate) fn roll_quality(p: &Table<QualityProto>, rng: &mut Rng, from: QualityId, chance: u16) -> QualityId {
     let q = &p[from.idx()];
     let first = (q.next_chance as u128 * chance as u128 / BP as u128) as u64;
     if q.next.is_none() || rng.next_u32() as u64 >= first {

@@ -117,6 +117,86 @@ fn what_is_mined_has_the_plain_quality() {
     assert!(got.iter().all(|s| s.quality == plain), "{got:?}");
 }
 
+/// A drill's modules count like a machine's. Seen in the game: 118 better pieces
+/// among 1,199 with four modules, none without.
+#[test]
+fn a_drill_with_quality_modules_finds_better_pieces() {
+    let mut d = Driver::new(t::protos());
+    let plain = d.world.protos().plain();
+    d.ore(0, 0, 5, 5, 1000);
+    d.build_dir("auger", 1, 1, Dir::E);
+    d.build("bin", 4, 2);
+    d.run(1);
+    let (auger, bin) = (d.at(1, 1), d.at(4, 2));
+    let got = |d: &Driver, better: bool| -> u32 {
+        d.world.slots(bin, role::MAIN).unwrap().iter().filter(|s| (s.quality != plain) == better).map(|s| s.count).sum()
+    };
+    d.run(2000);
+    let before = got(&d, false);
+    assert!(before > 5 && got(&d, true) == 0);
+    // One that is always a step better.
+    d.put(auger, role::MODULES, "tuner-fine", 1);
+    d.run(2000);
+    assert!(got(&d, true) > 5);
+    // At most what was in the drill when the module came.
+    assert!(got(&d, false) <= before + 1);
+}
+
+/// Seen in the game behind a machine that makes gears faster than the arm swings:
+/// five every 48 ticks, and never less than a full hand.
+#[test]
+fn a_patient_arm_leaves_with_a_full_hand_only() {
+    let loads = |arm: &str| {
+        let mut d = Driver::new(t::protos());
+        d.build("bench-quick", 0, 0);
+        d.build_dir(arm, 3, 1, Dir::W);
+        d.build("bin", 4, 1);
+        d.run(1);
+        let (bench, bin) = (d.at(0, 0), d.at(4, 1));
+        d.recipe(bench, "press-ratchet");
+        d.put(bench, role::INPUT, "plate-blank", 100);
+        let (mut had, mut loads) = (0, vec![]);
+        for _ in 0..1500 {
+            d.run(1);
+            let has = d.count(bin, role::MAIN, "ratchet");
+            if has > had {
+                loads.push(has - had);
+            }
+            had = has;
+        }
+        // It sleeps while it waits.
+        d.world.set_timing(false);
+        d.run(200);
+        let s = d.world.stage_times();
+        assert_eq!((s.events_fired, s.woken), (0, 0), "{arm}");
+        loads
+    };
+    assert!(loads("claw").iter().all(|&n| n == 1));
+    let got = loads("claw-patient");
+    assert!(got.len() >= 5 && got.iter().all(|&n| n == 5), "{got:?}");
+}
+
+#[test]
+fn a_patient_arm_waits_over_a_belt_too() {
+    let mut d = belt_line(12);
+    d.build("bin", 1, -1);
+    d.build("claw-slow", 1, 0);
+    d.build_dir("claw-patient", 8, 0, Dir::S);
+    d.build("bin", 8, -1);
+    d.run(1);
+    let (from, to) = (d.at(1, -1), d.at(8, -1));
+    d.put(from, role::MAIN, "ratchet", 13);
+    for _ in 0..3000 {
+        d.run(1);
+        assert_eq!(d.count(to, role::MAIN, "ratchet") % 5, 0);
+    }
+    assert_eq!(d.count(to, role::MAIN, "ratchet"), 10);
+    // Three are in the hand and stay there; more of them set it going again.
+    d.put(from, role::MAIN, "ratchet", 2);
+    d.run(600);
+    assert_eq!(d.count(to, role::MAIN, "ratchet"), 15);
+}
+
 /// Lava, or the space around a platform: an arm over it throws its whole hand
 /// away and has room for ever.
 #[test]
