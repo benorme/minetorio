@@ -856,6 +856,10 @@ is far away is then level ground, without its lakes and hills, until the second 
 of that mod's code is called; `RandomStateMixin` changes what the game makes for a `SimChunkGenerator` and
 nothing else. `FarLandClientTest` (`-Pfar=`) looks at it, with that mod (`-Pmods=<jar>`) and without.
 
+*Far colours.* That mod, and every map, sees only blocks, so a block of a machine or a tree carries one of 48 tones (`Look`).
+The art build measures what each model shows from above, a crown from the side, over all the looks it has, and writes the tones and
+who has which to `tones.json` (`art/tones.py`). It fails if a model is far from the nearest tone; then `--gather` finds new ones.
+
 *Under water* far ground fades into the picture of the sky. Iris, while no shader pack is on, cancels that
 picture before it is cleared, so the far bed of a lake was black. `UnderWater` has the game fill it with the
 fog's colour, as it does itself inside lava, on our planets and only in that case (`LevelRendererMixin`).
