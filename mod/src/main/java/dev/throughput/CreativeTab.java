@@ -1,5 +1,6 @@
 package dev.throughput;
 
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
 import java.util.Comparator;
@@ -45,9 +46,9 @@ final class CreativeTab {
 		return name.startsWith("parameter-") || name.contains("-unknown");
 	}
 
-	/** What is alike stands together; what cannot be placed comes last. */
+	/** What is alike stands together; what does nothing yet comes after it, and what cannot be placed last. */
 	private static int kind(Protos protos, int item) {
 		Protos.EntityProto p = protos.entity(protos.items.get(item).places());
-		return p == null ? Integer.MAX_VALUE : p.entityClass();
+		return p == null ? Integer.MAX_VALUE : p.entityClass() == Layout.CLASS_INERT ? Integer.MAX_VALUE - 1 : p.entityClass();
 	}
 }
