@@ -464,6 +464,16 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		return host(s -> SimHost.active().protos().entity(proto(name)).arrow(dir));
 	}
 
+	/** The rotate key until what is in hand faces this way: it keeps the way the last one stood. */
+	private void turnTo(int dir) {
+		for (int i = 0; i < 4 && this.context.computeOnClient(mc -> Interaction.ghost(mc).dir()) != dir; i++) {
+			this.input.pressKey(Interaction.ROTATE);
+			this.context.waitTicks(2);
+		}
+
+		check(this.context.computeOnClient(mc -> Interaction.ghost(mc).dir()) == dir, "it turns to " + dir);
+	}
+
 	/** The blocks of the crosshair's place, or null when nothing is in reach. */
 	private BlockPos pointed() {
 		return this.context.computeOnClient(mc -> mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK ? h.getBlockPos() : null);
@@ -671,7 +681,8 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			hold("offshore-pump", 2);
 			stand(0.5, 0, 4, 0.5, -0.1, 0.6);
 			this.context.waitFor(mc -> Interaction.ghost(mc) != null);
-			check(this.context.computeOnClient(mc -> Interaction.ghost(mc).clear()), "a pump can stand at the shore");
+			turnTo(0);
+			check(this.context.computeOnClient(mc -> Interaction.ghost(mc).clear()), "a pump can stand at the shore: " + this.context.computeOnClient(mc -> Interaction.ghost(mc)));
 			stand(0.5, 0, -0.1 + 0.3, 0.5, -0.1, 3.5);
 			this.context.waitFor(mc -> Interaction.ghost(mc) != null);
 			check(!this.context.computeOnClient(mc -> Interaction.ghost(mc).clear()), "but not inland");
