@@ -353,6 +353,7 @@ impl World {
             }
             tr::Event::Refuel { train } => self.refuel(s, train),
             tr::Event::Overrun { .. } => {}
+            tr::Event::Near { train, piece } => self.train_near(s, train, piece), // --- combat ---
         }
     }
 
@@ -729,7 +730,7 @@ impl World {
                 }
                 let on_ground = ends.iter().any(|e| e.layer == 0);
                 let s = &self.surfaces[info.surface.idx()];
-                if on_ground && self.any_tile_under(&ends, len, |x, y| s.at(x, y).is_some()) {
+                if on_ground && self.any_tile_under(&ends, len, |x, y| s.at(x, y).is_some() && !self.is_gate(s.at(x, y))) {
                     return Err(Reject::Blocked);
                 }
                 Ok(())
@@ -797,6 +798,20 @@ impl World {
             let t = &self.rails.tracks[i];
             self.any_tile_under(&t.ends, t.len, |x, y| r.contains(x, y))
         })
+    }
+
+    // --- combat ---
+    /// Pieces on the ground that run over a tile of `r`.
+    pub(crate) fn pieces_over(&self, s: SurfaceId, r: TileRect) -> Vec<PieceId> {
+        let tracks = self.tracks_near(s, r.grown(2)).into_iter().map(|e| {
+            let (_, i) = self.ents.locate(e).expect("live track");
+            &self.rails.tracks[i]
+        });
+        let over = tracks.filter(|t| t.piece.is_some() && self.any_tile_under(&t.ends, t.len, |x, y| r.contains(x, y)));
+        over.map(|t| t.piece).collect()
+    }
+    fn is_gate(&self, e: EntityId) -> bool {
+        matches!(self.ents.locate(e), Some((Class::Gate, _)))
     }
 
     /// The piece end a signal belongs to: what trains it is for leave by.

@@ -1,0 +1,20 @@
+{
+ "name": "sheet-06",
+ "title": "Field Plant: review sheet 6 (item 45)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Corrected: ridges removed from the corners",
+   "same": false,
+   "items": [
+    {
+     "n": 45,
+     "slug": "fp-steel-furnace-c",
+     "key": "steel-furnace",
+     "name": "Steel furnace: steel pyramid, clean corners",
+     "note": "Sawmill plate burner with stove doors; steel blued toward the throat"
+    }
+   ]
+  }
+ ]
+}

@@ -113,6 +113,10 @@ impl Combat {
         let n = &self.nests[b.part];
         Some((n.store, n.owned.len()))
     }
+    /// Every creature, for statistics and checks.
+    pub fn creatures(&self) -> impl Iterator<Item = CreatureView> + '_ {
+        self.creatures.iter().map(|(_, c)| self.creature_view(c.body))
+    }
     pub fn gate_open(&self, id: BodyId) -> bool {
         self.bodies.get(id.0).is_some_and(|b| b.part != NIL && self.gates[b.part].state == GateState::Open as u8)
     }

@@ -122,6 +122,11 @@ impl Combat {
             self.enlist(i);
         }
     }
+    /// Whether [`Query::land`] has been asked about a chunk, so that changes to
+    /// it have to be reported.
+    pub fn knows_land(&self, surface: SurfaceId, cx: i32, cy: i32) -> bool {
+        self.find_chunk(surface.0, Pos::new(cx, cy)).is_some_and(|c| self.chunks[c as usize].known)
+    }
     /// Tiles or trees of a chunk have changed.
     pub fn set_land(&mut self, surface: SurfaceId, cx: i32, cy: i32, land: Land) {
         let i = self.chunk(surface.0, Pos::new(cx, cy));

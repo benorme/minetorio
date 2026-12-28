@@ -1,0 +1,87 @@
+{
+ "name": "sheet-15",
+ "title": "Field Plant: review sheet 15 (items 110 to 117)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Vehicles",
+   "same": false,
+   "items": [
+    {
+     "n": 110,
+     "slug": "fp-car",
+     "key": "car",
+     "name": "Car",
+     "note": "Desert patrol field car; jerrycans ride where a second door would be"
+    },
+    {
+     "n": 111,
+     "slug": "fp-tank",
+     "key": "tank",
+     "name": "Tank",
+     "note": "Armoured engineer tank: push-blade, short demolition gun, winch"
+    }
+   ]
+  },
+  {
+   "title": "Heavy defence",
+   "same": false,
+   "items": [
+    {
+     "n": 112,
+     "slug": "fp-railgun-turret",
+     "key": "railgun-turret",
+     "name": "Railgun turret",
+     "note": "Naval test launcher; swings on a curved rail, bank and cables behind"
+    }
+   ]
+  },
+  {
+   "title": "Late production",
+   "same": false,
+   "items": [
+    {
+     "n": 113,
+     "slug": "fp-centrifuge",
+     "key": "centrifuge",
+     "name": "Centrifuge",
+     "note": "Gas-centrifuge cascade; eight rotors turn, wheels in the open"
+    },
+    {
+     "n": 114,
+     "slug": "fp-cryogenic-plant",
+     "key": "cryogenic-plant",
+     "name": "Cryogenic plant",
+     "note": "Air-separation cold box; the frosted column head stands out of its roof"
+    },
+    {
+     "n": 115,
+     "slug": "fp-crusher",
+     "key": "crusher",
+     "name": "Crusher (space platform)",
+     "note": "Jaw crusher for vacuum: twin flywheels, a lit window on the jaws"
+    }
+   ]
+  },
+  {
+   "title": "Biology",
+   "same": false,
+   "items": [
+    {
+     "n": 116,
+     "slug": "fp-biochamber",
+     "key": "biochamber",
+     "name": "Biochamber",
+     "note": "Glass-domed bioreactor; a bracket fungus grows round the stirrer"
+    },
+    {
+     "n": 117,
+     "slug": "fp-biolab",
+     "key": "biolab",
+     "name": "Biolab",
+     "note": "Containment phytotron; a scanner ring rides up the living specimen"
+    }
+   ]
+  }
+ ]
+}

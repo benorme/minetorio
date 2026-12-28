@@ -1,0 +1,61 @@
+{
+ "name": "sheet-05",
+ "title": "Field Plant: review sheet 5 (items 39 to 44)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Pipe, three ways (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 39,
+     "slug": "fp-pipe-a",
+     "key": "pipe",
+     "name": "Pipe: welded line pipe",
+     "note": "Welded line pipe: truly round, swept elbows, bolted flanges"
+    },
+    {
+     "n": 40,
+     "slug": "fp-pipe-b",
+     "key": "pipe",
+     "name": "Pipe: lagged process pipe",
+     "note": "Refinery line in lapped cladding; bends are cut in five gores"
+    },
+    {
+     "n": 41,
+     "slug": "fp-pipe-c",
+     "key": "pipe",
+     "name": "Pipe: quick-coupled field pipe",
+     "note": "Quick-coupled field pipeline: round lengths in bolted clamps"
+    }
+   ]
+  },
+  {
+   "title": "Wall, three ways (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 42,
+     "slug": "fp-stone-wall-a",
+     "key": "stone-wall",
+     "name": "Wall: earth-filled gabions",
+     "note": "Earth-filled mesh gabions: two courses in half bond, pinned by coils"
+    },
+    {
+     "n": 43,
+     "slug": "fp-stone-wall-b",
+     "key": "stone-wall",
+     "name": "Wall: steel sheet piles",
+     "note": "Steel sheet piles under a bolted channel cap; the corrugation never breaks"
+    },
+    {
+     "n": 44,
+     "slug": "fp-stone-wall-c",
+     "key": "stone-wall",
+     "name": "Wall: rock-filled cages",
+     "note": "Rockfall gabions: two staggered crates of quarry stone, blocks on top"
+    }
+   ]
+  }
+ ]
+}

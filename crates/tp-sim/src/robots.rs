@@ -292,7 +292,8 @@ impl World {
     /// Nothing sleeps on trash, so its chest is told outright: room there may
     /// let more go.
     fn trash_changed(&mut self, p: PointId, id: EntityId) {
-        if self.robots.logi.point_tag(p) & TRASH != 0 {
+        // Nor on the cargo of a silo. --- space ---
+        if self.robots.logi.point_tag(p) & TRASH != 0 || self.crafter_row(id).is_some() {
             self.ents.enqueue(id);
         }
     }
@@ -389,6 +390,7 @@ impl World {
     pub(crate) fn logi_chest(&self, id: EntityId) -> Option<usize> {
         match self.ents.locate(id)? {
             (Class::Chest, i) if self.chests[i].logi != NIL => Some(self.chests[i].logi as usize),
+            (Class::Crafter, i) if self.crafter_is_silo(i) => self.silo_logi(id), // space
             _ => None,
         }
     }
@@ -442,14 +444,18 @@ impl World {
 
     /// The chest is being removed; its main contents are the caller's.
     pub(crate) fn logi_chest_remove(&mut self, i: usize, player: PlayerId) {
-        let l = self.chests[i].logi as usize;
+        self.logi_side_remove(self.chests[i].logi as usize, player);
+    }
+    /// The network's side of a chest or a silo.
+    pub(crate) fn logi_side_remove(&mut self, l: usize, player: PlayerId) {
         if l == NIL as usize {
             return;
         }
         let c = self.robots.chests.swap_remove(l);
         if let Some(m) = self.robots.chests.get(l).map(|m| m.id) {
-            if let Some((_, j)) = self.ents.locate(m) {
-                self.chests[j].logi = l as u32;
+            match self.ents.locate(m) {
+                Some((Class::Chest, j)) => self.chests[j].logi = l as u32,
+                _ => self.silo_set_logi(m, l as u32), // space
             }
         }
         self.robots.logi.remove_point(c.point);

@@ -1,6 +1,7 @@
 package dev.throughput.nat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.throughput.sim.Action;
@@ -119,7 +120,21 @@ class GoldenWireTest {
 				new SimEvent.SignalChanged(ENTITY, Layout.SIGNAL_PARTIAL),
 				new SimEvent.TrainArrived(ENTITY, 0x05060708),
 				new SimEvent.TrainDeparted(ENTITY, -1),
-				new SimEvent.TrainsMet(ENTITY, 0x05060708));
+				new SimEvent.TrainsMet(ENTITY, 0x05060708),
+				new SimEvent.EntityHurt(ENTITY, SURFACE, X, Z),
+				new SimEvent.EntityMended(ENTITY),
+				new SimEvent.EntityDestroyed(ENTITY, SURFACE, 0x090A, X, Z, 2),
+				new SimEvent.CreatureDied(SURFACE, 0x090A, X, Z, 1),
+				new SimEvent.GateMoved(ENTITY, true),
+				new SimEvent.ChunksSeen(ENTITY, SURFACE, -6, 7, 3),
+				new SimEvent.PlatformCreated(7, SURFACE),
+				new SimEvent.PlatformState(7, 2),
+				new SimEvent.PlatformArrived(7, 3),
+				new SimEvent.PlatformDeparted(7, 3),
+				new SimEvent.PodSent(9, ENTITY),
+				new SimEvent.PodLanded(9, -1),
+				new SimEvent.AsteroidHit(7, -5, 6, 100),
+				new SimEvent.PlatformPassed(7, 3));
 		List<SimEvent> got = new ArrayList<>();
 		StringBuilder all = new StringBuilder();
 
@@ -134,6 +149,16 @@ class GoldenWireTest {
 		// All in one buffer, so a wrong length would derail the next.
 		SimEvent.decode(MemorySegment.ofArray(HexFormat.of().parseHex(all)), got::add);
 		assertEquals(want, got);
+	}
+
+	/** Events carry no length, so nothing after an unknown one can be read. */
+	@Test
+	void anUnknownKindStopsTheDecoder() {
+		byte[] stream = {Layout.EV_SURFACE_CREATED, 1, 0, 39, 0, 0, Layout.EV_SURFACE_CREATED, 2, 0};
+		List<SimEvent> got = new ArrayList<>();
+		IllegalStateException e = assertThrows(IllegalStateException.class, () -> SimEvent.decode(MemorySegment.ofArray(stream), got::add));
+		assertTrue(e.getMessage().contains("kind 39 at byte 3 of 9"), e.getMessage());
+		assertEquals(List.of(new SimEvent.SurfaceCreated(1)), got);
 	}
 
 	@Test

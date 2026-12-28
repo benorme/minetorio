@@ -13,3 +13,7 @@ tp-fluid.workspace = true
 # --- robots ---
 tp-logi.workspace = true
 tp-rail.workspace = true
+# --- combat ---
+tp-combat.workspace = true
+# --- space ---
+tp-space.workspace = true

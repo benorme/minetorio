@@ -1,0 +1,54 @@
+{
+ "name": "sheet-02",
+ "title": "Field Plant: review sheet 2 (items 16 to 20)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Stone furnace, three ways (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 16,
+     "slug": "fp-stone-furnace-a",
+     "key": "stone-furnace",
+     "name": "Stone furnace: plain pyramid",
+     "note": "Charcoal blast furnace: a steep firebrick pyramid, open at the top"
+    },
+    {
+     "n": 17,
+     "slug": "fp-stone-furnace-b",
+     "key": "stone-furnace",
+     "name": "Stone furnace: stepped courses",
+     "note": "Corbelled brick kiln: every course steps in, an arch on each side"
+    },
+    {
+     "n": 18,
+     "slug": "fp-stone-furnace-c",
+     "key": "stone-furnace",
+     "name": "Stone furnace: pyramid with stack",
+     "note": "Field brick kiln: iron-bound firebrick pyramid, open burning throat"
+    }
+   ]
+  },
+  {
+   "title": "New items",
+   "same": false,
+   "items": [
+    {
+     "n": 19,
+     "slug": "fp-accumulator",
+     "key": "accumulator",
+     "name": "Accumulator",
+     "note": "Station battery on a skid; the lit float rises with the charge"
+    },
+    {
+     "n": 20,
+     "slug": "fp-big-electric-pole",
+     "key": "big-electric-pole",
+     "name": "Big electric pole",
+     "note": "Bolted lattice pylon; arms on all four sides, iron ballast weights"
+    }
+   ]
+  }
+ ]
+}

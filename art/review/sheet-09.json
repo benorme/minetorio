@@ -1,0 +1,96 @@
+{
+ "name": "sheet-09",
+ "title": "Field Plant: review sheet 9 (items 60 to 68)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Robot chests: one body, told apart by colour and mark",
+   "same": false,
+   "items": [
+    {
+     "n": 60,
+     "slug": "fp-logistic-chests",
+     "key": "storage-chest",
+     "name": "Storage chest (teal)",
+     "note": "Teal, solid square: robots put surplus here"
+    },
+    {
+     "n": 61,
+     "slug": "fp-logistic-chests",
+     "key": "passive-provider-chest",
+     "name": "Passive provider chest (ice blue)",
+     "note": "Ice grey, open ring: robots may take from it when asked"
+    },
+    {
+     "n": 62,
+     "slug": "fp-logistic-chests",
+     "key": "active-provider-chest",
+     "name": "Active provider chest (rose)",
+     "note": "Rose, arrows leaving a load: pushes its contents out"
+    },
+    {
+     "n": 63,
+     "slug": "fp-logistic-chests",
+     "key": "requester-chest",
+     "name": "Requester chest (lime)",
+     "note": "Lime, wedges pointing in: robots bring what it asks for"
+    },
+    {
+     "n": 64,
+     "slug": "fp-logistic-chests",
+     "key": "buffer-chest",
+     "name": "Buffer chest (violet)",
+     "note": "Violet, one arrow in and one out: asks for items, offers them on"
+    }
+   ]
+  },
+  {
+   "title": "Power and rail",
+   "same": false,
+   "items": [
+    {
+     "n": 65,
+     "slug": "fp-medium-electric-pole",
+     "key": "medium-electric-pole",
+     "name": "Medium electric pole",
+     "note": "Steel joist line pole; two crossed arms, one iron ballast block"
+    },
+    {
+     "n": 66,
+     "slug": "fp-rail-furniture",
+     "key": "train-stop",
+     "name": "Train stop (idle, train expected)",
+     "note": "Flag-stop field halt; the arm swings out when a train is due",
+     "shapes": [
+      0,
+      1
+     ]
+    },
+    {
+     "n": 67,
+     "slug": "fp-rail-furniture",
+     "key": "rail-signal",
+     "name": "Rail signal (green, amber, red)",
+     "note": "Colour-light signal: three lamps on one long board",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    },
+    {
+     "n": 68,
+     "slug": "fp-rail-furniture",
+     "key": "rail-chain-signal",
+     "name": "Chain signal (green, amber, red)",
+     "note": "Searchlight signal: two round heads, staggered on the mast",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    }
+   ]
+  }
+ ]
+}

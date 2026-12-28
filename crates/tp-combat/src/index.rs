@@ -172,7 +172,8 @@ impl Index {
     }
     /// The filed id with the least `(score, id)`, where `score` is a squared
     /// distance that is at least `(distance of centres per axis - slack)^2`,
-    /// or `None` for ids that do not qualify. Searches rings outwards.
+    /// or `None` for ids that do not qualify. Searches rings outwards, no
+    /// farther than `best`, the least of an earlier search.
     pub fn nearest(
         &self,
         surface: u16,
@@ -180,12 +181,12 @@ impl Index {
         p: Pos,
         reach: u32,
         slack: u32,
+        mut best: Option<(u64, u32)>,
         mut score: impl FnMut(u32, &Node) -> Option<u64>,
     ) -> Option<(u64, u32)> {
         let s = self.shift;
         let (cx, cy) = (p.x >> s, p.y >> s);
         let rings = ((reach + slack) >> s) as i32 + 1;
-        let mut best: Option<(u64, u32)> = None;
         for r in 0..=rings {
             let near = ((r as u64 - (r > 0) as u64) << s).saturating_sub(slack as u64);
             if best.is_some_and(|b| near * near > b.0) {

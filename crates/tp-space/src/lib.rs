@@ -775,6 +775,10 @@ impl Space {
         let f = self.fields.get(p.idx());
         f.into_iter().flat_map(|f| (0..f.len()).filter_map(|i| f.view(i, &self.kinds, self.now)))
     }
+    pub fn asteroid(&self, p: PlatformId, a: AsteroidId) -> Option<AsteroidView> {
+        let f = self.fields.get(p.idx())?;
+        f.view(f.find(a.0)?, &self.kinds, self.now)
+    }
     /// Those whose box touches the rectangle from `a` to `b`.
     pub fn asteroids_in(&self, p: PlatformId, a: Pos, b: Pos) -> impl Iterator<Item = AsteroidView> + '_ {
         self.asteroids(p).filter(move |v| {
@@ -804,6 +808,20 @@ impl Space {
     /// What was asked for under `token` is due in the next tick.
     pub fn on_timer(&mut self, token: u32) {
         self.due.push(token);
+    }
+
+    /// Whether the next tick has nothing to do.
+    pub fn is_quiet(&self) -> bool {
+        self.due.is_empty() && self.todo.is_empty() && self.stirred.is_empty() && self.flying.is_empty() && self.trades.is_empty()
+    }
+    /// Stands in for [`Space::tick`] if that has nothing to do; else false.
+    pub fn rest(&mut self, now: Tick) -> bool {
+        let quiet = self.is_quiet();
+        if quiet {
+            assert_eq!(now, self.now + 1, "every tick, in order");
+            self.now = now;
+        }
+        quiet
     }
 
     pub fn tick(&mut self, now: Tick, rng: &mut Rng, query: &impl Query) {

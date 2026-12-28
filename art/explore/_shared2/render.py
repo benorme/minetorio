@@ -9,6 +9,8 @@ surfaces, 254 for ones that give off light, 0 for empty.
 Opaque texels are drawn first, depth-tested. Translucent ones (see
 Library.glass) are queued, then blended back to front over what is there.
 """
+import slots
+slots.take()
 import json
 import math
 from itertools import accumulate

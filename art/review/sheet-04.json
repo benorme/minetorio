@@ -1,0 +1,102 @@
+{
+ "name": "sheet-04",
+ "title": "Field Plant: review sheet 4 (items 28 to 38)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Train, three ways (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 28,
+     "slug": "fp-train-a",
+     "key": "locomotive",
+     "name": "Train: streamlined cab unit",
+     "note": "Streamlined cab-unit diesel; one stripe from nose to last wagon"
+    },
+    {
+     "n": 29,
+     "slug": "fp-train-b",
+     "key": "locomotive",
+     "name": "Train: heavy-haul freight",
+     "note": "Wide-cab heavy-haul diesel; radiator wings flare over the rear"
+    },
+    {
+     "n": 30,
+     "slug": "fp-train-c",
+     "key": "locomotive",
+     "name": "Train: double-ended wedge",
+     "note": "Double-cab freight diesel: the same raked wedge at both ends"
+    }
+   ]
+  },
+  {
+   "title": "New items: power and oil",
+   "same": false,
+   "items": [
+    {
+     "n": 31,
+     "slug": "fp-boiler",
+     "key": "boiler",
+     "name": "Boiler",
+     "note": "Portable locomotive boiler; coal goes in the side, under the dial"
+    },
+    {
+     "n": 32,
+     "slug": "fp-steam-engine",
+     "key": "steam-engine",
+     "name": "Steam engine",
+     "note": "Marine-type compound generating set; the five-block flywheel turns"
+    },
+    {
+     "n": 33,
+     "slug": "fp-offshore-pump",
+     "key": "offshore-pump",
+     "name": "Offshore pump",
+     "note": "Belt-driven dewatering pump; suction hose hung from a gallows"
+    },
+    {
+     "n": 34,
+     "slug": "fp-pumpjack",
+     "key": "pumpjack",
+     "name": "Pumpjack",
+     "note": "Beam pumping unit on one skid, backed up to its wellhead"
+    }
+   ]
+  },
+  {
+   "title": "New items: solar, robots and defence",
+   "same": false,
+   "items": [
+    {
+     "n": 35,
+     "slug": "fp-solar-panel",
+     "key": "solar-panel",
+     "name": "Solar panel",
+     "note": "Single-axis tracker: tilting modules on one olive torque tube"
+    },
+    {
+     "n": 36,
+     "slug": "fp-roboport",
+     "key": "roboport",
+     "name": "Roboport",
+     "note": "Transportable helideck on its hangar; a charging pad at each corner"
+    },
+    {
+     "n": 37,
+     "slug": "fp-radar",
+     "key": "radar",
+     "name": "Radar",
+     "note": "Trailer-mounted search radar, jacked off its wheels; the net sweeps"
+    },
+    {
+     "n": 38,
+     "slug": "fp-gun-turret",
+     "key": "gun-turret",
+     "name": "Gun turret",
+     "note": "Twin 25 mm anti-aircraft gun; box magazines stand on the breeches"
+    }
+   ]
+  }
+ ]
+}

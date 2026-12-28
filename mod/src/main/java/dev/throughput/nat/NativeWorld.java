@@ -247,7 +247,8 @@ public final class NativeWorld implements AutoCloseable {
 		}
 	}
 
-	public static final List<String> STAGES = List.of("actions", "power", "deadlines", "belts", "wake", "fluids", "circuits", "trains", "robots");
+	public static final List<String> STAGES = List.of("actions", "power", "deadlines", "belts", "wake", "fluids", "circuits", "trains", "robots",
+			"combat", "space");
 
 	public Stats stats() {
 		MemorySegment s = query(256, (w, buf, cap) -> lib.stats(w, buf, cap));

@@ -124,6 +124,12 @@ impl Rail {
         let m = &mut self.motion[t as usize];
         m.limit = limit.max(m.head);
         m.more = !last;
+        for k in 0..self.watched.len() {
+            let (train, piece) = (TrainId(t), PieceId(self.watched[k]));
+            if self.gap_ahead(train, piece).is_some() {
+                self.events.push(Event::Near { train, piece });
+            }
+        }
     }
 
     /// Extends the authority until the train can stop from `need` away, or

@@ -60,6 +60,11 @@ pub const HEAT_FULL_GRADIENT: u64 = 1;
 /// VERIFY: temperature of newly built heat buffers, hundredths of a degree.
 pub const AMBIENT_TEMP: u32 = 1500;
 
+// --- space ---
+/// Thrust from burning one unit of each fluid per tick at full effectivity.
+/// With it a thruster's rated numbers give the thrust the game shows.
+pub const THRUST_PER_UNIT: u64 = 100_000;
+
 // --- circuits ---
 /// VERIFY: wire reach of entities that are neither poles nor circuit devices,
 /// for wires made by a player, in units.
@@ -71,8 +76,6 @@ pub const STOPPED_ARM_DELIVERS: bool = true;
 /// VERIFY: lamps without a condition shine while sunlight is at most this much
 /// of full, in 1/2^32.
 pub const LAMP_LIGHT: u64 = 1 << 31;
-/// VERIFY: weight one rocket lifts, for the rocket capacity signal.
-pub const ROCKET_LIFT: f64 = 1_000_000.0;
 
 /// Cost only, not behaviour that a trace could show: arrivals nearer than this
 /// many ticks use the timing wheel, later ones a lane waiter.

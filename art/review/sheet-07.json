@@ -1,0 +1,67 @@
+{
+ "name": "sheet-07",
+ "title": "Field Plant: review sheet 7 (items 46 to 51)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Belt tiers (1 and 3 are already approved)",
+   "same": false,
+   "items": [
+    {
+     "n": 46,
+     "slug": "fp-belt-tiers",
+     "key": "fast-transport-belt",
+     "name": "Fast transport belt (tier 2)",
+     "note": "Welded mine conveyor; galvanised cap, two cream marks, one broad skid"
+    },
+    {
+     "n": 47,
+     "slug": "fp-belt-tiers",
+     "key": "turbo-transport-belt",
+     "name": "Turbo transport belt (tier 4)",
+     "note": "Linear-motor conveyor; finned motors hung outside a steel hull"
+    }
+   ]
+  },
+  {
+   "title": "Inserters",
+   "same": false,
+   "items": [
+    {
+     "n": 48,
+     "slug": "fp-burner-inserter",
+     "key": "burner-inserter",
+     "name": "Burner inserter",
+     "note": "Early petrol crane: fuel barrel, flywheel, stack; rope, not rams"
+    },
+    {
+     "n": 49,
+     "slug": "fp-long-handed-inserter",
+     "key": "long-handed-inserter",
+     "name": "Long-handed inserter",
+     "note": "Lattice-jib loader: stayed jib reaching two tiles, big weight behind"
+    }
+   ]
+  },
+  {
+   "title": "Chests",
+   "same": false,
+   "items": [
+    {
+     "n": 50,
+     "slug": "fp-early-chests",
+     "key": "wooden-chest",
+     "name": "Wooden chest",
+     "note": "Battened packing case on bearers, with rope handles at the ends"
+    },
+    {
+     "n": 51,
+     "slug": "fp-early-chests",
+     "key": "iron-chest",
+     "name": "Iron chest",
+     "note": "Riveted strongbox; two steel straps run right over its canted lid"
+    }
+   ]
+  }
+ ]
+}

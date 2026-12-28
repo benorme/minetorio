@@ -198,6 +198,18 @@ impl Combat {
         }
     }
 
+    /// For imports: pollution a nest has stored, and the ticks until its next
+    /// creature hatches if it has room for one.
+    pub fn restore_nest(&mut self, id: BodyId, store: u64, spawn_in: Option<u32>) {
+        let n = self.bodies[id.0].part;
+        self.nests[n].store = store;
+        if let Some(t) = spawn_in.filter(|_| self.nests[n].spawn != 0) {
+            let at = self.now + 1 + t.max(1) as u64;
+            self.nests[n].spawn = at;
+            self.wake(at, T_NEST, n);
+        }
+    }
+
     /// Starts sending settling parties. Call once per hive, after its nests.
     pub fn start_expansion(&mut self, force: ForceId, rng: &mut Rng) {
         self.next_expansion(force.0 as u32, rng);

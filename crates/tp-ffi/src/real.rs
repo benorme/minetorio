@@ -96,7 +96,9 @@ fn flags(d: &EntityData) -> u8 {
         | EntityData::Drill { .. }
         | EntityData::Lab { .. }
         | EntityData::Generator { .. }
-        | EntityData::Pump { .. } => PF_ANIMATED,
+        | EntityData::Pump { .. }
+        | EntityData::Thruster { .. }
+        | EntityData::Collector { .. } => PF_ANIMATED,
         _ => 0,
     }
 }

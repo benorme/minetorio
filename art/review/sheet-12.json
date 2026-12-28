@@ -1,0 +1,84 @@
+{
+ "name": "sheet-12",
+ "title": "Field Plant: review sheet 12 (items 86 to 92)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Mining and rail",
+   "same": false,
+   "items": [
+    {
+     "n": 86,
+     "slug": "fp-burner-mining-drill",
+     "key": "burner-mining-drill",
+     "name": "Burner mining drill",
+     "note": "Steam churn drill: a winch lifts the fluted tools and drops them"
+    },
+    {
+     "n": 87,
+     "slug": "fp-rail-support",
+     "key": "rail-support",
+     "name": "Rail support (raised track)",
+     "note": "Bolted steel trestle; its red crosshead shows either side of the deck"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-review/pics/rail-support-in-use.png",
+     "caption": "The support carrying a train, on a stand-in deck"
+    }
+   ]
+  },
+  {
+   "title": "Defence",
+   "same": false,
+   "items": [
+    {
+     "n": 88,
+     "slug": "fp-land-mine",
+     "key": "land-mine",
+     "name": "Land mine (on the ground, then armed)",
+     "note": "1940s pressed-steel disc mine; the red lamp lights once it is dug in",
+     "shapes": [
+      0,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Circuit logic: one family",
+   "same": false,
+   "items": [
+    {
+     "n": 89,
+     "slug": "fp-combinators",
+     "key": "arithmetic-combinator",
+     "name": "Arithmetic combinator",
+     "note": "Field signal processor; a fan under a plus-shaped guard does the sums"
+    },
+    {
+     "n": 90,
+     "slug": "fp-combinators",
+     "key": "decider-combinator",
+     "name": "Decider combinator",
+     "note": "Field signal processor; gate lever on a diamond, in line when passing"
+    },
+    {
+     "n": 91,
+     "slug": "fp-combinators",
+     "key": "selector-combinator",
+     "name": "Selector combinator",
+     "note": "Field signal processor; a stepping switch, its wiper picks a contact"
+    },
+    {
+     "n": 92,
+     "slug": "fp-combinators",
+     "key": "constant-combinator",
+     "name": "Constant combinator",
+     "note": "One-tile set, no front: a red and a green stud on every side"
+    }
+   ]
+  }
+ ]
+}

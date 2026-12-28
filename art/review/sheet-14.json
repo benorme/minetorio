@@ -1,0 +1,117 @@
+{
+ "name": "sheet-14",
+ "title": "Field Plant: review sheet 14 (items 99 to 109)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Power and heat",
+   "same": false,
+   "items": [
+    {
+     "n": 99,
+     "slug": "fp-steam-turbine",
+     "key": "steam-turbine",
+     "name": "Steam turbine",
+     "note": "Condensing turbo-generator; a bolted casing swells to the exhaust"
+    },
+    {
+     "n": 100,
+     "slug": "fp-heating-tower",
+     "key": "heating-tower",
+     "name": "Heating tower",
+     "note": "Tube-wall refuse burner; four hoppers in, four copper contacts out"
+    },
+    {
+     "n": 101,
+     "slug": "fp-heat",
+     "key": "heat-exchanger",
+     "name": "Heat exchanger",
+     "note": "Shell-and-tube steam generator; the heat pipe climbs its side"
+    },
+    {
+     "n": 102,
+     "slug": "fp-heat",
+     "key": "heat-pipe",
+     "name": "Heat pipe (single, straight, corner)",
+     "note": "Clamped copper busbar; a hot core glows through the gaps",
+     "shapes": [
+      0,
+      10,
+      9
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Defence",
+   "same": false,
+   "items": [
+    {
+     "n": 103,
+     "slug": "fp-flamethrower-turret",
+     "key": "flamethrower-turret",
+     "name": "Flamethrower turret",
+     "note": "Refinery fire monitor; oil main, vessel, valve, swan neck, nozzle"
+    }
+   ]
+  },
+  {
+   "title": "Circuit fixtures",
+   "same": false,
+   "items": [
+    {
+     "n": 104,
+     "slug": "fp-circuit-fixtures",
+     "key": "small-lamp",
+     "name": "Small lamp",
+     "note": "Caged site lamp: a plain glass jar in a steel guard, on a cast foot"
+    },
+    {
+     "n": 105,
+     "slug": "fp-circuit-fixtures",
+     "key": "power-switch",
+     "name": "Power switch (open, then closed)",
+     "note": "Air-break switch: copper blade up is open, down and lit is closed",
+     "shapes": [
+      0,
+      1
+     ]
+    },
+    {
+     "n": 106,
+     "slug": "fp-circuit-fixtures",
+     "key": "programmable-speaker",
+     "name": "Programmable speaker",
+     "note": "Site loudspeaker: four enamelled horns, one facing each way"
+    },
+    {
+     "n": 107,
+     "slug": "fp-circuit-fixtures",
+     "key": "display-panel",
+     "name": "Display panel",
+     "note": "Hooded site display; the game draws the icon and word on its screen"
+    }
+   ]
+  },
+  {
+   "title": "Orbit to ground",
+   "same": false,
+   "items": [
+    {
+     "n": 108,
+     "slug": "fp-landing-pad",
+     "key": "cargo-landing-pad",
+     "name": "Cargo landing pad",
+     "note": "Offshore helideck on jack-up legs; four arms close on the landed pod"
+    },
+    {
+     "n": 109,
+     "slug": "fp-cargo-pod",
+     "key": "cargo-pod",
+     "name": "Cargo pod",
+     "note": "Re-entry capsule: charred below, crush legs, hatch that drops as steps"
+    }
+   ]
+  }
+ ]
+}

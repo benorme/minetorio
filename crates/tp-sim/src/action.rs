@@ -20,6 +20,12 @@ pub mod role {
     pub const TRASH: u8 = 60;
     /// Robots docked in a roboport, for `PutStack` and `TakeStack` only.
     pub const ROBOTS: u8 = 61;
+    // --- combat ---
+    /// Magazines in a turret.
+    pub const AMMO: u8 = 90;
+    // --- space ---
+    /// What a rocket silo is to send up.
+    pub const CARGO: u8 = 100;
 }
 pub type InvRole = u8;
 
@@ -109,6 +115,52 @@ state_enum! {
         /// Uncouple behind a carriage, and couple with what touches the ends.
         74 => PartTrain { entity: EntityId },
         75 => JoinTrain { entity: EntityId },
+        // --- combat ---
+        /// Targets a turret shoots at first, best first, by prototype; with
+        /// `only` it spares all others.
+        90 => SetPriority { entity: EntityId, targets: Vec<EntityProtoId>, only: bool },
+        /// Whether what a force loses in a fight is planned anew for robots.
+        91 => SetRebuild { force: ForceId, on: bool },
+        // The rest is for tests and the mod's test world.
+        /// The force's creatures attack every other force from now on. `evolution`
+        /// in 1/65536. Say so before the force has any entities.
+        92 => DebugHive { force: ForceId, evolution: u32 },
+        /// Build anything for anyone, nests included.
+        93 => DebugBuild {
+            surface: SurfaceId, proto: EntityProtoId, pos: Pos, dir: Dir,
+            quality: QualityId, force: ForceId
+        },
+        /// Creatures in a block around `pos`, at rest or (`raid`) on the attack.
+        94 => DebugCreatures {
+            surface: SurfaceId, proto: EntityProtoId, pos: Pos, count: u32, force: ForceId, raid: bool
+        },
+        /// Hurt an entity: whole points of damage of a type.
+        95 => DebugDamage { entity: EntityId, kind: u8, amount: u32 },
+        /// Whole units of pollution into the air of a chunk.
+        96 => DebugPollution { surface: SurfaceId, cx: i32, cy: i32, amount: u32 },
+        // --- space --- (platforms are numbered by the space crate)
+        /// Plan a platform over a location. It gets its surface at once, and its
+        /// hub when a rocket brings a starter pack.
+        100 => CreatePlatform { force: ForceId, location: tp_space::LocationId, name: String },
+        /// Say which place a surface on the ground is.
+        101 => SetPlanet { surface: SurfaceId, location: tp_space::LocationId },
+        102 => SetPlatformSchedule { platform: u32, schedule: crate::space::PlatformSchedule, current: u32 },
+        103 => SetPlatformPaused { platform: u32, paused: bool },
+        /// Leave for a location now. Unless the schedule goes there, a passing
+        /// stop is added.
+        104 => SendPlatform { platform: u32, to: tp_space::LocationId },
+        /// Send up all the cargo a silo's rocket lifts.
+        105 => LaunchRocket { silo: EntityId, platform: u32 },
+        /// Replace what a hub or landing pad asks for.
+        106 => SetSpaceRequests { entity: EntityId, sections: Vec<crate::space::SpaceSection> },
+        /// Have a silo ask for what platforms overhead lack. Off, arms fill it
+        /// with whatever they bring.
+        107 => SetSilo { entity: EntityId, automatic: bool },
+        /// The chunks a collector takes; an empty list is any.
+        108 => SetCollector { entity: EntityId, chunks: Vec<crate::proto::AsteroidChunkId> },
+        /// Drop items from a hub to a landing pad, or without one to the origin
+        /// of the place below.
+        109 => DropCargo { hub: EntityId, pad: EntityId, item: ItemId, quality: QualityId, count: u32 },
     }
 }
 
@@ -149,6 +201,15 @@ pub enum Reject {
     WrongForce = 80,
     /// The recipe has not been researched.
     Locked = 81,
+    // --- space ---
+    NoSuchPlatform = 100,
+    /// The two ends are not at the same place.
+    NotThere = 101,
+    /// No rocket stands ready.
+    NoRocket = 102,
+    /// It has to stand on a platform's foundation, with open space where it
+    /// needs that.
+    NoFoundation = 103,
 }
 
 state_enum! {
@@ -199,6 +260,32 @@ state_enum! {
         72 => TrainDeparted { train: EntityId, stop: EntityId },
         /// Two trains started to overlap.
         73 => TrainsMet { a: EntityId, b: EntityId },
+        // --- combat ---
+        /// An entity at full health was hit. Not repeated until it is whole
+        /// again. Its health is a view: `World::health`.
+        90 => EntityHurt { entity: EntityId, surface: SurfaceId, pos: Pos },
+        /// It is at full health again.
+        91 => EntityMended { entity: EntityId },
+        /// It was destroyed by a force. Comes after its `EntityRemoved`.
+        92 => EntityDestroyed { entity: EntityId, surface: SurfaceId, proto: EntityProtoId, pos: Pos, by: ForceId },
+        93 => CreatureDied { surface: SurfaceId, proto: EntityProtoId, pos: Pos, by: ForceId },
+        94 => GateMoved { entity: EntityId, open: bool },
+        /// A radar sees the chunks up to `reach` around this one.
+        95 => ChunksSeen { entity: EntityId, surface: SurfaceId, cx: i32, cy: i32, reach: u8 },
+        // --- space ---
+        100 => PlatformCreated { platform: u32, surface: SurfaceId },
+        /// `state` is a `tp_space::State`.
+        101 => PlatformState { platform: u32, state: u8 },
+        102 => PlatformArrived { platform: u32, location: tp_space::LocationId },
+        103 => PlatformDeparted { platform: u32, location: tp_space::LocationId },
+        /// A rocket left a silo, or a pod a hub.
+        104 => PodSent { pod: u32, from: EntityId },
+        /// `at` is a hub or landing pad, or `NONE`.
+        105 => PodLanded { pod: u32, at: EntityId },
+        /// `(x, y)` is the tile, `health` what the asteroid had left.
+        106 => AsteroidHit { platform: u32, x: i32, y: i32, health: u32 },
+        /// It went through without stopping.
+        107 => PlatformPassed { platform: u32, location: tp_space::LocationId },
     }
 }
 
