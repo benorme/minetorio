@@ -47,7 +47,7 @@ impl Fluids {
             return self.report(f, Parcel::default());
         }
         let seg = &self.segs[s as usize];
-        let n = rate.min(tap_limit(false, seg.amount, seg.capacity));
+        let n = rate.min(seg.room());
         self.fill(s, fluid, n, temp);
         self.report(f, Parcel { fluid: FluidId(fluid), amount: n, temp });
     }
@@ -62,7 +62,7 @@ impl Fluids {
             self.sinks_on.clear(f);
             return self.report(f, Parcel::default());
         }
-        let n = rate.min(tap_limit(true, seg.amount, seg.capacity));
+        let n = rate.min(seg.amount);
         let out = self.drain(s, n);
         self.report(f, out);
     }

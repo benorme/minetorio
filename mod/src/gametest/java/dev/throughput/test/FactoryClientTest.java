@@ -164,7 +164,8 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			}
 
 			// Turned east, straddling the sim chunk border at z = 0.
-			sim.push(Action.build(0, press, 3 * 256 + 128, 0 * 256 + 128, 4));
+			// The stand-in knows a single quality.
+			sim.push(Action.build(0, press, 3 * 256 + 128, 0 * 256 + 128, 4, 0, 0));
 		});
 		context.waitFor(mc -> mc.level.getBlockState(pos).is(Throughput.PART), 100);
 		context.waitTicks(3);

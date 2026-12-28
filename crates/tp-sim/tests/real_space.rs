@@ -91,7 +91,7 @@ fn protos(root: &Json) -> Prototypes {
     p.locations = named(root, &["planet", "space-location"]);
     p.routes = named(root, &["space-connection"]);
     p.asteroid_chunks = named(root, &["asteroid-chunk"]);
-    let tiles = [("empty-space", 1), ("space-platform-foundation", 0)].map(|(n, mask)| (n.to_string(), TileProto { mask, ground: 7 }));
+    let tiles = [("empty-space", 1), ("space-platform-foundation", 0)].map(|(n, mask)| (n.to_string(), TileProto { mask, ground: 7, swallows: mask == 1 }));
     p.tiles = Table::new(tiles.into()).unwrap();
     let part = p.item("rocket-part").unwrap();
     let recipe = RecipeProto { categories: 1, energy: 3.0, products: vec![Product::plain(part, 1)], allowed: allow::ALL, ..Default::default() };

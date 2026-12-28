@@ -51,7 +51,8 @@ pub fn protos() -> Prototypes {
         ..base.clone()
     }));
     let warm = FluidIn { min_temp: 100.0, max_temp: 600.0, ..fin(VAPOUR, 10) };
-    recipes.push(("w-press".into(), RecipeProto { fluids_in: vec![warm], products: vec![Product::plain(id(&p, "ash"), 1)], ..base }));
+    recipes.push(("w-press".into(), RecipeProto { fluids_in: vec![warm], products: vec![Product::plain(id(&p, "ash"), 1)], ..base.clone() }));
+    recipes.push(("x-parch".into(), RecipeProto { fluids_in: vec![fin(GRUEL, 200)], products: vec![Product::plain(id(&p, "ash"), 1)], ..base }));
     p.recipes = Table::new(recipes).unwrap();
 
     let electric = EnergySource { kind: source::ELECTRIC, drain: 1_000, effectivity: BP as u32, ..Default::default() };

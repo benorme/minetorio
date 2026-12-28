@@ -16,7 +16,7 @@ use crate::tune;
 use crate::world::{next_rng, World};
 use tp_base::*;
 use tp_belt::Payload;
-use tp_fluid::TapId;
+use tp_fluid::{Given, Stock, TapId};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -384,7 +384,7 @@ impl World {
                 }
                 n += (p.extra > 0 && (rng.next_u32() as u64) < p.extra) as u32;
             }
-            let st = ItemStack { item: p.item, quality: QualityId(0), count: n };
+            let st = ItemStack { item: p.item, quality: self.protos.plain(), count: n };
             self.inv.insert(&mut self.ents, h.output, st, u32::MAX, None);
             self.stats.rows[h.stat_row as usize].made[p.item.idx()] += n as u64 * count as u64;
         }
@@ -474,6 +474,10 @@ impl World {
             self.drill_set_state(i, NoOre);
             return false;
         };
+        if kind != h.kind {
+            self.drills.hot[i].kind = kind;
+            self.drill_stocks(i);
+        }
         let Some(fluid) = self.drill_supply(i, &protos.resources[kind.idx()]) else { return false };
         let len = f2i(h.second as f64 * protos.resources[kind.idx()].mining_time + 0.5).max(1) as u64;
         if source.kind == source::BURNER {
@@ -510,8 +514,9 @@ impl World {
         }
         let need = ore.fluid_amount / tune::MINING_FLUID_SHARE;
         let f = FluidIn { fluid: ore.fluid, amount: need, min_temp: f64::MIN, max_temp: f64::MAX };
+        let ticks = World::passage_time(self.drills.hot[i].job.length());
         let c = &mut self.drills.cold[i];
-        if self.pipes.draw_in(c.taps[0], &f, &mut c.tank[0], need, need * tune::FLUID_INPUT_CRAFTS) {
+        if self.pipes.draw_in(c.taps[0], &f, &mut c.tank[0], need, need * tune::FLUID_INPUT_CRAFTS, ticks) {
             return Some(need);
         }
         self.drill_set_state(i, NoFluid);
@@ -520,8 +525,38 @@ impl World {
     /// So much fluid has not got away that it stops.
     fn drill_brims(&self, i: usize) -> bool {
         let held = self.drills.cold[i].tank[1];
-        // The connection point is part of the box in truth and full by now.
-        held > 0 && (held + tune::PORT_VOLUME) * tune::EXTRACT_STOP >= self.drill_tank_size(i)
+        held > 0 && held * tune::EXTRACT_STOP >= self.drill_tank_size(i)
+    }
+    /// Tell the pipes what boxes are behind its taps, for the ore it is at.
+    pub(crate) fn drill_stocks(&mut self, i: usize) {
+        let taps = self.drills.cold[i].taps;
+        if taps.iter().all(|t| t.is_none()) {
+            return;
+        }
+        let info = self.ents.info(self.drills.hot[i].id).expect("row without entity");
+        let protos = self.protos.clone();
+        let plan = &protos.plans[info.proto.idx()];
+        let Some(ore) = protos.resources.get(self.drills.hot[i].kind.idx()) else { return };
+        let size = |takes: bool| plan.iter().find(|b| if takes { b.takes } else { b.gives }).map_or(0, |b| b.capacity);
+        // Each new ore says it for both, so that nothing is left of the last one.
+        if taps[0].is_some() {
+            let takes = Stock { size: size(true), fluid: ore.fluid, gives: false, temp: 0 };
+            self.pipes.net.set_stock(taps[0], if ore.needs_fluid { takes } else { Stock::default() });
+        }
+        if taps[1].is_some() {
+            let gives = |p: &FluidOut| Stock { size: size(false), fluid: p.fluid, gives: true, temp: protos.product_temp(p) };
+            self.pipes.net.set_stock(taps[1], ore.fluids_out.first().map_or(Stock::default(), gives));
+        }
+    }
+    /// Its part in a round of one of its pipes.
+    pub(crate) fn drill_given(&mut self, i: usize, g: Given) {
+        let c = &mut self.drills.cold[i];
+        if g.gives {
+            c.tank[1] -= g.amount;
+            self.ents.enqueue(self.drills.hot[i].id);
+        } else {
+            c.tank[0] += g.amount;
+        }
     }
     fn drill_tank_size(&self, i: usize) -> u64 {
         let info = self.ents.info(self.drills.hot[i].id).expect("row without entity");
@@ -545,8 +580,9 @@ impl World {
     fn drill_pour(&mut self, i: usize) {
         let h = &self.drills.hot[i];
         let Some(p) = self.protos.resources.get(h.kind.idx()).and_then(|r| r.fluids_out.first()) else { return };
+        let ticks = World::passage_time(h.job.length());
         let c = &mut self.drills.cold[i];
-        self.pipes.pour_out(c.taps[1], p.fluid, self.protos.product_temp(p), p.amount, &mut c.tank[1]);
+        self.pipes.pour_out(c.taps[1], p.fluid, self.protos.product_temp(p), &mut c.tank[1], ticks);
     }
     /// `None` for a drill without fluid boxes.
     pub(crate) fn drill_tank(&self, i: usize) -> Option<&[u64]> {

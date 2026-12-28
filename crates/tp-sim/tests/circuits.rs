@@ -12,7 +12,7 @@ use tp_sim::Day;
 use tp_sim::*;
 
 const S: SurfaceId = SurfaceId(0);
-const PLAIN: QualityId = QualityId(0);
+use tp_sim::testing::PLAIN;
 
 /// Sugar over the driver.
 trait Wiring {

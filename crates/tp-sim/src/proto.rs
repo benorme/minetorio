@@ -219,6 +219,8 @@ state_struct! {
         /// 3 sand, 4 stone path, 5 concrete, 6 water, 7 other paving, 8 lava,
         /// 9 empty space.
         pub ground: u8,
+        /// What is dropped here is gone: lava, and the space around a platform.
+        pub swallows: bool,
     }
 }
 
@@ -274,6 +276,12 @@ impl Product {
 state_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct FluidIn { pub fluid: FluidId, pub amount: u64, pub min_temp: f64, pub max_temp: f64 }
+}
+impl FluidIn {
+    /// Whether it takes the fluid as it comes.
+    pub fn any_temp(&self) -> bool {
+        self.min_temp < -1e6 && self.max_temp > 1e6
+    }
 }
 state_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -934,6 +942,11 @@ impl Prototypes {
     }
     pub fn quality(&self, name: &str) -> Option<QualityId> {
         self.qualities.find(name).map(|i| QualityId(i as u8))
+    }
+    /// The quality of all that is mined, found and made by itself. Qualities are
+    /// numbered by name, so that it is rarely number zero.
+    pub fn plain(&self) -> QualityId {
+        self.signals.plain()
     }
     pub fn resource(&self, name: &str) -> Option<ResourceId> {
         self.resources.find(name).map(|i| ResourceId(i as u8))

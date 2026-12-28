@@ -20,7 +20,7 @@ use crate::entity::{Class, EntityInfo};
 use crate::heat::ReactorRow;
 use crate::inserter::turned;
 use crate::inventory::RangePool;
-use crate::job::ClockId;
+use crate::job::{ClockId, CLOCK_ONE};
 use crate::proto::*;
 use crate::snap::Snap;
 use crate::steam::{BoilerRow, GeneratorRow};
@@ -277,17 +277,19 @@ impl Pipes {
         }
     }
 
-    /// Top up a machine's own stock `have` of `fluid` to `want` once it is below
-    /// `need`. False if it still is; the tap then waits for more.
+    /// Top up a machine's own stock `have` of `fluid` towards `want` once it is
+    /// below `need`, with what passed in `ticks`, the time since it last did.
+    /// False if it still is; the tap then has its part in the pipe's rounds
+    /// (`fluid_given`).
     #[inline]
-    pub(crate) fn draw_in(&mut self, tap: TapId, f: &FluidIn, have: &mut u64, need: u64, want: u64) -> bool {
+    pub(crate) fn draw_in(&mut self, tap: TapId, f: &FluidIn, have: &mut u64, need: u64, want: u64, ticks: u64) -> bool {
         if *have >= need {
             return true;
         }
         if tap.is_none() {
             return false;
         }
-        let free = f.min_temp < -1e6 && f.max_temp > 1e6;
+        let free = f.any_temp();
         let Some(seg) = self.net.tap_segment(tap) else { return false };
         if !free {
             let s = self.net.info(seg);
@@ -297,10 +299,18 @@ impl Pipes {
                 return false;
             }
         }
+        if self.net.is_sharing(tap) {
+            self.net.set_need(tap, need - *have);
+            return false;
+        }
         let there = self.net.available(tap, f.fluid);
-        *have += self.net.take(tap, there.min(want.max(need) - *have)).amount;
+        *have += self.net.draw(tap, there.min(want.max(need) - *have), ticks).amount;
         if *have >= need {
             return true;
+        }
+        if free {
+            self.net.share_take(tap, f.fluid, need - *have);
+            return false;
         }
         // Wait for what a craft lacks, or as much of it as the pipes can hold.
         let most = self.net.info(seg).capacity;
@@ -308,19 +318,19 @@ impl Pipes {
         false
     }
 
-    /// Empty a machine's stock into its segment. What does not fit stays, and
-    /// the tap waits for room for `step` more of it, one craft's worth.
+    /// Empty a machine's stock into its segment, as far as it passes in
+    /// `ticks`. What stays goes in the pipe's rounds (`fluid_given`).
     #[inline]
-    pub(crate) fn pour_out(&mut self, tap: TapId, fluid: FluidId, temp: i32, step: u64, have: &mut u64) {
+    pub(crate) fn pour_out(&mut self, tap: TapId, fluid: FluidId, temp: i32, have: &mut u64, ticks: u64) {
         if *have == 0 || tap.is_none() {
             return;
         }
-        *have -= Fluids::put(&mut self.net, tap, fluid, *have, temp);
+        if self.net.is_sharing(tap) {
+            return self.net.set_need(tap, *have);
+        }
+        *have -= self.net.push(tap, fluid, *have, temp, ticks);
         if *have > 0 {
-            if let Some(seg) = self.net.tap_segment(tap) {
-                let most = self.net.info(seg).capacity;
-                self.net.wait_put(tap, fluid, step.max(1).min(*have).min(most));
-            }
+            self.net.share_put(tap, fluid, *have);
         }
     }
 }
@@ -451,18 +461,50 @@ impl World {
         let (Some(info), Some((class, _))) = (self.ents.info(id), self.ents.locate(id)) else { return 0 };
         let plan = &self.protos.plans[info.proto.idx()][b];
         match class {
-            Class::Crafter => tune::PORT_VOLUME,
-            // What it extracts is in its own tank until it leaves.
-            Class::Drill if !plan.takes => tune::PORT_VOLUME,
+            // Their boxes are apart from the pipes: what they work from, and what
+            // a drill extracts until it leaves, is in a stock of their own.
+            Class::Crafter => self.opening_volume(&info, id, b),
+            Class::Drill if !plan.takes => self.opening_volume(&info, id, b),
             _ => plan.capacity,
         }
     }
 
-    /// Volume of the box that takes a crafter's `k`-th fluid product.
+    /// An opening adds nothing to the pipe it is on, or the least a node can. But
+    /// between two machines that touch there is nothing else to hold the fluid,
+    /// and in the game a craft's worth is across within three ticks: so it holds
+    /// that.
+    fn opening_volume(&self, info: &EntityInfo, id: EntityId, b: usize) -> u64 {
+        let mirrored = self.pipes.is_mirrored(id);
+        let plan = &self.protos.plans[info.proto.idx()];
+        let touches = plan[b].ports.iter().any(|p| {
+            let near = self.facing(info.surface, self.point(info, mirrored, p), p.underground, id);
+            let class = near.and_then(|n| self.ents.locate(n.0)).map(|c| c.0);
+            matches!(class, Some(Class::Crafter | Class::Drill))
+        });
+        if !touches {
+            return 1;
+        }
+        let Some((Class::Crafter, i)) = self.ents.locate(id) else { return tune::PORT_VOLUME };
+        let recipe = self.crafter_recipe(i);
+        let Some(r) = self.protos.recipes.get(recipe.idx()) else { return tune::PORT_VOLUME };
+        let ins = r.fluids_in.iter().enumerate().map(|(k, f)| (false, k, f.amount));
+        let outs = r.fluids_out.iter().enumerate().map(|(k, f)| (true, k, f.amount));
+        let here = |&(output, k, _): &(bool, usize, u64)| {
+            let side = if output { plan[b].gives } else { plan[b].takes };
+            side && (self.protos.opens_all(recipe, output) || self.protos.recipe_box(plan, recipe, output, k) == Some(b))
+        };
+        ins.chain(outs).find(here).map_or(0, |f| f.2).max(tune::PORT_VOLUME)
+    }
+
+    /// Volume of the box that takes a crafter's `k`-th fluid product, or of all
+    /// that do.
     pub(crate) fn crafter_output_volume(&self, i: usize, k: usize) -> u64 {
         let info = self.ents.info(self.crafters.hot[i].id).expect("row without entity");
-        let plan = &self.protos.plans[info.proto.idx()];
-        self.protos.recipe_box(plan, self.crafter_recipe(i), true, k).map_or(0, |b| plan[b].capacity)
+        let (plan, recipe) = (&self.protos.plans[info.proto.idx()], self.crafter_recipe(i));
+        if self.protos.opens_all(recipe, true) {
+            return plan.iter().filter(|b| b.gives).map(|b| b.capacity).sum();
+        }
+        self.protos.recipe_box(plan, recipe, true, k).map_or(0, |b| plan[b].capacity)
     }
 
     fn point(&self, info: &EntityInfo, mirrored: bool, port: &PipePort) -> Point {
@@ -549,6 +591,12 @@ impl World {
     }
 
     // --- building -----------------------------------------------------------
+
+    /// Time a machine had for drawing or pouring during its last job. A round's
+    /// is the least that is reckoned with.
+    pub(crate) fn passage_time(length: u64) -> u64 {
+        (length / CLOCK_ONE).clamp(tp_fluid::ROUND, 1 << 16)
+    }
 
     /// Whether an entity can stand here without joining different fluids. Its
     /// own nodes, if it has any, must be lifted out first.
@@ -678,7 +726,10 @@ impl World {
                     self.crafter_set_taps(row, &all);
                 }
             }
-            Class::Drill => self.drills.cold[row].taps = [tap(into), tap(out)],
+            Class::Drill => {
+                self.drills.cold[row].taps = [tap(into), tap(out)];
+                self.drill_stocks(row);
+            }
             Class::Boiler => (self.pipes.boilers[row].water, self.pipes.boilers[row].steam) = (tap(into), tap(out)),
             Class::Generator => self.pipes.generators[row].tap = tap(into),
             Class::Turret => self.turret_set_tap(row, tap(into)), // combat
@@ -1101,7 +1152,9 @@ impl World {
                 self.pump_working(i, on);
             }
         }
+        self.count_drawn();
         self.run_generators();
+        self.fluids_shared();
         let mut levels = std::mem::take(&mut self.pipes.levels);
         self.pipes.net.drain_changed(|t| levels.push(EntityId(t)));
         levels.drain(..).for_each(|id| self.tank_level(id));
@@ -1110,6 +1163,41 @@ impl World {
         pipes.net.drain_woken().for_each(|t| ents.enqueue(EntityId(t)));
         let owner = &pipes.heat_owner;
         pipes.heat.drain_warm().for_each(|n| ents.enqueue(owner[n as usize]));
+    }
+
+    /// What offshore pumps drew counts as made, as in the game. Only the ones
+    /// that ran report.
+    fn count_drawn(&mut self) {
+        for k in 0..self.pipes.net.flow_reports().len() {
+            let r = self.pipes.net.flow_reports()[k];
+            let id = EntityId(r.token);
+            if r.moved.amount == 0 || !matches!(self.ents.locate(id), Some((Class::Pump, _))) {
+                continue;
+            }
+            let info = self.ents.info(id).expect("a pump that runs");
+            let (surface, force) = (info.surface, info.force);
+            let row = self.stats.row(surface, force, self.protos.items.len(), self.protos.fluids.len());
+            self.stats.rows[row as usize].fluid_made[r.moved.fluid.idx()] += r.moved.amount;
+        }
+    }
+
+    /// The rounds of the pipes that are short of fluid or room.
+    fn fluids_shared(&mut self) {
+        self.pipes.net.share(self.now);
+        for k in 0..self.pipes.net.given().len() {
+            let g = self.pipes.net.given()[k];
+            match self.ents.locate(EntityId(g.token)) {
+                Some((Class::Crafter, i)) => self.crafter_given(i, g),
+                Some((Class::Drill, i)) => self.drill_given(i, g),
+                _ => debug_assert!(false, "nobody else has a stock"),
+            }
+        }
+    }
+
+    /// What is behind every tap, once a world is loaded: none of it is saved.
+    pub(crate) fn restock(&mut self) {
+        (0..self.crafters.hot.len()).for_each(|i| self.crafter_stocks(i));
+        (0..self.drills.hot.len()).for_each(|i| self.drill_stocks(i));
     }
 
     /// Where a machine is and how big, for the rule on neighbouring reactors.

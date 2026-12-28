@@ -9,6 +9,7 @@ use tp_sim::surface::TileRect;
 use tp_sim::testing::{self as t, Driver};
 use tp_sim::testing_combat::{self as c, HIVE, MAGAZINE, US, WILD};
 use tp_sim::*;
+use tp_sim::testing::PLAIN;
 
 const S: SurfaceId = SurfaceId(0);
 
@@ -39,7 +40,7 @@ fn conjure(d: &mut Driver, name: &str, x: i32, y: i32, force: ForceId) {
     let proto = d.world.protos().entity(name).unwrap();
     let w = d.world.protos().entities[proto.idx()].w as i32;
     let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
-    d.act(ActionKind::DebugBuild { surface: S, proto, pos, dir: Dir::N, quality: QualityId(0), force });
+    d.act(ActionKind::DebugBuild { surface: S, proto, pos, dir: Dir::N, quality: PLAIN, force });
 }
 fn creatures(d: &mut Driver, name: &str, x: i32, y: i32, count: u32, raid: bool) {
     let proto = d.world.protos().entity(name).unwrap();
@@ -252,7 +253,7 @@ fn gun_turrets_eat_magazines_and_stop_on_a_signal() {
 
 /// "Ratchets > 0", which nobody ever sends.
 fn tp_circuit_condition(d: &Driver) -> tp_circuit::Condition {
-    let s = d.world.protos().signals.item(d.stack("ratchet", 1).item, QualityId(0));
+    let s = d.world.protos().signals.item(d.stack("ratchet", 1).item, PLAIN);
     tp_circuit::Condition::new(s, tp_circuit::Cmp::Gt, tp_circuit::Operand::constant(0))
 }
 
@@ -345,7 +346,7 @@ fn fluid_turrets_drink_from_the_pipes() {
         proto: b.protos().entity(n).unwrap(),
         surface: S,
         dir: Dir::N,
-        quality: QualityId(0),
+        quality: PLAIN,
         force,
     };
     let spray = b.entity(info(&b, "zzz-spray", 0, 0, 2, US)).unwrap();
@@ -436,9 +437,9 @@ fn only_some_places_can_be_polluted() {
         if clean {
             b.no_pollution(s);
         }
-        let id = b.entity(EntityInfo { pos: Pos::from_tile(1, 1), proto, surface: s, dir: Dir::N, quality: QualityId(0), force: US }).unwrap();
-        b.recipe(id, recipe, QualityId(0));
-        b.slot(id, role::INPUT, 0, ItemStack { item, quality: QualityId(0), count: 40 });
+        let id = b.entity(EntityInfo { pos: Pos::from_tile(1, 1), proto, surface: s, dir: Dir::N, quality: PLAIN, force: US }).unwrap();
+        b.recipe(id, recipe, PLAIN);
+        b.slot(id, role::INPUT, 0, ItemStack { item, quality: PLAIN, count: 40 });
         made.push((s, id));
     }
     let mut w = b.finish();
@@ -551,7 +552,7 @@ fn built_and_played_worlds_are_the_same() {
         let proto = protos.entity(n).unwrap();
         let w = protos.entities[proto.idx()].w as i32;
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap();
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: PLAIN, force }).unwrap();
     }
     b.pollution(S, 1, 0, 90.0);
     assert!(b.creature(nipper, S, HIVE, Pos::from_tile(60, 0), None).is_some());
@@ -582,7 +583,7 @@ fn a_saved_state_is_put_back() {
         let proto = protos.entity(n).unwrap();
         let w = protos.entities[proto.idx()].w as i32;
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap()
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: PLAIN, force }).unwrap()
     };
     let item = |n: &str| protos.item(n).unwrap();
     let nest = put(&mut b, "zzz-burrow", 100, 0, HIVE);
@@ -590,7 +591,7 @@ fn a_saved_state_is_put_back() {
     let nipper = protos.entity("zzz-nipper").unwrap();
     (0..4).for_each(|i| assert!(b.creature(nipper, S, HIVE, Pos::from_tile(100 + i, 10), Some(nest)).is_some()));
     let gun = put(&mut b, "zzz-popper", 0, 0, US);
-    b.slot(gun, role::AMMO, 0, ItemStack { item: item("zzz-pellets"), quality: QualityId(0), count: 7 });
+    b.slot(gun, role::AMMO, 0, ItemStack { item: item("zzz-pellets"), quality: PLAIN, count: 7 });
     b.turret(gun, TurretSetup { loaded: Some((item("zzz-pellets"), 3)), aim: Some(1234), ..Default::default() });
     let wall = put(&mut b, "zzz-wall", 5, 0, US);
     assert!(b.health(wall, 0.5));
@@ -603,8 +604,8 @@ fn a_saved_state_is_put_back() {
     let tree = put(&mut b, "zzz-fir", 0, 20, WILD);
     b.tree(tree, 1, None);
     let port = put(&mut b, "zz-nest", 14, 10, US);
-    b.docked_robots(port, ItemStack { item: item("zz-mason"), quality: QualityId(0), count: 2 }, None);
-    b.slot(port, role::MAIN, 0, ItemStack { item: item("zzz-putty"), quality: QualityId(0), count: 9 });
+    b.docked_robots(port, ItemStack { item: item("zz-mason"), quality: PLAIN, count: 2 }, None);
+    b.slot(port, role::MAIN, 0, ItemStack { item: item("zzz-putty"), quality: PLAIN, count: 9 });
     b.pollution(S, 0, 0, 12.5);
     let (w, ignored) = b.finish_counted();
     assert_eq!(ignored, 0);
@@ -649,7 +650,7 @@ fn a_quiet_front_costs_nothing() {
         let proto = protos.entity(n).unwrap();
         let w = protos.entities[proto.idx()].w as i32;
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap()
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: PLAIN, force }).unwrap()
     };
     let gnasher = protos.entity("zzz-gnasher").unwrap();
     for i in 0..4300 {
@@ -692,7 +693,7 @@ fn gates_open_for_friendly_trains() {
         pen.laid.sort_by_key(|l| l.name == "halt");
         for l in &pen.laid {
             let proto = d.world.protos().entity(&l.name).unwrap();
-            d.act(ActionKind::Build { surface: S, proto, pos: l.pos, dir: l.dir, quality: QualityId(0), force: US });
+            d.act(ActionKind::Build { surface: S, proto, pos: l.pos, dir: l.dir, quality: PLAIN, force: US });
         }
         if !gates_first {
             gates(&mut d);
@@ -701,7 +702,7 @@ fn gates_open_for_friendly_trains() {
         d.build("zzz-wall", 90, 0);
         for (n, x) in [("hauler", 24), ("tub", 17), ("tub", 10)] {
             let proto = d.world.protos().entity(n).unwrap();
-            d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x * FX, 0), dir: Dir::E, quality: QualityId(0), force: US });
+            d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x * FX, 0), dir: Dir::E, quality: PLAIN, force: US });
         }
         d.run(2);
         let bad = d.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
@@ -808,7 +809,7 @@ fn field(evolution: f64) -> (WorldBuilder, impl Fn(&mut WorldBuilder, &str, i32,
         let proto = protos.entity(n).unwrap();
         let w = protos.entities[proto.idx()].w as i32;
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap()
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: PLAIN, force }).unwrap()
     };
     (b, put)
 }
@@ -819,7 +820,7 @@ fn artillery_shells_nests_from_afar_and_farther_with_research() {
         let (mut b, put) = field(0.0);
         let gun = put(&mut b, "zzz-mortar", 0, 0, US);
         let shell = b.protos().item("zzz-shell").unwrap();
-        b.slot(gun, role::AMMO, 0, ItemStack { item: shell, quality: QualityId(0), count: 40 });
+        b.slot(gun, role::AMMO, 0, ItemStack { item: shell, quality: PLAIN, count: 40 });
         b.force(US).bonuses.artillery_range = range;
         // Too near, in range, and in range only with research.
         let nests = [12, 50, 90].map(|x| put(&mut b, "zzz-burrow", x, 0, HIVE));
@@ -911,7 +912,7 @@ fn forest(stage: Option<(u8, Option<u8>)>) -> (World, Vec<EntityId>) {
     let trees: Vec<_> = (0..1024)
         .map(|i| {
             let pos = Pos::new(i % 32 * FX + FX / 2, i / 32 * FX + FX / 2);
-            let id = b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force: WILD }).unwrap();
+            let id = b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: PLAIN, force: WILD }).unwrap();
             stage.into_iter().for_each(|(s, g)| b.tree(id, s, g));
             id
         })
@@ -985,7 +986,7 @@ fn a_tree_across_a_chunk_edge_withers_in_one_chunk() {
         .flat_map(|i| [(32, i * 2 + 1), (i * 2 + 1, 32)])
         .chain([(32, 32)])
         .filter_map(|(x, y)| {
-            let info = EntityInfo { pos: Pos::from_tile(x, y), proto, surface: S, dir: Dir::N, quality: QualityId(0), force: WILD };
+            let info = EntityInfo { pos: Pos::from_tile(x, y), proto, surface: S, dir: Dir::N, quality: PLAIN, force: WILD };
             let id = b.entity(info).ok()?;
             // All leaves lost but a stage, and nearly as grey as can be.
             b.tree(id, 1, Some(2));
