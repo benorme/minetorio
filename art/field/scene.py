@@ -66,15 +66,14 @@ class Lib(R.Library):
         return name
 
     def mesh(self, name, shape=0, pose=None):
-        j = self.model(name)
+        j, it = self.model(name), ITEMS[name.split("~")[0]]
         if any(p.get("anim", {}).get("kind") == "step" for p in j["parts"]):        # a leg turns about two axes at once
             drv, name = {**CALM, **(pose or {})}, name + json.dumps(pose)
             if name not in self.models:
                 self.models[name] = {**j, "parts": [q for p in j["parts"] for q in stepped(p, drv["travel"])]}
             pose = drv
-        elif pose or any(p.get("anim", {}).get("driver") in CALM for p in j["parts"]):
-            pose = {**CALM, **(pose or {})}
-        it = ITEMS[name.split("~")[0]]
+        elif it["module"] in ("creatures", "nests", "demolishers", "asteroids") and (pose or any(p.get("anim", {}).get("driver") in CALM for p in j["parts"])):
+            pose = {**CALM, **(pose or {})}         # a machine stands as it was approved, a turret's aim included
         self.ao = it["laid"].get("rule") not in ("wild", "ore", "cliff", "crater", "creature") and it["module"] != "fish"
         return super().mesh(name, shape, pose)
 
@@ -168,7 +167,8 @@ class Scene:
         direction = direction or 0
         if (direction // 4) % 2:
             w, h = h, w
-        s = (scale or 1) * ITEMS[key]["laid"].get("scale", 1)
+        own = ITEMS[key]["laid"].get("scale", 1)            # a creature's is one number, a wild thing's the range wild() drew from
+        s = (scale or 1) * (1 if isinstance(own, (list, tuple)) else own)
         q = R.placed(q, *ITEMS[key]["footprint"], (-w / 2, -h / 2), direction)
         return [(tuple(c * s + o for c, o in zip(p, (x * 16, y, z * 16))), tuple(c * s for c in u), tuple(c * s for c in v), *r) for p, u, v, *r in q]
 

@@ -695,7 +695,8 @@ public final class DynamicRenderer {
 			if (!m.groups().isEmpty()) {
 				Live old = before.get(e.id());
 				// One that was turned or replaced starts from what it is now.
-				c.live.put(e.id(), new Live(e, m, p.entityClass(), cell(e.minX(p), e.minZ(p)),
+				// Its other parts are in the chunk's mesh, on its tiles.
+				c.live.put(e.id(), new Live(p.entityClass() == Layout.CLASS_INERT ? e.snapped(p) : e, m, p.entityClass(), cell(e.minX(p), e.minZ(p)),
 						old != null && old.model == m && old.entity.dir() == e.dir() && old.entity.shape() == e.shape() ? old : null));
 			}
 

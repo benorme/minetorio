@@ -182,7 +182,7 @@ def solid(key):
 KINDS = {
     "cliff-vulcanus": columns(stone_look("lavastone", 4, cracks=.03, edge=1.7, k=.7), 62),
     "crater-cliff": columns(stone_look("cinder", 5, cracks=.05, edge=1.6, k=1.1, bed="lavastone", beds=11, slope=(.3, .2)), 48),
-    "cliff": beds(stone_look("greystone", 6, beds=13, cracks=.03, cover=("turf", .42), foot=("turf", 3), slope=(.05, .03)), 58),
+    "cliff": beds(stone_look("greystone", 6, beds=13, cracks=.03, cover=("turf", .42), foot=("greystone", 3), slope=(.05, .03)), 58),
     "cliff-gleba": beds(stone_look("shale", 6, beds=6, cracks=.03, cover=("clover", .62), foot=("clover", 4), slope=(.12, .05), k=.4), 58),
     "cliff-fulgora": beds(stone_look("windstone", 7, beds=5, bed="ashstone", cracks=.015, slope=(.10, .04), k=.1), 62)}
 MODELS = {k: (lambda k=k: cliff(k)) for k in KINDS}

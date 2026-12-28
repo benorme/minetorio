@@ -486,7 +486,7 @@ for key, caption in (("crude-oil", "Tar seep: a black pool skinned over, a crust
 # ---- rocks --------------------------------------------------------------------------------
 STANDS = dict(rule="wild", turns=16, scale=(.88, 1.14))
 for key, size, looks, caption in (
-        ("big-rock", (2, 2), 3, "Grey field stone, broken along its joints; lichen on top, moss at the foot"),
+        ("big-rock", (2, 2), 3, "Grey field stone, broken along its joints; lichen on top, dust at the foot"),
         ("huge-rock", (3, 3), 3, "The same, bigger: a block and what came off it"),
         ("big-sand-rock", (2, 2), 3, "Sandstone in layers, the soft ones worn back"),
         ("big-volcanic-rock", (2, 2), 3, "Basalt: a leaning sheaf of columns, broken off"),

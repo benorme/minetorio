@@ -481,7 +481,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 14), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 17), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -572,9 +572,12 @@ their tick. The core keeps no trail for creatures of several rings; a reader tha
 the rings along the places it has seen the creature at.
 
 **Chunk query.** 1024 tile ids, then four counted lists: entities (18 bytes, with a `shape` code
-for belt curve, underground end, or joined sides), ore, wires (copper, red, green), and track
-(both ends, their directions and layers, kind). Wires and track that touch several chunks are
-listed by each.
+for belt curve, underground end, joined sides, or the way a cliff runs), ore, wires (copper, red,
+green), and track (both ends, their directions and layers, kind). Wires and track that touch
+several chunks are listed by each. Positions are those of the footprint on its tiles, except for
+trees and all that is inert: trees, rocks and the rims of craters stand off the grid, and are told
+as they stand. The world keeps the ways of its cliffs in a table of their own (`World::cliffs`), read when a chunk is asked for and by nothing
+in the tick.
 
 **Entity query.** A head (class, state, progress, a class-independent status), the inventories
 with their slots, and a list of facts `{key, unit, value i64}`. The unit says how to print a

@@ -15,14 +15,18 @@ pub struct Static {
     pub dir: Dir,
     pub quality: u8,
     pub shape: u16,
+    /// It grew or lies about, and need not stand on the grid: its place is told as it is.
+    pub off_grid: bool,
 }
 
 pub fn put_entity(w: &mut Writer, e: &Static) {
     let r = TileRect::footprint(e.pos, e.size);
+    let on_grid = Pos { x: r.x0 * FX + r.w * FX / 2, y: r.y0 * FX + r.h * FX / 2 };
+    let at = if e.off_grid { e.pos } else { on_grid };
     w.u32(e.id);
     w.u16(e.proto);
-    w.i32(r.x0 * FX + r.w * FX / 2);
-    w.i32(r.y0 * FX + r.h * FX / 2);
+    w.i32(at.x);
+    w.i32(at.y);
     w.u8(e.dir.0);
     w.u8(e.quality);
     w.u16(e.shape);

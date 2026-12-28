@@ -169,6 +169,8 @@ pub const CHUNK_TILES_BYTES: usize = 32 * 32 * 2;
 // entity u32, proto u16, x i32, z i32 (centre of the footprint as snapped to
 // tiles, 1/256 tile), dir u8 (0..15), quality u8, shape u16. Packed: 18 bytes.
 // Footprint w/h swap when dir & 7 == 4 (east and west).
+// Those of trees and of all that is inert are as built: trees, rocks and the rims
+// of craters stand off the grid.
 pub const ENTITY: usize = 18;
 /// `shape`: 0 plain, 1 a belt fed from its left side only, 2 from its right.
 pub const SHAPE_BELT_LEFT: u16 = 1;
@@ -182,6 +184,11 @@ pub const SHAPE_NORTH: u16 = 1;
 pub const SHAPE_EAST: u16 = 2;
 pub const SHAPE_SOUTH: u16 = 4;
 pub const SHAPE_WEST: u16 = 8;
+/// A cliff has a number from 1 to 20 for the way it runs, 0 if none is known: 1
+/// north to east, 2 north to south, 3 north to west, 4 north to none, and in the
+/// same manner from east 5 to 8, from south 9 to 12, from west 13 to 16 and from
+/// none 17 to 20. The sides follow each other as north, east, south, west, none.
+pub const SHAPE_CLIFF_WAYS: u16 = 20;
 /// Added to a belt's shape while a circuit condition holds it still. Nothing
 /// announces a change of it: read the chunk again to see one.
 pub const SHAPE_STOPPED: u16 = 0x8000;

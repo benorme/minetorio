@@ -382,6 +382,9 @@ class GoldenWireTest {
 		assertEquals(0, flat.snapped(p).minZ(p));
 		ChunkData.Entity offGrid = new ChunkData.Entity(0, 0, 100, 128, 0, 0, 0);
 		assertEquals(0, offGrid.snapped(p).x());
+		// A crater's rim is told as it lies, and covers the tiles it would snap to.
+		assertEquals(offGrid.snapped(p).minX(p), offGrid.minX(p));
+		assertEquals(-1, new ChunkData.Entity(0, 0, 127, 128, 0, 0, 1).minX(p));
 		// Diagonals keep the north footprint, east and west swap it.
 		assertEquals(2, new ChunkData.Entity(0, 0, 0, 0, 6, 0, 0).width(p));
 		assertEquals(1, new ChunkData.Entity(0, 0, 0, 0, 12, 0, 0).width(p));
