@@ -290,7 +290,7 @@ public final class Interaction {
 		var pose = context.poseStack();
 		pose.pushPose();
 		pose.translate(Scale.block(e.minX(p)) - cam.x, Surfaces.PART_Y - cam.y, Scale.block(e.minZ(p)) - cam.z);
-		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, Scale.block(e.width(p)), Volume.of(p).top(), Scale.block(e.depth(p))),
+		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, Scale.block(e.width(p)), Volume.of(p).top(e), Scale.block(e.depth(p))),
 				RenderTypes.lines(), block.highContrast() ? HOVER_STRONG : HOVER, 3, block.isTranslucent());
 		pose.popPose();
 		return false;

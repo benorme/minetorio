@@ -1,0 +1,32 @@
+{
+ "name": "sheet-37",
+ "family": "In the water",
+ "title": "Fish (item 556)",
+ "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
+ "note": "What swims in the lakes. Decided for you, as you asked: nothing waits for an answer, but the number can still be changed. A roach, drawn from the real one: slim and dark from above, deep and silver from the side, with reddish fins. It is a metre long, a little more than life, so that it is seen.",
+ "groups": [
+  {
+   "title": "A fish: from above, from its side, and as it is seen from the bank",
+   "draw": "fish",
+   "across": 1,
+   "items": [
+    {
+     "n": 556,
+     "key": "fish",
+     "name": "Fish",
+     "note": "A roach: silver sides, dark back, reddish fins, forked tail",
+     "small": "52,507 in the save, 8 quads each"
+    }
+   ]
+  },
+  {
+   "title": "In the world",
+   "pictures": [
+    {
+     "draw": "lake",
+     "caption": "Under a clear lake, beside the pump you approved: from the bank, and from right above."
+    }
+   ]
+  }
+ ]
+}

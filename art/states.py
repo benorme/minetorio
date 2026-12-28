@@ -10,6 +10,7 @@ LIGHTS    items whose light is painted on what stands still: it goes out while t
 HOLD      {item: {driver: value}} drivers that what the core sends does not mean, and where they stay.
 TURN      {item: sixteenths}: how far clockwise its model stands when the core says it faces north.
 UNUSED    items the mod has no use for yet.
+NOT_YET   families of field/ that need a rule of the mod's own before it can draw them; until then the older models stand.
 RATES     how fast belts run, by the first word of their names.
 
 A thing that the core sends no state for stands in the pose its model was approved in, idle and
@@ -77,3 +78,6 @@ ATTACKERS = (*(s + k for s in ("small-", "medium-", "big-", "behemoth-") for k i
 
 UNUSED = ("accumulator-full", "accumulator-draining",   # the core does not say what it is doing
           *ATTACKERS)                                   # the mod cannot walk a leg yet, nor swap near for far on what moves: `step` and `lod` in TPMODEL.md
+# What stands in the wild and is solid. field/README.md says what the game must do for each: take a family out of here in the
+# change that does it. A cliff without its rule would be laid wrong, and a rock without `solid` could be walked through.
+NOT_YET = ("cliffs", "ruins", "wrecks")

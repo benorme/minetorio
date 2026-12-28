@@ -153,7 +153,15 @@ MINERAL = {                                     # rock and ore as they lie, brok
     "wolfram": ("#08090d", "#272a35", "#878ca0"), "quartz": ("#5f5e5d", "#b0ada7", "#efece6"),
     "calcite": ("#847d70", "#d2ccc0", "#fdfbf5"),
     "tar": ("#050505", "#131110", "#48433b"), "sulphur": ("#4a3c0e", "#a48c30", "#e0d384"), "vitriol": ("#2a3607", "#768a22", "#c6d667"),
-    "brine": ("#0b343e", "#2a8390", "#9adbd8"), "salt": ("#87918f", "#cad1ce", "#fdfefd"), "fluorite": ("#1d123a", "#573b96", "#b196e2")}
+    "brine": ("#0b343e", "#2a8390", "#9adbd8"), "salt": ("#87918f", "#cad1ce", "#fdfefd"), "fluorite": ("#1d123a", "#573b96", "#b196e2"),
+    "greystone": ("#2b2c2d", "#6f706f", "#b2b1ac"), "sandrock": ("#5a4730", "#ab966b", "#e3d8b0"), "ironbed": ("#38241a", "#7b553a", "#b48e68"),          # the ground's own stone, broken open
+    "lavastone": ("#101116", "#3d3d44", "#83848c"), "cinder": ("#100b0c", "#372b2c", "#786463"), "ashstone": ("#24241f", "#605f57", "#a09e92"),
+    "hullskin": ("#24282a", "#7d8586", "#cfd3cf"), "burnt": ("#0c0b0b", "#2d2a28", "#6d655c"), "primer": ("#171a17", "#585d50", "#9a9f8d"),           # a ship: bare metal outside, soot, and the green that keeps the inside from rusting
+    "kiln": ("#2c261f", "#918874", "#e2d9c3"), "kilnglass": ("#060607", "#191b1d", "#566063"),           # the ruins: fired clay the colour of bone, and what lightning makes of it
+    "fishback": ("#1d2b2c", "#4a605f", "#8ba19b"), "fishside": ("#5f7372", "#b3c0b9", "#f2f4ea"), "fishfin": ("#5a2a20", "#a4553f", "#d99a78"),
+    "windstone": ("#2f201d", "#7d6354", "#b9a18d"), "shale": ("#1b1b1d", "#46443f", "#8b887b"), "fulgur": ("#17141c", "#524a5c", "#b9afc8"),
+    "turf": ("#1c2710", "#48602a", "#83984e"), "crust": ("#3b3c33", "#7f8272", "#b9bba6"),                     # moss and lichen on it
+    "bluerust": ("#122523", "#3d655e", "#8db3a6"), "redrust": ("#2b120c", "#703524", "#b57152"), "berg": ("#345c80", "#84b2d6", "#eef8ff")}
 FAUNA = {                                       # what lives here: horn, shell and hide, never bright
     "chitin": ("#0a0808", "#2b2320", "#7b6c60"), "keel": ("#261a12", "#6d5339", "#b89e78"),       # biters: the shell, and its worn rim
     "horn": ("#120c09", "#54402c", "#b59c78"), "joint": ("#160f0c", "#4a3226", "#8c6b52"),        # jaws and spurs; legs

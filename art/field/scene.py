@@ -74,7 +74,8 @@ class Lib(R.Library):
             pose = drv
         elif pose or any(p.get("anim", {}).get("driver") in CALM for p in j["parts"]):
             pose = {**CALM, **(pose or {})}
-        self.ao = ITEMS[name.split("~")[0]]["laid"].get("rule") not in ("wild", "ore", "creature")
+        it = ITEMS[name.split("~")[0]]
+        self.ao = it["laid"].get("rule") not in ("wild", "ore", "cliff", "crater", "creature") and it["module"] != "fish"
         return super().mesh(name, shape, pose)
 
 
@@ -137,6 +138,17 @@ class Scene:
     def put(self, key, x, z, shape=0, direction=None, scale=None, pose=None, y=0):
         """Its middle at x, z in tiles. A wild thing stands as the game would stand it there."""
         self.things.append((key, x, z, shape, direction, scale, pose, y))
+        return self
+
+    def cliffs(self, them):
+        """`them` is {(x, z) of its middle: (name, orientation)}."""
+        def at(x, z):
+            return them.get((x, z), (0, None))[1]
+        for (x, z), (name, way) in them.items():
+            if ITEMS[name]["laid"]["rule"] == "crater":
+                self.put(name, x, z, *laying.crater(way, math.floor(x), math.floor(z)))
+                continue
+            self.put(name, x, z, *laying.cliff(way, math.floor(x), math.floor(z), laying.cliff_ends(at, x, z)))
         return self
 
     def person(self, x, z, y=0):
@@ -223,12 +235,19 @@ def from_save(lib, surface, cx, cz, reach, kinds=None, blocks=None, ore=False):
                                 s.put(key, x + .5, z + .5, 0)
         s.level = len(tiles), s.ore(tiles)
     with (root / "entities.jsonl").open() as f:
+        cliffs = {}
         for line in f:
             e = json.loads(line)
             x, z = e["x"] / 256 - cx, e["y"] / 256 - cz
+            if "cliff_orientation" in e:
+                if e["name"] in ITEMS and abs(x) < reach + 8 and abs(z) < reach + 8 and (not kinds or "cliff" in kinds):
+                    cliffs[x, z] = e["name"], e["cliff_orientation"]
+                continue
             if e["name"] in ITEMS and abs(x) < reach and abs(z) < reach and (not kinds or e["type"] in kinds or e["name"] in kinds):
-                wild = ITEMS[e["name"]]["laid"].get("rule") == "wild"
-                s.put(e["name"], x, z, max(0, e.get("tree_stage", 1) - 1) if ITEMS[e["name"]]["shapes"] else 0, None if wild else e.get("dir", 0))
+                laid = ITEMS[e["name"]]["laid"]
+                shape = laying.look(e["name"], e["x"], e["y"]) if "looks" in laid else max(0, e.get("tree_stage", 1) - 1) if ITEMS[e["name"]]["shapes"] else 0
+                s.put(e["name"], x, z, shape, None if laid.get("rule") == "wild" else e.get("dir", 0))
+    s.cliffs(cliffs)
     return s
 
 

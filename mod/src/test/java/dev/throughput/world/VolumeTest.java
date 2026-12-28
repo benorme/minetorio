@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParser;
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Protos;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +71,70 @@ class VolumeTest {
 		assertEquals(0, Volume.quarters(v.at(0, 0), 2 * Scale.BLOCKS_PER_TILE), "nothing two tiles above its foot");
 		assertEquals(0, Volume.quarters(v.at(Scale.block(2), 0), 0), "nothing under its top");
 		assertTrue(Volume.height(v.at(Scale.block(2), 0)) > Scale.BLOCKS_PER_TILE);
+	}
+
+	/** Whoever stands on foot against a rock must not have their eyes in it, wherever it lies and whichever way it is turned. */
+	@Test
+	void nobodyLooksAtARockFromInside() {
+		int rocks = 0;
+
+		for (String name : ModelInfo.families().get("rocks")) {
+			ModelInfo m = ModelInfo.of(name);
+			Protos.EntityProto p = new Protos.EntityProto(name, m.w(), m.h(), 1, 0, 0, 0, 0);
+			Volume v = Volume.filled(p);
+			int w = Scale.block(p.w());
+			int h = Scale.block(p.h());
+			int inside = 0;
+			int stood = 0;
+			rocks++;
+
+			for (int i = 0; i < 300; i++) {
+				ChunkData.Entity e = new ChunkData.Entity(1, 0, i * 977 - 200_000, i * 1361 - 300_000, 0, 0, 0);
+				ModelInfo.Rock rock = m.rocks()[m.wild().look(e.x(), e.z(), 0)];
+				float size = m.wild().scale(e.x(), e.z());
+				double turn = 2 * Math.PI * m.wild().turn(e.x(), e.z()) / m.wild().turns();
+				double[][] up = new double[w + 2][h + 2];
+				double top = 0;
+
+				for (int x = 0; x < w; x++) {
+					for (int z = 0; z < h; z++) {
+						long column = v.column(e, p, Scale.block(e.minX(p)) + x, Scale.block(e.minZ(p)) + z);
+						int n = Volume.height(column);
+						assertTrue(n > 0, "every block of it answers to the rock: " + name);
+						up[x + 1][z + 1] = n - 1 + Volume.quarters(column, n - 1) / 4.0;
+						top = Math.max(top, up[x + 1][z + 1]);
+					}
+				}
+
+				// A quarter of a block is the finest there is.
+				assertTrue(top >= v.top(e) / 2 - 0.125 && top <= v.top(e) + 0.25, name + " is " + top + " high, not " + v.top(e));
+
+				for (double x = -0.7; x < w + 0.7; x += 0.1) {
+					for (double z = -0.7; z < h + 0.7; z += 0.1) {
+						double floor = 0;
+
+						for (int k = 0; k < 4; k++) {
+							floor = Math.max(floor, up[(int) Math.clamp(x + (k & 1) * 0.6 - 0.3 + 1, 0, w + 1)][(int) Math.clamp(z + (k >> 1) * 0.6 - 0.3 + 1, 0, h + 1)]);
+						}
+
+						// Too high to step onto from the ground.
+						if (floor > 0.6) {
+							continue;
+						}
+
+						double dx = (x - w / 2.0 - Wild.stray(e.x()) * Scale.BLOCKS_PER_TILE) / size;
+						double dz = (z - h / 2.0 - Wild.stray(e.z()) * Scale.BLOCKS_PER_TILE) / size;
+						double at = rock.at((float) (dx * Math.cos(turn) + dz * Math.sin(turn)), (float) (dz * Math.cos(turn) - dx * Math.sin(turn))) * size / 16;
+						stood++;
+						inside += at > floor + 1.62 ? 1 : 0;
+					}
+				}
+			}
+
+			assertTrue(inside * 1000L < stood, name + ": eyes inside at " + inside + " of " + stood + " places");
+		}
+
+		assertEquals(17, rocks);
 	}
 
 	@Test

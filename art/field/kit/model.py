@@ -206,6 +206,7 @@ class Model:
         self.shape_key, self.overhang, self.res = shape_key, overhang, res
         self.pose, self.contact = pose or {}, contact
         self.parts, self.attach, self.strips, self.variants = [], {}, {}, 0
+        self.solid = {}             # what a player bumps into, by shape code, where that is not the footprint
 
     def part(self, name, **kw):
         p = Part(name, **kw)
@@ -399,6 +400,8 @@ class Model:
             out["overhang"] = True
         if self.pose:
             out["pose"] = self.pose
+        if self.solid:
+            out["solid"] = {str(k): v for k, v in self.solid.items()}
         if self.strips:
             out["strips"] = {}
             for k, (_, n) in self.strips.items():
