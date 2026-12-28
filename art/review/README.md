@@ -43,6 +43,17 @@ colour, shape, design"; anything "arcadey" or "cartoonish"; steampunk. He wants
 "hard dark realistic MACHINES", and a player "must be able to recognise what a
 machine is and what type of that machine it is".
 
+**What he has turned down in this review, and why** (read it as rules):
+- "Too arcadey", "sell that it's a real thing and not a game object": colour
+  over whole faces, big flat icons, heavy black outlines, glowing toy lamps.
+  Put colour in bands, trims and lids; keep marks at stencil size; show how the
+  thing opens, is lifted, is serviced.
+- "Hard to tell what it is": the job must be visible at a glance.
+- "Too old timey": no heritage railway, no lanterns, kiosks or ladders for show.
+- "Silly": stubby proportions, soft round noses, toy stripes.
+- "Weird ridges on the edges": no notches or saw-teeth along an outline.
+- He tends to pick the plainer, more literal design.
+
 **Originality.** This is the mod's own artwork, drawn from real-world
 machinery. Do not open or look at any game's images, do not search the web for
 images, and do not reproduce any game's designs or colour schemes from memory.

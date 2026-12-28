@@ -192,42 +192,77 @@
   {
    "key": "storage-chest",
    "family": "Chests",
-   "status": "review",
+   "status": "choices",
    "design": "fp-logistic-chests",
    "n": 60,
-   "sheet": "sheet-09"
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "passive-provider-chest",
    "family": "Chests",
-   "status": "review",
+   "status": "choices",
    "design": "fp-logistic-chests",
    "n": 61,
-   "sheet": "sheet-09"
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "active-provider-chest",
    "family": "Chests",
-   "status": "review",
+   "status": "choices",
    "design": "fp-logistic-chests",
    "n": 62,
-   "sheet": "sheet-09"
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "requester-chest",
    "family": "Chests",
-   "status": "review",
+   "status": "choices",
    "design": "fp-logistic-chests",
    "n": 63,
-   "sheet": "sheet-09"
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "buffer-chest",
    "family": "Chests",
-   "status": "review",
+   "status": "choices",
    "design": "fp-logistic-chests",
    "n": 64,
-   "sheet": "sheet-09"
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "assembling-machine-1",
@@ -460,10 +495,11 @@
   {
    "key": "medium-electric-pole",
    "family": "Power",
-   "status": "review",
+   "status": "approved",
    "design": "fp-medium-electric-pole",
    "n": 65,
-   "sheet": "sheet-09"
+   "sheet": "sheet-09",
+   "said": "65 accepted (2026-12-28)"
   },
   {
    "key": "big-electric-pole",
@@ -561,26 +597,44 @@
   {
    "key": "train-stop",
    "family": "Rail",
-   "status": "review",
+   "status": "choices",
    "design": "fp-rail-furniture",
    "n": 66,
-   "sheet": "sheet-09"
+   "sheet": "sheet-09",
+   "choices": [
+    "fp-train-stop-a",
+    "fp-train-stop-b",
+    "fp-train-stop-c"
+   ],
+   "said": "66 rejected - too old timey (2026-12-28)"
   },
   {
    "key": "rail-signal",
    "family": "Rail",
-   "status": "review",
+   "status": "choices",
    "design": "fp-rail-furniture",
    "n": 67,
-   "sheet": "sheet-09"
+   "sheet": "sheet-09",
+   "choices": [
+    "fp-signals-a",
+    "fp-signals-b",
+    "fp-signals-c"
+   ],
+   "said": "67&68 rejected try a few different approaches (2026-12-28)"
   },
   {
    "key": "rail-chain-signal",
    "family": "Rail",
-   "status": "review",
+   "status": "choices",
    "design": "fp-rail-furniture",
    "n": 68,
-   "sheet": "sheet-09"
+   "sheet": "sheet-09",
+   "choices": [
+    "fp-signals-a",
+    "fp-signals-b",
+    "fp-signals-c"
+   ],
+   "said": "67&68 rejected try a few different approaches (2026-12-28)"
   },
   {
    "key": "locomotive",
