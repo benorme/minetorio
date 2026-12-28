@@ -91,7 +91,7 @@ final class ArmScreen extends SimScreen {
 		EntityDetail other = id < 0 || sim == null ? null : sim.detail(id);
 		Protos.EntityProto e = other == null ? null : p.entity(other.entity().proto());
 		ui.text(0, y + 1, label, Grey.DIM);
-		ui.fit(32, y + 1, INNER - 32 - 44, id < 0 ? "the ground" : e == null ? "..." : Names.of(Names.Kind.ENTITY, e.name()).getString(), Grey.TEXT);
+		ui.fit(28, y + 1, INNER - 28 - 44, id < 0 ? "the ground" : e == null ? "..." : Names.of(Names.Kind.ENTITY, e.name()).getString(), Grey.TEXT);
 		return e != null && (e.entityClass() == Layout.CLASS_BELT || e.entityClass() == Layout.CLASS_LOADER);
 	}
 }

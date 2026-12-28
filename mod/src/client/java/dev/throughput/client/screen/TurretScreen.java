@@ -19,22 +19,6 @@ final class TurretScreen extends MachineScreen {
 		super(menu, inventory, title);
 	}
 
-	private static boolean noPower(EntityDetail d) {
-		return d.energy() == Layout.ENERGY_ELECTRIC && d.clockRate() == 0;
-	}
-
-	@Override
-	protected String state(EntityDetail d) {
-		Part.Turret t = d.part(Part.TURRET);
-		return t == null ? "" : noPower(d) ? "No power" : t.empty() ? "No ammunition" : t.aims() ? "Shooting" : "On guard";
-	}
-
-	@Override
-	protected int stateColor(EntityDetail d) {
-		Part.Turret t = d.part(Part.TURRET);
-		return t == null || noPower(d) || t.empty() ? Grey.STOPPED : Grey.GOES;
-	}
-
 	private void targets(Consumer<List<Integer>> how) {
 		edit(Part.TURRET, t -> Action.setPriority(this.menu.entity, t.first(), t.only()), t -> {
 			List<Integer> to = new ArrayList<>(t.first());

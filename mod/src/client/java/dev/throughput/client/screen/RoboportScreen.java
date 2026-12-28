@@ -24,7 +24,7 @@ final class RoboportScreen extends MachineScreen {
 		}
 
 		int y = blocks(held(d, Layout.ROLE_ROBOTS, Layout.ROLE_MAIN), 0);
-		String[][] lines = {{"Logistic robots in it", r.logistic() + ""}, {"Building robots in it", r.construction() + ""}, {"Charging", r.charging() + ""},
+		String[][] lines = {{"Logistic robots in it", r.logistic() + ""}, {"Construction robots in it", r.construction() + ""}, {"Charging", r.charging() + ""},
 				{"Waiting to charge", r.waiting() + ""}, {"Carries items up to", r.logisticRadius() / 256 + " tiles away"}, {"Builds up to", r.constructionRadius() / 256 + " tiles away"},
 				{"Uses", Facts.scaled(r.draw() * 60 / 1e6, "W")}};
 

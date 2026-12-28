@@ -496,7 +496,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 		this.input.pressKey(o -> o.keyUse);
 		this.context.waitFor(mc -> mc.gui.screen() instanceof SimScreen);
 		this.context.waitTicks(3);
-		String facts = this.context.computeOnClient(mc -> Facts.status(Interaction.target()) + " " + Facts.lines(Interaction.target(),
+		String facts = this.context.computeOnClient(mc -> dev.throughput.client.screen.State.of(Interaction.target()).text() + " " + Facts.lines(Interaction.target(),
 				ThroughputClient.sim(), ThroughputClient.sim().protos()));
 		Throughput.LOG.info("TEST {}: {}", name, facts);
 		check(facts.contains(label), name + " must report \"" + label + "\": " + facts);

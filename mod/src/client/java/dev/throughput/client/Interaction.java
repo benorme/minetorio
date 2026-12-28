@@ -3,8 +3,8 @@ package dev.throughput.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
-import dev.throughput.client.screen.Facts;
 import dev.throughput.client.screen.Grey;
+import dev.throughput.client.screen.State;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
@@ -391,6 +391,10 @@ public final class Interaction {
 	}
 
 	/** Name and state of what the player looks at, at the top of the screen. */
+	/** What {@link #doing} is the state of. */
+	private static @Nullable EntityDetail told;
+	private static State doing;
+
 	private static void hud(GuiGraphicsExtractor out) {
 		Minecraft mc = Minecraft.getInstance();
 		EntityDetail d = target;
@@ -402,7 +406,13 @@ public final class Interaction {
 		}
 
 		Component name = Names.of(Names.Kind.ENTITY, p.name());
-		String state = Facts.status(d);
+
+		if (d != told) {
+			told = d;
+			doing = State.of(d);
+		}
+
+		String state = doing.text();
 
 		if (d.status() == Layout.STATUS_WORKING && d.entityClass() == Layout.CLASS_CRAFTER) {
 			state += " " + d.progress() * 100 / 65536 + "%";
@@ -411,7 +421,7 @@ public final class Interaction {
 		int w = 24 + mc.font.width(name) + (state.isEmpty() ? 0 : 10 + mc.font.width(state));
 		int x = (out.guiWidth() - w) / 2;
 		Grey.panel(out, x, 5, w, 20);
-		Grey.dot(out, x + 7, 11, Grey.state(d));
+		Grey.dot(out, x + 7, 11, doing.color());
 		out.text(mc.font, name, x + 17, 11, Grey.TEXT, false);
 		out.text(mc.font, state, x + 27 + mc.font.width(name), 11, Grey.DIM, false);
 	}

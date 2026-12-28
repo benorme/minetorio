@@ -27,23 +27,6 @@ final class DeviceScreen extends MachineScreen {
 	}
 
 	@Override
-	protected String state(EntityDetail d) {
-		Part.Device k = d.part(Part.DEVICE);
-		return k == null ? super.state(d) : switch (k.settings()) {
-		case Circuit.Lamp v -> k.light() < 0 ? "Dark" : "Lit";
-		case Circuit.Switch v -> k.on() ? "Closed" : "Open";
-		case Circuit.Speaker v -> k.on() ? "Playing" : "Silent";
-		default -> "";
-		};
-	}
-
-	@Override
-	protected int stateColor(EntityDetail d) {
-		Part.Device k = d.part(Part.DEVICE);
-		return k == null ? super.stateColor(d) : k.on() || k.light() >= 0 ? Grey.GOES : Grey.DIM;
-	}
-
-	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
 		Part.Combinator c = d.part(Part.COMBINATOR);
 		Part.Device k = d.part(Part.DEVICE);

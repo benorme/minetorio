@@ -41,18 +41,6 @@ final class TrainScreen extends SimScreen {
 	// ---- the carriage ----
 
 	@Override
-	protected String state(EntityDetail d) {
-		Part.Train t = d.part(Part.TRAIN);
-		return t == null ? "" : state(t);
-	}
-
-	@Override
-	protected int stateColor(EntityDetail d) {
-		Part.Train t = d.part(Part.TRAIN);
-		return t == null ? Grey.DIM : stuck(t) ? Grey.STOPPED : t.speed() == 0 ? Grey.WAITS : Grey.GOES;
-	}
-
-	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
 		Part.Train t = d.part(Part.TRAIN);
 		Part.Carriage c = d.part(Part.CARRIAGE);
@@ -116,7 +104,7 @@ final class TrainScreen extends SimScreen {
 	}
 
 	/** No way there, or no fuel. */
-	private static boolean stuck(Part.Train t) {
+	static boolean stuck(Part.Train t) {
 		return t.state() == 5 || t.state() == 10;
 	}
 

@@ -22,23 +22,6 @@ final class ChestScreen extends SimScreen {
 		super(menu, inventory, title);
 	}
 
-	private static long used(EntityDetail.@Nullable Inventory inv) {
-		return inv == null ? 0 : inv.slots().stream().filter(s -> s.count() > 0).count();
-	}
-
-	@Override
-	protected String state(EntityDetail d) {
-		EntityDetail.Inventory inv = d.inventory(Layout.ROLE_MAIN);
-		long used = used(inv);
-		return inv == null ? "" : used == 0 ? "Empty" : used == inv.slots().size() ? "Full" : used + " of " + inv.slots().size() + " used";
-	}
-
-	@Override
-	protected int stateColor(EntityDetail d) {
-		EntityDetail.Inventory inv = d.inventory(Layout.ROLE_MAIN);
-		return used(inv) == 0 ? Grey.DIM : used(inv) == inv.slots().size() ? Grey.WAITS : Grey.GOES;
-	}
-
 	@Override
 	protected List<Page> pages(EntityDetail d, Protos p) {
 		Page hub = new Page("Contents", Icons.NONE, false, this::main);

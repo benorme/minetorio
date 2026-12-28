@@ -6,33 +6,13 @@ import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
-import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
 /** A rail signal: what it shows and why. */
 final class SignalScreen extends MachineScreen {
-	/** By {@code Layout.SIGNAL_*}. */
-	private static final List<String> STATES = List.of("Closed", "Closed by wires", "Kept for a train", "Partly open", "Open");
-	private static final int[] COLORS = {Grey.STOPPED, Grey.STOPPED, Grey.WAITS, 0xFF3F8FD0, Grey.GOES};
-
 	SignalScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
-	}
-
-	private static int now(EntityDetail d) {
-		Part.RailSignal s = d.part(Part.RAIL_SIGNAL);
-		return s == null ? -1 : Math.clamp(s.state(), 0, STATES.size() - 1);
-	}
-
-	@Override
-	protected String state(EntityDetail d) {
-		return now(d) < 0 ? "" : STATES.get(now(d));
-	}
-
-	@Override
-	protected int stateColor(EntityDetail d) {
-		return now(d) < 0 ? Grey.DIM : COLORS[now(d)];
 	}
 
 	@Override

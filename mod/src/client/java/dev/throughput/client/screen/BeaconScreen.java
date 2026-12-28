@@ -20,18 +20,6 @@ final class BeaconScreen extends MachineScreen {
 	}
 
 	@Override
-	protected String state(EntityDetail d) {
-		Part.Beacon b = d.part(Part.BEACON);
-		return b == null ? super.state(d) : b.powered() ? "Working" : "No power";
-	}
-
-	@Override
-	protected int stateColor(EntityDetail d) {
-		Part.Beacon b = d.part(Part.BEACON);
-		return b == null ? super.stateColor(d) : b.powered() ? Grey.GOES : Grey.STOPPED;
-	}
-
-	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
 		Part.Beacon b = d.part(Part.BEACON);
 

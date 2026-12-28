@@ -22,32 +22,6 @@ public final class Facts {
 	private Facts() {
 	}
 
-	/** Empty for things that have no state, such as chests. */
-	public static String status(EntityDetail d) {
-		return switch (d.status()) {
-		case Layout.STATUS_NONE -> "";
-		case Layout.STATUS_WORKING -> "Working";
-		case Layout.STATUS_LOW_POWER -> "Low power";
-		case Layout.STATUS_NO_POWER -> "No power";
-		case Layout.STATUS_NO_FUEL -> "No fuel";
-		case Layout.STATUS_NO_TASK -> switch (d.entityClass()) {
-		case Layout.CLASS_CRAFTER -> d.has(Part.RECIPES) ? "No recipe" : "Empty";
-		case Layout.CLASS_DRILL -> "No ore left";
-		case Layout.CLASS_LAB -> "No research";
-		default -> "Idle";
-		};
-		case Layout.STATUS_WAIT_INPUT -> switch (d.entityClass()) {
-		case Layout.CLASS_BOILER -> "Needs water";
-		case Layout.CLASS_LAB -> "Needs packs";
-		case Layout.CLASS_CRAFTER -> "Needs ingredients";
-		case Layout.CLASS_INSERTER -> "Waits for items";
-		default -> "Needs items";
-		};
-		case Layout.STATUS_WAIT_OUTPUT -> d.entityClass() == Layout.CLASS_INSERTER ? "Waits for room" : "Output full";
-		default -> "State unknown";
-		};
-	}
-
 	/** All but the keys {@code without}. */
 	public static List<Line> lines(EntityDetail d, SimClient sim, Protos p, int... without) {
 		List<Line> out = new ArrayList<>();

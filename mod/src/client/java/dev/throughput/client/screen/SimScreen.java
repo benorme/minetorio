@@ -111,15 +111,6 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		return List.of(new Page("Machine", Icons.NONE, false, this::main));
 	}
 
-	/** What it is doing, in a word or two; empty for what has no state. */
-	protected String state(EntityDetail d) {
-		return Facts.status(d);
-	}
-
-	protected int stateColor(EntityDetail d) {
-		return Grey.state(d);
-	}
-
 	protected static @Nullable Protos protos() {
 		SimClient sim = ThroughputClient.sim();
 		return sim == null ? null : sim.protos();
@@ -272,12 +263,11 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		}
 
 		this.ui.fit(EDGE, 7, x - EDGE - 4, this.title.getString(), Grey.TEXT);
-		String state = state(d);
+		State state = State.of(d);
 
-		if (!state.isEmpty()) {
-			int color = stateColor(d);
-			this.ui.paint(EDGE, 18, 7, (g, px, py, hot) -> Grey.dot(g, px, py, color));
-			this.ui.fit(EDGE + 11, 18, x - EDGE - 15, state, Grey.TEXT);
+		if (!state.text().isEmpty()) {
+			this.ui.paint(EDGE, 18, 7, (g, px, py, hot) -> Grey.dot(g, px, py, state.color()));
+			this.ui.fit(EDGE + 11, 18, x - EDGE - 15, state.text(), Grey.TEXT);
 		}
 	}
 
@@ -580,8 +570,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		}
 
 		return new Facts.Line(switch (d.energy()) {
-		// Arms that burn fuel have no slot for it in the core yet, and need none.
-		case Layout.ENERGY_BURNER -> d.inventory(Layout.ROLE_FUEL) == null ? "" : "Burns fuel";
+		// What burns fuel shows it in its slots; arms have none in the core yet.
 		case Layout.ENERGY_HEAT -> "Runs on heat";
 		case Layout.ENERGY_FLUID -> "Runs on fluid";
 		default -> "";

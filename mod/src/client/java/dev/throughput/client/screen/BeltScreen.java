@@ -14,10 +14,10 @@ import net.minecraft.world.entity.player.Inventory;
 final class BeltScreen extends MachineScreen {
 	private static final int LEFT = 0;
 	private static final int RIGHT = 1;
-	private static final int NEITHER = 2;
+	private static final int BOTH = 2;
 	/** In the order they are shown. */
-	private static final List<Integer> SIDES = List.of(LEFT, NEITHER, RIGHT);
-	private static final List<String> NAMES = List.of("Left", "Neither", "Right");
+	private static final List<Integer> SIDES = List.of(LEFT, BOTH, RIGHT);
+	private static final List<String> NAMES = List.of("Left", "Both", "Right");
 
 	BeltScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
@@ -25,7 +25,7 @@ final class BeltScreen extends MachineScreen {
 
 	private record Settings(int in, int out, int filter) {
 		static Settings of(EntityDetail d) {
-			return new Settings((int) d.fact(Layout.FACT_IN_SIDE, NEITHER), (int) d.fact(Layout.FACT_OUT_SIDE, NEITHER), (int) d.fact(Layout.FACT_SPLIT_FILTER, -1));
+			return new Settings((int) d.fact(Layout.FACT_IN_SIDE, BOTH), (int) d.fact(Layout.FACT_OUT_SIDE, BOTH), (int) d.fact(Layout.FACT_SPLIT_FILTER, -1));
 		}
 
 		Action action(int entity) {
@@ -52,9 +52,9 @@ final class BeltScreen extends MachineScreen {
 				k -> set(o -> new Settings(SIDES.get(k), o.out, o.filter)));
 		ui.text(0, 20, "Output first", Grey.DIM);
 		ui.either(62, 16, INNER - 62, NAMES, SIDES.indexOf(s.out), List.of("Output: left first", "Output: both alike", "Output: right first"),
-				k -> set(o -> new Settings(o.in, SIDES.get(k), SIDES.get(k) == NEITHER ? -1 : o.filter)));
+				k -> set(o -> new Settings(o.in, SIDES.get(k), SIDES.get(k) == BOTH ? -1 : o.filter)));
 
-		if (s.out == NEITHER) {
+		if (s.out == BOTH) {
 			return 36;
 		}
 

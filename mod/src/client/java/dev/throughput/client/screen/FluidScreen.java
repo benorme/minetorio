@@ -57,7 +57,7 @@ final class FluidScreen extends MachineScreen {
 			}
 
 			if (tanks.size() == 1 && t.totalCapacity() > t.capacity()) {
-				ui.fact(0, y, INNER, "With all pipes joined", units(t.total()) + " of " + units(t.totalCapacity()).strip());
+				ui.fact(0, y, INNER, "With its pipes", units(t.total()) + " of " + units(t.totalCapacity()).strip());
 				y += 10;
 			}
 

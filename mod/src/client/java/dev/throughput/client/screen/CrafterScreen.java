@@ -7,6 +7,7 @@ import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.world.SimMenu;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.network.chat.Component;
@@ -98,17 +99,34 @@ final class CrafterScreen extends SimScreen {
 			return y + 14;
 		}
 
+		List<String> names = new ArrayList<>();
+
+		// Two may have one name.
 		for (Part.Platform k : s.overhead()) {
-			if (ready) {
-				ui.button(0, y, INNER, "Launch to " + k.name(), "Sends up all that is aboard", () -> push(Action.launchRocket(id, k.id())));
-			} else {
-				ui.fact(0, y + 3, INNER, "Overhead", k.name());
+			String name = k.name();
+
+			for (int n = 2; names.contains(name); n++) {
+				name = k.name() + " (" + n + ")";
 			}
 
-			y += ready ? 17 : 11;
+			names.add(name);
 		}
 
-		return y + 3;
+		String sole = names.size() == 1 ? names.getFirst() : null;
+
+		if (!ready) {
+			ui.fact(0, y + 2, INNER, "Platforms overhead", sole == null ? names.size() + "" : sole);
+			return y + 14;
+		}
+
+		ui.button(0, y, INNER, sole == null ? "Launch to..." : "Launch to " + sole, "Sends up all that is aboard", () -> {
+			if (sole != null) {
+				push(Action.launchRocket(id, s.overhead().getFirst().id()));
+			} else {
+				ui.open(Picker.name("Launch to", names, null, n -> push(Action.launchRocket(id, s.overhead().get(names.indexOf(n)).id()))));
+			}
+		});
+		return y + 18;
 	}
 
 	/** Ingredients, an arrow that fills, and what comes out; fluids after the items. */

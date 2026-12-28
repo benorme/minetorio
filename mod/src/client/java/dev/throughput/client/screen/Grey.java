@@ -91,15 +91,6 @@ public final class Grey {
 		g.blitSprite(GuiPipeline.TEXTURED, SCROLLER, x, y + (h - size) * from / Math.max(1, count - fit), 6, size);
 	}
 
-	public static int state(EntityDetail d) {
-		return switch (d.status()) {
-		case Layout.STATUS_NONE -> DIM;
-		case Layout.STATUS_WORKING -> GOES;
-		case Layout.STATUS_NO_POWER, Layout.STATUS_NO_FUEL -> STOPPED;
-		default -> WAITS;
-		};
-	}
-
 	/** A round lamp of 7 pixels. */
 	public static void dot(GuiGraphicsExtractor g, int x, int y, int color) {
 		g.fill(x + 2, y, x + 5, y + 7, DEEP);

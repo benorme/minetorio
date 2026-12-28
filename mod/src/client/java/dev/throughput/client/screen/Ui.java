@@ -473,7 +473,7 @@ final class Ui {
 		this.held.clear();
 	}
 
-	/** As large as whole pixels of the screen allow, and all of a kind the same. Ends at {@code x, y}. */
+	/** As large as whole pixels of the screen allow, and all of a kind the same. Ends a pixel before {@code x, y}, which is the edge of the slot. */
 	private static void count(GuiGraphicsExtractor g, Font font, String count, int x, int y) {
 		int scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
 		int step = scale <= 2 ? scale : scale * 3 / 4;
@@ -484,7 +484,7 @@ final class Ui {
 
 		float size = scale == 1 ? Math.min(1, 17f / font.width(count)) : (float) step / scale;
 		g.pose().pushMatrix();
-		g.pose().translate(x - (font.width(count) - 1) * size - 1f / scale, y - 7 * size - 1f / scale);
+		g.pose().translate(x - 1 - (font.width(count) - 1) * size, y - 1 - 7 * size);
 		g.pose().scale(size, size);
 		g.text(font, count, 0, 0, 0xFFFFFFFF, true);
 		g.pose().popMatrix();
