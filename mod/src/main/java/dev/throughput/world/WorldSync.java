@@ -197,6 +197,29 @@ public final class WorldSync {
 		}
 	}
 
+	/** A piece of a field was dug by hand where drills stand at {@code y}. False if the sim knows nothing of that tile. */
+	boolean dugOne(ServerLevel level, int y, int x, int z) {
+		for (Surfaces.Sheet s : Surfaces.in(level)) {
+			if (s.y() != y || this.host.chunk(s.surface(), x >> 5, z >> 5).ore()[ChunkData.index(x, z)] == 0) {
+				continue;
+			}
+
+			for (ChunkData.Ore o : this.host.read(s.surface(), x >> 5, z >> 5).data().ore) {
+				if (o.tile() == ChunkData.index(x, z)) {
+					this.host.tell(Action.setOre(s.surface(), List.of(new Action.OreTile(x, z, o.resource(), Math.max(0, o.amount() - 1)))));
+
+					if (o.amount() <= 1) {
+						spent(s.surface(), x, z, this.host.protos().resources.get(o.resource()).name());
+					}
+
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	private void changed(int surface, BlockPos pos, BlockState old, BlockState now) {
 		int up = pos.getY() - Surfaces.PART_Y;
 

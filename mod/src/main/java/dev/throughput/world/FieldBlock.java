@@ -2,14 +2,22 @@ package dev.throughput.world;
 
 import dev.throughput.nat.Land;
 import java.util.Locale;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The ground of a field of ore in an ordinary world: Minecraft's own as it was there, with ore
@@ -97,6 +105,35 @@ public final class FieldBlock extends Block {
 		}
 
 		return below + 1 < STEPS && amount > AMOUNT[below] && (double) (amount - AMOUNT[below]) / (AMOUNT[below + 1] - AMOUNT[below]) > thrown ? below + 1 : below;
+	}
+
+	/** How likely it is that a piece dug by hand brings a tile down a step, with so many of its blocks still there: once for all that lies between two steps. */
+	static double chance(BlockState s, int blocks) {
+		int step = s.getValue(RICH);
+		int less = AMOUNT[step] - (step > 0 ? AMOUNT[step - 1] : 0);
+		return (double) Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE / (Math.max(1, blocks) * less);
+	}
+
+	/** A step down, and below the last the bare ground. */
+	static BlockState poorer(BlockState s) {
+		int step = s.getValue(RICH);
+		return step > 0 ? s.setValue(RICH, step - 1) : bare(s);
+	}
+
+	/** Out of a block that stays, to where there is room: up, if nothing is on it. */
+	@Override
+	public void playerDestroy(ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity entity, ItemStack with) {
+		player.awardStat(Stats.BLOCK_MINED.get(this));
+		player.causeFoodExhaustion(0.005F);
+		Direction out = Direction.UP;
+
+		for (Direction d : new Direction[] {Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.UP}) {
+			out = level.getBlockState(pos.relative(d)).isSolidRender() ? out : d;
+		}
+
+		for (ItemStack s : getDrops(state, level, pos, entity, player, with)) {
+			popResourceFromFace(level, pos, out, s);
+		}
 	}
 
 	/** What is there when the ore is gone. */

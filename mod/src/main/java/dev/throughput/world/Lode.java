@@ -21,7 +21,7 @@ final class Lode {
 	private static final int PLENTY = 1_000_000;
 	private static final String STONE = "stone";
 	/** Of the ground of one tile. */
-	private static final int BLOCKS = Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE;
+	static final int BLOCKS = Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE;
 
 	private record Kind(String resource, Block ore, Block deep) {
 	}
@@ -92,7 +92,7 @@ final class Lode {
 		return out;
 	}
 
-	private static BlockPos block(int x, int z, int k, int y) {
+	static BlockPos block(int x, int z, int k, int y) {
 		return new BlockPos(Scale.block(x) + k % Scale.BLOCKS_PER_TILE, y, Scale.block(z) + k / Scale.BLOCKS_PER_TILE);
 	}
 

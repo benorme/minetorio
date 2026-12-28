@@ -171,6 +171,28 @@ class SheetsTest {
 		}
 	}
 
+	/** By hand and without a sim to count: how many pieces a tile gives, taken over many. */
+	@Test
+	void aTileGivesByHandWhatItHolds() {
+		for (int blocks = 1; blocks <= 4; blocks++) {
+			for (int step : new int[] {0, 1, 7, 31}) {
+				BlockState s = field(Land.Ore.IRON, step);
+				double holds = FieldBlock.amount(s) * blocks / 4.0;
+				double pieces = 0;
+
+				while (s.getBlock() instanceof FieldBlock) {
+					double chance = FieldBlock.chance(s, blocks);
+					assertTrue(chance > 0 && chance <= 1);
+					pieces += 1 / chance;
+					s = FieldBlock.poorer(s);
+				}
+
+				assertEquals(holds, pieces, 1e-6 * holds, blocks + " blocks at step " + step);
+				assertEquals(Blocks.SAND.defaultBlockState(), s);
+			}
+		}
+	}
+
 	@Test
 	void aDrillFindsTheOreThereIsMostOf() {
 		// Three of iron under two tiles, two of coal, and copper, of which this factory knows nothing.

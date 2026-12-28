@@ -10,6 +10,7 @@ import dev.throughput.sim.ActionPayload;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Dig;
 import dev.throughput.world.FieldBlock;
 import dev.throughput.world.FieldFeature;
 import dev.throughput.world.Gallery;
@@ -50,6 +51,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
@@ -203,6 +205,11 @@ public final class Throughput implements ModInitializer {
 	/** Breaking a machine asks the sim to take it down; the block goes when it has. */
 	private static boolean onBreak(Level level, Player player, BlockPos pos, BlockState state) {
 		SimHost host = SimHost.active();
+
+		if (state.getBlock() instanceof FieldBlock && level instanceof ServerLevel server && player instanceof ServerPlayer who && !who.preventsBlockDrops()) {
+			Dig.piece(server, who, pos, state);
+			return false;
+		}
 
 		if (state.is(PART) && host != null && player instanceof ServerPlayer server) {
 			ChunkData.Entity e = host.at(level, pos);

@@ -35,6 +35,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
@@ -143,6 +146,7 @@ public final class FieldsTest implements FabricClientGameTest {
 				shot(ore.name().toLowerCase(Locale.ROOT) + "-near");
 			}
 
+			hands(all[Land.Ore.IRON.ordinal()]);
 			String file = System.getProperty("throughput.test.ordinary");
 
 			if (file != null) {
@@ -209,6 +213,90 @@ public final class FieldsTest implements FabricClientGameTest {
 
 	private static boolean field(ServerLevel level, BlockPos p, Land.Ore ore) {
 		return level.getBlockState(p).getBlock() instanceof FieldBlock f && f.ore == ore;
+	}
+
+	// ---- by hand ----
+
+	private int pieces() {
+		return host(s -> player(s).getInventory().countItem(Items.RAW_IRON)
+				+ s.overworld().getEntitiesOfClass(ItemEntity.class, player(s).getBoundingBox().inflate(12), e -> e.getItem().is(Items.RAW_IRON)).stream().mapToInt(e -> e.getItem().getCount()).sum());
+	}
+
+	/** Digs so many pieces out of a block as a player does, with the button held down. */
+	private void digs(int ground, int tx, int tz, int many) {
+		BlockPos p = new BlockPos(Scale.block(tx), ground, Scale.block(tz));
+		command("gamemode survival @a");
+		command("clear @a");
+		command("kill @e[type=item]");
+		command("give @a iron_pickaxe");
+		command(String.format(Locale.ROOT, "execute as @a anchored eyes run teleport @s %.1f %d %.1f facing %.1f %.1f %.1f", p.getX() - 1.5, ground + 1, p.getZ() + 0.5, p.getX() + 0.5, ground + 1.0, p.getZ() + 0.5));
+		this.context.waitTicks(15);
+		BlockState was = host(s -> s.overworld().getBlockState(p));
+		this.context.getInput().holdKey(o -> o.keyAttack);
+		int[] gone = new int[1];
+		until(many + " pieces are dug", 30, () -> {
+			gone[0] += this.context.computeOnClient(mc -> mc.level.getBlockState(p).isAir()) ? 1 : 0;
+			return pieces() >= many;
+		});
+		this.context.getInput().releaseKey(o -> o.keyAttack);
+		this.context.waitTicks(5);
+		check(pieces() == many, "a piece at a time: " + pieces());
+		check(gone[0] == 0, "the block is never seen to go");
+		check(host(s -> s.overworld().getBlockState(p)).getBlock() == was.getBlock(), "and it stays");
+		check(host(s -> player(s).getMainHandItem().getDamageValue()) == many, "the pickaxe wears as ever");
+	}
+
+	private void hands(Site iron) {
+		int tx = Scale.tile(iron.x) + 4;
+		int tz = Scale.tile(iron.z);
+		digs(iron.y, tx, tz, 3);
+		shot("by-hand");
+		BlockPos p = new BlockPos(Scale.block(tx), iron.y, Scale.block(tz));
+		int[] took = host(s -> {
+			ServerLevel level = s.overworld();
+			BlockState poor = level.getBlockState(p).setValue(FieldBlock.RICH, 0);
+			check(poor.is(BlockTags.WITHER_IMMUNE) && poor.is(BlockTags.DRAGON_IMMUNE) && !poor.is(BlockTags.ENDERMAN_HOLDABLE), "nothing else takes a field away");
+
+			for (int k = 0; k < 4; k++) {
+				level.setBlock(p.offset(k % 2, 0, k / 2), poor, 2);
+			}
+
+			int n = 0;
+
+			while (field(level, p, Land.Ore.IRON) && n < 1000) {
+				player(s).gameMode.destroyBlock(p);
+				n++;
+			}
+
+			int bare = 0;
+
+			for (int k = 0; k < 4; k++) {
+				BlockState b = level.getBlockState(p.offset(k % 2, 0, k / 2));
+				bare += !(b.getBlock() instanceof FieldBlock) && b.isSolidRender() ? 1 : 0;
+			}
+
+			return new int[] {n, bare};
+		});
+		Throughput.LOG.info("FIELDS a tile of 20 gave {} pieces by hand", took[0]);
+		check(took[0] < 1000 && took[1] == 4, "used up, all of the tile is bare ground: " + took[1] + " blocks after " + took[0]);
+		BlockPos next = p.offset(0, 0, 2);
+		command("clear @a");
+		command("kill @e[type=item]");
+		this.context.waitTicks(3);
+		host(s -> {
+			player(s).gameMode.destroyBlock(next);
+			check(field(s.overworld(), next, Land.Ore.IRON), "with bare hands it stays too");
+			return null;
+		});
+		check(pieces() == 0, "and gives nothing");
+		command("gamemode creative @a");
+		this.context.waitTicks(3);
+		host(s -> {
+			player(s).gameMode.destroyBlock(next);
+			check(s.overworld().getBlockState(next).isAir(), "who builds in Creative clears it away");
+			return null;
+		});
+		command("gamemode spectator @a");
 	}
 
 	// ---- with a factory ----
@@ -288,7 +376,14 @@ public final class FieldsTest implements FabricClientGameTest {
 		until("a drill mines the field", 60, () -> inside(y, tx + 3, tz + 1, "iron-ore") >= 2);
 		shot("drill");
 
-		// A quarter of a tile dug by hand is a quarter less for the drill.
+		// By hand it is a piece at a time, for the sim too; the drill may have taken one meanwhile.
+		int full = left(y, tx - 1, tz + 1);
+		digs(iron.y, tx - 1, tz + 1, 2);
+		int then = left(y, tx - 1, tz + 1);
+		check(then == full - 2 || then == full - 3, "two pieces by hand: " + full + " and then " + then);
+		command("gamemode creative @a");
+
+		// A quarter of a tile cleared away is a quarter less for the drill.
 		BlockPos dug = new BlockPos(Scale.block(tx - 1), iron.y, Scale.block(tz - 1));
 		int before = left(y, tx - 1, tz - 1);
 		command("setblock " + dug.getX() + " " + dug.getY() + " " + dug.getZ() + " air destroy");

@@ -896,8 +896,12 @@ takes the prototypes and what has been researched from an export or a world file
 - *A field's blocks* (`FieldBlock`) are the ground itself: what it looks like below, which ore, how much, in 32 steps.
   They need no core. A drill's area is told from them (`SetOre`), each tile with its own ore and amount, for a well its
   share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
-  tile used up becomes the bare ground, or when its chunk loads next (`Spent`). A block dug by hand gives one piece,
-  and the tile loses its share; uranium and oil take a drill.
+  tile used up becomes the bare ground, or when its chunk loads next (`Spent`). Uranium and oil take a drill.
+- *Digging a field by hand* (`Dig`) gives a piece and takes one unit from the tile; the block stays, and with the last unit
+  the whole tile becomes bare ground. If the core has the tile, it counts (`SetOre`). If not, the blocks do, without anything
+  saved: a tile goes down a step with the chance of one in the units between the two steps, so on the whole it gives
+  what it holds. With the wrong tool nothing is gained or lost. In Creative a block goes at once, and its share with it: that is
+  how one clears ground. Blasts, pistons, endermen, the wither and the dragon leave a field alone.
   All four blocks of a tile have ore or none has: a river's bank does not cut one, and trunks put no dirt under
   themselves there (`cannot_replace_below_tree_trunk`).
 - *Drills* off a field mine what lies below them. When one is built, the server looks down its area to the bottom of the
