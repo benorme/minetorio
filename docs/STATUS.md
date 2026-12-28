@@ -153,7 +153,7 @@ What it changes:
 6. One command in game that exports and opens a save `.zip` (offered to the
    owner; not yet asked for).
 7. Benchmarks in game on a quiet machine.
-8. Packaging: `--profile dist` for the jar's library; Windows and Linux.
+8. Packaging: Windows and Linux.
 9. Not started: blueprints, vehicles and player driving, train coupling by
    hand, map generation past the explored area, multiplayer transport.
 
@@ -180,10 +180,10 @@ What it changes:
   languages test with: `TP_BLESS=1 cargo test --profile quick -p tp-ffi`. Every kind has a line
   in `golden-wire.txt`. Changing the ABI means changing `layout.rs`,
   `throughput.h` and `Layout.java` together; a test compares them.
-- **Build profiles.** `release` is thin LTO without debug info. The library for the
-  jar should be built with `--profile dist`; `mod/build.gradle` still builds
-  `--release` and only for the host platform. `-Pnative=<library>` packs one built
-  elsewhere.
+- **A jar to give away** is built with `./gradlew build -Pship`: the library with `--profile dist`, in
+  `target/ship`, without the paths of the machine it was built on. That build fails if the home folder's path
+  is still found anywhere in the jar; any other build only says so. Without it the library is `--release`,
+  thin LTO without debug info. Only the host's platform is built. `-Pnative=<library>` packs one built elsewhere.
 - **Disk.** The machine's disk was full once. Use one `CARGO_TARGET_DIR` per
   checkout and delete it after committing.
 - **Load.** Many agents building at once pushed the load average past 100 and made
