@@ -198,6 +198,24 @@ height once, and every piece in the world is one of those, moved. Ramps are the 
 the track's own height. `kit-drawbar` is stretched between couplers of a train
 that do not meet.
 
+## Floors and made ground
+
+These have no model. `art/build.py` writes `laying.json` (rule, rank, widths and
+sheets of each) and the sheets themselves to `textures/block/laid/`, padded to
+whole sixteens with their own edge. `Laying.java` is `field/laying.py` in Java and
+is tested against `field/laying.json`; `world/Laid.java` says which tile is drawn
+as which. `FloorModel.java` joins the tops of a game chunk where the light is
+even, and lays a tile block by block only where it bends. Soils are the exception:
+an ordinary model of 16 shapes, its shape taken from the place (`soilShape`).
+What the rule wants and the mod does not do yet: liquids one block lower under
+foundation and ice platform.
+
+## Hidden faces
+
+A still face on a tile's border is left out where still faces of the next thing
+cover all of it (`BakedTpModel.Cell`). Holes and glass cover nothing. So let boxes
+of a run end flush on the border, with the same section at both ends.
+
 ## Dynamic models
 
 Robots (`logistic-robot`, `construction-robot`) are authored at y 0 to 9; the mod
