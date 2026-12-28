@@ -211,8 +211,9 @@ capture snare; a grab dredger's clamshell. The arms are separate parts.
 
 ## fp-thruster: `thruster`, 4 wide, the body about 5 long with the exhaust
 ## beyond it to the south
-Pushes a space platform along. Fuel by a pipe on each side near the front, and
-oxidiser by one on each side near the middle; stands in rows side by side.
+Pushes a space platform along. Fuel enters on the west side at the front and
+the east side at the middle, oxidiser on the east side at the front and the
+west side at the middle (as the game's data has it); stands in rows side by side.
 Space family. Budget 700. Ancestors: an orbital manoeuvring engine with its
 bell, gimbal and turbopump; clustered vacuum engines. A bright steady flame as
 a separate part.

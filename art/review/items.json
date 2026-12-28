@@ -345,10 +345,11 @@
   {
    "key": "foundry",
    "family": "Smelting",
-   "status": "review",
+   "status": "approved",
    "design": "fp-foundry",
    "n": 118,
-   "sheet": "sheet-16"
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "burner-mining-drill",
@@ -967,10 +968,11 @@
   {
    "key": "electromagnetic-plant",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-electromagnetic-plant",
    "n": 119,
-   "sheet": "sheet-16"
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "biochamber",
@@ -1011,18 +1013,20 @@
   {
    "key": "agricultural-tower",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-agricultural-tower",
    "n": 120,
-   "sheet": "sheet-16"
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "captive-biter-spawner",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-captive-nest",
    "n": 121,
-   "sheet": "sheet-16"
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "heating-tower",
@@ -1048,18 +1052,20 @@
   {
    "key": "lightning-rod",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-lightning",
    "n": 122,
-   "sheet": "sheet-16"
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "lightning-collector",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-lightning",
    "n": 123,
-   "sheet": "sheet-16"
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "rocket-silo",
@@ -1091,10 +1097,11 @@
   {
    "key": "asteroid-collector",
    "family": "Space",
-   "status": "review",
+   "status": "approved",
    "design": "fp-asteroid-collector",
    "n": 124,
-   "sheet": "sheet-16"
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "thruster",
