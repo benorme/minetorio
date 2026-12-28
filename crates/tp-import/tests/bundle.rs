@@ -8,6 +8,8 @@ use tp_import::model::*;
 use tp_import::names::LocationId;
 use tp_import::sink::*;
 use tp_import::{census, report};
+use tp_sim::World;
+use tp_space as sky;
 
 fn mini() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mini")
@@ -40,14 +42,22 @@ impl Copy {
             "pollution": {"enabled": true, "min_to_show_per_chunk": 5}, "enemy_evolution": {"time_factor": 0.5},
             "enemy_expansion": {"building_coefficient": 0.1}, "unit_group": {"max_unit_group_size": 9}}"#);
         c.edit("manifest.json", r#""folder": "1-meadow""#, r#""folder": "1-meadow", "unit_groups": 1"#);
-        c.edit("prototypes.json", "{", r#"{"asteroid": {"boulder": {}}, "cargo-pod": {"seed": {}}, "unit-spawner": {"mound": {}},"#);
+        c.edit("prototypes.json", "{", r#"{"asteroid": {"boulder": {"max_health": 20, "damage_per_hp": 3, "collision_box": [[-1, -1], [1, 1]]}}, "cargo-pod": {"seed": {"inventory_size": 6}}, "unit-spawner": {"mound": {}},"#);
         c.edit(ENTITIES, r#""type":"unit","#, r#""type":"unit","creature":{"group":500,"moving_state":"moving","command":{"type":"group","group":500,"use_group_distraction":true}},"#);
         c.edit(ENTITIES, r#""rocket_parts":3,"#, r#""rocket_parts":3,"silo":{"parts_required":8,"launch_ready":false,"pod":163},"#);
         c.edit("forces.jsonl", r#""evolution":0.5,"#, r#""evolution":0.5,"evolution_by_time":0.25,"evolution_by_pollution":0.75,"evolution_by_killing_spawners":0,"#);
+        // Between two places.
+        c.edit("platforms.jsonl", r#""state":"paused","paused":true,"speed":0,"#, r#""state":"on_the_path","paused":false,"speed":0.25,"connection":"meadow-shoal","distance":0.3333333333333333,"#);
+        c.edit("platforms.jsonl", r#""location":"meadow","last_location":"far-shoal","#, r#""last_location":"meadow","#);
+        c.edit("platforms.jsonl", r#"{"station":"far-shoal"}]"#, concat!(r#"{"station":"far-shoal","wait_conditions":[{"type":"all_requests_satisfied"},{"type":"circuit","compare_type":"or","#,
+            r#""condition":{"first_signal":{"type":"virtual","name":"mark-a"},"comparator":">","constant":4}}]}],"interrupts":[{"name":"short of pegs","conditions":[{"type":"item_count","#,
+            r#""condition":{"first_signal":{"name":"zinc-peg"},"comparator":"<","constant":9}}],"targets":[{"station":"meadow","temporary":true}]}]"#));
         c.edit("platforms.jsonl", r#""completed_trips""#, r#""travel":{"target_record":1,"target":"far-shoal","acceleration_without_thrust":-0.001,"connection_length":900,"from_start":300,"direction":1,"next_location":"far-shoal","remaining":600},"completed_trips""#);
         // Before the ones without a number.
         c.edit(ENTITIES, "\n{\"name\"", concat!("\n", r#"{"id":163,"name":"seed","type":"cargo-pod","x":2560,"y":2560,"force":"crew"}"#, "\n{\"name\""));
-        let barge = c.0.join("surfaces/3-barge/entities.jsonl");
+        c.edit(BARGE, r#""cargo_hatches":[{"owner":60"#, concat!(r#""logistic_points":[{"member":0,"mode":"requester","enabled":true,"sections":[{"index":1,"type":0,"active":true,"multiplier":1,"#,
+            r#""filters":[{"value":{"name":"zinc-peg","type":"item","quality":"normal","comparator":"="},"min":40,"max":80,"minimum_delivery_count":20,"import_from":"meadow"}]}]}],"cargo_hatches":[{"owner":60"#));
+        let barge = c.0.join(BARGE);
         let more = r#"{"id":162,"name":"boulder","type":"asteroid","x":5000,"y":-7000,"movement":[0.01,0.125]}"#.to_string() + "\n";
         std::fs::write(&barge, std::fs::read_to_string(&barge).unwrap() + &more).unwrap();
         c
@@ -68,6 +78,7 @@ impl Drop for Copy {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+const BARGE: &str = "surfaces/3-barge/entities.jsonl";
 const ENTITIES: &str = "surfaces/1-meadow/entities.jsonl";
 
 /// Runs `f` on the entity with a unit number (or the n-th without, from 1000).
@@ -278,7 +289,7 @@ fn ground_ore_and_global_files() {
             }
             Record::LogisticNetwork(l) => assert_eq!((l.contents[1].count, l.reserved[0].count), (-2, 2)),
             Record::Platform(p) => {
-                assert_eq!((p.state, p.asteroid_chunks[0].movement.y), (Some(PlatformState::WaitingAtStation), -0.02));
+                assert_eq!((p.state, p.asteroid_chunks[0].movement.y), (Some(PlatformState::Paused), -0.02));
             }
             _ => return Ok(()),
         }
@@ -500,10 +511,58 @@ fn format_3_reaches_the_sink_and_the_summary() {
     }
     let i = tp_import::load::build(&b).unwrap();
     for (what, n) in [
-        ("creatures in a group", 1), ("creature groups", 1), ("silos not ready to launch", 1), ("cargo pods in flight", 1),
-        ("velocities of asteroids and combat robots", 1), ("platforms between two places", 1), ("requests by location", 2),
-        ("combat numbers: entities", 3), ("space map: connections", 1), ("surfaces with evolution, per force", 1),
+        ("creatures in a group", 1), ("creature groups", 1), 
+        ("combat numbers: entities", 3), ("surfaces with evolution, per force", 1),
     ] {
         assert_eq!(i.summary.waiting.get(what), Some(&n), "{what}: {}", i.summary);
     }
+    let v = tp_import::verify::verify(&b, &i).unwrap();
+    assert!(v.different.0.is_empty(), "{v}");
+}
+
+#[test]
+fn a_platform_under_way_a_pod_and_an_asteroid_carry_on() {
+    let c = Copy::third("space");
+    let b = Bundle::open(&c.0).unwrap();
+    let n = &b.names;
+    let mut i = tp_import::load::build(&b).unwrap();
+    let (hub, silo) = (i.entity(60).unwrap(), i.entity(10).unwrap());
+    let normal = n.protos.quality("normal").unwrap();
+    let pegs = sky::Key::new(n.protos.item("zinc-peg").unwrap(), normal);
+    let place = |name: &str| sky::LocationId(n.locations.find(name).unwrap() as u16);
+
+    let w = &i.world;
+    let p = w.platforms().next().unwrap();
+    let id = p.view.id;
+    assert_eq!((p.name, p.hub, p.view.mass, p.view.trips, p.view.last), ("Barge", hub, 41_000, 2, place("meadow")));
+    let sky::Place::On { pos, speed, forward, .. } = p.view.place else { panic!("{:?}", p.view) };
+    assert_eq!((pos >> 32, speed, forward, p.ahead), (300, 1 << 30, true, place("far-shoal")));
+    let s = w.platform_schedule(id).unwrap();
+    let wait = &s.schedule.records[0].wait;
+    assert!(matches!((wait[0].cond, wait[1].cond, wait[1].or), (sky::Cond::AllRequests, sky::Cond::Circuit(0), true)), "{wait:?}");
+    let few = &s.schedule.interrupts[0];
+    assert_eq!((&s.names[few.tag as usize][..], few.targets[0].to, few.targets[0].temporary), ("short of pegs", place("meadow"), true));
+    assert_eq!(few.when[0].cond, sky::Cond::Items { key: pegs, cmp: sky::Cmp::Lt, count: 9 });
+    let asks = &w.dock_view(hub).unwrap().sections[0].requests[0];
+    assert_eq!((asks.key, asks.count, asks.min, asks.from), (pegs, 40, 20, place("meadow")));
+    let boulder = w.space().asteroids(id).find(|a| a.health > 0).unwrap();
+    assert_eq!((boulder.pos, boulder.velocity, boulder.health), (Pos::new(5000, -7000), (167_772, 2_097_152), 20));
+    let v = w.silo_view(silo).unwrap();
+    assert_eq!((v.parts, v.need, v.rocket, v.location), (3, 8, tp_sim::rocket::NONE, place("meadow")));
+    let (pod, ends) = w.pods().next().unwrap();
+    assert_eq!((ends, w.pod_cargo(pod.id)), ([silo, hub], &[(pegs, 25)][..]));
+
+    // The formula is that of the bundle, so without thrust it slows down.
+    let held = |w: &World| w.slots(hub, 0).unwrap().iter().filter(|s| s.item == pegs.item()).map(|s| s.count).sum::<u32>();
+    assert_eq!(held(&i.world), 30);
+    let mut again = World::load(&i.world.save()).unwrap();
+    for _ in 0..n.protos.space.tuning.pod_up {
+        i.world.tick();
+        again.tick();
+    }
+    assert_eq!(i.world.checksum(), again.checksum());
+    let p = i.world.platforms().next().unwrap();
+    let sky::Place::On { pos: now, speed: slower, .. } = p.view.place else { panic!("{:?}", p.view) };
+    assert!(now > pos && slower < speed, "{:?}", p.view);
+    assert_eq!((held(&i.world), i.world.pods().count()), (55, 0));
 }

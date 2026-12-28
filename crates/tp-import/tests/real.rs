@@ -71,6 +71,15 @@ fn it_becomes_a_world_and_runs() {
         assert_eq!(v.different.count(subject), 0, "{v}");
         assert!(v.same[subject] > 0, "{subject}");
     }
+    // What a save without space travel, or an export of format 2, has none of.
+    for subject in [
+        "platform: state", "platform: place", "platform: speed", "platform: weight", "platform: schedule", "platform: number of asteroids",
+        "asteroid in its place, at its speed", "asteroid chunk in its place, at its speed", "cargo item by item", "slots of hubs, pads and collectors",
+        "fluid in all thrusters of a platform", "requests by location", "silo: rocket, parts, automatic or not", "pod waiting on a rocket",
+        "place in space", "connection in space", "formula of platforms' motion is known",
+    ] {
+        assert_eq!(v.different.count(subject), 0, "{v}");
+    }
     let mut again = tp_sim::World::load(&i.world.save()).unwrap();
     for _ in 0..60 {
         i.world.tick();

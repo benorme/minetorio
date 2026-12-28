@@ -138,9 +138,11 @@ pub(super) fn supply(bundle: &Bundle, index: u32, shared: bool) -> Supply {
     let surfaces = bundle.manifest["surfaces"].as_array().into_iter().flatten();
     let counts = surfaces.filter(|s| s["index"].as_u64() == Some(index as u64)).map(|s| &s["by_type"]).next();
     let any = |kinds: &[&str]| kinds.iter().any(|k| counts.is_some_and(|c| c[*k].as_u64().unwrap_or(0) > 0));
-    match (any(SOURCES) && !any(UNKNOWN_SOURCES), shared) {
-        (false, _) => Supply::Free,
+    match (any(SOURCES), shared) {
+        _ if any(UNKNOWN_SOURCES) => Supply::Free,
+        // A platform without a source has no power, as in the source.
+        (_, true) => Supply::Shared,
         (true, false) => Supply::Poles,
-        (true, true) => Supply::Shared,
+        (false, false) => Supply::Free,
     }
 }

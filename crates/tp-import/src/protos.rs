@@ -9,6 +9,8 @@ mod circuits;
 mod fluids;
 // --- world fixes ---
 mod extras;
+// --- space ---
+pub(crate) mod space;
 
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -421,8 +423,11 @@ impl Ctx<'_> {
                     max_payload: uint(v, "max_payload_size_after_bonus", 0),
                 },
             },
-            // --- circuits ---
-            _ => circuits::device(self, kind, v)?.unwrap_or(EntityData::Inert {}),
+            _ => {
+                // --- circuits, space ---
+                let own = circuits::device(self, kind, v)?;
+                own.map_or_else(|| space::data(self, kind, v), |d| Ok(Some(d)))?.unwrap_or(EntityData::Inert {})
+            }
         })
     }
 
@@ -965,6 +970,8 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     fluids::fill(&mut p, &c, root)?;
     // --- world fixes ---
     extras::fill(&mut p, root)?;
+    // --- space ---
+    space::fill(&mut p, root)?;
     p.index();
     Ok(p)
 }

@@ -95,7 +95,7 @@ impl Builder<'_> {
     fn operand(&self, s: &Option<Signal>, constant: Option<i64>, nets: &Option<Networks>) -> Operand {
         Operand { signal: self.sig(s), constant: small(constant.unwrap_or(0)), nets: sel(nets) }
     }
-    fn test(&self, c: &Condition) -> Test {
+    pub(super) fn test(&self, c: &Condition) -> Test {
         Test {
             first: self.operand(&c.first_signal, None, &c.first_signal_networks),
             cmp: cmp(c.comparator),

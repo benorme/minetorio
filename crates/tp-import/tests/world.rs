@@ -23,10 +23,9 @@ fn everything_is_placed_and_agrees_with_the_bundle() {
     let i = build(&b).unwrap();
     let s = &i.summary;
     assert_eq!((s.live_total() + s.inert_total(), s.refused.len(), s.ignored, s.spilled), (67, 0, 0, 0), "{s}");
-    for class in ["Belt", "Loader", "Inserter", "Crafter", "Drill", "Lab", "Chest", "Pole", "Source", "Roboport", "Ghost", "Robot in flight", "Track", "RailSignal", "TrainStop", "Stock"] {
+    for class in ["Belt", "Loader", "Inserter", "Crafter", "Drill", "Lab", "Chest", "Pole", "Source", "Roboport", "Ghost", "Robot in flight", "Collector", "Track", "RailSignal", "TrainStop", "Stock"] {
         assert!(s.live.contains_key(class), "no {class}: {s}");
     }
-    assert_eq!(s.items_waiting["space-platform-hub: hub_main"], 30);
     let v = verify(&b, &i).unwrap();
     assert!(v.different.0.is_empty(), "{v}");
 }
