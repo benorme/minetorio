@@ -9,7 +9,8 @@
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -ge 2 ] || { sed -n '2,8p' "$0"; exit 2; }
-commit=$(git -C "$root" rev-parse --verify "$1^{commit}") || exit 2
+# Looked up where the caller stands, so that HEAD is theirs. All checkouts share one store.
+commit=$(git rev-parse --verify "$1^{commit}") || exit 2
 shift
 g() { git -C "$root" "$@"; }
 
