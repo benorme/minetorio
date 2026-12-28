@@ -25,7 +25,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 33;
+pub const SNAPSHOT_VERSION: u32 = 42;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -99,6 +99,7 @@ pub struct World {
     pub(crate) combat: crate::combat::Fight,
     // --- space ---
     pub(crate) space: crate::space::Sky,
+    pub(crate) seen: crate::seen::Seen,
     /// Sequence number of the action being applied, else `NO_SEQ`.
     acting: u32,
     /// Scratch.
@@ -139,7 +140,8 @@ macro_rules! world_state {
             // --- combat ---
             combat,
             // --- space ---
-            space)
+            space,
+            seen)
     };
 }
 
@@ -187,6 +189,7 @@ impl World {
             robots: Robots::new(&protos), // robots
             combat: crate::combat::Fight::new(&protos), // combat
             space: crate::space::Sky::new(&protos),
+            seen: Default::default(),
             stats: Stats::new(&protos),
             protos,
             now: 0,
@@ -909,6 +912,14 @@ impl World {
                     let surface = self.add_surface(s);
                     self.events.push(Event::SurfaceCreated { surface });
                 }
+            }
+            ActionKind::See { surface, force, cx, cy, reach } => {
+                self.surfaces.get(surface.idx()).ok_or(Reject::NoSuchSurface)?;
+                let edge = EDGE / (FX * CHUNK) as u32;
+                if player != HOST || force == ForceId::NONE || cx.unsigned_abs() >= edge || cy.unsigned_abs() >= edge {
+                    return Err(Reject::NotSupported);
+                }
+                self.seen.mark(force, surface, (cx, cy), reach);
             }
             // --- rail ---
             kind @ (ActionKind::SetStop { .. }

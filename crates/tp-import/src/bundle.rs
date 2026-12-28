@@ -90,6 +90,8 @@ pub enum Record<'a> {
     ElectricNetwork(ElectricNetwork),
     Platform(Platform<'a>),
     Player(Player<'a>),
+    /// Not in every bundle: see [`Bundle::has_charted`].
+    Charted(Charted),
     // since format 3
     UnitGroup(UnitGroup),
     Pod(Pod<'a>),
@@ -126,6 +128,7 @@ pub enum Global {
     Electric,
     Platforms,
     Players,
+    Charted,
     Pods,
     Requests,
     Combat,
@@ -134,7 +137,7 @@ pub enum Global {
     Rules,
 }
 impl Global {
-    const ALL: [Global; 12] = [
+    const ALL: [Global; 13] = [
         Global::Forces,
         Global::Trains,
         Global::Logistics,
@@ -142,6 +145,7 @@ impl Global {
         Global::Electric,
         Global::Platforms,
         Global::Players,
+        Global::Charted,
         Global::Pods,
         Global::Requests,
         Global::Combat,
@@ -318,6 +322,11 @@ impl Bundle {
         Ok(Bundle { root: root.into(), format, tick, manifest, surfaces, names })
     }
 
+    /// Whether it says what each force has seen of the map.
+    pub fn has_charted(&self) -> bool {
+        self.root.join("charted.jsonl").is_file()
+    }
+
     /// Reads the whole bundle in order.
     pub fn read(&self, on_bad: OnBadLine, visitor: &mut dyn Visitor) -> Result<ReadLog, ImportError> {
         let mut s = Session { cx: Cx::new(&self.names), on_bad, log: ReadLog::default(), visitor };
@@ -351,6 +360,8 @@ impl Bundle {
             Global::Electric => stream!(s, file("electric.jsonl"), None, |r, _| Ok(Record::ElectricNetwork(r))),
             Global::Platforms => stream!(s, file("platforms.jsonl"), None, |r, _| Ok(Record::Platform(r))),
             Global::Players => stream!(s, file("players.jsonl"), None, |r, _| Ok(Record::Player(r))),
+            Global::Charted if !self.has_charted() => Ok(()),
+            Global::Charted => stream!(s, file("charted.jsonl"), None, |r, _| Ok(Record::Charted(r))),
             Global::Pods => stream!(s, file("pods.jsonl"), None, |r, _| Ok(Record::Pod(r))),
             Global::Requests => stream!(s, file("requests.jsonl"), None, |r, _| Ok(Record::Requests(r))),
             Global::Combat => document!(s, file("combat.json"), None, |r, _| Ok(Record::Combat(r))),

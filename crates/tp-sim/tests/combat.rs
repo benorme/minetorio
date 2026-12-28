@@ -479,7 +479,9 @@ fn trees_wither_in_dirty_air() {
 fn radars_show_what_is_near_and_then_sector_by_sector() {
     let mut d = site();
     d.build("zzz-radar", 0, 0);
-    d.run(2 + 200 * 45);
+    d.run(2);
+    assert_eq!(d.world.seen().count(US, S), 9);
+    d.run(200 * 45);
     let seen: Vec<(i32, i32, u8)> =
         d.events().iter().filter_map(|e| if let Event::ChunksSeen { cx, cy, reach, .. } = e { Some((*cx, *cy, *reach)) } else { None }).collect();
     assert_eq!(seen[0], (0, 0, 1));
@@ -489,6 +491,8 @@ fn radars_show_what_is_near_and_then_sector_by_sector() {
     ring.dedup();
     assert_eq!(ring.len(), 40);
     assert!(ring.iter().all(|p| (2..=3).contains(&p.0.abs().max(p.1.abs()))));
+    // And that is what its side knows.
+    assert_eq!((d.world.seen().count(US, S), d.world.seen().has(US, S, 3, -3), d.world.seen().has(US, S, 4, 0)), (49, true, false));
     assert_eq!(seen.len(), 46);
 }
 
