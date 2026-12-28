@@ -273,22 +273,23 @@ final class Graph {
 	}
 
 	/** About three quarters, but such that a pixel of a letter is a whole number of the window's. */
-	private static float smaller() {
-		int scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
-		return Math.max(1, Math.round(0.75f * scale)) / (float) scale;
+	private static float smaller(GuiGraphicsExtractor g) {
+		float scale = Math.max(1, g.pose().m00() * Minecraft.getInstance().getWindow().getGuiScale());
+		return Math.max(1, Math.round(0.75f * scale)) / scale;
 	}
 
 	/** Small writing beside a graph. */
 	static void small(GuiGraphicsExtractor g, Font font, String s, int x, int y, int color, boolean shadow) {
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
-		g.pose().scale(smaller(), smaller());
+		float k = smaller(g);
+		g.pose().scale(k, k);
 		g.text(font, s, 0, 0, color, shadow);
 		g.pose().popMatrix();
 	}
 
-	static int smallWidth(Font font, String s) {
-		return (int) Math.ceil(font.width(s) * smaller());
+	static int smallWidth(GuiGraphicsExtractor g, Font font, String s) {
+		return (int) Math.ceil(font.width(s) * smaller(g));
 	}
 
 	// ---- shapes, in pixels of the window ----

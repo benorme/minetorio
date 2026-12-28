@@ -63,11 +63,11 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		}
 	}
 
-	/** Moves the mouse to a place given in the menu's pixels. */
+	/** Moves the mouse to a place given in the screen's own pixels. */
 	private static void point(ClientGameTestContext context, Function<StatisticsScreen, int[]> where) {
 		double[] at = context.computeOnClient(mc -> {
 			int[] p = where.apply(screen(mc));
-			double k = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
+			double k = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth() * screen(mc).scale();
 			return new double[] {p[0] * k, p[1] * k};
 		});
 		context.getInput().setCursorPos(at[0], at[1]);
@@ -111,6 +111,8 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 			context.waitFor(mc -> screen(mc) != null, 40);
 
 			context.getInput().setCursorPos(0, 0);
+			// A large dense screen with large writing, as many play.
+			size(context, 3024, 1898, 5);
 
 			for (Tab t : Tab.values()) {
 				context.runOnClient(mc -> screen(mc).open(t));
@@ -203,9 +205,12 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
 
 		for (int[] w : new int[][] {{1280, 800}, {3024, 1898}}) {
-			for (int scale = 0; scale <= 3; scale++) {
+			for (int scale : w[0] == 1280 ? new int[] {0, 1, 2, 3} : new int[] {0, 1, 2, 3, 5}) {
 				size(context, w[0], w[1], scale);
 				picture(context, w[0] + "-scale-" + (scale == 0 ? "auto" : scale));
+				int rows = context.computeOnClient(mc -> screen(mc).rows());
+				Throughput.LOG.info("STATISTICS {} x {} at scale {}: {} rows", w[0], w[1], scale, rows);
+				check(rows >= (w[0] == 1280 ? 4 : 8), "a list must have room for its first rows: " + rows);
 			}
 		}
 
