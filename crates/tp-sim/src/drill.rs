@@ -409,6 +409,9 @@ impl World {
             }
         }
         self.drills.cold[i].tank[0] -= fluid;
+        if fluid > 0 {
+            self.stats.rows[h.stat_row as usize].fluid_used[protos.resources[kind.idx()].fluid.idx()] += fluid;
+        }
         let job = Job { start: at, end: at + len, clock: h.job.clock };
         let h = &mut self.drills.hot[i];
         (h.tile, h.kind, h.job) = (tile as u16, kind, job);

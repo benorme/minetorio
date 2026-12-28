@@ -153,7 +153,8 @@ pub const WIRE: usize = 28;
 pub const WIRE_COPPER: u8 = 0;
 pub const WIRE_RED: u8 = 1;
 pub const WIRE_GREEN: u8 = 2;
-// Every piece of track that touches the chunk, so a long one is in several.
+// Every piece of track that touches the chunk, so a long one is in several. A
+// few may only pass beside it.
 // entity u32, ax i32, az i32, bx i32, bz i32 (its two ends, 1/256 tile), a_dir
 // u8, b_dir u8 (0..15, pointing out of the piece), layers u8 (bit 0: end a is
 // elevated, bit 1: end b), kind u8 (RAIL_*)

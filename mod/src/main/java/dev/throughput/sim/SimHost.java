@@ -432,16 +432,21 @@ public final class SimHost implements AutoCloseable {
 		}
 	}
 
+	/** The tiles something changes when it comes or goes. Curved track lies up to two tiles outside its footprint. */
+	private static ChunkData.Entity reach(ChunkData.Entity e, Protos.EntityProto p) {
+		return p.name().contains("rail") ? e.widened(Math.max(p.w(), p.h()) + 4) : e.snapped(p);
+	}
+
 	/** The tiles an entity event touches, or null if it touches none. */
 	private SimEvent.@Nullable EntityEvent outline(SimEvent event) {
 		return switch (event) {
 		case SimEvent.Built b -> {
 			Protos.EntityProto p = this.protos.entity(b.entity().proto());
-			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_BUILT, b.surface(), b.entity().snapped(p));
+			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_BUILT, b.surface(), reach(b.entity(), p));
 		}
 		case SimEvent.Removed r -> {
 			Protos.EntityProto p = this.protos.entity(r.entity().proto());
-			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_REMOVED, r.surface(), r.entity().snapped(p));
+			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_REMOVED, r.surface(), reach(r.entity(), p));
 		}
 		case SimEvent.Changed c -> {
 			EntityDetail d = this.world.queryEntity(c.entity());

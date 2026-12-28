@@ -70,7 +70,8 @@ impl World {
             let shots = known.map_or(0, |_| (self.pipes.net.available(t.tap, fluid) / per).min(FLUID_BATCH));
             match known.filter(|_| shots > 0) {
                 Some(&ammo) => {
-                    self.pipes.net.take(t.tap, shots * per);
+                    let used = self.pipes.net.take(t.tap, shots * per).amount;
+                    self.count_fluid(t.id, fluid, 0, used);
                     self.combat.turrets[i].wants = false;
                     self.combat.core.give_rounds(t.body, ammo, shots as u32);
                 }

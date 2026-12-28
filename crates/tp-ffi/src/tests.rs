@@ -1840,6 +1840,86 @@ fn java_rail_fixture_is_current() {
     assert_eq!(sections(&w.raw_frame().unwrap()).iter().map(|s| s.records[KIND_CARRIAGES].len()).sum::<usize>(), 3 * CARRIAGE);
 }
 
+/// Looks for each piece of track in the list of every chunk its two tiles of
+/// width touch. Gives the number of pieces and how often one is outside its
+/// footprint's chunks.
+fn track_is_listed_where_it_lies(w: &World) -> (usize, usize) {
+    use tp_sim::rail_geom::point_on;
+    let file = Temp::new(&format!("track-{}", w.entities().len()));
+    std::fs::write(&file.0, w.save()).unwrap();
+    let ours = open_with(tp_world_load, file.str()).unwrap();
+    let mut lists = std::collections::BTreeMap::new();
+    let (mut pieces, mut outside) = (0, 0);
+    for (id, _) in w.entities().iter() {
+        let Some((ends, len)) = w.track_ends(id) else { continue };
+        let s = w.entities().info(id).unwrap().surface;
+        pieces += 1;
+        let mut touched = std::collections::BTreeSet::new();
+        for i in 0..=len / 16 + 1 {
+            let p = point_on(&ends, len, i * 16).pos;
+            // More than the slanted strip itself covers.
+            for (x, y) in [(-FX, -FX), (FX - 1, -FX), (-FX, FX - 1), (FX - 1, FX - 1)] {
+                touched.insert(Pos::new(p.x + x, p.y + y).chunk());
+            }
+        }
+        for (cx, cy) in touched {
+            let Some(c) = w.surface(s).unwrap().chunk(cx, cy) else { continue };
+            outside += !c.overlay.contains(&id) as usize;
+            let list = lists.entry((s.0, cx, cy)).or_insert_with(|| {
+                let k = ours.query(|w, b, n| unsafe { tp_query_chunk(w, s.0, cx, cy, b, n) }).unwrap();
+                let mut at = CHUNK_TILES_BYTES;
+                for size in [ENTITY, ORE, WIRE] {
+                    at += 4 + u32_at(&k, at) as usize * size;
+                }
+                let n = u32_at(&k, at) as usize;
+                assert_eq!(at + 4 + n * RAIL, k.len());
+                let ids: Vec<u32> = (0..n).map(|i| u32_at(&k, at + 4 + i * RAIL)).collect();
+                assert!(ids.windows(2).all(|w| w[0] < w[1]), "each once");
+                ids
+            });
+            assert!(list.contains(&id.0), "{ends:?} is missing from chunk {cx}, {cy} of surface {}", s.0);
+        }
+    }
+    (pieces, outside)
+}
+
+#[test]
+fn chunks_list_all_track_that_touches_them() {
+    use tp_sim::rail_testing::{rail_protos, Pen};
+    let mut outside = 0;
+    // Curves at every place relative to the chunk borders.
+    for shift in 0..16 {
+        let mut d = tp_sim::testing::Driver::new(rail_protos());
+        let mut pen = Pen::new(shift * 2, shift * 2, Dir::E);
+        for _ in 0..4 {
+            pen.ahead(4).quarter(1);
+        }
+        for l in &pen.laid {
+            let proto = d.world.protos().entity(&l.name).unwrap();
+            d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: l.pos, dir: l.dir, quality: QualityId(0), force: ForceId(0) });
+        }
+        d.run(1);
+        let (n, out) = track_is_listed_where_it_lies(&d.world);
+        assert_eq!(n, pen.laid.len());
+        outside += out;
+    }
+    assert!(outside > 0, "no curve left its footprint's chunks, so nothing was tested");
+}
+
+/// The same for the player's own railways, when there is an export: set
+/// `TP_BUNDLE`, or keep it under `local/export/` here or in a folder above.
+#[test]
+fn chunks_list_all_track_of_the_real_world() {
+    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let near = || here.ancestors().map(|a| a.join("local/export/huel-v3")).find(|p| p.join("trains.jsonl").is_file());
+    let Some(bundle) = std::env::var_os("TP_BUNDLE").map(PathBuf::from).or_else(near) else {
+        return eprintln!("skipped: no bundle");
+    };
+    let (pieces, outside) = track_is_listed_where_it_lies(&tp_import::load_bundle(bundle).unwrap());
+    eprintln!("{pieces} pieces, {outside} places outside their footprint's chunks");
+    assert!(pieces > 1000);
+}
+
 #[test]
 fn rail_names_match_the_sim() {
     use tp_sim::rail_geom::track;
