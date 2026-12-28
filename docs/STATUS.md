@@ -100,11 +100,13 @@ Things that will bite when merging:
    million for 4,200 ticks) and the fluids stage less than half the time, with the same checksums; the table has not been measured
    anew on a quiet machine, nor has anything in the game. 
 
-   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 52 of 129 figures are within 5 %, 38 before
-   drills mined in plain quality, pipes were shared as measured and arms threw into lava. Vulcanus runs through (science packs 13 -> 101 %),
-   Nauvis makes all its steel and stone. Known fault: electronic circuits on Nauvis are at 7 %, copper cable at 19 %, solid fuel at 49 %,
-   processing units at ten times too many; on Vulcanus gears 0, steel 1 %, plastic 3 %, rocket fuel 188 %. The likely main cause on Nauvis:
-   arms that hand over on bare ground (1,595 there) stand still in ours; being built on `land/trains`.
+   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 63 of 130 figures are within 5 %, 52 before
+   arms handed over on bare ground (1,682 lay down there, 2,324 items lie there in the save). On Vulcanus gears are at 95 %, plastic
+   at 105 %; solid and rocket fuel on Nauvis are exact. The check also looks at the last two minutes by themselves and at each surface
+   as a whole. Known faults: Vulcanus slowly falls behind, 96 % over ten minutes but 92 % in the last two, tungsten ore, carbide and
+   carbon steadily, while solid fuel runs at double the game's rate. On Nauvis copper cable is at 69 % and electronic circuits at 64 %,
+   short from the first minute on, so that from tick 23,000 copper plate and ore back up (94 %); processing units are at four times
+   too many. Handing over costs nothing at rest; 6.5 % more instructions over ten minutes come from 26 % more work.
 7. The queue below.
 
 ## Art
