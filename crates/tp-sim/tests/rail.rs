@@ -222,6 +222,45 @@ fn arms_let_go_when_the_train_leaves() {
     assert_eq!((s.woken, s.events_fired), (0, 0));
 }
 
+/// Recorded in the original: a train whose wait is over but whose next stop is
+/// full stays where it is, and nothing more goes in or out of its wagons.
+#[test]
+fn a_train_that_is_through_but_cannot_leave_is_closed() {
+    let mut p = oval();
+    let (hauler, from, _) = ferry(&mut p);
+    let halts = p.ids("halt");
+    let mut d = yard(&p);
+    name_stop(&mut d, halts[0], "pit", 1);
+    name_stop(&mut d, halts[1], "mill", 0);
+    from.iter().for_each(|&b| d.put(b, role::MAIN, "murk-lump", 2000));
+    d.put(hauler, role::FUEL, "peat-brick", 100);
+    let wait = |ticks| TrainRecord::stop("pit", vec![WaitFor::and(WaitCond::Time { ticks })]);
+    let mill = || TrainRecord::stop("mill", vec![WaitFor::and(WaitCond::Time { ticks: 1_000_000 })]);
+    orders(&mut d, hauler, vec![wait(400), mill()]);
+    let tubs = |d: &Driver| (1..3).map(|k| d.count(EntityId(hauler.0 + k), role::MAIN, "murk-lump")).sum::<u32>();
+    until(&mut d, 5000, |d| state(d, hauler) == TrainState::WaitStop);
+    until(&mut d, 1000, |d| state(d, hauler) == TrainState::DestinationFull);
+    let loaded = tubs(&d);
+    assert!(loaded > 0);
+    d.run(1000);
+    assert_eq!((state(&d, hauler), tubs(&d)), (TrainState::DestinationFull, loaded));
+    // The same after saving in that state.
+    let again = World::load(&d.world.save()).unwrap();
+    assert_eq!(again.checksum(), d.world.checksum());
+    // Ordered to wait there once more, it is open again.
+    orders(&mut d, hauler, vec![wait(1_000_000), mill()]);
+    d.run(500);
+    assert_eq!(state(&d, hauler), TrainState::WaitStop);
+    let more = tubs(&d);
+    assert!(more > loaded);
+    // Through again, and gone as soon as there is room at the next stop.
+    orders(&mut d, hauler, vec![wait(0), mill()]);
+    d.run(5);
+    assert_eq!(state(&d, hauler), TrainState::DestinationFull);
+    name_stop(&mut d, halts[1], "mill", 1);
+    until(&mut d, 5000, |d| d.world.train_view(hauler).unwrap().stop == halts[1] && state(d, hauler) == TrainState::WaitStop);
+}
+
 /// A single line between two stops, with a place to pass: north track eastward,
 /// south track westward.
 fn single_line() -> Plan {
@@ -639,6 +678,7 @@ fn whole_trains_can_be_restored() {
             current: v.current,
             speed: v.speed as f64 / tp_rail::SPEED_ONE as f64,
             at_stop: standing.then_some((to, 40, 5)),
+            through: false,
             bound_for: Some(to).filter(|_| !standing),
             ..Default::default()
         });
@@ -685,6 +725,7 @@ fn parked_trains_cost_nothing() {
             cars: vec![car("hauler", 20), car("tub", 13)],
             schedule: TrainSchedule { records: vec![TrainRecord::stop("shed", vec![WaitFor::and(WaitCond::Full {})])], interrupts: vec![] },
             at_stop: Some((*all.last().unwrap(), 0, 0)),
+            through: false,
             ..Default::default()
         });
         b.slot(made.unwrap()[0], role::FUEL, 0, ItemStack { item: protos.item("peat-brick").unwrap(), quality: PLAIN, count: 5 });

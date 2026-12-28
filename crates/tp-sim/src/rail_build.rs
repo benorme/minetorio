@@ -55,6 +55,8 @@ pub struct TrainSetup {
     pub speed: f64,
     /// The stop it stands at, ticks since it arrived, and since cargo moved.
     pub at_stop: Option<(EntityId, u64, u64)>,
+    /// Its wait there is over; it only finds no way on, and its wagons are closed.
+    pub through: bool,
     /// The stop it has a place at while on its way.
     pub bound_for: Option<EntityId>,
 }
@@ -65,6 +67,7 @@ pub(crate) struct Restore {
     train: TrainId,
     speed: f64,
     at_stop: Option<(EntityId, u64, u64)>,
+    through: bool,
     bound_for: Option<EntityId>,
 }
 
@@ -169,7 +172,7 @@ impl WorldBuilder {
         let sched = self.w.schedule_set(s, train, &t.schedule, t.current);
         self.count(sched.is_ok());
         self.w.manual_set(s, train, t.manual);
-        self.trains.push(Restore { surface: s, train, speed: t.speed, at_stop: t.at_stop, bound_for: t.bound_for });
+        self.trains.push(Restore { surface: s, train, speed: t.speed, at_stop: t.at_stop, through: t.through, bound_for: t.bound_for });
         Ok(cars)
     }
 
@@ -357,7 +360,11 @@ impl WorldBuilder {
             if let Some((e, waited, idle)) = r.at_stop {
                 let ok = stop(&self.w, e).is_some_and(|x| self.w.rails.nets[s].rail.dock(t, x, waited, idle).is_ok());
                 if ok {
-                    self.w.berth(s, t);
+                    if r.through {
+                        self.w.rails.nets[s].rail.set_through(t).expect("just put there");
+                    } else {
+                        self.w.berth(s, t);
+                    }
                     self.w.train_listen(s, t);
                 }
                 self.count(ok);

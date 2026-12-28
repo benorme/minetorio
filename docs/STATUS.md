@@ -117,14 +117,16 @@ Things that will bite when merging:
    million for 4,200 ticks) and the fluids stage less than half the time, with the same checksums; the table has not been measured
    anew on a quiet machine, nor has anything in the game. 
 
-   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 68 of 120 figures are within 5 %, 81 in
-   the last two minutes, which the check also looks at by themselves, like each surface as a whole. Nauvis makes 101 % over ten
-   minutes and 99 % in the last two (it was 84 % and 72 %), with copper cable and electronic circuits at 97 %. Vulcanus makes 98 %
-   and 99 %. What had held Nauvis back were arms that locked up: one that had part of a hand of cable when its machine got its fill
-   from another arm kept it for good, and never fetched the iron. The check now counts such arms; the game has none, and neither
-   have we. Known faults, the largest first: processing units on Nauvis at ten times the game's number; iron ore and plates there
-   10 % too many, a rise that comes three minutes early; on Vulcanus concrete at 150 %, heavy oil at 127 %, water at 116 %; platforms
-   1 and 7 catch a quarter fewer asteroids than the game's, 5 and 6 many more.
+   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 72 of 118 figures are within 5 %, 77 in
+   the last two minutes, which the check also looks at by themselves, like each surface as a whole. Nauvis makes 98 % over ten
+   minutes and 99 % in the last two (it was 84 % and 72 %), Vulcanus the same. What had held Nauvis back were arms that locked up:
+   one that had part of a hand of cable when its machine got its fill from another arm kept it for good, and never fetched the
+   iron. The check now counts such arms; the game has none, and neither have we. Processing units on Nauvis, for long at ten times
+   the game's number, are at 503 for 577, and iron ore and plates, 10 % too many until then, within 2 %: a held train is now closed
+   to arms, and a freed place at a stop goes to the nearest one (`docs/DESIGN.md` §18). Known faults, the largest first: platform 6
+   catches 2.5 times too many asteroids, platform 5 1.4 times, platforms 1 and 7 a quarter too few; on Vulcanus concrete is at
+   150 %, water and petroleum gas at 117 %, and transport belts stop altogether after eight minutes; 12 holmium plates on Fulgora
+   where the game makes none.
 7. The queue below.
 
 ## Art

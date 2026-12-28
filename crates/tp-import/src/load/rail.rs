@@ -46,6 +46,7 @@ struct Consist {
     manual: bool,
     speed: f64,
     at: Option<(u64, u64, u64)>,
+    through: bool,
     bound: Option<u64>,
 }
 
@@ -193,6 +194,7 @@ impl Builder<'_> {
             current,
             manual: t.manual_mode,
             speed: t.speed,
+            through: at.is_some() && t.state == Some(TrainState::DestinationFull),
             bound: t.path_end_stop.and_then(Ref::unit).filter(|_| at.is_none()),
             at,
         });
@@ -378,6 +380,7 @@ impl Builder<'_> {
             current: t.current,
             manual: t.manual,
             speed: t.speed,
+            through: t.through,
             at_stop: t.at.and_then(|(stop, waited, idle)| Some((unit(stop)?, waited, idle))),
             bound_for: t.bound.and_then(unit),
         };
