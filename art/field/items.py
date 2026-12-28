@@ -517,5 +517,5 @@ for key, caption in (
          notes="The model's middle is the cliff's position. Without its turn it goes from the west to the east.")
 
 # ---- in the water --------------------------------------------------------------------------
-item("fish", "fish", (1, 1), MIDDLE, DECIDED, "A roach: silver sides, dark back, reddish fins, forked tail", laid=dict(rule="swims"), leafy=True,
+item("fish", "fish", (1, 1), MIDDLE, DECIDED, "A roach: silver sides, dark back, reddish fins, forked tail", leafy=True,
      notes="Drawn twice as big as life, nose to the north: the game halves it, turns it by its number and puts it under the surface.")

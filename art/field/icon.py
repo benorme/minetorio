@@ -16,6 +16,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
+import numpy as np
 from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -74,6 +75,11 @@ def pictures(names):
 def digest(a):
     """Of the shape and the colours in steps of eight, so that another machine's rounding does not count."""
     return hashlib.sha256((a // 8).tobytes()).hexdigest()[:16]
+
+
+def digest_of(file):
+    """The same of a file already drawn."""
+    return digest(np.asarray(Image.open(file).convert("RGBA")))
 
 
 def record():

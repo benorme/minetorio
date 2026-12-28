@@ -235,6 +235,8 @@ Counted from the models, not measured in the game. If the mod builds one version
 Vulcanus are made for that: its columns stand side by side, and a cliff leaves out the faces that the pieces before and after it hide,
 so its seam columns are the same in every piece. No rock or cliff has a face that looks down.
 
+The mod keeps its older rocks and cliffs until it does what follows: `NOT_YET` in `art/states.py` holds these families back.
+
 What the game must do:
 
 1. A rock's shape code is `look(key, px, pz)`, its turn and size `wild(key, px, pz)`, all by its position in 1/256 tile. Nothing moves:
@@ -267,12 +269,11 @@ placed is the approved model made small (`icons/placed.py`); the rest is drawn a
 
 What the game must do:
 
-1. Copy them over the mod's `textures/item`. The names are the item's or fluid's own, as `ItemIcons` looks for them, so no code changes. An
-   item and a fluid never share a name, but for the ten parameters, which have no icon here.
-2. Of the 383 old files 67 get no new one: barrels of fluids that cannot be barrelled, loaders, the editor's infinite and linked things,
-   parameters, unknowns, guns built into vehicles, and `science`, `coin`, `cargo-pod`, `space-platform-hub`, `rocket-silo-rocket`. All are hidden or
-   never held. Delete them, or they stay in the old style; `missing` then stands in for them. `art/build.py` still writes the old ones,
-   and its check counts them: take the icons out of it in the same change.
+1. Nothing in its code: the names are the item's or fluid's own, as `ItemIcons` looks for them. An item and a fluid never share a name, but for the ten
+   parameters, which have no icon here. `art/build.py` puts the pictures into the mod's `textures/item`. It draws only those that differ from
+   `icons.json`, and its `--check` compares the files with that record; `icon.py --check` compares the drawings with it.
+2. What has no icon shows `missing`: barrels of fluids that cannot be barrelled, loaders, the editor's infinite and linked things, parameters,
+   unknowns, guns built into vehicles, trees and vents, and `science`, `coin`, `cargo-pod`, `space-platform-hub`, `rocket-silo-rocket`. All are hidden or never held.
 3. In a slot an icon covers 16 by 16 units of the screen: at interface scale 2 one pixel for one pixel, at 4 two for one, at 1 half of them, at 3
    one and a half, which is uneven, as for every texture of 32 pixels. They must be sampled without smoothing. This was read from the code
    (`blitSprite`, and quads from the item atlas), not seen in the game: look at a full chest at scales 2 and 3 first.

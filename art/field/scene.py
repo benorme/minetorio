@@ -65,7 +65,8 @@ class Lib(R.Library):
         return name
 
     def mesh(self, name, shape=0, pose=None):
-        self.ao = ITEMS[name.split("~")[0]]["laid"].get("rule") not in ("wild", "ore", "cliff", "crater", "swims")
+        it = ITEMS[name.split("~")[0]]
+        self.ao = it["laid"].get("rule") not in ("wild", "ore", "cliff", "crater") and it["module"] != "fish"
         return super().mesh(name, shape, pose)
 
 
