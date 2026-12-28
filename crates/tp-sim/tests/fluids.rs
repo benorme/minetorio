@@ -259,12 +259,15 @@ fn a_fluid_chain_runs_through_pipes_and_a_pump() {
     let v = d.world.fluid_view(d.at(3, 12), 0).unwrap();
     assert_eq!((v.fluid, v.filter, v.fill), (ICHOR, ICHOR, 65536));
     assert_eq!(v.temp, 2500);
-    // All is full: the first machine's box holds 1000 and it has stopped.
+    // All is full: the first machine's box holds 1000, the next 10 do not fit, and
+    // it has stopped.
     assert_eq!(d.world.crafter_view(a).unwrap().state, CrafterState::OutputFull);
     let held = d.world.fluid_amounts(a).unwrap().to_vec();
     assert_eq!(held.len(), 2);
-    // Its two openings hold the least there is, and nothing else is missing.
-    assert_eq!(held[1], 1000 * FLUID_ONE - 2);
+    // The second filled up its four crafts when it began its last, and stands with
+    // three. Its two openings hold the least there is, and nothing else is missing.
+    assert_eq!(d.world.fluid_amounts(b).unwrap()[0], 15 * FLUID_ONE);
+    assert_eq!(held[1], 995 * FLUID_ONE - 2);
     assert_eq!(d.world.pump_moved(shunt), Some(0));
     // The shunt is down to its idle draw.
     let idle: u64 = 3 * 1000;
