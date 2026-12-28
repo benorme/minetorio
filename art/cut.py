@@ -1,25 +1,5 @@
-"""What the game lays or stretches between things, cut from the approved designs in field/machines.
-Nothing here is painted anew."""
-
-
-def raised(rail, painters):
-    """The raised straight, which TrackKit.java cuts and lays along every raised line: what the
-    approved ramp arrives at, with the same girders, floor and kerbs and the approved rails and
-    sleepers, on the level."""
-    class Level:
-        length, sleepers, pitch = 64, 4, 16
-
-        def at(self, s):
-            return 0, 32 - s, 0
-
-    m = rail.Model("elevated-straight-rail", (2, 2), "none", res=32, contact=0)
-    way = rail.Way(m, m.part("track"), Level(), [0, 64], rail.H)
-    for i in range(4):
-        way.sleeper(i, ("up", "north", "south", "east", "west"))
-    way.rails(0, [32])
-    rail.deck(way, 0)
-    m.wear = painters.Wear(painters.MIDDLE)
-    return m
+"""What the game puts between things, cut from the approved designs in field/machines. Nothing here is
+painted anew. (Track is cut by field/track.py.)"""
 
 
 def drawbar(trains, painters):
@@ -31,7 +11,7 @@ def drawbar(trains, painters):
     return m
 
 
-MODELS = {"elevated-straight-rail": ("rail", raised), "kit-drawbar": ("trains", drawbar)}
+MODELS = {"kit-drawbar": ("trains", drawbar)}
 
 
 def couplers(j):

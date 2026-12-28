@@ -80,7 +80,6 @@
   "electric-furnace",
   "electric-mining-drill",
   "electromagnetic-plant",
-  "elevated-straight-rail",
   "express-loader",
   "express-splitter",
   "express-transport-belt",
@@ -603,6 +602,7 @@
   "half-diagonal-rail": "track: extrude the track kit along the path (TPMODEL.md)",
   "curved-rail-a": "track: extrude the track kit along the path (TPMODEL.md)",
   "curved-rail-b": "track: extrude the track kit along the path (TPMODEL.md)",
+  "elevated-straight-rail": "track: extrude the track kit along the path (TPMODEL.md)",
   "elevated-curved-rail-a": "track: extrude the track kit along the path (TPMODEL.md)",
   "elevated-curved-rail-b": "track: extrude the track kit along the path (TPMODEL.md)",
   "elevated-half-diagonal-rail": "track: extrude the track kit along the path (TPMODEL.md)",
@@ -889,8 +889,7 @@
    "straight-rail",
    "rail-ramp",
    "rail-support",
-   "train-stop",
-   "elevated-straight-rail"
+   "train-stop"
   ],
   "signals": [
    "rail-signal",

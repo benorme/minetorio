@@ -191,10 +191,9 @@ Belt codes are relative to the belt's own direction.
 
 ## Track
 
-`TrackKit.java` cuts `straight-rail` and `elevated-straight-rail` into rails,
-sleepers and ballast or deck, and lays them along the line of each piece
-(`TrackPath.java`), so all kinds of curve come from the one approved straight.
-Ramps are the `rail-ramp` model. Raised track lies 3 tiles up. Vehicles stand on
+`track.json` and `textures/block/track/track.png` are all of track but the ramp:
+see `field/TRACK.md`. `TrackKit.java` makes a mesh of each kind of piece, turn and
+height once, and every piece in the world is one of those, moved. Ramps are the `rail-ramp` model. Raised track lies 3 tiles up. Vehicles stand on
 the track's own height. `kit-drawbar` is stretched between couplers of a train
 that do not meet.
 

@@ -228,6 +228,8 @@ def build():
         files["textures/effect/%s.png" % name] = png(face)
     for s in effects.HAZE:                          # the one place alpha is not 0 or 255
         files["textures/effect/haze_%d.png" % s] = png(*effects.haze(s))
+    files["track.json"] = field().track_json().encode()                 # the rule and its one texture: field/TRACK.md
+    files[field().TRACK_PNG] = raw(field().image(field().track.export()[1]))
     from models import ALIASES, SKIPPED
     wild = {n for f in ("nature", "fauna", "wrecks") for n in index[f]} - {"captive-biter-spawner"}
     wild |= {a for a, t in ALIASES.items() if t["model"] in wild or t["model"].startswith("kit-")}

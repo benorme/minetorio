@@ -64,7 +64,7 @@ public final class BakedTpModel {
 	/** Blocks to a model unit: how big models are drawn. */
 	static final float BLOCK = (float) Scale.BLOCKS_PER_TILE / ModelBox.UNITS;
 	/** How far off, of full brightness, the light of a face may be anywhere before it is cut finer. */
-	static final float TOLERANCE = 0.1f;
+	public static final float TOLERANCE = 0.1f;
 	/** Still faces that reach further out of the footprint than this, in units, are left to a group: the game hides a chunk's mesh when the chunk is out of sight. */
 	private static final float REACH = 12;
 	private static final int MOST_CUTS = 10;

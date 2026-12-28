@@ -38,7 +38,7 @@ public final class Models {
 	static final Identifier PLAIN = Identifier.withDefaultNamespace("block/white_concrete");
 	private static final FileToIdConverter FILES = FileToIdConverter.json("tpmodels");
 
-	private static volatile Models current = new Models(new Source(Map.of(), Map.of(), Map.of()), id -> {
+	private static volatile Models current = new Models(new Source(Map.of(), Map.of(), Map.of(), null), id -> {
 		throw new IllegalStateException("Models are not baked yet");
 	});
 
@@ -46,8 +46,8 @@ public final class Models {
 	private record Alias(String model, float scale) {
 	}
 
-	/** Everything read from {@code tpmodels/}. */
-	private record Source(Map<String, TpModel> models, Map<String, Alias> aliases, Map<String, String> skipped) {
+	/** Everything read from {@code tpmodels/}, and how track is laid. */
+	private record Source(Map<String, TpModel> models, Map<String, Alias> aliases, Map<String, String> skipped, @Nullable JsonObject track) {
 	}
 
 	private static final BakedTpModel.BakedQuad[] NO_QUADS = {};
@@ -59,10 +59,12 @@ public final class Models {
 	/** What other things are made from. Apart from the above, since track has a prototype of the same name that draws nothing where it stands. */
 	private final Map<String, BakedTpModel> kit = new ConcurrentHashMap<>();
 	private final Function<Identifier, TextureAtlasSprite> sprites;
+	private final @Nullable TrackKit rails;
 
 	private Models(Source source, Function<Identifier, TextureAtlasSprite> sprites) {
 		this.source = source;
 		this.sprites = sprites;
+		this.rails = source.track == null ? null : new TrackKit(source.track, sprites);
 	}
 
 	public static Models current() {
@@ -92,11 +94,11 @@ public final class Models {
 
 	/** What track, if any, lies on a tile, relative to that tile. */
 	public BakedTpModel.BakedQuad[] track(SimClient.Statics statics, int x, int z) {
-		if (statics.rails().length == 0) {
+		if (statics.rails().length == 0 || this.rails == null) {
 			return NO_QUADS;
 		}
 
-		return this.tracks.computeIfAbsent(statics.rails(), r -> TrackKit.tiles(this, statics.rails(), x >> 5, z >> 5))
+		return this.tracks.computeIfAbsent(statics.rails(), r -> this.rails.tiles(r, named("rail-ramp", 4, 16), x >> 5, z >> 5))
 				.getOrDefault(ChunkData.index(x, z), NO_QUADS);
 	}
 
@@ -165,8 +167,16 @@ public final class Models {
 			}
 		}
 
+		JsonObject track = null;
+
+		try (Reader reader = resources.openAsReader(Throughput.id("track.json"))) {
+			track = GsonHelper.parse(reader);
+		} catch (IOException | JsonParseException ex) {
+			Throughput.LOG.error("There will be no track: {}", ex.toString());
+		}
+
 		Throughput.LOG.info("Loaded {} tpmodels, {} aliases", out.size(), aliases.size());
-		return new Source(out, aliases, skipped);
+		return new Source(out, aliases, skipped, track);
 	}
 
 	private record Root(Source source) implements BlockStateModel.UnbakedRoot {
