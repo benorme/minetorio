@@ -131,11 +131,11 @@ fn every_network_of_the_export() {
     let kinds = read(dir.join("defines.json"));
     let order = |n: &str| kinds.get("robot_order_type").get(n).int();
     let (pickup, deliver, construct) = (order("pickup"), order("deliver"), order("construct"));
-    let mut b = WorldBuilder::new(p.clone(), 1);
+    let mut b = tp_sim::testing::builder(p.clone(), 1);
     lines(dir.join("forces.jsonl"), |l| {
         let f = Json::parse(l);
         if f.get("name").str() == Some("player") {
-            let to = &mut b.force(ForceId(0)).bonuses;
+            let to = &mut b.force(tp_sim::testing::PLAYER).bonuses;
             to.robot_speed = f2i(f.get("worker_robots_speed_modifier").num().unwrap_or(0.0) * BP as f64) as i32;
             to.robot_cargo = f.get("worker_robots_storage_bonus").int() as u32;
         }
@@ -173,7 +173,7 @@ fn every_network_of_the_export() {
             let pos = Pos::new(e.get("x").int() as i32, e.get("y").int() as i32);
             let info = |name: &Json| {
                 let proto = p.entity(name.str()?)?;
-                Some(EntityInfo { pos, proto, surface: s, dir: Dir(e.get("dir").int() as u8), quality: quality(e.get("quality")), force: ForceId(0) })
+                Some(EntityInfo { pos, proto, surface: s, dir: Dir(e.get("dir").int() as u8), quality: quality(e.get("quality")), force: tp_sim::testing::PLAYER })
             };
             let id = e.get("id").int();
             let inventory = |n: &str| e.get("inventories").list().iter().find(|i| i.get("name").str() == Some(n)).cloned().unwrap_or(Json::Null);
@@ -266,7 +266,7 @@ fn every_network_of_the_export() {
         let cargo = cargo.and_then(|i| i.get("slots").list().first()).map_or(ItemStack::EMPTY, row);
         b.robot(RobotSetup {
             surface: *surface,
-            force: ForceId(0),
+            force: tp_sim::testing::PLAYER,
             item: e.get("name").str().and_then(|n| p.item(n)).unwrap(),
             quality: quality(e.get("quality")),
             pos: *pos,

@@ -35,7 +35,7 @@ fn ghost(d: &mut Driver, n: &str, x: i32, y: i32) {
     let proto = d.world.protos().entity(n).unwrap();
     let (w, h) = d.world.protos().entities[proto.idx()].size(Dir::N);
     let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
-    d.act(ActionKind::PlaceGhost { surface: S, proto, pos, dir: Dir::N, quality: Q, force: ForceId(0) });
+    d.act(ActionKind::PlaceGhost { surface: S, proto, pos, dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER });
 }
 fn robots(d: &mut Driver, nest: EntityId, kind: &str, n: u32) {
     d.put(nest, role::ROBOTS, kind, n);
@@ -113,10 +113,10 @@ fn a_requester_stays_stocked_while_an_arm_drains_it() {
 #[test]
 fn throughput_follows_from_speed_payload_and_distance() {
     for (dist, bp, cargo) in [(16, 0, 0), (12, 10_000, 1)] {
-        let mut b = WorldBuilder::new(Arc::new(rt::protos()), 1);
+        let mut b = tp_sim::testing::builder(Arc::new(rt::protos()), 1);
         b.surface("", Pos::new(0, 0), Day::default());
         b.free_power(S);
-        let f = b.force(ForceId(0));
+        let f = b.force(tp_sim::testing::PLAYER);
         (f.bonuses.robot_speed, f.bonuses.robot_cargo) = (bp, cargo);
         let mut d = yard();
         d = d.resume(b.finish());
@@ -227,7 +227,7 @@ fn sections_multiply_add_up_and_share_their_group() {
 
 /// A nest on a real grid with a bin run that makes its robot charge.
 fn charge_time(share: u64) -> (u64, u64) {
-    let mut b = WorldBuilder::new(Arc::new(rt::protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(rt::protos()), 1);
     let p = b.protos().clone();
     b.surface("", Pos::new(0, 0), Day::default());
     b.auto_wires(true);
@@ -235,13 +235,13 @@ fn charge_time(share: u64) -> (u64, u64) {
         let proto = p.entity(n).unwrap();
         let (w, h) = p.entities[proto.idx()].size(Dir::N);
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: Q, force: ForceId(0) }).unwrap()
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER }).unwrap()
     };
     put("mast", 0, 0);
     let (nest, dynamo) = (put("zz-nest", 1, 1), put("dynamo", -3, 0));
     let robot = RobotSetup {
         surface: S,
-        force: ForceId(0),
+        force: tp_sim::testing::PLAYER,
         item: p.item("zz-porter").unwrap(),
         quality: Q,
         pos: Pos::new(3 * FX, 3 * FX),
@@ -411,19 +411,19 @@ fn ghosts_are_built_and_marked_entities_taken_to_storage() {
 
 #[test]
 fn a_hundred_thousand_robots_in_flight_cost_the_stage_nothing() {
-    let mut b = WorldBuilder::new(Arc::new(rt::protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(rt::protos()), 1);
     let p = b.protos().clone();
     b.surface("", Pos::new(0, 0), Day::default());
     b.free_power(S);
     for i in 0..600 {
         let pos = Pos::new((i % 25) * 40 * FX, i / 25 * 40 * FX);
         let proto = p.entity("zz-nest").unwrap();
-        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: Q, force: ForceId(0) }).unwrap();
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER }).unwrap();
     }
     for i in 0..100_000i32 {
         b.robot(RobotSetup {
             surface: S,
-            force: ForceId(0),
+            force: tp_sim::testing::PLAYER,
             item: p.item("zz-porter").unwrap(),
             quality: Q,
             pos: Pos::new(-2000 * FX - i % 1000 * 50, i / 1000 * 2000),
@@ -632,7 +632,7 @@ fn replay(seed: u64) {
 fn builder_and_actions_make_the_same_robots() {
     let parts = [("zz-nest", 6, 6), ("claw", 16, 1), ("bin", 16, 0), ("zz-bin-offer", 0, 0), ("zz-bin-call", 16, 2), ("zz-bin-keep", 3, 0), ("zz-bin-shed", 5, 0)];
     let mut d = Driver::powered(rt::protos());
-    let mut b = WorldBuilder::new(Arc::new(rt::protos()), 77);
+    let mut b = tp_sim::testing::builder(Arc::new(rt::protos()), 77);
     let p = b.protos().clone();
     b.surface("", Pos::new(0, 0), Day::default());
     b.auto_wires(true);
@@ -642,7 +642,7 @@ fn builder_and_actions_make_the_same_robots() {
         let proto = p.entity(n).unwrap();
         let (w, h) = p.entities[proto.idx()].size(Dir::N);
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: Q, force: ForceId(0) }).unwrap();
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER }).unwrap();
     }
     let id = |n: &str| EntityId(parts.iter().position(|p| p.0 == n).unwrap() as u32);
     let sections = vec![section(vec![want(&d, "ratchet", 45, 90)])];
@@ -671,7 +671,7 @@ fn builder_and_actions_make_the_same_robots() {
     b.deconstruct(id("bin"));
     let post = p.entity("zz-post").unwrap();
     let pos = Pos::new(12 * FX + FX / 2, 9 * FX + FX / 2);
-    b.ghost(EntityInfo { pos, proto: post, surface: S, dir: Dir::N, quality: Q, force: ForceId(0) }).unwrap();
+    b.ghost(EntityInfo { pos, proto: post, surface: S, dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER }).unwrap();
     for (kind, n) in [("zz-porter", 12), ("zz-mason", 3)] {
         b.docked_robots(id("zz-nest"), d.stack(kind, n), None);
     }
@@ -689,7 +689,7 @@ fn builder_and_actions_make_the_same_robots() {
 /// Robots set down in the middle of what an export says they were doing.
 #[test]
 fn robots_in_flight_take_up_their_tasks() {
-    let mut b = WorldBuilder::new(Arc::new(rt::protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(rt::protos()), 1);
     let p = b.protos().clone();
     b.surface("", Pos::new(0, 0), Day::default());
     b.free_power(S);
@@ -697,7 +697,7 @@ fn robots_in_flight_take_up_their_tasks() {
         let proto = p.entity(n).unwrap();
         let w = p.entities[proto.idx()].w as i32;
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: Q, force: ForceId(0) }).unwrap()
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER }).unwrap()
     };
     let (_, offer, call, keep, old) = (put("zz-nest", 6, 6), put("zz-bin-offer", 0, 0), put("zz-bin-call", 16, 0), put("zz-bin-keep", 3, 0), put("bin", 10, 0));
     let stack = |n: &str, count| ItemStack { item: p.item(n).unwrap(), quality: Q, count };
@@ -706,7 +706,7 @@ fn robots_in_flight_take_up_their_tasks() {
     let f = RequestFilter { item: stack("ratchet", 1).item, quality: Q, min: 4, max: NO_MAX };
     b.requests(call, vec![section(vec![f])], RequestRules::default());
     b.deconstruct(old);
-    let post = |x: i32| EntityInfo { pos: Pos::new(x * FX + 128, 128), proto: p.entity("zz-post").unwrap(), surface: S, dir: Dir::N, quality: Q, force: ForceId(0) };
+    let post = |x: i32| EntityInfo { pos: Pos::new(x * FX + 128, 128), proto: p.entity("zz-post").unwrap(), surface: S, dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER };
     let (g1, g2) = (b.ghost(post(12)).unwrap(), b.ghost(post(14)).unwrap());
     let none = ItemStack::EMPTY;
     let robots = [
@@ -720,7 +720,7 @@ fn robots_in_flight_take_up_their_tasks() {
     ];
     for (i, (kind, cargo, task)) in robots.into_iter().enumerate() {
         let pos = Pos::new(4 * FX, i as i32 * FX);
-        b.robot(RobotSetup { surface: S, force: ForceId(0), item: p.item(kind).unwrap(), quality: Q, pos, energy: BATTERY, cargo, task });
+        b.robot(RobotSetup { surface: S, force: tp_sim::testing::PLAYER, item: p.item(kind).unwrap(), quality: Q, pos, energy: BATTERY, cargo, task });
     }
     assert_eq!(b.ignored, 0);
     let mut w = b.finish();

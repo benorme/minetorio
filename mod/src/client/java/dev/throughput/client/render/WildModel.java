@@ -158,7 +158,7 @@ final class WildModel {
 	/** Draws the share that a tile has of one; see {@link #share}. */
 	void emit(QuadEmitter out, ChunkData.Entity e, int minX, int minZ, int w, int h, int x, int z, boolean whole, Share share) {
 		emit(out, this.wild.look(e.x(), e.z(), e.shape()), (float) this.wild.turn(e.x(), e.z()) / this.wild.turns(), this.wild.scale(e.x(), e.z()),
-				minX - x + w / 2f + Wild.stray(e.x(), minX, w), minZ - z + h / 2f + Wild.stray(e.z(), minZ, h), whole, share);
+				minX - x + w / 2f + this.wild.stray(e.x(), e.z(), minX, w, true), minZ - z + h / 2f + this.wild.stray(e.x(), e.z(), minZ, h, false), whole, share);
 	}
 
 	/** Draws one round a point given in tiles from the tile being drawn; {@code turns} is clockwise, 1 being all the way round. */

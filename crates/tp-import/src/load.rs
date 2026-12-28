@@ -751,8 +751,8 @@ impl Sink for Builder<'_> {
     fn combinator(&mut self, _: u64, p: Option<&CombinatorParams<'_>>, b: Option<&ControlBehavior<'_>>) -> Take {
         self.set_combinator(p, b)
     }
-    fn loose_item(&mut self, _: Pos, stack: ItemStack) -> Take {
-        self.summary.wait_items("ground", stack.count);
+    fn loose_item(&mut self, pos: Pos, stack: ItemStack) -> Take {
+        self.b.lay(self.surface, pos, stack);
         Ok(())
     }
     fn special(&mut self, _: u64, e: &Entity<'_>) -> Take {

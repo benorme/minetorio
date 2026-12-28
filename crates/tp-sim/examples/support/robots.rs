@@ -24,18 +24,18 @@ const ROUNDS: u32 = 5;
 pub fn run(ticks: u32, allocs: impl Fn() -> u64) {
     let p = Arc::new(rt::protos());
     let mut rng = Rng::new(3);
-    let mut b = WorldBuilder::new(p.clone(), 1);
+    let mut b = tp_sim::testing::builder(p.clone(), 1);
     b.surface("robots", Pos::new(0, 0), Day::default());
     b.free_power(S);
     // 0.3 tiles per tick and five items per robot.
-    let f = b.force(ForceId(0));
+    let f = b.force(tp_sim::testing::PLAYER);
     (f.bonuses.robot_speed, f.bonuses.robot_cargo) = (14_000, 3);
     let start = Instant::now();
     let place = |b: &mut WorldBuilder, n: &str, x: i32, y: i32| {
         let proto = p.entity(n).unwrap();
         let w = p.entities[proto.idx()].w as i32;
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force: ForceId(0) }).ok()
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force: tp_sim::testing::PLAYER }).ok()
     };
     // The items of `testing::protos`, in two qualities.
     let kinds = 18;

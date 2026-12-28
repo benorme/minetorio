@@ -75,6 +75,13 @@ pub(crate) struct LanePoint {
     pub over: i32,
 }
 impl LanePoint {
+    /// The line that something dropped at the point goes on.
+    pub fn side(&self) -> usize {
+        match self.right {
+            0 => crate::tune::CENTRE_DROP_LANE,
+            r => (r > 0) as usize,
+        }
+    }
     /// Where on line `k` something dropped at the point goes; see `drop_place`.
     pub fn drop_at(&self, k: usize) -> u16 {
         (self.pos[k] as i32 + self.over) as i16 as u16
@@ -275,10 +282,12 @@ impl World {
     }
 
     /// Other tiles in a chunk. Arms look again where ground came to swallow what
-    /// they drop, or ceased to.
+    /// they drop, or to hold it, or ceased to.
     pub(crate) fn ground_changed(&mut self, s: SurfaceId, cx: i32, cy: i32, old: &[TileId], new: &[TileId]) {
         let swallows = |t: &TileId| self.protos.tiles.get(t.idx()).is_some_and(|t| t.swallows);
-        if old.iter().zip(new).any(|(a, b)| a != b && swallows(a) != swallows(b)) {
+        let holds = |t: &TileId| self.protos.tiles.get(t.idx()).is_none_or(|t| t.holds);
+        if old.iter().zip(new).any(|(a, b)| a != b && (swallows(a) != swallows(b) || holds(a) != holds(b))) {
+            self.ground_lost(s, cx, cy);
             self.touched(s, TileRect { x0: cx * CHUNK, y0: cy * CHUNK, w: CHUNK, h: CHUNK });
         }
     }

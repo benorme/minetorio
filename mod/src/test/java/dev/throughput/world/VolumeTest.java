@@ -126,8 +126,8 @@ class VolumeTest {
 							continue;
 						}
 
-						double dx = (x - w / 2.0 - Wild.stray(e.x(), e.minX(p), p.w()) * Scale.BLOCKS_PER_TILE) / size;
-						double dz = (z - h / 2.0 - Wild.stray(e.z(), e.minZ(p), p.h()) * Scale.BLOCKS_PER_TILE) / size;
+						double dx = (x - w / 2.0 - m.wild().stray(e.x(), e.z(), e.minX(p), p.w(), true) * Scale.BLOCKS_PER_TILE) / size;
+						double dz = (z - h / 2.0 - m.wild().stray(e.x(), e.z(), e.minZ(p), p.h(), false) * Scale.BLOCKS_PER_TILE) / size;
 						double at = rock.at((float) (dx * Math.cos(turn) + dz * Math.sin(turn)), (float) (dz * Math.cos(turn) - dx * Math.sin(turn))) * size / 16;
 						stood++;
 						inside += at > floor + 1.62 ? 1 : 0;
@@ -140,6 +140,46 @@ class VolumeTest {
 		}
 
 		assertTrue(rocks >= 25, "some went missing");
+	}
+
+	/** One walks up to a trunk and not to its tile: what is solid is the block it stands in, and at most the ones it reaches well into. */
+	@Test
+	void aTreeIsSolidWhereItStands() {
+		int trees = 0;
+
+		for (String name : ModelInfo.families().get("trees")) {
+			ModelInfo m = ModelInfo.of(name);
+			Protos.EntityProto p = new Protos.EntityProto(name, m.w(), m.h(), 1, 0, 0, 0, 0);
+			Volume v = Volume.filled(p);
+
+			// Low enough to walk through, all of it.
+			if (m.boxes().isEmpty()) {
+				continue;
+			}
+
+			trees++;
+			int full = 0;
+			int n = 2000;
+
+			for (int i = 0; i < n; i++) {
+				ChunkData.Entity e = new ChunkData.Entity(1, 0, i * 977 - 200_000, i * 1361 - 300_000, 0, 0, 0);
+				double x = Scale.blocks(e.minX(p) + p.w() / 2.0 + m.wild().stray(e.x(), e.z(), e.minX(p), p.w(), true));
+				double z = Scale.blocks(e.minZ(p) + p.h() / 2.0 + m.wild().stray(e.x(), e.z(), e.minZ(p), p.h(), false));
+				long under = v.column(e, p, (int) Math.floor(x), (int) Math.floor(z));
+				assertTrue(under > 1, name + " can be walked through at its middle");
+
+				for (int bx = Scale.block(e.minX(p)); bx < Scale.block(e.minX(p) + p.w()); bx++) {
+					for (int bz = Scale.block(e.minZ(p)); bz < Scale.block(e.minZ(p) + p.h()); bz++) {
+						full += v.column(e, p, bx, bz) > 1 ? 1 : 0;
+					}
+				}
+			}
+
+			// Only one of them lies, on 16 blocks. The thickest that stands is a little wider than a block.
+			assertTrue(full >= n && full < n * (name.equals("dead-dry-hairy-tree") ? 5 : 2.5), name + " fills " + full / (double) n + " blocks");
+		}
+
+		assertTrue(trees > 10, trees + " trees");
 	}
 
 	/**

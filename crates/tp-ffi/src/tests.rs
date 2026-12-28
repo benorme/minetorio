@@ -61,7 +61,7 @@ impl Drop for Temp {
 
 /// A real world with one empty surface, opened from a plain `World::save`.
 fn bare(name: &str, free_power: bool) -> W {
-    let mut w = World::new(Arc::new(protos()), 7);
+    let mut w = tp_sim::testing::builder(Arc::new(protos()), 7).finish();
     w.push_action(Action { tick: 0, player: PlayerId(0), seq: 0, kind: ActionKind::CreateSurface {} }).unwrap();
     w.tick();
     if free_power {
@@ -226,7 +226,7 @@ fn build_dir(proto: &str, tx: i32, ty: i32, dir: Dir) -> ActionKind {
     let id = p.entity(proto).unwrap();
     let (w, h) = p.entities[id.idx()].size(dir);
     let pos = Pos::new(tx * FX + w * FX / 2, ty * FX + h * FX / 2);
-    ActionKind::Build { surface: SurfaceId(0), proto: id, pos, dir, quality: tp_sim::testing::PLAIN, force: ForceId(0) }
+    ActionKind::Build { surface: SurfaceId(0), proto: id, pos, dir, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER }
 }
 fn tile(name: &str) -> TileId {
     protos().tile(name).unwrap()
@@ -693,7 +693,7 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
 fn game_test_fixture_is_current() {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/yard.tps");
     if blessing() {
-        let mut w = World::new(Arc::new(yard_protos()), 7);
+        let mut w = tp_sim::testing::builder(Arc::new(yard_protos()), 7).finish();
         let mut seq = 0;
         let mut act = |w: &mut World, kind| {
             seq += 1;
@@ -717,7 +717,7 @@ fn game_test_fixture_is_current() {
                     let pos = Pos::new(x * FX + pw * FX / 2, y * FX + ph * FX / 2);
                     // The second surface is bog, which only overlays may stand on.
                     if s == 1 { continue; }
-                    act(&mut w, ActionKind::Build { surface: SurfaceId(s), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: ForceId(0) });
+                    act(&mut w, ActionKind::Build { surface: SurfaceId(s), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
                     let mut fill = |w: &mut World, role, item: &str, count| {
                         let stack = ItemStack { item: w.protos().item(item).unwrap(), quality: tp_sim::testing::PLAIN, count };
                         act(w, ActionKind::PutStack { entity: EntityId(id), role, slot: tp_sim::action::ANY_SLOT, stack });
@@ -777,7 +777,7 @@ fn demo_actions_events_and_queries() {
     let w = demo();
     let pos = Pos::new(20 * 256 + 128, 20 * 256 + 128);
     let crate_ = ActionKind::Build {
-        surface: SurfaceId(0), proto: EntityProtoId(synth::CRATE), pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0),
+        surface: SurfaceId(0), proto: EntityProtoId(synth::CRATE), pos, dir: Dir::N, quality: QualityId(0), force: tp_sim::testing::PLAYER,
     };
     // The second build hits the same tile and must be refused.
     w.push(0, 0, 0, crate_.clone());
@@ -1020,7 +1020,7 @@ fn tables_have_every_row() {
         (TABLE_QUALITIES, p.qualities.len()),
         (TABLE_RESOURCES, p.resources.len()),
         (TABLE_TECHS, p.techs.len()),
-        (TABLE_FORCES, 0), // none is known before something belongs to one
+        (TABLE_FORCES, 3), // the players' is number two, as in the game
     ];
     for world in [&w, &demo()] {
         for (kind, len) in lens {
@@ -1136,7 +1136,7 @@ fn line(name: &str) -> W {
     act(recipe(part::BENCH, "press-ratchet"));
     act(put(44, role::MAIN, "plate-blank", 3000));
     act(put(part::STUDY, role::INPUT, "ratchet", 3));
-    act(ActionKind::SetResearch { force: ForceId(0), tech: protos().tech("broad-claws").unwrap(), queue: false });
+    act(ActionKind::SetResearch { force: tp_sim::testing::PLAYER, tech: protos().tech("broad-claws").unwrap(), queue: false });
     act(ActionKind::SetFilter { entity: EntityId(part::CLAW), role: role::MAIN, slot: 1, item: protos().item("plate-blank").unwrap() });
     act(ActionKind::SetFilter { entity: EntityId(part::BIN), role: role::MAIN, slot: 39, item: protos().item("ash").unwrap() });
     act(ActionKind::SetBar { entity: EntityId(part::BIN), role: role::MAIN, bar: 20 });
@@ -1427,7 +1427,7 @@ fn readers_do_not_disturb_a_powered_line() {
 
 #[test]
 fn each_player_has_the_force_the_world_gives_it() {
-    let mut b = tp_sim::WorldBuilder::new(Arc::new(protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(protos()), 1);
     b.surface("", Pos::new(0, 0), Day::default());
     b.default_force(ForceId(2));
     b.player(PlayerId(7), ForceId(0));
@@ -1483,7 +1483,7 @@ fn poles_of_the_real_world_report_their_network() {
 fn java_circuit_fixture_is_current() {
     use tp_circuit::{Entry, Op, Operand, Params, Section};
     let w = fixture("circuits.tps", || {
-        let mut w = World::new(Arc::new(tp_sim::testing_circuits::protos()), 7);
+        let mut w = tp_sim::testing::builder(Arc::new(tp_sim::testing_circuits::protos()), 7).finish();
         let mut seq = 0;
         let mut act = |w: &mut World, kind| {
             seq += 1;
@@ -1500,7 +1500,7 @@ fn java_circuit_fixture_is_current() {
             let proto = w.protos().entity(name).unwrap();
             let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
             let pos = Pos::new(i as i32 * 3 * FX + pw * FX / 2, ph * FX / 2);
-            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: ForceId(0) });
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
         }
         w.tick();
         let sig = |w: &World, n: &str| w.protos().signals.named(n);
@@ -1542,9 +1542,9 @@ fn java_recipes_fixture_is_current() {
         (0..2).for_each(|i| techs[i].1.effects.push(TechEffect::UnlockRecipe { recipe: locked[i] }));
         p.techs = Table::new(techs).unwrap();
         p.index();
-        let mut b = tp_sim::WorldBuilder::new(Arc::new(p), 1);
+        let mut b = tp_sim::testing::builder(Arc::new(p), 1);
         let s = b.surface("", Pos::new(0, 0), Day::default());
-        b.force(ForceId(0)).levels[0] = 1;
+        b.force(tp_sim::testing::PLAYER).levels[0] = 1;
         for (name, x) in [("bench-mid", 0), ("crate", 4)] {
             let ActionKind::Build { proto, pos, dir, quality, force, .. } = build(name, x, 0) else { unreachable!() };
             b.entity(tp_sim::EntityInfo { pos, proto, surface: s, dir, quality, force }).unwrap();
@@ -1576,7 +1576,7 @@ fn java_line_fixture_is_current() {
 
 #[test]
 fn any_surface_can_be_viewed_and_queried() {
-    let mut b = tp_sim::WorldBuilder::new(Arc::new(protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(protos()), 1);
     for (i, name) in ["home", "", "moon"].iter().enumerate() {
         let s = b.surface(name, Pos::new(i as i32 * 256 * 10, -256), Day::default());
         b.free_power(s);
@@ -1722,7 +1722,7 @@ fn sections_equal_the_world_read_from_scratch() {
     let seeds = std::env::var("SEEDS").map_or(12, |n| n.parse().unwrap());
     for seed in 0..seeds {
         let mut rng = Rng::new(seed);
-        let mut w = World::new(Arc::new(protos()), seed);
+        let mut w = tp_sim::testing::builder(Arc::new(protos()), seed).finish();
         w.push_action(Action { tick: 0, player: PlayerId(0), seq: 0, kind: ActionKind::CreateSurface {} }).unwrap();
         w.tick();
         tp_sim::testing::free_power(&mut w, SurfaceId(0));
@@ -1779,7 +1779,7 @@ fn sections_equal_the_world_read_from_scratch() {
 #[test]
 fn a_jammed_line_rebuilds_nothing() {
     // A bin emptied onto a belt that goes nowhere, and a bench that is full.
-    let mut w = World::new(Arc::new(protos()), 1);
+    let mut w = tp_sim::testing::builder(Arc::new(protos()), 1).finish();
     w.push_action(Action { tick: 0, player: PlayerId(0), seq: 0, kind: ActionKind::CreateSurface {} }).unwrap();
     w.tick();
     tp_sim::testing::free_power(&mut w, SurfaceId(0));
@@ -2143,7 +2143,7 @@ fn rail_yard() -> World {
     }
     for (name, pos, dir) in &laid {
         let proto = d.world.protos().entity(name).unwrap();
-        d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: *pos, dir: *dir, quality: tp_sim::testing::PLAIN, force: ForceId(0) });
+        d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: *pos, dir: *dir, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
     }
     d.run(1);
     let id = |name: &str, n: usize| EntityId(laid.iter().enumerate().filter(|l| l.1 .0 == name).nth(n).unwrap().0 as u32);
@@ -2296,7 +2296,7 @@ fn chunks_list_all_track_that_touches_them() {
         }
         for l in &pen.laid {
             let proto = d.world.protos().entity(&l.name).unwrap();
-            d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: l.pos, dir: l.dir, quality: tp_sim::testing::PLAIN, force: ForceId(0) });
+            d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: l.pos, dir: l.dir, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
         }
         d.run(1);
         let (n, out) = track_is_listed_where_it_lies(&d.world);
@@ -2374,7 +2374,7 @@ fn static_looks_carry_joints_wires_and_stops() {
     assert_eq!(wires(0), [(0, 1, WIRE_COPPER, 1), (1, 2, WIRE_COPPER, 1), (1, 3, WIRE_GREEN, 1)]);
     // The one across the border is listed there too, but not as its own.
     assert_eq!(wires(1), [(1, 2, WIRE_COPPER, 0)]);
-    assert_eq!(u32_at(&w.table(TABLE_FORCES), 0), 1);
+    assert_eq!(u32_at(&w.table(TABLE_FORCES), 0), 3);
     let shape = |id| u16_at(&w.entity(id).unwrap(), 20);
     assert_eq!(shape(3), SHAPE_STOPPED);
 
@@ -2404,11 +2404,11 @@ fn what_stands_off_the_grid_is_told_as_it_stands() {
     assert_eq!(tp_sim::view::shape::CLIFF.len(), SHAPE_CLIFF_WAYS as usize);
     assert_eq!(tp_sim::view::shape::CLIFF_LOOSE, [SHAPE_CLIFF_LOOSE_FROM, SHAPE_CLIFF_LOOSE_TO]);
     let p = Arc::new(protos());
-    let mut b = tp_sim::WorldBuilder::new(p.clone(), 1);
+    let mut b = tp_sim::testing::builder(p.clone(), 1);
     let surface = b.surface("moor", Pos::new(0, 0), Default::default());
     let mut put = |name: &str, x, y| {
         let proto = p.entity(name).unwrap();
-        b.entity(tp_sim::entity::EntityInfo { pos: Pos::new(x, y), proto, surface, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: ForceId(0) }).unwrap()
+        b.entity(tp_sim::entity::EntityInfo { pos: Pos::new(x, y), proto, surface, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER }).unwrap()
     };
     let (rim, rock, crate_) = (put("trough", 2701, 733), put("trough", 5133, 733), put("crate", 7171, 733));
     assert!(b.cliff(rim, "south-to-west"));

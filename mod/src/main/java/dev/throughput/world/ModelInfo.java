@@ -20,6 +20,8 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.util.Mth;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,6 +32,8 @@ import org.jspecify.annotations.Nullable;
 public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look, float scale,
 		List<ModelBox> boxes, @Nullable Wild wild, ModelInfo.@Nullable Rock @Nullable [] rocks,
 		@Nullable Solid solid, @Nullable Cliff cliff) {
+	/** Model units to a block. */
+	private static final int BLOCK = ModelBox.UNITS / Scale.BLOCKS_PER_TILE;
 	private static final Map<String, Optional<ModelInfo>> CACHE = new ConcurrentHashMap<>();
 
 	/** The art generator's name for its group, or "". */
@@ -127,7 +131,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 				ModelBox box = ModelBox.read(b.getAsJsonObject(), unit);
 
 				// One walks through the leaves of a tree, not through its trunk.
-				if (!reaches && rocks == null && solid == null && (wild == null || thick(box))) {
+				if (!reaches && rocks == null && solid == null && (wild == null || box.thick())) {
 					boxes.add(box);
 				}
 			}
@@ -184,13 +188,37 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		return out;
 	}
 
-	private static boolean thick(ModelBox b) {
-		for (int k = 0; k < 3; k++) {
-			if (b.to()[k] - b.from()[k] < 2) {
-				return false;
+	/** The same of the boxes of something that grew, on a footprint of so many tiles; null if it has none. */
+	static @Nullable Rock trunk(List<ModelBox> boxes, int w, int h) {
+		int side = 0;
+		float highest = 0;
+
+		for (ModelBox b : boxes) {
+			float[] all = b.bounds();
+			float far = Math.max(Math.max(w * ModelBox.UNITS / 2f - all[0], all[3] - w * ModelBox.UNITS / 2f), Math.max(h * ModelBox.UNITS / 2f - all[2], all[5] - h * ModelBox.UNITS / 2f));
+			side = Math.max(side, 2 * Mth.ceil(far * 4 / BLOCK));
+			highest = Math.max(highest, all[4]);
+		}
+
+		byte[] over = new byte[side * side];
+		Vector3f p = new Vector3f();
+
+		for (ModelBox b : boxes) {
+			Matrix4f back = b.turn() == null ? new Matrix4f() : new Matrix4f(b.turn()).invert();
+
+			for (int k = 0; k < over.length; k++) {
+				float x = (k % side - side / 2 + 0.5f) * BLOCK / 4 + w * ModelBox.UNITS / 2f;
+				float z = (k / side - side / 2 + 0.5f) * BLOCK / 4 + h * ModelBox.UNITS / 2f;
+
+				for (int y = Mth.ceil(highest) - 1; y >= 0; y--) {
+					if (b.holds(back.transformPosition(x, y + 0.5f, z, p), 0.5f)) {
+						over[k] = (byte) Math.max(over[k] & 255, Math.min(255, (y + 1) * 16 / BLOCK));
+						break;
+					}
+				}
 			}
 		}
 
-		return true;
+		return side == 0 ? null : new Rock(Math.min(255, Math.round(highest * 16 / BLOCK)), side, over);
 	}
 }

@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 22;
+pub const SNAPSHOT_VERSION: u32 = 23;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -84,6 +84,8 @@ pub struct World {
     pub(crate) days: Vec<tp_circuit::Day>,
     // --- fluids ---
     pub(crate) pipes: crate::plumbing::Pipes,
+    /// What lies on the ground.
+    pub(crate) ground: crate::ground::Ground,
     // --- robots ---
     pub(crate) robots: Robots,
     // --- rail ---
@@ -126,7 +128,7 @@ macro_rules! world_state {
     ($m:ident) => {
         $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, cliffs, chests, crafters,
             belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces,
-            circ, pipes,
+            circ, pipes, ground,
             // --- robots ---
             robots,
             // --- rail ---
@@ -190,6 +192,7 @@ impl World {
             poles: Vec::new(),
             sources: Vec::new(),
             forces: Vec::new(),
+            ground: Default::default(),
             pipes: Default::default(),
             rails: Default::default(),
             beacons: Default::default(),
@@ -739,7 +742,7 @@ impl World {
             }
             ActionKind::Build { surface, proto, pos, dir, quality, force } => {
                 let force = self.acting_force(player, force)?; // world-fix
-                self.build(EntityInfo { pos, proto, surface, dir, quality, force })?;
+                self.build(EntityInfo { pos, proto, surface, dir, quality, force }, player)?;
             }
             ActionKind::Mine { entity } => self.mine(entity, player)?,
             ActionKind::Rotate { entity, dir } => self.rotate(entity, dir)?,
@@ -1016,7 +1019,8 @@ impl World {
         Ok(())
     }
 
-    pub(crate) fn build(&mut self, info: EntityInfo) -> Result<(), Reject> {
+    /// What lies in the way goes to `by`.
+    pub(crate) fn build(&mut self, info: EntityInfo, by: PlayerId) -> Result<(), Reject> {
         self.vet(&info)?;
         let protos = self.protos.clone();
         let p = &protos.entities[info.proto.idx()];
@@ -1029,6 +1033,7 @@ impl World {
         let id = self.place(info, class, p.solid, true);
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
+        self.ground_built_on(id, surface, self.rect(&info), by);
         self.masks_changed(around, id); // world-fix
         self.site_built(&info); // robots
         Ok(())
@@ -1380,7 +1385,7 @@ impl World {
             ("inventories", self.inv.heap_bytes()),
             ("wheel", self.wheel.heap_bytes()),
             ("crafters", self.crafters.heap_bytes()),
-            ("inserters", self.inserters.heap_bytes()),
+            ("inserters", self.inserters.heap_bytes() + self.ground_bytes()),
             ("belts", self.belts.iter().map(|b| b.net.stats().heap_bytes).sum()),
         ]
     }

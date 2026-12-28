@@ -31,11 +31,12 @@ public final class Volume {
 	private final int h;
 	/** Per block of it, row by row: how many quarters of each level are filled, lowest first. */
 	private final long[] fill;
-	/** Of a rock, which fills other blocks wherever it lies; null for all else. */
-	private @Nullable ModelInfo rock;
+	/** Of a rock or a tree, which fills other blocks wherever it stands: its looks. Null for all else. */
+	private ModelInfo.Rock @Nullable [] rock;
 	private @Nullable Cliff cliff;
-	/** Of all else in the wild whose blocks the art gives, and how it stands. */
+	/** Of all else in the wild whose blocks the art gives. */
 	private @Nullable Solid solid;
+	/** How any of these is turned and sized. */
 	private Wild wild = Wild.AS_IT_IS;
 	/** The block to stand there, by quarters less one. */
 	BlockState[] states;
@@ -101,25 +102,30 @@ public final class Volume {
 
 	/** Height of a rock in quarters of a block. */
 	private int rockHeight(ChunkData.Entity e) {
-		Wild wild = this.rock.wild();
-		return Math.max(1, Math.round(this.rock.rocks()[wild.look(e.x(), e.z(), e.shape())].height() * wild.scale(e.x(), e.z()) / 4));
+		return Math.max(1, Math.round(rock(e).height() * this.wild.scale(e.x(), e.z()) / 4));
+	}
+
+	/** All looks of a tree have one trunk. */
+	private ModelInfo.Rock rock(ChunkData.Entity e) {
+		return this.rock[this.rock.length == 1 ? 0 : this.wild.look(e.x(), e.z(), e.shape())];
 	}
 
 	/**
 	 * What a rock fills over a block of its footprint, turned and sized as it is drawn: as high as
 	 * it stands there, the higher spots counting for more, if it covers a third of the block. A
 	 * player's eyes are that far from what they walk into, so they do not look at a rock from
-	 * inside. The block with its middle always counts, and for half its height at least.
+	 * inside. The block with its middle always counts, and for half its height at least. A trunk
+	 * fills one block or two, then, and not all four of its tile.
 	 */
 	private long rock(ChunkData.Entity e, int minX, int minZ, int cx, int cz) {
-		Wild wild = this.rock.wild();
-		ModelInfo.Rock rock = this.rock.rocks()[wild.look(e.x(), e.z(), e.shape())];
+		Wild wild = this.wild;
+		ModelInfo.Rock rock = rock(e);
 		float size = wild.scale(e.x(), e.z());
 		double turn = 2 * Math.PI * wild.turn(e.x(), e.z()) / wild.turns();
 		float sin = (float) Math.sin(turn) / size;
 		float cos = (float) Math.cos(turn) / size;
-		float dx = cx - this.w / 2f - Wild.stray(e.x(), minX, this.w / Scale.BLOCKS_PER_TILE) * Scale.BLOCKS_PER_TILE;
-		float dz = cz - this.h / 2f - Wild.stray(e.z(), minZ, this.h / Scale.BLOCKS_PER_TILE) * Scale.BLOCKS_PER_TILE;
+		float dx = cx - this.w / 2f - wild.stray(e.x(), e.z(), minX, this.w / Scale.BLOCKS_PER_TILE, true) * Scale.BLOCKS_PER_TILE;
+		float dz = cz - this.h / 2f - wild.stray(e.x(), e.z(), minZ, this.h / Scale.BLOCKS_PER_TILE, false) * Scale.BLOCKS_PER_TILE;
 		int covered = 0;
 		int sum = 0;
 		int squares = 0;
@@ -159,12 +165,13 @@ public final class Volume {
 	static Volume filled(Protos.EntityProto p) {
 		Volume v = new Volume(p.w(), p.h());
 		ModelInfo m = ModelInfo.of(p.name());
-		v.rock = m != null && m.rocks() != null ? m : null;
 		v.cliff = m == null ? null : m.cliff();
 
-		if (m != null && v.cliff == null && m.solid() != null && m.wild() != null) {
-			v.solid = m.solid();
+		if (m != null && v.cliff == null && m.wild() != null) {
+			ModelInfo.Rock trunk = m.rocks() == null && m.solid() == null ? ModelInfo.trunk(m.boxes(), m.w(), m.h()) : null;
 			v.wild = m.wild();
+			v.solid = m.solid();
+			v.rock = trunk == null ? m.rocks() : new ModelInfo.Rock[] {trunk};
 		}
 
 		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || p.name().contains("rail") && m == null;

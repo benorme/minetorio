@@ -59,12 +59,12 @@ fn hand_size_follows_research_and_the_players_limit() {
     d.run(1);
     let lab = d.at(5, 0);
     d.put(lab, role::INPUT, "ratchet", 10);
-    d.act(ActionKind::SetResearch { force: ForceId(0), tech, queue: false });
+    d.act(ActionKind::SetResearch { force: tp_sim::testing::PLAYER, tech, queue: false });
     // Four units of half a second.
     d.run(1 + 119);
-    assert_eq!(d.world.force(ForceId(0)).unwrap().levels[tech.idx()], 0);
+    assert_eq!(d.world.force(tp_sim::testing::PLAYER).unwrap().levels[tech.idx()], 0);
     d.run(1);
-    assert_eq!(d.world.force(ForceId(0)).unwrap().levels[tech.idx()], 1);
+    assert_eq!(d.world.force(tp_sim::testing::PLAYER).unwrap().levels[tech.idx()], 1);
     assert!(d.events().iter().any(|e| e.tech() == Some(tech)));
     assert_eq!(d.world.arm_numbers(arm).unwrap().1, 6);
     d.put(from, role::MAIN, "ratchet", 100);
@@ -130,18 +130,19 @@ fn an_arm_throws_where_the_ground_swallows() {
     d.run(1);
     let (from, arm) = (d.at(4, 4), d.at(5, 4));
     let left = |d: &Driver| d.count(from, role::MAIN, "ratchet");
-    // Bare ground: it does not even take anything.
+    // Bare ground: one lies there and one is in its hand.
     d.put(from, role::MAIN, "ratchet", 20);
     d.run(100);
-    assert_eq!((left(&d), d.world.arm(arm).unwrap().held.count), (20, 0));
+    assert_eq!((left(&d), d.world.arm(arm).unwrap().held.count, d.world.lying().count()), (18, 1, 1));
     // The ground becomes a pit under its hand: one every two swings.
     ground(&mut d, pit);
     d.run(1);
+    assert_eq!((d.world.arm(arm).unwrap().held.count, d.world.lying().count()), (0, 0), "both gone");
     for n in 1..=4 {
-        assert_eq!(left(&d), 20 - n);
+        d.run(12);
+        assert_eq!((left(&d), d.world.arm(arm).unwrap().held.count), (18 - n, 1));
         d.run(12);
         assert_eq!(d.world.arm(arm).unwrap().held.count, 0, "gone in the tick it arrives");
-        d.run(12);
     }
     // Neither made nor used: the game's statistics do not have it either.
     let item = d.stack("ratchet", 0).item;
@@ -151,7 +152,7 @@ fn an_arm_throws_where_the_ground_swallows() {
     d.run(100);
     e.run(100);
     assert_eq!(d.world.checksum(), e.world.checksum());
-    // Filled up again it stops, and takes nothing more.
+    // Filled up again it lays one down, and takes nothing more.
     ground(&mut d, turf);
     d.run(60);
     let rest = left(&d);
@@ -430,11 +431,11 @@ fn drill_productivity_comes_from_research() {
     d.ore(0, 1, 3, 3, 1000);
     d.run(1);
     let tech = d.world.protos().tech("rich-seams").unwrap();
-    d.act(ActionKind::SetResearch { force: ForceId(0), tech, queue: false });
+    d.act(ActionKind::SetResearch { force: tp_sim::testing::PLAYER, tech, queue: false });
     d.put(d.at(10, 0), role::INPUT, "ratchet", 50);
     d.run(400); // levels of 2, 4 and 4 units of 30 ticks
-    assert_eq!(d.world.force(ForceId(0)).unwrap().levels[tech.idx()], 3);
-    assert_eq!(d.world.research_progress(ForceId(0)), None);
+    assert_eq!(d.world.force(tp_sim::testing::PLAYER).unwrap().levels[tech.idx()], 3);
+    assert_eq!(d.world.research_progress(tp_sim::testing::PLAYER), None);
     let (before, bin) = (made(&d, "murk-lump"), d.at(1, 0));
     d.run(120 * 20);
     assert_eq!(made(&d, "murk-lump") - before, 50); // +150 %
@@ -471,7 +472,7 @@ fn labs_need_every_pack_and_bonuses_apply_mid_unit() {
     let mut d = Driver::new(t::protos());
     d.build("study", 0, 0);
     d.run(1);
-    let (lab, f) = (d.at(0, 0), ForceId(0));
+    let (lab, f) = (d.at(0, 0), tp_sim::testing::PLAYER);
     let (claws, study) = (TechId(0), TechId(1));
     d.act(ActionKind::SetResearch { force: f, tech: study, queue: false }); // needs the other
     d.run(1);
@@ -572,7 +573,7 @@ fn sorter(seed: u64) -> Driver {
             d.put(d.at(k * 2, -1), role::MAIN, items[rng.below(4) as usize], 50 + rng.below(50));
         }
     }
-    d.act(ActionKind::SetResearch { force: ForceId(0), tech: TechId(0), queue: false });
+    d.act(ActionKind::SetResearch { force: tp_sim::testing::PLAYER, tech: TechId(0), queue: false });
     d.build("study", 0, 10);
     d.run(1);
     d.put(d.at(0, 10), role::INPUT, "ratchet", 4);
@@ -798,7 +799,7 @@ fn a_part_filled_hand_waits_and_then_goes() {
     d.run(1);
     // Research gives the bulk arm a hand for more than one.
     let tech = d.world.protos().tech("broad-claws").unwrap();
-    d.act(ActionKind::SetResearch { force: ForceId(0), tech, queue: false });
+    d.act(ActionKind::SetResearch { force: tp_sim::testing::PLAYER, tech, queue: false });
     d.put(d.at(12, 0), role::INPUT, "ratchet", 50);
     d.run(400);
     let arm = d.at(5, 0);
@@ -844,7 +845,7 @@ fn packs_wear_down_one_by_one() {
     d.run(1);
     let lab = d.at(0, 0);
     let tech = d.world.protos().tech("rich-seams").unwrap();
-    d.act(ActionKind::SetResearch { force: ForceId(0), tech, queue: false });
+    d.act(ActionKind::SetResearch { force: tp_sim::testing::PLAYER, tech, queue: false });
     d.put(lab, role::INPUT, "ratchet", 1);
     d.run(10);
     // Opened at once, worn down bit by bit.
