@@ -465,23 +465,45 @@ impl World {
         self.rails.nets[s].rail.carriages(t)[k]
     }
 
-    pub(crate) fn track_spot(&self, s: usize, p: TrackPos) -> Option<Spot> {
-        let net = &self.rails.nets[s];
-        let (_, i) = self.ents.locate(*net.pieces.get(p.piece.idx())?)?;
+    /// The piece at a place on the track, and how far that is from its first end.
+    fn piece_at(&self, s: usize, p: TrackPos) -> Option<(&TrackRow, u32)> {
+        let (_, i) = self.ents.locate(*self.rails.nets[s].pieces.get(p.piece.idx())?)?;
         let r = &self.rails.tracks[i];
-        let mut at = point_on(&r.ends, r.len, if p.dir == 0 { p.offset } else { r.len - p.offset });
+        Some((r, if p.dir == 0 { p.offset } else { r.len - p.offset }))
+    }
+
+    pub(crate) fn track_spot(&self, s: usize, p: TrackPos) -> Option<Spot> {
+        let (r, offset) = self.piece_at(s, p)?;
+        let mut at = point_on(&r.ends, r.len, offset);
         at.heading = at.heading.wrapping_add((p.dir as u16) << 15);
         Some(at)
     }
 
-    /// Middle of a carriage, heading towards carriage 0.
-    pub(crate) fn carriage_spot(&self, s: usize, t: TrainId, k: usize) -> Option<Spot> {
+    /// The two joints of a carriage, the one towards carriage 0 first.
+    fn joints(&self, s: usize, t: TrainId, k: usize) -> Option<[TrackPos; 2]> {
         let rail = &self.rails.nets[s].rail;
         let parts = rail.carriages(t);
         let d = joint_offset(parts, k);
-        let front = self.track_spot(s, rail.train_point(t, d)?)?;
-        let back = self.track_spot(s, rail.train_point(t, d + parts[k].joint_distance)?)?;
-        Some(between(&front, &back))
+        Some([rail.train_point(t, d)?, rail.train_point(t, d + parts[k].joint_distance)?])
+    }
+
+    /// Middle of a carriage, heading towards carriage 0.
+    pub(crate) fn carriage_spot(&self, s: usize, t: TrainId, k: usize) -> Option<Spot> {
+        let [front, back] = self.joints(s, t, k)?;
+        Some(between(&self.track_spot(s, front)?, &self.track_spot(s, back)?))
+    }
+
+    /// Its two joints as they are shown, on the line the track is drawn along,
+    /// both heading towards carriage 0. For views alone: see [`geom::shown_on`].
+    pub(crate) fn joints_shown(&self, s: usize, t: TrainId, k: usize) -> Option<[Spot; 2]> {
+        let at = |p: TrackPos| {
+            let (r, offset) = self.piece_at(s, p)?;
+            let mut at = geom::shown_on(&r.ends, r.len, offset);
+            at.heading = at.heading.wrapping_add((p.dir as u16) << 15);
+            Some(at)
+        };
+        let [front, back] = self.joints(s, t, k)?;
+        Some([at(front)?, at(back)?])
     }
 
     // --- fuel ---------------------------------------------------------------------

@@ -114,6 +114,8 @@ public final class DynamicRenderer {
 		int item = Layout.NO_ITEM;
 		float aim;
 		float travel;
+		float bogieFront;
+		float bogieBack;
 		boolean works;
 		int power = 255;
 		boolean arm;
@@ -217,6 +219,8 @@ public final class DynamicRenderer {
 			case ARM_EXT -> this.ext;
 			case AIM -> this.aim;
 			case TRAVEL -> this.travel;
+			case BOGIE_FRONT -> this.bogieFront;
+			case BOGIE_BACK -> this.bogieBack;
 			};
 		}
 	}
@@ -322,6 +326,9 @@ public final class DynamicRenderer {
 	private static final int E = 6;
 	/** In blocks: how high the middle of couplers is, the longest and shortest gap a bar closes, how long the bar's model is and half its height. */
 	private static final float COUPLER_Y = (float) Scale.blocks(21.5 / 32);
+	/** A carriage tilts about its middle at the top of the rail, its front up; in degrees. */
+	private static final TpModel.Anim TILT = new TpModel.Anim(false, new float[] {ModelBox.UNITS, ModelBox.UNITS * 11 / 32f, ModelBox.UNITS * 3}, new float[] {1, 0, 0},
+			TpModel.Driver.PROGRESS, 1, 0, 1, false);
 	private static final float LONGEST_BAR = (float) Scale.blocks(1.2);
 	private static final float SHORTEST_BAR = (float) Scale.blocks(1 / 32.0);
 	private static final float BAR = (float) Scale.blocks(0.5);
@@ -1262,15 +1269,20 @@ public final class DynamicRenderer {
 		}
 
 		double turn = r.orientation() / 65536.0;
+		double tilt = r.tilt() / 65536.0;
 		double step = r.speed() * ahead * TILE;
-		double x = r.x() * (double) FX + Math.sin(turn * 2 * Math.PI) * Scale.blocks(step);
-		double z = r.z() * (double) FX - Math.cos(turn * 2 * Math.PI) * Scale.blocks(step);
+		double level = Scale.blocks(step * Math.cos(tilt * 2 * Math.PI));
+		double x = r.x() * (double) FX + Math.sin(turn * 2 * Math.PI) * level;
+		double y = Scale.blocks(TrackPath.RAISED * r.height() / 255.0 + step * Math.sin(tilt * 2 * Math.PI));
+		double z = r.z() * (double) FX - Math.cos(turn * 2 * Math.PI) * level;
 		BakedTpModel m = this.models.get(p);
 		Live l = body(m);
 		float[] rolled = this.rolled.get(r.entity());
 		l.travel = (rolled == null ? 0 : rolled[0]) + (float) step;
+		l.bogieFront = r.front() / 65536f;
+		l.bogieBack = r.back() / 65536f;
 		l.light = c.light(r.x() >> 8, r.z() >> 8);
-		pose(m, l, x - this.anchorX, Scale.blocks(TrackPath.RAISED * TrackPath.climbed(r.height() / 255.0)), z - this.anchorZ, (float) turn);
+		pose(m, l, x - this.anchorX, y, z - this.anchorZ, (float) turn, (float) tilt);
 		show(l);
 
 		float[] reach = m.model.couplers();
@@ -1479,6 +1491,11 @@ public final class DynamicRenderer {
 
 	/** Fills {@link #world} with each part's transform for a model standing at a point, turned clockwise. */
 	private void pose(BakedTpModel model, Live l, double x, double y, double z, float turns) {
+		pose(model, l, x, y, z, turns, 0);
+	}
+
+	/** The same for a carriage whose front points up by {@code tilt}, in turns. */
+	private void pose(BakedTpModel model, Live l, double x, double y, double z, float turns, float tilt) {
 		List<TpModel.Part> parts = model.model.parts();
 		int n = parts.size();
 
@@ -1488,6 +1505,11 @@ public final class DynamicRenderer {
 
 		// Kept behind the parts, for those that hang on none.
 		root(model, x, y, z, turns);
+
+		if (tilt != 0) {
+			TILT.apply(this.world, 0, 0, tilt * 360, BakedTpModel.BLOCK);
+		}
+
 		System.arraycopy(this.world, 0, this.world, n * 12, 12);
 
 		for (int i = 0; i < n; i++) {

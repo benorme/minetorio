@@ -8,6 +8,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.NativeImage;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.world.Scale;
@@ -18,6 +19,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 /** Track is laid as the rule in {@code art/field} lays it. */
@@ -56,7 +61,7 @@ class TrackKitTest {
 	@Test
 	void piecesAreTheWrittenOnes() throws IOException {
 		JsonObject rule = rule();
-		TrackKit kit = new TrackKit(rule, (net.minecraft.client.renderer.texture.TextureAtlasSprite) null);
+		TrackKit kit = new TrackKit(rule, (TextureAtlasSprite) null);
 
 		for (JsonElement el : read("../art/field/laying.json").getAsJsonArray("track")) {
 			JsonObject want = el.getAsJsonObject();
@@ -143,7 +148,7 @@ class TrackKitTest {
 	/** Where a curve leaves a straight line, the line keeps its sleepers and the curve gives up those beside them. */
 	@Test
 	void aTurnoutHasNoDoubleSleepers() throws IOException {
-		TrackKit kit = new TrackKit(rule(), (net.minecraft.client.renderer.texture.TextureAtlasSprite) null);
+		TrackKit kit = new TrackKit(rule(), (TextureAtlasSprite) null);
 		ChunkData.Rail straight = rail(1, 10, 20, 8, 10, 18, 0);
 		ChunkData.Rail curve = rail(2, 10, 20, 8, 9, 15, 15);
 		int alone = count(kit.tiles(new ChunkData.Rail[] {curve}, null, 0, 0));
@@ -156,10 +161,94 @@ class TrackKitTest {
 		assertEquals(alone + line - gone * piece.sleepers()[0].quads().length - piece.closing()[0].quads().length * 2, both);
 	}
 
+	private static float lowest(Map<Integer, BakedTpModel.BakedQuad[]> tiles) {
+		float y = Float.MAX_VALUE;
+
+		for (BakedTpModel.BakedQuad[] quads : tiles.values()) {
+			for (BakedTpModel.BakedQuad q : quads) {
+				for (int i = 1; i < 12; i += 3) {
+					y = Math.min(y, q.pos()[i]);
+				}
+			}
+		}
+
+		return y * 32 / Scale.BLOCKS_PER_TILE;
+	}
+
+	/** Two faces in one plane flicker: curves side by side in a yard lie over each other and look alike. */
+	@Test
+	void curvesSideBySideHaveLevelsOfTheirOwn() throws IOException {
+		TrackKit kit = new TrackKit(rule(), (TextureAtlasSprite) null);
+		float a = lowest(kit.tiles(new ChunkData.Rail[] {rail(1, 10, 20, 8, 9, 15, 15)}, null, 0, 0));
+		float aside = lowest(kit.tiles(new ChunkData.Rail[] {rail(1, 14, 20, 8, 13, 15, 15)}, null, 0, 0));
+		float above = lowest(kit.tiles(new ChunkData.Rail[] {rail(1, 10, 18, 8, 9, 13, 15)}, null, 0, 0));
+		float turned = lowest(kit.tiles(new ChunkData.Rail[] {rail(1, 10, 10, 0, 11, 15, 7)}, null, 0, 0));
+		assertEquals(1 / 64f, Math.abs(a - aside), 1e-4);
+		assertEquals(1 / 64f, Math.abs(a - above), 1e-4);
+		assertTrue(Math.min(Math.abs(a - turned), Math.abs(aside - turned)) > 1 / 65f);
+	}
+
+	/** Track marks the tiles that hold a block for it. A face given to any other would not be drawn. */
+	@Test
+	void everyFaceHasABlockToCarryIt() throws IOException {
+		TrackKit kit = new TrackKit(rule(), (TextureAtlasSprite) null);
+		TpModel model = TpModel.parse(read("src/main/resources/assets/throughput/tpmodels/rail-ramp.json"));
+		Identifier id = Identifier.parse("throughput:blank");
+		TextureAtlasSprite blank = new TextureAtlasSprite(id, new SpriteContents(id, new FrameSize(16, 16), new NativeImage(16, 16, true)), 16, 16, 0, 0, 0) {
+		};
+		BakedTpModel ramp = new BakedTpModel(model.fitted(TrackKit.RAMP_WIDTH, TrackKit.RAMP_LENGTH, 1), i -> blank);
+		int all = ramp.faces(0).size();
+		assertTrue(all > 300);
+
+		for (JsonElement el : rule().getAsJsonArray("pieces")) {
+			JsonObject p = el.getAsJsonObject();
+			boolean climbs = p.get("name").getAsString().equals("ramp");
+
+			for (int turns = 0; turns < 4; turns++) {
+				int[][] e = new int[2][];
+
+				for (int i = 0; i < 2; i++) {
+					JsonArray end = p.getAsJsonArray("ends").get(i).getAsJsonArray();
+					int x = end.get(0).getAsInt();
+					int z = end.get(1).getAsInt();
+
+					for (int k = 0; k < turns; k++) {
+						int was = x;
+						x = -z;
+						z = was;
+					}
+
+					e[i] = new int[] {x, z, end.get(2).getAsInt() + turns * 4 & 15};
+				}
+
+				// In the middle of a chunk and across the corner of four.
+				for (int at : new int[] {16, 30}) {
+					for (boolean high : climbs ? new boolean[] {true} : new boolean[] {false, true}) {
+						ChunkData.Rail[] r = {new ChunkData.Rail(1, (e[0][0] + at) * Layout.FX, (e[0][1] + at) * Layout.FX, (e[1][0] + at) * Layout.FX, (e[1][1] + at) * Layout.FX,
+								e[0][2], e[1][2], high && !climbs, high, 0)};
+						int laid = 0;
+
+						for (int cz = -1; cz <= 2; cz++) {
+							for (int cx = -1; cx <= 2; cx++) {
+								boolean[] marked = new boolean[Layout.CHUNK * Layout.CHUNK];
+								TrackPath.mark(marked, r[0], cx, cz);
+								Map<Integer, BakedTpModel.BakedQuad[]> tiles = kit.tiles(r, ramp, cx, cz);
+								tiles.forEach((tile, quads) -> assertTrue(quads.length == 0 || marked[tile], p.get("name") + " puts faces where it has no block"));
+								laid += count(tiles);
+							}
+						}
+
+						assertTrue(climbs ? laid == all : laid > 0, p.get("name") + " has " + laid + " faces");
+					}
+				}
+			}
+		}
+	}
+
 	/** A piece named from its other end is the same piece. */
 	@Test
 	void whichEndComesFirstDoesNotMatter() throws IOException {
-		TrackKit kit = new TrackKit(rule(), (net.minecraft.client.renderer.texture.TextureAtlasSprite) null);
+		TrackKit kit = new TrackKit(rule(), (TextureAtlasSprite) null);
 		Map<Integer, BakedTpModel.BakedQuad[]> a = kit.tiles(new ChunkData.Rail[] {rail(1, 10, 20, 8, 9, 15, 15)}, null, 0, 0);
 		Map<Integer, BakedTpModel.BakedQuad[]> b = kit.tiles(new ChunkData.Rail[] {rail(1, 9, 15, 15, 10, 20, 8)}, null, 0, 0);
 		assertEquals(a.keySet(), b.keySet());

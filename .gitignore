@@ -4,6 +4,7 @@ target/
 /mod/.gradle/
 /mod/build/
 /mod/run/
+/mod/logs/
 *.class
 .DS_Store
 __pycache__/

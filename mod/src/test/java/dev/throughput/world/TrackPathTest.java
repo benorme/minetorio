@@ -54,16 +54,36 @@ class TrackPathTest {
 		assertEquals(TrackPath.RAISED, p.at(p.length()).y(), 1e-9);
 	}
 
-	/** The core eases a train's height all the way up the ramp; it is drawn where the ramp is. */
-	@Test
-	void trainsKeepToTheRamp() {
-		double before = -1;
+	private static int marked(boolean[] tiles) {
+		int n = 0;
 
-		for (double t = 0; t <= 1; t += 1 / 64.0) {
-			double y = TrackPath.climbed(t * t * (3 - 2 * t));
-			assertEquals(TrackPath.ramp(t), y, 1e-6, "at " + t);
-			assertTrue(y > before);
-			before = y;
+		for (boolean t : tiles) {
+			n += t ? 1 : 0;
+		}
+
+		return n;
+	}
+
+	/** Each shape is worked out once; wherever a piece of it lies, over a border or not, the same tiles are under it. */
+	@Test
+	void trackIsCarriedWhereverItLies() {
+		boolean[] whole = new boolean[Layout.CHUNK * Layout.CHUNK];
+		TrackPath.mark(whole, piece(16, 18, 8, 15, 13, 15, false), 0, 0);
+		assertTrue(whole[ChunkData.index(16, 17)] && whole[ChunkData.index(15, 17)] && whole[ChunkData.index(14, 13)], "both sides of its line");
+		int all = marked(whole);
+
+		for (int by = -40; by <= 40; by++) {
+			int n = 0;
+
+			for (int cx = -2; cx <= 2; cx++) {
+				for (int cz = -2; cz <= 2; cz++) {
+					boolean[] part = new boolean[Layout.CHUNK * Layout.CHUNK];
+					TrackPath.mark(part, piece(16 + by, 18 + by, 8, 15 + by, 13 + by, 15, false), cx, cz);
+					n += marked(part);
+				}
+			}
+
+			assertEquals(all, n, "moved by " + by);
 		}
 	}
 }

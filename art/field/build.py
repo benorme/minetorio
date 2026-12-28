@@ -376,8 +376,11 @@ def track_json():
 
 
 def wrong_track():
-    """The track that the rule lays against the design's own models."""
+    """The track that the rule lays against the design's own models, and whether pieces that lie over each other can flicker."""
     ref, (t, sheet_) = DIRECTIONS / TRACK_DESIGN / "models", track.export()
+    apart = track.flat_faces_apart(t)
+    if apart:
+        return apart, {}
     if not (ref / "straight-rail.json").exists():
         return ["no approved version to compare with"], {}
     return track.wrong(t, image(sheet_), ref)

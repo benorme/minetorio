@@ -34,8 +34,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 	private static final int HALF = ModelBox.UNITS / 2;
 	private static final float[] WHOLE = {0, 0, 1, 1};
 	/** What the art is previewed at unless a model says otherwise, by driver. */
-	private static final float[] POSE = {0.3f, 0.4f, 0.12f, 1, 0.08f, 0};
-	private static final float[] FREE = {Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN};
+	private static final float[] POSE = {0.3f, 0.4f, 0.12f, 1, 0.08f, 0, 0, 0};
+	private static final float[] FREE = {Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN};
 
 	/** One that does nothing but stand there. */
 	static TpModel plain(int w, int h, List<Part> parts, @Nullable Hand hand) {
@@ -194,7 +194,9 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		/** Heading in turns clockwise from the model's own north. */
 		AIM,
 		/** Tiles moved so far. */
-		TRAVEL;
+		TRAVEL,
+		/** How the track runs under a carriage's front and its back joint, in turns clockwise from its own heading. */
+		BOGIE_FRONT, BOGIE_BACK;
 
 		static Driver of(String name) {
 			return switch (name) {
@@ -204,6 +206,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 			case "arm_ext" -> ARM_EXT;
 			case "aim" -> AIM;
 			case "travel" -> TRAVEL;
+			case "bogie_front" -> BOGIE_FRONT;
+			case "bogie_back" -> BOGIE_BACK;
 			default -> throw new JsonParseException("Unknown driver " + name);
 			};
 		}

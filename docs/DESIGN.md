@@ -492,7 +492,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 5)
+## 12. C ABI (`tp-ffi`, version 7)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -734,12 +734,15 @@ inventories and facts. A new screen is one more case in `SimScreens`.
 batches (item sprites and moving parts). `SectionFrame` mirrors the core's sections and copies
 only records that changed.
 
+**Track** is laid by `TrackKit` as `art/field/TRACK.md` says: each kind of piece is made once for each
+turn and height when the models are bound, and a chunk's mesh only takes those with an offset. The
+tiles under a piece (`TrackPath.mark`) are worked out once for each shape. A carriage is drawn on the
+chord between its joints, its frames turned to the line; the core sends the angles and the tilt.
+
 **Open differences**
 
 - The renderer does not use sections yet. It reads through `nat/Frame.java`, a stopgap that lays
   all sections end to end each time, and rebuilds everything every frame.
-- Robots, carriages, signals, stalls, wires and connected track reach Java and are not drawn
-  (`Frame.java`, `DynamicRenderer.java`).
 - `SimHost.forceOf` puts every player on force 0, saying the core does not name its forces;
   table 20 now does. Force 0 is right for the present save.
 - `SimHost.push` accepts world actions only, none of the tags from 40 up.
@@ -847,6 +850,16 @@ so arms, drills, loaders and pumps find them like chests. Fuel burns by the tick
 pulled. Trains can be parted behind a carriage and joined with those that touch their ends. The
 rail crate's clock runs `EPOCH` (2^32) ticks ahead of the world's, so that restored trains can
 have been waiting since before tick 0.
+
+**Two lines.** The state follows `point_on`, a cubic with the measured ends and lengths. A carriage
+is *shown* on the line the track is drawn along, `shown_on`: integers taken from
+`art/field/track.json`, read by share of the distance, at most 18/256 tile beside the other. Only
+`World::carriage` and `visit_carriages` use it, so no state, checksum or snapshot depends on it.
+A view also has the track's angle at both joints, for the bogies, and the carriage's tilt.
+Berths, coupling, snapping a placed carriage, level crossings and the tiles under track keep
+`point_on`. Measured on the real factory, giving them the shown line too would change none of its
+18,648 berth tiles and 124 crossings, and one to three tiles under 841 of its 28,078 pieces, which
+decides what may be built beside a curve; it would need a new snapshot version for that.
 
 **Open differences**
 

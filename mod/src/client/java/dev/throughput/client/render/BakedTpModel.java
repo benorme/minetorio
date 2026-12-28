@@ -736,7 +736,7 @@ public final class BakedTpModel {
 		return top + (bottom - top) * t;
 	}
 
-	private static float[] normal(float[] p) {
+	static float[] normal(float[] p) {
 		// Across the diagonals, so that it holds for faces that are not quite flat.
 		Vector3f n = new Vector3f(p[6] - p[0], p[7] - p[1], p[8] - p[2]).cross(p[9] - p[3], p[10] - p[4], p[11] - p[5]);
 		n = n.lengthSquared() < 1e-9f ? n.set(0, 1, 0) : n.normalize();

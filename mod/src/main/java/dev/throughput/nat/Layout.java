@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 5;
+	public static final int ABI_VERSION = 7;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -54,7 +54,7 @@ public final class Layout {
 	public static final int ROBOT_HOVERING = 8;
 	public static final int ROBOT_STUCK = 9;
 	public static final int ROBOT_WORKING = 10;
-	public static final int CARRIAGE = 24;
+	public static final int CARRIAGE = 32;
 	public static final int SIGNAL = 8;
 	public static final int SIGNAL_CLOSED = 0;
 	public static final int SIGNAL_SHUT = 1;
