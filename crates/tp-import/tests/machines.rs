@@ -106,6 +106,20 @@ fn assemblers_and_their_arms() {
     ]);
 }
 
+/// Four arms at a train lay plates on bare ground for four others to pick up.
+/// The wagons are not in the recording, so this is step by step only.
+#[test]
+fn a_hand_over_on_bare_ground() {
+    let Some(t) = Trace::open("trace-m-beltasm", 2000) else { return };
+    let r = stepwise(&t, 7);
+    for (kind, least) in [("none to ground: hand", 100.0), ("none to ground: pose", 100.0), ("ground to belt: hand", 99.5), ("ground to belt: pose", 100.0)] {
+        let of = &r[&format!("bulk-inserter {kind}")];
+        let share = 100.0 * of.share();
+        println!("{kind}: {share:.2} % of {}", of.seen);
+        assert!(of.seen > 200 && share >= least, "{kind}: {share:.2} % of {}, had {least}\n{:#?}", of.seen, &of.notes[..of.notes.len().min(5)]);
+    }
+}
+
 #[test]
 fn chests_and_belts() {
     holds("chestbelt", &[

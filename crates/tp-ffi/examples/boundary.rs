@@ -34,7 +34,7 @@ fn time(n: usize, mut f: impl FnMut()) -> u64 {
 /// covers the first.
 fn yard(copies: i32) -> World {
     let p = Arc::new(protos());
-    let mut b = WorldBuilder::new(p.clone(), 1);
+    let mut b = tp_sim::testing::builder(p.clone(), 1);
     let s = b.surface("yard", Pos::new(0, 0), Day::default());
     b.free_power(s);
     let item = |n: &str, count| ItemStack { item: p.item(n).unwrap(), quality: QualityId(0), count };
@@ -44,7 +44,7 @@ fn yard(copies: i32) -> World {
             let proto = p.entity(name).unwrap();
             let (w, h) = p.entities[proto.idx()].size(dir);
             let pos = Pos::new(x * FX + w * FX / 2, (top + y) * FX + h * FX / 2);
-            b.entity(EntityInfo { pos, proto, surface: s, dir, quality: QualityId(0), force: ForceId(0) }).unwrap()
+            b.entity(EntityInfo { pos, proto, surface: s, dir, quality: QualityId(0), force: tp_sim::testing::PLAYER }).unwrap()
         };
         for y in 0..ROWS {
             for x in 0..LENGTH {

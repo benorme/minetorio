@@ -83,7 +83,7 @@ fn robots_wait_until_the_way_is_clear() {
         pos: Pos::new(x * FX + FX / 2, 4 * FX + FX / 2),
         dir: Dir::N,
         quality: Q,
-        force: ForceId(0),
+        force: tp_sim::testing::PLAYER,
     };
 
     // One in the way from the start, one that a wall is put into while a robot is under way.
@@ -141,7 +141,7 @@ fn a_fresh_world_knows_what_the_old_one_did_and_holds_nothing() {
     assert_eq!(w.surface_info(S).map(|i| i.0), Some("meadow@70"));
     let proto = w.protos().entity("bin").unwrap();
     let pos = Pos::new(4 * FX + FX / 2, 5 * FX + FX / 2);
-    act(&mut w, 2, ActionKind::Build { surface: S, proto, pos, dir: Dir::N, quality: Q, force: ForceId(0) });
+    act(&mut w, 2, ActionKind::Build { surface: S, proto, pos, dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER });
     w.tick();
     assert!(w.entity_at(S, 4, 5).is_some());
     let again = World::load(&w.save()).unwrap();
@@ -162,7 +162,7 @@ fn heights(n: u32) -> World {
 }
 fn build(w: &mut World, s: SurfaceId, name: &str, x: i32, dir: Dir) -> EntityId {
     let proto = w.protos().entity(name).unwrap();
-    let kind = ActionKind::Build { surface: s, proto, pos: Pos::new(x * FX + FX / 2, FX / 2), dir, quality: Q, force: ForceId(0) };
+    let kind = ActionKind::Build { surface: s, proto, pos: Pos::new(x * FX + FX / 2, FX / 2), dir, quality: Q, force: tp_sim::testing::PLAYER };
     w.push_action(Action { tick: w.now(), player: PlayerId(0), seq: w.now() as u32 * 64 + x as u32, kind }).unwrap();
     w.tick();
     w.entity_at(s, x, 0).expect(name)
