@@ -75,6 +75,7 @@ class Part:
         self.name, self.anim, self.parent = name, anim, parent
         self.shapes, self.strip = shapes, strip
         self.boxes, self._rot = [], None
+        self.lod = None             # "near" or "far": drawn only there
 
     @property
     def moves(self):
@@ -410,7 +411,7 @@ class Model:
         out["parts"] = []
         for p in self.parts:
             q = {"name": p.name}
-            for k in ("shapes", "strip", "parent", "anim"):
+            for k in ("shapes", "strip", "parent", "anim", "lod"):
                 v = getattr(p, k)
                 if v is not None:
                     q[k] = v
