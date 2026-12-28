@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.Collection;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -61,11 +62,24 @@ public final class Models {
 	private final Map<String, WildModel> lumps = new ConcurrentHashMap<>();
 	private final Function<Identifier, TextureAtlasSprite> sprites;
 	private final @Nullable TrackKit rails;
+	private final Map<String, HerdMesh.Kind> herds = new HashMap<>();
 
 	private Models(Source source, Function<Identifier, TextureAtlasSprite> sprites) {
 		this.source = source;
 		this.sprites = sprites;
 		this.rails = source.track == null ? null : new TrackKit(source.track, sprites);
+
+		// Here, aside, and not in the frame in which the first of them comes into view.
+		source.models.forEach((name, m) -> {
+			if (m.walks() || m.behind() != 0) {
+				this.herds.put(name, HerdMesh.Kind.of(m, sprites));
+			}
+		});
+		this.herds.forEach((name, kind) -> {
+			TpModel tail = source.models.get(name + "-tail");
+			kind.ring = this.herds.get(name + "-segment");
+			kind.tail = kind.ring == null || tail == null ? null : HerdMesh.Kind.of(tail, sprites);
+		});
 	}
 
 	public static Models current() {
@@ -90,20 +104,12 @@ public final class Models {
 
 	/** A creature that is drawn as one of a herd, or null if there is no model of it. */
 	HerdMesh.@Nullable Kind herd(String name) {
-		TpModel own = this.source.models.get(name);
+		return this.herds.get(name);
+	}
 
-		if (own == null) {
-			return null;
-		}
-
-		HerdMesh.Kind out = HerdMesh.Kind.of(own, this.sprites);
-
-		if (this.source.models.get(name + "-segment") != null) {
-			out.ring = herd(name + "-segment");
-			out.tail = herd(name + "-tail");
-		}
-
-		return out;
+	/** All that may be drawn so. */
+	Collection<HerdMesh.Kind> herds() {
+		return this.herds.values();
 	}
 
 	/** What stands on a tile of an ore near by, or null if nothing does. */

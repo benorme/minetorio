@@ -9,6 +9,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.sim.SimEvent;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
@@ -265,6 +266,9 @@ public final class DynamicRenderer {
 		SectionFrame.Robot[] robots = {};
 		SectionFrame.Carriage[] carriages = {};
 		final Herd.Flock flock = new Herd.Flock();
+		/** Those that died here a moment ago, and the tick when the first of them is gone. */
+		final List<Fallen> fallen = new ArrayList<>(0);
+		long flockDue = Long.MAX_VALUE;
 		int flockVersion;
 		/** In which tick it was written, and whether one of them is still seen to turn. */
 		long flockTick;
@@ -350,10 +354,13 @@ public final class DynamicRenderer {
 	private boolean rowsStale;
 	private final Shots shots = new Shots();
 	private Shots.@Nullable Pictures effects;
+	private int shotsLaid;
 	/** There are others, or the point they count from has moved. */
 	private boolean shotsMoved;
 	private Herd.@Nullable Source source;
 	private boolean herdMoved;
+	/** Nothing was drawn yet since the models were read. */
+	private boolean cold = true;
 	private float ahead;
 	private final Instances.Things carried = new Instances.Things("items on belts");
 	private final Instances.Things handled = new Instances.Things("items in hands");
@@ -408,6 +415,7 @@ public final class DynamicRenderer {
 	private final long[] worst = new long[3];
 	private long frameNanos;
 	private double avgNanos;
+	private long lastNanos;
 	private int kept;
 	private long builtTotal;
 
@@ -469,6 +477,7 @@ public final class DynamicRenderer {
 		this.walkers.clear();
 		this.kinds.clear();
 		this.shots.clear();
+		this.cold = true;
 		this.effects = null;
 		this.rows.clear();
 		this.rowed.clear();
@@ -495,6 +504,7 @@ public final class DynamicRenderer {
 
 		// Close out the previous frame's measurement.
 		this.avgNanos += (this.frameNanos - this.avgNanos) * 0.05;
+		this.lastNanos = this.frameNanos;
 
 		long start = System.nanoTime();
 		Vec3 cam = context.levelState().cameraRenderState.pos;
@@ -539,10 +549,11 @@ public final class DynamicRenderer {
 
 	/** Draws all of it, inside the game's own pass. */
 	public void drawKept(LevelRenderPassRenderContext context) {
-		if (this.shown == null || this.drawn.isEmpty()) {
+		if (this.shown == null || this.drawn.isEmpty() && !this.cold) {
 			return;
 		}
 
+		this.cold = false;
 		long start = System.nanoTime();
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
 		Vector3f offset = new Vector3f((float) (this.anchorX - this.camera.x), (float) (Surfaces.PART_Y - this.camera.y), (float) (this.anchorZ - this.camera.z));
@@ -1252,7 +1263,7 @@ public final class DynamicRenderer {
 		for (int k = 0; k < this.drawn.size(); k++) {
 			Chunk c = this.drawn.get(k);
 
-			if (c.flockStale || c.flockTurns && tick != c.flockTick) {
+			if (c.flockStale || c.flockTurns && tick != c.flockTick || tick >= c.flockDue) {
 				boolean none = c.flock.empty();
 				flock(c, tick);
 				c.flockTick = tick;
@@ -1274,8 +1285,20 @@ public final class DynamicRenderer {
 		}
 
 		rows(tick);
+
+		if (this.cold) {
+			// One of each, too small to see: what is made at its first use is made as the world comes into view, not in the first fight.
+			Herd.Flock all = new Herd.Flock();
+
+			for (HerdMesh.Kind k : this.models.herds()) {
+				all.add(k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1);
+			}
+
+			this.herd.add(all, 0, 0, 0, Double.MAX_VALUE, true);
+		}
+
 		this.herd.finish(this.herdMoved);
-		this.herdMoved = false;
+		this.herdMoved = this.cold;
 		this.walkers.sweep(tick, this.herd.count());
 	}
 
@@ -1284,19 +1307,65 @@ public final class DynamicRenderer {
 		c.flockTurns = false;
 		List<SectionFrame.Creature> made = this.source == null ? null : this.source.in(c.cx, c.cz);
 		int n = made == null ? c.section.count(Layout.KIND_CREATURES) : made.size();
+		c.flockDue = Long.MAX_VALUE;
 
-		if (n == 0 || this.models == null) {
+		if (n == 0 && c.fallen.isEmpty() || this.models == null) {
 			return;
+		}
+
+		for (int i = c.fallen.size() - 1; i >= 0; i--) {
+			Fallen f = c.fallen.get(i);
+
+			if (tick >= f.from + Herd.FALL || tick < f.from) {
+				c.fallen.remove(i);
+				continue;
+			}
+
+			c.flockDue = Math.min(c.flockDue, f.from + Herd.FALL);
+			c.flock.fall(f.kind, (float) (f.x * (double) FX - c.cx * Scale.CHUNK), (float) (f.z * (double) FX - c.cz * Scale.CHUNK), f.facing, f.strides,
+					Math.floorMod(f.from, CLOCK), (f.body & 1) == 0, c.light(f.x >> 8, f.z >> 8));
 		}
 
 		for (int i = 0; i < n; i++) {
 			SectionFrame.Creature r = made == null ? c.section.creature(i) : made.get(i);
 			HerdMesh.Kind kind = kind(r.proto());
 
-			if (kind != null && kind.ring == null && c.ready(cell(r.x() >> 8, r.z() >> 8))) {
+			if (kind != null && kind.ring == null && !fell(c, r) && c.ready(cell(r.x() >> 8, r.z() >> 8))) {
 				c.flockTurns |= creature(c.flock, kind, r, tick, c.cx * Scale.CHUNK, c.cz * Scale.CHUNK, c.light(r.x() >> 8, r.z() >> 8));
 			}
 		}
+	}
+
+	/** The core said so before it said what is left. */
+	private static boolean fell(Chunk c, SectionFrame.Creature r) {
+		for (int i = 0; i < c.fallen.size(); i++) {
+			Fallen f = c.fallen.get(i);
+
+			if (f.body == r.body() && f.life == r.life()) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** One that died in the tick {@code from}, as it was seen last. */
+	private record Fallen(HerdMesh.Kind kind, int body, int life, int x, int z, float facing, float strides, long from) {
+	}
+
+	/** A creature died: it goes down where it stood. */
+	public void died(SimEvent.CreatureDied e) {
+		Chunk c = this.shown == null || this.shown.surface() != e.surface() ? null : this.chunks.get(BlockPos.asLong(e.x() >> 13, 0, e.z() >> 13));
+		HerdMesh.Kind kind = c == null ? null : kind(e.proto());
+
+		if (kind == null || kind.ring != null || !c.ready(cell(e.x() >> 8, e.z() >> 8))) {
+			return;
+		}
+
+		int w = this.walkers.find(e.body(), e.life());
+		c.fallen.add(new Fallen(kind, e.body(), e.life(), e.x(), e.z(), w < 0 ? (e.facing() & 0xFFFF) / 65536f : this.walkers.facing(w), w < 0 ? 0 : this.walkers.strides(w),
+				this.lastTick));
+		c.flockStale = true;
 	}
 
 	private HerdMesh.@Nullable Kind kind(int proto) {
@@ -1384,7 +1453,7 @@ public final class DynamicRenderer {
 
 	/** The GPU flies them, so this has work to do only when there are new ones. */
 	private void shots(ThroughputClient.View view, long tick) {
-		if (!this.shotsMoved) {
+		if (!this.shotsMoved && !this.cold) {
 			return;
 		}
 
@@ -1405,11 +1474,23 @@ public final class DynamicRenderer {
 			n += c.volley.size();
 		}
 
-		if (n == 0 && this.shots.count() == 0) {
+		this.shotsLaid = n;
+
+		if (n == 0 && this.shots.count() == 0 && !this.cold) {
 			return;
 		}
 
-		this.shots.begin(n);
+		this.shots.begin(n + 1);
+
+		if (this.cold) {
+			// One that is long over, for the same reason as one of each creature.
+			Shots.Volley over = new Shots.Volley();
+			over.begin(1, tick);
+			over.end(tick);
+			over.add(this.effects, Layout.LOOK_RAY, 0, 0, 0, 1, 1, tick - 1000, 1, 0);
+			this.shots.add(over, 0, 0);
+			this.shotsMoved = true;
+		}
 
 		for (Chunk c : this.chunks.values()) {
 			if (c.volley.size() > 0) {
@@ -1459,9 +1540,14 @@ public final class DynamicRenderer {
 				leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
 	}
 
+	/** What the last whole frame cost the processor here, in ms. */
+	public double lastMillis() {
+		return this.lastNanos / 1e6;
+	}
+
 	/** Shots laid out for the last frame. */
 	public int shotCount() {
-		return this.shots.count();
+		return this.shotsLaid;
 	}
 
 	/** Who tells of creatures from now on, or null for the frame. */

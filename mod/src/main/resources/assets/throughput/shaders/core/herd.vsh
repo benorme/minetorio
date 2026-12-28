@@ -22,8 +22,8 @@ layout(location = 6) in vec4 Lift;      // the same for a leg that is lifted
 layout(location = 7) in vec4 Wave;      // rate, phase; how high the body bobs, how often to a stride
 layout(location = 8) in vec4 Place;     // w: its size
 layout(location = 9) in vec4 Gait;      // heading, clockwise, and its change in a tick, in radians; strides made, and those of a tick
-layout(location = 10) in vec2 Strike;   // when its blow begins on the clock, and the ticks from one to the next; 0 for none
-layout(location = 11) in ivec2 Speed;   // along x and z, in the core's units to a tick
+layout(location = 10) in vec2 Strike;   // when its blow begins on the clock, and the ticks from one to the next; 0 for none, less for one that died then
+layout(location = 11) in ivec2 Speed;   // along x and z, in the core's units to a tick; of the dead, how deep it falls and how high it is
 layout(location = 12) in ivec2 Light;
 layout(location = 13) in vec4 Tint;
 
@@ -38,6 +38,7 @@ layout(location = 5) out vec2 texCoord0;
 
 const float DUTY = 0.6;
 const float BLOW = 45.0;                // ticks, as in Herd
+const float FALL = 30.0;                // ticks, as in Herd
 const float CLOCK = 9600.0;             // where the clock starts over
 
 vec3 turned(vec3 v, vec3 axis, float by) {
@@ -54,11 +55,13 @@ void main() {
     // tick, that part of a tick, and where far begins.
     float ticks = TextureMat[0][0];
     float ahead = TextureMat[0][2];
-    vec3 middle = Place.xyz + vec3(Speed.x, 0.0, Speed.y) * TextureMat[0][1] + ModelOffset;
+    bool dead = Strike.y < 0.0;
+    float since = mod(ticks - Strike.x + CLOCK / 2.0, CLOCK) - CLOCK / 2.0;
+    vec3 middle = Place.xyz + (dead ? vec3(0.0) : vec3(Speed.x, 0.0, Speed.y) * TextureMat[0][1]) + ModelOffset;
     bool far = Pivot.w > 3.5;
 
-    if ((length(middle) > TextureMat[0][3]) != far) {
-        // The other mesh is the one to see.
+    if ((length(middle) > TextureMat[0][3]) != far || dead && since >= FALL) {
+        // The other mesh is the one to see, or none any more.
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         sphericalVertexDistance = cylindricalVertexDistance = 0.0;
         vertexColor = lightMapColor = overlayColor = vec4(0.0);
@@ -70,6 +73,9 @@ void main() {
     float stride = Gait.z + Gait.w * ahead;
     float turn = 0.0;
     float lift = 0.0;
+    // Its legs give way, then the ground takes it.
+    float down = dead ? smoothstep(0.0, 0.45, since / FALL) : 0.0;
+    float gone = dead ? smoothstep(0.4, 1.0, since / FALL) : 0.0;
 
     if (how == 1) {
         // As body.py's stride: the foot stands, then swings forward in the air.
@@ -77,10 +83,9 @@ void main() {
         float k = (t - DUTY) / (1.0 - DUTY);
         turn = t < DUTY ? 1.0 - 2.0 * t / DUTY : 2.0 * k * k * (3.0 - 2.0 * k) - 1.0;
         // One that stops has all its feet on the ground.
-        lift = t < DUTY || Gait.w == 0.0 ? 0.0 : sin(3.14159265 * k);
+        lift = dead ? 1.3 * down : t < DUTY || Gait.w == 0.0 ? 0.0 : sin(3.14159265 * k);
     } else if (how == 2) {
         if (Strike.y > 0.0) {
-            float since = mod(ticks - Strike.x + CLOCK / 2.0, CLOCK) - CLOCK / 2.0;
             turn = there_and_back(Wave.x * min(mod(since, Strike.y) / min(Strike.y, BLOW), 1.0));
         }
     } else if (how == 3) {
@@ -101,10 +106,19 @@ void main() {
     }
 
     at.y += Wave.z * there_and_back(stride * Wave.w);
-    vec3 down = vec3(0.0, -1.0, 0.0);
     float heading = Gait.x + Gait.y * ahead;
-    vec3 pos = turned(at, down, heading) * Place.w + middle;
-    n = turned(n, down, heading);
+
+    if (dead) {
+        vec3 along = vec3(0.0, 0.0, 1.0);
+        heading = Gait.x;
+        at = turned(at, along, Gait.y * down);
+        n = turned(n, along, Gait.y * down);
+        middle.y -= (float(Speed.x) * down + float(Speed.y) * gone) / 256.0;
+    }
+
+    vec3 about = vec3(0.0, -1.0, 0.0);
+    vec3 pos = turned(at, about, heading) * Place.w + middle;
+    n = turned(n, about, heading);
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
     sphericalVertexDistance = fog_spherical_distance(pos);
     cylindricalVertexDistance = fog_cylindrical_distance(pos);

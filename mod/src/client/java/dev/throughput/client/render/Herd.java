@@ -122,9 +122,18 @@ public final class Herd {
 			to[n + 12] = tint;
 			this.used[s] = n + STRIDE;
 		}
+
+		/** One that died at {@code from} on the shaders' clock: it stands no more, so what would say how it moves says how it falls. */
+		void fall(HerdMesh.Kind kind, float x, float z, float heading, float strides, float from, boolean left, int light) {
+			add(kind, x, 0, z, kind.size, heading, left ? LEAN : -LEAN, strides, 0, from, -1, Math.round(kind.drop * Layout.FX), Math.round(kind.top * Layout.FX), light, -1);
+		}
 	}
 
 	private static final float TURN = (float) (2 * Math.PI);
+	/** Ticks that one takes to go down and vanish. The shader has the same. */
+	static final int FALL = 30;
+	/** How far one leans over as it falls, in turns. */
+	private static final float LEAN = 0.04f;
 
 	/** Ticks that a blow takes to be seen, or the time between two if that is less. The shader has the same. */
 	private static final int BLOW = 45;
@@ -222,6 +231,12 @@ public final class Herd {
 			this.z[i] = z;
 			this.tick[i] = now;
 			return i;
+		}
+
+		/** Where one is kept, or -1. */
+		int find(int id, int life) {
+			int i = this.slots.get(id);
+			return i >= 0 && this.lives[i] == life ? i : -1;
 		}
 
 		/** From 0 to 1 through its stride. */

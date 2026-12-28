@@ -252,6 +252,17 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		}
 	}
 
+	/** Whether it goes on legs. */
+	boolean walks() {
+		for (Part p : this.parts) {
+			if (p.anim != null && p.anim.step() != null) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/**
 	 * {@code parent} indexes an earlier part, or is -1. A {@code dynamic} one moves, or
 	 * comes and goes with what the thing does, so the chunk's mesh cannot hold it.

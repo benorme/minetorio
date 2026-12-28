@@ -30,6 +30,8 @@ final class HerdMesh {
 	/** Ints to a vertex. */
 	static final int STRIDE = FORMAT.getVertexSize() / 4;
 
+	/** Where a vertex says how its part moves: the last of the pivot. */
+	private static final int KIND = 10;
 	/** How a part moves, as in {@code herd.vsh}. {@link #FAR} is added in the mesh for afar. */
 	static final int STILL = 0;
 	static final int STEP = 1;
@@ -62,6 +64,9 @@ final class HerdMesh {
 		final float @Nullable [] muzzle;
 		/** How far behind its middle the next one of a row has its own, in tiles; and of a head, what comes behind it. */
 		final float behind;
+		/** In blocks: how far its body falls when its legs give way, and how high all of it is. */
+		final float drop;
+		final float top;
 		@Nullable Kind ring;
 		@Nullable Kind tail;
 		/** For whoever lays out a herd: how many are near, on the border and far, and where the next of each goes. */
@@ -75,6 +80,20 @@ final class HerdMesh {
 			this.size = size;
 			this.muzzle = muzzle;
 			this.behind = behind;
+			float low = Float.MAX_VALUE;
+			float high = 0;
+
+			for (int i = 0; i < near.data.length; i += STRIDE) {
+				float y = Float.intBitsToFloat(near.data[i + 1]);
+				high = Math.max(high, y);
+
+				if (Float.intBitsToFloat(near.data[i + KIND]) != STEP) {
+					low = Math.min(low, y);
+				}
+			}
+
+			this.drop = Math.clamp(low, 0, high) * size;
+			this.top = high * size;
 		}
 
 		static Kind of(TpModel model, Function<Identifier, TextureAtlasSprite> sprites) {

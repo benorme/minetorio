@@ -104,6 +104,33 @@ class HerdTest {
 		return new HerdMesh.Kind(new HerdMesh(new int[8 * HerdMesh.STRIDE]), new HerdMesh(new int[4 * HerdMesh.STRIDE]), 2, 1, null, 0);
 	}
 
+	/** One that died is told apart by its pause; the rest of its record says how it falls. */
+	@Test
+	void theDeadGoDownAndVanish() {
+		int[] mesh = new int[4 * HerdMesh.STRIDE];
+
+		// A leg from the ground up, and a body half a block above it.
+		for (int i = 0; i < 4; i++) {
+			mesh[i * HerdMesh.STRIDE + 1] = Float.floatToRawIntBits(i < 2 ? 0 : i == 2 ? 0.5f : 1.5f);
+			mesh[i * HerdMesh.STRIDE + 10] = Float.floatToRawIntBits(i < 2 ? HerdMesh.STEP : HerdMesh.STILL);
+		}
+
+		HerdMesh.Kind k = new HerdMesh.Kind(new HerdMesh(mesh), new HerdMesh(mesh), 2, 1, null, 0);
+		assertEquals(0.5f, k.drop);
+		assertEquals(1.5f, k.top);
+		Herd h = new Herd();
+		Herd.Flock f = new Herd.Flock();
+		f.fall(k, 3, 4, 0.25f, 0.5f, 120, true, 7);
+		h.begin();
+		h.add(f, 0, 0, 0, 10, true);
+		IntBuffer b = h.lay();
+		assertEquals(3, Float.intBitsToFloat(b.get(0)));
+		assertEquals(0, Float.intBitsToFloat(b.get(7)));
+		assertEquals(120, Float.intBitsToFloat(b.get(8)));
+		assertTrue(Float.intBitsToFloat(b.get(9)) < 0);
+		assertEquals(128 | 384 << 16, b.get(10));
+	}
+
 	private static void put(Herd.Flock f, HerdMesh.Kind k, float x) {
 		f.add(k, x, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1);
 	}
