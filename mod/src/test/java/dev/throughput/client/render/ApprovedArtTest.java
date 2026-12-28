@@ -37,8 +37,7 @@ class ApprovedArtTest {
 			+ "|(small|medium|big)-demolisher(-segment|-tail)?|(small|medium|big|huge)-[a-z]+-asteroid|[a-z]+-asteroid-chunk");
 
 	/** What stands in the wild and is solid: left out until the mod can lay it. {@code NOT_YET} in art/states.py. */
-	private static final Pattern NOT_YET = Pattern.compile("(big|huge)(-sand|-volcanic|-fulgora)?-rock|vulcanus-chimney(-.+)?|fulgurite(-small)?|(iron|copper)-stromatolite"
-			+ "|lithium-iceberg-.+|(crater-)?cliff(-.+)?|(fulgoran|fulgora-sunk)-ruin-.+|crash-site-spaceship(-.+)?");
+	private static final Pattern NOT_YET = Pattern.compile("(crater-)?cliff(-.+)?|(fulgoran|fulgora-sunk)-ruin-.+|crash-site-spaceship(-.+)?");
 
 	private static JsonObject json(String path) throws IOException {
 		try (InputStream in = ApprovedArtTest.class.getResourceAsStream("/assets/throughput/" + path)) {

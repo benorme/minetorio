@@ -190,6 +190,69 @@ def whole(pic):
     return big
 
 
+CELL, HEAD = 4, 30                                                      # pixels, 16 to a block: a cell of heights(), and what one walks under
+
+
+def heights(j, sheet):
+    """How high a rock stands over each cell of a square about its middle, for each look, in pixels: what a player bumps into follows
+    what is drawn. A branch overhead is left out. The sheets are cut out, so it takes the texture to know where a face ends."""
+    alpha, (w, h), out = sheet.convert("RGBA").getchannel("A").load(), j["footprint"], {}
+    axis = {"east": 0, "west": 0, "up": 1, "down": 1, "south": 2, "north": 2}
+    for look in range(j["variants"]):
+        top, low = {}, {}
+        for p in j["parts"]:
+            if p.get("lod") == "near" or look not in p.get("shapes", [look]):
+                continue
+            for b in p["boxes"]:
+                lo, hi, turn = b["from"], b["to"], b.get("rotation")
+                for face, (u0, v0, u1, v1) in b["faces"].items():
+                    k = axis[face]
+                    across, up = (2, 1) if k == 0 else (0, 2) if k == 1 else (0, 1)
+                    flip = face in ("east", "north")
+                    n, m = 2 * max(1, round(hi[across] - lo[across])), 2 * max(1, round(hi[up] - lo[up]))
+                    for a in range(n):
+                        for c in range(m):
+                            s, r = (a + .5) / n, (c + .5) / m
+                            u, v = (1 - s if flip else s), (r if face == "up" else 1 - r)
+                            if not alpha[int(u0 + (u1 - u0) * u), int(v0 + (v1 - v0) * v)]:
+                                continue
+                            q = [0, 0, 0]
+                            q[k] = (hi if face in ("east", "up", "south") else lo)[k]
+                            q[across], q[up] = lo[across] + (hi[across] - lo[across]) * s, lo[up] + (hi[up] - lo[up]) * r
+                            if turn:
+                                q = turned(q, turn)
+                            at = math.floor(q[0] - w * 16), math.floor(q[2] - h * 16)
+                            top[at], low[at] = max(top.get(at, 0), q[1]), min(low.get(at, 999), q[1])
+        cells = max(max(abs(x + .5), abs(z + .5)) for x, z in top) // CELL + 1
+        edge = int(cells) * CELL
+        free, todo = {(-edge - 1, -edge - 1)}, [(-edge - 1, -edge - 1)]     # what can be walked to from outside
+        while todo:
+            x, z = todo.pop()
+            for at in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
+                if at not in free and max(map(abs, at)) <= edge + 1 and low.get(at, 999) > HEAD:
+                    free.add(at)
+                    todo.append(at)
+        rows = []
+        for z in range(-edge, edge, CELL):
+            rows.append([])
+            for x in range(-edge, edge, CELL):
+                got = [top.get((x + a, z + c), 0) for a in range(CELL) for c in range(CELL) if (x + a, z + c) not in free]
+                got = [y for y in got if y > 0]
+                rows[-1].append(max(1, round(sum(got) / len(got))) if len(got) * 2 >= CELL * CELL else 0)
+        out[str(look)] = rows
+    return out
+
+
+def turned(p, turn):
+    a, n = math.radians(turn["angle"]), turn["axis"]
+    long = math.sqrt(sum(x * x for x in n))
+    x, y, z = (k / long for k in n)
+    v = [p[i] - turn["origin"][i] for i in range(3)]
+    d, cos, sin = x * v[0] + y * v[1] + z * v[2], math.cos(a), math.sin(a)
+    cross = (y * v[2] - z * v[1], z * v[0] - x * v[2], x * v[1] - y * v[0])
+    return [v[i] * cos + cross[i] * sin + (x, y, z)[i] * d * (1 - cos) + turn["origin"][i] for i in range(3)]
+
+
 def field_one(key):
     """One approved design, in a worker: (family, name, {path: bytes}, errors, stats, how it is laid)."""
     src, err = field(), []
@@ -228,7 +291,9 @@ def field_one(key):
     squeeze.lights(j, pics)
     laid = src.ITEMS[key]["laid"] if key in src.ITEMS else {}
     if laid.get("rule") == "wild":                                      # field/laying.py: turned and sized by where it stands
-        j["wild"], laid = {k: laid[k] for k in ("turns", "scale")}, {}
+        j["wild"], laid = {k: laid[k] for k in ("turns", "scale", "looks") if k in laid}, {}
+        if "solid" in j:
+            j["heights"] = heights(j, pics[j["texture"].split(":block/")[1]])
     leafy = key in src.ITEMS and src.ITEMS[key]["leafy"]                # of the rest, .mcmeta would make moving pictures of the strips
     files = {n: raw(d) if hasattr(d, "save") else d.encode() for n, d in src.files(j, pics).items()
              if not n.endswith("_stopped.png") and (leafy or not n.endswith(".mcmeta"))}

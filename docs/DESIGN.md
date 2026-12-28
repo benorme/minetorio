@@ -747,11 +747,14 @@ tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. 
 crafters have screens of their own; every other class gets `MachineScreen`, built from status,
 inventories and facts. A new screen is one more case in `SimScreens`.
 
-**Trees, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
+**Trees, rocks, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
 mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for
 far off is not used: in the densest forest it saved 5% of the vertices and nothing measurable on the
 graphics chip, and cost ten meshes a second in flight. Ore is a drawing on the ground in six steps, joined within a
 game chunk (`OreField`). Lumps stand on it up to 32 blocks from the player (`Distance`), and not where something is built.
+A rock is drawn like a tree and wears one of a few looks by its place (`Wild`, which both sides read). One bumps into
+what is drawn: `art/build.py` works out from model and texture how high each look stands over every quarter of a block
+(`heights`), and a block of the footprint is as high as the rock over it if that covers a third of it (`Volume`).
 
 *Ore that dwindles.* The core sends an event when a tile is used up, none when it has less: every
 drill at work would send them without end. So the client looks at its cached chunks with ore again in turn, one every
