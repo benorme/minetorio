@@ -42,6 +42,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
  * and a pickaxe on them.
  */
 public final class FieldsTest implements FabricClientGameTest {
+	private static final int DISTANCE = 20;
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
 
@@ -70,7 +71,8 @@ public final class FieldsTest implements FabricClientGameTest {
 	private void stand(double x, double y, double z, double atX, double atY, double atZ) {
 		command(String.format(Locale.ROOT, "execute as @a anchored eyes run teleport @s %.2f %.2f %.2f facing %.2f %.2f %.2f", x, y, z, atX, atY, atZ));
 		this.context.waitTicks(20);
-		this.game.getConnection().waitForChunksRender(true, 12000);
+		// Not waitForChunksRender: it wants the corners of the square too, which are never sent.
+		this.context.waitFor(mc -> mc.level.getChunkSource().getLoadedChunksCount() >= 3 * DISTANCE * DISTANCE && mc.levelRenderer.hasRenderedAllSections(), 6000);
 	}
 
 	private void until(String what, int seconds, BooleanSupplier done) {
@@ -99,7 +101,7 @@ public final class FieldsTest implements FabricClientGameTest {
 
 		this.context = context;
 		int far = context.computeOnClient(mc -> mc.options.renderDistance().get());
-		context.runOnClient(mc -> mc.options.renderDistance().set(20));
+		context.runOnClient(mc -> mc.options.renderDistance().set(DISTANCE));
 
 		try (TestSingleplayerContext g = context.worldBuilder().setUseConsistentSettings(false).adjustSettings(w -> w.setSeed(System.getProperty("throughput.test.seed", "3"))).create()) {
 			this.game = g;
@@ -125,7 +127,6 @@ public final class FieldsTest implements FabricClientGameTest {
 
 			stand(mx, 290, mz + 60, mx, 64, mz);
 			this.context.waitTicks(100);
-			this.game.getConnection().waitForChunksRender(true, 12000);
 			shot("above");
 
 			for (Land.Ore ore : Land.Ore.values()) {
