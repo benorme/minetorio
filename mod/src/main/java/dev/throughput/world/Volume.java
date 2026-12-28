@@ -34,6 +34,9 @@ public final class Volume {
 	/** Of a rock, which fills other blocks wherever it lies; null for all else. */
 	private @Nullable ModelInfo rock;
 	private @Nullable Cliff cliff;
+	/** Of all else in the wild whose blocks the art gives, and how it stands. */
+	private @Nullable Solid solid;
+	private Wild wild = Wild.AS_IT_IS;
 	/** The block to stand there, by quarters less one. */
 	BlockState[] states;
 
@@ -54,13 +57,18 @@ public final class Volume {
 		return (Long.SIZE - Long.numberOfLeadingZeros(column) + BITS - 1) / BITS;
 	}
 
+	/** The same to a quarter of a block. */
+	static double top(long column) {
+		int n = height(column);
+		return n == 0 ? 0 : n - 1 + quarters(column, n - 1) / 4.0;
+	}
+
 	/** How high the highest column stands, in blocks. */
 	public double top() {
 		double top = 0;
 
 		for (long column : this.fill) {
-			int n = height(column);
-			top = Math.max(top, n == 0 ? 0 : n - 1 + quarters(column, n - 1) / 4.0);
+			top = Math.max(top, top(column));
 		}
 
 		return top;
@@ -68,7 +76,16 @@ public final class Volume {
 
 	/** The same for one of them. */
 	public double top(ChunkData.Entity e) {
+		if (this.solid != null) {
+			return this.solid.top(this.wild.look(e.x(), e.z(), e.shape()));
+		}
+
 		return this.cliff != null ? this.cliff.top(e) : this.rock == null ? top() : rockHeight(e) / 4.0;
+	}
+
+	/** Whether some of its footprint may be left to the ground. */
+	boolean open() {
+		return this.solid != null;
 	}
 
 	/** Null for all that is none. */
@@ -76,11 +93,11 @@ public final class Volume {
 		return this.cliff;
 	}
 
-	/** Filled from the ground up. */
-	private static long pile(int quarters) {
+	/** Filled from a level up to a height above the ground. */
+	static long pile(int from, int quarters) {
 		long column = 0;
 
-		for (int y = 0, left = quarters; left > 0 && y < LEVELS; y++, left -= 4) {
+		for (int y = from, left = quarters - 4 * from; left > 0 && y < LEVELS; y++, left -= 4) {
 			column |= (long) Math.min(left, 4) << y * BITS;
 		}
 
@@ -128,7 +145,7 @@ public final class Volume {
 		}
 
 		float up = Math.max(sum == 0 ? 0 : (float) squares / sum, middle ? rock.height() / 2f : 0);
-		return pile(Math.max(1, Math.round(up * size / 4)));
+		return pile(0, Math.max(1, Math.round(up * size / 4)));
 	}
 
 	public static Volume of(Protos.EntityProto p) {
@@ -149,6 +166,12 @@ public final class Volume {
 		ModelInfo m = ModelInfo.of(p.name());
 		v.rock = m != null && m.rocks() != null ? m : null;
 		v.cliff = m == null ? null : m.cliff();
+
+		if (m != null && v.cliff == null && m.solid() != null && m.wild() != null) {
+			v.solid = m.solid();
+			v.wild = m.wild();
+		}
+
 		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || p.name().contains("rail") && m == null;
 
 		if (m != null && !flat) {
@@ -246,7 +269,13 @@ public final class Volume {
 
 		if (this.cliff != null) {
 			boolean own = cx >= 0 && cz >= 0 && cx < this.w && cz < this.h;
-			return pile(Math.max(own ? 1 : 0, this.cliff.over(e, x, z)));
+			long column = this.cliff.column(e, x, z);
+			return column == 0 && own ? 1 : column;
+		}
+
+		if (this.solid != null) {
+			// Those that are not square stand by halves of a turn.
+			return this.solid.at(this.wild.look(e.x(), e.z(), e.shape()), this.wild.turn(e.x(), e.z()) * 4 / this.wild.turns(), cx, cz);
 		}
 
 		if (this.rock != null) {

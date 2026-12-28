@@ -34,7 +34,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look, float scale,
 		List<ModelBox> boxes, @Nullable Wild wild, ModelInfo.@Nullable Rock @Nullable [] rocks,
-		@Nullable Cliff cliff) {
+		@Nullable Solid solid, @Nullable Cliff cliff) {
 	private static final Map<String, Optional<ModelInfo>> CACHE = new ConcurrentHashMap<>();
 
 	/** The art generator's name for its group, or "". */
@@ -114,6 +114,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		float unit = ModelBox.unit(m);
 		Wild wild = Wild.read(m);
 		Rock[] rocks = wild == null || !m.has("heights") ? null : rocks(m, wild.looks());
+		Solid solid = Solid.read(m);
 		List<ModelBox> boxes = new ArrayList<>();
 		Set<String> reaching = new HashSet<>();
 
@@ -131,7 +132,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 				ModelBox box = ModelBox.read(b.getAsJsonObject(), unit);
 
 				// One walks through the leaves of a tree, not through its trunk.
-				if (!reaches && rocks == null && !m.has("cliff") && (wild == null || thick(box))) {
+				if (!reaches && rocks == null && solid == null && (wild == null || thick(box))) {
 					boxes.add(box);
 				}
 			}
@@ -153,7 +154,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 
 		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (int) Math.ceil(m.get("height").getAsInt() * unit / ModelBox.UNITS),
 				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes),
-				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m), scale, List.copyOf(boxes), wild, rocks, Cliff.read(m));
+				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m), scale, List.copyOf(boxes), wild, rocks, solid, Cliff.read(m, solid));
 	}
 
 	/**

@@ -36,9 +36,6 @@ class ApprovedArtTest {
 	private static final Pattern ATTACKERS = Pattern.compile("(small|medium|big|behemoth)-(biter|spitter|worm-turret)|(biter|spitter)-spawner"
 			+ "|(small|medium|big)-demolisher(-segment|-tail)?|(small|medium|big|huge)-[a-z]+-asteroid|[a-z]+-asteroid-chunk");
 
-	/** What stands in the wild and is solid: left out until the mod can lay it. {@code NOT_YET} in art/states.py. */
-	private static final Pattern NOT_YET = Pattern.compile("(fulgoran|fulgora-sunk)-ruin-.+|crash-site-spaceship(-.+)?");
-
 	private static JsonObject json(String path) throws IOException {
 		try (InputStream in = ApprovedArtTest.class.getResourceAsStream("/assets/throughput/" + path)) {
 			assertNotNull(in, path + " is missing");
@@ -52,7 +49,6 @@ class ApprovedArtTest {
 		out.removeAll(LAID);
 		out.removeAll(UNUSED);
 		out.removeIf(ATTACKERS.asMatchPredicate());
-		out.removeIf(NOT_YET.asMatchPredicate());
 		return out;
 	}
 

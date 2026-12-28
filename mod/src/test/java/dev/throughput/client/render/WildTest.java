@@ -86,7 +86,7 @@ class WildTest {
 	/** They go in the layer that draws a texel or does not, so none may be half there. */
 	@Test
 	void sheetsAreCutOut() throws IOException {
-		assertEquals(43, wild().size());
+		assertEquals(65, wild().size());
 
 		for (String name : wild()) {
 			BufferedImage image = ImageIO.read(ASSETS.resolve("textures/block/machine/" + name + ".png").toFile());
@@ -102,8 +102,8 @@ class WildTest {
 	@Test
 	void sheetsShowFromBothSides() throws IOException {
 		for (String name : wild()) {
-			// A rock is solid.
-			if (ModelInfo.of(name).rocks() != null) {
+			// A rock is solid, and so are the ribs of a ruin.
+			if (ModelInfo.of(name).rocks() != null || ModelInfo.of(name).solid() != null) {
 				continue;
 			}
 

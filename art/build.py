@@ -292,8 +292,10 @@ def field_one(key):
     laid = src.ITEMS[key]["laid"] if key in src.ITEMS else {}
     if laid.get("rule") == "wild":                                      # field/laying.py: turned and sized by where it stands
         j["wild"], laid = {k: laid[k] for k in ("turns", "scale", "looks") if k in laid}, {}
-        if "solid" in j:
+        if src.ITEMS[key]["module"] == "rocks":
             j["heights"] = heights(j, pics[j["texture"].split(":block/")[1]])
+    if key in src.ITEMS and src.ITEMS[key]["module"] == "wrecks":        # they lie as they fell, and never turn
+        j["wild"] = {"turns": 1, "scale": [1, 1]}
     if laid.get("rule") in ("cliff", "crater"):                         # field/laying.py: shape and direction from the way it runs
         j["cliff"], laid = laid["rule"], {}
     leafy = key in src.ITEMS and src.ITEMS[key]["leafy"]                # of the rest, .mcmeta would make moving pictures of the strips

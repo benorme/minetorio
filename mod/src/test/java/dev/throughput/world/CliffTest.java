@@ -75,7 +75,7 @@ class CliffTest {
 				ChunkData.Entity e = at(4 * way - 38, 6 - 4 * way, way);
 				int piece = c.piece(e);
 				int turn = piece >> 8;
-				byte[] table = c.heights()[(piece & 255) + (turn % 4 == 0 ? 0 : 16)];
+				long[] table = c.solid().columns()[(piece & 255) + (turn % 4 == 0 ? 0 : 16)];
 				double a = turn / 4 * Math.PI / 2;
 				turns.add(turn);
 
@@ -84,7 +84,7 @@ class CliffTest {
 					double pz = i / c.side() + 0.5 - half;
 					int x = c.middle(e.x()) + (int) Math.floor(px * Math.cos(a) - pz * Math.sin(a));
 					int z = c.middle(e.z()) + (int) Math.floor(px * Math.sin(a) + pz * Math.cos(a));
-					assertEquals(table[i], c.over(e, x, z), name + " way " + way);
+					assertEquals(table[i], c.column(e, x, z), name + " way " + way);
 				}
 			}
 

@@ -70,6 +70,10 @@
   "crash-site-spaceship-wreck-medium-3",
   "crash-site-spaceship-wreck-small-1",
   "crash-site-spaceship-wreck-small-2",
+  "crash-site-spaceship-wreck-small-3",
+  "crash-site-spaceship-wreck-small-4",
+  "crash-site-spaceship-wreck-small-5",
+  "crash-site-spaceship-wreck-small-6",
   "crater-cliff",
   "crude-oil",
   "crusher",
@@ -99,6 +103,7 @@
   "fluorine-vent",
   "foundry",
   "fulgora-sunk-ruin-big",
+  "fulgora-sunk-ruin-medium-tall",
   "fulgoran-ruin-attractor",
   "fulgoran-ruin-big",
   "fulgoran-ruin-colossal",
@@ -297,18 +302,6 @@
   },
   "tree-plant": {
    "model": "tree-08"
-  },
-  "crash-site-spaceship-wreck-small-3": {
-   "model": "crash-site-spaceship-wreck-small-1"
-  },
-  "crash-site-spaceship-wreck-small-4": {
-   "model": "crash-site-spaceship-wreck-small-1"
-  },
-  "crash-site-spaceship-wreck-small-5": {
-   "model": "crash-site-spaceship-wreck-small-2"
-  },
-  "crash-site-spaceship-wreck-small-6": {
-   "model": "crash-site-spaceship-wreck-small-2"
   },
   "tree-02-stump": {
    "model": "kit-stump"
@@ -1049,6 +1042,37 @@
   "fish": [
    "fish"
   ],
+  "ruins": [
+   "fulgoran-ruin-small",
+   "fulgoran-ruin-medium",
+   "fulgoran-ruin-stonehenge",
+   "fulgoran-ruin-big",
+   "fulgoran-ruin-huge",
+   "fulgoran-ruin-colossal",
+   "fulgoran-ruin-vault",
+   "fulgoran-ruin-attractor",
+   "fulgora-sunk-ruin-big",
+   "fulgora-sunk-ruin-medium-tall"
+  ],
+  "wrecks": [
+   "crash-site-spaceship",
+   "crash-site-spaceship-wreck-big-1",
+   "crash-site-spaceship-wreck-big-2",
+   "crash-site-spaceship-wreck-medium-1",
+   "crash-site-spaceship-wreck-medium-2",
+   "crash-site-spaceship-wreck-medium-3",
+   "crash-site-spaceship-wreck-small-1",
+   "crash-site-spaceship-wreck-small-2",
+   "crash-site-spaceship-wreck-small-3",
+   "crash-site-spaceship-wreck-small-4",
+   "crash-site-spaceship-wreck-small-5",
+   "crash-site-spaceship-wreck-small-6",
+   "kit-carcass",
+   "kit-slag",
+   "kit-debris-1",
+   "kit-debris-2",
+   "kit-debris-3"
+  ],
   "fauna": [
    "small-biter",
    "small-spitter",
@@ -1108,30 +1132,6 @@
    "small-promethium-asteroid",
    "medium-promethium-asteroid",
    "big-promethium-asteroid"
-  ],
-  "wrecks": [
-   "fulgoran-ruin-small",
-   "fulgoran-ruin-medium",
-   "fulgoran-ruin-stonehenge",
-   "fulgoran-ruin-big",
-   "fulgoran-ruin-huge",
-   "fulgoran-ruin-colossal",
-   "fulgoran-ruin-vault",
-   "fulgora-sunk-ruin-big",
-   "fulgoran-ruin-attractor",
-   "crash-site-spaceship",
-   "kit-carcass",
-   "kit-slag",
-   "crash-site-spaceship-wreck-big-1",
-   "crash-site-spaceship-wreck-big-2",
-   "crash-site-spaceship-wreck-medium-1",
-   "crash-site-spaceship-wreck-medium-2",
-   "crash-site-spaceship-wreck-medium-3",
-   "crash-site-spaceship-wreck-small-1",
-   "crash-site-spaceship-wreck-small-2",
-   "kit-debris-1",
-   "kit-debris-2",
-   "kit-debris-3"
   ]
  }
 }

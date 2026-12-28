@@ -203,7 +203,15 @@ public final class Tiles {
 
 		if (i != 0) {
 			ChunkData.Entity e = this.entities[i - 1];
-			return stack(e, this.protos.entity(e.proto()), blockX, blockZ, out);
+			Protos.EntityProto p = this.protos.entity(e.proto());
+			int n = stack(e, p, blockX, blockZ, out);
+
+			if (n == 0 && Volume.of(p).open() && carries(e, p, i, blockX, blockZ)) {
+				out[0] = Volume.of(p).states[0];
+				return 1;
+			}
+
+			return n;
 		}
 
 		int ore = this.ore[at];
@@ -221,6 +229,29 @@ public final class Tiles {
 		}
 
 		return 0;
+	}
+
+	/** Whether a block is the one that the client draws a thing in the wild from: that of the first tile it has, here once for each chunk. */
+	private boolean carries(ChunkData.Entity e, Protos.EntityProto p, int index, int blockX, int blockZ) {
+		int x = Scale.tile(blockX);
+		int z = Scale.tile(blockZ);
+
+		if (Scale.block(x) != blockX || Scale.block(z) != blockZ) {
+			return false;
+		}
+
+		int minX = Math.max(e.minX(p), this.data.cx * Layout.CHUNK);
+		int maxX = Math.min(e.minX(p) + e.width(p), this.data.cx * Layout.CHUNK + Layout.CHUNK);
+
+		for (int oz = Math.max(e.minZ(p), this.data.cz * Layout.CHUNK); oz <= z; oz++) {
+			for (int ox = minX; ox < maxX && (oz < z || ox < x); ox++) {
+				if (this.coverage[ChunkData.index(ox, oz)] == index) {
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	static int stack(ChunkData.Entity e, Protos.EntityProto p, int blockX, int blockZ, BlockState[] out) {

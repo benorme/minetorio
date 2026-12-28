@@ -1,11 +1,8 @@
 package dev.throughput.world;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
-import java.util.Map;
 import net.minecraft.util.GsonHelper;
 import org.jspecify.annotations.Nullable;
 
@@ -14,10 +11,10 @@ import org.jspecify.annotations.Nullable;
  * from it; which piece that takes and how it is turned is the art's rule ({@code laying.py}).
  * A cliff fills a cell of 4 by 4 tiles, though the core gives it only two of them. A
  * piece of a crater's {@code rim} lies anywhere, turned by eighths, and reaches out of its cell.
- * {@code heights} are quarters of a block for each block about its middle, row by row, by
- * the code of the piece; that of a rim is there twice, 16 more being the one turned by an eighth.
+ * {@code solid} lies about its middle, by the code of the piece; a rim's is there twice, 16 more
+ * being the one turned by an eighth.
  */
-public record Cliff(boolean rim, int side, byte[] @Nullable [] heights) {
+public record Cliff(boolean rim, Solid solid) {
 	/** The most tiles that one and what it changes can lie across. */
 	public static final int REACH = 7;
 	private static final int RIM = 6;
@@ -26,29 +23,14 @@ public record Cliff(boolean rim, int side, byte[] @Nullable [] heights) {
 	private static final int[] LOOKS = {2, 1, 1, 1, 1, 1};
 	private static final int NONE = 4;
 
-	static @Nullable Cliff read(JsonObject model) {
+	static @Nullable Cliff read(JsonObject model, @Nullable Solid solid) {
 		String rule = GsonHelper.getAsString(model, "cliff", null);
+		return rule == null || solid == null ? null : new Cliff(rule.equals("crater"), solid);
+	}
 
-		if (rule == null) {
-			return null;
-		}
-
-		byte[][] heights = new byte[ASKEW * 2][];
-		int side = 0;
-
-		for (Map.Entry<String, JsonElement> piece : model.getAsJsonObject("solid").entrySet()) {
-			JsonArray rows = piece.getValue().getAsJsonArray();
-			side = rows.size();
-			byte[] out = new byte[side * side];
-
-			for (int i = 0; i < out.length; i++) {
-				out[i] = (byte) Math.round(rows.get(i / side).getAsJsonArray().get(i % side).getAsFloat() * 4);
-			}
-
-			heights[Integer.parseInt(piece.getKey())] = out;
-		}
-
-		return new Cliff(rule.equals("crater"), side, heights);
+	/** How many blocks it may reach across, either way. */
+	public int side() {
+		return this.solid.w();
 	}
 
 	/** The block at whose north-western corner its middle is, from where the core has it. */
@@ -59,7 +41,7 @@ public record Cliff(boolean rim, int side, byte[] @Nullable [] heights) {
 
 	/** The first block it may reach. */
 	public int first(int at) {
-		return middle(at) - this.side / 2;
+		return middle(at) - side() / 2;
 	}
 
 	/** The piece that lies there, and 256 times its direction, in sixteenths clockwise. */
@@ -93,37 +75,15 @@ public record Cliff(boolean rim, int side, byte[] @Nullable [] heights) {
 		return shape + 8 * ((Wild.hash(x, z, 41) >>> 4) % LOOKS[shape]) | (turn & 3) * 4 << 8;
 	}
 
-	/** How many quarters of a block are filled over a block. */
-	int over(ChunkData.Entity e, int x, int z) {
-		int i = x - first(e.x());
-		int k = z - first(e.z());
-
-		if (i < 0 || k < 0 || i >= this.side || k >= this.side) {
-			return 0;
-		}
-
+	/** The column over a block of the world. */
+	long column(ChunkData.Entity e, int x, int z) {
 		int piece = piece(e);
 		int turn = piece >> 8;
-		byte[] table = this.heights[(piece & 255) + (turn % 4 == 0 ? 0 : ASKEW)];
-		int n = this.side - 1;
-
-		return table == null ? 0 : switch (turn / 4) {
-		case 0 -> table[k * this.side + i];
-		case 1 -> table[(n - i) * this.side + k];
-		case 2 -> table[(n - k) * this.side + n - i];
-		default -> table[i * this.side + n - k];
-		};
+		return this.solid.at((piece & 255) + (turn % 4 == 0 ? 0 : ASKEW), turn / 4, x - first(e.x()), z - first(e.z()));
 	}
 
 	/** Its highest block, in blocks. */
 	double top(ChunkData.Entity e) {
-		byte[] table = this.heights[piece(e) & 255];
-		int top = 0;
-
-		for (byte b : table == null ? new byte[0] : table) {
-			top = Math.max(top, b);
-		}
-
-		return top / 4.0;
+		return this.solid.top(piece(e) & 255);
 	}
 }

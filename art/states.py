@@ -80,4 +80,4 @@ UNUSED = ("accumulator-full", "accumulator-draining",   # the core does not say 
           *ATTACKERS)                                   # the mod cannot walk a leg yet, nor swap near for far on what moves: `step` and `lod` in TPMODEL.md
 # What stands in the wild and is solid. field/README.md says what the game must do for each: take a family out of here in the
 # change that does it. A cliff without its rule would be laid wrong, and a rock without `solid` could be walked through.
-NOT_YET = ("ruins", "wrecks")
+NOT_YET = ()
