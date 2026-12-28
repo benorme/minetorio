@@ -11,6 +11,7 @@ import dev.throughput.world.Bodies;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Obstacles;
 import dev.throughput.world.Planet;
+import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
@@ -391,7 +392,7 @@ public final class Placing {
 	private static @Nullable BlockHitResult aim(Minecraft mc) {
 		// Unlike the game's own, this stops at the surface of water, or a pump would go where the lake bed is, but not at every blade of grass.
 		Vec3 eye = mc.player.getEyePosition();
-		Vec3 end = eye.add(mc.player.getLookAngle().scale(mc.player.blockInteractionRange()));
+		Vec3 end = eye.add(mc.player.getLookAngle().scale(Reach.far(mc.player)));
 		ClipContext.Fluid water = mc.player.isUnderWater() ? ClipContext.Fluid.NONE : ClipContext.Fluid.ANY;
 		BlockHitResult hit = mc.level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, water, mc.player) {
 			@Override
@@ -405,7 +406,7 @@ public final class Placing {
 	private static @Nullable Pointed pointed(Minecraft mc) {
 		BlockHitResult hit = aim(mc);
 		Vec3 eye = mc.player.getEyePosition();
-		Vec3 end = eye.add(mc.player.getLookAngle().scale(mc.player.blockInteractionRange()));
+		Vec3 end = eye.add(mc.player.getLookAngle().scale(Reach.far(mc.player)));
 		double best = hit == null ? Double.MAX_VALUE : hit.getLocation().distanceToSqr(eye);
 		Asked near = null;
 		Vec3 at = null;
@@ -466,7 +467,7 @@ public final class Placing {
 		Vec3 look = mc.player.getLookAngle();
 		double far = look.y > -1e-3 ? -1 : (y - eye.y) / look.y;
 
-		if (far < 0 || far > mc.player.blockInteractionRange()) {
+		if (far < 0 || far > Reach.far(mc.player)) {
 			return null;
 		}
 

@@ -14,6 +14,7 @@ import dev.throughput.world.GalleryGenerator;
 import dev.throughput.world.GroundBlock;
 import dev.throughput.world.OreBlock;
 import dev.throughput.world.PartBlock;
+import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
 import dev.throughput.world.SimChunkGenerator;
 import dev.throughput.world.SimMenu;
@@ -30,6 +31,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.menu.v1.ExtendedMenuType;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -48,9 +50,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
@@ -178,22 +177,6 @@ public final class Throughput implements ModInitializer {
 		return Surfaces.of(level) < 0 && level.dimension() != Gallery.DIMENSION || !state.is(PART) && !state.is(LAID) && !GROUND.contains(state.getBlock());
 	}
 
-	private static final AttributeModifier REACH = new AttributeModifier(id("reach"), Scale.BLOCKS_PER_TILE - 1, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-
-	/** Among machines an arm's length is measured in tiles, so that they stay as easy to work however big they are. */
-	private static void reach(ServerPlayer player) {
-		AttributeInstance range = player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
-		boolean here = Surfaces.of(player.level()) >= 0 || player.level().dimension() == Gallery.DIMENSION || player.getMainHandItem().is(ITEM);
-
-		if (range != null && here != range.hasModifier(REACH.id())) {
-			if (here) {
-				range.addTransientModifier(REACH);
-			} else {
-				range.removeModifier(REACH.id());
-			}
-		}
-	}
-
 	@Override
 	public void onInitialize() {
 		try {
@@ -231,6 +214,7 @@ public final class Throughput implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(PickPayload.TYPE, (payload, context) -> PickPayload.handle(payload, context.player()));
 
 		CreativeTab.register();
+		UseBlockCallback.EVENT.register((player, level, hand, hit) -> Reach.tooFar(player, level, hand, hit.getBlockPos()) ? InteractionResult.FAIL : InteractionResult.PASS);
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
 		// Not when the connection is made: the server does not list the player yet then, and what is owed found nobody.
 		ServerPlayerEvents.AFTER_RESPAWN.register((old, player, alive) -> {
@@ -266,7 +250,6 @@ public final class Throughput implements ModInitializer {
 		});
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> SimHost.shutdown());
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
-			server.getPlayerList().getPlayers().forEach(Throughput::reach);
 			SimHost host = SimHost.active();
 
 			if (host != null) {
