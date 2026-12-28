@@ -7,7 +7,8 @@ usage: scripts/verify.sh [--quick] [--java] [--art] [--bundle <dir>] [--ticks N]
 
   --quick         only the crates changed since origin/main, and the rules
   --java          also the mod's unit tests (not the in-game ones)
-  --art           also compare the generated art with the generator
+  --art           also compare the generated art with the generator, and every
+                  design with what the owner approved or was decided
   --bundle <dir>  the export to import; default: the newest format under local/export
   --ticks N       length of the determinism and bench runs, default 600
   --root <dir>    the checkout to check, when not the one it is started in
@@ -267,7 +268,7 @@ else
 	if python3 art/build.py --check >"$logs/art.log" 2>&1; then
 		row "art" PASS "$(tr '\n' ';' <"$logs/art.log" | sed 's/;$//; s/;/; /g')"
 	else
-		row "art" FAIL "$(tail -1 "$logs/art.log" | cut -c1-160)"
+		row "art" FAIL "$(tail -1 "$logs/art.log" | cut -c1-600)" # names every design that changed
 	fi
 fi
 
