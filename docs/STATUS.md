@@ -59,9 +59,9 @@ Things that will bite when merging:
    a look at a real factory in it. `local/handoff/agents/production-art.md` lists what the
    game must do that the model format cannot say (parts to hide, tint or drive).
    `fp-stubs`, a refit of six older models to the wider pipe, waits for the owner's yes.
-3. **Track:** the game lays curves by one rule from the approved straight
-   (`local/art-directions/fp-track/notes.md`). `TrackPath` must change: odd directions head
-   26.565 degrees, not 22.5, with new curve handles, and trains follow the same line.
+3. **Track:** the rule for curves, diagonals, turnouts and raised track is in `art/field/TRACK.md`, with
+   the numbers in `track.json`. The game does not use it yet: `TrackPath` in the mod and the core's own line for trains
+   both run up to 2 px beside it. Take the line from the table by share of distance; piece lengths must not change.
 4. **What the owner asked for after the demo and does not have yet:** walls that
    connect, Minecraft's own water with deep lakes, a more natural world, mod machines in an
    ordinary world and vanilla blocks in a factory world. (One outline a machine and
@@ -152,7 +152,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel.tps`, imported on 2026-12-28 at snapshot version 11. A change of version means
+  `local/world/huel-12.tps`, imported on 2026-12-28 at snapshot version 12. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to

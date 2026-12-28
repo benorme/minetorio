@@ -28,11 +28,13 @@ APPROVED = "TP_ART_APPROVED"                        # an environment variable, s
 REGISTER = ROOT / "art/review/items.json"
 LOCK = HERE / "approved.json"
 ANSWERS = HERE / "laying.json"
+TRACK, TRACK_DESIGN, TRACK_PNG = HERE / "track.json", "fp-track", "textures/block/track/track.png"
 WORKERS = 3                                         # the Mac is shared
 sys.path.insert(0, str(HERE))
 import laying                                       # noqa: E402
 import painters                                     # noqa: E402
 import palette                                      # noqa: E402
+import track                                        # noqa: E402
 from items import ITEMS                             # noqa: E402
 from kit.model import dumps, image, quad            # noqa: E402
 
@@ -353,8 +355,32 @@ def answers():
     def line(v):
         return json.dumps(v, separators=(",", ":"))
     a = laying.answers()
+    t = track.export()[0]
+    for name, turn, q, up, front, back, ends in (("curve-a", 2, 3, False, 6, 0, (False, True)), ("straight", 0, 1, True, 0, 0, (True, False))):
+        piece = next(p for p in t["pieces"] if (p["name"], p["direction"]) == (name, turn))
+        a.setdefault("track", []).append({"piece": name, "direction": turn, "turns": q, "raised": up, "left_out": [front, back], "free_ends": ends, "quads": [
+            {"side": s, "pos": [[round(v, 3) + 0. for v in c] for c in pos], "uv": uv} for s, pos, uv in track.all_of(track.mesh(t, piece, q, up), front, back, ends)]})
+    laid = [line({k: v for k, v in w.items() if k != "quads"})[:-1] + ',"quads":[\n  ' + ",\n  ".join(map(line, w["quads"])) + "]}" for w in a["track"]]
     worlds = [line({k: v for k, v in w.items() if k != "quads"})[:-1] + ',"quads":[\n  ' + ",\n  ".join(map(line, w["quads"])) + "]}" for w in a["worlds"]]
-    return '{"places":[\n ' + ",\n ".join(map(line, a["places"])) + '],\n"worlds":[\n ' + ",\n ".join(worlds) + "]}\n"
+    return '{"places":[\n ' + ",\n ".join(map(line, a["places"])) + '],\n"worlds":[\n ' + ",\n ".join(worlds) + '],\n"track":[\n ' + ",\n ".join(laid) + "]}\n"
+
+
+def track_json():
+    """track.json as it should be: a line to a strip, a face and each list of a piece."""
+    def text(v, deep):
+        if deep == 0 or not isinstance(v, (dict, list)) or not any(isinstance(x, (dict, list)) for x in (v.values() if isinstance(v, dict) else v)):
+            return json.dumps(v, separators=(",", ":"))
+        inner = ["%s:%s" % (json.dumps(k), text(x, deep - 1)) for k, x in v.items()] if isinstance(v, dict) else [text(x, deep - 1) for x in v]
+        return ("{\n%s}" if isinstance(v, dict) else "[\n%s]") % ",\n".join(inner)
+    return text(track.export()[0], 3) + "\n"
+
+
+def wrong_track():
+    """The track that the rule lays against the design's own models."""
+    ref, (t, sheet_) = DIRECTIONS / TRACK_DESIGN / "models", track.export()
+    if not (ref / "straight-rail.json").exists():
+        return ["no approved version to compare with"], {}
+    return track.wrong(t, image(sheet_), ref)
 
 
 def register():
@@ -412,13 +438,16 @@ def run_build(keys, whole):
     items = {**built(), **new}
     items = {k: items[k] for k in ITEMS if k in items}
     if whole:                                       # what no item in the table makes goes away
-        keep = {f for e in items.values() for f in e["files"]}
+        (ASSETS / TRACK_PNG).parent.mkdir(parents=True, exist_ok=True)
+        image(track.export()[1]).save(ASSETS / TRACK_PNG)
+        (ASSETS / "track.json").write_text(track_json())
+        keep = {f for e in items.values() for f in e["files"]} | {"track.json", TRACK_PNG}
         for f in ASSETS.rglob("*"):
             if f.is_file() and f.relative_to(ASSETS).as_posix() not in keep:
                 f.unlink()
     (OUT / "palette.json").write_text(json.dumps(palette.PALETTE.roles, indent=1) + "\n")
     (OUT / "glass.json").write_text(json.dumps(palette.SEE_THROUGH) + "\n")
-    (OUT / "manifest.json").write_text(json.dumps({"format": 1, "items": items}, indent=1) + "\n")
+    (OUT / "manifest.json").write_text(json.dumps({"format": 1, "track": {"files": ["track.json", TRACK_PNG], "quads": track.counts(track.export()[0])}, "items": items}, indent=1) + "\n")
     print("%d built, %d quads, %.0f s -> %s" % (len(new), sum(e["quads"] for e in new.values()), time.time() - t, OUT.relative_to(ROOT)))
     return report(bad)
 
@@ -436,6 +465,7 @@ def run_check(keys, whole, accept):
     if accept:
         lock.update({k: {"design": ITEMS[k]["design"], "hash": h} for k, h in hashes.items()})
         ANSWERS.write_text(answers())
+        TRACK.write_text(track_json())
         LOCK.write_text("{\n" + ",\n".join(" %s: %s" % (json.dumps(k), json.dumps(lock[k])) for k in ITEMS if k in lock) + "\n}\n")
     for k, h in hashes.items():
         if lock.get(k, {}).get("hash") != h:
@@ -443,7 +473,13 @@ def run_check(keys, whole, accept):
                                          "no longer the version that was recorded, and the approved files have changed with it: --accept it if that was meant")
     if not ANSWERS.exists() or ANSWERS.read_text() != answers():
         bad["laying.json"] = ["is not what laying.py answers now: --accept anything to write it again"]
+    if not TRACK.exists() or TRACK.read_text() != track_json():
+        bad["track.json"] = ["is not what track.py says now: --accept anything to write it again"]
     if whole:
+        faults, far = wrong_track()
+        if faults:
+            bad["track"] = faults[:9]
+        print("%-28s %s" % ("track, laid by the rule", "DIFFERENT" if faults else "as the approved models: at most %.2f px from their line, straight track the same texel for texel" % max(v[0] for v in far.values())))
         reg, old = register(), built()
         for k in reg.keys() - ITEMS.keys():
             bad[k] = ["approved (%s) but not in the table: see README.md" % reg[k]]
