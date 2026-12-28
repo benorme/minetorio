@@ -640,13 +640,13 @@ impl Rail {
         self.train_ref(train).map_or(&[], |t| &t.cars)
     }
 
-    /// Ticks this train has spent pulling, for fuel use: towards its first and
-    /// towards its last carriage.
-    pub fn traction_ticks(&self, train: TrainId) -> [u64; 2] {
+    /// How long the engines of this train have pulled, for fuel use, in 1/65536
+    /// tick at full power: towards its first and towards its last carriage.
+    pub fn traction(&self, train: TrainId) -> [u64; 2] {
         self.train_ref(train).map_or([0; 2], |t| t.traction)
     }
 
-    /// Asks for [`Event::Refuel`] once the counts of [`Rail::traction_ticks`]
+    /// Asks for [`Event::Refuel`] once the counts of [`Rail::traction`]
     /// reach these. Each is reported once.
     pub fn set_refuel(&mut self, train: TrainId, at: [u64; 2]) -> Result<(), RailError> {
         self.train_ref(train)?;
