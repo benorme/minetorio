@@ -17,7 +17,7 @@ final class BeltScreen extends MachineScreen {
 	private static final int BOTH = 2;
 	/** In the order they are shown. */
 	private static final List<Integer> SIDES = List.of(LEFT, BOTH, RIGHT);
-	private static final List<String> NAMES = List.of("Left", "Both", "Right");
+	private static final List<String> NAMES = List.of("Left", "None", "Right");
 
 	BeltScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
@@ -48,10 +48,10 @@ final class BeltScreen extends MachineScreen {
 	private int splitter(Ui ui, EntityDetail d, Protos p) {
 		Settings s = Settings.of(d);
 		ui.text(0, 4, "Input first", Grey.DIM);
-		ui.either(62, 0, INNER - 62, NAMES, SIDES.indexOf(s.in), List.of("Input: left first", "Input: both alike", "Input: right first"),
+		ui.either(62, 0, INNER - 62, NAMES, SIDES.indexOf(s.in), List.of("Input: left first", "Input: none first", "Input: right first"),
 				k -> set(o -> new Settings(SIDES.get(k), o.out, o.filter)));
 		ui.text(0, 20, "Output first", Grey.DIM);
-		ui.either(62, 16, INNER - 62, NAMES, SIDES.indexOf(s.out), List.of("Output: left first", "Output: both alike", "Output: right first"),
+		ui.either(62, 16, INNER - 62, NAMES, SIDES.indexOf(s.out), List.of("Output: left first", "Output: none first", "Output: right first"),
 				k -> set(o -> new Settings(o.in, SIDES.get(k), SIDES.get(k) == BOTH ? -1 : o.filter)));
 
 		if (s.out == BOTH) {

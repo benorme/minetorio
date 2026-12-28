@@ -74,13 +74,14 @@ final class ResearchPage {
 			boolean here = t == this.chosen;
 			int lamp = r.current() == t ? Grey.WAITS : done(p, r, t) ? Grey.GOES : open(p, r, t) ? 0xFFE0E0E0 : 0xFF8B8B8B;
 			String name = name(p, r, t);
+			String shown = ui.cut(name, W - 24);
 			ui.add(0, at, W - 6, 12, name, (g, px, py, hot) -> {
 				if (here || hot) {
 					g.fill(px, py, px + W - 6, py + 12, here ? Grey.CHOSEN : 0x38FFFFFF);
 				}
 
 				Grey.dot(g, px + 2, py + 3, lamp);
-				g.text(ui.font, ui.font.plainSubstrByWidth(name, W - 24), px + 12, py + 2, Grey.TEXT, false);
+				g.text(ui.font, shown, px + 12, py + 2, Grey.TEXT, false);
 			}, b -> this.chosen = here ? -1 : t, List.of());
 		});
 

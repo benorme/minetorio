@@ -4,13 +4,17 @@ import dev.throughput.Throughput;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Protos;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.LongConsumer;
+import java.util.stream.Stream;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -37,6 +41,8 @@ final class Ui {
 	/** The scroller of a whole page, and how far one step of it is. */
 	private static final String BODY = "page";
 	private static final int STEP = 18;
+	/** Higher things may be cut by the edge of the page. */
+	private static final int MOST_LEFT_OUT = 20;
 	/** Its pictures are {@code tooltip/opaque_background} and {@code tooltip/opaque_frame} among the sprites. */
 	private static final Identifier TOOLTIP = Throughput.id("opaque");
 
@@ -103,6 +109,8 @@ final class Ui {
 
 	final Font font;
 	final List<Cell> cells = new ArrayList<>();
+	/** For tests: texts that do not fit where they stand. */
+	final Set<String> cuts = new TreeSet<>();
 	private final List<Widget> base = new ArrayList<>();
 	private final List<Widget> over = new ArrayList<>();
 	private final List<Scroller> scrollers = new ArrayList<>();
@@ -121,6 +129,9 @@ final class Ui {
 	/** The part of the plate that scrolls when there is more in it than fits, and how high all of it is. */
 	private int bodyTop;
 	private int bodyHigh;
+	/** What is seen of it: nothing at its edges is cut in two. */
+	private int seenFrom;
+	private int seenTo;
 	private int bottom;
 	private boolean inBody;
 	/** The plate's corner on screen, and the screen's size. */
@@ -198,7 +209,23 @@ final class Ui {
 	}
 
 	private boolean seen(double y) {
-		return y >= this.bodyTop && y < this.bodyTop + this.bodyHigh;
+		return y >= this.seenFrom && y < this.seenTo;
+	}
+
+	/** Leaves out what the edges of the body would cut, unless that is much. */
+	private void trim() {
+		this.seenFrom = this.bodyTop;
+		this.seenTo = this.bodyTop + this.bodyHigh;
+		List<int[]> all = Stream.concat(this.base.stream().filter(w -> w.inBody).map(w -> new int[] {w.y, w.y + w.h}),
+				this.cells.stream().map(c -> new int[] {c.y - 1, c.y + 17})).filter(o -> o[1] - o[0] <= MOST_LEFT_OUT).toList();
+
+		for (int[] o : all.stream().sorted(Comparator.comparingInt(o -> o[0])).toList()) {
+			this.seenFrom = o[0] < this.seenFrom ? Math.max(this.seenFrom, o[1]) : this.seenFrom;
+		}
+
+		for (int[] o : all.stream().sorted(Comparator.comparingInt(o -> -o[1])).toList()) {
+			this.seenTo = o[1] > this.seenTo ? Math.min(this.seenTo, o[0]) : this.seenTo;
+		}
 	}
 
 	// ---- one layout ----
@@ -206,6 +233,7 @@ final class Ui {
 	void begin() {
 		area(0, 0, 0, 0);
 		this.cells.clear();
+		this.cuts.clear();
 		this.base.clear();
 		this.over.clear();
 		this.scrollers.clear();
@@ -218,6 +246,8 @@ final class Ui {
 	}
 
 	void end(Protos p) {
+		trim();
+
 		if (this.overlay != null) {
 			this.layer = this.over;
 			this.inBody = false;
@@ -277,6 +307,10 @@ final class Ui {
 	}
 
 	void text(int x, int y, String s, int color) {
+		if (x < 0 || x + this.font.width(s) > this.w) {
+			this.cuts.add(s);
+		}
+
 		paint(x, y, 9, (g, px, py, hot) -> g.text(this.font, s, px, py, color, false));
 	}
 
@@ -286,6 +320,16 @@ final class Ui {
 	}
 
 	String cut(String s, int w) {
+		String shown = shorten(s, w);
+
+		if (!shown.equals(s)) {
+			this.cuts.add(s);
+		}
+
+		return shown;
+	}
+
+	private String shorten(String s, int w) {
 		return this.font.width(s) <= w ? s : this.font.plainSubstrByWidth(s, w - this.font.width("..")) + "..";
 	}
 
@@ -296,7 +340,6 @@ final class Ui {
 				shown.equals(s) ? List.of() : List.of(Component.literal(s)));
 	}
 
-	/** A label on the left and its value at the right edge. */
 	/** On one line, or on two if it is too long for that; {@code y} is the middle. */
 	void name(int x, int y, int w, String s, int color) {
 		List<FormattedCharSequence> lines = this.font.split(Component.literal(s), w);
@@ -313,6 +356,7 @@ final class Ui {
 		});
 	}
 
+	/** A label on the left and its value at the right edge. */
 	void fact(int x, int y, int w, String label, String value) {
 		text(x, y, label, Grey.DIM);
 		String v = cut(value, Math.max(20, w - this.font.width(label) - 6));
@@ -393,7 +437,8 @@ final class Ui {
 
 	/** Steps through some options, backwards with the right button. */
 	void choice(int x, int y, int w, List<String> options, int value, String tip, IntConsumer set) {
-		String shown = cut(value >= 0 && value < options.size() ? options.get(value) : "?", w - 4);
+		List<String> shorter = options.stream().map(o -> cut(o, w - 4)).toList();
+		String shown = value >= 0 && value < options.size() ? shorter.get(value) : "?";
 		add(x, y, w, BUTTON, tip, (g, px, py, hot) -> {
 			Grey.button(g, px, py, w, BUTTON, hot, false);
 			label(g, shown, px, py, w, hot);
@@ -527,7 +572,7 @@ final class Ui {
 				s = s.substring(1);
 			}
 
-			s = busy ? s : cut(s, w - 6);
+			s = busy ? s : shorten(s, w - 6);
 			g.text(this.font, s, px + 4, py + 3, 0xFFE0E0E0, true);
 
 			if (busy && System.nanoTime() / 500_000_000L % 2 == 0) {
@@ -657,7 +702,7 @@ final class Ui {
 
 		if (cut) {
 			finish(g);
-			g.enableScissor(0, this.top + this.bodyTop, this.screenWide, this.top + this.bodyTop + this.bodyHigh);
+			g.enableScissor(0, this.top + this.seenFrom, this.screenWide, this.top + this.seenTo);
 		}
 
 		draw(this.base.stream().filter(w -> w.inBody).toList(), g, live);

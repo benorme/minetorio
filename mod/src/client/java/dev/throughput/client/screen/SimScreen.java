@@ -799,6 +799,16 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 				.map(c -> new double[] {this.leftPos + c.x() + 8, this.topPos + c.y() + 8}).orElse(null);
 	}
 
+	/** For tests: texts that are cut, or run over the edge. */
+	public List<String> cuts() {
+		return List.copyOf(this.ui.cuts);
+	}
+
+	/** For tests: what the small buttons open. */
+	public List<String> tabs() {
+		return this.pages.stream().skip(1).map(Page::name).toList();
+	}
+
 	/** For tests: how many steps the page is scrolled down. */
 	public int scrolled() {
 		return this.ui.scrolled();

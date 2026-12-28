@@ -16,6 +16,7 @@ import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
+import dev.throughput.world.SimMenu;
 import dev.throughput.world.Surfaces;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
@@ -55,6 +56,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 	private TestSingleplayerContext game;
 	private TestInput input;
 	private final List<String> failures = new ArrayList<>();
+	/** Texts that are cut, and where. */
+	private final Map<String, String> cuts = new TreeMap<>();
 
 	private static void check(boolean ok, String what) {
 		if (!ok) {
@@ -107,6 +110,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			}
 		}
 
+		scene("no text is cut", () -> check(this.cuts.isEmpty(), this.cuts.toString()));
 		check(this.failures.isEmpty(), String.join("\n", this.failures));
 	}
 
@@ -146,8 +150,31 @@ public final class ScreensClientTest implements FabricClientGameTest {
 	}
 
 	private void shot(String name) {
+		texts(name);
 		this.context.takeScreenshot(TestScreenshotOptions.of("screen-" + name).disableCounterPrefix()
 				.withDestinationDir(Path.of("../../../run/screenshots")));
+	}
+
+	/** Notes each text on the screen that is cut, but for names a player gave. */
+	private void texts(String where) {
+		for (String s : this.context.computeOnClient(mc -> {
+			if (!(mc.gui.screen() instanceof SimScreen screen) || !(mc.player.containerMenu instanceof SimMenu menu)) {
+				return List.<String>of();
+			}
+
+			EntityDetail d = ThroughputClient.sim().detail(menu.entity);
+			Set<String> names = new TreeSet<>();
+
+			if (d != null) {
+				names.addAll(d.has(Part.STATIONS) ? d.part(Part.STATIONS) : List.of());
+				names.addAll(d.has(Part.TRAIN) ? d.part(Part.TRAIN).schedule().stops.stream().map(o -> o.station).toList() : List.of());
+				names.addAll(d.has(Part.SHIP) ? List.of(d.part(Part.SHIP).name()) : List.of());
+			}
+
+			return screen.cuts().stream().filter(c -> names.stream().noneMatch(n -> !n.isEmpty() && c.contains(n))).toList();
+		})) {
+			this.cuts.putIfAbsent(s, where);
+		}
 	}
 
 	private static EntityDetail entity(int id) {
@@ -707,12 +734,17 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			Set<String> given = new TreeSet<>();
 			entity(id).inventories().forEach(i -> IntStream.range(0, i.slots().size()).forEach(k -> given.add(i.role() + "." + k)));
 
-			if (given.isEmpty()) {
-				continue;
-			}
-
 			slots += given.size();
 			open(id);
+
+			// Walls and the like have none.
+			if (given.isEmpty()) {
+				this.context.waitTicks(10);
+
+				if (!this.context.computeOnClient(mc -> mc.gui.screen() instanceof SimScreen)) {
+					continue;
+				}
+			}
 
 			try {
 				shows(id);
@@ -723,12 +755,19 @@ public final class ScreensClientTest implements FabricClientGameTest {
 
 			for (int[] size : new int[][] {{960, 720, 3}, {1280, 800, 3}}) {
 				size(size[0], size[1], size[2]);
+				texts(name + " at " + size[0]);
 				Set<String> hidden = new TreeSet<>(given);
 				hidden.removeAll(seen(id));
 
 				if (!hidden.isEmpty()) {
 					wrong.add(name + " at " + size[0] + " x " + size[1] + ": " + hidden);
 					shot("hidden-" + name + "-" + size[0]);
+				}
+
+				for (String tab : this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).tabs())) {
+					press("tab:" + tab);
+					texts(name + ", " + tab + ", at " + size[0]);
+					press("tab:" + tab);
 				}
 			}
 
@@ -799,7 +838,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			until("its filter", () -> entity(id).fact(Layout.FACT_SPLIT_FILTER, -1) >= 0);
 			away();
 			shot("menu-splitter-set");
-			press("Output: both alike");
+			press("Output: none first");
 			until("no filter without a side", () -> entity(id).fact(Layout.FACT_SPLIT_FILTER, 0) < 0);
 		});
 		scene("turret", () -> {
