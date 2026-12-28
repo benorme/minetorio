@@ -14,7 +14,11 @@ setup() {
 
 # What is fetched does not always arrive the first time; what is there already is not fetched again.
 ready() {
-	setup || { sleep 20 && setup; } || { sleep 60 && setup; } || { echo "THE MACHINE COULD NOT BE SET UP: no test has run"; false; }
+	setup || { sleep 20 && setup; } || { sleep 60 && setup; } || {
+		tail -n 60 "$(ls -td "${TMPDIR:-/tmp}"/tp-cloud.* | head -1)"/mod.log
+		echo "THE MACHINE COULD NOT BE SET UP: no test has run"
+		false
+	}
 }
 
 run() {
