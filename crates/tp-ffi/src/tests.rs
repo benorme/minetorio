@@ -226,14 +226,17 @@ fn build_dir(proto: &str, tx: i32, ty: i32, dir: Dir) -> ActionKind {
     let id = p.entity(proto).unwrap();
     let (w, h) = p.entities[id.idx()].size(dir);
     let pos = Pos::new(tx * FX + w * FX / 2, ty * FX + h * FX / 2);
-    ActionKind::Build { surface: SurfaceId(0), proto: id, pos, dir, quality: QualityId(0), force: ForceId(0) }
+    ActionKind::Build { surface: SurfaceId(0), proto: id, pos, dir, quality: tp_sim::testing::PLAIN, force: ForceId(0) }
+}
+fn tile(name: &str) -> TileId {
+    protos().tile(name).unwrap()
 }
 fn put(id: u32, role: u8, item: &str, count: u32) -> ActionKind {
-    let stack = ItemStack { item: protos().item(item).unwrap(), quality: QualityId(0), count };
+    let stack = ItemStack { item: protos().item(item).unwrap(), quality: tp_sim::testing::PLAIN, count };
     ActionKind::PutStack { entity: EntityId(id), role, slot: ANY_SLOT, stack }
 }
 fn recipe(id: u32, name: &str) -> ActionKind {
-    ActionKind::SetRecipe { entity: EntityId(id), recipe: protos().recipe(name).unwrap(), quality: QualityId(0) }
+    ActionKind::SetRecipe { entity: EntityId(id), recipe: protos().recipe(name).unwrap(), quality: tp_sim::testing::PLAIN }
 }
 
 // --- one source of truth ----------------------------------------------------------
@@ -634,7 +637,7 @@ fn fixture(name: &str, make: impl Fn() -> W) -> W {
 fn java_fixture_is_current() {
     let w = fixture("workshop.tps", || {
         let w = real("fixture");
-        w.push(0, 0, 1, ActionKind::SetTiles { surface: SurfaceId(0), cx: 0, cy: 0, tiles: vec![TileId(1); 1024] });
+        w.push(0, 0, 1, ActionKind::SetTiles { surface: SurfaceId(0), cx: 0, cy: 0, tiles: vec![tile("turf"); 1024] });
         w.push(0, 0, 2, build("bench-mid", 4, 4));
         w.push(0, 0, 3, build("crate", 1, 1));
         w.push(0, 0, 4, build("trough", 31, 10));
@@ -700,7 +703,7 @@ fn game_test_fixture_is_current() {
         act(&mut w, ActionKind::CreateSurface {});
         for s in 0..2 {
             for c in 0..36 {
-                let tiles = vec![TileId(1 - s); 1024];
+                let tiles = vec![tile(if s == 0 { "turf" } else { "bog" }); 1024];
                 act(&mut w, ActionKind::SetTiles { surface: SurfaceId(s), cx: c % 6 - 3, cy: c / 6 - 3, tiles });
             }
         }
@@ -714,9 +717,9 @@ fn game_test_fixture_is_current() {
                     let pos = Pos::new(x * FX + pw * FX / 2, y * FX + ph * FX / 2);
                     // The second surface is bog, which only overlays may stand on.
                     if s == 1 { continue; }
-                    act(&mut w, ActionKind::Build { surface: SurfaceId(s), proto, pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0) });
+                    act(&mut w, ActionKind::Build { surface: SurfaceId(s), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: ForceId(0) });
                     let mut fill = |w: &mut World, role, item: &str, count| {
-                        let stack = ItemStack { item: w.protos().item(item).unwrap(), quality: QualityId(0), count };
+                        let stack = ItemStack { item: w.protos().item(item).unwrap(), quality: tp_sim::testing::PLAIN, count };
                         act(w, ActionKind::PutStack { entity: EntityId(id), role, slot: tp_sim::action::ANY_SLOT, stack });
                     };
                     match name {
@@ -730,7 +733,7 @@ fn game_test_fixture_is_current() {
                         _ => {}
                     }
                     if name == "bench-mid" && i < 6 {
-                        let stack = ItemStack { item: w.protos().item("plate-blank").unwrap(), quality: QualityId(0), count: 100 };
+                        let stack = ItemStack { item: w.protos().item("plate-blank").unwrap(), quality: tp_sim::testing::PLAIN, count: 100 };
                         act(&mut w, ActionKind::PutStack { entity: EntityId(id), role: role::INPUT, slot: tp_sim::action::ANY_SLOT, stack });
                     }
                     id += 1;
@@ -1111,7 +1114,7 @@ fn line(name: &str) -> W {
     let w = bare(name, false);
     let mut seq = 0;
     let mut act = |kind| { seq += 1; w.push(0, 1, seq, kind) };
-    act(ActionKind::SetTiles { surface: SurfaceId(0), cx: 0, cy: 0, tiles: vec![TileId(1); 1024] });
+    act(ActionKind::SetTiles { surface: SurfaceId(0), cx: 0, cy: 0, tiles: vec![tile("turf"); 1024] });
     let ore = (0..25).map(|i| (Pos::new(i % 5, 6 + i / 5), (protos().resource("murk-seam").unwrap(), 1000))).collect();
     act(ActionKind::SetOre { surface: SurfaceId(0), tiles: ore });
     (0..20).for_each(|x| act(build_dir("slatway", x, 10, Dir::E)));
@@ -1490,14 +1493,14 @@ fn java_circuit_fixture_is_current() {
         w.tick();
         tp_sim::testing::free_power(&mut w, SurfaceId(0));
         for c in 0..36 {
-            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![TileId(1); 1024] });
+            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![tile("turf"); 1024] });
         }
         let row = ["teller", "reckoner", "judge", "picker", "glim", "breaker", "klaxon", "slate", "crate"];
         for (i, name) in row.iter().enumerate() {
             let proto = w.protos().entity(name).unwrap();
             let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
             let pos = Pos::new(i as i32 * 3 * FX + pw * FX / 2, ph * FX / 2);
-            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0) });
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: ForceId(0) });
         }
         w.tick();
         let sig = |w: &World, n: &str| w.protos().signals.named(n);
@@ -1868,7 +1871,7 @@ fn robot_yard() -> World {
     d.put(offer, role::MAIN, "ratchet", 200);
     d.put(nest, role::ROBOTS, "zz-porter", 10);
     let item = d.world.protos().item("ratchet").unwrap();
-    let filters = vec![RequestFilter { item, quality: QualityId(0), min: 200, max: u32::MAX }];
+    let filters = vec![RequestFilter { item, quality: tp_sim::testing::PLAIN, min: 200, max: u32::MAX }];
     let sections = vec![RequestSection { active: true, multiplier: 0x10000, group: String::new(), filters }];
     d.act(ActionKind::SetRequests { entity: call, sections });
     d.run(1);
@@ -1953,7 +1956,7 @@ fn rail_yard() -> World {
     }
     for (name, pos, dir) in &laid {
         let proto = d.world.protos().entity(name).unwrap();
-        d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: *pos, dir: *dir, quality: QualityId(0), force: ForceId(0) });
+        d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: *pos, dir: *dir, quality: tp_sim::testing::PLAIN, force: ForceId(0) });
     }
     d.run(1);
     let id = |name: &str, n: usize| EntityId(laid.iter().enumerate().filter(|l| l.1 .0 == name).nth(n).unwrap().0 as u32);
@@ -2106,7 +2109,7 @@ fn chunks_list_all_track_that_touches_them() {
         }
         for l in &pen.laid {
             let proto = d.world.protos().entity(&l.name).unwrap();
-            d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: l.pos, dir: l.dir, quality: QualityId(0), force: ForceId(0) });
+            d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: l.pos, dir: l.dir, quality: tp_sim::testing::PLAIN, force: ForceId(0) });
         }
         d.run(1);
         let (n, out) = track_is_listed_where_it_lies(&d.world);
@@ -2217,7 +2220,7 @@ fn what_stands_off_the_grid_is_told_as_it_stands() {
     let surface = b.surface("moor", Pos::new(0, 0), Default::default());
     let mut put = |name: &str, x, y| {
         let proto = p.entity(name).unwrap();
-        b.entity(tp_sim::entity::EntityInfo { pos: Pos::new(x, y), proto, surface, dir: Dir::N, quality: QualityId(0), force: ForceId(0) }).unwrap()
+        b.entity(tp_sim::entity::EntityInfo { pos: Pos::new(x, y), proto, surface, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: ForceId(0) }).unwrap()
     };
     let (rim, rock, crate_) = (put("trough", 2701, 733), put("trough", 5133, 733), put("crate", 7171, 733));
     assert!(b.cliff(rim, "south-to-west"));

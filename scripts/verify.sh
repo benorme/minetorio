@@ -221,6 +221,12 @@ real_save() {
 		cat "$logs/checksum.2.log" >>"$logs/checksum.log"
 		row "determinism" FAIL "checksum broke: $(reason "$logs/checksum.log")"
 	fi
+
+	say "ten minutes against the real game"
+	python3 "$here/ten_minutes.py" "$world" --cli "$cli" --row "$logs/ten.row" >"$logs/ten-minutes.log" 2>&1
+	status= detail=
+	[ ! -s "$logs/ten.row" ] || IFS=$'\t' read -r status detail <"$logs/ten.row"
+	row "ten minutes" "${status:-FAIL}" "${detail:-$(reason "$logs/ten-minutes.log")}"
 }
 
 # Timed after everything else has finished, never beside it.

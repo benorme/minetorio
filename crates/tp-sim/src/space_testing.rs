@@ -61,7 +61,7 @@ pub fn protos() -> Prototypes {
     p.recipes = Table::new(recipes).expect("unique names");
 
     let mut tiles = rows(&p.tiles);
-    tiles.push(("zz-deck".into(), TileProto { mask: 0, ground: 7 }));
+    tiles.push(("zz-deck".into(), TileProto { mask: 0, ground: 7, swallows: false }));
     p.tiles = Table::new(tiles).expect("unique names");
     let deck = p.tile("zz-deck").expect("just added");
 

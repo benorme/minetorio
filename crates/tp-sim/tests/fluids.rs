@@ -8,6 +8,7 @@ use tp_sim::proto::FLUID_ONE;
 use tp_sim::testing::{demand, Driver};
 use tp_sim::testing_fluids::{protos, GRUEL, ICHOR, VAPOUR};
 use tp_sim::*;
+use tp_sim::testing::PLAIN;
 
 const S: SurfaceId = SurfaceId(0);
 
@@ -50,28 +51,20 @@ fn silent(d: &mut Driver) -> bool {
     d.world.fluid_active() == 0 && (t.events_fired, t.woken, t.popped) == (0, 0, 0)
 }
 
-/// Runs, and then every fluid has changed by what was made, used and drawn from
-/// the lake, to the last part of a unit.
+/// Runs, and then every fluid has changed by what was made and used, to the last
+/// part of a unit. What a pump drew from the lake counts as made.
 fn accounted(d: &mut Driver, ticks: u32) -> Vec<(u64, u64)> {
     let books = |d: &Driver| -> Vec<(u64, u64)> {
         let rows = &d.world.stats().rows;
         let sum = |i: usize| rows.iter().fold((0, 0), |s, r| (s.0 + r.fluid_made[i], s.1 + r.fluid_used[i]));
         (0..d.world.protos().fluids.len()).map(sum).collect()
     };
-    let kind = d.world.protos().entity("dredge").unwrap();
-    let dredge = d.world.entities().iter().find(|e| d.world.entities().info(e.0).unwrap().proto == kind).map(|e| e.0);
     let (full, then) = (d.world.fluid_totals(), books(d));
-    let mut drawn = vec![0; full.len()];
-    for _ in 0..ticks {
-        d.run(1);
-        if let Some(e) = dredge {
-            drawn[d.world.fluid_view(e, 0).unwrap().fluid.idx()] += d.world.pump_moved(e).unwrap();
-        }
-    }
+    d.run(ticks as u64);
     let (now, after) = (d.world.fluid_totals(), books(d));
     let flows: Vec<_> = after.iter().zip(&then).map(|(a, b)| (a.0 - b.0, a.1 - b.1)).collect();
     for i in 0..full.len() {
-        assert_eq!(now[i] + flows[i].1, full[i] + flows[i].0 + drawn[i], "{}", d.world.protos().fluids.name(i));
+        assert_eq!(now[i] + flows[i].1, full[i] + flows[i].0, "{}", d.world.protos().fluids.name(i));
     }
     flows
 }
@@ -271,7 +264,8 @@ fn a_fluid_chain_runs_through_pipes_and_a_pump() {
     assert_eq!(d.world.crafter_view(a).unwrap().state, CrafterState::OutputFull);
     let held = d.world.fluid_amounts(a).unwrap().to_vec();
     assert_eq!(held.len(), 2);
-    assert_eq!(held[1], 1000 * FLUID_ONE);
+    // Its two openings hold the least there is, and nothing else is missing.
+    assert_eq!(held[1], 1000 * FLUID_ONE - 2);
     assert_eq!(d.world.pump_moved(shunt), Some(0));
     // The shunt is down to its idle draw.
     let idle: u64 = 3 * 1000;
@@ -339,7 +333,7 @@ fn different_fluids_are_not_joined() {
     assert_eq!(rejected(&mut d), [Reject::FluidMix as u8]);
     assert_eq!(d.world.entity_at(S, 3, 1), None);
     // Nor can the recipe be set against what is in the pipes.
-    d.act(ActionKind::SetRecipe { entity: b, recipe: RecipeId::NONE, quality: QualityId(0) });
+    d.act(ActionKind::SetRecipe { entity: b, recipe: RecipeId::NONE, quality: PLAIN });
     d.build("duct", 3, 1);
     d.run(20);
     assert_eq!(rejected(&mut d), []);
@@ -596,7 +590,36 @@ fn drills_use_and_extract_fluid() {
     let made = d.world.stats().rows.iter().map(|r| r.fluid_made[ICHOR.idx()]).sum::<u64>();
     assert!(made < 55 * 5 * FLUID_ONE && made > 53 * 47 * FLUID_ONE / 10, "{made}");
     let pipes = d.world.fluid_view(auger, 0).unwrap();
-    assert_eq!(pipes.total_capacity, (300 + 200) * FLUID_ONE + tune::PORT_VOLUME);
+    assert_eq!(pipes.total_capacity, (300 + 200) * FLUID_ONE + 1, "an opening adds nothing to speak of");
+}
+
+/// A well has its part in the rounds of a full pipe from its first ore on, though
+/// that needs no fluid itself, and not only once the world was loaded.
+#[test]
+fn a_well_tells_its_pipe_of_its_box() {
+    let mut d = Driver::new(protos());
+    let ore = |n: &str| protos().resource(n).unwrap();
+    let (well, sour) = (ore("ooze-well"), ore("sour-seam"));
+    d.act(ActionKind::SetOre { surface: S, tiles: vec![(Pos::new(1, 11), (well, 90_000))] });
+    d.act(ActionKind::SetOre { surface: S, tiles: (0..9).map(|i| (Pos::new(4 + i % 3, 7 + i / 3), (sour, 1000))).collect() });
+    d.build("gusher", 0, 10);
+    d.build("auger-wet", 4, 7);
+    d.build("bin", 5, 6);
+    ducts(&mut d, (2, 9), (3, 9));
+    d.build("duct", 3, 8);
+    d.run(1);
+    assert_eq!(rejected(&mut d), []);
+    let mut shared = 0;
+    for k in 0..60 {
+        let mut again = World::load(&d.world.save()).unwrap();
+        for _ in 0..37 {
+            d.run(1);
+            again.tick();
+            assert_eq!(d.world.checksum(), again.checksum(), "loaded at {k}");
+            shared += d.world.fluid_net().work().shared;
+        }
+    }
+    assert!(shared > 0, "a full pipe, and its well in the rounds");
 }
 
 #[test]
@@ -607,7 +630,7 @@ fn a_recipe_can_insist_on_a_temperature() {
     let duct = put(&mut b, "duct", 0, 0, Dir::N);
     let bench = put(&mut b, "bench-wet", 0, 1, Dir::N);
     let r = b.protos().recipe("w-press").unwrap();
-    b.recipe(bench, r, QualityId(0));
+    b.recipe(bench, r, PLAIN);
     b.segment(duct, 0, VAPOUR, 50 * FLUID_ONE, 5000);
     assert_eq!(b.ignored, 0);
     let mut w = b.finish();
@@ -642,7 +665,7 @@ fn put(b: &mut WorldBuilder, name: &str, x: i32, y: i32, dir: Dir) -> EntityId {
     let proto = b.protos().entity(name).unwrap();
     let (w, h) = b.protos().entities[proto.idx()].size(dir);
     let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
-    b.entity(EntityInfo { pos, proto, surface: S, dir, quality: QualityId(0), force: ForceId(0) }).unwrap()
+    b.entity(EntityInfo { pos, proto, surface: S, dir, quality: PLAIN, force: ForceId(0) }).unwrap()
 }
 
 /// Two piles side by side, a rod, a quencher and two hot whirlers.
@@ -805,18 +828,60 @@ fn imported() -> World {
     for r in recipes {
         let recipe = b.protos().recipe(r.2).unwrap();
         let e = at(&b, r.0, r.1);
-        assert!(b.recipe(e, recipe, QualityId(0)));
+        assert!(b.recipe(e, recipe, PLAIN));
     }
     for (p, role, item, n) in FILLS {
         let e = at(&b, p.0, p.1);
         let item = b.protos().item(item).unwrap();
         let stack = b.protos().items[item.idx()].stack_size;
         for k in 0..n.div_ceil(stack) {
-            b.slot(e, role, k as u16, ItemStack { item, quality: QualityId(0), count: stack.min(n - k * stack) });
+            b.slot(e, role, k as u16, ItemStack { item, quality: PLAIN, count: stack.min(n - k * stack) });
         }
     }
     assert_eq!(b.ignored, 0);
     b.finish()
+}
+
+/// A pipe that is short of fluid divides it in rounds, every eighth tick. What
+/// belongs to them is not saved, so a world loaded in the middle of a round has to
+/// go on as the one that was never put away.
+#[test]
+fn a_shared_pipe_reloads_in_the_middle_of_a_round() {
+    // One lake pump, and machines that could use up several times as much.
+    let make = || {
+        let mut d = yard();
+        d.build("dredge", 0, 0);
+        ducts(&mut d, (0, 1), (79, 1));
+        for i in 0..20 {
+            d.build("bench-wet", i * 4, 2);
+            d.build("mast", i * 4 + 3, 3);
+            if i % 5 == 0 {
+                d.build("dynamo", i * 4, 6);
+            }
+        }
+        d.run(1);
+        assert_eq!(rejected(&mut d), []);
+        for i in 0..20 {
+            let e = d.at(i * 4 + 1, 3);
+            d.recipe(e, "x-parch");
+        }
+        d.run(400);
+        d
+    };
+    let mut d = make();
+    let (mut straight, mut shared) = (vec![], 0);
+    for _ in 0..100 {
+        d.run(1);
+        straight.push(d.world.checksum());
+        shared += (d.world.fluid_net().work().shared > 1) as u32;
+    }
+    assert!((5..=13).contains(&shared), "rounds with several in them: {shared}");
+    for stop in 0..24 {
+        let mut d = make();
+        assert_eq!(sums(&mut d.world, stop), straight[..stop as usize]);
+        let mut again = World::load(&d.world.save()).unwrap();
+        assert_eq!(sums(&mut again, 100 - stop), straight[stop as usize..], "stopped after {stop}");
+    }
 }
 
 #[test]
@@ -889,8 +954,8 @@ fn saved_state_is_put_back() {
     let pile = put(&mut b, "pile", 40, 0, Dir::N);
     let stew = b.protos().recipe("t-stew").unwrap();
     b.mirrored(flipped);
-    b.recipe(bench, stew, QualityId(0));
-    b.recipe(flipped, stew, QualityId(0));
+    b.recipe(bench, stew, PLAIN);
+    b.recipe(flipped, stew, PLAIN);
     b.segment(duct, 0, ICHOR, 9000 * FLUID_ONE, 2600);
     b.box_contents(shunt, 0, ICHOR, 300 * FLUID_ONE, 2600);
     b.box_contents(bench, 0, GRUEL, 33 * FLUID_ONE, 1500);
@@ -900,7 +965,7 @@ fn saved_state_is_put_back() {
     b.pump_filter(shunt, ICHOR);
     b.heat(pile, 61_234);
     let bead = b.protos().item("glow-bead").unwrap();
-    b.reactor_fuel(pile, bead, QualityId(0), parse("200MJ"));
+    b.reactor_fuel(pile, bead, PLAIN, parse("200MJ"));
     assert_eq!(b.ignored, 0);
     let mut w = b.finish();
     let v = w.fluid_view(vat, 0).unwrap();

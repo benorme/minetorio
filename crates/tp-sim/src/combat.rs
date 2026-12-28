@@ -468,7 +468,7 @@ impl World {
             Effect::Founded { body, kind, spec, surface, pos, force } => {
                 let p = &self.protos.combat;
                 let list = if kind == Kind::Turret { &p.turret_protos } else { &p.nest_protos };
-                let info = EntityInfo { pos, proto: list[spec as usize], surface, dir: Dir::N, quality: QualityId(0), force };
+                let info = EntityInfo { pos, proto: list[spec as usize], surface, dir: Dir::N, quality: self.protos.plain(), force };
                 self.combat.adopt = Some(body);
                 if info.proto.is_none() || self.placeable(&info, EntityId::NONE).is_err() {
                     self.combat.adopt = None;
@@ -765,7 +765,8 @@ impl World {
     }
     fn drop_remains(&mut self, leaves: u32, surface: SurfaceId, pos: Pos, held: Vec<ItemStack>) {
         let Some(r) = self.protos.combat.remains.get(leaves as usize) else { return };
-        let loot = r.loot.iter().map(|&(item, count)| ItemStack { item, quality: QualityId(0), count });
+        let quality = self.protos.plain();
+        let loot = r.loot.iter().map(|&(item, count)| ItemStack { item, quality, count });
         let held = held.into_iter().filter(|_| r.contents);
         for stack in loot.chain(held).filter(|s| s.count > 0) {
             self.events.push(Event::ItemSpilled { surface, pos, stack });

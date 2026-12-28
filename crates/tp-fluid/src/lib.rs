@@ -27,10 +27,12 @@
 #![forbid(unsafe_code)]
 
 pub mod heat;
+mod share;
 mod snap;
 mod tick;
 mod topology;
 
+pub use share::{Given, Stock, ROUND};
 use tp_base::Bits;
 use tp_base::{dense_id, FluidId};
 
@@ -152,6 +154,8 @@ pub struct Work {
     pub pumps: u32,
     /// Waiter lists walked, by the tick and by tap calls since the one before.
     pub lists: u32,
+    /// Taps that had a part in a round.
+    pub shared: u32,
 }
 
 /// Hot per-segment row: one cache line.
@@ -370,27 +374,11 @@ pub struct Fluids {
     pump_changes: Vec<(u32, bool)>,
     /// Watched segments whose contents changed since the last drain.
     changed: Vec<u32>,
+    sharing: share::Sharing,
     work: Work,
     lists: u32,
     /// Scratch for `split`; all `NIL` between calls.
     mark: Vec<u32>,
-}
-
-/// The most one tap call or one flow may move this time, given the segment's
-/// state. `out` is true when fluid leaves the segment.
-///
-/// VERIFY against the game: a port may be limited by how full the segment is
-/// (more when drawing from a full one, less when filling it). Until measured,
-/// everything held can leave and all the room can be filled. A rule returning
-/// less must return at least 1 while the full limit is not zero, or a waiter
-/// whose requirement is met would make no progress.
-#[inline]
-fn tap_limit(out: bool, amount: u64, capacity: u64) -> u64 {
-    if out {
-        amount
-    } else {
-        capacity - amount
-    }
 }
 
 fn alloc<T>(rows: &mut Vec<T>, free: &mut Vec<u32>, row: T) -> u32 {
@@ -424,6 +412,7 @@ impl Fluids {
             wait: AWAKE,
         };
         let p = alloc(&mut self.ports, &mut self.free_ports, port);
+        self.forget_stock(p);
         self.link_port(p);
         p
     }
@@ -464,9 +453,10 @@ impl Fluids {
     /// Appends the port to a waiter list of its segment `s`.
     fn wait(&mut self, p: u32, s: u32, list: u8, need: u64) {
         debug_assert_eq!(self.ports[p as usize].wait, AWAKE);
+        let asks = self.asks(p, s, list, need);
         let seg = &mut self.segs[s as usize];
         let l = list as usize;
-        seg.need[l] = seg.need[l].min(need);
+        seg.need[l] = seg.need[l].min(asks);
         let head = seg.head[l];
         let (next, prev) = if head == NIL {
             seg.head[l] = p;
@@ -523,7 +513,8 @@ impl Fluids {
         }
     }
 
-    /// Wakes, in waiting order, the waiters that `have` satisfies.
+    /// Wakes, in waiting order, the waiters that `have` satisfies, and calls
+    /// for a round if any of them share.
     fn notify(&mut self, s: u32, list: u8, have: u64) {
         let l = list as usize;
         let head = self.segs[s as usize].head[l];
@@ -538,7 +529,9 @@ impl Fluids {
             // Waking a pump also takes its other port off a list, but never
             // off this one: a pump waits on two segments or with one port.
             let Port { need, wait_next, .. } = self.ports[p as usize];
-            if need <= have {
+            if have != NEVER && self.shares(p, s, list) {
+                self.call_round(s);
+            } else if need <= have {
                 self.wake(p);
             } else {
                 least = least.min(need);
@@ -688,7 +681,7 @@ impl Fluids {
         self.check_tap(tap);
         let Some(s) = self.port_seg(tap.0) else { return Parcel::default() };
         let seg = &self.segs[s as usize];
-        let n = amount.min(tap_limit(true, seg.amount, seg.capacity));
+        let n = amount.min(seg.amount);
         if n == 0 || seg.blocked {
             return Parcel::default();
         }
@@ -701,7 +694,7 @@ impl Fluids {
         self.check_tap(tap);
         let Some(s) = self.port_seg(tap.0) else { return 0 };
         let seg = &self.segs[s as usize];
-        let n = amount.min(tap_limit(false, seg.amount, seg.capacity));
+        let n = amount.min(seg.room());
         if n == 0 || seg.blocked || fluid.is_none() || !seg.accepts(fluid.0) {
             return 0;
         }

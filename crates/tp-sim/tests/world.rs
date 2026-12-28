@@ -4,6 +4,7 @@ use tp_base::*;
 use tp_sim::action::role;
 use tp_sim::testing::{self as t, Driver};
 use tp_sim::*;
+use tp_sim::testing::PLAIN;
 
 fn rejects(d: &mut Driver) -> Vec<u8> {
     let ev = d.events();
@@ -51,7 +52,7 @@ fn actions_run_in_player_and_sequence_order_whatever_the_arrival() {
             proto: t::protos().entity("crate").unwrap(),
             pos: Pos::new(x * 256 + 128, 128),
             dir: Dir::N,
-            quality: QualityId(0),
+            quality: PLAIN,
             force: ForceId(0),
         },
     };

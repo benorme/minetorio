@@ -59,10 +59,6 @@ public record Action(byte kind, byte[] payload) {
 	}
 
 	/** Position is the footprint centre in 1/256 tile. */
-	public static Action build(int surface, int proto, int x, int z, int dir) {
-		return build(surface, proto, x, z, dir, 0, 0);
-	}
-
 	public static Action build(int surface, int proto, int x, int z, int dir, int quality, int force) {
 		return new Action(Layout.AC_BUILD, buf(15).putShort((short) surface).putShort((short) proto).putInt(x).putInt(z)
 				.put((byte) dir).put((byte) quality).put((byte) force).array());

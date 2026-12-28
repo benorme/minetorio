@@ -41,7 +41,7 @@ fn check(ok: bool, what: &'static str) -> Result<(), SnapError> {
 }
 
 impl Fluids {
-    fn waiters(&self, s: &Seg, list: u8) -> Vec<u32> {
+    pub(crate) fn waiters(&self, s: &Seg, list: u8) -> Vec<u32> {
         let head = s.head[list as usize];
         let mut out = Vec::new();
         let mut p = head;
