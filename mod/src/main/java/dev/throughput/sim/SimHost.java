@@ -10,9 +10,12 @@ import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.Cliff;
+import dev.throughput.world.Gallery;
+import dev.throughput.world.Obstacles;
 import dev.throughput.world.Planet;
 import dev.throughput.world.Relief;
 import dev.throughput.world.Scale;
+import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Terrain;
 import dev.throughput.world.Tiles;
@@ -29,6 +32,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.LockSupport;
@@ -41,6 +45,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
@@ -82,6 +87,11 @@ public final class SimHost implements AutoCloseable {
 	private final List<Consumer<SimEvent>> listeners = new CopyOnWriteArrayList<>();
 	private final MemorySegment eventBuffer = Arena.ofAuto().allocate(64 * 1024);
 	private int nextSeq;
+	/** Builds that wait for the core to open the sheet they are on. */
+	private final List<Waiting> waiting = new ArrayList<>();
+
+	private record Waiting(UUID player, String surface, PlacePayload what, int since) {
+	}
 
 	/** Wall time at which sim tick 0 would have run: tick t is due at epoch + t/60 s. */
 	private volatile long epoch;
@@ -135,16 +145,29 @@ public final class SimHost implements AutoCloseable {
 		return unopened;
 	}
 
-	/** Replaces the running world. Call on the server thread. */
-	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
+	/** No factory takes the place of one that could not be read, or the next save would be written over it. */
+	private static void writable() throws IOException {
 		if (unopened != null) {
-			// The next save would be written over the one that could not be read.
 			throw new IOException(unopened);
 		}
+	}
 
+	/** Replaces the running world. Call on the server thread. */
+	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
+		writable();
 		Names.load(Path.of(bundle).resolve("locale.json"));
 		// A snapshot opens as it is; anything else is for the importer.
 		return start(server, bundle.endsWith(".tps") ? NativeWorld.load(Path.of(bundle)) : NativeWorld.fromBundle(bundle), new PlayerIds(server));
+	}
+
+	/** Begins with nothing built: only the prototypes of a file, and what has been researched in it. */
+	public static SimHost begin(MinecraftServer server, String bundle) throws IOException {
+		writable();
+		Names.load(Path.of(bundle).resolve("locale.json"));
+
+		try (NativeWorld from = bundle.endsWith(".tps") ? NativeWorld.load(Path.of(bundle)) : NativeWorld.fromBundle(bundle)) {
+			return start(server, from.fresh(), new PlayerIds(server));
+		}
 	}
 
 	/** Resumes the world saved with this Minecraft save, if there is one. */
@@ -191,6 +214,8 @@ public final class SimHost implements AutoCloseable {
 		if (host != null) {
 			host.close();
 		}
+
+		Surfaces.unbind();
 	}
 
 	public void save() {
@@ -327,6 +352,8 @@ public final class SimHost implements AutoCloseable {
 		if (this.server.getTickCount() % 20 == 0) {
 			rememberPlaces();
 			this.clocks.set(this.protos, now, false);
+			this.clocks.follow(this.protos, now, this::tell);
+			this.waiting.removeIf(w -> this.server.getTickCount() - w.since > 100);
 		}
 
 		if (failure() != null && !this.failureTold) {
@@ -372,7 +399,10 @@ public final class SimHost implements AutoCloseable {
 		case SimEvent.SurfaceCreated s -> {
 			this.protos = new Protos(this.world);
 			this.rules = new Terrain.Rules(this.protos);
+			Surfaces.bind(this.protos.surfaces);
 			this.clocks.set(this.protos, this.ticks, true);
+			this.clocks.follow(this.protos, this.ticks, this::tell);
+			opened(s.surface());
 		}
 		case SimEvent.TilesChanged t ->
 				this.sync.markTiles(t.surface(), t.cx() * Layout.CHUNK, t.cz() * Layout.CHUNK, Layout.CHUNK, Layout.CHUNK);
@@ -444,7 +474,11 @@ public final class SimHost implements AutoCloseable {
 		}
 		case SimEvent.PlatformPassed e -> {
 		}
-		case SimEvent.OreGone o -> this.sync.markTiles(o.surface(), o.x(), o.z(), 1, 1);
+		case SimEvent.OreGone o -> {
+			if (Surfaces.sheet(o.surface()) == null) {
+				this.sync.markTiles(o.surface(), o.x(), o.z(), 1, 1);
+			}
+		}
 		}
 
 		for (Consumer<SimEvent> l : this.listeners) {
@@ -474,9 +508,9 @@ public final class SimHost implements AutoCloseable {
 	}
 
 	/** In this order: one who works out tiles meanwhile did so from what was true before, and theirs go last. */
-	private void drop(ChunkKey key) {
+	private @Nullable Tiles drop(ChunkKey key) {
 		this.data.remove(key);
-		this.chunks.remove(key);
+		return this.chunks.remove(key);
 	}
 
 	/** Drops cached chunks an event made stale, before anyone is told of it. */
@@ -495,7 +529,15 @@ public final class SimHost implements AutoCloseable {
 				this.reliefs.remove(new ChunkKey(t.surface(), t.cx() + i % 3 - 1, t.cz() + i / 3 - 1));
 			}
 		}
-		case SimEvent.OreGone o -> drop(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
+		case SimEvent.OreGone o -> {
+			// What it was is known only as long as the old chunk is at hand; it was read when the drill was built.
+			Tiles old = drop(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
+			int was = old == null ? 0 : old.ore()[ChunkData.index(o.x(), o.z())];
+
+			if (was > 0) {
+				this.sync.spent(o.surface(), o.x(), o.z(), this.protos.resources.get(was - 1).name());
+			}
+		}
 		case SimEvent.EntityEvent e -> {
 			Protos.EntityProto p = this.protos.entity(e.entity().proto());
 
@@ -566,8 +608,8 @@ public final class SimHost implements AutoCloseable {
 	private static boolean near(Player player, int surface, double x, double z, double radius) {
 		double dx = Math.max(0, Math.abs(Scale.tiles(player.getX()) - x) - radius);
 		double dz = Math.max(0, Math.abs(Scale.tiles(player.getZ()) - z) - radius);
-		double dy = Scale.tiles(player.getEyeY() - Surfaces.PART_Y);
-		return Surfaces.of(player.level()) == surface && dx * dx + dy * dy + dz * dz <= REACH * REACH;
+		double dy = Scale.tiles(player.getEyeY() - Surfaces.partY(surface));
+		return Surfaces.dimension(surface) == player.level().dimension() && dx * dx + dy * dy + dz * dz <= REACH * REACH;
 	}
 
 	/** The same on both sides, so that a screen can tell what would be refused. */
@@ -622,7 +664,15 @@ public final class SimHost implements AutoCloseable {
 					this.ledger.wish(this.players.id(player), item == Layout.NO_ITEM ? -1 : item, this.world.now());
 				}
 			}
-			case Layout.AC_MINE, Layout.AC_ROTATE, Layout.AC_SET_RECIPE, Layout.AC_SET_FILTER, Layout.AC_SET_BAR, Layout.AC_FLIP,
+			case Layout.AC_ROTATE -> {
+				int entity = b.getInt();
+
+				if (mayTouch(player, entity)) {
+					turn(entity, Byte.toUnsignedInt(b.get()));
+					send(player, action);
+				}
+			}
+			case Layout.AC_MINE, Layout.AC_SET_RECIPE, Layout.AC_SET_FILTER, Layout.AC_SET_BAR, Layout.AC_FLIP,
 					Layout.AC_SET_SPLITTER, Layout.AC_SET_INSERTER, Layout.AC_WIRE_SIGNAL, Layout.AC_WIRE_COPPER, Layout.AC_SET_CONTROL,
 					Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_FILTERING, Layout.AC_SET_PUMP_FILTER, Layout.AC_SET_REQUESTS,
 					Layout.AC_SET_REQUEST_RULES, Layout.AC_SET_STORAGE_FILTER, Layout.AC_MARK_DECONSTRUCT, Layout.AC_SET_STOP,
@@ -649,6 +699,81 @@ public final class SimHost implements AutoCloseable {
 		}
 	}
 
+	/** A build in an ordinary world. The level it is on becomes a surface of the core with the first machine that fits there. */
+	public void place(ServerPlayer player, PlacePayload what) {
+		ServerLevel level = player.level();
+		String name = Surfaces.name(level.dimension(), what.y());
+
+		if (this.closing || failure() != null || player.isSpectator() || Surfaces.of(level) >= 0 || level.dimension() == Gallery.DIMENSION) {
+			return;
+		}
+
+		for (Surfaces.Sheet s : Surfaces.in(level)) {
+			if (s.y() == what.y()) {
+				push(player, Action.build(s.surface(), what.proto(), what.x(), what.z(), what.dir(), what.quality(), 0), false);
+				return;
+			}
+		}
+
+		Protos.EntityProto p = this.protos.entity(what.proto());
+		double dy = Scale.tiles(player.getEyeY() - what.y());
+
+		if (p == null || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > REACH || this.protos.surfaces.size() >= Surfaces.MOST
+				|| Math.hypot(Scale.tiles(player.getX()) - what.x() / 256.0, Scale.tiles(player.getZ()) - what.z() / 256.0) > REACH + Math.max(p.w(), p.h())) {
+			return;
+		}
+
+		ChunkData.Entity e = new ChunkData.Entity(-1, what.proto(), what.x(), what.z(), what.dir(), what.quality(), 0);
+
+		if (!Obstacles.clear(level, what.y(), e, p, (x, z) -> false)) {
+			player.sendOverlayMessage(Component.literal(reason(Layout.REJECT_BLOCKED)).withStyle(ChatFormatting.GOLD));
+			return;
+		}
+
+		if (dry(player, what.y(), e, p)) {
+			return;
+		}
+
+		this.waiting.add(new Waiting(player.getUUID(), name, what, this.server.getTickCount()));
+		tell(Action.openSurface(name));
+	}
+
+	/** Before a machine is turned: a pump will draw from another tile. */
+	private void turn(int entity, int dir) {
+		EntityDetail d = entity(entity);
+		Protos.EntityProto p = d == null ? null : this.protos.entity(d.entity().proto());
+
+		if (p != null && Shore.draws(p)) {
+			ChunkData.Entity e = d.entity();
+			this.sync.draw(d.surface(), new ChunkData.Entity(e.id(), e.proto(), e.x(), e.z(), dir, e.quality(), e.shape()));
+		}
+	}
+
+	/** In an ordinary world a pump needs Minecraft's water before it, and the player is told so. */
+	private static boolean dry(ServerPlayer player, int y, ChunkData.Entity e, Protos.EntityProto p) {
+		if (!Shore.draws(p) || Shore.wet(player.level(), y, e)) {
+			return false;
+		}
+
+		player.sendOverlayMessage(Component.literal("A pump needs still water in front of it").withStyle(ChatFormatting.GOLD));
+		return true;
+	}
+
+	/** Goes on with what waited for a surface. */
+	private void opened(int surface) {
+		String name = surface < this.protos.surfaces.size() ? this.protos.surfaces.get(surface).name() : "";
+		List<Waiting> now = this.waiting.stream().filter(w -> w.surface.equals(name)).toList();
+		this.waiting.removeAll(now);
+
+		for (Waiting w : now) {
+			ServerPlayer player = this.server.getPlayerList().getPlayer(w.player);
+
+			if (player != null) {
+				place(player, w.what);
+			}
+		}
+	}
+
 	private void build(ServerPlayer player, ByteBuffer b) {
 		int surface = Short.toUnsignedInt(b.getShort());
 		int proto = Short.toUnsignedInt(b.getShort());
@@ -663,9 +788,30 @@ public final class SimHost implements AutoCloseable {
 		}
 
 		// Past the edge of what has been explored there are hills and seas the core has never heard of.
-		if (chunk(surface, x >> 13, z >> 13).data().tile(x >> 8, z >> 8) == Layout.TILE_NONE && this.rules.planet(surface) != Planet.SPACE) {
+		if (Surfaces.sheet(surface) == null && chunk(surface, x >> 13, z >> 13).data().tile(x >> 8, z >> 8) == Layout.TILE_NONE && this.rules.planet(surface) != Planet.SPACE) {
 			player.sendOverlayMessage(Component.literal("Nobody has surveyed this land yet").withStyle(ChatFormatting.GOLD));
 			return;
+		}
+
+		ChunkData.Entity e = new ChunkData.Entity(-1, proto, x, z, dir, quality, 0);
+
+		if (!Obstacles.clear(player.level(), Surfaces.partY(surface), e, p, (tx, tz) -> at(surface, tx, tz) != null)) {
+			player.sendOverlayMessage(Component.literal(reason(Layout.REJECT_BLOCKED)).withStyle(ChatFormatting.GOLD));
+			return;
+		}
+
+		if (Surfaces.sheet(surface) != null && dry(player, Surfaces.partY(surface), e, p)) {
+			return;
+		}
+
+		// The core must know what is so here before it is asked to build.
+		this.sync.touch(surface, e.minX(p), e.minZ(p), e.width(p), e.depth(p));
+		this.sync.tell(surface);
+
+		if (p.entityClass() == Layout.CLASS_DRILL) {
+			this.sync.prospect(surface, e, p.variant());
+		} else if (Shore.draws(p)) {
+			this.sync.draw(surface, e);
 		}
 
 		Ledger.Stack cost = null;
@@ -710,6 +856,13 @@ public final class SimHost implements AutoCloseable {
 
 		if (seq < 0) {
 			this.ledger.onRejected(this.players.id(player), seq);
+		}
+	}
+
+	/** Tells the core of something that is so in the world, whoever did it. Server thread. */
+	public void tell(Action action) {
+		if (failure() == null && !this.world.pushAction(action.encode(0, Layout.HOST, this.nextSeq++))) {
+			Throughput.LOG.warn("The core could not read what it was told (kind {})", action.kind());
 		}
 	}
 
@@ -764,6 +917,12 @@ public final class SimHost implements AutoCloseable {
 	/** The entity a block belongs to, or null. */
 	public ChunkData.@Nullable Entity at(int surface, BlockPos block) {
 		return at(surface, Scale.tile(block.getX()), Scale.tile(block.getZ()));
+	}
+
+	/** The entity a block belongs to in a level, whatever surface it is on, or null. */
+	public ChunkData.@Nullable Entity at(Level level, BlockPos block) {
+		int surface = Surfaces.at(level, block.getY(), s -> at(s, block) != null);
+		return surface < 0 ? null : at(surface, block);
 	}
 
 	// ---- reads, any thread ----

@@ -7,6 +7,8 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import java.util.function.Consumer;
 import net.minecraft.world.clock.ServerClockManager;
 import net.minecraft.world.clock.WorldClock;
 import org.jspecify.annotations.Nullable;
@@ -27,11 +29,13 @@ final class Clocks {
 	/** How far a clock may be off: a hundredth of a day. */
 	private static final int SLACK = DAY / 100;
 
+	private final MinecraftServer server;
 	private final ServerClockManager clocks;
 	private final Holder<WorldClock>[] of;
 
 	@SuppressWarnings("unchecked")
 	Clocks(MinecraftServer server) {
+		this.server = server;
 		this.clocks = server.clockManager();
 		this.of = new Holder[Surfaces.POOL];
 
@@ -52,10 +56,48 @@ final class Clocks {
 		return s.day() <= 0 ? 1 : (float) DAY * STEPS / s.day();
 	}
 
+	/** Of the day as Minecraft has it: when the sun begins to go down and is gone, begins to come and is there. */
+	private static final Action.Day EARTH = new Action.Day(0, DAY * STEPS, PHASES / 4, PHASES * 8 / 25, PHASES * 17 / 25, PHASES * 3 / 4, 1 << 16);
+	/** What the core has been told of the sheets, which it has no table of: by surface, null if nothing yet. */
+	private final Protos.@Nullable SurfaceProto[] told = new Protos.SurfaceProto[Surfaces.MOST];
+
+	/** In ordinary worlds it is the other way round: Minecraft's sun leads, and the core is told when it is off. */
+	void follow(Protos protos, long now, Consumer<Action> tell) {
+		for (int i = 0; i < Math.min(Surfaces.MOST, protos.surfaces.size()); i++) {
+			Surfaces.Sheet sheet = Surfaces.sheet(i);
+			ServerLevel level = sheet == null ? null : this.server.getLevel(sheet.dimension());
+
+			if (level == null) {
+				continue;
+			}
+
+			boolean stands = !level.dimensionType().hasSkyLight() || level.dimensionType().defaultClock().map(c -> this.clocks.getInstance(c).isPaused()).orElse(true);
+			long want = Math.floorMod(level.getDefaultClockTime(), DAY);
+			Protos.SurfaceProto s = this.told[i];
+			long off = s == null ? DAY : Math.floorMod(want - at(s, now), DAY);
+
+			if (s != null && s.day() <= 0 == stands && Math.min(off, DAY - off) <= SLACK) {
+				continue;
+			}
+
+			long phase = Math.floorMod(want - NOON, DAY) * PHASES / DAY;
+			int length = stands ? 0 : EARTH.length();
+			int first = (int) Math.floorMod(stands ? phase : phase - now % length * PHASES / length, PHASES);
+			this.told[i] = new Protos.SurfaceProto(sheet.toString(), 0, 0, first, length);
+			tell.accept(Action.setDay(i, new Action.Day(first, length, EARTH.dusk(), EARTH.evening(), EARTH.morning(), EARTH.dawn(),
+					level.dimensionType().hasSkyLight() ? EARTH.strength() : 0)));
+		}
+	}
+
 	/** {@code force} sets the speed as well, for when a world has been opened. */
 	void set(Protos protos, long now, boolean force) {
 		for (int i = 0; i < Math.min(this.of.length, protos.surfaces.size()); i++) {
 			Protos.SurfaceProto s = protos.surfaces.get(i);
+
+			if (Surfaces.sheet(i) != null) {
+				continue;
+			}
+
 			ServerClockManager.ServerClockInstance is = this.clocks.getInstance(this.of[i]);
 			long want = at(s, now);
 			long off = Math.floorMod(want - is.totalTicks(), DAY);

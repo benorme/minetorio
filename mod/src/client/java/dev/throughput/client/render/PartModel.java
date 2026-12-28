@@ -46,13 +46,14 @@ public final class PartModel implements BlockStateModel {
 		// The region being meshed does not say which level it is from, but a client
 		// has one level at a time and drops meshes in flight when it changes.
 		ClientLevel client = Minecraft.getInstance().level;
-		ThroughputClient.View view = ThroughputClient.view(client);
+		// Null above the lowest block of a machine, which is meshed with all of its tile.
+		ThroughputClient.View view = ThroughputClient.view(client, pos.getY());
 
 		int x = Scale.tile(pos.getX());
 		int z = Scale.tile(pos.getZ());
 
-		// All of a tile is meshed with its lowest, north-western block; the rest is only solid.
-		if (view == null || pos.getY() != Surfaces.PART_Y || Scale.block(x) != pos.getX() || Scale.block(z) != pos.getZ()) {
+		// The same for the other three blocks of the tile.
+		if (view == null || Scale.block(x) != pos.getX() || Scale.block(z) != pos.getZ()) {
 			return;
 		}
 

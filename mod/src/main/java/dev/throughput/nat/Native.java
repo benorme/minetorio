@@ -29,6 +29,7 @@ final class Native {
 	private final MethodHandle lastError;
 	private final MethodHandle worldFromBundle;
 	private final MethodHandle worldLoad;
+	private final MethodHandle worldFresh;
 	private final MethodHandle worldSave;
 	private final MethodHandle worldFree;
 	private final MethodHandle tick;
@@ -65,6 +66,7 @@ final class Native {
 		this.lastError = bind("tp_last_error", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.worldFromBundle = bind("tp_world_from_bundle", open, false);
 		this.worldLoad = bind("tp_world_load", open, false);
+		this.worldFresh = bind("tp_world_fresh", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), false);
 		this.worldSave = bind("tp_world_save", buffer, false);
 		this.worldFree = bind("tp_world_free", FunctionDescriptor.ofVoid(ADDRESS), false);
 		this.tick = bind("tp_tick", FunctionDescriptor.of(JAVA_INT, ADDRESS), false);
@@ -115,6 +117,14 @@ final class Native {
 	int worldFromBundle(MemorySegment path, int len, MemorySegment out) {
 		try {
 			return (int) this.worldFromBundle.invokeExact(path, len, out);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int worldFresh(MemorySegment world, MemorySegment out) {
+		try {
+			return (int) this.worldFresh.invokeExact(world, out);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}

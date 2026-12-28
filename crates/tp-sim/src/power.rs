@@ -172,8 +172,10 @@ fn covers(c: Pos, reach: i32, r: TileRect) -> bool {
 impl World {
     pub(crate) fn stage_power(&mut self) {
         let one = (1u64 << 32) as f64;
-        self.suns.clear();
-        self.suns.extend(self.surfaces.iter().map(|s| s.day.sun(self.now) as f64 / one));
+        self.suns.resize(self.surfaces.len(), 0.0);
+        for &s in self.ents.surfaces_in_use() {
+            self.suns[s as usize] = self.surfaces[s as usize].day.sun(self.now) as f64 / one;
+        }
         self.grid.tick(&self.suns, &mut self.clocks);
         self.watch_clocks(); // world-fix
     }

@@ -7,18 +7,18 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-519 Rust and 105 Java tests pass, `check-world` 21 of 21, the real save imports
+530 Rust and 110 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`3ebe1ff0861a8a34`), and the client tests pass in the game window. What has been committed since is notes.
+(`9e045fd8a4a5a429`), and the client tests pass in the game window. What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 14.
+  combat and space, all in one world of nine stages a tick. Snapshot version 19.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 12: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 13: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
@@ -27,7 +27,10 @@ It holds:
   At two blocks a tile, in the **approved art**: walls join, floors and track are laid by rule.
   The ground is Minecraft's own: water one swims in with lakes up to 14 blocks deep, lava, grass, sand and rock
   mixed inside a tile, solid below, each planet with its own look, sky, fog and weather; hills and seas past the
-  explored edge (`docs/DESIGN.md` §15, "Natural ground").
+  explored edge (`docs/DESIGN.md` §15, "Natural ground"). Players build with Minecraft's blocks among the machines, and
+  the core knows of them. `/throughput start <file>` runs the machines of a factory in an ordinary world: belts, arms,
+  chests, drills on Minecraft's ore, furnaces, pumps at Minecraft's water, steam and power on any flat ground
+  (§15, "Machines in an ordinary world"). Everything a factory knows is in the creative inventory, in the tab "Throughput".
   Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").
   Cliffs, crater rims, ruins and the crashed ship lie by rule too ("Cliffs and what others left"), and one walks through a hall.
   Still in old art: creatures. Attackers are not drawn at all (the frame does not carry them).
@@ -51,7 +54,7 @@ this order, one at a time, each with the full check:
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 14. Give each change of format the next number, in
+- **Snapshot version.** `main` says 19. Give each change of format the next number, in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
@@ -67,10 +70,10 @@ Things that will bite when merging:
 3. **Track** is laid in the game by the rule in `art/field/TRACK.md`, and trains are shown on its line
    since 2026-12-28. The state keeps a line of its own, up to 2 px beside it (`docs/DESIGN.md` §18).
    Open: a simpler version of track for far away, for the owner to decide.
-4. **What the owner asked for after the demo and does not have yet:**
-   mod machines in an ordinary world, and a core that knows of the vanilla blocks in a factory
-   world (both on `land/native-building`). Minecraft's own water with deep lakes and the more
-   natural world are done since 2026-12-28, as are walls that connect, one outline a machine and pick-block.
+4. **What the owner asked for after the demo.** Built since 2026-12-28, not yet judged by the owner: Minecraft's own water with deep lakes, the more natural world,
+   a core that knows of Minecraft's blocks, machines in an ordinary world, walls that connect, one outline a machine
+   and pick-block. In an ordinary world there are still no pumps at Minecraft's water, no way from one height to
+   another, none between Minecraft's items and the factory's, and no recipes to get machines in survival.
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons,
    fish, cliffs, Fulgora's ruins and the crashed ship are in the game since 2026-12-28. Drawn and not wired in: creatures and

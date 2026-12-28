@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 17;
+pub const SNAPSHOT_VERSION: u32 = 19;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -100,9 +100,10 @@ pub struct World {
     acting: u32,
     /// Scratch.
     pub(crate) net_news: Vec<tp_logi::NetId>,
-    pub(crate) loads: Vec<crate::steam::Load>,
+    pub(crate) steam: crate::steam::Steam,
     /// Saved but not hashed: peers may hold different future input.
-    actions: BTreeMap<(Tick, (PlayerId, u32)), ActionKind>,
+    /// By tick, [`turn`] and sequence number: the order they run in.
+    actions: BTreeMap<(Tick, (u16, u32)), ActionKind>,
     /// Saved but not hashed: drained at the host's pace.
     pub(crate) events: Vec<Event>,
     /// Scratch, empty between stages: footprints changed by this tick's
@@ -144,6 +145,11 @@ macro_rules! world_state {
 pub(crate) fn next_rng(seed: u64, draws: &mut u64) -> Rng {
     *draws += 1;
     Rng::new(seed ^ draws.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+}
+
+/// When a player's actions run among those of one tick: the host's come first.
+fn turn(player: PlayerId) -> u16 {
+    player.0.wrapping_add(1)
 }
 
 impl World {
@@ -191,7 +197,7 @@ impl World {
             sides: Default::default(),
             acting: NO_SEQ,
             net_news: Vec::new(),
-            loads: Vec::new(),
+            steam: Default::default(),
             actions: BTreeMap::new(),
             events: Vec::new(),
             edits: Vec::new(),
@@ -212,7 +218,7 @@ impl World {
         if a.tick < self.now {
             return Err(PushError::Late);
         }
-        let key = (a.tick, (a.player, a.seq));
+        let key = (a.tick, (turn(a.player), a.seq));
         if self.actions.contains_key(&key) {
             return Err(PushError::Duplicate);
         }
@@ -253,10 +259,11 @@ impl World {
 
     fn stage_actions(&mut self) {
         while let Some(e) = self.actions.first_entry() {
-            let (tick, (player, seq)) = *e.key();
+            let (tick, (turn, seq)) = *e.key();
             if tick > self.now {
                 break;
             }
+            let player = PlayerId(turn.wrapping_sub(1));
             let kind = e.remove();
             self.acting = seq;
             if let Err(why) = self.apply(player, kind) {
@@ -858,6 +865,23 @@ impl World {
                 }
                 self.set_ores(surface, &tiles);
             }
+            ActionKind::SetObstacles { surface, tiles } => {
+                let s = self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?;
+                let edge = EDGE / FX as u32;
+                if tiles.iter().any(|t| t.0.x.unsigned_abs() >= edge || t.0.y.unsigned_abs() >= edge) {
+                    return Err(Reject::Blocked);
+                }
+                let changed: Vec<_> = tiles.into_iter().filter(|&(p, on)| s.set_obstacle(p.x, p.y, on)).collect();
+                self.site_obstacles(surface, &changed);
+            }
+            ActionKind::OpenSurface { name } => {
+                if !self.surfaces.iter().any(|s| s.name == name) {
+                    let mut s = Surface::default();
+                    s.name = name;
+                    let surface = self.add_surface(s);
+                    self.events.push(Event::SurfaceCreated { surface });
+                }
+            }
             // --- rail ---
             kind @ (ActionKind::SetStop { .. }
             | ActionKind::SetSchedule { .. }
@@ -952,7 +976,12 @@ impl World {
         }
         self.ground_fits(info)?; // space
         let s = &self.surfaces[info.surface.idx()];
+        // Where it stands already, nothing can have come in its way.
+        let own = if except.is_some() { self.ents.info(except).map(|i| self.rect(i)) } else { None };
         for (x, y) in self.rect(info).tiles() {
+            if s.obstacle(x, y) && !own.is_some_and(|r| r.contains(x, y)) {
+                return Err(Reject::Blocked);
+            }
             let (tile, at) = (s.tile(x, y), s.at(x, y));
             let bad_ground = tile.is_some() && self.protos.tiles[tile.idx()].mask & p.mask != 0;
             if bad_ground || (p.solid && at.is_some() && at != except) {
@@ -1388,6 +1417,20 @@ impl World {
         w.buf
     }
 
+    /// A world with the same prototypes and sides, and what they have researched, in
+    /// which nothing is built and no surface exists.
+    pub fn fresh(&self) -> World {
+        let mut w = World::new(self.protos.clone(), self.seed);
+        w.sides = self.sides.clone();
+        w.forces = self.forces.clone();
+        for f in &mut w.forces {
+            f.current = crate::proto::TechId::NONE;
+            f.queue.clear();
+        }
+        w.combat_loaded(); // combat
+        w
+    }
+
     pub fn load(buf: &[u8]) -> Result<World, SnapError> {
         let body = buf.len().checked_sub(8).ok_or(SnapError::Truncated)?;
         let mut r = Reader::new(&buf[..body]);
@@ -1412,6 +1455,7 @@ impl World {
         if !r.is_done() {
             return Err(SnapError::Invalid("trailing bytes"));
         }
+        world.ents.loaded();
         world.combat_loaded(); // combat
         Ok(world)
     }

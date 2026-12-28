@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 12;
+pub const ABI_VERSION: u32 = 13;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -554,6 +554,13 @@ pub const AC_SET_RESEARCH: u8 = 14;
 pub const AC_SET_DAY: u8 = 15;
 /// surface u16, count u32, then x i32, z i32 (tiles), resource u8, amount u32
 pub const AC_SET_ORE: u8 = 16;
+/// surface u16, count u32, then x i32, z i32 (tiles), on u8 (bool)
+pub const AC_SET_OBSTACLES: u8 = 17;
+/// name (u32 length, UTF-8)
+pub const AC_OPEN_SURFACE: u8 = 18;
+/// The player number of the host itself, for what is so in its world. Such actions run
+/// before those of players in the same tick.
+pub const HOST: u16 = u16::MAX;
 // --- circuits: a wire end is entity u32, side u8; a SIGNAL is u32 ---
 /// a wire end, b wire end, green u8 (bool), on u8 (bool)
 pub const AC_WIRE_SIGNAL: u8 = 40;
@@ -671,7 +678,9 @@ pub const TABLE_TILES: u32 = 0;
 pub const TABLE_ITEMS: u32 = 1;
 /// w u8, h u8 (tiles, facing north), height u8 (blocks), flags u8 (PF_*),
 /// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),
-/// variant u8 (BELT_* for belts, else 0), filter_slots u16
+/// variant u8 (BELT_* for belts, the side of the square a drill works in tiles,
+/// PUMP_GROUND for a pump that draws from the ground, else 0),
+/// filter_slots u16
 pub const TABLE_ENTITIES: u32 = 2;
 /// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles), day_phase u32
 /// (time of day at tick 0 in 1/2^24, from noon), day_length u32 (ticks, 0 if
@@ -719,6 +728,9 @@ pub const BELT_SPLITTER: u8 = 2;
 pub const BELT_LOADER: u8 = 3;
 pub const BELT_LINKED: u8 = 4;
 pub const BELT_LANE_SPLITTER: u8 = 5;
+
+/// A pump that draws from the tile before it, not from a pipe.
+pub const PUMP_GROUND: u8 = 1;
 
 pub const PF_BELT: u8 = 1;
 pub const PF_ARM: u8 = 2;

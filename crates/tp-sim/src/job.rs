@@ -43,11 +43,24 @@ pub struct Clocks {
     queue: Vec<Queue>,
     /// Clocks with a non-empty queue, ascending. Derived.
     active: Vec<u32>,
+    /// Clocks whose step may have changed since each of those who follow it
+    /// last looked. Derived.
+    moved: [Vec<u32>; FOLLOWERS],
 }
+
+/// Those who want to know when a clock changes its pace. Networks that merged
+/// leave their clocks behind, so there are far more clocks than networks, and
+/// nobody may look at all of them in every tick.
+#[derive(Clone, Copy)]
+pub(crate) enum Follower {
+    Watch = 0,
+    Circuits = 1,
+}
+const FOLLOWERS: usize = 2;
 
 impl Default for Clocks {
     fn default() -> Self {
-        Clocks { value: vec![0; 2], step: vec![CLOCK_ONE, 0], advances: 0, queue: vec![Queue::new(); 2], active: vec![] }
+        Clocks { value: vec![0; 2], step: vec![CLOCK_ONE, 0], advances: 0, queue: vec![Queue::new(); 2], active: vec![], moved: Default::default() }
     }
 }
 
@@ -63,7 +76,8 @@ impl Snap for Clocks {
         if value.len() < 2 || value.len() != step.len() {
             return Err(SnapError::Invalid("clocks"));
         }
-        let mut c = Clocks { queue: vec![Queue::new(); value.len()], value, step, advances, active: vec![] };
+        let all: Vec<u32> = (0..value.len() as u32).collect();
+        let mut c = Clocks { queue: vec![Queue::new(); value.len()], value, step, advances, active: vec![], moved: [all.clone(), all] };
         let queues: Vec<Vec<QueueEntry>> = Snap::get(r)?;
         if queues.len() != c.queue.len() {
             return Err(SnapError::Invalid("clock queues"));
@@ -101,10 +115,6 @@ impl Clocks {
     pub fn value(&self, c: ClockId) -> u64 {
         self.value[c.idx()]
     }
-    // --- circuits ---
-    pub(crate) fn len(&self) -> usize {
-        self.value.len()
-    }
     // --- robots ---
     /// Every clock's value, by clock id.
     pub(crate) fn values(&self) -> &[u64] {
@@ -124,7 +134,32 @@ impl Clocks {
     /// Seam for the power stage: this tick's satisfaction, before `advance`.
     pub(crate) fn set_step(&mut self, c: ClockId, step: u64) {
         debug_assert!(c != ClockId::WORLD && step <= CLOCK_ONE);
-        self.step[c.idx()] = step;
+        if self.step[c.idx()] != step {
+            self.step[c.idx()] = step;
+            self.moved.iter_mut().for_each(|m| m.push(c.0));
+        }
+    }
+    /// Bring `known` up to date, what a follower keeps of every clock's step,
+    /// and call `news(old, new)` for each clock whose `kind` of step changed;
+    /// `old` is `None` for one that is new.
+    pub(crate) fn follow<T: Copy + PartialEq>(
+        &mut self,
+        who: Follower,
+        known: &mut Vec<T>,
+        kind: impl Fn(u64) -> T,
+        mut news: impl FnMut(Option<T>, T),
+    ) {
+        for &s in &self.step[known.len()..] {
+            known.push(kind(s));
+            news(None, kind(s));
+        }
+        for c in self.moved[who as usize].drain(..) {
+            let (old, new) = (known[c as usize], kind(self.step[c as usize]));
+            if old != new {
+                known[c as usize] = new;
+                news(Some(old), new);
+            }
+        }
     }
     /// Set a clock outright: at a topology change, or right after `advance`.
     pub(crate) fn set_value(&mut self, c: ClockId, value: u64) {
@@ -270,6 +305,46 @@ mod tests {
             assert_eq!(job_len(1.0 / (1.0 / n as f64)), n * CLOCK_ONE);
         }
         assert_eq!(job_len(0.0), 1);
+    }
+
+    /// Two followers that look at different times, each held against one that
+    /// looks at every clock.
+    #[test]
+    fn followers_of_clocks_miss_nothing() {
+        let mut rng = Rng::new(8);
+        let mut c = Clocks::default();
+        let (mut known, mut plain) = ([vec![], vec![]], [vec![], vec![]]);
+        let kind = |s: u64| s.div_ceil(CLOCK_ONE / 2) as u8;
+        for t in 0..4000 {
+            if rng.below(20) == 0 {
+                c.add();
+            }
+            for _ in 0..rng.below(3) {
+                let id = 1 + rng.below(c.step.len() as u32 - 1);
+                c.set_step(ClockId(id), [0, 1, CLOCK_ONE / 2, CLOCK_ONE][rng.below(4) as usize]);
+            }
+            if t % 500 == 499 {
+                let mut w = Writer::default();
+                c.put(&mut w);
+                c = Clocks::get(&mut Reader::new(&w.buf)).unwrap();
+            }
+            for (k, who) in [Follower::Watch, Follower::Circuits].into_iter().enumerate() {
+                if rng.below(3) > 0 {
+                    let (mut heard, mut there) = (vec![], vec![]);
+                    c.follow(who, &mut known[k], kind, |old, new| heard.push((old, new)));
+                    for (i, &s) in c.step.iter().enumerate() {
+                        let old = plain[k].get(i).copied();
+                        if old != Some(kind(s)) {
+                            there.push((old, kind(s)));
+                        }
+                    }
+                    plain[k] = c.step.iter().map(|&s| kind(s)).collect();
+                    heard.sort_unstable();
+                    there.sort_unstable();
+                    assert_eq!((heard, &known[k]), (there, &plain[k]), "tick {t}");
+                }
+            }
+        }
     }
 
     /// Many jobs at once, chained back to back, on a wheel and queues as the

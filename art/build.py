@@ -3,8 +3,8 @@
 
 Two sources: `field/` has every design the owner approved, and `models/` older
 art for what nobody has drawn again. Where both have an item, `field/` wins.
-Item icons are drawn by `field/icon.py`. That takes minutes, so here they are only
-compared with the record of what was decided, and drawn again where they differ.
+Item icons are drawn by `field/icon.py` and effects by `field/effects.py`. That takes minutes, so here they
+are only compared with the record of what was decided, and drawn again where they differ.
 
     python3 art/build.py              build and check
     python3 art/build.py --check      build in memory, fail if the output on disk differs
@@ -12,6 +12,7 @@ compared with the record of what was decided, and drawn again where they differ.
     python3 art/build.py --preview belts lab    only those sheets
 """
 import argparse
+import os
 import fnmatch
 import importlib
 import importlib.util
@@ -254,8 +255,8 @@ def turned(p, turn):
 
 
 def field_one(key):
-    """One approved design, in a worker: (family, name, {path: bytes}, errors, stats, how it is laid)."""
-    src, err = field(), []
+    """One approved design, in a worker: (family, name, {path: bytes}, errors, stats, how it is laid, what differs from its record)."""
+    src, err, said = field(), [], None
     if key in cut.MODELS:
         module, make = cut.MODELS[key]
         m = make(importlib.import_module("machines." + module), src.painters)
@@ -263,6 +264,7 @@ def field_one(key):
         j, pics = m.export({})
     else:
         j, pics = src.bake(key)
+        said = src.wrong(key, j, pics)
     for pattern, rule in states.PARTS.get(key, {}).items():
         found = {p["name"] for p in src.matches(pattern, j)}
         if not found:
@@ -292,7 +294,7 @@ def field_one(key):
     laid = src.ITEMS[key]["laid"] if key in src.ITEMS else {}
     if laid.get("rule") == "wild":                                      # field/laying.py: turned and sized by where it stands
         j["wild"], laid = {k: laid[k] for k in ("turns", "scale", "looks") if k in laid}, {}
-        if src.ITEMS[key]["module"] == "rocks":
+        if "solid" in j and not isinstance(next(iter(j["solid"].values()))[0], list):   # width and depth of a lump, not a table of its blocks
             j["heights"] = heights(j, pics[j["texture"].split(":block/")[1]])
     if key in src.ITEMS and src.ITEMS[key]["module"] == "wrecks":        # they lie as they fell, and never turn
         j["wild"] = {"turns": 1, "scale": [1, 1]}
@@ -304,17 +306,27 @@ def field_one(key):
     if any("/laid/" in n for n in files):                               # by rule, from its sheets: field/laying.py
         laying, laid = sheets(key, laid, src.files(j, pics))
         files = {**files, **laying} if laid["rule"] == "ore" else laying     # what stands on ore is a model
-    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, err, (quads, key, "%dx%d" % tuple(j["texture_size"])), laid
+    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, err, (quads, key, "%dx%d" % tuple(j["texture_size"])), laid, said
 
 
-def build():
-    files, errors, index, stats, drawn = {}, [], {}, [], set()
+def compared(key):
+    """For the designs that the mod has no use for yet."""
+    return field().wrong(key, *field().bake(key))
+
+
+def build(all_=False):
+    """The mod's files, and how each design stands to its record, {key: (faults, compared with what)}; with `all_` of those too that are not in the mod."""
+    files, errors, index, stats, drawn, designs = {}, [], {}, [], set(), {}
     feet = footprints()
     new = [k for k, it in field().ITEMS.items() if k not in states.UNUSED and it["module"] not in states.NOT_YET] + list(cut.MODELS)
     jobs = [(fam, k, feet) for fam, mod in families() for k, m in enumerate(mod.models()) if m.name not in new]
     laid = {}
-    with ProcessPoolExecutor() as pool:
-        for fam, name, made, err, st, rule in pool.map(field_one, new):
+    with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:        # the Mac is shared
+        rest = [k for k in field().ITEMS if k not in new] if all_ else []
+        others = pool.map(compared, rest)
+        for fam, name, made, err, st, rule, said in pool.map(field_one, new):
+            if said:
+                designs[name] = said
             files.update(made)
             errors += err
             if rule:
@@ -322,6 +334,7 @@ def build():
             if "tpmodels/%s.json" % name in made:
                 index.setdefault(fam, []).append(name)
                 stats.append(st)
+        designs.update(zip(rest, others))
         for fam, name, js, tex, err, st in pool.map(bake_one, jobs, chunksize=2):
             if name in drawn:
                 errors.append(name + ": defined twice")
@@ -353,32 +366,64 @@ def build():
     files["tpmodels/index.json"] = (json.dumps({"format": 1, "models": sorted(n for v in index.values() for n in v),
                                                 "aliases": aliases, "skipped": {n: w for n, w in SKIPPED.items() if n not in new},
                                                 "effects": effects.manifest(),
+                                                "gives_off": gives_off(),
                                                 "families": index}, indent=1) + "\n").encode()
-    return files, errors, index, stats
+    return files, errors, index, stats, designs
 
 
-def item_icons(write):
-    """The mod's item icons against field/icons.json: the names that differ, after drawing those again if `write`."""
+def gives_off():
+    """Where machines smoke, steam and spark: field/effects.py."""
     sys.path.insert(0, str(HERE / "field"))
-    import icon
-    at, said = ASSETS / "textures/item", json.loads(icon.PROVEN.read_text())
-    old = {f.stem: f for f in at.glob("*.png")}
-    bad = [n for n in said if n not in old or icon.digest_of(old[n]) != said[n]]
-    if write:
-        for n in old.keys() - said.keys():
-            old[n].unlink()
-        at.mkdir(parents=True, exist_ok=True)
-        if bad:                                     # in a process of its own: field/ has modules of the same names as here
-            subprocess.run([sys.executable, str(HERE / "field/icon.py"), *bad], check=True)
-        for n in bad:
-            shutil.copyfile(icon.OUT / (n + ".png"), at / (n + ".png"))
-        bad, old = [], {n: at / (n + ".png") for n in said}
-    return bad + sorted(old.keys() - said.keys()) + ["%s is all but empty" % n for n in said if n in old and n not in bad and seen(old[n].read_bytes()) < THINNEST]
+    return importlib.import_module("effects").gives_off()
+
+
+ELSEWHERE = {"icon": "textures/item", "effects": "textures/block/effect"}      # by which of field/ and where they go
+
+
+def elsewhere(write):
+    """What field/ draws by itself, against its record: the names that differ, after drawing those again if `write`."""
+    sys.path.insert(0, str(HERE / "field"))
+    out = []
+    for tool, sub in ELSEWHERE.items():
+        mod, at = importlib.import_module(tool), ASSETS / sub
+        said = json.loads(mod.PROVEN.read_text())
+        old = {f.stem: f for f in at.glob("*.png")}
+        bad = [n for n in said if n not in old or mod.digest_of(old[n]) != said[n]]
+        if write:
+            for n in old.keys() - said.keys():
+                old[n].unlink()
+            at.mkdir(parents=True, exist_ok=True)
+            if bad:                                 # in a process of its own: field/ has modules of the same names as here
+                subprocess.run([sys.executable, str(HERE / "field" / (tool + ".py")), *bad], check=True)
+            for n in bad:
+                shutil.copyfile(mod.OUT / (n + ".png"), at / (n + ".png"))
+            bad, old = [], {n: at / (n + ".png") for n in said}
+        out += bad + sorted(old.keys() - said.keys())
+        if tool == "icon":
+            out += ["%s is all but empty" % n for n in said if n in old and n not in bad and seen(old[n].read_bytes()) < THINNEST]
+    return out
+
+
+def crooked():
+    """Pictures that would cost every block in the game a mipmap: all of textures/block lie in one atlas, and the smallest of them says how often it can be halved."""
+    sizes = {f: Image.open(f).size for f in sorted((ASSETS / "textures/block").rglob("*.png"))}
+    bad = ["%s is %d by %d" % (f.relative_to(ASSETS), *s) for f, s in sizes.items() if s[0] % 16 or s[1] % 16]
+    if bad:
+        raise SystemExit("block textures whose sides are not multiples of 16: " + ", ".join(bad[:10]))
 
 
 def refuse(bad):
     if bad:
-        raise SystemExit("item icons are not as decided: " + ", ".join(bad[:10]))
+        raise SystemExit("item icons or effects are not as decided: " + ", ".join(bad[:10]))
+
+
+def unlike(designs):
+    """The designs that are not as the owner approved them or as they were decided, after saying what differs."""
+    bad = {k: v for k, (v, _) in designs.items() if v}
+    for k in sorted(bad):
+        for line in bad[k]:
+            print("%-28s %s" % (k, line))
+    return sorted(bad)
 
 
 def main():
@@ -387,27 +432,39 @@ def main():
     ap.add_argument("--preview", nargs="*")
     ap.add_argument("--stats", action="store_true")
     a = ap.parse_args()
-    files, errors, index, stats = build()
+    files, errors, index, stats, designs = build(a.check)
     if errors:
         print("\n".join(errors[:60]))
         raise SystemExit("%d rule failures" % len(errors))
-    if a.check:
+    if a.check:                                     # the designs first: nothing is worse than one that changed and nobody saw it
+        bad, _ = field().wrong_set()
+        bad = unlike({**designs, **{k: (designs.get(k, ([],))[0] + v, "") for k, v in bad.items()}})
+        if bad:
+            raise SystemExit("%d designs are not as approved or decided: %s" % (len(bad), ", ".join(bad)))
         diff = [n for n, d in files.items() if not (ASSETS / n).exists() or (ASSETS / n).read_bytes() != d]
         if diff:
             raise SystemExit("out of date: " + ", ".join(diff[:10]))
-        refuse(item_icons(False))
-        print("%d files match, and the item icons" % len(files))
+        refuse(elsewhere(False))
+        crooked()
+        n = sum(how == "the approved files" for _, how in designs.values())
+        print("%d designs are as recorded, %d of them compared with the approved files too" % (len(designs), n))
+        print("%d files match, and the item icons and the effects" % len(files))
         return
+    bad = unlike(designs)
+    if bad:
+        print("not as recorded, see field/README.md: " + ", ".join(bad))
+    own = [ASSETS / sub for sub in ELSEWHERE.values()]
     for sub in ("tpmodels", "textures"):
         for old in (ASSETS / sub).rglob("*"):
-            if old.is_file() and old.relative_to(ASSETS).as_posix() not in files and old.parent != ASSETS / "textures/item":
+            if old.is_file() and old.relative_to(ASSETS).as_posix() not in files and old.parent not in own:
                 old.unlink()
     for n, d in files.items():
         f = ASSETS / n
         f.parent.mkdir(parents=True, exist_ok=True)
         if not f.exists() or f.read_bytes() != d:
             f.write_bytes(d)
-    refuse(item_icons(True))
+    refuse(elsewhere(True))
+    crooked()
     print("%d models, %d files" % (len(stats), len(files)))
     if a.stats:
         for q, n, t in sorted(stats, reverse=True):

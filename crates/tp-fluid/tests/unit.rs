@@ -331,3 +331,29 @@ fn watched_nodes_hear_of_every_change_once() {
     f.put(tap, BRINE, 5, 0);
     assert_eq!(told(&mut f), []);
 }
+
+/// The short answer for machines that work every tick says the same as the
+/// long one, also after a cut, and for a segment that is too long.
+#[test]
+fn a_level_is_the_state_of_the_segment() {
+    let mut f = Fluids::new();
+    let v: Vec<NodeId> = (0..60).map(|x| f.add_node(NodeSpec { tiles: [x, 0, x + 1, 1], ..spec(40) })).collect();
+    v.windows(2).for_each(|p| f.connect(p[0], p[1]).unwrap());
+    let (a, b) = (f.add_tap(v[0], 1), f.add_tap(v[30], 2));
+    let same = |f: &Fluids, t: TapId| {
+        let (l, i) = (f.level(t).unwrap(), f.info(f.tap_segment(t).unwrap()));
+        assert_eq!((l.fluid, l.filter, l.amount, l.capacity, l.temp), (i.fluid, i.filter, i.amount, i.capacity, i.temp));
+        assert_eq!((Some(l.seg), l.blocked), (f.tap_segment(t), i.over_extent()));
+        l.blocked
+    };
+    assert!(same(&f, a));
+    f.remove_node(v[59]);
+    f.remove_node(v[45]);
+    assert!(!same(&f, a) && !same(&f, b));
+    assert_eq!(f.put(a, BRINE, 500, 1000), 500);
+    f.remove_node(v[44]);
+    f.remove_node(v[20]);
+    assert!(!same(&f, a) && !same(&f, b));
+    f.remove_node(v[0]);
+    assert_eq!(f.level(a), None);
+}

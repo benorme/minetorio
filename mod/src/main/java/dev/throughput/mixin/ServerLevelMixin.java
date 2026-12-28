@@ -19,7 +19,7 @@ abstract class ServerLevelMixin {
 	/** The one place every change of a block in a loaded chunk passes, whoever makes it. */
 	@Inject(method = "updatePOIOnBlockStateChange", at = @At("HEAD"))
 	private void throughput$changed(BlockPos pos, BlockState old, BlockState now, CallbackInfo ci) {
-		WorldSync.changed((ServerLevel) (Object) this, pos, now);
+		WorldSync.changed((ServerLevel) (Object) this, pos, old, now);
 	}
 
 	/** The weather is the whole server's, and our worlds must not each move it on. */

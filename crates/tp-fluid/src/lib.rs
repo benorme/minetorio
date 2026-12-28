@@ -26,13 +26,12 @@
 //! leaves at `temp`, which does not change the temperature of what stays.
 #![forbid(unsafe_code)]
 
-mod bits;
 pub mod heat;
 mod snap;
 mod tick;
 mod topology;
 
-use bits::Bits;
+use tp_base::Bits;
 use tp_base::{dense_id, FluidId};
 
 dense_id!(/// A pipe, tank or machine fluid box: a node of the pipe graph.
@@ -115,6 +114,20 @@ pub struct SegInfo {
     /// segment over the limit neither gives nor accepts fluid.
     pub extent: u32,
     pub max_extent: u32,
+}
+
+/// What a machine that works every tick asks of its segment: no more than the
+/// row the tick reads anyway.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Level {
+    pub seg: SegId,
+    pub fluid: FluidId,
+    pub filter: FluidId,
+    pub amount: u64,
+    pub capacity: u64,
+    pub temp: i32,
+    /// Over the extent limit.
+    pub blocked: bool,
 }
 
 impl SegInfo {
@@ -650,6 +663,24 @@ impl Fluids {
     pub fn tap_segment(&self, tap: TapId) -> Option<SegId> {
         self.check_tap(tap);
         self.port_seg(tap.0).map(SegId)
+    }
+
+    /// The state of the tap's segment. O(1), unlike [`Fluids::info`], which
+    /// measures a segment again that has lost nodes.
+    #[inline]
+    pub fn level(&self, tap: TapId) -> Option<Level> {
+        self.check_tap(tap);
+        let s = self.port_seg(tap.0)?;
+        let seg = &self.segs[s as usize];
+        Some(Level {
+            seg: SegId(s),
+            fluid: FluidId(seg.fluid),
+            filter: FluidId(seg.filter),
+            amount: seg.amount,
+            capacity: seg.capacity,
+            temp: seg.temp,
+            blocked: seg.blocked,
+        })
     }
 
     /// Takes up to `amount` of whatever the segment holds.

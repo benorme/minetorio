@@ -918,6 +918,11 @@ impl Prototypes {
         h.finish()
     }
 
+    /// Whether this is a pump that takes from the tile before it, not from a pipe.
+    pub fn draws_from_ground(&self, id: EntityProtoId) -> bool {
+        matches!(self.entities[id.idx()].data, EntityData::Pump { .. }) && !self.plans[id.idx()].iter().any(|b| b.takes)
+    }
+
     pub fn item(&self, name: &str) -> Option<ItemId> {
         self.items.find(name).map(|i| ItemId(i as u16))
     }

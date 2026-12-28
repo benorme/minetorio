@@ -13,8 +13,12 @@ import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
+import dev.throughput.sim.PlacePayload;
 import dev.throughput.world.Cliff;
+import dev.throughput.world.Gallery;
+import dev.throughput.world.Obstacles;
 import dev.throughput.world.Scale;
+import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Volume;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -28,11 +32,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.BlockOutlineRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -52,8 +58,8 @@ public final class Interaction {
 	private static final int HOVER = 0x66000000;
 	private static final int HOVER_STRONG = 0xFF57FFE1;
 
-	/** Where the item in hand would be built. Centre in 1/256 tile. */
-	public record Ghost(int proto, int quality, int x, int z, int dir, int w, int d, int height, boolean clear) {
+	/** Where the item in hand would be built. Centre in 1/256 tile; {@code y} is the lowest block. */
+	public record Ghost(int proto, int quality, int x, int y, int z, int dir, int w, int d, int height, boolean clear) {
 	}
 
 	/** What the player is looking at, refreshed every tick. */
@@ -107,7 +113,7 @@ public final class Interaction {
 
 		// All of this in tiles, from the ground up.
 		Vec3 at = mc.player.getEyePosition();
-		Vec3 eye = new Vec3(Scale.tiles(at.x), Scale.tiles(at.y - Surfaces.PART_Y), Scale.tiles(at.z));
+		Vec3 eye = new Vec3(Scale.tiles(at.x), Scale.tiles(at.y - view.y()), Scale.tiles(at.z));
 		Vec3 look = mc.player.getLookAngle();
 		double most = Scale.tiles(mc.player.blockInteractionRange()) + 1;
 
@@ -181,7 +187,7 @@ public final class Interaction {
 
 		if (view != null && mc.hitResult instanceof BlockHitResult hit && hit.getType() == BlockHitResult.Type.BLOCK
 				&& mc.level.getBlockState(hit.getBlockPos()).is(Throughput.PART)) {
-			e = view.statics().peekAt(view.surface(), hit.getBlockPos());
+			e = ThroughputClient.entity(mc.level, hit.getBlockPos());
 		}
 
 		carriage = view == null ? -1 : carriage(mc, view);
@@ -209,8 +215,8 @@ public final class Interaction {
 	}
 
 	private static @Nullable Ghost ghost(Minecraft mc, ItemStack stack) {
-		ThroughputClient.View view = ThroughputClient.view(mc.level);
-		Protos protos = view == null ? null : view.sim().protos();
+		SimClient sim = mc.level == null || mc.level.dimension() == Gallery.DIMENSION ? null : ThroughputClient.any();
+		Protos protos = sim == null ? null : sim.protos();
 		String name = stack.get(Throughput.SIM_ITEM);
 		Protos.ItemProto item = protos == null || name == null ? null : protos.item(protos.itemId(name));
 		Protos.EntityProto p = item == null ? null : protos.entity(item.places());
@@ -241,15 +247,37 @@ public final class Interaction {
 		int x = centre(tx, aimX, w);
 		int z = centre(tz, aimZ, d);
 		ChunkData.Entity e = new ChunkData.Entity(-1, item.places(), x, z, dir, 0, 0);
-		boolean clear = true;
+		int y = Surfaces.of(mc.level) >= 0 ? Surfaces.PART_Y : level(mc.level, hit);
+		ThroughputClient.View view = ThroughputClient.view(mc.level, y);
+		boolean clear = Obstacles.clear(mc.level, y, e, p, (px, pz) -> view != null && view.statics().peekAt(view.surface(), px, pz) != null);
+
+		if (Surfaces.of(mc.level) < 0 && Shore.draws(p)) {
+			clear &= Shore.wet(mc.level, y, e);
+		}
 
 		for (int cz = e.minZ(p); cz < e.minZ(p) + d; cz++) {
 			for (int cx = e.minX(p); cx < e.minX(p) + w; cx++) {
-				clear &= view.statics().peekAt(view.surface(), cx, cz) == null;
+				clear &= view == null || view.statics().peekAt(view.surface(), cx, cz) == null;
 			}
 		}
 
-		return new Ghost(item.places(), Math.max(0, protos.qualityId(stack.get(Throughput.SIM_QUALITY))), x, z, dir, w, d, p.height(), clear);
+		return new Ghost(item.places(), Math.max(0, protos.qualityId(stack.get(Throughput.SIM_QUALITY))), x, y, z, dir, w, d, p.height(), clear);
+	}
+
+	/** In an ordinary world: the height a machine would stand on, pointed at like this. Beside a machine it is that machine's. */
+	private static int level(Level level, BlockHitResult hit) {
+		BlockPos pos = hit.getBlockPos();
+
+		if (level.getBlockState(pos).is(Throughput.PART)) {
+			int surface = Surfaces.at(level, pos.getY(), s -> ThroughputClient.any().chunk(s, Scale.chunk(pos.getX()), Scale.chunk(pos.getZ()))
+					.coverage()[ChunkData.index(Scale.tile(pos.getX()), Scale.tile(pos.getZ()))] != 0);
+
+			if (surface >= 0 && hit.getDirection() != Direction.UP) {
+				return Surfaces.partY(surface);
+			}
+		}
+
+		return level.getBlockState(pos).canBeReplaced() || hit.getDirection() != Direction.UP ? pos.getY() : pos.getY() + 1;
 	}
 
 	/** Odd widths centre on the tile, even ones on its edge nearest the aim. All in tiles. */
@@ -259,15 +287,16 @@ public final class Interaction {
 
 	private static boolean place(Player player, InteractionHand hand) {
 		Minecraft mc = Minecraft.getInstance();
-		ThroughputClient.View view = ThroughputClient.view(mc.level);
-
-		if (view == null || player != mc.player || hand != InteractionHand.MAIN_HAND) {
+		if (player != mc.player || hand != InteractionHand.MAIN_HAND) {
 			return false;
 		}
 
 		Ghost g = ghost(mc, player.getItemInHand(hand));
 
-		if (g != null) {
+		if (g != null && Surfaces.of(mc.level) < 0) {
+			ClientPlayNetworking.send(new PlacePayload(g.y, g.proto, g.x, g.z, (byte) g.dir, (byte) g.quality));
+		} else if (g != null) {
+			ThroughputClient.View view = ThroughputClient.view(mc.level);
 			view.sim().push(Action.build(view.surface(), g.proto, g.x, g.z, g.dir, g.quality, 0));
 		}
 
@@ -279,7 +308,7 @@ public final class Interaction {
 		Minecraft mc = Minecraft.getInstance();
 		ThroughputClient.View view = ThroughputClient.view(mc.level);
 		ChunkData.Entity e = view == null || !mc.level.getBlockState(block.pos()).is(Throughput.PART) ? null
-				: view.statics().peekAt(view.surface(), block.pos());
+				: ThroughputClient.entity(mc.level, block.pos());
 		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
 
 		if (p == null) {
@@ -292,7 +321,8 @@ public final class Interaction {
 		pose.pushPose();
 		Volume v = Volume.of(p);
 		Cliff cliff = v.cliff();
-		pose.translate((cliff == null ? Scale.block(e.minX(p)) : cliff.first(e.x())) - cam.x, Surfaces.PART_Y - cam.y,
+		int y = Surfaces.partY(Math.max(0, Surfaces.at(mc.level, block.pos().getY(), s -> view.statics().peekAt(s, block.pos()) != null)));
+		pose.translate((cliff == null ? Scale.block(e.minX(p)) : cliff.first(e.x())) - cam.x, y - cam.y,
 				(cliff == null ? Scale.block(e.minZ(p)) : cliff.first(e.z())) - cam.z);
 		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, cliff == null ? Scale.block(e.width(p)) : cliff.side(), v.top(e),
 				cliff == null ? Scale.block(e.depth(p)) : cliff.side()),
@@ -311,7 +341,7 @@ public final class Interaction {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		var pose = context.poseStack();
 		pose.pushPose();
-		pose.translate(g.x * Scale.FX - Scale.blocks(g.w / 2.0) - cam.x, Surfaces.PART_Y - cam.y, g.z * Scale.FX - Scale.blocks(g.d / 2.0) - cam.z);
+		pose.translate(g.x * Scale.FX - Scale.blocks(g.w / 2.0) - cam.x, g.y - cam.y, g.z * Scale.FX - Scale.blocks(g.d / 2.0) - cam.z);
 		// From here on in tiles.
 		pose.scale(Scale.BLOCKS_PER_TILE, Scale.BLOCKS_PER_TILE, Scale.BLOCKS_PER_TILE);
 		int color = g.clear ? CLEAR : BLOCKED;

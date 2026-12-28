@@ -918,3 +918,37 @@ fn saved_state_is_put_back() {
     assert!(w.reactor_view(pile).unwrap().burning.is_none());
     assert_eq!(w.fluid_view(below, 0).unwrap().fill, 65536);
 }
+
+/// In the host's own world the sim knows no tiles but the one it is told of,
+/// which is all a pump needs.
+#[test]
+fn a_pump_needs_to_know_of_one_tile_of_water() {
+    let mut d = Driver::powered(protos());
+    d.build("dredge", 5, 5);
+    d.run(2);
+    assert_eq!(rejected(&mut d).len(), 1, "nothing to draw from");
+
+    let bog = d.world.protos().tile("bog").unwrap();
+    let one = |t: TileId| {
+        let mut tiles = vec![TileId::NONE; 1024];
+        tiles[4 * 32 + 5] = t;
+        ActionKind::SetTiles { surface: S, cx: 0, cy: 0, tiles }
+    };
+    d.act(one(bog));
+    d.build("dredge", 5, 5);
+    d.build("duct", 5, 6);
+    d.build("vat", 5, 8);
+    d.run(120);
+    assert!(rejected(&mut d).is_empty());
+    let (pump, duct) = (d.at(5, 5), d.at(5, 6));
+    assert!(total(&d, duct, 0) > 0);
+
+    // Told that the water is gone, it can no longer be turned to where it was.
+    d.act(ActionKind::Rotate { entity: pump, dir: Dir::E });
+    d.run(2);
+    assert_eq!(rejected(&mut d).len(), 1, "no water to the east");
+    d.act(one(TileId::NONE));
+    d.act(ActionKind::Rotate { entity: pump, dir: Dir::N });
+    d.run(2);
+    assert_eq!(rejected(&mut d).len(), 1, "nor to the north any more");
+}

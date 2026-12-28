@@ -173,7 +173,7 @@ public final class DynamicRenderer {
 			double r = model.reach();
 			double x = entity.x() * (double) FX;
 			double z = entity.z() * (double) FX;
-			this.bounds = new AABB(x - r, Surfaces.PART_Y, z - r, x + r, Surfaces.PART_Y + TALLEST, z + r);
+			this.bounds = new AABB(x - r, INSTANCE.y, z - r, x + r, INSTANCE.y + TALLEST, z + r);
 		}
 
 		/** Like {@link #feed}, for the arm's length. Call it first: that one moves the tick on. */
@@ -345,6 +345,8 @@ public final class DynamicRenderer {
 
 	private double lastTime;
 	private long lastTick;
+	/** Where the machines of the surface shown stand. */
+	private int y = Surfaces.PART_Y;
 	private Vec3 camera = Vec3.ZERO;
 	private @Nullable Frustum frustum;
 	/** What all instances count from, with the ground's height. */
@@ -440,6 +442,8 @@ public final class DynamicRenderer {
 			return;
 		}
 
+		this.y = view.y();
+
 		// Close out the previous frame's measurement.
 		this.avgNanos += (this.frameNanos - this.avgNanos) * 0.05;
 
@@ -489,7 +493,7 @@ public final class DynamicRenderer {
 
 		long start = System.nanoTime();
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
-		Vector3f offset = new Vector3f((float) (this.anchorX - this.camera.x), (float) (Surfaces.PART_Y - this.camera.y), (float) (this.anchorZ - this.camera.z));
+		Vector3f offset = new Vector3f((float) (this.anchorX - this.camera.x), (float) (this.y - this.camera.y), (float) (this.anchorZ - this.camera.z));
 		this.instances.drawParts(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.still, this.running, this.moving);
 		this.instances.drawThings(context.renderPass(), this.itemTextures, modelView, offset, this.clock, this.carried, this.handled);
 		int n = this.still.vertices() + this.running.vertices();
@@ -571,7 +575,7 @@ public final class DynamicRenderer {
 			c.stale |= far != c.far;
 			c.far = far;
 			records(c, frame.tick());
-			c.visible = this.frustum.isVisible(new AABB(x0 - OVERHANG, Surfaces.PART_Y - 1, z0 - OVERHANG, x0 + Scale.CHUNK + OVERHANG, Surfaces.PART_Y + TALLEST,
+			c.visible = this.frustum.isVisible(new AABB(x0 - OVERHANG, this.y - 1, z0 - OVERHANG, x0 + Scale.CHUNK + OVERHANG, this.y + TALLEST,
 					z0 + Scale.CHUNK + OVERHANG));
 
 			if (c.visible) {
@@ -641,7 +645,7 @@ public final class DynamicRenderer {
 		@Override
 		public boolean built(int cell) {
 			return Minecraft.getInstance().levelRenderer.isSectionCompiledAndVisible(
-					DynamicRenderer.this.lightPos.set(x(cell) * 16 + 8, Surfaces.PART_Y, z(cell) * 16 + 8), 0);
+					DynamicRenderer.this.lightPos.set(x(cell) * 16 + 8, DynamicRenderer.this.y, z(cell) * 16 + 8), 0);
 		}
 
 		@Override
@@ -986,7 +990,7 @@ public final class DynamicRenderer {
 	}
 
 	private int lightAt(ClientLevel level, int tileX, int tileZ) {
-		return LightCoordsUtil.getLightCoords(level, this.lightPos.set(Scale.block(tileX), Surfaces.PART_Y, Scale.block(tileZ)));
+		return LightCoordsUtil.getLightCoords(level, this.lightPos.set(Scale.block(tileX), this.y, Scale.block(tileZ)));
 	}
 
 	/** Sorts a chunk's things into those that rest and those to look at each frame. */
@@ -1283,7 +1287,7 @@ public final class DynamicRenderer {
 	private void robot(Chunk c, SectionFrame.Robot r, SimFrame frame, Vec3 cam, float ahead) {
 		double x = (r.x() + r.vx() * ahead) * (double) FX;
 		double z = (r.z() + r.vz() * ahead) * (double) FX;
-		double d2 = cam.distanceToSqr(x, Surfaces.PART_Y + ROBOT_HEIGHT, z);
+		double d2 = cam.distanceToSqr(x, this.y + ROBOT_HEIGHT, z);
 
 		// Far off, a swarm is told by every other one of it, then every fourth.
 		if (d2 > RenderConfig.ROBOTS_HALF * RenderConfig.ROBOTS_HALF

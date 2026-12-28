@@ -1,0 +1,42 @@
+{
+ "name": "sheet-43",
+ "title": "Hot rocks of Vulcanus (items 595 and 596)",
+ "family": "Remains",
+ "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
+ "note": "Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. The basalt you have already seen, fresh out of the ground: ash has settled on it, and the cracks near its foot still show dull red. They stand only on the hot, cracked ground.",
+ "groups": [
+  {
+   "title": "Three looks each",
+   "draw": "rock",
+   "across": 1,
+   "with": {
+    "ground": "blackstone"
+   },
+   "items": [
+    {
+     "n": 595,
+     "key": "big-volcanic-rock-hot",
+     "name": "Big hot volcanic rock",
+     "note": "A sheaf of columns, a cold lump beside it",
+     "small": "31, 28 or 30 quads"
+    },
+    {
+     "n": 596,
+     "key": "huge-volcanic-rock-hot",
+     "name": "Huge hot volcanic rock",
+     "note": "The same, bigger, with a fallen length beside it",
+     "small": "34, 35 or 33 quads"
+    }
+   ]
+  },
+  {
+   "title": "In the world",
+   "pictures": [
+    {
+     "draw": "embers",
+     "caption": "Hot ones in the middle, cold ones left and right, two chimneys behind."
+    }
+   ]
+  }
+ ]
+}

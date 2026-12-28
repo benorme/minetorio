@@ -408,6 +408,8 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
             day: Day { phase: 1, length: 25_000, dusk: 2, evening: 3, morning: 4, dawn: 5, strength: 70_000 },
         },
         ActionKind::SetOre { surface: s, tiles: vec![(Pos::new(-5, 6), (ResourceId(3), 900_000)), (Pos::new(7, -8), (ResourceId(1), 0))] },
+        ActionKind::SetObstacles { surface: s, tiles: vec![(Pos::new(-5, 6), true), (Pos::new(7, -8), false)] },
+        ActionKind::OpenSurface { name: "meadow@70".into() },
     ];
     let events = vec![
         Event::SurfaceCreated { surface: s },
@@ -551,7 +553,7 @@ fn later_lines() -> String {
     // Every tag past the first block that decodes has a sample here.
     let known: Vec<u8> = actions.iter().map(|a| a.0).collect();
     let tags = |head: usize, tag: u8| [&[0; 64][..head], &[tag], &[0; 200]].concat();
-    for tag in AC_SET_ORE + 1..=u8::MAX {
+    for tag in AC_OPEN_SURFACE + 1..=u8::MAX {
         assert_eq!(Action::load(&mut Reader::new(&tags(ACTION_HEADER - 1, tag))).is_ok(), known.contains(&tag), "action {tag}");
         let known = events.iter().any(|e| e.0 == tag);
         assert_eq!(tag > EV_ORE_GONE && Event::load(&mut Reader::new(&tags(0, tag))).is_ok(), known, "event {tag}");
@@ -602,7 +604,8 @@ fn golden_wire_file_round_trips_every_kind() {
     let next = |head: usize, tag: u8| [&zeros[..head], &[tag], &zeros[..]].concat();
     assert!(Action::load(&mut Reader::new(&next(ACTION_HEADER - 1, n_actions))).is_err(), "add a sample");
     assert!(Event::load(&mut Reader::new(&next(0, n_events))).is_err(), "add a sample");
-    assert_eq!((AC_SET_ORE + 1, EV_ORE_GONE + 1), (n_actions, n_events));
+    assert_eq!(HOST, tp_sim::action::HOST.0);
+    assert_eq!((AC_OPEN_SURFACE + 1, EV_ORE_GONE + 1), (n_actions, n_events));
 
     let first: String = lines.iter().map(|(k, b)| format!("{k} {}\n", hex(b))).collect();
     let text = first + &later_lines();

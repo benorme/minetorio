@@ -281,6 +281,26 @@ amortised O(1). A segment in which nothing moved sleeps until whatever blocks it
 items are sometimes closer than `SPACING` (0.24 % of pairs in the first save); such a pair is
 accepted, never closes further, and opens normally.
 
+**Two rounds.** The game ends a line at every underground *entrance* and at splitters, nowhere
+else, and a queue does not set off as one across those ends. Measured, 1,068 of 1,074 recorded
+starts:
+
+- A game line is *active* at the start of a tick if anything in it changed since the start of
+  the last one, if it could move when that ended, or if a hand took an item from the line right
+  ahead of it (one joint, not further).
+- Round one steps the active lines, downstream first. One that cannot move has had its turn.
+- Round two steps the lines that slept and were let go in this tick, each once. So a queue at
+  rest sets off as one, while a lane still closing up behind it follows a tick later.
+- No item moves twice. A splitter input that slept joins round one as soon as an output has room,
+  or it would never get its share; it has used its turn only if it moved.
+
+Segments still run on through the entrances. As long as all of one runs or all of it rests the
+difference does not exist and costs nothing. Only while its front stands and something behind
+moves, or after a hand reached into a lane at rest, is it `UNEVEN`: then one bit per game line
+says which are active (`units.rs`), with constant-time answers for the usual cases. Whether a line
+slept outlives a rebuild of its segment. In the six starts that do not fit, the item ahead has just
+left the recorded area, and the line behind set off with the front instead of a tick later.
+
 **Order.** Depth-first upstream from lanes that end nowhere: a lane, its straight feeder with
 everything behind it, then its side feeders by `(entry, line)`. A cycle is cut at its lowest
 line that leaves by side entry or splitter, else at its lowest line. The cut holds a one-item
@@ -303,10 +323,18 @@ entrance; side entries at 68 and 189 along the target. All of it is in `geom.rs`
 counts that confirm it.
 
 **Machine access.** `peek`, `items`, `take`, `try_insert` and `find_space` are bounded scans of
-one segment. `next_arrival` predicts when an item gets somewhere. `wait` registers a token for
-`Item {lo, hi}`, `Space {pos}` or `Moved {pos}` and returns it once when that holds. The world's
+one segment. `drop_near` leaves an item where a machine drops it: a tick's step further on, not
+past the end of the game line, or lined up behind the item ahead, at most 61 units back.
+`next_arrival` predicts when an item gets somewhere. `wait` registers a token for
+`Item {lo, hi}`, `Space {pos}`, `Moved {pos}` or `Gap {pos, floor}` (room for `drop_near`) and
+returns it once, on the first tick at whose end that holds. The world's
 token is the entity id with a tag in the top two bits: 0 and 1 for the lanes it takes from, 2
 for its drop point.
+
+Waiters are not polled. Each is listed at the segment whose movement can end its wait and has a
+tick before which it cannot: an item has so far to come, and a gap can only come along from the
+next one upstream or open where a game line starts, as items close up stay close up within a
+line. Each list knows its next due tick. Takes and inserts move only the bounds they can affect.
 
 **Holds.** `set_hold` stops a line in place, for belts switched off by a circuit. Its items
 stay, nothing enters, the lanes behind fill up and sleep. Machines can still take from it and
@@ -458,6 +486,11 @@ surface runs its electric machines on the world clock, without a network.
 - All generators have the same priority (`tp-sim/src/power.rs`, `add_generator(1)`), so the
   crate's tiers are unused.
 
+**Cost.** Every pole starts a network of its own, so a grown grid leaves far more ended networks,
+and clocks that belonged to them, than there are networks. Nothing walks over those rows in a
+tick: `Power` keeps the set of networks in use, and those who care for a clock's pace
+(`Follower`, `job.rs`) are told of the clocks whose step changed.
+
 ## 11. Actions, events, snapshots
 
 `Action { tick, player, seq, kind }` and `Event` have a little-endian encoding, a `u8` tag and
@@ -466,12 +499,19 @@ network. Pushing refuses an action for a tick that has run, or a sequence number
 everything else is answered by events. A refused action gives `ActionRejected`. `GiveItems`
 carries the sequence number of the action it answers, or `NO_SEQ`.
 
+Actions of one tick run by player number, then sequence number, except that those of the host
+itself (`HOST`, 65535) come first. With them the host tells what is so in its world and no player
+did: `SetObstacles` names tiles on which something stands that the core knows nothing of, or no
+longer does, and `OpenSurface` makes a surface by name unless there is one. Nothing new is placed
+over an obstacle (`Blocked`), by robots neither; they wait until it is gone. What stands there
+already stays. Both may be said twice without harm.
+
 Tags are allotted by subsystem. The same ranges hold for actions, events, reject reasons,
 `EntityData`, `TechEffect` and inventory roles:
 
 | Tags | Subsystem | In use |
 |---|---|---|
-| 0..39 | world | actions 0..16, events 0..9, rejects 1..6 |
+| 0..39 | world | actions 0..18, events 0..9, rejects 1..6 |
 | 40..49 | circuits | actions 40..45, event 40 |
 | 50..59 | fluids | action 50, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
@@ -481,7 +521,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 17), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 19), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -493,7 +533,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 12)
+## 12. C ABI (`tp-ffi`, version 13)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -507,6 +547,7 @@ u32  tp_abi_version(void)
 i32  tp_last_error(u8* buf, u32 cap)
 i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
 i32  tp_world_load(const u8* path, u32 len, void** out)
+i32  tp_world_fresh(void* w, void** out)          // its prototypes and research, nothing built
 i32  tp_world_save(void* w, const u8* path, u32 len)
 void tp_world_free(void* w)
 i32  tp_tick(void* w)                                   // one tick, then one frame per view
@@ -744,6 +785,61 @@ else the server has only one of, time and traders among them, is moved on by the
 *Fish* have their place in the core on the surface of the water, where their block stands; it has no
 body. The mesh is drawn from there, a block and a half down or just off the bed (`Swimmer`).
 
+**Blocks of the player's in a factory world.** Any block can be put beside, around and over the
+factory, and the ground can be dug. All of it is the world's own and is saved with it; the core only
+hears where a tile is no longer free (`SetObstacles`).
+
+- `Obstacles` says what stands in the way: a block with a body, no higher ones than the two above the
+  ground for the core. Grass, water, torches and carpets give way, and fall as items if they would.
+  A player's machine also needs room up to its top. Client and server ask the same function, so the
+  outline turns red where the server would refuse.
+- The core is told when such a block comes or goes, by the hook that sees every change, and once more
+  about the footprint just before each build. A chunk that loads tells what stands in it, so the two
+  agree again after a crash. Where nobody builds with blocks nothing is told, and nothing polls.
+- `WorldSync` puts a machine's blocks right if something takes them (a command, an explosion), and
+  leaves alone what is not its own. If a machine comes where a block stands all the same, the two lowest
+  levels give way and drop; what is higher, a roof, stays. Ore under a block comes back with the
+  ground. A machine built over a hole closes it at the top.
+
+**Machines in an ordinary world.** A factory needs no world of its own: `/throughput start <file>`
+takes the prototypes and what has been researched from an export or a world file, and begins with nothing built.
+
+- *Sheets.* The core is flat, the overworld is not. So a level of an ordinary dimension on which
+  something was built is a surface of the core, a sheet, named `<dimension>@<y>`, y being where its machines
+  stand. `minecraft:overworld@71` and `@72` are two surfaces that know nothing of each other. A sheet is
+  opened by the first build on it (`OpenSurface`), and which there are follows from the core's names
+  alone; nothing else is saved. Tiles are where they are in a factory world: two blocks each, counted from 0, 0.
+- *Uneven ground.* A machine stands level, on what the player points at. Every block of its footprint must
+  be free up to its top; what is below may have gaps. Belts, wires and pipes stay on their sheet. Slopes
+  that carry a belt from one to the next come later, as data of the core.
+- *Who is told what.* The core knows an ordinary world only where somebody builds: the footprint, before
+  each build, and changes at the level of a sheet. It has no tiles there. One sheet's tall machine is an
+  obstacle to the sheet above it.
+- *Unloaded chunks.* The core runs on, as everywhere: a factory nobody is near still works. Its blocks are put
+  right when the chunk loads.
+- *Sun.* Here Minecraft's clock leads: the sheet's day is set to it (`SetDay`), at first and whenever
+  it is off by a hundredth, as after a night slept through. Without a sky there is no sun.
+- *Drills* mine what lies below them. When one is built, the server looks down its area to the bottom of the
+  world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
+  tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.
+- *Pumps* draw from Minecraft's water. Before a pump is built or turned, the server looks at the tile it draws
+  from (`Shore`): still water from edge to edge, at most three blocks down, nothing solid above it. It tells the
+  core of that one tile (`SetTiles`), all the core ever knows of tiles there; the client looks the same way for
+  its outline. The water is not used up, and a pump goes on if somebody takes it away later.
+- *Drawing.* Chunk meshes ask for the sheet at their own height. Belts, arms and other moving things are
+  drawn for the sheet nearest to the player only.
+- *Multiplayer.* Nothing of this is known to a client alone, and all of it reaches the core as actions of
+  the host with a tick, so a replica stays the same.
+- *Cost without use.* The hook on a changed block is one look at a table that is empty. No sheet, no work.
+  Whoever builds up a mountain opens many sheets, so what runs every tick (sun, belts, lamps) visits only
+  surfaces with an entity on them (`Entities::surfaces_in_use`, which follows from the entities and is not
+  saved). One left empty again costs under a nanosecond a tick. The time of its belts stands still until
+  something is built there.
+- *Beginning.* `/throughput start` is refused where a factory stands already, for it would throw that away, and
+  like `open` in a world whose factory could not be read.
+- *Creative inventory.* The tab "Throughput" lists what the running factory's tables know, what can be placed
+  first and what does nothing yet after it. It is filled anew when another factory begins.
+
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
 events once per server tick, checks reach and force, stamps player and sequence, and saves the
 core beside the Minecraft world. If the core fails, its clock stops, items on their way are
@@ -809,6 +905,8 @@ chord between its joints, its frames turned to the line; the core sends the angl
   block (`Ground.MADE`); coloured refined concrete is drawn without its colour.
 - Liquid under foundation and ice platform is not one block lower, as their art would like
   (`art/field/README.md`): a lake has one level, and a bank a block high could not be climbed.
+- In an ordinary world: no steps between sheets, no way yet to turn Minecraft's items into the factory's
+  or back, no oil, and an ore block dug by hand under a drill is still counted, as is water taken from a pump.
 - Lake beds next to land made later keep their depth, so they meet it in a wall, not a slope.
 
 ## 16. Fluids (`tp-fluid`)
@@ -843,6 +941,13 @@ them runs. A generator offers what its own part of the segment allows, and rests
 while its network needs none. A reactor's fuel item is a job on the world clock; its output
 changes when it or a neighbour starts or stops. A berthed fluid wagon is a node joined to the
 pumps that face it.
+
+**Cost.** Boilers, turbines and heat connections at work are visited in every tick, since each
+moves something in each; there is nothing about them that could rest. So their visit is kept
+cheap: neighbours in a bank share the answer to the same question (`Bank`), what the boilers of
+a pipe want together is summed up by segment and not sorted, a machine reads its segment through
+`Fluids::level`, which never measures it, and 128-bit divisions are taken only for numbers that
+need them. A change of temperature looks for sleeping connections only at a node that has one.
 
 ## 17. Circuits (`tp-circuit`)
 

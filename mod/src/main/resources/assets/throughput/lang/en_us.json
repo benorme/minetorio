@@ -1,4 +1,5 @@
 {
+	"itemGroup.throughput": "Throughput",
 	"item.throughput.item": "Factory Item",
 	"block.throughput.part": "Factory Part",
 	"block.throughput.ground_soil": "Soil",

@@ -16,6 +16,7 @@ mod net;
 mod snap;
 mod tiles;
 mod topo;
+mod units;
 mod watch;
 
 pub use access::{Hit, LaneItem, WaitKind};

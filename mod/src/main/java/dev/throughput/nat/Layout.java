@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 12;
+	public static final int ABI_VERSION = 13;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -318,6 +318,10 @@ public final class Layout {
 	public static final byte AC_SET_RESEARCH = 14;
 	public static final byte AC_SET_DAY = 15;
 	public static final byte AC_SET_ORE = 16;
+	public static final byte AC_SET_OBSTACLES = 17;
+	public static final byte AC_OPEN_SURFACE = 18;
+	/** Who acts when no player does. */
+	public static final int HOST = 0xFFFF;
 	public static final byte AC_WIRE_SIGNAL = 40;
 	public static final byte AC_WIRE_COPPER = 41;
 	public static final byte AC_SET_CONTROL = 42;
@@ -399,6 +403,9 @@ public final class Layout {
 	public static final int BELT_LOADER = 3;
 	public static final int BELT_LINKED = 4;
 	public static final int BELT_LANE_SPLITTER = 5;
+
+	/** A pump that draws from the tile before it, not from a pipe. */
+	public static final int PUMP_GROUND = 1;
 
 	public static final int PF_BELT = 1;
 	public static final int PF_ARM = 2;

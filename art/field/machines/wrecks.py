@@ -53,7 +53,7 @@ def crate(p, n, s, inner=False, a=None, edge=9, scar=9):
     return "hullskin", t - 7 * max(0, cloud(p, 16, s + 1) - .5) + (1.7 if edge < 1.3 else 0)
 
 
-def round_(p, q, r, n, seed, stuff=hull):
+def round_(p, q, r, n, seed, stuff=hull, turn=.5):
     """A closed barrel with n flat sides from p to q."""
     d = [b - a for a, b in zip(p, q)]
     l = math.hypot(*d)
@@ -64,7 +64,7 @@ def round_(p, q, r, n, seed, stuff=hull):
     up = [u[1] * side[2] - u[2] * side[1], u[2] * side[0] - u[0] * side[2], u[0] * side[1] - u[1] * side[0]]
     planes = [(tuple(u), l / 2), (tuple(-v for v in u), l / 2)]
     for i in range(n):
-        a = math.tau * (i + .5) / n
+        a = math.tau * (i + turn) / n
         planes.append((tuple(math.cos(a) * x + math.sin(a) * y for x, y in zip(side, up)), r))
     return Piece(tuple((a + b) / 2 for a, b in zip(p, q)), planes, lambda p, n, e, up, s: tone(*stuff(p, n, s, edge=e if e < 1.3 else 9)), seed)
 

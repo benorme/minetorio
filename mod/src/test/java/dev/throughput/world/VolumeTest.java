@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonParser;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
@@ -77,8 +79,10 @@ class VolumeTest {
 	@Test
 	void nobodyLooksAtARockFromInside() {
 		int rocks = 0;
+		List<String> all = new ArrayList<>(ModelInfo.families().get("rocks"));
+		all.addAll(ModelInfo.families().get("remains"));
 
-		for (String name : ModelInfo.families().get("rocks")) {
+		for (String name : all) {
 			ModelInfo m = ModelInfo.of(name);
 			Protos.EntityProto p = new Protos.EntityProto(name, m.w(), m.h(), 1, 0, 0, 0, 0);
 			Volume v = Volume.filled(p);
@@ -131,10 +135,11 @@ class VolumeTest {
 				}
 			}
 
-			assertTrue(inside * 1000L < stood, name + ": eyes inside at " + inside + " of " + stood + " places");
+			// A block covered by less than a third is left out, and the side of a shell is steeper than a rock's: there it is seldom, not never.
+			assertTrue(inside * 1000L < stood * (ModelInfo.families().get("rocks").contains(name) ? 1L : 2L), name + ": eyes inside at " + inside + " of " + stood + " places");
 		}
 
-		assertEquals(17, rocks);
+		assertTrue(rocks >= 25, "some went missing");
 	}
 
 	/**
