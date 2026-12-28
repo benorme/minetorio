@@ -77,7 +77,7 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 
 	/** On the belt or beside it, looking east. */
 	private void stand(double x, double z) {
-		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %.2f %.2f -90 40", Scale.blocks(x), Surfaces.PART_Y + 0.5, Scale.blocks(z)));
+		command(String.format(Locale.ROOT, "execute as @a at @s run teleport @s %.2f %.2f %.2f -90 40", Scale.blocks(x), Surfaces.PART_Y + 0.5, Scale.blocks(z)));
 		this.context.waitTicks(4);
 	}
 
@@ -209,15 +209,15 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		this.context.waitTicks(2);
 		stays("flying low over it");
 		this.context.runOnClient(mc -> mc.player.getAbilities().flying = false);
-		command(String.format(Locale.ROOT, "setblock %d %d %d minecraft:stone", (int) Scale.blocks(42), Surfaces.PART_Y + 1, (int) Scale.blocks(50)));
-		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %d %.2f -90 40", Scale.blocks(42) + 0.5, Surfaces.PART_Y + 2, Scale.blocks(50) + 0.5));
+		command(String.format(Locale.ROOT, "execute as @a at @s run setblock %d %d %d minecraft:stone", (int) Scale.blocks(42), Surfaces.PART_Y + 1, (int) Scale.blocks(50)));
+		command(String.format(Locale.ROOT, "execute as @a at @s run teleport @s %.2f %d %.2f -90 40", Scale.blocks(42) + 0.5, Surfaces.PART_Y + 2, Scale.blocks(50) + 0.5));
 		this.context.waitTicks(4);
 		check(here().up > 1.9, "on the stone, at " + here());
 		stays("on a block above it");
-		command(String.format(Locale.ROOT, "setblock %d %d %d minecraft:air", (int) Scale.blocks(42), Surfaces.PART_Y + 1, (int) Scale.blocks(50)));
+		command(String.format(Locale.ROOT, "execute as @a at @s run setblock %d %d %d minecraft:air", (int) Scale.blocks(42), Surfaces.PART_Y + 1, (int) Scale.blocks(50)));
 		build("crate", 42.5, 49.5, 0);
 		this.context.waitTicks(8);
-		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %d %.2f -90 40", Scale.blocks(42.5), Surfaces.PART_Y + 3, Scale.blocks(49.5)));
+		command(String.format(Locale.ROOT, "execute as @a at @s run teleport @s %.2f %d %.2f -90 40", Scale.blocks(42.5), Surfaces.PART_Y + 3, Scale.blocks(49.5)));
 		this.context.waitTicks(20);
 		check(here().up > 0.9, "on the crate, at " + here());
 		stays("on a machine beside it");
@@ -227,7 +227,7 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 	private void pointing() {
 		command("give @a throughput:item[throughput:sim_item=\"yard-crate\"] 5");
 		this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
-		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %.2f %.2f 0 50", Scale.blocks(38.5), Surfaces.PART_Y + 0.5, Scale.blocks(Z)));
+		command(String.format(Locale.ROOT, "execute as @a at @s run teleport @s %.2f %.2f %.2f 0 50", Scale.blocks(38.5), Surfaces.PART_Y + 0.5, Scale.blocks(Z)));
 		this.context.waitTicks(4);
 		int first = 0;
 		int tile = 0;
@@ -260,7 +260,7 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		}
 
 		this.context.waitTicks(30);
-		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %d %.2f 0 20", Scale.blocks(32), Surfaces.PART_Y, Scale.blocks(59.5)));
+		command(String.format(Locale.ROOT, "execute as @a at @s run teleport @s %.2f %d %.2f 0 20", Scale.blocks(32), Surfaces.PART_Y, Scale.blocks(59.5)));
 		this.context.waitTicks(4);
 		Seen start = here();
 		Seen last = start;

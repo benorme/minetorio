@@ -48,8 +48,8 @@ public final class Hologram {
 		}
 	}
 
-	/** Floats to a quad: four corners in blocks from the middle of the footprint on the ground, their UVs, the normal. */
-	private static final int QUAD = 12 + 8 + 3;
+	/** Floats to a quad: four corners in blocks from the middle of the footprint on the ground, their UVs, the normal, and whether it is whole, without holes in its texture. */
+	private static final int QUAD = 12 + 8 + 3 + 1;
 	/** What is no higher than this has its arrow on top; one looks down on it. */
 	private static final float LOW = 1.4f;
 	private static final Map<Object, Hologram> MADE = new IdentityHashMap<>();
@@ -58,6 +58,8 @@ public final class Hologram {
 	private final float[] quads;
 	/** In blocks. */
 	private final float top;
+	/** From side to side or from the ground up, whichever is more. */
+	private final float size;
 	/** How it stands when it faces north, in sixteenths of a turn. */
 	private final int turn;
 
@@ -65,17 +67,20 @@ public final class Hologram {
 		this.quads = new float[quads.size() * QUAD];
 		this.turn = turn;
 		float top = 0;
+		float wide = 0;
 
 		for (int i = 0; i < quads.size(); i++) {
 			float[] q = quads.get(i);
 			System.arraycopy(q, 0, this.quads, i * QUAD, QUAD);
 
-			for (int k = 1; k < 12; k += 3) {
-				top = Math.max(top, q[k]);
+			for (int k = 0; k < 12; k += 3) {
+				top = Math.max(top, q[k + 1]);
+				wide = Math.max(wide, Math.max(Math.abs(q[k]), Math.abs(q[k + 2])));
 			}
 		}
 
 		this.top = top;
+		this.size = Math.max(top, 2 * wide);
 	}
 
 	private static Hologram of(Protos.EntityProto p) {
@@ -110,7 +115,7 @@ public final class Hologram {
 
 			for (int i = 0; i < 4; i++) {
 				for (BakedTpModel.BakedQuad q : models.track(alone, i & 1, i >> 1)) {
-					out.add(quad(q.pos(), q.uv(), Scale.block(i & 1) - Scale.BLOCKS_PER_TILE, Scale.block(i >> 1) - Scale.BLOCKS_PER_TILE, 1));
+					out.add(quad(q.pos(), q.uv(), Scale.block(i & 1) - Scale.BLOCKS_PER_TILE, Scale.block(i >> 1) - Scale.BLOCKS_PER_TILE, 1, true));
 				}
 			}
 
@@ -135,7 +140,8 @@ public final class Hologram {
 			}
 
 			for (TpModel.Quad q : part.quads()) {
-				BakedTpModel.BakedQuad b = BakedTpModel.piece(q, q.uv(), models.sprite(q.texture()), 0, 0, 1, 1, null, false, false, false, 0);
+				TextureAtlasSprite sprite = models.sprite(q.texture());
+				BakedTpModel.BakedQuad b = BakedTpModel.piece(q, q.uv(), sprite, 0, 0, 1, 1, null, false, false, false, 0);
 				float[] pos = new float[12];
 
 				for (int k = 0; k < 12; k += 3) {
@@ -145,14 +151,14 @@ public final class Hologram {
 					pos[k + 2] = v.z;
 				}
 
-				out.add(quad(pos, b.uv(), -m.w() * ModelBox.UNITS / 2f, -m.h() * ModelBox.UNITS / 2f, BakedTpModel.BLOCK));
+				out.add(quad(pos, b.uv(), -m.w() * ModelBox.UNITS / 2f, -m.h() * ModelBox.UNITS / 2f, BakedTpModel.BLOCK, !BakedTpModel.holes(sprite, q, 0, 0, 1, 1)));
 			}
 		}
 
 		return out;
 	}
 
-	private static float[] quad(float[] pos, float[] uv, float dx, float dz, float scale) {
+	private static float[] quad(float[] pos, float[] uv, float dx, float dz, float scale, boolean whole) {
 		float[] out = new float[QUAD];
 
 		for (int k = 0; k < 12; k += 3) {
@@ -163,6 +169,7 @@ public final class Hologram {
 
 		System.arraycopy(uv, 0, out, 12, 8);
 		System.arraycopy(BakedTpModel.normal(out), 0, out, 20, 3);
+		out[23] = whole ? 1 : 0;
 		return out;
 	}
 
@@ -204,6 +211,13 @@ public final class Hologram {
 		pose.popPose();
 	}
 
+	/** Up to this many blocks something is drawn as it is; what is larger is fainter, as it has more faces behind each other, and fills the view. */
+	private static final float SMALL = 4;
+	private static final float FAINTEST = 0.45f;
+	/** Of something large, what is this near, in blocks, hides nothing behind it. */
+	private static final float NEAR = 0.5f;
+	private static final float FADE = 6;
+
 	/** Copies the faces that look at the eye. */
 	private void put(Matrix4f pose, VertexConsumer to, float ex, float ey, float ez, int argb, boolean textured) {
 		float[] q = this.quads;
@@ -211,8 +225,16 @@ public final class Hologram {
 		// Turned only about the upright, so that a normal turns as a place does.
 		float cos = pose.m00();
 		float sin = pose.m02();
+		float over = Math.max(0, this.size - SMALL);
+		float all = Math.max(FAINTEST, 1 - over * 0.05f);
+		float fade = Math.min(FADE, over);
 
 		for (int i = 0; i < q.length; i += QUAD) {
+			if (!textured && q[i + 23] == 0) {
+				// The glow has no texture, and would fill the holes.
+				continue;
+			}
+
 			float nx = q[i + 20];
 			float ny = q[i + 21];
 			float nz = q[i + 22];
@@ -221,7 +243,8 @@ public final class Hologram {
 				continue;
 			}
 
-			int color = BakedTpModel.shade(argb, 0.8f + 0.2f * ny - 0.12f * Math.abs(nx));
+			float seen = fade == 0 ? all : all * Math.clamp((distance(q, i, ex, ey, ez) - NEAR) / fade, 0.1f, 1);
+			int color = BakedTpModel.shade(argb, 0.8f + 0.2f * ny - 0.12f * Math.abs(nx)) & 0xFFFFFF | (int) ((argb >>> 24) * seen) << 24;
 
 			for (int k = 0; k < 4; k++) {
 				pose.transformPosition(q[i + k * 3], q[i + k * 3 + 1], q[i + k * 3 + 2], v);
@@ -234,6 +257,18 @@ public final class Hologram {
 				}
 			}
 		}
+	}
+
+	/** From a point to the box round a quad. */
+	private static float distance(float[] q, int i, float x, float y, float z) {
+		float dx = apart(x, q[i], q[i + 3], q[i + 6], q[i + 9]);
+		float dy = apart(y, q[i + 1], q[i + 4], q[i + 7], q[i + 10]);
+		float dz = apart(z, q[i + 2], q[i + 5], q[i + 8], q[i + 11]);
+		return (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+	}
+
+	private static float apart(float at, float a, float b, float c, float d) {
+		return Math.max(0, Math.max(Math.min(Math.min(a, b), Math.min(c, d)) - at, at - Math.max(Math.max(a, b), Math.max(c, d))));
 	}
 
 	/** Flat on the ground, a block and a half long, pointing north: x and z of its outline, two quads. */

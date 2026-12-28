@@ -98,6 +98,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			corner();
 			runsOut();
 			next();
+			close();
 			menu();
 			truth();
 			keys();
@@ -317,6 +318,23 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		look(50.5, 63.5, 50.5, 0.4, 59.9);
 		Placing.Ghost g = ghost();
 		check(g != null && g.clear() && g.z() >> 8 == 61, "a wide thing goes edge to edge against another's side, not " + tile(g));
+	}
+
+	/** Pointed at the ground at one's feet, something large stays in front, where one sees it; and grass in between does not matter. */
+	private void close() {
+		hold("yard-bench-mid", 5);
+		look(30.5, 62.5, 30.5, 61.5);
+		same("a wide thing, pointed at right before one's feet", "30,59", tile(ghost()));
+		look(30.5, 62.5, 30.5, 58.5);
+		same("and further off, just where one points", "30,58", tile(ghost()));
+		hold(CRATE, 5);
+		String at = "execute as @a at @s run setblock %d " + Surfaces.PART_Y + " %d minecraft:%s";
+		command(String.format(Locale.ROOT, at, (int) Scale.blocks(30), (int) Scale.blocks(61), "short_grass"));
+		command(String.format(Locale.ROOT, at, (int) Scale.blocks(31), (int) Scale.blocks(61), "poppy"));
+		look(30.25, 62.5, 30.25, 60.2);
+		same("through a tuft of grass", "30,60", tile(ghost()));
+		look(31.25, 62.5, 31.25, 60.2);
+		same("and through a flower", "31,60", tile(ghost()));
 	}
 
 	/** With something else in hand a machine still opens, by a fresh click, and only by one. */

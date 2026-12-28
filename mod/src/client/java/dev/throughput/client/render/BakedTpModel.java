@@ -688,7 +688,7 @@ public final class BakedTpModel {
 	}
 
 	/** Whether any is not. */
-	private static boolean holes(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1) {
+	static boolean holes(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1) {
 		return any(sprite, q, s0, t0, s1, t1, true);
 	}
 

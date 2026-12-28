@@ -28,6 +28,8 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -35,6 +37,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -197,8 +201,44 @@ public final class Placing {
 			z = centre(at.tz, at.z, d);
 		}
 
-		Ghost g = at(mc, held, x, at.y, z, dir);
+		int[] before = at.face == Direction.UP ? before(mc, held, x, at.y, z, w, d) : null;
+		Ghost g = before == null ? null : at(mc, held, before[0], at.y, before[1], dir);
+
+		if (g == null || !g.clear) {
+			Ghost there = at(mc, held, x, at.y, z, dir);
+			g = g == null || there.clear ? there : g;
+		}
+
 		return g.clear || !at.machine ? g : null;
+	}
+
+	/** What is this large is not built over whoever builds it, but before them, or they would see nothing else. In tiles, and in blocks. */
+	private static final int LARGE = 2;
+	private static final double TALL = 1.5;
+	/** How far off its edge is at least, in tiles. */
+	private static final double GAP = 0.6;
+
+	/** Where to keep something large that would reach over the player, as far off as it has to be the way they look, or null if it may stay. */
+	private static int @Nullable [] before(Minecraft mc, Held held, int x, int y, int z, int w, int d) {
+		double top = held.stock() || Math.min(w, d) < LARGE ? 0 : Volume.of(held.p).top();
+		double px = Scale.tiles(mc.player.getX());
+		double pz = Scale.tiles(mc.player.getZ());
+
+		if (top < TALL || mc.player.getY() > y + top || Math.abs(px - x / 256.0) >= w / 2.0 + GAP || Math.abs(pz - z / 256.0) >= d / 2.0 + GAP) {
+			return null;
+		}
+
+		Direction way = mc.player.getDirection();
+		int right = (int) Math.ceil(px + GAP) * 256 + w * 128;
+		int left = (int) Math.floor(px - GAP) * 256 - w * 128;
+		int down = (int) Math.ceil(pz + GAP) * 256 + d * 128;
+		int up = (int) Math.floor(pz - GAP) * 256 - d * 128;
+		return switch (way) {
+			case EAST -> new int[] {Math.max(x, right), z};
+			case WEST -> new int[] {Math.min(x, left), z};
+			case SOUTH -> new int[] {x, Math.max(z, down)};
+			default -> new int[] {x, Math.min(z, up)};
+		};
 	}
 
 	/** The way the player looks, to the nearest quarter. */
@@ -349,8 +389,17 @@ public final class Placing {
 	// ---- what is pointed at ----
 
 	private static @Nullable BlockHitResult aim(Minecraft mc) {
-		// Unlike the game's own, this stops at the surface of water, or a pump would go where the lake bed is.
-		return mc.player.pick(mc.player.blockInteractionRange(), 1, !mc.player.isUnderWater()) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit : null;
+		// Unlike the game's own, this stops at the surface of water, or a pump would go where the lake bed is, but not at every blade of grass.
+		Vec3 eye = mc.player.getEyePosition();
+		Vec3 end = eye.add(mc.player.getLookAngle().scale(mc.player.blockInteractionRange()));
+		ClipContext.Fluid water = mc.player.isUnderWater() ? ClipContext.Fluid.NONE : ClipContext.Fluid.ANY;
+		BlockHitResult hit = mc.level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, water, mc.player) {
+			@Override
+			public VoxelShape getBlockShape(BlockState s, BlockGetter in, BlockPos at) {
+				return Obstacles.through(s) ? Shapes.empty() : super.getBlockShape(s, in, at);
+			}
+		});
+		return hit.getType() == HitResult.Type.BLOCK ? hit : null;
 	}
 
 	private static @Nullable Pointed pointed(Minecraft mc) {
