@@ -208,10 +208,8 @@ fn asteroids<'a>(p: &Prototypes, s: &mut SpaceProtos, root: &'a Value) -> Res<Kn
     if kinds.len() > MOST_KINDS {
         return Err(format!("more than {MOST_KINDS} kinds of asteroid"));
     }
-    // Damage types count by name, as for the combat tables. The dump names none
-    // here; this is the one that hubs and silos resist.
-    let types = sorted_names(category(root, "damage-type").map(|t| t.0));
-    let impact = types.binary_search(&"impact").unwrap_or(0).min(u8::MAX as usize) as u8;
+    // The dump names no type here; this is the one that hubs and silos resist.
+    let impact = damage_types(root).get("impact").copied().unwrap_or(0);
     let mut known = Known::new();
     for (health, name, v) in kinds {
         let effects = &v["dying_trigger_effect"];

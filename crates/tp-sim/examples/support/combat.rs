@@ -28,7 +28,7 @@ pub fn run(ticks: usize, allocs: impl Fn() -> u64) {
     for i in 0..4300 {
         let (x, y) = (300 + i % 60 * 12, i / 60 * 14);
         let nest = put(&mut b, "zzz-burrow", x, y, HIVE);
-        (0..6).for_each(|k| assert!(b.creature(gnasher, S, HIVE, Pos::from_tile(x + k, y + 7), Some(nest))));
+        (0..6).for_each(|k| assert!(b.creature(gnasher, S, HIVE, Pos::from_tile(x + k, y + 7), Some(nest)).is_some()));
     }
     let shells = ItemStack { item: protos.item("zzz-pellets").unwrap(), quality: QualityId(0), count: 100 };
     // Twenty walls deep, the turrets in columns behind.

@@ -11,6 +11,8 @@ mod fluids;
 mod extras;
 // --- space ---
 pub(crate) mod space;
+// --- combat ---
+pub(crate) mod combat;
 
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -131,6 +133,11 @@ fn sorted_names<'a>(it: impl Iterator<Item = &'a String>) -> Vec<&'a str> {
     v.sort_unstable();
     v
 }
+/// The number of each type of damage, for fights and for what falls from the sky.
+fn damage_types(root: &Value) -> std::collections::BTreeMap<&str, u8> {
+    let names = sorted_names(category(root, "damage-type").map(|t| t.0));
+    names.into_iter().zip(0..=u8::MAX).collect()
+}
 fn index(names: &[&str], v: &Value) -> Option<usize> {
     names.binary_search(&v.as_str()?).ok()
 }
@@ -146,6 +153,9 @@ struct Ctx<'a> {
     kinds: Vec<&'a str>,
     /// Items a roboport stocks for repairs.
     kits: Vec<ItemId>,
+    // --- combat ---
+    ammo: Vec<&'a str>,
+    entities: Vec<&'a str>,
 }
 
 impl Ctx<'_> {
@@ -607,6 +617,17 @@ impl Ctx<'_> {
                 // --- robots ---
                 "worker-robot-speed" => TechEffect::RobotSpeed { bp: share },
                 "worker-robot-storage" => TechEffect::RobotCargo { add },
+                // --- combat ---
+                "ammo-damage" | "gun-speed" => {
+                    let category = self.ammo.binary_search(&e["ammo_category"].as_str()?).ok()? as u8;
+                    match e["type"].as_str()? {
+                        "ammo-damage" => TechEffect::AmmoDamage { category, bp: share },
+                        _ => TechEffect::ShootingSpeed { category, bp: share },
+                    }
+                }
+                "turret-attack" => TechEffect::TurretDamage { turret: EntityProtoId(index(&self.entities, &e["turret_id"])? as u16), bp: share },
+                "artillery-range" => TechEffect::ArtilleryRange { bp: share },
+                "create-ghost-on-entity-death" => TechEffect::RebuildLosses {},
                 "unlock-recipe" => TechEffect::UnlockRecipe { recipe: RecipeId(index(&self.recipes, &e["recipe"])? as u16) },
                 "change-recipe-productivity" => {
                     let recipe = RecipeId(index(&self.recipes, &e["recipe"])? as u16);
@@ -790,6 +811,8 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     let item_names = sorted_names(item_rows.iter().map(|i| i.0));
     let kits = category(root, "repair-tool").filter_map(|(n, _)| item_names.binary_search(&n.as_str()).ok());
     let c = Ctx {
+        ammo: sorted_names(category(root, "ammo-category").map(|a| a.0)), // combat
+        entities: entity_names.clone(),                                 // combat
         kits: kits.map(|i| ItemId(i as u16)).collect(),
         items: item_names,
         fluids: sorted_names(category(root, "fluid").map(|f| f.0)),

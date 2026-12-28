@@ -260,7 +260,7 @@ fn a_resting_nest_defends_itself_and_calms_down() {
 fn pollution_is_conserved_whatever_the_order() {
     let d = data();
     let s = d.settings;
-    let land = Land { tiles: POLLUTION / 3000, trees: 0, per_tree: 0 };
+    let land = Land { tiles: POLLUTION / 3000, trees: 0, per_tree: 0, tender: 0 };
     let sources: Vec<(i32, i32, u64)> = (0..9).map(|i| (i * 7 % 5, i * 3 % 4, POLLUTION / (3 + i as u64))).collect();
     // Moving the map changes the order of the visits.
     let run = |dx: i32, dy: i32, reversed: bool| {
@@ -330,13 +330,24 @@ fn pollution_is_conserved_whatever_the_order() {
 #[test]
 fn a_clean_chunk_leaves_the_rotation() {
     let mut w = World::new(&data(), 1, Terrain(0));
-    w.c.set_land(S, 0, 0, Land { tiles: POLLUTION / 10, trees: 0, per_tree: 0 });
+    w.c.set_land(S, 0, 0, Land { tiles: POLLUTION / 10, trees: 0, per_tree: 0, tender: 0 });
     w.c.add_pollution(S, 0, 0, 4 * POLLUTION);
     assert_eq!(w.c.counts().polluted_chunks, 1);
     w.run(130);
     assert_eq!(w.c.counts().polluted_chunks, 0);
     let t = w.c.pollution_totals();
     assert_eq!((t.emitted, t.absorbed, t.stored), (4 * POLLUTION, 4 * POLLUTION, 0));
+}
+
+/// A machine that came and went before the first visit: the chunk is in the
+/// rotation of the running game only, which must not show.
+#[test]
+fn a_chunk_listed_for_nothing_stays_untouched() {
+    let mut w = World::new(&data(), 1, Terrain(0));
+    w.c.change_emission(S, 0, 0, 5);
+    w.c.change_emission(S, 0, 0, -5);
+    w.run(130);
+    assert!(!w.c.knows_land(S, 0, 0));
 }
 
 #[test]
