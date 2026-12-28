@@ -29,7 +29,7 @@ final class CrafterScreen extends SimScreen {
 		List<Component> tip = r != null ? describe(p, r) : List.of(Component.literal(open == null ? "It goes by what is put in" : "Choose a recipe"));
 		ui.add(LEFT, TOP, 26, 26, tip.getFirst().getString(), (g, x, y, hot) -> {
 			Style.well(g, x, y, 26, 26);
-			(r == null ? Icons.ADD : Icons.recipe(p, d.recipe())).draw(g, ui.font, x + 5, y + 5);
+			ui.hold(r == null ? Icons.ADD : Icons.recipe(p, d.recipe()), x + 5, y + 5, null, 0, 0, 0, false);
 
 			if (hot && open != null) {
 				g.outline(x, y, 26, 26, Style.AMBER);

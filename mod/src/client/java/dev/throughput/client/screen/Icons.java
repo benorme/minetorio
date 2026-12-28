@@ -11,12 +11,32 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 /** Pictures and names of whatever a screen can point at. */
 final class Icons {
 	/** Draws in 16 by 16 pixels. */
 	interface Icon {
 		void draw(GuiGraphicsExtractor g, Font font, int x, int y);
+
+		/** What lies over the picture; drawn after the pictures of all slots. */
+		default void over(GuiGraphicsExtractor g, int x, int y) {
+		}
+	}
+
+	/** {@code marks} are the notches of its quality. */
+	record Item(ItemStack stack, int marks) implements Icon {
+		@Override
+		public void draw(GuiGraphicsExtractor g, Font font, int x, int y) {
+			g.item(this.stack, x, y);
+		}
+
+		@Override
+		public void over(GuiGraphicsExtractor g, int x, int y) {
+			for (int i = 0; i < this.marks; i++) {
+				g.fill(x + i * 3, y + 13, x + 2 + i * 3, y + 16, Style.AMBER);
+			}
+		}
 	}
 
 	static final Icon NONE = (g, f, x, y) -> {
@@ -46,17 +66,7 @@ final class Icons {
 
 		// Better qualities get a notch each.
 		int marks = quality == p.baseQuality || quality >= p.qualities.size() ? 0 : Math.clamp(p.qualities.get(quality).level(), 1, 5);
-		return (g, f, x, y) -> {
-			g.item(Throughput.stack(p, item, p.baseQuality, 1), x, y);
-
-			if (marks > 0) {
-				g.nextStratum();
-
-				for (int i = 0; i < marks; i++) {
-					g.fill(x + i * 3, y + 13, x + 2 + i * 3, y + 16, Style.AMBER);
-				}
-			}
-		};
+		return new Item(Throughput.stack(p, item, p.baseQuality, 1), marks);
 	}
 
 	private static Icon picture(String name) {
