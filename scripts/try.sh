@@ -53,8 +53,10 @@ while [ "$(wc -w <<<"$done")" -lt $# ] && [ "$(date +%s)" -lt $ends ]; do
 	for ref in $(g ls-remote origin "refs/results/try/$name/*" | cut -f2); do
 		n=${ref##*/}
 		case $done in *" $n "*) continue ;; esac
-		g fetch -q origin "$ref" || continue
-		mkdir -p "$out/$n" && g archive FETCH_HEAD | tar -x -C "$out/$n" || continue
+		# Under a name of its own: FETCH_HEAD is overwritten by whoever else fetches from the same tree.
+		g fetch -q --no-write-fetch-head origin "+$ref:$ref" || continue
+		mkdir -p "$out/$n" && g archive "$ref" | tar -x -C "$out/$n" || continue
+		g update-ref -d "$ref"
 		done="$done$n "
 		line=${*:$((n + 1)):1}
 		if [ "$(cat "$out/$n/exit" 2>/dev/null)" = 0 ]; then
