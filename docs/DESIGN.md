@@ -455,8 +455,9 @@ per tick; no effect takes speed or consumption below a fifth. Automation stocks
 **Drills** mine the tiles they cover in turn, `DRILL_STAY` cycles on each, one job per ore. They
 hand over a tick after the cycle ends; one that cannot stands still with the ore inside and the
 next cycle paused. Quality makes them wear the ore less, not mine faster.
-What is mined has the plain quality before modules. Infinite ore falls to a minimum. Some ores
-need a fluid; some yield one, an infinite ore in proportion to what is left.
+What is mined has the plain quality before modules. Infinite ore never falls below a fifth of what
+it began with, nor below its kind's minimum (`ResourceProto::least`); a chunk keeps what each of
+its wells began with (`Surface::well`). Some ores need a fluid; some yield one, an infinite ore in proportion to what is left.
 
 **Labs** wear down an opened pack of each kind at its own pace; a job runs until the next one is
 used up, and the force is credited at its end. What is left of opened packs is kept in 1/2^30.
@@ -555,7 +556,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 23), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 24), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
