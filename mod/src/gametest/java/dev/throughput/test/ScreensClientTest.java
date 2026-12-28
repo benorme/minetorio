@@ -158,16 +158,18 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		return entity(id).part(part);
 	}
 
-	/** The first entity of a class on the home surface that will do. */
+	/** The first entity of a class that will do, on the home surface if there is one. */
 	private int find(String what, int entityClass, Predicate<EntityDetail> good) {
 		int n = SimHost.active().stats().entities() * 2;
 
-		for (int id = 0; id < n; id++) {
-			EntityDetail d = entity(id);
+		for (boolean home : new boolean[] {true, false}) {
+			for (int id = 0; id < n; id++) {
+				EntityDetail d = entity(id);
 
-			if (d != null && d.surface() == 0 && d.entityClass() == entityClass && good.test(d)) {
-				log(what + " is entity " + id + " at " + d.entity().x() / 256 + ", " + d.entity().z() / 256);
-				return id;
+				if (d != null && (home ? d.surface() == 0 : d.surface() < Surfaces.POOL) && d.entityClass() == entityClass && good.test(d)) {
+					log(what + " is entity " + id + " at " + d.entity().x() / 256 + ", " + d.entity().z() / 256 + " of " + d.surface());
+					return id;
+				}
 			}
 		}
 
@@ -194,9 +196,10 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		double z = d.entity().z() / 256.0;
 		// Off the middle, for some are hollow there.
 		double off = Math.min(p.w(), p.h()) % 2 == 0 ? 0.5 : 0;
-		command(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f 180 90", Scale.blocks(x + off),
+		command(String.format(Locale.ROOT, "execute in %s run teleport @a %.2f %.2f %.2f 180 90", Surfaces.dimension(d.surface()).identifier(), Scale.blocks(x + off),
 				Surfaces.PART_Y + Scale.blocks(Math.max(1.5, p.height()) + 1.2) - (Scale.BLOCKS_PER_TILE - 1) * EYES, Scale.blocks(z + off)));
 		this.context.waitTicks(5);
+		this.context.waitFor(mc -> mc.level != null && mc.level.dimension() == Surfaces.dimension(d.surface()), 200);
 		this.game.getConnection().waitForChunksRender();
 		this.context.runOnClient(mc -> {
 			mc.player.getAbilities().flying = true;
@@ -380,7 +383,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			until("its signal", () -> part(4, Part.CONTROL).settings().when.first.signal >= 0);
 			away();
 			shot("circuit-lamp");
-			press("tab:Settings");
+			press("tab:Circuit");
 			away();
 			shot("lamp");
 		});
@@ -876,7 +879,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		});
 		scene("pole", () -> pole("menu-pole"));
 		picture("silo", Layout.CLASS_CRAFTER, d -> d.has(Part.SILO));
-		picture("drill", Layout.CLASS_DRILL, d -> d.status() == Layout.STATUS_WORKING && d.has(Part.FLUIDS) == false);
+		picture("drill", Layout.CLASS_DRILL, d -> d.progress() > 0 && d.fact(Layout.FACT_ORE_KIND, -1) >= 0);
 		picture("gun-turret", Layout.CLASS_TURRET, d -> d.inventory(Layout.ROLE_AMMO) != null);
 		picture("laser-turret", Layout.CLASS_TURRET, d -> d.energy() == Layout.ENERGY_ELECTRIC);
 		picture("beacon", Layout.CLASS_BEACON, d -> d.part(Part.BEACON).machines().size() > 3);
@@ -894,7 +897,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		scene("hub", () -> {
 			int id = find("a hub", Layout.CLASS_CHEST, d -> d.has(Part.SHIP) && d.part(Part.SHIP).schedule().stops.size() > 1);
 			visit(id);
-			press("Orders");
+			press("tab:Orders");
 			away();
 			shot("menu-hub-orders");
 			boolean paused = part(id, Part.SHIP).paused();
