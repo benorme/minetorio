@@ -32,6 +32,7 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentType;
@@ -220,6 +221,8 @@ public final class Throughput implements ModInitializer {
 
 			if (host != null) {
 				host.joined(listener.player);
+			} else if (SimHost.unopened() != null) {
+				listener.player.sendSystemMessage(Component.literal(SimHost.unopened()).withStyle(ChatFormatting.RED));
 			}
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
