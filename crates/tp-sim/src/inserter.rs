@@ -641,6 +641,11 @@ impl World {
         }
     }
 
+    /// Whether its target takes what is in the hand but wants no more of it.
+    fn inserter_begun(&self, h: &Hot) -> bool {
+        h.count > 0 && h.flags & DST_LANE == 0 && h.dst < GROUND && self.port_takes(EntityId(h.dst), h.item, h.quality)
+    }
+
     fn inserter_pick(&mut self, i: usize, at: u64) {
         let h = self.inserters.hot[i];
         if let Some(p) = pile_of(h.src[0]) {
@@ -657,6 +662,9 @@ impl World {
                     self.inserter_swing(i, ToDrop, at);
                 }
                 return;
+            }
+            if self.inserter_begun(&h) {
+                return self.inserter_swing(i, ToDrop, at);
             }
             self.inserter_working(i, false);
             return self.inserter_wait_target(&h);

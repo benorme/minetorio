@@ -82,6 +82,17 @@ impl World {
         self.port_target(id, item, q, most).map_or_else(|| self.robot_room(id, item), |t| t.1)
     }
 
+    /// Whether it takes what an arm has begun to gather for it, although it has
+    /// its fill of that by now. Measured: a machine that keeps 21 cables and held
+    /// 32 was brought the nine an arm had in hand, 21 ticks after the ninth; of
+    /// those that passed meanwhile the arm took none. Only a full output held it.
+    /// VERIFY for labs and fuel, which no recording shows; they do not.
+    pub(crate) fn port_takes(&self, id: EntityId, item: ItemId, q: QualityId) -> bool {
+        let Some((Class::Crafter, i)) = self.ents.locate(id) else { return false };
+        !self.crafter_backed_up(i)
+            && self.crafter_input_caps(i, item, q).is_some_and(|(_, cap)| self.inv.space_for(self.crafters.hot[i].input, item, q, cap, 1) > 0)
+    }
+
     /// Whether there is anything at all it wants. May say yes when in doubt.
     pub(crate) fn port_wants_any(&self, id: EntityId) -> bool {
         let Some((class, i)) = self.ents.locate(id) else { return false };

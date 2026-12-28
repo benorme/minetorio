@@ -981,6 +981,52 @@ fn a_part_filled_hand_waits_and_then_goes() {
     assert_eq!(d.count(d.at(5, -1), role::MAIN, "ash"), 1);
 }
 
+/// A machine for two things, and one arm for both: what the arm has begun to
+/// gather it brings, though the machine has its fill of that by then. Else it
+/// would keep it in hand for ever and never fetch the other.
+#[test]
+fn an_arm_brings_what_it_has_begun() {
+    let mut d = belt_line(20);
+    // One arm on each side of the belt at 1, and again at 2.
+    for x in [1, 2] {
+        d.build("bin", x, -1);
+        d.build("claw", x, 0);
+        d.build_dir("claw", x, 2, Dir::S);
+        d.build("bin", x, 3);
+    }
+    d.build("bench-quick", 8, -3);
+    // Its hand holds five.
+    d.build_dir("claw-patient", 9, 0, Dir::S);
+    d.run(1);
+    let feed = |d: &mut Driver, x: i32, item: &str, n: u32| [-1, 3].map(|y| d.put(d.at(x, y), role::MAIN, item, n));
+    let (bench, arm) = (d.at(9, -2), d.at(9, 0));
+    d.recipe(bench, "string-beads");
+    // Two arrive, and two more ten ticks later: a tile is 32 ticks.
+    feed(&mut d, 1, "plate-blank", 1);
+    d.run(42);
+    feed(&mut d, 2, "plate-blank", 1);
+    let held = |d: &Driver| d.world.arm(arm).unwrap().held.count;
+    while held(&d) < 2 {
+        d.run(1);
+        assert!(d.world.now() < 400, "{:?}", d.world.arm(arm));
+    }
+    let last = d.world.now();
+    // Now the machine has more than it keeps.
+    d.put(bench, role::INPUT, "plate-blank", 40);
+    while held(&d) > 0 {
+        assert_eq!(held(&d), 2);
+        d.run(1);
+        assert!(d.world.now() < last + 100, "{:?}", d.world.arm(arm));
+    }
+    assert_eq!(d.count(bench, role::INPUT, "plate-blank"), 42);
+    // Twenty-one ticks after its last pickup it left.
+    let swing = d.world.arm_numbers(arm).unwrap().0 as u64;
+    assert_eq!(d.world.now() - last, 21 + swing);
+    feed(&mut d, 1, "ratchet", 3);
+    d.run(900);
+    assert!(made(&d, "glow-bead") >= 12, "{}", made(&d, "glow-bead"));
+}
+
 #[test]
 fn a_blocked_drill_stands_still_with_its_yield_inside() {
     let mut d = Driver::new(t::protos());

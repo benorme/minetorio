@@ -211,6 +211,12 @@ impl World {
         if h.count > 0 && goal > 0 && h.count as u32 >= goal {
             return self.inserter_swing(i, ToDrop, at);
         }
+        // One that has its fill by now is brought what is in the hand, no more.
+        let begun = goal == 0 && self.inserter_begun(&h);
+        if begun && (h.count >= h.size || self.now >= h.job.end) {
+            self.inserters.hunts[i].lane = NO_LANE;
+            return self.inserter_swing(i, ToDrop, at);
+        }
         // A target that wants nothing now stops it, full hand or not.
         let wanting = if h.count > 0 { goal > 0 } else { h.flags & DST_LANE != 0 || h.dst >= GROUND || self.port_wants_any(EntityId(h.dst)) };
         let s = h.surface.idx();
@@ -309,6 +315,9 @@ impl World {
         // At home with nothing to go after.
         self.inserter_working(i, false);
         if !wanting {
+            if begun {
+                self.inserter_look_in(i, (h.job.end - self.now) as u32);
+            }
             return self.inserter_wait_target(&h);
         }
         let mut soonest = if h.count > 0 { h.job.end.saturating_sub(self.now) as u32 } else { u32::MAX };
