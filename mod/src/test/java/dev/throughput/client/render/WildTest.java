@@ -58,7 +58,7 @@ class WildTest {
 	/** They go in the layer that draws a texel or does not, so none may be half there. */
 	@Test
 	void sheetsAreCutOut() throws IOException {
-		assertEquals(22, wild().size());
+		assertEquals(26, wild().size());
 
 		for (String name : wild()) {
 			BufferedImage image = ImageIO.read(ASSETS.resolve("textures/block/machine/" + name + ".png").toFile());
@@ -77,7 +77,8 @@ class WildTest {
 			for (TpModel.Part p : TpModel.parse(read(ASSETS.resolve("tpmodels/" + name + ".json"))).parts()) {
 				for (TpModel.Quad q : p.lod() == 0 ? p.quads() : List.<TpModel.Quad>of()) {
 					float[] n = BakedTpModel.normal(q.pos());
-					assertTrue(p.quads().stream().anyMatch(o -> {
+					// Nobody sees a well from below.
+					assertTrue(n[1] > 0.99f || p.quads().stream().anyMatch(o -> {
 						float[] m = BakedTpModel.normal(o.pos());
 						return n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < -0.99f && Math.abs(o.pos()[1] - q.pos()[1]) < 1;
 					}), name);
@@ -102,12 +103,12 @@ class WildTest {
 	@Test
 	void farBeginsBeyondTheChunksNearby() {
 		Vec3 at = new Vec3(8, Surfaces.PART_Y, 8);
-		assertFalse(Distance.far(at, 0, 0));
-		assertFalse(Distance.far(at, 3, 0));
-		assertFalse(Distance.far(at, 4, 0), "its near edge is 56 blocks off");
-		assertTrue(Distance.far(at, 5, 0));
-		assertTrue(Distance.far(at, -5, 0));
-		assertTrue(Distance.far(at, 3, 4));
-		assertTrue(Distance.far(at.add(0, 60, 0), 0, 0), "from above too");
+		assertFalse(Distance.beyond(at, 56, 0, 0));
+		assertFalse(Distance.beyond(at, 56, 3, 0));
+		assertFalse(Distance.beyond(at, 56, 4, 0), "its near edge is 56 blocks off");
+		assertTrue(Distance.beyond(at, 56, 5, 0));
+		assertTrue(Distance.beyond(at, 56, -5, 0));
+		assertTrue(Distance.beyond(at, 56, 3, 4));
+		assertTrue(Distance.beyond(at.add(0, 60, 0), 56, 0, 0), "from above too");
 	}
 }

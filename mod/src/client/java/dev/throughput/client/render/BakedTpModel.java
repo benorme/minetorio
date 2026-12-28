@@ -228,7 +228,7 @@ public final class BakedTpModel {
 		this.sprites = sprites;
 		this.reach = span();
 		this.touches = model.wild() == null && touches(model);
-		this.wild = model.wild() == null ? null : new WildModel(model, sprites);
+		this.wild = model.wild() == null ? null : new WildModel(model, sprites, false);
 	}
 
 	@Nullable WildModel wild() {

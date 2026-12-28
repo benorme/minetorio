@@ -90,7 +90,7 @@ final class GallerySimClient implements SimClient {
 			}
 		}
 
-		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage, new short[coverage.length], new ChunkData.Wire[0], new ChunkData.Rail[0], null);
+		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage, new short[coverage.length], null, new ChunkData.Wire[0], new ChunkData.Rail[0], null);
 	}
 
 	@Override

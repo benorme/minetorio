@@ -4,8 +4,10 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.Scale;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
@@ -24,32 +26,35 @@ final class WildModel {
 	private record Look(BakedTpModel.BakedQuad[] quads, float[][] normals) {
 	}
 
+	private static final TpModel.Wild AS_IT_IS = new TpModel.Wild(16, 1, 1);
+
 	private final TpModel.Wild wild;
 	private final Look[] near;
 	private final Look[] far;
 	private final boolean changes;
 
-	WildModel(TpModel model, Function<Identifier, TextureAtlasSprite> sprites) {
-		this.wild = model.wild();
-		int shapes = model.parts().stream().filter(p -> p.shapes() != null).flatMapToInt(p -> java.util.Arrays.stream(p.shapes())).max().orElse(0) + 1;
+	/** {@code loose}: only what is there near by, without the thing itself. */
+	WildModel(TpModel model, Function<Identifier, TextureAtlasSprite> sprites, boolean loose) {
+		this.wild = model.wild() == null ? AS_IT_IS : model.wild();
+		int shapes = model.parts().stream().filter(p -> p.shapes() != null).flatMapToInt(p -> Arrays.stream(p.shapes())).max().orElse(0) + 1;
 		this.near = new Look[shapes];
 		this.far = new Look[shapes];
 
 		for (int s = 0; s < shapes; s++) {
-			this.near[s] = look(model, sprites, s, TpModel.Part.FAR);
-			this.far[s] = look(model, sprites, s, TpModel.Part.NEAR);
+			this.near[s] = look(model, sprites, s, loose ? lod -> lod == TpModel.Part.NEAR : lod -> lod != TpModel.Part.FAR);
+			this.far[s] = look(model, sprites, s, loose ? lod -> false : lod -> lod != TpModel.Part.NEAR);
 		}
 
 		this.changes = model.parts().stream().anyMatch(p -> p.lod() != 0);
 	}
 
-	private static Look look(TpModel model, Function<Identifier, TextureAtlasSprite> sprites, int shape, int without) {
+	private static Look look(TpModel model, Function<Identifier, TextureAtlasSprite> sprites, int shape, IntPredicate which) {
 		List<BakedTpModel.BakedQuad> out = new ArrayList<>();
 		float x = model.w() * ModelBox.UNITS / 2f;
 		float z = model.h() * ModelBox.UNITS / 2f;
 
 		for (TpModel.Part p : model.parts()) {
-			if (p.dynamic() || p.lod() == without || !TpModel.visible(p.shapes(), shape)) {
+			if (p.dynamic() || !which.test(p.lod()) || !TpModel.visible(p.shapes(), shape)) {
 				continue;
 			}
 
@@ -79,13 +84,17 @@ final class WildModel {
 
 	/** Draws one from the tile {@code x}, {@code z} of its footprint, which begins at {@code minX}, {@code minZ} and is {@code w} by {@code h}. */
 	void emit(QuadEmitter out, ChunkData.Entity e, int minX, int minZ, int w, int h, int x, int z, boolean far) {
-		Look look = (far ? this.far : this.near)[Math.clamp(e.shape(), 0, this.near.length - 1)];
-		double turn = Laying.wildTurn(e.x(), e.z(), this.wild.turns()) * 2 * Math.PI / this.wild.turns();
-		float scale = Laying.wildScale(e.x(), e.z(), this.wild.least(), this.wild.most());
-		float sin = (float) Math.sin(turn);
-		float cos = (float) Math.cos(turn);
-		float ox = (minX - x + w / 2f + stray(e.x())) * Scale.BLOCKS_PER_TILE;
-		float oz = (minZ - z + h / 2f + stray(e.z())) * Scale.BLOCKS_PER_TILE;
+		emit(out, e.shape(), (float) Laying.wildTurn(e.x(), e.z(), this.wild.turns()) / this.wild.turns(),
+				Laying.wildScale(e.x(), e.z(), this.wild.least(), this.wild.most()), minX - x + w / 2f + stray(e.x()), minZ - z + h / 2f + stray(e.z()), far);
+	}
+
+	/** Draws one round a point given in tiles from the tile being drawn; {@code turns} is clockwise, 1 being all the way round. */
+	void emit(QuadEmitter out, int shape, float turns, float scale, float x, float z, boolean far) {
+		Look look = (far ? this.far : this.near)[Math.clamp(shape, 0, this.near.length - 1)];
+		float sin = (float) Math.sin(turns * 2 * Math.PI);
+		float cos = (float) Math.cos(turns * 2 * Math.PI);
+		float ox = x * Scale.BLOCKS_PER_TILE;
+		float oz = z * Scale.BLOCKS_PER_TILE;
 
 		for (int i = 0; i < look.quads.length; i++) {
 			BakedTpModel.BakedQuad q = look.quads[i];

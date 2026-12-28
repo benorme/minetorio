@@ -55,21 +55,7 @@ public final class PartModel implements BlockStateModel {
 
 		SimClient.Statics statics = view.statics().chunk(view.surface(), Scale.chunk(pos.getX()), Scale.chunk(pos.getZ()));
 		ChunkData.Entity e = view.statics().at(view.surface(), x, z);
-		Protos all = view.sim().protos();
-		Protos.EntityProto p = null;
-
-		if (e != null) {
-			p = view.sim().entity(e.proto());
-		} else {
-			int ore = all == null ? -1 : view.statics().ore(view.surface(), x, z);
-
-			if (ore >= 0) {
-				// Ore is drawn like a one-tile entity named after it.
-				p = new Protos.EntityProto(all.resources.get(ore).name(), 1, 1, 1, 0, 0, 0, 0);
-				e = new ChunkData.Entity(-1, -1, x * 256 + 128, z * 256 + 128, 0, 0, 0);
-			}
-		}
-
+		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
 		Models models = Models.current();
 
 		if (p != null) {
@@ -78,13 +64,14 @@ public final class PartModel implements BlockStateModel {
 
 			if (wild != null) {
 				if (first(view, e, p, x, z)) {
-					wild.emit(out, e, e.minX(p), e.minZ(p), p.w(), p.h(), x, z, Distance.far(pos.getX() >> 4, pos.getZ() >> 4));
+					wild.emit(out, e, e.minX(p), e.minZ(p), p.w(), p.h(), x, z, Distance.simple(pos.getX() >> 4, pos.getZ() >> 4));
 				}
 			} else {
 				cell(out, view, models, model, p, e, x, z);
 			}
 		}
 
+		OreField.emit(out, level, view, models, statics, pos, x, z, p != null);
 		emit(out, models.track(statics, x, z), 0);
 	}
 

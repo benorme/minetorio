@@ -1,10 +1,14 @@
 package dev.throughput.client;
 
+import dev.throughput.client.render.OreField;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.world.Scale;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
@@ -23,6 +27,9 @@ public final class StaticCache {
 	/** Futures, so that dropping a chunk never waits for one being read. */
 	private final ConcurrentHashMap<Key, CompletableFuture<SimClient.Statics>> chunks = new ConcurrentHashMap<>();
 	private final AtomicInteger version = new AtomicInteger();
+	/** Chunks with ore, in the order in which they are looked at again, and which those are. */
+	private final ConcurrentLinkedQueue<Key> mined = new ConcurrentLinkedQueue<>();
+	private final Set<Key> watched = ConcurrentHashMap.newKeySet();
 
 	StaticCache(SimClient sim) {
 		this.sim = sim;
@@ -41,7 +48,12 @@ public final class StaticCache {
 				found = mine;
 
 				try {
-					mine.complete(this.sim.chunk(surface, cx, cz));
+					SimClient.Statics s = this.sim.chunk(surface, cx, cz);
+					mine.complete(s);
+
+					if (s.left() != null && this.watched.add(key)) {
+						this.mined.add(key);
+					}
 				} catch (RuntimeException e) {
 					this.chunks.remove(key, mine);
 					mine.completeExceptionally(e);
@@ -99,6 +111,53 @@ public final class StaticCache {
 	/** Changes whenever anything read from here may have. */
 	public int version() {
 		return this.version.get();
+	}
+
+	/** Told on the client thread of a chunk of the game's, in its own count, in which ore looks different now. */
+	interface Dwindled {
+		void at(int surface, int chunkX, int chunkZ);
+	}
+
+	/**
+	 * Looks at one more chunk with ore, aside. The core tells of a tile only when it is
+	 * used up, and how rich one looks changes over many minutes, so it does to go round.
+	 */
+	void dwindle(Dwindled told) {
+		Key key = this.mined.poll();
+		CompletableFuture<SimClient.Statics> found = key == null ? null : this.chunks.get(key);
+
+		if (found == null) {
+			if (key != null) {
+				this.watched.remove(key);
+			}
+
+			return;
+		}
+
+		Util.backgroundExecutor().execute(() -> {
+			try {
+				SimClient.Statics old = found.join();
+				SimClient.Statics now = this.sim.fresh(key.surface, key.cx, key.cz);
+				int changed = this.sim.protos() == null ? 0 : OreField.changed(this.sim.protos(), old, now);
+
+				// Fails if an event has dropped it meanwhile, and then the next one to need it reads it.
+				if (changed != 0 && this.chunks.replace(key, found, CompletableFuture.completedFuture(now))) {
+					this.version.incrementAndGet();
+					Minecraft.getInstance().execute(() -> {
+						for (int i = 0; i < 16; i++) {
+							if ((changed >> i & 1) != 0) {
+								told.at(key.surface, key.cx * 4 + i % 4, key.cz * 4 + i / 4);
+							}
+						}
+					});
+				}
+
+				this.mined.add(key);
+			} catch (RuntimeException e) {
+				// The sim has closed, or reading it failed as it will for whoever needs it next.
+				this.watched.remove(key);
+			}
+		});
 	}
 
 	void invalidate(int surface, int minX, int minZ, int maxX, int maxZ) {

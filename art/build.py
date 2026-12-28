@@ -156,7 +156,7 @@ def sheets(key, laid, made):
     files, out = {}, {}
     for path, pic in made.items():
         stem = path.removesuffix(".png")
-        if "/laid/" not in path:
+        if "/laid/" not in path or stem == path:
             continue
         files[path] = raw(whole(pic))
         if not stem.endswith("_e"):
@@ -220,7 +220,8 @@ def field_one(key):
     files = {n: raw(d) if hasattr(d, "save") else d.encode() for n, d in src.files(j, pics).items()
              if not n.endswith("_stopped.png") and (leafy or not n.endswith(".mcmeta"))}
     if any("/laid/" in n for n in files):                               # by rule, from its sheets: field/laying.py
-        files, laid = sheets(key, laid, src.files(j, pics))
+        laying, laid = sheets(key, laid, src.files(j, pics))
+        files = {**files, **laying} if laid["rule"] == "ore" else laying     # what stands on ore is a model
     return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, raw(icon), err, (quads, key, "%dx%d" % tuple(j["texture_size"])), laid
 
 
