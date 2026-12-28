@@ -449,6 +449,7 @@ impl WorldBuilder {
         self.finish_running();
         self.finish_robots();
         self.finish_space(); // --- space ---
+        self.w.generators_settle();
         self.w.beacons_settle(); // world-fix
         self.finish_combat(); // combat
         // Every machine is on the wake queue since it was placed, so the first

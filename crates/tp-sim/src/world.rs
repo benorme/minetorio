@@ -111,6 +111,8 @@ pub struct World {
     /// Items to put back on `(surface, line, position)` once belts are rebuilt.
     pub(crate) reseed: Vec<(u16, tp_belt::LineId, u16, tp_belt::Payload)>,
     pub(crate) suns: Vec<f64>,
+    /// Answers of `ends_early`, by the bits of what was asked.
+    pub(crate) early: BTreeMap<(u64, u64), bool>,
     pub(crate) no_bonuses: Bonuses,
     pub(crate) times: StageTimes,
 }
@@ -193,6 +195,7 @@ impl World {
             fresh: Vec::new(),
             reseed: Vec::new(),
             suns: Vec::new(),
+            early: BTreeMap::new(),
             no_bonuses: Bonuses::default(),
             times: StageTimes::default(),
         }
@@ -1125,6 +1128,7 @@ impl World {
         }
         if from != to {
             self.placeable(&new, id)?;
+            self.beacon_leave(id); // world-fix
             let solid = self.protos.entities[old.proto.idx()].solid;
             let s = &mut self.surfaces[old.surface.idx()];
             if solid {
@@ -1155,7 +1159,6 @@ impl World {
         // --- world-fix ---
         self.masks_changed(around, id);
         if from != to {
-            self.beacon_leave(id);
             self.beacon_join(id);
         }
         Ok(())

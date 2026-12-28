@@ -616,6 +616,28 @@ fn a_recipe_can_insist_on_a_temperature() {
     assert_eq!(w.fluid_view(duct, 0).unwrap().total, 50 * FLUID_ONE);
 }
 
+#[test]
+fn an_imported_plant_gives_power_from_the_first_tick() {
+    let mut b = WorldBuilder::new(Arc::new(protos()), 1);
+    b.surface("yard", Pos::new(0, 0), Day::default());
+    let plant = put(&mut b, "whirler", 0, 0, Dir::N);
+    b.segment(plant, 0, VAPOUR, 150 * FLUID_ONE, 16_500);
+    put(&mut b, "bench-mid", 3, 0, Dir::N);
+    put(&mut b, "mast", 3, 3, Dir::N);
+    assert_eq!(b.ignored, 0);
+    let mut w = b.finish();
+    // Nothing is used before there is a tick to use it in.
+    assert_eq!(w.fluid_view(plant, 0).unwrap().total, 150 * FLUID_ONE);
+    let g = w.generator_view(plant).unwrap();
+    assert!(g.offered > 0 && g.given == 0, "{g:?}");
+    w.tick();
+    let g = w.generator_view(plant).unwrap();
+    assert!(g.given > 0, "{g:?}");
+    let mut again = World::load(&w.save()).unwrap();
+    (0..50).for_each(|_| (w.tick(), again.tick()).0);
+    assert_eq!(w.checksum(), again.checksum());
+}
+
 fn put(b: &mut WorldBuilder, name: &str, x: i32, y: i32, dir: Dir) -> EntityId {
     let proto = b.protos().entity(name).unwrap();
     let (w, h) = b.protos().entities[proto.idx()].size(dir);

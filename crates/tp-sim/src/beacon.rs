@@ -134,7 +134,9 @@ impl World {
     pub(crate) fn beacon_leave(&mut self, id: EntityId) {
         self.beacons.machines.remove(&id);
         if let Some((Class::Beacon, _)) = self.ents.locate(id) {
-            let left = self.beacon_machines(id);
+            let mut left = vec![];
+            self.beacon_machines(id, &mut left);
+            left.sort_unstable();
             for e in left {
                 if let Some(m) = self.beacons.machines.get_mut(&e) {
                     m.by.retain(|b| *b != id);
@@ -143,26 +145,41 @@ impl World {
             }
         }
     }
-    fn beacon_machines(&self, id: EntityId) -> Vec<EntityId> {
-        self.beacons.machines.iter().filter(|(_, m)| m.by.binary_search(&id).is_ok()).map(|(e, _)| *e).collect()
+    /// Add the machines a beacon reaches to `near`.
+    fn beacon_machines(&self, id: EntityId, near: &mut Vec<EntityId>) {
+        let Some(info) = self.ents.info(id) else { return };
+        self.visit(info.surface, self.beacon_area(info), |e, c, _| {
+            if takes_effects(c) && self.beacons.machines.get(&e).is_some_and(|m| m.by.binary_search(&id).is_ok()) {
+                near.push(e);
+            }
+        });
     }
 
     /// Its modules changed.
     pub(crate) fn beacon_changed(&mut self, id: EntityId) {
-        self.beacon_machines(id).into_iter().for_each(|e| self.beacon_sum(e));
+        self.beacons_changed(&[id]);
+    }
+    /// Add up anew what the machines around some beacons get. Each does so
+    /// once, however many of its beacons are among them.
+    fn beacons_changed(&mut self, ids: &[EntityId]) {
+        let mut near = vec![];
+        ids.iter().for_each(|b| self.beacon_machines(*b, &mut near));
+        near.sort_unstable();
+        near.dedup();
+        near.into_iter().for_each(|e| self.beacon_sum(e));
     }
 
     /// Clocks started or stopped, or beacons changed clocks.
     pub(crate) fn beacons_power(&mut self) {
         self.beacons.moved = false;
-        for i in 0..self.beacons.rows.len() {
-            let b = &mut self.beacons.rows[i];
+        let mut turned = vec![];
+        for b in &mut self.beacons.rows {
             let on = self.clocks.step(b.clock) > 0;
             if std::mem::replace(&mut b.on, on) != on {
-                let id = b.id;
-                self.beacon_changed(id);
+                turned.push(b.id);
             }
         }
+        self.beacons_changed(&turned);
     }
 
     /// Add up what one machine gets and tell it if that is news.

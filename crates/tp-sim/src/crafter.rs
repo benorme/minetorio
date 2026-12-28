@@ -217,6 +217,9 @@ fn roll_quality(p: &Table<QualityProto>, rng: &mut Rng, from: QualityId, chance:
 /// it is hangs on how the sum comes out: a craft of 1/2 second at speed 5/4 is
 /// finished in its 25th tick, one of 21 seconds at speed 3 in its 420th. Measured
 /// on five pairs of time and speed, all as this predicts.
+///
+/// This follows the sum tick by tick, so ask [`World::ends_early`], which
+/// remembers: when power comes back, thousands of machines ask about a few pairs.
 fn ends_early(speed: f64, energy: f64) -> bool {
     let step = speed / TICKS_PER_SECOND as f64;
     if step <= 0.0 || energy / step > 100_000.0 {
@@ -394,6 +397,10 @@ impl World {
         self.crafter_refresh(i);
     }
 
+    fn ends_early(&mut self, speed: f64, energy: f64) -> bool {
+        *self.early.entry((speed.to_bits(), energy.to_bits())).or_insert_with(|| ends_early(speed, energy))
+    }
+
     /// Fold modules, beacons, quality and recipe into the cached numbers, and
     /// rescale the craft in progress if the speed changed.
     pub(crate) fn crafter_refresh(&mut self, i: usize) {
@@ -419,7 +426,8 @@ impl World {
         // Rounded so that many crafts in a row stay on the right side.
         let (down, up) = (job_len_up(ticks - 1.0 / CLOCK_ONE as f64), job_len_up(ticks));
         let known = h.job.length() == if h.flags & EARLY != 0 { down } else { up };
-        let early = if known { h.flags & EARLY != 0 } else { recipe.is_some_and(|r| ends_early(speed, r.energy)) };
+        let (energy, limit, source) = (recipe.map_or(0.0, |r| r.energy), recipe.map_or(0, |r| r.max_productivity), c.source);
+        let early = if known { h.flags & EARLY != 0 } else { h.recipe.is_some() && self.ends_early(speed, energy) };
         let whole = f2i(ticks + 0.5) as u64 * CLOCK_ONE;
         let len = match early {
             // Whole ticks are whole, whatever the division says.
@@ -427,9 +435,9 @@ impl World {
             true => down,
             false => up,
         };
-        let electric = c.source.kind == source::ELECTRIC;
-        let (idle, working) = if electric { (c.source.drain, c.source.drain + usage) } else { (0, 0) };
-        let heat = usage as u128 * len as u128 / CLOCK_ONE as u128 * BP as u128 / c.source.effectivity.max(1) as u128;
+        let electric = source.kind == source::ELECTRIC;
+        let (idle, working) = if electric { (source.drain, source.drain + usage) } else { (0, 0) };
+        let heat = usage as u128 * len as u128 / CLOCK_ONE as u128 * BP as u128 / source.effectivity.max(1) as u128;
 
         let t = &self.protos.tuning;
         let per_second = TICKS_PER_SECOND as f64 * CLOCK_ONE as f64 / len as f64;
@@ -437,7 +445,7 @@ impl World {
         let whole = f2i(ahead);
         let ahead = (whole + (ahead > whole as f64) as i64 + 1).min(255) as u32;
         let overload = ahead.min(t.overload_max).max(t.overload_min).min(255) as u8;
-        let bonus = e.productivity.clamp(0, recipe.map_or(0, |r| r.max_productivity).clamp(0, 60_000)) as u16;
+        let bonus = e.productivity.clamp(0, limit.clamp(0, 60_000)) as u16;
         let chance = e.quality.clamp(0, BP) as u16;
 
         let k = &mut self.crafters.cold[i];
