@@ -11,4 +11,5 @@ tp-rail.workspace = true
 tp-import.workspace = true
 tp-power.workspace = true
 tp-sim.workspace = true
+tp-space.workspace = true
 tp-logi.workspace = true
