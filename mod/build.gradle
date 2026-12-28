@@ -154,6 +154,19 @@ if (project.hasProperty('factory')) {
 	}
 }
 
+// `./gradlew runView -Pworld=<file.tps>`: what views of it cost to draw, in the game
+// as a player has it and not in step with a test. `-Pdistance=16` for a nearer horizon.
+if (project.hasProperty('world')) {
+	loom.runs.create('view') {
+		client()
+		source sourceSets.gametest
+		runDir 'run/view'
+		vmArg "-Dthroughput.view=${project.property('world')}"
+		vmArg "-Dthroughput.view.distance=${project.findProperty('distance') ?: 32}"
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pplaces=<bundle or .tps>` photographs its busiest places; `-Pwhich=smelting,labs` only those.
 if (project.hasProperty('places')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {

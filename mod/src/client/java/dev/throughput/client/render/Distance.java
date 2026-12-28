@@ -20,10 +20,13 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class Distance {
 	/** In blocks. Nothing nearer than this less a step is ever simpler. */
-	private static final int NEAR = 56;
+	public static final int USUAL = 56;
+	/** So far that nothing ever is. */
+	public static final int NEVER = 1 << 20;
 	private static final int STEP = 8;
-	private static final int REACH = NEAR / 16 + 1;
+	private static final int REACH = USUAL / 16 + 1;
 
+	private static volatile int near = USUAL;
 	private static volatile Vec3 from = Vec3.ZERO;
 	/** Meshes built again on this account so far. Client thread. */
 	private static long rebuilt;
@@ -40,7 +43,12 @@ public final class Distance {
 		double x = Math.max(0, Math.max(chunkX * 16 - from.x, from.x - chunkX * 16 - 16));
 		double y = from.y - Surfaces.PART_Y;
 		double z = Math.max(0, Math.max(chunkZ * 16 - from.z, from.z - chunkZ * 16 - 16));
-		return x * x + y * y + z * z > NEAR * NEAR;
+		return x * x + y * y + z * z > (double) near * near;
+	}
+
+	/** One of the two distances above, to compare them. All meshes have to be built again after it. */
+	public static void set(int distance) {
+		near = distance;
 	}
 
 	public static long rebuilt() {
