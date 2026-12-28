@@ -95,6 +95,7 @@ joins its neighbour to the north.
 | `hold` | {driver: value}? | drivers that keep this value whatever the core says |
 | `pose` | {driver: value}? | what to picture the model at, for icons and corner shading |
 | `turn` | 0..15? | how it already stands when the core says north, in sixteenths clockwise |
+| `size` | number? | how much larger than its boxes it is to be seen, about its middle on the ground; creatures and asteroids |
 | `attach` | object? | named points, below |
 | `parts` | [part] | parents always come before children |
 

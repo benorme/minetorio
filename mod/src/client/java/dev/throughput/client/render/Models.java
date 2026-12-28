@@ -88,6 +88,12 @@ public final class Models {
 		return own == null ? null : this.kit.computeIfAbsent(name, n -> new BakedTpModel(own.fitted(w, h, 1), this.sprites));
 	}
 
+	/** A creature that is drawn as one of a herd, or null if there is no model of it. */
+	HerdMesh.@Nullable Kind herd(String name) {
+		TpModel own = this.source.models.get(name);
+		return own == null ? null : HerdMesh.Kind.of(own, this.sprites);
+	}
+
 	/** What stands on a tile of an ore near by, or null if nothing does. */
 	@Nullable WildModel lumps(String ore) {
 		TpModel own = this.source.models.get(ore);

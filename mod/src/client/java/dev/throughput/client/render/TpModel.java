@@ -28,19 +28,19 @@ import org.jspecify.annotations.Nullable;
  * {@code itemY} how high things ride on it, 0 for nowhere. {@code turn} is the way
  * it faces when the core says north, in sixteenths; its footprint must be square then.
  * {@code couplers} is how far those of a vehicle reach: z of the front one's head and of the back one's.
- * {@code wild} is there for what does not stand on the grid.
+ * {@code wild} is there for what does not stand on the grid. {@code size} is how much larger than its faces it is to be seen, for {@link Herd}.
  */
 public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean buried, boolean soft, float[] pose, float[] hold,
-		float @Nullable [] wire, float idleLight, float itemY, int turn, float @Nullable [] couplers, @Nullable Wild wild) {
+		float @Nullable [] wire, float idleLight, float itemY, int turn, float @Nullable [] couplers, @Nullable Wild wild, float size) {
 	private static final int HALF = ModelBox.UNITS / 2;
 	private static final float[] WHOLE = {0, 0, 1, 1};
 	/** What the art is previewed at unless a model says otherwise, by driver. */
-	private static final float[] POSE = {0.3f, 0.4f, 0.12f, 1, 0.08f, 0, 0, 0};
-	private static final float[] FREE = {Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN};
+	private static final float[] POSE = {0.3f, 0.4f, 0.12f, 1, 0.08f, 0, 0, 0, 0, 1};
+	private static final float[] FREE = {Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN};
 
 	/** One that does nothing but stand there. */
 	static TpModel plain(int w, int h, List<Part> parts, @Nullable Hand hand) {
-		return new TpModel(w, h, parts, hand, 1, 0, false, false, POSE, FREE, null, 1, 0, 0, null, null);
+		return new TpModel(w, h, parts, hand, 1, 0, false, false, POSE, FREE, null, 1, 0, 0, null, null, 1);
 	}
 
 	/** Draws nothing, for things that have no body. */
@@ -59,14 +59,14 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		for (Part p : this.parts) {
 			Anim a = p.anim;
 			out.add(new Part(p.parent, a == null ? null : new Anim(a.slide, fit(a.pivot, toW, toH, scale), a.axis, a.driver,
-					a.slide ? a.scale * scale : a.scale, a.slide ? a.offset * scale : a.offset, a.rate, a.triangle), p.shapes, p.lod, p.dynamic, p.idle, p.unpowered, p.blink,
+					a.slide ? a.scale * scale : a.scale, a.slide ? a.offset * scale : a.offset, a.rate, a.triangle, a.step), p.shapes, p.lod, p.dynamic, p.idle, p.unpowered, p.blink,
 					p.quads.stream().map(q -> new Quad(fit(q.pos, toW, toH, scale), q.uv, q.face, q.texture, q.glow, q.color, q.strip, q.light, q.glass)).toList(),
 					p.solid.stream().map(b -> b.fitted(scale, (toW - this.w * scale) * HALF, (toH - this.h * scale) * HALF)).toList()));
 		}
 
 		return new TpModel(toW, toH, List.copyOf(out), this.hand == null ? null : new Hand(this.hand.part, fit(this.hand.pos, toW, toH, scale)),
 				this.restExt, this.variants, this.buried, this.soft, this.pose, this.hold,
-				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale, this.turn, this.couplers, this.wild);
+				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale, this.turn, this.couplers, this.wild, this.size);
 	}
 
 	private float[] fit(float[] pos, int toW, int toH, float scale) {
@@ -106,8 +106,32 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 	public record Light(Identifier texture, float[] at, float[] uv) {
 	}
 
-	/** value = offset + scale * wave(rate * driver); degrees or pixels. */
-	public record Anim(boolean slide, float[] pivot, float[] axis, Driver driver, float scale, float offset, float rate, boolean triangle) {
+	/** What makes a leg walk: the axis it is lifted about and how far, in degrees, and when it steps, as a part of the stride. */
+	public record Step(float[] axis, float lift, float phase) {
+		/** The part of its stride for which a foot stands. */
+		static final float DUTY = 0.6f;
+
+		/** How far it is turned, to 1 and back to -1, {@code t} of the way through its stride. The shader has the same. */
+		static float turn(float t) {
+			float k = (t - DUTY) / (1 - DUTY);
+			return t < DUTY ? 1 - 2 * t / DUTY : 2 * k * k * (3 - 2 * k) - 1;
+		}
+
+		/** How far it is lifted, to 1. */
+		static float lift(float t) {
+			return t < DUTY ? 0 : (float) Math.sin(Math.PI * (t - DUTY) / (1 - DUTY));
+		}
+	}
+
+	/**
+	 * value = offset + scale * wave(rate * driver); degrees or pixels. With {@code step} it is a leg, which only
+	 * {@link Herd} makes walk; elsewhere it stands as it is drawn.
+	 */
+	public record Anim(boolean slide, float[] pivot, float[] axis, Driver driver, float scale, float offset, float rate, boolean triangle, @Nullable Step step) {
+		Anim(boolean slide, float[] pivot, float[] axis, Driver driver, float scale, float offset, float rate, boolean triangle) {
+			this(slide, pivot, axis, driver, scale, offset, rate, triangle, null);
+		}
+
 		/** Moves a part by {@code v}, a {@link #value}; {@code size} is a unit's length in {@code t}'s space. */
 		void apply(Matrix4f t, float v, float size) {
 			if (this.slide) {
@@ -175,6 +199,10 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		}
 
 		float value(float v) {
+			if (this.step != null) {
+				return 0;
+			}
+
 			v *= this.rate;
 
 			if (this.triangle) {
@@ -201,7 +229,11 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		/** Tiles moved so far. */
 		TRAVEL,
 		/** How the track runs under a carriage's front and its back joint, in turns clockwise from its own heading. */
-		BOGIE_FRONT, BOGIE_BACK;
+		BOGIE_FRONT, BOGIE_BACK,
+		/** 0 to 1 through one bite, shot or strike; 0 at rest. */
+		ATTACK,
+		/** How far a worm is out of its burrow, 1 for all of it. */
+		RISE;
 
 		static Driver of(String name) {
 			return switch (name) {
@@ -213,6 +245,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 			case "travel" -> TRAVEL;
 			case "bogie_front" -> BOGIE_FRONT;
 			case "bogie_back" -> BOGIE_BACK;
+			case "attack" -> ATTACK;
+			case "rise" -> RISE;
 			default -> throw new JsonParseException("Unknown driver " + name);
 			};
 		}
@@ -390,7 +424,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 				json.has("pixels_per_block"), pose(json, GsonHelper.getAsFloat(attach, "rest_ext", 1)), drivers(json, "hold", FREE.clone()),
 				attach.has("wire") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "wire"), unit) : null, GsonHelper.getAsFloat(json, "lights_idle", 1),
 				GsonHelper.getAsFloat(attach, "item_y", 0) * unit, GsonHelper.getAsInt(json, "turn", 0),
-				attach.has("couplers") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "couplers"), unit) : null, wild(json));
+				attach.has("couplers") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "couplers"), unit) : null, wild(json),
+				GsonHelper.getAsFloat(json, "size", 1));
 	}
 
 	private static @Nullable Wild wild(JsonObject json) {
@@ -483,13 +518,14 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		String kind = GsonHelper.getAsString(a, "kind");
 		boolean slide = switch (kind) {
 		case "slide" -> true;
-		case "spin", "swing" -> false;
+		case "spin", "swing", "step" -> false;
 		default -> throw new JsonParseException("Unknown animation " + kind);
 		};
 		return new Anim(slide, a.has("pivot") ? ModelBox.floats(GsonHelper.getAsJsonArray(a, "pivot"), unit) : new float[3], floats(GsonHelper.getAsJsonArray(a, "axis")),
 				Driver.of(GsonHelper.getAsString(a, "driver")), GsonHelper.getAsFloat(a, "scale", 1) * (slide ? unit : 1),
 				GsonHelper.getAsFloat(a, "offset", 0) * (slide ? unit : 1),
-				GsonHelper.getAsFloat(a, "rate", 1), GsonHelper.getAsString(a, "wave", "none").equals("tri"));
+				GsonHelper.getAsFloat(a, "rate", 1), GsonHelper.getAsString(a, "wave", "none").equals("tri"),
+				kind.equals("step") ? new Step(floats(GsonHelper.getAsJsonArray(a, "lift_axis")), GsonHelper.getAsFloat(a, "lift"), GsonHelper.getAsFloat(a, "phase", 0)) : null);
 	}
 
 	/** UVs are fractions of the texture. */

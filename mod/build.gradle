@@ -155,7 +155,8 @@ if (project.hasProperty('factory')) {
 }
 
 // `./gradlew runView -Pworld=<file.tps>`: what views of it cost to draw, in the game
-// as a player has it and not in step with a test. `-Pdistance=16` for a nearer horizon.
+// as a player has it and not in step with a test. `-Pdistance=16` for a nearer horizon,
+// `-Pherd=100,400` for so many made-up creatures instead.
 if (project.hasProperty('world')) {
 	loom.runs.create('view') {
 		client()
@@ -163,6 +164,11 @@ if (project.hasProperty('world')) {
 		runDir 'run/view'
 		vmArg "-Dthroughput.view=${project.property('world')}"
 		vmArg "-Dthroughput.view.distance=${project.findProperty('distance') ?: 32}"
+
+		if (project.hasProperty('herd')) {
+			vmArg "-Dthroughput.view.herd=${project.property('herd')}"
+		}
+
 		vmArg '-Xmx6G'
 	}
 }

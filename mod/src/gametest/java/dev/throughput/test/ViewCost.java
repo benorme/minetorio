@@ -2,6 +2,7 @@ package dev.throughput.test;
 
 import dev.throughput.Throughput;
 import dev.throughput.client.render.Distance;
+import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.io.File;
@@ -32,6 +33,7 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
  * What a view of the base costs in the game as a player has it, on the graphics chip
  * and on the processor: {@code ./gradlew runView -Pworld=<file.tps>}. Each place is
  * looked at with lumps on the ore near by and with lumps everywhere, and ore flown over both ways.
+ * {@code -Pherd=<n>,<n>} instead puts so many made-up creatures on open ground, and none first, to compare.
  */
 public final class ViewCost implements ClientModInitializer {
 	/** Where to look from: tiles, blocks above the ground, degrees down. */
@@ -45,6 +47,10 @@ public final class ViewCost implements ClientModInitializer {
 	private static final Place[] PLACES = {new Place("forest from above", -232, -2090, 45, 35), new Place("forest at eye level", -232, -2100, 1.7, 0),
 			new Place("ore from above", ORE_X, ORE_Z + 10, 45, 35), new Place("ore at eye level", ORE_X, ORE_Z, 1.7, 5),
 			new Place("base from above", -190, -300, 45, 35), new Place("bus at eye level", -190, -300, 1.7, 5), new Place("sky", -190, -300, 45, -89)};
+	/** Open ground; creatures walk in rings round a tile of it. */
+	private static final Place[] HERD = {new Place("herd at eye level", ORE_X + 1, ORE_Z + 1, 1.7, 5), new Place("herd from above", ORE_X, ORE_Z + 14, 30, 40),
+			new Place("herd from afar", ORE_X, ORE_Z + 45, 25, 15)};
+	private static final String HERDS = System.getProperty("throughput.view.herd");
 	private static final int[] FAR = {Distance.USUAL, Distance.NEVER};
 	private static final int DISTANCE = Integer.getInteger("throughput.view.distance", 32);
 	private static final int WATCH = 160;
@@ -87,6 +93,12 @@ public final class ViewCost implements ClientModInitializer {
 			this.wait = 100;
 		});
 
+		if (HERDS != null) {
+			herds(mc);
+			this.steps.add(mc::stop);
+			return;
+		}
+
 		for (Place p : PLACES) {
 			this.steps.add(() -> go(mc, p));
 
@@ -122,6 +134,26 @@ public final class ViewCost implements ClientModInitializer {
 		}
 
 		this.steps.add(mc::stop);
+	}
+
+	private void herds(Minecraft mc) {
+		for (Place p : HERD) {
+			this.steps.add(() -> go(mc, p));
+
+			for (int n : Arrays.stream(("0," + HERDS).split(",")).mapToInt(Integer::parseInt).toArray()) {
+				this.steps.add(() -> {
+					DynamicRenderer.INSTANCE.creatures(n == 0 ? null : new MadeUpHerd(n, ORE_X, ORE_Z, 5));
+					this.wait = 40;
+				});
+				this.steps.add(this::begin);
+				this.steps.add(() -> {
+					report(mc, p.name + ", " + n);
+					log("%-44s %d creatures, %d vertices; the moving layer %.3f ms of the processor", "", DynamicRenderer.INSTANCE.herdCount(), DynamicRenderer.INSTANCE.herdVertices(),
+							DynamicRenderer.INSTANCE.millis());
+					shot(mc, p.name + " " + n);
+				});
+			}
+		}
 	}
 
 	private void tick(Minecraft mc) {

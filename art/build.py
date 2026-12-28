@@ -226,6 +226,10 @@ def field_one(key):
     laid = src.ITEMS[key]["laid"] if key in src.ITEMS else {}
     if laid.get("rule") == "wild":                                      # field/laying.py: turned and sized by where it stands
         j["wild"], laid = {k: laid[k] for k in ("turns", "scale")}, {}
+    if laid.get("rule") in ("creature", "afloat"):                      # it walks and flies where the core says; nothing is laid
+        if laid.get("scale", 1) != 1:
+            j["size"] = laid["scale"]
+        laid = {}
     leafy = key in src.ITEMS and src.ITEMS[key]["leafy"]                # of the rest, .mcmeta would make moving pictures of the strips
     files = {n: raw(d) if hasattr(d, "save") else d.encode() for n, d in src.files(j, pics).items()
              if not n.endswith("_stopped.png") and (leafy or not n.endswith(".mcmeta"))}
