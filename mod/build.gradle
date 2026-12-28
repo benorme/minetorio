@@ -182,7 +182,11 @@ if (project.hasProperty('places')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.places=${project.property('places')}"
 		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
-		vmArg '-Dthroughput.test.only=PlacesTour'
+
+		// Others can be named to run in the same start.
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=PlacesTour'
+		}
 		vmArg '-Xmx6G'
 	}
 }
