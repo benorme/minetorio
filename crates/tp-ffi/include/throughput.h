@@ -439,9 +439,9 @@ int32_t  tp_last_error(uint8_t *buf, uint32_t cap);
 int32_t  tp_world_from_bundle(const uint8_t *path, uint32_t len, void **out);
 /* A file written by tp_world_save or by tp_sim World::save. */
 int32_t  tp_world_load(const uint8_t *path, uint32_t len, void **out);
-/* Holds queued actions and undrained events too. Replaces the file at once. */
 /* A new world with the prototypes and the research of w, and nothing built. */
 int32_t  tp_world_fresh(void *w, void **out);
+/* Holds queued actions and undrained events too. Replaces the file at once. */
 int32_t  tp_world_save(void *w, const uint8_t *path, uint32_t len);
 void     tp_world_free(void *w);
 
