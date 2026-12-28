@@ -15,11 +15,14 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -37,6 +40,8 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
+	/** What {@link #look} finds goes here while it is wanted. */
+	private volatile List<int[]> seen;
 
 	/** Where the player is, in tiles, and when, in ticks of the sim. */
 	private record Seen(double x, double z, double up, double at) {
@@ -109,6 +114,8 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
+
+		LevelRenderEvents.COLLECT_SUBMITS.register(c -> look(Minecraft.getInstance()));
 
 		try (TestSingleplayerContext g = context.worldBuilder().create()) {
 			this.game = g;
@@ -231,6 +238,20 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		stays("on a machine beside it");
 	}
 
+	/** In each picture: the tile of the shape and the one that the eye it is drawn from looks at. Empty without a shape. */
+	private void look(Minecraft mc) {
+		List<int[]> to = this.seen;
+
+		if (to != null && mc.player != null) {
+			Placing.Ghost g = Interaction.ghost(mc);
+			float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+			Vec3 eye = mc.player.getEyePosition(partial);
+			Vec3 look = mc.player.getViewVector(partial);
+			Vec3 hit = eye.add(look.scale((Surfaces.PART_Y - eye.y) / look.y));
+			to.add(g == null ? new int[0] : new int[] {g.x() >> 8, g.z() >> 8, Scale.tile((int) Math.floor(hit.x)), Scale.tile((int) Math.floor(hit.z))});
+		}
+	}
+
 	/** Whoever builds from a running belt is shown the tile they point at, as it goes by. */
 	private void pointing() {
 		// A flower may have been picked up on the way here.
@@ -239,32 +260,25 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
 		command(String.format(Locale.ROOT, "execute as @a at @s run teleport @s %.2f %.2f %.2f 0 50", Scale.blocks(38.5), Surfaces.PART_Y + 0.5, Scale.blocks(Z)));
 		this.context.waitTicks(4);
-		int first = 0;
-		int tile = 0;
+		this.seen = new ArrayList<>();
+		this.context.waitTicks(40);
+		List<int[]> all = this.seen;
+		this.seen = null;
+		check(all.size() > 5, "there are pictures: " + all.size());
 
-		for (int i = 0; i < 40; i++) {
-			this.context.waitTick();
-			int[] at = this.context.computeOnClient(mc -> {
-				Placing.Ghost g = Interaction.ghost(mc);
-				float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-				Vec3 eye = mc.player.getEyePosition(partial);
-				Vec3 look = mc.player.getViewVector(partial);
-				Vec3 hit = eye.add(look.scale((Surfaces.PART_Y - eye.y) / look.y));
-				return g == null ? null : new int[] {g.x() >> 8, g.z() >> 8, Scale.tile((int) Math.floor(hit.x)), Scale.tile((int) Math.floor(hit.z))};
-			});
-
-			if (at == null) {
+		for (int[] at : all) {
+			if (at.length == 0) {
 				this.context.takeScreenshot(TestScreenshotOptions.of("ride-pointing").disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
 				String seen = this.context.computeOnClient(mc -> mc.player.getMainHandItem() + " in hand, looking " + mc.player.getYRot() + " " + mc.player.getXRot() + " at "
 						+ (mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() + " " + mc.level.getBlockState(h.getBlockPos()) : mc.hitResult));
-				check(false, "an outline in tick " + i + ", at " + here() + ", with " + seen);
+				check(false, "an outline in each picture, at " + here() + ", with " + seen);
 			}
 
 			check(at[0] == at[2] && at[1] == at[3], "the outline is on the tile pointed at: " + java.util.Arrays.toString(at));
-			first = i == 0 ? at[0] : first;
-			tile = at[0];
 		}
 
+		int first = all.getFirst()[0];
+		int tile = all.getLast()[0];
 		check(tile >= first + 2, "the belt went on meanwhile, from " + first + " to " + tile);
 		command("clear @a");
 	}
