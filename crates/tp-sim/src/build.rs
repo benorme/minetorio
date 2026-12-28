@@ -133,6 +133,10 @@ impl WorldBuilder {
         self.w.surfaces[s.idx()].set_tiles(cx, cy, tiles);
         self.w.survey(s, cx, cy); // combat
     }
+    /// Items on the ground.
+    pub fn lay(&mut self, s: SurfaceId, at: Pos, st: ItemStack) {
+        self.w.ground_restore(s, at, st);
+    }
     pub fn ore(&mut self, s: SurfaceId, x: i32, y: i32, kind: ResourceId, amount: u32) {
         self.w.surfaces[s.idx()].set_ore(x, y, kind, amount);
     }

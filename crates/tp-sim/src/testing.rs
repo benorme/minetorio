@@ -333,9 +333,9 @@ pub fn protos() -> Prototypes {
     p.fluids = Table::new(vec![("brine".into(), FluidProto::default())]).unwrap();
     p.qualities = Table::new(vec![("b-fine".into(), fine), ("c-plain".into(), plain)]).unwrap();
     p.tiles = Table::new(vec![
-        ("bog".into(), TileProto { mask: 1, ground: 6, swallows: false }),
-        ("turf".into(), TileProto { mask: 0, ground: 2, swallows: false }),
-        ("pit".into(), TileProto { mask: 1, ground: 8, swallows: true }),
+        ("bog".into(), TileProto { mask: 1, ground: 6, swallows: false, holds: false }),
+        ("turf".into(), TileProto { mask: 0, ground: 2, swallows: false, holds: true }),
+        ("pit".into(), TileProto { mask: 1, ground: 8, swallows: true, holds: false }),
     ]).unwrap();
     let seam = |minimum: u32| ResourceProto {
         categories: 1,

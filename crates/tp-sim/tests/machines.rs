@@ -130,18 +130,19 @@ fn an_arm_throws_where_the_ground_swallows() {
     d.run(1);
     let (from, arm) = (d.at(4, 4), d.at(5, 4));
     let left = |d: &Driver| d.count(from, role::MAIN, "ratchet");
-    // Bare ground: it does not even take anything.
+    // Bare ground: one lies there and one is in its hand.
     d.put(from, role::MAIN, "ratchet", 20);
     d.run(100);
-    assert_eq!((left(&d), d.world.arm(arm).unwrap().held.count), (20, 0));
+    assert_eq!((left(&d), d.world.arm(arm).unwrap().held.count, d.world.lying().count()), (18, 1, 1));
     // The ground becomes a pit under its hand: one every two swings.
     ground(&mut d, pit);
     d.run(1);
+    assert_eq!((d.world.arm(arm).unwrap().held.count, d.world.lying().count()), (0, 0), "both gone");
     for n in 1..=4 {
-        assert_eq!(left(&d), 20 - n);
+        d.run(12);
+        assert_eq!((left(&d), d.world.arm(arm).unwrap().held.count), (18 - n, 1));
         d.run(12);
         assert_eq!(d.world.arm(arm).unwrap().held.count, 0, "gone in the tick it arrives");
-        d.run(12);
     }
     // Neither made nor used: the game's statistics do not have it either.
     let item = d.stack("ratchet", 0).item;
@@ -151,7 +152,7 @@ fn an_arm_throws_where_the_ground_swallows() {
     d.run(100);
     e.run(100);
     assert_eq!(d.world.checksum(), e.world.checksum());
-    // Filled up again it stops, and takes nothing more.
+    // Filled up again it lays one down, and takes nothing more.
     ground(&mut d, turf);
     d.run(60);
     let rest = left(&d);

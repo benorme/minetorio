@@ -14,11 +14,13 @@
 mod circuit;
 // --- world-fix ---
 mod read;
+mod ground;
 mod hunt;
 
 use crate::action::Reject;
 use crate::belts::{drop_place, stack_of, token, SurfaceBelts};
 use crate::entity::{Class, WaitKind};
+use crate::ground::{packed, pile_of, GROUND};
 use crate::inventory::RangePool;
 use crate::job::{ClockId, Job, CLOCK_ONE};
 use crate::proto::*;
@@ -57,9 +59,9 @@ const WORKING: u8 = 32;
 const RIGHT_FIRST: u8 = 64;
 
 const DROP_BIT: u8 = 1 << token::DROP;
-const NOTHING: u32 = u32::MAX;
+pub(crate) const NOTHING: u32 = u32::MAX;
 /// As `dst`: ground that swallows what is dropped on it. It always has room.
-const PIT: u32 = u32::MAX - 1;
+pub(crate) const PIT: u32 = u32::MAX - 1;
 
 state_struct! {
     /// Everything a pick, swing or drop touches: one cache line per arm.
@@ -70,13 +72,14 @@ state_struct! {
         /// the tick at which it leaves.
         pub(crate) job: Job,
         pub(crate) id: EntityId,
-        /// The entity to take from, or two lines.
+        /// The entity to take from, `GROUND` and a pile, or two lines.
         src: [u32; 2],
-        /// The entity to give to, or a line, or `PIT`.
+        /// The entity to give to, `GROUND` and a pile, a line, or `PIT`.
         dst: u32,
         /// Start of the filter list, header first, or `NOTHING`.
         filters: u32,
-        /// Positions on the source lines, and on the target line (`drop_place`).
+        /// Positions on the source lines, and on the target line (`drop_place`)
+        /// or tile (`packed`).
         src_at: [u16; 2],
         dst_at: u16,
         surface: SurfaceId,
@@ -133,6 +136,14 @@ state_struct! {
         cold: Vec<Cold>,
         hunts: Vec<hunt::Hunt>,
         filters: RangePool<Filter>,
+    }
+}
+
+#[cfg(test)]
+impl Hot {
+    /// Both ends, as `ground::pile_of` reads them.
+    pub(crate) fn ends(&self) -> [u32; 2] {
+        [self.src[0], self.dst]
     }
 }
 
@@ -330,6 +341,7 @@ impl World {
 
     pub(crate) fn inserter_remove(&mut self, i: usize, player: PlayerId) {
         let h = self.inserters.hot[i];
+        self.ground_ends([h.src[0], h.dst], [NOTHING; 2]);
         self.give(player, ItemStack { item: h.item, quality: h.quality, count: h.count as u32 });
         if h.filters != NOTHING {
             let n = self.inserters.filters.data[h.filters as usize].item.0 as u32 + 1;
@@ -420,10 +432,7 @@ impl World {
         }
         if let Some(e) = to_e {
             if let Some(l) = self.lane_point(e, to) {
-                let k = match l.right {
-                    0 => tune::CENTRE_DROP_LANE,
-                    r => (r > 0) as usize,
-                };
+                let k = l.side();
                 (n.dst, n.dst_at) = (l.lines[k].0, l.drop_at(k));
                 n.flags |= DST_LANE;
             } else {
@@ -442,8 +451,14 @@ impl World {
             let ground = self.surfaces[h.surface.idx()].tile(x, y);
             if self.protos.tiles.get(ground.idx()).is_some_and(|t| t.swallows) {
                 n.dst = PIT;
+            } else if to_e.is_none() {
+                (n.dst, n.dst_at) = (self.ground_end(h.surface, to), packed(to));
             }
         }
+        if from_e.is_none() {
+            n.src[0] = self.ground_end(h.surface, from);
+        }
+        self.ground_ends([h.src[0], h.dst], [n.src[0], n.dst]);
         if n.src != h.src || n.src_at != h.src_at {
             n.waits &= DROP_BIT;
         }
@@ -577,7 +592,7 @@ impl World {
         if !self.inserters.passes(h.filters, item, q) {
             return 0;
         }
-        if h.flags & DST_LANE != 0 || h.dst == PIT {
+        if h.flags & DST_LANE != 0 || (GROUND..NOTHING).contains(&h.dst) {
             return h.size as u32;
         }
         match self.port_wants(EntityId(h.dst), item, q, h.size as u32) {
@@ -589,6 +604,9 @@ impl World {
 
     fn inserter_pick(&mut self, i: usize, at: u64) {
         let h = self.inserters.hot[i];
+        if let Some(p) = pile_of(h.src[0]) {
+            return self.inserter_gather(i, p, at);
+        }
         let from = EntityId(h.src[0]);
         let for_lab = h.flags & DST_LANE == 0 && matches!(self.ents.locate(EntityId(h.dst)), Some((Class::Lab, _)));
         if h.count > 0 {
@@ -632,7 +650,7 @@ impl World {
 
     /// The target may come to want something it does not want now.
     fn inserter_wait_target(&mut self, h: &Hot) {
-        if h.flags & DST_LANE == 0 && h.dst != PIT {
+        if h.flags & DST_LANE == 0 && h.dst < GROUND {
             if let Some(inv) = self.port_room(EntityId(h.dst)) {
                 self.sleep_link(h.id, 1, inv, WaitKind::InvRemove);
             }
@@ -659,6 +677,9 @@ impl World {
             // The whole hand in the tick it arrives, and no statistic has it.
             self.inserters.hot[i].count = 0;
             return self.inserter_swing(i, ToPickup, at);
+        }
+        if let Some(p) = pile_of(h.dst) {
+            return self.inserter_lay(i, p, at);
         }
         let (item, quality) = (h.item, h.quality);
         if h.flags & DST_LANE != 0 {
@@ -763,7 +784,8 @@ impl World {
             self.hunt_from(i, if close(p, c.pickup, 1) { c.pickup } else { p });
             // A hand that is ready to go left in the coming tick.
             let h = self.inserters.hot[i];
-            if loaded && (full || !belt) && self.inserter_goal(&h, h.item, h.quality) > 0 {
+            let one_by_one = belt || pile_of(h.src[0]).is_some();
+            if loaded && (full || !one_by_one) && self.inserter_goal(&h, h.item, h.quality) > 0 {
                 self.inserter_swing(i, ToDrop, self.clocks.value(h.job.clock));
             }
             return;
