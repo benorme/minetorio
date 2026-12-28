@@ -14,7 +14,7 @@ Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle loca
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 20.
+  combat and space, all in one world of nine stages a tick. Snapshot version 22.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
@@ -55,7 +55,7 @@ this order, one at a time, each with the full check:
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 20. Give each change of format the next number, in
+- **Snapshot version.** `main` says 22. Give each change of format the next number, in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
@@ -179,7 +179,8 @@ What it changes:
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
   `6`, which are no longer there and are skipped. The `trace-m-*` recordings (drills, furnaces, assemblers,
-  arms, labs, boiler, pumpjack) are there too; the machines branch reads them, nothing on `main` does.
+  arms, labs, boiler, pumpjack) are there too, for `tp-import/tests/machines.rs`. `trace-raids` and
+  `trace-raids-near` are made by `exporter/record_raids.sh` in a quarter of a minute each.
 - **Fixtures.** After changing a wire format or snapshot, rewrite the files both
   languages test with: `TP_BLESS=1 cargo test --profile quick -p tp-ffi`. Every kind has a line
   in `golden-wire.txt`. Changing the ABI means changing `layout.rs`,

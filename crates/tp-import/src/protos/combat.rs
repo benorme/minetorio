@@ -292,6 +292,7 @@ pub(crate) fn fill(p: &mut Prototypes, root: &Value, combat: &Value, rules: &Val
                 "unit-spawner" => class::NEST,
                 k if k.ends_with("turret") => class::MILITARY,
                 _ if flag(e, "military_target", false) => class::MILITARY,
+                "wall" | "gate" => class::BARRIER,
                 _ => class::STRUCTURE,
             },
             blocks: flag(e, "blocks_creatures", false) && kind(name) != "unit",

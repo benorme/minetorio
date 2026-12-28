@@ -56,7 +56,7 @@ impl World {
         c.set_tuning(Tuning { max_raids: 1, ..Default::default() });
         let half = |v: i32| Pos::new(v, v);
         let body = |hp: u64, h: i32, class: u8, blocks: bool| BodySpec { health: hp * HP, half: half(h), class, blocks, ..Default::default() };
-        c.add_body_spec(body(350, 90, class::STRUCTURE, true));
+        c.add_body_spec(body(350, 90, class::BARRIER, true));
         c.add_body_spec(body(800, 190, class::MILITARY, true));
         c.add_body_spec(BodySpec { heal: HP / 100, ..body(200, 80, class::CREATURE, false) });
         c.add_body_spec(BodySpec { heal: HP / 50, ..body(350, 560, class::NEST, false) });

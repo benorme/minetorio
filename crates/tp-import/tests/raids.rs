@@ -8,6 +8,7 @@
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use tp_base::*;
 use tp_import::load::{build, Imported};
 use tp_import::Bundle;
@@ -50,7 +51,10 @@ struct Toll {
 impl Toll {
     /// How many fell within so many ticks of the first blow.
     fn after(&self, ticks: usize) -> (usize, usize) {
-        let n = |v: &[usize]| v.iter().filter(|t| **t <= self.first.unwrap_or(0) + ticks).count();
+        self.by(self.first.unwrap_or(0) + ticks)
+    }
+    fn by(&self, tick: usize) -> (usize, usize) {
+        let n = |v: &[usize]| v.iter().filter(|t| **t <= tick).count();
         (n(&self.walls), n(&self.turrets))
     }
 }
@@ -214,14 +218,112 @@ impl Scene {
     }
 }
 
+fn far() -> Option<&'static Scene> {
+    static S: OnceLock<Option<Scene>> = OnceLock::new();
+    S.get_or_init(|| play("trace-raids")).as_ref()
+}
+/// The same with the turrets 7 tiles behind the wall instead of 19.
+fn near() -> Option<&'static Scene> {
+    static S: OnceLock<Option<Scene>> = OnceLock::new();
+    S.get_or_init(|| play("trace-raids-near")).as_ref()
+}
+fn close(what: &str, game: f64, ours: f64, most: f64) {
+    println!("{what}: {game:.2} in the game, {ours:.2} here");
+    assert!((game - ours).abs() <= most, "{what}: {game:.2} in the game, {ours:.2} here");
+}
+
+/// With nothing else in reach they stand where their box meets the wall's,
+/// spitters too; and spitters stop as soon as a turret is in range.
+#[test]
+fn where_they_stop_to_strike() {
+    for (s, spitters) in [(far(), 0.03), (near(), 0.3)] {
+        let Some(s) = s else { continue };
+        for lane in 0..MIXED {
+            let middle = |m: &Moves| at(&sorted(s.of(lane..lane + 1).filter_map(|k| s.stop(m, k)).map(|p| p.1 as f64 / TILE).collect()), 0.5);
+            let kind = &s.kind[s.of(lane..lane + 1).next().unwrap()];
+            // On their way to a turret some of the game's jostle a little before they are at the wall.
+            let most = if kind.ends_with("spitter") { spitters } else if s.turrets == 20 * 256 { 0.03 } else { 0.12 };
+            close(&format!("{kind}, turrets at {}, stops at", s.turrets / 256), middle(&s.real), middle(&s.ours), most);
+        }
+    }
+}
+
+#[test]
+fn how_a_raid_marches() {
+    for s in [far(), near()].into_iter().flatten() {
+        for lane in 0..LANES {
+            let time = |m: &Moves| (s.passes(m, lane, -40) - s.passes(m, lane, -70)) as f64;
+            close(&format!("lane {lane}: ticks for 30 tiles"), time(&s.real), time(&s.ours), 6.0);
+        }
+        for lane in MIXED..LANES {
+            let of = |m: &Moves| s.spread(m, s.passes(m, lane, -70), lane);
+            let (game, ours) = (of(&s.real), of(&s.ours));
+            for (share, most) in [(0.1, 0.25), (0.5, 0.25), (0.9, 0.35)] {
+                close(&format!("lane {lane}: nearest neighbour at {share}"), at(&game.0, share), at(&ours.0, share), most);
+            }
+            close(&format!("lane {lane}: length"), game.1, ours.1, 2.5);
+            close(&format!("lane {lane}: width"), game.2, ours.2, 1.5);
+        }
+    }
+}
+
+/// Once the first are at the wall the rest come up.
+#[test]
+fn nobody_stays_behind() {
+    for s in [far(), near()].into_iter().flatten() {
+        for lane in MIXED..LANES {
+            // Even those that spit from 16 tiles away are not further from the wall than this.
+            let behind = |m: &Moves, t: &Toll| s.of(lane..lane + 1).filter(|k| m[t.first.unwrap() + 400][*k].is_some_and(|p| p.0 < -10 * 256)).count() as f64;
+            close(&format!("lane {lane}: far from the wall 400 ticks after the first blow"), behind(&s.real, &s.real_hits[lane]), behind(&s.ours, &s.our_hits[lane]), 1.0);
+        }
+    }
+}
+
+/// Where turrets are near they go for them through the first gap. Where they are
+/// far, each goes on along the wall for a while: a wall holds a raid up for longer
+/// than its first piece does. Counted from when half of them stand, as one of
+/// the recorded raids came to the wall in dribs and drabs.
+#[test]
+fn how_much_of_a_wall_falls() {
+    let half = |s: &Scene, m: &Moves, lane: usize| at(&sorted(s.of(lane..lane + 1).filter_map(|k| s.stop(m, k)).map(|p| p.0 as f64).collect()), 0.5) as usize;
+    let of = |s: &Scene, lane: usize, ticks: usize| {
+        let n = |m: &Moves, t: &Toll| t.by(half(s, m, lane) + ticks);
+        (n(&s.real, &s.real_hits[lane]), n(&s.ours, &s.our_hits[lane]))
+    };
+    if let Some(s) = far() {
+        // Big and behemoth biters, and behemoth spitters: the others take longer than the recording.
+        for lane in [2, 3, 7] {
+            for ticks in [300, 600, 900] {
+                let (game, ours) = of(s, lane, ticks);
+                close(&format!("lane {lane}, turrets far: walls down after {ticks}"), game.0 as f64, ours.0 as f64, 4.0);
+            }
+            let (game, ours) = of(s, lane, 1 << 20);
+            close(&format!("lane {lane}, turrets far: walls down in the end"), game.0 as f64, ours.0 as f64, 2.0);
+        }
+        let (mut game, mut ours) = (0.0, 0.0);
+        for lane in MIXED..LANES {
+            let (g, o) = of(s, lane, 600);
+            (game, ours) = (game + g.0 as f64, ours + o.0 as f64);
+        }
+        close("raids, turrets far: walls down after 600", game, ours, 20.0);
+    }
+    if let Some(s) = near() {
+        for lane in MIXED..LANES {
+            let (game, ours) = of(s, lane, 600);
+            close(&format!("lane {lane}, turrets near: walls down after 600"), game.0 as f64, ours.0 as f64, 4.0);
+            close(&format!("lane {lane}, turrets near: turrets down after 600"), game.1 as f64, ours.1 as f64, 2.0);
+        }
+    }
+}
+
 /// `TP_NOTES=1 cargo test --test raids look -- --nocapture` prints both side by side.
 #[test]
 fn look() {
     if std::env::var("TP_NOTES").is_err() {
         return;
     }
-    for name in ["trace-raids", "trace-raids-near"] {
-        let Some(s) = play(name) else { continue };
+    for (name, s) in [("far", far()), ("near", near())] {
+        let Some(s) = s else { continue };
         for lane in 0..LANES {
             println!("{name}, lane {lane}, {}", if lane < MIXED { &s.kind[s.of(lane..lane + 1).next().unwrap()] } else { "all kinds" });
             for (who, m, toll) in [("game", &s.real, &s.real_hits[lane]), ("ours", &s.ours, &s.our_hits[lane])] {
@@ -237,6 +339,8 @@ fn look() {
                     x.len(), at(&x, 0.1), at(&x, 0.5), at(&x, 0.9), at(&when, 0.0), at(&when, 0.5), at(&when, 1.0),
                     toll.after(300), toll.after(600), toll.after(1200), toll.after(2400), toll.turrets.first().map(|t| t - toll.first.unwrap()),
                 );
+                let half = at(&when, 0.5) as usize;
+                println!("  {who}: from when half of them stand, fallen after 100 {:?}, 200 {:?}, 300 {:?}, 400 {:?}, 600 {:?}, 900 {:?}; at the end {:?}", toll.by(half + 100), toll.by(half + 200), toll.by(half + 300), toll.by(half + 400), toll.by(half + 600), toll.by(half + 900), toll.by(usize::MAX));
             }
         }
         println!("turrets at {}", s.turrets / 256);

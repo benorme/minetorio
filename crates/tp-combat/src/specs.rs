@@ -22,7 +22,11 @@ pub mod class {
     pub const MILITARY: u8 = 2;
     pub const STRUCTURE: u8 = 4;
     pub const NEST: u8 = 8;
-    pub const ALL: u8 = 15;
+    /// Walls and gates. Nobody goes for one, but whoever finds one in the way attacks it.
+    pub const BARRIER: u8 = 16;
+    pub const ALL: u8 = 31;
+    /// How many there are.
+    pub const COUNT: u8 = 5;
 }
 
 macro_rules! spec_id {

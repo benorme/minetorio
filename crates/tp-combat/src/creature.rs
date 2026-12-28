@@ -33,6 +33,8 @@ impl Combat {
             since: 0,
             origin: pos,
             strike: 0,
+            at_wall: false,
+            wall: pos,
             listed: false,
         });
         let id = self.add_body(Kind::Creature, self.creature_specs[spec.idx()].body, surface, force, pos, spec.0 as u32, c);
@@ -105,8 +107,10 @@ impl Combat {
     pub(crate) fn chase(&mut self, c: u32, target: Ref) {
         let now = self.turn();
         let at = self.bodies[self.creatures[c].body].pos;
+        let wall = self.is_wall(target);
         let cr = &mut self.creatures[c];
         (cr.target, cr.since, cr.origin) = (target, now, at);
+        cr.at_wall &= wall;
         self.set_state(c, State::Chase);
     }
     /// Stands still and attacks when it is ready.
@@ -125,12 +129,20 @@ impl Combat {
     pub(crate) fn resume(&mut self, c: u32) {
         self.creatures[c].target = Ref::NONE;
         let g = self.creatures[c].group;
+        if self.creatures[c].at_wall && g != NIL && self.groups[g].purpose != Purpose::Home as u8 {
+            if let Some(t) = self.behind_the_wall(c).or_else(|| self.next_wall(c)) {
+                self.chase(c, t);
+                return;
+            }
+        }
+        self.creatures[c].at_wall = false;
         if g == NIL {
             let away = self.bodies[self.creatures[c].body].pos != self.creatures[c].home;
             self.set_state(c, if away { State::Return } else { State::Rest });
         } else if self.groups[g].phase == Phase::Hunt as u8 {
             // What can shoot comes first: whoever has broken a wall goes on
-            // through the gap and leaves the rest of it alone.
+            // through the gap and leaves the rest of it alone. Nor does anyone
+            // turn on it when nothing else is left.
             let s = &self.creature_specs[self.creatures[c].spec.idx()];
             let (mask, vision) = (s.attack.mask, s.vision);
             let armed = self.nearest_enemy(c, mask & class::MILITARY, vision);
@@ -141,6 +153,27 @@ impl Combat {
         } else {
             self.set_state(c, State::March);
         }
+    }
+
+    fn is_wall(&self, r: Ref) -> bool {
+        self.deref(r).is_some_and(|b| self.body_spec(b).class == class::BARRIER)
+    }
+    fn behind_the_wall(&self, c: u32) -> Option<Ref> {
+        let mask = self.creature_specs[self.creatures[c].spec.idx()].attack.mask;
+        self.nearest_enemy(c, mask & class::MILITARY, self.tuning.armed_near)
+    }
+    /// The nearest piece of wall that is not too far from where it came to it.
+    fn next_wall(&self, c: u32) -> Option<Ref> {
+        let (b, first) = (&self.bodies[self.creatures[c].body], self.creatures[c].wall);
+        let half = self.body_spec(b).half;
+        let (slack, along) = ((self.max_half + half.x.max(half.y)) as u32, self.tuning.along_wall);
+        let plane = class::BARRIER.trailing_zeros() as u8;
+        let best = self.index.nearest(b.surface, plane, b.pos, 2 * along, slack, None, |_, n| {
+            let d = gap2(b.pos, half, n.pos, n.half);
+            let near = d <= sq(2 * along) && gap2(first, Pos::default(), n.pos, n.half) <= sq(along);
+            (near && self.hostile(b.force, n.force)).then_some(d)
+        });
+        best.map(|(_, id)| self.make_ref(id))
     }
 
     fn nearest_enemy(&self, c: u32, mask: u8, reach: u32) -> Option<Ref> {
@@ -154,7 +187,7 @@ impl Combat {
             })
         };
         // Structures are the most common, and other creatures mostly friends.
-        let best = (0..4).rev().filter(|p| mask >> p & 1 != 0).fold(None, near);
+        let best = (0..class::COUNT).rev().filter(|p| mask >> p & 1 != 0).fold(None, near);
         best.map(|(_, id)| self.make_ref(id))
     }
 
@@ -350,6 +383,13 @@ impl Combat {
             self.enters(id);
         }
         if let Some(target) = met {
+            let (wall, along) = (self.is_wall(target), self.tuning.along_wall);
+            let cr = &mut self.creatures[c];
+            // Not at the end of the stretch it has just taken down.
+            if wall && !cr.at_wall && dist2(cr.wall, pos) > sq(2 * along) {
+                cr.wall = pos;
+            }
+            cr.at_wall = wall;
             self.attack(c, target);
         }
     }

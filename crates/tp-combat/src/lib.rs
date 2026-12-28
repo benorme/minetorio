@@ -266,6 +266,9 @@ record! {
         origin: Pos,
         /// Next blow, and the earliest tick for one.
         strike: u64,
+        /// It is busy with a wall, and here it came to this or the last one.
+        at_wall: bool,
+        wall: Pos,
     }
     derived {
         listed: bool,
@@ -683,7 +686,7 @@ impl Combat {
     // Specs. All bodies come first.
 
     pub fn add_body_spec(&mut self, s: BodySpec) -> BodySpecId {
-        assert!(s.health > 0 && s.class.is_power_of_two() && s.class <= class::NEST);
+        assert!(s.health > 0 && s.class.is_power_of_two() && s.class <= class::BARRIER);
         assert!(self.bodies.len() == 0, "body specs come before bodies");
         assert!(s.half.x >= 0 && s.half.y >= 0);
         self.max_half = self.max_half.max(s.half.x).max(s.half.y);
@@ -923,7 +926,7 @@ impl Combat {
 
     fn counts_as_structure(&self, b: &Body) -> bool {
         matches!(Kind::from_u8(b.kind), Some(Kind::Structure | Kind::Turret))
-            && self.body_spec(b).class & (class::STRUCTURE | class::MILITARY) != 0
+            && self.body_spec(b).class & (class::STRUCTURE | class::MILITARY | class::BARRIER) != 0
             && !self.forces[b.force as usize].hive
     }
 
@@ -965,7 +968,7 @@ impl Combat {
             return;
         }
         let mut heir = NIL;
-        for plane in 0..4 {
+        for plane in 0..class::COUNT {
             self.index.in_rect(surface, plane, Rect::around(Pos::from_tile(x, y), self.max_half + FX), |i, n| {
                 let (x0, y0, x1, y1) = tiles(n.pos, n.half);
                 let there = (x0..=x1).contains(&x) && (y0..=y1).contains(&y);

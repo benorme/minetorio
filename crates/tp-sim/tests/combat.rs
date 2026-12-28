@@ -127,9 +127,10 @@ fn a_polluting_factory_is_raided_defended_and_mended() {
         if round == 20 {
             d.act(ActionKind::DebugPollution { surface: S, cx: 2, cy: 0, amount: 500 });
         }
-        // More than the guns can stop at once.
+        // More than the guns can stop at once, but not so many that they lose them all:
+        // whoever is through the wall goes for the guns first.
         if round == 60 {
-            creatures(&mut d, "zzz-gnasher", 75, 0, 24, true);
+            creatures(&mut d, "zzz-gnasher", 75, 0, 20, true);
         }
         d.run(100);
         for e in d.events() {
