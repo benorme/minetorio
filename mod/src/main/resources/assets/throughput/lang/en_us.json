@@ -2,6 +2,7 @@
 	"itemGroup.throughput": "Throughput",
 	"key.category.throughput.factory": "Factory",
 	"key.throughput.rotate": "Turn the machine in hand",
+	"key.throughput.alt_view": "Show what machines are set to",
 	"key.throughput.statistics": "Production statistics",
 	"key.throughput.toolbar_other": "Toolbar: other row",
 	"key.throughput.toolbar_choose": "Toolbar: hold and press a number for that row",

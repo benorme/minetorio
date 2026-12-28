@@ -262,7 +262,7 @@ fn copy(w: &World, p: &Plan) -> World {
                 }
             }
             let done = matches!(v.state, CrafterState::Crafting | CrafterState::OutputFull).then_some(v.progress as f64 / 65536.0);
-            b.craft(id, CraftProgress { done, bonus: v.bonus_progress, cycles: v.cycles });
+            b.craft(id, CraftProgress { done, bonus: v.bonus_progress, cycles: v.cycles, looked: false });
             b.burner(id, v.fuel_energy);
         }
         if let Some(v) = w.drill_view(id) {

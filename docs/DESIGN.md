@@ -450,8 +450,7 @@ progress between where it began and the point it goes to.
 - An export does not say when a part-filled hand last took something, nor which way an arm made its
   last half turn. It is restored as if it had just taken it (`inserter_restore`).
 - On bare ground a taker with several items on its tile takes from the last slot, and of two
-  givers for one spot the one whose turn comes first lays; neither is recorded. A drill whose front
-  is bare ground waits; in the game it lays its ore there. Players cannot drop or pick up yet.
+  givers for one spot the one whose turn comes first lays; neither is recorded. Players cannot drop or pick up yet.
 
 ## 9. Machines (`tp-sim`)
 
@@ -467,6 +466,7 @@ runs along with the craft and pays out a tick after it is full, which may be in 
 does not fit, the craft is `PAUSED`. A rocket silo with all the parts it can use starts nothing
 and only shows as full (`crafter/silo.rs`). Long before a machine is full, at as many crafts'
 worth of product as it stocks of ingredients, arms bring it nothing more (`crafter_backed_up`).
+A machine that picks its recipe from the input is fed longer, until the next craft would not fit.
 Output slots grow when a new quality appears. Modules, beacons, quality, research and recipe are
 folded into the job length, draw, productivity and quality chance when one of them changes, never
 per tick; no effect takes speed or consumption below a fifth. Automation stocks
@@ -480,6 +480,21 @@ it began with, nor below its kind's minimum (`ResourceProto::least`); a chunk ke
 its wells began with (`Surface::well`). Quality modules in a drill improve pieces as in a machine;
 without them every piece is plain. At rest a drill draws nothing, where a crafter always draws a
 thirtieth of its rate on top. Some ores need a fluid; some yield one, an infinite ore in proportion to what is left.
+
+**Outlets** (`outlet.rs`). Drills give their goods away by themselves, and so does every crafter
+whose prototype says where (`CrafterProto::outlet`, from the prototype's place for results; in the
+reference save only recyclers have one). An outlet leads onto a belt, into a chest or machine, or onto
+bare ground, turns with its machine, and is looked up when something changes in front of it. On a
+belt a piece goes onto the lane on whose side the point lies, by the same rule as a drill's or an
+arm's; crafters lay piles as high as research allows, always of one kind. The ground takes one piece,
+and the next when that is gone. An arm fills a machine up to what it stocks, an outlet to a stack and
+four of the largest hands (`port_pour`, `OUTLET_HANDS`). A blocked outlet sleeps on the gap in the
+belt, on the store or on the pile, and costs nothing.
+Measured on 26 recorded scenes (`crafter/outlet.rs`): what was left inside goes first, the first slot
+first, and while that is stuck nothing else of it moves. A craft that ends then offers each kind it
+made at once, so a machine gets the kind it wants past an older one that is stuck. This begins only
+when the machine has once begun a tick with something inside; until then a store gets all of a craft a
+tick after its end, and a belt one piece at its end and the rest from the next tick on.
 
 **Labs** wear down an opened pack of each kind at its own pace; a job runs until the next one is
 used up, and the force is credited at its end. What is left of opened packs is kept in 1/2^30.
@@ -500,6 +515,8 @@ draws its idle power.
 **Open differences**
 
 - Which tile a drill goes to next is not known; here it is the next in row order.
+- Whether a new recipe or a new neighbour makes the game look again at what is in front of an outlet is
+  not recorded; here a new neighbour does. An export does not say whether a machine has looked.
 - Beacons count towards the number on a machine even when empty or without power; the constant
   is in `beacon.rs`, not `tune.rs`.
 
@@ -599,7 +616,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 17)
+## 12. C ABI (`tp-ffi`, version 20)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -627,6 +644,8 @@ i32  tp_view_set(void* w, u32 view, u16 surface, i32 cx, i32 cz, u16 near_radius
 i32  tp_frame_acquire(void* w, u32 view, const u8** ptr, u32* len)
 i32  tp_query_chunk(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
+i32  tp_query_marks(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
+i32  tp_query_marks_of(void* w, const u32* ids, u32 n, u8* buf, u32 cap)
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_player_force(void* w, u16 player)
 i32  tp_stats(void* w, u8* buf, u32 cap)
@@ -697,6 +716,14 @@ with their slots, and a list of facts `{key, unit, value i64}`. The unit says ho
 value, so one generic screen can show any class and a new fact does not change the layout. Then
 come *parts* `{tag, length, bytes}` for settings and state too rich for a fact; a reader skips
 tags it does not know (`parts.rs`).
+
+**Marks query.** What the Alt view shows (section 15) of the machines whose north-west tile lies in a chunk, eight bytes
+a mark: where it goes, what it is, its quality. Trains are asked for by id. A tick waits for readers that are inside, and
+this is asked again and again, so a chunk is read in goes of at most `BUDGET`, with the lock let go in between, and under
+it things are only copied. In every chunk of the big imported factory (28,366, on a busy ten-core machine, the best of five) half the goes took under
+1.2 us, 99.9 % under 18 and the longest 42; the fullest chunk took 14 goes and 93 us in all. The answer begins with a sum
+over the rest, so a reader knows one that has not changed before it looks into it. It is a view: nothing of it is in a
+snapshot or a checksum, and nothing in the tick keeps it.
 
 **Open differences**
 
@@ -1040,6 +1067,37 @@ set back by a length of its own (`HerdMesh.MOUTH`): the mouth is about in the mi
 bites, not the head behind it. It turns about its place, and its legs walk as it does. The meshes of all creatures are
 made as the models are read, and the first frame of a world draws one of each and one shot, unseen, so
 that no pipeline is made in the middle of a first fight.
+
+**The Alt view.** A key of ours (left Alt, Option on a Mac, to be changed in Minecraft's controls) lays what machines are set
+to over the picture, and takes it away again. It is the client's own and reaches the server in no way.
+
+- *When it asks* (`AltView`). Off, nothing is asked, kept or drawn. On, a thread of its own asks for the 7 by 7 sim chunks
+  round the camera: at once when an event told of a change in one, else the nearest nine twice a second and the rest every
+  four seconds, as nothing announces what comes and goes in chests, tanks and turrets. At most a hundred a second, five at
+  a time, and none before the last five are answered: on a slow computer the marks get older, not the belts slower.
+- *What it draws* (`AltMarks`, `AltIcons`). One buffer and one draw to a chunk, written again only when its answer changed.
+  The graphics chip turns the pictures to the camera, sizes them and lets them fade, so a frame costs the draws and
+  nothing by machine. Carriages are the exception: their few marks are copied each frame to where the renderer draws them.
+- *Size.* A machine's icon is about 0.6 of its shorter side, for a large one less, and is held between 2 and 13 % of the
+  picture's height. Each picture goes by its own size: it fades from 1.1 % and is gone at 0.6 %. So modules, arms and belts
+  vanish long before what a foundry makes, and a dense base seen from far off has no carpet over it.
+- *What hides it.* The marks are drawn when the world is finished, before the hand (`GameRendererMixin`), and are tested
+  against the world's depth as if they were on the near side of their machine: it does not hide them, and what stands
+  before it does.
+- *What it shows.* Recipes with their quality, and modules in a row below; what a drill digs; filters of arms (struck
+  through if they name what is left alone), splitters, pumps, storage chests, wagons and asteroid collectors; the side a
+  splitter prefers; the way of buried belts, loaders and arms; what is in chests, wagons, tanks and at the ends of buried pipes, of
+  many things the four there is most of; what requesting and buffer chests ask for, instead of what is in them; ammunition; what a
+  combinator reckons, and with what; where pipes join a machine, the fluid that its recipe has there and a blue arrow in or out; icon and text of display panels; the names of train stops; better quality of any of these as
+  violet diamonds at the picture's lower left, one for each step and as in the menus, and a machine's own beside its icon. Not
+  as bars: by those the item icons themselves tell a fast belt from a slow one.
+- *Joints of pipes* lie on the edge of the machine, low, and unlike its other marks it hides those on its far side: else nobody
+  could tell which side they are on. A drill shows them only where a fluid is wanted, pipes, tanks and pumps never.
+- *Not sure.* Taken from memory of the original, not looked up: whether it shows the ore under a drill, the arrows of
+  arms without being told to in its settings, science packs in labs, fuel in boilers, reactors and engines, the requests of hubs and landing pads, the
+  item in a rocket, and a requester's contents beside its requests. Of these we show the ore and
+  the arrows of arms and leave the rest out. It has one mark for the quality of anything placed; we have it only on
+  machines that show something else too. The core keeps no filters of loaders, so none are shown.
 
 **Track** is laid by `TrackKit` as `art/field/TRACK.md` says: each kind of piece is made once for each
 turn and height when the models are bound, and a chunk's mesh only takes those with an offset. The

@@ -1116,24 +1116,25 @@ fn a_machine_takes_the_whole_hand() {
     assert_eq!(made(&d, "glow-bead"), 20);
 }
 
+/// The first lump goes onto the bare ground, and there is no room for the second.
 #[test]
 fn a_blocked_drill_stands_still_with_its_yield_inside() {
     let mut d = Driver::new(t::protos());
     d.build("auger", 0, 1);
     d.ore(0, 1, 3, 3, 1000);
-    d.run(120);
-    assert_eq!(made(&d, "murk-lump"), 1);
+    d.run(240);
+    assert_eq!(made(&d, "murk-lump"), 2);
     d.run(50);
     let v = d.world.drill_view(d.at(1, 2)).unwrap();
-    assert_eq!((v.state, made(&d, "murk-lump")), (DrillState::OutputFull, 1));
+    assert_eq!((v.state, made(&d, "murk-lump")), (DrillState::OutputFull, 2));
     d.build("bin", 1, 0);
     d.run(2);
-    assert_eq!((d.count(d.at(1, 0), role::MAIN, "murk-lump"), made(&d, "murk-lump")), (1, 1));
+    assert_eq!((d.count(d.at(1, 0), role::MAIN, "murk-lump"), made(&d, "murk-lump")), (1, 2));
     // Then it takes a whole cycle for the next.
     d.run(115);
-    assert_eq!(made(&d, "murk-lump"), 1);
+    assert_eq!(made(&d, "murk-lump"), 2);
     d.run(5);
-    assert_eq!((d.count(d.at(1, 0), role::MAIN, "murk-lump"), made(&d, "murk-lump")), (2, 2));
+    assert_eq!((d.count(d.at(1, 0), role::MAIN, "murk-lump"), made(&d, "murk-lump")), (2, 3));
 }
 
 #[test]

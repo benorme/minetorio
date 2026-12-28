@@ -138,7 +138,7 @@ public final class Bar {
 			presses++;
 		}
 
-		number |= Arrays.stream(numbers).anyMatch(k -> k.isDown() || ((KeyMappingAccessor) k).throughput$clicks() > 0);
+		number |= Arrays.stream(numbers).anyMatch(k -> k.isDown() || ((KeyMappingAccessor) k).getClickCount() > 0);
 
 		if (!OTHER.isDown()) {
 			if (presses > 0 && !number) {
