@@ -68,7 +68,7 @@ public final class DynamicRenderer {
 	private static final int ROBOT_HEIGHT = 5 * Scale.BLOCKS_PER_TILE;
 	private static final int TALLEST = 10 * Scale.BLOCKS_PER_TILE;
 	/** What hangs over the edge of a chunk, in blocks. */
-	private static final int OVERHANG = 3 * Scale.BLOCKS_PER_TILE;
+	private static final int OVERHANG = 4 * Scale.BLOCKS_PER_TILE;
 	/** How far the camera gets from the point instances count from, so that floats stay fine enough. */
 	private static final int STRAY = 512;
 	/** The clock the shaders get starts over after so many ticks, a whole number of turns of all that follows it. */
@@ -1332,7 +1332,7 @@ public final class DynamicRenderer {
 			}
 
 			c.flockDue = Math.min(c.flockDue, f.from + Herd.FALL);
-			target(c, f.x, f.z, f.kind);
+			target(c, f.x, f.z, f.facing, f.kind);
 			c.flock.fall(f.kind, (float) (f.x * (double) FX - c.cx * Scale.CHUNK), (float) (f.z * (double) FX - c.cz * Scale.CHUNK), f.facing, f.strides,
 					Math.floorMod(f.from, CLOCK), (f.body & 1) == 0, c.light(f.x >> 8, f.z >> 8));
 		}
@@ -1342,41 +1342,46 @@ public final class DynamicRenderer {
 			HerdMesh.Kind kind = kind(r.proto());
 
 			if (kind != null && kind.ring == null && !fell(c, r) && c.ready(cell(r.x() >> 8, r.z() >> 8))) {
-				target(c, r.x(), r.z(), kind);
+				target(c, r.x(), r.z(), (r.facing() & 0xFFFF) / 65536f, kind);
 				c.flockTurns |= creature(c.flock, kind, r, tick, c.cx * Scale.CHUNK, c.cz * Scale.CHUNK, c.light(r.x() >> 8, r.z() >> 8));
 			}
 		}
 	}
 
-	private static void target(Chunk c, int x, int z, HerdMesh.Kind kind) {
-		int n = c.targeted++ * 3;
+	private static void target(Chunk c, int x, int z, float facing, HerdMesh.Kind kind) {
+		int n = c.targeted++ * TARGET;
 
 		if (n == c.targets.length) {
-			c.targets = Arrays.copyOf(c.targets, Math.max(24, n * 2));
+			c.targets = Arrays.copyOf(c.targets, Math.max(8 * TARGET, n * 2));
 		}
 
 		c.targets[n] = x;
 		c.targets[n + 1] = z;
 		c.targets[n + 2] = Float.floatToRawIntBits(kind.top);
+		c.targets[n + 3] = Float.floatToRawIntBits(kind.backX(facing));
+		c.targets[n + 4] = Float.floatToRawIntBits(kind.backZ(facing));
 	}
 
-	/** How high to hit at a place: near the top of the creature that is there, as there may be a wall before it, or 0 if none is. */
-	private float aim(int x, int z) {
+	/**
+	 * Where to hit at a place, into {@link #aimed}: how far from it the body of the creature is that is there, and how high near its top, as
+	 * there may be a wall before it. All 0 if none is.
+	 */
+	private void aim(int x, int z) {
 		Chunk c = this.chunks.get(BlockPos.asLong(x >> 13, 0, z >> 13));
 		long least = AIMED * AIMED;
-		float top = 0;
+		Arrays.fill(this.aimed, 0);
 
-		for (int i = 0, n = c == null ? 0 : c.targeted * 3; i < n; i += 3) {
+		for (int i = 0, n = c == null ? 0 : c.targeted * TARGET; i < n; i += TARGET) {
 			long dx = c.targets[i] - x;
 			long dz = c.targets[i + 1] - z;
 
 			if (dx * dx + dz * dz < least) {
 				least = dx * dx + dz * dz;
-				top = Float.intBitsToFloat(c.targets[i + 2]);
+				this.aimed[0] = Float.intBitsToFloat(c.targets[i + 3]);
+				this.aimed[1] = Float.intBitsToFloat(c.targets[i + 2]) * AIM;
+				this.aimed[2] = Float.intBitsToFloat(c.targets[i + 4]);
 			}
 		}
-
-		return top * AIM;
 	}
 
 	/** The core said so before it said what is left. */
@@ -1395,6 +1400,9 @@ public final class DynamicRenderer {
 	/** How far one may have gone since it was aimed at, in the core's units, and how high it is hit, as a part of its height. */
 	private static final long AIMED = 2 * Layout.FX;
 	private static final float AIM = 0.85f;
+	/** Ints to a creature that may be hit. */
+	private static final int TARGET = 5;
+	private final float[] aimed = new float[3];
 
 	/** One that died in the tick {@code from}, as it was seen last. */
 	private record Fallen(HerdMesh.Kind kind, int body, int life, int x, int z, float facing, float strides, long from) {
@@ -1415,11 +1423,11 @@ public final class DynamicRenderer {
 		// Nobody lays out a chunk that is not on screen, however many die in it.
 		c.fallen.removeIf(f -> this.lastTick >= f.from + Herd.FALL);
 		int w = this.walkers.find(e.body(), e.life());
-		c.fallen.add(new Fallen(kind, e.body(), e.life(), e.x(), e.z(), w < 0 ? (e.facing() & 0xFFFF) / 65536f : this.walkers.facing(w), w < 0 ? 0 : this.walkers.strides(w),
-				this.lastTick));
+		float facing = w < 0 ? (e.facing() & 0xFFFF) / 65536f : this.walkers.facing(w);
+		c.fallen.add(new Fallen(kind, e.body(), e.life(), e.x(), e.z(), facing, w < 0 ? 0 : this.walkers.strides(w), this.lastTick));
 		c.flockStale = true;
-		c.volley.death(effects(), DEATH * kind.top, (float) (e.x() * (double) FX - c.cx * Scale.CHUNK), (float) (e.z() * (double) FX - c.cz * Scale.CHUNK), this.lastTick,
-				c.light(e.x() >> 8, e.z() >> 8));
+		c.volley.death(effects(), DEATH * kind.top, (float) (e.x() * (double) FX - c.cx * Scale.CHUNK) + kind.backX(facing),
+				(float) (e.z() * (double) FX - c.cz * Scale.CHUNK) + kind.backZ(facing), this.lastTick, c.light(e.x() >> 8, e.z() >> 8));
 		this.shotsMoved = true;
 	}
 
@@ -1444,10 +1452,11 @@ public final class DynamicRenderer {
 
 	/** Adds one, counted from a place in blocks; true while it is still seen to turn. */
 	private boolean creature(Herd.Flock to, HerdMesh.Kind kind, SectionFrame.Creature r, long tick, int fromX, int fromZ, int light) {
-		int w = this.walkers.seen(r.body(), r.life(), tick, r.x(), r.z(), r.facing(), kind.strides);
+		float arm = kind.back / Scale.BLOCKS_PER_TILE;
+		int w = this.walkers.seen(r.body(), r.life(), tick, r.x(), r.z(), r.facing(), kind.strides, arm);
 		float turning = this.walkers.turning(w);
 		to.add(kind, (float) (r.x() * (double) FX - fromX), 0, (float) (r.z() * (double) FX - fromZ), kind.size, this.walkers.facing(w), turning, this.walkers.strides(w),
-				(float) Math.hypot(r.vx(), r.vz()) * TILE * kind.strides, r.pause() == 0 ? 0 : Herd.begins(r, tick, kind.muzzle != null), r.pause(), r.vx(), r.vz(), light, -1);
+				((float) Math.hypot(r.vx(), r.vz()) * TILE + Herd.Walkers.round(turning, arm)) * kind.strides, r.pause() == 0 ? 0 : Herd.begins(r, tick, kind.muzzle != null), r.pause(), r.vx(), r.vz(), light, -1);
 		return turning != 0;
 	}
 
@@ -1600,11 +1609,12 @@ public final class DynamicRenderer {
 		float ahead = muzzle == null ? SPIT_AHEAD : muzzle[0] * BakedTpModel.BLOCK;
 		float x = (float) (fromX * (double) FX - c.cx * Scale.CHUNK);
 		float z = (float) (fromZ * (double) FX - c.cz * Scale.CHUNK);
-		float dx = (toX - fromX) * FX;
-		float dz = (toZ - fromZ) * FX;
+		aim(toX, toZ);
+		float dx = (toX - fromX) * FX + this.aimed[0];
+		float dz = (toZ - fromZ) * FX + this.aimed[2];
 		float part = Math.min(0.8f, ahead / Math.max(0.01f, (float) Math.hypot(dx, dz)));
 		c.volley.add(effects(), look, x + dx * part, muzzle == null ? SPIT_HEIGHT : muzzle[1] * BakedTpModel.BLOCK, z + dz * part, x + dx, z + dz,
-				aim(toX, toZ), leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
+				this.aimed[1], leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
 	}
 
 	/** What the last whole frame cost the processor here, in ms. */

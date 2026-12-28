@@ -156,6 +156,26 @@ def raw(im):
     return buf.getvalue()
 
 
+def tooltip():
+    """The ground of a tooltip and its edge, for the game to stretch: in the colours the game shows them in, but nothing shines through."""
+    size, dark, edge = 32, (16, 0, 16, 255), ((36, 0, 91), (24, 0, 51))
+    ground, frame = Image.new("RGBA", (size, size)), Image.new("RGBA", (size, size))
+    for x in range(8, size - 8):                    # a texel wider than its edge on each side, but not at the corners
+        for y in range(8, size - 8):
+            if x not in (8, size - 9) or y not in (8, size - 9):
+                ground.putpixel((x, y), dark)
+    for y in range(9, size - 9):
+        t = min(1, max(0, (y - 10) / (size - 21)))
+        for x in range(9, size - 9) if y in (9, size - 10) else (9, size - 10):
+            frame.putpixel((x, y), (*(round(a + (b - a) * t) for a, b in zip(*edge)), 255))
+    out = {}
+    for name, im, more in (("background", ground, {"border": 9}), ("frame", frame, {"border": 10, "stretch_inner": True})):
+        at = "textures/gui/sprites/tooltip/opaque_%s.png" % name
+        out[at] = raw(im)
+        out[at + ".mcmeta"] = (json.dumps({"gui": {"scaling": {"type": "nine_slice", "width": size, "height": size, **more}}}, indent=1) + "\n").encode()
+    return out
+
+
 THINNEST = .08      # the share of its square that an item's picture must cover; a needle of a thing covers .12
 
 
@@ -354,6 +374,7 @@ def build(all_=False):
         files["textures/effect/%s.png" % name] = png(face)
     for s in effects.HAZE:                          # the one place alpha is not 0 or 255
         files["textures/effect/haze_%d.png" % s] = png(*effects.haze(s))
+    files.update(tooltip())
     files["laying.json"] = (json.dumps(laid, indent=1) + "\n").encode()
     files["track.json"] = field().track_json().encode()                 # the rule and its one texture: field/TRACK.md
     files[field().TRACK_PNG] = raw(field().image(field().track.export()[1]))
