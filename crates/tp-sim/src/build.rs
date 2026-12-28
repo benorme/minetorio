@@ -181,7 +181,12 @@ impl WorldBuilder {
         if taken {
             return Err(Reject::Blocked);
         }
-        Ok(self.w.place(info, class, p.solid, self.auto_wires))
+        let id = self.w.place(info, class, p.solid, self.auto_wires);
+        // It is not new and has what `burner` gives it.
+        if let Some(i) = self.w.inserter_row(id) {
+            self.w.arm_heat_set(i, 0);
+        }
+        Ok(id)
     }
 
     /// Which way a cliff runs, by its name in [`crate::view::shape::CLIFF`]. False if
@@ -253,6 +258,7 @@ impl WorldBuilder {
         match self.w.ents.locate(id) {
             Some((Class::Crafter, i)) => self.w.crafter_set_fuel(i, uj),
             Some((Class::Drill, i)) => self.w.drill_set_fuel(i, uj),
+            Some((Class::Inserter, i)) => self.w.arm_heat_set(i, uj),
             Some((c @ (Class::Boiler | Class::Generator), i)) => self.w.fire_set(c, i, uj),
             _ => self.count(false),
         }

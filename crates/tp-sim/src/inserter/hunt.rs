@@ -219,7 +219,7 @@ impl World {
             return self.inserter_swing(i, ToDrop, at);
         }
         // A target that wants nothing now stops it, full hand or not.
-        let wanting = if h.count > 0 { goal > 0 } else { h.flags & DST_LANE != 0 || h.dst >= GROUND || self.port_wants_any(EntityId(h.dst)) };
+        let wanting = if h.count > 0 { goal > 0 } else { h.flags & DST_LANE != 0 || h.dst >= GROUND || self.port_wants_any(EntityId(h.dst)) || self.arm_hungers(i) };
         let s = h.surface.idx();
         let net = &self.belts[s].net;
         let mut u = self.inserters.hunts[i];

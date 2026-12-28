@@ -239,6 +239,7 @@ pub fn protos() -> Prototypes {
         fuel_slots: 1,
         burnt_slots: 1,
         drain: 0,
+        start: 0,
     };
     let arm = |rotation: f64, reach: i32, bulk: bool| EntityData::Inserter {
         rotation,
@@ -254,6 +255,13 @@ pub fn protos() -> Prototypes {
         turn_energy: parse_energy("5kJ").unwrap(),
         source: electric,
     };
+    // One that burns fuel and comes with some of it lit.
+    let mut coal = arm(0.013, 1, false);
+    if let EntityData::Inserter { extension, move_energy, turn_energy, source, .. } = &mut coal {
+        let start = parse_energy("500kJ").unwrap();
+        (*extension, *source) = (0.035, EnergySource { burnt_slots: 0, start, ..kiln_fire });
+        (*move_energy, *turn_energy) = (parse_energy("50kJ").unwrap(), parse_energy("50kJ").unwrap());
+    }
     // One with a hand of five that leaves with a full one only.
     let mut patient = arm(0.04, 1, true);
     if let EntityData::Inserter { waits_full, stack_bonus, belt_stack, .. } = &mut patient {
@@ -297,6 +305,7 @@ pub fn protos() -> Prototypes {
             fuel_slots: 1,
             burnt_slots: 1,
             drain: 0,
+            start: 0,
         },
         auto_recipe: true,
         input_slots: 1,
@@ -333,6 +342,7 @@ pub fn protos() -> Prototypes {
         ent("slat-dive", 1, 1, EntityData::Belt { kind: 1, speed: 8, max_distance: 5 }),
         ent("slat-fork", 2, 1, EntityData::Belt { kind: 2, speed: 8, max_distance: 0 }),
         ent("slat-hopper", 1, 2, EntityData::Belt { kind: 3, speed: 8, max_distance: 0 }),
+        ent("claw-coal", 1, 1, coal),
         ent("claw-slow", 1, 1, arm(0.014, 1, false)),
         ent("claw", 1, 1, arm(0.04, 1, false)),
         ent("claw-long", 1, 1, arm(0.02, 2, false)),

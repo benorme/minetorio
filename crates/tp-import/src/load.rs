@@ -308,6 +308,7 @@ impl Builder<'_> {
         match (self.cur.class, name) {
             (Live::Chest, "logistic_container_trash") => return Some(role::TRASH),
             (Live::Roboport, "roboport_material") => return Some(role::MAIN),
+            (Live::Inserter, "fuel") => return Some(role::FUEL),
             (Live::Turret, "turret_ammo" | "artillery_turret_ammo") => return Some(role::AMMO), // combat
             _ => {}
         }
