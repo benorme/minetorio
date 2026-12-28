@@ -286,7 +286,8 @@ public final class Hologram {
 	static Matrix4f place(int arrow, float top, float w, float d, double eyeX, double eyeY, double eyeZ) {
 		double angle = arrow * Math.PI / 8;
 		boolean low = top <= LOW;
-		float size = Math.clamp(Math.min(w, d) / Scale.BLOCKS_PER_TILE * (low ? 1.15f : 0.7f), 1.15f, 4);
+		// On what is low it lies between the eye and whatever is behind, so it is smaller there.
+		float size = Math.clamp(Math.min(w, d) / Scale.BLOCKS_PER_TILE * (low ? 0.85f : 0.7f), low ? 0.85f : 1.15f, 4);
 		double off = low ? 0 : d / 2 + 0.15 + LONG * size;
 
 		if (!low && Math.hypot(eyeX - Math.sin(angle) * off, eyeZ + Math.cos(angle) * off) < LONG * size + 1) {

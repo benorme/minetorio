@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 13;
+pub const ABI_VERSION: u32 = 23;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;

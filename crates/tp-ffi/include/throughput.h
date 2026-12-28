@@ -55,7 +55,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 13
+#define TP_ABI_VERSION 23
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
