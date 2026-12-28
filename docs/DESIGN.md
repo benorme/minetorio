@@ -1376,8 +1376,13 @@ size.
 
 `Graph` draws the lines, there and wherever else a course is to be seen: in pixels of the window
 and not of the menu, as slanting pieces with soft edges, equally thick at every scale. The shape is
-made only for a new answer or another size; between answers it glides on with the clock. Where
+made only for a new answer, size or scale; between answers it glides on with the clock. Where
 several points fall on one pixel the lowest and the highest are kept.
+
+Its highest point lies at the upper edge, whatever it is; the round numbers below are the lines of the
+grid, with their figures in a strip on the left, and the unit stands above. The scale grows at once. It
+shrinks only when the highest point has sunk below 85 % of the height, or when another line is now the
+highest, and then glides for a quarter of a second.
 
 **Not to be had:** electricity on a surface with free power is not metered, and the answer says so
 (`free_power`). Of the time before an import only the totals of items and fluids are known.

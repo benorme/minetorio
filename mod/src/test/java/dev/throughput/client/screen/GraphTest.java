@@ -120,6 +120,57 @@ class GraphTest {
 	}
 
 	@Test
+	void theHighestPointLiesAtTheTopWhateverItIs() {
+		for (double peak : new double[] {0.07, 9, 65_100, 1.01e9}) {
+			double[][] p = paint(points(300, i -> i == 150 ? peak : peak / 3), 900, 200);
+			double[] row = Arrays.stream(p).mapToDouble(r -> Arrays.stream(r).max().orElse(0)).toArray();
+			assertTrue(Math.max(row[1], row[2]) > 0.4, "of " + peak + " nothing reaches the top");
+		}
+	}
+
+	@Test
+	void theScaleGrowsAtOnceAndShrinksOnlyWhenThereIsMuchRoom() {
+		Graph.Scale s = new Graph.Scale();
+		s.start(1000);
+		s.aim(900, false, 0);
+		assertEquals(1000, s.at(1000), "a little less moves nothing");
+		s.aim(1100, false, 1000);
+		assertEquals(1100, s.at(1000), "more is never cut off");
+		s.aim(500, false, 2000);
+		assertEquals(1100, s.at(2000));
+		assertTrue(s.at(2125) < 1100 && s.at(2125) > 500);
+		assertEquals(500, s.at(2250), 1e-9, "a quarter of a second");
+		// Another line is now the highest: the scale fits it, however little it differs.
+		s.aim(480, true, 3000);
+		assertEquals(480, s.at(3250), 1e-9);
+		// Growing again on the way down.
+		s.aim(100, false, 4000);
+		s.aim(300, false, 4240);
+		assertEquals(300, s.at(4240), 1e-9);
+		s.aim(0, true, 5000);
+		assertEquals(300, s.at(6000), 1e-9, "nothing has no scale");
+	}
+
+	@Test
+	void theGridStandsAtRoundNumbers() {
+		assertEquals(20_000, Graph.grid(65_100, 5), 1e-6);
+		assertEquals(10_000, Graph.grid(50_000, 5), 1e-6);
+		assertEquals(50_000, Graph.grid(120_000, 4), 1e-6);
+		assertEquals(0.1, Graph.grid(0.3, 3), 1e-9);
+
+		for (double top = 0.01; top < 1e12; top *= 1.037) {
+			for (int most = 3; most <= 5; most++) {
+				double lines = Math.floor(top / Graph.grid(top, most) * (1 + 1e-9));
+				assertTrue(lines >= 1 && lines <= most, top + ": " + lines + " of " + most);
+			}
+		}
+
+		assertEquals("20k 1.5M 50 0.2", String.join(" ", Graph.Unit.PER_MINUTE.figure(20_000, 6e4), Graph.Unit.PER_MINUTE.figure(1.5e6, 2e6), Graph.Unit.PER_MINUTE.figure(50, 80),
+				Graph.Unit.PER_MINUTE.figure(0.2, 0.7)));
+		assertEquals("GW 0.5 1.5", String.join(" ", Graph.Unit.WATT.name(1.9e9), Graph.Unit.WATT.figure(5e8, 1.9e9), Graph.Unit.WATT.figure(1.5e9, 1.9e9)));
+	}
+
+	@Test
 	void theLineReachesBothEdges() {
 		double[][] p = paint(points(300, i -> 3 + Math.sin(i / 9.0)), 700, 200);
 		assertTrue(column(p, 0) > 1.5 && column(p, 699) > 1.5);
