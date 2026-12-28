@@ -14,12 +14,15 @@ abstract class MeshPatch {
 	private final WeakReference<BlockAndTintGetter> level;
 	private final int chunkX;
 	private final int chunkZ;
+	private final int version;
 	private int last;
 
-	MeshPatch(BlockAndTintGetter level, BlockPos pos) {
+	/** {@code version} is that of what the patch is worked out from, read before it. */
+	MeshPatch(BlockAndTintGetter level, BlockPos pos, int version) {
 		this.level = new WeakReference<>(level);
 		this.chunkX = pos.getX() >> 4;
 		this.chunkZ = pos.getZ() >> 4;
+		this.version = version;
 		this.last = order(pos);
 	}
 
@@ -30,12 +33,14 @@ abstract class MeshPatch {
 	/**
 	 * Whether the build that {@code patch} was made for has now come to {@code pos}. The level
 	 * alone does not tell: Sodium has one for each thread and fills it anew. But a build
-	 * goes through the blocks of a layer in order, and comes to each once.
+	 * goes through the blocks of a layer in order, and comes to each once, so one that starts
+	 * no later than the last ended is told by that. It starts later only if other blocks
+	 * lie there now, and then {@link dev.throughput.client.StaticCache#version} has moved.
 	 */
-	static boolean goesOn(@Nullable MeshPatch patch, BlockAndTintGetter level, BlockPos pos) {
+	static boolean goesOn(@Nullable MeshPatch patch, BlockAndTintGetter level, BlockPos pos, int version) {
 		int now = order(pos);
 
-		if (patch == null || patch.level.get() != level || patch.chunkX != pos.getX() >> 4 || patch.chunkZ != pos.getZ() >> 4 || now <= patch.last) {
+		if (patch == null || patch.version != version || now <= patch.last || patch.chunkX != pos.getX() >> 4 || patch.chunkZ != pos.getZ() >> 4 || patch.level.get() != level) {
 			return false;
 		}
 

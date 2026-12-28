@@ -78,8 +78,8 @@ public final class OreField {
 		final int[] across = new int[PATCH * PATCH];
 		final int[] down = new int[PATCH * PATCH];
 
-		Patch(BlockAndTintGetter level, BlockPos at, ThroughputClient.View view, Kinds kinds, int x0, int z0) {
-			super(level, at);
+		Patch(BlockAndTintGetter level, BlockPos at, int version, ThroughputClient.View view, Kinds kinds, int x0, int z0) {
+			super(level, at, version);
 
 			for (int i = 0; i < this.at.length; i++) {
 				int x = x0 + i % SIDE - 1;
@@ -203,10 +203,11 @@ public final class OreField {
 
 		int x0 = x & -PATCH;
 		int z0 = z & -PATCH;
+		int version = view.statics().version();
 		Patch patch = LAST.get();
 
-		if (!MeshPatch.goesOn(patch, level, pos)) {
-			patch = new Patch(level, pos, view, kinds, x0, z0);
+		if (!MeshPatch.goesOn(patch, level, pos, version)) {
+			patch = new Patch(level, pos, version, view, kinds, x0, z0);
 			LAST.set(patch);
 		}
 

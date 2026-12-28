@@ -84,8 +84,8 @@ final class FloorModel implements BlockStateModel {
 		final int[] across = new int[PATCH * PATCH];
 		final int[] down = new int[PATCH * PATCH];
 
-		Patch(BlockAndTintGetter level, BlockPos pos, ThroughputClient.View view, Codes codes, int x0, int z0) {
-			super(level, pos);
+		Patch(BlockAndTintGetter level, BlockPos pos, int version, ThroughputClient.View view, Codes codes, int x0, int z0) {
+			super(level, pos, version);
 			this.x0 = x0;
 			this.z0 = z0;
 
@@ -198,10 +198,11 @@ final class FloorModel implements BlockStateModel {
 		int z = Scale.tile(pos.getZ());
 		int x0 = x & -PATCH;
 		int z0 = z & -PATCH;
+		int version = view.statics().version();
 		Patch patch = LAST.get();
 
-		if (!MeshPatch.goesOn(patch, level, pos)) {
-			patch = new Patch(level, pos, view, Codes.of(protos, laying), x0, z0);
+		if (!MeshPatch.goesOn(patch, level, pos, version)) {
+			patch = new Patch(level, pos, version, view, Codes.of(protos, laying), x0, z0);
 			LAST.set(patch);
 		}
 
