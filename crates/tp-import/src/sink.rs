@@ -135,8 +135,9 @@ pub trait Sink {
     /// output only.
     fn combinator(&mut self, unit: u64, params: Option<&CombinatorParams<'_>>, behavior: Option<&ControlBehavior<'_>>) -> Take;
     fn loose_item(&mut self, pos: Pos, stack: ItemStack) -> Take;
-    /// Damage a tree has from the air, 1 for none. Trees have no unit number.
-    fn tree(&mut self, stage: u32) -> Take;
+    /// What the air has done to a tree: its leaves, 1 for all of them, and how
+    /// grey it is, which older exports do not tell. Trees have no unit number.
+    fn tree(&mut self, stage: u32, grey: Option<u32>) -> Take;
     /// Classes the sim has no design for yet, whole: turrets, gates, vehicles,
     /// creatures, farms, platform parts, markers, lamps and speakers.
     fn special(&mut self, unit: u64, entity: &Entity<'_>) -> Take;
@@ -247,8 +248,8 @@ fn entity(e: &Entity<'_>, s: &mut impl Sink) -> Take {
     if let Class::LooseItem(Some(stack)) = &e.class {
         return s.loose_item(e.pos, stack.stack());
     }
-    if let Class::Scenery { tree_stage: Some(stage), .. } = &e.class {
-        return s.tree(*stage);
+    if let Class::Scenery { tree_stage: Some(stage), tree_grey, .. } = &e.class {
+        return s.tree(*stage, *tree_grey);
     }
     if unit == 0 {
         return Ok(());
@@ -432,7 +433,7 @@ impl Sink for Discard {
         rolling_stock(u: u64, s: &RollingStock);
         combinator(u: u64, p: Option<&CombinatorParams<'_>>, b: Option<&ControlBehavior<'_>>);
         loose_item(p: Pos, s: ItemStack);
-        tree(s: u32);
+        tree(s: u32, g: Option<u32>);
         special(u: u64, e: &Entity<'_>);
         creature(u: u64, c: &Conduct);
         movement(u: u64, v: Velocity);

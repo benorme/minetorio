@@ -102,3 +102,18 @@ pub const LAMP_LIGHT: u64 = 1 << 31;
 /// Cost only, not behaviour that a trace could show: arrivals nearer than this
 /// many ticks use the timing wheel, later ones a lane waiter.
 pub const ARRIVAL_TIMER: u32 = 16;
+
+// --- trees ---
+/// Measured: a tree that suffers loses leaves one time in this many, else it
+/// turns greyer by a step.
+pub const TREE_LEAVES: u32 = 5;
+/// Measured: grey steps after which only leaves are left to lose.
+pub const TREE_GREY: u8 = 15;
+/// Measured in the forests of a factory that ran for days: how grey a tree is
+/// when nothing harms it any more, by the leaf stages it has left. With three
+/// left it goes on. About half of all trees are of the first sort; what tells
+/// them apart does not show from outside.
+pub const TREE_SPENT: [[u8; 3]; 2] = [[0, 3, 11], [3, 9, 13]];
+/// Trees that have lost leaves in air this dirty were all spent there, in
+/// [`tp_combat::POLLUTION`]. For exports that do not tell how grey a tree is.
+pub const TREE_SPENT_AIR: u64 = 100 * tp_combat::POLLUTION;

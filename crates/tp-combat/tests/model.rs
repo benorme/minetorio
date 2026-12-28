@@ -172,7 +172,6 @@ struct Ch {
     /// Emitted in this period so far, and in those before.
     now: u64,
     before: u64,
-    wear: u64,
 }
 
 struct Reference {
@@ -473,20 +472,11 @@ impl Reference {
                 have -= self.absorb(n, have);
             }
         }
-        let c = self.chunks.get_mut(&at).unwrap();
         if land.trees > 0 {
             have -= have.min(land.trees as u64 * land.per_tree * 64);
-            if land.tender > 0 && have >= s.tree_min {
-                c.wear += have.min(s.tree_max);
-                let mut count = 0;
-                while c.wear >= s.tree_damage {
-                    c.wear -= s.tree_damage;
-                    count += 1;
-                }
-                have -= have.min(count as u64 * s.tree_restores);
-                if count > 0 {
-                    self.log.push(Effect::Trees { surface: S, cx: at.x, cy: at.y, count });
-                }
+            if have >= s.tree_min && tree_suffers(self.now, S.0, at, land.tender) {
+                have -= have.min(s.tree_restores);
+                self.log.push(Effect::Trees { surface: S, cx: at.x, cy: at.y });
             }
         }
         have -= have.min(land.tiles * 64);

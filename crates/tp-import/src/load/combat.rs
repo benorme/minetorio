@@ -93,9 +93,9 @@ impl Builder<'_> {
         }
         self.fights.on
     }
-    pub(super) fn combat_tree(&mut self, stage: u32) {
+    pub(super) fn combat_tree(&mut self, stage: u32, grey: Option<u32>) {
         if let Some(id) = self.cur.id.filter(|_| self.cur.class == Live::Tree) {
-            self.b.tree(id, stage.saturating_sub(1).min(255) as u8);
+            self.b.tree(id, stage.saturating_sub(1).min(255) as u8, grey.map(|g| g.min(255) as u8));
         }
     }
     /// A magazine that is partly used is in the chamber, not in its slot.
