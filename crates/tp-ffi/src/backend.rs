@@ -56,4 +56,8 @@ pub trait Core: Send + Sync {
     fn checksum(&self) -> u64;
     /// `undrained` are events taken out of the world but not yet by the host.
     fn save(&self, undrained: &[Event]) -> Vec<u8>;
+    /// The same prototypes and research with nothing built; `None` if it cannot.
+    fn fresh(&self) -> Option<Box<dyn Core>> {
+        None
+    }
 }

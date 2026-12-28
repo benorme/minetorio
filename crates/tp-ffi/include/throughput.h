@@ -55,7 +55,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 7
+#define TP_ABI_VERSION 9
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -338,6 +338,9 @@ extern "C" {
 #define TP_AC_SET_RESEARCH 14
 #define TP_AC_SET_DAY 15
 #define TP_AC_SET_ORE 16
+#define TP_AC_SET_OBSTACLES 17
+#define TP_AC_OPEN_SURFACE 18
+#define TP_HOST 65535
 #define TP_AC_WIRE_SIGNAL 40
 #define TP_AC_WIRE_COPPER 41
 #define TP_AC_SET_CONTROL 42
@@ -436,6 +439,8 @@ int32_t  tp_world_from_bundle(const uint8_t *path, uint32_t len, void **out);
 /* A file written by tp_world_save or by tp_sim World::save. */
 int32_t  tp_world_load(const uint8_t *path, uint32_t len, void **out);
 /* Holds queued actions and undrained events too. Replaces the file at once. */
+/* A new world with the prototypes and the research of w, and nothing built. */
+int32_t  tp_world_fresh(void *w, void **out);
 int32_t  tp_world_save(void *w, const uint8_t *path, uint32_t len);
 void     tp_world_free(void *w);
 

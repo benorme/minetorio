@@ -47,7 +47,9 @@ class GoldenWireTest {
 			Action.wire(ENTITY, 0x191A1B1C, true),
 			Action.setResearch(1, 0x1D1E, true),
 			Action.setDay(SURFACE, new Action.Day(1, 25_000, 2, 3, 4, 5, 70_000)),
-			Action.setOre(SURFACE, List.of(new Action.OreTile(-5, 6, 3, 900_000), new Action.OreTile(7, -8, 1, 0))));
+			Action.setOre(SURFACE, List.of(new Action.OreTile(-5, 6, 3, 900_000), new Action.OreTile(7, -8, 1, 0))),
+			Action.setObstacles(SURFACE, List.of(new Action.Obstacle(-5, 6, true), new Action.Obstacle(7, -8, false))),
+			Action.openSurface("meadow@70"));
 
 	private static final List<SimEvent> EVENTS = List.of(
 			new SimEvent.SurfaceCreated(SURFACE),
@@ -369,7 +371,7 @@ class GoldenWireTest {
 
 	@Test
 	void playersMayNotShapeTheWorld() {
-		assertEquals(ACTIONS.size() - 4, ACTIONS.stream().filter(Action::allowedForPlayers).count());
+		assertEquals(ACTIONS.size() - 6, ACTIONS.stream().filter(Action::allowedForPlayers).count());
 		assertTrue(ACTIONS.stream().filter(Action::allowedForPlayers).allMatch(a -> a.payload().length <= Action.MAX_PAYLOAD));
 	}
 
