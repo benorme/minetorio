@@ -67,9 +67,13 @@ class WildTest {
 		}
 	}
 
-	/** To the side of its tiles that the core has it on, whether those have a middle tile or not, and not too far. */
+	/** Where the core has it, whether its tiles have a middle one or not, if its trunk stays on them; a rock goes half the way. */
 	@Test
 	void standsWhereTheCoreHasIt() {
+		Wild bare = new Wild(16, 1, 1, 1, new float[0]);
+		Wild rock = new Wild(16, 1, 1, 1, null);
+		// A trunk half a tile thick.
+		Wild trunk = new Wild(4, 1, 1, 1, new float[] {-0.25f, -0.25f, 0.25f, -0.25f, 0.25f, 0.25f, -0.25f, 0.25f});
 		Protos.EntityProto one = new Protos.EntityProto("one", 1, 1, 1, 0, 0, 0, 0);
 		Protos.EntityProto two = new Protos.EntityProto("two", 2, 2, 1, 0, 0, 0, 0);
 
@@ -78,7 +82,11 @@ class WildTest {
 				int first = new ChunkData.Entity(0, 0, x, 0, 0, 0, 0).minX(p);
 				float off = x / 256f - first - p.w() / 2f;
 				assertTrue(Math.abs(off) <= 0.5f, "covers the tiles it stands on");
-				assertEquals(off / 2, Wild.stray(x, first, p.w()), 1e-5f);
+				assertEquals(off, bare.stray(x, 0, first, p.w(), true), 1e-5f);
+				assertEquals(off, bare.stray(0, x, first, p.w(), false), 1e-5f);
+				assertEquals(off / 2, rock.stray(x, 0, first, p.w(), true), 1e-5f);
+				float most = p.w() / 2f - 0.25f;
+				assertEquals(Math.clamp(off, -most, most), trunk.stray(x, 0, first, p.w(), true), 1e-5f);
 			}
 		}
 	}

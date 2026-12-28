@@ -16,6 +16,7 @@ import dev.throughput.world.Planet;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Terrain;
+import dev.throughput.world.Wild;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -111,6 +112,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 			if (only.contains("nauvis")) {
 				shore = lake(surface);
 				touch(surface, shore);
+				wood(surface);
 			}
 		}
 
@@ -122,6 +124,78 @@ public final class LandscapeTest implements FabricClientGameTest {
 		}
 
 		check(WRONG.isEmpty(), WRONG.size() + " things are wrong: " + String.join("; ", WRONG.subList(0, Math.min(20, WRONG.size()))));
+	}
+
+	/** On foot from the south at the trunk of one tree of each kind: it stops one, and not a block before it. */
+	private void wood(int surface) {
+		List<ChunkData.Entity> trees = ask(surface, LandscapeTest::free);
+		check(trees.size() > 5, "kinds of trees to walk at");
+		String in = "execute in " + Surfaces.dimension(surface).identifier() + " run ";
+		command("gamemode creative @a");
+
+		for (ChunkData.Entity e : trees) {
+			Protos.EntityProto p = ask(surface, (h, l) -> h.protos().entity(e.proto()));
+			Wild wild = ModelInfo.of(p.name()).wild();
+			double x = Scale.blocks(e.minX(p) + p.w() / 2.0 + wild.stray(e.x(), e.z(), e.minX(p), p.w(), true));
+			double z = Scale.blocks(e.minZ(p) + p.h() / 2.0 + wild.stray(e.x(), e.z(), e.minZ(p), p.h(), false));
+			go(in, surface, x, Surfaces.PART_Y, z + 5, 180, 10, 60);
+			this.context.runOnClient(mc -> {
+				mc.player.getAbilities().flying = false;
+				mc.player.onUpdateAbilities();
+			});
+			this.context.waitTicks(10);
+			this.context.getInput().holdKeyFor(o -> o.keyUp, 40);
+			double stood = this.context.computeOnClient(mc -> mc.player.getZ()) - z;
+			Throughput.LOG.info("LAND walked at a {} at {}, {} and stood {} blocks from its middle", p.name(), e.x() / 256.0, e.z() / 256.0, stood);
+			shot("walk-" + p.name());
+
+			if (stood < 0.3 || stood > 1.8) {
+				WRONG.add("a " + p.name() + " stopped one " + stood + " blocks from its middle");
+			}
+		}
+
+		command("gamemode spectator @a");
+	}
+
+	/** The first tree of each kind with a trunk that has nothing but dry land for five tiles to its south. */
+	private static List<ChunkData.Entity> free(SimHost host, ServerLevel level) {
+		int surface = Surfaces.of(level);
+		Map<String, ChunkData.Entity> found = new TreeMap<>();
+
+		for (int cz = -FAR; cz < FAR; cz++) {
+			for (int cx = -FAR; cx < FAR; cx++) {
+				ChunkData data = host.chunk(surface, cx, cz).data();
+
+				for (ChunkData.Entity e : data.entities) {
+					Protos.EntityProto p = host.protos().entity(e.proto());
+					int x = e.x() >> 8;
+					int z = e.z() >> 8;
+
+					if (p.entityClass() != Layout.CLASS_TREE || found.containsKey(p.name()) || (x & 31) < 3 || (x & 31) > 28 || (z & 31) > 24 || (z & 31) < 2) {
+						continue;
+					}
+
+					ModelInfo m = ModelInfo.of(p.name());
+
+					if (m == null || m.wild() == null || m.rocks() != null || m.boxes().isEmpty() || Arrays.stream(data.entities).anyMatch(
+							o -> o.id() != e.id() && Math.abs(o.x() - e.x()) < 3 * 256 && o.z() > e.z() - 256 && o.z() < e.z() + 7 * 256)) {
+						continue;
+					}
+
+					boolean dry = true;
+
+					for (int i = 0; i < 18; i++) {
+						dry &= !wet(host, surface, x - 1 + i % 3, z + i / 3);
+					}
+
+					if (dry) {
+						found.put(p.name(), e);
+					}
+				}
+			}
+		}
+
+		return List.copyOf(found.values());
 	}
 
 	/** What a player digs and builds on the ground and in a lake: the height maps follow. */
