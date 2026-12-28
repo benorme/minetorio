@@ -1048,12 +1048,16 @@ mod tests {
     #[test]
     fn a_hand_arrives_with_two_steps_to_go() {
         let cold = |turn: f64, reach: f64| Cold {
-            draw_working: 0,
+            draw: 0,
             draw_idle: 0,
+            draw_swing: 0,
+            draw_home: 0,
             pickup: Pos::new(0, -256),
             drop: Pos::new(0, 307),
             turn_step: hunt::turn_step(turn),
             reach_step: hunt::reach_step(reach),
+            turn_cost: 0,
+            reach_cost: 0,
             back: 1,
             limit: 0,
             belt_stack: 1,
