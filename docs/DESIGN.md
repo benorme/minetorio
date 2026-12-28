@@ -867,8 +867,11 @@ glue and `space_docks.rs` the entities:
 - An automatic silo is told what platforms overhead lack; any other takes what arms bring.
 - **Thrusters** are two taps, read each tick only while their platform travels. **Collectors**
   tell the crate which chunks they have the filter, power and room for.
-- An asteroid's impact goes through one function, `World::asteroid_damage`. Until combat takes
-  it over, it destroys what stands on the tile, except for the hub.
+- `space_guard.rs` joins space to combat. An asteroid damages the entity on the tile it hits, by
+  the health it has left (`World::asteroid_damage`); a platform dies with its hub. Asteroids
+  that a turret of the platform could reach are bodies of force 62, which every side is hostile
+  to: turrets shoot them like creatures, and what is taken off the body comes off the asteroid.
+  Combat runs before space, so one that is shot down in a tick no longer hits in that tick.
 
 **Platforms** wait at a location or travel a route. Waiting ones sleep. Travelling ones are
 visited every tick: thrust (asked of the caller, who burns the fuel for what was used), drag by
