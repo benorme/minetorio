@@ -1241,7 +1241,9 @@ def pipes(d):
     # One plant melts ice, three crack oil with the water and would need more than twice as much.
     for tag, about, gap in (("near", "side by side", 1), ("far", "with ten pipes between", 11)):
         s = Scene(d, "pipe-users-" + tag, 5, "fluid", "three plants share too little water, " + about)
-        s.head["spare"] = {"heavy-oil": 40, "water": 30, "light-oil": 30, **{"heavy " + k: 160 for k in "abc"}, **{"light " + k: 30 for k in "abc"}}
+        # A plant keeps four crafts of 40 in its own box, which the game fills all the time and ours when it is empty;
+        # and one of them may be a craft ahead.
+        s.head["spare"] = {"heavy-oil": 40, "water": 30, "light-oil": 30, **{"heavy " + k: 200 for k in "abc"}, **{"light " + k: 30 for k in "abc"}}
         m = s.put("chemical-plant", -4, -5, recipe="ice-melting")
         s.arm(-5, -5, W, "fast-inserter")
         s.chest(-6, -5, "ice", name="in-ice")

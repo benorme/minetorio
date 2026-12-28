@@ -199,19 +199,14 @@ impl Fluids {
     /// himself.
     #[inline]
     fn has_rounds(&self, tap: TapId, list: u8) -> bool {
-        let Some(s) = self.port_seg(tap.0) else { return false };
+        self.port_seg(tap.0).is_some_and(|s| self.sharers(s, list).next().is_some())
+    }
+
+    /// The ports of a segment that have rounds, in the order they wait in.
+    fn sharers(&self, s: u32, list: u8) -> impl Iterator<Item = u32> + '_ {
         let head = self.segs[s as usize].head[list as usize];
-        let mut p = head;
-        while p != NIL {
-            if self.shares(p, s, list) {
-                return true;
-            }
-            p = self.ports[p as usize].wait_next;
-            if p == head {
-                break;
-            }
-        }
-        false
+        let next = move |&p: &u32| Some(self.ports[p as usize].wait_next).filter(|&n| n != head);
+        std::iter::successors((head != NIL).then_some(head), next).filter(move |&p| self.shares(p, s, list))
     }
 
     /// Take up to `amount` of `fluid`, but no more than passes in `ticks`, and
@@ -375,8 +370,7 @@ impl Fluids {
             self.round(s, FALL);
             let mut more = false;
             for list in [RISE, FALL] {
-                let waiters = self.waiters(&self.segs[s as usize], list);
-                if waiters.into_iter().any(|p| self.shares(p, s, list)) {
+                if self.sharers(s, list).next().is_some() {
                     let seg = &mut self.segs[s as usize];
                     if Self::to_share(seg, list) > 0 {
                         more = true;
@@ -403,14 +397,12 @@ impl Fluids {
         }
         let capacity = self.segs[s as usize].capacity;
         let mut asks = std::mem::take(&mut self.sharing.asks);
-        for port in self.waiters(&self.segs[s as usize], list) {
-            if self.shares(port, s, list) {
-                let (size, openings) = (self.stock(TapId(port)).size, self.openings(port));
-                let part = (size as u128 * (PART.0 * openings as u128) << 32) / (PART.1 * capacity as u128);
-                let Port { need, owner, .. } = self.ports[port as usize];
-                let part = part.min(u64::MAX as u128) as u64;
-                asks.push(Ask { owner, port, need, part, least: openings * UNIT / LEAST, gets: 0 });
-            }
+        for port in self.sharers(s, list) {
+            let (size, openings) = (self.stock(TapId(port)).size, self.openings(port));
+            let part = (size as u128 * (PART.0 * openings as u128) << 32) / (PART.1 * capacity as u128);
+            let Port { need, owner, .. } = self.ports[port as usize];
+            let part = part.min(u64::MAX as u128) as u64;
+            asks.push(Ask { owner, port, need, part, least: openings * UNIT / LEAST, gets: 0 });
         }
         asks.sort_unstable_by_key(|a| (std::cmp::Reverse(a.owner), a.port));
         // Nothing passed while there was nothing to pass.
@@ -424,6 +416,7 @@ impl Fluids {
             }
         }
         self.work.shared += asks.len() as u32;
+        let mut gone = 0;
         for Ask { port: p, gets: amount, .. } in asks.drain(..).filter(|a| a.gets > 0) {
             let (tap, k) = (TapId(p), self.stock(TapId(p)));
             let mut amount = amount;
@@ -437,7 +430,7 @@ impl Fluids {
                 self.served(tap, list, amount);
             }
             if list == RISE {
-                self.drain(s, amount);
+                gone += amount;
             } else {
                 self.fill(s, k.fluid.0, amount, k.temp);
             }
@@ -448,6 +441,9 @@ impl Fluids {
             } else {
                 self.wake(p);
             }
+        }
+        if gone > 0 {
+            self.drain(s, gone);
         }
         self.sharing.asks = asks;
     }

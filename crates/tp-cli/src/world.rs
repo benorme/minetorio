@@ -111,6 +111,7 @@ pub fn bench(mut args: Args) -> Outcome {
     let mut rows: Vec<[u64; STAGES + 1]> = Vec::with_capacity(ticks);
     let mut before = [0; STAGES];
     let (mut events, mut awake) = (Vec::new(), 0u64);
+    let (mut pumps, mut shared) = (0u64, 0u64);
     for _ in 0..ticks {
         let start = Instant::now();
         w.tick();
@@ -122,6 +123,8 @@ pub fn bench(mut args: Args) -> Outcome {
         rows.push(row);
         w.drain_events(&mut events);
         events.clear();
+        let fluid = w.fluid_net().work();
+        (pumps, shared) = (pumps + fluid.pumps as u64, shared + fluid.shared as u64);
         awake += surfaces(&w).map(|s| w.belt_net(s).map_or(0, |n| n.stats().awake as u64)).sum::<u64>();
     }
     println!("{:<10} {:>9} {:>9} {:>9} {:>9}  ms", "stage", "best", "median", "mean", "worst");
@@ -138,6 +141,7 @@ pub fn bench(mut args: Args) -> Outcome {
     print("whole tick", STAGES);
     let (t, n) = (w.stage_times(), ticks as f64);
     println!("per tick: {:.0} timer events, {:.0} wakes, {:.0} deferred", t.events_fired as f64 / n, t.woken as f64 / n, t.deferred as f64 / n);
+    println!("fluids: {:.0} pumps run, {:.1} machines served in rounds", pumps as f64 / n, shared as f64 / n);
     let nets: Vec<_> = surfaces(&w).filter_map(|s| w.belt_net(s)).map(|n| n.stats()).collect();
     let sum = |f: fn(&tp_belt::Stats) -> u32| nets.iter().map(f).sum::<u32>();
     println!("lanes: {:.0} awake of {} segments, {} items", awake as f64 / n, sum(|s| s.segments), sum(|s| s.items));
