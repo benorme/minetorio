@@ -122,8 +122,8 @@ class VolumeTest {
 							continue;
 						}
 
-						double dx = (x - w / 2.0 - Wild.stray(e.x()) * Scale.BLOCKS_PER_TILE) / size;
-						double dz = (z - h / 2.0 - Wild.stray(e.z()) * Scale.BLOCKS_PER_TILE) / size;
+						double dx = (x - w / 2.0 - Wild.stray(e.x(), e.minX(p), p.w()) * Scale.BLOCKS_PER_TILE) / size;
+						double dz = (z - h / 2.0 - Wild.stray(e.z(), e.minZ(p), p.h()) * Scale.BLOCKS_PER_TILE) / size;
 						double at = rock.at((float) (dx * Math.cos(turn) + dz * Math.sin(turn)), (float) (dz * Math.cos(turn) - dx * Math.sin(turn))) * size / 16;
 						stood++;
 						inside += at > floor + 1.62 ? 1 : 0;
@@ -135,6 +135,53 @@ class VolumeTest {
 		}
 
 		assertEquals(17, rocks);
+	}
+
+	/**
+	 * Turned every way and rounded to blocks, rocks still lie about the places the core gives them. They are put where their
+	 * footprint fits the tiles, as most are: there a mistake goes to one side, elsewhere it would even out.
+	 */
+	@Test
+	void rocksLieWhereTheCoreHasThem() {
+		for (String name : ModelInfo.families().get("rocks")) {
+			ModelInfo m = ModelInfo.of(name);
+
+			// Thinner than a block where four of them meet, it can only fill one.
+			if (m.w() == 1) {
+				continue;
+			}
+
+			Protos.EntityProto p = new Protos.EntityProto(name, m.w(), m.h(), 1, 0, 0, 0, 0);
+			Volume v = Volume.filled(p);
+			double offX = 0;
+			double offZ = 0;
+			int n = 4000;
+
+			for (int i = 0; i < n; i++) {
+				ChunkData.Entity e = new ChunkData.Entity(1, 0, (i * 7 - 9000) * 256 + p.w() % 2 * 128, (i * 11 - 20_000) * 256 + p.h() % 2 * 128, 0, 0, 0);
+				int x0 = Scale.block(e.minX(p));
+				int z0 = Scale.block(e.minZ(p));
+				double sumX = 0;
+				double sumZ = 0;
+				int full = 0;
+
+				for (int x = x0; x < x0 + Scale.block(p.w()); x++) {
+					for (int z = z0; z < z0 + Scale.block(p.h()); z++) {
+						if (v.column(e, p, x, z) != 1) {
+							sumX += x + 0.5;
+							sumZ += z + 0.5;
+							full++;
+						}
+					}
+				}
+
+				offX += sumX / full - Scale.blocks(e.x() / 256.0);
+				offZ += sumZ / full - Scale.blocks(e.z() / 256.0);
+			}
+
+			assertEquals(0, offX / n, 0.12, name + " to the east");
+			assertEquals(0, offZ / n, 0.12, name + " to the south");
+		}
 	}
 
 	@Test

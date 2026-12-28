@@ -7,9 +7,9 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-516 Rust and 100 Java tests pass, `check-world` 21 of 21, the real save imports
+519 Rust and 102 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`92a3750606ba97ea`), and the client tests pass in the game window. What has been committed since is notes.
+(`3ebe1ff0861a8a34`), and the client tests pass in the game window. What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
@@ -18,7 +18,7 @@ It holds:
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 7: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 11: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
@@ -74,10 +74,21 @@ Things that will bite when merging:
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
    fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, creatures and asteroids (numbers from 600),
    Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
+   Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
    With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
-6. **Speed on a quiet machine**, headless (`tp-cli bench`) and in game (the tour).
-   There is no trustworthy number yet. The best so far for the whole tick of the real save is
-   0.485 ms, median 0.577 ms, on a busy Mac (load 6.6).
+6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
+   the whole tick takes 0.420 ms in the median, the worst of 18,000 ticks 0.80 ms (five runs of 3,600 after 600 to
+   warm up). Over ten minutes of the factory, 36,000 ticks: median 0.377 ms, worst 2.03 ms. A tick has 16.7 ms.
+
+   | stage | median, ms | | stage | median, ms |
+   |---|---|---|---|---|
+   | fluids | 0.140 | | combat | 0.019 |
+   | belts | 0.097 | | circuits | 0.013 |
+   | wake | 0.095 | | deadlines | 0.007 |
+   | power | 0.043 | | trains, robots, space | 0.002 |
+
+   Fluids cost the same however little happens: the next thing to make faster. In game nothing has been measured on
+   a quiet machine yet.
 7. The queue below.
 
 ## Art
@@ -140,7 +151,7 @@ What it changes:
 5. Lightning on Fulgora, so that surface can stop using free power.
 6. One command in game that exports and opens a save `.zip` (offered to the
    owner; not yet asked for).
-7. Benchmarks on a quiet machine, headless and in game.
+7. Benchmarks in game on a quiet machine.
 8. Packaging: `--profile dist` for the jar's library; Windows and Linux.
 9. Not started: blueprints, vehicles and player driving, train coupling by
    hand, map generation past the explored area, multiplayer transport.
@@ -158,7 +169,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-14.tps`, imported on 2026-12-28 at snapshot version 14. A change of version means
+  `local/world/huel-17.tps`, imported on 2026-12-28 at snapshot version 17. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to

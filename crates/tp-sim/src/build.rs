@@ -173,6 +173,16 @@ impl WorldBuilder {
         Ok(self.w.place(info, class, p.solid, self.auto_wires))
     }
 
+    /// Which way a cliff runs, by its name in [`crate::view::shape::CLIFF`]. False if
+    /// there is no such way, or nothing of the kind under this id.
+    pub fn cliff(&mut self, id: EntityId, way: &str) -> bool {
+        let at = crate::view::shape::CLIFF.iter().position(|w| *w == way);
+        let still = matches!(self.w.ents.locate(id), Some((Class::Inert, _)));
+        let ok = at.filter(|_| still).map(|i| self.w.cliffs.insert(id, i as u8 + 1)).is_some();
+        self.count(ok);
+        ok
+    }
+
     /// What was placed under an id.
     pub fn info(&self, id: EntityId) -> Option<&EntityInfo> {
         self.w.ents.info(id)
