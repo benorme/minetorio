@@ -152,6 +152,7 @@ impl WorldBuilder {
     pub(crate) fn finish_combat(&mut self) {
         self.w.combat.look = false;
         self.w.post_repairs();
+        self.w.combat_settle();
         self.w.events.clear();
         self.w.file_wakes(false);
     }

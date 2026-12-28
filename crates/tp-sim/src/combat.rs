@@ -347,6 +347,15 @@ impl World {
         self.drain_combat();
     }
 
+    /// For the end of an import: what the first tick would do for all at once.
+    pub(crate) fn combat_settle(&mut self) {
+        // Parties under way have set off from somewhere.
+        self.awaken_entered();
+        let World { combat, clocks, surfaces, protos, ents, .. } = self;
+        let Fight { core, trees, .. } = &mut *combat;
+        core.settle(clocks.values(), &Ground { surfaces, protos, ents, trees });
+    }
+
     /// Put the crate's wake-ups on the wheel and the clock queues. `late` says
     /// that this tick's deadlines are past: what is due now goes straight back.
     pub(crate) fn file_wakes(&mut self, late: bool) {

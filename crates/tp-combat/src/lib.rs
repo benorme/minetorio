@@ -590,6 +590,8 @@ pub struct Combat {
     /// Turrets that must look in the next turret stage.
     looks: Vec<u32>,
     paths: path::Paths,
+    /// A group has set off in this tick.
+    set_off: bool,
     max_half: i32,
     due: Vec<u32>,
     /// False between ticks and in the turret stage.
@@ -640,6 +642,7 @@ impl Default for Combat {
             movers_new: false,
             looks: vec![],
             paths: path::Paths::default(),
+            set_off: false,
             max_half: 0,
             due: vec![],
             in_tick: false,
@@ -838,6 +841,7 @@ impl Combat {
                 _ => self.expansion_timer(i, rng, q),
             }
         }
+        self.set_off = false;
         if self.groups.len() > 0 {
             for g in 0..self.groups.items.len() as u32 {
                 if self.groups.live[g as usize] {
@@ -857,6 +861,16 @@ impl Combat {
         due.clear();
         self.due = due;
         self.turret_stage(clocks);
+    }
+
+    /// For the end of an import: does what the first tick would do for
+    /// everything at once and later ones for next to nothing. The first look of
+    /// all turrets, and what the ground takes up under all dirty air.
+    pub fn settle(&mut self, clocks: &[u64], q: &impl Query) {
+        self.settle_turrets(clocks);
+        for c in self.chunks.iter_mut().filter(|c| !c.known && c.active()) {
+            c.learn(q.land(SurfaceId(c.surface), c.at.x, c.at.y));
+        }
     }
 
     // Bodies.

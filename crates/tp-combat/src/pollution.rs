@@ -278,7 +278,7 @@ impl Combat {
 }
 
 impl Chunk {
-    fn learn(&mut self, l: Land) {
+    pub(crate) fn learn(&mut self, l: Land) {
         (self.known, self.tiles, self.trees, self.per_tree, self.tender) = (true, l.tiles, l.trees, l.per_tree, l.tender);
     }
 }

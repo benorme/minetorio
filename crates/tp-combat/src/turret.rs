@@ -232,6 +232,28 @@ impl Combat {
         list.append(&mut self.looks);
         self.looks = list;
     }
+    /// For the end of an import, when all turrets are new: those that would find
+    /// nothing in the first tick go to sleep now.
+    pub(crate) fn settle_turrets(&mut self, clocks: &[u64]) {
+        let mut list = std::mem::take(&mut self.looks);
+        list.sort_unstable();
+        list.dedup();
+        list.retain(|&i| {
+            let Some(t) = self.turrets.get(i).filter(|t| !t.engaged) else { return true };
+            let ready = self.armed(t) && self.clock(t.clock, clocks).is_some();
+            if ready && self.pick(t, &self.turret_specs[t.spec.idx()].attack).is_some() {
+                return true;
+            }
+            let look = if ready { self.next_look(t) } else { NEVER };
+            let busy = look <= self.turn();
+            if !busy {
+                self.disengage(i, look);
+            }
+            busy
+        });
+        list.append(&mut self.looks);
+        self.looks = list;
+    }
     fn clock(&self, clock: u32, clocks: &[u64]) -> Option<u64> {
         match clock {
             WORLD_CLOCK => Some(self.now * CLOCK_ONE),

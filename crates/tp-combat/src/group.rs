@@ -98,6 +98,14 @@ impl Combat {
         g.idle = g.idle.wrapping_add_signed(by * (s == State::Halt && g.phase == Phase::Hunt as u8) as i32);
     }
 
+    /// Whether a group may set off in this tick. A way over the map can take a
+    /// search of every chunk around, so only one is looked for in a tick and the
+    /// other groups wait for their turn. Ways that are known already count too:
+    /// what is known is not state.
+    fn may_set_off(&mut self) -> bool {
+        !std::mem::replace(&mut self.set_off, true)
+    }
+
     pub(crate) fn group_step(&mut self, g: u32, rng: &mut Rng, q: &impl Query) {
         let (set, tun, now) = (self.settings, self.tuning, self.now);
         let group = &mut self.groups[g];
@@ -113,14 +121,16 @@ impl Combat {
                     group.depart = now + 1 + lo as u64 + rng.below(hi.max(lo) - lo + 1) as u64;
                 }
                 let full = group.purpose == Purpose::Raid as u8 && n >= set.group_max as usize;
-                if now >= group.depart || full {
+                if (now >= group.depart || full) && self.may_set_off() {
                     self.depart(g, rng, q);
                 }
             }
             Some(Phase::Travel) => {
                 let few = (n as u64) << 16 < group.started as u64 * tun.retreat_share as u64;
                 if group.purpose == Purpose::Raid as u8 && few {
-                    self.head_home(g, rng, q);
+                    if self.may_set_off() {
+                        self.head_home(g, rng, q);
+                    }
                     return;
                 }
                 if group.busy as usize * 256 > n * tun.busy_share as usize {
@@ -139,7 +149,8 @@ impl Combat {
                 }
             }
             _ => {
-                if group.idle as usize >= n {
+                if group.idle as usize >= n && self.may_set_off() {
+                    let group = &self.groups[g];
                     let again = group.raids < tun.max_raids && n >= tun.regroup_min as usize;
                     if again {
                         self.depart(g, rng, q);
