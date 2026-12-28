@@ -246,7 +246,10 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 			this.context.waitTick();
 			int[] at = this.context.computeOnClient(mc -> {
 				Placing.Ghost g = Interaction.ghost(mc);
-				Vec3 hit = mc.hitResult.getLocation();
+				float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+				Vec3 eye = mc.player.getEyePosition(partial);
+				Vec3 look = mc.player.getViewVector(partial);
+				Vec3 hit = eye.add(look.scale((Surfaces.PART_Y - eye.y) / look.y));
 				return g == null ? null : new int[] {g.x() >> 8, g.z() >> 8, Scale.tile((int) Math.floor(hit.x)), Scale.tile((int) Math.floor(hit.z))};
 			});
 

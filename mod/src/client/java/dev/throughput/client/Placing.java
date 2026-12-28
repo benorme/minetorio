@@ -382,10 +382,19 @@ public final class Placing {
 
 	// ---- what is pointed at ----
 
+	/** The eye as in the last picture, not where the step it is in the middle of will end: on a fast belt that is half a block further on. */
+	private static Vec3 eye(Minecraft mc) {
+		return mc.player.getEyePosition(mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+	}
+
+	private static Vec3 look(Minecraft mc) {
+		return mc.player.getViewVector(mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+	}
+
 	private static @Nullable BlockHitResult aim(Minecraft mc) {
 		// Unlike the game's own, this stops at the surface of water, or a pump would go where the lake bed is, but not at every blade of grass.
-		Vec3 eye = mc.player.getEyePosition();
-		Vec3 end = eye.add(mc.player.getLookAngle().scale(Reach.far(mc.player)));
+		Vec3 eye = eye(mc);
+		Vec3 end = eye.add(look(mc).scale(Reach.far(mc.player)));
 		ClipContext.Fluid water = mc.player.isUnderWater() ? ClipContext.Fluid.NONE : ClipContext.Fluid.ANY;
 		BlockHitResult hit = mc.level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, water, mc.player) {
 			@Override
@@ -398,8 +407,8 @@ public final class Placing {
 
 	private static @Nullable Pointed pointed(Minecraft mc) {
 		BlockHitResult hit = aim(mc);
-		Vec3 eye = mc.player.getEyePosition();
-		Vec3 end = eye.add(mc.player.getLookAngle().scale(Reach.far(mc.player)));
+		Vec3 eye = eye(mc);
+		Vec3 end = eye.add(look(mc).scale(Reach.far(mc.player)));
 		double best = hit == null ? Double.MAX_VALUE : hit.getLocation().distanceToSqr(eye);
 		Asked near = null;
 		Vec3 at = null;
@@ -456,8 +465,8 @@ public final class Placing {
 
 	/** Where the crosshair meets the ground a stroke is laid on, in tiles, or null if it does not or something stands before it. */
 	private static @Nullable Vec3 ground(Minecraft mc, int y) {
-		Vec3 eye = mc.player.getEyePosition();
-		Vec3 look = mc.player.getLookAngle();
+		Vec3 eye = eye(mc);
+		Vec3 look = look(mc);
 		double far = look.y > -1e-3 ? -1 : (y - eye.y) / look.y;
 
 		if (far < 0 || far > Reach.far(mc.player)) {
