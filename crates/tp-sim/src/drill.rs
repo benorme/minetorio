@@ -555,11 +555,11 @@ impl World {
         let size = |takes: bool| plan.iter().find(|b| if takes { b.takes } else { b.gives }).map_or(0, |b| b.capacity);
         // Each new ore says it for both, so that nothing is left of the last one.
         if taps[0].is_some() {
-            let takes = Stock { size: size(true), fluid: ore.fluid, gives: false, temp: 0 };
+            let takes = Stock { size: size(true), fluid: ore.fluid, gives: false, ..Stock::default() };
             self.pipes.net.set_stock(taps[0], if ore.needs_fluid { takes } else { Stock::default() });
         }
         if taps[1].is_some() {
-            let gives = |p: &FluidOut| Stock { size: size(false), fluid: p.fluid, gives: true, temp: protos.product_temp(p) };
+            let gives = |p: &FluidOut| Stock { size: size(false), fluid: p.fluid, gives: true, temp: protos.product_temp(p), ..Stock::default() };
             self.pipes.net.set_stock(taps[1], ore.fluids_out.first().map_or(Stock::default(), gives));
         }
     }

@@ -75,7 +75,7 @@ fn joules(v: &Json) -> u64 {
 fn tank(v: &Json, fluids: &Table<FluidProto>) -> FluidBox {
     let ports = v.get("pipe_connections").list().iter().map(|c| PipePort { pos: at(c.get("position")), dir: Dir(c.get("direction").int() as u8), underground: 0 });
     let filter = v.get("filter").str().and_then(|n| fluids.find(n)).map_or(FluidId::NONE, |i| FluidId(i as u16));
-    FluidBox { volume: v.get("volume").int() as u64 * FLUID_ONE, role: 1, filter, ports: ports.collect() }
+    FluidBox { volume: v.get("volume").int() as u64 * FLUID_ONE, role: 1, filter, through: false, ports: ports.collect() }
 }
 
 fn protos(root: &Json) -> Prototypes {

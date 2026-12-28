@@ -844,21 +844,28 @@ impl World {
                 None if !r.fluids_in[k].any_temp() => Stock::default(),
                 None => {
                     let f = &r.fluids_in[k];
-                    Stock { size: f.amount * tune::FLUID_INPUT_CRAFTS, fluid: f.fluid, gives: false, temp: 0 }
+                    Stock { size: f.amount * tune::FLUID_INPUT_CRAFTS, fluid: f.fluid, gives: false, ..Stock::default() }
                 }
                 Some(k) => {
                     let p = &r.fluids_out[k];
-                    Stock { size: self.crafter_holds(i, k), fluid: p.fluid, gives: true, temp: self.protos.product_temp(p) }
+                    Stock { size: self.crafter_holds(i, k), fluid: p.fluid, gives: true, temp: self.protos.product_temp(p), twin: TapId::NONE }
                 }
             };
-            self.pipes.net.set_stock(tap, stock);
+            // Its other openings, where they lead to pipes of their own.
+            let more = self.box_twins(h.id, h.recipe, k);
+            let ring: Vec<TapId> = std::iter::once(tap).chain(more).collect();
+            for (j, &t) in ring.iter().enumerate() {
+                let twin = if ring.len() > 1 { ring[(j + 1) % ring.len()] } else { TapId::NONE };
+                self.pipes.net.set_stock(t, Stock { twin, ..stock });
+            }
         }
     }
     /// Its part in a round of one of its pipes.
     pub(crate) fn crafter_given(&mut self, i: usize, g: Given) {
         let (from, n) = self.crafter_tanks(i);
         let taps = &self.fluids.data[from + n..from + 2 * n];
-        let Some(k) = taps.iter().position(|&t| t as u32 == g.tap.0) else { return };
+        let mine = |tap: TapId| taps.iter().position(|&t| t as u32 == tap.0);
+        let Some(k) = mine(g.tap).or_else(|| self.pipes.net.others(g.tap).find_map(mine)) else { return };
         if g.gives {
             self.fluids.data[from + k] -= g.amount;
             // It may stand full itself, and arms wait for that as well.

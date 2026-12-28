@@ -25,6 +25,8 @@ use super::*;
 pub const ROUND: u64 = 8;
 /// Part of what a box could take or give that passes in a tick.
 const PART: (u128, u128) = (4, 5);
+/// Most openings of one box that lead to pipes of their own.
+const OPENINGS: usize = 8;
 /// Least that passes in a tick through one opening, as a part of a unit.
 const LEAST: u64 = 10;
 
@@ -37,6 +39,10 @@ pub struct Stock {
     /// Empties into the pipe, at this temperature.
     pub gives: bool,
     pub temp: i32,
+    /// Another opening of the same box that leads to a pipe of its own. All of a
+    /// box's openings form a ring; `NONE` if there is only this one. They ask,
+    /// wait and are served together, through any of them.
+    pub twin: TapId,
 }
 
 /// What a tap got, or got rid of, in a round.
@@ -157,6 +163,12 @@ impl Fluids {
         n.max(1) as u64
     }
 
+    /// The other openings of the box behind a tap.
+    pub fn others(&self, tap: TapId) -> impl Iterator<Item = TapId> + '_ {
+        let next = |t: TapId| Some(self.stock(t).twin).filter(|t| t.is_some());
+        std::iter::successors(next(tap), move |&t| next(t)).take_while(move |&t| t != tap)
+    }
+
     /// The most that passes through a tap in `ticks`.
     fn passage(&self, p: u32, list: u8, ticks: u64) -> u64 {
         let Some(s) = self.port_seg(p) else { return 0 };
@@ -169,19 +181,55 @@ impl Fluids {
         passes(Self::to_share(seg, list), seg.capacity, stock.size, self.openings(p), ticks)
     }
 
-    /// As [`Fluids::take`], but no more than passes in `ticks`.
-    pub fn draw(&mut self, tap: TapId, amount: u64, ticks: u64) -> Parcel {
-        let most = self.passage(tap.0, RISE, ticks);
-        self.take(tap, amount.min(most))
+    /// Take up to `amount` of `fluid`, but no more than passes in `ticks`. What
+    /// it got.
+    pub fn draw(&mut self, tap: TapId, fluid: FluidId, amount: u64, ticks: u64) -> u64 {
+        self.through_all(tap, amount, |f, t, n| {
+            let most = f.passage(t.0, RISE, ticks).min(f.available(t, fluid));
+            if n == 0 { most } else { f.take(t, n.min(most)).amount }
+        })
     }
 
-    /// As [`Fluids::put`], but no more than passes in `ticks`.
+    /// Put in up to `amount`, but no more than passes in `ticks`. What it is rid
+    /// of.
     pub fn push(&mut self, tap: TapId, fluid: FluidId, amount: u64, temp: i32, ticks: u64) -> u64 {
-        let most = self.passage(tap.0, FALL, ticks);
-        self.put(tap, fluid, amount.min(most), temp)
+        self.through_all(tap, amount, |f, t, n| {
+            let most = f.passage(t.0, FALL, ticks).min(f.room(t, fluid));
+            if n == 0 { most } else { f.put(t, fluid, n.min(most), temp) }
+        })
     }
 
-    /// Whether the tap is getting its part in rounds.
+    /// Have `amount` pass through a box's openings, through each in proportion
+    /// to what can. `by` moves so much through one, or for nothing says how much
+    /// could pass.
+    #[inline]
+    fn through_all(&mut self, tap: TapId, amount: u64, by: impl Fn(&mut Fluids, TapId, u64) -> u64) -> u64 {
+        if self.stock(tap).twin.is_none() || amount == 0 {
+            let most = by(self, tap, 0);
+            return if most == 0 || amount == 0 { 0 } else { by(self, tap, amount) };
+        }
+        let mut open = [(TapId::NONE, 0); OPENINGS];
+        let mut n = 0;
+        let taps = std::iter::once(tap).chain(self.others(tap)).take(OPENINGS);
+        taps.for_each(|t| {
+            open[n].0 = t;
+            n += 1;
+        });
+        open[..n].iter_mut().for_each(|o| o.1 = by(self, o.0, 0));
+        let mut can: u128 = open[..n].iter().map(|o| o.1 as u128).sum();
+        let mut left = amount;
+        for &(t, most) in open[..n].iter().filter(|o| o.1 > 0) {
+            // What the last one is left with is what it can, or less.
+            let part = if left as u128 >= can { most } else { (left as u128 * most as u128).div_ceil(can) as u64 };
+            can -= most as u128;
+            if part > 0 {
+                left -= by(self, t, part.min(left));
+            }
+        }
+        amount - left
+    }
+
+    /// Whether the box behind a tap is getting its part in rounds.
     pub fn is_sharing(&self, tap: TapId) -> bool {
         let wait = self.ports[tap.idx()].wait;
         wait != AWAKE && self.port_seg(tap.0).is_some_and(|s| self.shares(tap.0, s, wait))
@@ -190,31 +238,55 @@ impl Fluids {
     /// From now on `need` is what a sharing tap lacks, or wants to be rid of.
     pub fn set_need(&mut self, tap: TapId, need: u64) {
         debug_assert!(self.is_sharing(tap) && need > 0);
-        self.ports[tap.idx()].need = need;
+        let mut t = tap;
+        loop {
+            if self.is_sharing(t) {
+                self.ports[t.idx()].need = need;
+            }
+            t = self.stock(t).twin;
+            if t.is_none() || t == tap {
+                break;
+            }
+        }
+    }
+
+    /// Do `wait` for each opening of the box behind a tap.
+    #[inline]
+    fn for_all(&mut self, tap: TapId, wait: impl Fn(&mut Fluids, TapId)) {
+        wait(self, tap);
+        let mut t = self.stock(tap).twin;
+        while t.is_some() && t != tap {
+            wait(self, t);
+            t = self.stock(t).twin;
+        }
     }
 
     /// Have a part in the rounds until `need` has come. The tap is woken when
     /// it has; what comes is listed by [`Fluids::given`]. Without a
     /// stock, or on a pipe with another fluid, this is `wait_take`.
     pub fn share_take(&mut self, tap: TapId, fluid: FluidId, need: u64) {
-        self.unwait(tap.0);
-        let Some(s) = self.port_seg(tap.0) else { return };
-        if self.shares(tap.0, s, RISE) {
-            self.wait(tap.0, s, RISE, need.max(1));
-        } else {
-            self.wait_take(tap, fluid, need);
-        }
+        self.for_all(tap, |f, tap| {
+            f.unwait(tap.0);
+            let Some(s) = f.port_seg(tap.0) else { return };
+            if f.shares(tap.0, s, RISE) {
+                f.wait(tap.0, s, RISE, need.max(1));
+            } else {
+                f.wait_take(tap, fluid, need);
+            }
+        });
     }
 
     /// Have a part in the rounds until `need` is gone. As `share_take`.
     pub fn share_put(&mut self, tap: TapId, fluid: FluidId, need: u64) {
-        self.unwait(tap.0);
-        let Some(s) = self.port_seg(tap.0) else { return };
-        if self.shares(tap.0, s, FALL) {
-            self.wait(tap.0, s, FALL, need.max(1));
-        } else {
-            self.wait_put(tap, fluid, need);
-        }
+        self.for_all(tap, |f, tap| {
+            f.unwait(tap.0);
+            let Some(s) = f.port_seg(tap.0) else { return };
+            if f.shares(tap.0, s, FALL) {
+                f.wait(tap.0, s, FALL, need.max(1));
+            } else {
+                f.wait_put(tap, fluid, need);
+            }
+        });
     }
 
     /// The rounds that fall due in tick `now`, in the order of segment ids.
@@ -276,6 +348,16 @@ impl Fluids {
         self.work.shared += asks.len() as u32;
         for (p, _, amount) in asks.drain(..).filter(|a| a.2 > 0) {
             let (tap, k) = (TapId(p), self.stock(TapId(p)));
+            let mut amount = amount;
+            if k.twin.is_some() {
+                // The box may have been served through another opening.
+                let Port { wait, need, .. } = self.ports[p as usize];
+                amount = if wait == list { amount.min(need) } else { 0 };
+                if amount == 0 {
+                    continue;
+                }
+                self.served(tap, list, amount);
+            }
             if list == RISE {
                 self.drain(s, amount);
             } else {
@@ -290,6 +372,23 @@ impl Fluids {
             }
         }
         self.sharing.asks = asks;
+    }
+
+    /// A box got, or got rid of, `amount` through one opening: the others want so
+    /// much less.
+    fn served(&mut self, tap: TapId, list: u8, amount: u64) {
+        let mut t = self.stock(tap).twin;
+        while t.is_some() && t != tap {
+            let Port { wait, need, .. } = self.ports[t.idx()];
+            if wait == list && self.is_sharing(t) {
+                if need > amount {
+                    self.ports[t.idx()].need = need - amount;
+                } else {
+                    self.unwait(t.0);
+                }
+            }
+            t = self.stock(t).twin;
+        }
     }
 
     /// What the last call of [`Fluids::share`] moved. It has left the pipe, or

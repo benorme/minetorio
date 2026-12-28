@@ -456,6 +456,7 @@ impl Ctx<'_> {
                 _ => 0,
             },
             filter: self.fluid(&v["filter"]),
+            through: list(&v["pipe_connections"]).iter().any(|c| matches!(c["flow_direction"].as_str(), None | Some("input-output"))),
             ports: list(&v["pipe_connections"])
                 .iter()
                 .map(|c| {

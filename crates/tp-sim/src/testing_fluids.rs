@@ -15,7 +15,7 @@ fn ports(at: &[(i32, i32, Dir)]) -> Vec<PipePort> {
     at.iter().map(|&(x, y, dir)| PipePort { pos: Pos::new(x * FX / 2, y * FX / 2), dir, underground: 0 }).collect()
 }
 fn fluid_box(units: u64, role: u8, filter: FluidId, at: &[(i32, i32, Dir)]) -> FluidBox {
-    FluidBox { volume: units * FLUID_ONE, role, filter, ports: ports(at) }
+    FluidBox { volume: units * FLUID_ONE, role, filter, through: false, ports: ports(at) }
 }
 
 pub fn protos() -> Prototypes {

@@ -376,7 +376,7 @@ fn what_is_short_is_shared_out() {
         let fill = f.add_tap(v[0], 9);
         assert_eq!(f.put(fill, BRINE, 100 * U + 1, 0), 100 * U + 1);
         for k in order {
-            f.set_stock(taps[k], Stock { size: sizes[k] * U, fluid: BRINE, gives: false, temp: 0 });
+            f.set_stock(taps[k], Stock { size: sizes[k] * U, fluid: BRINE, gives: false, ..Stock::default() });
             f.share_take(taps[k], BRINE, 390 * U);
             assert!(f.is_sharing(taps[k]));
         }
@@ -415,7 +415,7 @@ fn a_burst_into_an_empty_pipe_is_not_for_the_first_to_ask() {
     let v = line(&mut f, 12, 4_000 * U);
     let taps: Vec<TapId> = (0..12).map(|k| f.add_tap(v[k], k as u32)).collect();
     for k in 1..12 {
-        f.set_stock(taps[k], Stock { size: 80 * U, fluid: BRINE, gives: false, temp: 0 });
+        f.set_stock(taps[k], Stock { size: 80 * U, fluid: BRINE, gives: false, ..Stock::default() });
     }
     for k in 2..12 {
         f.share_take(taps[k], BRINE, 20 * U);
@@ -429,7 +429,7 @@ fn a_burst_into_an_empty_pipe_is_not_for_the_first_to_ask() {
             100 => assert_eq!(f.put(taps[0], BRINE, 9 * U, 0), 9 * U),
             // Three ticks later one asks that last did so long ago. It has two
             // openings, and a tenth passes through each in a tick.
-            103 => late = f.draw(taps[1], 40 * U, 100).amount,
+            103 => late = f.draw(taps[1], BRINE, 40 * U, 100),
             _ => {}
         }
     }

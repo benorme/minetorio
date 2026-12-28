@@ -81,6 +81,8 @@ pub struct NodePlan {
     pub(crate) filter: FluidId,
     pub(crate) takes: bool,
     pub(crate) gives: bool,
+    /// See `FluidBox::through`.
+    pub(crate) through: bool,
     pub(crate) ports: Vec<PipePort>,
 }
 
@@ -92,6 +94,7 @@ pub(crate) fn plan_nodes(p: &EntityProto) -> Vec<NodePlan> {
         filter: b.filter,
         takes: b.role != 2,
         gives: b.role != 1,
+        through: b.through,
         ports: b.ports.clone(),
     };
     match (&p.data, &p.fluid_boxes[..]) {
@@ -294,32 +297,49 @@ impl Pipes {
         if tap.is_none() {
             return false;
         }
-        let free = f.any_temp();
-        let Some(seg) = self.net.tap_segment(tap) else { return false };
-        if !free {
-            let s = self.net.info(seg);
-            if s.fluid == f.fluid && !(centi(f.min_temp)..=centi(f.max_temp)).contains(&s.temp) {
-                // Only more fluid can bring the temperature into range.
-                self.net.wait_take(tap, f.fluid, s.amount + 1);
-                return false;
-            }
+        if !f.any_temp() {
+            return self.draw_warm(tap, f, have, need, want);
         }
         if self.net.is_sharing(tap) {
             self.net.set_need(tap, need - *have);
             return false;
         }
-        let there = self.net.available(tap, f.fluid);
-        *have += self.net.draw(tap, there.min(want.max(need) - *have), ticks).amount;
+        *have += self.net.draw(tap, f.fluid, want.max(need) - *have, ticks);
         if *have >= need {
             return true;
         }
-        if free {
-            self.net.share_take(tap, f.fluid, need - *have);
-            return false;
+        self.net.share_take(tap, f.fluid, need - *have);
+        false
+    }
+
+    /// As `draw_in`, for a fluid that has to have a certain temperature. It has no
+    /// part in rounds.
+    #[cold]
+    fn draw_warm(&mut self, tap: TapId, f: &FluidIn, have: &mut u64, need: u64, want: u64) -> bool {
+        let taps: Vec<TapId> = std::iter::once(tap).chain(self.net.others(tap)).collect();
+        let fits = |net: &Fluids, t: TapId| {
+            let s = net.tap_segment(t).map(|s| net.info(s))?;
+            // Only more fluid can bring the temperature into range.
+            let off = s.fluid == f.fluid && !(centi(f.min_temp)..=centi(f.max_temp)).contains(&s.temp);
+            Some(if off { Err(s.amount + 1) } else { Ok(s.capacity) })
+        };
+        for &t in &taps {
+            if let Some(Ok(_)) = fits(&self.net, t) {
+                let there = self.net.available(t, f.fluid);
+                *have += self.net.take(t, there.min(want.max(need).saturating_sub(*have))).amount;
+            }
         }
-        // Wait for what a craft lacks, or as much of it as the pipes can hold.
-        let most = self.net.info(seg).capacity;
-        self.net.wait_take(tap, f.fluid, (need - *have).min(most));
+        if *have >= need {
+            return true;
+        }
+        for &t in &taps {
+            // Wait for what a craft lacks, or as much of it as the pipes can hold.
+            match fits(&self.net, t) {
+                Some(Ok(most)) => drop(self.net.wait_take(t, f.fluid, (need - *have).min(most))),
+                Some(Err(more)) => drop(self.net.wait_take(t, f.fluid, more)),
+                None => {}
+            }
+        }
         false
     }
 
@@ -466,9 +486,10 @@ impl World {
         let (Some(info), Some((class, _))) = (self.ents.info(id), self.ents.locate(id)) else { return 0 };
         let plan = &self.protos.plans[info.proto.idx()][b];
         match class {
-            // Their boxes are apart from the pipes: what they work from, and what
-            // a drill extracts until it leaves, is in a stock of their own.
-            Class::Crafter => self.opening_volume(&info, id, b),
+            // Their boxes are apart from the pipes, but for those that fluid passes
+            // through: what they work from, and what a drill extracts until it
+            // leaves, is in a stock of their own.
+            Class::Crafter if !plan.through => self.opening_volume(&info, id, b),
             Class::Drill if !plan.takes => self.opening_volume(&info, id, b),
             _ => plan.capacity,
         }
@@ -506,6 +527,18 @@ impl World {
         let info = self.ents.info(self.crafters.hot[i].id).expect("row without entity");
         let (plan, recipe) = (&self.protos.plans[info.proto.idx()], self.crafter_recipe(i));
         self.protos.recipe_boxes(plan, recipe, true, k).map(|b| plan[b].capacity).sum()
+    }
+
+    /// The taps of the openings that a crafter's `k`-th fluid, ingredients before
+    /// products, has beside its first, if they lead to pipes of their own.
+    pub(crate) fn box_twins(&self, id: EntityId, recipe: RecipeId, k: usize) -> Vec<TapId> {
+        let (Some(info), Some(run), Some(r)) = (self.ents.info(id), self.pipes.run(id), self.protos.recipes.get(recipe.idx())) else {
+            return vec![];
+        };
+        let plan = &self.protos.plans[info.proto.idx()];
+        let (output, k) = k.checked_sub(r.fluids_in.len()).map_or((false, k), |k| (true, k));
+        let boxes = self.protos.recipe_boxes(plan, recipe, output, k).skip(1).filter(|&b| !plan[b].through);
+        boxes.map(|b| TapId(self.pipes.runs.data[run + plan.len() + b])).filter(|t| t.is_some()).collect()
     }
 
     fn point(&self, info: &EntityInfo, mirrored: bool, port: &PipePort) -> Point {
@@ -654,8 +687,9 @@ impl World {
                 max_extent: if limit == 0 { u32::MAX } else { limit },
             });
             self.pipes.runs.data[run + b] = node.0;
-            if class == Class::Crafter {
-                // All openings of a fluid lead to the same stock.
+            if class == Class::Crafter && p.through {
+                // The openings of a fluid are one piece of pipe. Where nothing passes
+                // through they are apart, and lead to the same stock: `crafter_stocks`.
                 let first = protos.crafter_box(plan, recipe, b).and_then(|(out, k)| protos.recipe_box(plan, recipe, out, k));
                 if let Some(twin) = first.filter(|&a| a < b).and_then(|a| self.pipes.node(id, a)) {
                     self.pipes.net.connect(node, twin).expect("the same fluid");

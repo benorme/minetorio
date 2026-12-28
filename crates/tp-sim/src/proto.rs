@@ -688,6 +688,9 @@ state_struct! {
         /// 0 none, 1 input, 2 output, 3 input and output.
         pub role: u8,
         pub filter: FluidId,
+        /// A piece of the pipe: fluid passes through from one connection to the
+        /// next. Else it only goes in, or only out, at each of them.
+        pub through: bool,
         pub ports: Vec<PipePort>,
     }
 }

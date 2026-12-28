@@ -435,6 +435,7 @@ fn a_machine_fills_with_all_its_fluids_at_once() {
         volume: 1000 * FLUID_ONE,
         role: 1,
         filter: FluidId::NONE,
+        through: false,
         ports: vec![PipePort { pos: Pos::new(x * FX, -FX), dir: Dir::N, underground: 0 }],
     };
     let wet = p.entities[p.entity("bench-wet").unwrap().idx()].clone();
@@ -476,7 +477,7 @@ fn a_lone_fluid_uses_all_openings() {
     let wet = p.entities[p.entity("bench-wet").unwrap().idx()].clone();
     let opening = |role: u8, x: i32, dir: Dir| {
         let y = if role == 1 { -FX } else { FX };
-        FluidBox { volume: 1000 * FLUID_ONE, role, filter: FluidId::NONE, ports: vec![PipePort { pos: Pos::new(x * FX, y), dir, underground: 0 }] }
+        FluidBox { volume: 1000 * FLUID_ONE, role, filter: FluidId::NONE, through: false, ports: vec![PipePort { pos: Pos::new(x * FX, y), dir, underground: 0 }] }
     };
     let fluid_boxes = vec![opening(1, -1, Dir::N), opening(1, 1, Dir::N), opening(2, -1, Dir::S), opening(2, 1, Dir::S)];
     let mut rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
