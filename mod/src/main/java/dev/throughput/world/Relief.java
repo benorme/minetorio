@@ -28,6 +28,8 @@ public final class Relief {
 	private static final float STEP = 4;
 	/** Deepest water, in blocks: what is below is one plain section. */
 	static final int DEEPEST = 14;
+	/** No hill rises further above the plain. */
+	static final int HIGHEST = 32;
 
 	/** World tile of the first one kept. */
 	private final int x0;

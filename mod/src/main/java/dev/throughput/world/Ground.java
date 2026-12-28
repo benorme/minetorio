@@ -101,6 +101,8 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 
 	/** Waxed, or it would go on weathering. */
 	private static final Block WEATHERED = Blocks.CUT_COPPER.waxed().weathered();
+	/** Between sand and mud in colour, so that dunes do not stand out from dust like paint. */
+	private static final Block PALE_CLAY = Blocks.DYED_TERRACOTTA.white();
 	private static final Block OXIDIZED = Blocks.CUT_COPPER.waxed().oxidized();
 
 	private static final Growth MEADOW = growth(170, Blocks.SHORT_GRASS, 24, Blocks.FERN, 2, Blocks.BUSH, 1, Blocks.DANDELION, 1, Blocks.AZURE_BLUET, 1,
@@ -179,9 +181,9 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 
 			// The planet of storms: a dry tableland of ruins in a sea of oil.
 			Map.entry("fulgoran-dust", dry(Region.RUINS, null, Blocks.DRIPSTONE_BLOCK, Blocks.DRIPSTONE_BLOCK, 18, Blocks.PACKED_MUD, 14)),
-			Map.entry("fulgoran-dunes", dry(Region.RUINS, null, Blocks.SANDSTONE, Blocks.SAND, 22, Blocks.SMOOTH_SANDSTONE, 6, Blocks.PACKED_MUD, 4)),
-			Map.entry("fulgoran-sand", dry(Region.RUINS, null, Blocks.SANDSTONE, Blocks.SAND, 18, Blocks.PACKED_MUD, 9, Blocks.DRIPSTONE_BLOCK, 5)),
-			Map.entry("fulgoran-rock", dry(Region.RUINS, null, Blocks.GRANITE, Blocks.DRIPSTONE_BLOCK, 14, Blocks.GRANITE, 14, Blocks.TERRACOTTA, 4)),
+			Map.entry("fulgoran-dunes", dry(Region.RUINS, null, Blocks.SANDSTONE, Blocks.SAND, 24, PALE_CLAY, 8)),
+			Map.entry("fulgoran-sand", dry(Region.RUINS, null, Blocks.SANDSTONE, PALE_CLAY, 20, Blocks.DRIPSTONE_BLOCK, 12)),
+			Map.entry("fulgoran-rock", dry(Region.RUINS, null, Blocks.GRANITE, Blocks.DRIPSTONE_BLOCK, 20, Blocks.GRANITE, 12)),
 			Map.entry("fulgoran-paving", dry(Region.RUINS, null, Blocks.DEEPSLATE, Blocks.DEEPSLATE_TILES, 18, Blocks.CRACKED_DEEPSLATE_TILES, 8, Blocks.PACKED_MUD, 6)),
 			Map.entry("fulgoran-walls", dry(Region.RUINS, null, Blocks.DEEPSLATE, Blocks.DEEPSLATE_BRICKS, 16, Blocks.CRACKED_DEEPSLATE_BRICKS, 12, Blocks.TUFF_BRICKS, 4)),
 			Map.entry("fulgoran-conduit", dry(Region.RUINS, null, Blocks.DEEPSLATE, Blocks.POLISHED_DEEPSLATE, 16, WEATHERED, 8, Blocks.DEEPSLATE_TILES, 8)),

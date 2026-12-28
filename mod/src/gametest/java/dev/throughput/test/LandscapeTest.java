@@ -1,8 +1,10 @@
 package dev.throughput.test;
 
 import dev.throughput.Throughput;
+import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
@@ -17,10 +19,17 @@ import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BiFunction;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.material.FluidState;
 
 /** Photographs the natural world of every planet of a factory given with {@code -Pland=}. Does nothing otherwise. */
 public final class LandscapeTest implements FabricClientGameTest {
@@ -39,6 +48,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 		String only = System.getenv().getOrDefault("TP_LAND", "nauvis,vulcanus,fulgora,gleba,aquilo,platform-1");
 		context.runOnClient(mc -> {
 			mc.options.renderDistance().set(16);
+			// The game draws a vignette at the size of its window, not of the picture.
+			mc.options.vignette().set(false);
 			mc.options.broadcastOptions();
 		});
 
@@ -48,15 +59,20 @@ public final class LandscapeTest implements FabricClientGameTest {
 			command("weather clear");
 			command("throughput open " + factory);
 			g.getServer().runOnServer(s -> {
-				foreign(SimHost.active(), "gleba", new String[] {"gleba-deep-lake", "wetland-green-slime", "lowland-olive-blubber", "lowland-pale-green",
+				int first = SimHost.active().protos().surfaces.size();
+				foreign(SimHost.active(), first, "gleba", new String[] {"gleba-deep-lake", "wetland-green-slime", "lowland-olive-blubber", "lowland-pale-green",
 						"midland-turquoise-bark", "midland-yellow-crust", "highland-dark-rock"});
-				foreign(SimHost.active(), "aquilo", new String[] {"ammoniacal-ocean", "brash-ice", "ice-smooth", "snow-flat", "snow-patchy", "dust-flat",
+				foreign(SimHost.active(), first + 1, "aquilo", new String[] {"ammoniacal-ocean", "brash-ice", "ice-smooth", "snow-flat", "snow-patchy", "dust-flat",
 						"snow-crests"});
 			});
 			context.waitTicks(20);
 
 			for (String name : only.split(",")) {
 				planet(name);
+			}
+
+			if (only.contains("nauvis")) {
+				lake(this.game.getServer().computeOnServer(s -> surface(SimHost.active(), "nauvis")));
 			}
 		}
 	}
@@ -66,12 +82,11 @@ public final class LandscapeTest implements FabricClientGameTest {
 	}
 
 	/** A planet the factory has never been to: an island of each kind of ground, from the water up. */
-	private static void foreign(SimHost host, String name, String[] kinds) {
+	private static void foreign(SimHost host, int surface, String name, String[] kinds) {
 		try {
 			Field w = SimHost.class.getDeclaredField("world");
 			w.setAccessible(true);
 			NativeWorld world = (NativeWorld) w.get(host);
-			int surface = host.protos().surfaces.size();
 			world.pushAction(Action.createSurface().encode(0, 0, 0));
 			List<String> tiles = host.protos().tiles.stream().map(Protos.TileProto::name).toList();
 
@@ -130,26 +145,30 @@ public final class LandscapeTest implements FabricClientGameTest {
 		double z = Scale.blocks(at[1] + 0.5);
 
 		go(in, surface, x - at[2] * 30, 112, z - at[3] * 30, yaw, 40, 200);
+		hour(surface, 4500);
 		shot(name + "-above");
 		go(in, surface, x, 190, z, 180, 90, 60);
+		hour(surface, 6000);
 		shot(name + "-map");
-		command(in + "effect give @a minecraft:night_vision 1");
 
 		if (shore != null) {
 			go(in, surface, x - at[2] * 3, Surfaces.PART_Y, z - at[3] * 3, yaw, 14, 60);
+			hour(surface, 4500);
 			shot(name + "-shore");
 			go(in, surface, x + at[2] * 2.5, Surfaces.PART_Y, z + at[3] * 2.5, yaw + 75, 22, 40);
+			hour(surface, 4500);
 			shot(name + "-along");
 			go(in, surface, x + at[2] * 9, Surfaces.GROUND_Y - 3.6, z + at[3] * 9, yaw + 180, 5, 40);
+			hour(surface, 4500);
 			shot(name + "-under");
-			command("time of " + Surfaces.dimension(surface).identifier() + " set 18000");
-			go(in, surface, x - at[2] * 3, Surfaces.PART_Y, z - at[3] * 3, yaw, 4, 8);
+			go(in, surface, x - at[2] * 3, Surfaces.PART_Y, z - at[3] * 3, yaw, 4, 20);
+			hour(surface, 18000);
 			shot(name + "-night");
-			this.context.waitTicks(30);
 		}
 
 		if (edge != null) {
 			go(in, surface, Scale.blocks(edge[0]), 100, Scale.blocks(edge[1]), (float) Math.toDegrees(Math.atan2(-edge[2], edge[3])), 22, 160);
+			hour(surface, 4500);
 			shot(name + "-edge");
 		}
 
@@ -158,10 +177,152 @@ public final class LandscapeTest implements FabricClientGameTest {
 				String.format(Locale.ROOT, "%.3f", made == 0 ? 0 : (LayerGenerator.NANOS.sum() - nanos) / 1e6 / made));
 	}
 
+	private static void check(boolean ok, String what) {
+		if (!ok) {
+			throw new AssertionError(what);
+		}
+	}
+
+	private <T> T ask(int surface, BiFunction<SimHost, ServerLevel, T> what) {
+		return this.game.getServer().computeOnServer(s -> what.apply(SimHost.active(), s.getLevel(Surfaces.dimension(surface))));
+	}
+
+	private static void act(SimHost host, Action action) {
+		try {
+			Field w = SimHost.class.getDeclaredField("world");
+			w.setAccessible(true);
+			((NativeWorld) w.get(host)).pushAction(action.encode(0, 0, 0));
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+	/** Water that runs, within some blocks of a place. */
+	private static int running(ServerLevel level, BlockPos at) {
+		int n = 0;
+
+		for (BlockPos p : BlockPos.betweenClosed(at.offset(-12, -14, -12), at.offset(12, 3, 12))) {
+			FluidState f = level.getFluidState(p);
+			n += f.isEmpty() || f.isSource() ? 0 : 1;
+		}
+
+		return n;
+	}
+
+	/** What the core calls water stays water, whatever is done to it, and what it calls land is land. */
+	private void lake(int surface) {
+		int[] at = ask(surface, (h, l) -> shore(h, surface));
+		String in = "execute in " + Surfaces.dimension(surface).identifier() + " run ";
+		int tx = at[0] + at[2] * 6;
+		int tz = at[1] + at[3] * 6;
+		BlockPos top = new BlockPos(Scale.block(tx), Surfaces.GROUND_Y, Scale.block(tz));
+		go(in, surface, Scale.blocks(at[0] + 0.5), Surfaces.PART_Y, Scale.blocks(at[1] + 0.5), 0, 20, 60);
+		check(ask(surface, (h, l) -> running(l, top)) == 0, "a lake lies still");
+
+		// A bucket's worth, from the top and from below.
+		for (int down = 0; down < 3; down++) {
+			BlockPos p = top.below(down);
+			ask(surface, (h, l) -> l.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL));
+			this.context.waitTicks(20);
+			check(ask(surface, (h, l) -> l.getFluidState(p).isSource()), "the lake closes over what a bucket took");
+		}
+
+		check(ask(surface, (h, l) -> running(l, top)) == 0, "a lake lies still after a bucket");
+
+		// What a player builds in the water stays, and gives way to water when it goes.
+		ask(surface, (h, l) -> l.setBlock(top, Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_ALL));
+		this.context.waitTicks(20);
+		check(ask(surface, (h, l) -> l.getBlockState(top).is(Blocks.OAK_PLANKS)), "planks in a lake stay");
+		ask(surface, (h, l) -> l.destroyBlock(top, false));
+		this.context.waitTicks(20);
+		check(ask(surface, (h, l) -> l.getFluidState(top).isSource()), "water where the planks were");
+
+		// Land made in the lake, as the core does it, and taken away again.
+		int[] was = ask(surface, (h, l) -> {
+			int[] of = new int[1024];
+
+			for (int i = 0; i < of.length; i++) {
+				of[i] = h.chunk(surface, tx >> 5, tz >> 5).data().tile((tx & ~31) + i % 32, (tz & ~31) + i / 32);
+			}
+
+			return of;
+		});
+		int[] filled = was.clone();
+		int land = this.game.getServer().computeOnServer(s -> SimHost.active().protos().tiles.stream().map(Protos.TileProto::name).toList().indexOf("landfill"));
+		filled[(tz & 31) * 32 + (tx & 31)] = land;
+		ask(surface, (h, l) -> {
+			act(h, Action.setTiles(surface, tx >> 5, tz >> 5, filled));
+			return null;
+		});
+		this.context.waitTicks(30);
+		check(ask(surface, (h, l) -> l.getBlockState(top).isSolidRender() && l.getBlockState(top.offset(1, -3, 1)).isSolidRender()), "landfill is solid to the bottom");
+		check(ask(surface, (h, l) -> running(l, top)) == 0, "no water runs around landfill");
+		ask(surface, (h, l) -> {
+			act(h, Action.setTiles(surface, tx >> 5, tz >> 5, was));
+			return null;
+		});
+		this.context.waitTicks(30);
+		check(ask(surface, (h, l) -> l.getFluidState(top).isSource()), "water where the landfill was");
+
+		// A pump at the shore, mined and built again.
+		int[] pump = ask(surface, (h, l) -> {
+			for (int r = 0; r < 60; r++) {
+				for (int z = at[1] - r; z <= at[1] + r; z++) {
+					for (int x = at[0] - r; x <= at[0] + r; x++) {
+						ChunkData.Entity e = Math.max(Math.abs(x - at[0]), Math.abs(z - at[1])) == r ? h.at(surface, x, z) : null;
+
+						if (e != null && h.protos().entity(e.proto()).name().equals("offshore-pump")) {
+							return new int[] {e.id(), e.proto(), e.x(), e.z(), e.dir()};
+						}
+					}
+				}
+			}
+
+			return null;
+		});
+		check(pump != null, "a pump by the lake");
+		ask(surface, (h, l) -> {
+			act(h, Action.mine(pump[0]));
+			return null;
+		});
+		this.context.waitTicks(20);
+		check(ask(surface, (h, l) -> h.at(surface, pump[2] >> 8, pump[3] >> 8)) == null, "the pump is gone");
+		ask(surface, (h, l) -> {
+			act(h, Action.build(surface, pump[1], pump[2], pump[3], pump[4]));
+			return null;
+		});
+		this.context.waitTicks(60);
+		ChunkData.Entity again = ask(surface, (h, l) -> h.at(surface, pump[2] >> 8, pump[3] >> 8));
+		check(again != null, "a pump can be built at the shore");
+		EntityDetail d = ask(surface, (h, l) -> h.entity(again.id()));
+		Throughput.LOG.info("LAKE pump: status {}, {}", d.status(), d.facts());
+		check(ask(surface, (h, l) -> running(l, new BlockPos(Scale.block(pump[2] >> 8), Surfaces.GROUND_Y, Scale.block(pump[3] >> 8)))) == 0, "no water runs around a pump");
+
+		// Pointing at water with something in hand shows where it would go.
+		command("gamemode creative @a");
+		command(in + String.format(Locale.ROOT, "teleport @a %.2f %d %.2f %.1f 35", Scale.blocks(at[0] + 0.5), Surfaces.PART_Y, Scale.blocks(at[1] + 0.5),
+				(float) Math.toDegrees(Math.atan2(-at[2], at[3]))));
+		this.game.getServer().runOnServer(s -> {
+			ItemStack stack = new ItemStack(Throughput.ITEM);
+			stack.set(Throughput.SIM_ITEM, "offshore-pump");
+			s.getPlayerList().getPlayers().getFirst().getInventory().setItem(0, stack);
+		});
+		this.context.waitTicks(20);
+		check(this.context.computeOnClient(mc -> Interaction.ghost(mc) != null), "a pump can be pointed at water");
+		shot("nauvis-pump");
+		Throughput.LOG.info("LAKE all well");
+	}
+
 	private void go(String in, int surface, double x, double y, double z, float yaw, float pitch, int ticks) {
 		command(in + String.format(Locale.ROOT, "teleport @a %.2f %.2f %.2f %.1f %.1f", x, y, z, yaw, pitch));
 		this.context.waitFor(mc -> Surfaces.of(mc.level) == surface && ThroughputClient.view(mc.level) != null, 400);
 		this.context.waitTicks(ticks);
+	}
+
+	/** Noon or midnight, whatever the hour in the factory is; only until the next look at its clock. */
+	private void hour(int surface, int time) {
+		command("time of " + Surfaces.dimension(surface).identifier() + " set " + time);
+		this.context.waitTicks(4);
 	}
 
 	private void shot(String name) {

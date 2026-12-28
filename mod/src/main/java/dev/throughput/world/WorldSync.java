@@ -2,6 +2,7 @@ package dev.throughput.world;
 
 import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
@@ -45,6 +46,10 @@ public final class WorldSync {
 	private final MinecraftServer server;
 	private final SimHost host;
 	private final List<LongSet> dirty = new ArrayList<>();
+	/** Per surface, blocks at the height of lakes that have been emptied since the last tick. */
+	private final List<LongSet> emptied = new ArrayList<>();
+	/** While this puts blocks right, their changes are no news. */
+	private boolean busy;
 
 	public WorldSync(MinecraftServer server, SimHost host) {
 		this.server = server;
@@ -52,6 +57,7 @@ public final class WorldSync {
 
 		for (int i = 0; i < Surfaces.POOL; i++) {
 			this.dirty.add(new LongOpenHashSet());
+			this.emptied.add(new LongOpenHashSet());
 		}
 	}
 
@@ -94,12 +100,74 @@ public final class WorldSync {
 		}
 	}
 
+	/** Told of every block that changes on the server, in any world; most are nothing to us. */
+	public static void changed(ServerLevel level, BlockPos pos, BlockState now) {
+		SimHost host = SimHost.active();
+		int surface = host == null ? -1 : Surfaces.of(level);
+
+		if (surface >= 0 && !host.sync().busy) {
+			host.sync().changed(surface, pos, now);
+		}
+	}
+
+	private void changed(int surface, BlockPos pos, BlockState now) {
+		if (pos.getY() >= Terrain.SOIL_Y && pos.getY() <= Surfaces.GROUND_Y && (now.isAir() || !now.getFluidState().isEmpty() && !now.getFluidState().isSource())) {
+			this.emptied.get(surface).add(pos.asLong());
+		}
+	}
+
+	/** What the core calls water stays water: a bucket or a sponge takes some, and the lake closes over the hole. */
+	private void refill(int surface, ServerLevel level) {
+		LongSet set = this.emptied.get(surface);
+
+		if (set.isEmpty()) {
+			return;
+		}
+
+		for (long at : set.toLongArray()) {
+			BlockPos pos = BlockPos.of(at);
+			LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+			BlockState is = chunk == null ? null : chunk.getBlockState(pos);
+
+			if (is != null && (is.isAir() || !is.getFluidState().isEmpty() && !is.getFluidState().isSource())) {
+				Terrain terrain = terrain(surface, pos.getX(), pos.getZ());
+				terrain.look(pos.getX(), pos.getZ());
+
+				if (terrain.fluid != null && pos.getY() > terrain.solid) {
+					level.setBlock(pos, terrain.fluid, FLAGS);
+				}
+			}
+		}
+
+		set.clear();
+	}
+
+	private Terrain terrain(int surface, int x, int z) {
+		int cx = Scale.chunk(x);
+		int cz = Scale.chunk(z);
+		return new Terrain(this.host.rules().planet(surface), this.host.relief(surface, cx, cz), this.host.chunk(surface, cx, cz));
+	}
+
 	public void flush() {
+		this.busy = true;
+
+		try {
+			work();
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	private void work() {
 		int budget = CHUNKS_PER_TICK;
 
 		for (int surface = 0; surface < Surfaces.POOL; surface++) {
 			ServerLevel level = this.server.getLevel(Surfaces.dimension(surface));
 			LongIterator it = this.dirty.get(surface).iterator();
+
+			if (level != null) {
+				refill(surface, level);
+			}
 
 			while (it.hasNext() && budget-- > 0) {
 				long key = it.nextLong();
@@ -169,7 +237,7 @@ public final class WorldSync {
 			}
 
 			if (terrain == null) {
-				terrain = new Terrain(this.host.rules().planet(surface), this.host.relief(surface, tiles.data().cx, tiles.data().cz), tiles);
+				terrain = terrain(surface, Scale.block(x), Scale.block(z));
 			}
 
 			for (int j = 0; j < Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE; j++) {
@@ -177,7 +245,10 @@ public final class WorldSync {
 				int bz = Scale.block(z) + j / Scale.BLOCKS_PER_TILE;
 				terrain.look(bx, bz);
 
-				for (int y = this.host.rules().planet(surface) == Planet.SPACE ? Surfaces.GROUND_Y : Terrain.SOIL_Y; y <= Surfaces.GROUND_Y; y++) {
+				// A hill nobody could build on goes when the land turns out to be flat.
+				int most = laid.tile(i) == Layout.TILE_NONE ? Surfaces.GROUND_Y + Relief.HIGHEST : Surfaces.GROUND_Y;
+
+				for (int y = this.host.rules().planet(surface) == Planet.SPACE ? Surfaces.GROUND_Y : Terrain.SOIL_Y; y <= most; y++) {
 					BlockState want = terrain.at(y);
 
 					if (chunk.getBlockState(pos.set(bx, y, bz)) != want) {
