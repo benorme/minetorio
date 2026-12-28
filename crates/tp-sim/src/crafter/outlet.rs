@@ -1,10 +1,13 @@
 //! Machines that put their results out by themselves.
 //!
-//! Measured on 26 small scenes. When a craft ends each kind of result goes out at
-//! once, as far as there is room for it: into a chest all of them, and into a
-//! machine those it takes, even if an older kind is stuck. Onto a belt that is two
-//! kinds, one piece of each, if nothing was left inside. What stays inside goes
-//! later, the first slot first, and while that finds no room nothing else goes.
+//! Measured on 26 small scenes. What was left inside goes first, the first slot
+//! first; while that finds no room nothing else of it goes. A craft that ends then
+//! offers each kind it made at once: a machine takes those it wants, even if an
+//! older kind is stuck, and a belt has room for two pieces or piles.
+//!
+//! A machine knows what is in front of it only once it has begun a tick with
+//! something inside. Until then a chest or machine gets nothing at once, but all
+//! of it a tick later, and a belt or the ground the first slot first.
 
 use super::*;
 use crate::inserter::turned;
@@ -68,49 +71,81 @@ impl World {
         had
     }
 
-    /// Give away what a craft has just made; `had` was inside before.
-    pub(super) fn crafter_give(&mut self, i: usize, had: [u32; KINDS]) {
-        let Hot { id, output, outlet, .. } = self.crafters.hot[i];
-        let o = self.crafters.outlets[outlet as usize];
-        let store = !o.lane && crate::ground::pile_of(o.dst).is_none();
-        if store || had.iter().all(|&n| n == 0) {
-            let now = self.crafter_holding(i);
-            let kinds = (0..KINDS).filter(|&k| now[k] > had[k]).count();
-            let mut nth = 0;
-            for k in 0..KINDS {
-                if now[k] <= had[k] {
-                    continue;
-                }
-                let s = self.inv.slots(output)[k];
-                let st = ItemStack { count: now[k] - had[k], ..s.stack() };
-                let gone = self.outlet_give(id, &o, st, self.crafter_pile(id, &o), kinds > 1 && nth == 0);
-                if gone > 0 {
-                    self.inv.remove(&mut self.ents, output, gone, None, |x| x.holds(s.item, s.quality));
-                }
-                nth += 1;
-                if !store && (gone == 0 || nth == 2) {
-                    break;
-                }
+    /// A timer has come. True if it was for the outlet and not for the craft,
+    /// which then has a new one.
+    pub(super) fn crafter_outlet_timer(&mut self, i: usize) -> bool {
+        let h = self.crafters.hot[i];
+        let again = self.crafters.outlets.get_mut(h.outlet as usize).is_some_and(|o| std::mem::take(&mut o.again));
+        if again {
+            self.ents.enqueue(h.id);
+            if h.state == Crafting as u8 && !self.crafter_due(&h).done(self.crafter_clock(&h)) {
+                self.crafter_restart_timer(i);
             }
+        }
+        again
+    }
+
+    /// Woken with an outlet: what was left inside goes before anything new.
+    pub(super) fn crafter_put_out(&mut self, i: usize) {
+        let Hot { output, outlet, .. } = self.crafters.hot[i];
+        if self.inv.slots(output).iter().all(|s| s.count == 0) {
+            return;
+        }
+        let o = &mut self.crafters.outlets[outlet as usize];
+        if !std::mem::replace(&mut o.known, true) && o.is_store() {
+            self.crafter_offer(i, [0; KINDS]);
         }
         self.crafter_hand_on(i);
     }
 
-    /// Give away what is left inside, the first slot first, and wait for room.
-    pub(super) fn crafter_hand_on(&mut self, i: usize) {
+    /// Give away what a craft has just made; `had` was inside before.
+    pub(super) fn crafter_give(&mut self, i: usize, had: [u32; KINDS]) {
+        let Hot { id, outlet, .. } = self.crafters.hot[i];
+        let o = &mut self.crafters.outlets[outlet as usize];
+        if o.waits != 0 {
+            return;
+        }
+        if o.known {
+            self.crafter_offer(i, had);
+        } else if o.is_store() {
+            o.again = true;
+            self.wheel.schedule(self.now + 1, id, self.ents.token(id));
+            return;
+        }
+        self.crafter_hand_on(i);
+    }
+
+    /// Each kind of what came on top of `had`, as far as there is room for it.
+    fn crafter_offer(&mut self, i: usize, had: [u32; KINDS]) {
+        let Hot { id, output, outlet, .. } = self.crafters.hot[i];
+        let o = self.crafters.outlets[outlet as usize];
+        let (now, pile) = (self.crafter_holding(i), self.crafter_pile(id, &o));
+        for k in (0..KINDS).filter(|&k| now[k] > had[k]) {
+            let s = self.inv.slots(output)[k];
+            let gone = self.outlet_give(id, &o, ItemStack { count: now[k] - had[k], ..s.stack() }, pile);
+            if gone > 0 {
+                self.inv.remove(&mut self.ents, output, gone, Some(k as u16), |_| true);
+            }
+        }
+    }
+
+    /// The first slot first, until nothing is left or there is no room for it.
+    fn crafter_hand_on(&mut self, i: usize) {
         let Hot { id, output, outlet, .. } = self.crafters.hot[i];
         let mut o = self.crafters.outlets[outlet as usize];
         if o.waits != 0 {
             return;
         }
-        while let Some(s) = self.inv.slots(output).iter().find(|s| s.count > 0).copied() {
-            let gone = self.outlet_give(id, &o, s.stack(), self.crafter_pile(id, &o), false);
+        let pile = self.crafter_pile(id, &o);
+        while let Some(k) = self.inv.slots(output).iter().position(|s| s.count > 0) {
+            let st = self.inv.slots(output)[k].stack();
+            let gone = self.outlet_give(id, &o, st, pile);
             if gone == 0 {
-                self.outlet_wait(id, &mut o, 1, s.stack());
+                self.outlet_wait(id, &mut o, 1, st);
                 self.crafters.outlets[outlet as usize] = o;
                 return;
             }
-            self.inv.remove(&mut self.ents, output, gone, None, |x| x.holds(s.item, s.quality));
+            self.inv.remove(&mut self.ents, output, gone, Some(k as u16), |_| true);
         }
     }
 

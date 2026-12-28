@@ -543,7 +543,7 @@ impl World {
         }
         let h = self.crafters.hot[i];
         if h.outlet != NO_OUTLET {
-            self.crafter_hand_on(i);
+            self.crafter_put_out(i);
         }
         if h.flags & circuit::STOPPED != 0 {
             return;
@@ -659,6 +659,9 @@ impl World {
     }
 
     pub(crate) fn crafter_timer(&mut self, i: usize) {
+        if self.crafter_outlet_timer(i) {
+            return;
+        }
         let h = &self.crafters.hot[i];
         let (id, due) = (h.id, self.crafter_due(h));
         if self.job_ready(id, &due) {

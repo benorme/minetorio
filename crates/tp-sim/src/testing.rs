@@ -219,6 +219,7 @@ pub fn protos() -> Prototypes {
         ("sift-ash".into(), recipe(1, 1.0, &[("ash", 2)], chancy)),
         ("fire-murk".into(), recipe(2, 3.2, &[("murk-lump", 1)], vec![one("plate-blank", 1)])),
         ("fire-ash".into(), recipe(2, 1.6, &[("ash", 1)], vec![one("glow-bead", 1)])),
+        ("undo-bead".into(), recipe(4, 0.5, &[("glow-bead", 1)], vec![one("plate-blank", 2), one("ratchet", 1)])),
     ])
     .unwrap();
     let ent = |n: &str, w: u8, h: u8, data: EntityData| {
@@ -302,6 +303,20 @@ pub fn protos() -> Prototypes {
         output_slots: 1,
         ..Default::default()
     };
+    // Takes things apart and puts out what comes of it by itself.
+    let undoer = CrafterProto {
+        categories: 4,
+        speed: 1.0,
+        usage: 1000,
+        source: electric,
+        module_slots: 4,
+        allowed: allow::ALL,
+        auto_recipe: true,
+        input_slots: 1,
+        output_slots: 4,
+        outlet: Pos::new(-90, -589),
+        ..Default::default()
+    };
     let streamer = EntityProto { solid: false, ..ent("", 2, 2, EntityData::Inert {}).1 };
     let entities = Table::new(vec![
         ent("crate", 1, 1, EntityData::Chest { slots: 4, logistic: 0 }),
@@ -342,6 +357,7 @@ pub fn protos() -> Prototypes {
         }),
         ent("claw-patient", 1, 1, patient),
         ent("claw-wide", 1, 1, wide),
+        ent("undoer", 2, 4, EntityData::Crafter { c: undoer }),
     ])
     .unwrap();
     let plain = QualityProto {

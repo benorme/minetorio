@@ -109,7 +109,7 @@ pub struct DrillView {
 
 impl Hot {
     fn outlet(&self) -> Outlet {
-        Outlet { dst: self.dst, dst_at: self.dst_at, lane: self.flags & DST_LANE != 0, waits: self.waits }
+        Outlet { dst: self.dst, dst_at: self.dst_at, lane: self.flags & DST_LANE != 0, waits: self.waits, known: true, again: false }
     }
 }
 
@@ -410,7 +410,7 @@ impl World {
                 return true;
             };
             let mut o = h.outlet();
-            let moved = self.outlet_give(h.id, &o, st, 1, false);
+            let moved = self.outlet_give(h.id, &o, st, 1);
             if moved == 0 {
                 self.outlet_wait(h.id, &mut o, 0, st);
                 self.drills.hot[i].waits = o.waits;

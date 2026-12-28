@@ -24,10 +24,18 @@ state_struct! {
         pub(crate) lane: bool,
         /// Waits of its machine at the belt, see `belts::token`.
         pub(crate) waits: u8,
+        /// See `crafter::outlet`. Drills do without.
+        pub(crate) known: bool,
+        /// Wants to be woken in the coming tick, whatever else it has a timer for.
+        pub(crate) again: bool,
     }
 }
 impl Outlet {
-    pub(crate) const NEW: Outlet = Outlet { dst: NOTHING, dst_at: 0, lane: false, waits: 0 };
+    pub(crate) const NEW: Outlet = Outlet { dst: NOTHING, dst_at: 0, lane: false, waits: 0, known: false, again: false };
+    /// A chest or a machine, or anything else that is not a belt.
+    pub(crate) fn is_store(&self) -> bool {
+        !self.lane && self.dst != NOTHING && pile_of(self.dst).is_none()
+    }
 }
 
 impl World {
@@ -48,7 +56,7 @@ impl World {
         }
         self.ground_ends([was.dst, NOTHING], [o.dst, NOTHING]);
         if (o.dst, o.dst_at, o.lane) == (was.dst, was.dst_at, was.lane) {
-            o.waits = was.waits;
+            (o.waits, o.known, o.again) = (was.waits, was.known, was.again);
         }
         o
     }
@@ -57,8 +65,8 @@ impl World {
     }
 
     /// Give away some of a stack: onto a belt one piece, or a pile of up to
-    /// `pile`, `ahead` by one tick of its motion. Returns how much went.
-    pub(crate) fn outlet_give(&mut self, id: EntityId, o: &Outlet, st: ItemStack, pile: u32, ahead: bool) -> u32 {
+    /// `pile`. Returns how much went.
+    pub(crate) fn outlet_give(&mut self, id: EntityId, o: &Outlet, st: ItemStack, pile: u32) -> u32 {
         if o.dst == NOTHING {
             return 0;
         }
@@ -71,10 +79,8 @@ impl World {
         }
         let net = &mut self.belts[info.surface.idx()].net;
         let (l, floor) = drop_place(net, o.dst, o.dst_at);
-        let step = if ahead { net.line_desc(tp_belt::LineId(o.dst)).speed as i32 } else { 0 };
-        let pos = (l.pos + step).min(net.segment_len(l.seg));
         let n = st.count.min(pile).min(u8::MAX as u32);
-        if net.drop_near(l.seg, pos, floor, Payload::new(st.item, st.quality, n as u8)) { n } else { 0 }
+        if net.drop_near(l.seg, l.pos, floor, Payload::new(st.item, st.quality, n as u8)) { n } else { 0 }
     }
 
     /// Sleep on `link` until there may be room for it. With nothing in front
@@ -97,6 +103,7 @@ impl World {
             if net.wait(l.seg, tp_belt::WaitKind::Gap { pos: l.pos, floor }, token::new(id, token::DROP)) {
                 o.waits = 1 << token::DROP;
             } else {
+                o.again = true;
                 self.wheel.schedule(self.now + 1, id, self.ents.token(id));
             }
         }
