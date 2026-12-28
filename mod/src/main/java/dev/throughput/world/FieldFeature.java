@@ -9,6 +9,7 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
@@ -25,7 +26,7 @@ import net.minecraft.world.level.levelgen.feature.Feature;
 /**
  * Lays the fields of ore into land that Minecraft is just making, a chunk at a time and in
  * that chunk alone: the ground of a field is made level, since machines stand so, and goes
- * back gently to the land around it. Trees and grass come after it, and grow where no ore is.
+ * back gently to the land around it. Trees and grass come after it, and grow where no ore is and no gravel.
  */
 public record FieldFeature() implements Feature {
 	public static final MapCodec<FieldFeature> CODEC = MapCodec.unit(FieldFeature::new);
@@ -36,6 +37,8 @@ public record FieldFeature() implements Feature {
 	private static final int ROUND = Sites.FLAT + Sites.HILL / Scale.BLOCKS_PER_TILE + 1;
 	private static final int SIDE = CHUNK + 2 * ROUND;
 	private static final float DIAGONAL = 1.41421f;
+	/** Tiles round a well of oil on which nothing grows, for the most part: a pumpjack has room there, and a well is seen from above in a forest too. */
+	private static final float BARREN = 3;
 	/** How thick what lies on the rock is. */
 	private static final int SOIL = 3;
 
@@ -167,6 +170,11 @@ public record FieldFeature() implements Feature {
 
 			BlockState top = bring(level, chunk, pos.set(x, 0, z), is, to, wet);
 			int amount = lies.amounts[tile];
+
+			if (lies.site.patch().ore() == Land.Ore.OIL && out + Sites.FLAT < BARREN + 0.6f * swell(x, z) && top.is(BlockTags.SUPPORTS_VEGETATION)) {
+				top = Blocks.GRAVEL.defaultBlockState();
+				level.setBlock(pos.set(x, to, z), top, Block.UPDATE_CLIENTS);
+			}
 
 			if (amount > 0 && !banks(level, chunk, pos, x, z, lies.site.y())) {
 				// The same for all blocks of the tile.

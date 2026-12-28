@@ -180,6 +180,7 @@ public final class FieldsTest implements FabricClientGameTest {
 				shot(ore.name().toLowerCase(Locale.ROOT) + "-near");
 			}
 
+			cost();
 			hands(all[Land.Ore.IRON.ordinal()]);
 			String file = System.getProperty("throughput.test.ordinary");
 
@@ -187,7 +188,6 @@ public final class FieldsTest implements FabricClientGameTest {
 				work(Path.of(file), all);
 			}
 
-			cost();
 			check(this.wrong.isEmpty(), "all fields are as they should be, but not so: " + this.wrong);
 		} finally {
 			context.runOnClient(mc -> mc.options.renderDistance().set(far));
@@ -527,6 +527,15 @@ public final class FieldsTest implements FabricClientGameTest {
 
 			throw new AssertionError("no well");
 		});
+		wants(host(s -> {
+			for (BlockPos p : BlockPos.betweenClosed(Scale.block(well[0]) - 2, oil.y + 1, Scale.block(well[1]) - 2, Scale.block(well[0]) + 3, oil.y + 4, Scale.block(well[1]) + 3)) {
+				if (!s.overworld().getBlockState(p).canBeReplaced()) {
+					return false;
+				}
+			}
+
+			return true;
+		}), "there is room for a pumpjack at a well");
 		stand(Scale.block(well[0]) - 6, oil.y + 5, Scale.block(well[1]) + 9, Scale.block(well[0]), oil.y, Scale.block(well[1]));
 		int id = place("pumpjack", oil.y + 1, well[0] - 1, well[1] - 1, 0).id();
 		int normal = host(s -> SimHost.active().protos().resources.stream().filter(r -> r.name().equals("crude-oil")).findFirst().orElseThrow().normal());

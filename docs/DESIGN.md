@@ -897,6 +897,7 @@ takes the prototypes and what has been researched from an export or a world file
   They need no core. A drill's area is told from them (`SetOre`), each tile with its own ore and amount, for a well its
   share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
   tile used up (`OreGone`, which says what ore it was) becomes the bare ground, or when its chunk loads next (`Spent`). Uranium and oil take a drill.
+- *Wells of oil* lie in a ring of gravel, on which no tree grows: there is room for a pumpjack, and one sees them from above.
 - *Finding one.* `/throughput field` tells everybody how far and in which direction the nearest iron, copper, coal and stone lie, past
   those that are mined out as far as loaded land shows it. Uranium and oil take cheats: they are to be found. Land nobody has
   asked about takes some milliseconds a field to look into, so that is done on a background thread. `Sites.fields` gives the
