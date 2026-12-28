@@ -20,6 +20,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import record as proof                              # noqa: E402
 from items import DECIDED, ITEMS                    # noqa: E402
 from icons import boxes, fluids, lab, life, stuff, war     # noqa: E402
 from icons.marks import marked                      # noqa: E402
@@ -118,6 +119,7 @@ def main():
     ap.add_argument("names", nargs="*")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--accept", action="store_true")
+    ap.add_argument("--replace", nargs="+", metavar="NAME", default=[], help="like --accept, for icons that the owner approved and said may change")
     ap.add_argument("--sheet", action="store_true")
     ap.add_argument("--groups", type=int, help="only so many groups on the sheet, and no copy to Downloads")
     ap.add_argument("--record", action="store_true")
@@ -128,15 +130,19 @@ def main():
     if a.chests:
         return chests()
     gs = groups()[:a.groups]
-    names = a.names or [n for _, g in gs for n in g]
+    names = a.replace or a.names or [n for _, g in gs for n in g]
     got = pictures(names)
     OUT.mkdir(parents=True, exist_ok=True)
     for n, im in got.items():
         Image.fromarray(im).save(OUT / (n + ".png"), optimize=True)
     print("%d icons -> %s" % (len(got), OUT.relative_to(ROOT)))
     now = {n: digest(im) for n, im in got.items()}
-    if a.accept:
-        old = json.loads(PROVEN.read_text()) if PROVEN.exists() and a.names else {}
+    if a.accept or a.replace:
+        old = json.loads(PROVEN.read_text()) if PROVEN.exists() else {}
+        kept = proof.kept(now, old, proof.approved("icon/"), a.replace)
+        if kept:
+            sys.exit(proof.refuse(kept, "art/field/icon.py"))
+        old = old if a.names or a.replace else {}
         PROVEN.write_text(json.dumps({**old, **now}, indent=1) + "\n")
     if a.check:
         old = json.loads(PROVEN.read_text())

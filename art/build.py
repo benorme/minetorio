@@ -255,8 +255,8 @@ def turned(p, turn):
 
 
 def field_one(key):
-    """One approved design, in a worker: (family, name, {path: bytes}, errors, stats, how it is laid)."""
-    src, err = field(), []
+    """One approved design, in a worker: (family, name, {path: bytes}, errors, stats, how it is laid, what differs from its record)."""
+    src, err, said = field(), [], None
     if key in cut.MODELS:
         module, make = cut.MODELS[key]
         m = make(importlib.import_module("machines." + module), src.painters)
@@ -264,6 +264,7 @@ def field_one(key):
         j, pics = m.export({})
     else:
         j, pics = src.bake(key)
+        said = src.wrong(key, j, pics)
     for pattern, rule in states.PARTS.get(key, {}).items():
         found = {p["name"] for p in src.matches(pattern, j)}
         if not found:
@@ -301,17 +302,27 @@ def field_one(key):
     if any("/laid/" in n for n in files):                               # by rule, from its sheets: field/laying.py
         laying, laid = sheets(key, laid, src.files(j, pics))
         files = {**files, **laying} if laid["rule"] == "ore" else laying     # what stands on ore is a model
-    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, err, (quads, key, "%dx%d" % tuple(j["texture_size"])), laid
+    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, err, (quads, key, "%dx%d" % tuple(j["texture_size"])), laid, said
 
 
-def build():
-    files, errors, index, stats, drawn = {}, [], {}, [], set()
+def compared(key):
+    """For the designs that the mod has no use for yet."""
+    return field().wrong(key, *field().bake(key))
+
+
+def build(all_=False):
+    """The mod's files, and how each design stands to its record, {key: (faults, compared with what)}; with `all_` of those too that are not in the mod."""
+    files, errors, index, stats, drawn, designs = {}, [], {}, [], set(), {}
     feet = footprints()
     new = [k for k, it in field().ITEMS.items() if k not in states.UNUSED and it["module"] not in states.NOT_YET] + list(cut.MODELS)
     jobs = [(fam, k, feet) for fam, mod in families() for k, m in enumerate(mod.models()) if m.name not in new]
     laid = {}
     with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:        # the Mac is shared
-        for fam, name, made, err, st, rule in pool.map(field_one, new):
+        rest = [k for k in field().ITEMS if k not in new] if all_ else []
+        others = pool.map(compared, rest)
+        for fam, name, made, err, st, rule, said in pool.map(field_one, new):
+            if said:
+                designs[name] = said
             files.update(made)
             errors += err
             if rule:
@@ -319,6 +330,7 @@ def build():
             if "tpmodels/%s.json" % name in made:
                 index.setdefault(fam, []).append(name)
                 stats.append(st)
+        designs.update(zip(rest, others))
         for fam, name, js, tex, err, st in pool.map(bake_one, jobs, chunksize=2):
             if name in drawn:
                 errors.append(name + ": defined twice")
@@ -352,7 +364,7 @@ def build():
                                                 "effects": effects.manifest(),
                                                 "gives_off": gives_off(),
                                                 "families": index}, indent=1) + "\n").encode()
-    return files, errors, index, stats
+    return files, errors, index, stats, designs
 
 
 def gives_off():
@@ -401,24 +413,42 @@ def refuse(bad):
         raise SystemExit("item icons or effects are not as decided: " + ", ".join(bad[:10]))
 
 
+def unlike(designs):
+    """The designs that are not as the owner approved them or as they were decided, after saying what differs."""
+    bad = {k: v for k, (v, _) in designs.items() if v}
+    for k in sorted(bad):
+        for line in bad[k]:
+            print("%-28s %s" % (k, line))
+    return sorted(bad)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--preview", nargs="*")
     ap.add_argument("--stats", action="store_true")
     a = ap.parse_args()
-    files, errors, index, stats = build()
+    files, errors, index, stats, designs = build(a.check)
     if errors:
         print("\n".join(errors[:60]))
         raise SystemExit("%d rule failures" % len(errors))
-    if a.check:
+    if a.check:                                     # the designs first: nothing is worse than one that changed and nobody saw it
+        bad, _ = field().wrong_set()
+        bad = unlike({**designs, **{k: (designs.get(k, ([],))[0] + v, "") for k, v in bad.items()}})
+        if bad:
+            raise SystemExit("%d designs are not as approved or decided: %s" % (len(bad), ", ".join(bad)))
         diff = [n for n, d in files.items() if not (ASSETS / n).exists() or (ASSETS / n).read_bytes() != d]
         if diff:
             raise SystemExit("out of date: " + ", ".join(diff[:10]))
         refuse(elsewhere(False))
         crooked()
+        n = sum(how == "the approved files" for _, how in designs.values())
+        print("%d designs are as recorded, %d of them compared with the approved files too" % (len(designs), n))
         print("%d files match, and the item icons and the effects" % len(files))
         return
+    bad = unlike(designs)
+    if bad:
+        print("not as recorded, see field/README.md: " + ", ".join(bad))
     own = [ASSETS / sub for sub in ELSEWHERE.values()]
     for sub in ("tpmodels", "textures"):
         for old in (ASSETS / sub).rglob("*"):

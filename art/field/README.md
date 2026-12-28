@@ -6,6 +6,7 @@ what the owner approves there is moved here and proven to be unchanged.
     python3 art/field/build.py [names]             build into local/field/
     python3 art/field/build.py --check [names]     compare with what was approved; writes nothing
     python3 art/field/build.py --accept [names]    the same, then record it in approved.json
+    python3 art/field/build.py --replace name...   record an approved design anew: only once the owner said yes to the change
 
 The approved files are in `local/art-directions/`. From a second worktree the main
 checkout's are used; `--approved DIR` or `TP_ART_APPROVED` names another place.
@@ -32,7 +33,11 @@ Names may be patterns: `'*-belt'`. Python and Pillow are all it needs.
 | `show.py`, `scene.py`, `pictures.py` | sheets of what was decided and not approved, and the places in them |
 | `adopt.py` | moves an approved design's code into its family's module |
 | `regather.py` | every move made so far, with its options and hand edits; recreates `machines/` |
-| `approved.json` | hash of each item as it was last accepted. Written by `--accept` only |
+| `approved.json` | hash of each item as it was last accepted. Written by `--accept` and `--replace` only |
+| `record.py` | refuses to record an approved design, icon or effect anew unless it is named with `--replace` |
+
+`scripts/verify.sh --art` fails, with the names, when a design is not what this record and the approved files say: `art/build.py --check` compares
+each one as it draws it, so that costs no second drawing.
 
 Nothing patches anything at import. A model gets its wear from its row in `items.py`,
 not from its name.
@@ -96,7 +101,7 @@ by hand inside a section are lost by that. Some files have such edits: `regather
 them, so make those modules with it and not from the command line.
 
 If `--check` says an item is no longer the version that was recorded, both this set and
-the approved files moved together: accept it only if the owner approved that.
+the approved files moved together: `--replace` it only if the owner approved that. `--accept` refuses, and records nothing.
 
 Shared code (`painters.py`, `shapes.py`, `kit/`, `palette.py`) touches every item: run the
 whole check after a change there. It uses about 90 seconds of processor time, in three

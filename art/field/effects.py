@@ -20,6 +20,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import record as proof                              # noqa: E402
 ROOT = HERE.parents[1]
 OUT, PROVEN, REGISTER = ROOT / "local/field/assets/throughput/textures/block/effect", HERE / "effects.json", ROOT / "art/review/items.json"
 
@@ -862,6 +863,7 @@ def main():
     ap.add_argument("names", nargs="*")
     for k in ("check", "accept", "sheet", "record"):
         ap.add_argument("--" + k, action="store_true")
+    ap.add_argument("--replace", nargs="+", metavar="NAME", default=[], help="like --accept, for effects that the owner approved and said may change")
     a = ap.parse_args()
     if a.record:
         return record()
@@ -873,14 +875,17 @@ def main():
         if sheets.DOWNLOADS.is_dir():
             shutil.copy2(f, sheets.DOWNLOADS)
         return
-    got = {n: picture(n) for n in a.names or order()}
+    got = {n: picture(n) for n in a.replace or a.names or order()}
     OUT.mkdir(parents=True, exist_ok=True)
     for n, im in got.items():
         Image.fromarray(im).save(OUT / (n + ".png"), optimize=True)
     print("%d effects, %d texels -> %s" % (len(got), sum(im.shape[0] * im.shape[1] for im in got.values()), OUT.relative_to(ROOT)))
     now, old = {n: digest(im) for n, im in got.items()}, json.loads(PROVEN.read_text()) if PROVEN.exists() else {}
-    if a.accept:
-        PROVEN.write_text(json.dumps({**(old if a.names else {}), **now}, indent=1) + "\n")
+    if a.accept or a.replace:
+        kept = proof.kept(now, old, proof.approved("effect/"), a.replace)
+        if kept:
+            sys.exit(proof.refuse(kept, "art/field/effects.py"))
+        PROVEN.write_text(json.dumps({**(old if a.names or a.replace else {}), **now}, indent=1) + "\n")
     if a.check:
         from items import ITEMS
         for k, v in GIVES.items():
