@@ -233,6 +233,7 @@ public final class Relief {
 	/**
 	 * Rounds off a lake: a tile of water gives up blocks at its corners, and here
 	 * and there along its sides, but never more than half, so that it stays water.
+	 * Against laid ground it runs straight, as along a quay.
 	 */
 	private byte take(int x, int z) {
 		int i = z * KEPT + x;
@@ -256,8 +257,8 @@ public final class Relief {
 				int sz = fz < 0 ? -1 : 1;
 				float u = Math.abs(fx);
 				float v = Math.abs(fz);
-				float wet = (1 - u) * (1 - v) + (this.kinds[i + sx].wet() ? u * (1 - v) : 0) + (this.kinds[i + sz * KEPT].wet() ? (1 - u) * v : 0)
-						+ (this.kinds[i + sz * KEPT + sx].wet() ? u * v : 0);
+				float wet = (1 - u) * (1 - v) + (soft(i + sx) ? u * (1 - v) : 0) + (soft(i + sz * KEPT) ? (1 - u) * v : 0)
+						+ (soft(i + sz * KEPT + sx) ? u * v : 0);
 
 				if (wet < 0.99f && wet < 0.5f + 0.34f * Noise.smooth(Scale.block(this.x0 + x) + bx, Scale.block(this.z0 + z) + bz, 5, 21)) {
 					out |= 1 << bz * n + bx;
@@ -272,6 +273,10 @@ public final class Relief {
 		}
 
 		return (byte) (count > n * n / 2 ? first : out);
+	}
+
+	private boolean soft(int i) {
+		return this.kinds[i].wet() || !this.kinds[i].natural();
 	}
 
 	// ---- by tile ----

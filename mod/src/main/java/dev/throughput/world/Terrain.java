@@ -98,7 +98,7 @@ public final class Terrain {
 
 		if (!own.natural()) {
 			this.solid = Surfaces.GROUND_Y;
-			this.top = Tiles.laid(own.made());
+			this.top = own.laid();
 			// A platform is one block thick, with nothing beneath.
 			this.under = this.planet == Planet.SPACE ? AIR : own.under();
 			this.soil = this.planet == Planet.SPACE ? 0 : 3;
@@ -297,19 +297,23 @@ public final class Terrain {
 			return this.home;
 		}
 
+		private Holder<Biome> at(int x, int z) {
+			Region r = this.relief.kind(this.tx + x, this.tz + z).region();
+			return r == null ? this.home : this.biomes.of(r);
+		}
+
 		@Override
 		public PalettedContainer<Holder<Biome>> fillSection(PalettedContainerRO<Holder<Biome>> old, int minX, int minY, int minZ) {
 			if (this.relief == null) {
 				return old.recreate(this.home, 0);
 			}
 
-			PalettedContainer<Holder<Biome>> out = old.recreate(this.biomes.of(this.relief.kind(this.tx, this.tz).region()), 0);
+			PalettedContainer<Holder<Biome>> out = old.recreate(at(0, 0), 0);
 			int b = Scale.BLOCKS_PER_TILE;
 
 			for (int z = 0; z < this.n; z++) {
 				for (int x = 0; x < this.n; x++) {
-					Region r = this.relief.kind(this.tx + x, this.tz + z).region();
-					Holder<Biome> h = this.biomes.of(r);
+					Holder<Biome> h = at(x, z);
 
 					if (h != out.get(x * b, 0, z * b)) {
 						out.fillUnchecked(x * b, 0, z * b, x * b + b - 1, 15, z * b + b - 1, h);

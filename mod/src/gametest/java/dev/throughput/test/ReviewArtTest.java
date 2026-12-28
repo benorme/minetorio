@@ -67,12 +67,7 @@ public final class ReviewArtTest implements FabricClientGameTest {
 			}
 
 			int[] c = m.cost(e.shape(), 9);
-			int moving = 0;
-
-			for (int i = 0; i < m.model.parts().size(); i++) {
-				moving += m.dynamicQuads(i).length * 4;
-			}
-
+			int moving = m.loose();
 			int raw = m.model.parts().stream().filter(k -> k.dynamic()).mapToInt(k -> k.quads().size() * 4).sum();
 			return String.format(Locale.ROOT, "still %d whole, %d on tiles, darkened by tolerance%s, lit %d; moving %d, %d; %.1f ms", c[0], c[1], cuts, c[3], raw, moving,
 					(System.nanoTime() - start) / 1e6);

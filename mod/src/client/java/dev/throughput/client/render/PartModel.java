@@ -3,6 +3,7 @@ package dev.throughput.client.render;
 import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
@@ -73,33 +74,89 @@ final class PartModel implements BlockStateModel {
 
 		if (p != null) {
 			BakedTpModel model = models.get(p);
-			emit(out, model.cell(model.shape(e), e.dir(), x - e.minX(p), z - e.minZ(p)));
+			BakedTpModel.Cell cell = model.tile(shape(view, model, p, e), e.dir(), x - e.minX(p), z - e.minZ(p));
+
+			if (cell.sides == 0) {
+				emit(out, cell.quads, 0);
+			} else {
+				BakedTpModel.Cell[] beside = beside(view, models, cell.sides, e, x, z);
+
+				for (int i = 0; i < cell.quads.length; i++) {
+					if (!cell.hidden(i, beside)) {
+						emit(out, cell.quads[i], 0);
+					}
+				}
+			}
 		}
 
-		emit(out, models.track(statics, x, z));
+		emit(out, models.track(statics, x, z), 0);
 	}
 
-	private static void emit(QuadEmitter out, BakedTpModel.BakedQuad[] quads) {
-		for (BakedTpModel.BakedQuad q : quads) {
-			for (int i = 0; i < 4; i++) {
-				out.pos(i, q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
-				out.uv(i, q.uv()[i * 2], q.uv()[i * 2 + 1]);
-				out.color(i, q.color(i, 1));
-			}
+	private static int shape(ThroughputClient.View view, BakedTpModel model, Protos.EntityProto p, ChunkData.Entity e) {
+		return p.entityClass() == Layout.CLASS_WALL ? ends(view, e, model.shape(e)) : model.shape(e);
+	}
 
-			out.nominalFace(q.face());
-			// Turned faces are lit like the direction they are nearest to, and what
-			// gives light like the brightest one: full light alone would still be dimmed.
-			out.shadeDirectionOverride(q.glow() ? Direction.UP : q.face());
-			out.cullFace(null);
-			out.atlas(QuadAtlas.BLOCK);
-			out.chunkLayer(q.glass() ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.CUTOUT);
-			out.animated(q.animated());
-			out.emissive(q.glow());
-			// Smooth lighting assumes geometry inside one block; machines are not.
-			out.ambientOcclusion(TriState.FALSE);
-			out.emit();
+	/** What stands on the tiles next to one, for the sides asked for, as far as it is something else. */
+	private static BakedTpModel.Cell[] beside(ThroughputClient.View view, Models models, int sides, ChunkData.Entity self, int x, int z) {
+		BakedTpModel.Cell[] out = new BakedTpModel.Cell[4];
+
+		for (int s = 0; s < 4; s++) {
+			int ox = x + (s == 1 ? 1 : s == 3 ? -1 : 0);
+			int oz = z + (s == 0 ? -1 : s == 2 ? 1 : 0);
+			ChunkData.Entity o = (sides >> s & 1) == 0 ? null : view.statics().at(view.surface(), ox, oz);
+			Protos.EntityProto p = o == null || o.id() == self.id() ? null : view.sim().entity(o.proto());
+
+			if (p != null) {
+				BakedTpModel m = models.get(p);
+				out[s] = m.tile(shape(view, m, p, o), o.dir(), ox - o.minX(p), oz - o.minZ(p));
+			}
 		}
+
+		return out;
+	}
+
+	/** The core counts a gate as one more piece of wall; a wall keeps its flat end beside one. */
+	private static int ends(ThroughputClient.View view, ChunkData.Entity e, int joined) {
+		int x = e.x() >> 8;
+		int z = e.z() >> 8;
+
+		for (int side = 0; side < 4; side++) {
+			ChunkData.Entity o = (joined >> side & 1) == 0 ? null : view.statics().at(view.surface(), x + (side == 1 ? 1 : side == 3 ? -1 : 0), z + (side == 0 ? -1 : side == 2 ? 1 : 0));
+			Protos.EntityProto p = o == null ? null : view.sim().entity(o.proto());
+
+			if (p != null && p.entityClass() == Layout.CLASS_GATE) {
+				joined &= ~(1 << side);
+			}
+		}
+
+		return joined;
+	}
+
+	/** {@code up} is how far above the block they stand. */
+	static void emit(QuadEmitter out, BakedTpModel.BakedQuad[] quads, float up) {
+		for (BakedTpModel.BakedQuad q : quads) {
+			emit(out, q, up);
+		}
+	}
+
+	private static void emit(QuadEmitter out, BakedTpModel.BakedQuad q, float up) {
+		for (int i = 0; i < 4; i++) {
+			out.pos(i, q.pos()[i * 3], q.pos()[i * 3 + 1] + up, q.pos()[i * 3 + 2]);
+			out.uv(i, q.uv()[i * 2], q.uv()[i * 2 + 1]);
+			out.color(i, q.color(i, 1));
+		}
+
+		out.nominalFace(q.face());
+		// Turned faces are lit like the direction they are nearest to, and what
+		// gives light like the brightest one: full light alone would still be dimmed.
+		out.shadeDirectionOverride(q.glow() ? Direction.UP : q.face());
+		out.cullFace(null);
+		out.atlas(QuadAtlas.BLOCK);
+		out.chunkLayer(q.glass() ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.CUTOUT);
+		out.emissive(q.glow());
+		// Smooth lighting assumes geometry inside one block; machines are not.
+		out.ambientOcclusion(TriState.FALSE);
+		out.emit();
 	}
 
 	@Override
@@ -115,6 +172,6 @@ final class PartModel implements BlockStateModel {
 
 	@Override
 	public int materialFlags() {
-		return BakedQuad.FLAG_ANIMATED | BakedQuad.FLAG_TRANSLUCENT;
+		return BakedQuad.FLAG_TRANSLUCENT;
 	}
 }

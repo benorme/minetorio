@@ -134,7 +134,8 @@ public final class ThroughputClient implements ClientModInitializer {
 
 		if (level != null && Surfaces.of(level) == event.surface()) {
 			int y = Surfaces.PART_Y >> 4;
-			level.setSectionRangeDirty(Scale.gameChunk(x0), y, Scale.gameChunk(z0), Scale.gameChunk(x1), y, Scale.gameChunk(z1));
+			// What stands next to it may show a side now that it hid before.
+			level.setSectionRangeDirty(Scale.gameChunk(x0 - 1), y, Scale.gameChunk(z0 - 1), Scale.gameChunk(x1 + 1), y, Scale.gameChunk(z1 + 1));
 		}
 	}
 

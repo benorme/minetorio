@@ -41,7 +41,7 @@ class TerrainTest {
 	}
 
 	private static Ground of(String name, int ground) {
-		return Ground.of(new Protos.TileProto(name, ground));
+		return Ground.of(new Protos.TileProto(name, ground, Laid.art(name)));
 	}
 
 	/** A world given by what lies on each tile. */
@@ -275,6 +275,14 @@ class TerrainTest {
 			names.addAll(List.of("", "something-new", "red-concrete", "frozen-foundation", "stone-path"));
 
 			for (String name : names) {
+				boolean laid = Ground.laid(new Protos.TileProto(name, ground, Laid.art(name)));
+				Ground named = Ground.named(name);
+
+				// Those are blocks of ours, which only the game itself can make.
+				if (!wet && (laid || (named == null || named.wet()) && ground >= Layout.GROUND_ROCK)) {
+					continue;
+				}
+
 				Ground g = of(name, ground);
 				assertNotNull(g, name);
 				assertEquals(wet, g.wet(), name + " must be water exactly where the core says so");
@@ -288,7 +296,11 @@ class TerrainTest {
 		}
 
 		assertSame(Ground.NONE, of("empty-space", Layout.GROUND_SPACE));
-		assertTrue(of("concrete", Layout.GROUND_PAVED).made() >= 0);
+
+		for (String laid : List.of("concrete", "landfill", "stone-path", "ice-platform", "artificial-yumako-soil", "foundation")) {
+			assertTrue(Ground.laid(new Protos.TileProto(laid, Layout.GROUND_PAVED, Laid.art(laid))), laid);
+		}
+
 		assertTrue(of("fulgoran-paving", Layout.GROUND_PATH).natural());
 	}
 

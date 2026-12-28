@@ -1,6 +1,0 @@
-{"format":1,"name":"kit-deck","footprint":[2,1],"height":56,"texture":"throughput:block/machine/kit-deck","texture_size":[64,64],"shape_key":"none","parts":[
-{"name":"deck","boxes":[
-{"from":[0,48,0],"to":[32,52,16],"faces":{"up":[1,1,33,17],"down":[1,19,33,35],"north":[1,37,33,41],"south":[1,43,33,47],"west":[43,1,59,5],"east":[35,19,51,23]}},
-{"from":[0,52,0],"to":[2,56,16],"faces":{"up":[35,1,37,17],"west":[35,37,51,41],"east":[35,43,51,47],"north":[61,1,63,5],"south":[53,19,55,23]}},
-{"from":[30,52,0],"to":[32,56,16],"faces":{"up":[39,1,41,17],"west":[1,49,17,53],"east":[19,49,35,53],"north":[61,1,63,5],"south":[53,19,55,23]}}]}
-]}

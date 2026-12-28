@@ -101,9 +101,9 @@ public final class Tiles {
 		return out;
 	}
 
-	/** The block of ground that people have laid, by its {@code GROUND_*} code. */
-	static BlockState laid(int code) {
-		return Throughput.GROUND.get(code < Throughput.GROUND.size() ? code : 0).defaultBlockState();
+	/** The block of ground that people have laid. */
+	static BlockState laid(Protos.TileProto tile) {
+		return (tile.art() != null ? Throughput.LAID : Throughput.GROUND.get(tile.ground() < Throughput.GROUND.size() ? tile.ground() : 0)).defaultBlockState();
 	}
 
 	/**

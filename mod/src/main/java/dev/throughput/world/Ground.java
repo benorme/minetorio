@@ -13,15 +13,16 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What one kind of tile is made of. Natural ground is Minecraft's own blocks,
- * several to a kind; what people have laid stays a block of ours, which is a
- * picture of its own.
+ * several to a kind; what people have laid is a block of ours, drawn by the rule
+ * for floors.
  *
  * @param top     how the blocks of a natural kind are shared out: which of them lie side by side follows this order
  * @param under   what lies a few blocks deep beneath the surface
  * @param growth  what grows on it, or null
- * @param made    for laid ground, a {@code GROUND_*} code; -1 for natural
+ * @param region  null for whatever its planet is where nothing else is said
+ * @param laid    the block of laid ground, or null if it is natural
  */
-public record Ground(Form form, BlockState[] top, BlockState under, Region region, @Nullable Growth growth, int made) {
+public record Ground(Form form, BlockState[] top, BlockState under, @Nullable Region region, @Nullable Growth growth, @Nullable BlockState laid) {
 	/** Shares in a mix. A power of two. */
 	static final int SHARES = 32;
 
@@ -39,7 +40,7 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 	}
 
 	boolean natural() {
-		return this.made < 0;
+		return this.laid == null;
 	}
 
 	boolean wet() {
@@ -86,15 +87,15 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 	}
 
 	private static Ground dry(Region region, @Nullable Growth growth, Block under, Object... top) {
-		return new Ground(Form.DRY, mix(top), under.defaultBlockState(), region, growth, -1);
+		return new Ground(Form.DRY, mix(top), under.defaultBlockState(), region, growth, null);
 	}
 
 	private static Ground wet(Form form, Region region, Block fluid) {
-		return new Ground(form, mix(fluid, 1), Blocks.SAND.defaultBlockState(), region, null, -1);
+		return new Ground(form, mix(fluid, 1), Blocks.SAND.defaultBlockState(), region, null, null);
 	}
 
-	private static Ground made(int code, Region region, Block under) {
-		return new Ground(Form.DRY, mix(Blocks.STONE, 1), under.defaultBlockState(), region, null, code);
+	private static Ground made(Protos.TileProto tile) {
+		return new Ground(Form.DRY, mix(Blocks.STONE, 1), Blocks.DIRT.defaultBlockState(), null, null, Tiles.laid(tile));
 	}
 
 	// ---- kinds ----
@@ -111,7 +112,7 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 	private static final Growth FEN = growth(120, Blocks.FERN, 14, Blocks.SHORT_GRASS, 8, Blocks.MOSS_CARPET, 6, Blocks.BROWN_MUSHROOM, 2, Blocks.BLUE_ORCHID, 2);
 	private static final Growth SPORES = growth(50, Blocks.BROWN_MUSHROOM, 5, Blocks.RED_MUSHROOM, 2, Blocks.FERN, 6, Blocks.PALE_MOSS_CARPET, 6);
 
-	static final Ground NONE = new Ground(Form.NONE, mix(Blocks.AIR, 1), Blocks.AIR.defaultBlockState(), Region.SPACE, null, -1);
+	static final Ground NONE = new Ground(Form.NONE, mix(Blocks.AIR, 1), Blocks.AIR.defaultBlockState(), Region.SPACE, null, null);
 
 	private static final Ground GRASS = dry(Region.GRASSLAND, MEADOW, Blocks.DIRT, Blocks.GRASS_BLOCK, 1);
 	private static final Ground EARTH = dry(Region.STEPPE, STEPPE, Blocks.DIRT, Blocks.COARSE_DIRT, 20, Blocks.ROOTED_DIRT, 6, Blocks.PACKED_MUD, 6);
@@ -151,8 +152,6 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 			Map.entry("red-desert-2", dry(Region.DESERT, DESERT, Blocks.RED_SANDSTONE, Blocks.RED_SAND, 25, Blocks.TERRACOTTA, 7)),
 			Map.entry("red-desert-3", dry(Region.DESERT, DESERT, Blocks.RED_SANDSTONE, Blocks.RED_SAND, 27, Blocks.SMOOTH_RED_SANDSTONE, 5)),
 			Map.entry("nuclear-ground", dry(Region.STEPPE, null, Blocks.BLACKSTONE, Blocks.BLACKSTONE, 12, Blocks.SMOOTH_BASALT, 10, Blocks.COARSE_DIRT, 6, Blocks.TUFF, 4)),
-			// Earth and stones shovelled into a lake.
-			Map.entry("landfill", dry(Region.STEPPE, null, Blocks.COARSE_DIRT, Blocks.COARSE_DIRT, 15, Blocks.GRAVEL, 9, Blocks.PACKED_MUD, 5, Blocks.ANDESITE, 3)),
 			Map.entry("water", SHALLOWS),
 			Map.entry("deepwater", DEEPS),
 
@@ -205,8 +204,6 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 			Map.entry("pit-rock", dry(Region.FEN, null, Blocks.STONE, Blocks.TUFF, 16, Blocks.COBBLED_DEEPSLATE, 16)),
 			Map.entry("natural-yumako-soil", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.MOSS_BLOCK, 14, Blocks.ROOTED_DIRT, 18)),
 			Map.entry("natural-jellynut-soil", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.MYCELIUM, 14, Blocks.PODZOL, 18)),
-			Map.entry("artificial-", dry(Region.FEN, null, Blocks.DIRT, Blocks.ROOTED_DIRT, 18, Blocks.COARSE_DIRT, 14)),
-			Map.entry("overgrowth-", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.MOSS_BLOCK, 16, Blocks.ROOTED_DIRT, 16)),
 			Map.entry("wetland-", FEN_WATER),
 			Map.entry("gleba-deep-lake", FEN_LAKE),
 
@@ -216,7 +213,6 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 			Map.entry("dust-", dry(Region.ICE, null, Blocks.TUFF, Blocks.TUFF, 14, Blocks.ANDESITE, 12, Blocks.SNOW_BLOCK, 6)),
 			Map.entry("ice-", dry(Region.ICE, null, Blocks.PACKED_ICE, Blocks.PACKED_ICE, 24, Blocks.SNOW_BLOCK, 6, Blocks.BLUE_ICE, 2)),
 			Map.entry("ice-smooth", dry(Region.ICE, null, Blocks.PACKED_ICE, Blocks.PACKED_ICE, 22, Blocks.BLUE_ICE, 10)),
-			Map.entry("ice-platform", dry(Region.ICE, null, Blocks.PACKED_ICE, Blocks.SNOW_BLOCK, 16, Blocks.PACKED_ICE, 16)),
 			Map.entry("ammoniacal-ocean", ICE_SEA),
 			Map.entry("brash-ice", ICE_SHALLOWS));
 
@@ -241,6 +237,11 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 		return best == null ? null : BY_NAME.get(best);
 	}
 
+	/** Whether people have put it down. */
+	static boolean laid(Protos.TileProto tile) {
+		return tile.art() != null || MADE.stream().anyMatch(tile.name()::startsWith);
+	}
+
 	static Ground of(Protos.TileProto tile) {
 		int code = tile.ground();
 
@@ -250,8 +251,8 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 
 		boolean wet = code == Layout.GROUND_WATER || code == Layout.GROUND_LAVA;
 
-		if (!wet && MADE.stream().anyMatch(tile.name()::contains)) {
-			return made(code, Region.GRASSLAND, Blocks.DIRT);
+		if (!wet && laid(tile)) {
+			return made(tile);
 		}
 
 		Ground g = named(tile.name());
@@ -267,7 +268,7 @@ public record Ground(Form form, BlockState[] top, BlockState under, Region regio
 		case Layout.GROUND_TURF -> GRASS;
 		case Layout.GROUND_SAND -> SAND;
 		case Layout.GROUND_SOIL -> EARTH;
-		default -> made(code, Region.GRASSLAND, Blocks.DIRT);
+		default -> made(tile);
 		};
 	}
 

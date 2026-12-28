@@ -92,15 +92,6 @@ public final class Gallery {
 			}
 		}
 
-		// GroundMark from the track kit rather than from a model of their own.
-		for (String track : List.of("straight-rail", "elevated-straight-rail", "track-curve")) {
-			int size = track.equals("track-curve") ? 6 : 2;
-			this.protos.add(new Protos.EntityProto(track, size, track.equals("track-curve") ? 6 : 8, 1, 0, 0, 0, 0));
-			upright.add(new Exhibit(this.protos.size() - 1, 0, 0));
-			upright.add(new Exhibit(this.protos.size() - 1, 0, 4));
-			upright.add(new Exhibit(this.protos.size() - 1, 0, 2));
-		}
-
 		for (int i = 0; belt >= 0 && i < BELT_LENGTH; i++) {
 			place(new Exhibit(belt, 0, 4), i - BELT_LENGTH / 2, BELT_Z);
 		}

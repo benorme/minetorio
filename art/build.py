@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Build every model, texture and icon. Same input, same bytes.
 
+Two sources: `field/` has every design the owner approved, and `models/` older
+art for what nobody has drawn again. Where both have an item, `field/` wins.
+
     python3 art/build.py              build and check
     python3 art/build.py --check      build in memory, fail if the output on disk differs
     python3 art/build.py --preview    build, then render contact sheets to local/art-preview
     python3 art/build.py --preview belts lab    only those sheets
 """
 import argparse
+import fnmatch
 import importlib
+import importlib.util
 import io
 import json
 import math
@@ -15,6 +20,7 @@ import pkgutil
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -22,7 +28,9 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 
 import models as model_pkg                                      # noqa: E402
-from tp_art import effects, ground, icons                                # noqa: E402
+import cut                                                      # noqa: E402
+import states                                                   # noqa: E402
+from tp_art import effects, ground, icons, squeeze              # noqa: E402
 from tp_art.model import DIRS, image                            # noqa: E402
 from tp_art.palette import ALLOWED                              # noqa: E402
 
@@ -47,6 +55,15 @@ def png(face, alpha=None):
     buf = io.BytesIO()
     im.save(buf, "PNG", optimize=False, compress_level=9)
     return buf.getvalue()
+
+
+def field():
+    """field/build.py, which has the name of this file."""
+    if "field_build" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("field_build", HERE / "field/build.py")
+        sys.modules["field_build"] = mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    return sys.modules["field_build"]
 
 
 # ---- rules -------------------------------------------------------------------
@@ -128,11 +145,98 @@ def bake_one(job):
     return fam, m.name, m.dumps().encode(), png(m.sheet), icons.model_icon(m), check(m, feet), (quads, m.name, "%dx%d" % (m.sheet.w, m.sheet.h))
 
 
+def raw(im):
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=False, compress_level=9)
+    return buf.getvalue()
+
+
+def sheets(key, laid, made):
+    """The sheets of a floor or of made ground, and what Laying.java has to know of it."""
+    files, out = {}, {}
+    for path, pic in made.items():
+        stem = path.removesuffix(".png")
+        if "/laid/" not in path:
+            continue
+        files[path] = raw(whole(pic))
+        if not stem.endswith("_e"):
+            name = "throughput:" + stem.removeprefix("textures/")
+            out[Path(stem).name.removeprefix(key + "_")] = {"texture": name, "size": list(whole(pic).size), **({"emissive": name + "_e"} if stem + "_e.png" in made else {})}
+    return files, {**laid, "sheets": out}
+
+
+def whole(pic):
+    """A sheet whose sides are not whole sixteens would cost the block atlas its smaller pictures: it gets a margin of its own edge."""
+    w, h = pic.size
+    big = Image.new("RGBA", (-(-w // 16) * 16, -(-h // 16) * 16))
+    big.paste(pic, (0, 0))
+    for x in range(w, big.width):
+        big.paste(pic.crop((w - 1, 0, w, h)), (x, 0))
+    for y in range(h, big.height):
+        big.paste(big.crop((0, h - 1, big.width, h)), (0, y))
+    return big
+
+
+def field_one(key):
+    """One approved design, in a worker: (family, name, {path: bytes}, icon, errors, stats)."""
+    src, err = field(), []
+    if key in cut.MODELS:
+        module, make = cut.MODELS[key]
+        m = make(importlib.import_module("machines." + module), src.painters)
+        m.bake(src.palette.PALETTE, src.painters.finish)
+        j, pics = m.export({})
+    else:
+        j, pics = src.bake(key)
+    for pattern, rule in states.PARTS.get(key, {}).items():
+        found = {p["name"] for p in src.matches(pattern, j)}
+        if not found:
+            err.append("%s: states.py names a part %r it does not have" % (key, pattern))
+        if rule is states.GONE:
+            if any(p.get("parent") in found and p["name"] not in found for p in j["parts"]):
+                err.append("%s: something hangs on %r" % (key, pattern))
+            j["parts"] = [p for p in j["parts"] if p["name"] not in found]
+        else:
+            for p in j["parts"]:
+                if p["name"] in found:
+                    p.update(rule)
+    if cut.couplers(j):
+        j.setdefault("attach", {})["couplers"] = cut.couplers(j)
+    if key in states.TURN:
+        j["turn"] = states.TURN[key]
+    if key in states.LIGHTS:
+        j["lights_idle"] = 0
+    if key in states.HOLD:
+        j["hold"] = states.HOLD[key]
+    for s in j.get("strips", {}).values():
+        s["rate"] = states.strip_rate(key)
+        s.pop("stopped", None)
+    icon = icons.from_tpmodel(j, pics)
+    quads = sum(len(b["faces"]) for p in j["parts"] for b in p["boxes"])
+    squeeze.lights(j, pics)
+    files = {n: raw(d) if hasattr(d, "save") else d.encode() for n, d in src.files(j, pics).items()
+             if not n.endswith((".mcmeta", "_stopped.png"))}
+    laid = src.ITEMS[key]["laid"] if key in src.ITEMS else {}
+    if any("/laid/" in n for n in files):                               # by rule, from its sheets: field/laying.py
+        files, laid = sheets(key, laid, src.files(j, pics))
+    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, raw(icon), err, (quads, key, "%dx%d" % tuple(j["texture_size"])), laid
+
+
 def build():
     files, errors, index, stats, drawn = {}, [], {}, [], {}
     feet = footprints()
-    jobs = [(fam, k, feet) for fam, mod in families() for k in range(len(mod.models()))]
+    new = [k for k in field().ITEMS if k not in states.UNUSED] + list(cut.MODELS)
+    jobs = [(fam, k, feet) for fam, mod in families() for k, m in enumerate(mod.models()) if m.name not in new]
+    approved_icons, laid = {}, {}
     with ProcessPoolExecutor() as pool:
+        for fam, name, made, icon, err, st, rule in pool.map(field_one, new):
+            files.update(made)
+            approved_icons[name] = icon
+            errors += err
+            if rule:
+                laid[name] = rule
+            if "tpmodels/%s.json" % name in made:
+                index.setdefault(fam, []).append(name)
+                stats.append(st)
         for fam, name, js, tex, icon, err, st in pool.map(bake_one, jobs, chunksize=2):
             if name in drawn:
                 errors.append(name + ": defined twice")
@@ -144,29 +248,33 @@ def build():
             stats.append(st)
     from models.belts import FAMILY, strips
     for tier in FAMILY:
-        for name, face, step, ticks in strips(tier).values():
+        for name, face, *_ in strips(tier).values():
             files["textures/block/strip/%s.png" % name] = png(face)
-            files["textures/block/strip/%s_stopped.png" % name] = png(face.crop(0, 0, 16, 16))
-            meta = {"animation": {"width": 16, "height": 16, "frametime": ticks,
-                                  "frames": [k * step % 16 for k in range(16 if step % 2 else 16 // step)]}}
-            files["textures/block/strip/%s.png.mcmeta" % name] = (json.dumps(meta, separators=(",", ":")) + "\n").encode()
     for name, face in ground.textures().items():
         files["textures/block/ground/%s.png" % name] = png(face)
     for name, face in effects.sprites().items():
         files["textures/effect/%s.png" % name] = png(face)
     for s in effects.HAZE:                          # the one place alpha is not 0 or 255
         files["textures/effect/haze_%d.png" % s] = png(*effects.haze(s))
+    files["laying.json"] = (json.dumps(laid, indent=1) + "\n").encode()
+    files["track.json"] = field().track_json().encode()                 # the rule and its one texture: field/TRACK.md
+    files[field().TRACK_PNG] = raw(field().image(field().track.export()[1]))
     from models import ALIASES, SKIPPED
     wild = {n for f in ("nature", "fauna", "wrecks") for n in index[f]} - {"captive-biter-spawner"}
     wild |= {a for a, t in ALIASES.items() if t["model"] in wild or t["model"].startswith("kit-")}
-    for name, face in icons.icons(drawn, ALIASES, wild).items():
-        files["textures/item/%s.png" % name] = png(face)
     names = {n for v in index.values() for n in v}
-    for a, t in ALIASES.items():
+    aliases = {a: t for a, t in ALIASES.items() if a not in new}
+    for name, face in icons.icons(drawn, aliases, wild).items():
+        files["textures/item/%s.png" % name] = png(face)
+    for name, icon in approved_icons.items():
+        for n in [name] + [a for a, t in aliases.items() if t["model"] == name and a not in wild]:
+            files["textures/item/%s.png" % n] = icon
+    for a, t in aliases.items():
         if t["model"] not in names or a in names:
             errors.append("alias %s -> %s is broken" % (a, t["model"]))
     files["tpmodels/index.json"] = (json.dumps({"format": 1, "models": sorted(n for v in index.values() for n in v),
-                                                "aliases": ALIASES, "skipped": SKIPPED, "effects": effects.manifest(),
+                                                "aliases": aliases, "skipped": {n: w for n, w in SKIPPED.items() if n not in new},
+                                                "effects": effects.manifest(),
                                                 "families": index}, indent=1) + "\n").encode()
     return files, errors, index, stats
 

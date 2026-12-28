@@ -115,7 +115,7 @@ final class LocalSimClient implements SimClient {
 	@Override
 	public Statics chunk(int surface, int cx, int cz) {
 		Tiles tiles = this.host.chunk(surface, cx, cz);
-		return new Statics(tiles.entities(), tiles.coverage(), tiles.ore(), tiles.data().wires, tiles.data().rails);
+		return new Statics(tiles.entities(), tiles.coverage(), tiles.ore(), tiles.data().wires, tiles.data().rails, tiles.data());
 	}
 
 	@Override
