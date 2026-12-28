@@ -58,6 +58,8 @@ machine is and what type of that machine it is".
 - "Way too far the other way": a signal reinvented as a flat panel, a ground lamp
   and a light column. When an item has a shape everyone knows (a traffic light, a
   chest, a tap), keep that shape and spend the effort on making it look good.
+- "The whole wagon should be military themed, not just the gun": an item belongs to
+  one family from end to end. Do not bolt one family's part on another's body.
 - He tends to pick the plainer, more literal design.
 
 **Originality.** This is the mod's own artwork, drawn from real-world

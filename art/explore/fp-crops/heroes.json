@@ -1,0 +1,2 @@
+[{"title": "Plants", "models": [{"key": "yumako-seed", "shapes": [0, 1, 2, 3, 4]}, {"key": "jellynut-seed", "shapes": [0, 1, 2, 3, 4]}, {"key": "tree-seed", "shapes": [0, 1, 2, 3, 4]}]},
+ {"title": "Soils", "models": ["artificial-yumako-soil", "overgrowth-yumako-soil", "artificial-jellynut-soil", "overgrowth-jellynut-soil"]}]

@@ -654,18 +654,25 @@
   {
    "key": "fluid-wagon",
    "family": "Rail",
-   "status": "review",
+   "status": "approved",
    "design": "fp-wagon-fluid",
    "n": 161,
-   "sheet": "sheet-25"
+   "sheet": "sheet-25",
+   "said": "161 approved (2026-12-28)"
   },
   {
    "key": "artillery-wagon",
    "family": "Rail",
-   "status": "review",
+   "status": "redo",
    "design": "fp-wagon-artillery",
    "n": 162,
-   "sheet": "sheet-25"
+   "sheet": "sheet-25",
+   "said": "162 rejected - the whole wagon should be military themed, not just the gun (2026-12-28)",
+   "choices": [
+    "fp-wagon-artillery-a",
+    "fp-wagon-artillery-b",
+    "fp-wagon-artillery-c"
+   ]
   },
   {
    "key": "roboport",
