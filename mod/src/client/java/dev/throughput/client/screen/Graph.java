@@ -184,7 +184,8 @@ final class Graph {
 	 * @param together so many points are taken together: of a few ticks alone one has none or many of a thing
 	 */
 	void set(double tick, double step, double last, double span, int together, List<Line> lines) {
-		boolean begins = this.lines.isEmpty() || span != this.span;
+		// All of the time grows with every answer.
+		boolean begins = this.lines.isEmpty() || Math.abs(span / this.span - 1) > 0.5;
 		this.tick = tick;
 		this.step = step;
 		this.last = last;
@@ -223,6 +224,11 @@ final class Graph {
 
 	boolean isEmpty() {
 		return this.lines.isEmpty();
+	}
+
+	/** For tests: the highest point there is, which may lie a little below the edge. */
+	double most() {
+		return this.lines.stream().flatMapToDouble(l -> Arrays.stream(l.points, 0, full(l.points))).max().orElse(0);
 	}
 
 	/** The value at the upper edge. */

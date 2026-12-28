@@ -1415,10 +1415,9 @@ public final class SimHost implements AutoCloseable {
 		return this.world.statistics(question);
 	}
 
-	/** The force a player belongs to, by name. */
-	String force(ServerPlayer player) {
-		int f = this.world.playerForce(this.players.id(player));
-		return f < 0 || f >= this.protos.forces.size() ? "" : this.protos.forces.get(f).name();
+	/** The number of the force a player belongs to. */
+	int force(ServerPlayer player) {
+		return forceOf(player);
 	}
 
 	public NativeWorld.Stats stats() {

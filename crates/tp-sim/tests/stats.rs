@@ -107,7 +107,7 @@ fn every_span_holds_what_was_made_in_it() {
             }
             for l in &a.lines {
                 for s in &l.side {
-                    assert!(span == ALL || s.points.iter().sum::<u64>() == s.sum);
+                    assert_eq!(s.points.iter().sum::<u64>(), s.sum);
                     assert!(s.points.len() <= POINTS);
                 }
             }
@@ -118,6 +118,65 @@ fn every_span_holds_what_was_made_in_it() {
     let ash = d.world.protos().items[peat.idx()].burnt_result;
     let burnt = d.world.stats().used(peat);
     assert!(burnt > 3 && burnt == d.world.stats().made(ash), "fuel is used, and what is left of it is made");
+}
+
+/// From the first tick on: the list, the course and the bare count say the same, and no
+/// point stands for more or less time than it says.
+#[test]
+fn spans_are_right_shortly_after_the_start() {
+    let mut d = works();
+    let mut rng = Rng::new(5);
+    let ratchet = d.world.protos().item("ratchet").unwrap();
+    // The first of a ring's points once came after a few ticks and was taken for a whole one.
+    let ends = |now: u64| (1..ALL).any(|r| (now + 2).saturating_sub(r as u64) % STEPS[r] < 4);
+    let mut most = [0f64; 2];
+    while d.world.now() < 40_000 {
+        stir(&mut d, &mut rng);
+        d.run(1);
+        let now = d.world.now();
+        if now > 300 && !ends(now) && now % 997 != 0 {
+            continue;
+        }
+        let (made, used) = (d.world.stats().made(ratchet), d.world.stats().used(ratchet));
+        for span in 0..=ALL {
+            let a = d.world.ask(&question(Kind::Items, span));
+            let whole = a.ticks == now;
+            assert!(whole || span < ALL && now >= (POINTS as u64 - 1) * STEPS[span], "span {span} at {now} covers {}", a.ticks);
+            for l in a.lines.iter().filter(|l| l.key == ratchet.0 as u32) {
+                // A side on which nothing ever happened has no course.
+                for (s, count) in l.side.iter().zip([made, used]).filter(|s| s.1 > 0) {
+                    let n = s.points.len() as u64;
+                    let ticks = if n == 1 { a.last } else { a.first + (n - 2) * a.step + a.last };
+                    assert_eq!(ticks, a.ticks, "span {span} at {now}: {n} points");
+                    assert_eq!(s.points.iter().sum::<u64>(), s.sum, "span {span} at {now}");
+                    assert!(!whole || s.sum == count, "span {span} at {now}: {} of {count}", s.sum);
+                    assert!(a.first >= a.step.min(now) && a.first < a.step + ALL as u64);
+                }
+            }
+            // What stood somewhere is not added up with what stood there before.
+            let p = d.world.ask(&question(Kind::Power, span));
+            for n in p.nets.iter().filter(|n| !n.points.is_empty()) {
+                let room = n.points[of::CAPACITY].iter().max().unwrap();
+                assert!(*room <= n.now[of::CAPACITY], "span {span} at {now}: {room}");
+                let wanted: u64 = n.points[of::DEMAND].iter().sum();
+                most[0] = most[0].max(wanted as f64 / n.ticks as f64);
+                assert!(span == ALL || wanted == n.sums[of::DEMAND]);
+            }
+        }
+    }
+    assert!(d.world.stats().made(ratchet) > 50 && most[0] > 0.0);
+}
+
+#[test]
+fn a_network_says_where_it_is() {
+    let mut d = works();
+    d.build("mast", 60, 60);
+    d.build("bench-mid", 62, 62);
+    d.run(5);
+    let a = d.world.ask(&question(Kind::Power, 0));
+    let far: Vec<_> = a.nets.iter().filter(|n| n.suppliers == 0).collect();
+    assert_eq!(far.len(), 1);
+    assert_eq!((far[0].at.x >> 8, far[0].at.y >> 8), (63, 63));
 }
 
 #[test]
@@ -297,6 +356,24 @@ fn idle_machines_say_what_they_want() {
     assert!(benches.causes.iter().any(|c| (c.0, c.1, c.2) == (Cause::Missing, plate, 1)), "{:?}", benches.causes);
     assert!(benches.causes.iter().any(|c| c.0 == Cause::NoElectricity || c.0 == Cause::NoRecipe), "{:?}", benches.causes);
     assert_eq!(benches.working + benches.causes.iter().map(|c| c.2).sum::<u32>(), 4);
+}
+
+/// Forces of one name, or of none, are told apart by their number, and what comes last counts.
+#[test]
+fn a_force_can_be_asked_for_by_its_number() {
+    let mut d = works();
+    d.run(600);
+    let own = d.world.default_force().0;
+    let other = (own + 1) % d.world.forces().len() as u8;
+    let told = |f: &str| {
+        let asked = d.world.read_question(&format!("kind=items&span=1m{f}"))?;
+        Ok::<_, String>(d.world.tell(asked).json(d.world.protos()))
+    };
+    let made = told(&format!("&force_id={own}")).unwrap();
+    assert!(made.contains("\"ratchet\""), "{made}");
+    assert_eq!(made, told(&format!("&force_id={other}&force_id={own}")).unwrap());
+    assert!(!told(&format!("&force_id={other}")).unwrap().contains("\"ratchet\""));
+    assert!(told("&force_id=77").unwrap_err().contains("77"));
 }
 
 #[test]

@@ -430,6 +430,11 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		return null;
 	}
 
+	/** Whether the keys go into a field now, and no letter means anything else. */
+	public boolean typing() {
+		return this.ui.typing();
+	}
+
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (this.ui.key(event)) {

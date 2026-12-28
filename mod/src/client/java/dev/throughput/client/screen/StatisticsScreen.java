@@ -7,7 +7,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.throughput.Names;
+import dev.throughput.client.Interaction;
 import dev.throughput.mixin.client.GuiGraphicsAccessor;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +27,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -38,6 +42,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -64,6 +69,8 @@ public final class StatisticsScreen extends Screen {
 	private static final List<String> SPAN_NAMES = List.of("5 s", "1 min", "10 min", "1 h", "10 h", "50 h", "250 h", "1000 h", "All");
 	private static final double[] TICKS = {300, 3600, 36_000, 216_000, 2_160_000, 10_800_000, 54_000_000, 216_000_000};
 	private static final int ALL = 8;
+	/** That the core keeps of a span. */
+	private static final int POINTS = 300;
 	private static final String EVERYWHERE = "all";
 
 	/** {@code left} and {@code right} are what the core calls its two sides; {@code made} and {@code used} what we call them. */
@@ -116,15 +123,19 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	/** A machine that stands still for one reason. */
-	private record Cause(String text, String item, String fluid, int machines) {
+	private record Cause(String text, String item, String fluid, int machines, int x, int z) {
 	}
 
 	private record Idle(String name, String surface, int count, int working, int slow, List<Cause> causes) {
 	}
 
-	private record Net(int id, String surface, int consumers, int suppliers, JsonObject now) {
+	private record Net(int id, String surface, int x, int z, int consumers, int suppliers, JsonObject now) {
 		private double get(String k) {
 			return this.now.get(k).getAsDouble();
+		}
+
+		private boolean wants() {
+			return get("wanted_w") > 0 && get("satisfaction") < 0.995;
 		}
 	}
 
@@ -135,13 +146,17 @@ public final class StatisticsScreen extends Screen {
 	/** The planet the player stood on when it was last opened: another one is shown first when they have moved on. */
 	private static String stood = "";
 	private static String quality = "sum";
-	private static String search = "";
 	private static final Map<Tab, Set<String>> chosen = new EnumMap<>(Tab.class);
+	/** The last colour of every line there has been. */
+	private static final Map<Tab, Map<String, Integer>> painted = new EnumMap<>(Tab.class);
 
 	/** The only network looked at, or -1. */
 	private int net = -1;
-	/** The search was not typed by the player and is not kept for the next time. */
-	private boolean sought;
+	private String search = "";
+	/** What it was opened over, and goes back to. */
+	private @Nullable SimScreen over;
+	/** Those that get less than they want, as of when all were looked at, the worst off first. */
+	private List<Integer> wanting = List.of();
 
 	/** How much smaller than the menu's all this is drawn, and the room there is, in our own pixels. */
 	private float scale = 1;
@@ -161,6 +176,11 @@ public final class StatisticsScreen extends Screen {
 	private List<Net> nets = List.of();
 	private Set<String> free = Set.of();
 	private final Graph[] graphs = {new Graph(), new Graph()};
+	/** Ticks from edge to edge of the graphs, and whether there was a world before that. */
+	private double across = 1;
+	private boolean before;
+	/** Ticks of the span that there are figures for. */
+	private double known;
 	/** Of a line in the graph, by its row. */
 	private Map<String, Integer> colors = Map.of();
 	private boolean drawn;
@@ -178,6 +198,31 @@ public final class StatisticsScreen extends Screen {
 
 	public StatisticsScreen() {
 		super(Component.literal("Statistics"));
+	}
+
+	/** The key opens them from a machine's menu too, and closing them leads back there. */
+	static void register() {
+		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
+			if (screen instanceof SimScreen s) {
+				ScreenKeyboardEvents.allowKeyPress(screen).register((x, key) -> {
+					if (!Interaction.STATISTICS.matches(key) || s.typing() || !answered()) {
+						return true;
+					}
+
+					StatisticsScreen over = new StatisticsScreen();
+					over.over = s;
+					mc.gui.setScreen(over);
+					return false;
+				});
+			}
+		});
+	}
+
+	@Override
+	public void onClose() {
+		// The machine may be gone by now, and its menu with it.
+		boolean back = this.over != null && this.minecraft.player != null && this.minecraft.player.containerMenu == this.over.getMenu();
+		this.minecraft.gui.setScreen(back ? this.over : null);
 	}
 
 	/** Whether the server this player is on has a factory to ask. */
@@ -201,8 +246,7 @@ public final class StatisticsScreen extends Screen {
 	/** On a page with only what is called {@code words} in it, as if they had been typed into the search. */
 	public static StatisticsScreen find(Tab which, String words) {
 		StatisticsScreen s = at(which);
-		s.sought = true;
-		search = words;
+		s.search = words;
 		return s;
 	}
 
@@ -272,7 +316,7 @@ public final class StatisticsScreen extends Screen {
 	private void course() {
 		List<String> lines = lines();
 
-		if (lines.isEmpty() || span == ALL) {
+		if (lines.isEmpty()) {
 			this.drawn = true;
 			this.graphs[0].clear();
 			this.graphs[1].clear();
@@ -298,7 +342,10 @@ public final class StatisticsScreen extends Screen {
 
 	private void draw(JsonObject told, List<String> lines) {
 		double step = told.get("point_ticks").getAsDouble();
+		double first = told.get("first_point_ticks").getAsDouble();
 		double last = told.get("last_point_ticks").getAsDouble();
+		this.across = span == ALL ? Math.max(1, Math.min(told.get("tick").getAsDouble(), POINTS * step)) : TICKS[span];
+		this.before = told.get("age_before").getAsDouble() > 0;
 		Map<String, JsonObject> points = new HashMap<>();
 		Map<String, Integer> colors = new HashMap<>();
 
@@ -310,13 +357,20 @@ public final class StatisticsScreen extends Screen {
 			}
 		}
 
-		// A line keeps its colour while others come and go.
+		// A line keeps its colour while others come and go, and has it again the next time.
+		Map<String, Integer> had = painted.computeIfAbsent(tab, t -> new HashMap<>());
+		lines.stream().filter(this.colors::containsKey).forEach(k -> colors.put(k, this.colors.get(k)));
 		lines.forEach(k -> {
-			if (this.colors.containsKey(k)) {
-				colors.put(k, this.colors.get(k));
+			Integer c = had.get(k);
+
+			if (c != null && !colors.containsKey(k) && !colors.containsValue(c)) {
+				colors.put(k, c);
 			}
 		});
-		lines.forEach(k -> colors.computeIfAbsent(k, x -> Arrays.stream(LINES).filter(c -> !colors.containsValue(c)).findFirst().orElse(LINES[0])));
+		// One that nobody had yet, if there is such a one.
+		lines.forEach(k -> colors.computeIfAbsent(k, x -> Arrays.stream(LINES).filter(c -> !had.containsValue(c) && !colors.containsValue(c)).findFirst()
+				.orElseGet(() -> Arrays.stream(LINES).filter(c -> !colors.containsValue(c)).findFirst().orElse(LINES[0]))));
+		had.putAll(colors);
 
 		for (int s = 0; s < tab.sides(); s++) {
 			List<Graph.Line> all = new ArrayList<>();
@@ -325,11 +379,11 @@ public final class StatisticsScreen extends Screen {
 				JsonObject p = colors.containsKey(r.key()) ? points.get(r.key()) : null;
 
 				if (p != null && p.has(tab.side[s])) {
-					all.add(new Graph.Line(colors.get(r.key()), r.label, rates(p.getAsJsonArray(tab.side[s]), step, last)));
+					all.add(new Graph.Line(colors.get(r.key()), r.label, rates(p.getAsJsonArray(tab.side[s]), tab == Tab.POWER ? 60 : 3600, first, step, last)));
 				}
 			}
 
-			this.graphs[s].set(told.get("tick").getAsDouble(), step, last, TICKS[span], span == 0 ? 30 : span == 1 ? 8 : 1, all);
+			this.graphs[s].set(told.get("tick").getAsDouble(), step, last, this.across, step < 12 ? 30 : step < 120 ? 8 : 1, all);
 		}
 
 		this.colors = colors;
@@ -341,15 +395,26 @@ public final class StatisticsScreen extends Screen {
 		return tab == Tab.POLLUTION && Set.of("tiles", "trees", "nests").contains(name) || tab == Tab.POWER && name.equals("accumulators");
 	}
 
-	private static double[] rates(JsonArray a, double step, double last) {
+	/** What went on in each point, by the time that it really stands for; a point alone is the last. */
+	static double[] rates(JsonArray a, double unit, double first, double step, double last) {
 		double[] v = new double[a.size()];
-		double unit = tab == Tab.POWER ? 60 : 3600;
 
 		for (int i = 0; i < v.length; i++) {
-			v[i] = a.get(i).getAsDouble() * unit / (i == v.length - 1 ? last : step);
+			v[i] = a.get(i).getAsDouble() * unit / (i == v.length - 1 ? last : i == 0 ? first : step);
 		}
 
 		return v;
+	}
+
+	/** What the left edge of the graph stands for. */
+	private String since() {
+		if (span != ALL) {
+			return "-" + SPAN_NAMES.get(span);
+		}
+
+		double s = this.across / 60;
+		String ago = s < 100 ? String.format(Locale.ROOT, "-%.0f s", s) : s < 6000 ? String.format(Locale.ROOT, "-%.0f min", s / 60) : String.format(Locale.ROOT, "-%.0f h", s / 3600);
+		return ago + (this.before ? ", when it was imported" : ", the beginning");
 	}
 
 	private static String text(JsonObject o, String k) {
@@ -368,6 +433,7 @@ public final class StatisticsScreen extends Screen {
 			return;
 		}
 
+		this.known = told.get("ticks").getAsDouble();
 		boolean power = tab == Tab.POWER;
 		List<Row> all = new ArrayList<>();
 
@@ -393,20 +459,44 @@ public final class StatisticsScreen extends Screen {
 		if (power) {
 			this.free = told.getAsJsonArray("free_power").asList().stream().map(JsonElement::getAsString).collect(Collectors.toSet());
 			this.nets = told.getAsJsonArray("networks").asList().stream().map(JsonElement::getAsJsonObject).map(o -> new Net(o.get("net").getAsInt(), text(o, "surface"),
+					Scale.block(o.getAsJsonArray("example").get(0).getAsInt()), Scale.block(o.getAsJsonArray("example").get(1).getAsInt()),
 					o.get("consumers").getAsInt(), o.get("suppliers").getAsInt(), o.getAsJsonObject("now"))).toList();
+
+			if (!alone()) {
+				this.wanting = this.nets.stream().filter(Net::wants).sorted(Comparator.comparingDouble((Net n) -> n.get("used_w") - n.get("wanted_w")).thenComparing(Net::id)).map(Net::id).toList();
+			}
 		}
 	}
 
 	private static Idle idle(JsonObject o) {
 		List<Cause> causes = o.getAsJsonArray("idle").asList().stream().map(JsonElement::getAsJsonObject)
-				.map(c -> new Cause(text(c, "cause"), text(c, "item"), text(c, "fluid"), c.get("machines").getAsInt())).toList();
+				.map(c -> new Cause(text(c, "cause"), text(c, "item"), text(c, "fluid"), c.get("machines").getAsInt(),
+						Scale.block(c.getAsJsonArray("example").get(0).getAsInt()), Scale.block(c.getAsJsonArray("example").get(1).getAsInt()))).toList();
 		return new Idle(text(o, "name"), text(o, "surface"), o.get("count").getAsInt(), o.get("working").getAsInt(), o.get("short_of_power").getAsInt(), causes);
 	}
 
 	// ---- names and pictures ----
 
-	private static String place(String s) {
-		return s.equals(EVERYWHERE) ? "All planets" : Names.of(Names.Kind.SPACE_LOCATION, s).getString();
+	private String place(String s) {
+		if (s.equals(EVERYWHERE)) {
+			return "All planets";
+		}
+
+		String name = Names.surface(s).getString();
+		// One of the game's worlds may have machines at several heights, each with a surface of its own.
+		return !height(s).isEmpty() && this.surfaces.stream().anyMatch(o -> !o.equals(s) && world(o).equals(world(s))) ? name + ", y " + height(s) : name;
+	}
+
+	/** Of a surface in one of the game's own worlds that world, else nothing. */
+	private static String world(String surface) {
+		int at = surface.lastIndexOf('@');
+		return at >= 0 ? surface.substring(0, at) : surface.indexOf(':') >= 0 ? surface : "";
+	}
+
+	/** Nothing for a planet, and for a world that is a surface as it is: there it is as high as the ground. */
+	private static String height(String surface) {
+		int at = surface.lastIndexOf('@');
+		return at < 0 ? "" : surface.substring(at + 1);
 	}
 
 	private static String label(String name, String quality) {
@@ -458,8 +548,13 @@ public final class StatisticsScreen extends Screen {
 		return tab == Tab.MACHINES || tab == Tab.KILLS;
 	}
 
+	/** Since the beginning one wants to know how much, else how fast. */
 	private static String shown(Row r, int side) {
-		return counted() ? amount(r.sum[side]) : rate(r.rate[side]);
+		return span == ALL ? whole(r.total[side]) : counted() ? amount(r.sum[side]) : rate(r.rate[side]);
+	}
+
+	private static String whole(double v) {
+		return tab == Tab.POWER ? Facts.scaled(v, "J") : amount(v);
 	}
 
 	private static String rate(double v) {
@@ -480,10 +575,9 @@ public final class StatisticsScreen extends Screen {
 		this.tips.put(addRenderableWidget(Button.builder(Component.literal("x"), b -> onClose()).bounds(right - 14, this.top + 5, 14, 14).build()), "Close");
 		EditBox find = new EditBox(this.font, right - 14 - 4 - 90, this.top + 5, 90, 14, Component.literal("Search"));
 		find.setHint(Component.literal("Search...").withStyle(EditBox.SEARCH_HINT_STYLE));
-		find.setValue(search);
+		find.setValue(this.search);
 		find.setResponder(s -> {
-			this.sought &= s.equals(search);
-			search = s;
+			this.search = s;
 			this.scrolled[0] = this.scrolled[1] = 0;
 		});
 		addRenderableWidget(find);
@@ -509,7 +603,7 @@ public final class StatisticsScreen extends Screen {
 		int room = right - x - 5;
 		int each = Math.min(110, tab == Tab.ITEMS ? (room - 3) / 2 : room);
 		String here = this.surfaces.contains(surface) ? surface : EVERYWHERE;
-		all.add(new Dropdown<>(right - each, this.top + 23, each, 14, "Which planet or platform", this.surfaces, here, StatisticsScreen::place, s -> {
+		all.add(new Dropdown<>(right - each, this.top + 23, each, 14, "Which planet or platform", this.surfaces, here, this::place, s -> {
 			surface = s;
 			this.net = -1;
 			rebuildWidgets();
@@ -618,7 +712,6 @@ public final class StatisticsScreen extends Screen {
 	@Override
 	public void removed() {
 		super.removed();
-		search = this.sought ? "" : search;
 		Asking.forget();
 	}
 
@@ -671,13 +764,13 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private List<Row> shown(int side) {
-		String wanted = search.strip().toLowerCase(Locale.ROOT);
+		String wanted = this.search.strip().toLowerCase(Locale.ROOT);
 		return this.rows.stream().filter(r -> r.sum[side] > 0 && r.label.toLowerCase(Locale.ROOT).contains(wanted))
 				.sorted(Comparator.comparingDouble((Row r) -> -r.sum[side]).thenComparing(Row::key)).toList();
 	}
 
 	private List<Idle> shownIdle() {
-		String wanted = search.strip().toLowerCase(Locale.ROOT);
+		String wanted = this.search.strip().toLowerCase(Locale.ROOT);
 		return this.idle.stream().filter(i -> Names.of(Names.Kind.ENTITY, i.name).getString().toLowerCase(Locale.ROOT).contains(wanted)).toList();
 	}
 
@@ -699,8 +792,11 @@ public final class StatisticsScreen extends Screen {
 		g.text(this.font, tab.title, this.left + EDGE, this.top + 9, Grey.TEXT, false);
 
 		if (alone()) {
-			int x = onlyAt();
-			g.text(this.font, only(), x, this.top + 9, over(g, x, this.top + 5, this.font.width(only()), 14) ? 0xFFE04040 : Grey.RED, false);
+			drawLink(g, only(), onlyAt(), "Back to all networks");
+		}
+
+		if (!next().isEmpty()) {
+			drawLink(g, next(), nextAt(), alone() ? "The next network that gets less than it wants" : "Look at them one by one, the worst off first");
 		}
 
 		for (Tab t : Tab.values()) {
@@ -727,8 +823,8 @@ public final class StatisticsScreen extends Screen {
 
 		this.pointed = now;
 
-		if (span != ALL && !this.colors.isEmpty()) {
-			String hint = chosen.getOrDefault(tab, Set.of()).isEmpty() ? "Click a row: only its line. Right click: all but its line." : "Click a row: add its line or take it off.";
+		if (!this.colors.isEmpty()) {
+			String hint = alone() && !this.nets.isEmpty() ? where(this.nets.getFirst()) : chosen.getOrDefault(tab, Set.of()).isEmpty() ? "Click a row: only its line. Right click: all but its line." : "Click a row: add its line or take it off.";
 			Graph.small(g, this.font, hint, this.left + EDGE, this.top + this.high - 12, Grey.DIM, false);
 		}
 	}
@@ -786,12 +882,46 @@ public final class StatisticsScreen extends Screen {
 		return this.choices.stream().anyMatch(Dropdown::isOpen);
 	}
 
+	/** Red words beside the title that can be clicked. */
+	private void drawLink(GuiGraphicsExtractor g, String s, int x, String tip) {
+		boolean on = onLink(s, x, g.mouseX(), g.mouseY()) && !covered();
+		g.text(this.font, s, x, this.top + 9, on ? 0xFFE04040 : Grey.RED, false);
+
+		if (on) {
+			tip(List.of(Component.literal(tip)));
+		}
+	}
+
+	private boolean onLink(String s, int x, double mx, double my) {
+		return mx >= x && mx < x + this.font.width(s) && my >= this.top + 5 && my < this.top + 19;
+	}
+
 	private String only() {
 		return "This network only  x";
 	}
 
 	private int onlyAt() {
 		return this.left + EDGE + this.font.width(tab.title) + 8;
+	}
+
+	/** Leads to the networks that get less than they want, one after the other; empty if there is none to go to. */
+	private String next() {
+		int n = this.wanting.size();
+
+		if (tab != Tab.POWER || n == 0) {
+			return "";
+		}
+
+		if (!alone()) {
+			return n == 1 ? "1 network lacks electricity  >" : String.format(Locale.ROOT, "%,d networks lack electricity  >", n);
+		}
+
+		int at = this.wanting.indexOf(this.net);
+		return at < 0 || n == 1 ? "" : String.format(Locale.ROOT, "%,d of %,d  >", at + 1, n);
+	}
+
+	private int nextAt() {
+		return alone() ? onlyAt() + this.font.width(only()) + 12 : onlyAt();
 	}
 
 	private int tabAt(Tab t) {
@@ -815,7 +945,7 @@ public final class StatisticsScreen extends Screen {
 		int x = sideAt(side);
 		int w = sideWide();
 		List<Row> all = shown(side);
-		double sum = all.stream().mapToDouble(r -> counted() ? r.sum[side] : r.rate[side]).sum();
+		double sum = all.stream().mapToDouble(r -> span == ALL ? r.total[side] : counted() ? r.sum[side] : r.rate[side]).sum();
 		Set<String> mine = chosen.getOrDefault(tab, Set.of());
 		int head = graphAt() - 11;
 		g.text(this.font, tab.label[side], x, head, Grey.TEXT, false);
@@ -823,7 +953,7 @@ public final class StatisticsScreen extends Screen {
 		if (side == tab.sides() - 1 && !mine.isEmpty()) {
 			right(g, mine.size() + " chosen  x", x + w, head, over(g, x + w - 70, head - 1, 70, 11) ? 0xFFE04040 : Grey.RED);
 		} else if (!all.isEmpty() && tab != Tab.FLUIDS && tab != Tab.ITEMS) {
-			right(g, counted() ? amount(sum) + " in all" : (span == ALL ? "" : "mean ") + rate(sum), x + w, head, Grey.DIM);
+			right(g, span == ALL ? whole(sum) + " in all" : counted() ? amount(sum) + " in all" : "mean " + rate(sum), x + w, head, Grey.DIM);
 		}
 
 		String hot = drawGraph(g, side, x, graphAt(), w, graphHigh());
@@ -836,7 +966,21 @@ public final class StatisticsScreen extends Screen {
 
 		if (all.isEmpty()) {
 			String none = !this.trouble.isEmpty() ? this.trouble : !this.told ? "..." : tab == Tab.POWER && this.free.contains(surface) ? "Free here, and not measured" : span == ALL ? "Nothing yet" : "Nothing in this time";
-			g.text(this.font, cut(none, w), x + 2, y + 4, this.trouble.isEmpty() ? Grey.DIM : Grey.RED, false);
+			Net n = alone() && this.told && this.trouble.isEmpty() && !this.nets.isEmpty() ? this.nets.getFirst() : null;
+
+			// One comes here to find out what is wrong with it.
+			if (n != null && n.suppliers == 0) {
+				String machines = count(n.consumers, "machine");
+				boolean one = n.consumers == 1;
+				none = side == 1 ? "Nothing on this network gives electricity."
+						: n.get("wanted_w") <= 0 ? String.format(Locale.ROOT, "%s here %s nothing now. %s", machines, one ? "wants" : "want", where(n))
+						: String.format(Locale.ROOT, "%s here %s %s and %s none. %s", machines, one ? "wants" : "want", Facts.scaled(n.get("wanted_w"), "W"), one ? "gets" : "get", where(n));
+			}
+
+			for (FormattedCharSequence line : this.font.split(Component.literal(none), w - 4)) {
+				g.text(this.font, line, x + 2, y + 4, this.trouble.isEmpty() ? Grey.DIM : Grey.RED, false);
+				y += 11;
+			}
 		}
 
 		for (int i = from; i < Math.min(all.size(), from + fit); i++) {
@@ -880,15 +1024,16 @@ public final class StatisticsScreen extends Screen {
 					v += (i == 0 ? ", wants " : ", could give ") + amount(r.most[i]);
 				}
 
-				v += ", " + (tab == Tab.POWER ? Facts.scaled(r.total[i], "J") : amount(r.total[i])) + " in all";
+				v += span == ALL ? " in all, " + rate(r.rate[i]) + " on average" : ", " + whole(r.total[i]) + " in all";
 				out.add(grey(v));
 			}
 		}
 
 		double t = r.trend[side];
 
-		if (!Double.isNaN(t) && span != ALL) {
-			out.add(grey(t > 0.98 && t < 1.02 ? "Steady" : String.format(Locale.ROOT, "%s by %.0f%% since the beginning of this time", t < 1 ? "Fell" : "Rose", Math.abs(t - 1) * 100)));
+		// Of a time that has hardly begun, or of a few pieces, it would say nothing.
+		if (!Double.isNaN(t) && span != ALL && this.known >= TICKS[span] * 0.9 && (tab == Tab.POWER || r.sum[side] >= 40)) {
+			out.add(grey(t > 0.98 && t < 1.02 ? "Steady" : String.format(Locale.ROOT, "%.0f%% %s now than %s ago", Math.abs(t - 1) * 100, t < 1 ? "less" : "more", SPAN_NAMES.get(span))));
 		}
 
 		tip(out);
@@ -903,12 +1048,6 @@ public final class StatisticsScreen extends Screen {
 		Grey.well(g, x, y, w, h, 0xFF101010);
 		Graph graph = this.graphs[side];
 
-		if (span == ALL) {
-			String s = "No course over all time";
-			g.text(this.font, s, x + (w - this.font.width(s)) / 2, y + h / 2 - 4, 0xFF808080, false);
-			return "";
-		}
-
 		List<Row> drawn = shown(side).stream().filter(r -> this.colors.containsKey(r.key())).toList();
 		int at = -1;
 
@@ -919,7 +1058,7 @@ public final class StatisticsScreen extends Screen {
 		int under = covered() ? -1 : graph.under(g, this.font, x + 1, y + 1, w - 2, h - 2);
 		graph.draw(g, this.font, x + 1, y + 1, w - 2, h - 2, tab == Tab.POWER ? Graph.Unit.WATT : Graph.Unit.PER_MINUTE, 0xFF2C2C2C, under >= 0 ? under : at);
 
-		Graph.small(g, this.font, "-" + SPAN_NAMES.get(span), x + 1 + Graph.beside(g, this.font), y + h + 2, Grey.DIM, false);
+		Graph.small(g, this.font, since(), x + 1 + Graph.beside(g, this.font), y + h + 2, Grey.DIM, false);
 		Graph.small(g, this.font, "now", x + w - Graph.smallWidth(g, this.font, "now"), y + h + 2, Grey.DIM, false);
 		List<Component> told = covered() ? null : graph.told(g, this.font, x + 1, y + 1, w - 2, h - 2, StatisticsScreen::rate);
 
@@ -952,7 +1091,7 @@ public final class StatisticsScreen extends Screen {
 		gauge(g, 0, w, "Satisfaction", asked ? met : 0, asked ? String.format(Locale.ROOT, "%.0f%%", met * 100) : "no demand",
 				met > 0.999 ? 0xFF5FBF3F : met > 0.5 ? 0xFFE0A030 : 0xFFC03028,
 				asked ? "It gets " + Facts.scaled(n.get("used_w"), "W") + " of the " + Facts.scaled(n.get("wanted_w"), "W") + " it wants" : "Nothing in it wants electricity now", n);
-		gauge(g, 1, w, "Production", could == 0 ? 0 : given / could, Facts.scaled(given, "W") + " now", 0xFF56B4E9,
+		gauge(g, 1, w, "Capacity in use", could == 0 ? 0 : given / could, Facts.scaled(given, "W") + " now", 0xFF56B4E9,
 				"Its generators give " + Facts.scaled(given, "W") + " and could give " + Facts.scaled(could, "W"), n);
 		gauge(g, 2, w, "Accumulators", room == 0 ? 0 : n.get("stored_j") / room, room == 0 ? "none" : Facts.scaled(n.get("stored_j"), "J"), 0xFFE69F00,
 				room == 0 ? "It has no accumulators" : "Its accumulators hold " + Facts.scaled(n.get("stored_j"), "J") + " of " + Facts.scaled(room, "J"), n);
@@ -967,8 +1106,28 @@ public final class StatisticsScreen extends Screen {
 
 		if (over(g, x, y, w, 16)) {
 			tip(List.of(Component.literal(tip), grey((alone() ? "This network, on " : surface.equals(EVERYWHERE) ? "The largest of all networks, on " : "The largest network on ") + place(n.surface)),
-					grey(String.format(Locale.ROOT, "%,d machines use it, %,d feed it", n.consumers, n.suppliers))));
+					grey(String.format(Locale.ROOT, "%,d machines use it, %,d feed it", n.consumers, n.suppliers)), grey(where(n))));
 		}
+	}
+
+	private static String count(int n, String one) {
+		return String.format(Locale.ROOT, "%,d %s%s", n, one, n == 1 ? "" : "s");
+	}
+
+	/** How to get to a network: from where the player stands, if that is the same planet. */
+	private String where(Net n) {
+		String world = world(n.surface);
+		String there = String.format(Locale.ROOT, "%s stands at x %d, %sz %d", n.consumers + n.suppliers == 1 ? "It" : "One of them", n.x, height(n.surface).isEmpty() ? "" : "y " + height(n.surface) + ", ", n.z);
+
+		if (this.minecraft.player == null || !(world.isEmpty() ? n.surface.equals(stood) : world.equals(this.minecraft.player.level().dimension().identifier().toString()))) {
+			return there + (world.isEmpty() ? " on " : " in ") + Names.surface(n.surface).getString();
+		}
+
+		double dx = n.x - this.minecraft.player.getX();
+		double dz = n.z - this.minecraft.player.getZ();
+		String[] ways = {"south", "south-west", "west", "north-west", "north", "north-east", "east", "south-east"};
+		String way = ways[(int) Math.round(Math.toDegrees(Math.atan2(-dx, dz)) / 45) & 7];
+		return there + String.format(Locale.ROOT, ", %,.0f blocks %s of you", Math.hypot(dx, dz), way);
 	}
 
 	private static String reason(Cause c) {
@@ -1093,12 +1252,19 @@ public final class StatisticsScreen extends Screen {
 		int side = sideUnder(event.x(), event.y());
 		int i = side < 0 ? -1 : ((int) event.y() - listAt()) / ROW + this.scrolled[side];
 
-		if (tab != Tab.IDLE && span != ALL && i >= 0 && i < shown(side).size()) {
+		if (tab != Tab.IDLE && i >= 0 && i < shown(side).size()) {
 			toggle(shown(side).get(i), event.button() == InputConstants.MOUSE_BUTTON_RIGHT);
 			return true;
 		}
 
-		if (alone() && event.x() >= onlyAt() && event.x() < onlyAt() + this.font.width(only()) && Math.abs(event.y() - this.top - 12) < 7) {
+		if (!next().isEmpty() && onLink(next(), nextAt(), event.x(), event.y())) {
+			this.net = this.wanting.get((this.wanting.indexOf(this.net) + 1) % this.wanting.size());
+			Button.playButtonClickSound(this.minecraft.getSoundManager());
+			changed();
+			return true;
+		}
+
+		if (alone() && onLink(only(), onlyAt(), event.x(), event.y())) {
 			this.net = -1;
 			Button.playButtonClickSound(this.minecraft.getSoundManager());
 			changed();
@@ -1173,7 +1339,7 @@ public final class StatisticsScreen extends Screen {
 			return true;
 		}
 
-		if (getFocused() instanceof EditBox || !dev.throughput.client.Interaction.STATISTICS.matches(event)) {
+		if (getFocused() instanceof EditBox || !Interaction.STATISTICS.matches(event)) {
 			return false;
 		}
 
@@ -1220,6 +1386,33 @@ public final class StatisticsScreen extends Screen {
 	/** For tests: the networks answered for, the largest first. */
 	public List<Integer> networks() {
 		return this.nets.stream().map(Net::id).toList();
+	}
+
+	/** For tests: the words that lead to a network that gets less than it wants, in our pixels; null if there are none. */
+	public int @Nullable [] wanting() {
+		return next().isEmpty() ? null : new int[] {nextAt() + this.font.width(next()) / 2, this.top + 12};
+	}
+
+	/** For tests: what a row says, its name and its figure. */
+	public List<String> figures(int side) {
+		return shown(side).stream().map(r -> r.label() + ": " + shown(r, side)).toList();
+	}
+
+	/** For tests: how fast it goes with the first row, and the highest point of the graph above it. */
+	public double[] first(int side) {
+		return new double[] {shown(side).getFirst().rate[side], this.graphs[side].most()};
+	}
+
+	/** For tests: another span, by its place among the buttons. */
+	public void over(int s) {
+		span = s;
+		rebuildWidgets();
+		changed();
+	}
+
+	/** For tests: what the list of planets offers. */
+	public List<String> places() {
+		return this.surfaces.stream().map(this::place).toList();
 	}
 
 	/** For tests: the names in a list. */

@@ -44,23 +44,21 @@ public final class HeldModel {
 	/** On the ground a face shorter than this is left out, of the whole; it would be a pixel or two. */
 	private static final float TINY = 0.09f;
 	/**
-	 * So many faces at most lie there, the largest: before the feet, where one sees what is missing, and further off. A heap has five
-	 * things, and there may be many heaps. With the second number one of the largest machines costs what one of stone does.
+	 * So many faces at most lie there, the largest: a heap has five things, and there may be many heaps. With half of them
+	 * the towers of a refinery are gone and only its platforms are left.
 	 */
-	private static final int BEFORE_THE_FEET = 120;
-	private static final int LYING = 60;
-	/** So many blocks off begins the one; and from here on, what lies there is its picture, and a frame has what lies before the feet. */
-	private static final double NEAR = 4;
-	private static final double AWAY = 16;
+	private static final int LYING = 120;
+	/** From so many blocks off, what lies on the ground is its picture, and what hangs in a frame has no more faces than what lies. */
+	private static final double GROUND_AWAY = 8;
+	private static final double FRAME_AWAY = 5;
 
 	private static final Map<String, HeldModel> MADE = new HashMap<>();
-	private static final HeldModel NONE = new HeldModel(List.of(), List.of(), List.of(), new float[] {0, 0, 0, 1, 1, 1}, new int[0], false);
+	private static final HeldModel NONE = new HeldModel(List.of(), List.of(), new float[] {0, 0, 0, 1, 1, 1}, new int[0], false);
 	private static @Nullable Models madeOf;
 	private static @Nullable Protos madeFor;
 
 	private final ItemQuads whole;
 	private final ItemQuads less;
-	private final ItemQuads least;
 	private final Supplier<Vector3fc[]> extents;
 	private final int[] tints;
 	private final Map<ItemDisplayContext, ItemTransform> placed = new HashMap<>();
@@ -69,15 +67,9 @@ public final class HeldModel {
 	private record Face(float[] pos, float[] uv, int color, boolean glass, boolean near, boolean far) {
 	}
 
-	/** How far off the one who looks is. */
-	enum Distance {
-		NEAR, FURTHER, AWAY
-	}
-
-	private HeldModel(List<BakedQuad> whole, List<BakedQuad> less, List<BakedQuad> least, float[] box, int[] tints, boolean behind) {
+	private HeldModel(List<BakedQuad> whole, List<BakedQuad> less, float[] box, int[] tints, boolean behind) {
 		this.whole = ItemQuads.split(whole);
 		this.less = ItemQuads.split(less);
-		this.least = ItemQuads.split(least);
 		this.tints = tints;
 		Vector3fc[] corners = new Vector3fc[8];
 
@@ -113,14 +105,15 @@ public final class HeldModel {
 		return new ItemTransform(new Vector3f(pitch, yaw, 0), new Vector3f(x / 16, y / 16, 0), new Vector3f(scale));
 	}
 
-	static Distance distance(@Nullable ItemOwner owner) {
-		double d = owner == null ? 0 : owner.position().distanceToSqr(Minecraft.getInstance().gameRenderer.mainCamera().position());
-		return d > AWAY * AWAY ? Distance.AWAY : d > NEAR * NEAR ? Distance.FURTHER : Distance.NEAR;
+	/** Whether whatever has the item is too far off for its details. */
+	static boolean away(@Nullable ItemOwner owner, ItemDisplayContext context) {
+		double from = context == ItemDisplayContext.GROUND ? GROUND_AWAY : context == ItemDisplayContext.FIXED || context == ItemDisplayContext.ON_SHELF ? FRAME_AWAY : 0;
+		return owner != null && from > 0 && owner.position().distanceToSqr(Minecraft.getInstance().gameRenderer.mainCamera().position()) > from * from;
 	}
 
 	/** What an item looks like where it is not a picture in a menu; null if it stays one. */
-	static @Nullable HeldModel of(String item, ItemDisplayContext context, Distance distance) {
-		if (context == ItemDisplayContext.GUI || context == ItemDisplayContext.NONE || distance == Distance.AWAY && context == ItemDisplayContext.GROUND) {
+	static @Nullable HeldModel of(String item, ItemDisplayContext context, boolean away) {
+		if (context == ItemDisplayContext.GUI || context == ItemDisplayContext.NONE || away && context == ItemDisplayContext.GROUND) {
 			return null;
 		}
 
@@ -138,15 +131,13 @@ public final class HeldModel {
 		return m == NONE ? null : m;
 	}
 
-	void show(ItemStackRenderState out, ItemDisplayContext context, Distance distance, Material.Baked particle) {
-		boolean lies = context == ItemDisplayContext.GROUND;
-		boolean away = context == ItemDisplayContext.FIXED && distance == Distance.AWAY;
+	void show(ItemStackRenderState out, ItemDisplayContext context, boolean away, Material.Baked particle) {
 		ItemStackRenderState.LayerRenderState layer = out.newLayer();
 		layer.setExtents(this.extents);
 		layer.setItemTransform(this.placed.getOrDefault(context, ItemTransform.NO_TRANSFORM));
 		layer.setUsesBlockLight(true);
 		layer.setParticleMaterial(particle);
-		layer.setQuads(lies && distance == Distance.FURTHER ? this.least : lies || away ? this.less : this.whole);
+		layer.setQuads(away || context == ItemDisplayContext.GROUND ? this.less : this.whole);
 
 		for (int c : this.tints) {
 			layer.tintLayers().add(c);
@@ -299,7 +290,7 @@ public final class HeldModel {
 		}
 
 		far.sort(Comparator.comparingDouble(q -> -area(q)));
-		return new HeldModel(near, far.subList(0, Math.min(BEFORE_THE_FEET, far.size())), far.subList(0, Math.min(LYING, far.size())), box, tints.stream().mapToInt(i -> i).toArray(), behind);
+		return new HeldModel(near, far.subList(0, Math.min(LYING, far.size())), box, tints.stream().mapToInt(i -> i).toArray(), behind);
 	}
 
 	private static float area(BakedQuad q) {
@@ -315,9 +306,9 @@ public final class HeldModel {
 		return MADE.size();
 	}
 
-	/** For tests: how many faces an item has in the hand, on the ground and there further off, none if it is a picture there too. */
+	/** For tests: how many faces an item has in the hand and on the ground, none if it is a picture there too. */
 	public static int[] faces(String item) {
-		HeldModel m = of(item, ItemDisplayContext.GROUND, Distance.NEAR);
-		return m == null ? new int[3] : new int[] {m.whole.all().size(), m.less.all().size(), m.least.all().size()};
+		HeldModel m = of(item, ItemDisplayContext.GROUND, false);
+		return m == null ? new int[2] : new int[] {m.whole.all().size(), m.less.all().size()};
 	}
 }

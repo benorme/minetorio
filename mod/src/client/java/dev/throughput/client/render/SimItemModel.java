@@ -43,13 +43,13 @@ public final class SimItemModel implements ItemModel {
 		out.appendModelIdentityElement(this);
 		out.appendModelIdentityElement(name);
 		Material.Baked material = new Material.Baked(icon, false);
-		HeldModel.Distance distance = HeldModel.distance(owner);
-		HeldModel held = HeldModel.of(name, context, distance);
+		boolean away = HeldModel.away(owner, context);
+		HeldModel held = HeldModel.of(name, context, away);
 
 		if (held != null) {
 			out.appendModelIdentityElement(held);
-			out.appendModelIdentityElement(distance);
-			held.show(out, context, distance, material);
+			out.appendModelIdentityElement(away);
+			held.show(out, context, away, material);
 			return;
 		}
 

@@ -111,7 +111,7 @@ public final class HeldClientTest implements FabricClientGameTest {
 
 			for (String item : items) {
 				int[] faces = context.computeOnClient(mc -> HeldModel.faces(item));
-				Throughput.LOG.info("HELD {}: {} faces in the hand, {} on the ground, {} further off", item, faces[0], faces[1], faces[2]);
+				Throughput.LOG.info("HELD {}: {} faces in the hand, {} on the ground", item, faces[0], faces[1]);
 
 				if (faces[0] == 0) {
 					throw new AssertionError(item + " has no small one of itself");
