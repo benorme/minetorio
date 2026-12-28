@@ -889,7 +889,7 @@ impl World {
                 }
                 // Room for all arms: they set out without asking each other.
                 let cap = self.inv.stack_size(a.item);
-                match self.inv.space_for(r.inv, a.item, QualityId(0), cap, r.arms) >= r.arms {
+                match self.inv.space_for(r.inv, a.item, self.protos.plain(), cap, r.arms) >= r.arms {
                     true => accept |= 1 << k,
                     false => full = true,
                 }
@@ -925,7 +925,7 @@ impl World {
     }
     pub(crate) fn chunk_stored(&mut self, p: PlatformId, c: CollectorId, kind: AsteroidKind) {
         let (Some(i), Some(a)) = (self.collector_of(p, c), self.protos.space.asteroids.get(kind.idx())) else { return };
-        let st = ItemStack { item: a.item, quality: QualityId(0), count: 1 };
+        let st = ItemStack { item: a.item, quality: self.protos.plain(), count: 1 };
         if st.item.is_some() {
             let (inv, cap) = (self.space.collectors[i].inv, self.inv.stack_size(st.item));
             let n = self.inv.insert(&mut self.ents, inv, st, cap, None);

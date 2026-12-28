@@ -18,8 +18,13 @@
 //! - Creatures do not collide with each other or with friendly bodies; hostile
 //!   blocking bodies in their way are attacked.
 //! - Creatures on the march turn on military targets only; at the end of the
-//!   path they take the nearest target of any class.
+//!   path they take the nearest of these in sight, else the nearest target of
+//!   any class but walls and gates, which are attacked when in the way only.
+//! - Whoever has broken a piece of wall goes for what is armed if that is near,
+//!   else for the next pieces of the wall, a stretch to either side.
 //! - A raid heads up the pollution gradient from where it gathered.
+//! - Nobody on the march waits for those who fight. Recorded: once the first of
+//!   a raid are at a wall, all the others come up to it.
 //! - Spawn weights are linear between points, zero before the first and
 //!   constant after the last.
 
@@ -41,12 +46,15 @@ record! {
         /// Nests this near (centres) send their creatures to the same rally
         /// point. VERIFY.
         pub gather_radius: u32,
-        /// Distance between the places of a group's members. VERIFY.
+        /// Distance between the places of a group's members, and how far each is
+        /// off, along either axis. Recorded: a mixed raid of 67 is 23 tiles long
+        /// and 22 wide, and the nearest neighbour is 1.6, 2.1 or 3.0 tiles away
+        /// (tenth, middle, nine tenths).
         pub spacing: i32,
-        /// Speed of a member that is behind its place, in 1/256. VERIFY.
+        pub scatter: i32,
+        /// Speed of a member that is more than `lag` behind its place, in 1/256. VERIFY.
         pub catch_up: u32,
-        /// The group waits while more than this share (1/256) of it fights. VERIFY.
-        pub busy_share: u32,
+        pub lag: u32,
         /// A travelling raid below this share (1/65536) of its starting size
         /// turns back. VERIFY.
         pub retreat_share: u32,
@@ -61,8 +69,16 @@ record! {
         /// Ticks between looks for enemies on the march. VERIFY.
         pub look_ticks: u32,
         /// Every attack reaches at least this far, so whatever blocks the way
-        /// can be hit. VERIFY.
+        /// can be hit.
         pub touch: u32,
+        /// Whoever has broken a wall on the way of a raid goes for what is armed
+        /// if it is this near; else on along the wall, so far to either side.
+        pub armed_near: u32,
+        pub along_wall: u32,
+        /// How far inside its tiles the box of whatever blocks the way begins.
+        /// A wall's, as recorded: creatures stand 0.19, 0.09 and 0 tiles before
+        /// its tile, by their size.
+        pub inset: i32,
         /// Paths stay within this many chunks of their target. VERIFY.
         pub path_radius: i32,
         /// Ticks a settling party gathers. VERIFY.
@@ -79,16 +95,20 @@ impl Default for Tuning {
             alert_ticks: 60,
             nest_sight: 24 * FX as u32,
             gather_radius: 96 * FX as u32,
-            spacing: 3 * FX / 2,
+            spacing: 43 * FX / 16,
+            scatter: 3 * FX / 4,
             catch_up: 358,
-            busy_share: 128,
+            lag: FX as u32 / 2,
             retreat_share: 65536 / 5,
             regroup_min: 5,
             max_raids: 3,
             climb: 64,
             hunt_radius: 64 * FX as u32,
             look_ticks: 16,
-            touch: FX as u32,
+            touch: FX as u32 / 2,
+            armed_near: 12 * FX as u32,
+            along_wall: 7 * FX as u32,
+            inset: 54,
             path_radius: 96,
             settle_gather: 1800,
             site_spacing: 7 * FX,

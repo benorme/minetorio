@@ -776,7 +776,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 		this.context.waitTicks(20);
 		check(ask(surface, (h, l) -> h.at(surface, pump[2] >> 8, pump[3] >> 8)) == null, "the pump is gone");
 		ask(surface, (h, l) -> {
-			act(h, Action.build(surface, pump[1], pump[2], pump[3], pump[4]));
+			act(h, Action.build(surface, pump[1], pump[2], pump[3], pump[4], h.protos().baseQuality, 0));
 			return null;
 		});
 		this.context.waitTicks(20);

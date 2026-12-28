@@ -357,3 +357,43 @@ fn a_level_is_the_state_of_the_segment() {
     f.remove_node(v[0]);
     assert_eq!(f.level(a), None);
 }
+
+/// Too little for all: each gets the same part of what would have passed, to the
+/// last unit, and standing first in the list of waiters is no advantage.
+#[test]
+fn what_is_short_is_shared_out() {
+    const U: u64 = 1 << 16;
+    let run = |order: [usize; 4]| {
+        let mut f = Fluids::new();
+        let v = line(&mut f, 5, 200 * U);
+        let sizes = [400, 100, 100, 57];
+        let taps: Vec<TapId> = (0..4).map(|k| f.add_tap(v[k + 1], k as u32)).collect();
+        let fill = f.add_tap(v[0], 9);
+        assert_eq!(f.put(fill, BRINE, 100 * U + 1, 0), 100 * U + 1);
+        for k in order {
+            f.set_stock(taps[k], Stock { size: sizes[k] * U, fluid: BRINE, gives: false, temp: 0 });
+            f.share_take(taps[k], BRINE, 390 * U);
+            assert!(f.is_sharing(taps[k]));
+        }
+        let mut got = [0; 4];
+        let mut ticks = 0;
+        for now in 0..16 {
+            f.share(now);
+            f.given().iter().for_each(|g| got[g.token as usize] += g.amount);
+            ticks += !f.given().is_empty() as u32;
+        }
+        assert_eq!((ticks, amount(&f, v[0])), (1, 0), "all of it in the one round, and then nothing runs");
+        got
+    };
+    let got = run([0, 1, 2, 3]);
+    assert_eq!(got.iter().sum::<u64>(), 100 * U + 1);
+    // Each by what may pass in a round: eight ticks of 0.8 of a tenth of its size
+    // for each opening. The last stands at the end of the pipe and has one, the
+    // others two. The first could take 512, but lacks only 390.
+    for (g, part) in got.iter().zip([39_000, 12_800, 12_800, 3_648]) {
+        assert!(g.abs_diff((100 * U + 1) * part / 68_248) <= 2, "{got:?}");
+    }
+    for order in [[3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]] {
+        assert_eq!(run(order), got);
+    }
+}

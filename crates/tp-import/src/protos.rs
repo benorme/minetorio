@@ -678,6 +678,12 @@ fn ground(name: &str, v: &Value) -> u8 {
     }
 }
 
+/// Whether what is dropped on a tile is gone. Lava says so itself. Empty space
+/// does not, but arms were recorded throwing over the edge of a platform.
+fn swallows(v: &Value) -> bool {
+    v["destroys_dropped_items"].as_bool() == Some(true) || v["collision_mask"]["layers"]["empty_space"].as_bool() == Some(true)
+}
+
 /// Value of a price formula: numbers, `L` for the level, `+ - * / ^` and
 /// parentheses. Powers take whole exponents, by repeated multiplication.
 fn formula(text: &str, level: f64) -> Option<f64> {
@@ -886,7 +892,7 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     let tiles = category(root, "tile").map(|(name, v)| {
         let layers = v["collision_mask"]["layers"].as_object();
         let mask = layers.map_or(0, |m| c.layers.of(m.keys().map(String::as_str)));
-        (name.clone(), TileProto { mask, ground: ground(name, v) })
+        (name.clone(), TileProto { mask, ground: ground(name, v), swallows: swallows(v) })
     });
     let entities = entity_rows.iter().map(|(kind, solid, name, v)| {
         let row = c.entity(kind, *solid, v).map_err(|e| format!("{name}: {e}"))?;

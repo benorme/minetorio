@@ -87,6 +87,8 @@ struct Cr {
     since: u64,
     origin: Pos,
     strike: u64,
+    /// Where it came to a wall last, and whether it is still busy with it.
+    wall: (Pos, bool),
 }
 #[derive(Clone)]
 struct Tu {
@@ -385,6 +387,7 @@ impl Reference {
             since: 0,
             origin: pos,
             strike: 0,
+            wall: (pos, false),
         });
         let id = self.add_body(Kind::Creature, self.d.creatures[spec].body.idx(), force, pos, spec as u32, c);
         self.creatures[c].body = id;
@@ -665,7 +668,6 @@ impl Reference {
         }
         let (s, t) = (self.d.settings, self.d.tuning);
         let count = |f: &dyn Fn(State) -> bool| all.iter().filter(|&&c| f(self.creatures[c].state)).count();
-        let busy = count(&|s| matches!(s, State::Chase | State::Strike));
         let idle = count(&|s| s == State::Halt);
         let gr = &mut self.groups[g];
         match gr.stage {
@@ -683,7 +685,7 @@ impl Reference {
                     if self.first_to_leave() {
                         self.go_home(g, rng);
                     }
-                } else if busy * 256 <= all.len() * t.busy_share as usize {
+                } else {
                     let to = centre(gr.path[0]);
                     gr.frac += gr.speed;
                     gr.anchor = towards(gr.anchor, to, gr.frac as u64 / 256);
@@ -856,8 +858,13 @@ impl Reference {
     // Creatures.
     fn chase(&mut self, c: usize, t: Who) {
         let (now, pos) = (self.turn(), self.body_of(c).pos);
+        let wall = self.wall(t);
         let c = &mut self.creatures[c];
         (c.target, c.since, c.origin, c.state) = (Some(t), now, pos, State::Chase);
+        c.wall.1 &= wall;
+    }
+    fn wall(&self, t: Who) -> bool {
+        self.alive(t).is_some_and(|b| self.spec(b).class == class::BARRIER)
     }
     fn stand(&mut self, c: usize, s: State) {
         (self.creatures[c].state, self.creatures[c].vel) = (s, Pos::default());
@@ -870,12 +877,25 @@ impl Reference {
     }
     fn resume(&mut self, c: usize) {
         self.creatures[c].target = None;
+        if let ((from, true), Some(g)) = (self.creatures[c].wall, self.creatures[c].group) {
+            if self.groups[g].goal != Goal::Home {
+                let mask = self.d.creatures[self.creatures[c].spec].attack.mask;
+                let armed = self.nearest(c, mask & class::MILITARY, self.d.tuning.armed_near);
+                let along = self.d.tuning.along_wall;
+                let close = |b: &Body| box2(from, Pos::default(), b.pos, self.spec(b).half) <= (along as u64).pow(2);
+                if let Some(t) = armed.or(self.nearest_of(c, class::BARRIER, 2 * along, close)) {
+                    return self.chase(c, t);
+                }
+            }
+        }
+        self.creatures[c].wall.1 = false;
         match self.creatures[c].group {
             None if self.body_of(c).pos == self.creatures[c].home => self.stand(c, State::Rest),
             None => self.creatures[c].state = State::Return,
             Some(g) if self.groups[g].stage == Stage::Hunt => {
-                let mask = self.d.creatures[self.creatures[c].spec].attack.mask;
-                match self.nearest(c, mask, self.d.tuning.hunt_radius) {
+                let s = self.d.creatures[self.creatures[c].spec].clone();
+                let armed = self.nearest(c, s.attack.mask & class::MILITARY, s.vision);
+                match armed.or(self.nearest(c, s.attack.mask, self.d.tuning.hunt_radius)) {
                     Some(t) => self.chase(c, t),
                     None => self.stand(c, State::Halt),
                 }
@@ -884,11 +904,14 @@ impl Reference {
         }
     }
     fn nearest(&self, c: usize, mask: u8, reach: u32) -> Option<Who> {
+        self.nearest_of(c, mask, reach, |_| true)
+    }
+    fn nearest_of(&self, c: usize, mask: u8, reach: u32, also: impl Fn(&Body) -> bool) -> Option<Who> {
         let b = self.body_of(c);
         let far = |id: usize| box2(b.pos, self.spec(b).half, self.bodies[id].pos, self.spec(&self.bodies[id]).half);
         let ok = |&id: &usize| {
             let t = &self.bodies[id];
-            self.hates(b.force, t.force) && self.spec(t).class & mask != 0 && far(id) <= reach as u64 * reach as u64
+            self.hates(b.force, t.force) && self.spec(t).class & mask != 0 && far(id) <= reach as u64 * reach as u64 && also(t)
         };
         self.bodies.ids().into_iter().filter(ok).min_by_key(|&id| (far(id), id)).map(|id| self.who(id))
     }
@@ -900,19 +923,15 @@ impl Reference {
             _ => box2(a.pos, self.spec(a).half, b.pos, self.spec(b).half),
         }
     }
-    fn reaches(&self, c: usize, t: &Body, near: bool) -> bool {
+    fn reaches(&self, c: usize, t: &Body) -> bool {
         let a = self.d.creatures[self.creatures[c].spec].attack;
-        let mut r = a.range as u64;
-        if near && a.approach > 0 {
-            r = a.approach as u64 + scramble(c as u64) % (a.range - a.approach + 1) as u64;
-        }
-        let r = r.max(self.d.tuning.touch as u64);
+        let r = (a.range as u64).max(self.d.tuning.touch as u64);
         self.gap(a.mode, self.body_of(c), t) <= r * r
     }
     fn strike(&mut self, c: usize, rng: &mut Rng) {
         let t = self.creatures[c].target.unwrap();
         let Some(b) = self.alive(t) else { return self.resume(c) };
-        if !self.reaches(c, b, false) {
+        if !self.reaches(c, b) {
             return self.chase(c, t);
         }
         let a = self.d.creatures[self.creatures[c].spec].attack;
@@ -935,17 +954,20 @@ impl Reference {
                         return self.chase(c, w);
                     }
                 }
-                to = place(g.anchor, cr.slot, t.spacing);
+                let cell = place(g.anchor, cr.slot, t.spacing);
+                let dice = scramble(((cr.group.unwrap() as u64) << 32) + cr.slot as u64 + 1);
+                let off = |v: u64| (v * (2 * t.scatter as u64 + 1) / (1 << 32)) as i32 - t.scatter;
+                to = Pos::new(cell.x + off(dice % (1 << 32)), cell.y + off(dice / (1 << 32)));
                 if g.stage == Stage::Gather && b.pos == to {
                     return self.stand(c, State::Halt);
                 }
-                if g.stage == Stage::Travel && root(d2(b.pos, to)) as i32 >= t.spacing && d2(b.pos, to) > (t.spacing as u64).pow(2) {
+                if g.stage == Stage::Travel && d2(b.pos, to) > (t.lag as u64).pow(2) {
                     speed = speed * t.catch_up / 256;
                 }
             }
             State::Chase => {
                 let Some(o) = self.alive(cr.target.unwrap()).cloned() else { return self.resume(c) };
-                if self.reaches(c, &o, true) {
+                if self.reaches(c, &o) {
                     return self.attack(c, cr.target.unwrap());
                 }
                 let hunting = cr.group.is_some_and(|g| self.groups[g].stage == Stage::Hunt);
@@ -967,27 +989,60 @@ impl Reference {
             _ => return,
         }
         let sum = cr.frac + speed;
-        let pos = towards(b.pos, to, sum as u64 / 256);
-        if pos.tile() != b.pos.tile() {
-            // The lowest blocking body on that tile.
-            let (x, y) = pos.tile();
-            let corner = Pos::from_tile(x, y);
-            let on = |&id: &usize| {
-                let o = &self.bodies[id];
-                let h = self.spec(o).half;
-                let x = o.pos.x - h.x < corner.x + 256 && o.pos.x + h.x > corner.x;
-                self.spec(o).blocks && x && o.pos.y - h.y < corner.y + 256 && o.pos.y + h.y > corner.y
-            };
-            if let Some(id) = self.bodies.ids().into_iter().find(on) {
-                if self.hates(b.force, self.bodies[id].force) && self.bodies[id].gate.0 != 2 {
-                    return self.attack(c, self.who(id));
+        let mut pos = towards(b.pos, to, sum as u64 / 256);
+        // The tiles under a box that is smaller by the inset, and the one under
+        // the middle, as far as they are new.
+        let half = self.spec(&b).half;
+        let lie = |p: Pos| {
+            let mut at = vec![];
+            let (hx, hy) = (0.max(half.x - t.inset), 0.max(half.y - t.inset));
+            for y in (p.y - hy).div_euclid(256)..=(p.y + hy).div_euclid(256) {
+                at.extend(((p.x - hx).div_euclid(256)..=(p.x + hx).div_euclid(256)).map(|x| (x, y)));
+            }
+            at
+        };
+        let old = lie(b.pos);
+        let meets = |pos: Pos| {
+            let mut met: Vec<(u64, usize)> = vec![];
+            for (x, y) in lie(pos) {
+                let entered = (x, y) == pos.tile() && pos.tile() != b.pos.tile();
+                if old.contains(&(x, y)) && !entered {
+                    continue;
+                }
+                let corner = Pos::from_tile(x, y);
+                let far = d2(pos, Pos::new(corner.x + 128, corner.y + 128));
+                // The lowest blocking body on that tile.
+                let on = |&id: &usize| {
+                    let o = &self.bodies[id];
+                    let h = self.spec(o).half;
+                    let x = o.pos.x - h.x < corner.x + 256 && o.pos.x + h.x > corner.x;
+                    self.spec(o).blocks && x && o.pos.y - h.y < corner.y + 256 && o.pos.y + h.y > corner.y
+                };
+                if let Some(id) = self.bodies.ids().into_iter().find(on) {
+                    if self.hates(b.force, self.bodies[id].force) && self.bodies[id].gate.0 != 2 {
+                        met.push((far, id));
+                    }
                 }
             }
+            met.iter().min_by_key(|m| m.0).map(|m| m.1)
+        };
+        // Who is met at the end of the step stops it as late as possible.
+        let met = meets(pos).map(|id| self.who(id));
+        if met.is_some() {
+            pos = (0..sum as u64 / 256).map(|len| towards(b.pos, to, len)).take_while(|p| meets(*p).is_none()).last().unwrap_or(b.pos);
         }
         self.bodies[cr.body].pos = pos;
         let cr = &mut self.creatures[c];
         cr.frac = sum % 256;
         cr.vel = Pos::new(pos.x - b.pos.x, pos.y - b.pos.y);
+        if let Some(w) = met {
+            let (mut from, busy) = self.creatures[c].wall;
+            if self.wall(w) && !busy && d2(from, pos) > (2 * t.along_wall as u64).pow(2) {
+                from = pos;
+            }
+            self.creatures[c].wall = (from, self.wall(w));
+            self.attack(c, w);
+        }
     }
 
     // Turrets.

@@ -274,6 +274,15 @@ impl World {
         self.edits.push((s, r));
     }
 
+    /// Other tiles in a chunk. Arms look again where ground came to swallow what
+    /// they drop, or ceased to.
+    pub(crate) fn ground_changed(&mut self, s: SurfaceId, cx: i32, cy: i32, old: &[TileId], new: &[TileId]) {
+        let swallows = |t: &TileId| self.protos.tiles.get(t.idx()).is_some_and(|t| t.swallows);
+        if old.iter().zip(new).any(|(a, b)| a != b && swallows(a) != swallows(b)) {
+            self.touched(s, TileRect { x0: cx * CHUNK, y0: cy * CHUNK, w: CHUNK, h: CHUNK });
+        }
+    }
+
     /// Apply the tick's belt edits and let machines find their targets again.
     pub(crate) fn flush_edits(&mut self) {
         if self.edits.is_empty() {

@@ -58,6 +58,8 @@ const RIGHT_FIRST: u8 = 64;
 
 const DROP_BIT: u8 = 1 << token::DROP;
 const NOTHING: u32 = u32::MAX;
+/// As `dst`: ground that swallows what is dropped on it. It always has room.
+const PIT: u32 = u32::MAX - 1;
 
 state_struct! {
     /// Everything a pick, swing or drop touches: one cache line per arm.
@@ -70,7 +72,7 @@ state_struct! {
         pub(crate) id: EntityId,
         /// The entity to take from, or two lines.
         src: [u32; 2],
-        /// The entity to give to, or a line.
+        /// The entity to give to, or a line, or `PIT`.
         dst: u32,
         /// Start of the filter list, header first, or `NOTHING`.
         filters: u32,
@@ -435,6 +437,13 @@ impl World {
                 }
             }
         }
+        if n.dst == NOTHING {
+            let (x, y) = to.tile();
+            let ground = self.surfaces[h.surface.idx()].tile(x, y);
+            if self.protos.tiles.get(ground.idx()).is_some_and(|t| t.swallows) {
+                n.dst = PIT;
+            }
+        }
         if n.src != h.src || n.src_at != h.src_at {
             n.waits &= DROP_BIT;
         }
@@ -568,7 +577,7 @@ impl World {
         if !self.inserters.passes(h.filters, item, q) {
             return 0;
         }
-        if h.flags & DST_LANE != 0 {
+        if h.flags & DST_LANE != 0 || h.dst == PIT {
             return h.size as u32;
         }
         match self.port_wants(EntityId(h.dst), item, q, h.size as u32) {
@@ -623,7 +632,7 @@ impl World {
 
     /// The target may come to want something it does not want now.
     fn inserter_wait_target(&mut self, h: &Hot) {
-        if h.flags & DST_LANE == 0 {
+        if h.flags & DST_LANE == 0 && h.dst != PIT {
             if let Some(inv) = self.port_room(EntityId(h.dst)) {
                 self.sleep_link(h.id, 1, inv, WaitKind::InvRemove);
             }
@@ -645,6 +654,11 @@ impl World {
         }
         if h.dst == NOTHING {
             return self.inserter_working(i, false);
+        }
+        if h.dst == PIT {
+            // The whole hand in the tick it arrives, and no statistic has it.
+            self.inserters.hot[i].count = 0;
+            return self.inserter_swing(i, ToPickup, at);
         }
         let (item, quality) = (h.item, h.quality);
         if h.flags & DST_LANE != 0 {

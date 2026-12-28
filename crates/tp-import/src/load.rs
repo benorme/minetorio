@@ -129,8 +129,9 @@ pub fn load_bundle(path: impl AsRef<Path>) -> Result<World, ImportError> {
 pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
     let names = &bundle.names;
     // The builder wants a surface's spawn point with the surface, and that is
-    // kept per force: take the first player's.
-    let mut home = ForceId(0);
+    // kept per force: take the first player's. Number zero is not theirs: the
+    // forces are numbered by name, and that one is the enemy.
+    let mut home = names.forces.find("player").map_or(ForceId::NONE, |i| ForceId(i as u8));
     bundle.read_global(Global::Players, &mut |_: &At<'_>, r: &Record<'_>| {
         if let Record::Player(p) = r {
             if p.index == 1 {
