@@ -136,10 +136,13 @@ impl Power {
             self.nets.push(Net::new(surface));
             self.lists.push(NetLists::default());
             self.stats.push(Stats::default());
+            self.joined.push(Stats::default());
             self.counted.push(self.now);
             self.rest.push(ACTIVE);
             self.nets.len() as u32 - 1
         };
+        self.nets[n as usize].serial = self.serials;
+        self.serials += 1;
         self.live.reserve(n);
         self.live.set(n);
         n
@@ -152,6 +155,7 @@ impl Power {
         net.alive = false;
         self.lists[n as usize] = NetLists::default();
         self.stats[n as usize] = Stats::default();
+        self.joined[n as usize] = Stats::default();
         self.rest[n as usize] = RESTING;
         self.live.clear(n);
         self.free_nets.push(n);
@@ -167,14 +171,8 @@ impl Power {
         let moved = l.consumers.iter().chain(&l.suppliers).map(|m| m.0).collect();
         self.rehome(moved);
         let s = self.stats(NetId(gone));
-        let k = &mut self.stats[keep as usize];
-        for (total, v) in k.delivered.iter_mut().zip(s.delivered) {
-            *total += v;
-        }
-        k.solar += s.solar;
-        k.generated += s.generated;
-        k.discharged += s.discharged;
-        k.charged += s.charged;
+        self.stats[keep as usize].each(&s, |a, b| a + b);
+        self.joined[keep as usize].each(&s, |a, b| a + b);
         self.free_net(gone);
     }
 

@@ -334,9 +334,9 @@ fn chunks_become_thrust_in_a_closed_loop() {
         trips = d.world.platform(p).unwrap().view.trips;
         assert!(nets.iter().all(|&n| d.count(n, role::MAIN, "zzy-clod-ice") == 0), "filtered out");
     }
-    let made: Vec<u64> = d.world.stats().rows.iter().map(|r| r.fluid_made[FUEL.idx()]).collect();
+    let made = d.world.stats().fluid_made(FUEL);
     assert!(trips >= 6, "{trips} trips");
-    assert!(made.iter().sum::<u64>() > 700 * UNIT, "{made:?}");
+    assert!(made > 700 * UNIT, "{made}");
     assert!(nets.iter().all(|&n| d.world.entities().info(n).is_some()));
 }
 
@@ -977,6 +977,11 @@ fn built_worlds_equal_those_made_by_actions() {
     for t in 0..12_000 {
         d.run(1);
         w.tick();
+        if t == 0 {
+            // Players' building is counted, an import is not.
+            tp_sim::testing::forget_stats(&mut d.world);
+            tp_sim::testing::forget_stats(&mut w);
+        }
         if t < 50 || t % 20 == 0 {
             assert_eq!(d.world.checksum(), w.checksum(), "tick {t}");
         }

@@ -51,7 +51,7 @@ pub fn protos() -> Prototypes {
 
     let base = RecipeProto { categories: 1, energy: 1.0, allowed: allow::ALL, max_productivity: 30_000, enabled: true, ..Default::default() };
     let takes = |n: &str, count| vec![Ingredient { item: id(n), count, no_stats: 0 }];
-    let fluid = |fluid, n: u64| vec![FluidOut { fluid, amount: n * FLUID_ONE, temp: f64::MIN, no_bonus: 0 }];
+    let fluid = |fluid, n: u64| vec![FluidOut { fluid, amount: n * FLUID_ONE, temp: f64::MIN, no_bonus: 0, no_stats: 0 }];
     let mut recipes = rows(&p.recipes);
     recipes.push(("zz-crush".into(), RecipeProto { ingredients: takes("zzy-clod-ore", 1), products: vec![Product::plain(id("ash"), 4)], ..base.clone() }));
     recipes.push(("zz-brew-fuel".into(), RecipeProto { ingredients: takes("ash", 1), fluids_out: fluid(FUEL, 50), ..base.clone() }));

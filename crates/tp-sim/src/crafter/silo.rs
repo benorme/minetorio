@@ -31,7 +31,7 @@ impl World {
         let h = &self.crafters.hot[i];
         let part = self.protos.recipes.get(h.recipe.idx()).and_then(|r| r.products.first());
         if let Some(p) = part {
-            self.stats.rows[h.stat_row as usize].used[p.item.idx()] += n as u64;
+            self.stats.add_item(h.stat_row, crate::stats::Count::Used, p.item, h.recipe_quality, n as u64);
         }
     }
     /// Parts just made go to the rocket.

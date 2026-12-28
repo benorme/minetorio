@@ -38,8 +38,8 @@ pub fn protos() -> Prototypes {
     .unwrap();
 
     let mut recipes: Vec<_> = p.recipes.iter().map(|(n, r)| (n.to_string(), r.clone())).collect();
-    let fin = |fluid, n: u64| FluidIn { fluid, amount: n * FLUID_ONE, min_temp: -1e9, max_temp: 1e9 };
-    let fout = |fluid, n: u64| FluidOut { fluid, amount: n * FLUID_ONE, temp: f64::MIN, no_bonus: 0 };
+    let fin = |fluid, n: u64| FluidIn { fluid, amount: n * FLUID_ONE, min_temp: -1e9, max_temp: 1e9, no_stats: 0 };
+    let fout = |fluid, n: u64| FluidOut { fluid, amount: n * FLUID_ONE, temp: f64::MIN, no_bonus: 0, no_stats: 0 };
     let base = RecipeProto { categories: 1, energy: 1.0, allowed: allow::ALL, max_productivity: 30_000, enabled: true, ..Default::default() };
     // The last names keep every earlier recipe's id.
     recipes.push(("t-stew".into(), RecipeProto { fluids_in: vec![fin(GRUEL, 20)], fluids_out: vec![fout(ICHOR, 10)], ..base.clone() }));

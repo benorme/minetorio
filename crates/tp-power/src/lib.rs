@@ -43,7 +43,7 @@ mod tick;
 mod topology;
 
 use std::collections::BTreeMap;
-use tp_base::{dense_id, f2i, Bits, SurfaceId};
+use tp_base::{dense_id, f2i, Bits, Rate, SurfaceId};
 
 dense_id!(/// A pole: a node of the wire graph.
     PoleId, u32);
@@ -89,6 +89,8 @@ pub struct Flow {
     pub delivered: [u64; 3],
     /// What the panels could have given, and what was used.
     pub solar_available: u64,
+    /// The most panels and generators together could have given.
+    pub offered: u64,
     pub solar: u64,
     pub generated: u64,
     pub discharged: u64,
@@ -99,7 +101,9 @@ pub struct Flow {
 /// they stay with the piece that keeps the id.
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub struct Stats {
+    pub demand: [u128; 3],
     pub delivered: [u128; 3],
+    pub offered: u128,
     pub solar: u128,
     pub generated: u128,
     pub discharged: u128,
@@ -118,6 +122,9 @@ enum Kind {
     /// `aux` indexes `acc_specs`.
     Accumulator = 4,
 }
+
+/// [`Power::set_tag`] of a member nobody wants counted by kind.
+pub const NO_TAG: u8 = u8::MAX;
 
 const NIL: u32 = u32::MAX;
 /// `Member::net` value: the networks are listed in `Power::multi`.
@@ -139,6 +146,8 @@ struct Member {
     head: u32,
     aux: u16,
     kind: Kind,
+    /// What sort of machine it is, see [`Power::set_tag`].
+    tag: u8,
 }
 
 #[derive(Copy, Clone)]
@@ -196,6 +205,10 @@ struct Net {
     gens: Vec<GenTier>,
     accs: Vec<AccGroup>,
     flow: Flow,
+    /// Demand, or what could be given, by tag.
+    by: Vec<Rate>,
+    /// How many networks there were before it.
+    serial: u64,
 }
 
 impl Net {
@@ -210,6 +223,8 @@ impl Net {
             gens: Vec::new(),
             accs: Vec::new(),
             flow: Flow::default(),
+            by: Vec::new(),
+            serial: 0,
         }
     }
 }
@@ -261,6 +276,10 @@ pub struct Power {
     nets: Vec<Net>,
     lists: Vec<NetLists>,
     stats: Vec<Stats>,
+    /// The part of `stats` that came from other networks by merging.
+    joined: Vec<Stats>,
+    /// Networks made so far.
+    serials: u64,
     /// Whether each network can be skipped: `ACTIVE`, `RESTING`, or the surface
     /// whose sun must not change for it to rest. Derived; not in snapshots.
     rest: Vec<u32>,
@@ -318,7 +337,7 @@ impl Power {
     // --- members ---------------------------------------------------------
 
     fn add_member(&mut self, kind: Kind, aux: u16, amount: u64) -> MemberId {
-        let m = Member { amount, net: NIL, slot: 0, head: NIL, aux, kind };
+        let m = Member { amount, net: NIL, slot: 0, head: NIL, aux, kind, tag: NO_TAG };
         if let Some(i) = self.free_members.pop() {
             self.members[i as usize] = m;
             MemberId(i)
@@ -326,6 +345,13 @@ impl Power {
             self.members.push(m);
             MemberId(self.members.len() as u32 - 1)
         }
+    }
+
+    /// Says what sort of machine a member is, so that [`Power::by_tag`] counts it. Only
+    /// before it is attached for the first time.
+    pub fn set_tag(&mut self, m: MemberId, tag: u8) {
+        debug_assert!(self.members[m.idx()].net == NIL);
+        self.members[m.idx()].tag = tag;
     }
 
     /// A consumer with zero draw. Attach it, then call [`Power::set_draw`].
@@ -382,7 +408,7 @@ impl Power {
             self.rehomed.retain(|r| r.0 != m);
             self.moved.retain(|&r| r != m);
         }
-        *mem = Member { amount: 0, net: NIL, slot: 0, head: NIL, aux: 0, kind: Kind::Free };
+        *mem = Member { amount: 0, net: NIL, slot: 0, head: NIL, aux: 0, kind: Kind::Free, tag: NO_TAG };
         self.free_members.push(m.0);
         charge
     }
@@ -519,7 +545,7 @@ impl Power {
             return;
         }
         mem.amount = new;
-        let mem = *mem;
+        let (mem, now) = (*mem, self.now);
         match mem.net {
             NIL => {}
             MULTI => {
@@ -528,12 +554,12 @@ impl Power {
                     let k = ents.len();
                     let net = &mut self.nets[n as usize];
                     self.rest[n as usize] = ACTIVE;
-                    change_amount(net, &mem, share(old, k, i), share(new, k, i));
+                    change_amount(net, &mem, now, share(old, k, i), share(new, k, i));
                 }
             }
             n => {
                 self.rest[n as usize] = ACTIVE;
-                change_amount(&mut self.nets[n as usize], &mem, old, new);
+                change_amount(&mut self.nets[n as usize], &mem, now, old, new);
             }
         }
     }
@@ -641,7 +667,7 @@ impl Power {
             }
             _ => &single,
         };
-        let k = ents.len();
+        let (k, now) = (ents.len(), self.now);
         let mut parts = Vec::new();
         for (i, &(n, slot)) in ents.iter().enumerate() {
             let net = &mut self.nets[n as usize];
@@ -660,14 +686,14 @@ impl Power {
                     }
                 }
                 Kind::Generator => {
-                    change_amount(net, &mem, share(mem.amount, k, i), 0);
+                    change_amount(net, &mem, now, share(mem.amount, k, i), 0);
                     let at = tier_at(net, mem.aux as u8).expect("tier");
                     net.gens[at].count -= 1;
                     if net.gens[at].count == 0 {
                         net.gens.remove(at);
                     }
                 }
-                _ => change_amount(net, &mem, share(mem.amount, k, i), 0),
+                _ => change_amount(net, &mem, now, share(mem.amount, k, i), 0),
             }
             let list = self.lists[n as usize].of(mem.kind);
             list.swap_remove(slot as usize);
@@ -723,6 +749,7 @@ impl Power {
     /// Adds part `i` of `k` of a member to network `n`'s totals. `part` is its
     /// share of `amount` (the charge, for an accumulator).
     fn add_to_totals(&mut self, n: u32, mem: &Member, k: usize, i: usize, part: u128) {
+        let now = self.now;
         let net = &mut self.nets[n as usize];
         self.rest[n as usize] = ACTIVE;
         match mem.kind {
@@ -744,9 +771,9 @@ impl Power {
                         .gens
                         .insert(at, GenTier { priority, count: 1, max: 0, used: 0, avail: 0 }),
                 }
-                change_amount(net, mem, 0, part as u64);
+                change_amount(net, mem, now, 0, part as u64);
             }
-            _ => change_amount(net, mem, 0, part as u64),
+            _ => change_amount(net, mem, now, 0, part as u64),
         }
     }
 
@@ -759,6 +786,19 @@ impl Power {
     /// Live networks in id order.
     pub fn networks(&self) -> impl Iterator<Item = NetId> + '_ {
         self.live.iter().map(NetId)
+    }
+
+    pub fn is_network(&self, n: NetId) -> bool {
+        self.nets.get(n.idx()).is_some_and(|n| n.alive)
+    }
+    /// All ids of networks are below this.
+    pub fn net_slots(&self) -> u32 {
+        self.nets.len() as u32
+    }
+    /// Whether something is there that gives or stores and something that draws, as of now.
+    pub fn has_both_sides(&self, n: NetId) -> bool {
+        let n = &self.nets[n.idx()];
+        n.demand != [0; 3] && (n.solar_peak > 0 || !n.accs.is_empty() || n.gens.iter().any(|g| g.max > 0))
     }
 
     /// Networks a member draws from or feeds.
@@ -838,6 +878,31 @@ impl Power {
         let mut s = self.stats[net.idx()];
         s.add(&self.nets[net.idx()].flow, self.now - self.counted[net.idx()]);
         s
+    }
+
+    /// Like [`Power::stats`], but without what came from other networks by merging: it
+    /// never jumps, so differences between two readings are what flowed meanwhile.
+    pub fn meter(&self, net: NetId) -> Stats {
+        let mut s = self.stats(net);
+        s.each(&self.joined[net.idx()], |a, b| a - b);
+        s
+    }
+
+    /// By [`Power::set_tag`]: what consumers of a kind asked for, or generators could have
+    /// given, or the peak of panels, in microjoules since the network began. Kinds that were
+    /// never there may be missing at the end. Exact: the demand of all kinds together is
+    /// that of the network, if every consumer has a tag.
+    pub fn by_tag(&self, net: NetId) -> impl ExactSizeIterator<Item = u128> + '_ {
+        self.nets[net.idx()].by.iter().map(|r| r.total(self.now))
+    }
+    /// The same per tick, as of now.
+    pub fn rates_by_tag(&self, net: NetId) -> impl ExactSizeIterator<Item = u64> + '_ {
+        self.nets[net.idx()].by.iter().map(|r| r.rate())
+    }
+
+    /// Tells a network from an earlier one that had the same id: no two ever have the same.
+    pub fn serial(&self, net: NetId) -> u64 {
+        self.nets[net.idx()].serial
     }
 
     /// Accumulator `(charge, capacity)` of a network, in microjoules.
@@ -949,9 +1014,16 @@ fn tier_at(net: &Net, priority: u8) -> Result<usize, usize> {
     net.gens.binary_search_by_key(&priority, |t| t.priority)
 }
 
-/// Replaces `old` by `new` in the total that `mem` counts towards.
+/// Replaces `old` by `new` in the totals that `mem` counts towards.
 #[inline]
-fn change_amount(net: &mut Net, mem: &Member, old: u64, new: u64) {
+fn change_amount(net: &mut Net, mem: &Member, now: u64, old: u64, new: u64) {
+    if mem.tag != NO_TAG {
+        let tag = mem.tag as usize;
+        if tag >= net.by.len() {
+            net.by.resize(tag + 1, Rate::default());
+        }
+        net.by[tag].change(now, old, new);
+    }
     let total = match mem.kind {
         Kind::Consumer => &mut net.demand[mem.aux as usize],
         Kind::Solar => &mut net.solar_peak,

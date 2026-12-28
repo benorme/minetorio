@@ -14,6 +14,7 @@ use crate::force::Force;
 use crate::inventory::Slot;
 use crate::job::ClockId;
 use crate::proto::*;
+use crate::stats::Count;
 use crate::surface::{Day, Surface};
 use crate::world::World;
 use std::sync::Arc;
@@ -114,6 +115,14 @@ impl WorldBuilder {
         let mut s = Surface::default();
         (s.name, s.spawn, s.day) = (name.into(), spawn, day);
         self.w.add_surface(s)
+    }
+    /// How old the world is and what it has made and used so far: the statistics add it to
+    /// what they count from here on. Items by [`ItemId`], fluids in 1/65536 unit.
+    pub fn counted_before(&mut self, age: Tick, rows: &[(SurfaceId, ForceId, Count, usize, u64)]) {
+        let (n, plain) = (self.protos().qualities.len().max(1), self.protos().plain().idx());
+        let of_items = |c: Count| matches!(c, Count::Made | Count::Used);
+        let key = |c: Count, k: usize| if of_items(c) { k * n + plain } else { k };
+        self.w.stats.set_before(age, rows.iter().map(|&(s, f, c, k, amount)| (s, f, c, key(c, k), amount)));
     }
     /// Let electric machines on a surface run without a network.
     pub fn free_power(&mut self, s: SurfaceId) {
