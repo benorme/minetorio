@@ -458,7 +458,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		Draws draws = this.context.computeOnClient(mc -> watched());
 		command("clear @a");
 		visit(id);
-		press("tab:");
+		press("tab:Contents");
 		away();
 		int before = this.context.computeOnClient(mc -> draws.last);
 		double took = layout();
