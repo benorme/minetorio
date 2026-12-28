@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 7;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -96,8 +96,10 @@ pub const ROBOT_WORKING: u8 = 10;
 // orientation u16 (where its own front points, 65536/turn, 0 = north,
 // clockwise), speed i16 (towards its front, 1/256 tile per tick), proto u16,
 // height u8 (0 on the ground, 255 on elevated track, between on a ramp),
-// quality u8
-pub const CARRIAGE: usize = 24;
+// quality u8, bogies i16[2] (how the track runs under its front and its back
+// joint, clockwise from its orientation), tilt i16 (how much its front points
+// up; all 65536/turn), pad u8[2]
+pub const CARRIAGE: usize = 32;
 // entity u32, state u8 (SIGNAL_*), pad u8[3]
 pub const SIGNAL: usize = 8;
 pub const SIGNAL_CLOSED: u8 = 0;
@@ -399,6 +401,8 @@ pub const PART_STATIONS: u16 = 12;
 pub const PART_CARRIAGE: u16 = 13;
 pub const PART_RESEARCH: u16 = 14;
 pub const PART_BEACON: u16 = 15;
+/// n u32, recipe u16 each: what a player may set here. Left out where there is no choice.
+pub const PART_RECIPES: u16 = 16;
 
 // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
 // know every kind, which ABI_VERSION guarantees. ----
@@ -658,7 +662,9 @@ pub const TABLE_ITEMS: u32 = 1;
 /// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),
 /// variant u8 (BELT_* for belts, else 0), filter_slots u16
 pub const TABLE_ENTITIES: u32 = 2;
-/// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles)
+/// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles), day_phase u32
+/// (time of day at tick 0 in 1/2^24, from noon), day_length u32 (ticks, 0 if
+/// the sun stands still)
 pub const TABLE_SURFACES: u32 = 3;
 /// default_temp i32, max_temp i32 (1/1000 degree)
 pub const TABLE_FLUIDS: u32 = 4;

@@ -3,7 +3,9 @@ package dev.throughput.client.render;
 import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.world.PartBlock;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.util.List;
@@ -29,7 +31,7 @@ import org.jspecify.annotations.Nullable;
  * The one block model of the mod: looks up the entity over this tile and emits
  * that tile's slice of its mesh, so it lands in the normal chunk mesh.
  */
-final class PartModel implements BlockStateModel {
+public final class PartModel implements BlockStateModel {
 	private final Material.Baked particle;
 
 	PartModel(Material.Baked particle) {
@@ -54,52 +56,140 @@ final class PartModel implements BlockStateModel {
 
 		SimClient.Statics statics = view.statics().chunk(view.surface(), Scale.chunk(pos.getX()), Scale.chunk(pos.getZ()));
 		ChunkData.Entity e = view.statics().at(view.surface(), x, z);
-		Protos all = view.sim().protos();
-		Protos.EntityProto p = null;
-
-		if (e != null) {
-			p = view.sim().entity(e.proto());
-		} else {
-			int ore = all == null ? -1 : view.statics().ore(view.surface(), x, z);
-
-			if (ore >= 0) {
-				// Ore is drawn like a one-tile entity named after it.
-				p = new Protos.EntityProto(all.resources.get(ore).name(), 1, 1, 1, 0, 0, 0, 0);
-				e = new ChunkData.Entity(-1, -1, x * 256 + 128, z * 256 + 128, 0, 0, 0);
-			}
-		}
-
+		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
 		Models models = Models.current();
 
 		if (p != null) {
 			BakedTpModel model = models.get(p);
-			emit(out, model.cell(model.shape(e), e.dir(), x - e.minX(p), z - e.minZ(p)));
+			WildModel wild = model.wild();
+
+			if (wild != null) {
+				if (first(view, e, p, x, z)) {
+					wild.emit(out, e, e.minX(p), e.minZ(p), p.w(), p.h(), x, z, true);
+				}
+			} else if (PartBlock.swims(p)) {
+				Swimmer s = Swimmer.of(level, pos, e, p, x, z);
+
+				for (BakedTpModel.BakedQuad q : model.tile(shape(view, model, p, e), e.dir(), x - e.minX(p), z - e.minZ(p)).quads) {
+					emit(out, s.place(q), 0);
+				}
+			} else {
+				cell(out, view, models, model, p, e, x, z);
+			}
 		}
 
-		emit(out, models.track(statics, x, z));
+		OreField.emit(out, level, view, models, statics, pos, x, z, p != null);
+		emit(out, models.track(statics, x, z), 0);
 	}
 
-	private static void emit(QuadEmitter out, BakedTpModel.BakedQuad[] quads) {
-		for (BakedTpModel.BakedQuad q : quads) {
-			for (int i = 0; i < 4; i++) {
-				out.pos(i, q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
-				out.uv(i, q.uv()[i * 2], q.uv()[i * 2 + 1]);
-				out.color(i, q.color(i, 1));
-			}
+	/** A tile's slice of a thing on the grid, less what the next tiles hide. */
+	private static void cell(QuadEmitter out, ThroughputClient.View view, Models models, BakedTpModel model, Protos.EntityProto p, ChunkData.Entity e, int x, int z) {
+		BakedTpModel.Cell cell = model.tile(shape(view, model, p, e), e.dir(), x - e.minX(p), z - e.minZ(p));
 
-			out.nominalFace(q.face());
-			// Turned faces are lit like the direction they are nearest to, and what
-			// gives light like the brightest one: full light alone would still be dimmed.
-			out.shadeDirectionOverride(q.glow() ? Direction.UP : q.face());
-			out.cullFace(null);
-			out.atlas(QuadAtlas.BLOCK);
-			out.chunkLayer(q.glass() ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.CUTOUT);
-			out.animated(q.animated());
-			out.emissive(q.glow());
-			// Smooth lighting assumes geometry inside one block; machines are not.
-			out.ambientOcclusion(TriState.FALSE);
-			out.emit();
+		if (cell.sides == 0 || !joins(p)) {
+			emit(out, cell.quads, 0);
+			return;
 		}
+
+		BakedTpModel.Cell[] beside = beside(view, models, cell.sides, e, x, z);
+
+		for (int i = 0; i < cell.quads.length; i++) {
+			if (!cell.hidden(i, beside)) {
+				emit(out, cell.quads[i], 0);
+			}
+		}
+	}
+
+	/** Whether its sides may hide those of the next thing, or be hidden by them. Trees change by the hundred, and one is not to redraw what is next to it. */
+	public static boolean joins(Protos.EntityProto p) {
+		return p.entityClass() != Layout.CLASS_TREE;
+	}
+
+	/** Whether a tile is the first that is still its own, of a thing that is drawn from one of them: where two overlap, the later has the tile. */
+	private static boolean first(ThroughputClient.View view, ChunkData.Entity e, Protos.EntityProto p, int x, int z) {
+		for (int oz = e.minZ(p); oz <= z; oz++) {
+			for (int ox = e.minX(p); ox < e.minX(p) + p.w() && (oz < z || ox < x); ox++) {
+				ChunkData.Entity o = view.statics().at(view.surface(), ox, oz);
+
+				if (o != null && o.id() == e.id()) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	private static int shape(ThroughputClient.View view, BakedTpModel model, Protos.EntityProto p, ChunkData.Entity e) {
+		return p.entityClass() == Layout.CLASS_WALL ? ends(view, e, model.shape(e)) : model.shape(e);
+	}
+
+	/** What stands on the tiles next to one, for the sides asked for, as far as it is something else. */
+	private static BakedTpModel.Cell[] beside(ThroughputClient.View view, Models models, int sides, ChunkData.Entity self, int x, int z) {
+		BakedTpModel.Cell[] out = new BakedTpModel.Cell[4];
+
+		for (int s = 0; s < 4; s++) {
+			int ox = x + (s == 1 ? 1 : s == 3 ? -1 : 0);
+			int oz = z + (s == 0 ? -1 : s == 2 ? 1 : 0);
+			ChunkData.Entity o = (sides >> s & 1) == 0 ? null : view.statics().at(view.surface(), ox, oz);
+			Protos.EntityProto p = o == null || o.id() == self.id() ? null : view.sim().entity(o.proto());
+
+			if (p != null && joins(p)) {
+				BakedTpModel m = models.get(p);
+				out[s] = m.tile(shape(view, m, p, o), o.dir(), ox - o.minX(p), oz - o.minZ(p));
+			}
+		}
+
+		return out;
+	}
+
+	/** The core counts a gate as one more piece of wall; a wall keeps its flat end beside one. */
+	private static int ends(ThroughputClient.View view, ChunkData.Entity e, int joined) {
+		int x = e.x() >> 8;
+		int z = e.z() >> 8;
+
+		for (int side = 0; side < 4; side++) {
+			ChunkData.Entity o = (joined >> side & 1) == 0 ? null : view.statics().at(view.surface(), x + (side == 1 ? 1 : side == 3 ? -1 : 0), z + (side == 0 ? -1 : side == 2 ? 1 : 0));
+			Protos.EntityProto p = o == null ? null : view.sim().entity(o.proto());
+
+			if (p != null && p.entityClass() == Layout.CLASS_GATE) {
+				joined &= ~(1 << side);
+			}
+		}
+
+		return joined;
+	}
+
+	/** {@code up} is how far above the block they stand. */
+	static void emit(QuadEmitter out, BakedTpModel.BakedQuad[] quads, float up) {
+		for (BakedTpModel.BakedQuad q : quads) {
+			emit(out, q, up);
+		}
+	}
+
+	private static void emit(QuadEmitter out, BakedTpModel.BakedQuad q, float up) {
+		for (int i = 0; i < 4; i++) {
+			out.pos(i, q.pos()[i * 3], q.pos()[i * 3 + 1] + up, q.pos()[i * 3 + 2]);
+			out.uv(i, q.uv()[i * 2], q.uv()[i * 2 + 1]);
+			out.color(i, q.color(i, 1));
+		}
+
+		finish(out, q.face(), q.glow(), q.glass());
+	}
+
+	/** Sends off a face whose corners are set. */
+	static void finish(QuadEmitter out, Direction face, boolean glow, boolean glass) {
+		out.nominalFace(face);
+		// Turned faces are lit like the direction they are nearest to, and what
+		// gives light like the brightest one: full light alone would still be dimmed.
+		out.shadeDirectionOverride(glow ? Direction.UP : face);
+		out.cullFace(null);
+		out.atlas(QuadAtlas.BLOCK);
+		out.chunkLayer(glass ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.CUTOUT);
+		out.emissive(glow);
+		// Smooth lighting assumes geometry inside one block; machines are not.
+		out.ambientOcclusion(TriState.FALSE);
+		out.emit();
 	}
 
 	@Override
@@ -115,6 +205,6 @@ final class PartModel implements BlockStateModel {
 
 	@Override
 	public int materialFlags() {
-		return BakedQuad.FLAG_ANIMATED | BakedQuad.FLAG_TRANSLUCENT;
+		return BakedQuad.FLAG_TRANSLUCENT;
 	}
 }

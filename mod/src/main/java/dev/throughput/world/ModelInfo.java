@@ -123,8 +123,11 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 			}
 
 			for (JsonElement b : p.getAsJsonArray("boxes")) {
-				if (!reaches) {
-					boxes.add(ModelBox.read(b.getAsJsonObject(), unit));
+				ModelBox box = ModelBox.read(b.getAsJsonObject(), unit);
+
+				// One walks through the leaves of a tree, not through its trunk.
+				if (!reaches && (!m.has("wild") || thick(box))) {
+					boxes.add(box);
 				}
 			}
 
@@ -146,6 +149,16 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (int) Math.ceil(m.get("height").getAsInt() * unit / ModelBox.UNITS),
 				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes),
 				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m), scale, List.copyOf(boxes));
+	}
+
+	private static boolean thick(ModelBox b) {
+		for (int k = 0; k < 3; k++) {
+			if (b.to()[k] - b.from()[k] < 2) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/** The mean colour from straight above: of the topmost face over each pixel of the footprint. */

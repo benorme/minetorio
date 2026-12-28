@@ -38,7 +38,7 @@ public final class Models {
 	static final Identifier PLAIN = Identifier.withDefaultNamespace("block/white_concrete");
 	private static final FileToIdConverter FILES = FileToIdConverter.json("tpmodels");
 
-	private static volatile Models current = new Models(new Source(Map.of(), Map.of(), Map.of()), id -> {
+	private static volatile Models current = new Models(new Source(Map.of(), Map.of(), Map.of(), null, null), id -> {
 		throw new IllegalStateException("Models are not baked yet");
 	});
 
@@ -46,8 +46,8 @@ public final class Models {
 	private record Alias(String model, float scale) {
 	}
 
-	/** Everything read from {@code tpmodels/}. */
-	private record Source(Map<String, TpModel> models, Map<String, Alias> aliases, Map<String, String> skipped) {
+	/** Everything read from {@code tpmodels/}, and how track and floors are laid. */
+	private record Source(Map<String, TpModel> models, Map<String, Alias> aliases, Map<String, String> skipped, @Nullable JsonObject track, @Nullable Laying laying) {
 	}
 
 	private static final BakedTpModel.BakedQuad[] NO_QUADS = {};
@@ -56,11 +56,16 @@ public final class Models {
 	private final Source source;
 	/** By prototype; footprints are fixed per prototype within a world. */
 	private final Map<String, BakedTpModel> byName = new ConcurrentHashMap<>();
+	/** What other things are made from. Apart from the above, since track has a prototype of the same name that draws nothing where it stands. */
+	private final Map<String, BakedTpModel> kit = new ConcurrentHashMap<>();
+	private final Map<String, WildModel> lumps = new ConcurrentHashMap<>();
 	private final Function<Identifier, TextureAtlasSprite> sprites;
+	private final @Nullable TrackKit rails;
 
 	private Models(Source source, Function<Identifier, TextureAtlasSprite> sprites) {
 		this.source = source;
 		this.sprites = sprites;
+		this.rails = source.track == null ? null : new TrackKit(source.track, sprites);
 	}
 
 	public static Models current() {
@@ -79,7 +84,23 @@ public final class Models {
 
 	/** A model by the name of the thing itself, or null if there is none. */
 	public @Nullable BakedTpModel named(String name, int w, int h) {
-		return this.source.models.containsKey(name) ? get(new Protos.EntityProto(name, w, h, 1, 0, 0, 0, 0)) : null;
+		TpModel own = this.source.models.get(name);
+		return own == null ? null : this.kit.computeIfAbsent(name, n -> new BakedTpModel(own.fitted(w, h, 1), this.sprites));
+	}
+
+	/** What stands on a tile of an ore near by, or null if nothing does. */
+	@Nullable WildModel lumps(String ore) {
+		TpModel own = this.source.models.get(ore);
+		return own == null ? null : this.lumps.computeIfAbsent(ore, n -> new WildModel(own, this.sprites, true));
+	}
+
+	/** How floors and made ground are laid, or null if that could not be read. */
+	@Nullable Laying laying() {
+		return this.source.laying;
+	}
+
+	TextureAtlasSprite sprite(Identifier id) {
+		return this.sprites.apply(id);
 	}
 
 	/** A plain light sprite of the block atlas, for things that bring their own colour. */
@@ -89,11 +110,11 @@ public final class Models {
 
 	/** What track, if any, lies on a tile, relative to that tile. */
 	public BakedTpModel.BakedQuad[] track(SimClient.Statics statics, int x, int z) {
-		if (statics.rails().length == 0) {
+		if (statics.rails().length == 0 || this.rails == null) {
 			return NO_QUADS;
 		}
 
-		return this.tracks.computeIfAbsent(statics.rails(), r -> TrackKit.tiles(this.source.models, this.sprites, statics.rails(), x >> 5, z >> 5))
+		return this.tracks.computeIfAbsent(statics.rails(), r -> this.rails.tiles(r, named("rail-ramp", TrackKit.RAMP_WIDTH, TrackKit.RAMP_LENGTH), x >> 5, z >> 5))
 				.getOrDefault(ChunkData.index(x, z), NO_QUADS);
 	}
 
@@ -111,8 +132,6 @@ public final class Models {
 			return TpModel.nothing(p.w(), p.h());
 		} else if (own != null) {
 			return own.fitted(p.w(), p.h(), alias == null ? 1 : alias.scale);
-		} else if (TrackKit.draws(p.name())) {
-			return TrackKit.model(this.source.models, p.name(), p.w(), p.h());
 		} else if (none != null && !none.startsWith("track")) {
 			// Shadows, sparks and the like: bodiless by intent.
 			return TpModel.nothing(p.w(), p.h());
@@ -125,6 +144,8 @@ public final class Models {
 		PreparableModelLoadingPlugin.register((shared, executor) -> CompletableFuture.supplyAsync(() -> load(shared.resourceManager()), executor),
 				(source, context) -> {
 					Root root = new Root(source);
+
+					context.registerBlockStateResolver(Throughput.LAID, resolver -> resolver.setModel(Throughput.LAID.defaultBlockState(), new Floor()));
 
 					for (Block block : new Block[] {Throughput.PART, Throughput.ORE}) {
 						context.registerBlockStateResolver(block,
@@ -164,8 +185,36 @@ public final class Models {
 			}
 		}
 
+		JsonObject track = read(resources, "track.json");
+		JsonObject laying = read(resources, "laying.json");
+
 		Throughput.LOG.info("Loaded {} tpmodels, {} aliases", out.size(), aliases.size());
-		return new Source(out, aliases, skipped);
+		return new Source(out, aliases, skipped, track, laying == null ? null : new Laying(laying));
+	}
+
+	private static @Nullable JsonObject read(ResourceManager resources, String name) {
+		try (Reader reader = resources.openAsReader(Throughput.id(name))) {
+			return GsonHelper.parse(reader);
+		} catch (IOException | JsonParseException ex) {
+			Throughput.LOG.error("Nothing will be laid as {} says: {}", name, ex.toString());
+			return null;
+		}
+	}
+
+	private record Floor() implements BlockStateModel.UnbakedRoot {
+		@Override
+		public BlockStateModel bake(BlockState state, ModelBaker baker) {
+			return new FloorModel(baker.materials().get(new Material(Look.L17.sprite), () -> "tpmodel"));
+		}
+
+		@Override
+		public Object visualEqualityGroup(BlockState state) {
+			return this;
+		}
+
+		@Override
+		public void resolveDependencies(Resolver resolver) {
+		}
 	}
 
 	private record Root(Source source) implements BlockStateModel.UnbakedRoot {

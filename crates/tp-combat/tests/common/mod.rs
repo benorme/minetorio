@@ -182,8 +182,6 @@ pub fn data() -> Data {
             diffusion: ONE / 40,
             min_to_diffuse: 5 * POLLUTION,
             tree_min: 30 * POLLUTION,
-            tree_max: 90 * POLLUTION,
-            tree_damage: 40 * POLLUTION,
             tree_restores: 4 * POLLUTION,
             evolve_time: EVOLUTION_ONE / 400_000,
             evolve_pollution: EVOLUTION_ONE / 900_000,

@@ -155,6 +155,8 @@ state_struct! {
         pub(crate) day: Day,
         /// Electric machines run without a network. For tests and showcases.
         pub(crate) free_power: bool,
+        /// Nothing pollutes it: a platform, or a planet without air to dirty.
+        pub(crate) clean: bool,
         pub(crate) name: String,
         pub(crate) spawn: Pos,
         chunks: BTreeMap<(i32, i32), Chunk>,

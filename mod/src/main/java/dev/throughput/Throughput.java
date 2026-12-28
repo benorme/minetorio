@@ -18,7 +18,7 @@ import dev.throughput.world.SimMenu;
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import com.mojang.serialization.Codec;
 import net.fabricmc.api.ModInitializer;
@@ -43,6 +43,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Prediction;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -75,9 +76,8 @@ public final class Throughput implements ModInitializer {
 	public static final MenuType<SimMenu> MENU = Registry.register(BuiltInRegistries.MENU, id("machine"),
 			new ExtendedMenuType<>(SimMenu::new, SimMenu.Target.CODEC));
 
-	/** The client's part of using an item that builds something. */
-	public static Consumer<UseOnContext> placer = context -> {
-	};
+	/** The client's part of using an item that builds something; tells whether there was somewhere to build. */
+	public static BiPredicate<Player, InteractionHand> placer = (player, hand) -> false;
 
 	public static final Block PART = block("part", PartBlock::new, 0.4f,
 			BlockBehaviour.Properties.of().noOcclusion().mapColor(s -> s.getValue(PartBlock.LOOK).map));
@@ -93,6 +93,8 @@ public final class Throughput implements ModInitializer {
 			ground("water", MapColor.WATER),
 			ground("path", MapColor.DEEPSLATE),
 			ground("lava", MapColor.NETHER));
+	/** Everything put down on or in place of the ground: see {@link dev.throughput.world.Laid}. */
+	public static final Block LAID = ground("laid", MapColor.STONE);
 	public static final Item ITEM = item();
 
 	public static Identifier id(String path) {
@@ -122,15 +124,13 @@ public final class Throughput implements ModInitializer {
 			/** Building is asked for by the client, which knows what its outline showed. */
 			@Override
 			public InteractionResult useOn(UseOnContext context) {
-				if (Surfaces.of(context.getLevel()) < 0) {
-					return InteractionResult.PASS;
-				}
+				return use(context.getLevel(), context.getPlayer(), context.getHand());
+			}
 
-				if (context.getLevel().isClientSide()) {
-					placer.accept(context);
-				}
-
-				return InteractionResult.SUCCESS;
+			/** Over deep water the game finds no block to use it on. */
+			@Override
+			public InteractionResult use(Level level, Player player, InteractionHand hand) {
+				return Surfaces.of(level) >= 0 && (!level.isClientSide() || placer.test(player, hand)) ? InteractionResult.SUCCESS : InteractionResult.PASS;
 			}
 		});
 	}
@@ -170,7 +170,7 @@ public final class Throughput implements ModInitializer {
 			}
 		}
 
-		return !ours || !state.is(PART) && !GROUND.contains(state.getBlock());
+		return !ours || !state.is(PART) && !state.is(LAID) && !GROUND.contains(state.getBlock());
 	}
 
 	private static final AttributeModifier REACH = new AttributeModifier(id("reach"), Scale.BLOCKS_PER_TILE - 1, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);

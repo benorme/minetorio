@@ -1,8 +1,6 @@
 package dev.throughput.client.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.throughput.client.SimClient;
 import dev.throughput.client.SimFrame;
 import dev.throughput.client.SimSection;
@@ -11,16 +9,20 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.world.ModelBox;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackPath;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderPassRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.minecraft.client.Minecraft;
@@ -28,10 +30,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -40,9 +41,11 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Everything that can move, by sim chunk. What has stood still for a while is
- * built once and stays on the GPU ({@link SectionMesh}); only what moves is
- * written each frame, carried on between ticks by its last velocity.
+ * Everything that can move, by sim chunk. The chunk's own mesh holds what never
+ * does; the rest is drawn many of a kind at once ({@link Instances}). What has
+ * stood still for a while keeps its place in a list that is only copied when
+ * something in it changes; what moves is posed again each frame, carried on
+ * between ticks by its last velocity. Nothing here looks at a thing that rests.
  */
 public final class DynamicRenderer {
 	public static final DynamicRenderer INSTANCE = new DynamicRenderer();
@@ -51,35 +54,51 @@ public final class DynamicRenderer {
 	private static final float FX = (float) Scale.FX;
 	private static final float TILE = 1f / Layout.FX;
 	private static final float ITEM_HALF = 0.19f * Scale.BLOCKS_PER_TILE;
-	/** Belt decks of all our models, and a hair, so items do not share their plane. */
-	private static final double DECK = Surfaces.PART_Y + Scale.blocks(4 / 16.0) + 0.01;
-	/** Ticks between looks at what has come to rest; what stood through two of them is kept. */
+	/** How high things ride on all our belts, and a hair, so they do not share a plane with them. In blocks, as all heights here from the ground. */
+	private static final float DECK = (float) Scale.blocks(5 / 16.0) + 0.01f;
+	/** Ticks between looks at what has come to rest, and that a thing must have rested to be let alone. */
 	private static final int SETTLE = 30;
-	/** Meshes built in one frame at most, nearest first. */
+	/** Chunks gone through again in one frame at most, nearest first. */
 	private static final int BUILDS = 4;
+	/** So many movers that rest are not worth going through a chunk again. */
+	private static final int FEW = 12;
 	/** How high robots fly, and the most a machine stands, in blocks. */
 	private static final int ROBOT_HEIGHT = 5 * Scale.BLOCKS_PER_TILE;
 	private static final int TALLEST = 10 * Scale.BLOCKS_PER_TILE;
 	/** What hangs over the edge of a chunk, in blocks. */
 	private static final int OVERHANG = 3 * Scale.BLOCKS_PER_TILE;
-
-	private static final float HALF_TILE = Scale.BLOCKS_PER_TILE / 2f;
+	/** How far the camera gets from the point instances count from, so that floats stay fine enough. */
+	private static final int STRAY = 512;
+	/** The clock the shaders get starts over after so many ticks, a whole number of turns of all that follows it. */
+	private static final int CLOCK = 9600;
+	/** The part of a gate's way it goes in a second. */
+	private static final float GATE_SPEED = 3;
 
 	/** Shape codes of {@code signal} models, as art/TPMODEL.md has them. */
 	private static final int LAMP_CLEAR = 0;
 	private static final int LAMP_CAUTION = 1;
 	private static final int LAMP_STOP = 2;
 	private static final int LAMP_UNLIT = 3;
+	/** And of {@code robot} ones: flying, and the same from afar. */
+	private static final int FLYING = 0;
+	private static final int FAR_OFF = 1;
 
-	private static final long KEY_ENTITY = 1L << 60;
-	private static final long KEY_STALL = 2L << 60;
-	private static final long KEY_WIRE = 3L << 60;
+	// Not for the fields: the one instance is made before these are set.
+	private static final int P = Instances.STRIDE;
+	private static final int T = Instances.THING_STRIDE;
 
-	/** An entity with moving parts, and its pose. */
+	/** An entity with parts the chunk's mesh leaves out, and its pose. */
 	private static final class Live {
 		final ChunkData.Entity entity;
 		final BakedTpModel model;
+		final List<BakedTpModel.Group> groups;
 		final AABB bounds;
+		final int entityClass;
+		/** The game's chunk it stands in, of those under the sim's. */
+		final int cell;
+		final boolean cycles;
+		final boolean aims;
+		int shape;
 		long tick = -1;
 		int value;
 		int delta;
@@ -95,22 +114,45 @@ public final class DynamicRenderer {
 		int item = Layout.NO_ITEM;
 		float aim;
 		float travel;
-		/** Replaces the entity's own shape code; -1 for none. */
-		int shape = -1;
-		/** Its last record, whether that moves it, and since when it has not. */
-		int record = -1;
+		float bogieFront;
+		float bogieBack;
+		boolean works;
+		int power = 255;
 		boolean arm;
+		boolean waits;
+		/** Under way on its own, or because it works. */
 		boolean moves;
+		boolean spins;
+		/** Since when nothing about it has changed. */
 		long since;
-		/** Drawn from the section's mesh. */
+		/** In the chunk's list of what rests, and where: slot and place for each record. */
 		boolean kept;
+		int[] places = {};
+		int placed;
+		int heldAt = -1;
+		int light;
+		/** What it looked like last, for as long as it does not change. */
+		int[] record = {};
+		PartMesh[] meshes = {};
+		int recorded = -1;
 
-		Live(ChunkData.Entity entity, BakedTpModel model, @Nullable Live before) {
+		Live(ChunkData.Entity entity, BakedTpModel model, int entityClass, int cell, @Nullable Live before) {
 			this.entity = entity;
 			this.model = model;
+			this.groups = model.groups();
+			this.entityClass = entityClass;
+			this.cell = cell;
+			this.shape = model.shape(entity);
+			this.cycles = model.follows(TpModel.Driver.WORK) || model.follows(TpModel.Driver.PROGRESS);
+			this.aims = model.follows(TpModel.Driver.AIM);
+			float[] pose = model.model.pose();
 			this.ext = this.extValue = model.model.restExt();
+			this.work = entityClass == Layout.CLASS_TURRET ? 0 : pose[TpModel.Driver.WORK.ordinal()];
+			this.progress = pose[TpModel.Driver.PROGRESS.ordinal()];
+			this.aim = pose[TpModel.Driver.AIM.ordinal()];
 
 			if (before != null) {
+				this.shape = before.shape;
 				this.tick = before.tick;
 				this.value = before.value;
 				this.delta = before.delta;
@@ -119,12 +161,16 @@ public final class DynamicRenderer {
 				this.ext = before.ext;
 				this.turn = before.turn;
 				this.work = before.work;
+				this.progress = before.progress;
+				this.aim = before.aim;
 				this.item = before.item;
 				this.travel = before.travel;
+				this.works = before.works;
+				this.power = before.power;
+				this.arm = before.arm;
 			}
 
-			// Arms and rods reach past the footprint, by up to their extension.
-			double r = Scale.blocks(Math.max(model.model.w(), model.model.h()) / 2.0 + model.model.restExt());
+			double r = model.reach();
 			double x = entity.x() * (double) FX;
 			double z = entity.z() * (double) FX;
 			this.bounds = new AABB(x - r, Surfaces.PART_Y, z - r, x + r, Surfaces.PART_Y + TALLEST, z + r);
@@ -151,6 +197,32 @@ public final class DynamicRenderer {
 				this.tick = now;
 			}
 		}
+
+		/** The brightness left to a group as things are, 0 for none of it. */
+		float bright(BakedTpModel.Group g) {
+			float b = this.works ? 1 : g.idle();
+			return this.power == 0 ? Math.min(b, g.unpowered()) : b;
+		}
+
+		/** Where each driver is, if the model does not hold it. */
+		float driver(TpModel.Driver d) {
+			float held = this.model.model.hold()[d.ordinal()];
+
+			if (held == held) {
+				return held;
+			}
+
+			return switch (d) {
+			case WORK -> this.work;
+			case PROGRESS -> this.progress;
+			case ARM_ROT -> this.turn;
+			case ARM_EXT -> this.ext;
+			case AIM -> this.aim;
+			case TRAVEL -> this.travel;
+			case BOGIE_FRONT -> this.bogieFront;
+			case BOGIE_BACK -> this.bogieBack;
+			};
+		}
 	}
 
 	/** One sim chunk in view. */
@@ -161,19 +233,39 @@ public final class DynamicRenderer {
 		SimClient.@Nullable Statics statics;
 		@Nullable Models models;
 		final Int2ObjectOpenHashMap<Live> live = new Int2ObjectOpenHashMap<>();
-		final SectionMesh blocks = new SectionMesh();
-		final SectionMesh items = new SectionMesh();
-		/** Items to write each frame: all but those in the mesh. */
-		final IntArrayList loose = new IntArrayList();
-		final List<SectionFrame.Carriage> carriages = new ArrayList<>();
+		/** Those to look at each frame. */
+		final List<Live> movers = new ArrayList<>();
+		/** Those that rest, and what they hold; from the chunk's corner. */
+		final Instances.Records still = new Instances.Records();
+		int[] held = {};
+		int holding;
+		/** Surfaces of belts, all of them and those that run now. */
+		int[] beltIds = {};
+		PartMesh[] beltMeshes = {};
+		int[] beltRecords = {};
+		int belts;
+		final Instances.Records running = new Instances.Records();
 		final IntOpenHashSet stalls = new IntOpenHashSet();
+		int[] items = {};
+		int itemCount;
+		SectionFrame.Robot[] robots = {};
+		SectionFrame.Carriage[] carriages = {};
+		final WireMesh wires = new WireMesh();
 		final int[] seen = new int[Layout.KINDS];
-		LongOpenHashSet stood = new LongOpenHashSet();
-		LongOpenHashSet standing = new LongOpenHashSet();
-		long looked;
-		boolean wires;
-		/** Of the light its meshes were built in, which can arrive after the chunk. */
+		/** Of each tile, and what tells it from an older state of it, which can arrive after the chunk. */
+		final int[] light = new int[Layout.CHUNK * Layout.CHUNK];
 		long lit;
+		/** Which of the game's chunks under it are on screen, and have their light. */
+		final Arrival arrival = new Arrival(Scale.GAME_CHUNKS * Scale.GAME_CHUNKS);
+		boolean first = true;
+		/** What rests must be gone through again; the belts; the wires; the items. */
+		boolean stale;
+		boolean beltsStale;
+		boolean wired;
+		boolean itemsStale;
+		long looked;
+		/** So far off that machines hold still. */
+		boolean far;
 		boolean visible;
 		double distance;
 		long frame;
@@ -181,78 +273,130 @@ public final class DynamicRenderer {
 		Chunk(int cx, int cz) {
 			this.cx = cx;
 			this.cz = cz;
-			java.util.Arrays.fill(this.seen, -1);
+			Arrays.fill(this.seen, -1);
+		}
+
+		boolean ready(int cell) {
+			return this.arrival.built(cell);
+		}
+
+		/** Of a tile, by its place in the world; near ones outside get the edge's. */
+		int light(int tileX, int tileZ) {
+			int x = Math.clamp(tileX - this.cx * Layout.CHUNK, 0, Layout.CHUNK - 1);
+			int z = Math.clamp(tileZ - this.cz * Layout.CHUNK, 0, Layout.CHUNK - 1);
+			return this.light[z * Layout.CHUNK + x];
 		}
 
 		void close() {
-			this.blocks.close();
-			this.items.close();
+			this.wires.close();
 		}
+	}
+
+	/** Which of the game's chunks under a sim chunk a tile is in. */
+	private static int cell(int tileX, int tileZ) {
+		int per = Layout.CHUNK / Scale.GAME_CHUNKS;
+		return (tileZ & Layout.CHUNK - 1) / per * Scale.GAME_CHUNKS + (tileX & Layout.CHUNK - 1) / per;
 	}
 
 	private final Long2ObjectOpenHashMap<Chunk> chunks = new Long2ObjectOpenHashMap<>();
 	private final Int2ObjectOpenHashMap<float[]> rolled = new Int2ObjectOpenHashMap<>();
 	private final List<Chunk> drawn = new ArrayList<>();
 	private ThroughputClient.@Nullable View shown;
+	private @Nullable Models models;
 	private long frameCount;
 
-	private final BlockPos.MutableBlockPos lightPos = new BlockPos.MutableBlockPos();
-	private final Vector3f corner = new Vector3f();
-	private final Vector3f normal = new Vector3f();
-	private final Vector3f hand = new Vector3f();
-	private final PoseStack.Pose still = new PoseStack().last();
-	private Matrix4f[] world = new Matrix4f[0];
+	private final Instances instances = new Instances();
+	private final Instances.Layer still = new Instances.Layer("resting parts");
+	private final Instances.Layer running = new Instances.Layer("belts");
+	private final Instances.Layer moving = new Instances.Layer("moving parts");
+	private final Instances.Things carried = new Instances.Things("items on belts");
+	private final Instances.Things handled = new Instances.Things("items in hands");
+	private final Instances.Records movers = new Instances.Records();
+	private int[] hands = new int[256 * Instances.THING_STRIDE];
+	private int inHands;
+	private boolean stillChanged;
+	private boolean runningChanged;
+	private boolean carriedChanged;
+	/** Tells one set of chunks in view, and roughly how far they are, from another. */
+	private long viewed;
 
-	private int lightX = Integer.MIN_VALUE;
-	private int lightZ;
-	private int light;
+	private final BlockPos.MutableBlockPos lightPos = new BlockPos.MutableBlockPos();
+	/** Each part's transform: three rows of four. */
+	/** Numbers to a carriage in {@link #ends}. */
+	private static final int E = 6;
+	/** In blocks: how high the middle of couplers is, the longest and shortest gap a bar closes, how long the bar's model is and half its height. */
+	private static final float COUPLER_Y = (float) Scale.blocks(21.5 / 32);
+	/** A carriage tilts about its middle at the top of the rail, its front up; in degrees. */
+	private static final TpModel.Anim TILT = new TpModel.Anim(false, new float[] {ModelBox.UNITS, ModelBox.UNITS * 11 / 32f, ModelBox.UNITS * 3}, new float[] {1, 0, 0},
+			TpModel.Driver.PROGRESS, 1, 0, 1, false);
+	private static final float LONGEST_BAR = (float) Scale.blocks(1.2);
+	private static final float SHORTEST_BAR = (float) Scale.blocks(1 / 32.0);
+	private static final float BAR = (float) Scale.blocks(0.5);
+	private static final float BAR_HALF = (float) Scale.blocks(2.5 / 32);
+	private float[] world = new float[12 * 16];
+	private final int[] one = new int[Instances.STRIDE];
+	/** Carriages drawn this frame: the train of each, its light, and where its couplers end, front and back. */
+	private int cars;
+	private int[] trains = new int[32];
+	private float[] ends = new float[32 * E];
+	private float handX;
+	private float handY;
+	private float handZ;
+
 	private double lastTime;
 	private long lastTick;
 	private Vec3 camera = Vec3.ZERO;
 	private @Nullable Frustum frustum;
+	/** What all instances count from, with the ground's height. */
+	private int anchorX;
+	private int anchorZ;
+	private final Matrix4f clock = new Matrix4f();
 	private List<PreparedRenderType.Texture> blockTextures = List.of();
 	private List<PreparedRenderType.Texture> itemTextures = List.of();
+	private TextureAtlasSprite @Nullable [] icons;
+	/** Corners of each item's picture, as the GPU takes them. */
+	private int[] pictures = {};
+	private @Nullable BakedTpModel @Nullable [] robotModels;
 
-	/** Longest spent since last asked: preparing, building meshes, writing what moves. For measurements. */
+	/** Longest spent since last asked: preparing, going through chunks, writing what moves. For measurements. */
 	private final long[] worst = new long[3];
 	private long frameNanos;
-	private int written;
-	/** Of the vertices written, those of items on belts. */
-	private int writtenItems;
-	private int itemVertices;
 	private double avgNanos;
-	private int vertices;
 	private int kept;
-	private int built;
 	private long builtTotal;
 
 	private DynamicRenderer() {
 	}
 
-	/** Vertices written last frame. */
+	/** Vertices drawn last frame of what is posed or placed anew all the time. */
 	public int vertices() {
-		return this.vertices;
+		return this.moving.vertices() + (this.carried.count() + this.handled.count()) * 4;
 	}
 
 	/** How many of {@link #vertices} were items on belts. */
 	public int itemVertices() {
-		return this.itemVertices;
+		return this.carried.count() * 4;
 	}
 
-	/** Vertices drawn last frame from meshes built earlier. */
+	/** Vertices drawn last frame of what rests. */
 	public int kept() {
 		return this.kept;
 	}
 
-	/** Vertices ever put into meshes. */
+	/** Things ever put into the lists of what rests. */
 	public long builtTotal() {
 		return this.builtTotal;
+	}
+
+	/** Bytes of parts on the GPU. */
+	public int libraryBytes() {
+		return this.instances.bytes();
 	}
 
 	/** Milliseconds, and starts over. */
 	public double[] takeWorst() {
 		double[] out = {this.worst[0] / 1e6, this.worst[1] / 1e6, this.worst[2] / 1e6};
-		java.util.Arrays.fill(this.worst, 0);
+		Arrays.fill(this.worst, 0);
 		return out;
 	}
 
@@ -266,18 +410,30 @@ public final class DynamicRenderer {
 		this.chunks.clear();
 		this.drawn.clear();
 		this.rolled.clear();
+		this.bodies.clear();
 		this.shown = null;
-		this.vertices = 0;
+		this.robotModels = null;
+		this.icons = null;
+		this.still.close();
+		this.running.close();
+		this.moving.close();
+		this.carried.close();
+		this.handled.close();
+		this.movers.forget();
+		this.instances.clear();
 		this.kept = 0;
+		this.viewed = 0;
 	}
 
 	public void submit(LevelSubmitContext context) {
 		ClientLevel level = Minecraft.getInstance().level;
 		ThroughputClient.View view = ThroughputClient.view(level);
+		Models models = Models.current();
 
-		if (view != this.shown) {
+		if (view != this.shown || models != this.models) {
 			clear();
 			this.shown = view;
+			this.models = models;
 		}
 
 		if (view == null) {
@@ -285,11 +441,7 @@ public final class DynamicRenderer {
 		}
 
 		// Close out the previous frame's measurement.
-		this.vertices = this.written;
-		this.itemVertices = this.writtenItems;
-		this.writtenItems = 0;
 		this.avgNanos += (this.frameNanos - this.avgNanos) * 0.05;
-		this.written = 0;
 
 		long start = System.nanoTime();
 		Vec3 cam = context.levelState().cameraRenderState.pos;
@@ -304,35 +456,32 @@ public final class DynamicRenderer {
 		double now = frame.tick() + ahead;
 		float seconds = (float) Math.clamp((now - this.lastTime) / 60, 0, 0.25);
 		this.lastTime = now;
-		this.lightX = Integer.MIN_VALUE;
-		prepare(view, level, frame, context.levelState().cameraRenderState.cullFrustum, cam, ahead, seconds);
+		this.clock.m00(frame.tick() % CLOCK + ahead).m01(ahead * FX).m02(RenderConfig.ITEM_FULL).m03(RenderConfig.ITEM_DISTANCE);
+
+		if (Math.abs(cam.x - this.anchorX) > STRAY || Math.abs(cam.z - this.anchorZ) > STRAY) {
+			this.anchorX = cx * Scale.CHUNK;
+			this.anchorZ = cz * Scale.CHUNK;
+			this.stillChanged = this.runningChanged = this.carriedChanged = true;
+			this.chunks.values().forEach(c -> c.movers.forEach(l -> l.recorded = -1));
+		}
+
+		icons(view);
+		prepare(view, level, frame, cam);
 		long prepared = System.nanoTime();
 		this.worst[0] = Math.max(this.worst[0], prepared - start);
 		build(view, level, frame.tick());
-		this.worst[1] = Math.max(this.worst[1], System.nanoTime() - prepared);
+		long built = System.nanoTime();
+		this.worst[1] = Math.max(this.worst[1], built - prepared);
+		layers();
+		move(view, frame, cam, ahead, seconds);
+		this.worst[2] = Math.max(this.worst[2], System.nanoTime() - built);
 		this.lastTick = frame.tick();
 		this.blockTextures = Sheets.cutoutBlockItemSheet().prepare().textures();
 		this.itemTextures = Sheets.cutoutItemSheet().prepare().textures();
 		this.frameNanos = System.nanoTime() - start;
-
-		TextureAtlasSprite[] icons = ItemIcons.of(view.sim().items());
-		context.submitNodeCollector().submitCustomGeometry(context.poseStack(), Sheets.cutoutItemSheet(),
-				(pose, out) -> timed(() -> movingItems(pose, out, level, view, icons, cam, ahead)));
-		context.submitNodeCollector().submitCustomGeometry(context.poseStack(), Sheets.cutoutBlockItemSheet(),
-				(pose, out) -> timed(() -> movingParts(pose, out, level, view, frame, cam, ahead, false)));
-		context.submitNodeCollector().submitCustomGeometry(context.poseStack(), Sheets.translucentBlockItemSheet(),
-				(pose, out) -> timed(() -> movingParts(pose, out, level, view, frame, cam, ahead, true)));
 	}
 
-	private void timed(Runnable r) {
-		long start = System.nanoTime();
-		r.run();
-		long spent = System.nanoTime() - start;
-		this.frameNanos += spent;
-		this.worst[2] = Math.max(this.worst[2], spent);
-	}
-
-	/** Draws the kept meshes, inside the game's own pass. */
+	/** Draws all of it, inside the game's own pass. */
 	public void drawKept(LevelRenderPassRenderContext context) {
 		if (this.shown == null || this.drawn.isEmpty()) {
 			return;
@@ -340,19 +489,17 @@ public final class DynamicRenderer {
 
 		long start = System.nanoTime();
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
-		int n = 0;
+		Vector3f offset = new Vector3f((float) (this.anchorX - this.camera.x), (float) (Surfaces.PART_Y - this.camera.y), (float) (this.anchorZ - this.camera.z));
+		this.instances.drawParts(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.still, this.running, this.moving);
+		this.instances.drawThings(context.renderPass(), this.itemTextures, modelView, offset, this.clock, this.carried, this.handled);
+		int n = this.still.vertices() + this.running.vertices();
+		WireMesh.begin(context.renderPass(), this.blockTextures);
 
-		for (int layer = 0; layer < 2; layer++) {
-			SectionMesh.begin(context.renderPass(), layer == 0 ? this.blockTextures : this.itemTextures);
-
-			for (Chunk c : this.drawn) {
-				SectionMesh mesh = layer == 0 ? c.blocks : c.items;
-
-				if (mesh.vertices() > 0) {
-					mesh.draw(context.renderPass(), modelView, (float) ((double) c.cx * Scale.CHUNK - this.camera.x), (float) (Surfaces.PART_Y - this.camera.y),
-							(float) ((double) c.cz * Scale.CHUNK - this.camera.z));
-					n += mesh.vertices();
-				}
+		for (Chunk c : this.drawn) {
+			if (c.wires.vertices() > 0 && c.arrival.allBuilt()) {
+				c.wires.draw(context.renderPass(), modelView, (float) ((double) c.cx * Scale.CHUNK - this.camera.x), offset.y,
+						(float) ((double) c.cz * Scale.CHUNK - this.camera.z));
+				n += c.wires.vertices();
 			}
 		}
 
@@ -362,33 +509,55 @@ public final class DynamicRenderer {
 
 	// ---- keeping up with the sim ----
 
-	private void prepare(ThroughputClient.View view, ClientLevel level, SimFrame frame, Frustum frustum, Vec3 cam, float ahead, float seconds) {
-		Models models = Models.current();
+	private void icons(ThroughputClient.View view) {
+		TextureAtlasSprite[] now = ItemIcons.of(view.sim().items());
+
+		if (now != this.icons) {
+			this.icons = now;
+			this.pictures = new int[now.length * 4];
+
+			for (int i = 0; i < now.length; i++) {
+				this.pictures[i * 4] = Float.floatToRawIntBits(now[i].getU0());
+				this.pictures[i * 4 + 1] = Float.floatToRawIntBits(now[i].getV0());
+				this.pictures[i * 4 + 2] = Float.floatToRawIntBits(now[i].getU1());
+				this.pictures[i * 4 + 3] = Float.floatToRawIntBits(now[i].getV1());
+			}
+
+			this.robotModels = null;
+			this.chunks.values().forEach(c -> c.stale = c.itemsStale = true);
+		}
+
+		if (this.robotModels == null) {
+			this.robotModels = view.sim().items().stream().map(i -> i.name().endsWith("-robot") ? this.models.named(i.name(), 1, 1) : null).toArray(BakedTpModel[]::new);
+		}
+	}
+
+	private void prepare(ThroughputClient.View view, ClientLevel level, SimFrame frame, Vec3 cam) {
 		this.frameCount++;
 		this.drawn.clear();
+		long viewed = 1;
 
 		for (SimSection s : frame.sections()) {
-			Chunk c = this.chunks.computeIfAbsent(BlockPos.asLong(s.cx(), 0, s.cz()), k -> new Chunk(s.cx(), s.cz()));
+			long key = BlockPos.asLong(s.cx(), 0, s.cz());
+			Chunk c = this.chunks.get(key);
+
+			if (c == null) {
+				c = new Chunk(s.cx(), s.cz());
+				this.chunks.put(key, c);
+			}
+
 			c.frame = this.frameCount;
 
 			if (c.section != s) {
 				c.section = s;
-				java.util.Arrays.fill(c.seen, -1);
+				Arrays.fill(c.seen, -1);
 			}
 
 			SimClient.Statics statics = view.statics().peek(view.surface(), c.cx, c.cz);
 
 			// While a chunk is read again, what was there stays on screen.
-			if (statics != null && statics != c.statics || c.models != models && statics != null) {
-				entities(c, statics, models, view);
-			}
-
-			records(c, frame.tick(), view.sim());
-
-			for (Live l : c.live.values()) {
-				if (l.moves) {
-					advance(l, c.section, frame, ahead, seconds);
-				}
+			if (statics != null && statics != c.statics || c.models != this.models && statics != null) {
+				entities(c, statics, view);
 			}
 
 			int x0 = c.cx * Scale.CHUNK;
@@ -397,12 +566,29 @@ public final class DynamicRenderer {
 			double dx = Math.max(0, Math.abs(cam.x - x0 - half) - half);
 			double dz = Math.max(0, Math.abs(cam.z - z0 - half) - half);
 			c.distance = Math.sqrt(dx * dx + dz * dz);
-			c.visible = here(level, c) && frustum.isVisible(new AABB(x0 - OVERHANG, Surfaces.PART_Y - 1, z0 - OVERHANG, x0 + Scale.CHUNK + OVERHANG,
-					Surfaces.PART_Y + TALLEST, z0 + Scale.CHUNK + OVERHANG));
+			// Some way between the two, so that a step to and fro changes nothing.
+			boolean far = c.distance > (c.far ? RenderConfig.SPIN_DISTANCE - 8 : RenderConfig.SPIN_DISTANCE + 8);
+			c.stale |= far != c.far;
+			c.far = far;
+			records(c, frame.tick());
+			c.visible = this.frustum.isVisible(new AABB(x0 - OVERHANG, Surfaces.PART_Y - 1, z0 - OVERHANG, x0 + Scale.CHUNK + OVERHANG, Surfaces.PART_Y + TALLEST,
+					z0 + Scale.CHUNK + OVERHANG));
+
+			if (c.visible) {
+				arrived(level, c, frame.tick());
+				c.visible = c.arrival.anyBuilt();
+			}
 
 			if (c.visible) {
 				this.drawn.add(c);
+				viewed = viewed * 31 + key;
+				viewed = viewed * 31 + (int) (c.distance / 16);
 			}
+		}
+
+		if (viewed != this.viewed) {
+			this.viewed = viewed;
+			this.stillChanged = this.runningChanged = this.carriedChanged = true;
 		}
 
 		for (Iterator<Chunk> it = this.chunks.values().iterator(); it.hasNext();) {
@@ -415,41 +601,116 @@ public final class DynamicRenderer {
 		}
 	}
 
-	/** Whether all the game's chunks under it have arrived; nothing may hang in the air before. */
-	private static boolean here(ClientLevel level, Chunk c) {
-		for (int i = 0; i < Scale.GAME_CHUNKS * Scale.GAME_CHUNKS; i++) {
-			if (!level.hasChunk(c.cx * Scale.GAME_CHUNKS + i % Scale.GAME_CHUNKS, c.cz * Scale.GAME_CHUNKS + i / Scale.GAME_CHUNKS)) {
-				return false;
-			}
+	/**
+	 * Finds which of the game's chunks under one are on screen by now, or no longer. As long as any or its light is
+	 * missing this asks every frame, whether the sim runs or not.
+	 */
+	private void arrived(ClientLevel level, Chunk c, long tick) {
+		if (c.arrival.complete() && tick % SETTLE != (c.cx * 7 + c.cz * 3 & 15)) {
+			return;
 		}
 
-		return true;
+		this.under.level = level;
+		this.under.cx = c.cx * Scale.GAME_CHUNKS;
+		this.under.cz = c.cz * Scale.GAME_CHUNKS;
+
+		if (c.arrival.ask(this.under)) {
+			c.stale = c.beltsStale = c.itemsStale = true;
+		}
 	}
 
-	private static void entities(Chunk c, SimClient.Statics statics, Models models, ThroughputClient.View view) {
+	/** The game's chunks under the sim chunk asked about. */
+	private final class Under implements Arrival.Game {
+		@Nullable ClientLevel level;
+		int cx;
+		int cz;
+
+		private int x(int cell) {
+			return this.cx + cell % Scale.GAME_CHUNKS;
+		}
+
+		private int z(int cell) {
+			return this.cz + cell / Scale.GAME_CHUNKS;
+		}
+
+		@Override
+		public boolean there(int cell) {
+			return this.level.hasChunk(x(cell), z(cell));
+		}
+
+		@Override
+		public boolean built(int cell) {
+			return Minecraft.getInstance().levelRenderer.isSectionCompiledAndVisible(
+					DynamicRenderer.this.lightPos.set(x(cell) * 16 + 8, Surfaces.PART_Y, z(cell) * 16 + 8), 0);
+		}
+
+		@Override
+		public boolean lit(int cell) {
+			return this.level.getLightEngine().lightOnInColumn(SectionPos.getZeroNode(x(cell), z(cell)));
+		}
+	}
+
+	private final Under under = new Under();
+
+
+	private void entities(Chunk c, SimClient.Statics statics, ThroughputClient.View view) {
 		Int2ObjectOpenHashMap<Live> before = c.live.clone();
 		c.live.clear();
+		c.movers.clear();
 		c.statics = statics;
-		c.models = models;
+		c.models = this.models;
+		c.belts = 0;
 
 		for (ChunkData.Entity e : statics.entities()) {
 			Protos.EntityProto p = view.sim().entity(e.proto());
 
 			// Each belongs to the chunk of its north-west tile, as in the core's frames.
-			if (p != null && p.entityClass() != Layout.CLASS_STOCK && e.minX(p) >> 5 == c.cx && e.minZ(p) >> 5 == c.cz
-					&& models.get(p).hasDynamic) {
-				c.live.put(e.id(), new Live(e, models.get(p), before.get(e.id())));
+			if (p == null || p.entityClass() == Layout.CLASS_STOCK || e.minX(p) >> 5 != c.cx || e.minZ(p) >> 5 != c.cz) {
+				continue;
+			}
+
+			BakedTpModel m = this.models.get(p);
+
+			if (!m.groups().isEmpty()) {
+				Live old = before.get(e.id());
+				// One that was turned or replaced starts from what it is now.
+				c.live.put(e.id(), new Live(e, m, p.entityClass(), cell(e.minX(p), e.minZ(p)),
+						old != null && old.model == m && old.entity.dir() == e.dir() && old.entity.shape() == e.shape() ? old : null));
+			}
+
+			if (!m.running().isEmpty()) {
+				belt(c, e, m);
 			}
 		}
 
 		// Entities may have come, gone or turned: start over.
-		c.blocks.close();
-		c.wires = false;
+		c.wired = false;
 		c.seen[Layout.KIND_ARMS] = c.seen[Layout.KIND_ANIMS] = c.seen[Layout.KIND_SIGNALS] = -1;
-		c.looked = 0;
+		c.stale = c.beltsStale = true;
 	}
 
-	private boolean changed(Chunk c, int kind) {
+	/** Remembers where the surfaces of a belt lie. */
+	private void belt(Chunk c, ChunkData.Entity e, BakedTpModel m) {
+		root(m, e.x() * (double) FX - c.cx * Scale.CHUNK, 0, e.z() * (double) FX - c.cz * Scale.CHUNK, m.turns(e.dir()));
+		int shape = m.shape(e);
+
+		for (BakedTpModel.Group g : m.running()) {
+			if (g.shows(shape)) {
+				if (c.belts == c.beltIds.length) {
+					int more = Math.max(64, c.belts * 2);
+					c.beltIds = Arrays.copyOf(c.beltIds, more);
+					c.beltMeshes = Arrays.copyOf(c.beltMeshes, more);
+					c.beltRecords = Arrays.copyOf(c.beltRecords, more * P);
+				}
+
+				write(0, c.beltRecords, c.belts * P, 0, -1);
+				c.beltIds[c.belts] = e.id();
+				c.beltMeshes[c.belts++] = g.mesh();
+			}
+		}
+	}
+
+	private static boolean changed(Chunk c, int kind) {
 		int v = c.section.version(kind);
 
 		if (c.seen[kind] == v) {
@@ -460,21 +721,29 @@ public final class DynamicRenderer {
 		return true;
 	}
 
-	private void wake(Chunk c, Live l, boolean moves, long tick) {
-		if (moves && l.kept) {
-			c.blocks.remove(KEY_ENTITY | l.entity.id() & 0xFFFFFFFFL);
-			c.items.remove(KEY_ENTITY | l.entity.id() & 0xFFFFFFFFL);
+	/** Something about a thing changed: it is looked at again until it has rested for a while. */
+	private void touch(Chunk c, Live l, long tick) {
+		if (l.kept) {
+			for (int i = 0; i < l.placed; i += 2) {
+				c.still.blot(l.places[i], l.places[i + 1]);
+			}
+
+			if (l.heldAt >= 0) {
+				// No size, so nothing to see.
+				c.held[l.heldAt + 3] = 0;
+				this.carriedChanged = true;
+			}
+
 			l.kept = false;
+			c.movers.add(l);
+			this.stillChanged = true;
 		}
 
-		if (moves || l.moves) {
-			l.since = tick;
-		}
-
-		l.moves = moves;
+		l.since = tick;
+		l.recorded = -1;
 	}
 
-	private void records(Chunk c, long tick, SimClient sim) {
+	private void records(Chunk c, long tick) {
 		SimSection s = c.section;
 
 		if (changed(c, Layout.KIND_ARMS)) {
@@ -483,14 +752,18 @@ public final class DynamicRenderer {
 
 				if (l != null) {
 					int item = s.armItem(i);
-					boolean rests = s.armState(i) == Layout.ARM_AT_PICKUP || s.armState(i) == Layout.ARM_AT_DROP;
+					l.waits = s.armState(i) == Layout.ARM_AT_PICKUP || s.armState(i) == Layout.ARM_AT_DROP;
 					boolean same = l.arm && l.item == item && l.value == s.armRot(i) && l.extValue == s.armExt(i) * TILE;
+					boolean moved = l.moves;
 					l.arm = true;
-					l.record = i;
 					l.item = item;
 					l.reach(tick, s.armExt(i) * TILE);
 					l.feed(tick, s.armRot(i), 0xFFFF);
-					wake(c, l, !rests || !same, tick);
+					l.moves = !l.waits || !same;
+
+					if (l.moves || moved) {
+						touch(c, l, tick);
+					}
 				}
 			}
 		}
@@ -500,10 +773,7 @@ public final class DynamicRenderer {
 				Live l = c.live.get(s.animEntity(i));
 
 				if (l != null) {
-					boolean same = l.value == s.animProgress(i);
-					l.record = i;
-					l.feed(tick, s.animProgress(i), 0xFF);
-					wake(c, l, s.animState(i) != 0 || !same, tick);
+					machine(c, l, s.animState(i) != 0, s.animProgress(i), s.animPower(i), tick);
 				}
 			}
 		}
@@ -516,37 +786,28 @@ public final class DynamicRenderer {
 					int shape = lamp(s.signalState(i));
 
 					if (shape != l.shape) {
-						wake(c, l, true, tick);
 						l.shape = shape;
-						l.moves = false;
+						touch(c, l, tick);
 					}
 				}
 			}
 		}
 
 		if (changed(c, Layout.KIND_STALLS)) {
-			IntOpenHashSet now = new IntOpenHashSet();
+			c.stalls.clear();
 
 			for (int i = 0, n = s.count(Layout.KIND_STALLS); i < n; i++) {
-				now.add(s.stallEntity(i));
+				c.stalls.add(s.stallEntity(i));
 			}
 
-			for (int id : c.stalls) {
-				if (!now.contains(id)) {
-					c.blocks.remove(KEY_STALL | id & 0xFFFFFFFFL);
-				}
-			}
-
-			c.stalls.clear();
-			c.stalls.addAll(now);
+			c.beltsStale = true;
 		}
 
-		if (changed(c, Layout.KIND_CARRIAGES) || c.section.count(Layout.KIND_CARRIAGES) != c.carriages.size()) {
-			c.carriages.clear();
+		if (changed(c, Layout.KIND_CARRIAGES) || s.count(Layout.KIND_CARRIAGES) != c.carriages.length) {
+			c.carriages = new SectionFrame.Carriage[s.count(Layout.KIND_CARRIAGES)];
 
-			for (int i = 0, n = s.count(Layout.KIND_CARRIAGES); i < n; i++) {
-				SectionFrame.Carriage r = s.carriage(i);
-				c.carriages.add(r);
+			for (int i = 0; i < c.carriages.length; i++) {
+				SectionFrame.Carriage r = c.carriages[i] = s.carriage(i);
 
 				if (tick != this.lastTick && r.speed() != 0) {
 					this.rolled.computeIfAbsent(r.entity(), k -> new float[1])[0] += r.speed() * TILE * Math.clamp(tick - this.lastTick, 0, 8);
@@ -554,8 +815,48 @@ public final class DynamicRenderer {
 			}
 		}
 
-		if (changed(c, Layout.KIND_ITEMS)) {
-			items(c);
+		if (changed(c, Layout.KIND_ROBOTS) || s.count(Layout.KIND_ROBOTS) != c.robots.length) {
+			c.robots = new SectionFrame.Robot[s.count(Layout.KIND_ROBOTS)];
+			Arrays.setAll(c.robots, s::robot);
+		}
+
+		c.itemsStale |= changed(c, Layout.KIND_ITEMS);
+	}
+
+	private void machine(Chunk c, Live l, boolean works, int progress, int power, long tick) {
+		boolean same = l.tick >= 0 && l.value == progress;
+		boolean turned = l.tick < 0 || works != l.works || (power == 0) != (l.power == 0);
+		boolean moved = l.moves;
+		l.feed(tick, progress, 0xFF);
+		l.works = works;
+		l.power = power;
+
+		if (l.entityClass == Layout.CLASS_GATE) {
+			l.moves = l.progress != (works ? 1 : 0);
+		} else if (l.aims) {
+			l.moves = !same;
+			l.spins = works;
+		} else {
+			l.spins = works && l.cycles;
+			turned |= !same && l.cycles && !works;
+		}
+
+		if (turned || l.moves || moved) {
+			touch(c, l, tick);
+		}
+
+		if (!l.spins && !l.moves) {
+			settle(l);
+		}
+	}
+
+	/** The pose of a machine that does not move on by itself. */
+	private static void settle(Live l) {
+		if (l.aims) {
+			l.aim = l.value / 256f - l.entity.dir() / 16f;
+			l.work = l.works ? l.work : 0;
+		} else if (l.entityClass != Layout.CLASS_GATE) {
+			l.progress = l.value / 255f;
 		}
 	}
 
@@ -573,539 +874,711 @@ public final class DynamicRenderer {
 		};
 	}
 
-	private static long itemKey(SimSection s, int i) {
-		return (long) (s.itemX(i) & 0x3FFFFF) << 38 | (long) (s.itemZ(i) & 0x3FFFFF) << 16 | s.itemId(i);
+	// ---- what rests ----
+
+	private static boolean under(Chunk c, Live l) {
+		return l.moves || l.spins && !c.far;
 	}
-
-	/** Sorts items into those the mesh shows and the rest, and blots out what has left. */
-	private static void items(Chunk c) {
-		SimSection s = c.section;
-		c.loose.clear();
-		c.standing.clear();
-		int found = 0;
-
-		for (int i = 0, n = s.count(Layout.KIND_ITEMS); i < n; i++) {
-			if (s.itemVx(i) == 0 && s.itemVz(i) == 0) {
-				long key = itemKey(s, i);
-				c.standing.add(key);
-
-				if (c.items.has(key)) {
-					found++;
-					continue;
-				}
-			}
-
-			c.loose.add(i);
-		}
-
-		if (found < c.items.size()) {
-			List<Long> gone = new ArrayList<>();
-
-			for (long key : c.items.keys()) {
-				if (key >>> 60 == 0 && !c.standing.contains(key)) {
-					gone.add(key);
-				}
-			}
-
-			// Where a whole jam sets off, a fresh mesh is cheaper than many holes.
-			if (gone.size() > 200) {
-				for (Live l : c.live.values()) {
-					l.kept = false;
-				}
-
-				c.items.close();
-				c.blocks.close();
-				c.wires = false;
-				c.loose.clear();
-
-				for (int i = 0, n = s.count(Layout.KIND_ITEMS); i < n; i++) {
-					c.loose.add(i);
-				}
-			} else {
-				gone.forEach(c.items::remove);
-			}
-		}
-	}
-
-	private static void advance(Live l, SimSection s, SimFrame f, float ahead, float seconds) {
-		if (l.arm) {
-			// One that rests must not creep on with the speed it came in at.
-			boolean rests = l.record >= 0 && l.record < s.count(Layout.KIND_ARMS)
-					&& (s.armState(l.record) == Layout.ARM_AT_PICKUP || s.armState(l.record) == Layout.ARM_AT_DROP);
-			float on = rests ? 0 : ahead;
-			l.ext = l.extValue + l.extDelta * on;
-			l.turn = (l.value + l.delta * on - l.entity.dir() * 4096) / 65536f;
-		} else {
-			l.progress = Math.clamp((l.value + l.delta * ahead) / 255f, 0, 1);
-
-			if (l.record >= 0 && l.record < s.count(Layout.KIND_ANIMS) && s.animState(l.record) != 0) {
-				l.work += seconds * s.animPower(l.record) / 255;
-			}
-		}
-
-		l.aim = f.aim(l.entity.id()) - l.entity.dir() / 16f;
-		l.travel = f.travel(l.entity.id());
-	}
-
-	// ---- building meshes ----
 
 	private void build(ThroughputClient.View view, ClientLevel level, long tick) {
 		int left = BUILDS;
-		this.built = 0;
-		List<Chunk> order = new ArrayList<>(this.drawn);
-		order.sort((a, b) -> Double.compare(a.distance, b.distance));
+		this.drawn.sort(Comparator.comparingDouble(c -> c.distance));
 
-		for (Chunk c : order) {
-			if (left == 0) {
-				break;
-			}
+		for (int k = 0; k < this.drawn.size(); k++) {
+			Chunk c = this.drawn.get(k);
 
-			if (tick - c.looked < SETTLE && c.looked != 0 || c.statics == null) {
+			if (c.statics == null) {
 				continue;
 			}
 
-			boolean first = c.looked == 0;
-			c.looked = tick;
-			// Standing now and at the last look: worth keeping.
-			LongOpenHashSet keep = new LongOpenHashSet(c.standing);
+			boolean look = c.first || tick - c.looked >= SETTLE;
+			int came = c.arrival.fresh();
 
-			if (!first) {
-				keep.retainAll(c.stood);
+			if (came != 0) {
+				// Read at once and not at the next look: until then its things would stand there black.
+				light(level, c, came);
+				c.stale = c.beltsStale = c.itemsStale = true;
+				c.wired = false;
 			}
 
-			c.stood = new LongOpenHashSet(c.standing);
-			int resting = 0;
-			int fresh = 0;
+			if (look) {
+				c.looked = tick;
+				long lit = lightSum(level, c);
 
-			for (Live l : c.live.values()) {
-				if (!l.moves && (first || tick - l.since >= SETTLE)) {
-					resting++;
-					fresh += l.kept ? 0 : 1;
+				if (c.first || lit != c.lit) {
+					c.lit = lit;
+					light(level, c, -1);
+					c.stale = c.beltsStale = c.itemsStale = true;
+					c.wired = false;
+				}
+
+				if (!c.stale) {
+					int rested = 0;
+
+					for (int i = 0; i < c.movers.size(); i++) {
+						Live l = c.movers.get(i);
+						rested += !under(c, l) && tick - l.since >= SETTLE ? 1 : 0;
+					}
+
+					c.stale = rested > FEW;
 				}
 			}
 
-			int stalled = 0;
-
-			for (int id : c.stalls) {
-				stalled += c.blocks.has(KEY_STALL | id & 0xFFFFFFFFL) ? 0 : 1;
-			}
-
-			int more = 0;
-
-			for (long key : keep) {
-				more += c.items.has(key) ? 0 : 1;
-			}
-
-			// A few more are not worth building everything again.
-			boolean again = !c.wires || c.lit != lightSum(level, c) || fresh * 8 > resting || more * 8 > keep.size() || stalled * 8 > c.stalls.size();
-
-			if (again) {
-				rebuild(c, view, level, keep, first, tick);
+			if (c.stale && left > 0) {
+				rest(c, tick);
 				left--;
+			}
+
+			if (!c.wired && left > 0) {
+				wires(c, view);
+				left--;
+			}
+
+			if (c.beltsStale) {
+				belts(c);
+			}
+
+			if (c.itemsStale && c.distance < RenderConfig.ITEM_DISTANCE) {
+				items(c);
 			}
 		}
 	}
 
 	/** Tells one state of a chunk's light from another, by a sample every four tiles. */
 	private long lightSum(ClientLevel level, Chunk c) {
-		long sum = 0;
+		long sum = 1;
 
-		for (int z = 2; z < 32; z += 4) {
-			for (int x = 2; x < 32; x += 4) {
-				sum = sum * 31 + LightCoordsUtil.getLightCoords(level, this.lightPos.set(c.cx * Scale.CHUNK + Scale.block(x), Surfaces.PART_Y, c.cz * Scale.CHUNK + Scale.block(z)));
+		for (int z = 2; z < Layout.CHUNK; z += 4) {
+			for (int x = 2; x < Layout.CHUNK; x += 4) {
+				sum = sum * 31 + lightAt(level, c.cx * Layout.CHUNK + x, c.cz * Layout.CHUNK + z);
 			}
 		}
 
 		return sum;
 	}
 
-	private void rebuild(Chunk c, ThroughputClient.View view, ClientLevel level, LongOpenHashSet keep, boolean first, long tick) {
-		Vec3 origin = new Vec3(c.cx * Scale.CHUNK, Surfaces.PART_Y, c.cz * Scale.CHUNK);
-		c.lit = lightSum(level, c);
-		SectionMesh.Builder b = new SectionMesh.Builder();
+	/** Reads the light of the tiles in some of the game's chunks under one, a bit for each. */
+	private void light(ClientLevel level, Chunk c, int cells) {
+		for (int i = 0; i < c.light.length; i++) {
+			int x = i % Layout.CHUNK;
+			int z = i / Layout.CHUNK;
 
-		for (Live l : c.live.values()) {
-			l.kept = !l.moves && (first || tick - l.since >= SETTLE);
-
-			if (l.kept) {
-				if (l.arm) {
-					l.ext = l.extValue;
-					l.turn = (l.value - l.entity.dir() * 4096) / 65536f;
-				}
-
-				b.mark(KEY_ENTITY | l.entity.id() & 0xFFFFFFFFL, draw(this.still, b.out, level, l, origin, true, false));
+			if ((cells >> cell(x, z) & 1) != 0) {
+				c.light[i] = lightAt(level, c.cx * Layout.CHUNK + x, c.cz * Layout.CHUNK + z);
 			}
 		}
-
-		for (ChunkData.Entity e : c.statics.entities()) {
-			if (c.stalls.contains(e.id())) {
-				Protos.EntityProto p = view.sim().entity(e.proto());
-				b.mark(KEY_STALL | e.id() & 0xFFFFFFFFL, stopped(b.out, level, e, p, c.models.get(p), origin));
-			}
-		}
-
-		c.wires = true;
-
-		for (ChunkData.Wire w : c.statics.wires()) {
-			if (w.own()) {
-				int n = Wires.draw(b.out, w, view, c.models, origin, light(level, w.ax() * (double) FX, w.az() * (double) FX));
-
-				if (n < 0) {
-					// The far end's chunk is still being read: look again next time.
-					c.wires = false;
-				} else {
-					b.mark(KEY_WIRE | (w.a() * 0x9E3779B97F4A7C15L ^ w.b() * 31L + w.colour() * 7L + w.aSide()) & 0x0FFFFFFFFFFFFFFFL, n);
-				}
-			}
-		}
-
-		c.blocks.set(b);
-		TextureAtlasSprite[] icons = ItemIcons.of(view.sim().items());
-		SectionMesh.Builder d = new SectionMesh.Builder();
-		SimSection s = c.section;
-		c.loose.clear();
-
-		for (int i = 0, n = s.count(Layout.KIND_ITEMS); i < n; i++) {
-			long key = itemKey(s, i);
-
-			if (s.itemVx(i) != 0 || s.itemVz(i) != 0 || !keep.contains(key)) {
-				c.loose.add(i);
-			} else if (s.itemId(i) < icons.length) {
-				double x = s.itemX(i) * (double) FX;
-				double z = s.itemZ(i) * (double) FX;
-				sprite(this.still, d.out, icons[s.itemId(i)], (float) (x - origin.x), (float) (DECK - origin.y), (float) (z - origin.z), ITEM_HALF,
-						light(level, x, z));
-				d.mark(key, 4);
-			}
-		}
-
-		for (Live l : c.live.values()) {
-			if (l.kept && l.item < icons.length && held(l, origin)) {
-				sprite(this.still, d.out, icons[l.item], this.hand.x, this.hand.y, this.hand.z, ITEM_HALF,
-						light(level, l.entity.x() * (double) FX, l.entity.z() * (double) FX));
-				d.mark(KEY_ENTITY | l.entity.id() & 0xFFFFFFFFL, 4);
-			}
-		}
-
-		c.items.set(d);
-		this.built = c.blocks.vertices() + c.items.vertices();
-		this.builtTotal += this.built;
 	}
 
-	/** A belt's surface once more, holding still, a hair above the scrolling one. */
-	private int stopped(VertexConsumer out, ClientLevel level, ChunkData.Entity e, Protos.EntityProto p, BakedTpModel m, Vec3 origin) {
+	/** For tests: how many tiles on screen have another light than the one things there are drawn with. */
+	public int misread(ClientLevel level) {
 		int n = 0;
 
-		for (int z = 0; z < e.depth(p); z++) {
-			for (int x = 0; x < e.width(p); x++) {
-				double wx = Scale.block(e.minX(p) + x);
-				double wz = Scale.block(e.minZ(p) + z);
-				int light = light(level, wx, wz);
-
-				for (BakedTpModel.BakedQuad q : m.cell(m.shape(e) | Layout.SHAPE_STOPPED, e.dir(), x, z)) {
-					if (q.strip() && q.face() == Direction.UP) {
-						for (int k = 0; k < 4; k++) {
-							out.addVertex((float) (wx - origin.x) + q.pos()[k * 3], q.pos()[k * 3 + 1] + 0.004f,
-									(float) (wz - origin.z) + q.pos()[k * 3 + 2], q.color(), q.uv()[k * 2], q.uv()[k * 2 + 1], OverlayTexture.NO_OVERLAY,
-									light, 0, 1, 0);
-						}
-
-						n += 4;
-					}
-				}
+		for (Chunk c : this.drawn) {
+			for (int i = 0; i < c.light.length; i++) {
+				int x = c.cx * Layout.CHUNK + i % Layout.CHUNK;
+				int z = c.cz * Layout.CHUNK + i / Layout.CHUNK;
+				n += c.ready(cell(x, z)) && c.light[i] != lightAt(level, x, z) ? 1 : 0;
 			}
 		}
 
 		return n;
 	}
 
-	// ---- writing what moves ----
+	private int lightAt(ClientLevel level, int tileX, int tileZ) {
+		return LightCoordsUtil.getLightCoords(level, this.lightPos.set(Scale.block(tileX), Surfaces.PART_Y, Scale.block(tileZ)));
+	}
 
-	/** Negative where no chunk is loaded. Items come in belt order, so remembering one tile saves most lookups. */
-	private int light(ClientLevel level, double x, double z) {
-		int bx = Scale.block(Scale.tile((int) Math.floor(x)));
-		int bz = Scale.block(Scale.tile((int) Math.floor(z)));
+	/** Sorts a chunk's things into those that rest and those to look at each frame. */
+	private void rest(Chunk c, long tick) {
+		c.still.clear();
+		c.movers.clear();
+		c.holding = 0;
 
-		if (bx != this.lightX || bz != this.lightZ) {
-			this.lightX = bx;
-			this.lightZ = bz;
-			this.light = level.hasChunk(Math.floorDiv(bx, Scale.GAME_CHUNK), Math.floorDiv(bz, Scale.GAME_CHUNK)) ? LightCoordsUtil.getLightCoords(level, this.lightPos.set(bx, Surfaces.PART_Y, bz)) : -1;
+		for (Live l : c.live.values()) {
+			l.kept = false;
+			l.heldAt = -1;
+			l.recorded = -1;
+			l.light = c.light(l.entity.x() >> 8, l.entity.z() >> 8);
+
+			if (!c.ready(l.cell)) {
+				// Stands on nothing yet; the chunk is gone through again when it does.
+				continue;
+			}
+
+			if (under(c, l) || !c.first && tick - l.since < SETTLE) {
+				c.movers.add(l);
+				continue;
+			}
+
+			if (l.arm) {
+				l.ext = l.extValue;
+				l.turn = (l.value - l.entity.dir() * 4096) / 65536f;
+			}
+
+			pose(l.model, l, l.entity.x() * (double) FX - c.cx * Scale.CHUNK, 0, l.entity.z() * (double) FX - c.cz * Scale.CHUNK, l.model.turns(l.entity.dir()));
+			record(l);
+			l.kept = true;
+			l.placed = l.recorded * 2;
+
+			if (l.places.length < l.placed) {
+				l.places = new int[l.groups.size() * 2];
+			}
+
+			for (int i = 0; i < l.recorded; i++) {
+				int slot = c.still.slot(l.meshes[i]);
+				l.places[i * 2] = slot;
+				l.places[i * 2 + 1] = c.still.add(slot, l.record, i * P);
+			}
+
+			if (l.item < this.icons.length && hand(l)) {
+				if (c.held.length < (c.holding + 1) * T) {
+					c.held = Arrays.copyOf(c.held, Math.max(16 * T, c.held.length * 2));
+				}
+
+				l.heldAt = c.holding++ * T;
+				thing(c.held, l.heldAt, this.handX, this.handY, this.handZ, l.item, 0, 0, l.light);
+			}
+
+			this.builtTotal++;
 		}
 
-		return this.light;
+		c.first = false;
+		c.stale = false;
+		this.stillChanged = this.carriedChanged = true;
 	}
 
-	private void sprite(PoseStack.Pose pose, VertexConsumer out, TextureAtlasSprite s, float x, float y, float z, float half, int light) {
-		vertex(pose, out, x - half, y, z - half, s.getU0(), s.getV0(), light);
-		vertex(pose, out, x - half, y, z + half, s.getU0(), s.getV1(), light);
-		vertex(pose, out, x + half, y, z + half, s.getU1(), s.getV1(), light);
-		vertex(pose, out, x + half, y, z - half, s.getU1(), s.getV0(), light);
-	}
+	private void wires(Chunk c, ThroughputClient.View view) {
+		Vec3 origin = new Vec3(c.cx * Scale.CHUNK, Surfaces.PART_Y, c.cz * Scale.CHUNK);
+		WireMesh.Builder b = new WireMesh.Builder();
+		c.wired = true;
 
-	private void vertex(PoseStack.Pose pose, VertexConsumer out, float x, float y, float z, float u, float v, int light) {
-		if ((pose.pose().properties() & Matrix4f.PROPERTY_IDENTITY) == 0) {
-			pose.pose().transformPosition(x, y, z, this.corner);
-			x = this.corner.x;
-			y = this.corner.y;
-			z = this.corner.z;
+		for (ChunkData.Wire w : c.statics.wires()) {
+			// The far end's chunk may still be being read: look again next time.
+			if (w.own() && Wires.draw(b.out, w, view, this.models, origin, c.light(w.ax() >> 8, w.az() >> 8)) < 0) {
+				c.wired = false;
+			}
 		}
 
-		out.addVertex(x, y, z, -1, u, v, OverlayTexture.NO_OVERLAY, light, 0, 1, 0);
+		c.wires.set(b);
 	}
 
-	/** Items dwindle to nothing over the last stretch instead of vanishing at once. */
-	private static float size(double d2) {
-		return d2 < RenderConfig.ITEM_FULL * RenderConfig.ITEM_FULL ? ITEM_HALF
-				: ITEM_HALF * (float) ((RenderConfig.ITEM_DISTANCE - Math.sqrt(d2)) / (RenderConfig.ITEM_DISTANCE - RenderConfig.ITEM_FULL));
+	private void belts(Chunk c) {
+		c.running.clear();
+
+		for (int i = 0; i < c.belts; i++) {
+			int at = i * P;
+			// From the corner of the chunk, so the tile is easily had.
+			int x = c.cx * Layout.CHUNK + Scale.tile((int) Float.intBitsToFloat(c.beltRecords[at + 3]));
+			int z = c.cz * Layout.CHUNK + Scale.tile((int) Float.intBitsToFloat(c.beltRecords[at + 11]));
+
+			if (!c.stalls.contains(c.beltIds[i]) && c.ready(cell(x, z))) {
+				c.beltRecords[at + 12] = c.light(x, z);
+				c.running.add(c.running.slot(c.beltMeshes[i]), c.beltRecords, at);
+			}
+		}
+
+		c.beltsStale = false;
+		this.runningChanged = true;
 	}
 
-	private void movingItems(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, ThroughputClient.View view, TextureAtlasSprite[] icons,
-			Vec3 cam, float ahead) {
-		double dy = DECK - cam.y;
-		double far = RenderConfig.ITEM_DISTANCE * RenderConfig.ITEM_DISTANCE;
+	private void items(Chunk c) {
+		SimSection s = c.section;
+		int n = s.count(Layout.KIND_ITEMS);
+		int x0 = c.cx * Layout.CHUNK * Layout.FX;
+		int z0 = c.cz * Layout.CHUNK * Layout.FX;
+		int k = 0;
 
-		for (Chunk c : this.drawn) {
-			SimSection s = c.section;
+		if (c.items.length < n * T) {
+			c.items = new int[(n + n / 4 + 16) * T];
+		}
 
-			for (int k = 0, n = c.distance < RenderConfig.ITEM_DISTANCE ? c.loose.size() : 0; k < n; k++) {
-				int i = c.loose.getInt(k);
-				int id = s.itemId(i);
-				// Subtract in double: far from the origin a float loses sub-pixels.
-				double x = (s.itemX(i) + s.itemVx(i) * ahead) * (double) FX;
-				double z = (s.itemZ(i) + s.itemVz(i) * ahead) * (double) FX;
-				double dx = x - cam.x;
-				double dz = z - cam.z;
-				double d2 = dx * dx + dy * dy + dz * dz;
+		for (int i = 0; i < n; i++) {
+			int x = s.itemX(i);
+			int z = s.itemZ(i);
+			int id = s.itemId(i);
 
-				if (d2 < far && id < icons.length) {
-					sprite(pose, out, icons[id], (float) dx, (float) dy, (float) dz, size(d2), light(level, x, z));
-					this.written += 4;
-					this.writtenItems += 4;
+			if (id < this.icons.length && (c.arrival.allBuilt() || c.ready(cell(x >> 8, z >> 8)))) {
+				thing(c.items, k++ * T, (x - x0) * FX, DECK, (z - z0) * FX, id, s.itemVx(i), s.itemVz(i), c.light(x >> 8, z >> 8));
+			}
+		}
+
+		c.itemCount = k;
+		c.itemsStale = false;
+		this.carriedChanged = true;
+	}
+
+	/** One item, lying flat. Speeds are in the core's units to a tick. */
+	private void thing(int[] to, int at, float x, float y, float z, int item, int vx, int vz, int light) {
+		to[at] = Float.floatToRawIntBits(x);
+		to[at + 1] = Float.floatToRawIntBits(y);
+		to[at + 2] = Float.floatToRawIntBits(z);
+		to[at + 3] = Float.floatToRawIntBits(ITEM_HALF);
+		System.arraycopy(this.pictures, item * 4, to, at + 4, 4);
+		to[at + 8] = vx & 0xFFFF | vz << 16;
+		to[at + 9] = light;
+	}
+
+	/** Puts the lists of the chunks in view together, those in which something changed. */
+	private void layers() {
+		this.instances.ready();
+
+		if (this.stillChanged) {
+			this.stillChanged = false;
+			this.still.begin();
+
+			for (Chunk c : this.drawn) {
+				this.still.add(c.still, c.cx * Scale.CHUNK - this.anchorX, 0, c.cz * Scale.CHUNK - this.anchorZ, least(c));
+			}
+
+			this.still.finish(this.instances);
+		}
+
+		if (this.runningChanged) {
+			this.runningChanged = false;
+			this.running.begin();
+
+			for (Chunk c : this.drawn) {
+				if (c.distance < RenderConfig.BELT_DISTANCE) {
+					this.running.add(c.running, c.cx * Scale.CHUNK - this.anchorX, 0, c.cz * Scale.CHUNK - this.anchorZ, 0);
 				}
 			}
 
-			for (Live l : c.live.values()) {
-				if (!l.kept && l.item < icons.length && seen(l) && held(l, cam)) {
-					sprite(pose, out, icons[l.item], this.hand.x, this.hand.y, this.hand.z, ITEM_HALF,
-							light(level, l.entity.x() * (double) FX, l.entity.z() * (double) FX));
-					this.written += 4;
+			this.running.finish(this.instances);
+		}
+
+		if (this.carriedChanged) {
+			this.carriedChanged = false;
+			int most = 0;
+
+			for (Chunk c : this.drawn) {
+				most += c.itemCount + c.holding;
+			}
+
+			this.carried.begin(most);
+
+			for (Chunk c : this.drawn) {
+				if (c.distance < RenderConfig.ITEM_DISTANCE) {
+					float x = c.cx * Scale.CHUNK - this.anchorX;
+					float z = c.cz * Scale.CHUNK - this.anchorZ;
+					this.carried.add(c.items, c.itemCount, x, 0, z);
+					this.carried.add(c.held, c.holding, x, 0, z);
 				}
 			}
 
-			for (int i = 0, n = s.count(Layout.KIND_ROBOTS); i < n; i++) {
-				SectionFrame.Robot r = s.robot(i);
-				double x = (r.x() + r.vx() * ahead) * (double) FX;
-				double z = (r.z() + r.vz() * ahead) * (double) FX;
+			this.carried.finish();
+		}
+	}
 
-				if (r.cargo() < icons.length) {
-					sprite(pose, out, icons[r.cargo()], (float) (x - cam.x), (float) (Surfaces.PART_Y + ROBOT_HEIGHT - 0.05 - cam.y), (float) (z - cam.z),
-							ITEM_HALF, light(level, x, z));
-					this.written += 4;
+	/** The smallest radius of a part that is still to be made out in a chunk. */
+	private static float least(Chunk c) {
+		return (float) c.distance * RenderConfig.SMALLEST;
+	}
+
+	// ---- what moves ----
+
+	private void move(ThroughputClient.View view, SimFrame frame, Vec3 cam, float ahead, float seconds) {
+		this.movers.clear();
+		this.inHands = 0;
+
+		for (int k = 0; k < this.drawn.size(); k++) {
+			Chunk c = this.drawn.get(k);
+			float least = least(c);
+
+			for (int i = 0; i < c.movers.size(); i++) {
+				Live l = c.movers.get(i);
+
+				if (!this.frustum.isVisible(l.bounds)) {
+					continue;
 				}
+
+				if (under(c, l)) {
+					advance(l, ahead, seconds);
+					l.recorded = -1;
+				}
+
+				if (l.recorded < 0) {
+					pose(l.model, l, l.entity.x() * (double) FX - this.anchorX, 0, l.entity.z() * (double) FX - this.anchorZ, l.model.turns(l.entity.dir()));
+					record(l);
+					l.heldAt = l.item < this.icons.length && hand(l) ? 0 : -1;
+
+					if (l.heldAt == 0) {
+						if (l.places.length < T) {
+							l.places = new int[Math.max(T, l.groups.size() * 2)];
+						}
+
+						// Nothing keeps its places while it moves.
+						thing(l.places, 0, this.handX, this.handY, this.handZ, l.item, 0, 0, l.light);
+					}
+				}
+
+				for (int j = 0; j < l.recorded; j++) {
+					PartMesh m = l.meshes[j];
+
+					if (m.radius >= least) {
+						this.movers.add(this.movers.slot(m), l.record, j * P);
+					}
+				}
+
+				if (l.heldAt == 0) {
+					handle(l.places, 0);
+				}
+			}
+
+			for (SectionFrame.Robot r : c.robots) {
+				robot(c, r, frame, cam, ahead);
+			}
+
+			for (SectionFrame.Carriage r : c.carriages) {
+				carriage(view, c, r, ahead);
+			}
+		}
+
+		drawbars();
+		this.moving.begin();
+		this.moving.add(this.movers, 0, 0, 0, 0);
+		this.moving.finish(this.instances);
+		this.handled.begin(this.inHands);
+		this.handled.add(this.hands, this.inHands, 0, 0, 0);
+		this.handled.finish();
+	}
+
+	private void handle(int[] from, int at) {
+		if (this.hands.length < (this.inHands + 1) * T) {
+			this.hands = Arrays.copyOf(this.hands, this.hands.length * 2);
+		}
+
+		System.arraycopy(from, at, this.hands, this.inHands++ * T, T);
+	}
+
+	private static void advance(Live l, float ahead, float seconds) {
+		if (l.arm) {
+			// One that rests must not creep on with the speed it came in at.
+			float on = l.waits ? 0 : ahead;
+			l.ext = l.extValue + l.extDelta * on;
+			l.turn = (l.value + l.delta * on - l.entity.dir() * 4096) / 65536f;
+			return;
+		}
+
+		if (l.entityClass == Layout.CLASS_GATE) {
+			float to = l.works ? 1 : 0;
+			l.progress = l.progress < to ? Math.min(to, l.progress + seconds * GATE_SPEED) : Math.max(to, l.progress - seconds * GATE_SPEED);
+			l.moves = l.progress != to;
+			return;
+		}
+
+		if (l.aims) {
+			l.aim = (l.value + l.delta * ahead) / 256f - l.entity.dir() / 16f;
+		} else {
+			l.progress = Math.clamp((l.value + l.delta * ahead) / 255f, 0, 1);
+		}
+
+		if (l.works) {
+			l.work += seconds * l.power / 255;
+		} else if (l.aims) {
+			l.work = 0;
+		}
+	}
+
+	private void robot(Chunk c, SectionFrame.Robot r, SimFrame frame, Vec3 cam, float ahead) {
+		double x = (r.x() + r.vx() * ahead) * (double) FX;
+		double z = (r.z() + r.vz() * ahead) * (double) FX;
+		double d2 = cam.distanceToSqr(x, Surfaces.PART_Y + ROBOT_HEIGHT, z);
+
+		// Far off, a swarm is told by every other one of it, then every fourth.
+		if (d2 > RenderConfig.ROBOTS_HALF * RenderConfig.ROBOTS_HALF
+				&& (r.id() & (d2 > RenderConfig.ROBOTS_QUARTER * RenderConfig.ROBOTS_QUARTER ? 3 : 1)) != 0 || r.item() >= this.robotModels.length) {
+			return;
+		}
+
+		BakedTpModel m = this.robotModels[r.item()];
+
+		if (m == null || !c.ready(cell(r.x() >> 8, r.z() >> 8))) {
+			return;
+		}
+
+		boolean loaded = r.cargo() < this.icons.length;
+		boolean heads = r.toX() != r.x() || r.toZ() != r.z();
+		float heading = heads ? (float) (Math.atan2(r.toX() - r.x(), r.z() - r.toZ()) / (2 * Math.PI)) : (r.id() & 7) / 8f;
+		Live l = body(m);
+		l.shape = d2 < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE ? FLYING : FAR_OFF;
+		l.work = ((frame.tick() + r.id() * 7) % CLOCK + ahead) / 60f;
+		l.progress = loaded ? 1 : 0;
+		l.light = c.light(r.x() >> 8, r.z() >> 8);
+		// A slow bob, each in its own time.
+		double y = ROBOT_HEIGHT + Math.sin((frame.tick() + ahead + r.id() * 13) / 20) * Scale.blocks(0.06);
+		pose(m, l, x - this.anchorX, y, z - this.anchorZ, heading);
+		show(l);
+
+		if (loaded) {
+			TpModel.Hand h = m.model.hand();
+			float[] w = this.world;
+			this.handY = h == null ? (float) y - 0.05f : (float) y + h.pos()[1] * BakedTpModel.BLOCK;
+			thing(this.one, 0, (float) (x - this.anchorX), this.handY, (float) (z - this.anchorZ), r.cargo(), 0, 0, l.light);
+			handle(this.one, 0);
+		}
+	}
+
+	private void carriage(ThroughputClient.View view, Chunk c, SectionFrame.Carriage r, float ahead) {
+		Protos.EntityProto p = view.sim().entity(r.proto());
+
+		if (p == null || !c.ready(cell(r.x() >> 8, r.z() >> 8))) {
+			return;
+		}
+
+		double turn = r.orientation() / 65536.0;
+		double tilt = r.tilt() / 65536.0;
+		double step = r.speed() * ahead * TILE;
+		double level = Scale.blocks(step * Math.cos(tilt * 2 * Math.PI));
+		double x = r.x() * (double) FX + Math.sin(turn * 2 * Math.PI) * level;
+		double y = Scale.blocks(TrackPath.RAISED * r.height() / 255.0 + step * Math.sin(tilt * 2 * Math.PI));
+		double z = r.z() * (double) FX - Math.cos(turn * 2 * Math.PI) * level;
+		BakedTpModel m = this.models.get(p);
+		Live l = body(m);
+		float[] rolled = this.rolled.get(r.entity());
+		l.travel = (rolled == null ? 0 : rolled[0]) + (float) step;
+		l.bogieFront = r.front() / 65536f;
+		l.bogieBack = r.back() / 65536f;
+		l.light = c.light(r.x() >> 8, r.z() >> 8);
+		pose(m, l, x - this.anchorX, y, z - this.anchorZ, (float) turn, (float) tilt);
+		show(l);
+
+		float[] reach = m.model.couplers();
+
+		if (reach == null) {
+			return;
+		}
+
+		if (this.trains.length < (this.cars + 1) * 2) {
+			this.trains = Arrays.copyOf(this.trains, this.trains.length * 2);
+			this.ends = Arrays.copyOf(this.ends, this.ends.length * 2);
+		}
+
+		int root = m.model.parts().size() * 12;
+		float side = m.model.w() * ModelBox.UNITS / 2f * BakedTpModel.BLOCK;
+		this.trains[this.cars * 2] = r.train();
+		this.trains[this.cars * 2 + 1] = l.light;
+
+		for (int i = 0; i < E; i++) {
+			int row = root + i % 3 * 4;
+			this.ends[this.cars * E + i] = this.world[row] * side + this.world[row + 1] * COUPLER_Y + this.world[row + 2] * reach[i / 3] * BakedTpModel.BLOCK + this.world[row + 3];
+		}
+
+		this.cars++;
+	}
+
+	/** Bars between couplers of a train that face each other and do not meet. */
+	private void drawbars() {
+		BakedTpModel bar = this.cars < 2 ? null : this.models.named("kit-drawbar", 1, 1);
+
+		for (int a = 0; bar != null && a < this.cars; a++) {
+			for (int b = a + 1; b < this.cars; b++) {
+				if (this.trains[a * 2] == this.trains[b * 2]) {
+					drawbar(bar, a, b);
+				}
+			}
+		}
+
+		this.cars = 0;
+	}
+
+	private void drawbar(BakedTpModel bar, int a, int b) {
+		float[] e = this.ends;
+		int from = 0;
+		int to = 0;
+		float least = LONGEST_BAR * LONGEST_BAR;
+
+		for (int i = a * E; i < (a + 1) * E; i += 3) {
+			for (int j = b * E; j < (b + 1) * E; j += 3) {
+				float x = e[j] - e[i];
+				float y = e[j + 1] - e[i + 1];
+				float z = e[j + 2] - e[i + 2];
+				float d = x * x + y * y + z * z;
+
+				if (d < least) {
+					least = d;
+					from = i;
+					to = j;
+				}
+			}
+		}
+
+		if (from == to) {
+			return;
+		}
+
+		int other = from % E == 0 ? from + 3 : from - 3;
+		float x = e[to] - e[from];
+		float y = e[to + 1] - e[from + 1];
+		float z = e[to + 2] - e[from + 2];
+		float flat = (float) Math.sqrt(x * x + z * z);
+
+		// Heads that lie in one another point the wrong way.
+		if (flat < SHORTEST_BAR || x * (e[from] - e[other]) + z * (e[from + 2] - e[other + 2]) < 0) {
+			return;
+		}
+
+		float[] w = this.world;
+		float size = ModelBox.UNITS * BakedTpModel.BLOCK / 2;
+		w[0] = z / flat;
+		w[1] = 0;
+		w[2] = x / BAR;
+		w[4] = 0;
+		w[5] = 1;
+		w[6] = y / BAR;
+		w[8] = -x / flat;
+		w[9] = 0;
+		w[10] = z / BAR;
+		w[3] = e[from] - w[0] * size;
+		w[7] = e[from + 1] - BAR_HALF;
+		w[11] = e[from + 2] - w[8] * size;
+		List<BakedTpModel.Group> all = bar.whole();
+
+		for (int i = 0; i < all.size(); i++) {
+			write(0, this.one, 0, this.trains[a * 2 + 1], -1);
+			this.movers.add(this.movers.slot(all.get(i).mesh()), this.one, 0);
+		}
+	}
+
+	private static final ChunkData.Entity NOWHERE = new ChunkData.Entity(-1, 0, 0, 0, 0, 0, 0);
+	private final Map<BakedTpModel, Live> bodies = new IdentityHashMap<>();
+
+	/** A pose to fill in, for things that are not entities of a chunk. */
+	private Live body(BakedTpModel m) {
+		Live l = this.bodies.get(m);
+
+		if (l == null) {
+			l = new Live(NOWHERE, m, Layout.CLASS_STOCK, 0, null);
+			l.works = true;
+			l.shape = 0;
+			this.bodies.put(m, l);
+		}
+
+		return l;
+	}
+
+	/** Draws all of a thing as {@link #pose} left it. */
+	private void show(Live l) {
+		List<BakedTpModel.Group> all = l.model.whole();
+
+		for (int i = 0; i < all.size(); i++) {
+			BakedTpModel.Group g = all.get(i);
+
+			if (g.shows(l.shape)) {
+				write(g.part(), this.one, 0, l.light, -1);
+				this.movers.add(this.movers.slot(g.mesh()), this.one, 0);
 			}
 		}
 	}
 
-	private boolean seen(Live l) {
-		return this.frustum == null || this.frustum.isVisible(l.bounds);
+	/** Writes down each part to be seen of a thing as {@link #pose} left it. */
+	private void record(Live l) {
+		if (l.record.length < l.groups.size() * P) {
+			l.record = new int[l.groups.size() * P];
+			l.meshes = new PartMesh[l.groups.size()];
+		}
+
+		int n = 0;
+
+		for (int i = 0; i < l.groups.size(); i++) {
+			BakedTpModel.Group g = l.groups.get(i);
+			float b = g.shows(l.shape) ? l.bright(g) : 0;
+
+			if (b > 0) {
+				int k = Math.round(b * 255);
+				write(g.part(), l.record, n * P, l.light, k | k << 8 | k << 16 | (l.works ? 0xFF000000 : 0));
+				l.meshes[n++] = g.mesh();
+			}
+		}
+
+		l.recorded = n;
 	}
 
-	/** Sets {@link #hand} to where an arm holds its item, from {@code origin}; false if it has no hand. */
-	private boolean held(Live l, Vec3 origin) {
+	/** One instance: a part's transform, its light, its brightness. */
+	private void write(int part, int[] to, int at, int light, int tint) {
+		for (int i = 0; i < 12; i++) {
+			to[at + i] = Float.floatToRawIntBits(this.world[part * 12 + i]);
+		}
+
+		to[at + 12] = light;
+		to[at + 13] = tint;
+	}
+
+	/** Finds where an arm holds its item; false if it has no hand. */
+	private boolean hand(Live l) {
 		TpModel.Hand h = l.model.model.hand();
 
 		if (h == null || !l.arm) {
 			return false;
 		}
 
-		transforms(l.model, l, l.entity.x() * (double) FX - origin.x, Surfaces.PART_Y - origin.y, l.entity.z() * (double) FX - origin.z,
-				l.entity.dir() / 16f);
-		this.world[h.part()].transformPosition(h.pos()[0] * BakedTpModel.BLOCK, h.pos()[1] * BakedTpModel.BLOCK, h.pos()[2] * BakedTpModel.BLOCK, this.hand);
+		float x = h.pos()[0] * BakedTpModel.BLOCK;
+		float y = h.pos()[1] * BakedTpModel.BLOCK;
+		float z = h.pos()[2] * BakedTpModel.BLOCK;
+		float[] w = this.world;
+		int o = h.part() * 12;
+		this.handX = w[o] * x + w[o + 1] * y + w[o + 2] * z + w[o + 3];
+		this.handY = w[o + 4] * x + w[o + 5] * y + w[o + 6] * z + w[o + 7];
+		this.handZ = w[o + 8] * x + w[o + 9] * y + w[o + 10] * z + w[o + 11];
 		return true;
 	}
 
-	private void movingParts(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, ThroughputClient.View view, SimFrame frame, Vec3 cam,
-			float ahead, boolean glass) {
-		for (Chunk c : this.drawn) {
-			for (Live l : c.live.values()) {
-				if (glass ? l.model.hasMovingGlass && seen(l) : !l.kept && seen(l)) {
-					this.written += draw(pose, out, level, l, cam, l.bounds.distanceToSqr(cam) < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE,
-							glass);
-				}
-			}
-
-			robots(pose, out, level, view, c, frame, cam, ahead, glass);
-			carriages(pose, out, level, view, c, cam, ahead, glass);
-		}
-	}
-
-	private void robots(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, ThroughputClient.View view, Chunk c, SimFrame frame, Vec3 cam,
-			float ahead, boolean glass) {
-		SimSection s = c.section;
-
-		for (int i = 0, n = s.count(Layout.KIND_ROBOTS); i < n; i++) {
-			SectionFrame.Robot r = s.robot(i);
-			double x = (r.x() + r.vx() * ahead) * (double) FX;
-			double z = (r.z() + r.vz() * ahead) * (double) FX;
-			double d2 = cam.distanceToSqr(x, Surfaces.PART_Y + ROBOT_HEIGHT, z);
-
-			// Far off, a swarm is told by every other one of it, then every fourth.
-			if (d2 > RenderConfig.ROBOTS_HALF * RenderConfig.ROBOTS_HALF
-					&& (r.id() & (d2 > RenderConfig.ROBOTS_QUARTER * RenderConfig.ROBOTS_QUARTER ? 3 : 1)) != 0 || r.item() >= view.sim().items().size()) {
-				continue;
-			}
-
-			BakedTpModel m = c.models == null ? null : c.models.named(view.sim().items().get(r.item()).name(), 1, 1);
-
-			if (m == null || glass && !m.hasGlass) {
-				continue;
-			}
-
-			boolean heads = r.toX() != r.x() || r.toZ() != r.z();
-			float heading = heads ? (float) (Math.atan2(r.toX() - r.x(), r.z() - r.toZ()) / (2 * Math.PI)) : (r.id() & 7) / 8f;
-			Live l = body(m);
-			l.work = (frame.tick() + ahead + r.id() * 7) / 60f;
-			// A slow bob, each in its own time.
-			double y = Surfaces.PART_Y + ROBOT_HEIGHT + Math.sin((frame.tick() + ahead + r.id() * 13) / 20) * Scale.blocks(0.06);
-			transforms(m, l, x - cam.x, y - cam.y, z - cam.z, heading);
-			this.written += parts(pose, out, m, 0, light(level, x, z), d2 < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE, true, glass);
-		}
-	}
-
-	private void carriages(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, ThroughputClient.View view, Chunk c, Vec3 cam, float ahead,
-			boolean glass) {
-		for (SectionFrame.Carriage r : c.carriages) {
-			Protos.EntityProto p = view.sim().entity(r.proto());
-
-			if (p == null || c.models == null) {
-				continue;
-			}
-
-			double turn = r.orientation() / 65536.0;
-			double step = r.speed() * ahead * TILE;
-			double x = r.x() * (double) FX + Math.sin(turn * 2 * Math.PI) * Scale.blocks(step);
-			double z = r.z() * (double) FX - Math.cos(turn * 2 * Math.PI) * Scale.blocks(step);
-			double y = Surfaces.PART_Y + Scale.blocks(r.height() / 255.0 * 52 / 16);
-			BakedTpModel m = c.models.get(p);
-
-			if (glass && !m.hasGlass) {
-				continue;
-			}
-
-			Live l = body(m);
-			float[] rolled = this.rolled.get(r.entity());
-			l.travel = (rolled == null ? 0 : rolled[0]) + (float) step;
-			transforms(m, l, x - cam.x, y - cam.y, z - cam.z, (float) turn);
-			this.written += parts(pose, out, m, 0, light(level, x, z), true, true, glass);
-		}
-	}
-
-	private static final ChunkData.Entity NOWHERE = new ChunkData.Entity(-1, 0, 0, 0, 0, 0, 0);
-	private final java.util.Map<BakedTpModel, Live> bodies = new java.util.IdentityHashMap<>();
-
-	/** A pose to fill in, for things that are not entities of a chunk. */
-	private Live body(BakedTpModel m) {
-		return this.bodies.computeIfAbsent(m, k -> new Live(NOWHERE, k, null));
-	}
-
-	/** Vertices written. {@code origin} is what positions count from. */
-	private int draw(PoseStack.Pose pose, VertexConsumer out, ClientLevel level, Live l, Vec3 origin, boolean spins, boolean glass) {
-		double x = l.entity.x() * (double) FX;
-		double z = l.entity.z() * (double) FX;
-		transforms(l.model, l, x - origin.x, Surfaces.PART_Y - origin.y, z - origin.z, l.entity.dir() / 16f);
-		return parts(pose, out, l.model, l.shape >= 0 ? l.shape : l.model.shape(l.entity), light(level, x, z), spins, false, glass);
+	/** The first transform of a model standing at a point, turned clockwise. */
+	private void root(BakedTpModel model, double x, double y, double z, float turns) {
+		// Quarter turns come out exact, so that still faces lie in the planes they should.
+		double angle = turns * 2 * Math.PI;
+		boolean quarter = turns * 4 == Math.rint(turns * 4);
+		float cos = quarter ? Math.round(Math.cos(angle)) : (float) Math.cos(angle);
+		float sin = quarter ? Math.round(Math.sin(angle)) : (float) Math.sin(angle);
+		float mx = (float) Scale.blocks(model.model.w() / 2.0);
+		float mz = (float) Scale.blocks(model.model.h() / 2.0);
+		float[] w = this.world;
+		w[0] = cos;
+		w[1] = 0;
+		w[2] = -sin;
+		w[3] = (float) (x - cos * mx + sin * mz);
+		w[4] = 0;
+		w[5] = 1;
+		w[6] = 0;
+		w[7] = (float) y;
+		w[8] = sin;
+		w[9] = 0;
+		w[10] = cos;
+		w[11] = (float) (z - sin * mx - cos * mz);
 	}
 
 	/** Fills {@link #world} with each part's transform for a model standing at a point, turned clockwise. */
-	private void transforms(BakedTpModel model, Live l, double x, double y, double z, float turns) {
-		TpModel m = model.model;
-		List<TpModel.Part> parts = m.parts();
+	private void pose(BakedTpModel model, Live l, double x, double y, double z, float turns) {
+		pose(model, l, x, y, z, turns, 0);
+	}
 
-		if (this.world.length < parts.size()) {
-			this.world = new Matrix4f[parts.size()];
+	/** The same for a carriage whose front points up by {@code tilt}, in turns. */
+	private void pose(BakedTpModel model, Live l, double x, double y, double z, float turns, float tilt) {
+		List<TpModel.Part> parts = model.model.parts();
+		int n = parts.size();
 
-			for (int i = 0; i < this.world.length; i++) {
-				this.world[i] = new Matrix4f();
-			}
+		if (this.world.length < (n + 1) * 12) {
+			this.world = new float[(n + 1) * 24];
 		}
 
-		for (int i = 0; i < parts.size(); i++) {
+		// Kept behind the parts, for those that hang on none.
+		root(model, x, y, z, turns);
+
+		if (tilt != 0) {
+			TILT.apply(this.world, 0, 0, tilt * 360, BakedTpModel.BLOCK);
+		}
+
+		System.arraycopy(this.world, 0, this.world, n * 12, 12);
+
+		for (int i = 0; i < n; i++) {
 			TpModel.Part p = parts.get(i);
-			Matrix4f t = this.world[i];
-
-			if (p.parent() >= 0) {
-				t.set(this.world[p.parent()]);
-			} else {
-				t.translation((float) x, (float) y, (float) z).rotateY((float) (-2 * Math.PI) * turns).translate(-m.w() * HALF_TILE, 0, -m.h() * HALF_TILE);
-			}
-
+			int from = (p.parent() >= 0 ? p.parent() : n) * 12;
 			TpModel.Anim a = p.anim();
 
-			if (a != null) {
-				float v = a.value(switch (a.driver()) {
-				case WORK -> l.work;
-				case PROGRESS -> l.progress;
-				case ARM_ROT -> l.turn;
-				case ARM_EXT -> l.ext;
-				case AIM -> l.aim;
-				case TRAVEL -> l.travel;
-				});
-				a.apply(t, v, BakedTpModel.BLOCK);
+			if (a == null) {
+				System.arraycopy(this.world, from, this.world, i * 12, 12);
+			} else {
+				a.apply(this.world, from, i * 12, a.value(l.driver(a.driver())), BakedTpModel.BLOCK);
 			}
 		}
-	}
-
-	/** Writes the parts posed by {@link #transforms}: the moving ones, or {@code all} of them; either their glass or the rest. */
-	private int parts(PoseStack.Pose pose, VertexConsumer out, BakedTpModel model, int shape, int light, boolean spins, boolean all,
-			boolean glass) {
-		List<TpModel.Part> parts = model.model.parts();
-		int n = 0;
-
-		for (int i = 0; i < parts.size(); i++) {
-			TpModel.Part part = parts.get(i);
-			BakedTpModel.BakedQuad[] quads = all ? model.allQuads(i) : model.dynamicQuads(i);
-
-			if (quads.length == 0 || part.spins() && !spins || !part.visible(shape)) {
-				continue;
-			}
-
-			Matrix4f t = this.world[i];
-
-			for (BakedTpModel.BakedQuad q : quads) {
-				if (q.glass() != glass) {
-					continue;
-				}
-
-				Direction d = q.face();
-				Vector3f nv = t.transformDirection(d.getStepX(), d.getStepY(), d.getStepZ(), this.normal);
-				float shade = 1;
-
-				// Terrain shades faces by direction. Do the same, blended while turning,
-				// and give the shader an upright normal so it adds nothing: moving
-				// parts then match the still ones they are attached to.
-				if (!q.glow()) {
-					shade = nv.x * nv.x * 0.6f + nv.z * nv.z * 0.8f + nv.y * nv.y * (nv.y > 0 ? 1 : 0.5f);
-				}
-
-				int lit = q.glow() ? RenderConfig.FULL_BRIGHT : light;
-
-				for (int k = 0; k < 4; k++) {
-					t.transformPosition(q.pos()[k * 3], q.pos()[k * 3 + 1], q.pos()[k * 3 + 2], this.corner);
-					pose.pose().transformPosition(this.corner);
-					out.addVertex(this.corner.x, this.corner.y, this.corner.z, q.color(k, shade), q.uv()[k * 2], q.uv()[k * 2 + 1], OverlayTexture.NO_OVERLAY, lit, 0,
-							1, 0);
-				}
-
-				n += 4;
-			}
-
-		}
-
-		return n;
-	}
-
-	static int shade(int argb, float by) {
-		int k = Math.min(256, Math.round(by * 256));
-		return argb & 0xFF000000 | (argb >> 16 & 255) * k >> 8 << 16 | (argb >> 8 & 255) * k >> 8 << 8 | (argb & 255) * k >> 8;
 	}
 }

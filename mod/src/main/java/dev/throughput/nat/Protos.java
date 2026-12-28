@@ -1,5 +1,6 @@
 package dev.throughput.nat;
 
+import dev.throughput.world.Laid;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -14,7 +15,11 @@ import org.jspecify.annotations.Nullable;
 
 /** The core's prototype tables, read once per world. Row index is the id. */
 public final class Protos {
-	public record TileProto(String name, int ground) {
+	/** {@code art} is what it is drawn as if somebody put it down, or null if it is natural: see {@link Laid}. */
+	public record TileProto(String name, int ground, @Nullable String art) {
+		TileProto(String name, int ground) {
+			this(name, ground, Laid.art(name));
+		}
 	}
 
 	/** {@code places} is the entity it builds, or -1. */
@@ -48,7 +53,10 @@ public final class Protos {
 	public record RecipePart(boolean fluid, int id, long min, long max, double chance) {
 	}
 
-	/** {@code ticks} is at crafting speed 1. */
+	/**
+	 * {@code ticks} is at crafting speed 1. {@code enabled} is what a new game has, not what is
+	 * researched: that is in {@link Part#RECIPES}.
+	 */
 	public record RecipeProto(String name, long categories, int ticks, boolean enabled, boolean hidden, List<RecipePart> in,
 			List<RecipePart> out) {
 	}
@@ -57,7 +65,8 @@ public final class Protos {
 	public record QualityProto(String name, int level, int power, int next) {
 	}
 
-	public record SurfaceProto(String name, int spawnX, int spawnZ) {
+	/** {@code phase} is the time of day at tick 0, in 1/2^24 of a day from noon; {@code day} its length in ticks, 0 if the sun stands still. */
+	public record SurfaceProto(String name, int spawnX, int spawnZ, int phase, int day) {
 	}
 
 	/** {@code item} is what mining yields first, or -1. */
@@ -115,7 +124,8 @@ public final class Protos {
 		this.items = rows(w.protoTable(Layout.TABLE_ITEMS), (n, s) -> new ItemProto(n, s.get(Layout.I32, 0), id16(s, 4), u8(s, 6)));
 		this.entities = rows(w.protoTable(Layout.TABLE_ENTITIES), (n, s) -> new EntityProto(n, u8(s, 0), u8(s, 1), u8(s, 2), u8(s, 3), u8(s, 4),
 				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16))));
-		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));
+		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4),
+				s.get(Layout.I32, 8), s.get(Layout.I32, 12)));
 		this.fluids = rows(w.protoTable(Layout.TABLE_FLUIDS), (n, s) -> new FluidProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));
 		this.recipes = rows(w.protoTable(Layout.TABLE_RECIPES), Protos::recipe);
 		this.qualities = rows(w.protoTable(Layout.TABLE_QUALITIES),

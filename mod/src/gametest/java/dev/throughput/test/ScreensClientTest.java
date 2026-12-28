@@ -53,7 +53,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
-		if (!getClass().getSimpleName().equals(System.getProperty("throughput.test.only", ""))) {
+		if (!Which.runs(this, false)) {
 			return;
 		}
 

@@ -382,6 +382,9 @@ impl Sink for Builder<'_> {
     fn surface(&mut self, s: &Surface<'_>) -> Take {
         let spawn = self.spawns.get(&s.index).copied().unwrap_or_default();
         self.surface = self.b.surface(&s.name, spawn, day(s, self.orbits.get(&s.index).copied()));
+        if s.pollutant_type.is_none() {
+            self.b.no_pollution(self.surface);
+        }
         self.space_surface(s); // space
         // Has to be known before the first machine is placed.
         self.pools = Default::default();
@@ -843,8 +846,8 @@ impl Sink for Builder<'_> {
     fn unit_group(&mut self, g: &UnitGroup) -> Take {
         if self.combat_party(g) { Ok(()) } else { self.wait("creature groups") }
     }
-    fn tree(&mut self, stage: u32) -> Take {
-        self.combat_tree(stage);
+    fn tree(&mut self, stage: u32, grey: Option<u32>) -> Take {
+        self.combat_tree(stage, grey);
         Ok(())
     }
     // --- space ---

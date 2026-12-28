@@ -1,0 +1,497 @@
+{
+ "stone-brick": {
+  "rule": "floor",
+  "rank": 1,
+  "edge": 6,
+  "line": 0,
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/stone-brick_sheet",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "edge": {
+    "texture": "throughput:block/laid/stone-brick_edge",
+    "size": [
+     256,
+     64
+    ]
+   }
+  }
+ },
+ "concrete": {
+  "rule": "floor",
+  "rank": 2,
+  "edge": 5,
+  "line": 0,
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/concrete_sheet",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "edge": {
+    "texture": "throughput:block/laid/concrete_edge",
+    "size": [
+     256,
+     64
+    ]
+   }
+  }
+ },
+ "hazard-concrete": {
+  "rule": "floor",
+  "rank": 2,
+  "edge": 5,
+  "line": 3,
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/hazard-concrete_sheet",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "sheet_right": {
+    "texture": "throughput:block/laid/hazard-concrete_sheet_right",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "sheet_inside": {
+    "texture": "throughput:block/laid/hazard-concrete_sheet_inside",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "sheet_inside_right": {
+    "texture": "throughput:block/laid/hazard-concrete_sheet_inside_right",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "edge": {
+    "texture": "throughput:block/laid/hazard-concrete_edge",
+    "size": [
+     256,
+     64
+    ]
+   }
+  }
+ },
+ "refined-concrete": {
+  "rule": "floor",
+  "rank": 3,
+  "edge": 3,
+  "line": 0,
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/refined-concrete_sheet",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "edge": {
+    "texture": "throughput:block/laid/refined-concrete_edge",
+    "size": [
+     256,
+     64
+    ]
+   }
+  }
+ },
+ "refined-hazard-concrete": {
+  "rule": "floor",
+  "rank": 3,
+  "edge": 3,
+  "line": 3,
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/refined-hazard-concrete_sheet",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "sheet_right": {
+    "texture": "throughput:block/laid/refined-hazard-concrete_sheet_right",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "sheet_inside": {
+    "texture": "throughput:block/laid/refined-hazard-concrete_sheet_inside",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "sheet_inside_right": {
+    "texture": "throughput:block/laid/refined-hazard-concrete_sheet_inside_right",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "edge": {
+    "texture": "throughput:block/laid/refined-hazard-concrete_edge",
+    "size": [
+     256,
+     64
+    ]
+   }
+  }
+ },
+ "landfill": {
+  "rule": "ground",
+  "lip": [
+   12,
+   3
+  ],
+  "proud": 0,
+  "liquid": 2,
+  "verge": [
+   12,
+   9
+  ],
+  "sheets": {
+   "top": {
+    "texture": "throughput:block/laid/landfill_top",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "side": {
+    "texture": "throughput:block/laid/landfill_side",
+    "size": [
+     256,
+     32
+    ]
+   },
+   "lip": {
+    "texture": "throughput:block/laid/landfill_lip",
+    "size": [
+     256,
+     48
+    ]
+   },
+   "verge": {
+    "texture": "throughput:block/laid/landfill_verge",
+    "size": [
+     256,
+     48
+    ]
+   }
+  }
+ },
+ "foundation": {
+  "rule": "ground",
+  "lip": [
+   5,
+   0
+  ],
+  "proud": 1,
+  "liquid": 18,
+  "sheets": {
+   "top": {
+    "texture": "throughput:block/laid/foundation_top",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "side": {
+    "texture": "throughput:block/laid/foundation_side",
+    "size": [
+     256,
+     48
+    ]
+   },
+   "lip": {
+    "texture": "throughput:block/laid/foundation_lip",
+    "size": [
+     256,
+     32
+    ]
+   },
+   "corner": {
+    "texture": "throughput:block/laid/foundation_corner",
+    "size": [
+     16,
+     16
+    ]
+   }
+  }
+ },
+ "ice-platform": {
+  "rule": "ground",
+  "lip": [
+   6,
+   0
+  ],
+  "proud": 0,
+  "liquid": 18,
+  "sheets": {
+   "top": {
+    "texture": "throughput:block/laid/ice-platform_top",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "side": {
+    "texture": "throughput:block/laid/ice-platform_side",
+    "size": [
+     256,
+     32
+    ]
+   },
+   "lip": {
+    "texture": "throughput:block/laid/ice-platform_lip",
+    "size": [
+     256,
+     32
+    ]
+   }
+  }
+ },
+ "space-platform-foundation": {
+  "rule": "ground",
+  "lip": [
+   6,
+   0
+  ],
+  "proud": 1,
+  "liquid": null,
+  "truss": true,
+  "sheets": {
+   "top": {
+    "texture": "throughput:block/laid/space-platform-foundation_top",
+    "size": [
+     512,
+     512
+    ]
+   },
+   "side": {
+    "texture": "throughput:block/laid/space-platform-foundation_side",
+    "size": [
+     256,
+     32
+    ],
+    "emissive": "throughput:block/laid/space-platform-foundation_side_e"
+   },
+   "lip": {
+    "texture": "throughput:block/laid/space-platform-foundation_lip",
+    "size": [
+     256,
+     32
+    ]
+   },
+   "under": {
+    "texture": "throughput:block/laid/space-platform-foundation_under",
+    "size": [
+     128,
+     128
+    ]
+   },
+   "rim": {
+    "texture": "throughput:block/laid/space-platform-foundation_rim",
+    "size": [
+     64,
+     64
+    ]
+   },
+   "corner": {
+    "texture": "throughput:block/laid/space-platform-foundation_corner",
+    "size": [
+     16,
+     16
+    ]
+   }
+  }
+ },
+ "yumako-seed": {
+  "rule": "plant"
+ },
+ "jellynut-seed": {
+  "rule": "plant"
+ },
+ "tree-seed": {
+  "rule": "plant"
+ },
+ "artificial-yumako-soil": {
+  "rule": "soil"
+ },
+ "overgrowth-yumako-soil": {
+  "rule": "soil"
+ },
+ "artificial-jellynut-soil": {
+  "rule": "soil"
+ },
+ "overgrowth-jellynut-soil": {
+  "rule": "soil"
+ },
+ "iron-ore": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/iron-ore_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "copper-ore": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/copper-ore_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "coal": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/coal_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "stone": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/stone_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "uranium-ore": {
+  "rule": "ore",
+  "steps": [
+   100,
+   270,
+   870,
+   1930,
+   3670
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/uranium-ore_sheet",
+    "size": [
+     768,
+     512
+    ],
+    "emissive": "throughput:block/laid/uranium-ore_sheet_e"
+   }
+  }
+ },
+ "tungsten-ore": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/tungsten-ore_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "calcite": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/calcite_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "scrap": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/scrap_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ }
+}

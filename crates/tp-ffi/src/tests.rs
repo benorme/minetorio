@@ -1521,6 +1521,40 @@ fn java_circuit_fixture_is_current() {
     assert_eq!(tags, [PART_COMBINATOR, PART_SIGNALS, PART_DEVICE]);
 }
 
+/// The snapshot `PartTest.java` reads the open recipes from: of two that new games
+/// lack, one is researched.
+#[test]
+fn java_recipes_fixture_is_current() {
+    use tp_sim::proto::{Table, TechEffect};
+    let w = fixture("recipes.tps", || {
+        let mut p = protos();
+        let locked = ["string-beads", "sift-ash"].map(|n| {
+            assert!(p.recipes.edit(n, |r| r.enabled = false));
+            p.recipe(n).unwrap()
+        });
+        let mut techs: Vec<_> = p.techs.iter().map(|(n, t)| (n.to_string(), t.clone())).collect();
+        (0..2).for_each(|i| techs[i].1.effects.push(TechEffect::UnlockRecipe { recipe: locked[i] }));
+        p.techs = Table::new(techs).unwrap();
+        p.index();
+        let mut b = tp_sim::WorldBuilder::new(Arc::new(p), 1);
+        let s = b.surface("", Pos::new(0, 0), Day::default());
+        b.force(ForceId(0)).levels[0] = 1;
+        for (name, x) in [("bench-mid", 0), ("crate", 4)] {
+            let ActionKind::Build { proto, pos, dir, quality, force, .. } = build(name, x, 0) else { unreachable!() };
+            b.entity(tp_sim::EntityInfo { pos, proto, surface: s, dir, quality, force }).unwrap();
+        }
+        let file = Temp::new("recipes-fixture");
+        std::fs::write(&file.0, b.finish().save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    let open = |id| Detail::tail(&w.entity(id).unwrap()).into_iter().find(|p| p.0 == PART_RECIPES).map(|p| p.1);
+    let ids = open(0).unwrap();
+    assert_eq!(ids.len(), 4 + 2 * u32_at(&ids, 0) as usize);
+    let has = |n: &str| (4..ids.len()).step_by(2).any(|o| u16_at(&ids, o) == protos().recipe(n).unwrap().0);
+    assert_eq!(["press-ratchet", "string-beads", "sift-ash"].map(has), [true, true, false]);
+    assert_eq!(open(1), None);
+}
+
 /// The snapshot `PoweredLineTest.java` opens.
 #[test]
 fn java_line_fixture_is_current() {
@@ -1548,16 +1582,23 @@ fn any_surface_can_be_viewed_and_queried() {
     let file = Temp::new("surfaces");
     std::fs::write(&file.0, b.finish().save()).unwrap();
     let w = open_with(tp_world_load, file.str()).unwrap();
+    let day = Day { phase: 1 << 22, length: 5000, ..Default::default() };
+    w.push(0, 0, 0, ActionKind::SetDay { surface: SurfaceId(1), day });
+    w.tick();
+    w.tick();
     let t = w.table(TABLE_SURFACES);
+    let mut days = vec![];
     let mut rows = vec![];
     let mut o = 4;
     while o < t.len() {
         let (len, n) = (u16_at(&t, o) as usize, u16_at(&t, o + 2) as usize);
         let at = o + 4 + n;
         rows.push((String::from_utf8(t[o + 4..at].to_vec()).unwrap(), u32_at(&t, at) as i32, u32_at(&t, at + 4) as i32));
+        days.push((u32_at(&t, at + 8), u32_at(&t, at + 12)));
         o += 2 + len;
     }
     assert_eq!(rows, [("home".into(), 0, -1), ("surface-1".into(), 10, -1), ("moon".into(), 20, -1)]);
+    assert_eq!(days, [(0, 0), (1 << 22, 5000), (0, 0)]);
     for s in 0..3u16 {
         let k = w.query(|w, b, n| unsafe { tp_query_chunk(w, s, 0, 0, b, n) }).unwrap();
         assert_eq!(u32_at(&k, CHUNK_TILES_BYTES), s as u32 + 1);
@@ -1931,7 +1972,7 @@ fn rail_yard() -> World {
 #[test]
 fn trains_and_signals_in_the_sections() {
     let mut v = Watched::new(rail_yard(), aim(1, 0, 3, 0));
-    let (mut moved, mut states, mut chunks) = (0, std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    let (mut moved, mut bends, mut states, mut chunks) = (0, 0, std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
     let mut last: std::collections::BTreeMap<u32, (i32, i32)> = Default::default();
     for _ in 0..3000 {
         v.step(); // which also checks signals and versions
@@ -1941,6 +1982,10 @@ fn trains_and_signals_in_the_sections() {
                 let (id, x, z, speed) = (u32_at(r, 0), u32_at(r, 8) as i32, u32_at(r, 12) as i32, u16_at(r, 18) as i16);
                 let c = v.real.world.carriage(EntityId(id)).unwrap();
                 assert_eq!((c.pos, c.orientation), (Pos::new(x, z), u16_at(r, 16)));
+                assert_eq!([c.bogies[0], c.bogies[1], c.tilt], [24, 26, 28].map(|at| u16_at(r, at) as i16));
+                // On level track; a quarter turn of the approved line gives at most 2309.
+                assert!(c.tilt == 0 && c.bogies.iter().all(|b| b.abs() < 2320), "{:?}", c.bogies);
+                bends += (c.bogies[0].abs() > 400) as u32;
                 assert_eq!(c.pos.chunk(), s.chunk);
                 let train = v.real.world.train_view(EntityId(id)).unwrap();
                 assert_eq!(u32_at(r, 4), train.cars[0].0);
@@ -1961,7 +2006,7 @@ fn trains_and_signals_in_the_sections() {
         assert_eq!(now.len(), 3);
         last = now;
     }
-    assert!(moved > 3000 && chunks.len() > 3, "{moved} {chunks:?}");
+    assert!(moved > 3000 && bends > 100 && chunks.len() > 3, "{moved} {bends} {chunks:?}");
     assert!(states.contains(&SIGNAL_CLOSED) && states.contains(&SIGNAL_OPEN), "{states:?}");
 
     // Every joint of the closed loop joins two ends that face each other.
@@ -2004,7 +2049,7 @@ fn java_rail_fixture_is_current() {
 /// width touch. Gives the number of pieces and how often one is outside its
 /// footprint's chunks.
 fn track_is_listed_where_it_lies(w: &World) -> (usize, usize) {
-    use tp_sim::rail_geom::point_on;
+    use tp_sim::rail_geom::{point_on, shown_on};
     let file = Temp::new(&format!("track-{}", w.entities().len()));
     std::fs::write(&file.0, w.save()).unwrap();
     let ours = open_with(tp_world_load, file.str()).unwrap();
@@ -2016,10 +2061,12 @@ fn track_is_listed_where_it_lies(w: &World) -> (usize, usize) {
         pieces += 1;
         let mut touched = std::collections::BTreeSet::new();
         for i in 0..=len / 16 + 1 {
-            let p = point_on(&ends, len, i * 16).pos;
-            // More than the slanted strip itself covers.
-            for (x, y) in [(-FX, -FX), (FX - 1, -FX), (-FX, FX - 1), (FX - 1, FX - 1)] {
-                touched.insert(Pos::new(p.x + x, p.y + y).chunk());
+            // Where the state has it, and where it is drawn.
+            for p in [point_on(&ends, len, i * 16).pos, shown_on(&ends, len, i * 16).pos] {
+                // More than the slanted strip itself covers.
+                for (x, y) in [(-FX, -FX), (FX - 1, -FX), (-FX, FX - 1), (FX - 1, FX - 1)] {
+                    touched.insert(Pos::new(p.x + x, p.y + y).chunk());
+                }
             }
         }
         for (cx, cy) in touched {

@@ -70,7 +70,7 @@ public final class SectionFrame {
 		public Carriage carriage(int i) {
 			int k = Layout.KIND_CARRIAGES;
 			return new Carriage(i32(k, i, 0), i32(k, i, 4), i32(k, i, 8), i32(k, i, 12), u16(k, i, 16), i16(k, i, 18), u16(k, i, 20),
-					u8(k, i, 22), u8(k, i, 23));
+					u8(k, i, 22), u8(k, i, 23), i16(k, i, 24), i16(k, i, 26), i16(k, i, 28));
 		}
 
 		public Robot robot(int i) {
@@ -84,8 +84,11 @@ public final class SectionFrame {
 	 * A carriage, by its middle in 1/256 tile. {@code train} is its first carriage,
 	 * {@code orientation} where its own front points (65536 a turn, 0 north),
 	 * {@code speed} towards that front, {@code height} 0 to 255 for elevated.
+	 * {@code front} and {@code back} are how the track runs under its two joints,
+	 * clockwise from its orientation, {@code tilt} how much its front points up.
 	 */
-	public record Carriage(int entity, int train, int x, int z, int orientation, int speed, int proto, int height, int quality) {
+	public record Carriage(int entity, int train, int x, int z, int orientation, int speed, int proto, int height, int quality, int front, int back,
+			int tilt) {
 	}
 
 	/**

@@ -48,6 +48,8 @@ pub fn check(w: &mut World, say: &mut impl FnMut(&str, bool)) {
     println!("air: {air:.0} units, {:.0} after {QUIET} ticks, in which machines gave off {given:.0}", polluted(w));
     say("pollution adds up", balanced(w));
     say("machines pollute", given > 0.0);
+    // The save sat in this air for hours, so it neither clears nor thickens.
+    say("the air stays about as it was", (polluted(w) - air).abs() < air / 1000.0);
 
     // An attack: the largest party there is goes for the densest wall.
     let mut walls: BTreeMap<(SurfaceId, (i32, i32)), u32> = BTreeMap::new();

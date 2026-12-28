@@ -718,8 +718,13 @@ fn ramps_carry_trains_over_a_crossing() {
     orders(&mut d, hauler, vec![TrainRecord::stop("far", vec![WaitFor::and(WaitCond::Time { ticks: 9999 })])]);
     let (mut scan, mut top, mut seen) = (TrainScan::default(), 0, 0);
     let mid = TileRect { x0: 40, y0: -4, w: 8, h: 8 };
+    let (mut up, mut down) = (0, 0);
     while state(&d, hauler) != TrainState::WaitStop {
         d.run(1);
+        let c = d.world.carriage(hauler).unwrap();
+        // At the foot one joint is a hair up before the middle is.
+        assert!(c.bogies == [0, 0] && (c.tilt.abs() < 32 || c.height > 0), "{c:?}");
+        (up, down) = (c.tilt.max(up), c.tilt.min(down));
         d.world.visit_carriages(S, mid, &mut scan, |c| {
             seen += 1;
             assert_eq!((c.entity, c.orientation, c.pos.y), (hauler, 16384, 0));
@@ -728,6 +733,8 @@ fn ramps_carry_trains_over_a_crossing() {
     }
     assert!(seen > 5);
     assert_eq!(top, 256);
+    // One in four, up and then down.
+    assert!((2540..2570).contains(&up) && (-2570..-2540).contains(&down), "{up} {down}");
     assert_eq!(d.world.carriage(hauler).unwrap().height, 0);
 }
 

@@ -16,7 +16,7 @@ use crate::proto::*;
 use crate::robots::{Robots, ROBOT}; // robots
 use crate::snap::Snap;
 use crate::stats::Stats;
-use crate::surface::{Surface, TileRect};
+use crate::surface::{Day, Surface, TileRect};
 use crate::timing::{Stage, StageTimes};
 use crate::wheel::{TimerEvent, Wheel, BLOCK};
 use std::collections::BTreeMap;
@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 13;
+pub const SNAPSHOT_VERSION: u32 = 14;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -1321,6 +1321,10 @@ impl World {
     /// Name and spawn position.
     pub fn surface_info(&self, s: SurfaceId) -> Option<(&str, Pos)> {
         self.surface(s).map(|s| (s.name.as_str(), s.spawn))
+    }
+    /// The course of the sun, which only `SetDay` changes.
+    pub fn day(&self, s: SurfaceId) -> Option<Day> {
+        self.surface(s).map(|s| s.day)
     }
     pub fn stage_times(&self) -> &StageTimes {
         &self.times

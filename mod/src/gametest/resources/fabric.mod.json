@@ -5,7 +5,8 @@
 	"name": "Throughput tests",
 	"environment": "client",
 	"entrypoints": {
-		"fabric-client-gametest": ["dev.throughput.test.FactoryClientTest", "dev.throughput.test.InteractionClientTest", "dev.throughput.test.ScreensClientTest", "dev.throughput.test.RealFactoryTour", "dev.throughput.test.ReviewArtTest"]
+		"client": ["dev.throughput.test.ViewCost", "dev.throughput.test.LoadTimes"],
+		"fabric-client-gametest": ["dev.throughput.test.FactoryClientTest", "dev.throughput.test.InteractionClientTest", "dev.throughput.test.ScreensClientTest", "dev.throughput.test.RealFactoryTour", "dev.throughput.test.PlacesTour", "dev.throughput.test.TrackTour", "dev.throughput.test.ReviewArtTest", "dev.throughput.test.LandscapeTest"]
 	},
 	"depends": {
 		"throughput": "*"

@@ -1,0 +1,4 @@
+{"format":1,"name":"kit-drawbar","footprint":[1,1],"height":5,"texture":"throughput:block/machine/kit-drawbar","texture_size":[32,32],"pixels_per_block":32,"shape_key":"none","parts":[
+{"name":"bar","boxes":[
+{"from":[13,0,0],"to":[19,5,16],"faces":{"up":[1,1,7,17],"west":[9,1,25,6],"east":[1,19,17,24]}}]}
+]}

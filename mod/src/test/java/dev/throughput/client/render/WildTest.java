@@ -1,0 +1,114 @@
+package dev.throughput.client.render;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.throughput.world.ModelBox;
+import dev.throughput.world.ModelInfo;
+import dev.throughput.world.Surfaces;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+import javax.imageio.ImageIO;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.Test;
+
+/** Trees, and whatever else stands off the grid. */
+class WildTest {
+	private static final Path ASSETS = Path.of("src/main/resources/assets/throughput");
+
+	private static JsonObject read(Path path) throws IOException {
+		return JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+	}
+
+	private static List<String> wild() throws IOException {
+		List<String> out = new ArrayList<>();
+
+		try (Stream<Path> all = Files.list(ASSETS.resolve("tpmodels"))) {
+			for (Path p : all.toList()) {
+				if (read(p).has("wild")) {
+					out.add(p.getFileName().toString().replace(".json", ""));
+				}
+			}
+		}
+
+		return out;
+	}
+
+	@Test
+	void turnedAndSizedByTheRule() throws IOException {
+		for (JsonElement el : read(Path.of("../art/field/laying.json")).getAsJsonArray("wild")) {
+			JsonObject o = el.getAsJsonObject();
+			TpModel.Wild w = TpModel.parse(read(ASSETS.resolve("tpmodels/" + o.get("key").getAsString() + ".json"))).wild();
+			int x = o.get("px").getAsInt();
+			int z = o.get("pz").getAsInt();
+			assertEquals(o.get("turn").getAsInt(), Laying.wildTurn(x, z, w.turns()));
+			assertEquals(o.get("scale").getAsFloat(), Laying.wildScale(x, z, w.least(), w.most()), 1e-4f);
+		}
+	}
+
+	/** They go in the layer that draws a texel or does not, so none may be half there. */
+	@Test
+	void sheetsAreCutOut() throws IOException {
+		assertEquals(26, wild().size());
+
+		for (String name : wild()) {
+			BufferedImage image = ImageIO.read(ASSETS.resolve("textures/block/machine/" + name + ".png").toFile());
+
+			for (int i = 0; i < image.getWidth() * image.getHeight(); i++) {
+				int a = image.getRGB(i % image.getWidth(), i / image.getWidth()) >>> 24;
+				assertTrue(a == 0 || a == 255, name);
+			}
+		}
+	}
+
+	/** Backs are not drawn, so each of the great sheets needs a second face that looks the other way. */
+	@Test
+	void sheetsShowFromBothSides() throws IOException {
+		for (String name : wild()) {
+			for (TpModel.Part p : TpModel.parse(read(ASSETS.resolve("tpmodels/" + name + ".json"))).parts()) {
+				for (TpModel.Quad q : p.lod() == 0 ? p.quads() : List.<TpModel.Quad>of()) {
+					float[] n = BakedTpModel.normal(q.pos());
+					// Nobody sees a well from below.
+					assertTrue(n[1] > 0.99f || p.quads().stream().anyMatch(o -> {
+						float[] m = BakedTpModel.normal(o.pos());
+						return n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < -0.99f && Math.abs(o.pos()[1] - q.pos()[1]) < 1;
+					}), name);
+				}
+			}
+		}
+	}
+
+	/** Leaves are nothing to bump into: what is solid stays by the trunk. */
+	@Test
+	void onlyTrunksAreSolid() throws IOException {
+		for (String name : wild()) {
+			ModelInfo m = ModelInfo.of(name);
+			assertTrue(m.boxes().size() <= 8, "two for each of its shapes at most: " + name);
+
+			for (ModelBox b : m.boxes()) {
+				assertTrue(b.to()[0] - b.from()[0] >= 2 && b.to()[2] - b.from()[2] >= 2, name);
+			}
+		}
+	}
+
+	@Test
+	void farBeginsBeyondTheChunksNearby() {
+		Vec3 at = new Vec3(8, Surfaces.PART_Y, 8);
+		assertFalse(Distance.beyond(at, 56, 0, 0));
+		assertFalse(Distance.beyond(at, 56, 3, 0));
+		assertFalse(Distance.beyond(at, 56, 4, 0), "its near edge is 56 blocks off");
+		assertTrue(Distance.beyond(at, 56, 5, 0));
+		assertTrue(Distance.beyond(at, 56, -5, 0));
+		assertTrue(Distance.beyond(at, 56, 3, 4));
+		assertTrue(Distance.beyond(at.add(0, 60, 0), 56, 0, 0), "from above too");
+	}
+}

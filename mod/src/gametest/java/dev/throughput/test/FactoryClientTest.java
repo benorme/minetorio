@@ -71,7 +71,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
-		if (!getClass().getSimpleName().equals(System.getProperty("throughput.test.only", getClass().getSimpleName()))) {
+		if (!Which.runs(this, true)) {
 			return;
 		}
 
@@ -126,7 +126,26 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			game.getConnection().waitForChunksRender();
 			check(context.computeOnClient(mc -> ThroughputClient.sim().stats().tick()) > 500, "the sim must resume where it was saved");
 			shot(context, "resumed");
+			lateLight(context, game);
 		}
+	}
+
+	/** With the sim stopped at once, what stands in a chunk is still lit when the chunk's light comes after it. */
+	private static void lateLight(ClientGameTestContext context, TestSingleplayerContext game) {
+		game.getServer().runCommand("execute in throughput:gallery run teleport @a 0 78 14 180 50");
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Gallery.DIMENSION);
+		game.getServer().runCommand("execute as @a run throughput goto proving-ground");
+		context.waitFor(mc -> mc.level != null && Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null && ThroughputClient.sim().frame().sections().iterator().hasNext(), 400);
+		game.getServer().runCommand("tick freeze");
+		game.getConnection().waitForChunksRender();
+		context.waitTicks(20);
+		int misread = context.computeOnClient(mc -> DynamicRenderer.INSTANCE.misread(mc.level));
+		int drawn = context.computeOnClient(mc -> DynamicRenderer.INSTANCE.vertices() + DynamicRenderer.INSTANCE.kept());
+		Throughput.LOG.info("TEST late light: {} tiles lit wrong, {} vertices", misread, drawn);
+		shot(context, "late-light");
+		game.getServer().runCommand("tick unfreeze");
+		check(drawn > 0, "something must be drawn in the stopped world");
+		check(misread == 0, misread + " tiles have another light than what stands on them");
 	}
 
 	/** The whole loop: client asks, sim decides, blocks and meshes follow. */
@@ -176,7 +195,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 		}
 
 		for (String model : new String[] {"assembling-machine-2", "steam-engine", "electric-mining-drill", "stone-furnace", "oil-refinery", "bulk-inserter",
-				"locomotive", "gun-turret", "track-curve", "straight-rail", "tree-05", "iron-ore", "transport-belt", "lab"}) {
+				"locomotive", "gun-turret", "rail-ramp", "straight-rail", "tree-05", "iron-ore", "transport-belt", "lab"}) {
 			ChunkData.Entity e = Gallery.get().find(model, 0);
 
 			if (e != null) {

@@ -13,6 +13,7 @@ use crate::build::WorldBuilder;
 use crate::combat_protos::*;
 use crate::entity::Class;
 use crate::proto::EntityData;
+use crate::tune;
 use tp_base::*;
 
 /// Saved state of a turret besides its magazines.
@@ -136,16 +137,25 @@ impl WorldBuilder {
             _ => self.count(false),
         }
     }
-    /// Damage a tree has taken, in stages.
-    pub fn tree(&mut self, id: EntityId, stage: u8) {
+    /// The leaves a tree has lost, in stages, and how grey it is. An export
+    /// that does not tell the latter is given the greatest where all trees
+    /// were, by the air read so far.
+    pub fn tree(&mut self, id: EntityId, stage: u8, grey: Option<u8>) {
         let i = match self.w.ents.locate(id) {
             Some((Class::Tree, i)) => i,
             _ => return self.count(false),
         };
-        let EntityData::Tree { stages, .. } = self.w.protos.entities[self.w.ents.info(id).expect("located").proto.idx()].data else { return };
-        self.w.combat.trees[i].stage = stage.min(stages.saturating_sub(1));
+        let EntityData::Tree { stages } = self.w.protos.entities[self.w.ents.info(id).expect("located").proto.idx()].data else { return };
         let info = self.w.ents.info(id).expect("located");
-        self.w.combat.groves.remove(&(info.surface.0, info.pos.chunk()));
+        let (cx, cy) = info.pos.chunk();
+        let row = &mut self.w.combat.trees[i];
+        row.stage = stage.min(stages.saturating_sub(1));
+        let grey = grey.unwrap_or_else(|| {
+            let thick = self.w.combat.core.pollution(info.surface, cx, cy) >= tune::TREE_SPENT_AIR;
+            if thick && row.stage > 0 { tune::TREE_GREY } else { 0 }
+        });
+        row.grey = grey.min(tune::TREE_GREY);
+        self.w.combat.groves.remove(&(info.surface.0, (cx, cy)));
     }
     /// The slot role of magazines, for `WorldBuilder::slot`.
     pub const AMMO: u8 = role::AMMO;

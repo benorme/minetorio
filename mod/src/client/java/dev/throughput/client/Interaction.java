@@ -30,8 +30,8 @@ import net.minecraft.client.renderer.state.level.BlockOutlineRenderState;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -199,18 +199,24 @@ public final class Interaction {
 
 	/** The placement the player is aiming at, or null when holding nothing that builds. */
 	public static @Nullable Ghost ghost(Minecraft mc) {
-		return mc.player != null && mc.hitResult instanceof BlockHitResult hit && hit.getType() == BlockHitResult.Type.BLOCK
-				? ghost(mc, mc.player.getMainHandItem(), hit) : null;
+		return mc.player != null && mc.hitResult instanceof BlockHitResult ? ghost(mc, mc.player.getMainHandItem()) : null;
 	}
 
-	private static @Nullable Ghost ghost(Minecraft mc, ItemStack stack, BlockHitResult hit) {
+	/** Where a builder points: unlike the game's own, this stops at the surface of water, or a pump would go where the lake bed is. */
+	private static @Nullable BlockHitResult aim(Minecraft mc) {
+		return mc.player.pick(mc.player.blockInteractionRange(), 1, !mc.player.isUnderWater()) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit : null;
+	}
+
+	private static @Nullable Ghost ghost(Minecraft mc, ItemStack stack) {
 		ThroughputClient.View view = ThroughputClient.view(mc.level);
 		Protos protos = view == null ? null : view.sim().protos();
 		String name = stack.get(Throughput.SIM_ITEM);
 		Protos.ItemProto item = protos == null || name == null ? null : protos.item(protos.itemId(name));
 		Protos.EntityProto p = item == null ? null : protos.entity(item.places());
 
-		if (p == null) {
+		BlockHitResult hit = p == null ? null : aim(mc);
+
+		if (hit == null) {
 			return null;
 		}
 
@@ -250,20 +256,21 @@ public final class Interaction {
 		return (size & 1) == 1 ? tile * 256 + 128 : (int) Math.round(aim) * 256;
 	}
 
-	private static void place(UseOnContext context) {
+	private static boolean place(Player player, InteractionHand hand) {
 		Minecraft mc = Minecraft.getInstance();
 		ThroughputClient.View view = ThroughputClient.view(mc.level);
 
-		if (view == null || context.getPlayer() != mc.player || context.getHand() != InteractionHand.MAIN_HAND) {
-			return;
+		if (view == null || player != mc.player || hand != InteractionHand.MAIN_HAND) {
+			return false;
 		}
 
-		Ghost g = ghost(mc, context.getItemInHand(),
-				new BlockHitResult(context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), false));
+		Ghost g = ghost(mc, player.getItemInHand(hand));
 
 		if (g != null) {
 			view.sim().push(Action.build(view.surface(), g.proto, g.x, g.z, g.dir, g.quality, 0));
 		}
+
+		return g != null;
 	}
 
 	/** One outline around the whole machine instead of one of its many blocks; true leaves it to the game. */

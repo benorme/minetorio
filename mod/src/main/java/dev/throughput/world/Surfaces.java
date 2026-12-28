@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
@@ -33,10 +34,15 @@ public final class Surfaces {
 		int bits = 0;
 
 		for (int i = 0; i < Math.min(POOL, surfaces.size()); i++) {
-			bits |= surfaces.get(i).name().startsWith("platform") ? 1 << i : 0;
+			bits |= floats(surfaces.get(i).name()) ? 1 << i : 0;
 		}
 
 		floating = bits;
+	}
+
+	/** Whether a surface of this name is a platform in space. */
+	static boolean floats(String name) {
+		return name.startsWith("platform");
 	}
 
 	public static ResourceKey<Level> dimension(int surface) {
@@ -44,7 +50,7 @@ public final class Surfaces {
 	}
 
 	private static ResourceKey<Level> key(String prefix, int surface) {
-		return ResourceKey.create(Registries.DIMENSION, Throughput.id(prefix + surface));
+		return ResourceKey.create(Registries.DIMENSION, Identifier.fromNamespaceAndPath(Throughput.MOD_ID, prefix + surface));
 	}
 
 	/** -1 when the level is not a sim surface. */
