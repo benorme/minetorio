@@ -875,7 +875,7 @@ def join_tank(s, x, y, way, fluid=None, amount=0, name=None, **more):
     return join_tanks(s, [(x, y, way, fluid, amount, name, more)])[0]
 
 
-def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None, about=None, look=MINUTE):
+def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None, about=None, look=900):
     """A machine with a full tank for every fluid it needs, an empty one for each it makes, and chests with arms."""
     s = Scene(d, "fluid-%s-%s%s" % (what, recipe, tag), 5, "fluid",
               about or plain("%s: %s" % (what, recipe)) + (", with " + with_modules(modules) if modules else ""), bonus=bonus)
