@@ -53,6 +53,7 @@ public final class SimHost implements AutoCloseable {
 	private static final long MAX_LAG = SECOND / 4;
 
 	private static volatile @Nullable SimHost active;
+	private static volatile @Nullable String unopened;
 
 	private final MinecraftServer server;
 	private final NativeWorld world;
@@ -123,8 +124,18 @@ public final class SimHost implements AutoCloseable {
 		return saveFile(server).resolveSibling("players.json");
 	}
 
+	/** Why the factory saved with this world is not running, for whoever plays here; null if all is well. */
+	public static @Nullable String unopened() {
+		return unopened;
+	}
+
 	/** Replaces the running world. Call on the server thread. */
 	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
+		if (unopened != null) {
+			// The next save would be written over the one that could not be read.
+			throw new IOException(unopened);
+		}
+
 		Names.load(Path.of(bundle).resolve("locale.json"));
 		// A snapshot opens as it is; anything else is for the importer.
 		return start(server, bundle.endsWith(".tps") ? NativeWorld.load(Path.of(bundle)) : NativeWorld.fromBundle(bundle), new PlayerIds(server));
@@ -133,6 +144,7 @@ public final class SimHost implements AutoCloseable {
 	/** Resumes the world saved with this Minecraft save, if there is one. */
 	public static void resume(MinecraftServer server) {
 		Path file = saveFile(server);
+		unopened = null;
 
 		if (Files.exists(file)) {
 			Names.load(namesFile(server));
@@ -141,6 +153,10 @@ public final class SimHost implements AutoCloseable {
 				start(server, NativeWorld.load(file), PlayerIds.load(server, playersFile(server)));
 			} catch (IOException e) {
 				Throughput.LOG.error("Could not resume the factory; its save is left untouched", e);
+				String why = String.valueOf(e.getMessage());
+				unopened = (why.contains("snapshot version") ? "The factory in this world was saved by another version of Throughput, and this one cannot open it."
+						: "The factory in this world cannot be opened (" + why + ").")
+						+ " Its save is left as it is. To play, make a new world and open your factory there.";
 			}
 		}
 	}
