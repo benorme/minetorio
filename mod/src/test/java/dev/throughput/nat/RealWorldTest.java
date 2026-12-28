@@ -139,6 +139,10 @@ class RealWorldTest {
 			assertTrue(seen.has(-3, -2) && seen.has(1, 2));
 			assertFalse(seen.has(-4, 0) || seen.has(2, 0) || seen.has(0, 3));
 			assertEquals(0, w.querySeen(1, 0).count());
+		}
+	}
+
+	@Test
 	void marksOfAChunk() throws Exception {
 		try (NativeWorld w = NativeWorld.load(snapshot)) {
 			Protos p = new Protos(w);

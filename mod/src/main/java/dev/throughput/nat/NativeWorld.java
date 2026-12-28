@@ -298,6 +298,8 @@ public final class NativeWorld implements AutoCloseable {
 	/** What a force has seen of a surface. Waits for a tick in progress. */
 	public Seen querySeen(int force, int surface) {
 		return Seen.parse(query(8192, (w, buf, cap) -> lib.querySeen(w, (byte) force, (short) surface, buf, cap)));
+	}
+
 	/** What the Alt view shows in a sim chunk, or null if that still has the sum {@code known}. */
 	public @Nullable Marks queryMarks(int surface, int cx, int cz, long known) {
 		return Marks.parse(query(MARKS_GUESS, (w, buf, cap) -> lib.queryMarks(w, (short) surface, cx, cz, buf, cap)), known);
