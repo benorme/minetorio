@@ -1,9 +1,9 @@
 {
  "name": "sheet-34",
  "family": "Ruins and wrecks",
- "title": "Ruins and wrecks (items 557 to 566)",
+ "title": "Ruins and wrecks (items 557 to 578)",
  "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
- "note": "What stood on Fulgora before you came. Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. All are the works of one people with a way of building of their own: one pale fired clay, cast thin in lifts, stiffened by ribs on the outside, without a bolt, a plate or paint. Wind has worn the crowns and dug into the feet; lightning has run down them and left black glass. Each of the many has two or three looks and stands turned as chance has it.",
+ "note": "What stood on Fulgora before you came. Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. All are the works of one people with a way of building of their own: one pale fired clay, cast thin in lifts, stiffened by ribs on the outside, without a bolt, a plate or paint. Wind has worn the crowns and dug into the feet; lightning has run down them and left black glass. Each of the many has two or three looks and stands turned as chance has it. The ship at the end is ours: bare metal on frames, green primer inside.",
  "groups": [
   {
    "title": "The many, each in all its looks: beside a player, and from above",
@@ -97,6 +97,99 @@
    ]
   },
   {
+   "title": "The ship you came in",
+   "draw": "ruin",
+   "across": 1,
+   "with": {
+    "ground": "coarse_dirt"
+   },
+   "items": [
+    {
+     "n": 567,
+     "key": "crash-site-spaceship",
+     "name": "The ship",
+     "note": "A metal barrel torn open behind, its nose in the ground, the hatch off"
+    }
+   ]
+  },
+  {
+   "title": "What the ship lost on the way down, one of each in the save",
+   "draw": "ruin",
+   "across": 3,
+   "with": {
+    "ground": "coarse_dirt",
+    "tall": 0.45
+   },
+   "items": [
+    {
+     "n": 568,
+     "key": "crash-site-spaceship-wreck-big-1",
+     "name": "Hull, a piece",
+     "note": "On its edge, frames inside"
+    },
+    {
+     "n": 569,
+     "key": "crash-site-spaceship-wreck-big-2",
+     "name": "Engine",
+     "note": "Mouth down, its pump still on it"
+    },
+    {
+     "n": 570,
+     "key": "crash-site-spaceship-wreck-medium-1",
+     "name": "Fin",
+     "note": "Stuck in the ground"
+    },
+    {
+     "n": 571,
+     "key": "crash-site-spaceship-wreck-medium-2",
+     "name": "Tank",
+     "note": "Its pipe torn off"
+    },
+    {
+     "n": 572,
+     "key": "crash-site-spaceship-wreck-medium-3",
+     "name": "Crates",
+     "note": "And the rack that held them"
+    },
+    {
+     "n": 573,
+     "key": "crash-site-spaceship-wreck-small-1",
+     "name": "Frame",
+     "note": "It rolled away"
+    },
+    {
+     "n": 574,
+     "key": "crash-site-spaceship-wreck-small-2",
+     "name": "Bent plates",
+     "note": ""
+    },
+    {
+     "n": 575,
+     "key": "crash-site-spaceship-wreck-small-3",
+     "name": "Small nozzle",
+     "note": ""
+    },
+    {
+     "n": 576,
+     "key": "crash-site-spaceship-wreck-small-4",
+     "name": "Torn skin",
+     "note": ""
+    },
+    {
+     "n": 577,
+     "key": "crash-site-spaceship-wreck-small-5",
+     "name": "Plates and a strut",
+     "note": ""
+    },
+    {
+     "n": 578,
+     "key": "crash-site-spaceship-wreck-small-6",
+     "name": "A plate on a strut",
+     "note": ""
+    }
+   ]
+  },
+  {
    "title": "In the world",
    "pictures": [
     {
@@ -106,14 +199,6 @@
       "z": -320,
       "reach": 60,
       "eyes": [
-       [
-        -8,
-        2,
-        14,
-        -14,
-        7,
-        64
-       ],
        [
         10,
         3,
@@ -132,7 +217,11 @@
        ]
       ]
      },
-     "caption": "A stretch of Fulgora as it lies in your save, every ruin in its place, under its own sky: twice from the ground, and from above. The ground is Minecraft's own, as the mod lays it, but flat here."
+     "caption": "A stretch of Fulgora as it lies in your save, every ruin in its place, under its own sky: from the ground, and from above. The ground is Minecraft's own, as the mod lays it, but flat here."
+    },
+    {
+     "draw": "crash",
+     "caption": "Where you came down, as it lies in your save."
     }
    ]
   }

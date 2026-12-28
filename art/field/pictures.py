@@ -245,26 +245,33 @@ def rock(lib, key, w, ground="grass_block_top"):
     return im
 
 
-HIGH = {"fulgoran-ruin-colossal": 15, "fulgoran-ruin-huge": 10, "fulgoran-ruin-attractor": 12, "crash-site-spaceship": 6}
+HIGH = {"fulgoran-ruin-colossal": 15, "fulgoran-ruin-huge": 10, "fulgoran-ruin-attractor": 12, "crash-site-spaceship": 6.5, "fulgoran-ruin-vault": 6.5, "fulgora-sunk-ruin-medium-tall": 4.4, "crash-site-spaceship-wreck-big-2": 4.4, "crash-site-spaceship-wreck-medium-1": 4.4}
 
 
-def ruin(lib, key, w, ground="dripstone_block"):
+def ruin(lib, key, w, ground="dripstone_block", tall=.25):
     """A ruin in each of its looks: beside a player at eye height, from a little to the right, and from above."""
     (tw, td), out, looks = ITEMS[key]["footprint"], [], max(1, ITEMS[key]["laid"].get("looks", 1))
     cw, high = w // looks - 6, HIGH.get(key, 0)
     for v in range(looks):
         s = Scene(lib).ground(lambda x, z: ground, -64, -64, 64, 24).put(key, 0, 0, v, direction=0, scale=1).person(-tw / 2 - .35, td / 2 + .2)
-        h, a, wide = round(w * (.42 if high > 6 else .25)), math.radians(24), .92 * tw + .4 * td + 1.7
+        h, a, wide = round(w * (.42 if high > 6 else tall)), math.radians(24), (.92 if tw < 10 else 1.25) * tw + .4 * td + 1.7
         fov = 50 if high > 6 else 34
-        far = max(wide / 2 / math.tan(math.radians(fov / 2)) * h / cw, (high + 1.5) / 4 / math.tan(math.radians(fov / 2))) + td / 3
+        far = max(wide / 2 / math.tan(math.radians(fov / 2)) * h / cw, (max(high, 2.6 if tall > .3 else 3.4) + 1.5) / 4 / math.tan(math.radians(fov / 2))) + td / 3
         a = s.eye(cw, h, (far * math.sin(a) - .35, 1.62, far * math.cos(a)), -24, math.degrees(math.atan2(max(high * .42, 1.0) - 1.62, 2 * far)), fov)
         s = Scene(lib).ground(lambda x, z: ground, -64, -64, 64, 24).put(key, 0, 0, v, direction=0, scale=1)
-        up = 2 + (1.5 * max(tw, td * 1.4) + high * .55) / (1 if looks > 1 else 1.7)
+        up = 2 + (1.5 * max(tw, td * 1.4) + high * .55) / (1 if looks > 1 else 1.7 if tw < 12 or tw > 14 else 1.2)
         out.append(stack(a, s.eye(cw, round(w * .22), (up * .42, 2 * up * 1.3 + high * .3, up * .8), -28, -55, 21 if high < 7 else 17)))
     im = Image.new("RGB", (w, out[0].height), (180, 184, 186))
     for v, o in enumerate(out):
         im.paste(o, (v * (cw + 6), 0))
     return im
+
+
+def crash(lib, w):
+    """The ship and what it lost, as they lie in the save: from the ground, and from above."""
+    s = from_save(lib, "1-nauvis", -22, 0, 56, ("container", "simple-entity-with-owner", "tree", "simple-entity"))
+    s.person(1.2, 5.5)
+    return stack(s.eye(w, round(w * .45), (-6, 3, 14), 42, 2, 42), s.eye(w, round(w * .42), (3, 30, 15), 2, -50, 50))
 
 
 FULGORA = (("fulgoran-dust", "dripstone_block"), ("fulgoran-dunes", "packed_mud"), ("fulgoran-sand", "packed_mud"), ("fulgoran-rock", "granite"), ("fulgoran-paving", "deepslate_tiles"), ("fulgoran-walls", "deepslate_bricks"),
@@ -339,4 +346,4 @@ def cliff(lib, key, w, ground="grass_block_top"):
     return stack(stack(a, b), c)
 
 
-PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine, rock, cliff, crater, stony, fish, lake, ruin, fulgora)}
+PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine, rock, cliff, crater, stony, fish, lake, ruin, fulgora, crash)}

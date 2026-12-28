@@ -156,7 +156,7 @@ MINERAL = {                                     # rock and ore as they lie, brok
     "brine": ("#0b343e", "#2a8390", "#9adbd8"), "salt": ("#87918f", "#cad1ce", "#fdfefd"), "fluorite": ("#1d123a", "#573b96", "#b196e2"),
     "greystone": ("#2b2c2d", "#6f706f", "#b2b1ac"), "sandrock": ("#5a4730", "#ab966b", "#e3d8b0"), "ironbed": ("#38241a", "#7b553a", "#b48e68"),          # the ground's own stone, broken open
     "lavastone": ("#101116", "#3d3d44", "#83848c"), "cinder": ("#100b0c", "#372b2c", "#786463"), "ashstone": ("#24241f", "#605f57", "#a09e92"),
-    "skin": ("#24282a", "#7d8586", "#cfd3cf"), "burnt": ("#0c0b0b", "#2d2a28", "#6d655c"), "primer": ("#171b16", "#545c48", "#98a084"),           # a ship: bare metal outside, soot, and the green that keeps the inside from rusting
+    "skin": ("#24282a", "#7d8586", "#cfd3cf"), "burnt": ("#0c0b0b", "#2d2a28", "#6d655c"), "primer": ("#171a17", "#585d50", "#9a9f8d"),           # a ship: bare metal outside, soot, and the green that keeps the inside from rusting
     "kiln": ("#2c261f", "#918874", "#e2d9c3"), "kilnglass": ("#060607", "#191b1d", "#566063"),           # the ruins: fired clay the colour of bone, and what lightning makes of it
     "fishback": ("#1d2b2c", "#4a605f", "#8ba19b"), "fishside": ("#5f7372", "#b3c0b9", "#f2f4ea"), "fishfin": ("#5a2a20", "#a4553f", "#d99a78"),
     "windstone": ("#2f201d", "#7d6354", "#b9a18d"), "shale": ("#1b1b1d", "#46443f", "#8b887b"), "fulgur": ("#17141c", "#524a5c", "#b9afc8"),

@@ -258,6 +258,32 @@ What the game must do:
 
 `laying.json` has answers for all of these rules: `looks`, `cliffs` and `craters`.
 
+## Ruins and wrecks
+
+Ten ruins of Fulgora in `machines/ruins.py`, the ship and eleven pieces of it in `machines/wrecks.py`. The ruins are all of one fired clay,
+the thin parts as flat sheets with two sides, the ribs and blocks solid. The ship is bare metal, with green primer inside.
+
+| quads for one | |
+|---|---|
+| the many: small, medium, stonehenge, big | 17 to 22, 40, 49, 25 |
+| the landmarks: attractor, huge, colossal, vault | 50, 78 or 82, 89, 184 |
+| sunk ones | 20, 23 |
+| the ship; its pieces | 125; 10 to 42 |
+
+All 11,475 ruins of the save together have 377,384 quads, and the densest 32 by 32 tiles 1,485. Counted from the models. There is one version, no far one:
+the big ones are meant to be seen from far off, and what is far costs no more than what is near.
+
+`NOT_YET` in `art/states.py` holds both families back. What the game must do:
+
+1. A ruin's shape code is `look`, its turn `wild`, both by position, as for a rock. Those as wide as long stand by quarters of a turn, the others by
+   halves. All are drawn at size 1. The ship and its pieces have one look and never turn.
+2. `solid` is a table by shape code, as for a cliff: rows from the north-west of the footprint, a value for each block, for direction 0; turn it with the
+   model. A number is how high the block is filled, in blocks. `[from, to]` is a roof: one can walk under it. So the long hall is open from end to end, and
+   a player who gets over the wall of a tower stands on the ground inside. The sheets are too thin for solidity to be taken from the boxes.
+3. Nothing moves and nothing glows: build them into the mesh of the ground. No corner darkening. Take the `.mcmeta` along, as for the trees.
+4. `fulgoran-ruin-attractor` still draws lightning. Its head is at the top of the model, 11.6 blocks up in look 0 and 9.9 in look 1, a little off the middle.
+5. The two chests of the crash site have no drawing; the save has none.
+
 ## Item icons
 
 One picture of 32 by 32 pixels for each of the 314 items and fluids that are not hidden, and for `rocket-part` and `missing`. What can be

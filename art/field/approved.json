@@ -199,5 +199,17 @@
  "fulgoran-ruin-vault": {"design": "decided", "hash": "aba875e9af293302"},
  "fulgoran-ruin-attractor": {"design": "decided", "hash": "9e0d7a85031789a5"},
  "fulgora-sunk-ruin-big": {"design": "decided", "hash": "835c16d9ac802cf5"},
- "fulgora-sunk-ruin-medium-tall": {"design": "decided", "hash": "7b1b2237216b300a"}
+ "fulgora-sunk-ruin-medium-tall": {"design": "decided", "hash": "7b1b2237216b300a"},
+ "crash-site-spaceship": {"design": "decided", "hash": "78cf55717600f5e3"},
+ "crash-site-spaceship-wreck-big-1": {"design": "decided", "hash": "f1f5eea336c09751"},
+ "crash-site-spaceship-wreck-big-2": {"design": "decided", "hash": "841aa4904594010a"},
+ "crash-site-spaceship-wreck-medium-1": {"design": "decided", "hash": "d6c707572e729a26"},
+ "crash-site-spaceship-wreck-medium-2": {"design": "decided", "hash": "078a90c327c62ae2"},
+ "crash-site-spaceship-wreck-medium-3": {"design": "decided", "hash": "a2f01a413b9d3a86"},
+ "crash-site-spaceship-wreck-small-1": {"design": "decided", "hash": "2b8db8197ae7411d"},
+ "crash-site-spaceship-wreck-small-2": {"design": "decided", "hash": "b34b942d7740e5c2"},
+ "crash-site-spaceship-wreck-small-3": {"design": "decided", "hash": "4046f6df45f5dca3"},
+ "crash-site-spaceship-wreck-small-4": {"design": "decided", "hash": "43fca1d3f242a390"},
+ "crash-site-spaceship-wreck-small-5": {"design": "decided", "hash": "d9f5a6ec58cb71eb"},
+ "crash-site-spaceship-wreck-small-6": {"design": "decided", "hash": "a17ad78ea1e9e5e1"}
 }
