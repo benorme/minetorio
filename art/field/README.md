@@ -24,6 +24,8 @@ Names may be patterns: `'*-belt'`. Python and Pillow are all it needs.
 | `items.py` | the table: footprint, wear, shapes, moving parts, what to hide, how it is laid, notes |
 | `laying.py` | the rules for what is laid tile by tile, as code to copy; `laying.json` has answers to test against |
 | `track.py` | how track is laid along its line, in words in `TRACK.md`; `track.json` has it in numbers |
+| `growth.py` | leaves, limbs and bark, drawn on cut-out sheets |
+| `show.py`, `scene.py`, `pictures.py` | sheets of what was decided and not approved, and the places in them |
 | `adopt.py` | moves an approved design's code into its family's module |
 | `regather.py` | every move made so far, with its options and hand edits; recreates `machines/` |
 | `approved.json` | hash of each item as it was last accepted. Written by `--accept` only |
@@ -70,6 +72,17 @@ when anything in the item does. `palette.json` and `glass.json` are for the revi
    order of a set of strings, a helper shared that was not quite the same, a paint missing
    from `PAINT`. If shared code is the cause, give it an option; do not change the look.
 6. `build.py --accept <name>`, then `build.py`. Add the call to the list in `regather.py`.
+
+## Decided, not approved
+
+What no player places (trees, ores, rocks, icons) the owner left to us: "create the sheets for me to skim, but go
+ahead with what you decide". Such an item has the design `decided` in `items.py` and the status `decided` in the
+register, never `approved`; its check compares it with what `--accept` last recorded, since there is no approved file.
+
+    python3 art/field/show.py art/review/sheet-30.json             draws the sheet, and copies it to the owner's Downloads
+    python3 art/field/show.py art/review/sheet-30.json --record    puts its numbers in the register
+
+If the owner asks for a change by number, change the drawing, `--accept` it and draw the sheet again.
 
 ## Changing one
 
@@ -124,6 +137,34 @@ Each inside corner adds one, except on landfill and ice. Plants, stage 0 to 4: b
 the same sheet, in the same light, make one quad (`join`). A patch of 8 by 8 tiles is one chunk:
 its top is one quad in place of 64. Soils cannot join: each tile takes its own drawing. The
 platform's underside joins only from west to east, for each tile of it is drawn mirrored.
+
+## Trees
+
+22 looks, for every kind in the save. Two upright cut-out sheets, crossed, carry the whole tree with its limbs. Near
+by, boughs hang round them and a post stands for the bole; far off, one level sheet covers them for whoever looks down.
+The old trees, made of boxes, took 57 to 63 quads and read as stacks of crates.
+
+| quads | in leaf | thinning | nearly gone | bare | far off |
+|---|---|---|---|---|---|
+| living | 13 to 24 | 12 to 21 | 7 to 18 | 4 to 12 | 5, bare 4 |
+| dead | 8 or 9 | | | | 4 |
+
+The densest forest of the save has 283 trees in a 32 by 32 tile chunk: about 4,700 quads near and 1,400 far.
+
+What the game must do:
+
+1. The shape is the core's tree stage, 0 to 3. Dead trees have one shape, whatever the stage.
+2. Leave out parts whose `lod` is `far` when near, and those that say `near` when far. In the sheets the change is at 56
+   blocks and cannot be seen there; nearer is worth trying. Parts without `lod` are drawn at both.
+3. Turn and size each by `laying.wild(key, px, pz)` from its position in 1/256 tile: trees do not stand on the grid.
+   `laying.json` has answers. Keep it through all stages.
+4. Put them in the chunk's mesh. Do not cut their faces at tile borders or where the light bends, and leave out the
+   corner darkening made for machines: it would double their quads and shows as dark squares on the leaves. One light
+   for the whole tree, that of its foot, is right.
+5. Draw them as cut-out, both windings as given: each sheet has its back already, so culling stays on.
+6. Take the `.mcmeta` along: it keeps the leaves from thinning out in the smaller mip levels (Minecraft's own leaves
+   have the same line).
+7. They reach past their footprint, up to 2.4 tiles from the middle, and stand up to 11 blocks tall at the largest size.
 
 ## What the game must do for these and for nothing else
 

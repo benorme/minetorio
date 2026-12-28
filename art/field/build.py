@@ -35,7 +35,7 @@ import laying                                       # noqa: E402
 import painters                                     # noqa: E402
 import palette                                      # noqa: E402
 import track                                        # noqa: E402
-from items import ITEMS                             # noqa: E402
+from items import DECIDED, ITEMS                    # noqa: E402
 from kit.model import dumps, image, quad            # noqa: E402
 
 
@@ -95,6 +95,9 @@ def files(j, pics):
         w, h = s["frame"]
         for t in {s["texture"], s.get("emissive", s["texture"])}:
             out["textures/%s.png.mcmeta" % t.split(":")[1]] = json.dumps({"animation": {"width": w, "height": h, "frametime": 1}}) + "\n"
+    if ITEMS[j["name"]]["leafy"]:                   # as Minecraft's own leaves are kept from thinning out far off
+        for k in pics:
+            out["textures/block/%s.png.mcmeta" % k] = json.dumps({"texture": {"mipmap_strategy": "dark_cutout"}}) + "\n"
     return out
 
 
@@ -119,9 +122,9 @@ def matches(pattern, j):
     return [p for p in j["parts"] if fnmatch.fnmatchcase(p["name"], pattern) or fnmatch.fnmatchcase(base(p), pattern)]
 
 
-def quads(j):
-    """Total, and what is drawn at once for each shape code."""
-    n = [(p.get("shapes"), sum(len(b["faces"]) for b in p["boxes"])) for p in j["parts"]]
+def quads(j, lod="near"):
+    """Total, and what is drawn at once for each shape code, near or far."""
+    n = [(p.get("shapes"), sum(len(b["faces"]) for b in p["boxes"])) for p in j["parts"] if p.get("lod", lod) == lod]
     codes = sorted({c for s, _ in n for c in s or ()})
     return sum(q for _, q in n), {c: sum(q for s, q in n if s is None or c in s) for c in codes}
 
@@ -130,6 +133,7 @@ def entry(key, j, pics):
     """The item in manifest.json: the table, and what follows from the model."""
     it = ITEMS[key]
     total, by_shape = quads(j)
+    far = quads(j, "far") if any("lod" in p for p in j["parts"]) else None
     moves = [{"part": p["name"], "driver": p.get("anim", {}).get("driver"), "kind": p.get("anim", {}).get("kind"), "means": means}
              for pattern, means in it["moves"].items() for p in matches(pattern, j)]
     e = {"module": it["module"], "design": it["design"], "variant_of": it["variant_of"], "caption": it["caption"],
@@ -143,7 +147,8 @@ def entry(key, j, pics):
          "bits": it["bits"], "laid": it["laid"], "hidden": [{"part": k, "faces": f, "when": w} for k, (f, w) in it["hidden"].items()],
          "sheets": {k: {"texture": "throughput:block/" + sheet(key, k), "size": list(pics[sheet(key, k)].size), "emissive": sheet(key, k) + "_e" in pics, "means": v}
                     for k, v in it["sheets"].items()},
-         "quads": total, "quads_by_shape": None if it["bits"] else by_shape, "quads_laid": quads_laid(key, j), "files": sorted(files(j, pics)), "hash": digest(j, pics)}
+         "quads": total, "quads_by_shape": None if it["bits"] else by_shape,
+         "quads_far": far and (far[1] or far[0]), "quads_laid": quads_laid(key, j), "files": sorted(files(j, pics)), "hash": digest(j, pics)}
     return {k: v for k, v in e.items() if v not in (None, False, {}, [], "")}
 
 
@@ -327,6 +332,9 @@ def check(key):
     """(what differs, table faults, hash, what it was compared with)."""
     j, pics = bake(key)
     now, faults = digest(j, pics), wrong_table(key, j, pics)
+    if ITEMS[key]["design"] == DECIDED:
+        lock = json.loads(LOCK.read_text()).get(key, {}) if LOCK.exists() else {}
+        return [] if lock.get("hash") == now else ["not the recorded version"], faults, now, "the record"
     ref = DIRECTIONS / ITEMS[key]["design"] / "models"
     if not (ref / (key + ".json")).exists():
         lock = json.loads(LOCK.read_text()).get(key) if LOCK.exists() else None
@@ -362,7 +370,7 @@ def answers():
             {"side": s, "pos": [[round(v, 3) + 0. for v in c] for c in pos], "uv": uv} for s, pos, uv in track.all_of(track.mesh(t, piece, q, up), front, back, ends)]})
     laid = [line({k: v for k, v in w.items() if k != "quads"})[:-1] + ',"quads":[\n  ' + ",\n  ".join(map(line, w["quads"])) + "]}" for w in a["track"]]
     worlds = [line({k: v for k, v in w.items() if k != "quads"})[:-1] + ',"quads":[\n  ' + ",\n  ".join(map(line, w["quads"])) + "]}" for w in a["worlds"]]
-    return '{"places":[\n ' + ",\n ".join(map(line, a["places"])) + '],\n"worlds":[\n ' + ",\n ".join(worlds) + '],\n"track":[\n ' + ",\n ".join(laid) + "]}\n"
+    return '{"places":[\n ' + ",\n ".join(map(line, a["places"])) + '],\n"wild":[\n ' + ",\n ".join(map(line, a["wild"])) + '],\n"worlds":[\n ' + ",\n ".join(worlds) + '],\n"track":[\n ' + ",\n ".join(laid) + "]}\n"
 
 
 def track_json():
@@ -384,8 +392,8 @@ def wrong_track():
 
 
 def register():
-    """What the owner has approved: {key: design}."""
-    return {i["key"]: i.get("design") for i in json.loads(REGISTER.read_text())["items"] if i["status"] == "approved"}
+    """What the owner has approved, and what was decided for him and shown: {key: design}."""
+    return {i["key"]: i.get("design") for i in json.loads(REGISTER.read_text())["items"] if i["status"] in ("approved", DECIDED)}
 
 
 def wrong_palette():
@@ -456,6 +464,8 @@ def run_check(keys, whole, accept):
     t, bad, hashes = time.time(), {}, {}
     for key, got, error in each(check, keys):
         diffs, faults, now, how = got or ([error], [], None, "")
+        if accept and now and ITEMS[key]["design"] == DECIDED:      # nothing to prove: the record is what it is held to from now on
+            diffs, how = [], "nothing: recorded"
         if not diffs:
             hashes[key] = now
         print("%-28s %s" % (key, "DIFFERENT" if diffs else "same as " + how), flush=True)
@@ -485,7 +495,7 @@ def run_check(keys, whole, accept):
             bad[k] = ["approved (%s) but not in the table: see README.md" % reg[k]]
         for k, it in ITEMS.items():
             if k not in reg and not it["variant_of"]:
-                bad.setdefault(k, []).append("in the table but not approved in the register")
+                bad.setdefault(k, []).append("in the table but neither approved nor decided in the register")
             elif reg.get(k, it["design"]) != it["design"]:
                 bad.setdefault(k, []).append("the register now has %s, the table %s" % (reg[k], it["design"]))
         stale = [k for k in hashes if old.get(k, {}).get("hash") != hashes[k]]

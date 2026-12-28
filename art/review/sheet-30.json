@@ -1,0 +1,325 @@
+{
+ "name": "sheet-30",
+ "title": "Trees (items 184 to 205)",
+ "note": "All 409,000 trees of the save. These were decided for you, as you asked: nothing waits for an answer, but any number can still be changed. Each is drawn from a real tree. Under each living tree are its four stages, as dirty air takes the leaves.",
+ "groups": [
+  {
+   "title": "Living trees",
+   "draw": "tree",
+   "across": 3,
+   "items": [
+    {
+     "n": 184,
+     "key": "tree-01",
+     "name": "Oak",
+     "note": "English oak: short thick bole, wide dome of dark leaves",
+     "small": "22,473 in the save"
+    },
+    {
+     "n": 185,
+     "key": "tree-07",
+     "name": "Spruce",
+     "note": "Norway spruce: dense dark blue-green cone",
+     "small": "91,415 in the save, the commonest",
+     "with": {
+      "tall": 8.5
+     }
+    },
+    {
+     "n": 186,
+     "key": "tree-02",
+     "name": "Larch",
+     "note": "European larch: airy tiers that turn up at the ends",
+     "small": "17,339 in the save",
+     "with": {
+      "tall": 8.5
+     }
+    },
+    {
+     "n": 187,
+     "key": "tree-02-red",
+     "name": "Larch in autumn",
+     "note": "The same tree, gold before its needles fall",
+     "small": "14,031 in the save",
+     "with": {
+      "tall": 8.5,
+      "ground": "red_sand"
+     }
+    },
+    {
+     "n": 188,
+     "key": "tree-03",
+     "name": "Poplar",
+     "note": "Lombardy poplar: a tall narrow spire, leafy to the ground",
+     "small": "22,876 in the save",
+     "with": {
+      "tall": 9.4
+     }
+    },
+    {
+     "n": 189,
+     "key": "tree-04",
+     "name": "Birch",
+     "note": "Silver birch: white bole, thin crown, hanging twigs",
+     "small": "43,923 in the save",
+     "with": {
+      "tall": 7.6
+     }
+    },
+    {
+     "n": 190,
+     "key": "tree-05",
+     "name": "Hazel thicket",
+     "note": "Coppiced hazel: a round thicket with no trunk",
+     "small": "46,598 in the save",
+     "with": {
+      "tall": 5
+     }
+    },
+    {
+     "n": 191,
+     "key": "tree-06",
+     "name": "Olive",
+     "note": "Old olive: fat split bole, clouds of grey-green leaves",
+     "small": "5,111 in the save",
+     "with": {
+      "tall": 5,
+      "ground": "sand"
+     }
+    },
+    {
+     "n": 192,
+     "key": "tree-06-brown",
+     "name": "Olive, browned",
+     "note": "The same, burnt by drought",
+     "small": "1,688 in the save",
+     "with": {
+      "tall": 5,
+      "ground": "red_sand"
+     }
+    },
+    {
+     "n": 193,
+     "key": "tree-08",
+     "name": "Maple",
+     "note": "Montpellier maple: smooth grey bole, tall full crown",
+     "small": "50,449 in the save",
+     "with": {
+      "tall": 7.8
+     }
+    },
+    {
+     "n": 194,
+     "key": "tree-08-brown",
+     "name": "Maple, brown",
+     "note": "The same, turned brown",
+     "small": "13,727 in the save",
+     "with": {
+      "tall": 7.8,
+      "ground": "coarse_dirt"
+     }
+    },
+    {
+     "n": 195,
+     "key": "tree-08-red",
+     "name": "Maple, red",
+     "note": "The same, turned dull red",
+     "small": "3,962 in the save",
+     "with": {
+      "tall": 7.8,
+      "ground": "coarse_dirt"
+     }
+    },
+    {
+     "n": 196,
+     "key": "tree-09",
+     "name": "Thorn",
+     "note": "Umbrella thorn: a flat green table on spread limbs",
+     "small": "15,018 in the save",
+     "with": {
+      "tall": 5.8,
+      "ground": "sand"
+     }
+    },
+    {
+     "n": 197,
+     "key": "tree-09-brown",
+     "name": "Thorn, dry",
+     "note": "The same, straw-brown",
+     "small": "2,830 in the save",
+     "with": {
+      "tall": 5.8,
+      "ground": "sand"
+     }
+    },
+    {
+     "n": 198,
+     "key": "tree-09-red",
+     "name": "Thorn, red",
+     "note": "The same, rust-red",
+     "small": "393 in the save",
+     "with": {
+      "tall": 5.8,
+      "ground": "red_sand"
+     }
+    }
+   ]
+  },
+  {
+   "title": "Dead trees",
+   "draw": "tree",
+   "across": 4,
+   "with": {
+    "stages": false
+   },
+   "items": [
+    {
+     "n": 199,
+     "key": "dead-grey-trunk",
+     "name": "Dead oak stump",
+     "note": "Hollow grey bole, snapped off above a man's head",
+     "small": "22,048 in the save",
+     "with": {
+      "tall": 6
+     }
+    },
+    {
+     "n": 200,
+     "key": "dead-tree-desert",
+     "name": "Dead desert tree",
+     "note": "Camel thorn, bleached and bent where it dried",
+     "small": "10,459 in the save",
+     "with": {
+      "tall": 6,
+      "ground": "red_sand"
+     }
+    },
+    {
+     "n": 201,
+     "key": "dry-tree",
+     "name": "Dead spruce pole",
+     "note": "Dead on its feet, twigs snapped short",
+     "small": "6,651 in the save",
+     "with": {
+      "tall": 6
+     }
+    },
+    {
+     "n": 202,
+     "key": "dry-hairy-tree",
+     "name": "Lichen-hung oak",
+     "note": "Dying oak, curtains of beard lichen on every limb",
+     "small": "6,155 in the save",
+     "with": {
+      "tall": 7
+     }
+    },
+    {
+     "n": 203,
+     "key": "dead-dry-hairy-tree",
+     "name": "Fallen tree",
+     "note": "Blown over: root plate up, limbs in the air",
+     "small": "9,588 in the save",
+     "with": {
+      "tall": 4.6
+     }
+    },
+    {
+     "n": 204,
+     "key": "ashland-lichen-tree",
+     "name": "Charred tree (Vulcanus)",
+     "note": "Charcoal, frosted with the pale lichen of new lava",
+     "small": "2,664 in the save",
+     "with": {
+      "tall": 6.4,
+      "ground": "tuff"
+     }
+    },
+    {
+     "n": 205,
+     "key": "ashland-lichen-tree-flaming",
+     "name": "Charred tree, alight",
+     "note": "The same, its cracks still glowing",
+     "small": "213 in the save",
+     "with": {
+      "tall": 6.4,
+      "ground": "smooth_basalt"
+     }
+    }
+   ]
+  },
+  {
+   "title": "In the world",
+   "pictures": [
+    {
+     "draw": "among_machines",
+     "caption": "Round a small works, beside machines you approved."
+    },
+    {
+     "draw": "place",
+     "with": {
+      "surface": "1-nauvis",
+      "at": [
+       -752,
+       -2672
+      ],
+      "reach": 44,
+      "eye": [
+       3,
+       1.62,
+       30
+      ],
+      "yaw": -8,
+      "pitch": 7,
+      "clear": 3.4,
+      "person": [
+       1.5,
+       25.5
+      ]
+     },
+     "caption": "A forest of your save from inside: every tree where it stands there, with the leaves it has left."
+    },
+    {
+     "draw": "place",
+     "with": {
+      "surface": "1-nauvis",
+      "at": [
+       -752,
+       -2672
+      ],
+      "reach": 44,
+      "eye": [
+       0,
+       30,
+       42
+      ],
+      "yaw": 0,
+      "pitch": -28,
+      "fov": 62
+     },
+     "caption": "The same forest from the air."
+    },
+    {
+     "draw": "near_and_far",
+     "with": {
+      "keys": [
+       "tree-01",
+       "tree-07",
+       "tree-02",
+       "tree-03",
+       "tree-04",
+       "tree-05",
+       "tree-06",
+       "tree-08",
+       "tree-09",
+       "tree-08-red"
+      ]
+     },
+     "caption": "What keeps the game fast: past about 56 blocks a tree is drawn with 5 surfaces in place of 13 to 24."
+    }
+   ]
+  }
+ ],
+ "family": "Trees",
+ "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+}
