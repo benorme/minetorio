@@ -834,6 +834,7 @@ impl World {
                 self.inv.set_bar(&mut self.ents, inv, bar);
                 self.changed(entity);
             }
+            ActionKind::Sort { entity, role } => self.sort(entity, role)?,
             ActionKind::Flip { entity } => match self.mirror(entity) {
                 Some(done) => done?,
                 None => self.flip(entity)?,
@@ -984,6 +985,27 @@ impl World {
             return Err(Reject::NotSupported);
         }
         self.inventory_of(id, r).ok_or(Reject::NotSupported)
+    }
+
+    /// What players may sort: storage, whose slots mean nothing by themselves.
+    fn sort(&mut self, id: EntityId, r: InvRole) -> Result<(), Reject> {
+        let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
+        let store = match (class, r) {
+            (Class::Chest, role::MAIN | role::TRASH) => true,
+            (Class::Stock, role::MAIN) => self.rails.stock[i].kind == stock::CARGO,
+            _ => false,
+        };
+        let inv = self.inventory_of(id, r).filter(|_| store).ok_or(Reject::NotSupported)?;
+        let protos = self.protos.clone();
+        if self.inv.sort(inv, |item, quality| protos.signals.sort_key(item, quality)) {
+            // There may be more empty slots, but no item came or went.
+            match class {
+                Class::Stock => self.stock_sorted(i),
+                _ => self.inv.wake_remove(&mut self.ents, inv),
+            }
+            self.modules_changed(id, r); // nothing sleeps on trash
+        }
+        Ok(())
     }
 
     pub(crate) fn rect(&self, info: &EntityInfo) -> TileRect {

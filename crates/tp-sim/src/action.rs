@@ -78,6 +78,9 @@ state_enum! {
         17 => SetObstacles { surface: SurfaceId, tiles: Vec<(Pos, bool)> },
         /// Create a surface with this name, unless there is one.
         18 => OpenSurface { name: String },
+        /// Put the contents of a chest or cargo wagon in order: the kinds as they
+        /// are displayed, full stacks first. Filters and the bar stay.
+        19 => Sort { entity: EntityId, role: u8 },
         // --- circuits ---
         /// Add or cut a red or green wire.
         40 => WireSignal { a: WireEnd, b: WireEnd, green: bool, on: bool },

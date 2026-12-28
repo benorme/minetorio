@@ -57,6 +57,9 @@ pub const LANE_OFFSET: i32 = 60;
 /// kind's minimum. 63 stood at the one, 11 at the other, 11 above, none below.
 pub const WELL_FLOOR: u32 = 5;
 
+/// VERIFY: sorting puts the better ones of an item after the plain ones.
+pub const SORT_BEST_LAST: bool = true;
+
 // --- fluids ---
 
 /// Measured on 34 full pumpjacks, all between 500 and 507 of 1000: an extractor
