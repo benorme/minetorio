@@ -1356,9 +1356,14 @@ first moves, a network when it has both somebody who gives and somebody who want
 them at a time. What a world had counted before it came here (`Before`) goes into "all" only.
 
 **Asking.** `World::ask` takes a `Question` and changes nothing. `text.rs` reads one from
-`kind=items&span=1h&top=10` and writes the answer as JSON or a table; `tp-cli stats`
-and `tp_statistics` are both this one. `World::idle` goes through all machines and
+`kind=items&span=1h&top=10` and writes the answer as JSON or a table; `tp-cli stats`,
+`tp_statistics` and the mod's screen are all this one. `World::idle` goes through all machines and
 says how many stand still for want of what; only when asked.
+
+**In the mod** a client sends the text (`AskPayload`), a thread of its own at the server asks the
+core and packs the JSON (`AnswerPayload`), so a guest sees what the host sees and no tick or frame
+waits. The screen asks twice a second while it is open, and not at all when it is not. The figures
+are those of the player's own force.
 
 **Not to be had:** electricity on a surface with free power is not metered, and the answer says so
 (`free_power`). Of the time before an import only the totals of items and fluids are known.

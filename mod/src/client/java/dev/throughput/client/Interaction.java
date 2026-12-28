@@ -5,6 +5,7 @@ import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.screen.Facts;
 import dev.throughput.client.screen.PowerHistory;
+import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.client.screen.Style;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
@@ -50,8 +51,9 @@ import org.jspecify.annotations.Nullable;
  * for every change, and alters nothing itself. Client thread.
  */
 public final class Interaction {
-	public static final KeyMapping ROTATE = new KeyMapping("key.throughput.rotate", InputConstants.KEY_R,
-			KeyMapping.Category.register(Throughput.id("factory")));
+	private static final KeyMapping.Category KEYS = KeyMapping.Category.register(Throughput.id("factory"));
+	public static final KeyMapping ROTATE = new KeyMapping("key.throughput.rotate", InputConstants.KEY_R, KEYS);
+	public static final KeyMapping STATISTICS = new KeyMapping("key.throughput.statistics", InputConstants.KEY_K, KEYS);
 	private static final int CLEAR = 0xFFE0A030;
 	private static final int BLOCKED = 0xFFC03028;
 	/** Around the machine looked at: as faint as the game's own outline. */
@@ -72,6 +74,7 @@ public final class Interaction {
 
 	static void register() {
 		KeyMappingHelper.registerKeyMapping(ROTATE);
+		KeyMappingHelper.registerKeyMapping(STATISTICS);
 		ClientTickEvents.START_CLIENT_TICK.register(Interaction::use);
 		ClientTickEvents.END_CLIENT_TICK.register(Interaction::tick);
 		HudElementRegistry.addLast(Throughput.id("target"), Interaction::hud);
@@ -192,6 +195,10 @@ public final class Interaction {
 
 		carriage = view == null ? -1 : carriage(mc, view);
 		target = carriage >= 0 ? view.sim().detail(carriage) : e == null ? null : view.sim().detail(e.id());
+
+		while (STATISTICS.consumeClick()) {
+			mc.gui.setScreen(new StatisticsScreen());
+		}
 
 		while (ROTATE.consumeClick()) {
 			int step = mc.hasShiftDown() ? 12 : 4;

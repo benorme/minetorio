@@ -52,7 +52,8 @@ it cannot be lost again. Run it before a merge that touches machines, arms, belt
     tp-cli stats <world.tps> [--ticks N] [--json] [kind=... name=value ...]...
 
 Runs the world for so many ticks and answers questions about it; each `kind=` begins a new one.
-Without `--json` a table for people, with it one line of JSON to a question.
+Without `--json` a table for people, with it one line of JSON to a question. In a running game the mod's screen
+(key K) asks the same.
 
 | Word | Means |
 | --- | --- |
@@ -67,6 +68,13 @@ Without `--json` a table for people, with it one line of JSON to a question.
 | `force`, `net` | whose figures, which electric network |
 
 `trend` is the last quarter of the span against the first: 0.5 is half as much. To find a fault:
+
+In a running game a program on the same computer can ask too, if `config/throughput.properties` in the
+game's folder says `statistics-port=8157` (any port; without the line there is no such service):
+
+    curl 'http://127.0.0.1:8157/statistics?kind=items&span=10m&sort=falling&top=20'
+
+It only answers, one question at a time, and hears nobody but this computer.
 
 - **Which item falls?** `tp-cli stats w.tps --ticks 36000 kind=items span=10m sort=falling top=20`. Do not
   trust the top of the list at once: what is made from a thing falls with it. Look at the raw

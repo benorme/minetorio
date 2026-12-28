@@ -69,6 +69,11 @@ final class Icons {
 		return new Item(Throughput.stack(p, item, p.baseQuality, 1), marks);
 	}
 
+	/** A thing of which only the name is known. */
+	static Icon named(String name) {
+		return picture(name);
+	}
+
 	private static Icon picture(String name) {
 		if (ItemIcons.missing(name)) {
 			return letters(initials(name), Style.TEXT, 0xFF3A4644);
