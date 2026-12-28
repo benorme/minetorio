@@ -283,5 +283,29 @@ def swarm(lib, w, count=260, h=1300):
     return labelled(im, [(w / 2, 28, "%d creatures, walls and turrets: %s quads drawn" % (len(put), format(s.drawn, ",")))], 26)
 
 
+def crawler(s, size, at=(0, 0), heading=0, bend=.55, wave=9, travel=0, pose=None):
+    """A whole demolisher: its head at a place, the rings and the tail behind on a winding path."""
+    k = {"small": .5, "medium": .75, "big": 1.0}[size]
+    name = size + "-demolisher"
+    lib = s.lib
+    mark = ITEMS[name + "-segment"]["laid"]["at"]
+    x, z = at
+    s.put(name, x, z, 0, heading * 16 / math.tau, 1, {**(pose or {}), "travel": travel})
+    far = (lib.model(lib.get(name))["attach"]["next"][2] / 32 - ITEMS[name]["footprint"][1] / 2)
+    gone, i = 0.0, 0
+    turn = lambda d: heading + bend * math.sin(d / (wave * k)) - bend * 0      # noqa: E731
+    step, n = far, 40
+    for i in range(n + 1):
+        t = i / (n - 1)
+        own = k * (.66 + .82 * min(1, (i + 2) / 6) * max(0, 1 - t) ** .8) if i < n else .64 * k
+        for _ in range(8):
+            a = turn(gone)
+            x, z, gone = x - math.sin(a) * step / 8, z + math.cos(a) * step / 8, gone + step / 8
+        key = name + ("-segment" if i < n else "-tail")
+        s.put(key, x, z, 0, turn(gone) * 16 / math.tau, own / ITEMS[key]["laid"]["at"], {"travel": travel - .12 * i})
+        step = own
+    return s
+
+
 PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine,
                                     creature, sizes, outlines, poses, swarm)}

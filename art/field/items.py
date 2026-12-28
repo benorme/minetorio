@@ -30,6 +30,7 @@ Lengths are pixels, 32 to a tile. Drivers: `work` seconds spent working, `progre
 `arm_rot` and `aim` turns clockwise from the model's north, `arm_ext` how far an arm
 reaches, `travel` tiles rolled.
 build.py checks the table against the models and puts it in manifest.json."""
+import math
 from painters import EARLY, LATE, MIDDLE, NEW
 
 ITEMS = {}
@@ -506,3 +507,12 @@ for key, size, caption in (("small-worm-turret", (2, 2), "Lamprey, stood up out 
 BREATHE = "swells and falls back while it lives, slowly"
 item("biter-spawner", "nests", (5, 5), MIDDLE, DECIDED, "The captive nest as it lives wild: pitted flesh between tusks", laid=dict(rule="creature"), moves={"lungs*": BREATHE, "crown": BREATHE})
 item("spitter-spawner", "nests", (5, 5), MIDDLE, DECIDED, "Potter wasps' jars, seven of them, open and full of acid", laid=dict(rule="creature"), moves={"jars*": BREATHE})
+CRAWLS = {"leg_*": "walks with `travel`; a wave runs down the animal if each ring adds its place in the row times .12 to the phase"}
+for size, at, tail, caption in (("small", .68, .40, "smooth plates"), ("medium", 1.02, .60, "a boss on each shoulder of every ring, a horn on the shield"),
+                                ("big", 1.36, .80, "a horn on every ring, three on the shield")):
+    n = dict(small=3, medium=5, big=6)[size]
+    key = size + "-demolisher"
+    item(key, "demolishers", (n, n), LATE, DECIDED, "Giant millipede in slabs of basalt, with a shield for a plough: " + caption, laid=dict(rule="creature"), moves={"jaw_*": "`attack`: opens to a half, shuts to 1"},
+         attach={"next": "where its first ring begins"})
+    item(key + "-segment", "demolishers", (math.ceil(6 * at), 2), LATE, DECIDED, "One ring of it, drawn at scale %s: the game scales it to the ring it is" % at, laid=dict(rule="ring", at=at), moves=CRAWLS, attach={"next": "the middle of the next ring lies here"})
+    item(key + "-tail", "demolishers", (math.ceil(size == "small" and 2 or size == "medium" and 3 or 4),) * 2, LATE, DECIDED, "Its last ring, a spike to prop itself with", laid=dict(rule="ring", at=tail))

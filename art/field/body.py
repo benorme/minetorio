@@ -90,6 +90,8 @@ def hull(b, planes, skin, keep=None, tol=TOL, least=1.0):
     for (n, _), poly in zip(planes, cut_by(planes)):
         if not poly or keep and not keep(n):
             continue
+        if max(abs(v) for p in poly for v in p) > 1500:
+            raise ValueError("a solid that is open below or behind runs on for ever: give it a plane to end at")
         area = tuple(sum(v) / 2 for v in zip(*(_cross(minus(p, poly[0]), minus(q, poly[0])) for p, q in zip(poly[1:], poly[2:]))))
         if math.sqrt(_dot(area, area)) >= least:
             facet(b, poly, skin, n, tol=tol)
