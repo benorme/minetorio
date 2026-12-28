@@ -504,6 +504,24 @@ def corners(lo, hi, rot=None):
     return [spin(p, rot) for p in out] if rot else out
 
 
+def quad(box, d):
+    """Face `d` of an exported box: its corners as (x, y, z) and as texels, both top-left,
+    bottom-left, bottom-right, top-right as seen from outside."""
+    n, ua, us, va, vs = DIRS[d]
+    lo, hi, (u0, v0, u1, v1) = box["from"], box["to"], box["faces"][d]
+    at, a = [0, 0, 0], 3 - ua - va
+    at[a] = hi[a] if n[a] > 0 else lo[a]
+    pos = []
+    for right, down in ((0, 0), (0, 1), (1, 1), (1, 0)):
+        at[ua] = (hi if (us > 0) == bool(right) else lo)[ua]
+        at[va] = (hi if (vs > 0) == bool(down) else lo)[va]
+        pos.append(tuple(at))
+    if "rotation" in box:
+        q = box["rotation"]
+        pos = [spin(p, (q["axis"], q["angle"], q["origin"])) for p in pos]
+    return pos, [(u0, v0), (u0, v1), (u1, v1), (u1, v0)]
+
+
 def anim(kind, pivot, axis, driver, scale=1, offset=0, rate=1, wave="none"):
     """value = offset + scale * wave(rate * driver); degrees or pixels."""
     a = {"kind": kind, "pivot": list(pivot), "axis": list(axis), "driver": driver, "scale": scale}
