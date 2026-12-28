@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 13;
+	public static final int ABI_VERSION = 16;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;

@@ -30,11 +30,20 @@ enum Sort {
     Name,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum What {
+    /// Something counted, by its name in [`KINDS`].
+    Counted(&'static str),
+    /// The machines that stand still.
+    Idle,
+    /// What there is to ask for.
+    World,
+}
+
 /// A question as it was asked.
 #[derive(Clone, Debug)]
 pub struct Asked {
-    /// `None` for the machines that stand still.
-    kind: Option<&'static str>,
+    what: What,
     q: Question,
     sort: Sort,
     top: usize,
@@ -46,6 +55,7 @@ pub struct Told {
     answer: Answer,
     idle: Vec<Idle>,
     surfaces: Vec<String>,
+    forces: Vec<String>,
 }
 
 /// `%20` and `+`, as in an address.
@@ -126,13 +136,15 @@ impl World {
             }
         }
         let kind = kind.ok_or("kind is missing")?;
-        let kind = if kind == "idle" {
-            None
-        } else {
-            let known = || KINDS.map(|k| k.0).join(", ");
-            let (name, k) = KINDS.iter().find(|k| k.0 == kind).ok_or_else(|| format!("no kind {kind:?}; there are: {}, idle", known()))?;
-            q.kind = *k;
-            Some(*name)
+        let what = match kind.as_str() {
+            "idle" => What::Idle,
+            "world" => What::World,
+            _ => {
+                let known = || KINDS.map(|k| k.0).join(", ");
+                let (name, k) = KINDS.iter().find(|k| k.0 == kind).ok_or_else(|| format!("no kind {kind:?}; there are: {}, idle, world", known()))?;
+                q.kind = *k;
+                What::Counted(name)
+            }
         };
         for n in &names {
             let p = &self.protos;
@@ -144,15 +156,18 @@ impl World {
             };
             q.keys.push(id.ok_or(format!("nothing is called {n:?}"))? as u32);
         }
-        Ok(Asked { kind, q, sort, top })
+        Ok(Asked { what, q, sort, top })
     }
 
     pub fn tell(&self, a: Asked) -> Told {
-        let (answer, idle) = match a.kind {
-            Some(_) => (self.ask(&a.q), vec![]),
-            None => (Answer { time: self.stats.time, age: self.stats.age, ..Default::default() }, self.idle(a.q.surface, a.q.force)),
+        let now = Answer { time: self.stats.time, age: self.stats.age, ..Default::default() };
+        let (answer, idle) = match a.what {
+            What::Counted(_) => (self.ask(&a.q), vec![]),
+            What::Idle => (now, self.idle(a.q.surface, a.q.force)),
+            What::World => (now, vec![]),
         };
-        Told { asked: a, answer, idle, surfaces: self.surfaces.iter().map(|s| s.name.clone()).collect() }
+        let surfaces = self.surfaces.iter().map(|s| s.name.clone()).collect();
+        Told { asked: a, answer, idle, surfaces, forces: self.forces().map(|f| f.1.to_string()).collect() }
     }
 }
 
@@ -289,13 +304,27 @@ impl Told {
         let (a, q, power) = (&self.answer, &self.asked.q, self.asked.q.kind == Kind::Power);
         let mut j = Json(String::new());
         j.open('{');
-        j.named("kind", self.asked.kind.unwrap_or("idle"));
+        let kind = match self.asked.what {
+            What::Counted(k) => k,
+            What::Idle => "idle",
+            What::World => "world",
+        };
+        j.named("kind", kind);
         j.named("surface", q.surface.map_or("all", |s| self.surface(s)));
         // Ticks run here, and before the world came here.
         j.put("tick", a.time);
         j.put("age_before", a.age);
-        if self.asked.kind.is_none() {
-            self.idle_json(p, &mut j);
+        if !matches!(self.asked.what, What::Counted(_)) {
+            if self.asked.what == What::Idle {
+                self.idle_json(p, &mut j);
+            } else {
+                self.names(p).into_iter().for_each(|(k, v)| {
+                    j.key(k);
+                    j.open('[');
+                    v.iter().for_each(|n| j.text(n));
+                    j.close(']');
+                });
+            }
             j.close('}');
             return j.0;
         }
@@ -347,11 +376,30 @@ impl Told {
             j.close(']');
             j.key("networks");
             j.open('[');
-            a.nets.iter().for_each(|n| self.net_json(n, &mut j));
+            self.nets().iter().for_each(|n| self.net_json(n, &mut j));
             j.close(']');
         }
         j.close('}');
         j.0
+    }
+
+    /// What can stand in a question.
+    fn names<'a>(&'a self, p: &'a Prototypes) -> [(&'static str, Vec<&'a str>); 5] {
+        [
+            ("kinds", KINDS.iter().map(|k| k.0).chain(["idle", "world"]).collect()),
+            ("spans", SPANS.to_vec()),
+            ("surfaces", self.surfaces.iter().map(|s| s.as_str()).collect()),
+            ("forces", self.forces.iter().map(|s| s.as_str()).collect()),
+            ("qualities", p.qualities.iter().map(|q| q.0).collect()),
+        ]
+    }
+
+    /// The largest first.
+    fn nets(&self) -> Vec<&NetLine> {
+        let mut v: Vec<&NetLine> = self.answer.nets.iter().collect();
+        v.sort_by_key(|n| (std::cmp::Reverse(n.now[of::DEMAND].max(n.now[of::OFFERED])), n.net));
+        v.truncate(self.asked.top);
+        v
     }
 
     fn net_json(&self, n: &NetLine, j: &mut Json) {
@@ -435,7 +483,11 @@ impl Told {
         let (a, q, power) = (&self.answer, &self.asked.q, self.asked.q.kind == Kind::Power);
         let mut t = String::new();
         let place = q.surface.map_or("all surfaces", |s| self.surface(s));
-        if self.asked.kind.is_none() {
+        if self.asked.what == What::World {
+            self.names(p).iter().for_each(|(k, v)| _ = writeln!(t, "{k}: {}", v.join(", ")));
+            return t;
+        }
+        if self.asked.what == What::Idle {
             let _ = writeln!(t, "{:<32} {:<22} {:>6} {:>8} {:>6}  idle for want of", "machine", "surface", "count", "working", "slow");
             for i in self.idle_lines() {
                 let name = p.entities.name(i.proto.idx());
@@ -450,7 +502,8 @@ impl Told {
             return t;
         }
         let shown = a.ticks as f64 / MINUTE;
-        let _ = writeln!(t, "{} on {place}, {} ({} minutes counted)", self.asked.kind.unwrap_or(""), SPANS[q.span], short(shown));
+        let What::Counted(kind) = self.asked.what else { return t };
+        let _ = writeln!(t, "{kind} on {place}, {} ({} minutes counted)", SPANS[q.span], short(shown));
         let unit = self.unit();
         let [one, two] = self.sides();
         let rate = if power { "kW" } else { "/min" };
@@ -468,7 +521,7 @@ impl Told {
             }
             t.push('\n');
         }
-        for n in &a.nets {
+        for n in self.nets() {
             let watts = |i: usize| short((n.now[i] as f64 * unit * SECOND / 1000.0).round());
             let part = if n.now[of::DEMAND] == 0 { 100.0 } else { n.now[of::GOT] as f64 / n.now[of::DEMAND] as f64 * 100.0 };
             let _ = writeln!(

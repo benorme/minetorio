@@ -977,6 +977,11 @@ fn built_worlds_equal_those_made_by_actions() {
     for t in 0..12_000 {
         d.run(1);
         w.tick();
+        if t == 0 {
+            // Players' building is counted, an import is not.
+            tp_sim::testing::forget_stats(&mut d.world);
+            tp_sim::testing::forget_stats(&mut w);
+        }
         if t < 50 || t % 20 == 0 {
             assert_eq!(d.world.checksum(), w.checksum(), "tick {t}");
         }
