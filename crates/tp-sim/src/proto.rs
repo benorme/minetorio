@@ -354,6 +354,7 @@ state_enum! {
     /// `bp` kind are basis points.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub enum TechEffect {
+        /// Opens something the sim holds nobody back from: a planet, a quality, a tool.
         0 => Other {},
         1 => HandSize { add: u32 },
         2 => BulkHandSize { add: u32 },
@@ -416,6 +417,13 @@ state_struct! {
         pub max_level: u32,
         pub needs: Vec<TechId>,
         pub effects: Vec<TechEffect>,
+    }
+}
+
+impl TechProto {
+    /// Whether it opens anything, or only makes what there is faster or richer.
+    pub fn opens(&self) -> bool {
+        self.effects.iter().any(|e| matches!(e, TechEffect::Other {} | TechEffect::UnlockRecipe { .. }))
     }
 }
 

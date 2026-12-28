@@ -1,0 +1,9 @@
+game -Ponly=PolesClientTest
+game -Ponly=SurviveTest
+game -Ponly=FlatWorldTest
+game -Ponly=PlacingClientTest
+game -Ponly=InteractionClientTest
+game -Ponly=TwoPlayersTest
+game -Ponly=FactoryClientTest
+java
+rust

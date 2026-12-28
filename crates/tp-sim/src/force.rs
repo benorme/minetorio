@@ -136,6 +136,14 @@ impl Force {
             self.levels[t.idx()] < p.max_level.max(1) && p.needs.iter().all(|n| self.levels[n.idx()] > 0)
         })
     }
+    /// To one that knows nothing: every technology that opens something, with all
+    /// that comes with it.
+    pub(crate) fn open_all(&mut self, techs: &Table<TechProto>) {
+        for (t, (_, p)) in techs.iter().enumerate().filter(|(_, (_, p))| p.opens()) {
+            self.levels[t] = 1;
+            p.effects.iter().for_each(|e| self.bonuses.apply(e));
+        }
+    }
 }
 
 impl Force {

@@ -321,11 +321,11 @@ pub unsafe extern "C" fn tp_world_load(p: *const u8, len: u32, out: *mut *mut c_
     })
 }
 
-/// A new world with the prototypes of `w` and nothing built; `researched` is 0 for
-/// one that knows nothing, or it begins with what `w` has researched.
+/// A new world with the prototypes of `w` and nothing built; `open` is 0 for one that
+/// knows nothing, or it knows all that opens something and no bonus.
 #[no_mangle]
-pub unsafe extern "C" fn tp_world_fresh(w: *mut c_void, researched: u32, out: *mut *mut c_void) -> i32 {
-    code(on_world(w, |h| match h.read()?.fresh(researched != 0) {
+pub unsafe extern "C" fn tp_world_fresh(w: *mut c_void, open: u32, out: *mut *mut c_void) -> i32 {
+    code(on_world(w, |h| match h.read()?.fresh(open != 0) {
         Some(core) => {
             out.write(Box::into_raw(Box::new(Handle::new(core))).cast());
             Ok(OK)

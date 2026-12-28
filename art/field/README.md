@@ -366,8 +366,8 @@ What the game must do:
 all. `--accept` records them in `effects.json`, `--check` compares with that record, and `art/build.py` puts them into the mod's
 `textures/block/effect`, as it does with the icons. They are decided, not approved.
 
-What holds for all: a texel is there or it is not, so nothing has to be sorted and one draw does for all of them. Both sides are multiples
-of 16, because they lie in the atlas of blocks: one narrower picture would cost every block in the game a mipmap level. 16 texels are a block.
+What holds for all but `smoke`, `steam` and `dust`, which are soft (see below): a texel is there or it is not, so nothing has to be sorted and one draw does for all of
+them. Both sides are multiples of 16, because they lie in the atlas of blocks: one narrower picture would cost every block in the game a mipmap level. 16 texels are a block.
 
 **What flies** lies along its way: across is its width, up is where it flies. The picture leaves room beside the light, so it has to be drawn wider than
 the plain stripe is now. In blocks (these are for `Shots.LOOKS`, where there is a picture):
@@ -385,32 +385,34 @@ the plain stripe is now. In blocks (these are for `Shots.LOOKS`, where there is 
 What gives its own light: `ray`, `lightning` and `flame` with their hits and muzzles, `bullet` and `bullet-muzzle`, `shell-muzzle`, `shell-hit`, `rocket-hit`, `sparks`. The smoke in those
 is drawn as black soot, so that it does not shine by night. The rest takes the light of its place.
 
-**What faces the camera**: `<name>-muzzle`, `<name>-hit`, `flame-cloud`, `death`, `smoke`, `steam`, `dust`, `sparks`. Square frames, one below another. How long each frame should be there,
-in ticks of the sim: `FACING` in `effects.py`; four for all, as the mod has it now, does as well, but a muzzle flash wants two and the great explosion six. `flame-hit` and `sparks`
+**What faces the camera**: `<name>-muzzle`, `<name>-hit`, `flame-cloud`, `death`, `smoke`, `steam`, `dust`, `sparks`. Square frames, one below another; those of `smoke`, `steam` and `dust` are not
+in turn, they are four puffs to choose from. How long each frame should be there, in ticks of the sim: `FACING` in `effects.py`; four for all, as the mod has it now, does as well, but a muzzle flash wants two and the great explosion six. `flame-hit` and `sparks`
 go round without a seam; `flame-hit` serves for any fire. `death` belongs where a creature dies, `shell-hit` is the large explosion and `rocket-hit` the small one.
 The middle of a frame is the middle of what it shows, except for five that stand on something: with `shell-hit`, `rocket-hit`, `spit-hit` and `death` the ground is
 0.3 of their size below the middle, with `flame-hit` 0.44.
 
 **Smoke, steam, dust and sparks of machines.** `gives_off` in `tpmodels/index.json` says for each machine what leaves it, `at` which point of its model in pixels (32 to a
-tile, from the north-west corner of its footprint, to be turned with it), the `size` of a face at first and at last (1 is as drawn), how high it `rise`s in blocks, of
-how many `faces` it is (five at the most), the ticks of a face's `life`, and how many sources may stand `alone` together. `Plumes.java` draws it so:
+tile, from the north-west corner of its footprint, to be turned with it), the `size` of a puff at first and at last, in blocks across, how high it `rise`s in blocks, of
+how many `faces` it is (sixteen at the most), the ticks of a puff's `life`, and how many sources may stand `alone` together. `Plumes.java` draws it so:
 
-1. One record for each source, and one draw for all. The list is written when a machine starts or stops, six times a second at the most, or when the camera has gone
-   eight blocks. In between nothing is done on the CPU: the shader (`shot.vsh`, `giveOff`) has each face at an age of its own by the clock,
-   `t = fract(clock / life + the source's own number + i / n)`, its frame `floor(t * frames)`, its height `rise * t^0.85`, and the wind takes it aside with `t^1.4`.
-   A `life` must go into the clock's 9,600 ticks; `effects.py --check` asks that.
-2. The nearest 512 sources, none beyond 64 blocks; the further off, the fewer faces each.
-3. The more of a kind stand within 16 blocks, the less each gives. With `n` of them its share is `(alone / n)^0.7`: so much of its faces, though three at least, all
-   smaller and climbing less high (0.45 to 1 of their size), and a little greyer. Two turbines steam; in a hall of hundreds each shows a wisp, and the hall stays in sight.
-4. `dust` does not climb: it rolls away on all sides, a block or so. `sparks` stay where they are and turn their pages, one time in five.
-5. Only while it works: a machine that stands gives off nothing. That tells from afar what has stopped. One that works slowly gives less, in four steps; for boilers,
-   engines and turbines that is the part of their output that is wanted. A step counts only once it is clearly left, so that the list is not written with every change of the load.
-6. An engine under way has a record of its own in every picture. How old a face is hangs on the way it has gone, not on the clock, so each puff stays in the air where the
-   engine left it, and after 12 blocks it is gone. Cars and tanks have entries too; nobody can drive them yet.
-7. What gives off what tells something: dark smoke where fuel burns, steam where there is steam or cold vapour, dust where rock is broken, sparks where hot metal is worked.
+1. One record for each source, and one draw for all. The list is written when a machine starts, stops or changes its load, six times a second at the most, or when the
+   camera has gone eight blocks. In between nothing is done on the processor: the shader (`plume.vsh`) has each puff at an age of its own by the clock. They leave close
+   together, swell, slow down, go with a wind that swings slowly, wear thin from their edges and are gone. A `life` must go into the clock's 9,600 ticks; `effects.py --check` asks that.
+2. Smoke, steam and dust are half see-through, so they are drawn after everything solid, and write no depth. Puffs of one source are of one colour, so none has to be
+   sorted. Sparks have hard edges as before.
+3. The nearest 512 sources, none beyond 64 blocks; the further off, the fewer puffs each, though larger ones.
+4. Up to 20 blocks from the player each source gives all it has. From there to 44 blocks the many count: with `n` of a kind within 16 blocks the share of each is
+   `(alone / n)^0.7`, so that a hall of hundreds stays in sight.
+5. `dust` hardly climbs: it rolls away on all sides, a block or so. `sparks` stay where they are and turn their pages, one time in five.
+6. Only while it works. One that starts begins with its first puff at the chimney; when one stops, the last puffs still drift off. One that works slowly gives thinner,
+   smaller puffs, in four steps; for boilers, engines and turbines that is the part of their output that is wanted. A step counts only once it is clearly left.
+7. Under a roof the puffs go aside below it. Blocks above a source are looked for up to the height it climbs, a few sources at a time, never all in one picture.
+8. An engine under way has a record of its own in every picture. How old a puff is hangs on the way it has gone, not on the clock, so each stays in the air where the
+   engine left it. Cars and tanks have entries too.
+9. What gives off what tells something: dark smoke where fuel burns, steam where there is steam or cold vapour, dust where rock is broken, sparks where hot metal is worked.
    So an electric furnace does not smoke. In the vacuum of a platform the crusher gives off nothing.
-8. These pictures are loose texels, so a texel counts from an alpha of 0.5, not 0.1 as elsewhere: Minecraft makes the smaller sizes of a picture so that as much of it
-   passes 0.5 as in the full one. At 0.1 steam would fill 75 % of its picture from afar instead of 10 %.
+10. In the pictures of smoke, steam and dust, four puffs one below another, alpha says how thick the puff is there, not how well it covers. The shader cuts away what
+   is thinner than its age allows and softens the edge, so a puff frays as it grows old.
 
 ## Screens: a proposal
 

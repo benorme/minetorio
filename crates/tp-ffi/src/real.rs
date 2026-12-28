@@ -207,8 +207,8 @@ impl Core for Real {
         parts::force(&self.world, ForceId(id), &mut out).then_some(out.buf)
     }
 
-    fn fresh(&self, researched: bool) -> Option<Box<dyn Core>> {
-        Some(Box::new(Real::new(self.world.fresh(researched))))
+    fn fresh(&self, open: bool) -> Option<Box<dyn Core>> {
+        Some(Box::new(Real::new(self.world.fresh(open))))
     }
 
     fn surfaces(&self) -> usize {

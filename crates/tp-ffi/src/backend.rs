@@ -95,7 +95,7 @@ pub trait Core: Send + Sync {
         None
     }
 
-    fn fresh(&self, _researched: bool) -> Option<Box<dyn Core>> {
+    fn fresh(&self, _open: bool) -> Option<Box<dyn Core>> {
         None
     }
 }

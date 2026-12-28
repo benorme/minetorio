@@ -57,6 +57,11 @@ fn ground_ore_day_and_forces() {
     assert_eq!((f.levels[plain.idx()], f.levels[line.idx()], f.done[line.idx()]), (1, 1, 150 * 10_000));
     assert_eq!(f.bonuses.recipe(p.recipe("melt").unwrap()), 1000);
     assert!(f.queue.is_empty());
+    // One brings something that is there or not, the other only more of the same.
+    assert!(p.techs[plain.idx()].opens() && !p.techs[line.idx()].opens());
+    let new = w.fresh(true);
+    let g = new.force(ForceId(0)).unwrap();
+    assert_eq!((g.levels[plain.idx()], g.levels[line.idx()], g.done[line.idx()], g.bonuses.hand), (1, 0, 0, 1));
 }
 
 #[test]

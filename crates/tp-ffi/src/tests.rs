@@ -708,6 +708,9 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     }
     let wall = p.entity("stone-wall").unwrap();
     p.extra.joins.insert(wall, 1);
+    let mut recipes = rows(&p.recipes);
+    recipes.iter_mut().for_each(|(n, r)| r.by_hand = n == "press-ratchet");
+    p.recipes = Table::new(recipes).unwrap();
     p.index();
     p
 }

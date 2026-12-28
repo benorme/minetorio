@@ -62,12 +62,12 @@ public final class NativeWorld implements AutoCloseable {
 		return open(path.toString(), false);
 	}
 
-	/** A new world with the prototypes of this one and nothing built. It knows what this one has {@code researched}, or nothing. */
-	public NativeWorld fresh(boolean researched) throws IOException {
+	/** A new world with the prototypes of this one and nothing built. With {@code open} all can be built in it, at its plain speed; else nothing is known. */
+	public NativeWorld fresh(boolean open) throws IOException {
 		try (Arena arena = Arena.ofConfined()) {
 			MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
 
-			if (call(w -> lib.worldFresh(w, researched ? 1 : 0, out)) < 0) {
+			if (call(w -> lib.worldFresh(w, open ? 1 : 0, out)) < 0) {
 				throw new IOException("The core could not begin a factory: " + lib.lastError());
 			}
 

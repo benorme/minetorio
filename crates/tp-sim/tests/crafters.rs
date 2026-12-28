@@ -238,10 +238,40 @@ fn draw_is_reported_only_when_it_changes() {
     assert_eq!((view(&d, E0).draw, t::demand(&d.world, mast)), (1040, 1040));
     d.run(60); // finish and restart in one tick: no change
     assert_eq!((view(&d, E0).cycles, t::demand(&d.world, mast)), (1, 1040));
-    d.run(60);
+    d.run(61);
     assert_eq!(t::demand(&d.world, mast), 40);
     t::set_beacon_effects(&mut d.world, E0, Effects { speed: 10_000, ..Default::default() });
     assert_eq!(view(&d, E0).craft_len, 30 * CLOCK_ONE);
+}
+
+/// Recorded in the original: a craft that no other follows costs its own ticks
+/// and one more, two in a row without a pause cost that tick only once.
+#[test]
+fn the_tick_in_which_a_craft_ends_is_paid_for() {
+    let mut d = Driver::powered(t::protos());
+    d.build("bench-slow", 0, 0);
+    d.build("mast", 4, 0);
+    d.build("dynamo", 0, 3);
+    d.run(1);
+    d.recipe(E0, "press-ratchet");
+    d.run(1);
+    let demand = |w: &World| t::demand(w, EntityId(1));
+    for crafts in 1..=2 {
+        d.put(E0, role::INPUT, "plate-blank", 2 * crafts);
+        d.run(1);
+        // What an action puts in starts the machine before the power of that tick is reckoned.
+        let (from, mut paid) = (view(&d, E0).cycles, 1);
+        while demand(&d.world) == 1040 {
+            paid += 1;
+            let mut again = World::load(&d.world.save()).unwrap();
+            d.run(1);
+            again.tick();
+            assert_eq!(again.checksum(), d.world.checksum(), "saved in tick {paid}");
+        }
+        assert_eq!((view(&d, E0).cycles - from, paid), (crafts, 60 * crafts + 1));
+        assert_eq!(demand(&d.world), 40);
+        d.run(20);
+    }
 }
 
 #[test]

@@ -184,7 +184,17 @@ if (project.hasProperty('compat')) {
 }
 
 // `-Ponly=InteractionClientTest` runs just that one; with commas, several.
+// These need something from outside and end at once without it. Named without it they would pass and have tested nothing.
+def needs = [CopyTest: 'copy', StopTest: 'stop', GuestClientTest: 'guest', HeldClientTest: 'held', FirstEveningTest: 'ordinary', FarLandClientTest: 'far',
+		LandscapeTest: 'land', PlacesTour: 'places', RealFactoryTour: 'factory', TrackTour: 'tracks', ReviewArtTest: 'art']
+
 if (project.hasProperty('only')) {
+	project.property('only').split(',').each { name ->
+		if (needs[name] && !project.hasProperty(needs[name])) {
+			throw new GradleException("${name} tests nothing without -P${needs[name]}=…")
+		}
+	}
+
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.only=${project.property('only')}"
 	}
@@ -339,6 +349,15 @@ if (project.hasProperty('ordinary')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.ordinary=${project.property('ordinary')}"
 		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
+	}
+}
+
+// `-Pmap=<bundle or .tps>` photographs the small map over that factory too.
+if (project.hasProperty('map')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.map=${project.property('map')}"
+		vmArg '-Dthroughput.test.only=SmallMapClientTest'
+		vmArg '-Xmx6G'
 	}
 }
 

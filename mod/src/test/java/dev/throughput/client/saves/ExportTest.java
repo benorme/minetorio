@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -146,6 +147,60 @@ class ExportTest {
 		assertTrue(assertThrows(Trouble.class, () -> export().run(modded)).getMessage().contains("other-mod"));
 	}
 
+	private String refused(FactorioSave save) {
+		return assertThrows(Trouble.class, () -> export().run(save)).getMessage();
+	}
+
+	/** Such a Factorio would leave our mod out and end without a word. */
+	@Test
+	void aFactorioThatDoesNotTakeOurModIsNotStarted() throws IOException {
+		program("touch \"$PWD/started\"");
+		FactorioSave s = save("a", new int[] {1, 1, 110}, "base");
+		info("base", "2.0.76");
+		assertEquals("The Factorio on this computer is 2.0.76, and this Minetorio can read 2.1 only. Update Factorio, then try again.", refused(s));
+		info("base", "2.2.0");
+		assertTrue(refused(s).endsWith("A newer Minetorio is needed."));
+		// The same for the machines alone, without a save.
+		assertTrue(refused(null).endsWith("A newer Minetorio is needed."));
+		assertFalse(Files.exists(this.work.resolve("started")));
+	}
+
+	/** By what the real one says of such saves. */
+	@Test
+	void whatFactorioSaysOfASaveIsPutPlainly() throws IOException {
+		FactorioSave s = save("a", new int[] {0, 16, 51}, "base");
+		program("echo 'Error Util.cpp:81: Map version 0.16.51-4 cannot be loaded because it is lower than the minimum input version (1.0.0-0).'; exit 1");
+		assertEquals(ModList.TOO_OLD, refused(s));
+		this.work = Files.createDirectories(this.temp.resolve("next"));
+		program("echo 'Warning Map.cpp:372: Map loading failed: Invalid bool loaded from input file.'; exit 1");
+		assertTrue(refused(s).startsWith("Factorio could not open this save."));
+	}
+
+	@Test
+	void aPartOfTheGameThatIsNotThereIsNoUnknownMod() throws IOException {
+		program("exit 0");
+		String said = refused(save("space", new int[] {2, 1, 0}, "base", "elevated-rails", "quality", "space-age"));
+		assertEquals("This save was played with Space Age, which the Factorio on this computer does not have.", said);
+		assertTrue(refused(save("both", new int[] {2, 1, 0}, "base", "space-age", "other-mod")).contains("does not know yet: other-mod."));
+	}
+
+	@Test
+	void aVeryOldSaveIsKnownForOne() throws IOException {
+		program("exit 0");
+
+		for (String inside : new String[] {"level.dat", "notes.txt"}) {
+			Path p = this.saves.resolve("old.zip");
+
+			try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(p))) {
+				zip.putNextEntry(new ZipEntry("old/" + inside));
+				zip.closeEntry();
+			}
+
+			String said = assertThrows(Trouble.class, () -> ModList.of(p)).getMessage();
+			assertEquals(inside.equals("level.dat") ? ModList.TOO_OLD : "This file is not a Factorio save.", said);
+		}
+	}
+
 	@Test
 	void factorioIsStartedOnOurFoldersOnlyAndItsOwnStayAsTheyAre() throws IOException {
 		// Says what it was started with and writes where it is told to, as the real one does.
@@ -168,15 +223,41 @@ class ExportTest {
 		assertTrue(Files.readString(this.work.resolve("config.ini")).contains("write-data=" + this.work));
 	}
 
+	/** Those of the programs written down that still run. Fails if there were not as many as that. */
+	private static List<String> running(List<String> noted, int programs) {
+		assertEquals(1 + programs, noted.size(), "this Minecraft and what it started: " + noted);
+		return noted.stream().skip(1).filter(l -> ProcessHandle.of(Long.parseLong(l.split(" ")[0])).filter(ProcessHandle::isAlive).isPresent()).toList();
+	}
+
+	/** Whoever reads or deletes the folder after that must be alone in it. */
+	@Test
+	void nothingRunsAnyMoreOnceItHasFailed() throws Exception {
+		// The one that makes the lists would write when the other has long given up.
+		program("case \"$PWD\" in */lists) sleep 2; touch \"$PWD/late\";; *) echo Error: made up; exit 1;; esac");
+		FactorioSave s = save("a", new int[] {2, 1, 0}, "base");
+		assertThrows(IOException.class, () -> export().run(s));
+		assertEquals(List.of(), running(Files.readAllLines(this.work.resolve("started")), 2));
+		Thread.sleep(2500);
+		assertFalse(Files.exists(this.work.resolve("lists/late")));
+	}
+
 	@Test
 	void whatIsGoingOnCanBeStopped() throws Exception {
 		program("exec sleep 60");
 		FactorioSave s = save("a", new int[] {2, 1, 0}, "base");
 		Export e = export();
+		List<String> noted = Collections.synchronizedList(new ArrayList<>());
 		Thread.ofVirtual().start(() -> {
 			try {
-				Thread.sleep(700);
-			} catch (InterruptedException x) {
+				Path file = this.work.resolve("started");
+
+				// This Minecraft, and the two that are started.
+				for (int i = 0; i < 100 && noted.size() < 3; i++) {
+					Thread.sleep(100);
+					noted.clear();
+					noted.addAll(Files.exists(file) ? Files.readAllLines(file) : List.of());
+				}
+			} catch (InterruptedException | IOException x) {
 				// Then sooner.
 			}
 
@@ -185,6 +266,55 @@ class ExportTest {
 		long start = System.nanoTime();
 		assertThrows(CancellationException.class, () -> e.run(s));
 		assertTrue(System.nanoTime() - start < 20_000_000_000L);
+		assertEquals(List.of(), running(noted, 2));
+		assertTrue(noted.getFirst().startsWith(ProcessHandle.current().pid() + " "), noted.toString());
+	}
+
+	/** The number and the beginning of a program, as they are written down. */
+	private static String line(ProcessHandle p, long later) {
+		return p.pid() + " " + (p.info().startInstant().orElseThrow().toEpochMilli() + later) + "\n";
+	}
+
+	private static Process sleeping() throws IOException {
+		assumeTrue(!System.getProperty("os.name").toLowerCase().contains("win"), "sleep is a program of the others");
+		return new ProcessBuilder("sleep", "60").start();
+	}
+
+	/** As Minecraft leaves it when it is closed by force: Factorio reads on. */
+	@Test
+	void theNextCopyEndsWhatAnEarlierOneLeftRunning() throws Exception {
+		Process left = sleeping();
+		Process other = sleeping();
+
+		try {
+			Process minecraft = new ProcessBuilder("sleep", "0.2").start();
+			String gone = line(minecraft.toHandle(), 0);
+			minecraft.waitFor();
+			// The number of the second now belongs to another program than the one that was started; the last line was cut off.
+			Files.writeString(this.work.resolve("started"), gone + line(left.toHandle(), 0) + line(other.toHandle(), -60_000) + other.pid());
+			Started.end(this.work);
+			assertFalse(left.isAlive());
+			assertTrue(other.isAlive());
+		} finally {
+			left.destroyForcibly();
+			other.destroyForcibly();
+		}
+	}
+
+	@Test
+	void theCopyOfAnotherMinecraftIsLeftAlone() throws Exception {
+		Process minecraft = sleeping();
+		Process factorio = sleeping();
+
+		try {
+			Files.writeString(this.work.resolve("started"), line(minecraft.toHandle(), 0) + line(factorio.toHandle(), 0));
+			Trouble t = assertThrows(Trouble.class, () -> Started.end(this.work));
+			assertTrue(t.getMessage().startsWith("Another Minecraft is copying"), t.getMessage());
+			assertTrue(minecraft.isAlive() && factorio.isAlive());
+		} finally {
+			minecraft.destroyForcibly();
+			factorio.destroyForcibly();
+		}
 	}
 
 	@Test
