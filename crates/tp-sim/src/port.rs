@@ -9,6 +9,11 @@ use crate::tune::{FUEL_TARGET, LAB_TARGET};
 use crate::world::World;
 use tp_base::*;
 
+/// A machine takes the whole hand it is brought, whatever a stack is. In the
+/// reference save it holds 108 of what it keeps 100 of and stacks to 50, and of
+/// 741 loaded arms at machines not one stood there with something left over.
+const WHOLE_HAND: u32 = 1 << 24;
+
 impl World {
     fn fuel_target(&self, fuel: InvId, item: ItemId, q: QualityId) -> (InvId, u32, u32) {
         let stack = self.inv.stack_size(item);
@@ -30,13 +35,13 @@ impl World {
             Class::Crafter => {
                 let mut found = None;
                 let input = self.crafters.hot[i].input;
-                if let Some((want, cap)) = self.crafter_input_caps(i, item, q) {
+                if let Some((want, _)) = self.crafter_input_caps(i, item, q) {
                     let want = if self.crafter_backed_up(i) { 0 } else { want };
                     let n = self.inv.space_for(input, item, q, want, want);
                     if n > 0 {
-                        return Some((input, n, cap));
+                        return Some((input, n, WHOLE_HAND));
                     }
-                    found = Some((input, 0, cap));
+                    found = Some((input, 0, WHOLE_HAND));
                 }
                 if self.crafter_burns(i, item) {
                     let t = self.fuel_target(self.crafters.side_inventories(i).0, item, q);
@@ -89,8 +94,7 @@ impl World {
     /// VERIFY for labs and fuel, which no recording shows; they do not.
     pub(crate) fn port_takes(&self, id: EntityId, item: ItemId, q: QualityId) -> bool {
         let Some((Class::Crafter, i)) = self.ents.locate(id) else { return false };
-        !self.crafter_backed_up(i)
-            && self.crafter_input_caps(i, item, q).is_some_and(|(_, cap)| self.inv.space_for(self.crafters.hot[i].input, item, q, cap, 1) > 0)
+        !self.crafter_backed_up(i) && self.crafter_input_caps(i, item, q).is_some()
     }
 
     /// Whether there is anything at all it wants. May say yes when in doubt.
@@ -138,8 +142,8 @@ impl World {
         inv.is_some().then_some(inv)
     }
 
-    /// Drop a hand. A hand already on its way may exceed what is wanted, up to
-    /// the slot cap. Returns how much moved.
+    /// Drop a hand. A hand already on its way may exceed what is wanted. Returns
+    /// how much moved.
     pub(crate) fn port_put(&mut self, id: EntityId, st: ItemStack) -> u32 {
         let Some((inv, _, cap)) = self.port_target(id, st.item, st.quality, 0) else {
             return self.put_robots(id, st, u64::MAX).unwrap_or(0); // robots

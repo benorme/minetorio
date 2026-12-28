@@ -1027,6 +1027,39 @@ fn an_arm_brings_what_it_has_begun() {
     assert!(made(&d, "glow-bead") >= 12, "{}", made(&d, "glow-bead"));
 }
 
+/// What a machine keeps and what a stack holds are no measure for the hand it is
+/// brought. An arm left with a rest would never bring it the other thing.
+#[test]
+fn a_machine_takes_the_whole_hand() {
+    use tp_sim::proto::Table;
+    let mut p = t::protos();
+    let blank = p.item("plate-blank").unwrap();
+    let mut items: Vec<_> = p.items.iter().map(|(n, i)| (n.to_string(), i.clone())).collect();
+    items[blank.idx()].1.stack_size = 4;
+    p.items = Table::new(items).unwrap();
+    p.index();
+    let mut d = Driver::new(p);
+    d.build("bench-quick", 0, 0);
+    d.build_dir("claw-patient", 3, 1, Dir::E);
+    d.build("bin", 4, 1);
+    d.run(1);
+    let (bench, bin) = (d.at(0, 0), d.at(4, 1));
+    d.recipe(bench, "string-beads");
+    // The arm looks at the last slot first: nothing but blanks at first.
+    d.put(bin, role::MAIN, "ratchet", 5);
+    for _ in 0..5 {
+        d.put(bin, role::MAIN, "plate-blank", 4);
+    }
+    let mut most = 0;
+    for _ in 0..1500 {
+        d.run(1);
+        most = most.max(d.count(bench, role::INPUT, "plate-blank"));
+    }
+    assert_eq!(most % 5, 0, "{most}");
+    assert!(most > 6, "{most}");
+    assert_eq!(made(&d, "glow-bead"), 20);
+}
+
 #[test]
 fn a_blocked_drill_stands_still_with_its_yield_inside() {
     let mut d = Driver::new(t::protos());
