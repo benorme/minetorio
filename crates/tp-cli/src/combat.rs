@@ -8,6 +8,8 @@ use tp_sim::{Class, Event, Stage, World};
 
 const QUIET: u64 = 600;
 const WAR: u64 = 1800;
+/// The war is saved so often, and what is loaded fights on beside it.
+const PART: u64 = 300;
 
 fn ms(mut v: Vec<u64>) -> String {
     v.sort_unstable();
@@ -62,7 +64,20 @@ pub fn check(w: &mut World, say: &mut impl FnMut(&str, bool)) {
     let kind = tp_sim::ActionKind::DebugCreatures { surface, proto, pos, count: 200, force: hive, raid: true };
     w.push_action(tp_sim::Action { tick: w.now(), player: PlayerId(0), seq: u32::MAX - 1, kind }).expect("a free number");
     events.clear();
-    let v = run(w, WAR, &mut events);
+    let (mut v, mut alike, mut spare) = (vec![], true, vec![]);
+    for part in 0..WAR / PART {
+        let copy = World::load(&w.save());
+        v.extend(run(w, PART, &mut events));
+        let same = copy.is_ok_and(|mut c| {
+            run(&mut c, PART, &mut spare);
+            spare.clear();
+            c.checksum() == w.checksum()
+        });
+        if !same {
+            println!("the war as saved after {} ticks went another way", part * PART);
+        }
+        alike &= same;
+    }
     println!("combat stage with 200 raiders at chunk {cx} {cy}, {WAR} ticks: {}", ms(v));
     let count = |f: fn(&Event) -> bool| events.iter().filter(|e| f(e)).count();
     let died = count(|e| matches!(e, Event::CreatureDied { .. }));
@@ -74,4 +89,5 @@ pub fn check(w: &mut World, say: &mut impl FnMut(&str, bool)) {
     say("pollution adds up after it", balanced(w));
     let copy = World::load(&w.save()).map(|c| c.checksum());
     say("a world at war saves and loads", copy == Ok(w.checksum()));
+    say("and fights on as it would have", alike);
 }
