@@ -67,8 +67,13 @@ the even end of a curve and more than a quarter too fast at the odd one.
 
 - **Sleepers** stand square to the line at `sleepers`. `sleeper` has their faces as (across, up,
   along) from that spot. They take the four of `sleeper_versions` in turn, an offset in the texture.
-- **Heights.** 0 on the ground, 96 raised. All but the rails goes down by `lower`, for even and odd
-  turns: under a pixel, so that the tops of tracks that cross do not lie in one plane.
+- **Heights.** 0 on the ground, 96 raised. Tracks lie over each other in every turnout and crossing,
+  and two faces in one plane flicker. So each kind has a level of its own at each turn: all but the
+  rails goes down by `lower[turns]`, under a pixel, and the rails by `rails_lower` of that, a seventh,
+  as wheels stand on them and a higher step shows as a line on the rail. Curves of one kind and turn
+  also lie over each other, side by side in a yard: move a curve at tile x, z down by a further
+  `odd_place_lower` where `(x >> 2) + (z >> 1)` is odd. The ballast is then 1.1 px or more above the
+  ground, two pieces' decks 1/64 px or more apart and their rails 1/448 px, a 7000th of a block.
 - **On the ground** draw `ground`, `rails` and all faces of a sleeper; **raised**, `rails`,
   `raised`, and no face that is `ground_only`.
 
@@ -121,4 +126,6 @@ stones at the edge of the ballast follow a curve here, where the models have one
 square to the compass; and plain stretches of rail show other rows of the same rail.
 
 Not in the approved design, and decided here: the order of two equal curves in a turnout and their
-counts, and .03 px more of `lower` for mirrored pieces, so that a pair of them does not flicker.
+counts, and every level but that of straight track. `build.py` stops if any two pieces come nearer
+to each other's planes than that, or one to the ground (`flat_faces_apart`). In the owner's factory
+1637 pairs of pieces lie over each other; 40 of them, all curve A beside curve A, need the odd places.

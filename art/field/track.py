@@ -31,7 +31,11 @@ ROWS = [("straight", 0, 0, (0, 1, 8), (0, -1, 0)), ("diagonal", 0, 2, (-1, 1, 10
         ("curve-b", 3, 0, (1, 2, 7), (-2, -2, 14)), ("curve-b", 3, 2, (-1, 2, 9), (2, -2, 2)),
         ("ramp", 4, 0, (0, 8, 8), (0, -8, 0))]
 STRAIGHTER = ("straight", "diagonal", "half-diagonal", "curve-b", "curve-a")       # of two that share an end, the earlier one is laid whole
-LAYER = {"straight": 0, "diagonal": 1, "half-diagonal": 2, "curve-a": 3, "curve-b": 4, "ramp": 0}      # eighths of a pixel down
+# Where tracks lie over each other no two may share a plane, or they flicker. In 64ths of a pixel down: of a kind, and for its other hand and each quarter turn
+LEVEL = {"straight": (0, 0, 4), "diagonal": (8, 0, 4), "half-diagonal": (16, 4, 2), "curve-a": (24, 8, 2), "curve-b": (40, 8, 2)}
+RAILS_TOO = 7                                       # rails go down by a seventh of it: more, and one shows its side beside the other in a turnout. Odd, or ODD_PLACE lands on another level
+ODD_PLACE = 1 / 64                                  # two curves alike in all this, side by side in a yard: one lies this much lower, by its place
+APART, CLEAR = 1 / 64, 1                            # px: what `flat_faces_apart` holds the rule to: between two pieces; from the ground
 BANDS = {"straight": [("straight", 0, 64)], "diagonal": [("diagonal", 0, 96)], "half-diagonal": [("half", 0, 144)],
          "curve": [("straight", 0, 32), ("straight", 32, 64), ("straight", 0, 32), ("straight", 32, 64), ("last", 0, 32)]}
 
@@ -97,6 +101,17 @@ def turned(x, z, q):
     for _ in range(q):
         x, z = -z, x
     return x, z
+
+
+def lowered(row, q):
+    """How far all but the rails of a piece goes down, turned q quarters."""
+    base, hand, turn = LEVEL[row[0]]
+    return (base + hand * (row[1] > 0 and row[2] == 2) + turn * q) / 64
+
+
+def odd_place(name, x, z):
+    """Whether a piece at tile x, z is one of those that lie ODD_PLACE lower."""
+    return name.startswith("curve") and ((x >> 2) + (z >> 1)) & 1 == 1
 
 
 def left_out(row, end):
@@ -237,14 +252,14 @@ def export():
         def spot(s):
             x, z, h = line.at(s)
             return [r(x), r(z), r(math.cos(math.radians(h)), 7), r(math.sin(math.radians(h)), 7)]
-        e.update(length=r(line.length), lower=[r(LAYER[name] / 8 + (turn == 2 and kind > 0) / 32 + q / 16, 5) for q in (0, 1)],
+        e.update(length=r(line.length), lower=[r(lowered(row, q), 6) for q in range(e["turns"])],
                  cuts=[spot(line.length * i / len(runs)) for i in range(len(runs) + 1)],
                  rows=[[bands[k] + v0, bands[k] + v1] for k, v0, v1 in runs],
                  sleepers=[spot((i + .5) * line.length / n) for i in range(n)],
                  left_out=[left_out(row, 0), left_out(row, 1)],
                  line=[[r(x), 0, r(z), r(h, 5), 0] for x, z, h in (line.at(line.length * i / STEPS) for i in range(STEPS + 1))])
         pieces.append(e)
-    out = {"format": 1, "pixels_per_tile": TILE, "raised": RAISED, "texture": "throughput:block/track/track", "texture_size": [sheet.w, sheet.h],
+    out = {"format": 1, "pixels_per_tile": TILE, "raised": RAISED, "rails_lower": round(1 / RAILS_TOO, 6), "odd_place_lower": ODD_PLACE, "texture": "throughput:block/track/track", "texture_size": [sheet.w, sheet.h],
            "section": section, "sleeper": sleeper, "sleeper_versions": [[0, 30 * i] for i in range(4)],
            "ends": ends, "pieces": pieces}
     _made.append((out, sheet))
@@ -285,7 +300,8 @@ def mesh(track, piece, turns, raised):
         (x, z), (a, b) = turned(p[0], p[1], turns), turned(p[2], p[3], turns)
         return x, z, a, b
     y = track["raised"] if raised else 0
-    low = y - piece["lower"][turns % 2]             # where tracks cross, tops must not lie in one plane
+    down = piece["lower"][turns % piece["turns"]]   # where tracks lie over each other, no two may share a plane
+    low, y = y - down, y - down * track["rails_lower"]
     cuts, cross = [spot(p) for p in piece["cuts"]], track["section"]
 
     def run(group, y):
@@ -337,6 +353,36 @@ def counts(track):
     return out
 
 
+def flat_faces_apart(track):
+    """Faults: a level face of one piece of track that lies in, or nearly in, the plane of another's, or near the ground.
+    Any two pieces may lie over each other, so every two are held against each other; rails only with rails, as they are
+    never level with anything else."""
+    def levels(m, drop):
+        out = {}
+        for group, qs in (("rails", m["steel"][:8 * runs]), ("deck", m["steel"][8 * runs:] + m["bed"] + m["sleepers"][0])):
+            for side, pos, _ in qs:
+                if side in ("up", "down"):
+                    out.setdefault(group, set()).add(round(pos[0][1] - drop, 6))
+        return out
+    faults, seen = [], []
+    for raised in (False, True):
+        for piece in track["pieces"][:-1]:
+            runs = len(piece["rows"])
+            for q in range(piece["turns"]):
+                for drop in (0, track["odd_place_lower"])[:1 + piece["name"].startswith("curve")]:
+                    who = "%s%s/%d turned %d%s" % ("raised " * raised, piece["name"], piece["direction"], q, " at an odd place" * (drop > 0))
+                    at = levels(mesh(track, piece, q, raised), drop)
+                    if min(min(v) for v in at.values()) < CLEAR:
+                        faults.append("%s: a level face %.3f px from the ground" % (who, min(min(v) for v in at.values())))
+                    for other, there in seen:
+                        for group, least in (("deck", APART), ("rails", APART / RAILS_TOO)):
+                            near = min(abs(a - b) for a in at[group] for b in there[group])
+                            if near < least - 1e-5:
+                                faults.append("%s and %s: %s %.4f px apart" % (other, who, group, near))
+                    seen.append((who, at))
+    return faults
+
+
 # ---- against the approved models --------------------------------------------------------------
 APPROVED = {"straight": "straight-rail", "diagonal": "diagonal-rail", "half-diagonal": "half-diagonal-rail", "curve-a": "curved-rail-a", "curve-b": "curved-rail-b"}
 
@@ -366,7 +412,7 @@ def wrong(track, texture, folder):
             j = json.loads((folder / (name + ".json")).read_text())
             im = Image.open(folder / (name + ".png")).convert("RGBA")
             w, h = (v * 16 for v in j["footprint"])
-            m, bends = mesh(track, {**piece, "lower": [0, 0]}, 0, up), len(piece["rows"]) > 1            # the models lie where no other track crosses
+            m, bends = mesh(track, {**piece, "lower": [0] * 4}, 0, up), len(piece["rows"]) > 1            # the models lie where no other track crosses
             same = piece["name"] == "straight"      # on the ground every texel of it must be; the other models fill their rails up with other plain rows
             turn = max(math.tan(math.asin(abs(a[2] * b[3] - a[3] * b[2])) / 2) for a, b in zip(piece["cuts"], piece["cuts"][1:]))      # of half a bend
 
