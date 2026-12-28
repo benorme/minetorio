@@ -690,14 +690,18 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     ents.push(("stone-wall".into(), wall));
     ents.sort_by(|a, b| a.0.cmp(&b.0));
     let mut items = rows(&p.items);
-    let first = items.len();
-    for (i, name) in ["bench-mid", "crate", "kiln", "slatway", "trough", "vault", "claw", "stone-wall"].iter().enumerate() {
-        let at = ents.iter().position(|e| e.0 == *name).unwrap();
+    let built = ["bench-mid", "claw", "crate", "kiln", "slatway", "stone-wall", "trough", "vault"];
+    for name in built {
+        let at = ents.iter().position(|e| e.0 == name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
-        ents[at].1.mined = vec![(ItemId((first + i) as u16), 1)];
     }
     p.items = Table::new(items).unwrap();
     p.entities = Table::new(ents).unwrap();
+    // By name, as only the sorted table knows its ids.
+    for name in built {
+        let item = p.item(&format!("yard-{name}")).unwrap();
+        assert!(p.entities.edit(name, |e| e.mined = vec![(item, 1)]));
+    }
     let wall = p.entity("stone-wall").unwrap();
     p.extra.joins.insert(wall, 1);
     p.index();
