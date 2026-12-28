@@ -107,7 +107,7 @@ if (project.hasProperty('compat')) {
 	}
 }
 
-// `-Ponly=InteractionClientTest` runs just that one.
+// `-Ponly=InteractionClientTest` runs just that one; with commas, several.
 if (project.hasProperty('only')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.only=${project.property('only')}"
@@ -178,7 +178,12 @@ if (project.hasProperty('places')) {
 if (project.hasProperty('land')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.land=${project.property('land')}"
-		vmArg '-Dthroughput.test.only=LandscapeTest'
+
+		// Others can be named to run in the same start.
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=LandscapeTest'
+		}
+
 		vmArg '-Xmx6G'
 	}
 }

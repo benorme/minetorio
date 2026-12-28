@@ -71,7 +71,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
-		if (!getClass().getSimpleName().equals(System.getProperty("throughput.test.only", getClass().getSimpleName()))) {
+		if (!Which.runs(this, true)) {
 			return;
 		}
 
