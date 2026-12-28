@@ -580,7 +580,7 @@ impl Field {
             Pass::Rest { table } => self.spawn_resting(table, env, rng),
             Pass::Stop { table, .. } => {
                 self.hit.fill(0);
-                self.next_spawn = self.draw_next(table, env, rng);
+                self.next_spawn = Self::draw_next(table, env, rng);
             }
         }
         // Those that have just come, and at a stop all of them.
@@ -675,6 +675,10 @@ impl Field {
 
     // ---- arrivals ----
 
+    /// The rate at a location.
+    fn resting(rate: u64, t: &Tuning) -> u64 {
+        ((rate as u128 * t.rest_scale_q16 as u128 >> 16) * t.spawn_scale_q16 as u128 >> 16).min(1 << 40) as u64
+    }
     /// The rate for the present width of the field.
     fn scaled(&self, rate: u64, t: &Tuning) -> u64 {
         let width = ((self.spawn_box[2] - self.spawn_box[0]) / TILE) as u128;
@@ -682,8 +686,8 @@ impl Field {
         (r >> 16).min(1 << 40) as u64
     }
 
-    fn draw_next(&self, table: &[Spawn], env: &Env<'_>, rng: &mut Rng) -> Tick {
-        let total: u64 = table.iter().map(|s| self.scaled(s.at(0).rate, env.tuning)).sum();
+    fn draw_next(table: &[Spawn], env: &Env<'_>, rng: &mut Rng) -> Tick {
+        let total: u64 = table.iter().map(|s| Self::resting(s.at(0).rate, env.tuning)).sum();
         if total == 0 {
             return Tick::MAX;
         }
@@ -696,10 +700,10 @@ impl Field {
         }
         if self.next_spawn != 0 {
             env.rates.clear();
-            env.rates.extend(table.iter().map(|s| self.scaled(s.at(0).rate, env.tuning)));
+            env.rates.extend(table.iter().map(|s| Self::resting(s.at(0).rate, env.tuning)));
             self.spawn_one(0, table, 0, env, rng);
         }
-        self.next_spawn = self.draw_next(table, env, rng);
+        self.next_spawn = Self::draw_next(table, env, rng);
     }
 
     fn spawn_flying(&mut self, scroll: i64, table: &[Spawn], f: u64, env: &mut Env<'_>, rng: &mut Rng) {

@@ -708,7 +708,7 @@ impl Model {
         let scaled = |rate: u64| (rate as u128 * width / t.spawn_width as u128 * t.spawn_scale_q16 as u128) >> 16;
         if let Some(at) = pl.at {
             let table: Vec<(usize, SpawnPoint)> = self.places[at].trickle.iter().map(|s| (s.kind.idx(), s.points[0])).collect();
-            let rates: Vec<u128> = table.iter().map(|s| scaled(s.1.rate)).collect();
+            let rates: Vec<u128> = table.iter().map(|s| ((s.1.rate as u128 * t.rest_scale_q16 as u128) >> 16) * t.spawn_scale_q16 as u128 >> 16).collect();
             if !was_flying && pl.next_spawn != 0 && pl.next_spawn == now {
                 Self::spawn(pl, kinds, t, rng, &table, &rates, 0, field, deck);
             }
