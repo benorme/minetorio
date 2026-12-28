@@ -563,7 +563,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 24), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 31), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -575,7 +575,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 16)
+## 12. C ABI (`tp-ffi`, version 21)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -918,10 +918,25 @@ thread that draws waits for the core: entity details are fetched by a reader thr
 somebody looks at, statistics are published by the tick thread, and chunk reads happen on
 meshing threads or in the background.
 
-**Screens.** `SimScreen` does the work every machine screen shares (slots, clicks, drags,
-tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. Chests and
-crafters have screens of their own; every other class gets `MachineScreen`, built from status,
-inventories and facts. A new screen is one more case in `SimScreens`.
+**Screens.** All machines have one frame, `SimScreen`: what the player carries on a plate at the
+left, the machine at its right, or below each other where the window is narrow. At the top of the
+machine's plate stand its name, small buttons for its other pages and the cross; below them the
+state as a dot and a word, the same as in the line one sees when looking at it (`Interaction.hud`),
+and a live picture of the machine (`MachinePicture`, drawn as in the world). A screen only lays
+out what is special (`main`, with `Ui`): the frame measures it, grows with the window, makes the
+picture smaller, and scrolls what is still too much. An inventory a screen forgets is put below
+the rest, so that no slot can vanish; `ScreensClientTest` holds the slots on the screen of one
+machine of each kind against the core's (`tp-cli showroom` builds that field). The look is
+Minecraft's: `Grey` draws plates, slots and buttons. `Facts` turns facts into words; the core's
+numbers for networks, tracks and places are never shown.
+
+A screen shows the sim as it is, and nothing moves until the sim has moved it. A setting is sent
+as an action made from the newest answer of the core, one at a time (`edit`, `change`), and
+`SimHost.push` lets through what the player may touch. Every class without a screen of its own
+gets `MachineScreen`, built from status, inventories and facts; a new one is one more case in
+`SimScreens`. Requests are laid out by `Wanted`, for chests and hubs, orders by `OrdersPage`,
+for trains and platforms, and whatever is chosen from a list by `Picker`, with the groups and rows
+of the prototypes (`TABLE_PLACES`) and the names of the player's own export.
 
 **Trees, rocks, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
 mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for
