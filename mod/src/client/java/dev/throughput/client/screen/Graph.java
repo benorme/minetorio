@@ -27,7 +27,7 @@ final class Graph {
 	private static final int POINTS = 300;
 	/** Of the window's pixels, on an ordinary screen and on a dense one. */
 	private static final float THICK = 1.75f;
-	private static final float THICK_DENSE = 2.4f;
+	private static final float THICK_DENSE = 2.8f;
 	/** Beyond this many times half its thickness a corner is cut off. */
 	private static final float LONGEST_CORNER = 1.5f;
 	/** What is left of the other lines while one is pointed at. */
@@ -272,17 +272,23 @@ final class Graph {
 				: String.format(Locale.ROOT, "%.0f h ago", s / 3600);
 	}
 
+	/** About three quarters, but such that a pixel of a letter is a whole number of the window's. */
+	private static float smaller() {
+		int scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+		return Math.max(1, Math.round(0.75f * scale)) / (float) scale;
+	}
+
 	/** Small writing beside a graph. */
 	static void small(GuiGraphicsExtractor g, Font font, String s, int x, int y, int color, boolean shadow) {
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
-		g.pose().scale(0.75f, 0.75f);
+		g.pose().scale(smaller(), smaller());
 		g.text(font, s, 0, 0, color, shadow);
 		g.pose().popMatrix();
 	}
 
 	static int smallWidth(Font font, String s) {
-		return (int) Math.ceil(font.width(s) * 0.75f);
+		return (int) Math.ceil(font.width(s) * smaller());
 	}
 
 	// ---- shapes, in pixels of the window ----

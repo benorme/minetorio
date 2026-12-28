@@ -130,6 +130,7 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 			}
 
 			choosing(context);
+			opened(context);
 			sizes(context);
 			context.getInput().pressKey(InputConstants.KEY_P);
 			context.waitTicks(2);
@@ -159,6 +160,42 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		context.waitTicks(20);
 		check(context.computeOnClient(mc -> screen(mc).drawn()) == before - 2, "a click must take one more out of it");
 		context.getInput().setCursorPos(0, 0);
+	}
+
+	/** As other screens open it: with one network, and with a name searched for; and the list of planets. */
+	private static void opened(ClientGameTestContext context) {
+		context.runOnClient(mc -> screen(mc).open(Tab.POWER));
+		context.waitFor(mc -> screen(mc).ready(), 400);
+		List<Integer> nets = context.computeOnClient(mc -> screen(mc).networks());
+
+		if (!nets.isEmpty()) {
+			int net = nets.getLast();
+			context.runOnClient(mc -> StatisticsScreen.network(net).show());
+			picture(context, "one-network");
+			check(context.computeOnClient(mc -> screen(mc).networks()).equals(List.of(net)), "only the network asked for");
+		}
+
+		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
+		context.waitFor(mc -> screen(mc).ready(), 400);
+		String name = context.computeOnClient(mc -> screen(mc).names(0).getLast());
+		context.runOnClient(mc -> StatisticsScreen.find(Tab.ITEMS, name).show());
+		picture(context, "searched");
+		check(context.computeOnClient(mc -> screen(mc).names(0)).stream().allMatch(n -> n.contains(name)), "only what was searched for");
+		context.runOnClient(mc -> screen(mc).onClose());
+		context.getInput().pressKey(InputConstants.KEY_P);
+		context.waitFor(mc -> screen(mc) != null && screen(mc).ready(), 400);
+		check(context.computeOnClient(mc -> screen(mc).names(0).size()) > 1 || factoryIsSmall(), "a search made by another screen is not kept");
+		point(context, StatisticsScreen::planets);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		picture(context, "planets");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		check(context.computeOnClient(mc -> screen(mc) != null), "Escape closes the list first and not the screen");
+		context.getInput().setCursorPos(0, 0);
+	}
+
+	private static boolean factoryIsSmall() {
+		return System.getProperty("throughput.test.statistics") == null;
 	}
 
 	/** The graphs are drawn in the pixels of the window: no scale of the menu may make them coarse. */

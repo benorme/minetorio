@@ -11,6 +11,7 @@ import dev.throughput.world.Surfaces;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -45,6 +46,8 @@ public final class StatisticsScreen extends Screen {
 	private static final int TAB_ROOM = 28;
 	private static final int ROW = 19;
 	private static final int EDGE = 8;
+	/** For the line of help below the lists. */
+	private static final int BOTTOM = 14;
 	/** Lines a graph can hold before nobody can follow them. */
 	private static final int MOST_LINES = 8;
 	/** Told apart with any colour vision on black. */
@@ -292,9 +295,13 @@ public final class StatisticsScreen extends Screen {
 			}
 		}
 
-		for (int i = 0; i < lines.size(); i++) {
-			colors.put(lines.get(i), LINES[i % LINES.length]);
-		}
+		// A line keeps its colour while others come and go.
+		lines.forEach(k -> {
+			if (this.colors.containsKey(k)) {
+				colors.put(k, this.colors.get(k));
+			}
+		});
+		lines.forEach(k -> colors.computeIfAbsent(k, x -> Arrays.stream(LINES).filter(c -> !colors.containsValue(c)).findFirst().orElse(LINES[0])));
 
 		for (int s = 0; s < tab.sides(); s++) {
 			List<Graph.Line> all = new ArrayList<>();
@@ -516,7 +523,9 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private int graphHigh() {
-		return Math.max(40, this.high * (this.high < 300 ? 28 : 36) / 100);
+		int h = Math.max(40, this.high * (this.high < 300 ? 28 : 36) / 100);
+		// What is left over below the last whole row.
+		return h + Math.max(0, this.top + this.high - BOTTOM - graphAt() - h - 11) % ROW;
 	}
 
 	private int listAt() {
@@ -524,7 +533,7 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private int fit() {
-		return Math.max(1, (this.top + this.high - 14 - listAt()) / ROW);
+		return Math.max(1, (this.top + this.high - BOTTOM - listAt()) / ROW);
 	}
 
 	private int sideWide() {
@@ -911,7 +920,7 @@ public final class StatisticsScreen extends Screen {
 				Graph.small(g, this.font, where, x + 21 + half - Graph.smallWidth(this.font, where), at + 2, Grey.DIM, false);
 			}
 
-			int bar = half - 60;
+			int bar = half - 4 - Graph.smallWidth(this.font, "00,000 of 00,000");
 			Grey.bar(g, x + 21, at + 11, bar, 6, (double) r.working / r.count, 0xFF5FBF3F);
 			Graph.small(g, this.font, count, x + 21 + bar + 4, at + 11, Grey.TEXT, false);
 			int cx = x + 21 + half + 8;
@@ -1093,6 +1102,22 @@ public final class StatisticsScreen extends Screen {
 	/** For tests: the middle of a graph, in the menu's pixels. */
 	public int[] graphAt(int side) {
 		return new int[] {sideAt(side) + sideWide() / 2, graphAt() + graphHigh() / 2};
+	}
+
+	/** For tests: the button that opens the list of planets, in the menu's pixels. */
+	public int[] planets() {
+		Button b = this.choices.getFirst().button;
+		return new int[] {b.getX() + b.getWidth() / 2, b.getY() + b.getHeight() / 2};
+	}
+
+	/** For tests: the networks answered for, the largest first. */
+	public List<Integer> networks() {
+		return this.nets.stream().map(Net::id).toList();
+	}
+
+	/** For tests: the names in a list. */
+	public List<String> names(int side) {
+		return shown(side).stream().map(Row::label).toList();
 	}
 
 	/** For tests: the lines now in the graphs. */
