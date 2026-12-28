@@ -43,6 +43,7 @@ import net.minecraft.world.phys.HitResult;
 public final class PlacingClientTest implements FabricClientGameTest {
 	private static final String BELT = "yard-slatway";
 	private static final String CRATE = "yard-crate";
+	private static final String ARM = "claw";
 	private static final int NORTH = 0;
 	private static final int EAST = 4;
 
@@ -98,6 +99,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			corner();
 			runsOut();
 			next();
+			once();
 			close();
 			menu();
 			truth();
@@ -315,9 +317,44 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		settle();
 		check(on(50, 58) != null, "a bench");
 		hold("yard-bench-mid", 5);
+		look(50.5, 63.5, 53.5, 63.5);
 		look(50.5, 63.5, 50.5, 0.4, 59.9);
 		Placing.Ghost g = ghost();
 		check(g != null && g.clear() && g.z() >> 8 == 61, "a wide thing goes edge to edge against another's side, not " + tile(g));
+	}
+
+	/** Of what is not laid in lines one click builds one, however often one clicks in the same place. */
+	private void once() {
+		for (String item : new String[] {ARM, CRATE, "yard-bench-mid"}) {
+			hold(item, 5);
+			double x = item.equals(ARM) ? 60.5 : item.equals(CRATE) ? 63.5 : 68.5;
+			look(x, 62.5, x, 58.5);
+			String first = tile(ghost());
+			int refusals = this.refused.get();
+			this.input.pressKey(o -> o.keyUse);
+
+			for (int i = 0; i < 12; i++) {
+				same(item + ": no shape before what was just built, tick " + i, "none", tile(ghost()));
+				this.context.waitTick();
+			}
+
+			shot("once-" + item);
+			this.input.pressKey(o -> o.keyUse);
+			settle();
+			same(item + ": a second click builds no second one", 4, inHand());
+			same(item + ": nor is it asked for", refusals, this.refused.get());
+
+			if (this.context.computeOnClient(mc -> mc.gui.screen() != null)) {
+				this.context.runOnClient(mc -> mc.gui.screen().onClose());
+				this.context.waitFor(mc -> mc.gui.screen() == null);
+			}
+
+			// Another item in hand is meant for what is there, at once.
+			look(x + 3, 62.5, x + 3, 61);
+			check(ghost() != null, item + ": elsewhere there is a shape again");
+			look(x, 62.5, x, 58.5);
+			check(!tile(ghost()).equals(first), item + ": where the first one stands there is no room");
+		}
 	}
 
 	/** Pointed at the ground at one's feet, something large stays in front, where one sees it; and grass in between does not matter. */

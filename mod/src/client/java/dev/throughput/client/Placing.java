@@ -46,7 +46,9 @@ import org.jspecify.annotations.Nullable;
  * Building by hand. {@link #ghost} is where the item in hand would go, and the outline shows
  * just that: where it is clear a click builds, and where there is none the click is the
  * game's, which opens the menu of what is pointed at. The button held on lays one piece after
- * the other and never opens anything.
+ * the other and never opens anything. After a single click a line of belts or track is offered its
+ * next piece; of all else nothing more is built until the crosshair has left what the click built,
+ * or a second click in the same place would build a second one before one's nose.
  *
  * <p>The server builds, some ticks later. Until then what was asked for counts as standing, so
  * that nothing is asked for twice. Client thread.
@@ -116,6 +118,8 @@ public final class Placing {
 	private static int turned;
 	/** The way the pieces of {@link #stroke} face. */
 	private static int strokeDir;
+	/** Whether {@link #stroke} has gone on from its first piece. */
+	private static boolean goesOn;
 	/** The last piece of what is being laid, by one click after the other or by a held button, and the way it went on. */
 	private static @Nullable Ghost last;
 	private static int stepX;
@@ -171,7 +175,7 @@ public final class Placing {
 
 	private static @Nullable Ghost find(Minecraft mc, Held held) {
 		if (stroke != null) {
-			return next(mc, held, null, strokeDir);
+			return held.line() || goesOn ? next(mc, held, strokeDir) : null;
 		}
 
 		Pointed at = Interaction.overCarriage() ? null : pointed(mc);
@@ -183,8 +187,12 @@ public final class Placing {
 
 		int dir = ahead(mc) + turned & 15;
 
-		if (last != null && run.contains(key(at.tx, at.tz))) {
-			Ghost g = next(mc, held, at, dir);
+		if (last != null && last.proto == held.proto && run.contains(key(at.tx, at.tz))) {
+			if (!held.line()) {
+				return null;
+			}
+
+			Ghost g = next(mc, held, dir);
 
 			if (g != null) {
 				return g;
@@ -267,30 +275,15 @@ public final class Placing {
 
 	/**
 	 * Where it goes on from the last piece, or null if there is no room. Belts go on the way they
-	 * face, or, laid backwards, the way they have come; all else the way the last two went, or to
-	 * the side that is pointed at.
+	 * face, or, laid backwards, the way they have come; all else the way the last two went.
 	 */
-	private static @Nullable Ghost next(Minecraft mc, Held held, @Nullable Pointed at, int dir) {
+	private static @Nullable Ghost next(Minecraft mc, Held held, int dir) {
 		if (last == null || held.stock()) {
 			return null;
 		}
 
 		Direction front = Direction.from2DDataValue((dir >> 2) + 2 & 3);
-		int[] ways = {stepX, stepZ, 0, 0, 0, 0};
-
-		if (held.line()) {
-			ways = new int[] {front.getStepX(), front.getStepZ(), stepX, stepZ, -front.getStepX(), -front.getStepZ()};
-		} else if (at != null && at.face.getAxis() != Direction.Axis.Y) {
-			ways[2] = at.face.getStepX();
-			ways[3] = at.face.getStepZ();
-		} else if (at != null) {
-			double x = at.x - last.x / 256.0;
-			double z = at.z - last.z / 256.0;
-			boolean across = Math.abs(x) * last.d > Math.abs(z) * last.w;
-			ways[2] = across ? x < 0 ? -1 : 1 : 0;
-			ways[3] = across ? 0 : z < 0 ? -1 : 1;
-		}
-
+		int[] ways = held.line() ? new int[] {front.getStepX(), front.getStepZ(), stepX, stepZ, -front.getStepX(), -front.getStepZ()} : new int[] {stepX, stepZ};
 		boolean sideways = (dir & 7) == 4;
 		int w = sideways ? held.p.h() : held.p.w();
 		int d = sideways ? held.p.w() : held.p.h();
@@ -576,6 +569,7 @@ public final class Placing {
 		Stroke.Ways ways = !held.line() ? Stroke.Ways.ALL : (g.dir & 7) == 4 ? Stroke.Ways.X : Stroke.Ways.Z;
 		stroke = new Stroke(g.x, g.z, g.w, g.d, ways, aim == null ? g.x / 256.0 : aim.x, aim == null ? g.z / 256.0 : aim.z);
 		strokeDir = g.dir;
+		goesOn = false;
 		seen = false;
 	}
 
@@ -590,6 +584,7 @@ public final class Placing {
 			if (g.clear) {
 				ask(mc, held, g);
 				any = true;
+				goesOn = true;
 			}
 		}
 
