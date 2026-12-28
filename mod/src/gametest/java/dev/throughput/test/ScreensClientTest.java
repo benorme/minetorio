@@ -777,10 +777,14 @@ public final class ScreensClientTest implements FabricClientGameTest {
 	private void showroom() {
 		scene("every slot", this::everySlot);
 		scene("burner arm", () -> {
-			int id = find("a burner arm", Layout.CLASS_INSERTER, d -> d.inventory(Layout.ROLE_FUEL) != null);
+			int id = find("a burner arm", Layout.CLASS_INSERTER, d -> d.energy() == Layout.ENERGY_BURNER);
 			hold(id, "coal");
-			slot(Layout.ROLE_FUEL, 0, InputConstants.MOUSE_BUTTON_RIGHT);
-			until("its fuel", () -> carried() == 4);
+
+			if (entity(id).inventory(Layout.ROLE_FUEL) != null) {
+				slot(Layout.ROLE_FUEL, 0, InputConstants.MOUSE_BUTTON_RIGHT);
+				until("its fuel", () -> carried() == 4);
+			}
+
 			aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).playerSlotCentre(27)), "the hotbar");
 			this.input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 			press("At most at once");

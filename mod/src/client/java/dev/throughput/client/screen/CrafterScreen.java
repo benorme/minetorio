@@ -58,6 +58,12 @@ final class CrafterScreen extends SimScreen {
 			y += 12;
 		}
 
+		Part.Silo silo = d.part(Part.SILO);
+
+		if (silo != null) {
+			y = rocket(ui, d, p, silo, y);
+		}
+
 		y = blocks(held(d, Layout.ROLE_FUEL, Layout.ROLE_BURNT, Layout.ROLE_MODULES), y);
 
 		if (r != null && d.craftLen() > 0) {
@@ -67,6 +73,42 @@ final class CrafterScreen extends SimScreen {
 
 		ui.fact(0, y + 1, INNER, "Made so far", String.format(Locale.ROOT, "%,d", d.cycles()));
 		MachineScreen.runs(ui, d, y + 10);
+	}
+
+	/** What is on its way up: how far the rocket is, what it carries, and to whom it may go. */
+	private int rocket(Ui ui, EntityDetail d, Protos p, Part.Silo s, int y) {
+		int id = this.menu.entity;
+		boolean ready = s.rocket() == Part.Silo.READY;
+		ui.fact(0, y, INNER, ready ? "The rocket is ready" : s.rocket() == Part.Silo.RAISING ? "The rocket comes up" : "Rocket parts",
+				ready ? "" : s.rocket() == Part.Silo.RAISING ? Facts.seconds(s.readyIn()) + " s" : s.parts() + " of " + s.need());
+		ui.bar(0, y + 10, INNER, 8, s.rocket() != 0 ? 1 : s.parts() / (double) Math.max(1, s.need()), Grey.DONE);
+		y += 23;
+		ui.toggle(0, y, INNER, "Load what platforms ask for", s.automatic(), "Robots bring it by themselves", () -> push(Action.setSilo(id, !s.automatic())));
+		y += 14;
+
+		if (s.item() >= 0) {
+			ui.fact(0, y, INNER, "Asked for", Icons.itemName(p, s.item(), s.quality()));
+			y += 11;
+		}
+
+		y = blocks(held(d, Layout.ROLE_CARGO, Layout.ROLE_TRASH), y);
+
+		if (s.overhead().isEmpty()) {
+			ui.text(0, y + 2, "No platform is overhead", Grey.DIM);
+			return y + 14;
+		}
+
+		for (Part.Platform k : s.overhead()) {
+			if (ready) {
+				ui.button(0, y, INNER, "Launch to " + k.name(), "Sends up all that is aboard", () -> push(Action.launchRocket(id, k.id())));
+			} else {
+				ui.fact(0, y + 3, INNER, "Overhead", k.name());
+			}
+
+			y += ready ? 17 : 11;
+		}
+
+		return y + 3;
 	}
 
 	/** Ingredients, an arrow that fills, and what comes out; fluids after the items. */

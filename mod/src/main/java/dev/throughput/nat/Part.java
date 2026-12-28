@@ -30,6 +30,9 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 	/** The recipes a player may set here, researched ones only. Missing where a machine finds its own. */
 	public static final Part<List<Integer>> RECIPES = new Part<>(Layout.PART_RECIPES, in -> in.list(Bytes.In::u16));
 
+	public static final Part<Silo> SILO = new Part<>(Layout.PART_SILO, Silo::read);
+	public static final Part<Turret> TURRET = new Part<>(Layout.PART_TURRET, Turret::read);
+
 	/** {@code works} is false while its condition holds it. */
 	public record Control(boolean works, Circuit.Control settings) {
 		static Control read(Bytes.In in) {
@@ -149,6 +152,26 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 	public record Research(int current, List<Integer> queue, List<TechState> techs) {
 		static Research read(Bytes.In in) {
 			return new Research(in.id16(), in.list(Bytes.In::u16), in.list(TechState::read));
+		}
+	}
+
+	/** {@code item} is what an automatic one is to bring, -1 for nothing; {@code overhead} are the platforms it can reach. */
+	public record Silo(int rocket, int readyIn, int parts, int need, boolean automatic, int item, int quality, List<Platform> overhead) {
+		public static final int RAISING = 1;
+		public static final int READY = 2;
+
+		static Silo read(Bytes.In in) {
+			return new Silo(in.u8(), in.i32(), in.i32(), in.i32(), in.bool(), in.id16(), in.u8(), in.list(i -> new Platform(i.i32(), i.string())));
+		}
+	}
+
+	public record Platform(int id, String name) {
+	}
+
+	/** {@code first} are the things it shoots at before all others, or with {@code only} the only ones; {@code foes} what can be named there. */
+	public record Turret(int rounds, boolean aims, boolean empty, long health, long full, boolean only, List<Integer> first, List<Integer> foes) {
+		static Turret read(Bytes.In in) {
+			return new Turret(in.i32(), in.bool(), in.bool(), in.i64(), in.i64(), in.bool(), in.list(Bytes.In::u16), in.list(Bytes.In::u16));
 		}
 	}
 

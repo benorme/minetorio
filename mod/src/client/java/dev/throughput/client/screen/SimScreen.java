@@ -578,7 +578,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		}
 
 		return switch (d.energy()) {
-		case Layout.ENERGY_BURNER -> "Burns fuel";
+		// Arms that burn fuel have no slot for it in the core yet, and need none.
+		case Layout.ENERGY_BURNER -> d.inventory(Layout.ROLE_FUEL) == null ? "" : "Burns fuel";
 		case Layout.ENERGY_HEAT -> "Runs on heat";
 		case Layout.ENERGY_FLUID -> "Runs on fluid";
 		default -> "";
@@ -600,6 +601,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		case Layout.ROLE_BURNT -> "Burnt";
 		case Layout.ROLE_TRASH -> "Trash";
 		case Layout.ROLE_ROBOTS -> "Robots";
+		case Layout.ROLE_AMMO -> "Ammunition";
+		case Layout.ROLE_CARGO -> "Aboard";
 		case Layout.ROLE_HAND -> "In hand";
 		case Layout.ROLE_LANE -> "Left lane";
 		case Layout.ROLE_LANE + 1 -> "Right lane";

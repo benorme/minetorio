@@ -224,6 +224,22 @@ public record Action(byte kind, byte[] payload) {
 		return settings(Layout.AC_SET_PUMP_FILTER, entity, o -> o.u16(fluid));
 	}
 
+	// ---- turrets and rockets ----
+
+	/** What it shoots at first, by prototype; with {@code only} it spares all others. */
+	public static Action setPriority(int entity, List<Integer> targets, boolean only) {
+		return settings(Layout.AC_SET_PRIORITY, entity, o -> o.list(targets, (t, to) -> to.u16(t)).bool(only));
+	}
+
+	public static Action launchRocket(int silo, int platform) {
+		return settings(Layout.AC_LAUNCH_ROCKET, silo, o -> o.i32(platform));
+	}
+
+	/** Whether it asks for what the platforms overhead lack. */
+	public static Action setSilo(int entity, boolean automatic) {
+		return settings(Layout.AC_SET_SILO, entity, o -> o.bool(automatic));
+	}
+
 	// ---- robots ----
 
 	/** Replaces all sections; others of the same group follow. */
