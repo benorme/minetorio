@@ -609,12 +609,18 @@ fn a_panel_says_what_it_gave() {
 /// are announced when it goes, as they end there now.
 #[test]
 fn cliffs_know_their_neighbours() {
+    // One builds over the first, not over the second.
+    for name in ["streamer", "trough"] {
+        neighbours_of_cliffs(name);
+    }
+}
+fn neighbours_of_cliffs(name: &str) {
     let protos = std::sync::Arc::new(t::protos());
     let mut b = WorldBuilder::new(protos.clone(), 5);
     let s = b.surface("moor", Pos::new(0, 0), Default::default());
     let mut put = |way: &str, x: i32, y: i32| {
         let pos = Pos::new(x * 1024 + 512, y * 1024 + 640);
-        let id = b.entity(EntityInfo { pos, proto: protos.entity("trough").unwrap(), surface: s, dir: Dir::N, quality: QualityId(0), force: F0 }).unwrap();
+        let id = b.entity(EntityInfo { pos, proto: protos.entity(name).unwrap(), surface: s, dir: Dir::N, quality: QualityId(0), force: F0 }).unwrap();
         assert!(b.cliff(id, way));
         id
     };

@@ -337,13 +337,12 @@ impl World {
         let info = self.ents.info(id)?;
         let (dx, dy) = [(0, -4), (4, 0), (0, 4), (-4, 0)][side as usize];
         let at = Pos::new(info.pos.x + dx * FX, info.pos.y + dy * FX);
-        let mut found = None;
-        self.visit(info.surface, TileRect { x0: at.x.div_euclid(FX), y0: at.y.div_euclid(FX), w: 1, h: 1 }, |o, _, _| {
-            if self.ents.info(o).is_some_and(|i| i.pos == at) {
-                found = found.or(self.cliff(o).map(|way| (o, way)));
-            }
-        });
-        found
+        let (x, y) = (at.x.div_euclid(FX), at.y.div_euclid(FX));
+        let surface = self.surface(info.surface)?;
+        // Most let one build over them and are in no tile's cover.
+        let beside = &surface.chunk(x.div_euclid(CHUNK), y.div_euclid(CHUNK))?.overlay;
+        let there = |o: &EntityId| self.ents.info(*o).is_some_and(|i| i.pos == at);
+        beside.iter().copied().chain([surface.at(x, y)]).filter(there).find_map(|o| Some((o, self.cliff(o)?)))
     }
     fn cliff_shape(&self, id: EntityId, way: u8) -> u16 {
         let sides = cliff_sides(way);
