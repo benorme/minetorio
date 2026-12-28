@@ -286,16 +286,32 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 
 	/** Eight of the fastest belts side by side, crossed on foot: one comes out further along, and that is all. */
 	private void bus() {
-		// One at a time, in the way they run, and not under the feet of whoever builds.
-		stand(40, 57);
+		// Not under the feet of whoever builds, and no more from one place than can be reached from it.
+		for (int from = 30; from < 66; from += 12) {
+			stand(from + 6, 59);
 
-		for (int z = 60; z < 68; z++) {
-			for (int x = 30; x < 75; x++) {
-				build("yard-rush", x + 0.5, z + 0.5, EAST);
+			for (int z = 60; z < 68; z++) {
+				for (int x = from; x < from + 12; x++) {
+					build("yard-rush", x + 0.5, z + 0.5, EAST);
+				}
 			}
+
+			this.context.waitTicks(10);
 		}
 
-		this.context.waitTicks(30);
+		this.context.waitTicks(20);
+		int missing = this.game.getServer().computeOnServer(s -> {
+			int n = 0;
+
+			for (int z = 60; z < 68; z++) {
+				for (int x = 30; x < 66; x++) {
+					n += SimHost.active().at(0, x, z) == null ? 1 : 0;
+				}
+			}
+
+			return n;
+		});
+		check(missing == 0, "all belts of the bus are there but for " + missing);
 		command(String.format(Locale.ROOT, "execute as @a at @s run teleport @s %.2f %d %.2f 0 20", Scale.blocks(32), Surfaces.PART_Y, Scale.blocks(59.5)));
 		this.context.waitTicks(4);
 		Seen start = here();
