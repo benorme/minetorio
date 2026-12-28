@@ -833,7 +833,7 @@ takes the prototypes and what has been researched from an export or a world file
 - *Unloaded chunks.* The core runs on, as everywhere: a factory nobody is near still works. Its blocks are put
   right when the chunk loads.
 - *Sun.* Here Minecraft's clock leads: the sheet's day is set to it (`SetDay`), at first and whenever
-  it is off by a hundredth, as after a night slept through. Without a sky there is no sun.
+  it is off by a hundredth, as after a night slept through. Without a sky there is no sun, and none in the end.
 - *Drills* mine what lies below them. When one is built, the server looks down its area to the bottom of the
   world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
   tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.

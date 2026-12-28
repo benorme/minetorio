@@ -689,8 +689,13 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 				put(11, 1, Layout.ROLE_FUEL, "coal", 2);
 				place("iron-chest", 12, 1, 0);
 				place("solar-panel", 4, 4, 0);
+				place("medium-electric-pole", 7, 4, 0);
+				place("inserter", 8, 4, 0);
 				until("a line in " + worlds[i], 120, () -> inside(12, 1, "iron-plate") >= 2);
 				had[i] = inside(12, 1, "iron-plate");
+				int panel = at(4, 4).id();
+				check(host(s -> SimHost.active().entity(panel).fact(Layout.FACT_NET_DEMAND, -1)) > 0, "somebody wants the sun's power in " + worlds[i]);
+				check(host(s -> SimHost.active().entity(panel).fact(Layout.FACT_NET_SUPPLY, -1)) == 0, "there is no sun in " + worlds[i]);
 				stand(7, 6, 10, 6.5, 0, 2);
 				shot(worlds[i]);
 			}
