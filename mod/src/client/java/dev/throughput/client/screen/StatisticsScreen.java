@@ -527,7 +527,7 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private int fit() {
-		return Math.max(1, (this.top + this.high - 6 - listAt()) / ROW);
+		return Math.max(1, (this.top + this.high - 14 - listAt()) / ROW);
 	}
 
 	private int sideWide() {
@@ -667,6 +667,11 @@ public final class StatisticsScreen extends Screen {
 		}
 
 		this.pointed = now;
+
+		if (span != ALL && !this.colors.isEmpty()) {
+			String hint = chosen.getOrDefault(tab, Set.of()).isEmpty() ? "Click a row: only its line. Right click: all but its line." : "Click a row: add its line or take it off.";
+			Graph.small(g, this.font, hint, this.left + EDGE, this.top + this.high - 12, Grey.DIM, false);
+		}
 	}
 
 	@Override
@@ -729,7 +734,7 @@ public final class StatisticsScreen extends Screen {
 		double most = all.isEmpty() ? 1 : all.getFirst().rate[side];
 
 		if (all.isEmpty()) {
-			String none = !this.trouble.isEmpty() ? this.trouble : !this.told ? "..." : tab == Tab.POWER && this.free.contains(surface) ? "Free here, and not measured" : "Nothing yet";
+			String none = !this.trouble.isEmpty() ? this.trouble : !this.told ? "..." : tab == Tab.POWER && this.free.contains(surface) ? "Free here, and not measured" : span == ALL ? "Nothing yet" : "Nothing in this time";
 			g.text(this.font, cut(none, w), x + 2, y + 4, this.trouble.isEmpty() ? Grey.DIM : Grey.RED, false);
 		}
 
@@ -768,14 +773,13 @@ public final class StatisticsScreen extends Screen {
 
 		for (int i = 0; i < tab.sides(); i++) {
 			if (r.sum[i] > 0 || r.total[i] > 0) {
-				String v = tab.label[i] + ": ";
+				String v = tab.label[i].replace(" by", "") + " " + shown(r, i);
 
-				if (tab == Tab.POWER) {
-					v += rate(r.rate[i]) + (i == 0 ? " of " + amount(r.most[i]) + " wanted" : ", could give " + amount(r.most[i])) + "; " + Facts.scaled(r.total[i], "J") + " in all";
-				} else {
-					v += (counted() ? "" : rate(r.rate[i]) + ", ") + String.format(Locale.ROOT, "%,.0f", r.sum[i]) + " in this time, " + String.format(Locale.ROOT, "%,.0f", r.total[i]) + " in all";
+				if (tab == Tab.POWER && r.most[i] > r.rate[i] * 1.005) {
+					v += (i == 0 ? ", wants " : ", could give ") + amount(r.most[i]);
 				}
 
+				v += ", " + (tab == Tab.POWER ? Facts.scaled(r.total[i], "J") : amount(r.total[i])) + " in all";
 				out.add(grey(v));
 			}
 		}
@@ -784,15 +788,6 @@ public final class StatisticsScreen extends Screen {
 
 		if (!Double.isNaN(t) && span != ALL) {
 			out.add(grey(t > 0.98 && t < 1.02 ? "Steady" : String.format(Locale.ROOT, "%s by %.0f%% since the beginning of this time", t < 1 ? "Fell" : "Rose", Math.abs(t - 1) * 100)));
-		}
-
-		if (span != ALL) {
-			Set<String> mine = chosen.getOrDefault(tab, Set.of());
-			out.add(grey(mine.contains(r.key()) ? "Click to take it off the graph" : mine.isEmpty() ? "Click to see only this in the graph" : "Click to add it to the graph"));
-
-			if (this.colors.containsKey(r.key()) && mine.isEmpty()) {
-				out.add(grey("Right click to leave it out of the graph"));
-			}
 		}
 
 		g.setTooltipForNextFrame(this.font, out, Optional.empty(), g.mouseX(), g.mouseY());
