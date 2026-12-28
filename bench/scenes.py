@@ -481,19 +481,28 @@ def arms(d):
 def trains(d):
     """A train at rest leaves for a station at the end of a straight track."""
     long = 2400
-    cases = [(n, fuel, False, None) for n in (0, 2, 4) for fuel in ("coal", "solid-fuel", "rocket-fuel", "nuclear-fuel")]
-    cases += [(n, fuel, True, None) for n in (2, 4) for fuel in ("coal", "nuclear-fuel")]
-    cases += [(n, "nuclear-fuel", False, "save") for n in (0, 4)]
-    for wagons, fuel, loaded, bonus in cases:
-        name = "train-1+%d-%s%s%s" % (wagons, fuel, "-full" if loaded else "", "+research" if bonus else "")
-        s = Scene(d, name, 6, "train", "a locomotive with %d wagons on %s" % (wagons, fuel), ticks=(600, 6000), bonus=bonus)
+    fuels = ("coal", "solid-fuel", "rocket-fuel", "nuclear-fuel")
+    cases = [(1, n, fuel, False, None) for n in (0, 2, 4) for fuel in fuels]
+    cases += [(1, n, fuel, True, None) for n in (2, 4) for fuel in ("coal", "nuclear-fuel")]
+    cases += [(1, n, "nuclear-fuel", False, "save") for n in (0, 4)]
+    # The make-up of every train in the imported factory.
+    cases += [(5, 16, fuel, True, "save") for fuel in ("coal", "rocket-fuel")]
+    for engines, wagons, fuel, loaded, bonus in cases:
+        name = "train-%d+%d-%s%s%s" % (engines, wagons, fuel, "-full" if loaded else "", "+research" if bonus else "")
+        about = "%d locomotives with %d wagons on %s" % (engines, wagons, fuel)
+        s = Scene(d, name, 6, "train", about, ticks=(600, 6000), bonus=bonus)
         for x in range(0, long, 2):
             s.put("straight-rail", x, 0, E)
         s.put("train-stop", long - 8, 2, E, station="far")
-        m = s.put("locomotive", 40, 0, E, mid=[40, 1], name="engine", fuel=[[fuel, min(d.stack[fuel], 50)]], orders=["far"], trace=True)
+        head = 40 if engines == 1 else 180
+        burn = [[fuel, min(d.stack[fuel], 50)]]
+        for i in range(engines):
+            t = s.put("locomotive", 40, 0, E, mid=[head - 7 * i, 1], name=None if i else "engine", fuel=burn,
+                      orders=None if i else ["far"], trace=None if i else True)
+            m = t if i == 0 else m
         for i in range(wagons):
-            s.put("cargo-wagon", 40, 0, E, mid=[33 - 7 * i, 1], holds=s.full("iron-plate", 40) if loaded else None)
-        s.wrong = (m, {"fuel": [["wood", 50]]} if fuel != "coal" else {"fuel": [["solid-fuel", 50]]})
+            s.put("cargo-wagon", 40, 0, E, mid=[head - 7 * (engines + i), 1], holds=s.full("iron-plate", 40) if loaded else None)
+        s.wrong = (m, {"fuel": [["wood", 50]]} if fuel != "coal" else {"fuel": [["solid-fuel", 50]]}, "all")
         yield s.done()
 
 
