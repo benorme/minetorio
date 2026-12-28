@@ -897,3 +897,45 @@ fn bare_trees_clean_no_more_air() {
     assert_eq!(stages, vec![Some(2); 5]);
     assert!((100..=130).contains(&clean), "{clean}");
 }
+
+/// The ground takes up what its trees do, reckoned when they change and again
+/// for all of it after loading: both must count a tree in the same chunk.
+#[test]
+fn a_tree_across_a_chunk_edge_withers_in_one_chunk() {
+    let mut p = protos();
+    p.entities.edit("zzz-fir", |e| {
+        (e.w, e.h) = (2, 2);
+        e.data = proto::EntityData::Tree { stages: 3, dies: false };
+    });
+    let mut b = WorldBuilder::new(std::sync::Arc::new(p), 5);
+    b.surface("", Pos::default(), Day::default());
+    let turf = b.protos().tile("turf").unwrap();
+    for (cx, cy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        b.tiles(S, cx, cy, &[turf; 1024]);
+        b.pollution(S, cx, cy, 9_000.0);
+    }
+    // Across the edge to the east, to the south, on the corner, and off any edge.
+    let proto = b.protos().entity("zzz-fir").unwrap();
+    let trees = [(32, 8), (8, 32), (32, 32), (9, 9)].map(|(x, y)| {
+        let info = EntityInfo { pos: Pos::from_tile(x, y), proto, surface: S, dir: Dir::N, quality: QualityId(0), force: WILD };
+        b.entity(info).unwrap()
+    });
+    let mut w = b.finish();
+    let bare = |w: &World| trees.iter().filter(|t| w.tree_stage(**t) == Some(2)).count();
+    let mut before = usize::MAX;
+    for _ in 0..200 {
+        let now = bare(&w);
+        if now != before {
+            // Another one has nothing left to lose.
+            let mut again = World::load(&w.save()).unwrap();
+            for t in 0..200 {
+                w.tick();
+                again.tick();
+                assert_eq!(w.checksum(), again.checksum(), "{t} ticks after {now} were bare");
+            }
+        }
+        before = now;
+        w.tick();
+    }
+    assert_eq!(bare(&w), 4);
+}
