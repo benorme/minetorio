@@ -23,7 +23,9 @@
   "big-carbonic-asteroid",
   "big-demolisher",
   "big-demolisher-corpse",
+  "big-demolisher-segment",
   "big-demolisher-segment-x1_27",
+  "big-demolisher-tail",
   "big-electric-pole",
   "big-fulgora-rock",
   "big-metallic-asteroid",
@@ -50,6 +52,7 @@
   "calcite",
   "captive-biter-spawner",
   "car",
+  "carbonic-asteroid-chunk",
   "cargo-bay",
   "cargo-landing-pad",
   "cargo-pod",
@@ -122,6 +125,10 @@
   "heat-exchanger",
   "heat-pipe",
   "heating-tower",
+  "huge-carbonic-asteroid",
+  "huge-metallic-asteroid",
+  "huge-oxide-asteroid",
+  "huge-promethium-asteroid",
   "huge-rock",
   "huge-volcanic-rock",
   "huge-volcanic-rock-hot",
@@ -161,9 +168,11 @@
   "medium-carbonic-asteroid",
   "medium-demolisher",
   "medium-demolisher-corpse",
+  "medium-demolisher-segment",
   "medium-demolisher-segment-x0_7425",
   "medium-demolisher-segment-x0_9",
   "medium-demolisher-segment-x1_02",
+  "medium-demolisher-tail",
   "medium-demolisher-tail-x0_48",
   "medium-electric-pole",
   "medium-metallic-asteroid",
@@ -172,6 +181,7 @@
   "medium-spitter",
   "medium-stomper-shell",
   "medium-worm-turret",
+  "metallic-asteroid-chunk",
   "nuclear-reactor",
   "offshore-pump",
   "oil-refinery",
@@ -179,11 +189,13 @@
   "overflow-valve",
   "overgrowth-jellynut-soil",
   "overgrowth-yumako-soil",
+  "oxide-asteroid-chunk",
   "passive-provider-chest",
   "pipe",
   "pipe-to-ground",
   "power-switch",
   "programmable-speaker",
+  "promethium-asteroid-chunk",
   "pump",
   "pumpjack",
   "radar",
@@ -205,8 +217,10 @@
   "small-carbonic-asteroid",
   "small-demolisher",
   "small-demolisher-corpse",
+  "small-demolisher-segment",
   "small-demolisher-segment-x0_435",
   "small-demolisher-segment-x0_55",
+  "small-demolisher-tail",
   "small-demolisher-tail-x0_32",
   "small-electric-pole",
   "small-lamp",
@@ -592,34 +606,6 @@
   "big-demolisher-segment-x1_36": {
    "model": "big-demolisher-segment-x1_27",
    "scale": 1.071
-  },
-  "metallic-asteroid-chunk": {
-   "model": "kit-chunk-metallic"
-  },
-  "huge-metallic-asteroid": {
-   "model": "big-metallic-asteroid",
-   "scale": 2.25
-  },
-  "carbonic-asteroid-chunk": {
-   "model": "kit-chunk-carbonic"
-  },
-  "huge-carbonic-asteroid": {
-   "model": "big-carbonic-asteroid",
-   "scale": 2.25
-  },
-  "oxide-asteroid-chunk": {
-   "model": "kit-chunk-oxide"
-  },
-  "huge-oxide-asteroid": {
-   "model": "big-oxide-asteroid",
-   "scale": 2.25
-  },
-  "promethium-asteroid-chunk": {
-   "model": "kit-chunk-promethium"
-  },
-  "huge-promethium-asteroid": {
-   "model": "big-promethium-asteroid",
-   "scale": 2.25
   }
  },
  "skipped": {
@@ -1353,21 +1339,58 @@
    "crash-site-chest-1",
    "crash-site-chest-2"
   ],
-  "fauna": [
+  "creatures": [
    "small-biter",
-   "small-spitter",
    "medium-biter",
-   "medium-spitter",
    "big-biter",
-   "big-spitter",
    "behemoth-biter",
-   "behemoth-spitter",
+   "small-spitter",
+   "medium-spitter",
+   "big-spitter",
+   "behemoth-spitter"
+  ],
+  "nests": [
    "small-worm-turret",
    "medium-worm-turret",
    "big-worm-turret",
    "behemoth-worm-turret",
    "biter-spawner",
-   "spitter-spawner",
+   "spitter-spawner"
+  ],
+  "demolishers": [
+   "small-demolisher",
+   "small-demolisher-segment",
+   "small-demolisher-tail",
+   "medium-demolisher",
+   "medium-demolisher-segment",
+   "medium-demolisher-tail",
+   "big-demolisher",
+   "big-demolisher-segment",
+   "big-demolisher-tail"
+  ],
+  "asteroids": [
+   "metallic-asteroid-chunk",
+   "small-metallic-asteroid",
+   "medium-metallic-asteroid",
+   "big-metallic-asteroid",
+   "huge-metallic-asteroid",
+   "carbonic-asteroid-chunk",
+   "small-carbonic-asteroid",
+   "medium-carbonic-asteroid",
+   "big-carbonic-asteroid",
+   "huge-carbonic-asteroid",
+   "oxide-asteroid-chunk",
+   "small-oxide-asteroid",
+   "medium-oxide-asteroid",
+   "big-oxide-asteroid",
+   "huge-oxide-asteroid",
+   "promethium-asteroid-chunk",
+   "small-promethium-asteroid",
+   "medium-promethium-asteroid",
+   "big-promethium-asteroid",
+   "huge-promethium-asteroid"
+  ],
+  "fauna": [
    "small-demolisher-segment-x0_435",
    "small-demolisher-segment-x0_55",
    "medium-demolisher-segment-x0_7425",
@@ -1375,10 +1398,7 @@
    "medium-demolisher-segment-x1_02",
    "big-demolisher-segment-x1_27",
    "small-demolisher-tail-x0_32",
-   "medium-demolisher-tail-x0_48",
-   "small-demolisher",
-   "medium-demolisher",
-   "big-demolisher"
+   "medium-demolisher-tail-x0_48"
   ],
   "fittings": [
    "one-way-valve",
@@ -1397,21 +1417,9 @@
    "cliff-vulcanus",
    "crater-cliff",
    "kit-chunk-metallic",
-   "small-metallic-asteroid",
-   "medium-metallic-asteroid",
-   "big-metallic-asteroid",
    "kit-chunk-carbonic",
-   "small-carbonic-asteroid",
-   "medium-carbonic-asteroid",
-   "big-carbonic-asteroid",
    "kit-chunk-oxide",
-   "small-oxide-asteroid",
-   "medium-oxide-asteroid",
-   "big-oxide-asteroid",
-   "kit-chunk-promethium",
-   "small-promethium-asteroid",
-   "medium-promethium-asteroid",
-   "big-promethium-asteroid"
+   "kit-chunk-promethium"
   ],
   "wrecks": [
    "fulgoran-ruin-small",

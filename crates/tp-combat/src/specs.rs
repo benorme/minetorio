@@ -178,7 +178,24 @@ record! {
         pub patch: PatchSpecId,
         /// Sticks to everything it hits.
         pub sticker: PatchSpecId,
+        /// One of [`look`], for whoever draws it.
+        pub look: u8,
     }
+}
+
+/// What a shot is to look like. Means nothing here.
+pub mod look {
+    /// A bite or a blow: nothing flies.
+    pub const NONE: u8 = 0;
+    pub const BULLET: u8 = 1;
+    /// A ray of light.
+    pub const RAY: u8 = 2;
+    pub const LIGHTNING: u8 = 3;
+    /// Acid.
+    pub const SPIT: u8 = 4;
+    pub const FLAME: u8 = 5;
+    pub const SHELL: u8 = 6;
+    pub const ROCKET: u8 = 7;
 }
 
 record! {

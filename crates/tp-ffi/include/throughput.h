@@ -55,7 +55,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 12
+#define TP_ABI_VERSION 13
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -63,9 +63,9 @@ extern "C" {
 #define TP_E_IO (-4)
 #define TP_E_FORMAT (-5)
 #define TP_E_POISONED (-6)
-#define TP_FRAME_HEADER 56
-#define TP_SECTION 100
-#define TP_KINDS 7
+#define TP_FRAME_HEADER 72
+#define TP_SECTION 160
+#define TP_KINDS 12
 #define TP_KIND_ITEMS 0
 #define TP_KIND_ARMS 1
 #define TP_KIND_ANIMS 2
@@ -73,8 +73,13 @@ extern "C" {
 #define TP_KIND_CARRIAGES 4
 #define TP_KIND_SIGNALS 5
 #define TP_KIND_STALLS 6
-#define TP_SECTION_MOVES 127
-#define TP_SECTION_HAS_ITEMS 256
+#define TP_KIND_CREATURES 7
+#define TP_KIND_SHOTS 8
+#define TP_KIND_BEAMS 9
+#define TP_KIND_ASTEROIDS 10
+#define TP_KIND_EFFECTS 11
+#define TP_SECTION_MOVES 65535
+#define TP_SECTION_HAS_ITEMS 65536
 #define TP_BELT_ITEM 16
 #define TP_BELT_ITEM_Y 5
 #define TP_ARM 24
@@ -100,6 +105,17 @@ extern "C" {
 #define TP_SIGNAL_OPEN 4
 #define TP_STALL 8
 #define TP_STALL_TICKS 30
+#define TP_CREATURE 28
+#define TP_CREATURE_REST 0
+#define TP_CREATURE_MARCH 1
+#define TP_CREATURE_CHASE 2
+#define TP_CREATURE_STRIKE 3
+#define TP_CREATURE_HALT 4
+#define TP_CREATURE_RETURN 5
+#define TP_HEAL_TICKS 30
+#define TP_SHOT 32
+#define TP_BEAM 24
+#define TP_BEAM_TICKS 15
 #define TP_NO_ITEM 65535
 #define TP_MAX_VIEWS 4
 #define TP_MAX_NEAR 16
@@ -404,6 +420,15 @@ extern "C" {
 #define TP_TABLE_TECHS 8
 #define TP_TABLE_FORCES 20
 #define TP_TABLE_SIGNALS 21
+#define TP_TABLE_SHOTS 22
+#define TP_LOOK_NONE 0
+#define TP_LOOK_BULLET 1
+#define TP_LOOK_RAY 2
+#define TP_LOOK_LIGHTNING 3
+#define TP_LOOK_SPIT 4
+#define TP_LOOK_FLAME 5
+#define TP_LOOK_SHELL 6
+#define TP_LOOK_ROCKET 7
 #define TP_RECIPE_PART 21
 #define TP_GROUND_SOIL 0
 #define TP_GROUND_TURF 1

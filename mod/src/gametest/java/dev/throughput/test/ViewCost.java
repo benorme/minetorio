@@ -2,6 +2,7 @@ package dev.throughput.test;
 
 import dev.throughput.Throughput;
 import dev.throughput.client.render.Distance;
+import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.io.File;
@@ -15,6 +16,7 @@ import java.util.Locale;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.fabric.api.event.Event;
 import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -32,6 +34,11 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
  * What a view of the base costs in the game as a player has it, on the graphics chip
  * and on the processor: {@code ./gradlew runView -Pworld=<file.tps>}. Each place is
  * looked at with lumps on the ore near by and with lumps everywhere, and ore flown over both ways.
+ * {@code -Pherd=<n>,<n>} instead puts so many made-up creatures on open ground, and none first, to compare;
+ * -1 stands for one demolisher of each size.
+ * {@code -Plook=<x>,<z>,<up>,<down>,<turn>[,<time of day>];...} takes a series of pictures from each of those places, to see what
+ * moves; it begins with the first shot that is fired, or after a while without. It also says what the first frames with a shot in
+ * them cost, against the hundredth.
  */
 public final class ViewCost implements ClientModInitializer {
 	/** Where to look from: tiles, blocks above the ground, degrees down. */
@@ -45,6 +52,15 @@ public final class ViewCost implements ClientModInitializer {
 	private static final Place[] PLACES = {new Place("forest from above", -232, -2090, 45, 35), new Place("forest at eye level", -232, -2100, 1.7, 0),
 			new Place("ore from above", ORE_X, ORE_Z + 10, 45, 35), new Place("ore at eye level", ORE_X, ORE_Z, 1.7, 5),
 			new Place("base from above", -190, -300, 45, 35), new Place("bus at eye level", -190, -300, 1.7, 5), new Place("sky", -190, -300, 45, -89)};
+	/** Open ground; creatures walk in rings round a tile of it. */
+	private static final Place[] HERD = {new Place("herd at eye level", ORE_X + 1, ORE_Z + 1, 1.7, 5), new Place("herd from above", ORE_X, ORE_Z + 14, 30, 40),
+			new Place("herd from afar", ORE_X, ORE_Z + 45, 25, 15)};
+	private static final String HERDS = System.getProperty("throughput.view.herd");
+	private static final String LOOK = System.getProperty("throughput.view.look");
+	/** Pictures from a place, and game ticks from one to the next. */
+	private static final int SERIES = 8;
+	private static final int BETWEEN = 3;
+	private static final int PATIENCE = 1600;
 	private static final int[] FAR = {Distance.USUAL, Distance.NEVER};
 	private static final int DISTANCE = Integer.getInteger("throughput.view.distance", 32);
 	private static final int WATCH = 160;
@@ -61,11 +77,18 @@ public final class ViewCost implements ClientModInitializer {
 	private int step;
 	private int wait;
 	private boolean still;
+	/** Game ticks it goes on waiting for a first shot. */
+	private int quiet;
 	private int count;
 	private long last;
 	private int flying;
 	private long workers;
 	private long rebuilt;
+	private int hour = 6000;
+	/** Of the frames since the first shot of the session: how long each took, and what of it the moving layer cost. */
+	private final double[][] shooting = new double[100][];
+	private int shot;
+	private boolean shots;
 
 	@Override
 	public void onInitializeClient() {
@@ -74,7 +97,9 @@ public final class ViewCost implements ClientModInitializer {
 		}
 
 		this.pass = new PassTimer();
-		LevelRenderEvents.COLLECT_SUBMITS.register(c -> frame());
+		// After the mod's own, which counts what the frame before has cost.
+		LevelRenderEvents.COLLECT_SUBMITS.addPhaseOrdering(Event.DEFAULT_PHASE, Throughput.id("view"));
+		LevelRenderEvents.COLLECT_SUBMITS.register(Throughput.id("view"), c -> frame());
 		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
 	}
 
@@ -86,6 +111,18 @@ public final class ViewCost implements ClientModInitializer {
 			command(mc, "weather clear");
 			this.wait = 100;
 		});
+
+		if (LOOK != null) {
+			look(mc);
+			this.steps.add(mc::stop);
+			return;
+		}
+
+		if (HERDS != null) {
+			herds(mc);
+			this.steps.add(mc::stop);
+			return;
+		}
 
 		for (Place p : PLACES) {
 			this.steps.add(() -> go(mc, p));
@@ -124,9 +161,74 @@ public final class ViewCost implements ClientModInitializer {
 		this.steps.add(mc::stop);
 	}
 
+	private void herds(Minecraft mc) {
+		for (Place p : HERD) {
+			this.steps.add(() -> go(mc, p));
+
+			for (int n : Arrays.stream(("0," + HERDS).split(",")).mapToInt(Integer::parseInt).toArray()) {
+				this.steps.add(() -> {
+					DynamicRenderer.INSTANCE.creatures(n == 0 ? null : n < 0 ? new MadeUpRows(ORE_X, ORE_Z) : new MadeUpHerd(n, ORE_X, ORE_Z, 5));
+					this.wait = 40;
+				});
+				this.steps.add(this::begin);
+				this.steps.add(() -> {
+					report(mc, p.name + ", " + n);
+					log("%-44s %d creatures, %d vertices; the moving layer %.3f ms of the processor", "", DynamicRenderer.INSTANCE.herdCount(), DynamicRenderer.INSTANCE.herdVertices(),
+							DynamicRenderer.INSTANCE.millis());
+					shot(mc, p.name + " " + n);
+					this.wait = 4;
+				});
+
+				// The same a moment later, to see the legs go.
+				if (n != 0) {
+					this.steps.add(() -> shot(mc, p.name + " " + n + " later"));
+				}
+			}
+		}
+	}
+
+	private void look(Minecraft mc) {
+		String[] places = LOOK.split(";");
+
+		for (int k = 0; k < places.length; k++) {
+			double[] at = Arrays.stream(places[k].split(",")).mapToDouble(Double::parseDouble).toArray();
+			String name = "look " + (k + 1);
+			this.steps.add(() -> {
+				this.hour = at.length > 5 ? (int) at[5] : 6000;
+				go(mc, at[0], at[1], at[2], at[3], at[4]);
+			});
+			// What was fired on the way here is over by the time it is loaded.
+			this.steps.add(() -> this.quiet = PATIENCE);
+
+			for (int i = 0; i < SERIES; i++) {
+				String shot = name + "-" + (i + 1);
+				this.steps.add(() -> {
+					log("%-44s %d creatures, %d shots; the moving layer %.3f ms of the processor", shot, DynamicRenderer.INSTANCE.herdCount(), DynamicRenderer.INSTANCE.shotCount(),
+							DynamicRenderer.INSTANCE.millis());
+					shot(mc, shot);
+					this.wait = BETWEEN;
+				});
+			}
+
+			this.steps.add(() -> {
+				if (this.shot == this.shooting.length) {
+					double[][] all = this.shooting;
+					log("%-44s %.3f ms of the processor in a frame of %.1f ms, the second %.3f in %.1f, the hundredth %.3f in %.1f; the most of any of them %.3f and %.1f", "the first frame with a shot",
+							all[0][0], all[0][1], all[1][0], all[1][1], all[99][0], all[99][1], Arrays.stream(all).mapToDouble(f -> f[0]).max().orElse(0),
+							Arrays.stream(all).mapToDouble(f -> f[1]).max().orElse(0));
+				}
+			});
+		}
+	}
+
 	private void tick(Minecraft mc) {
 		if (this.steps.isEmpty()) {
 			plan(mc);
+		}
+
+		// The factory's own hour comes back once a second.
+		if ((HERDS != null || LOOK != null) && this.step > 1 && mc.getSingleplayerServer() != null && mc.level != null) {
+			command(mc, "time of throughput:surface_0 set " + this.hour);
 		}
 
 		if (this.flying > 0) {
@@ -138,14 +240,22 @@ public final class ViewCost implements ClientModInitializer {
 			this.wait--;
 		} else if (this.still && !mc.levelRenderer.hasRenderedAllSections()) {
 			this.wait = 10;
+		} else if (this.quiet > 0 && DynamicRenderer.INSTANCE.shotCount() == 0) {
+			this.quiet--;
 		} else if (this.step < this.steps.size() && (this.step == 0 ? mc.gui.overlay() == null : mc.player != null && mc.getSingleplayerServer() != null)) {
 			this.still = false;
+			this.quiet = 0;
 			this.steps.get(this.step++).run();
 		}
 	}
 
 	private static void open(Minecraft mc) {
 		mc.options.pauseOnLostFocus = false;
+
+		if (!mc.gui.hud.isHidden()) {
+			mc.gui.hud.toggle();
+		}
+
 		mc.options.renderDistance().set(DISTANCE);
 		mc.options.enableVsync().set(false);
 		mc.options.framerateLimit().set(260);
@@ -157,7 +267,11 @@ public final class ViewCost implements ClientModInitializer {
 	}
 
 	private void go(Minecraft mc, Place p) {
-		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %.2f %.1f 180 %.1f", Scale.blocks(p.x), Surfaces.PART_Y + p.up, Scale.blocks(p.z), p.down));
+		go(mc, p.x, p.z, p.up, p.down, 180);
+	}
+
+	private void go(Minecraft mc, double x, double z, double up, double down, double turn) {
+		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %.2f %.1f %.1f %.1f", Scale.blocks(x), Surfaces.PART_Y + up, Scale.blocks(z), turn, down));
 		// Long enough for all chunks to come; the check that follows only knows of those that have.
 		this.wait = 300;
 		this.still = true;
@@ -180,6 +294,11 @@ public final class ViewCost implements ClientModInitializer {
 			this.frames[this.count++] = now - this.last;
 		}
 
+		if (this.shots && this.shot < this.shooting.length) {
+			this.shooting[this.shot++] = new double[] {DynamicRenderer.INSTANCE.lastMillis(), (now - this.last) / 1e6};
+		}
+
+		this.shots = DynamicRenderer.INSTANCE.shotCount() > 0 && LOOK != null;
 		this.last = now;
 	}
 
@@ -231,7 +350,7 @@ public final class ViewCost implements ClientModInitializer {
 
 	private static void command(Minecraft mc, String command) {
 		MinecraftServer server = mc.getSingleplayerServer();
-		server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command));
+		server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), command));
 	}
 
 	private static void log(String format, Object... args) {

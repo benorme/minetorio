@@ -459,9 +459,9 @@ impl World {
                     self.hurt(EntityId(tag));
                 }
             }
-            Effect::Died { tag, kind: Kind::Creature, surface, pos, leaves, by, .. } => {
+            Effect::Died { body, tag, kind: Kind::Creature, surface, pos, leaves, by, life, facing } => {
                 let proto = self.protos.combat.creature_protos[tag as usize];
-                self.events.push(Event::CreatureDied { surface, proto, pos, by });
+                self.events.push(Event::CreatureDied { surface, proto, pos, by, body: body.0, life, facing });
                 self.drop_remains(leaves, surface, pos, vec![]);
             }
             Effect::Died { tag, leaves, by, .. } => self.destroy(EntityId(tag), leaves, by),

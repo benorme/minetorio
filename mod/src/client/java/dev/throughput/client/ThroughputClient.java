@@ -147,7 +147,9 @@ public final class ThroughputClient implements ClientModInitializer {
 
 			if (local != null) {
 				local.onEvent(e -> {
-					if (localStatics == cache && e instanceof SimEvent.EntityEvent entity) {
+					if (localStatics == cache && e instanceof SimEvent.CreatureDied d) {
+						DynamicRenderer.INSTANCE.died(d);
+					} else if (localStatics == cache && e instanceof SimEvent.EntityEvent entity) {
 						onEntity(local, cache, entity);
 					} else if (localStatics == cache && e instanceof SimEvent.OreGone o) {
 						cache.invalidate(o.surface(), o.x(), o.z(), o.x(), o.z());

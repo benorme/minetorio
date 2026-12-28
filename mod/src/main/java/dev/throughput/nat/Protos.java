@@ -112,6 +112,8 @@ public final class Protos {
 	public final List<ForceProto> forces;
 	/** By signal id divided by the number of qualities. Empty if the core does not list them. */
 	public final List<SignalProto> signals;
+	/** Of each kind of shot, what it is to look like, a {@code Layout.LOOK_*}. */
+	public final List<Integer> looks;
 	/** Qualities from the lowest level up: the remainder of a signal id. */
 	private final List<Integer> ranked;
 	private final Map<Long, Integer> signalRows = new HashMap<>();
@@ -136,6 +138,7 @@ public final class Protos {
 		this.forces = rows(w.protoTable(Layout.TABLE_FORCES), (n, s) -> new ForceProto(n, (u8(s, 0) & 1) != 0));
 		this.signals = rows(w.protoTable(Layout.TABLE_SIGNALS), (n, s) -> new SignalProto(n, SignalKind.values()[u8(s, 0)], id16(s, 1), u8(s, 3),
 				s.get(Layout.I32, 4)));
+		this.looks = rows(w.protoTable(Layout.TABLE_SHOTS), (n, s) -> u8(s, 0));
 		this.ranked = IntStream.range(0, this.qualities.size()).boxed().sorted(Comparator.comparing(q -> this.qualities.get(q).level())).toList();
 
 		for (int i = 0; i < this.signals.size(); i++) {
