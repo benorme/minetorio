@@ -1,6 +1,7 @@
 package dev.throughput;
 
 import com.mojang.serialization.Codec;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
@@ -298,6 +299,7 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(AnswerPayload.TYPE, AnswerPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(AskPayload.TYPE, (payload, context) -> Statistics.asked(context.player(), payload));
 
+		Toolbar.register();
 		CreativeTab.register();
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> Reach.tooFar(player, level, hand, hit) ? InteractionResult.FAIL : InteractionResult.PASS);
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));

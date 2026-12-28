@@ -251,6 +251,48 @@ public record Action(byte kind, byte[] payload) {
 		return settings(Layout.AC_SET_PUMP_FILTER, entity, o -> o.u16(fluid));
 	}
 
+	// ---- turrets and rockets ----
+
+	/** What it shoots at first, by prototype; with {@code only} it spares all others. */
+	public static Action setPriority(int entity, List<Integer> targets, boolean only) {
+		return settings(Layout.AC_SET_PRIORITY, entity, o -> o.list(targets, (t, to) -> to.u16(t)).bool(only));
+	}
+
+	public static Action launchRocket(int silo, int platform) {
+		return settings(Layout.AC_LAUNCH_ROCKET, silo, o -> o.i32(platform));
+	}
+
+	/** Whether it asks for what the platforms overhead lack. */
+	public static Action setSilo(int entity, boolean automatic) {
+		return settings(Layout.AC_SET_SILO, entity, o -> o.bool(automatic));
+	}
+
+	/** Replaces all that a hub or landing pad asks for. */
+	public static Action setSpaceRequests(int entity, List<Requests.Section> sections) {
+		return settings(Layout.AC_SET_SPACE_REQUESTS, entity, o -> o.list(sections, Requests.Section::writeDock));
+	}
+
+	public static Action setPlatformSchedule(int platform, Schedule schedule, int current) {
+		return settings(Layout.AC_SET_PLATFORM_SCHEDULE, platform, o -> {
+			schedule.writePlatform(o);
+			o.i32(current);
+		});
+	}
+
+	public static Action setPlatformPaused(int platform, boolean paused) {
+		return settings(Layout.AC_SET_PLATFORM_PAUSED, platform, o -> o.bool(paused));
+	}
+
+	/** Leave for a place now. */
+	public static Action sendPlatform(int platform, int place) {
+		return settings(Layout.AC_SEND_PLATFORM, platform, o -> o.u16(place));
+	}
+
+	/** The chunks a collector takes; none for any. */
+	public static Action setCollector(int entity, List<Integer> chunks) {
+		return settings(Layout.AC_SET_COLLECTOR, entity, o -> o.list(chunks, (c, to) -> to.u16(c)));
+	}
+
 	// ---- robots ----
 
 	/** Replaces all sections; others of the same group follow. */

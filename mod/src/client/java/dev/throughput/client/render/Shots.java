@@ -50,16 +50,8 @@ final class Shots {
 
 	/** Apart, as it can be made in the running game only. */
 	private static final class Drawn {
-		static final RenderPipeline PIPELINE = of(0.1f).build();
-		/**
-		 * For what machines give off, which is loose texels: the game makes the smaller sizes of a picture so that as much of it passes 0.5 as
-		 * in the full one. At 0.1 they would grow together, and steam be a solid cloud from afar.
-		 */
-		static final RenderPipeline LOOSE = of(0.5f).withLocation(Throughput.id("pipeline/plume")).build();
-
-		private static RenderPipeline.Builder of(float cutout) {
-			return Instances.pipeline("shot", cutout).withFragmentShader(Throughput.id("core/shot")).withCull(false).withVertexBinding(0, CORNER).withVertexBinding(1, SHOT);
-		}
+		static final RenderPipeline PIPELINE = Instances.pipeline("shot").withFragmentShader(Throughput.id("core/shot")).withCull(false).withVertexBinding(0, CORNER)
+				.withVertexBinding(1, SHOT).build();
 	}
 
 	/**
@@ -340,21 +332,16 @@ final class Shots {
 	/** {@code clock}: as for all that moves, its first number the ticks. */
 	void draw(RenderPass pass, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock) {
 		if (this.count > 0) {
-			draw(pass, Drawn.PIPELINE, textures, modelView, offset, clock, this.upload.slice(), this.count);
+			draw(pass, textures, modelView, offset, clock, this.upload.slice(), this.count);
 		}
 	}
 
-	/** What machines give off is drawn like this too, from records of its own. */
-	void drawLoose(RenderPass pass, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock, GpuBufferSlice records, int count) {
-		draw(pass, Drawn.LOOSE, textures, modelView, offset, clock, records, count);
-	}
-
-	private void draw(RenderPass pass, RenderPipeline pipeline, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock, GpuBufferSlice records, int count) {
+	private void draw(RenderPass pass, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock, GpuBufferSlice records, int count) {
 		if (this.corners == null) {
 			return;
 		}
 
-		Instances.begin(pass, pipeline, textures, modelView, offset, clock);
+		Instances.begin(pass, Drawn.PIPELINE, textures, modelView, offset, clock);
 		RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		pass.setVertexBuffer(0, this.corners.slice());
 		pass.setVertexBuffer(1, records);

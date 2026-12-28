@@ -1,6 +1,7 @@
 package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.Hands;
 import dev.throughput.client.ThroughputClient;
@@ -329,6 +330,22 @@ public final class SurviveTest implements FabricClientGameTest {
 		this.input.pressMouse(button);
 	}
 
+	private boolean shown(String name) {
+		return this.context.computeOnClient(mc -> ((HandScreen) mc.gui.screen()).buttonCentre(name)) != null;
+	}
+
+	/** Goes through the groups until this is among what is shown. */
+	private void find(String name) {
+		until("the list is there", 10, () -> shown("group 1") || shown(name));
+
+		for (int i = 1; !shown(name) && shown("group " + i); i++) {
+			click("group " + i, InputConstants.MOUSE_BUTTON_LEFT);
+			this.context.waitTicks(3);
+		}
+
+		check(shown(name), name + " can be made by hand");
+	}
+
 	private void survive(Path file) throws IOException {
 		TestWorldSave save;
 		int y;
@@ -395,10 +412,8 @@ public final class SurviveTest implements FabricClientGameTest {
 		this.context.waitTicks(3);
 		this.input.pressKey(o -> Hands.OPEN);
 		this.context.waitFor(mc -> mc.gui.screen() instanceof HandScreen);
-		until("the list is there", 10, () -> this.context.computeOnClient(mc -> ((HandScreen) mc.gui.screen()).buttonCentre("Iron Gear Wheel") != null
-				|| ((HandScreen) mc.gui.screen()).buttonCentre("Iron gear wheel") != null));
-		this.context.waitTicks(3);
-		String gear = this.context.computeOnClient(mc -> ((HandScreen) mc.gui.screen()).buttonCentre("Iron Gear Wheel")) != null ? "Iron Gear Wheel" : "Iron gear wheel";
+		String gear = this.context.computeOnClient(mc -> Names.of(Names.Kind.RECIPE, "iron-gear-wheel").getString());
+		find(gear);
 		click(gear, InputConstants.MOUSE_BUTTON_RIGHT);
 		this.context.waitTicks(4);
 		shot("hands");

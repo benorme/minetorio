@@ -10,6 +10,7 @@ import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
+import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Seen;
 import dev.throughput.nat.SectionFrame;
@@ -27,6 +28,7 @@ import dev.throughput.world.Terrain;
 import dev.throughput.world.Tiles;
 import dev.throughput.world.Volume;
 import dev.throughput.world.WorldSync;
+import dev.throughput.world.SimMenu;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
@@ -91,6 +93,12 @@ public final class SimHost implements AutoCloseable {
 	private record ChunkKey(int surface, int cx, int cz) {
 	}
 
+	private record Sight(ChunkKey at, int side) {
+	}
+
+	private record Side(int player, int force) {
+	}
+
 	private static final int CACHED_CHUNKS = 2048;
 	private final ConcurrentHashMap<ChunkKey, ChunkData> data = new ConcurrentHashMap<>();
 	/** What stands on their tiles, worked out from that. */
@@ -105,8 +113,10 @@ public final class SimHost implements AutoCloseable {
 	private int nextSeq;
 	/** How many sim chunks round their own a player sees: measured in the original. */
 	private static final int SIGHT = 2;
-	/** The sim chunk each player was in when the core was last told what they see. */
-	private final Map<UUID, ChunkKey> looked = new HashMap<>();
+	/** Where each player was, and on which side, when the core was last told what they see. */
+	private final Map<UUID, Sight> looked = new HashMap<>();
+	/** The side of each player who is here, for any thread. The clock's asks for them again, between two ticks. */
+	private final Map<UUID, Side> sides = new ConcurrentHashMap<>();
 	/** Builds that wait for the core to open the sheet they are on. */
 	private final List<Waiting> waiting = new ArrayList<>();
 
@@ -486,6 +496,10 @@ public final class SimHost implements AutoCloseable {
 			if ((this.ticks & 3) == 0) {
 				this.stats = this.world.stats();
 			}
+
+			if (this.ticks % RATE == 0) {
+				this.sides.replaceAll((k, s) -> new Side(s.player, this.world.playerForce(s.player)));
+			}
 		}
 	}
 
@@ -559,14 +573,21 @@ public final class SimHost implements AutoCloseable {
 		for (ServerPlayer p : this.server.getPlayerList().getPlayers()) {
 			int surface = Surfaces.of(p.level());
 
-			if (surface < 0 || surface >= this.protos.surfaces.size() || p.isSpectator()) {
+			if (surface < 0 || surface >= this.protos.surfaces.size()) {
 				continue;
 			}
 
-			ChunkKey at = new ChunkKey(surface, Scale.chunk(p.getBlockX()), Scale.chunk(p.getBlockZ()));
+			int side = this.sides.computeIfAbsent(p.getUUID(), k -> new Side(this.players.id(p), forceOf(p))).force;
 
-			if (!at.equals(this.looked.put(p.getUUID(), at))) {
-				tell(Action.see(surface, forceOf(p), at.cx, at.cz, SIGHT));
+			if (p.isSpectator()) {
+				this.looked.remove(p.getUUID());
+				continue;
+			}
+
+			Sight sight = new Sight(new ChunkKey(surface, Scale.chunk(p.getBlockX()), Scale.chunk(p.getBlockZ())), side);
+
+			if (!sight.equals(this.looked.put(p.getUUID(), sight))) {
+				tell(Action.see(surface, side, sight.at.cx, sight.at.cz, SIGHT));
 			}
 		}
 	}
@@ -690,6 +711,8 @@ public final class SimHost implements AutoCloseable {
 
 	/** A player goes, and may not be able to take anything any more. */
 	public void left(ServerPlayer player) {
+		this.looked.remove(player.getUUID());
+		this.sides.remove(player.getUUID());
 		Handiwork h = this.hands.remove(this.players.id(player));
 
 		if (h != null) {
@@ -1035,8 +1058,19 @@ public final class SimHost implements AutoCloseable {
 					Layout.AC_SET_SPLITTER, Layout.AC_SET_INSERTER, Layout.AC_WIRE_SIGNAL, Layout.AC_WIRE_COPPER, Layout.AC_SET_CONTROL,
 					Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_FILTERING, Layout.AC_SET_PUMP_FILTER, Layout.AC_SET_REQUESTS,
 					Layout.AC_SET_REQUEST_RULES, Layout.AC_SET_STORAGE_FILTER, Layout.AC_MARK_DECONSTRUCT, Layout.AC_SET_STOP,
-					Layout.AC_SET_SCHEDULE, Layout.AC_SET_TRAIN_MANUAL, Layout.AC_SEND_TRAIN, Layout.AC_PART_TRAIN, Layout.AC_JOIN_TRAIN -> {
+					Layout.AC_SET_SCHEDULE, Layout.AC_SET_TRAIN_MANUAL, Layout.AC_SEND_TRAIN, Layout.AC_PART_TRAIN, Layout.AC_JOIN_TRAIN,
+					Layout.AC_SET_PRIORITY, Layout.AC_LAUNCH_ROCKET, Layout.AC_SET_SILO,
+					Layout.AC_SET_SPACE_REQUESTS, Layout.AC_SET_COLLECTOR -> {
 				if (mayTouch(player, b.getInt())) {
+					send(player, action);
+				}
+			}
+			case Layout.AC_SET_PLATFORM_SCHEDULE, Layout.AC_SET_PLATFORM_PAUSED, Layout.AC_SEND_PLATFORM -> {
+				// They name the platform, and are given at its hub.
+				EntityDetail hub = player.containerMenu instanceof SimMenu m && mayTouch(player, m.entity) ? entity(m.entity) : null;
+				Part.Ship ship = hub == null ? null : hub.part(Part.SHIP);
+
+				if (ship != null && ship.id() == b.getInt()) {
 					send(player, action);
 				}
 			}
@@ -1209,6 +1243,12 @@ public final class SimHost implements AutoCloseable {
 	/** What a player's side has seen of a surface: all that a map may show them. */
 	public Seen seen(ServerPlayer player, int surface) {
 		return this.world.querySeen(forceOf(player), surface);
+	}
+
+	/** The same from any thread but the server's; null for a player who is not here. */
+	public @Nullable Seen seen(UUID player, int surface) {
+		Side side = this.sides.get(player);
+		return side == null ? null : this.world.querySeen(side.force, surface);
 	}
 
 	/** The one place a player's side is decided. */

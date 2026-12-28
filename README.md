@@ -11,7 +11,9 @@ simulation core, with Minecraft as the renderer.
 
 ## Exporter: making the file the mod asks for
 
-The mod knows no recipes or speeds by itself. They come from your own Factorio, once per computer:
+The mod knows no recipes or speeds by itself. They come from your own Factorio. In the game, "Create New World" and
+"Factorio saves..." on the list of worlds do that by themselves; `docs/FACTORIO-VERSIONS.md` says which Factorio, saves and
+computers that works with. The same by hand, for work on the mod:
 
 1. Copy a save out of Factorio's folder, any save, to a place of its own.
 2. In a terminal, in the folder of this repository: `exporter/run_export.sh <the copy> <a new folder>`.

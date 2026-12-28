@@ -78,6 +78,29 @@ public final class AltViewClientTest implements FabricClientGameTest {
 			long more = context.computeOnClient(mc -> AltView.questions()) - asked;
 			check(more > 0 && more <= 500, "asked " + more + " times in five seconds");
 
+			// The machines are ninety blocks off: beyond the land there is at first, and well within it then.
+			int far = context.computeOnClient(mc -> mc.options.renderDistance().get());
+			context.runOnClient(mc -> mc.options.renderDistance().set(2));
+			game.getServer().runCommand("execute in throughput:surface_0 run teleport @a 14 80 100 180 12");
+			context.waitTicks(100);
+			context.waitFor(mc -> AltView.settled());
+			context.waitTicks(3);
+			shot(context, "no-land");
+			int hang = context.computeOnClient(mc -> AltIcons.INSTANCE.drawn());
+			check(hang == 0, hang + " pictures hang where there is no land");
+			context.runOnClient(mc -> {
+				mc.options.renderDistance().set(10);
+				// The server has to know as well.
+				mc.options.broadcastOptions();
+			});
+			context.waitFor(mc -> AltIcons.INSTANCE.drawn() > 0, 1200);
+			context.waitTicks(100);
+			shot(context, "land");
+			context.runOnClient(mc -> {
+				mc.options.renderDistance().set(far);
+				mc.options.broadcastOptions();
+			});
+
 			context.getInput().pressKey(o -> AltView.KEY);
 			context.waitTicks(3);
 			check(context.computeOnClient(mc -> !AltView.on() && AltIcons.INSTANCE.drawn() == 0 && AltIcons.INSTANCE.millis() == 0), "another press takes them away");

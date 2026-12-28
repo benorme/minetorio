@@ -1,13 +1,11 @@
 package dev.throughput.client.screen;
 
-import dev.throughput.Throughput;
 import dev.throughput.client.saves.CopyJob;
 import dev.throughput.client.saves.Copying;
 import dev.throughput.client.saves.Factorio;
 import dev.throughput.client.saves.FolderDialog;
 import dev.throughput.client.saves.Saves;
 import dev.throughput.sim.RuleBook;
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -89,14 +87,7 @@ public final class RulesScreen extends Screen {
 	private void get() {
 		// What is written above the button says what will be started.
 		Factorio.agree();
-
-		try {
-			Copying job = Copying.rules(this.program, this.minecraft.gameDirectory.toPath(), this.minecraft.getLevelSource().getBaseDir());
-			Saves.start(job);
-		} catch (IOException e) {
-			Throughput.LOG.error("Could not begin to fetch the rules", e);
-		}
-
+		Saves.start(Copying.rules(this.program, this.minecraft.gameDirectory.toPath(), this.minecraft.getLevelSource().getBaseDir()));
 		rebuildWidgets();
 	}
 

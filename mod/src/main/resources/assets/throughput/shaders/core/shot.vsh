@@ -6,17 +6,6 @@
 // is a fifth of a ray that is there at once and grows thin. Or the whole is one
 // picture turned to the camera, moment after moment, which may fly and swell. ModelOffset leads from
 // the camera to the point instances count from; TextureMat brings the time.
-//
-// Or it is what a machine gives off, five faces at the most, each at an age of
-// its own, for as long as the record is there. Then From.w is the source's own
-// number from 0 to 1; To is half a face's width at first and at last, how high
-// it climbs, and the ticks of its life; Build is how many faces, -2 for what
-// climbs, -3 for what rolls away over the ground, -4 for what stays and is only
-// there now and then, how many moments, and how old a face is at its birth.
-//
-// Of an engine under way (-5) From.w is the age of its first face, which hangs
-// on the way it has gone, and To.w and Build.w are where it was, along x and
-// z, when a face was let go that is at its end now.
 
 #include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>
@@ -40,7 +29,6 @@ layout(location = 3) out vec2 texCoord0;
 
 const float CLOCK = 9600.0;
 const float PIECES = 5.0;
-const float REACH = 64.0;
 
 vec3 along(float t, float rise) {
     return mix(From.xyz, To.xyz, t) + vec3(0.0, rise * 4.0 * t * (1.0 - t), 0.0) + ModelOffset;
@@ -56,46 +44,6 @@ vec3 strayed(float joint) {
     return joint < 0.5 || joint > PIECES - 0.5 ? vec3(0.0) : chance(joint) * Build.w;
 }
 
-void giveOff() {
-    vec3 from = From.xyz + ModelOffset;
-    float off = length(from);
-    bool drives = Build.y < -4.5;
-    // The further off, the fewer; each goes at a distance of its own.
-    bool seen = Corner.z < Build.x && Corner.z < Build.x * clamp(1.6 - off / 53.0, 0.4, 1.0) + 0.5 && off < REACH;
-    vec3 r = fract(sin(vec3(12.9898, 78.233, 37.719) * (Corner.z + 1.0) + (drives ? 0.37 : From.w) * 61.7) * 43758.5453);
-    float turn = (drives ? 0.0 : TextureMat[0][0] / To.w) + From.w + (Corner.z + 0.7 * r.x) / Build.x;
-    float age = fract(turn);
-    float width = mix(To.x, To.y, age) * clamp((REACH - off) / 8.0, 0.0, 1.0);
-
-    if (Build.y > -2.5 || drives) {
-        from += vec3(0.45 * To.z * pow(age, 1.4) + 0.7 * age * (r.y - 0.5), To.z * pow(age, 0.85), 0.2 * To.z * pow(age, 1.4) + 0.7 * age * (r.z - 0.5));
-        from -= drives ? vec3(To.w, 0.0, Build.w) * age : vec3(0.0);
-    } else if (Build.y > -3.5) {
-        float way = 6.2831853 * (Corner.z / Build.x + r.y);
-        from += vec3(cos(way), 0.0, sin(way)) * (1.0 + 2.2 * age) + vec3(0.0, 0.3 * To.z * age, 0.0);
-    } else {
-        // Lives go into the clock four hundred times, and so do five of them.
-        seen = seen && mod(floor(turn), 5.0) == 0.0;
-    }
-
-    // What the camera stands in does not fill the picture.
-    width *= clamp(length(from) - 0.7, 0.0, 1.0);
-
-    if (!seen || width <= 0.0) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-        sphericalVertexDistance = cylindricalVertexDistance = 0.0;
-        return;
-    }
-
-    vec3 right = vec3(ModelViewMat[0][0], ModelViewMat[1][0], ModelViewMat[2][0]);
-    vec3 up = vec3(ModelViewMat[0][1], ModelViewMat[1][1], ModelViewMat[2][1]);
-    vec3 pos = from + (right * (Corner.y * 2.0 - 1.0) + up * (Corner.x * 2.0 - 1.0)) * width;
-    gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
-    sphericalVertexDistance = fog_spherical_distance(pos);
-    cylindricalVertexDistance = fog_cylindrical_distance(pos);
-    texCoord0.y = mix(Picture.y, Picture.w, (floor(mix(drives ? 0.0 : Build.w, 1.0, age) * Build.z) + 1.0 - Corner.x) / Build.z);
-}
-
 void main() {
     float since = mod(TextureMat[0][0] - From.w + CLOCK / 2.0, CLOCK) - CLOCK / 2.0;
     float width = Build.x;
@@ -105,11 +53,6 @@ void main() {
 
     vertexColor = Tint * sample_lightmap(Sampler2, Light);
     texCoord0 = vec2(mix(Picture.x, Picture.z, Corner.y), mix(Picture.w, Picture.y, Corner.x));
-
-    if (Build.y < -1.5) {
-        giveOff();
-        return;
-    }
 
     if (Build.y < 0.0 && Corner.z == 0.0 && since >= 0.0 && since < To.w) {
         vec3 right = vec3(ModelViewMat[0][0], ModelViewMat[1][0], ModelViewMat[2][0]);

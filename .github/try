@@ -1,0 +1,5 @@
+game -Ponly=SmallMapClientTest
+java
+game -Ponly=ScreensClientTest
+game -Ponly=InteractionClientTest
+game -Ponly=StatisticsClientTest

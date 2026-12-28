@@ -116,6 +116,14 @@ impl Snap for CombatProtos {
 }
 
 impl CombatProtos {
+    /// Creatures and nests, by prototype.
+    pub fn foes(&self) -> Vec<EntityProtoId> {
+        let mut all = [&self.creature_protos[..], &self.nest_protos[..]].concat();
+        all.sort();
+        all.dedup();
+        all.retain(|p| p.is_some());
+        all
+    }
     /// Which prototype each spec belongs to; the lowest if there are several.
     pub(crate) fn index(&mut self, entities: &Table<EntityProto>) {
         self.turret_protos = vec![EntityProtoId::NONE; self.turrets.len()];

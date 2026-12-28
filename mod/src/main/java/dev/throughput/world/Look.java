@@ -50,6 +50,11 @@ public enum Look implements StringRepresentable {
 		}
 	}
 
+	/** Red, green and blue. */
+	public int tone() {
+		return this.tone;
+	}
+
 	private static int distance(int a, int b) {
 		int dr = (a >> 16 & 255) - (b >> 16 & 255);
 		int dg = (a >> 8 & 255) - (b >> 8 & 255);
@@ -94,7 +99,7 @@ public enum Look implements StringRepresentable {
 	}
 
 	/** For things without a model. */
-	static Look plain() {
+	public static Look plain() {
 		return nearest(0x4F514F);
 	}
 
