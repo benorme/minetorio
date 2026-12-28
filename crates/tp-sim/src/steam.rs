@@ -129,8 +129,8 @@ type Stay = bool;
 /// What one boiler may take and give this tick. Boilers on one pipe run are
 /// given equal parts for equal needs before any of them runs, so that their
 /// order does not matter.
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Load {
-    id: EntityId,
     water: u32,
     steam: u32,
     /// Output it could make, 1/65536 unit.
@@ -139,17 +139,96 @@ pub(crate) struct Load {
     there: u64,
 }
 
-/// Divide what each group shares in proportion to `want`. Groups are adjacent.
-fn divide(all: &mut [Load], group: fn(&Load) -> u32, part: fn(&mut Load) -> &mut u64) {
-    for g in all.chunk_by_mut(|a, b| group(a) == group(b)) {
-        let sum: u128 = g.iter().map(|l| l.want as u128).sum();
-        if sum > 0 && g.len() > 1 {
-            for l in g {
-                let want = l.want as u128;
-                let p = part(l);
-                *p = (*p as u128 * want / sum) as u64;
-            }
+/// What the boilers of one segment want together, and how many they are.
+type Wants = (u128, u32);
+
+/// Working memory of the stage. Between ticks all of it is empty.
+#[derive(Default)]
+pub(crate) struct Steam {
+    /// One for each boiler on the list.
+    loads: Vec<Option<Load>>,
+    /// By segment, of the water and of the steam side.
+    wants: [Vec<Wants>; 2],
+}
+
+fn want_more(all: &mut Vec<Wants>, seg: u32, want: u64) {
+    if all.len() <= seg as usize {
+        all.resize(seg as usize + 1, (0, 0));
+    }
+    let w = &mut all[seg as usize];
+    *w = (w.0 + want as u128, w.1 + 1);
+}
+
+/// The part of `all` for a boiler that wants `want`.
+fn part_of(all: u64, want: u64, (sum, n): Wants) -> u64 {
+    if sum > 0 && n > 1 { ratio(all, want, sum) } else { all }
+}
+
+/// `a * b / c`, rounded down. The narrow path covers what a machine moves in a
+/// tick and is several times cheaper.
+#[inline]
+fn ratio(a: u64, b: u64, c: u128) -> u64 {
+    quotient(a as u128 * b as u128, c).0 as u64
+}
+/// Quotient and rest.
+#[inline]
+fn quotient(a: u128, b: u128) -> (u128, u128) {
+    match (u64::try_from(a), u64::try_from(b)) {
+        (Ok(a), Ok(b)) => ((a / b) as u128, (a % b) as u128),
+        _ => (a / b, a % b),
+    }
+}
+
+/// Answers of the machine before, which the next in a bank mostly shares.
+#[derive(Default)]
+struct Bank {
+    /// Generators: what the power stage took from one of this source.
+    source: Option<(u32, u16, u64)>,
+    given: u64,
+    /// Micro-joules in one whole unit of a fluid.
+    fluid: Option<(FluidId, i32, i32, u32)>,
+    unit: u128,
+    /// `given` in units of the fluid, and what is left over.
+    draw: Option<(u64, u128)>,
+    whole: u128,
+    rest: u128,
+    /// Row in the statistics.
+    owner: Option<(SurfaceId, ForceId)>,
+    row: usize,
+}
+
+impl Bank {
+    /// What `given` micro-joules and `owed` cost in units of `unit`, and what
+    /// is owed after that. One division for a bank: each machine owes less than
+    /// a unit, unless the fluid just changed.
+    fn due(&mut self, given: u64, owed: u64, unit: u128) -> (u128, u64) {
+        if self.draw != Some((given, unit)) {
+            self.draw = Some((given, unit));
+            (self.whole, self.rest) = quotient(given as u128 * FLUID_ONE as u128, unit);
         }
+        let owed = self.rest + owed as u128;
+        match owed {
+            _ if owed < unit => (self.whole, owed as u64),
+            _ if owed < 2 * unit => (self.whole + 1, (owed - unit) as u64),
+            _ => (self.whole + owed / unit, (owed % unit) as u64),
+        }
+    }
+}
+
+#[test]
+fn a_bank_pays_what_each_machine_would_by_itself() {
+    let (mut rng, mut bank) = (Rng::new(5), Bank::default());
+    let any = |rng: &mut Rng| (((rng.next_u32() as u64) << 32 | rng.next_u32() as u64) >> rng.below(64)).max(1);
+    let (mut given, mut unit) = (1, 1);
+    for k in 0..200_000 {
+        if k % 3 == 0 {
+            (given, unit) = (any(&mut rng), any(&mut rng));
+        }
+        let owed = if k % 2 == 0 { any(&mut rng) } else { any(&mut rng) % unit };
+        let all = given as u128 * FLUID_ONE as u128 + owed as u128;
+        let (due, left) = bank.due(given, owed, unit as u128);
+        assert_eq!((due, left as u128), (all / unit as u128, all % unit as u128));
+        assert_eq!(quotient(all, given as u128), (all / given as u128, all % given as u128));
     }
 }
 
@@ -234,25 +313,35 @@ impl World {
         }
         let mut list = std::mem::take(&mut self.pipes.boilers_on);
         // --- world-fix ---
-        let mut loads = std::mem::take(&mut self.loads);
-        loads.clear();
-        loads.extend(list.iter().filter_map(|&id| self.boiler_load(id)));
-        loads.sort_unstable_by_key(|l| (l.steam, l.id));
-        divide(&mut loads, |l| l.steam, |l| &mut l.room);
-        loads.sort_unstable_by_key(|l| (l.water, l.id));
-        divide(&mut loads, |l| l.water, |l| &mut l.there);
-        loads.sort_unstable_by_key(|l| l.id);
-        self.loads = loads;
-        list.retain(|&id| match self.ents.locate(id) {
-            Some((Class::Boiler, i)) => {
-                let own = self.loads.binary_search_by_key(&id, |l| l.id).map(|k| (self.loads[k].room, self.loads[k].there));
-                let stay = self.run_boiler(i, own.unwrap_or((0, 0)));
-                self.pipes.boilers[i].on = stay;
-                self.boiler_emits(i); // combat
-                stay
+        let mut steam = std::mem::take(&mut self.steam);
+        for &id in &list {
+            let load = self.boiler_load(id);
+            if let Some(l) = load {
+                want_more(&mut steam.wants[0], l.water, l.want);
+                want_more(&mut steam.wants[1], l.steam, l.want);
             }
-            _ => false,
+            steam.loads.push(load);
+        }
+        let (protos, mut bank) = (self.protos.clone(), Bank::default());
+        let mut k = 0;
+        list.retain(|&id| {
+            let load = steam.loads[k].unwrap_or_default();
+            k += 1;
+            let Some((Class::Boiler, i)) = self.ents.locate(id) else { return false };
+            let own = |all, seg: u32, side: usize| {
+                part_of(all, load.want, steam.wants[side].get(seg as usize).copied().unwrap_or_default())
+            };
+            let (room, there) = (own(load.room, load.steam, 1), own(load.there, load.water, 0));
+            let stay = self.run_boiler(i, (room, there), &protos, &mut bank);
+            self.pipes.boilers[i].on = stay;
+            self.boiler_emits(i); // combat
+            stay
         });
+        for l in steam.loads.drain(..).flatten() {
+            steam.wants[0][l.water as usize] = (0, 0);
+            steam.wants[1][l.steam as usize] = (0, 0);
+        }
+        self.steam = steam;
         self.pipes.boilers_on = list;
     }
 
@@ -271,16 +360,16 @@ impl World {
         if b.water.is_none() || b.steam.is_none() {
             return None;
         }
-        let (water, steam) = (net.tap_segment(b.water)?, net.tap_segment(b.steam)?);
-        let unit = self.boiler_unit(b, net.info(water).temp);
-        let want = ((b.rate + b.carry) as u128 * FLUID_ONE as u128 / unit) as u64;
+        let (water, steam) = (net.level(b.water)?, net.tap_segment(b.steam)?);
+        let unit = self.boiler_unit(b, water.temp);
+        let want = ratio(b.rate + b.carry, FLUID_ONE, unit);
         let (room, there) = (net.room(b.steam, b.fluid_out), net.available(b.water, b.fluid_in));
-        Some(Load { id, water: water.0, steam: steam.0, want, room, there })
+        Some(Load { water: water.seg.0, steam: steam.0, want, room, there })
     }
     /// Heat that makes one whole unit of output from input at `temp`.
     fn boiler_unit(&self, b: &BoilerRow, temp: i32) -> u128 {
         let cap = self.protos.fluids.get(b.fluid_out.idx()).map_or(1, |f| f.heat_capacity.max(1));
-        (cap as u128 * (b.target as i64 - temp as i64).max(0) as u128 / DEGREE as u128).max(1)
+        ratio(cap, (b.target as i64 - temp as i64).max(0) as u64, DEGREE as u128).max(1) as u128
     }
     /// A boiler starts: those on its pipe that slept for want of room join in,
     /// or it would take every trickle and leave them asleep.
@@ -306,32 +395,31 @@ impl World {
     }
 
     /// `room` and `there` are its parts of the room for steam and of the water.
-    fn run_boiler(&mut self, i: usize, (room, there): (u64, u64)) -> Stay {
+    fn run_boiler(&mut self, i: usize, (room, there): (u64, u64), protos: &Prototypes, bank: &mut Bank) -> Stay {
         let b = self.pipes.boilers[i];
-        let protos = self.protos.clone();
         let (Some(fin), Some(fout)) = (protos.fluids.get(b.fluid_in.idx()), protos.fluids.get(b.fluid_out.idx())) else {
             return self.boiler_stop(i, BoilerState::NoInput);
         };
         if b.water.is_none() || b.steam.is_none() {
             return self.boiler_stop(i, BoilerState::NoInput);
         }
-        let temp = self.pipes.net.tap_segment(b.water).map_or(0, |s| self.pipes.net.info(s).temp);
+        let temp = self.pipes.net.level(b.water).map_or(0, |s| s.temp);
         let unit = self.boiler_unit(&b, temp);
         let net = &mut self.pipes.net;
         let (cap_in, cap_out) = (fin.heat_capacity.max(1), fout.heat_capacity.max(1));
         let one = FLUID_ONE as u128;
 
         let budget = b.rate + b.carry;
-        let full = (budget as u128 * one / unit) as u64;
+        let full = ratio(budget, FLUID_ONE, unit);
         if room == 0 {
             // Not for the first trickle, or it would be up again every tick.
-            let most = net.tap_segment(b.steam).map_or(1, |s| net.info(s).capacity);
+            let most = net.level(b.steam).map_or(1, |s| s.capacity);
             let asleep = net.wait_put(b.steam, b.fluid_out, full.clamp(1, most));
             return self.boiler_stop(i, BoilerState::OutputFull) || !asleep;
         }
         // The input used is owed in parts too small to take one by one.
         let spare = (there as u128 * cap_in as u128 + cap_in as u128 - 1).saturating_sub(b.owed as u128);
-        let fed = (spare / cap_out as u128).min(u64::MAX as u128) as u64;
+        let fed = quotient(spare, cap_out as u128).0.min(u64::MAX as u128) as u64;
         if there == 0 || fed == 0 {
             // More than there is for all of them together.
             let all = net.available(b.water, b.fluid_in);
@@ -343,7 +431,7 @@ impl World {
         if b.heat.is_some() {
             let got = self.pipes.heat.take(b.heat, heat, b.min_heat);
             if got < heat {
-                n = n.min((got as u128 * one / unit) as u64);
+                n = n.min(ratio(got, FLUID_ONE, unit));
                 heat = got;
             }
             if n == 0 {
@@ -354,7 +442,7 @@ impl World {
         } else {
             let mut store = b.fire.store;
             let lit = b.fire.fuel.is_some()
-                && self.inv.burn(&mut self.ents, &protos, (b.fire.fuel, b.fire.burnt), &mut store, b.fire.cost(heat));
+                && self.inv.burn(&mut self.ents, protos, (b.fire.fuel, b.fire.burnt), &mut store, b.fire.cost(heat));
             self.pipes.boilers[i].fire.store = store;
             if !lit {
                 if b.fire.fuel.is_some() {
@@ -365,12 +453,14 @@ impl World {
         }
         let owed = n as u128 * cap_out as u128 + b.owed as u128;
         let net = &mut self.pipes.net;
-        let used = net.take(b.water, (owed / cap_in as u128) as u64).amount;
+        let (due, rest) = quotient(owed, cap_in as u128);
+        let used = net.take(b.water, due as u64).amount;
         net.put(b.steam, b.fluid_out, n, b.target);
-        self.count_fluid(b.id, b.fluid_in, 0, used);
-        self.count_fluid(b.id, b.fluid_out, n, 0);
+        let row = self.stats_row(b.id, bank);
+        row.fluid_used[b.fluid_in.idx()] += used;
+        row.fluid_made[b.fluid_out.idx()] += n;
         let row = &mut self.pipes.boilers[i];
-        row.owed = (owed % cap_in as u128) as u64;
+        row.owed = rest as u64;
         row.carry = if n == full { budget - heat } else { 0 };
         (row.made, row.state) = (n, BoilerState::Working as u8);
         true
@@ -390,8 +480,8 @@ impl World {
     pub(crate) fn boiler_level(&self, i: usize) -> u32 {
         let b = &self.pipes.boilers[i];
         let Some(f) = self.protos.fluids.get(b.fluid_out.idx()) else { return 0 };
-        let unit = f.heat_capacity as u128 * (b.target - self.protos.default_temp(b.fluid_out)).max(0) as u128 / DEGREE as u128;
-        (b.made as u128 * unit / b.rate.max(1) as u128).min(65536) as u32
+        let unit = ratio(f.heat_capacity, (b.target - self.protos.default_temp(b.fluid_out)).max(0) as u64, DEGREE as u128);
+        quotient(b.made as u128 * unit as u128, b.rate.max(1) as u128).0.min(65536) as u32
     }
 
     /// Enter what a boiler, generator or turret made and used in the statistics.
@@ -403,6 +493,15 @@ impl World {
             row.fluid_made[f.idx()] += made;
             row.fluid_used[f.idx()] += used;
         }
+    }
+
+    fn stats_row(&mut self, id: EntityId, bank: &mut Bank) -> &mut crate::stats::StatRow {
+        let info = self.ents.info(id).expect("row without entity");
+        if bank.owner != Some((info.surface, info.force)) {
+            bank.owner = Some((info.surface, info.force));
+            bank.row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len()) as usize;
+        }
+        &mut self.stats.rows[bank.row]
     }
 
     // --- generators ---------------------------------------------------------------
@@ -435,10 +534,10 @@ impl World {
             }
             self.pipes.generators_idle = idle;
         }
-        let mut list = std::mem::take(&mut self.pipes.generators_on);
+        let (mut list, mut bank) = (std::mem::take(&mut self.pipes.generators_on), Bank::default());
         list.retain(|&id| match self.ents.locate(id) {
             Some((Class::Generator, i)) => {
-                let stay = self.run_generator(i);
+                let stay = self.run_generator(i, &mut bank);
                 self.pipes.generators[i].on = stay;
                 stay
             }
@@ -471,10 +570,18 @@ impl World {
     }
 
     /// Pay for what the power stage took, then offer what the next can have.
-    fn run_generator(&mut self, i: usize) -> Stay {
+    fn run_generator(&mut self, i: usize, bank: &mut Bank) -> Stay {
         let g = self.pipes.generators[i];
         let member = self.grid.member_of(g.id);
-        let given = if member.is_some() { self.grid.net.produced(member) } else { 0 };
+        let given = if member.is_none() {
+            0
+        } else {
+            let source = self.grid.net.source(member);
+            if source.is_none() || source != bank.source {
+                (bank.source, bank.given) = (source, self.grid.net.produced(member));
+            }
+            bank.given
+        };
         let full = if g.fire.fuel.is_some() {
             let mut store = g.fire.store;
             let fire = (g.fire.fuel, g.fire.burnt);
@@ -493,30 +600,40 @@ impl World {
             true
         } else {
             let net = &mut self.pipes.net;
-            let Some(seg) = net.tap_segment(g.tap).filter(|_| g.tap.is_some()) else {
+            let Some(s) = (if g.tap.is_some() { net.level(g.tap) } else { None }) else {
                 self.generator_offer(i, 0, given);
                 return false;
             };
-            let s = net.info(seg);
-            let one = FLUID_ONE as u128;
             // Output of one whole unit of this fluid.
-            let unit = self.protos.fluids.get(s.fluid.idx()).map_or(0, |f| {
-                let warm = (s.temp.min(g.max_temp) as i64 - centi(f.default_temp) as i64).max(0) as u128;
-                (f.heat_capacity as u128 * warm / DEGREE as u128 + f.fuel_value as u128) * g.effectivity as u128 / BP as u128
-            });
-            let (mut left, mut used) = (s.amount, 0);
-            if unit > 0 {
-                let owed = given as u128 * one + g.owed as u128;
-                self.pipes.generators[i].owed = (owed % unit) as u64;
-                used = net.take(g.tap, (owed / unit).min(u64::MAX as u128) as u64).amount;
-                left -= used;
+            let fluid = Some((s.fluid, s.temp, g.max_temp, g.effectivity));
+            if fluid != bank.fluid {
+                (bank.fluid, bank.draw) = (fluid, None);
+                bank.unit = self.protos.fluids.get(s.fluid.idx()).map_or(0, |f| {
+                    let warm = (s.temp.min(g.max_temp) as i64 - centi(f.default_temp) as i64).max(0) as u128;
+                    (f.heat_capacity as u128 * warm / DEGREE as u128 + f.fuel_value as u128) * g.effectivity as u128 / BP as u128
+                });
             }
-            self.count_fluid(g.id, s.fluid, 0, used);
+            let (unit, mut left) = (bank.unit, s.amount);
+            if unit > 0 {
+                let (due, owed) = bank.due(given, g.owed, unit);
+                self.pipes.generators[i].owed = owed;
+                let used = net.take(g.tap, due.min(u64::MAX as u128) as u64).amount;
+                left -= used;
+                if used > 0 {
+                    self.stats_row(g.id, bank).fluid_used[s.fluid.idx()] += used;
+                }
+            }
             let net = &mut self.pipes.net;
             // Its own part of the segment, so that together they never promise
             // more than there is.
-            let share = |amount: u64| (amount as u128 * g.volume as u128 / s.capacity as u128) as u64;
-            let can = if unit == 0 || s.over_extent() { 0 } else { g.rate.min(share(left)) };
+            let part = left as u128 * g.volume as u128;
+            let can = if unit == 0 || s.blocked {
+                0
+            } else if part >= g.rate as u128 * s.capacity as u128 {
+                g.rate
+            } else {
+                quotient(part, s.capacity as u128).0 as u64
+            };
             if can == 0 {
                 let least = (s.capacity as u128).div_ceil(g.volume.max(1) as u128) as u64;
                 let fluid = if s.filter.is_some() { s.filter } else { s.fluid };
@@ -524,7 +641,7 @@ impl World {
                 self.generator_offer(i, 0, given);
                 return !asleep;
             }
-            let most = (can as u128 * unit / one) as u64;
+            let most = (can as u128 * unit / FLUID_ONE as u128) as u64;
             self.generator_offer(i, if g.rating > 0 { most.min(g.rating) } else { most }, given);
             can == g.rate
         };

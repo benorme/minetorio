@@ -3,6 +3,7 @@
 use crate::access::Waiter;
 use crate::geom::{DEAD_END_INSET, SPLITTER_ENTRY};
 use crate::topo::{Line, Seed, Spill, Splitter, L_HOLD};
+use crate::units::{Along, Units};
 use crate::{MAX_SPEED, SPACING};
 
 pub(crate) const NONE: u32 = u32::MAX;
@@ -46,6 +47,28 @@ const WIDE_MASK: u16 = 7 << WIDE_SHIFT;
 pub(crate) const HELD: u16 = 1 << 12;
 /// Its lines are watched.
 pub(crate) const WATCHED: u16 = 1 << 13;
+/// Woken between ticks only in case it can move now, see `doubts`.
+pub(crate) const DOUBT: u16 = 1 << 14;
+/// Holds several lines of the game, not all of them active, see `units`.
+pub(crate) const UNEVEN: u16 = 1 << 15;
+
+// Seg.joint: the ends that join a piece of the same line of the game.
+/// `next` is the piece ahead.
+pub(crate) const SOFT_DOWN: u8 = 1;
+/// The straight feeder is the piece behind.
+pub(crate) const SOFT_UP: u8 = 2;
+/// Somebody waiting to enter from the side is held up by what is past the end.
+pub(crate) const PAST: u8 = 4;
+/// Several lines of the game in one segment.
+pub(crate) const MOUTHS: u8 = 8;
+/// Of those: a hold in it changed, there may be room anywhere.
+pub(crate) const LOOSE: u8 = 16;
+/// And those: slept, and only the foremost gets a turn in the first round.
+pub(crate) const FIRST: u8 = 32;
+/// `SOFT_UP`, and the piece behind is next in the order and the last one.
+pub(crate) const NEAR: u8 = 64;
+/// Fed by a splitter that needs `SPACING` behind the last item to let one in.
+pub(crate) const GATE: u8 = 128;
 
 /// Beyond any lane.
 pub(crate) const FAR: i32 = 1 << 24;
@@ -98,6 +121,8 @@ pub(crate) struct Seg {
     pub m0: u8,
     /// Same for the last item.
     pub tv: u8,
+    /// `SOFT_DOWN` and those after it.
+    pub joint: u8,
 }
 
 const _: () = assert!(core::mem::size_of::<Seg>() == 32);
@@ -112,6 +137,8 @@ pub(crate) struct SegCold {
     pub feed_start: u32,
     pub feed_n: u32,
     pub wait_head: u32,
+    /// No waiter listed here is due before this tick. Not saved.
+    pub wait_due: u64,
     pub log_head: u32,
 }
 
@@ -155,8 +182,9 @@ pub(crate) struct CutNode {
     pub occupied: bool,
     /// The source sleeps until the hand is free.
     pub waited: bool,
-    /// Units the parked item may still move.
+    /// Units the parked item may still move in tick `at`; a full step later.
     pub want: u8,
+    pub at: u32,
     pub speed: u8,
     pub payload: u32,
     pub slot: u32,
@@ -172,7 +200,9 @@ pub(crate) struct SplitLane {
     /// Zero when no filter is set.
     pub mask: u32,
     pub hand: [u32; 2],
+    /// As `CutNode::want` and `at`.
     pub hand_want: [u8; 2],
+    pub hand_at: [u32; 2],
     pub occupied: [bool; 2],
     pub waited: [bool; 2],
     /// Output tried first next time.
@@ -213,12 +243,34 @@ pub struct BeltNet {
     // hot
     pub(crate) segs: Vec<Seg>,
     pub(crate) ring: Vec<Slot>,
+    /// Lanes that step in the first round of the next tick, by slot.
     pub(crate) awake: Vec<u64>,
+    /// During a tick: those that had their turn in it, or still get it in the
+    /// first round.
+    pub(crate) was: Vec<u64>,
+    /// During a tick: those that step in the second round.
+    pub(crate) fresh: Vec<u64>,
+    /// First word of `fresh` that a pass has gone past and that holds more.
+    pub(crate) again: usize,
+    pub(crate) scan: usize,
+    /// The slot whose turn it is in the first round.
+    pub(crate) at: u32,
     pub(crate) order: Vec<u32>,
     /// Second half of a splitter input pair already handled this tick.
     pub(crate) skip: u32,
+    /// In the second round of a tick.
+    pub(crate) second: bool,
+    /// Order entries let go after their turn: awake next tick if they can move.
+    pub(crate) late: Vec<u32>,
+    /// Order entries woken between ticks that may turn out unable to move, and
+    /// then are asleep after all. Marked `DOUBT`; others are left over.
+    pub(crate) doubts: Vec<u32>,
     // warm
     pub(crate) cold: Vec<SegCold>,
+    pub(crate) units: Vec<Units>,
+    /// See `Units::from`.
+    pub(crate) mouths: Vec<u16>,
+    pub(crate) stale_mouths: u32,
     /// Order entries feeding each segment, in runs named by `SegCold`.
     pub(crate) feeds: Vec<u32>,
     pub(crate) cuts: Vec<CutNode>,
@@ -264,7 +316,7 @@ impl BeltNet {
         self.awake[slot as usize >> 6] |= 1 << (slot & 63);
     }
     #[inline(always)]
-    fn sleep_slot(&mut self, slot: u32) {
+    pub(crate) fn sleep_slot(&mut self, slot: u32) {
         self.awake[slot as usize >> 6] &= !(1 << (slot & 63));
     }
     #[inline(always)]
@@ -284,9 +336,180 @@ impl BeltNet {
         }
     }
 
-    /// Wakes whatever sleeps on `id`'s tail.
+    /// An item came into `id` at `p`: the line there is active in the next tick,
+    /// and any turn it had left in this one is used up.
+    #[inline(always)]
+    pub(crate) fn hit(&mut self, id: u32, p: i32) {
+        let s = &mut self.segs[id as usize];
+        let (w, bit) = (s.slot as usize >> 6, 1u64 << (s.slot & 63));
+        if s.joint & MOUTHS != 0 {
+            if self.awake[w] & bit == 0 || s.flags & UNEVEN != 0 {
+                self.hit_line(id, p);
+            }
+            return;
+        }
+        s.flags &= !DOUBT;
+        self.awake[w] |= bit;
+        self.fresh[w] &= !bit;
+    }
+
+    /// The tail of `id` moved, during a tick: gives whatever sleeps on it its
+    /// turn, now or in the next tick.
     #[inline]
     pub(crate) fn wake_feeders(&mut self, id: u32) {
+        let s = &mut self.segs[id as usize];
+        if s.flags & WAITED == 0 || (s.joint & GATE != 0 && (s.back as i32) < SPACING && s.n > 0) {
+            return;
+        }
+        s.flags &= !WAITED;
+        let c = &self.cold[id as usize];
+        for i in c.feed_start..c.feed_start + c.feed_n {
+            self.rouse(self.feeds[i as usize]);
+        }
+    }
+
+    /// Order entry `e` may have been let go. One that has not had its turn yet
+    /// steps in the second round, or, being part of a line that is active, in
+    /// the first. One that has waits for the next tick.
+    #[inline]
+    fn rouse(&mut self, e: u32) {
+        if e & (TAG_CUT | TAG_SPLIT) != 0 {
+            return self.rouse_hand(e);
+        }
+        let s = &self.segs[e as usize];
+        let slot = s.slot;
+        if s.n == 0 || s.joint & (MOUTHS | PAST) != 0 {
+            return self.rouse_other(e, slot);
+        }
+        let (w, bit) = (slot as usize >> 6, 1u64 << (slot & 63));
+        if self.awake[w] & bit != 0 {
+            return;
+        }
+        if self.was[w] & bit != 0 {
+            self.late.push(e);
+            return;
+        }
+        if !self.second {
+            let ahead = slot > self.at;
+            if ahead && s.kind() == SPLIT {
+                // A splitter hands out the room on an output as soon as there
+                // is any, to a lane that slept as well, or that one would never
+                // get its share. It has had its turn only if it moves.
+                self.awake[w] |= bit;
+                return;
+            }
+            if s.joint & (SOFT_DOWN | SOFT_UP) != 0 && (self.is_ahead_active(e) || self.is_behind_active(e)) {
+                self.was[w] |= bit;
+                if ahead {
+                    self.awake[w] |= bit;
+                } else {
+                    self.late.push(e); // on a loop, already gone past
+                }
+                return;
+            }
+        }
+        self.let_in(slot);
+    }
+    fn rouse_hand(&mut self, e: u32) {
+        if self.empty_hand(e) {
+            // Those behind look through it across a cut.
+            return if e & TAG_CUT != 0 { self.wake_feeders(self.cuts[(e & IDX) as usize].src) };
+        }
+        let slot = self.slot_of(e);
+        if self.is_awake(slot) {
+            return;
+        }
+        if self.was[slot as usize >> 6] >> (slot & 63) & 1 != 0 {
+            self.late.push(e);
+            return;
+        }
+        self.let_in(slot);
+    }
+    /// An empty segment, one of several lines, or one with lanes at its side
+    /// that wait for what is past its end.
+    fn rouse_other(&mut self, id: u32, slot: u32) {
+        let s = &mut self.segs[id as usize];
+        let (n, joint) = (s.n, s.joint);
+        if n == 0 {
+            // Nothing in it to move; those behind look through it.
+            return self.wake_feeders(id);
+        }
+        s.joint &= !PAST;
+        if joint & MOUTHS != 0 {
+            self.give_line(id, slot);
+        } else {
+            self.rouse(id);
+        }
+        if joint & PAST != 0 {
+            self.wake_feeders(id);
+        }
+    }
+    /// `slot` gets a turn in the second round.
+    #[inline]
+    pub(crate) fn let_in(&mut self, slot: u32) {
+        let w = slot as usize >> 6;
+        self.fresh[w] |= 1 << (slot & 63);
+        if w < self.scan {
+            self.again = self.again.min(w);
+        }
+    }
+
+    #[inline]
+    pub(crate) fn has(v: &[u64], s: &Seg) -> bool {
+        v[s.slot as usize >> 6] >> (s.slot & 63) & 1 != 0
+    }
+
+    /// In the second round: is it over for the lane at `slot`? The line it is a
+    /// piece of has had its turn if it was active or something came into it
+    /// further back. Then it is late.
+    #[inline(always)]
+    fn is_over(&mut self, slot: u32) -> bool {
+        let e = self.order[slot as usize] & !TAG_FIRST;
+        if e & (TAG_CUT | TAG_SPLIT) != 0 {
+            return false;
+        }
+        let joint = self.segs[e as usize].joint;
+        if joint & MOUTHS != 0 {
+            // Sees to that itself. Active all over, it moved in the first round.
+            if !self.is_awake(slot) {
+                let s = &self.segs[e as usize];
+                if joint & (SOFT_DOWN | SOFT_UP) == 0 && !Self::has(&self.was, s) && s.flags & (TIGHT | HELD) == 0 {
+                    return false; // slept, and does so no longer
+                }
+                self.set_active(e, 0);
+            }
+            return self.segs[e as usize].flags & UNEVEN == 0;
+        }
+        if joint & (SOFT_DOWN | SOFT_UP) == 0 || !(self.is_ahead_done(e) || self.is_behind_done(e)) {
+            return false;
+        }
+        self.use_turn(slot);
+        self.late.push(e);
+        true
+    }
+    fn empty_hand(&self, e: u32) -> bool {
+        let i = (e & IDX) as usize;
+        !if e & TAG_CUT != 0 { self.cuts[i].occupied } else { self.lanes[i].occupied[0] || self.lanes[i].occupied[1] }
+    }
+
+    /// Between ticks, an item was taken out of the last line of `id`, or all
+    /// behind that one are empty: what waits right behind is active. If it was
+    /// the last (`rear`), segments behind may hold more of it.
+    pub(crate) fn stir_behind(&mut self, id: u32, rear: bool) {
+        self.stir_feeders(id, true);
+        let mut cur = id;
+        while rear && self.segs[cur as usize].joint & SOFT_UP != 0 {
+            cur = self.cold[cur as usize].prev;
+            if self.segs[cur as usize].joint & MOUTHS != 0 {
+                return self.stir_from(cur, 0);
+            }
+            self.stir_feeders(cur, true);
+        }
+    }
+
+    /// Between ticks: the tail of `id` changed. What sleeps on it is active in
+    /// the next tick, for sure or only if it can move then.
+    pub(crate) fn stir_feeders(&mut self, id: u32, sure: bool) {
         let s = &mut self.segs[id as usize];
         if s.flags & WAITED == 0 {
             return;
@@ -294,10 +517,70 @@ impl BeltNet {
         s.flags &= !WAITED;
         let c = &self.cold[id as usize];
         for i in c.feed_start..c.feed_start + c.feed_n {
-            let f = self.feeds[i as usize];
-            let slot = self.slot_of(f);
-            self.wake_slot(slot);
+            self.stir(self.feeds[i as usize], sure);
         }
+        if !sure {
+            // They wait on: a hand may yet wake them for sure.
+            self.segs[id as usize].flags |= WAITED;
+        }
+    }
+    pub(crate) fn stir(&mut self, e: u32, sure: bool) {
+        let slot = self.slot_of(e);
+        if e & (TAG_CUT | TAG_SPLIT) != 0 {
+            if self.empty_hand(e) {
+                return if e & TAG_CUT != 0 { self.stir_feeders(self.cuts[(e & IDX) as usize].src, sure && !self.cuts[(e & IDX) as usize].side) };
+            }
+            // An item in a hand only ever waits for room.
+            self.wake_slot(slot);
+            self.doubts.push(e);
+            return;
+        }
+        let id = e & IDX;
+        if self.segs[id as usize].n == 0 {
+            return self.stir_feeders(id, sure);
+        }
+        let s = &mut self.segs[id as usize];
+        if s.joint & PAST != 0 {
+            let one = s.joint & SOFT_DOWN != 0;
+            self.stir_feeders(id, sure && one);
+        }
+        if self.segs[id as usize].joint & MOUTHS != 0 {
+            return self.stir_line(id, sure);
+        }
+        if sure {
+            self.segs[id as usize].flags &= !DOUBT;
+        } else if self.is_awake(slot) {
+            return;
+        } else {
+            self.segs[id as usize].flags |= DOUBT;
+            self.doubts.push(id);
+        }
+        self.wake_slot(slot);
+    }
+
+    /// Puts those woken in doubt back to sleep that cannot move.
+    #[cold]
+    fn settle_doubts(&mut self) {
+        let mut doubts = core::mem::take(&mut self.doubts);
+        for e in doubts.drain(..) {
+            if e & (TAG_CUT | TAG_SPLIT) == 0 {
+                let s = &mut self.segs[e as usize];
+                if s.flags & DOUBT == 0 {
+                    continue;
+                }
+                s.flags &= !DOUBT;
+                if s.joint & MOUTHS != 0 {
+                    self.settle_lines(e);
+                    continue;
+                }
+            }
+            let slot = self.slot_of(e);
+            if slot != NONE && !self.movable(e) {
+                self.sleep_slot(slot);
+                self.await_room(e);
+            }
+        }
+        self.doubts = doubts;
     }
 
     #[inline(always)]
@@ -367,7 +650,7 @@ impl BeltNet {
     /// How far from the end the front item of a lane with held lines has to
     /// stop on their account, if at all.
     #[cold]
-    fn front_wall(&self, id: u32) -> Option<i32> {
+    pub(crate) fn front_wall(&self, id: u32) -> Option<i32> {
         let s = &self.segs[id as usize];
         let len = s.len as i32;
         let mut wall = None;
@@ -405,11 +688,27 @@ impl BeltNet {
         }
     }
 
+    /// The same for entering `id` at `entry` from the side: what is in the way
+    /// may stand past the end, whatever else there is behind the entry.
+    fn wait_beside(&mut self, id: u32, entry: u16) {
+        self.wait_on(id);
+        let s = &self.segs[id as usize];
+        if s.n == 0 || self.around(id, entry as i32 + 1).ahead.is_some() {
+            return;
+        }
+        let next = match s.kind() {
+            START => s.next,
+            HAND if !self.cuts[s.next as usize].side => self.cuts[s.next as usize].tgt,
+            _ => return,
+        };
+        self.segs[id as usize].joint |= PAST;
+        self.wait_on(next);
+    }
+
     /// The hand at the end of `src` was emptied.
     fn hand_freed(&mut self, src: u32, waited: bool) {
         if waited {
-            let slot = self.segs[src as usize].slot;
-            self.wake_slot(slot);
+            self.rouse(src);
         }
         self.wake_feeders(src);
         self.mark_dirty(src);
@@ -469,7 +768,6 @@ impl BeltNet {
         let k = s.at(n);
         s.back = p as u16;
         s.n += 1;
-        let slot = s.slot;
         let mut change = 0;
         if n == 0 {
             s.g0 = gap;
@@ -484,7 +782,7 @@ impl BeltNet {
         }
         s.tv = moved as u8;
         self.ring[k] = Slot::new(gap, payload);
-        self.wake_slot(slot);
+        self.hit(id, p);
         self.mark_dirty(id);
         if change != 0 {
             self.log_change(id, n, change);
@@ -521,6 +819,13 @@ impl BeltNet {
     /// there or further on keeps it out; one closer behind than `SPACING` has
     /// to wait for the distance to open.
     fn exit_side(&mut self, src: u32, tgt: u32, e: i32, want: i32, reach: i32, payload: u32) -> Option<i32> {
+        let p = self.aim_side(tgt, e, want)?;
+        let to = self.place(tgt, p, payload, (reach + p - e).max(0));
+        self.crossed(src, to, payload);
+        self.recheck_added(tgt, p);
+        Some(p - e)
+    }
+    fn aim_side(&self, tgt: u32, e: i32, want: i32) -> Option<i32> {
         let a = self.around(tgt, e + 1);
         let ahead = a.ahead.unwrap_or_else(|| self.segs[tgt as usize].len as i32 + self.beyond(tgt).0);
         let mut p = (e + want).min(ahead - SPACING);
@@ -532,18 +837,32 @@ impl BeltNet {
             }
             p = p.min(self.held_from(tgt));
         }
-        if p < 1 || a.behind.is_some_and(|b| b >= p) {
-            return None;
-        }
-        let to = self.place(tgt, p, payload, (reach + p - e).max(0));
-        self.crossed(src, to, payload);
-        self.recheck(tgt);
-        Some(p - e)
+        (p >= 1 && !a.behind.is_some_and(|b| b >= p)).then_some(p)
     }
 
     /// Same for a splitter lane: picks the output. The item lands a step past
     /// `SPLITTER_ENTRY`, or right behind the item ahead if that is nearer.
     fn exit_split(&mut self, src: u32, lane: u32, input: usize, want: i32, reach: i32, payload: u32) -> Option<i32> {
+        let (o, p, some) = self.aim_split(lane, want, payload)?;
+        let l = &mut self.lanes[lane as usize];
+        l.out_turn = 1 - o as u8;
+        l.in_turn = 1 - input as u8;
+        let out = l.outs[o];
+        let moved = (reach + p - SPLITTER_ENTRY).max(0);
+        let to = if some {
+            // Behind what is there: `p < room == back`.
+            self.push_back(out, p, payload, moved);
+            out
+        } else {
+            self.place(out, p, payload, moved)
+        };
+        self.crossed(src, to, payload);
+        Some(p)
+    }
+    /// The output, the place on it, and whether it simply goes behind the last
+    /// item there.
+    #[inline(always)]
+    fn aim_split(&self, lane: u32, want: i32, payload: u32) -> Option<(usize, i32, bool)> {
         let l = &self.lanes[lane as usize];
         let (cut, cram) = (l.cut, l.in_prio < 2);
         let (first, tries) = if l.mask != 0 {
@@ -582,25 +901,14 @@ impl BeltNet {
                 p = p.max(1);
             }
             if p >= least {
-                let l = &mut self.lanes[lane as usize];
-                l.out_turn = 1 - o as u8;
-                l.in_turn = 1 - input as u8;
-                let moved = (reach + p - SPLITTER_ENTRY).max(0);
-                let to = if some {
-                    // Behind what is there: `p < room == back`.
-                    self.push_back(outs[o], p, payload, moved);
-                    outs[o]
-                } else {
-                    self.place(outs[o], p, payload, moved)
-                };
-                self.crossed(src, to, payload);
-                return Some(p);
+                return Some((o, p, some));
             }
         }
         None
     }
 
     /// Front item of `id` reaches the end with `want > 0` units left.
+    #[inline(always)]
     fn exit(&mut self, id: u32, want: i32) -> Option<i32> {
         let s = &self.segs[id as usize];
         let (kind, next, entry, g0, speed) = (s.kind(), s.next, s.entry, s.g0 as i32, s.speed);
@@ -619,8 +927,8 @@ impl BeltNet {
                 l.occupied[i] = true;
                 l.hand[i] = payload;
                 l.hand_want[i] = want as u8;
-                let slot = l.slot;
-                self.wake_slot(slot);
+                l.hand_at[i] = self.now as u32;
+                self.rouse(TAG_SPLIT | next);
                 Some(want)
             }
             HAND => {
@@ -631,9 +939,9 @@ impl BeltNet {
                 c.occupied = true;
                 c.payload = payload;
                 c.want = want as u8;
+                c.at = self.now as u32;
                 debug_assert_eq!(c.speed, speed);
-                let slot = c.slot;
-                self.wake_slot(slot);
+                self.rouse(TAG_CUT | next);
                 Some(want)
             }
             _ => None,
@@ -645,10 +953,33 @@ impl BeltNet {
         let s = &mut self.segs[id as usize];
         s.m0 = 0;
         s.tv = 0;
-        let (slot, kind, next, entry) = (s.slot, s.kind(), s.next, s.entry);
+        let slot = s.slot;
         self.sleep_slot(slot);
+        self.await_room(id);
+    }
+
+    /// Asks for order entry `e` to be woken when what holds it back changes.
+    pub(crate) fn await_room(&mut self, e: u32) {
+        if e & TAG_CUT != 0 {
+            let c = &self.cuts[(e & IDX) as usize];
+            if c.occupied {
+                if c.side { self.wait_beside(c.tgt, c.entry) } else { self.wait_on(c.tgt) }
+            }
+            return;
+        }
+        if e & TAG_SPLIT != 0 {
+            for o in self.lanes[(e & IDX) as usize].outs {
+                if o != NONE {
+                    self.wait_on(o);
+                }
+            }
+            return;
+        }
+        let s = &self.segs[e as usize];
+        let (kind, next, entry) = (s.kind(), s.next, s.entry);
         match kind {
-            START | SIDE => self.wait_on(next),
+            START => self.wait_on(next),
+            SIDE => self.wait_beside(next, entry),
             SPLIT => {
                 let l = &mut self.lanes[next as usize];
                 if l.cut {
@@ -668,26 +999,75 @@ impl BeltNet {
 
     #[inline]
     fn step_seg(&mut self, id: u32) {
+        if self.segs[id as usize].flags & UNEVEN != 0 {
+            return self.step_lines(id);
+        }
+        self.step_whole(id);
+    }
+    #[inline(always)]
+    pub(crate) fn step_whole(&mut self, id: u32) {
         let s = &mut self.segs[id as usize];
         s.flags &= !HAS_LOG;
         let n = s.n as usize;
         if n == 0 {
             let slot = s.slot;
             self.sleep_slot(slot);
-            self.wake_feeders(id);
             return;
         }
-        let speed = s.speed as i32;
+        let (speed, g0, special) = (s.speed as i32, s.g0 as i32, s.flags & (TIGHT | HELD));
+        let (front, popped) = self.lead(id);
+        if special != 0 {
+            return self.follow(id, front, popped, !0);
+        }
+        let m0 = g0 - front;
+        let (mut left, mut mover) = (speed - m0, 0);
+        if left > 0 && n > 1 {
+            (left, mover) = self.absorb(id, left, popped, n);
+        }
+        let tail = speed - left;
+        if tail == 0 && !popped {
+            self.fall_asleep(id);
+            return;
+        }
+        let s = &mut self.segs[id as usize];
+        s.m0 = m0 as u8;
+        s.tv = tail as u8;
+        s.back = (s.back as i32 + tail) as u16;
+        if popped {
+            let cap = s.cap() as u16;
+            s.head = if s.head + 1 == cap { 0 } else { s.head + 1 };
+            s.n -= 1;
+            s.fs = (s.fs - 1).max(1);
+            if n > 1 {
+                s.g0 = (self.ring[s.at(0)].gap as i32 + front) as u16;
+            } else {
+                s.back = s.len;
+            }
+        } else {
+            s.g0 = front as u16;
+        }
+        let (flags, parts) = (s.flags, m0 == 0 && s.joint & MOUTHS != 0);
+        if flags & (WAITED | HAS_WAITERS) != 0 {
+            self.wake_feeders(id);
+            self.mark_dirty(id);
+        }
+        if parts {
+            self.part(id, mover);
+        }
+    }
+
+    /// The step of the front item: its new distance to the end, negative once
+    /// handed over, and whether it was.
+    #[inline(always)]
+    pub(crate) fn lead(&mut self, id: u32) -> (i32, bool) {
+        let s = &self.segs[id as usize];
         let g0 = s.g0 as i32;
-        // `front` is the new distance to the end, negative once handed over.
-        let mut front = g0 - speed;
+        let mut front = g0 - s.speed as i32;
         let mut popped = false;
-        let special = s.flags & (TIGHT | HELD);
-        let wall = if special & HELD != 0 { self.front_wall(id) } else { None };
+        let wall = if s.flags & HELD != 0 { self.front_wall(id) } else { None };
         if let Some(w) = wall {
             front = front.max(w).min(g0);
         } else if front < SPACING {
-            let s = &self.segs[id as usize];
             let kind = s.kind();
             if kind == START {
                 let next = s.next;
@@ -717,57 +1097,43 @@ impl BeltNet {
                 }
             }
         }
-        if special != 0 {
-            return self.follow(id, front, popped);
-        }
-        let m0 = g0 - front;
-        let mut left = speed - m0;
-        if left > 0 && n > 1 {
-            left = self.absorb(id, left, popped);
-        }
-        let tail = speed - left;
-        if tail == 0 && !popped {
-            self.fall_asleep(id);
-            return;
-        }
-        let s = &mut self.segs[id as usize];
-        s.m0 = m0 as u8;
-        s.tv = tail as u8;
-        s.back = (s.back as i32 + tail) as u16;
-        if popped {
-            let cap = s.cap() as u16;
-            s.head = if s.head + 1 == cap { 0 } else { s.head + 1 };
-            s.n -= 1;
-            s.fs = (s.fs - 1).max(1);
-            if n > 1 {
-                s.g0 = (self.ring[s.at(0)].gap as i32 + front) as u16;
-            } else {
-                s.back = s.len;
-            }
-        } else {
-            s.g0 = front as u16;
-        }
-        if s.flags & (WAITED | HAS_WAITERS) != 0 {
-            self.wake_feeders(id);
-            self.mark_dirty(id);
-        }
+        (front, popped)
     }
 
-    /// Rest of `step_seg` for a lane with close pairs or held lines, one item at
-    /// a time. An
-    /// item closer than `SPACING` to the one ahead waits until the distance has
-    /// opened, so such pairs last only while something blocks them.
+    /// Rest of the step for a lane with close pairs or held lines, one item at a
+    /// time. An item closer than `SPACING` to the one ahead waits until the
+    /// distance has opened, so such pairs last only while something blocks them.
+    /// Also for one where only the lines `who` get their turn.
     #[cold]
-    fn follow(&mut self, id: u32, front: i32, popped: bool) {
+    pub(crate) fn follow(&mut self, id: u32, front: i32, popped: bool, who: u64) {
         let s = &self.segs[id as usize];
+        if s.joint & MOUTHS == 0 && s.flags & HELD == 0 {
+            return self.follow_all(id, front, popped);
+        }
         let (n, len, speed, g0) = (s.n as usize, s.len as i32, s.speed as i32, s.g0 as i32);
+        let several = s.joint & MOUTHS != 0;
+        // Where the items were and are. By line: what moved, what holds items,
+        // and what could move but has no turn.
+        let (mut from, mut to) = (Along::new(self, id), Along::new(self, id));
+        let (mut went, mut filled, mut loose) = (0, 0, 0);
         // An item that left through a side entry or splitter holds nobody back.
+        let s = &self.segs[id as usize];
         let free = popped && s.kind() != START;
         let m0 = g0 - front;
         let mut moved = m0;
-        let mut any = popped || m0 > 0;
+        if popped || m0 > 0 {
+            went |= from.bit(self, len - g0);
+        }
+        if !popped {
+            filled = to.bit(self, len - front);
+            went |= if m0 > 0 { filled } else { 0 };
+        }
+        if popped && self.second {
+            self.shift_log(id, 1, -1);
+        }
         // The line the item is on, and where a held line further along ends the
         // way, as a distance from the end.
+        let s = &self.segs[id as usize];
         let held = s.flags & HELD != 0;
         let (mut line, mut wall) = (self.cold[id as usize].last, 0);
         // Distance of the item ahead to the end, and the new one of the next.
@@ -789,6 +1155,16 @@ impl BeltNet {
                 }
                 new = if l.flags & L_HOLD != 0 { old } else { new.max(wall).min(old) };
             }
+            let was = from.bit(self, len - old);
+            if new < old {
+                if who & was != 0 {
+                    went |= was | to.bit(self, len - new);
+                } else {
+                    loose |= was;
+                    new = old;
+                }
+            }
+            filled |= to.bit(self, len - new);
             let gap = new - ahead;
             let first = popped && k == 1;
             if first {
@@ -805,15 +1181,24 @@ impl BeltNet {
                 self.log_change(id, k - popped as usize, m - moved);
                 moved = m;
             }
-            any |= m > 0;
             ahead = new;
         }
-        if !any {
+        if went == 0 {
+            if several {
+                if !self.second {
+                    let s = &mut self.segs[id as usize];
+                    (s.m0, s.tv) = (0, 0);
+                }
+                return self.followed(id, 0, filled, loose);
+            }
             return self.fall_asleep(id);
         }
         let s = &mut self.segs[id as usize];
-        s.m0 = m0 as u8;
-        s.tv = moved as u8;
+        if !self.second {
+            (s.m0, s.tv) = (0, 0);
+        }
+        s.m0 += m0 as u8;
+        s.tv += moved as u8;
         if popped {
             s.head = if s.head as usize + 1 == s.cap() { 0 } else { s.head + 1 };
             s.n -= 1;
@@ -824,22 +1209,81 @@ impl BeltNet {
         if !tight {
             s.flags &= !TIGHT;
         }
+        if several {
+            self.followed(id, went, filled, loose);
+        }
+        self.wake_feeders(id);
+        self.mark_dirty(id);
+    }
+
+    /// `follow` for the simplest case: no lines to tell apart, none held.
+    fn follow_all(&mut self, id: u32, front: i32, popped: bool) {
+        let s = &self.segs[id as usize];
+        let (n, speed, g0) = (s.n as usize, s.speed as i32, s.g0 as i32);
+        let free = popped && s.kind() != START;
+        let m0 = g0 - front;
+        // Nothing before `fs` can move if the front does not.
+        let from = if m0 == 0 && !popped { s.fs as usize } else { 1 };
+        let (mut fs, mut tight) = (NONE as usize, from > 1);
+        let (mut moved, mut g_front, mut any) = (m0, front, popped || m0 > 0);
+        for k in from..n {
+            let i = self.segs[id as usize].at(k);
+            // The distance to the item ahead where that is now.
+            let gap = self.ring[i].gap as i32 + moved;
+            let m = if free && k == 1 { speed.min(gap + front) } else { (gap - SPACING).clamp(0, speed) };
+            let gap = gap - m;
+            if popped && k == 1 {
+                g_front = front + gap;
+            } else {
+                self.ring[i].gap = gap as u16;
+                tight |= gap < SPACING;
+                if gap > SPACING && fs == NONE as usize {
+                    fs = k - popped as usize;
+                }
+            }
+            if m != moved {
+                self.log_change(id, k - popped as usize, m - moved);
+                moved = m;
+            }
+            any |= m > 0;
+        }
+        if !any {
+            return self.fall_asleep(id);
+        }
+        let s = &mut self.segs[id as usize];
+        (s.m0, s.tv) = (m0 as u8, moved as u8);
+        s.back = (s.back as i32 + moved) as u16;
+        if popped {
+            s.head = if s.head as usize + 1 == s.cap() { 0 } else { s.head + 1 };
+            s.n -= 1;
+        }
+        s.g0 = g_front.max(0) as u16;
+        if s.n == 0 {
+            s.back = s.len;
+        }
+        s.fs = fs.min(s.n as usize).max(1) as u16;
+        if !tight {
+            s.flags &= !TIGHT;
+        }
         self.wake_feeders(id);
         self.mark_dirty(id);
     }
 
     /// The front fell short by `left`: items behind close up their gaps.
-    /// Returns what is left for the last item. Amortised O(1): `fs` only moves
-    /// towards the back.
-    fn absorb(&mut self, id: u32, mut left: i32, popped: bool) -> i32 {
+    /// Returns what is left for the last item, and the first one that closed up.
+    /// Only looks at those before `n`. Amortised O(1): `fs` only moves towards
+    /// the back.
+    #[inline(always)]
+    pub(crate) fn absorb(&mut self, id: u32, mut left: i32, popped: bool, n: usize) -> (i32, usize) {
         let s = &self.segs[id as usize];
-        let n = s.n as usize;
         let mut k = s.fs as usize;
+        let mut mover = 0;
         while k < n {
             let i = self.segs[id as usize].at(k);
             let slack = self.ring[i].gap as i32 - SPACING;
             if slack > 0 {
                 let a = slack.min(left);
+                mover = if mover == 0 { k } else { mover };
                 self.ring[i].gap -= a as u16;
                 left -= a;
                 self.log_change(id, k - popped as usize, a);
@@ -850,92 +1294,139 @@ impl BeltNet {
             k += 1;
         }
         self.segs[id as usize].fs = k as u16;
-        left
+        (left, mover)
     }
 
     fn step_cut(&mut self, idx: u32) {
         let c = self.cuts[idx as usize].clone();
         self.sleep_slot(c.slot);
         if !c.occupied {
-            // Woken by the target on behalf of whoever looks across the cut.
-            self.wake_feeders(c.src);
             return;
         }
-        let want = c.want as i32;
-        let reach = (c.speed - c.want) as i32;
+        // Parked in this very tick, it goes on with the rest of its step.
+        let want = if c.at == self.now as u32 { c.want } else { c.speed } as i32;
+        let reach = c.speed as i32 - want;
         let done = if c.side {
             self.exit_side(c.src, c.tgt, c.entry as i32, want, reach, c.payload).is_some()
-        } else if self.shut(c.tgt) {
-            false
+        } else if let Some(p) = self.aim_across(c.tgt, want) {
+            let to = self.place(c.tgt, p, c.payload, reach + p);
+            self.crossed(c.src, to, c.payload);
+            true
         } else {
-            let p = want.min(self.clearance(c.tgt) - SPACING);
-            // Unlike a lane's front, a parked item may go down at 0: it stands
-            // there already, and a crammed loop needs the place it leaves.
-            if p >= 0 {
-                let to = self.place(c.tgt, p, c.payload, reach + p);
-                self.crossed(c.src, to, c.payload);
-            }
-            p >= 0
+            false
         };
-        let node = &mut self.cuts[idx as usize];
         if done {
+            self.use_turn(c.slot);
+            let node = &mut self.cuts[idx as usize];
             node.occupied = false;
             node.waited = false;
             self.hand_freed(c.src, c.waited);
         } else {
-            node.want = c.speed;
-            self.wait_on(c.tgt);
+            self.await_room(TAG_CUT | idx);
         }
+    }
+    /// Where an item in a hand goes down at the start of `tgt`. Unlike a lane's
+    /// front, it may do so at 0: it stands there already, and a crammed loop
+    /// needs the place it leaves.
+    fn aim_across(&self, tgt: u32, want: i32) -> Option<i32> {
+        if self.shut(tgt) {
+            return None;
+        }
+        Some(want.min(self.clearance(tgt) - SPACING)).filter(|p| *p >= 0)
+    }
+    fn use_turn(&mut self, slot: u32) {
+        self.was[slot as usize >> 6] |= 1 << (slot & 63);
     }
 
     fn step_split_hands(&mut self, idx: u32) {
         let l = &self.lanes[idx as usize];
         let (slot, first) = (l.slot, l.first_input());
         self.sleep_slot(slot);
+        let mut stuck = false;
         for i in [first, 1 - first] {
             let l = &self.lanes[idx as usize];
             if !l.occupied[i] {
                 continue;
             }
             let speed = self.segs[l.ins[i] as usize].speed;
-            let (want, payload, outs, src) = (l.hand_want[i], l.hand[i], l.outs, l.ins[i]);
-            let done = self.exit_split(src, idx, i, want as i32, (speed - want) as i32, payload).is_some();
-            let l = &mut self.lanes[idx as usize];
-            if done {
+            let want = if l.hand_at[i] == self.now as u32 { l.hand_want[i] } else { speed };
+            let (payload, src) = (l.hand[i], l.ins[i]);
+            if self.exit_split(src, idx, i, want as i32, (speed - want) as i32, payload).is_some() {
+                self.use_turn(slot);
+                let l = &mut self.lanes[idx as usize];
                 l.occupied[i] = false;
                 let waited = core::mem::take(&mut l.waited[i]);
                 self.hand_freed(src, waited);
             } else {
-                l.hand_want[i] = speed;
-                for o in outs {
-                    if o != NONE {
-                        self.wait_on(o);
-                    }
-                }
+                stuck = true;
             }
+        }
+        if stuck {
+            self.await_room(TAG_SPLIT | idx);
+        }
+    }
+
+    /// Could anything of order entry `e` move as things stand?
+    fn movable(&self, e: u32) -> bool {
+        if e & TAG_CUT != 0 {
+            let c = &self.cuts[(e & IDX) as usize];
+            let want = c.speed as i32;
+            return c.occupied && if c.side { self.aim_side(c.tgt, c.entry as i32, want) } else { self.aim_across(c.tgt, want) }.is_some();
+        }
+        if e & TAG_SPLIT != 0 {
+            let l = &self.lanes[(e & IDX) as usize];
+            return (0..2).any(|i| l.occupied[i] && self.aim_split(e & IDX, self.segs[l.ins[i] as usize].speed as i32, l.hand[i]).is_some());
+        }
+        self.able(e & IDX) != 0
+    }
+    /// Could the front item of `id` move, or leave?
+    pub(crate) fn can_lead(&self, id: u32) -> bool {
+        let s = &self.segs[id as usize];
+        let (g0, speed) = (s.g0 as i32, s.speed as i32);
+        let wall = if s.flags & HELD != 0 { self.front_wall(id) } else { None };
+        match (wall, s.kind()) {
+            (Some(w), _) => g0 > w,
+            (_, START) => g0 > SPACING - self.clearance(s.next),
+            (_, DEAD) => g0 > DEAD_END_INSET,
+            _ if g0 > 0 => true,
+            (_, SIDE) => self.aim_side(s.next, s.entry as i32, speed).is_some(),
+            (_, SPLIT) => {
+                let l = &self.lanes[s.next as usize];
+                if l.cut { !l.occupied[s.entry as usize] } else { self.aim_split(s.next, speed, self.ring[s.at(0)].payload()).is_some() }
+            }
+            _ => !self.cuts[s.next as usize].occupied,
         }
     }
 
     /// The common case, a whole step with nothing in reach: the front stays
-    /// `SPACING` from a joint, or short of the end where only that matters, and
-    /// nobody waits for the tail. False, changing nothing, if it is not that.
+    /// `SPACING` from a joint, or short of the end where only that matters.
+    /// False, changing nothing, if it is not that.
     #[inline(always)]
     fn slide(&mut self, id: u32) -> bool {
         let s = &mut self.segs[id as usize];
         let speed = s.speed as u16;
         let kind = s.flags & KIND;
         let near = if kind >= SIDE { speed } else { speed + SPACING as u16 };
-        if s.n == 0 || s.g0 < near || s.flags & (TIGHT | WAITED | HAS_WAITERS | HELD) != 0 {
+        if s.n == 0 || s.g0 < near || s.flags & (TIGHT | HELD | UNEVEN) != 0 {
             return false;
         }
         s.flags &= !HAS_LOG;
         s.g0 -= speed;
         s.back += speed;
         (s.m0, s.tv) = (s.speed, s.speed);
+        if s.flags & (WAITED | HAS_WAITERS) != 0 {
+            self.wake_feeders(id);
+            self.mark_dirty(id);
+        }
         true
     }
 
-    #[inline]
+    /// `step` in the second round.
+    #[inline(never)]
+    fn step_late(&mut self, slot: u32) {
+        self.step(slot);
+    }
+    #[inline(always)]
     fn step(&mut self, slot: u32) {
         let entry = self.order[slot as usize];
         if entry & (TAG_CUT | TAG_SPLIT) != 0 {
@@ -950,7 +1441,13 @@ impl BeltNet {
         if self.slide(id) {
             return;
         }
-        if entry & TAG_FIRST != 0 && self.is_awake(slot + 1) {
+        let (w, other_bit) = ((slot + 1) as usize >> 6, 1u64 << ((slot + 1) & 63));
+        let mut both = entry & TAG_FIRST != 0 && if self.second { self.fresh[w] } else { self.awake[w] } & other_bit != 0;
+        if both && self.second && self.is_over(slot + 1) {
+            self.fresh[w] &= !other_bit;
+            both = false;
+        }
+        if both {
             // Both inputs of a splitter lane, side by side. Whose turn it is
             // only matters if both have an item leaving now.
             let other = self.order[slot as usize + 1] & IDX;
@@ -958,7 +1455,12 @@ impl BeltNet {
             if a.g0 < a.speed as u16 && b.g0 < b.speed as u16 {
                 let l = &self.lanes[a.next as usize];
                 if l.first_input() != a.entry as usize {
-                    self.skip = slot + 1;
+                    if self.second {
+                        self.fresh[w] &= !other_bit;
+                        self.awake[w] |= other_bit;
+                    } else {
+                        self.skip = slot + 1;
+                    }
                     self.step_seg(other);
                 }
             }
@@ -969,6 +1471,11 @@ impl BeltNet {
     /// Advances every awake lane by one tick. Returns the tokens of waiters
     /// whose condition came true (see [`BeltNet::wait`]); they are unregistered.
     /// Pending topology changes must have been committed.
+    ///
+    /// Lanes that are active at the start step first, downstream first; then
+    /// those that slept and were let go by it, each once. So a queue that sets
+    /// off moves as one, but a lane still closing up behind it finds the end of
+    /// the queue where it stood, and follows a tick later.
     pub fn tick(&mut self) -> &[u32] {
         assert!(!self.topo_dirty, "commit() before tick()");
         self.now += 1;
@@ -976,8 +1483,13 @@ impl BeltNet {
         self.woken.clear();
         self.woken.append(&mut self.carry);
         self.skip = NONE;
+        if !self.doubts.is_empty() {
+            self.settle_doubts();
+        }
+        self.was.clone_from(&self.awake);
+        (self.second, self.scan, self.again) = (false, 0, usize::MAX);
         for w in 0..self.awake.len() {
-            // Re-read the word each time: a step may wake later slots.
+            // Re-read the word each time: a step may let later slots join.
             let mut mask = !0u64;
             loop {
                 let bits = self.awake[w] & mask;
@@ -988,15 +1500,86 @@ impl BeltNet {
                 mask = (!0u64 << b) << 1;
                 let slot = (w as u32) << 6 | b;
                 if slot != self.skip {
+                    self.at = slot;
                     self.step(slot);
                 }
             }
         }
+        self.second = true;
+        let mut from = 0;
+        while from < self.fresh.len() {
+            self.again = usize::MAX;
+            for w in from..self.fresh.len() {
+                self.scan = w;
+                let mut mask = !0u64;
+                loop {
+                    let bits = self.fresh[w] & mask;
+                    if bits == 0 {
+                        break;
+                    }
+                    let b = bits.trailing_zeros();
+                    mask = (!0u64 << b) << 1;
+                    self.fresh[w] &= !(1 << b);
+                    let slot = (w as u32) << 6 | b;
+                    if self.is_over(slot) {
+                        continue;
+                    }
+                    self.awake[w] |= 1 << b;
+                    self.step_late(slot);
+                }
+                if self.fresh[w] != 0 {
+                    self.again = self.again.min(w); // behind itself, on a loop
+                }
+            }
+            from = self.again;
+        }
+        for i in 0..self.late.len() {
+            let e = self.late[i];
+            if e & (TAG_CUT | TAG_SPLIT) == 0 && self.segs[e as usize].joint & MOUTHS != 0 {
+                self.settle_lines(e);
+            } else if self.movable(e) {
+                self.wake_slot(self.slot_of(e));
+                if e & (TAG_CUT | TAG_SPLIT) != 0 {
+                    self.doubts.push(e); // asked again when the tick starts
+                }
+            } else {
+                self.await_room(e);
+            }
+        }
+        self.late.clear();
         if !self.dirty.is_empty() {
             self.check_waiters();
         }
         self.watches.publish();
         &self.woken
+    }
+
+    /// After loading, when everything is awake: puts all hands to sleep but
+    /// `hands`, and gives the segments their state back.
+    pub(crate) fn lull(&mut self, states: &[(u32, u8, u64)], hands: &[u32]) {
+        self.doubts.clear();
+        for i in 0..self.order.len() {
+            let e = self.order[i];
+            if e & (TAG_CUT | TAG_SPLIT) != 0 && !hands.contains(&e) {
+                self.sleep_slot(i as u32);
+                self.await_room(e);
+            }
+        }
+        for &(id, state, act) in states {
+            if state & 2 != 0 {
+                self.segs[id as usize].flags |= DOUBT;
+                self.doubts.push(id);
+            }
+            if state & 4 != 0 {
+                self.set_active(id, act);
+            } else if state & 1 == 0 {
+                self.sleep_slot(self.segs[id as usize].slot);
+            }
+            if state != 3 && self.segs[id as usize].n > 0 {
+                self.await_room(id);
+            }
+        }
+        self.doubts.extend(hands);
     }
 
     pub fn stats(&self) -> Stats {
@@ -1009,6 +1592,7 @@ impl BeltNet {
                 + self.held_items().count() as u32,
             heap_bytes: vec(self.segs.capacity(), 32)
                 + vec(self.cold.capacity(), 32)
+                + vec(self.units.capacity(), core::mem::size_of::<Units>())
                 + vec(self.ring.capacity(), 6)
                 + vec(self.awake.capacity(), 8)
                 + vec(self.order.capacity(), 4)

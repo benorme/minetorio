@@ -58,7 +58,8 @@ public final class Distance {
 		Entity eye = mc.getCameraEntity();
 		ThroughputClient.View view = ThroughputClient.view(mc.level);
 
-		if (eye == null || view == null || eye.position().distanceToSqr(from) < STEP * STEP) {
+		// In an ordinary world the ore is Minecraft's own.
+		if (eye == null || view == null || !Surfaces.in(mc.level).isEmpty() || eye.position().distanceToSqr(from) < STEP * STEP) {
 			return;
 		}
 

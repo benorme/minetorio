@@ -1,0 +1,80 @@
+{
+ "name": "sheet-42",
+ "title": "What the big animals leave (items 589 to 594)",
+ "family": "Remains",
+ "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
+ "note": "Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. A demolisher dies ring by ring and each of its forty rings leaves one heap, so a heap is made to be seen in a row: slabs of its back fallen in on the rock it had swallowed, with black blades of tungsten ore in it, for that is what you mine there. A stomper leaves its shell: that of a sea urchin, which is five-sided as the animal is.",
+ "groups": [
+  {
+   "title": "A demolisher's rings, three looks each",
+   "draw": "rock",
+   "across": 1,
+   "with": {
+    "ground": "smooth_basalt"
+   },
+   "items": [
+    {
+     "n": 589,
+     "key": "small-demolisher-corpse",
+     "name": "Small demolisher's remains",
+     "note": "One side still standing, split down the back, or over on its side",
+     "small": "39, 41 or 28 quads"
+    },
+    {
+     "n": 590,
+     "key": "medium-demolisher-corpse",
+     "name": "Medium demolisher's remains",
+     "note": "The same, with a boss on its shoulder",
+     "small": "44, 46 or 34 quads"
+    },
+    {
+     "n": 591,
+     "key": "big-demolisher-corpse",
+     "name": "Big demolisher's remains",
+     "note": "The same, with the horn it carried beside it",
+     "small": "44, 45 or 34 quads"
+    }
+   ]
+  },
+  {
+   "title": "A stomper's shell, two looks each",
+   "draw": "rock",
+   "across": 1,
+   "with": {
+    "ground": "moss_block"
+   },
+   "items": [
+    {
+     "n": 592,
+     "key": "small-stomper-shell",
+     "name": "Small stomper shell",
+     "note": "Thin lime with five rows of knobs, one side stove in",
+     "small": "41 quads"
+    },
+    {
+     "n": 593,
+     "key": "medium-stomper-shell",
+     "name": "Medium stomper shell",
+     "note": "Taller than a man, a spine beside it",
+     "small": "44 quads"
+    },
+    {
+     "n": 594,
+     "key": "big-stomper-shell",
+     "name": "Big stomper shell",
+     "note": "As big as a hut, three spines beside it",
+     "small": "49 or 50 quads"
+    }
+   ]
+  },
+  {
+   "title": "In the world",
+   "pictures": [
+    {
+     "draw": "fallen",
+     "caption": "Top: a small demolisher as it fell, forty-one heaps on its way, a living one behind it, and one heap each of the medium and the big. Bottom: the three shells in the swamp."
+    }
+   ]
+  }
+ ]
+}

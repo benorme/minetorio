@@ -32,7 +32,7 @@ use crate::action::{ActionKind, Event, Reject};
 use crate::circuit_belts::{BeltRead, Derived};
 use crate::control::*;
 use crate::entity::{Class, EntityInfo, WaitKind};
-use crate::job::ClockId;
+use crate::job::{ClockId, Follower};
 use crate::proto::*;
 use crate::signals::SignalKind;
 use crate::tune;
@@ -665,11 +665,12 @@ impl World {
     /// Lamps without a condition follow the sun. Nothing is visited except at
     /// the two moments a day when that changes.
     fn follow_sun(&mut self) {
-        for s in 0..self.surfaces.len() {
+        for k in 0..self.ents.surfaces_in_use().len() {
+            let s = self.ents.surfaces_in_use()[k] as usize;
             let day = crate::Day { strength: 1 << 16, ..self.surfaces[s].day };
             let dark = day.sun(self.now) <= tune::LAMP_LIGHT;
             if self.circ.dark.len() <= s {
-                self.circ.dark.push(false);
+                self.circ.dark.resize(s + 1, false);
             }
             if self.circ.dark[s] == dark {
                 continue;
@@ -687,13 +688,7 @@ impl World {
     /// Combinators run while their clock does.
     fn follow_power(&mut self) {
         let mut changed = false;
-        for c in 0..self.clocks.len() {
-            let runs = self.clocks.step(ClockId(c as u32)) > 0;
-            if self.circ.live.len() <= c {
-                self.circ.live.push(false);
-            }
-            changed |= std::mem::replace(&mut self.circ.live[c], runs) != runs;
-        }
+        self.clocks.follow(Follower::Circuits, &mut self.circ.live, |step| step > 0, |old, new| changed |= old.unwrap_or(false) != new);
         let Circ { devices, live, net, moved, .. } = &mut self.circ;
         let mut set = |d: &DeviceRow| {
             if d.comb.is_some() {
@@ -729,11 +724,12 @@ impl World {
             list.append(&mut self.circ.dirty);
             self.circ.dirty = list;
         }
-        self.days.clear();
-        self.days.extend(self.surfaces.iter().map(|s| {
-            let part = s.day.time(self.now) as u64 * s.day.length as u64 / crate::surface::DAY_ONE as u64;
-            tp_circuit::Day { tick: part as u32, length: s.day.length }
-        }));
+        self.days.resize(self.surfaces.len(), Default::default());
+        for &s in self.ents.surfaces_in_use() {
+            let day = self.surfaces[s as usize].day;
+            let part = day.time(self.now) as u64 * day.length as u64 / crate::surface::DAY_ONE as u64;
+            self.days[s as usize] = tp_circuit::Day { tick: part as u32, length: day.length };
+        }
         self.flips.clear();
         let changes = self.circ.net.tick(self.now, &self.days);
         // Both kinds only say where to look.

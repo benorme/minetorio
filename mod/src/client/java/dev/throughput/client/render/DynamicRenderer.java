@@ -185,7 +185,7 @@ public final class DynamicRenderer {
 			double r = model.reach();
 			double x = entity.x() * (double) FX;
 			double z = entity.z() * (double) FX;
-			this.bounds = new AABB(x - r, Surfaces.PART_Y, z - r, x + r, Surfaces.PART_Y + TALLEST, z + r);
+			this.bounds = new AABB(x - r, INSTANCE.y, z - r, x + r, INSTANCE.y + TALLEST, z + r);
 		}
 
 		/** Like {@link #feed}, for the arm's length. Call it first: that one moves the tick on. */
@@ -358,6 +358,8 @@ public final class DynamicRenderer {
 	private final Shots shots = new Shots();
 	private Shots.@Nullable Pictures effects;
 	private int shotsLaid;
+	/** The tick at which no flash of a shot is left. */
+	private long flashesOver = Long.MAX_VALUE;
 	/** There are others, or the point they count from has moved. */
 	private boolean shotsMoved;
 	private Herd.@Nullable Source source;
@@ -401,6 +403,8 @@ public final class DynamicRenderer {
 
 	private double lastTime;
 	private long lastTick;
+	/** Where the machines of the surface shown stand. */
+	private int y = Surfaces.PART_Y;
 	private Vec3 camera = Vec3.ZERO;
 	private @Nullable Frustum frustum;
 	/** What all instances count from, with the ground's height. */
@@ -505,6 +509,8 @@ public final class DynamicRenderer {
 			return;
 		}
 
+		this.y = view.y();
+
 		// Close out the previous frame's measurement.
 		this.avgNanos += (this.frameNanos - this.avgNanos) * 0.05;
 		this.lastNanos = this.frameNanos;
@@ -559,7 +565,7 @@ public final class DynamicRenderer {
 		this.cold = false;
 		long start = System.nanoTime();
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
-		Vector3f offset = new Vector3f((float) (this.anchorX - this.camera.x), (float) (Surfaces.PART_Y - this.camera.y), (float) (this.anchorZ - this.camera.z));
+		Vector3f offset = new Vector3f((float) (this.anchorX - this.camera.x), (float) (this.y - this.camera.y), (float) (this.anchorZ - this.camera.z));
 		this.instances.drawParts(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.still, this.running, this.moving);
 		this.herd.draw(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.ahead);
 		this.shots.draw(context.renderPass(), this.blockTextures, modelView, offset, this.clock);
@@ -643,7 +649,7 @@ public final class DynamicRenderer {
 			c.stale |= far != c.far;
 			c.far = far;
 			records(c, frame.tick());
-			c.visible = this.frustum.isVisible(new AABB(x0 - OVERHANG, Surfaces.PART_Y - 1, z0 - OVERHANG, x0 + Scale.CHUNK + OVERHANG, Surfaces.PART_Y + TALLEST,
+			c.visible = this.frustum.isVisible(new AABB(x0 - OVERHANG, this.y - 1, z0 - OVERHANG, x0 + Scale.CHUNK + OVERHANG, this.y + TALLEST,
 					z0 + Scale.CHUNK + OVERHANG));
 
 			if (c.visible) {
@@ -714,7 +720,7 @@ public final class DynamicRenderer {
 		@Override
 		public boolean built(int cell) {
 			return Minecraft.getInstance().levelRenderer.isSectionCompiledAndVisible(
-					DynamicRenderer.this.lightPos.set(x(cell) * 16 + 8, Surfaces.PART_Y, z(cell) * 16 + 8), 0);
+					DynamicRenderer.this.lightPos.set(x(cell) * 16 + 8, DynamicRenderer.this.y, z(cell) * 16 + 8), 0);
 		}
 
 		@Override
@@ -1074,7 +1080,7 @@ public final class DynamicRenderer {
 	}
 
 	private int lightAt(ClientLevel level, int tileX, int tileZ) {
-		return LightCoordsUtil.getLightCoords(level, this.lightPos.set(Scale.block(tileX), Surfaces.PART_Y, Scale.block(tileZ)));
+		return LightCoordsUtil.getLightCoords(level, this.lightPos.set(Scale.block(tileX), this.y, Scale.block(tileZ)));
 	}
 
 	/** Sorts a chunk's things into those that rest and those to look at each frame. */
@@ -1394,6 +1400,9 @@ public final class DynamicRenderer {
 	private record Fallen(HerdMesh.Kind kind, int body, int life, int x, int z, float facing, float strides, long from) {
 	}
 
+	/** How large its end is, to its height in blocks: 1 is two blocks wide. */
+	private static final float DEATH = 0.6f;
+
 	/** A creature died: it goes down where it stood. */
 	public void died(SimEvent.CreatureDied e) {
 		Chunk c = this.shown == null || this.shown.surface() != e.surface() ? null : this.chunks.get(BlockPos.asLong(e.x() >> 13, 0, e.z() >> 13));
@@ -1409,6 +1418,17 @@ public final class DynamicRenderer {
 		c.fallen.add(new Fallen(kind, e.body(), e.life(), e.x(), e.z(), w < 0 ? (e.facing() & 0xFFFF) / 65536f : this.walkers.facing(w), w < 0 ? 0 : this.walkers.strides(w),
 				this.lastTick));
 		c.flockStale = true;
+		c.volley.death(effects(), DEATH * kind.top, (float) (e.x() * (double) FX - c.cx * Scale.CHUNK), (float) (e.z() * (double) FX - c.cz * Scale.CHUNK), this.lastTick,
+				c.light(e.x() >> 8, e.z() >> 8));
+		this.shotsMoved = true;
+	}
+
+	private Shots.Pictures effects() {
+		if (this.effects == null) {
+			this.effects = Shots.Pictures.of(this.models);
+		}
+
+		return this.effects;
 	}
 
 	private HerdMesh.@Nullable Kind kind(int proto) {
@@ -1496,22 +1516,26 @@ public final class DynamicRenderer {
 
 	/** The GPU flies them, so this has work to do only when there are new ones. */
 	private void shots(ThroughputClient.View view, long tick) {
-		if (!this.shotsMoved && !this.cold) {
+		if (!this.shotsMoved && !this.cold && tick < this.flashesOver) {
 			return;
 		}
 
 		this.shotsMoved = false;
+		this.flashesOver = Long.MAX_VALUE;
 		int n = 0;
-
-		if (this.effects == null) {
-			this.effects = Shots.Pictures.of(this.models);
-		}
 
 		// Of all chunks, for a shot may cross the picture that comes from beside it.
 		for (Chunk c : this.chunks.values()) {
 			if (c.volleyStale) {
 				c.volleyStale = false;
 				volley(view, c, tick);
+			} else if (c.volley.marked > 0) {
+				c.volley.sweep(tick);
+			}
+
+			if (c.volley.marked > 0) {
+				long over = c.volley.over();
+				this.flashesOver = this.flashesOver == Long.MAX_VALUE ? over : Math.max(this.flashesOver, over);
 			}
 
 			n += c.volley.size();
@@ -1530,7 +1554,7 @@ public final class DynamicRenderer {
 			Shots.Volley over = new Shots.Volley();
 			over.begin(1, tick);
 			over.end(tick);
-			over.add(this.effects, Layout.LOOK_RAY, 0, 0, 0, 1, 1, 0, tick - 1000, 1, 0);
+			over.add(effects(), Layout.LOOK_RAY, 0, 0, 0, 1, 1, 0, tick - 1000, 1, 0);
 			this.shots.add(over, 0, 0);
 			this.shotsMoved = true;
 		}
@@ -1579,7 +1603,7 @@ public final class DynamicRenderer {
 		float dx = (toX - fromX) * FX;
 		float dz = (toZ - fromZ) * FX;
 		float part = Math.min(0.8f, ahead / Math.max(0.01f, (float) Math.hypot(dx, dz)));
-		c.volley.add(this.effects, look, x + dx * part, muzzle == null ? SPIT_HEIGHT : muzzle[1] * BakedTpModel.BLOCK, z + dz * part, x + dx, z + dz,
+		c.volley.add(effects(), look, x + dx * part, muzzle == null ? SPIT_HEIGHT : muzzle[1] * BakedTpModel.BLOCK, z + dz * part, x + dx, z + dz,
 				aim(toX, toZ), leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
 	}
 
@@ -1727,7 +1751,7 @@ public final class DynamicRenderer {
 	private void robot(Chunk c, SectionFrame.Robot r, SimFrame frame, Vec3 cam, float ahead) {
 		double x = (r.x() + r.vx() * ahead) * (double) FX;
 		double z = (r.z() + r.vz() * ahead) * (double) FX;
-		double d2 = cam.distanceToSqr(x, Surfaces.PART_Y + ROBOT_HEIGHT, z);
+		double d2 = cam.distanceToSqr(x, this.y + ROBOT_HEIGHT, z);
 
 		// Far off, a swarm is told by every other one of it, then every fourth.
 		if (d2 > RenderConfig.ROBOTS_HALF * RenderConfig.ROBOTS_HALF

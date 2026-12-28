@@ -251,7 +251,7 @@ class HerdTest {
 		Shots.Picture[][] own = new Shots.Picture[8][3];
 		own[Layout.LOOK_SPIT][1] = new Shots.Picture(0, 0, 1, 1, 0.5f, 2);
 		own[Layout.LOOK_SPIT][2] = new Shots.Picture(0, 0, 1, 1, 1, 5);
-		Shots.Pictures pictures = new Shots.Pictures(Shots.Picture.NONE, own);
+		Shots.Pictures pictures = new Shots.Pictures(Shots.Picture.NONE, own, new Shots.Picture(0, 0, 1, 1, 1, 7));
 		Shots.Volley v = new Shots.Volley();
 
 		for (long tick : new long[] {101, 105}) {
@@ -269,8 +269,20 @@ class HerdTest {
 		assertEquals(4, Float.intBitsToFloat(v.marks[0]));
 		assertEquals(7, Float.intBitsToFloat(v.marks[2]));
 		assertTrue(Float.intBitsToFloat(v.marks[9]) < 0);
-		v.begin(0, 150);
+		// It stands on the ground: three tenths of its two blocks up.
+		assertEquals(0.6f, Float.intBitsToFloat(v.marks[1]), 1e-5f);
+		assertEquals(155, v.over());
+		v.begin(0, 155);
 		assertEquals(0, v.size());
+		// A creature's end is one more of them, as large as the creature.
+		v.death(pictures, 1.5f, 8, 9, 200, 7);
+		assertEquals(1, v.marked);
+		assertEquals(1.5f, Float.intBitsToFloat(v.marks[8]));
+		assertEquals(7, v.marks[12]);
+		v.sweep(234);
+		assertEquals(1, v.marked);
+		v.sweep(235);
+		assertEquals(0, v.marked);
 	}
 
 	@Test

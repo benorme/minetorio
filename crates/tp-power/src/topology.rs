@@ -127,7 +127,7 @@ impl Power {
     }
 
     fn new_net(&mut self, surface: u16) -> u32 {
-        if let Some(n) = self.free_nets.pop() {
+        let n = if let Some(n) = self.free_nets.pop() {
             self.nets[n as usize] = Net::new(surface);
             self.counted[n as usize] = self.now;
             self.rest[n as usize] = ACTIVE;
@@ -139,7 +139,10 @@ impl Power {
             self.counted.push(self.now);
             self.rest.push(ACTIVE);
             self.nets.len() as u32 - 1
-        }
+        };
+        self.live.reserve(n);
+        self.live.set(n);
+        n
     }
 
     fn free_net(&mut self, n: u32) {
@@ -150,6 +153,7 @@ impl Power {
         self.lists[n as usize] = NetLists::default();
         self.stats[n as usize] = Stats::default();
         self.rest[n as usize] = RESTING;
+        self.live.clear(n);
         self.free_nets.push(n);
     }
 

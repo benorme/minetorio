@@ -22,6 +22,7 @@
   "big-biter",
   "big-carbonic-asteroid",
   "big-demolisher",
+  "big-demolisher-corpse",
   "big-demolisher-segment",
   "big-demolisher-segment-x1_27",
   "big-demolisher-tail",
@@ -34,12 +35,15 @@
   "big-rock",
   "big-sand-rock",
   "big-spitter",
+  "big-stomper-shell",
   "big-volcanic-rock",
+  "big-volcanic-rock-hot",
   "big-worm-turret",
   "biochamber",
   "biolab",
   "biter-spawner",
   "boiler",
+  "boompuff",
   "buffer-chest",
   "bulk-inserter",
   "burner-generator",
@@ -62,6 +66,8 @@
   "construction-robot",
   "copper-ore",
   "copper-stromatolite",
+  "crash-site-chest-1",
+  "crash-site-chest-2",
   "crash-site-spaceship",
   "crash-site-spaceship-wreck-big-1",
   "crash-site-spaceship-wreck-big-2",
@@ -74,6 +80,7 @@
   "crude-oil",
   "crusher",
   "cryogenic-plant",
+  "cuttlepop",
   "dead-dry-hairy-tree",
   "dead-grey-trunk",
   "dead-tree-desert",
@@ -109,10 +116,12 @@
   "fulgoran-ruin-vault",
   "fulgurite",
   "fulgurite-small",
+  "funneltrunk",
   "fusion-generator",
   "fusion-reactor",
   "gate",
   "gun-turret",
+  "hairyclubnub",
   "heat-exchanger",
   "heat-pipe",
   "heating-tower",
@@ -122,6 +131,7 @@
   "huge-promethium-asteroid",
   "huge-rock",
   "huge-volcanic-rock",
+  "huge-volcanic-rock-hot",
   "inserter",
   "iron-chest",
   "iron-ore",
@@ -144,6 +154,7 @@
   "landing-pad-unloading-bay",
   "lane-splitter",
   "laser-turret",
+  "lickmaw",
   "lightning-collector",
   "lightning-rod",
   "lithium-brine",
@@ -168,6 +179,7 @@
   "medium-oxide-asteroid",
   "medium-promethium-asteroid",
   "medium-spitter",
+  "medium-stomper-shell",
   "medium-worm-turret",
   "metallic-asteroid-chunk",
   "nuclear-reactor",
@@ -200,6 +212,7 @@
   "rocket-turret",
   "scrap",
   "selector-combinator",
+  "slipstack",
   "small-biter",
   "small-carbonic-asteroid",
   "small-demolisher",
@@ -215,6 +228,7 @@
   "small-oxide-asteroid",
   "small-promethium-asteroid",
   "small-spitter",
+  "small-stomper-shell",
   "small-worm-turret",
   "solar-panel",
   "space-platform-hub",
@@ -226,6 +240,7 @@
   "steam-turbine",
   "steel-chest",
   "steel-furnace",
+  "stingfrond",
   "stone",
   "stone-furnace",
   "stone-wall",
@@ -234,7 +249,9 @@
   "straight-rail",
   "substation",
   "sulfuric-acid-geyser",
+  "sunnycomb",
   "tank",
+  "teflilly",
   "tesla-turret",
   "thruster",
   "top-up-valve",
@@ -268,6 +285,7 @@
   "vulcanus-chimney-faded",
   "vulcanus-chimney-short",
   "vulcanus-chimney-truncated",
+  "water-cane",
   "wooden-chest",
   "yumako-seed",
   "yumako-tree"
@@ -782,6 +800,276 @@
    "blend": true
   }
  },
+ "gives_off": {
+  "stone-furnace": [
+   {
+    "effect": "smoke",
+    "at": [
+     32,
+     77,
+     32
+    ],
+    "size": [
+     1.1,
+     2.6
+    ],
+    "rise": 3.6,
+    "faces": 6
+   }
+  ],
+  "steel-furnace": [
+   {
+    "effect": "smoke",
+    "at": [
+     32,
+     89,
+     32
+    ],
+    "size": [
+     1.2,
+     2.8
+    ],
+    "rise": 4.0,
+    "faces": 6
+   }
+  ],
+  "boiler": [
+   {
+    "effect": "smoke",
+    "at": [
+     83,
+     107,
+     32
+    ],
+    "size": [
+     1.2,
+     3.0
+    ],
+    "rise": 4.6,
+    "faces": 6
+   }
+  ],
+  "heating-tower": [
+   {
+    "effect": "smoke",
+    "at": [
+     48,
+     180,
+     48
+    ],
+    "size": [
+     1.4,
+     3.4
+    ],
+    "rise": 5.0,
+    "faces": 6
+   }
+  ],
+  "oil-refinery": [
+   {
+    "effect": "smoke",
+    "at": [
+     120,
+     176,
+     116
+    ],
+    "size": [
+     1.4,
+     3.2
+    ],
+    "rise": 5.0,
+    "faces": 6
+   }
+  ],
+  "burner-mining-drill": [
+   {
+    "effect": "smoke",
+    "at": [
+     14,
+     77,
+     47
+    ],
+    "size": [
+     0.7,
+     1.8
+    ],
+    "rise": 2.6,
+    "faces": 5
+   },
+   {
+    "effect": "dust",
+    "at": [
+     26,
+     7,
+     29
+    ],
+    "size": [
+     0.8,
+     1.5
+    ],
+    "rise": 0.9,
+    "faces": 2
+   }
+  ],
+  "electric-mining-drill": [
+   {
+    "effect": "dust",
+    "at": [
+     48,
+     7,
+     42
+    ],
+    "size": [
+     1.1,
+     2.0
+    ],
+    "rise": 1.2,
+    "faces": 4
+   }
+  ],
+  "big-mining-drill": [
+   {
+    "effect": "dust",
+    "at": [
+     80,
+     12,
+     82
+    ],
+    "size": [
+     1.6,
+     3.0
+    ],
+    "rise": 1.8,
+    "faces": 5
+   }
+  ],
+  "steam-turbine": [
+   {
+    "effect": "steam",
+    "at": [
+     48,
+     78,
+     88
+    ],
+    "size": [
+     0.9,
+     2.4
+    ],
+    "rise": 3.2,
+    "faces": 5
+   }
+  ],
+  "assembling-machine-1": [
+   {
+    "effect": "sparks",
+    "at": [
+     43,
+     51,
+     60
+    ],
+    "size": [
+     1,
+     1
+    ],
+    "rise": 0,
+    "faces": 1
+   }
+  ],
+  "assembling-machine-2": [
+   {
+    "effect": "sparks",
+    "at": [
+     45,
+     46,
+     74
+    ],
+    "size": [
+     1,
+     1
+    ],
+    "rise": 0,
+    "faces": 1
+   }
+  ],
+  "assembling-machine-3": [
+   {
+    "effect": "sparks",
+    "at": [
+     48,
+     57,
+     69
+    ],
+    "size": [
+     1,
+     1
+    ],
+    "rise": 0,
+    "faces": 1
+   }
+  ],
+  "locomotive": [
+   {
+    "effect": "smoke",
+    "at": [
+     32,
+     68,
+     133
+    ],
+    "size": [
+     0.9,
+     2.6
+    ],
+    "rise": 3.0,
+    "faces": 6
+   }
+  ],
+  "car": [
+   {
+    "effect": "smoke",
+    "at": [
+     31,
+     9,
+     48
+    ],
+    "size": [
+     0.4,
+     1.2
+    ],
+    "rise": 0.9,
+    "faces": 3
+   }
+  ],
+  "tank": [
+   {
+    "effect": "smoke",
+    "at": [
+     10,
+     41,
+     87
+    ],
+    "size": [
+     0.6,
+     1.8
+    ],
+    "rise": 1.8,
+    "faces": 4
+   },
+   {
+    "effect": "smoke",
+    "at": [
+     54,
+     41,
+     87
+    ],
+    "size": [
+     0.6,
+     1.8
+    ],
+    "rise": 1.8,
+    "faces": 4
+   }
+  ]
+ },
  "families": {
   "belts": [
    "transport-belt",
@@ -987,6 +1275,18 @@
    "ashland-lichen-tree",
    "ashland-lichen-tree-flaming"
   ],
+  "swamp": [
+   "cuttlepop",
+   "slipstack",
+   "funneltrunk",
+   "hairyclubnub",
+   "teflilly",
+   "lickmaw",
+   "stingfrond",
+   "boompuff",
+   "sunnycomb",
+   "water-cane"
+  ],
   "ores": [
    "iron-ore",
    "copper-ore",
@@ -1009,6 +1309,8 @@
    "big-sand-rock",
    "big-volcanic-rock",
    "huge-volcanic-rock",
+   "big-volcanic-rock-hot",
+   "huge-volcanic-rock-hot",
    "vulcanus-chimney",
    "vulcanus-chimney-faded",
    "vulcanus-chimney-cold",
@@ -1022,8 +1324,20 @@
    "lithium-iceberg-big",
    "lithium-iceberg-huge"
   ],
+  "remains": [
+   "small-demolisher-corpse",
+   "medium-demolisher-corpse",
+   "big-demolisher-corpse",
+   "small-stomper-shell",
+   "medium-stomper-shell",
+   "big-stomper-shell"
+  ],
   "fish": [
    "fish"
+  ],
+  "salvage": [
+   "crash-site-chest-1",
+   "crash-site-chest-2"
   ],
   "creatures": [
    "small-biter",
@@ -1084,9 +1398,7 @@
    "medium-demolisher-segment-x1_02",
    "big-demolisher-segment-x1_27",
    "small-demolisher-tail-x0_32",
-   "medium-demolisher-tail-x0_48",
-   "small-demolisher-corpse",
-   "medium-demolisher-corpse"
+   "medium-demolisher-tail-x0_48"
   ],
   "fittings": [
    "one-way-valve",

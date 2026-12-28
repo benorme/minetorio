@@ -558,7 +558,7 @@ impl World {
         if (!plan.is_empty() || hot) && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
-        let offshore = Class::of(&self.protos.entities[info.proto.idx()].data) == Class::Pump && !plan.iter().any(|b| b.takes);
+        let offshore = self.protos.draws_from_ground(info.proto);
         let drawn = if offshore { self.intake_fluid(info) } else { FluidId::NONE };
         if offshore && drawn.is_none() {
             return Err(Reject::Blocked);
@@ -922,7 +922,7 @@ impl World {
         match (class, &protos.entities[info.proto.idx()].data) {
             (Class::Pump, EntityData::Pump { rate, usage, source }) => {
                 let electric = source.kind == source::ELECTRIC;
-                let offshore = !protos.plans[info.proto.idx()].iter().any(|b| b.takes);
+                let offshore = protos.draws_from_ground(info.proto);
                 self.pipes.pumps.push(PumpRow {
                     id,
                     clock: ClockId::WORLD,

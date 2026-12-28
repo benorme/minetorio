@@ -12,6 +12,7 @@ import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -161,6 +162,8 @@ public final class PlacesTour implements FabricClientGameTest {
 
 				if (name.equals("station")) {
 					train(spot);
+				} else if (name.equals("main-belt")) {
+					belts(spot);
 				}
 			}
 		}
@@ -256,6 +259,62 @@ public final class PlacesTour implements FabricClientGameTest {
 		shot("train-coupling");
 		look(spot, at[0] + sx * 6 + at[2] * 9, 4, at[1] + sz * 6 + at[3] * 9, at[0], 0.5, at[1], 20);
 		shot("train");
+	}
+
+	/** Where belts do more than run straight, close by and one step after the other: nothing may jump, sink or lie in another. */
+	private void belts(Spot spot) {
+		for (String part : List.of("curve", "splitter", "way-down", "way-up")) {
+			List<ChunkData.Entity> all = this.game.getServer().computeOnServer(s -> pieces(spot, part));
+			ChunkData.Entity e = this.context.computeOnClient(mc -> all.stream().max(Comparator.comparingInt(PlacesTour::moving)).orElse(null));
+
+			if (e == null) {
+				Throughput.LOG.info("PLACE no {} near", part);
+				continue;
+			}
+
+			double x = e.x() / 256.0;
+			double z = e.z() / 256.0;
+			look(spot, x + 1.1, 2.1, z + 1.5, x, 0.35, z, 20);
+			Throughput.LOG.info("PLACE {} at {}, {}", part, x, z);
+
+			for (int i = 0; i < 4; i++) {
+				shot("belt-" + part + "-" + i);
+				this.context.waitTick();
+			}
+		}
+	}
+
+	private static List<ChunkData.Entity> pieces(Spot spot, String part) {
+		List<ChunkData.Entity> out = new ArrayList<>();
+		SimHost host = SimHost.active();
+
+		for (int i = 0; i < 25; i++) {
+			for (ChunkData.Entity e : host.chunk(spot.surface, ((int) spot.x >> 5) + i % 5 - 2, ((int) spot.z >> 5) + i / 5 - 2).entities()) {
+				Protos.EntityProto p = host.protos().entity(e.proto());
+
+				if (p.entityClass() == Layout.CLASS_BELT && far(e, (int) spot.x, (int) spot.z) < 60 && switch (part) {
+				case "curve" -> e.shape() == Layout.SHAPE_BELT_LEFT || e.shape() == Layout.SHAPE_BELT_RIGHT;
+				case "way-down" -> e.shape() == Layout.SHAPE_ENTRY;
+				case "way-up" -> e.shape() == Layout.SHAPE_EXIT;
+				default -> p.variant() == Layout.BELT_SPLITTER;
+				}) {
+					out.add(e);
+				}
+			}
+		}
+
+		return out;
+	}
+
+	/** Items on the move within half a tile of a piece of belt. */
+	private static int moving(ChunkData.Entity e) {
+		int[] n = {0};
+		ThroughputClient.sim().frame().sections().forEach(s -> {
+			for (int i = 0; i < s.count(Layout.KIND_ITEMS); i++) {
+				n[0] += Math.abs(s.itemX(i) - e.x()) < 128 && Math.abs(s.itemZ(i) - e.z()) < 128 && (s.itemVx(i) | s.itemVz(i)) != 0 ? 1 : 0;
+			}
+		});
+		return n[0];
 	}
 
 	/** Heights in tiles above the ground. */

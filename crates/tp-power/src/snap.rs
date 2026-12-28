@@ -264,6 +264,10 @@ impl Snapshot for Power {
                     _ => return bad("network pole"),
                 }
             }
+            pw.live.reserve(i);
+            if n.alive {
+                pw.live.set(i);
+            }
             pw.nets.push(n);
             pw.lists.push(l);
             pw.stats.push(st);

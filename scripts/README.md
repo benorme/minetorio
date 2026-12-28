@@ -21,7 +21,7 @@ folder named below it.
 | determinism | The imported world run twice for `--ticks` ticks ends in the same state hash. |
 | bench | Time of a whole tick. A warning if the load average is above half the cores: then do not compare the numbers. |
 | java tests | The mod's unit tests, not the in-game ones. `--java` |
-| art | The generated art on disk is what `art/build.py` makes. `--art` |
+| art | Every design is what the owner approved or what was decided, by `art/field/approved.json` and the approved files; a changed one fails, by name. The generated art on disk is what `art/build.py` makes. `--art` |
 
 Notes:
 

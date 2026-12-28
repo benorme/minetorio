@@ -193,8 +193,19 @@ if (project.hasProperty('places')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.places=${project.property('places')}"
 		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
-		vmArg '-Dthroughput.test.only=PlacesTour'
+
+		// Others can be named to run in the same start.
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=PlacesTour'
+		}
 		vmArg '-Xmx6G'
+	}
+}
+
+// `-Pordinary=<file.tps>`: also builds the machines of that file in a world with real hills.
+if (project.hasProperty('ordinary')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.ordinary=${project.property('ordinary')}"
 	}
 }
 
@@ -214,10 +225,16 @@ if (project.hasProperty('land')) {
 
 // `-Pfar=<bundle or .tps>` looks past the loaded chunks. Once without, and once with
 // `-Pmods=<jar>` for Distant Horizons: the test's own folder is emptied at every start.
+// `-Pwhich=platform,nauvis-lake` only at those places.
 if (project.hasProperty('far')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.far=${project.property('far')}"
-		vmArg '-Dthroughput.test.only=FarLandClientTest'
+		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
+
+		// Others can be named to run in the same start.
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=FarLandClientTest'
+		}
 
 		if (project.hasProperty('mods')) {
 			vmArg "-Dfabric.addMods=${project.property('mods')}"

@@ -158,6 +158,10 @@ impl Core for Real {
         self.world.now()
     }
 
+    fn fresh(&self) -> Option<Box<dyn Core>> {
+        Some(Box::new(Real::new(self.world.fresh())))
+    }
+
     fn surfaces(&self) -> usize {
         (0..u16::MAX).take_while(|&i| self.world.surface(SurfaceId(i)).is_some()).count()
     }
@@ -266,7 +270,15 @@ impl Core for Real {
                 w.u8(p.entity(name).map_or(Class::of(&e.data), |i| p.class_of(i)) as u8);
                 w.u16(modules);
                 w.u64(categories);
-                w.u8(if let EntityData::Belt { kind, .. } = e.data { kind } else { 0 });
+                w.u8(match e.data {
+                    EntityData::Belt { kind, .. } => kind,
+                    EntityData::Drill { radius, .. } => {
+                        let c = e.w as i32 * FX / 2;
+                        ((c + radius - 1).div_euclid(FX) - (c - radius).div_euclid(FX) + 1).clamp(0, 255) as u8
+                    }
+                    EntityData::Pump { .. } if p.entity(name).is_some_and(|i| p.draws_from_ground(i)) => PUMP_GROUND,
+                    _ => 0,
+                });
                 w.u16(if let EntityData::Inserter { filter_slots, .. } = e.data { filter_slots } else { 0 });
             }),
             TABLE_SURFACES => {

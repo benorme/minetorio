@@ -18,24 +18,26 @@ def stack(*ims, gap=8):
 STAGE = ("in leaf", "thinning", "nearly gone", "bare")
 
 
-def tree(lib, key, w, ground="grass_block_top", stages=True, tall=7):
-    """One of a kind beside a player, and under it the four stages. `tall` is its height in blocks."""
+def tree(lib, key, w, ground="grass_block_top", stages=True, tall=7, turn=1):
+    """One of a kind beside a player, and under it its stages: all four, or those named as (stage, words). `tall` is its height in blocks."""
+    shown = list(enumerate(STAGE)) if stages is True else stages
     middle = 8 * ITEMS[key]["footprint"][0]
     across = max(abs(p[0] + a * u[0] + b * v[0] - middle) for p, u, v, qw, qh, *_ in lib.mesh(lib.get(key)) for a in (0, qw) for b in (0, qh)) / 8
     s = Scene(lib).ground(lambda x, z: ground, -40, -48, 40, 16)
-    s.put(key, 0, 0, direction=1, scale=1).person(-across / 2 - .35, .3)
+    s.put(key, 0, 0, direction=turn, scale=1).person(-across / 2 - .35, .3)
     d = max(tall * .5, across * .8 + .6) + across * .3
     big = s.eye(w, round(w * .74), (-.3, 1.62, d), 0, math.degrees(math.atan2(tall * .5 - 1.7, d * 2)), 62)
     if not stages:
         return big
     s = Scene(lib).ground(lambda x, z: ground, -40, -40, 40, 16)
     step, h = min(across, 3.3) + .35, round(w * .42)
-    view = max(4 * step + .3, tall / 2 * 1.32 * w / h)          # tiles from side to side
-    step = max(step, view / 4.4)
-    for i in range(4):
-        s.put(key, (i - 1.5) * step, 0, i, direction=3 + i, scale=1)
+    n = len(shown)
+    view = max(n * step + .3, tall / 2 * 1.32 * w / h)          # tiles from side to side
+    step = max(step, view / (n + .4))
+    for i, (stage, _) in enumerate(shown):
+        s.put(key, (i - (n - 1) / 2) * step, 0, stage, direction=3 + i, scale=1)
     small = s.eye(w, h, (0, tall * .4, 14), 0, 0, math.degrees(2 * math.atan(view * h / w / 28)), far=99)
-    return stack(big, labelled(small, [(w / 2 + (i - 1.5) * step / view * w, small.height - 24, n) for i, n in enumerate(STAGE)], 30))
+    return stack(big, labelled(small, [(w / 2 + (i - (n - 1) / 2) * step / view * w, small.height - 24, words) for i, (_, words) in enumerate(shown)], 30))
 
 
 def near_and_far(lib, w, keys, ground="grass_block_top"):
@@ -80,6 +82,46 @@ def among_machines(lib, w):
         s.put(k, x, z, st)
     s.person(-2.6, .9)
     return s.eye(w, 1200, (.2, 2.2, 8), -1, 7, 52)
+
+
+# ---- the swamps of Gleba --------------------------------------------------------------------
+THICK = (("cuttlepop", .020, 2), ("slipstack", .010, 1), ("funneltrunk", .012, 1), ("hairyclubnub", .014, 2), ("teflilly", .05, 0), ("lickmaw", .014, 1), ("stingfrond", .022, 1), ("boompuff", .010, 1), ("sunnycomb", .012, 1), ("water-cane", .42, 0))
+
+
+def swamp(lib, w, eyes=((0, 2.6, 6, 0, 2, 66),)):
+    """A stretch of Gleba about as thick as the planet's own rules make it: cane and lotus in the pools, the rest on the banks, and a few machines."""
+    def wet(x, z):
+        return noise(x, z, 9, 41) * .75 + noise(x, z, 4, 42) * .25 > .53 and not (abs(x) < 7 and -11 < z < 4)
+
+    def ground(x, z):
+        if wet(x, z):
+            return "water_still"
+        if noise(x, z, 5, 43) > .62 or any(wet(x + a, z + b) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+            return "mud"
+        return "podzol_top" if noise(x, z, 6, 44) > .62 else "moss_block"
+    s = Scene(lib).ground(ground, -48, -56, 48, 24)
+    for k, x, z, d in (("agricultural-tower", -3.5, -6.5, 0), ("biochamber", 2.5, -6.5, 0), ("big-electric-pole", 6, -9, 0)):
+        s.put(k, x, z, 0, d)
+    taken = []
+    for x in range(-34, 34):
+        for z in range(-40, 7):
+            pool, roll = wet(x, z), h01(x, z, 45)
+            if abs(x) < 7 and -10 < z < 5 or math.hypot(x, z - 6) < 3.2:
+                continue
+            for i, (key, share, room) in enumerate(THICK):
+                if (key in ("teflilly", "water-cane")) != pool:
+                    continue
+                if h01(x, z, 50 + i) < share and all(math.hypot(x - a, z - b) > room + r for a, b, r in taken):
+                    s.put(key, x + .5, z + .5)
+                    if room:
+                        taken.append((x, z, room))
+                    break
+    s.person(-.4, 1.2)
+    out = []
+    for e in eyes:
+        im = s.eye(w, round(w * .5), e[:3], *e[3:])
+        out.append(labelled(im, [(w / 2, 28, "{:,} plants, {:,} quads drawn, machines and all".format(len(s.things), s.drawn))], 26))
+    return stack(*out)
 
 
 # ---- fish -------------------------------------------------------------------------------
@@ -274,6 +316,29 @@ def crash(lib, w):
     return stack(s.eye(w, round(w * .45), (-6, 3, 14), 42, 2, 42), s.eye(w, round(w * .42), (3, 30, 15), 2, -50, 50))
 
 
+def salvage(lib, w):
+    """The two chests by the ship."""
+    s = from_save(lib, "1-nauvis", -22, 0, 56, ("container", "simple-entity-with-owner", "tree", "simple-entity"))
+    s.put("crash-site-chest-1", -1.5, 8.5, 0, 14.6, 1).put("crash-site-chest-2", 1.5, 7.5, 0, 3, 1).person(.1, 6.6)
+    return s.eye(w, round(w * .45), (-2.6, 2.6, 12.5), 22, -6, 40)
+
+
+def embers(lib, w):
+    """Hot rocks on the ground they come from, among cold ones."""
+    def ground(x, z):
+        n = noise(x, z, 9, 12)
+        if n < .36:
+            return "smooth_basalt" if noise(x, z, 5, 3) > .5 else "tuff"
+        k = 32 * h01(math.floor(x * 2), math.floor(z * 2), 7)
+        return "magma" if k < 4 else "netherrack" if k < 12 else "blackstone"
+    s = Scene(lib).ground(ground, -64, -72, 64, 24)
+    for key, x, z, v, d in (("huge-volcanic-rock-hot", -5, -4, 0, 3), ("big-volcanic-rock-hot", .5, -2.5, 1, 7), ("big-volcanic-rock-hot", 4.4, -6, 2, 1), ("huge-volcanic-rock-hot", 10, -9, 1, 12), ("big-volcanic-rock-hot", -9.5, -9, 0, 9),
+                            ("huge-volcanic-rock", -13, -5, 1, 4), ("big-volcanic-rock", 8, -2.6, 0, 6), ("vulcanus-chimney", 1, -15, 0, 5), ("vulcanus-chimney-faded", -11, -19, 1, 2), ("huge-volcanic-rock-hot", 17, -17, 2, 8)):
+        s.put(key, x, z, v, d, 1)
+    s.person(-1.8, -.6)
+    return looking(s, w, round(w * .45), (-.6, 2.7, 7.5), (.4, 1.6, -6), 36, 999)
+
+
 FULGORA = (("fulgoran-dust", "dripstone_block"), ("fulgoran-dunes", "packed_mud"), ("fulgoran-sand", "packed_mud"), ("fulgoran-rock", "granite"), ("fulgoran-paving", "deepslate_tiles"), ("fulgoran-walls", "deepslate_bricks"),
            ("fulgoran-conduit", "polished_deepslate"), ("fulgoran-machinery", "weathered_copper"), ("oil-ocean", "black_terracotta"))
 
@@ -283,6 +348,30 @@ def fulgora(lib, w, x=0, z=0, eyes=((0, 2, 0, 0, 0, 60),), reach=64):
     s = from_save(lib, "6-fulgora", x, z, reach, None, FULGORA)
     s.sky = (104, 88, 100, 255)
     return stack(*(s.eye(w, round(w * .5), e[:3], *e[3:]) for e in eyes))
+
+
+def fallen(lib, w, h=1100):
+    """A dead demolisher, every ring of it a heap on its winding way, and a living one behind; a stomper's shells in the swamp."""
+    s = Scene(lib).ground(ash, -72, -72, 72, 80)
+    k, x, z, gone = .5, -11.0, -4.0, 0.0
+    for i in range(41):
+        t = i / 39
+        own = k * (.66 + .82 * min(1, (i + 2) / 6) * max(0, 1 - t) ** .8) if i < 40 else .64 * k
+        a = -1.35 + .5 * math.sin(gone / 4.5)
+        s.put("small-demolisher-corpse", x, z, int(3 * h01(i, 1, 90)), 16 * h01(i, 2, 90), .88 + .26 * h01(i, 3, 90))
+        x, z, gone = x - math.sin(a) * own, z + math.cos(a) * own, gone + own
+    crawler(s, "small", (-3, -17), -1.2, travel=1.3)
+    for n, x, z, v, d in (("medium", 15, -7.5, 0, 3), ("big", 25, -14, 1, 12)):
+        s.put(n + "-demolisher-corpse", x, z, v, d, 1)
+    s.person(-1.5, 1.5)
+    a = looking(s, w, round(h * .62), (-6, 5.5, 9), (2.2, 1.4, -5), 34, 999)
+    s = Scene(lib).ground(lambda x, z: "water_still" if noise(x, z, 8, 41) > .66 else "moss_block" if noise(x, z, 7, 5) > .42 else "mud", -64, -72, 64, 24)
+    for key, x, z, v, d in (("small-stomper-shell", -5.5, -3, 0, 14.5), ("medium-stomper-shell", 1.5, -6, 1, 1), ("big-stomper-shell", 11, -11, 0, 15.5)):
+        s.put(key, x, z, v, d, 1)
+    for i, (key, x, z) in enumerate((("cuttlepop", -13, -12), ("stingfrond", -3.5, -14), ("stingfrond", 5, -16), ("hairyclubnub", -8, -21), ("cuttlepop", 20, -20), ("slipstack", -10, -5), ("sunnycomb", 6.4, -4.4), ("teflilly", 17, -6), ("hairyclubnub", 12, -26), ("cuttlepop", 0, -27))):
+        s.put(key, x, z, 0, 3 * i, 1)
+    s.person(-2, .4)
+    return stack(a, looking(s, w, round(h * .55), (-1.5, 3.4, 8), (2.4, 2.6, -8), 32, 999))
 
 
 def stony(lib, w):
@@ -590,5 +679,5 @@ def belt(lib, w, h=1150):
     return labelled(im, [(w / 2, 28, "%d asteroids: %s quads drawn with the platform" % (len(put), format(s.drawn, ",")))], 26)
 
 
-PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine, rock, cliff, crater, stony, fish, lake, ruin, fulgora, crash,
+PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, swamp, ore, well, side_by_side, mine, rock, cliff, crater, stony, fallen, fish, lake, ruin, fulgora, crash, salvage, embers,
                                       creature, sizes, outlines, poses, swarm, animal, rings, colony, asteroid, rocks, belt)}

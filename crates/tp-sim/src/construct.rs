@@ -107,6 +107,7 @@ impl World {
             if tile.is_some() && self.protos.tiles[tile.idx()].mask & p.mask != 0 {
                 return Err(Reject::Blocked);
             }
+            clear &= !s.obstacle(x, y);
             if p.solid && at.is_some() {
                 if !self.robots.sites.marks.contains_key(&at) {
                     return Err(Reject::Blocked);
@@ -216,6 +217,25 @@ impl World {
             let ghost = self.robots.sites.ghosts[&g];
             if ghost.job.is_none() && self.site_clear(&ghost.info) == Ok(true) {
                 self.post_ghost(g);
+            }
+        }
+    }
+
+    /// Robots leave a ghost alone while something stands in its place, and
+    /// come back to it when that has gone.
+    pub(crate) fn site_obstacles(&mut self, surface: SurfaceId, changed: &[(Pos, bool)]) {
+        if self.robots.sites.ghosts.is_empty() {
+            return;
+        }
+        for &(p, on) in changed {
+            for g in self.ghosts_near(surface, TileRect { x0: p.x, y0: p.y, w: 1, h: 1 }) {
+                let ghost = self.robots.sites.ghosts[&g];
+                if on && ghost.job.is_some() {
+                    self.robots.sites.ghosts.get_mut(&g).expect("just read").job = JobId::NONE;
+                    self.withdraw(ghost.job);
+                } else if !on && ghost.job.is_none() && self.site_clear(&ghost.info) == Ok(true) {
+                    self.post_ghost(g);
+                }
             }
         }
     }
