@@ -133,6 +133,11 @@ fn sorted_names<'a>(it: impl Iterator<Item = &'a String>) -> Vec<&'a str> {
     v.sort_unstable();
     v
 }
+/// The number of each type of damage, for fights and for what falls from the sky.
+fn damage_types(root: &Value) -> std::collections::BTreeMap<&str, u8> {
+    let names = sorted_names(category(root, "damage-type").map(|t| t.0));
+    names.into_iter().zip(0..=u8::MAX).collect()
+}
 fn index(names: &[&str], v: &Value) -> Option<usize> {
     names.binary_search(&v.as_str()?).ok()
 }

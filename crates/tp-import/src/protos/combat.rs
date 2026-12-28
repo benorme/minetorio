@@ -236,12 +236,7 @@ fn settings(rules: &Value) -> cp::Settings {
 /// `combat` is `combat.json`, `rules` the `map_settings` of the manifest.
 pub(crate) fn fill(p: &mut Prototypes, root: &Value, combat: &Value, rules: &Value) -> Res<()> {
     let names = |v: &Value| -> Vec<String> { v.as_object().into_iter().flatten().map(|e| e.0.clone()).collect() };
-    let mut damage = BTreeMap::new();
-    for (n, _) in category(root, "damage-type") {
-        damage.insert(n.as_str(), 0);
-    }
-    damage.values_mut().enumerate().for_each(|(i, k)| *k = i as u8);
-    let mut r = Reader { root, effects: &combat["effects"], damage, out: CombatProtos::default() };
+    let mut r = Reader { root, effects: &combat["effects"], damage: damage_types(root), out: CombatProtos::default() };
     r.out.settings = settings(rules);
     r.out.remains.push(Remains::default());
     if p.ammo_categories.len() > 64 {

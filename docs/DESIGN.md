@@ -62,7 +62,7 @@ crates/tp-fluid    pipe segments, pumps, heat (§16)
 crates/tp-circuit  signal networks and combinators (§17)
 crates/tp-rail     track graph, signals, routing, train motion (§18)
 crates/tp-logi     logistic networks and robots (§19)
-crates/tp-combat   pollution, enemies, turrets, damage (§20; not in the world yet)
+crates/tp-combat   pollution, enemies, turrets, damage (§20)
 crates/tp-space    platforms, routes, rockets and cargo pods (§21; not in the world yet)
 crates/tp-sim      world, entities, inventories, machines, inserters, actions
 crates/tp-import   export bundle -> World (serde lives here)
@@ -858,6 +858,8 @@ or enter a chunk awaken the chunks around them, and a hostile turret those it co
 changes where power draw does; boilers report theirs in eighths. Repair is a construction job
 that uses a kit from a roboport, else from the network. Creatures are records, nests entities. A
 turret built from the ghost of a lost one gets the lost one's targets and conditions back (`Fight::lost`).
+An import ends with `combat_settle`: turrets that see nobody go to sleep and the ground under dirty
+air is surveyed, or the first tick would do that for all of them at once.
 
 **The importer's choices**, all marked `VERIFY` in `protos/combat.rs`: triggers become a flat list
 of hits, a sticker and a patch; a projectile that speeds up flies at its mean speed over 20 tiles;
@@ -869,16 +871,21 @@ their members, place and goal; one that gathered starts its waiting time again.
 starts or stops (`change_emission`), so cost follows polluted chunks, not machines. A polluted
 chunk is visited once per `PERIOD` (64 ticks): emission of the period and inflow are added,
 nests, then trees, then tiles absorb, and a share of the rest goes to the four neighbours. A
-visit uses only what was there when the period began, so visiting order does not matter.
+visit uses only what was there when the period began, so visiting order does not matter. The
+trees of a chunk that dirty air can still harm are listed when some first suffer (`groves`, not
+state), so a chunk's tiles are not read again for each of them.
 
 **Enemies.** Nests store absorbed pollution and spend it on raiders, who gather, travel as a
 group, and hunt at the target. Evolution rises with time, pollution produced and nests
 destroyed, each scaled by the square of what is left to one. Expansion parties settle new nests.
 A creature at rest costs nothing; only those on the move are advanced. Paths run over chunks and
-are canonical, so the cache is not state.
+are canonical, so the cache is not state. A search over the whole radius takes 2.4 ms, so one
+group a tick may set off or turn back, and the others wait for theirs.
 
 **Turrets** sleep until a moving enemy could be in range, by a coverage list per chunk. An
-engaged one sleeps until its next shot is due on its clock. It asks for rounds with
+engaged one sleeps until its next shot is due on its clock. The crate's index of bodies keeps a
+bit for each cell in use, by blocks of 8 by 8 cells, so a look over a long range costs what is
+there and not the area. It asks for rounds with
 `NeedRounds`, or reports its draw while firing. Projectiles are records with an arrival tick;
 fire and acid are patches that pulse.
 
