@@ -1039,7 +1039,7 @@ fn tables_have_every_row() {
         }
     }
     assert_eq!(w.query(|w, b, n| unsafe { tp_proto_table(w, 99, b, n) }), Err(E_ARG));
-    // What bears what is the last field of a tile, and before a belt's speed in an entity.
+    // What bears what is the last field of a tile, and before a belt's speed and the arrow in an entity.
     let tail = |kind, len: usize| {
         let (t, mut o, mut out) = (w.table(kind), 4, vec![]);
         while o < t.len() {
@@ -1050,9 +1050,13 @@ fn tables_have_every_row() {
     };
     let masks = |kind, len| tail(kind, len).iter().map(|r| u64_at(r, 0)).collect::<Vec<_>>();
     assert_eq!(masks(TABLE_TILES, 8), p.tiles.iter().map(|t| t.1.mask).collect::<Vec<_>>());
-    assert_eq!(masks(TABLE_ENTITIES, 10), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
-    assert!(masks(TABLE_TILES, 8).iter().any(|m| *m != 0) && masks(TABLE_ENTITIES, 10).iter().any(|m| *m != 0));
-    let speeds: Vec<u32> = tail(TABLE_ENTITIES, 2).iter().map(|r| u16_at(r, 0) as u32).collect();
+    assert_eq!(masks(TABLE_ENTITIES, 11), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
+    assert!(masks(TABLE_TILES, 8).iter().any(|m| *m != 0) && masks(TABLE_ENTITIES, 11).iter().any(|m| *m != 0));
+    let arrows: Vec<u8> = tail(TABLE_ENTITIES, 1).iter().map(|r| r[0]).collect();
+    assert_eq!(arrows, p.entities.iter().map(|e| e.1.points().map_or(0xFF, |d| d.0)).collect::<Vec<_>>());
+    let arrow = |name| arrows[p.entity(name).unwrap().idx()];
+    assert_eq!((arrow("slatway"), arrow("claw"), arrow("crate")), (0, 8, 0xFF));
+    let speeds: Vec<u32> = tail(TABLE_ENTITIES, 3).iter().map(|r| u16_at(r, 0) as u32).collect();
     let belts = p.entities.iter().map(|e| if let tp_sim::proto::EntityData::Belt { speed, .. } = e.1.data { speed } else { 0 });
     assert_eq!(speeds, belts.collect::<Vec<_>>());
     assert!(speeds.contains(&8));

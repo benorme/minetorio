@@ -16,7 +16,7 @@ class BeltRideTest {
 	private static final int WEST = 12;
 
 	private static Protos.EntityProto belt(int variant, int speed) {
-		return new Protos.EntityProto("belt", 1, 1, 1, Layout.PF_BELT, Layout.CLASS_BELT, 0, 0, variant, 0, 0, speed);
+		return new Protos.EntityProto("belt", 1, 1, 1, Layout.PF_BELT, Layout.CLASS_BELT, 0, 0, variant, 0, 0, speed, 0);
 	}
 
 	/** On the tile 10, 20. */

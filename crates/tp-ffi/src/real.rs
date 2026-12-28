@@ -305,6 +305,7 @@ impl Core for Real {
                 w.u16(if let EntityData::Inserter { filter_slots, .. } = e.data { filter_slots } else { 0 });
                 w.u64(e.mask);
                 w.u16(if let EntityData::Belt { speed, .. } = e.data { speed.min(u16::MAX.into()) as u16 } else { 0 });
+                w.u8(e.points().map_or(0xFF, |d| d.0));
             }),
             TABLE_SURFACES => {
                 let row = |i| {

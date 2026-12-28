@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A thing that is not there yet, in its own shape: see-through, glowing, of one colour, and
- * with an arrow if it matters which way it faces. Drawn by the game's own means, so that a
+ * with an arrow to where it puts things, if it has a front. Drawn by the game's own means, so that a
  * shader pack has it too. A shape is gathered once and then only copied, and there are few at
  * a time: what is in hand, and what has just been asked for. Render thread.
  */
@@ -175,12 +175,23 @@ public final class Hologram {
 
 	/**
 	 * Draws one. The pose stands at the middle of its footprint on the ground, {@code x, y, z}
-	 * blocks from the eye; {@code d} is how deep the footprint is from front to back, in blocks.
+	 * blocks from the eye; {@code w} is how wide the footprint is from side to side, in blocks,
+	 * and {@code d} how deep from front to back.
 	 */
-	public static void submit(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, Protos.EntityProto p, int dir, float d, Tone tone) {
+	public static void submit(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, Protos.EntityProto p, int dir, float w, float d, Tone tone) {
 		Hologram h = of(p);
 		pose.pushPose();
 		pose.translate(x, y, z);
+		RenderType textured = RenderTypes.entityTranslucentEmissive(TextureAtlas.LOCATION_BLOCKS);
+
+		if (p.arrow(dir) >= 0) {
+			TextureAtlasSprite plain = Models.current().plain();
+			Matrix4f at = place(p.arrow(dir), h.top, w, d, -x, -y, -z);
+			out.submitCustomGeometry(pose, textured, (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 1));
+			// Behind the shape, or behind whatever else stands there, it shows through, as a name does.
+			out.submitCustomGeometry(pose, RenderTypes.textSeeThrough(TextureAtlas.LOCATION_BLOCKS), (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 0.45f));
+		}
+
 		pose.pushPose();
 		int turns = dir + h.turn & 15;
 		pose.rotateDegrees(Axis.YP, -22.5f * turns);
@@ -189,25 +200,9 @@ public final class Hologram {
 		float ex = (float) (-x * Math.cos(angle) - z * Math.sin(angle));
 		float ez = (float) (x * Math.sin(angle) - z * Math.cos(angle));
 		float ey = (float) -y;
-		RenderType textured = RenderTypes.entityTranslucentEmissive(TextureAtlas.LOCATION_BLOCKS);
 		out.submitCustomGeometry(pose, textured, (at, to) -> h.put(at.pose(), to, ex, ey, ez, tone.texture, true));
 		out.submitCustomGeometry(pose, RenderTypes.lightning(), (at, to) -> h.put(at.pose(), to, ex, ey, ez, tone.glow, false));
 		pose.popPose();
-
-		if (p.is(Layout.PF_FACES)) {
-			pose.rotateDegrees(Axis.YP, -22.5f * dir);
-			TextureAtlasSprite plain = Models.current().plain();
-			boolean low = h.top <= LOW;
-
-			if (low) {
-				pose.translate(0, h.top + 0.08f, 0);
-			} else {
-				pose.translate(0, 0.08f, -d / 2 - 0.75f);
-			}
-
-			out.submitCustomGeometry(pose, textured, (at, to) -> arrow(at.pose(), to, plain, tone.arrow));
-		}
-
 		pose.popPose();
 	}
 
@@ -271,21 +266,75 @@ public final class Hologram {
 		return Math.max(0, Math.max(Math.min(Math.min(a, b), Math.min(c, d)) - at, at - Math.max(Math.max(a, b), Math.max(c, d))));
 	}
 
-	/** Flat on the ground, a block and a half long, pointing north: x and z of its outline, two quads. */
-	private static final float[] ARROW = {
-			-0.16f, 0.62f, 0.16f, 0.62f, 0.16f, -0.05f, -0.16f, -0.05f,
-			-0.5f, -0.05f, 0, -0.05f, 0, -0.7f, 0, -0.7f,
-			0, -0.05f, 0.5f, -0.05f, 0, -0.7f, 0, -0.7f,
-	};
+	/** The outline of an arrow that points north, from its tip clockwise: x and z in blocks. */
+	private static final float[] ARROW = {0, -0.72f, 0.56f, -0.06f, 0.19f, -0.06f, 0.19f, 0.66f, -0.19f, 0.66f, -0.19f, -0.06f, -0.56f, -0.06f};
+	private static final float LONG = 0.72f;
+	/** The faces of its top, head and shaft, as places in that outline. */
+	private static final int[] FACES = {0, 6, 1, 1, 5, 4, 3, 2};
+	/** How thick it is, and how far its dark rim stands out. */
+	private static final float THICK = 0.1f;
+	private static final float RIM = 0.07f;
+	private static final int DARK = 0x0A2A66;
+	/** It is never seen flatter than this, from wherever one looks. */
+	private static final double LEAN = Math.toRadians(42);
 
-	private static void arrow(Matrix4f pose, VertexConsumer to, TextureAtlasSprite plain, int argb) {
-		Vector3f v = new Vector3f();
-		float u = (plain.getU0() + plain.getU1()) / 2;
-		float w = (plain.getV0() + plain.getV1()) / 2;
+	/**
+	 * Where an arrow goes, seen from the middle of the footprint: over what is low, and of what is
+	 * tall on the ground outside the edge it points over; if the eye is right there, inside that edge,
+	 * as nobody looks between their feet. It grows with the footprint, and leans towards the eye.
+	 */
+	static Matrix4f place(int arrow, float top, float w, float d, double eyeX, double eyeY, double eyeZ) {
+		double angle = arrow * Math.PI / 8;
+		boolean low = top <= LOW;
+		float size = Math.clamp(Math.min(w, d) / Scale.BLOCKS_PER_TILE * (low ? 1.15f : 0.7f), 1.15f, 4);
+		double off = low ? 0 : d / 2 + 0.15 + LONG * size;
 
-		for (int i = 0; i < ARROW.length; i += 2) {
-			pose.transformPosition(ARROW[i], 0, ARROW[i + 1], v);
-			to.addVertex(v.x, v.y, v.z, argb, u, w, OverlayTexture.NO_OVERLAY, LightCoordsUtil.FULL_BRIGHT, 0, 1, 0);
+		if (!low && Math.hypot(eyeX - Math.sin(angle) * off, eyeZ + Math.cos(angle) * off) < LONG * size + 1) {
+			off = d / 2 - 0.15 - LONG * size;
 		}
+
+		double x = Math.sin(angle) * off;
+		double z = -Math.cos(angle) * off;
+		double far = Math.max(1e-3, Math.hypot(eyeX - x, eyeZ - z));
+		float up = low ? top + 0.1f : 0.1f;
+		double lean = 0;
+		double rise = 0;
+
+		// Its near side stays above what is under it, so leaning lifts it, and lifted it is seen flatter.
+		for (int i = 0; i < 6; i++) {
+			lean = Math.clamp(LEAN - Math.atan2(eyeY - up - rise, far), 0, Math.toRadians(75));
+			rise = Math.sin(lean) * LONG * size;
+		}
+
+		return new Matrix4f().translate((float) x, up + (float) rise, (float) z)
+				.rotate((float) lean, (float) ((eyeZ - z) / far), 0, (float) ((x - eyeX) / far)).rotateY((float) -angle).scale(size);
+	}
+
+	private static void arrow(Matrix4f pose, Matrix4f at, VertexConsumer to, TextureAtlasSprite plain, int argb, float share) {
+		Matrix4f all = new Matrix4f(pose).mul(at);
+		int light = argb & 0xFFFFFF | (int) ((argb >>> 24) * share) << 24;
+		int dark = DARK | (int) (0xE0 * share) << 24;
+		int n = ARROW.length / 2;
+
+		for (int i : FACES) {
+			corner(all, to, plain, i, 1 + RIM * 2, -THICK, dark);
+		}
+
+		for (int i = 0; i < n; i++) {
+			int next = (i + 1) % n;
+			corner(all, to, plain, i, 1, 0, dark);
+			corner(all, to, plain, next, 1, 0, dark);
+			corner(all, to, plain, next, 1 + RIM * 2, -THICK, dark);
+			corner(all, to, plain, i, 1 + RIM * 2, -THICK, dark);
+		}
+
+		for (int i : FACES) {
+			corner(all, to, plain, i, 1, 0, light);
+		}
+	}
+
+	private static void corner(Matrix4f all, VertexConsumer to, TextureAtlasSprite plain, int i, float size, float y, int argb) {
+		Vector3f v = all.transformPosition(ARROW[i * 2] * size, y, ARROW[i * 2 + 1] * size, new Vector3f());
+		to.addVertex(v.x, v.y, v.z, argb, (plain.getU0() + plain.getU1()) / 2, (plain.getV0() + plain.getV1()) / 2, OverlayTexture.NO_OVERLAY, LightCoordsUtil.FULL_BRIGHT, 0, 1, 0);
 	}
 }

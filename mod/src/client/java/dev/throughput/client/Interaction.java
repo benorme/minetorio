@@ -15,6 +15,7 @@ import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PickPayload;
+import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Volume;
@@ -104,10 +105,12 @@ public final class Interaction {
 		Vec3 at = mc.player.getEyePosition();
 		Vec3 eye = new Vec3(Scale.tiles(at.x), Scale.tiles(at.y - view.y()), Scale.tiles(at.z));
 		Vec3 look = mc.player.getLookAngle();
-		double most = Scale.tiles(mc.player.blockInteractionRange()) + 1;
+		double most = Scale.tiles(Reach.far(mc.player)) + 1;
 
-		if (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK) {
-			most = Math.min(most, Scale.tiles(mc.hitResult.getLocation().distanceTo(at)));
+		BlockHitResult before = Reach.first(mc.player, mc.player, 1);
+
+		if (before.getType() == HitResult.Type.BLOCK) {
+			most = Math.min(most, Scale.tiles(before.getLocation().distanceTo(at)));
 		}
 
 		int found = -1;
@@ -326,7 +329,7 @@ public final class Interaction {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		var pose = context.poseStack();
 		Hologram.submit(context.submitNodeCollector(), pose, g.x() * Scale.FX - cam.x, g.y() + 0.01 - cam.y, g.z() * Scale.FX - cam.z, p, g.dir(),
-				Scale.block((g.dir() & 7) == 4 ? g.w() : g.d()), tone);
+				Scale.block((g.dir() & 7) == 4 ? g.d() : g.w()), Scale.block((g.dir() & 7) == 4 ? g.w() : g.d()), tone);
 		pose.pushPose();
 		pose.translate(Scale.block(g.minX()) - cam.x, g.y() - cam.y, Scale.block(g.minZ()) - cam.z);
 		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.03, 0.02, 0.03, Scale.block(g.w()) - 0.03, 0.021, Scale.block(g.d()) - 0.03),

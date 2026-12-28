@@ -339,14 +339,15 @@ public final class PlacingClientTest implements FabricClientGameTest {
 
 	/** With something else in hand a machine still opens, by a fresh click, and only by one. */
 	private void menu() {
-		hold(CRATE, 5);
+		hold(BELT, 5);
 		look(40.5, 60.5, 38.5, 58.5);
 		this.input.pressKey(o -> o.keyUse);
 		settle();
-		check(on(38, 58) != null, "a crate");
+		check(on(38, 58) != null, "a belt");
+		hold(CRATE, 4);
 		look(40.5, 62.5, 42.5, 61.5);
-		// Its top, from above: there is no room for another.
-		look(38.5, 59.8, 38.5, 2, 58.5);
+		// Its top, from above: there is no room for a crate.
+		look(38.5, 60.5, 38.5, 0.5, 58.5);
 		same("no outline where nothing can be built", "none", tile(ghost()));
 		this.input.pressKey(o -> o.keyUse);
 		this.context.waitFor(mc -> mc.gui.screen() instanceof SimScreen);

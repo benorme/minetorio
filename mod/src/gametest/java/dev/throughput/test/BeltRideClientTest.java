@@ -205,8 +205,11 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		stand(42, 49.2);
 		stays("beside the belt");
 		stand(42, Z);
+		// Whoever touches the ground flies no longer.
+		command(String.format(Locale.ROOT, "execute as @a at @s run teleport @s %.2f %.2f %.2f -90 40", Scale.blocks(42.5), Surfaces.PART_Y + 1.2, Scale.blocks(Z)));
 		this.context.runOnClient(mc -> mc.player.getAbilities().flying = true);
-		this.context.waitTicks(2);
+		this.context.waitTicks(4);
+		check(this.context.computeOnClient(mc -> mc.player.getAbilities().flying && !mc.player.onGround()), "in the air, at " + here());
 		stays("flying low over it");
 		this.context.runOnClient(mc -> mc.player.getAbilities().flying = false);
 		command(String.format(Locale.ROOT, "execute as @a at @s run setblock %d %d %d minecraft:stone", (int) Scale.blocks(42), Surfaces.PART_Y + 1, (int) Scale.blocks(50)));
