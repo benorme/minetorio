@@ -504,6 +504,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEND_TRAIN, ActionKind::SendTrain { entity: e, record: 2 }),
         (AC_PART_TRAIN, ActionKind::PartTrain { entity: e }),
         (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
+        (AC_SEE, ActionKind::See { surface, force: ForceId(1), cx: -6, cy: 7, reach: 2 }),
         (AC_DROP_RESEARCH, ActionKind::DropResearch { force: ForceId(1), tech: TechId(0x1D1E) }),
         // --- combat ---
         (AC_SET_PRIORITY, ActionKind::SetPriority { entity: e, targets: vec![proto, EntityProtoId(0x2F30)], only: true }),

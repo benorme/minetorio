@@ -64,7 +64,7 @@ class GoldenWireTest {
 			new SimEvent.OreGone(SURFACE, -5, 6, 3));
 
 	/** Kinds past the first block are numbered in blocks of their own. */
-	private static final int LATER = 40;
+	private static final int LATER = 19;
 
 	private static List<byte[]> golden(String what) throws Exception {
 		List<byte[]> out = new ArrayList<>();
@@ -185,6 +185,7 @@ class GoldenWireTest {
 		Action.WireEnd a = new Action.WireEnd(ENTITY, 0);
 		Action.WireEnd b = new Action.WireEnd(OTHER, 1);
 		return Map.ofEntries(
+				Map.entry(23, Action.see(SURFACE, 1, -6, 7, 2)),
 				Map.entry(40, Action.wireSignal(a, b, true, false)),
 				Map.entry(41, Action.wireCopper(new Action.WireEnd(ENTITY, 1), new Action.WireEnd(OTHER, 0), true)),
 				Map.entry(42, Action.setControl(ENTITY, control)),

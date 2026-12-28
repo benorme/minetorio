@@ -497,6 +497,14 @@ pub unsafe extern "C" fn tp_statistics(w: *mut c_void, question: *const u8, len:
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn tp_query_seen(w: *mut c_void, force: u8, surface: u16, buf: *mut u8, cap: u32) -> i32 {
+    code(on_world(w, |h| {
+        let data = h.read()?.seen(force, surface);
+        output(&data, buf, cap)
+    }))
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn tp_stats(w: *mut c_void, buf: *mut u8, cap: u32) -> i32 {
     code(on_world(w, |h| output(&h.stats()?, buf, cap)))
 }

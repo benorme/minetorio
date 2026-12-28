@@ -101,6 +101,7 @@ public final class InteractionClientTest implements FabricClientGameTest {
 			kiln();
 			building();
 			mining();
+			sight();
 			surfaces();
 			line();
 			failure();
@@ -425,6 +426,23 @@ public final class InteractionClientTest implements FabricClientGameTest {
 		same("the crate itself", 1, held("yard-crate"));
 		same("and all it held", ratchets, held("ratchet"));
 		shot("mined");
+	}
+
+	private boolean seen(int cx, int cz) {
+		return this.game.getServer().computeOnServer(s -> SimHost.active().seen(s.getPlayerList().getPlayers().getFirst(), 0).has(cx, cz));
+	}
+
+	/** The server tells the core where players are, whatever a client says, and so their side knows the land round them. */
+	private void sight() {
+		check(seen(0, 0) && seen(-2, 2) && !seen(20, 0), "the land round the yard is known, and none far off");
+		command(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %d %.1f", Scale.blocks(20 * Layout.CHUNK + 1), Surfaces.PART_Y + 20, Scale.blocks(1)));
+		this.context.waitTicks(20);
+		check(seen(20, 0) && seen(18, -2) && seen(22, 2) && !seen(17, 0) && !seen(23, 0), "two chunks each way are known where one comes to");
+		command("gamemode spectator @a");
+		command(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %d %.1f", Scale.blocks(40 * Layout.CHUNK + 1), Surfaces.PART_Y + 20, Scale.blocks(1)));
+		this.context.waitTicks(20);
+		check(!seen(40, 0), "whoever only watches finds out nothing for their side");
+		command("gamemode survival @a");
 	}
 
 	private void surfaces() {

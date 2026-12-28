@@ -18,7 +18,7 @@ pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds an
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 33.
+  combat and space, all in one world of nine stages a tick. Snapshot version 42.
   Machines whose prototype says so (in this game the recycler) put their results out by themselves, onto a belt, into a
   chest or machine or on the ground, by the same code as drills (`outlet.rs`; `docs/DESIGN.md` §9, "Outlets"). On the
   save's Fulgora this changes nothing that can be counted: it stands still there in the real game too, all ten minutes

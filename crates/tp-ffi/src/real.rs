@@ -255,6 +255,16 @@ impl Core for Real {
         self.world.player_force(PlayerId(player)).0
     }
 
+    fn seen(&self, force: u8, surface: u16) -> Vec<u8> {
+        let mut out = Writer::default();
+        for ((x, z), rows) in self.world.seen().of(ForceId(force), SurfaceId(surface)) {
+            out.i32(x);
+            out.i32(z);
+            rows.iter().for_each(|r| out.u32(*r));
+        }
+        out.buf
+    }
+
     fn table(&self, kind: u32) -> Option<Vec<u8>> {
         let p = self.world.protos();
         Some(match kind {
