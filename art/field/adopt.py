@@ -13,8 +13,8 @@ family already has a section from that file, the section is replaced.
  - A name the family already uses is given a suffix (`base` becomes `base_rocket`),
    unless it is the same helper word for word, which is then shared. Numbers are never
    shared by chance: say `--share TOP` where they mean the same thing.
- - `from handlers import ram` finds the section that file went into, in this family
-   or another.
+ - `from handlers import ram` and `import pipe as line` find the section that file
+   went into, in this family or another.
  - Lines that patch Field Plant at import (ERA, TILES, PAINT, PALETTE) are left out
    and printed: they belong in items.py and palette.py.
 Then run build.py --check. README.md has the whole list of steps."""
@@ -242,6 +242,15 @@ class Family:
         self.path.write_text(text)
 
 
+def taken_in(name):
+    """The exploration file of that name that some family holds."""
+    for f in sorted(MACHINES.glob("*.py")):
+        for m in map(MARKED.match, f.read_text().split("\n")):
+            if m and m[2].split("/")[1] == name:
+                return EXPLORE / m[2]
+    return None
+
+
 def section_of(design_file):
     """The family that holds a design's file, if any does."""
     for f in sorted(MACHINES.glob("*.py")):
@@ -309,7 +318,43 @@ def entries(src, path):
     return [(names[0], None)], fn
 
 
-def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=(), title=None, tag=None, drop=(), edits=()):
+def with_helper(text, path, name):
+    """`text` with the code of a sibling that only has helpers put in front, as
+    one module: its models() goes, and so does the line that imports it."""
+    def cut(t, gone):
+        ls = t.split("\n")
+        for n in reversed([n for n in ast.parse(t).body if gone(n)]):
+            del ls[n.lineno - 1:n.end_lineno]
+        return "\n".join(ls)
+
+    def is_doc(n):
+        return isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)
+    helper = (path.parent / name).read_text()
+    said = "\n\n".join(ast.get_docstring(ast.parse(t)) or "" for t in (text, helper)).strip()
+    helper = cut(helper, lambda n: is_doc(n) or isinstance(n, ast.FunctionDef) and n.name == "models")
+    text = cut(text, lambda n: is_doc(n) or isinstance(n, ast.ImportFrom) and n.module == name[:-3])
+    return '"""%s"""\n%s\n\n%s' % (said, helper.strip("\n"), text.lstrip("\n"))
+
+
+def whole_siblings(text, path, family):
+    """`import pipe as line` of a design already taken in: `line.clamp` becomes
+    `clamp` in the same family, `pipes.clamp` in another."""
+    for n in [a for n in ast.parse(text).body if isinstance(n, ast.Import) for a in n.names]:
+        local = n.asname or n.name
+        homes = [f.stem for f in sorted(MACHINES.glob("*.py")) if re.search(r"(?m)^# ==== .+/%s\.py$" % n.name, f.read_text())]
+        if n.name in LIBS or n.name in sys.stdlib_module_names or not homes:
+            continue
+        home = family if family in homes else homes[0]
+        own = {b for p in Source(text).pieces for b in p.binds}
+        hit = own & set(re.findall(r"\b%s\.(\w+)" % local, text)) if home == family else ()
+        if hit:
+            raise SystemExit("%s: its own %s and %s's have one name; rename one with --rename" % (path, ", ".join(hit), n.name))
+        text = re.sub(r"(?m)^import %s( as %s)?\b.*$" % (n.name, local), "" if home == family else "from machines import " + home, text)
+        text = re.sub(r"\b%s\.(?=\w)" % local, "" if home == family else home + ".", text)
+    return text
+
+
+def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=(), title=None, tag=None, drop=(), helpers=(), edits=()):
     design, stem = design_file.split("/")
     path = EXPLORE / design_file
     text = path.read_text()
@@ -317,6 +362,9 @@ def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=
         if a not in text:
             raise SystemExit("%s: not found: %s" % (design_file, a))
         text = text.replace(a, b)
+    for h in helpers:
+        text = with_helper(text, path, h)
+    text = whole_siblings(text, path, family)
     src, fam = Source(text), Family(family)
     if not any(s[1] == design_file for s in fam.sections):
         place = len(fam.sections)
@@ -374,7 +422,7 @@ def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=
             mod = n.module if isinstance(n, ast.ImportFrom) else None
             ident = (mod, a.name)
             sib = path.parent / ((mod or a.name) + ".py")
-            sib = sib if sib.exists() else EXPLORE / "bw-field" / sib.name
+            sib = sib if sib.exists() else taken_in(sib.name) or EXPLORE / "bw-field" / sib.name
             if mod and sib.exists() and mod not in LIBS:    # a name the other file only passes on
                 on = [q for q in Source(sib.read_text()).imports if isinstance(q, ast.ImportFrom) and a.name in [z.asname or z.name for z in q.names]]
                 if on:
@@ -386,9 +434,6 @@ def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=
                 home = section_of(key) if key not in {s[1] for s in fam.sections} else family
                 if not home:
                     raise SystemExit("%s uses %s: adopt that first" % (design_file, key))
-                if mod is None:
-                    print("   uses the whole of %s as `%s`: now in machines/%s.py, mend by hand" % (key, local, home))
-                    continue
                 if home == family:
                     if a.name not in names:
                         raise SystemExit("%s: %s has no %s" % (family, key, a.name))
@@ -456,9 +501,10 @@ if __name__ == "__main__":
     ap.add_argument("family", help="module in art/field/machines/")
     for k, h in (("rename", "old=new, for a name in the code"), ("paint", "old=new, for a material")):
         ap.add_argument("--" + k, type=pairs, action="append", default=[], help=h)
-    for k, h in (("share", "a constant that means the same as the family's"), ("also", "a model the register does not list"), ("only", "take only this model"), ("drop", "a statement to leave out")):
+    for k, h in (("share", "a constant that means the same as the family's"), ("also", "a model the register does not list"), ("only", "take only this model"), ("drop", "a statement to leave out"),
+                 ("helper", "a sibling file with no models of its own, such as mount.py, to take in with this one")):
         ap.add_argument("--" + k, action="append", default=[], help=h)
     ap.add_argument("--tag", help="suffix for names the family uses already; else the first word of the model's name")
     ap.add_argument("--title", help="the section's title; else the models' names")
     o = ap.parse_args()
-    adopt(o.file, o.family, dict(o.rename), dict(o.paint), o.share, o.also, o.only, o.title, o.tag, o.drop)
+    adopt(o.file, o.family, dict(o.rename), dict(o.paint), o.share, o.also, o.only, o.title, o.tag, o.drop, o.helper)

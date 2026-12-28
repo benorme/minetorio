@@ -1457,6 +1457,185 @@ def railgun():
     return m
 
 
+# ==== laser-turret ==== from fp-laser-turret-b/head.py
+# Laser turret B: two solid-state slab lasers side by side in one armoured case.
+# Each looks out of a deep square mouth with one bright bar of light standing in it;
+# their heat sinks stand in two banks along the top.
+#
+# The laser turret's mount: the same in each of the three proposals. A jacked
+# steel cross with a sealed capacitor can on each side, a pedestal, and a yoke that
+# turns a full circle, its charge gauges up the back of each arm. `turret(head)`
+# hangs a head between the arms, 30 px apart at the trunnions.
+
+C_LASER = (32, 32)
+AX_LASER = 54                                       # height of the trunnions
+D_LASER, GR = fill("drab"), fill("graphite", 1)
+FACES_LASER = ("up", "north", "south", "east", "west")
+FLAT_LASER = FACES_LASER[1:]
+ALL = (*FACES_LASER, "down")
+
+
+# ---- shapes along the barrel ---------------------------------------------------------
+def cable_laser(p, pts, w=5):
+    """A heavy armoured cable through points."""
+    jacket = fill("char", 1.1) + Paint(lambda f: [add(f, x, y, (.8, 0, -1.3)[y % 3]) for y in range(f.h) for x in range(f.w)] and None)
+    for a, b in zip(pts, pts[1:]):
+        boom(p, a, b, w, w, jacket, up=(1, 0, 0))
+
+
+def lit_laser(tone=5):
+    return Paint(lambda f: f.rect(0, 0, f.w, f.h, ("cold", tone, 1)))
+
+
+# ---- base --------------------------------------------------------------------------
+def base_laser(b):
+    beam = GR + shade(0, 0, 80, 1, .9) + shade(0, 1, 80, 1, -1.2) + shade(0, -1, 80, 1, .5)
+    for k, a in enumerate((45, -45)):
+        b.box((28, 5, -4), (36, 13 - k, 68), beam, up=GR + bolts(x=1, pitch=7) + bolts(x=-2, pitch=7), only=FACES_LASER, rot=("y", a, (32, 5, 32)), solid=False)
+    for x in (8, 56):
+        for z in (8, 56):
+            b.box((x - 6, 0, z - 6), (x + 6, 2, z + 6), fill("char", .3), up=fill("char", .7) + bolts(y=1, pitch=8) + bolts(y=-3, pitch=8), only=FACES_LASER)
+            b.box((x - 2, 2, z - 2), (x + 2, 5, z + 2), fill("stainless", .2), only=FLAT_LASER)
+            b.box((x - 4, 5, z - 4), (x + 4, 16, z + 4), D_LASER + hseam(3) + shade(0, -2, 8, 2, -.8), up=fill("drab", .6) + box(None, None, 4, 4, "stainless", .3), only=FACES_LASER)
+    side = D_LASER + shade(0, 0, 200, 1, .6) + hseam(3) + shade(0, -3, 200, 3, -1.2) + vseam(*range(3, 128, 16))
+    vcyl(b, C_LASER, 20, 3, 18, side, None)
+    b.box((12, 17, 12), (52, 18, 52), None, up=round_cap(fill("graphite", .6), 20), solid=False).facet = "lrtb"
+    # a sealed capacitor can on each side, strapped to the pedestal in copper
+    def can(g):
+        q = fill("drab", -.1) + box(0, 0, 9, 3, "graphite", 1.6) + shade(0, 3, 9, 1, -1.2) + shade(0, -2, 9, 2, -1)
+        return q + Paint(lambda f: [f.set(1 + i, 6 + j, T("ink", 0) if i == 2 and j in (2, 3) else T("safety", .6)) for j in range(5) for i in range(5) if abs(i - 2) <= j * .5 + .1] and None) if g else q
+    lid = fill("graphite", 1.2) + frame("graphite", 1.5, 1) + box(None, None, 6, 6, "porcelain", .4)
+    for x, z, g in ((32, 56, 0), (56, 32, 2), (32, 8, 4), (8, 32, 6)):
+        cone(b, (x, z), 7, 7, 1, 16, lambda i, g=g: can(i == g), n=8, only=[(g + k) % 8 for k in (-2, -1, 0, 1, 2)])
+        for a in (0, 45):
+            for w, v in ((3, 7), (7, 3)):
+                b.box((x - w, 15, z - v), (x + w, 16, z + v), None, up=fill("graphite", 1.9), solid=False, rot=("y", a, (x, 16, z))).raw = True
+        b.box((x - 7, 16, z - 7), (x + 7, 17, z + 7), None, up=round_cap(lid, 6.4, 8), solid=False).facet = "lrtb"
+        dx, dz = (32 - x) // 24, (32 - z) // 24                # outward is minus this
+        lo = [min(x, x + 7 * dx) - 2 * abs(dz), min(z, z + 7 * dz) - 2 * abs(dx)]
+        hi = [max(x, x + 7 * dx) + 2 * abs(dz), max(z, z + 7 * dz) + 2 * abs(dx)]
+        b.box((lo[0] - (dx > 0) * 2, 17, lo[1] - (dz > 0) * 2), (hi[0] + (dx < 0) * 2, 19, hi[1] + (dz < 0) * 2), fill("copper", .1), up=fill("copper", .8) + bolts(y=1, pitch=3), only=FACES_LASER)
+    cone(b, C_LASER, 17, 17, 18, 21, fill("steel", -.2) + slots((.6, .6, -1.4), "v"), n=8)
+
+
+# ---- the yoke ----------------------------------------------------------------------
+def arm(t, x0, x1, out):
+    """One arm of the yoke: a plate box with a round head on the trunnion."""
+    r, h = 12, 5
+    y0 = 31
+
+    def cut(p):
+        def fn(f):
+            p(f)
+            for j in range(f.h):
+                for i in range(f.w):
+                    a, b = abs(i + .5 - f.w / 2), r - j - .5
+                    if (a + b) / math.sqrt(2) > r + .1:
+                        f.set(i, j, None)
+        return Paint(fn)
+    top = AX_LASER + r
+    warn = Paint(lambda f: [f.set(3 + k, f.h - 11 + j, T("ink", 0) if j in (2, 3) and k == 3 or j == 5 and k == 3 else T("safety", .6)) for j in range(6) for k in range(7) if abs(k - 3) <= j * .6 + .2] and None)
+    face = D_LASER + shade(0, 0, 24, 1, .6) + frame("drab", .35, 1) + hseam(-4) + bolts(y=-2, pitch=5) + warn + text("4T", 14, -10)
+    q = t.box((x0, y0, 20), (x1, top, 44), None, solid=False, **{out: cut(face), "west" if out == "east" else "east": cut(fill("drab", -.6))})
+    q.facet = "lrt"
+    w = x1 - x0
+
+    def gauge(f):                              # a barred slot; the light stands behind it
+        (D_LASER + frame("drab", .35, 1) + box(None, 1, 5, 22, "graphite", 1.4))(f)
+        for y in range(2, 22):
+            for x in range(2, w - 2):
+                f.set(x, y, None if y % 4 != 1 else T("graphite", 0))
+    t.box((x0, y0, 20), (x1, AX_LASER + h, 44), None, south=Paint(gauge), north=D_LASER + frame("drab", .35, 1) + louvre(None, 3, 3, 18), solid=False)
+    t.box((x0, y0, 41), (x1, AX_LASER + h, 42), None, south=fill("ink", 0), solid=False).raw = True
+    t.box((x0, y0, 20), (x1, AX_LASER, 41), None)
+    crown = fill("drab", .3)
+    for a in (45, -45):
+        t.box((x0, AX_LASER, 32 - h), (x1, top, 32 + h), None, up=crown + (box(None, 2, 5, 6, "graphite", 0) + light(None, 3, 3, 4, "cold", 5) if a > 0 else bolts(y=2, pitch=4)), rot=("x", a, (x0, AX_LASER, 32)), solid=False).facet = "tb"
+    t.box((x0, top - 1, 32 - h), (x1, top, 32 + h), None, up=crown, solid=False)
+    lug(t, x0 + 3, top, 32, "z", "drab", .8)
+    # the trunnion bearing, a pixel or two proud, and its shaft inside
+    a0, a1 = (x1, x1 + 2) if out == "east" else (x0 - 2, x0)
+
+    def hub(f):
+        fill("graphite", 2)(f)
+        for y in range(f.h):
+            for x in range(f.w):
+                a, c = x + .5 - f.w / 2, y + .5 - f.h / 2
+                r = math.hypot(a, c)
+                k = math.atan2(c, a) / math.tau * 8
+                if 4.3 < r < 5.7 and abs(k - round(k)) < .16:
+                    f.set(x, y, T("stainless", 1))
+                elif r < 3:
+                    f.set(x, y, T("stainless", .3 if r > 1.5 else -1.5))
+    hub = Paint(hub)
+    hcyl(t, "x", (AX_LASER, 32), 7, a0, a1, lambda k: ("stainless", -.4), (hub, None) if out == "west" else (None, hub), n=8)
+    s0, s1 = (x0 - 2, x0) if out == "east" else (x1, x1 + 2)
+    t.box((s0, AX_LASER - 5, 27), (s1, AX_LASER + 5, 37), fill("stainless", -.6), only=("up", "north", "south"))
+
+
+def yoke(m):
+    t = m.part("turret", anim=anim("swing", (32, 0, 32), (0, -1, 0), "aim", scale=360))
+    vcyl(t, C_LASER, 20, 21, 24, fill("drab", .1) + shade(0, 0, 200, 1, .7), fill("graphite", 1) + bolts(y=3, pitch=5))
+    sill = D_LASER + shade(0, 0, 60, 1, .6) + hseam(-2) + bolts(y=2, pitch=6)
+    t.box((8, 24, 20), (56, 31, 44), sill, up=fill("graphite", .8) + frame("drab", .4, 2), only=FACES_LASER)
+    arm(t, 8, 15, "west")
+    arm(t, 49, 56, "east")
+    q = m.part("charge", parent="turret", anim=anim("slide", (0, 0, 0), (0, 1, 0), "work", scale=-8, rate=4, wave="tri"))
+    for x in (10, 51):                        # full when it is ready; it drops with every shot and climbs again
+        q.box((x, AX_LASER - 18, 42), (x + 3, AX_LASER + 3, 43), None, south=Paint(lambda f: f.rect(0, 0, f.w, f.h, ("cold", 5, 1))), glow=True)
+    return t
+
+
+# ---- the whole ---------------------------------------------------------------------
+def turret_laser(head, aim=.56):
+    m = Model("laser-turret", (2, 2), "none", res=32, contact=0, pose={"aim": aim, "work": 0})
+    base_laser(m.part("body"))
+    yoke(m)
+    head(m, m.part("emitter", parent="turret", anim=anim("swing", (32, AX_LASER, 32), (1, 0, 0), "aim", scale=0, offset=12)))
+    return m
+Z_LASER = -9                                         # the mouths
+
+
+def head(m, g):
+    side = D_LASER + frame("drab", .35, 1) + hseam(5)
+    g.box((17, 42, 16), (47, 65, 50), side, only=ALL, down=fill("drab", -1), up=fill("graphite", .4) + frame("drab", .4, 2),
+          north=fill("graphite", .6) + frame("drab", .3, 2),
+          south=D_LASER + frame("drab", .5, 2) + box(None, 4, 14, 14, "graphite", 1) + louvre(None, 5, 12, 12))
+    for x0, x1, out in ((16, 30, "west"), (34, 48, "east")):
+        flank = D_LASER + shade(0, 0, 60, 1, .7) + shade(0, -1, 60, 1, -.9) + bolts(y=2, pitch=6) + bolts(y=-4, pitch=6)
+        flank += Paint(lambda f, o=out: [f.rect(8 + 4 * k if o == "west" else f.w - 10 - 4 * k, 6, 2, 8, T("ink", 0)) for k in range(3)] and None)     # vents behind the mouth
+        lip = box(0, 0, 4, 40, "graphite", 1.8) if out == "west" else box(-1, 0, 4, 40, "graphite", 1.8)
+        g.box((x0, 44, Z_LASER), (x1, 63, 16), fill("drab", -.6), only=("up", "down", "east", "west"), solid=False, **{out: flank + lip},
+              up=fill("drab", .4) + bolts(x=1, pitch=6) + bolts(x=-2, pitch=6) + box(0, 0, 40, 4, "graphite", 2))
+
+        def mouth(f):
+            fill("graphite", 1.8)(f)
+            frame("graphite", 2.2, 1)(f)
+            f.rect(3, 3, f.w - 6, f.h - 6, None)
+        g.box((x0, 44, Z_LASER), (x1, 63, Z_LASER + 1), None, north=Paint(mouth), solid=False)
+        # the bore, seen from inside, and the slit at the back of it
+        bore = fill("graphite", -.6)
+        a, b = x0 + 3, x1 - 3
+        g.box((a - 1, 47, Z_LASER), (a, 60, Z_LASER + 5), None, east=bore, solid=False).raw = True
+        g.box((b, 47, Z_LASER), (b + 1, 60, Z_LASER + 5), None, west=bore, solid=False).raw = True
+        g.box((a, 46, Z_LASER), (b, 47, Z_LASER + 5), None, up=bore, solid=False).raw = True
+        g.box((a, 60, Z_LASER), (b, 61, Z_LASER + 5), None, down=bore, solid=False).raw = True
+
+        g.box((a, 47, Z_LASER + 4), (b, 60, Z_LASER + 5), None, north=fill("ink", 0) + box(None, None, 6, 11, "cold", 1), solid=False).raw = True
+        g.box((a + 3, 48, Z_LASER + 1), (b - 3, 59, Z_LASER + 4), None, north=lit_laser(6), east=lit_laser(4), west=lit_laser(4), solid=False)
+        # heat sink
+        for x in range(x0 + 2, x1 - 1, 4):
+            g.box((x, 65, 18), (x + 2, 71, 48), fill("graphite", 1.7) + shade(0, 0, 60, 1, .9) + shade(0, -2, 60, 2, -1), only=FIN, up=fill("graphite", 2.4))
+    g.box((30, 49, 2), (34, 58, 16), fill("graphite", 1.2), only=("up", "north", "down"))
+    for x in (23, 41):
+        cable_laser(g, [(x, 52, 49), (x, 41, 59), (x, 29, 50)])
+    q = m.part("shot", parent="emitter", anim=anim("slide", (0, 0, 0), (0, 0, -1), "work", scale=4, rate=4, wave="tri"))
+    for x0 in (19, 37):
+        q.box((x0, 47, Z_LASER + 5), (x0 + 8, 60, Z_LASER + 6), None, north=lit_laser(6), solid=False, glow=True)
+
+FIN = ("up", "north", "south", "east", "west")
+
+
 MODELS = {
     "gun-turret": gun_turret,
     "flamethrower-turret": flamethrower,
@@ -1464,4 +1643,5 @@ MODELS = {
     "rocket-turret": rocket_turret,
     "tesla-turret": tesla,
     "railgun-turret": railgun,
+    "laser-turret": lambda: turret_laser(head, 0.19),
 }

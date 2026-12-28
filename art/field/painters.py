@@ -13,7 +13,8 @@ from palette import MID, PALETTE
 NOTHING = Paint(lambda f: None)
 # What the wear pass treats as a coat of paint and as bare metal; the rest it only shades.
 PAINT = {"blue", "oxide", "yellow", "orange", "green", "white", "kiosk", "radome", "wine", "cream", "drab", "darkdrab", "railred",
-         "damson", "uranium", "water", "signal", "wirered", "wiregreen", "foil"}
+         "damson", "uranium", "water", "signal", "wirered", "wiregreen",
+         "teal", "ice", "rose", "lime", "violet"}
 METAL = {"iron", "char", "graphite", "steel", "galv", "stainless", "alu", "copper", "blacked", "blued", "purpled", "strawed"}
 SMOOTH = {"stainless", "rubber", "graphite"}
 STEP = math.log(1.24)
@@ -521,10 +522,10 @@ EARLY, MIDDLE, LATE, NEW = 0, 1, 2, 3        # NEW: a late machine that works in
 class Wear:
     """How `finish` treats a model; items.py says it for each. `era`: one of the four.
     `tiles`: it stands beside its own kind, so its grain runs on from tile to tile.
-    `unworn`: paints that this model has drawn as they should stay."""
+    `worn`: materials that wear as paint does on this model alone."""
 
-    def __init__(self, era=MIDDLE, tiles=False, unworn=()):
-        self.era, self.tiles, self.unworn = era, tiles, frozenset(unworn)
+    def __init__(self, era=MIDDLE, tiles=False, worn=()):
+        self.era, self.tiles, self.paint = era, tiles, PAINT | set(worn)
 
 
 CHIP = (.71, .79, 9, .84)            # chips start where noise passes this; none on late machines
@@ -565,7 +566,7 @@ def finish(f, d, pos, model, box):
     if box.glow or getattr(box, "raw", False):
         _round(f)
         return
-    era, tiles, paint = model.wear.era, model.wear.tiles, PAINT - model.wear.unworn
+    era, tiles, paint = model.wear.era, model.wear.tiles, model.wear.paint
     if era == LATE:                                 # fresh stencils
         for row in f.px:
             for i, t in enumerate(row):

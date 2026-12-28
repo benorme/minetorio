@@ -39,7 +39,7 @@ PAINTS = {
     "kiosk": "#414c38",                             # power (olive)
     "radome": "#7f8786",                            # beacon
     "cream": "#8a836d",                             # circuit fixtures, trims
-    "wine": "#48212a",                              # Field Plant's first trains; no approved item wears it
+    "wine": "#48212a",                              # flamethrower turret: the pilot's gas bottle
     "drab": "#6b6149",                              # turrets, mines, vehicles: greyer than the ochre, browner than the olive
     "darkdrab": "#625a44",                          # radar only: a shade under `drab`
     "railred": "#7e2620",                           # rail
@@ -48,11 +48,19 @@ PAINTS = {
     "water": "#25708a",                             # water service
     "signal": "#749486",                            # combinators: instrument green
     "wirered": "#94281f", "wiregreen": "#2b7d3d",   # collars of circuit studs
+    "lampgo": "#1f9a4c", "lampamber": "#d2851a", "lampred": "#c92a1d",          # signals: a burning lamp,
+    "offgo": "#16301f", "offamber": "#40300f", "offred": "#431813",             # a dark one,
+    "washgo": "#22402f", "washamber": "#4a3c22", "washred": "#4d2723",          # and its light on the housing
     "enamel": "#99a5ab",                            # cryogenic plant: a colder white
+    "teal": "#28605d", "ice": "#6a8aa2", "rose": "#743648", "lime": "#757b36", "violet": "#524672",     # the five robot chests
     # drawn as they are; the wear pass leaves them alone
     "lens": "#fff3dc",                              # the small lamp's jar, to be tinted by the game
     "cell": "#1b283c",                              # solar cells
-    "dullfoil": "#8a6f3a",                          # `foil` with dustier lights: crusher
+    "dullfoil": "#8a6f3a",                          # `foil` with dustier lights: crusher, rocket silo
+    "freight": "#304a90", "works": "#a89638",       # the two robots
+    "fluid": "#b4b8ba",                             # the fluid wagon's gauge, to be tinted by the game
+    "plasma": "#7d76b8",                            # fusion
+    "plume": "#7890b8", "fuelmark": "#80545a", "oxmark": "#5c7c8a",     # thruster
     "shoot": "#56663a",                             # seedlings
     "flesh": "#98797a", "gill": "#653b41", "murk": "#5c3f1c", "broth": "#a07838"}      # biochamber's culture
 METALS = {

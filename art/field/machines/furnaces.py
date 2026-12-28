@@ -375,12 +375,6 @@ def steel_furnace():
 
 
 # ==== electric-furnace ==== from bw-field/furnaces.py
-# Furnaces: one idea in three eras. A round pot in a square carrying frame, a
-# shoulder, and an open throat that shows its fire to the sky. Four mouths, one to
-# a side: anyone can load it from anywhere.
-#
-# Stone: a sectional cupola, dry-laid blocks inside bolted iron hoops.
-# Steel: the same shaft all in plate, with a hot-blast main round its waist.
 # Electric: a coreless induction furnace, coil and melt between four power towers.
 
 

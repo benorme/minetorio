@@ -346,7 +346,7 @@ def pole_big():
 
 
 # ==== substation ==== from bw-field/utility.py
-# Pole, substation, chest, pipe, tank and beacon.
+# Substation: one square transformer, every wire over its middle.
 
 
 def substation():

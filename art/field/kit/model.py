@@ -7,6 +7,7 @@ with `res=32`; every length in a model is in its own pixels.
 import json
 import math
 from contextlib import contextmanager
+from PIL import Image
 from .paint import Face, Paint
 
 DIRS = {  # normal, u axis, u sign, v axis, v sign: the face seen from outside
@@ -430,17 +431,53 @@ class Model:
             out["parts"].append(q)
         return out
 
-    def dumps(self):
-        """One box per line: readable diffs, still small."""
-        j = self.to_json()
-        parts = j.pop("parts")
-        s = json.dumps(j, separators=(",", ":"))[:-1] + ',"parts":[\n'
-        chunks = []
-        for p in parts:
-            boxes = p.pop("boxes")
-            h = json.dumps(p, separators=(",", ":"))[:-1] + ',"boxes":[\n'
-            chunks.append(h + ",\n".join(json.dumps(b, separators=(",", ":")) for b in boxes) + "]}")
-        return s + ",\n".join(chunks) + "\n]}\n"
+    def export(self, clear):
+        """The tpmodel, and its images by path under textures/block. `clear` is
+        {material: opacity}: those texels leave the texture for `<name>_g`, which
+        holds them at their real alpha, and each box lists its faces that have
+        one as "glass". A strip also gets its first frame alone, for when it stops."""
+        out, me = self.to_json(), "machine/" + self.name
+        pics = {me: image(self.sheet)}
+        if "emissive" in out:
+            pics[me + "_e"] = image(self.sheet, True)
+        see, px, sheet = Image.new("RGBA", pics[me].size), pics[me].load(), self.sheet.px
+        gx, found = see.load(), set()
+        for p in out["parts"]:
+            for b in p["boxes"] if "strip" not in p else ():
+                faces = []
+                for d, (u0, v0, u1, v1) in b["faces"].items():
+                    at = [(u, v) for v in range(v0, v1) for u in range(u0, u1) if sheet[v][u] and sheet[v][u][0] in clear]
+                    for u, v in at:
+                        m, tone = sheet[v][u][:2]
+                        gx[u, v] = (*self.pal.rgba((m, tone))[:3], round(255 * clear[m]))
+                        px[u, v] = (0, 0, 0, 0)
+                        found.add(m)
+                    if at:
+                        faces.append(d)
+                if faces:
+                    b["glass"] = faces
+        if found:
+            out["glass"] = out["texture"] + "_g"
+            pics[me + "_g"] = see
+        for k, s in out.get("strips", {}).items():
+            t = "strip/%s_%s" % (self.name, k)
+            pics[t] = image(self.strip_sheets[k])
+            if "emissive" in s:
+                pics[t + "_e"] = image(self.strip_sheets[k], True)
+            pics[t + "_stopped"] = pics[t].crop((0, 0, *s["frame"]))
+            s["stopped"] = s["texture"] + "_stopped"
+        parts = out.pop("parts")                    # they read best last
+        return {**out, "parts": parts}, pics
+
+
+def dumps(model):
+    """One box per line: readable diffs, still small."""
+    j = dict(model)
+    parts, chunks = j.pop("parts"), []
+    for p in parts:
+        head = json.dumps({k: v for k, v in p.items() if k != "boxes"}, separators=(",", ":"))[:-1] + ',"boxes":[\n'
+        chunks.append(head + ",\n".join(json.dumps(b, separators=(",", ":")) for b in p["boxes"]) + "]}")
+    return json.dumps(j, separators=(",", ":"))[:-1] + ',"parts":[\n' + ",\n".join(chunks) + "\n]}\n"
 
 
 def _lit(f):
@@ -481,7 +518,6 @@ def anim(kind, pivot, axis, driver, scale=1, offset=0, rate=1, wave="none"):
 
 def image(face, emissive=False):
     """The texture, or only its emissive texels on clear."""
-    from PIL import Image
     im = Image.new("RGBA", (face.w, face.h))
     memo = {None: (0, 0, 0, 0)}
     px = []
