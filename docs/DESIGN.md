@@ -1167,9 +1167,11 @@ requirement of its waiters, so a trickle does not wake everyone.
 each connection and tick, 0.8 of the box's size times how full the pipe is, but no more than 0.8
 of the room in the box; the other way round for a box that empties; never less than 0.1. A machine
 says with `set_stock` how large its box is: `FLUID_INPUT_CRAFTS` = 4 crafts for what it uses, three
-crafts or its own volume for what it makes. While there is enough it takes what it needs at once,
+crafts or its own volume for what it makes. While there is enough it fills up at every craft, with
 as much as would have passed since it last did, or since the pipe last stood empty (full, for one that
-empties), whichever is later; and nothing runs per tick. When a pipe runs short, or full, the machines at it get their parts in
+empties), whichever is later; and nothing runs per tick. (It has to be every craft. Filled up only when
+a craft was lacking, the refineries of the reference save that need of what they make ran in fits, and
+made a tenth less in ten minutes.) When a pipe runs short, or full, the machines at it get their parts in
 **rounds**:
 
 - A segment has its round when `now % 8 == id % 8`, for the eight ticks together. Nothing about it

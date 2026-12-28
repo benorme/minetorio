@@ -1124,7 +1124,7 @@ def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, little=None
     m = s.put(what, 0, 0, name="machine", recipe=recipe, modules=list(modules) or None)
     needs, gives = d.recipe(recipe)
     ins, outs = openings(d, what, "input"), openings(d, what, "output")
-    # A machine takes some crafts ahead; ours does so when it runs short, the game in every tick. What it makes
+    # A machine takes some crafts ahead; ours fills up at every craft, the game in every tick. What it makes
     # may just have left it or not yet.
     spare = s.head["spare"] = {}
     wanted = []
@@ -1253,7 +1253,7 @@ def pipes(d):
     # One plant melts ice, three crack oil with the water and would need more than twice as much.
     for tag, about, gap in (("near", "side by side", 1), ("far", "with ten pipes between", 11)):
         s = Scene(d, "pipe-users-" + tag, 5, "fluid", "three plants share too little water, " + about)
-        # A plant keeps four crafts of 40 in its own box, which the game fills all the time and ours when it is empty;
+        # A plant keeps four crafts of 40 in its own box, which the game fills all the time and ours at every craft;
         # and one of them may be a craft ahead.
         s.head["spare"] = {"heavy-oil": 40, "water": 30, "light-oil": 30, **{"heavy " + k: 200 for k in "abc"}, **{"light " + k: 30 for k in "abc"}}
         m = s.put("chemical-plant", -4, -5, recipe="ice-melting")
