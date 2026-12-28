@@ -486,6 +486,11 @@ surface runs its electric machines on the world clock, without a network.
 - All generators have the same priority (`tp-sim/src/power.rs`, `add_generator(1)`), so the
   crate's tiers are unused.
 
+**Cost.** Every pole starts a network of its own, so a grown grid leaves far more ended networks,
+and clocks that belonged to them, than there are networks. Nothing walks over those rows in a
+tick: `Power` keeps the set of networks in use, and those who care for a clock's pace
+(`Follower`, `job.rs`) are told of the clocks whose step changed.
+
 ## 11. Actions, events, snapshots
 
 `Action { tick, player, seq, kind }` and `Event` have a little-endian encoding, a `u8` tag and
@@ -922,6 +927,13 @@ them runs. A generator offers what its own part of the segment allows, and rests
 while its network needs none. A reactor's fuel item is a job on the world clock; its output
 changes when it or a neighbour starts or stops. A berthed fluid wagon is a node joined to the
 pumps that face it.
+
+**Cost.** Boilers, turbines and heat connections at work are visited in every tick, since each
+moves something in each; there is nothing about them that could rest. So their visit is kept
+cheap: neighbours in a bank share the answer to the same question (`Bank`), what the boilers of
+a pipe want together is summed up by segment and not sorted, a machine reads its segment through
+`Fluids::level`, which never measures it, and 128-bit divisions are taken only for numbers that
+need them. A change of temperature looks for sleeping connections only at a node that has one.
 
 ## 17. Circuits (`tp-circuit`)
 

@@ -138,7 +138,7 @@ impl Power {
         // Rests on suns as they were, so compare before replacing them.
         let fixed = |m: f64| f2i(m * (1u64 << SOLAR_BITS) as f64 + 0.5).max(0) as u64;
         let sun = |s: usize| solar.get(s).map_or(0, |&m| fixed(m));
-        for i in 0..self.nets.len() {
+        for i in self.live.iter().map(|i| i as usize) {
             let rest = self.rest[i];
             if rest == RESTING
                 || rest != ACTIVE

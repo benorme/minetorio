@@ -9,7 +9,7 @@
 //! them time runs at full speed as long as the port is active.
 
 use crate::entity::Class;
-use crate::job::{ClockId, CLOCK_ONE};
+use crate::job::{Follower, CLOCK_ONE};
 use crate::proto::*;
 use crate::world::World;
 use std::collections::BTreeMap;
@@ -78,23 +78,18 @@ state_struct! {
 
 impl World {
     /// After the power stage: tell those concerned that a clock changed its
-    /// pace. One comparison per clock.
+    /// pace.
     pub(crate) fn watch_clocks(&mut self) {
         let (mut slower, mut switched) = (false, false);
-        for c in 0..self.clocks.len() {
-            let pace = match self.clocks.step(ClockId(c as u32)) {
-                0 => 0,
-                CLOCK_ONE => 2,
-                _ => 1,
-            };
-            if self.watch.pace.len() <= c {
-                self.watch.pace.push(pace);
-                (slower, switched) = (true, true);
-            }
-            let old = std::mem::replace(&mut self.watch.pace[c], pace);
-            slower |= old != pace;
-            switched |= (old == 0) != (pace == 0);
-        }
+        let pace = |step: u64| match step {
+            0 => 0u8,
+            CLOCK_ONE => 2,
+            _ => 1,
+        };
+        self.clocks.follow(Follower::Watch, &mut self.watch.pace, pace, |old, new| {
+            slower = true;
+            switched |= old.is_none_or(|old| (old == 0) != (new == 0));
+        });
         if switched || self.beacons.moved {
             self.beacons_power();
         }

@@ -32,7 +32,7 @@ use crate::action::{ActionKind, Event, Reject};
 use crate::circuit_belts::{BeltRead, Derived};
 use crate::control::*;
 use crate::entity::{Class, EntityInfo, WaitKind};
-use crate::job::ClockId;
+use crate::job::{ClockId, Follower};
 use crate::proto::*;
 use crate::signals::SignalKind;
 use crate::tune;
@@ -688,13 +688,7 @@ impl World {
     /// Combinators run while their clock does.
     fn follow_power(&mut self) {
         let mut changed = false;
-        for c in 0..self.clocks.len() {
-            let runs = self.clocks.step(ClockId(c as u32)) > 0;
-            if self.circ.live.len() <= c {
-                self.circ.live.push(false);
-            }
-            changed |= std::mem::replace(&mut self.circ.live[c], runs) != runs;
-        }
+        self.clocks.follow(Follower::Circuits, &mut self.circ.live, |step| step > 0, |old, new| changed |= old.unwrap_or(false) != new);
         let Circ { devices, live, net, moved, .. } = &mut self.circ;
         let mut set = |d: &DeviceRow| {
             if d.comb.is_some() {

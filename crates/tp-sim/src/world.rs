@@ -100,7 +100,7 @@ pub struct World {
     acting: u32,
     /// Scratch.
     pub(crate) net_news: Vec<tp_logi::NetId>,
-    pub(crate) loads: Vec<crate::steam::Load>,
+    pub(crate) steam: crate::steam::Steam,
     /// Saved but not hashed: peers may hold different future input.
     /// By tick, [`turn`] and sequence number: the order they run in.
     actions: BTreeMap<(Tick, (u16, u32)), ActionKind>,
@@ -197,7 +197,7 @@ impl World {
             sides: Default::default(),
             acting: NO_SEQ,
             net_news: Vec::new(),
-            loads: Vec::new(),
+            steam: Default::default(),
             actions: BTreeMap::new(),
             events: Vec::new(),
             edits: Vec::new(),
