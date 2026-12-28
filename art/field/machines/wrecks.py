@@ -35,7 +35,7 @@ def hull(p, n, s, inner=False, a=None, edge=9, scar=9):
         return "burnt", t * .8 - .1 + 3.4 * (cloud(p, 4, s + 7) - .5) - 4 * max(0, soot - .84)
     if p[1] < 4 * (.3 + 1.3 * cloud(p, 6, s + 5)):
         return "burnt", -.6 + 2 * (cloud(p, 2, s + 6) - .5)
-    return "skin", t - 9.5 * max(0, soot - .50)
+    return "hullskin", t - 9.5 * max(0, soot - .50)
 
 
 def frame(p, n, s, inner=False, a=None, edge=9, scar=9):
@@ -50,7 +50,7 @@ def crate(p, n, s, inner=False, a=None, edge=9, scar=9):
     t = lit(n, s) - .6 + 1.2 * (cloud(p, 9, s) - .5) + jit(math.floor(p[0] * 5 + p[2] * 3), math.floor(p[1] * 7), s, .8)
     r = a % 8
     t += 1.1 if r < 1.2 else -1.7 if r < 2.4 else 0
-    return "skin", t - 7 * max(0, cloud(p, 16, s + 1) - .5) + (1.7 if edge < 1.3 else 0)
+    return "hullskin", t - 7 * max(0, cloud(p, 16, s + 1) - .5) + (1.7 if edge < 1.3 else 0)
 
 
 def round_(p, q, r, n, seed, stuff=hull):
@@ -79,7 +79,7 @@ def burnt(p, n, s, inner=False, a=None, edge=9, scar=9):
     t = lit(n, s) - (2 if inner else 0) + 1.6 * (cloud(p, 8, s) - .5) + jit(math.floor(p[0] * 5 + p[2] * 3), math.floor(p[1] * 7), s, .8)
     if p[1] % 9 < 1.4:
         t += 1.5
-    return ("burnt" if inner or p[1] < 12 + 10 * cloud(p, 9, s + 1) else "skin"), t - .8
+    return ("burnt" if inner or p[1] < 12 + 10 * cloud(p, 9, s + 1) else "hullskin"), t - .8
 
 
 # ---- the ship -----------------------------------------------------------------------------------
