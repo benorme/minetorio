@@ -151,6 +151,15 @@ def raw(im):
     return buf.getvalue()
 
 
+THINNEST = .04      # a dead tree covers .06 of its square; ore made from its loose lumps covered .008
+
+
+def seen(data):
+    """How much of its square a picture covers."""
+    h = Image.open(io.BytesIO(data)).convert("RGBA").getchannel("A").histogram()
+    return sum(h[128:]) / sum(h)
+
+
 def sheets(key, laid, made):
     """The sheets of a floor or of made ground, and what Laying.java has to know of it."""
     files, out = {}, {}
@@ -235,7 +244,8 @@ def build():
     with ProcessPoolExecutor() as pool:
         for fam, name, made, icon, err, st, rule in pool.map(field_one, new):
             files.update(made)
-            approved_icons[name] = icon
+            if (rule or {}).get("rule") != "ore":                           # its model is only the lumps that lie about
+                approved_icons[name] = icon
             errors += err
             if rule:
                 laid[name] = rule
@@ -274,6 +284,7 @@ def build():
     for name, icon in approved_icons.items():
         for n in [name] + [a for a, t in aliases.items() if t["model"] == name and a not in wild]:
             files["textures/item/%s.png" % n] = icon
+    errors += ["%s is all but empty" % n for n, d in files.items() if n.startswith("textures/item/") and seen(d) < THINNEST]
     for a, t in aliases.items():
         if t["model"] not in names or a in names:
             errors.append("alias %s -> %s is broken" % (a, t["model"]))
