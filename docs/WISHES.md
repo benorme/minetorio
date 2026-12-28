@@ -36,3 +36,10 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 | 17 | The name is **Minetorio**, everywhere (not Throughput) | by script, before the next jar |
 
 Standing: it must run fast, the simulation above all; nothing may make multiplayer harder; nothing of the original game's in here.
+
+## What the owner allows (2026-12-28)
+
+- Every agent may push any branch to this repository whenever it is needed, unfinished ones too. Before each push: no personal details,
+  no home-folder paths, nothing of the original game's, nothing of the owner's save. `main` still takes only what `scripts/verify.sh` accepts.
+- Agents may work in Claude's cloud, as many as the plan can feed; never usage credits. The save may go there, but not through this public repository.
+- One tester stays for good: plays the game and reports what clips, confuses or feels wrong.

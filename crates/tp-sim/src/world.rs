@@ -923,9 +923,15 @@ impl World {
         SurfaceId(self.surfaces.len() as u16 - 1)
     }
 
+    /// Ore as it is found, or worn since. An amount of zero clears the tile.
+    pub(crate) fn lay_ore(&mut self, s: SurfaceId, p: Pos, kind: ResourceId, left: u32, began: u32) {
+        let endless = left > 0 && self.protos.resources[kind.idx()].infinite;
+        let s = &mut self.surfaces[s.idx()];
+        s.set_ore(p.x, p.y, kind, left);
+        s.set_well(p.x, p.y, endless.then_some(began));
+    }
     pub(crate) fn set_ores(&mut self, surface: SurfaceId, tiles: &[(Pos, (ResourceId, u32))]) {
-        let s = &mut self.surfaces[surface.idx()];
-        tiles.iter().for_each(|&(p, (kind, left))| s.set_ore(p.x, p.y, kind, left));
+        tiles.iter().for_each(|&(p, (kind, left))| self.lay_ore(surface, p, kind, left, left));
         let (xs, ys) = (tiles.iter().map(|t| t.0.x), tiles.iter().map(|t| t.0.y));
         if let (Some(x0), Some(y0)) = (xs.clone().min(), ys.clone().min()) {
             let (w, h) = (xs.max().unwrap_or(x0) - x0 + 1, ys.max().unwrap_or(y0) - y0 + 1);

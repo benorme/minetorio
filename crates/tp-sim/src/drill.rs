@@ -357,7 +357,7 @@ impl World {
         // Drills share tiles, so it may be gone already.
         if let (Some((kind, left)), true) = (s.ore(x, y).filter(|o| o.0 == h.kind), !bonus && owed >= 100) {
             let left = match ore.infinite {
-                true => left.saturating_sub(ore.depletion).max(ore.minimum.max(1)),
+                true => left.saturating_sub(ore.depletion).max(ore.least(s.well(x, y).unwrap_or(0))),
                 false => left.saturating_sub(owed / 100),
             };
             s.set_ore(x, y, kind, left);

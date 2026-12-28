@@ -422,6 +422,33 @@ fn drills_mine_their_area_onto_a_belt_and_run_dry() {
     assert_eq!(made(&d, "murk-lump"), 76);
 }
 
+/// In the reference save every worn well stands at a fifth of what it began with,
+/// at its kind's minimum if that is more, or above. None is below.
+#[test]
+fn an_endless_seam_falls_to_a_fifth_of_what_it_was() {
+    // The kind's minimum is 50, and a cycle takes 10.
+    for (began, least) in [(1007, 201), (180, 50)] {
+        let mut d = Driver::new(t::protos());
+        d.build("auger", 0, 0);
+        d.build("bin", 1, -1);
+        let seam = d.world.protos().resource("deep-seam").unwrap();
+        d.act(ActionKind::SetOre { surface: S, tiles: vec![(Pos::new(1, 1), (seam, began))] });
+        d.run(1);
+        let left = |d: &Driver| d.world.surface(S).unwrap().ore(1, 1).unwrap().1;
+        d.run(120 * 5);
+        assert_eq!(left(&d), began - 50);
+        // It is remembered in a saved world.
+        let mut d = d.resume(World::load(&d.world.save()).unwrap());
+        d.run(120 * 100);
+        assert_eq!(left(&d), least);
+        assert!(made(&d, "murk-lump") >= 104);
+        // Other ore on the tile knows nothing of it.
+        d.ore(1, 1, 1, 1, 3);
+        d.run(1);
+        assert_eq!(d.world.surface(S).unwrap().well(1, 1), None);
+    }
+}
+
 #[test]
 fn drill_productivity_comes_from_research() {
     let mut d = Driver::new(t::protos());

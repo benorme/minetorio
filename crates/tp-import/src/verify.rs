@@ -403,6 +403,7 @@ impl Visitor for Check<'_> {
                     self.fluids[f.name.idx()] += (f.amount * 65_536.0) as u64;
                 }
             }
+            Record::Ore(c) => self.wells(c, at.surface.map_or(0, |s| s.index)),
             Record::FluidSegment(f) if f.name.is_some() => self.fluids[f.name.idx()] += (f.amount * 65_536.0) as u64,
             Record::CircuitNetwork(n) => {
                 let side = |c: Connector| matches!(c, Connector::OutputRed | Connector::OutputGreen) as u8;
