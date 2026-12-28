@@ -23,7 +23,24 @@ final class DeviceScreen extends MachineScreen {
 
 	@Override
 	protected List<Page> pages(EntityDetail d, Protos p) {
-		return List.of(new Page("Settings", d.has(Part.COMBINATOR) || d.has(Part.DEVICE), this::main));
+		return List.of(new Page("Settings", Icons.NONE, d.has(Part.COMBINATOR) || d.has(Part.DEVICE), this::main));
+	}
+
+	@Override
+	protected String state(EntityDetail d) {
+		Part.Device k = d.part(Part.DEVICE);
+		return k == null ? super.state(d) : switch (k.settings()) {
+		case Circuit.Lamp v -> k.light() < 0 ? "Dark" : "Lit";
+		case Circuit.Switch v -> k.on() ? "Closed" : "Open";
+		case Circuit.Speaker v -> k.on() ? "Playing" : "Silent";
+		default -> "";
+		};
+	}
+
+	@Override
+	protected int stateColor(EntityDetail d) {
+		Part.Device k = d.part(Part.DEVICE);
+		return k == null ? super.stateColor(d) : k.on() || k.light() >= 0 ? Grey.GOES : Grey.DIM;
 	}
 
 	@Override
@@ -274,12 +291,10 @@ final class DeviceScreen extends MachineScreen {
 	/** What the wires of a lamp mean lives with its circuit settings. */
 	private void lamp(Ui ui, Protos p, EntityDetail d, Part.Device k, Circuit.Lamp l) {
 		int y = 0;
-		ui.paint(0, y, (g, px, py, hot) -> {
-			Grey.well(g, px, py, 28, 28);
-			g.fill(px + 2, py + 2, px + 26, py + 26, k.light() < 0 ? 0xFF1A1B1B : 0xFF000000 | k.light());
+		ui.paint(0, y, 28, (g, px, py, hot) -> {
+			Grey.well(g, px, py, 28, 28, k.light() < 0 ? 0xFF202020 : 0xFF000000 | k.light());
 		});
-		ui.text(34, y + 4, k.light() < 0 ? "Dark" : "Lit", k.light() < 0 ? Grey.DIM : Grey.AMBER);
-		ui.text(34, y + 15, energy(d), Grey.DIM);
+		ui.text(34, y + 10, energy(d), Grey.DIM);
 		ui.toggle(0, y + 38, 160, "Lit by day too", l.alwaysOn, "", () -> device(Circuit.Lamp.class, v -> v.alwaysOn = !v.alwaysOn));
 		ui.text(0, y + 56, "Its own colour", Grey.DIM);
 		ui.field("Colour", 84, y + 54, 54, String.format(java.util.Locale.ROOT, "%06x", l.colour & 0xFFFFFF), 7, "Red, green and blue in hex", s -> {
@@ -307,14 +322,13 @@ final class DeviceScreen extends MachineScreen {
 	}
 
 	private void power(Ui ui, Part.Device k, Circuit.Switch s) {
-		ui.text(0, 2, k.on() ? "Closed: power flows" : "Open: the two sides are apart", k.on() ? Grey.GREEN : Grey.AMBER);
+		ui.text(0, 2, k.on() ? "Power flows through it" : "Its two sides are apart", Grey.TEXT);
 		ui.toggle(0, 20, 160, "Handle set to closed", s.closed, "Counts while no wire controls it", () -> device(Circuit.Switch.class, v -> v.closed = !v.closed));
 		ui.text(0, 34, "A circuit condition overrules the handle", Grey.DIM);
 	}
 
 	private void speaker(Ui ui, Protos p, Part.Device k, Circuit.Speaker s) {
 		Consumer<Consumer<Circuit.Speaker>> change = how -> device(Circuit.Speaker.class, how);
-		ui.text(0, 2, k.on() ? "Playing" : "Silent", k.on() ? Grey.GREEN : Grey.DIM);
 		ui.text(0, 20, "Volume", Grey.DIM);
 		ui.number("Volume", 60, 18, 40, s.volume / 100, 0, 100, "Percent", n -> change.accept(v -> v.volume = (int) n * 100));
 		ui.text(108, 20, "or from", Grey.DIM);

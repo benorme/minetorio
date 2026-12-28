@@ -8,8 +8,6 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.network.chat.Component;
@@ -22,6 +20,18 @@ final class BeaconScreen extends MachineScreen {
 	}
 
 	@Override
+	protected String state(EntityDetail d) {
+		Part.Beacon b = d.part(Part.BEACON);
+		return b == null ? super.state(d) : b.powered() ? "Working" : "No power";
+	}
+
+	@Override
+	protected int stateColor(EntityDetail d) {
+		Part.Beacon b = d.part(Part.BEACON);
+		return b == null ? super.stateColor(d) : b.powered() ? Grey.GOES : Grey.STOPPED;
+	}
+
+	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
 		Part.Beacon b = d.part(Part.BEACON);
 
@@ -30,15 +40,7 @@ final class BeaconScreen extends MachineScreen {
 			return;
 		}
 
-		ui.text(LEFT, TOP, b.powered() ? "Working" : "No power", b.powered() ? Style.GREEN : Style.RED);
-		ui.text(LEFT, TOP + 11, energy(d), Style.DIM);
-		EntityDetail.Inventory modules = d.inventory(Layout.ROLE_MODULES);
-
-		if (modules != null) {
-			ui.text(LEFT, TOP + 26, roleName(Layout.ROLE_MODULES), Style.DIM);
-			grid(modules, LEFT, TOP + 36, 4, 0, 2);
-		}
-
+		int y = runs(ui, d, blocks(held(d, Layout.ROLE_MODULES), 0)) + 4;
 		// By kind, for there may be dozens.
 		SimClient sim = ThroughputClient.sim();
 		Map<String, Integer> kinds = new TreeMap<>();
@@ -49,14 +51,13 @@ final class BeaconScreen extends MachineScreen {
 			kinds.merge(proto == null ? "..." : Names.of(Names.Kind.ENTITY, proto.name()).getString(), 1, Integer::sum);
 		}
 
-		int x = LEFT + 84;
-		int w = INNER - 84;
-		ui.text(x, TOP + 26, b.machines().isEmpty() ? "Reaches no machine" : "Reaches " + b.machines().size() + (b.machines().size() == 1 ? " machine" : " machines"),
-				Style.DIM);
-		List<Map.Entry<String, Integer>> list = new ArrayList<>(kinds.entrySet());
-		ui.rows("reached", x, TOP + 38, w, BOTTOM - TOP - 38, 10, list.size(), (i, y) -> {
-			ui.fit(x, y, w - 32, list.get(i).getKey(), Style.TEXT);
-			ui.right(x + w - 7, y, "x" + list.get(i).getValue(), Style.TEXT);
-		});
+		int n = b.machines().size();
+		ui.text(0, y, n == 0 ? "Reaches no machine" : "Reaches " + n + (n == 1 ? " machine" : " machines"), Grey.DIM);
+
+		for (Map.Entry<String, Integer> k : kinds.entrySet()) {
+			y += 10;
+			ui.fit(0, y, INNER - 32, k.getKey(), Grey.TEXT);
+			ui.right(INNER, y, "x" + k.getValue(), Grey.TEXT);
+		}
 	}
 }

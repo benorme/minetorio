@@ -334,6 +334,11 @@ final class Ui {
 		}, left(press), tip.isEmpty() ? List.of() : tip(tip));
 	}
 
+	/** Takes the line it stands in away. */
+	void remove(int x, int y, String tip, Runnable press) {
+		add(x, y, 14, 14, tip, (g, px, py, hot) -> Grey.cross(g, px, py, hot), left(press), tip(tip));
+	}
+
 	/** A small button with a picture on it, 18 pixels square; {@code down} while what it opens is open. */
 	void button(int x, int y, Icons.Icon icon, boolean down, String name, Runnable press) {
 		add(x, y, 18, 18, "tab:" + name, (g, px, py, hot) -> {

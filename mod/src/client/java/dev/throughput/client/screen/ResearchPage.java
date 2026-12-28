@@ -37,13 +37,13 @@ final class ResearchPage {
 	void build(Ui ui, EntityDetail d, Protos p) {
 		Part.Research r = d.part(Part.RESEARCH);
 		int n = Math.min(r.techs().size(), p.techs.size());
-		int y = 0;
+		int y = 2;
 
 		if (r.current() >= 0) {
 			ui.fit(0, y, W - 44, name(p, r, r.current()), Grey.TEXT);
 			ui.button(W - 40, y - 2, 40, "Stop", "Stop this research; its progress is kept", () -> SimScreen.push(Action.setResearch(d.force(), -1, false)));
 			int done = r.techs().get(r.current()).done();
-			ui.bar(0, y + 12, W - 30, 8, done / 65536.0, 0xFFB07A24);
+			ui.bar(0, y + 12, W - 30, 8, done / 65536.0, Grey.DONE);
 			ui.right(W, y + 12, String.format(Locale.ROOT, "%.0f%%", done * 100 / 65536.0), Grey.DIM);
 		} else {
 			ui.text(0, y, "Nothing is being researched", Grey.AMBER);
@@ -72,11 +72,11 @@ final class ResearchPage {
 		ui.rows("research", 0, top, W, SimScreen.WIDE_HIGH - top - below, 12, list.length, (i, at) -> {
 			int t = list[i];
 			boolean here = t == this.chosen;
-			int lamp = r.current() == t ? Grey.AMBER : done(p, r, t) ? Grey.GREEN : open(p, r, t) ? 0xFF9A9688 : 0xFF3A1614;
+			int lamp = r.current() == t ? Grey.WAITS : done(p, r, t) ? Grey.GOES : open(p, r, t) ? 0xFFE0E0E0 : 0xFF8B8B8B;
 			String name = name(p, r, t);
 			ui.add(0, at, W - 6, 12, name, (g, px, py, hot) -> {
 				if (here || hot) {
-					g.fill(px, py, px + W - 6, py + 12, here ? 0x50E0A030 : 0x28E0A030);
+					g.fill(px, py, px + W - 6, py + 12, here ? Grey.CHOSEN : 0x38FFFFFF);
 				}
 
 				Grey.dot(g, px + 2, py + 3, lamp);

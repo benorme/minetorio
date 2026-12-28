@@ -130,9 +130,9 @@ final class CircuitPage {
 				return;
 			}
 
-			ui.paint(0, at + 6, (g, px, py, hot) -> Grey.dot(g, px, py, n.colour() == 0 ? 0xFFD03A30 : 0xFF6FB040));
+			ui.paint(0, at + 5, 7, (g, px, py, hot) -> Grey.dot(g, px, py, n.colour() == 0 ? 0xFFD03A30 : 0xFF6FB040));
 			String side = !sides ? "" : n.side() == 1 ? ", output side" : ", input side";
-			ui.text(10, at + 5, (n.colour() == 0 ? "Red" : "Green") + " network " + n.id() + side, Grey.TEXT);
+			ui.text(10, at + 5, (n.colour() == 0 ? "Red" : "Green") + " wire" + side, Grey.TEXT);
 			ui.right(SimScreen.WIDE - 8, at + 5, n.values().isEmpty() ? "no signals" : n.values().size() + " signals", Grey.DIM);
 		});
 	}

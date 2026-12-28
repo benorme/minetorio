@@ -1,7 +1,6 @@
 package dev.throughput.client.screen;
 
 import dev.throughput.Names;
-import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Part;
@@ -9,69 +8,95 @@ import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.world.SimMenu;
 import java.util.List;
+import java.util.Locale;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
 /** A machine with recipes: what it makes, what it needs, how far it is. */
 final class CrafterScreen extends SimScreen {
-	private static final int FLOW_Y = TOP + 34;
-	private static final int SIDE_Y = TOP + 74;
-	private static final int OUT_X = LEFT + 130;
+	private static final int SIDE = 4;
+	private static final int ARROW = 24;
+	private boolean asked;
 
 	CrafterScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
+	}
+
+	private void choose(Ui ui, EntityDetail d, Protos p, List<Integer> open) {
+		ui.open(Picker.recipe(p, open, d.recipe(), d.recipe() < 0 ? p.baseQuality : d.recipeQuality(), (id, q) -> push(Action.setRecipe(this.menu.entity, id, q))));
 	}
 
 	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
 		Protos.RecipeProto r = d.recipe() < 0 ? null : p.recipes.get(d.recipe());
 		List<Integer> open = d.part(Part.RECIPES);
-		List<Component> tip = r != null ? describe(p, r) : List.of(Component.literal(open == null ? "It goes by what is put in" : "Choose a recipe"));
-		ui.add(LEFT, TOP, 26, 26, tip.getFirst().getString(), (g, x, y, hot) -> {
-			Style.well(g, x, y, 26, 26);
-			ui.hold(r == null ? Icons.ADD : Icons.recipe(p, d.recipe()), x + 5, y + 5, null, 0, 0, 0, false);
 
-			if (hot && open != null) {
-				g.outline(x, y, 26, 26, Style.AMBER);
+		// Without a recipe there is nothing else to do here.
+		if (r == null && open != null && !this.asked) {
+			choose(ui, d, p, open);
+		}
+
+		this.asked = true;
+
+		if (r != null) {
+			ui.icon(0, 0, Icons.recipe(p, d.recipe()), null, describe(p, r), open == null ? null : b -> choose(ui, d, p, open));
+			ui.fit(23, 5, INNER - 23 - (open == null ? 0 : 52), Names.of(Names.Kind.RECIPE, r.name()).getString(), Grey.TEXT);
+		} else {
+			ui.fit(0, 5, INNER - 70, open == null ? "Makes what fits what is put in" : "Makes nothing yet", Grey.DIM);
+		}
+
+		if (open != null) {
+			int w = r == null ? 66 : 48;
+			ui.button(INNER - w, 2, w, r == null ? "Set recipe" : "Change", "Choose a recipe", () -> choose(ui, d, p, open));
+		}
+
+		int y = flow(ui, d, p, 24);
+
+		if (d.bonusProgress() > 0) {
+			ui.text(0, y, "Bonus", Grey.DIM);
+			ui.bar(40, y, INNER - 40, 8, d.bonusProgress() / 10000.0, Grey.BONUS);
+			y += 12;
+		}
+
+		y = blocks(held(d, Layout.ROLE_FUEL, Layout.ROLE_BURNT, Layout.ROLE_MODULES), y);
+
+		if (r != null && d.craftLen() > 0) {
+			ui.fact(0, y + 1, INNER, "One batch takes", String.format(Locale.ROOT, "%.2f s", d.craftLen() / (double) (1 << 20) / 60));
+			y += 10;
+		}
+
+		ui.fact(0, y + 1, INNER, "Made so far", String.format(Locale.ROOT, "%,d", d.cycles()));
+		MachineScreen.runs(ui, d, y + 10);
+	}
+
+	/** Ingredients, an arrow that fills, and what comes out; fluids after the items. */
+	private int flow(Ui ui, EntityDetail d, Protos p, int y) {
+		int in = side(ui, d, p, Layout.ROLE_INPUT, Layout.FACT_FLUID_IN, 0, y);
+		int out = side(ui, d, p, Layout.ROLE_OUTPUT, Layout.FACT_FLUID_OUT, INNER - SIDE * 18, y);
+		int high = Math.max(18, Math.max(in, out));
+		ui.paint((INNER - ARROW) / 2, y + (Math.min(high, 36) - 16) / 2, 16, (g, px, py, hot) -> Grey.arrow(g, px, py, d.progress() / 65535.0));
+		return y + high + 6;
+	}
+
+	private int side(Ui ui, EntityDetail d, Protos p, int role, int key, int x, int y) {
+		EntityDetail.Inventory inv = d.inventory(role);
+		int at = 0;
+
+		if (inv != null) {
+			grid(inv, x, y, SIDE);
+			at = inv.slots().size();
+		}
+
+		// A fluid is told as which it is, and then how much there is of it.
+		for (int i = 0; i + 1 < d.facts().size(); i++) {
+			if (d.facts().get(i).key() == key) {
+				int fluid = (int) d.facts().get(i).value();
+				long n = d.facts().get(i + 1).value() / 65536;
+				ui.icon(x + at % SIDE * 18, y + at / SIDE * 18, Icons.fluid(p, fluid), count(n), Ui.tip(Icons.fluidName(p, fluid), String.format(Locale.ROOT, "%,d", n)), null);
+				at++;
 			}
-		}, open == null ? null : b -> ui.open(Picker.recipe(p, open, id -> push(Action.setRecipe(this.menu.entity, id, d.recipeQuality())))), tip);
-		ui.text(LEFT + 32, TOP + 1, r == null ? "No recipe" : Names.of(Names.Kind.RECIPE, r.name()).getString(), Style.TEXT);
-		ui.text(LEFT + 32, TOP + 11, Facts.status(d), Style.stateColor(d));
-		ui.text(LEFT + 32, TOP + 21, energy(d), Style.DIM);
-
-		EntityDetail.Inventory in = d.inventory(Layout.ROLE_INPUT);
-		EntityDetail.Inventory out = d.inventory(Layout.ROLE_OUTPUT);
-
-		if (in != null) {
-			grid(in, LEFT, FLOW_Y, 4, 0, 2);
 		}
 
-		if (out != null) {
-			grid(out, OUT_X, FLOW_Y, 4, 0, 2);
-		}
-
-		ui.bar(LEFT + 78, FLOW_Y + 5, 46, 9, d.progress() / 65535.0, 0xFFB07A24);
-		ui.bar(LEFT + 78, FLOW_Y + 17, 46, 4, d.bonusProgress() / 10000.0, 0xFF6A4470);
-		ui.text(LEFT + 78, FLOW_Y + 25, (count(d.cycles()) == null ? d.cycles() + "" : count(d.cycles())) + " made", Style.DIM);
-
-		int line = 0;
-
-		for (Facts.Line f : Facts.lines(d, ThroughputClient.sim(), p, MachineScreen.POWER)) {
-			if (line < 4) {
-				ui.fit(LEFT + 104, SIDE_Y + 9 * line++, INNER - 104, f.label() + " " + f.value(), Style.DIM);
-			}
-		}
-
-		int x = LEFT;
-
-		for (int role : new int[] {Layout.ROLE_FUEL, Layout.ROLE_BURNT, Layout.ROLE_MODULES}) {
-			EntityDetail.Inventory inv = d.inventory(role);
-
-			if (inv != null && !inv.slots().isEmpty()) {
-				ui.text(x, SIDE_Y, roleName(role), Style.DIM);
-				grid(inv, x, SIDE_Y + 9, 8, 0, 1);
-				x += Math.max(36, inv.slots().size() * 18 + 8);
-			}
-		}
+		return Math.ceilDiv(at, SIDE) * 18;
 	}
 }

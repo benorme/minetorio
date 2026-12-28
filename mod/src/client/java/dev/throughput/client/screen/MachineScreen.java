@@ -5,17 +5,13 @@ import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
-import java.util.ArrayList;
-import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
-/**
- * Works for anything: its status, every inventory it has on the left, and every
- * fact the core reports on the right.
- */
+/** Works for anything: how far it is, every inventory it has, and every fact the core reports. */
 class MachineScreen extends SimScreen {
-	private static final int COLUMNS = 4;
+	/** What the statistics of its network show better. */
+	static final int[] POWER = {Layout.FACT_NET_SATISFACTION, Layout.FACT_NET_DEMAND, Layout.FACT_NET_SUPPLY, Layout.FACT_NET_STORED, Layout.FACT_NET_CAPACITY};
 
 	MachineScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
@@ -23,58 +19,44 @@ class MachineScreen extends SimScreen {
 
 	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
-		head(ui, d);
-		int y = TOP + 28;
-		inventories(ui, d, y);
-		boolean slots = d.inventories().stream().anyMatch(i -> !i.slots().isEmpty());
-		facts(ui, d, p, slots ? LEFT + 84 : LEFT, y, slots ? INNER - 84 : INNER, BOTTOM - y);
-
-		if (d.facts().isEmpty() && !slots) {
-			ui.text(LEFT, y, "Nothing to put in or take out", Style.DIM);
-		}
+		runs(ui, d, facts(ui, d, p, blocks(d.inventories(), progress(ui, d, 0)), POWER));
 	}
 
-	/** Its status, its energy and how far it is. */
-	static void head(Ui ui, EntityDetail d) {
-		ui.text(LEFT, TOP, Facts.status(d), Style.stateColor(d));
-		ui.text(LEFT, TOP + 11, energy(d), Style.DIM);
-
-		if (d.progress() > 0) {
-			ui.bar(LEFT + 126, TOP, INNER - 126, 7, d.progress() / 65535.0, 0xFFB07A24);
+	/** How far it is with what it does. */
+	static int progress(Ui ui, EntityDetail d, int y) {
+		if (d.progress() == 0) {
+			return y;
 		}
+
+		ui.bar(0, y, INNER, 9, d.progress() / 65535.0, Grey.DONE);
+		return y + 14;
 	}
 
-	/** Stacks the inventories; what does not fit is left to the facts to mention. */
-	void inventories(Ui ui, EntityDetail d, int y) {
-		for (EntityDetail.Inventory inv : d.inventories()) {
-			int rows = Math.min(2, (inv.slots().size() + COLUMNS - 1) / COLUMNS);
+	/** What it runs on. */
+	static int runs(Ui ui, EntityDetail d, int y) {
+		String energy = energy(d);
 
-			if (rows > 0 && y + 9 + rows * 18 <= BOTTOM + 4) {
-				ui.text(LEFT, y, inventoryName(inv), Style.DIM);
-				grid(inv, LEFT, y + 9, COLUMNS, 0, 2);
-				y += 11 + rows * 18;
-			}
+		if (energy.isEmpty()) {
+			return y;
 		}
+
+		ui.fit(0, y + 1, INNER, energy, Grey.DIM);
+		return y + 11;
 	}
 
-	/** Every fact, a value on a line of its own where it does not fit beside its label. */
-	static void facts(Ui ui, EntityDetail d, Protos p, int x, int y, int w, int h, int... without) {
-		List<Facts.Line> lines = new ArrayList<>();
-
+	/** A line for each fact, or two where the value does not fit beside its label. */
+	static int facts(Ui ui, EntityDetail d, Protos p, int y, int... without) {
 		for (Facts.Line l : Facts.lines(d, ThroughputClient.sim(), p, without)) {
-			if (ui.font.width(l.label()) + 6 + ui.font.width(l.value()) <= w - 6) {
-				lines.add(l);
-			} else {
-				lines.add(new Facts.Line(l.label(), ""));
-				lines.add(new Facts.Line("", l.value()));
+			boolean fits = ui.font.width(l.label()) + 6 + ui.font.width(l.value()) <= INNER;
+			ui.fact(0, y + 1, INNER, l.label(), fits ? l.value() : "");
+			y += 10;
+
+			if (!fits) {
+				ui.fact(0, y + 1, INNER, "", l.value());
+				y += 10;
 			}
 		}
 
-		int room = lines.size() * 10 > h ? w - 7 : w;
-		ui.rows("facts", x, y, w, h, 10, lines.size(), (i, at) -> ui.fact(x, at, room, lines.get(i).label(), lines.get(i).value()));
+		return y;
 	}
-
-	/** The facts the power page shows better. */
-	static final int[] POWER = {Layout.FACT_NETWORK, Layout.FACT_NET_SATISFACTION, Layout.FACT_NET_DEMAND, Layout.FACT_NET_SUPPLY,
-			Layout.FACT_NET_STORED, Layout.FACT_NET_CAPACITY};
 }

@@ -13,7 +13,7 @@ use tp_import::Bundle;
 use tp_sim::action::role;
 use tp_sim::stats::Count;
 use tp_sim::timing::{Stage, STAGES};
-use tp_sim::{Class, World};
+use tp_sim::{Class, EntityInfo, World, WorldBuilder};
 
 /// Opens the bundle, keeping only the surface `--surface` names, if any.
 fn bundle(args: &mut Args) -> Result<Bundle, String> {
@@ -65,6 +65,45 @@ pub fn import(mut args: Args) -> Outcome {
     let i = imported(&bundle(&mut args)?)?;
     print!("{}", i.summary);
     save(&i.world, &out)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// One of each machine, a few tiles apart, on an empty field that gives power for free.
+/// Rails and what runs on them are left out, for they do not stand alone.
+pub fn showroom(mut args: Args) -> Outcome {
+    let out = if args.rest.len() > 1 { args.rest.remove(1) } else { return Err("expected a bundle and a file to write".into()) };
+    let names = bundle(&mut args)?.names;
+    let protos = names.protos.clone();
+    let force = names.forces.find("player").map_or(ForceId(0), |i| ForceId(i as u8));
+    let mut b = WorldBuilder::new(protos.clone(), 7);
+    b.default_force(force);
+    let s = b.surface("showroom", Pos::from_tile(0, 0), Default::default());
+    b.free_power(s);
+    let land = protos.tiles.iter().position(|(_, t)| t.ground == 2).ok_or("no tile is grass")?;
+    for (cx, cy) in (0..6).flat_map(|x| (0..6).map(move |y| (x, y))) {
+        b.tiles(s, cx, cy, &[TileId(land as u16); 1024]);
+    }
+    let left_out = [Class::Inert, Class::Track, Class::RailSignal, Class::Stock, Class::Wall, Class::Nest, Class::Tree];
+    let (mut x, mut y, mut deep, mut n) = (4, 4, 0, 0);
+    for (i, (name, p)) in protos.entities.iter().enumerate() {
+        let id = EntityProtoId(i as u16);
+        if left_out.contains(&protos.class_of(id)) {
+            continue;
+        }
+        let (w, h) = (p.w as i32, p.h as i32);
+        if x + w > 186 {
+            (x, y, deep) = (4, y + deep + 3, 0);
+        }
+        let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+        let info = EntityInfo { pos, proto: id, surface: s, dir: Dir(0), quality: protos.plain(), force };
+        match b.entity(info) {
+            Ok(_) => n += 1,
+            Err(e) => println!("{name}: {e:?}"),
+        }
+        (x, deep) = (x + w + 3, deep.max(h));
+    }
+    println!("{n} kinds, down to row {}", y + deep);
+    save(&b.finish(), &out)?;
     Ok(ExitCode::SUCCESS)
 }
 

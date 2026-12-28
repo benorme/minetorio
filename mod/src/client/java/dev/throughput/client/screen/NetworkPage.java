@@ -22,7 +22,7 @@ final class NetworkPage {
 	void build(Ui ui, EntityDetail d, Protos p) {
 		Part.LogisticNetwork n = d.part(Part.LOGISTIC_NETWORK);
 		int y = 0;
-		ui.fact(0, y, SimScreen.WIDE, "Network " + n.id(), String.format(Locale.ROOT, "%,d roboports", n.roboports()));
+		ui.fact(0, y, SimScreen.WIDE, "Roboports", String.format(Locale.ROOT, "%,d", n.roboports()));
 		robots(ui, y + 11, "Logistic", n.logistic());
 		robots(ui, y + 22, "Building", n.construction());
 		ui.fact(0, y + 33, SimScreen.WIDE, "Charging, waiting for a pad", String.format(Locale.ROOT, "%,d, %,d", n.logistic().charging() + n.construction().charging(),

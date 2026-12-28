@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -64,6 +65,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	private static final int PICTURE = 92;
 	/** Behind the player and the machine, as in the game's own inventory. */
 	private static final int BACK = 0xFF000000;
+	private static final int SHUT = 0x70C02018;
+	static final int COLUMNS = INNER / 18;
 
 	interface Build {
 		void build(Ui ui, EntityDetail d, Protos p);
@@ -93,6 +96,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	private Box inside = new Box(0, 0, 0, 0);
 	private final List<Ui.Cell> dragged = new ArrayList<>();
 	private int dragButton = -1;
+	/** The cross of a chest is in hand. */
+	private boolean shutting;
 
 	SimScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title, CARRIED + GAP + PLATE, HIGH);
@@ -147,9 +152,9 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	 *
 	 * @param now the action that would leave everything as it is
 	 */
-	private record Edit<T>(Part<T> part, Function<T, Action> now, Function<T, Action> change) {
+	private record Edit<T>(Function<EntityDetail, @Nullable T> read, Function<T, Action> now, Function<T, Action> change) {
 		@Nullable Action apply(EntityDetail d, boolean changed) {
-			T t = d.part(this.part);
+			T t = this.read.apply(d);
 
 			try {
 				return t == null ? null : (changed ? this.change : this.now).apply(t);
@@ -167,8 +172,12 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	private byte[] sentBytes = {};
 	private int waited;
 
+	protected <T> void edit(Function<EntityDetail, @Nullable T> read, Function<T, Action> now, Function<T, Action> change) {
+		this.edits.add(new Edit<>(read, now, change));
+	}
+
 	protected <T> void edit(Part<T> part, Function<T, Action> now, Function<T, Action> change) {
-		this.edits.add(new Edit<>(part, now, change));
+		this.edits.add(new Edit<>(d -> d.part(part), now, change));
 	}
 
 	/** For settings that are changed in place. */
@@ -249,13 +258,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 
 	/** Whatever slots the machine has and its page did not show. */
 	private void rest(EntityDetail d) {
-		for (EntityDetail.Inventory inv : d.inventories()) {
-			if (!inv.slots().isEmpty() && this.ui.cells.stream().noneMatch(c -> c.role() == inv.role())) {
-				int y = this.ui.bottom() == 0 ? 0 : this.ui.bottom() + 4;
-				this.ui.text(0, y, inventoryName(inv), Grey.DIM);
-				grid(inv, 0, y + 10, 10);
-			}
-		}
+		blocks(d.inventories().stream().filter(i -> this.ui.cells.stream().noneMatch(c -> c.role() == i.role())).toList(), this.ui.bottom() == 0 ? 0 : this.ui.bottom() + 4);
 	}
 
 	/** Its name and state at the left, small buttons and the cross at the right. */
@@ -274,7 +277,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 
 		if (!state.isEmpty()) {
 			int color = stateColor(d);
-			this.ui.paint(EDGE, 18, (g, px, py, hot) -> Grey.dot(g, px, py, color));
+			this.ui.paint(EDGE, 18, 7, (g, px, py, hot) -> Grey.dot(g, px, py, color));
 			this.ui.fit(EDGE + 11, 18, x - EDGE - 15, state, Grey.TEXT);
 		}
 	}
@@ -380,6 +383,77 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		return y + Math.ceilDiv(n, columns) * 18;
 	}
 
+	/** Several with their names above, side by side as far as they fit; returns the y below them. */
+	protected int blocks(List<EntityDetail.Inventory> all, int y) {
+		int x = 0;
+		int below = y;
+
+		for (EntityDetail.Inventory inv : all) {
+			String name = nameOf(inv);
+			int w = Math.max(this.font.width(name), Math.min(COLUMNS, inv.slots().size()) * 18);
+
+			if (inv.slots().isEmpty()) {
+				continue;
+			}
+
+			if (x > 0 && x + w > INNER) {
+				x = 0;
+				y = below;
+			}
+
+			this.ui.text(x, y, name, Grey.DIM);
+			below = Math.max(below, grid(inv, x, y + 10, COLUMNS) + 4);
+			x += w + 8;
+		}
+
+		return below;
+	}
+
+	/** Those of them the machine has. */
+	protected static List<EntityDetail.Inventory> held(EntityDetail d, int... roles) {
+		return Arrays.stream(roles).mapToObj(d::inventory).filter(Objects::nonNull).toList();
+	}
+
+	/**
+	 * The places of a chest or wagon and, after the last, the cross that shuts places to machines: pressed and then put on a place,
+	 * it shuts that and all after it; pressed with some shut, it opens them all. Returns the y below.
+	 */
+	protected int storage(EntityDetail.Inventory inv, int y) {
+		int n = inv.slots().size();
+		int below = grid(inv, 0, y, COLUMNS);
+
+		if (!inv.is(Layout.INV_SETTINGS)) {
+			return below;
+		}
+
+		boolean open = inv.bar() >= n;
+		this.ui.add(n % COLUMNS * 18, y + n / COLUMNS * 18, 18, 18, "Shut places", (g, px, py, hot) -> {
+			Grey.button(g, px, py, 18, 18, hot, this.shutting);
+			Grey.shut(g, px + 1, py + 1);
+		}, b -> {
+			if (open) {
+				this.shutting = !this.shutting;
+			} else {
+				push(Action.setBar(this.menu.entity, inv.role(), n));
+			}
+		}, open ? Ui.tip("Shut places", "Machines leave shut places empty.", "Click, then click the first place to shut")
+				: Ui.tip("Open all places", "Machines may fill " + inv.bar() + " of " + n));
+		return Math.max(below, y + (n / COLUMNS + 1) * 18);
+	}
+
+	/** Puts the cross down on the place under the mouse. */
+	private boolean shut(double x, double y) {
+		Ui.Cell c = this.shutting ? cellAt(x, y) : null;
+
+		if (c == null || (c.flags() & Layout.INV_SETTINGS) == 0) {
+			return false;
+		}
+
+		push(Action.setBar(this.menu.entity, c.role(), c.index()));
+		this.shutting = false;
+		return true;
+	}
+
 	// ---- drawing ----
 
 	@Override
@@ -405,13 +479,16 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		}
 
 		Ui.Cell under = this.ui.covered() ? null : cellAt(g.mouseX(), g.mouseY());
+		boolean placing = this.shutting && under != null && (under.flags() & Layout.INV_SETTINGS) != 0;
 		this.ui.drawBase(g, () -> this.ui.cells.forEach(c -> {
 			Grey.slot(g, x + c.x() - 1, y + c.y() - 1);
 			boolean held = c.slot().count() > 0;
 			boolean ghost = !held && c.ghost() >= 0;
 			Icons.Icon icon = held ? icon(p, c.slot().item(), c.slot().quality()) : ghost ? icon(p, c.ghost(), p.baseQuality) : Icons.NONE;
+			EntityDetail.Inventory inv = (c.flags() & Layout.INV_SETTINGS) == 0 ? null : this.detail.inventory(c.role());
+			boolean shut = inv != null && c.index() >= (placing && under.role() == c.role() ? under.index() : inv.bar());
 			this.ui.hold(icon, x + c.x(), y + c.y(), held && icon != Icons.NONE ? count(c.slot().count()) : null, x + c.x() + 17, y + c.y() + 17,
-					ghost ? 0xB08B8B8B : 0, this.dragged.contains(c) || c == under);
+					shut ? SHUT : ghost ? 0xB08B8B8B : 0, this.dragged.contains(c) || c == under);
 		}));
 	}
 
@@ -508,7 +585,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		};
 	}
 
-	static String inventoryName(EntityDetail.Inventory inv) {
+	/** What its slots are called above them. */
+	protected String nameOf(EntityDetail.Inventory inv) {
 		return inv.is(Layout.INV_FILTERS) ? "Filters" : roleName(inv.role());
 	}
 
@@ -519,8 +597,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		case Layout.ROLE_OUTPUT -> "Output";
 		case Layout.ROLE_FUEL -> "Fuel";
 		case Layout.ROLE_MODULES -> "Modules";
-		case Layout.ROLE_BURNT -> "Spent";
-		case Layout.ROLE_TRASH -> "To be taken away";
+		case Layout.ROLE_BURNT -> "Burnt";
+		case Layout.ROLE_TRASH -> "Trash";
 		case Layout.ROLE_ROBOTS -> "Robots";
 		case Layout.ROLE_HAND -> "In hand";
 		case Layout.ROLE_LANE -> "Left lane";
@@ -604,7 +682,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		Protos p = protos();
 
-		if (this.ui.click(event.x() - this.leftPos, event.y() - this.topPos, event)) {
+		if (shut(event.x(), event.y()) || this.ui.click(event.x() - this.leftPos, event.y() - this.topPos, event)) {
 			refresh();
 			return true;
 		}
@@ -665,7 +743,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
-		if (this.ui.release()) {
+		// Drawn there with the button held down.
+		if (shut(event.x(), event.y()) || this.ui.release()) {
 			refresh();
 			return true;
 		}

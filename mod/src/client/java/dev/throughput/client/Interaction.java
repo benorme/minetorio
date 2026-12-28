@@ -4,9 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.screen.Facts;
-import dev.throughput.client.screen.PowerHistory;
+import dev.throughput.client.screen.Grey;
 import dev.throughput.client.screen.StatisticsScreen;
-import dev.throughput.client.screen.Style;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
@@ -216,7 +215,6 @@ public final class Interaction {
 	}
 
 	private static void tick(Minecraft mc) {
-		PowerHistory.tick(ThroughputClient.sim());
 		ThroughputClient.View view = ThroughputClient.view(mc.level);
 		ChunkData.Entity e = null;
 
@@ -412,9 +410,9 @@ public final class Interaction {
 
 		int w = 24 + mc.font.width(name) + (state.isEmpty() ? 0 : 10 + mc.font.width(state));
 		int x = (out.guiWidth() - w) / 2;
-		Style.plate(out, x, 6, w, 18);
-		Style.lamp(out, x + 7, 12, Style.stateColor(d));
-		out.text(mc.font, name, x + 17, 11, Style.TEXT, false);
-		out.text(mc.font, state, x + 27 + mc.font.width(name), 11, Style.AMBER, false);
+		Grey.panel(out, x, 5, w, 20);
+		Grey.dot(out, x + 7, 11, Grey.state(d));
+		out.text(mc.font, name, x + 17, 11, Grey.TEXT, false);
+		out.text(mc.font, state, x + 27 + mc.font.width(name), 11, Grey.DIM, false);
 	}
 }

@@ -13,6 +13,13 @@ public final class Grey {
 	public static final int TEXT = 0xFF404040;
 	public static final int DIM = 0xFF6B6B6B;
 	static final int RED = 0xFFA02020;
+	static final int GREEN = 0xFF2E6F1E;
+	static final int AMBER = 0xFF8A5A00;
+	/** How far something is. */
+	static final int DONE = 0xFF6FA83C;
+	static final int BONUS = 0xFF5A7FC0;
+	/** Over what one has chosen in a list. */
+	static final int CHOSEN = 0x70FFFFFF;
 	/** What a machine is doing: the same three everywhere. */
 	static final int GOES = 0xFF4CA83A;
 	static final int WAITS = 0xFFE3B32B;
@@ -24,6 +31,7 @@ public final class Grey {
 	private static final int SLOT = 0xFF8B8B8B;
 	static final int TAB_WIDTH = 26;
 	static final int TAB_HEIGHT = 32;
+	private static final Identifier ARROW = Identifier.withDefaultNamespace("container/furnace/burn_progress");
 	private static final Identifier SCROLLER = Identifier.withDefaultNamespace("widget/scroller");
 	private static final Identifier SCROLLER_BACK = Identifier.withDefaultNamespace("widget/scroller_background");
 
@@ -122,6 +130,16 @@ public final class Grey {
 
 		if (on) {
 			sprite(g, "icon/checkmark", x + 1, y + 2, 9, 8);
+		}
+	}
+
+	/** The furnace's arrow, 24 by 16, filled as far as something is done. */
+	static void arrow(GuiGraphicsExtractor g, int x, int y, double done) {
+		g.blitSprite(GuiPipeline.TEXTURED, ARROW, x, y, 24, 16, SLOT);
+		int n = (int) Math.round(24 * Math.clamp(done, 0, 1));
+
+		if (n > 0) {
+			g.blitSprite(GuiPipeline.TEXTURED, ARROW, 24, 16, 0, 0, x, y, n, 16);
 		}
 	}
 

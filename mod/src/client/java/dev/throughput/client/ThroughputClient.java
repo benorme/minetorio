@@ -5,6 +5,7 @@ import dev.throughput.client.render.Distance;
 import dev.throughput.mixin.CreativeModeTabsAccessor;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.GalleryLabels;
+import dev.throughput.client.render.MachinePicture;
 import dev.throughput.client.render.Models;
 import dev.throughput.client.render.PartModel;
 import dev.throughput.client.render.SimItemModel;
@@ -129,6 +130,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 		Interaction.register();
 		SimScreens.register();
+		MachinePicture.register();
 	}
 
 	/** Picks up a sim being opened, replaced or closed, and changes of level. */

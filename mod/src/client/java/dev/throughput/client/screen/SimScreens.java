@@ -23,6 +23,8 @@ public final class SimScreens {
 	private static SimScreen create(SimMenu menu, Inventory inventory, Component title) {
 		return switch (menu.entityClass) {
 		case Layout.CLASS_CHEST -> new ChestScreen(menu, inventory, title);
+		case Layout.CLASS_INSERTER -> new ArmScreen(menu, inventory, title);
+		case Layout.CLASS_POLE -> new PoleScreen(menu, inventory, title);
 		case Layout.CLASS_CRAFTER -> new CrafterScreen(menu, inventory, title);
 		case Layout.CLASS_DEVICE -> new DeviceScreen(menu, inventory, title);
 		case Layout.CLASS_PIPE, Layout.CLASS_PUMP, Layout.CLASS_BOILER, Layout.CLASS_GENERATOR, Layout.CLASS_REACTOR -> new FluidScreen(menu, inventory, title);

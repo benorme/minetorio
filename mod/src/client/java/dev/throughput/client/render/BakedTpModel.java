@@ -195,6 +195,10 @@ public final class BakedTpModel {
 		}
 	}
 
+	/** The faces of one part, in blocks in its own space, for a picture on a screen. */
+	record Piece(int part, TpModel.Part of, List<BakedQuad> quads) {
+	}
+
 	/** Blocks to a model unit: how big models are drawn. */
 	static final float BLOCK = (float) Scale.BLOCKS_PER_TILE / ModelBox.UNITS;
 	/** How far off, of full brightness, the light of a face may be anywhere before it is cut finer. */
@@ -213,6 +217,7 @@ public final class BakedTpModel {
 	private volatile @Nullable List<Group> running;
 	/** All of the model, for things that are drawn whole wherever they are. */
 	private volatile @Nullable List<Group> whole;
+	private @Nullable List<Piece> pieces;
 	/** How far any of it reaches from its middle, across the ground, in blocks. */
 	private final float reach;
 	private final boolean touches;
@@ -323,6 +328,25 @@ public final class BakedTpModel {
 	List<Group> whole() {
 		List<Group> got = this.whole;
 		return got != null ? got : (this.whole = gather(true, false));
+	}
+
+	/** All of the model, part by part. Render thread. */
+	List<Piece> pieces() {
+		if (this.pieces == null) {
+			List<Piece> out = new ArrayList<>();
+
+			for (int i = 0; i < this.model.parts().size(); i++) {
+				TpModel.Part p = this.model.parts().get(i);
+
+				if (p.lod() != TpModel.Part.FAR && !p.quads().isEmpty()) {
+					out.add(new Piece(i, p, moving(i)));
+				}
+			}
+
+			this.pieces = List.copyOf(out);
+		}
+
+		return this.pieces;
 	}
 
 	private record Key(int part, String shapes, float idle, float unpowered, float blink) {

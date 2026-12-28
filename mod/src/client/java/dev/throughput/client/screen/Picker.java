@@ -240,7 +240,7 @@ final class Picker implements Ui.Overlay {
 		this.high = Math.min(212, ui.screenHigh - 4 - (above ? OUT : 0) - (below ? OUT : 0));
 		this.left = (ui.screenWide - WIDE) / 2;
 		this.top = (ui.screenHigh - this.high + (above ? OUT : 0) - (below ? OUT : 0)) / 2;
-		ui.paint(0, 0, (g, x, y, hot) -> g.fill(x, y, x + ui.screenWide, y + ui.screenHigh, 0x90101010));
+		ui.paint(0, 0, 0, (g, x, y, hot) -> g.fill(x, y, x + ui.screenWide, y + ui.screenHigh, 0x90101010));
 
 		for (int i = 0; above && i < Math.min(groups.size(), 2 * TABS); i++) {
 			if (groups.get(i) != open) {
@@ -314,7 +314,7 @@ final class Picker implements Ui.Overlay {
 
 		for (int i = 0; grades.size() > 1 && i < grades.size(); i++) {
 			int q = grades.get(i);
-			ui.button(x + INNER - (grades.size() - i) * 18, bottom, Icons.quality(p, q), q == this.quality, Names.of(Names.Kind.QUALITY, p.qualities.get(q).name()).getString(),
+			ui.button(x + INNER - (grades.size() - i) * 18, bottom, Icons.grade(p, q), q == this.quality, Names.of(Names.Kind.QUALITY, p.qualities.get(q).name()).getString(),
 					() -> this.quality = q);
 		}
 

@@ -86,7 +86,7 @@ final class Icons {
 	}
 
 	/** As many notches as things of that quality have, large. */
-	static Icon quality(Protos p, int quality) {
+	static Icon grade(Protos p, int quality) {
 		int n = quality == p.baseQuality ? 0 : Math.clamp(p.qualities.get(quality).level(), 1, 5);
 		return (g, f, x, y) -> {
 			for (int i = 0; i < Math.max(1, n); i++) {
