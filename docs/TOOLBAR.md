@@ -46,6 +46,10 @@ Whoever uses none of this has Minecraft's toolbar, unchanged, in a world with a 
 - **What is in hand** is never taken out of it, except by changing rows. A set slot holding something else (an emptied bucket, what came
   from the off hand) gets its own thing back when there is some in the bag and another slot is in hand.
 - **Taking a set slot in hand** that is empty fetches its thing from elsewhere in the bar too.
+- **Laying a row with the button held** goes on over the end of a stack: the next one is in the hand at once, and the row has no gap.
+  If the slot is for something else and gets that back, the button must be let go before that is laid.
+- **The pick key** takes the slot that has the thing, or the empty one that waits for it; a slot that waits for something else is
+  taken only if no other is free, and gets its own back once another slot is in hand. What is picked is of the row in hand.
 - **Shift and a click on a set slot** puts its stack into the bag, and it comes straight back: that is what the slot is for. K clears it.
 - **Dying** leaves the rows; the things drop as always. The factory's items leave their icons.
 - **Several players.** Rows are saved with each player on the server and sent to nobody else. The client only asks (*row 3*, *set place
@@ -66,7 +70,8 @@ Whoever types in a search field writes letters with them.
 
 `bar/Bag` lays out the bag (knows nothing of the game, unit tests), `bar/Rows` is what is remembered, `bar/Toolbar` the server's part and
 what the hooks in `mixin/` ask; `client/bar/Bar` has keys, numbers and drawing, `client/screen/RowsScreen` the rows. `ToolbarClientTest` plays
-all of it with keys and mouse: `./gradlew runClientGameTest -Ponly=ToolbarClientTest`.
+all of it with keys and mouse: `./gradlew runClientGameTest -Ponly=ToolbarClientTest`; `PlacingClientTest` has what
+picking and laying make of the rows.
 
 ## Taken over
 

@@ -227,6 +227,13 @@ public final class PlacingClientTest implements FabricClientGameTest {
 	private void backwards() {
 		hold(BELT, 40);
 		look(40.5, 40.5, 40.5, 38.5);
+
+		// A turn stays with the game, also one of the test before this one.
+		for (int i = 0; i < 3 && ghost().dir() != NORTH; i++) {
+			this.input.pressKey(Interaction.ROTATE);
+			this.context.waitTicks(2);
+		}
+
 		int before = this.refused.get();
 		same("first, where one points", "40,38", tile(ghost()));
 		this.input.holdKey(o -> o.keyUse);
