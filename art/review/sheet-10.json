@@ -1,0 +1,88 @@
+{
+ "name": "sheet-10",
+ "title": "Field Plant: review sheet 10 (items 69 to 77)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Train, from your number 28 (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 69,
+     "slug": "fp-train-d",
+     "key": "locomotive",
+     "name": "Train: low wedge",
+     "note": "Wedge-nosed diesel; one red blade from prow to last wagon"
+    },
+    {
+     "n": 70,
+     "slug": "fp-train-e",
+     "key": "locomotive",
+     "name": "Train: shovel nose",
+     "note": "Shovel-nose express diesel; one flat slope from coupler to roof"
+    },
+    {
+     "n": 71,
+     "slug": "fp-train-f",
+     "key": "locomotive",
+     "name": "Train: gas turbine",
+     "note": "Gas-turbine freight unit; the whole nose is one air intake"
+    }
+   ]
+  },
+  {
+   "title": "Offshore pump (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 72,
+     "slug": "fp-offshore-pump-a",
+     "key": "offshore-pump",
+     "name": "Pump: screw",
+     "note": "Archimedes screw; lifts lake water up a trough into its tank"
+    },
+    {
+     "n": 73,
+     "slug": "fp-offshore-pump-b",
+     "key": "offshore-pump",
+     "name": "Pump: jetty",
+     "note": "River-intake jetty: pump column in the lake, one fat pipe ashore"
+    },
+    {
+     "n": 74,
+     "slug": "fp-offshore-pump-c",
+     "key": "offshore-pump",
+     "name": "Pump: big snail casing",
+     "note": "Irrigation pump set; the trunk plunges through a trash screen"
+    }
+   ]
+  },
+  {
+   "title": "Roboport (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 75,
+     "slug": "fp-roboport-a",
+     "key": "roboport",
+     "name": "Roboport: landing port",
+     "note": "Drone dock and flight deck; a copper charging coil on each corner"
+    },
+    {
+     "n": 76,
+     "slug": "fp-roboport-b",
+     "key": "roboport",
+     "name": "Roboport: comms hub",
+     "note": "Cell-mast aerials over a hive of docked robots; four copper coils"
+    },
+    {
+     "n": 77,
+     "slug": "fp-roboport-c",
+     "key": "roboport",
+     "name": "Roboport: charging coils",
+     "note": "Wireless-charging coils round an aircraft lift; robots racked below"
+    }
+   ]
+  }
+ ]
+}

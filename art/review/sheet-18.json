@@ -1,0 +1,98 @@
+{
+ "name": "sheet-18",
+ "title": "Field Plant: review sheet 18 (items 131 to 137)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Train stop, modern (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 131,
+     "slug": "fp-train-stop-a",
+     "key": "train-stop",
+     "name": "Train stop: loading-point post",
+     "note": "Loading-point post; sign and stop board light when a train is due",
+     "shapes": [
+      0,
+      1
+     ]
+    },
+    {
+     "n": 132,
+     "slug": "fp-train-stop-b",
+     "key": "train-stop",
+     "name": "Train stop: scanner gantry",
+     "note": "Wagon-number reader gantry; board and lamps light when a train is due",
+     "shapes": [
+      0,
+      1
+     ]
+    },
+    {
+     "n": 133,
+     "slug": "fp-train-stop-c",
+     "key": "train-stop",
+     "name": "Train stop: steel platform",
+     "note": "Modular temporary platform; bars of lamps light when a train is due",
+     "shapes": [
+      0,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Rocket silo",
+   "same": false,
+   "items": [
+    {
+     "n": 134,
+     "slug": "fp-rocket-silo",
+     "key": "rocket-silo",
+     "name": "Rocket silo",
+     "note": "Lift-launch missile silo; two hinged leaves, four hold-down claws"
+    },
+    {
+     "n": 135,
+     "slug": "fp-rocket-silo",
+     "key": "rocket-silo-rocket",
+     "name": "Rocket",
+     "note": "Clustered-tank freight booster; one engine under each of eight tanks"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-rocket-silo/sheets/look-cycle.png",
+     "caption": "Closed, opening, raising the rocket, launching"
+    }
+   ]
+  },
+  {
+   "title": "Space platform",
+   "same": false,
+   "items": [
+    {
+     "n": 136,
+     "slug": "fp-space-hub",
+     "key": "space-platform-hub",
+     "name": "Space platform hub",
+     "note": "Station node: four modules in a pinwheel, eight berths, four pod docks"
+    },
+    {
+     "n": 137,
+     "slug": "fp-space-hub",
+     "key": "cargo-bay",
+     "name": "Cargo bay",
+     "note": "Logistics module on end: cargo doors, a berth each side, a dock on top"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-space-hub/sheets/station-iso.png",
+     "caption": "The hub with cargo bays joined to it"
+    }
+   ]
+  }
+ ]
+}

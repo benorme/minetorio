@@ -1,0 +1,84 @@
+{
+ "name": "sheet-16",
+ "title": "Field Plant: review sheet 16 (items 118 to 124)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Late production",
+   "same": false,
+   "items": [
+    {
+     "n": 118,
+     "slug": "fp-foundry",
+     "key": "foundry",
+     "name": "Foundry",
+     "note": "Smelter's casting wheel; castings cool from white to grey as it turns"
+    },
+    {
+     "n": 119,
+     "slug": "fp-electromagnetic-plant",
+     "key": "electromagnetic-plant",
+     "name": "Electromagnetic plant",
+     "note": "Epstein frame: a coil on each side of a lapped, laminated core"
+    }
+   ]
+  },
+  {
+   "title": "Living things",
+   "same": false,
+   "items": [
+    {
+     "n": 120,
+     "slug": "fp-agricultural-tower",
+     "key": "agricultural-tower",
+     "name": "Agricultural tower",
+     "note": "Tower crane with a timber harvester's claw; seedlings under glass"
+    },
+    {
+     "n": 121,
+     "slug": "fp-captive-nest",
+     "key": "captive-biter-spawner",
+     "name": "Captive nest",
+     "note": "Column-guided gasholder; the nest swells where the gas bell rose"
+    }
+   ]
+  },
+  {
+   "title": "Storms",
+   "same": false,
+   "items": [
+    {
+     "n": 122,
+     "slug": "fp-lightning",
+     "key": "lightning-rod",
+     "name": "Lightning rod",
+     "note": "Lightning mast on a surge arrester; a yellow sleeve shows charge"
+    },
+    {
+     "n": 123,
+     "slug": "fp-lightning",
+     "key": "lightning-collector",
+     "name": "Lightning collector (idle, struck)",
+     "note": "Mast on porcelain legs; strikes jump the copper balls to capacitors",
+     "shapes": [
+      0,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Space platform",
+   "same": false,
+   "items": [
+    {
+     "n": 124,
+     "slug": "fp-asteroid-collector",
+     "key": "asteroid-collector",
+     "name": "Asteroid collector",
+     "note": "Two station robot arms take turns raking rock into an open hold"
+    }
+   ]
+  }
+ ]
+}

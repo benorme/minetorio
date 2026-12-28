@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 52,
+ "next_number": 138,
  "items": [
   {
    "key": "transport-belt",
@@ -14,10 +14,11 @@
   {
    "key": "fast-transport-belt",
    "family": "Belts",
-   "status": "review",
+   "status": "approved",
    "design": "fp-belt-tiers",
    "n": 46,
-   "sheet": "sheet-07"
+   "sheet": "sheet-07",
+   "said": "46-51 accepted (2026-12-28)"
   },
   {
    "key": "express-transport-belt",
@@ -31,66 +32,92 @@
   {
    "key": "turbo-transport-belt",
    "family": "Belts",
-   "status": "review",
+   "status": "approved",
    "design": "fp-belt-tiers",
    "n": 47,
-   "sheet": "sheet-07"
+   "sheet": "sheet-07",
+   "said": "46-51 accepted (2026-12-28)"
   },
   {
    "key": "underground-belt",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-underground-belts"
+   "status": "approved",
+   "design": "fp-underground-belts",
+   "n": 56,
+   "sheet": "sheet-08",
+   "said": "52-59 accepted (2026-12-28)"
   },
   {
    "key": "fast-underground-belt",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-underground-belts"
+   "status": "approved",
+   "design": "fp-underground-belts",
+   "n": 57,
+   "sheet": "sheet-08",
+   "said": "52-59 accepted (2026-12-28)"
   },
   {
    "key": "express-underground-belt",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-underground-belts"
+   "status": "approved",
+   "design": "fp-underground-belts",
+   "n": 58,
+   "sheet": "sheet-08",
+   "said": "52-59 accepted (2026-12-28)"
   },
   {
    "key": "turbo-underground-belt",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-underground-belts"
+   "status": "approved",
+   "design": "fp-underground-belts",
+   "n": 59,
+   "sheet": "sheet-08",
+   "said": "52-59 accepted (2026-12-28)"
   },
   {
    "key": "splitter",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-splitters"
+   "status": "approved",
+   "design": "fp-splitters",
+   "n": 52,
+   "sheet": "sheet-08",
+   "said": "52-59 accepted (2026-12-28)"
   },
   {
    "key": "fast-splitter",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-splitters"
+   "status": "approved",
+   "design": "fp-splitters",
+   "n": 53,
+   "sheet": "sheet-08",
+   "said": "52-59 accepted (2026-12-28)"
   },
   {
    "key": "express-splitter",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-splitters"
+   "status": "approved",
+   "design": "fp-splitters",
+   "n": 54,
+   "sheet": "sheet-08",
+   "said": "52-59 accepted (2026-12-28)"
   },
   {
    "key": "turbo-splitter",
    "family": "Belts",
-   "status": "drawing",
-   "design": "fp-splitters"
+   "status": "approved",
+   "design": "fp-splitters",
+   "n": 55,
+   "sheet": "sheet-08",
+   "said": "52-59 accepted (2026-12-28)"
   },
   {
    "key": "burner-inserter",
    "family": "Inserters",
-   "status": "review",
+   "status": "approved",
    "design": "fp-burner-inserter",
    "n": 48,
-   "sheet": "sheet-07"
+   "sheet": "sheet-07",
+   "said": "46-51 accepted (2026-12-28)"
   },
   {
    "key": "inserter",
@@ -104,10 +131,11 @@
   {
    "key": "long-handed-inserter",
    "family": "Inserters",
-   "status": "review",
+   "status": "approved",
    "design": "fp-long-handed-inserter",
    "n": 49,
-   "sheet": "sheet-07"
+   "sheet": "sheet-07",
+   "said": "46-51 accepted (2026-12-28)"
   },
   {
    "key": "fast-inserter",
@@ -121,30 +149,38 @@
   {
    "key": "bulk-inserter",
    "family": "Inserters",
-   "status": "drawing",
-   "design": "fp-bulk-inserters"
+   "status": "approved",
+   "design": "fp-bulk-inserters",
+   "n": 84,
+   "sheet": "sheet-11",
+   "said": "84 accepted (2026-12-28)"
   },
   {
    "key": "stack-inserter",
    "family": "Inserters",
-   "status": "drawing",
-   "design": "fp-bulk-inserters"
+   "status": "approved",
+   "design": "fp-bulk-inserters",
+   "n": 85,
+   "sheet": "sheet-11",
+   "said": "85 accepted (2026-12-28)"
   },
   {
    "key": "wooden-chest",
    "family": "Chests",
-   "status": "review",
+   "status": "approved",
    "design": "fp-early-chests",
    "n": 50,
-   "sheet": "sheet-07"
+   "sheet": "sheet-07",
+   "said": "46-51 accepted (2026-12-28)"
   },
   {
    "key": "iron-chest",
    "family": "Chests",
-   "status": "review",
+   "status": "approved",
    "design": "fp-early-chests",
    "n": 51,
-   "sheet": "sheet-07"
+   "sheet": "sheet-07",
+   "said": "46-51 accepted (2026-12-28)"
   },
   {
    "key": "steel-chest",
@@ -158,32 +194,77 @@
   {
    "key": "storage-chest",
    "family": "Chests",
-   "status": "drawing",
-   "design": "fp-logistic-chests"
+   "status": "choices",
+   "design": "fp-logistic-chests",
+   "n": 60,
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "passive-provider-chest",
    "family": "Chests",
-   "status": "drawing",
-   "design": "fp-logistic-chests"
+   "status": "choices",
+   "design": "fp-logistic-chests",
+   "n": 61,
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "active-provider-chest",
    "family": "Chests",
-   "status": "drawing",
-   "design": "fp-logistic-chests"
+   "status": "choices",
+   "design": "fp-logistic-chests",
+   "n": 62,
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "requester-chest",
    "family": "Chests",
-   "status": "drawing",
-   "design": "fp-logistic-chests"
+   "status": "choices",
+   "design": "fp-logistic-chests",
+   "n": 63,
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "buffer-chest",
    "family": "Chests",
-   "status": "drawing",
-   "design": "fp-logistic-chests"
+   "status": "choices",
+   "design": "fp-logistic-chests",
+   "n": 64,
+   "sheet": "sheet-09",
+   "base": "fp-logistic-chests",
+   "choices": [
+    "fp-robot-chests-a",
+    "fp-robot-chests-b",
+    "fp-robot-chests-c"
+   ],
+   "said": "60-64 rejected - too arcadey and not obviously storage chests. I like the high tech look but it needs a little something to sell that it's a real thing and not a game object. Some more realism. But broadly decent. (2026-12-28)"
   },
   {
    "key": "assembling-machine-1",
@@ -233,8 +314,8 @@
   {
    "key": "steel-furnace",
    "family": "Smelting",
-   "status": "choices",
-   "said": "The steel furnace is the worst design so far and needs a redo - something that looks metallic and looks like an industrial wood burning stove. | 23 would be good but please remove the weird ridges on the edges, let me check it first (2026-12-27) | steel furnace 45 rejected, it shouldnt be a steep pyramid, more boxy but on the right track (2026-12-28)",
+   "status": "approved",
+   "said": "The steel furnace is the worst design so far and needs a redo - something that looks metallic and looks like an industrial wood burning stove. | 23 would be good but please remove the weird ridges on the edges, let me check it first (2026-12-27) | steel furnace 45 rejected, it shouldnt be a steep pyramid, more boxy but on the right track (2026-12-28) | 78 accepted (2026-12-28)",
    "choices": [
     "fp-steel-furnace-d",
     "fp-steel-furnace-e",
@@ -243,12 +324,15 @@
    "numbers": [
     21,
     22,
-    23
+    23,
+    78,
+    79,
+    80
    ],
    "fix": "fp-steel-furnace-c",
-   "n": 45,
+   "n": 78,
    "sheet": "sheet-06",
-   "design": "fp-steel-furnace-c",
+   "design": "fp-steel-furnace-d",
    "base": "fp-steel-furnace-c"
   },
   {
@@ -261,13 +345,20 @@
   {
    "key": "foundry",
    "family": "Smelting",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-foundry",
+   "n": 118,
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "burner-mining-drill",
    "family": "Mining",
-   "status": "drawing",
-   "design": "fp-burner-mining-drill"
+   "status": "approved",
+   "design": "fp-burner-mining-drill",
+   "n": 86,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "electric-mining-drill",
@@ -302,7 +393,11 @@
   {
    "key": "biolab",
    "family": "Science",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-biolab",
+   "n": 117,
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "beacon",
@@ -345,14 +440,18 @@
   {
    "key": "pipe-to-ground",
    "family": "Fluids and refining",
-   "status": "drawing",
-   "design": "fp-pipe-fittings"
+   "status": "review",
+   "design": "fp-pipe-fittings",
+   "n": 126,
+   "sheet": "sheet-17"
   },
   {
    "key": "pump",
    "family": "Fluids and refining",
-   "status": "drawing",
-   "design": "fp-pipe-fittings"
+   "status": "review",
+   "design": "fp-pipe-fittings",
+   "n": 127,
+   "sheet": "sheet-17"
   },
   {
    "key": "storage-tank",
@@ -366,16 +465,21 @@
   {
    "key": "offshore-pump",
    "family": "Fluids and refining",
-   "status": "choices",
-   "design": "fp-offshore-pump",
-   "n": 33,
+   "status": "approved",
+   "design": "fp-offshore-pump-c",
+   "n": 74,
    "sheet": "sheet-04",
    "choices": [
     "fp-offshore-pump-a",
     "fp-offshore-pump-b",
     "fp-offshore-pump-c"
    ],
-   "said": "33 offshore pump rejected, hard to tell what it is (2026-12-28)"
+   "said": "33 offshore pump rejected, hard to tell what it is (2026-12-28) | 74 accepted (2026-12-28)",
+   "numbers": [
+    72,
+    73,
+    74
+   ]
   },
   {
    "key": "chemical-plant",
@@ -406,8 +510,11 @@
   {
    "key": "medium-electric-pole",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-medium-electric-pole"
+   "status": "approved",
+   "design": "fp-medium-electric-pole",
+   "n": 65,
+   "sheet": "sheet-09",
+   "said": "65 accepted (2026-12-28)"
   },
   {
    "key": "big-electric-pole",
@@ -448,8 +555,11 @@
   {
    "key": "steam-turbine",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-steam-turbine"
+   "status": "approved",
+   "design": "fp-steam-turbine",
+   "n": 99,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "solar-panel",
@@ -472,20 +582,34 @@
   {
    "key": "nuclear-reactor",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-nuclear-reactor"
+   "status": "choices",
+   "design": "fp-nuclear-reactor",
+   "n": 97,
+   "sheet": "sheet-13",
+   "choices": [
+    "fp-reactor-a",
+    "fp-reactor-b",
+    "fp-reactor-c"
+   ],
+   "said": "97 has good points like the glowing pool but overall colour is wrong and too over the place. Shape could do with some more work too. A good slightly dark green should mean everything nuclear related. A consistent and vibrant dark green uranium glow. (2026-12-28)"
   },
   {
    "key": "heat-exchanger",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-heat"
+   "status": "approved",
+   "design": "fp-heat",
+   "n": 101,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "heat-pipe",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-heat"
+   "status": "approved",
+   "design": "fp-heat",
+   "n": 102,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "straight-rail",
@@ -499,54 +623,94 @@
   {
    "key": "rail-support",
    "family": "Rail",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-rail-support",
+   "n": 87,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "train-stop",
    "family": "Rail",
-   "status": "drawing",
-   "design": "fp-rail-furniture"
+   "status": "choices",
+   "design": "fp-rail-furniture",
+   "n": 66,
+   "sheet": "sheet-09",
+   "choices": [
+    "fp-train-stop-a",
+    "fp-train-stop-b",
+    "fp-train-stop-c"
+   ],
+   "said": "66 rejected - too old timey (2026-12-28)",
+   "numbers": [
+    131,
+    132,
+    133
+   ]
   },
   {
    "key": "rail-signal",
    "family": "Rail",
-   "status": "drawing",
-   "design": "fp-rail-furniture"
+   "status": "choices",
+   "design": "fp-rail-furniture",
+   "n": 67,
+   "sheet": "sheet-09",
+   "choices": [
+    "fp-signals-a",
+    "fp-signals-b",
+    "fp-signals-c"
+   ],
+   "said": "67&68 rejected try a few different approaches (2026-12-28)"
   },
   {
    "key": "rail-chain-signal",
    "family": "Rail",
-   "status": "drawing",
-   "design": "fp-rail-furniture"
+   "status": "choices",
+   "design": "fp-rail-furniture",
+   "n": 68,
+   "sheet": "sheet-09",
+   "choices": [
+    "fp-signals-a",
+    "fp-signals-b",
+    "fp-signals-c"
+   ],
+   "said": "67&68 rejected try a few different approaches (2026-12-28)"
   },
   {
    "key": "locomotive",
    "family": "Rail",
    "status": "choices",
-   "said": "The train needs redoing to look faster and more sleek yet still industrial. The train colour should be more reddy than mauve/maroon. | 28 is a good train start but I'd like it to look a bit cooler / less silly, give a few more from that as a base (2026-12-28)",
+   "said": "The train needs redoing to look faster and more sleek yet still industrial. The train colour should be more reddy than mauve/maroon. | 28 is a good train start but I'd like it to look a bit cooler / less silly, give a few more from that as a base (2026-12-28) | 69-71 rejected. Lets start over on this from the original idea. Freight train that isn't totally boxy and boring. something a bit sleek but functional and well considered to be iconic form (2026-12-28)",
    "choices": [
-    "fp-train-d",
-    "fp-train-e",
-    "fp-train-f"
+    "fp-loco-a",
+    "fp-loco-b",
+    "fp-loco-c",
+    "fp-loco-d",
+    "fp-loco-e",
+    "fp-loco-f"
    ],
    "numbers": [
     28,
     29,
-    30
-   ],
-   "base": "fp-train-a"
+    30,
+    69,
+    70,
+    71
+   ]
   },
   {
    "key": "cargo-wagon",
    "family": "Rail",
    "status": "choices",
-   "said": "The carriages of black works foundry look pretty good. The train colour should be more reddy than mauve/maroon.",
+   "said": "The carriages of black works foundry look pretty good. The train colour should be more reddy than mauve/maroon. | 69-71 rejected. Lets start over on this from the original idea. Freight train that isn't totally boxy and boring. something a bit sleek but functional and well considered to be iconic form (2026-12-28)",
    "choices": [
-    "fp-train-d",
-    "fp-train-e",
-    "fp-train-f"
-   ],
-   "base": "fp-train-a"
+    "fp-loco-a",
+    "fp-loco-b",
+    "fp-loco-c",
+    "fp-loco-d",
+    "fp-loco-e",
+    "fp-loco-f"
+   ]
   },
   {
    "key": "fluid-wagon",
@@ -561,83 +725,114 @@
   {
    "key": "roboport",
    "family": "Robots",
-   "status": "choices",
-   "design": "fp-roboport",
-   "n": 36,
+   "status": "approved",
+   "design": "fp-roboport-b",
+   "n": 76,
    "sheet": "sheet-04",
    "choices": [
     "fp-roboport-a",
     "fp-roboport-b",
     "fp-roboport-c"
    ],
-   "said": "36 rejected, shouldn't look like a control tower, more like a landing port and robot comms array hub with charging coils or something like that (2026-12-28)"
+   "said": "36 rejected, shouldn't look like a control tower, more like a landing port and robot comms array hub with charging coils or something like that (2026-12-28) | 76 accepted (2026-12-28)",
+   "numbers": [
+    75,
+    76,
+    77
+   ]
   },
   {
    "key": "logistic-robot",
    "family": "Robots",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-robots"
   },
   {
    "key": "construction-robot",
    "family": "Robots",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-robots"
   },
   {
    "key": "small-lamp",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-circuit-fixtures"
+   "status": "approved",
+   "design": "fp-circuit-fixtures",
+   "n": 104,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "arithmetic-combinator",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-combinators"
+   "status": "approved",
+   "design": "fp-combinators",
+   "n": 89,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "decider-combinator",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-combinators"
+   "status": "approved",
+   "design": "fp-combinators",
+   "n": 90,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "selector-combinator",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-combinators"
+   "status": "approved",
+   "design": "fp-combinators",
+   "n": 91,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "constant-combinator",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-combinators"
+   "status": "approved",
+   "design": "fp-combinators",
+   "n": 92,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "power-switch",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-circuit-fixtures"
+   "status": "approved",
+   "design": "fp-circuit-fixtures",
+   "n": 105,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "programmable-speaker",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-circuit-fixtures"
+   "status": "approved",
+   "design": "fp-circuit-fixtures",
+   "n": 106,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "display-panel",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-circuit-fixtures"
+   "status": "approved",
+   "design": "fp-circuit-fixtures",
+   "n": 107,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "stone-wall",
    "family": "Defence",
-   "status": "choices",
-   "n": 14,
+   "status": "approved",
+   "n": 81,
    "sheet": "sheet-01",
-   "design": "bw-field",
-   "said": "14 wall is decent but I'd like a few quite different versions to check out. | all 42-44 walls rejected, they should still be concrete - think big concrete prefab walls (2026-12-28)",
+   "design": "fp-stone-wall-d",
+   "said": "14 wall is decent but I'd like a few quite different versions to check out. | all 42-44 walls rejected, they should still be concrete - think big concrete prefab walls (2026-12-28) | 81 accepted (2026-12-28)",
    "choices": [
     "fp-stone-wall-d",
     "fp-stone-wall-e",
@@ -646,13 +841,19 @@
    "numbers": [
     42,
     43,
-    44
+    44,
+    81,
+    82,
+    83
    ]
   },
   {
    "key": "gate",
    "family": "Defence",
-   "status": "todo"
+   "status": "review",
+   "design": "fp-gate",
+   "n": 125,
+   "sheet": "sheet-17"
   },
   {
    "key": "gun-turret",
@@ -666,34 +867,62 @@
   {
    "key": "laser-turret",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-laser-turret"
+   "status": "choices",
+   "design": "fp-laser-turret",
+   "n": 93,
+   "sheet": "sheet-13",
+   "choices": [
+    "fp-laser-turret-a",
+    "fp-laser-turret-b",
+    "fp-laser-turret-c"
+   ],
+   "base": "fp-laser-turret",
+   "said": "93 is good but the actual lazer aperture should look more like a lazer gun than a telescope (2026-12-28)"
   },
   {
    "key": "flamethrower-turret",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-flamethrower-turret"
+   "status": "approved",
+   "design": "fp-flamethrower-turret",
+   "n": 103,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "artillery-turret",
    "family": "Defence",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-artillery-turret",
+   "n": 95,
+   "sheet": "sheet-13",
+   "said": "94-96 accepted (2026-12-28)"
   },
   {
    "key": "rocket-turret",
    "family": "Defence",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-rocket-turret",
+   "n": 94,
+   "sheet": "sheet-13",
+   "said": "94-96 accepted (2026-12-28)"
   },
   {
    "key": "tesla-turret",
    "family": "Defence",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-tesla-turret",
+   "n": 96,
+   "sheet": "sheet-13",
+   "said": "94-96 accepted (2026-12-28)"
   },
   {
    "key": "railgun-turret",
    "family": "Defence",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-railgun-turret",
+   "n": 112,
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "radar",
@@ -707,123 +936,208 @@
   {
    "key": "land-mine",
    "family": "Defence",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-land-mine",
+   "n": 88,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "car",
    "family": "Vehicles",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-car",
+   "n": 110,
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "tank",
    "family": "Vehicles",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-tank",
+   "n": 111,
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "spidertron",
    "family": "Vehicles",
-   "status": "todo"
+   "status": "review",
+   "design": "fp-walker",
+   "n": 128,
+   "sheet": "sheet-17"
   },
   {
    "key": "centrifuge",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-centrifuge"
+   "status": "approved",
+   "design": "fp-centrifuge",
+   "n": 113,
+   "sheet": "sheet-15",
+   "follow": "accepted as drawn; being recoloured to the uranium green he asked for with 97, show him once more",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "electromagnetic-plant",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-electromagnetic-plant",
+   "n": 119,
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "biochamber",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-biochamber",
+   "n": 116,
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "cryogenic-plant",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-cryogenic-plant",
+   "n": 114,
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "recycler",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-recycler",
+   "n": 98,
+   "sheet": "sheet-13",
+   "said": "98 accepted (2026-12-28)"
   },
   {
    "key": "crusher",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-crusher",
+   "n": 115,
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "agricultural-tower",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-agricultural-tower",
+   "n": 120,
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "captive-biter-spawner",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-captive-nest",
+   "n": 121,
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "heating-tower",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-heating-tower",
+   "n": 100,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "fusion-reactor",
    "family": "Later production",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-fusion"
   },
   {
    "key": "fusion-generator",
    "family": "Later production",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-fusion"
   },
   {
    "key": "lightning-rod",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-lightning",
+   "n": 122,
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "lightning-collector",
    "family": "Later production",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-lightning",
+   "n": 123,
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "rocket-silo",
    "family": "Later production",
-   "status": "todo"
+   "status": "review",
+   "design": "fp-rocket-silo",
+   "n": 134,
+   "sheet": "sheet-18"
   },
   {
    "key": "space-platform-hub",
    "family": "Space",
-   "status": "todo"
+   "status": "review",
+   "design": "fp-space-hub",
+   "n": 136,
+   "sheet": "sheet-18"
   },
   {
    "key": "cargo-bay",
    "family": "Space",
-   "status": "todo"
+   "status": "review",
+   "design": "fp-space-hub",
+   "n": 137,
+   "sheet": "sheet-18"
   },
   {
    "key": "cargo-landing-pad",
    "family": "Space",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-landing-pad",
+   "n": 108,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "asteroid-collector",
    "family": "Space",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-asteroid-collector",
+   "n": 124,
+   "sheet": "sheet-16",
+   "said": "118-124 accepted (2026-12-28)"
   },
   {
    "key": "thruster",
    "family": "Space",
-   "status": "todo"
+   "status": "review",
+   "design": "fp-thruster",
+   "n": 129,
+   "sheet": "sheet-17"
   },
   {
    "key": "cargo-pod",
    "family": "Space",
-   "status": "todo"
+   "status": "approved",
+   "design": "fp-cargo-pod",
+   "n": 109,
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -1043,6 +1357,522 @@
    "sheet": 7,
    "slug": "fp-early-chests",
    "key": "iron-chest"
+  },
+  {
+   "n": 52,
+   "sheet": 8,
+   "slug": "fp-splitters",
+   "key": "splitter"
+  },
+  {
+   "n": 53,
+   "sheet": 8,
+   "slug": "fp-splitters",
+   "key": "fast-splitter"
+  },
+  {
+   "n": 54,
+   "sheet": 8,
+   "slug": "fp-splitters",
+   "key": "express-splitter"
+  },
+  {
+   "n": 55,
+   "sheet": 8,
+   "slug": "fp-splitters",
+   "key": "turbo-splitter"
+  },
+  {
+   "n": 56,
+   "sheet": 8,
+   "slug": "fp-underground-belts",
+   "key": "underground-belt"
+  },
+  {
+   "n": 57,
+   "sheet": 8,
+   "slug": "fp-underground-belts",
+   "key": "fast-underground-belt"
+  },
+  {
+   "n": 58,
+   "sheet": 8,
+   "slug": "fp-underground-belts",
+   "key": "express-underground-belt"
+  },
+  {
+   "n": 59,
+   "sheet": 8,
+   "slug": "fp-underground-belts",
+   "key": "turbo-underground-belt"
+  },
+  {
+   "n": 60,
+   "sheet": 9,
+   "slug": "fp-logistic-chests",
+   "key": "storage-chest"
+  },
+  {
+   "n": 61,
+   "sheet": 9,
+   "slug": "fp-logistic-chests",
+   "key": "passive-provider-chest"
+  },
+  {
+   "n": 62,
+   "sheet": 9,
+   "slug": "fp-logistic-chests",
+   "key": "active-provider-chest"
+  },
+  {
+   "n": 63,
+   "sheet": 9,
+   "slug": "fp-logistic-chests",
+   "key": "requester-chest"
+  },
+  {
+   "n": 64,
+   "sheet": 9,
+   "slug": "fp-logistic-chests",
+   "key": "buffer-chest"
+  },
+  {
+   "n": 65,
+   "sheet": 9,
+   "slug": "fp-medium-electric-pole",
+   "key": "medium-electric-pole"
+  },
+  {
+   "n": 66,
+   "sheet": 9,
+   "slug": "fp-rail-furniture",
+   "key": "train-stop"
+  },
+  {
+   "n": 67,
+   "sheet": 9,
+   "slug": "fp-rail-furniture",
+   "key": "rail-signal"
+  },
+  {
+   "n": 68,
+   "sheet": 9,
+   "slug": "fp-rail-furniture",
+   "key": "rail-chain-signal"
+  },
+  {
+   "n": 69,
+   "sheet": 10,
+   "slug": "fp-train-d",
+   "key": "locomotive"
+  },
+  {
+   "n": 70,
+   "sheet": 10,
+   "slug": "fp-train-e",
+   "key": "locomotive"
+  },
+  {
+   "n": 71,
+   "sheet": 10,
+   "slug": "fp-train-f",
+   "key": "locomotive"
+  },
+  {
+   "n": 72,
+   "sheet": 10,
+   "slug": "fp-offshore-pump-a",
+   "key": "offshore-pump"
+  },
+  {
+   "n": 73,
+   "sheet": 10,
+   "slug": "fp-offshore-pump-b",
+   "key": "offshore-pump"
+  },
+  {
+   "n": 74,
+   "sheet": 10,
+   "slug": "fp-offshore-pump-c",
+   "key": "offshore-pump"
+  },
+  {
+   "n": 75,
+   "sheet": 10,
+   "slug": "fp-roboport-a",
+   "key": "roboport"
+  },
+  {
+   "n": 76,
+   "sheet": 10,
+   "slug": "fp-roboport-b",
+   "key": "roboport"
+  },
+  {
+   "n": 77,
+   "sheet": 10,
+   "slug": "fp-roboport-c",
+   "key": "roboport"
+  },
+  {
+   "n": 78,
+   "sheet": 11,
+   "slug": "fp-steel-furnace-d",
+   "key": "steel-furnace"
+  },
+  {
+   "n": 79,
+   "sheet": 11,
+   "slug": "fp-steel-furnace-e",
+   "key": "steel-furnace"
+  },
+  {
+   "n": 80,
+   "sheet": 11,
+   "slug": "fp-steel-furnace-f",
+   "key": "steel-furnace"
+  },
+  {
+   "n": 81,
+   "sheet": 11,
+   "slug": "fp-stone-wall-d",
+   "key": "stone-wall"
+  },
+  {
+   "n": 82,
+   "sheet": 11,
+   "slug": "fp-stone-wall-e",
+   "key": "stone-wall"
+  },
+  {
+   "n": 83,
+   "sheet": 11,
+   "slug": "fp-stone-wall-f",
+   "key": "stone-wall"
+  },
+  {
+   "n": 84,
+   "sheet": 11,
+   "slug": "fp-bulk-inserters",
+   "key": "bulk-inserter"
+  },
+  {
+   "n": 85,
+   "sheet": 11,
+   "slug": "fp-bulk-inserters",
+   "key": "stack-inserter"
+  },
+  {
+   "n": 86,
+   "sheet": 12,
+   "slug": "fp-burner-mining-drill",
+   "key": "burner-mining-drill"
+  },
+  {
+   "n": 87,
+   "sheet": 12,
+   "slug": "fp-rail-support",
+   "key": "rail-support"
+  },
+  {
+   "n": 88,
+   "sheet": 12,
+   "slug": "fp-land-mine",
+   "key": "land-mine"
+  },
+  {
+   "n": 89,
+   "sheet": 12,
+   "slug": "fp-combinators",
+   "key": "arithmetic-combinator"
+  },
+  {
+   "n": 90,
+   "sheet": 12,
+   "slug": "fp-combinators",
+   "key": "decider-combinator"
+  },
+  {
+   "n": 91,
+   "sheet": 12,
+   "slug": "fp-combinators",
+   "key": "selector-combinator"
+  },
+  {
+   "n": 92,
+   "sheet": 12,
+   "slug": "fp-combinators",
+   "key": "constant-combinator"
+  },
+  {
+   "n": 93,
+   "sheet": 13,
+   "slug": "fp-laser-turret",
+   "key": "laser-turret"
+  },
+  {
+   "n": 94,
+   "sheet": 13,
+   "slug": "fp-rocket-turret",
+   "key": "rocket-turret"
+  },
+  {
+   "n": 95,
+   "sheet": 13,
+   "slug": "fp-artillery-turret",
+   "key": "artillery-turret"
+  },
+  {
+   "n": 96,
+   "sheet": 13,
+   "slug": "fp-tesla-turret",
+   "key": "tesla-turret"
+  },
+  {
+   "n": 97,
+   "sheet": 13,
+   "slug": "fp-nuclear-reactor",
+   "key": "nuclear-reactor"
+  },
+  {
+   "n": 98,
+   "sheet": 13,
+   "slug": "fp-recycler",
+   "key": "recycler"
+  },
+  {
+   "n": 99,
+   "sheet": 14,
+   "slug": "fp-steam-turbine",
+   "key": "steam-turbine"
+  },
+  {
+   "n": 100,
+   "sheet": 14,
+   "slug": "fp-heating-tower",
+   "key": "heating-tower"
+  },
+  {
+   "n": 101,
+   "sheet": 14,
+   "slug": "fp-heat",
+   "key": "heat-exchanger"
+  },
+  {
+   "n": 102,
+   "sheet": 14,
+   "slug": "fp-heat",
+   "key": "heat-pipe"
+  },
+  {
+   "n": 103,
+   "sheet": 14,
+   "slug": "fp-flamethrower-turret",
+   "key": "flamethrower-turret"
+  },
+  {
+   "n": 104,
+   "sheet": 14,
+   "slug": "fp-circuit-fixtures",
+   "key": "small-lamp"
+  },
+  {
+   "n": 105,
+   "sheet": 14,
+   "slug": "fp-circuit-fixtures",
+   "key": "power-switch"
+  },
+  {
+   "n": 106,
+   "sheet": 14,
+   "slug": "fp-circuit-fixtures",
+   "key": "programmable-speaker"
+  },
+  {
+   "n": 107,
+   "sheet": 14,
+   "slug": "fp-circuit-fixtures",
+   "key": "display-panel"
+  },
+  {
+   "n": 108,
+   "sheet": 14,
+   "slug": "fp-landing-pad",
+   "key": "cargo-landing-pad"
+  },
+  {
+   "n": 109,
+   "sheet": 14,
+   "slug": "fp-cargo-pod",
+   "key": "cargo-pod"
+  },
+  {
+   "n": 110,
+   "sheet": 15,
+   "slug": "fp-car",
+   "key": "car"
+  },
+  {
+   "n": 111,
+   "sheet": 15,
+   "slug": "fp-tank",
+   "key": "tank"
+  },
+  {
+   "n": 112,
+   "sheet": 15,
+   "slug": "fp-railgun-turret",
+   "key": "railgun-turret"
+  },
+  {
+   "n": 113,
+   "sheet": 15,
+   "slug": "fp-centrifuge",
+   "key": "centrifuge"
+  },
+  {
+   "n": 114,
+   "sheet": 15,
+   "slug": "fp-cryogenic-plant",
+   "key": "cryogenic-plant"
+  },
+  {
+   "n": 115,
+   "sheet": 15,
+   "slug": "fp-crusher",
+   "key": "crusher"
+  },
+  {
+   "n": 116,
+   "sheet": 15,
+   "slug": "fp-biochamber",
+   "key": "biochamber"
+  },
+  {
+   "n": 117,
+   "sheet": 15,
+   "slug": "fp-biolab",
+   "key": "biolab"
+  },
+  {
+   "n": 118,
+   "sheet": 16,
+   "slug": "fp-foundry",
+   "key": "foundry"
+  },
+  {
+   "n": 119,
+   "sheet": 16,
+   "slug": "fp-electromagnetic-plant",
+   "key": "electromagnetic-plant"
+  },
+  {
+   "n": 120,
+   "sheet": 16,
+   "slug": "fp-agricultural-tower",
+   "key": "agricultural-tower"
+  },
+  {
+   "n": 121,
+   "sheet": 16,
+   "slug": "fp-captive-nest",
+   "key": "captive-biter-spawner"
+  },
+  {
+   "n": 122,
+   "sheet": 16,
+   "slug": "fp-lightning",
+   "key": "lightning-rod"
+  },
+  {
+   "n": 123,
+   "sheet": 16,
+   "slug": "fp-lightning",
+   "key": "lightning-collector"
+  },
+  {
+   "n": 124,
+   "sheet": 16,
+   "slug": "fp-asteroid-collector",
+   "key": "asteroid-collector"
+  },
+  {
+   "n": 125,
+   "sheet": 17,
+   "slug": "fp-gate",
+   "key": "gate"
+  },
+  {
+   "n": 126,
+   "sheet": 17,
+   "slug": "fp-pipe-fittings",
+   "key": "pipe-to-ground"
+  },
+  {
+   "n": 127,
+   "sheet": 17,
+   "slug": "fp-pipe-fittings",
+   "key": "pump"
+  },
+  {
+   "n": 128,
+   "sheet": 17,
+   "slug": "fp-walker",
+   "key": "spidertron"
+  },
+  {
+   "n": 129,
+   "sheet": 17,
+   "slug": "fp-thruster",
+   "key": "thruster"
+  },
+  {
+   "n": 130,
+   "sheet": 17,
+   "slug": "fp-centrifuge",
+   "key": "centrifuge"
+  },
+  {
+   "n": 131,
+   "sheet": 18,
+   "slug": "fp-train-stop-a",
+   "key": "train-stop"
+  },
+  {
+   "n": 132,
+   "sheet": 18,
+   "slug": "fp-train-stop-b",
+   "key": "train-stop"
+  },
+  {
+   "n": 133,
+   "sheet": 18,
+   "slug": "fp-train-stop-c",
+   "key": "train-stop"
+  },
+  {
+   "n": 134,
+   "sheet": 18,
+   "slug": "fp-rocket-silo",
+   "key": "rocket-silo"
+  },
+  {
+   "n": 135,
+   "sheet": 18,
+   "slug": "fp-rocket-silo",
+   "key": "rocket-silo-rocket"
+  },
+  {
+   "n": 136,
+   "sheet": 18,
+   "slug": "fp-space-hub",
+   "key": "space-platform-hub"
+  },
+  {
+   "n": 137,
+   "sheet": 18,
+   "slug": "fp-space-hub",
+   "key": "cargo-bay"
   }
  ]
 }

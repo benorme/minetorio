@@ -89,6 +89,27 @@ directory; commit to their own branch, no merge, no push.
   some minutes on this 10-core machine, then fell. The owner said he does not
   mind while he is not playing.
 
+**State at about 00:40 on 2026-12-28.**
+
+- `main` at 7919d27 was verified in full by the verification agent: 429 Rust
+  and 33 Java tests pass, huel-v3 imports with 0 refused, two 600-tick runs
+  give the same checksum. That settles the check owed since `977241c`. The
+  benchmark still needs an idle machine.
+- Branch `integrate` (checkout `.claude/worktrees/integrate`) holds main plus
+  combat wiring (d6e76ef), mod drawing 5b (9fa854d) and the verification
+  script (9cadfc5). The suites were running on it when this was written; merge
+  it into `main` when they pass.
+- Next jobs already given out, each on the agent's own branch: space merges
+  combat and reconciles ids and snapshot versions; the combat agent writes the
+  combat importer; the verification agent fixes the chunk query that loses rail
+  corners, `ground()` for lava and space, the unexplained fluid use and the
+  imported networks that are short of power; the drawing agent builds the
+  loader for the new art (turned boxes, light-giving texels, glass, corner
+  darkening). Machine checks and mod screens have not reported yet.
+- After that: the space importer; merging the screens branch; then the
+  two-blocks-per-tile pass, by the drawing agent, whose report lists every
+  place the factor goes.
+
 The text under the next heading describes the state at the pause.
 
 ## Paused (second pause, 2026-12-27 evening; over, see above)
@@ -300,12 +321,11 @@ under and what he said; `art/review/sheet-NN.json` are the sheets sent.
 - Each task is one agent in `art/explore/fp-<task>/` (a copy of
   `art/explore/_task/`), output in `local/art-directions/fp-<task>/`. Single
   items take an agent four to eight minutes.
-- State when written: sheets 1 to 5 sent (items 1 to 44); 22 items approved;
-  train, pipe and wall choices and eight new items awaiting his answer; the
-  steel furnace (23) back for a correction; ten tasks covering 25 more items
-  drawing (splitters, underground belts, belt tiers, three inserter tasks, two
-  chest tasks, medium pole, train stop and signals). Read `items.json` for the
-  current truth.
+- He later asked to double the number of design agents. On 2026-12-28 at about
+  00:40: sheets 1 to 11 sent (items 1 to 85), 43 of 113 items approved, every
+  remaining item being drawn (briefs in `art/review/ITEMS.md`) except five that
+  wait for a choice: the fluid and artillery wagons (train), the gate (wall)
+  and the two flying robots (roboport). `items.json` has the current truth.
 - Later work this creates for the mod: the chosen pipe will be wider than the
   machines' pipe stubs (redraw the stubs); the solar panel tilts as one moving
   part; the accumulator shows charge by swapping textures; the offshore pump

@@ -1,0 +1,3 @@
+[
+ {"title": "Rail", "models": [{"key": "train-stop", "shapes": [0, 1], "label": "train stop: idle, train expected"}, "locomotive", "cargo-wagon", "straight-rail"]}
+]

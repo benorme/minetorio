@@ -1,0 +1,81 @@
+{
+ "name": "sheet-11",
+ "title": "Field Plant: review sheet 11 (items 78 to 85)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Steel furnace, boxier (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 78,
+     "slug": "fp-steel-furnace-d",
+     "key": "steel-furnace",
+     "name": "Steel furnace: upright box",
+     "note": "Plate-steel cabinet stove: a fire door each side, red-collared throat"
+    },
+    {
+     "n": 79,
+     "slug": "fp-steel-furnace-e",
+     "key": "steel-furnace",
+     "name": "Steel furnace: box and hood",
+     "note": "Square plate stove, barred fire doors, blued hood to an open throat"
+    },
+    {
+     "n": 80,
+     "slug": "fp-steel-furnace-f",
+     "key": "steel-furnace",
+     "name": "Steel furnace: two boxes",
+     "note": "Box stove in two steps: glazed fire doors, hotplate, open throat"
+    }
+   ]
+  },
+  {
+   "title": "Wall, big precast concrete (pick one)",
+   "same": true,
+   "items": [
+    {
+     "n": 81,
+     "slug": "fp-stone-wall-d",
+     "key": "stone-wall",
+     "name": "Wall: blast walls",
+     "note": "Precast T-shaped blast walls, one unit to a tile, joint after joint"
+    },
+    {
+     "n": 82,
+     "slug": "fp-stone-wall-e",
+     "key": "stone-wall",
+     "name": "Wall: post and panel",
+     "note": "Precast security wall: heavy planks slotted between capped H-posts"
+    },
+    {
+     "n": 83,
+     "slug": "fp-stone-wall-f",
+     "key": "stone-wall",
+     "name": "Wall: rampart",
+     "note": "Sea-wall segments: a sloping face, a deck on top, clamped joints"
+    }
+   ]
+  },
+  {
+   "title": "Late inserters",
+   "same": false,
+   "items": [
+    {
+     "n": 84,
+     "slug": "fp-bulk-inserters",
+     "key": "bulk-inserter",
+     "name": "Bulk inserter",
+     "note": "Clamshell grab loader: twin booms and a bucket as wide as a belt"
+    },
+    {
+     "n": 85,
+     "slug": "fp-bulk-inserters",
+     "key": "stack-inserter",
+     "name": "Stack inserter",
+     "note": "Palletising arm: a flat vacuum plate, a squaring comb each side"
+    }
+   ]
+  }
+ ]
+}
