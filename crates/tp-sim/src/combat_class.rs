@@ -8,7 +8,6 @@
 use crate::action::Event;
 use crate::circuits::Attach;
 use crate::combat::{crate_clock, RadarRow};
-use crate::combat_protos::*;
 use crate::entity::{Class, WaitKind};
 use crate::inventory::InvId;
 use crate::job::{job_len, ClockId, Job};

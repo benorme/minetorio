@@ -29,7 +29,7 @@ macro_rules! spec {
     )*};
 }
 spec!(Settings, Tuning, BodySpec, ShotSpec, PatchSpec, AmmoSpec, TurretSpec, CreatureSpec, NestSpec);
-spec!(BodySpecId, AmmoSpecId);
+spec!(BodySpecId, AmmoSpecId, TurretSpecId);
 
 state_struct! {
     /// What is left where something died.
@@ -80,6 +80,8 @@ pub struct CombatProtos {
     /// Tiles with one of these collision layers stop creatures, or nests.
     pub walk_mask: u64,
     pub nest_mask: u64,
+    /// Turrets that research on artillery range is about.
+    pub artillery: Vec<TurretSpecId>,
     /// In order of preference.
     pub kits: Vec<Kit>,
     // Derived by `index`.
@@ -92,7 +94,7 @@ macro_rules! columns {
     ($m:ident) => {
         $m!(
             settings, tuning, bodies, shots, patches, ammo, turrets, creatures, nests, remains, body_of, ammo_of,
-            fluid_ammo, emission, tile_absorbs, tree_absorbs, walk_mask, nest_mask, kits
+            fluid_ammo, emission, tile_absorbs, tree_absorbs, walk_mask, nest_mask, kits, artillery
         )
     };
 }

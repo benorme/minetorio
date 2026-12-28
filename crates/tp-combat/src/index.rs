@@ -1,9 +1,15 @@
 //! Spatial hash of dense ids. Not state: every consumer takes the minimum of a
 //! total order or sorts, so the order of chains never shows, and a loaded
 //! snapshot simply rebuilds it.
+//!
+//! Most of the ground is empty, and some look for something over a thousand
+//! tiles. So 8 by 8 cells make a *block*, which knows in one word which of them
+//! hold anything: a search costs one probe per block and per cell in use.
 
 use crate::math::mix;
-use crate::NIL;
+use crate::{KeyHasher, NIL};
+use std::collections::HashMap;
+use std::hash::BuildHasherDefault;
 use tp_base::Pos;
 
 const OFF: u32 = NIL - 1;
@@ -35,6 +41,8 @@ pub struct Index {
     heads: Vec<u32>,
     entries: Vec<Entry>,
     count: usize,
+    /// Cells in use, a bit each, by block. Only looked up, never walked.
+    blocks: HashMap<u64, u64, BuildHasherDefault<KeyHasher>>,
 }
 
 /// Inclusive rectangle in position units.
@@ -53,15 +61,34 @@ impl Rect {
     }
 }
 
+const M: u64 = (1 << 22) - 1;
 fn key(surface: u16, plane: u8, cx: i32, cy: i32) -> u64 {
-    const M: u64 = (1 << 22) - 1;
     (surface as u64) << 48 | (plane as u64) << 44 | (cx as u64 & M) << 22 | (cy as u64 & M)
+}
+/// The block of a cell, and the bit that stands for it.
+#[inline]
+fn block_of(key: u64) -> (u64, u64) {
+    let (cx, cy) = (key >> 22 & M, key & M);
+    (key >> 44 << 44 | (cx >> 3) << 22 | cy >> 3, 1 << ((cy & 7) << 3 | (cx & 7)))
+}
+fn block_key(surface: u16, plane: u8, bx: i32, by: i32) -> u64 {
+    const N: u64 = M >> 3;
+    (surface as u64) << 48 | (plane as u64) << 44 | (bx as u64 & N) << 22 | (by as u64 & N)
+}
+/// The bits of the cells `x0..=x1` by `y0..=y1` within block `(bx, by)`.
+#[inline]
+fn window(bx: i32, by: i32, x0: i32, y0: i32, x1: i32, y1: i32) -> u64 {
+    let within = |b: i32, lo: i32, hi: i32| ((lo - b * 8).max(0) as u32, (hi - b * 8).min(7) as u32);
+    let ((a, b), (c, d)) = (within(bx, x0, x1), within(by, y0, y1));
+    let columns = (0xFFu64 >> (7 - (b - a))) << a;
+    let rows = (u64::MAX >> (8 * (7 - (d - c)))) << (8 * c);
+    columns * 0x0101_0101_0101_0101 & rows
 }
 
 impl Index {
     pub fn new(shift: u32) -> Self {
         assert!(shift >= 11);
-        Index { shift, heads: vec![NIL; 64], entries: Vec::new(), count: 0 }
+        Index { shift, heads: vec![NIL; 64], entries: Vec::new(), count: 0, blocks: HashMap::default() }
     }
     fn bucket(&self, key: u64) -> usize {
         mix(key) as usize & (self.heads.len() - 1)
@@ -78,6 +105,8 @@ impl Index {
             self.entries[next as usize].prev = id;
         }
         self.heads[b] = id;
+        let (block, bit) = block_of(key);
+        *self.blocks.entry(block).or_insert(0) |= bit;
     }
     fn unlink(&mut self, id: u32) {
         let Entry { key, next, prev, .. } = self.entries[id as usize];
@@ -89,6 +118,20 @@ impl Index {
         }
         if next != NIL {
             self.entries[next as usize].prev = prev;
+        }
+        let mut i = self.heads[self.bucket(key)];
+        while i != NIL {
+            let e = &self.entries[i as usize];
+            if e.key == key {
+                return;
+            }
+            i = e.next;
+        }
+        let (block, bit) = block_of(key);
+        let cells = self.blocks.get_mut(&block).expect("a cell in use");
+        *cells &= !bit;
+        if *cells == 0 {
+            self.blocks.remove(&block);
         }
     }
     pub fn insert(&mut self, id: u32, node: Node) {
@@ -150,13 +193,14 @@ impl Index {
         if x1 < x0 || y1 < y0 {
             return;
         }
-        let cells = (x1 as i64 - x0 as i64 + 1) * (y1 as i64 - y0 as i64 + 1);
+        let (bx0, by0, bx1, by1) = (x0 >> 3, y0 >> 3, x1 >> 3, y1 >> 3);
+        let blocks = (bx1 as i64 - bx0 as i64 + 1) * (by1 as i64 - by0 as i64 + 1);
         let mut f = |i: u32, n: &Node| {
             if r.contains(n.pos) {
                 f(i, n)
             }
         };
-        if cells > self.entries.len() as i64 {
+        if blocks > self.entries.len() as i64 {
             for (i, e) in self.entries.iter().enumerate() {
                 if e.prev != OFF && e.node.surface == surface && e.node.plane == plane {
                     f(i as u32, &e.node);
@@ -164,9 +208,15 @@ impl Index {
             }
             return;
         }
-        for cy in y0..=y1 {
-            for cx in x0..=x1 {
-                self.cell(key(surface, plane, cx, cy), &mut f);
+        for by in by0..=by1 {
+            for bx in bx0..=bx1 {
+                let Some(cells) = self.blocks.get(&block_key(surface, plane, bx, by)) else { continue };
+                let mut cells = cells & window(bx, by, x0, y0, x1, y1);
+                while cells != 0 {
+                    let k = cells.trailing_zeros() as i32;
+                    cells &= cells - 1;
+                    self.cell(key(surface, plane, bx * 8 + (k & 7), by * 8 + (k >> 3)), &mut f);
+                }
             }
         }
     }
@@ -187,12 +237,37 @@ impl Index {
         let s = self.shift;
         let (cx, cy) = (p.x >> s, p.y >> s);
         let rings = ((reach + slack) >> s) as i32 + 1;
+        // Which cells hold anything, for all blocks the rings touch.
+        let (bx, by) = ((cx - rings) >> 3, (cy - rings) >> 3);
+        let (w, h) = (((cx + rings) >> 3) - bx + 1, ((cy + rings) >> 3) - by + 1);
+        let (mut few, mut many) = ([0; 36], vec![]);
+        let used: &mut [u64] = if w * h <= 36 {
+            &mut few
+        } else {
+            many.resize((w * h) as usize, 0);
+            &mut many
+        };
+        let mut any = 0;
+        for y in 0..h {
+            for x in 0..w {
+                let cells = self.blocks.get(&block_key(surface, plane, bx + x, by + y)).copied().unwrap_or(0);
+                used[(y * w + x) as usize] = cells;
+                any |= cells;
+            }
+        }
+        if any == 0 {
+            return best;
+        }
         for r in 0..=rings {
             let near = ((r as u64 - (r > 0) as u64) << s).saturating_sub(slack as u64);
             if best.is_some_and(|b| near * near > b.0) {
                 break;
             }
             let mut look = |x: i32, y: i32| {
+                let cells = used[(((y >> 3) - by) * w + (x >> 3) - bx) as usize];
+                if cells >> ((y & 7) << 3 | (x & 7)) & 1 == 0 {
+                    return;
+                }
                 self.cell(key(surface, plane, x, y), &mut |i, n| {
                     if let Some(d) = score(i, n) {
                         if best.is_none_or(|b| (d, i) < b) {
@@ -213,5 +288,60 @@ impl Index {
             }
         }
         best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::dist2;
+    use tp_base::Rng;
+
+    /// Against looking at everything, while things come, move and go.
+    #[test]
+    fn searches_find_what_a_full_scan_finds() {
+        let mut g = Rng::new(5);
+        let mut index = Index::new(11);
+        let mut all: Vec<Option<Node>> = vec![None; 400];
+        let spot = |g: &mut Rng, far: u32| Pos::new(g.below(2 * far) as i32 - far as i32, g.below(2 * far) as i32 - far as i32);
+        for round in 0..4000 {
+            let id = g.below(400);
+            let far = [3_000, 60_000, 2_000_000][round % 3];
+            let pos = spot(&mut g, far);
+            match all[id as usize] {
+                None => {
+                    let n = Node { pos, plane: g.below(3) as u8, surface: g.below(2) as u16, ..Default::default() };
+                    index.insert(id, n);
+                    all[id as usize] = Some(n);
+                }
+                Some(_) if g.below(3) == 0 => {
+                    index.remove(id);
+                    all[id as usize] = None;
+                }
+                Some(ref mut n) => {
+                    index.moved(id, pos);
+                    n.pos = pos;
+                }
+            }
+            let (surface, plane, at) = (g.below(2) as u16, g.below(3) as u8, spot(&mut g, far));
+            let r = Rect::around(at, g.below(far) as i32);
+            let here = |f: &dyn Fn(&Node) -> bool| -> Vec<u32> {
+                let ok = |n: &Option<Node>| n.is_some_and(|n| (n.surface, n.plane) == (surface, plane) && f(&n));
+                (0..400).filter(|i| ok(&all[*i as usize])).collect()
+            };
+            let mut found = vec![];
+            index.in_rect(surface, plane, r, |i, _| found.push(i));
+            found.sort_unstable();
+            assert_eq!(found, here(&|n| r.contains(n.pos)));
+            let reach = g.below(40_000);
+            let near = index.nearest(surface, plane, at, reach, 700, None, |_, n| {
+                let d = dist2(at, n.pos);
+                (d <= reach as u64 * reach as u64).then_some(d)
+            });
+            let near_all = here(&|n| dist2(at, n.pos) <= reach as u64 * reach as u64);
+            assert_eq!(near, near_all.into_iter().map(|i| (dist2(at, all[i as usize].unwrap().pos), i)).min());
+        }
+        (0..400).filter(|i| all[*i as usize].is_some()).for_each(|i| index.remove(i));
+        assert!(index.blocks.is_empty());
     }
 }

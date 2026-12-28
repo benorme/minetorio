@@ -3,6 +3,9 @@
 use crate::path::DIRS;
 use crate::*;
 
+/// Goal of a raid that finds its own.
+pub(crate) const ANYWHERE: Pos = Pos::new(i32::MIN, i32::MIN);
+
 impl Combat {
     /// `depart` zero: to be drawn from the settings.
     pub(crate) fn new_group(&mut self, surface: u16, force: u8, purpose: Purpose, rally: Pos, goal: Pos, depart: u64) -> u32 {
@@ -28,13 +31,29 @@ impl Combat {
         })
     }
 
+    /// For imports: a party that is gathering around `at`, or, with a `goal`
+    /// chunk, on its way there to attack or (`settle`) to build.
+    pub fn restore_group(&mut self, creatures: &[BodyId], at: Pos, goal: Option<Pos>, settle: bool) {
+        let Some(first) = creatures.first() else { return };
+        let b = self.bodies[first.0];
+        // One that gathers draws its time of departure anew.
+        let depart = if goal.is_some() { self.turn() } else { 0 };
+        let purpose = if settle { Purpose::Settle } else { Purpose::Raid };
+        let g = self.new_group(b.surface, b.force, purpose, at, goal.unwrap_or(ANYWHERE), depart);
+        for id in creatures {
+            let c = self.bodies[id.0];
+            assert!(c.kind == Kind::Creature as u8 && (c.surface, c.force) == (b.surface, b.force));
+            self.join(c.part, g);
+        }
+    }
+
     /// Sends creatures of one force and surface off on a raid at once. It climbs
     /// up the pollution, or without any goes for whatever is near.
     pub fn start_raid(&mut self, creatures: &[BodyId]) {
         let Some(first) = creatures.first() else { return };
         let b = self.bodies[first.0];
         let depart = self.turn();
-        let g = self.new_group(b.surface, b.force, Purpose::Raid, b.pos, Pos::default(), depart);
+        let g = self.new_group(b.surface, b.force, Purpose::Raid, b.pos, ANYWHERE, depart);
         for id in creatures {
             let c = self.bodies[id.0];
             assert!(c.kind == Kind::Creature as u8 && (c.surface, c.force) == (b.surface, b.force));
@@ -79,6 +98,14 @@ impl Combat {
         g.idle = g.idle.wrapping_add_signed(by * (s == State::Halt && g.phase == Phase::Hunt as u8) as i32);
     }
 
+    /// Whether a group may set off in this tick. A way over the map can take a
+    /// search of every chunk around, so only one is looked for in a tick and the
+    /// other groups wait for their turn. Ways that are known already count too:
+    /// what is known is not state.
+    fn may_set_off(&mut self) -> bool {
+        !std::mem::replace(&mut self.set_off, true)
+    }
+
     pub(crate) fn group_step(&mut self, g: u32, rng: &mut Rng, q: &impl Query) {
         let (set, tun, now) = (self.settings, self.tuning, self.now);
         let group = &mut self.groups[g];
@@ -94,14 +121,16 @@ impl Combat {
                     group.depart = now + 1 + lo as u64 + rng.below(hi.max(lo) - lo + 1) as u64;
                 }
                 let full = group.purpose == Purpose::Raid as u8 && n >= set.group_max as usize;
-                if now >= group.depart || full {
+                if (now >= group.depart || full) && self.may_set_off() {
                     self.depart(g, rng, q);
                 }
             }
             Some(Phase::Travel) => {
                 let few = (n as u64) << 16 < group.started as u64 * tun.retreat_share as u64;
                 if group.purpose == Purpose::Raid as u8 && few {
-                    self.head_home(g, rng, q);
+                    if self.may_set_off() {
+                        self.head_home(g, rng, q);
+                    }
                     return;
                 }
                 if group.busy as usize * 256 > n * tun.busy_share as usize {
@@ -120,7 +149,8 @@ impl Combat {
                 }
             }
             _ => {
-                if group.idle as usize >= n {
+                if group.idle as usize >= n && self.may_set_off() {
+                    let group = &self.groups[g];
                     let again = group.raids < tun.max_raids && n >= tun.regroup_min as usize;
                     if again {
                         self.depart(g, rng, q);
@@ -137,7 +167,8 @@ impl Combat {
         let group = &self.groups[g];
         let here = chunk_of(group.anchor);
         let raid = group.purpose == Purpose::Raid as u8;
-        let to = if raid { self.uphill(group.surface, here) } else { group.goal };
+        // A restored raid knows where it is going the first time.
+        let to = if raid && (group.raids > 0 || group.goal == ANYWHERE) { self.uphill(group.surface, here) } else { group.goal };
         // A raid that has already been to the source has nothing left to do.
         if raid && group.phase == Phase::Hunt as u8 && to == here {
             self.head_home(g, rng, q);

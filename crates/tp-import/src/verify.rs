@@ -7,6 +7,8 @@ mod robots;
 mod rail;
 // --- space ---
 mod space;
+// --- combat ---
+mod combat;
 
 use crate::bundle::*;
 use crate::load::{circuits::signal, Imported};
@@ -92,6 +94,8 @@ struct Check<'a> {
     robots: robots::Seen,
     // --- space ---
     space: space::Seen,
+    // --- combat ---
+    fights: combat::Seen,
 }
 
 /// A circuit network of the source.
@@ -103,7 +107,7 @@ struct Given {
 }
 
 pub fn verify(bundle: &Bundle, to: &Imported) -> Result<Verified, ImportError> {
-    let mut c = Check { names: &bundle.names, to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), circuits: vec![], fluids: vec![0; bundle.names.fluids.len()], robots: Default::default(), space: Default::default() };
+    let mut c = Check { names: &bundle.names, to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), circuits: vec![], fluids: vec![0; bundle.names.fluids.len()], robots: Default::default(), space: Default::default(), fights: Default::default() };
     bundle.read(OnBadLine::Stop, &mut c)?;
     c.links();
     let mut later = World::load(&to.world.save()).expect("its own snapshot");
@@ -111,6 +115,7 @@ pub fn verify(bundle: &Bundle, to: &Imported) -> Result<Verified, ImportError> {
     c.circuits(&bundle.names, &later);
     c.space(&later); // space
     c.fluids(&bundle.names);
+    c.fights();
     let (want, ours) = c.charge;
     c.out.check("charge of all accumulators", (want - ours).abs() <= want * 1e-6 + 1.0, || format!("{ours} J instead of {want} J"));
     Ok(c.out)
@@ -242,6 +247,10 @@ impl Check<'_> {
     }
 
     fn entity(&mut self, e: &Entity<'_>, surface: u32) {
+        // --- combat ---
+        if self.fights_entity(e) {
+            return;
+        }
         let (Some(unit), Some(body)) = (e.id, &e.body) else { return };
         if self.robots_entity(unit, e, body) || self.space_entity(unit, e, body, surface) {
             return;
@@ -403,6 +412,11 @@ impl Visitor for Check<'_> {
             Record::Pod(p) => self.pod(p),
             Record::Requests(r) => self.space_requests(r),
             Record::Space(m) => self.space_map(m),
+            // --- combat ---
+            Record::Surface(s) => self.fights.surface = self.to.surfaces.iter().find(|x| x.0 == s.index).map_or(SurfaceId::NONE, |x| x.1),
+            Record::Tiles(t) => self.fights_air(t),
+            Record::UnitGroup(g) => self.fights.group(g),
+            Record::Force(f) => self.fights_force(f),
             _ => {}
         }
         Ok(())

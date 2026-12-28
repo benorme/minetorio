@@ -17,7 +17,7 @@ const TILE: u32 = FX as u32;
 struct Open;
 impl Query for Open {
     fn land(&self, _: SurfaceId, _: i32, _: i32) -> Land {
-        Land { tiles: POLLUTION / 1000, trees: 30, per_tree: POLLUTION / 100_000 }
+        Land { tiles: POLLUTION / 1000, trees: 30, per_tree: POLLUTION / 100_000, tender: 30 }
     }
     fn walk_cost(&self, _: SurfaceId, _: i32, _: i32) -> u8 {
         1
