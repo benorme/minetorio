@@ -552,6 +552,56 @@ fn fluid_passes_only_through_openings_made_for_it() {
     }
 }
 
+/// A box that is a piece of the pipe keeps nothing apart. As in the game: what lies
+/// anywhere in the pipe is enough to start, and a craft ends only when the pipe has
+/// room for all of it.
+#[test]
+fn a_box_that_is_pipe_works_from_the_pipe() {
+    use tp_sim::testing_fluids::{drain, pour};
+    let mut d = Driver::new(wide(true));
+    d.build("bench-wide", 0, 1);
+    ducts(&mut d, (0, -3), (0, 0));
+    ducts(&mut d, (0, 4), (0, 6));
+    d.run(1);
+    let (bench, first, last) = (d.at(1, 2), d.at(0, -3), d.at(0, 6));
+    d.recipe(bench, "t-stew");
+    d.run(1);
+    let did = |d: &Driver| (d.world.stats().fluid_used(GRUEL) / FLUID_ONE, d.world.stats().fluid_made(ICHOR) / FLUID_ONE);
+    let apart = |d: &Driver| d.world.fluid_amounts(d.at(1, 2)).unwrap().iter().sum::<u64>();
+
+    // One craft takes 20: a hair less is not enough, and is left where it is.
+    pour(&mut d.world, first, 0, GRUEL, 20 * FLUID_ONE - 1);
+    d.run(300);
+    assert_eq!((did(&d), apart(&d), total(&d, first, 0)), ((0, 0), 0, 20 * FLUID_ONE - 1));
+    pour(&mut d.world, first, 0, GRUEL, 1);
+    d.run(300);
+    assert_eq!((did(&d), apart(&d), total(&d, first, 0)), ((20, 10), 0, 0));
+    // It takes nothing ahead.
+    pour(&mut d.world, first, 0, GRUEL, 45 * FLUID_ONE);
+    d.run(2);
+    assert_eq!((did(&d), total(&d, first, 0)), ((40, 10), 25 * FLUID_ONE));
+    d.run(600);
+    assert_eq!((did(&d), apart(&d), total(&d, first, 0)), ((60, 30), 0, 5 * FLUID_ONE));
+
+    // One craft makes 10: with a hair less room it stays in the machine.
+    let v = d.world.fluid_view(last, 0).unwrap();
+    pour(&mut d.world, last, 0, ICHOR, v.total_capacity - v.total - 10 * FLUID_ONE + 1);
+    pour(&mut d.world, first, 0, GRUEL, 15 * FLUID_ONE);
+    d.run(600);
+    assert_eq!((did(&d), apart(&d), total(&d, last, 0)), ((80, 30), 0, v.total_capacity - 10 * FLUID_ONE + 1));
+    let mut again = World::load(&d.world.save()).unwrap();
+    for w in [&mut d.world, &mut again] {
+        drain(w, last, 0, 1);
+    }
+    for _ in 0..300 {
+        d.run(1);
+        again.tick();
+        assert_eq!(d.world.checksum(), again.checksum());
+    }
+    assert_eq!((did(&d), apart(&d), total(&d, last, 0)), ((80, 40), 0, v.total_capacity));
+    assert_eq!(rejected(&mut d), []);
+}
+
 /// Openings that are over belong to the first fluid of a side, unless the recipe
 /// names the box of each: what the game says for 122 pairs of recipe and machine.
 #[test]
