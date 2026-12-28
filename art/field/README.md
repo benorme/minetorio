@@ -23,6 +23,7 @@ Names may be patterns: `'*-belt'`. Python and Pillow are all it needs.
 | `machines/` | one module per family. A section per design, its models in `MODELS` |
 | `items.py` | the table: footprint, wear, shapes, moving parts, what to hide, how it is laid, notes |
 | `laying.py` | the rules for what is laid tile by tile, as code to copy; `laying.json` has answers to test against |
+| `track.py` | how track is laid along its line, in words in `TRACK.md`; `track.json` has it in numbers |
 | `adopt.py` | moves an approved design's code into its family's module |
 | `regather.py` | every move made so far, with its options and hand edits; recreates `machines/` |
 | `approved.json` | hash of each item as it was last accepted. Written by `--accept` only |
@@ -40,7 +41,8 @@ not from its name.
 - `machine/<name>_g.png`, the see-through texels at their real alpha, same UVs. The model
   names it as `glass`, and each box lists its faces that have any;
 - `strip/<name>_<strip>.png` and `_e`, each with its `.mcmeta`, and `_stopped`, one frame;
-- `laid/<name>_<sheet>.png` and `_e`, the drawings of what is laid tile by tile.
+- `laid/<name>_<sheet>.png` and `_e`, the drawings of what is laid tile by tile;
+- `track/track.png`, all of track but the ramp. `track.json`, beside `tpmodels`, says how to lay it.
 
 `local/field/manifest.json` has the table with what follows from the models: parts and
 their drivers, quads in all and per shape, parts with glass, files, and a hash that changes

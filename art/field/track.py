@@ -198,7 +198,7 @@ def export():
         for band, v in bands.items():
             rows = rows_of(band)
             put(sheet, x + 1, v, w, len(rows), lambda i, j: texel(face, side, i, rows[j][not rail]))
-        section[group].append({"name": name, "side": side, "from": list(a), "to": list(b), "u": [x + 1, x + 1 + w]})
+        section[group].append({"name": name, "side": side, "from": list(a), "to": list(b), "u": [x + 1, x + 1 + w], "far": (name, side) in (("ballast", "up"), ("head", "up"))})
         x += w + 2
     # beside the strips: the four sleepers, one above the other, and the ends of rails and girders
     stock, sleeper = M.stock(), []
@@ -211,7 +211,7 @@ def export():
             u, v, f = u + x, v + 30 * i, stock["sleepers"][3 - i][d]
             put(sheet, u, v, w, h, lambda a, b: f.px[b][a])
             if i == 0:                              # on raised track a kerb hides the sleepers' ends
-                sleeper.append({"side": SIDE[d], "at": [list(p) for p in c], "uv": [[u, v], [u, v + h], [u + w, v + h], [u + w, v]], "ground_only": d in ("west", "east")})
+                sleeper.append({"side": SIDE[d], "at": [list(p) for p in c], "uv": [[u, v], [u, v + h], [u + w, v + h], [u + w, v]], "ground_only": d in ("west", "east"), "far": d == "up"})
     ends, v = {"rails": [], "raised": []}, 121
     for group, faces, across, up in [("rails", stock["rail"][i], M.SECT[i], (5, 11)) for i in (0, 1)] + \
                                     [("raised", M.deck_stock()["girder"][i], M.GIRDER[i], M.LEVEL["girder"]) for i in (0, 1)]:
@@ -312,6 +312,11 @@ def find(track):
     return out
 
 
+def far(track):
+    """The export with only what is left of ground track far away, for a second set of meshes."""
+    return {**track, "section": {k: [c for c in v if c["far"]] for k, v in track["section"].items()}, "sleeper": [q for q in track["sleeper"] if q["far"]]}
+
+
 def all_of(m, front=0, back=0, ends=(False, False)):
     """The quads of a mesh as it lies: `front` and `back` sleepers left out, `ends` that nothing joins."""
     s = m["sleepers"]
@@ -319,16 +324,16 @@ def all_of(m, front=0, back=0, ends=(False, False)):
 
 
 def counts(track):
-    """Quads of every kind of piece, a tile of its length, and what is left far away: the ballast, or the grating, and the tops of rails and sleepers."""
+    """Quads of every kind of piece and to a tile of its length; `ends` more where nothing joins; `far`, for ground track, of the version for a distance."""
     out = {}
     for piece in track["pieces"][:-1]:
-        if piece["direction"] == 0 or piece["name"] == "diagonal":
-            for up in (False, True):
-                m = mesh(track, piece, 0, up)
-                n, tiles = len(all_of(m)), piece["length"] / track["pixels_per_tile"]
-                runs, tops = len(piece["rows"]), len(m["sleepers"])
-                far = runs * 3 + tops
-                out[("raised " if up else "") + piece["name"]] = {"quads": n, "a_tile": r(n / tiles, 1), "ends": sum(map(len, m["ends"])), "far": far, "far_a_tile": r(far / tiles, 1)}
+        for up in (False, True) if piece["direction"] == 0 or piece["name"] == "diagonal" else ():
+            m, tiles = mesh(track, piece, 0, up), piece["length"] / track["pixels_per_tile"]
+            n = len(all_of(m))
+            e = out[("raised " if up else "") + piece["name"]] = {"quads": n, "a_tile": r(n / tiles, 1), "ends": sum(map(len, m["ends"]))}
+            if not up:
+                n = len(all_of(mesh(far(track), piece, 0, False)))
+                e.update(far=n, far_a_tile=r(n / tiles, 1))
     return out
 
 
@@ -352,7 +357,7 @@ def wrong(track, texture, folder):
     import json
     from PIL import Image
     from kit.model import quad
-    faults, far = [], {}
+    faults, apart = [], {}
     for piece in track["pieces"][:-1]:
         if piece["direction"] == 2 and piece["name"] != "diagonal":
             continue                                # the approved models are for one hand
@@ -405,5 +410,5 @@ def wrong(track, texture, folder):
                 for p, u, d in theirs:
                     if not (d == "down" and not up or d == "up" and not bends and not same and p[0][1] == 2 or d == "up" and bends and p[0][1] == 2):
                         faults.append("%s, shape %d: the approved model has a face more, looking %s at height %.0f" % (name, shape, d, p[0][1]))
-                far[name] = tuple(max(a, round(b, 2)) for a, b in zip(far.get(name, (0, 0)), worst))
-    return faults, far
+                apart[name] = tuple(max(a, round(b, 2)) for a, b in zip(apart.get(name, (0, 0)), worst))
+    return faults, apart
