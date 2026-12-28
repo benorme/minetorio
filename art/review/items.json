@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 118,
+ "next_number": 125,
  "items": [
   {
    "key": "transport-belt",
@@ -345,8 +345,10 @@
   {
    "key": "foundry",
    "family": "Smelting",
-   "status": "drawing",
-   "design": "fp-foundry"
+   "status": "review",
+   "design": "fp-foundry",
+   "n": 118,
+   "sheet": "sheet-16"
   },
   {
    "key": "burner-mining-drill",
@@ -547,10 +549,11 @@
   {
    "key": "steam-turbine",
    "family": "Power",
-   "status": "review",
+   "status": "approved",
    "design": "fp-steam-turbine",
    "n": 99,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "solar-panel",
@@ -587,18 +590,20 @@
   {
    "key": "heat-exchanger",
    "family": "Power",
-   "status": "review",
+   "status": "approved",
    "design": "fp-heat",
    "n": 101,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "heat-pipe",
    "family": "Power",
-   "status": "review",
+   "status": "approved",
    "design": "fp-heat",
    "n": 102,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "straight-rail",
@@ -740,10 +745,11 @@
   {
    "key": "small-lamp",
    "family": "Circuits",
-   "status": "review",
+   "status": "approved",
    "design": "fp-circuit-fixtures",
    "n": 104,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "arithmetic-combinator",
@@ -784,26 +790,29 @@
   {
    "key": "power-switch",
    "family": "Circuits",
-   "status": "review",
+   "status": "approved",
    "design": "fp-circuit-fixtures",
    "n": 105,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "programmable-speaker",
    "family": "Circuits",
-   "status": "review",
+   "status": "approved",
    "design": "fp-circuit-fixtures",
    "n": 106,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "display-panel",
    "family": "Circuits",
-   "status": "review",
+   "status": "approved",
    "design": "fp-circuit-fixtures",
    "n": 107,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "stone-wall",
@@ -860,10 +869,11 @@
   {
    "key": "flamethrower-turret",
    "family": "Defence",
-   "status": "review",
+   "status": "approved",
    "design": "fp-flamethrower-turret",
    "n": 103,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "artillery-turret",
@@ -952,8 +962,10 @@
   {
    "key": "electromagnetic-plant",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-electromagnetic-plant"
+   "status": "review",
+   "design": "fp-electromagnetic-plant",
+   "n": 119,
+   "sheet": "sheet-16"
   },
   {
    "key": "biochamber",
@@ -991,22 +1003,27 @@
   {
    "key": "agricultural-tower",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-agricultural-tower"
+   "status": "review",
+   "design": "fp-agricultural-tower",
+   "n": 120,
+   "sheet": "sheet-16"
   },
   {
    "key": "captive-biter-spawner",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-captive-nest"
+   "status": "review",
+   "design": "fp-captive-nest",
+   "n": 121,
+   "sheet": "sheet-16"
   },
   {
    "key": "heating-tower",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-heating-tower",
    "n": 100,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "fusion-reactor",
@@ -1023,14 +1040,18 @@
   {
    "key": "lightning-rod",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-lightning"
+   "status": "review",
+   "design": "fp-lightning",
+   "n": 122,
+   "sheet": "sheet-16"
   },
   {
    "key": "lightning-collector",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-lightning"
+   "status": "review",
+   "design": "fp-lightning",
+   "n": 123,
+   "sheet": "sheet-16"
   },
   {
    "key": "rocket-silo",
@@ -1053,16 +1074,19 @@
   {
    "key": "cargo-landing-pad",
    "family": "Space",
-   "status": "review",
+   "status": "approved",
    "design": "fp-landing-pad",
    "n": 108,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   },
   {
    "key": "asteroid-collector",
    "family": "Space",
-   "status": "drawing",
-   "design": "fp-asteroid-collector"
+   "status": "review",
+   "design": "fp-asteroid-collector",
+   "n": 124,
+   "sheet": "sheet-16"
   },
   {
    "key": "thruster",
@@ -1073,10 +1097,11 @@
   {
    "key": "cargo-pod",
    "family": "Space",
-   "status": "review",
+   "status": "approved",
    "design": "fp-cargo-pod",
    "n": 109,
-   "sheet": "sheet-14"
+   "sheet": "sheet-14",
+   "said": "99 to 109 accepted (2026-12-28)"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -1692,6 +1717,48 @@
    "sheet": 15,
    "slug": "fp-biolab",
    "key": "biolab"
+  },
+  {
+   "n": 118,
+   "sheet": 16,
+   "slug": "fp-foundry",
+   "key": "foundry"
+  },
+  {
+   "n": 119,
+   "sheet": 16,
+   "slug": "fp-electromagnetic-plant",
+   "key": "electromagnetic-plant"
+  },
+  {
+   "n": 120,
+   "sheet": 16,
+   "slug": "fp-agricultural-tower",
+   "key": "agricultural-tower"
+  },
+  {
+   "n": 121,
+   "sheet": 16,
+   "slug": "fp-captive-nest",
+   "key": "captive-biter-spawner"
+  },
+  {
+   "n": 122,
+   "sheet": 16,
+   "slug": "fp-lightning",
+   "key": "lightning-rod"
+  },
+  {
+   "n": 123,
+   "sheet": 16,
+   "slug": "fp-lightning",
+   "key": "lightning-collector"
+  },
+  {
+   "n": 124,
+   "sheet": 16,
+   "slug": "fp-asteroid-collector",
+   "key": "asteroid-collector"
   }
  ]
 }
