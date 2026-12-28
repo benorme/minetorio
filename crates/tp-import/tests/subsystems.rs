@@ -59,9 +59,14 @@ fn power_comes_from_what_stands_there() {
     b.manifest["surfaces"][0]["by_type"] = serde_json::json!({"solar-panel": 1, "generator": 1});
     let i = build(&b).unwrap();
     let free = |s: u16| i.world.surface(SurfaceId(s)).unwrap().has_free_power();
-    // The meadow has a spinner and a panel, the barge nothing.
-    assert_eq!((free(0), free(1)), (false, true));
-    assert!(i.summary.notes.iter().any(|n| n.starts_with("barge-1:")));
+    // The meadow has a spinner and a panel. The barge has nothing, but one
+    // network everywhere, so its machines stand still.
+    assert_eq!((free(0), free(1)), (false, false));
+    // Where nothing that is known gives power on the ground, machines just run.
+    b.manifest["surfaces"][0]["by_type"] = serde_json::json!({});
+    let i = build(&b).unwrap();
+    assert!(i.world.surface(SurfaceId(0)).unwrap().has_free_power());
+    assert!(i.summary.notes.iter().any(|n| n.starts_with("meadow:")), "{:?}", i.summary.notes);
 }
 
 #[test]
