@@ -69,8 +69,8 @@ public final class Protos {
 	public record SurfaceProto(String name, int spawnX, int spawnZ, int phase, int day) {
 	}
 
-	/** {@code item} is what mining yields first, or -1. */
-	public record ResourceProto(String name, int item, boolean infinite) {
+	/** {@code item} is what mining yields first, or -1. {@code normal} is in a tile of one that never runs out and yields as much as usual. */
+	public record ResourceProto(String name, int item, boolean infinite, int normal) {
 	}
 
 	/** Row index is the force id; players belong to the {@code standard} one unless told otherwise. */
@@ -140,7 +140,7 @@ public final class Protos {
 		this.recipes = rows(w.protoTable(Layout.TABLE_RECIPES), Protos::recipe);
 		this.qualities = rows(w.protoTable(Layout.TABLE_QUALITIES),
 				(n, s) -> new QualityProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), u8(s, 8) == 0xFF ? -1 : u8(s, 8)));
-		this.resources = rows(w.protoTable(Layout.TABLE_RESOURCES), (n, s) -> new ResourceProto(n, id16(s, 0), (u8(s, 2) & 1) != 0));
+		this.resources = rows(w.protoTable(Layout.TABLE_RESOURCES), (n, s) -> new ResourceProto(n, id16(s, 0), (u8(s, 2) & 1) != 0, s.get(Layout.I32, 3)));
 		this.techs = rows(w.protoTable(Layout.TABLE_TECHS), (n, s) -> new TechProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), packs(s),
 				after(s) < s.byteSize() ? s.get(Layout.I32, after(s)) : 1, needs(s)));
 		this.forces = rows(w.protoTable(Layout.TABLE_FORCES), (n, s) -> new ForceProto(n, (u8(s, 0) & 1) != 0));

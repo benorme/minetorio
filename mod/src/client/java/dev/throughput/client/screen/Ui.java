@@ -793,6 +793,10 @@ final class Ui {
 		return s != null;
 	}
 
+	boolean typing() {
+		return this.typing != null;
+	}
+
 	/** True if the key was for a field or for what lies over the screen. */
 	boolean key(KeyEvent e) {
 		if (this.typing == null) {

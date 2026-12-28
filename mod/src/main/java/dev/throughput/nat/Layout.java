@@ -396,6 +396,11 @@ public final class Layout {
 	public static final int ROLE_LANE = 17;
 	public static final int ANY_SLOT = 0xFFFF;
 
+	public static final int LAND_SETTINGS = 80;
+	public static final int LAND_KINDS = 6;
+	public static final int LAND_PATCH = 24;
+	public static final int LAND_WELL = 12;
+
 	public static final int TABLE_TILES = 0;
 	public static final int TABLE_ITEMS = 1;
 	public static final int TABLE_ENTITIES = 2;

@@ -17,6 +17,7 @@ import dev.throughput.sim.PlacePayload;
 import dev.throughput.world.Bodies;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Obstacles;
+import dev.throughput.world.FieldBlock;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
@@ -27,6 +28,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
+import net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -39,6 +41,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -78,6 +81,12 @@ public final class Interaction {
 		KeyMappingHelper.registerKeyMapping(ROTATE);
 		KeyMappingHelper.registerKeyMapping(STATISTICS);
 		ClientTickEvents.START_CLIENT_TICK.register(Interaction::use);
+		// The server leaves a field of ore where it is dug, so it does not flicker here either.
+		ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, was) -> {
+			if (was.getBlock() instanceof FieldBlock && !player.preventsBlockDrops()) {
+				level.setBlock(pos, was, Block.UPDATE_ALL_IMMEDIATE);
+			}
+		});
 		ClientTickEvents.END_CLIENT_TICK.register(Interaction::tick);
 		HudElementRegistry.addLast(Throughput.id("target"), Interaction::hud);
 		LevelRenderEvents.COLLECT_SUBMITS.register(Interaction::outline);

@@ -637,6 +637,11 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		return this.ui.cellAt(mouseX - this.leftPos, mouseY - this.topPos);
 	}
 
+	/** Whether the keys go to a text field now. */
+	public boolean typing() {
+		return this.ui.typing();
+	}
+
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (this.ui.key(event)) {

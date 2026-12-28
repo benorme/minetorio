@@ -731,6 +731,20 @@ pub const ROLE_HAND: u8 = 16;
 pub const ROLE_LANE: u8 = 17;
 pub const ANY_SLOT: u16 = u16::MAX;
 
+// ---- land made up from a seed. Lengths are tiles from where a player starts. ----
+/// Settings: seed u64, then frequency u16, size u16, richness u16 (each 256 on
+/// an ordinary map) for each of the kinds, water, trees, cliffs and nests, then
+/// for each kind least u16: how near its patches may have their middle, but
+/// for those a player begins with; 0 leaves it to the land
+pub const LAND_SETTINGS: usize = 80;
+/// iron-ore, copper-ore, coal, stone, uranium-ore, crude-oil, numbered from 0
+pub const LAND_KINDS: usize = 6;
+/// id u64, x i32, z i32 (the middle), reach i32, kind u8, first u8 (one of
+/// those a player begins with), pad u16
+pub const LAND_PATCH: usize = 24;
+/// x i32, z i32 (the middle), percent u32 (of a usual yield)
+pub const LAND_WELL: usize = 12;
+
 // ---- prototype tables: count u32, then per row: row_len u16 (bytes after this
 // field), name_len u16, name, fields. Row index is the id. Skip unknown tails.
 /// ground u8 (GROUND_*)
@@ -754,7 +768,8 @@ pub const TABLE_FLUIDS: u32 = 4;
 pub const TABLE_RECIPES: u32 = 5;
 /// level u32, power i32 (basis points), next u8 (255 = none)
 pub const TABLE_QUALITIES: u32 = 6;
-/// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out)
+/// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out),
+/// normal u32 (what is in a tile of one that never runs out and yields 100 %)
 pub const TABLE_RESOURCES: u32 = 7;
 /// max_level u32, ticks u32 (per unit at lab speed 1), n_packs u8, then per
 /// pack item u16, count u32; then first_level u32, n_needs u16 and tech u16 each
