@@ -267,6 +267,9 @@ public final class NativeWorld implements AutoCloseable {
 		int run(MemorySegment w, MemorySegment buf, int cap);
 	}
 
+	/** Room for the fullest chunk of a big base, so that hardly any is asked for twice. */
+	private static final int MARKS_GUESS = 1 << 15;
+
 	/** Grows until the answer fits. Empty when closed or not found. */
 	private MemorySegment query(int guess, Query q) {
 		for (int cap = guess;; cap *= 2) {
@@ -290,6 +293,17 @@ public final class NativeWorld implements AutoCloseable {
 	public @Nullable EntityDetail queryEntity(int entity) {
 		MemorySegment s = query(1024, (w, buf, cap) -> lib.queryEntity(w, entity, buf, cap));
 		return s.byteSize() == 0 ? null : EntityDetail.parse(s);
+	}
+
+	/** What the Alt view shows in a sim chunk, or null if that still has the sum {@code known}. */
+	public @Nullable Marks queryMarks(int surface, int cx, int cz, long known) {
+		return Marks.parse(query(MARKS_GUESS, (w, buf, cap) -> lib.queryMarks(w, (short) surface, cx, cz, buf, cap)), known);
+	}
+
+	/** The same for entities by id. */
+	public @Nullable Marks queryMarksOf(int[] ids, long known) {
+		MemorySegment in = Arena.ofAuto().allocateFrom(ValueLayout.JAVA_INT, ids);
+		return Marks.parse(query(MARKS_GUESS, (w, buf, cap) -> lib.queryMarksOf(w, in, ids.length, buf, cap)), known);
 	}
 
 	/** The force a player belongs to, a row of {@link Protos#forces}; -1 when closed or failed. */
