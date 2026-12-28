@@ -10,13 +10,14 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.throughput.Throughput;
 import java.util.List;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.pipeline.RenderPipelines;
-import net.minecraft.client.renderer.pipeline.variant.ItemRenderPipelineVariant;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -29,6 +30,7 @@ final class WireMesh {
 			.withLocation(Throughput.id("pipeline/wire"))
 			.withVertexShader(Throughput.id("core/wire"))
 			.withFragmentShader("core/item")
+			.withBindGroupLayout(BindGroupLayouts.GLOBALS)
 			.withBindGroupLayout(BindGroupLayouts.LIGHTING)
 			.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
 			.withBindGroupLayout(BindGroupLayouts.SAMPLER1)
@@ -36,7 +38,7 @@ final class WireMesh {
 			.withVertexBinding(0, DefaultVertexFormat.ENTITY)
 			.withShaderDefine("ALPHA_CUTOUT", 0.1f)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
-			.withColorTargetState(ItemRenderPipelineVariant.CUTOUT.nonOitColorTargetState())
+			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.build();
 

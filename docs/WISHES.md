@@ -62,44 +62,6 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 | 23 | **Landfill makes its ground under the water when a player lays it**, with the bed rising round it, as it is round landfill that came with the save | to be built with 22 |
 | 24 | Ore in worlds Minecraft makes: the owner asked how deep it goes and whether one can destroy it for good | answered; what digging by hand does is to be as in the original: a piece at a time, the ore stays until it is used up. **In the main version, with 4** |
 
-## Found by the owner while playing the fourth demo (2026-12-28, evening)
-
-In packages, so that one agent has one set of files. **B first** (it is wrong), then **C** (placing and pointing, all in one place), **A** (looks and
-effects), **D** (the roboport, waits for a yes to drawings), **E** (trains, together with 7, the cockpit). The tester goes through this list after each.
-
-| # | Wish | State |
-|---|---|---|
-| 28 | **The original's inventory in creative mode**: its groups, rows and order, inside Minecraft's creative screen | with the menus (19) |
-| 29 | Belt corners of the fastest belts have gaps and cut into themselves | package A. Look at every tier's corners from all sides, not only the fastest |
-| 30 | Roboports: open them, see their robots and repair packs, and **put logistic and construction robots in by hand**, as in the original | package B. The core can already put robots in and take them out; a screen exists; find out why the owner sees no slots |
-| 31 | Only few robots are seen flying, perhaps only those in flight when the save was copied | package B. **Measure first**: robots in the air over ten minutes, the original against ours, with the same save |
-| 32 | A machine beside a pole does not always get power | package B. Every kind of pole against the original, tile by tile, each size of machine |
-| 33 | **The area a pole supplies is shown** when a pole, or anything that needs power, is about to be placed near it | package C. The same for roboports, beacons, drills and turrets, as the original does |
-| 34 | Removing a pole does not always remove all its cables | package B, a fault |
-| 35 | A new pole often gets only one cable, not one to each pole in reach. Check what the original does | package B. **Cause found**: our rule gives one wire to each network, so one in all where the neighbours are joined already (`auto_wire` in `power.rs`). The original gives more. Record it in small scenes, then do the same |
-| 36 | One reaches **1.5 times as far** when placing | package C. For building, taking away and opening alike; on the server too, so that both agree |
-| 37 | The box round what one points at is more subtle, half transparent | package C |
-| 38 | **F on a belt picks up what lies on it, also while walking along.** F is the owner's key for picking a block as well | package C. A tap picks the belt as now, holding it down gathers from belts and ground, as in the original. To be told to the owner before it is built |
-| 39 | Pointing at an inserter shows its direction, in the way of 42 | package C |
-| 40 | The inserter one is about to place has its arm the way the arrow points | package C |
-| 41 | An inserter at rest hangs over the side it takes from | package A, with the arms' joints (10). See what the original does first |
-| 42 | Placing an inserter: **a line across, one tile away, where it takes from, and the arrow one tile away, where it puts down**, not an arrow at the inserter's own front | package C. Two tiles for the long-handed one |
-| 43 | **The small lamps on assemblers go red when nothing is made**, and so on every machine that can have it | package A. List all machines with a lamp; yellow or red as the original's states have it; needs the owner's yes to pictures |
-| 44 | Placing an underground belt outlines the part under the ground in blue on the surface; the outline goes when the other end is too far | package C. Pipes to ground too |
-| 45 | **Steam from steam engines is far too small: massive and billowing.** Boiler smoke is better, but denser and a bit larger. Both last longer as they rise | package A. Goes beyond `land/smoke-softer`, which is only softer; film it, and hold the limits of cost |
-| 46 | **The roboport drawn anew**: antennas in the present manner, but a round tower that bulges in the middle and is thicker at the ground than at the top; one large round opening at the top through which robots fly in and out; the antennas near the top, where they look good; robots charge hovering over small spikes with wire wound round them, and electricity arcs across to them | package D. Drawings with numbers for the owner's yes, before anything is built |
-| 47 | More movement of robots in and round roboports | package D, with 46: queueing, sinking in, rising out, charging |
-| 48 | **Laying track as in the original**: place the first piece, then the unplaced track grows after the player in blue, with curves where one goes left or right | package E, trains. Look closely at how the original does it |
-| 49 | Track can be placed inside other track | package B, a fault. Then try every kind of thing against every other |
-| 50 | **Wagons fill up visibly** with the very goods that are in them | package E, trains |
-| 51 | Pumps attach to the wagon itself when they fill or empty it, with a small animation | package E, trains |
-| 52 | Locomotives and wagons cannot be taken away, and one walks through them | package E, trains. Solid carriages are half done (`land/train-bodies`); taking away is new |
-| 53 | Standing over an ore field, a line of text by the crosshair says which ore it is | package C. With how much is left, as the original does |
-| 54 | **The burner drill in a new world does not seem to work at the original's speed**, nor does the bar in its menu | package B, first of all. Measure in a new world and in the owner's, the core against the bar on the screen |
-| 55 | Production figures are kept for ever, also after leaving the save | the core writes them into the save; prove it: leave, close the game, open again, compare every span |
-| 56 | **The view stutters while one turns**: it stops at intervals | package B, first of all. On a quiet Mac with the owner's mods and without, picture by picture. Not to be put down to our tests until that is shown |
-| 57 | **The owner's Mac stays free for the owner**, and everything can be stopped even when Claude cannot answer | `local/night/stop-all.py` stops all and keeps queued tests from starting. From now on tests run on GitHub; here only what needs the owner's Factorio or save, on few cores |
-
 Standing: it must run fast, the simulation above all; nothing may make multiplayer harder; nothing of the original game's in here.
 
 ## What the owner allows (2026-12-28)

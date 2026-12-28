@@ -10,7 +10,9 @@ import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 /** Wires between poles and between circuit parts: thin ribbons that sag a little. */
 final class Wires {
@@ -19,6 +21,22 @@ final class Wires {
 	private static final double SAG = 0.045;
 
 	private Wires() {
+	}
+
+	/** The room in the world that the wires a chunk draws hang in, or null if none reaches further out of it than {@code over} blocks. */
+	static @Nullable AABB span(ChunkData.Wire[] wires, int cx, int cz, int over, double low, double high) {
+		double x0 = (double) cx * Scale.CHUNK - over;
+		double z0 = (double) cz * Scale.CHUNK - over;
+		AABB own = new AABB(x0, low, z0, x0 + Scale.CHUNK + 2 * over, high, z0 + Scale.CHUNK + 2 * over);
+		AABB all = own;
+
+		for (ChunkData.Wire w : wires) {
+			if (w.own()) {
+				all = all.minmax(new AABB(w.ax() * Scale.FX, low, w.az() * Scale.FX, w.bx() * Scale.FX, high, w.bz() * Scale.FX));
+			}
+		}
+
+		return all.equals(own) ? null : all;
 	}
 
 	/** Vertices written, or -1 if an end is not known yet. */

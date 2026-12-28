@@ -33,7 +33,6 @@ FIRE = ramp("15110f", "2b1a13", "5a1a08", "a2300d", "e05a18", "ff9a30", "ffd873"
 SMOKE = ramp("171514", "262321", "37332f", "4c4741", "655f56", "7f786d", "979083")                 # burnt oil and powder
 SOOT = ramp("0f0d0c", "1a1716", "262220", "332e2b", "403a36", "4c4641", "58514b")                  # smoke in a picture that gives light: it must not shine by night
 PALE = ramp("4c4d4b", "646663", "7e817d", "989b96", "b0b3ad", "c5c8c1")                            # a propellant's
-STEAM = ramp("8a949c", "a3adb5", "bcc6cd", "d6dee3", "ebf1f4", "fbfdfe")                          # white where it is dense, cold grey where it thins
 DUST = ramp("41352a", "5b4b38", "77644a", "93805f", "ad9b79", "c4b494")
 ACID = ramp("2a220a", "54450f", "826d18", "b0962a", "d8c257", "f6edb0")                            # a bombardier beetle's: benzoquinone, brown-yellow
 COLD = ramp("0b4a6b", "0f6d8f", "1899b4", "4fd0dc", "b4f3f4", "f6ffff")                             # the light in the laser turret's slits
@@ -494,30 +493,18 @@ def rocket_muzzle():
 
 
 # ---- what machines give off, and what dies ---------------------------------------------------------
-def plume(col, n=8, tone_=(2.2, 3.4), seed=0, thin=(.0, .62), r=(3.4, 6.6), parts=6, heat=0.0):
-    """One billow from its birth to its end: the game lets a few of them climb one after another, each at an age of its own."""
+def puffs(col, n=4, seed=0):
+    """Puffs one can see through, each another: how much there is at a place is in its alpha, and the mod wears the thinnest away first as one grows old
+    (plume.fsh). Lumpy and never round, or they float about like cotton; nothing of it reaches the rim, as each lies turned another way."""
     def draw(p, k, t):
-        size = r[0] + (r[1] - r[0]) * t ** .7
-        for i in range(parts):
-            a = math.tau * (i / parts + h(i, 1, seed)) + .5 * t
-            d = size * (.36 + .30 * h(i, 2, seed))
-            p.puff(8 + math.cos(a) * d, 8 + math.sin(a) * d * .9, size * (.42 + .30 * h(i, 3, seed)), max(0, heat - 2.4 * t), col, tone_[0] + (tone_[1] - tone_[0]) * t, seed + i, thin[0] + (thin[1] - thin[0]) * max(0, t - .15) / .85)
-        p.puff(8, 8, size * .62, max(0, heat * 1.3 - 2.4 * t), col, tone_[0] + (tone_[1] - tone_[0]) * t + .3, seed + 9, thin[0] + (thin[1] - thin[0]) * max(0, t - .15) / .85)
-    return frames(16, 16, n, draw)
-
-
-def wisps(col, n=8, seed=0):
-    """Steam: no billows but torn streaks, close together where they leave, and wider and thinner as they climb, until single texels are left. They
-    fade out at all sides, so that one follows another without a gap or a rim. Never round: round ones float about like cotton."""
-    def draw(p, k, t):
-        wide = 2.6 + 3.6 * t
-        bend = 1.3 * t * np.sin(p.y * .38 + seed + 2.2 * t)
-        d = np.clip(1 - ((p.x - 8 - bend) / wide) ** 2, 0, 1) * np.clip(np.minimum(p.y, 16 - p.y) / 5.5, 0, 1) ** .7
-        streak = noise((p.x - bend) * 1.5, p.y * .42 + 5 * t, 2.2, seed)
-        speck = h(p.x, p.y, seed + k // 2)
-        fill = .62 * streak + .38 * speck
-        p.put(fill < d * (1.02 - .60 * t), col, 3.6 + 1.8 * d + 1.4 * (streak - .5) - 3.4 * t)
-    return frames(16, 16, n, draw)
+        s, mid = seed + 11 * k, p.w / 2
+        x, y = p.x + 15 * (noise(p.x, p.y, 10, s + 3) - .5), p.y + 15 * (noise(p.x, p.y, 10, s + 5) - .5)
+        r, rim = np.hypot(x - mid, y - mid) / mid, np.hypot(p.x - mid, p.y - mid) / mid
+        lump = .55 * noise(x, y, 8, s) + .30 * noise(p.x, p.y, 4.2, s + 1) + .15 * noise(p.x, p.y, 2.1, s + 2)
+        thick = np.clip(1 - r ** 1.25, 0, 1) * (.35 + 1.35 * lump) * np.clip((1 - rim) * 3.2, 0, 1)
+        p.a[..., :3] = np.clip(np.array(col)[None, None] * (.80 + .36 * np.clip(.5 + 1.5 * (lump - .5), 0, 1))[..., None], 0, 255)
+        p.a[..., 3] = np.round(np.clip(thick, 0, 1) * 255)
+    return frames(32, 32, n, draw)
 
 
 def sparks():
@@ -591,48 +578,49 @@ FACING = {
     "lightning-muzzle": (lightning_muzzle, 16, 3, 2, True, "Corona on the coil"),
     "lightning-hit": (lightning_hit, 32, 5, 3, True, "It looks for a way to the ground over what it struck"),
     "death": (death, 32, 7, 5, False, "A creature's end: plates of its shell, ichor, a stain"),
-    "smoke": (lambda: plume(SMOKE, 8, (1.3, 3.6), 3), 16, 8, 12, False, "Of what burns: dark at the mouth, thinner as it climbs"),
-    "steam": (lambda: wisps(STEAM, 8, 3), 16, 8, 10, False, "Turbines, cooling towers, leaks"),
-    "dust": (lambda: plume(DUST, 6, (2.0, 3.0), 35, (.12, .66), (3.0, 6.4)), 16, 6, 10, False, "What a drill throws up"),
+    "smoke": (lambda: puffs((116, 109, 100), 4, 11), 32, 4, 30, False, "Of what burns: dark at the mouth, thinner as it climbs"),
+    "steam": (lambda: puffs((246, 249, 251), 4, 57), 32, 4, 24, False, "Turbines, cooling towers, leaks"),
+    "dust": (lambda: puffs((173, 155, 121), 4, 103), 32, 4, 20, False, "What a drill throws up"),
     "sparks": (sparks, 16, 6, 4, True, "Welding, grinding. It goes round without a seam"),
     "flame-cloud": (flame_cloud, 48, 8, 3, True, "What the jet of fuel becomes on its way: fire that rolls, swells and tears open"),
 }
+SOFT = ("smoke", "steam", "dust")                   # half there: four puffs, of which a source has many at once, and no moments. All else has hard edges
 THINGS = {n: (d[0], d[1], 1) for n, d in SHOTS.items()} | {n: (d[0], (d[1], d[1]), d[2]) for n, d in FACING.items()}
 
 
 # What a machine gives off while it works, or a vehicle while it drives: (which, where it leaves in pixels of its model, 32 to a tile, from
-# the north-west corner of its footprint; how large a face is at first and at last, 1 as drawn; how high it climbs, in blocks; how many faces, five
-# at the most, as the mod draws five to a record). It tells something: dark smoke where fuel burns, steam where there is steam or cold vapour, dust
+# the north-west corner of its footprint; how wide a puff is at first and at last and how high it climbs, in blocks; how many there are at once, sixteen
+# at the most, as the mod makes sixteen of a record). It tells something: dark smoke where fuel burns, steam where there is steam or cold vapour, dust
 # where rock is broken, sparks where hot metal is worked. So an electric furnace does not smoke.
 GIVES = {
-    "stone-furnace": [("smoke", (32, 77, 32), (1.1, 2.6), 3.6, 5)],
-    "steel-furnace": [("smoke", (32, 89, 32), (1.2, 2.8), 4.0, 5)],
-    "boiler": [("smoke", (83, 107, 32), (1.2, 3.0), 4.6, 5)],
-    "heating-tower": [("smoke", (48, 180, 48), (1.4, 3.4), 5.0, 5)],
-    "oil-refinery": [("smoke", (120, 176, 116), (1.4, 3.2), 5.0, 5)],
-    "burner-mining-drill": [("smoke", (14, 77, 47), (.7, 1.8), 2.6, 5), ("dust", (26, 7, 29), (.8, 1.5), .9, 2)],
-    "electric-mining-drill": [("dust", (48, 7, 42), (1.1, 2.0), 1.2, 4)],
-    "big-mining-drill": [("dust", (80, 12, 82), (1.6, 3.0), 1.8, 5)],
-    "steam-turbine": [("steam", (48, 78, 88), (1.0, 2.0), 2.9, 5)],
-    "steam-engine": [("steam", (44, 106, 56), (1.2, 2.5), 3.3, 5)],                                 # the head of its tall cylinder
-    "heat-exchanger": [("steam", (72, 93, 33), (.8, 1.8), 2.4, 4)],                                 # one of its two safety valves
-    "chemical-plant": [("steam", (24, 118, 26), (.8, 1.8), 2.2, 4)],                                # the top of the column
-    "cryogenic-plant": [("steam", (26, 115, 48), (.8, 1.8), .8, 4)],                                # cold vapour off a tank: it hardly climbs
-    "rocket-silo": [("steam", (28, 68, 110), (1.0, 2.4), 1.5, 5), ("steam", (260, 68, 178), (1.0, 2.4), 1.5, 5)],     # oxygen that boils off
+    "stone-furnace": [("smoke", (32, 77, 32), (.7, 2.0), 4.0, 14)],
+    "steel-furnace": [("smoke", (32, 89, 32), (.7, 2.1), 4.4, 14)],
+    "boiler": [("smoke", (83, 107, 32), (.95, 2.9), 5.6, 16)],
+    "heating-tower": [("smoke", (48, 180, 48), (1.1, 3.3), 6.0, 16)],
+    "oil-refinery": [("smoke", (120, 176, 116), (.9, 2.9), 6.0, 16)],
+    "burner-mining-drill": [("smoke", (14, 77, 47), (.45, 1.4), 3.0, 12), ("dust", (26, 7, 29), (.7, 1.8), 1.4, 10)],
+    "electric-mining-drill": [("dust", (48, 7, 42), (.9, 2.4), 1.8, 14)],
+    "big-mining-drill": [("dust", (80, 18, 82), (1.6, 4.0), 2.6, 16)],
+    "steam-turbine": [("steam", (48, 78, 88), (.7, 2.3), 5.6, 16)],
+    "steam-engine": [("steam", (44, 106, 56), (.65, 2.2), 5.2, 16)],                                # the head of its tall cylinder
+    "heat-exchanger": [("steam", (72, 93, 33), (.35, 1.2), 3.0, 12)],                               # one of its two safety valves
+    "chemical-plant": [("steam", (24, 118, 26), (.4, 1.3), 2.8, 12)],                               # the top of the column
+    "cryogenic-plant": [("steam", (26, 115, 48), (.6, 1.6), .9, 9)],                                # cold vapour off a tank: it hardly climbs
+    "rocket-silo": [("steam", (28, 68, 110), (.7, 2.2), 2.4, 12), ("steam", (260, 68, 178), (.7, 2.2), 2.4, 12)],   # oxygen that boils off
     "electric-furnace": [("sparks", (48, 86, 48), (1.5, 1.5), 0, 1)],
     "foundry": [("sparks", (80, 56, 138), (1.7, 1.7), 0, 1)],                                       # where the stream meets the mould
-    "recycler": [("sparks", (32, 44, 74), (1.2, 1.2), 0, 1), ("dust", (32, 16, 12), (.7, 1.4), .5, 2)],
+    "recycler": [("sparks", (32, 44, 74), (1.2, 1.2), 0, 1), ("dust", (32, 16, 12), (.6, 1.7), .9, 10)],
     "assembling-machine-1": [("sparks", (43, 51, 60), (1, 1), 0, 1)],
     "assembling-machine-2": [("sparks", (45, 46, 74), (1, 1), 0, 1)],
     "assembling-machine-3": [("sparks", (48, 57, 69), (1, 1), 0, 1)],
-    "locomotive": [("smoke", (32, 68, 133), (.9, 2.6), 3.0, 5)],
-    "car": [("smoke", (31, 9, 48), (.4, 1.2), .9, 3)],
-    "tank": [("smoke", (10, 41, 87), (.6, 1.8), 1.8, 4), ("smoke", (54, 41, 87), (.6, 1.8), 1.8, 4)],
+    "locomotive": [("smoke", (32, 68, 133), (.6, 2.4), 3.4, 16)],
+    "car": [("smoke", (31, 9, 48), (.25, .9), .9, 8)],
+    "tank": [("smoke", (10, 41, 87), (.4, 1.5), 1.8, 10), ("smoke", (54, 41, 87), (.4, 1.5), 1.8, 10)],
 }
 
 
-# So many of a kind within 16 blocks each show all they have. Where there are more, each is smaller and has fewer faces, though three at least, or a hall of a thousand turbines
-# is gone in its own cloud.
+# So many of a kind within 16 blocks each show all they have, whatever the distance. Where there are more, each has fewer and thinner puffs from afar, or a hall of a thousand
+# turbines is gone in its own cloud.
 ALONE = {"steam": 2, "smoke": 4, "dust": 4, "sparks": 4}
 CLOCK = 9600                                        # the mod's clock starts afresh after so many ticks: a life must go into it
 
@@ -667,7 +655,7 @@ def told():
 def picture(name):
     fn, (w, high), n = THINGS[name]
     a = fn()
-    if a.shape != (high * n, w, 4) or not set(np.unique(a[..., 3])) <= {0, 255} or w % 16 or high % 16:
+    if a.shape != (high * n, w, 4) or name not in SOFT and not set(np.unique(a[..., 3])) <= {0, 255} or w % 16 or high % 16:
         sys.exit("%s is %s, or half there" % (name, a.shape))
     return a
 
@@ -705,6 +693,23 @@ class Shown:
         k = int(k) % FACING[name][2]
         p = self.at(*pos) - r * w / 2 + u * w / 2
         self.s.floor.append((tuple(p), tuple(r), tuple(-u), w, w, self._ref(name), (0, k * w, w, (k + 1) * w), FACING[name][4], None))
+
+    def puff(self, name, pos, wide, age, which, turn, bright, thick):
+        """One of `puffs`, `wide` blocks, as plume.vsh and plume.fsh have it: what is thin is gone first, and it lies turned."""
+        step = min(int(age * 12), 11)
+        ref = "effect/%s/%d/%d/%d" % (name, which, step, int(thick * 12))
+        lib = self.s.lib
+        if ref not in lib.tex:
+            a, w = picture(name)[which * 32:which * 32 + 32].astype(float), .36 * (step + .5) / 12
+            t = np.clip((a[..., 3] / 255 - w) / .5, 0, 1)
+            there = np.round(np.minimum(t * t * (3 - 2 * t) * (int(thick * 12) + .5) / 12, .97) * 255).astype(np.uint8)
+            a[..., :3] *= bright + (1 - bright) * (step + .5) / 12
+            a[..., 3] = np.where(there > 0, 255, 0)
+            lib.tex[ref], lib.panes[ref], lib.glass = (Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), None), Image.fromarray(there), lib.glass or {None: 0}
+        c, n = math.cos(turn), math.sin(turn)
+        r, u = (np.array(self.right) * c + np.array(self.up) * n) * wide * 8 / 32, (np.array(self.up) * c - np.array(self.right) * n) * wide * 8 / 32
+        p = self.at(*pos) - r * 16 + u * 16
+        self.s.floor.append((tuple(p), tuple(r), tuple(-u), 32, 32, ref, (0, 0, 32, 32), True, None))
 
     def piece(self, name, a, b, wide=1.0):
         """A piece of a shot from a to b, points of `at`."""
@@ -814,20 +819,25 @@ def yard(lib, w, high, row=0):
     s = Scene(lib).ground(heath, -48, -56, 48, 24)
     f = Shown(s, pos, yaw, pitch)
 
-    def works(key, x, z, seed, wind=.9):
-        """It, and what it gives off: faces each at an age of its own, on their way up."""
+    def works(key, x, z, seed):
+        """It, and what it gives off: puffs each at an age of its own, on their way up, as plume.vsh has them."""
         s.put(key, x, z, 0, 0, None, {"working": 1})
         wide, deep = ITEMS[key]["footprint"]
         for m, (name, at, size, up, n) in enumerate(GIVES[key]):
+            start = x - wide / 2 + at[0] / 32, at[1] / 16, z - deep / 2 + at[2] / 32
+            if name == "sparks":
+                f.face(name, start, int(h(seed, m, 7) * FACING[name][2]), size[0])
+                continue
             for i in range(n):
-                t = (i + h(i, seed, 5) * .7) / n if up else h(seed, m, 7)
-                put = [x - wide / 2 + at[0] / 32, at[1] / 16 + up * t ** .85, z - deep / 2 + at[2] / 32]
+                t = ((i + .5) / n + .05 * h(i, seed, 5)) % 1
+                a, b, c, e = (h(i, seed, k) for k in (6, 7, 8, 9))
+                over, high = (.35 * up * t ** 1.6 + (a - .5) * (.15 + .9 * t) * size[1] / 2) / 2, up * (1 - (1 - t) ** 1.7) * (.9 + .2 * b)
+                aside = (c - .5) * (.15 + .9 * t) * size[1] / 4
                 if name == "dust":                  # it does not climb, it rolls away on all sides
-                    a = math.tau * (i / n + h(i, seed, 8))
-                    put[0], put[2] = put[0] + math.cos(a) * (.5 + 1.1 * t), put[2] + math.sin(a) * (.5 + 1.1 * t)
-                elif up:
-                    put[0] += wind * t ** 1.4 * up / 4 + .35 * t * (h(i, seed, 6) - .5)
-                f.face(name, put, int(t * FACING[name][2]), size[0] + (size[1] - size[0]) * t)
+                    way = math.tau * (i * .618 + b)
+                    over, aside, high = math.cos(way) * size[1] / 4 * (.3 + 1.4 * t ** .7), math.sin(way) * size[1] / 4 * (.3 + 1.4 * t ** .7), up * (1 - (1 - t) ** 1.7) * (.3 + .7 * c)
+                f.puff(name, (start[0] + over, start[1] + high, start[2] + aside), (size[0] + (size[1] - size[0]) * t ** .7) * (.8 + .4 * e), t, int(e * 4), math.tau * b,
+                       {"smoke": .42, "steam": .94, "dust": .85}[name], {"smoke": .92, "steam": .95, "dust": .85}[name] * min(1, t / .06) * (1 - t) ** 1.1)
     for i, (key, x, z) in enumerate(YARDS[row]):
         works(key, x, z, 3 * i + 1)
     return s.eye(w, high, pos, yaw, pitch, 62)
@@ -844,7 +854,7 @@ def sheet(k=6):
     text(im, (60, 60), "Effects (items %s): what flies, burns, smokes and sparks" % told(), 64)
     y = 150
     for s in wrap("Drawn by rule from what they really are: a laser as cold light with dust in it, a beetle's acid, a tracer, high explosive. Small pictures with hard edges, so that "
-                  "hundreds of them can be drawn in one go and none has to be sorted. Below them a fight by day, the same by night, and machines at work, each drawn with these pictures "
+                  "hundreds of them can be drawn in one go and none has to be sorted; only smoke, steam and dust are soft, sixteen puffs to a chimney. Below them a fight by day, the same by night, and machines at work, each drawn with these pictures "
                   "as the game draws them.", 32, wide - 120):
         text(im, (60, y), s, 32, SOFT)
         y += 44
@@ -889,7 +899,7 @@ def sheet(k=6):
         else:
             row(((60, n), (560, n + "-muzzle"), (1160, n + "-hit")), k, max(big, SHOTS[n][1][1]))
     row(((60, "death"), (1560, "sparks")), k, 32)
-    row(((60, "smoke"), (960, "steam"), (1860, "dust")), k, 16)
+    row(((60, "smoke"), (960, "steam"), (1860, "dust")), k, 32)
     row(((60, "flame-cloud"),), k, 48)
     d.line((60, y, wide - 60, y), LINE, 3)
     lib = Lib()
@@ -955,8 +965,8 @@ def main():
             wide, deep = (32 * n for n in ITEMS[k]["footprint"])
             if any(e not in FACING or not (0 <= at[0] <= wide and 0 <= at[2] <= deep) for e, at, *_ in v):
                 sys.exit("%s gives off what it cannot" % k)
-            if any(n > 5 or CLOCK % life(e) for e, _, _, _, n in v):
-                sys.exit("%s gives off more than five faces, or their life does not go into the clock" % k)
+            if any(n > 16 or CLOCK % (5 * life(e) if e == "sparks" else life(e)) for e, _, _, _, n in v):
+                sys.exit("%s gives off more than sixteen puffs, or their life does not go into the clock" % k)
         said = {i["key"][7:]: i["n"] for i in json.loads(REGISTER.read_text())["items"] if i["key"].startswith("effect/")}
         if said != numbers():
             sys.exit("the register has other effects, or other numbers: --record")

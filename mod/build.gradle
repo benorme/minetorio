@@ -342,6 +342,15 @@ if (project.hasProperty('ordinary')) {
 	}
 }
 
+// `-Pmap=<bundle or .tps>` photographs the small map over that factory too.
+if (project.hasProperty('map')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.map=${project.property('map')}"
+		vmArg '-Dthroughput.test.only=SmallMapClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pflat=<file.tps>` opens a flat factory world by the rules of that file and photographs it; `-Pseed=5000` another one.
 if (project.hasProperty('flat')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {

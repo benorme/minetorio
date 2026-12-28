@@ -1,0 +1,3 @@
+game -Ponly=PolesClientTest
+java
+rust -p tp-sim

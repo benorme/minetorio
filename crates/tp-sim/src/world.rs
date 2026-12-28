@@ -128,6 +128,8 @@ pub struct World {
     pub(crate) early: BTreeMap<(u64, u64), bool>,
     pub(crate) no_bonuses: Bonuses,
     pub(crate) times: StageTimes,
+    /// Crafting machines that stopped work in the last tick; found again by their flags.
+    pub(crate) spent: Vec<EntityId>,
 }
 
 /// The hashed part of the world, in snapshot order. Add new classes here.
@@ -242,6 +244,7 @@ impl World {
             early: BTreeMap::new(),
             no_bonuses: Bonuses::default(),
             times: StageTimes::default(),
+            spent: Vec::new(),
         }
     }
 
@@ -1169,6 +1172,7 @@ impl World {
         self.lift(id);
         self.set_mirrored(id, false);
         self.disconnect_member(id);
+        let (ends, corner) = (self.wired_to(id), self.corner(id));
         self.circuit_remove(id); // --- circuits ---
         match class {
             Class::Device => self.remove_switch_poles(i),
@@ -1200,6 +1204,7 @@ impl World {
             self.count_entity(Count::Removed, surface, info.force, proto);
         }
         self.events.push(Event::EntityRemoved { entity: id, surface, pos, proto, dir, quality });
+        self.rewired(surface, corner, &ends);
         self.masks_changed(around, id); // world-fix
         self.site_cleared(id, &info); // robots
         self.combat_left(class, &info); // combat
@@ -1540,6 +1545,7 @@ impl World {
         }
         world.stats.attach(&world.protos);
         world.ents.loaded();
+        world.crafters_loaded();
         world.combat_loaded(); // combat
         world.restock();
         Ok(world)
