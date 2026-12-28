@@ -406,6 +406,18 @@ public final class Toolbar {
 
 	/** The slot to pick something into: the one that waits for it, or else no other's as long as there is one. */
 	public static int pick(Inventory inventory, ItemStack stack, int own) {
+		int slot = pickInto(inventory, stack, own);
+
+		if (inventory.player instanceof ServerPlayer player) {
+			// What only lay there makes room for what the player wants in this row.
+			Rows rows = of(player);
+			put(player, rows.stuck(rows.stuck() & ~(1 << slot)));
+		}
+
+		return slot;
+	}
+
+	private static int pickInto(Inventory inventory, ItemStack stack, int own) {
 		int waiting = waiting(inventory, stack);
 
 		if (waiting >= 0) {

@@ -2,6 +2,8 @@ package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Throughput;
+import dev.throughput.bar.Rows;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.Placing;
 import dev.throughput.client.ThroughputClient;
@@ -22,6 +24,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -35,6 +38,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -111,6 +115,9 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			truth();
 			keys();
 			picking();
+			nextStack();
+			otherThing();
+			pickingWithRows();
 			badGround();
 		}
 	}
@@ -131,7 +138,8 @@ public final class PlacingClientTest implements FabricClientGameTest {
 
 	private void hold(String item, int count) {
 		command("clear @a");
-		command("give @a throughput:item[throughput:sim_item=\"" + item + "\"] " + count);
+		// Not given: that goes past a slot which still waits for what has run out there.
+		command("item replace entity @a hotbar.0 with throughput:item[throughput:sim_item=\"" + item + "\"] " + count);
 		this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
 		this.context.waitTicks(4);
 		same("in hand", count, inHand());
@@ -702,6 +710,156 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		look(54.5, 43.5, 54.5, 41.5);
 		Placing.Ghost g = ghost();
 		same("and it faces as the one that was picked", EAST, g == null ? -1 : g.dir());
+	}
+
+	// ---- together with the toolbar ----
+
+	private void bar(int what, int at, String item) {
+		this.game.getServer().runOnServer(s -> {
+			ServerPlayer p = s.getPlayerList().getPlayers().getFirst();
+			ItemStack one = item == null ? ItemStack.EMPTY : Throughput.stack(SimHost.active().protos(), SimHost.active().protos().itemId(item), SimHost.active().protos().baseQuality, 1);
+			Toolbar.handle(new Toolbar.Ask(what, at, one.isEmpty() ? Optional.empty() : Optional.of(ItemStackTemplate.fromNonEmptyStack(one))), p);
+		});
+		this.context.waitTicks(4);
+	}
+
+	private void noRows() {
+		this.game.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getFirst().setAttached(Rows.TYPE, null));
+		command("clear @a");
+		this.context.waitTicks(4);
+	}
+
+	private void select(int slot) {
+		this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(slot));
+		this.context.waitTicks(4);
+	}
+
+	private String at(int slot) {
+		return this.game.getServer().computeOnServer(s -> {
+			ItemStack there = s.getPlayerList().getPlayers().getFirst().getInventory().getItem(slot);
+			return there.isEmpty() ? "nothing" : (there.get(Throughput.SIM_ITEM) == null ? there.getItem().toString() : there.get(Throughput.SIM_ITEM)) + " x" + there.getCount();
+		});
+	}
+
+	private void replace(String slot, String item, int count) {
+		command("item replace entity @a " + slot + " with throughput:item[throughput:sim_item=\"" + item + "\"] " + count);
+		this.context.waitTicks(4);
+	}
+
+	private String row(int x, int to, int z) {
+		StringBuilder out = new StringBuilder();
+
+		for (; x <= to; x++) {
+			out.append(on(x, z) == null ? '.' : 'o');
+		}
+
+		return out.toString();
+	}
+
+	/** A stack ends in the middle of a stroke: the next is in the hand at once, and the row has no gap. */
+	private void nextStack() {
+		for (boolean set : new boolean[] {false, true}) {
+			int z = set ? 55 : 50;
+			noRows();
+			hold(CRATE, 3);
+			replace("inventory.12", CRATE, 40);
+
+			if (set) {
+				bar(Toolbar.SET, 0, CRATE);
+			}
+
+			look(60.5, z + 3, 57.5, z + 0.5);
+			int before = this.refused.get();
+			this.input.holdKey(o -> o.keyUse);
+			held(2);
+			look(60.5, z + 3, 63.5, z + 0.5);
+			held(12);
+			this.input.releaseKey(o -> o.keyUse);
+			settle();
+			shot("next-stack-" + (set ? "set" : "plain"));
+			same("the row goes on over the end of a stack, " + (set ? "set" : "not set"), "ooooooo", row(57, 63, z));
+			same("out of the next", CRATE + " x36", at(0));
+			same("nothing asked for in vain", before, this.refused.get());
+		}
+	}
+
+	/** The slot is for belts and only had crates in it. When they are used up the belts come back, but this press of the button does not lay them. */
+	private void otherThing() {
+		noRows();
+		hold(CRATE, 2);
+		bar(Toolbar.SET, 0, BELT);
+		hold(CRATE, 2);
+		replace("inventory.12", BELT, 5);
+		same("what is in hand stays", CRATE + " x2", at(0));
+		look(70.5, 53, 67.5, 50.5);
+		this.input.holdKey(o -> o.keyUse);
+		held(2);
+		look(70.5, 53, 73.5, 50.5);
+		held(20);
+		same("the row", "oo.....", row(67, 73, 50));
+		same("the belts are there again, and none is laid", BELT + " x5", at(0));
+		this.input.releaseKey(o -> o.keyUse);
+		this.context.waitTicks(2);
+		this.input.pressKey(o -> o.keyUse);
+		settle();
+		same("pressed anew, one is", BELT + " x4", at(0));
+	}
+
+	/** The pick key and rows: a slot that waits for the thing gets it, and no slot that waits for another. */
+	private void pickingWithRows() {
+		noRows();
+		look(1.5, -1.5, 1.5, 0.7, -3.5);
+		bar(Toolbar.SET, 6, CRATE);
+		select(4);
+		pick();
+		same("with none there is nothing to pick", "nothing", hand());
+		replace("inventory.12", CRATE, 7);
+		same("they go to their slot by themselves", CRATE + " x7", at(6));
+		pick();
+		same("which picking takes in hand", CRATE + " x7", hand());
+		same("where it is", 6, this.context.computeOnClient(mc -> mc.player.getInventory().getSelectedSlot()));
+
+		// Slot 2 waits for belts.
+		noRows();
+		bar(Toolbar.SET, 2, BELT);
+		select(2);
+		replace("inventory.12", CRATE, 7);
+		pick();
+		same("picked", CRATE + " x7", hand());
+		same("the slot that waits for belts is left alone", "nothing", at(2));
+
+		// Nothing else is free: it lies there as a guest.
+		noRows();
+		fullBar();
+		command("item replace entity @a hotbar.2 with minecraft:air");
+		bar(Toolbar.SET, 2, BELT);
+		replace("inventory.12", CRATE, 7);
+		pick();
+		same("into the one that waits, if there is no other", CRATE + " x7", at(2));
+		replace("inventory.13", BELT, 9);
+		same("and it stays while it is in hand", CRATE + " x7", at(2));
+		select(3);
+		same("then the belts are back", BELT + " x9", at(2));
+		pick();
+		same("the crates are still in the bag", CRATE + " x7", hand());
+
+		// A full bag, and a row that is for nothing: what lies there is not of it, but what is picked is.
+		noRows();
+
+		for (int i = 0; i < 36; i++) {
+			command("item replace entity @a " + (i < 9 ? "hotbar." + i : "inventory." + (i - 9)) + " with minecraft:stick[minecraft:custom_name=\"" + i + "\"]");
+		}
+
+		replace("inventory.12", CRATE, 7);
+		select(0);
+		bar(Toolbar.STEP, 1, null);
+		pick();
+		same("picked out of a full bag", CRATE + " x7", hand());
+		int slot = this.context.computeOnClient(mc -> mc.player.getInventory().getSelectedSlot());
+		bar(Toolbar.STEP, 1, null);
+		check(this.context.computeOnClient(mc -> Toolbar.of(mc.player).place(1, slot)) != null, "it is of that row from then on");
+		check(this.context.computeOnClient(mc -> Toolbar.of(mc.player).place(1, slot == 1 ? 2 : 1)) == null, "and what only lay there is not");
+		noRows();
 	}
 
 	/** Ground that does not bear it is known beforehand. */
