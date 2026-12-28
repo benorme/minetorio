@@ -19,7 +19,7 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 | 5 | A flat factory world with a generator of our own that comes out like the original's: density, size, content, spacing and shape of ore, water, forests, cliffs, nests | `land/factory-map`: ore, oil and lakes are there (108 of 159 figures within 10 %); nests, ground, forests, cliffs next |
 | 6 | **Map mode** (large, later): the whole factory from above, as in the original. Place, remove and rotate from the map, blueprints, open the inventories of machines from afar, what an ore field still holds when one points at it, and everything else that map does | not begun |
 | 7 | **Get into trains**, with a proper cockpit view | not begun |
-| 8 | Everything is tested from the basics against the real game: one machine in and out, two onto a belt, items a minute, for every item there is | `land/bench-basics`: 70 scenes of single machines, 56 agree to the piece; 40 of 115 kinds stand in a scene. Belts next |
+| 8 | Everything is tested from the basics against the real game: one machine in and out, two onto a belt, items a minute, for every item there is | in the main version and in every check: 201 of 278 scenes agree (one machine 56 of 70, onto a belt 8 of 9, belts 27 of 30, arms 79 of 125, pumps 0 of 5, trains 31 of 39). 43 of 115 kinds stand in a scene. Next: refinery, chemical plant, long pipes, generators |
 
 ## Polish
 
@@ -39,8 +39,8 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 
 | # | Wish | State |
 |---|---|---|
-| 18 | **What the Alt key does in the original, in 3D**: every machine gets a small soft black spot with what it makes and its modules, exactly as there (with filters, fluids and the rest that it shows). Drawn over the machine, always facing the player, flat pictures will do. Alt, which is Option on a Mac; to be changed in Minecraft's controls | not begun |
-| 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on |
+| 18 | **What the Alt key does in the original, in 3D**: every machine gets a small soft black spot with what it makes and its modules, exactly as there (with filters, fluids and the rest that it shows). Drawn over the machine, always facing the player, flat pictures will do. Alt, which is Option on a Mac; to be changed in Minecraft's controls | `land/alt-view` |
+| 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on. `land/menus`: the menus of all machines anew, from the tester's list of 15 |
 | 20 | Minecraft's toolbar stays, and can do all that the original's can | not begun |
 | 21 | The small map at the top right, with the original's option buttons by it | not begun; goes before map mode (6) |
 

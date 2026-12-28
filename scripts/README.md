@@ -20,6 +20,7 @@ folder named below it.
 | import | What became of the save. Refused entities, spilled items or ignored references give a warning. |
 | determinism | The imported world run twice for `--ticks` ticks ends in the same state hash. |
 | ten minutes | What every surface made in ten minutes, against the real game: no figure is further off than when the marks were set, neither below nor above. `ten-minutes.log` lists what moved. Skipped without a recording. |
+| small scenes | Small factories built in the real game and here (`bench/README.md`): no figure that agreed differs now, none is further off than when the marks were set. `scenes.log` lists what differs. Skipped without recordings. |
 | bench | Time of a whole tick. A warning if the load average is above half the cores: then do not compare the numbers. |
 | java tests | The mod's unit tests, not the in-game ones. `--java` |
 | art | Every design is what the owner approved or what was decided, by `art/field/approved.json` and the approved files; a changed one fails, by name. The generated art on disk is what `art/build.py` makes. `--art` |
