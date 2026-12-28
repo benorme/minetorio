@@ -7,9 +7,9 @@ use crate::proto::*;
 use tp_base::*;
 
 /// Forces of the tests: the player's, the creatures' and the trees'.
-pub const US: ForceId = ForceId(0);
-pub const HIVE: ForceId = ForceId(1);
-pub const WILD: ForceId = ForceId(2);
+pub const US: ForceId = crate::testing::PLAYER;
+pub const HIVE: ForceId = ForceId(0);
+pub const WILD: ForceId = ForceId(1);
 /// Rounds per magazine.
 pub const MAGAZINE: u32 = 10;
 /// Pollution of the benches of `testing::protos` per tick.

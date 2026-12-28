@@ -415,7 +415,8 @@ impl Sink for Builder<'_> {
     fn ore(&mut self, p: EntityProtoId, o: &Ore) -> Take {
         let kind = self.names.deposits[p.idx()];
         let (x, y) = Pos::new(o.x, o.y).tile();
-        self.b.ore(self.surface, x, y, kind, u32::try_from(o.amount).unwrap_or(u32::MAX));
+        let [left, began] = [o.amount, o.initial.unwrap_or(o.amount)].map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+        self.b.ore_worn(self.surface, x, y, kind, left, began);
         Ok(())
     }
 
@@ -751,8 +752,8 @@ impl Sink for Builder<'_> {
     fn combinator(&mut self, _: u64, p: Option<&CombinatorParams<'_>>, b: Option<&ControlBehavior<'_>>) -> Take {
         self.set_combinator(p, b)
     }
-    fn loose_item(&mut self, _: Pos, stack: ItemStack) -> Take {
-        self.summary.wait_items("ground", stack.count);
+    fn loose_item(&mut self, pos: Pos, stack: ItemStack) -> Take {
+        self.b.lay(self.surface, pos, stack);
         Ok(())
     }
     fn special(&mut self, _: u64, e: &Entity<'_>) -> Take {

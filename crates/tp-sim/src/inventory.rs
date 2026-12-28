@@ -283,6 +283,14 @@ impl Inventories {
     pub(crate) fn wake_remove(&mut self, ents: &mut Entities, id: InvId) {
         ents.wake_list_next(&mut self.head[id.idx()].on_remove);
     }
+    /// As `wake_add` for what lies on the ground: arms act in the same tick, and
+    /// of several the one built last goes first.
+    pub(crate) fn wake_add_now(&mut self, ents: &mut Entities, id: InvId) {
+        ents.wake_list_last_first(&mut self.head[id.idx()].on_add);
+    }
+    pub(crate) fn wake_remove_now(&mut self, ents: &mut Entities, id: InvId) {
+        ents.wake_list(&mut self.head[id.idx()].on_remove);
+    }
     pub(crate) fn wake_both(&mut self, ents: &mut Entities, id: InvId) {
         self.wake_add(ents, id);
         self.wake_remove(ents, id);
