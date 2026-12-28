@@ -18,6 +18,7 @@ is one of Minecraft's chunks, needs a single quad for its top. `join` does that.
 build.py --check draws every model again from the sheets with these functions, compares
 them, and keeps laying.json, a table of answers for a test in another language."""
 from kit.paint import hash_
+from body import stride
 from items import ITEMS
 
 GROUND, DROP = "ground", "drop"
@@ -304,7 +305,9 @@ def answers():
     out = {"places": [{"x": x, "z": z, "floor_uv": floor_patch(x, z), "ground_uv": ground_patch(x, z), "soil_shape": soil_shape(x, z), "plant_turn": plant_turn(x, z), "ore_uv": ore_patch(x, z, 4), "ore_lumps": ore_lumps(x, z, 4), "ore_rim": ore_rim(x, z)}
                       for x, z in PLACES],
            "wild": [{"key": k, "px": x, "pz": z, "turn": wild(k, x, z)[0], "scale": round(wild(k, x, z)[1], 4)} for k in WILD for x, z in ((0, 0), (384, -128), (-5121, 70003))],
-           "ore_steps": [{"key": k, "amount": n, "step": ore_step(k, n)} for k in ("iron-ore", "uranium-ore") for n in (1, 99, 100, 150, 1299, 1300, 3670, 5499, 5500, 90000)], "worlds": []}
+           "ore_steps": [{"key": k, "amount": n, "step": ore_step(k, n)} for k in ("iron-ore", "uranium-ore") for n in (1, 99, 100, 150, 1299, 1300, 3670, 5499, 5500, 90000)],
+           "strides": [{"rate": r, "phase": p, "scale": s, "lift": h, "travel": t, "turned": [round(v, 4) for v in stride({"rate": r, "phase": p, "scale": s, "lift": h}, t)]}
+                       for r, p, s, h in ((1.2, 0, 24, 20), (.55, .5, 17, 16)) for t in (0, .1, .49, .5, .51, .7, .9, 1.3, 1000.25)], "worlds": []}
     a, b, g, d = "concrete", "refined-concrete", GROUND, DROP
     h, r, f, s, l = "hazard-concrete", "hazard-concrete/right", "foundation", "space-platform-foundation", "landfill"
     for x, z, rows in ((3, 5, (g, g, g, a, a, a, a, a, a)), (-1, -9, (b, b, b, a, a, g, a, a, g)), (3, 5, (h,) * 9), (4, 0, (a, a, a, h, r, h, h, h, b)),

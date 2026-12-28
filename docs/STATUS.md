@@ -72,8 +72,9 @@ Things that will bite when merging:
    natural world are done since 2026-12-28, as are walls that connect, one outline a machine and pick-block.
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
    recorded as `decided` in `art/review/items.json`): trees, ores and wells are in the game since 2026-12-28.
-   Drawn and not wired in: rocks and cliffs. Being drawn: icons, creatures, asteroids.
-   Not started: effects, the look of screens, sounds, Fulgora's ruins.
+   Drawn and not wired in: icons, fish, rocks and cliffs (on `land/nature-art`), creatures and asteroids (numbers
+   from 600). Being drawn: Fulgora's ruins.
+   Not started: effects, the look of screens, sounds.
    With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
 6. **Speed on a quiet machine**, headless (`tp-cli bench`) and in game (the tour).
    There is no trustworthy number yet. The best so far for the whole tick of the real save is
