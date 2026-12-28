@@ -201,6 +201,15 @@ if (project.hasProperty('land')) {
 	}
 }
 
+// `-Pfar=<bundle or .tps>` looks past the loaded chunks: once with the jar of Distant Horizons in run/mods, once without.
+if (project.hasProperty('far')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.far=${project.property('far')}"
+		vmArg '-Dthroughput.test.only=FarLandClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `./gradlew runTimes -Pworld=<file.tps>`: how long a view takes to appear, in the
 // game as a player has it and not in step with a test.
 if (project.hasProperty('world')) {

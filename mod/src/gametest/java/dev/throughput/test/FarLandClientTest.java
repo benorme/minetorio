@@ -1,0 +1,150 @@
+package dev.throughput.test;
+
+import dev.throughput.Throughput;
+import dev.throughput.sim.SimHost;
+import dev.throughput.world.Surfaces;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import javax.imageio.ImageIO;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.world.level.storage.LevelResource;
+
+/**
+ * What lies past the loaded chunks, with Distant Horizons in {@code run/mods} and
+ * without: no planet may begin as a sea. And a world whose factory this version
+ * cannot read. With a factory given by {@code -Pfar=}; does nothing otherwise.
+ */
+public final class FarLandClientTest implements FabricClientGameTest {
+	private record Spot(String name, String surface, int x, int y, int z, int yaw, int pitch) {
+	}
+
+	private static final Spot[] SPOTS = {
+		new Spot("vulcanus-low", "vulcanus", 120, 70, 38, 180, 18),
+		new Spot("vulcanus-above", "vulcanus", 120, 130, 38, 180, 25),
+		new Spot("fulgora-low", "fulgora", -840, 70, 164, 180, 18),
+		new Spot("platform", "platform-1", -24, 100, 64, 180, 50),
+		new Spot("nauvis-above", "nauvis", 0, 140, 0, 180, 15),
+	};
+	private ClientGameTestContext context;
+	private TestSingleplayerContext game;
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		String factory = System.getProperty("throughput.test.far");
+
+		if (factory == null) {
+			return;
+		}
+
+		this.context = context;
+		boolean with = FabricLoader.getInstance().isModLoaded("distanthorizons");
+		Throughput.LOG.info("FAR Distant Horizons is {}", with ? "there" : "not there");
+		context.runOnClient(mc -> mc.options.renderDistance().set(8));
+		TestWorldSave save;
+		Path file;
+
+		try (TestSingleplayerContext g = context.worldBuilder().create()) {
+			this.game = g;
+			save = g.getWorldSave();
+			file = g.getServer().computeOnServer(s -> s.getWorldPath(LevelResource.ROOT).resolve("throughput").resolve("core.tps"));
+			command("gamemode spectator @a");
+			command("throughput open " + factory);
+			context.waitTicks(20);
+			Map<String, Double> blue = new TreeMap<>();
+
+			for (Spot s : SPOTS) {
+				int surface = g.getServer().computeOnServer(x -> SimHost.active().protos().surfaces.stream().map(p -> p.name()).toList().indexOf(s.surface));
+				command(String.format(Locale.ROOT, "execute in %s run tp @a %d %d %d %d %d", Surfaces.dimension(surface).identifier(), s.x, s.y, s.z, s.yaw, s.pitch));
+				context.waitFor(mc -> Surfaces.of(mc.level) == surface, 400);
+
+				for (int wait : new int[] {60, 200, 400}) {
+					context.waitTicks(wait);
+					Path shot = context.takeScreenshot(TestScreenshotOptions.of("far-" + (with ? "with" : "without") + "-" + s.name + "-" + wait).withSize(1600, 900));
+					blue.merge(s.name, blue(shot), Math::max);
+				}
+			}
+
+			Throughput.LOG.info("FAR share of the picture that is the blue of water, at most: {}", blue);
+
+			// Nothing on these planets has that colour, nor anything in space.
+			for (String s : new String[] {"vulcanus-low", "vulcanus-above", "platform"}) {
+				check(blue.get(s) < 0.0005, "no sea on " + s + ", and not " + blue.get(s) + " of the picture");
+			}
+		}
+
+		unreadable(save, file, factory);
+		Throughput.LOG.info("FAR all well");
+	}
+
+	/** Share of a picture in the flat colour that far water has by day. */
+	private static double blue(Path picture) {
+		try {
+			BufferedImage im = ImageIO.read(picture.toFile());
+			int n = 0;
+
+			for (int y = 0; y < im.getHeight(); y++) {
+				for (int x = 0; x < im.getWidth(); x++) {
+					int c = im.getRGB(x, y);
+					int r = c >> 16 & 255;
+					int g = c >> 8 & 255;
+					int b = c & 255;
+					n += Math.abs(r - 39) < 9 && Math.abs(g - 78) < 9 && Math.abs(b - 104) < 9 ? 1 : 0;
+				}
+			}
+
+			return n / (double) (im.getWidth() * im.getHeight());
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/** A world saved by another version: whoever joins is told, nothing runs, and nothing is written over it. */
+	private void unreadable(TestWorldSave save, Path file, String factory) {
+		try {
+			byte[] bytes = Files.readAllBytes(file);
+			ByteBuffer b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+			b.putInt(4, b.getInt(4) - 1);
+			Files.write(file, bytes);
+
+			try (TestSingleplayerContext g = save.open()) {
+				this.game = g;
+				this.context.waitTicks(40);
+				check(g.getServer().computeOnServer(s -> SimHost.active() == null), "a factory of another version must not run");
+				String why = g.getServer().computeOnServer(s -> SimHost.unopened());
+				check(why != null && why.contains("another version"), "and why is said: " + why);
+				this.context.takeScreenshot(TestScreenshotOptions.of("far-unreadable").withSize(1600, 900));
+				command("throughput open " + factory);
+				this.context.waitTicks(20);
+				check(g.getServer().computeOnServer(s -> SimHost.active() == null), "nor may another take its place");
+			}
+
+			check(Arrays.equals(bytes, Files.readAllBytes(file)), "the save must be left as it was");
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private void command(String line) {
+		this.game.getServer().runCommand(line);
+	}
+
+	private static void check(boolean is, String what) {
+		if (!is) {
+			throw new AssertionError(what);
+		}
+	}
+}
