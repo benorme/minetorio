@@ -75,6 +75,7 @@ def main():
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--mods", type=Path, required=True)
     ap.add_argument("--trace", default="")
+    ap.add_argument("--charted", action="store_true")
     ap.add_argument("--ticks", type=int, default=600)
     ap.add_argument("--every", type=int, default=1)
     a = ap.parse_args()
@@ -105,7 +106,7 @@ def main():
     mods.append({"name": "throughput-exporter", "enabled": True})
     (a.mods / "mod-list.json").write_text(json.dumps({"mods": mods}, indent=2) + "\n")
 
-    config = {"mode": "export", "out": "throughput"}
+    config = {"mode": "charted" if a.charted else "export", "out": "throughput"}
     if a.trace:
         if a.ticks < 0 or a.every < 1:
             sys.exit("stage: --ticks must be >= 0 and --every >= 1")

@@ -208,6 +208,7 @@ def main():
     qualities, recipes, fluids = protos["quality"], protos["recipe"], protos["fluid"]
     tiles, technologies = protos["tile"], protos["technology"]
 
+    generated = {}
     combat = json.loads((root / "combat.json").read_text(encoding="utf-8")) if third else {}
     ids, refs, links = {}, [], []
     train_ids = collections.defaultdict(set)
@@ -245,6 +246,7 @@ def main():
         c.expect(len(chunks) == s["chunks"], "chunk count", label)
         c.expect(chunks == {tuple(x) for x in surface["chunks"]}, "chunk list", label)
         c.expect(tile_counts == s["tiles"], "tile counts", label)
+        generated[s["index"]] = chunks
 
         names, types = collections.Counter(), collections.Counter()
         for chunk in c.lines(folder / "resources.jsonl"):
@@ -427,6 +429,11 @@ def main():
             # The game steps towards this limit, so it is a hair above it.
             c.expect(abs(total / (1 + total) - s["evolution"]) < 1e-5, "evolution follows from its parts", (f["name"], index))
     list(c.lines(root / "players.jsonl"))
+    # Later than the other files, and added to older bundles by itself.
+    for row in c.lines(root / "charted.jsonl") if (root / "charted.jsonl").is_file() else ():
+        seen = {tuple(x) for x in row["chunks"]}
+        c.expect(len(seen) == len(row["chunks"]) and seen <= generated.get(row["surface"], set()), "charted chunks exist",
+                 (row["surface"], row["force"]))
     if third:
         check_combat_and_space(c, root, manifest, protos, combat, ids)
     c.notes["entities checked"] = sum(s["entities"] for s in manifest["surfaces"])
