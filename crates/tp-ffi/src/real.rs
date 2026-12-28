@@ -5,6 +5,7 @@ use crate::detail::detail;
 use crate::encode::*;
 use crate::layout::*;
 use crate::live::Live;
+use crate::marks::{self, Marks};
 use tp_base::*;
 use tp_sim::action::PushError;
 use tp_sim::proto::{EntityData, EntityProto, RecipeProto};
@@ -262,6 +263,14 @@ impl Core for Real {
             e.pos = c.pos;
         }
         Some(detail(&self.world, &e, info))
+    }
+
+    fn marks(&self, surface: u16, chunk: (i32, i32), from: u32, out: &mut Marks) -> Option<u32> {
+        marks::read(&self.world, SurfaceId(surface), chunk, from, out)
+    }
+
+    fn marks_of(&self, ids: &[u32], from: u32, out: &mut Marks) -> Option<u32> {
+        marks::read_these(&self.world, ids, from, out)
     }
 
     fn player_force(&self, player: u16) -> u8 {

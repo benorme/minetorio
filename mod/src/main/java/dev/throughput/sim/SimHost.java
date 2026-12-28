@@ -6,6 +6,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
@@ -1030,6 +1031,16 @@ public final class SimHost implements AutoCloseable {
 	/** Everything a machine's screen shows; null when it is gone. */
 	public @Nullable EntityDetail entity(int entity) {
 		return this.world.queryEntity(entity);
+	}
+
+	/** What the Alt view shows in a sim chunk, or null if that still has the sum {@code known}. */
+	public @Nullable Marks marks(int surface, int cx, int cz, long known) {
+		return this.world.queryMarks(surface, cx, cz, known);
+	}
+
+	/** The same for entities by id. */
+	public @Nullable Marks marks(int[] ids, long known) {
+		return this.world.queryMarksOf(ids, known);
 	}
 
 	/** See {@link NativeWorld#statistics}. Not for the threads that draw or tick. */

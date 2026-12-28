@@ -166,6 +166,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		LevelRenderEvents.AFTER_SOLID_FEATURES.register(DynamicRenderer.INSTANCE::drawKept);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 		Interaction.register();
+		AltView.register();
 		SimScreens.register();
 		SimHost.onUnsaved(why -> Minecraft.getInstance().execute(() -> SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), UNSAVED,
 				Component.literal("The factory was not saved"), Component.literal("Reason: " + why + ". Its last good save is kept."))));
@@ -257,6 +258,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		int x1 = x0 + e.width(p) - 1;
 		int z1 = z0 + e.depth(p) - 1;
 		cache.invalidate(event.surface(), x0, z0, x1, z1);
+		AltView.changed(event.surface(), x0, z0);
 
 		// What stands next to it may show a side now that it hid before.
 		int by = PartModel.joins(p) && Models.current().get(p).touches() ? 1 : 0;
