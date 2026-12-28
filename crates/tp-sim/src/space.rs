@@ -395,6 +395,7 @@ impl World {
         let spec = PlatformSpec { force, surface, tag, stage, place, mass: 1, paused };
         let p = self.space.core.add_platform(spec).map_err(|_| Reject::NotThere)?;
         debug_assert_eq!(p.0, tag);
+        self.surfaces[surface.idx()].clean = true;
         let pole = self.grid.net.add_pole(surface);
         self.space.platforms.push(PlatformRow {
             surface,

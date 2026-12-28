@@ -422,22 +422,53 @@ fn pollution_is_conserved_while_machines_start_and_stop() {
     assert_eq!(d.world.combat().pollution_totals().emitted, a.emitted);
 }
 
+/// A machine at work under a sky that nothing dirties, and one under another.
+#[test]
+fn only_some_places_can_be_polluted() {
+    let mut b = WorldBuilder::new(std::sync::Arc::new(protos()), 5);
+    let proto = b.protos().entity("bench-mid").unwrap();
+    let recipe = b.protos().recipe("press-ratchet").unwrap();
+    let item = b.protos().item("plate-blank").unwrap();
+    let mut made = vec![];
+    for clean in [false, true] {
+        let s = b.surface("", Pos::default(), Day::default());
+        b.free_power(s);
+        if clean {
+            b.no_pollution(s);
+        }
+        let id = b.entity(EntityInfo { pos: Pos::from_tile(1, 1), proto, surface: s, dir: Dir::N, quality: QualityId(0), force: US }).unwrap();
+        b.recipe(id, recipe, QualityId(0));
+        b.slot(id, role::INPUT, 0, ItemStack { item, quality: QualityId(0), count: 40 });
+        made.push((s, id));
+    }
+    let mut w = b.finish();
+    (0..300).for_each(|_| w.tick());
+    let busy: Vec<_> = made.iter().map(|m| w.crafter_view(m.1).unwrap().state).collect();
+    assert_eq!(busy, [CrafterState::Crafting; 2]);
+    assert!(w.pollution_at(made[0].0, 0, 0) > 0 && w.emission(made[0].1) > 0);
+    assert_eq!((w.pollution_at(made[1].0, 0, 0), w.emission(made[1].1)), (0, 0));
+}
+
 #[test]
 fn trees_wither_in_dirty_air() {
     let mut d = site();
     for i in 0..20 {
-        conjure(&mut d, "zzz-fir", i, 3, WILD);
+        for y in 0..8 {
+            conjure(&mut d, "zzz-fir", i, 3 + y, WILD);
+        }
     }
     d.run(1);
     let tree = d.at(4, 3);
-    assert_eq!(d.world.tree_stage(tree), Some(0));
-    d.act(ActionKind::DebugPollution { surface: S, cx: 0, cy: 0, amount: 20_000 });
-    d.run(64 * 25);
+    assert_eq!((d.world.tree_stage(tree), d.world.tree_grey(tree)), (Some(0), Some(0)));
+    d.act(ActionKind::DebugPollution { surface: S, cx: 0, cy: 0, amount: 200_000 });
+    d.run(64 * 100);
     let events = d.events();
     let changed = events.iter().filter(|e| matches!(e, Event::EntityChanged { .. })).count();
-    let gone = events.iter().filter(|e| matches!(e, Event::EntityRemoved { .. })).count();
-    assert!(changed > 0 && gone > 0, "{changed} {gone}");
-    assert!(!events.iter().any(|e| matches!(e, Event::GiveItems { .. })));
+    assert!(changed > 0 && !events.iter().any(|e| matches!(e, Event::EntityRemoved { .. })), "{changed}");
+    // 160 trees on 1024 tiles: about 16 suffer in a hundred visits, one in five
+    // of them in its leaves.
+    let steps: u32 = (0..160).map(|i| d.at(i % 20, 3 + i / 20)).map(|t| d.world.tree_grey(t).unwrap() as u32 + d.world.tree_stage(t).unwrap() as u32).sum();
+    assert!((8..=26).contains(&steps), "{steps}");
     let t = d.world.combat().pollution_totals();
     assert_eq!(t.emitted, t.stored + t.absorbed);
 }
@@ -570,7 +601,7 @@ fn a_saved_state_is_put_back() {
     let radar = put(&mut b, "zzz-radar", 0, 10, US);
     b.radar(radar, 0.5, 3);
     let tree = put(&mut b, "zzz-fir", 0, 20, WILD);
-    b.tree(tree, 1);
+    b.tree(tree, 1, None);
     let port = put(&mut b, "zz-nest", 14, 10, US);
     b.docked_robots(port, ItemStack { item: item("zz-mason"), quality: QualityId(0), count: 2 }, None);
     b.slot(port, role::MAIN, 0, ItemStack { item: item("zzz-putty"), quality: QualityId(0), count: 9 });
@@ -871,31 +902,65 @@ fn parties_go_on_where_they_were() {
     assert!(founded > 0);
 }
 
-#[test]
-fn bare_trees_clean_no_more_air() {
-    let run = |stage: Option<u8>| {
-        let mut p = protos();
-        p.entities.edit("zzz-fir", |e| e.data = proto::EntityData::Tree { stages: 3, dies: false });
-        let mut b = WorldBuilder::new(std::sync::Arc::new(p), 5);
-        b.surface("", Pos::default(), Day::default());
-        let proto = b.protos().entity("zzz-fir").unwrap();
-        for i in 0..5 {
-            let pos = Pos::new(i * FX + FX / 2, FX / 2);
+/// A forest of a chunk in air that stays dirty, until nothing changes any more.
+fn forest(stage: Option<(u8, Option<u8>)>) -> (World, Vec<EntityId>) {
+    let mut b = WorldBuilder::new(std::sync::Arc::new(protos()), 5);
+    b.surface("", Pos::default(), Day::default());
+    b.pollution(S, 0, 0, 50_000_000.0);
+    let proto = b.protos().entity("zzz-fir").unwrap();
+    let trees: Vec<_> = (0..1024)
+        .map(|i| {
+            let pos = Pos::new(i % 32 * FX + FX / 2, i / 32 * FX + FX / 2);
             let id = b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force: WILD }).unwrap();
-            stage.into_iter().for_each(|s| b.tree(id, s));
-        }
-        b.pollution(S, 0, 0, 50_000.0);
-        let mut w = b.finish();
-        (0..64 * 40).for_each(|_| w.tick());
-        let stages: Vec<_> = (0..5).map(|i| w.tree_stage(EntityId(i))).collect();
-        (stages, w.combat().pollution_totals().absorbed / POLLUTION)
+            stage.into_iter().for_each(|(s, g)| b.tree(id, s, g));
+            id
+        })
+        .collect();
+    (b.finish(), trees)
+}
+
+/// Recorded: how the trees of long polluted forests stand, all of them for good.
+#[test]
+fn trees_end_as_they_do_in_old_forests() {
+    let (mut w, trees) = forest(None);
+    let state = |w: &World| trees.iter().map(|t| (w.tree_stage(*t).unwrap(), w.tree_grey(*t).unwrap())).collect::<Vec<_>>();
+    let (mut last, mut rounds) = (vec![], 0);
+    // A last tree alone waits a thousand visits for each step.
+    while last != state(&w) {
+        last = state(&w);
+        (0..64 * 8000).for_each(|_| w.tick());
+        rounds += 1;
+        assert!(rounds < 20, "it never ends");
+    }
+    let share = |f: &dyn Fn(u8, u8) -> bool| last.iter().filter(|e| f(e.0, e.1)).count() * 100 / last.len();
+    // In the recording 22, 51 and 28 of a hundred, and nobody with all leaves.
+    assert_eq!(share(&|s, _| s == 0), 0);
+    for (stage, want) in [(1, 22), (2, 51), (3, 28)] {
+        let have = share(&|s, _| s == stage);
+        assert!(have.abs_diff(want) <= 7, "stage {stage}: {have} instead of {want}");
+    }
+    // About nine steps each.
+    let steps: usize = last.iter().map(|e| e.0 as usize + e.1 as usize).sum();
+    assert!((8 * 1024..11 * 1024).contains(&steps), "{steps}");
+}
+
+/// What an export says of old forests is taken for their end.
+#[test]
+fn spent_trees_clean_no_more_air() {
+    let clean = |stage| {
+        let (mut w, trees) = forest(stage);
+        (0..64 * 400).for_each(|_| w.tick());
+        let whole = trees.iter().filter(|t| w.tree_stage(**t) == Some(stage.map_or(0, |s: (u8, _)| s.0))).count();
+        (whole, w.combat().pollution_totals().absorbed / POLLUTION)
     };
-    let (stages, clean) = run(Some(2));
-    assert_eq!((stages, clean), (vec![Some(2); 5], 0));
-    // Ten steps are left in five sound trees, at ten units each.
-    let (stages, clean) = run(None);
-    assert_eq!(stages, vec![Some(2); 5]);
-    assert!((100..=130).contains(&clean), "{clean}");
+    // By their leaves and the air alone, or by how grey they are.
+    let (idle, _) = clean(Some((2, None)));
+    assert_eq!(idle, 1024);
+    assert_eq!(clean(Some((2, None))), clean(Some((2, Some(15)))));
+    // The rest is what trees breathe, whatever their state.
+    let breath = clean(Some((2, None))).1;
+    let fresh = clean(None).1;
+    assert!((3000..5000).contains(&(fresh - breath)), "about 400 steps at ten units each: {}", fresh - breath);
 }
 
 /// The ground takes up what its trees do, reckoned when they change and again
@@ -905,39 +970,47 @@ fn a_tree_across_a_chunk_edge_withers_in_one_chunk() {
     let mut p = protos();
     p.entities.edit("zzz-fir", |e| {
         (e.w, e.h) = (2, 2);
-        e.data = proto::EntityData::Tree { stages: 3, dies: false };
+        e.data = proto::EntityData::Tree { stages: 3 };
     });
     let mut b = WorldBuilder::new(std::sync::Arc::new(p), 5);
     b.surface("", Pos::default(), Day::default());
     let turf = b.protos().tile("turf").unwrap();
     for (cx, cy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
         b.tiles(S, cx, cy, &[turf; 1024]);
-        b.pollution(S, cx, cy, 9_000.0);
+        b.pollution(S, cx, cy, 9_000_000.0);
     }
-    // Across the edge to the east, to the south, on the corner, and off any edge.
+    // Across the edge to the east, to the south, and on the corner.
     let proto = b.protos().entity("zzz-fir").unwrap();
-    let trees = [(32, 8), (8, 32), (32, 32), (9, 9)].map(|(x, y)| {
-        let info = EntityInfo { pos: Pos::from_tile(x, y), proto, surface: S, dir: Dir::N, quality: QualityId(0), force: WILD };
-        b.entity(info).unwrap()
-    });
+    let trees: Vec<_> = (0..16)
+        .flat_map(|i| [(32, i * 2 + 1), (i * 2 + 1, 32)])
+        .chain([(32, 32)])
+        .filter_map(|(x, y)| {
+            let info = EntityInfo { pos: Pos::from_tile(x, y), proto, surface: S, dir: Dir::N, quality: QualityId(0), force: WILD };
+            let id = b.entity(info).ok()?;
+            // All leaves lost but a stage, and nearly as grey as can be.
+            b.tree(id, 1, Some(2));
+            Some(id)
+        })
+        .collect();
+    assert!(trees.len() > 25);
     let mut w = b.finish();
-    let bare = |w: &World| trees.iter().filter(|t| w.tree_stage(**t) == Some(2)).count();
-    let mut before = usize::MAX;
-    for _ in 0..200 {
-        let now = bare(&w);
-        if now != before {
-            // Another one has nothing left to lose.
-            let mut again = World::load(&w.save()).unwrap();
-            for t in 0..200 {
-                w.tick();
-                again.tick();
-                assert_eq!(w.checksum(), again.checksum(), "{t} ticks after {now} were bare");
+    let steps = |w: &World| trees.iter().map(|t| w.tree_stage(*t).unwrap() as u32 + w.tree_grey(*t).unwrap() as u32).sum::<u32>();
+    let (first, mut before) = (steps(&w), 0);
+    let mut idle = 0;
+    // Each round some of them come to their end, until all have.
+    while idle < 4 {
+        let mut again = World::load(&w.save()).unwrap();
+        for t in 0..64 * 500 {
+            w.tick();
+            again.tick();
+            if t % 64 == 0 {
+                assert_eq!(w.checksum(), again.checksum(), "{t} ticks after {before} steps");
             }
         }
-        before = now;
-        w.tick();
+        idle = if steps(&w) == before { idle + 1 } else { 0 };
+        before = steps(&w);
     }
-    assert_eq!(bare(&w), 4);
+    assert!(before > first + 30, "{first} to {before}");
 }
 
 /// The trees of a chunk are listed when some first suffer; felling and planting
@@ -945,14 +1018,16 @@ fn a_tree_across_a_chunk_edge_withers_in_one_chunk() {
 #[test]
 fn trees_felled_and_planted_in_dirty_air() {
     let mut d = site();
-    for i in 0..20 {
-        conjure(&mut d, "zzz-fir", i, 3, WILD);
+    for i in 0..32 * 32 {
+        if i / 32 != 9 {
+            conjure(&mut d, "zzz-fir", i % 32, i / 32, WILD);
+        }
     }
-    d.act(ActionKind::DebugPollution { surface: S, cx: 0, cy: 0, amount: 3_000 });
+    d.act(ActionKind::DebugPollution { surface: S, cx: 0, cy: 0, amount: 100_000 });
     d.run(64 * 4);
     for round in 0..4 {
         let row = d.world.surface(S).expect("the only one");
-        let stands = (0..20).rev().map(|x| row.at(x, 3)).find(|e| e.is_some()).expect("some still stand");
+        let stands = (0..32).rev().map(|x| row.at(x, 3)).find(|e| e.is_some()).expect("some still stand");
         d.act(ActionKind::Mine { entity: stands });
         conjure(&mut d, "zzz-fir", round * 3, 9, WILD);
         d.run(2);

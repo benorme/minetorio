@@ -32,7 +32,7 @@ const FIRE_INTERVAL: u32 = 10;
 const FIRE_RADIUS: u32 = FX as u32;
 /// How long a turret stays unfolded after its last shot. VERIFY.
 const STAYS: u32 = 120;
-/// Stages of dirt on a tree in an export: 1 to this.
+/// Stages of the leaves of a living tree in an export: 1 to this.
 const TREE_STAGES: u8 = 4;
 
 fn amount(v: f64, one: u64) -> u64 {
@@ -209,8 +209,9 @@ fn settings(rules: &Value) -> cp::Settings {
         // Stated for each of the four neighbours.
         s.diffusion = q16((num(r, "diffusion_ratio", 0.0) * 4.0).min(1.0));
         s.min_to_diffuse = p("min_to_diffuse");
-        (s.tree_min, s.tree_max) = (p("min_pollution_to_damage_trees"), p("pollution_with_max_forest_damage"));
-        (s.tree_damage, s.tree_restores) = (p("pollution_per_tree_damage"), p("pollution_restored_per_tree_damage"));
+        // Two more settings, for faster harm in thicker air, show nowhere in
+        // what the game does: see `tp_combat::tree_suffers`.
+        (s.tree_min, s.tree_restores) = (p("min_pollution_to_damage_trees"), p("pollution_restored_per_tree_damage"));
     }
     if let Some(r) = on("enemy_evolution") {
         s.evolve_time = amount(num(r, "time_factor", 0.0) / TICKS_PER_SECOND as f64, EVOLUTION_ONE);
@@ -296,7 +297,11 @@ pub(crate) fn fill(p: &mut Prototypes, root: &Value, combat: &Value, rules: &Val
         match kind(name) {
             "wall" => data.push((name, EntityData::Wall {})),
             "gate" => data.push((name, EntityData::Gate {})),
-            "tree" => data.push((name, EntityData::Tree { stages: TREE_STAGES, dies: false })),
+            // Dead ones have no leaves to colour, and nothing to lose.
+            "tree" => {
+                let stages = if list(&root["tree"][name.as_str()]["colors"]).is_empty() { 1 } else { TREE_STAGES };
+                data.push((name, EntityData::Tree { stages }))
+            }
             _ => {}
         }
     }

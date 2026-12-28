@@ -107,7 +107,7 @@ pub fn add(mut p: Prototypes) -> Prototypes {
         ("zzz-burrow", 5, EntityData::Nest { spec: 0 }),
         ("zzz-nipper", 1, EntityData::Creature { spec: 0 }),
         ("zzz-gnasher", 1, EntityData::Creature { spec: 1 }),
-        ("zzz-fir", 1, EntityData::Tree { stages: 2, dies: true }),
+        ("zzz-fir", 1, EntityData::Tree { stages: 4 }),
     ];
     let mut rows: Vec<(String, EntityProto)> = p.entities.iter().map(|(n, e)| (n.into(), e.clone())).collect();
     for (name, w, data) in new {
@@ -131,8 +131,6 @@ pub fn add(mut p: Prototypes) -> Prototypes {
             diffusion: ONE / 50,
             min_to_diffuse: 15 * POLLUTION,
             tree_min: 60 * POLLUTION,
-            tree_max: 150 * POLLUTION,
-            tree_damage: 50 * POLLUTION,
             tree_restores: 10 * POLLUTION,
             evolve_time: EVOLUTION_ONE / 250_000,
             evolve_pollution: EVOLUTION_ONE / 1_100_000,

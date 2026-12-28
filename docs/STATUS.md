@@ -7,14 +7,14 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-480 Rust and 42 Java tests pass, `check-world` 14 of 14, the real save imports
-318,615 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`17b1a717829ebd7b`). What has been committed since is notes.
+512 Rust and 68 Java tests pass, `check-world` 21 of 21, the real save imports
+781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
+(`92a3750606ba97ea`), and the client tests pass in the game window. What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 13.
+  combat and space, all in one world of nine stages a tick. Snapshot version 14.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
@@ -24,10 +24,12 @@ It holds:
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
   The newer screens (trains, circuits, robots, fluids, beacons, research, power) are in,
   but nobody has looked at them on a freshly imported world yet.
-  At two blocks a tile. Still with the **old, rejected art**.
+  At two blocks a tile, in the **approved art**: walls join, floors and track are laid by rule.
+  Still in old art: trees, ores, rocks, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
-  `laying.json`), not drawn from their models. Nothing of it is loaded in the game yet.
+  `laying.json`), not drawn from their models. Concrete, stone path, foundation, ice platform and soils have
+  never been seen in the game: the real save has none, only tests cover them.
 
 ## Branches not merged yet
 
@@ -39,12 +41,12 @@ this order, one at a time, each with the full check:
 | # | Branch | What | State | Note |
 |---|---|---|---|---|
 | 1 | `machines-vs-game` | Arms, crafters, drills and labs behave as recorded from the real factory | **In `main` since 2026-12-28**, checked in full (498 Rust, 48 Java, client tests), every recording at or above its floor; snapshot 12 | `machines-traces.md` |
-| 2 | `combat-importer` | Turrets, walls, enemies, pollution and the rest of combat from the save, live | **In `main` since 2026-12-28**, checked in full (510 Rust, 48 Java, `check-world` 20 of 20, client tests); its slow ticks found and fixed; snapshot 13. Known wrong: trees take in far too much pollution (fix under way, snapshot 14) | `combat-importer.md` |
+| 2 | `combat-importer` | Turrets, walls, enemies, pollution and the rest of combat from the save, live | **In `main` since 2026-12-28**, checked in full (510 Rust, 48 Java, `check-world` 20 of 20, client tests); its slow ticks found and fixed; snapshot 13. Trees now take in pollution and suffer as recorded from the game (snapshot 14) | `combat-importer.md` |
 | 3 | `mod-scale` | One tile is two blocks: ground, placing, machines, track, wires; the loader for the new art | **In `main` since 2026-12-28**, checked in full (480 Rust, 48 Java, client tests incl. the screens at the new scale) | `mod-scale.md` |
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 13. Give each change of format the next number, in
+- **Snapshot version.** `main` says 14. Give each change of format the next number, in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
@@ -54,17 +56,16 @@ Things that will bite when merging:
 ## Next, in order
 
 1. Merge the branches above.
-2. **New art in the game:** the exporter's output in `local/field/` into the mod, then
-   a look at a real factory in it. `local/handoff/agents/production-art.md` lists what the
-   game must do that the model format cannot say (parts to hide, tint or drive).
-   `fp-stubs`, a refit of six older models to the wider pipe, waits for the owner's yes.
+2. **New art in the game:** done on 2026-12-28, looked at in 28 pictures of the real factory. Left: the liquid one block
+   lower under foundation and ice platform, contact shadows sized to small things, and what the art costs the
+   graphics chip, not yet measured. `fp-stubs`, a refit of six older models to the wider pipe, waits for the owner's yes.
 3. **Track** is laid in the game by the rule in `art/field/TRACK.md`, and trains are shown on its line
-   (`land/track-in-game`). The state keeps a line of its own, up to 2 px beside it (`docs/DESIGN.md` §18).
+   since 2026-12-28. The state keeps a line of its own, up to 2 px beside it (`docs/DESIGN.md` §18).
    Open: a simpler version of track for far away, for the owner to decide.
-4. **What the owner asked for after the demo and does not have yet:** walls that
-   connect, Minecraft's own water with deep lakes, a more natural world, mod machines in an
-   ordinary world and vanilla blocks in a factory world. (One outline a machine and
-   pick-block are done on the scale branch.)
+4. **What the owner asked for after the demo and does not have yet:**
+   Minecraft's own water with deep lakes, a more natural world, mod machines in an
+   ordinary world and vanilla blocks in a factory world. (Walls that
+   connect, one outline a machine and pick-block are done.)
 5. **Everything not placed**, the owner's to skim and Claude's to decide; not started:
    icons, natural ground, ores, trees, rocks, cliffs, enemies, asteroids, effects, the look
    of screens, sounds.
@@ -151,7 +152,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-13.tps`, imported on 2026-12-28 at snapshot version 13. A change of version means
+  `local/world/huel-14.tps`, imported on 2026-12-28 at snapshot version 14. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to

@@ -480,7 +480,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 13), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 14), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -885,8 +885,15 @@ starts or stops (`change_emission`), so cost follows polluted chunks, not machin
 chunk is visited once per `PERIOD` (64 ticks): emission of the period and inflow are added,
 nests, then trees, then tiles absorb, and a share of the rest goes to the four neighbours. A
 visit uses only what was there when the period began, so visiting order does not matter. The
-trees of a chunk that dirty air can still harm are listed when some first suffer (`groves`, not
-state), so a chunk's tiles are not read again for each of them.
+surfaces of platforms and of planets that have no pollutant stay clean.
+
+*Trees*, all measured (`tree_suffers`, `tune::TREE_*`): from 60 units on, each visit harms a tree
+about as often as one of the chunk's 1024 tiles picked at random has one that can still suffer, in
+thin air as in thick, and takes ten units out of the air. A harmed tree turns a step greyer, one
+time in five it loses a stage of leaves instead, and after about nine steps nothing harms it any
+more. So old forests change no more and take up next to nothing. An export that does not tell how
+grey a tree is (before 2026-12-28) has trees without all their leaves in air above 100 taken for
+spent. The trees of a chunk that can still suffer are listed when one first does (`groves`, not state).
 
 **Enemies.** Nests store absorbed pollution and spend it on raiders, who gather, travel as a
 group, and hunt at the target. Evolution rises with time, pollution produced and nests

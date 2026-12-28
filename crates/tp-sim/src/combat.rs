@@ -29,6 +29,7 @@ use crate::proto::*;
 use crate::snap::Snap;
 use crate::space_guard::{MARK, SKY}; // --- space ---
 use crate::surface::Surface;
+use crate::tune;
 use crate::world::{InertRow, World};
 use std::collections::BTreeMap;
 use tp_base::*;
@@ -90,7 +91,31 @@ state_struct! {
     #[derive(Clone, Copy, Debug)]
     pub struct TreeRow {
         pub id: EntityId,
+        /// Leaves lost and how grey it is, from 0.
         pub(crate) stage: u8,
+        pub(crate) grey: u8,
+    }
+}
+impl TreeRow {
+    /// How grey it can get at its stage, if there is an end to it.
+    pub(crate) fn greyest(&self, stages: u8) -> Option<u8> {
+        let sort = Rng::new(self.id.0 as u64).below(2) as usize;
+        let left = (stages - 1).saturating_sub(self.stage);
+        tune::TREE_SPENT[sort].get(left as usize).copied()
+    }
+    /// Whether dirty air can still do something to it.
+    fn is_tender(&self, stages: u8) -> bool {
+        stages > 1 && self.greyest(stages).is_none_or(|g| self.grey < g)
+    }
+    /// Takes one step. True if it lost leaves.
+    fn suffer(&mut self, stages: u8, rng: &mut Rng) -> bool {
+        let leaves = self.stage + 1 < stages && (self.grey >= tune::TREE_GREY || rng.below(tune::TREE_LEAVES) == 0);
+        if leaves {
+            self.stage += 1;
+        } else {
+            self.grey += 1;
+        }
+        leaves
     }
 }
 state_struct! {
@@ -261,8 +286,8 @@ impl Ground<'_> {
     }
     /// Whether dirty air can still do something to a tree.
     fn is_tender(&self, e: EntityId, proto: EntityProtoId) -> bool {
-        let (Some((_, i)), EntityData::Tree { stages, dies }) = (self.ents.locate(e), &self.protos.entities[proto.idx()].data) else { return false };
-        *dies || self.trees[i].stage + 1 < *stages
+        let (Some((_, i)), EntityData::Tree { stages }) = (self.ents.locate(e), &self.protos.entities[proto.idx()].data) else { return false };
+        self.trees[i].is_tender(*stages)
     }
     fn is_tree(&self, e: EntityId) -> bool {
         e.is_some() && matches!(self.ents.locate(e), Some((Class::Tree, _)))
@@ -459,7 +484,7 @@ impl World {
                     self.circ.touch(entity);
                 }
             }
-            Effect::Trees { surface, cx, cy, count } => self.trees_suffer(surface, (cx, cy), count),
+            Effect::Trees { surface, cx, cy } => self.tree_suffers(surface, (cx, cy)),
             Effect::Beam { shot, surface, from, to } => self.combat.beams.push(Beam { shot, surface, from, to }),
         }
     }
@@ -580,7 +605,7 @@ impl World {
                 f.radars.push(RadarRow { id, job: Job::idle(ClockId::WORLD, 1), next: 0, on: false, near: false });
                 self.ents.enqueue(id);
             }
-            _ => f.trees.push(TreeRow { id, stage: 0 }),
+            _ => f.trees.push(TreeRow { id, stage: 0, grey: 0 }),
         }
         id
     }
@@ -867,8 +892,11 @@ impl World {
         if self.protos.combat.emission.is_empty() {
             return;
         }
-        let proto = self.ents.info(id).expect("a machine").proto;
-        let base = self.protos.combat.emission.get(&proto).copied().unwrap_or(0);
+        let at = self.ents.info(id).expect("a machine");
+        if self.surfaces[at.surface.idx()].clean {
+            return;
+        }
+        let base = self.protos.combat.emission.get(&at.proto).copied().unwrap_or(0);
         let list = &mut self.combat.emission;
         if base == 0 {
             return;
@@ -929,8 +957,8 @@ impl World {
         }
     }
 
-    /// `count` trees of a chunk lose a stage, and die after the last.
-    fn trees_suffer(&mut self, s: SurfaceId, at: (i32, i32), count: u32) {
+    /// One of the tender trees of a chunk takes a step.
+    fn tree_suffers(&mut self, s: SurfaceId, at: (i32, i32)) {
         // Looking through a chunk for its trees costs far more than all below.
         let mut trees = self.combat.groves.remove(&(s.0, at)).unwrap_or_else(|| {
             let World { combat, surfaces, protos, ents, .. } = &*self;
@@ -939,31 +967,23 @@ impl World {
             trees.retain(|e| ground.is_tender(*e, ents.info(*e).expect("a tree").proto));
             trees
         });
+        if trees.is_empty() {
+            return;
+        }
         let mut rng = Rng::new(self.seed ^ self.now << 20 ^ ((at.0 as u32 as u64) << 32 | at.1 as u32 as u64));
-        for _ in 0..count {
-            if trees.is_empty() {
-                break;
-            }
-            let k = rng.below(trees.len() as u32) as usize;
-            let id = trees[k];
-            let (_, i) = self.ents.locate(id).expect("listed trees stand");
-            let proto = self.ents.info(id).expect("a tree").proto;
-            let EntityData::Tree { stages, dies } = self.protos.entities[proto.idx()].data else { break };
-            let row = &mut self.combat.trees[i];
-            if row.stage + 1 < stages {
-                row.stage += 1;
-                let bare = row.stage + 1 >= stages && !dies;
-                self.changed(id);
-                if bare {
-                    trees.remove(k);
-                    self.combat.core.tree_bare(s, at.0, at.1);
-                }
-                continue;
-            }
+        let k = rng.below(trees.len() as u32) as usize;
+        let id = trees[k];
+        let (_, i) = self.ents.locate(id).expect("listed trees stand");
+        let proto = self.ents.info(id).expect("a tree").proto;
+        let EntityData::Tree { stages } = self.protos.entities[proto.idx()].data else { return };
+        let row = &mut self.combat.trees[i];
+        let fewer = row.suffer(stages, &mut rng);
+        if !row.is_tender(stages) {
             trees.remove(k);
-            self.combat.dying = true;
-            let _ = self.mine(id, NOBODY);
-            self.combat.dying = false;
+            self.combat.core.tree_spent(s, at.0, at.1);
+        }
+        if fewer {
+            self.changed(id);
         }
         self.combat.groves.insert((s.0, at), trees);
     }
