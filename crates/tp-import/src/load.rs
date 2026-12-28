@@ -455,6 +455,10 @@ impl Sink for Builder<'_> {
             Ok(id) => {
                 self.cur.id = Some(id);
                 self.cur.class = class;
+                // A new arm comes with something lit; what a save's has burning is said of it.
+                if class == Live::Inserter {
+                    self.b.burner(id, 0);
+                }
                 if p.unit != 0 {
                     self.units.push((p.unit, id));
                 }

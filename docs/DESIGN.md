@@ -416,6 +416,22 @@ away over it are not there yet (the imported save has no case of them).
   closer than `SPACING` (`BeltNet::drop_near`). Nothing lines up past the mouth of an
   underground belt.
 
+**Fuel** (`inserter/fire.rs`), measured on 13 small scenes and tick by tick. An arm whose prototype
+burns something has a row beside the others with its fuel slot and the heat of what is lit.
+
+- Only movement costs, by the law above divided by the burner's effectivity; waiting is free. A swing
+  is paid for when it starts. A new one comes with what its prototype gives it (`initial_fuel`).
+- The next piece is lit when less than 16/15 of one tick's heaviest movement would be left.
+- With nothing left to burn it stops where it is, in mid-swing, on the frozen clock, and costs
+  nothing. It goes on from there as soon as something is put into its slot.
+- With its slot empty (what burns does not count) it brings the first fuel it comes by to itself:
+  from a chest the last there is, a hand full, before anything else; from a belt off either lane.
+  The hand goes in to its base and out again.
+- It gives fuel to whatever takes it, and other arms give it some, by the same rules as for drills.
+
+**New arms.** The hand of one that a player has built stands 0.3 tiles short of its pickup point and
+is reached out at once (`tune::NEW_ARM_SHORT`); one that comes with an import does not do this.
+
 **Over bare ground** (`ground.rs`, `inserter/ground.rs`), measured on 2,656 pickups at 1,737 spots
 and on 28 spots where something was then built:
 
@@ -445,8 +461,6 @@ progress between where it began and the point it goes to.
 **Open differences**
 
 - Labs and burners with their fill are not brought a hand that was begun: no recording shows the case.
-- Burner inserters use no fuel: only electric ones have a draw and nothing checks a burner
-  (`inserter.rs`, `inserter_insert`).
 - An export does not say when a part-filled hand last took something, nor which way an arm made its
   last half turn. It is restored as if it had just taken it (`inserter_restore`).
 - On bare ground a taker with several items on its tile takes from the last slot, and of two

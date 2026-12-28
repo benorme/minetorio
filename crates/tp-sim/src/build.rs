@@ -190,11 +190,7 @@ impl WorldBuilder {
         if taken {
             return Err(Reject::Blocked);
         }
-        let id = self.w.place(info, class, p.solid, self.auto_wires);
-        if let Some(i) = self.w.inserter_row(id) {
-            self.w.inserter_settle(i);
-        }
-        Ok(id)
+        Ok(self.w.place(info, class, p.solid, self.auto_wires))
     }
 
     /// Which way a cliff runs, by its name in [`crate::view::shape::CLIFF`]. False if

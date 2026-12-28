@@ -389,16 +389,19 @@ impl World {
         h.flags |= WORKING;
         self.wait_for(id, &job);
     }
-    /// One that a builder places is not new: it stands over its pickup point.
-    pub(crate) fn inserter_settle(&mut self, i: usize) {
+    /// One that comes from a save is not new: it stands over its pickup point until
+    /// more is said of it.
+    fn inserter_settle(&mut self, i: usize) {
         let h = &mut self.inserters.hot[i];
+        if h.lanes & FRESH == 0 {
+            return;
+        }
         let id = h.id;
         h.job = Job::idle(h.job.clock, CLOCK_ONE);
         h.state = AtPickup as u8;
         h.lanes &= !FRESH;
         self.ents.bump_token(id);
         self.inserter_working(i, false);
-        self.arm_heat_set(i, 0);
         self.ents.enqueue(id);
     }
 
@@ -930,6 +933,7 @@ impl World {
     /// hand is drawn relative to the base: on its circle around the base, and
     /// raised while it swings.
     pub(crate) fn inserter_restore(&mut self, i: usize, held: ItemStack, hand: Option<Pos>) {
+        self.inserter_settle(i);
         let c = self.inserters.cold[i];
         let h = &mut self.inserters.hot[i];
         (h.item, h.quality, h.count) = (held.item, held.quality, held.count.min(255) as u8);
