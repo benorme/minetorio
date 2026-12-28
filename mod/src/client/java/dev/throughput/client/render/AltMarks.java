@@ -40,7 +40,8 @@ final class AltMarks {
 	private static final int AMBER = 0xFFE0A030;
 	private static final int TEXT = 0xFFE8E4D8;
 	private static final int RED = 0xE0D03A30;
-	private static final int FAINT = 0x80FFFFFF;
+	/** Over what is switched off. */
+	private static final int DIM = 0x90000000;
 	/** How far a spot fades out beyond what is on it. */
 	private static final float SOFT = 0.55f;
 	/** A picture named in a text, as {@code [item=iron-plate]}. */
@@ -382,7 +383,7 @@ final class AltMarks {
 		}
 
 		if (off) {
-			put(x, y, half, half, 0, 0, 1, 1, PLATE, 0, half, FAINT & 0xFFFFFF | 0x90000000);
+			put(x, y, half, half, 0, 0, 1, 1, PLATE, 0, half, DIM);
 		}
 	}
 
