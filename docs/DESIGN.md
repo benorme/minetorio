@@ -1374,15 +1374,30 @@ are used when a lab begins one. What spoils counts nowhere. What an import put d
 
 **History.** Eight rings of 300 points (`rings.rs`): 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h and
 1000 h. A ring takes a point when its step is over, by the clock alone, so all computers have the
-same. A point is what was added since the last one, in 32 bits; from 2^26 on the last digits are
+same; the slower rings each a few ticks beside the others, so that no tick has two of them to
+fill. A point is what was added since the last one, in 32 bits; from 2^26 on the last digits are
 dropped, and the sum of a span is right to one part in 67 million. A counter gets a history when it
 first moves, a network when it has both somebody who gives and somebody who wants, at most 64 of
 them at a time. What a world had counted before it came here (`Before`) goes into "all" only.
 
 **Asking.** `World::ask` takes a `Question` and changes nothing. `text.rs` reads one from
-`kind=items&span=1h&top=10` and writes the answer as JSON or a table; `tp-cli stats`
-and `tp_statistics` are both this one. `World::idle` goes through all machines and
+`kind=items&span=1h&top=10` and writes the answer as JSON or a table; `tp-cli stats`,
+`tp_statistics` and the mod's screen are all this one. `World::idle` goes through all machines and
 says how many stand still for want of what; only when asked.
+
+**In the mod** a client sends the text (`AskPayload`), a thread of its own at the server asks the
+core and packs the JSON (`AnswerPayload`), so a guest sees what the host sees and no tick or frame
+waits. The screen asks twice a second while it is open, and not at all when it is not. The figures
+are those of the player's own force. Everything stands where the original has it: tabs above, spans
+in a row, production left and consumption right, rows that switch lines on and off, P to open it.
+Minecraft has Other Players on P: while both are on one key it opens ours, and Shift with it
+Minecraft's. Other screens open it with `StatisticsScreen.at(tab)`, `.network(net)` or
+`.find(tab, words)`, and then `.show()`.
+
+`Graph` draws the lines, there and wherever else a course is to be seen: in pixels of the window
+and not of the menu, as slanting pieces with soft edges, equally thick at every scale. The shape is
+made only for a new answer or another size; between answers it glides on with the clock. Where
+several points fall on one pixel the lowest and the highest are kept.
 
 **Not to be had:** electricity on a surface with free power is not metered, and the answer says so
 (`free_power`). Of the time before an import only the totals of items and fluids are known.

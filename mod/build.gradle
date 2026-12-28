@@ -190,6 +190,15 @@ if (project.hasProperty('screens')) {
 	}
 }
 
+// `-Pstatistics=<file.tps>` photographs every page of the statistics of a real factory.
+if (project.hasProperty('statistics')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.statistics=${project.property('statistics')}"
+		vmArg '-Dthroughput.test.only=StatisticsClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pfactory=<bundle or .tps>` tours a real factory and measures drawing it.
 if (project.hasProperty('factory')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
