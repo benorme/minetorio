@@ -938,6 +938,9 @@ flushed to the disk, and renamed once all three are there. One save at a time an
 memory: the next one waits. Leaving the world and `/save-all flush` wait for the disk. If it fails
 (a full disk), what was written is taken away, the last good save stays, and whoever plays is told:
 in the chat and, for those who have left, by a toast.
+How long the copy takes hangs on free processors: on a crowded Mac (load 62 to 120) 544 ms in the middle and 996 at worst with
+one thread, 168 and 348 with two, 70 and 201 with four, 56 and 240 with eight, so it uses eight. One save of 332 ms in a measured
+game was likely that; it is not proven. A save never skips its turn: the players' bags would be newer than the factory.
 
 **Ledger.** Items a player puts in are taken before the action is pushed and held under its
 sequence number. A rejection returns them, what did not fit comes back as `GiveItems`, and
