@@ -147,3 +147,79 @@ fn a_fresh_world_knows_what_the_old_one_did_and_holds_nothing() {
     let again = World::load(&w.save()).unwrap();
     assert_eq!(again.checksum(), w.checksum());
 }
+
+// --- heights: each level of an ordinary world is a surface ---
+
+/// A new world with that many surfaces and nothing on them.
+fn heights(n: u32) -> World {
+    let mut w = Driver::new(rt::protos()).world.fresh();
+    for i in 0..n {
+        let kind = ActionKind::OpenSurface { name: format!("meadow@{i}") };
+        w.push_action(Action { tick: 0, player: action::HOST, seq: i, kind }).unwrap();
+    }
+    w.tick();
+    w
+}
+fn build(w: &mut World, s: SurfaceId, name: &str, x: i32, dir: Dir) -> EntityId {
+    let proto = w.protos().entity(name).unwrap();
+    let kind = ActionKind::Build { surface: s, proto, pos: Pos::new(x * FX + FX / 2, FX / 2), dir, quality: Q, force: ForceId(0) };
+    w.push_action(Action { tick: w.now(), player: PlayerId(0), seq: w.now() as u32 * 64 + x as u32, kind }).unwrap();
+    w.tick();
+    w.entity_at(s, x, 0).expect(name)
+}
+
+#[test]
+fn what_runs_every_tick_visits_only_heights_with_something_on_them() {
+    let mut w = heights(100);
+    assert!(w.surface_info(SurfaceId(99)).is_some());
+    assert!(w.entities().surfaces_in_use().is_empty());
+    let high = build(&mut w, SurfaceId(57), "bin", 0, Dir::N);
+    build(&mut w, SurfaceId(57), "bin", 1, Dir::N);
+    build(&mut w, SurfaceId(3), "bin", 0, Dir::N);
+    assert_eq!(w.entities().surfaces_in_use(), [3, 57]);
+
+    // It is worked out again after loading, and the two worlds stay the same.
+    let mut again = World::load(&w.save()).unwrap();
+    assert_eq!(again.entities().surfaces_in_use(), [3, 57]);
+    for w in [&mut w, &mut again] {
+        for (seq, x) in [(9000, 0), (9001, 1)] {
+            let entity = w.entity_at(SurfaceId(57), x, 0).unwrap();
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind: ActionKind::Mine { entity } }).unwrap();
+        }
+        (0..50).for_each(|_| w.tick());
+        assert_eq!(w.entities().surfaces_in_use(), [3]);
+        assert!(w.entities().info(high).is_none());
+    }
+    assert_eq!(again.checksum(), w.checksum());
+}
+
+/// How much has come to the end of a short line on a surface, tick by tick.
+fn line(w: &mut World, s: SurfaceId) -> Vec<u32> {
+    testing::free_power(w, s);
+    let from = build(w, s, "bin", 0, Dir::N);
+    build(w, s, "claw", 1, Dir::W);
+    for x in 2..6 {
+        build(w, s, "slatway", x, Dir::E);
+    }
+    build(w, s, "claw", 6, Dir::W);
+    let to = build(w, s, "bin", 7, Dir::N);
+    let item = ItemId(w.protos().items.find("plate").unwrap_or(0) as u16);
+    testing::put(w, from, ItemStack { item, quality: Q, count: 20 });
+    testing::poke_arms(w);
+    let held = |w: &World| w.slots(to, role::MAIN).unwrap().iter().map(|s| s.count).sum();
+    (0..1200)
+        .map(|_| {
+            w.tick();
+            held(w)
+        })
+        .collect()
+}
+
+#[test]
+fn a_height_that_lay_empty_for_long_works_like_a_new_one() {
+    let want = line(&mut heights(1), S);
+    assert!(*want.last().unwrap() > 5, "the line has to run: {:?}", want.last());
+    let mut w = heights(100);
+    (0..5000).for_each(|_| w.tick());
+    assert_eq!(line(&mut w, SurfaceId(57)), want);
+}

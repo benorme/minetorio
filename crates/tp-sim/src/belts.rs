@@ -362,8 +362,10 @@ impl World {
 
     pub(crate) fn stage_belts(&mut self) {
         let World { belts, ents, inserters, drills, loaders, .. } = self;
-        for b in belts {
-            for &t in b.net.tick() {
+        // The nets of other surfaces stand still, their time too.
+        for k in 0..ents.surfaces_in_use().len() {
+            let s = ents.surfaces_in_use()[k] as usize;
+            for &t in belts[s].net.tick() {
                 let (id, bit) = token::split(t);
                 // Tokens of machines that are gone or have moved on are only
                 // hints and do no harm.

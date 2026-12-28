@@ -777,6 +777,13 @@ takes the prototypes and what has been researched from an export or a world file
 - *Multiplayer.* Nothing of this is known to a client alone, and all of it reaches the core as actions of
   the host with a tick, so a replica stays the same.
 - *Cost without use.* The hook on a changed block is one look at a table that is empty. No sheet, no work.
+  Whoever builds up a mountain opens many sheets, so what runs every tick (sun, belts, lamps) visits only
+  surfaces with an entity on them (`Entities::surfaces_in_use`, which follows from the entities and is not
+  saved). One left empty again costs under a nanosecond a tick. The time of its belts stands still until
+  something is built there.
+- *Beginning.* `/throughput start` is refused where a factory stands already, for it would throw that away.
+- *Creative inventory.* The tab "Throughput" lists what the running factory's tables know, what can be placed
+  first and what does nothing yet after it. It is filled anew when another factory begins.
 
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
 events once per server tick, checks reach and force, stamps player and sequence, and saves the

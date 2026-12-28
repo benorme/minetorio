@@ -31,6 +31,7 @@ It holds:
   explored edge (`docs/DESIGN.md` §15, "Natural ground"). Players build with Minecraft's blocks among the machines, and
   the core knows of them. `/throughput start <file>` runs the machines of a factory in an ordinary world: belts, arms,
   chests, drills on Minecraft's ore, furnaces and power on any flat ground (§15, "Machines in an ordinary world").
+  Everything a factory knows is in the creative inventory, in the tab "Throughput".
   Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, ore and wells").
   Still in old art: rocks, cliffs, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to

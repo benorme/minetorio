@@ -1447,6 +1447,7 @@ impl World {
         if !r.is_done() {
             return Err(SnapError::Invalid("trailing bytes"));
         }
+        world.ents.loaded();
         world.combat_loaded(); // combat
         Ok(world)
     }
