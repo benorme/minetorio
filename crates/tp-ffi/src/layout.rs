@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 14;
+pub const ABI_VERSION: u32 = 16;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -797,5 +797,5 @@ pub const RF_HIDDEN: u8 = 2;
 // (frame fill part), then totals since the world was opened: ticks u64,
 // timers_fired u64, woken u64, deferred u64, popped u64, n_stages u32, and per
 // stage ns u64 in tick order: actions, power, deadlines, belts, wake, fluids,
-// circuits, trains, robots, combat, space.
+// circuits, trains, robots, combat, space, statistics.
 pub const STATS: usize = 92;

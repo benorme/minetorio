@@ -15,7 +15,7 @@ use crate::power::{Grid, PoleRow, SourceRow};
 use crate::proto::*;
 use crate::robots::{Robots, ROBOT}; // robots
 use crate::snap::{Snap, side_by_side};
-use crate::stats::Stats;
+use crate::stats::{Count, Stats};
 use crate::surface::{Day, Surface, TileRect};
 use crate::timing::{Stage, StageTimes};
 use crate::wheel::{TimerEvent, Wheel, BLOCK};
@@ -187,6 +187,7 @@ impl World {
             robots: Robots::new(&protos), // robots
             combat: crate::combat::Fight::new(&protos), // combat
             space: crate::space::Sky::new(&protos),
+            stats: Stats::new(&protos),
             protos,
             now: 0,
             seed,
@@ -196,7 +197,6 @@ impl World {
             inv,
             wheel: Wheel::default(),
             surfaces: Vec::new(),
-            stats: Stats::default(),
             grid: Grid::default(),
             fluids: RangePool::default(),
             inert: Vec::new(),
@@ -269,6 +269,7 @@ impl World {
         self.run(Stage::Robots, World::stage_robots);
         self.run(Stage::Combat, World::stage_combat); // combat
         self.run(Stage::Space, World::stage_space);
+        self.run(Stage::Statistics, World::stage_statistics);
         self.now += 1;
         self.times.ticks += 1;
     }
@@ -533,6 +534,9 @@ impl World {
     }
 
     fn class_insert(&mut self, class: Class, info: EntityInfo) -> EntityId {
+        // A line in the statistics from the start, so that their order depends on the order
+        // of building alone.
+        self.stats.row(info.surface, info.force);
         let protos = self.protos.clone();
         let data = &protos.entities[info.proto.idx()].data;
         match (class, data) {
@@ -1056,6 +1060,7 @@ impl World {
         let around = self.masks_around(info.surface, self.rect(&info)); // world-fix
         let id = self.place(info, class, p.solid, true);
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
+        self.count_entity(Count::Built, surface, info.force, proto);
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
         self.ground_built_on(id, surface, self.rect(&info), by);
         self.masks_changed(around, id); // world-fix
@@ -1155,6 +1160,9 @@ impl World {
             self.give(player, ItemStack { item, quality: info.quality, count });
         }
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
+        if !dying {
+            self.count_entity(Count::Removed, surface, info.force, proto);
+        }
         self.events.push(Event::EntityRemoved { entity: id, surface, pos, proto, dir, quality });
         self.masks_changed(around, id); // world-fix
         self.site_cleared(id, &info); // robots
@@ -1485,6 +1493,7 @@ impl World {
         if !r.is_done() {
             return Err(SnapError::Invalid("trailing bytes"));
         }
+        world.stats.attach(&world.protos);
         world.ents.loaded();
         world.combat_loaded(); // combat
         world.restock();

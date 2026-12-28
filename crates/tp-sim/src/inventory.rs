@@ -3,6 +3,7 @@
 use crate::entity::{Entities, WaitKey, WaitKind, WaitList};
 use crate::proto::Prototypes;
 use crate::snap::Snap;
+use crate::stats::{Count, Stats};
 use std::collections::BTreeMap;
 use tp_base::*;
 
@@ -441,8 +442,8 @@ impl Inventories {
     }
 
     /// Take `need` micro-joules from a burner's store, lighting items of its
-    /// fuel inventory as required. False if the fuel runs out first; what was
-    /// lit stays in the store.
+    /// fuel inventory as required, each of which counts as used in that row of the
+    /// statistics. False if the fuel runs out first; what was lit stays in the store.
     pub(crate) fn burn(
         &mut self,
         ents: &mut Entities,
@@ -450,16 +451,19 @@ impl Inventories {
         (fuel, burnt): (InvId, InvId),
         store: &mut u64,
         need: u64,
+        (stats, row): (&mut Stats, u16),
     ) -> bool {
         while *store < need {
             let one = self.remove(ents, fuel, 1, None, |_| true);
             if one.is_empty() {
                 return false;
             }
+            stats.add_item(row, Count::Used, one.item, one.quality, 1);
             let item = &protos.items[one.item.idx()];
             *store = store.saturating_add(item.fuel_value);
             if item.burnt_result.is_some() && burnt.is_some() {
                 let ash = ItemStack { item: item.burnt_result, quality: one.quality, count: 1 };
+                stats.add_item(row, Count::Made, ash.item, ash.quality, 1);
                 self.insert(ents, burnt, ash, u32::MAX, None);
             }
         }

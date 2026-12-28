@@ -1035,6 +1035,19 @@ fn real_entity_detail_chunk_and_stats() {
 }
 
 #[test]
+fn statistics_answer_questions() {
+    let w = real("statistics");
+    let ask = |q: &str| w.query(|w, b, n| unsafe { tp_statistics(w, q.as_ptr(), q.len() as u32, b, n) });
+    let text = |q: &str| String::from_utf8(ask(q).unwrap()).unwrap();
+    (0..100).for_each(|_| w.tick());
+    let all = text("kind=items&span=1m&points=1");
+    assert!(all.starts_with("{\"kind\":\"items\"") && all.contains("\"rows\":[") && all.ends_with('}'), "{all}");
+    assert!(text("kind=world").contains("\"surfaces\":["));
+    assert_eq!(ask("kind=nonsense").unwrap_err(), E_ARG);
+    assert!(last_error().contains("nonsense"), "{}", last_error());
+}
+
+#[test]
 fn tables_have_every_row() {
     let (w, p) = (real("tables"), protos());
     let lens = [

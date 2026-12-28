@@ -20,6 +20,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -66,7 +67,7 @@ def folder():
 
 def digest(scene):
     """What the game's figures depend on."""
-    told = {k: v for k, v in scene.items() if k not in ("wrong", "about", "step", "kind", "luck")}
+    told = {k: v for k, v in scene.items() if k not in ("wrong", "about", "step", "kind", "luck", "spare", "late")}
     return hashlib.sha256(json.dumps(told, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -93,6 +94,7 @@ def gather(lines):
             to["notes"] = r.get("notes") or []
             to["paths"] = r.get("paths") or {}
             to["looks"] = {k: v or [] for k, v in (r.get("looks") or {}).items()}
+            to["spots"] = r.get("spots") or {}  # pieces that came onto a belt's tile, as only the game can tell them
             to["speeds"] = r.get("speeds") or {}  # millionths of a tile per tick, after each tick
         else:
             # An empty table of Lua's may read as a list.
@@ -251,13 +253,19 @@ def first(scene, r):
     return out
 
 
+def late(scene):
+    """Ticks by which fluids may come sooner or later. Ours divides a pipe that has just got its
+    first fluid in every eighth tick, the game in every one: a start of its own, nothing that adds up."""
+    return scene.get("late", 8 if "spare" in scene else 0)
+
+
 def room(scene, key, a, b):
     """How far apart two figures may be."""
     _, kind, _ = key
     # What arms bring comes by the hand: at the moment of counting one may be over it or not yet.
     hand = 1 + (scene.get("bonus") or {}).get("bulk_hand", 0) if any(t["is"] == "bulk-inserter" for t in scene["things"]) else 1
     if kind.startswith("first"):
-        return TICKS
+        return TICKS + late(scene)
     if kind == "on lying":
         return 0
     if kind == "energy":
@@ -265,6 +273,10 @@ def room(scene, key, a, b):
     if kind in ("on belts", "on hands"):
         # Where it stands in its cycle: judged by what arrived.
         return max(8, a * 0.1, hand * math.sqrt(sum("inserter" in t["is"] for t in scene["things"])))
+    # A tank by its name, made and used by the fluid's.
+    spare = scene.get("spare", {}).get(kind[3:] if kind.startswith("in ") else key[2], 0) if not kind.startswith("on ") else 0
+    if spare:
+        return max(1, a * SHARE, spare)
     if scene.get("luck"):
         return max(PIECES, a * SHARE, SIGMAS * math.sqrt(a + b))
     return max(PIECES, a * SHARE, hand)
@@ -292,8 +304,9 @@ def way_off(what, game):
     return max(0.3 if "speed after" in what else 0.05, game[what] * SHARE)
 
 
-def level(name, a, b, ticks):
-    """What a tank held, tick by tick: where the two are furthest apart."""
+def level(name, a, b, ticks, spare=0, late=0):
+    """What a tank held, tick by tick: where the two are furthest apart. `spare` may be in
+    the machine still, or already; a change may come `late` ticks sooner or later."""
     def each(log):
         out, now, at = [], 0, {l[0]: l[1] for l in log}
         for t in range(1, ticks + 1):
@@ -301,8 +314,11 @@ def level(name, a, b, ticks):
             out.append(now / 1000)
         return out
     x, y = each(a), each(b)
-    t = max(range(ticks), key=lambda t: abs(x[t] - y[t]))
-    return ((0, "level of " + name, "furthest apart at tick %d" % (t + 1)), x[t], y[t], abs(x[t] - y[t]) > max(1, x[t] * SHARE))
+    def apart(t):
+        near = y[max(t - late, 0):t + late + 1]
+        return max(x[t] - max(near), min(near) - x[t], 0)
+    t = max(range(ticks), key=apart)
+    return ((0, "level of " + name, "furthest apart at tick %d" % (t + 1)), x[t], y[t], apart(t) > max(1, x[t] * SHARE, spare))
 
 
 def burnt(name, a, b, ticks):
@@ -337,13 +353,13 @@ def compare(scene, game, ours):
         logs = game["looks"][name], ours["looks"].get(name, [])
         t = next(t for t in scene["things"] if t.get("name") == name)
         until = min(t["look"], max(scene["ticks"]))
-        rows.append(level(name, *logs, until) if t["is"] == "storage-tank" else
+        rows.append(level(name, *logs, until, scene.get("spare", {}).get(name, 0), late(scene)) if t["is"] == "storage-tank" else
                     burnt(name, *logs, until) if t["is"] == "locomotive" else movement(name, *logs))
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):
             # Where luck decides whether a craft gives anything, only that something came.
-            red = (x is None) != (y is None) or x is not None and abs(x - y) > TICKS and not scene.get("luck")
+            red = (x is None) != (y is None) or x is not None and abs(x - y) > room(scene, key, x, y) and not scene.get("luck")
         else:
             x, y = x or 0, y or 0
             red = abs(x - y) > room(scene, key, x, y)
@@ -369,16 +385,23 @@ def main_figures(scene, rows):
     return pick
 
 
+def mark(key):
+    """What a figure is called in the marks: without the tick where a level is furthest
+    apart and without what the hands hold, or a smaller fault elsewhere would be a new one."""
+    return re.sub(r" (furthest apart at tick \d+|holds .*)$", "", key)
+
+
 def off(rows):
     """Every red figure and by what share it is off: what a mark holds. One for the
     whole scene would hide a new fault behind an old one."""
     share = lambda x, y: 9.99 if x is None or y is None else min(round(abs(x - y) / max(abs(x), 1), 4), 9.99)
-    return {"%s %s %s" % key: share(x, y) for key, x, y, red in rows if red}
+    return {mark("%s %s %s" % key): share(x, y) for key, x, y, red in rows if red}
 
 
 def further(now, was):
     """Scenes with a figure that agreed when the marks were set, or was off by a hundredth less."""
-    return [n for n in now if n in was and any(v > was[n].get(k, -1) + 0.01 for k, v in now[n].items())]
+    before = {n: {mark(k): v for k, v in was[n].items()} for n in now if n in was}
+    return [n for n in before if any(v > before[n].get(k, -1) + 0.01 for k, v in now[n].items())]
 
 
 def table(todo, game, ours, everything):
@@ -441,6 +464,8 @@ def because(scene, rows):
         both = [" and ".join(said(r[i]) for r in ends) for i in (2, 1)]
         return "Together equally much, but shared otherwise: %s, in the game %s." % tuple(both)
     never = [r for r in late if not r[2]]
+    if len(never) > 3:
+        return "Ours brings none of these %d kinds here; the game brought %s in all." % (len(never), said(sum(r[1] for r in never)))
     if never:
         return "Ours never brings %s here; the game brought %s." % (" or ".join(sorted({item(r[0]) for r in never})), " and ".join(said(r[1]) for r in never))
     if late:
@@ -478,16 +503,19 @@ def because(scene, rows):
         return "The amounts are equal; the first piece comes %d ticks %s." % (abs(y - x), "later" if y > x else "sooner")
     if hands:
         k, x, y, _ = hands[0]
-        his, our = (w.replace("holds ", "").replace("ours ", "") for w in k[2].replace("-", " ").split(", "))
+        his, our = (w.replace("holds ", "").replace("ours ", "") for w in k[2].replace("-", " ").split(", ours "))
+        # Slot by slot or lane by lane: the sum before it says nothing more.
+        his, our = (re.sub(r"^\d+ (?=\W*\d)", "", w).strip(" /") for w in (his, our))
         more = sum(r[1] != r[2] for r in rows if r[0][1] in boxes and r[0][0] == end)
         lead = "What arrives is nearly equal" if more else "What arrives is equal"
+        what = {"front": "the belt before it", "next": "the machine before it", "machine": "the machine", "out": "the chest"}.get(k[1][8:], "the arm")
         if x is None:
-            return "In the game the arm stands still from then on; ours still moves at tick %d." % y
+            return "In the game nothing changes any more; in ours %s still does at tick %d." % (what, y)
         if y is None:
-            return "%s; in the game the arm holds %s at tick %d, ours does nothing." % (lead, his, x)
+            return "%s; in the game %s holds %s at tick %d, ours does nothing." % (lead, what, his, x)
         if his == our:
-            return "%s; from tick %d on the arm is %d ticks %s." % (lead, x, abs(y - x), "later" if y > x else "sooner")
-        return "%s; at tick %d the arm holds %s, in the game %s." % (lead, y, our, his)
+            return "%s; from tick %d on %s is %d ticks %s." % (lead, x, what, abs(y - x), "later" if y > x else "sooner")
+        return "%s; at tick %d %s holds %s, in the game %s." % (lead, y, what, our, his)
     k, x, y, _ = bad[0]
     return "What arrives is equal; %s %s: %s instead of %s." % (item(k), k[1], said(y), said(x))
 
@@ -615,10 +643,10 @@ def main():
     if not ready:
         end(0, "SKIP", "no recordings of these scenes")
     if a.command == "prove":
-        # What is red already proves nothing: something else has to turn red.
-        reds = lambda s, ours: {r[0] for r in split(compare(s, game[s["name"]], ours[s["name"]]))[0] if r[3]}
+        # What is red already proves nothing: something else has to turn red, or what is spoiled be red beside our own run.
+        reds = lambda s, ours, beside=game: {r[0] for r in split(compare(s, beside[s["name"]], ours[s["name"]]))[0] if r[3]}
         ours, bad = play(ready, a.cli), play([spoiled(s) for s in ready], a.cli)
-        blind = [s["name"] for s in ready if not reds(s, bad) - reds(s, ours)]
+        blind = [s["name"] for s in ready if not reds(s, bad) - reds(s, ours) and not (reds(s, ours) and reds(s, bad, ours))]
         # Nothing moves on our side, which is red already: there is nothing to spoil.
         moved = lambda s, r: any(n for (_, kind, what), n in figures(s, r).items() if kind.startswith("in ") and kind != "in machine" or kind.startswith("on "))
         dead = [s["name"] for s in ready if s["name"] in blind and reds(s, ours) and not moved(s, ours[s["name"]])]

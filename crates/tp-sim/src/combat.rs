@@ -26,6 +26,7 @@ use crate::entity::{Class, Entities, EntityInfo};
 use crate::inventory::InvId;
 use crate::job::{ClockId, Job};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::snap::Snap;
 use crate::space_guard::{MARK, SKY}; // --- space ---
 use crate::surface::Surface;
@@ -139,6 +140,18 @@ state_struct! {
         control: Vec<crate::control::Control>,
     }
 }
+state_struct! {
+    /// What all machines of one sort give off on a surface.
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct Fume {
+        pub(crate) surface: SurfaceId,
+        pub(crate) proto: EntityProtoId,
+        /// In [`POLLUTION`](tp_combat::POLLUTION).
+        pub(crate) rate: Rate,
+        /// Its place in the statistics, 0 until it is known.
+        pub(crate) at: u32,
+    }
+}
 const HURT: Mend = Mend { job: JobId::NONE, kit: 0, held: ItemStack::EMPTY, home: EntityId::NONE };
 
 /// A shot without a projectile, in the last tick.
@@ -165,6 +178,8 @@ pub struct Fight {
     awake: BTreeMap<(u16, (i32, i32)), bool>,
     /// By entity: emission at full work, and the present level in the low bits.
     emission: Vec<u64>,
+    /// For the statistics, in the order of their first change.
+    pub(crate) fumes: Vec<Fume>,
     pub(crate) mends: BTreeMap<EntityId, Mend>,
     pub(crate) priorities: BTreeMap<EntityId, (Vec<EntityProtoId>, bool)>,
     /// Trains on the way to a gate: surface, train, piece.
@@ -180,6 +195,8 @@ pub struct Fight {
     /// id order. Not state: listed when some first suffer, and dropped when one
     /// is planted or felled.
     pub(crate) groves: BTreeMap<(u16, (i32, i32)), Vec<EntityId>>,
+    /// Place in `fumes` by surface and prototype, or `NIL`. Derived.
+    fume_at: Vec<Vec<u16>>,
     // Scratch, empty between ticks.
     /// The body of an entity that the crate made first.
     adopt: Option<BodyId>,
@@ -198,7 +215,7 @@ pub struct Fight {
 macro_rules! saved {
     ($m:ident) => {
         $m!(
-            core, turrets, walls, gates, radars, nests, trees, bodies, awake, emission, mends, priorities, near, hives,
+            core, turrets, walls, gates, radars, nests, trees, bodies, awake, emission, fumes, mends, priorities, near, hives,
             neutral, rebuild, lost
         )
     };
@@ -212,6 +229,9 @@ impl Snap for Fight {
         let mut s = Fight::default();
         macro_rules! get { ($($f:ident),*) => { $(s.$f = Snap::get(r)?;)* } }
         saved!(get);
+        for (i, f) in s.fumes.iter().enumerate() {
+            *fume_slot(&mut s.fume_at, f.surface, f.proto) = i as u16;
+        }
         Ok(s)
     }
     fn feed(&self, h: &mut Hasher64) {
@@ -220,6 +240,16 @@ impl Snap for Fight {
     }
 }
 
+fn fume_slot(at: &mut Vec<Vec<u16>>, s: SurfaceId, p: EntityProtoId) -> &mut u16 {
+    if at.len() <= s.idx() {
+        at.resize(s.idx() + 1, vec![]);
+    }
+    let row = &mut at[s.idx()];
+    if row.len() <= p.idx() {
+        row.resize(p.idx() + 1, u16::MAX);
+    }
+    &mut row[p.idx()]
+}
 fn bit(f: ForceId) -> u64 {
     if f.0 < 64 { 1 << f.0 } else { 0 }
 }
@@ -247,6 +277,12 @@ impl Fight {
             let at = ents.info(id).expect("a machine");
             let (cx, cy) = at.pos.chunk();
             self.core.change_emission(at.surface, cx, cy, change);
+            let i = fume_slot(&mut self.fume_at, at.surface, at.proto);
+            if *i == u16::MAX {
+                *i = self.fumes.len() as u16;
+                self.fumes.push(Fume { surface: at.surface, proto: at.proto, rate: Rate::default(), at: 0 });
+            }
+            self.fumes[*i as usize].rate.change(self.core.turn(), rate(old), rate(new));
         }
     }
     /// Pollution a machine gives off now, per tick.
@@ -461,6 +497,7 @@ impl World {
             }
             Effect::Died { body, tag, kind: Kind::Creature, surface, pos, leaves, by, life, facing } => {
                 let proto = self.protos.combat.creature_protos[tag as usize];
+                self.count_entity(Count::Killed, surface, by, proto);
                 self.events.push(Event::CreatureDied { surface, proto, pos, by, body: body.0, life, facing });
                 self.drop_remains(leaves, surface, pos, vec![]);
             }
@@ -740,6 +777,8 @@ impl World {
             }
         }
         let EntityInfo { surface, proto, pos, dir, quality, force } = info;
+        self.count_entity(Count::Lost, surface, force, proto);
+        self.count_entity(Count::Killed, surface, by, proto);
         self.events.push(Event::EntityDestroyed { entity: id, surface, proto, pos, by });
         self.drop_remains(leaves, surface, pos, held);
         if self.combat.rebuild & bit(force) != 0 {

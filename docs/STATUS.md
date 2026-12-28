@@ -9,9 +9,9 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-575 Rust and 138 Java tests pass, `check-world` 21 of 21, the real save imports
+586 Rust and 142 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`bdb186dcd3826d90`), ten minutes of the factory are held against the real game's own figures, 203 of 287 small scenes agree with it (`bench/README.md`), and the client tests
+(`8d908e7deb751267`), ten minutes of the factory are held against the real game's own figures, 281 of 423 small scenes agree with it (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
@@ -22,7 +22,7 @@ It holds:
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 14: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 16: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
@@ -87,8 +87,8 @@ Things that will bite when merging:
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
    fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, demolishers and asteroids (among
-   the numbers from 600), Fulgora's ruins and the crashed ship. Effects are in the game with the shots and rays (numbers 648 to 673 and 687); smoke and steam from
-   machines are not. Drawn as a proposal: the look of screens (643 to 647). Sounds (674 to 686) wait on a branch for the owner to listen.
+   the numbers from 600), Fulgora's ruins and the crashed ship. Effects are in the game with the shots and rays (numbers 648 to 673 and 687), and so are smoke,
+   steam, dust and sparks of machines that work (`Plumes.java`). Drawn as a proposal: the look of screens (643 to 647). Sounds (674 to 686) wait on a branch for the owner to listen.
    Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
    With a shader pack in Iris, items on belts, arms, wires, creatures and shots are not drawn: Iris skips pipelines it does not know.
 6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
