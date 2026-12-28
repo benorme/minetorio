@@ -49,6 +49,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Photographs the natural world of every planet of a factory given with {@code -Pland=}. Does nothing otherwise. */
 public final class LandscapeTest implements FabricClientGameTest {
+	/** Nobody's in particular, so that the core takes the players'; number 0 is the enemy's. */
+	private static final int OWN_FORCE = 255;
 	/** Nobody the game knows: the core wants every action of a player numbered, and these are not the player's. */
 	private static final int TESTER = 60_000;
 	private static int seq;
@@ -94,7 +96,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 			context.waitTicks(20);
 
 			for (String name : only.split(",")) {
-				if (!name.equals("base")) {
+				if (!name.equals("base") && !name.equals("wood")) {
 					planet(name);
 				}
 			}
@@ -112,6 +114,9 @@ public final class LandscapeTest implements FabricClientGameTest {
 			if (only.contains("nauvis")) {
 				shore = lake(surface);
 				touch(surface, shore);
+			}
+
+			if (only.contains("nauvis") || only.contains("wood")) {
 				wood(surface);
 			}
 		}
@@ -210,7 +215,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 	/** Whether it is a tree with a trunk that stands: one steps over what lies. */
 	private static boolean stands(@Nullable ModelInfo m) {
-		return m != null && m.wild() != null && m.rocks() == null && m.boxes().stream().anyMatch(b -> b.bounds()[4] > ModelBox.UNITS);
+		return m != null && m.wild() != null && m.rocks() == null && m.boxes().stream().anyMatch(b -> b.bounds()[4] > ModelBox.UNITS / 2);
 	}
 
 	/** The first tree of each kind that has nothing but dry land for five tiles to its south. */
@@ -904,7 +909,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 		this.context.waitTicks(20);
 		check(ask(surface, (h, l) -> h.at(surface, pump[2] >> 8, pump[3] >> 8)) == null, "the pump is gone");
 		ask(surface, (h, l) -> {
-			act(h, Action.build(surface, pump[1], pump[2], pump[3], pump[4], h.protos().baseQuality, 0));
+			act(h, Action.build(surface, pump[1], pump[2], pump[3], pump[4], h.protos().baseQuality, OWN_FORCE));
 			return null;
 		});
 		this.context.waitTicks(20);

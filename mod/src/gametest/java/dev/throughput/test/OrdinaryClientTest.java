@@ -3,6 +3,7 @@ package dev.throughput.test;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.screen.SimScreen;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
@@ -42,12 +43,17 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
 /**
  * The player's blocks in a factory world, and machines in the player's world.
  * {@code -Pordinary=<file.tps>} adds the machines of that file, on real hills, with a drill on ore.
  */
 public final class OrdinaryClientTest implements FabricClientGameTest {
+	/** No force named, which is the sender's own. A number would be a force of this world: 0 is the enemy's. */
+	private static final int OWN_FORCE = 255;
+
 	/** What the machines of a file are called; {@code drill} is empty where there is no ore to be had. */
 	private record Kit(String drill, String belt, String arm, String chest, String furnace, String solar, String pole, String ore, String fuel, String made) {
 	}
@@ -114,6 +120,7 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			line(YARD);
 			shot("flat");
 			byHand(YARD);
+			afar(YARD);
 			away(YARD);
 			command("throughput start " + yard);
 			check(at(12, 1) != null, "beginning again must not throw away what stands");
@@ -267,7 +274,7 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		};
 		this.game.getServer().runOnServer(s -> {
 			SimHost.active().addListener(listen);
-			SimHost.active().tell(Action.build(surface, proto(name), (this.ox + tx) * 256 + 128, (this.oz + tz) * 256 + 128, 0, plain(), 0));
+			SimHost.active().tell(Action.build(surface, proto(name), (this.ox + tx) * 256 + 128, (this.oz + tz) * 256 + 128, 0, plain(), OWN_FORCE));
 		});
 		this.context.waitTicks(5);
 		this.game.getServer().runOnServer(s -> SimHost.active().removeListener(listen));
@@ -313,8 +320,9 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			this.context.waitFor(mc -> mc.level != null && Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null);
 
 			// A block of the game's, put down and broken again by hand, keeps machines out while it stands.
+			// From where the game itself reaches: its own blocks are no nearer for standing in a factory.
 			hold("minecraft:cobblestone", 9);
-			stand(0.75, 0, 3, 0.75, -0.1, 0.25);
+			stand(0.75, 0, 2.2, 0.75, -0.1, 0.25);
 			click();
 			check(is(block(0, 0, 0).east(), Blocks.COBBLESTONE) || is(block(0, 0, 0), Blocks.COBBLESTONE), "a block can be put on the ground");
 			check(inHand() == 8, "and costs one");
@@ -369,6 +377,9 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 
 	/** Ore or a chest, belt, arm, furnace, arm, chest; sun and poles. */
 	private void line(Kit k) {
+		check(arrow(k.arm, EASTWARD) == EAST, "the arrow of an arm points to where it puts things");
+		check(arrow(k.belt, EAST) == EAST && (k.drill.isEmpty() || arrow(k.drill, EAST) == EAST), "that of a belt and of a drill as well");
+		check(arrow(k.chest, 0) == -1, "and a chest has none");
 		stand(6, 0, 3, 6, 0, -4);
 
 		if (k.drill.isEmpty()) {
@@ -446,6 +457,98 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		this.context.waitTicks(4);
 		check(inHand() == 1, "a broken crate is a crate again");
 		check(is(block(16, -1, 1), Blocks.GRASS_BLOCK), "and the ground is as it was");
+		command("gamemode creative @a");
+	}
+
+	private int arrow(String name, int dir) {
+		return host(s -> SimHost.active().protos().entity(proto(name)).arrow(dir));
+	}
+
+	/** The rotate key until what is in hand faces this way: it keeps the way the last one stood. */
+	private void turnTo(int dir) {
+		for (int i = 0; i < 4 && this.context.computeOnClient(mc -> Interaction.ghost(mc).dir()) != dir; i++) {
+			this.input.pressKey(Interaction.ROTATE);
+			this.context.waitTicks(2);
+		}
+
+		check(this.context.computeOnClient(mc -> Interaction.ghost(mc).dir()) == dir, "it turns to " + dir);
+	}
+
+	/** The blocks of the crosshair's place, or null when nothing is in reach. */
+	private BlockPos pointed() {
+		return this.context.computeOnClient(mc -> mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK ? h.getBlockPos() : null);
+	}
+
+	private boolean named() {
+		return this.context.computeOnClient(mc -> Interaction.target() != null);
+	}
+
+	/** A machine is in reach from wherever one could build it, whatever is in hand; what is the game's is not. */
+	private void afar(Kit k) {
+		// Seven blocks off; the game itself reaches four and a half.
+		double z = 8 + 3.6;
+		place(k.belt, 20, 8, EAST);
+		here("setblock " + at(block(24, 0, 8)) + " minecraft:stone");
+		command("gamemode survival @a");
+		command("clear @a");
+
+		for (String item : new String[] {"", "minecraft:stone", "minecraft:iron_pickaxe"}) {
+			String with = item.isEmpty() ? " with nothing in hand" : " with " + item + " in hand";
+
+			if (!item.isEmpty()) {
+				hold(item, 1);
+			}
+
+			stand(24.25, 0, z, 24.25, 0.5, 8.5);
+			check(pointed() == null, "a stone is as far off as ever" + with);
+			this.input.holdKeyFor(o -> o.keyAttack, 30);
+			check(is(block(24, 0, 8), Blocks.STONE), "and cannot be mined from there" + with);
+			stand(20.5, 0, z, 20.5, 0.4, 8.5);
+			check(named(), "a machine has its name" + with);
+			click();
+			check(this.context.computeOnClient(mc -> mc.gui.screen() instanceof SimScreen), "and opens" + with);
+			this.context.runOnClient(mc -> mc.gui.screen().onClose());
+			this.context.waitTicks(4);
+			this.input.pressKey(Interaction.ROTATE);
+			until("it turns" + with, 5, () -> at(20, 8).dir() == 8);
+
+			for (int i = 0; i < 3; i++) {
+				this.input.pressKey(Interaction.ROTATE);
+				this.context.waitTicks(6);
+			}
+
+			until("and back" + with, 5, () -> at(20, 8).dir() == EAST);
+		}
+
+		// Crouching, a block of the game's would go against it.
+		hold("minecraft:stone", 5);
+		stand(20.5, 0, z, 20.5, 0.4, 8.5);
+		this.input.holdKey(o -> o.keyShift);
+		this.context.waitTicks(3);
+		click();
+		this.input.releaseKey(o -> o.keyShift);
+		this.context.waitTicks(3);
+		check(inHand() == 5, "no stone is put against a machine from there: " + inHand() + " of 5 left");
+
+		command("give @a throughput:item[throughput:sim_item=\"yard-slatway\"] 3");
+		this.context.waitTicks(3);
+		this.input.pressKey(o -> o.keyPickItem);
+		this.context.waitTicks(6);
+		check(host(s -> "yard-slatway".equals(player(s).getMainHandItem().get(Throughput.SIM_ITEM))), "it is picked");
+
+		stand(20.5, 0, z + 3, 20.5, 0.4, 8.5);
+		check(!named(), "further off than one builds it is out of reach");
+
+		hold("yard-crate", 3);
+		stand(22.5, 0, z, 22.5, 0, 8.5);
+		this.context.waitFor(mc -> Interaction.ghost(mc) != null && Interaction.ghost(mc).clear());
+		click();
+		until("a crate built from there", 5, () -> at(22, 8) != null);
+		command("clear @a");
+		stand(20.5, 0, z, 20.5, 0.4, 8.5);
+		this.input.holdKey(o -> o.keyAttack);
+		until("a belt taken down from there", 15, () -> at(20, 8) == null);
+		this.input.releaseKey(o -> o.keyAttack);
 		command("gamemode creative @a");
 	}
 
@@ -578,7 +681,8 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			hold("offshore-pump", 2);
 			stand(0.5, 0, 4, 0.5, -0.1, 0.6);
 			this.context.waitFor(mc -> Interaction.ghost(mc) != null);
-			check(this.context.computeOnClient(mc -> Interaction.ghost(mc).clear()), "a pump can stand at the shore");
+			turnTo(0);
+			check(this.context.computeOnClient(mc -> Interaction.ghost(mc).clear()), "a pump can stand at the shore: " + this.context.computeOnClient(mc -> Interaction.ghost(mc)));
 			stand(0.5, 0, -0.1 + 0.3, 0.5, -0.1, 3.5);
 			this.context.waitFor(mc -> Interaction.ghost(mc) != null);
 			check(!this.context.computeOnClient(mc -> Interaction.ghost(mc).clear()), "but not inland");

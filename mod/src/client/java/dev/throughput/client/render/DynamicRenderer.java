@@ -133,6 +133,9 @@ public final class DynamicRenderer {
 		/** Under way on its own, or because it works. */
 		boolean moves;
 		boolean spins;
+		/** What leaves it while it works. */
+		Plumes.Source @Nullable [] gives;
+		int strength;
 		/** Since when nothing about it has changed. */
 		long since;
 		/** In the chunk's list of what rests, and where: slot and place for each record. */
@@ -178,6 +181,7 @@ public final class DynamicRenderer {
 				this.item = before.item;
 				this.travel = before.travel;
 				this.works = before.works;
+				this.strength = before.strength;
 				this.power = before.power;
 				this.arm = before.arm;
 			}
@@ -278,6 +282,8 @@ public final class DynamicRenderer {
 		boolean flockTurns;
 		final Shots.Volley volley = new Shots.Volley();
 		boolean volleyStale;
+		/** Of all its machines, whether they work or not. */
+		final List<Plumes.Source> sources = new ArrayList<>(0);
 		final WireMesh wires = new WireMesh();
 		final int[] seen = new int[Layout.KINDS];
 		/** Of each tile, and what tells it from an older state of it, which can arrive after the chunk. */
@@ -356,6 +362,7 @@ public final class DynamicRenderer {
 	private boolean rowsTurn;
 	private boolean rowsStale;
 	private final Shots shots = new Shots();
+	private final Plumes plumes = new Plumes();
 	private Shots.@Nullable Pictures effects;
 	private int shotsLaid;
 	/** The tick at which no flash of a shot is left. */
@@ -489,6 +496,7 @@ public final class DynamicRenderer {
 		this.walkers.clear();
 		this.kinds.clear();
 		this.shots.clear();
+		this.plumes.clear();
 		this.cold = true;
 		this.effects = null;
 		this.rows.clear();
@@ -540,6 +548,7 @@ public final class DynamicRenderer {
 			this.anchorX = cx * Scale.CHUNK;
 			this.anchorZ = cz * Scale.CHUNK;
 			this.stillChanged = this.runningChanged = this.carriedChanged = this.herdMoved = this.shotsMoved = true;
+			this.plumes.moved();
 			this.chunks.values().forEach(c -> c.movers.forEach(l -> l.recorded = -1));
 		}
 
@@ -553,6 +562,7 @@ public final class DynamicRenderer {
 		layers();
 		herd(frame.tick(), cam);
 		shots(view, frame.tick());
+		plumes(cam);
 		move(view, frame, cam, ahead, seconds);
 		this.worst[2] = Math.max(this.worst[2], System.nanoTime() - built);
 		this.lastTick = frame.tick();
@@ -574,6 +584,7 @@ public final class DynamicRenderer {
 		this.instances.drawParts(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.still, this.running, this.moving);
 		this.herd.draw(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.ahead);
 		this.shots.draw(context.renderPass(), this.blockTextures, modelView, offset, this.clock);
+		this.plumes.draw(this.shots, context.renderPass(), this.blockTextures, modelView, offset, this.clock);
 		this.instances.drawThings(context.renderPass(), this.itemTextures, modelView, offset, this.clock, this.carried, this.handled);
 		int n = this.still.vertices() + this.running.vertices();
 		WireMesh.begin(context.renderPass(), this.blockTextures);
@@ -700,6 +711,7 @@ public final class DynamicRenderer {
 
 		if (c.arrival.ask(this.under)) {
 			c.stale = c.beltsStale = c.itemsStale = c.flockStale = true;
+			this.plumes.stale();
 		}
 	}
 
@@ -741,6 +753,8 @@ public final class DynamicRenderer {
 		Int2ObjectOpenHashMap<Live> before = c.live.clone();
 		c.live.clear();
 		c.movers.clear();
+		c.sources.clear();
+		this.plumes.stale();
 		c.statics = statics;
 		c.models = this.models;
 		c.belts = 0;
@@ -757,10 +771,12 @@ public final class DynamicRenderer {
 
 			if (!m.groups().isEmpty()) {
 				Live old = before.get(e.id());
+				Live l;
 				// One that was turned or replaced starts from what it is now.
 				// Its other parts are in the chunk's mesh, on its tiles.
-				c.live.put(e.id(), new Live(p.entityClass() == Layout.CLASS_INERT ? e.snapped(p) : e, m, p.entityClass(), cell(e.minX(p), e.minZ(p)),
+				c.live.put(e.id(), l = new Live(p.entityClass() == Layout.CLASS_INERT ? e.snapped(p) : e, m, p.entityClass(), cell(e.minX(p), e.minZ(p)),
 						old != null && old.model == m && old.entity.dir() == e.dir() && old.entity.shape() == e.shape() ? old : null));
+				gives(c, l, this.models.gifts(p.name()));
 			}
 
 			if (!m.running().isEmpty()) {
@@ -772,6 +788,27 @@ public final class DynamicRenderer {
 		c.wired = false;
 		c.seen[Layout.KIND_ARMS] = c.seen[Layout.KIND_ANIMS] = c.seen[Layout.KIND_SIGNALS] = -1;
 		c.stale = c.beltsStale = true;
+	}
+
+	/** Remembers where it gives something off. */
+	private void gives(Chunk c, Live l, Plumes.Gift @Nullable [] gifts) {
+		if (gifts == null) {
+			return;
+		}
+
+		ChunkData.Entity e = l.entity;
+		root(l.model, e.x() * (double) FX - c.cx * Scale.CHUNK, 0, e.z() * (double) FX - c.cz * Scale.CHUNK, l.model.turns(e.dir()));
+		float[] w = this.world;
+		l.gives = new Plumes.Source[gifts.length];
+
+		for (int i = 0; i < gifts.length; i++) {
+			Plumes.Gift g = gifts[i];
+			float x = g.x() * Scale.BLOCKS_PER_TILE;
+			float z = g.z() * Scale.BLOCKS_PER_TILE;
+			l.gives[i] = new Plumes.Source(g, w[0] * x + w[2] * z + w[3], g.y(), w[8] * x + w[10] * z + w[11], e.x() >> 8, e.z() >> 8, l.cell);
+			l.gives[i].strength = l.strength;
+			c.sources.add(l.gives[i]);
+		}
 	}
 
 	/** Remembers where the surfaces of a belt lie. */
@@ -928,6 +965,25 @@ public final class DynamicRenderer {
 		boolean turned = l.tick < 0 || works != l.works || (power == 0) != (l.power == 0);
 		boolean moved = l.moves;
 		l.feed(tick, progress, 0xFF);
+
+		if (l.gives != null) {
+			// What makes steam or current tells how much of it by its progress.
+			int strength = Plumes.strength(l.strength, works, l.entityClass == Layout.CLASS_BOILER || l.entityClass == Layout.CLASS_GENERATOR ? progress : power);
+
+			if (strength != l.strength) {
+				l.strength = strength;
+
+				for (Plumes.Source s : l.gives) {
+					s.strength = strength;
+				}
+
+				// Others wait until the camera has come nearer: then all are gone through anyway.
+				if (c.distance < Plumes.COUNTED) {
+					this.plumes.stale();
+				}
+			}
+		}
+
 		l.works = works;
 		l.power = power;
 
@@ -1221,6 +1277,7 @@ public final class DynamicRenderer {
 	/** Puts the lists of the chunks in view together, those in which something changed. */
 	private void layers() {
 		this.instances.ready();
+		this.shots.ready();
 
 		if (this.stillChanged) {
 			this.stillChanged = false;
@@ -1405,6 +1462,8 @@ public final class DynamicRenderer {
 	/** How far one may have gone since it was aimed at, in the core's units, and how high it is hit, as a part of its height. */
 	private static final long AIMED = 2 * Layout.FX;
 	private static final float AIM = 0.85f;
+	/** Where the side of a thing is hit, as a part of the way from its middle to the edge of its footprint. */
+	private static final float SIDE = 0.8f;
 	/** Ints to a creature that may be hit. */
 	private static final int TARGET = 5;
 	private final float[] aimed = new float[3];
@@ -1582,6 +1641,40 @@ public final class DynamicRenderer {
 		this.shots.finish();
 	}
 
+	/** The GPU moves these too, so this has work to do only when a machine starts or stops, or the camera has gone some way. */
+	private void plumes(Vec3 cam) {
+		if (!this.plumes.due(cam.x, cam.y - this.y, cam.z)) {
+			return;
+		}
+
+		for (Chunk c : this.chunks.values()) {
+			for (int i = 0; i < c.sources.size() && c.distance < Plumes.COUNTED; i++) {
+				Plumes.Source s = c.sources.get(i);
+
+				if (s.strength > 0 && c.ready(s.cell)) {
+					this.plumes.offer(s, c.cx * (double) Scale.CHUNK, c.cz * (double) Scale.CHUNK, c.light(s.tileX, s.tileZ));
+				}
+			}
+		}
+
+		this.plumes.finish(this.anchorX, this.anchorZ, this.models);
+	}
+
+	/** Sources of smoke and the like in the last picture, how often their list was written so far, and how many microseconds that took at most since this was last asked. */
+	public int[] plumeCounts() {
+		return new int[] {this.plumes.count(), this.plumes.written(), (int) (this.plumes.took() / 1000)};
+	}
+
+	/** Whether a machine smokes, steams, throws up dust or sparks when it works. */
+	public boolean givesOff(String name) {
+		return this.models.gifts(name) != null;
+	}
+
+	/** How many of them are drawn at most. For measurements. */
+	public void limitPlumes(int most) {
+		this.plumes.limit(most);
+	}
+
 	private void volley(ThroughputClient.View view, Chunk c, long tick) {
 		SimSection s = c.section;
 		int flying = s.count(Layout.KIND_SHOTS);
@@ -1610,16 +1703,40 @@ public final class DynamicRenderer {
 
 		ChunkData.Entity e = view.statics().peekAt(view.surface(), fromX >> 8, fromZ >> 8);
 		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
-		float[] muzzle = p == null ? null : this.models.get(p).model.muzzle();
-		float ahead = muzzle == null ? SPIT_AHEAD : muzzle[0] * BakedTpModel.BLOCK;
 		float x = (float) (fromX * (double) FX - c.cx * Scale.CHUNK);
 		float z = (float) (fromZ * (double) FX - c.cz * Scale.CHUNK);
+		float ahead = SPIT_AHEAD;
+		float up = SPIT_HEIGHT;
+
+		if (p != null && p.entityClass() == Layout.CLASS_TURRET) {
+			BakedTpModel m = this.models.get(p);
+			TpModel.Muzzle muzzle = m.muzzle();
+			double turn = m.turns(e.dir()) * 2 * Math.PI;
+			float sin = (float) Math.sin(turn);
+			float cos = (float) Math.cos(turn);
+			x += (muzzle.east() * cos - muzzle.south() * sin) * BakedTpModel.BLOCK;
+			z += (muzzle.east() * sin + muzzle.south() * cos) * BakedTpModel.BLOCK;
+			ahead = muzzle.ahead() * BakedTpModel.BLOCK;
+			up = muzzle.up() * BakedTpModel.BLOCK;
+		}
+
 		aim(toX, toZ);
-		float dx = (toX - fromX) * FX + this.aimed[0];
-		float dz = (toZ - fromZ) * FX + this.aimed[2];
+		float dx = (float) (toX * (double) FX - c.cx * Scale.CHUNK) + this.aimed[0] - x;
+		float dz = (float) (toZ * (double) FX - c.cz * Scale.CHUNK) + this.aimed[2] - z;
 		float part = Math.min(0.8f, ahead / Math.max(0.01f, (float) Math.hypot(dx, dz)));
-		c.volley.add(effects(), look, x + dx * part, muzzle == null ? SPIT_HEIGHT : muzzle[1] * BakedTpModel.BLOCK, z + dz * part, x + dx, z + dz,
-				this.aimed[1], leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
+		float whole = 1;
+		ChunkData.Entity at = this.aimed[1] > 0 ? null : view.statics().peekAt(view.surface(), toX >> 8, toZ >> 8);
+		Protos.EntityProto struck = at == null ? null : view.sim().entity(at.proto());
+
+		if (struck != null) {
+			// What is as large as a nest is hit on the near side, not in its middle.
+			float w = (at.dir() & 4) == 0 ? struck.w() : struck.h();
+			float h = (at.dir() & 4) == 0 ? struck.h() : struck.w();
+			float half = Scale.BLOCKS_PER_TILE * SIDE / 2f;
+			whole = Math.max(part, 1 - Math.min(half * w / Math.max(0.01f, Math.abs(dx)), half * h / Math.max(0.01f, Math.abs(dz))));
+		}
+
+		c.volley.add(effects(), look, x + dx * part, up, z + dz * part, x + dx * whole, z + dz * whole, this.aimed[1], leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
 	}
 
 	/** What the last whole frame cost the processor here, in ms. */
@@ -1658,6 +1775,7 @@ public final class DynamicRenderer {
 	private void move(ThroughputClient.View view, SimFrame frame, Vec3 cam, float ahead, float seconds) {
 		this.movers.clear();
 		this.inHands = 0;
+		this.plumes.begin();
 
 		for (int k = 0; k < this.drawn.size(); k++) {
 			Chunk c = this.drawn.get(k);
@@ -1713,6 +1831,7 @@ public final class DynamicRenderer {
 		}
 
 		drawbars();
+		this.plumes.driven();
 		this.moving.begin();
 		this.moving.add(this.movers, 0, 0, 0, 0);
 		this.moving.finish(this.instances);
@@ -1825,6 +1944,7 @@ public final class DynamicRenderer {
 		l.light = c.light(r.x() >> 8, r.z() >> 8);
 		pose(m, l, x - this.anchorX, y, z - this.anchorZ, (float) turn, (float) tilt);
 		show(l);
+		smoke(c, r, l, m, this.models.gifts(p.name()));
 
 		float[] reach = m.model.couplers();
 
@@ -1848,6 +1968,27 @@ public final class DynamicRenderer {
 		}
 
 		this.cars++;
+	}
+
+	/** What an engine leaves behind while it goes; it has just been posed. */
+	private void smoke(Chunk c, SectionFrame.Carriage r, Live l, BakedTpModel m, Plumes.Gift @Nullable [] gifts) {
+		if (gifts == null || r.speed() == 0 || c.distance >= Plumes.COUNTED) {
+			return;
+		}
+
+		double way = Math.signum(r.speed());
+		double turn = r.orientation() / 65536.0 * 2 * Math.PI;
+		int root = m.model.parts().size() * 12;
+		float[] w = this.world;
+
+		for (Plumes.Gift g : gifts) {
+			float x = g.x() * Scale.BLOCKS_PER_TILE;
+			float y = g.y();
+			float z = g.z() * Scale.BLOCKS_PER_TILE;
+			this.plumes.drive(g, w[root] * x + w[root + 1] * y + w[root + 2] * z + w[root + 3], w[root + 4] * x + w[root + 5] * y + w[root + 6] * z + w[root + 7],
+					w[root + 8] * x + w[root + 9] * y + w[root + 10] * z + w[root + 11], (float) (way * Math.sin(turn)), (float) (-way * Math.cos(turn)),
+					way * Scale.blocks(l.travel), l.light, this.models);
+		}
 	}
 
 	/** Bars between couplers of a train that face each other and do not meet. */

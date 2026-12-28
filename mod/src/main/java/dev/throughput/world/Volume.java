@@ -100,6 +100,11 @@ public final class Volume {
 		return column;
 	}
 
+	/** Whether it is a rock or a tree, of which no two are the same. */
+	public boolean natural() {
+		return this.rock != null;
+	}
+
 	/** Height of a rock in quarters of a block. */
 	private int rockHeight(ChunkData.Entity e) {
 		return Math.max(1, Math.round(rock(e).height() * this.wild.scale(e.x(), e.z()) / 4));

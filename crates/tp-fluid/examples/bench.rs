@@ -43,7 +43,7 @@ fn main() {
         (0..TAPS as u32).map(|i| f.add_tap(n[rng.below(n.len() as u32) as usize], i)).collect();
     // Rings of ten segments, so that fluid can go round for ever.
     let ring = |i: usize| i / 10 * 10 + (i + 1) % 10;
-    let spec = PumpSpec { rate: 11 * UNIT + 77, filter: FluidId::NONE, scaled: false };
+    let spec = PumpSpec { rate: 11 * UNIT + 77, filter: FluidId::NONE, sizes: [0; 2] };
     for i in 0..PUMPS {
         f.add_pump(n[i * PER_SEG], n[ring(i) * PER_SEG + 7], spec, i as u32);
     }

@@ -22,6 +22,7 @@ use crate::inserter::turned;
 use crate::inventory::RangePool;
 use crate::job::{ClockId, CLOCK_ONE};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::snap::Snap;
 use crate::steam::{BoilerRow, GeneratorRow};
 use crate::surface::TileRect;
@@ -740,7 +741,8 @@ impl World {
                 let p = self.pipes.pumps[row];
                 match (node(into), node(out)) {
                     (Some(a), Some(b)) => {
-                        self.pipes.pumps[row].link = self.pipes.net.add_pump(a, b, World::pump_spec(&p), id.0);
+                        let spec = self.pump_spec(row);
+                        self.pipes.pumps[row].link = self.pipes.net.add_pump(a, b, spec, id.0);
                     }
                     (None, Some(b)) if p.filter.is_some() => {
                         let temp = self.protos.default_temp(p.filter);
@@ -1037,8 +1039,37 @@ impl World {
 
     // --- pumps ------------------------------------------------------------------
 
-    fn pump_spec(p: &PumpRow) -> PumpSpec {
-        PumpSpec { rate: p.rate, filter: p.filter, scaled: tune::PUMP_SLOWS_WITH_SOURCE }
+    /// At a pipe its own box limits what passes, as a machine's does; a wagon it
+    /// empties and fills at full rate.
+    fn pump_spec(&self, i: usize) -> PumpSpec {
+        let p = &self.pipes.pumps[i];
+        let mut sizes = [0; 2];
+        for (size, b) in sizes.iter_mut().zip(self.pump_ends(p.id)) {
+            // Each end is half of the box.
+            *size = b.filter(|&(_, wagon)| !wagon).map_or(0, |(half, _)| 2 * half);
+        }
+        PumpSpec { rate: p.rate, filter: p.filter, sizes }
+    }
+    /// Size of the end a pump draws from and of the one it fills, and whether a
+    /// wagon stands there.
+    fn pump_ends(&self, id: EntityId) -> [Option<(u64, bool)>; 2] {
+        let Some(info) = self.ents.info(id) else { return [None; 2] };
+        let plan = &self.protos.plans[info.proto.idx()];
+        let wagon = |b: usize| {
+            let node = self.pipes.node(id, b);
+            self.open_points(id).iter().any(|&(n, tile)| Some(n) == node && self.wagon_at(info.surface.idx(), tile).is_some())
+        };
+        let end = |pick: fn(&NodePlan) -> bool| plan.iter().position(pick).map(|b| (plan[b].capacity, wagon(b)));
+        [end(|b| b.takes), end(|b| b.gives)]
+    }
+    /// A wagon has come to it.
+    pub(crate) fn pump_ends_changed(&mut self, id: EntityId) {
+        let Some((Class::Pump, i)) = self.ents.locate(id) else { return };
+        let link = self.pipes.pumps[i].link;
+        if link.is_some() {
+            let spec = self.pump_spec(i);
+            self.pipes.net.set_pump(link, spec);
+        }
     }
     pub(crate) fn pump_draw(&self, i: usize) -> u64 {
         let p = &self.pipes.pumps[i];
@@ -1112,10 +1143,7 @@ impl World {
             return false;
         }
         self.pipes.pumps[i].filter = fluid;
-        let p = self.pipes.pumps[i];
-        if p.link.is_some() {
-            self.pipes.net.set_pump(p.link, World::pump_spec(&p));
-        }
+        self.pump_ends_changed(id);
         true
     }
     /// What an offshore pump draws, whatever it stands on. For importing.
@@ -1176,8 +1204,8 @@ impl World {
             }
             let info = self.ents.info(id).expect("a pump that runs");
             let (surface, force) = (info.surface, info.force);
-            let row = self.stats.row(surface, force, self.protos.items.len(), self.protos.fluids.len());
-            self.stats.rows[row as usize].fluid_made[r.moved.fluid.idx()] += r.moved.amount;
+            let row = self.stats.row(surface, force);
+            self.stats.add(row, Count::FluidMade, r.moved.fluid.idx(), r.moved.amount);
         }
     }
 

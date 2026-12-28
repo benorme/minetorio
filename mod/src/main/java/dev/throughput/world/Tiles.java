@@ -241,7 +241,7 @@ public final class Tiles {
 
 		for (int up = 0; up < n; up++) {
 			int fill = Volume.quarters(column, up);
-			out[up] = fill == 0 ? AIR : v.states[fill - 1];
+			out[up] = fill == 0 ? AIR : PartBlock.state(v.states, p, fill, up);
 		}
 
 		return n;

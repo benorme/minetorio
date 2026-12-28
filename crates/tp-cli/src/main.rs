@@ -4,6 +4,7 @@
 mod combat;
 mod rail;
 mod robots;
+mod scenes;
 mod space;
 mod world;
 
@@ -67,6 +68,18 @@ const COMMANDS: &[Command] = &[
         args: "<world.tps> --ticks N [--every M]",
         about: "what was made and used, and what machines are at, every M ticks, as JSON lines",
         run: world::made,
+    },
+    Command {
+        name: "stats",
+        args: "<world.tps> [--ticks N] [--json] [kind=items span=1h surface=NAME sort=falling ...]...",
+        about: "ask what was made, used, built, killed, polluted and drawn, or which machines are idle; after N ticks",
+        run: world::stats,
+    },
+    Command {
+        name: "scenes",
+        args: "<bundle> <scenes.json> [--only NAME]",
+        about: "build and run the bench's scenes in empty worlds, as JSON lines (bench/README.md)",
+        run: scenes::scenes,
     },
 ];
 

@@ -213,6 +213,8 @@ public final class BakedTpModel {
 	private volatile @Nullable List<Group> running;
 	/** All of the model, for things that are drawn whole wherever they are. */
 	private volatile @Nullable List<Group> whole;
+	/** Render thread. */
+	private TpModel.@Nullable Muzzle muzzle;
 	/** How far any of it reaches from its middle, across the ground, in blocks. */
 	private final float reach;
 	private final boolean touches;
@@ -404,6 +406,15 @@ public final class BakedTpModel {
 		}
 
 		return false;
+	}
+
+	/** Where shots leave it. */
+	TpModel.Muzzle muzzle() {
+		if (this.muzzle == null) {
+			this.muzzle = this.model.muzzle() != null ? this.model.muzzle() : this.model.rim();
+		}
+
+		return this.muzzle;
 	}
 
 	/** How far clockwise it stands, in turns, for a thing the core says faces {@code dir}. */
@@ -677,7 +688,7 @@ public final class BakedTpModel {
 	}
 
 	/** Whether any is not. */
-	private static boolean holes(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1) {
+	static boolean holes(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1) {
 		return any(sprite, q, s0, t0, s1, t1, true);
 	}
 

@@ -1,13 +1,13 @@
 //! The real backend: a `tp_sim::World`.
 
-use crate::backend::{Core, SaveCopy, ViewParams};
+use crate::backend::{Core, SaveCopy, Telling, ViewParams};
 use crate::detail::detail;
 use crate::encode::*;
 use crate::layout::*;
 use crate::live::Live;
 use tp_base::*;
 use tp_sim::action::PushError;
-use tp_sim::proto::{EntityData, RecipeProto};
+use tp_sim::proto::{EntityData, EntityProto, RecipeProto};
 use tp_sim::surface::TileRect;
 use tp_sim::*;
 
@@ -22,15 +22,17 @@ impl Real {
         Real { world, views: Default::default() }
     }
 
-    fn stat(&self, id: EntityId) -> Option<(Static, &EntityInfo)> {
+    pub(crate) fn stat(&self, id: EntityId) -> Option<(Static, &EntityInfo)> {
         let info = self.world.entities().info(id)?;
-        let size = self.world.protos().entities[info.proto.idx()].size(info.dir);
+        let proto = &self.world.protos().entities[info.proto.idx()];
+        let size = proto.size(info.dir);
         let s = Static {
             id: id.0,
             proto: info.proto.0,
             pos: info.pos,
             size,
-            dir: info.dir,
+            // Some may have been built turned before `build` saw to it.
+            dir: proto.stands(info.dir),
             quality: info.quality.0,
             shape: self.shape(id),
             off_grid: matches!(self.world.entities().locate(id), Some((Class::Tree | Class::Inert, _))),
@@ -102,6 +104,26 @@ fn flags(d: &EntityData) -> u8 {
         | EntityData::Collector { .. } => PF_ANIMATED,
         _ => 0,
     }
+}
+
+/// Whether it matters which way it faces: it works to one side, is longer than
+/// wide, or its pipes are not the same on all four sides.
+fn faces(e: &EntityProto) -> bool {
+    let sided = matches!(
+        e.data,
+        EntityData::Belt { .. }
+            | EntityData::Inserter { .. }
+            | EntityData::Drill { .. }
+            | EntityData::Pump { .. }
+            | EntityData::Generator { .. }
+            | EntityData::Track { .. }
+            | EntityData::Stock { .. }
+            | EntityData::Thruster { .. }
+            | EntityData::Collector { .. }
+    ) || matches!(Class::of(&e.data), Class::RailSignal | Class::TrainStop | Class::Gate | Class::Boiler);
+    let ports: Vec<_> = e.fluid_boxes.iter().flat_map(|b| b.ports.iter().map(|p| (p.pos, p.dir.0, b.role, b.filter, p.underground))).collect();
+    let round = ports.iter().all(|p| ports.contains(&(Pos::new(-p.0.y, p.0.x), (p.1 + 4) & 15, p.2, p.3, p.4)));
+    sided || e.w != e.h || !round
 }
 
 /// Blocks tall. Only the placeholder model uses it; real models know better.
@@ -249,7 +271,10 @@ impl Core for Real {
     fn table(&self, kind: u32) -> Option<Vec<u8>> {
         let p = self.world.protos();
         Some(match kind {
-            TABLE_TILES => table(rows(&p.tiles), |w, _, t| w.u8(ground(t.ground))),
+            TABLE_TILES => table(rows(&p.tiles), |w, _, t| {
+                w.u8(ground(t.ground));
+                w.u64(t.mask);
+            }),
             TABLE_ITEMS => table(rows(&p.items), |w, _, i| {
                 w.u32(i.stack_size);
                 w.u16(i.places.0);
@@ -266,7 +291,7 @@ impl Core for Real {
                 w.u8(e.w);
                 w.u8(e.h);
                 w.u8(height(&e.data, e.w, e.h));
-                w.u8(flags(&e.data));
+                w.u8(flags(&e.data) | if faces(e) { PF_FACES } else { 0 } | if e.stands(Dir::E) == Dir::E { PF_TURNS } else { 0 });
                 w.u8(p.entity(name).map_or(Class::of(&e.data), |i| p.class_of(i)) as u8);
                 w.u16(modules);
                 w.u64(categories);
@@ -280,6 +305,9 @@ impl Core for Real {
                     _ => 0,
                 });
                 w.u16(if let EntityData::Inserter { filter_slots, .. } = e.data { filter_slots } else { 0 });
+                w.u64(e.mask);
+                w.u16(if let EntityData::Belt { speed, .. } = e.data { speed.min(u16::MAX.into()) as u16 } else { 0 });
+                w.u8(e.points().map_or(0xFF, |d| d.0));
             }),
             TABLE_SURFACES => {
                 let row = |i| {
@@ -362,6 +390,11 @@ impl Core for Real {
         (self.world.entities().len() as u32, nets.map(|n| n.stats().items).sum())
     }
 
+    fn tell(&self, question: &str) -> Result<Telling, String> {
+        let told = self.world.tell(self.world.read_question(question)?);
+        let protos = self.world.protos().clone();
+        Ok(Box::new(move || told.json(&protos)))
+    }
     fn stage_times(&self) -> StageTimes {
         self.world.stage_times().clone()
     }

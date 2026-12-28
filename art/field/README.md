@@ -362,7 +362,7 @@ What the game must do:
 
 ## Effects
 
-`python3 art/field/effects.py` draws what flies, burns, smokes and sparks, items 648 to 673 on sheet 47: 26 pictures, a tenth of a megapixel in
+`python3 art/field/effects.py` draws what flies, burns, smokes and sparks, items 648 to 673, and 687, on sheet 47: 27 pictures, a tenth of a megapixel in
 all. `--accept` records them in `effects.json`, `--check` compares with that record, and `art/build.py` puts them into the mod's
 `textures/block/effect`, as it does with the icons. They are decided, not approved.
 
@@ -378,30 +378,39 @@ the plain stripe is now. In blocks (these are for `Shots.LOOKS`, where there is 
 | `lightning` | .40 | a fifth of its way | begins and ends in the middle, so its pieces join wherever they stray |
 | `bullet` | .11 | 3 | |
 | `spit` | .25 | 1 | |
-| `flame` | .40 | 1.4 | overlaps its neighbours |
+| `flame` | .30 | 1.4 | overlaps its neighbours; `flame-cloud` flies with it, a sixth of its size at first and a third larger than its picture at last |
 | `shell` | .30 | 1.2 | |
 | `rocket` | .25 | 1.5 | its flame is in the picture |
 
 What gives its own light: `ray`, `lightning` and `flame` with their hits and muzzles, `bullet` and `bullet-muzzle`, `shell-muzzle`, `shell-hit`, `rocket-hit`, `sparks`. The smoke in those
 is drawn as black soot, so that it does not shine by night. The rest takes the light of its place.
 
-**What faces the camera**: `<name>-muzzle`, `<name>-hit`, `death`, `smoke`, `steam`, `dust`, `sparks`. Square frames, one below another. How long each frame should be there,
+**What faces the camera**: `<name>-muzzle`, `<name>-hit`, `flame-cloud`, `death`, `smoke`, `steam`, `dust`, `sparks`. Square frames, one below another. How long each frame should be there,
 in ticks of the sim: `FACING` in `effects.py`; four for all, as the mod has it now, does as well, but a muzzle flash wants two and the great explosion six. `flame-hit` and `sparks`
 go round without a seam; `flame-hit` serves for any fire. `death` belongs where a creature dies, `shell-hit` is the large explosion and `rocket-hit` the small one.
 The middle of a frame is the middle of what it shows, except for five that stand on something: with `shell-hit`, `rocket-hit`, `spit-hit` and `death` the ground is
 0.3 of their size below the middle, with `flame-hit` 0.44.
 
 **Smoke, steam, dust and sparks of machines.** `gives_off` in `tpmodels/index.json` says for each machine what leaves it, `at` which point of its model in pixels (32 to a
-tile, from the north-west corner of its footprint, to be turned with it), the `size` of a face at first and at last (1 is as drawn), how high it `rise`s in blocks and of
-how many `faces` it is. What to do with it:
+tile, from the north-west corner of its footprint, to be turned with it), the `size` of a face at first and at last (1 is as drawn), how high it `rise`s in blocks, of
+how many `faces` it is (five at the most), the ticks of a face's `life`, and how many sources may stand `alone` together. `Plumes.java` draws it so:
 
-1. One record for each source, written when a machine starts or stops, not each frame. The vertex shader does the rest from the clock: face `i` of `n` is at the age
-   `t = fract(clock / life + i / n + the source's own number)`, its frame is `floor(t * frames)`, its height `rise * t^0.85`, and the wind takes it aside with
-   `t^1.4`. One draw for all, by the way of the shots.
-2. A hard limit: 200 sources a view, the nearest sections first, none beyond 64 blocks. At six faces that is 2,400 triangles at the most and nothing on the CPU.
-   A row of a hundred furnaces side by side is one bank of smoke anyway: beyond 32 blocks half the faces do.
-3. `dust` does not climb: it rolls away on all sides, a block or so. `sparks` stay where they are and only turn their pages; draw them while the ram is down.
-4. Only while it works: a machine that stands gives off nothing. That tells from afar what has stopped.
+1. One record for each source, and one draw for all. The list is written when a machine starts or stops, six times a second at the most, or when the camera has gone
+   eight blocks. In between nothing is done on the CPU: the shader (`shot.vsh`, `giveOff`) has each face at an age of its own by the clock,
+   `t = fract(clock / life + the source's own number + i / n)`, its frame `floor(t * frames)`, its height `rise * t^0.85`, and the wind takes it aside with `t^1.4`.
+   A `life` must go into the clock's 9,600 ticks; `effects.py --check` asks that.
+2. The nearest 512 sources, none beyond 64 blocks; the further off, the fewer faces each.
+3. The more of a kind stand within 16 blocks, the less each gives. With `n` of them its share is `(alone / n)^0.7`: so much of its faces, though three at least, all
+   smaller and climbing less high (0.45 to 1 of their size), and a little greyer. Two turbines steam; in a hall of hundreds each shows a wisp, and the hall stays in sight.
+4. `dust` does not climb: it rolls away on all sides, a block or so. `sparks` stay where they are and turn their pages, one time in five.
+5. Only while it works: a machine that stands gives off nothing. That tells from afar what has stopped. One that works slowly gives less, in four steps; for boilers,
+   engines and turbines that is the part of their output that is wanted. A step counts only once it is clearly left, so that the list is not written with every change of the load.
+6. An engine under way has a record of its own in every picture. How old a face is hangs on the way it has gone, not on the clock, so each puff stays in the air where the
+   engine left it, and after 12 blocks it is gone. Cars and tanks have entries too; nobody can drive them yet.
+7. What gives off what tells something: dark smoke where fuel burns, steam where there is steam or cold vapour, dust where rock is broken, sparks where hot metal is worked.
+   So an electric furnace does not smoke. In the vacuum of a platform the crusher gives off nothing.
+8. These pictures are loose texels, so a texel counts from an alpha of 0.5, not 0.1 as elsewhere: Minecraft makes the smaller sizes of a picture so that as much of it
+   passes 0.5 as in the full one. At 0.1 steam would fill 75 % of its picture from afar instead of 10 %.
 
 ## Screens: a proposal
 

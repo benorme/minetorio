@@ -2,16 +2,19 @@ package dev.throughput.test;
 
 import dev.throughput.Throughput;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Gallery;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -30,12 +33,16 @@ import org.jspecify.annotations.Nullable;
 /**
  * Photographs a real factory given with {@code -Pplaces=}: for each kind of place, the spot with the most of
  * what makes it one, from above, from close by and from where a player's eyes are. {@code -Pwhich=} picks some.
+ * {@code yard} is not in the factory: the machines of the gallery that give off smoke, steam, dust or sparks, all of them at work.
+ * {@code -Pat=<name>,<surface>,<x>,<z>;...} says where a place is, for the most of a kind need not be at work.
  */
 public final class PlacesTour implements FabricClientGameTest {
 	/** Side of the squares that are compared, in tiles, and how far out they are looked for, in sim chunks. */
 	private static final int SQUARE = 16;
 	private static final int REACH = 60;
 	private static final double EYES = 1.62;
+	/** Sources of smoke and the like that are drawn, by turns; the last is what the game has. */
+	private static final int[] LIMITS = {0, 256, 512};
 
 	/** What makes a place: prototype to weight. */
 	private static final Map<String, Map<String, Integer>> PLACES = new LinkedHashMap<>();
@@ -95,6 +102,7 @@ public final class PlacesTour implements FabricClientGameTest {
 
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
+	private PassTimer pass;
 	private final Queue<int[]> fights = new ConcurrentLinkedQueue<>();
 
 	@Override
@@ -114,6 +122,9 @@ public final class PlacesTour implements FabricClientGameTest {
 			}
 
 			mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
+			mc.options.enableVsync().set(false);
+			mc.options.framerateLimit().set(260);
+			this.pass = new PassTimer();
 		});
 
 		try (TestSingleplayerContext g = context.worldBuilder().create()) {
@@ -154,11 +165,15 @@ public final class PlacesTour implements FabricClientGameTest {
 				}
 
 				look(spot, spot.x + 9, 14, spot.z + 17, spot.x, 0, spot.z - 1, 100);
+				daylight();
 				shot(name + "-above");
+				smoke(name + "-above");
 				look(spot, spot.x - 5, 4.5, spot.z + 7, spot.x, 1, spot.z, 20);
 				shot(name + "-near");
+				smoke(name + "-near");
 				look(spot, spot.eyeX, EYES / Scale.BLOCKS_PER_TILE, spot.eyeZ, spot.x, 0.9, spot.z, 20);
 				shot(name + "-eye");
+				smoke(name + "-eye");
 
 				if (name.equals("station")) {
 					train(spot);
@@ -166,7 +181,114 @@ public final class PlacesTour implements FabricClientGameTest {
 					belts(spot);
 				}
 			}
+
+			if (List.of(which.split(",")).contains("yard")) {
+				yard();
+			}
 		}
+	}
+
+	/** Waits for the sun where the factory has it set, though no longer than the short days of Vulcanus last. */
+	private void daylight() {
+		for (int i = 0; i < 95; i++) {
+			long time = Math.floorMod(this.context.computeOnClient(mc -> mc.level.getDefaultClockTime()), 24_000L);
+
+			if (time > 1000 && time < 10_000) {
+				return;
+			}
+
+			this.context.waitTicks(20);
+		}
+	}
+
+	private void yard() {
+		this.game.getServer().runCommand("execute as @a run throughput gallery");
+		this.context.waitFor(mc -> mc.level != null && mc.level.dimension() == Gallery.DIMENSION && ThroughputClient.sim() != null);
+
+		for (ChunkData.Entity e : Gallery.get().entities) {
+			Protos.EntityProto p = Gallery.get().protos.get(e.proto());
+
+			if (e.dir() != 0 || !this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.givesOff(p.name()))) {
+				continue;
+			}
+
+			double back = Math.max(p.w(), p.h()) * 0.9 + 1;
+			this.game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:gallery run teleport @a %.3f %.3f %.3f 135 20", Scale.blocks(e.x() / 256.0 + back),
+					Surfaces.PART_Y + Scale.blocks(back), Scale.blocks(e.z() / 256.0 + back)));
+			this.context.waitTicks(40);
+			shot("yard-" + p.name());
+		}
+
+		smoke("yard");
+	}
+
+	/**
+	 * What smoke, steam, dust and sparks cost in a view, which has none, half and all of them by turns: the middle of the times the main pass
+	 * took on the graphics chip and the moving layer on the render thread. A picture without, and how often their list is written.
+	 */
+	private void smoke(String name) {
+		int[] before = this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.plumeCounts());
+
+		if (before[0] == 0) {
+			Throughput.LOG.info("PLACE {}: nothing smokes or steams", name);
+			return;
+		}
+
+		double[][] chip = new double[LIMITS.length][0];
+		double[][] thread = new double[LIMITS.length][0];
+		int[] drawn = new int[LIMITS.length];
+		int[] writing = new int[LIMITS.length];
+		StringBuilder turns = new StringBuilder();
+
+		for (int turn = 0; turn < 5 * LIMITS.length; turn++) {
+			int k = turn % LIMITS.length;
+			this.context.runOnClient(mc -> DynamicRenderer.INSTANCE.limitPlumes(LIMITS[k]));
+			this.context.waitTicks(4);
+
+			if (turn == 0) {
+				shot(name + "-without");
+			}
+
+			this.context.runOnClient(mc -> {
+				this.pass.clear();
+				DynamicRenderer.INSTANCE.plumeCounts();
+			});
+
+			for (int i = 0; i < 20; i++) {
+				this.context.waitTick();
+				double last = this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.lastMillis());
+				thread[k] = with(thread[k], last);
+			}
+
+			double[] took = this.context.computeOnClient(mc -> this.pass.sorted());
+			chip[k] = with(chip[k], took);
+			turns.append(String.format(Locale.ROOT, "%s%.2f", k == 0 ? " | " : " ", middle(took)));
+			int[] now = this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.plumeCounts());
+			drawn[k] = now[0];
+			writing[k] = Math.max(writing[k], now[2]);
+		}
+
+		int written = this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.plumeCounts())[1] - before[1];
+
+		for (int k = 0; k < LIMITS.length; k++) {
+			Throughput.LOG.info(String.format(Locale.ROOT, "PLACE %s: %d sources: graphics chip %.3f ms in the middle of %d pictures, render thread %.3f ms; writing the list %d us at most",
+					name, drawn[k], middle(chip[k]), chip[k].length, middle(thread[k]), writing[k]));
+		}
+
+		Throughput.LOG.info("PLACE {}: graphics chip turn by turn, none, half and all:{}", name, turns);
+		Throughput.LOG.info("PLACE {}: list written {} times in {} s", name, written, 5 * LIMITS.length * 24 / 20);
+	}
+
+	private static double[] with(double[] a, double... b) {
+		double[] out = Arrays.copyOf(a, a.length + b.length);
+		System.arraycopy(b, 0, out, a.length, b.length);
+		return out;
+	}
+
+	private static double middle(double[] a) {
+		double[] s = a.clone();
+		Arrays.sort(s);
+		return s.length == 0 ? Double.NaN : s[s.length / 2];
 	}
 
 	/** Where something was hurt or killed. */
@@ -361,6 +483,15 @@ public final class PlacesTour implements FabricClientGameTest {
 						}
 					}
 				}
+			}
+		}
+
+		for (String at : System.getProperty("throughput.test.at", "").split(";")) {
+			String[] a = at.split(",");
+
+			if (a.length == 4 && names.contains(a[0])) {
+				long key = Long.parseLong(a[1]) << 40 | (long) (Math.floorDiv(Integer.parseInt(a[2]), SQUARE) & 0xFFFFF) << 20 | Math.floorDiv(Integer.parseInt(a[3]), SQUARE) & 0xFFFFF;
+				scores.put(a[0], Map.of(key, 0));
 			}
 		}
 

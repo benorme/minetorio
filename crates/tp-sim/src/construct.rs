@@ -71,8 +71,9 @@ fn overlap(a: TileRect, b: TileRect) -> bool {
 impl World {
     // --- ghosts -----------------------------------------------------------------
 
-    pub(crate) fn place_ghost(&mut self, info: EntityInfo) -> Result<u32, Reject> {
+    pub(crate) fn place_ghost(&mut self, mut info: EntityInfo) -> Result<u32, Reject> {
         self.vet(&info)?;
+        info.dir = self.protos.entities[info.proto.idx()].stands(info.dir);
         let item = self.protos.items.iter().position(|(_, p)| p.places == info.proto);
         let item = ItemId(item.ok_or(Reject::NotSupported)? as u16);
         let solid = self.protos.entities[info.proto.idx()].solid;

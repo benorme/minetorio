@@ -675,6 +675,7 @@ impl World {
             ActionKind::PlaceGhost { surface, proto, pos, dir, quality, force } => {
                 let info = EntityInfo { pos, proto, surface, dir, quality, force };
                 let ghost = self.place_ghost(info)?;
+                let dir = self.robots.sites.ghosts[&ghost].info.dir;
                 self.events.push(Event::GhostPlaced { ghost, surface, proto, pos, dir, quality });
             }
             ActionKind::CancelGhost { ghost } => self.cancel_ghost(ghost)?,

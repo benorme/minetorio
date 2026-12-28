@@ -55,8 +55,7 @@ fn silent(d: &mut Driver) -> bool {
 /// part of a unit. What a pump drew from the lake counts as made.
 fn accounted(d: &mut Driver, ticks: u32) -> Vec<(u64, u64)> {
     let books = |d: &Driver| -> Vec<(u64, u64)> {
-        let rows = &d.world.stats().rows;
-        let sum = |i: usize| rows.iter().fold((0, 0), |s, r| (s.0 + r.fluid_made[i], s.1 + r.fluid_used[i]));
+        let sum = |i: usize| (d.world.stats().fluid_made(FluidId(i as u16)), d.world.stats().fluid_used(FluidId(i as u16)));
         (0..d.world.protos().fluids.len()).map(sum).collect()
     };
     let (full, then) = (d.world.fluid_totals(), books(d));
@@ -424,6 +423,50 @@ fn buried_pipes_pair_up_whatever_the_order() {
     }
 }
 
+/// Short of two fluids, a machine fills up with the one there is meanwhile, and
+/// does not stand in line for the first before it asks for the second.
+#[test]
+fn a_machine_fills_with_all_its_fluids_at_once() {
+    use tp_sim::proto::{EntityProto, FluidBox, PipePort, RecipeProto, Table};
+    use tp_sim::testing_fluids::pour;
+    let mut p = protos();
+    let opening = |x: i32| FluidBox {
+        volume: 1000 * FLUID_ONE,
+        role: 1,
+        filter: FluidId::NONE,
+        ports: vec![PipePort { pos: Pos::new(x * FX, -FX), dir: Dir::N, underground: 0 }],
+    };
+    let wet = p.entities[p.entity("bench-wet").unwrap().idx()].clone();
+    let mut rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
+    rows.push(("bench-wide".into(), EntityProto { fluid_boxes: vec![opening(-1), opening(1)], ..wet }));
+    p.entities = Table::new(rows).unwrap();
+    let mut recipes: Vec<_> = p.recipes.iter().map(|(n, r)| (n.to_string(), r.clone())).collect();
+    let (parch, back) = (p.recipe("x-parch").unwrap(), p.recipe("u-return").unwrap());
+    let fluids_in = [parch, back].map(|r| p.recipes[r.idx()].fluids_in[0].clone()).to_vec();
+    recipes.push(("y-blend".into(), RecipeProto { fluids_in, ..p.recipes[parch.idx()].clone() }));
+    p.recipes = Table::new(recipes).unwrap();
+    p.plumbing.heat.clear();
+    p.index();
+
+    let mut d = Driver::new(p);
+    d.build("bench-wide", 0, 1);
+    ducts(&mut d, (0, -3), (0, 0));
+    ducts(&mut d, (2, -3), (2, 0));
+    d.run(1);
+    let (bench, first, second) = (d.at(1, 2), d.at(0, 0), d.at(2, 0));
+    d.recipe(bench, "y-blend");
+    d.run(5);
+    let held = |d: &Driver, e: EntityId| d.world.fluid_view(e, 0).unwrap().total / FLUID_ONE;
+    pour(&mut d.world, second, 0, ICHOR, 100 * FLUID_ONE);
+    d.run(120);
+    // It has taken what one craft needs, though it cannot start.
+    assert!(held(&d, second) <= 90, "{}", held(&d, second));
+    assert_eq!(made(&d, "ash"), 0);
+    pour(&mut d.world, first, 0, GRUEL, 200 * FLUID_ONE);
+    d.run(400);
+    assert_eq!(made(&d, "ash"), 1);
+}
+
 /// A single fluid on one side of a recipe goes through every opening there.
 #[test]
 fn a_lone_fluid_uses_all_openings() {
@@ -587,7 +630,7 @@ fn drills_use_and_extract_fluid() {
     let n = d.count(bin, role::MAIN, "ash");
     assert!((45..=50).contains(&n), "{n}");
     // Five units a second shrinking slowly, less one for each ore.
-    let made = d.world.stats().rows.iter().map(|r| r.fluid_made[ICHOR.idx()]).sum::<u64>();
+    let made = d.world.stats().fluid_made(ICHOR);
     assert!(made < 55 * 5 * FLUID_ONE && made > 53 * 47 * FLUID_ONE / 10, "{made}");
     let pipes = d.world.fluid_view(auger, 0).unwrap();
     assert_eq!(pipes.total_capacity, (300 + 200) * FLUID_ONE + 1, "an opening adds nothing to speak of");
@@ -901,6 +944,11 @@ fn a_mixed_world_replays_and_reloads() {
 fn the_builder_and_the_player_make_the_same_plumbing() {
     let (mut a, mut b) = (played(), imported());
     assert_eq!(b.open_joints(), 0);
+    // Players' building is counted, an import is not.
+    a.run(1);
+    b.tick();
+    tp_sim::testing::forget_stats(&mut a.world);
+    tp_sim::testing::forget_stats(&mut b);
     assert_eq!(sums(&mut a.world, 3000), sums(&mut b, 3000));
 }
 

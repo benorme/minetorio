@@ -897,6 +897,8 @@ public final class SimHost implements AutoCloseable {
 			}
 
 			if (cost == null) {
+				// Their side shows something that is not there, as when a screen closes just as the bag changes.
+				player.containerMenu.sendAllDataToRemote();
 				return;
 			}
 		}
@@ -1084,6 +1086,17 @@ public final class SimHost implements AutoCloseable {
 	/** Everything a machine's screen shows; null when it is gone. */
 	public @Nullable EntityDetail entity(int entity) {
 		return this.world.queryEntity(entity);
+	}
+
+	/** See {@link NativeWorld#statistics}. Not for the threads that draw or tick. */
+	public String statistics(String question) {
+		return this.world.statistics(question);
+	}
+
+	/** The force a player belongs to, by name. */
+	String force(ServerPlayer player) {
+		int f = this.world.playerForce(this.players.id(player));
+		return f < 0 || f >= this.protos.forces.size() ? "" : this.protos.forces.get(f).name();
 	}
 
 	public NativeWorld.Stats stats() {

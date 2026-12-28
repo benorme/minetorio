@@ -810,7 +810,9 @@
      2.6
     ],
     "rise": 3.6,
-    "faces": 6
+    "faces": 5,
+    "life": 96,
+    "alone": 4
    }
   ],
   "steel-furnace": [
@@ -826,7 +828,9 @@
      2.8
     ],
     "rise": 4.0,
-    "faces": 6
+    "faces": 5,
+    "life": 96,
+    "alone": 4
    }
   ],
   "boiler": [
@@ -842,7 +846,9 @@
      3.0
     ],
     "rise": 4.6,
-    "faces": 6
+    "faces": 5,
+    "life": 96,
+    "alone": 4
    }
   ],
   "heating-tower": [
@@ -858,7 +864,9 @@
      3.4
     ],
     "rise": 5.0,
-    "faces": 6
+    "faces": 5,
+    "life": 96,
+    "alone": 4
    }
   ],
   "oil-refinery": [
@@ -874,7 +882,9 @@
      3.2
     ],
     "rise": 5.0,
-    "faces": 6
+    "faces": 5,
+    "life": 96,
+    "alone": 4
    }
   ],
   "burner-mining-drill": [
@@ -890,7 +900,9 @@
      1.8
     ],
     "rise": 2.6,
-    "faces": 5
+    "faces": 5,
+    "life": 96,
+    "alone": 4
    },
    {
     "effect": "dust",
@@ -904,7 +916,9 @@
      1.5
     ],
     "rise": 0.9,
-    "faces": 2
+    "faces": 2,
+    "life": 60,
+    "alone": 4
    }
   ],
   "electric-mining-drill": [
@@ -920,7 +934,9 @@
      2.0
     ],
     "rise": 1.2,
-    "faces": 4
+    "faces": 4,
+    "life": 60,
+    "alone": 4
    }
   ],
   "big-mining-drill": [
@@ -936,7 +952,9 @@
      3.0
     ],
     "rise": 1.8,
-    "faces": 5
+    "faces": 5,
+    "life": 60,
+    "alone": 4
    }
   ],
   "steam-turbine": [
@@ -948,11 +966,189 @@
      88
     ],
     "size": [
-     0.9,
+     1.0,
+     2.0
+    ],
+    "rise": 2.9,
+    "faces": 5,
+    "life": 80,
+    "alone": 2
+   }
+  ],
+  "steam-engine": [
+   {
+    "effect": "steam",
+    "at": [
+     44,
+     106,
+     56
+    ],
+    "size": [
+     1.2,
+     2.5
+    ],
+    "rise": 3.3,
+    "faces": 5,
+    "life": 80,
+    "alone": 2
+   }
+  ],
+  "heat-exchanger": [
+   {
+    "effect": "steam",
+    "at": [
+     72,
+     93,
+     33
+    ],
+    "size": [
+     0.8,
+     1.8
+    ],
+    "rise": 2.4,
+    "faces": 4,
+    "life": 80,
+    "alone": 2
+   }
+  ],
+  "chemical-plant": [
+   {
+    "effect": "steam",
+    "at": [
+     24,
+     118,
+     26
+    ],
+    "size": [
+     0.8,
+     1.8
+    ],
+    "rise": 2.2,
+    "faces": 4,
+    "life": 80,
+    "alone": 2
+   }
+  ],
+  "cryogenic-plant": [
+   {
+    "effect": "steam",
+    "at": [
+     26,
+     115,
+     48
+    ],
+    "size": [
+     0.8,
+     1.8
+    ],
+    "rise": 0.8,
+    "faces": 4,
+    "life": 80,
+    "alone": 2
+   }
+  ],
+  "rocket-silo": [
+   {
+    "effect": "steam",
+    "at": [
+     28,
+     68,
+     110
+    ],
+    "size": [
+     1.0,
      2.4
     ],
-    "rise": 3.2,
-    "faces": 5
+    "rise": 1.5,
+    "faces": 5,
+    "life": 80,
+    "alone": 2
+   },
+   {
+    "effect": "steam",
+    "at": [
+     260,
+     68,
+     178
+    ],
+    "size": [
+     1.0,
+     2.4
+    ],
+    "rise": 1.5,
+    "faces": 5,
+    "life": 80,
+    "alone": 2
+   }
+  ],
+  "electric-furnace": [
+   {
+    "effect": "sparks",
+    "at": [
+     48,
+     86,
+     48
+    ],
+    "size": [
+     1.5,
+     1.5
+    ],
+    "rise": 0,
+    "faces": 1,
+    "life": 24,
+    "alone": 4
+   }
+  ],
+  "foundry": [
+   {
+    "effect": "sparks",
+    "at": [
+     80,
+     56,
+     138
+    ],
+    "size": [
+     1.7,
+     1.7
+    ],
+    "rise": 0,
+    "faces": 1,
+    "life": 24,
+    "alone": 4
+   }
+  ],
+  "recycler": [
+   {
+    "effect": "sparks",
+    "at": [
+     32,
+     44,
+     74
+    ],
+    "size": [
+     1.2,
+     1.2
+    ],
+    "rise": 0,
+    "faces": 1,
+    "life": 24,
+    "alone": 4
+   },
+   {
+    "effect": "dust",
+    "at": [
+     32,
+     16,
+     12
+    ],
+    "size": [
+     0.7,
+     1.4
+    ],
+    "rise": 0.5,
+    "faces": 2,
+    "life": 60,
+    "alone": 4
    }
   ],
   "assembling-machine-1": [
@@ -968,7 +1164,9 @@
      1
     ],
     "rise": 0,
-    "faces": 1
+    "faces": 1,
+    "life": 24,
+    "alone": 4
    }
   ],
   "assembling-machine-2": [
@@ -984,7 +1182,9 @@
      1
     ],
     "rise": 0,
-    "faces": 1
+    "faces": 1,
+    "life": 24,
+    "alone": 4
    }
   ],
   "assembling-machine-3": [
@@ -1000,7 +1200,9 @@
      1
     ],
     "rise": 0,
-    "faces": 1
+    "faces": 1,
+    "life": 24,
+    "alone": 4
    }
   ],
   "locomotive": [
@@ -1016,7 +1218,9 @@
      2.6
     ],
     "rise": 3.0,
-    "faces": 6
+    "faces": 5,
+    "life": 96,
+    "alone": 4
    }
   ],
   "car": [
@@ -1032,7 +1236,9 @@
      1.2
     ],
     "rise": 0.9,
-    "faces": 3
+    "faces": 3,
+    "life": 96,
+    "alone": 4
    }
   ],
   "tank": [
@@ -1048,7 +1254,9 @@
      1.8
     ],
     "rise": 1.8,
-    "faces": 4
+    "faces": 4,
+    "life": 96,
+    "alone": 4
    },
    {
     "effect": "smoke",
@@ -1062,7 +1270,9 @@
      1.8
     ],
     "rise": 1.8,
-    "faces": 4
+    "faces": 4,
+    "life": 96,
+    "alone": 4
    }
   ]
  },

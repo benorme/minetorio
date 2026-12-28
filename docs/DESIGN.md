@@ -177,7 +177,7 @@ their plain quality away from 0 (`testing::PLAIN`), and `Action.build` in Java h
 
 ## 5. Tick order
 
-`World::tick` runs eleven stages (`timing::Stage`, also the order in `tp_stats`):
+`World::tick` runs twelve stages (`timing::Stage`, also the order in `tp_stats`):
 
 | # | Stage | What happens |
 |---|---|---|
@@ -192,6 +192,7 @@ their plain quality away from 0 (`testing::PLAIN`), and `Action.build` in Java h
 | 9 | Robots | Robots that finish something, then new assignments; their effects on inventories, then on entities (§19) |
 | 10 | Combat | Gates for trains that come near, then the combat crate's tick, then its effects: rounds, draw, deaths, nests founded, repairs asked for (§20) |
 | 11 | Space | Pods that land, platforms' decisions, motion and asteroids, then trade; their effects in the order the crate gave them (§21). Nothing at all while no platform is under way and no timer is due |
+| 12 | Statistics | Pollution and the networks' meters are read into the counters, then every ring whose step is over takes its points (§23) |
 
 Then `now += 1`. Whatever stages 6 to 11 wake runs in the next tick. The order is fixed and part
 of the snapshot version. Where the real game's observable timing differs by a tick, we change
@@ -388,10 +389,27 @@ away over it are not there yet (the imported save has no case of them).
   once it is near enough (`HUNT_FROM`). A part-filled hand with nothing to go after leaves
   `FILL_WAIT` ticks after its last pickup.
 - **How many:** the hand size, or what a store has room for. A machine that wants any is brought
-  a whole hand. One with a few crafts' worth of a product in it wants none (§9).
+  a whole hand, and takes all of it, whatever it keeps or a stack holds: of 741 loaded arms at
+  machines in the reference save not one stands there with a rest. One with a few crafts' worth of a
+  product in it wants none (§9).
+- **What is begun is brought** (`port_takes`)**:** a machine may get its fill of an item from elsewhere
+  while an arm has part of a hand of it. The arm takes no more of that, but after `FILL_WAIT` it leaves
+  and delivers. Only a full output holds it. An arm that kept its hand would never fetch the
+  machine what else it lacks, and both would stand for good.
+- **A full hand** (`wait_for_full_hand`, the stack arm)**:** it leaves with a full hand only, between
+  machines and chests, from a belt and onto one; what does not fill it stays in it (three plates after
+  2,600 ticks). For a belt with piles it takes as many whole piles as it holds; measured with a hand of
+  five and piles of four, a guess for others (VERIFY). Over bare ground it goes like any other arm,
+  and it also waits for a machine that has its fill by now (both VERIFY).
 - **Swing:** the longer of turning and extending, less the last tick: a hand is there when at
   most `ARRIVE` steps are left. Half turns alternate sides.
-- **Drop:** what fits, then wait for room. Onto a belt, up to the researched stack per slot, one
+- **Power:** a swing takes `energy_per_rotation` for each whole turn and `energy_per_movement` for
+  each tile it reaches, counted for the ticks it lasts, so the bit of turn it is spared at the end is
+  free (five kinds of arm over ten minutes, to a part in ten thousand). It is spread evenly over the
+  swing and set once, when it begins; at rest, or while it lays and gathers items standing still, an
+  arm draws only its idle part. Over a belt it draws as on the way home, whatever the hand does; what
+  its moves took more or less than that goes on its next swing (`Hunt::owed`).
+- **Drop:** into a store what fits, then wait for room. Onto a belt, up to the researched stack per slot, one
   item a tick, on the lane the drop point lies on, right if it lies in the middle. The item
   lines up behind the one ahead, up to 61 units before the drop point; one behind it may be
   closer than `SPACING` (`BeltNet::drop_near`). Nothing lines up past the mouth of an
@@ -425,6 +443,7 @@ progress between where it began and the point it goes to.
 
 **Open differences**
 
+- Labs and burners with their fill are not brought a hand that was begun: no recording shows the case.
 - Burner inserters use no fuel: only electric ones have a draw and nothing checks a burner
   (`inserter.rs`, `inserter_insert`).
 - An export does not say when a part-filled hand last took something, nor which way an arm made its
@@ -457,7 +476,9 @@ hand over a tick after the cycle ends; one that cannot stands still with the ore
 next cycle paused. Quality makes them wear the ore less, not mine faster.
 What is mined has the plain quality before modules. Infinite ore never falls below a fifth of what
 it began with, nor below its kind's minimum (`ResourceProto::least`); a chunk keeps what each of
-its wells began with (`Surface::well`). Some ores need a fluid; some yield one, an infinite ore in proportion to what is left.
+its wells began with (`Surface::well`). Quality modules in a drill improve pieces as in a machine;
+without them every piece is plain. At rest a drill draws nothing, where a crafter always draws a
+thirtieth of its rate on top. Some ores need a fluid; some yield one, an infinite ore in proportion to what is left.
 
 **Labs** wear down an opened pack of each kind at its own pace; a job runs until the next one is
 used up, and the force is credited at its end. What is left of opened packs is kept in 1/2^30.
@@ -521,6 +542,12 @@ surface runs its electric machines on the world clock, without a network.
 - All generators have the same priority (`tp-sim/src/power.rs`, `add_generator(1)`), so the
   crate's tiers are unused.
 
+**Meters.** A network adds up what it wanted, got, could have given, stored and gave, exactly,
+with a change in constant time and nothing to do while it rests. A member may carry a *tag*, its
+kind of machine; per tag the network keeps the rate asked for or offered. What was used by a kind
+is worked out only when somebody asks: a shortage is shared alike within a class. `meter` leaves
+out what a merge brought in, and `serial` tells a new network from an old one with its number.
+
 **Cost.** Every pole starts a network of its own, so a grown grid leaves far more ended networks,
 and clocks that belonged to them, than there are networks. Nothing walks over those rows in a
 tick: `Power` keeps the set of networks in use, and those who care for a clock's pace
@@ -556,7 +583,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 24), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 25), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -571,7 +598,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 15)
+## 12. C ABI (`tp-ffi`, version 27)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -974,9 +1001,10 @@ chunks at 56 blocks, so all of a sort are one or two draws. What the core does n
 remembers for each creature in view (`Herd.Walkers`): how far it is through its stride, and which
 way it is seen to face, as it turns at once in the core. `Shots` writes a shot once, with the tick
 it leaves and the ticks it takes; `shot.vsh` flies it and hides it when it is over. A shot leaves
-from the `muzzle` of the model that stands where it starts, or else from the foremost end of what aims.
+from the `muzzle` of the turret that stands where it starts, or else from the face of the foremost end of what aims, after its tilt and
+about the point it turns on; one that does not aim shoots from the rim of what it has on top. What is as large as a nest is hit on its near side.
 Its picture is `textures/block/effect/<name>.png` (without one it is a plain stripe); `<name>-muzzle.png` is shown
-where it leaves, `<name>-hit.png` where it lands and `death.png` where a creature dies. The frame forgets a shot
+where it leaves, `<name>-hit.png` where it lands, `<name>-cloud.png` flies with it and swells, and `death.png` where a creature dies. The frame forgets a shot
 when it lands, so `Shots.Volley` keeps these until they are over. How wide, how long, how many ticks to a moment and
 which give their own light are the tables at the top of `Shots`, as `art/field/README.md` ("Effects") states them.
 A creature that dies (`CreatureDied`) leaves one record that
@@ -1026,7 +1054,8 @@ each connection and tick, 0.8 of the box's size times how full the pipe is, but 
 of the room in the box; the other way round for a box that empties; never less than 0.1. A machine
 says with `set_stock` how large its box is: `FLUID_INPUT_CRAFTS` = 4 crafts for what it uses, three
 crafts or its own volume for what it makes. While there is enough it takes what it needs at once,
-and nothing runs per tick. When a pipe runs short, or full, the machines at it get their parts in
+as much as would have passed since it last did, or since the pipe last stood empty (full, for one that
+empties), whichever is later; and nothing runs per tick. When a pipe runs short, or full, the machines at it get their parts in
 **rounds**:
 
 - A segment has its round when `now % 8 == id % 8`, for the eight ticks together. Nothing about it
@@ -1034,6 +1063,8 @@ and nothing runs per tick. When a pipe runs short, or full, the machines at it g
   round goes on the same.
 - If all may draw more than there is, each gets the same part of what it may draw, in whole
   numbers; what rounding leaves goes one each to the lowest ids.
+- What comes into an empty pipe is divided from the tick it came: a round two ticks later gives two
+  ticks' worth. The first to ask would otherwise take a burst that all of them should live on.
 - A segment without waiters, or with nothing to divide, has no round. A dry pipe sleeps until
   something comes.
 - Eight ticks at once could make a small pipe swing. The smallest that both shares and flows in
@@ -1043,6 +1074,14 @@ and nothing runs per tick. When a pipe runs short, or full, the machines at it g
 Machines that touch without a pipe between them share a segment as large as one craft
 (`opening_volume`), since the game passes a craft's worth in three ticks there.
 What an offshore pump draws counts as made.
+
+A machine that uses two fluids asks for both at once, so that it does not stand in line for the one
+while the other goes to its neighbours.
+
+**A pump** (`narrowed`) moves no more in a tick than its rate, than 0.8 of its box (400) times how full the
+pipe is that it draws from, and than the same times how empty the pipe is that it fills; at least 0.1.
+Measured on ten that ran in the reference save. At a berthed fluid wagon its rate is the only limit: in
+a recording wagons empty and fill at full rate to the end. The 0.1 is taken over from machines (VERIFY).
 
 Pumps, sources and sinks are visited per tick, only while active: sources, then pumps, then
 sinks, each by ascending id. Pumps follow their power clock. The temperature is kept with an
@@ -1117,8 +1156,13 @@ one direction is the node of the routing graph. Sections not separated by a sign
 one way makes its joint one-way. Edits wait for `commit`, which the tick calls first.
 
 **Motion.** Only moving trains are visited. A train knows how far it may go (its *authority*),
-accelerates while it could still stop within it, claims more when it could not, and otherwise
-takes the highest speed from which it can. So it stops exactly at the signal or stop.
+pulls while it need not brake for the end of it, claims more when it would have to, and otherwise
+brakes. In a tick of pulling, friction and air act on the speed it has, then the pull is added. It
+brakes when no more is left than `v² / 2b` and a 32nd of a tile, `b` being its brakes and its
+friction (research counts for the brakes only); before a signal one tick's way earlier. From then
+on it loses `v² / 2d` in every tick, `d` being what is left, until it is there or the end moves. So
+it stops exactly at the signal or stop. One that leaves its place finds its way in one tick and
+moves from the next. Measured tick by tick on 39 runs of the real game.
 
 **Claims.** A block may be claimed when empty and unclaimed. A normal signal needs the next
 block; a chain signal every block up to and including the one behind the next normal signal. A
@@ -1136,8 +1180,9 @@ Trains that are not moving sleep on a block, a stop name, a timer or a `touch`.
 
 **In the world** (`rail*.rs`): one `Rail` per surface. While a train stands at a stop, or at
 rest in manual mode, its carriages on ground-level track are *berthed*: their tiles name them,
-so arms, drills, loaders and pumps find them like chests. Fuel burns by the ticks a train has
-pulled. Trains can be parted behind a carriage and joined with those that touch their ends. The
+so arms, drills, loaders and pumps find them like chests. An engine burns its full power while the
+train gets faster, at top speed the share that holds it there, and nothing in braking, at rest or
+facing backwards; all that pull give the same share (measured on 9 trains). Trains can be parted behind a carriage and joined with those that touch their ends. The
 rail crate's clock runs `EPOCH` (2^32) ticks ahead of the world's, so that restored trains can
 have been waiting since before tick 0.
 
@@ -1153,6 +1198,10 @@ decides what may be built beside a curve; it would need a new snapshot version f
 
 **Open differences**
 
+- The importer rounds a carriage's air resistance to 1/65536, a thousandth too much for a
+  locomotive: up to 0.1 % of speed, seen only on fuels too weak for the top speed.
+- A block is free once a train's last joint and 3 tiles are out of it. In the game that was 3 ticks
+  sooner at 25 tiles per second; one place measured.
 - A researched braking bonus applies to every train of the world, not to those of the force
   (`rail.rs`, `set_braking`).
 - Nobody can ride or drive yet: passenger and damage conditions have fixed answers (`rail.rs`,
@@ -1333,7 +1382,7 @@ game did, not merely tested.
 | `tp-logi/src/rules.rs` | source order, assignments per tick, charging and follow-up rules | no |
 | `tp-fluid/src/share.rs` | what passes between a box and a pipe, how a short pipe is divided | the amounts yes, on recorded boxes tick by tick; the order among machines at one pipe no |
 | the factory as a whole | what every surface makes in ten minutes | yes: `scripts/ten_minutes.py` holds what is reached (§16, `scripts/README.md`) |
-| `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, scaled pumps, the share lost with a pipe | no |
+| `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, the share lost with a pipe; how a pump slows (`share.rs`, `narrowed`) | the pumps on ten that ran in the save, not yet in a scene of their own; the rest no |
 | `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | march, stand-off and range on recorded raids (`tp-import/tests/raids.rs`); the rest no |
 | `tp-import/src/protos/combat.rs` | how triggers, projectiles, fire and spawn tables are read | no |
 | `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | the number of chunks around platforms at rest. Motion, field and pod times are replaced by the game's data on import |
@@ -1353,3 +1402,58 @@ translate these:
   `tp-space` is told per item.
 - **Signal states.** The core counts from closed (0) to open (4), the art's `signal` shape codes
   from clear (0) to stop (2) (`art/TPMODEL.md`).
+
+## 23. Statistics (`tp-sim/src/stats`)
+
+**Counting** is one addition, at the place where the thing happens. A counter only grows; it
+belongs to a surface and a force (`StatRow`) and to a sort (`Count`): items made and used by
+quality, fluids made and used, entities built, removed, killed and lost, units of research,
+pollution given off by kind of machine and taken in by ground, trees and nests. Counters of a sort
+get their place when a row first needs them. Pollution and electricity are not counted where they
+happen but read at the end of the tick from totals that are kept as a rate and the time of its last
+change (`tp_base::Rate`, `tp-power` meters), so a machine that goes on as before costs nothing.
+
+**What counts**, as measured in the game: fuel is used when it is lit, by every burner; what is
+left of it is made when it falls out. An ingredient that a recipe hands back
+(`ignored_by_stats`) counts for as much as was *not* handed back; a bonus cycle hands none of it
+back and counts whole. Barrels count neither for the fluid put in nor for the fluid let out. A magazine is used when a turret begins it. Science packs
+are used when a lab begins one. What spoils counts nowhere. What an import put down was not built.
+
+**History.** Eight rings of 300 points (`rings.rs`): 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h and
+1000 h. A ring takes a point when its step is over, by the clock alone, so all computers have the
+same; the slower rings each a few ticks beside the others, so that no tick has two of them to
+fill. A point is what was added since the last one, in 32 bits; from 2^26 on the last digits are
+dropped, and the sum of a span is right to one part in 67 million. A counter gets a history when it
+first moves, a network when it has both somebody who gives and somebody who wants, at most 64 of
+them at a time. What a world had counted before it came here (`Before`) goes into "all" only.
+
+**Asking.** `World::ask` takes a `Question` and changes nothing. `text.rs` reads one from
+`kind=items&span=1h&top=10` and writes the answer as JSON or a table; `tp-cli stats`,
+`tp_statistics` and the mod's screen are all this one. `World::idle` goes through all machines and
+says how many stand still for want of what; only when asked.
+
+**In the mod** a client sends the text (`AskPayload`), a thread of its own at the server asks the
+core and packs the JSON (`AnswerPayload`), so a guest sees what the host sees and no tick or frame
+waits. The screen asks twice a second while it is open, and not at all when it is not. The figures
+are those of the player's own force. Everything stands where the original has it: tabs above, spans
+in a row, production left and consumption right, rows that switch lines on and off, P to open it.
+Minecraft has Other Players on P: while both are on one key it opens ours, and Shift with it
+Minecraft's. Other screens open it with `StatisticsScreen.at(tab)`, `.network(net)` or
+`.find(tab, words)`, and then `.show()`.
+
+The panel is drawn in pixels of its own: as large as the menu's, or smaller by whole steps until eight
+rows of a list fit, but never smaller than can be read. The box beside the pointer keeps the game's
+size.
+
+`Graph` draws the lines, there and wherever else a course is to be seen: in pixels of the window
+and not of the menu, as slanting pieces with soft edges, equally thick at every scale. The shape is
+made only for a new answer, size or scale; between answers it glides on with the clock. Where
+several points fall on one pixel the lowest and the highest are kept.
+
+Its highest point lies at the upper edge, whatever it is; the round numbers below are the lines of the
+grid, with their figures in a strip on the left, and the unit stands above. The scale grows at once. It
+shrinks only when the highest point has sunk below 85 % of the height, or when another line is now the
+highest, and then glides for a quarter of a second.
+
+**Not to be had:** electricity on a surface with free power is not metered, and the answer says so
+(`free_power`). Of the time before an import only the totals of items and fluids are known.
