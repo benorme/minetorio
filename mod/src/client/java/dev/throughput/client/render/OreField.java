@@ -7,7 +7,6 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
-import java.lang.ref.WeakReference;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -71,10 +70,7 @@ public final class OreField {
 	}
 
 	/** 8 by 8 tiles and one round them. */
-	private static final class Patch {
-		final WeakReference<BlockAndTintGetter> level;
-		final int x0;
-		final int z0;
+	private static final class Patch extends MeshPatch {
 		/** Per tile, the resource there shifted by 3 and how rich it is, or -1. */
 		private final int[] at = new int[SIDE * SIDE];
 		/** The same as it is drawn, for the middle tiles, and tiles across and down of the quad that starts there; 0 for none. */
@@ -82,10 +78,8 @@ public final class OreField {
 		final int[] across = new int[PATCH * PATCH];
 		final int[] down = new int[PATCH * PATCH];
 
-		Patch(BlockAndTintGetter level, ThroughputClient.View view, Kinds kinds, int x0, int z0) {
-			this.level = new WeakReference<>(level);
-			this.x0 = x0;
-			this.z0 = z0;
+		Patch(BlockAndTintGetter level, BlockPos at, ThroughputClient.View view, Kinds kinds, int x0, int z0) {
+			super(level, at);
 
 			for (int i = 0; i < this.at.length; i++) {
 				int x = x0 + i % SIDE - 1;
@@ -211,8 +205,8 @@ public final class OreField {
 		int z0 = z & -PATCH;
 		Patch patch = LAST.get();
 
-		if (patch == null || patch.level.get() != level || patch.x0 != x0 || patch.z0 != z0) {
-			patch = new Patch(level, view, kinds, x0, z0);
+		if (!MeshPatch.goesOn(patch, level, pos)) {
+			patch = new Patch(level, pos, view, kinds, x0, z0);
 			LAST.set(patch);
 		}
 
