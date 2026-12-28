@@ -16,7 +16,7 @@ public record ActionPayload(Action action, boolean cursor) implements CustomPack
 	public static final Type<ActionPayload> TYPE = new Type<>(Throughput.id("action"));
 	public static final StreamCodec<RegistryFriendlyByteBuf, ActionPayload> CODEC = StreamCodec.composite(
 			ByteBufCodecs.BYTE, p -> p.action.kind(),
-			ByteBufCodecs.byteArray(Action.MAX_PAYLOAD), p -> p.action.payload(),
+			ByteBufCodecs.byteArray(Action.MAX_SETTINGS), p -> p.action.payload(),
 			ByteBufCodecs.BOOL, ActionPayload::cursor,
 			(kind, payload, cursor) -> new ActionPayload(new Action(kind, payload), cursor));
 

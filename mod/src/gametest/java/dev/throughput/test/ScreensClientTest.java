@@ -1,0 +1,644 @@
+package dev.throughput.test;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.throughput.Throughput;
+import dev.throughput.client.Interaction;
+import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.screen.SimScreen;
+import dev.throughput.nat.Circuit;
+import dev.throughput.nat.EntityDetail;
+import dev.throughput.nat.Layout;
+import dev.throughput.nat.Part;
+import dev.throughput.nat.Protos;
+import dev.throughput.nat.Requests;
+import dev.throughput.sim.SimHost;
+import dev.throughput.world.Surfaces;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+
+/**
+ * Opens the screens of trains, robots, fluids and circuits on things in a world,
+ * changes a setting on each with mouse and keyboard, and asks the core whether it
+ * took. Circuits are in {@code circuits.tps}; the rest needs a real factory, given
+ * with {@code -Pscreens=}. Needs a core that sends detail parts.
+ */
+public final class ScreensClientTest implements FabricClientGameTest {
+	private ClientGameTestContext context;
+	private TestSingleplayerContext game;
+	private TestInput input;
+	private final List<String> failures = new ArrayList<>();
+
+	private static void check(boolean ok, String what) {
+		if (!ok) {
+			throw new AssertionError(what);
+		}
+	}
+
+	private static void log(String s) {
+		Throughput.LOG.info("SCREENS {}", s);
+	}
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		if (!getClass().getSimpleName().equals(System.getProperty("throughput.test.only", ""))) {
+			return;
+		}
+
+		this.context = context;
+		this.input = context.getInput();
+		this.input.resizeWindow(1280, 800);
+		String factory = System.getProperty("throughput.test.screens");
+
+		try (TestSingleplayerContext g = context.worldBuilder().create()) {
+			this.game = g;
+			command("gamemode creative @a");
+
+			if (factory == null) {
+				open(Path.of("../../../src/test/resources/circuits.tps").toAbsolutePath().normalize().toString());
+				circuits();
+				open(Path.of("../../../src/test/resources/line.tps").toAbsolutePath().normalize().toString());
+				scene("power", () -> power("power", 700));
+			} else {
+				open(factory);
+				real();
+			}
+		}
+
+		check(this.failures.isEmpty(), String.join("\n", this.failures));
+	}
+
+	/** One scene failing does not hide the others. */
+	private void scene(String name, Runnable r) {
+		try {
+			r.run();
+			log(name + ": passed");
+		} catch (AssertionError | RuntimeException e) {
+			log(name + ": FAILED " + e);
+			Throughput.LOG.error("scene {}", name, e);
+			this.failures.add(name + ": " + e);
+			shot("failed-" + name);
+		}
+
+		for (int i = 0; i < 3 && this.context.computeOnClient(mc -> mc.gui.screen() != null); i++) {
+			this.input.pressKey(InputConstants.KEY_ESCAPE);
+			this.context.waitTicks(2);
+		}
+	}
+
+	// ---- helpers ----
+
+	private void command(String c) {
+		this.game.getServer().runCommand(c);
+	}
+
+	private void open(String world) {
+		command("throughput open " + world);
+		check(this.game.getServer().computeOnServer(s -> SimHost.active() != null), "the world must open");
+		command("execute as @a run throughput goto " + this.game.getServer().computeOnServer(s -> SimHost.active().protos().surfaces.getFirst().name()));
+		this.context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null, 1200);
+		this.context.runOnClient(mc -> {
+			mc.player.getAbilities().flying = true;
+			mc.player.onUpdateAbilities();
+		});
+	}
+
+	private void shot(String name) {
+		this.context.takeScreenshot(TestScreenshotOptions.of("screen-" + name).disableCounterPrefix()
+				.withDestinationDir(Path.of("../../../run/screenshots")));
+	}
+
+	private static EntityDetail entity(int id) {
+		return SimHost.active().entity(id);
+	}
+
+	private static <T> T part(int id, Part<T> part) {
+		return entity(id).part(part);
+	}
+
+	/** The first entity of a class on the home surface that will do. */
+	private int find(String what, int entityClass, Predicate<EntityDetail> good) {
+		int n = SimHost.active().stats().entities() * 2;
+
+		for (int id = 0; id < n; id++) {
+			EntityDetail d = entity(id);
+
+			if (d != null && d.surface() == 0 && d.entityClass() == entityClass && good.test(d)) {
+				log(what + " is entity " + id + " at " + d.entity().x() / 256 + ", " + d.entity().z() / 256);
+				return id;
+			}
+		}
+
+		EntityDetail some = null;
+		int of = 0;
+
+		for (int id = 0; id < n; id++) {
+			EntityDetail d = entity(id);
+
+			if (d != null && d.entityClass() == entityClass) {
+				of++;
+				some = d;
+			}
+		}
+
+		throw new AssertionError("no " + what + " among " + of + " of its class, such as " + some);
+	}
+
+	/** Hovers over it, looks down at it and presses the use key. */
+	private void visit(int id) {
+		EntityDetail d = entity(id);
+		Protos.EntityProto p = SimHost.active().protos().entity(d.entity().proto());
+		double x = d.entity().x() / 256.0;
+		double z = d.entity().z() / 256.0;
+		// Off the middle, for some are hollow there.
+		double off = Math.min(p.w(), p.h()) % 2 == 0 ? 0.5 : 0;
+		command(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f 180 90", x + off, Surfaces.PART_Y + Math.max(1.5, p.height()) + 1.2, z + off));
+		this.context.waitTicks(5);
+		this.game.getConnection().waitForChunksRender();
+		this.context.runOnClient(mc -> {
+			mc.player.getAbilities().flying = true;
+			mc.player.setDeltaMovement(0, 0, 0);
+		});
+
+		try {
+			this.context.waitFor(mc -> Interaction.target() != null && Interaction.target().entity().id() == id, 100);
+		} catch (AssertionError e) {
+			throw new AssertionError("aimed at " + this.context.computeOnClient(mc -> Interaction.target() == null ? "nothing" : "entity "
+					+ Interaction.target().entity().id() + " of class " + Interaction.target().entityClass()) + " instead of " + id);
+		}
+
+		this.input.pressKey(o -> o.keyUse);
+		shows(id);
+	}
+
+	private void shows(int id) {
+		this.context.waitFor(mc -> mc.gui.screen() instanceof SimScreen s && s.getMenu().entity == id && s.buttonCentre("tab:") != null
+				|| mc.gui.screen() instanceof SimScreen t && t.getMenu().entity == id && ThroughputClient.sim().detail(id) != null, 100);
+		this.context.waitTicks(4);
+	}
+
+	private void aim(double[] at, String what) {
+		check(at != null, "nothing called \"" + what + "\" on the screen");
+		double scale = this.context.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
+		this.input.setCursorPos(at[0] * scale, at[1] * scale);
+	}
+
+	private void away() {
+		this.input.setCursorPos(2, 2);
+		this.context.waitTicks(2);
+	}
+
+	private void press(String name, int button) {
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre(name)), name);
+		this.input.pressMouse(button);
+		this.context.waitTicks(4);
+	}
+
+	private void press(String name) {
+		press(name, InputConstants.MOUSE_BUTTON_LEFT);
+	}
+
+	/** Right-clicking a field empties it. */
+	private void type(String field, String text) {
+		press(field, InputConstants.MOUSE_BUTTON_RIGHT);
+		this.input.typeChars(text);
+		this.context.waitTick();
+		this.input.pressKey(InputConstants.KEY_RETURN);
+		this.context.waitTicks(4);
+	}
+
+	/** In an open picker: narrows by name and takes the first. */
+	private void pick(String text) {
+		this.input.typeChars(text);
+		this.context.waitTicks(2);
+		this.input.pressKey(InputConstants.KEY_RETURN);
+		this.context.waitTicks(4);
+	}
+
+	private void slot(int role, int index, int button) {
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).slotCentre(role, index)), "slot " + role + "/" + index);
+		this.input.pressMouse(button);
+		this.context.waitTicks(4);
+	}
+
+	private void until(String what, Supplier<Boolean> true_) {
+		// Long, for the machine may be busy with other things.
+		for (int i = 0; i < 200; i++) {
+			if (true_.get()) {
+				return;
+			}
+
+			this.context.waitTick();
+		}
+
+		throw new AssertionError("the core did not take it: " + what);
+	}
+
+	private void close() {
+		this.input.pressKey(InputConstants.KEY_ESCAPE);
+		this.context.waitFor(mc -> mc.gui.screen() == null);
+	}
+
+	// ---- circuits ----
+
+	private static <T> T params(int id, Class<T> kind) {
+		return kind.cast(part(id, Part.COMBINATOR).params());
+	}
+
+	private static String signal(int id) {
+		return SimHost.active().protos().signal(id).name();
+	}
+
+	private void circuits() {
+		scene("constant", () -> {
+			visit(0);
+			type("Signal 1.1 value", "42");
+			until("a constant", () -> params(0, Circuit.Constant.class).sections.getFirst().values.getFirst().value == 42);
+			press("Add a signal to section 1");
+			shot("picker-signals");
+			pick("teal");
+			until("a third signal", () -> params(0, Circuit.Constant.class).sections.getFirst().values.size() == 3);
+			check(signal(params(0, Circuit.Constant.class).sections.getFirst().values.getLast().signal).equals("sig-teal"), "the signal picked");
+			away();
+			shot("combinator-constant");
+		});
+		scene("arithmetic", () -> {
+			visit(1);
+			press("Operation");
+			until("the operation", () -> params(1, Circuit.Arithmetic.class).op == 1);
+			// Two changes at once: neither may undo the other.
+			press("Operation");
+			type("Right number", "-6");
+			until("both changes", () -> params(1, Circuit.Arithmetic.class).op == 2 && params(1, Circuit.Arithmetic.class).second.constant == -6);
+			until("the sum", () -> part(1, Part.COMBINATOR).output().stream().anyMatch(v -> v.value == 36));
+			away();
+			shot("combinator-arithmetic");
+			press("tab:Circuit");
+			away();
+			shot("combinator-signals");
+		});
+		scene("decider", () -> {
+			visit(2);
+
+			// It starts with whatever a new one has.
+			while (params(2, Circuit.Decider.class).tests.size() < 2) {
+				int n = params(2, Circuit.Decider.class).tests.size();
+				press("Add a condition");
+				until("a condition", () -> params(2, Circuit.Decider.class).tests.size() == n + 1);
+			}
+
+			press("Condition 1 first");
+			pick("sig a");
+			until("its signal", () -> params(2, Circuit.Decider.class).tests.getFirst().when.first.signal >= 0);
+			press("Condition 2 first");
+			pick("sig b");
+			press("Join condition 2");
+			press("Condition 1 comparison");
+			type("Condition 1 second number", "10");
+			until("the conditions", () -> params(2, Circuit.Decider.class).tests.getFirst().when.second.constant == 10
+					&& params(2, Circuit.Decider.class).tests.get(1).when.first.signal >= 0);
+
+			if (params(2, Circuit.Decider.class).outputs.isEmpty()) {
+				press("Add an output");
+				until("an output", () -> !params(2, Circuit.Decider.class).outputs.isEmpty());
+			}
+
+			press("Output 1: what value");
+			press("Output 1: no signal");
+			pick("umber");
+			until("its output", () -> params(2, Circuit.Decider.class).outputs.getFirst().signal >= 0);
+			away();
+			shot("combinator-decider");
+		});
+		scene("selector", () -> {
+			visit(3);
+			press("What it does");
+			until("the mode", () -> params(3, Circuit.Selector.class).mode == Circuit.Selector.COUNT);
+			press("Count");
+			pick("sig c");
+			until("its signal", () -> params(3, Circuit.Selector.class).signals[0] >= 0);
+			away();
+			shot("combinator-selector");
+		});
+		scene("lamp", () -> {
+			visit(4);
+			type("Colour", "3060ff");
+			until("the colour", () -> ((Circuit.Lamp) part(4, Part.DEVICE).settings()).colour == 0x3060FF);
+			press("tab:Circuit");
+			press("Works only while");
+			until("the condition", () -> part(4, Part.CONTROL).settings().gated);
+			press("Condition first");
+			pick("sig a");
+			until("its signal", () -> part(4, Part.CONTROL).settings().when.first.signal >= 0);
+			away();
+			shot("circuit-lamp");
+			press("tab:Settings");
+			away();
+			shot("lamp");
+		});
+		scene("switch", () -> {
+			visit(5);
+			boolean was = ((Circuit.Switch) part(5, Part.DEVICE).settings()).closed;
+			press("Handle set to closed");
+			until("the handle", () -> ((Circuit.Switch) part(5, Part.DEVICE).settings()).closed != was);
+			away();
+			shot("switch");
+		});
+		scene("speaker", () -> {
+			visit(6);
+			type("Alert text", "Low on plate");
+			until("the text", () -> ((Circuit.Speaker) part(6, Part.DEVICE).settings()).text.equals("Low on plate"));
+			away();
+			shot("speaker");
+		});
+		scene("panel", () -> {
+			visit(7);
+			press("Add a message");
+			until("a message", () -> ((Circuit.Panel) part(7, Part.DEVICE).settings()).messages.size() == 1);
+			type("Message 1 text", "All is well");
+			until("its text", () -> ((Circuit.Panel) part(7, Part.DEVICE).settings()).messages.getFirst().text.equals("All is well"));
+			away();
+			shot("panel");
+		});
+		scene("chest-circuit", () -> {
+			visit(8);
+			press("tab:Circuit");
+			press("Send contents");
+			until("what it sends", () -> part(8, Part.CONTROL).settings().reads == Circuit.READ_CONTENTS);
+			away();
+			shot("circuit-chest");
+		});
+	}
+
+	// ---- a real factory ----
+
+	private void real() {
+		int train = find("a train at a stop", Layout.CLASS_STOCK, d -> d.has(Part.TRAIN) && d.part(Part.TRAIN).state() == 4
+				&& d.part(Part.TRAIN).cars().getFirst() == d.entity().id() && d.part(Part.TRAIN).cars().size() > 1);
+		scene("train", () -> train(train));
+		scene("wagon", () -> wagon(train));
+		scene("stop", () -> {
+			int id = find("a train stop", Layout.CLASS_TRAIN_STOP, d -> d.has(Part.STOP) && d.part(Part.STOP).rail() >= 0);
+			visit(id);
+			away();
+			shot("stop-before");
+			Part.TrainStop was = part(id, Part.STOP);
+			type("Name", "Test yard");
+			type("Priority", "77");
+			until("name and priority", () -> part(id, Part.STOP).name().equals("Test yard") && part(id, Part.STOP).priority() == 77);
+			check(part(id, Part.STOP).limit() == was.limit() && part(id, Part.STOP).enabled() == was.enabled(), "the rest must stay as it was");
+			away();
+			shot("stop");
+		});
+		scene("rail-signal", () -> {
+			int id = find("a rail signal", Layout.CLASS_RAIL_SIGNAL, d -> d.has(Part.RAIL_SIGNAL) && d.part(Part.RAIL_SIGNAL).occupied());
+			visit(id);
+			away();
+			shot("rail-signal");
+		});
+		scene("roboport", this::roboport);
+		scene("requester", () -> {
+			int id = find("a requester chest", Layout.CLASS_CHEST, d -> d.has(Part.LOGISTIC_CHEST) && d.part(Part.LOGISTIC_CHEST).mode() == Part.LogisticChest.REQUESTER
+					&& d.part(Part.LOGISTIC_CHEST).sections().stream().anyMatch(s -> !s.filters.isEmpty()));
+			visit(id);
+			away();
+			shot("requester-contents");
+			press("tab:Requests");
+			List<Requests.Section> was = part(id, Part.LOGISTIC_CHEST).sections();
+			int s = 0;
+
+			while (was.get(s).filters.isEmpty()) {
+				s++;
+			}
+
+			int k = s;
+			type("min " + s + ".0", "123");
+			until("a request", () -> part(id, Part.LOGISTIC_CHEST).sections().get(k).filters.getFirst().min == 123);
+			boolean exact = part(id, Part.LOGISTIC_CHEST).rules().exact;
+			press("Exact counts");
+			until("a rule", () -> part(id, Part.LOGISTIC_CHEST).rules().exact != exact);
+			away();
+			shot("requester");
+		});
+		scene("storage", () -> {
+			int id = find("a storage chest", Layout.CLASS_CHEST, d -> d.has(Part.LOGISTIC_CHEST) && d.part(Part.LOGISTIC_CHEST).mode() == Part.LogisticChest.STORAGE);
+			visit(id);
+			press("tab:Robots");
+			press("Storage filter");
+			this.input.typeChars("iron");
+			this.context.waitTicks(3);
+			away();
+			shot("picker-items");
+			this.input.pressKey(InputConstants.KEY_RETURN);
+			until("the filter", () -> part(id, Part.LOGISTIC_CHEST).filterItem() >= 0);
+			away();
+			shot("storage");
+		});
+		scene("tank", () -> {
+			int id = find("a tank", Layout.CLASS_PIPE, d -> SimHost.active().protos().entity(d.entity().proto()).w() == 3 && d.has(Part.FLUIDS)
+					&& d.part(Part.FLUIDS).getFirst().fluid() >= 0);
+			visit(id);
+			away();
+			shot("tank");
+		});
+		scene("pump", () -> {
+			int id = find("a pump", Layout.CLASS_PUMP, d -> d.has(Part.FLUIDS) && d.part(Part.FLUIDS).size() == 2 && d.part(Part.FLUIDS).getFirst().fluid() >= 0
+					&& d.facts().stream().anyMatch(f -> f.key() == Part.FACT_PUMP_FILTER && f.value() == -1));
+			visit(id);
+			int fluid = part(id, Part.FLUIDS).getFirst().fluid();
+			press("Pump filter");
+			shot("picker-fluids");
+			pick(dev.throughput.Names.of(dev.throughput.Names.Kind.FLUID, SimHost.active().protos().fluids.get(fluid).name()).getString());
+			until("the filter", () -> entity(id).fact(Part.FACT_PUMP_FILTER, -1) == fluid);
+			away();
+			shot("pump");
+		});
+		scene("boiler", () -> {
+			int id = find("a boiler", Layout.CLASS_BOILER, d -> d.inventory(Layout.ROLE_FUEL) != null && d.inventory(Layout.ROLE_FUEL).slots().getFirst().count() < 5);
+			hold(id, "coal");
+			slot(Layout.ROLE_FUEL, 0, InputConstants.MOUSE_BUTTON_RIGHT);
+			// It may burn it at once, so what counts is that it left the player for good.
+			until("one put in", () -> carried() == 4);
+			this.context.waitTicks(20);
+			check(carried() == 4, "what was put in must not come back");
+			away();
+			shot("boiler");
+		});
+		scene("reactor", () -> {
+			int id = find("a reactor", Layout.CLASS_REACTOR, d -> true);
+			visit(id);
+			away();
+			shot("reactor");
+		});
+		scene("generator", () -> {
+			int id = find("a generator", Layout.CLASS_GENERATOR, d -> d.has(Part.FLUIDS));
+			visit(id);
+			away();
+			shot("generator");
+		});
+		scene("beacon", () -> {
+			int id = find("a beacon", Layout.CLASS_BEACON, d -> d.part(Part.BEACON) != null && d.part(Part.BEACON).machines().size() > 3
+					&& d.inventory(Layout.ROLE_MODULES).slots().getFirst().count() == 0);
+			putAndTake(id, Layout.ROLE_MODULES, "speed-module", "beacon");
+		});
+		scene("research", () -> {
+			int id = find("a lab", Layout.CLASS_LAB, d -> d.has(Part.RESEARCH));
+			visit(id);
+			press("tab:Research");
+			away();
+			shot("research");
+			Part.Research r = part(id, Part.RESEARCH);
+			Protos p = SimHost.active().protos();
+			int t = 0;
+
+			while (r.current() == t || p.techs.get(t).packs().isEmpty() || r.techs().get(t).level() >= Math.max(1, p.techs.get(t).maxLevel()) || !p.techs.get(t).needs().stream().allMatch(n -> r.techs().get(n).level() > 0)) {
+				t++;
+			}
+
+			int tech = t;
+			String name = dev.throughput.Names.of(dev.throughput.Names.Kind.TECHNOLOGY, p.techs.get(t).name()).getString();
+			press("research:search");
+			this.input.typeChars(name);
+			this.input.pressKey(InputConstants.KEY_RETURN);
+			this.context.waitTicks(3);
+			press(name);
+			shot("research-chosen");
+			press("Research now");
+			until("research " + name, () -> part(id, Part.RESEARCH).current() == tech);
+			press("Stop");
+			until("no research", () -> part(id, Part.RESEARCH).current() == -1);
+		});
+		scene("power-real", () -> power("power-real", 100));
+	}
+
+	/** On the network of the first pole, after watching it for a while. */
+	private void power(String name, int ticks) {
+		int id = find("a pole", Layout.CLASS_POLE, d -> d.fact(Layout.FACT_NETWORK, -1) >= 0);
+		visit(id);
+		press("tab:Power");
+		press("How far back", InputConstants.MOUSE_BUTTON_RIGHT);
+		this.context.waitTicks(ticks);
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre("How far back")), "graph");
+		this.input.moveCursor(0, 180);
+		this.context.waitTicks(3);
+		shot(name);
+	}
+
+	private int carried() {
+		return this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount());
+	}
+
+	/** Opens the screen with five of an item on the cursor. */
+	private void hold(int id, String item) {
+		command("clear @a");
+		command("give @a throughput:item[throughput:sim_item=\"" + item + "\"] 5");
+		visit(id);
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).playerSlotCentre(27)), "the hotbar");
+		this.input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		until("the item on the cursor", () -> carried() == 5);
+	}
+
+	/** One of five into the machine and back again. */
+	private void putAndTake(int id, int role, String item, String name) {
+		hold(id, item);
+		slot(role, 0, InputConstants.MOUSE_BUTTON_RIGHT);
+		until("one put in", () -> entity(id).inventory(role).slots().getFirst().count() == 1);
+		check(carried() == 4, "four must be left on the cursor");
+		// Away from the panel would drop them.
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).playerSlotCentre(27)), "the hotbar");
+		this.input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		this.context.waitTicks(4);
+		away();
+		shot(name);
+		slot(role, 0, InputConstants.MOUSE_BUTTON_LEFT);
+		until("and taken out", () -> entity(id).inventory(role).slots().getFirst().count() == 0
+				&& carried() == 1);
+	}
+
+	private void train(int id) {
+		visit(id);
+		away();
+		shot("train");
+		press("tab:Schedule");
+		away();
+		shot("train-schedule");
+		int n = part(id, Part.TRAIN).schedule().stops.size();
+		press("Automatic");
+		until("manual", () -> part(id, Part.TRAIN).manual());
+		press("Add a stop");
+		shot("picker-stops");
+		String name = part(id, Part.STATIONS).getFirst();
+		pick(name);
+		until("a stop more", () -> part(id, Part.TRAIN).schedule().stops.size() == n + 1);
+
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre("Stop 1")), "the list");
+
+		for (int i = 0; i < 30; i++) {
+			this.input.scroll(-1);
+		}
+
+		this.context.waitTicks(3);
+		press("Wait for something at stop " + (n + 1));
+		pick("item count");
+		until("a condition", () -> part(id, Part.TRAIN).schedule().stops.getLast().wait.size() == 1);
+		type("Wait " + (n + 1) + ".1 count", "2k");
+		until("its count", () -> part(id, Part.TRAIN).schedule().stops.getLast().wait.getFirst().count == 2000);
+		away();
+		shot("train-edited");
+		press("Earlier: stop " + (n + 1));
+		until("the stop moved", () -> part(id, Part.TRAIN).schedule().stops.get(n - 1).wait.size() == 1
+				&& part(id, Part.TRAIN).schedule().stops.get(n - 1).wait.getFirst().count == 2000);
+		press("Remove stop " + n);
+		until("the stop gone", () -> part(id, Part.TRAIN).schedule().stops.size() == n);
+	}
+
+	private void wagon(int id) {
+		List<Integer> cars = part(id, Part.TRAIN).cars();
+		int k = 1;
+
+		while (k < cars.size() && entity(cars.get(k)).inventory(Layout.ROLE_MAIN) == null) {
+			k++;
+		}
+
+		check(k < cars.size(), "no cargo wagon");
+		// From the one before it, for a train may be longer than a player's reach.
+		visit(cars.get(k - 1));
+		press("carriage " + (k + 1));
+		int wagon = cars.get(k);
+		shows(wagon);
+		slot(Layout.ROLE_MAIN, 1, InputConstants.MOUSE_BUTTON_MIDDLE);
+		pick("coal");
+		until("a filter", () -> entity(wagon).inventory(Layout.ROLE_MAIN).slots().get(1).filter() >= 0);
+		away();
+		shot("wagon");
+	}
+
+	private void roboport() {
+		int id = find("a roboport", Layout.CLASS_ROBOPORT, d -> d.inventory(Layout.ROLE_ROBOTS) != null && !d.inventory(Layout.ROLE_ROBOTS).slots().isEmpty()
+				&& d.has(Part.LOGISTIC_NETWORK));
+		visit(id);
+		away();
+		shot("roboport");
+		int held = entity(id).inventory(Layout.ROLE_ROBOTS).slots().getFirst().count();
+		slot(Layout.ROLE_ROBOTS, 0, InputConstants.MOUSE_BUTTON_RIGHT);
+		until("robots out", () -> this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount()) > 0);
+		log("took " + this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount()) + " robots of " + held);
+		slot(Layout.ROLE_MAIN, 0, InputConstants.MOUSE_BUTTON_LEFT);
+		press("tab:Network");
+		away();
+		shot("network");
+		press("network:search");
+		this.input.typeChars("plate");
+		this.context.waitTicks(3);
+		away();
+		shot("network-search");
+	}
+}

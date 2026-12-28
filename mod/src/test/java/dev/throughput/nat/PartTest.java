@@ -1,0 +1,183 @@
+package dev.throughput.nat;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import dev.throughput.sim.Action;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Settings changed the way screens change them: read a part, alter it, send it
+ * whole, read it again. On snapshots written by tp-ffi's tests. Skipped on a core
+ * that sends no parts.
+ */
+class PartTest {
+	@TempDir
+	static Path dir;
+	private int seq;
+
+	@BeforeAll
+	static void load() throws Exception {
+		NativeWorld.loadLibrary(dir.resolve("cache"));
+	}
+
+	private static NativeWorld open(String name) throws Exception {
+		Path file = dir.resolve(name);
+
+		try (InputStream in = PartTest.class.getResourceAsStream("/" + name)) {
+			Files.write(file, in.readAllBytes());
+		}
+
+		return NativeWorld.load(file);
+	}
+
+	private static EntityDetail first(NativeWorld w, int entityClass) {
+		return IntStream.range(0, 2000).mapToObj(w::queryEntity).filter(d -> d != null && d.entityClass() == entityClass).findFirst().orElseThrow();
+	}
+
+	private static <T> T part(NativeWorld w, int entity, Part<T> part) {
+		T t = w.queryEntity(entity).part(part);
+		assumeTrue(t != null, "this core sends no parts");
+		return t;
+	}
+
+	private void push(NativeWorld w, Action a) {
+		assertTrue(w.pushAction(a.encode(0, 0, 1000 + this.seq++)));
+		w.tick();
+	}
+
+	@Test
+	void combinatorsAndLamps() throws Exception {
+		try (NativeWorld w = open("circuits.tps")) {
+			Protos p = new Protos(w);
+			Part.Combinator sum = part(w, 1, Part.COMBINATOR);
+			Circuit.Arithmetic a = (Circuit.Arithmetic) sum.params();
+			assertEquals("sig-a", p.signal(a.first.signal).name());
+			assertEquals("*", Circuit.OPS.get(a.op));
+
+			// Every id names a signal that has that id.
+			for (Protos.SignalProto s : p.signals) {
+				for (int q = 0; q < p.qualities.size() && s.special() == 0; q++) {
+					int id = p.signal(s.kind(), s.index(), q);
+					assertEquals(s, p.signal(id));
+					assertEquals(q, p.signalQuality(id));
+				}
+			}
+
+			assertEquals("sig-each", p.signal(Circuit.EACH).name());
+			assertNull(p.signal(Circuit.NO_SIGNAL));
+
+			a.second.constant = 5;
+			push(w, Action.setCombinator(1, a));
+			a = (Circuit.Arithmetic) part(w, 1, Part.COMBINATOR).params();
+			assertEquals(5, a.second.constant);
+
+			Circuit.Constant c = (Circuit.Constant) part(w, 0, Part.COMBINATOR).params();
+			assertEquals(List.of(7, -1200), c.sections.getFirst().values.stream().map(v -> v.value).toList());
+			c.sections.getFirst().values.getFirst().value = 8;
+			push(w, Action.setCombinator(0, c));
+			w.tick();
+			w.tick();
+			int id = p.signal(Protos.SignalKind.VIRTUAL, p.signal(a.first.signal).index(), p.baseQuality);
+			Part.Network red = part(w, 1, Part.SIGNALS).getFirst();
+			assertEquals(8, red.values().stream().filter(v -> v.signal == id).findFirst().orElseThrow().value);
+
+			// A crate held by a condition, which is false.
+			Part.Control control = part(w, 8, Part.CONTROL);
+			control.settings().reads = Circuit.READ_CONTENTS;
+			push(w, Action.setControl(8, control.settings()));
+			assertEquals(Circuit.READ_CONTENTS, part(w, 8, Part.CONTROL).settings().reads);
+
+			Part.Device lamp = part(w, 4, Part.DEVICE);
+			assertEquals(Circuit.LAMP, lamp.kind());
+			((Circuit.Lamp) lamp.settings()).colour = 0x123456;
+			push(w, Action.setDevice(4, lamp.settings()));
+			assertEquals(0x123456, ((Circuit.Lamp) part(w, 4, Part.DEVICE).settings()).colour);
+		}
+	}
+
+	@Test
+	void trainsStopsAndSignals() throws Exception {
+		try (NativeWorld w = open("rail.tps")) {
+			int car = first(w, Layout.CLASS_STOCK).entity().id();
+			Part.Train t = part(w, car, Part.TRAIN);
+			assertTrue(t.cars().contains(car));
+			assertNotNull(w.queryEntity(car).part(Part.CARRIAGE));
+			List<String> names = part(w, car, Part.STATIONS);
+			assertFalse(names.isEmpty());
+
+			Schedule s = t.schedule();
+			int stops = s.stops.size();
+			Schedule.Stop more = new Schedule.Stop(names.getFirst());
+			Schedule.Wait wait = new Schedule.Wait(false, Schedule.Kind.TIME);
+			wait.amount = 600;
+			more.wait.add(wait);
+			s.stops.add(more);
+			push(w, Action.setSchedule(car, s, 0));
+			Schedule now = part(w, car, Part.TRAIN).schedule();
+			assertEquals(stops + 1, now.stops.size());
+			assertEquals(600, now.stops.getLast().wait.getFirst().amount);
+			push(w, Action.setTrainManual(car, !t.manual()));
+			assertEquals(!t.manual(), part(w, car, Part.TRAIN).manual());
+
+			int stop = first(w, Layout.CLASS_TRAIN_STOP).entity().id();
+			Part.TrainStop old = part(w, stop, Part.STOP);
+			push(w, Action.setStop(stop, "W\u00fcste 7", 4, 9, old.enabled()));
+			Part.TrainStop renamed = part(w, stop, Part.STOP);
+			assertEquals("W\u00fcste 7", renamed.name());
+			assertEquals(4, renamed.limit());
+			assertEquals(9, renamed.priority());
+
+			Part.RailSignal signal = part(w, first(w, Layout.CLASS_RAIL_SIGNAL).entity().id(), Part.RAIL_SIGNAL);
+			assertTrue(signal.state() >= 0 && signal.state() <= Layout.SIGNAL_OPEN && signal.block() >= 0);
+		}
+	}
+
+	@Test
+	void roboportsAndTheirNetwork() throws Exception {
+		try (NativeWorld w = open("robots.tps")) {
+			EntityDetail port = first(w, Layout.CLASS_ROBOPORT);
+			Part.Roboport r = part(w, port.entity().id(), Part.ROBOPORT);
+			assertTrue(r.logisticRadius() > 0);
+			EntityDetail.Inventory docked = port.inventory(Layout.ROLE_ROBOTS);
+			assertEquals(r.logistic() + r.construction(), docked.slots().stream().mapToInt(EntityDetail.Slot::count).sum());
+			Part.LogisticNetwork net = part(w, port.entity().id(), Part.LOGISTIC_NETWORK);
+			assertTrue(net.roboports() >= 1 && net.logistic().total() >= r.logistic());
+			EntityDetail chest = IntStream.range(0, 2000).mapToObj(w::queryEntity)
+					.filter(d -> d != null && d.has(Part.LOGISTIC_CHEST) && d.part(Part.LOGISTIC_CHEST).mode() == Part.LogisticChest.REQUESTER).findFirst().orElseThrow();
+			int id = chest.entity().id();
+			List<Requests.Section> sections = chest.part(Part.LOGISTIC_CHEST).sections();
+			Requests.Section extra = new Requests.Section();
+			extra.multiplier = Requests.ONE / 2;
+			extra.filters.add(new Requests.Filter(0, 0, 10, 20));
+			sections.add(extra);
+			push(w, Action.setRequests(id, sections));
+			List<Requests.Section> now = part(w, id, Part.LOGISTIC_CHEST).sections();
+			assertEquals(sections.size(), now.size());
+			assertEquals(20, now.getLast().filters.getFirst().max);
+			assertEquals(Requests.ONE / 2, now.getLast().multiplier);
+		}
+	}
+
+	@Test
+	void researchFromALab() throws Exception {
+		try (NativeWorld w = open("line.tps")) {
+			EntityDetail lab = first(w, Layout.CLASS_LAB);
+			Part.Research r = part(w, lab.entity().id(), Part.RESEARCH);
+			assertEquals(new Protos(w).techs.size(), r.techs().size());
+			push(w, Action.setResearch(lab.force(), -1, false));
+			assertEquals(-1, part(w, lab.entity().id(), Part.RESEARCH).current());
+		}
+	}
+}

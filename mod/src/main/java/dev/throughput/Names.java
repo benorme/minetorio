@@ -22,10 +22,10 @@ import net.minecraft.network.chat.Component;
  */
 public final class Names {
 	public enum Kind {
-		ITEM, ENTITY, FLUID, RECIPE, TECHNOLOGY, QUALITY;
+		ITEM, ENTITY, FLUID, RECIPE, TECHNOLOGY, QUALITY, VIRTUAL_SIGNAL, SPACE_LOCATION, ASTEROID_CHUNK;
 
 		private String key() {
-			return name().toLowerCase(Locale.ROOT);
+			return name().toLowerCase(Locale.ROOT).replace('_', '-');
 		}
 	}
 
