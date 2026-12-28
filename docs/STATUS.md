@@ -7,7 +7,7 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-514 Rust and 78 Java tests pass, `check-world` 21 of 21, the real save imports
+516 Rust and 98 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
 (`92a3750606ba97ea`), and the client tests pass in the game window. What has been committed since is notes.
 
@@ -70,9 +70,11 @@ Things that will bite when merging:
    mod machines in an ordinary world, and a core that knows of the vanilla blocks in a factory
    world (both on `land/native-building`). Minecraft's own water with deep lakes and the more
    natural world are done since 2026-12-28, as are walls that connect, one outline a machine and pick-block.
-5. **Everything not placed**, the owner's to skim and Claude's to decide; not started:
-   icons, rocks, cliffs, enemies, asteroids, effects, the look
-   of screens, sounds.
+5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
+   recorded as `decided` in `art/review/items.json`): trees, ores and wells are in the game since 2026-12-28.
+   Drawn and not wired in: rocks and cliffs. Being drawn: icons, creatures, asteroids.
+   Not started: effects, the look of screens, sounds, Fulgora's ruins.
+   With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
 6. **Speed on a quiet machine**, headless (`tp-cli bench`) and in game (the tour).
    There is no trustworthy number yet. The best so far for the whole tick of the real save is
    0.485 ms, median 0.577 ms, on a busy Mac (load 6.6).
