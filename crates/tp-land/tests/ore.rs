@@ -68,12 +68,29 @@ fn dials_do_what_they_say() {
     assert_eq!(count(&with(Dial::NONE)), (0, 0));
 }
 
+/// But what one begins with stays.
+#[test]
+fn none_nearer_than_asked() {
+    let mut s = Settings::usual(9);
+    let near = |s: &Settings| {
+        let mut n = [i32::MAX; 6];
+        list(s, ALL).values().filter(|p| !p.first).for_each(|p| n[p.kind as usize] = n[p.kind as usize].min(p.x * p.x + p.y * p.y));
+        n
+    };
+    assert!(near(&s).iter().any(|r| *r < 700 * 700));
+    s.least = [700, 700, 700, 700, 1000, 900];
+    for (r, least) in near(&s).iter().zip(s.least) {
+        assert!(*r >= (least as i32 - 1).pow(2) && *r < 1600 * 1600);
+    }
+    assert_eq!(list(&s, ALL).values().filter(|p| p.first).count(), 4);
+}
+
 #[test]
 fn settings_cross_as_bytes() {
     let mut b = 77u64.to_le_bytes().to_vec();
-    (0..30u16).for_each(|i| b.extend((i + 1).to_le_bytes()));
+    (0..36u16).for_each(|i| b.extend((i + 1).to_le_bytes()));
     let s = Settings::read(&b).unwrap();
-    assert_eq!((s.seed, s.ores[0].frequency, s.ores[1].size, s.water.frequency, s.nests.richness), (77, 1, 5, 19, 30));
+    assert_eq!((s.seed, s.ores[0].frequency, s.ores[1].size, s.water.frequency, s.nests.richness, s.least[5]), (77, 1, 5, 19, 30, 36));
     assert!(Settings::read(&b[1..]).is_none());
 }
 

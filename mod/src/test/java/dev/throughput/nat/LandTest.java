@@ -54,9 +54,17 @@ class LandTest {
 	@Test
 	void nothingWhereNothingIsWanted() {
 		Land.Dial none = Land.Dial.NONE;
-		Land land = new Land(new Land.Settings(1, Collections.nCopies(6, none), none, none, none, none));
+		Land land = new Land(new Land.Settings(1, Collections.nCopies(6, none), Collections.nCopies(6, 0), none, none, none, none));
 		assertTrue(land.patches(-5000, -5000, 5000, 5000).isEmpty());
 		assertThrows(IllegalArgumentException.class, () -> land.patches(5, 5, 0, 0));
+	}
+
+	@Test
+	void nothingNearerThanAsked() {
+		Land land = new Land(Land.Settings.usual(7).withLeast(Land.Ore.URANIUM, 1200));
+		assertEquals(1200, land.least(Land.Ore.URANIUM));
+		List<Land.Patch> found = land.patches(-3000, -3000, 3000, 3000).stream().filter(p -> p.ore() == Land.Ore.URANIUM).toList();
+		assertTrue(found.size() > 5 && found.stream().allMatch(p -> Math.hypot(p.x(), p.z()) >= 1199));
 	}
 
 	/** More records than there is room for at first. */

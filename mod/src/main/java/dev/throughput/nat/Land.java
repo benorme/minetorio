@@ -3,6 +3,7 @@ package dev.throughput.nat;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -33,19 +34,32 @@ public final class Land {
 		public static final Dial NONE = new Dial(0, 0, 0);
 	}
 
-	/** {@code ores} are by {@link Ore}. */
-	public record Settings(long seed, List<Dial> ores, Dial water, Dial trees, Dial cliffs, Dial nests) {
+	/**
+	 * {@code ores} and {@code least} are by {@link Ore}. No patch has its middle nearer to the start than its {@code least}, but for those
+	 * a player begins with; 0 leaves it to the land, which puts none of them close by either.
+	 */
+	public record Settings(long seed, List<Dial> ores, List<Integer> least, Dial water, Dial trees, Dial cliffs, Dial nests) {
+		private static final List<Integer> ANYWHERE = Collections.nCopies(Layout.LAND_KINDS, 0);
+
 		public Settings {
 			ores = List.copyOf(ores);
+			least = List.copyOf(least);
 
-			if (ores.size() != Layout.LAND_KINDS) {
-				throw new IllegalArgumentException(ores.size() + " kinds of ore");
+			if (ores.size() != Layout.LAND_KINDS || least.size() != Layout.LAND_KINDS) {
+				throw new IllegalArgumentException(ores.size() + " kinds of ore, " + least.size() + " distances");
 			}
 		}
 
 		public static Settings usual(long seed) {
 			Dial d = Dial.USUAL;
-			return new Settings(seed, List.of(d, d, d, d, d, d), d, d, d, d);
+			return new Settings(seed, Collections.nCopies(Layout.LAND_KINDS, d), ANYWHERE, d, d, d, d);
+		}
+
+		/** The same, with none of an ore nearer than so many tiles. */
+		public Settings withLeast(Ore ore, int tiles) {
+			List<Integer> far = new ArrayList<>(this.least);
+			far.set(ore.ordinal(), tiles);
+			return new Settings(this.seed, this.ores, far, this.water, this.trees, this.cliffs, this.nests);
 		}
 	}
 
@@ -75,6 +89,7 @@ public final class Land {
 	private final Native core = NativeWorld.library();
 	private final MemorySegment settings;
 	private final int[] reach = new int[Layout.LAND_KINDS];
+	private final List<Integer> least;
 
 	public Land(Settings s) {
 		this.settings = MemorySegment.ofArray(new byte[Layout.LAND_SETTINGS]);
@@ -90,12 +105,24 @@ public final class Land {
 			}
 		}
 
+		for (int v : s.least) {
+			this.settings.set(Layout.U16, at, (short) Math.clamp(v, 0, 0xFFFF));
+			at += 2;
+		}
+
+		this.least = s.least;
+
 		checked(this.core.landReach(this.settings, MemorySegment.ofArray(this.reach)));
 	}
 
 	/** The most that {@link Patch#reach} is for one of these. */
 	public int reach(Ore ore) {
 		return this.reach[ore.ordinal()];
+	}
+
+	/** As the settings have it: none of these has its middle nearer to the start, but for the one a player begins with. */
+	public int least(Ore ore) {
+		return this.least.get(ore.ordinal());
 	}
 
 	/** Those that may reach into a rectangle. */
