@@ -347,7 +347,7 @@ final class TrackKit {
 		double nz = ax * by - ay * bx;
 		Direction face = Math.abs(ny) > Math.max(Math.abs(nx), Math.abs(nz)) ? ny > 0 ? Direction.UP : Direction.DOWN
 				: Math.abs(nx) > Math.abs(nz) ? nx > 0 ? Direction.EAST : Direction.WEST : nz > 0 ? Direction.SOUTH : Direction.NORTH;
-		return new BakedTpModel.BakedQuad(pos, uv, face, false, -1, null, null, false);
+		return new BakedTpModel.BakedQuad(pos, uv, face, false, -1, null, null, false, false);
 	}
 
 	/** Each made relative to the tile its middle is over. */

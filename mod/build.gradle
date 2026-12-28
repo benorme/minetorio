@@ -144,6 +144,12 @@ if (project.hasProperty('factory')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.factory=${project.property('factory')}"
 		vmArg '-Dthroughput.test.only=RealFactoryTour'
+
+		// `-Pprofile=<file.jfr>` records what the threads do meanwhile.
+		if (project.hasProperty('profile')) {
+			vmArg "-XX:StartFlightRecording=filename=${project.property('profile')},settings=profile"
+		}
+
 		vmArg '-Xmx6G'
 	}
 }

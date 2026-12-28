@@ -93,6 +93,8 @@ public final class Throughput implements ModInitializer {
 			ground("water", MapColor.WATER),
 			ground("path", MapColor.DEEPSLATE),
 			ground("lava", MapColor.NETHER));
+	/** Everything put down on or in place of the ground: see {@link dev.throughput.world.Laid}. */
+	public static final Block LAID = ground("laid", MapColor.STONE);
 	public static final Item ITEM = item();
 
 	public static Identifier id(String path) {
@@ -170,7 +172,7 @@ public final class Throughput implements ModInitializer {
 			}
 		}
 
-		return !ours || !state.is(PART) && !GROUND.contains(state.getBlock());
+		return !ours || !state.is(PART) && !state.is(LAID) && !GROUND.contains(state.getBlock());
 	}
 
 	private static final AttributeModifier REACH = new AttributeModifier(id("reach"), Scale.BLOCKS_PER_TILE - 1, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
