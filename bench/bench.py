@@ -464,6 +464,8 @@ def because(scene, rows):
         both = [" and ".join(said(r[i]) for r in ends) for i in (2, 1)]
         return "Together equally much, but shared otherwise: %s, in the game %s." % tuple(both)
     never = [r for r in late if not r[2]]
+    if len(never) > 3:
+        return "Ours brings none of these %d kinds here; the game brought %s in all." % (len(never), said(sum(r[1] for r in never)))
     if never:
         return "Ours never brings %s here; the game brought %s." % (" or ".join(sorted({item(r[0]) for r in never})), " and ".join(said(r[1]) for r in never))
     if late:
@@ -501,16 +503,19 @@ def because(scene, rows):
         return "The amounts are equal; the first piece comes %d ticks %s." % (abs(y - x), "later" if y > x else "sooner")
     if hands:
         k, x, y, _ = hands[0]
-        his, our = (w.replace("holds ", "").replace("ours ", "") for w in k[2].replace("-", " ").split(", "))
+        his, our = (w.replace("holds ", "").replace("ours ", "") for w in k[2].replace("-", " ").split(", ours "))
+        # Slot by slot or lane by lane: the sum before it says nothing more.
+        his, our = (re.sub(r"^\d+ (?=\W*\d)", "", w).strip(" /") for w in (his, our))
         more = sum(r[1] != r[2] for r in rows if r[0][1] in boxes and r[0][0] == end)
         lead = "What arrives is nearly equal" if more else "What arrives is equal"
+        what = {"front": "the belt before it", "next": "the machine before it", "machine": "the machine", "out": "the chest"}.get(k[1][8:], "the arm")
         if x is None:
-            return "In the game the arm stands still from then on; ours still moves at tick %d." % y
+            return "In the game nothing changes any more; in ours %s still does at tick %d." % (what, y)
         if y is None:
-            return "%s; in the game the arm holds %s at tick %d, ours does nothing." % (lead, his, x)
+            return "%s; in the game %s holds %s at tick %d, ours does nothing." % (lead, what, his, x)
         if his == our:
-            return "%s; from tick %d on the arm is %d ticks %s." % (lead, x, abs(y - x), "later" if y > x else "sooner")
-        return "%s; at tick %d the arm holds %s, in the game %s." % (lead, y, our, his)
+            return "%s; from tick %d on %s is %d ticks %s." % (lead, x, what, abs(y - x), "later" if y > x else "sooner")
+        return "%s; at tick %d %s holds %s, in the game %s." % (lead, y, what, our, his)
     k, x, y, _ = bad[0]
     return "What arrives is equal; %s %s: %s instead of %s." % (item(k), k[1], said(y), said(x))
 
