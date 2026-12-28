@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import java.util.function.Consumer;
 import net.minecraft.world.clock.ServerClockManager;
 import net.minecraft.world.clock.WorldClock;
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -61,6 +62,11 @@ final class Clocks {
 	/** What the core has been told of the sheets, which it has no table of: by surface, null if nothing yet. */
 	private final Protos.@Nullable SurfaceProto[] told = new Protos.SurfaceProto[Surfaces.MOST];
 
+	/** The end has light from its sky, and even a clock, but no sun. */
+	private static boolean sun(ServerLevel level) {
+		return level.dimensionType().hasSkyLight() && level.dimension() != Level.END;
+	}
+
 	/** In ordinary worlds it is the other way round: Minecraft's sun leads, and the core is told when it is off. */
 	void follow(Protos protos, long now, Consumer<Action> tell) {
 		for (int i = 0; i < Math.min(Surfaces.MOST, protos.surfaces.size()); i++) {
@@ -85,7 +91,7 @@ final class Clocks {
 			int first = (int) Math.floorMod(stands ? phase : phase - now % length * PHASES / length, PHASES);
 			this.told[i] = new Protos.SurfaceProto(sheet.toString(), 0, 0, first, length);
 			tell.accept(Action.setDay(i, new Action.Day(first, length, EARTH.dusk(), EARTH.evening(), EARTH.morning(), EARTH.dawn(),
-					level.dimensionType().hasSkyLight() ? EARTH.strength() : 0)));
+					sun(level) ? EARTH.strength() : 0)));
 		}
 	}
 
