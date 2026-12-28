@@ -34,6 +34,7 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
  * and on the processor: {@code ./gradlew runView -Pworld=<file.tps>}. Each place is
  * looked at with lumps on the ore near by and with lumps everywhere, and ore flown over both ways.
  * {@code -Pherd=<n>,<n>} instead puts so many made-up creatures on open ground, and none first, to compare.
+ * {@code -Plook=<x>,<z>,<up>,<down>,<turn>;...} takes a series of pictures from each of those places, to see what moves.
  */
 public final class ViewCost implements ClientModInitializer {
 	/** Where to look from: tiles, blocks above the ground, degrees down. */
@@ -51,6 +52,10 @@ public final class ViewCost implements ClientModInitializer {
 	private static final Place[] HERD = {new Place("herd at eye level", ORE_X + 1, ORE_Z + 1, 1.7, 5), new Place("herd from above", ORE_X, ORE_Z + 14, 30, 40),
 			new Place("herd from afar", ORE_X, ORE_Z + 45, 25, 15)};
 	private static final String HERDS = System.getProperty("throughput.view.herd");
+	private static final String LOOK = System.getProperty("throughput.view.look");
+	/** Pictures from a place, and game ticks from one to the next. */
+	private static final int SERIES = 8;
+	private static final int BETWEEN = 3;
 	private static final int[] FAR = {Distance.USUAL, Distance.NEVER};
 	private static final int DISTANCE = Integer.getInteger("throughput.view.distance", 32);
 	private static final int WATCH = 160;
@@ -92,6 +97,12 @@ public final class ViewCost implements ClientModInitializer {
 			command(mc, "weather clear");
 			this.wait = 100;
 		});
+
+		if (LOOK != null) {
+			look(mc);
+			this.steps.add(mc::stop);
+			return;
+		}
 
 		if (HERDS != null) {
 			herds(mc);
@@ -156,13 +167,35 @@ public final class ViewCost implements ClientModInitializer {
 		}
 	}
 
+	private void look(Minecraft mc) {
+		String[] places = LOOK.split(";");
+
+		for (int k = 0; k < places.length; k++) {
+			double[] at = Arrays.stream(places[k].split(",")).mapToDouble(Double::parseDouble).toArray();
+			String name = "look " + (k + 1);
+			this.steps.add(() -> go(mc, at[0], at[1], at[2], at[3], at[4]));
+			this.steps.add(this::begin);
+			this.steps.add(() -> report(mc, name));
+
+			for (int i = 0; i < SERIES; i++) {
+				String shot = name + "-" + (i + 1);
+				this.steps.add(() -> {
+					log("%-44s %d creatures, %d shots; the moving layer %.3f ms of the processor", shot, DynamicRenderer.INSTANCE.herdCount(), DynamicRenderer.INSTANCE.shotCount(),
+							DynamicRenderer.INSTANCE.millis());
+					shot(mc, shot);
+					this.wait = BETWEEN;
+				});
+			}
+		}
+	}
+
 	private void tick(Minecraft mc) {
 		if (this.steps.isEmpty()) {
 			plan(mc);
 		}
 
-		// The factory's own hour comes back once a second, and at night there is nothing to see of a herd.
-		if (HERDS != null && this.step > 1 && mc.getSingleplayerServer() != null && mc.level != null && mc.level.getGameTime() % 5 == 0) {
+		// The factory's own hour comes back once a second, and at night there is nothing to see of what moves.
+		if ((HERDS != null || LOOK != null) && this.step > 1 && mc.getSingleplayerServer() != null && mc.level != null && mc.level.getGameTime() % 5 == 0) {
 			command(mc, "time of throughput:surface_0 set 6000");
 		}
 
@@ -194,7 +227,11 @@ public final class ViewCost implements ClientModInitializer {
 	}
 
 	private void go(Minecraft mc, Place p) {
-		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %.2f %.1f 180 %.1f", Scale.blocks(p.x), Surfaces.PART_Y + p.up, Scale.blocks(p.z), p.down));
+		go(mc, p.x, p.z, p.up, p.down, 180);
+	}
+
+	private void go(Minecraft mc, double x, double z, double up, double down, double turn) {
+		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %.2f %.1f %.1f %.1f", Scale.blocks(x), Surfaces.PART_Y + up, Scale.blocks(z), turn, down));
 		// Long enough for all chunks to come; the check that follows only knows of those that have.
 		this.wait = 300;
 		this.still = true;

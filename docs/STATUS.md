@@ -14,11 +14,11 @@ Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle loca
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 14.
+  combat and space, all in one world of nine stages a tick. Snapshot version 18.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 11: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 12: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
@@ -29,7 +29,9 @@ It holds:
   mixed inside a tile, solid below, each planet with its own look, sky, fog and weather; hills and seas past the
   explored edge (`docs/DESIGN.md` §15, "Natural ground").
   Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").
-  Still in old art: cliffs, ruins, creatures. Attackers are not drawn at all (the frame does not carry them).
+  Biters, spitters, worms and nests stand, walk and strike, and shots and rays fly (§15, "Creatures and shots").
+  Not there yet: the dead, demolishers (the importer leaves them out, so the core has none), flames on the ground.
+  Still in old art: cliffs, ruins and the crashed ship.
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
   `laying.json`), not drawn from their models. Concrete, stone path, foundation, ice platform and soils have
@@ -50,7 +52,7 @@ this order, one at a time, each with the full check:
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 14. Give each change of format the next number, in
+- **Snapshot version.** `main` says 18. Give each change of format the next number, in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
@@ -72,10 +74,10 @@ Things that will bite when merging:
    natural world are done since 2026-12-28, as are walls that connect, one outline a machine and pick-block.
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
-   fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, creatures and asteroids (numbers from 600),
-   Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
+   fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, demolishers and asteroids (among
+   the numbers from 600), Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
    Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
-   With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
+   With a shader pack in Iris, items on belts, arms, wires, creatures and shots are not drawn: Iris skips pipelines it does not know.
 6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
    the whole tick takes 0.420 ms in the median, the worst of 18,000 ticks 0.80 ms (five runs of 3,600 after 600 to
    warm up). Over ten minutes of the factory, 36,000 ticks: median 0.377 ms, worst 2.03 ms. A tick has 16.7 ms.

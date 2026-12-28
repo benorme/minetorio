@@ -566,10 +566,13 @@ extrapolation. The core knows no belt height: an item's `y` is a nominal deck.
 moved or changed (`Combat::seen`), and only those are read again, so a nest at rest costs nothing.
 The notes are a view: they are in no snapshot and no checksum. Health that comes back by itself is
 brought up to date every 30 ticks. A body number is used again after a death; the pair of body and
-life is not. A shot is in the section it was fired from, or if that is out of view, in the one it
+life is not. While one strikes, its record names the tick of its next blow and the ticks from one
+to the next, so nothing is written between blows. A shot is in the section it was fired from, or if that is out of view, in the one it
 flies to. A reader may skip frames: beams stay listed long enough for it to see each once, by
 their tick. The core keeps no trail for creatures of several rings; a reader that wants one lays
-the rings along the places it has seen the creature at.
+the rings along the places it has seen the creature at. Table 22 says of each kind of shot what it
+is to look like (`LOOK_*`: a bullet, a ray, a flash, spit, flame, a shell, a rocket, or nothing for
+a bite); the importer works that out from what the shot does.
 
 **Chunk query.** 1024 tile ids, then four counted lists: entities (18 bytes, with a `shape` code
 for belt curve, underground end, joined sides, or the way a cliff runs), ore, wires (copper, red,
@@ -781,6 +784,15 @@ multiplayer has them itself; a client without a replica would have to be sent th
 **Moving things** are drawn by `DynamicRenderer` from the frame, near the camera only, in two
 batches (item sprites and moving parts). `SectionFrame` mirrors the core's sections and copies
 only records that changed.
+
+**Creatures and shots** move on the graphics chip. `Herd` keeps one record for each creature and
+writes a chunk's again only when its version moved; legs, jaws and the turn of the body follow from
+the record and the clock in `herd.vsh`. Each sort has a near and a far mesh, switched for whole
+chunks at 56 blocks, so all of a sort are one or two draws. What the core does not say the client
+remembers for each creature in view (`Herd.Walkers`): how far it is through its stride, and which
+way it is seen to face, as it turns at once in the core. `Shots` writes a shot once, with the tick
+it leaves and the ticks it takes; `shot.vsh` flies it and hides it when it is over. A shot leaves
+from the `muzzle` of the model that stands where it starts, or else from the foremost end of what aims.
 
 **Track** is laid by `TrackKit` as `art/field/TRACK.md` says: each kind of piece is made once for each
 turn and height when the models are bound, and a chunk's mesh only takes those with an offset. The
