@@ -40,9 +40,10 @@ public final class Facts {
 		case Layout.CLASS_BOILER -> "Needs water";
 		case Layout.CLASS_LAB -> "Needs packs";
 		case Layout.CLASS_CRAFTER -> "Needs ingredients";
+		case Layout.CLASS_INSERTER -> "Waits for items";
 		default -> "Needs items";
 		};
-		case Layout.STATUS_WAIT_OUTPUT -> "Output full";
+		case Layout.STATUS_WAIT_OUTPUT -> d.entityClass() == Layout.CLASS_INSERTER ? "Waits for room" : "Output full";
 		default -> "State unknown";
 		};
 	}

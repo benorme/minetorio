@@ -34,13 +34,13 @@ class MachineScreen extends SimScreen {
 
 	/** What it runs on. */
 	static int runs(Ui ui, EntityDetail d, int y) {
-		String energy = energy(d);
+		Facts.Line energy = energy(d);
 
-		if (energy.isEmpty()) {
+		if (energy.label().isEmpty()) {
 			return y;
 		}
 
-		ui.fit(0, y + 1, INNER, energy, Grey.DIM);
+		ui.fact(0, y + 1, INNER, energy.label(), energy.value());
 		return y + 11;
 	}
 

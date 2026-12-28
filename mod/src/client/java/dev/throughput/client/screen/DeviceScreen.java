@@ -294,7 +294,7 @@ final class DeviceScreen extends MachineScreen {
 		ui.paint(0, y, 28, (g, px, py, hot) -> {
 			Grey.well(g, px, py, 28, 28, k.light() < 0 ? 0xFF202020 : 0xFF000000 | k.light());
 		});
-		ui.text(34, y + 10, energy(d), Grey.DIM);
+		ui.text(34, y + 10, energy(d).label() + " " + energy(d).value(), Grey.DIM);
 		ui.toggle(0, y + 38, 160, "Lit by day too", l.alwaysOn, "", () -> device(Circuit.Lamp.class, v -> v.alwaysOn = !v.alwaysOn));
 		ui.text(0, y + 56, "Its own colour", Grey.DIM);
 		ui.field("Colour", 84, y + 54, 54, String.format(java.util.Locale.ROOT, "%06x", l.colour & 0xFFFFFF), 7, "Red, green and blue in hex", s -> {

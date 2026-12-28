@@ -40,7 +40,7 @@ final class CrafterScreen extends SimScreen {
 
 		if (r != null) {
 			ui.icon(0, 0, Icons.recipe(p, d.recipe()), null, describe(p, r), open == null ? null : b -> choose(ui, d, p, open));
-			ui.fit(23, 5, INNER - 23 - (open == null ? 0 : 52), Names.of(Names.Kind.RECIPE, r.name()).getString(), Grey.TEXT);
+			ui.name(22, 9, INNER - 22 - (open == null ? 0 : 50), Names.of(Names.Kind.RECIPE, r.name()).getString(), Grey.TEXT);
 		} else {
 			ui.fit(0, 5, INNER - 70, open == null ? "Makes what fits what is put in" : "Makes nothing yet", Grey.DIM);
 		}

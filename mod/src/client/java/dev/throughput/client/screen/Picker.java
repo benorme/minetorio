@@ -114,7 +114,7 @@ final class Picker implements Ui.Overlay {
 	}
 
 	static Picker item(Protos p, @Nullable String none, ItemChoice then) {
-		Picker k = new Picker("Choose an item");
+		Picker k = new Picker("Items");
 		k.quality = p.baseQuality;
 		k.add(p, Protos.SignalKind.ITEM, p.items.size(), (i, group, row) -> !real(p.items.get(i).name()) ? null
 				: new Entry(Icons.item(p, i, p.baseQuality), Icons.itemName(p, i, p.baseQuality), group, row, Ui.tip(Icons.itemName(p, i, p.baseQuality)), q -> then.of(i, q)));
@@ -129,7 +129,7 @@ final class Picker implements Ui.Overlay {
 	}
 
 	static Picker fluid(Protos p, @Nullable String none, IntConsumer then) {
-		Picker k = new Picker("Choose a fluid");
+		Picker k = new Picker("Fluids");
 		k.add(p, Protos.SignalKind.FLUID, p.fluids.size(), (i, group, row) -> !real(p.fluids.get(i).name()) ? null
 				: new Entry(Icons.fluid(p, i), Icons.fluidName(p, i), 0, row, Ui.tip(Icons.fluidName(p, i)), q -> then.accept(i)));
 		return none == null ? k : k.withNone(none, () -> then.accept(-1));
@@ -137,7 +137,7 @@ final class Picker implements Ui.Overlay {
 
 	/** Opens where the one now set is. */
 	static Picker recipe(Protos p, List<Integer> choices, int now, int quality, ItemChoice then) {
-		Picker k = new Picker("Choose a recipe");
+		Picker k = new Picker("Recipes");
 		Set<Integer> open = new HashSet<>(choices);
 		k.quality = quality;
 		k.add(p, Protos.SignalKind.RECIPE, p.recipes.size(), (i, group, row) -> {
@@ -154,7 +154,7 @@ final class Picker implements Ui.Overlay {
 
 	/** {@code special}: whether each, anything and everything make sense here. */
 	static Picker signal(Protos p, boolean special, IntConsumer then) {
-		Picker k = new Picker("Choose a signal");
+		Picker k = new Picker("Signals");
 		k.quality = p.baseQuality;
 
 		for (Protos.SignalKind kind : Protos.SignalKind.values()) {
@@ -260,7 +260,7 @@ final class Picker implements Ui.Overlay {
 		});
 
 		if (wanted.isEmpty()) {
-			ui.text(x0 + 86, this.top + 7, "Type to search", 0xFF8B8B8B);
+			ui.text(x0 + 86, this.top + 7, "Search...", 0xFF8B8B8B);
 		}
 
 		ui.add(x0 + INNER - 13, this.top + 4, 14, 14, "Close", (g, x, y, hot) -> Grey.cross(g, x, y, hot), b -> ui.close(), Ui.tip("Close"));

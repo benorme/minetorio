@@ -738,8 +738,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		Set<String> seen = new TreeSet<>();
 		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).middle()), "the page");
 
-		for (int down = 0, before = -1; down < 60 && (down < 3 || seen.size() > before); down++) {
-			before = seen.size();
+		for (int at = -1; at != scrolled();) {
+			at = scrolled();
 			seen.addAll(this.context.computeOnClient(mc -> {
 				List<String> now = new ArrayList<>();
 
@@ -758,7 +758,13 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		}
 
 		this.input.scroll(100);
+		this.context.waitTick();
+		check(scrolled() == 0, "the page must scroll back");
 		return seen;
+	}
+
+	private int scrolled() {
+		return this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).scrolled());
 	}
 
 	/** The same screen in a middle, a small and a large window. */
@@ -812,7 +818,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			sizes("furnace");
 		});
 		scene("arm", () -> {
-			visit(find("an arm with filters", Layout.CLASS_INSERTER, d -> d.fact(Layout.FACT_FILTERING, 0) != 0 && d.fact(Layout.FACT_HAND_LIMIT, 0) > 0
+			visit(find("an arm with filters", Layout.CLASS_INSERTER, d -> d.fact(Layout.FACT_FILTERING, 0) != 0 && d.surface() == 0
 					&& d.inventory(Layout.ROLE_MAIN).slots().stream().anyMatch(s -> s.filter() >= 0 || s.item() >= 0)));
 			sizes("arm");
 		});

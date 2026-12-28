@@ -44,9 +44,11 @@ final class ArmScreen extends SimScreen {
 	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
 		Settings s = Settings.of(d);
-		boolean belt = end(ui, d, p, 0, "From", Layout.FACT_PICKUP_ENTITY);
-		end(ui, d, p, 11, "To", Layout.FACT_DROP_ENTITY);
-		int y = blocks(held(d, Layout.ROLE_HAND, Layout.ROLE_FUEL, Layout.ROLE_BURNT), 25);
+		boolean belt = end(ui, d, p, 3, "From", Layout.FACT_PICKUP_ENTITY);
+		end(ui, d, p, 15, "To", Layout.FACT_DROP_ENTITY);
+		ui.right(INNER, 0, "In hand", Grey.DIM);
+		held(d, Layout.ROLE_HAND).forEach(hand -> grid(hand, INNER - 18, 10, 1));
+		int y = blocks(held(d, Layout.ROLE_FUEL, Layout.ROLE_BURNT), 31);
 
 		if (belt || s.lanes != BOTH) {
 			ui.text(0, y + 2, "Side of the belt", Grey.DIM);
@@ -89,7 +91,7 @@ final class ArmScreen extends SimScreen {
 		EntityDetail other = id < 0 || sim == null ? null : sim.detail(id);
 		Protos.EntityProto e = other == null ? null : p.entity(other.entity().proto());
 		ui.text(0, y + 1, label, Grey.DIM);
-		ui.fit(32, y + 1, INNER - 32, id < 0 ? "the ground" : e == null ? "..." : Names.of(Names.Kind.ENTITY, e.name()).getString(), Grey.TEXT);
+		ui.fit(32, y + 1, INNER - 32 - 44, id < 0 ? "the ground" : e == null ? "..." : Names.of(Names.Kind.ENTITY, e.name()).getString(), Grey.TEXT);
 		return e != null && (e.entityClass() == Layout.CLASS_BELT || e.entityClass() == Layout.CLASS_LOADER);
 	}
 }

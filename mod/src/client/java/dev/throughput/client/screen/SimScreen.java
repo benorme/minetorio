@@ -568,22 +568,22 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	}
 
 	/** One line on what it runs on, and whether it gets enough of that. */
-	static String energy(EntityDetail d) {
+	static Facts.Line energy(EntityDetail d) {
 		if (d.energy() == Layout.ENERGY_ELECTRIC) {
 			long part = d.fact(Layout.FACT_NET_SATISFACTION, -1);
 			// 60 ticks a second, millionths of a joule.
 			double all = d.draw() * 60 / 1e6;
-			return part < 0 ? "No pole reaches it" : part >= 65536 ? "Uses " + Facts.scaled(all, "W")
-					: "Gets " + Facts.scaled(all * part / 65536, "W") + " of " + Facts.scaled(all, "W");
+			return part < 0 ? new Facts.Line("No pole reaches it", "") : part >= 65536 ? new Facts.Line("Uses", Facts.scaled(all, "W"))
+					: new Facts.Line("Gets", Facts.scaled(all * part / 65536, "W") + " of " + Facts.scaled(all, "W"));
 		}
 
-		return switch (d.energy()) {
+		return new Facts.Line(switch (d.energy()) {
 		// Arms that burn fuel have no slot for it in the core yet, and need none.
 		case Layout.ENERGY_BURNER -> d.inventory(Layout.ROLE_FUEL) == null ? "" : "Burns fuel";
 		case Layout.ENERGY_HEAT -> "Runs on heat";
 		case Layout.ENERGY_FLUID -> "Runs on fluid";
 		default -> "";
-		};
+		}, "");
 	}
 
 	/** What its slots are called above them. */
@@ -796,6 +796,11 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	public double @Nullable [] slotCentre(int role, int index) {
 		return this.ui.cells.stream().filter(c -> c.role() == role && c.index() == index && this.ui.cellAt(c.x() + 8, c.y() + 8) == c).findFirst()
 				.map(c -> new double[] {this.leftPos + c.x() + 8, this.topPos + c.y() + 8}).orElse(null);
+	}
+
+	/** For tests: how many steps the page is scrolled down. */
+	public int scrolled() {
+		return this.ui.scrolled();
 	}
 
 	/** For tests: the middle of the machine's part of the screen. */

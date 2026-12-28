@@ -94,12 +94,12 @@ final class Icons {
 		return (g, f, x, y) -> g.blitSprite(GuiPipeline.TEXTURED, ItemIcons.byName(name), x, y, 16, 16);
 	}
 
-	/** As many diamonds as things of that quality have, large; a grey one for the ordinary. */
+	/** As many diamonds as things of that quality have, in the middle; a grey one for the ordinary. */
 	static Icon grade(Protos p, int quality) {
 		int n = quality == p.baseQuality ? 0 : Math.clamp(p.qualities.get(quality).level(), 1, 5);
 		return (g, f, x, y) -> {
 			for (int i = 0; i < Math.max(1, n); i++) {
-				diamond(g, x + 8 - 5 * Math.clamp(n, 1, 3) / 2 + i % 3 * 5, y + (n > 3 ? 8 : 5) - i / 3 * 5, 2, n == 0 ? 0xFFA0A0A0 : BETTER);
+				diamond(g, x + 8 - 2 * Math.clamp(n, 1, 3) + i % 3 * 4, y + (n > 3 ? 8 : 6) - i / 3 * 4, 1, n == 0 ? 0xFF606060 : BETTER);
 			}
 		};
 	}

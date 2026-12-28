@@ -135,7 +135,13 @@ public final class Grey {
 
 	/** The furnace's arrow, 24 by 16, filled as far as something is done. */
 	static void arrow(GuiGraphicsExtractor g, int x, int y, double done) {
-		g.blitSprite(GuiPipeline.TEXTURED, ARROW, x, y, 24, 16, SLOT);
+		// Only the full one is a picture of its own.
+		g.fill(x, y + 6, x + 14, y + 10, SLOT);
+
+		for (int i = 0; i < 8; i++) {
+			g.fill(x + 14 + i, y + i, x + 15 + i, y + 16 - i, SLOT);
+		}
+
 		int n = (int) Math.round(24 * Math.clamp(done, 0, 1));
 
 		if (n > 0) {

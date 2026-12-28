@@ -20,6 +20,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -296,6 +297,22 @@ final class Ui {
 	}
 
 	/** A label on the left and its value at the right edge. */
+	/** On one line, or on two if it is too long for that; {@code y} is the middle. */
+	void name(int x, int y, int w, String s, int color) {
+		List<FormattedCharSequence> lines = this.font.split(Component.literal(s), w);
+
+		if (lines.size() < 2) {
+			text(x, y - 4, s, color);
+			return;
+		}
+
+		paint(x, y - 9, 18, (g, px, py, hot) -> {
+			for (int i = 0; i < 2; i++) {
+				g.text(this.font, lines.get(i), px, py + i * 9, color, false);
+			}
+		});
+	}
+
 	void fact(int x, int y, int w, String label, String value) {
 		text(x, y, label, Grey.DIM);
 		String v = cut(value, Math.max(20, w - this.font.width(label) - 6));
@@ -598,10 +615,19 @@ final class Ui {
 		this.scrolled.remove(id);
 	}
 
+	/** For tests: how far the page is scrolled. */
+	int scrolled() {
+		return this.scrolled.getOrDefault(BODY, 0);
+	}
+
 	boolean wheel(double x, double y, double by) {
 		for (Scroller s : this.scrollers.reversed()) {
 			if (x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) {
-				this.scrolled.merge(s.id, -(int) Math.signum(by), (a, b) -> Math.clamp(a + b, 0, s.most));
+				// A trackpad sends many small parts of a row.
+				this.wheel = Math.signum(by) == Math.signum(this.wheel) ? this.wheel + by : by;
+				int rows = (int) this.wheel;
+				this.wheel -= rows;
+				this.scrolled.merge(s.id, -rows, (a, b) -> Math.clamp(a + b, 0, s.most));
 				return true;
 			}
 		}
@@ -610,6 +636,8 @@ final class Ui {
 	}
 
 	// ---- drawing ----
+
+	private double wheel;
 
 	private boolean over(Widget w, double x, double y) {
 		return w.over(x, y) && (!w.inBody || seen(y));
