@@ -124,8 +124,12 @@ fn hand_overs(frames: &[Frame], raw: &mut [Vec<String>], dry: &Dry) -> BTreeSet<
                 raw[t].push(json!({ "name": "item-on-ground", "type": "item-entity", "x": at["x"], "y": at["y"], "stack": name }).to_string());
             }
         }
-        handing.insert(*giver);
-        handing.extend(takers);
+        // Where no hand ever changes, all of them wait and touch nothing.
+        let still = |id: &u64| (1..frames.len()).all(|t| change(id, t) == 0);
+        if !still(giver) || !takers.iter().all(still) {
+            handing.insert(*giver);
+            handing.extend(takers);
+        }
     }
     handing
 }
