@@ -806,6 +806,15 @@ pulled. Trains can be parted behind a carriage and joined with those that touch 
 rail crate's clock runs `EPOCH` (2^32) ticks ahead of the world's, so that restored trains can
 have been waiting since before tick 0.
 
+**Two lines.** The state follows `point_on`, a cubic with the measured ends and lengths. A carriage
+is *shown* on the line the track is drawn along, `shown_on`: integers taken from
+`art/field/track.json`, read by share of the distance, at most 18/256 tile beside the other. Only
+`World::carriage` and `visit_carriages` use it, so no state, checksum or snapshot depends on it.
+Berths, coupling, snapping a placed carriage, level crossings and the tiles under track keep
+`point_on`. Measured on the real factory, giving them the shown line too would change none of its
+18,648 berth tiles and 124 crossings, and one to three tiles under 841 of its 28,078 pieces, which
+decides what may be built beside a curve; it would need a new snapshot version for that.
+
 **Open differences**
 
 - A researched braking bonus applies to every train of the world, not to those of the force
