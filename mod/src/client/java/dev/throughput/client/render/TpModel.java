@@ -4,25 +4,35 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import dev.throughput.world.ModelBox;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.GsonHelper;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A parsed {@code tpmodel}: boxes in pixels from the footprint's north-west
- * bottom corner, authored facing north. An {@code oblique} one has faces that lie
- * along no axis, so it cannot be cut on tile borders. A {@code buried}
- * one is an underground's end.
+ * A parsed {@code tpmodel}: faces in units ({@link ModelBox#UNITS} to a tile) from
+ * the footprint's north-west bottom corner, authored facing north. A
+ * {@code buried} one is an underground's end. A {@code soft} one gets its corners
+ * darkened; older models have that painted on. {@code pose} is each driver's
+ * value to picture it at.
  */
-public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean oblique, boolean buried, float @Nullable [] wire) {
+public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean buried, boolean soft, float[] pose, float @Nullable [] wire) {
+	private static final int HALF = ModelBox.UNITS / 2;
+	/** What the art is previewed at unless a model says otherwise, by driver. */
+	private static final float[] POSE = {0.3f, 0.4f, 0.12f, 1, 0.08f, 0};
+
 	/** Draws nothing, for things that have no body. */
 	static TpModel nothing(int w, int h) {
-		return new TpModel(w, h, List.of(), null, 1, 0, false, false, null);
+		return new TpModel(w, h, List.of(), null, 1, 0, false, false, POSE, null);
 	}
 
 	/** This model scaled about its centre on the ground and set on another footprint. */
@@ -37,11 +47,12 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 			Anim a = p.anim;
 			out.add(new Part(p.parent, a == null ? null : new Anim(a.slide, a.free, fit(a.pivot, toW, toH, scale), a.axis, a.driver,
 					a.slide ? a.scale * scale : a.scale, a.slide ? a.offset * scale : a.offset, a.rate, a.triangle), p.shapes, p.dynamic, p.spins,
-					p.quads.stream().map(q -> new Quad(fit(q.pos, toW, toH, scale), q.uv, q.face, q.texture, q.glow, q.color, q.still)).toList()));
+					p.quads.stream().map(q -> new Quad(fit(q.pos, toW, toH, scale), q.uv, q.face, q.texture, q.glow, q.color, q.still, q.light, q.glass)).toList(),
+					p.solid.stream().map(b -> b.fitted(scale, (toW - this.w * scale) * HALF, (toH - this.h * scale) * HALF)).toList()));
 		}
 
 		return new TpModel(toW, toH, List.copyOf(out), this.hand == null ? null : new Hand(this.hand.part, fit(this.hand.pos, toW, toH, scale)),
-				this.restExt, this.variants, this.oblique, this.buried,
+				this.restExt, this.variants, this.buried, this.soft, this.pose,
 				this.wire == null ? null : fit(this.wire, toW, toH, scale));
 	}
 
@@ -49,24 +60,40 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		float[] out = new float[pos.length];
 
 		for (int i = 0; i < pos.length; i += 3) {
-			out[i] = (pos[i] - this.w * 8) * scale + toW * 8;
+			out[i] = (pos[i] - this.w * HALF) * scale + toW * HALF;
 			out[i + 1] = pos[i + 1] * scale;
-			out[i + 2] = (pos[i + 2] - this.h * 8) * scale + toH * 8;
+			out[i + 2] = (pos[i + 2] - this.h * HALF) * scale + toH * HALF;
 		}
 
 		return out;
 	}
 
-	/** One rectangle; {@code still} replaces the texture of a strip that stopped. Corners run top-left, bottom-left, bottom-right, top-right as seen from outside. */
-	public record Quad(float[] pos, float[] uv, Direction face, Identifier texture, boolean glow, int color, @Nullable Identifier still) {
+	/**
+	 * One rectangle. Corners run top-left, bottom-left, bottom-right, top-right as
+	 * seen from outside. {@code still} replaces the texture of a strip that stopped.
+	 * {@code light} and {@code glass} are drawn over it with the same UVs: texels that
+	 * give light, and see-through ones.
+	 */
+	public record Quad(float[] pos, float[] uv, Direction face, Identifier texture, boolean glow, int color, @Nullable Identifier still,
+			@Nullable Identifier light, @Nullable Identifier glass) {
 		Quad(float[] pos, float[] uv, Direction face, Identifier texture, boolean glow, int color) {
-			this(pos, uv, face, texture, glow, color, null);
+			this(pos, uv, face, texture, glow, color, null, null, null);
 		}
-
 	}
 
 	/** value = offset + scale * wave(rate * driver); degrees or pixels. */
 	public record Anim(boolean slide, boolean free, float[] pivot, float[] axis, Driver driver, float scale, float offset, float rate, boolean triangle) {
+		/** Moves a part by {@code v}, a {@link #value}; {@code size} is a unit's length in {@code t}'s space. */
+		void apply(Matrix4f t, float v, float size) {
+			if (this.slide) {
+				t.translate(this.axis[0] * v * size, this.axis[1] * v * size, this.axis[2] * v * size);
+			} else {
+				t.translate(this.pivot[0] * size, this.pivot[1] * size, this.pivot[2] * size)
+						.rotate((float) Math.toRadians(v % 360), this.axis[0], this.axis[1], this.axis[2])
+						.translate(-this.pivot[0] * size, -this.pivot[1] * size, -this.pivot[2] * size);
+			}
+		}
+
 		float value(float v) {
 			v *= this.rate;
 
@@ -109,9 +136,9 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 	/**
 	 * {@code parent} indexes an earlier part, or is -1. {@code spins} if it or
-	 * anything it hangs on turns freely.
+	 * anything it hangs on turns freely. {@code solid} are its boxes that keep light out.
 	 */
-	public record Part(int parent, @Nullable Anim anim, int @Nullable [] shapes, boolean dynamic, boolean spins, List<Quad> quads) {
+	public record Part(int parent, @Nullable Anim anim, int @Nullable [] shapes, boolean dynamic, boolean spins, List<Quad> quads, List<ModelBox> solid) {
 		boolean visible(int shape) {
 			if (this.shapes == null) {
 				return true;
@@ -149,7 +176,10 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		}
 
 		float[] footprint = floats(GsonHelper.getAsJsonArray(json, "footprint"));
+		float unit = ModelBox.unit(json);
 		Identifier texture = Identifier.parse(GsonHelper.getAsString(json, "texture"));
+		Identifier light = id(json, "emissive");
+		Identifier glass = id(json, "glass");
 		float[] size = floats(GsonHelper.getAsJsonArray(json, "texture_size"));
 		JsonObject strips = GsonHelper.getAsJsonObject(json, "strips", new JsonObject());
 		Map<String, Integer> names = new HashMap<>();
@@ -172,7 +202,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 				parent = found;
 			}
 
-			Anim anim = p.has("anim") ? parseAnim(p.getAsJsonObject("anim")) : null;
+			Anim anim = p.has("anim") ? parseAnim(p.getAsJsonObject("anim"), unit) : null;
 			int[] shapes = null;
 
 			if (p.has("shapes")) {
@@ -187,21 +217,29 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 			Identifier tex = texture;
 			float[] texSize = size;
 			Identifier still = null;
+			Identifier stripLight = null;
 
 			if (p.has("strip")) {
 				JsonObject strip = GsonHelper.getAsJsonObject(strips, GsonHelper.getAsString(p, "strip"));
 				tex = Identifier.parse(GsonHelper.getAsString(strip, "texture"));
 				texSize = floats(GsonHelper.getAsJsonArray(strip, "frame"));
-				still = strip.has("stopped") ? Identifier.parse(GsonHelper.getAsString(strip, "stopped")) : null;
+				still = id(strip, "stopped");
+				stripLight = id(strip, "emissive");
 			}
 
 			List<Quad> quads = new ArrayList<>();
+			List<ModelBox> solid = new ArrayList<>();
 
 			for (JsonElement b : GsonHelper.getAsJsonArray(p, "boxes")) {
 				JsonObject box = b.getAsJsonObject();
-				float[] from = floats(GsonHelper.getAsJsonArray(box, "from"));
-				float[] to = floats(GsonHelper.getAsJsonArray(box, "to"));
+				ModelBox shape = ModelBox.read(box, unit);
 				boolean glow = GsonHelper.getAsBoolean(box, "glow", false);
+				Set<String> lit = names(box, "emissive");
+				Set<String> clear = names(box, "glass");
+
+				if (clear.isEmpty()) {
+					solid.add(shape);
+				}
 
 				for (Map.Entry<String, JsonElement> f : GsonHelper.getAsJsonObject(box, "faces").entrySet()) {
 					Direction face = Direction.byName(f.getKey());
@@ -211,14 +249,16 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 					}
 
 					float[] uv = floats(f.getValue().getAsJsonArray());
-					Quad q = quad(from, to, face, uv[0] / texSize[0], uv[1] / texSize[1], uv[2] / texSize[0], uv[3] / texSize[1], tex, glow, -1);
-					quads.add(still == null ? q : new Quad(q.pos, q.uv, q.face, q.texture, q.glow, q.color, still));
+					Quad q = quad(shape.from(), shape.to(), face, uv[0] / texSize[0], uv[1] / texSize[1], uv[2] / texSize[0], uv[3] / texSize[1], tex, glow,
+							-1);
+					quads.add(new Quad(turned(q.pos, shape.turn()), q.uv, facing(q, shape.turn()), tex, glow, -1, still,
+							p.has("strip") ? stripLight : lit.contains(f.getKey()) ? light : null, clear.contains(f.getKey()) ? glass : null));
 				}
 			}
 
 			names.put(GsonHelper.getAsString(p, "name"), parts.size());
 			parts.add(new Part(parent, anim, shapes, anim != null || lamps && shapes != null || parent >= 0 && parts.get(parent).dynamic,
-					anim != null && anim.free || parent >= 0 && parts.get(parent).spins, List.copyOf(quads)));
+					anim != null && anim.free || parent >= 0 && parts.get(parent).spins, List.copyOf(quads), List.copyOf(solid)));
 		}
 
 		Hand hand = null;
@@ -229,25 +269,90 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 			Integer part = names.get(GsonHelper.getAsString(h, "part"));
 
 			if (part != null) {
-				hand = new Hand(part, floats(GsonHelper.getAsJsonArray(h, "pos")));
+				hand = new Hand(part, ModelBox.floats(GsonHelper.getAsJsonArray(h, "pos"), unit));
 			}
 		}
 
 		return new TpModel((int) footprint[0], (int) footprint[1], List.copyOf(parts), hand, GsonHelper.getAsFloat(attach, "rest_ext", 1),
-				GsonHelper.getAsInt(json, "variants", 0), false,
-				GsonHelper.getAsString(json, "shape_key", "none").equals("underground"),
-				attach.has("wire") ? floats(GsonHelper.getAsJsonArray(attach, "wire")) : null);
+				GsonHelper.getAsInt(json, "variants", 0), GsonHelper.getAsString(json, "shape_key", "none").equals("underground"),
+				// Art at the finer scale is drawn for soft corners; what came before has them painted in.
+				json.has("pixels_per_block"), pose(json, GsonHelper.getAsFloat(attach, "rest_ext", 1)),
+				attach.has("wire") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "wire"), unit) : null);
 	}
 
-	private static Anim parseAnim(JsonObject a) {
+	private static @Nullable Identifier id(JsonObject o, String key) {
+		return o.has(key) ? Identifier.parse(GsonHelper.getAsString(o, key)) : null;
+	}
+
+	private static Set<String> names(JsonObject o, String key) {
+		Set<String> out = new HashSet<>();
+		GsonHelper.getAsJsonArray(o, key, new JsonArray()).forEach(e -> out.add(e.getAsString()));
+		return out;
+	}
+
+	private static float[] pose(JsonObject json, float restExt) {
+		float[] out = POSE.clone();
+		out[Driver.ARM_EXT.ordinal()] = restExt;
+		GsonHelper.getAsJsonObject(json, "pose", new JsonObject()).asMap().forEach((k, v) -> out[Driver.of(k).ordinal()] = v.getAsFloat());
+		return out;
+	}
+
+	private static float[] turned(float[] pos, @Nullable Matrix4f by) {
+		if (by == null) {
+			return pos;
+		}
+
+		float[] out = new float[pos.length];
+		Vector3f p = new Vector3f();
+
+		for (int i = 0; i < pos.length; i += 3) {
+			by.transformPosition(p.set(pos[i], pos[i + 1], pos[i + 2]));
+
+			for (int k = 0; k < 3; k++) {
+				// Turned by a right angle, it should lie on the grid again exactly.
+				float whole = Math.round(p.get(k) * 32) / 32f;
+				out[i + k] = Math.abs(p.get(k) - whole) < 1e-3f ? whole : p.get(k);
+			}
+		}
+
+		return out;
+	}
+
+	private static Direction facing(Quad q, @Nullable Matrix4f by) {
+		if (by == null) {
+			return q.face;
+		}
+
+		Vector3f n = by.transformDirection(new Vector3f(q.face.getStepX(), q.face.getStepY(), q.face.getStepZ()));
+		return ModelBox.nearest(n.x, n.y, n.z);
+	}
+
+	/** Where each part stands in the pose it is pictured in. */
+	Matrix4f[] posed() {
+		Matrix4f[] out = new Matrix4f[this.parts.size()];
+
+		for (int i = 0; i < out.length; i++) {
+			Part p = this.parts.get(i);
+			out[i] = p.parent >= 0 ? new Matrix4f(out[p.parent]) : new Matrix4f();
+
+			if (p.anim != null) {
+				p.anim.apply(out[i], p.anim.value(this.pose[p.anim.driver.ordinal()]), 1);
+			}
+		}
+
+		return out;
+	}
+
+	private static Anim parseAnim(JsonObject a, float unit) {
 		String kind = GsonHelper.getAsString(a, "kind");
 		boolean slide = switch (kind) {
 		case "slide" -> true;
 		case "spin", "swing" -> false;
 		default -> throw new JsonParseException("Unknown animation " + kind);
 		};
-		return new Anim(slide, kind.equals("spin"), a.has("pivot") ? floats(GsonHelper.getAsJsonArray(a, "pivot")) : new float[3], floats(GsonHelper.getAsJsonArray(a, "axis")),
-				Driver.of(GsonHelper.getAsString(a, "driver")), GsonHelper.getAsFloat(a, "scale", 1), GsonHelper.getAsFloat(a, "offset", 0),
+		return new Anim(slide, kind.equals("spin"), a.has("pivot") ? ModelBox.floats(GsonHelper.getAsJsonArray(a, "pivot"), unit) : new float[3], floats(GsonHelper.getAsJsonArray(a, "axis")),
+				Driver.of(GsonHelper.getAsString(a, "driver")), GsonHelper.getAsFloat(a, "scale", 1) * (slide ? unit : 1),
+				GsonHelper.getAsFloat(a, "offset", 0) * (slide ? unit : 1),
 				GsonHelper.getAsFloat(a, "rate", 1), GsonHelper.getAsString(a, "wave", "none").equals("tri"));
 	}
 
@@ -292,7 +397,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 		if (!arm) {
 			box(body, color, 0, 0, 0, w * 16, belt ? 4 : height * 16, h * 16);
-			return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body))), null, 1, 0, false, false, null);
+			return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body), List.of())), null, 1, 0, false, false, POSE, null);
 		}
 
 		box(body, color, 4, 0, 4, 12, 9, 12);
@@ -301,8 +406,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		box(boom, color, 7, 9, -8, 9, 11, 9);
 		Anim turn = new Anim(false, false, new float[] {8, 0, 8}, new float[] {0, -1, 0}, Driver.ARM_ROT, 360, 0, 1, false);
 		Anim reach = new Anim(true, false, new float[3], new float[] {0, 0, -1}, Driver.ARM_EXT, 16, -16, 1, false);
-		return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body)), new Part(-1, turn, null, true, false, List.of()),
-				new Part(1, reach, null, true, false, List.copyOf(boom))), new Hand(2, new float[] {8, 7, -8}), 1, 0, false, false, null);
+		return new TpModel(w, h, List.of(new Part(-1, null, null, false, false, List.copyOf(body), List.of()), new Part(-1, turn, null, true, false, List.of(), List.of()),
+				new Part(1, reach, null, true, false, List.copyOf(boom), List.of())), new Hand(2, new float[] {8, 7, -8}), 1, 0, false, false, POSE, null);
 	}
 
 	static int fallbackColor(String name) {

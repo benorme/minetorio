@@ -13,7 +13,9 @@ import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.Volume;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -24,7 +26,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.core.BlockPos;
+import net.minecraft.client.renderer.state.level.BlockOutlineRenderState;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
@@ -45,6 +47,9 @@ public final class Interaction {
 			KeyMapping.Category.register(Throughput.id("factory")));
 	private static final int CLEAR = 0xFFE0A030;
 	private static final int BLOCKED = 0xFFC03028;
+	/** Around the machine looked at: as faint as the game's own outline. */
+	private static final int HOVER = 0x66000000;
+	private static final int HOVER_STRONG = 0xFF57FFE1;
 
 	/** Where the item in hand would be built. Centre in 1/256 tile. */
 	public record Ghost(int proto, int quality, int x, int z, int dir, int w, int d, int height, boolean clear) {
@@ -64,6 +69,7 @@ public final class Interaction {
 		ClientTickEvents.END_CLIENT_TICK.register(Interaction::tick);
 		HudElementRegistry.addLast(Throughput.id("target"), Interaction::hud);
 		LevelRenderEvents.COLLECT_SUBMITS.register(Interaction::outline);
+		LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register(Interaction::hover);
 		Throughput.placer = Interaction::place;
 	}
 
@@ -74,7 +80,7 @@ public final class Interaction {
 
 	/** The view of the core that only this class reads; see {@link #carriage}. */
 	private static final int VIEW = 1;
-	/** Half a carriage across, and its height, in blocks. */
+	/** Half a carriage across, and its height, in tiles. */
 	private static final double HALF_WIDTH = 1;
 	private static final double HEIGHT = 2.6;
 	private static final SectionFrame near = new SectionFrame();
@@ -91,19 +97,21 @@ public final class Interaction {
 			return -1;
 		}
 
-		sim.host.setView(VIEW, view.surface(), mc.player.getBlockX() >> 5, mc.player.getBlockZ() >> 5, 1, 0);
+		sim.host.setView(VIEW, view.surface(), Scale.chunk(mc.player.getBlockX()), Scale.chunk(mc.player.getBlockZ()), 1, 0);
 		sim.host.copySections(VIEW, near);
 
 		if (near.surface != view.surface()) {
 			return -1;
 		}
 
-		Vec3 eye = mc.player.getEyePosition();
+		// All of this in tiles, from the ground up.
+		Vec3 at = mc.player.getEyePosition();
+		Vec3 eye = new Vec3(Scale.tiles(at.x), Scale.tiles(at.y - Surfaces.PART_Y), Scale.tiles(at.z));
 		Vec3 look = mc.player.getLookAngle();
-		double most = mc.player.blockInteractionRange() + 1;
+		double most = Scale.tiles(mc.player.blockInteractionRange()) + 1;
 
 		if (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK) {
-			most = Math.min(most, mc.hitResult.getLocation().distanceTo(eye));
+			most = Math.min(most, Scale.tiles(mc.hitResult.getLocation().distanceTo(at)));
 		}
 
 		int found = -1;
@@ -112,10 +120,10 @@ public final class Interaction {
 			for (int i = 0; i < s.count(Layout.KIND_CARRIAGES); i++) {
 				SectionFrame.Carriage c = s.carriage(i);
 				Protos.EntityProto p = view.sim().entity(c.proto());
-				double at = p == null || c.height() > 0 ? Double.NaN : meets(eye, look, c, Math.max(p.w(), p.h()) / 2.0);
+				double far = p == null || c.height() > 0 ? Double.NaN : meets(eye, look, c, Math.max(p.w(), p.h()) / 2.0);
 
-				if (at < most) {
-					most = at;
+				if (far < most) {
+					most = far;
 					found = c.entity();
 				}
 			}
@@ -132,7 +140,7 @@ public final class Interaction {
 		double fz = -Math.cos(turn);
 		double dx = eye.x - c.x() / 256.0;
 		double dz = eye.z - c.z() / 256.0;
-		double[] from = {dx * fx + dz * fz, eye.y - Surfaces.PART_Y - HEIGHT / 2, dx * -fz + dz * fx};
+		double[] from = {dx * fx + dz * fz, eye.y - HEIGHT / 2, dx * -fz + dz * fx};
 		double[] way = {look.x * fx + look.z * fz, look.y, look.x * -fz + look.z * fx};
 		double[] size = {half, HEIGHT / 2, HALF_WIDTH};
 		double enter = 0;
@@ -172,7 +180,7 @@ public final class Interaction {
 
 		if (view != null && mc.hitResult instanceof BlockHitResult hit && hit.getType() == BlockHitResult.Type.BLOCK
 				&& mc.level.getBlockState(hit.getBlockPos()).is(Throughput.PART)) {
-			e = view.statics().peekAt(view.surface(), hit.getBlockPos().getX(), hit.getBlockPos().getZ());
+			e = view.statics().peekAt(view.surface(), hit.getBlockPos());
 		}
 
 		carriage = view == null ? -1 : carriage(mc, view);
@@ -210,30 +218,34 @@ public final class Interaction {
 		boolean sideways = (dir & 7) == 4;
 		int w = sideways ? p.h() : p.w();
 		int d = sideways ? p.w() : p.h();
-		BlockPos at = hit.getBlockPos();
-		Vec3 aim = hit.getLocation();
+		int tx = Scale.tile(hit.getBlockPos().getX());
+		int tz = Scale.tile(hit.getBlockPos().getZ());
+		double aimX = Scale.tiles(hit.getLocation().x);
+		double aimZ = Scale.tiles(hit.getLocation().z);
 
-		// Against the side of a machine, build beside it.
+		// Against the side of a machine, build on the tile beside it.
 		if (hit.getDirection().getAxis() != Direction.Axis.Y) {
-			at = at.relative(hit.getDirection());
-			aim = Vec3.atCenterOf(at);
+			tx += hit.getDirection().getStepX();
+			tz += hit.getDirection().getStepZ();
+			aimX = tx + 0.5;
+			aimZ = tz + 0.5;
 		}
 
-		int x = centre(at.getX(), aim.x, w);
-		int z = centre(at.getZ(), aim.z, d);
+		int x = centre(tx, aimX, w);
+		int z = centre(tz, aimZ, d);
 		ChunkData.Entity e = new ChunkData.Entity(-1, item.places(), x, z, dir, 0, 0);
 		boolean clear = true;
 
-		for (int tz = e.minZ(p); tz < e.minZ(p) + d; tz++) {
-			for (int tx = e.minX(p); tx < e.minX(p) + w; tx++) {
-				clear &= view.statics().peekAt(view.surface(), tx, tz) == null;
+		for (int cz = e.minZ(p); cz < e.minZ(p) + d; cz++) {
+			for (int cx = e.minX(p); cx < e.minX(p) + w; cx++) {
+				clear &= view.statics().peekAt(view.surface(), cx, cz) == null;
 			}
 		}
 
 		return new Ghost(item.places(), Math.max(0, protos.qualityId(stack.get(Throughput.SIM_QUALITY))), x, z, dir, w, d, p.height(), clear);
 	}
 
-	/** Odd widths centre on the tile, even ones on its edge nearest the aim. */
+	/** Odd widths centre on the tile, even ones on its edge nearest the aim. All in tiles. */
 	private static int centre(int tile, double aim, int size) {
 		return (size & 1) == 1 ? tile * 256 + 128 : (int) Math.round(aim) * 256;
 	}
@@ -254,6 +266,29 @@ public final class Interaction {
 		}
 	}
 
+	/** One outline around the whole machine instead of one of its many blocks; true leaves it to the game. */
+	private static boolean hover(LevelSubmitContext context, BlockOutlineRenderState block) {
+		Minecraft mc = Minecraft.getInstance();
+		ThroughputClient.View view = ThroughputClient.view(mc.level);
+		ChunkData.Entity e = view == null || !mc.level.getBlockState(block.pos()).is(Throughput.PART) ? null
+				: view.statics().peekAt(view.surface(), block.pos());
+		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
+
+		if (p == null) {
+			// What is about to be built has an outline of its own.
+			return ghost(mc) == null;
+		}
+
+		Vec3 cam = context.levelState().cameraRenderState.pos;
+		var pose = context.poseStack();
+		pose.pushPose();
+		pose.translate(Scale.block(e.minX(p)) - cam.x, Surfaces.PART_Y - cam.y, Scale.block(e.minZ(p)) - cam.z);
+		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, Scale.block(e.width(p)), Volume.of(p).top(), Scale.block(e.depth(p))),
+				RenderTypes.lines(), block.highContrast() ? HOVER_STRONG : HOVER, 3, block.isTranslucent());
+		pose.popPose();
+		return false;
+	}
+
 	private static void outline(LevelSubmitContext context) {
 		Ghost g = ghost(Minecraft.getInstance());
 
@@ -264,7 +299,9 @@ public final class Interaction {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		var pose = context.poseStack();
 		pose.pushPose();
-		pose.translate(g.x / 256.0 - g.w / 2.0 - cam.x, Surfaces.PART_Y - cam.y, g.z / 256.0 - g.d / 2.0 - cam.z);
+		pose.translate(g.x * Scale.FX - Scale.blocks(g.w / 2.0) - cam.x, Surfaces.PART_Y - cam.y, g.z * Scale.FX - Scale.blocks(g.d / 2.0) - cam.z);
+		// From here on in tiles.
+		pose.scale(Scale.BLOCKS_PER_TILE, Scale.BLOCKS_PER_TILE, Scale.BLOCKS_PER_TILE);
 		int color = g.clear ? CLEAR : BLOCKED;
 		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.02, 0.02, 0.02, g.w - 0.02, g.height, g.d - 0.02),
 				RenderTypes.lines(), color, 3, true);

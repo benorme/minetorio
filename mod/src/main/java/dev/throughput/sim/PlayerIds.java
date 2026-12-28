@@ -3,6 +3,7 @@ package dev.throughput.sim;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import dev.throughput.Throughput;
+import dev.throughput.world.Scale;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,7 +24,7 @@ import org.jspecify.annotations.Nullable;
 final class PlayerIds {
 	private static final Gson GSON = new Gson();
 
-	/** Where a player last stood on a surface. */
+	/** Where a player last stood on a surface: across it in tiles, up in blocks. */
 	record Place(double x, double y, double z, float yaw, float pitch) {
 	}
 
@@ -91,7 +92,7 @@ final class PlayerIds {
 
 	void remember(ServerPlayer player, int surface) {
 		this.data.places.computeIfAbsent(id(player), k -> new HashMap<>()).put(surface,
-				new Place(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
+				new Place(Scale.tiles(player.getX()), player.getY(), Scale.tiles(player.getZ()), player.getYRot(), player.getXRot()));
 	}
 
 	@Nullable Place place(ServerPlayer player, int surface) {

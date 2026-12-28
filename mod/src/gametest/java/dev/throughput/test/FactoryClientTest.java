@@ -9,6 +9,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -53,8 +54,17 @@ public final class FactoryClientTest implements FabricClientGameTest {
 		context.takeScreenshot(TestScreenshotOptions.of(name + SUFFIX).withSize(1600, 900).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
 	}
 
+	/** "x y z yaw pitch" with places in tiles and heights in tiles from 65, as a command wants it. */
+	private static String blocks(String where) {
+		String[] w = where.split(" ");
+		w[0] = Double.toString(Scale.blocks(Double.parseDouble(w[0])));
+		w[1] = Double.toString(Surfaces.PART_Y + Scale.blocks(Double.parseDouble(w[1]) - Surfaces.PART_Y));
+		w[2] = Double.toString(Scale.blocks(Double.parseDouble(w[2])));
+		return String.join(" ", w);
+	}
+
 	private static void look(TestSingleplayerContext game, ClientGameTestContext context, String where) {
-		game.getServer().runCommand("execute in throughput:surface_0 run teleport @a " + where);
+		game.getServer().runCommand("execute in throughput:surface_0 run teleport @a " + blocks(where));
 		context.waitTicks(5);
 		game.getConnection().waitForChunksRender();
 	}
@@ -121,7 +131,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 
 	/** The whole loop: client asks, sim decides, blocks and meshes follow. */
 	private static void buildAndMine(ClientGameTestContext context, TestSingleplayerContext game) {
-		BlockPos pos = new BlockPos(3, Surfaces.PART_Y, 1);
+		BlockPos pos = new BlockPos(Scale.block(3), Surfaces.PART_Y, Scale.block(1));
 		// Spectators may look but not act.
 		game.getServer().runCommand("gamemode creative @a");
 		look(game, context, "3.5 65 5 180 20");
@@ -135,7 +145,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			}
 
 			// Turned east, straddling the sim chunk border at z = 0.
-			sim.push(Action.build(0, press, pos.getX() * 256 + 128, 0 * 256 + 128, 4));
+			sim.push(Action.build(0, press, 3 * 256 + 128, 0 * 256 + 128, 4));
 		});
 		context.waitFor(mc -> mc.level.getBlockState(pos).is(Throughput.PART), 100);
 		context.waitTicks(3);
@@ -177,7 +187,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 		}
 
 		int middle = (north + 16) / 2;
-		distance(context, game, 14, "review-top-a", "0 " + (90 + (16 - north) / 2) + " " + middle + " 180 89");
+		distance(context, game, Math.min(32, 14 * Scale.BLOCKS_PER_TILE), "review-top-a", "0 " + (90 + (16 - north) / 2) + " " + middle + " 180 89");
 		sleep(400);
 		shot(context, "review-top-b");
 		report(context, "review");
@@ -194,8 +204,8 @@ public final class FactoryClientTest implements FabricClientGameTest {
 
 		// The same view at a usual render distance, then a short one from high up:
 		// whatever lies beyond it can only come from a distant-terrain mod.
-		distance(context, game, 12, "gallery-far12", "0.5 80 18 180 30");
-		distance(context, game, 3, "gallery-far3", "0.5 120 60 180 40");
+		distance(context, game, 12 * Scale.BLOCKS_PER_TILE, "gallery-far12", "0.5 80 18 180 30");
+		distance(context, game, 3 * Scale.BLOCKS_PER_TILE, "gallery-far3", "0.5 120 60 180 40");
 		distance(context, game, DISTANCE, "gallery-restored", "0.5 80 18 180 30");
 		context.runOnClient(mc -> mc.gui.hud.toggle());
 	}
@@ -206,7 +216,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			// Otherwise the server goes on sending the old distance.
 			mc.options.broadcastOptions();
 		});
-		game.getServer().runCommand("execute in throughput:gallery run teleport @a " + where);
+		game.getServer().runCommand("execute in throughput:gallery run teleport @a " + blocks(where));
 
 		// Not waitForChunksRender: it expects every chunk of the new distance at
 		// once, but the server hands them over at its own pace.
@@ -233,7 +243,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 	}
 
 	private static void inGallery(ClientGameTestContext context, TestSingleplayerContext game, String name, String where) {
-		game.getServer().runCommand("execute in throughput:gallery run teleport @a " + where);
+		game.getServer().runCommand("execute in throughput:gallery run teleport @a " + blocks(where));
 		context.waitTicks(3);
 		game.getConnection().waitForChunksRender();
 		shot(context, name);

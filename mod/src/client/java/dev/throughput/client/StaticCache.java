@@ -1,9 +1,11 @@
 package dev.throughput.client;
 
 import dev.throughput.nat.ChunkData;
+import dev.throughput.world.Scale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 
@@ -71,6 +73,11 @@ public final class StaticCache {
 
 	public ChunkData.@Nullable Entity at(int surface, int x, int z) {
 		return at(chunk(surface, x >> 5, z >> 5), x, z);
+	}
+
+	/** The entity a block belongs to; null too while the chunk is not at hand. */
+	public ChunkData.@Nullable Entity peekAt(int surface, BlockPos block) {
+		return peekAt(surface, Scale.tile(block.getX()), Scale.tile(block.getZ()));
 	}
 
 	private static ChunkData.@Nullable Entity at(SimClient.Statics s, int x, int z) {

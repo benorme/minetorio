@@ -4,6 +4,7 @@ import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.util.List;
 import java.util.function.Predicate;
@@ -43,25 +44,28 @@ final class PartModel implements BlockStateModel {
 		ClientLevel client = Minecraft.getInstance().level;
 		ThroughputClient.View view = ThroughputClient.view(client);
 
-		// All of a column is meshed with its lowest block; the rest is only solid.
-		if (view == null || pos.getY() != Surfaces.PART_Y) {
+		int x = Scale.tile(pos.getX());
+		int z = Scale.tile(pos.getZ());
+
+		// All of a tile is meshed with its lowest, north-western block; the rest is only solid.
+		if (view == null || pos.getY() != Surfaces.PART_Y || Scale.block(x) != pos.getX() || Scale.block(z) != pos.getZ()) {
 			return;
 		}
 
-		SimClient.Statics statics = view.statics().chunk(view.surface(), pos.getX() >> 5, pos.getZ() >> 5);
-		ChunkData.Entity e = view.statics().at(view.surface(), pos.getX(), pos.getZ());
+		SimClient.Statics statics = view.statics().chunk(view.surface(), Scale.chunk(pos.getX()), Scale.chunk(pos.getZ()));
+		ChunkData.Entity e = view.statics().at(view.surface(), x, z);
 		Protos all = view.sim().protos();
 		Protos.EntityProto p = null;
 
 		if (e != null) {
 			p = view.sim().entity(e.proto());
 		} else {
-			int ore = all == null ? -1 : view.statics().ore(view.surface(), pos.getX(), pos.getZ());
+			int ore = all == null ? -1 : view.statics().ore(view.surface(), x, z);
 
 			if (ore >= 0) {
 				// Ore is drawn like a one-tile entity named after it.
 				p = new Protos.EntityProto(all.resources.get(ore).name(), 1, 1, 1, 0, 0, 0, 0);
-				e = new ChunkData.Entity(-1, -1, pos.getX() * 256 + 128, pos.getZ() * 256 + 128, 0, 0, 0);
+				e = new ChunkData.Entity(-1, -1, x * 256 + 128, z * 256 + 128, 0, 0, 0);
 			}
 		}
 
@@ -69,10 +73,10 @@ final class PartModel implements BlockStateModel {
 
 		if (p != null) {
 			BakedTpModel model = models.get(p);
-			emit(out, model.cell(model.shape(e), e.dir(), pos.getX() - e.minX(p), pos.getZ() - e.minZ(p)));
+			emit(out, model.cell(model.shape(e), e.dir(), x - e.minX(p), z - e.minZ(p)));
 		}
 
-		emit(out, models.track(statics, pos.getX(), pos.getZ()));
+		emit(out, models.track(statics, x, z));
 	}
 
 	private static void emit(QuadEmitter out, BakedTpModel.BakedQuad[] quads) {
@@ -80,13 +84,16 @@ final class PartModel implements BlockStateModel {
 			for (int i = 0; i < 4; i++) {
 				out.pos(i, q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
 				out.uv(i, q.uv()[i * 2], q.uv()[i * 2 + 1]);
-				out.color(i, q.color());
+				out.color(i, q.color(i, 1));
 			}
 
 			out.nominalFace(q.face());
+			// Turned faces are lit like the direction they are nearest to, and what
+			// gives light like the brightest one: full light alone would still be dimmed.
+			out.shadeDirectionOverride(q.glow() ? Direction.UP : q.face());
 			out.cullFace(null);
 			out.atlas(QuadAtlas.BLOCK);
-			out.chunkLayer(ChunkSectionLayer.CUTOUT);
+			out.chunkLayer(q.glass() ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.CUTOUT);
 			out.animated(q.animated());
 			out.emissive(q.glow());
 			// Smooth lighting assumes geometry inside one block; machines are not.
@@ -108,6 +115,6 @@ final class PartModel implements BlockStateModel {
 
 	@Override
 	public int materialFlags() {
-		return BakedQuad.FLAG_ANIMATED;
+		return BakedQuad.FLAG_ANIMATED | BakedQuad.FLAG_TRANSLUCENT;
 	}
 }
