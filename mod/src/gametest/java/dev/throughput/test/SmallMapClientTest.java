@@ -46,6 +46,9 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 	}
 
 	private void shot(String name) {
+		// The game's messages lie over the same corner.
+		this.context.runOnClient(mc -> mc.gui.toastManager().clear());
+		this.context.waitTick();
 		this.context.takeScreenshot(TestScreenshotOptions.of("map-" + name).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
 	}
 
