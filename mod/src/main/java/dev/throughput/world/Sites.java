@@ -138,7 +138,7 @@ public final class Sites {
 		this.structures = structures;
 		this.random = structures.randomState();
 		this.seed = structures.getLevelSeed();
-		this.land = new Land(Land.Settings.usual(this.seed));
+		this.land = new Land(settings(this.seed));
 		this.height = height;
 		this.zeroX = Scale.tile(structures.getDimensionOrigin().getMiddleBlockX());
 		this.zeroZ = Scale.tile(structures.getDimensionOrigin().getMiddleBlockZ());
@@ -284,7 +284,7 @@ public final class Sites {
 		for (int i = 0; i < TRIES && found.isEmpty(); i++) {
 			Site at = moved(p, i, NEAR_BY);
 
-			if (far(at) >= least(p.ore()) && kind.stream().allMatch(q -> keeps(at, q)) && others.stream().noneMatch(o -> o.meets(at, GAP))) {
+			if (far(at) >= this.land.least(p.ore()) && kind.stream().allMatch(q -> keeps(at, q)) && others.stream().noneMatch(o -> o.meets(at, GAP))) {
 				Found f = look(at, 1);
 				found = f.wrong == 0 ? Optional.of(new Site(p, at.x0, at.z0, f.y)) : found;
 			}
@@ -302,9 +302,9 @@ public final class Sites {
 		return ((s.x0 - this.zeroX) * dx + (s.z0 - this.zeroZ) * dz) / d <= d / 2 - s.level() - GAP / 2;
 	}
 
-	/** Tiles from where a player starts to the first of a kind that is not to be had at once. */
-	static int least(Land.Ore ore) {
-		return ore == Land.Ore.URANIUM ? 400 : ore == Land.Ore.OIL ? 300 : 0;
+	/** As measured, but uranium and oil are something to set out for. */
+	static Land.Settings settings(long seed) {
+		return Land.Settings.usual(seed).withLeast(Land.Ore.URANIUM, 400).withLeast(Land.Ore.OIL, 300);
 	}
 
 	/** The height of the ground that suits a place best, and how much is wrong with the place, 0 if it will do. */

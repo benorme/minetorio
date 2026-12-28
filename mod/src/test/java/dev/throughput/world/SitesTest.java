@@ -154,14 +154,16 @@ class SitesTest {
 			long took = System.nanoTime() - start;
 			fields.removeIf(s -> Math.abs(Scale.block(s.x()) - mx) > half || Math.abs(Scale.block(s.z()) - mz) > half);
 			int half2 = half / Scale.BLOCKS_PER_TILE;
-			long patches = sites.land.patches(-half2, -half2, half2, half2).stream().filter(p -> Math.abs(p.x()) < half2 && Math.abs(p.z()) < half2)
-					.filter(p -> p.first() || Math.hypot(p.x(), p.z()) >= Sites.least(p.ore())).count();
+			long patches = sites.land.patches(-half2, -half2, half2, half2).stream().filter(p -> Math.abs(p.x()) < half2 && Math.abs(p.z()) < half2).count();
 			System.out.printf("MAP seed %d: %.1f km² of land, %d fields, %.1f to a km²; the generator means %.1f; %.0f ms%n", seed, 16.0 * land / all, fields.size(),
 					fields.size() / (16.0 * land / all), patches / 16.0, took / 1e6);
 			there += fields.size();
 			meant += (double) patches * land / all;
 
 			for (Sites.Site a : fields) {
+				double far = Math.hypot(Scale.block(a.x()) - mx, Scale.block(a.z()) - mz);
+				assertTrue(a.patch().ore() != Land.Ore.URANIUM || far > 780, a + " is at " + far);
+				assertTrue(a.patch().ore() != Land.Ore.OIL || far > 580, a + " is at " + far);
 				assertTrue(fields.stream().noneMatch(b -> b != a && b.meets(a, 0)), "seed " + seed + ": " + a + " touches another");
 			}
 		}
