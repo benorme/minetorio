@@ -115,6 +115,8 @@ extern "C" {
 #define TP_SHAPE_SOUTH 4
 #define TP_SHAPE_WEST 8
 #define TP_SHAPE_CLIFF_WAYS 20
+#define TP_SHAPE_CLIFF_LOOSE_FROM 32
+#define TP_SHAPE_CLIFF_LOOSE_TO 64
 #define TP_SHAPE_STOPPED 0x8000
 #define TP_ORE 8
 #define TP_WIRE 28

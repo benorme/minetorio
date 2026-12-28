@@ -493,7 +493,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 11)
+## 12. C ABI (`tp-ffi`, version 12)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -564,7 +564,8 @@ green), and track (both ends, their directions and layers, kind). Wires and trac
 several chunks are listed by each. Positions are those of the footprint on its tiles, except for
 trees and all that is inert: trees, rocks and the rims of craters stand off the grid, and are told
 as they stand. The world keeps the ways of its cliffs in a table of their own (`World::cliffs`), read when a chunk is asked for and by nothing
-in the tick.
+in the tick. The code of a cliff also says at which of its ends no other carries on: looked up then, too, and
+when one is taken away, which is told as a change of the two beside it.
 
 **Entity query.** A head (class, state, progress, a class-independent status), the inventories
 with their slots, and a list of facts `{key, unit, value i64}`. The unit says how to print a
@@ -758,6 +759,14 @@ game chunk (`OreField`). Lumps stand on it up to 32 blocks from the player (`Dis
 A rock is drawn like a tree and wears one of a few looks by its place (`Wild`, which both sides read). One bumps into
 what is drawn: `art/build.py` works out from model and texture how high each look stands over every quarter of a block
 (`heights`), and a block of the footprint is as high as the rock over it if that covers a third of it (`Volume`).
+
+**Cliffs and what others left.** Which piece a cliff takes and how it is turned is one rule for both sides (`Cliff`), tested
+against the art's own answers. A piece fills 4 by 4 tiles where the core knows of 2 by 1, so a cliff also gets those tiles
+of its cell that nothing else has (`Tiles.cliffs`): one bumps into them, and pointing at any of them means the cliff. A piece
+of a crater's rim lies off the grid and may reach into the next chunk of the core, so on a planet with craters the server
+asks for the rims of the eight chunks around too. Ruins and the crashed ship stand like trees, by quarters or halves of a turn.
+For all of these the art gives the blocks as a table (`Solid`), roofs too: under one the ground is left as it is, and one
+walks through. No far version is used for any of them.
 
 *Ore that dwindles.* The core sends an event when a tile is used up, none when it has less: every
 drill at work would send them without end. So the client looks at its cached chunks with ore again in turn, one every

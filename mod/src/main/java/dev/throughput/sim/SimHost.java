@@ -70,6 +70,8 @@ public final class SimHost implements AutoCloseable {
 	}
 
 	private static final int CACHED_CHUNKS = 2048;
+	private final ConcurrentHashMap<ChunkKey, ChunkData> data = new ConcurrentHashMap<>();
+	/** What stands on their tiles, worked out from that. */
 	private final ConcurrentHashMap<ChunkKey, Tiles> chunks = new ConcurrentHashMap<>();
 	/** The lie of the land in them, which outlives what is built there. */
 	private final ConcurrentHashMap<ChunkKey, Relief> reliefs = new ConcurrentHashMap<>();
@@ -455,28 +457,35 @@ public final class SimHost implements AutoCloseable {
 		};
 	}
 
+	/** In this order: one who works out tiles meanwhile did so from what was true before, and theirs go last. */
+	private void drop(ChunkKey key) {
+		this.data.remove(key);
+		this.chunks.remove(key);
+	}
+
 	/** Drops cached chunks an event made stale, before anyone is told of it. */
 	private void forget(SimEvent event) {
 		switch (event) {
 		case SimEvent.SurfaceCreated s -> {
+			this.data.clear();
 			this.chunks.clear();
 			this.reliefs.clear();
 		}
 		case SimEvent.TilesChanged t -> {
-			this.chunks.remove(new ChunkKey(t.surface(), t.cx(), t.cz()));
+			drop(new ChunkKey(t.surface(), t.cx(), t.cz()));
 
 			// The shape of a lake reaches into the chunks beside it.
 			for (int i = 0; i < 9; i++) {
 				this.reliefs.remove(new ChunkKey(t.surface(), t.cx() + i % 3 - 1, t.cz() + i / 3 - 1));
 			}
 		}
-		case SimEvent.OreGone o -> this.chunks.remove(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
+		case SimEvent.OreGone o -> drop(new ChunkKey(o.surface(), o.x() >> 5, o.z() >> 5));
 		case SimEvent.EntityEvent e -> {
 			Protos.EntityProto p = this.protos.entity(e.entity().proto());
 
 			for (int cz = p == null ? 1 : e.entity().minZ(p) >> 5; p != null && cz <= e.entity().minZ(p) + e.entity().depth(p) - 1 >> 5; cz++) {
 				for (int cx = e.entity().minX(p) >> 5; cx <= e.entity().minX(p) + e.entity().width(p) - 1 >> 5; cx++) {
-					this.chunks.remove(new ChunkKey(e.surface(), cx, cz));
+					drop(new ChunkKey(e.surface(), cx, cz));
 				}
 			}
 		}
@@ -760,13 +769,24 @@ public final class SimHost implements AutoCloseable {
 			this.chunks.clear();
 		}
 
-		return this.chunks.computeIfAbsent(new ChunkKey(surface, cx, cz), k -> read(k.surface, k.cx, k.cz));
+		return this.chunks.computeIfAbsent(new ChunkKey(surface, cx, cz), k -> tiles(data(k.surface, k.cx, k.cz), k.surface));
 	}
 
 	/** The same as the core has it this moment. No event tells of ore as it dwindles, only of what is used up. */
 	public Tiles read(int surface, int cx, int cz) {
-		ChunkData data = this.world.queryChunk(surface, cx, cz);
+		return tiles(this.world.queryChunk(surface, cx, cz), surface);
+	}
 
+	/** As the core told it when it was first asked for. */
+	private ChunkData data(int surface, int cx, int cz) {
+		if (this.data.size() > CACHED_CHUNKS) {
+			this.data.clear();
+		}
+
+		return this.data.computeIfAbsent(new ChunkKey(surface, cx, cz), k -> this.world.queryChunk(k.surface, k.cx, k.cz));
+	}
+
+	private Tiles tiles(ChunkData data, int surface) {
 		// Where there are craters, the pieces of their rims reach into the next chunk.
 		if (this.rules.planet(surface) != Planet.VOLCANIC) {
 			return new Tiles(data, this.protos);
@@ -779,7 +799,7 @@ public final class SimHost implements AutoCloseable {
 				continue;
 			}
 
-			for (ChunkData.Entity e : this.world.queryChunk(surface, cx + i % 3 - 1, cz + i / 3 - 1).entities) {
+			for (ChunkData.Entity e : data(surface, data.cx + i % 3 - 1, data.cz + i / 3 - 1).entities) {
 				Protos.EntityProto p = this.protos.entity(e.proto());
 				Cliff c = p == null || p.entityClass() != Layout.CLASS_INERT ? null : Volume.of(p).cliff();
 
@@ -802,7 +822,7 @@ public final class SimHost implements AutoCloseable {
 			ChunkData[] around = new ChunkData[9];
 
 			for (int i = 0; i < 9; i++) {
-				around[i] = chunk(k.surface, k.cx + i % 3 - 1, k.cz + i / 3 - 1).data();
+				around[i] = data(k.surface, k.cx + i % 3 - 1, k.cz + i / 3 - 1);
 			}
 
 			return this.rules.relief(around, k.surface);

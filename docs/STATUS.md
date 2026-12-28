@@ -18,7 +18,7 @@ It holds:
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 11: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 12: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
@@ -29,7 +29,8 @@ It holds:
   mixed inside a tile, solid below, each planet with its own look, sky, fog and weather; hills and seas past the
   explored edge (`docs/DESIGN.md` §15, "Natural ground").
   Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").
-  Still in old art: cliffs, ruins, creatures. Attackers are not drawn at all (the frame does not carry them).
+  Cliffs, crater rims, ruins and the crashed ship lie by rule too ("Cliffs and what others left"), and one walks through a hall.
+  Still in old art: creatures. Attackers are not drawn at all (the frame does not carry them).
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
   `laying.json`), not drawn from their models. Concrete, stone path, foundation, ice platform and soils have
@@ -71,9 +72,9 @@ Things that will bite when merging:
    world (both on `land/native-building`). Minecraft's own water with deep lakes and the more
    natural world are done since 2026-12-28, as are walls that connect, one outline a machine and pick-block.
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
-   recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
-   fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, creatures and asteroids (numbers from 600),
-   Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
+   recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons,
+   fish, cliffs, Fulgora's ruins and the crashed ship are in the game since 2026-12-28. Drawn and not wired in: creatures and
+   asteroids (numbers from 600). Not started: effects, the look of screens, sounds.
    With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
 6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
    the whole tick takes 0.420 ms in the median, the worst of 18,000 ticks 0.80 ms (five runs of 3,600 after 600 to
