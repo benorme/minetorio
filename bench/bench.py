@@ -269,6 +269,13 @@ def journey(path, speeds):
     return out
 
 
+def way_off(what, game):
+    """A tick sooner or later is allowed: as far as it goes in one, as much as it brakes in one."""
+    if what.startswith("braking"):
+        return max(0.1, game["top speed"] / 60 * 1.05)
+    return max(0.3 if "speed after" in what else 0.05, game[what] * SHARE)
+
+
 def compare(scene, game, ours):
     """Rows of (key, game, ours, apart); a figure is red if it is too far off."""
     for who, r in (("the game", game), ("ours", ours)):
@@ -278,7 +285,7 @@ def compare(scene, game, ours):
     rows = []
     for name in game.get("paths", {}):
         x, y = (journey(r["paths"][name], r["speeds"][name]) for r in (game, ours))
-        rows += [((1, name, k if name == "engine" else name + ", " + k), x[k], y[k], abs(x[k] - y[k]) > max(0.1, x[k] * SHARE)) for k in x]
+        rows += [((1, name, k if name == "engine" else name + ", " + k), x[k], y[k], abs(x[k] - y[k]) > way_off(k, x)) for k in x]
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):
