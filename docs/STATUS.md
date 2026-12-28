@@ -9,15 +9,16 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-555 Rust and 127 Java tests pass, `check-world` 21 of 21, the real save imports
+567 Rust and 128 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`25298e800f312055`), ten minutes of the factory are held against the real game's own figures, and the client tests
-pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b). What has been committed since is notes.
+(`47aba8f30254f6e2`), ten minutes of the factory are held against the real game's own figures, and the client tests
+pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
+(snapshot 23) have been checked without a window only.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 22.
+  combat and space, all in one world of nine stages a tick. Snapshot version 23.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
@@ -60,7 +61,7 @@ this order, one at a time, each with the full check:
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 22. Give each change of format the next number, in
+- **Snapshot version.** `main` says 23. Give each change of format the next number, in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
@@ -189,7 +190,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-22.tps`, imported on 2026-12-28 at snapshot version 22. A change of version means
+  `local/world/huel-23.tps`, imported on 2026-12-28 at snapshot version 23. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
