@@ -188,8 +188,8 @@ public final class Hologram {
 			TextureAtlasSprite plain = Models.current().plain();
 			Matrix4f at = place(p.arrow(dir), h.top, w, d, -x, -y, -z);
 			out.submitCustomGeometry(pose, textured, (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 1));
-			// Behind the shape, or behind whatever else stands there, it shows through, as a name does.
-			out.submitCustomGeometry(pose, RenderTypes.textSeeThrough(TextureAtlas.LOCATION_BLOCKS), (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 0.45f));
+			// Over the shape and whatever else stands before it, it shows through, as a name does.
+			out.order(1).submitCustomGeometry(pose, RenderTypes.textSeeThrough(TextureAtlas.LOCATION_BLOCKS), (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 0.7f));
 		}
 
 		pose.pushPose();
