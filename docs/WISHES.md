@@ -29,7 +29,7 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 | 10 | Arms do not clip into what stands beside them | the arm bends at its joints: cuts of 112 cm become 5 cm at most, by calculation; being built. Its sliding together waits for the owner's yes |
 | 11 | What one bumps into fits what one sees, for every object | trees done; measured for the rest (solar panels, poles, signals, assemblers stop one too early); after the arms, from the drawn bodies |
 | 12 | Pick-block takes the item of what one points at. Written once, and it does not work for the owner: find out why, in creative and in survival, for machines, belts, track, floors, trains | begun. By the code it works in creative for machines, belts and arms, not for trains, floors, ore and 1,817 pieces of track |
-| 13 | Are trains too fast? **Measure against the real game first**; if they are right, leave them | **measured: speeds are right** (82.8 tiles a second at most in both). They stop too late, 3 to 11 % more track: `land/braking` |
+| 13 | Are trains too fast? **Measure against the real game first**; if they are right, leave them | **measured: speeds are right** (82.8 tiles a second at most in both). They stopped too late, 3 to 11 % more track: mended, in the main version |
 | 14 | Better movement of biters | not begun |
 | 15 | Placing shows the thing itself in faint glowing blue, with an arrow if it has a direction, and not only a mark on the highlight | begun, together with laying a row by holding the button (today a menu opens after the first piece) |
 | 16 | A general round of polish: play it, look for what is unfinished, list it here | not begun |
