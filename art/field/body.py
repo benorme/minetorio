@@ -239,7 +239,7 @@ def lit(n):
 # ---- the far version -------------------------------------------------------------------
 def cast(b, parts, pal, plane, at):
     """One sheet that shows `parts` as they look from above ("top": seen from there only, lying at height `at`) or from
-    the side ("side", in the plane x = `at`, seen from both). Each spot shows the texel nearest to the viewer."""
+    the side ("side", in the plane x = `at`, seen from both) or from ahead ("front", z = `at`, both too). Each spot shows the texel nearest to the viewer."""
     seen = {}
     for p in parts:
         for x in p.boxes:
@@ -255,7 +255,7 @@ def cast(b, parts, pal, plane, at):
                             continue
                         q = tuple(v + .5 for v in x.texel_pos(d, i, j))
                         q = spin(q, x.rot) if x.rot else q
-                        u, v, near = (q[0], q[2], q[1]) if plane == "top" else (q[2], -q[1], q[0])
+                        u, v, near = {"top": (q[0], q[2], q[1]), "side": (q[2], -q[1], q[0]), "front": (q[0], -q[1], -q[2])}[plane]
                         k = math.floor(u), math.floor(v)
                         if k not in seen or near > seen[k][0]:
                             seen[k] = near, t
@@ -265,5 +265,7 @@ def cast(b, parts, pal, plane, at):
         return Paint(lambda f: [f.set(x1 - 1 - x if back else x - x0, y - y0, t) for (x, y), (_, t) in seen.items()] and None)
     if plane == "top":
         b.box((x0, at - 1, y0), (x1, at, y1), None, up=draw(False), solid=False).raw = True
+    elif plane == "front":                          # seen from the south, east is on the right
+        b.box((x0, -y1, at), (x1, -y0, at + 1), None, north=draw(True), south=draw(False), solid=False).raw = True
     else:                                           # seen from the west, south is on the right
         b.box((at, -y1, x0), (at + 1, -y0, x1), None, west=draw(False), east=draw(True), solid=False).raw = True

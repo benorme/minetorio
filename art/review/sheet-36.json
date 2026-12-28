@@ -132,13 +132,13 @@
       ],
       "steps": [
        1.7,
-       2.2,
-       3.0,
-       4.0,
+       2.4,
+       3.6,
+       4.8,
        1.7,
-       2.0,
-       2.8,
-       3.8
+       2.3,
+       3.2,
+       4.4
       ]
      }
     },
@@ -150,42 +150,42 @@
        [
         "small",
         "small-biter",
-        1.9
+        1.8
        ],
        [
         "medium",
         "medium-biter",
-        2.4
+        2.5
        ],
        [
         "big",
         "big-biter",
-        3.3
+        3.7
        ],
        [
         "behemoth",
         "behemoth-biter",
-        4.4
+        5.0
        ],
        [
         "small",
         "small-spitter",
-        1.9
+        1.8
        ],
        [
         "medium",
         "medium-spitter",
-        2.3
+        2.4
        ],
        [
         "big",
         "big-spitter",
-        3.1
+        3.3
        ],
        [
         "behemoth",
         "behemoth-spitter",
-        4.2
+        4.5
        ]
       ]
      }

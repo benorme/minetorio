@@ -177,7 +177,7 @@ def heath(x, z):
     return "coarse_dirt" if noise(x, z, 6, 11) + .35 * noise(x, z, 2, 5) > .78 else "grass_block_top"
 
 
-def about(lib, key, w, h, az, el, size, fov=38, pose=None, person=True, ground=heath, up=.42, back=2.5):
+def about(lib, key, w, h, az, el, size, fov=38, pose=None, person=True, ground=heath, up=.42, back=1.75):
     """A thing seen from `az` degrees round (0 is its front) and `el` above the ground, with a player at its side."""
     s = Scene(lib).ground(ground, -48, -48, 48, 48)
     s.put(key, 0, 0, 0, 0, 1, pose)
@@ -206,7 +206,7 @@ def creature(lib, key, w, size=1.2, up=.42, ground="heath"):
                  beside(*(about(lib, key, third, round(third * .78), az, el, size, 42, person=False, ground=at, up=up) for az, el in ((0, 9), (90, 7), (30, 62)))), gap=6)
 
 
-def sizes(lib, w, keys, names, steps, h=560, dist=11, fov=20, turn=2, ground="heath"):
+def sizes(lib, w, keys, names, steps, h=620, fov=20, turn=5, ground="heath"):
     """All sizes of one kind in a row on one ground, beside a player."""
     s = Scene(lib).ground(heath if ground == "heath" else lambda x, z: ground, -56, -48, 56, 40)
     across, spots, x = sum(steps), [], -sum(steps) / 2
@@ -221,11 +221,11 @@ def sizes(lib, w, keys, names, steps, h=560, dist=11, fov=20, turn=2, ground="he
     return labelled(im, [(w / 2 + p / view * w, h - 24, n) for p, n in zip(spots, names)], 26)
 
 
-def outlines(lib, w, rows, h=250, dist=30, view=30):
+def outlines(lib, w, rows, h=270, dist=30, view=27):
     """Only the outline, from 60 blocks away: what a player at the wall has to know them by. `rows` is [(name, key, step)]."""
     out = []
     for far, words in ((999, "near version"), (0, "far version")):
-        for turn in (2, 0):
+        for turn in (6, 8):
             s = Scene(lib)
             x = -sum(r[2] for r in rows) / 2
             spots = []
@@ -234,13 +234,13 @@ def outlines(lib, w, rows, h=250, dist=30, view=30):
                 spots.append((x + step / 2, name))
                 x += step
             fov = 2 * math.degrees(math.atan(view / 2 / dist * h / w))
-            im = s.eye(w, h, (0, 2.6, dist), 0, 0, fov, far).convert("RGB")
+            im = s.eye(w, h, (0, 2.1, dist), 0, 0, fov, far).convert("RGB")
             sky = im.getpixel((2, 2))
             px = im.load()
             for j in range(h):
                 for i in range(w):
                     px[i, j] = (206, 209, 211) if px[i, j] == sky else (22, 23, 25)
-            out.append(labelled(im, [(110, 22, words)] + [(w / 2 + p / view * w, h - 18, n) for p, n in spots], 20))
+            out.append(labelled(im, [(110, 22, words)] + [(w / 2 + p / view * w, 22, n) for p, n in spots], 20))
     return stack(*out, gap=4)
 
 
@@ -260,8 +260,8 @@ def swarm(lib, w, count=260, h=1300):
     for x in range(-34, 34):
         for z in (-1, -2):
             s.put("stone-wall", x + .5, z + .5, joined, 0)
-    for x in range(-28, 29, 7):
-        s.put("gun-turret" if x % 2 else "laser-turret", x + 1, 1.5, 0, 0)
+    for x in range(-29, 29, 7):
+        s.put("gun-turret" if x % 2 else "laser-turret", x + 1, .5, 0, 0)
     kinds = [("medium-biter", .20), ("big-biter", .30), ("big-spitter", .24), ("behemoth-biter", .10), ("behemoth-spitter", .08), ("medium-spitter", .08)]
     put = []
     i = 0
@@ -279,7 +279,7 @@ def swarm(lib, w, count=260, h=1300):
             continue
         put.append((x, z, r))
         s.put(key, x, z, 0, 8 + round((h01(i, 9, 3) - .5) * 3 - x / 26), 1, {"travel": 9 * t, "attack": .5 if z > -7 and t > .5 else 0})
-    im = s.eye(w, h, (1.5, 5.2, 4.5), 2, -10, 60)
+    im = s.eye(w, h, (-1.5, 12.5, 8), 0, -21, 58)
     return labelled(im, [(w / 2, 28, "%d creatures, walls and turrets: %s quads drawn" % (len(put), format(s.drawn, ",")))], 26)
 
 
