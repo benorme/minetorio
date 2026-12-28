@@ -37,8 +37,8 @@ public record FieldFeature() implements Feature {
 	private static final int ROUND = Sites.FLAT + Sites.HILL / Scale.BLOCKS_PER_TILE + 1;
 	private static final int SIDE = CHUNK + 2 * ROUND;
 	private static final float DIAGONAL = 1.41421f;
-	/** Tiles round a well of oil on which nothing grows, for the most part: a pumpjack has room there, and a well is seen from above in a forest too. */
-	private static final float BARREN = 3;
+	/** Tiles round a well of oil on which nothing grows, for the most part: a pumpjack has room there, up to its top under the crowns of the trees around, and a well is seen from above in a forest too. */
+	private static final float BARREN = 5;
 	/** How thick what lies on the rock is. */
 	private static final int SOIL = 3;
 

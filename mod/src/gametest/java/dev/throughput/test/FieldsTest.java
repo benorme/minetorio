@@ -11,6 +11,7 @@ import dev.throughput.sim.Action;
 import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.FieldBlock;
+import dev.throughput.world.Obstacles;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Sites;
 import dev.throughput.world.Surfaces;
@@ -527,15 +528,23 @@ public final class FieldsTest implements FabricClientGameTest {
 
 			throw new AssertionError("no well");
 		});
-		wants(host(s -> {
-			for (BlockPos p : BlockPos.betweenClosed(Scale.block(well[0]) - 2, oil.y + 1, Scale.block(well[1]) - 2, Scale.block(well[0]) + 3, oil.y + 4, Scale.block(well[1]) + 3)) {
-				if (!s.overworld().getBlockState(p).canBeReplaced()) {
-					return false;
+		int[] room = host(s -> {
+			int[] n = new int[2];
+			Protos.EntityProto p = SimHost.active().protos().entity(proto("pumpjack"));
+
+			for (int z = oil.z - oil.reach & ~1; z <= oil.z + oil.reach; z += 2) {
+				for (int x = oil.x - oil.reach & ~1; x <= oil.x + oil.reach; x += 2) {
+					if (field(s.overworld(), new BlockPos(x, oil.y, z), Land.Ore.OIL)) {
+						ChunkData.Entity e = new ChunkData.Entity(-1, proto("pumpjack"), Scale.tile(x) * 256 + 128, Scale.tile(z) * 256 + 128, 0, 0, 0);
+						n[Obstacles.clear(s.overworld(), oil.y + 1, e, p, (a, b) -> false) ? 0 : 1]++;
+					}
 				}
 			}
 
-			return true;
-		}), "there is room for a pumpjack at a well");
+			return n;
+		});
+		Throughput.LOG.info("FIELDS a pumpjack has room at {} wells and none at {}", room[0], room[1]);
+		wants(room[1] == 0, "there is room for a pumpjack at every well");
 		stand(Scale.block(well[0]) - 6, oil.y + 5, Scale.block(well[1]) + 9, Scale.block(well[0]), oil.y, Scale.block(well[1]));
 		int id = place("pumpjack", oil.y + 1, well[0] - 1, well[1] - 1, 0).id();
 		int normal = host(s -> SimHost.active().protos().resources.stream().filter(r -> r.name().equals("crude-oil")).findFirst().orElseThrow().normal());
