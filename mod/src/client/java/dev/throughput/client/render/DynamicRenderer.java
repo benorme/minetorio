@@ -1400,6 +1400,8 @@ public final class DynamicRenderer {
 	/** How far one may have gone since it was aimed at, in the core's units, and how high it is hit, as a part of its height. */
 	private static final long AIMED = 2 * Layout.FX;
 	private static final float AIM = 0.85f;
+	/** Where the side of a thing is hit, as a part of the way from its middle to the edge of its footprint. */
+	private static final float SIDE = 0.8f;
 	/** Ints to a creature that may be hit. */
 	private static final int TARGET = 5;
 	private final float[] aimed = new float[3];
@@ -1605,16 +1607,40 @@ public final class DynamicRenderer {
 
 		ChunkData.Entity e = view.statics().peekAt(view.surface(), fromX >> 8, fromZ >> 8);
 		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
-		float[] muzzle = p == null ? null : this.models.get(p).model.muzzle();
-		float ahead = muzzle == null ? SPIT_AHEAD : muzzle[0] * BakedTpModel.BLOCK;
 		float x = (float) (fromX * (double) FX - c.cx * Scale.CHUNK);
 		float z = (float) (fromZ * (double) FX - c.cz * Scale.CHUNK);
+		float ahead = SPIT_AHEAD;
+		float up = SPIT_HEIGHT;
+
+		if (p != null && p.entityClass() == Layout.CLASS_TURRET) {
+			BakedTpModel m = this.models.get(p);
+			TpModel.Muzzle muzzle = m.muzzle();
+			double turn = m.turns(e.dir()) * 2 * Math.PI;
+			float sin = (float) Math.sin(turn);
+			float cos = (float) Math.cos(turn);
+			x += (muzzle.east() * cos - muzzle.south() * sin) * BakedTpModel.BLOCK;
+			z += (muzzle.east() * sin + muzzle.south() * cos) * BakedTpModel.BLOCK;
+			ahead = muzzle.ahead() * BakedTpModel.BLOCK;
+			up = muzzle.up() * BakedTpModel.BLOCK;
+		}
+
 		aim(toX, toZ);
-		float dx = (toX - fromX) * FX + this.aimed[0];
-		float dz = (toZ - fromZ) * FX + this.aimed[2];
+		float dx = (float) (toX * (double) FX - c.cx * Scale.CHUNK) + this.aimed[0] - x;
+		float dz = (float) (toZ * (double) FX - c.cz * Scale.CHUNK) + this.aimed[2] - z;
 		float part = Math.min(0.8f, ahead / Math.max(0.01f, (float) Math.hypot(dx, dz)));
-		c.volley.add(effects(), look, x + dx * part, muzzle == null ? SPIT_HEIGHT : muzzle[1] * BakedTpModel.BLOCK, z + dz * part, x + dx, z + dz,
-				this.aimed[1], leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
+		float whole = 1;
+		ChunkData.Entity at = this.aimed[1] > 0 ? null : view.statics().peekAt(view.surface(), toX >> 8, toZ >> 8);
+		Protos.EntityProto struck = at == null ? null : view.sim().entity(at.proto());
+
+		if (struck != null) {
+			// What is as large as a nest is hit on the near side, not in its middle.
+			float w = (at.dir() & 4) == 0 ? struck.w() : struck.h();
+			float h = (at.dir() & 4) == 0 ? struck.h() : struck.w();
+			float half = Scale.BLOCKS_PER_TILE * SIDE / 2f;
+			whole = Math.max(part, 1 - Math.min(half * w / Math.max(0.01f, Math.abs(dx)), half * h / Math.max(0.01f, Math.abs(dz))));
+		}
+
+		c.volley.add(effects(), look, x + dx * part, up, z + dz * part, x + dx * whole, z + dz * whole, this.aimed[1], leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
 	}
 
 	/** What the last whole frame cost the processor here, in ms. */
