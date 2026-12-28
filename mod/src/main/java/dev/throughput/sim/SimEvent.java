@@ -42,8 +42,8 @@ public sealed interface SimEvent {
 	record ResearchFinished(int force, int tech, int level) implements SimEvent {
 	}
 
-	/** Tile coordinates. */
-	record OreGone(int surface, int x, int z) implements SimEvent {
+	/** Tile coordinates, and what was mined there. */
+	record OreGone(int surface, int x, int z, int resource) implements SimEvent {
 	}
 
 	/** A speaker started or stopped, or its value changed. */
@@ -197,8 +197,8 @@ public sealed interface SimEvent {
 				o += 7;
 			}
 			case Layout.EV_ORE_GONE -> {
-				out.accept(new OreGone(u16(s, o), s.get(Layout.I32, o + 2), s.get(Layout.I32, o + 6)));
-				o += 10;
+				out.accept(new OreGone(u16(s, o), s.get(Layout.I32, o + 2), s.get(Layout.I32, o + 6), u8(s, o + 10)));
+				o += 11;
 			}
 			case Layout.EV_SPEAKER -> {
 				out.accept(new Speaker(s.get(Layout.I32, o), u8(s, o + 4) != 0, s.get(Layout.I32, o + 5)));

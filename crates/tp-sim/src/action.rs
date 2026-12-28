@@ -252,8 +252,8 @@ state_enum! {
         /// An item lost its place on a belt that was changed.
         7 => ItemSpilled { surface: SurfaceId, pos: Pos, stack: ItemStack },
         8 => ResearchFinished { force: ForceId, tech: u16, level: u32 },
-        /// The ore on a tile (tile coordinates) is used up.
-        9 => OreGone { surface: SurfaceId, x: i32, y: i32 },
+        /// The ore on a tile (tile coordinates) is used up; which it was, nobody can ask any more.
+        9 => OreGone { surface: SurfaceId, x: i32, y: i32, kind: ResourceId },
         // --- circuits ---
         /// A speaker starts or stops. `value` is the signal its condition
         /// looks at. What to play or show is in its settings.

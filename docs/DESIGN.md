@@ -557,7 +557,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 24), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 30), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -572,7 +572,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 16)
+## 12. C ABI (`tp-ffi`, version 17)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -896,7 +896,10 @@ takes the prototypes and what has been researched from an export or a world file
 - *A field's blocks* (`FieldBlock`) are the ground itself: what it looks like below, which ore, how much, in 32 steps.
   They need no core. A drill's area is told from them (`SetOre`), each tile with its own ore and amount, for a well its
   share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
-  tile used up becomes the bare ground, or when its chunk loads next (`Spent`). Uranium and oil take a drill.
+  tile used up (`OreGone`, which says what ore it was) becomes the bare ground, or when its chunk loads next (`Spent`). Uranium and oil take a drill.
+- *Finding one.* `/throughput field` tells everybody how far and in which direction the nearest iron, copper, coal and stone lie, past
+  those that are mined out as far as loaded land shows it. Uranium and oil take cheats: they are to be found. `Sites.fields` gives
+  the fields of an area with kind, size and amount, for a map; which of them somebody has been near is for the map to know.
 - *Digging a field by hand* (`Dig`) gives a piece and takes one unit from the tile; the block stays, and with the last unit
   the whole tile becomes bare ground. If the core has the tile, it counts (`SetOre`). If not, the blocks do, without anything
   saved: a tile goes down a step with the chance of one in the units between the two steps, so on the whole it gives

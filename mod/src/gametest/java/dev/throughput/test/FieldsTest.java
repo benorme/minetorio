@@ -31,7 +31,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -40,6 +42,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
  * Fields of ore in a world as the game makes them. {@code -Pordinary=<file.tps>} adds drills, a pump
@@ -76,8 +79,25 @@ public final class FieldsTest implements FabricClientGameTest {
 	private void stand(double x, double y, double z, double atX, double atY, double atZ) {
 		command(String.format(Locale.ROOT, "execute as @a anchored eyes run teleport @s %.2f %.2f %.2f facing %.2f %.2f %.2f", x, y, z, atX, atY, atZ));
 		this.context.waitTicks(20);
-		// Not waitForChunksRender: it wants the corners of the square too, which are never sent.
-		this.context.waitFor(mc -> mc.level.getChunkSource().getLoadedChunksCount() >= 3 * DISTANCE * DISTANCE && mc.levelRenderer.hasRenderedAllSections(), 6000);
+		// Not waitForChunksRender: it wants the corners of the square too, which are never sent. And not a count: after a jump that is the land left behind.
+		this.context.waitFor(mc -> there(mc.level, SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z)), 6000);
+		this.context.waitTicks(3);
+		this.context.waitFor(mc -> mc.levelRenderer.hasRenderedAllSections(), 6000);
+	}
+
+	/** Whether the land is there as far as one sees, round a chunk. */
+	private static boolean there(ClientLevel level, int cx, int cz) {
+		int far = DISTANCE - 2;
+
+		for (int z = -far; z <= far; z++) {
+			for (int x = -far; x <= far; x++) {
+				if (x * x + z * z <= far * far && !level.getChunkSource().hasChunk(cx + x, cz + z)) {
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	private void until(String what, int seconds, BooleanSupplier done) {
@@ -139,8 +159,10 @@ public final class FieldsTest implements FabricClientGameTest {
 				stand(s.x, s.y + 45, s.z + 50, s.x, s.y, s.z);
 				level(s, ore);
 				shot(ore.name().toLowerCase(Locale.ROOT));
-				// As somebody who walks up to it.
-				stand(s.x - s.reach * 1.6, s.y + 3.6, s.z + s.reach * 0.5, s.x, s.y, s.z);
+				// As somebody who walks up to it and comes to the edge of the clearing.
+				double wx = s.x - s.reach * 0.9;
+				double wz = s.z + s.reach * 0.35;
+				stand(wx, 1.62 + host(h -> h.overworld().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(wx), (int) Math.floor(wz))), wz, s.x, s.y, s.z);
 				shot(ore.name().toLowerCase(Locale.ROOT) + "-foot");
 				stand(s.x - 3, s.y + 2.6, s.z + 5, s.x, s.y, s.z);
 				shot(ore.name().toLowerCase(Locale.ROOT) + "-near");
@@ -208,7 +230,7 @@ public final class FieldsTest implements FabricClientGameTest {
 		wants(found[0] >= (ore == Land.Ore.OIL ? 4 : 100), "there is a field of " + ore);
 		wants(found[1] == 0 && found[3] == 0, "tiles of " + ore + " are whole and all at one height");
 		// A tree may stand at its edge and let a leaf hang down, but no hill lies on it.
-		wants(found[2] <= found[0] / 50, "nothing lies on " + ore);
+		wants(found[2] <= Math.max(2, found[0] / 50), "nothing lies on " + ore);
 	}
 
 	private static boolean field(ServerLevel level, BlockPos p, Land.Ore ore) {

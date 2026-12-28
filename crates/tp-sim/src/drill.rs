@@ -361,7 +361,7 @@ impl World {
             };
             s.set_ore(x, y, kind, left);
             if left == 0 {
-                self.events.push(Event::OreGone { surface: info.surface, x, y });
+                self.events.push(Event::OreGone { surface: info.surface, x, y, kind });
             }
         }
         self.drill_extract(i, ore, there);
