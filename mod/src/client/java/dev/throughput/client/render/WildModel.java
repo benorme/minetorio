@@ -26,7 +26,7 @@ final class WildModel {
 	private record Look(BakedTpModel.BakedQuad[] quads, float[][] normals) {
 	}
 
-	private static final Wild AS_IT_IS = new Wild(16, 1, 1, 1);
+	private static final Wild AS_IT_IS = new Wild(16, 1, 1, 1, new float[64]);
 
 	private final Wild wild;
 	private final Look[] whole;
@@ -73,7 +73,7 @@ final class WildModel {
 	/** Draws one from the tile {@code x}, {@code z} of its footprint, which begins at {@code minX}, {@code minZ} and is {@code w} by {@code h}. */
 	void emit(QuadEmitter out, ChunkData.Entity e, int minX, int minZ, int w, int h, int x, int z, boolean whole) {
 		emit(out, this.wild.look(e.x(), e.z(), e.shape()), (float) this.wild.turn(e.x(), e.z()) / this.wild.turns(), this.wild.scale(e.x(), e.z()),
-				minX - x + w / 2f + Wild.stray(e.x(), minX, w), minZ - z + h / 2f + Wild.stray(e.z(), minZ, h), whole);
+				minX - x + w / 2f + this.wild.stray(e.x(), e.z(), minX, w, true), minZ - z + h / 2f + this.wild.stray(e.x(), e.z(), minZ, h, false), whole);
 	}
 
 	/** Draws one round a point given in tiles from the tile being drawn; {@code turns} is clockwise, 1 being all the way round. */

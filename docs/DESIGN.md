@@ -924,6 +924,9 @@ game chunk (`OreField`). Lumps stand on it up to 32 blocks from the player (`Dis
 A rock is drawn like a tree and wears one of a few looks by its place (`Wild`, which both sides read). One bumps into
 what is drawn: `art/build.py` works out from model and texture how high each look stands over every quarter of a block
 (`heights`), and a block of the footprint is as high as the rock over it if that covers a third of it (`Volume`).
+Of a tree the same goes for its trunk, whose boxes are enough to tell. A tree stands where the core has it, up to half a tile
+off the middle of its tiles, only held back so far that its trunk stays on them, as no other blocks are its own
+(`Wild.stray`). A rock goes half the way.
 
 *Ore that dwindles.* The core sends an event when a tile is used up, none when it has less: every
 drill at work would send them without end. So the client looks at its cached chunks with ore again in turn, one every

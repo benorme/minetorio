@@ -61,14 +61,9 @@ public record ModelBox(float[] from, float[] to, @Nullable Matrix4f turn) {
 	/** The same after {@code by} instead of its own turn. */
 	public float[] bounds(@Nullable Matrix4f by) {
 		float[] out = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
-		Vector3f p = new Vector3f();
 
 		for (int i = 0; i < 8; i++) {
-			p.set((i & 1) == 0 ? this.from[0] : this.to[0], (i & 2) == 0 ? this.from[1] : this.to[1], (i & 4) == 0 ? this.from[2] : this.to[2]);
-
-			if (by != null) {
-				by.transformPosition(p);
-			}
+			Vector3f p = corner(i, by);
 
 			for (int k = 0; k < 3; k++) {
 				out[k] = Math.min(out[k], p.get(k));
@@ -77,6 +72,23 @@ public record ModelBox(float[] from, float[] to, @Nullable Matrix4f turn) {
 		}
 
 		return out;
+	}
+
+	/** One of its eight corners, turned. */
+	Vector3f corner(int i, @Nullable Matrix4f by) {
+		Vector3f p = new Vector3f((i & 1) == 0 ? this.from[0] : this.to[0], (i & 2) == 0 ? this.from[1] : this.to[1], (i & 4) == 0 ? this.from[2] : this.to[2]);
+		return by == null ? p : by.transformPosition(p);
+	}
+
+	/** Whether one bumps into it, as into a trunk, and does not walk through it as through leaves. */
+	boolean thick() {
+		for (int k = 0; k < 3; k++) {
+			if (this.to[k] - this.from[k] < 2) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/** Whether a point in the box's own, unturned space is inside, or within {@code slack} of it. */
