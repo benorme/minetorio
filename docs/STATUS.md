@@ -73,8 +73,8 @@ Things that will bite when merging:
    Open: a simpler version of track for far away, for the owner to decide.
 4. **What the owner asked for after the demo.** Built since 2026-12-28, not yet judged by the owner: Minecraft's own water with deep lakes, the more natural world,
    a core that knows of Minecraft's blocks, machines in an ordinary world, walls that connect, one outline a machine
-   and pick-block. In an ordinary world there are still no pumps at Minecraft's water, no way from one height to
-   another, none between Minecraft's items and the factory's, and no recipes to get machines in survival.
+   and pick-block. Machines in an ordinary world include pumps at Minecraft's water, so steam power too. There is still no way from one height to
+   another, none between Minecraft's items and the factory's, and no recipes to get machines in survival (a proposal waits for the owner).
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
    fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, demolishers and asteroids (among
@@ -93,13 +93,14 @@ Things that will bite when merging:
    | power | 0.043 | | trains, robots, space | 0.002 |
 
    Fluids cost the same however little happens: the next thing to make faster. In game nothing has been measured on
-   a quiet machine yet.
+   a quiet machine yet. Known fault: over ten minutes parts of the real factory slow down that go on in the real game
+   (electronic circuits on Nauvis, all of Vulcanus after about seven minutes); found by recording both, being mended.
 7. The queue below.
 
 ## Art
 
 All 131 placed items are approved; `art/review/items.json` is the truth, and
-`art/review/README.md` the process. The next free number is 184, the next sheet 30.
+`art/review/README.md` the process. The next free number is 674, the next sheet 48.
 
 Open points:
 - The agricultural tower's raised head clears 4.7 blocks; ripe plants reach 6.4 to 6.9, so
@@ -174,7 +175,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-17.tps`, imported on 2026-12-28 at snapshot version 17. A change of version means
+  `local/world/huel-19.tps`, imported on 2026-12-28 at snapshot version 19. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
