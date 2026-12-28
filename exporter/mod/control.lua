@@ -12,6 +12,8 @@ script.on_event(defines.events.on_tick, function(event)
       -- The whole export happens inside one event, so it is a consistent
       -- snapshot: no entity updates between the first record and the last.
       export.run(config)
+    elseif config.mode == "charted" then
+      export.charted(config)
     else
       trace.start(config)
     end

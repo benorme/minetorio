@@ -462,6 +462,7 @@ impl Visitor for Checker<'_> {
                 p.hub.iter().for_each(|r| self.refer("platform hub", *r));
             }
             Record::Player(_) => self.count("player"),
+            Record::Charted(_) => self.count("charted surface"),
             Record::Pod(p) => {
                 self.count("cargo pod");
                 self.refer("cargo pod", Ref::Unit(p.id));

@@ -81,7 +81,7 @@ is present only when it has content:
 ```
 manifest.json      prototypes.json   locale.json     defines.json   census.json
 footprints.json
-forces.jsonl       trains.jsonl      platforms.jsonl players.jsonl
+forces.jsonl       trains.jsonl      platforms.jsonl players.jsonl  charted.jsonl
 circuits.jsonl     electric.jsonl    logistics.jsonl
 surfaces/<index>-<name>/{surface.json, tiles, resources, entities, fluids,
                           rail_segments, rail_crossings .jsonl}
@@ -433,6 +433,11 @@ sent to collect, so it is negative when more is promised than is there.
 
 **players.jsonl**: `index`, `force`, `surface`, `x`, `y`, `connected`,
 `inventories`. Player names are not exported.
+
+**charted.jsonl**: `surface` (index), `force`, `chunks` `[[cx, cy], ...]`: the
+generated chunks that force has seen. Forces that have seen nothing of a surface
+have no line. A bundle from before 28 December 2026 lacks the file;
+`run_export.sh <save> <bundle> --charted` adds it and changes nothing else.
 
 ## Not exported
 

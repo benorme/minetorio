@@ -149,7 +149,7 @@ impl Visitor for Counter<'_> {
                 self.platform_names.insert(p.index, p.name.to_string());
             }
             // Not in the census.
-            Record::RailSegment(_) | Record::RailCrossing(_) | Record::Player(_) | Record::UnitGroup(_)
+            Record::RailSegment(_) | Record::RailCrossing(_) | Record::Player(_) | Record::Charted(_) | Record::UnitGroup(_)
             | Record::Pod(_) | Record::Requests(_) | Record::Combat(_) | Record::Space(_) | Record::Rules(_) => {}
         }
         Ok(())

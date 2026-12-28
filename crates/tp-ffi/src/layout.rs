@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 20;
+pub const ABI_VERSION: u32 = 22;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -594,6 +594,10 @@ pub const AC_SET_ORE: u8 = 16;
 pub const AC_SET_OBSTACLES: u8 = 17;
 /// name (u32 length, UTF-8)
 pub const AC_OPEN_SURFACE: u8 = 18;
+/// Chunks to a side of a region of `tp_query_seen`.
+pub const SEEN_REGION: usize = 32;
+/// surface u16, force u8, cx i32, cz i32 (chunk), reach u8 (chunks around it): only from the host
+pub const AC_SEE: u8 = 23;
 /// The player number of the host itself, for what is so in its world. Such actions run
 /// before those of players in the same tick.
 pub const HOST: u16 = u16::MAX;

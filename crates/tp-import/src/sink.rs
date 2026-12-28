@@ -167,6 +167,7 @@ pub trait Sink {
     /// Where a platform is going; follows its `platform`. Since format 3.
     fn travel(&mut self, platform: u32, t: &Travel) -> Take;
     fn player(&mut self, p: &Player<'_>) -> Take;
+    fn charted(&mut self, c: &Charted) -> Take;
     /// How the map treats pollution, evolution, expansion and groups. Pollution
     /// itself comes with `ground`, evolution with `force`.
     fn rules(&mut self, r: &Rules) -> Take;
@@ -220,6 +221,7 @@ impl<S: Sink> Visitor for Mapper<'_, S> {
                 r.travel.iter().try_for_each(|t| s.travel(r.index, t))
             }
             Record::Player(r) => s.player(r),
+            Record::Charted(r) => s.charted(r),
             Record::UnitGroup(r) => s.unit_group(r),
             Record::Pod(r) => s.pod(r),
             Record::Requests(r) => s.location_requests(r),
@@ -458,6 +460,7 @@ impl Sink for Discard {
         platform(p: &Platform<'_>);
         travel(p: u32, t: &Travel);
         player(p: &Player<'_>);
+        charted(c: &Charted);
         rules(r: &Rules);
         unit_group(g: &UnitGroup);
         pod(p: &Pod<'_>);
