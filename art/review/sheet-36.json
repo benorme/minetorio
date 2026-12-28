@@ -1,0 +1,318 @@
+{
+ "name": "sheet-36",
+ "family": "Creatures",
+ "title": "Biters and spitters (items 260 to 267)",
+ "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
+ "note": "What attacks the factory on Nauvis. Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. Both come from real beetles. The biter is a tiger beetle: low, long-legged, all jaws. The spitter is a bombardier beetle, the one that really shoots boiling acid: head down, tail raised. The four sizes differ in build as well as in scale.",
+ "groups": [
+  {
+   "title": "Biters: a tiger beetle, low and fast behind its jaws",
+   "draw": "creature",
+   "across": 2,
+   "items": [
+    {
+     "n": 260,
+     "key": "small-biter",
+     "name": "Small biter",
+     "note": "Bare shell, long feelers, thin sickle jaws",
+     "small": "1 in the save",
+     "with": {
+      "size": 1.1
+     }
+    },
+    {
+     "n": 261,
+     "key": "medium-biter",
+     "name": "Medium biter",
+     "note": "A brim round the shell, a tooth in each jaw",
+     "small": "1,205 in the save",
+     "with": {
+      "size": 1.5
+     }
+    },
+    {
+     "n": 262,
+     "key": "big-biter",
+     "name": "Big biter",
+     "note": "Two horns forward from the shoulders, ribs down the back",
+     "small": "4,307 in the save",
+     "with": {
+      "size": 2.3
+     }
+    },
+    {
+     "n": 263,
+     "key": "behemoth-biter",
+     "name": "Behemoth biter",
+     "note": "A great horn over the head, thorns down the back, old chalk grown on it",
+     "small": "2,987 in the save",
+     "with": {
+      "size": 3.2
+     }
+    }
+   ]
+  },
+  {
+   "title": "Spitters: a bombardier beetle, head down and tail raised",
+   "draw": "creature",
+   "across": 2,
+   "items": [
+    {
+     "n": 264,
+     "key": "small-spitter",
+     "name": "Small spitter",
+     "note": "A plain bulb on thin legs",
+     "small": "44 in the save",
+     "with": {
+      "size": 1.1,
+      "up": 0.5
+     }
+    },
+    {
+     "n": 265,
+     "key": "medium-spitter",
+     "name": "Medium spitter",
+     "note": "Acid shows through its sides",
+     "small": "1,407 in the save",
+     "with": {
+      "size": 1.6,
+      "up": 0.5
+     }
+    },
+    {
+     "n": 266,
+     "key": "big-spitter",
+     "name": "Big spitter",
+     "note": "Three thorns down the bulb, spiked shoulders",
+     "small": "5,294 in the save",
+     "with": {
+      "size": 2.4,
+      "up": 0.5
+     }
+    },
+    {
+     "n": 267,
+     "key": "behemoth-spitter",
+     "name": "Behemoth spitter",
+     "note": "Six chimneys on the bulb",
+     "small": "3,752 in the save",
+     "with": {
+      "size": 3.3,
+      "up": 0.5
+     }
+    }
+   ]
+  },
+  {
+   "title": "Side by side",
+   "pictures": [
+    {
+     "caption": "The four sizes of each, beside a player.",
+     "draw": "sizes",
+     "with": {
+      "keys": [
+       "small-biter",
+       "medium-biter",
+       "big-biter",
+       "behemoth-biter",
+       "small-spitter",
+       "medium-spitter",
+       "big-spitter",
+       "behemoth-spitter"
+      ],
+      "names": [
+       "small",
+       "medium",
+       "big",
+       "behemoth",
+       "small",
+       "medium",
+       "big",
+       "behemoth"
+      ],
+      "steps": [
+       1.7,
+       2.2,
+       3.0,
+       4.0,
+       1.7,
+       2.0,
+       2.8,
+       3.8
+      ]
+     }
+    },
+    {
+     "caption": "Only the outline from 60 blocks away, from the side and head on. The far version, about 30 quads each, takes over at 56 blocks.",
+     "draw": "outlines",
+     "with": {
+      "rows": [
+       [
+        "small",
+        "small-biter",
+        1.9
+       ],
+       [
+        "medium",
+        "medium-biter",
+        2.4
+       ],
+       [
+        "big",
+        "big-biter",
+        3.3
+       ],
+       [
+        "behemoth",
+        "behemoth-biter",
+        4.4
+       ],
+       [
+        "small",
+        "small-spitter",
+        1.9
+       ],
+       [
+        "medium",
+        "medium-spitter",
+        2.3
+       ],
+       [
+        "big",
+        "big-spitter",
+        3.1
+       ],
+       [
+        "behemoth",
+        "behemoth-spitter",
+        4.2
+       ]
+      ]
+     }
+    },
+    {
+     "caption": "How they move: a biter's step (three legs always stand), its bite, and a spitter's shot over its own head.",
+     "draw": "poses",
+     "with": {
+      "rows": [
+       [
+        "medium-biter",
+        1.5,
+        55,
+        14,
+        [
+         [
+          "step 1 of 5",
+          {
+           "travel": 0.0
+          }
+         ],
+         [
+          "step 2 of 5",
+          {
+           "travel": 0.164
+          }
+         ],
+         [
+          "step 3 of 5",
+          {
+           "travel": 0.328
+          }
+         ],
+         [
+          "step 4 of 5",
+          {
+           "travel": 0.492
+          }
+         ],
+         [
+          "step 5 of 5",
+          {
+           "travel": 0.656
+          }
+         ]
+        ]
+       ],
+       [
+        "big-biter",
+        2.3,
+        20,
+        24,
+        [
+         [
+          "jaws shut",
+          {}
+         ],
+         [
+          "opening",
+          {
+           "attack": 0.25
+          }
+         ],
+         [
+          "wide open",
+          {
+           "attack": 0.5
+          }
+         ],
+         [
+          "closing",
+          {
+           "attack": 0.75
+          }
+         ],
+         [
+          "shut",
+          {
+           "attack": 1
+          }
+         ]
+        ]
+       ],
+       [
+        "big-spitter",
+        2.5,
+        90,
+        6,
+        [
+         [
+          "at rest",
+          {}
+         ],
+         [
+          "tail rising",
+          {
+           "attack": 0.25
+          }
+         ],
+         [
+          "fires",
+          {
+           "attack": 0.5
+          }
+         ],
+         [
+          "sinking",
+          {
+           "attack": 0.75
+          }
+         ],
+         [
+          "at rest",
+          {
+           "attack": 1
+          }
+         ]
+        ]
+       ]
+      ]
+     }
+    },
+    {
+     "caption": "An attack at the wall.",
+     "draw": "swarm"
+    }
+   ]
+  }
+ ]
+}
