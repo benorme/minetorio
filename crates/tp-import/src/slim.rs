@@ -19,7 +19,7 @@ const KEYS: &[&str] = &[
     "circuit_wire_max_distance", "collection_box_offset", "collection_radius", "collision_box", "collision_mask", "colors",
     "connection_distance", "construction_radius", "consumption", "crafting_categories", "crafting_speed",
     "damage_per_hp", "default_pipeline_extent", "default_rocket_lift_weight", "default_temperature", "default_value",
-    "distribution_effectivity", "distribution_effectivity_bonus_per_quality_level", "door_opening_speed", "durability",
+    "destroys_dropped_items", "distribution_effectivity", "distribution_effectivity_bonus_per_quality_level", "door_opening_speed", "durability",
     "dying_trigger_effect", "dynamic_recipe_overload_factor", "effect", "effect_receiver", "effectivity", "effects",
     "enabled", "energy_consumption", "energy_per_move", "energy_per_movement", "energy_per_rotation",
     "energy_per_sector", "energy_per_tick", "energy_required", "energy_source", "energy_usage",

@@ -17,7 +17,7 @@ use tp_sim::testing_fluids as tf;
 use tp_sim::*;
 use tp_space::{Cond, History, Key, Place, PlatformId, Record, Request, Schedule, Stage, State, Wait};
 
-const Q: QualityId = QualityId(0);
+const Q: QualityId = tp_sim::testing::PLAIN;
 const F: ForceId = ForceId(0);
 const GROUND: SurfaceId = SurfaceId(0);
 const P: PlatformId = PlatformId(0);

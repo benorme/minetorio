@@ -56,15 +56,17 @@ pub const LANE_OFFSET: i32 = 60;
 pub const EXTRACT_STOP: u64 = 2;
 /// VERIFY: part of an ore's stated fluid amount that one mining cycle uses.
 pub const MINING_FLUID_SHARE: u64 = 10;
-/// VERIFY: volume of a crafter's connection point, 1/65536 unit. Its own stock
-/// is apart from it, so this only carries fluid between machines that touch.
+/// Least volume of a machine's opening that faces another machine's, 1/65536
+/// unit. One on a pipe adds nothing to it.
 pub const PORT_VOLUME: u64 = 10 << 16;
 /// Measured on the fluid stocks of the reference save: crafts' worth of a fluid
 /// product, bonus included, that a crafter can hold if its fluid box is not
 /// larger. A finished craft that does not fit waits in the machine.
 pub const FLUID_OUTPUT_CRAFTS: u64 = 3;
-/// VERIFY: crafts' worth of a fluid ingredient a crafter stocks, at least.
-pub const FLUID_INPUT_CRAFTS: u64 = 2;
+/// Measured on 2,241 of 2,386 boxes of the reference save: crafts' worth of a
+/// fluid ingredient that fit into a crafter's box. The others are larger: by the
+/// recipe's own factor, or because the box is.
+pub const FLUID_INPUT_CRAFTS: u64 = 4;
 /// VERIFY: whether a pump slows as its source runs low.
 pub const PUMP_SLOWS_WITH_SOURCE: bool = false;
 /// VERIFY: where an offshore pump draws if its prototype does not say, from its

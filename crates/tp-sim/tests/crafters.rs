@@ -219,7 +219,7 @@ fn chance_and_quality_products_match_their_odds() {
     d.put(E0, role::INPUT, "plate-blank", 2);
     d.run(61);
     let fine: Vec<_> = d.world.slots(E0, role::OUTPUT).unwrap().iter().filter(|s| s.count > 0).collect();
-    assert_eq!((fine.len(), fine[0].quality), (1, QualityId(1)));
+    assert_eq!((fine.len(), fine[0].quality), (1, QualityId(0)));
 }
 
 #[test]

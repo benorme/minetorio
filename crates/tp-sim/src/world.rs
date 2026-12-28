@@ -729,6 +729,7 @@ impl World {
                 let old = s.chunk(cx, cy).map_or_else(|| vec![TileId::NONE; tiles.len()], |c| c.tiles.clone());
                 self.tiles_fit(surface, cx, cy, &tiles)?;
                 self.surfaces[surface.idx()].set_tiles(cx, cy, &tiles);
+                self.ground_changed(surface, cx, cy, &old, &tiles);
                 if let Some(p) = self.space.platform_on(surface) {
                     self.platform_tiles(p, cx, cy, &old, &tiles);
                     self.weigh_platform(p);
@@ -1456,6 +1457,7 @@ impl World {
         }
         world.ents.loaded();
         world.combat_loaded(); // combat
+        world.restock();
         Ok(world)
     }
 }
