@@ -1,0 +1,387 @@
+//! The bench's half of this repository (`bench/README.md`): builds each small
+//! scene in an empty world by the actions a player's building uses, runs it, and
+//! says what was made, used and moved, in the words the recording mod uses.
+
+use crate::{open, Args, Outcome};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::process::ExitCode;
+use tp_base::*;
+use tp_import::names::Names;
+use tp_import::Bundle;
+use tp_sim::action::{role, Action, ActionKind, Event, ANY_SLOT};
+use tp_sim::build::WorldBuilder;
+use tp_sim::proto::BP;
+use tp_sim::surface::Day;
+use tp_sim::{Class, World};
+
+/// Ticks between building, setting up and filling, as in `bench/mod/control.lua`:
+/// what is measured starts with machines that have power and stand still.
+const SET: u64 = 30;
+const GO: u64 = 60;
+/// Arrivals written down per watched thing.
+const ARRIVALS: usize = 60;
+const HERE: SurfaceId = SurfaceId(0);
+
+type Res<T> = Result<T, String>;
+
+pub fn scenes(mut args: Args) -> Outcome {
+    let only = args.option("--only")?;
+    let file = if args.rest.len() == 2 { args.rest.remove(1) } else { return Err("expected a bundle and a file of scenes".into()) };
+    let bundle = open(&args)?;
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
+    let all: Vec<Value> = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
+    for s in all.iter().filter(|s| only.as_deref().map_or(true, |o| s["name"].as_str() == Some(o))) {
+        let name = s["name"].as_str().ok_or("a scene without a name")?;
+        match Stage::new(&bundle, s).and_then(|mut st| st.play()) {
+            Ok(lines) => lines.iter().for_each(|l| println!("{l}")),
+            Err(e) => println!("{}", json!({"scene": name, "error": e})),
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn list(v: &Value) -> impl Iterator<Item = &Value> {
+    v.as_array().into_iter().flatten()
+}
+fn int(v: &Value) -> i64 {
+    v.as_i64().unwrap_or(0)
+}
+fn pair(v: &Value) -> (i32, i32) {
+    (int(&v[0]) as i32, int(&v[1]) as i32)
+}
+
+struct Stage<'a> {
+    names: &'a Names,
+    scene: &'a Value,
+    w: World,
+    seq: u32,
+    force: ForceId,
+    /// What stands for each thing of the scene.
+    ids: Vec<EntityId>,
+    /// Energy delivered since the scene started, micro-joules.
+    energy: u128,
+    /// Actions whose refusal is told and not fatal, and what was told.
+    may_fail: BTreeMap<u32, String>,
+    notes: Vec<String>,
+}
+
+impl<'a> Stage<'a> {
+    fn new(b: &'a Bundle, scene: &'a Value) -> Res<Stage<'a>> {
+        let names = &b.names;
+        let force = names.forces.find("player").map(|i| ForceId(i as u8)).ok_or("no force of the player")?;
+        let mut wb = WorldBuilder::new(names.protos.clone(), 1);
+        let protos = wb.protos().clone();
+        wb.default_force(force);
+        for i in 0..names.forces.len() as u8 {
+            wb.force(ForceId(i)).name = names.forces.name(i as u16).into();
+        }
+        // Recipes in use are open; nothing else is researched but what the scene says.
+        let f = wb.force(force);
+        for r in list(&scene["recipes"]) {
+            let r = names.recipe(r)?;
+            if let Some(t) = protos.unlocked_by(r).next() {
+                f.levels[t.idx()] = f.levels[t.idx()].max(1);
+            }
+        }
+        let bonus = &scene["bonus"];
+        let whole = |k: &str| int(&bonus[k]) as u32;
+        let part = |v: &Value| f2i(v.as_f64().unwrap_or(0.0) * BP as f64 + 0.5) as i32;
+        let to = &mut f.bonuses;
+        (to.hand, to.bulk_hand, to.belt_stack) = (whole("hand"), whole("bulk_hand"), whole("belt_stack"));
+        to.mining_productivity = part(&bonus["mining"]);
+        (to.lab_speed, to.lab_productivity) = (part(&bonus["lab_speed"]), part(&bonus["lab_productivity"]));
+        to.robot_speed = part(&bonus["robot_speed"]);
+        to.robot_cargo = whole("robot_cargo");
+        for (r, v) in bonus["recipes"].as_object().into_iter().flatten() {
+            to.add_recipe(names.recipe(&json!(r))?, part(v));
+        }
+        Ok(Stage { names, scene, w: wb.finish(), seq: 0, force, ids: vec![], energy: 0, may_fail: BTreeMap::new(), notes: vec![] })
+    }
+
+    fn act(&mut self, kind: ActionKind) -> u32 {
+        self.seq += 1;
+        let a = Action { tick: self.w.now(), player: PlayerId(0), seq: self.seq, kind };
+        self.w.push_action(a).expect("a fresh number");
+        self.seq
+    }
+    /// One tick. An action the core refuses spoils the scene.
+    fn tick(&mut self) -> Res<Vec<Event>> {
+        self.w.tick();
+        let mut events = vec![];
+        self.w.drain_events(&mut events);
+        for e in &events {
+            if let Event::ActionRejected { seq, reason, .. } = e {
+                if let Some(note) = self.may_fail.remove(seq) {
+                    self.notes.push(note);
+                    continue;
+                }
+                return Err(format!("action {seq} refused, reason {reason}"));
+            }
+        }
+        let p = self.w.grid().power();
+        self.energy += p.networks().map(|n| p.flow(n).delivered.iter().sum::<u64>() as u128).sum::<u128>();
+        Ok(events)
+    }
+
+    fn things(&self) -> impl Iterator<Item = (usize, &'a Value)> {
+        let scene = self.scene;
+        list(&scene["things"]).enumerate()
+    }
+
+    fn ground(&mut self) -> Res<()> {
+        self.act(ActionKind::OpenSurface { name: "bench".into() });
+        let day = Day { strength: (int(&self.scene["sun"]).max(1) as u32) << 16, ..Day::default() };
+        self.act(ActionKind::SetDay { surface: HERE, day });
+        let (w, h) = pair(&self.scene["size"]);
+        let base = self.names.tile("grass-1")?;
+        let mut patches = vec![];
+        for p in list(&self.scene["ground"]) {
+            let (x, y) = pair(&p["at"]);
+            let (pw, ph) = pair(&p["size"]);
+            patches.push((self.names.tile(p["is"].as_str().unwrap_or(""))?, x, y, pw, ph));
+        }
+        for cy in -1..=h.div_euclid(CHUNK) + 1 {
+            for cx in -1..=w.div_euclid(CHUNK) + 1 {
+                let tiles = (0..CHUNK * CHUNK).map(|i| {
+                    let (x, y) = (cx * CHUNK + i % CHUNK, cy * CHUNK + i / CHUNK);
+                    let on = patches.iter().rev().find(|p| (p.1..p.1 + p.3).contains(&x) && (p.2..p.2 + p.4).contains(&y));
+                    on.map_or(base, |p| p.0)
+                });
+                let tiles = tiles.collect();
+                self.act(ActionKind::SetTiles { surface: HERE, cx, cy, tiles });
+            }
+        }
+        Ok(())
+    }
+
+    fn build(&mut self) -> Res<()> {
+        let protos = self.w.protos().clone();
+        let mut asked = vec![];
+        for (i, t) in self.things() {
+            let what = t["is"].as_str().unwrap_or("");
+            let proto = protos.entity(what).ok_or_else(|| format!("{what:?} is unknown here"))?;
+            let (x, y) = pair(&t["at"]);
+            let dir = Dir(int(&t["dir"]) as u8);
+            let (w, h) = protos.entities[proto.idx()].size(dir);
+            let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+            let quality = self.names.quality(&t["q"])?;
+            self.act(ActionKind::Build { surface: HERE, proto, pos, dir, quality, force: self.force });
+            asked.push((i, what, x, y, t["type"].as_str()));
+        }
+        let events = self.tick().map_err(|e| format!("building: {e}"))?;
+        self.ids = events.iter().filter_map(|e| if let Event::EntityBuilt { entity, .. } = e { Some(*entity) } else { None }).collect();
+        if self.ids.len() != asked.len() {
+            return Err(format!("{} of {} things were built", self.ids.len(), asked.len()));
+        }
+        // An underground end pairs by itself; what a scene says goes.
+        for (i, what, x, y, kind) in asked {
+            let Some(kind) = kind.filter(|_| what.contains("underground")) else { continue };
+            let exit = self.w.shape_code(self.ids[i]) == tp_sim::view::shape::EXIT;
+            if exit != (kind == "output") {
+                return Err(format!("{what} at {x},{y} did not become {kind}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Recipes, modules, filters: everything set by hand before it starts.
+    fn set(&mut self) -> Res<()> {
+        let names = self.names;
+        for (i, t) in self.things() {
+            let entity = self.ids[i];
+            if t["recipe"].is_string() {
+                let (recipe, quality) = (names.recipe(&t["recipe"])?, names.quality(&t["recipe_q"])?);
+                self.act(ActionKind::SetRecipe { entity, recipe, quality });
+            }
+            for m in list(&t["modules"]) {
+                for _ in 0..int(&m[1]) {
+                    let stack = ItemStack { item: names.item(&m[0])?, quality: names.quality(&m[2])?, count: 1 };
+                    self.act(ActionKind::PutStack { entity, role: role::MODULES, slot: ANY_SLOT, stack });
+                }
+            }
+            for (slot, item) in list(&t["filter"]).enumerate() {
+                self.act(ActionKind::SetFilter { entity, role: role::MAIN, slot: slot as u16, item: names.item(item)? });
+            }
+            if !t["limit"].is_null() {
+                self.act(ActionKind::SetInserter { entity, limit: int(&t["limit"]) as u8, leave_listed: false, lanes: 0 });
+            }
+            if let Some(s) = t["splitter"].as_object() {
+                let side = |k: &str| match s.get(k).and_then(Value::as_str) {
+                    Some("left") => 0,
+                    Some("right") => 1,
+                    _ => 2,
+                };
+                let filter = s.get("filter").map_or(Ok(ItemId::NONE), |f| names.item(f))?;
+                self.act(ActionKind::SetSplitter { entity, in_side: side("in"), out_side: side("out"), filter });
+            }
+            if let Some(bar) = t["bar"].as_u64() {
+                self.act(ActionKind::SetBar { entity, role: role::MAIN, bar: bar as u16 });
+            }
+        }
+        self.tick().map_err(|e| format!("setting up: {e}")).map(|_| ())
+    }
+
+    /// What is put in, and ore: from here on it runs.
+    fn fill(&mut self) -> Res<()> {
+        let names = self.names;
+        for (i, t) in self.things() {
+            let entity = self.ids[i];
+            let class = self.w.entities().locate(entity).map(|l| l.0);
+            let main = match class {
+                Some(Class::Crafter | Class::Lab) => role::INPUT,
+                Some(Class::Turret) => role::AMMO,
+                _ => role::MAIN,
+            };
+            for (key, role) in [("holds", main), ("fuel", role::FUEL)] {
+                for h in list(&t[key]) {
+                    let item = names.item(&h[0])?;
+                    let stack = ItemStack { item, quality: names.quality(&h[2])?, count: int(&h[1]) as u32 };
+                    let seq = self.act(ActionKind::PutStack { entity, role, slot: ANY_SLOT, stack });
+                    if key == "fuel" {
+                        self.may_fail.insert(seq, format!("{} takes no fuel", t["is"].as_str().unwrap_or("")));
+                    }
+                }
+            }
+        }
+        for o in list(&self.scene["ore"]) {
+            let kind = self.w.protos().resource(o["is"].as_str().unwrap_or("")).ok_or("unknown ore")?;
+            let ((x, y), (w, h)) = (pair(&o["at"]), pair(&o["size"]));
+            let each = int(&o["amount"]) as u32;
+            let tiles = (0..w * h).map(|i| (Pos::new(x + i % w, y + i / w), (kind, each))).collect();
+            self.act(ActionKind::SetOre { surface: HERE, tiles });
+        }
+        Ok(())
+    }
+
+    fn play(&mut self) -> Res<Vec<Value>> {
+        self.ground()?;
+        self.build()?;
+        while self.w.now() < SET {
+            self.tick()?;
+        }
+        self.set()?;
+        while self.w.now() < GO {
+            self.tick()?;
+        }
+        self.fill()?;
+        self.energy = 0;
+        let marks: Vec<u64> = list(&self.scene["ticks"]).filter_map(Value::as_u64).collect();
+        let end = marks.iter().copied().max().unwrap_or(0);
+        let watched: Vec<(EntityId, String)> =
+            self.things().filter(|t| t.1["watch"] == true).map(|(i, t)| (self.ids[i], label(i, t))).collect();
+        let mut seen: Vec<(u32, Vec<[u64; 2]>)> = watched.iter().map(|_| (0, vec![])).collect();
+        let mut lines = vec![];
+        for ran in 1..=end {
+            let events = self.tick()?;
+            // Something put in by hand that did not fit is a fault of the scene.
+            if ran == 1 {
+                if let Some(Event::GiveItems { stack, .. }) = events.iter().find(|e| matches!(e, Event::GiveItems { .. })) {
+                    return Err(format!("{} {} did not fit", stack.count, self.names.items.name(stack.item.0)));
+                }
+            }
+            for ((id, _), (last, log)) in watched.iter().zip(&mut seen) {
+                if log.len() < ARRIVALS {
+                    let n = held(&self.w, *id).values().sum::<u32>();
+                    if n != *last {
+                        *last = n;
+                        log.push([ran, n as u64]);
+                    }
+                }
+            }
+            if marks.contains(&ran) {
+                lines.push(self.report(ran));
+            }
+        }
+        let arrivals: Map<String, Value> = watched.iter().zip(&seen).map(|(w, s)| (w.1.clone(), json!(s.1))).collect();
+        lines.push(json!({"scene": self.scene["name"], "arrivals": arrivals, "notes": self.notes}));
+        Ok(lines)
+    }
+
+    fn named(&self, m: &BTreeMap<(ItemId, QualityId), u32>) -> Value {
+        let name = |k: &(ItemId, QualityId)| {
+            let (item, q) = (self.names.items.name(k.0 .0), self.names.qualities.name(k.1 .0 as u16));
+            if q == "normal" { item.to_string() } else { format!("{item}|{q}") }
+        };
+        m.iter().filter(|e| *e.1 > 0).map(|(k, n)| (name(k), json!(n))).collect::<Map<_, _>>().into()
+    }
+
+    fn report(&self, ran: u64) -> Value {
+        let (mut items, mut fluids) = ([BTreeMap::new(), BTreeMap::new()], [BTreeMap::new(), BTreeMap::new()]);
+        for r in self.w.stats().rows.iter().filter(|r| r.force == self.force) {
+            for (to, from) in items.iter_mut().zip([&r.made, &r.used]) {
+                for (i, n) in from.iter().enumerate().filter(|x| *x.1 > 0) {
+                    *to.entry(self.names.items.name(i as u16).to_string()).or_insert(0) += n;
+                }
+            }
+            for (to, from) in fluids.iter_mut().zip([&r.fluid_made, &r.fluid_used]) {
+                for (i, n) in from.iter().enumerate().filter(|x| *x.1 > 0) {
+                    *to.entry(self.names.fluids.name(i as u16).to_string()).or_insert(0.0) += *n as f64 / FLUID_UNIT;
+                }
+            }
+        }
+        let mut at = Map::new();
+        for (i, t) in self.things().filter(|t| t.1["name"].is_string()) {
+            at.insert(label(i, t), self.named(&held(&self.w, self.ids[i])));
+        }
+        let mut belts = BTreeMap::new();
+        if let Some(net) = self.w.belt_net(HERE) {
+            let lanes = net.segments().flat_map(|s| net.items(s, 0, i32::MAX - 1)).map(|i| i.payload);
+            for p in lanes.chain(net.held_items().map(|h| h.1)) {
+                *belts.entry((p.item(), p.quality())).or_insert(0) += p.count() as u32;
+            }
+        }
+        let mut hands = BTreeMap::new();
+        for id in &self.ids {
+            if let Some(a) = self.w.arm(*id).filter(|a| a.held.count > 0) {
+                *hands.entry((a.held.item, a.held.quality)).or_insert(0) += a.held.count;
+            }
+        }
+        json!({
+            "scene": self.scene["name"], "tick": ran,
+            "made": items[0], "used": items[1], "fluid_made": fluids[0], "fluid_used": fluids[1],
+            "energy": self.energy as f64 / 1e6,
+            "at": at, "belts": self.named(&belts), "hands": self.named(&hands),
+        })
+    }
+}
+
+const FLUID_UNIT: f64 = 65536.0;
+
+fn label(i: usize, t: &Value) -> String {
+    t["name"].as_str().map_or_else(|| format!("#{i}"), String::from)
+}
+
+/// Everything inside an entity but its modules.
+fn held(w: &World, id: EntityId) -> BTreeMap<(ItemId, QualityId), u32> {
+    let mut sum = BTreeMap::new();
+    for r in [role::MAIN, role::INPUT, role::OUTPUT, role::FUEL, role::BURNT, role::TRASH, role::AMMO, role::CARGO] {
+        for s in w.slots(id, r).into_iter().flatten().filter(|s| s.count > 0) {
+            *sum.entry((s.item, s.quality)).or_insert(0) += s.count;
+        }
+    }
+    sum
+}
+
+/// Ids by the names a scene uses.
+trait Find {
+    fn item(&self, v: &Value) -> Res<ItemId>;
+    fn recipe(&self, v: &Value) -> Res<RecipeId>;
+    fn quality(&self, v: &Value) -> Res<QualityId>;
+    fn tile(&self, name: &str) -> Res<TileId>;
+}
+impl Find for Names {
+    fn item(&self, v: &Value) -> Res<ItemId> {
+        v.as_str().and_then(|n| self.items.find(n)).map(ItemId).ok_or_else(|| format!("no item {v}"))
+    }
+    fn recipe(&self, v: &Value) -> Res<RecipeId> {
+        v.as_str().and_then(|n| self.recipes.find(n)).map(RecipeId).ok_or_else(|| format!("no recipe {v}"))
+    }
+    fn quality(&self, v: &Value) -> Res<QualityId> {
+        let name = v.as_str().unwrap_or("normal");
+        self.qualities.find(name).map(|q| QualityId(q as u8)).ok_or_else(|| format!("no quality {name}"))
+    }
+    fn tile(&self, name: &str) -> Res<TileId> {
+        self.tiles.find(name).map(TileId).ok_or_else(|| format!("no tile {name}"))
+    }
+}
