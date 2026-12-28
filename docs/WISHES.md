@@ -7,7 +7,7 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 
 | # | Wish | State |
 |---|---|---|
-| 1 | **Statistics screens in the style of Minecraft**, with everything the original game's have: production and consumption of items (by quality), fluids, machines built, kills, pollution, science; electricity by network (demand, supply, satisfaction, accumulators, by kind of machine). Time spans 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h, 1000 h and all time; per planet or all together; graph, bars, search and filter by item | priority; `land/statistics` |
+| 1 | **Statistics screens in the style of Minecraft**, with everything the original game's have: production and consumption of items (by quality), fluids, machines built, kills, pollution, science; electricity by network (demand, supply, satisfaction, accumulators, by kind of machine). Time spans 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h, 1000 h and all time; per planet or all together; graph, bars, search and filter by item | priority; `land/statistics`, `land/statistics-screen`. First pictures seen by the owner: "the graphs look good but the resolution is really bad". **The graphs themselves are drawn as finely as the screen allows**, with smooth thin lines at the real resolution, not in Minecraft's big pixels; the rest of the screen keeps Minecraft's look |
 | 2 | **The same figures for programs**, so that faults can be found with them: headless from a world file, and from the running game (this computer only, read only, off unless switched on) | with 1 |
 
 ## Worlds and play
