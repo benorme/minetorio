@@ -7,7 +7,7 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 
 | # | Wish | State |
 |---|---|---|
-| 1 | **Statistics screens in the style of Minecraft**, with everything the original game's have: production and consumption of items (by quality), fluids, machines built, kills, pollution, science; electricity by network (demand, supply, satisfaction, accumulators, by kind of machine). Time spans 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h, 1000 h and all time; per planet or all together; graph, bars, search and filter by item | priority; `land/statistics` |
+| 1 | **Statistics screens in the style of Minecraft**, with everything the original game's have: production and consumption of items (by quality), fluids, machines built, kills, pollution, science; electricity by network (demand, supply, satisfaction, accumulators, by kind of machine). Time spans 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h, 1000 h and all time; per planet or all together; graph, bars, search and filter by item | priority; `land/statistics`, `land/statistics-screen`. First pictures seen by the owner: "the graphs look good but the resolution is really bad". **The graphs themselves are drawn as finely as the screen allows**, with smooth thin lines at the real resolution, not in Minecraft's big pixels; the rest of the screen keeps Minecraft's look |
 | 2 | **The same figures for programs**, so that faults can be found with them: headless from a world file, and from the running game (this computer only, read only, off unless switched on) | with 1 |
 
 ## Worlds and play
@@ -19,21 +19,38 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 | 5 | A flat factory world with a generator of our own that comes out like the original's: density, size, content, spacing and shape of ore, water, forests, cliffs, nests | `land/factory-map`: ore, oil and lakes are there (108 of 159 figures within 10 %); nests, ground, forests, cliffs next |
 | 6 | **Map mode** (large, later): the whole factory from above, as in the original. Place, remove and rotate from the map, blueprints, open the inventories of machines from afar, what an ore field still holds when one points at it, and everything else that map does | not begun |
 | 7 | **Get into trains**, with a proper cockpit view | not begun |
-| 8 | Everything is tested from the basics against the real game: one machine in and out, two onto a belt, items a minute, for every item there is | `land/bench-basics`: 70 scenes of single machines, 56 agree to the piece; 40 of 115 kinds stand in a scene. Belts next |
+| 8 | Everything is tested from the basics against the real game: one machine in and out, two onto a belt, items a minute, for every item there is | in the main version and in every check: 201 of 278 scenes agree (one machine 56 of 70, onto a belt 8 of 9, belts 27 of 30, arms 79 of 125, pumps 0 of 5, trains 31 of 39). 43 of 115 kinds stand in a scene. Next: refinery, chemical plant, long pipes, generators |
 
 ## Polish
 
 | # | Wish | State |
 |---|---|---|
 | 9 | Steam from steam engines and turbines, smoke from boilers, and the like wherever it fits (furnaces, refineries, drills' dust, welding sparks, rocket silo, locomotives) | `land/smoke`: engines, turbines, boilers, exchangers, furnaces, foundries, plants, drills, silo, locomotives. Later: the cloud of a rocket launch, smoking chimneys on Vulcanus |
-| 10 | Arms do not clip into what stands beside them | the arm bends at its joints: cuts of 112 cm become 5 cm at most, by calculation; being built. Its sliding together waits for the owner's yes |
+| 10 | Arms do not clip into what stands beside them | the arm bends at its joints: cuts of 112 cm become 5 cm at most, by calculation; being built. The owner on the pictures: "looking good". **Asked for with it:** the gripper faces the building when it puts something in, and there is a move of putting down that one can see, not only a swing there and back. The arm must not get slower by it |
 | 11 | What one bumps into fits what one sees, for every object | trees done; measured for the rest (solar panels, poles, signals, assemblers stop one too early); after the arms, from the drawn bodies |
-| 12 | Pick-block takes the item of what one points at. Written once, and it does not work for the owner: find out why, in creative and in survival, for machines, belts, track, floors, trains | begun. By the code it works in creative for machines, belts and arms, not for trains, floors, ore and 1,817 pieces of track |
+| 12 | Pick-block takes the item of what one points at. Written once, and it does not work for the owner: find out why, in creative and in survival, for machines, belts, track, floors, trains | begun. By the code it works in creative for machines, belts and arms, not for trains, floors, ore and 1,817 pieces of track. The owner has it on the key **F**, set in Minecraft's own controls: every key of ours goes through those, none is fixed, and it is tested on a key and not only on the mouse |
 | 13 | Are trains too fast? **Measure against the real game first**; if they are right, leave them | **measured: speeds are right** (82.8 tiles a second at most in both). They stopped too late, 3 to 11 % more track: mended, in the main version |
 | 14 | Better movement of biters | not begun |
 | 15 | Placing shows the thing itself in faint glowing blue, with an arrow if it has a direction, and not only a mark on the highlight | begun, together with laying a row by holding the button (today a menu opens after the first piece) |
 | 16 | A general round of polish: play it, look for what is unfinished, list it here | not begun |
 | 17 | The name is **Minetorio**, everywhere (not Throughput) | by script, before the next jar |
+
+## The original's interface, inside Minecraft's (asked for 2026-12-28)
+
+| # | Wish | State |
+|---|---|---|
+| 18 | **What the Alt key does in the original, in 3D**: every machine gets a small soft black spot with what it makes and its modules, exactly as there (with filters, fluids and the rest that it shows). Drawn over the machine, always facing the player, flat pictures will do. Alt, which is Option on a Mac; to be changed in Minecraft's controls | `land/alt-view` |
+| 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on. `land/menus`: the menus of all machines anew, from the tester's list of 15 |
+| 20 | Minecraft's toolbar stays, and can do all that the original's can | not begun |
+| 21 | The small map at the top right, with the original's option buttons by it | not begun; goes before map mode (6) |
+
+## Ground
+
+| # | Wish | State |
+|---|---|---|
+| 22 | Laying concrete, landfill and other floors, and taking them up again | planned in two steps: laying, then taking up |
+| 23 | **Landfill makes its ground under the water when a player lays it**, with the bed rising round it, as it is round landfill that came with the save | to be built with 22 |
+| 24 | Ore in worlds Minecraft makes: the owner asked how deep it goes and whether one can destroy it for good | answered; what digging by hand does is to be as in the original: a piece at a time, the ore stays until it is used up |
 
 Standing: it must run fast, the simulation above all; nothing may make multiplayer harder; nothing of the original game's in here.
 
@@ -42,4 +59,5 @@ Standing: it must run fast, the simulation above all; nothing may make multiplay
 - Every agent may push any branch to this repository whenever it is needed, unfinished ones too. Before each push: no personal details,
   no home-folder paths, nothing of the original game's, nothing of the owner's save. `main` still takes only what `scripts/verify.sh` accepts.
 - Agents may work in Claude's cloud, as many as the plan can feed; never usage credits. The save may go there, but not through this public repository.
-- One tester stays for good: plays the game and reports what clips, confuses or feels wrong.
+- One tester stays for good: plays the game and reports what clips, confuses or feels wrong. ("Love the QA bot, keep it going.")
+- Temporary folders made for this work may be deleted when room is needed.

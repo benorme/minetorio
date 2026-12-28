@@ -121,13 +121,48 @@ public final class NativeWorld implements AutoCloseable {
 		return this.failure;
 	}
 
-	public void save(Path path) throws IOException {
+	/** What a save of the world holds as it stands now. The world waits for this call only. */
+	public Copy copy() throws IOException {
 		try (Arena arena = Arena.ofConfined()) {
-			MemorySegment p = utf8(arena, path.toString());
+			MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
 
-			if (call(w -> lib.worldSave(w, p, (int) p.byteSize())) < 0) {
-				throw new IOException("The core could not save the factory: " + lib.lastError());
+			if (call(w -> lib.worldCopy(w, out)) < 0) {
+				throw new IOException("the core has failed: " + lib.lastError());
 			}
+
+			MemorySegment copy = out.get(ValueLayout.ADDRESS, 0);
+
+			if (copy.address() == 0) {
+				throw new IOException("the factory is closed");
+			}
+
+			return new Copy(copy);
+		}
+	}
+
+	/** A world as it stood between two ticks. It outlives the world, and one thread at a time may use it. */
+	public static final class Copy implements AutoCloseable {
+		private MemorySegment handle;
+
+		private Copy(MemorySegment handle) {
+			this.handle = handle;
+		}
+
+		/** Writes the save into a file; what an error leaves behind is not whole. */
+		public void write(Path file) throws IOException {
+			try (Arena arena = Arena.ofConfined()) {
+				MemorySegment p = utf8(arena, file.toString());
+
+				if (lib.copyWrite(this.handle, p, (int) p.byteSize()) < 0) {
+					throw new IOException(lib.lastError());
+				}
+			}
+		}
+
+		@Override
+		public void close() {
+			lib.copyFree(this.handle);
+			this.handle = MemorySegment.NULL;
 		}
 	}
 

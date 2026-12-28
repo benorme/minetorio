@@ -26,6 +26,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -35,6 +36,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -61,6 +63,8 @@ public final class SimHost implements AutoCloseable {
 
 	private static volatile @Nullable SimHost active;
 	private static volatile @Nullable String unopened;
+	private static volatile Consumer<String> unsavedListener = why -> {
+	};
 
 	private final MinecraftServer server;
 	private final NativeWorld world;
@@ -100,6 +104,9 @@ public final class SimHost implements AutoCloseable {
 	/** The server is going down: finish what was asked, start nothing new. */
 	private boolean closing;
 	private boolean failureTold;
+	private final Saver saver = new Saver(this::saved);
+	/** The last save did not reach the disk. */
+	private volatile boolean unsaved;
 
 	private SimHost(MinecraftServer server, NativeWorld world, PlayerIds players) {
 		this.server = server;
@@ -214,22 +221,66 @@ public final class SimHost implements AutoCloseable {
 		Surfaces.unbind();
 	}
 
-	public void save() {
+	/**
+	 * Copies the factory as it stands now, which is all that the server and the core
+	 * wait for, and has the copy written. With {@code flush} it returns once that is on the disk.
+	 */
+	public void save(boolean flush) {
 		if (this.world.failure() != null) {
 			Throughput.LOG.error("The factory has failed and was not saved; its last good save is kept");
 			return;
 		}
 
-		Path file = saveFile(this.server);
+		// Before the copy: there is never more than one in memory.
+		this.saver.await();
 
 		try {
-			Files.createDirectories(file.getParent());
-			this.world.save(file);
-			Names.save(namesFile(this.server));
-			this.players.save(playersFile(this.server), this.ledger.debts());
+			NativeWorld.Copy copy = this.world.copy();
+			Supplier<String> names = Names.saved();
+			String players = this.players.saved(this.ledger.debts());
+			this.saver.write(List.of(new Saver.Entry(saveFile(this.server), copy::write), new Saver.Entry(namesFile(this.server), f -> Files.writeString(f, names.get())),
+					new Saver.Entry(playersFile(this.server), f -> Files.writeString(f, players))), copy::close);
 		} catch (IOException e) {
-			Throughput.LOG.error("Could not save the factory", e);
+			saved(e);
 		}
+
+		if (flush) {
+			this.saver.await();
+		}
+	}
+
+	/** How a save went, on the thread that wrote it. */
+	private void saved(@Nullable Throwable wrong) {
+		boolean failedBefore = this.unsaved;
+		this.unsaved = wrong != null;
+
+		if (wrong != null) {
+			Throughput.LOG.error("Could not save the factory; its last good save is kept", wrong);
+			String why = reason(wrong);
+			tellAll(Component.literal("The factory could not be saved: " + why + ". Its last good save is kept. The next save, at a pause or in a few minutes, tries again.")
+					.withStyle(ChatFormatting.RED));
+			unsavedListener.accept(why);
+		} else if (failedBefore) {
+			tellAll(Component.literal("The factory is saved again.").withStyle(ChatFormatting.GREEN));
+		}
+	}
+
+	/** For players: without the path, which is nobody else's business. */
+	private static String reason(Throwable wrong) {
+		if (wrong instanceof FileSystemException f && f.getReason() != null) {
+			return f.getReason();
+		}
+
+		return wrong instanceof IOException && wrong.getMessage() != null ? wrong.getMessage() : wrong.toString();
+	}
+
+	private void tellAll(Component text) {
+		this.server.execute(() -> this.server.getPlayerList().broadcastSystemMessage(text, false));
+	}
+
+	/** Hears why a save failed, on any thread. The game of whoever plays here can tell them even when they have left the world. */
+	public static void onUnsaved(Consumer<String> listener) {
+		unsavedListener = listener;
 	}
 
 	/**
@@ -265,6 +316,8 @@ public final class SimHost implements AutoCloseable {
 	@Override
 	public void close() {
 		stopClock();
+		// Whoever opens this world next finds all of it.
+		this.saver.await();
 		this.world.close();
 	}
 
