@@ -28,6 +28,7 @@ Names may be patterns: `'*-belt'`. Python and Pillow are all it needs.
 | `rock.py` | stone cut from flat faces |
 | `icon.py`, `icons/`, `icons.json` | item icons: the command, what draws them, and a hash of each as decided |
 | `sheets.py` | the sheet of all icons |
+| `screens.py` | a proposal for the look of the mod's screens; nothing in the game comes from it |
 | `show.py`, `scene.py`, `pictures.py` | sheets of what was decided and not approved, and the places in them |
 | `adopt.py` | moves an approved design's code into its family's module |
 | `regather.py` | every move made so far, with its options and hand edits; recreates `machines/` |
@@ -354,6 +355,31 @@ What the game must do:
 5. On belts and in hands the same pictures are drawn, two triangles each, so nothing there costs more than before. The atlas takes four times the
    space for them, a third of a megapixel in all.
 6. On a full belt neighbours overlap by a third, now as before, in one plane. If they flicker, lift every other one by a hair.
+
+## Screens: a proposal
+
+`python3 art/field/screens.py` draws sheet 46, items 643 to 646: machine, chest, recipe list with groups, and the counts. It is **proposed**, not
+decided: nothing of it may be built before the owner has answered. It is drawn in the mod's own measure, 236 by 236 units, which fits the
+smallest window, with rectangles alone, as `Style` draws now. If it is wanted, this is what `client/screen` has to do:
+
+1. **Counts and wells in passes.** Today each count and each icon begins a layer of its own (`nextStratum` in `Ui.count`, `Ui.icon`, `Icons`). Each
+   layer is drawn after the one before, so nothing is put together: three draws a slot or more, some 150 for a full chest, where 3 in all would
+   do (read from `GuiRenderer`, not measured). Draw all wells, then
+   `nextStratum`, all icons, `nextStratum`, all counts and what is lit under the mouse. That holds whatever becomes of the rest.
+2. **Numerals.** A font of our own: a picture of our own numerals, three by five units with their dark line in it, as a `bitmap` provider in
+   `assets/throughput/font/count.json`, and the count as a text in that font. One quad a numeral, no scaling, whole pixels at every
+   interface scale. Shrunk to three quarters, as now, a pixel of a letter is one and a half pixels at scale 2 and two and a quarter at 3.
+3. **What is written over the slots.** In the code it lies above the counts: the game puts it in a last layer. But its ground is the game's own, 240 of
+   255 opaque, so white counts shine through it; a picture of a tooltip over grey words shows them at that strength. If counts were seen
+   at full strength over it, that has another cause, which was not found. The cure for the ground: two pictures of our own, `tooltip/throughput_background` and
+   `tooltip/throughput_frame` under `textures/gui/sprites`, fully opaque, and `throughput:throughput` as the style that `setTooltipForNextFrame` takes
+   last; for things in the player's own slots the item component `tooltip_style`.
+4. **Wells.** Lighter with something in them (`#585a55`) than empty (`#2e302e`). Dim words are `#a39f94`: today's `#85827a` is hard to read at scale 2.
+5. **Groups.** The importer reads group, subgroup and order already, to sort the signals (`tp-import`, `protos/circuits.rs`), but does not pass them on. A
+   recipe needs two small numbers more, group and subgroup; the names of the groups come from the player's own game, as all names do. The
+   eight groups in the picture are only an example. Lay the list out when it is opened or searched, not every tick.
+6. **Under each part a bar**: what is there against what the next one takes. The screen has both already: the slot's count and the recipe.
+7. **Sort and Take all** are actions of the core, or they are left out: nothing may move that the core did not move.
 
 ## Fish
 
