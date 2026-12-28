@@ -45,6 +45,7 @@ pub mod inserter;
 pub mod inventory;
 pub mod job;
 pub mod lab;
+pub mod outlet;
 pub mod port;
 pub mod power;
 pub mod proto;
