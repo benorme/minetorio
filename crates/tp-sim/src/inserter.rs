@@ -139,7 +139,6 @@ state_struct! {
     }
 }
 
-#[cfg(test)]
 impl Hot {
     /// Both ends, as `ground::pile_of` reads them.
     pub(crate) fn ends(&self) -> [u32; 2] {

@@ -490,6 +490,10 @@ impl World {
             self.store_at(s, x, y)
         }))
     }
+    /// Whether an arm takes from bare ground, and whether it lays there.
+    pub fn arm_over_ground(&self, id: EntityId) -> Option<[bool; 2]> {
+        self.inserter_row(id).map(|i| self.inserters.hot[i].ends().map(|e| crate::ground::pile_of(e).is_some()))
+    }
     /// Items that lost their place on a belt, among the undrained events.
     pub fn undrained_spills(&self) -> usize {
         self.events.iter().filter(|e| matches!(e, crate::Event::ItemSpilled { .. })).count()
