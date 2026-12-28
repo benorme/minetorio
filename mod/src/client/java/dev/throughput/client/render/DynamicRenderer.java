@@ -461,6 +461,11 @@ public final class DynamicRenderer {
 		return out;
 	}
 
+	/** The moment in the sim that the last frame showed, in ticks. */
+	public double drawnTick() {
+		return this.lastTime;
+	}
+
 	/** Render-thread time per frame, smoothed. */
 	public double millis() {
 		return this.avgNanos / 1e6;
