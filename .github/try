@@ -1,0 +1,11 @@
+game -Ponly=ToolbarClientTest
+game -Ponly=SmallMapClientTest
+game -Ponly=SurviveTest
+game -Ponly=PlacingClientTest
+game -Ponly=InteractionClientTest
+game -Ponly=TwoPlayersTest
+game -Ponly=WorldsTest
+game -Ponly=ScreensClientTest
+game -Ponly=AltViewClientTest
+java
+rust

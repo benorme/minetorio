@@ -384,6 +384,7 @@ fn pollution_is_conserved_while_machines_start_and_stop() {
     let mut rng = Rng::new(4);
     let mut sum = 0u128;
     let mut stood = 0;
+    let mut before = [false; 10];
     for _ in 0..3000 {
         if rng.below(20) == 0 {
             // The last three are not emptied, and stop with a craft in them.
@@ -401,7 +402,9 @@ fn pollution_is_conserved_while_machines_start_and_stop() {
             stood += (state == CrafterState::OutputFull) as u32;
             let on = state == CrafterState::Crafting;
             let full = if i == 3 { c::FUMES * 3 / 2 } else { c::FUMES };
-            assert_eq!(d.world.emission(m), if on { full } else { 0 });
+            // The tick in which a craft ends counts in full.
+            let ended = std::mem::replace(&mut before[i as usize], on);
+            assert_eq!(d.world.emission(m), if on || ended { full } else { 0 });
             sum += d.world.emission(m) as u128;
         }
     }

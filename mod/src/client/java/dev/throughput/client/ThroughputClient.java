@@ -1,6 +1,8 @@
 package dev.throughput.client;
 
 import dev.throughput.Throughput;
+import dev.throughput.client.bar.Bar;
+import dev.throughput.client.map.SmallMap;
 import dev.throughput.client.render.Distance;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.GalleryLabels;
@@ -168,9 +170,12 @@ public final class ThroughputClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(Distance::follow);
 		LevelRenderEvents.COLLECT_SUBMITS.register(DynamicRenderer.INSTANCE::submit);
 		LevelRenderEvents.AFTER_SOLID_FEATURES.register(DynamicRenderer.INSTANCE::drawKept);
+		LevelRenderEvents.END_MAIN.register(DynamicRenderer.INSTANCE::drawLoose);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 		Interaction.register();
+		SmallMap.register();
 		Hands.register();
+		Bar.register();
 		AltView.register();
 		SimScreens.register();
 		SimHost.onUnsaved(why -> Minecraft.getInstance().execute(() -> SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), UNSAVED,
@@ -199,12 +204,14 @@ public final class ThroughputClient implements ClientModInitializer {
 						onEntity(local, cache, entity);
 					} else if (localStatics == cache && e instanceof SimEvent.OreGone o) {
 						cache.invalidate(o.surface(), o.x(), o.z(), o.x(), o.z());
+						SmallMap.changed(o.surface(), o.x(), o.z(), o.x(), o.z());
 						// The tiles round it are the edge of the patch now.
 						redraw(o.surface(), Surfaces.partY(o.surface()), o.x() - 1, o.z() - 1, o.x() + 1, o.z() + 1);
 					} else if (localStatics == cache && e instanceof SimEvent.TilesChanged t) {
 						int x = t.cx() * Layout.CHUNK;
 						int z = t.cz() * Layout.CHUNK;
 						cache.invalidate(t.surface(), x, z, x, z);
+						SmallMap.changed(t.surface(), x, z, x, z);
 						// Floors are laid by what is beside them, corners too.
 						redraw(t.surface(), Surfaces.GROUND_Y, x - 1, z - 1, x + Layout.CHUNK, z + Layout.CHUNK);
 					}
@@ -263,6 +270,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		int x1 = x0 + e.width(p) - 1;
 		int z1 = z0 + e.depth(p) - 1;
 		cache.invalidate(event.surface(), x0, z0, x1, z1);
+		SmallMap.changed(event.surface(), x0, z0, x1, z1);
 		AltView.changed(event.surface(), x0, z0);
 
 		// What stands next to it may show a side now that it hid before.

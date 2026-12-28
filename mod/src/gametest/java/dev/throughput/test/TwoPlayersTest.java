@@ -242,6 +242,8 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 		int crate = at(2, 5).id();
 		run(s -> put(two(s), crate, 7));
 		until("the guest fills it", () -> inside(crate) == 7);
+		// Nobody can be hurt for sixty ticks after joining, unless their game says that it is there.
+		until("the guest can die", () -> host(s -> two(s).connection.hasClientLoaded()));
 		run(s -> {
 			take(two(s), crate, 7);
 			two(s).kill(s.overworld());

@@ -3,11 +3,13 @@
 
 // Wires: ribbons whose vertices all lie on the middle. The normal says which
 // way each is moved to give them their width: that of a real cable close by,
-// and never less than about a pixel far off, where they would break up.
+// more far off, and never less than fills a pixel, or they would break up into
+// dashes. What a small window adds to them so is taken from their colour.
 // Positions count from the section's corner, which ModelOffset leads to from
 // the camera. Shading is in the colours.
 
 #include <minecraft:fog.glsl>
+#include <minecraft:globals.glsl>
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:projection.glsl>
 #include <minecraft:sample_lightmap.glsl>
@@ -31,11 +33,14 @@ layout(location = 5) out vec2 texCoord0;
 
 void main() {
     vec3 pos = Position + ModelOffset;
-    pos += Normal * max(0.02, length(pos) * 0.0008);
+    float wide = max(0.02, length(pos) * 0.0008);
+    // Half of 1.4 pixels, for a ribbon is often seen aslant.
+    float least = 1.4 * (ProjMat * ModelViewMat * vec4(pos, 1.0)).w / (abs(ProjMat[1][1]) * ScreenSize.y);
+    pos += Normal * max(wide, least);
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
     sphericalVertexDistance = fog_spherical_distance(pos);
     cylindricalVertexDistance = fog_cylindrical_distance(pos);
-    vertexColor = Color;
+    vertexColor = vec4(Color.rgb, Color.a * wide / max(wide, least));
     lightMapColor = sample_lightmap(Sampler2, UV2);
     overlayColor = texelFetch(Sampler1, UV1, 0);
     texCoord0 = UV0;

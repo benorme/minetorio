@@ -569,8 +569,10 @@ fn a_silo_that_has_enough_parts_holds_no_craft() {
             books(d, (d.world.silo_view(silo).unwrap().rocket != rocket::NONE) as u32);
             view(d).state == CrafterState::OutputFull
         });
+        assert!(view(&d).draw > 1_000, "the tick in which the last craft ends is paid for");
+        d.run(1);
         let full = view(&d);
-        assert_eq!((full.progress, full.draw), (0, 1_000), "idle, with nothing under way");
+        assert_eq!((full.state, full.progress, full.draw), (CrafterState::OutputFull, 0, 1_000), "idle, with nothing under way");
         assert!((st::PARTS..=st::PARTS + 1).contains(&parts(&d)));
         d.run(200);
         d.world.set_timing(false);
