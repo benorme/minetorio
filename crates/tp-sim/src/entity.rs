@@ -522,6 +522,12 @@ impl Entities {
             self.wake_all(std::mem::replace(list, WaitList::EMPTY), false);
         }
     }
+    /// The same for arms only, highest id first.
+    pub(crate) fn wake_list_last_first(&mut self, list: &mut WaitList) {
+        let from = self.wake.len();
+        self.wake_list(list);
+        self.wake[from..].sort_unstable_by(|a, b| b.cmp(a));
+    }
     fn wake_all(&mut self, list: WaitList, put_off: bool) {
         let mut cur = *self.node(list.0).0;
         loop {

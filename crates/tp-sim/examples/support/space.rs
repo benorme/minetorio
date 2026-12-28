@@ -21,11 +21,11 @@ fn world(flying: bool) -> World {
     p.entities.edit("zzy-burner", |e| e.fluid_boxes.iter_mut().for_each(|b| b.volume *= 1000));
     p.index();
     let p = Arc::new(p);
-    let mut b = WorldBuilder::new(p.clone(), 5);
+    let mut b = tp_sim::testing::builder(p.clone(), 5);
     let info = |s: SurfaceId, n: &str, x: i32, y: i32| {
         let proto = p.entity(n).unwrap();
         let (w, h) = p.entities[proto.idx()].size(Dir::N);
-        EntityInfo { pos: Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2), proto, surface: s, dir: Dir::N, quality: Q, force: ForceId(0) }
+        EntityInfo { pos: Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2), proto, surface: s, dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER }
     };
     let ground = b.surface("ground", Pos::new(0, 0), Day::default());
     b.free_power(ground);
@@ -46,7 +46,7 @@ fn world(flying: bool) -> World {
         let records = vec![Record::new(to, &[Wait::and(Cond::Inactivity(u32::MAX))])];
         let schedule = PlatformSchedule { schedule: Schedule { records, interrupts: vec![] }, ..Default::default() };
         let name = format!("ship {k}");
-        b.platform(&PlatformSetup { surface: s, force: ForceId(0), name, stage: Built::Built, place: Place::At(HOME), paused: false, schedule, current: 0, history: History::default() }).unwrap();
+        b.platform(&PlatformSetup { surface: s, force: tp_sim::testing::PLAYER, name, stage: Built::Built, place: Place::At(HOME), paused: false, schedule, current: 0, history: History::default() }).unwrap();
         b.entity(info(s, "zzy-helm", -2, -2)).unwrap();
         for i in 0..8 {
             b.entity(info(s, "zzy-net", -20 + i * 5, -21)).unwrap();

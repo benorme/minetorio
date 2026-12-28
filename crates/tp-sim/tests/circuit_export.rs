@@ -12,7 +12,7 @@ use tp_sim::control::*;
 use tp_sim::proto::*;
 use tp_sim::signals::*;
 use tp_sim::testing_circuits as c;
-use tp_sim::{Day, EntityInfo, WorldBuilder};
+use tp_sim::{Day, EntityInfo};
 
 /// Just enough JSON for well-formed files. The sim crates take no serde.
 #[derive(Clone, Debug, PartialEq)]
@@ -426,7 +426,7 @@ fn the_real_circuits_fit_and_match() {
     let p = Arc::new(p);
     cx.protos = Some(p.clone());
 
-    let mut b = WorldBuilder::new(p.clone(), 1);
+    let mut b = tp_sim::testing::builder(p.clone(), 1);
     b.surface("", Pos::new(0, 0), Day::default());
     b.free_power(SurfaceId(0));
     let mut ids = BTreeMap::new();
@@ -455,7 +455,7 @@ fn the_real_circuits_fit_and_match() {
         let (x, y) = (i as i32 % 100 * 6, i as i32 / 100 * 6);
         let (w, h) = p.entities[proto.idx()].size(Dir::N);
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
-        let info = EntityInfo { pos, proto, surface: SurfaceId(0), dir: Dir::N, quality: QualityId(0), force: ForceId(0) };
+        let info = EntityInfo { pos, proto, surface: SurfaceId(0), dir: Dir::N, quality: QualityId(0), force: tp_sim::testing::PLAYER };
         let id = b.entity(info).unwrap();
         *count.entry(class.clone()).or_default() += (control.is_some() || params.is_some()) as u32;
         if let Some((k, extra, on)) = control {

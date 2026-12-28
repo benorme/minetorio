@@ -24,8 +24,8 @@ state_struct! {
         /// Which way round the last half turn from pickup to drop went.
         pub(super) clockwise: bool,
         at: u16,
-        /// The last tick it was looked at.
-        seen: u32,
+        /// The last tick it was looked at, or one item was laid or picked up.
+        pub(super) seen: u32,
     }
 }
 impl Hunt {
@@ -147,7 +147,7 @@ impl World {
     }
 
     /// Look again as soon as its clock has moved.
-    fn hunt_on(&mut self, i: usize) {
+    pub(super) fn hunt_on(&mut self, i: usize) {
         self.inserter_working(i, true);
         let clock = self.inserters.hot[i].job.clock;
         if self.clocks.step(clock) > 0 {
@@ -180,7 +180,7 @@ impl World {
             return self.inserter_swing(i, ToDrop, at);
         }
         // A target that wants nothing now stops it, full hand or not.
-        let wanting = if h.count > 0 { goal > 0 } else { h.flags & DST_LANE != 0 || h.dst == PIT || self.port_wants_any(EntityId(h.dst)) };
+        let wanting = if h.count > 0 { goal > 0 } else { h.flags & DST_LANE != 0 || h.dst >= GROUND || self.port_wants_any(EntityId(h.dst)) };
         let s = h.surface.idx();
         let net = &self.belts[s].net;
         let mut u = self.inserters.hunts[i];

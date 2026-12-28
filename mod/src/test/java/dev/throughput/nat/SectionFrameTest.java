@@ -224,8 +224,9 @@ class SectionFrameTest {
 			}
 
 			assertTrue(followed > 100 && loaded > 0, followed + " followed, " + loaded + " carried");
-			assertEquals(1, p.forces.size());
-			assertTrue(p.forces.get(0).standard());
+			// The players' force is number two, as in the game.
+			assertEquals(3, p.forces.size());
+			assertTrue(p.forces.get(2).standard());
 		}
 	}
 

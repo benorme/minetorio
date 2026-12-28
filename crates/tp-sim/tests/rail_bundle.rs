@@ -235,11 +235,11 @@ fn the_exported_railways_come_to_life() {
     let trains = rows(bundle.join("trains.jsonl"), &[]);
     let mut placed = 0;
     for s in surfaces(&bundle) {
-        let mut b = WorldBuilder::new(protos.clone(), 1);
+        let mut b = tp_sim::testing::builder(protos.clone(), 1);
         let on = b.surface("", Pos::new(0, 0), Day::default());
         let info = |n: &str, e: &J| {
             let dir = if e.get("rail_ends").is() || n == "halt" || n.starts_with("lamp") { dir(e) } else { Dir::N };
-            EntityInfo { pos: pos(e), proto: protos.entity(n).unwrap(), surface: on, dir, quality: QualityId(0), force: ForceId(0) }
+            EntityInfo { pos: pos(e), proto: protos.entity(n).unwrap(), surface: on, dir, quality: QualityId(0), force: tp_sim::testing::PLAYER }
         };
         let mut ids: BTreeMap<i64, EntityId> = BTreeMap::new();
         for e in &s.rails {

@@ -248,8 +248,9 @@ impl World {
         match tag & KIND {
             GHOST => {
                 let Some(g) = self.drop_ghost(id) else { return };
-                let next = self.ents.next_id();
-                let built = if self.build(g.info).is_ok() { next } else { EntityId::NONE };
+                let (next, from) = (self.ents.next_id(), self.events.len());
+                let built = if self.build(g.info, NOBODY).is_ok() { next } else { EntityId::NONE };
+                self.drop_gifts(from, &g.info, None);
                 if built.is_none() {
                     // Something else is in the way after all.
                     self.drop_loose(&g.info, ItemStack { item: g.item, quality: g.info.quality, count: 1 });
@@ -276,6 +277,12 @@ impl World {
         self.mine(id, NOBODY).expect("it exists");
         // Belts give up their items when the lanes are cut.
         self.flush_edits();
+        self.drop_gifts(from, &info, taken);
+    }
+
+    /// What robots were given since event `from` waits at the site to be fetched,
+    /// but for the one item of kind `taken` that has gone along.
+    fn drop_gifts(&mut self, from: usize, info: &EntityInfo, taken: Option<Key>) {
         let mut items: Vec<(Key, u32)> = vec![];
         let events = self.events.split_off(from);
         for e in events {
@@ -292,7 +299,7 @@ impl World {
         }
         for (key, n) in items {
             let count = n - (taken == Some(key)) as u32;
-            self.drop_loose(&info, ItemStack { item: key.item(), quality: key.quality(), count });
+            self.drop_loose(info, ItemStack { item: key.item(), quality: key.quality(), count });
         }
     }
 

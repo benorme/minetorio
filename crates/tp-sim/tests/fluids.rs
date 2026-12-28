@@ -624,7 +624,7 @@ fn a_well_tells_its_pipe_of_its_box() {
 
 #[test]
 fn a_recipe_can_insist_on_a_temperature() {
-    let mut b = WorldBuilder::new(Arc::new(protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(protos()), 1);
     let s = b.surface("lab", Pos::new(0, 0), Day::default());
     b.free_power(s);
     let duct = put(&mut b, "duct", 0, 0, Dir::N);
@@ -641,7 +641,7 @@ fn a_recipe_can_insist_on_a_temperature() {
 
 #[test]
 fn an_imported_plant_gives_power_from_the_first_tick() {
-    let mut b = WorldBuilder::new(Arc::new(protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(protos()), 1);
     b.surface("yard", Pos::new(0, 0), Day::default());
     let plant = put(&mut b, "whirler", 0, 0, Dir::N);
     b.segment(plant, 0, VAPOUR, 150 * FLUID_ONE, 16_500);
@@ -665,7 +665,7 @@ fn put(b: &mut WorldBuilder, name: &str, x: i32, y: i32, dir: Dir) -> EntityId {
     let proto = b.protos().entity(name).unwrap();
     let (w, h) = b.protos().entities[proto.idx()].size(dir);
     let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
-    b.entity(EntityInfo { pos, proto, surface: S, dir, quality: PLAIN, force: ForceId(0) }).unwrap()
+    b.entity(EntityInfo { pos, proto, surface: S, dir, quality: PLAIN, force: tp_sim::testing::PLAYER }).unwrap()
 }
 
 /// Two piles side by side, a rod, a quencher and two hot whirlers.
@@ -721,7 +721,7 @@ fn a_reactor_makes_vapour_through_a_quencher() {
 
 #[test]
 fn a_quencher_stops_at_its_working_temperature_and_waits() {
-    let mut b = WorldBuilder::new(Arc::new(protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(protos()), 1);
     b.surface("yard", Pos::new(0, 0), Day::default());
     let q = put(&mut b, "quencher", 0, 3, Dir::N);
     let rod = put(&mut b, "rod", 1, 5, Dir::N);
@@ -812,7 +812,7 @@ fn played() -> Driver {
     d
 }
 fn imported() -> World {
-    let mut b = WorldBuilder::new(Arc::new(protos()), 77);
+    let mut b = tp_sim::testing::builder(Arc::new(protos()), 77);
     b.surface("", Pos::default(), Day::default());
     let bog = b.protos().tile("bog").unwrap();
     (-2..4).for_each(|cx| b.tiles(S, cx, -1, &[bog; 1024]));
@@ -941,7 +941,7 @@ fn vandals_replay_too() {
 
 #[test]
 fn saved_state_is_put_back() {
-    let mut b = WorldBuilder::new(Arc::new(protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(protos()), 1);
     b.surface("yard", Pos::new(0, 0), Day::default());
     let vat = put(&mut b, "vat", 0, 0, Dir::N);
     let duct = put(&mut b, "duct", 3, 2, Dir::N);
