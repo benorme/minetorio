@@ -115,6 +115,8 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			shot("flat");
 			byHand(YARD);
 			away(YARD);
+			command("throughput start " + yard);
+			check(at(12, 1) != null, "beginning again must not throw away what stands");
 		}
 
 		again(save, YARD);

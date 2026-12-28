@@ -71,6 +71,14 @@ final class TpCommands {
 
 	/** An empty factory, for building in ordinary worlds. */
 	private static int begin(CommandSourceStack source, String bundle) {
+		SimHost old = SimHost.active();
+
+		// Beginning anew would throw away what has been built.
+		if (old != null && old.stats().entities() > 0) {
+			source.sendFailure(Component.literal("There is a factory in this world already"));
+			return 0;
+		}
+
 		try {
 			SimHost.begin(source.getServer(), bundle);
 			source.sendSuccess(() -> Component.literal("Begun: build wherever you like"), true);
