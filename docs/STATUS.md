@@ -9,16 +9,17 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-620 Rust and 170 Java tests pass, `check-world` 21 of 21, the real save imports
+634 Rust and 184 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`c767280d600c5fb3`), ten minutes of the factory are held against the real game's own figures, 332 of 423 small scenes agree with it (`bench/README.md`), and the client tests
+(`c0fe5e5b1b8cd444`), ten minutes of the factory are held against the real game's own figures, 349 of 426 small scenes agree with it (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 42.
+  combat and space, all in one world of nine stages a tick. Snapshot version 47.
+  Burner arms use their fuel, fetch it for themselves and give it to others (`docs/DESIGN.md` §8, "Fuel").
   Machines whose prototype says so (in this game the recycler) put their results out by themselves, onto a belt, into a
   chest or machine or on the ground, by the same code as drills (`outlet.rs`; `docs/DESIGN.md` §9, "Outlets"). On the
   save's Fulgora this changes nothing that can be counted: it stands still there in the real game too, all ten minutes
@@ -116,14 +117,16 @@ Things that will bite when merging:
    million for 4,200 ticks) and the fluids stage less than half the time, with the same checksums; the table has not been measured
    anew on a quiet machine, nor has anything in the game. 
 
-   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 68 of 120 figures are within 5 %, 81 in
-   the last two minutes, which the check also looks at by themselves, like each surface as a whole. Nauvis makes 101 % over ten
-   minutes and 99 % in the last two (it was 84 % and 72 %), with copper cable and electronic circuits at 97 %. Vulcanus makes 98 %
-   and 99 %. What had held Nauvis back were arms that locked up: one that had part of a hand of cable when its machine got its fill
-   from another arm kept it for good, and never fetched the iron. The check now counts such arms; the game has none, and neither
-   have we. Known faults, the largest first: processing units on Nauvis at ten times the game's number; iron ore and plates there
-   10 % too many, a rise that comes three minutes early; on Vulcanus concrete at 150 %, heavy oil at 127 %, water at 116 %; platforms
-   1 and 7 catch a quarter fewer asteroids than the game's, 5 and 6 many more.
+   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 72 of 118 figures are within 5 %, 77 in
+   the last two minutes, which the check also looks at by themselves, like each surface as a whole. Nauvis makes 98 % over ten
+   minutes and 99 % in the last two (it was 84 % and 72 %), Vulcanus the same. What had held Nauvis back were arms that locked up:
+   one that had part of a hand of cable when its machine got its fill from another arm kept it for good, and never fetched the
+   iron. The check now counts such arms; the game has none, and neither have we. Processing units on Nauvis, for long at ten times
+   the game's number, are at 503 for 577, and iron ore and plates, 10 % too many until then, within 2 %: a held train is now closed
+   to arms, and a freed place at a stop goes to the nearest one (`docs/DESIGN.md` §18). Known faults, the largest first: platform 6
+   catches 2.5 times too many asteroids, platform 5 1.4 times, platforms 1 and 7 a quarter too few; on Vulcanus concrete is at
+   150 %, water and petroleum gas at 117 %, and transport belts stop altogether after eight minutes; 12 holmium plates on Fulgora
+   where the game makes none.
 7. The queue below.
 
 ## Art
@@ -176,12 +179,17 @@ What it changes:
    machine-check harness.
 3. World-crate differences found by the doc reconcile: a power switch flips in
    the same tick in `stage_robots` but the next tick per `circuits.rs`; the
-   circuit crate keeps its own RNG; burner inserters use no fuel; pump and
+   circuit crate keeps its own RNG; pump and
    boiler boxes count as part of a pipe pool. Recorded in small scenes and not
    built yet: a pump holds up to 400 of its own and draws power by what it takes
    in (ours moves straight through, on or off); what an arm lays on a splitter
    leaves on both sides (ours on one); a splitter with both ways free sends its
    first item to the right (ours to the left).
+   Two arms at one belt: the first piece now goes to the right arm in all 20
+   recordings, but the game leaves the arm that began the pieces that follow, and
+   ours lets the other take some. Two scenes on the turbo belt
+   (`arm-rivals-turbo-transport-belt-east-lane-*-built-first+research`) are
+   further off for it than before burner arms came in; their marks were raised by hand.
 4. Crate disagreements to settle while wiring: clock ids (`tp-sim` 0 and 1,
    `tp-combat` `u32::MAX` and `MAX - 1`, and its time reads a tick behind);
    first tick (world starts at 0, `tp-space` asserts 1); rocket capacity
@@ -208,7 +216,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-42.tps`, imported on 2026-12-28 at snapshot version 42. A change of version means
+  `local/world/huel-47.tps`, imported on 2026-12-28 at snapshot version 47. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to

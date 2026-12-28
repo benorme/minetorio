@@ -12,12 +12,21 @@ setup() {
 	sudo apt-get update -q && sudo apt-get install -q -y --no-install-recommends $PACKAGES python3-pil && scripts/cloud_setup.sh
 }
 
+# What is fetched does not always arrive the first time; what is there already is not fetched again.
+ready() {
+	setup || { sleep 20 && setup; } || { sleep 60 && setup; } || {
+		tail -n 60 "$(ls -td "${TMPDIR:-/tmp}"/tp-cloud.* | head -1)"/mod.log
+		echo "THE MACHINE COULD NOT BE SET UP: no test has run"
+		false
+	}
+}
+
 run() {
 	# shellcheck disable=SC2086
 	case $kind in
 	rust) cargo test --profile quick --no-fail-fast --locked ${options:---workspace} ;;
-	java) setup && cd mod && ./gradlew --console=plain test $options ;;
-	game) setup && cd mod && timeout 1500 xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --console=plain runClientGameTest $options ;;
+	java) ready && cd mod && ./gradlew --console=plain test $options ;;
+	game) ready && cd mod && timeout 1500 xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --console=plain runClientGameTest $options ;;
 	*) echo "no such kind: $kind"; false ;;
 	esac
 }

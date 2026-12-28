@@ -66,6 +66,10 @@ fn one_item_a_tick_is_handed_over() {
     d.run(200);
     assert_eq!((held(&d, g), lying(&d), state(&d, g)), (11, 1, ArmState::AtDrop));
     let t = taker(&mut d, "claw-bulk");
+    while state(&d, t) == ArmState::ToPickup {
+        assert_eq!((held(&d, g), lying(&d), held(&d, t)), (11, 1, 0));
+        d.run(1);
+    }
     let mut seen = vec![];
     for _ in 0..13 {
         seen.push((held(&d, g), lying(&d), held(&d, t)));

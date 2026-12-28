@@ -315,6 +315,10 @@ pub enum Event {
     /// `stop` is `NONE` for a bare track target.
     Arrived { train: TrainId, stop: StopId },
     Departed { train: TrainId, stop: StopId },
+    /// Its wait at the stop is over, but it finds no way on and stays.
+    Through { train: TrainId },
+    /// New orders have a train that was through at its stop wait there again.
+    Resumed { train: TrainId },
     /// Two trains started to overlap. They pass through each other here.
     Overlap { a: TrainId, b: TrainId },
     /// It came to rest in manual mode.

@@ -25,7 +25,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 42;
+pub const SNAPSHOT_VERSION: u32 = 47;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -694,6 +694,7 @@ impl World {
                     _ => return None,
                 }
             }
+            (Class::Inserter, i) if r == role::FUEL => self.inserters.fuel_of(i),
             (Class::Lab, i) if r == role::INPUT => self.labs.hot[i].input,
             (Class::Lab, i) if r == role::MODULES => self.labs.cold[i].modules,
             // --- rail ---
@@ -1262,6 +1263,7 @@ impl World {
             (Class::Crafter, role::FUEL) if self.crafter_burns(i, st.item) => stack,
             (Class::Crafter, role::MODULES) if self.crafter_takes_module(i, st.item) => 1,
             (Class::Drill, role::FUEL) if self.drill_burns(i, st.item) => stack,
+            (Class::Inserter, role::FUEL) if self.arm_burns(i, st.item) => stack,
             (c, role::FUEL) if self.fire_burns(c, i, st.item) => stack,
             (Class::Beacon, role::MODULES) if self.beacon_takes_module(i, st.item) => 1, // world-fix
             (Class::Drill | Class::Lab, role::MODULES) if self.protos.items[st.item.idx()].is_module => 1,
@@ -1285,6 +1287,7 @@ impl World {
         match self.ents.locate(id) {
             Some((Class::Crafter, i)) if r == role::MODULES => self.crafter_refresh(i),
             Some((Class::Drill, i)) if r == role::MODULES => self.drill_refresh(i),
+            Some((Class::Inserter, _)) if r == role::FUEL => self.ents.enqueue(id), // an empty slot sends it for more
             Some((Class::Lab, i)) if r == role::MODULES => self.lab_refresh(i),
             Some((Class::Chest, _)) if r == role::TRASH => self.ents.enqueue(id), // robots
             // --- space ---

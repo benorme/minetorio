@@ -266,6 +266,7 @@ impl WorldBuilder {
         match self.w.ents.locate(id) {
             Some((Class::Crafter, i)) => self.w.crafter_set_fuel(i, uj),
             Some((Class::Drill, i)) => self.w.drill_set_fuel(i, uj),
+            Some((Class::Inserter, i)) => self.w.arm_heat_set(i, uj),
             Some((c @ (Class::Boiler | Class::Generator), i)) => self.w.fire_set(c, i, uj),
             _ => self.count(false),
         }

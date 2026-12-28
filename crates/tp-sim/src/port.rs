@@ -73,6 +73,7 @@ impl World {
                 Some((inv, self.inv.space_for(inv, item, q, stack, most), stack))
             }
             Class::Drill if self.drill_burns(i, item) => Some(self.fuel_target(self.drills.cold[i].fuel, item, q)),
+            Class::Inserter if self.arm_burns(i, item) => Some(self.fuel_target(self.inserters.fuel_of(i), item, q)),
             Class::Roboport => self.roboport_kits(i, item, q, most), // robots
             Class::Turret => self.turret_port(i, item, q), // combat
             c if self.fire_burns(c, i, item) => Some(self.fuel_target(self.fire_of(c, i)?.fuel, item, q)),
@@ -112,6 +113,7 @@ impl World {
             Class::Crafter => self.crafter_wants_any(i) || low_fuel(self.crafters.side_inventories(i).0) || self.crafter_is_silo(i),
             Class::Lab => self.inv.slots(self.labs.hot[i].input).iter().any(|s| s.count < LAB_TARGET),
             Class::Drill => low_fuel(self.drills.cold[i].fuel),
+            Class::Inserter => low_fuel(self.inserters.fuel_of(i)),
             // --- rail ---
             Class::Stock if self.rails.stock[i].kind == stock::ENGINE => low_fuel(self.rails.stock[i].main),
             Class::Stock if self.rails.stock[i].main.is_some() => {
@@ -134,6 +136,7 @@ impl World {
             (Class::Crafter, i) => self.crafters.hot[i].input,
             (Class::Lab, i) => self.labs.hot[i].input,
             (Class::Drill, i) => self.drills.cold[i].fuel,
+            (Class::Inserter, i) => self.inserters.fuel_of(i),
             (Class::Stock, i) => self.rails.stock[i].main, // --- rail ---
             (Class::Roboport, i) => self.robots.ports[i].material, // robots
             (Class::Turret, i) => self.combat.turrets[i].ammo, // combat

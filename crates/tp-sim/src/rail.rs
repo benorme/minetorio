@@ -346,6 +346,10 @@ impl World {
                 self.unberth(s, train);
                 self.train_unlisten(s, train);
             }
+            // Recorded: a train that is through at its stop but cannot leave,
+            // because the next is full, is closed to arms and pumps.
+            tr::Event::Through { train } => self.unberth(s, train),
+            tr::Event::Resumed { train } => self.berth(s, train),
             tr::Event::Overlap { a, b } => self.events.push(Event::TrainsMet { a: front(a), b: front(b) }),
             tr::Event::Halted { train } => {
                 if rule::SERVE_MANUAL {
