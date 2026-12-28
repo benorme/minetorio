@@ -70,6 +70,19 @@ local function force(b)
   return f
 end
 
+local function place(s, i, t)
+  local p = prototypes.entity[t.is] or error("no entity " .. t.is)
+  local tw, th, dir = p.tile_width, p.tile_height, t.dir or 0
+  if dir % 8 == 4 then tw, th = th, tw end
+  local x, y = t.at[1] + tw / 2, t.at[2] + th / 2
+  if t.mid then x, y = t.mid[1], t.mid[2] end
+  local e = s.at.create_entity{name = t.is, position = {x, y}, direction = dir, force = s.force, quality = t.q, type = t.type}
+  if not e then error(t.is .. " at " .. t.at[1] .. "," .. t.at[2] .. " was not built") end
+  if e.position.x ~= x or e.position.y ~= y then error(t.is .. " went to " .. e.position.x .. "," .. e.position.y) end
+  if e.supports_direction and not t.mid and e.direction ~= dir then error(t.is .. " faces " .. e.direction .. ", not " .. dir) end
+  s.entities[i] = e
+end
+
 local function build(s)
   local none = {treat_missing_as_default = false}
   local at = game.create_surface("bench-" .. s.index, {default_enable_all_autoplace_controls = false, no_enemies_mode = true,
@@ -100,16 +113,7 @@ local function build(s)
   for _, r in pairs(s.recipes or {}) do s.force.recipes[r].enabled = true end
   s.entities = {}
   for i, t in ipairs(s.things) do
-    local p = prototypes.entity[t.is] or error("no entity " .. t.is)
-    local tw, th, dir = p.tile_width, p.tile_height, t.dir or 0
-    if dir % 8 == 4 then tw, th = th, tw end
-    local x, y = t.at[1] + tw / 2, t.at[2] + th / 2
-    if t.mid then x, y = t.mid[1], t.mid[2] end
-    local e = at.create_entity{name = t.is, position = {x, y}, direction = dir, force = s.force, quality = t.q, type = t.type}
-    if not e then error(t.is .. " at " .. t.at[1] .. "," .. t.at[2] .. " was not built") end
-    if e.position.x ~= x or e.position.y ~= y then error(t.is .. " went to " .. e.position.x .. "," .. e.position.y) end
-    if e.supports_direction and not t.mid and e.direction ~= dir then error(t.is .. " faces " .. e.direction .. ", not " .. dir) end
-    s.entities[i] = e
+    if not t.later then place(s, i, t) end
   end
 end
 
@@ -172,8 +176,11 @@ local function fill(s)
     local e = s.entities[i]
     if t.orders then
       local records = {}
-      for _, name in ipairs(t.orders) do
-        records[#records + 1] = {station = name, wait_conditions = {{type = "time", compare_type = "and", ticks = 2 ^ 30}}}
+      -- A station, and how many ticks it stays there; without a number for good.
+      for _, o in ipairs(t.orders) do
+        local name, stay = o, 2 ^ 30
+        if type(o) == "table" then name, stay = o[1], o[2] end
+        records[#records + 1] = {station = name, wait_conditions = {{type = "time", compare_type = "and", ticks = stay}}}
       end
       e.train.schedule = {current = 1, records = records}
       e.train.manual_mode = false
@@ -188,7 +195,7 @@ local function fill(s)
   end
   -- A drill does not notice ore that a script puts under it.
   for i in ipairs(s.things) do
-    if s.entities[i].type == "mining-drill" then s.entities[i].update_connections() end
+    if s.entities[i] and s.entities[i].type == "mining-drill" then s.entities[i].update_connections() end
   end
   s.energy = energy(s)
   s.watched = {}
@@ -261,6 +268,9 @@ script.on_event(defines.events.on_tick, function(ev)
     for _, s in ipairs(scenes) do
       if not s.fault then
         watch(s, ran)
+        for i, t in ipairs(s.things) do
+          if t.later == ran then guarded(s, function() place(s, i, t) end) end
+        end
         for k, mark in ipairs(s.ticks) do
           if ran == mark then
             guarded(s, function() report(s, ran) end)

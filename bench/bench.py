@@ -240,16 +240,18 @@ def first(scene, r):
 def room(scene, key, a, b):
     """How far apart two figures may be."""
     _, kind, _ = key
+    # What arms bring comes by the hand: at the moment of counting one may be over it or not yet.
+    hand = 1 + (scene.get("bonus") or {}).get("bulk_hand", 0) if any(t["is"] == "bulk-inserter" for t in scene["things"]) else 1
     if kind.startswith("first"):
         return TICKS
     if kind == "energy":
         return max(1, a * ENERGY)
     if kind in ("on belts", "on hands"):
         # Where it stands in its cycle: judged by what arrived.
-        return max(8, a * 0.1)
+        return max(8, a * 0.1, hand * math.sqrt(sum("inserter" in t["is"] for t in scene["things"])))
     if scene.get("luck"):
         return max(PIECES, a * SHARE, SIGMAS * math.sqrt(a + b))
-    return max(PIECES, a * SHARE)
+    return max(PIECES, a * SHARE, hand)
 
 
 def journey(path):
@@ -274,7 +276,7 @@ def compare(scene, game, ours):
     rows = []
     for name in game.get("paths", {}):
         x, y = journey(game["paths"][name]), journey(ours["paths"][name])
-        rows += [((1, name, k), x[k], y[k], abs(x[k] - y[k]) > max(0.1, x[k] * SHARE)) for k in x]
+        rows += [((1, name, k if name == "engine" else name + ", " + k), x[k], y[k], abs(x[k] - y[k]) > max(0.1, x[k] * SHARE)) for k in x]
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):

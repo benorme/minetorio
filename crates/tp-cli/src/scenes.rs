@@ -60,6 +60,8 @@ struct Stage<'a> {
     force: ForceId,
     /// What stands for each thing of the scene.
     ids: Vec<EntityId>,
+    /// Things asked for in this tick.
+    asked: Vec<usize>,
     /// Energy delivered since the scene started, micro-joules.
     energy: u128,
     /// Actions whose refusal is told and not fatal, and what was told.
@@ -98,7 +100,7 @@ impl<'a> Stage<'a> {
             to.add_recipe(names.recipe(&json!(r))?, part(v));
         }
         wb.train_braking(bonus["braking"].as_f64().unwrap_or(0.0));
-        Ok(Stage { names, scene, w: wb.finish(), seq: 0, force, ids: vec![], energy: 0, may_fail: BTreeMap::new(), notes: vec![] })
+        Ok(Stage { names, scene, w: wb.finish(), seq: 0, force, ids: vec![], asked: vec![], energy: 0, may_fail: BTreeMap::new(), notes: vec![] })
     }
 
     fn act(&mut self, kind: ActionKind) -> u32 {
@@ -157,10 +159,11 @@ impl<'a> Stage<'a> {
         Ok(())
     }
 
-    fn build(&mut self) -> Res<()> {
+    /// Builds what is due `after` so many ticks of the run, or all that is there from the start.
+    fn build(&mut self, after: Option<u64>) -> Res<()> {
         let protos = self.w.protos().clone();
         let mut asked = vec![];
-        for (i, t) in self.things() {
+        for (i, t) in self.things().filter(|t| t.1["later"].as_u64() == after) {
             let what = t["is"].as_str().unwrap_or("");
             let proto = protos.entity(what).ok_or_else(|| format!("{what:?} is unknown here"))?;
             let (x, y) = pair(&t["at"]);
@@ -176,11 +179,12 @@ impl<'a> Stage<'a> {
             self.act(ActionKind::Build { surface: HERE, proto, pos, dir, quality, force: self.force });
             asked.push((i, what, x, y, t["type"].as_str()));
         }
-        let events = self.tick().map_err(|e| format!("building: {e}"))?;
-        self.ids = events.iter().filter_map(|e| if let Event::EntityBuilt { entity, .. } = e { Some(*entity) } else { None }).collect();
-        if self.ids.len() != asked.len() {
-            return Err(format!("{} of {} things were built", self.ids.len(), asked.len()));
+        self.asked = asked.iter().map(|a| a.0).collect();
+        if after.is_some() {
+            return Ok(());
         }
+        let events = self.tick().map_err(|e| format!("building: {e}"))?;
+        self.built(&events)?;
         // An underground end pairs by itself; what a scene says goes.
         for (i, what, x, y, kind) in asked {
             let Some(kind) = kind.filter(|_| what.contains("underground")) else { continue };
@@ -188,6 +192,21 @@ impl<'a> Stage<'a> {
             if exit != (kind == "output") {
                 return Err(format!("{what} at {x},{y} did not become {kind}"));
             }
+        }
+        Ok(())
+    }
+
+    /// Keeps the names of what was asked for and built in this tick.
+    fn built(&mut self, events: &[Event]) -> Res<()> {
+        let new = events.iter().filter_map(|e| if let Event::EntityBuilt { entity, .. } = e { Some(*entity) } else { None });
+        let new: Vec<EntityId> = new.collect();
+        let asked = std::mem::take(&mut self.asked);
+        if new.len() != asked.len() {
+            return Err(format!("{} of {} things were built", new.len(), asked.len()));
+        }
+        self.ids.resize(list(&self.scene["things"]).count(), EntityId::NONE);
+        for (i, id) in asked.into_iter().zip(new) {
+            self.ids[i] = id;
         }
         Ok(())
     }
@@ -255,8 +274,10 @@ impl<'a> Stage<'a> {
             }
         }
         for (i, t) in self.things().filter(|t| t.1["orders"].is_array()) {
-            let stay = || vec![WaitFor::and(WaitCond::Time { ticks: 1 << 30 })];
-            let records = list(&t["orders"]).filter_map(Value::as_str).map(|n| TrainRecord::stop(n, stay())).collect();
+            // A station, and how many ticks it stays there; without a number for good.
+            let stay = |o: &Value| vec![WaitFor::and(WaitCond::Time { ticks: o[1].as_u64().unwrap_or(1 << 30) as u32 })];
+            let name = |o: &'a Value| o.as_str().or(o[0].as_str()).unwrap_or("");
+            let records = list(&t["orders"]).map(|o| TrainRecord::stop(name(o), stay(o))).collect();
             let entity = self.ids[i];
             self.act(ActionKind::SetSchedule { entity, schedule: TrainSchedule { records, interrupts: vec![] }, current: 0 });
             self.act(ActionKind::SetTrainManual { entity, manual: false });
@@ -273,7 +294,7 @@ impl<'a> Stage<'a> {
 
     fn play(&mut self) -> Res<Vec<Value>> {
         self.ground()?;
-        self.build()?;
+        self.build(None)?;
         while self.w.now() < SET {
             self.tick()?;
         }
@@ -299,8 +320,15 @@ impl<'a> Stage<'a> {
         };
         let mut speeds: Vec<Vec<i64>> = traced.iter().map(|t| vec![speed(&self.w, t.0)]).collect();
         let mut lines = vec![];
+        let later: Vec<u64> = self.things().filter_map(|t| t.1["later"].as_u64()).collect();
         for ran in 1..=end {
+            if later.contains(&(ran - 1)) {
+                self.build(Some(ran - 1))?;
+            }
             let events = self.tick()?;
+            if !self.asked.is_empty() {
+                self.built(&events)?;
+            }
             // Something put in by hand that did not fit is a fault of the scene.
             if ran == 1 {
                 if let Some(Event::GiveItems { stack, .. }) = events.iter().find(|e| matches!(e, Event::GiveItems { .. })) {
