@@ -128,6 +128,20 @@ class RealWorldTest {
 	}
 
 	@Test
+	void whatASideHasSeen() throws Exception {
+		try (NativeWorld w = NativeWorld.load(snapshot)) {
+			assertEquals(0, w.querySeen(0, 0).count());
+			assertTrue(w.pushAction(Action.see(0, 0, -1, 0, 2).encode(0, Layout.HOST, 1)));
+			assertTrue(w.tick());
+			Seen seen = w.querySeen(0, 0);
+			assertEquals(25, seen.count());
+			assertTrue(seen.has(-3, -2) && seen.has(1, 2));
+			assertFalse(seen.has(-4, 0) || seen.has(2, 0) || seen.has(0, 3));
+			assertEquals(0, w.querySeen(1, 0).count());
+		}
+	}
+
+	@Test
 	void framesFollowTheMachines() throws Exception {
 		try (NativeWorld w = NativeWorld.load(snapshot)) {
 			w.setView(0, 0, 0, 0, 2, 0);

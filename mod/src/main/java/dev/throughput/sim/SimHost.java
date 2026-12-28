@@ -8,6 +8,7 @@ import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.Seen;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.Bodies;
 import dev.throughput.world.Gallery;
@@ -30,7 +31,9 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -87,6 +90,10 @@ public final class SimHost implements AutoCloseable {
 	private final List<Consumer<SimEvent>> listeners = new CopyOnWriteArrayList<>();
 	private final MemorySegment eventBuffer = Arena.ofAuto().allocate(64 * 1024);
 	private int nextSeq;
+	/** How many sim chunks round their own a player sees: measured in the original. */
+	private static final int SIGHT = 2;
+	/** The sim chunk each player was in when the core was last told what they see. */
+	private final Map<UUID, ChunkKey> looked = new HashMap<>();
 	/** Builds that wait for the core to open the sheet they are on. */
 	private final List<Waiting> waiting = new ArrayList<>();
 
@@ -397,6 +404,7 @@ public final class SimHost implements AutoCloseable {
 
 		this.ledger.settle(now);
 		this.sync.flush();
+		look();
 
 		if (this.server.getTickCount() % 20 == 0) {
 			rememberPlaces();
@@ -411,6 +419,23 @@ public final class SimHost implements AutoCloseable {
 			this.server.getPlayerList().broadcastSystemMessage(Component.literal(
 					"The factory has stopped: its core failed and cannot go on. The last good save is kept. (" + failure() + ")")
 					.withStyle(ChatFormatting.RED), false);
+		}
+	}
+
+	/** Tells the core what players come to see. It is asked of no client: the server knows where they are. */
+	private void look() {
+		for (ServerPlayer p : this.server.getPlayerList().getPlayers()) {
+			int surface = Surfaces.of(p.level());
+
+			if (surface < 0 || surface >= this.protos.surfaces.size() || p.isSpectator()) {
+				continue;
+			}
+
+			ChunkKey at = new ChunkKey(surface, Scale.chunk(p.getBlockX()), Scale.chunk(p.getBlockZ()));
+
+			if (!at.equals(this.looked.put(p.getUUID(), at))) {
+				tell(Action.see(surface, forceOf(p), at.cx, at.cz, SIGHT));
+			}
 		}
 	}
 
@@ -887,6 +912,11 @@ public final class SimHost implements AutoCloseable {
 
 		// The force is not the client's to choose.
 		carry(player, Action.build(surface, proto, x, z, dir, quality, forceOf(player)), cost, false);
+	}
+
+	/** What a player's side has seen of a surface: all that a map may show them. */
+	public Seen seen(ServerPlayer player, int surface) {
+		return this.world.querySeen(forceOf(player), surface);
 	}
 
 	/** The one place a player's side is decided. */

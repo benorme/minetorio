@@ -277,6 +277,11 @@ public final class NativeWorld implements AutoCloseable {
 		return s.byteSize() == 0 ? null : EntityDetail.parse(s);
 	}
 
+	/** What a force has seen of a surface. Waits for a tick in progress. */
+	public Seen querySeen(int force, int surface) {
+		return Seen.parse(query(8192, (w, buf, cap) -> lib.querySeen(w, (byte) force, (short) surface, buf, cap)));
+	}
+
 	/** The force a player belongs to, a row of {@link Protos#forces}; -1 when closed or failed. */
 	public int playerForce(int player) {
 		this.lock.readLock().lock();

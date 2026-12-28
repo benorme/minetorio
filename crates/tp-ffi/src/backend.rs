@@ -55,6 +55,10 @@ pub trait Core: Send + Sync {
     fn entity(&self, id: u32) -> Option<Vec<u8>>;
     fn table(&self, kind: u32) -> Option<Vec<u8>>;
     fn player_force(&self, player: u16) -> u8;
+    /// See `tp_query_seen`.
+    fn seen(&self, _force: u8, _surface: u16) -> Vec<u8> {
+        vec![]
+    }
     /// Entities, items on belts.
     fn counts(&self) -> (u32, u32);
     fn stage_times(&self) -> StageTimes;

@@ -546,7 +546,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 
 | Tags | Subsystem | In use |
 |---|---|---|
-| 0..39 | world | actions 0..18, events 0..9, rejects 1..6 |
+| 0..39 | world | actions 0..18 and 23, events 0..9, rejects 1..6 |
 | 40..49 | circuits | actions 40..45, event 40 |
 | 50..59 | fluids | action 50, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
@@ -556,7 +556,16 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 24), the prototype
+**What a side has seen** (`tp-sim/src/seen.rs`). The core keeps a bit for each chunk, force and surface, and nothing for
+land nobody saw. Radars set it inside the tick. Of players the core knows no place, so the host tells it (`See`), and only
+the host may: when a player comes into another chunk, never by the tick, and from where the server has them, not from what
+a client says. A player sees two chunks beyond their own on each side; measured in the original on an empty surface, where
+it made no difference where in the chunk they stood. Spectators see nothing for their side. An import takes what was seen
+from `charted.jsonl`; a bundle without it counts all its land as seen by the side of its first player. Nothing in the tick
+asks for any of this. Sides that are friends do not share it yet; `Seen::of` is where they would. In an ordinary world
+nothing is told: the core knows no land there, and a map has to take it from Minecraft.
+
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 32), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -571,7 +580,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 14)
+## 12. C ABI (`tp-ffi`, version 22)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -601,6 +610,7 @@ i32  tp_query_chunk(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_player_force(void* w, u16 player)
+i32  tp_query_seen(void* w, u8 force, u16 surface, u8* buf, u32 cap)
 i32  tp_stats(void* w, u8* buf, u32 cap)
 ```
 
@@ -669,6 +679,9 @@ with their slots, and a list of facts `{key, unit, value i64}`. The unit says ho
 value, so one generic screen can show any class and a new fact does not change the layout. Then
 come *parts* `{tag, length, bytes}` for settings and state too rich for a fact; a reader skips
 tags it does not know (`parts.rs`).
+
+**What was seen.** `tp_query_seen` gives the chunks of a surface that a force has seen, all that a map may
+show it: a bit for each, in regions of 32 by 32 chunks, those without any left out (136 bytes a region).
 
 **Open differences**
 

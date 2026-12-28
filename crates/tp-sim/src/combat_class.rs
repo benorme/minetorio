@@ -180,6 +180,7 @@ impl World {
         let info = *self.ents.info(r.id).expect("row without entity");
         let (cx, cy) = info.pos.chunk();
         let mut see = |x: i32, y: i32, reach: i32| {
+            self.seen.mark(info.force, info.surface, (x, y), reach as u8);
             self.events.push(Event::ChunksSeen { entity: r.id, surface: info.surface, cx: x, cy: y, reach: reach as u8 })
         };
         if !r.near {

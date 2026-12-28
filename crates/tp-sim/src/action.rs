@@ -78,6 +78,9 @@ state_enum! {
         17 => SetObstacles { surface: SurfaceId, tiles: Vec<(Pos, bool)> },
         /// Create a surface with this name, unless there is one.
         18 => OpenSurface { name: String },
+        /// A force sees the chunks up to `reach` around this one, as one of its
+        /// players is there. Only the host says so.
+        23 => See { surface: SurfaceId, force: ForceId, cx: i32, cy: i32, reach: u8 },
         // --- circuits ---
         /// Add or cut a red or green wire.
         40 => WireSignal { a: WireEnd, b: WireEnd, green: bool, on: bool },

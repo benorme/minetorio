@@ -56,7 +56,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 14
+#define TP_ABI_VERSION 22
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -359,6 +359,7 @@ extern "C" {
 #define TP_AC_SET_ORE 16
 #define TP_AC_SET_OBSTACLES 17
 #define TP_AC_OPEN_SURFACE 18
+#define TP_AC_SEE 23
 #define TP_HOST 65535
 #define TP_AC_WIRE_SIGNAL 40
 #define TP_AC_WIRE_COPPER 41
@@ -508,6 +509,11 @@ int32_t  tp_proto_table(void *w, uint32_t kind, uint8_t *buf, uint32_t cap);
 /* The force a player belongs to, a row of TP_TABLE_FORCES. One the world was not
  * told about is in the force marked there as the players' own. */
 int32_t  tp_player_force(void *w, uint16_t player);
+#define TP_SEEN_REGION 32
+/* The chunks of a surface that a force has seen: for each region of
+ * TP_SEEN_REGION by TP_SEEN_REGION chunks in which there are any, its place x and
+ * z (i32, in regions) and a u32 per row of chunks, the lowest bit in the west. */
+int32_t  tp_query_seen(void *w, uint8_t force, uint16_t surface, uint8_t *buf, uint32_t cap);
 int32_t  tp_stats(void *w, uint8_t *buf, uint32_t cap);
 
 #ifdef __cplusplus

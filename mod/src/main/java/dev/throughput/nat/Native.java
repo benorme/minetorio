@@ -45,6 +45,7 @@ final class Native {
 	private final MethodHandle queryEntity;
 	private final MethodHandle protoTable;
 	private final MethodHandle playerForce;
+	private final MethodHandle querySeen;
 	private final MethodHandle stats;
 
 	Native(Path library) {
@@ -88,6 +89,7 @@ final class Native {
 		this.queryEntity = bind("tp_query_entity", keyed, false);
 		this.protoTable = bind("tp_proto_table", keyed, false);
 		this.playerForce = bind("tp_player_force", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT), false);
+		this.querySeen = bind("tp_query_seen", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BYTE, JAVA_SHORT, ADDRESS, JAVA_INT), false);
 		this.stats = bind("tp_stats", buffer, false);
 	}
 
@@ -249,6 +251,14 @@ final class Native {
 	int protoTable(MemorySegment w, int kind, MemorySegment buf, int cap) {
 		try {
 			return (int) this.protoTable.invokeExact(w, kind, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int querySeen(MemorySegment w, byte force, short surface, MemorySegment buf, int cap) {
+		try {
+			return (int) this.querySeen.invokeExact(w, force, surface, buf, cap);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}
