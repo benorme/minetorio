@@ -4,13 +4,14 @@ use crate::graph::sort_dedup;
 use crate::signal::Claim;
 use crate::*;
 
-// Trains pull and brake as measured in the real game, tick by tick, on 33 runs:
+// Trains pull and brake as measured in the real game, tick by tick, on 39 runs:
 // four fuels, 0 to 16 wagons, 8 to 2,350 tiles, stations and signals. This law
 // is never more than 0.0005 tiles per tick away from them, and comes to rest
 // within one tick of them.
 
 /// A train brakes this much earlier than it would have to, in speed units: 1/32
-/// tile. Measured to lie between 0.014 and 0.050.
+/// tile. Measured to lie between 0.014 and 0.050 before a station; before a
+/// signal it is one tick's way more, measured between 0.65 and 1.10 at 0.84.
 const MARGIN: u64 = (SPEED_ONE / 32) as u64;
 /// It is there when no more than this is left: 1/4096 tile.
 const THERE: u64 = (SPEED_ONE / 4096) as u64;
@@ -229,18 +230,21 @@ impl Rail {
         } else if m.room() < m.need_max {
             let b = m.perf.brake as u64;
             let need = need(before as u64, b);
-            if m.room() < need {
-                self.extend(t, need);
+            // It asks for the next block one tick before it has to brake for it.
+            let early = need + before as u64;
+            if m.room() < early {
+                self.extend(t, early);
             }
             let m = &self.motion[t as usize];
             let room = m.room();
+            let tr = &self.trains[t as usize];
+            let last = tr.complete && tr.auth as usize + 1 == tr.route.len();
+            let need = if last { need } else { early };
             // Once it brakes for an end it goes on braking, though its loss of
             // speed gets a little smaller on the way.
             let braking = matches!(m.state, TrainState::ArriveStop | TrainState::ArriveSignal);
             if room < if braking { 2 * need } else { need } {
                 v = braked(before as u64, b, room) as u32;
-                let tr = &self.trains[t as usize];
-                let last = tr.complete && tr.auth as usize + 1 == tr.route.len();
                 state = if last { TrainState::ArriveStop } else { TrainState::ArriveSignal };
             }
         }
