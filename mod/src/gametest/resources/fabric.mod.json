@@ -6,7 +6,7 @@
 	"environment": "client",
 	"entrypoints": {
 		"client": ["dev.throughput.test.ViewCost", "dev.throughput.test.LoadTimes"],
-		"fabric-client-gametest": ["dev.throughput.test.FactoryClientTest", "dev.throughput.test.InteractionClientTest", "dev.throughput.test.ScreensClientTest", "dev.throughput.test.RealFactoryTour", "dev.throughput.test.PlacesTour", "dev.throughput.test.TrackTour", "dev.throughput.test.ReviewArtTest", "dev.throughput.test.LandscapeTest", "dev.throughput.test.FarLandClientTest", "dev.throughput.test.OrdinaryClientTest"]
+		"fabric-client-gametest": ["dev.throughput.test.FactoryClientTest", "dev.throughput.test.InteractionClientTest", "dev.throughput.test.ScreensClientTest", "dev.throughput.test.RealFactoryTour", "dev.throughput.test.PlacesTour", "dev.throughput.test.TrackTour", "dev.throughput.test.ReviewArtTest", "dev.throughput.test.FarLandClientTest", "dev.throughput.test.OrdinaryClientTest", "dev.throughput.test.LandscapeTest"]
 	},
 	"depends": {
 		"throughput": "*"

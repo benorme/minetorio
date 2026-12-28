@@ -291,14 +291,16 @@ public final class LandscapeTest implements FabricClientGameTest {
 						continue;
 					}
 
-					ModelInfo model = ModelInfo.of(host.protos().entity(e.proto()).name());
+					String thing = host.protos().entity(e.proto()).name();
+					ModelInfo model = ModelInfo.of(thing);
 
 					// They lie off the grid: what counts is their middle.
 					if (model != null && model.rocks() != null) {
 						rocks++;
 
-						if (wet(host, surface, e.x() >> 8, e.z() >> 8)) {
-							WRONG.add(name + ": a rock in water at " + (e.x() >> 8) + ", " + (e.z() >> 8));
+						// Creatures die in lava too, and lightning strikes the sea.
+						if (!thing.endsWith("-corpse") && !thing.startsWith("fulgurite") && wet(host, surface, e.x() >> 8, e.z() >> 8)) {
+							WRONG.add(name + ": " + thing + " in water at " + (e.x() >> 8) + ", " + (e.z() >> 8));
 						}
 					}
 
@@ -401,6 +403,32 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 	/** A floor laid where grass grows leaves none of it standing. */
 	private void floor(int surface) {
+		int[] meadow = ask(surface, (h, l) -> {
+			int[] best = {0, 0, 0};
+
+			for (int cz = -FAR; cz < FAR; cz++) {
+				for (int cx = -FAR; cx < FAR; cx++) {
+					ChunkData data = h.chunk(surface, cx, cz).data();
+					int grass = 0;
+					int wet = 0;
+
+					for (int i = 0; i < 1024 && data.entities.length == 0; i++) {
+						int tile = data.tile(cx * 32 + i % 32, cz * 32 + i / 32);
+						int ground = tile == Layout.TILE_NONE ? -1 : h.protos().tiles.get(tile).ground();
+						grass += ground == Layout.GROUND_TURF ? 1 : 0;
+						wet += ground == Layout.GROUND_WATER ? 1 : 0;
+					}
+
+					if (Math.min(grass, wet) > best[2]) {
+						best = new int[] {cx * 32 + 16, cz * 32 + 16, Math.min(grass, wet)};
+					}
+				}
+			}
+
+			return best;
+		});
+		check(meadow[2] > 0, "a meadow at a lake");
+		over(surface, meadow[0], meadow[1], new double[] {0, -1}, 5, 0, 5, 40, "nauvis-meadow");
 		BlockPos at = ask(surface, (h, l) -> {
 			BlockPos player = l.players().getFirst().blockPosition();
 
