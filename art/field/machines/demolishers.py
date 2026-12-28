@@ -99,7 +99,7 @@ def segment(name, at, *, knobs=False, horn=0, reach=1.0):
             return cx + s * W * x, H * y, cz + P * z
         # the wing: out, down and back
         facet(b, [q(.56, .50, -.85), q(.86, .33, -.5), q(reach, .22, .62), q(.93, .24, .95), q(.6, .47, .8)], flap(), unit((s * .5, .86, 0)), both=True)
-        facet(b, [q(.6, .24, -.95), q(.6, .24, .8), q(.56, .07, .8), q(.56, .07, -.95)], lambda p, n, e: tone("basalt", -2.0 + 1.2 * (grain(p, 5, 6) - .5)), (s, 0, 0))
+        facet(b, [q(.6, .24, -.45), q(.6, .24, .8), q(.56, .07, .8), q(.56, .07, -.45)], lambda p, n, e: tone("basalt", -1.4 + 1.2 * (grain(p, 5, 6) - .5)), (s, 0, 0))
         leg = step(m, "leg_" + ("r" if s > 0 else "l"), q(.5, .3, 0), (cx + s * W * .84, .4, cz + P * .1), .5 * (s < 0), 17, 16)
         leg.lod = "near"
         blade(leg, [q(.5, .3, -.05), q(.74, .36, 0), (cx + s * W * .84, .4, cz + P * .1)], (7 * at, 6.2 * at, 2.2 * at), leg_skin, (0, .2, 1))
@@ -136,12 +136,12 @@ def head(name, fp, w, h, l, *, horns=(), jaw=1.0, size=1.0):
     def lens(p, n, e):                                      # a trilobite's eye: a bank of small lenses under a brow
         if n[1] > .6 or e < 1.2:
             return tone("basalt", .4 + .6 * lit(n))
-        return tone("ember", .4 + .5 * lit(n)) if (int(p[2] / 1.5) + int(p[1] / 1.5)) % 2 else tone("basalt", -2.2)
+        return tone("ember", -.5 + .5 * lit(n)) if (int(p[2] / 1.5) + int(p[1] / 1.5)) % 2 else tone("basalt", -2.2)
     dome = around((cx, h * .02, cz), (w, h * .76, l), [UP] + ring(8, 60, .5) + ring(10, 32), 2.0)
     # the raised lobe down its middle, in three rings, and the eyes to either side of it
     hull(b, around((cx, h * .42, cz + l * .06), (w * .34, h * .56, l * .74), [UP] + ring(8, 40) + ring(4, 4), 2.3) + [((0, 0, 1), cz + l * .62)] + FLOOR, plate(cz - l, cz + l * .3, 9, size=size, crust=.2), lambda n: n[1] > -.1 and n[2] < .97)
     for s in (1, -1):
-        hull(b, around((cx + s * w * .60, h * .56, cz - l * .10), (w * .13, h * .19, l * .24), [unit((s * .3, 1, 0))] + ring(6, 14), 2.6) + [(DOWN, -h * .3)], lens, lambda n, s=s: n[1] > .1 and n[0] * s > -.7)
+        hull(b, around((cx + s * w * .60, h * .56, cz - l * .10), (w * .11, h * .15, l * .19), [unit((s * .3, 1, 0))] + ring(6, 14), 2.6) + [(DOWN, -h * .3)], lens, lambda n, s=s: n[1] > .1 and n[0] * s > -.7)
     hull(b, dome + [((0, 0, 1), cz + l * .62), (DOWN, -h * .06)], face, lambda n: n[1] > -.1 and n[2] < .97)
     facet(b, [(cx - w * .8, h * .06, cz + l * .5), (cx - w * .7, h * .06, cz - l * .6), (cx + w * .7, h * .06, cz - l * .6), (cx + w * .8, h * .06, cz + l * .5)], lambda p, n, e: tone("basalt", -2.4), DOWN)
     for s in (1, -1):

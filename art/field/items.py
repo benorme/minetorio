@@ -516,3 +516,9 @@ for size, at, tail, caption in (("small", .68, .40, "smooth plates"), ("medium",
          attach={"next": "where its first ring begins"})
     item(key + "-segment", "demolishers", (math.ceil(6 * at), 2), LATE, DECIDED, "One ring of it, drawn at scale %s: the game scales it to the ring it is" % at, laid=dict(rule="ring", at=at), moves=CRAWLS, attach={"next": "the middle of the next ring lies here"})
     item(key + "-tail", "demolishers", (math.ceil(size == "small" and 2 or size == "medium" and 3 or 4),) * 2, LATE, DECIDED, "Its last ring, a spike to prop itself with", laid=dict(rule="ring", at=tail))
+LOOKS = {"metallic": "Iron meteorite: thumbed all over with pits, bright where it broke", "carbonic": "A heap of black rubble in two lobes, boulders sunk in its dust",
+         "oxide": "Dirty ice: long six-sided shards grown through each other", "promethium": "Dark stone split open on a bed of pale crystals"}
+for kind, caption in LOOKS.items():
+    for size, n in (("chunk", 1), ("small", 1), ("medium", 2), ("big", 4), ("huge", 9)):
+        key = kind + "-asteroid-chunk" if size == "chunk" else "%s-%s-asteroid" % (size, kind)
+        item(key, "asteroids", (n, n), LATE, DECIDED, caption, laid=dict(rule="afloat", scale=2 if size == "huge" else 1), moves={"rock": "tumbles: `work` is the seconds it has flown", "far": "as `rock`"})

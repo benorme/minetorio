@@ -156,7 +156,7 @@ class Scene:
         direction = direction or 0
         if (direction // 4) % 2:
             w, h = h, w
-        s = scale or 1
+        s = (scale or 1) * ITEMS[key]["laid"].get("scale", 1)
         q = R.placed(q, *ITEMS[key]["footprint"], (-w / 2, -h / 2), direction)
         return [(tuple(c * s + o for c, o in zip(p, (x * 16, y, z * 16))), tuple(c * s for c in u), tuple(c * s for c in v), *r) for p, u, v, *r in q]
 
