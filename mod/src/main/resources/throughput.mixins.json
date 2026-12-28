@@ -3,7 +3,7 @@
 	"package": "dev.throughput.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": ["CreativeModeTabsAccessor", "RandomStateMixin", "ServerLevelMixin"],
-	"client": ["client.LevelRendererMixin"],
+	"client": ["client.KeyMappingAccessor", "client.LevelRendererMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	}

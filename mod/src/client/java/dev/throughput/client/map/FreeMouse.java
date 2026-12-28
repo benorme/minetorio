@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /** The game goes on and stays in sight, but the mouse is free for what lies over it: the small map, and what comes beside it. */
@@ -34,6 +35,11 @@ public final class FreeMouse extends Screen {
 		}
 
 		return super.keyPressed(event);
+	}
+
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+		return SmallMap.click(this.minecraft, event.x(), event.y()) || super.mouseClicked(event, doubled);
 	}
 
 	@Override

@@ -417,18 +417,32 @@ public final class SmallMap {
 	// ---- the picture ----
 
 	/** Its side in the units of the interface; 0 for no map. */
-	static int side(GuiGraphicsExtractor g) {
+	private static int side(int height) {
+		int side = height / 4 & ~1;
+		return where == null || side < LEAST ? 0 : side;
+	}
+
+	/** Screens and the game's own figures come first. */
+	private static boolean covered() {
 		Minecraft mc = Minecraft.getInstance();
 		Screen screen = mc.gui.screen();
-		int side = g.guiHeight() / 4 & ~1;
-		return where == null || mc.gui.hud.getDebugOverlay().showDebugScreen() || screen != null && !(screen instanceof FreeMouse) && !(screen instanceof ChatScreen)
-				|| side < LEAST ? 0 : side;
+		return mc.gui.hud.getDebugOverlay().showDebugScreen() || screen != null && !(screen instanceof FreeMouse) && !(screen instanceof ChatScreen);
+	}
+
+	/** Where the buttons begin. */
+	private static int under(int height) {
+		int side = side(height);
+		return side == 0 ? MARGIN : side + 2 * MARGIN;
+	}
+
+	static boolean click(Minecraft mc, double x, double y) {
+		return Buttons.click(mc, x, y, mc.getWindow().getGuiScaledWidth() - MARGIN, under(mc.getWindow().getGuiScaledHeight()));
 	}
 
 	/** What it takes of the width. */
 	private static int taken(GuiGraphicsExtractor g) {
-		int side = side(g);
-		return side == 0 ? 0 : side + 2 * MARGIN;
+		int side = side(g.guiHeight());
+		return side == 0 || covered() ? 0 : side + 2 * MARGIN;
 	}
 
 	/** In the window's own pixels, so that every tile is as large as the next. */
@@ -440,10 +454,16 @@ public final class SmallMap {
 	private static void draw(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
 		long start = System.nanoTime();
-		int side = side(g);
+		int side = covered() ? 0 : side(g.guiHeight());
 		shown = side;
 
-		if (side == 0 || mc.player == null) {
+		if (covered() || mc.player == null) {
+			return;
+		}
+
+		Buttons.draw(g, g.guiWidth() - MARGIN, under(g.guiHeight()));
+
+		if (side == 0) {
 			return;
 		}
 
