@@ -281,6 +281,26 @@ amortised O(1). A segment in which nothing moved sleeps until whatever blocks it
 items are sometimes closer than `SPACING` (0.24 % of pairs in the first save); such a pair is
 accepted, never closes further, and opens normally.
 
+**Two rounds.** The game ends a line at every underground *entrance* and at splitters, nowhere
+else, and a queue does not set off as one across those ends. Measured, 1,068 of 1,074 recorded
+starts:
+
+- A game line is *active* at the start of a tick if anything in it changed since the start of
+  the last one, if it could move when that ended, or if a hand took an item from the line right
+  ahead of it (one joint, not further).
+- Round one steps the active lines, downstream first. One that cannot move has had its turn.
+- Round two steps the lines that slept and were let go in this tick, each once. So a queue at
+  rest sets off as one, while a lane still closing up behind it follows a tick later.
+- No item moves twice. A splitter input that slept joins round one as soon as an output has room,
+  or it would never get its share; it has used its turn only if it moved.
+
+Segments still run on through the entrances. As long as all of one runs or all of it rests the
+difference does not exist and costs nothing. Only while its front stands and something behind
+moves, or after a hand reached into a lane at rest, is it `UNEVEN`: then one bit per game line
+says which are active (`units.rs`), with constant-time answers for the usual cases. Whether a line
+slept outlives a rebuild of its segment. In the six starts that do not fit, the item ahead has just
+left the recorded area, and the line behind set off with the front instead of a tick later.
+
 **Order.** Depth-first upstream from lanes that end nowhere: a lane, its straight feeder with
 everything behind it, then its side feeders by `(entry, line)`. A cycle is cut at its lowest
 line that leaves by side entry or splitter, else at its lowest line. The cut holds a one-item
@@ -303,10 +323,18 @@ entrance; side entries at 68 and 189 along the target. All of it is in `geom.rs`
 counts that confirm it.
 
 **Machine access.** `peek`, `items`, `take`, `try_insert` and `find_space` are bounded scans of
-one segment. `next_arrival` predicts when an item gets somewhere. `wait` registers a token for
-`Item {lo, hi}`, `Space {pos}` or `Moved {pos}` and returns it once when that holds. The world's
+one segment. `drop_near` leaves an item where a machine drops it: a tick's step further on, not
+past the end of the game line, or lined up behind the item ahead, at most 61 units back.
+`next_arrival` predicts when an item gets somewhere. `wait` registers a token for
+`Item {lo, hi}`, `Space {pos}`, `Moved {pos}` or `Gap {pos, floor}` (room for `drop_near`) and
+returns it once, on the first tick at whose end that holds. The world's
 token is the entity id with a tag in the top two bits: 0 and 1 for the lanes it takes from, 2
 for its drop point.
+
+Waiters are not polled. Each is listed at the segment whose movement can end its wait and has a
+tick before which it cannot: an item has so far to come, and a gap can only come along from the
+next one upstream or open where a game line starts, as items close up stay close up within a
+line. Each list knows its next due tick. Takes and inserts move only the bounds they can affect.
 
 **Holds.** `set_hold` stops a line in place, for belts switched off by a circuit. Its items
 stay, nothing enters, the lanes behind fill up and sleep. Machines can still take from it and
@@ -481,7 +509,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 17), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 18), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in

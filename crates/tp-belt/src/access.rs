@@ -278,7 +278,7 @@ impl BeltNet {
         cuts.chain(lanes)
     }
 
-    fn shift_log(&mut self, id: u32, from: usize, by: i32) {
+    pub(crate) fn shift_log(&mut self, id: u32, from: usize, by: i32) {
         if self.segs[id as usize].flags & HAS_LOG == 0 {
             return;
         }
@@ -334,7 +334,7 @@ impl BeltNet {
         if (k > 0 && (gap as i32) < SPACING) || a.behind.is_some_and(|b| p - b < SPACING) {
             s.flags |= TIGHT;
         }
-        let (at, after, slot) = (s.at(k), s.at((k + 1) % cap), s.slot);
+        let (at, after) = (s.at(k), s.at((k + 1) % cap));
         self.ring[at] = Slot::new(gap, payload);
         if let Some(b) = a.behind {
             self.ring[after].gap = (p - b) as u16;
@@ -363,8 +363,11 @@ impl BeltNet {
                 }
             }
         }
-        self.wake_slot(slot);
-        self.recheck(id);
+        self.hit(id, p);
+        if self.segs[id as usize].joint & MOUTHS != 0 {
+            self.units[id as usize].forget();
+        }
+        self.recheck_added(id, p);
         self.mark_dirty(id);
     }
 
@@ -391,6 +394,13 @@ impl BeltNet {
     /// A `floor` above 0 is a place it does not line up beyond.
     /// Measured on recorded ticks.
     fn gap_near(&self, id: u32, pos: i32, floor: i32) -> Result<(u32, i32), u32> {
+        if pos == 0 {
+            // What stands on the joint belongs to the segment upstream.
+            let prev = self.cold[id as usize].prev;
+            if self.segs.get(prev as usize).is_some_and(|u| u.n > 0 && u.g0 == 0) {
+                return Err(prev);
+            }
+        }
         let a = self.around(id, pos);
         let s = &self.segs[id as usize];
         let len = s.len as i32;
@@ -401,13 +411,28 @@ impl BeltNet {
                 (len + d, holder)
             }
         };
-        let p = (pos + s.speed as i32).min(len).min(ahead - SPACING);
+        // The step ends with the line, which is not where a segment does.
+        let end = self.line_end(id, pos);
+        let p = (pos + s.speed as i32).min(end).min(ahead - SPACING);
         let back = pos - DROP_BACK;
         if p < if floor > 0 { floor.max(back) } else { back } {
             return Err(holder);
         }
+        // Something behind is in the way only if it stands close up behind what is
+        // ahead: that has to go on first, here and further down.
         if a.behind.is_some_and(|b| b >= p) {
-            return Err(id);
+            return Err(self.leader(id, holder));
+        }
+        if p > len {
+            // Lines there may be shorter than the step.
+            let (mut cur, mut p) = (s.next, p - len);
+            loop {
+                let (len, end) = (self.segs[cur as usize].len as i32, self.line_end(cur, 1));
+                if p <= len || end <= len {
+                    return Ok((cur, p.min(end)));
+                }
+                (cur, p) = (self.segs[cur as usize].next, p - len);
+            }
         }
         if p >= 0 {
             return Ok((id, p));
@@ -418,10 +443,38 @@ impl BeltNet {
             Some(u) if c.feed_n == 1 && u.speed == s.speed && u.flags & HELD == 0 => {
                 let q = u.len as i32 + p;
                 let clear = q >= 0 && (u.n == 0 || u.len as i32 - (u.g0 as i32) < q);
-                if clear { Ok((c.prev, q)) } else { Err(c.prev) }
+                if clear { Ok((c.prev, q)) } else { Err(self.leader(c.prev, holder)) }
             }
-            _ => Err(id),
+            _ => Err(holder),
         }
+    }
+
+    /// The segment to watch for the front item of `id` to move on, when the next
+    /// one ahead is in `holder`: up to a hand and to a held line it moves by
+    /// itself, otherwise, or once it is held, that depends on what is ahead.
+    fn leader(&self, id: u32, holder: u32) -> u32 {
+        let s = &self.segs[id as usize];
+        if s.flags & HELD != 0 && self.front_wall(id).is_some_and(|w| s.g0 as i32 <= w) {
+            return holder;
+        }
+        // Which is nearer: where a held line starts, or `SPACING` before what is
+        // ahead?
+        let (mut cur, mut dist, mut wall) = (id, 0, FAR);
+        while cur != holder {
+            let s = &self.segs[cur as usize];
+            if s.kind() != START {
+                return id;
+            }
+            if cur != id {
+                dist += s.len as i32;
+            }
+            cur = s.next;
+            if self.segs[cur as usize].flags & HELD != 0 {
+                wall = wall.min(dist + self.held_from(cur));
+            }
+        }
+        let ahead = dist + self.segs[holder as usize].back as i32;
+        if wall + SPACING <= ahead { id } else { holder }
     }
 
     /// Leaves an item near `pos`, as an arm or drill does. False if there is no
@@ -434,6 +487,11 @@ impl BeltNet {
         let a = self.around(id, p);
         self.put_at(id, a, p, payload);
         true
+    }
+
+    /// Would [`BeltNet::drop_near`] find room now?
+    pub fn has_gap(&self, seg: SegId, pos: i32, floor: i32) -> bool {
+        self.gap_near(seg.0, pos, floor).is_ok()
     }
 
     fn put_at(&mut self, id: u32, mut a: Around, pos: i32, payload: Payload) {
@@ -474,6 +532,16 @@ impl BeltNet {
         None
     }
 
+    /// Where item `i` of `id` stands.
+    fn pos_of(&self, id: u32, i: usize) -> i32 {
+        let s = &self.segs[id as usize];
+        let gap = |k: usize| self.ring[s.at(k)].gap as i32;
+        if i > s.n as usize / 2 {
+            return s.back as i32 + (i + 1..s.n as usize).map(gap).sum::<i32>();
+        }
+        s.len as i32 - s.g0 as i32 - (1..=i).map(gap).sum::<i32>()
+    }
+
     /// Removes an item by its index from `peek` or `items`.
     pub fn take(&mut self, seg: SegId, index: u32) -> Option<Payload> {
         let (id, i) = (seg.0, index as usize);
@@ -483,6 +551,7 @@ impl BeltNet {
             return None;
         }
         let payload = self.ring[s.at(i)].payload();
+        let p = if s.flags & HAS_WAITERS != 0 || s.joint & MOUTHS != 0 { self.pos_of(id, i) } else { 0 };
         let gap = if i == 0 { s.g0 } else { self.ring[s.at(i)].gap };
         // Velocity of the new item at `i` must survive the merge of two steps.
         if i == 0 && n > 1 {
@@ -533,11 +602,15 @@ impl BeltNet {
         if s.n == 0 {
             s.back = s.len;
         }
-        // Wake what the item may have blocked: this lane, those behind it, and
-        // side feeders just downstream that were giving way to it.
-        let slot = s.slot;
-        self.wake_slot(slot);
-        self.wake_feeders(id);
+        // A hand wakes the line and what waits right behind it, whether that can
+        // move yet or not. Side feeders just downstream may have been giving way
+        // to the item.
+        if self.segs[id as usize].joint & MOUTHS != 0 {
+            self.took_from(id, p);
+        } else {
+            self.hit(id, p);
+            self.stir_behind(id, true);
+        }
         let (mut cur, mut reach) = (id, 0);
         while reach < LONG {
             let s = &self.segs[cur as usize];
@@ -546,11 +619,17 @@ impl BeltNet {
                 HAND if !self.cuts[s.next as usize].side => self.cuts[s.next as usize].tgt,
                 _ => break,
             };
-            self.wake_feeders(cur);
+            self.stir_feeders(cur, false);
             reach += self.segs[cur as usize].len as i32;
         }
         self.crossed(id, NONE, payload);
-        self.recheck(id);
+        self.recheck_taken(id, p + gap as i32);
+        if i == 0 && gap as i32 <= SPACING {
+            self.recheck_ahead(id);
+        }
+        if self.segs[id as usize].flags & HELD != 0 {
+            self.recheck_behind(id);
+        }
         self.retrack(id);
         self.mark_dirty(id);
         Some(Payload(payload))
@@ -584,7 +663,7 @@ impl BeltNet {
             return None;
         }
         if let Some(b) = a.behind {
-            return self.is_awake(s.slot).then(|| ((pos - b + s.speed as i32 - 1) / s.speed as i32) as u32);
+            return self.is_active_at(seg.0, b).then(|| ((pos - b + s.speed as i32 - 1) / s.speed as i32) as u32);
         }
         // Walk upstream to the first item, then replay its way down.
         let mut path = [0u32; 4];
@@ -604,7 +683,7 @@ impl BeltNet {
                 return None;
             }
             if u.n > 0 {
-                if !self.is_awake(u.slot) {
+                if !self.is_active_at(prev, u.len as i32 - u.g0 as i32) {
                     return None;
                 }
                 let (mut ticks, mut at) = (0, u.len as i32 - u.g0 as i32);
@@ -715,8 +794,10 @@ impl BeltNet {
             return Some(w.seg);
         }
         if w.kind == W_GAP {
-            w.check = self.now + 1;
-            return self.gap_near(w.seg, w.lo as i32, w.hi as i32).err();
+            let pos = w.lo as i32;
+            let home = self.gap_near(w.seg, pos, w.hi as i32).err()?;
+            w.check = self.now + if home == w.seg { self.gap_due(home, pos) } else { 1 };
+            return Some(home);
         }
         if w.kind == W_SPACE {
             let pos = w.lo as i32;
@@ -742,6 +823,41 @@ impl BeltNet {
         };
         w.check = self.now + ticks.max(1) as u64;
         Some(w.seg)
+    }
+
+    /// The number of ticks before which no place opens at `pos` by belt motion,
+    /// given that something in `id` is in the way.
+    ///
+    /// Items close up stay close up as long as they are on one line: a place
+    /// comes along from the next gap upstream, or from where a line starts, as
+    /// that may be a tick late to follow.
+    fn gap_due(&self, id: u32, pos: i32) -> u64 {
+        let s = &self.segs[id as usize];
+        if s.len as i32 - pos < SPACING || s.flags & HELD != 0 {
+            return 1; // or beyond the end
+        }
+        // Nothing further back than this matters before the line starting there.
+        let start = if s.joint & MOUTHS != 0 { self.start_before(id, pos + SPACING) + SPACING } else { 0 };
+        let a = self.around(id, pos);
+        let (Some(mut x), Some(mut i)) = (a.ahead, a.k.checked_sub(1)) else { return 1 };
+        for _ in 0..8 {
+            if x <= start || i + 1 == s.n as usize {
+                break;
+            }
+            let gap = self.ring[s.at(i + 1)].gap as i32;
+            if gap > SPACING {
+                break;
+            }
+            (x, i) = (x - gap, i + 1);
+        }
+        Self::gap_ticks(s, pos, x.max(start))
+    }
+
+    /// Until what stands at `x` is far enough past `pos` to leave room there.
+    #[inline]
+    fn gap_ticks(s: &Seg, pos: i32, x: i32) -> u64 {
+        let speed = s.speed as i32;
+        ((pos - DROP_BACK + SPACING - x + speed - 1) / speed).max(1) as u64
     }
 
     /// Notes where the item stands that a `W_MOVED` waiter waits for, and the
@@ -777,6 +893,8 @@ impl BeltNet {
     fn enlist(&mut self, home: u32, i: u32) {
         self.segs[home as usize].flags |= HAS_WAITERS;
         self.waiters[i as usize].next = NONE;
+        let c = &mut self.cold[home as usize];
+        c.wait_due = c.wait_due.min(self.waiters[i as usize].check);
         let mut p = self.cold[home as usize].wait_head;
         if p == NONE {
             self.cold[home as usize].wait_head = i;
@@ -788,12 +906,66 @@ impl BeltNet {
         self.waiters[p as usize].next = i;
     }
 
-    /// Items appeared or vanished other than by moving: arrival bounds are off.
+    /// Something changed that no bound allows for.
     pub(crate) fn recheck(&mut self, id: u32) {
+        self.hasten(id, |_, _, _| 0);
+    }
+
+    /// An item appeared at `p` other than by moving. That leaves no more room
+    /// than before.
+    pub(crate) fn recheck_added(&mut self, id: u32, p: i32) {
+        self.hasten(id, |s, w, now| match w.kind {
+            W_ITEM if p > w.hi as i32 => u64::MAX,
+            W_ITEM => now + ((w.lo as i32 - p).max(0) / s.speed as i32) as u64,
+            W_GAP | W_SPACE => u64::MAX,
+            _ => 0,
+        });
+    }
+
+    /// An item vanished that had stood right behind `x`.
+    fn recheck_taken(&mut self, id: u32, x: i32) {
+        self.hasten(id, |s, w, now| match w.kind {
+            W_ITEM => u64::MAX,
+            W_GAP if w.seg == id => now + Self::gap_ticks(s, w.lo as i32, x),
+            _ => 0,
+        });
+    }
+
+    /// Room came up at the end of `id`. Whoever waits for it is listed where the
+    /// next item ahead is.
+    pub(crate) fn recheck_ahead(&mut self, id: u32) {
+        let holder = self.beyond(id).1;
+        if holder != id {
+            self.look_again(holder);
+        }
+    }
+
+    /// Room came up in `id`, which is held or was: whoever waits for it may be
+    /// listed where the next item behind is.
+    pub(crate) fn recheck_behind(&mut self, id: u32) {
+        let (mut cur, mut reach) = (id, 0);
+        while reach < LONG {
+            cur = self.cold[cur as usize].prev;
+            let Some(s) = self.segs.get(cur as usize) else { break }; // none, or a cut
+            reach += s.len as i32;
+            self.look_again(cur);
+        }
+    }
+
+    fn look_again(&mut self, id: u32) {
+        if self.segs[id as usize].flags & HAS_WAITERS != 0 {
+            self.recheck(id);
+            self.mark_dirty(id);
+        }
+    }
+
+    fn hasten(&mut self, id: u32, due: impl Fn(&Seg, &Waiter, u64) -> u64) {
         let mut i = self.cold[id as usize].wait_head;
         while i != NONE {
             let w = &mut self.waiters[i as usize];
-            w.check = 0;
+            w.check = w.check.min(due(&self.segs[id as usize], w, self.now));
+            let c = &mut self.cold[id as usize];
+            c.wait_due = c.wait_due.min(w.check);
             i = w.next;
         }
     }
@@ -808,10 +980,16 @@ impl BeltNet {
                 continue;
             }
             s.flags &= !DIRTY;
+            if self.cold[id as usize].wait_due > self.now {
+                continue;
+            }
+            let mut due = u64::MAX;
             let (mut prev, mut i) = (NONE, self.cold[id as usize].wait_head);
             while i != NONE {
                 let next = self.waiters[i as usize].next;
-                if self.waiters[i as usize].check > self.now {
+                let check = self.waiters[i as usize].check;
+                if check > self.now {
+                    due = due.min(check);
                     (prev, i) = (i, next);
                     continue;
                 }
@@ -819,6 +997,7 @@ impl BeltNet {
                 let home = self.blocked(&mut w);
                 (self.waiters[i as usize].check, self.waiters[i as usize].lo) = (w.check, w.lo);
                 if home == Some(id) {
+                    due = due.min(w.check);
                     (prev, i) = (i, next);
                     continue;
                 }
@@ -836,6 +1015,7 @@ impl BeltNet {
                 }
                 i = next;
             }
+            self.cold[id as usize].wait_due = due;
             if self.cold[id as usize].wait_head == NONE {
                 self.segs[id as usize].flags &= !HAS_WAITERS;
             }
