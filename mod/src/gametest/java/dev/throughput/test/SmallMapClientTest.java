@@ -60,7 +60,7 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 	}
 
 	private void go(double x, int up, double z) {
-		command(String.format(Locale.ROOT, "teleport @a %.1f %d %.1f 135 35", Scale.blocks(x), Surfaces.PART_Y + up, Scale.blocks(z)));
+		command(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %d %.1f 135 35", Scale.blocks(x), Surfaces.PART_Y + up, Scale.blocks(z)));
 		settle();
 		this.game.getConnection().waitForChunksRender();
 	}
