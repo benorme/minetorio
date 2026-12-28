@@ -46,7 +46,7 @@ public record Rows(int hand, int above, int stuck, List<Place> places) {
 				ItemStackTemplate.CODEC.fieldOf("thing").forGetter(Place::thing), Codec.BOOL.optionalFieldOf("set", false).forGetter(Place::set),
 				Codec.INT.optionalFieldOf("mark", 0).forGetter(Place::mark)).apply(i, Place::new));
 
-		static Place of(int at, ItemStackTemplate thing, boolean set, HolderLookup.Provider registries) {
+		public static Place of(int at, ItemStackTemplate thing, boolean set, HolderLookup.Provider registries) {
 			if (!thing.components().isEmpty()) {
 				Tag all = ItemStackTemplate.CODEC.encodeStart(RegistryOps.create(NbtOps.INSTANCE, registries), thing).result().orElse(null);
 

@@ -6,6 +6,7 @@ import dev.throughput.bar.Rows;
 import dev.throughput.bar.Toolbar;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.screen.RowsScreen;
+import dev.throughput.mixin.client.KeyMappingAccessor;
 import dev.throughput.mixin.client.SlotWrapperAccessor;
 import java.util.Arrays;
 import java.util.List;
@@ -52,10 +53,10 @@ public final class Bar {
 	private static final int STEP = 20;
 	/** How far everything over the bar moves up for a second row: its height, and room for the frame of the slot in hand. */
 	private static final int LIFT = 23;
-	/** Over the picture of a thing of which there is none, in the grey of the ground under it. */
-	private static final int PALE = 0xA0484848;
+	/** Over the picture of a thing of which there is none, in the colour of the ground under it. */
+	private static final int PALE = 0x98242424;
 	private static final int PALE_MENU = 0xA08B8B8B;
-	private static final int MARK = 0xFFE8E8E8;
+	private static final int MARK = 0xFFFFFFFF;
 	private static final int MARK_SHADE = 0xFF303030;
 
 	private static int presses;
@@ -136,7 +137,7 @@ public final class Bar {
 			presses++;
 		}
 
-		number |= Arrays.stream(numbers).anyMatch(KeyMapping::isDown);
+		number |= Arrays.stream(numbers).anyMatch(k -> k.isDown() || ((KeyMappingAccessor) k).throughput$clicks() > 0);
 
 		if (!OTHER.isDown()) {
 			if (presses > 0 && !number) {
@@ -373,12 +374,12 @@ public final class Bar {
 		g.itemDecorations(Minecraft.getInstance().font, stack, x, y, brief(n));
 	}
 
-	/** In the corner of a slot that the player has set. */
+	/** In the corner of a slot that the player has set: the one that neither numbers nor the marks of the factory's icons use. */
 	public static void mark(GuiGraphicsExtractor g, int x, int y) {
-		g.fill(x - 1, y - 1, x + 4, y, MARK);
-		g.fill(x - 1, y, x, y + 4, MARK);
-		g.fill(x, y, x + 4, y + 1, MARK_SHADE);
-		g.fill(x, y + 1, x + 1, y + 4, MARK_SHADE);
+		for (int i = 0; i < 5; i++) {
+			g.fill(x + 11 + i, y + i, x + 16, y + i + 1, MARK_SHADE);
+			g.fill(x + 12 + i, y + i, x + 16, y + i + 1, MARK);
+		}
 	}
 
 	/** Over a slot of an inventory on the screen. */

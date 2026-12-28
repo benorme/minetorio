@@ -42,9 +42,6 @@ public final class RowsScreen extends Screen {
 	private record Entry(ItemStack stack, String name) {
 	}
 
-	/** Kept while the game runs: whoever comes back looks for the same. */
-	private static String search = "";
-
 	/** Opened to choose for one place, and closed when that is done. */
 	private final boolean once;
 	/** The place to choose for, of all ninety; -1 for none. */
@@ -52,6 +49,7 @@ public final class RowsScreen extends Screen {
 	private int quality = -1;
 	private List<Entry> all = List.of();
 	private List<Entry> shown = List.of();
+	private String search = "";
 	private int from;
 	private int columns;
 	private int left;
@@ -93,9 +91,9 @@ public final class RowsScreen extends Screen {
 		boolean graded = p != null && qualities(p).size() > 1;
 		this.find = new EditBox(this.font, this.left + EDGE, this.top + HEAD, listWide, 14, Component.translatable("screen.throughput.toolbar.search"));
 		this.find.setHint(Component.translatable("screen.throughput.toolbar.search").withStyle(EditBox.SEARCH_HINT_STYLE));
-		this.find.setValue(search);
+		this.find.setValue(this.search);
 		this.find.setResponder(s -> {
-			search = s;
+			this.search = s;
 			this.from = 0;
 			look();
 		});
@@ -157,7 +155,7 @@ public final class RowsScreen extends Screen {
 	}
 
 	private void look() {
-		String[] words = search.strip().toLowerCase(Locale.ROOT).split(" +");
+		String[] words = this.search.strip().toLowerCase(Locale.ROOT).split(" +");
 		this.shown = this.all.stream().filter(e -> Arrays.stream(words).allMatch(e.name::contains)).toList();
 		this.from = Math.clamp(this.from, 0, most());
 	}
@@ -245,7 +243,9 @@ public final class RowsScreen extends Screen {
 		int row = numberAt(x, y);
 		Entry e = entryAt(x, y);
 
-		if (place >= 0) {
+		if (!event.isLeftMouse() && !event.isRightMouse() && !event.isMiddleMouse()) {
+			return super.mouseClicked(event, twice);
+		} else if (place >= 0) {
 			boolean clear = event.isRightMouse() || event.isMiddleMouse();
 
 			if (clear) {
@@ -258,7 +258,7 @@ public final class RowsScreen extends Screen {
 			Bar.ask(event.isRightMouse() ? Toolbar.ABOVE : Toolbar.ROW, event.isRightMouse() && Bar.rows().above() == row ? -1 : row);
 			return true;
 		} else if (e != null) {
-			if (this.chosen >= 0) {
+			if (this.chosen >= 0 && event.isLeftMouse()) {
 				Bar.set(this.chosen, e.stack);
 
 				if (this.once) {
