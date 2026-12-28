@@ -70,7 +70,7 @@ public final class FieldsTest implements FabricClientGameTest {
 	private void stand(double x, double y, double z, double atX, double atY, double atZ) {
 		command(String.format(Locale.ROOT, "execute as @a anchored eyes run teleport @s %.2f %.2f %.2f facing %.2f %.2f %.2f", x, y, z, atX, atY, atZ));
 		this.context.waitTicks(20);
-		this.game.getConnection().waitForChunksRender();
+		this.game.getConnection().waitForChunksRender(true, 12000);
 	}
 
 	private void until(String what, int seconds, BooleanSupplier done) {
@@ -125,7 +125,7 @@ public final class FieldsTest implements FabricClientGameTest {
 
 			stand(mx, 290, mz + 60, mx, 64, mz);
 			this.context.waitTicks(100);
-			this.game.getConnection().waitForChunksRender();
+			this.game.getConnection().waitForChunksRender(true, 12000);
 			shot("above");
 
 			for (Land.Ore ore : Land.Ore.values()) {
