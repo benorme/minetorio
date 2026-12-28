@@ -133,6 +133,19 @@ impl Force {
     }
 }
 
+impl Force {
+    /// Go on to the first in the queue that can be researched.
+    fn next(&mut self, techs: &Table<TechProto>) {
+        self.current = TechId::NONE;
+        while self.current.is_none() && !self.queue.is_empty() {
+            let next = self.queue.remove(0);
+            if self.open(next, techs) {
+                self.current = next;
+            }
+        }
+    }
+}
+
 impl World {
     /// The row of a force, created with the ones before it on first use.
     pub(crate) fn force_mut(&mut self, f: ForceId) -> &mut Force {
@@ -193,6 +206,20 @@ impl World {
         Ok(())
     }
 
+    pub(crate) fn drop_research(&mut self, f: ForceId, t: TechId) -> Result<(), Reject> {
+        let protos = self.protos.clone();
+        let force = self.force_mut(f);
+        if let Some(at) = force.queue.iter().rposition(|q| *q == t) {
+            force.queue.remove(at);
+        } else if t.is_some() && force.current == t {
+            force.next(&protos.techs);
+            self.wake_labs(f);
+        } else {
+            return Err(Reject::NotSupported);
+        }
+        Ok(())
+    }
+
     fn wake_labs(&mut self, f: ForceId) {
         for h in &self.labs.hot {
             if self.ents.info(h.id).is_some_and(|i| i.force == f) {
@@ -219,13 +246,7 @@ impl World {
         let level = force.levels[t.idx()];
         p.effects.iter().for_each(|e| force.bonuses.apply(e));
         if force.current == t && !force.open(t, &protos.techs) {
-            force.current = TechId::NONE;
-            while force.current.is_none() && !force.queue.is_empty() {
-                let next = force.queue.remove(0);
-                if force.open(next, &protos.techs) {
-                    force.current = next;
-                }
-            }
+            force.next(&protos.techs);
         }
         self.events.push(Event::ResearchFinished { force: f, tech: t.0, level });
         if p.effects.iter().any(|e| !matches!(e, TechEffect::Other {} | TechEffect::UnlockRecipe { .. })) {

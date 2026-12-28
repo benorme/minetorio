@@ -124,7 +124,7 @@ public final class Protos {
 		this.techs = rows(w.protoTable(Layout.TABLE_TECHS), (n, s) -> new TechProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), packs(s),
 				after(s) < s.byteSize() ? s.get(Layout.I32, after(s)) : 1, needs(s)));
 		this.forces = rows(w.protoTable(Layout.TABLE_FORCES), (n, s) -> new ForceProto(n, (u8(s, 0) & 1) != 0));
-		this.signals = rows(w.protoTable(Part.TABLE_SIGNALS), (n, s) -> new SignalProto(n, SignalKind.values()[u8(s, 0)], id16(s, 1), u8(s, 3),
+		this.signals = rows(w.protoTable(Layout.TABLE_SIGNALS), (n, s) -> new SignalProto(n, SignalKind.values()[u8(s, 0)], id16(s, 1), u8(s, 3),
 				s.get(Layout.I32, 4)));
 		this.ranked = IntStream.range(0, this.qualities.size()).boxed().sorted(Comparator.comparing(q -> this.qualities.get(q).level())).toList();
 

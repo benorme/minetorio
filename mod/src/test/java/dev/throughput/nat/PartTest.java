@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import dev.throughput.sim.Action;
 import java.io.InputStream;
@@ -19,8 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Settings changed the way screens change them: read a part, alter it, send it
- * whole, read it again. On snapshots written by tp-ffi's tests. Skipped on a core
- * that sends no parts.
+ * whole, read it again. On snapshots written by tp-ffi's tests.
  */
 class PartTest {
 	@TempDir
@@ -48,7 +46,7 @@ class PartTest {
 
 	private static <T> T part(NativeWorld w, int entity, Part<T> part) {
 		T t = w.queryEntity(entity).part(part);
-		assumeTrue(t != null, "this core sends no parts");
+		assertNotNull(t, "no such part");
 		return t;
 	}
 

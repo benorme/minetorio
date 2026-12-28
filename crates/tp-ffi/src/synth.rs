@@ -496,8 +496,13 @@ impl Core for World {
         }
         let mut w = Writer::default();
         d.put(&mut w, &e.stat(id), 0);
-        w.u16(0);
+        w.u16(0); // facts
+        w.u16(0); // parts
         Some(w.buf)
+    }
+
+    fn player_force(&self, _: u16) -> u8 {
+        0
     }
 
     fn table(&self, kind: u32) -> Option<Vec<u8>> {

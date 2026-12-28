@@ -111,13 +111,13 @@ public final class Facts {
 		case Layout.FACT_SPLIT_FILTER -> "Filter";
 		case Layout.FACT_STORE -> "Works on";
 		case Layout.FACT_PRODUCED -> "Gives";
-		case Part.FACT_TEMPERATURE -> "Temperature";
-		case Part.FACT_PUMP_FLOW -> "Moves a second";
-		case Part.FACT_MADE -> "Makes a second";
-		case Part.FACT_OFFERED -> "Could give";
-		case Part.FACT_BURNING -> "Burning";
-		case Part.FACT_NEIGHBOURS -> "Working neighbours";
-		case Part.FACT_HEAT_OUTPUT -> "Heat given";
+		case Layout.FACT_TEMPERATURE -> "Temperature";
+		case Layout.FACT_PUMP_FLOW -> "Moves a second";
+		case Layout.FACT_MADE -> "Makes a second";
+		case Layout.FACT_OFFERED -> "Could give";
+		case Layout.FACT_BURNING -> "Burning";
+		case Layout.FACT_NEIGHBOURS -> "Working neighbours";
+		case Layout.FACT_HEAT_OUTPUT -> "Heat given";
 		default -> "Fact " + key;
 		};
 	}
@@ -149,7 +149,7 @@ public final class Facts {
 		}
 
 		return switch (f.unit()) {
-		case Part.UNIT_TEMPERATURE -> String.format(Locale.ROOT, "%,.0f \u00b0C", v / 100.0);
+		case Layout.UNIT_TEMPERATURE -> String.format(Locale.ROOT, "%,.0f \u00b0C", v / 100.0);
 		case Layout.UNIT_FRACTION -> String.format(Locale.ROOT, "%.0f%%", v * 100 / 65536.0);
 		case Layout.UNIT_MICROJOULE -> scaled(v / 1e6, "J");
 		case Layout.UNIT_POWER -> scaled(v * 60 / 1e6, "W");

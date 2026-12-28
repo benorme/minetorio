@@ -8,6 +8,13 @@ impl Rail {
         self.signals.get(signal.idx()).filter(|s| s.alive).map(|s| s.state)
     }
 
+    /// The block a signal leads into.
+    pub fn signal_block(&self, signal: SignalId) -> Option<BlockId> {
+        let s = self.signals.get(signal.idx()).filter(|s| s.alive)?;
+        let &(p, _) = self.joints[s.joint as usize].ends[s.side as usize ^ 1].first()?;
+        Some(self.block_of(PieceId(p)))
+    }
+
     /// The signals at the exits of a chain signal's block.
     pub fn signal_exits(&self, signal: SignalId) -> impl Iterator<Item = SignalId> + '_ {
         self.signals.get(signal.idx()).into_iter().flat_map(|s| s.next.iter().map(|&n| SignalId(n)))

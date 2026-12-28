@@ -9,41 +9,24 @@ import java.util.function.Function;
  * bytes. A core that does not send a part just leaves it out, and so do the
  * screens. Settings are written as the action that changes them carries them.
  *
- * <p>PROPOSED: the bridge on {@code main} sends none of these yet, so the tags
- * live here rather than in {@link Layout}, which has to match {@code layout.rs}.
- *
  * @param <T> what it decodes to; a fresh, unshared copy each time
  */
 public record Part<T>(int tag, Function<Bytes.In, T> read) {
-	public static final Part<Control> CONTROL = new Part<>(1, Control::read);
-	public static final Part<Combinator> COMBINATOR = new Part<>(2, Combinator::read);
-	public static final Part<List<Network>> SIGNALS = new Part<>(3, in -> in.list(Network::read));
-	public static final Part<Device> DEVICE = new Part<>(4, Device::read);
-	public static final Part<List<Tank>> FLUIDS = new Part<>(5, in -> in.list(Tank::read));
-	public static final Part<LogisticChest> LOGISTIC_CHEST = new Part<>(6, LogisticChest::read);
-	public static final Part<Roboport> ROBOPORT = new Part<>(7, Roboport::read);
-	public static final Part<LogisticNetwork> LOGISTIC_NETWORK = new Part<>(8, LogisticNetwork::read);
-	public static final Part<TrainStop> STOP = new Part<>(9, TrainStop::read);
-	public static final Part<RailSignal> RAIL_SIGNAL = new Part<>(10, RailSignal::read);
-	public static final Part<Train> TRAIN = new Part<>(11, Train::read);
-	public static final Part<List<String>> STATIONS = new Part<>(12, in -> in.list(Bytes.In::string));
-	public static final Part<Carriage> CARRIAGE = new Part<>(13, Carriage::read);
-	public static final Part<Research> RESEARCH = new Part<>(14, Research::read);
-	public static final Part<Beacon> BEACON = new Part<>(15, Beacon::read);
-
-	/** Rows of {@link Protos#signals}. */
-	static final int TABLE_SIGNALS = 21;
-	/** Hundredths of a degree. */
-	public static final int UNIT_TEMPERATURE = 13;
-	public static final int FACT_TEMPERATURE = 60;
-	public static final int FACT_PUMP_FLOW = 61;
-	public static final int FACT_MADE = 62;
-	public static final int FACT_OFFERED = 63;
-	public static final int FACT_BURNING = 64;
-	public static final int FACT_NEIGHBOURS = 65;
-	public static final int FACT_HEAT_OUTPUT = 66;
-	/** The pump's own; {@link Tank#filter} is that of the pipe it is on. */
-	public static final int FACT_PUMP_FILTER = 67;
+	public static final Part<Control> CONTROL = new Part<>(Layout.PART_CONTROL, Control::read);
+	public static final Part<Combinator> COMBINATOR = new Part<>(Layout.PART_COMBINATOR, Combinator::read);
+	public static final Part<List<Network>> SIGNALS = new Part<>(Layout.PART_SIGNALS, in -> in.list(Network::read));
+	public static final Part<Device> DEVICE = new Part<>(Layout.PART_DEVICE, Device::read);
+	public static final Part<List<Tank>> FLUIDS = new Part<>(Layout.PART_FLUIDS, in -> in.list(Tank::read));
+	public static final Part<LogisticChest> LOGISTIC_CHEST = new Part<>(Layout.PART_LOGISTIC_CHEST, LogisticChest::read);
+	public static final Part<Roboport> ROBOPORT = new Part<>(Layout.PART_ROBOPORT, Roboport::read);
+	public static final Part<LogisticNetwork> LOGISTIC_NETWORK = new Part<>(Layout.PART_LOGISTIC_NETWORK, LogisticNetwork::read);
+	public static final Part<TrainStop> STOP = new Part<>(Layout.PART_STOP, TrainStop::read);
+	public static final Part<RailSignal> RAIL_SIGNAL = new Part<>(Layout.PART_RAIL_SIGNAL, RailSignal::read);
+	public static final Part<Train> TRAIN = new Part<>(Layout.PART_TRAIN, Train::read);
+	public static final Part<List<String>> STATIONS = new Part<>(Layout.PART_STATIONS, in -> in.list(Bytes.In::string));
+	public static final Part<Carriage> CARRIAGE = new Part<>(Layout.PART_CARRIAGE, Carriage::read);
+	public static final Part<Research> RESEARCH = new Part<>(Layout.PART_RESEARCH, Research::read);
+	public static final Part<Beacon> BEACON = new Part<>(Layout.PART_BEACON, Beacon::read);
 
 	/** {@code works} is false while its condition holds it. */
 	public record Control(boolean works, Circuit.Control settings) {

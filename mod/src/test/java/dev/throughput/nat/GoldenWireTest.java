@@ -61,6 +61,9 @@ class GoldenWireTest {
 			new SimEvent.ResearchFinished(1, 0x1D1E, 0x1F202122),
 			new SimEvent.OreGone(SURFACE, -5, 6));
 
+	/** Kinds past the first block are numbered in blocks of their own. */
+	private static final int LATER = 40;
+
 	private static List<byte[]> golden(String what) throws Exception {
 		List<byte[]> out = new ArrayList<>();
 
@@ -68,7 +71,7 @@ class GoldenWireTest {
 			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
 				String[] part = line.split(" ");
 
-				if (part[0].equals(what)) {
+				if (part[0].equals(what) && Integer.parseInt(part[1]) < LATER) {
 					assertEquals(out.size(), Integer.parseInt(part[1]), "kinds in order, without gaps");
 					out.add(HexFormat.of().parseHex(part[2]));
 				}
@@ -198,17 +201,18 @@ class GoldenWireTest {
 				Map.entry(72, Action.setTrainManual(ENTITY, true)),
 				Map.entry(73, Action.sendTrain(ENTITY, 2)),
 				Map.entry(74, Action.partTrain(ENTITY)),
-				Map.entry(75, Action.joinTrain(ENTITY)));
+				Map.entry(75, Action.joinTrain(ENTITY)),
+				Map.entry(80, Action.dropResearch(1, 0x1D1E)));
 	}
 
 	private static Map<Integer, String> laterGolden(String what) throws Exception {
 		Map<Integer, String> out = new TreeMap<>();
 
-		try (InputStream in = GoldenWireTest.class.getResourceAsStream("/golden-wire-later.txt")) {
+		try (InputStream in = GoldenWireTest.class.getResourceAsStream("/golden-wire.txt")) {
 			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
 				String[] part = line.split(" ");
 
-				if (part[0].equals(what)) {
+				if (part[0].equals(what) && Integer.parseInt(part[1]) >= LATER) {
 					out.put(Integer.parseInt(part[1]), part[2]);
 				}
 			}
@@ -220,8 +224,8 @@ class GoldenWireTest {
 	@Test
 	void laterActionsEncodeToo() throws Exception {
 		Map<Integer, String> golden = laterGolden("action");
-		// Circuits, fluids, robots and rail. Later blocks come with bindings of their own.
-		golden.keySet().removeIf(kind -> kind >= 80);
+		// Circuits, fluids, robots, rail and research. Later blocks come with bindings of their own.
+		golden.keySet().removeIf(kind -> kind >= 90);
 		Map<Integer, Action> ours = laterActions();
 		assertEquals(golden.keySet(), new TreeMap<>(ours).keySet());
 		golden.forEach((kind, bytes) -> {
@@ -346,15 +350,7 @@ class GoldenWireTest {
 				new SimEvent.AsteroidHit(7, -5, 6, 100),
 				new SimEvent.PlatformPassed(7, 3));
 		List<SimEvent> got = new ArrayList<>();
-		StringBuilder all = new StringBuilder();
-
-		try (InputStream in = GoldenWireTest.class.getResourceAsStream("/golden-wire-later.txt")) {
-			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
-				if (line.startsWith("event ")) {
-					all.append(line.split(" ")[2]);
-				}
-			}
-		}
+		String all = String.join("", laterGolden("event").values());
 
 		// All in one buffer, so a wrong length would derail the next.
 		SimEvent.decode(MemorySegment.ofArray(HexFormat.of().parseHex(all)), got::add);

@@ -163,6 +163,8 @@ class RealWorldTest {
 
 			Protos p = new Protos(w);
 			int ratchet = p.itemId("ratchet");
+			// Nobody was given a side, so all are on the players' own.
+			assertEquals(p.forces.stream().map(Protos.ForceProto::standard).toList().indexOf(true), w.playerForce(7));
 			assertTrue(w.pushAction(Action.takeStack(CRATE, Layout.ROLE_MAIN, Layout.ANY_SLOT, ratchet, 55).encode(0, 7, 1)));
 			assertTrue(w.pushAction(Action.rotate(2, 4).encode(0, 7, 2)));
 			assertTrue(w.pushAction(Action.mine(late.entity().id()).encode(0, 7, 3)));

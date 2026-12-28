@@ -229,6 +229,17 @@ public final class NativeWorld implements AutoCloseable {
 		return s.byteSize() == 0 ? null : EntityDetail.parse(s);
 	}
 
+	/** The force a player belongs to, a row of {@link Protos#forces}; -1 when closed or failed. */
+	public int playerForce(int player) {
+		this.lock.readLock().lock();
+
+		try {
+			return this.handle == null ? -1 : Math.max(-1, check(lib.playerForce(this.handle, (short) player)));
+		} finally {
+			this.lock.readLock().unlock();
+		}
+	}
+
 	MemorySegment protoTable(int kind) {
 		return query(65536, (w, buf, cap) -> lib.protoTable(w, kind, buf, cap));
 	}

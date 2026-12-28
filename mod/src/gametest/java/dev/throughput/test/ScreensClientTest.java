@@ -451,13 +451,13 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		});
 		scene("pump", () -> {
 			int id = find("a pump", Layout.CLASS_PUMP, d -> d.has(Part.FLUIDS) && d.part(Part.FLUIDS).size() == 2 && d.part(Part.FLUIDS).getFirst().fluid() >= 0
-					&& d.facts().stream().anyMatch(f -> f.key() == Part.FACT_PUMP_FILTER && f.value() == -1));
+					&& d.facts().stream().anyMatch(f -> f.key() == Layout.FACT_PUMP_FILTER && f.value() == -1));
 			visit(id);
 			int fluid = part(id, Part.FLUIDS).getFirst().fluid();
 			press("Pump filter");
 			shot("picker-fluids");
 			pick(dev.throughput.Names.of(dev.throughput.Names.Kind.FLUID, SimHost.active().protos().fluids.get(fluid).name()).getString());
-			until("the filter", () -> entity(id).fact(Part.FACT_PUMP_FILTER, -1) == fluid);
+			until("the filter", () -> entity(id).fact(Layout.FACT_PUMP_FILTER, -1) == fluid);
 			away();
 			shot("pump");
 		});

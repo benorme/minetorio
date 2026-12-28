@@ -110,6 +110,10 @@ final class ResearchPage {
 				ui.button(X, y + 33, 104, "Research now", "Put aside what is being researched", () -> SimScreen.push(Action.setResearch(d.force(), t, false)));
 			}
 
+			if (r.queue().contains(t)) {
+				ui.button(X + 107, y + 33, W - 214, "Drop", "Take it off the queue", () -> SimScreen.push(Action.dropResearch(d.force(), t)));
+			}
+
 			ui.button(X + W - 104, y + 33, 104, "Add to the queue", "Research it after everything queued", () -> SimScreen.push(Action.setResearch(d.force(), t, true)));
 		}
 	}

@@ -238,6 +238,8 @@ pub fn check_world(mut args: Args) -> Outcome {
     println!("{all} machines with fluid ingredients: {busy} at work after {RUN} ticks, {done} finished two crafts or more");
     println!("power after {RUN} ticks");
     power_lines(&wet).iter().for_each(|l| println!("  {l}"));
+    let empty = checked.different.0.get("beacon modules").map_or(0, |d| d.count);
+    say(&format!("beacons have the modules they had: {} with some, {empty} differ", checked.beacons), empty == 0 && checked.beacons > 0);
     let (lines, sources) = against_source(&b, &checked.networks, &wet)?;
     lines.iter().for_each(|l| println!("  {l}"));
     say(&format!("electric networks have the sources they had: {} compared", lines.len() - 1), sources);

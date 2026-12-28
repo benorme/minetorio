@@ -586,7 +586,7 @@ public final class SimHost implements AutoCloseable {
 					send(player, action);
 				}
 			}
-			case Layout.AC_SET_RESEARCH -> {
+			case Layout.AC_SET_RESEARCH, Layout.AC_DROP_RESEARCH -> {
 				if (Byte.toUnsignedInt(b.get()) == forceOf(player)) {
 					send(player, action);
 				}
@@ -630,12 +630,9 @@ public final class SimHost implements AutoCloseable {
 		carry(player, Action.build(surface, proto, x, z, dir, quality, forceOf(player)), cost, false);
 	}
 
-	/**
-	 * The one place a player's side is decided: the force that players belong to
-	 * unless told otherwise. The bridge does not say yet who was told otherwise.
-	 */
+	/** The one place a player's side is decided. */
 	private int forceOf(ServerPlayer player) {
-		return Math.max(0, this.protos.forces.indexOf(this.protos.forces.stream().filter(Protos.ForceProto::standard).findFirst().orElse(null)));
+		return this.world.playerForce(this.players.id(player));
 	}
 
 	private void put(ServerPlayer player, int entity, int role, int slot, Ledger.Stack stack, boolean cursor) {
@@ -753,10 +750,5 @@ public final class SimHost implements AutoCloseable {
 
 	public void copyFrame(int view, Frame into) {
 		this.world.copyFrame(view, into);
-	}
-
-	/** One thread per view. */
-	public void copySections(int view, SectionFrame into) {
-		this.world.copySections(view, into);
 	}
 }

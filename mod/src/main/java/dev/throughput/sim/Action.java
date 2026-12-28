@@ -127,6 +127,11 @@ public record Action(byte kind, byte[] payload) {
 		return new Action(Layout.AC_SET_RESEARCH, buf(4).put((byte) force).putShort((short) tech).put((byte) (queue ? 1 : 0)).array());
 	}
 
+	/** Off the queue; what is being researched gives way to the next. */
+	public static Action dropResearch(int force, int tech) {
+		return new Action(Layout.AC_DROP_RESEARCH, buf(3).put((byte) force).putShort((short) tech).array());
+	}
+
 	/** {@code length} in ticks, {@code strength} in 1/65536, the rest in 1/2^24 day. */
 	public record Day(int phase, int length, int dusk, int evening, int morning, int dawn, int strength) {
 	}

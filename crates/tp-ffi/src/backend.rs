@@ -49,6 +49,7 @@ pub trait Core: Send + Sync {
     fn chunk(&self, surface: u16, cx: i32, cz: i32, out: &mut Writer);
     fn entity(&self, id: u32) -> Option<Vec<u8>>;
     fn table(&self, kind: u32) -> Option<Vec<u8>>;
+    fn player_force(&self, player: u16) -> u8;
     /// Entities, items on belts.
     fn counts(&self) -> (u32, u32);
     fn stage_times(&self) -> StageTimes;
