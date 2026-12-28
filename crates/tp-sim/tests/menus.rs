@@ -6,6 +6,7 @@ use tp_sim::action::{role, ANY_BOX};
 use tp_sim::proto::FLUID_ONE;
 use tp_sim::rail_sched::*;
 use tp_sim::rail_testing::{rail_protos, with_rails, Pen};
+use tp_sim::rail_view::NO_COLOUR;
 use tp_sim::signals::SignalKind;
 use tp_sim::testing::{self as t, Driver, PLAIN, PLAYER};
 use tp_sim::testing_fluids::{self as wet, pour, GRUEL, ICHOR};
@@ -407,5 +408,55 @@ fn flushing_agrees_after_loading_and_in_a_second_run() {
         &|_| {},
         &|d| d.act(ActionKind::Flush { entity: bowser, slot: 0, all: true }),
         &|_| {},
+    ]);
+}
+
+// --- colours ------------------------------------------------------------------------
+
+#[test]
+fn stops_and_carriages_keep_their_colour() {
+    let (mut d, hauler, tub) = halted(WaitCond::Full {});
+    let of = |w: &World, n: usize| (0..hauler.0).map(EntityId).filter(|&e| w.stop_view(e).is_some()).nth(n).unwrap();
+    let (stop, other) = (of(&d.world, 0), of(&d.world, 1));
+    let paint = |d: &mut Driver, entity, colour| d.act(ActionKind::SetColour { entity, colour });
+    assert_eq!([stop, hauler, tub].map(|e| d.world.colour(e)), [Some(NO_COLOUR); 3]);
+    paint(&mut d, stop, 0x12_AB_40);
+    paint(&mut d, hauler, 0);
+    paint(&mut d, tub, 0xFF_FFFF);
+    d.run(1);
+    let told = d.events().into_iter().filter_map(|e| if let Event::EntityChanged { entity, .. } = e { Some(entity) } else { None });
+    assert_eq!(told.collect::<Vec<_>>(), [stop, hauler, tub]);
+    let seen = |w: &World| [stop, other, hauler, tub].map(|e| w.colour(e).unwrap());
+    assert_eq!(seen(&d.world), [0x12_AB_40, NO_COLOUR, 0, 0xFF_FFFF]);
+
+    // Its other settings leave it alone, and so do saving and coming loose.
+    d.act(ActionKind::SetStop { entity: stop, name: "quay".into(), limit: 2, priority: 9, enabled: true });
+    d.act(ActionKind::PartTrain { entity: hauler });
+    d.run(1);
+    let mut d = d.resume(World::load(&d.world.save()).unwrap());
+    assert_eq!(seen(&d.world), [0x12_AB_40, NO_COLOUR, 0, 0xFF_FFFF]);
+    paint(&mut d, stop, NO_COLOUR);
+    paint(&mut d, tub, 0x100_0000); // no colour either
+    d.run(1);
+    assert_eq!(seen(&d.world), [NO_COLOUR, NO_COLOUR, 0, NO_COLOUR]);
+    assert_eq!(refused(&mut d), []);
+
+    paint(&mut d, EntityId(0), 1); // Track.
+    paint(&mut d, EntityId(9999), 1);
+    d.run(1);
+    assert_eq!(refused(&mut d), [Reject::NotSupported as u8, Reject::NoSuchEntity as u8]);
+}
+
+#[test]
+fn colours_agree_after_loading_and_in_a_second_run() {
+    let (d, hauler, tub) = halted(WaitCond::Full {});
+    let stop = (0..hauler.0).map(EntityId).find(|&e| d.world.stop_view(e).is_some()).unwrap();
+    let paint = |d: &mut Driver, entity, colour| d.act(ActionKind::SetColour { entity, colour });
+    let sum = d.world.checksum();
+    agrees(|| halted(WaitCond::Full {}).0, &[
+        &|d| paint(d, stop, 0x33_44_55),
+        &|d| { assert_ne!(d.world.checksum(), sum); paint(d, tub, 7) },
+        &|d| paint(d, hauler, 0xC0_FF_EE),
+        &|d| paint(d, stop, NO_COLOUR),
     ]);
 }

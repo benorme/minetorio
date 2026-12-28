@@ -25,7 +25,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 26;
+pub const SNAPSHOT_VERSION: u32 = 36;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -918,7 +918,8 @@ impl World {
             | ActionKind::SetTrainManual { .. }
             | ActionKind::SendTrain { .. }
             | ActionKind::PartTrain { .. }
-            | ActionKind::JoinTrain { .. }) => self.rail_action(kind)?,
+            | ActionKind::JoinTrain { .. }
+            | ActionKind::SetColour { .. }) => self.rail_action(kind)?,
             // --- combat ---
             kind @ (ActionKind::SetPriority { .. }
             | ActionKind::SetRebuild { .. }

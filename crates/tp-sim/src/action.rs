@@ -131,6 +131,9 @@ state_enum! {
         /// Uncouple behind a carriage, and couple with what touches the ends.
         74 => PartTrain { entity: EntityId },
         75 => JoinTrain { entity: EntityId },
+        /// Paint a train stop or a carriage, `0xRRGGBB`; anything above that takes
+        /// the paint off.
+        76 => SetColour { entity: EntityId, colour: u32 },
         // --- world-fix ---
         /// Take a technology off a force's queue: its last entry, or if it has
         /// none the research going on, which gives way to the next in the queue.

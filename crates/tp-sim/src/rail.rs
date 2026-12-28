@@ -58,6 +58,9 @@ pub mod rule {
     pub const EPOCH: u64 = 1 << 32;
 }
 
+/// The colour of a stop or carriage nobody has painted.
+pub const NO_COLOUR: u32 = u32::MAX;
+
 state_struct! {
     #[derive(Clone, Copy, Debug)]
     pub struct TrackRow {
@@ -81,6 +84,8 @@ state_struct! {
         pub(crate) limit: u32,
         pub(crate) priority: u8,
         pub(crate) enabled: bool,
+        /// `0xRRGGBB` or [`NO_COLOUR`].
+        pub(crate) colour: u32,
     }
 }
 state_struct! {
@@ -108,6 +113,8 @@ state_struct! {
         pub(crate) heat: u64,
         pub(crate) since: u64,
         pub(crate) burning: ItemId,
+        /// As that of a stop.
+        pub(crate) colour: u32,
     }
 }
 state_struct! {
@@ -630,7 +637,7 @@ impl World {
             Class::TrainStop => {
                 let id = self.ents.add(info, class, self.rails.stops.len() as u32);
                 let name = self.rails.name("").0;
-                let row = StopRow { id, stop: StopId::NONE, name, limit: tr::NO_LIMIT, priority: 50, enabled: true };
+                let row = StopRow { id, stop: StopId::NONE, name, limit: tr::NO_LIMIT, priority: 50, enabled: true, colour: NO_COLOUR };
                 self.rails.stops.push(row);
                 id
             }
@@ -661,6 +668,7 @@ impl World {
                     heat: 0,
                     since: 0,
                     burning: ItemId::NONE,
+                    colour: NO_COLOUR,
                 });
                 id
             }
@@ -1286,9 +1294,27 @@ impl World {
                 }
                 self.changed(entity);
             }
+            ActionKind::SetColour { entity, colour } => {
+                self.ents.locate(entity).ok_or(Reject::NoSuchEntity)?;
+                if !self.set_colour(entity, colour) {
+                    return Err(Reject::NotSupported);
+                }
+                self.changed(entity);
+            }
             _ => return Err(Reject::NotSupported),
         }
         Ok(())
+    }
+
+    /// Paint a stop or a carriage. False for anything else.
+    pub(crate) fn set_colour(&mut self, id: EntityId, colour: u32) -> bool {
+        let row = match self.ents.locate(id) {
+            Some((Class::TrainStop, i)) => &mut self.rails.stops[i].colour,
+            Some((Class::Stock, i)) => &mut self.rails.stock[i].colour,
+            _ => return false,
+        };
+        *row = if colour > 0xFF_FFFF { NO_COLOUR } else { colour };
+        true
     }
 
     pub(crate) fn stop_set(&mut self, id: EntityId, name: &str, limit: u32, priority: u8, enabled: bool) -> bool {
