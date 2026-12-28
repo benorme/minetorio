@@ -275,7 +275,7 @@ class HerdTest {
 	/** The frame forgets a shot when it lands, and tells of one in the air again and again. */
 	@Test
 	void aSplashOutlastsItsShot() {
-		Shots.Picture[][] own = new Shots.Picture[8][3];
+		Shots.Picture[][] own = new Shots.Picture[8][4];
 		own[Layout.LOOK_SPIT][1] = new Shots.Picture(0, 0, 1, 1, 0.5f, 2);
 		own[Layout.LOOK_SPIT][2] = new Shots.Picture(0, 0, 1, 1, 1, 5);
 		Shots.Pictures pictures = new Shots.Pictures(Shots.Picture.NONE, own, new Shots.Picture(0, 0, 1, 1, 1, 7));
@@ -310,6 +310,30 @@ class HerdTest {
 		assertEquals(1, v.marked);
 		v.sweep(235);
 		assertEquals(0, v.marked);
+	}
+
+	/** Fire flies with the jet and swells, and what burns where it lands does not all burn on one spot. */
+	@Test
+	void aJetOfFuelBecomesACloud() {
+		Shots.Picture[][] own = new Shots.Picture[8][4];
+		own[Layout.LOOK_FLAME][2] = new Shots.Picture(0, 0, 1, 1, 1, 6);
+		own[Layout.LOOK_FLAME][3] = new Shots.Picture(0, 0, 1, 1, 1, 8);
+		Shots.Pictures pictures = new Shots.Pictures(Shots.Picture.NONE, own, null);
+		Shots.Volley v = new Shots.Volley();
+		v.begin(2, 101);
+		v.add(pictures, Layout.LOOK_FLAME, 1, 2, 3, 4, 7, 0, 100, 30, 7);
+		v.add(pictures, Layout.LOOK_FLAME, 1, 2, 3, 4, 7, 0, 101, 30, 7);
+		assertEquals(4, v.count);
+
+		for (int k : new int[] {0, 1, 2, 3, 4, 5, 6, 7}) {
+			assertEquals(v.data[k], v.data[Shots.STRIDE + k], "the same way, number " + k);
+		}
+
+		assertEquals(v.data[10], v.data[Shots.STRIDE + 11], "as high a curve");
+		assertTrue(Float.intBitsToFloat(v.data[Shots.STRIDE + 9]) < -1);
+		assertEquals(2, v.marked);
+		assertEquals(4, Float.intBitsToFloat(v.marks[0]), 1);
+		assertNotEquals(v.marks[0], v.marks[Shots.STRIDE]);
 	}
 
 	@Test

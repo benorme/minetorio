@@ -70,7 +70,7 @@ final class HerdMesh {
 		final HerdMesh far;
 		final float strides;
 		final float size;
-		final float @Nullable [] muzzle;
+		final TpModel.@Nullable Muzzle muzzle;
 		/** How far behind its middle the next one of a row has its own, in tiles; and of a head, what comes behind it. */
 		final float behind;
 		/** In blocks: how far its body falls when its legs give way, and how high all of it is. */
@@ -84,11 +84,11 @@ final class HerdMesh {
 		final int[] counted = new int[3];
 		final int[] next = new int[3];
 
-		Kind(HerdMesh near, HerdMesh far, float strides, float size, float @Nullable [] muzzle, float behind) {
+		Kind(HerdMesh near, HerdMesh far, float strides, float size, TpModel.@Nullable Muzzle muzzle, float behind) {
 			this(near, far, strides, size, muzzle, behind, 0);
 		}
 
-		Kind(HerdMesh near, HerdMesh far, float strides, float size, float @Nullable [] muzzle, float behind, float back) {
+		Kind(HerdMesh near, HerdMesh far, float strides, float size, TpModel.@Nullable Muzzle muzzle, float behind, float back) {
 			this.back = back * size;
 			this.near = near;
 			this.far = far;
