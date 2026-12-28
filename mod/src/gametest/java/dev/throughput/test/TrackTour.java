@@ -161,6 +161,18 @@ public final class TrackTour implements FabricClientGameTest {
 		shot("turnout");
 		look(mx - at[3] * 1.6 - at[2] * 0.5, 1.1, mz + at[2] * 1.6 - at[3] * 0.5, mx, 0.3, mz, 20);
 		shot("turnout-rail-tops");
+		// Nothing moves but the camera, by a hundredth of a block: what fights for a plane changes in patches.
+		for (int far : new int[] {8, 30, 70, 140}) {
+			look(x + far * 0.45, far * 0.35, z + far * 0.85, x, 0, z, 120);
+			this.game.getServer().runCommand("tick freeze");
+
+			for (int i = 0; i < 4; i++) {
+				look(x + far * 0.45 + i * 0.005, far * 0.35, z + far * 0.85, x + i * 0.005, 0, z, 10);
+				shot("still-" + far * Scale.BLOCKS_PER_TILE + "-" + i);
+			}
+
+			this.game.getServer().runCommand("tick unfreeze");
+		}
 	}
 
 	/** Curves of one kind and turn beside each other, from near to far: here two pieces have most in common. */
@@ -237,7 +249,7 @@ public final class TrackTour implements FabricClientGameTest {
 	private void trains(Rails rails) {
 		Set<String> left = new LinkedHashSet<>(WANTED.keySet());
 
-		for (int round = 0; round < 4 && !left.isEmpty(); round++) {
+		for (int round = 0; round < 2 && !left.isEmpty(); round++) {
 			Map<String, List<Found>> found = found(rails);
 
 			for (String name : List.copyOf(left)) {
@@ -249,6 +261,15 @@ public final class TrackTour implements FabricClientGameTest {
 						left.remove(name);
 						break;
 					}
+				}
+			}
+		}
+
+		// Trains over the bridges are rare: stand by a ramp until one comes.
+		for (ChunkData.Rail r : rails.all.values().stream().filter(r -> r.aHigh() != r.bHigh()).sorted(Comparator.comparingInt(ChunkData.Rail::entity)).toList()) {
+			for (String name : List.of("ramp", "raised")) {
+				if (left.contains(name) && train(name, new Found((r.ax() + r.bx()) / 512.0, (r.az() + r.bz()) / 512.0, false))) {
+					left.remove(name);
 				}
 			}
 		}
