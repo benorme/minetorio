@@ -63,7 +63,7 @@ def strips(tier):
 
 def _strips(m, tier, names):
     for n in names:
-        m.strips[n] = {"texture": "throughput:block/strip/belt_t%d_%s" % (tier, n), "stopped": "throughput:block/strip/belt_t%d_%s_stopped" % (tier, n), "frame": [16, 16], "frames": 16}
+        m.strips[n] = {"texture": "throughput:block/strip/belt_t%d_%s" % (tier, n), "frame": [16, 16], "frames": 16, "rate": tier / 2}
 
 
 def _surface(m, name, strip, lo, hi, shapes=None):

@@ -147,3 +147,13 @@ if (project.hasProperty('factory')) {
 		vmArg '-Xmx6G'
 	}
 }
+
+// `-Pplaces=<bundle or .tps>` photographs its busiest places; `-Pwhich=smelting,labs` only those.
+if (project.hasProperty('places')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.places=${project.property('places')}"
+		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
+		vmArg '-Dthroughput.test.only=PlacesTour'
+		vmArg '-Xmx6G'
+	}
+}

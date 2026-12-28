@@ -43,7 +43,7 @@ final class TrackKit {
 				: new ChunkData.Rail(-1, w * fx / 2, h * fx, w * fx / 2, 0, 8, 0, high, high, 0);
 		List<TpModel.Quad> out = new ArrayList<>();
 		lay(out, kit, new TrackPath(r), 0, 0);
-		return new TpModel(w, h, List.of(new TpModel.Part(-1, null, null, false, false, List.copyOf(out), List.of())), null, 1, 0, false, false, new float[TpModel.Driver.values().length], null);
+		return TpModel.plain(w, h, List.of(TpModel.Part.still(out)), null);
 	}
 
 	/** All track of one sim chunk, each face with the tile under its middle. */
@@ -87,7 +87,7 @@ final class TrackKit {
 			}
 
 			lists.computeIfAbsent(z * 32 + x, k -> new ArrayList<>())
-					.add(new BakedTpModel.BakedQuad(pos, uv, q.face(), q.glow(), s.contents().isAnimated(), q.color(), false, null, false));
+					.add(new BakedTpModel.BakedQuad(pos, uv, q.face(), q.glow(), q.color(), null, null, false));
 		}
 
 		Map<Integer, BakedTpModel.BakedQuad[]> out = new HashMap<>();

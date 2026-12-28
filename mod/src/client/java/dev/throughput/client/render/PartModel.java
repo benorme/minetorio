@@ -94,7 +94,6 @@ final class PartModel implements BlockStateModel {
 			out.cullFace(null);
 			out.atlas(QuadAtlas.BLOCK);
 			out.chunkLayer(q.glass() ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.CUTOUT);
-			out.animated(q.animated());
 			out.emissive(q.glow());
 			// Smooth lighting assumes geometry inside one block; machines are not.
 			out.ambientOcclusion(TriState.FALSE);
@@ -115,6 +114,6 @@ final class PartModel implements BlockStateModel {
 
 	@Override
 	public int materialFlags() {
-		return BakedQuad.FLAG_ANIMATED | BakedQuad.FLAG_TRANSLUCENT;
+		return BakedQuad.FLAG_TRANSLUCENT;
 	}
 }

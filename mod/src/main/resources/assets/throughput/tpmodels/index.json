@@ -130,6 +130,7 @@
   "kit-stump",
   "lab",
   "land-mine",
+  "landing-pad-unloading-bay",
   "lane-splitter",
   "laser-turret",
   "lightning-collector",
@@ -206,6 +207,7 @@
   "stone-wall",
   "storage-chest",
   "storage-tank",
+  "straight-rail",
   "substation",
   "sulfuric-acid-geyser",
   "tank",
@@ -277,9 +279,6 @@
   },
   "electric-energy-interface": {
    "model": "accumulator"
-  },
-  "landing-pad-unloading-bay": {
-   "model": "cargo-bay"
   },
   "tree-plant": {
    "model": "tree-08"
@@ -594,7 +593,6 @@
   }
  },
  "skipped": {
-  "straight-rail": "track: extrude the track kit along the path (TPMODEL.md)",
   "half-diagonal-rail": "track: extrude the track kit along the path (TPMODEL.md)",
   "curved-rail-a": "track: extrude the track kit along the path (TPMODEL.md)",
   "curved-rail-b": "track: extrude the track kit along the path (TPMODEL.md)",
@@ -788,11 +786,6 @@
   }
  },
  "families": {
-  "assemblers": [
-   "assembling-machine-1",
-   "assembling-machine-2",
-   "assembling-machine-3"
-  ],
   "belts": [
    "transport-belt",
    "fast-transport-belt",
@@ -807,33 +800,163 @@
    "express-splitter",
    "turbo-splitter"
   ],
+  "inserters": [
+   "burner-inserter",
+   "inserter",
+   "long-handed-inserter",
+   "fast-inserter",
+   "bulk-inserter",
+   "stack-inserter"
+  ],
   "chests": [
    "wooden-chest",
    "iron-chest",
    "steel-chest",
-   "active-provider-chest",
-   "passive-provider-chest",
    "storage-chest",
-   "buffer-chest",
-   "requester-chest"
+   "passive-provider-chest",
+   "active-provider-chest",
+   "requester-chest",
+   "buffer-chest"
   ],
-  "defence": [
-   "stone-wall",
-   "gate",
-   "gun-turret",
-   "laser-turret",
-   "flamethrower-turret",
-   "rocket-turret",
-   "railgun-turret",
-   "tesla-turret",
-   "artillery-turret",
-   "land-mine"
+  "assemblers": [
+   "assembling-machine-1",
+   "assembling-machine-2",
+   "assembling-machine-3"
+  ],
+  "furnaces": [
+   "stone-furnace",
+   "steel-furnace",
+   "electric-furnace",
+   "foundry"
   ],
   "drills": [
    "burner-mining-drill",
    "electric-mining-drill",
    "big-mining-drill",
    "pumpjack"
+  ],
+  "pipes": [
+   "pipe",
+   "pipe-to-ground",
+   "pump",
+   "offshore-pump",
+   "storage-tank"
+  ],
+  "chemistry": [
+   "chemical-plant",
+   "oil-refinery",
+   "cryogenic-plant"
+  ],
+  "science": [
+   "lab",
+   "biolab",
+   "beacon"
+  ],
+  "poles": [
+   "small-electric-pole",
+   "medium-electric-pole",
+   "big-electric-pole",
+   "substation",
+   "lightning-rod",
+   "lightning-collector"
+  ],
+  "power": [
+   "boiler",
+   "steam-engine",
+   "steam-turbine",
+   "solar-panel",
+   "accumulator"
+  ],
+  "heat": [
+   "heat-pipe",
+   "heat-exchanger",
+   "heating-tower"
+  ],
+  "nuclear": [
+   "centrifuge",
+   "nuclear-reactor"
+  ],
+  "fusion": [
+   "fusion-reactor",
+   "fusion-generator"
+  ],
+  "rail": [
+   "straight-rail",
+   "rail-support",
+   "train-stop",
+   "artillery-wagon",
+   "kit-sleeper",
+   "kit-rail",
+   "kit-deck"
+  ],
+  "signals": [
+   "rail-signal",
+   "rail-chain-signal"
+  ],
+  "trains": [
+   "locomotive",
+   "cargo-wagon",
+   "fluid-wagon"
+  ],
+  "robots": [
+   "roboport",
+   "logistic-robot",
+   "construction-robot"
+  ],
+  "circuits": [
+   "small-lamp",
+   "power-switch",
+   "programmable-speaker",
+   "display-panel",
+   "arithmetic-combinator",
+   "decider-combinator",
+   "selector-combinator",
+   "constant-combinator"
+  ],
+  "defence": [
+   "stone-wall",
+   "gate",
+   "land-mine",
+   "radar"
+  ],
+  "turrets": [
+   "gun-turret",
+   "flamethrower-turret",
+   "artillery-turret",
+   "rocket-turret",
+   "tesla-turret",
+   "railgun-turret",
+   "laser-turret"
+  ],
+  "vehicles": [
+   "car",
+   "tank",
+   "spidertron",
+   "cargo-pod-container"
+  ],
+  "biology": [
+   "biochamber",
+   "agricultural-tower",
+   "captive-biter-spawner"
+  ],
+  "processing": [
+   "electromagnetic-plant",
+   "recycler",
+   "crusher",
+   "burner-generator"
+  ],
+  "space": [
+   "cargo-landing-pad",
+   "landing-pad-unloading-bay",
+   "cargo-pod",
+   "cargo-bay",
+   "space-platform-hub",
+   "asteroid-collector",
+   "thruster"
+  ],
+  "silo": [
+   "rocket-silo",
+   "rocket-silo-rocket"
   ],
   "fauna": [
    "small-biter",
@@ -850,7 +973,6 @@
    "behemoth-worm-turret",
    "biter-spawner",
    "spitter-spawner",
-   "captive-biter-spawner",
    "small-demolisher-segment-x0_435",
    "small-demolisher-segment-x0_55",
    "medium-demolisher-segment-x0_7425",
@@ -866,40 +988,14 @@
    "medium-demolisher-corpse"
   ],
   "fittings": [
-   "pump",
    "one-way-valve",
    "overflow-valve",
    "top-up-valve",
    "lane-splitter",
-   "small-lamp",
-   "programmable-speaker",
-   "display-panel",
-   "power-switch",
-   "beacon",
-   "radar",
-   "lightning-rod",
-   "lightning-collector",
    "loader",
    "fast-loader",
    "express-loader",
-   "turbo-loader",
-   "arithmetic-combinator",
-   "decider-combinator",
-   "selector-combinator",
-   "constant-combinator"
-  ],
-  "fluids": [
-   "pipe",
-   "pipe-to-ground",
-   "storage-tank"
-  ],
-  "inserters": [
-   "burner-inserter",
-   "inserter",
-   "long-handed-inserter",
-   "fast-inserter",
-   "bulk-inserter",
-   "stack-inserter"
+   "turbo-loader"
   ],
   "nature": [
    "tree-01",
@@ -969,80 +1065,6 @@
    "small-promethium-asteroid",
    "medium-promethium-asteroid",
    "big-promethium-asteroid"
-  ],
-  "power": [
-   "small-electric-pole",
-   "medium-electric-pole",
-   "big-electric-pole",
-   "substation",
-   "solar-panel",
-   "accumulator"
-  ],
-  "processing": [
-   "chemical-plant",
-   "oil-refinery",
-   "centrifuge",
-   "foundry",
-   "electromagnetic-plant",
-   "cryogenic-plant",
-   "biochamber",
-   "recycler",
-   "crusher",
-   "heat-pipe",
-   "nuclear-reactor",
-   "heat-exchanger",
-   "steam-turbine",
-   "heating-tower",
-   "fusion-reactor",
-   "fusion-generator",
-   "burner-generator"
-  ],
-  "rail": [
-   "locomotive",
-   "cargo-wagon",
-   "fluid-wagon",
-   "artillery-wagon",
-   "rail-signal",
-   "rail-chain-signal",
-   "train-stop",
-   "rail-support",
-   "kit-sleeper",
-   "kit-rail",
-   "kit-deck"
-  ],
-  "science": [
-   "lab",
-   "biolab",
-   "agricultural-tower"
-  ],
-  "smelters": [
-   "stone-furnace",
-   "steel-furnace",
-   "electric-furnace"
-  ],
-  "space": [
-   "rocket-silo",
-   "rocket-silo-rocket",
-   "cargo-landing-pad",
-   "cargo-bay",
-   "space-platform-hub",
-   "thruster",
-   "asteroid-collector",
-   "roboport"
-  ],
-  "steam": [
-   "boiler",
-   "steam-engine",
-   "offshore-pump"
-  ],
-  "vehicles": [
-   "car",
-   "tank",
-   "spidertron",
-   "logistic-robot",
-   "construction-robot",
-   "cargo-pod",
-   "cargo-pod-container"
   ],
   "wrecks": [
    "fulgoran-ruin-small",
