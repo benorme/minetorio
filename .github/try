@@ -1,0 +1,5 @@
+game -Ponly=InteractionClientTest
+game -Ponly=FactoryClientTest
+game -Ponly=FieldsTest
+java
+rust
