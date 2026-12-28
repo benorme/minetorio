@@ -176,6 +176,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 		}
 	}
 
+	/** Sim chunks from the middle to look through for something. */
+	private static final int FAR = 64;
 	/** A view of the core that nothing else here uses. */
 	private static final int VIEW = 3;
 	/** Height maps found wrong. Told at the end, so that everything else is looked at too. */
@@ -264,8 +266,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 		int most = 0;
 		int[] where = null;
 
-		for (int cz = -64; cz < 64; cz++) {
-			for (int cx = -64; cx < 64; cx++) {
+		for (int cz = -FAR; cz < FAR; cz++) {
+			for (int cx = -FAR; cx < FAR; cx++) {
 				ChunkData data = host.chunk(surface, cx, cz).data();
 				int n = 0;
 
@@ -383,8 +385,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 			double[] best = null;
 			int most = -1;
 
-			for (int cz = -24; cz < 24; cz++) {
-				for (int cx = -24; cx < 24; cx++) {
+			for (int cz = -FAR; cz < FAR; cz++) {
+				for (int cx = -FAR; cx < FAR; cx++) {
 					ChunkData data = h.chunk(surface, cx, cz).data();
 
 					for (ChunkData.Entity e : data.entities) {
@@ -523,8 +525,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 		// A pump that is at work, mined and built again: it must draw water as before.
 		int[] pump = ask(surface, (h, l) -> {
-			for (int cz = -24; cz < 24; cz++) {
-				for (int cx = -24; cx < 24; cx++) {
+			for (int cz = -FAR; cz < FAR; cz++) {
+				for (int cx = -FAR; cx < FAR; cx++) {
 					for (ChunkData.Entity e : h.chunk(surface, cx, cz).data().entities) {
 						if (h.protos().entity(e.proto()).name().equals("offshore-pump") && flow(h, e.id()) > 0) {
 							return new int[] {e.id(), e.proto(), e.x(), e.z(), e.dir()};
