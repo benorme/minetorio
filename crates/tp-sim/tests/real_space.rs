@@ -21,7 +21,7 @@ use tp_sim::{Day, WorldBuilder};
 use tp_space::{self as sp, Cond, Key, Piece, Spawn, SpawnPoint, State};
 
 const Q: QualityId = QualityId(0);
-const F: ForceId = ForceId(0);
+const F: ForceId = tp_sim::testing::PLAYER;
 
 fn bundle() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("TP_BUNDLE") {
@@ -396,7 +396,7 @@ fn the_exported_platforms_live() {
     assert_eq!((p.space.locations.len(), p.space.routes.len()), (p.locations.len(), p.routes.len()));
     let manifest = read(path.join("manifest.json"));
     let now = manifest.get("tick").int();
-    let mut b = WorldBuilder::new(p.clone(), 1);
+    let mut b = tp_sim::testing::builder(p.clone(), 1);
     let mut platforms = vec![];
     lines(path.join("platforms.jsonl"), |d| platforms.push(d));
     assert_eq!(platforms.len(), 7);

@@ -11,12 +11,12 @@ const S: SurfaceId = SurfaceId(0);
 
 /// A world in which bulk arms carry twelve.
 fn yard_with(change: impl FnOnce(&mut WorldBuilder)) -> Driver {
-    let mut b = WorldBuilder::new(Arc::new(t::protos()), 5);
+    let mut b = tp_sim::testing::builder(Arc::new(t::protos()), 5);
     b.surface("", Pos::default(), Day::default());
     b.free_power(S);
     let turf = b.protos().tile("turf").unwrap();
     b.tiles(S, 0, 0, &[turf; 1024]);
-    b.force(ForceId(0)).bonuses.bulk_hand = 11;
+    b.force(tp_sim::testing::PLAYER).bonuses.bulk_hand = 11;
     change(&mut b);
     Driver::new(t::protos()).resume(b.finish())
 }
@@ -274,7 +274,7 @@ fn a_robot_clears_the_ground_it_builds_on() {
     d.put(d.at(2, 6), role::MAIN, "zz-post", 1);
     let proto = d.world.protos().entity("zz-post").unwrap();
     let pos = Pos::new(2 * FX + FX / 2, FX / 2);
-    d.act(ActionKind::PlaceGhost { surface: S, proto, pos, dir: Dir::N, quality: t::PLAIN, force: ForceId(0) });
+    d.act(ActionKind::PlaceGhost { surface: S, proto, pos, dir: Dir::N, quality: t::PLAIN, force: tp_sim::testing::PLAYER });
     until(&mut d, |d| d.world.entity_at(S, 2, 0).is_some());
     let loose: u32 = d.world.loose_items().map(|l| l.stack.count).sum();
     assert_eq!((held(&d, g), lying(&d), loose), (1, 0, 1));
@@ -295,7 +295,7 @@ fn nothing_lies_on_track() {
     let pieces = pen.laid.len();
     for l in pen.laid {
         let proto = d.world.protos().entity(&l.name).unwrap();
-        d.act(ActionKind::Build { surface: S, proto, pos: l.pos, dir: l.dir, quality: t::PLAIN, force: ForceId(0) });
+        d.act(ActionKind::Build { surface: S, proto, pos: l.pos, dir: l.dir, quality: t::PLAIN, force: tp_sim::testing::PLAYER });
     }
     d.run(30);
     let events = d.events();

@@ -81,7 +81,7 @@ impl Driver {
     }
     /// One surface with nothing on it.
     pub fn powered(protos: Prototypes) -> Driver {
-        let mut d = Driver { world: World::new(Arc::new(protos), 77), seq: 0 };
+        let mut d = Driver { world: builder(protos, 77).finish(), seq: 0 };
         d.act(ActionKind::CreateSurface {});
         d
     }
@@ -123,7 +123,7 @@ impl Driver {
         let proto = self.world.protos().entity(name).expect("known entity");
         let (w, h) = self.world.protos().entities[proto.idx()].size(dir);
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
-        self.act(ActionKind::Build { surface: SurfaceId(0), proto, pos, dir, quality, force: ForceId(0) });
+        self.act(ActionKind::Build { surface: SurfaceId(0), proto, pos, dir, quality, force: PLAYER });
     }
     pub fn put(&mut self, entity: EntityId, role: u8, item: &str, count: u32) {
         let stack = self.stack(item, count);
@@ -150,12 +150,22 @@ impl Driver {
     }
 }
 
-/// A small invented prototype set that exercises every crafter feature.
 /// The plain quality of the prototypes here. As in the game, where qualities are
 /// numbered by name, it is not number zero: a line that takes zero for "the usual
 /// one" fails at once.
 pub const PLAIN: QualityId = QualityId(1);
+/// The force of the players here. As in the game, where forces are numbered by
+/// name too, number zero is the enemy's.
+pub const PLAYER: ForceId = ForceId(2);
 
+/// A builder of a world whose players are of `PLAYER`.
+pub fn builder(protos: impl Into<Arc<Prototypes>>, seed: u64) -> crate::WorldBuilder {
+    let mut b = crate::WorldBuilder::new(protos.into(), seed);
+    b.default_force(PLAYER);
+    b
+}
+
+/// A small invented prototype set that exercises every crafter feature.
 pub fn protos() -> Prototypes {
     let item = |n: &str, stack: u32| (n.to_string(), ItemProto { stack_size: stack, ..Default::default() });
     let module = |n: &str, e: Effects| {
