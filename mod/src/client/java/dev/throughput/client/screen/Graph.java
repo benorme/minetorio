@@ -2,6 +2,8 @@ package dev.throughput.client.screen;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.throughput.mixin.client.GuiGraphicsAccessor;
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -18,8 +20,9 @@ import org.joml.Matrix3x2fc;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Lines over time, drawn in the pixels of the window and not in those of the menu: slanting pieces from point to point, soft at
- * their edges, equally thick at every scale of the menu. The shape is made anew when there is an answer or another size;
+ * Lines over time with their scale: the highest point lies just below the upper edge, and round numbers are the lines of the grid.
+ * The lines are drawn in the pixels of the window and not in those of the menu: slanting pieces from point to point, soft at
+ * their edges, equally thick at every scale of the menu. The shape is made anew when there is an answer or another size or scale;
  * between two answers it glides on with the time.
  */
 final class Graph {
@@ -27,11 +30,91 @@ final class Graph {
 	private static final int POINTS = 300;
 	/** Of the window's pixels, on an ordinary screen and on a dense one. */
 	private static final float THICK = 1.75f;
-	private static final float THICK_DENSE = 2.4f;
+	private static final float THICK_DENSE = 2.8f;
 	/** Beyond this many times half its thickness a corner is cut off. */
 	private static final float LONGEST_CORNER = 1.5f;
 	/** What is left of the other lines while one is pointed at. */
 	private static final float BEHIND = 0.3f;
+	private static final int FIGURES = 0xFFB0B0B0;
+
+	/** Above the lines there is room for the unit, and left of them for the figures of the grid; in the menu's pixels. */
+	private static final int ABOVE = 9;
+	private static final String WIDEST = "000k";
+
+	/** How a scale is written: the unit once above it, and a figure to every line of the grid. */
+	enum Unit {
+		PER_MINUTE {
+			@Override
+			String name(double top) {
+				return "per minute";
+			}
+
+			@Override
+			String figure(double v, double top) {
+				return v >= 1e9 ? plain(v / 1e9) + "G" : v >= 1e6 ? plain(v / 1e6) + "M" : v >= 1e3 ? plain(v / 1e3) + "k" : plain(v);
+			}
+		},
+		WATT {
+			@Override
+			String name(double top) {
+				return (top >= 1e12 ? "T" : top >= 1e9 ? "G" : top >= 1e6 ? "M" : top >= 1e3 ? "k" : "") + "W";
+			}
+
+			@Override
+			String figure(double v, double top) {
+				return plain(v / (top >= 1e12 ? 1e12 : top >= 1e9 ? 1e9 : top >= 1e6 ? 1e6 : top >= 1e3 ? 1e3 : 1));
+			}
+		};
+
+		abstract String name(double top);
+
+		abstract String figure(double v, double top);
+
+		private static String plain(double v) {
+			return new BigDecimal(v).round(new MathContext(3)).stripTrailingZeros().toPlainString();
+		}
+	}
+
+	/** What the upper edge stands for. It follows the largest value, but does not move with every small change of it. */
+	static final class Scale {
+		/** A largest value that still reaches so high leaves the scale as it is. */
+		private static final double ENOUGH = 0.85;
+		private static final double GLIDE_MS = 250;
+		private double from = 1;
+		private double to = 1;
+		private double began = Double.NEGATIVE_INFINITY;
+
+		/**
+		 * @param most the largest value now shown
+		 * @param anew if something else is shown than before, and not the same a little later
+		 */
+		void aim(double most, boolean anew, double now) {
+			double high = at(now);
+
+			if (most <= 0) {
+				return;
+			}
+
+			if (most >= high) {
+				// At once: nothing may be cut off.
+				this.from = this.to = most;
+			} else if (anew || most > this.to || most < ENOUGH * this.to) {
+				this.from = high;
+				this.to = most;
+				this.began = now;
+			}
+		}
+
+		/** Without a glide: for what begins. */
+		void start(double most) {
+			this.from = this.to = most > 0 ? most : 1;
+		}
+
+		double at(double now) {
+			double t = Math.clamp((now - this.began) / GLIDE_MS, 0, 1);
+			return this.from + (this.to - this.from) * t * t * (3 - 2 * t);
+		}
+	}
 
 	/** @param points what went on in each step, the newest last; the last may have been cut short */
 	record Line(int color, String name, double[] points) {
@@ -43,7 +126,10 @@ final class Graph {
 	private double last = 1;
 	private double span = 1;
 	private double tick;
+	private final Scale scale = new Scale();
+	/** The upper edge as last drawn, and the line that reaches highest. */
 	private double top = 1;
+	private String highest = "";
 	private int answer;
 
 	// The shape, and what it was made for.
@@ -52,8 +138,14 @@ final class Graph {
 	private int madeWide;
 	private int madeHigh;
 	private float madeScale;
+	private double madeTop;
 
 	private final Clock clock = new Clock();
+
+	private static double now() {
+		return System.nanoTime() / 1e6;
+	}
+
 	private double shift;
 
 	/** The time of the core between two answers. */
@@ -63,10 +155,6 @@ final class Graph {
 		private double shown;
 		private double shownAt;
 		private double pace = 0.06;
-
-		private static double now() {
-			return System.nanoTime() / 1e6;
-		}
 
 		private void hear(double tick) {
 			double at = now();
@@ -96,6 +184,7 @@ final class Graph {
 	 * @param together so many points are taken together: of a few ticks alone one has none or many of a thing
 	 */
 	void set(double tick, double step, double last, double span, int together, List<Line> lines) {
+		boolean begins = this.lines.isEmpty() || span != this.span;
 		this.tick = tick;
 		this.step = step;
 		this.last = last;
@@ -104,14 +193,25 @@ final class Graph {
 		this.clock.hear(tick);
 		this.answer++;
 		double most = 0;
+		String before = this.highest;
+		this.highest = "";
 
 		for (Line l : this.lines) {
 			for (int i = 0; i < full(l.points); i++) {
-				most = Math.max(most, l.points[i]);
+				if (l.points[i] > most) {
+					most = l.points[i];
+					this.highest = l.name;
+				}
 			}
 		}
 
-		this.top = nice(most);
+		if (begins) {
+			this.scale.start(most);
+		} else {
+			this.scale.aim(most, this.lines.stream().noneMatch(l -> l.name.equals(before)), now());
+		}
+
+		this.top = this.scale.at(now());
 	}
 
 	void clear() {
@@ -130,10 +230,24 @@ final class Graph {
 		return this.top;
 	}
 
-	/** The next 1, 2 or 5 with zeros, so that the scale seldom moves. */
-	private static double nice(double v) {
-		double unit = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1e-3))));
-		return v <= unit ? unit : v <= 2 * unit ? 2 * unit : v <= 5 * unit ? 5 * unit : 10 * unit;
+	/** From one line of the grid to the next: the least 1, 2 or 5 with zeros of which no more than {@code most} fit; with three or more there is always one. */
+	static double grid(double top, int most) {
+		double least = top / most;
+		double unit = Math.pow(10, Math.floor(Math.log10(least)));
+
+		for (int k : new int[] {1, 2, 5}) {
+			// A little less, for 0.3 / 3 is not quite 0.1.
+			if (k * unit >= least * (1 - 1e-9)) {
+				return k * unit;
+			}
+		}
+
+		return 10 * unit;
+	}
+
+	/** What the figures of the grid need on the left. */
+	private static int beside(GuiGraphicsExtractor g, Font font) {
+		return smallWidth(g, font, WIDEST) + 4;
 	}
 
 	private static double[] mean(double[] v, int together) {
@@ -166,21 +280,28 @@ final class Graph {
 	// ---- drawing ----
 
 	/**
-	 * All in the menu's pixels.
+	 * With the scale, in a room given in the menu's pixels.
 	 *
 	 * @param front the line that is pointed at, or -1
 	 */
-	void draw(GuiGraphicsExtractor g, int x, int y, int w, int h, int grid, int front) {
+	void draw(GuiGraphicsExtractor g, Font font, int left, int above, int wide, int high, Unit unit, int grid, int front) {
+		int x = left + beside(g, font);
+		int y = above + ABOVE;
+		int w = wide - beside(g, font);
+		int h = high - ABOVE;
 		Minecraft mc = Minecraft.getInstance();
 		float scale = Math.max(0.5f, g.pose().m00() * mc.getWindow().getGuiScale());
 
-		if (this.madeFor != this.answer || this.madeWide != w || this.madeHigh != h || this.madeScale != scale) {
+		this.top = this.scale.at(now());
+
+		if (this.madeFor != this.answer || this.madeTop != this.top || this.madeWide != w || this.madeHigh != h || this.madeScale != scale) {
 			float thick = mc.getWindow().getPixelDensity() > 1.5f ? THICK_DENSE : THICK;
 			this.meshes = this.lines.stream().map(l -> shape(l, w * scale, h * scale, thick)).toArray(Mesh[]::new);
 			this.madeFor = this.answer;
 			this.madeWide = w;
 			this.madeHigh = h;
 			this.madeScale = scale;
+			this.madeTop = this.top;
 		}
 
 		this.shift = this.clock.tick() - this.tick;
@@ -193,10 +314,27 @@ final class Graph {
 			colors[i] = this.lines.get(i).color;
 		}
 
+		float[] across = {0};
+
+		if (this.highest.isEmpty() || isEmpty()) {
+			across = new float[] {0, h * scale / 4, h * scale / 2, h * scale * 3 / 4};
+		} else {
+			double step = grid(this.top, Math.clamp(h / 16, 3, 5));
+			across = new float[(int) (this.top / step * (1 + 1e-9))];
+
+			for (int i = 0; i < across.length; i++) {
+				across[i] = high((i + 1) * step, h * scale, mc.getWindow().getPixelDensity() > 1.5f ? THICK_DENSE : THICK);
+				String s = unit.figure((i + 1) * step, this.top);
+				small(g, font, s, x - 2 - smallWidth(g, font, s), y + Math.round(across[i] / scale) - 3, FIGURES, false);
+			}
+
+			small(g, font, unit.name(this.top), x + 2, above + 2, FIGURES, false);
+		}
+
 		ScreenRectangle area = new ScreenRectangle(x, y, w, h).transformAxisAligned(g.pose());
 		Matrix3x2f pose = new Matrix3x2f(g.pose()).translate(x, y).scale(1 / scale);
 		((GuiGraphicsAccessor) g).throughput$state().addGuiElement(new Shape(pose, area, this.meshes, colors, front, w * scale, h * scale,
-				(float) (-this.shift / this.span * w * scale), grid, over ? (float) Math.floor(mouse * scale) : -1));
+				(float) (-this.shift / this.span * w * scale), across, grid, over ? (float) Math.floor(mouse * scale) : -1));
 	}
 
 	/** Where the mouse really is, between the menu's pixels. */
@@ -224,7 +362,11 @@ final class Graph {
 	}
 
 	/** The line under the mouse, or -1. For a graph drawn at the same place. */
-	int under(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+	int under(GuiGraphicsExtractor g, Font font, int left, int above, int wide, int tall) {
+		int x = left + beside(g, font);
+		int y = above + ABOVE;
+		int w = wide - beside(g, font);
+		int h = tall - ABOVE;
 		double at = mouse(g) - x;
 		double high = mouseY(g) - y;
 		int best = -1;
@@ -252,7 +394,11 @@ final class Graph {
 	}
 
 	/** What there was at the moment under the mouse, the most first; null if the mouse is elsewhere. */
-	@Nullable List<net.minecraft.network.chat.Component> told(GuiGraphicsExtractor g, int x, int y, int w, int h, DoubleFunction<String> print) {
+	@Nullable List<net.minecraft.network.chat.Component> told(GuiGraphicsExtractor g, Font font, int left, int above, int wide, int high, DoubleFunction<String> print) {
+		int x = left + beside(g, font);
+		int y = above + ABOVE;
+		int w = wide - beside(g, font);
+		int h = high - ABOVE;
 		double at = mouse(g) - x;
 
 		if (at < 0 || at >= w || mouseY(g) < y || mouseY(g) >= y + h || this.lines.isEmpty()) {
@@ -263,7 +409,8 @@ final class Graph {
 		List<net.minecraft.network.chat.Component> out = new java.util.ArrayList<>();
 		out.add(net.minecraft.network.chat.Component.literal(ago(Math.max(0, age + this.shift) / 60)));
 		this.lines.stream().filter(l -> value(l.points, age) >= 0).sorted((a, b) -> Double.compare(value(b.points, age), value(a.points, age)))
-				.forEach(l -> out.add(net.minecraft.network.chat.Component.literal(l.name + ": " + print.apply(value(l.points, age))).withColor(l.color & 0xFFFFFF)));
+				.forEach(l -> out.add(net.minecraft.network.chat.Component.literal("\u25A0 ").withColor(l.color & 0xFFFFFF)
+						.append(net.minecraft.network.chat.Component.literal(l.name + ": " + print.apply(value(l.points, age))).withColor(0xE0E0E0))));
 		return out.size() > 1 ? out : null;
 	}
 
@@ -272,17 +419,24 @@ final class Graph {
 				: String.format(Locale.ROOT, "%.0f h ago", s / 3600);
 	}
 
+	/** About three quarters, but such that a pixel of a letter is a whole number of the window's. */
+	private static float smaller(GuiGraphicsExtractor g) {
+		float scale = Math.max(1, g.pose().m00() * Minecraft.getInstance().getWindow().getGuiScale());
+		return Math.max(1, Math.round(0.75f * scale)) / scale;
+	}
+
 	/** Small writing beside a graph. */
 	static void small(GuiGraphicsExtractor g, Font font, String s, int x, int y, int color, boolean shadow) {
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
-		g.pose().scale(0.75f, 0.75f);
+		float k = smaller(g);
+		g.pose().scale(k, k);
 		g.text(font, s, 0, 0, color, shadow);
 		g.pose().popMatrix();
 	}
 
-	static int smallWidth(Font font, String s) {
-		return (int) Math.ceil(font.width(s) * 0.75f);
+	static int smallWidth(GuiGraphicsExtractor g, Font font, String s) {
+		return (int) Math.ceil(font.width(s) * smaller(g));
 	}
 
 	// ---- shapes, in pixels of the window ----
@@ -312,16 +466,21 @@ final class Graph {
 		}
 	}
 
+	/** Where a value lies, from above; a line at either edge is whole. */
+	private float high(double v, float h, float thick) {
+		float pad = thick / 2 + 0.5f;
+		return (float) (pad + (h - 2 * pad) * (1 - Math.min(1, v / this.top)));
+	}
+
 	/** One line as it lies when the answer has just come, in a room of {@code w} by {@code h} pixels. */
 	Mesh shape(Line l, float w, float h, float thick) {
 		int n = full(l.points);
-		float pad = thick / 2 + 0.5f;
 		float[] x = new float[n + 2];
 		float[] y = new float[n + 2];
 
 		for (int i = 0; i < n; i++) {
 			x[i + 1] = (float) (w * (1 - age(l.points, i) / this.span));
-			y[i + 1] = (float) (pad + (h - 2 * pad) * (1 - Math.min(1, l.points[i] / this.top)));
+			y[i + 1] = high(l.points[i], h, thick);
 		}
 
 		Mesh m = new Mesh();
@@ -441,18 +600,18 @@ final class Graph {
 	}
 
 	/** One graph with its grid, in one batch. */
-	private record Shape(Matrix3x2fc pose, ScreenRectangle area, Mesh[] meshes, int[] colors, int front, float w, float h, float shift, int grid, float cursor)
+	private record Shape(Matrix3x2fc pose, ScreenRectangle area, Mesh[] meshes, int[] colors, int front, float w, float h, float shift, float[] across, int grid, float cursor)
 			implements GuiElementRenderState {
 		@Override
 		public void buildVertices(VertexConsumer to) {
-			for (int i = 0; i < 4; i++) {
-				float y = Math.round(this.h * i / 4);
+			for (float v : this.across) {
+				float y = Math.round(v - 0.5f);
 				rect(to, 0, y, this.w, y + 1, this.grid);
+			}
 
-				if (i > 0) {
-					float x = Math.round(this.w * i / 4);
-					rect(to, x, 0, x + 1, this.h, this.grid);
-				}
+			for (int i = 0; i < 4; i++) {
+				float x = Math.round(this.w * i / 4);
+				rect(to, x, 0, x + 1, this.h, this.grid);
 			}
 
 			if (this.cursor >= 0) {

@@ -4,13 +4,15 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.throughput.Names;
-import dev.throughput.Throughput;
-import dev.throughput.client.render.ItemIcons;
+import dev.throughput.mixin.client.GuiGraphicsAccessor;
 import dev.throughput.world.Surfaces;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -21,12 +23,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
@@ -45,10 +51,14 @@ public final class StatisticsScreen extends Screen {
 	private static final int TAB_ROOM = 28;
 	private static final int ROW = 19;
 	private static final int EDGE = 8;
-	/** Lines a graph can hold before nobody can follow them. */
-	private static final int MOST_LINES = 8;
-	/** Told apart with any colour vision on black. */
-	private static final int[] LINES = {0xFFE69F00, 0xFF56B4E9, 0xFF35C48D, 0xFFF0E442, 0xFFE8743B, 0xFFD98CC0, 0xFF6F8DFF, 0xFFDDDDDD};
+	/** Above the graphs. */
+	private static final int HEAD = 52;
+	/** For the line of help below the lists. */
+	private static final int BOTTOM = 14;
+	/** Rows of a list there should be room for; for them the panel gets smaller than the rest of the menu. */
+	private static final int ROWS = 8;
+	/** Every two of them told apart by all kinds of colour vision on the black of the graph: at least 10 apart (OKLab x 100) with one missing, 18 with none. */
+	private static final int[] LINES = {0xFFC79A00, 0xFF14A2FD, 0xFF03DE85, 0xFFFFEC00, 0xFFF057B4, 0xFF258662, 0xFFD7B9FF, 0xFFDE3609, 0xFF8B58E9, 0xFF85FFFF};
 	private static final int PLAIN_BAR = 0xFF9A9A9A;
 	private static final List<String> SPANS = List.of("5s", "1m", "10m", "1h", "10h", "50h", "250h", "1000h", "all");
 	private static final List<String> SPAN_NAMES = List.of("5 s", "1 min", "10 min", "1 h", "10 h", "50 h", "250 h", "1000 h", "All");
@@ -133,14 +143,19 @@ public final class StatisticsScreen extends Screen {
 	/** The search was not typed by the player and is not kept for the next time. */
 	private boolean sought;
 
+	/** How much smaller than the menu's all this is drawn, and the room there is, in our own pixels. */
+	private float scale = 1;
+	private int roomWide;
+	private int roomHigh;
+	/** What the game draws with: for what is not ours, such as the box beside the pointer. */
+	private @Nullable GuiGraphicsExtractor game;
+
 	private int left;
 	private int top;
 	private int wide;
 	private int high;
 	private List<String> surfaces = List.of(EVERYWHERE);
 	private List<String> qualities = List.of("sum", "each");
-	/** Ours. The losses of the creatures are not among them. */
-	private String force = "";
 	private List<Row> rows = List.of();
 	private List<Idle> idle = List.of();
 	private List<Net> nets = List.of();
@@ -157,6 +172,7 @@ public final class StatisticsScreen extends Screen {
 	private int clock;
 	private final int[] scrolled = new int[2];
 	private List<Dropdown<?>> choices = List.of();
+	private final Map<AbstractWidget, String> tips = new HashMap<>();
 	/** The row under the mouse as of the last frame. */
 	private String pointed = "";
 
@@ -208,8 +224,7 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private String question() {
-		String ours = this.force.isEmpty() ? "" : "&force=" + word(this.force);
-		return "kind=" + tab.kind + ours + "&span=" + SPANS.get(span) + "&surface=" + word(alone() ? EVERYWHERE : surface) + (alone() ? "&net=" + this.net : "") + (tab == Tab.ITEMS ? "&quality=" + word(quality) : "");
+		return "kind=" + tab.kind + "&span=" + SPANS.get(span) + "&surface=" + word(alone() ? EVERYWHERE : surface) + (alone() ? "&net=" + this.net : "") + (tab == Tab.ITEMS ? "&quality=" + word(quality) : "");
 	}
 
 	private boolean alone() {
@@ -295,9 +310,13 @@ public final class StatisticsScreen extends Screen {
 			}
 		}
 
-		for (int i = 0; i < lines.size(); i++) {
-			colors.put(lines.get(i), LINES[i % LINES.length]);
-		}
+		// A line keeps its colour while others come and go.
+		lines.forEach(k -> {
+			if (this.colors.containsKey(k)) {
+				colors.put(k, this.colors.get(k));
+			}
+		});
+		lines.forEach(k -> colors.computeIfAbsent(k, x -> Arrays.stream(LINES).filter(c -> !colors.containsValue(c)).findFirst().orElse(LINES[0])));
 
 		for (int s = 0; s < tab.sides(); s++) {
 			List<Graph.Line> all = new ArrayList<>();
@@ -405,7 +424,7 @@ public final class StatisticsScreen extends Screen {
 		return quality.isEmpty() || quality.equals("normal") ? n : n + " (" + Names.of(Names.Kind.QUALITY, quality).getString() + ")";
 	}
 
-	private static Icons.Icon icon(String name, boolean fluid) {
+	private static Icons.Icon icon(String name) {
 		if (odd(name) || tab == Tab.SCIENCE) {
 			return new Icons.Item(new ItemStack(switch (name) {
 			case "tiles" -> Items.GRASS_BLOCK;
@@ -416,13 +435,7 @@ public final class StatisticsScreen extends Screen {
 			}), 0);
 		}
 
-		if (fluid || ItemIcons.missing(name)) {
-			return Icons.named(name);
-		}
-
-		ItemStack s = new ItemStack(Throughput.ITEM);
-		s.set(Throughput.SIM_ITEM, name);
-		return new Icons.Item(s, 0);
+		return Icons.named(name);
 	}
 
 	/** Four figures at most. */
@@ -457,12 +470,14 @@ public final class StatisticsScreen extends Screen {
 
 	@Override
 	protected void init() {
-		this.wide = Math.min(this.width - 16, Math.max(420, Math.min(720, this.width * 3 / 4)));
-		this.high = Math.min(this.height - TAB_ROOM - 12, Math.max(300, Math.min(560, this.height * 4 / 5)));
-		this.left = (this.width - this.wide) / 2;
-		this.top = (this.height - this.high - TAB_ROOM) / 2 + TAB_ROOM;
+		measure();
+		this.wide = Math.min(this.roomWide - 16, Math.max(420, Math.min(720, this.roomWide * 5 / 6)));
+		this.high = highOf(this.roomHigh);
+		this.left = (this.roomWide - this.wide) / 2;
+		this.top = (this.roomHigh - this.high - TAB_ROOM) / 2 + TAB_ROOM;
 		int right = this.left + this.wide - EDGE;
-		addRenderableWidget(Button.builder(Component.literal("x"), b -> onClose()).bounds(right - 14, this.top + 5, 14, 14).tooltip(Component.literal("Close")).build());
+		this.tips.clear();
+		this.tips.put(addRenderableWidget(Button.builder(Component.literal("x"), b -> onClose()).bounds(right - 14, this.top + 5, 14, 14).build()), "Close");
 		EditBox find = new EditBox(this.font, right - 14 - 4 - 90, this.top + 5, 90, 14, Component.literal("Search"));
 		find.setHint(Component.literal("Search...").withStyle(EditBox.SEARCH_HINT_STYLE));
 		find.setValue(search);
@@ -482,7 +497,8 @@ public final class StatisticsScreen extends Screen {
 					span = k;
 					rebuildWidgets();
 					changed();
-				}).bounds(x, this.top + 23, w, 14).tooltip(Component.literal(i == ALL ? "Since the beginning" : "The last " + SPAN_NAMES.get(i))).build();
+				}).bounds(x, this.top + 23, w, 14).build();
+				this.tips.put(b, i == ALL ? "Since the beginning" : "The last " + SPAN_NAMES.get(i));
 				b.active = i != span;
 				addRenderableWidget(b);
 				x += w + 1;
@@ -511,15 +527,47 @@ public final class StatisticsScreen extends Screen {
 		}
 
 		this.choices = all;
-		all.forEach(d -> addRenderableWidget(d.button));
+		all.forEach(d -> this.tips.put(addRenderableWidget(d.button), d.tip));
+	}
+
+	/** The largest scale at which the lists are long enough, but none at which the writing is hard to read. */
+	private void measure() {
+		Window window = this.minecraft.getWindow();
+		int all = Math.max(1, window.getGuiScale());
+		int least = Math.max(window.getPixelDensity() > 1.5f ? 3 : 2, Math.round(window.getHeight() / 450f));
+		int own = all;
+
+		while (own > least && rowsOf(highOf(this.height * all / own)) < ROWS) {
+			own--;
+		}
+
+		this.scale = (float) own / all;
+		this.roomWide = this.width * all / own;
+		this.roomHigh = this.height * all / own;
+	}
+
+	/** Of a panel in a room so high: four fifths of it, or more if the lists need that. */
+	private static int highOf(int room) {
+		return Math.min(room - TAB_ROOM - 12, Math.max(360, Math.min(560, room * 4 / 5)));
+	}
+
+	private static int rowsOf(int high) {
+		return (high - HEAD - graphOf(high) - 11 - BOTTOM) / ROW;
+	}
+
+	/** What the lists leave of the height, but never less than a good fourth nor more than a good third. */
+	private static int graphOf(int high) {
+		return Math.max(40, Math.clamp(high - HEAD - 11 - BOTTOM - ROWS * ROW, high * 28 / 100, high * 38 / 100));
 	}
 
 	private int graphAt() {
-		return this.top + (tab == Tab.POWER ? 70 : 52);
+		return this.top + HEAD + (tab == Tab.POWER ? 18 : 0);
 	}
 
 	private int graphHigh() {
-		return Math.max(40, this.high * (this.high < 300 ? 28 : 36) / 100);
+		int h = graphOf(this.high);
+		// What is left over below the last whole row.
+		return h + Math.max(0, this.top + this.high - BOTTOM - graphAt() - h - 11) % ROW;
 	}
 
 	private int listAt() {
@@ -527,7 +575,7 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private int fit() {
-		return Math.max(1, (this.top + this.high - 6 - listAt()) / ROW);
+		return Math.max(1, (this.top + this.high - BOTTOM - listAt()) / ROW);
 	}
 
 	private int sideWide() {
@@ -547,8 +595,6 @@ public final class StatisticsScreen extends Screen {
 				this.surfaces = Stream.concat(Stream.of(EVERYWHERE), known.stream()).distinct().toList();
 				this.qualities = Stream.concat(Stream.of("sum", "each"), told.getAsJsonArray("qualities").asList().stream().map(JsonElement::getAsString)
 						.filter(q -> !q.contains("unknown"))).toList();
-				List<JsonElement> forces = told.getAsJsonArray("forces").asList();
-				this.force = forces.isEmpty() ? "" : forces.getFirst().getAsString();
 				int at = this.minecraft.level == null ? -1 : Surfaces.of(this.minecraft.level);
 				String here = at >= 0 && at < known.size() ? known.get(at) : "";
 
@@ -595,6 +641,11 @@ public final class StatisticsScreen extends Screen {
 		return true;
 	}
 
+	/** As many as one can follow in a graph of this size. */
+	private int mostLines() {
+		return graphHigh() * this.scale * this.minecraft.getWindow().getGuiScale() < 250 ? 6 : LINES.length;
+	}
+
 	/** Those the player chose, or else the largest of each side. */
 	private List<String> lines() {
 		Set<String> mine = chosen.getOrDefault(tab, Set.of());
@@ -603,10 +654,17 @@ public final class StatisticsScreen extends Screen {
 			return mine.stream().filter(k -> this.rows.stream().anyMatch(r -> r.key().equals(k))).toList();
 		}
 
+		// By turns, for a side with few lines leaves its room to the other.
 		Set<String> out = new LinkedHashSet<>();
+		List<List<Row>> all = IntStream.range(0, tab.sides()).mapToObj(this::shown).toList();
+		int most = mostLines();
 
-		for (int s = 0; s < tab.sides(); s++) {
-			shown(s).stream().limit(MOST_LINES / tab.sides()).forEach(r -> out.add(r.key()));
+		for (int i = 0; i < most; i++) {
+			for (List<Row> side : all) {
+				if (i < side.size() && out.size() < most) {
+					out.add(side.get(i).key());
+				}
+			}
 		}
 
 		return List.copyOf(out);
@@ -626,8 +684,9 @@ public final class StatisticsScreen extends Screen {
 	// ---- drawing ----
 
 	@Override
-	public void extractBackground(GuiGraphicsExtractor g) {
-		super.extractBackground(g);
+	public void extractBackground(GuiGraphicsExtractor all) {
+		super.extractBackground(all);
+		GuiGraphicsExtractor g = own(all);
 
 		for (Tab t : Tab.values()) {
 			if (t != tab) {
@@ -646,7 +705,7 @@ public final class StatisticsScreen extends Screen {
 
 		for (Tab t : Tab.values()) {
 			if (over(g, tabAt(t), this.top - TAB_ROOM, Grey.TAB_WIDTH, TAB_ROOM)) {
-				g.setTooltipForNextFrame(Component.literal(t.title), g.mouseX(), g.mouseY());
+				tip(List.of(Component.literal(t.title)));
 			}
 		}
 
@@ -667,12 +726,59 @@ public final class StatisticsScreen extends Screen {
 		}
 
 		this.pointed = now;
+
+		if (span != ALL && !this.colors.isEmpty()) {
+			String hint = chosen.getOrDefault(tab, Set.of()).isEmpty() ? "Click a row: only its line. Right click: all but its line." : "Click a row: add its line or take it off.";
+			Graph.small(g, this.font, hint, this.left + EDGE, this.top + this.high - 12, Grey.DIM, false);
+		}
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor g) {
+	public void extractRenderState(GuiGraphicsExtractor all) {
+		GuiGraphicsExtractor g = own(all);
 		super.extractRenderState(g);
 		this.choices.forEach(d -> d.draw(g));
+
+		for (GuiEventListener c : children()) {
+			if (c instanceof AbstractWidget w && w.isHovered() && !covered()) {
+				all.requestCursor(w instanceof EditBox ? CursorTypes.IBEAM : w.active ? CursorTypes.POINTING_HAND : CursorTypes.ARROW);
+				String tip = this.tips.get(w);
+
+				if (tip != null) {
+					tip(List.of(Component.literal(tip)));
+				}
+			}
+		}
+	}
+
+	/** Draws in our pixels, with the mouse where it is in them. */
+	private GuiGraphicsExtractor own(GuiGraphicsExtractor all) {
+		this.game = all;
+		MouseHandler mouse = this.minecraft.mouseHandler;
+		Window window = this.minecraft.getWindow();
+		GuiGraphicsExtractor g = new GuiGraphicsExtractor(this.minecraft, ((GuiGraphicsAccessor) all).throughput$state(),
+				(int) Math.floor(mouse.getScaledXPos(window) / this.scale), (int) Math.floor(mouse.getScaledYPos(window) / this.scale));
+		g.pose().scale(this.scale, this.scale);
+		return g;
+	}
+
+	/** The box beside the pointer, in the game's own size. */
+	private void tip(List<Component> lines) {
+		this.game.setTooltipForNextFrame(this.font, lines, Optional.empty(), this.game.mouseX(), this.game.mouseY());
+	}
+
+	private MouseButtonEvent own(MouseButtonEvent e) {
+		return new MouseButtonEvent(e.x() / this.scale, e.y() / this.scale, e.buttonInfo());
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		return super.mouseReleased(own(event));
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		return super.mouseDragged(own(event), dx / this.scale, dy / this.scale);
 	}
 
 	/** No row or graph answers to the mouse while a list lies over it. */
@@ -681,7 +787,7 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private String only() {
-		return "Network " + this.net + " only  x";
+		return "This network only  x";
 	}
 
 	private int onlyAt() {
@@ -729,7 +835,7 @@ public final class StatisticsScreen extends Screen {
 		double most = all.isEmpty() ? 1 : all.getFirst().rate[side];
 
 		if (all.isEmpty()) {
-			String none = !this.trouble.isEmpty() ? this.trouble : !this.told ? "..." : tab == Tab.POWER && this.free.contains(surface) ? "Free here, and not measured" : "Nothing yet";
+			String none = !this.trouble.isEmpty() ? this.trouble : !this.told ? "..." : tab == Tab.POWER && this.free.contains(surface) ? "Free here, and not measured" : span == ALL ? "Nothing yet" : "Nothing in this time";
 			g.text(this.font, cut(none, w), x + 2, y + 4, this.trouble.isEmpty() ? Grey.DIM : Grey.RED, false);
 		}
 
@@ -743,7 +849,7 @@ public final class StatisticsScreen extends Screen {
 			}
 
 			Grey.slot(g, x, at);
-			icon(r.name, tab == Tab.FLUIDS).draw(g, this.font, x + 1, at + 1);
+			icon(r.name).draw(g, this.font, x + 1, at + 1);
 			String v = shown(r, side);
 			g.text(this.font, cut(r.label, rw - 26 - this.font.width(v)), x + 21, at + 1, Grey.TEXT, false);
 			right(g, v, x + rw - 1, at + 1, Grey.TEXT);
@@ -768,14 +874,13 @@ public final class StatisticsScreen extends Screen {
 
 		for (int i = 0; i < tab.sides(); i++) {
 			if (r.sum[i] > 0 || r.total[i] > 0) {
-				String v = tab.label[i] + ": ";
+				String v = tab.label[i].replace(" by", "") + " " + shown(r, i);
 
-				if (tab == Tab.POWER) {
-					v += rate(r.rate[i]) + (i == 0 ? " of " + amount(r.most[i]) + " wanted" : ", could give " + amount(r.most[i])) + "; " + Facts.scaled(r.total[i], "J") + " in all";
-				} else {
-					v += (counted() ? "" : rate(r.rate[i]) + ", ") + String.format(Locale.ROOT, "%,.0f", r.sum[i]) + " in this time, " + String.format(Locale.ROOT, "%,.0f", r.total[i]) + " in all";
+				if (tab == Tab.POWER && r.most[i] > r.rate[i] * 1.005) {
+					v += (i == 0 ? ", wants " : ", could give ") + amount(r.most[i]);
 				}
 
+				v += ", " + (tab == Tab.POWER ? Facts.scaled(r.total[i], "J") : amount(r.total[i])) + " in all";
 				out.add(grey(v));
 			}
 		}
@@ -786,16 +891,7 @@ public final class StatisticsScreen extends Screen {
 			out.add(grey(t > 0.98 && t < 1.02 ? "Steady" : String.format(Locale.ROOT, "%s by %.0f%% since the beginning of this time", t < 1 ? "Fell" : "Rose", Math.abs(t - 1) * 100)));
 		}
 
-		if (span != ALL) {
-			Set<String> mine = chosen.getOrDefault(tab, Set.of());
-			out.add(grey(mine.contains(r.key()) ? "Click to take it off the graph" : mine.isEmpty() ? "Click to see only this in the graph" : "Click to add it to the graph"));
-
-			if (this.colors.containsKey(r.key()) && mine.isEmpty()) {
-				out.add(grey("Right click to leave it out of the graph"));
-			}
-		}
-
-		g.setTooltipForNextFrame(this.font, out, Optional.empty(), g.mouseX(), g.mouseY());
+		tip(out);
 	}
 
 	private static Component grey(String s) {
@@ -813,9 +909,6 @@ public final class StatisticsScreen extends Screen {
 			return "";
 		}
 
-		// The scale has a strip of its own above the topmost line of the grid, so that it hides nothing.
-		int plot = y + 10;
-		int deep = h - 11;
 		List<Row> drawn = shown(side).stream().filter(r -> this.colors.containsKey(r.key())).toList();
 		int at = -1;
 
@@ -823,19 +916,15 @@ public final class StatisticsScreen extends Screen {
 			at = drawn.get(i).key().equals(this.pointed) ? i : at;
 		}
 
-		int under = covered() ? -1 : graph.under(g, x + 1, plot, w - 2, deep);
-		graph.draw(g, x + 1, plot, w - 2, deep, 0xFF2C2C2C, under >= 0 ? under : at);
-
-		if (!graph.isEmpty()) {
-			Graph.small(g, this.font, rate(graph.top()), x + 3, y + 3, 0xFFB0B0B0, false);
-		}
+		int under = covered() ? -1 : graph.under(g, this.font, x + 1, y + 1, w - 2, h - 2);
+		graph.draw(g, this.font, x + 1, y + 1, w - 2, h - 2, tab == Tab.POWER ? Graph.Unit.WATT : Graph.Unit.PER_MINUTE, 0xFF2C2C2C, under >= 0 ? under : at);
 
 		Graph.small(g, this.font, "-" + SPAN_NAMES.get(span), x, y + h + 2, Grey.DIM, false);
-		Graph.small(g, this.font, "now", x + w - Graph.smallWidth(this.font, "now"), y + h + 2, Grey.DIM, false);
-		List<Component> told = covered() ? null : graph.told(g, x + 1, plot, w - 2, deep, StatisticsScreen::rate);
+		Graph.small(g, this.font, "now", x + w - Graph.smallWidth(g, this.font, "now"), y + h + 2, Grey.DIM, false);
+		List<Component> told = covered() ? null : graph.told(g, this.font, x + 1, y + 1, w - 2, h - 2, StatisticsScreen::rate);
 
 		if (told != null) {
-			g.setTooltipForNextFrame(this.font, told, Optional.empty(), g.mouseX(), g.mouseY());
+			tip(told);
 		}
 
 		return under >= 0 && under < drawn.size() ? drawn.get(under).key() : "";
@@ -859,8 +948,10 @@ public final class StatisticsScreen extends Screen {
 		double could = n.get("could_give_w");
 		double given = n.get("solar_w") + n.get("generated_w");
 		double room = n.get("capacity_j");
-		gauge(g, 0, w, "Satisfaction", met, String.format(Locale.ROOT, "%.0f%%", met * 100), met > 0.999 ? 0xFF5FBF3F : met > 0.5 ? 0xFFE0A030 : 0xFFC03028,
-				"It gets " + Facts.scaled(n.get("used_w"), "W") + " of the " + Facts.scaled(n.get("wanted_w"), "W") + " it wants", n);
+		boolean asked = n.get("wanted_w") > 0;
+		gauge(g, 0, w, "Satisfaction", asked ? met : 0, asked ? String.format(Locale.ROOT, "%.0f%%", met * 100) : "no demand",
+				met > 0.999 ? 0xFF5FBF3F : met > 0.5 ? 0xFFE0A030 : 0xFFC03028,
+				asked ? "It gets " + Facts.scaled(n.get("used_w"), "W") + " of the " + Facts.scaled(n.get("wanted_w"), "W") + " it wants" : "Nothing in it wants electricity now", n);
 		gauge(g, 1, w, "Production", could == 0 ? 0 : given / could, Facts.scaled(given, "W") + " now", 0xFF56B4E9,
 				"Its generators give " + Facts.scaled(given, "W") + " and could give " + Facts.scaled(could, "W"), n);
 		gauge(g, 2, w, "Accumulators", room == 0 ? 0 : n.get("stored_j") / room, room == 0 ? "none" : Facts.scaled(n.get("stored_j"), "J"), 0xFFE69F00,
@@ -875,8 +966,8 @@ public final class StatisticsScreen extends Screen {
 		Grey.bar(g, x, y + 9, w, 6, full, color);
 
 		if (over(g, x, y, w, 16)) {
-			g.setTooltipForNextFrame(this.font, List.of(Component.literal(tip), grey("Network " + n.id + " on " + place(n.surface) + (alone() ? "" : ", the largest") + (alone() || surface.equals(EVERYWHERE) ? "" : " here")),
-					grey(String.format(Locale.ROOT, "%,d machines use it, %,d feed it", n.consumers, n.suppliers))), Optional.empty(), g.mouseX(), g.mouseY());
+			tip(List.of(Component.literal(tip), grey((alone() ? "This network, on " : surface.equals(EVERYWHERE) ? "The largest of all networks, on " : "The largest network on ") + place(n.surface)),
+					grey(String.format(Locale.ROOT, "%,d machines use it, %,d feed it", n.consumers, n.suppliers))));
 		}
 	}
 
@@ -909,7 +1000,7 @@ public final class StatisticsScreen extends Screen {
 			}
 
 			Grey.slot(g, x, at);
-			icon(r.name, false).draw(g, this.font, x + 1, at + 1);
+			icon(r.name).draw(g, this.font, x + 1, at + 1);
 			int half = Math.min(170, rw / 2 - 20);
 			String where = surface.equals(EVERYWHERE) ? place(r.surface) : "";
 			String count = String.format(Locale.ROOT, "%,d of %,d", r.working, r.count);
@@ -917,11 +1008,11 @@ public final class StatisticsScreen extends Screen {
 			g.text(this.font, cut(name, half), x + 21, at + 1, Grey.TEXT, false);
 			int left = half - this.font.width(name) - 6;
 
-			if (Graph.smallWidth(this.font, where) <= left) {
-				Graph.small(g, this.font, where, x + 21 + half - Graph.smallWidth(this.font, where), at + 2, Grey.DIM, false);
+			if (Graph.smallWidth(g, this.font, where) <= left) {
+				Graph.small(g, this.font, where, x + 21 + half - Graph.smallWidth(g, this.font, where), at + 2, Grey.DIM, false);
 			}
 
-			int bar = half - 60;
+			int bar = half - 4 - Graph.smallWidth(g, this.font, "00,000 of 00,000");
 			Grey.bar(g, x + 21, at + 11, bar, 6, (double) r.working / r.count, 0xFF5FBF3F);
 			Graph.small(g, this.font, count, x + 21 + bar + 4, at + 11, Grey.TEXT, false);
 			int cx = x + 21 + half + 8;
@@ -940,7 +1031,7 @@ public final class StatisticsScreen extends Screen {
 				}
 
 				if (pictured) {
-					icon(c.item.isEmpty() ? c.fluid : c.item, c.item.isEmpty()).draw(g, this.font, cx, at + 1);
+					icon(c.item.isEmpty() ? c.fluid : c.item).draw(g, this.font, cx, at + 1);
 					cx += 18;
 				}
 
@@ -958,7 +1049,7 @@ public final class StatisticsScreen extends Screen {
 				}
 
 				r.causes.stream().limit(12).forEach(c -> out.add(grey(String.format(Locale.ROOT, "%,d: ", c.machines) + reason(c))));
-				g.setTooltipForNextFrame(this.font, out, Optional.empty(), g.mouseX(), g.mouseY());
+				tip(out);
 			}
 		}
 
@@ -976,7 +1067,9 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+	public boolean mouseClicked(MouseButtonEvent all, boolean doubleClick) {
+		MouseButtonEvent event = own(all);
+
 		if (this.choices.stream().anyMatch(d -> d.click(event.x(), event.y()))) {
 			return true;
 		}
@@ -1031,7 +1124,7 @@ public final class StatisticsScreen extends Screen {
 		if (out && mine.isEmpty()) {
 			mine.addAll(lines());
 			mine.remove(r.key());
-		} else if (!mine.remove(r.key()) && !out && mine.size() < MOST_LINES) {
+		} else if (!mine.remove(r.key()) && !out && mine.size() < LINES.length) {
 			mine.add(r.key());
 		}
 
@@ -1052,7 +1145,10 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+	public boolean mouseScrolled(double allX, double allY, double scrollX, double scrollY) {
+		double x = allX / this.scale;
+		double y = allY / this.scale;
+
 		if (this.choices.stream().anyMatch(d -> d.scroll(scrollY))) {
 			return true;
 		}
@@ -1095,14 +1191,40 @@ public final class StatisticsScreen extends Screen {
 		return tab == Tab.IDLE ? new int[] {this.idle.size()} : new int[] {shown(0).size(), tab.sides() > 1 ? shown(1).size() : 0};
 	}
 
-	/** For tests: the middle of a row, in the menu's pixels. */
+	/** For tests: how many rows of a list are to be seen. */
+	public int rows() {
+		return fit();
+	}
+
+	/** For tests: our pixels in those of the menu. */
+	public float scale() {
+		return this.scale;
+	}
+
+	/** For tests: the middle of a row, in our pixels. */
 	public int[] rowAt(int side, int i) {
 		return new int[] {sideAt(side) + 40, listAt() + i * ROW + ROW / 2};
 	}
 
-	/** For tests: the middle of a graph, in the menu's pixels. */
+	/** For tests: the middle of a graph, in our pixels. */
 	public int[] graphAt(int side) {
 		return new int[] {sideAt(side) + sideWide() / 2, graphAt() + graphHigh() / 2};
+	}
+
+	/** For tests: the button that opens the list of planets, in our pixels. */
+	public int[] planets() {
+		Button b = this.choices.getFirst().button;
+		return new int[] {b.getX() + b.getWidth() / 2, b.getY() + b.getHeight() / 2};
+	}
+
+	/** For tests: the networks answered for, the largest first. */
+	public List<Integer> networks() {
+		return this.nets.stream().map(Net::id).toList();
+	}
+
+	/** For tests: the names in a list. */
+	public List<String> names(int side) {
+		return shown(side).stream().map(Row::label).toList();
 	}
 
 	/** For tests: the lines now in the graphs. */

@@ -20,6 +20,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 /**
  * Opens the statistics with their key, looks at every page, and takes a picture of each. With {@code -Pstatistics=<file.tps>} those
@@ -63,11 +66,11 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		}
 	}
 
-	/** Moves the mouse to a place given in the menu's pixels. */
+	/** Moves the mouse to a place given in the screen's own pixels. */
 	private static void point(ClientGameTestContext context, Function<StatisticsScreen, int[]> where) {
 		double[] at = context.computeOnClient(mc -> {
 			int[] p = where.apply(screen(mc));
-			double k = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
+			double k = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth() * screen(mc).scale();
 			return new double[] {p[0] * k, p[1] * k};
 		});
 		context.getInput().setCursorPos(at[0], at[1]);
@@ -111,6 +114,8 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 			context.waitFor(mc -> screen(mc) != null, 40);
 
 			context.getInput().setCursorPos(0, 0);
+			// A large dense screen with large writing, as many play.
+			size(context, 3024, 1898, 5);
 
 			for (Tab t : Tab.values()) {
 				context.runOnClient(mc -> screen(mc).open(t));
@@ -130,6 +135,8 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 			}
 
 			choosing(context);
+			opened(context);
+			cost(context);
 			sizes(context);
 			context.getInput().pressKey(InputConstants.KEY_P);
 			context.waitTicks(2);
@@ -161,14 +168,84 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		context.getInput().setCursorPos(0, 0);
 	}
 
+	/** As other screens open it: with one network, and with a name searched for; and the list of planets. */
+	private static void opened(ClientGameTestContext context) {
+		context.runOnClient(mc -> screen(mc).open(Tab.POWER));
+		context.waitFor(mc -> screen(mc).ready(), 400);
+		List<Integer> nets = context.computeOnClient(mc -> screen(mc).networks());
+
+		if (!nets.isEmpty()) {
+			// The second largest: other than the one shown without being asked, and with something in it.
+			int net = nets.get(Math.min(1, nets.size() - 1));
+			context.runOnClient(mc -> StatisticsScreen.network(net).show());
+			picture(context, "one-network");
+			check(context.computeOnClient(mc -> screen(mc).networks()).equals(List.of(net)), "only the network asked for");
+			check(factoryIsSmall() || context.computeOnClient(mc -> screen(mc).names(0).size() + screen(mc).names(1).size()) > 0, "what is in that network");
+		}
+
+		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
+		context.waitFor(mc -> screen(mc).ready(), 400);
+		String name = context.computeOnClient(mc -> screen(mc).names(0).getLast());
+		context.runOnClient(mc -> StatisticsScreen.find(Tab.ITEMS, name).show());
+		picture(context, "searched");
+		check(context.computeOnClient(mc -> screen(mc).names(0)).stream().allMatch(n -> n.contains(name)), "only what was searched for");
+		context.runOnClient(mc -> screen(mc).onClose());
+		context.getInput().pressKey(InputConstants.KEY_P);
+		context.waitFor(mc -> screen(mc) != null && screen(mc).ready(), 400);
+		check(context.computeOnClient(mc -> screen(mc).names(0).size()) > 1 || factoryIsSmall(), "a search made by another screen is not kept");
+		point(context, StatisticsScreen::planets);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		picture(context, "planets");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		check(context.computeOnClient(mc -> screen(mc) != null), "Escape closes the list first and not the screen");
+		context.getInput().setCursorPos(0, 0);
+	}
+
+	private static boolean factoryIsSmall() {
+		return System.getProperty("throughput.test.statistics") == null;
+	}
+
+	/** What the open screen costs beside an empty one of the game's; said and not judged, for other work runs beside it. */
+	private static void cost(ClientGameTestContext context) {
+		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
+		context.waitFor(mc -> screen(mc).ready(), 400);
+		double ours = frame(context);
+		context.runOnClient(mc -> mc.gui.setScreen(new Screen(Component.empty()) {
+		}));
+		double empty = frame(context);
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+		double none = frame(context);
+		Throughput.LOG.info(String.format(Locale.ROOT, "STATISTICS a frame takes %.2f ms with the screen, %.2f with an empty one, %.2f with none", ours, empty, none));
+		context.getInput().pressKey(InputConstants.KEY_P);
+		context.waitFor(mc -> screen(mc) != null && screen(mc).ready(), 400);
+	}
+
+	/** The middle one of many, in milliseconds. */
+	private static double frame(ClientGameTestContext context) {
+		context.waitTicks(20);
+		long[] all = new long[101];
+
+		for (int i = 0; i < all.length; i++) {
+			context.waitTick();
+			all[i] = context.computeOnClient(Minecraft::getFrameTimeNs);
+		}
+
+		Arrays.sort(all);
+		return all[all.length / 2] / 1e6;
+	}
+
 	/** The graphs are drawn in the pixels of the window: no scale of the menu may make them coarse. */
 	private static void sizes(ClientGameTestContext context) {
 		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
 
 		for (int[] w : new int[][] {{1280, 800}, {3024, 1898}}) {
-			for (int scale = 0; scale <= 3; scale++) {
+			for (int scale : w[0] == 1280 ? new int[] {0, 1, 2, 3} : new int[] {0, 1, 2, 3, 5}) {
 				size(context, w[0], w[1], scale);
 				picture(context, w[0] + "-scale-" + (scale == 0 ? "auto" : scale));
+				int rows = context.computeOnClient(mc -> screen(mc).rows());
+				Throughput.LOG.info("STATISTICS {} x {} at scale {}: {} rows", w[0], w[1], scale, rows);
+				check(rows >= (w[0] == 1280 ? 4 : 8), "a list must have room for its first rows: " + rows);
 			}
 		}
 

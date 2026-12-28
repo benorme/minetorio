@@ -7,6 +7,7 @@ import dev.throughput.nat.Circuit;
 import dev.throughput.nat.Protos;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
@@ -62,6 +63,17 @@ final class Icons {
 	private Icons() {
 	}
 
+	/** Creatures and asteroids come in sizes: "big" and "behemoth" would both be B. */
+	private static final Map<String, String> CLASSES = Map.of("small", "1", "medium", "2", "big", "3", "behemoth", "4", "huge", "4");
+
+	private static Icon sized(String what, String size) {
+		return (g, f, x, y) -> {
+			g.fill(x + 1, y + 1, x + 15, y + 15, 0xFF3A4644);
+			g.text(f, what, x + 3, y + 2, 0xFFE0E0E0, false);
+			Graph.small(g, f, size, x + 10, y + 8, 0xFFE0A030, false);
+		};
+	}
+
 	private static Icon letters(String s, int color, int back) {
 		return (g, f, x, y) -> {
 			if (back != 0) {
@@ -88,7 +100,8 @@ final class Icons {
 
 	private static Icon picture(String name) {
 		if (ItemIcons.missing(name)) {
-			return letters(initials(name), 0xFFE0E0E0, 0xFF3A4644);
+			String size = CLASSES.get(name.split("-")[0]);
+			return size == null ? letters(initials(name), 0xFFE0E0E0, 0xFF3A4644) : sized(initials(name.substring(name.indexOf('-') + 1)).substring(0, 1), size);
 		}
 
 		return (g, f, x, y) -> g.blitSprite(GuiPipeline.TEXTURED, ItemIcons.byName(name), x, y, 16, 16);
