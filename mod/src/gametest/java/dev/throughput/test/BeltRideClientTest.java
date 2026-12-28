@@ -1,5 +1,7 @@
 package dev.throughput.test;
 
+import dev.throughput.client.Interaction;
+import dev.throughput.client.Placing;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
@@ -135,7 +137,9 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 			check(shape == Layout.SHAPE_BELT_RIGHT, "there is a bend, shape " + shape);
 			ride();
 			walking();
-			beside();
+			notCarried();
+			pointing();
+			bus();
 		}
 	}
 
@@ -190,11 +194,100 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		this.context.getInput().releaseKey(o -> o.keyDown);
 	}
 
-	private void beside() {
-		stand(42, 49.2);
+	private void stays(String what) {
 		Seen a = here();
 		this.context.waitTicks(20);
 		Seen b = here();
-		near("beside the belt one stays", 0, Math.hypot(b.x - a.x, b.z - a.z), 0.01);
+		near(what + ", one stays", 0, Math.hypot(b.x - a.x, b.z - a.z), 0.01);
+	}
+
+	private void notCarried() {
+		stand(42, 49.2);
+		stays("beside the belt");
+		stand(42, Z);
+		this.context.runOnClient(mc -> mc.player.getAbilities().flying = true);
+		this.context.waitTicks(2);
+		stays("flying low over it");
+		this.context.runOnClient(mc -> mc.player.getAbilities().flying = false);
+		command(String.format(Locale.ROOT, "setblock %d %d %d minecraft:stone", (int) Scale.blocks(42), Surfaces.PART_Y + 1, (int) Scale.blocks(50)));
+		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %d %.2f -90 40", Scale.blocks(42) + 0.5, Surfaces.PART_Y + 2, Scale.blocks(50) + 0.5));
+		this.context.waitTicks(4);
+		check(here().up > 1.9, "on the stone, at " + here());
+		stays("on a block above it");
+		command(String.format(Locale.ROOT, "setblock %d %d %d minecraft:air", (int) Scale.blocks(42), Surfaces.PART_Y + 1, (int) Scale.blocks(50)));
+		build("crate", 42.5, 49.5, 0);
+		this.context.waitTicks(8);
+		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %d %.2f -90 40", Scale.blocks(42.5), Surfaces.PART_Y + 3, Scale.blocks(49.5)));
+		this.context.waitTicks(20);
+		check(here().up > 0.9, "on the crate, at " + here());
+		stays("on a machine beside it");
+	}
+
+	/** Whoever builds from a running belt is shown the tile they point at, as it goes by. */
+	private void pointing() {
+		command("give @a throughput:item[throughput:sim_item=\"yard-crate\"] 5");
+		this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
+		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %.2f %.2f 0 50", Scale.blocks(38.5), Surfaces.PART_Y + 0.5, Scale.blocks(Z)));
+		this.context.waitTicks(4);
+		int first = 0;
+		int tile = 0;
+
+		for (int i = 0; i < 40; i++) {
+			this.context.waitTick();
+			int[] at = this.context.computeOnClient(mc -> {
+				Placing.Ghost g = Interaction.ghost(mc);
+				Vec3 hit = mc.hitResult.getLocation();
+				return g == null ? null : new int[] {g.x() >> 8, g.z() >> 8, Scale.tile((int) Math.floor(hit.x)), Scale.tile((int) Math.floor(hit.z))};
+			});
+			check(at != null && at[0] == at[2] && at[1] == at[3], "the outline is on the tile pointed at: " + java.util.Arrays.toString(at));
+			first = i == 0 ? at[0] : first;
+			tile = at[0];
+		}
+
+		check(tile >= first + 2, "the belt went on meanwhile, from " + first + " to " + tile);
+		command("clear @a");
+	}
+
+	/** Eight of the fastest belts side by side, crossed on foot: one comes out further along, and that is all. */
+	private void bus() {
+		// One at a time, in the way they run, and not under the feet of whoever builds.
+		stand(40, 57);
+
+		for (int z = 60; z < 68; z++) {
+			for (int x = 30; x < 75; x++) {
+				build("yard-rush", x + 0.5, z + 0.5, EAST);
+			}
+		}
+
+		this.context.waitTicks(30);
+		command(String.format(Locale.ROOT, "execute as @a run teleport @s %.2f %d %.2f 0 20", Scale.blocks(32), Surfaces.PART_Y, Scale.blocks(59.5)));
+		this.context.waitTicks(4);
+		Seen start = here();
+		Seen last = start;
+		double longest = 0;
+		double shortest = Double.MAX_VALUE;
+		int ticks = 0;
+		this.context.getInput().holdKey(o -> o.keyUp);
+
+		for (; ticks < 200 && last.z < 68.4; ticks++) {
+			this.context.waitTick();
+			Seen now = here();
+			check(now.z > last.z - 0.001, "always on across: from " + last + " to " + now);
+
+			if (last.z > 60.5 && now.z < 67.5) {
+				longest = Math.max(longest, now.x - last.x);
+				shortest = Math.min(shortest, now.x - last.x);
+			}
+
+			last = now;
+		}
+
+		this.context.getInput().releaseKey(o -> o.keyUp);
+		check(last.z >= 68.4, "over the bus in " + ticks + " ticks, got to " + last);
+		// Three ticks of the sim to one of the game's, each an eighth of a tile.
+		near("the longest step along it", 3 / 8.0, longest, 0.02);
+		near("and the shortest, so that nothing shakes", 3 / 8.0, shortest, 0.02);
+		this.context.waitTicks(10);
+		stays("on the far side");
 	}
 }

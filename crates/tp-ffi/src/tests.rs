@@ -673,6 +673,10 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     let mut vault = ents.iter().find(|e| e.0 == "crate").unwrap().1.clone();
     vault.data = EntityData::Chest { slots: 60, logistic: 0 };
     ents.push(("vault".into(), vault));
+    // As fast as belts get, to walk across.
+    let mut rush = ents.iter().find(|e| e.0 == "slatway").unwrap().1.clone();
+    rush.data = EntityData::Belt { kind: 0, speed: 32, max_distance: 0 };
+    ents.push(("yard-rush".into(), rush));
     ents.sort_by(|a, b| a.0.cmp(&b.0));
     let mut items = rows(&p.items);
     let first = items.len();
