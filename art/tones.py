@@ -81,15 +81,21 @@ def shown(model, images, shape):
     return col[first]
 
 
+def land(model):
+    """Whether it is something the land is made of: trees, rocks, cliffs."""
+    return "wild" in model or "cliff" in model
+
+
 def mean(model, images):
     """What a model shows from above, as r, g, b; None if that is nothing."""
-    seen = sorted({s for p in model["parts"] for s in p.get("shapes", ())} | {0}) if "wild" in model else [0]
+    looks = {s for p in model["parts"] for s in p.get("shapes", ())} or {0}
+    seen = sorted(looks) if land(model) else [0]
     seen = [m.mean(0) for m in (shown(model, images, s) for s in seen) if len(m)]
     return np.mean(seen, 0) if seen else None
 
 
 def means(files):
-    """Of every model among the files of a build, by name, and whether it is land: trees, rocks, cliffs."""
+    """Of every model among the files of a build, by name, and whether it is land."""
     kept = {}
     def images(name):
         path = "textures/%s.png" % name.split(":")[1]
@@ -101,7 +107,7 @@ def means(files):
         if path.startswith("tpmodels/") and path != "tpmodels/index.json":
             m = json.loads(files[path])
             kept.clear()
-            out[path[9:-5]] = mean(m, images) if "texture" in m else None, "wild" in m or "cliff" in m
+            out[path[9:-5]] = mean(m, images) if "texture" in m else None, land(m)
     return {k: v for k, v in out.items() if v[0] is not None}
 
 
@@ -160,7 +166,7 @@ def main():
     if a.gather:
         # What the land is made of is seen most: it counts twice.
         points = np.array([m for m, _ in all_.values()])
-        t = gather(points, [1 + land for _, land in all_.values()], a.gather)
+        t = gather(points, [1 + big for _, big in all_.values()], a.gather)
         d = np.min([off(points, x) for x in t], 0)
         print("furthest %.1f, on the whole %.1f" % (d.max(), d.mean()), file=sys.stderr)
         print("TONES = (" + ", ".join("0x%02x%02x%02x" % tuple(int(c) for c in x) for x in t) + ")")
