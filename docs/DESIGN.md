@@ -660,7 +660,7 @@ that swing out do not count. Every tile of the footprint has at least a quarter 
 answers to the machine. The block state holds only that fill and a colour tone for maps and
 distant terrain. Its block model asks the client's static cache what covers the tile and emits
 that tile's slice of the machine's mesh, so static geometry rides the normal chunk mesher (and
-Sodium). Ground and ore are blocks of their own.
+Sodium). Ore is a block of its own, and so is ground that people have laid.
 
 **Items.** One item (`throughput:item`) with components naming the sim item and its quality.
 Nothing is registered per item. Display names come from the export's `locale.json`, are kept
@@ -670,6 +670,39 @@ beside the save, and never ship.
 `WorldSync` has one operation: compare a Minecraft chunk with the sim and fix what differs.
 Entity events mark chunks, and so does loading one. `throughput:gallery` shows every model
 without a core.
+
+**Natural ground.** Water, lava, soil and rock are Minecraft's own blocks. They follow from the
+core's tiles by rule and are never stored in the core, so a chunk comes out the same whichever is
+made first, on any machine:
+
+- `Ground` says what each kind of tile is made of: a mix of blocks, what lies under it, what grows
+  on it, its biome. A tile whose name it does not know goes by the core's ground code. The code
+  alone decides what is wet, so a name can never make land of a lake.
+- `Planet` is the character of a surface: its rock, its shores and beds, its wild land.
+- `Relief` works out, once per sim chunk and from it and its eight neighbours, how far each tile is
+  from the shore and so how deep a lake is. It is immutable and cached in `SimHost`; an action that
+  changes tiles drops nine of them.
+- `Terrain` turns that into blocks and lays whole sections at a time. Below y=48 every section is a
+  single block, which costs next to nothing to keep, send and light.
+
+*Height.* Everything the core knows is flat, because all of it can be built on. Beyond the edge of
+what the core knows, hills up to 32 blocks and seas begin; building there is refused by the mod.
+
+*Lakes* are 1 to 14 blocks deep (lava 3), and their level is y=64, the ground's. Shores wander by at
+most half a tile, always to the side of the land: a tile the core calls land never holds water.
+Nothing flows: water is laid without ticks. A block of water that a bucket, a sponge or a
+broken block leaves empty is noted where the server changes it (`ServerLevelMixin`, the mod's one
+mixin) and filled again within the tick. What a player builds in a lake stays.
+
+*What was laid.* Each chunk remembers the tile ids it was laid by (`Laid`, an attachment). When the
+core changes a tile, only the ground of that tile is laid again, so digging and building elsewhere
+in the chunk stays. A chunk without that mark, or from other rules (`Terrain.VERSION`), is laid
+anew as a whole. Above the ground, `WorldSync` removes only its own blocks.
+
+*Sky.* Each surface has a dimension type, a clock and a timeline of its own, written by
+`scripts/worlds.py`. `Clocks` keeps the clock at the core's time of day, so solar panels and the sun
+agree. Light, fog, water colour, rain and sound come from the biomes. No creature of the game's
+appears by itself.
 
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
 events once per server tick, checks reach and force, stamps player and sequence, and saves the
@@ -704,8 +737,9 @@ only records that changed.
 - `SimHost.forceOf` puts every player on force 0, saying the core does not name its forces;
   table 20 now does. Force 0 is right for the present save.
 - `SimHost.push` accepts world actions only, none of the tags from 40 up.
-- Lava and open-space ground have no block yet and show as soil, except that tiles named as
-  empty space are left out (`Tiles.ground`).
+- Laid ground (concrete in all its forms, stone path, foundations, platform floor) is still the
+  plain ground block, waiting for its art (`Ground.MADE`).
+- Lake beds next to land made later keep their depth, so they meet it in a wall, not a slope.
 
 ## 16. Fluids (`tp-fluid`)
 

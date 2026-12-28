@@ -35,3 +35,11 @@ Notes:
 - Builds go to `CARGO_TARGET_DIR`, or `target/verify`. The imported world is a
   temporary file; nothing under `local/` is written.
 - On a shared machine: `CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3 nice scripts/verify.sh`.
+
+# Worlds
+
+    scripts/worlds.py
+
+Writes the mod's dimensions, dimension types, clocks, timelines and biomes: one of each per
+surface, since every surface has a day of its own length. Change colours, fog, rain and the
+length of dusk there, not in the files it writes.
