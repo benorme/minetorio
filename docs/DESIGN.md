@@ -788,6 +788,10 @@ is far away is then level ground, without its lakes and hills, until the second 
 of that mod's code is called; `RandomStateMixin` changes what the game makes for a `SimChunkGenerator` and
 nothing else. `FarLandClientTest` (`-Pfar=`) looks at it, with that mod (`-Pmods=<jar>`) and without.
 
+*Under water* far ground fades into the picture of the sky. Iris, while no shader pack is on, cancels that
+picture before it is cleared, so the far bed of a lake was black. `UnderWater` has the game fill it with the
+fog's colour, as it does itself inside lava, on our planets and only in that case (`LevelRendererMixin`).
+
 *Weather* is one for the whole server, and the game has every level under a sky move it on by a
 tick. Ours do not (`Weather`, `ServerLevelMixin`): they follow it, with light rain on the green
 planets and in the fens, none elsewhere, and no thunder, whose dark hides a factory. Everything
