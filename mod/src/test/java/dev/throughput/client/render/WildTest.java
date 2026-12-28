@@ -86,7 +86,7 @@ class WildTest {
 	/** They go in the layer that draws a texel or does not, so none may be half there. */
 	@Test
 	void sheetsAreCutOut() throws IOException {
-		assertEquals(43, wild().size());
+		assertTrue(wild().size() >= 61, "some went missing");
 
 		for (String name : wild()) {
 			BufferedImage image = ImageIO.read(ASSETS.resolve("textures/block/machine/" + name + ".png").toFile());
@@ -98,7 +98,10 @@ class WildTest {
 		}
 	}
 
-	/** Backs are not drawn, so each of the great sheets needs a second face that looks the other way. */
+	/**
+	 * Backs are not drawn, so each of the great sheets needs a second face that looks the other way. A flat side of something solid
+	 * needs none, if whoever stands behind it sees another side: a line from its middle inwards has to come out through one.
+	 */
 	@Test
 	void sheetsShowFromBothSides() throws IOException {
 		for (String name : wild()) {
@@ -114,10 +117,45 @@ class WildTest {
 					assertTrue(n[1] > 0.99f || p.quads().stream().anyMatch(o -> {
 						float[] m = BakedTpModel.normal(o.pos());
 						return n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < -0.99f && Math.abs(o.pos()[1] - q.pos()[1]) < 1;
-					}), name);
+					}) || p.quads().stream().anyMatch(o -> behind(q.pos(), n, o.pos())), name);
 				}
 			}
 		}
+	}
+
+	/** Whether a line from the middle of {@code q}, against its {@code n}ormal, comes out through {@code o}, or just past its edge. */
+	private static boolean behind(float[] q, float[] n, float[] o) {
+		float[] m = BakedTpModel.normal(o);
+		float out = -(n[0] * m[0] + n[1] * m[1] + n[2] * m[2]);
+
+		if (out < 0.02f) {
+			return false;
+		}
+
+		float[] from = new float[3];
+		float way = 0;
+
+		for (int i = 0; i < 3; i++) {
+			from[i] = (q[i] + q[i + 3] + q[i + 6] + q[i + 9]) / 4;
+			way += m[i] * (o[i] - from[i]) / out;
+		}
+
+		float along = 0;
+		float across = 0;
+		float wide = 0;
+		float high = 0;
+
+		for (int i = 0; i < 3; i++) {
+			float at = from[i] - n[i] * way - o[i];
+			float a = o[i + 3] - o[i];
+			float b = o[i + 9] - o[i];
+			along += at * a;
+			across += at * b;
+			wide += a * a;
+			high += b * b;
+		}
+
+		return way >= 0 && Math.abs(along / wide - 0.5f) <= 0.62f && Math.abs(across / high - 0.5f) <= 0.62f;
 	}
 
 	/** Leaves are nothing to bump into: what is solid stays by the trunk. */

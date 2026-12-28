@@ -25,8 +25,12 @@ class Set:
     def __init__(self, at, yaw=0, tip=0, about=0):
         self.at, self.axes = at, [n for n, _ in turned([((1, 0, 0), 0), ((0, 1, 0), 0), ((0, 0, 1), 0)], yaw, tip, about)]
 
+    top = 0                                         # of all that was put anywhere since it was last set to nothing
+
     def out(self, p):
-        return tuple(self.at[k] + sum(p[i] * self.axes[i][k] for i in range(3)) for k in range(3))
+        q = tuple(self.at[k] + sum(p[i] * self.axes[i][k] for i in range(3)) for k in range(3))
+        Set.top = max(Set.top, q[1])
+        return q
 
     def way(self, n):
         return tuple(sum(n[i] * self.axes[i][k] for i in range(3)) for k in range(3))
@@ -112,6 +116,7 @@ def heap(name, tiles, at, *, boss=False, horned=False):
     w, h, l = 42 * g, 45 * g, 20 * g
 
     def one(m, v):
+        Set.top = 0
         s = 60 * tiles + 7 * v
         p = m.part("heap%d" % v)
         main = [Piece((c + (4, 0, -4)[v] * g, 1 * g, c + (3, 0, 6)[v] * g), turned(boulder(27 * g, 12 * g, 22 * g, s, 6, .8, 2, .2), 40 * v), RUBBLE, s)]
@@ -134,7 +139,7 @@ def heap(name, tiles, at, *, boss=False, horned=False):
             q, r = put((34, -36, 30)[v], 5, (-22, -26, -22)[v], (30, 120, 60)[v], 82, (140, 60, 250)[v]), 7.5 * g
             ends = q.out((0, 0, 0)), q.out((4 * g, 46 * g, 0))
             limb(p, *ends, r, .8, tusk(*ends, 7 * g), n=5, keep=lambda n: n[1] > -.8)
-        m.solid[v] = [round(w * (1.5, 1.7, 1.6)[v]), round(h * (.8, .7, .6)[v])]
+        m.solid[v] = [round(w * (1.5, 1.7, 1.6)[v]), round(Set.top)]
     m = Model(name, (tiles, tiles), "variant", overhang=True, res=P, contact=0)
     m.variants = 3
     m.by_shape(range(3), one)
@@ -151,6 +156,7 @@ def shell(name, tiles, r, *, spines=0, seed=1):
     H, size = r * 1.10, r / 52
 
     def one(m, v):
+        Set.top = 0
         s = seed + 13 * v
         put = Set((cx, -r * .12, cz), 0, 6 + 4 * v, 360 * h01(s, 1, 9))
         edges, a = [], 0
@@ -235,7 +241,7 @@ def shell(name, tiles, r, *, spines=0, seed=1):
             p = (cx + d * math.cos(b) - long / 2 * math.sin(b), 4 * size, cz + d * math.sin(b) + long / 2 * math.cos(b))
             q = (p[0] + long * math.sin(b), 1.6 * size, p[2] - long * math.cos(b))
             limb(body, p, q, 4.4 * size, 1.4 * size, tusk(p, q, 5 * size), n=5, keep=lambda n: n[1] > -.4)
-        m.solid[v] = [round(r * 1.62), round(H * .84)]
+        m.solid[v] = [round(r * 1.62), round(Set.top)]
     m = Model(name, tiles, "variant", overhang=True, res=P, contact=0)
     m.variants = 2
     m.by_shape(range(2), one)
