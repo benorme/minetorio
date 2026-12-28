@@ -1,5 +1,8 @@
 {
 	"itemGroup.throughput": "Throughput",
+	"key.category.throughput.factory": "Factory",
+	"key.throughput.rotate": "Turn",
+	"key.throughput.alt_view": "Show What Machines Are Set To",
 	"item.throughput.item": "Factory Item",
 	"block.throughput.part": "Factory Part",
 	"block.throughput.ground_soil": "Soil",

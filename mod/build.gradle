@@ -223,6 +223,7 @@ if (project.hasProperty('world')) {
 
 		if (project.hasProperty('look')) {
 			vmArg "-Dthroughput.view.look=${project.property('look')}"
+			vmArg "-Dthroughput.view.alt=${project.findProperty('alt') ?: false}"
 		}
 
 		vmArg '-Xmx6G'

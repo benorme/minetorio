@@ -1851,6 +1851,7 @@ public final class DynamicRenderer {
 		l.light = c.light(r.x() >> 8, r.z() >> 8);
 		pose(m, l, x - this.anchorX, y, z - this.anchorZ, (float) turn, (float) tilt);
 		show(l);
+		AltIcons.INSTANCE.carriage(r.entity(), x, this.y + y, z);
 
 		float[] reach = m.model.couplers();
 

@@ -43,6 +43,8 @@ final class Native {
 	private final MethodHandle frameAcquire;
 	private final MethodHandle queryChunk;
 	private final MethodHandle queryEntity;
+	private final MethodHandle queryMarks;
+	private final MethodHandle queryMarksOf;
 	private final MethodHandle protoTable;
 	private final MethodHandle playerForce;
 	private final MethodHandle stats;
@@ -86,6 +88,9 @@ final class Native {
 		this.queryChunk = bind("tp_query_chunk",
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.queryEntity = bind("tp_query_entity", keyed, false);
+		this.queryMarks = bind("tp_query_marks",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
+		this.queryMarksOf = bind("tp_query_marks_of", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.protoTable = bind("tp_proto_table", keyed, false);
 		this.playerForce = bind("tp_player_force", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT), false);
 		this.stats = bind("tp_stats", buffer, false);
@@ -233,6 +238,22 @@ final class Native {
 	int queryChunk(MemorySegment w, short surface, int cx, int cz, MemorySegment buf, int cap) {
 		try {
 			return (int) this.queryChunk.invokeExact(w, surface, cx, cz, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int queryMarks(MemorySegment w, short surface, int cx, int cz, MemorySegment buf, int cap) {
+		try {
+			return (int) this.queryMarks.invokeExact(w, surface, cx, cz, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int queryMarksOf(MemorySegment w, MemorySegment ids, int n, MemorySegment buf, int cap) {
+		try {
+			return (int) this.queryMarksOf.invokeExact(w, ids, n, buf, cap);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}
