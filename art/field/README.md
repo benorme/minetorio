@@ -169,6 +169,23 @@ What the game must do:
    have the same line).
 7. They reach past their footprint, up to 2.4 tiles from the middle, and stand up to 11 blocks tall at the largest size.
 
+## Gleba's trees
+
+Ten kinds, `swamp.py`, that grow where trees would: a mangrove, a Sigillaria, a tree fern, bracket fungus on a broken alder, black trumpets, pitcher
+plants, puffballs, morels, lotus and giant horsetail. The save has none, as nobody has been to Gleba.
+
+| quads | |
+|---|---|
+| woody | 18 to 26 |
+| fungi and pitchers | 25 to 32 |
+| lotus | 16 |
+| horsetail (`water-cane`) | 4 |
+
+Horsetail is the one that counts: the planet's rules put up to four on every five tiles of shallow water, so a chunk of nothing else has some 3,300 quads.
+
+What the game must do: the same as for the other trees. They have the rule `wild` and the four stages. Stages 1 and 2 look the same, but for the
+mangrove. The prototypes take in `pollution` and not spores, so none should ever wither on Gleba itself. They have no far version, as the game uses none.
+
 ## Ores and wells
 
 Eight ores and four wells. An ore is one repeating drawing of 8 by 8 tiles in six steps, laid level a quarter of a pixel

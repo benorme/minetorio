@@ -459,6 +459,18 @@ for key, size, caption in (
         ("ashland-lichen-tree", (1, 1), "Charred trunk, frosted with the pale lichen of new lava")):
     item(key, "trees", size, MIDDLE, DECIDED, caption, laid=STANDS, leafy=True)
 item("ashland-lichen-tree-flaming", "trees", (1, 1), MIDDLE, DECIDED, "The same trunk, its cracks still alight", laid=STANDS, leafy=True)
+for key, size, caption in (
+        ("cuttlepop", (2, 2), "Red mangrove: dense dark crown on a cage of stilt roots"),
+        ("slipstack", (2, 2), "Artist's bracket: shelves of woody fungus up a broken alder"),
+        ("funneltrunk", (2, 1), "Black trumpets: thin funnels, ash-grey outside, open to the foot"),
+        ("hairyclubnub", (2, 2), "Sigillaria: a scarred pole that forks once into two mops of blades"),
+        ("teflilly", (1, 1), "Sacred lotus: round leaves held high on bare stalks"),
+        ("lickmaw", (2, 2), "Pitcher plants: tall tubes netted with red, a lid over each mouth"),
+        ("stingfrond", (2, 1), "Tree fern: a black fibrous post and a parasol of fronds"),
+        ("boompuff", (2, 2), "Pestle puffballs on thick necks, the ripe one burst"),
+        ("sunnycomb", (2, 1), "Yellow morels: caps all pits and ribs, on pale stalks"),
+        ("water-cane", (1, 1), "Giant horsetail: jointed canes with a black collar at each joint")):
+    item(key, "swamp", size, MIDDLE, DECIDED, caption, shapes=LEAVES, laid=STANDS, leafy=True)
 
 # ---- ores and wells --------------------------------------------------------------------
 RICH = ("nearly gone", "poor", "thin", "fair", "good", "rich")

@@ -144,7 +144,18 @@ WILD = {                                        # wild growth: darker and greyer
     "sallow": ("#2a200f", "#6a5a2c", "#a69655"),    # leaves that dirty air has turned
     "greywood": ("#191a1a", "#565653", "#9a988e"),  # and what is left when it has taken them all
     "bleached": ("#38322a", "#8a7d68", "#cabfa6"), "beard": ("#262c20", "#69745a", "#a8b08e"),
-    "charwood": ("#0b0a0b", "#232224", "#4d4a4c"), "lavalichen": ("#2b312b", "#76806f", "#bcc4ae"), "lichenbark": ("#1d2116", "#4f5a3c", "#8a9468")}
+    "charwood": ("#0b0a0b", "#232224", "#4d4a4c"), "lavalichen": ("#2b312b", "#76806f", "#bcc4ae"), "lichenbark": ("#1d2116", "#4f5a3c", "#8a9468"),
+    # the swamps of Gleba: coal-age trees, bog plants, and fungi as tall as a man and taller
+    "mangleaf": ("#0f1911", "#2d472b", "#74894f"), "mangbark": ("#17110e", "#4b3b32", "#8f7c6a"),
+    "bracket": ("#190e0a", "#523324", "#977150"), "pore": ("#4a4133", "#a3967d", "#dcd2b9"),
+    "trumpet": ("#090808", "#292422", "#63584f"), "trumpash": ("#1d1b1b", "#575351", "#99918a"),
+    "sigilbark": ("#14130f", "#45423a", "#8a8471"), "sigilleaf": ("#131c13", "#3a5336", "#889863"),
+    "lotusleaf": ("#13221a", "#3c5e42", "#8fab84"), "lotusback": ("#282f1e", "#66744a", "#a6ae81"), "lotuspink": ("#5c3740", "#b58b8c", "#e8d6cd"),
+    "pitcher": ("#192311", "#576a2e", "#b2b76b"), "pitchred": ("#250d0c", "#692a22", "#ab654b"),
+    "fernleaf": ("#0e1b0d", "#31522a", "#7d994f"), "fernpost": ("#110b08", "#38261c", "#765742"),
+    "puffskin": ("#2b2419", "#867759", "#d0c39f"), "spore": ("#17110b", "#4a3b28", "#8b7554"),
+    "morelrib": ("#382712", "#957641", "#d5bb80"), "morelpit": ("#110b07", "#39271b", "#745840"), "morelstem": ("#484033", "#aa9e83", "#e4dbc3"),
+    "horsetail": ("#0f1a13", "#33533a", "#839f74")}
 MINERAL = {                                     # rock and ore as they lie, broken: nothing here is polished or painted
     "ironstone": ("#141518", "#4b4d54", "#a3a7ad"), "ochre": ("#24120c", "#633525", "#a3694a"),     # haematite in bands, and its red earth
     "nugget": ("#24110a", "#804527", "#cf8f61"), "verdigris": ("#14251f", "#42695a", "#86a894"),    # copper, and what the weather makes of it

@@ -44,7 +44,7 @@ GREY = stone_look("greystone", 6, cracks=.035, cover=("crust", .36), foot=("grey
 
 
 def field(big):
-    """Stones the ice left: grey, broken along their joints, lichen on top and moss at the foot."""
+    """Stones the ice left: grey, broken along their joints, lichen on top, their own dust at the foot."""
     c = 48 if big else 32
     k = 1.5 if big else 1
 
