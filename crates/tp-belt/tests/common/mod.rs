@@ -1,6 +1,11 @@
 //! A deliberately naive model of the lane rules, and random layouts to compare
 //! it with the real thing. Every item has its own position on its own line and
-//! is stepped one at a time, every tick. No segments, gaps, sleeping or caching.
+//! is stepped one at a time, every tick. No segments, gaps or caching.
+//!
+//! What the game calls a line, and moves as one, is a `unit` here: lines that
+//! follow straight on at one speed, up to a node, a cut or a mouth (where a lane
+//! leads underground). Units active at the start of a tick step first, the
+//! others when something they waited for has moved, once each.
 #![allow(dead_code)]
 
 use tp_base::{EntityId, ItemId, QualityId, Rng};
@@ -58,10 +63,23 @@ pub struct Model {
     pub splits: Vec<RefSplit>,
     order: Vec<Step>,
     outs_seen: Vec<u32>,
+    /// Looked up once the layout is complete.
+    fed: Vec<Vec<usize>>,
+    /// Per line, the foremost line of its unit; by that, the lines in it.
+    unit: Vec<usize>,
+    members: Vec<Vec<usize>>,
+    /// By foremost line. Active: it changed since the start of the last tick,
+    /// could move at its end, or a hand took something right ahead.
+    act: Vec<bool>,
+    changed: Vec<bool>,
+    turn: Vec<bool>,
 }
 
 impl Model {
     fn feeders(&self, t: usize) -> Vec<usize> {
+        self.fed.get(t).cloned().unwrap_or_else(|| self.find_feeders(t))
+    }
+    fn find_feeders(&self, t: usize) -> Vec<usize> {
         let mut f: Vec<(i32, usize)> = Vec::new();
         for (i, l) in self.lines.iter().enumerate() {
             if let To::Line(x, e) = l.to {
@@ -75,15 +93,20 @@ impl Model {
     }
     pub fn straight(&self, l: usize) -> Option<usize> {
         match self.lines[l].to {
-            To::Line(t, 0) if self.feeders(t)[0] == l => Some(t),
+            To::Line(t, 0) => {
+                let first = self.fed.get(t).map_or_else(|| self.find_feeders(t)[0], |f| f[0]);
+                (first == l).then_some(t)
+            }
             _ => None,
         }
     }
     fn prev(&self, t: usize) -> Option<usize> {
-        self.feeders(t).into_iter().find(|&f| self.straight(f) == Some(t))
+        let first = self.fed.get(t).map_or_else(|| self.find_feeders(t).first().copied(), |f| f.first().copied());
+        first.filter(|&f| self.straight(f) == Some(t))
     }
 
     pub fn build_order(&mut self) {
+        self.fed = (0..self.lines.len()).map(|t| self.find_feeders(t)).collect();
         self.order.clear();
         self.outs_seen = vec![0; self.splits.len()];
         let mut seen = vec![false; self.lines.len()];
@@ -114,6 +137,84 @@ impl Model {
                 self.lines[cut].cut = true;
                 self.visit(cut, &mut seen);
             }
+        }
+        let n = self.lines.len();
+        self.unit = (0..n).map(|l| {
+            let mut u = l;
+            while let Some(t) = self.straight(u).filter(|&t| self.soft(u, t)) {
+                u = t;
+            }
+            u
+        }).collect();
+        self.members = (0..n).map(|u| {
+            let mut v = vec![u];
+            while let Some(p) = self.prev(*v.last().unwrap()).filter(|&p| self.unit[p] == u && p != u) {
+                v.push(p);
+            }
+            v
+        }).collect();
+        (self.act, self.changed, self.turn) = (vec![true; n], vec![true; n], vec![false; n]);
+    }
+    /// `l` goes straight on into `t`: are both one line to the game?
+    fn soft(&self, l: usize, t: usize) -> bool {
+        let mouth = l / 2 == t / 2 && self.lines[l].len.min(self.lines[t].len) >= S + MAX_SPEED as i32;
+        !self.lines[l].cut && !mouth && self.lines[l].speed == self.lines[t].speed
+    }
+    fn note(&mut self, l: usize) {
+        self.changed[self.unit[l]] = true;
+        self.turn[self.unit[l]] = true;
+    }
+    /// Could anything in unit `u` move as things stand?
+    fn movable(&self, u: usize) -> bool {
+        self.members[u].iter().copied().filter(|&l| !self.lines[l].held).any(|l| {
+            let line = &self.lines[l];
+            let parked = self.parked(l);
+            let mut ahead = line.len + if parked { S } else { self.after(l) };
+            let front = line.items.first().is_some_and(|i| i.0 == line.len)
+                && if parked { line.hand.is_none() } else { self.straight(l).is_none() && self.aim(l, line.speed, line.items[0].1).is_some() };
+            front || line.items.iter().any(|i| {
+                let room = ahead - S > i.0;
+                ahead = i.0;
+                room
+            })
+        })
+    }
+    fn hand_movable(&self, l: usize) -> bool {
+        self.lines[l].hand.is_some_and(|(payload, _)| self.aim(l, self.lines[l].speed, payload).is_some())
+    }
+
+    /// Takes the `k`th item of `l`. The hand that does so wakes its unit and what
+    /// waits right behind it.
+    pub fn take(&mut self, l: usize, k: usize) {
+        self.lines[l].items.remove(k);
+        self.note(l);
+        let behind = self.members[self.unit[l]].iter().copied().skip_while(|&m| m != l).collect();
+        let (mut lines, mut seen): (Vec<Vec<usize>>, Vec<usize>) = (vec![behind], vec![]);
+        while let Some(at) = lines.pop() {
+            for f in 0..self.lines.len() {
+                let into = match self.lines[f].to {
+                    To::End => false,
+                    To::Line(t, _) => at.contains(&t),
+                    To::Split(k, _) => self.splits[k].outs.iter().any(|o| at.contains(o)),
+                };
+                if !into || self.parked(f) || self.unit[f] == self.unit[at[0]] {
+                    continue;
+                }
+                if self.members[self.unit[f]].iter().all(|&m| self.lines[m].items.is_empty()) {
+                    if !seen.contains(&self.unit[f]) {
+                        seen.push(self.unit[f]);
+                        lines.push(self.members[self.unit[f]].clone());
+                    }
+                } else {
+                    self.note(f);
+                }
+            }
+        }
+    }
+    pub fn hold(&mut self, l: usize, hold: bool) {
+        if self.lines[l].held != hold {
+            self.lines[l].held = hold;
+            self.note(l);
         }
     }
     /// `l` continues seamlessly, at the same speed, into a line that is shorter
@@ -229,10 +330,27 @@ impl Model {
         let items = &mut self.lines[l].items;
         let k = items.iter().position(|i| i.0 < p).unwrap_or(items.len());
         items.insert(k, (p, payload, moved));
+        self.note(l);
     }
 
     /// Tries to move an item `want` units past the end of `l`.
     fn cross(&mut self, l: usize, want: i32, moved: i32, payload: u32) -> Option<i32> {
+        let (t, p) = self.aim(l, want, payload)?;
+        let from = match self.lines[l].to {
+            To::Line(_, e) if self.straight(l).is_none() => e,
+            To::Split(k, side) => {
+                let o = self.splits[k].outs.iter().position(|o| *o == t).unwrap();
+                self.splits[k].out_turn = 1 - o;
+                self.splits[k].in_turn = 1 - side;
+                geom::SPLITTER_ENTRY
+            }
+            _ => 0,
+        };
+        self.put(t, p, payload, (moved + p - from).max(0));
+        Some(if let To::Split(..) = self.lines[l].to { p } else { p - from })
+    }
+    /// Where it would come down: line and place.
+    fn aim(&self, l: usize, want: i32, payload: u32) -> Option<(usize, i32)> {
         match self.lines[l].to {
             To::End => None,
             To::Line(t, _) if self.lines[t].held => None,
@@ -242,21 +360,13 @@ impl Model {
                 let on = || self.lines[t].items.iter().map(|i| i.0);
                 let ahead = on().filter(|p| *p > e).min().unwrap_or_else(|| self.lines[t].len + self.beyond(t, 2 * S));
                 let p = (e + want).min(ahead - S);
-                if p < 1 || on().any(|q| q <= e && q >= p) {
-                    return None;
-                }
-                self.put(t, p, payload, (moved + p - e).max(0));
-                Some(p - e)
+                (p >= 1 && !on().any(|q| q <= e && q >= p)).then_some((t, p))
             }
             To::Line(t, _) => {
                 let p = want.min(self.room(t) - S);
-                if p < !self.lines[l].cut as i32 {
-                    return None;
-                }
-                self.put(t, p, payload, moved + p);
-                Some(p)
+                (p >= !self.lines[l].cut as i32).then_some((t, p))
             }
-            To::Split(k, side) => {
+            To::Split(k, _) => {
                 let c = self.splits[k].cfg;
                 let choice: Vec<usize> = if let Some((key, mask)) = c.filter {
                     let good = c.out_prio.unwrap_or(0) as usize;
@@ -266,23 +376,13 @@ impl Model {
                 } else {
                     vec![self.splits[k].out_turn, 1 - self.splits[k].out_turn]
                 };
-                for o in choice {
-                    let t = self.splits[k].outs[o];
-                    if self.lines[t].held {
-                        continue;
-                    }
+                choice.into_iter().map(|o| self.splits[k].outs[o]).filter(|&t| !self.lines[t].held).find_map(|t| {
                     let mut p = (geom::SPLITTER_ENTRY + want).min(self.room(t) - S);
                     if c.in_prio.is_some() && self.room(t) > 1 {
                         p = p.max(1);
                     }
-                    if p >= !self.splits[k].cut as i32 {
-                        self.put(t, p, payload, (moved + p - geom::SPLITTER_ENTRY).max(0));
-                        self.splits[k].out_turn = 1 - o;
-                        self.splits[k].in_turn = 1 - side;
-                        return Some(p);
-                    }
-                }
-                None
+                    (p >= !self.splits[k].cut as i32).then_some((t, p))
+                })
             }
         }
     }
@@ -367,38 +467,87 @@ impl Model {
     pub fn tick(&mut self) {
         for l in &mut self.lines {
             l.items.iter_mut().for_each(|i| i.2 = 0);
+            if let Some(h) = &mut l.hand {
+                h.1 = l.speed;
+            }
         }
-        for s in self.order.clone() {
+        for u in 0..self.lines.len() {
+            self.act[u] |= self.changed[u] || self.movable(u);
+        }
+        self.turn = self.act.clone();
+        self.changed.fill(false);
+        // Which hands had their turn.
+        let mut hands: Vec<bool> = self.order.iter().map(|s| match *s {
+            Step::LineHand(l) => self.hand_movable(l),
+            Step::SplitHand(k) => self.splits[k].ins.iter().any(|&l| self.hand_movable(l)),
+            _ => false,
+        }).collect();
+        let (act, first) = (self.act.clone(), hands.clone());
+        self.round(&mut hands, |_, u| act[u], |_, i| first[i]);
+        // The rest, each once, until nothing sets off any more.
+        while self.round(&mut hands, |m, u| !m.turn[u], |hands, i| !hands[i]) {}
+        for u in 0..self.lines.len() {
+            self.act[u] = self.changed[u] || self.movable(u);
+        }
+        self.changed.fill(false);
+    }
+    fn round(&mut self, hands: &mut [bool], unit: impl Fn(&Self, usize) -> bool, hand: impl Fn(&[bool], usize) -> bool) -> bool {
+        let mut any = false;
+        for (i, s) in self.order.clone().into_iter().enumerate() {
             match s {
-                Step::Line(l) => self.step_line(l),
-                Step::Pair(k) => {
-                    let sp = &self.splits[k];
-                    let first = sp.cfg.in_prio.map_or(sp.in_turn, |p| p as usize);
-                    let ins = sp.ins;
-                    for i in [first, 1 - first] {
-                        self.group(ins[i]).into_iter().for_each(|l| self.step_line(l));
+                Step::Line(l) => {
+                    if self.unit[l] == l && unit(self, l) {
+                        any |= self.step_unit(l);
                     }
                 }
-                Step::LineHand(l) => self.step_hand(l),
-                Step::SplitHand(k) => {
-                    let sp = &self.splits[k];
-                    let first = sp.cfg.in_prio.map_or(sp.in_turn, |p| p as usize);
-                    let ins = sp.ins;
-                    self.step_hand(ins[first]);
-                    self.step_hand(ins[1 - first]);
+                Step::Pair(k) => {
+                    for l in self.inputs(k) {
+                        // A splitter hands out the room on an output as soon as
+                        // there is any, to a lane that slept as well.
+                        if unit(self, l) || !self.turn[l] {
+                            any |= self.step_unit(l);
+                        }
+                    }
+                }
+                Step::LineHand(_) | Step::SplitHand(_) => {
+                    if hand(hands, i) {
+                        let at = if let Step::SplitHand(k) = s { self.inputs(k).to_vec() } else if let Step::LineHand(l) = s { vec![l] } else { vec![] };
+                        for l in at {
+                            let done = self.step_hand(l);
+                            hands[i] |= done;
+                            any |= done;
+                        }
+                    }
                 }
             }
         }
+        any
     }
-    fn step_hand(&mut self, l: usize) {
-        if let Some((payload, want)) = self.lines[l].hand {
-            let speed = self.lines[l].speed;
-            if self.cross(l, want, speed - want, payload).is_some() {
-                self.lines[l].hand = None;
-            } else {
-                self.lines[l].hand = Some((payload, speed));
-            }
+    /// The inputs of a splitter lane, the one whose turn it is first.
+    fn inputs(&self, k: usize) -> [usize; 2] {
+        let sp = &self.splits[k];
+        let first = sp.cfg.in_prio.map_or(sp.in_turn, |p| p as usize);
+        [sp.ins[first], sp.ins[1 - first]]
+    }
+    /// Whether anything moved.
+    fn step_unit(&mut self, u: usize) -> bool {
+        let lines = self.members[u].clone();
+        let state = |m: &Self| -> Vec<Vec<(i32, u32)>> { lines.iter().map(|&l| m.lines[l].items.iter().map(|i| (i.0, i.1)).collect()).collect() };
+        let was = state(self);
+        lines.iter().for_each(|&l| self.step_line(l));
+        let moved = state(self) != was;
+        if moved {
+            self.note(u);
         }
+        moved
+    }
+    fn step_hand(&mut self, l: usize) -> bool {
+        let Some((payload, want)) = self.lines[l].hand else { return false };
+        let done = self.cross(l, want, self.lines[l].speed - want, payload).is_some();
+        if done {
+            self.lines[l].hand = None;
+        }
+        done
     }
 
     pub fn insert(&mut self, l: usize, p: i32, payload: u32) -> bool {

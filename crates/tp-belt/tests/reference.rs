@@ -82,7 +82,7 @@ fn run_from(seed: u64, st: &Style, ticks: u32, crowded: bool, holds: u32) -> usi
             if p == 0 {
                 continue; // may count to either line
             }
-            m.lines[l].items.remove(k);
+            m.take(l, k);
             for net in &mut nets {
                 let at = net.locate(LineId(l as u32), p);
                 let hit = net.peek(at.seg, at.pos, at.pos).expect("item is there");
@@ -93,7 +93,7 @@ fn run_from(seed: u64, st: &Style, ticks: u32, crowded: bool, holds: u32) -> usi
         if holds > 0 && r.below(100) < holds {
             let l = r.below(st.lines);
             let hold = r.below(3) == 0;
-            m.lines[l as usize].held = hold;
+            m.hold(l as usize, hold);
             for net in &mut nets {
                 let v = net.version();
                 net.set_hold(LineId(l), hold).unwrap();
@@ -337,6 +337,64 @@ fn waiters_fire_exactly_on_time() {
         }
         assert!(fired > 20);
     }
+}
+
+/// The same for those that wait to leave an item where it fits, on lanes that
+/// are crowded, lined up, held and let go: no bound on when room can come may be
+/// too late, and nobody is woken for nothing.
+#[test]
+fn gap_waiters_fire_exactly_on_time() {
+    let mut fired = 0;
+    for seed in 0..240 {
+        let mut r = Rng::new(seed);
+        let st = Style { lines: 12, splits: seed as u32 % 3, loops: 20 * (seed as u32 % 2), short: seed % 4 == 0, one_speed: seed % 3 > 0 };
+        let m = random_layout(&mut r, &st);
+        let mut net = build(&m, [1024, 8192, 1][seed as usize % 3]);
+        let mut open: Vec<(u32, Loc, i32)> = vec![];
+        let mut held: Option<LineId> = None;
+        for t in 0..1500u32 {
+            // Some stretches of time are left to the lanes alone.
+            let calm = t / 100 % 3 == 2;
+            for _ in 0..4 {
+                let l = LineId(r.below(st.lines));
+                let at = net.locate(l, r.below(net.line_desc(l).len as u32 + 1) as i32);
+                match r.below(8) {
+                    0..=2 if !calm => {
+                        net.drop_near(at.seg, at.pos, 0, payload(t));
+                    }
+                    3 if !calm || t % 7 == 0 => {
+                        if let Some(h) = net.peek(at.seg, at.pos - 100, at.pos + 100) {
+                            net.take(at.seg, h.index);
+                        }
+                    }
+                    4 if t % 50 == 0 => match held.take() {
+                        Some(h) => net.set_hold(h, false).unwrap(),
+                        None => {
+                            net.set_hold(l, true).unwrap();
+                            held = Some(l);
+                        }
+                    },
+                    _ if open.len() < 40 => {
+                        let floor = if r.below(3) == 0 { (at.pos - 20).max(0) } else { 0 };
+                        let was = net.has_gap(at.seg, at.pos, floor);
+                        assert_eq!(net.wait(at.seg, WaitKind::Gap { pos: at.pos, floor }, t * 4 + open.len() as u32 % 4), !was);
+                        if !was {
+                            open.push((t * 4 + open.len() as u32 % 4, at, floor));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut woken = net.tick().to_vec();
+            woken.sort();
+            let mut want: Vec<u32> = open.iter().filter(|(_, at, f)| net.has_gap(at.seg, at.pos, *f)).map(|o| o.0).collect();
+            want.sort();
+            assert_eq!(woken, want, "seed {seed} tick {t}");
+            fired += woken.len();
+            open.retain(|o| !woken.contains(&o.0));
+        }
+    }
+    assert!(fired > 5_000, "{fired}");
 }
 
 /// A `Moved` waiter fires on the first tick an item goes past its position,

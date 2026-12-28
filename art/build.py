@@ -12,6 +12,7 @@ compared with the record of what was decided, and drawn again where they differ.
     python3 art/build.py --preview belts lab    only those sheets
 """
 import argparse
+import os
 import fnmatch
 import importlib
 import importlib.util
@@ -309,7 +310,7 @@ def build():
     new = [k for k, it in field().ITEMS.items() if k not in states.UNUSED and it["module"] not in states.NOT_YET] + list(cut.MODELS)
     jobs = [(fam, k, feet) for fam, mod in families() for k, m in enumerate(mod.models()) if m.name not in new]
     laid = {}
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:        # the Mac is shared
         for fam, name, made, err, st, rule in pool.map(field_one, new):
             files.update(made)
             errors += err

@@ -44,7 +44,7 @@ GREY = stone_look("greystone", 6, cracks=.035, cover=("crust", .36), foot=("grey
 
 
 def field(big):
-    """Stones the ice left: grey, broken along their joints, lichen on top and moss at the foot."""
+    """Stones the ice left: grey, broken along their joints, lichen on top, their own dust at the foot."""
     c = 48 if big else 32
     k = 1.5 if big else 1
 
@@ -75,7 +75,7 @@ def desert():
     return model("big-sand-rock", (2, 2), 3, build)
 
 
-LAVA = stone_look("lavastone", 4, cracks=.03, edge=1.7, k=.7)
+COLD = stone_look("lavastone", 4, cracks=.03, edge=1.7, k=.7)
 
 
 def column(c, x, z, r, top, seed, look, lean=0, about=0, down=4, n=6, **kw):
@@ -83,13 +83,28 @@ def column(c, x, z, r, top, seed, look, lean=0, about=0, down=4, n=6, **kw):
     return Piece((c + x, 0, c + z), turned(prism(r, top, down, seed, n, **kw), 0, lean, about), look, seed)
 
 
-def volcanic(big):
+def glowing_foot(high):
+    """Basalt that has only just set: grey with ash on top, its joints still dull red near the ground."""
+    ashen = stone_look("lavastone", 4, cracks=.03, edge=1.2, k=.1, cover=("ash", .75))
+
+    def look(p, n, e, up, s):
+        f = p[1] / high + .5 * (cloud(p, 8, s + 9) - .5)
+        d, q = abs(cloud(p, 10, s + 5) - .5), h01(math.floor(p[0] * 2), math.floor(p[1] * 2 + p[2]), s)
+        if f < .7 and d < .022 * (.8 - f):                         # a crack, hottest at its middle and lowest down
+            return "fire", 1 if d < .007 and f < .3 and q > .35 else 0, 1
+        m, i = ashen(p, n, e, up, s)[:2]
+        return m, max(0, i - 2) if d < .055 and f < .7 else i      # the stone beside it is burnt dark
+    return look
+
+
+def volcanic(big, hot=False):
     """Basalt, which cools into columns: a broken sheaf of them, leaning, with fallen lengths at its foot."""
     c, k = (48, 1.35) if big else (32, 1)
+    LAVA = glowing_foot(26 * k) if hot else COLD                    # noqa: N806
 
     def build(v):
-        s, main = 500 + 100 * big + 11 * v, []
-        about, n = 70 + 130 * v, 5 if big else 4
+        s, main = 500 + 100 * big + 11 * v + 57 * hot, []
+        about, n = 70 + 130 * v + 60 * hot, 5 if big else 4
         for i in range(n):                          # one in the middle, the others round it
             a, d = math.tau * (i + .3 * h01(s, i, 31)) / (n - 1), 0 if i == 0 else 14 * k
             top = (32 if i == 0 else 13 + 17 * h01(s, i, 32)) * k
@@ -98,8 +113,8 @@ def volcanic(big):
         for i in range(big):                        # a length that broke off
             q = a + .9 * (i - .5)
             main.append(Piece((c + 25 * k * math.cos(q), 5 * k, c + 25 * k * math.sin(q)), turned(prism(7 * k, 10 * k, 10 * k, s + 20 + i, 5, .3), 0, 84, math.degrees(q) + 70), LAVA, s + 20 + i))
-        return main, [] if big else rubble(c, LAVA, s + 5, 1, 24, 27, 7)
-    return lambda: model("huge-volcanic-rock" if big else "big-volcanic-rock", (3, 3) if big else (2, 2), 3, build, least=70, shows=26)
+        return main, [] if big else rubble(c, COLD, s + 5, 1, 24, 27, 7)
+    return lambda: model(("huge" if big else "big") + "-volcanic-rock" + "-hot" * hot, (3, 3) if big else (2, 2), 3, build, least=70, shows=26)
 
 
 HOT = tuple(("fire", i, 1) for i in (1, 0, 0, 0))
@@ -234,7 +249,7 @@ def iceberg(big):
 
 
 MODELS = {"big-rock": field(0), "huge-rock": field(1), "big-sand-rock": desert,
-          "big-volcanic-rock": volcanic(0), "huge-volcanic-rock": volcanic(1), **{k: (lambda k=k: chimney(k, *CHIMNEYS[k])) for k in CHIMNEYS},
+          "big-volcanic-rock": volcanic(0), "huge-volcanic-rock": volcanic(1), "big-volcanic-rock-hot": volcanic(0, True), "huge-volcanic-rock-hot": volcanic(1, True), **{k: (lambda k=k: chimney(k, *CHIMNEYS[k])) for k in CHIMNEYS},
           "big-fulgora-rock": yardang, "fulgurite": fulgurite(0), "fulgurite-small": fulgurite(1),
           "iron-stromatolite": lambda: cushions("iron-stromatolite", "ironbed", "redrust"), "copper-stromatolite": lambda: cushions("copper-stromatolite", "bluerust", "verdigris"),
           "lithium-iceberg-big": iceberg(0), "lithium-iceberg-huge": iceberg(1)}

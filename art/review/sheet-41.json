@@ -1,0 +1,278 @@
+{
+ "name": "sheet-41",
+ "title": "What grows on Gleba (items 579 to 588)",
+ "family": "Gleba's trees",
+ "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
+ "note": "The ten kinds that stand where trees would. Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. Your save has none yet, as nobody has been there. Each is drawn from a real plant or fungus, grown to the size of a tree: a coal-age swamp. The name the game shows for each is under it.",
+ "groups": [
+  {
+   "title": "The ten kinds",
+   "draw": "tree",
+   "across": 3,
+   "with": {
+    "ground": "moss_block"
+   },
+   "items": [
+    {
+     "n": 579,
+     "key": "cuttlepop",
+     "name": "Mangrove",
+     "note": "Red mangrove: a dense dark crown on a cage of stilt roots you can look through",
+     "small": "cuttlepop in the game; 18 quads",
+     "with": {
+      "tall": 6.8
+     }
+    },
+    {
+     "n": 580,
+     "key": "hairyclubnub",
+     "name": "Sigillaria",
+     "note": "A clubmoss of the coal forests: one scarred pole that forks once into two mops of blades",
+     "small": "hairyclubnub in the game; 26 quads",
+     "with": {
+      "tall": 10.6,
+      "stages": [
+       [
+        0,
+        "healthy"
+       ],
+       [
+        1,
+        "sickly"
+       ],
+       [
+        3,
+        "dead"
+       ]
+      ]
+     }
+    },
+    {
+     "n": 581,
+     "key": "stingfrond",
+     "name": "Tree fern",
+     "note": "A post of its own black roots, a parasol of long fronds, the dead ones hanging under it",
+     "small": "stingfrond in the game; 21 quads",
+     "with": {
+      "tall": 6.6,
+      "stages": [
+       [
+        0,
+        "healthy"
+       ],
+       [
+        1,
+        "sickly"
+       ],
+       [
+        3,
+        "dead"
+       ]
+      ]
+     }
+    },
+    {
+     "n": 582,
+     "key": "slipstack",
+     "name": "Bracket fungus",
+     "note": "Artist's bracket: woody shelves, one over the other, up an alder that broke off long ago",
+     "small": "slipstack in the game; 25 quads",
+     "with": {
+      "tall": 4.9,
+      "stages": [
+       [
+        0,
+        "healthy"
+       ],
+       [
+        1,
+        "sickly"
+       ],
+       [
+        3,
+        "dead"
+       ]
+      ],
+      "turn": 6
+     }
+    },
+    {
+     "n": 583,
+     "key": "funneltrunk",
+     "name": "Black trumpets",
+     "note": "Horns of plenty: thin as leather, ash-grey outside, dark and open to the foot",
+     "small": "funneltrunk in the game; 28 quads",
+     "with": {
+      "tall": 4.7,
+      "stages": [
+       [
+        0,
+        "healthy"
+       ],
+       [
+        1,
+        "sickly"
+       ],
+       [
+        3,
+        "dead"
+       ]
+      ]
+     }
+    },
+    {
+     "n": 584,
+     "key": "lickmaw",
+     "name": "Pitcher plants",
+     "note": "Tall green tubes netted with red, a ruffled lid leaning over each dark mouth",
+     "small": "lickmaw in the game; 28 quads",
+     "with": {
+      "tall": 5,
+      "stages": [
+       [
+        0,
+        "healthy"
+       ],
+       [
+        1,
+        "sickly"
+       ],
+       [
+        3,
+        "dead"
+       ]
+      ],
+      "turn": 6
+     }
+    },
+    {
+     "n": 585,
+     "key": "boompuff",
+     "name": "Puffballs",
+     "note": "Pestle puffballs: a leather bag on a thick neck. The ripe one has burst and dusted itself brown",
+     "small": "boompuff in the game; 32 quads",
+     "with": {
+      "tall": 4.6,
+      "stages": [
+       [
+        0,
+        "healthy"
+       ],
+       [
+        1,
+        "sickly"
+       ],
+       [
+        3,
+        "dead"
+       ]
+      ],
+      "turn": 6
+     }
+    },
+    {
+     "n": 586,
+     "key": "sunnycomb",
+     "name": "Morels",
+     "note": "Yellow morels: a hollow cap all pits and ribs like an old comb, on a pale stalk",
+     "small": "sunnycomb in the game; 32 quads",
+     "with": {
+      "tall": 4.9,
+      "stages": [
+       [
+        0,
+        "healthy"
+       ],
+       [
+        1,
+        "sickly"
+       ],
+       [
+        3,
+        "dead"
+       ]
+      ]
+     }
+    },
+    {
+     "n": 587,
+     "key": "teflilly",
+     "name": "Lotus",
+     "note": "Sacred lotus: round leaves held high out of the water, a faded flower and a seed pod",
+     "small": "teflilly in the game; 16 quads",
+     "with": {
+      "tall": 5,
+      "stages": [
+       [
+        0,
+        "healthy"
+       ],
+       [
+        1,
+        "sickly"
+       ],
+       [
+        3,
+        "dead"
+       ]
+      ],
+      "turn": 6
+     }
+    },
+    {
+     "n": 588,
+     "key": "water-cane",
+     "name": "Giant horsetail",
+     "note": "Jointed canes with a black collar at each joint. It grows as thick as reeds, so it costs four quads",
+     "small": "water-cane in the game; 4 quads",
+     "with": {
+      "tall": 4.2,
+      "stages": [
+       [
+        0,
+        "healthy"
+       ],
+       [
+        1,
+        "sickly"
+       ],
+       [
+        3,
+        "dead"
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "title": "Together",
+   "pictures": [
+    {
+     "draw": "swamp",
+     "caption": "A stretch of Gleba about as thick as the planet's own rules make it, from the ground and from a height. The machines are your approved ones.",
+     "with": {
+      "eyes": [
+       [
+        0,
+        2.4,
+        7,
+        0,
+        4,
+        66
+       ],
+       [
+        -10,
+        12,
+        9,
+        24,
+        -24,
+        60
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
