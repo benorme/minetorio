@@ -62,7 +62,7 @@ while [ "$(wc -w <<<"$done")" -lt $# ] && [ "$(date +%s)" -lt $ends ]; do
 		else
 			failed=1
 			echo "FAIL  $line  ($out/$n/log)"
-			grep -aE 'FAILED|panicked|AssertionError|Exception|error:|What went wrong' "$out/$n/log" 2>/dev/null | head -8 | cut -c1-200
+			grep -aE 'COULD NOT BE SET UP|FAILED|panicked|AssertionError|Exception|error:|What went wrong' "$out/$n/log" 2>/dev/null | head -8 | cut -c1-200
 		fi
 		g push -q origin ":$ref"
 	done
