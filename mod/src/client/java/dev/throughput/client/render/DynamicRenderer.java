@@ -1362,6 +1362,8 @@ public final class DynamicRenderer {
 			return;
 		}
 
+		// Nobody lays out a chunk that is not on screen, however many die in it.
+		c.fallen.removeIf(f -> this.lastTick >= f.from + Herd.FALL);
 		int w = this.walkers.find(e.body(), e.life());
 		c.fallen.add(new Fallen(kind, e.body(), e.life(), e.x(), e.z(), w < 0 ? (e.facing() & 0xFFFF) / 65536f : this.walkers.facing(w), w < 0 ? 0 : this.walkers.strides(w),
 				this.lastTick));

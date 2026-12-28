@@ -27,7 +27,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A shot is a plain stripe unless there is a picture of it, {@code textures/block/effect/<name>.png}, its top to the front; a ray
  * has it five times over. A {@code <name>-muzzle.png} is shown where it leaves and a {@code <name>-hit.png} where it lands, turned to the
- * camera: square, 16 texels to a block, the moments of it from top to bottom. A texel is there or it is not. The names are in {@link #NAMES}.
+ * camera: square, 16 texels to a block, the moments of it from top to bottom, all sides in
+ * sixteens, as a smaller one takes the atlas its smaller levels. A texel is there or it is not. The names are in {@link #NAMES}.
  */
 final class Shots {
 	/** Pieces to a shot; the shader has the same. */
