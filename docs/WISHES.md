@@ -7,10 +7,10 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 
 | # | Wish | State |
 |---|---|---|
-| 1 | **Statistics screens in the style of Minecraft**, with everything the original game's have: production and consumption of items (by quality), fluids, machines built, kills, pollution, science; electricity by network (demand, supply, satisfaction, accumulators, by kind of machine). Time spans 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h, 1000 h and all time; per planet or all together; graph, bars, search and filter by item | priority; `land/statistics`, `land/statistics-screen`. First pictures seen by the owner: "the graphs look good but the resolution is really bad". **The graphs themselves are drawn as finely as the screen allows**, with smooth thin lines at the real resolution, not in Minecraft's big pixels; the rest of the screen keeps Minecraft's look |
-| 2 | **The same figures for programs**, so that faults can be found with them: headless from a world file, and from the running game (this computer only, read only, off unless switched on) | with 1 |
+| 1 | **Statistics screens in the style of Minecraft**, with everything the original game's have: production and consumption of items (by quality), fluids, machines built, kills, pollution, science; electricity by network (demand, supply, satisfaction, accumulators, by kind of machine). Time spans 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h, 1000 h and all time; per planet or all together; graph, bars, search and filter by item | **in the main version since 2026-12-28 (key P)**, waits for the owner to try it. First pictures seen by the owner: "the graphs look good but the resolution is really bad". **The graphs themselves are drawn as finely as the screen allows**, with smooth thin lines at the real resolution, not in Minecraft's big pixels; the rest of the screen keeps Minecraft's look |
+| 2 | **The same figures for programs**, so that faults can be found with them: headless from a world file, and from the running game (this computer only, read only, off unless switched on) | in the main version, with 1 |
 
-The owner on the graphs: drawn at the screen's full real resolution, not in block pixels (done); and **they use the full height**, up to just below the writing at the top (being built).
+The owner on the graphs: drawn at the screen's full real resolution, not in block pixels (done); and **they use the full height**, up to just below the writing at the top (done).
 
 ## Worlds and play
 
@@ -46,6 +46,13 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 | 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on. `land/menus`: the menus of all machines anew, from the tester's list of 15 |
 | 20 | Minecraft's toolbar stays, and can do all that the original's can | not begun |
 | 21 | The small map at the top right, with the original's option buttons by it | not begun; goes before map mode (6) |
+
+## Opening and starting worlds (asked for 2026-12-28, wanted in the next version to play)
+
+| # | Wish | State |
+|---|---|---|
+| 26 | **Choose a Factorio save in the game and copy it over**, without typing paths. The screen makes plain what is a Factorio save (never changed, only read) and what has been copied into Minetorio, when, and whether the save has been played on since. "I don't want to edit my actual factorio world" | begun, `land/worlds` |
+| 27 | **Minecraft's own screens for opening and starting a world know Minetorio**: a copy of a Factorio save; flat, with land as Factorio makes it; Minecraft's land with ore fields; plain Minecraft. The list of worlds says of each which it is | begun with 26; the kinds of land are `land/factory-map` and `land/ore-fields` |
 
 ## Ground
 
