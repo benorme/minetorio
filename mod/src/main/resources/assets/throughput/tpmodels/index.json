@@ -5,6 +5,8 @@
   "active-provider-chest",
   "agricultural-tower",
   "arithmetic-combinator",
+  "artificial-jellynut-soil",
+  "artificial-yumako-soil",
   "artillery-turret",
   "artillery-wagon",
   "ashland-lichen-tree",
@@ -78,6 +80,7 @@
   "electric-furnace",
   "electric-mining-drill",
   "electromagnetic-plant",
+  "elevated-straight-rail",
   "express-loader",
   "express-splitter",
   "express-transport-belt",
@@ -114,6 +117,7 @@
   "inserter",
   "iron-chest",
   "iron-ore",
+  "jellynut-seed",
   "jellystem",
   "kit-carcass",
   "kit-chunk-carbonic",
@@ -158,6 +162,8 @@
   "oil-refinery",
   "one-way-valve",
   "overflow-valve",
+  "overgrowth-jellynut-soil",
+  "overgrowth-yumako-soil",
   "passive-provider-chest",
   "pipe",
   "pipe-to-ground",
@@ -167,6 +173,7 @@
   "pumpjack",
   "radar",
   "rail-chain-signal",
+  "rail-ramp",
   "rail-signal",
   "rail-support",
   "railgun-turret",
@@ -231,6 +238,7 @@
   "tree-09",
   "tree-09-brown",
   "tree-09-red",
+  "tree-seed",
   "tungsten-ore",
   "turbo-loader",
   "turbo-splitter",
@@ -244,6 +252,7 @@
   "vulcanus-chimney-short",
   "vulcanus-chimney-truncated",
   "wooden-chest",
+  "yumako-seed",
   "yumako-tree"
  ],
  "aliases": {
@@ -596,8 +605,6 @@
   "half-diagonal-rail": "track: extrude the track kit along the path (TPMODEL.md)",
   "curved-rail-a": "track: extrude the track kit along the path (TPMODEL.md)",
   "curved-rail-b": "track: extrude the track kit along the path (TPMODEL.md)",
-  "rail-ramp": "track: extrude the track kit along the path (TPMODEL.md)",
-  "elevated-straight-rail": "track: extrude the track kit along the path (TPMODEL.md)",
   "elevated-curved-rail-a": "track: extrude the track kit along the path (TPMODEL.md)",
   "elevated-curved-rail-b": "track: extrude the track kit along the path (TPMODEL.md)",
   "elevated-half-diagonal-rail": "track: extrude the track kit along the path (TPMODEL.md)",
@@ -882,9 +889,10 @@
   ],
   "rail": [
    "straight-rail",
+   "rail-ramp",
    "rail-support",
    "train-stop",
-   "artillery-wagon",
+   "elevated-straight-rail",
    "kit-sleeper",
    "kit-rail",
    "kit-deck"
@@ -896,7 +904,8 @@
   "trains": [
    "locomotive",
    "cargo-wagon",
-   "fluid-wagon"
+   "fluid-wagon",
+   "artillery-wagon"
   ],
   "robots": [
    "roboport",
@@ -957,6 +966,15 @@
   "silo": [
    "rocket-silo",
    "rocket-silo-rocket"
+  ],
+  "crops": [
+   "yumako-seed",
+   "jellynut-seed",
+   "tree-seed",
+   "artificial-yumako-soil",
+   "overgrowth-yumako-soil",
+   "artificial-jellynut-soil",
+   "overgrowth-jellynut-soil"
   ],
   "fauna": [
    "small-biter",

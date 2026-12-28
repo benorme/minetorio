@@ -231,8 +231,14 @@ public final class BakedTpModel {
 		return false;
 	}
 
+	/** How far clockwise it stands, in turns, for a thing the core says faces {@code dir}. */
+	float turns(int dir) {
+		return (dir + this.model.turn() & 15) / 16f;
+	}
+
 	/** Static quads of one tile, relative to that tile. */
-	public BakedQuad[] cell(int shape, int dir, int cellX, int cellZ) {
+	public BakedQuad[] cell(int shape, int faces, int cellX, int cellZ) {
+		int dir = faces + this.model.turn();
 		// As in the core: only due east and west lie sideways.
 		int w = (dir & 7) != 4 ? this.model.w() : this.model.h();
 		int h = (dir & 7) != 4 ? this.model.h() : this.model.w();
@@ -263,7 +269,8 @@ public final class BakedTpModel {
 		return new int[] {whole, tiled, made[0], made[1]};
 	}
 
-	private List<BakedQuad> faces(int code) {
+	/** Still faces of a shape, cut and lit, in units in the model's own space. */
+	List<BakedQuad> faces(int code) {
 		return this.shapes.computeIfAbsent(code & 0xFFFF & ~Layout.SHAPE_STOPPED, k -> build(k, TOLERANCE));
 	}
 

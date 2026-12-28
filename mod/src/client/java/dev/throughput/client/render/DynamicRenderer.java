@@ -11,6 +11,7 @@ import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackPath;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -81,6 +82,7 @@ public final class DynamicRenderer {
 	private static final int FLYING = 0;
 	private static final int FAR_OFF = 1;
 
+	// Not for the fields: the one instance is made before these are set.
 	private static final int P = Instances.STRIDE;
 	private static final int T = Instances.THING_STRIDE;
 
@@ -305,7 +307,7 @@ public final class DynamicRenderer {
 	private final Instances.Things carried = new Instances.Things("items on belts");
 	private final Instances.Things handled = new Instances.Things("items in hands");
 	private final Instances.Records movers = new Instances.Records();
-	private int[] hands = new int[256 * T];
+	private int[] hands = new int[256 * Instances.THING_STRIDE];
 	private int inHands;
 	private boolean stillChanged;
 	private boolean runningChanged;
@@ -316,7 +318,7 @@ public final class DynamicRenderer {
 	private final BlockPos.MutableBlockPos lightPos = new BlockPos.MutableBlockPos();
 	/** Each part's transform: three rows of four. */
 	private float[] world = new float[12 * 16];
-	private final int[] one = new int[P];
+	private final int[] one = new int[Instances.STRIDE];
 	private float handX;
 	private float handY;
 	private float handZ;
@@ -641,7 +643,7 @@ public final class DynamicRenderer {
 
 	/** Remembers where the surfaces of a belt lie. */
 	private void belt(Chunk c, ChunkData.Entity e, BakedTpModel m) {
-		root(m, e.x() * (double) FX - c.cx * Scale.CHUNK, 0, e.z() * (double) FX - c.cz * Scale.CHUNK, e.dir() / 16f);
+		root(m, e.x() * (double) FX - c.cx * Scale.CHUNK, 0, e.z() * (double) FX - c.cz * Scale.CHUNK, m.turns(e.dir()));
 		int shape = m.shape(e);
 
 		for (BakedTpModel.Group g : m.running()) {
@@ -936,7 +938,7 @@ public final class DynamicRenderer {
 				l.turn = (l.value - l.entity.dir() * 4096) / 65536f;
 			}
 
-			pose(l.model, l, l.entity.x() * (double) FX - c.cx * Scale.CHUNK, 0, l.entity.z() * (double) FX - c.cz * Scale.CHUNK, l.entity.dir() / 16f);
+			pose(l.model, l, l.entity.x() * (double) FX - c.cx * Scale.CHUNK, 0, l.entity.z() * (double) FX - c.cz * Scale.CHUNK, l.model.turns(l.entity.dir()));
 			record(l);
 			l.kept = true;
 			l.placed = l.recorded * 2;
@@ -1118,7 +1120,7 @@ public final class DynamicRenderer {
 				}
 
 				if (l.recorded < 0) {
-					pose(l.model, l, l.entity.x() * (double) FX - this.anchorX, 0, l.entity.z() * (double) FX - this.anchorZ, l.entity.dir() / 16f);
+					pose(l.model, l, l.entity.x() * (double) FX - this.anchorX, 0, l.entity.z() * (double) FX - this.anchorZ, l.model.turns(l.entity.dir()));
 					record(l);
 					l.heldAt = l.item < this.icons.length && hand(l) ? 0 : -1;
 
@@ -1254,7 +1256,7 @@ public final class DynamicRenderer {
 		float[] rolled = this.rolled.get(r.entity());
 		l.travel = (rolled == null ? 0 : rolled[0]) + (float) step;
 		l.light = c.light(r.x() >> 8, r.z() >> 8);
-		pose(m, l, x - this.anchorX, Scale.blocks(r.height() / 255.0 * 52 / 16), z - this.anchorZ, (float) turn);
+		pose(m, l, x - this.anchorX, Scale.blocks(TrackPath.RAISED * TrackPath.climbed(r.height() / 255.0)), z - this.anchorZ, (float) turn);
 		show(l);
 	}
 

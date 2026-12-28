@@ -8,6 +8,7 @@ PARTS     {item: {part, or a pattern: {field: value}}}. A part's fields:
           or GONE: never drawn, so it is left out of the mod.
 LIGHTS    items whose light is painted on what stands still: it goes out while they are idle.
 HOLD      {item: {driver: value}} drivers that what the core sends does not mean, and where they stay.
+TURN      {item: sixteenths}: how far clockwise its model stands when the core says it faces north.
 UNUSED    items the mod has no use for yet.
 RATES     how fast belts run, by the first word of their names.
 
@@ -66,5 +67,7 @@ HOLD = {
     "space-platform-hub": {"work": 0},
     "landing-pad-unloading-bay": {"work": 0},
 }
+
+TURN = {"gate": 12}                                     # drawn running east and west, which is facing east
 
 UNUSED = ("accumulator-full", "accumulator-draining")   # the core does not say what it is doing

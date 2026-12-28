@@ -27,6 +27,7 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 
 import models as model_pkg                                      # noqa: E402
+import raised                                                   # noqa: E402
 import states                                                   # noqa: E402
 from tp_art import effects, ground, icons, squeeze              # noqa: E402
 from tp_art.model import DIRS, image                            # noqa: E402
@@ -149,10 +150,18 @@ def raw(im):
     return buf.getvalue()
 
 
+RAISED = "elevated-straight-rail"
+
+
 def field_one(key):
     """One approved design, in a worker: (family, name, {path: bytes}, icon, errors, stats)."""
     src, err = field(), []
-    j, pics = src.bake(key)
+    if key == RAISED:
+        m = raised.model(importlib.import_module("machines.rail"), src.painters)
+        m.bake(src.palette.PALETTE, src.painters.finish)
+        j, pics = m.export({})
+    else:
+        j, pics = src.bake(key)
     for pattern, rule in states.PARTS.get(key, {}).items():
         found = {p["name"] for p in src.matches(pattern, j)}
         if not found:
@@ -165,6 +174,8 @@ def field_one(key):
             for p in j["parts"]:
                 if p["name"] in found:
                     p.update(rule)
+    if key in states.TURN:
+        j["turn"] = states.TURN[key]
     if key in states.LIGHTS:
         j["lights_idle"] = 0
     if key in states.HOLD:
@@ -177,13 +188,17 @@ def field_one(key):
     squeeze.lights(j, pics)
     files = {n: raw(d) if hasattr(d, "save") else d.encode() for n, d in src.files(j, pics).items()
              if not n.endswith((".mcmeta", "_stopped.png"))}
-    return src.ITEMS[key]["module"], key, files, raw(icon), err, (quads, key, "%dx%d" % tuple(j["texture_size"]))
+    # Floors and made ground are laid by rule (field/laying.py), and the mod does not do so yet.
+    # Their sheets have sizes that would cost the whole block atlas its smaller pictures.
+    if any("/laid/" in n for n in files):
+        files = {}
+    return "rail" if key == RAISED else src.ITEMS[key]["module"], key, files, raw(icon), err, (quads, key, "%dx%d" % tuple(j["texture_size"]))
 
 
 def build():
     files, errors, index, stats, drawn = {}, [], {}, [], {}
     feet = footprints()
-    new = [k for k in field().ITEMS if k not in states.UNUSED]
+    new = [k for k in field().ITEMS if k not in states.UNUSED] + [RAISED]
     jobs = [(fam, k, feet) for fam, mod in families() for k, m in enumerate(mod.models()) if m.name not in new]
     approved_icons = {}
     with ProcessPoolExecutor() as pool:
@@ -191,7 +206,8 @@ def build():
             files.update(made)
             approved_icons[name] = icon
             errors += err
-            index.setdefault(fam, []).append(name)
+            if made:
+                index.setdefault(fam, []).append(name)
             stats.append(st)
         for fam, name, js, tex, icon, err, st in pool.map(bake_one, jobs, chunksize=2):
             if name in drawn:

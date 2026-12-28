@@ -93,7 +93,7 @@ public final class Models {
 			return NO_QUADS;
 		}
 
-		return this.tracks.computeIfAbsent(statics.rails(), r -> TrackKit.tiles(this.source.models, this.sprites, statics.rails(), x >> 5, z >> 5))
+		return this.tracks.computeIfAbsent(statics.rails(), r -> TrackKit.tiles(this, statics.rails(), x >> 5, z >> 5))
 				.getOrDefault(ChunkData.index(x, z), NO_QUADS);
 	}
 
@@ -111,8 +111,6 @@ public final class Models {
 			return TpModel.nothing(p.w(), p.h());
 		} else if (own != null) {
 			return own.fitted(p.w(), p.h(), alias == null ? 1 : alias.scale);
-		} else if (TrackKit.draws(p.name())) {
-			return TrackKit.model(this.source.models, p.name(), p.w(), p.h());
 		} else if (none != null && !none.startsWith("track")) {
 			// Shadows, sparks and the like: bodiless by intent.
 			return TpModel.nothing(p.w(), p.h());

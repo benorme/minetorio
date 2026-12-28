@@ -5,6 +5,7 @@ import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
@@ -106,6 +107,8 @@ public final class PlacesTour implements FabricClientGameTest {
 			this.game = g;
 			g.getServer().runCommand("gamemode spectator @a");
 			g.getServer().runCommand("throughput open " + factory);
+			g.getServer().runCommand("time set noon");
+			g.getServer().runCommand("weather clear");
 			String which = System.getProperty("throughput.test.which", "");
 			List<String> names = PLACES.keySet().stream().filter(n -> which.isEmpty() || List.of(which.split(",")).contains(n)).toList();
 			Map<String, Spot> spots = g.getServer().computeOnServer(s -> find(names));
@@ -135,8 +138,59 @@ public final class PlacesTour implements FabricClientGameTest {
 				shot(name + "-near");
 				look(spot, spot.eyeX, EYES / Scale.BLOCKS_PER_TILE, spot.eyeZ, spot.x, 0.9, spot.z, 20);
 				shot(name + "-eye");
+
+				if (name.equals("station")) {
+					train(spot);
+				}
 			}
 		}
+	}
+
+	/** The coupling nearest to the player, from the side, from low down and from above. */
+	private void train(Spot spot) {
+		double[] at = this.context.computeOnClient(mc -> {
+			double[] best = null;
+			double least = Double.MAX_VALUE;
+			List<SectionFrame.Carriage> all = new ArrayList<>();
+			ThroughputClient.sim().frame().sections().forEach(s -> {
+				for (int i = 0; i < s.count(Layout.KIND_CARRIAGES); i++) {
+					all.add(s.carriage(i));
+				}
+			});
+
+			for (SectionFrame.Carriage a : all) {
+				for (SectionFrame.Carriage b : all) {
+					double gap = Math.hypot(a.x() - b.x(), a.z() - b.z()) / 256;
+
+					if (a.train() == b.train() && a.entity() < b.entity() && gap < 8) {
+						double x = (a.x() + b.x()) / 512.0;
+						double z = (a.z() + b.z()) / 512.0;
+						double d = Math.hypot(x - spot.x, z - spot.z);
+
+						if (d < least) {
+							least = d;
+							best = new double[] {x, z, (b.x() - a.x()) / 256.0 / gap, (b.z() - a.z()) / 256.0 / gap};
+						}
+					}
+				}
+			}
+
+			return best;
+		});
+
+		if (at == null) {
+			Throughput.LOG.info("PLACE no train in sight");
+			return;
+		}
+
+		double sx = -at[3];
+		double sz = at[2];
+		look(spot, at[0] + sx * 5, 1.2, at[1] + sz * 5, at[0], 0.7, at[1], 60);
+		shot("train-side");
+		look(spot, at[0] + sx * 2.4 + at[2], 0.9, at[1] + sz * 2.4 + at[3], at[0], 0.4, at[1], 20);
+		shot("train-coupling");
+		look(spot, at[0] + sx * 6 + at[2] * 9, 4, at[1] + sz * 6 + at[3] * 9, at[0], 0.5, at[1], 20);
+		shot("train");
 	}
 
 	/** Heights in tiles above the ground. */

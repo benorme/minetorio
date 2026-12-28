@@ -25,10 +25,11 @@ import org.jspecify.annotations.Nullable;
  * darkened; older models have that painted on. {@code pose} is each driver's
  * value to picture it at, {@code hold} the value it keeps whatever the core says, or
  * NaN. {@code idleLight} is what stays of its light while it does not work, and
- * {@code itemY} how high things ride on it, 0 for nowhere.
+ * {@code itemY} how high things ride on it, 0 for nowhere. {@code turn} is the way
+ * it faces when the core says north, in sixteenths; its footprint must be square then.
  */
 public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean buried, boolean soft, float[] pose, float[] hold,
-		float @Nullable [] wire, float idleLight, float itemY) {
+		float @Nullable [] wire, float idleLight, float itemY, int turn) {
 	private static final int HALF = ModelBox.UNITS / 2;
 	private static final float[] WHOLE = {0, 0, 1, 1};
 	/** What the art is previewed at unless a model says otherwise, by driver. */
@@ -37,7 +38,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 	/** One that does nothing but stand there. */
 	static TpModel plain(int w, int h, List<Part> parts, @Nullable Hand hand) {
-		return new TpModel(w, h, parts, hand, 1, 0, false, false, POSE, FREE, null, 1, 0);
+		return new TpModel(w, h, parts, hand, 1, 0, false, false, POSE, FREE, null, 1, 0, 0);
 	}
 
 	/** Draws nothing, for things that have no body. */
@@ -63,7 +64,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 		return new TpModel(toW, toH, List.copyOf(out), this.hand == null ? null : new Hand(this.hand.part, fit(this.hand.pos, toW, toH, scale)),
 				this.restExt, this.variants, this.buried, this.soft, this.pose, this.hold,
-				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale);
+				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale, this.turn);
 	}
 
 	private float[] fit(float[] pos, int toW, int toH, float scale) {
@@ -369,7 +370,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 				// Art at the finer scale is drawn for soft corners; what came before has them painted in.
 				json.has("pixels_per_block"), pose(json, GsonHelper.getAsFloat(attach, "rest_ext", 1)), drivers(json, "hold", FREE.clone()),
 				attach.has("wire") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "wire"), unit) : null, GsonHelper.getAsFloat(json, "lights_idle", 1),
-				GsonHelper.getAsFloat(attach, "item_y", 0) * unit);
+				GsonHelper.getAsFloat(attach, "item_y", 0) * unit, GsonHelper.getAsInt(json, "turn", 0));
 	}
 
 	/** From texels: {@code at} is a rectangle of the face, then the corner of its picture in the sheet. */
