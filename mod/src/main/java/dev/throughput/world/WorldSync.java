@@ -68,6 +68,12 @@ public final class WorldSync {
 	/** Whether there is anything in those lists, so that a tick in which nothing happened looks at none of them. */
 	private boolean waiting;
 
+	/** Ore used up while its chunk, which is here again, was not. */
+	private final List<Gone> gone = new ArrayList<>();
+
+	private record Gone(ServerLevel level, Spent.Tile tile) {
+	}
+
 	private record SimChunk(int surface, int cx, int cz) {
 	}
 
@@ -95,8 +101,12 @@ public final class WorldSync {
 			mark(own, pos.pack());
 		}
 
-		for (Surfaces.Sheet s : Surfaces.in(level)) {
-			mark(s.surface(), pos.pack());
+		List<Surfaces.Sheet> sheets = Surfaces.in(level);
+		sheets.forEach(s -> mark(s.surface(), pos.pack()));
+
+		if (!sheets.isEmpty()) {
+			// Not now: the chunk is not in its place yet.
+			Spent.of(level).take(pos).forEach(t -> this.gone.add(new Gone(level, t)));
 		}
 	}
 
@@ -156,6 +166,10 @@ public final class WorldSync {
 	private void changed(Surfaces.Sheet s, BlockPos pos, BlockState old, BlockState now) {
 		int up = pos.getY() - s.y();
 
+		if (up == -1 && old.getBlock() instanceof FieldBlock && !(now.getBlock() instanceof FieldBlock)) {
+			dug(s, Scale.tile(pos.getX()), Scale.tile(pos.getZ()));
+		}
+
 		// A machine may be another sheet's, and then it is in the way here.
 		if (up >= 0 && up < Obstacles.LEVELS && (Obstacles.stands(old) != Obstacles.stands(now) || Obstacles.ours(old) != Obstacles.ours(now))) {
 			touch(s.surface(), Scale.tile(pos.getX()), Scale.tile(pos.getZ()), 1, 1);
@@ -163,6 +177,23 @@ public final class WorldSync {
 
 		if (!this.busy && up >= 0 && up < Volume.LEVELS && (Obstacles.ours(old) || now.isAir() && wanted(s.surface(), pos, up))) {
 			mark(s.surface(), ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
+		}
+	}
+
+	/** A block of a field is no longer there, and with it goes its share of what the sim has in the tile, if a drill has been near. */
+	private void dug(Surfaces.Sheet s, int x, int z) {
+		ServerLevel level = this.server.getLevel(s.dimension());
+		int at = ChunkData.index(x, z);
+
+		if (level == null || this.host.chunk(s.surface(), x >> 5, z >> 5).ore()[at] == 0) {
+			return;
+		}
+
+		for (ChunkData.Ore o : this.host.read(s.surface(), x >> 5, z >> 5).data().ore) {
+			if (o.tile() == at) {
+				int left = Lode.left(level, s.y(), x, z);
+				this.host.tell(Action.setOre(s.surface(), List.of(new Action.OreTile(x, z, o.resource(), (int) ((long) o.amount() * left / (left + 1))))));
+			}
 		}
 	}
 
@@ -211,7 +242,7 @@ public final class WorldSync {
 
 		if (level != null && across > 0) {
 			List<Action.OreTile> found = Lode.below(level, s.y(), e.x() - across * 128 >> 8, e.z() - across * 128 >> 8, across,
-					this.host.protos().resources.stream().map(Protos.ResourceProto::name).toList()::indexOf, (x, z) -> this.host.chunk(surface, x >> 5, z >> 5).ore()[ChunkData.index(x, z)] != 0);
+					this.host.protos().resources, (x, z) -> this.host.chunk(surface, x >> 5, z >> 5).ore()[ChunkData.index(x, z)] != 0);
 
 			if (!found.isEmpty()) {
 				this.host.tell(Action.setOre(surface, found));
@@ -243,20 +274,30 @@ public final class WorldSync {
 		}
 	}
 
-	/** A tile has nothing left; in an ordinary world the blocks of ore below it are stone from now on. */
+	/** A tile has nothing left; in an ordinary world the blocks of ore below it are stone from now on, and a field is bare ground. */
 	public void spent(int surface, int x, int z, String resource) {
 		Surfaces.Sheet s = Surfaces.sheet(surface);
 		ServerLevel level = s == null ? null : this.server.getLevel(s.dimension());
 
-		if (level == null || level.getChunkSource().getChunkNow(Scale.gameChunk(x), Scale.gameChunk(z)) == null) {
+		if (level == null) {
 			return;
 		}
 
+		Spent.Tile tile = new Spent.Tile(x, z, s.y(), resource);
+
+		if (level.getChunkSource().getChunkNow(Scale.gameChunk(x), Scale.gameChunk(z)) == null) {
+			Spent.of(level).add(tile);
+		} else {
+			spent(level, tile);
+		}
+	}
+
+	private static void spent(ServerLevel level, Spent.Tile t) {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
 		for (int i = 0; i < Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE; i++) {
-			for (int y = s.y() - 1; y >= level.getMinY(); y--) {
-				BlockState now = Lode.spent(level.getBlockState(pos.set(Scale.block(x) + i % Scale.BLOCKS_PER_TILE, y, Scale.block(z) + i / Scale.BLOCKS_PER_TILE)), resource);
+			for (int y = t.y() - 1; y >= level.getMinY(); y--) {
+				BlockState now = Lode.spent(level.getBlockState(pos.set(Scale.block(t.x()) + i % Scale.BLOCKS_PER_TILE, y, Scale.block(t.z()) + i / Scale.BLOCKS_PER_TILE)), t.resource());
 
 				if (now != null) {
 					level.setBlock(pos, now, Block.UPDATE_CLIENTS);
@@ -352,6 +393,8 @@ public final class WorldSync {
 	}
 
 	private void work() {
+		this.gone.forEach(g -> spent(g.level, g.tile));
+		this.gone.clear();
 		int budget = CHUNKS_PER_TICK;
 
 		for (int surface = 0; surface < Surfaces.MOST; surface++) {

@@ -551,7 +551,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 15)
+## 12. C ABI (`tp-ffi`, version 16)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -860,7 +860,24 @@ takes the prototypes and what has been researched from an export or a world file
   for a block: the core would have to be told of every step anybody takes.
 - *Sun.* Here Minecraft's clock leads: the sheet's day is set to it (`SetDay`), at first and whenever
   it is off by a hundredth, as after a night slept through. Without a sky there is no sun, and none in the end.
-- *Drills* mine what lies below them. When one is built, the server looks down its area to the bottom of the
+- *Fields of ore* lie at the surface of the overworld, as in a factory world, in land that is made from now
+  on; explored land stays as it is, and so do Minecraft's own veins. Where they are, their shape and amounts come
+  from the generator of the core (`tp-land`, `nat.Land`), counted from where a player starts. `Sites` fits
+  them into Minecraft's land: a patch lies at the place nearest to its own, up to 62 tiles off, that is dry,
+  fairly even (most of it within 14 blocks of one height) and not close to a structure on the ground; if there is
+  none it is not there. Fields do not touch. Of two kinds the one that comes later in `Land.Ore` gives way, and two
+  of one kind each keep to their side of the middle between them. So a place depends on few others and
+  on the seed alone, whatever is explored first and by whomever. The four of the start are always
+  there, moved as far as they must be. `SitesTest` holds that, and at least 80 % of the generator's density on land.
+- *A field's ground* is laid by a feature (`FieldFeature`), chunk by chunk, in a step that Minecraft leaves empty,
+  so nothing else comes out in other places. The ore and 5 tiles round it are level; from there the land goes
+  back to what it was within 32 blocks. Rivers stay.
+- *A field's blocks* (`FieldBlock`) are the ground itself: what it looks like below, which ore, how much, in 32 steps.
+  They need no core. A drill's area is told from them (`SetOre`), each tile with its own ore and amount, for a well its
+  share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
+  tile used up becomes the bare ground, or when its chunk loads next (`Spent`). A block dug by hand gives one piece,
+  and the tile loses its share; uranium and oil take a drill.
+- *Drills* off a field mine what lies below them. When one is built, the server looks down its area to the bottom of the
   world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
   tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.
 - *Pumps* draw from Minecraft's water. Before a pump is built or turned, the server looks at the tile it draws
@@ -969,7 +986,7 @@ chord between its joints, its frames turned to the line; the core sends the angl
 - Liquid under foundation and ice platform is not one block lower, as their art would like
   (`art/field/README.md`): a lake has one level, and a bank a block high could not be climbed.
 - In an ordinary world: no steps between sheets, no way yet to turn Minecraft's items into the factory's
-  or back, no oil, and an ore block dug by hand under a drill is still counted, as is water taken from a pump.
+  or back, and an ore block of Minecraft's dug by hand under a drill is still counted, as is water taken from a pump.
 - Lake beds next to land made later keep their depth, so they meet it in a wall, not a slope.
 
 ## 16. Fluids (`tp-fluid`)

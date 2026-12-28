@@ -34,6 +34,11 @@ public final class NativeWorld implements AutoCloseable {
 		}
 	}
 
+	/** Whether there is a core at all: without its library the mod does nothing. */
+	public static boolean loaded() {
+		return lib != null;
+	}
+
 	static Native library() {
 		Native l = lib;
 

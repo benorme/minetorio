@@ -1,14 +1,19 @@
 package dev.throughput.world;
 
 import dev.throughput.nat.Land;
+import dev.throughput.nat.NativeWorld;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.server.level.ServerLevel;
@@ -39,7 +44,7 @@ import org.jspecify.annotations.Nullable;
  * That follows from the seed and the shape of the land before anything is dug or built in it,
  * so any chunk may ask first, on any thread. Each is looked into once.
  */
-final class Sites {
+public final class Sites {
 	/** Level ground round the ore, in tiles: room for a drill at the edge, and a belt past it. */
 	static final int FLAT = 5;
 	/** From there the land goes back to what it was: gently at first, a block up or down in two along, for so many blocks, then as steep as a hill for as many again. */
@@ -67,6 +72,7 @@ final class Sites {
 	private static final int GUESSES = 30;
 	private static final int KINDS = 20;
 	private static final int COLUMNS = 12;
+	private static final int SEARCH = 1024;
 	/** Blocks that a guess may be wrong by. */
 	private static final int GUESS = 4;
 	/** Blocks that the land falls when {@link NoiseRouter#depth} rises by one. */
@@ -77,12 +83,12 @@ final class Sites {
 	private static final int ABOVE = 64;
 
 	/** A patch, the tile that its own are counted from, and the height of the ground it lies in. */
-	record Site(Land.Patch patch, int x0, int z0, int y) {
-		int x() {
+	public record Site(Land.Patch patch, int x0, int z0, int y) {
+		public int x() {
 			return this.x0 + this.patch.x();
 		}
 
-		int z() {
+		public int z() {
 			return this.z0 + this.patch.z();
 		}
 
@@ -149,6 +155,29 @@ final class Sites {
 
 		synchronized (LEVELS) {
 			return LEVELS.computeIfAbsent(key, k -> new Sites(level.getChunkSource().getGenerator(), k, level));
+		}
+	}
+
+	/** The field of an ore nearest to a block, if there is one within {@link #SEARCH} tiles. Takes a while in land that nobody has asked about. */
+	public static Optional<Site> nearest(ServerLevel level, BlockPos from, Land.Ore ore) {
+		if (!NativeWorld.loaded()) {
+			return Optional.empty();
+		}
+
+		Sites sites = of(level);
+		int x = Scale.tile(from.getX());
+		int z = Scale.tile(from.getZ());
+		ToDoubleFunction<Site> far = s -> Math.hypot(s.x() - x, s.z() - z);
+
+		for (int r = SEARCH / 8;; r *= 2) {
+			int within = r;
+			Optional<Site> best = Stream.concat(sites.start().stream().filter(s -> s.patch.ore() == ore),
+					sites.patches(x, z, x, z, r).stream().filter(p -> p.ore() == ore).flatMap(p -> sites.place(p).stream()))
+					.filter(s -> far.applyAsDouble(s) <= within).min(Comparator.comparingDouble(far));
+
+			if (best.isPresent() || r >= SEARCH) {
+				return best;
+			}
 		}
 	}
 

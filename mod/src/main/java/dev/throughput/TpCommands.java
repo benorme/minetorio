@@ -1,28 +1,34 @@
 package dev.throughput;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Scale;
+import dev.throughput.world.Sites;
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.suggestions.SuggestionProviders;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
-/** {@code /throughput open|start|goto|gallery|stats}. */
+/** {@code /throughput open|start|goto|field|gallery|stats}. */
 final class TpCommands {
 	private TpCommands() {
 	}
@@ -40,8 +46,36 @@ final class TpCommands {
 							return out.buildFuture();
 						}))
 						.executes(c -> goTo(c.getSource(), StringArgument.getString(c, "surface")))))
+				.then(field())
 				.then(Commands.literal("gallery").executes(c -> gallery(c.getSource())))
 				.then(Commands.literal("stats").executes(c -> stats(c.getSource()))));
+	}
+
+	/** What {@code /locate} is for structures. */
+	private static LiteralArgumentBuilder<CommandSourceStack> field() {
+		LiteralArgumentBuilder<CommandSourceStack> all = Commands.literal("field");
+
+		for (Land.Ore ore : Land.Ore.values()) {
+			String name = ore.name().toLowerCase(Locale.ROOT);
+			all.then(Commands.literal(name).executes(c -> {
+				Vec3 at = c.getSource().getPosition();
+				Optional<Sites.Site> found = c.getSource().getLevel().dimension() == Level.OVERWORLD ? Sites.nearest(c.getSource().getLevel(), BlockPos.containing(at), ore) : Optional.empty();
+
+				if (found.isEmpty()) {
+					c.getSource().sendFailure(Component.literal("There is no field of " + name + " near here"));
+					return 0;
+				}
+
+				Sites.Site s = found.get();
+				int x = Scale.block(s.x());
+				int z = Scale.block(s.z());
+				int far = (int) Math.hypot(x - at.x, z - at.z);
+				c.getSource().sendSuccess(() -> Component.literal("The nearest field of " + name + " is at " + x + " " + (s.y() + 1) + " " + z + ", " + far + " blocks away"), false);
+				return Math.max(1, far);
+			}));
+		}
+
+		return all;
 	}
 
 	private static int gallery(CommandSourceStack source) throws CommandSyntaxException {

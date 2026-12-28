@@ -3,6 +3,7 @@ package dev.throughput.world;
 import com.mojang.serialization.MapCodec;
 import dev.throughput.Throughput;
 import dev.throughput.nat.Land;
+import dev.throughput.nat.NativeWorld;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -45,6 +46,10 @@ public record FieldFeature() implements Feature {
 
 	@Override
 	public boolean place(WorldGenLevel level, ChunkGenerator generator, RandomSource random, BlockPos origin) {
+		if (!NativeWorld.loaded()) {
+			return false;
+		}
+
 		ChunkPos at = ChunkPos.containing(origin);
 		Sites sites = Sites.of(level.getLevel());
 		List<Lies> near = new ArrayList<>(0);

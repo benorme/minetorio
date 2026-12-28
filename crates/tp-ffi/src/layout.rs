@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 15;
+pub const ABI_VERSION: u32 = 16;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -741,7 +741,8 @@ pub const TABLE_FLUIDS: u32 = 4;
 pub const TABLE_RECIPES: u32 = 5;
 /// level u32, power i32 (basis points), next u8 (255 = none)
 pub const TABLE_QUALITIES: u32 = 6;
-/// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out)
+/// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out),
+/// normal u32 (what is in a tile of one that never runs out and yields 100 %)
 pub const TABLE_RESOURCES: u32 = 7;
 /// max_level u32, ticks u32 (per unit at lab speed 1), n_packs u8, then per
 /// pack item u16, count u32; then first_level u32, n_needs u16 and tech u16 each
