@@ -84,11 +84,15 @@ public final class HeldClientTest implements FabricClientGameTest {
 			some.addAll(List.of("iron-plate", "yumako-seed"));
 			Throughput.LOG.info("HELD {} things", items.size());
 
-			menu(context, "before any small one is made");
+			// What the guest had in the hands is lowered first.
+			context.waitTicks(40);
 			int early = context.computeOnClient(mc -> HeldModel.made());
+			menu(context, "for the first time");
+			menu(context, "again, before the small ones are made");
+			int late = context.computeOnClient(mc -> HeldModel.made());
 
-			if (early != 0) {
-				throw new AssertionError("menus must not make them: " + early);
+			if (late != early) {
+				throw new AssertionError("menus must not make them: " + early + ", then " + late);
 			}
 
 			long[] took = context.computeOnClient(mc -> {
