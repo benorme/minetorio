@@ -853,6 +853,9 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			sizes("assembler");
 			press("Change");
 			sizes("recipes");
+			aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre("group 3")), "a group");
+			this.context.waitTicks(4);
+			shot("menu-recipes-group");
 			this.input.typeChars("plate");
 			this.context.waitTicks(3);
 			away();
@@ -868,9 +871,14 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			sizes("arm");
 		});
 		scene("chest", () -> {
-			visit(find("a chest", Layout.CLASS_CHEST, d -> !d.has(Part.LOGISTIC_CHEST) && d.inventory(Layout.ROLE_MAIN).slots().size() >= 40
-					&& d.inventory(Layout.ROLE_MAIN).bar() < d.inventory(Layout.ROLE_MAIN).slots().size() && d.inventory(Layout.ROLE_MAIN).slots().getFirst().count() > 0));
+			int id = find("a chest", Layout.CLASS_CHEST, d -> !d.has(Part.LOGISTIC_CHEST) && d.inventory(Layout.ROLE_MAIN).slots().size() >= 40
+					&& d.inventory(Layout.ROLE_MAIN).bar() < d.inventory(Layout.ROLE_MAIN).slots().size() && d.inventory(Layout.ROLE_MAIN).slots().getFirst().count() > 0);
+			visit(id);
 			sizes("chest");
+			int shut = entity(id).inventory(Layout.ROLE_MAIN).bar();
+			aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).slotCentre(Layout.ROLE_MAIN, shut)), "a closed place");
+			this.context.waitTicks(4);
+			shot("menu-chest-closed");
 		});
 		scene("requester", () -> {
 			visit(find("a requester chest", Layout.CLASS_CHEST, d -> d.has(Part.LOGISTIC_CHEST) && d.part(Part.LOGISTIC_CHEST).mode() == Part.LogisticChest.REQUESTER
