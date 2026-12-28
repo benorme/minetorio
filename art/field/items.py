@@ -493,7 +493,7 @@ for key, caption in (("small-biter", "Tiger beetle, young: thin shell, long feel
 for key, caption in (("small-spitter", "Bombardier beetle, young: a drop on stilts, head down"),
                      ("medium-spitter", "A bladder of acid shows on each side of its tail"),
                      ("big-spitter", "Thorns down its tail, two bladders a side, spiked shoulders"),
-                     ("behemoth-spitter", "Six chimneys on its tail, like those of the nest it came from")):
+                     ("behemoth-spitter", "Four chimneys on its tail, like those of the nest it came from")):
     item(key, "creatures", (1, 1), MIDDLE, DECIDED, caption, laid=dict(rule="creature"), moves={"body": DIPS, "leg*": STEP, "tail": "rises as `attack` runs from 0 to a half, and sinks back"},
          attach={"muzzle": "where the acid leaves, in its tail's space"})
 RISES = {"turn": "turns to its target with `aim`", "neck0": "`rise`: 0 is down in its burrow, 1 is up", "neck*": "bends back and strikes as `attack` runs from 0 to 1",
