@@ -322,6 +322,11 @@ final class GallerySimClient implements SimClient {
 		}
 
 		@Override
+		public int creatureProto(int i) {
+			throw new IndexOutOfBoundsException(i);
+		}
+
+		@Override
 		public SectionFrame.Shot shot(int i) {
 			throw new IndexOutOfBoundsException(i);
 		}

@@ -91,7 +91,19 @@ public final class Models {
 	/** A creature that is drawn as one of a herd, or null if there is no model of it. */
 	HerdMesh.@Nullable Kind herd(String name) {
 		TpModel own = this.source.models.get(name);
-		return own == null ? null : HerdMesh.Kind.of(own, this.sprites);
+
+		if (own == null) {
+			return null;
+		}
+
+		HerdMesh.Kind out = HerdMesh.Kind.of(own, this.sprites);
+
+		if (this.source.models.get(name + "-segment") != null) {
+			out.ring = herd(name + "-segment");
+			out.tail = herd(name + "-tail");
+		}
+
+		return out;
 	}
 
 	/** What stands on a tile of an ore near by, or null if nothing does. */

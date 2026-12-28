@@ -85,6 +85,10 @@ public final class SectionFrame {
 					u16(k, i, 20), u8(k, i, 22), u8(k, i, 23), u16(k, i, 24), u16(k, i, 26));
 		}
 
+		public int creatureProto(int i) {
+			return u16(Layout.KIND_CREATURES, i, 4);
+		}
+
 		public Shot shot(int i) {
 			int k = Layout.KIND_SHOTS;
 			return new Shot(i32(k, i, 0), u16(k, i, 28), u8(k, i, 30), i32(k, i, 4), i32(k, i, 8), i32(k, i, 12), i32(k, i, 16), i32(k, i, 20),

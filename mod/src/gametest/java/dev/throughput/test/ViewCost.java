@@ -33,8 +33,10 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
  * What a view of the base costs in the game as a player has it, on the graphics chip
  * and on the processor: {@code ./gradlew runView -Pworld=<file.tps>}. Each place is
  * looked at with lumps on the ore near by and with lumps everywhere, and ore flown over both ways.
- * {@code -Pherd=<n>,<n>} instead puts so many made-up creatures on open ground, and none first, to compare.
- * {@code -Plook=<x>,<z>,<up>,<down>,<turn>;...} takes a series of pictures from each of those places, to see what moves.
+ * {@code -Pherd=<n>,<n>} instead puts so many made-up creatures on open ground, and none first, to compare;
+ * -1 stands for one demolisher of each size.
+ * {@code -Plook=<x>,<z>,<up>,<down>,<turn>;...} takes a series of pictures from each of those places, to see what moves;
+ * it begins with the first shot that is fired, or after a while without.
  */
 public final class ViewCost implements ClientModInitializer {
 	/** Where to look from: tiles, blocks above the ground, degrees down. */
@@ -56,6 +58,7 @@ public final class ViewCost implements ClientModInitializer {
 	/** Pictures from a place, and game ticks from one to the next. */
 	private static final int SERIES = 8;
 	private static final int BETWEEN = 3;
+	private static final int PATIENCE = 1600;
 	private static final int[] FAR = {Distance.USUAL, Distance.NEVER};
 	private static final int DISTANCE = Integer.getInteger("throughput.view.distance", 32);
 	private static final int WATCH = 160;
@@ -72,6 +75,8 @@ public final class ViewCost implements ClientModInitializer {
 	private int step;
 	private int wait;
 	private boolean still;
+	/** Game ticks it goes on waiting for a first shot. */
+	private int quiet;
 	private int count;
 	private long last;
 	private int flying;
@@ -153,7 +158,7 @@ public final class ViewCost implements ClientModInitializer {
 
 			for (int n : Arrays.stream(("0," + HERDS).split(",")).mapToInt(Integer::parseInt).toArray()) {
 				this.steps.add(() -> {
-					DynamicRenderer.INSTANCE.creatures(n == 0 ? null : new MadeUpHerd(n, ORE_X, ORE_Z, 5));
+					DynamicRenderer.INSTANCE.creatures(n == 0 ? null : n < 0 ? new MadeUpRows(ORE_X, ORE_Z) : new MadeUpHerd(n, ORE_X, ORE_Z, 5));
 					this.wait = 40;
 				});
 				this.steps.add(this::begin);
@@ -162,7 +167,13 @@ public final class ViewCost implements ClientModInitializer {
 					log("%-44s %d creatures, %d vertices; the moving layer %.3f ms of the processor", "", DynamicRenderer.INSTANCE.herdCount(), DynamicRenderer.INSTANCE.herdVertices(),
 							DynamicRenderer.INSTANCE.millis());
 					shot(mc, p.name + " " + n);
+					this.wait = 4;
 				});
+
+				// The same a moment later, to see the legs go.
+				if (n != 0) {
+					this.steps.add(() -> shot(mc, p.name + " " + n + " later"));
+				}
 			}
 		}
 	}
@@ -174,8 +185,8 @@ public final class ViewCost implements ClientModInitializer {
 			double[] at = Arrays.stream(places[k].split(",")).mapToDouble(Double::parseDouble).toArray();
 			String name = "look " + (k + 1);
 			this.steps.add(() -> go(mc, at[0], at[1], at[2], at[3], at[4]));
-			this.steps.add(this::begin);
-			this.steps.add(() -> report(mc, name));
+			// What was fired on the way here is over by the time it is loaded.
+			this.steps.add(() -> this.quiet = PATIENCE);
 
 			for (int i = 0; i < SERIES; i++) {
 				String shot = name + "-" + (i + 1);
@@ -208,8 +219,11 @@ public final class ViewCost implements ClientModInitializer {
 			this.wait--;
 		} else if (this.still && !mc.levelRenderer.hasRenderedAllSections()) {
 			this.wait = 10;
+		} else if (this.quiet > 0 && DynamicRenderer.INSTANCE.shotCount() == 0) {
+			this.quiet--;
 		} else if (this.step < this.steps.size() && (this.step == 0 ? mc.gui.overlay() == null : mc.player != null && mc.getSingleplayerServer() != null)) {
 			this.still = false;
+			this.quiet = 0;
 			this.steps.get(this.step++).run();
 		}
 	}

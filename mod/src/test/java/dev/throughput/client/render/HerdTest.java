@@ -101,7 +101,7 @@ class HerdTest {
 	}
 
 	private static HerdMesh.Kind kind() {
-		return new HerdMesh.Kind(new HerdMesh(new int[8 * HerdMesh.STRIDE]), new HerdMesh(new int[4 * HerdMesh.STRIDE]), 2, 1, null);
+		return new HerdMesh.Kind(new HerdMesh(new int[8 * HerdMesh.STRIDE]), new HerdMesh(new int[4 * HerdMesh.STRIDE]), 2, 1, null, 0);
 	}
 
 	private static void put(Herd.Flock f, HerdMesh.Kind k, float x) {

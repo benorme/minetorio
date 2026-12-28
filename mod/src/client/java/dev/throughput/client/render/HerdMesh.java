@@ -60,16 +60,21 @@ final class HerdMesh {
 		final float strides;
 		final float size;
 		final float @Nullable [] muzzle;
+		/** How far behind its middle the next one of a row has its own, in tiles; and of a head, what comes behind it. */
+		final float behind;
+		@Nullable Kind ring;
+		@Nullable Kind tail;
 		/** For whoever lays out a herd: how many are near, on the border and far, and where the next of each goes. */
 		final int[] counted = new int[3];
 		final int[] next = new int[3];
 
-		Kind(HerdMesh near, HerdMesh far, float strides, float size, float @Nullable [] muzzle) {
+		Kind(HerdMesh near, HerdMesh far, float strides, float size, float @Nullable [] muzzle, float behind) {
 			this.near = near;
 			this.far = far;
 			this.strides = strides;
 			this.size = size;
 			this.muzzle = muzzle;
+			this.behind = behind;
 		}
 
 		static Kind of(TpModel model, Function<Identifier, TextureAtlasSprite> sprites) {
@@ -85,7 +90,7 @@ final class HerdMesh {
 				}
 			}
 
-			return new Kind(mesh(model, sprites, strides, false), mesh(model, sprites, strides, true), strides, model.size(), model.muzzle());
+			return new Kind(mesh(model, sprites, strides, false), mesh(model, sprites, strides, true), strides, model.size(), model.muzzle(), model.behind() / ModelBox.UNITS);
 		}
 	}
 

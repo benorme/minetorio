@@ -50,6 +50,8 @@ public interface SimSection {
 
 	SectionFrame.Creature creature(int i);
 
+	int creatureProto(int i);
+
 	SectionFrame.Shot shot(int i);
 
 	SectionFrame.Beam beam(int i);
@@ -167,6 +169,11 @@ public interface SimSection {
 		@Override
 		public SectionFrame.Creature creature(int i) {
 			return this.of.creature(i);
+		}
+
+		@Override
+		public int creatureProto(int i) {
+			return this.of.creatureProto(i);
 		}
 
 		@Override
