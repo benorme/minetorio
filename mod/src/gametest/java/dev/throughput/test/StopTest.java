@@ -26,9 +26,10 @@ import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
 import org.lwjgl.sdl.SDLHints;
 
 /**
- * {@code -Pstop=<folder>} with a save called Small and a large one, first-factory: cancels the large one while Factorio reads it, copies the
- * small one while doing something else, has it copied anew, and ends with the large one going, so that Minecraft is quit in the
- * middle of it. Whoever starts this looks afterwards whether Factorio is gone.
+ * {@code -Pstop=<folder>} with a save called Small and a large one, first-factory: cancels the large one while Factorio reads it, meets the
+ * copy of another Minecraft and what is left of one that was closed by force, copies the small one while doing something else, has it copied
+ * anew, and ends with the large one going, so that Minecraft is quit in the middle of it. Whoever starts this looks afterwards whether
+ * Factorio is gone.
  */
 public final class StopTest implements FabricClientGameTest {
 	private static final String FOLDER = System.getProperty("throughput.test.stop");
@@ -71,6 +72,11 @@ public final class StopTest implements FabricClientGameTest {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
+	}
+
+	/** As a copy writes down what it has started. */
+	private static String line(Process p) {
+		return p.pid() + " " + p.info().startInstant().orElseThrow().toEpochMilli() + "\n";
 	}
 
 	private void begin(String save) {
@@ -151,8 +157,27 @@ public final class StopTest implements FabricClientGameTest {
 		check(this.context.computeOnClient(mc -> Saves.job() == null && Saves.ours().isEmpty()), "the screen is as before");
 		shot("cancelled");
 
+		// While another Minecraft copies a save in the same game folder, its copy is left alone, and one is told why.
+		Path started = work.resolve("export").resolve("started");
+		Process other = new ProcessBuilder("sleep", "600").start();
+		Process left = new ProcessBuilder("sleep", "600").start();
+		Files.createDirectories(started.getParent());
+		Files.writeString(started, line(other) + line(left));
+		begin("Small");
+		CopyJob refused = this.context.computeOnClient(mc -> Saves.job());
+		until("it is refused", 30, () -> refused.end() != null);
+		check(refused.end() == CopyJob.End.FAILED && refused.why() != null && refused.why().startsWith("Another Minecraft"), "refused, and not: " + refused.why());
+		check(left.isAlive() && Files.exists(started), "the other copy is as it was");
+		this.context.waitTicks(10);
+		shot("refused");
+		this.context.runOnClient(mc -> Saves.job(null));
+		// That Minecraft is closed by force, and what it has started goes on. The next copy ends it.
+		other.destroyForcibly();
+		until("the other Minecraft is gone", 10, () -> !other.isAlive());
+
 		// After that another can be copied, while one does something else.
 		begin("Small");
+		check(!left.isAlive(), "what was left running is ended");
 		Copying small = (Copying) this.context.computeOnClient(mc -> Saves.job());
 		this.context.setScreen(TitleScreen::new);
 		until("the small save is copied", 900, () -> small.end() != null);

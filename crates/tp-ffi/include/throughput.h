@@ -59,7 +59,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 40
+#define TP_ABI_VERSION 41
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -281,6 +281,10 @@ extern "C" {
 #define TP_FACT_NEIGHBOURS 65
 #define TP_FACT_HEAT_OUTPUT 66
 #define TP_FACT_PUMP_FILTER 67
+#define TP_FACT_FILTERING 68
+#define TP_FACT_HAND_MOST 69
+#define TP_FACT_ORE_KIND 70
+#define TP_FACT_ORE_KIND_LEFT 71
 #define TP_PART_CONTROL 1
 #define TP_PART_COMBINATOR 2
 #define TP_PART_SIGNALS 3
@@ -297,6 +301,11 @@ extern "C" {
 #define TP_PART_RESEARCH 14
 #define TP_PART_BEACON 15
 #define TP_PART_RECIPES 16
+#define TP_PART_SILO 17
+#define TP_PART_TURRET 18
+#define TP_PART_DOCK 19
+#define TP_PART_PLATFORM 20
+#define TP_PART_COLLECTOR 21
 #define TP_EV_SURFACE_CREATED 0
 #define TP_EV_TILES_CHANGED 1
 #define TP_EV_BUILT 2
@@ -432,6 +441,7 @@ extern "C" {
 #define TP_TABLE_FORCES 20
 #define TP_TABLE_SIGNALS 21
 #define TP_TABLE_SHOTS 22
+#define TP_TABLE_PLACES 23
 #define TP_LOOK_NONE 0
 #define TP_LOOK_BULLET 1
 #define TP_LOOK_RAY 2

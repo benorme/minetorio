@@ -2,8 +2,8 @@
 	"required": true,
 	"package": "dev.throughput.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"mixins": ["BlockStateMixin", "CreativeModeTabsAccessor", "PlayerMixin", "RandomStateMixin", "ServerLevelMixin", "SettingsAccessor", "WorldDimensionsMixin"],
-	"client": ["client.GameRendererMixin", "client.GuiGraphicsAccessor", "client.LevelRendererMixin", "client.LocalPlayerMixin", "client.MinecraftMixin", "client.WorldCreationUiStateMixin", "client.CreateWorldScreenMixin", "client.SelectWorldScreenMixin", "client.WorldListEntryMixin", "client.WorldSelectionListMixin"],
+	"mixins": ["AbstractContainerMenuMixin", "BlockStateMixin", "CreativeModeTabsAccessor", "InventoryMixin", "PlayerMixin", "RandomStateMixin", "ServerGamePacketListenerImplMixin", "ServerLevelMixin", "SettingsAccessor", "WorldDimensionsMixin"],
+	"client": ["client.AbstractContainerScreenMixin", "client.CreateWorldScreenMixin", "client.GameRendererMixin", "client.GuiGraphicsAccessor", "client.HudMixin", "client.KeyMappingAccessor", "client.LevelRendererMixin", "client.LocalPlayerMixin", "client.MinecraftMixin", "client.MouseHandlerMixin", "client.SelectWorldScreenMixin", "client.SlotWidgetMixin", "client.SlotWrapperAccessor", "client.WorldCreationUiStateMixin", "client.WorldListEntryMixin", "client.WorldSelectionListMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	}

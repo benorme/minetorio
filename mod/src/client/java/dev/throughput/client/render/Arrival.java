@@ -31,6 +31,11 @@ final class Arrival {
 		return (this.built >> cell & 1) != 0;
 	}
 
+	/** The cells that are built, one bit each. */
+	int cells() {
+		return this.built;
+	}
+
 	boolean anyBuilt() {
 		return this.built != 0;
 	}

@@ -25,7 +25,7 @@ import net.minecraft.resources.Identifier;
  */
 public final class Names {
 	public enum Kind {
-		ITEM, ENTITY, FLUID, RECIPE, TECHNOLOGY, QUALITY, VIRTUAL_SIGNAL, SPACE_LOCATION, ASTEROID_CHUNK;
+		ITEM, ENTITY, FLUID, RECIPE, TECHNOLOGY, QUALITY, VIRTUAL_SIGNAL, SPACE_LOCATION, ASTEROID_CHUNK, ITEM_GROUP;
 
 		private String key() {
 			return name().toLowerCase(Locale.ROOT).replace('_', '-');
@@ -86,7 +86,7 @@ public final class Names {
 
 		// Many things are named only as what they place, or what they make.
 		for (Kind other : new Kind[] {Kind.ITEM, Kind.ENTITY, Kind.FLUID}) {
-			found = found == null && kind != Kind.QUALITY && kind != Kind.TECHNOLOGY ? find(other, prototype) : found;
+			found = found == null && kind != Kind.QUALITY && kind != Kind.TECHNOLOGY && kind != Kind.ITEM_GROUP ? find(other, prototype) : found;
 		}
 
 		Matcher level = LEVEL.matcher(prototype);

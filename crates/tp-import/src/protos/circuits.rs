@@ -2,7 +2,7 @@
 
 use super::*;
 use tp_sim::control::device;
-use tp_sim::signals::{special, SignalKind, VirtualProto};
+use tp_sim::signals::{special, Place, SignalKind, VirtualProto};
 
 /// Data of an entity that is only a circuit device.
 pub(super) fn device(c: &Ctx<'_>, kind: &str, v: &Value) -> Res<Option<EntityData>> {
@@ -48,22 +48,50 @@ pub(super) fn fill(p: &mut Prototypes, root: &Value) -> Res<()> {
     p.signals.virtuals = Table::new(rows.collect())?;
 
     // Within a kind, signals are shown by group, subgroup, own order, name.
-    let place = |v: &Value| {
-        let sub = &root["item-subgroup"][v["subgroup"].as_str().unwrap_or("other")];
+    let place = |v: &Value, product: &Value| {
+        let of = |key: &str| v[key].as_str().or(product[key].as_str());
+        let sub = &root["item-subgroup"][of("subgroup").unwrap_or("other")];
         let group = &root["item-group"][sub["group"].as_str().unwrap_or("")];
-        [group, sub, v].map(|x| (x["order"].as_str().unwrap_or("").to_string(), x["name"].as_str().unwrap_or("").to_string()))
+        let name = |x: &Value| x["name"].as_str().unwrap_or("").to_string();
+        let order = |x: &Value| (x["order"].as_str().unwrap_or("").to_string(), name(x));
+        [order(group), order(sub), (of("order").unwrap_or("").to_string(), name(v))]
     };
+    let mut places: Vec<([(String, String); 3], u8, u16)> = Vec::new();
     let mut order = |kind: SignalKind, rows: &mut dyn Iterator<Item = (Option<usize>, &Value)>| {
-        let mut all: Vec<_> = rows.filter_map(|(i, v)| Some((place(v), i? as u16))).collect();
+        let mut all: Vec<_> = rows.filter_map(|(i, v)| Some((place(v, &Value::Null), i? as u16))).collect();
         all.sort();
-        p.signals.order.extend(all.into_iter().map(|(_, i)| (kind as u8, i)));
+        p.signals.order.extend(all.iter().map(|&(_, i)| (kind as u8, i)));
+        places.extend(all.into_iter().map(|(at, i)| (at, kind as u8, i)));
     };
     let mut virtuals = category(root, "virtual-signal").map(|(n, v)| (p.virtual_signals.find(n), v));
     order(SignalKind::Virtual, &mut virtuals);
     let stacks = root.as_object().into_iter().flatten().filter_map(|c| c.1.as_object()).flatten();
-    let mut items = stacks.filter(|(_, v)| !v["stack_size"].is_null()).map(|(n, v)| (p.items.find(n), v));
+    let stacks: BTreeMap<&str, &Value> = stacks.filter(|(_, v)| !v["stack_size"].is_null()).map(|(n, v)| (n.as_str(), v)).collect();
+    let mut items = stacks.iter().map(|(n, v)| (p.items.find(n), *v));
     order(SignalKind::Item, &mut items);
     let mut fluids = category(root, "fluid").map(|(n, v)| (p.fluids.find(n), v));
     order(SignalKind::Fluid, &mut fluids);
+
+    // A recipe that does not say where it stands goes with what it is for.
+    let made = |v: &Value| {
+        let results = list(&v["results"]);
+        let sole = || results.first().filter(|_| results.len() == 1).and_then(|r| r["name"].as_str());
+        let name = v["main_product"].as_str().or_else(sole).unwrap_or("");
+        stacks.get(name).copied().unwrap_or(&root["fluid"][name])
+    };
+    let recipes = category(root, "recipe").filter_map(|(n, v)| Some((place(v, made(v)), SignalKind::Recipe as u8, p.recipes.find(n)? as u16)));
+    places.extend(recipes);
+    places.sort();
+    let (mut group, mut row) = (0, 0);
+    for i in 0..places.len() {
+        if i > 0 {
+            group += (places[i].0[0] != places[i - 1].0[0]) as u16;
+            row += (places[i].0[..2] != places[i - 1].0[..2]) as u16;
+        }
+        if p.signals.groups.len() <= group as usize {
+            p.signals.groups.push(places[i].0[0].1.clone());
+        }
+        p.signals.places.push(Place { kind: places[i].1, index: places[i].2, group, row });
+    }
     Ok(())
 }

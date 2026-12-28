@@ -81,17 +81,24 @@ public final class AltIcons {
 	private static final Matrix4f NO_TEXTURE_MATRIX = new Matrix4f();
 	private static final Vector4f WHITE = new Vector4f(1, 1, 1, 1);
 	private static final int BLOCKS = Scale.block(Layout.CHUNK);
+	/** The game's chunks under one of the sim's. */
+	private static final int CELLS = Scale.GAME_CHUNKS * Scale.GAME_CHUNKS;
 	/** Machines reach out of their chunk, and icons out of them. */
 	private static final int ROOM = 16;
 
-	/** The marks of one chunk. */
+	/** The marks of one chunk, those of one cell after those of another. */
 	private static final class Mesh {
+		final int cx;
+		final int cz;
 		final int x;
 		final int z;
+		final int[] ends = new int[CELLS];
 		@Nullable GpuBuffer buffer;
 		int count;
 
 		Mesh(int cx, int cz) {
+			this.cx = cx;
+			this.cz = cz;
 			this.x = cx * BLOCKS;
 			this.z = cz * BLOCKS;
 		}
@@ -143,8 +150,14 @@ public final class AltIcons {
 		m.close();
 		this.writer.begin(view.sim().protos(), m.x, m.z);
 
-		for (Marks.Entity e : marks.entities()) {
-			this.writer.entity(e);
+		for (int cell = 0; cell < CELLS; cell++) {
+			for (Marks.Entity e : marks.entities()) {
+				if (cell(e, cx, cz) == cell) {
+					this.writer.entity(e);
+				}
+			}
+
+			m.ends[cell] = this.writer.count();
 		}
 
 		m.count = this.writer.count();
@@ -154,6 +167,11 @@ public final class AltIcons {
 			b.asIntBuffer().put(this.writer.ints(), 0, m.count * INTS);
 			m.buffer = RenderSystem.getDevice().createBuffer(() -> "Throughput marks", GpuBuffer.USAGE_VERTEX, b);
 		}
+	}
+
+	/** Where the middle of a machine is; one whose middle is beyond the chunk counts to the edge. */
+	private static int cell(Marks.Entity e, int cx, int cz) {
+		return DynamicRenderer.cell(Math.clamp(e.x() >> 8, cx * Layout.CHUNK, (cx + 1) * Layout.CHUNK - 1), Math.clamp(e.z() >> 8, cz * Layout.CHUNK, (cz + 1) * Layout.CHUNK - 1));
 	}
 
 	private void begin(ThroughputClient.View view) {
@@ -232,7 +250,7 @@ public final class AltIcons {
 		List<Mesh> near = new ArrayList<>();
 
 		for (Mesh m : this.meshes.values()) {
-			if (m.count > 0 && camera.cullFrustum.isVisible(new AABB(m.x - ROOM, this.y - 1, m.z - ROOM, m.x + BLOCKS + ROOM, this.y + 24, m.z + BLOCKS + ROOM))) {
+			if (m.count > 0 && DynamicRenderer.INSTANCE.built(m.cx, m.cz) != 0 && camera.cullFrustum.isVisible(new AABB(m.x - ROOM, this.y - 1, m.z - ROOM, m.x + BLOCKS + ROOM, this.y + 24, m.z + BLOCKS + ROOM))) {
 				near.add(m);
 			}
 		}
@@ -306,18 +324,39 @@ public final class AltIcons {
 			pass.setIndexBuffer(quad, indices.type());
 
 			for (Mesh m : near) {
-				draw(pass, view, new Vector3f((float) (m.x - eye.x), (float) (this.y - eye.y), (float) (m.z - eye.z)), m.buffer.slice(), m.count);
-				this.drawn += m.count;
+				at(pass, view, new Vector3f((float) (m.x - eye.x), (float) (this.y - eye.y), (float) (m.z - eye.z)));
+				drawBuilt(pass, m, DynamicRenderer.INSTANCE.built(m.cx, m.cz));
 			}
 
 			if (trains > 0) {
-				draw(pass, view, new Vector3f(), this.moving.slice(), trains);
+				at(pass, view, new Vector3f());
+				draw(pass, this.moving.slice(), trains);
 			}
 		}
 	}
 
-	private static void draw(RenderPass pass, Matrix4f view, Vector3f offset, com.mojang.renderpearl.api.buffers.GpuBufferSlice from, int count) {
+	/** Nothing hangs over land that is not there yet, or no longer. Cells next to each other go in one draw. */
+	private void drawBuilt(RenderPass pass, Mesh m, int built) {
+		int from = 0;
+
+		for (int cell = 0; cell < CELLS; cell++) {
+			boolean is = (built >> cell & 1) != 0;
+
+			if (is && (cell == CELLS - 1 || (built >> cell + 1 & 1) == 0) && m.ends[cell] > from) {
+				int n = m.ends[cell] - from;
+				draw(pass, m.buffer.slice((long) from * STRIDE, (long) n * STRIDE), n);
+				this.drawn += n;
+			}
+
+			from = is ? from : m.ends[cell];
+		}
+	}
+
+	private static void at(RenderPass pass, Matrix4f view, Vector3f offset) {
 		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(view, WHITE, offset, NO_TEXTURE_MATRIX));
+	}
+
+	private static void draw(RenderPass pass, com.mojang.renderpearl.api.buffers.GpuBufferSlice from, int count) {
 		pass.setVertexBuffer(1, from);
 		pass.drawIndexed(6, count, 0, 0, 0);
 	}

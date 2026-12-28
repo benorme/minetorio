@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 40;
+	public static final int ABI_VERSION = 41;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -248,6 +248,10 @@ public final class Layout {
 	public static final int FACT_NEIGHBOURS = 65;
 	public static final int FACT_HEAT_OUTPUT = 66;
 	public static final int FACT_PUMP_FILTER = 67;
+	public static final int FACT_FILTERING = 68;
+	public static final int FACT_HAND_MOST = 69;
+	public static final int FACT_ORE_KIND = 70;
+	public static final int FACT_ORE_KIND_LEFT = 71;
 
 	public static final int PART_CONTROL = 1;
 	public static final int PART_COMBINATOR = 2;
@@ -265,6 +269,11 @@ public final class Layout {
 	public static final int PART_RESEARCH = 14;
 	public static final int PART_BEACON = 15;
 	public static final int PART_RECIPES = 16;
+	public static final int PART_SILO = 17;
+	public static final int PART_TURRET = 18;
+	public static final int PART_DOCK = 19;
+	public static final int PART_PLATFORM = 20;
+	public static final int PART_COLLECTOR = 21;
 
 	public static final byte EV_SURFACE_CREATED = 0;
 	public static final byte EV_TILES_CHANGED = 1;
@@ -413,6 +422,7 @@ public final class Layout {
 	public static final int TABLE_TECHS = 8;
 	public static final int TABLE_FORCES = 20;
 	public static final int TABLE_SIGNALS = 21;
+	public static final int TABLE_PLACES = 23;
 	public static final int TABLE_SHOTS = 22;
 	public static final int LOOK_NONE = 0;
 	public static final int LOOK_BULLET = 1;

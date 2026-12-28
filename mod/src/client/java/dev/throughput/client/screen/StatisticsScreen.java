@@ -154,7 +154,7 @@ public final class StatisticsScreen extends Screen {
 	private int net = -1;
 	private String search = "";
 	/** What it was opened over, and goes back to. */
-	private @Nullable SimScreen over;
+	private @Nullable AbstractContainerScreen<?> over;
 	/** Those that get less than they want, as of when all were looked at, the worst off first. */
 	private List<Integer> wanting = List.of();
 
@@ -200,12 +200,12 @@ public final class StatisticsScreen extends Screen {
 		super(Component.literal("Statistics"));
 	}
 
-	/** The key opens them from a machine's menu too, and closing them leads back there. */
+	/** The key opens them from our own menus too, and closing them leads back there. */
 	static void register() {
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
-			if (screen instanceof SimScreen s) {
+			if (screen instanceof AbstractContainerScreen<?> s && screen instanceof Ui.Typed typed) {
 				ScreenKeyboardEvents.allowKeyPress(screen).register((x, key) -> {
-					if (!Interaction.STATISTICS.matches(key) || s.typing() || !answered()) {
+					if (!Interaction.STATISTICS.matches(key) || typed.typing() || !answered()) {
 						return true;
 					}
 

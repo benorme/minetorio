@@ -252,6 +252,15 @@ if (project.hasProperty('screens')) {
 	}
 }
 
+// `-Pmenus=<tp-cli showroom .tps>[,<factory .tps>]` looks for every slot of every machine, and takes pictures of the menus.
+if (project.hasProperty('menus')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.menus=${project.property('menus')}"
+		vmArg '-Dthroughput.test.only=ScreensClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pstatistics=<file.tps>` photographs every page of the statistics of a real factory.
 if (project.hasProperty('statistics')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
@@ -339,6 +348,15 @@ if (project.hasProperty('ordinary')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.ordinary=${project.property('ordinary')}"
 		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
+	}
+}
+
+// `-Pmap=<bundle or .tps>` photographs the small map over that factory too.
+if (project.hasProperty('map')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.map=${project.property('map')}"
+		vmArg '-Dthroughput.test.only=SmallMapClientTest'
+		vmArg '-Xmx6G'
 	}
 }
 

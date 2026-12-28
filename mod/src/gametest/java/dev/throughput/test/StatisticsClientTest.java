@@ -2,8 +2,10 @@ package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Throughput;
+import dev.throughput.client.Hands;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.screen.HandScreen;
 import dev.throughput.client.screen.SimScreen;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.client.screen.StatisticsScreen.Tab;
@@ -203,6 +205,7 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 			context.waitTicks(2);
 			check(context.computeOnClient(mc -> mc.gui.screen() == null), "the key must close it too");
 			fromMenu(context, game);
+			fromHands(context);
 		}
 	}
 
@@ -380,6 +383,37 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		context.waitTicks(5);
 		context.takeScreenshot(TestScreenshotOptions.of("statistics-back-in-the-menu").disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitFor(mc -> mc.gui.screen() == null, 40);
+	}
+
+	/** The same from where things are made by hand; a p meant for the search there stays a p, also while nothing is typed yet. */
+	private static void fromHands(ClientGameTestContext context) {
+		context.runOnClient(mc -> Hands.open());
+		context.waitFor(mc -> mc.gui.screen() instanceof HandScreen s && s.buttonCentre("picker") != null, 100);
+
+		for (int k : new int[] {InputConstants.KEY_ESCAPE, InputConstants.KEY_P}) {
+			context.getInput().pressKey(InputConstants.KEY_P);
+			context.waitFor(mc -> screen(mc) != null && screen(mc).ready(), 400);
+			context.getInput().pressKey(k);
+			context.waitFor(mc -> mc.gui.screen() instanceof HandScreen, 40);
+		}
+
+		context.waitTicks(5);
+		double[] at = context.computeOnClient(mc -> {
+			double[] c = ((HandScreen) mc.gui.screen()).buttonCentre("picker");
+			int scale = mc.getWindow().getGuiScale();
+			return new double[] {c[0] * scale, c[1] * scale};
+		});
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		check(context.computeOnClient(mc -> ((HandScreen) mc.gui.screen()).typing()), "a click must begin the search");
+		context.getInput().pressKey(InputConstants.KEY_P);
+		context.getInput().typeChars("p");
+		context.waitTicks(4);
+		check(context.computeOnClient(mc -> mc.gui.screen() instanceof HandScreen s && s.typing() && s.typed().equals("p")), "a p that is typed must not open the statistics");
+		context.takeScreenshot(TestScreenshotOptions.of("statistics-not-while-typing").disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
+		context.runOnClient(mc -> mc.gui.screen().onClose());
 		context.waitFor(mc -> mc.gui.screen() == null, 40);
 	}
 
