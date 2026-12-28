@@ -124,6 +124,7 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 
 		if (file != null) {
 			steam(Path.of(file));
+			elsewhere(Path.of(file));
 			hills(Path.of(file));
 		}
 	}
@@ -613,6 +614,7 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			shot("steam");
 			stand(3.5, 1, -4, 0.5, 0, 0.5);
 			shot("steam-pump");
+			robots();
 		}
 
 		try (TestSingleplayerContext g = save.open()) {
@@ -623,6 +625,90 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		}
 
 		Throughput.LOG.info("ORDINARY a pump at Minecraft's own water: all well");
+	}
+
+	/** Robots build where Minecraft lets them, and wait where one of its blocks stands. Beside the steam engine. */
+	private void robots() {
+		stand(8, 0, 11, 11, 0, 9);
+		place("medium-electric-pole", 9, 7, 0);
+		place("roboport", 10, 8, 0);
+		place("passive-provider-chest", 9, 9, 0);
+		put(9, 9, Layout.ROLE_MAIN, "stone-wall", 5);
+		put(10, 8, Layout.ROLE_ROBOTS, "construction-robot", 5);
+		here("setblock " + at(block(17, 0, 9)) + " minecraft:cobblestone");
+		this.context.waitTicks(4);
+		int surface = surface();
+		this.game.getServer().runOnServer(s -> {
+			for (int x = 15; x <= 17; x += 2) {
+				SimHost.active().tell(Action.placeGhost(surface, proto("stone-wall"), (this.ox + x) * 256 + 128, (this.oz + 9) * 256 + 128, 0, plain(), 0));
+			}
+		});
+		until("a robot builds in an ordinary world", 60, () -> at(15, 9) != null && is(block(15, 0, 9), Throughput.PART));
+		check(at(17, 9) == null, "not where a block stands");
+		stand(20, 5, 16, 14, 0, 9);
+		shot("robots");
+		here("setblock " + at(block(17, 0, 9)) + " air");
+		until("and there too once it is gone", 60, () -> at(17, 9) != null);
+		Throughput.LOG.info("ORDINARY robots: all well");
+	}
+
+	/** The nether and the end: no sun, no level ground, no grass; a line that burns coal, and the way back. */
+	private void elsewhere(Path file) {
+		TestWorldSave save;
+		int[] had = new int[2];
+		String[] worlds = {"the_nether", "the_end"};
+		this.ox = 20;
+		this.oz = 20;
+		this.y = 70;
+
+		try (TestSingleplayerContext g = this.context.worldBuilder().create()) {
+			this.game = g;
+			save = g.getWorldSave();
+			begin(file);
+
+			for (int i = 0; i < 2; i++) {
+				command("execute in minecraft:" + worlds[i] + " run teleport @a " + at(block(7, 0, -2)));
+				this.context.waitTicks(60);
+				here("fill " + at(block(-3, 0, -4)) + " " + at(block(14, 8, 10)) + " air");
+				here("fill " + at(block(-3, -1, -4)) + " " + at(block(14, -1, 10)) + " " + (i == 0 ? "netherrack" : "end_stone"));
+				here("fill " + at(block(0, -4, 0)) + " " + at(block(3, -3, 3)) + " iron_ore");
+				command("execute in minecraft:" + worlds[i] + " run teleport @a " + at(block(7, 0, -2)));
+				this.context.waitTicks(10);
+				place("burner-mining-drill", 1, 1, EAST);
+				put(1, 1, Layout.ROLE_FUEL, "coal", 5);
+
+				for (int x = 3; x < 8; x++) {
+					place("transport-belt", x, 1, EAST);
+				}
+
+				place("burner-inserter", 8, 1, EASTWARD);
+				put(8, 1, Layout.ROLE_FUEL, "coal", 2);
+				place("stone-furnace", 9, 1, 0);
+				put(9, 1, Layout.ROLE_FUEL, "coal", 10);
+				place("burner-inserter", 11, 1, EASTWARD);
+				put(11, 1, Layout.ROLE_FUEL, "coal", 2);
+				place("iron-chest", 12, 1, 0);
+				place("solar-panel", 4, 4, 0);
+				until("a line in " + worlds[i], 120, () -> inside(12, 1, "iron-plate") >= 2);
+				had[i] = inside(12, 1, "iron-plate");
+				stand(7, 6, 10, 6.5, 0, 2);
+				shot(worlds[i]);
+			}
+
+			// Both at once, and nobody near the first.
+			check(host(s -> SimHost.active().protos().surfaces.stream().filter(x -> x.name().contains("@")).count()) == 2, "each world has a surface of its own");
+			command("execute in minecraft:the_nether run teleport @a " + at(block(7, 0, -2)));
+			this.context.waitTicks(40);
+			check(inside(12, 1, "iron-plate") > had[0], "the nether worked on while nobody was there");
+		}
+
+		try (TestSingleplayerContext g = save.open()) {
+			this.game = g;
+			this.context.waitFor(mc -> mc.level != null && ThroughputClient.any() != null);
+			check(is(block(12, 0, 1), Throughput.PART) && inside(12, 1, "iron-plate") > had[0], "and all is there again");
+		}
+
+		Throughput.LOG.info("ORDINARY the nether and the end: all well");
 	}
 
 	/** Lowest tile, height to stand on and unevenness of the flattest dry 14 by 8 tiles near a place. */
