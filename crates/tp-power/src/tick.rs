@@ -106,7 +106,7 @@ impl Net {
             spread(&mut self.accs, charged, room, AccGroup::can_charge, put);
         }
         self.flow =
-            Flow { demand, delivered, solar_available: sun, solar, generated, discharged, charged };
+            Flow { demand, delivered, solar_available: sun, offered: own, solar, generated, discharged, charged };
     }
 }
 
@@ -114,13 +114,22 @@ impl Stats {
     /// Counts `ticks` ticks of the same flow.
     pub(crate) fn add(&mut self, f: &Flow, ticks: u64) {
         let of = |v: u64| v as u128 * ticks as u128;
-        for (total, v) in self.delivered.iter_mut().zip(f.delivered) {
+        for (total, v) in self.demand.iter_mut().zip(f.demand).chain(self.delivered.iter_mut().zip(f.delivered)) {
             *total += of(v);
         }
+        self.offered += of(f.offered);
         self.solar += of(f.solar);
         self.generated += of(f.generated);
         self.discharged += of(f.discharged);
         self.charged += of(f.charged);
+    }
+    /// Replaces every total by `f` of it and that of `o`.
+    pub(crate) fn each(&mut self, o: &Stats, f: fn(u128, u128) -> u128) {
+        let classes = self.demand.iter_mut().zip(o.demand).chain(self.delivered.iter_mut().zip(o.delivered));
+        classes.for_each(|(a, b)| *a = f(*a, b));
+        let own = [&mut self.offered, &mut self.solar, &mut self.generated, &mut self.discharged, &mut self.charged];
+        let other = [o.offered, o.solar, o.generated, o.discharged, o.charged];
+        own.into_iter().zip(other).for_each(|(a, b)| *a = f(*a, b));
     }
 }
 

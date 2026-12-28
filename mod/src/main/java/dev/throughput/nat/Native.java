@@ -50,6 +50,7 @@ final class Native {
 	private final MethodHandle landPatches;
 	private final MethodHandle landPatch;
 	private final MethodHandle landChunk;
+	private final MethodHandle statistics;
 
 	Native(Path library) {
 		this.lookup = SymbolLookup.libraryLookup(library, Arena.global());
@@ -101,6 +102,7 @@ final class Native {
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT));
 		this.landChunk = onArrays("tp_land_chunk",
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT));
+		this.statistics = bind("tp_statistics", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false);
 	}
 
 	private MethodHandle bind(String name, FunctionDescriptor type, boolean critical) {
@@ -305,6 +307,14 @@ final class Native {
 	int playerForce(MemorySegment w, short player) {
 		try {
 			return (int) this.playerForce.invokeExact(w, player);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int statistics(MemorySegment w, MemorySegment question, int len, MemorySegment buf, int cap) {
+		try {
+			return (int) this.statistics.invokeExact(w, question, len, buf, cap);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}

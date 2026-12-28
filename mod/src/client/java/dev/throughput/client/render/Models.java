@@ -242,7 +242,7 @@ public final class Models {
 	private record Floor() implements BlockStateModel.UnbakedRoot {
 		@Override
 		public BlockStateModel bake(BlockState state, ModelBaker baker) {
-			return new FloorModel(baker.materials().get(new Material(Look.L17.sprite), () -> "tpmodel"));
+			return new FloorModel(baker.materials().get(new Material(Look.floor().sprite), () -> "tpmodel"));
 		}
 
 		@Override

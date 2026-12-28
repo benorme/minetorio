@@ -62,6 +62,11 @@ pub struct PollutionTotals {
     pub absorbed: u64,
 }
 
+/// Places in [`Combat::taken`].
+pub const TO_TILES: usize = 0;
+pub const TO_TREES: usize = 1;
+pub const TO_NESTS: usize = 2;
+
 const NEAR: [Pos; 4] = [Pos::new(0, -1), Pos::new(1, 0), Pos::new(0, 1), Pos::new(-1, 0)];
 
 impl Combat {
@@ -186,12 +191,13 @@ impl Combat {
         let mut amount = c.amount + new + std::mem::take(&mut c.inbox[half]);
         self.emitted += new;
         self.produced += new;
+        let mut into = [0; 3];
 
         for k in 0..self.chunks[i as usize].nests.len() {
             let n = self.chunks[i as usize].nests[k];
             let eaten = self.nest_absorbs(n, amount);
             amount -= eaten;
-            self.absorbed += eaten;
+            into[TO_NESTS] += eaten;
         }
 
         let c = &mut self.chunks[i as usize];
@@ -199,17 +205,18 @@ impl Combat {
         if c.trees > 0 {
             let eaten = amount.min((c.trees as u64).saturating_mul(c.per_tree).saturating_mul(PERIOD));
             amount -= eaten;
-            self.absorbed += eaten;
+            into[TO_TREES] += eaten;
             hurt = c.tender > 0 && amount >= set.tree_min && tree_suffers(now, c.surface, c.at, c.tender);
             if hurt {
                 let eaten = amount.min(set.tree_restores);
                 amount -= eaten;
-                self.absorbed += eaten;
+                into[TO_TREES] += eaten;
             }
         }
         let eaten = amount.min(c.tiles.saturating_mul(PERIOD));
         amount -= eaten;
-        self.absorbed += eaten;
+        into[TO_TILES] += eaten;
+        let surface = c.surface as usize;
         if hurt {
             let (surface, at) = (SurfaceId(c.surface), c.at);
             self.out.effects.push(Effect::Trees { surface, cx: at.x, cy: at.y });
@@ -223,6 +230,13 @@ impl Combat {
                 self.enlist(n);
             }
             amount -= part * 4;
+        }
+        if self.taken.len() < (surface + 1) * 3 {
+            self.taken.resize((surface + 1) * 3, 0);
+        }
+        for (sum, eaten) in self.taken[surface * 3..].iter_mut().zip(into) {
+            *sum += eaten as u128;
+            self.absorbed += eaten;
         }
         let c = &mut self.chunks[i as usize];
         c.amount = amount;
@@ -280,6 +294,10 @@ impl Combat {
                 }
             }
         }
+    }
+    /// What tiles, trees and nests of a surface have taken out of the air since the start.
+    pub fn taken(&self, surface: SurfaceId) -> [u128; 3] {
+        self.taken.get(surface.idx() * 3..surface.idx() * 3 + 3).map_or([0; 3], |t| [t[0], t[1], t[2]])
     }
     /// Adds up all chunks; for tests and statistics.
     pub fn pollution_totals(&self) -> PollutionTotals {

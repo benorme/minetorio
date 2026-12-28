@@ -7,9 +7,13 @@ import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.ActionPayload;
+import dev.throughput.sim.AnswerPayload;
+import dev.throughput.sim.AskPayload;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PlacePayload;
+import dev.throughput.sim.Service;
 import dev.throughput.sim.SimHost;
+import dev.throughput.sim.Statistics;
 import dev.throughput.world.Dig;
 import dev.throughput.world.FieldBlock;
 import dev.throughput.world.FieldFeature;
@@ -277,6 +281,10 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(OpenPayload.TYPE, OpenPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(OpenPayload.TYPE, (payload, context) -> OpenPayload.handle(payload, context.player()));
 
+		PayloadTypeRegistry.serverboundPlay().register(AskPayload.TYPE, AskPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(AnswerPayload.TYPE, AnswerPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(AskPayload.TYPE, (payload, context) -> Statistics.asked(context.player(), payload));
+
 		CreativeTab.register();
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
 		// Not when the connection is made: the server does not list the player yet then, and what is owed found nobody.
@@ -304,6 +312,8 @@ public final class Throughput implements ModInitializer {
 			}
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(SimHost::resume);
+		ServerLifecycleEvents.SERVER_STARTED.register(server -> Service.begin(FabricLoader.getInstance().getConfigDir()));
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> Service.end());
 		ServerLifecycleEvents.AFTER_SAVE.register((server, flush, force) -> {
 			SimHost host = SimHost.active();
 

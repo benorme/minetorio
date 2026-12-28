@@ -680,6 +680,11 @@ fn builder_and_actions_make_the_same_robots() {
     for i in 0..3000 {
         d.run(1);
         w.tick();
+        if i == 0 {
+            // Players' building is counted, an import is not.
+            tp_sim::testing::forget_stats(&mut d.world);
+            tp_sim::testing::forget_stats(&mut w);
+        }
         assert_eq!(d.world.checksum(), w.checksum(), "tick {i}");
     }
     no_rejects(&mut d);

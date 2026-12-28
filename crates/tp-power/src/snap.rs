@@ -56,7 +56,7 @@ impl Sink for Hasher64 {
 
 const CLASSES: [Class; 3] = [Class::Primary, Class::Secondary, Class::Tertiary];
 
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
 
 impl Power {
     fn emit<S: Sink>(&self, s: &mut S) {
@@ -94,9 +94,15 @@ impl Power {
             let f = &n.flow;
             f.demand.iter().for_each(|&v| s.n64(v));
             f.delivered.iter().for_each(|&v| s.n64(v));
-            [f.solar_available, f.solar, f.generated, f.discharged, f.charged].iter().for_each(|&v| s.n64(v));
-            st.delivered.iter().for_each(|&v| s.n128(v));
-            [st.solar, st.generated, st.discharged, st.charged].iter().for_each(|&v| s.n128(v));
+            [f.solar_available, f.offered, f.solar, f.generated, f.discharged, f.charged].iter().for_each(|&v| s.n64(v));
+            for t in [&st, &self.joined[i]] {
+                t.demand.iter().chain(&t.delivered).for_each(|&v| s.n128(v));
+                [t.offered, t.solar, t.generated, t.discharged, t.charged].iter().for_each(|&v| s.n128(v));
+            }
+            s.n64(n.serial);
+            // The rates follow from the members.
+            s.n32(n.by.len() as u32);
+            self.by_tag(NetId(i as u32)).for_each(|v| s.n128(v));
             s.n32(n.gens.len() as u32);
             for t in &n.gens {
                 s.n64(t.used);
@@ -108,6 +114,7 @@ impl Power {
             }
         }
         s.list(&self.free_nets);
+        s.n64(self.serials);
 
         s.n32(self.members.len() as u32);
         for (i, m) in self.members.iter().enumerate() {
@@ -116,6 +123,7 @@ impl Power {
                 continue;
             }
             s.n16(m.aux);
+            s.n8(m.tag);
             s.n64(m.amount);
             let mut l = m.head;
             while l != NIL {
@@ -182,6 +190,7 @@ fn arr<const N: usize, T: Copy + Default>(
 struct Saved {
     gens: Vec<[u64; 2]>,
     charges: Vec<u128>,
+    by: Vec<u128>,
 }
 
 impl Snapshot for Power {
@@ -227,8 +236,8 @@ impl Snapshot for Power {
         for i in 0..r.u32()? {
             let mut n = Net::new(0);
             let mut l = NetLists::default();
-            let mut st = Stats::default();
-            let mut sv = Saved { gens: Vec::new(), charges: Vec::new() };
+            let (mut st, mut joined) = (Stats::default(), Stats::default());
+            let mut sv = Saved { gens: Vec::new(), charges: Vec::new(), by: Vec::new() };
             n.alive = r.bool()?;
             if n.alive {
                 n.surface = r.u16()?;
@@ -242,10 +251,19 @@ impl Snapshot for Power {
                 n.flow.demand = arr(|| r.u64())?;
                 n.flow.delivered = arr(|| r.u64())?;
                 let f = &mut n.flow;
-                [f.solar_available, f.solar, f.generated, f.discharged, f.charged] =
+                [f.solar_available, f.offered, f.solar, f.generated, f.discharged, f.charged] =
                     arr(|| r.u64())?;
-                st.delivered = arr(|| n128(r))?;
-                [st.solar, st.generated, st.discharged, st.charged] = arr(|| n128(r))?;
+                for t in [&mut st, &mut joined] {
+                    t.demand = arr(|| n128(r))?;
+                    t.delivered = arr(|| n128(r))?;
+                    [t.offered, t.solar, t.generated, t.discharged, t.charged] = arr(|| n128(r))?;
+                }
+                n.serial = r.u64()?;
+                let tags = r.u32()?;
+                check(tags <= NO_TAG as u32, "tags")?;
+                for _ in 0..tags {
+                    sv.by.push(n128(r)?);
+                }
                 for _ in 0..r.u32()? {
                     let g: [u64; 2] = arr(|| r.u64())?;
                     check(g[0] <= g[1], "dispatch")?;
@@ -271,6 +289,7 @@ impl Snapshot for Power {
             pw.nets.push(n);
             pw.lists.push(l);
             pw.stats.push(st);
+            pw.joined.push(joined);
             pw.counted.push(0);
             pw.rest.push(if pw.nets[i as usize].alive { ACTIVE } else { RESTING });
             saved.push(sv);
@@ -278,6 +297,7 @@ impl Snapshot for Power {
         check(pw.poles.iter().all(|p| !p.alive || p.net != NIL), "pole without network")?;
         pw.free_nets = list(r)?;
         check_free(&pw.free_nets, pw.nets.iter().map(|n| n.alive))?;
+        pw.serials = r.u64()?;
 
         let mut n_links = 0;
         let mut nets = Vec::new();
@@ -290,12 +310,13 @@ impl Snapshot for Power {
                 4 => Kind::Accumulator,
                 _ => return bad("member kind"),
             };
-            let mut mem = Member { amount: 0, net: NIL, slot: 0, head: NIL, aux: 0, kind };
+            let mut mem = Member { amount: 0, net: NIL, slot: 0, head: NIL, aux: 0, kind, tag: NO_TAG };
             if kind == Kind::Free {
                 pw.members.push(mem);
                 continue;
             }
             mem.aux = r.u16()?;
+            mem.tag = r.u8()?;
             mem.amount = r.u64()?;
             let (aux_end, max) = match kind {
                 Kind::Consumer => (3, MAX_RATE_UJ),
@@ -380,6 +401,9 @@ impl Snapshot for Power {
                 sv.gens.len() == net.gens.len() && sv.charges.len() == net.accs.len(),
                 "network groups",
             )?;
+            check(net.by.len() <= sv.by.len(), "tags")?;
+            let rate = |i: usize| net.by.get(i).map_or(0, |r| r.rate());
+            net.by = sv.by.iter().enumerate().map(|(i, &total)| Rate::new(rate(i), total, 0)).collect();
             for (t, g) in net.gens.iter_mut().zip(&sv.gens) {
                 [t.used, t.avail] = *g;
             }
