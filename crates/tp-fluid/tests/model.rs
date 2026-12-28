@@ -290,11 +290,14 @@ impl Model {
                     && self.accepts(b, fluid)
                     && self.amount(b) < self.cap(b);
                 if ok {
-                    let rate = if p.spec.scaled {
-                        (p.spec.rate as u128 * self.amount(a) as u128).div_ceil(self.cap(a) as u128)
-                    } else {
-                        p.spec.rate as u128
-                    };
+                    let mut rate = p.spec.rate as u128;
+                    let ends = [(self.amount(a), self.cap(a)), (self.cap(b) - self.amount(b), self.cap(b))];
+                    for ((level, cap), size) in ends.into_iter().zip(p.spec.sizes) {
+                        if size > 0 {
+                            let most = size as u128 * level as u128 * 4 / (5 * cap as u128);
+                            rate = rate.min(most.max(65_536 / 10));
+                        }
+                    }
                     let owed = rate * power(id) as u128 + frac as u128;
                     frac = (owed % CLOCK_ONE as u128) as u64;
                     n = ((owed / CLOCK_ONE as u128) as u64).min(self.amount(a)).min(self.cap(b) - self.amount(b));
@@ -480,7 +483,7 @@ fn run(seed: u64, ticks: u32, reload_every: u32, check: bool) -> Vec<u64> {
                 21 | 22 => {
                     if let (Some(a), Some(b)) = (node, other) {
                         let filter = FluidId(if rng.below(4) == 0 { fluid(&mut rng) } else { NONE });
-                        let spec = PumpSpec { rate: amount(&mut rng), filter, scaled: rng.below(3) == 0 };
+                        let spec = PumpSpec { rate: amount(&mut rng), filter, sizes: [0; 2].map(|_| if rng.below(2) == 0 { amount(&mut rng) } else { 0 }) };
                         let id = w.f.add_pump(NodeId(a), NodeId(b), spec, 0);
                         // The token is the id, known only now.
                         w.f.remove_pump(id);
