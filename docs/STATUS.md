@@ -9,9 +9,9 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-632 Rust and 184 Java tests pass, `check-world` 21 of 21, the real save imports
+634 Rust and 184 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`0f391821f99d91dc`), ten minutes of the factory are held against the real game's own figures, 347 of 423 small scenes agree with it (`bench/README.md`), and the client tests
+(`c0fe5e5b1b8cd444`), ten minutes of the factory are held against the real game's own figures, 349 of 426 small scenes agree with it (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
