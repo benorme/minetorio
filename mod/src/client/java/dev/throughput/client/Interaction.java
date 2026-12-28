@@ -235,6 +235,13 @@ public final class Interaction {
 		Placing.tick(mc);
 	}
 
+	/** The machine turned last, the way it was asked to face, and when. What is known of it is a few ticks old, so the next press goes on from here. */
+	private static int turned = -1;
+	private static int turnedTo;
+	private static int turnedAt;
+	/** After so many ticks it is known whether it did. */
+	private static final int TOLD = 20;
+
 	/**
 	 * The rotate key, for what is in hand or else what is looked at. The game gives a press to every
 	 * bind on the same key: one that turned something is used up, so that it does not also do what
@@ -250,7 +257,12 @@ public final class Interaction {
 					continue;
 				}
 
-				view.sim().push(Action.rotate(target.entity().id(), target.entity().dir() + step & 15));
+				int entity = target.entity().id();
+				int since = mc.player.tickCount - turnedAt;
+				turnedTo = (entity == turned && since >= 0 && since < TOLD ? turnedTo : target.entity().dir()) + step & 15;
+				turned = entity;
+				turnedAt = mc.player.tickCount;
+				view.sim().push(Action.rotate(entity, turnedTo));
 			}
 
 			for (KeyMapping other : mc.options.keyMappings) {
