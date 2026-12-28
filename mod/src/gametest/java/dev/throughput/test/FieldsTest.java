@@ -19,6 +19,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -43,6 +44,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
  */
 public final class FieldsTest implements FabricClientGameTest {
 	private static final int DISTANCE = 20;
+	private final List<String> wrong = new ArrayList<>();
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
 
@@ -148,6 +150,7 @@ public final class FieldsTest implements FabricClientGameTest {
 			}
 
 			cost();
+			check(this.wrong.isEmpty(), "all fields are as they should be, but not so: " + this.wrong);
 		} finally {
 			context.runOnClient(mc -> mc.options.renderDistance().set(far));
 		}
@@ -159,6 +162,14 @@ public final class FieldsTest implements FabricClientGameTest {
 	private record Site(int x, int z, int y, int reach) {
 		static Site of(Sites.Site s) {
 			return new Site(Scale.block(s.x()), Scale.block(s.z()), s.y(), Scale.block(s.patch().reach()));
+		}
+	}
+
+	/** Noted, so that one run shows all of them and all the pictures; it fails at the end. */
+	private void wants(boolean ok, String what) {
+		if (!ok) {
+			this.wrong.add(what);
+			Throughput.LOG.error("FIELDS not so: {}", what);
 		}
 	}
 
@@ -190,10 +201,10 @@ public final class FieldsTest implements FabricClientGameTest {
 			return n;
 		});
 		Throughput.LOG.info("FIELDS {}: {} blocks, {} tiles not whole, {} covered, {} at another height", ore, found[0], found[1], found[2], found[3]);
-		check(found[0] >= (ore == Land.Ore.OIL ? 4 : 100), "there is a field of " + ore);
-		check(found[1] == 0 && found[3] == 0, "tiles are whole and all at one height");
+		wants(found[0] >= (ore == Land.Ore.OIL ? 4 : 100), "there is a field of " + ore);
+		wants(found[1] == 0 && found[3] == 0, "tiles of " + ore + " are whole and all at one height");
 		// A tree may stand at its edge and let a leaf hang down, but no hill lies on it.
-		check(found[2] <= found[0] / 50, "nothing lies on it");
+		wants(found[2] <= found[0] / 50, "nothing lies on " + ore);
 	}
 
 	private static boolean field(ServerLevel level, BlockPos p, Land.Ore ore) {
@@ -298,7 +309,7 @@ public final class FieldsTest implements FabricClientGameTest {
 			}
 
 			this.game.getServer().runOnServer(s -> {
-				List<Action.OreTile> tiles = new java.util.ArrayList<>();
+				List<Action.OreTile> tiles = new ArrayList<>();
 
 				for (int i = 0; i < 25; i++) {
 					// The rest is taken away without a word, so that the drill comes to these.

@@ -168,13 +168,28 @@ public record FieldFeature() implements Feature {
 			BlockState top = bring(level, chunk, pos.set(x, 0, z), is, to, wet);
 			int amount = lies.amounts[tile];
 
-			if (amount > 0) {
+			if (amount > 0 && !banks(level, chunk, pos, x, z, lies.site.y())) {
 				// The same for all blocks of the tile.
 				double thrown = (Wild.hash(Scale.tile(x), Scale.tile(z), 57) >>> 4 & 0xFFFF) / 65536.0;
-				level.setBlock(pos.setY(to), Throughput.FIELDS.get(lies.site.patch().ore()).defaultBlockState().setValue(FieldBlock.BASE, FieldBlock.Base.of(top))
+				level.setBlock(pos.set(x, to, z), Throughput.FIELDS.get(lies.site.patch().ore()).defaultBlockState().setValue(FieldBlock.BASE, FieldBlock.Base.of(top))
 						.setValue(FieldBlock.RICH, FieldBlock.rich(amount, thrown)), Block.UPDATE_CLIENTS);
 			}
 		}
+	}
+
+	/** Whether a river takes a part of a tile: ore is on all four of its blocks or on none. */
+	private static boolean banks(WorldGenLevel level, ChunkAccess chunk, BlockPos.MutableBlockPos pos, int x, int z, int y) {
+		for (int k = 0; k < Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE; k++) {
+			int bx = Scale.block(Scale.tile(x)) + k % Scale.BLOCKS_PER_TILE;
+			int bz = Scale.block(Scale.tile(z)) + k / Scale.BLOCKS_PER_TILE;
+
+			if (chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, bx & 15, bz & 15) > chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, bx & 15, bz & 15)
+					&& level.getBiome(pos.set(bx, y, bz)).is(BiomeTags.IS_RIVER)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/** Brings the ground of a column from one height to another, with what lay on top on top again, and says what that is. */
