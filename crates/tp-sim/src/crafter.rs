@@ -1022,6 +1022,10 @@ impl World {
         (h.fluids as usize, n)
     }
 
+    /// Whether so much of its product lies in it that arms bring it nothing.
+    pub fn crafter_is_backed_up(&self, id: EntityId) -> bool {
+        self.crafter_row(id).is_some_and(|i| self.crafter_backed_up(i))
+    }
     pub fn crafter_view(&self, id: EntityId) -> Option<CrafterView> {
         let i = self.crafter_row(id)?;
         let h = &self.crafters.hot[i];

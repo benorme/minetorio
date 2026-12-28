@@ -395,9 +395,11 @@ away over it are not there yet (the imported save has no case of them).
   while an arm has part of a hand of it. The arm takes no more of that, but after `FILL_WAIT` it leaves
   and delivers. Only a full output holds it. An arm that kept its hand would never fetch the
   machine what else it lacks, and both would stand for good.
-- **A full hand** (`wait_for_full_hand`, the stack arm)**:** from a machine or chest to another it leaves
-  with a full hand only. At belts and over bare ground it goes like any other arm until that is
-  recorded (VERIFY).
+- **A full hand** (`wait_for_full_hand`, the stack arm)**:** it leaves with a full hand only, between
+  machines and chests, from a belt and onto one; what does not fill it stays in it (three plates after
+  2,600 ticks). For a belt with piles it takes as many whole piles as it holds; measured with a hand of
+  five and piles of four, a guess for others (VERIFY). Over bare ground it goes like any other arm,
+  and it also waits for a machine that has its fill by now (both VERIFY).
 - **Swing:** the longer of turning and extending, less the last tick: a hand is there when at
   most `ARRIVE` steps are left. Half turns alternate sides.
 - **Power:** a swing takes `energy_per_rotation` for each whole turn and `energy_per_movement` for
@@ -406,7 +408,7 @@ away over it are not there yet (the imported save has no case of them).
   swing and set once, when it begins; at rest, or while it lays and gathers items standing still, an
   arm draws only its idle part. Over a belt it draws as on the way home, whatever the hand does; what
   its moves took more or less than that goes on its next swing (`Hunt::owed`).
-- **Drop:** what fits, then wait for room. Onto a belt, up to the researched stack per slot, one
+- **Drop:** into a store what fits, then wait for room. Onto a belt, up to the researched stack per slot, one
   item a tick, on the lane the drop point lies on, right if it lies in the middle. The item
   lines up behind the one ahead, up to 61 units before the drop point; one behind it may be
   closer than `SPACING` (`BeltNet::drop_near`). Nothing lines up past the mouth of an

@@ -498,7 +498,8 @@ fn stuck_arms(w: &mut World) {
     for (id, (_, held)) in still {
         let Some(to) = w.arm_feeds(id) else { continue };
         let (Some(c), Some(at)) = (w.crafter_view(to), w.entities().info(to)) else { continue };
-        if !matches!(c.state, CrafterState::OutputFull | CrafterState::NoPower | CrafterState::NoRecipe) {
+        let idle = matches!(c.state, CrafterState::OutputFull | CrafterState::NoPower | CrafterState::NoRecipe);
+        if !idle && !w.crafter_is_backed_up(to) {
             let (x, y) = (at.pos.x as f64 / 256.0, at.pos.y as f64 / 256.0);
             let what = format!("{} at {x},{y}: {:?}, the arm holds {} {}", p.entities.name(at.proto.idx()), c.state, held.count, p.items.name(held.item.idx()));
             found.entry(at.surface.0).or_default().push(format!("{what:?}"));
