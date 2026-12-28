@@ -36,6 +36,8 @@ def footprints():
                 if name in out:
                     continue
                 out[name] = max(1, e.get("tile_width") or math.ceil(x1 - x0)), max(1, e.get("tile_height") or math.ceil(y1 - y0))
+    # Vehicles run 7 tiles from centre to centre whatever their collision box says: 6 of body leaves the approved gap.
+    out.update({k: (2, 6) for k in ("locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon")})
     return out
 
 
