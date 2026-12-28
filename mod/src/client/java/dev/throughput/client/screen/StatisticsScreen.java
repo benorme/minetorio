@@ -139,8 +139,6 @@ public final class StatisticsScreen extends Screen {
 	private int high;
 	private List<String> surfaces = List.of(EVERYWHERE);
 	private List<String> qualities = List.of("sum", "each");
-	/** Ours. The losses of the creatures are not among them. */
-	private String force = "";
 	private List<Row> rows = List.of();
 	private List<Idle> idle = List.of();
 	private List<Net> nets = List.of();
@@ -208,8 +206,7 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private String question() {
-		String ours = this.force.isEmpty() ? "" : "&force=" + word(this.force);
-		return "kind=" + tab.kind + ours + "&span=" + SPANS.get(span) + "&surface=" + word(alone() ? EVERYWHERE : surface) + (alone() ? "&net=" + this.net : "") + (tab == Tab.ITEMS ? "&quality=" + word(quality) : "");
+		return "kind=" + tab.kind + "&span=" + SPANS.get(span) + "&surface=" + word(alone() ? EVERYWHERE : surface) + (alone() ? "&net=" + this.net : "") + (tab == Tab.ITEMS ? "&quality=" + word(quality) : "");
 	}
 
 	private boolean alone() {
@@ -547,8 +544,6 @@ public final class StatisticsScreen extends Screen {
 				this.surfaces = Stream.concat(Stream.of(EVERYWHERE), known.stream()).distinct().toList();
 				this.qualities = Stream.concat(Stream.of("sum", "each"), told.getAsJsonArray("qualities").asList().stream().map(JsonElement::getAsString)
 						.filter(q -> !q.contains("unknown"))).toList();
-				List<JsonElement> forces = told.getAsJsonArray("forces").asList();
-				this.force = forces.isEmpty() ? "" : forces.getFirst().getAsString();
 				int at = this.minecraft.level == null ? -1 : Surfaces.of(this.minecraft.level);
 				String here = at >= 0 && at < known.size() ? known.get(at) : "";
 
