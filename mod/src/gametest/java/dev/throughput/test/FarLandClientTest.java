@@ -42,7 +42,11 @@ public final class FarLandClientTest implements FabricClientGameTest {
 		new Spot("platform", "platform-1", -48, 135, 128, 180, 40),
 		new Spot("nauvis-above", "nauvis", 0, 140, 0, 180, 15),
 		new Spot("nauvis-lake", "nauvis", -2374, 62, 764, 180, 5),
-	};	private ClientGameTestContext context;
+		// A far jump within a planet: what is between the loaded chunks and the far land comes last.
+		new Spot("nauvis-jump", "nauvis", -210, 80, 1310, 180, 20),
+	};
+
+	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
 	/** All of it is looked at before it fails. */
 	private final List<String> wrong = new ArrayList<>();
@@ -77,7 +81,7 @@ public final class FarLandClientTest implements FabricClientGameTest {
 				command(String.format(Locale.ROOT, "execute in %s run tp @a %d %d %d %d %d", Surfaces.dimension(surface).identifier(), s.x, s.y, s.z, s.yaw, s.pitch));
 				context.waitFor(mc -> Surfaces.of(mc.level) == surface, 400);
 
-				for (int wait : new int[] {60, 200, 400}) {
+				for (int wait : s.name.endsWith("jump") ? new int[] {60, 200, 400, 800} : new int[] {60, 200, 400}) {
 					context.waitTicks(wait);
 					Path shot = context.takeScreenshot(TestScreenshotOptions.of("far-" + (with ? "with" : "without") + "-" + s.name + "-" + wait).withSize(1600, 900));
 					blue.merge(s.name, blue(shot), Math::max);
@@ -100,7 +104,7 @@ public final class FarLandClientTest implements FabricClientGameTest {
 		Throughput.LOG.info("FAR all well");
 	}
 
-	/** Share of a picture in the flat colour that far water has by day. */
+	/** Share of a picture in the flat colour that far water has, by day or by night. */
 	private static double blue(Path picture) {
 		try {
 			BufferedImage im = ImageIO.read(picture.toFile());
@@ -112,7 +116,7 @@ public final class FarLandClientTest implements FabricClientGameTest {
 					int r = c >> 16 & 255;
 					int g = c >> 8 & 255;
 					int b = c & 255;
-					n += Math.abs(r - 39) < 9 && Math.abs(g - 78) < 9 && Math.abs(b - 104) < 9 ? 1 : 0;
+					n += near(r, g, b, 39, 78, 104) || near(r, g, b, 15, 36, 71) ? 1 : 0;
 				}
 			}
 
@@ -120,6 +124,10 @@ public final class FarLandClientTest implements FabricClientGameTest {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
+	}
+
+	private static boolean near(int r, int g, int b, int toR, int toG, int toB) {
+		return Math.abs(r - toR) < 9 && Math.abs(g - toG) < 9 && Math.abs(b - toB) < 9;
 	}
 
 	/** A world saved by another version: whoever joins is told, nothing runs, and nothing is written over it. */
