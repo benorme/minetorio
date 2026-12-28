@@ -4,8 +4,10 @@ import dev.throughput.Names;
 import dev.throughput.client.SimClient;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -35,6 +37,7 @@ public final class Facts {
 		default -> "Nothing to do";
 		};
 		case Layout.STATUS_WAIT_INPUT -> switch (d.entityClass()) {
+		case Layout.CLASS_BOILER -> "Waiting for water";
 		case Layout.CLASS_LAB -> "Waiting for packs";
 		case Layout.CLASS_CRAFTER -> "Waiting for ingredients";
 		default -> "Waiting for items";
@@ -44,12 +47,17 @@ public final class Facts {
 		};
 	}
 
-	public static List<Line> lines(EntityDetail d, SimClient sim, Protos p) {
+	/** All but the keys {@code without}. */
+	public static List<Line> lines(EntityDetail d, SimClient sim, Protos p, int... without) {
 		List<Line> out = new ArrayList<>();
 		int wires = 0;
 		String fluid = null;
 
 		for (EntityDetail.Fact f : d.facts()) {
+			if (Arrays.stream(without).anyMatch(k -> k == f.key())) {
+				continue;
+			}
+
 			switch (f.key()) {
 			// An entity says more than its coordinates; those only serve for bare ground.
 			case Layout.FACT_PICKUP_X, Layout.FACT_PICKUP_Z, Layout.FACT_DROP_X, Layout.FACT_DROP_Z -> {
@@ -95,6 +103,21 @@ public final class Facts {
 		case Layout.FACT_NET_CAPACITY -> "Can store";
 		case Layout.FACT_CHARGE -> "Charge";
 		case Layout.FACT_CHARGE_CAPACITY -> "Holds";
+		case Layout.FACT_HAND_LIMIT -> "Hand limit";
+		case Layout.FACT_LEAVE_LISTED -> "Filters leave out";
+		case Layout.FACT_LANES -> "Takes from";
+		case Layout.FACT_IN_SIDE -> "Input first";
+		case Layout.FACT_OUT_SIDE -> "Output first";
+		case Layout.FACT_SPLIT_FILTER -> "Filter";
+		case Layout.FACT_STORE -> "Works on";
+		case Layout.FACT_PRODUCED -> "Gives";
+		case Layout.FACT_TEMPERATURE -> "Temperature";
+		case Layout.FACT_PUMP_FLOW -> "Moves a second";
+		case Layout.FACT_MADE -> "Makes a second";
+		case Layout.FACT_OFFERED -> "Could give";
+		case Layout.FACT_BURNING -> "Burning";
+		case Layout.FACT_NEIGHBOURS -> "Working neighbours";
+		case Layout.FACT_HEAT_OUTPUT -> "Heat given";
 		default -> "Fact " + key;
 		};
 	}
@@ -108,7 +131,25 @@ public final class Facts {
 			return String.format(Locale.ROOT, "%.0f items/s", v * 60 * 8 / 256.0);
 		}
 
+		switch (f.key()) {
+		case Layout.FACT_HAND_LIMIT -> {
+			return v == 0 ? "none" : Long.toString(v);
+		}
+		case Layout.FACT_LEAVE_LISTED -> {
+			return v == 0 ? "no" : "yes";
+		}
+		case Layout.FACT_LANES -> {
+			return v == 1 ? "left lane" : v == 2 ? "right lane" : v == 0 ? "no lane" : "both lanes";
+		}
+		case Layout.FACT_IN_SIDE, Layout.FACT_OUT_SIDE -> {
+			return v == 0 ? "left" : v == 1 ? "right" : "neither";
+		}
+		default -> {
+		}
+		}
+
 		return switch (f.unit()) {
+		case Layout.UNIT_TEMPERATURE -> String.format(Locale.ROOT, "%,.0f \u00b0C", v / 100.0);
 		case Layout.UNIT_FRACTION -> String.format(Locale.ROOT, "%.0f%%", v * 100 / 65536.0);
 		case Layout.UNIT_MICROJOULE -> scaled(v / 1e6, "J");
 		case Layout.UNIT_POWER -> scaled(v * 60 / 1e6, "W");
@@ -131,6 +172,12 @@ public final class Facts {
 
 	private static String name(Names.Kind kind, String prototype) {
 		return Names.of(kind, prototype).getString();
+	}
+
+	/** Ticks as seconds, without needless zeros. */
+	static String seconds(int ticks) {
+		String s = String.format(Locale.ROOT, "%.2f", ticks / 60.0);
+		return s.endsWith(".00") ? s.substring(0, s.length() - 3) : s;
 	}
 
 	static String scaled(double v, String unit) {

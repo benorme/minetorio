@@ -55,7 +55,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 4
+#define TP_ABI_VERSION 5
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -212,6 +212,7 @@ extern "C" {
 #define TP_UNIT_RESOURCE 10
 #define TP_UNIT_TECH 11
 #define TP_UNIT_NETWORK 12
+#define TP_UNIT_TEMPERATURE 13
 #define TP_FACT_PICKUP_ENTITY 1
 #define TP_FACT_PICKUP_X 2
 #define TP_FACT_PICKUP_Z 3
@@ -248,6 +249,29 @@ extern "C" {
 #define TP_FACT_SPLIT_FILTER 34
 #define TP_FACT_STORE 35
 #define TP_FACT_PRODUCED 36
+#define TP_FACT_TEMPERATURE 60
+#define TP_FACT_PUMP_FLOW 61
+#define TP_FACT_MADE 62
+#define TP_FACT_OFFERED 63
+#define TP_FACT_BURNING 64
+#define TP_FACT_NEIGHBOURS 65
+#define TP_FACT_HEAT_OUTPUT 66
+#define TP_FACT_PUMP_FILTER 67
+#define TP_PART_CONTROL 1
+#define TP_PART_COMBINATOR 2
+#define TP_PART_SIGNALS 3
+#define TP_PART_DEVICE 4
+#define TP_PART_FLUIDS 5
+#define TP_PART_LOGISTIC_CHEST 6
+#define TP_PART_ROBOPORT 7
+#define TP_PART_LOGISTIC_NETWORK 8
+#define TP_PART_STOP 9
+#define TP_PART_RAIL_SIGNAL 10
+#define TP_PART_TRAIN 11
+#define TP_PART_STATIONS 12
+#define TP_PART_CARRIAGE 13
+#define TP_PART_RESEARCH 14
+#define TP_PART_BEACON 15
 #define TP_EV_SURFACE_CREATED 0
 #define TP_EV_TILES_CHANGED 1
 #define TP_EV_BUILT 2
@@ -333,6 +357,7 @@ extern "C" {
 #define TP_AC_SEND_TRAIN 73
 #define TP_AC_PART_TRAIN 74
 #define TP_AC_JOIN_TRAIN 75
+#define TP_AC_DROP_RESEARCH 80
 #define TP_AC_SET_PRIORITY 90
 #define TP_AC_SET_REBUILD 91
 #define TP_AC_DEBUG_HIVE 92
@@ -373,6 +398,7 @@ extern "C" {
 #define TP_TABLE_RESOURCES 7
 #define TP_TABLE_TECHS 8
 #define TP_TABLE_FORCES 20
+#define TP_TABLE_SIGNALS 21
 #define TP_RECIPE_PART 21
 #define TP_GROUND_SOIL 0
 #define TP_GROUND_TURF 1
@@ -438,6 +464,9 @@ int32_t  tp_frame_acquire(void *w, uint32_t view, const uint8_t **ptr, uint32_t 
 int32_t  tp_query_chunk(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
 int32_t  tp_query_entity(void *w, uint32_t entity, uint8_t *buf, uint32_t cap);
 int32_t  tp_proto_table(void *w, uint32_t kind, uint8_t *buf, uint32_t cap);
+/* The force a player belongs to, a row of TP_TABLE_FORCES. One the world was not
+ * told about is in the force marked there as the players' own. */
+int32_t  tp_player_force(void *w, uint16_t player);
 int32_t  tp_stats(void *w, uint8_t *buf, uint32_t cap);
 
 #ifdef __cplusplus

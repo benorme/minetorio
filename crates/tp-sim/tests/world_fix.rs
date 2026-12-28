@@ -396,6 +396,50 @@ fn players_act_for_their_own_force_and_use_what_it_unlocked() {
 }
 
 #[test]
+fn queued_research_is_dropped_by_the_players_of_its_force() {
+    let mut p = t::protos();
+    let mut techs: Vec<_> = p.techs.iter().map(|(n, r)| (n.to_string(), r.clone())).collect();
+    techs.iter_mut().for_each(|t| (t.1.needs.clear(), t.1.max_level = 9).1);
+    p.techs = Table::new(techs).unwrap();
+    p.index();
+    let mut b = WorldBuilder::new(std::sync::Arc::new(p), 1);
+    b.surface("", Pos::new(0, 0), Day::default());
+    b.default_force(ForceId(1));
+    b.player(PlayerId(7), ForceId(0));
+    let mut w = b.finish();
+    let mut seq = 0;
+    let mut act = |w: &mut World, player: u16, kind: ActionKind| {
+        seq += 1;
+        w.push_action(Action { tick: w.now(), player: PlayerId(player), seq, kind }).unwrap();
+        w.tick();
+        let mut ev = vec![];
+        w.drain_events(&mut ev);
+        ev.into_iter().find_map(|e| if let Event::ActionRejected { reason, .. } = e { Some(reason) } else { None })
+    };
+    let (a, b) = (TechId(0), TechId(1));
+    let line = |w: &World, f| (w.force(ForceId(f)).unwrap().current, w.force(ForceId(f)).unwrap().queue.clone());
+    for player in [7, 1] {
+        for t in [a, b, a, b] {
+            assert_eq!(act(&mut w, player, ActionKind::SetResearch { force: ForceId::NONE, tech: t, queue: true }), None);
+        }
+    }
+    let drop = |force, tech| ActionKind::DropResearch { force: ForceId(force), tech };
+    // The other force's queue is out of reach, and stays as it was.
+    assert_eq!(act(&mut w, 1, drop(0, a)), Some(Reject::WrongForce as u8));
+    // Two players of one force at once: each takes one entry off, the last first.
+    assert_eq!((act(&mut w, 1, drop(1, b)), line(&w, 1)), (None, (a, vec![b, a])));
+    assert_eq!((act(&mut w, 2, drop(1, b)), line(&w, 1)), (None, (a, vec![a])));
+    assert_eq!(act(&mut w, 2, drop(1, b)), Some(Reject::NotSupported as u8));
+    assert_eq!((act(&mut w, 2, drop(1, a)), line(&w, 1)), (None, (a, vec![])));
+    assert_eq!((act(&mut w, 2, drop(1, a)), line(&w, 1)), (None, (TechId::NONE, vec![])));
+    assert_eq!(act(&mut w, 2, ActionKind::DropResearch { force: ForceId(1), tech: TechId::NONE }), Some(Reject::NotSupported as u8));
+    // What is under way gives way to the next.
+    assert_eq!(line(&w, 0), (a, vec![b, a, b]));
+    assert_eq!((act(&mut w, 7, drop(0, a)), line(&w, 0)), (None, (a, vec![b, b])));
+    assert_eq!((act(&mut w, 7, drop(0, a)), line(&w, 0)), (None, (b, vec![b])));
+}
+
+#[test]
 fn given_items_name_the_action_they_answer() {
     let mut d = Driver::new(t::protos());
     d.build("bin", 0, 0);

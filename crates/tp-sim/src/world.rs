@@ -818,6 +818,10 @@ impl World {
                 let force = self.acting_force(player, force)?; // world-fix
                 self.set_research(force, tech, queue)?
             }
+            ActionKind::DropResearch { force, tech } => {
+                let force = self.acting_force(player, force)?;
+                self.drop_research(force, tech)?
+            }
             ActionKind::SetDay { surface, day } => {
                 self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?.day = day;
             }

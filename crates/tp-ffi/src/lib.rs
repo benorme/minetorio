@@ -11,6 +11,7 @@ mod frames;
 mod guard;
 pub mod layout;
 mod live;
+mod parts;
 mod real;
 mod sections;
 mod synth;
@@ -404,6 +405,11 @@ pub unsafe extern "C" fn tp_proto_table(w: *mut c_void, kind: u32, buf: *mut u8,
         let data = h.read()?.table(kind);
         data.map_or_else(|| fail(E_ARG, "no such table"), |d| output(&d, buf, cap))
     }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tp_player_force(w: *mut c_void, player: u16) -> i32 {
+    code(on_world(w, |h| Ok(h.read()?.player_force(player) as i32)))
 }
 
 #[no_mangle]

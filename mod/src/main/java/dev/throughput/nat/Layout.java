@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 4;
+	public static final int ABI_VERSION = 5;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -180,6 +180,7 @@ public final class Layout {
 	public static final int UNIT_RESOURCE = 10;
 	public static final int UNIT_TECH = 11;
 	public static final int UNIT_NETWORK = 12;
+	public static final int UNIT_TEMPERATURE = 13;
 
 	public static final int FACT_PICKUP_ENTITY = 1;
 	public static final int FACT_PICKUP_X = 2;
@@ -217,6 +218,30 @@ public final class Layout {
 	public static final int FACT_SPLIT_FILTER = 34;
 	public static final int FACT_STORE = 35;
 	public static final int FACT_PRODUCED = 36;
+	public static final int FACT_TEMPERATURE = 60;
+	public static final int FACT_PUMP_FLOW = 61;
+	public static final int FACT_MADE = 62;
+	public static final int FACT_OFFERED = 63;
+	public static final int FACT_BURNING = 64;
+	public static final int FACT_NEIGHBOURS = 65;
+	public static final int FACT_HEAT_OUTPUT = 66;
+	public static final int FACT_PUMP_FILTER = 67;
+
+	public static final int PART_CONTROL = 1;
+	public static final int PART_COMBINATOR = 2;
+	public static final int PART_SIGNALS = 3;
+	public static final int PART_DEVICE = 4;
+	public static final int PART_FLUIDS = 5;
+	public static final int PART_LOGISTIC_CHEST = 6;
+	public static final int PART_ROBOPORT = 7;
+	public static final int PART_LOGISTIC_NETWORK = 8;
+	public static final int PART_STOP = 9;
+	public static final int PART_RAIL_SIGNAL = 10;
+	public static final int PART_TRAIN = 11;
+	public static final int PART_STATIONS = 12;
+	public static final int PART_CARRIAGE = 13;
+	public static final int PART_RESEARCH = 14;
+	public static final int PART_BEACON = 15;
 
 	public static final byte EV_SURFACE_CREATED = 0;
 	public static final byte EV_TILES_CHANGED = 1;
@@ -306,6 +331,7 @@ public final class Layout {
 	public static final byte AC_SEND_TRAIN = 73;
 	public static final byte AC_PART_TRAIN = 74;
 	public static final byte AC_JOIN_TRAIN = 75;
+	public static final byte AC_DROP_RESEARCH = 80;
 	public static final byte AC_SET_PRIORITY = 90;
 	public static final byte AC_SET_REBUILD = 91;
 	public static final byte AC_DEBUG_HIVE = 92;
@@ -348,6 +374,7 @@ public final class Layout {
 	public static final int TABLE_RESOURCES = 7;
 	public static final int TABLE_TECHS = 8;
 	public static final int TABLE_FORCES = 20;
+	public static final int TABLE_SIGNALS = 21;
 	public static final int RECIPE_PART = 21;
 
 	public static final int GROUND_SOIL = 0;

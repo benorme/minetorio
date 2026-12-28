@@ -16,7 +16,7 @@ cannot be read from the repository.
 - **Exporter**, format 3. **Importer** (`tp-import`), formats 2 and 3: belts,
   machines, power, research, robots, railways. `tp-cli census | check | protos |
   import | check-world | run | checksum | bench`.
-- **Bridge** (`tp-ffi`), ABI 4: frames as versioned sections per chunk, an item
+- **Bridge** (`tp-ffi`), ABI 5: frames as versioned sections per chunk, an item
   radius, records for robots, carriages, signals and standing belts; wires and
   track in the chunk query.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
@@ -415,15 +415,16 @@ under and what he said; `art/review/sheet-NN.json` are the sheets sent.
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel.tps`, snapshot version 8. A change of version means importing
-  again; there is no migration.
+  `local/world/huel.tps`. The file of 27 December (snapshot version 8) is too old to load, and
+  was made before beacons kept their modules and poles carried power: import again. A change of
+  version always means that; there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
   `6`, which are no longer there and are skipped. The `trace-m-*` recordings (drills, furnaces, assemblers,
   arms, labs, boiler, pumpjack) are there too, and nothing on `main` reads them.
 - **Fixtures.** After changing a wire format or snapshot, rewrite the files both
-  languages test with: `TP_BLESS=1 cargo test -p tp-ffi`. Kinds from tag 40 up are in
-  `golden-wire-later.txt`, the rest in `golden-wire.txt`. Changing the ABI means changing `layout.rs`,
+  languages test with: `TP_BLESS=1 cargo test -p tp-ffi`. Every kind has a line
+  in `golden-wire.txt`. Changing the ABI means changing `layout.rs`,
   `throughput.h` and `Layout.java` together; a test compares them.
 - **Build profiles.** `release` is thin LTO without debug info. The library for the
   jar should be built with `--profile dist`; `mod/build.gradle` still builds

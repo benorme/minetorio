@@ -426,8 +426,7 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
     (actions, events)
 }
 
-/// Kinds of the later subsystems, numbered from a block of ten each. They have a
-/// golden file of their own until the Java side knows them.
+/// Kinds of the later subsystems, numbered from a block of ten each.
 fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
     use tp_circuit::{Cmp, Condition, Op, Operand, Params, Sel, SignalId};
     use tp_sim::control::{Control, DeviceSettings, PanelMessage};
@@ -493,6 +492,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEND_TRAIN, ActionKind::SendTrain { entity: e, record: 2 }),
         (AC_PART_TRAIN, ActionKind::PartTrain { entity: e }),
         (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
+        (AC_DROP_RESEARCH, ActionKind::DropResearch { force: ForceId(1), tech: TechId(0x1D1E) }),
         // --- combat ---
         (AC_SET_PRIORITY, ActionKind::SetPriority { entity: e, targets: vec![proto, EntityProtoId(0x2F30)], only: true }),
         (AC_SET_REBUILD, ActionKind::SetRebuild { force: ForceId(1), on: true }),
@@ -544,8 +544,8 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
     (actions, events)
 }
 
-#[test]
-fn later_kinds_round_trip() {
+/// The golden lines of the later kinds.
+fn later_lines() -> String {
     let (actions, events) = later_samples();
     let mut text = String::new();
     // Every tag past the first block that decodes has a sample here.
@@ -569,11 +569,7 @@ fn later_kinds_round_trip() {
         assert_eq!((w.buf[0], Event::load(&mut Reader::new(&w.buf))), (tag, Ok(e)));
         text += &format!("event {tag} {}\n", hex(&w.buf));
     }
-    let file = resource("golden-wire-later.txt");
-    if blessing() {
-        std::fs::write(&file, &text).unwrap();
-    }
-    assert_eq!(std::fs::read_to_string(&file).expect("golden file; TP_BLESS=1 writes it"), text, "the wire format changed");
+    text
 }
 
 fn hex(b: &[u8]) -> String {
@@ -608,7 +604,8 @@ fn golden_wire_file_round_trips_every_kind() {
     assert!(Event::load(&mut Reader::new(&next(0, n_events))).is_err(), "add a sample");
     assert_eq!((AC_SET_ORE + 1, EV_ORE_GONE + 1), (n_actions, n_events));
 
-    let text: String = lines.iter().map(|(k, b)| format!("{k} {}\n", hex(b))).collect();
+    let first: String = lines.iter().map(|(k, b)| format!("{k} {}\n", hex(b))).collect();
+    let text = first + &later_lines();
     let file = resource("golden-wire.txt");
     if blessing() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -787,7 +784,7 @@ fn demo_actions_events_and_queries() {
     let ev = w.events();
     let Event::EntityBuilt { entity, .. } = ev[0] else { panic!("{ev:?}") };
     assert_eq!(ev[1], Event::ActionRejected { player: PlayerId(0), seq: 1, reason: REJECT_BLOCKED });
-    assert_eq!(w.entity(entity.0).unwrap().len(), DETAIL_HEAD + 2);
+    assert_eq!(w.entity(entity.0).unwrap().len(), DETAIL_HEAD + 4);
     w.push(0, 0, 2, ActionKind::Mine { entity });
     w.tick();
     assert_eq!(w.entity(entity.0), Err(E_NOT_FOUND));
@@ -985,7 +982,7 @@ fn real_entity_detail_chunk_and_stats() {
     assert_eq!(u32_at(&d, input + INVENTORY + 4), 38);
     // A crate holds two stacks: 50 and 10.
     let c = w.entity(1).unwrap();
-    assert_eq!(c.len(), DETAIL_HEAD + INVENTORY + 4 * SLOT + 2);
+    assert_eq!(c.len(), DETAIL_HEAD + INVENTORY + 4 * SLOT + 4);
     assert_eq!(c[DETAIL_HEAD + 1], INV_SETTINGS);
     let slot = |i: usize| u32_at(&c, DETAIL_HEAD + INVENTORY + i * SLOT + 4);
     assert_eq!([slot(0), slot(1), slot(2)], [50, 10, 0]);
@@ -1162,9 +1159,25 @@ impl Detail {
             })
             .collect();
         let n = u16_at(&b, o) as usize;
-        assert_eq!(b.len(), o + 2 + n * FACT);
+        Detail::tail(&b);
         let facts = (0..n).map(|i| o + 2 + i * FACT).map(|o| (u16_at(&b, o), b[o + 2], u64_at(&b, o + 4) as i64)).collect();
         Detail { head: b[..DETAIL_HEAD].to_vec(), invs, facts }
+    }
+    /// The parts after the facts, which have to fill the rest exactly.
+    fn tail(b: &[u8]) -> Vec<(u16, Vec<u8>)> {
+        let slots = |o: usize| o + INVENTORY + u16_at(b, o + 4) as usize * SLOT;
+        let facts = (0..b[39]).fold(DETAIL_HEAD, |o, _| slots(o));
+        let mut o = facts + 2 + u16_at(b, facts) as usize * FACT;
+        let n = u16_at(b, o);
+        o += 2;
+        let parts = (0..n).map(|_| {
+            let (tag, len) = (u16_at(b, o), u32_at(b, o + 2) as usize);
+            o += 6 + len;
+            (tag, b[o - len..o].to_vec())
+        });
+        let parts = parts.collect();
+        assert_eq!(b.len(), o);
+        parts
     }
     fn inv(&self, role: u8) -> &(u8, u8, u16, Vec<(u16, u32, u16)>) {
         self.invs.iter().find(|i| i.0 == role).unwrap()
@@ -1403,6 +1416,108 @@ fn readers_do_not_disturb_a_powered_line() {
     });
     assert_eq!(busy.sum(), alone.sum());
     assert_eq!(busy.events(), alone.events());
+}
+
+#[test]
+fn each_player_has_the_force_the_world_gives_it() {
+    let mut b = tp_sim::WorldBuilder::new(Arc::new(protos()), 1);
+    b.surface("", Pos::new(0, 0), Day::default());
+    b.default_force(ForceId(2));
+    b.player(PlayerId(7), ForceId(0));
+    b.player(PlayerId(8), ForceId(1));
+    let file = Temp::new("sides");
+    std::fs::write(&file.0, b.finish().save()).unwrap();
+    let w = open_with(tp_world_load, file.str()).unwrap();
+    let of = |p| unsafe { tp_player_force(w.0, p) };
+    assert_eq!([of(7), of(8), of(1), of(u16::MAX)], [0, 1, 2, 2]);
+    assert_eq!(unsafe { tp_player_force(std::ptr::null_mut(), 7) }, E_ARG);
+}
+
+/// Poles report what their network does, on the player's own factory. Before
+/// the first tick after an import nothing has flowed yet.
+#[test]
+fn poles_of_the_real_world_report_their_network() {
+    let Some(bundle) = export() else { return eprintln!("skipped: no bundle") };
+    let mut world = tp_import::load_bundle(bundle).unwrap();
+    let poles = |w: &tp_sim::World| {
+        let mut all = vec![];
+        w.visit_entities(SurfaceId(0), tp_sim::surface::TileRect { x0: -20_000, y0: -20_000, w: 40_000, h: 40_000 }, |e, c| {
+            if c == Class::Pole {
+                all.push(e);
+            }
+        });
+        all.sort_unstable();
+        all
+    };
+    let ids = poles(&world);
+    let read = |r: &real::Real, id: EntityId| {
+        let d = Detail::read(crate::backend::Core::entity(r, id.0).unwrap());
+        [d.fact(FACT_NETWORK), d.fact(FACT_NET_DEMAND), d.fact(FACT_NET_SUPPLY)]
+    };
+    let before = real::Real::new(tp_sim::World::load(&world.save()).unwrap());
+    assert!(ids.iter().all(|p| read(&before, *p)[1..] == [0, 0]));
+    (0..5).for_each(|_| world.tick());
+    let after = real::Real::new(world);
+    let mut nets = std::collections::BTreeMap::new();
+    for p in &ids {
+        let [n, want, got] = read(&after, *p);
+        nets.entry(n).or_insert((0, p.0, want, got)).0 += 1;
+    }
+    let idle: usize = nets.values().filter(|n| n.2 == 0).map(|n| n.0).sum();
+    eprintln!("{} poles in {} networks; {idle} in networks nothing draws from; first pole {:?} {:?}", ids.len(), nets.len(), ids[0], read(&after, ids[0]));
+    nets.iter().filter(|n| n.1 .0 > 20 || n.1 .2 > 0).for_each(|n| eprintln!("  network {} (poles, first, wants, gets) {:?}", n.0, n.1));
+    let main = nets.values().max_by_key(|n| n.0).unwrap();
+    assert!(main.2 > 0 && main.3 > 0, "{main:?}");
+}
+
+/// The world `PartTest.java` and the client test of circuit screens open:
+/// every circuit device in a row, wired in red to a constant combinator.
+#[test]
+fn java_circuit_fixture_is_current() {
+    use tp_circuit::{Entry, Op, Operand, Params, Section};
+    let w = fixture("circuits.tps", || {
+        let mut w = World::new(Arc::new(tp_sim::testing_circuits::protos()), 7);
+        let mut seq = 0;
+        let mut act = |w: &mut World, kind| {
+            seq += 1;
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        };
+        act(&mut w, ActionKind::CreateSurface {});
+        w.tick();
+        tp_sim::testing::free_power(&mut w, SurfaceId(0));
+        for c in 0..36 {
+            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![TileId(1); 1024] });
+        }
+        let row = ["teller", "reckoner", "judge", "picker", "glim", "breaker", "klaxon", "slate", "crate"];
+        for (i, name) in row.iter().enumerate() {
+            let proto = w.protos().entity(name).unwrap();
+            let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
+            let pos = Pos::new(i as i32 * 3 * FX + pw * FX / 2, ph * FX / 2);
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: QualityId(0), force: ForceId(0) });
+        }
+        w.tick();
+        let sig = |w: &World, n: &str| w.protos().signals.named(n);
+        let (a, b) = (sig(&w, "sig-a"), sig(&w, "sig-b"));
+        let values: Vec<Entry> = vec![(a, 7), (b, -1200)];
+        act(&mut w, ActionKind::SetCombinator { entity: EntityId(0), params: Params::Constant { enabled: true, sections: vec![Section { active: true, values }] } });
+        let sum = Params::Arithmetic { first: Operand::signal(a), op: Op::Mul, second: Operand::constant(3), output: sig(&w, "sig-c") };
+        act(&mut w, ActionKind::SetCombinator { entity: EntityId(1), params: sum });
+        // From neighbour to neighbour, to stay in reach.
+        for i in 1..row.len() as u32 {
+            act(&mut w, ActionKind::WireSignal { a: (EntityId(i - 1), 0), b: (EntityId(i), 0), green: false, on: true });
+        }
+        w.tick();
+        let file = Temp::new("circuits-fixture");
+        std::fs::write(&file.0, w.save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    let refused = w.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
+    assert_eq!(refused, 0);
+    // The parts of a combinator that is wired: what it does, and its network.
+    let b = w.entity(1).unwrap();
+    let tail = Detail::tail(&b);
+    let tags: Vec<u16> = tail.iter().map(|p| p.0).collect();
+    assert_eq!(tags, [PART_COMBINATOR, PART_SIGNALS, PART_DEVICE]);
 }
 
 /// The snapshot `PoweredLineTest.java` opens.
@@ -1950,15 +2065,16 @@ fn chunks_list_all_track_that_touches_them() {
     assert!(outside > 0, "no curve left its footprint's chunks, so nothing was tested");
 }
 
+fn export() -> Option<PathBuf> {
+    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let near = || here.ancestors().map(|a| a.join("local/export/huel-v3")).find(|p| p.join("trains.jsonl").is_file());
+    std::env::var_os("TP_BUNDLE").map(PathBuf::from).or_else(near)
+}
 /// The same for the player's own railways, when there is an export: set
 /// `TP_BUNDLE`, or keep it under `local/export/` here or in a folder above.
 #[test]
 fn chunks_list_all_track_of_the_real_world() {
-    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let near = || here.ancestors().map(|a| a.join("local/export/huel-v3")).find(|p| p.join("trains.jsonl").is_file());
-    let Some(bundle) = std::env::var_os("TP_BUNDLE").map(PathBuf::from).or_else(near) else {
-        return eprintln!("skipped: no bundle");
-    };
+    let Some(bundle) = export() else { return eprintln!("skipped: no bundle") };
     let (pieces, outside) = track_is_listed_where_it_lies(&tp_import::load_bundle(bundle).unwrap());
     eprintln!("{pieces} pieces, {outside} places outside their footprint's chunks");
     assert!(pieces > 1000);
@@ -2106,6 +2222,9 @@ impl Core for Faulty {
         self.inner.chunk(s, x, z, w)
     }
     fn entity(&self, id: u32) -> Option<Vec<u8>> { self.inner.entity(id) }
+    fn player_force(&self, _: u16) -> u8 {
+        0
+    }
     fn table(&self, kind: u32) -> Option<Vec<u8>> { self.inner.table(kind) }
     fn counts(&self) -> (u32, u32) { self.inner.counts() }
     fn stage_times(&self) -> StageTimes { self.inner.stage_times() }

@@ -138,6 +138,22 @@ impl World {
         let s = self.ents.info(id)?.surface.idx();
         self.rails.nets.get(s)?.rail.signal_state(self.rails.signals[i].signal)
     }
+    /// The block a signal guards: its number, whether a train is in it, and the
+    /// first carriage of the train that has claimed it, or `NONE`.
+    pub fn signal_block(&self, id: EntityId) -> Option<(u32, bool, EntityId)> {
+        let (Class::RailSignal, i) = self.ents.locate(id)? else { return None };
+        let net = self.rails.nets.get(self.ents.info(id)?.surface.idx())?;
+        let b = net.rail.signal_block(self.rails.signals[i].signal)?;
+        let by = net.rail.block_claimant(b);
+        let first = net.trains.get(by.idx()).and_then(|t| t.cars.first()).copied();
+        Some((b.0, net.rail.is_block_occupied(b), first.filter(|_| by.is_some()).unwrap_or(EntityId::NONE)))
+    }
+    /// Names of the stops on a surface, sorted, each once.
+    pub fn stop_names(&self, s: SurfaceId) -> Vec<String> {
+        let here = self.rails.stops.iter().filter(|x| self.ents.info(x.id).is_some_and(|i| i.surface == s));
+        let names: std::collections::BTreeSet<&str> = here.map(|x| self.rails.name_of(tp_rail::NameId(x.name))).collect();
+        names.into_iter().map(Into::into).collect()
+    }
     pub fn visit_signals(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(EntityId, SignalState)) {
         self.visit(s, r, |id, class, _| {
             if class == Class::RailSignal {

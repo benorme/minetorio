@@ -61,6 +61,8 @@ def bundleNatives = tasks.register('bundleNatives', Copy) {
 
 	from prebuilt != null ? new File(prebuilt.toString()) : new File(cargoTarget, "release/${nativeFile}")
 	into nativesDir.map { it.dir("natives/${nativeOs}-${nativeArch}") }
+	// The loader looks for this name, whatever a prebuilt one is called.
+	rename { nativeFile }
 }
 
 sourceSets.main.output.dir(nativesDir, builtBy: bundleNatives)
@@ -117,6 +119,15 @@ if (project.hasProperty('review')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg '-Dthroughput.test.review=true'
 		vmArg '-Dthroughput.test.only=FactoryClientTest'
+	}
+}
+
+// `-Pscreens=<bundle or .tps>` opens and edits the screens of things in a real factory.
+if (project.hasProperty('screens')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.screens=${project.property('screens')}"
+		vmArg '-Dthroughput.test.only=ScreensClientTest'
+		vmArg '-Xmx6G'
 	}
 }
 

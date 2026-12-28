@@ -29,6 +29,8 @@ pub struct Verified {
     /// Our network by the electric network of the source, for those that some
     /// machine is in alone.
     pub networks: BTreeMap<u64, u32>,
+    /// Beacons that hold modules here.
+    pub beacons: u64,
 }
 impl Verified {
     /// A difference with a known cause.
@@ -335,6 +337,18 @@ impl Check<'_> {
             // --- rail ---
             Class::Rail(_) | Class::RailSignal(_) | Class::TrainStop(_) | Class::RollingStock(_) => self.rail_entity(id, unit, e, body),
             _ => {}
+        }
+        for inv in body.inventories.iter().filter(|i| i.name.ends_with("_modules")) {
+            let Some(slots) = w.slots(id, role::MODULES) else { continue };
+            let ok = slots.iter().enumerate().all(|(i, ours)| {
+                let want = inv.slots.iter().find(|r| r.lead as usize == i + 1).map_or((ItemId::NONE, 0), |r| (r.item, r.count));
+                ours.count == want.1 && (want.1 == 0 || ours.item == want.0)
+            });
+            let what = if matches!(e.class, Class::Beacon(_)) { "beacon modules" } else { "modules" };
+            self.out.check(what, ok, || format!("{slots:?} instead of {} stacks, {unit}", inv.slots.len()));
+            if what == "beacon modules" && slots.iter().any(|s| s.count > 0) {
+                self.out.beacons += 1;
+            }
         }
         for inv in &body.inventories {
             let r = match &*inv.name {

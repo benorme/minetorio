@@ -137,7 +137,7 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         .chain([ROLE_TRASH, ROLE_AMMO, ROLE_CARGO])
         .filter_map(|role| {
             let slots = w.slots(id, role)?;
-            let settings = class == Class::Chest && role == ROLE_MAIN;
+            let settings = matches!(class, Class::Chest | Class::Stock) && role == ROLE_MAIN;
             let filter = |i: usize| if settings { w.filter(id, role, i as u16) } else { ItemId::NONE };
             Some(Inventory {
                 role,
@@ -243,10 +243,38 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
             facts.big(FACT_CHARGE, UNIT_MICROJOULE, w.accumulator_charge(id).unwrap_or(0) as u128);
             facts.big(FACT_CHARGE_CAPACITY, UNIT_MICROJOULE, *capacity as u128);
         }
+        EntityData::Pump { .. } => {
+            facts.big(FACT_PUMP_FLOW, UNIT_FLUID_AMOUNT, w.pump_moved(id).unwrap_or(0) as u128 * TICKS_PER_SECOND as u128);
+            if let Some(f) = w.pump_filter(id) {
+                facts.add(FACT_PUMP_FILTER, UNIT_FLUID, if f.is_some() { f.0 as i64 } else { -1 });
+            }
+        }
+        EntityData::Boiler { .. } => {
+            let v = w.boiler_view(id).expect("a boiler has a view");
+            facts.big(FACT_FUEL_ENERGY, UNIT_MICROJOULE, v.fuel_energy as u128);
+            facts.big(FACT_MADE, UNIT_FLUID_AMOUNT, v.made as u128 * TICKS_PER_SECOND as u128);
+        }
+        EntityData::Generator { .. } if class == Class::Generator => {
+            let v = w.generator_view(id).expect("a generator has a view");
+            facts.big(FACT_OFFERED, UNIT_POWER, v.offered as u128);
+        }
+        EntityData::Reactor { .. } => {
+            let v = w.reactor_view(id).expect("a reactor has a view");
+            d.progress = v.progress.min(0xFFFF) as u16;
+            facts.add(FACT_BURNING, UNIT_ITEM, if v.burning.is_some() { v.burning.0 as i64 } else { -1 });
+            facts.add(FACT_NEIGHBOURS, UNIT_COUNT, v.neighbours as i64);
+            facts.big(FACT_HEAT_OUTPUT, UNIT_POWER, v.output as u128);
+        }
         EntityData::Pole { .. } => w.wires(id).for_each(|p| facts.entity(FACT_WIRE, Some(p))),
         _ => {}
     }
 
+    if let Some(t) = w.heat_temp(id) {
+        facts.add(FACT_TEMPERATURE, UNIT_TEMPERATURE, t as i64);
+    }
+    if let Some(v) = w.roboport_view(id) {
+        invs.push(Inventory { role: ROLE_ROBOTS, flags: 0, bar: v.robots.len() as u16, slots: v.robots.iter().map(|s| (*s, ItemId::NONE)).collect() });
+    }
     if let Some(uj) = w.produced(id) {
         facts.big(FACT_PRODUCED, UNIT_POWER, uj as u128);
     }
@@ -290,5 +318,6 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         out.u8(0);
         out.i64(v);
     }
+    crate::parts::put(w, id, info, class, &mut out);
     out.buf
 }

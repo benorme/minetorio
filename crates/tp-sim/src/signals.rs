@@ -160,6 +160,10 @@ impl SignalProtos {
     pub fn is_known(&self, s: SignalId) -> bool {
         s.is_none() || s.is_special() || self.decode(s).is_some()
     }
+    /// Kind and index of each base, in id order.
+    pub fn bases(&self) -> &[(SignalKind, u16)] {
+        &self.of_base
+    }
     /// Signals that colour lamps, in display order.
     pub(crate) fn colours(&self) -> impl Iterator<Item = (SignalId, u32)> + '_ {
         let mapped = self.of_base.iter().filter(|b| b.0 == SignalKind::Virtual).map(|b| b.1 as usize);

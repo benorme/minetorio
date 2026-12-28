@@ -8,10 +8,15 @@ import dev.throughput.sim.Action;
 import dev.throughput.sim.SimEvent;
 import java.io.InputStream;
 import java.lang.foreign.MemorySegment;
+import java.nio.BufferUnderflowException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -56,6 +61,9 @@ class GoldenWireTest {
 			new SimEvent.ResearchFinished(1, 0x1D1E, 0x1F202122),
 			new SimEvent.OreGone(SURFACE, -5, 6));
 
+	/** Kinds past the first block are numbered in blocks of their own. */
+	private static final int LATER = 40;
+
 	private static List<byte[]> golden(String what) throws Exception {
 		List<byte[]> out = new ArrayList<>();
 
@@ -63,7 +71,7 @@ class GoldenWireTest {
 			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
 				String[] part = line.split(" ");
 
-				if (part[0].equals(what)) {
+				if (part[0].equals(what) && Integer.parseInt(part[1]) < LATER) {
 					assertEquals(out.size(), Integer.parseInt(part[1]), "kinds in order, without gaps");
 					out.add(HexFormat.of().parseHex(part[2]));
 				}
@@ -108,6 +116,212 @@ class GoldenWireTest {
 		assertEquals(EVENTS, all);
 	}
 
+	private static final int OTHER = 0x05060708;
+
+	private static Circuit.Condition when() {
+		return new Circuit.Condition(new Circuit.Operand(0x0A0B0C01, 0, Circuit.RED), Circuit.CMP.indexOf("\u2265"),
+				new Circuit.Operand(Circuit.NO_SIGNAL, -9, Circuit.BOTH));
+	}
+
+	/** By kind. The values mirror {@code later_samples()} in {@code crates/tp-ffi/src/tests.rs}. */
+	private static Map<Integer, Action> laterActions() {
+		Circuit.Control control = new Circuit.Control();
+		control.gated = true;
+		control.when = when();
+		control.input = Circuit.GREEN;
+		control.output = Circuit.RED;
+		control.reads = 0x0D0E0F;
+		control.sets = 0x11;
+		control.signals = new int[] {0x0A0B0C02, 0x0A0B0C03, Circuit.NO_SIGNAL, Circuit.EACH};
+		control.sides.add(when());
+
+		Circuit.Arithmetic sum = new Circuit.Arithmetic();
+		sum.first = new Circuit.Operand(0x0A0B0C04, 0, Circuit.BOTH);
+		sum.op = Circuit.OPS.indexOf("<<");
+		sum.second = new Circuit.Operand(Circuit.NO_SIGNAL, 3, Circuit.BOTH);
+		sum.output = 0x0A0B0C05;
+
+		Circuit.Message low = new Circuit.Message();
+		low.when = when();
+		low.icon = 0x0A0B0C06;
+		low.text = "low";
+		Circuit.Panel panel = new Circuit.Panel();
+		panel.alwaysShow = true;
+		panel.messages.add(low);
+
+		Requests.Section ammo = new Requests.Section();
+		ammo.multiplier = 0x18000;
+		ammo.group = "ammo";
+		ammo.filters.add(new Requests.Filter(0x2324, 1, 0x2526, Requests.NO_MAX));
+		Requests.Rules rules = new Requests.Rules();
+		rules.fromBuffers = true;
+		rules.trashUnrequested = true;
+
+		Schedule.Wait load = new Schedule.Wait(false, Schedule.Kind.ITEMS);
+		load.what = 0x2324;
+		load.quality = 1;
+		load.cmp = Schedule.CMP.indexOf("\u2265");
+		load.count = 500;
+		Schedule.Wait idle = new Schedule.Wait(true, Schedule.Kind.INACTIVITY);
+		idle.amount = 0x2526;
+		Schedule.Stop yard = new Schedule.Stop("yard");
+		yard.wait.addAll(List.of(load, idle));
+		Schedule.Stop refuel = new Schedule.Stop("");
+		refuel.rail = OTHER;
+		refuel.temporary = true;
+		refuel.byInterrupt = true;
+		Schedule.Wait dry = new Schedule.Wait(false, Schedule.Kind.CIRCUIT);
+		dry.when = when();
+		Schedule.Interrupt interrupt = new Schedule.Interrupt("dry");
+		interrupt.when.add(dry);
+		interrupt.targets.add(refuel);
+		interrupt.insideInterrupt = true;
+		Schedule schedule = new Schedule();
+		schedule.stops.add(yard);
+		schedule.interrupts.add(interrupt);
+
+		Action.WireEnd a = new Action.WireEnd(ENTITY, 0);
+		Action.WireEnd b = new Action.WireEnd(OTHER, 1);
+		return Map.ofEntries(
+				Map.entry(40, Action.wireSignal(a, b, true, false)),
+				Map.entry(41, Action.wireCopper(new Action.WireEnd(ENTITY, 1), new Action.WireEnd(OTHER, 0), true)),
+				Map.entry(42, Action.setControl(ENTITY, control)),
+				Map.entry(43, Action.setCombinator(ENTITY, sum)),
+				Map.entry(44, Action.setDevice(ENTITY, panel)),
+				Map.entry(45, Action.setFiltering(ENTITY, true)),
+				Map.entry(50, Action.setPumpFilter(ENTITY, 0x2122)),
+				Map.entry(60, Action.setRequests(ENTITY, List.of(ammo))),
+				Map.entry(61, Action.setRequestRules(ENTITY, rules)),
+				Map.entry(62, Action.setStorageFilter(ENTITY, 0x2324, 255)),
+				Map.entry(63, Action.placeGhost(SURFACE, 0x090A, X, Z, 12, 2, 1)),
+				Map.entry(64, Action.cancelGhost(0x25262728)),
+				Map.entry(65, Action.markDeconstruct(ENTITY, true)),
+				Map.entry(70, Action.setStop(ENTITY, "yard", 3, 60, true)),
+				Map.entry(71, Action.setSchedule(ENTITY, schedule, 1)),
+				Map.entry(72, Action.setTrainManual(ENTITY, true)),
+				Map.entry(73, Action.sendTrain(ENTITY, 2)),
+				Map.entry(74, Action.partTrain(ENTITY)),
+				Map.entry(75, Action.joinTrain(ENTITY)),
+				Map.entry(80, Action.dropResearch(1, 0x1D1E)));
+	}
+
+	private static Map<Integer, String> laterGolden(String what) throws Exception {
+		Map<Integer, String> out = new TreeMap<>();
+
+		try (InputStream in = GoldenWireTest.class.getResourceAsStream("/golden-wire.txt")) {
+			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+				String[] part = line.split(" ");
+
+				if (part[0].equals(what) && Integer.parseInt(part[1]) >= LATER) {
+					out.put(Integer.parseInt(part[1]), part[2]);
+				}
+			}
+		}
+
+		return out;
+	}
+
+	@Test
+	void laterActionsEncodeToo() throws Exception {
+		Map<Integer, String> golden = laterGolden("action");
+		// Circuits, fluids, robots, rail and research. Later blocks come with bindings of their own.
+		golden.keySet().removeIf(kind -> kind >= 90);
+		Map<Integer, Action> ours = laterActions();
+		assertEquals(golden.keySet(), new TreeMap<>(ours).keySet());
+		golden.forEach((kind, bytes) -> {
+			assertEquals((int) kind, ours.get(kind).kind());
+			assertEquals(bytes, HexFormat.of().formatHex(ours.get(kind).encode(0x1122334455L, 0x1314, 0x15161718)), "action " + kind);
+		});
+	}
+
+	/** Screens read settings back in the same encoding, so reading must undo writing. */
+	@Test
+	void settingsReadBackAsWritten() {
+		Map<Integer, Action> actions = laterActions();
+		same(actions.get(42), in -> Action.setControl(ENTITY, Circuit.Control.read(in)));
+		same(actions.get(43), in -> Action.setCombinator(ENTITY, Circuit.Params.read(in)));
+		same(actions.get(44), in -> Action.setDevice(ENTITY, Circuit.Device.read(in)));
+		same(actions.get(60), in -> Action.setRequests(ENTITY, in.list(Requests.Section::read)));
+		same(actions.get(71), in -> Action.setSchedule(ENTITY, Schedule.read(in), in.i32()));
+
+		for (int mode = 0; mode < Circuit.Selector.MODES.size(); mode++) {
+			for (boolean flag : new boolean[] {false, true}) {
+				Circuit.Selector s = new Circuit.Selector();
+				s.mode = mode;
+				s.high = flag;
+				s.qualityFromSignal = flag;
+				s.qualityBase = 77;
+				s.signals = new int[] {5, Circuit.NO_SIGNAL, 7};
+				same(Action.setCombinator(ENTITY, s), in -> Action.setCombinator(ENTITY, Circuit.Params.read(in)));
+			}
+		}
+
+		for (Schedule.Kind kind : Schedule.Kind.values()) {
+			Schedule.Stop stop = new Schedule.Stop("a \u00fc b");
+			stop.wait.add(new Schedule.Wait(true, kind));
+			Schedule s = new Schedule();
+			s.stops.add(stop);
+			same(Action.setSchedule(ENTITY, s, 0), in -> Action.setSchedule(ENTITY, Schedule.read(in), in.i32()));
+		}
+
+		Circuit.Decider d = new Circuit.Decider();
+		d.tests.add(new Circuit.Test());
+		d.outputs.add(new Circuit.Output());
+		d.otherwise.add(new Circuit.Output());
+		same(Action.setCombinator(ENTITY, d), in -> Action.setCombinator(ENTITY, Circuit.Params.read(in)));
+		Circuit.Constant c = new Circuit.Constant();
+		Circuit.Section section = new Circuit.Section();
+		section.values.add(new Circuit.Value(9, -4));
+		c.sections.add(section);
+		same(Action.setCombinator(ENTITY, c), in -> Action.setCombinator(ENTITY, Circuit.Params.read(in)));
+
+		for (Circuit.Device s : List.of(new Circuit.Plain(), new Circuit.Lamp(), new Circuit.Speaker(), new Circuit.Panel(), new Circuit.Switch())) {
+			same(Action.setDevice(ENTITY, s), in -> Action.setDevice(ENTITY, Circuit.Device.read(in)));
+		}
+	}
+
+	private static void same(Action a, Function<Bytes.In, Action> read) {
+		Bytes.In in = new Bytes.In(a.payload());
+		assertEquals(ENTITY, in.i32());
+		assertEquals(HexFormat.of().formatHex(a.payload()), HexFormat.of().formatHex(read.apply(in).payload()));
+		assertEquals(0, in.left());
+	}
+
+	@Test
+	void damagedSettingsAreRefusedNotGuessed() {
+		byte[] whole = laterActions().get(71).payload();
+
+		for (int n = 4; n < whole.length; n++) {
+			byte[] cut = Arrays.copyOf(whole, n);
+			assertThrows(BufferUnderflowException.class, () -> {
+				Bytes.In in = new Bytes.In(cut);
+				in.i32();
+				Schedule.read(in);
+				in.i32();
+			}, "cut at " + n);
+		}
+	}
+
+	@Test
+	void theCurrentStopKeepsItsPlaceWhenAScheduleIsRearranged() {
+		Schedule s = new Schedule();
+		List.of("a", "b", "c", "d").forEach(n -> s.stops.add(new Schedule.Stop(n)));
+		int at = s.move(0, 1, 0);
+		assertEquals("a", s.stops.get(at).station);
+		at = s.move(3, 0, at);
+		assertEquals("a", s.stops.get(at).station);
+		at = s.move(0, -1, at);
+		assertEquals("a", s.stops.get(at).station);
+		at = s.remove(0, at);
+		assertEquals("a", s.stops.get(at).station);
+		at = s.remove(at, at);
+		assertEquals("c", s.stops.get(at).station);
+		at = s.remove(at, at);
+		assertEquals(0, at);
+		s.remove(0, at);
+		assertEquals(0, s.stops.size());
+	}
+
 	/** Kinds past the first block, numbered in blocks of their own. */
 	@Test
 	void laterEventsDecodeToo() throws Exception {
@@ -136,15 +350,7 @@ class GoldenWireTest {
 				new SimEvent.AsteroidHit(7, -5, 6, 100),
 				new SimEvent.PlatformPassed(7, 3));
 		List<SimEvent> got = new ArrayList<>();
-		StringBuilder all = new StringBuilder();
-
-		try (InputStream in = GoldenWireTest.class.getResourceAsStream("/golden-wire-later.txt")) {
-			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
-				if (line.startsWith("event ")) {
-					all.append(line.split(" ")[2]);
-				}
-			}
-		}
+		String all = String.join("", laterGolden("event").values());
 
 		// All in one buffer, so a wrong length would derail the next.
 		SimEvent.decode(MemorySegment.ofArray(HexFormat.of().parseHex(all)), got::add);

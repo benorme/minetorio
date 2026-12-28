@@ -389,6 +389,12 @@ impl World {
             _ => 0,
         })
     }
+    /// The one fluid a pump may move, `NONE` for any. `None` for all but pumps
+    /// between two pipes.
+    pub fn pump_filter(&self, id: EntityId) -> Option<FluidId> {
+        let Some((Class::Pump, i)) = self.ents.locate(id) else { return None };
+        (self.fluid_boxes(id) == 2).then(|| self.pipes.pumps[i].filter)
+    }
     pub(crate) fn pump_clock(&self, i: usize) -> ClockId {
         self.pipes.pumps[i].clock
     }

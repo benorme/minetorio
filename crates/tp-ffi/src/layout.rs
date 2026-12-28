@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -191,7 +191,8 @@ pub const RAIL_OTHER: u8 = 5;
 //   48 draw u64 (electric draw at full power, micro-joules per tick)
 //   56 status u8 (STATUS_*), pad u8[3]
 // then per inventory an INVENTORY head and `n_slots` SLOT records,
-// then n_facts u16 and FACT records. Ignore bytes after that.
+// then n_facts u16 and FACT records, then n_parts u16 and per part tag u16
+// (PART_*), len u32 and that many bytes; see `parts.rs`. Skip unknown tags.
 pub const DETAIL_HEAD: usize = 60;
 // role u8 (ROLE_*), flags u8 (INV_*), bar u16, n_slots u16
 pub const INVENTORY: usize = 6;
@@ -315,6 +316,8 @@ pub const UNIT_ENTITY: u8 = 9;
 pub const UNIT_RESOURCE: u8 = 10;
 pub const UNIT_TECH: u8 = 11;
 pub const UNIT_NETWORK: u8 = 12;
+/// 1/100 degree
+pub const UNIT_TEMPERATURE: u8 = 13;
 
 /// Where an arm, drill or loader takes from and gives to. The entity is what
 /// covers that point now, -1 for bare ground.
@@ -367,6 +370,35 @@ pub const FACT_SPLIT_FILTER: u16 = 34;
 pub const FACT_STORE: u16 = 35;
 /// What a generator or solar panel gave in the last tick.
 pub const FACT_PRODUCED: u16 = 36;
+/// Of a heat buffer.
+pub const FACT_TEMPERATURE: u16 = 60;
+/// What a pump moves, and a boiler makes, a second.
+pub const FACT_PUMP_FLOW: u16 = 61;
+pub const FACT_MADE: u16 = 62;
+/// What a generator could give.
+pub const FACT_OFFERED: u16 = 63;
+/// A reactor's fuel, working neighbours and heat given.
+pub const FACT_BURNING: u16 = 64;
+pub const FACT_NEIGHBOURS: u16 = 65;
+pub const FACT_HEAT_OUTPUT: u16 = 66;
+/// The one fluid a pump may move. Its pipes may be for one fluid without it.
+pub const FACT_PUMP_FILTER: u16 = 67;
+
+pub const PART_CONTROL: u16 = 1;
+pub const PART_COMBINATOR: u16 = 2;
+pub const PART_SIGNALS: u16 = 3;
+pub const PART_DEVICE: u16 = 4;
+pub const PART_FLUIDS: u16 = 5;
+pub const PART_LOGISTIC_CHEST: u16 = 6;
+pub const PART_ROBOPORT: u16 = 7;
+pub const PART_LOGISTIC_NETWORK: u16 = 8;
+pub const PART_STOP: u16 = 9;
+pub const PART_RAIL_SIGNAL: u16 = 10;
+pub const PART_TRAIN: u16 = 11;
+pub const PART_STATIONS: u16 = 12;
+pub const PART_CARRIAGE: u16 = 13;
+pub const PART_RESEARCH: u16 = 14;
+pub const PART_BEACON: u16 = 15;
 
 // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
 // know every kind, which ABI_VERSION guarantees. ----
@@ -551,6 +583,10 @@ pub const AC_SEND_TRAIN: u8 = 73;
 pub const AC_PART_TRAIN: u8 = 74;
 /// entity u32
 pub const AC_JOIN_TRAIN: u8 = 75;
+// --- world-fix ---
+/// force u8, tech u16. Off the queue, or the research going on, which then
+/// gives way to the next in the queue
+pub const AC_DROP_RESEARCH: u8 = 80;
 // --- combat ---
 /// entity u32, n u32, n target protos u16, only u8 (bool)
 pub const AC_SET_PRIORITY: u8 = 90;
@@ -634,11 +670,16 @@ pub const TABLE_QUALITIES: u32 = 6;
 /// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out)
 pub const TABLE_RESOURCES: u32 = 7;
 /// max_level u32, ticks u32 (per unit at lab speed 1), n_packs u8, then per
-/// pack item u16, count u32
+/// pack item u16, count u32; then first_level u32, n_needs u16 and tech u16 each
 pub const TABLE_TECHS: u32 = 8;
 // --- world-fix ---
 /// Row = force id. flags u8 (1 = players belong to it unless told otherwise)
 pub const TABLE_FORCES: u32 = 20;
+/// Row = signal id / number of qualities; the remainder is the rank of the
+/// quality by level. kind u8 (`SignalKind`), index u16 (in the table of that
+/// kind), special u8 (`signals::special`; such a row's ids are not used),
+/// colour u32 (0xRRGGBB, all ones for none)
+pub const TABLE_SIGNALS: u32 = 21;
 // kind u8 (0 item, 1 fluid), id u16, min u64, max u64 (fluids in 1/65536 unit),
 // chance u16 (65535 = certain)
 pub const RECIPE_PART: usize = 21;

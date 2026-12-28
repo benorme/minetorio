@@ -228,8 +228,16 @@ impl Core for Real {
     }
 
     fn entity(&self, id: u32) -> Option<Vec<u8>> {
-        let (e, info) = self.stat(EntityId(id))?;
+        let (mut e, info) = self.stat(EntityId(id))?;
+        // A carriage is where its train is, not where it last stood.
+        if let Some(c) = self.world.carriage(EntityId(id)) {
+            e.pos = c.pos;
+        }
         Some(detail(&self.world, &e, info))
+    }
+
+    fn player_force(&self, player: u16) -> u8 {
+        self.world.player_force(PlayerId(player)).0
     }
 
     fn table(&self, kind: u32) -> Option<Vec<u8>> {
@@ -287,7 +295,34 @@ impl Core for Real {
                     w.u16(item.0);
                     w.u32(*n);
                 }
+                w.u32(t.first_level);
+                w.u16(t.needs.len() as u16);
+                t.needs.iter().for_each(|n| w.u16(n.0));
             }),
+            TABLE_SIGNALS => {
+                use tp_sim::signals::SignalKind as K;
+                let named = |(k, i): (K, u16)| {
+                    let i = i as usize;
+                    (match k {
+                        K::Virtual => p.signals.virtuals.name(i),
+                        K::Item => p.items.name(i),
+                        K::Fluid => p.fluids.name(i),
+                        K::Recipe => p.recipes.name(i),
+                        K::Entity => p.entities.name(i),
+                        K::Location => p.locations.name(i),
+                        K::Chunk => p.asteroid_chunks.name(i),
+                        K::Quality => p.qualities.name(i),
+                    }, (k, i))
+                };
+                let all: Vec<_> = p.signals.bases().iter().map(|b| named(*b)).collect();
+                table(all.into_iter(), |w, _, (k, i)| {
+                    let v = if k == K::Virtual { p.signals.virtuals[i] } else { Default::default() };
+                    w.u8(k as u8);
+                    w.u16(i as u16);
+                    w.u8(v.special);
+                    w.u32(if v.is_colour { v.colour } else { u32::MAX });
+                })
+            }
             TABLE_FLUIDS => table(rows(&p.fluids), |w, _, f| {
                 let milli = |t: f64| f2i(t * 1000.0).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
                 w.i32(milli(f.default_temp));
