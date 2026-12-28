@@ -7,9 +7,9 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-516 Rust and 100 Java tests pass, `check-world` 21 of 21, the real save imports
+519 Rust and 102 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`92a3750606ba97ea`), and the client tests pass in the game window. What has been committed since is notes.
+(`3ebe1ff0861a8a34`), and the client tests pass in the game window. What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
@@ -74,6 +74,7 @@ Things that will bite when merging:
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
    fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, creatures and asteroids (numbers from 600),
    Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
+   Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
    With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
 6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
    the whole tick takes 0.420 ms in the median, the worst of 18,000 ticks 0.80 ms (five runs of 3,600 after 600 to
