@@ -5,8 +5,6 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.util.Mth;
-import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -14,8 +12,6 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.PalettedContainerRO;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.level.levelgen.Heightmap;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -206,8 +202,8 @@ public final class Terrain {
 
 	/**
 	 * Builds the sections of one of the game's chunks from nothing, ground and what
-	 * stands on it, and puts them in place of the chunk's own, with the height maps
-	 * that go with them. Light is left to the caller.
+	 * stands on it, and puts them in place of the chunk's own. Heights and light are
+	 * left to the caller.
 	 */
 	void lay(ChunkAccess chunk) {
 		LevelChunkSection[] sections = chunk.getSections();
@@ -228,7 +224,6 @@ public final class Terrain {
 		int x0 = chunk.getPos().getMinBlockX();
 		int z0 = chunk.getPos().getMinBlockZ();
 		BlockState[] stack = new BlockState[Volume.LEVELS];
-		Heights heights = new Heights();
 
 		for (int z = 0; z < Scale.GAME_CHUNK; z++) {
 			for (int x = 0; x < Scale.GAME_CHUNK; x++) {
@@ -255,26 +250,8 @@ public final class Terrain {
 						put(made, like, x, Surfaces.PART_Y + up, z, stack[up]);
 					}
 				}
-
-				heights.column(z * Scale.GAME_CHUNK + x);
-
-				for (int up = n - 1; up >= 0 && heights.open != 0; up--) {
-					heights.under(Surfaces.PART_Y + up, stack[up]);
-				}
-
-				if (this.solid >= 0 && heights.open != 0) {
-					if (this.fluid != null) {
-						heights.under(Surfaces.GROUND_Y, at(Surfaces.GROUND_Y));
-					} else if (this.plant != null && n == 0) {
-						heights.under(this.solid + 1, this.plant);
-					}
-
-					heights.under(this.solid, this.top);
-				}
 			}
 		}
-
-		heights.store(chunk);
 
 		for (int i = 0; i < sections.length; i++) {
 			sections[i] = new LevelChunkSection(made[i] == null ? like.recreate(AIR, 0) : made[i], sections[i].getBiomes());
@@ -293,54 +270,6 @@ public final class Terrain {
 		}
 
 		into.setUnchecked(x, y & 15, z, state);
-	}
-
-	/**
-	 * The height maps of a chunk being laid. The game would look for the top of every
-	 * column block by block, from the highest section down; here it is known.
-	 */
-	private static final class Heights {
-		private static final Heightmap.Types[] TYPES = ChunkStatus.FINAL_HEIGHTMAPS.toArray(Heightmap.Types[]::new);
-
-		private final int[][] first = new int[TYPES.length][Scale.GAME_CHUNK * Scale.GAME_CHUNK];
-		private int at;
-		/** A bit for each map that has not met its block in this column yet. */
-		int open;
-		private @Nullable BlockState last;
-		private int stops;
-
-		void column(int at) {
-			this.at = at;
-			this.open = (1 << TYPES.length) - 1;
-		}
-
-		/** The next block of the column, from the top down. */
-		void under(int y, BlockState state) {
-			// Neighbours are mostly made of the same thing.
-			if (state != this.last) {
-				this.last = state;
-				this.stops = 0;
-
-				for (int i = 0; i < TYPES.length; i++) {
-					this.stops |= TYPES[i].isOpaque().test(state) ? 1 << i : 0;
-				}
-			}
-
-			for (int met = this.open & this.stops; met != 0; met &= met - 1) {
-				this.first[Integer.numberOfTrailingZeros(met)][this.at] = y + 1;
-			}
-
-			this.open &= ~this.stops;
-		}
-
-		void store(ChunkAccess chunk) {
-			int bits = Mth.ceillog2(chunk.getHeight() + 1);
-
-			for (int i = 0; i < TYPES.length; i++) {
-				long[] raw = new SimpleBitStorage(bits, this.first[i].length, this.first[i]).getRaw();
-				chunk.getOrCreateHeightmapUnprimed(TYPES[i]).setRawData(chunk, TYPES[i], raw);
-			}
-		}
 	}
 
 	// ---- biomes ----

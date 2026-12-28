@@ -87,11 +87,6 @@ public final class SimChunkGenerator extends LayerGenerator implements Terrain.B
 		}
 	}
 
-	/** Whether a chunk is one of ours with its ground in it, and so has its height maps. */
-	public static boolean laid(ChunkAccess chunk) {
-		return chunk.hasAttached(GroundMark.TYPE);
-	}
-
 	/** Lays a whole chunk anew and notes what from. */
 	static void lay(SimHost host, int surface, ChunkAccess chunk) {
 		ChunkPos pos = chunk.getPos();
