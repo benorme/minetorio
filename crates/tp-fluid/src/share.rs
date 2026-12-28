@@ -66,8 +66,19 @@ pub(crate) struct Sharing {
     /// their round falls due in, as `id / ROUND`.
     due: [Bits; ROUND as usize],
     given: Vec<Given>,
-    /// Scratch: port, what it may move, what it does move.
-    asks: Vec<(u32, u64, u64)>,
+    /// Scratch.
+    asks: Vec<Ask>,
+}
+
+/// One that waits, in a round.
+struct Ask {
+    owner: u32,
+    port: u32,
+    need: u64,
+    /// Of what is in the pipe, or of its room, this passes in a tick: 1/2^32.
+    part: u64,
+    least: u64,
+    gets: u64,
 }
 
 /// What passes between a box and a pipe in `ticks`. `level` is what the pipe
@@ -189,8 +200,18 @@ impl Fluids {
     #[inline]
     fn has_rounds(&self, tap: TapId, list: u8) -> bool {
         let Some(s) = self.port_seg(tap.0) else { return false };
-        let seg = &self.segs[s as usize];
-        seg.head[list as usize] != NIL && self.waiters(seg, list).into_iter().any(|p| self.shares(p, s, list))
+        let head = self.segs[s as usize].head[list as usize];
+        let mut p = head;
+        while p != NIL {
+            if self.shares(p, s, list) {
+                return true;
+            }
+            p = self.ports[p as usize].wait_next;
+            if p == head {
+                break;
+            }
+        }
+        false
     }
 
     /// Take up to `amount` of `fluid`, but no more than passes in `ticks`, and
@@ -370,35 +391,40 @@ impl Fluids {
         }
     }
 
-    /// Divide what there is among the waiters that share. If it is not enough,
-    /// each gets the same part of what would have passed; what is left over by
-    /// rounding goes one part each to the lowest ids.
+    /// Divide what there is among the waiters that share: the ticks since the
+    /// last round one by one, and in each of them one waiter after the other, the
+    /// one built last first. Each finds so much less in the pipe. Recorded on
+    /// three plants at 14 pipes: 4,243, 3,944 and 3,675 in ten minutes, and 4,064,
+    /// 3,944 and 3,855 at 34.
     fn round(&mut self, s: u32, list: u8) {
-        let have = Self::to_share(&self.segs[s as usize], list);
-        if have == 0 {
+        let mut left = Self::to_share(&self.segs[s as usize], list);
+        if left == 0 {
             return;
         }
+        let capacity = self.segs[s as usize].capacity;
         let mut asks = std::mem::take(&mut self.sharing.asks);
-        for p in self.waiters(&self.segs[s as usize], list) {
-            if self.shares(p, s, list) {
-                let may = self.passage(p, list, ROUND).min(self.ports[p as usize].need);
-                asks.push((p, may, may));
+        for port in self.waiters(&self.segs[s as usize], list) {
+            if self.shares(port, s, list) {
+                let (size, openings) = (self.stock(TapId(port)).size, self.openings(port));
+                let part = (size as u128 * (PART.0 * openings as u128) << 32) / (PART.1 * capacity as u128);
+                let Port { need, owner, .. } = self.ports[port as usize];
+                let part = part.min(u64::MAX as u128) as u64;
+                asks.push(Ask { owner, port, need, part, least: openings * UNIT / LEAST, gets: 0 });
             }
         }
-        asks.sort_unstable();
-        let all: u128 = asks.iter().map(|a| a.1 as u128).sum();
-        if all > have as u128 {
-            let mut left = have;
+        asks.sort_unstable_by_key(|a| (std::cmp::Reverse(a.owner), a.port));
+        // Nothing passed while there was nothing to pass.
+        let since = self.now.saturating_sub(self.cold[s as usize].since[list as usize]);
+        for _ in 0..since.clamp(1, ROUND) {
             for a in &mut asks {
-                a.2 = (a.1 as u128 * have as u128 / all) as u64;
-                left -= a.2;
-            }
-            for a in asks.iter_mut().filter(|a| a.2 < a.1).take(left as usize) {
-                a.2 += 1;
+                let passes = ((left as u128 * a.part as u128) >> 32) as u64;
+                let n = passes.max(a.least).min(a.need - a.gets).min(left);
+                a.gets += n;
+                left -= n;
             }
         }
         self.work.shared += asks.len() as u32;
-        for (p, _, amount) in asks.drain(..).filter(|a| a.2 > 0) {
+        for Ask { port: p, gets: amount, .. } in asks.drain(..).filter(|a| a.gets > 0) {
             let (tap, k) = (TapId(p), self.stock(TapId(p)));
             let mut amount = amount;
             if k.twin.is_some() {
