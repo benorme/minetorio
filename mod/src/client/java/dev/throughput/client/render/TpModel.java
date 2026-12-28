@@ -30,16 +30,28 @@ import org.jspecify.annotations.Nullable;
  * it faces when the core says north, in sixteenths; its footprint must be square then.
  * {@code couplers} is how far those of a vehicle reach: z of the front one's head and of the back one's.
  * {@code wild} is there for what does not stand on the grid. {@code size} is how much larger than its faces it is to be seen, for {@link Herd}.
- * {@code muzzle} is where its shots leave it: how far ahead of its middle, and how high. {@code behind} is how far behind
+ * {@code muzzle} is where its shots leave it, if it aims. {@code behind} is how far behind
  * its middle the next one of a row has its own, 0 if there is no row.
  */
 public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean buried, boolean soft, float[] pose, float[] hold,
-		float @Nullable [] wire, float idleLight, float itemY, int turn, float @Nullable [] couplers, @Nullable Wild wild, float size, float @Nullable [] muzzle, float behind) {
+		float @Nullable [] wire, float idleLight, float itemY, int turn, float @Nullable [] couplers, @Nullable Wild wild, float size, @Nullable Muzzle muzzle, float behind) {
 	private static final int HALF = ModelBox.UNITS / 2;
+	/** How far behind the foremost edge of a muzzle its face may lie. */
+	private static final float LIP = 1.5f;
 	private static final float[] WHOLE = {0, 0, 1, 1};
 	/** What the art is previewed at unless a model says otherwise, by driver. */
 	private static final float[] POSE = {0.3f, 0.4f, 0.12f, 1, 0.08f, 0, 0, 0, 0, 1};
 	private static final float[] FREE = {Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN};
+
+	/** Every driver at rest, but for a worm, which is out of its burrow when it spits. */
+	private static final float[] REST = {0, 0, 0, 1, 0, 0, 0, 0, 0, 1};
+
+	/** How far ahead of the point it turns about, and how high; that point is so far east and south of the middle of its footprint, facing north. */
+	public record Muzzle(float ahead, float up, float east, float south) {
+		Muzzle scaled(float by) {
+			return new Muzzle(this.ahead * by, this.up * by, this.east * by, this.south * by);
+		}
+	}
 
 	/** One that does nothing but stand there. */
 	static TpModel plain(int w, int h, List<Part> parts, @Nullable Hand hand) {
@@ -70,7 +82,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		return new TpModel(toW, toH, List.copyOf(out), this.hand == null ? null : new Hand(this.hand.part, fit(this.hand.pos, toW, toH, scale)),
 				this.restExt, this.variants, this.buried, this.soft, this.pose, this.hold,
 				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale, this.turn, this.couplers, this.wild, this.size,
-				this.muzzle == null ? null : new float[] {this.muzzle[0] * scale, this.muzzle[1] * scale}, this.behind * scale);
+				this.muzzle == null ? null : this.muzzle.scaled(scale), this.behind * scale);
 	}
 
 	private float[] fit(float[] pos, int toW, int toH, float scale) {
@@ -436,30 +448,108 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 				attach.has("wire") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "wire"), unit) : null, GsonHelper.getAsFloat(json, "lights_idle", 1),
 				GsonHelper.getAsFloat(attach, "item_y", 0) * unit, GsonHelper.getAsInt(json, "turn", 0),
 				attach.has("couplers") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "couplers"), unit) : null, Wild.read(json),
-				GsonHelper.getAsFloat(json, "size", 1), muzzle(attach, unit, parts, footprint[1] * HALF),
+				GsonHelper.getAsFloat(json, "size", 1), muzzle(attach, unit, parts, footprint[0], footprint[1]),
 				attach.has("next") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "next"), unit)[2] - footprint[1] * HALF : 0);
 	}
 
-	/** Where the art says, or else the end of what reaches farthest ahead of all that aims. */
-	private static float @Nullable [] muzzle(JsonObject attach, float unit, List<Part> parts, float middle) {
-		if (attach.has("muzzle")) {
-			float[] at = ModelBox.floats(GsonHelper.getAsJsonArray(attach.getAsJsonObject("muzzle"), "pos"), unit);
-			return new float[] {middle - at[2], at[1]};
-		}
+	/** Where the art says, or else the end of what reaches farthest ahead of all that aims, at rest. */
+	private static @Nullable Muzzle muzzle(JsonObject attach, float unit, List<Part> parts, float w, float h) {
+		float[] pivot = null;
+		List<Front> fronts = new ArrayList<>();
+		float least = Float.MAX_VALUE;
+		Matrix4f[] at = placed(parts, REST);
 
-		float[] out = null;
+		for (int i = 0; i < parts.size(); i++) {
+			Anim aims = null;
 
-		for (Part p : parts) {
-			boolean aims = false;
-
-			for (Part a = p; a != null; a = a.parent < 0 ? null : parts.get(a.parent)) {
-				aims |= a.anim != null && a.anim.driver == Driver.AIM;
+			for (Part a = parts.get(i); a != null; a = a.parent < 0 ? null : parts.get(a.parent)) {
+				aims = a.anim != null && a.anim.driver == Driver.AIM ? a.anim : aims;
 			}
 
-			for (ModelBox b : aims ? p.solid : List.<ModelBox>of()) {
-				if (out == null || middle - b.from()[2] > out[0]) {
-					out = new float[] {middle - b.from()[2], (b.from()[1] + b.to()[1]) / 2};
+			if (aims == null) {
+				continue;
+			}
+
+			pivot = aims.pivot;
+
+			for (ModelBox b : parts.get(i).solid) {
+				for (Front f : Front.of(b, at[i])) {
+					fronts.add(f);
+					least = Math.min(least, f.z);
 				}
+			}
+		}
+
+		float east = pivot == null ? 0 : pivot[0] - w * HALF;
+		float south = pivot == null ? 0 : pivot[2] - h * HALF;
+
+		if (attach.has("muzzle")) {
+			float[] to = ModelBox.floats(GsonHelper.getAsJsonArray(attach.getAsJsonObject("muzzle"), "pos"), unit);
+			return new Muzzle(h * HALF + south - to[2], to[1], east, south);
+		}
+
+		// A lip below the lens reaches farther than the lens, but is not where the light comes from.
+		float up = 0;
+		float all = 0;
+
+		for (Front f : fronts) {
+			if (f.z < least + LIP) {
+				up += f.y * f.area;
+				all += f.area;
+			}
+		}
+
+		return all == 0 ? null : new Muzzle(h * HALF + south - least, up / all, east, south);
+	}
+
+	/** A side of a box that looks ahead: the height of its middle, how far back that is, and how large it is as seen from there. */
+	private record Front(float y, float z, float area) {
+		static List<Front> of(ModelBox b, Matrix4f at) {
+			Matrix4f m = b.turn() == null ? at : new Matrix4f(at).mul(b.turn());
+			List<Front> out = new ArrayList<>();
+
+			for (int k = 0; k < 3; k++) {
+				float area = 1;
+				Vector3f middle = new Vector3f();
+
+				for (int j = 0; j < 3; j++) {
+					middle.setComponent(j, (b.from()[j] + b.to()[j]) / 2);
+					area *= j == k ? 1 : b.to()[j] - b.from()[j];
+				}
+
+				float ahead = -m.transformDirection(new Vector3f().setComponent(k, 1)).z;
+
+				if (Math.abs(ahead) > 0.5f) {
+					Vector3f p = m.transformPosition(middle.setComponent(k, ahead > 0 ? b.to()[k] : b.from()[k]));
+					out.add(new Front(p.y, p.z, area * Math.abs(ahead)));
+				}
+			}
+
+			return out;
+		}
+	}
+
+	/** Where shots leave one that does not aim: the rim of what it has on top. */
+	Muzzle rim() {
+		Matrix4f[] at = placed(this.parts, REST);
+		List<Vector3f> middles = new ArrayList<>();
+		float top = 0;
+
+		for (int i = 0; i < at.length; i++) {
+			for (ModelBox b : this.parts.get(i).solid) {
+				float[] r = b.bounds(b.turn() == null ? at[i] : new Matrix4f(at[i]).mul(b.turn()));
+				middles.add(new Vector3f((r[0] + r[3]) / 2 - this.w * HALF, (r[1] + r[4]) / 2, (r[2] + r[5]) / 2 - this.h * HALF));
+				top = Math.max(top, r[4]);
+			}
+		}
+
+		Muzzle out = new Muzzle(0, top, 0, 0);
+
+		for (Vector3f p : middles) {
+			float far = (float) Math.hypot(p.x, p.z);
+
+			if (p.y > top * 0.75f && far > out.ahead) {
+				out = new Muzzle(far, p.y, 0, 0);
 			}
 		}
 
@@ -527,14 +617,19 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 	/** Where each part stands in the pose it is pictured in. */
 	Matrix4f[] posed() {
-		Matrix4f[] out = new Matrix4f[this.parts.size()];
+		return placed(this.parts, this.pose);
+	}
+
+	/** The same with these values of the drivers. */
+	private static Matrix4f[] placed(List<Part> parts, float[] drivers) {
+		Matrix4f[] out = new Matrix4f[parts.size()];
 
 		for (int i = 0; i < out.length; i++) {
-			Part p = this.parts.get(i);
+			Part p = parts.get(i);
 			out[i] = p.parent >= 0 ? new Matrix4f(out[p.parent]) : new Matrix4f();
 
 			if (p.anim != null) {
-				p.anim.apply(out[i], p.anim.value(this.pose[p.anim.driver.ordinal()]), 1);
+				p.anim.apply(out[i], p.anim.value(drivers[p.anim.driver.ordinal()]), 1);
 			}
 		}
 

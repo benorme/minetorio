@@ -283,6 +283,17 @@ def flame_hit():
     return frames(32, 32, 6, draw)
 
 
+def flame_cloud():
+    """What the jet becomes on its way: fire that rolls and swells, hottest within, torn open and sooty when it arrives."""
+    def draw(p, k, t):
+        for i in range(16):
+            a, d = (i * .382 + .25 * h(i, 1, 90)) * math.tau + .7 * t, (.25 + .75 * h(i, 2, 90)) * (8 + 6 * t)
+            heat = .80 - .42 * t + .44 * (h(i, 5, 90) - .5) - .012 * d
+            p.puff(24 + math.cos(a) * d, 25 + math.sin(a) * d * .85 - 2 * t, (5.4 + 1.2 * t) * (.70 + .5 * h(i, 4, 90)), heat, SOOT, 1.0 + 1.2 * t, 5 * i + k, max(0, t - .3) * .78)
+        p.puff(24, 25, 6.4 - 2 * t, .92 - .30 * t, SOOT, 1, k, .1 + .3 * t)
+    return frames(48, 48, 8, draw)
+
+
 def body(p, x0, x1, y0, y1, col, step=2):
     """A turned part, seen from the side: light on the left, dark on the right."""
     w = x1 - x0
@@ -541,7 +552,7 @@ SAID = "Decided on their behalf, to be skimmed; every one can still be changed b
 SHOTS = {
     "ray": (ray, (16, 64), (.21, 0), True, "Laser: white heat in the cold light of the turret's own slits, and dust that lights up in it"),
     "spit": (spit, (16, 32), (.25, 1.0), False, "Acid: a brown-yellow gob drawn out by its flight, as a bombardier beetle makes it"),
-    "flame": (flame, (16, 32), (.40, 1.4), True, "Burning fuel, with soot at its edge"),
+    "flame": (flame, (16, 32), (.30, 1.4), True, "Burning fuel, with soot at its edge"),
     "shell": (shell, (16, 32), (.30, 1.2), False, "Olive shell, copper driving band, brass fuse, its base still hot"),
     "bullet": (bullet, (16, 32), (.11, 3.0), True, "Tracer: only its burning base and the light behind it are seen"),
     "rocket": (rocket, (16, 48), (.25, 1.5), False, "Grey tube, dark head, four fins, a short hard flame"),
@@ -568,6 +579,7 @@ FACING = {
     "steam": (lambda: plume(STEAM, 8, (3.0, 3.6), 21, (.0, .70)), 16, 8, 9, False, "Turbines, cooling towers, leaks"),
     "dust": (lambda: plume(DUST, 6, (2.0, 3.0), 35, (.12, .66), (3.0, 6.4)), 16, 6, 9, False, "What a drill throws up"),
     "sparks": (sparks, 16, 6, 4, True, "Welding, grinding. It goes round without a seam"),
+    "flame-cloud": (flame_cloud, 48, 8, 3, True, "What the jet of fuel becomes on its way: fire that rolls, swells and tears open"),
 }
 THINGS = {n: (d[0], d[1], 1) for n, d in SHOTS.items()} | {n: (d[0], (d[1], d[1]), d[2]) for n, d in FACING.items()}
 
@@ -828,6 +840,7 @@ def sheet(k=6):
             row(((60, n), (560, n + "-muzzle"), (1160, n + "-hit")), k, max(big, SHOTS[n][1][1]))
     row(((60, "death"), (1560, "sparks")), k, 32)
     row(((60, "smoke"), (960, "steam"), (1860, "dust")), k, 16)
+    row(((60, "flame-cloud"),), k, 48)
     d.line((60, y, wide - 60, y), LINE, 3)
     lib = Lib()
     day, night = attack(lib, wide - 120, 1500)

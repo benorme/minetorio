@@ -363,7 +363,7 @@ What the game must do:
 
 ## Effects
 
-`python3 art/field/effects.py` draws what flies, burns, smokes and sparks, items 648 to 673 on sheet 47: 26 pictures, a tenth of a megapixel in
+`python3 art/field/effects.py` draws what flies, burns, smokes and sparks, items 648 to 674 on sheet 47: 27 pictures, a tenth of a megapixel in
 all. `--accept` records them in `effects.json`, `--check` compares with that record, and `art/build.py` puts them into the mod's
 `textures/block/effect`, as it does with the icons. They are decided, not approved.
 
@@ -379,14 +379,14 @@ the plain stripe is now. In blocks (these are for `Shots.LOOKS`, where there is 
 | `lightning` | .40 | a fifth of its way | begins and ends in the middle, so its pieces join wherever they stray |
 | `bullet` | .11 | 3 | |
 | `spit` | .25 | 1 | |
-| `flame` | .40 | 1.4 | overlaps its neighbours |
+| `flame` | .30 | 1.4 | overlaps its neighbours; `flame-cloud` flies with it, a sixth of its size at first and a third larger than its picture at last |
 | `shell` | .30 | 1.2 | |
 | `rocket` | .25 | 1.5 | its flame is in the picture |
 
 What gives its own light: `ray`, `lightning` and `flame` with their hits and muzzles, `bullet` and `bullet-muzzle`, `shell-muzzle`, `shell-hit`, `rocket-hit`, `sparks`. The smoke in those
 is drawn as black soot, so that it does not shine by night. The rest takes the light of its place.
 
-**What faces the camera**: `<name>-muzzle`, `<name>-hit`, `death`, `smoke`, `steam`, `dust`, `sparks`. Square frames, one below another. How long each frame should be there,
+**What faces the camera**: `<name>-muzzle`, `<name>-hit`, `flame-cloud`, `death`, `smoke`, `steam`, `dust`, `sparks`. Square frames, one below another. How long each frame should be there,
 in ticks of the sim: `FACING` in `effects.py`; four for all, as the mod has it now, does as well, but a muzzle flash wants two and the great explosion six. `flame-hit` and `sparks`
 go round without a seam; `flame-hit` serves for any fire. `death` belongs where a creature dies, `shell-hit` is the large explosion and `rocket-hit` the small one.
 The middle of a frame is the middle of what it shows, except for five that stand on something: with `shell-hit`, `rocket-hit`, `spit-hit` and `death` the ground is
