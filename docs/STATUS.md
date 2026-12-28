@@ -14,10 +14,10 @@ Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle loca
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 12.
+  combat and space, all in one world of nine stages a tick. Snapshot version 13.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
-  landing pads). Combat is in the bundle; its importer is on a branch (below).
+  landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
 - **Bridge** (`tp-ffi`), ABI 5: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
@@ -39,13 +39,12 @@ this order, one at a time, each with the full check:
 | # | Branch | What | State | Note |
 |---|---|---|---|---|
 | 1 | `machines-vs-game` | Arms, crafters, drills and labs behave as recorded from the real factory | **In `main` since 2026-12-28**, checked in full (498 Rust, 48 Java, client tests), every recording at or above its floor; snapshot 12 | `machines-traces.md` |
-| 2 | `combat-importer` (`worktree-agent-a4fda211bb8e59fa9`) 4a931b2 | Turrets, walls, enemies, pollution and the rest of combat from the save, live | Builds, its own tests pass; `tp-ffi` not run; `check-world` last failed two save-and-load checks, one cause since fixed and not rerun. Conflicts in 11 files, most of them where the space importer added lines beside it | `combat-importer.md` |
+| 2 | `combat-importer` | Turrets, walls, enemies, pollution and the rest of combat from the save, live | **In `main` since 2026-12-28**, checked in full (510 Rust, 48 Java, `check-world` 20 of 20, client tests); its slow ticks found and fixed; snapshot 13. Known wrong: trees take in far too much pollution (fix under way, snapshot 14) | `combat-importer.md` |
 | 3 | `mod-scale` | One tile is two blocks: ground, placing, machines, track, wires; the loader for the new art | **In `main` since 2026-12-28**, checked in full (480 Rust, 48 Java, client tests incl. the screens at the new scale) | `mod-scale.md` |
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 12. The combat importer says 10, for a different format.
-  Give each merge the next number (13 next), in
+- **Snapshot version.** `main` says 13. Give each change of format the next number, in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
@@ -152,7 +151,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-12.tps`, imported on 2026-12-28 at snapshot version 12. A change of version means
+  `local/world/huel-13.tps`, imported on 2026-12-28 at snapshot version 13. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
