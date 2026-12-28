@@ -742,7 +742,9 @@ impl World {
                 let want = f.amount * tune::FLUID_INPUT_CRAFTS.max(h.overload as u64);
                 !pipes.draw_in(tap, f, &mut fluids.data[fin + k], f.amount, want, World::passage_time(h.job.length()))
             };
-            if r.fluids_in.iter().enumerate().any(&mut short) {
+            // All of them, for each of its boxes fills by itself: a machine that
+            // is short of two fluids would else stand in line for one of them only.
+            if r.fluids_in.iter().enumerate().filter(|&f| short(f)).count() > 0 {
                 break 'check Some((WaitIngredients, None));
             }
             if h.flags & BURNER != 0 {
