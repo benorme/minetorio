@@ -19,7 +19,9 @@ import java.util.Locale;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -245,7 +247,15 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 				Vec3 hit = mc.hitResult.getLocation();
 				return g == null ? null : new int[] {g.x() >> 8, g.z() >> 8, Scale.tile((int) Math.floor(hit.x)), Scale.tile((int) Math.floor(hit.z))};
 			});
-			check(at != null && at[0] == at[2] && at[1] == at[3], "the outline is on the tile pointed at: " + java.util.Arrays.toString(at));
+
+			if (at == null) {
+				this.context.takeScreenshot(TestScreenshotOptions.of("ride-pointing").disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
+				String seen = this.context.computeOnClient(mc -> mc.player.getMainHandItem() + " in hand, looking " + mc.player.getYRot() + " " + mc.player.getXRot() + " at "
+						+ (mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() + " " + mc.level.getBlockState(h.getBlockPos()) : mc.hitResult));
+				check(false, "an outline in tick " + i + ", at " + here() + ", with " + seen);
+			}
+
+			check(at[0] == at[2] && at[1] == at[3], "the outline is on the tile pointed at: " + java.util.Arrays.toString(at));
 			first = i == 0 ? at[0] : first;
 			tile = at[0];
 		}
