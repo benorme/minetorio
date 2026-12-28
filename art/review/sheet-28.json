@@ -1,0 +1,55 @@
+{
+ "name": "sheet-28",
+ "title": "Made ground: landfill, foundation, ice and space platforms (items 177 to 180)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "The four kinds of made ground",
+   "same": false,
+   "items": [
+    {
+     "n": 177,
+     "slug": "fp-made-ground",
+     "key": "landfill",
+     "name": "Landfill",
+     "note": "Tipped spoil rolled flat; broken stone shows only along the shore"
+    },
+    {
+     "n": 178,
+     "slug": "fp-made-ground",
+     "key": "foundation",
+     "name": "Foundation",
+     "note": "Concrete caissons sunk side by side in the lava, with steel edges"
+    },
+    {
+     "n": 179,
+     "slug": "fp-made-ground",
+     "key": "ice-platform",
+     "name": "Ice platform",
+     "note": "Sawn sea-ice slabs, stapled across the joints and dusted with snow"
+    },
+    {
+     "n": 180,
+     "slug": "fp-made-ground",
+     "key": "space-platform-foundation",
+     "name": "Space platform",
+     "note": "Aluminium deck on an open truss; a worn yellow line marks the drop"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-made-ground/sheets/all.png",
+     "caption": "177 to 180 laid out as they are used. A single tile above cannot show the pattern, so judge them here"
+    },
+    {
+     "file": "local/art-directions/fp-made-ground/sheets/landfill.png",
+     "caption": "177, landfill out into water"
+    },
+    {
+     "file": "local/art-directions/fp-made-ground/sheets/platform.png",
+     "caption": "180, the space platform"
+    }
+   ]
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 177,
+ "next_number": 181,
  "items": [
   {
    "key": "transport-belt",
@@ -1145,26 +1145,34 @@
   {
    "key": "landfill",
    "family": "Made ground",
-   "status": "drawing",
-   "design": "fp-made-ground"
+   "status": "review",
+   "design": "fp-made-ground",
+   "n": 177,
+   "sheet": "sheet-28"
   },
   {
    "key": "foundation",
    "family": "Made ground",
-   "status": "drawing",
-   "design": "fp-made-ground"
+   "status": "review",
+   "design": "fp-made-ground",
+   "n": 178,
+   "sheet": "sheet-28"
   },
   {
    "key": "ice-platform",
    "family": "Made ground",
-   "status": "drawing",
-   "design": "fp-made-ground"
+   "status": "review",
+   "design": "fp-made-ground",
+   "n": 179,
+   "sheet": "sheet-28"
   },
   {
    "key": "space-platform-foundation",
    "family": "Made ground",
-   "status": "drawing",
-   "design": "fp-made-ground"
+   "status": "review",
+   "design": "fp-made-ground",
+   "n": 180,
+   "sheet": "sheet-28"
   },
   {
    "key": "artificial-yumako-soil",
@@ -2267,6 +2275,30 @@
    "sheet": 27,
    "slug": "fp-floors",
    "key": "refined-hazard-concrete"
+  },
+  {
+   "n": 177,
+   "sheet": 28,
+   "slug": "fp-made-ground",
+   "key": "landfill"
+  },
+  {
+   "n": 178,
+   "sheet": 28,
+   "slug": "fp-made-ground",
+   "key": "foundation"
+  },
+  {
+   "n": 179,
+   "sheet": 28,
+   "slug": "fp-made-ground",
+   "key": "ice-platform"
+  },
+  {
+   "n": 180,
+   "sheet": 28,
+   "slug": "fp-made-ground",
+   "key": "space-platform-foundation"
   }
  ]
 }
