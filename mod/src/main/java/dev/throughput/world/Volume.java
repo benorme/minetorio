@@ -82,15 +82,15 @@ public final class Volume {
 	 * player's eyes are that far from what they walk into, so they do not look at a rock from
 	 * inside. The block with its middle always counts, and for half its height at least.
 	 */
-	private long rock(ChunkData.Entity e, int cx, int cz) {
+	private long rock(ChunkData.Entity e, int minX, int minZ, int cx, int cz) {
 		Wild wild = this.rock.wild();
 		ModelInfo.Rock rock = this.rock.rocks()[wild.look(e.x(), e.z(), e.shape())];
 		float size = wild.scale(e.x(), e.z());
 		double turn = 2 * Math.PI * wild.turn(e.x(), e.z()) / wild.turns();
 		float sin = (float) Math.sin(turn) / size;
 		float cos = (float) Math.cos(turn) / size;
-		float dx = cx - this.w / 2f - Wild.stray(e.x()) * Scale.BLOCKS_PER_TILE;
-		float dz = cz - this.h / 2f - Wild.stray(e.z()) * Scale.BLOCKS_PER_TILE;
+		float dx = cx - this.w / 2f - Wild.stray(e.x(), minX, this.w / Scale.BLOCKS_PER_TILE) * Scale.BLOCKS_PER_TILE;
+		float dz = cz - this.h / 2f - Wild.stray(e.z(), minZ, this.h / Scale.BLOCKS_PER_TILE) * Scale.BLOCKS_PER_TILE;
 		int covered = 0;
 		int sum = 0;
 		int squares = 0;
@@ -233,7 +233,7 @@ public final class Volume {
 		int cz = z - Scale.block(e.minZ(p));
 
 		if (this.rock != null) {
-			return rock(e, cx, cz);
+			return rock(e, e.minX(p), e.minZ(p), cx, cz);
 		}
 
 		// Between the main directions the footprint is that of north.

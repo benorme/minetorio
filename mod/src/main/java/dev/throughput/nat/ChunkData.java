@@ -56,11 +56,16 @@ public final class ChunkData {
 		}
 
 		public int minX(Protos.EntityProto p) {
-			return Math.floorDiv(this.x - width(p) * Layout.FX / 2, Layout.FX);
+			return edge(this.x, width(p));
 		}
 
 		public int minZ(Protos.EntityProto p) {
-			return Math.floorDiv(this.z - depth(p) * Layout.FX / 2, Layout.FX);
+			return edge(this.z, depth(p));
+		}
+
+		/** The first tile covered. What lies off the grid, as a crater's rim does, covers the tiles it would snap to. */
+		private int edge(int c, int tiles) {
+			return Math.floorDiv(c - tiles * Layout.FX / 2 + (this.span > 0 ? 0 : Layout.FX / 2), Layout.FX);
 		}
 	}
 

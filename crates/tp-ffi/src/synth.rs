@@ -80,7 +80,7 @@ impl Entity {
 
     fn stat(&self, id: u32) -> Static {
         let Entity { proto, pos, dir, quality, shape } = *self;
-        Static { id, proto, pos, size: self.size(), dir, quality, shape }
+        Static { id, proto, pos, size: self.size(), dir, quality, shape, off_grid: false }
     }
 }
 

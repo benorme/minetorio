@@ -240,7 +240,7 @@ public final class Terrain {
 						put(made, like, x, y, z, this.planet.rock);
 					}
 
-					if (this.plant != null && this.fluid == null && n == 0) {
+					if (this.plant != null && this.fluid == null && n == 0 && this.tiles.fertile(x0 + x, z0 + z)) {
 						put(made, like, x, this.solid + 1, z, this.plant);
 					}
 				}

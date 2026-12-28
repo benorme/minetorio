@@ -55,7 +55,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 7
+#define TP_ABI_VERSION 11
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -114,6 +114,7 @@ extern "C" {
 #define TP_SHAPE_EAST 2
 #define TP_SHAPE_SOUTH 4
 #define TP_SHAPE_WEST 8
+#define TP_SHAPE_CLIFF_WAYS 20
 #define TP_SHAPE_STOPPED 0x8000
 #define TP_ORE 8
 #define TP_WIRE 28

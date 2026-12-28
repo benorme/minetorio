@@ -2,6 +2,7 @@ package dev.throughput.world;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import dev.throughput.nat.Layout;
 import net.minecraft.util.GsonHelper;
 import org.jspecify.annotations.Nullable;
 
@@ -40,9 +41,9 @@ public record Wild(int turns, float least, float most, int looks) {
 		return this.looks == 1 ? shape : ((hash(px, pz, 25) >>> 4) + shape) % this.looks;
 	}
 
-	/** Where in its tile the core has it, drawn together so that it stays in the middle half; in tiles from the middle. */
-	public static float stray(int at) {
-		return ((at & 255) / 256f - 0.5f) * 2 * STRAY;
+	/** How far from the middle of its footprint the core has it, half a tile at most, drawn together to {@link #STRAY}; in tiles. */
+	public static float stray(int at, int first, int tiles) {
+		return ((at - first * Layout.FX) / (float) Layout.FX - tiles / 2f) * 2 * STRAY;
 	}
 
 	/** As the art's {@code hash_}, so that both choose the same. */
