@@ -23,6 +23,11 @@ state_struct! {
         pub item: ItemId,
         /// `NONE` for chunks.
         pub entity: EntityProtoId,
+        /// Its body in combat is that of `entity`, which must not block. What it
+        /// does to what it hits: a damage type, and points for each point of
+        /// health it has left, in 1/65536. VERIFY.
+        pub damage: u8,
+        pub damage_per_health: u32,
         /// Its pieces must be listed before it.
         pub kind: tp_space::Kind,
     }

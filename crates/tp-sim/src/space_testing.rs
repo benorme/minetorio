@@ -42,10 +42,10 @@ pub fn protos() -> Prototypes {
         i.1.weight = 10.0;
     }
     let item = |stack_size, weight| ItemProto { stack_size, weight, ..Default::default() };
-    items.push(("zzz-clod-ice".into(), item(1, 100.0)));
-    items.push(("zzz-clod-ore".into(), item(1, 100.0)));
-    items.push(("zzz-kit".into(), item(1, 1000.0)));
-    items.push(("zzz-stage".into(), item(10, 20.0)));
+    items.push(("zzy-clod-ice".into(), item(1, 100.0)));
+    items.push(("zzy-clod-ore".into(), item(1, 100.0)));
+    items.push(("zzy-kit".into(), item(1, 1000.0)));
+    items.push(("zzy-stage".into(), item(10, 20.0)));
     p.items = Table::new(items).expect("unique names");
     let id = |n: &str| ItemId(p.items.find(n).expect("just added") as u16);
 
@@ -53,10 +53,10 @@ pub fn protos() -> Prototypes {
     let takes = |n: &str, count| vec![Ingredient { item: id(n), count, no_stats: 0 }];
     let fluid = |fluid, n: u64| vec![FluidOut { fluid, amount: n * FLUID_ONE, temp: f64::MIN, no_bonus: 0 }];
     let mut recipes = rows(&p.recipes);
-    recipes.push(("zz-crush".into(), RecipeProto { ingredients: takes("zzz-clod-ore", 1), products: vec![Product::plain(id("ash"), 4)], ..base.clone() }));
+    recipes.push(("zz-crush".into(), RecipeProto { ingredients: takes("zzy-clod-ore", 1), products: vec![Product::plain(id("ash"), 4)], ..base.clone() }));
     recipes.push(("zz-brew-fuel".into(), RecipeProto { ingredients: takes("ash", 1), fluids_out: fluid(FUEL, 50), ..base.clone() }));
     recipes.push(("zz-brew-oxide".into(), RecipeProto { ingredients: takes("ash", 1), fluids_out: fluid(OXIDE, 50), ..base.clone() }));
-    let stage = RecipeProto { categories: 8, energy: 0.5, ingredients: takes("plate-blank", 1), products: vec![Product::plain(id("zzz-stage"), 1)], ..base };
+    let stage = RecipeProto { categories: 8, energy: 0.5, ingredients: takes("plate-blank", 1), products: vec![Product::plain(id("zzy-stage"), 1)], ..base };
     recipes.push(("zz-stage".into(), stage));
     p.recipes = Table::new(recipes).expect("unique names");
 
@@ -93,13 +93,13 @@ pub fn protos() -> Prototypes {
     let across = |y: i32| [(-1, Dir::W), (1, Dir::E)].map(|(x, dir)| PipePort { pos: Pos::new(x * FX, y * FX), dir, underground: 0 }).to_vec();
     let tank = |filter, y| FluidBox { volume: 1000 * FLUID_ONE, role: 1, filter, ports: across(y) };
     let new: Vec<(&str, u8, Vec<FluidBox>, EntityData)> = vec![
-        ("zzz-helm", 4, vec![], EntityData::Chest { slots: 10, logistic: 0 }),
-        ("zzz-pad", 4, vec![], EntityData::Chest { slots: 10, logistic: 1 }),
-        ("zzz-bay", 2, vec![], EntityData::CargoBay { slots: 5, unloads: false }),
-        ("zzz-bay-open", 2, vec![], EntityData::CargoBay { slots: 5, unloads: true }),
-        ("zzz-silo", 5, vec![], EntityData::Crafter { c: silo }),
-        ("zzz-net", 3, vec![], EntityData::Collector { c: net }),
-        ("zzz-burner", 3, vec![tank(FUEL, -1), tank(OXIDE, 0)], EntityData::Thruster { low: point(10, 1, 10_000), high: point(80, 10, 5_000) }),
+        ("zzy-helm", 4, vec![], EntityData::Chest { slots: 10, logistic: 0 }),
+        ("zzy-pad", 4, vec![], EntityData::Chest { slots: 10, logistic: 1 }),
+        ("zzy-bay", 2, vec![], EntityData::CargoBay { slots: 5, unloads: false }),
+        ("zzy-bay-open", 2, vec![], EntityData::CargoBay { slots: 5, unloads: true }),
+        ("zzy-silo", 5, vec![], EntityData::Crafter { c: silo }),
+        ("zzy-net", 3, vec![], EntityData::Collector { c: net }),
+        ("zzy-burner", 3, vec![tank(FUEL, -1), tank(OXIDE, 0)], EntityData::Thruster { low: point(10, 1, 10_000), high: point(80, 10, 5_000) }),
     ];
     let mut entities = rows(&p.entities);
     entities.extend(rows(&robots.entities).into_iter().filter(|e| e.0.starts_with("zz-")));
@@ -117,7 +117,7 @@ pub fn protos() -> Prototypes {
     let id = |n: &str| ids.item(n).expect("just added");
     let find = |n: &str| ids.entity(n).expect("just added");
     p.trash_slots = robots.trash_slots.keys().map(|&k| (find(robots.entities.name(k.idx())), 4)).collect();
-    p.trash_slots.insert(find("zzz-silo"), 4);
+    p.trash_slots.insert(find("zzy-silo"), 4);
     // Heat goes by entity id, and those have moved.
     let old = testing_fluids::protos();
     p.plumbing.heat = old.plumbing.heat.iter().map(|(k, h)| (find(old.entities.name(k.idx())), h.clone())).collect();
@@ -130,6 +130,8 @@ pub fn protos() -> Prototypes {
         chunk: AsteroidChunkId(k),
         item: id(item),
         entity: EntityProtoId::NONE,
+        damage: 0,
+        damage_per_health: 0,
         kind: Kind { health: 0, half: 40, pieces: vec![] },
     };
     let piece = |x: i32| Piece { kind: ORE_CLOD, offset: Pos::new(x, 0), spread: 20 };
@@ -139,28 +141,28 @@ pub fn protos() -> Prototypes {
     p.space = SpaceProtos {
         tuning: Tuning { pod_up: 300, pod_down: 200, pod_across: 100, ..Default::default() },
         asteroids: vec![
-            chunk(1, "zzz-clod-ore"),
-            chunk(0, "zzz-clod-ice"),
-            AsteroidProto { chunk: AsteroidChunkId::NONE, item: ItemId::NONE, entity: EntityProtoId::NONE, kind: Kind { health: 100, half: 128, pieces: vec![piece(-60), piece(60)] } },
+            chunk(1, "zzy-clod-ore"),
+            chunk(0, "zzy-clod-ice"),
+            AsteroidProto { chunk: AsteroidChunkId::NONE, item: ItemId::NONE, entity: EntityProtoId::NONE, damage: 0, damage_per_health: 2 << 16, kind: Kind { health: 100, half: 128, pieces: vec![piece(-60), piece(60)] } },
         ],
         locations: vec![place(3, 10), place(1, 40), place(2, 0)],
         routes: vec![route(HOME, MOOR, 2000), route(MOOR, REEF, 1000)],
         foundation: [(deck, 200)].into(),
         docks: [
-            (find("zzz-helm"), DockProto { hub: true, trash_slots: 2, weight: 4_000 }),
-            (find("zzz-pad"), DockProto { hub: false, trash_slots: 2, weight: 0 }),
+            (find("zzy-helm"), DockProto { hub: true, trash_slots: 2, weight: 4_000 }),
+            (find("zzy-pad"), DockProto { hub: false, trash_slots: 2, weight: 0 }),
         ]
         .into(),
-        silos: [(find("zzz-silo"), SiloProto { parts: PARTS, slots: 4, raise_ticks: RAISE, logistic: true })].into(),
+        silos: [(find("zzy-silo"), SiloProto { parts: PARTS, slots: 4, raise_ticks: RAISE, logistic: true })].into(),
         ground: [
             // Open space behind it, and in front of a collector.
-            (find("zzz-burner"), vec![rule((-1, -1), (1, 1), true), rule((-1, 2), (1, 12), false)]),
-            (find("zzz-net"), vec![rule((-1, 0), (1, 1), true), rule((-1, -3), (1, -1), false)]),
+            (find("zzy-burner"), vec![rule((-1, -1), (1, 1), true), rule((-1, 2), (1, 12), false)]),
+            (find("zzy-net"), vec![rule((-1, 0), (1, 1), true), rule((-1, -3), (1, -1), false)]),
         ]
         .into(),
         starter: Starter {
-            item: id("zzz-kit"),
-            hub: find("zzz-helm"),
+            item: id("zzy-kit"),
+            hub: find("zzy-helm"),
             tiles: (-START..START).flat_map(|y| (-START..START).map(move |x| ((x, y), deck))).collect(),
             items: vec![(id("ash"), 10)],
         },
@@ -185,6 +187,10 @@ pub fn with_spawns(kinds: &[AsteroidKind], rate: u32) -> Prototypes {
 /// Put an asteroid into the field of a running platform.
 pub fn throw(w: &mut crate::World, p: tp_space::PlatformId, kind: AsteroidKind, pos: Pos, velocity: (i32, i32)) {
     let health = w.space.core.kinds()[kind.idx()].health;
+    throw_hurt(w, p, kind, pos, velocity, health);
+}
+/// One that is damaged already.
+pub fn throw_hurt(w: &mut crate::World, p: tp_space::PlatformId, kind: AsteroidKind, pos: Pos, velocity: (i32, i32), health: u32) {
     w.space.core.add_asteroid(p, kind, pos, velocity, health).expect("a sound asteroid");
 }
 /// Have a pod appear in flight.

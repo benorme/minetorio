@@ -18,7 +18,8 @@
 //! due in crate tick `EPOCH + t` happens in the world's tick `t`.
 //!
 //! **Timers** share the wheel. Their events carry [`SPACE`] for an entity and
-//! the crate's token, or `SILO_TOKEN` and the id of a silo.
+//! the crate's token, or `SILO_TOKEN` and the id of a silo, or of a
+//! hub whose turrets wait for asteroids.
 
 use crate::action::{ActionKind, Event, Reject};
 use crate::entity::{Class, Entities, EntityInfo};
@@ -90,6 +91,7 @@ state_struct! {
         readers: Vec<(u32, ReaderId)>,
         /// Surface properties where it is.
         pub properties: Vec<i64>,
+        pub watch: crate::space_guard::Watch,
     }
 }
 
@@ -109,7 +111,12 @@ pub struct Sky {
     pub(crate) collectors: Vec<CollectorRow>,
     /// A collector was put on another clock since power was last looked at.
     pub(crate) moved: bool,
+    /// Asteroids that turrets may shoot at; see `space_guard.rs`.
+    pub(crate) marks: Vec<crate::space_guard::Mark>,
+    pub(crate) free_marks: Vec<u32>,
     // Scratch, empty between calls.
+    pub(crate) seen: Vec<AsteroidView>,
+    pub(crate) kept: Vec<(AsteroidId, u32)>,
     effects: Vec<Effect>,
     /// Where silos have to be told anew what to bring.
     pub(crate) unsettled: Vec<(LocationId, ForceId)>,
@@ -119,7 +126,7 @@ pub struct Sky {
 
 macro_rules! saved {
     ($m:ident) => {
-        $m!(core, platforms, places, docks, silos, bays, thrusters, collectors, moved)
+        $m!(core, platforms, places, docks, silos, bays, thrusters, collectors, moved, marks, free_marks)
     };
 }
 impl Snap for Sky {
@@ -227,6 +234,10 @@ impl World {
     pub(crate) fn stage_space(&mut self) {
         let now = self.now + EPOCH;
         if self.space.core.rest(now) {
+            if self.guards_alert() {
+                self.times.space_ticks += 1;
+                self.guard_platforms(false);
+            }
             return;
         }
         self.times.space_ticks += 1;
@@ -237,6 +248,7 @@ impl World {
         let Sky { core, platforms, docks, thrusters, .. } = space;
         core.tick(now, &mut rng, &Outside { platforms, docks, thrusters, ents, inv, pipes, protos, wires: &circ.net });
         self.drain_space();
+        self.guard_platforms(true);
         // Entities that were hit or founded: their neighbours look again.
         self.flush_edits();
     }
@@ -244,7 +256,11 @@ impl World {
     /// A timer event of the crate or of a silo.
     pub(crate) fn space_timer(&mut self, token: u32) {
         if token >= SILO_TOKEN {
-            self.silo_raised(EntityId(token - SILO_TOKEN));
+            let id = EntityId(token - SILO_TOKEN);
+            match self.hub_platform(id) {
+                Some(p) => self.guard_timer(p),
+                None => self.silo_raised(id),
+            }
         } else {
             self.space.core.on_timer(token);
         }
@@ -305,9 +321,9 @@ impl World {
             }
             // Chunks crumble and do no harm.
             Effect::Impact { health: 0, .. } => {}
-            Effect::Impact { platform, health, tile, .. } => {
+            Effect::Impact { platform, kind, health, tile, .. } => {
                 self.events.push(Event::AsteroidHit { platform: platform.0, x: tile.0, y: tile.1, health });
-                self.asteroid_damage(platform, tile, health);
+                self.asteroid_damage(platform, kind, tile, health);
             }
             // Its pieces are in the field; whoever shot it has shown it.
             Effect::Broke { .. } => {}
@@ -361,28 +377,6 @@ impl World {
         self.space.places.iter().position(|p| p.0 == l).map(|i| SurfaceId(i as u16))
     }
 
-    // --- damage -----------------------------------------------------------------------
-
-    /// SEAM for combat: an asteroid with `health` left hit a tile of a platform.
-    /// Until there is damage, whatever stands there is destroyed with its
-    /// contents, except for the hub, which holds.
-    pub(crate) fn asteroid_damage(&mut self, p: PlatformId, (x, y): (i32, i32), health: u32) {
-        let _ = self.space.core.damaged(p, health);
-        let row = &self.space.platforms[p.idx()];
-        let (hub, hit) = (row.hub, self.surfaces[row.surface.idx()].at(x, y));
-        if hit.is_none() || hit == hub {
-            return;
-        }
-        let from = self.events.len();
-        if self.mine(hit, PlayerId::NONE).is_ok() {
-            // Belts give up their items when the lanes are cut.
-            self.flush_edits();
-            let events = self.events.split_off(from);
-            let kept = events.into_iter().filter(|e| !matches!(e, Event::GiveItems { player: PlayerId::NONE, .. }));
-            self.events.extend(kept);
-        }
-    }
-
     // --- platforms ----------------------------------------------------------------------
 
     pub(crate) fn platform_row(&self, p: u32) -> Result<PlatformId, Reject> {
@@ -414,6 +408,7 @@ impl World {
             conditions: vec![],
             readers: vec![],
             properties: vec![],
+            watch: Default::default(),
         });
         self.space.set_place(surface, LocationId::NONE, p);
         self.drain_space();

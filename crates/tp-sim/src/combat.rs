@@ -27,6 +27,7 @@ use crate::inventory::InvId;
 use crate::job::{ClockId, Job};
 use crate::proto::*;
 use crate::snap::Snap;
+use crate::space_guard::{MARK, SKY}; // --- space ---
 use crate::surface::Surface;
 use crate::world::{InertRow, World};
 use std::collections::BTreeMap;
@@ -185,7 +186,9 @@ fn bit(f: ForceId) -> u64 {
 
 impl Fight {
     pub(crate) fn new(p: &Prototypes) -> Fight {
-        Fight { core: p.combat.core(), ..Default::default() }
+        let mut f = Fight { core: p.combat.core(), ..Default::default() };
+        f.set_relations(); // --- space --- asteroids are everybody's enemy
+        f
     }
     /// The machine now works at `level` of [`FULL`].
     #[inline]
@@ -219,10 +222,11 @@ impl Fight {
     fn set_relations(&mut self) {
         for f in 0..MAX_FORCES as u8 {
             let b = bit(ForceId(f));
-            let enemies = match (b & self.neutral != 0, b & self.hives != 0) {
+            let sky = bit(SKY); // --- space ---
+            let enemies = match (b & self.neutral != 0 || b == sky, b & self.hives != 0) {
                 (true, _) => 0,
-                (_, true) => !(self.hives | self.neutral),
-                _ => self.hives,
+                (_, true) => !(self.hives | self.neutral | sky),
+                _ => self.hives | sky,
             };
             self.core.set_enemies(ForceId(f), enemies);
         }
@@ -352,7 +356,7 @@ impl World {
     }
 
     /// Carry out what the crate asked for.
-    fn drain_combat(&mut self) {
+    pub(crate) fn drain_combat(&mut self) {
         while !self.combat.core.out.effects.is_empty() {
             let mut effects = std::mem::take(&mut self.combat.effects);
             std::mem::swap(&mut effects, &mut self.combat.core.out.effects);
@@ -382,6 +386,9 @@ impl World {
                     self.grid.set_draw(EntityId(tag), draw);
                 }
             }
+            // --- space ---
+            Effect::Damaged { tag, health, .. } if tag & MARK != 0 => self.mark_hit(tag, Some(health)),
+            Effect::Died { tag, kind: Kind::Structure, .. } if tag & MARK != 0 => self.mark_hit(tag, None),
             Effect::Damaged { body, tag, .. } => {
                 // It may have died later in the same tick.
                 if self.combat.core.body(body).is_some_and(|b| b.2 == tag) {

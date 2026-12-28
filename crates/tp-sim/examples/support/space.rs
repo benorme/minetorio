@@ -18,7 +18,7 @@ fn world(flying: bool) -> World {
     let mut p = if flying { st::with_spawns(&[st::ORE_CLOD, st::ICE_CLOD], 10) } else { st::protos() };
     // Far enough for the whole run, and tanks to match.
     p.space.routes[0].length = 1 << 24;
-    p.entities.edit("zzz-burner", |e| e.fluid_boxes.iter_mut().for_each(|b| b.volume *= 1000));
+    p.entities.edit("zzy-burner", |e| e.fluid_boxes.iter_mut().for_each(|b| b.volume *= 1000));
     p.index();
     let p = Arc::new(p);
     let mut b = WorldBuilder::new(p.clone(), 5);
@@ -31,7 +31,7 @@ fn world(flying: bool) -> World {
     b.free_power(ground);
     b.planet(ground, HOME);
     for i in 0..1000 {
-        let e = b.entity(info(ground, "zzz-silo", i % 40 * 6, i / 40 * 6)).unwrap();
+        let e = b.entity(info(ground, "zzy-silo", i % 40 * 6, i / 40 * 6)).unwrap();
         b.silo(e, SiloSetup { parts: st::PARTS, rocket: true, automatic: true });
     }
     let deck = p.tile("zz-deck").unwrap();
@@ -47,16 +47,16 @@ fn world(flying: bool) -> World {
         let schedule = PlatformSchedule { schedule: Schedule { records, interrupts: vec![] }, ..Default::default() };
         let name = format!("ship {k}");
         b.platform(&PlatformSetup { surface: s, force: ForceId(0), name, stage: Built::Built, place: Place::At(HOME), paused: false, schedule, current: 0, history: History::default() }).unwrap();
-        b.entity(info(s, "zzz-helm", -2, -2)).unwrap();
+        b.entity(info(s, "zzy-helm", -2, -2)).unwrap();
         for i in 0..8 {
-            b.entity(info(s, "zzz-net", -20 + i * 5, -21)).unwrap();
+            b.entity(info(s, "zzy-net", -20 + i * 5, -21)).unwrap();
         }
         for i in 0..6 {
             b.entity(info(s, "sunplate", -20 + i * 3, 5)).unwrap();
         }
         let mut last = EntityId::NONE;
         for i in 0..5 {
-            last = b.entity(info(s, "zzz-burner", i * 3 - 7, 17)).unwrap();
+            last = b.entity(info(s, "zzy-burner", i * 3 - 7, 17)).unwrap();
         }
         b.segment(last, 0, FUEL, 5_000_000 << 16, 1500);
         b.segment(last, 1, OXIDE, 5_000_000 << 16, 1500);

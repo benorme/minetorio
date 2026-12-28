@@ -196,6 +196,7 @@ impl World {
                 self.ents.enqueue(id);
             }
             Class::Collector => self.collector_join(i),
+            Class::Turret => self.guard_join(id, info.surface),
             _ => {}
         }
     }
@@ -219,6 +220,7 @@ impl World {
                     let _ = self.space.core.remove_collector(c.platform, c.collector);
                 }
             }
+            Class::Turret => self.guard_leave(id, info.surface),
             _ => return,
         }
         self.drain_space();
@@ -329,6 +331,8 @@ impl World {
         if let Some(p) = self.hub_platform(id) {
             // A platform without its hub is none. What stands on it stays.
             self.platform_listen(p, false);
+            self.guard_drop(p);
+            self.space.platforms[p.idx()].watch = Default::default();
             let _ = self.space.core.remove_platform(p);
             self.space.platforms[p.idx()].hub = EntityId::NONE;
             self.space.places[surface.idx()].1 = PlatformId::NONE;

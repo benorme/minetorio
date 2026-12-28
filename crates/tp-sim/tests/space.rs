@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use tp_base::*;
 use tp_sim::action::role;
+use tp_sim::combat_protos::{BodySpec, HP};
 use tp_sim::entity::EntityInfo;
 use tp_sim::proto::AsteroidChunkId;
 use tp_sim::space::{PlatformSchedule, SpaceSection, TIMES_ONE};
@@ -11,6 +12,7 @@ use tp_sim::space_build::{PlatformSetup, PodEnd, PodSetup, SiloSetup};
 use tp_sim::space_testing::{self as st, FUEL, HOME, LOAD, MOOR, OXIDE, REEF};
 use tp_sim::surface::TileRect;
 use tp_sim::testing::Driver;
+use tp_sim::testing_combat as tc;
 use tp_sim::testing_fluids as tf;
 use tp_sim::*;
 use tp_space::{Cond, History, Key, Place, PlatformId, Record, Request, Schedule, Stage, State, Wait};
@@ -77,7 +79,7 @@ fn platform(d: &mut Driver, at: tp_space::LocationId) -> (PlatformId, EntityId) 
         d.act(ActionKind::SetTiles { surface: s, cx, cy, tiles });
     }
     d.run(1);
-    let hub = put(d, s, "zzz-helm", -2, -2, Dir::N);
+    let hub = put(d, s, "zzy-helm", -2, -2, Dir::N);
     for k in 0..4 {
         put(d, s, "sunplate", -20 + k * 3, 9, Dir::N);
     }
@@ -114,7 +116,7 @@ fn until(d: &mut Driver, most: u64, what: &str, f: impl Fn(&Driver) -> bool) -> 
 }
 /// Two thrusters at the stern on one line of tanks each fluid.
 fn engines(d: &mut Driver, s: SurfaceId) -> [EntityId; 2] {
-    [put(d, s, "zzz-burner", 0, 9, Dir::N), put(d, s, "zzz-burner", 3, 9, Dir::N)]
+    [put(d, s, "zzy-burner", 0, 9, Dir::N), put(d, s, "zzy-burner", 3, 9, Dir::N)]
 }
 fn fuel(d: &mut Driver, e: EntityId, units: u64) {
     for (b, f) in [(0, FUEL), (1, OXIDE)] {
@@ -127,7 +129,7 @@ fn fuel(d: &mut Driver, e: EntityId, units: u64) {
 /// Silo, chests and arms on the ground; hub, arm and bin above.
 fn supply() -> (Driver, [EntityId; 4]) {
     let mut d = yard(st::protos());
-    let silo = put(&mut d, GROUND, "zzz-silo", 0, 0, Dir::N);
+    let silo = put(&mut d, GROUND, "zzy-silo", 0, 0, Dir::N);
     let mut fed = vec![];
     for (x, what, n) in [(1, "plate-blank", 400), (3, "ratchet", 1000)] {
         let bin = put(&mut d, GROUND, "bin", x, -2, Dir::N);
@@ -183,7 +185,7 @@ fn robots_load_an_automatic_silo_with_what_is_asked_for() {
     let shelf = put(&mut d, GROUND, "zz-bin-offer", 8, 0, Dir::N);
     d.put(shelf, role::MAIN, "ratchet", 200);
     d.put(shelf, role::MAIN, "murk-lump", 200);
-    let silos = [0, 16].map(|y| put(&mut d, GROUND, "zzz-silo", 0, y, Dir::N));
+    let silos = [0, 16].map(|y| put(&mut d, GROUND, "zzy-silo", 0, y, Dir::N));
     for s in silos {
         d.put(s, role::INPUT, "plate-blank", 10);
         d.act(ActionKind::SetSilo { entity: s, automatic: true });
@@ -310,7 +312,7 @@ fn chunks_become_thrust_in_a_closed_loop() {
     let mut nets = vec![];
     for (k, x) in [(0, -5), (1, 10)] {
         // Its lower two rows on the deck.
-        let n = put(&mut d, UP, "zzz-net", x - 1, -13, Dir::N);
+        let n = put(&mut d, UP, "zzy-net", x - 1, -13, Dir::N);
         d.act(ActionKind::SetCollector { entity: n, chunks: vec![ore] });
         put(&mut d, UP, "claw", x, -10, Dir::N);
         let crusher = put(&mut d, UP, "bench-quick", x - 1, -9, Dir::N);
@@ -330,7 +332,7 @@ fn chunks_become_thrust_in_a_closed_loop() {
     for _ in 0..120_000 {
         d.run(1);
         trips = d.world.platform(p).unwrap().view.trips;
-        assert!(nets.iter().all(|&n| d.count(n, role::MAIN, "zzz-clod-ice") == 0), "filtered out");
+        assert!(nets.iter().all(|&n| d.count(n, role::MAIN, "zzy-clod-ice") == 0), "filtered out");
     }
     let made: Vec<u64> = d.world.stats().rows.iter().map(|r| r.fluid_made[FUEL.idx()]).collect();
     assert!(trips >= 6, "{trips} trips");
@@ -338,31 +340,48 @@ fn chunks_become_thrust_in_a_closed_loop() {
     assert!(nets.iter().all(|&n| d.world.entities().info(n).is_some()));
 }
 
-/// A boulder destroys what it hits, but not the hub, and leaves chunks alone.
+/// The space prototypes with everything that fights, and boulders to shoot at.
+fn armed(p: Prototypes) -> Prototypes {
+    let mut p = tc::add(p);
+    let c = &mut p.combat;
+    let body = tp_sim::combat_protos::BodySpecId(c.bodies.len() as u16);
+    let half = Pos::new(128, 128);
+    c.bodies.push(BodySpec { health: 100 * HP, half, class: tp_sim::combat_protos::class::CREATURE, group: 30, ..Default::default() });
+    let proto = p.entity("zz-post").unwrap();
+    p.combat.body_of.insert(proto, body);
+    p.space.asteroids[st::BOULDER.idx()].entity = proto;
+    p.index();
+    p
+}
+fn hits(ev: &[Event]) -> Vec<(i32, i32)> {
+    ev.iter().filter_map(|e| if let Event::AsteroidHit { x, y, .. } = e { Some((*x, *y)) } else { None }).collect()
+}
+const DOWN: (i32, i32) = (0, 1 << 23);
+
+/// A boulder damages what it hits, by what health it has left.
 #[test]
-fn asteroids_hit_what_stands_in_their_way() {
-    let mut d = yard(st::protos());
-    let (_, hub) = platform(&mut d, HOME);
-    let bin = put(&mut d, UP, "bin", 5, -12, Dir::N);
+fn asteroids_damage_what_stands_in_their_way() {
+    let mut d = yard(armed(st::protos()));
+    let (p, hub) = platform(&mut d, HOME);
+    let machine = put(&mut d, UP, "bench-mid", 5, -12, Dir::N);
+    let bin = put(&mut d, UP, "bin", 10, -12, Dir::N);
     d.put(bin, role::MAIN, "ash", 50);
     d.run(1);
     quiet(&mut d);
-    let mut copy = World::load(&d.world.save()).unwrap();
-    let down = (0, 1 << 23);
-    for x in [5, 0] {
-        tp_sim::space_testing::throw(&mut d.world, P, st::BOULDER, Pos::new(x * FX + 128, -20 * FX), down);
+    let full = d.world.health(machine).unwrap().1;
+    for x in [6, 10, 0] {
+        st::throw(&mut d.world, P, st::BOULDER, Pos::new(x * FX + 128, -20 * FX), DOWN);
     }
-    until(&mut d, 2000, "it is gone", |d| d.world.entities().info(bin).is_none());
-    d.run(200);
+    d.run(300);
     let ev = quiet(&mut d);
-    assert_eq!(ev.iter().filter(|e| matches!(e, Event::AsteroidHit { health: 100, y: -12, .. })).count(), 2, "{ev:?}");
+    assert_eq!(hits(&ev).len(), 3, "one of them on bare deck");
+    // Two points for each of its hundred: the bin had 100, the machine 200.
+    assert!(d.world.entities().info(bin).is_none() && d.world.entities().info(machine).is_none());
     assert!(!ev.iter().any(|e| matches!(e, Event::GiveItems { .. })), "its contents are gone");
-    assert!(ev.iter().any(|e| matches!(e, Event::EntityRemoved { entity, .. } if *entity == bin)));
-    assert_eq!(d.world.platform(P).unwrap().view.damage, 200);
-    assert!(d.world.entities().info(hub).is_some());
-    // Straight at the hub, through a gap in the deck.
-    let hole: Vec<_> = deck(d.world.protos(), -20, -12, 20, 12);
-    for ((cx, cy), mut tiles) in hole.into_iter().filter(|t| t.0 .1 < 0) {
+    assert!(ev.iter().any(|e| matches!(e, Event::EntityDestroyed { entity, .. } if *entity == bin)));
+    assert_eq!((d.world.platform(P).unwrap().view.damage, full), (300, 200 * HP));
+    // The hub, through a gap in the deck: hurt, then gone with its platform.
+    for ((cx, cy), mut tiles) in deck(d.world.protos(), -20, -12, 20, 12).into_iter().filter(|t| t.0 .1 < 0) {
         for (i, t) in tiles.iter_mut().enumerate() {
             let x = cx * CHUNK + i as i32 % CHUNK;
             if (-2..2).contains(&x) && cy * CHUNK + (i as i32) / CHUNK < -2 {
@@ -371,11 +390,109 @@ fn asteroids_hit_what_stands_in_their_way() {
         }
         d.act(ActionKind::SetTiles { surface: UP, cx, cy, tiles });
     }
-    tp_sim::space_testing::throw(&mut d.world, P, st::BOULDER, Pos::new(0, -20 * FX), down);
-    d.run(1000);
-    assert!(quiet(&mut d).iter().any(|e| matches!(e, Event::AsteroidHit { x: -2..=1, y: -2, .. })));
-    assert!(d.world.entities().info(hub).is_some());
-    copy.tick();
+    let spec = d.world.protos().combat.body_of[&d.world.protos().entity("zzy-helm").unwrap()];
+    let whole = d.world.protos().combat.bodies[spec.idx()].health;
+    assert_eq!(whole, 200 * HP);
+    st::throw_hurt(&mut d.world, P, st::BOULDER, Pos::new(0, -20 * FX), DOWN, 30);
+    d.run(300);
+    assert_eq!(hits(&quiet(&mut d)).len(), 1);
+    assert_eq!(d.world.health(hub), Some((140 * HP, whole)));
+    st::throw(&mut d.world, P, st::BOULDER, Pos::new(0, -20 * FX), DOWN);
+    d.run(300);
+    assert!(d.world.entities().info(hub).is_none() && d.world.platform(p).is_none());
+    d.run(300);
+    quiet(&mut d);
+}
+
+/// Without any combat data nothing has health, and nothing is hurt.
+#[test]
+fn impacts_do_nothing_to_what_has_no_health() {
+    let mut d = yard(st::protos());
+    platform(&mut d, HOME);
+    let bin = put(&mut d, UP, "bin", 5, -12, Dir::N);
+    st::throw(&mut d.world, P, st::BOULDER, Pos::new(5 * FX + 128, -20 * FX), DOWN);
+    d.run(300);
+    assert_eq!(hits(&quiet(&mut d)).len(), 1);
+    assert!(d.world.entities().info(bin).is_some());
+}
+
+/// A turret on a platform at rest shoots what comes into its range; what is left
+/// are chunks for the collectors.
+#[test]
+fn turrets_shoot_asteroids() {
+    let mut d = yard(armed(st::protos()));
+    platform(&mut d, HOME);
+    let gun = put(&mut d, UP, "zzz-popper", 0, -10, Dir::N);
+    let bin = put(&mut d, UP, "bin", 5, -12, Dir::N);
+    let net = put(&mut d, UP, "zzy-net", 8, -13, Dir::N);
+    d.put(gun, role::AMMO, "zzz-pellets", 50);
+    d.run(5);
+    quiet(&mut d);
+    // Nothing is near: the platform rests, turret and all.
+    let ticks = |d: &Driver| d.world.stage_times().space_ticks;
+    let before = ticks(&d);
+    d.run(500);
+    assert_eq!(ticks(&d), before);
+    // One from far off, on its way to the bin. Until it is near all sleeps on.
+    st::throw(&mut d.world, P, st::BOULDER, Pos::new(5 * FX + 128, -60 * FX), (0, 1 << 20));
+    d.run(10);
+    let before = ticks(&d);
+    d.run(50);
+    assert_eq!(ticks(&d), before);
+    let gone = |d: &Driver| d.world.space().asteroids(P).all(|a| a.health == 0);
+    let took = until(&mut d, 1500, "it is shot", gone);
+    assert!(took > 100, "{took}");
+    assert_eq!(d.world.space().asteroids(P).count(), 2, "two chunks of ore");
+    until(&mut d, 5000, "the chunks are gone too", |d| d.world.space().asteroids(P).count() == 0);
+    d.run(200);
+    let ev = quiet(&mut d);
+    assert_eq!(hits(&ev), [], "nothing got through");
+    assert!(d.world.entities().info(bin).is_some());
+    assert!(d.world.turret_view(gun).unwrap().target.is_none());
+    let _ = net;
+    // Seventeen shots of six points.
+    let left = d.count(gun, role::AMMO, "zzz-pellets") * tc::MAGAZINE + d.world.turret_view(gun).unwrap().rounds;
+    assert_eq!(500 - left, 17);
+    let before = ticks(&d);
+    d.run(500);
+    assert_eq!(ticks(&d), before, "and all is quiet again");
+    // Out of ammunition the next one gets through, and one that is hurt is
+    // hurt in the field as well.
+    d.take(gun, role::AMMO, 50);
+    d.act(ActionKind::Mine { entity: gun });
+    st::throw(&mut d.world, P, st::BOULDER, Pos::new(5 * FX + 128, -30 * FX), DOWN);
+    d.run(300);
+    assert_eq!(hits(&d.events()).len(), 1);
+}
+
+/// A platform with guns flies through boulders; without them it is hit.
+#[test]
+fn guns_keep_a_travelling_platform_whole() {
+    let fly = |guns: bool| {
+        let mut d = yard(armed(st::with_spawns(&[st::BOULDER], 4)));
+        let (p, _) = platform(&mut d, HOME);
+        let [a, _] = engines(&mut d, UP);
+        fuel(&mut d, a, 2000);
+        if guns {
+            for k in 0..8 {
+                let gun = put(&mut d, UP, "zzz-popper", -20 + k * 5, -12, Dir::N);
+                d.put(gun, role::AMMO, "zzz-pellets", 100);
+            }
+        }
+        d.act(ActionKind::SendPlatform { platform: p.0, to: MOOR });
+        d.run(1);
+        quiet(&mut d);
+        let mut copy = Driver::resume(&d, World::load(&d.world.save()).unwrap());
+        for _ in 0..30 {
+            d.run(100);
+            copy.run(100);
+            assert_eq!(d.world.checksum(), copy.world.checksum());
+            copy = copy.resume(World::load(&d.world.save()).unwrap());
+        }
+        (hits(&quiet(&mut d)).len(), d.world.platform(p).unwrap().view.trips)
+    };
+    let (bare, safe) = (fly(false), fly(true));
+    assert!(bare.0 >= 10 && safe.0 * 5 <= bare.0, "{bare:?} {safe:?}");
 }
 
 // --- down to the ground ----------------------------------------------------------------------
@@ -384,7 +501,7 @@ fn asteroids_hit_what_stands_in_their_way() {
 fn a_landing_pad_gets_what_it_asks_of_a_platform() {
     let mut d = yard(st::protos());
     let (_, hub) = platform(&mut d, HOME);
-    let pad = put(&mut d, GROUND, "zzz-pad", 0, 0, Dir::N);
+    let pad = put(&mut d, GROUND, "zzy-pad", 0, 0, Dir::N);
     // An arm out of the pad, one that cannot put anything in, and robots.
     put(&mut d, GROUND, "claw", 4, 0, Dir::W);
     let bin = put(&mut d, GROUND, "crate", 5, 0, Dir::N);
@@ -425,7 +542,7 @@ fn a_landing_pad_gets_what_it_asks_of_a_platform() {
 #[test]
 fn a_starter_pack_founds_a_platform() {
     let mut d = yard(st::protos());
-    let silo = put(&mut d, GROUND, "zzz-silo", 0, 0, Dir::N);
+    let silo = put(&mut d, GROUND, "zzy-silo", 0, 0, Dir::N);
     d.act(ActionKind::CreatePlatform { force: F, location: HOME, name: "raft".into() });
     d.put(silo, role::INPUT, "plate-blank", 10);
     d.run(1);
@@ -436,14 +553,14 @@ fn a_starter_pack_founds_a_platform() {
     d.run(1);
     assert_eq!(rejected(&mut d, launch.clone()), Some(Reject::NotSupported as u8), "no pack");
     d.take(silo, role::CARGO, 20);
-    d.put(silo, role::CARGO, "zzz-kit", 1);
+    d.put(silo, role::CARGO, "zzy-kit", 1);
     d.act(launch);
     d.run(2);
     assert_eq!(state(&d, P), State::StarterOnWay);
     d.run(400);
     let i = d.world.platform(P).unwrap();
     assert_eq!((i.name, i.view.state, i.view.mass), ("raft", State::NoSchedule, 144 * 200 + 4000));
-    assert_eq!((d.count(i.hub, role::MAIN, "ash"), d.count(i.hub, role::MAIN, "zzz-kit")), (10, 0));
+    assert_eq!((d.count(i.hub, role::MAIN, "ash"), d.count(i.hub, role::MAIN, "zzy-kit")), (10, 0));
     let hub = i.hub;
     assert!(quiet(&mut d).iter().any(|e| matches!(e, Event::EntityBuilt { surface: UP, .. })));
     // It is a platform like any other from here on.
@@ -468,16 +585,16 @@ fn the_deck_decides_what_can_be_built() {
     assert_eq!(try_at(&mut d, UP, "bench-mid", 18, 0, Dir::N), ground);
     assert_eq!(try_at(&mut d, UP, "bench-mid", 17, 0, Dir::N), None);
     // Open space behind a thruster, and before a collector, whichever way.
-    assert_eq!(try_at(&mut d, UP, "zzz-burner", 0, 5, Dir::N), ground);
-    assert_eq!(try_at(&mut d, UP, "zzz-burner", 0, 9, Dir::N), None);
-    assert_eq!(try_at(&mut d, UP, "zzz-net", 0, -12, Dir::N), ground);
-    assert_eq!(try_at(&mut d, UP, "zzz-net", 0, -13, Dir::N), None);
-    assert_eq!(try_at(&mut d, UP, "zzz-net", 18, 4, Dir::E), None);
-    assert_eq!(try_at(&mut d, UP, "zzz-net", -21, 4, Dir::W), None);
+    assert_eq!(try_at(&mut d, UP, "zzy-burner", 0, 5, Dir::N), ground);
+    assert_eq!(try_at(&mut d, UP, "zzy-burner", 0, 9, Dir::N), None);
+    assert_eq!(try_at(&mut d, UP, "zzy-net", 0, -12, Dir::N), ground);
+    assert_eq!(try_at(&mut d, UP, "zzy-net", 0, -13, Dir::N), None);
+    assert_eq!(try_at(&mut d, UP, "zzy-net", 18, 4, Dir::E), None);
+    assert_eq!(try_at(&mut d, UP, "zzy-net", -21, 4, Dir::W), None);
     // One hub each; rockets, pads and platforms keep to their own places.
-    assert_eq!(try_at(&mut d, UP, "zzz-helm", 5, 0, Dir::N), Some(Reject::Blocked as u8));
-    assert_eq!(try_at(&mut d, UP, "zzz-silo", 5, 0, Dir::N), Some(Reject::NotSupported as u8));
-    for n in ["zzz-burner", "zzz-net", "zzz-helm"] {
+    assert_eq!(try_at(&mut d, UP, "zzy-helm", 5, 0, Dir::N), Some(Reject::Blocked as u8));
+    assert_eq!(try_at(&mut d, UP, "zzy-silo", 5, 0, Dir::N), Some(Reject::NotSupported as u8));
+    for n in ["zzy-burner", "zzy-net", "zzy-helm"] {
         assert_eq!(try_at(&mut d, GROUND, n, 50, 50, Dir::N), ground);
     }
     // No ground is taken from under anything; elsewhere it is, with its weight.
@@ -500,10 +617,10 @@ fn bays_make_room_and_lose_nothing() {
     let (_, hub) = platform(&mut d, HOME);
     let slots = |d: &Driver, e| d.world.slots(e, role::MAIN).unwrap().len();
     // The second only touches the first, the third touches a corner.
-    let b1 = put(&mut d, UP, "zzz-bay", 2, 0, Dir::N);
-    let b2 = put(&mut d, UP, "zzz-bay-open", 4, 0, Dir::N);
-    put(&mut d, UP, "zzz-bay", 2, 2, Dir::N);
-    let corner = put(&mut d, UP, "zzz-bay", -4, -4, Dir::N);
+    let b1 = put(&mut d, UP, "zzy-bay", 2, 0, Dir::N);
+    let b2 = put(&mut d, UP, "zzy-bay-open", 4, 0, Dir::N);
+    put(&mut d, UP, "zzy-bay", 2, 2, Dir::N);
+    let corner = put(&mut d, UP, "zzy-bay", -4, -4, Dir::N);
     assert_eq!(slots(&d, hub), 25);
     put(&mut d, UP, "claw", 6, 0, Dir::W);
     let bin = put(&mut d, UP, "crate", 7, 0, Dir::N);
@@ -539,10 +656,10 @@ fn bays_make_room_and_lose_nothing() {
 fn collectors_need_power_room_and_a_reason() {
     let mut d = yard(st::with_spawns(&[st::ORE_CLOD, st::ICE_CLOD], 60));
     let (_, _) = platform(&mut d, HOME);
-    let a = put(&mut d, UP, "zzz-net", 0, -13, Dir::N);
-    let b = put(&mut d, UP, "zzz-net", 5, -13, Dir::N);
+    let a = put(&mut d, UP, "zzy-net", 0, -13, Dir::N);
+    let b = put(&mut d, UP, "zzy-net", 5, -13, Dir::N);
     d.act(ActionKind::SetCollector { entity: b, chunks: vec![AsteroidChunkId(0)] });
-    let held = |d: &Driver, e| ["zzz-clod-ore", "zzz-clod-ice"].map(|n| d.count(e, role::MAIN, n));
+    let held = |d: &Driver, e| ["zzy-clod-ore", "zzy-clod-ice"].map(|n| d.count(e, role::MAIN, n));
     until(&mut d, 60_000, "both are full", |d| [a, b].iter().all(|&e| held(d, e).iter().sum::<u32>() == 6));
     assert_eq!(held(&d, b), [0, 6]);
     let v = d.world.collector_view(a).unwrap();
@@ -632,19 +749,19 @@ fn parked_platforms_and_idle_silos_cost_nothing() {
     s.b.free_power(GROUND);
     let ratchet = Key::new(s.p.item("ratchet").unwrap(), Q);
     for i in 0..1000 {
-        let e = s.put(GROUND, "zzz-silo", i % 40 * 6, i / 40 * 6, Dir::N);
+        let e = s.put(GROUND, "zzy-silo", i % 40 * 6, i / 40 * 6, Dir::N);
         assert!(s.b.silo(e, SiloSetup { parts: st::PARTS, rocket: true, automatic: i % 2 == 0 }));
     }
     for k in 0..7 {
         let waits = [Wait::and(Cond::AllRequests), Wait::and(Cond::Items { key: ratchet, cmp: tp_space::Cmp::Eq, count: 0 })];
         let (_, up) = s.platform(&format!("barge {k}"), vec![Record::new(HOME, &waits), Record::new(MOOR, &[])], History { waited: 5000, ..Default::default() });
-        let hub = s.put(up, "zzz-helm", -2, -2, Dir::N);
+        let hub = s.put(up, "zzy-helm", -2, -2, Dir::N);
         let requests = vec![Request::from_planet(ratchet, 10, HOME)];
         assert!(s.b.space_requests(hub, vec![SpaceSection { active: true, multiplier: TIMES_ONE, group: "stock".into(), requests }]));
         for i in 0..8 {
-            s.put(up, "zzz-net", -20 + i * 3, -13, Dir::N);
+            s.put(up, "zzy-net", -20 + i * 3, -13, Dir::N);
         }
-        s.put(up, "zzz-burner", 0, 9, Dir::N);
+        s.put(up, "zzy-burner", 0, 9, Dir::N);
         s.put(up, "sunplate", -20, 5, Dir::N);
         s.put(up, "sunplate", -17, 5, Dir::N);
     }
@@ -665,19 +782,19 @@ fn parked_platforms_and_idle_silos_cost_nothing() {
 /// All of it at once: rockets up, pods down, a platform under way in a storm.
 fn busy() -> Driver {
     let mut d = yard(st::with_spawns(&[st::ORE_CLOD, st::ICE_CLOD, st::BOULDER], 40));
-    let silo = put(&mut d, GROUND, "zzz-silo", 0, 0, Dir::N);
+    let silo = put(&mut d, GROUND, "zzy-silo", 0, 0, Dir::N);
     for (x, what) in [(1, "plate-blank"), (3, "ratchet")] {
         let bin = put(&mut d, GROUND, "bin", x, -2, Dir::N);
         put(&mut d, GROUND, "claw-bulk", x, -1, Dir::N);
         d.put(bin, role::MAIN, what, 2000);
     }
     d.put(silo, role::INPUT, "plate-blank", 20);
-    let pad = put(&mut d, GROUND, "zzz-pad", 0, 10, Dir::N);
+    let pad = put(&mut d, GROUND, "zzy-pad", 0, 10, Dir::N);
     let (p, hub) = platform(&mut d, HOME);
     engines(&mut d, UP);
     let bins = brewery(&mut d, UP);
     bins.iter().for_each(|&b| d.put(b, role::MAIN, "ash", 500));
-    let net = put(&mut d, UP, "zzz-net", -6, -13, Dir::N);
+    let net = put(&mut d, UP, "zzy-net", -6, -13, Dir::N);
     put(&mut d, UP, "claw", -5, -10, Dir::N);
     put(&mut d, UP, "bin", -5, -9, Dir::N);
     let _ = net;
@@ -722,15 +839,15 @@ fn built_worlds_equal_those_made_by_actions() {
         (GROUND, "dynamo", -8, 0, Dir::N),
         (GROUND, "mast", -5, 1, Dir::N),
         (GROUND, "mast", -2, 1, Dir::N),
-        (GROUND, "zzz-silo", 0, 0, Dir::N),
-        (GROUND, "zzz-pad", 0, 10, Dir::N),
-        (UP, "zzz-helm", -2, -2, Dir::N),
+        (GROUND, "zzy-silo", 0, 0, Dir::N),
+        (GROUND, "zzy-pad", 0, 10, Dir::N),
+        (UP, "zzy-helm", -2, -2, Dir::N),
         (UP, "sunplate", -20, 5, Dir::N),
         (UP, "sunplate", -17, 5, Dir::N),
         (UP, "sunplate", -14, 5, Dir::N),
-        (UP, "zzz-net", -6, -13, Dir::N),
-        (UP, "zzz-bay", 2, 0, Dir::N),
-        (UP, "zzz-burner", 0, 9, Dir::N),
+        (UP, "zzy-net", -6, -13, Dir::N),
+        (UP, "zzy-bay", 2, 0, Dir::N),
+        (UP, "zzy-burner", 0, 9, Dir::N),
         (UP, "bench-wet", -6, 6, Dir::N),
         (UP, "bench-wet", 9, 7, Dir::N),
         (UP, "claw", 3, 2, Dir::W),
@@ -739,7 +856,7 @@ fn built_worlds_equal_those_made_by_actions() {
     (-6..0).for_each(|x| all.push((UP, "duct", x, 9, Dir::N)));
     (3..10).for_each(|x| all.push((UP, "duct", x, 10, Dir::N)));
     let id = |n: &str, nth: usize| EntityId(all.iter().enumerate().filter(|p| p.1 .1 == n).nth(nth).unwrap().0 as u32);
-    let (silo, pad, hub, net) = (id("zzz-silo", 0), id("zzz-pad", 0), id("zzz-helm", 0), id("zzz-net", 0));
+    let (silo, pad, hub, net) = (id("zzy-silo", 0), id("zzy-pad", 0), id("zzy-helm", 0), id("zzy-net", 0));
     let brewers = [(id("bench-wet", 0), "zz-brew-fuel"), (id("bench-wet", 1), "zz-brew-oxide")];
     let cargo = [(silo, role::CARGO, 0, "ratchet", 50), (silo, role::CARGO, 1, "ratchet", 50), (hub, role::MAIN, 0, "murk-lump", 40), (pad, role::MAIN, 0, "ash", 9)];
     let feed: Vec<_> = brewers.iter().map(|b| (b.0, role::INPUT, 0, "ash", 40)).chain([(silo, role::INPUT, 0, "plate-blank", 40)]).collect();
@@ -797,7 +914,7 @@ fn built_worlds_equal_those_made_by_actions() {
         trips = w.platform(P).unwrap().view.trips;
     }
     quiet(&mut d);
-    assert!(trips > 0 && w.stats().made(p.item("zzz-stage").unwrap()) >= 10, "{trips}");
+    assert!(trips > 0 && w.stats().made(p.item("zzy-stage").unwrap()) >= 10, "{trips}");
     assert_eq!(d.count(pad, role::MAIN, "murk-lump"), 25);
 }
 
@@ -813,12 +930,12 @@ fn what_is_under_way_can_be_restored() {
     let schedule = PlatformSchedule { schedule: Schedule { records: vec![Record::new(HOME, &[])], interrupts: vec![] }, ..Default::default() };
     let setup = PlatformSetup { surface: up, force: F, name: "dinghy".into(), stage: Stage::Built, place, paused: false, schedule, current: 0, history: History { trips: 9, ..Default::default() } };
     let p = s.b.platform(&setup).unwrap();
-    s.put(up, "zzz-helm", -2, -2, Dir::N);
-    let e = s.put(up, "zzz-burner", 0, 9, Dir::N);
+    s.put(up, "zzy-helm", -2, -2, Dir::N);
+    let e = s.put(up, "zzy-burner", 0, 9, Dir::N);
     s.b.segment(e, 0, FUEL, 900 * UNIT, 1500);
     s.b.segment(e, 1, OXIDE, 900 * UNIT, 1500);
-    let pad = s.put(GROUND, "zzz-pad", 0, 0, Dir::N);
-    let silo = s.put(GROUND, "zzz-silo", 10, 0, Dir::N);
+    let pad = s.put(GROUND, "zzy-pad", 0, 0, Dir::N);
+    let silo = s.put(GROUND, "zzy-silo", 10, 0, Dir::N);
     let cargo = vec![s.stack("ratchet", 33)];
     assert!(s.b.pod(&PodSetup { from: PodEnd::Platform(p), to: PodEnd::Entity(pad), cargo: cargo.clone(), left: 40 }).is_some());
     assert!(s.b.asteroid(p, st::BOULDER, Pos::new(3000, -9000), (0, 1000), Some(40)).is_some());
@@ -852,7 +969,7 @@ fn timers_fire_in_the_tick_they_name() {
     };
     for (left, first) in [(1, 0), (2, 1), (4096, 4095), (4097, 4096), (9000, 8999)] {
         let mut s = Site::new(st::protos());
-        let pad = s.put(GROUND, "zzz-pad", 0, 0, Dir::N);
+        let pad = s.put(GROUND, "zzy-pad", 0, 0, Dir::N);
         let nowhere = PodEnd::Ground { location: HOME, pos: Pos::new(0, 0) };
         let cargo = vec![s.stack("ash", 1)];
         assert!(s.b.pod(&PodSetup { from: nowhere, to: PodEnd::Entity(pad), cargo: cargo.clone(), left }).is_some());
@@ -886,7 +1003,7 @@ fn one_number_says_what_a_rocket_carries() {
     let p = st::protos();
     let load = |n: &str| p.rocket_load(p.item(n).unwrap());
     // By weight, by slots, and just one.
-    assert_eq!(["ratchet", "zzz-clod-ore", "zzz-stage", "zzz-kit"].map(load), [100, 4, 40, 1]);
+    assert_eq!(["ratchet", "zzy-clod-ore", "zzy-stage", "zzy-kit"].map(load), [100, 4, 40, 1]);
 }
 
 /// A platform is one grid from the start; asking for one changes nothing.
@@ -895,7 +1012,7 @@ fn a_platform_has_one_grid() {
     let make = |ask: bool| {
         let mut s = Site::new(st::protos());
         let (_, up) = s.platform("scow", vec![], History::default());
-        let e = s.put(up, "zzz-net", 0, -13, Dir::N);
+        let e = s.put(up, "zzy-net", 0, -13, Dir::N);
         s.put(up, "sunplate", -20, 5, Dir::N);
         if ask {
             s.b.shared_grid(up);

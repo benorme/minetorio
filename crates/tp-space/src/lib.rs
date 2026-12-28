@@ -775,6 +775,10 @@ impl Space {
         let f = self.fields.get(p.idx());
         f.into_iter().flat_map(|f| (0..f.len()).filter_map(|i| f.view(i, &self.kinds, self.now)))
     }
+    pub fn asteroid(&self, p: PlatformId, a: AsteroidId) -> Option<AsteroidView> {
+        let f = self.fields.get(p.idx())?;
+        f.view(f.find(a.0)?, &self.kinds, self.now)
+    }
     /// Those whose box touches the rectangle from `a` to `b`.
     pub fn asteroids_in(&self, p: PlatformId, a: Pos, b: Pos) -> impl Iterator<Item = AsteroidView> + '_ {
         self.asteroids(p).filter(move |v| {

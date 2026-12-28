@@ -191,6 +191,8 @@ fn protos(root: &Json) -> Prototypes {
             chunk: chunk.map_or(AsteroidChunkId::NONE, |i| AsteroidChunkId(i as u16)),
             item: k.get("minable").get("result").str().and_then(|n| p.item(n)).unwrap_or_default(),
             entity: entity.unwrap_or_default(),
+            damage: 0,
+            damage_per_health: fx(k.get("damage_per_hp"), 65536.0) as u32,
             kind: sp::Kind { health: health as u32, half, pieces },
         });
     }
