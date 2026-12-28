@@ -29,8 +29,9 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
  * of a tick, so there it is the waiting that is measured.
  */
 public final class LoadTimes implements ClientModInitializer {
-	/** View distance, and where to stand, in tiles: far enough apart that no view shares a chunk with the one before. */
-	private static final int[][] VIEWS = {{32, 0, 0}, {32, 1200, 0}, {32, 0, 0}};
+	/** Where to stand, in tiles: over the base, over wild land, and over the base again, which then comes from the disk. */
+	private static final int[][] VIEWS = {{-190, -300}, {-1300, -300}, {-190, -300}};
+	private static final int DISTANCE = 32;
 	private static final int HEIGHT = 45;
 
 	private final ThreadMXBean threads = ManagementFactory.getThreadMXBean();
@@ -57,7 +58,7 @@ public final class LoadTimes implements ClientModInitializer {
 		} else if (this.step == -2) {
 			if (mc.gui.overlay() == null) {
 				mc.options.pauseOnLostFocus = false;
-				mc.options.renderDistance().set(VIEWS[0][0]);
+				mc.options.renderDistance().set(DISTANCE);
 				mc.options.enableVsync().set(false);
 				mc.options.framerateLimit().set(120);
 				this.step++;
@@ -91,19 +92,31 @@ public final class LoadTimes implements ClientModInitializer {
 		this.here = 0;
 		this.next = 0;
 		this.start = System.nanoTime();
-		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %d %.1f 180 35", Scale.blocks(v[1]), Surfaces.PART_Y + HEIGHT, Scale.blocks(v[2])));
+		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %d %.1f 180 35", Scale.blocks(v[0]), Surfaces.PART_Y + HEIGHT, Scale.blocks(v[1])));
 		this.wait = 5;
 	}
 
 	private void look(Minecraft mc) {
-		int distance = VIEWS[this.step][0];
-		int have = mc.level.getChunkSource().getLoadedChunksCount();
+		int have = 0;
+		int want = 0;
+		int cx = Scale.block(VIEWS[this.step][0]) >> 4;
+		int cz = Scale.block(VIEWS[this.step][1]) >> 4;
+
+		for (int z = -DISTANCE; z <= DISTANCE; z++) {
+			for (int x = -DISTANCE; x <= DISTANCE; x++) {
+				if (x * x + z * z <= DISTANCE * DISTANCE) {
+					want++;
+					have += mc.level.getChunkSource().hasChunk(cx + x, cz + z) ? 1 : 0;
+				}
+			}
+		}
+
 		double now = (System.nanoTime() - this.start) / 1e9;
-		boolean all = Surfaces.of(mc.level) == 0 && ThroughputClient.view(mc.level) != null && have >= 3 * distance * distance;
+		boolean all = Surfaces.of(mc.level) == 0 && ThroughputClient.view(mc.level) != null && have == want;
 
 		if (now > this.next) {
 			this.next += 2;
-			log("view %d: %.1f s, %d chunks", this.step, now, have);
+			log("view %d: %.1f s, %d of %d chunks", this.step, now, have, want);
 		}
 
 		if (all && this.here == 0) {
@@ -113,7 +126,7 @@ public final class LoadTimes implements ClientModInitializer {
 		if (now > 120 || all && mc.levelRenderer.hasRenderedAllSections()) {
 			long chunks = LayerGenerator.CHUNKS.sum() - this.made;
 			Runtime r = Runtime.getRuntime();
-			log("view %d at distance %d: %d chunks here after %.2f s, all drawn after %.2f s; %d laid, %.3f ms each", this.step, distance, have, this.here, now, chunks,
+			log("view %d: %d chunks here after %.2f s, all drawn after %.2f s; %d laid, %.3f ms each", this.step, have, this.here, now, chunks,
 					chunks == 0 ? 0 : (LayerGenerator.NANOS.sum() - this.nanos) / 1e6 / chunks);
 			StringBuilder s = new StringBuilder();
 			cpu().forEach((name, t) -> {

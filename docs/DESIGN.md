@@ -677,13 +677,18 @@ made first, on any machine:
 
 - `Ground` says what each kind of tile is made of: a mix of blocks, what lies under it, what grows
   on it, its biome. A tile whose name it does not know goes by the core's ground code. The code
-  alone decides what is wet, so a name can never make land of a lake.
+  alone decides what is wet, so a name can never make land of a lake. What people lay (`Laid`) is
+  the one block of ours, drawn by the rule for floors, and has the sky of its planet. In a mix the
+  shares lie in the order given, like heights on a map: the first and last kinds in patches, those
+  between them in thin bands. So one kind can carry the ground and another drift across it.
 - `Planet` is the character of a surface: its rock, its shores and beds, its wild land.
 - `Relief` works out, once per sim chunk and from it and its eight neighbours, how far each tile is
   from the shore and so how deep a lake is. It is immutable and cached in `SimHost`; an action that
   changes tiles drops nine of them.
 - `Terrain` turns that into blocks and lays whole sections at a time. Below y=48 every section is a
-  single block, which costs next to nothing to keep, send and light.
+  single block, which costs next to nothing to keep, send and light. It writes the height maps
+  with them: it knows the top of every column, for which the game would search block by block
+  (`ChunkStatusTasksMixin` spares it that).
 
 *Height.* Everything the core knows is flat, because all of it can be built on. Beyond the edge of
 what the core knows, hills up to 32 blocks and seas begin; building there is refused by the mod.
@@ -691,8 +696,9 @@ what the core knows, hills up to 32 blocks and seas begin; building there is ref
 *Lakes* are 1 to 14 blocks deep (lava 3), and their level is y=64, the ground's. Shores wander by at
 most half a tile, always to the side of the land: a tile the core calls land never holds water.
 Nothing flows: water is laid without ticks. A block of water that a bucket, a sponge or a
-broken block leaves empty is noted where the server changes it (`ServerLevelMixin`, the mod's one
-mixin) and filled again within the tick. What a player builds in a lake stays.
+broken block leaves empty is noted where the server changes it (`ServerLevelMixin`) and filled
+again within the tick. What a player builds in a lake stays. Along laid ground a shore runs
+straight, as at a quay.
 
 *What was laid.* Each chunk remembers the tile ids it was laid by (`GroundMark`, an attachment). When the
 core changes a tile, only the ground of that tile is laid again, so digging and building elsewhere
@@ -737,8 +743,10 @@ only records that changed.
 - `SimHost.forceOf` puts every player on force 0, saying the core does not name its forces;
   table 20 now does. Force 0 is right for the present save.
 - `SimHost.push` accepts world actions only, none of the tags from 40 up.
-- Laid ground (concrete in all its forms, stone path, foundations, platform floor) is still the
-  plain ground block, waiting for its art (`Ground.MADE`).
+- Of what people lay, the lab floors and the tutorial grid have no art and are the plain ground
+  block (`Ground.MADE`); coloured refined concrete is drawn without its colour.
+- Liquid under foundation and ice platform is not one block lower, as their art would like
+  (`art/field/README.md`): a lake has one level, and a bank a block high could not be climbed.
 - Lake beds next to land made later keep their depth, so they meet it in a wall, not a slope.
 
 ## 16. Fluids (`tp-fluid`)
