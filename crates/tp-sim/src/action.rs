@@ -72,6 +72,12 @@ state_enum! {
         15 => SetDay { surface: SurfaceId, day: Day },
         /// Set the ore of tiles: `(x, y)`, kind, amount.
         16 => SetOre { surface: SurfaceId, tiles: Vec<(Pos, (ResourceId, u32))> },
+        /// Tiles, `(x, y)`, on which something the sim knows nothing of stands,
+        /// such as a wall of the host's world, or no longer does. Nothing is
+        /// built there meanwhile; what stands there already stays.
+        17 => SetObstacles { surface: SurfaceId, tiles: Vec<(Pos, bool)> },
+        /// Create a surface with this name, unless there is one.
+        18 => OpenSurface { name: String },
         // --- circuits ---
         /// Add or cut a red or green wire.
         40 => WireSignal { a: WireEnd, b: WireEnd, green: bool, on: bool },
@@ -169,6 +175,10 @@ state_enum! {
         109 => DropCargo { hub: EntityId, pad: EntityId, item: ItemId, quality: QualityId, count: u32 },
     }
 }
+
+/// Who acts when no player does: the host, telling what is so in its world. Within a tick
+/// this comes before what players do, who have seen it already.
+pub const HOST: PlayerId = PlayerId(u16::MAX);
 
 state_struct! {
     #[derive(Clone, Debug, PartialEq)]
