@@ -24,7 +24,7 @@ It holds:
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
   The newer screens (trains, circuits, robots, fluids, beacons, research, power) are in,
   but nobody has looked at them on a freshly imported world yet.
-  Still with the **old, rejected art** and at one block a tile.
+  At two blocks a tile. Still with the **old, rejected art**.
 - **New art** (`art/field/`): 116 models from the first 113 approved designs,
   each proven identical to the approved file. Eighteen more are approved and not in it
   yet (crops, soils, rail ramp, floors, made ground, artillery wagon). Nothing of it is loaded in the game yet.
@@ -40,7 +40,7 @@ this order, one at a time, each with the full check:
 |---|---|---|---|---|
 | 1 | `machines-vs-game` (`worktree-agent-a78dcc195b126fe84`) 1c7dcbe | Arms, crafters, drills and labs behave as recorded from the real factory; brings power demand near the game's | Builds; importer tests pass; `tp-ffi`, `tp-cli` and the mod not run since it merged `main`. Conflicts in `crafter.rs`, `drill.rs`, `world.rs`, and a silent clash of flag bits with the silos | `machines-traces.md` |
 | 2 | `combat-importer` (`worktree-agent-a4fda211bb8e59fa9`) 4a931b2 | Turrets, walls, enemies, pollution and the rest of combat from the save, live | Builds, its own tests pass; `tp-ffi` not run; `check-world` last failed two save-and-load checks, one cause since fixed and not rerun. Conflicts in 11 files, most of them where the space importer added lines beside it | `combat-importer.md` |
-| 3 | `mod-scale` (`mod-wave5b`) 6c83369 | One tile is two blocks: ground, placing, machines, track, wires | Compiles; 1 of 48 unit tests failed on an old fixture that `main` has since replaced. Conflict in `Tiles.java` | `mod-scale.md` |
+| 3 | `mod-scale` | One tile is two blocks: ground, placing, machines, track, wires; the loader for the new art | **In `main` since 2026-12-28**, checked in full (480 Rust, 48 Java, client tests incl. the screens at the new scale) | `mod-scale.md` |
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
@@ -97,7 +97,7 @@ Open points:
 The owner decided that everything placed in Minecraft is double the size it
 was: **one simulation tile is two Minecraft blocks** on each horizontal axis,
 and machines are twice as tall. The simulation is unchanged (it works in
-tiles). It is done on the branch `mod-wave5b`, from one constant.
+tiles). It is done, from one constant (`Scale.BLOCKS_PER_TILE`).
 
 What it changes:
 - **Mod mapping.** Tile to block is a factor of two everywhere: chunk
