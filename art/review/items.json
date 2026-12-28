@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 161,
+ "next_number": 164,
  "items": [
   {
    "key": "transport-belt",
@@ -654,14 +654,18 @@
   {
    "key": "fluid-wagon",
    "family": "Rail",
-   "status": "drawing",
-   "design": "fp-wagon-fluid"
+   "status": "review",
+   "design": "fp-wagon-fluid",
+   "n": 161,
+   "sheet": "sheet-25"
   },
   {
    "key": "artillery-wagon",
    "family": "Rail",
-   "status": "drawing",
-   "design": "fp-wagon-artillery"
+   "status": "review",
+   "design": "fp-wagon-artillery",
+   "n": 162,
+   "sheet": "sheet-25"
   },
   {
    "key": "roboport",
@@ -1196,8 +1200,10 @@
   {
    "key": "landing-pad-unloading-bay",
    "family": "Space",
-   "status": "drawing",
-   "design": "fp-unloading-bay"
+   "status": "review",
+   "design": "fp-unloading-bay",
+   "n": 163,
+   "sheet": "sheet-25"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -2131,6 +2137,24 @@
    "sheet": 24,
    "slug": "fp-signals-f",
    "key": "rail-chain-signal"
+  },
+  {
+   "n": 161,
+   "sheet": 25,
+   "slug": "fp-wagon-fluid",
+   "key": "fluid-wagon"
+  },
+  {
+   "n": 162,
+   "sheet": 25,
+   "slug": "fp-wagon-artillery",
+   "key": "artillery-wagon"
+  },
+  {
+   "n": 163,
+   "sheet": 25,
+   "slug": "fp-unloading-bay",
+   "key": "landing-pad-unloading-bay"
   }
  ]
 }

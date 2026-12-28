@@ -1,0 +1,56 @@
+{
+ "name": "sheet-25",
+ "title": "Field Plant: review sheet 25 (items 161 to 163)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "The last two wagons",
+   "same": false,
+   "items": [
+    {
+     "n": 161,
+     "slug": "fp-wagon-fluid",
+     "key": "fluid-wagon",
+     "name": "Fluid wagon",
+     "note": "Pressure tank wagon; a steel barrel lying in the train's own sawn bar"
+    },
+    {
+     "n": 162,
+     "slug": "fp-wagon-artillery",
+     "key": "artillery-wagon",
+     "name": "Artillery wagon",
+     "note": "Railway gun: the turret's gun in a well cut from the train's bar"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-wagon-fluid/sheets/train.png",
+     "caption": "161, the fluid wagon in your train"
+    },
+    {
+     "file": "local/art-directions/fp-wagon-artillery/sheets/train.png",
+     "caption": "162, the artillery wagon: travelling, and raised to fire"
+    }
+   ]
+  },
+  {
+   "title": "Landing pad unloading bay",
+   "same": false,
+   "items": [
+    {
+     "n": 163,
+     "slug": "fp-unloading-bay",
+     "key": "landing-pad-unloading-bay",
+     "name": "Unloading bay",
+     "note": "Roller-deck cargo dock under the pad's own deck; four lanes in front"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-unloading-bay/sheets/with-pad.png",
+     "caption": "163, two bays against the landing pad you approved"
+    }
+   ]
+  }
+ ]
+}

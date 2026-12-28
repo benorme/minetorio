@@ -397,7 +397,9 @@ def loco():
 
 
 # ---- the wagon ----------------------------------------------------------------------
-W0, W1, WT = -16, 150, (28 - 20 * 10 / 26, 41 + 20 * 24 / 26)
+# Six tiles long, as the engine: the simulation couples every vehicle 7 tiles from
+# centre to centre, and then each slot is 26 to 30 px wide and the couplers meet.
+W0, W1, WT = -16, 182, (28 - 20 * 10 / 26, 41 + 20 * 24 / 26)
 
 
 def ore(seed=0, ragged=False):
@@ -423,17 +425,25 @@ def ore(seed=0, ragged=False):
     return Paint(fn)
 
 
+def chassis(m, b):
+    """What every wagon rides on: two bogies, the sill and the couplers."""
+    bogie(m, b, (16, 42), "axle_a"), bogie(m, b, (144, 170), "axle_b")
+    sill = dark(.1) + shade(0, 0, 200, 1, .9)
+    b.box((12, 23, W0 + 1), (52, 26, W1 + 1), dark(-.8), east=sill, west=sill)
+    coupler(b, W0 - 1, -1), coupler(b, W1 + 1, 1)
+
+
 def wagon():
-    m = Model("cargo-wagon", (2, 5), "none", res=32, contact=0, overhang=True, pose={"progress": .8})
+    m = Model("cargo-wagon", (2, 6), "none", res=32, contact=0, overhang=True, pose={"progress": .8})
     b = m.part("body")
-    bogie(m, b, (16, 42), "axle_a"), bogie(m, b, (112, 138), "axle_b")
+    chassis(m, b)
     y, h = round(WT[1]), round(WT[0])
 
     def lower(S):
-        return coat(S, -.5, 5, True) + shade(0, 0, 400, 1, .7) + text("22T", S(110, 11), 7)
+        return coat(S, -.5, 5, True) + shade(0, 0, 400, 1, .7) + text("22T", S(112, 11), 7)
 
     def upper(S):
-        return coat(S, -.2, 5) + text("W14", S(95, 11), 8)
+        return coat(S, -.2, 5) + text("W14", S(97, 11), 8)
     ins = fill("rust", -.7) + Paint(lambda f: [add(f, i, j, 1.3 * (noise(i, j, 9, 50) - .5)) for j in range(f.h) for i in range(f.w)] and None)
     for s in (-1, 1):
         flank(b, s, LOW, MIDL, W0, W1, lower, inner=ins).clean = True
@@ -441,17 +451,14 @@ def wagon():
         x = 32 + s * h
         b.box((min(x + s, x - s * 4), y - 2, round(cut(W0, y)) + 4), (max(x + s, x - s * 4), y + 1, round(cut(W1, y)) - 4), red(0), up=flat(0, s) + bolts(x=2, pitch=9), only=("up", "east", "west"))
     hoops(b, W0, 1, edge(), WT), hoops(b, W1, -1, edge(), WT)
-    for i in range(1, 6):
-        hoops(b, W0 + (W1 - W0) * i / 6 - 2, 1, red(0), WT, w=4, d=2, proud=.8, grow=0, only=("south", "east", "west"))
-    sill = dark(.1) + shade(0, 0, 200, 1, .9)
-    b.box((12, 23, -15), (52, 26, 151), dark(-.8), east=sill, west=sill)
-    b.box((12, 26, -10), (52, 27, 149), None, up=fill("rust", -.8))
+    for i in range(1, 7):
+        hoops(b, W0 + (W1 - W0) * i / 7 - 2, 1, red(0), WT, w=4, d=2, proud=.8, grow=0, only=("south", "east", "west"))
+    b.box((12, 26, W0 + 6), (52, 27, W1 - 1), None, up=fill("rust", -.8))
     for z, ld in ((W0, True), (W1, False)):
         a = round(cut(z, y)) - (0 if ld else 4)
         b.box((32 - h, y - 3, a), (32 + h, y + 1, a + 4), edge(.3)).clean = True
         en = section(flat(-.2, 7) + ribs(12, 2, .6, start=9), 25, WT[1])
         face(b, z, 25, WT[1], 4, 60, -2, None, lead=ld, only=("south", "north"), south=en, north=section(ins, 25, WT[1])).clean = True
-        coupler(b, z + (-1 if ld else 1), -1 if ld else 1)
     for s, z in ((1, W0 + 12), (-1, W1 - 12)):                   # hand and foot irons, climbing with the cut
         for p, q, n in ((LOW, MIDL, 2), (MIDL, WT, 3)):
             for i in range(n):
@@ -459,8 +466,8 @@ def wagon():
                 zz = round(cut(z, p[1] + (q[1] - p[1]) * k / math.dist(p, q)))
                 plate(b, s, p, q, zz - 4, zz + 4, k, k + 1, 2, fill("steel", -.7), only=("south", "up"), up=fill("steel", -.3))
     load = m.part("load", anim=anim("slide", (0, 0, 0), UP, "progress", scale=30))           # it fills along the slant, so it always fits
-    load.box((13, 28, -9), (51, 29, 146), None, up=ore(), solid=False)
-    load.box((18, 31, -2), (46, 32, 139), None, up=ore(3, True), solid=False)
+    load.box((13, 28, W0 + 7), (51, 29, W1 - 4), None, up=ore(), solid=False)
+    load.box((18, 31, W0 + 14), (46, 32, W1 - 11), None, up=ore(3, True), solid=False)
     return m
 
 

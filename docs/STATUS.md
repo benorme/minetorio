@@ -65,6 +65,36 @@ on an idle machine.
 and driving, multiplayer transport (the core is ready for it: deterministic,
 action-only, snapshots, checksums), natives for Windows and Linux.
 
+## The night of 2026-12-28 (owner asleep; read this first)
+
+The owner, at about 00:43: "create the sheets for me to skim and save them to the
+download folder, but go ahead with what you decide for everything after these
+last 20 approvals, going to sleep soon so I expect you to work through the night
+and get as much done as possible come morning ... we can use as many 5.6 opus
+extra bots as we can."
+
+- **Still his to approve:** the last 20 placed items (sheets 25 on). Send the
+  sheets, keep going, never mark one approved without his word. A design he has
+  not seen may go into the mod provisionally if it is marked so in items.json.
+- **Mine to decide:** everything he does not place: icons, natural ground, ores,
+  trees, rocks, cliffs, enemies, asteroids, effects, screens' look, sounds. Same
+  rules as always (original, real ancestors, Field Plant, no game art, no game
+  names in our branding). Save skim sheets to `~/Downloads/Throughput art review/`.
+- **The limit is the processor** (10 cores), not the number of agents. Mostly
+  Rust test builds: some 55 test programs, each linked with thin LTO, in six
+  checkouts at once. So: tests built without LTO; at most three agents building
+  Rust at a time; drawing and writing agents beside them.
+- **Order for code:** `integrate` into `main` when its full check accepts; then
+  machines, core screens part, combat importer, space importer, one at a time,
+  each with a full check; then `mod-wave5b` (two blocks a tile, loader), then the
+  production art set in the mod. After that, new work from the queue: importing a
+  save from inside the game, blueprints and building by ghost, vehicles, the
+  multiplayer transport, packaging.
+- **In the morning** he should find: `main` green, a list of what was done and
+  decided, skim sheets in Downloads, and a jar he can try, if it is safe to.
+- Power: the Mac was on battery with 46 minutes left at 00:48. If work stopped in
+  the night, that is why. Everything is committed as it lands.
+
 ## Resumed (2026-12-27, about 23:55)
 
 The owner freed the machine and asked for all build work to continue alongside
