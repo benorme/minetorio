@@ -7,6 +7,9 @@ what the owner approves there is moved here and proven to be unchanged.
     python3 art/field/build.py --check [names]     compare with what was approved; writes nothing
     python3 art/field/build.py --accept [names]    the same, then record it in approved.json
 
+The approved files are in `local/art-directions/`. From a second worktree the main
+checkout's are used; `--approved DIR` or `TP_ART_APPROVED` names another place.
+
 Names may be patterns: `'*-belt'`. Python and Pillow are all it needs.
 
 ## What is here
@@ -18,7 +21,8 @@ Names may be patterns: `'*-belt'`. Python and Pillow are all it needs.
 | `shapes.py` | round, sloped and turned things made of boxes |
 | `kit/` | boxes, parts, baking, packing, export. Knows nothing of this direction |
 | `machines/` | one module per family. A section per design, its models in `MODELS` |
-| `items.py` | the table: footprint, wear, shapes, moving parts, what to hide, notes |
+| `items.py` | the table: footprint, wear, shapes, moving parts, what to hide, how it is laid, notes |
+| `laying.py` | the rules for what is laid tile by tile, as code to copy; `laying.json` has answers to test against |
 | `adopt.py` | moves an approved design's code into its family's module |
 | `regather.py` | every move made so far, with its options and hand edits; recreates `machines/` |
 | `approved.json` | hash of each item as it was last accepted. Written by `--accept` only |
@@ -35,7 +39,8 @@ not from its name.
 - `machine/<name>_e.png`, the texels that give light;
 - `machine/<name>_g.png`, the see-through texels at their real alpha, same UVs. The model
   names it as `glass`, and each box lists its faces that have any;
-- `strip/<name>_<strip>.png` and `_e`, each with its `.mcmeta`, and `_stopped`, one frame.
+- `strip/<name>_<strip>.png` and `_e`, each with its `.mcmeta`, and `_stopped`, one frame;
+- `laid/<name>_<sheet>.png` and `_e`, the drawings of what is laid tile by tile.
 
 `local/field/manifest.json` has the table with what follows from the models: parts and
 their drivers, quads in all and per shape, parts with glass, files, and a hash that changes
@@ -55,6 +60,8 @@ when anything in the item does. `palette.json` and `glass.json` are for the revi
      model wears that material, use `worn` in the table instead.
    - `ERA` and `TILES`: `era` and `tiles` in the table.
    - `glass.json`: `SEE_THROUGH` in `palette.py`, or `opacity` in the table.
+   - Drawings beside the model (a floor's tiles): `--sheets NAME`, the function that makes
+     them, and `sheets` and `laid` in the table.
 4. Add its row to `items.py`. The parts, notes and caption are in the design's `card.json`,
    `notes.md` and docstring. The build checks the row against the model.
 5. `build.py --check <name>` must say `same`. It names the first thing that differs: the
@@ -66,7 +73,7 @@ when anything in the item does. `palette.json` and `glass.json` are for the revi
 
 Change the design in its exploration folder and have it approved. Then adopt the file
 again: its section is replaced, the others stay. Check and accept as above. Changes made
-by hand inside a section are lost by that. Five files have such edits: `regather.py` holds
+by hand inside a section are lost by that. Some files have such edits: `regather.py` holds
 them, so make those modules with it and not from the command line.
 
 If `--check` says an item is no longer the version that was recorded, both this set and
@@ -82,3 +89,63 @@ processes; on a busy machine it takes some minutes.
   for them. The designs of the lamp and the signals used others; `codes` in `items.py`
   translates, and the check translates back.
 - Whatever the game must hide, dim or tint is a part of its own, listed under `states`.
+
+## Laid tile by tile
+
+Floors, made ground, the four soils and the three plants follow rules in `laying.py`; `laid` in
+the manifest names the rule and gives its numbers. The models of floors and made ground show one
+tile alone, for tools and icons. In the world the game draws `quads(at, x, z)` from the sheets.
+`--check` lays every shape of the approved models again from the sheets and compares texels.
+
+Quads for one tile, by how many of its sides are open:
+
+| | none | one | two | three | four | 8 by 8 tiles, joined |
+|---|---|---|---|---|---|---|
+| floor, beside ground or a lower floor | 1 | 2 | 3 | 4 | 5 | 1 |
+| floor, landfill, foundation, ice, at a drop | 1 | 3 | 5 | 7 | 9 | 1 |
+| landfill, beside natural ground | 1 | 2 | 3 | 4 | 5 | 1 |
+| space platform, at a drop | 2 | 7 | 10 | 12 | 12 | 17 |
+| soil | 1 | 2 | 3 | 4 | 5 | 64 |
+
+Each inside corner adds one, except on landfill and ice. Plants, stage 0 to 4: banana 6, 16, 29,
+37, 60; prickly pear 4, 8, 23, 51, 51; pine 4, 12, 16, 21, 49. Rail ramp 400. Artillery wagon 596.
+
+**Never seen when tiles lie side by side**, and marked `hidden` in the manifest:
+
+- a floor's four sides, wherever the ground beside it is as high: that is nearly always, and
+  leaves 1 quad of 5;
+- a soil's four one-pixel sides, wherever the next tile is any of the four soils;
+- made ground needs no mark: its rule has no side, lip or truss but at a drop. No floor, soil or
+  made ground has a bottom, except the space platform, which is seen from below.
+
+**Joining.** Tops, sides, strips and undersides run on from tile to tile, so neighbours that show
+the same sheet, in the same light, make one quad (`join`). A patch of 8 by 8 tiles is one chunk:
+its top is one quad in place of 64. Soils cannot join: each tile takes its own drawing. The
+platform's underside joins only from west to east, for each tile of it is drawn mirrored.
+
+## What the game must do for these and for nothing else
+
+1. Read `sheets` and build floors and made ground by rule, not from their models: which piece by
+   place, which strips by the eight neighbours, redrawn when one of the eight changes.
+2. Know `ground` from `drop` (a liquid or empty space) beside a tile, and a floor's `rank`.
+3. Repeat the lowest 16 rows of a side for each further block down: floors below one block, made
+   ground below two. Platforms never need it.
+4. Lay liquid under foundation and ice platform one block lower than Minecraft would, 18 px below
+   the top. Flush, only the top of their sides shows. Landfill wants Minecraft's own level.
+5. Take a soil's shape from the kinds of its corners, not from the hash that picks other variants.
+   Neither soils nor floors are ever turned.
+6. Take a plant's shape from its growth, `stage` 0 to 4, and turn it by sixteenths by position.
+   Nothing in it moves: rebuild its mesh when the stage changes, not each frame.
+7. Draw strips just above the top, so near that they must not flicker: .06 to .25 px in
+   `laying.py`; try it from a distance.
+8. Keep paint readable far off: the sheets are 512 px, and Minecraft's block atlas shares one
+   mip level count among all its textures. If they blur or bleed, give them a texture of their own.
+9. Artillery wagon: run `progress` to 1 before the gun leaves dead ahead and back to 0 before the
+   train moves. Planted, it stands 26 px outside its footprint on each side. The gun turns about a
+   point 16 px behind the wagon's middle. Only this wagon has parts that do so.
+10. Rail ramp: turn it by quarters, never mirror it, and run trains along the height in its note.
+
+Not settled by the design, and so the game's to choose: at what growth stages 1 to 3 begin
+(`plant_stage` divides it evenly), and a plant's scale (the design allows .94 to 1.06 by position).
+A ripe plant is up to 6.9 blocks high, and the agricultural tower's head clears 4.7: its arm
+passes through leaves.
