@@ -25,9 +25,9 @@ It holds:
   The newer screens (trains, circuits, robots, fluids, beacons, research, power) are in,
   but nobody has looked at them on a freshly imported world yet.
   At two blocks a tile. Still with the **old, rejected art**.
-- **New art** (`art/field/`): 116 models from the first 113 approved designs,
-  each proven identical to the approved file. Eighteen more are approved and not in it
-  yet (crops, soils, rail ramp, floors, made ground, artillery wagon). Nothing of it is loaded in the game yet.
+- **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
+  the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
+  `laying.json`), not drawn from their models. Nothing of it is loaded in the game yet.
 
 ## Branches not merged yet
 
@@ -61,7 +61,7 @@ Things that will bite when merging:
 2. **New art in the game:** the exporter's output in `local/field/` into the mod, then
    a look at a real factory in it. `local/handoff/agents/production-art.md` lists what the
    game must do that the model format cannot say (parts to hide, tint or drive).
-   Adopt the eighteen newer approved designs, and `fp-stubs` in place of six older models.
+   `fp-stubs`, a refit of six older models to the wider pipe, waits for the owner's yes.
 3. **Track:** the game lays curves by one rule from the approved straight
    (`local/art-directions/fp-track/notes.md`). `TrackPath` must change: odd directions head
    26.565 degrees, not 22.5, with new curve handles, and trains follow the same line.
