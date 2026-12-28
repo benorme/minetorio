@@ -29,7 +29,7 @@ public record Action(byte kind, byte[] payload) {
 	public boolean allowedForPlayers() {
 		return switch (this.kind) {
 		case Layout.AC_CREATE_SURFACE, Layout.AC_SET_TILES, Layout.AC_SET_DAY, Layout.AC_SET_ORE, Layout.AC_SET_OBSTACLES,
-				Layout.AC_OPEN_SURFACE -> false;
+				Layout.AC_OPEN_SURFACE, Layout.AC_SEE -> false;
 		default -> true;
 		};
 	}
@@ -165,6 +165,11 @@ public record Action(byte kind, byte[] payload) {
 		}
 
 		return new Action(Layout.AC_SET_OBSTACLES, b.array());
+	}
+
+	/** A side sees the sim chunks up to {@code reach} round one. */
+	public static Action see(int surface, int force, int cx, int cz, int reach) {
+		return new Action(Layout.AC_SEE, buf(12).putShort((short) surface).put((byte) force).putInt(cx).putInt(cz).put((byte) reach).array());
 	}
 
 	/** A surface by name, made if there is none. */

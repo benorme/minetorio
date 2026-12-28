@@ -620,6 +620,38 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		return placed(this.parts, this.pose);
 	}
 
+	interface Seen {
+		/** @param pos the face's corners where the part has them, in units from the corner of the footprint */
+		void face(Part part, Quad q, float[] pos);
+	}
+
+	/** Every face of it as it is pictured, near and far, those of moving parts too. */
+	void pictured(Seen to) {
+		Matrix4f[] posed = posed();
+		Vector3f v = new Vector3f();
+
+		for (int i = 0; i < posed.length; i++) {
+			Part part = this.parts.get(i);
+
+			if (!visible(part.shapes, 0)) {
+				continue;
+			}
+
+			for (Quad q : part.quads) {
+				float[] pos = new float[12];
+
+				for (int k = 0; k < 12; k += 3) {
+					posed[i].transformPosition(q.pos[k], q.pos[k + 1], q.pos[k + 2], v);
+					pos[k] = v.x;
+					pos[k + 1] = v.y;
+					pos[k + 2] = v.z;
+				}
+
+				to.face(part, q, pos);
+			}
+		}
+	}
+
 	/** The same with these values of the drivers. */
 	private static Matrix4f[] placed(List<Part> parts, float[] drivers) {
 		Matrix4f[] out = new Matrix4f[parts.size()];

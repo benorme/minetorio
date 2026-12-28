@@ -104,6 +104,12 @@ public final class Models {
 		return own == null ? null : this.kit.computeIfAbsent(name, n -> new BakedTpModel(own.fitted(w, h, 1), this.sprites));
 	}
 
+	/** The drawing by the name of the thing itself, in its own size, or null if there is none. */
+	@Nullable TpModel own(String name) {
+		TpModel own = this.source.models.get(name);
+		return own == null ? null : own.fitted(own.w(), own.h(), 1);
+	}
+
 	/** A creature that is drawn as one of a herd, or null if there is no model of it. */
 	HerdMesh.@Nullable Kind herd(String name) {
 		return this.herds.get(name);

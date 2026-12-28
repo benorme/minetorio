@@ -177,6 +177,43 @@ if (project.hasProperty('only')) {
 	}
 }
 
+// `-Pheld=<file.tps>` takes all that can be put down in that factory into the hand; `-Pitems=` only these.
+if (project.hasProperty('held')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.held=${project.property('held')}"
+		vmArg '-Dthroughput.test.only=HeldClientTest'
+		vmArg '-Xmx6G'
+
+		if (project.hasProperty('items')) {
+			vmArg "-Dthroughput.test.items=${project.property('items')}"
+		}
+
+		// `-Pcompat -Pshaders=<folder>` with that shader pack.
+		if (project.hasProperty('shaders')) {
+			vmArg "-Dthroughput.test.shaders=${project.property('shaders')}"
+		}
+	}
+}
+
+// `-Pguest` starts two games: the one opens a factory (`-Pworld=<file.tps>`, else a made-up one) to this machine alone, and starts
+// the other, which joins it.
+if (project.hasProperty('guest')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		def joins = project.property('guest') == 'joins'
+		vmArg "-Dthroughput.test.guest=${joins ? 'guest' : 'host'}"
+		vmArg '-Dthroughput.test.only=GuestClientTest'
+		vmArg "-Dthroughput.test.meet=${file('run/meet').absolutePath}"
+		programArgs '--username', joins ? 'Guest' : 'Host'
+
+		if (joins) {
+			runDir 'build/run/guest'
+		} else if (project.hasProperty('world')) {
+			vmArg "-Dthroughput.test.world=${project.property('world')}"
+			vmArg '-Xmx6G'
+		}
+	}
+}
+
 // `-Preview` photographs the whole gallery, row by row, and does nothing else.
 if (project.hasProperty('review')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {

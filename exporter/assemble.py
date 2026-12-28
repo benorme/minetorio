@@ -112,6 +112,16 @@ def census(manifest, forces):
     return {"tick": manifest["tick"], "totals": totals, "surfaces": surfaces, "forces": research}
 
 
+def add_charted(src, seen, bundle):
+    """Adds charted.jsonl to a bundle of the same moment, and touches nothing else in it."""
+    manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+    generated = {str(s["index"]): s["chunks"] for s in manifest["surfaces"]}
+    if manifest["tick"] != seen["tick"] or generated != seen["generated"]:
+        sys.exit(f"assemble: {bundle} is not an export of this save: tick {manifest['tick']} against {seen['tick']}")
+    rewrite_lines(src / "charted.jsonl", bundle / "charted.jsonl")
+    print(f"assemble: added {bundle / 'charted.jsonl'}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", type=Path, required=True)
@@ -119,6 +129,10 @@ def main():
     ap.add_argument("--bundle", type=Path, required=True)
     a = ap.parse_args()
 
+    raw = json.loads((a.raw / "manifest.json").read_text(encoding="utf-8"))
+    if raw["mode"] == "charted":
+        add_charted(a.raw, raw, a.bundle)
+        return
     manifest = rewrite_document(a.raw / "manifest.json", a.bundle / "manifest.json")
     if manifest["mode"] == "trace":
         rewrite_lines(a.raw / "trace.jsonl", a.bundle / "trace.jsonl")
@@ -180,7 +194,7 @@ def main():
     for name in ("defines", "footprints"):
         rewrite_document(a.raw / f"{name}.json", a.bundle / f"{name}.json")
     rewrite_lines(a.raw / "trains.jsonl", a.bundle / "trains.jsonl", see=place_carriages)
-    for name in ("forces", "platforms", "circuits", "electric", "logistics", "players"):
+    for name in ("forces", "platforms", "circuits", "electric", "logistics", "players", "charted"):
         rewrite_lines(a.raw / f"{name}.jsonl", a.bundle / f"{name}.jsonl")
 
     (a.bundle / "locale.json").write_text(dump(locale(a.script_output)) + "\n", encoding="utf-8")

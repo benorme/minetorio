@@ -57,7 +57,7 @@ public final class Bodies {
 		Volume v = Volume.of(p);
 		int x = Scale.block(e.minX(p));
 		int z = Scale.block(e.minZ(p));
-		return !PartBlock.swims(p) && in(body, y, x, z, x + Scale.block(e.width(p)), z + Scale.block(e.depth(p)), (bx, bz) -> v.column(e, p, bx, bz));
+		return !PartBlock.swims(p) && !PartBlock.overridden(p) && in(body, y, x, z, x + Scale.block(e.width(p)), z + Scale.block(e.depth(p)), (bx, bz) -> v.column(e, p, bx, bz));
 	}
 
 	/** Another player than the builder who is where a machine is to go, or null. The same on both sides, so that its outline tells. */

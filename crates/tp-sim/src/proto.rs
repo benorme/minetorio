@@ -721,6 +721,11 @@ impl EntityProto {
     pub(crate) fn stock(&self) -> Option<&StockProto> {
         if let EntityData::Stock { s } = &self.data { Some(s) } else { None }
     }
+    /// The way it stands when it is to face `dir`. What the original gives no direction, a wall
+    /// or a chest, stands one way only; a carriage faces as it rolls.
+    pub fn stands(&self, dir: Dir) -> Dir {
+        if self.turns || matches!(self.data, EntityData::Stock { .. }) { dir } else { Dir::N }
+    }
     /// Belts, and whatever aims at a tile, only turn by quarters.
     pub(crate) fn turns_by_quarters(&self) -> bool {
         match &self.data {
@@ -738,6 +743,34 @@ impl EntityProto {
         } else {
             (self.w as i32, self.h as i32)
         }
+    }
+    /// Where one that faces north puts things, or lets out its fluids, or the way what
+    /// runs on it goes: an arrow on it points there. Nothing for what has no front, or
+    /// is the same turned by half.
+    pub fn points(&self) -> Option<Dir> {
+        let toward = |p: Pos| match (p.x.abs() > p.y.abs(), p.x, p.y) {
+            (_, 0, 0) => None,
+            (true, x, _) => Some(if x > 0 { Dir::E } else { Dir::W }),
+            (false, _, y) => Some(if y > 0 { Dir::S } else { Dir::N }),
+        };
+        let front = match &self.data {
+            EntityData::Inserter { drop, .. } | EntityData::Drill { drop, .. } => toward(*drop),
+            EntityData::Crafter { c } => toward(c.outlet),
+            // It is seen by the trains it is for, so they go the other way.
+            EntityData::RailSignal { .. } => Some(Dir::S),
+            EntityData::Belt { .. } | EntityData::TrainStop {} | EntityData::Thruster { .. } | EntityData::Collector { .. } => Some(Dir::N),
+            EntityData::Stock { s } => (s.kind == stock::ENGINE).then_some(Dir::N),
+            EntityData::Track { kind, .. } => (*kind == crate::rail_geom::track::RAMP).then_some(Dir::N),
+            EntityData::Device { .. } | EntityData::Turret { .. } | EntityData::Inert {} => (self.w != self.h).then_some(Dir::N),
+            _ => None,
+        };
+        let open = || self.fluid_boxes.iter().flat_map(|b| b.ports.iter().map(|p| (p.pos, p.dir, b.role, b.filter, p.underground)));
+        let mut out = open().filter(|p| p.2 == 2).map(|p| p.1);
+        let outlet = out.next().filter(|d| out.all(|o| o == *d));
+        let even = open().all(|p| open().any(|q| q == (Pos::new(-p.0.x, -p.0.y), p.1.opposite(), p.2, p.3, p.4)));
+        // A pump lets out at its front what it takes in at its back, all in one box.
+        let ahead = matches!(self.data, EntityData::Pump { .. }) || !even;
+        front.or(outlet).or(ahead.then_some(Dir::N))
     }
 }
 

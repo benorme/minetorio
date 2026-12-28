@@ -1,5 +1,7 @@
 package dev.throughput.client.render;
 
+import java.util.function.IntPredicate;
+
 /**
  * Which of the game's chunks under a sim chunk have come: built, so that nothing
  * hangs in the air before, and lit, which can be some frames later. Until all are
@@ -19,6 +21,7 @@ final class Arrival {
 	private int built;
 	private int lit;
 	private int fresh;
+	private boolean spans;
 
 	Arrival(int count) {
 		this.all = (1 << count) - 1;
@@ -34,6 +37,21 @@ final class Arrival {
 
 	boolean allBuilt() {
 		return this.built == this.all;
+	}
+
+	/**
+	 * Whether that may be shown which reaches from one cell to another, as wires do. The game builds
+	 * only what is in view, so cells that are not cannot be waited for. Once shown, it stays until a cell goes.
+	 */
+	boolean spans(IntPredicate inView) {
+		for (int i = 0; !this.spans && 1 << i <= this.all; i++) {
+			if (!built(i) && inView.test(i)) {
+				return false;
+			}
+		}
+
+		this.spans = true;
+		return true;
 	}
 
 	/** Nothing is missing, not even light. */
@@ -64,6 +82,7 @@ final class Arrival {
 		int came = l & ~this.lit;
 		boolean changed = b != this.built;
 		this.fresh |= came;
+		this.spans &= (this.built & ~b) == 0;
 		this.built = b;
 		this.lit = l;
 		return changed;

@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 20;
+	public static final int ABI_VERSION = 32;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -333,6 +333,9 @@ public final class Layout {
 	public static final byte AC_SET_ORE = 16;
 	public static final byte AC_SET_OBSTACLES = 17;
 	public static final byte AC_OPEN_SURFACE = 18;
+	public static final byte AC_SEE = 23;
+	/** Chunks to a side of a region of {@link Seen}. */
+	public static final int SEEN_REGION = 32;
 	/** Who acts when no player does. */
 	public static final int HOST = 0xFFFF;
 	public static final byte AC_WIRE_SIGNAL = 40;
@@ -437,6 +440,10 @@ public final class Layout {
 	public static final int PF_BELT = 1;
 	public static final int PF_ARM = 2;
 	public static final int PF_ANIMATED = 4;
+	/** It matters which way it faces. */
+	public static final int PF_FACES = 8;
+	/** It has a direction at all; without this it stands one way only. */
+	public static final int PF_TURNS = 16;
 
 	public static final int IF_FUEL = 1;
 	public static final int IF_MODULE = 2;

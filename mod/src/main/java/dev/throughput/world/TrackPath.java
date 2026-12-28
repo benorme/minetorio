@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The line a piece of track follows between its two ends, in tiles. It leaves
@@ -138,9 +139,31 @@ public final class TrackPath {
 		return found.stream().flatMapToInt(at -> IntStream.of((int) (at >> 32), (int) (long) at)).toArray();
 	}
 
+	/** From the tile of its first end. */
+	private static int[] under(ChunkData.Rail r) {
+		return UNDER.computeIfAbsent(new Shape(r.bx() - r.ax(), r.bz() - r.az(), r.ax() & Layout.FX - 1, r.az() & Layout.FX - 1, r.aDir(), r.bDir()), TrackPath::under);
+	}
+
+	/** The piece of track, of those given, that lies on or over a tile, or null. */
+	public static ChunkData.@Nullable Rail on(ChunkData.Rail[] rails, int x, int z) {
+		for (ChunkData.Rail r : rails) {
+			int[] under = under(r);
+			int dx = x - Math.floorDiv(r.ax(), Layout.FX);
+			int dz = z - Math.floorDiv(r.az(), Layout.FX);
+
+			for (int i = 0; i < under.length; i += 2) {
+				if (under[i] == dx && under[i + 1] == dz) {
+					return r;
+				}
+			}
+		}
+
+		return null;
+	}
+
 	/** Marks every tile of a sim chunk that a piece of track, two tiles wide, lies on. */
 	public static void mark(boolean[] tiles, ChunkData.Rail r, int cx, int cz) {
-		int[] under = UNDER.computeIfAbsent(new Shape(r.bx() - r.ax(), r.bz() - r.az(), r.ax() & Layout.FX - 1, r.az() & Layout.FX - 1, r.aDir(), r.bDir()), TrackPath::under);
+		int[] under = under(r);
 		int x0 = Math.floorDiv(r.ax(), Layout.FX);
 		int z0 = Math.floorDiv(r.az(), Layout.FX);
 
