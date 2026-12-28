@@ -6,6 +6,7 @@ import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.ActionPayload;
 import dev.throughput.sim.OpenPayload;
+import dev.throughput.sim.PickPayload;
 import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
@@ -226,6 +227,8 @@ public final class Throughput implements ModInitializer {
 
 		PayloadTypeRegistry.serverboundPlay().register(OpenPayload.TYPE, OpenPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(OpenPayload.TYPE, (payload, context) -> OpenPayload.handle(payload, context.player()));
+		PayloadTypeRegistry.serverboundPlay().register(PickPayload.TYPE, PickPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(PickPayload.TYPE, (payload, context) -> PickPayload.handle(payload, context.player()));
 
 		CreativeTab.register();
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));

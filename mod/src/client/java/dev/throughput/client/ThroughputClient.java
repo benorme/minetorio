@@ -2,13 +2,13 @@ package dev.throughput.client;
 
 import dev.throughput.Throughput;
 import dev.throughput.client.render.Distance;
-import dev.throughput.mixin.CreativeModeTabsAccessor;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.GalleryLabels;
 import dev.throughput.client.render.Models;
 import dev.throughput.client.render.PartModel;
 import dev.throughput.client.render.SimItemModel;
 import dev.throughput.client.screen.SimScreens;
+import dev.throughput.mixin.CreativeModeTabsAccessor;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
@@ -17,6 +17,8 @@ import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackPath;
+import dev.throughput.world.Volume;
 import java.util.Locale;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -27,9 +29,9 @@ import net.minecraft.client.core.registries.ClientRegistries;
 import net.minecraft.client.gui.components.debug.DebugScreenDisplayer;
 import net.minecraft.client.gui.components.debug.DebugScreenEntry;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.jspecify.annotations.Nullable;
@@ -97,6 +99,37 @@ public final class ThroughputClient implements ClientModInitializer {
 
 		int surface = v.sim instanceof GallerySimClient ? v.surface : Surfaces.at(level, pos.getY(), s -> v.statics.peekAt(s, pos) != null);
 		return surface < 0 ? null : v.statics.peekAt(surface, pos);
+	}
+
+	/** The entity a block belongs to, or -1. Bent track lies outside its footprint, and is found by its course. */
+	public static int id(@Nullable Level level, BlockPos pos) {
+		ChunkData.Entity e = entity(level, pos);
+
+		if (e != null) {
+			return e.id();
+		}
+
+		View v = view(level);
+		ChunkData.Rail r = null;
+
+		if (v != null && v.sim instanceof GallerySimClient) {
+			return -1;
+		} else if (v != null && Surfaces.of(level) >= 0) {
+			r = rail(v, v.surface, pos);
+		} else if (v != null) {
+			for (Surfaces.Sheet s : Surfaces.in(level)) {
+				r = r == null && pos.getY() >= s.y() && pos.getY() < s.y() + Volume.LEVELS ? rail(v, s.surface(), pos) : r;
+			}
+		}
+
+		return r == null ? -1 : r.entity();
+	}
+
+	private static ChunkData.@Nullable Rail rail(View v, int surface, BlockPos pos) {
+		int x = Scale.tile(pos.getX());
+		int z = Scale.tile(pos.getZ());
+		SimClient.Statics s = v.statics.peek(surface, x >> 5, z >> 5);
+		return s == null ? null : TrackPath.on(s.rails(), x, z);
 	}
 
 	/** The sheet whose machines stand nearest to the player's feet. */

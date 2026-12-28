@@ -14,6 +14,7 @@ import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
+import dev.throughput.sim.PickPayload;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Volume;
@@ -28,6 +29,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.BlockOutlineRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -169,18 +171,62 @@ public final class Interaction {
 		}
 	}
 
+	/**
+	 * The pick key on anything of ours: also on carriages and bent track, which the game knows no
+	 * block of, on ore, and on things further off than one can reach. False leaves it to the game.
+	 */
+	public static boolean pick(Minecraft mc) {
+		ThroughputClient.View view = mc.player == null || mc.player.isSpectator() ? null : ThroughputClient.view(mc.level);
+
+		if (view == null || view.sim().protos() == null) {
+			return false;
+		}
+
+		int entity = carriage;
+		int x = 0;
+		int z = 0;
+
+		if (entity < 0) {
+			HitResult seen = mc.hitResult != null && mc.hitResult.getType() != HitResult.Type.MISS ? mc.hitResult : mc.player.pick(PickPayload.FAR, 1, false);
+
+			if (!(seen instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+				return false;
+			}
+
+			BlockPos pos = hit.getBlockPos();
+			x = Scale.tile(pos.getX());
+			z = Scale.tile(pos.getZ());
+			entity = mc.level.getBlockState(pos).is(Throughput.PART) ? ThroughputClient.id(mc.level, pos) : -1;
+
+			if (entity < 0 && (Surfaces.of(mc.level) < 0 || view.statics().ore(view.surface(), x, z) < 0)) {
+				return false;
+			}
+		}
+
+		ClientPlayNetworking.send(new PickPayload(entity, view.surface(), x, z));
+		ChunkData.Entity e = entity < 0 ? null : view.statics().peekAt(view.surface(), x, z);
+		Protos.EntityProto p = e == null || e.id() != entity ? null : view.sim().entity(e.proto());
+
+		if (p != null && p.is(Layout.PF_FACES)) {
+			// The next one is to stand like it.
+			Placing.face(mc, e.dir());
+		}
+
+		return true;
+	}
+
 	private static void tick(Minecraft mc) {
 		PowerHistory.tick(ThroughputClient.sim());
 		ThroughputClient.View view = ThroughputClient.view(mc.level);
-		ChunkData.Entity e = null;
+		int on = -1;
 
 		if (view != null && mc.hitResult instanceof BlockHitResult hit && hit.getType() == BlockHitResult.Type.BLOCK
 				&& mc.level.getBlockState(hit.getBlockPos()).is(Throughput.PART)) {
-			e = ThroughputClient.entity(mc.level, hit.getBlockPos());
+			on = ThroughputClient.id(mc.level, hit.getBlockPos());
 		}
 
 		carriage = view == null ? -1 : carriage(mc, view);
-		target = carriage >= 0 ? view.sim().detail(carriage) : e == null ? null : view.sim().detail(e.id());
+		target = carriage >= 0 ? view.sim().detail(carriage) : on < 0 ? null : view.sim().detail(on);
 
 		Placing.tick(mc);
 
@@ -209,6 +255,11 @@ public final class Interaction {
 		ThroughputClient.View view = ThroughputClient.view(mc.level);
 		ChunkData.Entity e = view == null || !mc.level.getBlockState(block.pos()).is(Throughput.PART) ? null
 				: ThroughputClient.entity(mc.level, block.pos());
+
+		if (e == null && target != null && target.entityClass() == Layout.CLASS_TRACK && mc.level.getBlockState(block.pos()).is(Throughput.PART)) {
+			e = target.entity();
+		}
+
 		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
 
 		if (p == null || ghost(mc) != null) {

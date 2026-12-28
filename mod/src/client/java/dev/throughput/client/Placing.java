@@ -176,7 +176,7 @@ public final class Placing {
 			return null;
 		}
 
-		int dir = Math.floorMod(mc.player.getDirection().get2DDataValue() * 4 + 8 + turned, 16);
+		int dir = ahead(mc) + turned & 15;
 
 		if (last != null && run.contains(key(at.tx, at.tz))) {
 			Ghost g = next(mc, held, at, dir);
@@ -199,6 +199,19 @@ public final class Placing {
 
 		Ghost g = at(mc, held, x, at.y, z, dir);
 		return g.clear || !at.machine ? g : null;
+	}
+
+	/** The way the player looks, to the nearest quarter. */
+	private static int ahead(Minecraft mc) {
+		return mc.player.getDirection().get2DDataValue() * 4 + 8 & 15;
+	}
+
+	/** What is in hand next is to face this way, if it is one of the four. */
+	static void face(Minecraft mc, int dir) {
+		if ((dir & 3) == 0) {
+			turned = dir - ahead(mc) & 15;
+			seen = false;
+		}
 	}
 
 	/** Odd widths centre on the tile, even ones on its edge nearest the aim. All in tiles. */

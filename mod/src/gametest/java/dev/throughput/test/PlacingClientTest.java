@@ -29,6 +29,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
@@ -96,6 +98,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			next();
 			menu();
 			truth();
+			picking();
 			badGround();
 		}
 	}
@@ -375,6 +378,73 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		shot("truth");
 		Throughput.LOG.info("TEST placing: {} built, {} opened of 40", built, opened);
 		check(built > 10 && opened > 2, "both should have been tried: " + built + " built, " + opened + " opened");
+	}
+
+	/** What is in the hand: a thing of ours by name, else the game's, and how many. */
+	private String hand() {
+		return this.context.computeOnClient(mc -> {
+			ItemStack s = mc.player.getMainHandItem();
+			return s.isEmpty() ? "nothing" : (s.get(Throughput.SIM_ITEM) == null ? s.getItem().toString() : s.get(Throughput.SIM_ITEM)) + " x" + s.getCount();
+		});
+	}
+
+	/** A bar full of other things, with the third of them in hand. */
+	private void fullBar() {
+		command("clear @a");
+		int slot = 0;
+
+		for (String item : new String[] {"stone", "dirt", "oak_log", "torch", "glass", "ladder", "bread", "bucket", "iron_pickaxe"}) {
+			command("item replace entity @a hotbar." + slot++ + " with minecraft:" + item);
+		}
+
+		this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(2));
+		this.context.waitTicks(4);
+	}
+
+	private void pick() {
+		this.input.pressKey(o -> o.keyPickItem);
+		settle();
+	}
+
+	/** The pick key, as one meets it: with a full bar, something in hand, from afar, and with and without the thing in the bag. */
+	private void picking() {
+		// The crate the yard came with, and a belt that was laid to face east.
+		double[][] from = {{1.5, -1.5}, {1.5, 8.5}};
+		command("gamemode creative @a");
+
+		for (double[] at : from) {
+			String far = " from " + (at[1] + 3.5) + " tiles off";
+			look(at[0], at[1], 1.5, 0.7, -3.5);
+			command("clear @a");
+			this.context.waitTicks(4);
+			pick();
+			same("with nothing in hand" + far, CRATE + " x1", hand());
+			fullBar();
+			pick();
+			same("with a full bar" + far, CRATE + " x1", hand());
+			pick();
+			same("again, with it in hand" + far, CRATE + " x1", hand());
+		}
+
+		command("gamemode survival @a");
+		look(1.5, -1.5, 1.5, 0.7, -3.5);
+		fullBar();
+		pick();
+		shot("pick-none");
+		same("without one it stays as it is, and one is told", "minecraft:oak_log x1", hand());
+		command("item replace entity @a inventory.12 with throughput:item[throughput:sim_item=\"" + CRATE + "\"] 7");
+		this.context.waitTicks(4);
+		pick();
+		same("out of the bag", CRATE + " x7", hand());
+		check(this.context.computeOnClient(mc -> mc.player.getInventory().contains(new ItemStack(Items.OAK_LOG))), "what was in hand is in the bag");
+		command("item replace entity @a hotbar.7 with throughput:item[throughput:sim_item=\"" + BELT + "\"] 9");
+		this.context.waitTicks(4);
+		look(52.5, 42.5, 52.5, 0.2, 39.5);
+		pick();
+		same("from the bar", BELT + " x9", hand());
+		look(52.5, 42.5, 54.5, 41.5);
+		Placing.Ghost g = ghost();
+		same("and it faces as the one that was picked", EAST, g == null ? -1 : g.dir());
 	}
 
 	/** Ground that does not bear it is known beforehand. */
