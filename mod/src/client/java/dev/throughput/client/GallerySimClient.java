@@ -173,16 +173,6 @@ final class GallerySimClient implements SimClient {
 		public List<Part> sections() {
 			return this.parts;
 		}
-
-		@Override
-		public float aim(int entity) {
-			return (float) Math.sin(simTime() / 90 + entity) * 0.2f;
-		}
-
-		@Override
-		public float travel(int entity) {
-			return (float) (simTime() / 60 * 1.5) + entity;
-		}
 	}
 
 	/** Every pose is a function of the tick, so little is stored. */

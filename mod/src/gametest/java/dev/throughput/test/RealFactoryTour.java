@@ -5,10 +5,13 @@ import com.mojang.blaze3d.systems.TimerQuery;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
+import dev.throughput.client.SimClient;
 import dev.throughput.client.SimSection;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.render.BakedTpModel;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.ItemIcons;
+import dev.throughput.client.render.Models;
 import dev.throughput.client.screen.Facts;
 import dev.throughput.client.screen.SimScreen;
 import dev.throughput.nat.ChunkData;
@@ -146,8 +149,14 @@ public final class RealFactoryTour implements FabricClientGameTest {
 				arrive(distance);
 				blocks("at distance " + distance);
 				memory("at distance " + distance);
+				weigh("at distance " + distance, radius);
 				still(radius);
 				fly(radius);
+			}
+
+			// TP_TOUR=view measures the base from above, and nothing else.
+			if ("view".equals(System.getenv("TP_TOUR"))) {
+				return;
 			}
 
 			walk();
@@ -679,6 +688,68 @@ public final class RealFactoryTour implements FabricClientGameTest {
 
 			return parts + " parts, " + ground + " ground, " + sections + " sections with anything in them";
 		}));
+	}
+
+	/** What the still art of the machines round the player weighs in the chunks' meshes, all of it and by kind. */
+	private void weigh(String when, int radius) {
+		this.context.runOnClient(mc -> {
+			ThroughputClient.View view = ThroughputClient.view(mc.level);
+			Map<String, long[]> kinds = new HashMap<>();
+			float[] tolerances = {BakedTpModel.TOLERANCE, 0.2f, 0.3f, 9};
+			int cx = Scale.chunk(mc.player.getBlockX());
+			int cz = Scale.chunk(mc.player.getBlockZ());
+			int d = radius / 4 * Scale.BLOCKS_PER_TILE;
+			long track = 0;
+
+			for (int z = cz - d; z <= cz + d; z++) {
+				for (int x = cx - d; x <= cx + d; x++) {
+					SimClient.Statics s = view.statics().chunk(view.surface(), x, z);
+
+					for (int i = 0; s.rails().length > 0 && i < Layout.CHUNK * Layout.CHUNK; i++) {
+						track += Models.current().track(s, x * Layout.CHUNK + i % Layout.CHUNK, z * Layout.CHUNK + i / Layout.CHUNK).length;
+					}
+
+					for (ChunkData.Entity e : s.entities()) {
+						Protos.EntityProto p = view.sim().entity(e.proto());
+
+						// A chunk lists what reaches into it from its neighbours too.
+						if (p == null || p.entityClass() == Layout.CLASS_STOCK || e.x() >> 13 != x || e.z() >> 13 != z) {
+							continue;
+						}
+
+						BakedTpModel m = Models.current().get(p);
+						int shape = m.shape(e) & ~Layout.SHAPE_STOPPED;
+						long[] sum = kinds.computeIfAbsent(p.name(), n -> new long[8]);
+						long[] one = kinds.computeIfAbsent(p.name() + "/" + shape, n -> {
+							long[] made = new long[8];
+							made[0] = 1;
+
+							for (int t = 0; t < tolerances.length; t++) {
+								int[] c = m.cost(shape, tolerances[t]);
+								made[1 + t] = (c[2] + c[3]) / 4;
+								made[5] = c[0] / 4;
+							}
+
+							made[6] = m.cost(shape, tolerances[0])[3] / 4;
+							return made;
+						});
+
+						for (int i = 0; i < sum.length; i++) {
+							sum[i] += one[i];
+						}
+					}
+				}
+			}
+
+			kinds.keySet().removeIf(k -> k.indexOf('/') >= 0);
+			long[] all = new long[8];
+			kinds.values().forEach(v -> Arrays.setAll(all, i -> all[i] + v[i]));
+			log("weight %s: %d things, %d quads; cut for light to 0.2 %d, to 0.3 %d, not at all %d; as authored %d; giving light %d; track %d", when, all[0], all[1], all[2], all[3], all[4],
+					all[5], all[6], track);
+			kinds.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1])).limit(24)
+					.forEach(e -> log("weight %s: %-28s %6d of them, %8d quads, %4d each, %4d as authored", when, e.getKey(), e.getValue()[0], e.getValue()[1],
+							e.getValue()[1] / e.getValue()[0], e.getValue()[5] / e.getValue()[0]));
+		});
 	}
 
 	private static void memory(String when) {

@@ -1,0 +1,322 @@
+package dev.throughput.test;
+
+import dev.throughput.Throughput;
+import dev.throughput.client.ThroughputClient;
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
+import dev.throughput.nat.Protos;
+import dev.throughput.nat.SectionFrame;
+import dev.throughput.sim.SimHost;
+import dev.throughput.world.Scale;
+import dev.throughput.world.Surfaces;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.InactivityFpsLimit;
+
+/**
+ * Photographs a real factory given with {@code -Pplaces=}: for each kind of place, the spot with the most of
+ * what makes it one, from above, from close by and from where a player's eyes are. {@code -Pwhich=} picks some.
+ */
+public final class PlacesTour implements FabricClientGameTest {
+	/** Side of the squares that are compared, in tiles, and how far out they are looked for, in sim chunks. */
+	private static final int SQUARE = 16;
+	private static final int REACH = 60;
+	private static final double EYES = 1.62;
+
+	/** What makes a place: prototype to weight. */
+	private static final Map<String, Map<String, Integer>> PLACES = new LinkedHashMap<>();
+
+	private static void place(String name, String... of) {
+		Map<String, Integer> m = new HashMap<>();
+
+		for (String s : of) {
+			String[] w = s.split(":");
+			m.put(w[0], w.length > 1 ? Integer.parseInt(w[1]) : 1);
+		}
+
+		PLACES.put(name, m);
+	}
+
+	static {
+		place("smelting-early", "stone-furnace:3", "steel-furnace:3", "burner-inserter");
+		place("smelting", "electric-furnace");
+		place("main-belt", "splitter:2", "fast-splitter:2", "express-splitter:2", "turbo-splitter:2");
+		place("undergrounds", "underground-belt", "fast-underground-belt", "express-underground-belt", "turbo-underground-belt");
+		place("refinery", "oil-refinery:4", "chemical-plant", "storage-tank");
+		place("chemistry", "chemical-plant", "pipe", "pipe-to-ground");
+		place("reactors", "nuclear-reactor:4", "heat-exchanger", "heat-pipe");
+		place("turbines", "steam-turbine");
+		place("steam", "steam-engine", "boiler:2", "offshore-pump:2");
+		place("labs", "lab:2", "biolab:3");
+		place("robots", "roboport", "requester-chest", "passive-provider-chest");
+		place("wall", "stone-wall", "gun-turret:2", "laser-turret:2", "flamethrower-turret:2", "gate:4", "artillery-turret:3", "railgun-turret:3", "tesla-turret:3");
+		place("gate", "gate");
+		place("assembly", "assembling-machine-3", "beacon");
+		place("assembly-early", "assembling-machine-1:2", "assembling-machine-2");
+		place("solar", "solar-panel", "accumulator");
+		place("mine", "electric-mining-drill", "big-mining-drill:2", "burner-mining-drill:2");
+		place("oilfield", "pumpjack");
+		place("silo", "rocket-silo:4", "cargo-landing-pad:4");
+		place("circuits", "arithmetic-combinator", "decider-combinator", "selector-combinator", "constant-combinator", "power-switch:3", "small-lamp", "display-panel:3",
+				"programmable-speaker:3");
+		place("station", "train-stop:3", "rail-signal", "rail-chain-signal");
+		place("raised-track", "rail-support");
+		place("foundries", "foundry");
+		place("recyclers", "recycler", "electromagnetic-plant");
+		place("lightning", "lightning-rod", "lightning-collector:3");
+		place("fusion", "fusion-reactor:3", "fusion-generator");
+		place("cryogenics", "cryogenic-plant");
+		place("biology", "biochamber", "agricultural-tower:2", "captive-biter-spawner:2");
+		place("centrifuges", "centrifuge");
+		place("platform-engines", "thruster");
+		place("platform-hub", "space-platform-hub:3", "cargo-bay", "asteroid-collector:2", "crusher");
+		place("defended-nest", "land-mine", "radar", "heating-tower");
+	}
+
+	/** A place found: tiles, and the thing at its middle. */
+	private record Spot(int surface, int score, double x, double z, double eyeX, double eyeZ, String thing) {
+	}
+
+	private ClientGameTestContext context;
+	private TestSingleplayerContext game;
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		String factory = System.getProperty("throughput.test.places");
+
+		if (factory == null) {
+			return;
+		}
+
+		this.context = context;
+		context.runOnClient(mc -> {
+			mc.options.renderDistance().set(20);
+
+			if (!mc.gui.hud.isHidden()) {
+				mc.gui.hud.toggle();
+			}
+
+			mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
+		});
+
+		try (TestSingleplayerContext g = context.worldBuilder().create()) {
+			this.game = g;
+			g.getServer().runCommand("gamemode spectator @a");
+			g.getServer().runCommand("throughput open " + factory);
+			g.getServer().runCommand("time set noon");
+			g.getServer().runCommand("weather clear");
+			String which = System.getProperty("throughput.test.which", "");
+			List<String> names = PLACES.keySet().stream().filter(n -> which.isEmpty() || List.of(which.split(",")).contains(n)).toList();
+			Map<String, Spot> spots = g.getServer().computeOnServer(s -> find(names));
+			int on = -1;
+
+			for (String name : names) {
+				Spot spot = spots.get(name);
+
+				if (spot == null) {
+					Throughput.LOG.info("PLACE {}: none in this factory", name);
+					continue;
+				}
+
+				Throughput.LOG.info("PLACE {}: {}", name, spot);
+
+				if (spot.surface != on) {
+					on = spot.surface;
+					int surface = on;
+					String to = g.getServer().computeOnServer(s -> SimHost.active().protos().surfaces.get(surface).name());
+					g.getServer().runCommand("execute as @a run throughput goto " + to);
+					context.waitFor(mc -> Surfaces.of(mc.level) == surface && ThroughputClient.view(mc.level) != null, 400);
+				}
+
+				look(spot, spot.x + 9, 14, spot.z + 17, spot.x, 0, spot.z - 1, 100);
+				shot(name + "-above");
+				look(spot, spot.x - 5, 4.5, spot.z + 7, spot.x, 1, spot.z, 20);
+				shot(name + "-near");
+				look(spot, spot.eyeX, EYES / Scale.BLOCKS_PER_TILE, spot.eyeZ, spot.x, 0.9, spot.z, 20);
+				shot(name + "-eye");
+
+				if (name.equals("station")) {
+					train(spot);
+				}
+			}
+		}
+	}
+
+	/** The coupling nearest to the player, from the side, from low down and from above. */
+	private void train(Spot spot) {
+		double[] at = this.context.computeOnClient(mc -> {
+			double[] best = null;
+			double least = Double.MAX_VALUE;
+			List<SectionFrame.Carriage> all = new ArrayList<>();
+			ThroughputClient.sim().frame().sections().forEach(s -> {
+				for (int i = 0; i < s.count(Layout.KIND_CARRIAGES); i++) {
+					all.add(s.carriage(i));
+				}
+			});
+
+			for (SectionFrame.Carriage a : all) {
+				for (SectionFrame.Carriage b : all) {
+					double gap = Math.hypot(a.x() - b.x(), a.z() - b.z()) / 256;
+
+					if (a.train() == b.train() && a.entity() < b.entity() && gap < 8) {
+						double x = (a.x() + b.x()) / 512.0;
+						double z = (a.z() + b.z()) / 512.0;
+						double d = Math.hypot(x - spot.x, z - spot.z);
+
+						if (d < least) {
+							least = d;
+							best = new double[] {x, z, (b.x() - a.x()) / 256.0 / gap, (b.z() - a.z()) / 256.0 / gap};
+						}
+					}
+				}
+			}
+
+			return best;
+		});
+
+		if (at == null) {
+			Throughput.LOG.info("PLACE no train in sight");
+			return;
+		}
+
+		double sx = -at[3];
+		double sz = at[2];
+		look(spot, at[0] + sx * 5, 1.2, at[1] + sz * 5, at[0], 0.7, at[1], 60);
+		shot("train-side");
+		look(spot, at[0] + sx * 2.4 + at[2], 0.9, at[1] + sz * 2.4 + at[3], at[0], 0.4, at[1], 20);
+		shot("train-coupling");
+		look(spot, at[0] + sx * 6 + at[2] * 9, 4, at[1] + sz * 6 + at[3] * 9, at[0], 0.5, at[1], 20);
+		shot("train");
+	}
+
+	/** Heights in tiles above the ground. */
+	private void look(Spot spot, double x, double y, double z, double atX, double atY, double atZ, int ticks) {
+		double eyes = Surfaces.PART_Y - EYES;
+		this.game.getServer().runCommand(String.format(Locale.ROOT, "execute in %s run teleport @a %.2f %.2f %.2f facing %.2f %.2f %.2f",
+				Surfaces.dimension(spot.surface).identifier(), Scale.blocks(x), eyes + Scale.blocks(y), Scale.blocks(z), Scale.blocks(atX), Surfaces.PART_Y + Scale.blocks(atY),
+				Scale.blocks(atZ)));
+		this.context.waitTicks(ticks);
+
+		try {
+			this.context.waitFor(mc -> mc.levelRenderer.hasRenderedAllSections(), 600);
+		} catch (AssertionError e) {
+			Throughput.LOG.info("PLACE gave up waiting for the terrain");
+		}
+	}
+
+	private void shot(String name) {
+		this.context.takeScreenshot(TestScreenshotOptions.of("place-" + name).withSize(1920, 1080).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
+	}
+
+	private static Map<String, Spot> find(List<String> names) {
+		SimHost host = SimHost.active();
+		Protos protos = host.protos();
+		Map<String, Map<Long, Integer>> scores = new HashMap<>();
+
+		for (int s = 0; s < protos.surfaces.size(); s++) {
+			for (int cz = -REACH; cz <= REACH; cz++) {
+				for (int cx = -REACH; cx <= REACH; cx++) {
+					for (ChunkData.Entity e : host.chunk(s, cx, cz).entities()) {
+						Protos.EntityProto p = protos.entity(e.proto());
+
+						if (e.minX(p) >> 5 != cx || e.minZ(p) >> 5 != cz) {
+							continue;
+						}
+
+						for (String name : names) {
+							int w = PLACES.get(name).getOrDefault(p.name(), 0);
+
+							if (w > 0) {
+								long key = (long) s << 40 | (long) (Math.floorDiv(e.minX(p), SQUARE) & 0xFFFFF) << 20 | Math.floorDiv(e.minZ(p), SQUARE) & 0xFFFFF;
+								scores.computeIfAbsent(name, k -> new HashMap<>()).merge(key, w, Integer::sum);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		Map<String, Spot> out = new HashMap<>();
+		scores.forEach((name, squares) -> {
+			var best = squares.entrySet().stream().max(Map.Entry.<Long, Integer>comparingByValue().thenComparing(Map.Entry.comparingByKey())).orElseThrow();
+			long k = best.getKey();
+			out.put(name, spot(host, name, (int) (k >> 40), best.getValue(), (int) (k << 24 >> 44) * SQUARE, (int) (k << 44 >> 44) * SQUARE));
+		});
+		return out;
+	}
+
+	private static Spot spot(SimHost host, String name, int surface, int score, int x0, int z0) {
+		Protos protos = host.protos();
+		int mx = x0 + SQUARE / 2;
+		int mz = z0 + SQUARE / 2;
+		ChunkData.Entity best = null;
+		boolean[][] full = new boolean[64][64];
+
+		for (int cz = mz - 32 >> 5; cz <= mz + 31 >> 5; cz++) {
+			for (int cx = mx - 32 >> 5; cx <= mx + 31 >> 5; cx++) {
+				for (ChunkData.Entity e : host.chunk(surface, cx, cz).entities()) {
+					Protos.EntityProto p = protos.entity(e.proto());
+					boolean counts = PLACES.get(name).containsKey(p.name());
+
+					if (counts && (best == null || far(e, mx, mz) < far(best, mx, mz))) {
+						best = e;
+					}
+
+					for (int z = e.minZ(p); z < e.minZ(p) + e.depth(p); z++) {
+						for (int x = e.minX(p); x < e.minX(p) + e.width(p); x++) {
+							if (p.entityClass() != Layout.CLASS_STOCK && x >= mx - 32 && x < mx + 32 && z >= mz - 32 && z < mz + 32) {
+								full[z - mz + 32][x - mx + 32] = true;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		double tx = best.x() / 256.0;
+		double tz = best.z() / 256.0;
+		double least = Double.MAX_VALUE;
+		double[] eye = {tx, tz + 7};
+
+		// Somewhere to stand, some six tiles off, with as little as can be in the way.
+		for (int z = 1; z < 63; z++) {
+			for (int x = 1; x < 63; x++) {
+				double wx = x + mx - 32 + 0.5;
+				double wz = z + mz - 32 + 0.5;
+				double d = Math.hypot(wx - tx, wz - tz);
+
+				if (full[z][x] || d < 4 || d > 12) {
+					continue;
+				}
+
+				double cost = Math.abs(d - 6);
+
+				for (double t = 0.5; t < d - 2; t += 0.5) {
+					int ax = (int) Math.floor(wx + (tx - wx) * t / d) - mx + 32;
+					int az = (int) Math.floor(wz + (tz - wz) * t / d) - mz + 32;
+					cost += ax >= 0 && az >= 0 && ax < 64 && az < 64 && full[az][ax] ? t < 2 ? 2 : 0.5 : 0;
+				}
+
+				if (cost < least) {
+					least = cost;
+					eye = new double[] {wx, wz};
+				}
+			}
+		}
+
+		return new Spot(surface, score, tx, tz, eye[0], eye[1], protos.entity(best.proto()).name());
+	}
+
+	private static double far(ChunkData.Entity e, int x, int z) {
+		return Math.hypot(e.x() / 256.0 - x, e.z() / 256.0 - z);
+	}
+}
