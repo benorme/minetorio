@@ -4,6 +4,8 @@ Written 2026-12-28, when the work moved to a new Claude instance. `docs/DESIGN.m
 says how things work. Earlier versions of this file, in git, tell the story day by
 day (the art rounds, the pauses, the first demo).
 
+**What the owner wants is in `docs/WISHES.md`. Read it before choosing what to do next; it comes before "Next, in order" below.**
+
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
