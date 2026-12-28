@@ -27,8 +27,8 @@ layout(location = 4) flat out vec4 inner;
 // and where one is gone and where it is there in full.
 const float LEAST = 0.02;
 const float MOST = 0.13;
-const float GONE = 0.009;
-const float FULL = 0.016;
+const float GONE = 0.006;
+const float FULL = 0.011;
 
 void main() {
     vec3 middle = Anchor.xyz + ModelOffset;

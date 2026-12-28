@@ -42,6 +42,8 @@ final class AltMarks {
 	private static final int RED = 0xE0D03A30;
 	/** Over what is switched off. */
 	private static final int DIM = 0x90000000;
+	/** Blocks an arm stands high with all that moves. */
+	private static final double ARM = 3;
 	/** How far a spot fades out beyond what is on it. */
 	private static final float SOFT = 0.55f;
 	/** A picture named in a text, as {@code [item=iron-plate]}. */
@@ -90,7 +92,8 @@ final class AltMarks {
 		ChunkData.Entity body = new ChunkData.Entity(e.id(), e.proto(), e.x(), e.z(), e.dir(), e.quality(), 0);
 		double w = Scale.block(body.width(p));
 		double d = Scale.block(body.depth(p));
-		double top = Math.max(0.5, Volume.of(p).top());
+		// What swings above an arm's foot is no part of its body.
+		double top = p.is(Layout.PF_ARM) ? ARM : Math.max(0.5, Volume.of(p).top());
 		boolean carriage = p.entityClass() == Layout.CLASS_STOCK;
 		this.x = (float) (Scale.blocks(e.x() / 256.0) - this.cornerX);
 		this.z = (float) (Scale.blocks(e.z() / 256.0) - this.cornerZ);

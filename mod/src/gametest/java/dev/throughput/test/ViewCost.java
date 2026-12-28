@@ -102,7 +102,11 @@ public final class ViewCost implements ClientModInitializer {
 			return;
 		}
 
-		this.pass = new PassTimer();
+		this.pass = PassTimer.ofTheWorld();
+
+		if (ALT) {
+			PassTimer.marks = new PassTimer();
+		}
 		// After the mod's own, which counts what the frame before has cost.
 		LevelRenderEvents.COLLECT_SUBMITS.addPhaseOrdering(Event.DEFAULT_PHASE, Throughput.id("view"));
 		LevelRenderEvents.COLLECT_SUBMITS.register(Throughput.id("view"), c -> frame());
@@ -247,7 +251,8 @@ public final class ViewCost implements ClientModInitializer {
 			});
 			this.steps.add(() -> {
 				report(mc, shot);
-				log("%-44s %d pictures, %.3f ms of the processor; %d questions in %d ticks, %s; %.2f ms to a tick of the sim", "", AltIcons.INSTANCE.drawn(), AltIcons.INSTANCE.millis(),
+				double[] chip = PassTimer.marks.sorted();
+				log("%-44s %d pictures, %.3f ms on the chip (worst tenth %.3f, %d timed), %.3f ms of the processor; %d questions in %d ticks, %s; %.2f ms to a tick of the sim", "", AltIcons.INSTANCE.drawn(), at(chip, 0.5), at(chip, 0.9), chip.length, AltIcons.INSTANCE.millis(),
 						AltView.questions() - this.asked, WATCH, AltView.settled() ? "all answered" : "not all answered", ThroughputClient.sim().stats().avgTickNanos() / 1e6);
 
 				if (!shot.endsWith("again")) {
@@ -319,6 +324,11 @@ public final class ViewCost implements ClientModInitializer {
 		this.count = 0;
 		this.last = 0;
 		this.pass.clear();
+
+		if (PassTimer.marks != null) {
+			PassTimer.marks.clear();
+		}
+
 		this.workers = workers();
 		this.rebuilt = Distance.rebuilt();
 		this.wait = WATCH;
