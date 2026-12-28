@@ -21,6 +21,10 @@ pub struct Chunk {
     /// `(tile, entity)`, sorted: who picks from or drops to a tile and has to
     /// look again when something appears or disappears there.
     pub(crate) watch: Vec<(u16, EntityId)>,
+    /// `(tile, number)`, sorted: the piles of `ground.rs`.
+    pub(crate) piles: Vec<(u16, u32)>,
+    /// `(tile, amount)`, sorted: what each infinite ore began with.
+    pub(crate) wells: Vec<(u16, u32)>,
     // --- combat ---
     /// How hard it is for creatures to cross, zero if they cannot. Follows from
     /// the tiles; see `World::survey`.
@@ -37,8 +41,25 @@ impl Default for Chunk {
             ore_left: vec![],
             poles: vec![],
             watch: vec![],
+            piles: vec![],
+            wells: vec![],
             walk: 1, // combat
         }
+    }
+}
+
+/// What a list sorted by tile says of one, and changing that.
+fn find(list: &[(u16, u32)], tile: usize) -> Option<u32> {
+    list.binary_search_by_key(&(tile as u16), |e| e.0).ok().map(|at| list[at].1)
+}
+fn note(list: &mut Vec<(u16, u32)>, tile: usize, what: Option<u32>) {
+    match (list.binary_search_by_key(&(tile as u16), |e| e.0), what) {
+        (Err(at), Some(n)) => list.insert(at, (tile as u16, n)),
+        (Ok(at), Some(n)) => list[at].1 = n,
+        (Ok(at), None) => {
+            list.remove(at);
+        }
+        (Err(_), None) => {}
     }
 }
 
@@ -77,11 +98,14 @@ impl Snap for Chunk {
         }
         self.poles.put(w);
         self.watch.put(w);
+        self.piles.put(w);
+        self.wells.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let (tiles, cover, overlay) = (get_runs(r)?, get_runs(r)?, Snap::get(r)?);
         let (ore, ore_left) = if r.bool()? { (get_runs(r)?, get_runs(r)?) } else { (vec![], vec![]) };
-        Ok(Chunk { tiles, cover, overlay, ore, ore_left, poles: Snap::get(r)?, watch: Snap::get(r)?, walk: 1 })
+        let (poles, watch, piles, wells) = (Snap::get(r)?, Snap::get(r)?, Snap::get(r)?, Snap::get(r)?);
+        Ok(Chunk { tiles, cover, overlay, ore, ore_left, poles, watch, piles, wells, walk: 1 })
     }
     fn feed(&self, h: &mut Hasher64) {
         for t in self.tiles.chunks_exact(4) {
@@ -95,6 +119,8 @@ impl Snap for Chunk {
         self.ore_left.feed(h);
         self.poles.feed(h);
         self.watch.feed(h);
+        self.piles.feed(h);
+        self.wells.feed(h);
     }
 }
 
@@ -290,6 +316,37 @@ impl Surface {
         }
         c.ore[i] = if left > 0 { kind } else { ResourceId::NONE };
         c.ore_left[i] = left;
+    }
+
+    /// What an infinite ore began with.
+    pub fn well(&self, x: i32, y: i32) -> Option<u32> {
+        let (c, i) = split(x, y);
+        find(&self.chunks.get(&c)?.wells, i)
+    }
+    pub(crate) fn set_well(&mut self, x: i32, y: i32, began: Option<u32>) {
+        let (c, i) = split(x, y);
+        if let Some(c) = self.chunks.get_mut(&c) {
+            note(&mut c.wells, i, began);
+        }
+    }
+
+    /// Number of the pile on a tile.
+    pub(crate) fn pile(&self, x: i32, y: i32) -> Option<u32> {
+        let (c, i) = split(x, y);
+        find(&self.chunks.get(&c)?.piles, i)
+    }
+    pub(crate) fn set_pile(&mut self, x: i32, y: i32, pile: Option<u32>) {
+        let (c, i) = split(x, y);
+        note(&mut self.chunks.entry(c).or_default().piles, i, pile);
+    }
+    pub(crate) fn piles_in(&self, r: TileRect) -> Vec<u32> {
+        let mut found = vec![];
+        for (cx, cy) in r.chunks() {
+            let list = self.chunks.get(&(cx, cy)).map_or(&[][..], |c| &c.piles);
+            let place = |i: u16| (cx * CHUNK + i as i32 % CHUNK, cy * CHUNK + i as i32 / CHUNK);
+            found.extend(list.iter().filter(|p| r.contains(place(p.0).0, place(p.0).1)).map(|p| p.1));
+        }
+        found
     }
 
     pub(crate) fn set_watch(&mut self, (x, y): (i32, i32), id: EntityId, on: bool) {

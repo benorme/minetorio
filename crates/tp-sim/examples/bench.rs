@@ -67,7 +67,7 @@ impl Site {
         let proto = self.protos.entity(name).unwrap();
         let (w, h) = self.protos.entities[proto.idx()].size(dir);
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
-        let info = EntityInfo { pos, proto, surface: S, dir, quality: QualityId(0), force: ForceId(0) };
+        let info = EntityInfo { pos, proto, surface: S, dir, quality: QualityId(0), force: tp_sim::testing::PLAYER };
         self.b.entity(info).unwrap_or_else(|e| panic!("{name} at {x},{y}: {e:?}"))
     }
     fn stack(&self, item: &str, count: u32) -> ItemStack {
@@ -259,10 +259,10 @@ fn rail(ticks: usize) {
     use tp_sim::rail_testing::{rail_protos, Pen};
     const RINGS: i32 = 50;
     let protos = Arc::new(rail_protos());
-    let mut b = WorldBuilder::new(protos.clone(), 1);
+    let mut b = tp_sim::testing::builder(protos.clone(), 1);
     b.surface("bench", Pos::new(0, 0), Day::default());
     let info = |n: &str, pos, dir| EntityInfo {
-        pos, proto: protos.entity(n).unwrap(), surface: S, dir, quality: QualityId(0), force: ForceId(0),
+        pos, proto: protos.entity(n).unwrap(), surface: S, dir, quality: QualityId(0), force: tp_sim::testing::PLAYER,
     };
     let mut laid = vec![];
     let mut names = vec![];
@@ -397,7 +397,7 @@ fn main() {
     }
     let protos = Arc::new(protos());
     let start = Instant::now();
-    let mut b = WorldBuilder::new(protos.clone(), 1);
+    let mut b = tp_sim::testing::builder(protos.clone(), 1);
     b.surface("bench", Pos::new(0, 0), Day::default());
     let mut s = Site { b, protos, rng: Rng::new(5), heads: vec![] };
     let mut kinds = [0u32; 5];
@@ -516,7 +516,7 @@ fn circuits(n: u64) {
     use tp_circuit::*;
     use tp_sim::control::*;
     let p = Arc::new(tp_sim::testing_circuits::protos());
-    let mut b = WorldBuilder::new(p.clone(), 1);
+    let mut b = tp_sim::testing::builder(p.clone(), 1);
     b.surface("bench", Pos::new(0, 0), tp_sim::Day::default());
     b.free_power(S);
     let mut s = Site { b, protos: p.clone(), rng: Rng::new(9), heads: vec![] };

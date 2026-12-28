@@ -168,6 +168,7 @@ pub(crate) fn ledger(w: &World) -> BTreeMap<ItemId, i64> {
             w.slots(id, r).into_iter().flatten().filter(|s| s.count > 0).for_each(|s| add(s.item, s.count as i64));
         }
     }
+    w.lying().for_each(|(_, _, s)| add(s.item, s.count as i64));
     robots::holdings(w, &mut add); // robots
     space::holdings(w, &mut add); // space
     for row in &w.stats().rows {
