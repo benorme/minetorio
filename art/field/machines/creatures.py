@@ -7,7 +7,7 @@ that the younger has not."""
 import math
 from body import DUTY, around, at_rest, blade, cast, facet, flip, grain, hull, limb, lit, minus, plus, raised, ring, speck, step, tilted
 from growth import tone
-from kit.model import Model, anim
+from kit.model import Model, anim, corners
 from palette import PALETTE
 
 C = 16                                              # the middle of the one tile they stand on
@@ -131,19 +131,33 @@ def spikes(b, spots, n=4, m="horn", k=.4, both=True):
 
 
 def far(m, solids):
-    """Beyond the walking distance: fewer facets on each body, and the legs and jaws on two sheets, from above and from the side."""
-    limbs = [p for p in m.parts if p.name.startswith(("leg", "jaw"))]
+    """Beyond the walking distance, in one piece: fewer facets on each body, and all else drawn on sheets as it looks from
+    there. The legs of each side hang on that side, so that they show from everywhere."""
     f = m.part("far", parent="body")
     f.lod = "far"
     for planes, skin, keep in solids:
         hull(f, planes, skin, keep)
-    y = round(max(1, sum(p.anim["pivot"][1] for p in limbs) / len(limbs)))
-    cast(f, limbs, PALETTE, "top", y)
-    cast(f, limbs, PALETTE, "side", C)
+    limbs = [p for p in m.parts if p.name.startswith(("leg", "jaw"))]
+    cast(f, limbs, PALETTE, "top", round(max(1, sum(p.anim["pivot"][1] for p in limbs) / len(limbs))))
+    for side in "rl":
+        own = [p for p in limbs if p.name[-1] == side]
+        x = [x for p in own if p.name.startswith("leg") for x in (p.anim["pivot"][0], _foot(p))]
+        cast(f, own, PALETTE, "side", round(sum(x) / len(x)))
+    trim = [p for p in m.parts if p.name.startswith("horns")]
+    if trim:
+        cast(f, trim, PALETTE, "side", C)
+        top = [v for p in trim for b in p.boxes for v in (b.lo[1], b.hi[1])]
+        cast(f, trim, PALETTE, "top", round(sum(top) / len(top)))
+
+
+def _foot(p):
+    """How far out a leg stands."""
+    s = 1 if p.name[-1] == "r" else -1
+    return C + s * max(abs(v[0] - C) for b in p.boxes for v in corners(b.lo, b.hi, b.rot) if v[1] < 3)
 
 
 # ---- biters ----------------------------------------------------------------------------
-def biter(name, *, back, waist, head, belly, legs_, jaw, eye, ribs=0, pits=0.0, keel=False, k=0.0, power=2.3, size=1.0, crust=0.0, more=None):
+def biter(name, *, thick=False, back, waist, head, belly, legs_, jaw, eye, ribs=0, pits=0.0, keel=False, k=0.0, power=2.3, size=1.0, crust=0.0, more=None):
     """`back`, `waist` and `head` are eggs: (middle, half axes). `belly` is how high it carries itself."""
     m = creature(name)
     b = m.part("body", anim=anim("slide", (0, 0, 0), (0, 1, 0), "travel", scale=round(legs_["wide"] * .6, 2), rate=0, wave="tri"))
@@ -153,7 +167,7 @@ def biter(name, *, back, waist, head, belly, legs_, jaw, eye, ribs=0, pits=0.0, 
     skins = (shell("chitin", k, seam=True, ribs=ribs, pits=pits, edge="keel" if keel else None, size=size, crust=crust),
              shell("chitin", k + .35, pits=pits, s=4, size=size, crust=crust * .7),
              shell("chitin", k + .1, s=9, eyes=eye, size=size))
-    planes = (around(*back, [UP] + ring(8, 42) + (ring(8, 14) + ring(6, -36) if keel else ring(6, -8)), power) + floor,
+    planes = (around(*back, [UP] + ring(8, 42) + (ring(8, 14) + (ring(6, -36) if thick else []) if keel else ring(6, -8)), power) + floor,
               around(*waist, [UP] + ring(6, 40) + ring(6, -4), 2.4) + floor,
               around(*head, [UP] + ring(6, 36, .5) + ring(6, -10, .5), 2.6) + floor)
     keeps = (lambda n: n[1] > -.8 and n[2] > -.8, lambda n: n[1] > -.5 and abs(n[2]) < .8, lambda n: n[1] > -.5 and n[2] < .4)
@@ -164,8 +178,10 @@ def biter(name, *, back, waist, head, belly, legs_, jaw, eye, ribs=0, pits=0.0, 
     b.anim["rate"] = round(2 * legs(m, **legs_), 4)     # it dips as each three take over
     jaws(m, *jaw)
     if more:
-        more(b, n8)
-    lean = (around(*back, [UP] + ring(6, 34) + ([] if keel else ring(4, -6)), power) + floor, planes[1][:1] + around(*waist, ring(4, 30, .5) + ring(4, -4), 2.4) + floor, around(*head, [UP] + ring(4, 20), 2.6) + floor)
+        h = m.part("horns", parent="body")
+        h.lod = "near"
+        more(h)
+    lean = (around(*back, [UP] + ring(6, 38) + (ring(6, 12) if keel else ring(4, -6)), power) + floor, planes[1][:1] + around(*waist, ring(4, 30, .5) + ring(4, -4), 2.4) + floor, around(*head, [UP] + ring(4, 20), 2.6) + floor)
     far(m, [(lean[0], skins[0], lambda n: n[1] > -.2 and n[2] > -.8), (lean[1], skins[1], lambda n: n[1] > -.2 and abs(n[2]) < .7 and abs(n[0]) > .3), (lean[2], skins[2], lambda n: n[1] > -.2 and n[2] < .4)])
     return m
 
@@ -173,7 +189,7 @@ def biter(name, *, back, waist, head, belly, legs_, jaw, eye, ribs=0, pits=0.0, 
 def small_biter():
     return biter("small-biter", back=((C, 9, 20), (8, 5.2, 10)), waist=((C, 8.8, 9), (6, 4.2, 4)), head=((C, 8.4, 2.6), (6.4, 4, 4.4)), belly=5.5, eye=((5.6, 9.6, 1.5), 1.9),
                  legs_=dict(hips=[(4, 7, 6), (5, 7, 12), (5, 7, 17)], feet=[(15, 0, -4), (18, 0, 13), (16, 0, 31)], knee=13.5, wide=1.25),
-                 jaw=((C + 4, 7.8, -.5), (C + 8, 7.4, -7), (C + 1.2, 6.6, -14), 2.1), more=lambda b, n: feelers(b, (C + 3, 10, -1), (C + 9, 14, -8), (C + 16, 10, -13)))
+                 jaw=((C + 4, 7.8, -.5), (C + 8, 7.4, -7), (C + 1.2, 6.6, -14), 2.1), more=lambda b: feelers(b, (C + 3, 10, -1), (C + 9, 14, -8), (C + 16, 10, -13)))
 
 
 def medium_biter():
@@ -183,7 +199,7 @@ def medium_biter():
 
 
 def big_biter():
-    def more(b, n):
+    def more(b):
         for side in (1, -1):                        # bull horns: out from the shoulders, then ahead
             a, c, d = ((C + side * x, y, z) for x, y, z in ((12, 25, 6), (24, 33, -3), (21, 38, -24)))
             limb(b, a, c, 4.8, 3.6, spike("horn", a, d, .5))
@@ -194,7 +210,7 @@ def big_biter():
 
 
 def behemoth_biter():
-    def more(b, n):
+    def more(b):
         # one horn from the neck over the head, one from the brow up to meet it
         a, c, d = (C, 37, 6), (C, 60, -13), (C, 50, -50)
         limb(b, a, c, 8, 5.6, spike("horn", a, d, .6), flat=1.2)
@@ -204,7 +220,7 @@ def behemoth_biter():
         limb(b, c, d, 4.0, .4, spike("horn", a, d, .4))
         spikes(b, [((C + 27, 24, z), (C + 27 + x, y, z + w), 3.4) for z, x, y, w in ((20, 15, 30, -6), (36, 18, 31, 0), (52, 15, 30, 7))], n=3)
         spikes(b, [((C + 9, 44, 32), (C + 14, 62, 38), 4.2), ((C + 9, 40, 50), (C + 13, 56, 60), 3.8)], n=3)
-    return biter("behemoth-biter", back=((C, 28, 40), (29, 19, 32)), waist=((C, 27, 5.5), (24, 15, 12)), head=((C, 22, -14), (18, 11, 11)), belly=13, eye=((16.2, 25, -18), 3.8), ribs=9, pits=.05, keel=True, size=2.2, power=2.6, crust=.42, k=-.2,
+    return biter("behemoth-biter", thick=True, back=((C, 28, 40), (29, 19, 32)), waist=((C, 27, 5.5), (24, 15, 12)), head=((C, 22, -14), (18, 11, 11)), belly=13, eye=((16.2, 25, -18), 3.8), ribs=9, pits=.05, keel=True, size=2.2, power=2.6, crust=.42, k=-.2,
                  legs_=dict(hips=[(15, 18, -2), (17, 18, 14), (17, 18, 32)], feet=[(45, 0, -30), (55, 0, 12), (50, 0, 72)], knee=(39, 41, 43), wide=3.2, spurs=2, solid=True),
                  jaw=((C + 12, 19, -22), (C + 26, 17.5, -43), (C + 2.5, 15, -64), 7.0, (((C + 24, 18, -36), (C + 8, 17, -38), 3.6), ((C + 20, 17.5, -50), (C + 8, 16.5, -51), 2.8))), more=more)
 
@@ -228,7 +244,7 @@ def bulb(m, k, joint, back, rings, s, size=1.0, sacs=()):
     return skin
 
 
-def spitter(name, *, tail, tilt, joint, waist, head, belly, legs_, eye, rings, spout, sacs=(), size=1.0, k=0.0, lift=38, more=None, power=2.1):
+def spitter(name, *, fine=8, tail, tilt, joint, waist, head, belly, legs_, eye, rings, spout, sacs=(), size=1.0, k=0.0, lift=38, more=None, power=2.1):
     """`tail` is an egg as it would lie level behind `joint`, which it is then raised about by `tilt` degrees. `spout` is its
     nozzle, a line of (point, radius), level too."""
     m = creature(name)
@@ -237,7 +253,7 @@ def spitter(name, *, tail, tilt, joint, waist, head, belly, legs_, eye, rings, s
     n8.lod = "near"
     floor = [(DOWN, -belly)]
     skins = (shell("rufous", k, pits=.05, s=4, size=size), shell("rufous", k + .2, s=9, eyes=eye, size=size))
-    planes = (around(*waist, [UP] + ring(6, 40) + ring(6, -6), 2.4) + floor, around(*head, [UP, DOWN] + ring(6, 36, .5) + ring(6, -14, .5), 2.3))
+    planes = (around(*waist, [UP] + ring(6, 40) + ring(6, -6), 2.4) + floor, around(*head, [UP, DOWN] + ring(6, 36, .5) + ring(4, -14), 2.3))
     keeps = (lambda n: n[1] > -.5 and abs(n[2]) < .9, lambda n: n[2] < .5)
     for q in zip(planes, skins, keeps):
         hull(n8, *q)
@@ -248,28 +264,32 @@ def spitter(name, *, tail, tilt, joint, waist, head, belly, legs_, eye, rings, s
 
     def up(p):
         return plus(joint, raised(minus(p, joint), tilt))
-    egg = around(*tail, [UP, DOWN] + ring(8, 45) + ring(8, 0) + ring(6, -45), power)
+    egg = around(*tail, [UP, DOWN] + ring(fine, 45) + ring(fine, 0) + ring(6, -45), power)
     hull(t, tilted(egg, tilt, joint), skin, lambda n: raised(n, -tilt)[2] > -.9)
+    nozzle = m.part("horns_nozzle", parent="tail")
+    nozzle.lod = "near"
     for (a, r), (c, q) in zip(spout, spout[1:]):
         a, c = up(a), up(c)
-        limb(t, a, c, r, q, spike("joint", a, c, 0), n=4, end=True)
+        limb(nozzle, a, c, r, q, spike("joint", a, c, 0), n=4, end=size > 1.5)
     m.attach["muzzle"] = {"part": "tail", "pos": [round(v, 2) for v in up(spout[-1][0])]}
     b.anim["rate"] = round(2 * legs(m, **legs_), 4)
     if more:
-        more(b, t, up)
+        h, q = m.part("horns", parent="body"), m.part("horns_tail", parent="tail")
+        h.lod = q.lod = "near"
+        more(h, q, up)
     few = around(*tail, [UP, DOWN] + ring(6, 30) + ring(6, -30), power)
     far(m, [(tilted(few, tilt, joint), skin, lambda n: raised(n, -tilt)[2] > -.9), (around(*waist, [UP] + ring(4, 20, .5), 2.4) + floor, skins[0], lambda n: n[1] > -.2), (around(*head, [UP] + ring(4, 10), 2.3) + floor, skins[1], lambda n: n[1] > -.2 and n[2] < .5)])
     return m
 
 
 def small_spitter():
-    return spitter("small-spitter", tail=((C, 8.5, 23), (6.4, 6, 10)), tilt=34, joint=(C, 8.5, 13), waist=((C, 8, 9), (5, 3.8, 4.6)), head=((C, 6.6, 2.5), (3.8, 3.1, 3.6)), belly=5, eye=((3.5, 7.6, 1.6), 1.4), rings=5,
+    return spitter("small-spitter", fine=6, tail=((C, 8.5, 23), (6.4, 6, 10)), tilt=34, joint=(C, 8.5, 13), waist=((C, 8, 9), (5, 3.8, 4.6)), head=((C, 6.6, 2.5), (3.8, 3.1, 3.6)), belly=5, eye=((3.5, 7.6, 1.6), 1.4), rings=5,
                    spout=[((C, 9.5, 31), 1.9), ((C, 13.5, 35), 1.2)], legs_=dict(hips=[(3, 6.5, 6), (4, 6.5, 10), (4, 7, 13)], feet=[(12, 0, -3), (14, 0, 11), (14, 0, 25)], knee=(9.5, 13, 16), wide=1.1, skin="rufous", k=-.3),
                    more=lambda b, t, up: feelers(b, (C + 1.6, 7.6, -.5), (C + 5.5, 9, -5), (C + 8, 4, -9), .7))
 
 
 def medium_spitter():
-    return spitter("medium-spitter", tail=((C, 12.5, 29), (11, 10, 15)), tilt=36, joint=(C, 12, 13), waist=((C, 11.5, 7), (8, 5.8, 7)), head=((C, 9.4, -3), (5.8, 4.8, 5.4)), belly=7, eye=((5.3, 11, -4.4), 2.0), rings=7, size=1.3,
+    return spitter("medium-spitter", fine=6, tail=((C, 12.5, 29), (11, 10, 15)), tilt=36, joint=(C, 12, 13), waist=((C, 11.5, 7), (8, 5.8, 7)), head=((C, 9.4, -3), (5.8, 4.8, 5.4)), belly=7, eye=((5.3, 11, -4.4), 2.0), rings=7, size=1.3,
                    spout=[((C, 14, 41), 3.2), ((C, 20.5, 47), 2.0)], sacs=(((10, 11, 29), 6.0),),
                    legs_=dict(hips=[(5, 9, 2), (6, 9, 8), (6, 10, 13)], feet=[(18, 0, -11), (22, 0, 9), (22, 0, 33)], knee=(14, 20, 25), wide=1.8, spurs=1, skin="rufous", k=-.3),
                    more=lambda b, t, up: feelers(b, (C + 2.5, 11, -7), (C + 8, 13, -14), (C + 12, 6, -20), 1.0))

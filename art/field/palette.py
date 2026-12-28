@@ -159,6 +159,7 @@ FAUNA = {                                       # what lives here: horn, shell a
     "horn": ("#120c09", "#54402c", "#b59c78"), "joint": ("#160f0c", "#4a3226", "#8c6b52"),        # jaws and spurs; legs
     "rufous": ("#1d0f0a", "#553122", "#94694c"), "slate": ("#0a0b0d", "#25282b", "#696d6f"),      # spitters: fore body, tail
     "amber skin": ("#26150a", "#774c22", "#c49a5a"), "ember": ("#1c0a04", "#6e3410", "#d08a3a"),   # what shows between a spitter's plates; eyes
+    "slate skin": ("#1a1a19", "#5a564e", "#a69f8f"),                                             # ribs of the spitters' nest
     "slime": ("#17170f", "#4a4a34", "#8f8e6c"), "belly": ("#3d382b", "#8f8567", "#cdc4a2"), "gum": ("#2a1311", "#6f3f38", "#b08070"),      # worms
     "loam": ("#1c130c", "#4c3a29", "#80684c"),                                                    # earth thrown up round a burrow
     "basalt": ("#101112", "#3c3d3e", "#8b8a86"), "scale": ("#23221f", "#6f6b62", "#b5b0a3"), "brimstone": ("#3a2f10", "#8a7534", "#c9b878")}      # demolishers

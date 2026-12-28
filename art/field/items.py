@@ -496,3 +496,13 @@ for key, caption in (("small-spitter", "Bombardier beetle, young: a drop on stil
                      ("behemoth-spitter", "Six chimneys on its tail, like those of the nest it came from")):
     item(key, "creatures", (1, 1), MIDDLE, DECIDED, caption, laid=dict(rule="creature"), moves={"body": DIPS, "leg*": STEP, "tail": "rises as `attack` runs from 0 to a half, and sinks back"},
          attach={"muzzle": "where the acid leaves, in its tail's space"})
+RISES = {"turn": "turns to its target with `aim`", "neck0": "`rise`: 0 is down in its burrow, 1 is up", "neck*": "bends back and strikes as `attack` runs from 0 to 1",
+         "head": "keeps its mouth on the target while the neck bends"}
+for key, size, caption in (("small-worm-turret", (2, 2), "Lamprey, stood up out of its burrow: a bare neck and a round mouth"),
+                           ("medium-worm-turret", (3, 2), "A fin down its back, feelers round its lip"),
+                           ("big-worm-turret", (3, 3), "Its neck spreads like a cobra's"),
+                           ("behemoth-worm-turret", (3, 3), "Eight horns round the mouth, a sail down the back")):
+    item(key, "nests", size, MIDDLE, DECIDED, caption, laid=dict(rule="creature"), moves=RISES, attach={"muzzle": "where the acid leaves, in its head's space"})
+BREATHE = "swells and falls back while it lives, slowly"
+item("biter-spawner", "nests", (5, 5), MIDDLE, DECIDED, "The captive nest as it lives wild: pitted flesh between tusks", laid=dict(rule="creature"), moves={"lungs*": BREATHE, "crown": BREATHE})
+item("spitter-spawner", "nests", (5, 5), MIDDLE, DECIDED, "Potter wasps' jars, seven of them, open and full of acid", laid=dict(rule="creature"), moves={"jars*": BREATHE})

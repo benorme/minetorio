@@ -135,10 +135,12 @@ def at_rest(skin, deg, pivot):
 
 
 # ---- limbs -----------------------------------------------------------------------------
-def limb(b, p, q, r0, r1, skin, n=4, turn=.5, flat=1.0, end=False):
-    """A tapered shaft from p to q, r0 thick at p and r1 at q (radii), with n long facets. `flat` squashes it, `end` caps q."""
+def limb(b, p, q, r0, r1, skin, n=4, turn=.5, flat=1.0, end=False, across=None, inside=None, keep=None):
+    """A tapered shaft from p to q, r0 thick at p and r1 at q (radii), with n long facets. `flat` squashes it, `end` caps q.
+    `across` is the direction its corners are counted from, for shafts that must meet; `inside` paints it as a pipe is seen from
+    within instead; `keep(n)` says which facets are drawn."""
     d = unit(minus(q, p))
-    s = unit(_cross(d, (0, 1, 0) if abs(d[1]) < .95 else (0, 0, 1)))
+    s = across or unit(_cross(d, (0, 1, 0) if abs(d[1]) < .95 else (0, 0, 1)))
     t = _cross(s, d)
     k = 1 / math.cos(math.pi / n)
 
@@ -148,7 +150,10 @@ def limb(b, p, q, r0, r1, skin, n=4, turn=.5, flat=1.0, end=False):
     for i in range(n):
         j = (i + 1) % n
         m = plus(plus(a[i], a[j]), plus(c[i], c[j]), 1)
-        facet(b, [a[i], c[i], c[j], a[j]], skin, _out(a[i], a[j], c[i], minus(tuple(v / 4 for v in m), tuple((x + y) / 2 for x, y in zip(p, q)))))
+        out = _out(a[i], a[j], c[i], minus(tuple(v / 4 for v in m), tuple((x + y) / 2 for x, y in zip(p, q))))
+        if keep and not keep(out):
+            continue
+        facet(b, [a[i], c[i], c[j], a[j]], inside or skin, tuple(-v for v in out) if inside else out)
     if end:
         facet(b, c, skin, d)
 
