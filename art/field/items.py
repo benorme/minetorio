@@ -572,8 +572,8 @@ for key, size, caption in (
         ("-wreck-small-5", (2, 1), "Plates and a strut"),
         ("-wreck-small-6", (2, 1), "A plate on a strut")):
     item("crash-site-spaceship" + key, "wrecks", size, MIDDLE, DECIDED, caption, shapes={0: "as it lies"}, leafy=True)
-item("crash-site-chest-1", "wrecks", (1, 1), MIDDLE, DECIDED, "A flight case out of the ship, still shut", shapes={0: "as it lies"}, leafy=True)
-item("crash-site-chest-2", "wrecks", (1, 1), MIDDLE, DECIDED, "A pressure drum, its lid clamped on", shapes={0: "as it lies"}, leafy=True)
+item("crash-site-chest-1", "salvage", (1, 1), MIDDLE, DECIDED, "A flight case out of the ship, still shut", shapes={0: "as it lies"}, leafy=True)
+item("crash-site-chest-2", "salvage", (1, 1), MIDDLE, DECIDED, "A pressure drum, its lid clamped on", shapes={0: "as it lies"}, leafy=True)
 
 # ---- creatures -------------------------------------------------------------------------
 STEP = "a step: turns about its upright axis, and lifts on the way forward (body.stride)"

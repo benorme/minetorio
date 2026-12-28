@@ -63,6 +63,8 @@
   "construction-robot",
   "copper-ore",
   "copper-stromatolite",
+  "crash-site-chest-1",
+  "crash-site-chest-2",
   "crash-site-spaceship",
   "crash-site-spaceship-wreck-big-1",
   "crash-site-spaceship-wreck-big-2",
@@ -1076,6 +1078,10 @@
   ],
   "fish": [
    "fish"
+  ],
+  "salvage": [
+   "crash-site-chest-1",
+   "crash-site-chest-2"
   ],
   "fauna": [
    "small-biter",
