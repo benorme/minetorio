@@ -56,7 +56,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 16
+#define TP_ABI_VERSION 25
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -97,7 +97,7 @@ extern "C" {
 #define TP_ROBOT_HOVERING 8
 #define TP_ROBOT_STUCK 9
 #define TP_ROBOT_WORKING 10
-#define TP_CARRIAGE 32
+#define TP_CARRIAGE 36
 #define TP_SIGNAL 8
 #define TP_SIGNAL_CLOSED 0
 #define TP_SIGNAL_SHUT 1
@@ -145,6 +145,7 @@ extern "C" {
 #define TP_RAIL_CURVE_B 3
 #define TP_RAIL_RAMP 4
 #define TP_RAIL_OTHER 5
+#define TP_COLOUR 8
 #define TP_DETAIL_HEAD 60
 #define TP_INVENTORY 6
 #define TP_SLOT 10
@@ -231,6 +232,7 @@ extern "C" {
 #define TP_UNIT_TECH 11
 #define TP_UNIT_NETWORK 12
 #define TP_UNIT_TEMPERATURE 13
+#define TP_UNIT_DAMAGE 14
 #define TP_FACT_PICKUP_ENTITY 1
 #define TP_FACT_PICKUP_X 2
 #define TP_FACT_PICKUP_Z 3
@@ -275,6 +277,8 @@ extern "C" {
 #define TP_FACT_NEIGHBOURS 65
 #define TP_FACT_HEAT_OUTPUT 66
 #define TP_FACT_PUMP_FILTER 67
+#define TP_FACT_KILLS 90
+#define TP_FACT_DAMAGE_DEALT 91
 #define TP_PART_CONTROL 1
 #define TP_PART_COMBINATOR 2
 #define TP_PART_SIGNALS 3
@@ -359,6 +363,7 @@ extern "C" {
 #define TP_AC_SET_ORE 16
 #define TP_AC_SET_OBSTACLES 17
 #define TP_AC_OPEN_SURFACE 18
+#define TP_AC_SORT 19
 #define TP_HOST 65535
 #define TP_AC_WIRE_SIGNAL 40
 #define TP_AC_WIRE_COPPER 41
@@ -367,6 +372,8 @@ extern "C" {
 #define TP_AC_SET_DEVICE 44
 #define TP_AC_SET_FILTERING 45
 #define TP_AC_SET_PUMP_FILTER 50
+#define TP_AC_FLUSH 51
+#define TP_ANY_BOX 255
 #define TP_AC_SET_REQUESTS 60
 #define TP_AC_SET_REQUEST_RULES 61
 #define TP_AC_SET_STORAGE_FILTER 62
@@ -379,6 +386,7 @@ extern "C" {
 #define TP_AC_SEND_TRAIN 73
 #define TP_AC_PART_TRAIN 74
 #define TP_AC_JOIN_TRAIN 75
+#define TP_AC_SET_COLOUR 76
 #define TP_AC_DROP_RESEARCH 80
 #define TP_AC_SET_PRIORITY 90
 #define TP_AC_SET_REBUILD 91

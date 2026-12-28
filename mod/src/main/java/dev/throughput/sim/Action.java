@@ -173,6 +173,11 @@ public record Action(byte kind, byte[] payload) {
 		return new Action(Layout.AC_OPEN_SURFACE, buf(4 + utf.length).putInt(utf.length).put(utf).array());
 	}
 
+	/** Puts the stacks of a chest or cargo wagon in order. {@code role} is a {@code Layout.ROLE_*}. */
+	public static Action sort(int entity, int role) {
+		return new Action(Layout.AC_SORT, buf(5).putInt(entity).put((byte) role).array());
+	}
+
 	private static Action settings(byte kind, int entity, Consumer<Bytes.Out> rest) {
 		Bytes.Out out = new Bytes.Out().i32(entity);
 		rest.accept(out);
@@ -222,6 +227,14 @@ public record Action(byte kind, byte[] payload) {
 	/** A fluid of -1 lets any through. */
 	public static Action setPumpFilter(int entity, int fluid) {
 		return settings(Layout.AC_SET_PUMP_FILTER, entity, o -> o.u16(fluid));
+	}
+
+	/**
+	 * Throws fluid away: of one box, numbered as {@code Part.Tank.box}, or of every
+	 * one for {@code Layout.ANY_BOX}; with {@code all}, of what they are joined to as well.
+	 */
+	public static Action flush(int entity, int box, boolean all) {
+		return settings(Layout.AC_FLUSH, entity, o -> o.u8(box).bool(all));
 	}
 
 	// ---- robots ----
@@ -288,6 +301,11 @@ public record Action(byte kind, byte[] payload) {
 	public static Action joinTrain(int entity) {
 		return settings(Layout.AC_JOIN_TRAIN, entity, o -> {
 		});
+	}
+
+	/** Paints a stop or a carriage, 0xRRGGBB; -1 takes the paint off. */
+	public static Action setColour(int entity, int colour) {
+		return settings(Layout.AC_SET_COLOUR, entity, o -> o.i32(colour));
 	}
 
 	/** Tick 0 means the next tick. */

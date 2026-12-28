@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 16;
+	public static final int ABI_VERSION = 25;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -59,7 +59,7 @@ public final class Layout {
 	public static final int ROBOT_HOVERING = 8;
 	public static final int ROBOT_STUCK = 9;
 	public static final int ROBOT_WORKING = 10;
-	public static final int CARRIAGE = 32;
+	public static final int CARRIAGE = 36;
 	public static final int SIGNAL = 8;
 	public static final int SIGNAL_CLOSED = 0;
 	public static final int SIGNAL_SHUT = 1;
@@ -107,6 +107,7 @@ public final class Layout {
 	public static final int RAIL_CURVE_B = 3;
 	public static final int RAIL_RAMP = 4;
 	public static final int RAIL_OTHER = 5;
+	public static final int COLOUR = 8;
 
 	public static final int DETAIL_HEAD = 60;
 	public static final int INVENTORY = 6;
@@ -199,6 +200,7 @@ public final class Layout {
 	public static final int UNIT_TECH = 11;
 	public static final int UNIT_NETWORK = 12;
 	public static final int UNIT_TEMPERATURE = 13;
+	public static final int UNIT_DAMAGE = 14;
 
 	public static final int FACT_PICKUP_ENTITY = 1;
 	public static final int FACT_PICKUP_X = 2;
@@ -244,6 +246,8 @@ public final class Layout {
 	public static final int FACT_NEIGHBOURS = 65;
 	public static final int FACT_HEAT_OUTPUT = 66;
 	public static final int FACT_PUMP_FILTER = 67;
+	public static final int FACT_KILLS = 90;
+	public static final int FACT_DAMAGE_DEALT = 91;
 
 	public static final int PART_CONTROL = 1;
 	public static final int PART_COMBINATOR = 2;
@@ -333,6 +337,7 @@ public final class Layout {
 	public static final byte AC_SET_ORE = 16;
 	public static final byte AC_SET_OBSTACLES = 17;
 	public static final byte AC_OPEN_SURFACE = 18;
+	public static final byte AC_SORT = 19;
 	/** Who acts when no player does. */
 	public static final int HOST = 0xFFFF;
 	public static final byte AC_WIRE_SIGNAL = 40;
@@ -342,6 +347,8 @@ public final class Layout {
 	public static final byte AC_SET_DEVICE = 44;
 	public static final byte AC_SET_FILTERING = 45;
 	public static final byte AC_SET_PUMP_FILTER = 50;
+	public static final byte AC_FLUSH = 51;
+	public static final int ANY_BOX = 255;
 	public static final byte AC_SET_REQUESTS = 60;
 	public static final byte AC_SET_REQUEST_RULES = 61;
 	public static final byte AC_SET_STORAGE_FILTER = 62;
@@ -354,6 +361,7 @@ public final class Layout {
 	public static final byte AC_SEND_TRAIN = 73;
 	public static final byte AC_PART_TRAIN = 74;
 	public static final byte AC_JOIN_TRAIN = 75;
+	public static final byte AC_SET_COLOUR = 76;
 	public static final byte AC_DROP_RESEARCH = 80;
 	public static final byte AC_SET_PRIORITY = 90;
 	public static final byte AC_SET_REBUILD = 91;

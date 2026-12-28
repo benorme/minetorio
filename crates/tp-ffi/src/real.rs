@@ -198,12 +198,12 @@ impl Core for Real {
         let s = self.world.surface(SurfaceId(surface));
         let Some((s, c)) = s.and_then(|s| Some((s, s.chunk(cx, cz)?))) else {
             w.buf.resize(CHUNK_TILES_BYTES, 0xFF);
-            return (0..4).for_each(|_| w.u32(0));
+            return (0..5).for_each(|_| w.u32(0));
         };
         c.tiles.iter().for_each(|t| w.u16(t.0));
         let ids = s.entities_in(cx, cz);
         w.u32(ids.len() as u32);
-        for id in ids {
+        for &id in &ids {
             put_entity(w, &self.stat(id).expect("occupancy grid names a dead entity").0);
         }
         let ore = || c.ore.iter().zip(&c.ore_left).enumerate().filter(|(_, o)| o.0.is_some());
@@ -231,6 +231,12 @@ impl Core for Real {
             n += 1;
         }
         w.buf[at..at + 4].copy_from_slice(&n.to_le_bytes());
+        let painted = || ids.iter().filter_map(|&id| Some((id, self.world.colour(id).filter(|&c| c != NO_COLOUR)?)));
+        w.u32(painted().count() as u32);
+        for (id, colour) in painted() {
+            w.u32(id.0);
+            w.u32(colour);
+        }
     }
 
     fn entity(&self, id: u32) -> Option<Vec<u8>> {

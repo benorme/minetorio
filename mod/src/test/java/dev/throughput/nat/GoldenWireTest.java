@@ -49,7 +49,8 @@ class GoldenWireTest {
 			Action.setDay(SURFACE, new Action.Day(1, 25_000, 2, 3, 4, 5, 70_000)),
 			Action.setOre(SURFACE, List.of(new Action.OreTile(-5, 6, 3, 900_000), new Action.OreTile(7, -8, 1, 0))),
 			Action.setObstacles(SURFACE, List.of(new Action.Obstacle(-5, 6, true), new Action.Obstacle(7, -8, false))),
-			Action.openSurface("meadow@70"));
+			Action.openSurface("meadow@70"),
+			Action.sort(ENTITY, Layout.ROLE_TRASH));
 
 	private static final List<SimEvent> EVENTS = List.of(
 			new SimEvent.SurfaceCreated(SURFACE),
@@ -192,6 +193,7 @@ class GoldenWireTest {
 				Map.entry(44, Action.setDevice(ENTITY, panel)),
 				Map.entry(45, Action.setFiltering(ENTITY, true)),
 				Map.entry(50, Action.setPumpFilter(ENTITY, 0x2122)),
+				Map.entry(51, Action.flush(ENTITY, Layout.ANY_BOX, true)),
 				Map.entry(60, Action.setRequests(ENTITY, List.of(ammo))),
 				Map.entry(61, Action.setRequestRules(ENTITY, rules)),
 				Map.entry(62, Action.setStorageFilter(ENTITY, 0x2324, 255)),
@@ -204,6 +206,7 @@ class GoldenWireTest {
 				Map.entry(73, Action.sendTrain(ENTITY, 2)),
 				Map.entry(74, Action.partTrain(ENTITY)),
 				Map.entry(75, Action.joinTrain(ENTITY)),
+				Map.entry(76, Action.setColour(ENTITY, 0x3B3C3D)),
 				Map.entry(80, Action.dropResearch(1, 0x1D1E)));
 	}
 

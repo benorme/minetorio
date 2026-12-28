@@ -118,6 +118,8 @@ public final class Facts {
 		case Layout.FACT_BURNING -> "Burning";
 		case Layout.FACT_NEIGHBOURS -> "Working neighbours";
 		case Layout.FACT_HEAT_OUTPUT -> "Heat given";
+		case Layout.FACT_KILLS -> "Kills";
+		case Layout.FACT_DAMAGE_DEALT -> "Damage done";
 		default -> "Fact " + key;
 		};
 	}
@@ -155,7 +157,7 @@ public final class Facts {
 		case Layout.UNIT_POWER -> scaled(v * 60 / 1e6, "W");
 		case Layout.UNIT_TICKS -> String.format(Locale.ROOT, "%.2f s", v / 60.0);
 		case Layout.UNIT_POSITION -> String.format(Locale.ROOT, "%.1f", v / 256.0);
-		case Layout.UNIT_FLUID_AMOUNT -> String.format(Locale.ROOT, "%,.0f", v / 65536.0);
+		case Layout.UNIT_FLUID_AMOUNT, Layout.UNIT_DAMAGE -> String.format(Locale.ROOT, "%,.0f", v / 65536.0);
 		case Layout.UNIT_ITEM -> id < 0 || id >= p.items.size() ? "none" : name(Names.Kind.ITEM, p.items.get(id).name());
 		case Layout.UNIT_FLUID -> id < 0 || id >= p.fluids.size() ? "none" : name(Names.Kind.FLUID, p.fluids.get(id).name());
 		case Layout.UNIT_RESOURCE -> id < 0 || id >= p.resources.size() ? "none" : name(Names.Kind.ENTITY, p.resources.get(id).name());

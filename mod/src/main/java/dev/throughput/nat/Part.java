@@ -58,13 +58,13 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 	}
 
 	/**
-	 * One fluid box, amounts in 1/65536 unit and temperature in 1/100 degree. The
+	 * One fluid box, {@code box} being its number for {@code Action.flush}, amounts in 1/65536 unit and temperature in 1/100 degree. The
 	 * totals are of all it is joined to; {@code filter} is the only fluid allowed,
 	 * or -1.
 	 */
-	public record Tank(int fluid, int filter, long amount, long capacity, long total, long totalCapacity, int temperature, boolean tooLong) {
+	public record Tank(int box, int fluid, int filter, long amount, long capacity, long total, long totalCapacity, int temperature, boolean tooLong) {
 		static Tank read(Bytes.In in) {
-			return new Tank(in.id16(), in.id16(), in.i64(), in.i64(), in.i64(), in.i64(), in.i32(), in.bool());
+			return new Tank(in.u8(), in.id16(), in.id16(), in.i64(), in.i64(), in.i64(), in.i64(), in.i32(), in.bool());
 		}
 	}
 
@@ -106,10 +106,13 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 		}
 	}
 
-	/** {@code limit} is -1 for none; {@code trains} are here or on their way; {@code rail} is -1 without track. */
-	public record TrainStop(String name, int limit, int priority, boolean enabled, int trains, int rail) {
+	/**
+	 * {@code limit} is -1 for none; {@code trains} are here or on their way; {@code rail} is -1 without track;
+	 * {@code colour} is 0xRRGGBB, or -1 if nobody painted it.
+	 */
+	public record TrainStop(String name, int limit, int priority, boolean enabled, int trains, int rail, int colour) {
 		static TrainStop read(Bytes.In in) {
-			return new TrainStop(in.string(), in.i32(), in.u8(), in.bool(), in.i32(), in.i32());
+			return new TrainStop(in.string(), in.i32(), in.u8(), in.bool(), in.i32(), in.i32(), in.i32());
 		}
 	}
 
@@ -130,12 +133,12 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 		}
 	}
 
-	/** One carriage's own part. {@code kind}: 0 engine, 1 cargo, 2 fluid, 3 artillery. */
-	public record Carriage(int kind, int burning, long heat, int fluid, long amount, long capacity) {
+	/** One carriage's own part. {@code kind}: 0 engine, 1 cargo, 2 fluid, 3 artillery; {@code colour} as that of a stop. */
+	public record Carriage(int kind, int burning, long heat, int fluid, long amount, long capacity, int colour) {
 		public static final int FLUID = 2;
 
 		static Carriage read(Bytes.In in) {
-			return new Carriage(in.u8(), in.id16(), in.i64(), in.id16(), in.i64(), in.i64());
+			return new Carriage(in.u8(), in.id16(), in.i64(), in.id16(), in.i64(), in.i64(), in.i32());
 		}
 	}
 

@@ -483,7 +483,7 @@ impl Core for World {
         ids.dedup();
         w.u32(ids.len() as u32);
         for id in ids { put_entity(w, &self.get(id).unwrap().stat(id)); }
-        (0..3).for_each(|_| w.u32(0)); // ore, wires, rail
+        (0..4).for_each(|_| w.u32(0)); // ore, wires, rail, colours
     }
 
     fn entity(&self, id: u32) -> Option<Vec<u8>> {

@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 16;
+pub const ABI_VERSION: u32 = 25;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -109,8 +109,8 @@ pub const ROBOT_WORKING: u8 = 10;
 // height u8 (0 on the ground, 255 on elevated track, between on a ramp),
 // quality u8, bogies i16[2] (how the track runs under its front and its back
 // joint, clockwise from its orientation), tilt i16 (how much its front points
-// up; all 65536/turn), pad u8[2]
-pub const CARRIAGE: usize = 32;
+// up; all 65536/turn), pad u8[2], colour u32 (0xRRGGBB, all ones for none)
+pub const CARRIAGE: usize = 36;
 // entity u32, state u8 (SIGNAL_*), pad u8[3]
 pub const SIGNAL: usize = 8;
 pub const SIGNAL_CLOSED: u8 = 0;
@@ -162,8 +162,8 @@ pub const MAX_VIEWS: usize = 4;
 pub const MAX_NEAR: u16 = 16;
 
 // ---- chunk query ----
-// 1024 tile ids u16, row-major (z * 32 + x); then four lists, each a count u32
-// and its records: ENTITY, ORE (in tile order), WIRE, RAIL.
+// 1024 tile ids u16, row-major (z * 32 + x); then five lists, each a count u32
+// and its records: ENTITY, ORE (in tile order), WIRE, RAIL, COLOUR.
 pub const TILE_NONE: u16 = u16::MAX;
 pub const CHUNK_TILES_BYTES: usize = 32 * 32 * 2;
 // entity u32, proto u16, x i32, z i32 (centre of the footprint as snapped to
@@ -216,6 +216,9 @@ pub const RAIL_CURVE_A: u8 = 2;
 pub const RAIL_CURVE_B: u8 = 3;
 pub const RAIL_RAMP: u8 = 4;
 pub const RAIL_OTHER: u8 = 5;
+// What was painted, train stops only; a carriage tells its own in the frame.
+// entity u32, colour u32 (0xRRGGBB)
+pub const COLOUR: usize = 8;
 
 // ---- tp_query_entity ----
 // Three parts: head, inventories, facts. A generic screen can show any class
@@ -367,6 +370,8 @@ pub const UNIT_TECH: u8 = 11;
 pub const UNIT_NETWORK: u8 = 12;
 /// 1/100 degree
 pub const UNIT_TEMPERATURE: u8 = 13;
+/// 1/65536 point of damage or health.
+pub const UNIT_DAMAGE: u8 = 14;
 
 /// Where an arm, drill or loader takes from and gives to. The entity is what
 /// covers that point now, -1 for bare ground.
@@ -432,6 +437,10 @@ pub const FACT_NEIGHBOURS: u16 = 65;
 pub const FACT_HEAT_OUTPUT: u16 = 66;
 /// The one fluid a pump may move. Its pipes may be for one fluid without it.
 pub const FACT_PUMP_FILTER: u16 = 67;
+/// What a turret did since it was built: enemies it finished off, and the health
+/// it took off enemies.
+pub const FACT_KILLS: u16 = 90;
+pub const FACT_DAMAGE_DEALT: u16 = 91;
 
 pub const PART_CONTROL: u16 = 1;
 pub const PART_COMBINATOR: u16 = 2;
@@ -594,6 +603,8 @@ pub const AC_SET_ORE: u8 = 16;
 pub const AC_SET_OBSTACLES: u8 = 17;
 /// name (u32 length, UTF-8)
 pub const AC_OPEN_SURFACE: u8 = 18;
+/// entity u32, role u8. Full stacks first, in the order of display (TABLE_SIGNALS)
+pub const AC_SORT: u8 = 19;
 /// The player number of the host itself, for what is so in its world. Such actions run
 /// before those of players in the same tick.
 pub const HOST: u16 = u16::MAX;
@@ -613,6 +624,11 @@ pub const AC_SET_FILTERING: u8 = 45;
 // --- fluids ---
 /// entity u32, fluid u16 (0xFFFF for any)
 pub const AC_SET_PUMP_FILTER: u8 = 50;
+/// entity u32, box u8 (as in PART_FLUIDS, or ANY_BOX), all u8 (bool): of all it is
+/// joined to
+pub const AC_FLUSH: u8 = 51;
+/// Every box of the entity.
+pub const ANY_BOX: u8 = 255;
 // --- robots ---
 /// entity u32, count u32, then per section: active u8 (bool), multiplier u32
 /// (1/65536), group (u32 length, UTF-8), count u32, then per filter: item u16,
@@ -641,6 +657,8 @@ pub const AC_SEND_TRAIN: u8 = 73;
 pub const AC_PART_TRAIN: u8 = 74;
 /// entity u32
 pub const AC_JOIN_TRAIN: u8 = 75;
+/// entity u32 (a stop or a carriage), colour u32 (0xRRGGBB; anything above is none)
+pub const AC_SET_COLOUR: u8 = 76;
 // --- world-fix ---
 /// force u8, tech u16. Off the queue, or the research going on, which then
 /// gives way to the next in the queue
