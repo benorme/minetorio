@@ -31,7 +31,7 @@ def scene(p, train=False):
     return P.Place(lib, "u", SIZE, lambda x, z: "grass", it, [(7.4, 11.6), (10.2, 9.0), (15.2, 7.6)])
 
 
-EYES = (("in front of the gateway", (7.2, 14.2, 4, 3)), ("along the wall", (3.4, 12.0, 62, 4)), ("inside, at the track gate", (9.2, 7.6, 72, 2)), ("close to the gateway", (8.9, 11.9, -28, -4)))
+EYES = (("in front of the gateway", (7.2, 14.2, 4, 3)), ("along the wall", (3.4, 12.0, 62, 4)), ("outside, at the track gate", (16.6, 8.0, -50, -4)), ("close to the gateway", (8.9, 11.9, -28, -4)))
 
 
 def eye(pl, e, w=1000, h=640):
@@ -80,3 +80,15 @@ if "silhouette" in which:
     for i, c in enumerate(ims):
         im.paste(P.BLACK, (40 + i * 390, 380 - c.height), P.mask_of(c))
     im.save(out / "silhouette.png")
+if "close" in which:                                             # the sunk gate near to, on bare ground and under a track
+    im = Image.new("RGB", (2012, 1912), P.BG)
+    pl = scene(1)
+    for i, e in enumerate(((8.6, 11.8, -30, -22), (15.2, 6.4, -78, -20))):
+        im.paste(eye(pl, e), (i * 1012, 0))
+    qs = P.group(lib, pl.items) + P.ground_quads(lib, "u", pl.kind, 0, 0, *SIZE, dark=pl.dark)
+    for i, (p, x, z) in enumerate(((1, 7.5, 10.5), (1, 13.5, 6), (0, 7.5, 10.5), (0, 13.5, 6))):
+        q = qs if p else P.group(lib, scene(0).items) + P.ground_quads(lib, "u", pl.kind, 0, 0, *SIZE, dark=pl.dark)
+        c, _, ox, oy = R.render(lib, R.iso(5), q)
+        X, Y = (x - z) * 160 - ox, (x + z) * 80 - oy - (0 if p else 60)
+        im.paste(c.convert("RGB").crop((round(X - 250), round(Y - 300), round(X + 250), round(Y + 300))), (i * 504, 660))
+    im.crop((0, 0, 2012, 1264)).save(out / "close.png")

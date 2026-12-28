@@ -147,6 +147,11 @@ def fins(m="graphite"):
 MARK = glyphs("TH4")
 
 
+def letter(ch, x, y):
+    """One big letter: which fluid the fitting beside it takes."""
+    return Paint(lambda f: [f.set(x + i, y + j, T("ink", 0)) for i, j in glyphs(ch)] and None)
+
+
 def number(x, y):
     """The unit's number, two px to a stroke."""
     return Paint(lambda f: [f.set(x + i, y + j, T("ink", 0)) for i, j in MARK] and None)
@@ -238,13 +243,21 @@ def bell_r(z):
     return BELL[-1][1]
 
 
-def port(b, west, z):
-    """A square machined flange with a round mouth, to suit the clamp of the
-    pipe: r 12, its bore open at the footprint's edge."""
+def port(b, west, z, fuel):
+    """A machined fitting with a round mouth at the footprint's edge, to suit the
+    pipe's clamp (r 12). Fuel has a square flange, oxidiser an eight-sided one;
+    the colour band runs round the rim, where a joined pipe does not hide it."""
     x0, x1, d = (0, 5, "west") if west else (123, 128, "east")
-    face = fill("alu", .5) + frame("alu", 1.1, 1) + rings((12, "alu", -.5), (10.6, "stainless", .5), (9.2, "rubber", .4), (8.2, "ink", 0))
-    pins = Paint(lambda f: [f.set(x, y, T("steel", k)) for x, y, k in ((2, 2, 2), (f.w - 4, 2, 2), (2, f.h - 4, 2), (f.w - 4, f.h - 4, 2), (3, 3, -1.5), (f.w - 3, 3, -1.5), (3, f.h - 3, -1.5), (f.w - 3, f.h - 3, -1.5))] and None)
-    b.box((x0, 0, z - 13), (x1, 25, z + 13), fill("alu", .5), up=fill("alu", .8), **{d: face + pins})
+    mouth = rings((12, "alu", -.5), (10.6, "stainless", .5), (9.2, "rubber", .4), (8.2, "ink", 0))
+    if fuel:
+        face = fill("alu", .5) + frame("alu", 1.1, 1) + mouth
+        pins = Paint(lambda f: [f.set(x, y, T("steel", k)) for x, y, k in ((2, 2, 2), (f.w - 4, 2, 2), (2, f.h - 4, 2), (f.w - 4, f.h - 4, 2), (3, 3, -1.5), (f.w - 3, 3, -1.5), (3, f.h - 3, -1.5), (f.w - 3, f.h - 3, -1.5))] and None)
+        band = box(2 if west else 1, 0, 2, 26, "fuelmark", 0)
+        b.box((x0, 0, z - 13), (x1, 25, z + 13), fill("alu", .5) + band, up=fill("alu", .8) + band, **{d: face + pins})
+    else:
+        shell(b, X, (0, 12, z), 12, 12, x0, x1, lambda i, s, a: T("oxmark", 0) if (2 <= a < 4 if west else 1 <= a < 3) else T("alu", .8), n=8, only=(0, 1, 2, 3, 5, 6, 7))
+        disc(b, X, (0, 12, z), 12, 0 if west else 128, fill("alu", 1) + mouth, 8, -1 if west else 1)
+        core(b, (x0 + 1, 5, z - 7), (x1 - 1, 19, z + 7))
 
 
 def yoke(b):
@@ -254,8 +267,10 @@ def yoke(b):
     top = plate(.1)
     b.box((4, 0, 3), (124, 28, 35), side(120), up=top + vseam(34, 85), north=side(120) + box(34, 0, 52, 28, "alu", -.2) + bolts(y=3, pitch=6) + hseam(17, x0=34, x1=86) + number(49, 5))
     for x0, x1, s, inn in ((4, 22, "west", "east"), (106, 124, "east", "west")):
-        skin = side(65) + number(5 if s == "west" else 38, 5)
-        b.box((x0, 0, 35), (x1, 24, 100), side(65), **{s: skin, inn: plate(-.3) + hseam(12)}, up=plate(.1) + hseam(20, 44) + bolts(x=1, pitch=6) + bolts(x=-2, pitch=6),
+        at_ = 5 if s == "west" else 38                 # either way round, fuel is on the reader's left
+        skin = side(65) + number(at_, 4) + text("FUEL", at_ - 1, 16, "ink", 0) + text("OX", at_ + 17, 16, "ink", 0)
+        b.box((x0, 0, 35), (x1, 24, 100), side(65), **{s: skin, inn: plate(-.3) + hseam(12)}, up=plate(.1) + hseam(20, 44) + bolts(x=1, pitch=6) + bolts(x=-2, pitch=6)
+              + letter("F" if s == "west" else "O", 6, 5) + letter("O" if s == "west" else "F", 6, 48),
               south=plate(0) + hazard(2, 3, 14, 6, 3))
         b.box((x0 + 2, 0, 100), (x1 - 2, 7, 109), fill("char", .9), up=fill("char", 1.3) + bolts(y=3, pitch=4, start=3))
         # the saddle the drum's trunnion hangs in
@@ -267,7 +282,7 @@ def yoke(b):
         b.box((lx, 28, 17), (lx + 1, 66, 25), None, **{s: ladder("safety", -.4)}, solid=False)
     for w in (True, False):
         for z in (17, 80):
-            port(b, w, z)
+            port(b, w, z, w == (z == 17))           # fuel: west front, east middle; oxidiser: the other two
 
 
 def stage(b):
@@ -364,7 +379,7 @@ def flame(p):
             if tail and v < (z - tail) / 34:
                 return None
             k = (z - 200) / 130 + .9 * (v - .5) + .012 * abs(s)
-            return ("arc", 1, 1) if k < .5 else ("arc", 0, 1) if k < .92 else ("plume", 5, 1)
+            return ("arc", 1, 1) if k < .5 else ("arc", 0, 1) if k < 1.1 else ("plume", 5, 1)
         return fn
 
     def streaks(z0):
@@ -372,7 +387,7 @@ def flame(p):
         def fn(i, s, d):
             z = z0 + d
             v = noise(s * 1.3 + i * 13, z * .045, 3, 5)
-            if v < .57 + .24 * (z - 220) / 125:
+            if v < .57 + .42 * max(0, z - 220) / 125:
                 return None
             return ("plume", 5 if v > .72 else 4, 1)
         return fn

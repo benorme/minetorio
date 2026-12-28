@@ -1,1 +1,0 @@
-for v in A B C D; do V=$v nice python3 art/explore/fp-signals-c/build.py >/dev/null; nice python3 art/explore/fp-signals-c/scratch/peek.py tubes; mv local/art-directions/fp-signals-c/peek-tubes.png local/art-directions/fp-signals-c/peek-tubes-$v.png; done

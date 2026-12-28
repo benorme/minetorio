@@ -13,10 +13,10 @@ G, R = "fusion-generator", "fusion-reactor"
 i = lambda n, x, z, d=0, sh=0, **p: (n, (x, z), d, sh, p or None)
 # reactor at 4,12 to 10,18: its north ports are at x 5 and 8
 it = [i(R, 4, 12)]
-# west port (tile 5): a line of two generators straight north; east port the same
-it += [i(G, 4, 6), i(G, 4, 1), i(G, 8, 6), i(G, 8, 1)]
+# two lines of two generators straight north of its two ports
+it += [i(G, 5, 6), i(G, 5, 1), i(G, 8, 6), i(G, 8, 1)]
 it += [i("pipe", 5, 11, 0, 5), i("pipe", 8, 11, 0, 5)]
-it += [i("substation", 1, 8), i("assembling-machine-3", 13, 1), i("electric-furnace", 13, 5), i("lab", 13, 9), i("inserter", 7, 18, 0), i("steel-chest", 7, 19)]
+it += [i("substation", 2, 8), i("assembling-machine-3", 13, 1), i("electric-furnace", 13, 5), i("lab", 13, 9), i("inserter", 7, 18, 0), i("steel-chest", 7, 19)]
 it += [i("oil-refinery", 17, 3), i("beacon", 18, 9), i("storage-tank", 14, 14), i("chemical-plant", 18, 14)]
 it += [i("pipe", x, 16, 0, 10) for x in (10, 11, 12, 13)]
 pl = P.Place(lib, "fus", (24, 21), lambda x, z: "stone" if 2 <= x < 12 and z < 20 else "grass", it, [(11, 19), (3.2, 10.5), (12, 11.5)])

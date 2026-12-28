@@ -23,13 +23,8 @@ for hue in range(0, 360, 6):
         for v in (.4, .5, .6):
             h = "#%02x%02x%02x" % tuple(round(255*c) for c in colorsys.hsv_to_rgb(hue/360, s, v))
             C[h] = (hue, s, v, see(h))
-near = lambda q: min((d(q[0], f[0]), k) for k, f in F.items())
-good = {h: (near(c[3]), c) for h, c in C.items()}
-for h, (n, c) in sorted(good.items(), key=lambda t: -t[1][0][0])[:40]:
-    print(h, c[:3], "nearest %.0f %s" % n)
-best = []
-top = [(h, n, c) for h, (n, c) in good.items() if n[0] > 15]
-for (a, na, ca), (b, nb, cb) in itertools.combinations(top, 2):
-    best.append((min(na[0], nb[0]) + .35*min(60, d(ca[3][0], cb[3][0])) + .35*min(60, d(ca[3][1], cb[3][1])), a, ca[:3], na, b, cb[:3], nb, round(d(ca[3][0], cb[3][0])), round(d(ca[3][1], cb[3][1]))))
-print()
-for r in sorted(best, reverse=True)[:25]: print(r)
+import sys
+for h in sys.argv[1:] or [h for h in C if C[h][1] in (.45, .55)]:
+    q = see(h)
+    n = sorted((round(d(q[0], f[0])), k) for k, f in F.items())[:3]
+    print(h, "nearest", n, "to the others", [(round(d(q[0], see(o)[0])), round(d(q[1], see(o)[1]))) for o in sys.argv[1:] if o != h])

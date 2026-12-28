@@ -32,7 +32,7 @@ def cut(x, y, w, h):
     return Paint(lambda f: f.rect(x, y, w, h, None))
 
 
-def stamp(paint, x, y, rows, d0=.9):
+def stamp(paint, x, y, rows, d0=.6):
     """A stencil, thin in places."""
     def fn(f):
         for j, r in enumerate(rows):
@@ -87,8 +87,8 @@ def stack(c, kind, flow):
 def goods(x, z):
     """What lies in a tote: cartons with a strip of tape, a few plates."""
     k = x // 5
-    m, d = (("crate", 1.2), ("steel", .4), ("crate", .7), ("copper", .3), ("crate", 1))[k % 5]
-    return T("canvas", 2.6) if m == "crate" and x % 5 == 2 else T(m, d - (1.6 if x % 5 == 4 else 0) + .5 * h01(x, z, 9))
+    m, d = (("crate", 2), ("steel", .8), ("crate", 1.5), ("copper", 0), ("crate", 1.8))[k % 5]
+    return T("canvas", 3) if m == "crate" and x % 5 == 2 else T(m, d - (1.6 if x % 5 == 4 else 0) + .5 * h01(x, z, 9))
 
 
 def inside(c):
@@ -148,8 +148,16 @@ def guides(x, z, f):
     return T("steel", 1.4) if min(a, b) == 0 and max(a, b) < LEG else None
 
 
-def legs(d, bolt):
-    return each(lambda x, y, f: None if LEG <= x < f.w - LEG else T("steel", d + (.7 if y == 0 else 0) + (1.6 if bolt and min(x, f.w - 1 - x) == 3 and y == 1 else -1 if bolt and min(x, f.w - 1 - x) == 3 and y == 2 else 0)))
+def edge(*marks):
+    """28 by 6: the deck's cream edge under the two guides that stand on it."""
+    p = at(0, 3, 28, 3, fill("bone", .1) + shade(0, 2, 28, 1, -.7) + bolts(y=1, pitch=6, start=8))
+    for q in marks:
+        p += at(0, 3, 28, 3, q)
+    return p + legs(-.4) + Paint(lambda f: [(add(f, x, 1, 1.6), add(f, x, 2, -1)) for x in (3, 24)] and None)
+
+
+def legs(d):
+    return each(lambda x, y, f: False if y > 2 else None if LEG <= x < f.w - LEG else T("steel", d + (.7 if y == 0 else 0)))
 
 
 def chest(name):
@@ -159,6 +167,7 @@ def chest(name):
     for x in (3, 23):                               # four pads: a fork goes under from any side
         for z in (3, 23):
             b.box((x, 0, z), (x + 6, 3, z + 6), fill("graphite", .8), only=SIDES)
+    b.box((3, 3, 3), (29, 4, 29), fill("graphite", .4), only=("up",), solid=False)      # the tray under the stack
     b.box((5, 3, 5), (27, 26, 27), stack(c, kind, flow), up=inside(c), only=(*SIDES, "up"))
     rim = fill(c, .8)
     b.box((4, 19, 4), (28, 20, 28), rim + shade(11, 0, 2, 1, -2), up=rim, only=(*SIDES, "up"))
@@ -166,15 +175,17 @@ def chest(name):
     end = fill(c, 1) + shade(0, 1, 10, 4, -1.4) + at(1, 1, 8, 4, tote(c, 0, 0, 8, 4, .5))
     for d, lo, hi in (("south", (6, 15, 27), (16, 20, 31)), ("north", (16, 15, 1), (26, 20, 5)), ("east", (27, 15, 16), (31, 20, 26)), ("west", (1, 15, 6), (5, 20, 16))):
         ends = ("east", "west") if d in ("north", "south") else ("north", "south")
-        b.box(lo, hi, fill(c, .1) + shade(0, 0, 4, 1, .8), up=drawn(c, d), only=(d, "up", *ends), **{d: end})
+        b.box(lo, hi, fill(c, .1) + shade(0, 0, 4, 1, .8), up=drawn(c, d), only=(d, "up", "down", *ends), **{d: end})
     for d, e, lo, hi in (("south", "north", (3, 3, 28), (29, 25, 29)), ("north", "south", (3, 3, 3), (29, 25, 4)), ("east", "west", (28, 3, 3), (29, 25, 29)), ("west", "east", (3, 3, 3), (4, 25, 29))):
         b.box(lo, hi, frame(), only=(d, e), solid=False, **{e: frame(True)})
-    edge = fill("bone", .1) + shade(0, 2, 28, 1, -.7) + bolts(y=1, pitch=6, start=8)
-    show = lambda x: box(x, 0, 6, 3, "graphite", 1) + light(x + 1, 1, 4, 1, "cold", 3) + light(x + 3, 1, 1, 1, "cold", 1)      # noqa: E731
-    band = lambda x: each(lambda i, y, f: T(c, .2 - .6 * (y == 2)) if x <= i < x + 12 else False)      # noqa: E731
-    b.box((2, 25, 2), (30, 28, 30), edge + show(19), up=deck(c, kind, flow), east=edge + band(11) + show(3), west=edge + band(5) + show(19), only=(*SIDES, "up"), solid=False)
-    for d, e, lo, hi in (("south", "north", (2, 28, 29), (30, 31, 30)), ("north", "south", (2, 28, 2), (30, 31, 3)), ("east", "west", (29, 28, 2), (30, 31, 30)), ("west", "east", (2, 28, 2), (3, 31, 30))):
-        b.box(lo, hi, legs(-.4, True), only=(d, e), solid=False, **{e: legs(.5, False)})
+    show = box(4, 0, 6, 3, "graphite", 1) + light(5, 1, 4, 1, "cold", 3) + light(7, 1, 1, 1, "cold", 1)      # the count, for whoever stands there
+    band = lambda x: each(lambda i, y, f: T(c, .2 - .6 * (y == 2)) if x <= i < x + 12 else None)      # noqa: E731
+    tag = lambda x: box(x, 1, 4, 1, "steel", 1)     # noqa: E731
+    b.box((2, 25, 2), (30, 28, 30), fill("graphite", 1), up=deck(c, kind, flow), only=("up", "down"), solid=False)
+    back = fill("galv", -1.5) + legs(.5)
+    for d, e, lo, hi, marks in (("south", "north", (2, 25, 29), (30, 31, 30), (show,)), ("north", "south", (2, 25, 2), (30, 31, 3), (show,)),
+                                ("east", "west", (29, 25, 2), (30, 31, 30), (band(11), tag(4))), ("west", "east", (2, 25, 2), (3, 31, 30), (band(5), tag(20)))):
+        b.box(lo, hi, back, only=(d, e), solid=False, **{d: edge(*marks)})
     b.box((2, 30, 2), (30, 31, 30), each(guides), only=("up",), solid=False)
     s = m.part("shutter", anim=anim("slide", (0, 0, 0), (0, 0, -1), "work", scale=4, rate=1, wave="tri"))
     s.box((8, 26, 17), (24, 27, 21), fill("galv", .2) + box(0, 2, 16, 2, "graphite", 1) + box(5, 2, 6, 1, "steel", 1), only=("up", "south"))

@@ -4,9 +4,9 @@ stage light; the cargo bay is as wide as the stage below it. Clean, sealed, new.
 import math
 import painters
 from kit import Model
-from kit.paint import Paint, at
-from painters import (NOTHING, T, add, bolts, box, brushed, door, fill, frame, h01, hazard, hseam, louvre, noise, run, shade, smudge, text, vseam)
-from shapes import annulus, cone, edge_of, round_cap, sheet, vcyl
+from kit.paint import Paint
+from painters import (NOTHING, T, add, bolts, brushed, door, fill, frame, h01, hazard, hseam, noise, text, vseam)
+from shapes import cone, round_cap, vcyl
 from silo import big, tidy
 
 painters.ERA["rocket-silo-rocket"] = painters.LATE
@@ -37,6 +37,8 @@ def skirt(f):
         f.rect(x, 8, 16, 12, T("steel", -.3)), f.rect(x + 1, 9, 14, 10, T("steel", .6)), f.rect(x + 4, 12, 8, 4, T("ink", 0))
         for a, b in ((2, 10), (13, 10), (2, 17), (13, 17)):
             f.set(x + a, b, T("graphite", 0))
+    for q in (0, 2):                                        # a way in for the engine crew, north and south
+        door((f.w // 2 + q * f.w // 4) % f.w + n // 2 - 6, 3, 12, 22, d=.3)(f)
     for x in range(f.w):                                    # heat from below
         for y in range(18, f.h):
             add(f, x, y, -.12 * (y - 17) * (.5 + noise(x, y, 7, 3)))
@@ -103,7 +105,7 @@ def lattice(f):
 def bell(f):
     for y in range(f.h):
         for x in range(f.w):
-            f.set(x, y, T("steel", -.2 - 1.6 * y / f.h + (.9 if y % 6 == 0 else 0)) if y > 5 else T("copper", .4))
+            f.set(x, y, T("steel", -.2 - 1.6 * y / f.h + (.9 if y % 6 == 0 else 0)) if y > 5 else T("copper", -.5 - .3 * (y % 2)))
 
 
 def mouth(f):
@@ -134,7 +136,7 @@ def rocket():
         c = (round(C[0] + RING * math.sin(a)), round(C[1] + RING * math.cos(a)))
         tidy(b, vcyl, c, 14, TANK, SPIDER, tank(i), n=8)
     # the spider beam that ties their heads, the truss, the vacuum engine seen through it
-    tidy(b, vcyl, C, 55, SPIDER, TRUSS, fill("steel", -.2) + hseam(3) + bolts(y=5, pitch=6), brushed(-.8), down=("graphite", 0), rim=False)
+    tidy(b, vcyl, C, 55, SPIDER, TRUSS, fill("steel", -.2) + hseam(3) + bolts(y=5, pitch=6), fill("alu", -1.2) + bolts(y=12, pitch=8) + bolts(y=-13, pitch=8) + vseam(28, 81) + hseam(28, 81), down=("graphite", 0), rim=False)
     cone(b, C, 48, 40, TRUSS, STAGE, Paint(lattice), n=8, inside=Paint(lattice))
     cone(b, C, 20, 9, TRUSS + 1, STAGE - 4, Paint(bell), n=8)
     b.box((24, STAGE - 3, 24), (104, STAGE - 2, 104), None, down=round_cap(crinkle(-.6), 40), solid=False)
@@ -146,7 +148,8 @@ def rocket():
     y = [NOSE, NOSE + 20, NOSE + 46, NOSE + 69, NOSE + 84, TIP]
     for k in range(5):
         dark = k > 2
-        cone(b, C, r[k], r[k + 1], y[k], y[k + 1], (fill("graphite", 1.7) if dark else fill("white", .95)) + (hseam(-3) if k < 3 else NOTHING), n=16 if k < 3 else 8)
+        cone(b, C, r[k], r[k + 1], y[k], y[k + 1], (fill("graphite", 1.7) if dark else fill("white", .95)) + (hseam(-3) if k < 3 else NOTHING), n=16)
+    b.box((60, TIP - 1, 60), (68, TIP + 1, 68), fill("steel", .4))
     # cable raceway up one side, from the tail to the bay
     for dx in (-1, 1):
         b.box((C[0] + (40 if dx > 0 else -46), STAGE + 4, 60), (C[0] + (46 if dx > 0 else -40), BAY + 6, 68), fill("graphite", 1.7) + hseam(18, 40, 62))

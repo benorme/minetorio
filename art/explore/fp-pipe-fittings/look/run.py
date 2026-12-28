@@ -19,7 +19,7 @@ it = [("storage-tank", (1, 1), 0, 0, None), pipe(4, 3, 10), pipe(5, 3, 12), pipe
       (G, (9, 5), 12, 0, None), (G, (13, 5), 4, 0, None), pipe(14, 5, 10), ("chemical-plant", (15, 3), 4, 0, None)]
 it += [(B, (x, z), 0, 0, None) for x in (11, 12) for z in range(9)]
 W, D = 19, 9
-pl = P.Place(lib, "u", (W, D), lambda x, z: "grass", it, [(9.5, 6.9)])
+pl = P.Place(lib, "u", (W, D), lambda x, z: "grass", it, [(7.9, 7.0)])
 which = sys.argv[1:] or ["iso", "top", "eye"]
 if "iso" in which:
     pl.iso(2).save(out / "run-iso.png")

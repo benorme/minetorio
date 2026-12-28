@@ -3,8 +3,8 @@ stages, run up out of a pit by a ram and dropped back into it.
 
 Shut, the leaf stands 48 px, the wall's height: a heavy ribbed casing to 25 and a slimmer
 leaf out of it, under a hazard-striped cap beam that runs on from tile to tile. Open,
-casing and leaf nest in the ground and the cap closes the slot, flush with a precast
-threshold as wide as the wall's foot. Guide shoes stay above ground at both ends.
+casing and leaf nest in the ground and the cap closes the slot, a texel or so proud of a
+precast threshold as wide as the wall's foot. Guide shoes stay above ground at both ends.
 
 The lamp needs no driver of its own. The cap carries a red lens on its top and both faces;
 a green lens stands fixed in the slot, inside the leaf, and comes through over the red one
@@ -20,7 +20,8 @@ painters.PAINT.add("drab")
 TOE, SILL, H = 2, 4, 48                       # where the threshold starts, its height, the wall's height
 RAMP = math.degrees(math.atan2(4, 3))         # 3 up and 4 in, 5 long: whole texels, as on the wall
 RAIL, CAP = 25, 44                            # top of the casing, underside of the cap beam
-DROP1, DROP2 = RAIL - SILL + 1, H - SILL      # travel of the casing and of the leaf
+DROP1, DROP2 = RAIL - 4.5, H - 5.5            # travel of the casing and of the leaf. Home, the cap lies half a
+                                              # texel over a track's sleepers (5) and half under its rail feet (6)
 
 
 # ---- concrete: the wall's own, by place -----------------------------------------------------
@@ -92,19 +93,20 @@ def girder(d):
 
 
 def rail(f):
-    """The painted channel round the casing's mouth."""
+    """The channel round the casing's mouth: its upper flange painted, bolts along the lower."""
     for i in range(f.w):
-        for j, k in enumerate((.9, .1, -1.4, -.4)):
-            f.set(i, j, T("drab", k - .5 * (h01(i, j, 7) > .8)))
-    for i in range(3, f.w, 5):
-        f.set(i, 1, T("steel", .9)), f.set(i, 2, T("ink", 0))
-    for i in (6, 7, 19, f.w - 1):
-        f.set(i, 0, T("steel", -.3))
+        for j, t in enumerate((("drab", .5), ("drab", -.6), ("char", -1.6), ("char", .7))):
+            f.set(i, j, T(*t))
+    for i in range(3, f.w, 6):
+        f.set(i, 3, T("char", 2)), f.set(i, 2, T("char", -2.4))
+    for i in (6, 7, 19):                      # rubbed to the metal
+        f.set(i, 0, T("steel", -.6))
 
 
 def stripe(x, z):
     """Hazard paint at a place on the cap, so that it runs over the edge and on into the next tile."""
-    return T("safety", -.1 - .8 * (h01(x, z, 5) > .75)) if (x + z) // 4 % 2 and h01(x, z, 21) < .95 else T("ink", h01(x, z, 6) > .7)
+    worn = noise(x, z, 5, 9) + .15 * h01(x, z, 21)
+    return T("safety", -.8 if worn > .72 else 0) if (x + z) // 4 % 2 else T("ink", worn > .7)
 
 
 def cap(d):
@@ -112,7 +114,7 @@ def cap(d):
         for j in range(f.h):
             for i in range(f.w):
                 if d == "up":                 # stripes along both edges, tread plate between
-                    f.set(i, j, stripe(i, j) if j < 3 or j > 6 else T("char", .5 + (.8 if (i + 2 * j) % 4 == 0 else 0)))
+                    f.set(i, j, stripe(i, j) if j < 3 or j > 6 else T("char", 1 if (i + 2 * j) % 4 == 0 else 0))
                 else:
                     f.set(i, j, stripe(i, 10 + j) if d == "south" else stripe(31 - i, -1 - j))
         lens(14, 4 if d == "up" else 1, 4, 2)(f)
@@ -121,9 +123,9 @@ def cap(d):
     return Paint(fn)
 
 
-def lens(x, y, w, h, m="red"):
+def lens(x, y, w, h):
     """A lamp let into plate: dark housing, dull rim, lit bar."""
-    return box(x - 3, y - 1, w + 6, h + 2, "char", -.2) + box(x - 1, y, w + 2, h, "valve", 0) + emit(Paint(lambda f: f.rect(x, y, w, h, (m, 0))))
+    return box(x - 3, y - 1, w + 6, h + 2, "char", -.2) + box(x - 1, y, w + 2, h, "valve", 0) + emit(Paint(lambda f: f.rect(x, y, w, h, ("red", 0))))
 
 
 def gate():
@@ -144,15 +146,16 @@ def gate():
             z0, z1 = sorted((z + 2 * s, z + 7 * s))
             top = fill("drab", .4) + shade(0, 0 if s > 0 else -1, 4, 1, -.8) + box(1, 1 if s > 0 else 2, 2, 2, "steel", .3)
             raw(b, (x, 1, z0), (x + 4, SILL + 2, z1), None, side=fill("char", .3) + shade(0, 0, 9, 1, .9) + shade(0, -2, 9, 2, -1), up=top)
-    raw(b, (13, SILL - 1, 14), (19, SILL + 1, 18), None, side=fill("char", .4), up=lens(1, 1, 4, 2, "go"), solid=False)
+    raw(b, (13, SILL, 14), (19, SILL + 3, 18), None, side=fill("char", .4), up=fill("char", .2) + box(0, 1, 6, 2, "ink") + emit(box(1, 1, 4, 2, "go")), solid=False)
 
     # the casing: a ribbed box with a painted rail round its mouth
     c = m.part("casing", anim=anim("slide", (0, 0, 0), (0, -1, 0), "progress", scale=DROP1))
     end = steel(-.6, 8)
-    seal = dict(only=("north", "south", "east", "west", "up"), solid=False)
+    lipped = Paint(lambda f: [f.set(i, j, T("steel", -1.4 + 1.1 * (j % 6 == 2)) if i in (0, f.w - 1) else T("rubber", .6)) for j in range(f.h) for i in range(f.w)] and None)
+    seal = dict(only=("north", "south", "east", "west", "up"), solid=False, east=lipped)
     raw(c, (0, 0, 15), (31, RAIL - 2, 17), fill("rubber", -.5), **{**seal, "only": ("north", "south", "west", "up")})
     raw(c, (31, 0, 13), (33, RAIL - 2, 19), fill("rubber", .3), **seal)
-    bay = steel(0, 2) + weep(7, 6, 5) + weep(23, 16, 6) + weep(10, 16, 4)
+    bay = steel(.3, 2) + weep(7, 6, 5) + weep(23, 16, 6) + weep(10, 16, 4)
     c.box((1, 0, 10), (31, RAIL, 22), bay, up=None, east=end, west=end)
     for x0, x1 in ((1, 4), (13, 19), (28, 31)):
         c.box((x0, 0, 9), (x1, RAIL - 4, 23), steel(.8, x0), up=None)

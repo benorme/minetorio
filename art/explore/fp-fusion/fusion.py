@@ -8,7 +8,7 @@ from kit.paint import Face, Paint, at, solid
 import painters
 from painters import (T, noise, add, bars, bolts, box, brushed, chequer, door, fan, fill, frame, grate, hazard, hseam, light, louvre, plate, pocket,
                       porcelain, rail, shade, text, vseam)
-from shapes import annulus, boom, cone, hcyl, lamp, lug, ring_, round_cap, sheet, skid, vcyl
+from shapes import annulus, boom, cone, handrail, hcyl, ladder_at, lamp, lug, ring_, round_cap, sheet, skid, vcyl
 
 painters.ERA["fusion-reactor"] = painters.LATE
 painters.ERA["fusion-generator"] = painters.LATE
@@ -28,8 +28,8 @@ def disc(b, axis, c, r, a, way, paint, n=8):
     """A flat round end across `axis` at a, facing `way` (+1 or -1)."""
     y, q = c
     lo, hi = ((a, y - r, q - r), (a + 1, y + r, q + r)) if axis == "x" else ((q - r, y - r, a), (q + r, y + r, a + 1))
-    d = (("west", "east") if axis == "x" else ("north", "south"))[way > 0]
-    b.box(lo, hi, None, solid=False, **{d: round_cap(paint, r, n)}).facet = "lrtb"
+    ends = ("west", "east") if axis == "x" else ("north", "south")
+    b.box(lo, hi, None, solid=False, **{ends[way > 0]: round_cap(paint, r - .35, n), ends[way < 0]: round_cap(fill("char", -2), r - .35, n)}).facet = "lrtb"
 
 
 def round_(r, m, d, lit=False):
@@ -170,10 +170,19 @@ def flank(flip):
             for i in range(f.w):
                 p = (20 + (f.w - 1 - i if flip else i) + .5, 106 - j - .5)
                 (a, s), (b_, _) = line_dist(p, OUT), line_dist(p, INN)
-                if inside(p, poly) or a < .35 and p[0] > 20.5 and p[1] > 8.5:
+                if inside(p, poly):
                     f.set(i, j, winding(a, b_, s, 27))
                 else:
                     f.set(i, j, None)
+    return Paint(fn)
+
+
+def dark(paint):
+    """The same outline, unlit: the inside of a cheek."""
+    def fn(f):
+        paint(f)
+        for row in f.px:
+            row[:] = [t and T("char", -2) for t in row]
     return Paint(fn)
 
 
@@ -185,6 +194,7 @@ def d_coil(b, k, rungs=False):
     w = 16
     for way in (1, -1):
         sheet(b, P(56, 57, way * (w / 2 - .5)), tuple(-way * v for v in e), (0, 1, 0), 72, 98, flank(way > 0))
+        sheet(b, P(56, 57, way * (w / 2 - .5)), tuple(-way * v for v in e), (0, 1, 0), 72, 98, None, dark(flank(way < 0)), raw=True)
     case = fill(OL, .2) + box(0, 0, 2, 200, OL, .9) + box(-1, 0, 2, 200, OL, .9) + box(4, 0, 8, 200, "char", .1) + bolts(x=1, pitch=6) + bolts(x=-2, pitch=6)
     if rungs:
         case = case + Paint(lambda f: [f.rect(3, y, 10, 1, T("safety", .6)) for y in range(2, f.h, 5)] and None)
@@ -390,7 +400,7 @@ def rib_flank(flip):
             for i in range(f.w):
                 p = (16 + (f.w - 1 - i if flip else i) + .5, 78 - j - .5)
                 (a, s), (c, _) = line_dist(p, RIB + RIB[:1]), line_dist(p, BORE + BORE[:1])
-                if (inside(p, RIB) or a < .35) and not inside(p, BORE):
+                if inside(p, RIB) and not inside(p, BORE):
                     f.set(i, j, winding(a, c, s + 11, 26.5))
                 else:
                     f.set(i, j, None)
@@ -400,6 +410,8 @@ def rib_flank(flip):
 def rib(b, z0, z1, no):
     """One ring magnet, its two cheeks drawn whole, seven plates round it."""
     b.box((16, 14, z0), (80, 78, z1), None, north=rib_flank(True), south=rib_flank(False), solid=False).facet = "lrtb"
+    b.box((16, 14, z0), (80, 78, z0 + 1), None, south=dark(rib_flank(False)), solid=False).raw = True
+    b.box((16, 14, z1 - 1), (80, 78, z1), None, north=dark(rib_flank(True)), solid=False).raw = True
     w = z1 - z0
     case = fill(OL, .2) + box(0, 0, 2, 200, OL, .9) + box(-1, 0, 2, 200, OL, .9) + box(3, 0, w - 6, 200, "char", .1) + bolts(x=1, pitch=6) + bolts(x=-2, pitch=6)
     for i, (p, q) in enumerate(zip(RIB, RIB[1:] + RIB[:1])):
@@ -482,15 +494,19 @@ def generator():
     # inverter house at the north end, three bushings, two fans
     b.box((28, 8, 9), (68, 28, 38), fill("char", .3) + hseam(3) + bolts(y=1, pitch=6))
     c = fill(OL, .2) + hseam(3)
-    b.box((13, 28, 6), (83, 66, 37), c, north=c + louvre(5, 8, 22, 20) + door(29, 5, 16, 31, vent=8) + text("MHD1", 48, 8) + text("31 T", 48, 15) + light(50, 24, 3, 2, "go", 0),
+    b.box((13, 28, 6), (83, 66, 37), c, north=c + louvre(5, 8, 22, 20) + door(29, 5, 16, 31, vent=8) + text("MHD1", 47, 8) + text("31 T", 47, 15) + light(48, 24, 3, 2, "go", 0),
           south=c, east=c + louvre(5, 8, 20, 22), west=c + louvre(5, 8, 20, 22), up=fill(OL, .5) + frame(OL, .9, 1) + at(10, 2, 18, 15, fill("graphite", -.5)) + at(42, 2, 18, 15, fill("graphite", -.5)), down=fill("char", -1))
+    handrail(b, (14, 66, 7), (82, 83, 23))
+    ladder_at(b, (14, 24, 5), (19, 66, 6))
     for i, x in enumerate((25, 57)):
         r = m.part("fan%d" % i, anim=anim("spin", (x + 7, 0, 15), (0, 1, 0), "work", scale=360))
         r.box((x, 66, 8), (x + 14, 67, 22), fan("steel", -.2, 6), only=("up",), solid=False)
     for x in (26, 48, 70):
-        vcyl(b, (x, 29), 5, 66, 86, porcelain(), fill("porcelain", -.5), n=8, rim=False)
-        b.box((x - 3, 86, 26), (x + 3, 88, 32), fill("copper", .2))
-        b.box((x - 2, 88, 27), (x + 2, 93, 31), fill("copper", .4))
+        vcyl(b, (x, 29), 5, 66, 96, porcelain(), n=8)
+        b.box((x - 3, 66, 26), (x + 3, 95, 32), None, side=fill("porcelain", -2), solid=False).raw = True
+        flat(b, (x, 29), 5, -1, 95, up=fill("porcelain", -.5), n=8)
+        b.box((x - 4, 96, 25), (x + 4, 98, 33), fill("copper", .2))
+        b.box((x - 2, 98, 27), (x + 2, 104, 31), fill("copper", .4))
     return m
 
 

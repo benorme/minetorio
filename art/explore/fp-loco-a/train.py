@@ -6,7 +6,7 @@ from kit.paint import Paint, at
 from painters import T, add, fill
 from shapes import _cross, _dot
 
-NOSE, CAB = float(os.environ.get("A0", 15)), float(os.environ.get("A1", 15))
+E = lambda k, v: float(os.environ.get(k, v))                     # noqa: E731
 
 
 # ---- planes at any angle -------------------------------------------------------------
@@ -98,23 +98,66 @@ def edge(b, p, q, n, paint, w=3, d=3, proud=1, ends=1, side=None):
     return block(b, C, t, v, (w, L, d), south=paint, east=side or paint, west=side or paint, up=paint, down=paint)
 
 
-def turned(p, m):
-    """The same place on the other half of the engine."""
-    return (64 - p[0], p[1], 192 - p[2]) if m else p
+def rot180(paint):
+    def fn(f):
+        paint(f)
+        f.px = [r[::-1] for r in f.px[::-1]]
+    return Paint(fn)
+
+
+class End:
+    """One end of a vehicle, drawn as the front; the back is the same turned half round."""
+    SWAP = {"north": "south", "south": "north", "east": "west", "west": "east"}
+
+    def __init__(self, b, back, mid):
+        self.b, self.back, self.mid = b, back, mid
+
+    def at(self, p):
+        return (64 - p[0], p[1], 2 * self.mid - p[2]) if self.back else tuple(p)
+
+    def box(self, lo, hi, paint, **kw):
+        if self.back:
+            a, c = self.at(lo), self.at(hi)
+            lo, hi = (c[0], a[1], c[2]), (a[0], c[1], a[2])
+            kw = {self.SWAP.get(k, k): (rot180(v) if k == "up" and v else v) for k, v in kw.items()}
+            if "only" in kw:
+                kw["only"] = [self.SWAP.get(k, k) for k in kw["only"]]
+        return self.b.box(lo, hi, paint, **kw)
+
+    def vec(self, v):
+        return (-v[0], v[1], -v[2]) if self.back else tuple(v)
+
+    def plate(self, pts, paint, up=(0, 1, 0), **kw):
+        return plate(self.b, [self.at(p) for p in pts], paint, self.vec(up), heart=(32, 36, self.mid), **kw)
+
+    def edge(self, p, q, n, paint, **kw):
+        return edge(self.b, self.at(p), self.at(q), self.vec(n), paint, **kw)
 
 
 # ---- the hill ----------------------------------------------------------------------------
-DECK, BASE = 32, 22
-A = (3.5, 45)          # nose: top of its face          (z, y)
-B = (67.5, 61)         # where the snout meets the screen
-R_ = (77.5, 81)        # top of the screen
-N = (-3, 32)           # foot of the nose face
-F = (53, 32)           # foot of the cab pillar
-LEAN = 7 / 49          # the cab's sides lean in this much
+DECK, BASE, ROOF = 32, 23, 86
+RAKE = 1 / E("RAKE", 3)                                          # nose face, cab ends, wagon ends: one angle
+ZR = E("ZR", 79)                                                 # top of the windscreen
+LEAN = 1 / 13
+NY, CY = E("NY", 43), E("CY", 57)                                # snout height at nose and cab
+A0, A1, CH = E("A0", 9), E("A1", 13), 7                          # half width of its top, and of the shoulder
+ZN = 0.
 
 
-def cabw(y):
-    return 28 - (y - 32) * LEAN
+def cabz(y):
+    return ZR - (ROOF - y) * RAKE
+
+
+def cabx(y):
+    return 28 - (y - DECK) * LEAN
+
+
+def wheel(f):
+    c = f.w / 2
+    for y in range(f.h):
+        for x in range(f.w):
+            r = math.hypot(x + .5 - c, y + .5 - c)
+            f.set(x, y, None if r > c + .1 else T("steel", 1) if r > c - 1.6 else T("char", -.6) if r > 2.5 else T("steel", .6))
 
 
 def loco():
@@ -122,42 +165,63 @@ def loco():
     b = m.part("body")
     red, dk, gl = fill("railred", 0), fill("char", 0), fill("glass", 0)
     b.box((4, BASE, -8), (60, DECK, 200), dk, up=fill("char", .5))
-    b.box((10, 13, 72), (54, BASE, 120), dk)
-    from shapes import _facets                                     # noqa: F401
-    for z in (10, 32, 54, 138, 160, 182):
+    b.box((10, 13, 68), (54, BASE, 124), dk)
+    for z in (12, 33, 54, 138, 159, 180):
         for x in (18, 43):
-            b.box((x, 11, z - 8), (x + 3, 27, z + 8), fill("steel", -.6))
-    for z in (-16, 200):
-        b.box((28, 23, z), (36, 30, z + 8), dk)
-    # flank: the plane through the shoulder and the foot of the cab
-    top0, top1 = (32 + NOSE, A[1], A[0]), (32 + CAB, B[1], B[0])
-    foot = (60, 32, 67.5 if CAB < 20 else 53)
-    nrm = _cross(sub(top1, top0), sub(foot, top1))
-    d = _dot(nrm, top0)
-    xat = lambda y, z: (d - nrm[1] * y - nrm[2] * z) / nrm[0]        # noqa: E731
+            b.box((x, 11, z - 8), (x + 3, 27, z + 8), None, east=Paint(wheel), west=Paint(wheel), solid=False)
+        for x in (10, 50):
+            b.box((x, 14, z - 4), (x + 4, 23, z + 4), fill("iron", .5))
+    for z in (4, 130):
+        for x in (11, 50):
+            b.box((x, 19, z), (x + 3, 24, z + 58), fill("char", .3))
     for k in (0, 1):
-        t = lambda p: turned(p, k)                                 # noqa: E731, B023
-        lr = lambda p: (64 - p[0], p[1], p[2])                     # noqa: E731
-        a, c = top0, top1
-        n0 = (xat(32, N[0]), 32, N[0])
-        plate(b, [t(p) for p in (a, lr(a), lr(n0), n0)][::1], red)
-        plate(b, [t(p) for p in (lr(a), a, c, lr(c))], fill("railred", 0), up=(0, 1, .01 if k == 0 else -.01) if 0 else (0, 0, -1 if k == 0 else 1))
-        plate(b, [t(p) for p in (n0, foot, c, a)][::-1] if 0 else [t(p) for p in (a, n0, foot, c)][::-1], red)
-        plate(b, [t(p) for p in map(lr, (a, n0, foot, c))], red)
-        # screen
-        s0, s1, w0, w1 = B, R_, cabw(B[1]), cabw(R_[1])
-        plate(b, [t(p) for p in ((32 + w1, s1[1], s1[0]), (32 - w1, s1[1], s1[0]), (32 - w0, s0[1], s0[0]), (32 + w0, s0[1], s0[0]))], gl)
-        if CAB < 20:                                               # cab front shows beside the snout
-            plate(b, [t(p) for p in ((32 + w0, s0[1], s0[0]), (32 - w0, s0[1], s0[0]), (4, 32, F[0]), (60, 32, F[0]))], red)
-    # cab sides
-    z0, z1 = F[0], 192 - F[0]
-    y = 61
-    for s in (0, 1):
-        g = (lambda p: (64 - p[0], p[1], 192 - p[2])) if s else (lambda p: p)
-        plate(b, [g(p) for p in ((60, 32, z1), (60, 32, z0), (32 + cabw(y), y, B[0]), (32 + cabw(y), y, 192 - B[0]))], red)
-        plate(b, [g(p) for p in ((32 + cabw(y), y, 192 - B[0]), (32 + cabw(y), y, B[0]), (32 + cabw(81), 81, R_[0]), (32 + cabw(81), 81, 192 - R_[0]))], gl)
-    b.box((9, 81, 75), (55, 84, 117), fill("cream", .5))
+        e = End(b, k, 96)
+        e.box((28, 23, -16), (36, 30, -8), dk)
+        # snout
+        zc = 78
+        rise = (CY - NY) / (cabz(CY) - ZN)
+        g = ((A1 - A0) / (cabz(CY) - ZN), rise, 1)               # the way every long line of the snout runs
+        nose = lambda p: _nose(p, g)                             # noqa: E731
+        T0 = (A0, NY, ZN)
+        S0 = nose((A0 + CH, NY - CH, ZN))
+        L = zc - ZN
+        T1, S1 = mad(T0, g, L), mad(S0, g, zc - S0[2])
+        D0 = nose((S0[0] + (S0[1] - 31) / 8, 31, S0[2] - 2))
+        D1 = (S1[0] + (S1[1] - 31) / 8, 31, zc)
+        # flank foot on the plane
+        for s in (1, -1):
+            X = lambda p: (32 + s * p[0], p[1], p[2])            # noqa: E731, B023
+            nf = _cross(sub(S1, S0), (1 / 8, -1, 0))
+            nf = nf if nf[0] > 0 else tuple(-c for c in nf)
+            foot = lambda z: (S0[0] + (nf[1] * (S0[1] - 31) + nf[2] * (S0[2] - z)) / nf[0], 31, z)      # noqa: E731, B023
+            zf = ZN - (NY - 31) * RAKE
+            e.plate([X(p) for p in (S0, S1, foot(zc), foot(zf))], red, up=(0, 1, .0))
+            e.plate([X(p) for p in (T0, T1, S1, S0)], fill("railred", .4), up=(s, 0, 0) if 0 else (-s, 1, 0))
+            D0 = foot(zf)
+            e.edge(X(S0), X(T0), (s, 1, -1), red, w=2, d=2), e.edge(X(D0), X(S0), (s, 0, -1), red, w=2, d=2)
+        W = lambda p, s: (32 + s * p[0], p[1], p[2])             # noqa: E731
+        e.plate([W(p, 1) for p in (T0, S0, D0)] + [W(p, -1) for p in (D0, S0, T0)], red)
+        e.plate([W(T0, 1), W(T1, 1), W(T1, -1), W(T0, -1)], fill("char", 0), up=(0, 0, -1))
+        # cab end, with its screens
+        y0, y1 = DECK, ROOF
+        c = lambda y, s: (32 + s * cabx(y), y, cabz(y))          # noqa: E731
+        scr = red + Paint(lambda f: [f.rect(x, 9, 17, 13, T("glass", 1)) for x in (f.w // 2 - 19, f.w // 2 + 2)] and None)
+        e.plate([c(y1, 1), c(y1, -1), c(y0, -1), c(y0, 1)], scr)
+        for s in (1, -1):
+            e.edge(c(y0, s), c(y1, s), (s, 0, -1), fill("railred", .6), w=3, d=3)
+        z0, z1 = cabz(DECK), cabz(ROOF)
+        sd = red + Paint(lambda f: [f.rect(f.w // 2 + x, 9, 13, 13, T("glass", 1)) for x in (-17, 4)] and None)
+        e.plate([(32 + cabx(DECK), DECK, z0), (32 + cabx(DECK), DECK, 192 - z0), (32 + cabx(ROOF), ROOF, 192 - z1), (32 + cabx(ROOF), ROOF, z1)], sd)
+    b.box((7, ROOF, int(ZR) - 3), (57, ROOF + 3, 195 - int(ZR)), fill("cream", .5))
     return m
+
+
+def _nose(p, g):
+    """Slide a point along g until it lies on the raked nose face."""
+    # plane: z - ZN = -(NY - y) * RAKE
+    f = lambda q: q[2] - ZN + (NY - q[1]) * RAKE                     # noqa: E731
+    k = -f(p) / (g[2] - g[1] * RAKE)
+    return mad(p, g, k)
 
 
 def models():

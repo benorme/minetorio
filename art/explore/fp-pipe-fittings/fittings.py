@@ -2,7 +2,7 @@
 whose section, centre line, clamps and paint they take from that module.
 
 The pipe-to-ground is a road-crossing riser: a bent length dives into the mouth of
-its casing, in a timbered pit, beside the casing's vent and a patrol marker. The
+its casing, in a timbered pit, beside the casing's vent and a marker post. The
 pump is a vertical in-line booster on a skid: the line runs straight through a
 volute that tapers to the outlet, and the motor stands on top."""
 import math
@@ -59,7 +59,7 @@ def flat(p, C, lat, up, phi, r, w, L, tone, half=None):
     u = mix((k * c, lat), (-k * s, up))
     t = line._x(u, n)
     way = 1 if dot(t, line._x(lat, up)) > 0 else -1
-    D = mix((1, C), (r - .5, n))
+    D = mix((1, C), (r - (.6 if half else .5), n))      # a bend's flats sit a hair in, so that they lap
     L, d = near(D, t, u, L, w, .7) if half else (L, 0)
 
     def fn(f):
@@ -310,7 +310,7 @@ def dial(f):
         for x in range(f.w):
             r = math.hypot(x + .5 - f.w / 2, y + .5 - f.h / 2)
             f.set(x, y, T("stencil", .6) if r < 2.6 else T("char", .3))
-    f.rect(3, 2, 1, 2, T("ink"))
+    f.rect(3, 1, 1, 3, T("ink"))
 
 
 def half_at(z):

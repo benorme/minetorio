@@ -1,15 +1,16 @@
 """The walker: a six-legged walking harvester grown to plant size. A low cab
 slung over the front edge of a slewing frame, a power pack behind it, and three
 legs down each side: an excavator's boom out to a knee, and a jack-up rig's leg
-standing in it, with a sliding inner leg and a wide foot. Every joint is worked
-by a ram you can see. Belly five blocks up."""
+standing in it, with a sliding inner leg and a wide foot. Boom, knee and
+sliding leg are each worked by a ram you can see. Belly five blocks up."""
 import math
 import painters
+import shapes
 from kit import Model, anim
 from kit.paint import Paint
 from painters import (T, _G, add, bolts, box, chequer, door, fan, fill, frame, h01, hazard, hseam, light, louvre, noise, recess,
                       shade, slots, text, vseam)
-from shapes import lamp, lug, round_cap, sheet
+from shapes import lamp, lug, round_cap
 
 painters.PAINT.add("drab")
 painters.ERA["spidertron"] = painters.NEW          # late, but its feet are in the mud
@@ -26,6 +27,45 @@ def vec(a, b, k=1):
 
 def cross(a, b):
     return a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
+
+
+def sheet(b, C, t, u, w, h, out=None, inn=None):
+    """`shapes.sheet`, but exact for walls that stand nearly upright. There the
+    turn's axis is nearly vertical, and the box, which starts on the grid, can end
+    up half a pixel high; starting it further off along the grid cancels that."""
+    n = cross(t, u)
+    R = [[t[k], u[k], n[k]] for k in range(3)]
+    ang = math.acos(max(-1, min(1, (R[0][0] + R[1][1] + R[2][2] - 1) / 2)))
+    if ang < 1e-3 or ang > math.pi - 1e-3:
+        return shapes.sheet(b, C, t, u, w, h, out, inn)
+    s = 2 * math.sin(ang)
+    ax = (R[2][1] - R[1][2]) / s, (R[0][2] - R[2][0]) / s, (R[1][0] - R[0][1]) / s
+    m = max(range(3), key=lambda k: abs(ax[k]))                  # solve for the axis' own direction, try the other two
+    i, j = [k for k in range(3) if k != m]
+    half, best = (w / 2, h / 2, .5), None
+    base = [round(C[k] - half[k]) for k in range(3)]
+    for far in (3, 40):
+        for di in range(-far, far + 1):
+            for dj in range(-far, far + 1):
+                lo = list(base)
+                lo[i] += di
+                lo[j] += dj
+                e = [C[k] - lo[k] - half[k] for k in range(3)]
+                off = round((e[i] * ax[i] + e[j] * ax[j]) / ax[m] + e[m])
+                lo[m], e[m] = lo[m] + off, e[m] - off
+                miss = abs(sum(a * c for a, c in zip(e, ax))) + .0002 * math.hypot(di, dj)
+                if best is None or miss < best[0]:
+                    best = miss, tuple(lo), e
+        if best[0] < .012:
+            break
+    _, lo, e = best
+    al = sum(a * c for a, c in zip(e, ax))
+    e = [a - al * c for a, c in zip(e, ax)]
+    q, f = cross(ax, e), 1 / (2 * math.tan(ang / 2))
+    rot = ax, round(math.degrees(ang), 5), tuple(round(lo[k] + half[k] + e[k] / 2 + q[k] * f, 4) for k in range(3))
+    x = b.box(lo, (lo[0] + w, lo[1] + h, lo[2] + 1), None, south=out, north=inn, solid=False, rot=rot)
+    x.facet, x.plain = "lrtb", True
+    return x
 
 
 def beam(b, p, q, t, w, d, out=None, inn=None, right=None, left=None, head=None, tail=None):
@@ -211,7 +251,7 @@ def leg(m, name, k):
     tidy(beam(h, P(4, 91), P(12, 91), t, 10, 13, web, fill("char", -1.4), web, web))
     kn = DR + long() + hseam(5) + bolts(x=2, pitch=6)
     kf = DR + lit(.6) + boss(-8, 5, 4) + boss(5, 5, 3)
-    tidy(beam(h, P(17, 74), P(17, 101), ti, 12, 11, kn + box(3, 4, 6, 9, "ink"), DR + long() + hseam(4) + box(3, -4, 6, 8, "ink"), kf, kf,
+    tidy(beam(h, P(17, 74), P(17, 101), ti, 12, 12, kn + box(3, 4, 6, 9, "ink"), DR + long() + hseam(4) + box(3, -4, 6, 8, "ink"), kf, kf,
               head=fill("drab", .7) + bolts(y=2, pitch=4), tail=fill("drab", -1.2) + frame("drab", -.4, 1)))
 
     # thigh: the boom, in two box sections, the second let into the first
@@ -233,10 +273,10 @@ def leg(m, name, k):
     face = DR + long(.6, -.8) + hseam(5, 33) + bolts(y=2, pitch=4) + band
     side = DR + lit(.7, -.9) + vseam(57) + shade(0, 0, 400, 3, .2)
     right, left = side + box(8, 0, 8, 40, "cream", .3) + shade(8, 0, 1, 40, -1), side + box(-16, 0, 8, 40, "cream", .3) + shade(-9, 0, 1, 40, -1)
-    outer = face + text(tag, 5, 37) + door(4, 46, 8, 13, vent=6) + hazard(0, -4, 40, 5, 3)
+    outer = face + text(tag, 5, 37) + door(4, 46, 8, 12, False) + louvre(6, 49, 4, 6, 2)
     grease = shade(2, 28, 2, 9, -.8) + shade(-3, 28, 2, 6, -.8)
     dust = lambda n: Paint(lambda q: [q.set(i, j, T("dirt", -.1)) for j in range(q.h - 22, q.h) for i in range(q.w) if h01(i, j, n) < ((j - q.h + 22) / 22) ** 2 * .3] and None)     # noqa: E731
-    tidy(beam(s, Q(y0), Q(y1), ti, 16, 14, outer + grease + dust(k), face + hoses(5, 3) + dust(k + 7), right, left, head=fill("drab", .7) + frame("drab", .9, 1) + bolts(y=2, pitch=4) + light(None, None, 4, 3, "sodium", 1), tail=fill("char", -1.5)))
+    tidy(beam(s, Q(y0), Q(y1), ti, 16, 14, outer + grease + dust(k) + hazard(0, -4, 40, 5, 3), face + hoses(5, 3) + dust(k + 7), right, left, head=fill("drab", .7) + frame("drab", .9, 1) + bolts(y=2, pitch=4) + light(None, None, 4, 3, "sodium", 1), tail=fill("char", -1.5)))
     cap = fill("char", .9)
     drum(s, P(*KNEE), t, UP, 7, 22, fill("char", .5) + slots((.9, 0, 0, 0, -1), "v"),
          cap + smooth(4.6, "steel", -.7) + smooth(2, "ink", 0) + ring_bolts(6.4), under=cap)
@@ -253,7 +293,7 @@ def leg(m, name, k):
     flank = fill("steel", .1) + lit(.8, -1)
     tidy(beam(i, Q(8), Q(y0), ti, 10, 9, col + Paint(marks), col, flank, flank))
     tidy(beam(i, Q(15, -9.5), Q(60, -10), t, 3, 3, rod(), None, rod(), rod()))
-    tidy(beam(i, Q(12, -11.5), Q(12, -4), t, 7, 5, fill("char", .9), fill("char", -.5), ear, ear, tail=fill("char", .4)))
+    tidy(beam(i, Q(12, -11.5), Q(12, -4), t, 7, 6, fill("char", .9), fill("char", -.5), ear, ear, tail=fill("char", .4)))
     f = m.part(name + "_foot", parent=name + "_slide", anim=anim("swing", at_(FOOT[0], 10), hinge, "travel", scale=0))
     c = tuple(round(v) for v in P(lean(6), 0))                   # whole pixels: its sides close without a gap
     ff = DR + bolts(y=2, pitch=4)
@@ -386,9 +426,9 @@ def body(m):
         lamp(b, (x, 101, 73), (x + 3, 104, 74), "red", 0)
     cab(b)
     # what it is commanded through: a radome and two whips
-    dome = fill("radome", .5) + shade(0, 0, 400, 1, .6)
+    dome = fill("radome", 1)
     drum(b, (32, 128, 28), UP, (0, 0, 1), 7, 6, fill("radome", .3) + shade(0, 0, 1, 40, .8) + shade(-2, 0, 2, 40, -.8), dome)
-    drum(b, (32, 132, 28), UP, (0, 0, 1), 4, 2, fill("radome", .4), fill("radome", 1.2))
+    drum(b, (32, 132, 28), UP, (0, 0, 1), 4, 2, fill("radome", .4), fill("radome", 2))
     for x in (13, 48):
         b.box((x, 102, 61), (x + 3, 121, 64), fill("char", .6) + slots((0, 0, 0, -1)), up=fill("char", 1))
         b.box((x + 1, 121, 62), (x + 2, 164, 63), fill("char", 1), only=("north", "south", "east", "west"), solid=False)

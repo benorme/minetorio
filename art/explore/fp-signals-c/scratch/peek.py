@@ -52,8 +52,8 @@ sig=[ # northbound line x 15: signals on its right (east); southbound x 10: on i
  (C,(8,16),4,2),(S,(18,16),4,0),(S,(23,16),4,2),(S,(3,16),4,2),
  (C,(18,9),12,1),(S,(8,9),12,0),(S,(3,9),12,2),(C,(23,9),12,0)]
 J+=[(n,at,d,s,None) for n,at,d,s in sig]+[("locomotive",(15,18),0,0,None),("cargo-wagon",(21,14),4,0,None),("locomotive",(2,10),12,0,None),("cargo-wagon",(8,10),12,0,None)]
-if "junction" in want or "far" in want:
-    jl=P.Place(lib,"j",(28,24),lambda x,z:"stone" if 9<=x<18 or 9<=z<17 else "grass",J,[(18.3,18.6),(7,17.5)])
+if {"junction","far","picture"}&set(want):
+    jl=P.Place(lib,"j",(28,24),lambda x,z:"stone" if 9<=x<18 or 9<=z<17 else "grass",J,[(20.2,17.6),(6.6,18.2)])
 if "junction" in want:
     ims=[topdown(jl,2,(4,4,26,22)),topdown(jl,2,(4,4,26,22),True),jl.iso(2).resize((2100,int(2100*jl.iso(2).height/jl.iso(2).width)),Image.BOX)]
     for v in ((18.6,20.5,-28,4),(17.6,23.4,-6,3),(6.2,18.2,60,6),(16,21,0,-6,4.6),(20.5,8,250,5)):
@@ -64,7 +64,10 @@ if "far" in want:
     c=topdown(jl,.5,(0,0,28,24)); d=topdown(jl,.5,(0,0,28,24),True)
     sheet([a,b,c,d,c.resize((c.width*3,c.height*3),0),d.resize((d.width*3,d.height*3),0),
            eye(jl,(-4,34,42,-22,12),1040,600),eye(jl,(-4,34,42,-22,12),1040,600,True)],"peek-far.png")
-if "tubes" in want:
-    its=[(S,(1,1),0,0,None),(C,(3,1),0,1,None),(S,(5,1),0,2,None),(C,(7,1),0,0,None)]
-    pl=P.Place(lib,"t",(9,4),lambda x,z:"stone",its,[(6.4,2)])
-    sheet([eye(pl,(4.2,3.5,-8,3),1000,560),eye(pl,(4.5,9,0,3),500,560),topdown(pl,6,(.5,.5,8.5,2.5))],"peek-tubes.png",1510)
+if "picture" in want:                                            # one tidy picture for the review sheet
+    W,H,G=1395,760,10
+    a=[eye(jl,v,W,H,n) for v,n in (((18.9,20.9,-30,3),False),((20.8,8.2,248,3),True))]
+    b=[topdown(jl,3,(6,6.5,21.5,18)).resize((W,int(W*11.5/15.5)),Image.LANCZOS),topdown(jl,3,(6,6.5,21.5,18),True).resize((W,int(W*11.5/15.5)),Image.LANCZOS)]
+    out=Image.new("RGB",(W*2+G,H+G+b[0].height),(185,188,190))
+    for i in (0,1): out.paste(a[i],(i*(W+G),0)); out.paste(b[i],(i*(W+G),H+G))
+    (D/"sheets").mkdir(exist_ok=True); out.save(D/"sheets/junction.png"); print(D/"sheets/junction.png",out.size)

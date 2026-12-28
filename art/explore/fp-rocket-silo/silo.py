@@ -9,8 +9,8 @@ import math
 import painters
 from kit import Model, anim
 from kit.paint import Paint, at, emit
-from painters import (NOTHING, T, add, bars, bolts, box, brushed, chequer, door, fan, fill, frame, grate, h01, hazard, hseam, light, louvre,
-                      noise, plate, pocket, readout, recess, run, shade, slots, smudge, text, vseam, _G)
+from painters import (T, add, bolts, box, brushed, chequer, door, fan, fill, frame, h01, hazard, hseam, light, louvre,
+                      noise, pocket, run, shade, slots, smudge, text, vseam, _G)
 from shapes import annulus, cone, hcyl, ladder_at, lamp, lug, pipe, round_cap, sheet, vcyl
 
 painters.ERA["rocket-silo"] = painters.NEW
@@ -323,7 +323,7 @@ def corner(b, m, k, n):
         if sum(n_[j] * (e[j] * nn[0] + UP[j] * nn[1]) for j in range(3)) < 0:
             t = w
         tip = i == 5
-        pa = fill("rubber", 1.2) + slots((0, 0, -1)) if tip else fill("white", -.3) + (bolts(x=2, pitch=8) + bolts(x=-3, pitch=8) if L > 24 else NOTHING)
+        pa = fill("rubber", 1.2) + slots((0, 0, -1)) if tip else fill("white", -.3) + (bolts(x=2, pitch=8) + bolts(x=-3, pitch=8) if L > 24 else fill("white", -.3))
         sheet(a, c, t, u, 13, max(1, round(L)), pa)
     # counterweight: a stack of cast slabs hung behind the pivot
     c = put(-25, 4)
@@ -347,7 +347,7 @@ def leaf(m, east):
     bx(68, 53, 100, 143, 66, 188, None), bx(99, 53, 68, 143, 66, 220, None)          # what fills it, for shading
     bx(67, 53, 68, 143, 66, 220, None, up=leaf_top(east), down=leaf_under(east), solid=False)
     edge = fill("char", .5) + hseam(3, 9) + bolts(y=6, pitch=6)
-    bx(142, 53, 68, 143, 66, 220, None, solid=False, **{meet: hazard(0, 0, 152, 13, 6) + box(0, 5, 152, 3, "rubber", .5)})
+    bx(142, 53, 68, 143, 66, 220, None, solid=False, **{meet: fill("char", .3) + hazard(0, 0, 152, 13, 6) + box(0, 5, 152, 3, "rubber", .5)})
     bx(98, 53, 68, 143, 66, 69, None, north=edge, solid=False), bx(98, 53, 219, 143, 66, 220, None, south=edge, solid=False)
     bx(67, 53, 112, 68, 66, 176, None, solid=False, **{hinge: edge})
     r2, q = math.sqrt(.5), 1 if east else -1
@@ -392,7 +392,7 @@ def silo():
         on(b, k, (64, 8, 10), (224, DECK, 57), fill("char", .2), out=wall(k), down=fill("ink", 0))
         for u, w in ((62, 6), (91, 5), (192, 5), (220, 6)):         # flanged joints between sections
             on(b, k, (u, 4, 6), (u + w, DECK + 2, 12), fill("char", .8) + bolts(x=1, pitch=5), out=fill("char", .8) + bolts(x=1, pitch=5) + bolts(x=-2, pitch=5))
-        on(b, k, (96, 6, 1), (192, 12, 10), fill("char", .5) + hseam(2), out=hazard(0, 0, 96, 6, 4), up=fill("steel", .3) + slots((.8, 0, -1.6), "h" if k % 2 else "v") + frame("char", .8, 1))
+        on(b, k, (96, 6, 1), (192, 12, 10), fill("char", .5) + hseam(2), out=fill("char", .3) + hazard(0, 0, 96, 6, 4), up=fill("steel", .3) + slots((.8, 0, -1.6), "h" if k % 2 else "v") + frame("char", .8, 1))
         on(b, k, (96, 35, 4), (192, DECK + 1, 12), fill("white", -.2) + hseam(3), out=fill("white", .1) + bolts(y=4, pitch=8), down=fill("graphite", 0))
         ex, ez = ((-r2, r2), (r2, r2), (r2, -r2), (-r2, -r2))[k]    # splayed wall behind each pedestal
         sheet(b, (144 + ex * 151, 24, 144 + ez * 151), (ez, 0, -ex), UP, 78, 32, fill("char", .1) + hseam(3) + louvre(3, 10, 9, 15) + louvre(66, 10, 9, 15))
@@ -421,6 +421,8 @@ def silo():
             bx(54, DECK, z, 70, 69, z + 12, fill("char", .6) + bolts(y=2, pitch=4) + hseam(9), up=fill("char", 1) + bolts(y=2, pitch=4) + bolts(y=-3, pitch=4))
         for z in (72, 196):
             bx(44, DECK, z, 72, 74, z + 20, fill("char", .4) + hseam(6, 26) + bolts(y=3, pitch=5) + louvre(None, 11, 14, 11) + text("G%d" % (1 + (z > 100) + 2 * east), 3, 28), up=fill("char", .8) + bolts(y=2, pitch=6) + bolts(y=-3, pitch=6))
+        for z in (82, 206):
+            lug(b, q(57, 59)[0], 74, z - 1, "z", "char", 1.5, 8)
         side = lambda a: ("char", .6) if a in (10, 11, 34, 35, 60, 61, 84, 85) else ("white", .5 if a % 24 else -1)         # noqa: E731
         end = brushed(.2) + smudge(12, 12, 12, 12, -.4)
         tidy(b, hcyl, "z", (56, S - 28 if east else 28), 12, 96, 192, side, (end, end))

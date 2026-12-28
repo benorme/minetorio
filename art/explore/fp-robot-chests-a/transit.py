@@ -1,9 +1,9 @@
 """The five chests that robots serve, variation A: a moulded air-freight transit
 case. A ribbed composite tub on two runners slotted for forks from any side, an
-aluminium parting frame with its gasket, two butterfly latches and a lock in
-front, hinges behind, spring handles at the ends. The deep lid is the robots'
-cream with a painted edge band that names the job, two stacking ridges, and a
-docking plate sunk between them. The plate rises to meet a robot's contacts."""
+aluminium parting frame with its gasket, two draw latches in front, two hinges
+behind, a spring handle in each end. The deep lid is the robots' cream; its edge
+is painted for the job. Between two stacking ridges a steel docking plate is let
+into the lid, with contacts, guide lamps and the mark. It rises to meet a robot."""
 import math
 import painters
 from kit import Model, anim
@@ -15,15 +15,14 @@ KINDS = {"storage-chest": ("teal", "SC"), "passive-provider-chest": ("ice", "PC"
 painters.ERA.update(dict.fromkeys(KINDS, painters.NEW))              # late, but it lives outdoors and is handled
 painters.PAINT.update(c for c, _ in KINDS.values())
 
-# ---- the marks: cut as real stencils are, with bridges ------------------------------
-UP6 = ["..##..", ".####.", "######", "......", "..##..", "..##..", "..##..", "..##..", "..##..", "..##.."]
+# ---- the marks: black stencils on bare plate, with bridges ------------------------------
 UP10 = ["....##....", "...####...", "..######..", ".########.", "##########", "..........", "...####...", "...####...", "...####...", "...####..."]
-UP7 = ["...#...", "..###..", ".#####.", "#######", "..###.."]
-UP5 = ["..#..", "..#..", ".###.", ".###.", "#####"]
-BIG = {"storage-chest": ["########"] * 8, "active-provider-chest": UP10, "requester-chest": UP10[::-1], "buffer-chest": [a + b for a, b in zip(UP6, UP6[::-1])],
+UP7 = ["...#...", "..###..", "..###..", ".#####.", "#######"]
+IN_OUT = ["....##....", "...####...", "..######..", ".########.", "..........", "..........", ".########.", "..######..", "...####...", "....##...."]   # mirrored: no pinwheel
+BIG = {"storage-chest": ["####..####"] * 4 + [".........."] * 2 + ["####..####"] * 4, "active-provider-chest": UP10, "requester-chest": UP10[::-1], "buffer-chest": IN_OUT,
        "passive-provider-chest": ["..##..##..", ".###..###.", "####..####", "###....###", "##......##", "##......##", "###....###", "####..####", ".###..###.", "..##..##.."]}
-SMALL = {"storage-chest": ["#####"] * 5, "passive-provider-chest": [".###.", "#...#", "#...#", "#...#", ".###."],
-         "active-provider-chest": UP7, "requester-chest": UP7[::-1], "buffer-chest": [a + "." + b for a, b in zip(UP5, UP5[::-1])]}
+SMALL = {"storage-chest": ["###.###"] * 2 + ["......."] + ["###.###"] * 2, "passive-provider-chest": [".###.", "#...#", "#...#", "#...#", ".###."],
+         "active-provider-chest": UP7, "requester-chest": UP7[::-1], "buffer-chest": ["..###..", "#######", ".......", "#######", "..###.."]}
 
 
 def stencil(rows, x, y, m="stencil", d=0.):
@@ -121,6 +120,7 @@ TUB, SEAM, LID, TOP = 4, 14, 17, 28                                 # heights: u
 
 def chest(name):
     paint, code = KINDS[name]
+    own = 13 * list(KINDS).index(name)                               # each has had its own knocks
     m = Model(name, (1, 1), "none", res=32, contact=0, pose={"work": 0})
     b = m.part("body")
     tub, cr = fill("char", 1.8), fill("cream", .4)
@@ -145,25 +145,26 @@ def chest(name):
     # lid: the robots' cream, its edge painted for the job and stencilled below
     rows = SMALL[name]
     n = len(rows[0])
-    edge = box(0, 0, 24, 4, paint, .2) + scuffs("cream", 7, .66, (0,)) + shade(0, 4, 24, 1, -.5)
-    bare = cr + streaks(4, 6, 3) + edge + shade(0, 10, 24, 1, -.4)
+    edge = box(0, 0, 24, 4, paint, .2) + scuffs("cream", 7 + own, .66, (0,)) + shade(0, 4, 24, 1, -.5)
+    bare = cr + streaks(4, 6, 3 + own) + edge + shade(0, 10, 24, 1, -.4)
     side = bare + stencil(rows, 3, 5, "char", -1.2)                  # the ends carry the mark, front and back its letters too
     long = bare + stencil(rows, 2, 5, "char", -1.2) + text(code, 4 + n, 5, "char", -1.2)
     ring = Paint(lambda f: [f.set(x, y, T(paint, .3)) for y in range(f.h) for x in range(f.w)
                             if min(x, y, f.w - 1 - x, f.h - 1 - y) < 3 or abs(x + .5 - 14) + abs(y + .5 - 14) > 21.5] and None)
-    top = fill("cream", .8) + ring + scuffs("cream", 11, .76, None) + box(6, 6, 16, 16, "alu", 0) + Paint(lambda f: [f.set(x, y, None) for y in range(7, 21) for x in range(7, 21)] and None)
-    moulding(b, 14, 12, 18, 2, LID, TOP, side, bare, north=long, south=long, up=top, rim=(paint, .3), clean=True, well=(7, 3))
+    top = fill("cream", 0) + ring + scuffs("cream", 11 + own, .76, None) + box(6, 6, 16, 16, "alu", -1.4) + Paint(lambda f: [f.set(x, y, None) for y in range(7, 21) for x in range(7, 21)] and None)
+    moulding(b, 14, 12, 18, 2, LID, TOP, side, cr + box(0, 0, 6, 4, paint, .2) + shade(0, 4, 6, 1, -.5) + shade(0, 10, 6, 1, -.4), north=long, south=long, up=top, rim=(paint, .3), clean=True, well=(7, 1))
     for x in (5, 24):                                               # stacking ridges, rubbed by the case above
-        b.box((x, TOP, 5), (x + 3, TOP + 2, 27), cr, up=cr + scuffs("cream", x, .5, None) + shade(0, 0, 3, 22, -.3)).clean = True
+        b.box((x, TOP, 5), (x + 3, TOP + 2, 27), cr, up=cr + shade(0, 0, 3, 22, -.5)).clean = True
 
     # the well, and the plate that rises in it
     wall = fill("graphite", .6)
     for lo, hi, d in (((9, 23), (23, 24), "north"), ((9, 8), (23, 9), "south"), ((23, 9), (24, 23), "west"), ((8, 9), (9, 23), "east")):
-        b.box((lo[0], TOP - 3, lo[1]), (hi[0], TOP, hi[1]), wall, only=(d,), solid=False)
+        b.box((lo[0], TOP - 1, lo[1]), (hi[0], TOP, hi[1]), wall, only=(d,), solid=False)
     d = m.part("dock", anim=anim("slide", (0, 0, 0), (0, 1, 0), "work", scale=1, rate=1, wave="tri"))
     contacts = Paint(lambda f: [f.set(*p, T("copper", 1.2)) for k in (6, 7) for p in ((k, 0), (k, 13), (0, k), (13, k))] and None)
-    guides = Paint(lambda f: [f.set(x, y, ("cold", 4, 1)) for x in (0, 13) for y in (0, 13)] and None)
-    d.box((9, TOP - 3, 9), (23, TOP - 2, 23), None, up=fill("graphite", 1.6) + contacts + guides + stencil(BIG[name], None, None, "stencil", .8), solid=False).clean = True
+    worn = Paint(lambda f: [add(f, x, y, .9 * (noise(x, y * .4, 3, 5) - .5) - .5 * (min(x, y, 13 - x, 13 - y) < 1)) for y in range(14) for x in range(14)] and None)   # rubbed by landings
+    guides = Paint(lambda f: [f.set(x, y, ("cold", 3, 1)) for x in (0, 13) for y in (0, 13)] and None)
+    d.box((9, TOP - 2, 9), (23, TOP - 1, 23), None, up=fill("steel", .7) + worn + contacts + guides + stencil(BIG[name], None, None, "ink", .3), solid=False).clean = True
 
     # two latches in front, two hinges behind, a spring handle in each end
     for x in (6, 22):

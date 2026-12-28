@@ -24,7 +24,8 @@ def place(items, people=()):
 
 V = {   # tile position (x, z), yaw (90 looks east), pitch, height in blocks
     "side": ((31, 16.6), 0, 7, 1.6), "front": ((37.4, 12.7), 292, 12, 1.6), "three": ((36.6, 15.4), 312, 9, 1.6),
-    "away": ((24.4, 14.6), 55, 8, 1.6), "run": ((40, 17), 292, 0, 4), "face": ((37.2, 11), 270, 12, 1.6),
+    "away": ((24.4, 14.6), 55, 8, 1.6), "run": ((37.4, 14.6), 310, -8, 4.6), "face": ((36.6, 10.9), 270, 15, 1.6),
+    "door": ((32.6, 14.6), 350, 12, 1.6), "tail": ((25.6, 14.4), 40, 12, 1.6),
 }
 
 
@@ -55,6 +56,8 @@ def stack(ims, cols=1):
 def make(name):
     if name == "eyes":
         return stack([eye(n) for n in ("three", "front", "side", "away")], 2)
+    if name == "close":
+        return stack([eye(n, 1100, 760) for n in ("face", "run", "door", "tail")], 2)
     if name in V:
         return eye(name)
     if name == "top":

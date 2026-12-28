@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 125,
+ "next_number": 138,
  "items": [
   {
    "key": "transport-belt",
@@ -440,14 +440,18 @@
   {
    "key": "pipe-to-ground",
    "family": "Fluids and refining",
-   "status": "drawing",
-   "design": "fp-pipe-fittings"
+   "status": "review",
+   "design": "fp-pipe-fittings",
+   "n": 126,
+   "sheet": "sheet-17"
   },
   {
    "key": "pump",
    "family": "Fluids and refining",
-   "status": "drawing",
-   "design": "fp-pipe-fittings"
+   "status": "review",
+   "design": "fp-pipe-fittings",
+   "n": 127,
+   "sheet": "sheet-17"
   },
   {
    "key": "storage-tank",
@@ -637,7 +641,12 @@
     "fp-train-stop-b",
     "fp-train-stop-c"
    ],
-   "said": "66 rejected - too old timey (2026-12-28)"
+   "said": "66 rejected - too old timey (2026-12-28)",
+   "numbers": [
+    131,
+    132,
+    133
+   ]
   },
   {
    "key": "rail-signal",
@@ -841,8 +850,10 @@
   {
    "key": "gate",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-gate"
+   "status": "review",
+   "design": "fp-gate",
+   "n": 125,
+   "sheet": "sheet-17"
   },
   {
    "key": "gun-turret",
@@ -952,8 +963,10 @@
   {
    "key": "spidertron",
    "family": "Vehicles",
-   "status": "drawing",
-   "design": "fp-walker"
+   "status": "review",
+   "design": "fp-walker",
+   "n": 128,
+   "sheet": "sheet-17"
   },
   {
    "key": "centrifuge",
@@ -1070,20 +1083,26 @@
   {
    "key": "rocket-silo",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-rocket-silo"
+   "status": "review",
+   "design": "fp-rocket-silo",
+   "n": 134,
+   "sheet": "sheet-18"
   },
   {
    "key": "space-platform-hub",
    "family": "Space",
-   "status": "drawing",
-   "design": "fp-space-hub"
+   "status": "review",
+   "design": "fp-space-hub",
+   "n": 136,
+   "sheet": "sheet-18"
   },
   {
    "key": "cargo-bay",
    "family": "Space",
-   "status": "drawing",
-   "design": "fp-space-hub"
+   "status": "review",
+   "design": "fp-space-hub",
+   "n": 137,
+   "sheet": "sheet-18"
   },
   {
    "key": "cargo-landing-pad",
@@ -1106,8 +1125,10 @@
   {
    "key": "thruster",
    "family": "Space",
-   "status": "drawing",
-   "design": "fp-thruster"
+   "status": "review",
+   "design": "fp-thruster",
+   "n": 129,
+   "sheet": "sheet-17"
   },
   {
    "key": "cargo-pod",
@@ -1774,6 +1795,84 @@
    "sheet": 16,
    "slug": "fp-asteroid-collector",
    "key": "asteroid-collector"
+  },
+  {
+   "n": 125,
+   "sheet": 17,
+   "slug": "fp-gate",
+   "key": "gate"
+  },
+  {
+   "n": 126,
+   "sheet": 17,
+   "slug": "fp-pipe-fittings",
+   "key": "pipe-to-ground"
+  },
+  {
+   "n": 127,
+   "sheet": 17,
+   "slug": "fp-pipe-fittings",
+   "key": "pump"
+  },
+  {
+   "n": 128,
+   "sheet": 17,
+   "slug": "fp-walker",
+   "key": "spidertron"
+  },
+  {
+   "n": 129,
+   "sheet": 17,
+   "slug": "fp-thruster",
+   "key": "thruster"
+  },
+  {
+   "n": 130,
+   "sheet": 17,
+   "slug": "fp-centrifuge",
+   "key": "centrifuge"
+  },
+  {
+   "n": 131,
+   "sheet": 18,
+   "slug": "fp-train-stop-a",
+   "key": "train-stop"
+  },
+  {
+   "n": 132,
+   "sheet": 18,
+   "slug": "fp-train-stop-b",
+   "key": "train-stop"
+  },
+  {
+   "n": 133,
+   "sheet": 18,
+   "slug": "fp-train-stop-c",
+   "key": "train-stop"
+  },
+  {
+   "n": 134,
+   "sheet": 18,
+   "slug": "fp-rocket-silo",
+   "key": "rocket-silo"
+  },
+  {
+   "n": 135,
+   "sheet": 18,
+   "slug": "fp-rocket-silo",
+   "key": "rocket-silo-rocket"
+  },
+  {
+   "n": 136,
+   "sheet": 18,
+   "slug": "fp-space-hub",
+   "key": "space-platform-hub"
+  },
+  {
+   "n": 137,
+   "sheet": 18,
+   "slug": "fp-space-hub",
+   "key": "cargo-bay"
   }
  ]
 }

@@ -1,15 +1,14 @@
 """The light column: a safety beacon post. A square steel case stands on a bolted
-foot; in it is one light tube, seen through a slot in each face and through the lens
-on top, so every side and the sky see the same colour. The slot is made of equal
-light modules with a guard strap between: the rail signal has two, the chain
+foot; in it are boards of small lamps, seen through a slot in each face and through
+the lens on top, so every side and the sky see the same colour. The slot is made of
+equal light modules with a guard strap between: the rail signal has two, the chain
 signal's two columns have one and three.
 
 The track is on the west and the train runs north. Shapes: 0 green, 1 amber, 2 red."""
-import math
 import painters
 from kit import Model
 from kit.paint import Paint, emit
-from painters import T, add, bolts, box, door, fill, louvre, shade, text
+from painters import T, add, bolts, box, fill, louvre, shade, text
 
 painters.PAINT.add("railred")                                    # it chips and weathers like the other paints
 ASPECTS = ("lampgo", "lampamber", "lampred")
@@ -21,7 +20,8 @@ def top_of(n):
 
 
 def case(post, y0, mark=None):
-    """One side of the case: corner posts, a red kick plate, a cap, and the slot."""
+    """One side of the case: corner posts, a cap, the slot, and below it a red
+    number plate if there is a mark to paint on it."""
     def fn(f):
         fill("char", .1)(f)
         a, b = CAP, f.h - (SILL - y0)                            # slot, top and bottom rows
@@ -38,7 +38,8 @@ def case(post, y0, mark=None):
                     f.rect(post, y, f.w - 2 * post, 1, None)
         for x in range(f.w):                                     # the cap's joint, the sill's lit lip
             add(f, x, CAP - 1, -1.3), add(f, x, b, .9)
-        f.rect(0, b + 1, f.w, f.h - b - 1, T("railred", .2))
+        if mark:
+            f.rect(0, b + 1, f.w, f.h - b - 1, T("railred", .2))
         shade(0, b + 1, f.w, 1, -1)(f)
         f.rect(f.w // 2 - 1, 1, 2, 2, T("ink", 0))               # a tapped hole for a lifting eye
         f.rect(f.w // 2 - 1, 0, 2, 1, T("steel", -.3))
@@ -47,44 +48,29 @@ def case(post, y0, mark=None):
     return Paint(fn)
 
 
-import os
-V = os.environ.get("V", "A")
-
-
-def tone(d, x, y, half):
-    """One texel of lit lens, d from its middle, half its half-width."""
-    if V == "A":                                                 # an even diffuser with fine ribs
-        return (5.4 if d < half - 2 else 5 if d < half - 1 else 3.6) - (.9 if y % 3 == 0 else 0)
-    if V == "B":                                                 # a board of lamps, two texels apart
-        return 6 if (x % 2 == 0 and y % 2 == 0) and d < half else 4 if d < half - 1 else 3
-    if V == "C":                                                 # quincunx
-        return (6 if (x + y) % 2 == 0 else 4) - (1 if d > half - 1 else 0)
-    return (6 if d < 1 else 5 if d < half - 1 else 4) - (1.6 if y % 4 == 0 else 0)    # D: lamp cells
-
-
 def tube(a):
-    """The light tube behind the slot."""
+    """The lamp boards behind the slots."""
     def fn(f):
+        c = f.w // 2
         for y in range(f.h):
             r = (f.h - 1 - y) % (MODULE + STRAP)                 # from the module's bottom
             for x in range(f.w):
-                d = abs(x + .5 - f.w / 2)
-                f.set(x, y, (a, tone(d, x, r, 3) if d < 3 else 2))
+                q = x - c + 3                                    # 0 to 5 is what the slot shows
+                on = q % 2 == 0 and r % 2 == 0                   # small lamps, two texels apart
+                t = (6 if on else 3) if 0 <= q < 6 else 2
+                f.set(x, y, (a, t))
     return emit(Paint(fn))
 
 
 def lens(a, ring):
-    """The cap from above: a bolted steel ring round a lens."""
+    """The cap from above: a bolted steel ring round nine lamps."""
     def fn(f):
         fill("char", .9)(f)
-        c, R = f.w / 2, f.w / 2 - ring
-        for y in range(ring, f.h - ring):
-            for x in range(ring, f.w - ring):
-                dx, dy = abs(x + .5 - c), abs(y + .5 - c)
-                if dx + dy < 2 * R - 1.5:                        # corners cut
-                    f.set(x, y, (a, tone(max(dx, dy), x, y, R), 1))
-                else:
-                    f.set(x, y, T("steel", -.4))
+        n = f.w - 2 * ring
+        for y in range(n):
+            for x in range(n):
+                on = x % 3 and y % 3
+                f.set(x + ring, y + ring, T("steel", -.4) if x in (0, n - 1) and y in (0, n - 1) else (a, 6 if on else 3 if 0 < x < n - 1 and 0 < y < n - 1 else 2, 1))
     return Paint(fn)
 
 
@@ -166,9 +152,9 @@ def chain():
     column(m, lamps, 8, 24, 12, 3, 5, 1, 1, south=stencil("7", 5), north=stencil("7", 5))
     column(m, lamps, 24, 8, 12, 3, 5, 3, 1, south=stencil("C7", 3), north=stencil("C7", 3))
     turn = ("y", 45, (16, 0, 16))
-    b.box((11, 0, 12), (21, 4, 20), CHANNEL, up=fill("char", .4), only=("up", "north", "south"), rot=turn, solid=False).clean = True
+    b.box((10, 0, 12), (22, 4, 20), CHANNEL, up=fill("char", .4), only=("up", "north", "south"), rot=turn, solid=False).clean = True
     y = top_of(1) - CAP                                          # from the short one's cap to the tall one's strap
-    b.box((11, y, 14), (21, y + 4, 18), fill("railred", .3), up=fill("char", .6), only=("up", "down", "north", "south"), rot=turn, solid=False)
+    b.box((11, y, 14), (21, y + 4, 18), fill("railred", .3), up=fill("char", .6), only=("up", "down", "north", "south"), rot=turn, solid=False).clean = True
     return m
 
 

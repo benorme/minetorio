@@ -1,0 +1,95 @@
+{
+ "name": "sheet-17",
+ "title": "Field Plant: review sheet 17 (items 125 to 130)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Gate in your blast wall",
+   "same": false,
+   "items": [
+    {
+     "n": 125,
+     "slug": "fp-gate",
+     "key": "gate",
+     "name": "Gate",
+     "note": "Rising steel barrier: two stages drop into the ground, lamp turns green"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-gate/sheets/run-train.png",
+     "caption": "A gateway in the wall with a train track through it"
+    },
+    {
+     "file": "local/art-directions/fp-gate/sheets/states.png",
+     "caption": "Shut, half open and open"
+    }
+   ]
+  },
+  {
+   "title": "Pipe fittings for your pipe",
+   "same": false,
+   "items": [
+    {
+     "n": 126,
+     "slug": "fp-pipe-fittings",
+     "key": "pipe-to-ground",
+     "name": "Pipe to ground",
+     "note": "Road-crossing riser: the casing's white wedge points along the run"
+    },
+    {
+     "n": 127,
+     "slug": "fp-pipe-fittings",
+     "key": "pump",
+     "name": "Pump",
+     "note": "In-line booster: motor by the inlet, body tapers to the outlet"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-pipe-fittings/run-iso.png",
+     "caption": "In a run: pipe, pump, underground and back up"
+    }
+   ]
+  },
+  {
+   "title": "Machines that move",
+   "same": false,
+   "items": [
+    {
+     "n": 128,
+     "slug": "fp-walker",
+     "key": "spidertron",
+     "name": "Walking machine",
+     "note": "Six-legged walking harvester; every joint has its own ram"
+    },
+    {
+     "n": 129,
+     "slug": "fp-thruster",
+     "key": "thruster",
+     "name": "Thruster (space platform)",
+     "note": "Vacuum upper-stage engine; black carbon bell on a gimbal"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-walker/sheets/scene-stride-eye.png",
+     "caption": "The walker striding over a factory"
+    }
+   ]
+  },
+  {
+   "title": "Recoloured (already approved)",
+   "same": false,
+   "items": [
+    {
+     "n": 130,
+     "slug": "fp-centrifuge",
+     "key": "centrifuge",
+     "name": "Centrifuge in your nuclear green",
+     "note": "Gas-centrifuge cascade; eight glowing rotors turn under open wheels"
+    }
+   ]
+  }
+ ]
+}

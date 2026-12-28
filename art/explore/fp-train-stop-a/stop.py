@@ -10,7 +10,7 @@ and lit when a train is due."""
 import painters
 from kit import Model, anim
 from kit.paint import Paint, emit
-from painters import T, bolts, box, chequer, door, fill, frame, grate, h01, hseam, light, louvre, noise, pocket, recess, run, shade, slots, smudge, text, vseam
+from painters import T, bolts, box, chequer, door, fan, fill, frame, grate, h01, hseam, light, louvre, noise, pocket, recess, run, shade, slots, smudge, text, vseam
 from shapes import bar, pipe, vcyl
 
 painters.PAINT.add("railred")                                    # it chips and weathers like the other paints
@@ -44,8 +44,8 @@ def tube(b, c, r, y0, y1, side, core, cap=None):
     n = len(b.boxes)
     vcyl(b, c, r, y0, y1, side, n=8)
     if cap:
-        top = cap + Paint(lambda f: [f.set(i, j, None) for i in (0, f.w - 1) for j in (0, f.h - 1)] and None)
-        b.box((c[0] - r, y1 - 1, c[1] - r), (c[0] + r, y1, c[1] + r), None, up=top, solid=False)
+        top = cap + Paint(lambda f: [f.set(i, j, None) for i in range(f.w) for j in range(f.h) if min(i, f.w - 1 - i) + min(j, f.h - 1 - j) < r - 1] and None)
+        b.box((c[0] - r, y1 - 1, c[1] - r), (c[0] + r, y1, c[1] + r), None, up=top, solid=False).facet = "lrtb"
     for q in b.boxes[n:]:
         if getattr(q, "raw", False) and not q.rot:
             q.paint = {d: core for d in q.paint if q.paint[d]}
@@ -112,21 +112,23 @@ def sign(m, b):
                     f.set(x, y, ("safety", 0))
         led = flat(*T("ink", 0)) + emit(letters("TRAIN DUE", 3, 1, ("amber", 0))) if k else Paint(matrix)
         for d, z in (("south", z1), ("north", z0 - 1)):
-            f.box((x0 + 1, y0 + 11, z), (x1 - 1, y0 + 23, z + 1), CHAR(.6), **{d: board}, solid=False).raw = True
+            f.box((x0 + 1, y0 + 11, z), (x1 - 1, y0 + 23, z + 1), CHAR(.6), **{d: board}, up=board, solid=False).raw = True      # its lit top edge shows from above
             f.box((x0 + 1, y0 + 3, z), (x1 - 1, y0 + 10, z + 1), CHAR(.6), **{d: led}, solid=False).raw = True
     n = m.part("sample_name")                                    # only a sample: the game writes the station's name here
     for d, z in (("south", z1 + 1), ("north", z0 - 2)):
         n.box((x0 + 1, y0 + 11, z), (x1 - 1, y0 + 23, z + 1), None, **{d: letters("ORE 4", 3, 1, ("ink", 0), 2)}, solid=False).raw = True
-    # the warning bar: two turning reflectors behind amber
+    # the warning bar: two lamps behind amber
     y = y1
-    b.box((16, y, MZ - 3), (43, y + 1, MZ + 3), CHAR(.4))
-    q = m.part("bar@0", shapes=[0])
-    q.box((17, y + 1, MZ - 2), (42, y + 5, MZ + 2), fill("safety", -1.7) + vseam(5, 19), only=("up", "north", "south", "east", "west"))
-    q = m.part("bar@1", shapes=[1])
-    q.box((23, y + 1, MZ - 2), (36, y + 4, MZ + 2), flat("sodium", 0), glow=True, only=("up", "north", "south", "east", "west"))
-    for i, x in enumerate((20, 39)):
-        q = m.part("reflector%d@1" % i, shapes=[1], anim=anim("spin", (x, y, MZ), (0, 1, 0), "work", scale=720, offset=90 * i))
-        q.box((x - 2, y + 1, MZ - 2), (x + 2, y + 5, MZ + 2), flat("sodium", 0), north=flat("sodium", 2), south=flat("sodium", 2), glow=True, only=("up", "north", "south", "east", "west"))
+    b.box((15, y, MZ - 3), (43, y + 1, MZ + 3), CHAR(.4))
+
+    def lamps(f):
+        f.rect(0, 0, f.w, f.h, ("sodium", 0))
+        for x in (4, f.w - 10):
+            f.rect(x - 1, 0, 8, f.h, ("sodium", 1)), f.rect(x, 1, 6, f.h - 2, ("sodium", 2))
+    for k in (0, 1):
+        q = m.part("bar@%d" % k, shapes=[k])
+        q.box((16, y + 1, MZ - 2), (42, y + 5, MZ + 2), None, up=Paint(lamps) if k else fill("safety", -1.6), north=Paint(lamps) if k else fill("safety", -1.6), south=Paint(lamps) if k else fill("safety", -1.6),
+              east=flat("sodium", 1) if k else fill("safety", -1.8), west=flat("sodium", 1) if k else fill("safety", -1.8), glow=bool(k))
 
 
 def floodlight(m, b, name, lo, hi, rot, arm):
@@ -154,10 +156,12 @@ def cabinet(m, b):
         + box(3, 18, 8, 5, "steel", -.6) + light(4, 19, 1, 1, "go", 0) + light(6, 19, 1, 1, "amber", 0) + box(8, 19, 1, 1, "cream", 0) + box(4, 21, 6, 1, "ink", 0) \
         + louvre(3, 26, 9, 6)
     side = CHAR(.4) + band + text("LP", 2, 5)
-    b.box((x0, y0, z0), (x1, y1, z1), CHAR(.4), south=front, east=side + recess(2, 13, 8, 8, "ink", 0) + louvre(3, 14, 6, 6) + hseam(24),
+    b.box((x0, y0, z0), (x1, y1, z1), CHAR(.4), south=front, east=side + frame_at(1, 12, 10, 10) + hseam(24),
           west=side + louvre(2, 13, 8, 9) + hseam(24), north=CHAR(.4) + band + door(1, 4, 17, 31, vent=9), up=None)
     b.box((x0 - 1, y1, z0 - 1), (x1 + 1, y1 + 2, z1 + 4), CHAR(.3), up=CHAR(.6) + frame("railred", .4, 1) + smudge(9, 6, 7, 4, -.8), south=RED(.6), down=CHAR(-1.4))
     b.box((x1 - 6, y0 + 14, z1), (x1 - 3, y0 + 17, z1 + 1), fill("safety", 1), south=fill("safety", 1) + box(1, 1, 1, 1, "valve", 1))
+    q = m.part("fan", anim=anim("spin", (x1, y1 - 17, (z0 + z1) // 2), (1, 0, 0), "work", scale=720))   # it keeps the cabinet cool
+    q.box((x1, y1 - 21, (z0 + z1) // 2 - 4), (x1 + 1, y1 - 13, (z0 + z1) // 2 + 4), None, east=fan("char", .4, 3), solid=False)
     pipe(b, [(49, 46, 31), (49, 50, 31), (49, 50, MZ), (MX - 2, 50, MZ)], 2, "galv", -.7)
     for k in (0, 1):
         def scr(f, k=k):
@@ -168,6 +172,10 @@ def cabinet(m, b):
             else:
                 f.rect(1, 1, 4, 1, ("cold", 2, 1)), f.rect(1, 3, 7, 1, ("cold", 2, 1)), f.rect(1, 7, 1, 1, ("cold", 4, 1))
         m.part("screen@%d" % k, shapes=[k]).box((x0 + 4, y1 - 15, z1), (x0 + 15, y1 - 7, z1 + 1), CHAR(-.5), south=Paint(scr), solid=False).raw = True
+
+
+def frame_at(x, y, w, h):
+    return box(x, y, w, h, "steel", -1.2) + box(x + 1, y + 1, w - 2, h - 2, "ink", 0)
 
 
 def cord(m, b):
@@ -214,7 +222,7 @@ def stop():
     mast(m, b)
     sign(m, b)
     floodlight(m, b, "west", (39, 106, MZ - 6), (51, 109, MZ + 6), ("z", -40, (51, 109, MZ)), ((46, 112, MZ - 1), (MX, 114, MZ + 1)))
-    floodlight(m, b, "south", (MX - 6, 106, MZ + 4), (MX + 6, 109, MZ + 16), ("x", -58, (MX, 109, MZ + 4)), ((MX - 1, 110, MZ), (MX + 1, 112, MZ + 7)))
+    floodlight(m, b, "south", (MX - 5, 97, MZ + 4), (MX + 7, 100, MZ + 16), ("x", -58, (MX, 100, MZ + 4)), ((MX - 1, 101, MZ), (MX + 1, 103, MZ + 7)))
     cabinet(m, b)
     cord(m, b)
     stop_board(m, b)

@@ -16,7 +16,7 @@ place = P.Place(lib, "tr", (N, 14), lambda x, z: "stone" if 5 <= z < 9 else "gra
 E = lambda x, z, yaw, pitch, y=1.6, fov=60: dict(pos=(x * 16, y * 8, z * 16), yaw=yaw, pitch=pitch, fov=fov)       # noqa: E731
 VIEWS = {
     "three-quarter": E(34.6, 11.2, -62, 6),                      # standing by the track, train coming
-    "front": E(37, 7.6, -88, 4, fov=52),
+    "front": E(42, 8.6, -79, 5, fov=36),
     "side": E(29, 15.2, 0, 4),
     "going": E(8, 11.5, 62, 7),
     "tail": E(22.8, 10.2, 52, 9),
@@ -35,8 +35,8 @@ def main():
     for i, n in enumerate(names):
         if n == "top":
             c = R.Canvas(1000, 620)
-            k = 2
-            cam = R.top(k * 1).to(-(X - 8) * 16 * k - 60, -Z * 16 * k + 240)
+            k = 4                                                # a texel is two pixels
+            cam = R.top(k).to(-(X + 7) * 16 * k + w, -(Z + 1) * 16 * k + h // 2)
             qs = P.group(lib, items + P.track(lib, 0, Z, N))
             pic = Image.new("RGB", (w, h), (182, 186, 189))
             r = R.Canvas(w, h).quads(lib, cam, qs).settle()
@@ -44,6 +44,8 @@ def main():
             pic.paste(q.convert("RGB"), (0, 0), q.split()[3])
         else:
             pic = place.eye(VIEWS[n], w, h)
+        if len(names) == 1:
+            im = Image.new("RGB", (w, h))
         im.paste(pic, (i % 2 * (w + 10), i // 2 * (h + 10)))
     im.save(ROOT / "local/art-directions" / SLUG / "sheets" / (out + ".png"))
 

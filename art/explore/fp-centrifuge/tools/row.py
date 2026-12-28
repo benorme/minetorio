@@ -24,6 +24,17 @@ if "spin" in what:                                       # the wheels a few fram
     for k, i in enumerate(ims):
         im.paste(i.convert("RGB"), (k * i.width, 0), P.mask_of(i))
     P.save(im, out / "spin.png")
+if "night" in what:                                      # only what gives light keeps its colour
+    from PIL import ImageChops
+    ims = [R.render(lib, R.iso(3), lib.mesh(N))[0], R.render(lib, R.top(5), lib.mesh(N))[0]]
+    im = Image.new("RGB", (sum(i.width + 20 for i in ims), max(i.height for i in ims)), (14, 16, 22))
+    x = 0
+    for i in ims:
+        lit = i.getchannel("A").point(lambda v: 255 if 0 < 255 - v < 60 else 0)
+        c = Image.composite(i.convert("RGB"), i.convert("RGB").point(lambda v: int(v * .16)), lit)
+        im.paste(c, (x, 0), P.mask_of(i))
+        x += i.width + 20
+    P.save(im, out / "night.png")
 if "sil" in what:
     ims = [R.render(lib, R.iso(2), R.placed(lib.mesh(n), *lib.footprint(n), (0, 0)))[0] for n in (N, "chemical-plant", "lab", "electric-furnace", "storage-tank", "assembling-machine-3", "beacon")]
     ims += [R.render(lib, R.top(4), lib.mesh(N))[0]]

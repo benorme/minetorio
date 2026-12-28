@@ -120,12 +120,11 @@ def stop():
 
     # skid, with the ballast that holds the arm up
     skid(b, (3, 4), (62, 60), h=7, up=fill("char", -.2) + chequer() + frame("char", .7, 2), ns=text("12T", 5, 1, "steel", 2.2), ew=pocket(9, 36, y=2, w=11, h=3, c="railred"))
-    # cast-iron kentledge, four slabs strapped down in two lifts
+    # cast-iron kentledge, two blocks with crowbar notches
     for y0, y1, x0, z0, z1 in ((7, 21, 37, 36, 59), (21, 33, 39, 37, 58)):
-        s = fill("iron", .9) + shade(0, 0, 40, 1, .8) + hseam(6)
-        strap = lambda *xs: Paint(lambda f: [f.set(x + i, y, T("steel", -.7 + .8 * (i == 0))) for x in xs for i in (0, 1) for y in range(f.h)] and None)      # noqa: E731
-        b.box((x0, y0, z0), (61, y1, z1), s, south=s + strap(2, 58 - x0) + text("4T", 8, 7, "steel", 1.8), east=s + text("4T", 8, 7, "steel", 1.8),
-              up=fill("iron", 1.1) + frame("iron", .7, 2) + strap(4, 58 - x0))
+        s = fill("char", .7) + shade(0, 0, 40, 1, 1) + shade(0, 1, 40, 1, .4) + box(3, -1, 4, 2, "ink", 0) + box(-4, -1, 4, 2, "ink", 0)
+        s = s + text("4T", 8, 5, "steel", 2.2)
+        b.box((x0, y0, z0), (61, y1, z1), s, up=fill("char", .8) + frame("char", 1.5, 1) + recess(4, 4, 14, 13, None, -.7))
     for z in (41, 52):
         lug(b, 50, 33, z, m="steel", d=-.4)
 

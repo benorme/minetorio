@@ -35,12 +35,13 @@ def rim(m, d):
 
 def matrix(a):
     """One round window of LEDs: points two apart on a lit lens, falling off to
-    the rim. The board behind the bezel is dark, for anyone looking in from the side."""
+    the rim. The board behind the bezel is dark, and a pixel wider than the
+    housing, so that nobody looking in from the side sees through."""
     def fn(f):
         f.rect(0, 0, f.w, f.h, T("ink", 0))
         for y in range(f.h):
             for x in range(f.w):
-                r = math.hypot(x + .5 - 6, y + .5 - 6)
+                r = math.hypot(x + .5 - f.w / 2, y + .5 - 6)
                 if r < 4.8:
                     f.set(x, y, (a, (5 if (x + y) % 2 else 6) if r < 2 else (4 if (x + y) % 2 else 5) if r < 3.1 else 3, 1))
     return Paint(fn)
@@ -78,7 +79,7 @@ def head(b, lamps, y, z):
     b.box((X - 6, y + 1, z + 1), (X + 6, y + 15, z + 4), fill("graphite", .9), south=front, only=("south", "east", "west", "down"), solid=False).clean = True
     b.box((X - 6, y + 1, z + 1), (X + 6, y + 15, z + 2), None)
     for p, a in zip(lamps, ASPECTS):
-        p.box((X - 6, y + 1, z + 2), (X + 6, y + 15, z + 3), None, south=matrix(a), solid=False)
+        p.box((X - 7, y + 1, z + 2), (X + 7, y + 15, z + 3), None, south=matrix(a), solid=False)
         p.box((X - 7, y + 15, z - 1), (X + 7, y + 18, z + 5), None, solid=False, **{d: strip(a, d) for d in (*FIVE, "south")}).clean = True
 
 

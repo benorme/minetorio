@@ -30,7 +30,7 @@ if "row" in what:
     a = strip(OLD + K[:1], 8); b = strip(K[1:], 8)
     row = [(k, (1 + 1.5 * i, 2), 0, 0, None) for i, k in enumerate(OLD + K)]
     p = P.Place(lib, "row", (15, 6), lambda x, z: "stone", row, [(0, 3)])
-    e = p.eye(dict(pos=(6.6 * 16, 1.6 * 8, 5.4 * 16), yaw=0, pitch=14, fov=86), 1600, 560)
+    e = p.eye(dict(pos=(6.6 * 16, 1.6 * 8, 5.4 * 16), yaw=0, pitch=-10, fov=86), 1600, 560)
     small = strip(OLD + K, 2)
     top = R.render(lib, R.top(8), [q for i, n in enumerate(K) for q in R.placed(lib.mesh(n, 0), 1, 1, (i * 1.25, 0), 0)])[0]
     w = max(a.width, b.width, e.width)
@@ -50,7 +50,7 @@ if "mix" in what:
     fn = lambda x, z: "stone" if 5 <= z < 9 else "grass"      # noqa: E731
     q = P.Place(lib, "mix", (24, 14), fn, s, [(8, 6)])
     m = q.iso(2); m.save(out / "look-mix.png")
-    e = q.eye(dict(pos=(8.6 * 16, 1.6 * 8, 7.6 * 16), yaw=315, pitch=8, fov=80), 1280, 720)
+    e = q.eye(dict(pos=(8.6 * 16, 1.6 * 8, 7.6 * 16), yaw=315, pitch=-8, fov=80), 1280, 720)
     qs = list(P.ground_quads(lib, "mixtop", fn, 0, 0, 24, 14))
     for n, pos, d, sh, pose in s:
         qs += R.placed(lib.mesh(n, sh, pose), *lib.footprint(n), pos, d)

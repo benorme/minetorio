@@ -8,7 +8,7 @@ bays to a side meet it ring to ring, and every dock falls on one four-tile grid.
 import math
 import painters
 from kit import Model, anim
-from kit.paint import Face, Paint, at, emit
+from kit.paint import Face, Paint, at
 from painters import T, add, bolts, box, fill, frame, h01, hseam, ladder, light, recess, text
 from shapes import _cross, _facets, _fill, bar, cone, lamp, pipe, round_cap, sheet, vcyl
 
@@ -86,7 +86,7 @@ def _crease(x, y, s, size=6.0):
         d.sort()
         r, h, p, q = d[0]
         t = h * math.tau
-        k = _CELL[x, y, s] = .9 * (h - .5) + 1.5 * (p * math.cos(t) + q * math.sin(t)) + (.7 if d[1][0] - r < .13 else 0)
+        k = _CELL[x, y, s] = .5 * (h - .5) + .95 * (p * math.cos(t) + q * math.sin(t)) + (1 if d[1][0] - r < .1 and h > .35 else 0)
     return k
 
 
@@ -179,24 +179,25 @@ def decking(f):
 
 
 # ---- the berthing ring, a whole face of it -----------------------------------------
-def ring_face(n=0, lit=("go", 0)):
-    """End on: bright rim, sixteen latches, a bulkhead, and a square hatch
-    1.3 m wide with a port in it."""
+def ring_face(lit=("go", 0)):
+    """End on: a bright flange, a dark seal with sixteen bolts and four latches,
+    a bulkhead, and a square hatch 1.3 m wide with a port in it."""
     def fn(f):
         c = f.w / 2
         for y in range(f.h):
             for x in range(f.w):
                 dx, dy = x + .5 - c, y + .5 - c
                 r = math.hypot(dx, dy)
-                a = math.atan2(dy, dx) / math.tau * 16 % 1
-                if r > c - 3:
-                    t = T("stainless", 1 if r > c - 1.5 else .2)
-                elif r > c - 7:
-                    t = T("stainless", .7) if .3 < a < .7 else T("ink", 0)
-                elif r > c - 8.2:
-                    t = T("stainless", .8)
+                a = (math.atan2(dy, dx) / math.tau * 16 + .5) % 16
+                if r > c - 2.6:
+                    t = T("stainless", 1 if r > c - 1.4 else .2)
+                elif r > c - 7.4:
+                    big_, k = int(a) % 4 == 2, abs(a % 1 - .5)
+                    t = T("stainless", .8) if big_ and k < .42 and r > c - 6.2 else T("stainless", .5) if k < .13 and c - 6 < r < c - 3.6 else T("graphite", -.5)
+                elif r > c - 8.6:
+                    t = T("stainless", .6)
                 else:
-                    t = T("white", -.3 if r > c - 9.5 else .7)
+                    t = T("white", -.3 if r > c - 9.8 else .7)
                 f.set(x, y, t)
         o = int(c) - 10
         for y in range(20):
@@ -297,10 +298,28 @@ def nose(b, c, r0, r1, x0, x1, paint):
 
 # ---- fittings shared by both -------------------------------------------------------
 def skirt(f):
-    """The last stretch before a ring: tiles, then the dark seal and bright flange."""
-    tiles(0, 7)(f)
+    """The last stretch before a ring: a ring of tiles to each course, a joint
+    down each gore; then the dark seal and bright flange."""
+    k = math.tan(math.pi / 16)
+    for y in range(f.h):
+        half = (RING + (R - RING) * (y + .5) / f.h) * k
+        for x in range(f.w):
+            f.set(x, y, T("white", .85 - (1 if x + .5 - f.w / 2 > half - .6 or y % 6 == 2 else 0)))
     for x in range(f.w):
         f.set(x, 0, T("stainless", 1)), f.set(x, 1, T("stainless", 0)), f.set(x, 2, T("ink", 0))
+
+
+def hips(r0, r1):
+    """Flashing over the hips of an eight-sided shoulder, a rail at head and foot."""
+    def fn(f):
+        c, k = f.w / 2, math.tan(math.pi / 8)
+        for y in range(f.h):
+            half = (r1 + (r0 - r1) * (y + .5) / f.h) * k
+            for x in range(f.w):
+                e = half - abs(x + .5 - c)
+                if e < 2.2 or y < 2 or y >= f.h - 2:
+                    f.set(x, y, T("alu", .9 if e < 1.2 or y in (0, f.h - 1) else .1))
+    return Paint(fn)
 
 
 def dock(m, b, name, c, y0, foot=20):
@@ -321,7 +340,7 @@ def dock(m, b, name, c, y0, foot=20):
         sheet(p, [(x, y0 + 17, z)[k] + e[k] * (RING + .5) for k in range(3)], t, u, 10, 13, g, g)
 
 
-def radial(b, x, depth, k=0):
+def radial(b, x, depth):
     """A ring on the north edge at x, its trunk running back into the hull."""
     def trunk(f):
         foil(.2, 7, 0)(f)
@@ -329,7 +348,7 @@ def radial(b, x, depth, k=0):
             for i, v in ((0, 1), (1, .2), (2, -1.2), (3, .8), (4, .5), (5, -.8)):
                 f.set(f.w - 1 - i, y, T("stainless" if i < 3 else "alu", v))
     _lying(b, x, depth, Paint(trunk))
-    b.box((x - RING, AXIS - RING, 1), (x + RING, AXIS + RING, 2), None, north=ring_face(k), solid=False).facet = "lrtb"
+    b.box((x - RING, AXIS - RING, 1), (x + RING, AXIS + RING, 2), None, north=ring_face(), solid=False).facet = "lrtb"
 
 
 def _lying(b, x, depth, paint, n=16, r=RING):
@@ -466,15 +485,15 @@ def hub():
     b.box((95, 122, 95), (100, 148, 100), fill("alu", .3) + hseam(8), up=fill("alu", .8))
     d = m.part("dish", anim=anim("spin", (97, 148, 97), (0, 1, 0), "work", scale=35, wave="tri"))
     d.box((95, 148, 95), (100, 153, 100), fill("graphite", 1))
-    ax = (.44, .78, .44)
-    P, Q, F = ([v + k * a for v, a in zip((97, 153, 97), ax)] for k in (0, 6, 15))
-    gores(d, P, Q, 3, 14, fill("alu", .4) + hseam(6), fill("white", .8) + hseam(6), n=12)
+    ax = (.58, .57, -.58)
+    P, Q, F = ([v + k * a for v, a in zip((97, 153, 97), ax)] for k in (0, 5, 13))
+    gores(d, P, Q, 3, 12, fill("alu", -.2) + hseam(6), fill("alu", 1.2) + hseam(6), n=12)
     bar(d, P, F, fill("graphite", 1.5), 2)
     # core: the node the four are berthed to
     C = (128, 128)
     side = Paint(lambda f: (tiles(0, 8)(f), at(0, 0, f.w, 5, fill("alu", .8) + hseam(4) + bolts(y=1, pitch=5))(f), at(0, 22, f.w, 14, foil(.2, 9))(f), None)[-1])
     vcyl(b, C, 48, 62, 124, side, n=8)
-    cone(b, C, 48, 31, 124, 134, tiles(.1, 8), n=8)
+    cone(b, C, 48, 31, 124, 134, tiles(.35, 8) + hips(48, 31), n=8)
     vcyl(b, C, 31, 134, 138, fill("graphite", .6), n=8)
     cone(b, C, 31, 17, 138, 151, Paint(cupola), n=8)
     b.box((111, 151, 111), (145, 152, 145), None, up=round_cap(fill("alu", .9) + frame("alu", .5, 2) + Paint(lambda f: [f.set(x, y, ("cold", 6 if (x + y) % 11 < 3 else 5, 1)) for y in range(f.h) for x in range(f.w) if math.hypot(x + .5 - 17, y + .5 - 17) < 11] and None), 17, 8), solid=False).facet = "lrtb"
@@ -532,7 +551,7 @@ def roof(i):
     """The shoulder: white tiles on the axes, a body radiator on each diagonal."""
     def fn(f):
         if i % 2 == 0:
-            tiles(.1, 8)(f)
+            tiles(.25, 8)(f)
             text("BAY 40 T", f.w // 2 - 15, f.h - 10, "ink")(f)
         else:
             fill("graphite", .1)(f)
@@ -542,14 +561,7 @@ def roof(i):
                         f.set(x, y, T("alu", -.3))
                     elif x % 3 == 0:
                         add(f, x, y, -.8)
-        c, k = f.w / 2, math.tan(math.pi / 8)
-        for y in range(f.h):                                         # flashing over the hips, a rail at head and foot
-            half = (24 + (53 - 24) * (y + .5) / f.h) * k
-            for x in range(f.w):
-                e = half - abs(x + .5 - c)
-                if e < 2.2 or y < 2 or y >= f.h - 2:
-                    f.set(x, y, T("alu", .9 if e < 1.2 or y in (0, f.h - 1) else .1))
-    return Paint(fn)
+    return Paint(fn) + hips(53, 24)
 
 
 def bay():

@@ -77,6 +77,10 @@ elif sys.argv[1] == "plan":
     c = R.render(lib, R.top(3), qs)[0]
     black = [Image.composite(Image.new("RGB", i.size, (15, 15, 16)), Image.new("RGB", i.size, P.BG), P.mask_of(i)) for i in (R.render(lib, cam, R.placed(lib.mesh("train-stop", 1), 2, 2, (0, 0), 0))[0] for cam in (R.iso(2), R.top(3), R.Ortho((3, 0, 0), (0, -3, 0), (0, 0, 1))))]
     grid([[c.convert("RGB"), grid([[b] for b in black])]]).save(D / "own-plan.png")
+elif sys.argv[1] == "near":
+    pl = line(1, 1)
+    cams = [eye(9.6, 22.6, -48, 14), eye(5, 23.4, 14, 24), eye(9.9, 18.2, 236, 8), eye(2.6, 21.2, 66, 16)]
+    grid([[scene(pl, e, 960, 640, True)[0] for e in cams[:2]], [scene(pl, e, 960, 640, True)[0] for e in cams[2:]]]).save(D / "own-near.png")
 else:
     pl = line()
     W, H = 960, 600

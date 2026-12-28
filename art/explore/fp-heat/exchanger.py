@@ -157,7 +157,7 @@ def exchanger():
     for x in (24, 36, 48, 60, 72):
         vcyl(b, (x, CZ), 5, 54, 72, st(-.8) + hseam(4), n=8)
         b.box((x - 7, 54, CZ - 7), (x + 7, 58, CZ + 7), fill("char", .9), up=fill("char", 1.2) + bolts(y=1, pitch=4), solid=False)
-    hcyl(b, "x", (75, CZ), 7, 16, 80, lambda a: ("stainless", -1.6 if a in (0, 1, 20, 21, 42, 43, 62, 63) else -.2), n=8)
+    hcyl(b, "x", (75, CZ), 7, 16, 80, lambda a: ("stainless", -1.6 if a in (0, 1, 18, 19, 42, 43, 62, 63) else -.2), n=8)
     for x, d in ((16, "west"), (79, "east")):
         b.box((x, 68, CZ - 7), (x + 1, 82, CZ + 7), None, solid=False, **{d: round_cap(st(-.6) + circle_line(5), 7, 8)}).facet = "lrtb"
     steam = lambda a, i=0: ("stainless", -.3)       # noqa: E731

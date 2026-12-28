@@ -34,7 +34,7 @@ def casing(k):
             for y in (33, 70):                                          # girth welds: a bright ground bead
                 for x in range(f.w):
                     add(f, x, row(y), .7), add(f, x, row(y) + 1, -1.3)
-            f.rect(0, row(108), f.w, 5, T("uranium", .5)), f.rect(0, row(103), f.w, 1, T("uranium", -1.2))
+            f.rect(0, row(108), f.w, 5, T("uranium", .1)), f.rect(0, row(103), f.w, 1, T("uranium", -1.2))
             if i % 2 == 0:
                 for lo, hi in GLASS:
                     for y in range(lo - 1, hi + 1):
@@ -59,13 +59,13 @@ def casing(k):
 def glow(y):
     """The charge glows all down the glass, hottest at the ends of each."""
     e = min(min(abs(y - a), abs(y - b)) for a, b in GLASS)
-    return 3 if e < 5 else 2
+    return 3 if e < 2 else 2 if e < 11 else 1
 
 
 def liner(f):
     for k in range(f.h):
         for x in range(f.w):
-            f.set(x, k, ("glow", glow(TOP - 1 - k) - 1, 1))
+            f.set(x, k, ("glow", max(0, glow(TOP - 1 - k) - 1), 1))
 
 
 def rotor(f):
@@ -77,7 +77,7 @@ def rotor(f):
             if p < .34:
                 f.set(x, k, T("graphite", .2 + (.8 if .1 < p < .17 else 0)))
             else:
-                f.set(x, k, ("glow", glow(y) - (1 if p < .4 or p > .94 else 0), 1))
+                f.set(x, k, ("glow", max(0, glow(y) + (1 if .56 < p < .78 and glow(y) < 3 else -1 if p < .4 or p > .94 else 0)), 1))
 
 
 def rim(f):
@@ -130,7 +130,7 @@ def tube(m, b, k):
 def header(b):
     """The column in the middle, and a line in from every machine's neck."""
     vcyl(b, (C, C), 10, DECK, TOP + 2, fill("graphite", 1.4) + hseam(20, 50, 80), n=8)
-    vcyl(b, (C, C), 14, TOP - 8, TOP + 13, fill("uranium", .3) + hseam(9) + bolts(y=2, pitch=4) + light(0, 11, 200, 3, "glow", 2), fill("uranium", .5) + emit(trefoil(3, 3, 22, "glow")), n=8, rim=False)
+    vcyl(b, (C, C), 14, TOP - 8, TOP + 13, fill("uranium", 0) + hseam(9) + bolts(y=2, pitch=4) + light(0, 11, 200, 3, "glow", 2), fill("graphite", .8) + emit(trefoil(3, 3, 22, "glow")), n=8, rim=False)
     p = fill("alu", .3) + shade(0, -1, 40, 1, -.8) + shade(0, 0, 40, 1, .6)
     for k in range(8):
         with b.rotated("y", 22.5 + 45 * k, (C, 0, C)):
@@ -145,17 +145,17 @@ def trefoil(x, y, n, m):
                 dx, dy = i + .5 - n / 2, j + .5 - n / 2
                 q, a = math.hypot(dx, dy) / n, (math.atan2(dy, dx) / math.tau + 1 / 6) * 3 % 1
                 if q < .1 or .19 < q < .5 and a < .5:
-                    f.set(x + i, y + j, (m, 2 if q < .1 or .25 < q < .44 else 1))
+                    f.set(x + i, y + j, (m, 3 if q < .1 or .28 < q < .4 else 2))
     return Paint(fn)
 
 
 def port(b, d):
     """The transfer lock in the middle of a side: the same on all four. A lit
     slot over a steel sill, where a grab puts a canister down or takes one."""
-    face = (fill("uranium", .3) + frame("uranium", 1, 1) + box(2, 2, 18, 8, "ink") + light(3, 3, 16, 1, "glow", 4) + light(3, 4, 16, 1, "glow", 3) + light(3, 5, 16, 2, "glow", 2) + light(3, 7, 16, 2, "glow", 1)
+    face = (fill("uranium", 0) + frame("uranium", .6, 1) + box(2, 2, 18, 8, "ink") + light(3, 3, 16, 1, "glow", 4) + light(3, 4, 16, 1, "glow", 3) + light(3, 5, 16, 2, "glow", 2) + light(3, 7, 16, 2, "glow", 1)
             + box(2, 13, 13, 7, "ink") + text("UF6", 3, 14) + light(17, 13, 2, 1, "glow", 3)
             + box(16, 15, 4, 5, "ink") + light(17, 16, 2, 1, "glow", 2))
-    side, top = fill("uranium", .1) + hseam(5), fill("uranium", .7) + frame("uranium", 1, 1) + bolts(y=2, pitch=17)
+    side, top = fill("uranium", .1) + hseam(5), fill("uranium", 0) + frame("uranium", .6, 1) + bolts(y=2, pitch=17)
     v = C - 11, C + 11
     lo, hi = {"north": ((v[0], 3), (v[1], 13)), "south": ((v[0], 83), (v[1], 93)), "west": ((3, v[0]), (13, v[1])), "east": ((83, v[0]), (93, v[1]))}[d]
     b.box((lo[0], DECK, lo[1]), (hi[0], DECK + 21, hi[1]), side, up=top, **{d: face})
@@ -176,7 +176,7 @@ def spring(b, x, z):
     vcyl(b, (x, z), 7, 2, DECK - 5, Paint(coil), n=8)
     g = lambda a: (3, 22) if a < C else (74, 93)                                   # noqa: E731
     (x0, x1), (z0, z1) = g(x), g(z)
-    b.box((x0, DECK - 5, z0), (x1, DECK, z1), fill("uranium", .3) + bolts(y=2, pitch=5), up=fill("graphite", .9) + chequer() + frame("uranium", .6, 2), down=fill("graphite", -1))
+    b.box((x0, DECK - 5, z0), (x1, DECK, z1), fill("uranium", 0) + bolts(y=2, pitch=5), up=fill("graphite", .9) + chequer() + frame("uranium", .1, 2), down=fill("graphite", -1))
     with b.rotated("y", 45 if (x < C) == (z < C) else -45, (x, 0, z)):
         lug(b, x, DECK, z - 1, "x", "steel", .2, s=8)
 

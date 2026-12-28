@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "art/explore/_shared2"))
 import present as P, render as R
 from PIL import Image
-OUT = Path(__file__).parent
+OUT = ROOT / "local/art-directions/fp-train-stop-a"
 lib = P.load("fp-train-stop-a")
 W, D = 24, 12
 def scene(shape, train=True):
@@ -48,3 +48,11 @@ if "shape" in sys.argv or len(sys.argv) == 1:
         ims.append(Image.composite(Image.new("RGB", i.size, (0, 0, 0)), Image.new("RGB", i.size, (185, 188, 190)), i.getchannel("A")))
         ims.append(flat(R.render(lib, R.top(10), qs)[0]))
     sheet(ims, 1800, "shape.png")
+if "above" in sys.argv or len(sys.argv) == 1:
+    ims = []
+    for pl in (b, a):
+        c_ = R.Canvas(W * 64, D * 64)
+        c_.quads(lib, R.top(4), P.ground_quads(lib, pl.key, pl.kind, 0, 0, W, D, dark=pl.dark) + P.group(lib, pl.items) + pl.extra).settle()
+        ims += [c_.image(P.BG).crop((500, 150, 1300, 600)), c_.night(P.BG).crop((500, 150, 1300, 600))]
+    far = [eye(p, 1, 10.5, 80, 3, 800, 450) for p in (scene(0, False), scene(1, False))]
+    sheet(ims + far, 1608, "above.png")

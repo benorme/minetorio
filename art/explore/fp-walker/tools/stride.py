@@ -28,7 +28,7 @@ def items():
 lib = P.load("fp-walker")
 out = P.OUT / "fp-walker/sheets"
 kind = lambda x, z: "stone" if z < 4 else "dirt" if z < 8 else "grass"                 # noqa: E731
-pl = P.Place(lib, "stride", W, kind, items(), [(10.4, 8.1), (4.2, 8.3)])
+pl = P.Place(lib, "stride", W, kind, items(), [(10.4, 8.1), (5.3, 7.6)])
 P.save(pl.iso(4), out / "scene-stride.png")
 P.save(pl.eye(dict(pos=(13.6 * 16, 1.6 * 8, 8.4 * 16), yaw=-66, pitch=17, fov=74), 1600, 1000), out / "scene-stride-eye.png")
-P.save(pl.eye(dict(pos=(3.4 * 16, 1.6 * 8, 8.9 * 16), yaw=52, pitch=30, fov=80), 1600, 1000), out / "scene-stride-under.png")
+P.save(pl.eye(dict(pos=(2.4 * 16, 1.6 * 8, 9.2 * 16), yaw=56, pitch=24, fov=76), 1600, 1000), out / "scene-stride-under.png")

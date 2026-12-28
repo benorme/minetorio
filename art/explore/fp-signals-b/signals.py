@@ -1,18 +1,16 @@
 """Two ground signals: cast wedges bolted to a steel sleeper end, no higher than
-a block and a half. The plain one has a single wide lens and one round caged cap;
-the chain signal is a longer, lower casting with three small lenses and a bar of
-glass split by a rib.
+a block and a half. The plain one has a single wide lens and one round lantern on
+top; the chain signal is a longer, lower casting with three small lenses and a
+lantern like a glazed ridge, parted by a rib.
 
 The track is on the west and the train runs north, so its driver sees the south
 face. Only the lit glass differs by shape code: 0 green, 1 amber, 2 red."""
 import math
 import painters
-import shapes
 from kit import Model
 from kit.paint import Paint
 from painters import NOTHING, T, add, bolts, box, door, fill, h01, shade, smudge, text
-
-from shapes import sheet, vcyl
+from shapes import sheet
 
 painters.PAINT.add("railred")                                    # it weathers like the other paints
 ASPECTS = ("go", "amber", "red")
@@ -61,16 +59,10 @@ def facet(b, pts, paint, grow=.5, arris=.8):
 
 
 def base(b, x0, x1, z0, z1):
-    """A pressed-steel sleeper end with its splayed skirts, the red flange
-    bolted down on it, the cable to the track."""
-    s = fill("char", -.1) + shade(0, 0, 64, 1, .5) + shade(0, -1, 64, 2, -.7)
-    end = fill("char", -.5) + shade(0, 0, 64, 1, .5)
-    top = fill("char", 0) + smudge(1, 7, 9, 6, -1, "rust") + shade(0, 0, 32, 1, .6) + shade(0, -1, 32, 1, .6)
-    b.box((0, 4, 9), (32, 5, 23), None, up=top, solid=False).clean = True
-    b.box((0, 0, 9), (32, 5, 23), None)                          # unseen solid
-    for pts, q in (([(0, 0, 27), (32, 0, 27), (32, 5, 23), (0, 5, 23)], s), ([(32, 0, 5), (0, 0, 5), (0, 5, 9), (32, 5, 9)], s),
-                   ([(32, 0, 27), (32, 0, 5), (32, 5, 9), (32, 5, 23)], end), ([(0, 0, 5), (0, 0, 27), (0, 5, 23), (0, 5, 9)], end)):
-        facet(b, pts, q, .4, 0).clean = True
+    """A steel sleeper end, the red flange bolted down on it, the cable to the track."""
+    s = fill("char", -.2) + shade(0, 0, 64, 1, -1) + shade(0, 1, 64, 1, -.4) + shade(0, -1, 64, 1, -.6)
+    top = fill("char", 0) + smudge(1, 9, 9, 6, -1, "rust") + shade(0, 1, 32, 1, .6) + shade(0, -2, 32, 1, .6)
+    b.box((0, 0, 7), (32, 5, 25), s, up=top).clean = True
     red = fill("railred", .3) + shade(0, 1, 64, 1, -1)
 
     def studs(f):
@@ -95,15 +87,19 @@ def casting(b, x0, x1, top, z, zt, tag, draft=1, chamfer=2, drop=3, back=None):
     dirt = shade(0, -1, 64, 1, -.9) + shade(0, -2, 64, 1, -.5)
     facet(b, [(x0, y0, z[1]), (x1, y0, z[1]), (c, y1, g(y1)), (e, top, zt[1]), (d, top, zt[1]), (a, y1, g(y1))], IRON(-.1), .8)
     facet(b, [(x1, y0, zb), (x0, y0, zb), (a, y1, zb), (c, y1, zb)], IRON() + (back or NOTHING) + dirt)
-    facet(b, [(x1, y0, z[1]), (x1, y0, zb), (c, y1, zb), (c, y1, g(y1))], IRON(.5) + text(tag, -9, 1, d=-.9) + dirt, .3)
-    facet(b, [(x0, y0, zb), (x0, y0, z[1]), (a, y1, g(y1)), (a, y1, zb)], IRON(.5) + text(tag, 2, 1, d=-.9) + dirt, .3)
-    facet(b, [(c, y1, g(y1)), (c, y1, zb), (e, top, zt[0]), (e, top, zt[1])], IRON(.7))
-    facet(b, [(a, y1, zb), (a, y1, g(y1)), (d, top, zt[1]), (d, top, zt[0])], IRON(.7))
-    facet(b, [(c, y1, zb), (a, y1, zb), (d, top, zt[0]), (e, top, zt[0])], IRON(.7))
+    facet(b, [(x1, y0, z[1]), (x1, y0, zb), (c, y1, zb), (c, y1, g(y1))], IRON(.5) + text(tag, -9, 1, d=-.9) + dirt, 0)
+    facet(b, [(x0, y0, zb), (x0, y0, z[1]), (a, y1, g(y1)), (a, y1, zb)], IRON(.5) + text(tag, 2, 1, d=-.9) + dirt, 0)
+    facet(b, [(c, y1, g(y1)), (c, y1, zb), (e, top, zt[0]), (e, top, zt[1])], IRON(.7), .3)
+    facet(b, [(a, y1, zb), (a, y1, g(y1)), (d, top, zt[1]), (d, top, zt[0])], IRON(.7), .3)
+    facet(b, [(c, y1, zb), (a, y1, zb), (d, top, zt[0]), (e, top, zt[0])], IRON(.7), .3)
     b.box((d, top - 1, zt[0]), (e, top, zt[1]), None, up=IRON(.5), solid=False).facet = "lrtb"
     for y in range(y0, top - 1, 2):                              # unseen solid, so that neighbours are shaded by it
         b.box((x0 + 2, y, zb + 1), (x1 - 2, min(top - 1, y + 2), int(g(y + 2)) - 1), None)
-    return math.degrees(math.atan2(z[1] - zt[1], top - y0)), (0, y0, z[1])
+    lean, L = math.degrees(math.atan2(z[1] - zt[1], top - y0)), math.hypot(g(y1) - z[1], y1 - y0)
+    with b.rotated("x", -lean, (0, y0, z[1])):                   # the lip round the front, true along the lean
+        for x, face in ((x0, "west"), (x1 - 1, "east")):
+            b.box((x, y0, z[1] - 2), (x + 1, y0 + round(L) + 1, z[1]), IRON(1), only=(face,), solid=False).facet = "lrtb"
+    return lean, (0, y0, z[1])
 
 
 def handle(b, x0, x1, y, z):
@@ -117,7 +113,7 @@ def handle(b, x0, x1, y, z):
 
 
 # ---- glass -------------------------------------------------------------------------
-WIDE = (".333444444333.", "34454455445443", "34556666665543", "35566666666553", "34556666665543", "34454455445443", ".233333333332.")
+WIDE = (".333444444333.", "34555666655543", "33444555544433", "35566666666553", "33444555544433", "34455555555443", ".233333333332.")
 SMALL = (".3443.", "345543", "456654", "456654", "345543", ".2332.")
 
 
@@ -151,15 +147,43 @@ def frame_box(b, x0, x1, y0, y1, z, wins, m="graphite", d=1.2):
         b.box((x, y0, z + 1), (x + 1, y1, z + 2), fill(m, 0), only=(face,), solid=False).raw = True
 
 
-def prism(p, c, r, y0, y1, side, crown):
-    """An eight-sided drum whose top has true edges, not stepped ones: four
-    strips of one tone, turned to meet its sides."""
-    h = shapes._facets(r, 8)[0]
-    if side:
-        vcyl(p, c, r, y0, y1, side, n=8)
-    for a in (0, 45):
-        for u, v in ((h, r), (r, h)):
-            p.box((c[0] - u, y1 - 1, c[1] - v), (c[0] + u, y1, c[1] + v), None, up=crown, solid=False, rot=("y", a, (c[0], y0, c[1]))).raw = True
+BAND = (4, 6, 5, 6, 5, 4, 3, 2)                                  # prisms moulded round the glass, crown to foot
+
+
+def lantern(p, a, c, r0, r1, y0, y1):
+    """Round lantern glass: eight leaning panes, a cast rib down every other one."""
+    k = math.tan(math.pi / 8)
+    for i in range(8):
+        n = i * math.pi / 4
+        e, t = (math.sin(n), math.cos(n)), (math.cos(n), -math.sin(n))
+        q = [(c[0] + e[0] * r + t[0] * r * k * s_, y, c[1] + e[1] * r + t[1] * r * k * s_) for r, y, s_ in ((r0, y0, -1), (r0, y0, 1), (r1, y1, 1), (r1, y1, -1))]
+
+        def pane(f, rib=i % 2 == 0):
+            for y in range(f.h):
+                for x in range(f.w):
+                    if y == f.h - 1 or rib and x == f.w // 2:
+                        f.set(x, y, T("char", .9 if y < f.h - 1 else .2))
+                    else:
+                        f.set(x, y, ("lamp" + a, BAND[min(y, 7)], 1))
+        facet(p, q, Paint(pane), .1 if i % 2 else .6, 0).raw = True  # the ribbed panes lap over the plain ones
+
+
+def ridge(p, a, x0, x1, z0, z1, y0, y1, lean):
+    """A lantern like a glazed ridge: two leaning panes between upright gables."""
+    def pane(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                f.set(x, y, T("char", .3) if y == f.h - 1 or x in (0, f.w - 1) else ("lamp" + a, BAND[min(y + 1, 7)], 1))
+
+    def gable(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                e = min(x, f.w - 1 - x) - (f.h - 1 - y) * lean / (y1 - y0)
+                f.set(x, y, ("lamp" + a, (6, 6, 5, 4)[min(y, 3)], 1) if e >= 1 else T("char", .5))
+    facet(p, [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1 - lean), (x0, y1, z1 - lean)], Paint(pane), .35, 0).raw = True
+    facet(p, [(x1, y0, z0), (x0, y0, z0), (x0, y1, z0 + lean), (x1, y1, z0 + lean)], Paint(pane), .35, 0).raw = True
+    for q in (((x1, y0, z1), (x1, y0, z0), (x1, y1, z0 + lean), (x1, y1, z1 - lean)), ((x0, y0, z0), (x0, y0, z1), (x0, y1, z1 - lean), (x0, y1, z0 + lean))):
+        facet(p, q, Paint(gable), .4, 0).raw = True
 
 
 def signal():
@@ -169,22 +193,13 @@ def signal():
     lean, piv = casting(b, 10, 30, top, (5, 27), (7, 20), "S7", back=door(3, 0, 14, 7, d=.2))
     with b.rotated("x", -lean, piv):
         frame_box(b, cx - 8, cx + 8, SEAT + 1, SEAT + 12, 27, [(1, 2, 14, 7)])
-    # the guard: four cast posts and a ring round the glass, so the light is whole from above
-    cage = Paint(lambda f: [f.set(i, j, T("char", 1 if j == 0 else .2) if j < 2 or i % 12 in (0, 11) else None) for j in range(f.h) for i in range(f.w)] and None)
-    prism(b, (cx, cz), 7, top - 1, top + 5, cage, fill("char", 1.1))
+    # the lantern's cast lid, four bolts through it
+    b.box((cx - 2, top + 6, cz - 2), (cx + 2, top + 7, cz + 2), IRON(.6), up=IRON(1) + Paint(lambda f: [f.set(i, j, T("steel", .3)) for i in (0, 3) for j in (0, 3)] and None), only=("up", "north", "south", "east", "west"), solid=False).facet = "lrtb"
     for k, a in enumerate(ASPECTS):
         p = m.part("lamp@%d" % k, shapes=[k])
         with p.rotated("x", -lean, piv):
             p.box((cx - 8, SEAT + 2, 27), (cx + 8, SEAT + 11, 28), None, south=panes(a, [1], WIDE), solid=False)
-        drum = Paint(lambda f, a=a: [f.set(i, j, ("lamp" + a, (4, 3, 4, 5, 4, 3)[min(j, 5)] - (i % 4 == 0), 1)) for j in range(f.h) for i in range(f.w)] and None)
-        prism(p, (cx, cz), 5, top, top + 6, drum, Paint(lambda f, a=a: f.rect(0, 0, f.w, f.h, ("lamp" + a, 4, 1))))
-
-        def crown(f, a=a):
-            for j in range(f.h):
-                for i in range(f.w):
-                    d = math.hypot(i + .5 - f.w / 2, j + .5 - f.h / 2)
-                    f.set(i, j, ("lamp" + a, 6 if d < 1.9 else 5 if d < 2.9 else 4) + (1,) if d < 4.2 else None)
-        p.box((cx - 4, top + 6, cz - 4), (cx + 4, top + 7, cz + 4), None, up=Paint(crown), solid=False).facet = "lrtb"
+        lantern(p, a, (cx, cz), 7, 2, top, top + 6)
     handle(b, cx - 5, cx + 5, 13, 3)
     return m
 
@@ -196,25 +211,15 @@ def chain():
     lean, piv = casting(b, 4, 30, top, (6, 27), (8, 19), "C7", chamfer=1, drop=2, back=door(2, 0, 7, 5, d=.2, handle=False) + door(-2, 0, 7, 5, d=.2, handle=False))
     with b.rotated("x", -lean, piv):
         frame_box(b, cx - 12, cx + 12, SEAT + 1, SEAT + 10, 27, [(1 + 8 * i, 1, 6, 6) for i in range(3)])
-    # the guard: a waist rail on four posts, and a rib that parts the glass in two
-    x0, x1, z0, z1, hi = 6, 28, 8, 18, top + 3
-    posts = Paint(lambda f: [f.set(i, j, T("char", 1 if j == 0 else .2) if j == 0 or min(i, f.w - 1 - i) == 0 else None) for j in range(f.h) for i in range(f.w)] and None)
-    rim = Paint(lambda f: [f.set(i, j, T("char", 1.1) if min(i, j, f.w - 1 - i, f.h - 1 - j) == 0 else None) for j in range(f.h) for i in range(f.w)] and None)
-    b.box((x0, top, z0), (x1, hi, z1), posts, up=rim, only=("up", "north", "south", "east", "west"), solid=False).facet = "lrtb"
-    b.box((cx - 1, top, z0 - 1), (cx + 1, hi + 2, z1 + 1), IRON(.7), solid=False, only=("up", "north", "south", "east", "west"))
+    # the lantern's ridge, and the rib that parts the glass in two
+    x0, x1, z0, z1, hi = 6, 28, 8, 18, top + 4
+    b.box((x0, hi, 12), (x1, hi + 1, 14), IRON(.6), up=IRON(1) + Paint(lambda f: [f.set(i, 0, T("steel", .3)) for i in (1, 7, 14, 20)] and None), only=("up", "north", "south", "east", "west"), solid=False).facet = "lrtb"
+    b.box((cx - 1, top, z0 - 1), (cx + 1, hi, z1 + 1), IRON(.7), solid=False, only=("up", "north", "south", "east", "west"))
     for k, a in enumerate(ASPECTS):
         p = m.part("lamp@%d" % k, shapes=[k])
         with p.rotated("x", -lean, piv):
             p.box((cx - 12, SEAT + 2, 27), (cx + 12, SEAT + 10, 28), None, south=panes(a, [1, 9, 17], SMALL), solid=False)
-        side = Paint(lambda f, a=a: [f.set(i, j, ("lamp" + a, (4, 3, 5, 4)[min(j, 3)] - (i % 3 == 0), 1)) for j in range(f.h) for i in range(f.w)] and None)
-
-        def crown(f, a=a):
-            bar_ = ("444444444", "454454454", "455555554", "456666654", "456666654", "455555554", "454454454", "434434434")
-            for j in range(f.h):
-                for i in range(f.w):
-                    x = i if i < 9 else f.w - 1 - i
-                    f.set(i, j, ("lamp" + a, int(bar_[j][x]) if x < 9 else 3, 1))
-        p.box((x0 + 1, top, z0 + 1), (x1 - 1, hi + 1, z1 - 1), side, up=Paint(crown), only=("up", "north", "south", "east", "west"), solid=False)
+        ridge(p, a, x0, x1, z0, z1, top, hi, 4)
     handle(b, cx - 5, cx + 5, 12, 4)
     return m
 
