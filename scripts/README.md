@@ -43,3 +43,22 @@ Notes:
 Writes the mod's dimensions, dimension types, clocks, timelines and biomes: one of each per
 surface, since every surface has a day of its own length. Change colours, fog, rain and the
 length of dusk there, not in the files it writes.
+
+# Loading times
+
+    cd mod && ./gradlew runTimes -Pworld=<file.tps> [-Pprofile=<file.jfr>]
+
+Starts the game, opens the world in a new save under `mod/run/times`, and logs (`TIMES`) how
+long a view of 32 chunks takes over the base, over wild land, and over the base again from the
+disk: until the chunks are there, and until nothing is left to draw for a second. Use this, not
+the client game tests, for loading: they hold server and client in step, and the server makes
+chunks only in what is left of a tick, so they measure waiting. Times differ by half from run
+to run on a busy machine. Compare two builds in turns, and note the load.
+
+# Client game tests
+
+    cd mod && ./gradlew runClientGameTest [-Ponly=<Test>,<Test>] [-Pland=<file.tps>]
+
+Without a property the ordinary tests run. `-Ponly` names those that should; `-Pland` adds the
+landscape test, which takes pictures of every planet and checks shores, buckets, landfill, a
+pump, trees, and the height maps, also after digging and after loading the save again.

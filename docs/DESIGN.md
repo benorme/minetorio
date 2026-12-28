@@ -690,6 +690,13 @@ made first, on any machine:
   with them: it knows the top of every column, for which the game would search block by block
   (`ChunkStatusTasksMixin` spares it that).
 
+*Cost*, in the game as a player has it, view of 32 chunks, huel, on a shared ten-core machine
+(`scripts/README.md`, "Loading times"). Until all is drawn: over the base 5.5 to 9.3 s, where the
+one-block sheet before it took 10.5 to 12.5 s; over wild land 4.8 to 8.6 s against 13.5 to 15.9 s.
+Laying a chunk takes 0.18 ms, its light 0.27 ms at the base and 0.65 ms over wild land, where half
+the view is lake: the game lights water block by block. On the disk a chunk takes about 650 bytes
+packed, never over 1.8 KB in what was looked at, so it stays within the 4 KB the game gives each.
+
 *Height.* Everything the core knows is flat, because all of it can be built on. Beyond the edge of
 what the core knows, hills up to 32 blocks and seas begin; building there is refused by the mod.
 
