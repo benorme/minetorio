@@ -846,8 +846,13 @@ takes the prototypes and what has been researched from an export or a world file
   obstacle to the sheet above it.
 - *Unloaded chunks.* The core runs on, as everywhere: a factory nobody is near still works. Its blocks are put
   right when the chunk loads.
+- *Bodies.* Nobody is built over (`Bodies`), in any world. Where another player stands a build is refused, and the outline
+  is red; belts and track, which one walks onto, are in nobody's way. The builder is set out beside the machine: it lies
+  about the block they point at, so a refusal would meet anyone who looks down. The same is done for whoever stands where
+  a robot builds, animals too, when the core says that something was built. Robots do not wait for a player as they do
+  for a block: the core would have to be told of every step anybody takes.
 - *Sun.* Here Minecraft's clock leads: the sheet's day is set to it (`SetDay`), at first and whenever
-  it is off by a hundredth, as after a night slept through. Without a sky there is no sun.
+  it is off by a hundredth, as after a night slept through. Without a sky there is no sun, and none in the end.
 - *Drills* mine what lies below them. When one is built, the server looks down its area to the bottom of the
   world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
   tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.
