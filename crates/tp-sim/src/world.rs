@@ -514,6 +514,9 @@ impl World {
     }
 
     fn class_insert(&mut self, class: Class, info: EntityInfo) -> EntityId {
+        // A line in the statistics from the start, so that their order depends on the order
+        // of building alone.
+        self.stats.row(info.surface, info.force);
         let protos = self.protos.clone();
         let data = &protos.entities[info.proto.idx()].data;
         match (class, data) {

@@ -1,5 +1,6 @@
 //! What the statistics say, against sums made beside them tick by tick.
 
+#[allow(dead_code)]
 #[path = "common/json.rs"]
 mod json;
 
@@ -40,13 +41,13 @@ fn works() -> Driver {
     d.build("sunplate", 1, 5);
     d.build("cell", 5, 1);
     d.build("bench-mid", 0, 0);
-    d.build("bench-quick", 0, -3);
+    d.build("bench-quick", 7, 2);
     d.build("kiln", 20, 20);
     d.run(1);
-    for (y, recipe) in [(0, "press-ratchet"), (-3, "string-beads")] {
-        d.recipe(d.at(0, y), recipe);
+    for (x, y, recipe) in [(0, 0, "press-ratchet"), (7, 2, "string-beads")] {
+        d.recipe(d.at(x, y), recipe);
         for item in ["plate-blank", "ratchet"] {
-            d.put(d.at(0, y), role::INPUT, item, 50);
+            d.put(d.at(x, y), role::INPUT, item, 50);
         }
     }
     d.put(d.at(20, 20), role::FUEL, "peat-brick", 50);
@@ -58,8 +59,7 @@ fn works() -> Driver {
 /// Fills up, empties and changes the generator now and then.
 fn stir(d: &mut Driver, rng: &mut Rng) {
     if rng.below(40) == 0 {
-        let y = -3 * rng.below(2) as i32;
-        let e = d.at(0, y);
+        let e = if rng.below(2) == 0 { d.at(0, 0) } else { d.at(7, 2) };
         d.put(e, role::INPUT, "plate-blank", 1 + rng.below(20));
         d.put(e, role::INPUT, "ratchet", 1 + rng.below(9));
         d.take(e, role::OUTPUT, 100);
@@ -191,6 +191,8 @@ fn a_network_that_is_split_and_joined_shows_no_jump() {
 #[test]
 fn pollution_by_source_adds_up() {
     let mut d = works();
+    let turf = d.world.protos().tile("turf").unwrap();
+    d.act(ActionKind::SetTiles { surface: S, cx: 0, cy: 0, tiles: vec![turf; 1024] });
     let mut rng = Rng::new(5);
     for _ in 0..3000 {
         stir(&mut d, &mut rng);

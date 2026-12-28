@@ -59,6 +59,7 @@ pub fn set_generator_output(w: &mut World, id: EntityId, uj: u64) {
 /// build is counted, what an import puts down is not.
 pub fn forget_stats(w: &mut World) {
     w.stats.forget(&w.protos);
+    w.combat.fumes.iter_mut().for_each(|f| f.at = 0);
 }
 pub fn set_beacon_effects(w: &mut World, id: EntityId, e: Effects) {
     w.set_beacon_effects(id, e);

@@ -900,6 +900,11 @@ fn a_mixed_world_replays_and_reloads() {
 fn the_builder_and_the_player_make_the_same_plumbing() {
     let (mut a, mut b) = (played(), imported());
     assert_eq!(b.open_joints(), 0);
+    // Players' building is counted, an import is not.
+    a.run(1);
+    b.tick();
+    tp_sim::testing::forget_stats(&mut a.world);
+    tp_sim::testing::forget_stats(&mut b);
     assert_eq!(sums(&mut a.world, 3000), sums(&mut b, 3000));
 }
 
