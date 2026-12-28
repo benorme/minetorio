@@ -65,6 +65,36 @@ on an idle machine.
 and driving, multiplayer transport (the core is ready for it: deterministic,
 action-only, snapshots, checksums), natives for Windows and Linux.
 
+## The night of 2026-12-28 (owner asleep; read this first)
+
+The owner, at about 00:43: "create the sheets for me to skim and save them to the
+download folder, but go ahead with what you decide for everything after these
+last 20 approvals, going to sleep soon so I expect you to work through the night
+and get as much done as possible come morning ... we can use as many 5.6 opus
+extra bots as we can."
+
+- **Still his to approve:** the last 20 placed items (sheets 25 on). Send the
+  sheets, keep going, never mark one approved without his word. A design he has
+  not seen may go into the mod provisionally if it is marked so in items.json.
+- **Mine to decide:** everything he does not place: icons, natural ground, ores,
+  trees, rocks, cliffs, enemies, asteroids, effects, screens' look, sounds. Same
+  rules as always (original, real ancestors, Field Plant, no game art, no game
+  names in our branding). Save skim sheets to `~/Downloads/Throughput art review/`.
+- **The limit is the processor** (10 cores), not the number of agents. Mostly
+  Rust test builds: some 55 test programs, each linked with thin LTO, in six
+  checkouts at once. So: tests built without LTO; at most three agents building
+  Rust at a time; drawing and writing agents beside them.
+- **Order for code:** `integrate` into `main` when its full check accepts; then
+  machines, core screens part, combat importer, space importer, one at a time,
+  each with a full check; then `mod-wave5b` (two blocks a tile, loader), then the
+  production art set in the mod. After that, new work from the queue: importing a
+  save from inside the game, blueprints and building by ghost, vehicles, the
+  multiplayer transport, packaging.
+- **In the morning** he should find: `main` green, a list of what was done and
+  decided, skim sheets in Downloads, and a jar he can try, if it is safe to.
+- Power: the Mac was on battery with 46 minutes left at 00:48. If work stopped in
+  the night, that is why. Everything is committed as it lands.
+
 ## Resumed (2026-12-27, about 23:55)
 
 The owner freed the machine and asked for all build work to continue alongside
@@ -89,26 +119,39 @@ directory; commit to their own branch, no merge, no push.
   some minutes on this 10-core machine, then fell. The owner said he does not
   mind while he is not playing.
 
-**State at about 00:40 on 2026-12-28.**
+**State at 00:27 on 2026-12-28.**
 
-- `main` at 7919d27 was verified in full by the verification agent: 429 Rust
-  and 33 Java tests pass, huel-v3 imports with 0 refused, two 600-tick runs
-  give the same checksum. That settles the check owed since `977241c`. The
-  benchmark still needs an idle machine.
-- Branch `integrate` (checkout `.claude/worktrees/integrate`) holds main plus
-  combat wiring (d6e76ef), mod drawing 5b (9fa854d) and the verification
-  script (9cadfc5). The suites were running on it when this was written; merge
-  it into `main` when they pass.
-- Next jobs already given out, each on the agent's own branch: space merges
-  combat and reconciles ids and snapshot versions; the combat agent writes the
-  combat importer; the verification agent fixes the chunk query that loses rail
-  corners, `ground()` for lava and space, the unexplained fluid use and the
-  imported networks that are short of power; the drawing agent builds the
-  loader for the new art (turned boxes, light-giving texels, glass, corner
-  darkening). Machine checks and mod screens have not reported yet.
-- After that: the space importer; merging the screens branch; then the
-  two-blocks-per-tile pass, by the drawing agent, whose report lists every
-  place the factor goes.
+- `main` at 7919d27 was verified in full: 429 Rust and 33 Java tests pass,
+  huel-v3 imports with 0 refused, two 600-tick runs give the same checksum.
+  Everything pushed since is art and notes. The benchmark still needs an idle
+  machine.
+- `integrate` holds main plus combat wiring, mod drawing 5b, the verification
+  script, space (774d3ae) and, since 00:35, the core fixes 34dfdf7. It is not in
+  `main` yet. 34dfdf7 alone was checked in full: 450 Rust tests, check-world
+  10 of 10, import 0 refused, determinism all pass; two Java tests fail
+  (`laterEventsDecodeToo`, `framesFollowTheMachines`) because that branch lacks
+  space, which fixes them. (An earlier note here said it contained space. It did
+  not.) The combination is being checked; merge into `main` only on ACCEPT.
+- `scripts/verify.sh` runs its independent parts side by side, the timing last.
+- 34dfdf7 fixes the rail corners (a chunk lists every piece that touches it),
+  `out-of-map` ground, and the fluid books (0 unexplained over 600 ticks). The
+  networks short of power are a demand fault: our assemblers craft on until the
+  output slot is full. The machines branch (`agent-a78dcc195b126fe84`) already
+  corrects that; both edit `drill.rs`. Rerun `check-world` after merging it.
+- Screens are finished on `worktree-agent-a3fa4f2b8d3da0a65` (fb268fc) but need
+  `docs/core-detail-parts.patch` in the core. The core agent (a2327608...) is
+  doing that, with removal of queued research, a player's force over the C ABI,
+  3,744 nauvis beacons whose modules import empty, and a pole that reads 0 W.
+- The loader for the new art is finished on `mod-wave5b` (1933f3d). Its agent
+  (a86ee63a...) is now making the **two-blocks-per-tile change** there, after
+  merging `integrate` and the screens, with one hover outline per machine and
+  pick-block. The loader needs two things from the art exporter: a `<name>_g.png`
+  for see-through texels with `"glass"` on the model and its boxes, and
+  `stopped` twins with `.mcmeta` for strips. Tell the production-set agent.
+- Still running on their own branches: machines against the game's traces
+  (a78dcc19...), combat importer (a4fda211...), space importer (a7d311d0...).
+- Merge order: the core branch, machines, combat importer, space importer, then
+  `mod-wave5b`; the full `scripts/verify.sh --java` before each push of code.
 
 The text under the next heading describes the state at the pause.
 
@@ -321,17 +364,25 @@ under and what he said; `art/review/sheet-NN.json` are the sheets sent.
 - Each task is one agent in `art/explore/fp-<task>/` (a copy of
   `art/explore/_task/`), output in `local/art-directions/fp-<task>/`. Single
   items take an agent four to eight minutes.
-- He later asked to double the number of design agents. On 2026-12-28 at about
-  00:40: sheets 1 to 11 sent (items 1 to 85), 43 of 113 items approved, every
-  remaining item being drawn (briefs in `art/review/ITEMS.md`) except five that
-  wait for a choice: the fluid and artillery wagons (train), the gate (wall)
-  and the two flying robots (roboport). `items.json` has the current truth.
-- Later work this creates for the mod: the chosen pipe will be wider than the
-  machines' pipe stubs (redraw the stubs); the solar panel tilts as one moving
-  part; the accumulator shows charge by swapping textures; the offshore pump
-  was drawn one tile by two though the checker reads one by one from the data.
-- Approved designs are still scattered across `bw-field` and `fp-*` folders.
-  Gathering them into one production set that the mod loads is not started.
+- He later asked to double the number of design agents. On 2026-12-28 at 00:27:
+  sheets 1 to 23 sent (items 1 to 157), **109 of 113 approved**. Left: the pair
+  of rail signals (third try, brief in `art/review/SIGNALS.md`, folders
+  `fp-signals-d/e/f`), the fluid wagon (`fp-wagon-fluid`) and the artillery
+  wagon (`fp-wagon-artillery`). `items.json` has the current truth.
+- The approved train is `fp-loco-b` (151). The simulation couples every vehicle
+  7 tiles centre to centre, so all wagons are 6 tiles long, not 5; that keeps
+  the gaps he approved.
+- The buffer chest's mark in item 64 and in the approved chests (139) was two
+  opposed arrows that looked like a swastika from far off; it is now a pair of
+  mirrored arrowheads.
+- `fp-stubs` refits the older machines' pipe connections to the approved wider
+  pipe; he is to see before and after pictures.
+- The production set (`art/field/`, output `local/field/`) gathers the approved
+  designs for the mod; every model must be identical to the approved one. It is
+  being built by agent ab6ea252... and is not committed yet.
+- Later work this creates for the mod: the solar panel tilts as one moving part;
+  the accumulator shows charge by swapping textures; a wagon's `load` part is
+  hidden when empty; the silo opens on `progress` and its rocket rises only at 1.
 
 ## Queue
 

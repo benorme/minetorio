@@ -636,10 +636,8 @@ impl Ctx<'_> {
 fn ground(name: &str, v: &Value) -> u8 {
     let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
     let blocks = |layer: &str| v["collision_mask"]["layers"][layer].as_bool() == Some(true);
-    if blocks("empty_space") {
+    if blocks("empty_space") || blocks("out_of_map") {
         9
-    } else if blocks("out_of_map") {
-        0
     } else if blocks("lava_tile") {
         8
     } else if blocks("water_tile") {

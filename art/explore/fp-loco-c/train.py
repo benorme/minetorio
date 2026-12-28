@@ -10,9 +10,8 @@ import math
 from kit import Model, anim
 from kit.paint import Paint
 import painters as PT
-from painters import (T, add, bolts, box, chequer, door, fan, fill, frame, h01, hseam, light, louvre, noise, pocket, recess, run, shade, slots, smudge,
+from painters import (T, add, bolts, box, chequer, door, fan, fill, frame, h01, hseam, light, louvre, noise, pocket, shade, slots, smudge,
                       text, vseam)
-from shapes import lug
 
 PT.PAINT.add("railred")
 from rail import track                                           # noqa: E402  (Field Plant's own, unchanged)
@@ -93,7 +92,7 @@ def grime(h, d=1.):
             for y in range(max(0, f.h - int(top) - 1), f.h):
                 up = f.h - 1 - y
                 if up < crust * d and h01(x, y, 15) > .25:
-                    f.set(x, y, T("dirt", -1.6 + .5 * h01(x, y, 16)))
+                    f.set(x, y, T("rust", -1.5 + .6 * h01(x, y, 16)))
                 else:
                     add(f, x, y, -1.3 * d * (1 - up / max(1, top)))
     return Paint(fn)
@@ -107,6 +106,16 @@ def wear(seed=1, n=.80, m="steel"):
                 f.set(x, 0, T(m, .4))
                 if h01(x, seed, 34) > .6:
                     f.set(x, 1, T("rust", -.2))
+    return Paint(fn)
+
+
+def streaks(y, every):
+    """Rain has washed soot down from the pressed line: soft, uneven, one tone at most."""
+    def fn(f):
+        for k in range(every // 2, f.w, every):
+            x, n = k + int(9 * h01(k, 1, 42)) - 4, 6 + int(8 * h01(k, 2, 43))
+            for j in range(n):
+                add(f, x, y + j, -.8 * (1 - j / n)), add(f, x + 1, y + j, -.4 * (1 - j / n))
     return Paint(fn)
 
 
@@ -146,7 +155,7 @@ def wheel(f):
         for x in range(f.w):
             q = math.hypot(x + .5 - c, y + .5 - c)
             a = math.degrees(math.atan2(y + .5 - c, x + .5 - c)) % 90
-            f.set(x, y, None if q > c + .1 else T("steel", 1) if q > c - 1.4 else T("char", -1.2) if q > c - 2.6 else T("steel", .3) if q < 2 else T("char", -.8 if 30 < a < 60 and q > 2.6 else .5))
+            f.set(x, y, None if q > c + .1 else T("steel", -.7) if q > c - 1.4 else T("char", -1.4) if q > c - 2.6 else T("steel", .3) if q < 2 else T("char", -.8 if 30 < a < 60 and q > 2.6 else .5))
 
 
 def axle(m, name, z):
@@ -181,14 +190,14 @@ def coupler(b, z, d):
     b.box((27, 19, a), (37, 29, c), f, up=k_(1) + box(4, 3, 2, 2, "ink", 0))
     a, c = sorted((z + d * 1, z + d * 3))
     for x in (17, 45):
-        b.box((x, 15, a), (x + 2, 26, c), fill("rubber", 1.2) + box(0, 8, 2, 2, "steel", 0), only=("north", "south", "east", "west"))
+        b.box((x, 18, a), (x + 2, 25, c), fill("rubber", 1.2) + box(0, -1, 2, 2, "steel", -.4), only=("north", "south", "east", "west"))
 
 
 # ---- the engine ------------------------------------------------------------------------
-NOSE = (9, 88, 17)                                               # the wedge's outer front top corner; it turns about this point
-FALL, CLOSE, TUCK = 8.3, 4.2, 8                                  # degrees: down to the tail, in to the tail, in to the top
-LONG, DEEP, VISOR, CAB = 180, 42, 20, 48                         # its length; its depth behind the cab and over the glass; where the cab ends
-SPINE = (32, 88, 12)                                             # the dark spine between the crests, on the same fall
+NOSE = (9, 91, 12)                                               # the wedge's outer front top corner; it turns about this point
+FALL, CLOSE, TUCK = 8.9, 4.1, 8                                  # degrees: down to the tail, in to the tail, in to the top
+LONG, DEEP, VISOR, CAB = 185, 34, 20, 53                         # its length; its depth behind the cab and over the glass; where the cab ends
+SPINE = (32, 91, 7)                                             # the dark spine between the crests, on the same fall
 
 
 def loco():
@@ -200,14 +209,14 @@ def loco():
     both(lambda s: engine_half(b, s))
     # frame, tank and what hangs from it
     sill = k_(.1) + edge(1.1, -.8) + bolts(y=3, pitch=8, start=5) + pocket(82, 100, y=2, w=12, h=3)
-    b.box((5, 24, 9), (59, 30, 198), k_(), east=sill, west=sill, south=k_() + edge(.8), only=("east", "west", "south", "down"))
+    b.box((5, 24, 9), (59, 30, 198), k_(), east=sill, west=sill, south=k_() + edge(.8), only=("east", "west", "south", "up", "down"))
     t = k_(.4) + frame("char", .8, 1) + vseam(13, 30) + text("DIESEL", 4, 3) + box(-7, 2, 3, 6, "ink", 0) + box(-6, 3, 1, 4, "cream", .4) + smudge(37, 7, 6, 7, -1.2, "oil")
     b.box((9, 13, 79), (55, 24, 121), k_(.2) + frame("char", .6, 1), east=t, west=t, only=("east", "west", "north", "south", "down"))
     # windscreens: two square lights in one red front, leaning out under the brow
-    front = r_(-.2) + win(3, 3, 16, 17, 9) + win(-4, 3, 16, 17, 9) + edge(-1, 0)
-    pillar = r_(-.2) + box(5, 0, 12, 30, "ink", 0)
-    b.box((11, 50, 29), (53, 72, 41), None, north=front, east=pillar, west=pillar, rot=("x", -16, (11, 50, 29)), solid=False).clean = True
-    b.box((7, 44, 11), (57, 51, 33), None, up=r_(-.1) + hseam(2) + chequer(8, 6, 42, 16) + bolts(x=2, pitch=6) + bolts(x=-3, pitch=6)).clean = True       # muzzle deck
+    front = r_(-.2) + win(3, 4, 16, 18, 9) + win(-4, 4, 16, 18, 9) + edge(-1, 0)
+    pillar = r_(-.2) + box(5, 0, 12, 30, "rubber", -.6)
+    b.box((11, 50, 23), (53, 74, 37), None, north=front, east=pillar, west=pillar, rot=("x", -14, (11, 50, 23)), solid=False).clean = True
+    b.box((7, 44, 11), (57, 51, 27), None, up=r_(-.1) + hseam(2) + chequer(8, 6, 42, 10) + bolts(x=2, pitch=6) + bolts(x=-3, pitch=6)).clean = True       # muzzle deck
     spine(m, b)
     tail(b)
     coupler(b, -3, -1), coupler(b, 194, 1)
@@ -217,15 +226,15 @@ def loco():
 def engine_half(b, s):
     # hull side: one plane from the muzzle to the tail
     n = 189
-    side = r_() + edge(.9) + swage(5) + vseam(92, 140, y0=7) + grime(9) + wear(4, .86) + door(51, 0, 15, 22) + run(100, 7, 8) + run(148, 7, 10)
+    side = r_() + edge(.9) + swage(5) + vseam(92, 140, y0=7) + grime(9) + wear(4, .86) + door(51, 0, 15, 22) + streaks(7, 21)
     side += Paint(lambda f: [f.set(74, j, T("ink", 0)) for j in (12, 13)] and None) + box(72, 10, 5, 6, "char", -.2) + box(73, 11, 3, 4, "steel", -.9)
     block(b, s, (3, SILL, 9), (12, 24, n), roll=LEAN, up=r_(.4) + edge(.3), outer=side, front=r_(-.3), back=r_(-.1) + grime(6), marks=[("128T", 168, 10)])
     # the shoulder: air for the engines, drawn in through one long louvred band
     band = k_(-.3) + edge(.9, -.4) + Paint(lambda f: [add(f, x, y, (-2, -.3, .8)[y % 3]) for x in range(f.w - 4) if x % 14 > 1 for y in range(2, f.h - 1)] and None)
     block(b, s, (8, 52, 82), (8, 10, 115), roll=SHOULDER, up=k_(.4), outer=band, back=k_(-.2))
     # the wedge: the brow over the glass, and behind the cab the full depth
-    top = r_(.15) + edge(.5) + Paint(lambda f: [add(f, 0, y, .9) for y in range(f.h)] and None) + smudge(24, 90, 16, 26, -1.1) + smudge(24, 138, 14, 22, -1)
-    seams = hseam(CAB, 100, 144)
+    top = r_(.15) + edge(.5) + Paint(lambda f: [add(f, 0, y, .9) for y in range(f.h)] and None) + smudge(24, 95, 16, 26, -1.1) + smudge(24, 143, 14, 22, -1)
+    seams = hseam(CAB, 105, 149)
     o = r_(.05) + Paint(lambda f: [add(f, x, 0, .9) for x in range(f.w)] and None)
     lip = Paint(lambda f: [(f.set(x, f.h - 1, T("char", -.6)), f.set(x, f.h - 2, T("char", 1.1)), add(f, x, f.h - 3, -.8)) for x in range(f.w)] and None)
     w = 24
@@ -233,10 +242,10 @@ def engine_half(b, s):
           front=r_(.05) + edge(1) + lip + shade(0, 0, 1, 40, .8) + bolts(x=3, pitch=5) + bolts(y=2, pitch=6, start=6), marks=[("07", 9, 7)])
     back = top + seams
     block(b, s, NOSE, (w, DEEP, LONG - CAB), FALL, CLOSE, TUCK, at=(0, 0, CAB), hang=True, solid=True, up=shift(back, CAB), front=r_(-.9),
-          outer=o + vseam(100 - CAB, 144 - CAB) + door(1, 17, 15, 40) + wear(9, .86) + run(60, 2, 12))
+          outer=o + vseam(105 - CAB, 149 - CAB) + door(1, 20, 15, 40) + wear(9, .86))
     glass = r_(-.2) + Paint(lambda f: [f.set(x, y, T("rubber", -.6) if x in (4, f.w - 3) or y > f.h - 4 else ("glass", 1 + (y > 8) + (1 if 5 <= (x + y) % 17 < 9 else 0)))
                                         for x in range(4, f.w - 2) for y in range(f.h)] and None)
-    block(b, s, NOSE, (20, 20, CAB - 14), FALL, CLOSE, TUCK, at=(2, VISOR, 14), hang=True, solid=True, outer=glass)
+    block(b, s, NOSE, (20, 22, CAB - 13), FALL, CLOSE, TUCK, at=(2, VISOR, 13), hang=True, solid=True, outer=glass)
     # muzzle: a shallow prow, calm and level, its lamps out in the corners of the beam below
     face = r_(-.1) + bolts(y=2, pitch=6) + hseam(6) + door(13, 8, 11, 11, handle=False) + grime(5)
     block(b, s, (7, 28, 5), (26, 23, 12), pitch=8, yaw=14, front=face, outer=r_(-.3) + grime(5))
@@ -284,12 +293,12 @@ def spine(m, b):
     """Radiators, two fans and two exhausts in one dark strip from the headlamp to the tail."""
     x, y, z = SPINE
     rot = ("x", FALL, SPINE)
-    top = k_(-.3) + slats() + Paint(lambda f: [f.rect(0, j, f.w, 2, T("char", .6)) for j in (0, 24, 46, 78, 88, 116, 126, 150, 182)] and None)
+    top = k_(-.3) + slats() + Paint(lambda f: [f.rect(0, j, f.w, 2, T("char", .6)) for j in (0, 28, 50, 83, 93, 121, 131, 156, 188)] and None)
     head = k_(.2) + frame("char", .7, 1) + box(1, 3, 10, 6, "ink", 1) + twin(-11, 4) \
-        + louvre(2, 12, 8, 9)
-    q = b.box((x - 6, y - 24, z), (x + 6, y, z + 188), None, up=top, side=k_(-.1), north=head, south=k_(0), rot=rot, solid=False)
+        + louvre(2, 11, 8, 9)
+    q = b.box((x - 6, y - 22, z), (x + 6, y, z + 193), None, up=top, down=k_(-1), side=k_(-.1), north=head, south=k_(0), rot=rot, solid=False)
     q.clean = True
-    for i, (n, r) in enumerate(((66, 12), (106, 10))):
+    for i, (n, r) in enumerate(((71, 12), (111, 10))):
         cowl = k_(.5) + frame("char", .9, 1) + well(r - 2)
         b.box((x - r, y - 3, z + n - r), (x + r, y + 2, z + n + r), None, up=cowl, side=k_(.2) + edge(.6), rot=rot, solid=False).clean = True
         a = math.radians(FALL)
@@ -297,7 +306,7 @@ def spine(m, b):
         o = (x, round(y + (2 * math.cos(a) - n * math.sin(a)), 4), round(z + (2 * math.sin(a) + n * math.cos(a)), 4))
         f = m.part("fan%d" % i, anim=anim("spin", o, (0, round(math.cos(a), 6), round(math.sin(a), 6)), "work", scale=400))
         f.box((x - r + 3, y + 2, z + n - r + 3), (x + r - 3, y + 3, z + n + r - 3), None, up=fan("steel", -.6, 7), rot=rot, solid=False)
-    for n in (84, 122):                                          # exhausts, flush with the crests
+    for n in (89, 127):                                          # exhausts, flush with the crests
         b.box((x - 4, y - 2, z + n - 4), (x + 4, y + 3, z + n + 4), None, up=k_(.6) + box(1, 1, 6, 6, "rust", -1.2) + box(2, 2, 4, 4, "ink", 0), side=k_(-.2) + smudge(4, 0, 6, 4, -1, "rust"), rot=rot, solid=False)
 
 
@@ -327,7 +336,7 @@ def wagon():
         axle(m, "axle%d" % i, z)
     bogie(b, 29, (11,)), bogie(b, 131, (11,))
     sill = k_(.1) + edge(1.1, -.8) + bolts(y=3, pitch=8, start=5) + pocket(64, 92, y=2, w=12, h=3)
-    b.box((5, 24, -4), (59, 30, 164), k_(), east=sill, west=sill, north=k_() + edge(.8), south=k_() + edge(.8), only=("east", "west", "north", "south", "down"))
+    b.box((5, 24, -4), (59, 30, 164), k_(), east=sill, west=sill, north=k_() + edge(.8), south=k_() + edge(.8))
     b.box((6, 30, -3), (58, 32, 163), None, up=rust(-.7) + hseam(41, 83, 125) + smudge(26, 82, 24, 80, -.8))
     b.box((26, 14, 62), (38, 24, 98), k_(.2) + frame("char", .6, 1), only=("east", "west", "north", "south", "down"))
     both(lambda s: wagon_half(b, s))
@@ -335,18 +344,18 @@ def wagon():
     inn = rust(-.4) + shade(0, 12, 60, 14, -.6)
     lip = k_(.1) + edge(1.3)
     for z0, z1, o, i in ((-4, -1, "north", "south"), (161, 164, "south", "north")):
-        b.box((7, 30, z0), (57, 53, z1), None, **{o: end, i: inn}).clean = True
+        b.box((6, 30, z0), (58, 53, z1), None, **{o: end, i: inn}).clean = True
         b.box((11, 52, z0 + (1 if z0 < 0 else 0)), (53, 60, z1 - (0 if z0 < 0 else 1)), lip, up=fill("steel", -.4), **{i: rust(-.4)})
         for x in (17, 31, 45):
             a, c = (z0 - 2, z0) if z0 < 0 else (z1, z1 + 2)
-            b.box((x, 29, a), (x + 3, 52, c), r_(.1) + edge(.6), only=(o, "east", "west", "up"))
+            b.box((x, 29, a), (x + 3, 52, c), r_(.1) + edge(.6), only=(o, "east", "west", "up")).clean = True
     coupler(b, 0, -1), coupler(b, 160, 1)
     load(m)
     return m
 
 
 def wagon_half(b, s):
-    side = r_() + edge(.9) + swage(6) + grime(9) + wear(7, .8) + run(33, 8, 10) + run(118, 8, 12)
+    side = r_() + edge(.9) + swage(6) + grime(9) + wear(7, .8) + streaks(7, 25)
     inner = rust(-.4) + shade(0, 14, 200, 14, -.6) + vseam(42, 84, 126)
     block(b, s, (3, SILL, -5), (3, 24, 170), roll=LEAN, up=r_(.4), outer=side, inner=inner, front=r_(-.1), back=r_(-.1), marks=[("W14", 91, 11), ("45T", 112, 11)])
     band = k_(0) + edge(1.2, -.5) + bolts(y=6, pitch=7, start=4) + Paint(lambda f: [f.set(x, 0, T("steel", .2 + .6 * noise(x, 2, 6, 8))) for x in range(f.w) if noise(x, 1, 7, 9) > .3] and None)
@@ -354,27 +363,35 @@ def wagon_half(b, s):
     for z in (-5, 16, 37, 58, 79, 100, 121, 142, 161):
         block(b, s, (1, SILL, z), (2, 24, 4), roll=LEAN, up=r_(.6), outer=r_(.15) + edge(.6) + Paint(lambda f: [add(f, 0, y, .4) for y in range(f.h)] and None) + bolts(y=2, pitch=2, start=1) + grime(8),
               front=r_(-.1), back=r_(-.2))
+    block(b, s, (1, SILL, 146), (1, 24, 12), roll=LEAN, at=(0, -3, 0), outer=Paint(ladder)).facet = "lrtb"
+
+
+def ladder(f):
+    """Two stiles and rungs a boot apart, cut from one sheet."""
+    for y in range(f.h):
+        for x in range(f.w):
+            f.set(x, y, T("steel", -.2 if x in (0, f.w - 1) else .3) if x in (0, f.w - 1) or y % 5 == 3 else None)
 
 
 def load(m):
     """Iron ore, heaped along the middle. A part of its own: an empty wagon leaves it out."""
     p = m.part("load")
 
-    def ore(d=0.):
+    def ore(d=0., q=0):
         def fn(f):
             for y in range(f.h):
                 for x in range(f.w):
-                    u, v = x + int(4 * noise(x, y, 5, 1)), y + int(4 * noise(x, y, 5, 2))
+                    u, v = x + int(4 * noise(x, y, 5, 1 + q)), y + int(4 * noise(x, y, 5, 2 + q))
                     a, c = u // 3, v // 3
-                    k = h01(a, c, 5)
+                    k = h01(a, c, 5 + q)
                     lit = .6 if u % 3 == 0 or v % 3 == 0 else -.5 if v % 3 == 2 else 0
-                    f.set(x, y, T("rust" if h01(a, c, 6) > .8 else "iron", d + 1 + 1.3 * k + lit * (.3 + k) + 1.6 * (noise(x, y, 12, 7) - .5)))
+                    f.set(x, y, T("rust" if h01(a, c, 6 + q) > .82 else "iron", d + 1 + 1.3 * k + lit * (.3 + k) + 1.6 * (noise(x, y, 12, 7 + q) - .5)))
         return Paint(fn)
     for s in (-1, 1):
         for z0, n, lift in ((0, 61, 0), (59, 45, 1), (102, 58, 0)):
-            block(p, s, (9, 47 + lift, z0), (21, 6, n), roll=-18, up=ore(), front=ore(-.8), back=ore(-.8), clean=True)
-    for z0, n, y in ((3, 57, 59), (56, 50, 60), (104, 53, 59)):
-        p.box((25, 44, z0), (39, y, z0 + n), None, up=ore(.2), side=ore(-.5), solid=False).clean = True
+            block(p, s, (12, 48 + lift, z0), (18, 5, n), roll=-18, up=ore(0, z0 + 20 * s), front=ore(-.8), back=ore(-.8), clean=True)
+    for z0, n, y in ((3, 57, 58), (56, 50, 59), (104, 53, 58)):
+        p.box((25, 44, z0), (39, y, z0 + n), None, up=ore(.1, z0 + 50), side=ore(.8), solid=False).clean = True
 
 
 def models():

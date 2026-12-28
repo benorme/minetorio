@@ -7,9 +7,9 @@ import math
 from kit import Model, anim
 from kit.paint import Paint
 import painters
-from painters import (T, _G, add, at, bolts, box, chequer, door, fan, fill, frame, h01, hseam, ladder, light, louvre, noise, pocket, ribs, run, shade,
-                      slots, smudge, text, vseam)
-from shapes import _cross, _dot, annulus, bar, hcyl, lug, round_cap
+from painters import (T, _G, add, bolts, box, door, fan, fill, frame, h01, hseam, ladder,
+                      light, louvre, noise, ribs, run, shade, slots, smudge, text)
+from shapes import _cross, _dot, bar, hcyl
 
 painters.PAINT.add("railred")                                    # it wears as the other paints do
 RED, K = "railred", .75
@@ -112,7 +112,7 @@ def band(b, side, p, q, z, back, w, d, proud, paint, grow=1, **kw):
     n = unit((side * (q[1] - p[1]), p[0] - q[0], 0))
     t = _cross(u, n)
     s = t if t[2] * back > 0 else tuple(-k for k in t)
-    C = [(A[k] + B[k]) / 2 + s[k] * w / 2 + n[k] * (proud - d / 2) for k in range(3)]
+    C = [(A[k] + B[k]) / 2 + s[k] * w / 2 + n[k] * (proud - d / 2) - (u[k] * grow / 2 if p == MIDL else 0) for k in range(3)]      # the upper strap stops level with the top
     return obox(b, C, t, u, w, round(L) + grow, d, paint, **kw)
 
 
@@ -209,13 +209,13 @@ def coat(S, d=0, seed=0, low=False):
         for j in range(f.h):
             for i in range(f.w):
                 z, y = S.at(i, j)
-                k = d + .55 * (noise(z, y * .35, 13, 11 + seed) - .5) + .35 * (noise(z, y * 2, 40, 12 + seed) - .5)
+                k = d + .5 * (noise(z, y * .35, 13, 11 + seed) - .5) + .3 * (noise(z, y * 2, 40, 12 + seed) - .5) + .28 * (h01(round(z), j, 13) - .5)
                 t = T(RED, k)
                 if low:
                     e = 1 - (y - LOW[1]) / 15
-                    t = T(RED, k - 1.0 * e)
-                    if h01(round(z), j, 14) < 1.1 * (e - .3) * (.3 + noise(z, y, 7, 15)):
-                        t = T("dirt", -1 + .5 * noise(z, y, 5, 16))
+                    t = T(RED, k - 1.1 * e)
+                    if e + .25 * noise(z, 0, 9, 15) + .3 * h01(round(z), j // 2, 14) > 1.12:      # brake dust and ballast, thick at the sill
+                        t = T("rust", -1.5 + .5 * noise(z, y, 5, 16)) if h01(i, j, 19) > .5 else T("dirt", -1.9)
                 f.set(i, j, t)
         if not low:                                              # rain runs, few and long
             for i in range(f.w):
@@ -230,6 +230,15 @@ def coat(S, d=0, seed=0, low=False):
 def flat(d=0, seed=0):
     """The same red on a level or upright plate."""
     return Paint(lambda f: [f.set(i, j, T(RED, d + .8 * (noise(i, j, 17, 40 + seed) - .5) + .3 * (h01(i // 2, j // 2, 41) - .5))) for j in range(f.h) for i in range(f.w)] and None)
+
+
+def within(x, y, w, h, paint):
+    """`paint` worked into what is already there, inside a rectangle."""
+    def fn(f):
+        g = paint(f.crop(x, y, w, h))
+        for j, row in enumerate(g.px):
+            f.px[y + j][x:x + w] = row
+    return Paint(fn)
 
 
 def slant(S, z, w, paint):
@@ -261,7 +270,7 @@ def glazing(f):
     for j in range(f.h):
         for i in range(f.w):
             r = (i + j) % 34
-            f.set(i, j, ("glass", 1 + (1 if j < f.h * .4 else 0) + (1 if 5 <= r < 11 or r == 13 else 0)))
+            f.set(i, j, ("glass", 1 + (2 if j < f.h * .3 else 1 if j < f.h * .62 else 0) + (1 if 5 <= r < 11 or r == 13 else 0)))
     f.rect(c - 1, 0, 2, f.h, T("rubber", .4))
     f.rect(0, 0, f.w, 1, T("rubber", 0)), f.rect(0, f.h - 1, f.w, 1, T("rubber", 0))
 
@@ -302,15 +311,15 @@ def loco():
 
     # the bar: two sloping sides to a flank, one sheet each, cut to cut
     def lower(S):
-        p = coat(S, -.35, low=True)
-        p += at(S(57, 12), 0, 12, 15, door(0, -8, 12, 22, handle=False) + box(1, -4, 10, 2, "steel", -1) + box(1, -8, 10, 2, "steel", -1))     # foot of the cab door, two toe-holds
+        p = coat(S, -.5, low=True)
+        p += within(S(57, 12), 0, 12, 15, door(0, -8, 12, 22, handle=False) + box(1, -4, 10, 2, "steel", -1) + box(1, -8, 10, 2, "steel", -1))     # foot of the cab door, two toe-holds
         for z, w in ((78, 14), (94, 14)):
-            p += at(S(z, w), 3, w, 10, door(0, 0, w, 9))
-        return p + text("SAND", S(26, 15), 6) + text("116T", S(152, 15), 5) + text("JACK", S(113, 15), 9) + shade(0, 0, 400, 1, .7)
+            p += within(S(z, w), 3, w, 10, door(0, 0, w, 9))
+        return p + text("116T", S(152, 15), 5) + shade(0, 0, 400, 1, .7)
 
     def upper(S):
-        p = coat(S) + side_glass(S, Z0 + 3, 50, 45.5, 61.5)
-        p += at(S(57, 12), 5, 12, 21, door(0, 0, 12, 30) + box(3, 3, 6, 8, "rubber", 0) + box(4, 4, 4, 6, "glass", -1))
+        p = coat(S, -.2) + side_glass(S, Z0 + 3, 50, 45.5, 61.5)
+        p += within(S(57, 12), 5, 12, 21, door(0, 0, 12, 30) + box(3, 3, 6, 8, "rubber", 0) + box(4, 4, 4, 6, "glass", -1))
         p += big("07", S(94, 14), 9) + smudge(S(140), 0, 22, 13, -1.6)
         gr = fill("char", -.2) + louvre(0, 0, 400, 26)
         return p + slant(S, JOINT + 2, 80, gr + shade(0, 0, 400, 2, -1.5) + shade(0, 24, 400, 2, 1))
@@ -318,7 +327,7 @@ def loco():
         flank(b, s, LOW, MIDL, Z0, Z1, lower).clean = True
         flank(b, s, MIDL, TOP, Z0, Z1, upper).clean = True
     hoops(b, Z0, 1, edge()), hoops(b, Z1, -1, edge())
-    hoops(b, JOINT, 1, red(.1) + bolts(x=1, pitch=5), w=4, d=2, proud=.6, grow=0, only=("south", "east", "west"))
+    hoops(b, JOINT, 1, red(-.05) + bolts(x=1, pitch=5), w=4, d=2, proud=.6, grow=0, only=("south", "east", "west"))
     sill = dark(.1) + shade(0, 0, 200, 1, .9)
     b.box((12, 23, 3), (52, 26, 179), dark(-.8), east=sill, west=sill)
     for z in (70, 118):                                          # jacking pads, where it is lifted
@@ -326,13 +335,13 @@ def loco():
 
     # roof: the cab, then a land either side of the slot the machinery sits down in
     b.box((14, RF - 3, a), (50, RF + 1, a + 4), edge(.3)).clean = True
-    b.box((14, RF - 13, a + 4), (50, RF, 62), flat(-.2), up=flat(-.1) + hseam(20) + bolts(y=22, pitch=8, start=5) + text("07", 15, 9)).clean = True
+    b.box((14, RF - 13, a + 4), (50, RF, 62), flat(-.2), up=flat(-.25) + hseam(20) + bolts(y=22, pitch=8, start=5) + text("07", 15, 9)).clean = True
     for x0, x1, o in ((14, 20, "east"), (44, 50, "west")):
-        b.box((x0, RF - 2, 62), (x1, RF, c - 5), None, up=flat(.1, x0) + bolts(x=2 if x0 < 32 else 3, pitch=9, start=4)).clean = True
+        b.box((x0, RF - 2, 62), (x1, RF, c - 5), None, up=flat(-.15, x0) + bolts(x=2 if x0 < 32 else 3, pitch=9, start=4)).clean = True
         b.box((x0, RF - 13, 62), (x1, RF, c - 14), None, only=(o,), **{o: red(-.8) + shade(0, 5, 200, 9, -.8)}).clean = True
     b.box((14, RF - 3, c - 4), (50, RF + 1, c), edge(.3)).clean = True
     b.box((20, RF - 13, 62), (44, RF - 12, c - 14), None, up=dark(-1.4))
-    b.box((20, RF - 3, j), (44, RF + 1, j + 3), red(0), up=flat(.2) + bolts(y=1, pitch=5))
+    b.box((14, RF - 3, j), (50, RF + 1, j + 3), red(0), up=flat(0) + bolts(y=1, pitch=5))
     b.box((23, RF - 12, 66), (41, RF - 3, 86), dark(.1), up=dark(.2) + frame("char", .7, 1) + louvre(2, 2, 14, 16))                              # air filter
     hcyl(b, "z", (RF - 7, 32), 7, 90, 124, lambda k: ("rust", -.6) if k in (3, 30) else ("steel", -1.3 + .5 * h01(k, 3)), (fill("char", .2), fill("char", .2)), n=8)     # silencer
     out = fill("char", .3) + smudge(6, 5, 9, 8, -1.6)
@@ -349,27 +358,28 @@ def loco():
     b.box((20, RF - 7, j + 3), (44, RF - 5, c - 8), None, up=Paint(deck))
     for i, z in enumerate((164, 189)):
         fn = m.part("fan%d" % i, anim=anim("spin", (32, 0, z), (0, 1, 0), "work", scale=400 * (1 - 2 * i)))
-        fn.box((22, RF - 5, z - 10), (42, RF - 4, z + 10), None, up=fan("steel", -1.4, 7), solid=False)
+        fn.box((22, RF - 5, z - 10), (42, RF - 4, z + 10), None, up=fan("steel", -1.5, 5), solid=False)
         b.box((20, RF - 3, z - 1), (44, RF - 2, z + 1), None, up=fill("steel", -.5), solid=False)
 
     # the face
     gl = face(b, Z0, 42, 64, 4, 60, -4, section(Paint(glazing), 42, 64))
-    lp = dark(-.4) + frame("char", .2, 1) + bolts(y=2, pitch=6, start=5) + text("07", 21, 7)
-    face(b, Z0, 24, 42, 8, 56, -1, section(lp, 24, 42), d=3, only=("south", "up"), up=dark(.5))
+    lp = flat(-.2, 3) + frame(RED, .3, 1) + bolts(y=2, pitch=6, start=5) + text("07", 21, 7)
+    face(b, Z0, 24, 42, 8, 56, -2, section(lp, 24, 42), d=3, only=("south", "up"), up=dark(.5))
     for s in (-1, 1):
         x = 32 + s * 17
         inn = 5 if s > 0 else 1                                                                    # a lit beam outside, a dark one inside it
-        face(b, Z0, 36, 40, x - 5, x + 5, 1, dark(.5), d=3, only=None, south=dark(.7) + light(6 - inn, 1, 3, 3, "sodium", 1) + box(inn + (1 if s > 0 else 0), 1, 3, 3, "steel", 1.2) + box(inn + (1 if s > 0 else 0), 3, 3, 1, "steel", -.4))
+        face(b, Z0, 36, 40, x - 5, x + 5, 0, dark(.5), d=3, only=None, south=dark(.7) + light(6 - inn, 1, 3, 3, "sodium", 1) + box(inn + (1 if s > 0 else 0), 1, 3, 3, "steel", 1.2) + box(inn + (1 if s > 0 else 0), 3, 3, 1, "steel", -.4))
         rod(b, Z0, (28 + s * 10, 44), (23 + s * 10, 56), -2, paint=fill("char", 1.8))              # wipers
         bar(b, (32 + s * 9, 26, -1), (32 + s * 7, 17, -8), fill("rubber", .8), 2)                  # brake and control hoses
-    rod(b, Z0, (16, 43), (48, 43), 2, paint=fill("steel", .4))                                     # rail to hold when cleaning the glass
-    face(b, Z0, 61, 64, 26, 38, 0, dark(.3), d=4, only=("south", "down"), south=dark(.4) + light(2, 1, 3, 2, "sodium", 1) + light(7, 1, 3, 2, "sodium", 1))
-    guard = dark(.3) + ribs(9, 1, .5) + shade(0, -1, 60, 1, 1.4)
+    rod(b, Z0, (17, 43), (47, 43), 0, paint=fill("steel", .4))                                     # rail to hold when cleaning the glass
+    face(b, Z0, 61, 64, 26, 38, -1, dark(.3), d=3, only=("south", "down"), south=dark(.4) + light(2, 1, 3, 2, "sodium", 1) + light(7, 1, 3, 2, "sodium", 1))
+    guard = dark(.3) + ribs(9, 1, .5) + box(0, -1, 60, 2, "steel", -.5) + box(0, -4, 60, 1, "char", -.8)
     face(b, Z0, 13, 26, 12, 52, 0, guard, d=3, only=None, east=dark(0), west=dark(0))
+    b.box((15, 15, -1), (49, 23, 7), dark(-.6))                                                    # its bracket
     coupler(b, 1, -1, 13)
 
     # the tail
-    face(b, Z1, 24, 64, 4, 60, -3, section(dark(-.5) + louvre(16, 4, 24, 26) + frame("char", 0, 1), 24, 64), lead=False)
+    face(b, Z1, 24, 64, 4, 60, -3, section(dark(-.5) + louvre(16, 4, 24, 26) + frame("char", 0, 1), 24, 64), lead=False, only=("south", "north"), north=section(dark(-1), 24, 64))
     for s in (-1, 1):
         x = 32 + s * 19
         face(b, Z1, 37, 41, x - 3, x + 3, -1, dark(.3), lead=False, d=2, only=None, south=dark(.2) + light(1, 1, 4, 3, "red", 0))
@@ -387,60 +397,77 @@ def loco():
 
 
 # ---- the wagon ----------------------------------------------------------------------
-W0, W1, WT = -16, 150, (28 - 20 * 10 / 26, 41 + 20 * 24 / 26)
+# Six tiles long, as the engine: the simulation couples every vehicle 7 tiles from
+# centre to centre, and then each slot is 26 to 30 px wide and the couplers meet.
+W0, W1, WT = -16, 182, (28 - 20 * 10 / 26, 41 + 20 * 24 / 26)
 
 
 def ore(seed=0, ragged=False):
-    """Broken ore: lumps a hand across, a few rusty."""
+    """Broken ore: angular lumps a hand to a forearm across, each lit on its north side."""
+    G = 4
+    pts = {}
+
+    def lump(i, j):
+        if (i, j) not in pts:
+            pts[i, j] = (i + .15 + .7 * h01(i, j, 60 + seed)) * G, (j + .15 + .7 * h01(i, j, 61 + seed)) * G, h01(i, j, 62 + seed)
+        return pts[i, j]
+
     def fn(f):
         for y in range(f.h):
             for x in range(f.w):
                 e = min(x, y, f.w - 1 - x, f.h - 1 - y)
-                if ragged and e < 5 * noise(x, y, 4, 33 + seed):
+                if ragged and e < 6 * noise(x, y, 4, 33 + seed):
                     continue
-                k = 2.4 * (noise(x, y, 2.6, 30 + seed) - .5) + .9 * (h01(x, y, 31 + seed) - .5) + (.5 if ragged else 0)
-                f.set(x, y, T("rust" if h01(x // 2, y // 2, 32) > .9 else "stone", k - .5))
+                near = sorted((math.hypot(x + .5 - p[0], y + .5 - p[1]), p) for p in (lump(x // G + a, y // G + c) for a in (-1, 0, 1) for c in (-1, 0, 1)))
+                (d0, p), (d1, _) = near[:2]
+                k = 1.6 * (p[2] - .5) + (.8 if y + .5 < p[1] - .6 else -.4) - (1.5 if d1 - d0 < .7 else 0) + (.5 if ragged else 0)
+                f.set(x, y, T("rust" if p[2] > .93 else "stone", k - .6))
     return Paint(fn)
 
 
+def chassis(m, b):
+    """What every wagon rides on: two bogies, the sill and the couplers."""
+    bogie(m, b, (16, 42), "axle_a"), bogie(m, b, (144, 170), "axle_b")
+    sill = dark(.1) + shade(0, 0, 200, 1, .9)
+    b.box((12, 23, W0 + 1), (52, 26, W1 + 1), dark(-.8), east=sill, west=sill)
+    coupler(b, W0 - 1, -1), coupler(b, W1 + 1, 1)
+
+
 def wagon():
-    m = Model("cargo-wagon", (2, 5), "none", res=32, contact=0, overhang=True, pose={"progress": .8})
+    m = Model("cargo-wagon", (2, 6), "none", res=32, contact=0, overhang=True, pose={"progress": .8})
     b = m.part("body")
-    bogie(m, b, (16, 42), "axle_a"), bogie(m, b, (112, 138), "axle_b")
+    chassis(m, b)
     y, h = round(WT[1]), round(WT[0])
 
     def lower(S):
-        return coat(S, -.35, 5, True) + shade(0, 0, 400, 1, .7) + text("22T", S(110, 11), 7)
+        return coat(S, -.5, 5, True) + shade(0, 0, 400, 1, .7) + text("22T", S(112, 11), 7)
 
     def upper(S):
-        return coat(S, 0, 5) + text("W14", S(95, 11), 8)
+        return coat(S, -.2, 5) + text("W14", S(97, 11), 8)
     ins = fill("rust", -.7) + Paint(lambda f: [add(f, i, j, 1.3 * (noise(i, j, 9, 50) - .5)) for j in range(f.h) for i in range(f.w)] and None)
     for s in (-1, 1):
         flank(b, s, LOW, MIDL, W0, W1, lower, inner=ins).clean = True
         flank(b, s, MIDL, WT, W0, W1, upper, inner=ins).clean = True
         x = 32 + s * h
-        b.box((min(x + s, x - s * 4), y - 2, round(cut(W0, y)) + 4), (max(x + s, x - s * 4), y + 1, round(cut(W1, y)) - 4), red(0), up=flat(.3, s) + bolts(x=2, pitch=9), only=("up", "east", "west"))
+        b.box((min(x + s, x - s * 4), y - 2, round(cut(W0, y)) + 4), (max(x + s, x - s * 4), y + 1, round(cut(W1, y)) - 4), red(0), up=flat(0, s) + bolts(x=2, pitch=9), only=("up", "east", "west"))
     hoops(b, W0, 1, edge(), WT), hoops(b, W1, -1, edge(), WT)
-    for i in range(1, 6):
-        hoops(b, W0 + (W1 - W0) * i / 6 - 2, 1, red(.15), WT, w=4, d=2, proud=.8, grow=0, only=("south", "east", "west"))
-    sill = dark(.1) + shade(0, 0, 200, 1, .9)
-    b.box((12, 23, -15), (52, 26, 151), dark(-.8), east=sill, west=sill)
-    b.box((12, 26, -10), (52, 27, 149), None, up=fill("rust", -.8))
+    for i in range(1, 7):
+        hoops(b, W0 + (W1 - W0) * i / 7 - 2, 1, red(0), WT, w=4, d=2, proud=.8, grow=0, only=("south", "east", "west"))
+    b.box((12, 26, W0 + 6), (52, 27, W1 - 1), None, up=fill("rust", -.8))
     for z, ld in ((W0, True), (W1, False)):
         a = round(cut(z, y)) - (0 if ld else 4)
         b.box((32 - h, y - 3, a), (32 + h, y + 1, a + 4), edge(.3)).clean = True
-        en = section(flat(-.2, 7) + ribs(12, 2, .6, start=9), 24, WT[1])
-        face(b, z, 24, WT[1], 4, 60, -2, None, lead=ld, only=("south", "north"), south=en, north=section(ins, 24, WT[1])).clean = True
-        coupler(b, z + (-1 if ld else 1), -1 if ld else 1)
+        en = section(flat(-.2, 7) + ribs(12, 2, .6, start=9), 25, WT[1])
+        face(b, z, 25, WT[1], 4, 60, -2, None, lead=ld, only=("south", "north"), south=en, north=section(ins, 25, WT[1])).clean = True
     for s, z in ((1, W0 + 12), (-1, W1 - 12)):                   # hand and foot irons, climbing with the cut
         for p, q, n in ((LOW, MIDL, 2), (MIDL, WT, 3)):
             for i in range(n):
                 k = 4 + 6 * i
                 zz = round(cut(z, p[1] + (q[1] - p[1]) * k / math.dist(p, q)))
-                plate(b, s, p, q, zz - 5, zz + 5, k, k + 1, 2, fill("steel", .5), only=("south", "up"), up=fill("steel", .8))
+                plate(b, s, p, q, zz - 4, zz + 4, k, k + 1, 2, fill("steel", -.7), only=("south", "up"), up=fill("steel", -.3))
     load = m.part("load", anim=anim("slide", (0, 0, 0), UP, "progress", scale=30))           # it fills along the slant, so it always fits
-    load.box((13, 28, -9), (51, 29, 146), None, up=ore(), solid=False)
-    load.box((18, 31, -2), (46, 32, 139), None, up=ore(3, True), solid=False)
+    load.box((13, 28, W0 + 7), (51, 29, W1 - 4), None, up=ore(), solid=False)
+    load.box((18, 31, W0 + 14), (46, 32, W1 - 11), None, up=ore(3, True), solid=False)
     return m
 
 

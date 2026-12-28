@@ -222,3 +222,42 @@ a separate part.
 Carries goods and players between orbit and ground: falls, lands, opens. Space
 family above, scorched below. Budget 300. Ancestors: an unmanned re-entry
 capsule; an air-drop container. Legs or crush feet, a hatch, a parachute can.
+
+## Batch five: what the register had missed
+
+Found on 2026-12-28 by comparing the register with everything the save lets a
+player place. The first list held only machines and rails.
+
+**Floors** (`fp-floors`): `stone-brick`, `concrete`, `hazard-concrete`,
+`refined-concrete`, `refined-hazard-concrete`. A works yard. One tile is two by
+two blocks, 32 px a tile, and a player sees hundreds of them at once under
+everything else, so they are quiet: darker and flatter than the machines on
+them, no strong grid from afar, no visible repeat over 16 by 16 tiles (several
+variants, chosen by position). Brick is laid setts; concrete is cast slabs with
+saw-cut joints and tie holes, a relative of the approved precast wall
+(`fp-stone-wall-d`); refined is a ground, sealed industrial floor. Hazard kinds
+are the same floors with worn painted warning stripes in the project's own
+paint, turned either way. Each needs an edge against grass and against the
+others, and a side face, since Minecraft shows one.
+
+**Made ground** (`fp-made-ground`): `landfill`, `foundation`, `ice-platform`,
+`space-platform-foundation`. The save has 336,455 tiles of landfill: it must
+pass as ground, tipped and rolled spoil, the calmest of all. Foundation holds
+over lava, oil and deep water: heavy caissons, seen from the side too. The ice
+platform is cut and pinned sea ice. The space platform is bare aluminium deck
+panels on a truss, in the paint of the approved space machines, with an
+underside and an edge against nothing at all.
+
+**Crops** (`fp-crops`): the plants grown from `yumako-seed`, `jellynut-seed` and
+`tree-seed` in five growth stages, and four soils in two pairs. They stand in
+rows round the approved agricultural tower (`fp-agricultural-tower`), which must
+reach them. Plants of our own invention from real botany, one clear outline
+each: say which real plants. A ripe plant must read as ripe from forty blocks.
+
+**Track** (`fp-track`): `rail-ramp`, with everything else the approved straight
+track (15) and rail support (87) still lack: both ground curves, the half
+diagonal, the diagonal straight, and the raised straight, diagonal and curves.
+The save has about 3,600 ground curves and diagonals.
+
+**Unloading bay** (`fp-unloading-bay`): `landing-pad-unloading-bay`, a sibling
+of the approved landing pad (`fp-landing-pad`, 108).

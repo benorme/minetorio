@@ -1,0 +1,56 @@
+{
+ "name": "sheet-19",
+ "title": "Field Plant: review sheet 19 (items 138 to 140)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Robot chests (pick one set; the storage chest of each is shown here)",
+   "same": true,
+   "items": [
+    {
+     "n": 138,
+     "slug": "fp-robot-chests-a",
+     "key": "storage-chest",
+     "name": "Robot chests: rugged transit case",
+     "note": "Teal lid edge, four blocks: robots put surplus here"
+    },
+    {
+     "n": 139,
+     "slug": "fp-robot-chests-b",
+     "key": "storage-chest",
+     "name": "Robot chests: steel container",
+     "note": "Teal band, stacked boxes: robots put surplus here"
+    },
+    {
+     "n": 140,
+     "slug": "fp-robot-chests-c",
+     "key": "storage-chest",
+     "name": "Robot chests: warehouse bins",
+     "note": "Warehouse bin module; full block: robots put surplus here"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-robot-chests-a/sheets/five.png",
+     "caption": "138, all five: transit case"
+    },
+    {
+     "file": "local/art-directions/fp-robot-chests-b/sheets/look-big.png",
+     "caption": "139, all five: steel container"
+    },
+    {
+     "file": "local/art-directions/fp-robot-chests-b/sheets/look-mix-eye.png",
+     "caption": "139, among machines"
+    },
+    {
+     "file": "local/art-directions/fp-robot-chests-c/sheets/look-row.png",
+     "caption": "140, all five: warehouse bins"
+    },
+    {
+     "file": "local/art-directions/fp-robot-chests-a/sheets/look-mix-eye.png",
+     "caption": "138, among machines"
+    }
+   ]
+  }
+ ]
+}

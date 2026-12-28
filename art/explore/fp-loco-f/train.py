@@ -175,6 +175,8 @@ def rail_(m):
 def knuckle(b, z, s):
     """Automatic coupler: a shank and a cast head reaching half way to the next one, two air hoses."""
     c = lambda a, e: tuple(sorted((z + s * a, z + s * e)))       # noqa: E731
+    a, e = c(-10, 0)
+    b.box((25, 18, a), (39, SILL, e), DK(0), side=DK(.1) + bolts(y=2, pitch=5), only=("east", "west", "north", "south", "down"))
     a, e = c(0, 8)
     b.box((29, 20, a), (35, 26, e), fill("iron", 0))
     a, e = c(6, 13)
@@ -201,21 +203,25 @@ def loco():
     m = Model("locomotive", (2, 6), "none", res=32, contact=0, overhang=True, pose={"work": .3})
     b = m.part("body")
     Z0, Z1 = -3, 198
-    frame(b, Z0, Z1, "96T")
+    frame(b, Z0, Z1, "96T", 166, (6, 32, 58, 84, 132, 152, 186))
     bogie(m, b, 39, "axle_a", 3, 20), bogie(m, b, 151, "axle_b", 3, 20)
-    knuckle(b, Z0 - 4, -1), knuckle(b, Z1, 1)
+    knuckle(b, Z0, -1), knuckle(b, Z1, 1)
     tank(b), plough(b, Z0)
     hood(b), cab(b), crown(m, b)
     stirrup(b, 5), stirrup(b, 113, 11), stirrup(b, 185)
     return m
 
 
-def frame(b, z0, z1, load):
-    """The sill: one deep channel from coupler to coupler, the line the whole train hangs on."""
+def frame(b, z0, z1, load, mark, strips):
+    """The sill: one deep channel from coupler to coupler, the line the whole train hangs on.
+    `mark` is where the load stencil goes and `strips` the reflectors, as z."""
     L = z1 - z0
-    s = DK(.15) + shade(0, 0, L, 1, 1.2) + shade(0, 1, L, 1, -.8) + shade(0, -1, L, 1, .5) + vseam(8 + 32 * (L // 96) - 6, L - 8 - 32 * (L // 96)) + tape(range(8, L - 10, 32), 3, 6) + text(load, 8 + 32 * (L // 64) + 13, 2)
+
+    def web(X):
+        return DK(.15) + shade(0, 0, L, 1, 1.2) + shade(0, 1, L, 1, -.8) + shade(0, -1, L, 1, .5) + vseam(X(z0 + L // 3, 2), X(z0 + 2 * L // 3, 2)) \
+            + tape([X(z, 6) for z in strips], 3, 6) + text(load, X(mark, 4 * len(load) - 1), 2)
     e = DK(.15) + shade(0, 0, 60, 1, 1.2) + bolts(y=3, pitch=6)
-    b.box((4, SILL, z0), (60, DECK, z1), DK(-1), east=s, west=s, north=e, south=e, up=DK(.2) + chequer())
+    b.box((4, SILL, z0), (60, DECK, z1), DK(-1), east=web(lambda z, w: z1 - z - w), west=web(lambda z, w: z - z0), north=e, south=e, up=DK(.2) + chequer())
 
 
 def tank(b):
@@ -224,7 +230,10 @@ def tank(b):
     sides(b, q, lambda X: DK(.5) + shade(0, 0, 60, 2, -1) + hseam(7) + bolts(y=9, pitch=6) + shade(0, -2, 60, 2, -.8) + text("DIESEL", X(80, 23), 3) + box(X(106, 4), 2, 4, 4, "valve", 1) + run(X(107, 1), 6, 8, "oil") + run(X(86, 1), 8, 6, "rust"))
     for z, z2, n in ((t0 + 6, t0 - 3, 1), (t1 - 6, t1 + 3, -1)):
         q = [(58, y0, z), (6, y0, z), (6, SILL, z2), (58, SILL, z2)]
-        plate(b, q if n > 0 else [q[1], q[0], q[3], q[2]], DK(.1) + shade(0, 0, 60, 3, -1))
+        q = q if n > 0 else [q[1], q[0], q[3], q[2]]
+        plate(b, q, DK(.1) + shade(0, 0, 60, 3, -1))
+        for i, j in ((0, 3), (1, 2)):
+            edge(b, q[i], q[j], (0, -.4, -n), (32, 20, (z + z2) / 2), 3, 3, "nlr", 0, DK(.75))
 
 
 def plough(b, z0):
@@ -236,7 +245,7 @@ def plough(b, z0):
     plate(b, [k(64 - x0, y0), k(x0, y0), k(x0, SILL), k(64 - x0, SILL)], face, back=DK(-1.5))
     for x in (x0, 64 - x0):
         edge(b, k(x, y0), k(x, SILL), NF, k(32, 20), 3, 3, "nlrb", 0, DK(.6))
-        b.box((min(x, 48), 15, 4), (max(x, 16), SILL, 5), DK(-1.4), only=("south",))
+    sides(b, [(64 - x0, y0, 6), (64 - x0, y0, k(0, y0)[2]), (64 - x0, SILL, z0), (64 - x0, SILL, 6)], DK(-.1) + shade(0, 0, 30, 1, -.8) + bolts(x=2, pitch=5))
     for x0, x1 in ((8, 14), (50, 56)):                           # ditch lamps, low and wide
         b.box((x0, 30, z0 - 2), (x1, 35, z0), DK(.3), north=DK(-1.6) + light(1, 1, 4, 3, "sodium", 0) + light(2, 1, 2, 2, "sodium", 1))
     b.box((6, 16, 192), (58, SILL, 196), DK(-.4), only=("south", "east", "west"), south=DK(-.2) + bolts(y=2, pitch=6) + shade(0, -1, 60, 1, .8))
@@ -257,7 +266,7 @@ def hood(b):
         return p + hseam(3, 18) + worn(3) + run(X(47), 12, 6) + run(X(29), 12, 5)
     sides(b, [(64 - x0, DECK, at(B, DECK)), (64 - x0, DECK, A), (64 - x1, H1, at(A, H1)), (64 - x1, H1, rear)], side)
     a, r = round(at(A, H1)), round(rear)
-    top = RED(.15) + worn(8, 0) + box(14, 4, 14, 200, "char", .2) + chequer(14, 4, 14) + shade(13, 4, 1, 200, -1.3) + shade(28, 4, 1, 200, .6) \
+    top = RED(-.2) + worn(8, 0) + box(14, 4, 14, 200, "char", .2) + chequer(14, 4, 14) + shade(13, 4, 1, 200, -1.3) + shade(28, 4, 1, 200, .6) \
         + Paint(lambda f: [f.rect(x, z, 4, 4, T("ink")) or f.rect(x + 1, z + 1, 2, 1, T("steel", .4)) for x in (4, f.w - 8) for z in (12, 60)] and None) + hseam(30, 50, 70)
     q = b.box((x1, H1 - 1, a), (64 - x1, H1, r), None, up=top)
     q.clean, q.facet = True, "lrtb"
@@ -293,16 +302,16 @@ def cab(b):
     def band(X):
         d = X(dz, 12)
         return glass() + box(d - 1, 0, 2, 20, "railred", .1) + box(d + 11, 0, 2, 20, "railred", .1) + box(d + 1, 0, 10, 1, "rubber", 0)
-    sides(b, [(64 - x, W0, at(C, W0)), (64 - x, W0, at(B, W0)), (64 - x, W1, at(B, W1)), (64 - x, W1, at(C, W1))], band, out=.3)
+    sides(b, [(64 - x, W0, at(C, W0)), (64 - x, W0, at(B, W0)), (64 - x, W1, at(B, W1)), (64 - x, W1, at(C, W1))], band, out=.5)
     a = round(at(B, H2))
-    roof = RED(.2) + worn(4, 0) + recess(17, 9, 22, 14, None, -.5) + bolts(y=3, pitch=6) + bolts(y=-4, pitch=6)
+    roof = RED(-.15) + worn(4, 0) + recess(17, 9, 22, 14, None, -.5) + bolts(y=3, pitch=6) + bolts(y=-4, pitch=6)
     q = b.box((x, H2 - 1, a), (64 - x, H2, r), None, up=roof)
     q.clean, q.facet = True, "lrtb"
     b.box((x + 3, DECK, 112), (61 - x, H2 - 2, 128), None)
     n = [(64 - x, DECK, B), (x, DECK, B), (x, H2, at(B, H2)), (64 - x, H2, at(B, H2))]
     plate(b, n, RED(0) + worn(7)).clean = True
     y0, y1 = H1 + 1, H2 - 2
-    plate(b, [(60 - x, y0, at(B, y0)), (x + 4, y0, at(B, y0)), (x + 4, y1, at(B, y1)), (60 - x, y1, at(B, y1))], glass((23,), wipe=((12, 6), (35, 6))), out=.3)
+    plate(b, [(60 - x, y0, at(B, y0)), (x + 4, y0, at(B, y0)), (x + 4, y1, at(B, y1)), (60 - x, y1, at(B, y1))], glass((23,), wipe=((12, 6), (35, 6))), out=.5)
     k = [(64 - x, DECK, C), (x, DECK, C), (x, H2, at(C, H2)), (64 - x, H2, at(C, H2))]
     plate(b, [k[1], k[0], k[3], k[2]], RED(-.6))                 # its back wall, over the engine room
     for s in (0, 1):
@@ -343,14 +352,18 @@ def crown(m, b):
         mid = (32, 74, z(74))
         for s in (0, 1):
             p1, p2, p3 = (both(p)[s] for p in ((X(FLARE), FLARE, z(FLARE)), (64, LIP, z(LIP)), (64, H3, z(H3))))
-            edge(b, p1, p2, n, mid, 4, 4, "nlrb", .8), edge(b, p2, p3, n, mid, 4, 4)
-        edge(b, (64, H3, z(H3)), (0, H3, z(H3)), n, mid, 3, 4)
+            edge(b, p1, p2, n, mid, 4, 4, "nlrb", .8), edge(b, p2, p3 if f > 0 else (p3[0], H3 - 1.8, z(H3 - 1.8)), n, mid, 4, 4)
+        if f > 0:
+            edge(b, (64, H3, z(H3)), (0, H3, z(H3)), n, mid, 3, 4)
+        else:                                                    # the rear lip is square, like a gutter
+            q = b.box((0, H3 - 3, TAIL - 2), (64, H3, TAIL), EDGE, only=("south", "down", "east", "west"), solid=False)
+            q.clean, q.facet = True, "lrtb"
     # fan deck
     zf = round(fz(H3))
     L = zt - zf
 
     def deck(f):
-        RED(.3)(f)
+        RED(0)(f)
         f.rect(3, 3, f.w - 6, f.h - 6, T("char", -.2))
         for y in range(3, f.h - 3):
             for x in range(3, f.w - 3):
@@ -359,7 +372,7 @@ def crown(m, b):
                 for cx in (18, 46):
                     q = math.hypot(x + .5 - cx, y + .5 - (L - 18))
                     if q < 14.2:
-                        f.set(x, y, T("ink") if q < 12 else T("steel", -.9))
+                        f.set(x, y, T("ink") if q < 12.3 else T("char", 1.3))
         for x0 in (12, 36):                                      # two flat exhaust ports, soot blown back from them
             f.rect(x0, 6, 16, 5, T("rust", -.6)), f.rect(x0 + 1, 7, 14, 3, T("ink"))
     q = b.box((0, H3 - 1, zf), (64, H3, zt), None, up=Paint(deck) + smudge(20, 9, 14, 7, -1) + smudge(44, 9, 14, 7, -1) + chips(6, 3, 1))
@@ -373,7 +386,7 @@ def crown(m, b):
 def wagon():
     m = Model("cargo-wagon", (2, 5), "none", res=32, contact=0, overhang=True)
     b = m.part("body")
-    frame(b, -6, 166, "60T")
+    frame(b, -6, 166, "60T", 89, (0, 29, 61, 124, 154))
     knuckle(b, -6, -1), knuckle(b, 166, 1)
     bogie(m, b, 28, "axle_a", 2, 22), bogie(m, b, 132, "axle_b", 2, 22)
     b.box((14, 17, 62), (50, SILL, 98), DK(-.2), only=("east", "west", "north", "south", "down"), east=DK(.2) + door(3, 1, 14, 9) + box(24, 3, 7, 5, "steel", -1), west=DK(.2) + door(3, 1, 14, 9) + box(24, 3, 7, 5, "steel", -1))
@@ -408,7 +421,7 @@ def wagon():
     a, z = round(Z0 - e) - 1, round(Z1 + e) + 1
     for i, (l, h) in enumerate((((0, a), (5, z)), ((59, a), (64, z)), ((5, a), (59, a + 5)), ((5, z - 5), (59, z)))):
         L = max(h[0] - l[0], h[1] - l[1])
-        b.box((l[0], Y - 2, l[1]), (h[0], Y + 2, h[1]), RED(.45) + shade(0, 0, L, 1, .4) + shade(0, -1, L, 1, -.5), up=RED(.45) + bolts(x=2, pitch=8) + chips(4, i, 5)).clean = True
+        b.box((l[0], Y - 2, l[1]), (h[0], Y + 2, h[1]), RED(.45) + shade(0, 0, L, 1, .4) + shade(0, -1, L, 1, -.5), up=RED(.1) + bolts(x=2, pitch=8) + chips(4, i, 5)).clean = True
     for q in posts:                                              # upright posts lapped over the sill, a web behind each
         for s, o in ((0, "west"), (1, "east")):
             X = lambda v, s=s: 64 - v if s else v                # noqa: E731
@@ -416,19 +429,8 @@ def wagon():
             w = [(X(3), DECK, q), (X(X0), DECK, q), (X(3), Y - 2, q)]
             w = w if s == 0 else [w[1], w[0], w[2]]
             plate(b, [(p[0], p[1], q) for p in (w[1], w[0], w[2])], RED(0)), plate(b, [(p[0], p[1], q + 4) for p in w], RED(0))
-    b.box((44, DECK, 159), (46, 50, 161), fill("char", .6), only=("east", "west", "north", "south"))         # hand brake
-    b.box((39, 45, 161), (51, 57, 162), None, south=round_cap(brakewheel(), 6, 16), north=round_cap(brakewheel(), 6, 16), solid=False).facet = "lrtb"
     stirrup(b, -4, 9), stirrup(b, 155, 9)
     return m
-
-
-def brakewheel():
-    def fn(f):
-        for y in range(f.h):
-            for x in range(f.w):
-                r = math.hypot(x + .5 - 6, y + .5 - 6)
-                f.set(x, y, T("steel", .2) if r > 4.4 or r < 1.6 or x in (5, 6) or y in (5, 6) else None)
-    return Paint(fn)
 
 
 def models():

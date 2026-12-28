@@ -83,7 +83,7 @@ def cells(facing_yaw=26, w=1500, h=1000, dist=6.4):
     """The roboport's own hive with real folded robots in its cells, more hovering over the rings and leaving."""
     qs = R.placed(port.mesh("roboport"), 4, 4, (4, 4))
     # drop the painted noses and stand-ins: keep the hive, put ours in every other cell
-    e = R.Eye(w, h, (12 * B + 2.2 * B, 3.1 * B, 14.9 * B + 2.0 * B), -14, 3, 62)
+    e = R.Eye(w, h, (15.6 * B, 3.4 * B, 21.5 * B), -20, 4, 62)
     c = R.Canvas(w, h, (*P.SKY, 255), persp=True)
     c.quads(port, e, [q for q in qs if not standin(q)])
     c.quads(lib, e, P.ground_quads(lib, "cells", lambda x, z: "grass", -20, -20, 40, 40) + P.person(lib, 3.2, 8.6))

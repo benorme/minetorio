@@ -50,6 +50,54 @@ fn silent(d: &mut Driver) -> bool {
     d.world.fluid_active() == 0 && (t.events_fired, t.woken, t.popped) == (0, 0, 0)
 }
 
+/// Runs, and then every fluid has changed by what was made, used and drawn from
+/// the lake, to the last part of a unit.
+fn accounted(d: &mut Driver, ticks: u32) -> Vec<(u64, u64)> {
+    let books = |d: &Driver| -> Vec<(u64, u64)> {
+        let rows = &d.world.stats().rows;
+        let sum = |i: usize| rows.iter().fold((0, 0), |s, r| (s.0 + r.fluid_made[i], s.1 + r.fluid_used[i]));
+        (0..d.world.protos().fluids.len()).map(sum).collect()
+    };
+    let kind = d.world.protos().entity("dredge").unwrap();
+    let dredge = d.world.entities().iter().find(|e| d.world.entities().info(e.0).unwrap().proto == kind).map(|e| e.0);
+    let (full, then) = (d.world.fluid_totals(), books(d));
+    let mut drawn = vec![0; full.len()];
+    for _ in 0..ticks {
+        d.run(1);
+        if let Some(e) = dredge {
+            drawn[d.world.fluid_view(e, 0).unwrap().fluid.idx()] += d.world.pump_moved(e).unwrap();
+        }
+    }
+    let (now, after) = (d.world.fluid_totals(), books(d));
+    let flows: Vec<_> = after.iter().zip(&then).map(|(a, b)| (a.0 - b.0, a.1 - b.1)).collect();
+    for i in 0..full.len() {
+        assert_eq!(now[i] + flows[i].1, full[i] + flows[i].0 + drawn[i], "{}", d.world.protos().fluids.name(i));
+    }
+    flows
+}
+
+#[test]
+fn boilers_and_generators_keep_books() {
+    let mut d = yard();
+    steam_plant(&mut d, 2);
+    for i in 0..8 {
+        d.build("bench-wet", i * 4, 20);
+        if i % 2 == 0 {
+            d.build("mast", i * 4 + 3, 19);
+        }
+    }
+    d.run(1);
+    for i in 0..8 {
+        let e = d.at(i * 4, 20);
+        d.recipe(e, "press-ratchet");
+        d.put(e, role::INPUT, "plate-blank", 100);
+    }
+    stoke(&mut d, 2, 3);
+    let flows = accounted(&mut d, 3000);
+    assert!(flows[VAPOUR.idx()].0 > 0 && flows[VAPOUR.idx()].1 > 0);
+    assert!(flows.iter().filter(|f| f.1 > 0).count() >= 2, "water was used too: {flows:?}");
+}
+
 /// A dredge, `n` scalders in a row and two whirlers for each. Water runs along
 /// y = 5 through the scalders, vapour up into a header and down the whirlers.
 fn steam_plant(d: &mut Driver, n: i32) {
@@ -539,7 +587,8 @@ fn drills_use_and_extract_fluid() {
     assert!(v > 0);
     ducts(&mut d, (2, 9), (3, 9));
     d.build("duct", 3, 8);
-    d.run(3000);
+    let drawn = accounted(&mut d, 3000);
+    assert!(drawn.iter().filter(|f| f.1 > 0).count() == 1, "only the auger uses any: {drawn:?}");
     assert_eq!(rejected(&mut d), []);
     let n = d.count(bin, role::MAIN, "ash");
     assert!((45..=50).contains(&n), "{n}");

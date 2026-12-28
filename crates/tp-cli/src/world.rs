@@ -8,6 +8,7 @@ use std::time::Instant;
 use tp_base::*;
 use tp_import::load::{build, Imported};
 use tp_import::verify::verify;
+use tp_import::bundle::{At, Global, Record};
 use tp_import::Bundle;
 use tp_sim::action::role;
 use tp_sim::timing::{Stage, STAGES};
@@ -214,7 +215,8 @@ fn trail(w: &mut World, ticks: u64) -> Vec<u64> {
 pub fn check_world(mut args: Args) -> Outcome {
     let b = bundle(&mut args)?;
     let a = imported(&b)?;
-    print!("{}\n{}\n", a.summary, verify(&b, &a).map_err(text)?);
+    let checked = verify(&b, &a).map_err(text)?;
+    print!("{}\n{checked}\n", a.summary);
     let mut good = true;
     let mut say = |what: &str, ok: bool| {
         println!("{}  {what}", if ok { "ok  " } else { "FAIL" });
@@ -227,14 +229,19 @@ pub fn check_world(mut args: Args) -> Outcome {
     let (full, books, then) = (wet.fluid_totals(), fluid_books(&wet), cycles(&wet));
     let edge = run_watched(&mut wet, RUN);
     println!("fluid in units over {RUN} ticks: change, and what the books do not explain");
-    for (name, change, gap) in fluid_ledger(&wet, &full, &books, &edge) {
-        println!("  {name:<24} {change:>14.1} {gap:>14.1}");
+    let rows = fluid_ledger(&wet, &full, &books, &edge);
+    for (name, change, gap) in &rows {
+        println!("  {name:<24} {:>14.1} {:>14.4}", *change as f64 / 65536.0, *gap as f64 / 65536.0);
     }
+    say("fluids are conserved", rows.iter().all(|r| r.2 == 0));
     println!("generators gave {:.1} MJ", edge.given as f64 / 1e12);
     let [all, busy, done] = fluid_crafters(&wet, &then);
     println!("{all} machines with fluid ingredients: {busy} at work after {RUN} ticks, {done} finished two crafts or more");
     println!("power after {RUN} ticks");
     power_lines(&wet).iter().for_each(|l| println!("  {l}"));
+    let (lines, sources) = against_source(&b, &checked.networks, &wet)?;
+    lines.iter().for_each(|l| println!("  {l}"));
+    say(&format!("electric networks have the sources they had: {} compared", lines.len() - 1), sources);
     drop(wet);
     let mut one = a.world;
     let mut two = imported(&b)?.world;
@@ -309,6 +316,43 @@ fn power_lines(w: &World) -> Vec<String> {
         .collect()
 }
 
+/// Each network of the source beside ours: load, and the most its sources can
+/// give, in MW. False if one side has sources and the other has not.
+fn against_source(b: &Bundle, ours: &BTreeMap<u64, u32>, w: &World) -> Result<(Vec<String>, bool), String> {
+    let (p, mut good) = (w.grid().power(), true);
+    let mw = |j: f64| j * 60.0 / 1e6;
+    let mut lines = vec!["network: load and most supply in MW, in the source and here".to_string()];
+    // Switches join networks that the source lists one by one, each with the
+    // flow of them all.
+    let mut groups: BTreeMap<u64, (tp_import::model::PowerFlow, BTreeSet<u32>)> = BTreeMap::new();
+    b.read_global(Global::Electric, &mut |_: &At<'_>, r: &Record<'_>| {
+        if let Record::ElectricNetwork(n) = r {
+            if let (Some(flow), Some(id)) = (&n.flow, ours.get(&n.id)) {
+                groups.entry(n.group).or_insert_with(|| (flow.clone(), BTreeSet::new())).1.insert(*id);
+            }
+        }
+        Ok(())
+    })
+    .map_err(text)?;
+    for (id, (flow, nets)) in &groups {
+        if nets.iter().any(|n| w.surface(p.surface_of(tp_power::NetId(*n))).is_some_and(|s| s.has_free_power())) {
+            continue;
+        }
+        let nets = || nets.iter().map(|n| tp_power::NetId(*n));
+        let load = nets().map(|n| p.demand(n).iter().sum::<u64>()).sum::<u64>() as f64 / 1e6;
+        // Accumulators apart: what they can give depends on their charge.
+        let most = nets().map(|n| p.capacity(n) + p.flow(n).solar_available).sum::<u64>() as f64 / 1e6;
+        let theirs = (
+            flow.primary_demand + flow.secondary_demand + flow.tertiary_demand,
+            flow.primary_output + flow.secondary_output + flow.solar_output,
+        );
+        good &= (most > 0.0) == (theirs.1 > 0.0);
+        lines.push(format!("  {id:>6} {:>9.2} {:>9.2}   {:>9.2} {:>9.2}", mw(theirs.0), mw(theirs.1), mw(load), mw(most)));
+    }
+    good &= groups.len() > 0;
+    Ok((lines, good))
+}
+
 pub fn power(mut args: Args) -> Outcome {
     let ticks = args.number("--ticks")?.unwrap_or(1);
     let mut w = load(world_file(&args)?)?;
@@ -320,33 +364,26 @@ pub fn power(mut args: Args) -> Outcome {
 
 // --- fluids -------------------------------------------------------------------
 
-/// Fluid that crossed the edge of what the statistics follow, by machine, in
-/// 1/65536 unit over a run.
+/// What offshore pumps drew from the ground, by fluid in 1/65536 unit, which is
+/// in no statistics, and the energy generators gave, micro-joules.
 #[derive(Default)]
 struct FluidEdge {
-    /// Drawn from the ground by offshore pumps.
     drawn: BTreeMap<FluidId, u64>,
-    /// Made by boilers.
-    boiled: BTreeMap<FluidId, u64>,
-    /// Used by boilers and by generators, worked out from heat, in units.
-    spent: BTreeMap<FluidId, f64>,
-    /// Energy generators gave, micro-joules.
     given: u64,
 }
 
 fn run_watched(w: &mut World, ticks: u64) -> FluidEdge {
     let mut e = FluidEdge::default();
     let protos = w.protos().clone();
-    let of = |w: &World, c: Class| -> Vec<EntityId> {
+    let of = |c: Class| -> Vec<EntityId> {
         w.entities().iter().map(|x| x.0).filter(|i| w.entities().locate(*i).is_some_and(|l| l.0 == c)).collect()
     };
-    let output = |w: &World, id: EntityId| {
-        let p = w.entities().info(id).map(|i| i.proto);
-        let boxes = p.map_or(&[][..], |p| &protos.entities[p.idx()].fluid_boxes);
-        (boxes.iter().position(|b| b.role == 2), boxes.iter().any(|b| b.role != 2))
+    let takes = |id: &EntityId| {
+        let p = w.entities().info(*id).map(|i| i.proto);
+        p.is_some_and(|p| protos.entities[p.idx()].fluid_boxes.iter().any(|b| b.role != 2))
     };
-    let (pumps, boilers, generators) = (of(w, Class::Pump), of(w, Class::Boiler), of(w, Class::Generator));
-    let offshore: Vec<_> = pumps.into_iter().filter(|p| !output(w, *p).1).collect();
+    let (mut offshore, generators) = (of(Class::Pump), of(Class::Generator));
+    offshore.retain(|p| !takes(p));
     let mut events = Vec::new();
     for _ in 0..ticks {
         w.tick();
@@ -357,48 +394,21 @@ fn run_watched(w: &mut World, ticks: u64) -> FluidEdge {
                 *e.drawn.entry(v.fluid).or_default() += w.pump_moved(p).unwrap_or(0);
             }
         }
-        for &b in &boilers {
-            let made = w.boiler_view(b).map_or(0, |v| v.made);
-            if let Some(v) = output(w, b).0.filter(|_| made > 0).and_then(|k| w.fluid_view(b, k)) {
-                *e.boiled.entry(v.fluid).or_default() += made;
-                let heat = |f: FluidId| protos.fluids[f.idx()].heat_capacity as f64;
-                if let Some(from) = w.fluid_view(b, 0).filter(|v| v.fluid.is_some()) {
-                    *e.spent.entry(from.fluid).or_default() += made as f64 / 65536.0 * heat(v.fluid) / heat(from.fluid);
-                }
-            }
-        }
-        for &g in &generators {
-            let given = w.generator_view(g).map_or(0, |v| v.given);
-            e.given += given;
-            let Some(v) = w.fluid_view(g, 0).filter(|v| given > 0 && v.fluid.is_some()) else { continue };
-            let info = w.entities().info(g).expect("a generator");
-            let tp_sim::proto::EntityData::Generator { max_temp, effectivity, .. } = &protos.entities[info.proto.idx()].data else { continue };
-            let f = &protos.fluids[v.fluid.idx()];
-            let warm = (v.temp as f64 / 100.0).min(*max_temp) - f.default_temp;
-            *e.spent.entry(v.fluid).or_default() += given as f64 / (f.heat_capacity as f64 * warm * effectivity);
-        }
+        e.given += generators.iter().filter_map(|g| w.generator_view(*g)).map(|v| v.given).sum::<u64>();
     }
     e
 }
 
-/// What each fluid gained or lost that nothing explains, in units, with what the
-/// plain bookkeeping says. What boilers and generators use follows from heat;
-/// fluid that drills use up is in no book.
-fn fluid_ledger(w: &World, before: &[u64], books: &[i128], e: &FluidEdge) -> Vec<(String, f64, f64)> {
-    let p = w.protos();
-    let now = w.fluid_totals();
-    let units = |v: i128| v as f64 / 65536.0;
-    let mut rows = vec![];
-    for (i, (name, _)) in p.fluids.iter().enumerate() {
-        let f = FluidId(i as u16);
+/// What each fluid gained or lost, and how much of that neither the statistics
+/// nor the offshore pumps account for, in 1/65536 unit.
+fn fluid_ledger(w: &World, before: &[u64], books: &[i128], e: &FluidEdge) -> Vec<(String, i128, i128)> {
+    let (now, made) = (w.fluid_totals(), fluid_books(w));
+    let row = |(i, (name, _)): (usize, (&str, &tp_sim::proto::FluidProto))| {
         let change = now[i] as i128 - before[i] as i128;
-        let known = fluid_books(w)[i] - books[i] + e.drawn.get(&f).copied().unwrap_or(0) as i128 + e.boiled.get(&f).copied().unwrap_or(0) as i128;
-        if now[i] > 0 || before[i] > 0 {
-            let spent = e.spent.get(&f).copied().unwrap_or(0.0);
-            rows.push((name.to_string(), units(change), units(change - known) + spent));
-        }
-    }
-    rows
+        let known = made[i] - books[i] + e.drawn.get(&FluidId(i as u16)).copied().unwrap_or(0) as i128;
+        (change != 0 || known != 0).then(|| (name.to_string(), change, change - known))
+    };
+    w.protos().fluids.iter().enumerate().filter_map(row).collect()
 }
 /// Made less used, by the statistics.
 fn fluid_books(w: &World) -> Vec<i128> {

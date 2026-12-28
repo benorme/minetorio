@@ -2,7 +2,8 @@
 
     scripts/verify.sh [--quick] [--java] [--art] [--bundle <dir>] [--ticks N]
 
-Run it from inside the checkout to be judged; a path to another checkout's copy
+The parts run side by side, so their progress lines mix; the timing run comes last,
+alone. Run it from inside the checkout to be judged; a path to another checkout's copy
 works too. It ends with one table and `ACCEPT` or `REJECT`, and exits with 1 if
 any step failed. Progress is printed above the table, full logs are in the
 folder named below it.

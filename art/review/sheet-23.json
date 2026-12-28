@@ -1,0 +1,48 @@
+{
+ "name": "sheet-23",
+ "title": "Field Plant: review sheet 23 (items 155 to 157)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Nuclear reactor (pick one): one uranium green, one dominant shape",
+   "same": true,
+   "items": [
+    {
+     "n": 155,
+     "slug": "fp-reactor-a",
+     "key": "nuclear-reactor",
+     "name": "Reactor: open pool",
+     "note": "Open-pool reactor; a fuel bridge crosses the pool its core lights"
+    },
+    {
+     "n": 156,
+     "slug": "fp-reactor-b",
+     "key": "nuclear-reactor",
+     "name": "Reactor: ribbed vessel",
+     "note": "Ribbed pressure vessel; the core shows through a slot by every rib"
+    },
+    {
+     "n": 157,
+     "slug": "fp-reactor-c",
+     "key": "nuclear-reactor",
+     "name": "Reactor: split block",
+     "note": "Split critical-assembly machine; four jaws open on the green core"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-review/pics/reactor-155.png",
+     "caption": "155: four joined, by day and by night"
+    },
+    {
+     "file": "local/art-review/pics/reactor-156.png",
+     "caption": "156: four joined, by day and by night"
+    },
+    {
+     "file": "local/art-review/pics/reactor-157.png",
+     "caption": "157: four joined, by day and by night"
+    }
+   ]
+  }
+ ]
+}

@@ -78,7 +78,6 @@ def fed():
 def plant():
     """Two joined, heat pipes to two exchangers, turbine, centrifuge, assembler."""
     its = [(KEY, (1, 1), 0, 0, None), (KEY, (6, 1), 0, 0, {"work": 12})]
-    its += [("heat-pipe", (x, 5), 0, 10, None) for x in (11, 12)] + [("heat-exchanger", (13, 4), 4, 0, None)] if False else []
     its += [("heat-pipe", (3, z), 0, 5, None) for z in (6, 7)] + [("heat-pipe", (8, z), 0, 5, None) for z in (6, 7)]
     its += [("heat-exchanger", (2, 8), 0, 0, None), ("heat-exchanger", (7, 8), 0, 0, None)]
     its += [("centrifuge", (12, 1), 0, 0, None), ("assembling-machine-3", (12, 6), 0, 0, None), ("steam-turbine", (11, 10), 0, 0, None), ("electric-furnace", (5, 11), 0, 0, None), ("substation", (1, 12), 0, 0, None)]
@@ -109,11 +108,41 @@ VIEWS = {
     "eyenight": lambda: eye((1, 1), (11.2, 1.6, 13.0), -40, 14, True, people=[(6, 9.4)]),
     "foot": lambda: eye((1, 1), (7.6, 1.6, 11.3), -18, 12, people=[(5.4, 9.6)]),
     "footnight": lambda: eye((1, 1), (7.6, 1.6, 11.3), -18, 12, True, people=[(5.4, 9.6)]),
+    "across": lambda: eye((1, 1), (3.0, 1.6, 17.5), 20, 6, w=1100, h=620, fov=50, people=[(6, 9.6)]),
+    "acrossnight": lambda: eye((1, 1), (3.0, 1.6, 17.5), 20, 6, True, w=1100, h=620, fov=50, people=[(6, 9.6)]),
     "fedeye": lambda: eye((1, 1), (12.4, 1.6, 12.6), -42, 6, pl=fed()),
     "quadeye": lambda: eye((2, 2), (15.6, 1.6, 19.5), -32, 12, people=[(8, 14.5)]),
     "fly": lambda: eye((1, 1), (10.6, 14, 12.4), -42, -42),
     "flynight": lambda: eye((1, 1), (10.6, 14, 12.4), -42, -42, True),
 }
+
+
+def idle(draw):
+    """What the game would draw at rest: the light turned down to a third."""
+    keep = {n: (lib.dir / n).read_bytes() for n in (KEY + ".png", KEY + "_e.png")}
+    lit, im = (Image.open(lib.dir / (KEY + s + ".png")).convert("RGBA") for s in ("_e", ""))
+    dim = Image.merge("RGBA", (*[lit.getchannel(c).point(lambda v: round(v * .36)) for c in "RGB"], lit.getchannel("A")))
+    im.paste(dim, (0, 0), lit.getchannel("A")), im.save(lib.dir / (KEY + ".png")), dim.save(lib.dir / (KEY + "_e.png"))
+    lib.tex.clear(), lib.crops.clear(), lib.sprites.clear()
+    pic = draw()
+    for n, b in keep.items():
+        (lib.dir / n).write_bytes(b)
+    lib.tex.clear(), lib.crops.clear(), lib.sprites.clear()
+    return pic
+
+
+def moves():
+    """Four moments of the bridge's crossing and the rods' stroke."""
+    ims = [iso((1, 1), 1, work=w) for w in (0, 6, 12, 17)]
+    im = Image.new("RGB", (ims[0].width * 2, ims[0].height * 2), P.BG)
+    for i, q in enumerate(ims):
+        im.paste(q, (i % 2 * q.width, i // 2 * q.height))
+    return im
+
+
+VIEWS["moves"] = moves
+VIEWS["idle"] = lambda: idle(lambda: iso((1, 1), 2, people=[(6, 9.6)]))
+VIEWS["idlenight"] = lambda: idle(lambda: iso((1, 1), 2, True, people=[(6, 9.6)]))
 
 
 def fullscene(dark):

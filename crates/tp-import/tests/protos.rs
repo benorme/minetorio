@@ -61,6 +61,20 @@ fn small_set_parses_to_exact_integers() {
     assert_eq!(p.qualities[p.quality("fine").unwrap().idx()].power, 16_000);
 }
 
+/// Molten ground and nothing at all both collide like water as well.
+#[test]
+fn lava_and_the_void_are_told_from_water_and_earth() {
+    let tile = |layers: &str| {
+        let text = format!(r#"{{"tile": {{"x": {{"collision_mask": {{"layers": {{{layers}}}}}}}}}}}"#);
+        parse(&text).unwrap().tiles[0].ground
+    };
+    assert_eq!(tile(r#""water_tile": true"#), 6);
+    assert_eq!(tile(r#""water_tile": true, "lava_tile": true"#), 8);
+    assert_eq!(tile(r#""water_tile": true, "ground_tile": true, "empty_space": true"#), 9);
+    assert_eq!(tile(r#""water_tile": true, "ground_tile": true, "out_of_map": true"#), 9);
+    assert_eq!(tile(r#""ground_tile": true"#), 1);
+}
+
 #[test]
 fn bad_input_is_an_error_not_a_panic() {
     assert!(parse("[]").is_err());

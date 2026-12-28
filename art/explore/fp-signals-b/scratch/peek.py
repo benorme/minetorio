@@ -63,3 +63,5 @@ if __name__ == "__main__":
     v = [(24.4, 16.2, -62, 0), (16.6, 17.4, 40, 0), (22.8, 18.6, -8, 0), (10, 15.4, 88, -4)]
     ims = [eye(*a) for a in v] + [eye(*a, night=True) for a in v[:2]] + [eye(17.6, 13, 88, -10, y=3.6), eye(17.6, 13, 88, -10, y=3.6, night=True)]
     sheet(ims, 1940, "peek-eye.png")
+    a, b, c = pl.iso(2).crop((900, 640, 2700, 1340)), eye(17.6, 13, 88, -10, 895, 500, 3.6), eye(16.6, 17.4, 40, -4, 895, 500, night=True)
+    sheet([a, b, c], 1800, "junction.png")
