@@ -567,3 +567,25 @@ fn a_platform_under_way_a_pod_and_an_asteroid_carry_on() {
     assert!(now > pos && slower < speed, "{:?}", p.view);
     assert_eq!((held(&i.world), i.world.pods().count()), (55, 0));
 }
+
+#[test]
+fn a_cliff_runs_as_it_ran() {
+    let c = Copy::new("cliff");
+    let b = Bundle::open(&c.0).unwrap();
+    let mut i = tp_import::load::build(&b).unwrap();
+    let ways: Vec<_> = i.world.cliffs().map(|(id, way)| (i.world.entities().info(id).unwrap().pos, tp_sim::view::shape::CLIFF[way as usize - 1])).collect();
+    assert_eq!(ways, [(Pos::new(7680, 1536), "west-to-east")]);
+    let subject = "cliffs, their place and the way they run";
+    let v = tp_import::verify::verify(&b, &i).unwrap();
+    assert_eq!((v.different.count(subject), v.same.contains_key(subject)), (0, true), "{v}");
+    // One that is gone is noticed.
+    let id = i.world.cliffs().next().unwrap().0;
+    let kind = tp_sim::action::ActionKind::Mine { entity: id };
+    i.world.push_action(tp_sim::action::Action { tick: i.world.now(), player: PlayerId(0), seq: 1 << 20, kind }).unwrap();
+    i.world.tick();
+    assert_eq!(tp_import::verify::verify(&b, &i).unwrap().different.count(subject), 1);
+    // A way that nobody knows is reported and not guessed at.
+    c.edit(ENTITIES, "west-to-east", "west-to-west");
+    let i = tp_import::load::build(&Bundle::open(&c.0).unwrap()).unwrap();
+    assert_eq!((i.world.cliffs().count(), i.summary.waiting["cliffs that run a way unknown here"]), (0, 1));
+}

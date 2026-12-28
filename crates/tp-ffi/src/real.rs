@@ -33,6 +33,7 @@ impl Real {
             dir: info.dir,
             quality: info.quality.0,
             shape: self.shape(id),
+            off_grid: self.world.cliff(id).is_some(),
         };
         Some((s, info))
     }

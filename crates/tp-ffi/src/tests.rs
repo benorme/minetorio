@@ -2204,6 +2204,27 @@ fn static_looks_carry_joints_wires_and_stops() {
     assert_eq!(shapes, [SHAPE_EAST, SHAPE_WEST | SHAPE_SOUTH, SHAPE_NORTH, 0, 0]);
 }
 
+/// A cliff tells the way it runs, and where it is to the last bit: the rim of a
+/// crater is off the grid. All others are told as they stand on their tiles.
+#[test]
+fn a_cliff_is_told_as_it_lies() {
+    assert_eq!(tp_sim::view::shape::CLIFF.len(), SHAPE_CLIFF_WAYS as usize);
+    let p = Arc::new(protos());
+    let mut b = tp_sim::WorldBuilder::new(p.clone(), 1);
+    let surface = b.surface("moor", Pos::new(0, 0), Default::default());
+    let mut put = |x, y| {
+        let proto = p.entity("trough").unwrap();
+        b.entity(tp_sim::entity::EntityInfo { pos: Pos::new(x, y), proto, surface, dir: Dir::N, quality: QualityId(0), force: ForceId(0) }).unwrap()
+    };
+    let (rim, plain) = (put(2701, 733), put(5133, 733));
+    assert!(b.cliff(rim, "south-to-west"));
+    let r = real::Real::new(b.finish());
+    let mut k = tp_base::Writer::default();
+    r.chunk(0, 0, 0, &mut k);
+    let told: Vec<_> = (0..2).map(|i| CHUNK_TILES_BYTES + 4 + i * ENTITY).map(|e| (u32_at(&k.buf, e), u32_at(&k.buf, e + 6), u32_at(&k.buf, e + 10), u16_at(&k.buf, e + 16))).collect();
+    assert_eq!(told, [(rim.0, 2701, 733, 11), (plain.0, 5248, 640, 0)]);
+}
+
 /// Every order in which one writer and one reader can take their steps: the
 /// protocol of `Triple`, step by atomic step.
 #[test]

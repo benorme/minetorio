@@ -138,6 +138,8 @@ pub trait Sink {
     /// What the air has done to a tree: its leaves, 1 for all of them, and how
     /// grey it is, which older exports do not tell. Trees have no unit number.
     fn tree(&mut self, stage: u32, grey: Option<u32>) -> Take;
+    /// Which way a cliff runs, such as "north-to-east". They have no unit number.
+    fn cliff(&mut self, way: &str) -> Take;
     /// Classes the sim has no design for yet, whole: turrets, gates, vehicles,
     /// creatures, farms, platform parts, markers, lamps and speakers.
     fn special(&mut self, unit: u64, entity: &Entity<'_>) -> Take;
@@ -250,6 +252,9 @@ fn entity(e: &Entity<'_>, s: &mut impl Sink) -> Take {
     }
     if let Class::Scenery { tree_stage: Some(stage), tree_grey, .. } = &e.class {
         return s.tree(*stage, *tree_grey);
+    }
+    if let Class::Scenery { cliff: Some(way), .. } = &e.class {
+        return s.cliff(way);
     }
     if unit == 0 {
         return Ok(());
@@ -434,6 +439,7 @@ impl Sink for Discard {
         combinator(u: u64, p: Option<&CombinatorParams<'_>>, b: Option<&ControlBehavior<'_>>);
         loose_item(p: Pos, s: ItemStack);
         tree(s: u32, g: Option<u32>);
+        cliff(w: &str);
         special(u: u64, e: &Entity<'_>);
         creature(u: u64, c: &Conduct);
         movement(u: u64, v: Velocity);
