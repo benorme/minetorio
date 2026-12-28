@@ -259,6 +259,19 @@ class GoldenWireTest {
 		}
 
 		for (Schedule.Kind kind : Schedule.Kind.values()) {
+			if (kind.platform >= 0) {
+				Schedule.Stop place = new Schedule.Stop("");
+				place.place = 2;
+				place.wait.add(new Schedule.Wait(true, kind));
+				Schedule up = new Schedule();
+				up.stops.add(place);
+				same(Action.setPlatformSchedule(ENTITY, up, 0), in -> Action.setPlatformSchedule(ENTITY, Schedule.readPlatform(in), in.i32()));
+			}
+
+			if (kind.train < 0) {
+				continue;
+			}
+
 			Schedule.Stop stop = new Schedule.Stop("a \u00fc b");
 			stop.wait.add(new Schedule.Wait(true, kind));
 			Schedule s = new Schedule();

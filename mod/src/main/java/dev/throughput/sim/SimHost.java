@@ -7,6 +7,7 @@ import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
+import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.Bodies;
@@ -20,6 +21,7 @@ import dev.throughput.world.Surfaces;
 import dev.throughput.world.Terrain;
 import dev.throughput.world.Tiles;
 import dev.throughput.world.WorldSync;
+import dev.throughput.world.SimMenu;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
@@ -671,6 +673,15 @@ public final class SimHost implements AutoCloseable {
 					Layout.AC_SET_PRIORITY, Layout.AC_LAUNCH_ROCKET, Layout.AC_SET_SILO,
 					Layout.AC_SET_SPACE_REQUESTS, Layout.AC_SET_COLLECTOR -> {
 				if (mayTouch(player, b.getInt())) {
+					send(player, action);
+				}
+			}
+			case Layout.AC_SET_PLATFORM_SCHEDULE, Layout.AC_SET_PLATFORM_PAUSED, Layout.AC_SEND_PLATFORM -> {
+				// They name the platform, and are given at its hub.
+				EntityDetail hub = player.containerMenu instanceof SimMenu m && mayTouch(player, m.entity) ? entity(m.entity) : null;
+				Part.Ship ship = hub == null ? null : hub.part(Part.SHIP);
+
+				if (ship != null && ship.id() == b.getInt()) {
 					send(player, action);
 				}
 			}

@@ -33,6 +33,7 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 	public static final Part<Silo> SILO = new Part<>(Layout.PART_SILO, Silo::read);
 	public static final Part<Turret> TURRET = new Part<>(Layout.PART_TURRET, Turret::read);
 	public static final Part<Dock> DOCK = new Part<>(Layout.PART_DOCK, Dock::read);
+	public static final Part<Ship> SHIP = new Part<>(Layout.PART_PLATFORM, Ship::read);
 	public static final Part<Collector> COLLECTOR = new Part<>(Layout.PART_COLLECTOR, Collector::read);
 
 	/** {@code works} is false while its condition holds it. */
@@ -184,6 +185,23 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 				int key = i.i32();
 				return new Requests.Filter(key & 0xFFFF, key >> 16 & 0xFF, i.i32(), Requests.NO_MAX);
 			}));
+		}
+	}
+
+	/**
+	 * The platform a hub is of. {@code place} is where it is, -1 on the way {@code ahead}, of which {@code done} in 1/2^32 is
+	 * behind it; {@code speed} in 1/2^32 of a distance unit a tick; {@code current} is a row of its orders.
+	 */
+	public record Ship(int id, String name, int state, boolean paused, int place, int ahead, long done, long speed, long mass, long thrust, int current,
+			Schedule schedule) {
+		public static final List<String> STATES = List.of("Waiting", "About to leave", "On its way", "Paused", "No orders", "No way there", "No thrust",
+				"Not built yet", "Asked for", "Coming up");
+		public static final int NO_WAY = 5;
+		public static final int NO_THRUST = 6;
+
+		static Ship read(Bytes.In in) {
+			return new Ship(in.i32(), in.string(), in.u8(), in.bool(), in.id16(), in.id16(), Integer.toUnsignedLong(in.i32()), in.i64(), in.i64(), in.i64(), in.i32(),
+					Schedule.readPlatform(in));
 		}
 	}
 

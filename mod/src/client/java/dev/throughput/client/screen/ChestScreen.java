@@ -5,12 +5,15 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Requests;
+import dev.throughput.nat.Schedule;
 import dev.throughput.sim.Action;
 import dev.throughput.world.SimMenu;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Items;
 import org.jspecify.annotations.Nullable;
 
 /** All of a chest's places, and below them what robots may bring to it or take. */
@@ -35,6 +38,74 @@ final class ChestScreen extends SimScreen {
 		EntityDetail.Inventory inv = d.inventory(Layout.ROLE_MAIN);
 		return used(inv) == 0 ? Grey.DIM : used(inv) == inv.slots().size() ? Grey.WAITS : Grey.GOES;
 	}
+
+	@Override
+	protected List<Page> pages(EntityDetail d, Protos p) {
+		Page hub = new Page("Contents", Icons.NONE, false, this::main);
+		return d.has(Part.SHIP) ? List.of(hub, new Page("Orders", Icons.own(Items.CLOCK), true, this::orders)) : List.of(hub);
+	}
+
+	// ---- the orders of the platform it is the hub of ----
+
+	private Part.@Nullable Ship ship() {
+		return this.detail == null ? null : this.detail.part(Part.SHIP);
+	}
+
+	private final OrdersPage orders = new OrdersPage() {
+		@Override
+		Schedule now() {
+			return ship() == null ? new Schedule() : ship().schedule();
+		}
+
+		@Override
+		int current() {
+			return ship() == null ? 0 : ship().current();
+		}
+
+		@Override
+		void change(Consumer<Orders> how) {
+			edit(Part.SHIP, s -> Action.setPlatformSchedule(s.id(), s.schedule(), s.current()), s -> {
+				Orders o = new Orders(s.schedule(), s.current());
+				how.accept(o);
+				return Action.setPlatformSchedule(s.id(), o.schedule, o.current);
+			});
+		}
+
+		@Override
+		void go(int stop) {
+			push(Action.sendPlatform(ship().id(), now().stops.get(stop).place));
+		}
+
+		@Override
+		String title(Protos p, Schedule.Stop s) {
+			return Icons.place(p, s.place);
+		}
+
+		@Override
+		Picker choose(Protos p, Consumer<Schedule.Stop> then) {
+			return Picker.place(p, null, to -> {
+				Schedule.Stop s = new Schedule.Stop("");
+				s.place = to;
+				then.accept(s);
+			});
+		}
+
+		@Override
+		boolean knows(Schedule.Kind kind) {
+			return kind.platform >= 0;
+		}
+	};
+
+	private void orders(Ui ui, EntityDetail d, Protos p) {
+		Part.Ship s = d.part(Part.SHIP);
+		boolean stuck = s.state() == Part.Ship.NO_WAY || s.state() == Part.Ship.NO_THRUST;
+		String where = s.place() >= 0 ? "At " + Icons.place(p, s.place())
+				: String.format(Locale.ROOT, "%.0f%% of the way to %s, %.0f km/s", s.done() / 42949672.96, Icons.place(p, s.ahead()), Math.abs(s.speed()) / 4294967296.0 * 60);
+		this.orders.build(ui, p, s.name() + ": " + Part.Ship.STATES.get(s.state()), stuck ? Grey.RED : Grey.TEXT, where, s.paused() ? "Paused" : "Automatic",
+				s.paused() ? "Follow the orders" : "Stay where it is", () -> push(Action.setPlatformPaused(s.id(), !s.paused())));
+	}
+
+	// ---- what it holds ----
 
 	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
