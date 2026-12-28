@@ -401,6 +401,9 @@ public final class Layout {
 	public static final int BELT_LINKED = 4;
 	public static final int BELT_LANE_SPLITTER = 5;
 
+	/** A pump that draws from the tile before it, not from a pipe. */
+	public static final int PUMP_GROUND = 1;
+
 	public static final int PF_BELT = 1;
 	public static final int PF_ARM = 2;
 	public static final int PF_ANIMATED = 4;

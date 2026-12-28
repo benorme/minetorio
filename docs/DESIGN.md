@@ -784,6 +784,10 @@ takes the prototypes and what has been researched from an export or a world file
 - *Drills* mine what lies below them. When one is built, the server looks down its area to the bottom of the
   world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
   tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.
+- *Pumps* draw from Minecraft's water. Before a pump is built or turned, the server looks at the tile it draws
+  from (`Shore`): still water from edge to edge, at most three blocks down, nothing solid above it. It tells the
+  core of that one tile (`SetTiles`), all the core ever knows of tiles there; the client looks the same way for
+  its outline. The water is not used up, and a pump goes on if somebody takes it away later.
 - *Drawing.* Chunk meshes ask for the sheet at their own height. Belts, arms and other moving things are
   drawn for the sheet nearest to the player only.
 - *Multiplayer.* Nothing of this is known to a client alone, and all of it reaches the core as actions of
@@ -854,8 +858,8 @@ chord between its joints, its frames turned to the line; the core sends the angl
   block (`Ground.MADE`); coloured refined concrete is drawn without its colour.
 - Liquid under foundation and ice platform is not one block lower, as their art would like
   (`art/field/README.md`): a lake has one level, and a bank a block high could not be climbed.
-- In an ordinary world: no pumps at Minecraft's water, no steps between sheets, no way yet to turn
-  Minecraft's items into the factory's or back, and an ore block dug by hand under a drill is still counted.
+- In an ordinary world: no steps between sheets, no way yet to turn Minecraft's items into the factory's
+  or back, no oil, and an ore block dug by hand under a drill is still counted, as is water taken from a pump.
 - Lake beds next to land made later keep their depth, so they meet it in a wall, not a slope.
 
 ## 16. Fluids (`tp-fluid`)

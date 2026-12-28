@@ -14,6 +14,7 @@ import dev.throughput.world.Obstacles;
 import dev.throughput.world.Planet;
 import dev.throughput.world.Relief;
 import dev.throughput.world.Scale;
+import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Terrain;
 import dev.throughput.world.Tiles;
@@ -647,7 +648,15 @@ public final class SimHost implements AutoCloseable {
 					this.ledger.wish(this.players.id(player), item == Layout.NO_ITEM ? -1 : item, this.world.now());
 				}
 			}
-			case Layout.AC_MINE, Layout.AC_ROTATE, Layout.AC_SET_RECIPE, Layout.AC_SET_FILTER, Layout.AC_SET_BAR, Layout.AC_FLIP,
+			case Layout.AC_ROTATE -> {
+				int entity = b.getInt();
+
+				if (mayTouch(player, entity)) {
+					turn(entity, Byte.toUnsignedInt(b.get()));
+					send(player, action);
+				}
+			}
+			case Layout.AC_MINE, Layout.AC_SET_RECIPE, Layout.AC_SET_FILTER, Layout.AC_SET_BAR, Layout.AC_FLIP,
 					Layout.AC_SET_SPLITTER, Layout.AC_SET_INSERTER, Layout.AC_WIRE_SIGNAL, Layout.AC_WIRE_COPPER, Layout.AC_SET_CONTROL,
 					Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_FILTERING, Layout.AC_SET_PUMP_FILTER, Layout.AC_SET_REQUESTS,
 					Layout.AC_SET_REQUEST_RULES, Layout.AC_SET_STORAGE_FILTER, Layout.AC_MARK_DECONSTRUCT, Layout.AC_SET_STOP,
@@ -698,13 +707,40 @@ public final class SimHost implements AutoCloseable {
 			return;
 		}
 
-		if (!Obstacles.clear(level, what.y(), new ChunkData.Entity(-1, what.proto(), what.x(), what.z(), what.dir(), what.quality(), 0), p, (x, z) -> false)) {
+		ChunkData.Entity e = new ChunkData.Entity(-1, what.proto(), what.x(), what.z(), what.dir(), what.quality(), 0);
+
+		if (!Obstacles.clear(level, what.y(), e, p, (x, z) -> false)) {
 			player.sendOverlayMessage(Component.literal(reason(Layout.REJECT_BLOCKED)).withStyle(ChatFormatting.GOLD));
+			return;
+		}
+
+		if (dry(player, what.y(), e, p)) {
 			return;
 		}
 
 		this.waiting.add(new Waiting(player.getUUID(), name, what, this.server.getTickCount()));
 		tell(Action.openSurface(name));
+	}
+
+	/** Before a machine is turned: a pump will draw from another tile. */
+	private void turn(int entity, int dir) {
+		EntityDetail d = entity(entity);
+		Protos.EntityProto p = d == null ? null : this.protos.entity(d.entity().proto());
+
+		if (p != null && Shore.draws(p)) {
+			ChunkData.Entity e = d.entity();
+			this.sync.draw(d.surface(), new ChunkData.Entity(e.id(), e.proto(), e.x(), e.z(), dir, e.quality(), e.shape()));
+		}
+	}
+
+	/** In an ordinary world a pump needs Minecraft's water before it, and the player is told so. */
+	private static boolean dry(ServerPlayer player, int y, ChunkData.Entity e, Protos.EntityProto p) {
+		if (!Shore.draws(p) || Shore.wet(player.level(), y, e)) {
+			return false;
+		}
+
+		player.sendOverlayMessage(Component.literal("A pump needs still water in front of it").withStyle(ChatFormatting.GOLD));
+		return true;
 	}
 
 	/** Goes on with what waited for a surface. */
@@ -748,12 +784,18 @@ public final class SimHost implements AutoCloseable {
 			return;
 		}
 
+		if (Surfaces.sheet(surface) != null && dry(player, Surfaces.partY(surface), e, p)) {
+			return;
+		}
+
 		// The core must know what is so here before it is asked to build.
 		this.sync.touch(surface, e.minX(p), e.minZ(p), e.width(p), e.depth(p));
 		this.sync.tell(surface);
 
 		if (p.entityClass() == Layout.CLASS_DRILL) {
 			this.sync.prospect(surface, e, p.variant());
+		} else if (Shore.draws(p)) {
+			this.sync.draw(surface, e);
 		}
 
 		Ledger.Stack cost = null;

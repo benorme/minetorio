@@ -674,7 +674,8 @@ pub const TABLE_TILES: u32 = 0;
 pub const TABLE_ITEMS: u32 = 1;
 /// w u8, h u8 (tiles, facing north), height u8 (blocks), flags u8 (PF_*),
 /// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),
-/// variant u8 (BELT_* for belts, the side of the square a drill works in tiles, else 0),
+/// variant u8 (BELT_* for belts, the side of the square a drill works in tiles,
+/// PUMP_GROUND for a pump that draws from the ground, else 0),
 /// filter_slots u16
 pub const TABLE_ENTITIES: u32 = 2;
 /// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles), day_phase u32
@@ -723,6 +724,9 @@ pub const BELT_SPLITTER: u8 = 2;
 pub const BELT_LOADER: u8 = 3;
 pub const BELT_LINKED: u8 = 4;
 pub const BELT_LANE_SPLITTER: u8 = 5;
+
+/// A pump that draws from the tile before it, not from a pipe.
+pub const PUMP_GROUND: u8 = 1;
 
 pub const PF_BELT: u8 = 1;
 pub const PF_ARM: u8 = 2;

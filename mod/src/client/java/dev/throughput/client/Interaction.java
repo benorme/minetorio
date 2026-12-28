@@ -17,6 +17,7 @@ import dev.throughput.sim.PlacePayload;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Obstacles;
 import dev.throughput.world.Scale;
+import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Volume;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -248,6 +249,10 @@ public final class Interaction {
 		int y = Surfaces.of(mc.level) >= 0 ? Surfaces.PART_Y : level(mc.level, hit);
 		ThroughputClient.View view = ThroughputClient.view(mc.level, y);
 		boolean clear = Obstacles.clear(mc.level, y, e, p, (px, pz) -> view != null && view.statics().peekAt(view.surface(), px, pz) != null);
+
+		if (Surfaces.of(mc.level) < 0 && Shore.draws(p)) {
+			clear &= Shore.wet(mc.level, y, e);
+		}
 
 		for (int cz = e.minZ(p); cz < e.minZ(p) + d; cz++) {
 			for (int cx = e.minX(p); cx < e.minX(p) + w; cx++) {

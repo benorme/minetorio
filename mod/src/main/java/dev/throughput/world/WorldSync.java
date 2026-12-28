@@ -208,6 +208,33 @@ public final class WorldSync {
 		}
 	}
 
+	/** In an ordinary world: has the sim told whether there is water before a pump about to be built or turned. */
+	public void draw(int surface, ChunkData.Entity e) {
+		Surfaces.Sheet s = Surfaces.sheet(surface);
+		ServerLevel level = s == null ? null : this.server.getLevel(s.dimension());
+		int water = this.host.protos().tiles.stream().map(Protos.TileProto::name).toList().indexOf(Shore.WATER);
+
+		if (level == null || water < 0) {
+			return;
+		}
+
+		int x = Shore.intakeX(e);
+		int z = Shore.intakeZ(e);
+		int is = Shore.wet(level, s.y(), e) ? water : Layout.TILE_NONE;
+		ChunkData known = this.host.chunk(surface, x >> 5, z >> 5).data();
+
+		if (known.tile(x, z) != is) {
+			int[] tiles = new int[Layout.CHUNK * Layout.CHUNK];
+
+			for (int i = 0; i < tiles.length; i++) {
+				tiles[i] = known.tile((x >> 5 << 5) + i % Layout.CHUNK, (z >> 5 << 5) + i / Layout.CHUNK);
+			}
+
+			tiles[ChunkData.index(x, z)] = is;
+			this.host.tell(Action.setTiles(surface, x >> 5, z >> 5, tiles));
+		}
+	}
+
 	/** A tile has nothing left; in an ordinary world the blocks of ore below it are stone from now on. */
 	public void spent(int surface, int x, int z, String resource) {
 		Surfaces.Sheet s = Surfaces.sheet(surface);

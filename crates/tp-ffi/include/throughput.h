@@ -420,6 +420,7 @@ extern "C" {
 #define TP_BELT_LOADER 3
 #define TP_BELT_LINKED 4
 #define TP_BELT_LANE_SPLITTER 5
+#define TP_PUMP_GROUND 1
 #define TP_PF_BELT 1
 #define TP_PF_ARM 2
 #define TP_PF_ANIMATED 4

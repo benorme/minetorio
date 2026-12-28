@@ -123,6 +123,7 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		String file = System.getProperty("throughput.test.ordinary");
 
 		if (file != null) {
+			steam(Path.of(file));
 			hills(Path.of(file));
 		}
 	}
@@ -555,6 +556,62 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		}
 
 		Throughput.LOG.info("ORDINARY a line on ore in a world with hills: all well");
+	}
+
+	/** Minecraft's own water through a pump into a boiler, and its steam into an engine that runs a drill. */
+	private void steam(Path file) {
+		TestWorldSave save;
+		this.ox = 10;
+		this.oz = 20;
+
+		try (TestSingleplayerContext g = this.context.worldBuilder().create()) {
+			this.game = g;
+			save = g.getWorldSave();
+			this.y = host(s -> s.overworld().getHeight(Heightmap.Types.MOTION_BLOCKING, 8, 8));
+			begin(file);
+			here("fill " + at(block(-3, -2, -6)) + " " + at(block(8, -1, -1).offset(1, 0, 1)) + " minecraft:water");
+			here("fill " + at(block(4, -3, 2)) + " " + at(block(8, -2, 6).offset(1, 0, 1)) + " minecraft:iron_ore");
+			this.context.waitTicks(4);
+
+			// The outline tells beforehand, facing the water and away from it.
+			hold("offshore-pump", 2);
+			stand(0.5, 0, 4, 0.5, -0.1, 0.6);
+			this.context.waitFor(mc -> Interaction.ghost(mc) != null);
+			check(this.context.computeOnClient(mc -> Interaction.ghost(mc).clear()), "a pump can stand at the shore");
+			stand(0.5, 0, -0.1 + 0.3, 0.5, -0.1, 3.5);
+			this.context.waitFor(mc -> Interaction.ghost(mc) != null);
+			check(!this.context.computeOnClient(mc -> Interaction.ghost(mc).clear()), "but not inland");
+			ask("offshore-pump", 0, 3, 0);
+			this.context.waitTicks(10);
+			check(at(0, 3) == null, "nor is it built there");
+
+			place("offshore-pump", 0, 0, 0);
+
+			for (int z = 1; z < 10; z++) {
+				place("pipe", 0, z, 0);
+			}
+
+			place("boiler", 1, 8, 0);
+			place("steam-engine", 1, 3, 0);
+			place("medium-electric-pole", 4, 7, 0);
+			place("electric-mining-drill", 5, 3, EAST);
+			place("iron-chest", 8, 4, 0);
+			put(1, 8, Layout.ROLE_FUEL, "coal", 20);
+			until("steam runs a drill", 60, () -> inside(8, 4, "iron-ore") >= 2);
+			stand(-5, 5, 12, 2.5, 0, 3);
+			shot("steam");
+			stand(3.5, 1, -4, 0.5, 0, 0.5);
+			shot("steam-pump");
+		}
+
+		try (TestSingleplayerContext g = save.open()) {
+			this.game = g;
+			this.context.waitFor(mc -> mc.level != null && ThroughputClient.any() != null);
+			int had = inside(8, 4, "iron-ore");
+			until("and still does in the world opened again", 60, () -> inside(8, 4, "iron-ore") > had);
+		}
+
+		Throughput.LOG.info("ORDINARY a pump at Minecraft's own water: all well");
 	}
 
 	/** Lowest tile, height to stand on and unevenness of the flattest dry 14 by 8 tiles near a place. */
