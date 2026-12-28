@@ -18,8 +18,8 @@ Two things only the owner can allow, both once:
 - **Hosts**, in the settings of the cloud environment. Allowed since 2026-12-28 in the environment these figures come
   from; another environment needs them again: `maven.fabricmc.net`, `libraries.minecraft.net`, `piston-meta.mojang.com`,
   `piston-data.mojang.com`, `resources.download.minecraft.net`.
-- **Pushing.** Reading works because the repository is public. A push is refused with 403 until the Claude GitHub App is
-  installed on the repository: <https://github.com/apps/claude/installations/select_target>. What a session has not
+- **Pushing.** Reading works because the repository is public. A push was refused with 403 until the owner had installed the
+  Claude GitHub App on the repository (done on 2026-12-28): <https://github.com/apps/claude/installations/select_target>. What a session has not
   pushed is lost when its machine is put away.
 
 ## The machine
@@ -45,11 +45,27 @@ here together takes about 3 GB of disk.
 | `scripts/verify.sh --java --art` | runs, ends in **REJECT** | 356 s with nothing built (then without Java, which had no hosts yet); 175 s with Rust built, Java included | 4.6 GB | Rust, rules and Java pass; art alone fails, see below; the save's steps are skipped without a bundle |
 | `runClientGameTest -Ponly=InteractionClientTest` | yes | 67 s, or 114 s with the native library still to build | 5.4 GB | passes; its 31 pictures were looked at and are right |
 | `runClientGameTest -Ponly=FactoryClientTest` | yes | 115 s | 5.1 GB | passes; the approved art is drawn as it should be |
+| `runClientGameTest -Ponly=ScreensClientTest` | yes | 93 s | 3.9 GB | passes; its 15 pictures are right. Circuits and power only: the other screens need the real factory (`-Pscreens`) |
+| `runClientGameTest -Ponly=OrdinaryClientTest` | starts, and **fails** | 33 s; 77 s once mended | 4.6 GB | `refused for another reason: [80]`: a fault of the test, see below |
+| `runClientGameTest -Ponly=TwoPlayersTest` | starts, and **fails** | 82 s; 43 s once mended | 4.2 GB | `did not happen: a robot builds where somebody stands`: the same fault |
+| two games at once, each `InteractionClientTest` in a clone of its own | yes | 104 s for both, against 67 s for one | 8.3 GB | both pass, with the same pictures |
 | `runView` with a small world | yes | 142 s for three places | 5.7 GB | for the pictures a second |
 
 **Pictures a second**, in a window of 854 by 480: 16 at eye level over wild ground, 13 from afar and 12 from above
 (`runView -Pherd=0 -Pdistance=12`, the game running freely). The game tests report 36 in the gallery and 22 with 7,479
 items on belts, but they hold the game in step. That is enough for pictures and for tests, not for judging speed.
+
+**Two tests fail because of the tests, not of the cloud.** Since `e3c2f22` the players' force in `yard.tps` is no longer number 0,
+which is now the enemy's. Three lines still build for force 0 "as a robot would", and the core refuses that with 80, `REJECT_WRONG_FORCE`:
+`OrdinaryClientTest.java:270` and `TwoPlayersTest.java:216` and `217`, on `main` of 2026-12-28 (`c6e04e1`) as well. With 255 (no force named, so the
+sender's own) as the last number of `Action.build` both pass here; tried in a clone, not changed on this branch.
+
+## How much at once
+
+Two games side by side are fine, and a fifth faster than one after the other. Each needs a checkout of its own, since the test's folder is
+emptied at every start; Gradle's folder can be shared. The four cores are then fully used (load 8) and the game's server falls up to 8 seconds
+behind, which these tests bear. So: two agents that play the game, or one that plays and one that writes. A third game would come near 12 of
+the 15 GB, by calculation, and only wait for the processor. Do not measure times with anything beside it.
 
 ## The game without a screen
 
@@ -106,9 +122,8 @@ Cannot:
 - `JAVA_HOME` points to Java 21, even with 25 installed, and Loom then says `Dependency requires at least JVM runtime version 25`.
   The script writes `org.gradle.java.home` into `~/.gradle/gradle.properties`; nothing in the repository changes.
 - `HandsOff` uses a library that the game brings along on a Mac only. Elsewhere `mod/build.gradle` adds it to compile against.
-- Run one heavy thing at a time: `verify.sh` alone keeps all four cores busy, and with a game beside it would need some 10 of the 15 GB.
+- `verify.sh` alone keeps all four cores busy. With a game beside it, it would need some 10 of the 15 GB; that was not tried.
 
 ## Not tried
 
-The other in-game tests (`TwoPlayersTest`, `OrdinaryClientTest`, `ScreensClientTest`, the tours), a jar with `-Pship`, more than one agent
-on a machine, larger windows, and the script as the environment's own setup script, which would run before a session begins.
+The tours and `-Pordinary` (they need a real factory), a jar with `-Pship`, more than two games on a machine, larger windows, and the script as the environment's own setup script, which would run before a session begins.
