@@ -1107,6 +1107,7 @@ mod tests {
             limit: 0,
             belt_stack: 1,
             wire_limit: 0,
+            fire: fire::NO_FIRE,
         };
         let swing = |c: Cold| hunt::swing_ticks(hunt::aim(c.pickup), hunt::aim(c.drop), &c);
         assert_eq!([(0.04, 0.1), (0.02, 0.05), (0.05, 0.1), (0.013, 0.035)].map(|(t, r)| swing(cold(t, r))), [12, 24, 9, 38]);
