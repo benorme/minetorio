@@ -176,27 +176,6 @@ fn a_patient_arm_leaves_with_a_full_hand_only() {
     assert!(got.len() >= 5 && got.iter().all(|&n| n == 5), "{got:?}");
 }
 
-#[test]
-fn a_patient_arm_waits_over_a_belt_too() {
-    let mut d = belt_line(12);
-    d.build("bin", 1, -1);
-    d.build("claw-slow", 1, 0);
-    d.build_dir("claw-patient", 8, 0, Dir::S);
-    d.build("bin", 8, -1);
-    d.run(1);
-    let (from, to) = (d.at(1, -1), d.at(8, -1));
-    d.put(from, role::MAIN, "ratchet", 13);
-    for _ in 0..3000 {
-        d.run(1);
-        assert_eq!(d.count(to, role::MAIN, "ratchet") % 5, 0);
-    }
-    assert_eq!(d.count(to, role::MAIN, "ratchet"), 10);
-    // Three are in the hand and stay there; more of them set it going again.
-    d.put(from, role::MAIN, "ratchet", 2);
-    d.run(600);
-    assert_eq!(d.count(to, role::MAIN, "ratchet"), 15);
-}
-
 /// Lava, or the space around a platform: an arm over it throws its whole hand
 /// away and has room for ever.
 #[test]

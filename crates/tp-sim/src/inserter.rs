@@ -57,7 +57,9 @@ const TIMER: u8 = 16;
 const WORKING: u8 = 32;
 /// Look at lane 1 first.
 const RIGHT_FIRST: u8 = 64;
-/// Leaves with a full hand only.
+/// Leaves with a full hand only, between two machines or chests. VERIFY: what
+/// it does at a belt or over bare ground is not recorded; there it goes as any
+/// other arm does.
 const PATIENT: u8 = 128;
 
 const DROP_BIT: u8 = 1 << token::DROP;
@@ -149,6 +151,12 @@ state_struct! {
 }
 
 impl Hot {
+    /// Whether it waits for a full hand where it stands. Its source is not a
+    /// belt or the ground: those have ways of their own.
+    #[inline]
+    fn is_patient(&self) -> bool {
+        self.flags & (PATIENT | DST_LANE) == PATIENT && self.dst < GROUND
+    }
     /// Both ends, as `ground::pile_of` reads them.
     pub(crate) fn ends(&self) -> [u32; 2] {
         [self.src[0], self.dst]
@@ -645,7 +653,7 @@ impl World {
             // hand is not full yet and this arm waits for that.
             let goal = if h.dst == NOTHING { 0 } else { self.inserter_goal(&h, h.item, h.quality) };
             if goal > 0 {
-                if h.flags & PATIENT == 0 || self.inserter_fill(i, for_lab, goal) {
+                if !h.is_patient() || self.inserter_fill(i, for_lab, goal) {
                     self.inserter_swing(i, ToDrop, at);
                 }
                 return;
@@ -675,7 +683,7 @@ impl World {
             let got = self.inv.remove_last(&mut self.ents, inv, n, item, q);
             let h = &mut self.inserters.hot[i];
             (h.item, h.quality, h.count) = (item, q, got as u8);
-            if got < n && h.flags & PATIENT != 0 && !self.inserter_fill(i, for_lab, n) {
+            if got < n && h.is_patient() && !self.inserter_fill(i, for_lab, n) {
                 return;
             }
             return self.inserter_swing(i, ToDrop, at);

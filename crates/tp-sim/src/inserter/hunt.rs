@@ -257,8 +257,7 @@ impl World {
                 }
             }
         }
-        let patient = h.flags & PATIENT != 0;
-        if target.is_none() && wanting && h.count > 0 && !patient && self.now >= h.job.end {
+        if target.is_none() && wanting && h.count > 0 && self.now >= h.job.end {
             self.inserters.hunts[i] = u;
             return self.inserter_swing(i, ToDrop, at);
         }
@@ -312,7 +311,7 @@ impl World {
         if !wanting {
             return self.inserter_wait_target(&h);
         }
-        let mut soonest = if h.count > 0 && !patient { h.job.end.saturating_sub(self.now) as u32 } else { u32::MAX };
+        let mut soonest = if h.count > 0 { h.job.end.saturating_sub(self.now) as u32 } else { u32::MAX };
         let mut waits = h.waits;
         for k in (0..2).filter(|k| h.lanes & 1 << k != 0) {
             let net = &mut self.belts[s].net;

@@ -47,14 +47,13 @@ impl World {
             return self.inserter_stand(i);
         }
         let more = h.count > 0 && goal > 0;
-        let patient = h.flags & PATIENT != 0;
-        if more && !patient && self.now >= h.job.end {
+        if more && self.now >= h.job.end {
             return self.inserter_swing(i, ToDrop, at);
         }
         self.inserter_working(i, more);
         self.inserter_drive(i, self.inserters.cold[i].draw_idle);
         self.sleep_link(h.id, 0, inv, WaitKind::InvAdd);
-        if more && !patient {
+        if more {
             self.inserter_look_in(i, (h.job.end - self.now) as u32);
         } else if refused || h.count > 0 {
             self.inserter_wait_target(&h);
