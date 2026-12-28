@@ -7,6 +7,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.Seen;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.ActionPayload;
 import dev.throughput.sim.SimEvent;
@@ -61,6 +62,11 @@ public interface SimClient {
 	 * needs them from its server, or fields would never thin out for it.
 	 */
 	Statics fresh(int surface, int cx, int cz);
+
+	/** What the player's own side has seen of a surface. May wait for the core: not for the client's own thread. */
+	default @Nullable Seen seen(int surface) {
+		return null;
+	}
 
 	NativeWorld.Stats stats();
 

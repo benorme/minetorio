@@ -3,7 +3,6 @@ package dev.throughput.world;
 import dev.throughput.nat.Land;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
@@ -120,20 +119,12 @@ public final class FieldBlock extends Block {
 		return step > 0 ? s.setValue(RICH, step - 1) : bare(s);
 	}
 
-	/** Out of a block that stays, to where there is room: up, if nothing is on it. */
+	/** Into the bag. The block stays and one digs on at the same spot, so what popped out of it would lie about, a third of it out of reach. */
 	@Override
 	public void playerDestroy(ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity entity, ItemStack with) {
 		player.awardStat(Stats.BLOCK_MINED.get(this));
 		player.causeFoodExhaustion(0.005F);
-		Direction out = Direction.UP;
-
-		for (Direction d : new Direction[] {Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.UP}) {
-			out = level.getBlockState(pos.relative(d)).isSolidRender() ? out : d;
-		}
-
-		for (ItemStack s : getDrops(state, level, pos, entity, player, with)) {
-			popResourceFromFace(level, pos, out, s);
-		}
+		getDrops(state, level, pos, entity, player, with).forEach(s -> Dig.bag(player, s));
 	}
 
 	/** What is there when the ore is gone. */

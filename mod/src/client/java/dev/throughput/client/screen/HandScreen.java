@@ -7,10 +7,14 @@ import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ForceDetail;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
+import dev.throughput.sim.Exchange;
 import dev.throughput.sim.HandPayload;
 import dev.throughput.sim.HandsPayload;
 import dev.throughput.sim.Handiwork;
+import dev.throughput.world.FactoryLand;
+import dev.throughput.world.Surfaces;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,7 +37,9 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jspecify.annotations.Nullable;
 
 /** Making things by hand: what one knows how to make, what one has enough for, and what is being made. */
@@ -159,7 +165,7 @@ public final class HandScreen extends Screen {
 		for (Protos.RecipePart i : r.in()) {
 			int have = this.stock.getOrDefault(i.id(), 0);
 			boolean made = have < i.min() && this.can.contains(recipe);
-			out.add(Component.literal("  " + i.min() + " " + Icons.itemName(p, i.id(), p.baseQuality) + (made ? " (made on the way)" : have < i.min() ? " (you have " + have + ")" : ""))
+			out.add(Component.literal("  " + i.min() + " " + called(p, i.id()) + (made ? " (made on the way)" : have < i.min() ? " (you have " + have + ")" : ""))
 					.withColor(made ? Style.AMBER : have < i.min() ? Style.RED : Style.TEXT));
 		}
 
@@ -201,15 +207,42 @@ public final class HandScreen extends Screen {
 		int[] open = IntStream.range(0, n).filter(t -> !p.techs.get(t).deed().lab() && f.research().techs().get(t).level() == 0
 				&& p.techs.get(t).needs().stream().allMatch(o -> f.research().techs().get(o).level() > 0)).limit(2).toArray();
 
-		for (int i = 0; i < open.length; i++) {
-			this.ui.fit(LEFT, 186 + i * 11, INNER, deed(p, p.techs.get(open[i]).deed()) + ": " + Icons.techName(p, open[i]), Style.DIM);
+		if (open.length == 0 && f.research().current() < 0) {
+			this.ui.text(LEFT, 186, "New things come out of a lab now:", Style.TEXT);
+			this.ui.text(LEFT, 197, "put science in and choose one there", Style.TEXT);
 		}
+
+		if (open.length > 0 && Hands.now().jobs().isEmpty()) {
+			this.ui.text(LEFT, 174, "What opens new things:", Style.DIM);
+		}
+
+		for (int i = 0; i < open.length; i++) {
+			Protos.Deed d = p.techs.get(open[i]).deed();
+			Part.TechState s = f.research().techs().get(open[i]);
+			// The core counts, and of a single thing there is nothing to count.
+			String what = d.count() > 1 && d.kind() == Layout.TRIGGER_MAKE ? s.done() * s.units() / 65536 + " of " + d.count() + " " + things(p, d) : deed(p, d);
+			this.ui.fit(LEFT, 186 + i * 11, INNER, what + ": " + Icons.techName(p, open[i]), Style.TEXT);
+		}
+	}
+
+	/** What the factory calls something, and what it is called in the bag if that is another name. */
+	private static String called(Protos p, int item) {
+		String ours = Icons.itemName(p, item, p.baseQuality);
+		int land = Surfaces.of(Minecraft.getInstance().level);
+		// In a factory brought over from elsewhere the bag has the factory's own.
+		Item minecraft = land < 0 || FactoryLand.wild(land) ? Exchange.minecraft(p.item(item).name()) : null;
+		String theirs = minecraft == null ? ours : minecraft == Items.OAK_LOG ? "any log" : new ItemStack(minecraft).getHoverName().getString();
+		return theirs.equals(ours) ? ours : ours + " (" + theirs + ")";
+	}
+
+	private static String things(Protos p, Protos.Deed d) {
+		return d.what().stream().limit(3).map(i -> d.kind() == Layout.TRIGGER_MAKE ? Icons.itemName(p, i, p.baseQuality)
+				: Names.of(Names.Kind.ENTITY, p.entities.get(i).name()).getString()).collect(Collectors.joining(" or "));
 	}
 
 	/** What a technology is given for that no lab does. */
 	static String deed(Protos p, Protos.Deed d) {
-		String things = d.what().stream().limit(3).map(i -> d.kind() == Layout.TRIGGER_MAKE ? Icons.itemName(p, i, p.baseQuality)
-				: Names.of(Names.Kind.ENTITY, p.entities.get(i).name()).getString()).collect(Collectors.joining(" or "));
+		String things = things(p, d);
 		String ores = d.ores().stream().map(o -> Names.of(Names.Kind.ENTITY, p.resources.get(o).name()).getString()).collect(Collectors.joining(" or "));
 		return switch (d.kind()) {
 		case Layout.TRIGGER_MAKE -> "Make " + d.count() + " " + things;

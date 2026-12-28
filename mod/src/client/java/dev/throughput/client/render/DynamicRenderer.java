@@ -333,7 +333,7 @@ public final class DynamicRenderer {
 	}
 
 	/** Which of the game's chunks under a sim chunk a tile is in. */
-	private static int cell(int tileX, int tileZ) {
+	static int cell(int tileX, int tileZ) {
 		int per = Layout.CHUNK / Scale.GAME_CHUNKS;
 		return (tileZ & Layout.CHUNK - 1) / per * Scale.GAME_CHUNKS + (tileX & Layout.CHUNK - 1) / per;
 	}
@@ -562,7 +562,7 @@ public final class DynamicRenderer {
 		layers();
 		herd(frame.tick(), cam);
 		shots(view, frame.tick());
-		plumes(cam);
+		plumes(level, frame.tick(), cam);
 		move(view, frame, cam, ahead, seconds);
 		this.worst[2] = Math.max(this.worst[2], System.nanoTime() - built);
 		this.lastTick = frame.tick();
@@ -571,7 +571,15 @@ public final class DynamicRenderer {
 		this.frameNanos = System.nanoTime() - start;
 	}
 
-	/** Draws all of it, inside the game's own pass. */
+	/** Draws smoke and the like, which one can see through, at the end of the game's own pass. */
+	public void drawLoose(LevelRenderPassRenderContext context) {
+		if (this.shown != null && !this.drawn.isEmpty()) {
+			this.plumes.draw(context.renderPass(), this.blockTextures, RenderSystem.getModelViewMatrixCopy(),
+					new Vector3f((float) (this.anchorX - this.camera.x), (float) (this.y - this.camera.y), (float) (this.anchorZ - this.camera.z)), this.clock);
+		}
+	}
+
+	/** Draws all of it but for that, inside the game's own pass. */
 	public void drawKept(LevelRenderPassRenderContext context) {
 		if (this.shown == null || this.drawn.isEmpty() && !this.cold) {
 			return;
@@ -584,7 +592,6 @@ public final class DynamicRenderer {
 		this.instances.drawParts(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.still, this.running, this.moving);
 		this.herd.draw(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.ahead);
 		this.shots.draw(context.renderPass(), this.blockTextures, modelView, offset, this.clock);
-		this.plumes.draw(this.shots, context.renderPass(), this.blockTextures, modelView, offset, this.clock);
 		this.instances.drawThings(context.renderPass(), this.itemTextures, modelView, offset, this.clock, this.carried, this.handled);
 		int n = this.still.vertices() + this.running.vertices();
 		WireMesh.begin(context.renderPass(), this.blockTextures);
@@ -715,6 +722,12 @@ public final class DynamicRenderer {
 		}
 	}
 
+	/** Which of the game's chunks under a sim chunk are on screen, as {@link #cell} counts them, one bit each. */
+	int built(int cx, int cz) {
+		Chunk c = this.chunks.get(BlockPos.asLong(cx, 0, cz));
+		return c == null ? 0 : c.arrival.cells();
+	}
+
 	/** Whether the piece of land is in view that has to be built for a cell. */
 	private boolean inView(Chunk c, int cell) {
 		int x = c.cx * Scale.CHUNK + cell % Scale.GAME_CHUNKS * 16;
@@ -738,7 +751,8 @@ public final class DynamicRenderer {
 
 		@Override
 		public boolean there(int cell) {
-			return this.level.hasChunk(x(cell), z(cell));
+			// The level itself says yes to any.
+			return this.level.getChunkSource().hasChunk(x(cell), z(cell));
 		}
 
 		@Override
@@ -813,7 +827,7 @@ public final class DynamicRenderer {
 			float x = g.x() * Scale.BLOCKS_PER_TILE;
 			float z = g.z() * Scale.BLOCKS_PER_TILE;
 			l.gives[i] = new Plumes.Source(g, w[0] * x + w[2] * z + w[3], g.y(), w[8] * x + w[10] * z + w[11], e.x() >> 8, e.z() >> 8, l.cell);
-			l.gives[i].strength = l.strength;
+			l.gives[i].set(l.strength);
 			c.sources.add(l.gives[i]);
 		}
 	}
@@ -968,8 +982,9 @@ public final class DynamicRenderer {
 	}
 
 	private void machine(Chunk c, Live l, boolean works, int progress, int power, long tick) {
-		boolean same = l.tick >= 0 && l.value == progress;
-		boolean turned = l.tick < 0 || works != l.works || (power == 0) != (l.power == 0);
+		boolean first = l.tick < 0;
+		boolean same = !first && l.value == progress;
+		boolean turned = first || works != l.works || (power == 0) != (l.power == 0);
 		boolean moved = l.moves;
 		l.feed(tick, progress, 0xFF);
 
@@ -981,7 +996,11 @@ public final class DynamicRenderer {
 				l.strength = strength;
 
 				for (Plumes.Source s : l.gives) {
-					s.strength = strength;
+					if (first) {
+						s.set(strength);
+					} else {
+						s.turn(strength, tick);
+					}
 				}
 
 				// Others wait until the camera has come nearer: then all are gone through anyway.
@@ -1649,8 +1668,11 @@ public final class DynamicRenderer {
 	}
 
 	/** The GPU moves these too, so this has work to do only when a machine starts or stops, or the camera has gone some way. */
-	private void plumes(Vec3 cam) {
-		if (!this.plumes.due(cam.x, cam.y - this.y, cam.z)) {
+	private void plumes(ClientLevel level, long tick, Vec3 cam) {
+		this.plumes.ready();
+		this.plumes.look(level, this.y);
+
+		if (!this.plumes.due(cam.x, cam.y - this.y, cam.z, tick)) {
 			return;
 		}
 
@@ -1658,13 +1680,13 @@ public final class DynamicRenderer {
 			for (int i = 0; i < c.sources.size() && c.distance < Plumes.COUNTED; i++) {
 				Plumes.Source s = c.sources.get(i);
 
-				if (s.strength > 0 && c.ready(s.cell)) {
+				if (s.gives(tick) && c.ready(s.cell)) {
 					this.plumes.offer(s, c.cx * (double) Scale.CHUNK, c.cz * (double) Scale.CHUNK, c.light(s.tileX, s.tileZ));
 				}
 			}
 		}
 
-		this.plumes.finish(this.anchorX, this.anchorZ, this.models);
+		this.plumes.finish(level, this.y, this.anchorX, this.anchorZ, tick, this.models);
 	}
 
 	/** Sources of smoke and the like in the last picture, how often their list was written so far, and how many microseconds that took at most since this was last asked. */
@@ -1677,9 +1699,9 @@ public final class DynamicRenderer {
 		return this.models.gifts(name) != null;
 	}
 
-	/** How many of them are drawn at most. For measurements. */
-	public void limitPlumes(int most) {
-		this.plumes.limit(most);
+	/** How often what they give off is drawn over itself. For measurements. */
+	public void repeatPlumes(int times) {
+		this.plumes.repeat(times);
 	}
 
 	private void volley(ThroughputClient.View view, Chunk c, long tick) {

@@ -77,6 +77,7 @@ public final class SimHost implements AutoCloseable {
 
 	private static volatile @Nullable SimHost active;
 	private static volatile @Nullable String unopened;
+	private static volatile @Nullable String unread;
 	private static volatile Consumer<String> unsavedListener = why -> {
 	};
 
@@ -89,6 +90,12 @@ public final class SimHost implements AutoCloseable {
 	private final Thread thread;
 	/** Sim chunks as last read, so that several readers cost the core one query. */
 	private record ChunkKey(int surface, int cx, int cz) {
+	}
+
+	private record Sight(ChunkKey at, int side) {
+	}
+
+	private record Side(int player, int force) {
 	}
 
 	private static final int CACHED_CHUNKS = 2048;
@@ -105,8 +112,10 @@ public final class SimHost implements AutoCloseable {
 	private int nextSeq;
 	/** How many sim chunks round their own a player sees: measured in the original. */
 	private static final int SIGHT = 2;
-	/** The sim chunk each player was in when the core was last told what they see. */
-	private final Map<UUID, ChunkKey> looked = new HashMap<>();
+	/** Where each player was, and on which side, when the core was last told what they see. */
+	private final Map<UUID, Sight> looked = new HashMap<>();
+	/** The side of each player who is here, for any thread. The clock's asks for them again, between two ticks. */
+	private final Map<UUID, Side> sides = new ConcurrentHashMap<>();
 	/** Builds that wait for the core to open the sheet they are on. */
 	private final List<Waiting> waiting = new ArrayList<>();
 
@@ -174,6 +183,11 @@ public final class SimHost implements AutoCloseable {
 	/** Why the factory saved with this world is not running, for whoever plays here; null if all is well. */
 	public static @Nullable String unopened() {
 		return unopened;
+	}
+
+	/** Why a new world here has no rules though there are some on this computer; null if it has, or there are none. */
+	public static @Nullable String unread() {
+		return unread;
 	}
 
 	/** True the first time on a computer that somebody plays without any rules on it. */
@@ -255,6 +269,8 @@ public final class SimHost implements AutoCloseable {
 	 * sleeps and nothing of it is saved, so that a world in which nobody builds stays as it would be without the mod.
 	 */
 	private static void begin(MinecraftServer server) {
+		unread = null;
+
 		try {
 			NativeWorld world = RuleBook.open(researched(server));
 
@@ -265,6 +281,7 @@ public final class SimHost implements AutoCloseable {
 			}
 		} catch (IOException e) {
 			Throughput.LOG.error("The rules kept on this computer cannot be read", e);
+			unread = "The rules on this computer were kept by another version of the mod, so nothing can be built yet. Take them once more from your factory file: /throughput start <file>";
 		}
 	}
 
@@ -486,6 +503,10 @@ public final class SimHost implements AutoCloseable {
 			if ((this.ticks & 3) == 0) {
 				this.stats = this.world.stats();
 			}
+
+			if (this.ticks % RATE == 0) {
+				this.sides.replaceAll((k, s) -> new Side(s.player, this.world.playerForce(s.player)));
+			}
 		}
 	}
 
@@ -559,14 +580,21 @@ public final class SimHost implements AutoCloseable {
 		for (ServerPlayer p : this.server.getPlayerList().getPlayers()) {
 			int surface = Surfaces.of(p.level());
 
-			if (surface < 0 || surface >= this.protos.surfaces.size() || p.isSpectator()) {
+			if (surface < 0 || surface >= this.protos.surfaces.size()) {
 				continue;
 			}
 
-			ChunkKey at = new ChunkKey(surface, Scale.chunk(p.getBlockX()), Scale.chunk(p.getBlockZ()));
+			int side = this.sides.computeIfAbsent(p.getUUID(), k -> new Side(this.players.id(p), forceOf(p))).force;
 
-			if (!at.equals(this.looked.put(p.getUUID(), at))) {
-				tell(Action.see(surface, forceOf(p), at.cx, at.cz, SIGHT));
+			if (p.isSpectator()) {
+				this.looked.remove(p.getUUID());
+				continue;
+			}
+
+			Sight sight = new Sight(new ChunkKey(surface, Scale.chunk(p.getBlockX()), Scale.chunk(p.getBlockZ())), side);
+
+			if (!sight.equals(this.looked.put(p.getUUID(), sight))) {
+				tell(Action.see(surface, side, sight.at.cx, sight.at.cz, SIGHT));
 			}
 		}
 	}
@@ -690,6 +718,8 @@ public final class SimHost implements AutoCloseable {
 
 	/** A player goes, and may not be able to take anything any more. */
 	public void left(ServerPlayer player) {
+		this.looked.remove(player.getUUID());
+		this.sides.remove(player.getUUID());
 		Handiwork h = this.hands.remove(this.players.id(player));
 
 		if (h != null) {
@@ -1209,6 +1239,12 @@ public final class SimHost implements AutoCloseable {
 	/** What a player's side has seen of a surface: all that a map may show them. */
 	public Seen seen(ServerPlayer player, int surface) {
 		return this.world.querySeen(forceOf(player), surface);
+	}
+
+	/** The same from any thread but the server's; null for a player who is not here. */
+	public @Nullable Seen seen(UUID player, int surface) {
+		Side side = this.sides.get(player);
+		return side == null ? null : this.world.querySeen(side.force, surface);
 	}
 
 	/** The one place a player's side is decided. */

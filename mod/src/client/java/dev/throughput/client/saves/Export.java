@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,6 +33,7 @@ final class Export {
 	private final Path data;
 	private final Path work;
 	private final BiConsumer<CopyJob.Step, Float> tell;
+	private @Nullable Started started;
 	private final Object lock = new Object();
 	private final List<Process> running = new ArrayList<>();
 	private @Nullable Assembly assembly;
@@ -49,8 +51,7 @@ final class Export {
 	void stop() {
 		synchronized (this.lock) {
 			this.stopped = true;
-			// The export is one long step, in which the game hears no gentle request.
-			this.running.forEach(Process::destroyForcibly);
+			kill();
 
 			if (this.assembly != null) {
 				this.assembly.stop();
@@ -66,8 +67,38 @@ final class Export {
 		}
 	}
 
-	/** The folder that the core reads. Without a save it is that of a new map with nothing built, for the sake of the rules in it. */
+	/**
+	 * The folder that the core reads. Without a save it is that of a new map with nothing built, for the sake of the rules in it.
+	 * However it ends, nothing that was started for it runs any more then.
+	 */
 	Path run(@Nullable FactorioSave save) throws IOException, InterruptedException {
+		try {
+			return read(save);
+		} finally {
+			end();
+		}
+	}
+
+	/** Two programs run side by side. If one fails, the other would go on writing into a folder that is about to be deleted. */
+	private void end() {
+		List<ProcessHandle> all;
+
+		synchronized (this.lock) {
+			all = kill();
+		}
+
+		all.forEach(p -> p.onExit().join());
+	}
+
+	/** They are not gone at once. The export is one long step, in which the game hears no gentle request. */
+	private List<ProcessHandle> kill() {
+		// With what they have started themselves, of which nobody knows once they are gone.
+		List<ProcessHandle> all = this.running.stream().flatMap(p -> Stream.concat(p.descendants(), Stream.of(p.toHandle()))).toList();
+		all.forEach(ProcessHandle::destroyForcibly);
+		return all;
+	}
+
+	private Path read(@Nullable FactorioSave save) throws IOException, InterruptedException {
 		if (!Files.isRegularFile(this.program)) {
 			throw new Trouble("Factorio was not found on this computer.");
 		}
@@ -201,9 +232,15 @@ final class Export {
 
 		synchronized (this.lock) {
 			going();
+
+			if (this.started == null) {
+				this.started = new Started(this.work);
+			}
+
 			Process p = new ProcessBuilder(all).directory(in.toFile()).redirectErrorStream(true).redirectOutput(in.resolve(name + ".log").toFile()).start();
-			p.getOutputStream().close();
 			this.running.add(p);
+			p.getOutputStream().close();
+			this.started.note(p.toHandle());
 			return p;
 		}
 	}
@@ -233,6 +270,10 @@ final class Export {
 			return new Trouble("Factorio could not be started a second time beside the one that is running. Close Factorio, then copy again.");
 		} else if (all.contains("No space left") || all.contains("not enough space")) {
 			return new Trouble("The disk is full.");
+		} else if (all.contains("lower than the minimum input version")) {
+			return new Trouble(ModList.TOO_OLD);
+		} else if (all.contains("Map loading failed")) {
+			return new Trouble("Factorio could not open this save. It may be damaged. Try whether it opens in Factorio itself.");
 		}
 
 		return new IOException("Factorio stopped before it had read the save" + (last.isEmpty() ? "" : ": " + last.strip()));

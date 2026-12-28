@@ -5,12 +5,15 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.Exchange;
 import dev.throughput.sim.SimHost;
 import java.util.List;
 import java.util.function.BiPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -54,6 +57,12 @@ public final class Dig {
 		}
 	}
 
+	/** What was dug goes to who dug it, and sounds as if picked up. */
+	static void bag(ServerPlayer player, ItemStack stack) {
+		Throughput.give(player, stack, stack.getCount());
+		player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.2F, 1.4F + player.getRandom().nextFloat() * 0.6F);
+	}
+
 	/** Whether hands can get anything out of it: not out of a well, nor where it takes acid or is no thing one can hold. */
 	public static boolean byHand(Protos.ResourceProto ore) {
 		return ore.item() >= 0 && !ore.infinite() && !ore.name().equals(Land.Ore.URANIUM.resource);
@@ -88,7 +97,7 @@ public final class Dig {
 		for (ChunkData.Ore o : host.read(surface, x >> 5, z >> 5).data().ore) {
 			if (o.tile() == ChunkData.index(x, z)) {
 				host.tell(Action.setOre(surface, List.of(new Action.OreTile(x, z, o.resource(), o.amount() - 1))));
-				Throughput.give(player, Throughput.stack(host.protos(), host.protos().resources.get(o.resource()).item(), host.protos().baseQuality, 1), 1);
+				bag(player, Exchange.one(host.protos(), host.protos().resources.get(o.resource()).item(), host.protos().baseQuality, level));
 				player.causeFoodExhaustion(0.005F);
 			}
 		}

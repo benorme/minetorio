@@ -1,6 +1,5 @@
 package dev.throughput.client.screen;
 
-import dev.throughput.Throughput;
 import dev.throughput.client.saves.CopyJob;
 import dev.throughput.client.saves.Copying;
 import dev.throughput.client.saves.Factorio;
@@ -11,7 +10,6 @@ import dev.throughput.client.saves.Land;
 import dev.throughput.client.saves.Saves;
 import dev.throughput.client.saves.Thumbs;
 import dev.throughput.world.WorldKind;
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -249,16 +247,10 @@ public final class SavesScreen extends Screen {
 	private void settings(FactorioSave save, Path program) {
 		Minecraft mc = this.minecraft;
 		CreateWorldScreen.openFresh(mc, () -> mc.gui.setScreen(this), (screen, layers, data, rules, packs) -> {
-			try {
-				Copying job = new Copying(save, program, mc.gameDirectory.toPath(), mc.getLevelSource().getBaseDir(), screen.getUiState().getTargetFolder(),
-						folder -> Land.write(folder, layers.compositeAccess(), data, rules.orElse(null), packs));
-				Saves.start(job);
-				mc.gui.setScreen(this);
-				return true;
-			} catch (IOException e) {
-				Throughput.LOG.error("Could not begin to copy {}", save.name(), e);
-				return false;
-			}
+			Saves.start(new Copying(save, program, mc.gameDirectory.toPath(), mc.getLevelSource().getBaseDir(), screen.getUiState().getTargetFolder(),
+					folder -> Land.write(folder, layers.compositeAccess(), data, rules.orElse(null), packs)));
+			mc.gui.setScreen(this);
+			return true;
 		});
 
 		if (mc.gui.screen() instanceof CreateWorldScreen s) {

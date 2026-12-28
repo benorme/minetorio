@@ -3,26 +3,43 @@ package dev.throughput.client.render;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import dev.throughput.Throughput;
+import dev.throughput.world.PartBlock;
 import dev.throughput.world.Scale;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.GsonHelper;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What machines give off while they work: smoke, steam, dust, the sparks of a weld. One record to a source, which the GPU makes five faces of
- * and moves by the clock, round and round. The list is written only when a machine starts or stops, or when the camera has gone some way: a
- * picture in which nothing of that happens costs one draw and nothing else. It is drawn as the shots are, but lies in a buffer of its own, so
- * that a fight does not write the smoke again. Render thread.
+ * What machines give off while they work: smoke, steam, dust, the sparks of a weld. One record to a source; the GPU makes up to {@link #PUFFS} soft
+ * puffs of it and moves them by the clock, round and round, so that nothing is worked out for them here. The list is written only when a machine starts
+ * or stops, or when the camera has gone some way: a picture in which nothing of that happens costs one draw and nothing else. One can see through
+ * them, so they come after all else, and what lies behind another is not sorted: puffs of a colour hide that. Render thread.
  *
- * <p>The more of a kind stand together, the less each gives off, or a hall of a thousand turbines is gone in its own cloud.
+ * <p>The more of a kind stand together, the less each gives off in the distance, or a hall of a thousand turbines is gone in its own cloud.
  */
 final class Plumes {
 	/** The nearest so many, and none further off than this many blocks; the shader has the same. */
@@ -39,21 +56,52 @@ final class Plumes {
 	static final double COUNTED = REACH + STEP + 3 * SQUARE;
 	private static final int ACROSS = (int) (2 * COUNTED / SQUARE) + 2;
 
-	/** By their place in this list, as {@link Gift#kind}. How each moves is told to the shader by {@link #SIGNS}. */
+	/** Of a source at most; the shader makes fewer of them further off. */
+	static final int PUFFS = 16;
+	/** By their place in this list, as {@link Gift#kind}. */
 	private static final List<String> KINDS = List.of("steam", "smoke", "dust", "sparks");
-	private static final int[] SIGNS = {-2, -2, -3, -4};
+	/** What each does, as the shader has it; how bright it leaves, and how dense. */
+	private static final int[] DOES = {0, 0, 1, 2};
+	private static final int DRIVES = 3;
+	private static final float[] BRIGHTS = {0.94f, 0.42f, 0.85f, 1};
+	private static final float[] DENSE = {0.95f, 0.92f, 0.85f, 1};
 	private static final int SPARKS = 3;
 	/** Steps of {@link Source#strength}. */
 	static final int FULL = 4;
-	/** Engines under way that smoke at once, the sign they have in the shader, and how many blocks behind one its smoke is gone. */
+	/** Engines under way that smoke at once, and how many blocks behind one its smoke is gone. */
 	private static final int ENGINES = 64;
-	private static final float DRIVES = -5;
 	private static final float TRAIL = 12;
+	/** What has nothing above it. */
+	private static final float OPEN = 1000;
+	/** Pictures from one look at the blocks above to the next, and at how many sources then. */
+	private static final int LOOKS = 10;
+	private static final int LOOKED = 32;
+
+	private static final VertexFormat CORNER = VertexFormat.builder(0).addAttribute("Corner", GpuFormat.RGBA32_FLOAT).build();
+	private static final VertexFormat SOURCE = VertexFormat.builder(1)
+			.addAttribute("From", GpuFormat.RGBA32_FLOAT)
+			.addAttribute("Size", GpuFormat.RGBA32_FLOAT)
+			.addAttribute("Build", GpuFormat.RGBA32_FLOAT)
+			.addAttribute("Span", GpuFormat.RG32_FLOAT)
+			.addAttribute("Light", GpuFormat.RG16_SINT)
+			.addAttribute("Tint", GpuFormat.RGBA8_UNORM)
+			.addAttribute("Picture", GpuFormat.RGBA32_FLOAT)
+			.build();
+	/** Ints to a source. */
+	private static final int STRIDE = SOURCE.getVertexSize() / 4;
+
+	/** Apart, as it can be made in the running game only. */
+	private static final class Drawn {
+		static final RenderPipeline PIPELINE = Instances.pipeline("plume").withFragmentShader(Throughput.id("core/plume")).withCull(false)
+				.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+				.withDepthStencilState(new DepthStencilState(DepthStencilState.DEFAULT.depthTest(), false))
+				.withVertexBinding(0, CORNER).withVertexBinding(1, SOURCE).build();
+	}
 
 	/**
 	 * What a model gives off, from {@code gives_off} in {@code tpmodels/index.json}: where in tiles from its north-west corner and blocks above
-	 * the ground, how large a face is at first and at last, how high it climbs, how many faces, how many ticks one is there, and how many
-	 * sources may stand together until each gives less.
+	 * the ground, how wide a puff is at first and at last and how high it climbs, in blocks, how many of them there are at once, how many ticks one is
+	 * there, and how many sources may stand together until each gives less.
 	 */
 	record Gift(int kind, float x, float y, float z, float first, float last, float rise, int faces, int life, int alone) {
 		static Map<String, Gift[]> read(JsonObject json) {
@@ -85,8 +133,13 @@ final class Plumes {
 		final int tileX;
 		final int tileZ;
 		final int cell;
-		/** From 0, it stands, to {@link #FULL}. */
-		int strength;
+		/** From 1 to {@link #FULL}, or 0 if it never worked. */
+		private int strength;
+		/** The ticks of the clock at which it last began and stopped, or -1: long ago, and not at all. */
+		private float began = -1;
+		private float ended = -1;
+		/** Blocks up to what is above it, or below 0 as long as nobody has looked. */
+		private float roof = -1;
 
 		Source(Gift gift, float x, float y, float z, int tileX, int tileZ, int cell) {
 			this.gift = gift;
@@ -97,6 +150,65 @@ final class Plumes {
 			this.tileZ = tileZ;
 			this.cell = cell;
 		}
+
+		/** It has long been working like that, or not at all. */
+		void set(int strength) {
+			this.strength = strength;
+			this.ended = this.began = -1;
+		}
+
+		/** From now on it works so hard, or not at all: then what has left is still there for as long as it lives. */
+		void turn(int strength, long tick) {
+			float now = tick % DynamicRenderer.CLOCK;
+
+			if (strength == 0) {
+				this.ended = now;
+				return;
+			}
+
+			if (this.strength == 0 || this.ended >= 0) {
+				this.began = now;
+			}
+
+			this.ended = -1;
+			this.strength = strength;
+		}
+
+		/** Whether there is anything of it now. */
+		boolean gives(long tick) {
+			if (this.began >= 0 && gone(this.began, tick)) {
+				this.began = -1;
+			}
+
+			if (this.ended >= 0 && gone(this.ended, tick)) {
+				set(0);
+			}
+
+			return this.strength > 0;
+		}
+
+		private boolean gone(float since, long tick) {
+			return Math.floorMod(tick - (long) since, (long) DynamicRenderer.CLOCK) > this.gift.life;
+		}
+
+		/** Looks whether there is a roof above. Machines have none, but blocks of their own up to where they end. */
+		private boolean look(BlockGetter level, BlockPos.MutableBlockPos at, double worldX, double worldY, double worldZ) {
+			int from = (int) Math.ceil(worldY);
+			int to = (int) Math.ceil(worldY + this.gift.rise + this.gift.last);
+			float roof = OPEN;
+
+			for (int y = from; y <= to && roof == OPEN; y++) {
+				BlockState b = level.getBlockState(at.set((int) Math.floor(worldX), y, (int) Math.floor(worldZ)));
+
+				if (!b.isAir() && !(b.getBlock() instanceof PartBlock) && !b.getCollisionShape(level, at).isEmpty()) {
+					roof = (float) (y - worldY);
+				}
+			}
+
+			boolean other = roof != this.roof;
+			this.roof = roof;
+			return other;
+		}
 	}
 
 	private final Instances.Upload upload = new Instances.Upload("Throughput smoke");
@@ -106,7 +218,7 @@ final class Plumes {
 	private int written;
 	/** Nanoseconds the longest writing took since it was asked for, with going through the sources. */
 	private long took;
-	private int most = MOST;
+	private int times = 1;
 	/** Something started or stopped; the list must be written at once, whatever was. */
 	private boolean stale;
 	private boolean must = true;
@@ -114,6 +226,15 @@ final class Plumes {
 	private double camX;
 	private double camY;
 	private double camZ;
+	/** The tick from which on something that began or stopped need not be told from the rest any more, or -1. */
+	private long until = -1;
+	private int looks;
+	private int looked;
+	private final BlockPos.MutableBlockPos above = new BlockPos.MutableBlockPos();
+	private @Nullable GpuBuffer corners;
+	/** Those drawn, and where each is in the world along x and z. */
+	private final Source[] shown = new Source[MOST];
+	private final double[] at = new double[MOST * 2];
 
 	private Source[] offered = new Source[64];
 	/** Of each: its place in the world and how far off it is. */
@@ -140,11 +261,11 @@ final class Plumes {
 		return most;
 	}
 
-	/** To see and measure a place without any of it, or with less. */
-	void limit(int most) {
-		this.most = Math.min(most, MOST);
-		this.must = true;
+	/** How often all of it is drawn over itself in a picture, once if nobody asks: a time too short to be measured can be measured many times over. */
+	void repeat(int times) {
+		this.times = times;
 	}
+
 
 	void stale() {
 		this.stale = true;
@@ -174,17 +295,13 @@ final class Plumes {
 	 */
 	void drive(Gift g, float x, float y, float z, float dirX, float dirZ, double way, int light, Models models) {
 		if (this.driving < ENGINES) {
-			IntBuffer to = this.trail.room(ENGINES * Shots.STRIDE);
-			int at = this.driving++ * Shots.STRIDE;
-			put(to, at, g, x, y, z, (float) (way / TRAIL - Math.floor(way / TRAIL)), 1, light, picture(g.kind, models));
-			to.put(at + 7, Float.floatToRawIntBits(dirX * TRAIL));
-			to.put(at + 9, Float.floatToRawIntBits(DRIVES));
-			to.put(at + 11, Float.floatToRawIntBits(dirZ * TRAIL));
+			IntBuffer to = this.trail.room(ENGINES * STRIDE);
+			put(to, this.driving++ * STRIDE, g, DRIVES, x, y, z, (float) (way / TRAIL - Math.floor(way / TRAIL)), OPEN, FULL, 1, dirX * TRAIL, dirZ * TRAIL, light, picture(g.kind, models));
 		}
 	}
 
 	void driven() {
-		this.trail.send(this.driving * Shots.STRIDE);
+		this.trail.send(this.driving * STRIDE);
 	}
 
 	/** The point all is counted from has moved. */
@@ -192,8 +309,27 @@ final class Plumes {
 		this.must = true;
 	}
 
+	/**
+	 * Now and then looks what is above a few of those drawn, for somebody may have built a roof there or taken it away. Heights count from {@code ground}.
+	 */
+	void look(BlockGetter level, double ground) {
+		if (this.count == 0 || ++this.looks % LOOKS != 0) {
+			return;
+		}
+
+		for (int i = 0; i < Math.min(LOOKED, this.count); i++) {
+			int k = this.looked = (this.looked + 1) % this.count;
+			this.must |= this.shown[k].look(level, this.above, this.at[k * 2], ground + this.shown[k].y, this.at[k * 2 + 1]);
+		}
+	}
+
 	/** Whether to go through all sources now. Heights count from the ground machines stand on. */
-	boolean due(double x, double y, double z) {
+	boolean due(double x, double y, double z, long tick) {
+		if (this.until >= 0 && tick >= this.until) {
+			this.until = -1;
+			this.stale = true;
+		}
+
 		double dx = x - this.camX;
 		double dy = y - this.camY;
 		double dz = z - this.camZ;
@@ -211,7 +347,7 @@ final class Plumes {
 		return true;
 	}
 
-	/** One that works, with the corner of its chunk. */
+	/** One that {@link Source#gives}, with the corner of its chunk. */
 	void offer(Source s, double cornerX, double cornerZ, int light) {
 		double x = cornerX + s.x;
 		double z = cornerZ + s.z;
@@ -249,7 +385,7 @@ final class Plumes {
 	}
 
 	/** Writes the nearest of those offered, counted from the anchor. */
-	void finish(int anchorX, int anchorZ, Models models) {
+	void finish(BlockGetter level, double ground, int anchorX, int anchorZ, long tick, Models models) {
 		this.written++;
 		Arrays.fill(this.near, 0);
 		Arrays.fill(this.rings, 0);
@@ -265,14 +401,14 @@ final class Plumes {
 
 		// The ring in which there would be too many, and how many of it still go in.
 		int last = 0;
-		int left = this.most;
+		int left = MOST;
 
 		while (last < this.rings.length && this.rings[last] <= left) {
 			left -= this.rings[last++];
 		}
 
 		int n = 0;
-		IntBuffer to = this.upload.room(Math.max(1, Math.min(this.most, this.offers)) * Shots.STRIDE);
+		IntBuffer to = this.upload.room(Math.max(1, Math.min(MOST, this.offers)) * STRIDE);
 
 		for (int i = 0; i < this.offers; i++) {
 			double d = this.places[i * 3 + 2];
@@ -284,13 +420,28 @@ final class Plumes {
 			Source s = this.offered[i];
 			double x = this.places[i * 3];
 			double z = this.places[i * 3 + 1];
-			float share = share(among(s.gift.kind, x, z), s.gift.alone) * s.strength / FULL;
-			put(to, n++ * Shots.STRIDE, s.gift, (float) (x - anchorX), s.y, (float) (z - anchorZ), own(x, z), share, this.lights[i], picture(s.gift.kind, models));
+
+			if (s.roof < 0) {
+				s.look(level, this.above, x, ground + s.y, z);
+			}
+
+			if (s.began >= 0 || s.ended >= 0) {
+				this.until = Math.max(this.until, tick + s.gift.life + 1);
+			}
+
+			this.shown[n] = s;
+			this.at[n * 2] = x;
+			this.at[n * 2 + 1] = z;
+			put(to, n++ * STRIDE, s.gift, DOES[s.gift.kind], (float) (x - anchorX), s.y, (float) (z - anchorZ), own(x, z), s.roof, s.strength, share(among(s.gift.kind, x, z), s.gift.alone),
+					s.began, s.ended, this.lights[i], picture(s.gift.kind, models));
 		}
+
+		// Of what is gone nothing stays behind.
+		Arrays.fill(this.shown, n, Math.max(n, this.count), null);
 
 		Arrays.fill(this.offered, 0, this.offers, null);
 		this.count = n;
-		this.upload.send(n * Shots.STRIDE);
+		this.upload.send(n * STRIDE);
 		this.took = Math.max(this.took, System.nanoTime() - this.wrote);
 	}
 
@@ -328,34 +479,62 @@ final class Plumes {
 		return p;
 	}
 
-	/** The fields are those of a shot; {@code shot.vsh} says what they are here. */
-	private static void put(IntBuffer to, int at, Gift g, float x, float y, float z, float own, float share, int light, Shots.Picture p) {
-		// Three at least, or what is left of a plume is a scrap that floats about.
-		int faces = Math.max(Math.min(3, g.faces), Math.round(g.faces * share));
-		float smaller = 0.45f + 0.55f * share;
-		float[] f = {x, y, z, own, g.first * smaller * p.half(), g.last * smaller * p.half(), g.rise * smaller, g.life,
-				faces, SIGNS[g.kind], p.moments(), 0.1f * (1 - share)};
+	/** The fields are those of {@link #SOURCE}; {@code plume.vsh} says what they are. */
+	private static void put(IntBuffer to, int at, Gift g, int does, float x, float y, float z, float own, float roof, int strength, float share, float spanX, float spanZ, int light,
+			Shots.Picture p) {
+		float[] f = {x, y, z, own, g.first / 2, g.last / 2, g.rise, g.life, g.faces, does + 4 * p.moments(), roof, strength + Math.min(share, 0.999f), spanX, spanZ};
 
 		for (int k = 0; k < f.length; k++) {
 			to.put(at + k, Float.floatToRawIntBits(f[k]));
 		}
 
-		int grey = Math.round(255 * (0.85f + 0.15f * share));
-		to.put(at + 12, g.kind == SPARKS ? Shots.BRIGHT : light);
-		to.put(at + 13, 0xFF000000 | grey << 16 | grey << 8 | grey);
-		to.put(at + 14, Float.floatToRawIntBits(p.u0()));
-		to.put(at + 15, Float.floatToRawIntBits(p.v0()));
-		to.put(at + 16, Float.floatToRawIntBits(p.u1()));
-		to.put(at + 17, Float.floatToRawIntBits(p.v1()));
+		to.put(at + 14, g.kind == SPARKS ? Shots.BRIGHT : light);
+		to.put(at + 15, Math.round(DENSE[g.kind] * 255) << 24 | Math.round(BRIGHTS[g.kind] * 255));
+		to.put(at + 16, Float.floatToRawIntBits(p.u0()));
+		to.put(at + 17, Float.floatToRawIntBits(p.v0()));
+		to.put(at + 18, Float.floatToRawIntBits(p.u1()));
+		to.put(at + 19, Float.floatToRawIntBits(p.v1()));
 	}
 
-	void draw(Shots shots, RenderPass pass, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock) {
-		if (this.count > 0) {
-			shots.drawLoose(pass, textures, modelView, offset, clock, this.upload.slice(), this.count);
+	/** Outside of any pass, before the first is drawn. */
+	void ready() {
+		if (this.corners == null) {
+			ByteBuffer b = ByteBuffer.allocateDirect(PUFFS * 64).order(ByteOrder.nativeOrder());
+
+			for (int i = 0; i < PUFFS; i++) {
+				// 0, a half, a quarter, three quarters, and so on.
+				float apart = Integer.reverse(i) >>> 28;
+				apart /= PUFFS;
+				b.asFloatBuffer().put(i * 16, new float[] {-1, -1, i, apart, 1, -1, i, apart, 1, 1, i, apart, -1, 1, i, apart});
+			}
+
+			this.corners = RenderSystem.getDevice().createBuffer(() -> "Throughput puff", GpuBuffer.USAGE_VERTEX, b);
+			RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(PUFFS * 6);
+		}
+	}
+
+	/** After all that hides what is behind it, and the water. */
+	void draw(RenderPass pass, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock) {
+		if (this.corners == null || this.count == 0 && this.driving == 0 || this.times == 0) {
+			return;
 		}
 
-		if (this.driving > 0 && this.most > 0) {
-			shots.drawLoose(pass, textures, modelView, offset, clock, this.trail.slice(), this.driving);
+		Instances.begin(pass, Drawn.PIPELINE, textures, modelView, offset, clock);
+		RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+		pass.setVertexBuffer(0, this.corners.slice());
+		pass.setIndexBuffer(indices.getBuffer(PUFFS * 6), indices.type());
+
+		for (int i = 0; i < this.times; i++) {
+			draw(pass, this.upload, this.count);
+			draw(pass, this.trail, this.driving);
+		}
+	}
+
+	private static void draw(RenderPass pass, Instances.Upload from, int count) {
+		if (count > 0) {
+			GpuBufferSlice records = from.slice();
+			pass.setVertexBuffer(1, records);
+			pass.drawIndexed(PUFFS * 6, count, 0, 0, 0);
 		}
 	}
 
@@ -365,6 +544,13 @@ final class Plumes {
 		this.driving = 0;
 		this.upload.close();
 		this.trail.close();
+		Arrays.fill(this.shown, null);
+
+		if (this.corners != null) {
+			this.corners.close();
+			this.corners = null;
+		}
+
 		Arrays.fill(this.pictures, null);
 	}
 }

@@ -86,6 +86,7 @@ public final class SurviveTest implements FabricClientGameTest {
 			stranger(yard);
 			greeted();
 			untouched();
+			older();
 			String file = System.getProperty("throughput.test.ordinary");
 
 			if (file != null) {
@@ -273,6 +274,55 @@ public final class SurviveTest implements FabricClientGameTest {
 			type("throughput");
 			hears("The rules of this world are from survive-yard.tps");
 		}
+	}
+
+	/** Rules that an older version of the mod kept: made anew from the export beside them, or one is told to take them once more. */
+	private void older() throws IOException {
+		Path rules = FabricLoader.getInstance().getGameDir().resolve("throughput").resolve("rules");
+		Path core = rules.resolve("core.tps");
+		Path export = Path.of("../../../../crates/tp-import/tests/data/mini").toAbsolutePath().normalize();
+		forget();
+
+		try (TestSingleplayerContext g = world()) {
+			type("throughput start " + export);
+			until("begins by an export", 20, () -> host(s -> SimHost.active() != null));
+		}
+
+		byte[] current = Files.readAllBytes(core);
+
+		try (InputStream in = SurviveTest.class.getResourceAsStream("/older.tps")) {
+			Files.copy(in, core, StandardCopyOption.REPLACE_EXISTING);
+		}
+
+		check(Files.readAllBytes(core)[4] != current[4], "a file of an older version");
+
+		try (TestSingleplayerContext g = world()) {
+			check(host(s -> SimHost.active() != null && SimHost.active().protos().itemId("zinc-peg") >= 0), "a new world has the rules that the older version kept");
+			check(Files.readAllBytes(core)[4] == current[4], "and they are kept anew");
+		}
+
+		try (InputStream in = SurviveTest.class.getResourceAsStream("/older.tps")) {
+			Files.copy(in, core, StandardCopyOption.REPLACE_EXISTING);
+		}
+
+		// As if they had been taken out of a single file.
+		try (Stream<Path> all = Files.walk(rules.resolve("export"))) {
+			for (Path p : all.sorted(Comparator.reverseOrder()).toList()) {
+				Files.delete(p);
+			}
+		}
+
+		this.chat.clear();
+
+		try (TestSingleplayerContext g = world()) {
+			hears("were kept by another version of the mod");
+			check(host(s -> SimHost.active() == null), "nothing runs by rules one cannot read");
+			type("throughput start " + export);
+			until("one takes them once more", 20, () -> host(s -> SimHost.active() != null));
+		}
+
+		check(Files.readAllBytes(core)[4] == current[4], "and that is that");
+		this.chat.clear();
 	}
 
 	private int ground() {

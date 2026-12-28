@@ -1,6 +1,7 @@
 package dev.throughput;
 
 import com.mojang.serialization.Codec;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
@@ -18,6 +19,7 @@ import dev.throughput.sim.Service;
 import dev.throughput.sim.SimHost;
 import dev.throughput.sim.Statistics;
 import dev.throughput.world.Dig;
+import dev.throughput.world.FactoryLand;
 import dev.throughput.world.FieldBlock;
 import dev.throughput.world.FieldFeature;
 import dev.throughput.world.Gallery;
@@ -298,6 +300,7 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(AnswerPayload.TYPE, AnswerPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(AskPayload.TYPE, (payload, context) -> Statistics.asked(context.player(), payload));
 
+		Toolbar.register();
 		CreativeTab.register();
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> Reach.tooFar(player, level, hand, hit) ? InteractionResult.FAIL : InteractionResult.PASS);
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
@@ -318,9 +321,13 @@ public final class Throughput implements ModInitializer {
 				// Who has never left has never been here before.
 				if (player.gameMode().isSurvival() && player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) == 0 && Sites.grows(player.level())) {
 					player.sendSystemMessage(Component.literal("Ore lies open in this land: /throughput field tells the way to the nearest").withStyle(ChatFormatting.GRAY));
+					player.sendSystemMessage(Component.literal("What a factory needs you make with ").append(Component.keybind("key.throughput.hands"))
+							.append(". There you also see what to do for the next things").withStyle(ChatFormatting.GRAY));
 				}
 			} else if (SimHost.unopened() != null) {
 				player.sendSystemMessage(Component.literal(SimHost.unopened()).withStyle(ChatFormatting.RED));
+			} else if (SimHost.unread() != null) {
+				player.sendSystemMessage(Component.literal(SimHost.unread()).withStyle(ChatFormatting.GOLD));
 			} else if (SimHost.unheard()) {
 				TpCommands.about().forEach(player::sendSystemMessage);
 			}
@@ -357,6 +364,10 @@ public final class Throughput implements ModInitializer {
 
 			if (host != null) {
 				host.serverTick();
+			}
+
+			if (server.getTickCount() % 20 == 0) {
+				FactoryLand.feed(server);
 			}
 		});
 		ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
