@@ -5,6 +5,9 @@
 //! hash that is fed values (never raw memory) in a fixed order.
 #![forbid(unsafe_code)]
 
+mod bits;
+pub use bits::Bits;
+
 pub type Tick = u64;
 pub const TICKS_PER_SECOND: u32 = 60;
 

@@ -43,7 +43,7 @@ mod tick;
 mod topology;
 
 use std::collections::BTreeMap;
-use tp_base::{dense_id, f2i, SurfaceId};
+use tp_base::{dense_id, f2i, Bits, SurfaceId};
 
 dense_id!(/// A pole: a node of the wire graph.
     PoleId, u32);
@@ -272,6 +272,9 @@ pub struct Power {
     /// Fixed-point solar multiplier per surface in the last tick.
     suns: Vec<u64>,
     free_nets: Vec<u32>,
+    /// Those in use. Every pole starts a network of its own, so in a grown
+    /// world nearly all rows are empty, and nothing may walk over them.
+    live: Bits,
     acc_specs: Vec<AccSpec>,
     /// Clocks of detached consumers, where not zero.
     frozen: BTreeMap<u32, u64>,
@@ -299,6 +302,9 @@ fn share(q: u64, k: usize, i: usize) -> u64 {
 fn gen_output(max: u64, t: &GenTier) -> u64 {
     if t.avail == 0 {
         return 0;
+    }
+    if let Some(p) = max.checked_mul(t.used) {
+        return p.div_ceil(t.avail);
     }
     let a = t.avail as u128;
     (max as u128 * t.used as u128).div_ceil(a) as u64
@@ -752,7 +758,7 @@ impl Power {
 
     /// Live networks in id order.
     pub fn networks(&self) -> impl Iterator<Item = NetId> + '_ {
-        (0..self.nets.len()).filter(|&i| self.nets[i].alive).map(|i| NetId(i as u32))
+        self.live.iter().map(NetId)
     }
 
     /// Networks a member draws from or feeds.
@@ -878,6 +884,15 @@ impl Power {
             }
             n => one(n, mem.amount),
         }
+    }
+
+    /// Where [`Power::produced`] comes from, for a caller that asks for many
+    /// generators in a row: two with the same source gave the same. `None` if
+    /// the generator is on several networks, or on none.
+    #[inline]
+    pub fn source(&self, m: MemberId) -> Option<(u32, u16, u64)> {
+        let mem = &self.members[m.idx()];
+        (mem.net != NIL && mem.net != MULTI).then_some((mem.net, mem.aux, mem.amount))
     }
 
     /// What a panel gave in the last tick, in microjoules: its part of what its

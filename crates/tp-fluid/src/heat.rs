@@ -19,7 +19,7 @@
 //! are a capacity, a transfer limit and a smallest gradient; conductance is
 //! ours.
 
-use crate::bits::Bits;
+use tp_base::Bits;
 use crate::{alloc, DEGREE};
 use tp_base::{dense_id, Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
 
@@ -56,13 +56,28 @@ pub fn source_output(base: u64, bonus: u32, neighbours: u32) -> u64 {
     (base as u128 + extra).min(MAX_ENERGY as u128) as u64
 }
 
-#[derive(Clone)]
-struct Node {
+/// What a tick reads and writes of a node.
+#[derive(Clone, Copy)]
+struct Hot {
     energy: u64,
     /// Energy per temperature step.
     step: u64,
     /// `energy / step`.
     temp: u32,
+    /// Report the node once it is this warm; `NEVER` if nobody waits.
+    wake_at: u32,
+    /// Connections that are not on. While none is, a change of temperature has
+    /// nothing to wake.
+    off: u16,
+    /// Has a source or a sink.
+    ports: bool,
+}
+
+const _: () = assert!(size_of::<Hot>() == 32);
+
+/// The rest of it.
+#[derive(Clone)]
+struct Node {
     max_temp: u32,
     min_gradient: u32,
     conductance: u64,
@@ -73,21 +88,16 @@ struct Node {
     sink_min: u32,
     produced: u64,
     drawn: u64,
-    /// Report the node once it is this warm; `NEVER` if nobody waits.
-    wake_at: u32,
     alive: bool,
     /// Sorted. The order decides which ids `remove_node` frees first, so it
     /// must not depend on history that a snapshot does not hold.
     edges: Vec<u32>,
 }
 
-impl Node {
+impl Hot {
     fn set_energy(&mut self, e: u64) {
         self.energy = e;
         self.temp = (e / self.step).min(u32::MAX as u64) as u32;
-    }
-    fn room(&self) -> u64 {
-        (self.max_temp as u64 * self.step).saturating_sub(self.energy)
     }
     fn above(&self, temp: u32) -> u64 {
         self.energy.saturating_sub(temp as u64 * self.step)
@@ -115,6 +125,7 @@ pub struct HeatWork {
 /// Every heat graph of the world.
 #[derive(Default)]
 pub struct Heat {
+    hot: Vec<Hot>,
     nodes: Vec<Node>,
     free_nodes: Vec<u32>,
     edges: Vec<Edge>,
@@ -137,10 +148,8 @@ impl Heat {
 
     pub fn add_node(&mut self, spec: HeatSpec, temp: u32) -> HeatId {
         let step = (spec.per_degree.min(MAX_ENERGY) / DEGREE as u64).max(1);
-        let mut node = Node {
-            energy: 0,
-            step,
-            temp: 0,
+        let mut hot = Hot { energy: 0, step, temp: 0, wake_at: NEVER, off: 0, ports: false };
+        let node = Node {
             max_temp: spec.max_temp.min(MAX_TEMP),
             min_gradient: spec.min_gradient,
             conductance: spec.conductance.min(MAX_ENERGY),
@@ -150,13 +159,13 @@ impl Heat {
             sink_min: 0,
             produced: 0,
             drawn: 0,
-            wake_at: NEVER,
             alive: true,
             edges: Vec::new(),
         };
-        node.set_energy(temp.min(MAX_TEMP) as u64 * step);
+        hot.set_energy(temp.min(MAX_TEMP) as u64 * step);
         let n = alloc(&mut self.nodes, &mut self.free_nodes, node);
         self.reserve_node(n);
+        self.hot[n as usize] = hot;
         HeatId(n)
     }
 
@@ -165,6 +174,7 @@ impl Heat {
         self.sinks_on.reserve(n);
         self.touched.reserve(n);
         self.delta.resize(self.nodes.len(), 0);
+        self.hot.resize(self.nodes.len(), Hot { energy: 0, step: 1, temp: 0, wake_at: NEVER, off: 0, ports: false });
     }
 
     /// Removes a node and its connections. Returns the energy lost with it.
@@ -178,7 +188,17 @@ impl Heat {
         self.nodes[n.idx()].alive = false;
         self.warm.retain(|&w| w != n.0);
         self.free_nodes.push(n.0);
-        self.nodes[n.idx()].energy
+        self.hot[n.idx()].energy
+    }
+
+    #[inline]
+    fn edge_on(&mut self, e: u32) {
+        if !self.edges_on.has(e) {
+            let Edge { a, b, .. } = self.edges[e as usize];
+            self.edges_on.set(e);
+            self.hot[a as usize].off -= 1;
+            self.hot[b as usize].off -= 1;
+        }
     }
 
     fn find(&self, a: HeatId, b: HeatId) -> Option<u32> {
@@ -198,6 +218,7 @@ impl Heat {
         let e = alloc(&mut self.edges, &mut self.free_edges, edge);
         self.edges_on.reserve(e);
         for n in [a, b] {
+            self.hot[n.idx()].off += 1;
             let edges = &mut self.nodes[n.idx()].edges;
             edges.insert(edges.partition_point(|&x| x < e), e);
         }
@@ -216,6 +237,7 @@ impl Heat {
 
     fn remove_edge(&mut self, e: u32) {
         let Edge { a, b, .. } = self.edges[e as usize];
+        self.edge_on(e);
         self.edges[e as usize].alive = false;
         self.edges_on.clear(e);
         self.free_edges.push(e);
@@ -227,7 +249,8 @@ impl Heat {
 
     fn fitted(&self, e: Edge) -> Edge {
         let (a, b) = (&self.nodes[e.a as usize], &self.nodes[e.b as usize]);
-        let series = a.step as u128 * b.step as u128 / (a.step as u128 + b.step as u128);
+        let step = |n: u32| self.hot[n as usize].step as u128;
+        let series = step(e.a) * step(e.b) / (step(e.a) + step(e.b));
         let n = a.edges.len().max(b.edges.len()) as u128;
         let stable = (series / (n + 1)) as u64;
         Edge {
@@ -243,7 +266,7 @@ impl Heat {
         for i in 0..self.nodes[n as usize].edges.len() {
             let e = self.nodes[n as usize].edges[i];
             self.edges[e as usize] = self.fitted(self.edges[e as usize]);
-            self.edges_on.set(e);
+            self.edge_on(e);
         }
     }
 
@@ -261,6 +284,7 @@ impl Heat {
             node.produced = 0;
             self.sources_on.clear(n.0);
         }
+        self.hot[n.idx()].ports = node.source > 0 || node.sink > 0;
     }
 
     /// Takes up to `rate` every tick from what is above `min_temp`. Zero
@@ -275,6 +299,7 @@ impl Heat {
             node.drawn = 0;
             self.sinks_on.clear(n.0);
         }
+        self.hot[n.idx()].ports = node.source > 0 || node.sink > 0;
     }
 
     /// Energy the node's source added in the last tick.
@@ -288,23 +313,28 @@ impl Heat {
     }
 
     /// Sets a node's energy and wakes whatever that concerns.
+    #[inline]
     fn change(&mut self, n: u32, energy: u64) {
-        let node = &mut self.nodes[n as usize];
-        let (was, temp) = (node.energy, node.temp);
-        node.set_energy(energy);
-        if energy > was && node.sink > 0 {
-            self.sinks_on.set(n);
-        }
-        if energy < was && node.source > 0 {
-            self.sources_on.set(n);
-        }
-        if node.temp != temp {
-            for &e in &node.edges {
-                self.edges_on.set(e);
+        let hot = &mut self.hot[n as usize];
+        let (was, temp) = (hot.energy, hot.temp);
+        hot.set_energy(energy);
+        let Hot { temp: now, off, ports, wake_at, .. } = *hot;
+        if ports {
+            let node = &self.nodes[n as usize];
+            if energy > was && node.sink > 0 {
+                self.sinks_on.set(n);
+            }
+            if energy < was && node.source > 0 {
+                self.sources_on.set(n);
             }
         }
-        if node.temp >= node.wake_at {
-            node.wake_at = NEVER;
+        if now != temp && off > 0 {
+            for k in 0..self.nodes[n as usize].edges.len() {
+                self.edge_on(self.nodes[n as usize].edges[k]);
+            }
+        }
+        if now >= wake_at {
+            self.hot[n as usize].wake_at = NEVER;
             self.warm.push(n);
         }
     }
@@ -313,7 +343,7 @@ impl Heat {
     /// lists it. False, without waiting, if it already is. A node has one wait;
     /// a new one replaces it.
     pub fn wait_temp(&mut self, n: HeatId, temp: u32) -> bool {
-        let node = &mut self.nodes[n.idx()];
+        let node = &mut self.hot[n.idx()];
         let cold = node.temp < temp;
         node.wake_at = if cold { temp } else { NEVER };
         cold
@@ -326,21 +356,22 @@ impl Heat {
 
     /// Sets a node's temperature, for loading a world.
     pub fn set_temp(&mut self, n: HeatId, temp: u32) {
-        let energy = temp.min(MAX_TEMP) as u64 * self.nodes[n.idx()].step;
+        let energy = temp.min(MAX_TEMP) as u64 * self.hot[n.idx()].step;
         self.change(n.0, energy);
     }
 
     /// Adds up to `energy` at once and returns how much fitted.
     pub fn add(&mut self, n: HeatId, energy: u64) -> u64 {
-        let node = &self.nodes[n.idx()];
-        let got = energy.min(node.room());
+        let node = &self.hot[n.idx()];
+        let most = self.nodes[n.idx()].max_temp as u64 * node.step;
+        let got = energy.min(most.saturating_sub(node.energy));
         self.change(n.0, node.energy + got);
         got
     }
 
     /// Takes up to `energy` at once from what is above `min_temp`.
     pub fn take(&mut self, n: HeatId, energy: u64, min_temp: u32) -> u64 {
-        let node = &self.nodes[n.idx()];
+        let node = &self.hot[n.idx()];
         let got = energy.min(node.above(min_temp));
         self.change(n.0, node.energy - got);
         got
@@ -366,12 +397,14 @@ impl Heat {
             at = e + 1;
             self.work.edges += 1;
             let Edge { a, b, gate, g, max, .. } = self.edges[e as usize];
-            let (ta, tb) = (self.nodes[a as usize].temp, self.nodes[b as usize].temp);
+            let (ta, tb) = (self.hot[a as usize].temp, self.hot[b as usize].temp);
             let by = ta.abs_diff(tb);
             // Both factors are bounded so that this cannot overflow.
             let flow = if by > gate { (by as u64 * g).min(max) as i64 } else { 0 };
             if flow == 0 {
                 self.edges_on.clear(e);
+                self.hot[a as usize].off += 1;
+                self.hot[b as usize].off += 1;
                 continue;
             }
             let flow = if ta > tb { flow } else { -flow };
@@ -385,7 +418,7 @@ impl Heat {
             at = n + 1;
             self.touched.clear(n);
             let by = std::mem::take(&mut self.delta[n as usize]);
-            let energy = self.nodes[n as usize].energy as i64 + by;
+            let energy = self.hot[n as usize].energy as i64 + by;
             debug_assert!(energy >= 0);
             self.change(n, energy as u64);
         }
@@ -406,11 +439,11 @@ impl Heat {
     // --- queries ---------------------------------------------------------
 
     pub fn temp(&self, n: HeatId) -> u32 {
-        self.nodes[n.idx()].temp
+        self.hot[n.idx()].temp
     }
 
     pub fn energy(&self, n: HeatId) -> u64 {
-        self.nodes[n.idx()].energy
+        self.hot[n.idx()].energy
     }
 
     /// Connections, sources and sinks the next tick will visit.
@@ -436,10 +469,11 @@ impl Snapshot for Heat {
             if !n.alive {
                 continue;
             }
-            [n.energy, n.step, n.conductance, n.max_transfer, n.source, n.sink, n.produced, n.drawn]
+            let hot = &self.hot[i];
+            [hot.energy, hot.step, n.conductance, n.max_transfer, n.source, n.sink, n.produced, n.drawn]
                 .iter()
                 .for_each(|&v| w.u64(v));
-            [n.max_temp, n.min_gradient, n.sink_min, n.wake_at].iter().for_each(|&v| w.u32(v));
+            [n.max_temp, n.min_gradient, n.sink_min, hot.wake_at].iter().for_each(|&v| w.u32(v));
             w.bool(self.sources_on.has(i as u32));
             w.bool(self.sinks_on.has(i as u32));
         }
@@ -486,10 +520,7 @@ impl Snapshot for Heat {
                     return Err(SnapError::Invalid("heat rate"));
                 }
             }
-            let mut n = Node {
-                energy: 0,
-                step: v[1].max(1),
-                temp: 0,
+            let n = Node {
                 max_temp: t[0],
                 min_gradient: t[1],
                 conductance: v[2],
@@ -499,13 +530,14 @@ impl Snapshot for Heat {
                 sink_min: t[2],
                 produced: v[6],
                 drawn: v[7],
-                wake_at: t[3],
                 alive,
                 edges: Vec::new(),
             };
-            n.set_energy(v[0]);
+            let mut hot = Hot { energy: 0, step: v[1].max(1), temp: 0, wake_at: t[3], off: 0, ports: v[4] > 0 || v[5] > 0 };
+            hot.set_energy(v[0]);
             h.nodes.push(n);
             h.reserve_node(i);
+            h.hot[i as usize] = hot;
             if on[0] {
                 h.sources_on.set(i);
             }
@@ -527,6 +559,9 @@ impl Snapshot for Heat {
                 h.nodes[e.b as usize].edges.push(i);
                 if r.bool()? {
                     h.edges_on.set(i);
+                } else {
+                    h.hot[e.a as usize].off += 1;
+                    h.hot[e.b as usize].off += 1;
                 }
             }
             h.edges.push(e);
