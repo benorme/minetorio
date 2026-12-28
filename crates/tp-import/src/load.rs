@@ -711,6 +711,7 @@ impl Sink for Builder<'_> {
             done: s.crafting.then(|| part(s.progress)),
             bonus: to_bp(s.bonus),
             cycles: s.finished.min(u32::MAX as u64) as u32,
+            looked: s.looked,
         });
         self.space_crafter(id, s); // space
         Ok(())

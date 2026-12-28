@@ -457,6 +457,9 @@ state_struct! {
         /// Slot counts for auto-recipe machines.
         pub input_slots: u16,
         pub output_slots: u16,
+        /// Where it puts its results by itself, from its centre. Zero if it does
+        /// not, and arms fetch them.
+        pub outlet: Pos,
     }
 }
 
@@ -721,6 +724,16 @@ impl EntityProto {
     pub fn stands(&self, dir: Dir) -> Dir {
         if self.turns || matches!(self.data, EntityData::Stock { .. }) { dir } else { Dir::N }
     }
+    /// Belts, and whatever aims at a tile, only turn by quarters.
+    pub(crate) fn turns_by_quarters(&self) -> bool {
+        match &self.data {
+            EntityData::Crafter { c } => c.outlet != Pos::new(0, 0),
+            d => {
+                use crate::entity::Class::*;
+                matches!(crate::entity::Class::of(d), Belt | Loader | Inserter | Drill)
+            }
+        }
+    }
     /// Footprint in tiles for a direction.
     pub fn size(&self, dir: Dir) -> (i32, i32) {
         if self.turns && dir.0 & 7 >= 4 {
@@ -740,6 +753,7 @@ impl EntityProto {
         };
         let front = match &self.data {
             EntityData::Inserter { drop, .. } | EntityData::Drill { drop, .. } => toward(*drop),
+            EntityData::Crafter { c } => toward(c.outlet),
             // It is seen by the trains it is for, so they go the other way.
             EntityData::RailSignal { .. } => Some(Dir::S),
             EntityData::Belt { .. } | EntityData::TrainStop {} | EntityData::Thruster { .. } | EntityData::Collector { .. } => Some(Dir::N),
@@ -752,13 +766,8 @@ impl EntityProto {
         let mut out = open().filter(|p| p.2 == 2).map(|p| p.1);
         let outlet = out.next().filter(|d| out.all(|o| o == *d));
         let even = open().all(|p| open().any(|q| q == (Pos::new(-p.0.x, -p.0.y), p.1.opposite(), p.2, p.3, p.4)));
-        // A pump lets out at its front what it takes in at its back, all in one box; and what
-        // sorts out by itself what to make, and is longer than wide, drops it at its front.
-        let ahead = match &self.data {
-            EntityData::Pump { .. } => true,
-            EntityData::Crafter { c } => c.auto_recipe && self.w != self.h,
-            _ => !even,
-        };
+        // A pump lets out at its front what it takes in at its back, all in one box.
+        let ahead = matches!(self.data, EntityData::Pump { .. }) || !even;
         front.or(outlet).or(ahead.then_some(Dir::N))
     }
 }
@@ -806,6 +815,8 @@ pub struct Prototypes {
     by_input: Vec<(ItemId, RecipeId)>,
     /// Derived.
     max_supply: i32,
+    /// Most any arm carries before research.
+    pub(crate) max_hand: u32,
     // --- fluids ---
     pub plumbing: crate::plumbing::Plumbing,
     // --- world-fix ---
@@ -870,6 +881,7 @@ impl Snap for Prototypes {
             trash_slots: Snap::get(r)?,
             by_input: Vec::new(),
             max_supply: 0,
+            max_hand: 1,
             plumbing: Snap::get(r)?,
             rail: Snap::get(r)?,
             extra: Snap::get(r)?,
@@ -932,6 +944,8 @@ impl Prototypes {
         let levels: Vec<u32> = self.qualities.iter().map(|q| q.1.level).collect();
         self.signals.index(sizes, &levels);
         self.max_supply = self.entities.iter().map(|(_, e)| supply(e)).max().unwrap_or(0);
+        let hand = |e: &EntityProto| if let EntityData::Inserter { stack_bonus, .. } = e.data { 1 + stack_bonus } else { 1 };
+        self.max_hand = self.entities.iter().map(|(_, e)| hand(e)).max().unwrap_or(1);
         // --- world-fix ---
         let reach = |e: &EntityProto| if let EntityData::Beacon { supply, .. } = e.data { supply / FX } else { 0 };
         self.max_beacon_reach = self.entities.iter().map(|(_, e)| reach(e)).max().unwrap_or(0);

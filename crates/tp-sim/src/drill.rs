@@ -5,18 +5,17 @@
 mod circuit;
 
 use crate::action::Event;
-use crate::belts::{drop_place, token};
 use crate::entity::{Class, EntityInfo, WaitKind};
 use crate::inventory::InvId;
-use crate::inserter::turned;
+use crate::inserter::{turned, NOTHING};
 use crate::job::{job_len, ClockId, Job, CLOCK_ONE};
+use crate::outlet::Outlet;
 use crate::proto::*;
 use crate::stats::Count;
 use crate::surface::TileRect;
 use crate::tune;
 use crate::world::{next_rng, World};
 use tp_base::*;
-use tp_belt::Payload;
 use tp_fluid::{Given, Stock, TapId};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,7 +40,6 @@ const HOLDS: u8 = 4;
 const PAUSED: u8 = 8;
 /// Its modules give a chance of better quality, `Cold::quality_chance`.
 const BETTER: u8 = 16;
-const NOTHING: u32 = u32::MAX;
 
 state_struct! {
     #[repr(align(64))]
@@ -110,6 +108,12 @@ pub struct DrillView {
     pub draw: u64,
 }
 
+impl Hot {
+    fn outlet(&self) -> Outlet {
+        Outlet { dst: self.dst, dst_at: self.dst_at, lane: self.flags & DST_LANE != 0, waits: self.waits, known: true, again: false }
+    }
+}
+
 /// The job up to whatever comes next: the end of the cycle or a bonus cycle.
 fn drill_due(h: &Hot) -> Job {
     let bonus = h.job.crossing(h.bar, h.bonus as u32, BP as u32).unwrap_or(u64::MAX);
@@ -166,6 +170,7 @@ impl World {
 
     pub(crate) fn drill_remove(&mut self, i: usize, player: PlayerId) {
         let (h, c) = (self.drills.hot[i], self.drills.cold[i]);
+        self.outlet_gone(h.outlet());
         for inv in [h.output, c.modules, c.fuel, c.burnt] {
             self.give_all(inv, player);
             self.inv.release(&mut self.ents, inv);
@@ -243,22 +248,10 @@ impl World {
     pub(crate) fn drill_resolve(&mut self, i: usize) {
         let at = self.drill_drop_point(i);
         let h = self.drills.hot[i];
-        let (x, y) = at.tile();
-        let e = self.store_at(self.ents.info(h.id).expect("row without entity").surface, x, y); // --- rail ---
-        let (mut dst, mut dst_at, mut flags) = (NOTHING, 0, 0);
-        if e.is_some() && e != h.id {
-            if let Some(l) = self.lane_point(e, at) {
-                let k = if l.right == 0 { tune::CENTRE_DROP_LANE } else { (l.right > 0) as usize };
-                (dst, dst_at, flags) = (l.lines[k].0, l.drop_at(k), DST_LANE);
-            } else {
-                dst = e.0;
-            }
-        }
+        let o = self.outlet_at(h.id, at, h.outlet());
         let h = &mut self.drills.hot[i];
-        if (dst, dst_at) != (h.dst, h.dst_at) {
-            h.waits = 0;
-        }
-        (h.dst, h.dst_at, h.flags) = (dst, dst_at, flags | (h.flags & !DST_LANE));
+        (h.dst, h.dst_at, h.waits) = (o.dst, o.dst_at, o.waits);
+        h.flags = if o.lane { h.flags | DST_LANE } else { h.flags & !DST_LANE };
         self.ents.enqueue(h.id);
     }
 
@@ -417,29 +410,11 @@ impl World {
             let Some(st) = self.inv.slots(h.output).iter().find(|s| s.count > 0).map(|s| s.stack()) else {
                 return true;
             };
-            let mut moved = 0;
-            if h.dst == NOTHING {
-                // Nothing in front of it; building there wakes it.
-            } else if h.flags & DST_LANE == 0 {
-                moved = self.port_put(EntityId(h.dst), st);
-                if moved == 0 {
-                    self.port_wait_room(h.id, 0, EntityId(h.dst), st.item, st.quality);
-                }
-            } else {
-                let s = self.ents.info(h.id).expect("row without entity").surface.idx();
-                let net = &mut self.belts[s].net;
-                let (l, floor) = drop_place(net, h.dst, h.dst_at);
-                if net.drop_near(l.seg, l.pos, floor, Payload::new(st.item, st.quality, 1)) {
-                    moved = 1;
-                } else if h.waits == 0 {
-                    if net.wait(l.seg, tp_belt::WaitKind::Gap { pos: l.pos, floor }, token::new(h.id, token::DROP)) {
-                        self.drills.hot[i].waits = 1 << token::DROP;
-                    } else {
-                        self.wheel.schedule(self.now + 1, h.id, self.ents.token(h.id));
-                    }
-                }
-            }
+            let mut o = h.outlet();
+            let moved = self.outlet_give(h.id, &o, st, 1);
             if moved == 0 {
+                self.outlet_wait(h.id, &mut o, 0, st);
+                self.drills.hot[i].waits = o.waits;
                 return false;
             }
             self.inv.remove(&mut self.ents, h.output, moved, None, |s| s.holds(st.item, st.quality));
