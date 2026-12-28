@@ -15,6 +15,7 @@ tp-logi.workspace = true
 tp-circuit.workspace = true
 tp-space.workspace = true
 tp-import.workspace = true
+tp-land.workspace = true
 
 [dev-dependencies]
 tp-rail.workspace = true

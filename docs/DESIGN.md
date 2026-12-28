@@ -66,6 +66,7 @@ crates/tp-combat   pollution, enemies, turrets, damage (§20)
 crates/tp-space    platforms, routes, rockets and cargo pods (§21; not in the world yet)
 crates/tp-sim      world, entities, inventories, machines, inserters, actions
 crates/tp-import   export bundle -> World (serde lives here)
+crates/tp-land     land made up from a seed: pure functions, no world (§12)
 crates/tp-ffi      C ABI cdylib used by the mod (§12)
 crates/tp-cli      headless: census, check, protos, import, check-world, run, checksum, bench
 exporter/          runs inside the player's Factorio, writes the bundle (§13)
@@ -583,7 +584,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 25), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 30), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -598,7 +599,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 16)
+## 12. C ABI (`tp-ffi`, version 17)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -911,7 +912,35 @@ takes the prototypes and what has been researched from an export or a world file
   for a block: the core would have to be told of every step anybody takes.
 - *Sun.* Here Minecraft's clock leads: the sheet's day is set to it (`SetDay`), at first and whenever
   it is off by a hundredth, as after a night slept through. Without a sky there is no sun, and none in the end.
-- *Drills* mine what lies below them. When one is built, the server looks down its area to the bottom of the
+- *Fields of ore* lie at the surface of the overworld, as in a factory world, in land that is made from now
+  on; explored land stays as it is, and so do Minecraft's own veins. Where they are, their shape and amounts come
+  from the generator of the core (`tp-land`, `nat.Land`), counted from where a player starts. `Sites` fits
+  them into Minecraft's land: a patch lies at the place nearest to its own, up to 62 tiles off, that is dry,
+  fairly even (most of it within 14 blocks of one height) and not close to a structure on the ground; if there is
+  none it is not there. Fields do not touch. Of two kinds the one that comes later in `Land.Ore` gives way, and two
+  of one kind each keep to their side of the middle between them. So a place depends on few others and
+  on the seed alone, whatever is explored first and by whomever. The four of the start are always
+  there, moved as far as they must be. `SitesTest` holds that, and at least 80 % of the generator's density on land.
+- *A field's ground* is laid by a feature (`FieldFeature`), chunk by chunk, in a step that Minecraft leaves empty,
+  so nothing else comes out in other places. The ore and 5 tiles round it are level; from there the land goes
+  back to what it was within 32 blocks. Rivers stay.
+- *A field's blocks* (`FieldBlock`) are the ground itself: what it looks like below, which ore, how much, in 32 steps.
+  They need no core. A drill's area is told from them (`SetOre`), each tile with its own ore and amount, for a well its
+  share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
+  tile used up (`OreGone`, which says what ore it was) becomes the bare ground, or when its chunk loads next (`Spent`). Uranium and oil take a drill.
+- *Wells of oil* lie in a ring of gravel, on which no tree grows: there is room for a pumpjack, and one sees them from above.
+- *Finding one.* `/throughput field` tells everybody how far and in which direction the nearest iron, copper, coal and stone lie, past
+  those that are mined out as far as loaded land shows it. Uranium and oil take cheats: they are to be found. Land nobody has
+  asked about takes some milliseconds a field to look into, so that is done on a background thread. `Sites.fields` gives the
+  fields of an area with kind, middle, size and amount, for a map; which of them somebody has been near is for the map to know.
+- *Digging a field by hand* (`Dig`) gives a piece and takes one unit from the tile; the block stays, and with the last unit
+  the whole tile becomes bare ground. If the core has the tile, it counts (`SetOre`). If not, the blocks do, without anything
+  saved: a tile goes down a step with the chance of one in the units between the two steps, so on the whole it gives
+  what it holds. With the wrong tool nothing is gained or lost. In Creative a block goes at once, and its share with it: that is
+  how one clears ground. Blasts, pistons, endermen, the wither and the dragon leave a field alone.
+  All four blocks of a tile have ore or none has: a river's bank does not cut one, and trunks put no dirt under
+  themselves there (`cannot_replace_below_tree_trunk`).
+- *Drills* off a field mine what lies below them. When one is built, the server looks down its area to the bottom of the
   world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
   tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.
 - *Pumps* draw from Minecraft's water. Before a pump is built or turned, the server looks at the tile it draws
@@ -945,6 +974,9 @@ flushed to the disk, and renamed once all three are there. One save at a time an
 memory: the next one waits. Leaving the world and `/save-all flush` wait for the disk. If it fails
 (a full disk), what was written is taken away, the last good save stays, and whoever plays is told:
 in the chat and, for those who have left, by a toast.
+How long the copy takes hangs on free processors: on a crowded Mac (load 62 to 120) 544 ms in the middle and 996 at worst with
+one thread, 168 and 348 with two, 70 and 201 with four, 56 and 240 with eight, so it uses eight. One save of 332 ms in a measured
+game was likely that; it is not proven. A save never skips its turn: the players' bags would be newer than the factory.
 
 **Ledger.** Items a player puts in are taken before the action is pushed and held under its
 sequence number. A rejection returns them, what did not fit comes back as `GiveItems`, and
@@ -1021,7 +1053,7 @@ chord between its joints, its frames turned to the line; the core sends the angl
 - Liquid under foundation and ice platform is not one block lower, as their art would like
   (`art/field/README.md`): a lake has one level, and a bank a block high could not be climbed.
 - In an ordinary world: no steps between sheets, no way yet to turn Minecraft's items into the factory's
-  or back, no oil, and an ore block dug by hand under a drill is still counted, as is water taken from a pump.
+  or back, and an ore block of Minecraft's dug by hand under a drill is still counted, as is water taken from a pump.
 - Lake beds next to land made later keep their depth, so they meet it in a wall, not a slope.
 
 ## 16. Fluids (`tp-fluid`)

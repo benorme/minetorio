@@ -61,7 +61,7 @@ class GoldenWireTest {
 			new SimEvent.Rejected(0x1314, 0x15161718, Layout.REJECT_BLOCKED),
 			new SimEvent.ItemSpilled(SURFACE, X, Z, 0x0708, 3, 1_000_000),
 			new SimEvent.ResearchFinished(1, 0x1D1E, 0x1F202122),
-			new SimEvent.OreGone(SURFACE, -5, 6));
+			new SimEvent.OreGone(SURFACE, -5, 6, 3));
 
 	/** Kinds past the first block are numbered in blocks of their own. */
 	private static final int LATER = 40;
