@@ -98,8 +98,6 @@ record! {
         pub range: u32,
         /// Between centres.
         pub min_range: u32,
-        /// Creatures walk up to somewhere between this and `range`; zero: to `range`.
-        pub approach: u32,
         /// [`RangeMode`] as a number.
         pub mode: u8,
         /// Bits of [`class`].
@@ -131,7 +129,6 @@ impl Default for Attack {
             category: 0,
             range: 0,
             min_range: 0,
-            approach: 0,
             mode: RangeMode::BoxToBox as u8,
             mask: class::ALL,
             cooldown: 60 * CLOCK_ONE,

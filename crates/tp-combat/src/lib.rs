@@ -252,8 +252,8 @@ record! {
         state: u8,
         nest: u32,
         group: u32,
-        /// Its place in the group.
-        slot: u32,
+        /// Its place in the group, from the group's anchor.
+        seat: Pos,
         target: Ref,
         /// Where it rests.
         home: Pos,
@@ -351,8 +351,7 @@ record! {
         members: Vec<u32>,
     }
     derived {
-        /// Members chasing or striking, and members with nothing left to hunt.
-        busy: u32,
+        /// Members with nothing left to hunt.
         idle: u32,
     }
 }
@@ -1121,7 +1120,6 @@ impl Combat {
             }
             if let Some(true) = (c.group != NIL).then(|| self.groups.live[c.group as usize]) {
                 let g = &mut self.groups[c.group];
-                g.busy += s.busy() as u32;
                 g.idle += (s == State::Halt && g.phase == Phase::Hunt as u8) as u32;
             }
         }

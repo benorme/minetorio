@@ -156,7 +156,7 @@ pub fn data() -> Data {
         CreatureSpec { body: BodySpecId(7), attack: bite(8, 260, 41), speed: 44 * 256 + 5, cost: 9 * POLLUTION, ..nipper.clone() },
         CreatureSpec {
             body: BodySpecId(8),
-            attack: Attack { approach: tiles(8), warmup: 17, ..bite(9, tiles(12), 88) },
+            attack: Attack { warmup: 17, ..bite(9, tiles(12), 88) },
             speed: 39 * 256 + 200,
             cost: 6 * POLLUTION,
             ..nipper

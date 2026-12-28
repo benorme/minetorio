@@ -81,7 +81,7 @@ impl World {
             builds: vec![],
         };
         c.add_creature_spec(biter.clone());
-        let attack = Attack { range: 14 * TILE, approach: 10 * TILE, warmup: 30, shot: spit, cooldown: 100 * CLOCK_ONE, ..attack };
+        let attack = Attack { range: 14 * TILE, warmup: 30, shot: spit, cooldown: 100 * CLOCK_ONE, ..attack };
         c.add_creature_spec(CreatureSpec { attack, speed: 40 * 256, ..biter });
         c.add_nest_spec(NestSpec {
             body: BodySpecId(3),

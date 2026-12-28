@@ -175,7 +175,6 @@ impl Reader<'_> {
             category,
             range: length(num(a, "range", 0.0)),
             min_range: length(num(a, "min_range", 0.0)),
-            approach: length(num(a, "min_attack_distance", 0.0)),
             mode: match a["range_mode"].as_str() {
                 Some("center-to-bounding-box") => RangeMode::CentreToBox,
                 Some("bounding-box-to-bounding-box") => RangeMode::BoxToBox,
