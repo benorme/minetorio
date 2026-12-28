@@ -43,9 +43,15 @@ final class Native {
 	private final MethodHandle frameAcquire;
 	private final MethodHandle queryChunk;
 	private final MethodHandle queryEntity;
+	private final MethodHandle queryMarks;
+	private final MethodHandle queryMarksOf;
 	private final MethodHandle protoTable;
 	private final MethodHandle playerForce;
 	private final MethodHandle stats;
+	private final MethodHandle landReach;
+	private final MethodHandle landPatches;
+	private final MethodHandle landPatch;
+	private final MethodHandle landChunk;
 	private final MethodHandle statistics;
 
 	Native(Path library) {
@@ -87,9 +93,20 @@ final class Native {
 		this.queryChunk = bind("tp_query_chunk",
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.queryEntity = bind("tp_query_entity", keyed, false);
+		this.queryMarks = bind("tp_query_marks",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
+		this.queryMarksOf = bind("tp_query_marks_of", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.protoTable = bind("tp_proto_table", keyed, false);
 		this.playerForce = bind("tp_player_force", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT), false);
 		this.stats = bind("tp_stats", buffer, false);
+		// They take no lock and some microseconds, and write straight into arrays.
+		this.landReach = onArrays("tp_land_reach", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS));
+		this.landPatches = onArrays("tp_land_patches",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
+		this.landPatch = onArrays("tp_land_patch",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT));
+		this.landChunk = onArrays("tp_land_chunk",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT));
 		this.statistics = bind("tp_statistics", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false);
 	}
 
@@ -98,6 +115,10 @@ final class Native {
 		return critical
 				? this.linker.downcallHandle(symbol, type, Linker.Option.critical(false))
 				: this.linker.downcallHandle(symbol, type);
+	}
+
+	private MethodHandle onArrays(String name, FunctionDescriptor type) {
+		return this.linker.downcallHandle(this.lookup.findOrThrow(name), type, Linker.Option.critical(true));
 	}
 
 	/** Downcalls declare Throwable but only ever throw unchecked. */
@@ -115,6 +136,38 @@ final class Native {
 			MemorySegment buf = arena.allocate(4096);
 			int n = (int) this.lastError.invokeExact(buf, (int) buf.byteSize());
 			return new String(buf.asSlice(0, n).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int landReach(MemorySegment settings, MemorySegment out) {
+		try {
+			return (int) this.landReach.invokeExact(settings, (int) settings.byteSize(), out);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int landPatches(MemorySegment settings, int x0, int z0, int x1, int z1, MemorySegment buf) {
+		try {
+			return (int) this.landPatches.invokeExact(settings, (int) settings.byteSize(), x0, z0, x1, z1, buf, (int) buf.byteSize());
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int landPatch(MemorySegment settings, long id, int x0, int z0, int x1, int z1, MemorySegment amounts, MemorySegment wells) {
+		try {
+			return (int) this.landPatch.invokeExact(settings, (int) settings.byteSize(), id, x0, z0, x1, z1, amounts, wells, (int) wells.byteSize());
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int landChunk(MemorySegment settings, int cx, int cz, MemorySegment kinds, MemorySegment amounts, MemorySegment wells) {
+		try {
+			return (int) this.landChunk.invokeExact(settings, (int) settings.byteSize(), cx, cz, kinds, amounts, wells, (int) wells.byteSize());
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}
@@ -235,6 +288,22 @@ final class Native {
 	int queryChunk(MemorySegment w, short surface, int cx, int cz, MemorySegment buf, int cap) {
 		try {
 			return (int) this.queryChunk.invokeExact(w, surface, cx, cz, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int queryMarks(MemorySegment w, short surface, int cx, int cz, MemorySegment buf, int cap) {
+		try {
+			return (int) this.queryMarks.invokeExact(w, surface, cx, cz, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int queryMarksOf(MemorySegment w, MemorySegment ids, int n, MemorySegment buf, int cap) {
+		try {
+			return (int) this.queryMarksOf.invokeExact(w, ids, n, buf, cap);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}

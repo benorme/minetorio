@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 16;
+	public static final int ABI_VERSION = 20;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -387,6 +387,11 @@ public final class Layout {
 	public static final int ROLE_LANE = 17;
 	public static final int ANY_SLOT = 0xFFFF;
 
+	public static final int LAND_SETTINGS = 80;
+	public static final int LAND_KINDS = 6;
+	public static final int LAND_PATCH = 24;
+	public static final int LAND_WELL = 12;
+
 	public static final int TABLE_TILES = 0;
 	public static final int TABLE_ITEMS = 1;
 	public static final int TABLE_ENTITIES = 2;
@@ -440,4 +445,44 @@ public final class Layout {
 	public static final int RF_HIDDEN = 2;
 
 	public static final int STATS = 92;
+
+	// What the Alt view shows.
+	public static final int MARKS_HEADER = 16;
+	public static final int MARKED = 20;
+	public static final int MARK = 8;
+	public static final int MARK_LETTERS = 32;
+	public static final int MARK_MAKES = 0;
+	public static final int MARK_MODULE = 1;
+	public static final int MARK_FILTER = 2;
+	public static final int MARK_HOLDS = 3;
+	public static final int MARK_ASKS = 4;
+	public static final int MARK_AMMO = 5;
+	public static final int MARK_WAY_IN = 6;
+	public static final int MARK_WAY_OUT = 7;
+	public static final int MARK_CARRIES = 8;
+	public static final int MARK_SIDE_IN = 9;
+	public static final int MARK_SIDE_OUT = 10;
+	public static final int MARK_FIRST = 11;
+	public static final int MARK_SIGN = 12;
+	public static final int MARK_SECOND = 13;
+	public static final int MARK_RESULT = 14;
+	public static final int MARK_SAYS = 15;
+	public static final int MARK_JOINT = 16;
+	public static final int MARK_ITEM = 0;
+	public static final int MARK_FLUID = 1;
+	public static final int MARK_RECIPE = 2;
+	public static final int MARK_RESOURCE = 3;
+	public static final int MARK_SIGNAL = 4;
+	public static final int MARK_CHUNK = 5;
+	public static final int MARK_NUMBER = 6;
+	public static final int MARK_TEXT = 7;
+	public static final int MARK_ARROW = 8;
+	public static final int MARK_SYMBOL = 9;
+	public static final int MARK_LEAVE = 1;
+	public static final int MARK_TAKES = 2;
+	public static final int MARK_GIVES = 4;
+	public static final int SIGN_OP = 0;
+	public static final int SIGN_CMP = 16;
+	public static final int SIGN_SELECT = 32;
+	public static final int SIGN_SWITCH = 48;
 }

@@ -14,6 +14,8 @@ import org.lwjgl.sdl.SDLVideo;
  */
 public final class HandsOff {
 	public static final String TITLE = "Test, please do not touch";
+	/** For measuring: the picture is drawn, but not handed to the screen, whose own rate would hold it up. */
+	public static boolean unshown;
 	private static final String HOW = System.getProperty("throughput.test.window", "hidden");
 
 	private HandsOff() {

@@ -133,6 +133,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		LevelRenderEvents.AFTER_SOLID_FEATURES.register(DynamicRenderer.INSTANCE::drawKept);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 		Interaction.register();
+		AltView.register();
 		SimScreens.register();
 		SimHost.onUnsaved(why -> Minecraft.getInstance().execute(() -> SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), UNSAVED,
 				Component.literal("The factory was not saved"), Component.literal("Reason: " + why + ". Its last good save is kept."))));
@@ -175,8 +176,10 @@ public final class ThroughputClient implements ClientModInitializer {
 
 		if (localStatics != null && mc.level != null && !mc.isPaused() && mc.level.getGameTime() % LOOK_AT_ORE == 0) {
 			localStatics.dwindle((surface, x, z) -> {
-				if (mc.level != null && Surfaces.of(mc.level) == surface) {
-					mc.level.setSectionRangeDirty(x, Surfaces.PART_Y >> 4, z, x, Surfaces.PART_Y >> 4, z);
+				if (mc.level != null && Surfaces.dimension(surface) == mc.level.dimension()) {
+					// In an ordinary world it is the ground that has the ore.
+					int y = Surfaces.partY(surface) - (Surfaces.sheet(surface) == null ? 0 : 1) >> 4;
+					mc.level.setSectionRangeDirty(x, y, z, x, y, z);
 				}
 			});
 		}
@@ -222,6 +225,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		int x1 = x0 + e.width(p) - 1;
 		int z1 = z0 + e.depth(p) - 1;
 		cache.invalidate(event.surface(), x0, z0, x1, z1);
+		AltView.changed(event.surface(), x0, z0);
 
 		// What stands next to it may show a side now that it hid before.
 		int by = PartModel.joins(p) && Models.current().get(p).touches() ? 1 : 0;
