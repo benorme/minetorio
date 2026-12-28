@@ -14,7 +14,7 @@ use tp_sim::build::WorldBuilder;
 use tp_sim::proto::BP;
 use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
 use tp_sim::stats::Count;
-use tp_sim::surface::Day;
+use tp_sim::surface::{Day, TileRect};
 use tp_sim::{Class, World};
 
 /// Ticks between building, setting up and filling, as in `bench/mod/control.lua`:
@@ -405,6 +405,13 @@ impl<'a> Stage<'a> {
             let what = self.named(&BTreeMap::from([((a.held.item, a.held.quality), a.held.count)]));
             return (a.held.count as u64, what.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default());
         }
+        let of = list(&self.scene["things"]).nth(i).unwrap_or(&Value::Null);
+        match self.w.entities().locate(id).map(|l| l.0) {
+            Some(Class::Belt) => return self.on_belt(of),
+            Some(Class::Crafter) => return self.told(id, role::OUTPUT),
+            Some(Class::Chest) => return self.told(id, role::MAIN),
+            _ => {}
+        }
         let sum = self.w.fluid_view(id, 0).map_or(0, |v| v.amount);
         (((sum as u128 * 1000 + 32768) / 65536) as u64, String::new())
     }
@@ -415,6 +422,35 @@ impl<'a> Stage<'a> {
         let v: Value = serde_json::from_str(&self.w.tell(q).json(self.w.protos())).expect("our own answer");
         let rows = v["rows"].as_array().cloned().unwrap_or_default();
         rows.iter().map(|r| (r["name"].as_str().unwrap_or("?").to_string(), r[figure].as_f64().unwrap_or(0.0))).filter(|r| r.1 > 0.0).collect()
+    }
+
+    /// Stacks as text, slot by slot: `3 iron-plate, 1 coal`.
+    fn told(&self, id: EntityId, role: u8) -> (u64, String) {
+        let stacks: Vec<_> = self.w.slots(id, role).into_iter().flatten().filter(|s| s.count > 0).collect();
+        let text: Vec<String> = stacks.iter().map(|s| self.stack(s.item, s.quality, s.count)).collect();
+        (stacks.iter().map(|s| s.count as u64).sum(), text.join(", "))
+    }
+    fn stack(&self, item: ItemId, quality: QualityId, count: u32) -> String {
+        let of = self.named(&BTreeMap::from([((item, quality), count)]));
+        format!("{count} {}", of.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default())
+    }
+    /// What lies on a belt's tile, the left lane and the right one, the foremost first.
+    fn on_belt(&self, of: &Value) -> (u64, String) {
+        let (x, y) = pair(&of["at"]);
+        let (fx, fy) = Dir(int(&of["dir"]) as u8).step();
+        let mut lanes: [Vec<(i32, String)>; 2] = Default::default();
+        let mut n = 0;
+        self.w.visit_belt_items(HERE, TileRect { x0: x, y0: y, w: 1, h: 1 }, |i| {
+            let (dx, dy) = (i.pos.x - x * FX - FX / 2, i.pos.y - y * FX - FX / 2);
+            let p = i.payload;
+            n += p.count() as u64;
+            lanes[(dy * fx - dx * fy > 0) as usize].push((dx * fx + dy * fy, self.stack(p.item(), p.quality(), p.count() as u32)));
+        });
+        let [left, right] = lanes.map(|mut l| {
+            l.sort_by_key(|i| -i.0);
+            l.into_iter().map(|i| i.1).collect::<Vec<_>>().join(", ")
+        });
+        (n, if n > 0 { format!("{left} / {right}") } else { String::new() })
     }
 
     fn report(&self, ran: u64) -> Value {

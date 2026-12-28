@@ -53,6 +53,8 @@ import net.minecraft.world.phys.Vec3;
  * about what a second player sees.
  */
 public final class TwoPlayersTest implements FabricClientGameTest {
+	/** No force named, which is the sender's own. A number would be a force of this world: 0 is the enemy's. */
+	private static final int OWN_FORCE = 255;
 	private static final UUID GUEST = new UUID(0x7470, 2);
 
 	private ClientGameTestContext context;
@@ -213,8 +215,8 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 		});
 		this.context.waitTicks(3);
 		run(s -> {
-			SimHost.active().tell(Action.build(surface, proto("crate"), 2 * 256 + 128, 5 * 256 + 128, 0, plain(), 0));
-			SimHost.active().tell(Action.build(surface, proto("crate"), 2 * 256 + 128, 7 * 256 + 128, 0, plain(), 0));
+			SimHost.active().tell(Action.build(surface, proto("crate"), 2 * 256 + 128, 5 * 256 + 128, 0, plain(), OWN_FORCE));
+			SimHost.active().tell(Action.build(surface, proto("crate"), 2 * 256 + 128, 7 * 256 + 128, 0, plain(), OWN_FORCE));
 		});
 		until("a robot builds where somebody stands", () -> at(2, 5) != null && at(2, 7) != null);
 		this.context.waitTicks(10);
