@@ -50,6 +50,7 @@ import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -154,6 +155,15 @@ public final class FieldsTest implements FabricClientGameTest {
 				Throughput.LOG.info("FIELDS {} at {}", ore, all[ore.ordinal()]);
 			}
 
+			String file = System.getProperty("throughput.test.ordinary");
+
+			if ("oil".equals(System.getProperty("throughput.test.which"))) {
+				start(Path.of(file));
+				oil(all[Land.Ore.OIL.ordinal()]);
+				check(this.wrong.isEmpty(), "the wells are as they should be, but not so: " + this.wrong);
+				return;
+			}
+
 			asked(all);
 			double mx = 0;
 			double mz = 0;
@@ -183,7 +193,6 @@ public final class FieldsTest implements FabricClientGameTest {
 
 			cost();
 			hands(all[Land.Ore.IRON.ordinal()]);
-			String file = System.getProperty("throughput.test.ordinary");
 
 			if (file != null) {
 				work(Path.of(file), all);
@@ -426,10 +435,14 @@ public final class FieldsTest implements FabricClientGameTest {
 				.mapToInt(EntityDetail.Slot::count).sum());
 	}
 
-	private void work(Path file, Site[] all) {
+	private void start(Path file) {
 		command("gamemode creative @a");
 		command("throughput start " + file);
 		this.context.waitFor(mc -> ThroughputClient.any() != null);
+	}
+
+	private void work(Path file, Site[] all) {
+		start(file);
 		Site iron = all[Land.Ore.IRON.ordinal()];
 		int y = iron.y + 1;
 		int tx = Scale.tile(iron.x);
@@ -545,13 +558,45 @@ public final class FieldsTest implements FabricClientGameTest {
 		});
 		Throughput.LOG.info("FIELDS a pumpjack has room at {} wells and none at {}", room[0], room[1]);
 		wants(room[1] == 0, "there is room for a pumpjack at every well");
-		stand(Scale.block(well[0]) - 6, oil.y + 5, Scale.block(well[1]) + 9, Scale.block(well[0]), oil.y, Scale.block(well[1]));
+		// Who builds must not be a spectator, and is to stay in the air.
+		this.context.runOnClient(mc -> {
+			mc.player.getAbilities().flying = true;
+			mc.player.onUpdateAbilities();
+		});
+		beside(oil, well);
+		long built = System.nanoTime();
 		int id = place("pumpjack", oil.y + 1, well[0] - 1, well[1] - 1, 0).id();
 		int normal = host(s -> SimHost.active().protos().resources.stream().filter(r -> r.name().equals("crude-oil")).findFirst().orElseThrow().normal());
 		int has = left(oil.y + 1, well[0], well[1]);
 		Throughput.LOG.info("FIELDS a well of {} percent: the core has {}, and {} is usual; pumpjack {}", well[2], has, normal, id);
 		check(Math.abs(has - (long) well[2] * normal / 100) <= 1, "a pumpjack finds what the well says");
+		// What moves of it is drawn each frame, but its body is part of the land around it, which has to be drawn anew first.
+		this.context.waitFor(mc -> parts(mc.level, oil.y + 1, well) == 36, 200);
+		long told = System.nanoTime();
+		shot("pumpjack-at-once");
+		this.context.waitFor(mc -> mc.levelRenderer.hasRenderedAllSections(), 600);
+		Throughput.LOG.info("FIELDS a pumpjack: its blocks here after {} ms, the land drawn anew {} ms later", (told - built) / 1_000_000, (System.nanoTime() - told) / 1_000_000);
+		this.context.waitTicks(100);
 		shot("pumpjack");
+		command("execute as @a run teleport @s 6000 150 6000");
+		until("the wells are unloaded", 40, () -> host(s -> s.overworld().getChunkSource().getChunkNow(Scale.gameChunk(well[0]), Scale.gameChunk(well[1])) == null));
+		beside(oil, well);
+		shot("pumpjack-again");
+	}
+
+	private void beside(Site oil, int[] well) {
+		stand(Scale.block(well[0]) - 7, oil.y + 5, Scale.block(well[1]) + 11, Scale.block(well[0]) + 1, oil.y + 4, Scale.block(well[1]) + 1);
+	}
+
+	/** Of the 3 by 3 tiles round a well, the blocks that are a machine's. */
+	private static int parts(BlockGetter level, int y, int[] well) {
+		int n = 0;
+
+		for (BlockPos p : BlockPos.betweenClosed(Scale.block(well[0] - 1), y, Scale.block(well[1] - 1), Scale.block(well[0] + 2) - 1, y, Scale.block(well[1] + 2) - 1)) {
+			n += level.getBlockState(p).is(Throughput.PART) ? 1 : 0;
+		}
+
+		return n;
 	}
 
 	// ---- cost ----
