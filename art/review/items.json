@@ -554,21 +554,11 @@
   {
    "key": "nuclear-reactor",
    "family": "Power",
-   "status": "choices",
-   "design": "fp-nuclear-reactor",
-   "n": 97,
-   "sheet": "sheet-13",
-   "choices": [
-    "fp-reactor-a",
-    "fp-reactor-b",
-    "fp-reactor-c"
-   ],
-   "said": "97 has good points like the glowing pool but overall colour is wrong and too over the place. Shape could do with some more work too. A good slightly dark green should mean everything nuclear related. A consistent and vibrant dark green uranium glow. (2026-12-28)",
-   "numbers": [
-    155,
-    156,
-    157
-   ]
+   "status": "approved",
+   "design": "fp-reactor-b",
+   "n": 156,
+   "sheet": "sheet-23",
+   "said": "97 has good points like the glowing pool but overall colour is wrong and too over the place. Shape could do with some more work too. A good slightly dark green should mean everything nuclear related. A consistent and vibrant dark green uranium glow. (2026-12-28) | reactor 156 accepted (2026-12-28)"
   },
   {
    "key": "heat-exchanger",

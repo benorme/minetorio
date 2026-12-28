@@ -89,26 +89,36 @@ directory; commit to their own branch, no merge, no push.
   some minutes on this 10-core machine, then fell. The owner said he does not
   mind while he is not playing.
 
-**State at about 00:40 on 2026-12-28.**
+**State at 00:27 on 2026-12-28.**
 
-- `main` at 7919d27 was verified in full by the verification agent: 429 Rust
-  and 33 Java tests pass, huel-v3 imports with 0 refused, two 600-tick runs
-  give the same checksum. That settles the check owed since `977241c`. The
-  benchmark still needs an idle machine.
-- Branch `integrate` (checkout `.claude/worktrees/integrate`) holds main plus
-  combat wiring (d6e76ef), mod drawing 5b (9fa854d) and the verification
-  script (9cadfc5). The suites were running on it when this was written; merge
-  it into `main` when they pass.
-- Next jobs already given out, each on the agent's own branch: space merges
-  combat and reconciles ids and snapshot versions; the combat agent writes the
-  combat importer; the verification agent fixes the chunk query that loses rail
-  corners, `ground()` for lava and space, the unexplained fluid use and the
-  imported networks that are short of power; the drawing agent builds the
-  loader for the new art (turned boxes, light-giving texels, glass, corner
-  darkening). Machine checks and mod screens have not reported yet.
-- After that: the space importer; merging the screens branch; then the
-  two-blocks-per-tile pass, by the drawing agent, whose report lists every
-  place the factor goes.
+- `main` at 7919d27 was verified in full: 429 Rust and 33 Java tests pass,
+  huel-v3 imports with 0 refused, two 600-tick runs give the same checksum.
+  Everything pushed since is art and notes. The benchmark still needs an idle
+  machine.
+- `integrate` (2c84718) holds main plus combat wiring, mod drawing 5b, the
+  verification script and space (774d3ae). It is **not** in `main`: its own full
+  check was stopped because `worktree-agent-a2327608c93c85dd2` (34dfdf7)
+  contains all of it plus the core fixes and was running the same check. Read
+  that table before merging; if it accepts, merge that branch.
+- 34dfdf7 fixes the rail corners (a chunk lists every piece that touches it),
+  `out-of-map` ground, and the fluid books (0 unexplained over 600 ticks). The
+  networks short of power are a demand fault: our assemblers craft on until the
+  output slot is full. The machines branch (`agent-a78dcc195b126fe84`) already
+  corrects that; both edit `drill.rs`. Rerun `check-world` after merging it.
+- Screens are finished on `worktree-agent-a3fa4f2b8d3da0a65` (fb268fc) but need
+  `docs/core-detail-parts.patch` in the core. The core agent (a2327608...) is
+  doing that, with removal of queued research, a player's force over the C ABI,
+  3,744 nauvis beacons whose modules import empty, and a pole that reads 0 W.
+- The loader for the new art is finished on `mod-wave5b` (1933f3d). Its agent
+  (a86ee63a...) is now making the **two-blocks-per-tile change** there, after
+  merging `integrate` and the screens, with one hover outline per machine and
+  pick-block. The loader needs two things from the art exporter: a `<name>_g.png`
+  for see-through texels with `"glass"` on the model and its boxes, and
+  `stopped` twins with `.mcmeta` for strips. Tell the production-set agent.
+- Still running on their own branches: machines against the game's traces
+  (a78dcc19...), combat importer (a4fda211...), space importer (a7d311d0...).
+- Merge order: the core branch, machines, combat importer, space importer, then
+  `mod-wave5b`; the full `scripts/verify.sh --java` before each push of code.
 
 The text under the next heading describes the state at the pause.
 
@@ -321,17 +331,25 @@ under and what he said; `art/review/sheet-NN.json` are the sheets sent.
 - Each task is one agent in `art/explore/fp-<task>/` (a copy of
   `art/explore/_task/`), output in `local/art-directions/fp-<task>/`. Single
   items take an agent four to eight minutes.
-- He later asked to double the number of design agents. On 2026-12-28 at about
-  00:40: sheets 1 to 11 sent (items 1 to 85), 43 of 113 items approved, every
-  remaining item being drawn (briefs in `art/review/ITEMS.md`) except five that
-  wait for a choice: the fluid and artillery wagons (train), the gate (wall)
-  and the two flying robots (roboport). `items.json` has the current truth.
-- Later work this creates for the mod: the chosen pipe will be wider than the
-  machines' pipe stubs (redraw the stubs); the solar panel tilts as one moving
-  part; the accumulator shows charge by swapping textures; the offshore pump
-  was drawn one tile by two though the checker reads one by one from the data.
-- Approved designs are still scattered across `bw-field` and `fp-*` folders.
-  Gathering them into one production set that the mod loads is not started.
+- He later asked to double the number of design agents. On 2026-12-28 at 00:27:
+  sheets 1 to 23 sent (items 1 to 157), **109 of 113 approved**. Left: the pair
+  of rail signals (third try, brief in `art/review/SIGNALS.md`, folders
+  `fp-signals-d/e/f`), the fluid wagon (`fp-wagon-fluid`) and the artillery
+  wagon (`fp-wagon-artillery`). `items.json` has the current truth.
+- The approved train is `fp-loco-b` (151). The simulation couples every vehicle
+  7 tiles centre to centre, so all wagons are 6 tiles long, not 5; that keeps
+  the gaps he approved.
+- The buffer chest's mark in item 64 and in the approved chests (139) was two
+  opposed arrows that looked like a swastika from far off; it is now a pair of
+  mirrored arrowheads.
+- `fp-stubs` refits the older machines' pipe connections to the approved wider
+  pipe; he is to see before and after pictures.
+- The production set (`art/field/`, output `local/field/`) gathers the approved
+  designs for the mod; every model must be identical to the approved one. It is
+  being built by agent ab6ea252... and is not committed yet.
+- Later work this creates for the mod: the solar panel tilts as one moving part;
+  the accumulator shows charge by swapping textures; a wagon's `load` part is
+  hidden when empty; the silo opens on `progress` and its rocket rises only at 1.
 
 ## Queue
 
