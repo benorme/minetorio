@@ -431,8 +431,8 @@ public final class PlacingClientTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * The shape glows blue, by day and before grass, in every start of the game: its glow lies over its texture. Under it,
-	 * as the game would have it in some starts, a grey wall is about as green as it is blue.
+	 * The shape glows blue, by day and before grass, in every start of the game: its glow lies over its texture, and not
+	 * under it, as the game would have it in some starts.
 	 */
 	private void bright() {
 		command("time set noon");
@@ -444,14 +444,13 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		this.context.waitTicks(4);
 		int[] without = middle("bright-none");
 		Throughput.LOG.info("TEST colour of the shape {} and without it {}", Arrays.toString(with), Arrays.toString(without));
-		check(with[2] - with[1] >= BLUE, "bright blue: " + Arrays.toString(with));
-		check(with[2] - without[2] >= 2 * BLUE, "and seen before the grass: " + Arrays.toString(with) + " before " + Arrays.toString(without));
+		check(with[2] - without[2] >= BLUE, "bright blue before the grass: " + Arrays.toString(with) + " before " + Arrays.toString(without));
 	}
 
-	/** By how much more blue than green it is at least, of 255. */
-	private static final int BLUE = 12;
+	/** How much blue it adds at least, of 255. */
+	private static final int BLUE = 130;
 
-	/** The mean red, green and blue round the crosshair, without it. */
+	/** The mean red, green and blue of the plain face of what stands under the crosshair, a little above it and to the left, clear of flowers. */
 	private int[] middle(String name) {
 		Path file = this.context.takeScreenshot(TestScreenshotOptions.of("placing-" + name).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
 		BufferedImage image;
@@ -464,18 +463,14 @@ public final class PlacingClientTest implements FabricClientGameTest {
 
 		long[] sum = new long[3];
 		int n = 0;
-		int far = image.getHeight() / 16;
-		int cross = image.getHeight() / 40;
+		int h = image.getHeight();
 
-		for (int y = -far; y <= far; y++) {
-			for (int x = -far; x <= far; x++) {
-				if (Math.abs(x) > cross || Math.abs(y) > cross) {
-					int rgb = image.getRGB(image.getWidth() / 2 + x, image.getHeight() / 2 + y);
-					sum[0] += rgb >> 16 & 255;
-					sum[1] += rgb >> 8 & 255;
-					sum[2] += rgb & 255;
-					n++;
-				}
+		for (int y = h * 32 / 100; y < h * 37 / 100; y++) {
+			for (int x = image.getWidth() / 2 - h * 9 / 100; x < image.getWidth() / 2; x++, n++) {
+				int rgb = image.getRGB(x, y);
+				sum[0] += rgb >> 16 & 255;
+				sum[1] += rgb >> 8 & 255;
+				sum[2] += rgb & 255;
 			}
 		}
 
