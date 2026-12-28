@@ -1013,6 +1013,9 @@
    "lithium-brine",
    "fluorine-vent"
   ],
+  "fish": [
+   "fish"
+  ],
   "fauna": [
    "small-biter",
    "small-spitter",
@@ -1071,7 +1074,6 @@
    "vulcanus-chimney-truncated",
    "fulgurite",
    "fulgurite-small",
-   "fish",
    "kit-chunk-metallic",
    "small-metallic-asteroid",
    "medium-metallic-asteroid",

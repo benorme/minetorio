@@ -81,6 +81,54 @@ def wild(key, px, pz):
     return (hash_(px, pz, 23) >> 4) % it["turns"], lo + (hi - lo) * (hash_(px, pz, 24) >> 4 & 255) / 255
 
 
+def look(key, px, pz):
+    """Which of its `looks` a rock wears: its shape code. px, pz as for `wild`."""
+    return (hash_(px, pz, 25) >> 4) % LAID[key].get("looks", 1)
+
+
+COMPASS = ("north", "east", "south", "west")
+CLIFF_LOOKS = (2, 1, 1, 1, 1, 1)
+CLIFF_WAYS = ["%s-to-%s" % (a, b) for a in (*COMPASS, "none") for b in (*COMPASS, "none") if a != b]
+ENDS = ((True, True), (False, True), (True, False), (False, False))
+
+
+def cliff_ends(at, x, z):
+    """Whether the cliff at x, z has another where it comes from, and where it goes to. `at(x, z)` is the orientation of the
+    cliff whose middle is there, such as "north-to-west", or None. Neighbours are 4 tiles away."""
+    out = []
+    for k, side in enumerate(at(x, z).split("-to-")):
+        i, j = SIDES.get(side, (0, 0))
+        n = at(x + 4 * i, z + 4 * j) if side != "none" else None
+        out.append(bool(n) and n.split("-to-")[1 - k] == COMPASS[(COMPASS.index(side) + 2) % 4])
+    return tuple(out)
+
+
+def cliff(orientation, x, z, ends=(True, True)):
+    """The shape code of a cliff and its direction, 0 to 15. Where no neighbour is, at `ends`, it runs out into the ground.
+    The code is one of the six shapes, 0 straight, 1 turning left, 2 turning right, 3 beginning, 4 ending, 5 alone, and
+    8 more for its other look."""
+    a, b = (COMPASS.index(s) if s != "none" and e else None for s, e in zip(orientation.split("-to-"), ends))
+    if a is None and b is None:
+        a, b = (COMPASS.index(s) if s != "none" else None for s in orientation.split("-to-"))
+        shape, turn = 5, a - 3 if a is not None else b - 1
+    elif a is None:
+        shape, turn = 3, b - 1
+    elif b is None:
+        shape, turn = 4, a - 3
+    else:
+        shape, turn = {2: 0, 1: 1, 3: 2}[(b - a) % 4], a - 3
+    return shape + 8 * ((hash_(x, z, 41) >> 4) % CLIFF_LOOKS[shape]), turn % 4 * 4
+
+
+def crater(orientation, x, z):
+    """The shape code and the direction, 0 to 15, of a piece of a crater's rim. These lie in rings, off the grid, and are turned
+    by eighths; each overlaps the next."""
+    a, b = ((COMPASS.index(s) if s != "none" else None) for s in orientation.split("-to-"))
+    a, b = (b + 2) % 4 if a is None else a, (a + 2) % 4 if b is None else b
+    at, to = 4 * ((a + 1) % 4), 4 * ((b - 1) % 4)   # the way it goes as it comes in, and as it leaves; between them it lies
+    return 6 + 8 * ((hash_(x, z, 41) >> 4) % 2), (at + ((to - at + 8) % 16 - 8) // 2) % 16
+
+
 def ore_step(key, amount):
     """How rich a tile of ore is drawn, 0 to 5, from what is left in it."""
     return sum(amount >= n for n in LAID[key]["steps"])
@@ -304,7 +352,12 @@ def answers():
     out = {"places": [{"x": x, "z": z, "floor_uv": floor_patch(x, z), "ground_uv": ground_patch(x, z), "soil_shape": soil_shape(x, z), "plant_turn": plant_turn(x, z), "ore_uv": ore_patch(x, z, 4), "ore_lumps": ore_lumps(x, z, 4), "ore_rim": ore_rim(x, z)}
                       for x, z in PLACES],
            "wild": [{"key": k, "px": x, "pz": z, "turn": wild(k, x, z)[0], "scale": round(wild(k, x, z)[1], 4)} for k in WILD for x, z in ((0, 0), (384, -128), (-5121, 70003))],
-           "ore_steps": [{"key": k, "amount": n, "step": ore_step(k, n)} for k in ("iron-ore", "uranium-ore") for n in (1, 99, 100, 150, 1299, 1300, 3670, 5499, 5500, 90000)], "worlds": []}
+           "ore_steps": [{"key": k, "amount": n, "step": ore_step(k, n)} for k in ("iron-ore", "uranium-ore") for n in (1, 99, 100, 150, 1299, 1300, 3670, 5499, 5500, 90000)],
+           "looks": [{"key": k, "px": x, "pz": z, "look": look(k, x, z)} for k in ("big-rock", "vulcanus-chimney", "fulgurite") for x, z in ((0, 0), (384, -128), (-5121, 70003))],
+           "cliffs": [{"way": w, "x": x, "z": z, "ends": e, "shape": s, "direction": d} for i, w in enumerate(CLIFF_WAYS) for e in ENDS
+                      for x, z in ((4 * i - 38, 2 + 4 * i),) for s, d in (cliff(w, x, z, e),)],
+           "craters": [{"way": w, "x": x, "z": z, "shape": s, "direction": d} for i, w in enumerate(CLIFF_WAYS) for x, z in ((3 * i - 20, 7 * i),) for s, d in (crater(w, x, z),)],
+           "worlds": []}
     a, b, g, d = "concrete", "refined-concrete", GROUND, DROP
     h, r, f, s, l = "hazard-concrete", "hazard-concrete/right", "foundation", "space-platform-foundation", "landfill"
     for x, z, rows in ((3, 5, (g, g, g, a, a, a, a, a, a)), (-1, -9, (b, b, b, a, a, g, a, a, g)), (3, 5, (h,) * 9), (4, 0, (a, a, a, h, r, h, h, h, b)),

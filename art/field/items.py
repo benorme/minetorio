@@ -481,3 +481,41 @@ for key, caption in (("crude-oil", "Tar seep: a black pool skinned over, a crust
                      ("fluorine-vent", "A split in black rock, lined with violet cubes of fluorspar")):
     item(key, "wells", (3, 3), MIDDLE, DECIDED, caption, laid=dict(rule="wild", turns=4, scale=(1, 1)), leafy=True, attach={"vent": "where it bubbles or steams"},
          notes="Leave its `near` part out while a machine stands on it. Its drawing reaches a quarter of a tile past the footprint.")
+
+# ---- rocks --------------------------------------------------------------------------------
+STANDS = dict(rule="wild", turns=16, scale=(.88, 1.14))
+for key, size, looks, caption in (
+        ("big-rock", (2, 2), 3, "Grey field stone, broken along its joints; lichen on top, moss at the foot"),
+        ("huge-rock", (3, 3), 3, "The same, bigger: a block and what came off it"),
+        ("big-sand-rock", (2, 2), 3, "Sandstone in layers, the soft ones worn back"),
+        ("big-volcanic-rock", (2, 2), 3, "Basalt: a leaning sheaf of columns, broken off"),
+        ("huge-volcanic-rock", (3, 3), 3, "The same, bigger, with fallen lengths beside it"),
+        ("vulcanus-chimney", (3, 3), 2, "Hornito: lava thrown out of a vent and welded into a tower; its mouth glows"),
+        ("vulcanus-chimney-faded", (3, 3), 2, "The same, dying down"),
+        ("vulcanus-chimney-cold", (3, 3), 2, "The same, long cold and grey with ash"),
+        ("vulcanus-chimney-short", (2, 2), 2, "A young one, low and dark"),
+        ("vulcanus-chimney-truncated", (2, 2), 2, "The stump of one that fell"),
+        ("big-fulgora-rock", (2, 2), 3, "Layered rock cut by wind and sand: a worn waist under a cap"),
+        ("fulgurite", (2, 2), 3, "What lightning leaves in sand: crooked tubes of dark glass"),
+        ("fulgurite-small", (1, 1), 3, "A single tube of it"),
+        ("iron-stromatolite", (1, 1), 3, "Domes of slime turned to stone, layer on layer, rusted red"),
+        ("copper-stromatolite", (1, 1), 3, "The same with copper in it, blue-green"),
+        ("lithium-iceberg-big", (2, 2), 2, "Ice pushed up and broken, salt dried on top"),
+        ("lithium-iceberg-huge", (4, 3), 2, "The same, four blocks together")):
+    item(key, "rocks", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(STANDS, looks=looks), leafy=True,
+         attach={"mouth": "smoke or steam may rise here"} if "chimney" in key else None)
+CLIFFS = {s + 8 * v: n + (", other look" if v else "") for v in range(2) for s, n in enumerate(("straight", "turning left", "turning right", "beginning", "ending", "alone")) if v == 0 or s == 0}
+for key, caption in (
+        ("cliff-vulcanus", "Basalt columns, the front rank highest, a lower one behind and stumps at the foot"),
+        ("crater-cliff", "The rim of a crater: columns burnt red-brown, in a ring"),
+        ("cliff", "Grey stone in thick beds, split along its joints, grass on its ledges"),
+        ("cliff-gleba", "Dark shale in thin layers, deep in moss"),
+        ("cliff-fulgora", "Banded stone cut by the wind")):
+    rim = key == "crater-cliff"
+    item(key, "cliffs", (4, 4), MIDDLE, DECIDED, caption, shapes={6: "a piece of the rim", 14: "a piece of the rim, other look"} if rim else CLIFFS,
+         laid=dict(rule="crater" if rim else "cliff"), leafy=True,
+         notes="The model's middle is the cliff's position. Without its turn it goes from the west to the east.")
+
+# ---- in the water --------------------------------------------------------------------------
+item("fish", "fish", (1, 1), MIDDLE, DECIDED, "A roach: silver sides, dark back, reddish fins, forked tail", leafy=True,
+     notes="Drawn twice as big as life, nose to the north: the game halves it, turns it by its number and puts it under the surface.")

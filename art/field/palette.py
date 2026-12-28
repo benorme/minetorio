@@ -153,7 +153,14 @@ MINERAL = {                                     # rock and ore as they lie, brok
     "wolfram": ("#08090d", "#272a35", "#878ca0"), "quartz": ("#5f5e5d", "#b0ada7", "#efece6"),
     "calcite": ("#847d70", "#d2ccc0", "#fdfbf5"),
     "tar": ("#050505", "#131110", "#48433b"), "sulphur": ("#4a3c0e", "#a48c30", "#e0d384"), "vitriol": ("#2a3607", "#768a22", "#c6d667"),
-    "brine": ("#0b343e", "#2a8390", "#9adbd8"), "salt": ("#87918f", "#cad1ce", "#fdfefd"), "fluorite": ("#1d123a", "#573b96", "#b196e2")}
+    "brine": ("#0b343e", "#2a8390", "#9adbd8"), "salt": ("#87918f", "#cad1ce", "#fdfefd"), "fluorite": ("#1d123a", "#573b96", "#b196e2"),
+    "greystone": ("#2b2c2d", "#6f706f", "#b2b1ac"), "sandrock": ("#5a4730", "#ab966b", "#e3d8b0"), "ironbed": ("#38241a", "#7b553a", "#b48e68"),          # the ground's own stone, broken open
+    "lavastone": ("#101116", "#3d3d44", "#83848c"), "cinder": ("#100b0c", "#372b2c", "#786463"), "ashstone": ("#24241f", "#605f57", "#a09e92"),
+    "kiln": ("#2b2925", "#8b8679", "#d9d3c2"), "kilnglass": ("#07090a", "#1d2426", "#5d7376"),           # the ruins: fired clay the colour of bone, and what lightning makes of it
+    "fishback": ("#1d2b2c", "#4a605f", "#8ba19b"), "fishside": ("#5f7372", "#b3c0b9", "#f2f4ea"), "fishfin": ("#5a2a20", "#a4553f", "#d99a78"),
+    "windstone": ("#2f201d", "#7d6354", "#b9a18d"), "shale": ("#1b1b1d", "#46443f", "#8b887b"), "fulgur": ("#17141c", "#524a5c", "#b9afc8"),
+    "turf": ("#1c2710", "#48602a", "#83984e"), "crust": ("#3b3c33", "#7f8272", "#b9bba6"),                     # moss and lichen on it
+    "bluerust": ("#122523", "#3d655e", "#8db3a6"), "redrust": ("#2b120c", "#703524", "#b57152"), "berg": ("#345c80", "#84b2d6", "#eef8ff")}
 SOIL = {
     "laterite": ("#2f1a13", "#5d3626", "#855843"),
     "humus": ("#130e0b", "#33271e", "#5b4a39"),

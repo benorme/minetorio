@@ -10,7 +10,7 @@ Written by `art/build.py`, read by the mod. All paths are under
 | `textures/block/machine/<prototype>.png` | its texture, power-of-two sides |
 | `textures/block/strip/<name>.png` | the frames of a surface that runs, one below another |
 | `textures/block/ground/<kind>_<0..2>.png` | ground, listed under Ground |
-| `textures/item/<item>.png` | 16x16 icons; use `missing` when there is no file |
+| `textures/item/<item>.png` | 32x32 icons, drawn by `field/icon.py`; use `missing` when there is no file |
 
 All alpha is 0 or 255, so render everything as **cutout**. The exceptions are
 sheets named by `glass`, and the pollution haze (see Effects).

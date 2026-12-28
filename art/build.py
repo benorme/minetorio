@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Build every model, texture and icon. Same input, same bytes.
+"""Build every model and texture. Same input, same bytes.
 
 Two sources: `field/` has every design the owner approved, and `models/` older
 art for what nobody has drawn again. Where both have an item, `field/` wins.
+Item icons are drawn by `field/icon.py`. That takes minutes, so here they are only
+compared with the record of what was decided, and drawn again where they differ.
 
     python3 art/build.py              build and check
     python3 art/build.py --check      build in memory, fail if the output on disk differs
@@ -17,6 +19,8 @@ import io
 import json
 import math
 import pkgutil
+import shutil
+import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -30,7 +34,7 @@ sys.dont_write_bytecode = True
 import models as model_pkg                                      # noqa: E402
 import cut                                                      # noqa: E402
 import states                                                   # noqa: E402
-from tp_art import effects, ground, icons, squeeze              # noqa: E402
+from tp_art import effects, ground, squeeze                     # noqa: E402
 from tp_art.model import DIRS, image                            # noqa: E402
 from tp_art.palette import ALLOWED                              # noqa: E402
 
@@ -135,14 +139,14 @@ def check(m, feet):
 
 # ---- build -------------------------------------------------------------------
 def bake_one(job):
-    """One model, in a worker: (family, name, json, png, icon, errors, stats)."""
+    """One model, in a worker: (family, name, json, png, errors, stats)."""
     fam, k, feet = job
     m = importlib.import_module("models." + fam).models()[k]
     m.bake()
     quads = sum(len(b.uv) for p in m.parts for b in p.boxes)
     if m.variants:
         quads = max(sum(len(b.uv) for b in p.boxes) for p in m.parts)
-    return fam, m.name, m.dumps().encode(), png(m.sheet), icons.model_icon(m), check(m, feet), (quads, m.name, "%dx%d" % (m.sheet.w, m.sheet.h))
+    return fam, m.name, m.dumps().encode(), png(m.sheet), check(m, feet), (quads, m.name, "%dx%d" % (m.sheet.w, m.sheet.h))
 
 
 def raw(im):
@@ -151,13 +155,12 @@ def raw(im):
     return buf.getvalue()
 
 
-THINNEST = .04      # a dead tree covers .06 of its square; ore made from its loose lumps covered .008
+THINNEST = .04      # of its square; the thinnest icon that was right, a dead tree, had .06, and those that had come out empty .008
 
 
-def seen(data):
-    """How much of its square a picture covers."""
-    h = Image.open(io.BytesIO(data)).convert("RGBA").getchannel("A").histogram()
-    return sum(h[128:]) / sum(h)
+def empty(file):
+    h = Image.open(file).convert("RGBA").getchannel("A").histogram()
+    return sum(h[128:]) < THINNEST * sum(h)
 
 
 def sheets(key, laid, made):
@@ -187,7 +190,7 @@ def whole(pic):
 
 
 def field_one(key):
-    """One approved design, in a worker: (family, name, {path: bytes}, icon, errors, stats)."""
+    """One approved design, in a worker: (family, name, {path: bytes}, errors, stats, how it is laid)."""
     src, err = field(), []
     if key in cut.MODELS:
         module, make = cut.MODELS[key]
@@ -220,7 +223,6 @@ def field_one(key):
     for s in j.get("strips", {}).values():
         s["rate"] = states.strip_rate(key)
         s.pop("stopped", None)
-    icon = icons.from_tpmodel(j, pics)
     quads = sum(len(b["faces"]) for p in j["parts"] for b in p["boxes"])
     squeeze.lights(j, pics)
     laid = src.ITEMS[key]["laid"] if key in src.ITEMS else {}
@@ -232,32 +234,30 @@ def field_one(key):
     if any("/laid/" in n for n in files):                               # by rule, from its sheets: field/laying.py
         laying, laid = sheets(key, laid, src.files(j, pics))
         files = {**files, **laying} if laid["rule"] == "ore" else laying     # what stands on ore is a model
-    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, raw(icon), err, (quads, key, "%dx%d" % tuple(j["texture_size"])), laid
+    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, err, (quads, key, "%dx%d" % tuple(j["texture_size"])), laid
 
 
 def build():
-    files, errors, index, stats, drawn = {}, [], {}, [], {}
+    files, errors, index, stats, drawn = {}, [], {}, [], set()
     feet = footprints()
-    new = [k for k in field().ITEMS if k not in states.UNUSED] + list(cut.MODELS)
+    new = [k for k, it in field().ITEMS.items() if k not in states.UNUSED and it["module"] not in states.NOT_YET] + list(cut.MODELS)
     jobs = [(fam, k, feet) for fam, mod in families() for k, m in enumerate(mod.models()) if m.name not in new]
-    approved_icons, laid = {}, {}
+    laid = {}
     with ProcessPoolExecutor() as pool:
-        for fam, name, made, icon, err, st, rule in pool.map(field_one, new):
+        for fam, name, made, err, st, rule in pool.map(field_one, new):
             files.update(made)
-            if (rule or {}).get("rule") != "ore":                           # its model is only the lumps that lie about
-                approved_icons[name] = icon
             errors += err
             if rule:
                 laid[name] = rule
             if "tpmodels/%s.json" % name in made:
                 index.setdefault(fam, []).append(name)
                 stats.append(st)
-        for fam, name, js, tex, icon, err, st in pool.map(bake_one, jobs, chunksize=2):
+        for fam, name, js, tex, err, st in pool.map(bake_one, jobs, chunksize=2):
             if name in drawn:
                 errors.append(name + ": defined twice")
             files["tpmodels/%s.json" % name] = js
             files["textures/block/machine/%s.png" % name] = tex
-            drawn[name] = icon
+            drawn.add(name)
             errors += err
             index.setdefault(fam, []).append(name)
             stats.append(st)
@@ -275,16 +275,8 @@ def build():
     files["track.json"] = field().track_json().encode()                 # the rule and its one texture: field/TRACK.md
     files[field().TRACK_PNG] = raw(field().image(field().track.export()[1]))
     from models import ALIASES, SKIPPED
-    wild = {n for f in ("nature", "fauna", "wrecks") for n in index[f]} - {"captive-biter-spawner"}
-    wild |= {a for a, t in ALIASES.items() if t["model"] in wild or t["model"].startswith("kit-")}
     names = {n for v in index.values() for n in v}
     aliases = {a: t for a, t in ALIASES.items() if a not in new}
-    for name, face in icons.icons(drawn, aliases, wild).items():
-        files["textures/item/%s.png" % name] = png(face)
-    for name, icon in approved_icons.items():
-        for n in [name] + [a for a, t in aliases.items() if t["model"] == name and a not in wild]:
-            files["textures/item/%s.png" % n] = icon
-    errors += ["%s is all but empty" % n for n, d in files.items() if n.startswith("textures/item/") and seen(d) < THINNEST]
     for a, t in aliases.items():
         if t["model"] not in names or a in names:
             errors.append("alias %s -> %s is broken" % (a, t["model"]))
@@ -293,6 +285,29 @@ def build():
                                                 "effects": effects.manifest(),
                                                 "families": index}, indent=1) + "\n").encode()
     return files, errors, index, stats
+
+
+def item_icons(write):
+    """The mod's item icons against field/icons.json: the names that differ, after drawing those again if `write`."""
+    sys.path.insert(0, str(HERE / "field"))
+    import icon
+    at, said = ASSETS / "textures/item", json.loads(icon.PROVEN.read_text())
+    old = {f.stem: f for f in at.glob("*.png")}
+    bad = [n for n in said if n not in old or icon.digest_of(old[n]) != said[n]]
+    blank = sorted(n for n in old.keys() - set(bad) if empty(old[n]))
+    if blank and not write:
+        raise SystemExit("item icons all but empty: " + ", ".join(blank[:10]))
+    if write:
+        for n in old.keys() - said.keys():
+            old[n].unlink()
+        at.mkdir(parents=True, exist_ok=True)
+        if bad:                                     # in a process of its own: field/ has modules of the same names as here
+            subprocess.run([sys.executable, str(HERE / "field/icon.py"), *bad], check=True)
+        for n in bad:
+            shutil.copyfile(icon.OUT / (n + ".png"), at / (n + ".png"))
+        item_icons(False)
+        return []
+    return bad + sorted(old.keys() - said.keys())
 
 
 def main():
@@ -309,17 +324,21 @@ def main():
         diff = [n for n, d in files.items() if not (ASSETS / n).exists() or (ASSETS / n).read_bytes() != d]
         if diff:
             raise SystemExit("out of date: " + ", ".join(diff[:10]))
-        print("%d files match" % len(files))
+        bad = item_icons(False)
+        if bad:
+            raise SystemExit("item icons are not as decided: " + ", ".join(bad[:10]))
+        print("%d files match, and the item icons" % len(files))
         return
     for sub in ("tpmodels", "textures"):
         for old in (ASSETS / sub).rglob("*"):
-            if old.is_file() and old.relative_to(ASSETS).as_posix() not in files:
+            if old.is_file() and old.relative_to(ASSETS).as_posix() not in files and old.parent != ASSETS / "textures/item":
                 old.unlink()
     for n, d in files.items():
         f = ASSETS / n
         f.parent.mkdir(parents=True, exist_ok=True)
         if not f.exists() or f.read_bytes() != d:
             f.write_bytes(d)
+    item_icons(True)
     print("%d models, %d files" % (len(stats), len(files)))
     if a.stats:
         for q, n, t in sorted(stats, reverse=True):
