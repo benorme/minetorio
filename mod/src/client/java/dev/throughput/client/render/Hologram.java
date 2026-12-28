@@ -48,6 +48,14 @@ public final class Hologram {
 		}
 	}
 
+	/**
+	 * What lies over what. The game keeps what is submitted in one order in a hash map by render type,
+	 * so that which of two types is drawn first changes from one start to the next: under the texture
+	 * the glow is all but gone.
+	 */
+	private static final int GLOW = 1;
+	private static final int THROUGH = 2;
+
 	/** Floats to a quad: four corners in blocks from the middle of the footprint on the ground, their UVs, the normal, and whether it is whole, without holes in its texture. */
 	private static final int QUAD = 12 + 8 + 3 + 1;
 	/** What is no higher than this has its arrow on top; one looks down on it. */
@@ -189,7 +197,7 @@ public final class Hologram {
 			Matrix4f at = place(p.arrow(dir), h.top, w, d, -x, -y, -z);
 			out.submitCustomGeometry(pose, textured, (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 1));
 			// Over the shape and whatever else stands before it, it shows through, as a name does.
-			out.order(1).submitCustomGeometry(pose, RenderTypes.textSeeThrough(TextureAtlas.LOCATION_BLOCKS), (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 0.7f));
+			out.order(THROUGH).submitCustomGeometry(pose, RenderTypes.textSeeThrough(TextureAtlas.LOCATION_BLOCKS), (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 0.7f));
 		}
 
 		pose.pushPose();
@@ -201,7 +209,7 @@ public final class Hologram {
 		float ez = (float) (x * Math.sin(angle) - z * Math.cos(angle));
 		float ey = (float) -y;
 		out.submitCustomGeometry(pose, textured, (at, to) -> h.put(at.pose(), to, ex, ey, ez, tone.texture, true));
-		out.submitCustomGeometry(pose, RenderTypes.lightning(), (at, to) -> h.put(at.pose(), to, ex, ey, ez, tone.glow, false));
+		out.order(GLOW).submitCustomGeometry(pose, RenderTypes.lightning(), (at, to) -> h.put(at.pose(), to, ex, ey, ez, tone.glow, false));
 		pose.popPose();
 		pose.popPose();
 	}
