@@ -83,6 +83,7 @@ public final class TrackTour implements FabricClientGameTest {
 			if (!System.getProperty("throughput.test.which", "").equals("trains")) {
 				turnouts(rails);
 				yard(rails);
+				end(rails);
 			}
 
 			trains(rails);
@@ -194,6 +195,37 @@ public final class TrackTour implements FabricClientGameTest {
 			// A hair to the side: what fights for a plane shows other parts of it now.
 			look(x + far * 0.5 + 0.05, far * 0.45, z + far * 0.85, x, 0, z, 20);
 			shot("yard-from-" + far * Scale.BLOCKS_PER_TILE + "-blocks-again");
+		}
+	}
+
+	/** Where track stops, facing west if there is such a place: from beyond it, close by. */
+	private void end(Rails rails) {
+		Map<Long, Integer> met = new HashMap<>();
+		rails.all.values().forEach(r -> {
+			met.merge(key(r.ax(), r.az()), 1, Integer::sum);
+			met.merge(key(r.bx(), r.bz()), 1, Integer::sum);
+		});
+		double[] found = null;
+
+		for (ChunkData.Rail r : rails.all.values()) {
+			for (int end = 0; end < 2; end++) {
+				int dir = end == 0 ? r.aDir() : r.bDir();
+				int x = end == 0 ? r.ax() : r.bx();
+				int z = end == 0 ? r.az() : r.bz();
+
+				if ((dir & 3) == 0 && !r.aHigh() && !r.bHigh() && met.get(key(x, z)) == 1 && (found == null || dir == 12)) {
+					found = new double[] {x / 256.0, z / 256.0, dir};
+				}
+			}
+		}
+
+		if (found != null) {
+			double turn = found[2] * Math.PI / 8;
+			double fx = Math.sin(turn);
+			double fz = -Math.cos(turn);
+			Throughput.LOG.info("TRACK ends at {} {} facing {}", found[0], found[1], found[2]);
+			look(found[0] + fx * 2.2 - fz * 1.2, 1.2, found[1] + fz * 2.2 + fx * 1.2, found[0], 0.2, found[1], 120);
+			shot("free-end");
 		}
 	}
 
