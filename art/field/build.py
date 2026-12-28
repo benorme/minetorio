@@ -13,8 +13,10 @@ import fnmatch                                      # noqa: E402
 import hashlib                                      # noqa: E402
 import importlib                                    # noqa: E402
 import json                                         # noqa: E402
+import subprocess                                   # noqa: E402
 import time                                         # noqa: E402
 from concurrent.futures import ProcessPoolExecutor, as_completed   # noqa: E402
+from functools import reduce                        # noqa: E402
 from pathlib import Path                            # noqa: E402
 from PIL import Image                               # noqa: E402
 
@@ -22,31 +24,59 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUT = ROOT / "local/field"
 ASSETS = OUT / "assets/throughput"                  # laid out as the mod's own resources are
-DIRECTIONS = ROOT / "local/art-directions"
+APPROVED = "TP_ART_APPROVED"                        # an environment variable, so that the worker processes see it too
 REGISTER = ROOT / "art/review/items.json"
 LOCK = HERE / "approved.json"
+ANSWERS = HERE / "laying.json"
 WORKERS = 3                                         # the Mac is shared
 sys.path.insert(0, str(HERE))
+import laying                                       # noqa: E402
 import painters                                     # noqa: E402
 import palette                                      # noqa: E402
 from items import ITEMS                             # noqa: E402
-from kit.model import dumps                         # noqa: E402
+from kit.model import dumps, image, quad            # noqa: E402
+
+
+def approved_folder():
+    """Where the review folders are: what --approved named, else this checkout's local/art-directions,
+    else that of the main checkout. local/ is not in git, so a second worktree has none of its own."""
+    if os.environ.get(APPROVED):
+        return Path(os.environ[APPROVED]).resolve()
+    here = ROOT / "local/art-directions"
+    if not here.is_dir():
+        git = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True)
+        main = Path(git.stdout.strip()).parent / "local/art-directions"
+        if git.returncode == 0 and main.is_dir():
+            return main
+    return here
+
+
+DIRECTIONS = approved_folder()
 
 
 # ---- one item ---------------------------------------------------------------
 def bake(key):
     """The tpmodel of `key`, and its images by path."""
-    it = ITEMS[key]
-    m = importlib.import_module("machines." + it["module"]).MODELS[key]()
+    it, code = ITEMS[key], importlib.import_module("machines." + ITEMS[key]["module"])
+    m = code.MODELS[key]()
     if m.name != key:
         raise ValueError("its builder made a model named " + m.name)
     m.wear = painters.Wear(it["era"], it["tiles"], it["worn"])
     m.bake(palette.PALETTE, painters.finish)
     j, pics = m.export({**palette.SEE_THROUGH, **it["opacity"]})
     if it["codes"]:
-        j["shape_key"], code = it["codes"]
-        recode(j, code)
+        j["shape_key"], table = it["codes"]
+        recode(j, table)
+    for k, f in getattr(code, "SHEETS", {}).get(key, dict)().items():
+        pics[sheet(key, k)] = image(f)
+        if any(t and len(t) > 2 for row in f.px for t in row):
+            pics[sheet(key, k) + "_e"] = image(f, True)
     return j, pics
+
+
+def sheet(key, k):
+    """A drawing beside the model's texture, in 8 by 8 tile patches: `laid/<item>_<sheet>`."""
+    return "laid/%s_%s" % (key, k)
 
 
 def recode(j, code):
@@ -108,11 +138,98 @@ def entry(key, j, pics):
          "screens": {k: {"from": a, "to": b, "faces": d, "means": v} for k, (a, b, d, v) in it["screens"].items()}, "notes": it["notes"],
          "glass": sorted({p["name"] for p in j["parts"] for b in p["boxes"] if "glass" in b}),
          "emissive": "emissive" in j, "strips": sorted(j.get("strips", ())), "texture_size": j["texture_size"],
-         "quads": total, "quads_by_shape": by_shape, "files": sorted(files(j, pics)), "hash": digest(j, pics)}
+         "bits": it["bits"], "laid": it["laid"], "hidden": [{"part": k, "faces": f, "when": w} for k, (f, w) in it["hidden"].items()],
+         "sheets": {k: {"texture": "throughput:block/" + sheet(key, k), "size": list(pics[sheet(key, k)].size), "emissive": sheet(key, k) + "_e" in pics, "means": v}
+                    for k, v in it["sheets"].items()},
+         "quads": total, "quads_by_shape": None if it["bits"] else by_shape, "quads_laid": quads_laid(key, j), "files": sorted(files(j, pics)), "hash": digest(j, pics)}
     return {k: v for k, v in e.items() if v not in (None, False, {}, [], "")}
 
 
-def wrong_table(key, j):
+def around(key, code, open_):
+    """The world round a tile whose shape code is `code`; `open_` lies where the bits say nothing joins."""
+    bits = {1: (0, -1), 2: (1, 0), 4: (0, 1), 8: (-1, 0), 16: (1, -1), 32: (1, 1), 64: (-1, 1), 128: (-1, -1)}
+    near = {d: key if code & b else open_ for b, d in bits.items()}
+    return lambda x, z, x0, z0: near.get((x - x0, z - z0), key)
+
+
+def lay(key, code, open_, x=0, z=0):
+    at = around(key, code, open_)
+    return laying.quads(lambda a, b: at(a, b, x, z), x, z)
+
+
+def quads_laid(key, j):
+    """What the game draws for one tile, by how many of its sides are open, and for a whole patch of 8 by 8
+    tiles once neighbours are joined."""
+    it = ITEMS[key]
+    if it["laid"].get("rule") == "soil":
+        n = max(quads(j)[1].values())
+        return {"inside": n - 4, "each open side": 1, "patch joined": 64 * (n - 4)}
+    if "sheets" not in it or not it["sheets"]:
+        return None
+    codes = (255, 254, 252, 248, 240)               # no side open, then north, east, south and west in turn
+    return {"beside natural ground": [len(lay(key, c, laying.GROUND)) for c in codes], "beside a drop": [len(lay(key, c, laying.DROP)) for c in codes],
+            "patch joined": len(laying.join({(x, z): laying.quads(lambda a, b: key, x, z) for x in range(8) for z in range(8)}))}
+
+
+def wrong_laying(key, j, pics):
+    """The rules in laying.py, tried on the approved model: for every shape it has, the sheets laid by the rules
+    must show the very same texels in the same places, and what is left over must be said to be hidden."""
+    it, seen, out = ITEMS[key], {}, []
+
+    def cut(name, uv):
+        """The texels between four corners, the way up they are seen."""
+        if (name, *uv) not in seen:
+            (a, b), (c, d), _, (e, f) = uv
+            w, h = abs(e - a) + abs(f - b), abs(c - a) + abs(d - b)
+            seen[(name, *uv)] = pics[name].transform((w, h), Image.Transform.AFFINE, ((e - a) / w, (c - a) / h, a, (f - b) / w, (d - b) / h, b), Image.Resampling.NEAREST).tobytes()
+        return seen[(name, *uv)]
+    x, z = {"floor": (3, 5), "ground": (0, 0)}[it["laid"]["rule"]]      # the tile that the model shows
+    top = {"floor": 16, "ground": 32}[it["laid"]["rule"]]
+    plain = {"hazard-concrete": "concrete", "refined-hazard-concrete": "refined-concrete"}.get(key)
+    for code in sorted({c for p in j["parts"] for c in p.get("shapes", ())} | {0, 255}):
+        if code == 255 and it["laid"].get("line"):  # there it wears the worn sheet, which the model does not have
+            continue
+        ours = {}
+        for name, d, pos, uv in lay(key, code, laying.DROP if code < 256 else plain or laying.GROUND, x, z):
+            flat = tuple(tuple(v for i, v in enumerate(p) if i != 1 or d not in ("up", "down")) for p in pos)
+            ours.setdefault((d, flat), []).append((pos[0][1], cut(sheet(key, name), tuple(uv))))
+        for p in j["parts"]:
+            for b in p["boxes"] if code in p.get("shapes", (code,)) else ():
+                for d in b["faces"]:
+                    pos, uv = quad(b, d)
+                    pos = [(round(a), round(y - top, 2) if d in ("up", "down") else round(y - top), round(c)) for a, y, c in pos]
+                    flat = tuple(tuple(v for i, v in enumerate(q) if i != 1 or d not in ("up", "down")) for q in pos)
+                    want = cut("machine/" + key, tuple(uv))
+                    got = [q for q in ours.get((d, flat), []) if abs(q[0] - pos[0][1]) <= 1 and q[1] == want]
+                    if got:
+                        ours[d, flat].remove(got[0])
+                    elif d not in it["hidden"].get(p["name"], ((),))[0]:
+                        out.append("laying: shape %d: %s of %s is not drawn by the rule" % (code, d, p["name"]))
+        out += ["laying: shape %d: the rule draws a quad that the model has not, facing %s" % (code, d) for (d, _), qs in ours.items() for _ in qs]
+        if len(out) > 4:
+            break
+    return out
+
+
+def wrong_hidden(key, j):
+    """A hidden face lies in the tile's own side, and a neighbour of its kind has the same face from the other side."""
+    faces = {}
+    for p in j["parts"]:
+        for b in p["boxes"]:
+            for d in b["faces"]:
+                faces.setdefault((p["name"], d), []).append(quad(b, d)[0])
+    out = []
+    for part, (ds, _) in ITEMS[key]["hidden"].items():
+        for d in ds:
+            dx, dz = laying.SIDES[d]
+            back = {s for s, v in laying.SIDES.items() if v == (-dx, -dz)}.pop()
+            there = [{(x + 32 * dx, y, z + 32 * dz) for x, y, z in q} for q in faces[part, back]]
+            if any(set(q) not in there for q in faces[part, d]):
+                out.append("hidden: a neighbour does not cover the %s of %s" % (d, part))
+    return out
+
+
+def wrong_table(key, j, pics):
     """Where the table and the model disagree."""
     it, out = ITEMS[key], []
     named = in_play(it)
@@ -123,8 +240,16 @@ def wrong_table(key, j):
     told = {p["name"] for k in it["moves"] for p in matches(k, j)}
     out += ["moves: %s is not described" % n for n in sorted({base(p) for p in j["parts"] if p.get("anim") and p["name"] not in told})]
     codes = {c for p in j["parts"] for c in p.get("shapes", ())}
-    if codes - set(named) or set(named) - codes - {0}:
+    if it["bits"]:
+        if sum(it["bits"]) != reduce(int.__or__, codes):
+            out.append("bits: the model has shapes up to %d" % max(codes))
+    elif codes - set(named) or set(named) - codes - {0}:
         out.append("shapes: the model has %s" % sorted(codes))
+    drawn = {k.split("_", 1)[1] for k in pics if k.startswith("laid/") and not k.endswith("_e")}
+    if set(it["sheets"]) != drawn:
+        out.append("sheets: the module draws %s" % sorted(drawn))
+    out += wrong_hidden(key, j) if it["hidden"] else []
+    out += wrong_laying(key, j, pics) if drawn and drawn == set(it["sheets"]) else []
     if set(it["attach"]) != set(j.get("attach", ())):
         out.append("attach: the model has %s" % sorted(j.get("attach", ())))
     for k, (a, b, d, _) in it["screens"].items():
@@ -143,7 +268,7 @@ def build(key):
     for name, what in files(j, pics).items():
         f = ASSETS / name
         what.save(f) if isinstance(what, Image.Image) else f.write_text(what)
-    return entry(key, j, pics), wrong_table(key, j)
+    return entry(key, j, pics), wrong_table(key, j, pics)
 
 
 # ---- the proof --------------------------------------------------------------
@@ -190,18 +315,21 @@ def first_change(a, b, path=""):
 def pictures(folder, key, j):
     """The images of an item in a review folder, by name."""
     names = [key, key + "_e"] + [k + e for k in ("%s_%s" % (key, s) for s in j.get("strips", ())) for e in ("", "_e")]
-    return {n: Image.open(folder / (n + ".png")).convert("RGBA") for n in names if (folder / (n + ".png")).exists()}
+    found = {n: folder / (n + ".png") for n in names}
+    if ITEMS[key]["laid"]:                          # sheets lie beside the model, or in a folder of their own
+        found.update({f.stem: f for d in (folder, folder.parent / "tiles") for f in d.glob(key + "_*.png")})
+    return {n: Image.open(f).convert("RGBA") for n, f in found.items() if f.exists()}
 
 
 def check(key):
     """(what differs, table faults, hash, what it was compared with)."""
     j, pics = bake(key)
-    now, faults = digest(j, pics), wrong_table(key, j)
+    now, faults = digest(j, pics), wrong_table(key, j, pics)
     ref = DIRECTIONS / ITEMS[key]["design"] / "models"
     if not (ref / (key + ".json")).exists():
         lock = json.loads(LOCK.read_text()).get(key) if LOCK.exists() else None
         if not lock:
-            return ["no approved version in %s, and none recorded" % ref.relative_to(ROOT)], faults, now, "nothing"
+            return ["no approved version in %s/models, and none recorded" % ITEMS[key]["design"]], faults, now, "nothing"
         return [] if lock["hash"] == now else ["not the recorded version"], faults, now, "the record"
     old = json.loads((ref / (key + ".json")).read_text())
     j, ours = as_approved(j, pics, ITEMS[key]["codes"], old.get("shape_key"))
@@ -218,6 +346,15 @@ def check(key):
             at = n[0] % a.width, n[0] // a.width
             out.append("%s.png: %d of %d pixels, first %s is %s, approved %s" % (k, len(n), len(pa) // 4, at, a.getpixel(at), b.getpixel(at)))
     return out, faults, now, "the approved files"
+
+
+def answers():
+    """laying.json as it should be: the rules' own answers, a line to a place and to a quad."""
+    def line(v):
+        return json.dumps(v, separators=(",", ":"))
+    a = laying.answers()
+    worlds = [line({k: v for k, v in w.items() if k != "quads"})[:-1] + ',"quads":[\n  ' + ",\n  ".join(map(line, w["quads"])) + "]}" for w in a["worlds"]]
+    return '{"places":[\n ' + ",\n ".join(map(line, a["places"])) + '],\n"worlds":[\n ' + ",\n ".join(worlds) + "]}\n"
 
 
 def register():
@@ -263,7 +400,7 @@ def built():
 
 def run_build(keys, whole):
     t, bad, new = time.time(), {}, {}
-    for d in ("tpmodels", "textures/block/machine", "textures/block/strip"):
+    for d in ("tpmodels", "textures/block/machine", "textures/block/strip", "textures/block/laid"):
         (ASSETS / d).mkdir(parents=True, exist_ok=True)
     for key, got, error in each(build, keys):
         if error:
@@ -298,11 +435,14 @@ def run_check(keys, whole, accept):
     lock = json.loads(LOCK.read_text()) if LOCK.exists() else {}
     if accept:
         lock.update({k: {"design": ITEMS[k]["design"], "hash": h} for k, h in hashes.items()})
+        ANSWERS.write_text(answers())
         LOCK.write_text("{\n" + ",\n".join(" %s: %s" % (json.dumps(k), json.dumps(lock[k])) for k in ITEMS if k in lock) + "\n}\n")
     for k, h in hashes.items():
         if lock.get(k, {}).get("hash") != h:
             bad.setdefault(k, []).append("not recorded yet: --accept it" if k not in lock else
                                          "no longer the version that was recorded, and the approved files have changed with it: --accept it if that was meant")
+    if not ANSWERS.exists() or ANSWERS.read_text() != answers():
+        bad["laying.json"] = ["is not what laying.py answers now: --accept anything to write it again"]
     if whole:
         reg, old = register(), built()
         for k in reg.keys() - ITEMS.keys():
@@ -334,7 +474,13 @@ def main():
     a.add_argument("names", nargs="*", help="items, or patterns such as '*-belt'; all when left out")
     a.add_argument("--check", action="store_true")
     a.add_argument("--accept", action="store_true")
+    a.add_argument("--approved", metavar="DIR", help="the folder of approved designs; else local/art-directions, here or in the main checkout")
     a = a.parse_args()
+    if a.approved:                                  # read by approved_folder, here and in the workers
+        global DIRECTIONS
+        os.environ[APPROVED], DIRECTIONS = a.approved, Path(a.approved).resolve()
+        if not DIRECTIONS.is_dir():
+            sys.exit("no such folder: " + a.approved)
     os.nice(10)
     lost = [n for n in a.names if not fnmatch.filter(ITEMS, n)]
     if lost:

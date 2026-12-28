@@ -110,7 +110,7 @@ fn put_item(out: &mut Vec<u8>, i: &view::BeltItem) {
     put_belt_item(out, i.pos, BELT_ITEM_Y, p.item().0, p.quality().0, p.count(), (i.vx, i.vy));
 }
 
-/// The record of an arm, and whether it is swinging.
+/// The record of an arm, and whether it is moving.
 fn arm(w: &World, id: EntityId, out: &mut Vec<u8>) -> bool {
     let (Some(info), Some(pose)) = (w.entities().info(id), w.arm(id)) else { return false };
     put_arm(out, &ArmRecord {
@@ -123,13 +123,16 @@ fn arm(w: &World, id: EntityId, out: &mut Vec<u8>) -> bool {
         count: pose.held.count as u8,
         state: pose.state as u8,
     });
-    matches!(pose.state, ArmState::ToPickup | ArmState::ToDrop)
+    matches!(pose.state, ArmState::ToPickup | ArmState::ToDrop) || w.arm_hunts(id)
 }
 
 /// Whether an arm stands as `old`, its last record, says.
 fn rests(w: &World, id: EntityId, old: &[u8]) -> bool {
-    let Some((state, held)) = w.arm_brief(id) else { return false };
+    let Some((state, held, hand)) = w.arm_brief(id) else { return false };
     let [a, b] = held.item.0.to_le_bytes();
+    if hand.is_some_and(|(turn, reach)| old[12..14] != turn.to_le_bytes() || old[14..16] != reach.to_le_bytes()) {
+        return false;
+    }
     matches!(state, ArmState::AtPickup | ArmState::AtDrop) && old[16..21] == [a, b, held.quality.0, held.count as u8, state as u8]
 }
 

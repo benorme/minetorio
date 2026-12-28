@@ -969,11 +969,11 @@ fn real_entity_detail_chunk_and_stats() {
     w.push(0, 0, 4, put(0, role::INPUT, "plate-blank", 40));
     w.push(0, 0, 5, put(1, role::MAIN, "ratchet", 60));
     (0..21).for_each(|_| w.tick());
-    // 0.5 s at speed 0.75 is 40 ticks; it started in tick 1's wake stage.
+    // 0.5 s at speed 0.75 is 40 ticks, and the one it started in counts.
     let d = w.entity(0).unwrap();
     assert_eq!(u16_at(&d, 0) as usize, DETAIL_HEAD);
     assert_eq!((d[22], d[23], d[29]), (CLASS_CRAFTER, STATE_WORKING, ENERGY_ELECTRIC));
-    assert_eq!(u16_at(&d, 24), 32768);
+    assert_eq!(u16_at(&d, 24) as u32, 21 * 65536 / 40);
     assert_eq!(u16_at(&d, 26), protos().recipe("press-ratchet").unwrap().0);
     assert_eq!((u64_at(&d, 40), u64_at(&d, 48)), (40 << 20, 1040));
     assert_eq!(d[39], 3); // input, output, modules
@@ -1210,7 +1210,7 @@ fn every_class_describes_itself() {
     assert_eq!(d.head[22], CLASS_INSERTER);
     assert_eq!((d.fact(FACT_PICKUP_ENTITY), d.fact(FACT_DROP_ENTITY)), (part::FIRST_BELT as i64 + 12, part::BENCH as i64));
     assert_eq!((d.fact(FACT_PICKUP_X), d.fact(FACT_PICKUP_Z)), (12 * 256 + 128, 10 * 256 + 128));
-    assert_eq!((d.fact(FACT_HAND_SIZE), d.fact(FACT_SWING_TICKS)), (1, 13));
+    assert_eq!((d.fact(FACT_HAND_SIZE), d.fact(FACT_SWING_TICKS)), (1, 12));
     assert_eq!((d.fact(FACT_HAND_LIMIT), d.fact(FACT_LEAVE_LISTED), d.fact(FACT_LANES)), (0, 0, 3));
     let d = at(part::FORK);
     assert_eq!((d.fact(FACT_IN_SIDE), d.fact(FACT_OUT_SIDE), d.fact(FACT_SPLIT_FILTER)), (2, 2, -1));
@@ -1329,7 +1329,8 @@ fn frames_carry_belts_arms_and_machines() {
             if let Some(before) = rot {
                 let step = (r.wrapping_sub(before) as i16).unsigned_abs();
                 loads += (step > 0) as u32;
-                assert!(step <= 65535 / 24, "an arm jumped {step}");
+                // A twenty-fifth of a turn a tick, and it arrives with two to go.
+                assert!(step as u32 <= 2 * 65536 / 25 + 1, "an arm jumped {step}");
             }
             rot = Some(r);
         }

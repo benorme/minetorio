@@ -3,8 +3,10 @@ import math
 from kit import anim, Model
 from kit.paint import Paint
 from painters import (
-    _G, add, bolts, box, door, fan, fill, frame, h01, hseam, ladder, light, louvre, noise, rail, ribs, run, shade, slots, smudge, T, text)
-from shapes import _cross, _dot, bar, FACES, hcyl, vcyl
+    _G, add, bolts, box, chequer, door, door as leaf, fan, fill, frame, h01, hazard, hseam, ladder, light, louvre, noise, NOTHING, rail, recess,
+    ribs, run, shade, slots, smudge, T, text, vseam)
+from shapes import _cross, _dot, bar, FACES, hcyl, lamp, lug, round_cap, sheet, strut, vcyl
+from contextlib import contextmanager
 
 
 # ==== locomotive, cargo-wagon ==== from fp-loco-b/train.py
@@ -688,8 +690,494 @@ def wagon_fluid():
     return m
 
 
+# ==== artillery-wagon ==== from fp-wagon-artillery-c/wagon.py
+# The artillery wagon as a heavy railway gun mount: no hull, no panels, one bare girder
+# carriage. Two deep riveted beams run the whole length and dip between the bogies; across
+# the dip lies the ring the approved turret's gun turns on.
+#
+# At each corner an outrigger lies folded along its beam with a screw jack at its tip.
+# `progress` does everything that has to be done before firing, together: the outriggers
+# swing out, the jacks run down to the ground, the barrel's rest folds on to the deck and
+# the cradle lifts. 0 is travelling, 1 is planted and raised.
+#
+# The approved artillery turret's gun, part for part, as it was fitted to the first
+# artillery wagon: carriage > cradle > barrel, driven by `aim`, `progress` and `work`.
+#
+# Written in the turret's own coordinates and moved into place by `Moved`.
+# `progress` lifts the cradle, 0 level for travelling, 1 the turret's own 32 degrees.
+
+RING = 112                                    # the gun turns here, 16 behind the wagon's middle
+LIFT = 18                                     # from the turret's height to the wagon's
+BY = (-16, LIFT, RING - 48)                   # from the turret's coordinates to the wagon's
+C = (48, 48)
+AX, TZ, ELEV = 66, 44, 32                     # the turret's trunnion and elevation
+FL = 30                                       # the carriage floor; the turret's is 27
+D = fill("drab")
+DK = fill("char", .2)
+FLAT = ("north", "south", "east", "west")
+
+
+class Moved:
+    """A part that takes the turret's coordinates."""
+
+    def __init__(self, part, by=BY):
+        self.p, self.by = part, by
+
+    def to(self, q):
+        return tuple(a + b for a, b in zip(q, self.by))
+
+    @property
+    def boxes(self):
+        return self.p.boxes
+
+    def box(self, lo, hi, paint, rot=None, **kw):
+        if rot:
+            rot = (rot[0], rot[1], self.to(rot[2]) if len(rot) > 2 and rot[2] else None)
+        return self.p.box(self.to(lo), self.to(hi), paint, rot=rot, **kw)
+
+    @contextmanager
+    def rotated(self, axis, angle, pivot):
+        with self.p.rotated(axis, angle, self.to(pivot)):
+            yield self
+
+
+def shoulder(b, axis, c, lo, hi, skip=()):
+    """The shell's shoulder: eight flats four wide, which close where three would not."""
+    y, q = c
+    for a in (0, 45):
+        for dy, dq, fs in ((3, 2, ("up", "down")), (2, 3, ("east", "west") if axis == "z" else ("north", "south"))):
+            l, h = ((q - dq, y - dy, lo), (q + dq, y + dy, hi)) if axis == "z" else ((lo, y - dy, q - dq), (hi, y + dy, q + dq))
+            b.box(l, h, fill("graphite", 2.1), only=[f for f in fs if (a, f) not in skip], solid=False, rot=(axis, a, (q, y, lo) if axis == "z" else (lo, y, q)))
+
+
+# ---- the turret's gun ----------------------------------------------------------------
+def shell(b, axis, c, a0, nose=1, under=False):
+    """The turret's shell: base, copper driving band, painted body, bare fuze. 26 long, 8 across."""
+    def lay(z0, z1, r, tone):
+        lo, hi = (a0 + z0, a0 + z1) if nose > 0 else (a0 + 26 - z1, a0 + 26 - z0)
+        hcyl(b, axis, c, r, lo, hi, lambda a: tone(z0 + a if nose > 0 else z1 - 1 - a), n=8, under=under)
+        if r <= 4:
+            b.boxes.pop()
+    lay(0, 17, 4, lambda a: ("copper", 1.2 if a == 4 else .3) if 3 <= a < 6 else ("steel", -.6) if a < 1 else ("safety", .2) if 14 <= a < 16 else ("graphite", 2))
+    lo, hi = (a0 + 17, a0 + 22) if nose > 0 else (a0 + 4, a0 + 9)
+    shoulder(b, axis, c, lo, hi)
+    lay(22, 26, 2, lambda a: ("steel", .8 if a < 25 else 0))
+    back, front = {"x": ("west", "east"), "z": ("north", "south")}[axis][::nose]
+    y, q = c
+    for z, r, d, p in ((0, 4, back, fill("steel", -.4) + box(None, None, 2, 2, "char", 0)), (16, 4, front, fill("graphite", 1)), (21, 3, front, fill("graphite", 1)), (25, 2, front, fill("steel", .4))):
+        k = a0 + z if nose > 0 else a0 + 25 - z
+        lo, hi = ((k, y - r, q - r), (k + 1, y + r, q + r)) if axis == "x" else ((q - r, y - r, k), (q + r, y + r, k + 1))
+        b.box(lo, hi, None, solid=False, **{d: round_cap(p, r + .2, 8)}).facet = "lrtb"
+
+
+def inside(z, y):
+    lim = 41 + (z - 13) * 34 / 21 if z < 34 else 75 if z < 54 else 75 - (z - 54) * 34 / 35
+    return y < lim
+
+
+def web(east, d=0, mark=None):
+    """One girder's plate, cut to its outline; stiffeners, rivets, stencils."""
+    def fn(f):
+        (fill("drab", d) + (mark or NOTHING))(f)
+        for i in range(f.w):
+            z = 13 + (f.w - 1 - i if east else i) + .5
+            for j in range(f.h):
+                y = 75 - j - .5
+                if not inside(z, y):
+                    f.set(i, j, None)
+                    continue
+                k = int(z) % 15
+                if k == 9:
+                    add(f, i, j, .9)
+                elif k == 10:
+                    add(f, i, j, .3)
+                elif k == (11 if not east else 8):
+                    add(f, i, j, -1.3)
+                elif k in (7, 12) and j % 4 == 1:
+                    add(f, i, j, .9)
+    return Paint(fn)
+
+
+def girder(t, x, out):
+    """A fish-bellied plate girder, 7 across the flanges."""
+    e = out == "east"
+    marks = NOTHING if e else text("64T", 57, 35)
+    sides = {out: web(e, 0, marks), "west" if e else "east": web(not e, -1)}
+    t.box((x + 2, FL, 13), (x + 5, 75, 89), None, solid=False, **sides).facet = "lrtb"
+    fl = fill("drab", .4) + bolts(x=1, pitch=4) + bolts(x=-2, pitch=4)
+    ed = fill("drab", .5)
+    t.box((x, FL, 13), (x + 7, FL + 4, 89), ed, up=fl, down=fill("drab", -.6), only=("up", "down", "east", "west"))
+    for a, b in (((41, 14), (75, 35)), ((41, 88), (75, 53))):
+        strut(t, "x", (x, x + 7), a, b, ed, 3).paint.update(north=fl, south=fl, down=None, up=None)
+    t.box((x - 1, 74, 33), (x + 8, 77, 55), ed, up=fl, only=FACES)
+    t.box((x - 1, FL, 11), (x + 8, 42, 14), ed, north=fl, down=fill("drab", -.6)), t.box((x - 1, FL, 87), (x + 8, 42, 90), ed, south=fl + hazard(0, -1, 9, 6), down=fill("drab", -.6))
+    lug(t, x + 2, 77, 44, "z", "char", 1)
+    b0, b1 = (x + 4, x + 11) if e else (x - 4, x + 3)
+    cap = fill("char", .6) + box(None, None, 6, 6, "steel", .4) + box(None, None, 2, 2, "ink")
+    hcyl(t, "x", (AX, TZ), 7, b0, b1, lambda k: ("char", .7), n=8)
+    x = b1 - 1 if e else b0
+    t.box((x, AX - 7, TZ - 7), (x + 1, AX + 7, TZ + 7), None, solid=False, **{out: round_cap(cap, 7.2, 8)}).facet = "lrtb"
+
+
+def slit(x, y, w):
+    """Vision blocks behind an armoured visor: a hood, a dark slot, dim lit glass."""
+    def fn(f):
+        X = x
+        for i in range(X - 1, X + w + 1):
+            f.set(i, y - 2, T("drab", 1.2)), f.set(i, y - 1, T("drab", .5)), f.set(i, y + 4, T("drab", .9))
+            for j in range(4):
+                f.set(i, y + j, T("ink", 0))
+        for i in range(X, X + w):
+            if (i - X) % 6 != 5:
+                f.set(i, y + 1, ("cold", 2, 1)), f.set(i, y + 2, ("cold", 4 if (i - X) % 6 == 1 else 3, 1))
+    return Paint(fn)
+
+
+def race(f):
+    """The turntable's edge: rollers in a dark race under a drab rim."""
+    for x in range(f.w):
+        for y in range(f.h):
+            f.set(x, y, T("drab", .3 + (.6 if y == 0 else -1.2 if y == 2 else 0)) if y < 3
+                  else T("steel", (.2, 1, .2, -.8)[x % 7]) if x % 7 < 4 else T("ink", 0))
+
+
+def carriage(m):
+    t = Moved(m.part("carriage", anim=anim("swing", (32, 0, RING), (0, -1, 0), "aim", scale=360)))
+    vcyl(t, C, 20, 39 - LIFT, FL, Paint(race), n=8, rim=False)
+    under = fill("char", -.8)
+    t.box((34, FL - 1, 14), (62, FL + 1, 89), None, up=fill("char", .5) + chequer(), down=under)
+    girder(t, 27, "west"), girder(t, 62, "east")
+    t.box((34, FL, 14), (62, 39, 19), D + frame("drab", .3, 1) + bolts(y=2, pitch=5), only=("north", "south", "up"))
+    t.box((34, FL, 83), (62, 39, 89), D, up=fill("drab", .5) + bolts(y=1, pitch=6), only=("north", "south", "up"), south=D + bolts(y=1, pitch=5) + hazard(0, -1, 28, 6))
+    vcyl(t, (48, 24), 5, FL, 50, D + hseam(3, 18) + bolts(y=1, pitch=3), fill("char", .6), n=8, rim=False)      # the elevating ram
+    t.box((46, 50, 22), (50, 66, 26), fill("stainless", .8), only=FLAT)
+    # the layer's cab, two thirds the turret's width: the train's loading gauge
+    k = D + bolts(y=1, pitch=5) + shade(0, 4, 40, 1, -.8)
+    t.box((69, FL, 32), (78, 58, 58), k, down=under, only=("up", "down", *FLAT[:3]), up=fill("drab", .5) + frame("drab", .9, 1),
+          east=k + slit(4, 8, 17) + text("F2", 4, 19) + leaf(-13, 5, 11, 22) + slit(16, 8, 5), north=k + slit(2, 8, 5), south=k + louvre(2, 14, 5, 9))
+    t.box((71, 58, 36), (76, 65, 44), DK, up=fill("char", .8), north=fill("ink", 0) + frame("char", .8, 1) + light(2, 2, 1, 2, "cold", 4), only=FACES)
+    lamp(t, (73, 58, 53), (75, 61, 55), "amber", 0)
+    # power pack the other side
+    q = D + frame("drab", .3, 1)
+    t.box((18, FL, 34), (27, 47, 62), q, west=q + louvre(3, 4, 12, 9) + recess(17, 4, 8, 9, None, -.3), up=fill("char", 0) + frame("drab", .6, 1), down=under, only=("up", "down", "north", "south", "west"))
+    # the davit on the tail
+    t.box((62, FL + 4, 74), (75, 35, 82), DK + bolts(y=1, pitch=5), up=fill("char", .6), down=under, only=("up", "down", "north", "south", "east"))
+    t.box((69, 34, 75), (74, 88, 80), D + hseam(20, 40) + frame("drab", .3, 1), up=fill("drab", .8), only=FACES)
+    with t.rotated("y", 30, (71.5, 82, 77.5)):
+        t.box((40, 81, 75), (69, 86, 80), D + bolts(y=1, pitch=5) + hazard(0, 0, 4, 5, 2), up=fill("drab", .7), only=("up", "down", "north", "south", "west"))
+        t.box((44, 77, 74), (51, 83, 81), fill("char", .6), only=("down", *FLAT))
+    bar(t, (71, 60, 77), (57, 81, 85), fill("steel", 0), 2)
+    t.box((50, 70, 89), (51, 78, 90), None, only=FLAT, side=Paint(lambda f: [f.set(0, y, T("steel", .8 if y % 2 else -1)) for y in range(f.h)] and None))
+    shell(t, "x", (66, 89), 38, under=True)
+    return t
+
+
+def gun(m):
+    g = Moved(m.part("cradle", parent="carriage", anim=anim("swing", (32, AX + BY[1], TZ + BY[2]), (1, 0, 0), "progress", scale=ELEV)))
+    side = D + hseam(3) + bolts(y=1, pitch=5) + bolts(y=-3, pitch=5) + shade(0, -2, 60, 2, -.9)
+    g.box((36, 53, 12), (60, 66, 60), side, up=fill("ink", 1) + frame("drab", .7, 2), east=side + text("380", -16, 5), west=side + text("380", 6, 5), down=fill("drab", -1), north=D + frame("drab", .4, 1), south=D + frame("drab", .3, 1))
+    for x in (42, 54):                                        # recuperators over the gun
+        n0 = len(g.boxes)
+        hcyl(g, "z", (81, x), 4, 8, 58, lambda k: ("char", .9) if k in (2, 3, 46, 47) else ("drab", .3), n=8)
+        new = g.boxes[n0:]
+        for q in new:                                         # out go its dark core, for it closes without one, and the flat turned to its twin
+            if getattr(q, "raw", False):
+                g.boxes.remove(q)
+            elif q.rot and q.rot[1] == 45:
+                q.paint.pop("down" if x == 42 else "west", None)
+        for z, d, k in ((8, "north", .5), (57, "south", .3)):
+            g.box((x - 4, 77, z), (x + 4, 85, z + 1), None, solid=False, **{d: round_cap(fill("char", k) + box(None, None, 2, 2, "steel", 1), 4.3, 8)}).facet = "lrtb"
+    for z in (13, 50):
+        g.box((36, 66, z), (60, 79, z + 5), D + bolts(y=1, pitch=4), only=FACES)
+    r = Moved(m.part("barrel", parent="cradle", anim=anim("slide", (0, 0, 0), (0, 0, 1), "work", scale=9, rate=4, wave="tri")))
+    c = (AX, 48)
+    hcyl(r, "z", c, 10, -2, 62, lambda k: ("char", 1 if k < 2 else -1 if k == 2 else .5) if k < 5 else ("steel", 1.1 if k < 14 else -.4), n=16)
+    for a in (0, 22.5, 45, -22.5, 90, 112.5, 135, 67.5):      # the slide's front rim, flat and exact
+        r.box((46, AX - 10, -2), (50, AX + 10, -1), None, north=fill("char", .4), solid=False, rot=("z", a, (48, AX, -2))).raw = True
+    hcyl(r, "z", c, 7, -74, -2, lambda k: ("char", 1.5 if k in (22, 23, 46, 47, 68, 69) else -.9 if k in (24, 48, 70) else .6) if k > 16 else ("steel", -1.4), n=8)
+
+    def port(f):
+        (fill("char", .7) + shade(0, 0, 30, 1, .8) + shade(0, -1, 30, 1, -.8))(f)
+        for x in (3, 11):
+            f.rect(x, 3, 5, f.h - 6, None)
+            for j in range(3, f.h - 3):
+                add(f, x - 1, j, .7), add(f, x + 5, j, -.7)
+    def muzzle(f):
+        """The brake's front: the tube's end drawn on it, flush, with the bore in the middle."""
+        (fill("char", 1.1) + frame("char", 1.5, 1))(f)
+        for y in range(f.h):
+            for x in range(f.w):
+                r = max(abs(a * math.cos(t) + c * math.sin(t)) for a, c in ((x + .5 - f.w / 2, y + .5 - f.h / 2),) for t in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4))
+                if r < 6.7:
+                    f.set(x, y, T("ink", 0) if math.hypot(x + .5 - f.w / 2, y + .5 - f.h / 2) < 4.4 else T("steel", .4))
+    vents = fill("char", 1) + shade(3, 0, 16, 40, -.4) + box(5, 3, 12, 2, "ink") + box(5, 11, 12, 2, "ink")
+    r.box((37, 58, -75), (59, 74, -57), Paint(port), up=vents, down=fill("char", -.4), north=Paint(muzzle), south=fill("char", .2), only=("up", "down", *FLAT), solid=False)
+    for lo, hi, d in (((37, 59, -74), (59, 60, -58), "up"), ((37, 72, -74), (59, 73, -58), "down"), ((37, 58, -74), (59, 74, -73), "south"), ((37, 58, -59), (59, 74, -58), "north")):
+        r.box(lo, hi, fill("ink", 0) if d in ("up", "down") else fill("char", -1.6), only=(d,), solid=False).raw = True
+    e = fill("char", .3) + frame("char", .8, 1)
+    r.box((36, 54, 62), (60, 78, 80), e + bolts(y=2, pitch=5) + vseam(6), up=fill("char", .7) + hseam(5) + bolts(y=2, pitch=5),
+          south=e + box(None, None, 14, 14, "steel", -.2) + frame("char", .8, 1) + box(None, None, 8, 8, "steel", .8) + box(None, None, 3, 3, "ink") + box(3, 3, 2, 18, "steel", .5))
+    r.box((60, 62, 66), (66, 70, 76), fill("steel", 0) + hseam(3), only=FACES)
+NAME = "artillery-wagon"
+ZA, ZB = -5, 187                              # the beams' ends
+TOP_ARTILLERY = ((ZA, 46), (39, 46), (51, 34), (137, 34), (149, 46), (ZB, 46))                # (z, y): the beam's outline, above
+BOT = ((ZA, 25), (41, 25), (53, 13), (135, 13), (147, 25), (ZB, 25))                # and below
+BEAM = {"west": (8, 16, 10), "east": (48, 56, 53)}                                  # flange from, to; the web's place
+AXLES = (8, 32), (155, 179)
+RAIL_ARTILLERY, HEAD_ARTILLERY, R_ARTILLERY = (18, 43), 11, 8                                                     # as Field Plant's track
+OTHER = {"west": "east", "east": "west"}
+
+
+def along(pts, z):
+    """The outline's height at z."""
+    for (a, p), (b, q) in zip(pts, pts[1:]):
+        if a <= z <= b:
+            return p + (q - p) * (z - a) / (b - a)
+    return pts[0][1] if z < pts[0][0] else pts[-1][1]
+
+
+# ---- the two beams -------------------------------------------------------------------
+STIFF = (6, 22, 36, 57, 92, 107, 122, 134, 152, 168, 182)                           # upright stiffeners, z
+
+
+def big_artillery(s, x, y, d=0):
+    """Army number: stencil letters at twice the size, as the train's road numbers."""
+    def fn(f):
+        X = x
+        for c in s:
+            for j, r in enumerate(_G[c]):
+                for i, q in enumerate(r):
+                    if q == "#":
+                        for k in range(4):
+                            a, b = X + 2 * i + k % 2, y + 2 * j + k // 2
+                            f.set(a, b, T("stencil", d - .1 - .9 * h01(a, b, 5)))
+            X += 8
+    return Paint(fn)
+
+
+def beam_web(d, marks=None):
+    """A beam's plate: flange angles with their rivets, stiffeners, stencils, cut to the outline."""
+    def fn(f):
+        at = lambda i: ZA + i + .5 if d == "west" else ZB - i - .5                  # noqa: E731
+        fill("drab", -.1)(f)
+        for i in range(f.w):
+            z = at(i)
+            hi, lo = along(TOP_ARTILLERY, z), along(BOT, z)
+            for j in range(f.h):
+                y = 46 - j - .5
+                u, v = hi - y, y - lo
+                if u < 1 or v < 1:
+                    f.set(i, j, None)
+                    continue
+                if u < 6 or v < 6:                                                  # the angles that hold the flanges
+                    add(f, i, j, .35)
+                    if 4 <= u < 5 or 4 <= v < 5:
+                        add(f, i, j, 1.1 if int(z) % 4 == 1 else -.9 if int(z) % 4 == (2 if d == "west" else 0) and v < 5 else 0)
+                elif u < 7:
+                    add(f, i, j, -1.0)
+                for s in STIFF:
+                    k = z - s if d == "west" else s - z
+                    if 5 <= u and 5 <= v or u >= 3 and v >= 3 and abs(k) < 2:
+                        if -2 < k < 0:
+                            add(f, i, j, .9)
+                        elif 0 < k < 1:
+                            add(f, i, j, .2)
+                        elif 1 < k < 2:
+                            add(f, i, j, -1.5)
+        if marks:
+            marks(lambda z, w=0: round(z - ZA) if d == "west" else round(ZB - z - w))(f)
+    return Paint(fn)
+
+
+def slab(b, xs, p, q, t, over, **kw):
+    """A plate t thick from outline point p to q (z, y), lying under the line or, `over`, on it."""
+    (z0, y0), (z1, y1) = p, q
+    lo, hi = (y0, y0 + t) if over else (y0 - t, y0)
+    L, a = round(math.hypot(z1 - z0, y1 - y0)), -math.degrees(math.atan2(y1 - y0, z1 - z0))
+    return b.box((xs[0], lo, z0), (xs[1], hi, z0 + L), None, rot=("x", a, (xs[0], y0, z0)) if y0 != y1 else None, **kw)
+
+
+def beams(b):
+    fl = fill("drab", .4) + bolts(x=1, pitch=4) + bolts(x=-2, pitch=4)
+    edge = fill("drab", .6)
+    for d, (x0, x1, xw) in BEAM.items():
+        inn = OTHER[d]
+        mk = lambda S: big_artillery("R-12", S(59, 31), 18) + text("98T", S(110, 11), 21)       # noqa: E731
+        w = b.box((xw, 13, ZA), (xw + 1, 46, ZB), None, solid=False, **{d: beam_web(d, mk), inn: beam_web(inn)})
+        w.facet, w.clean = "lrtb", True
+        for pts, over in ((TOP_ARTILLERY, False), (BOT, True)):
+            for k, (p, q) in enumerate(zip(pts, pts[1:])):
+                lv = p[1] == q[1]
+                slab(b, (x0, x1), p, q, 3, over, up=fl)
+                if lv and (k == 2) != over:                                         # run on under the slope, to close the corner
+                    p, q = (p[0] - 2 * (k > 0), p[1]), (q[0] + 2 * (k < 4), q[1])
+                slab(b, (x0, x1), p, q, 3, over, **({d: edge} if over else {d: edge, inn: edge})).raw = True
+    # Between them: a deck two pixels down at each end, and over the dip nothing but bracing, with the track below.
+    g = fill("char", -.2) + chequer()
+    b.box((16, 43, ZA), (48, 44, 39), None, up=g), b.box((16, 43, 149), (48, 44, ZB), None, up=g)
+    b.box((16, 31, 137), (48, 32, 154), None, up=g, rot=("x", -45, (16, 34, 137)))
+    cross = fill("char", .3) + bolts(y=1, pitch=5)
+    b.box((16, 26, 38), (48, 44, 39), None, south=fill("char", -.6) + ribs(8, 1, .6))
+    for z in (52, 84):
+        b.box((16, 24, z), (48, 33, z + 4), cross, up=fill("char", .8) + bolts(y=1, pitch=5), only=("up", "north", "south"))
+    for s, y in (1, 30), (-1, 29):                                                  # flat bars, corner to corner
+        L = math.hypot(32, 28)
+        u = (32 * s / L, 0, 28 / L)
+        sheet(b, (32, y, 70), (-u[2], 0, u[0]), u, 4, round(L), fill("char", .5) + shade(0, 0, 1, 60, .5))
+    # headstocks
+    for z0, z1, d, lamp in ((ZA - 3, ZA, "north", "sodium"), (ZB, ZB + 3, "south", "red")):
+        h = D + frame("drab", .4, 1) + bolts(y=2, pitch=6) + bolts(y=-3, pitch=6) + text("R-12", 17, 6)
+        for x in (5, -6):                                                           # hooded convoy lamps, a slit each
+            h += box(x, 6, 6, 5, "char", .2) + box(x, 8, 6, 2, "ink") + light(x + (1 if x > 0 else -1), 9, 4, 1, lamp, 0)
+        for x in (13, -14):                                                         # towing eyes
+            h += box(x, -5, 4, 4, "char", .8) + box(x + (1 if x > 0 else -1), -4, 2, 2, "ink")
+        b.box((8, 25, z0), (56, 46, z1), D, up=fill("drab", .5), only=("up", *FLAT), **{d: h})
+
+
+# ---- running gear, as the approved train's --------------------------------------------
+def disc_artillery(f):
+    c = f.w / 2
+    for y in range(f.h):
+        for x in range(f.w):
+            r = math.hypot(x + .5 - c, y + .5 - c)
+            f.set(x, y, None if r > c + .1 else T("steel", .6) if r > c - 1.4 else T("char", -.8 if r > c - 3 else .3 if r > 2.5 else 1.2))
+
+
+def bogie_artillery(m, b, zs, name):
+    for i, q in enumerate(zs):
+        a = m.part("%s%d" % (name, i), anim=anim("spin", (32, HEAD_ARTILLERY + R_ARTILLERY, q), (1, 0, 0), "travel", scale=-360))
+        for x in RAIL_ARTILLERY:
+            a.box((x, HEAD_ARTILLERY, q - R_ARTILLERY), (x + 3, HEAD_ARTILLERY + 2 * R_ARTILLERY, q + R_ARTILLERY), None, east=Paint(disc_artillery), west=Paint(disc_artillery), solid=False).facet = "lrtb"
+        a.box((21, HEAD_ARTILLERY + R_ARTILLERY - 2, q - 2), (43, HEAD_ARTILLERY + R_ARTILLERY + 2, q + 2), fill("steel", -1.6), only=("up", "down", "north", "south"))
+    lo, hi = zs[0] - 8, zs[-1] + 8
+    for x0, x1, o in ((11, 15, "west"), (49, 53, "east")):
+        beam = fill("iron", .4) + shade(0, 0, 200, 1, .9) + shade(0, 5, 200, 1, -.9) + bolts(y=2, pitch=6, start=2)
+        b.box((x0, 18, lo), (x1, 25, hi), fill("iron", -.4), only=(o, "north", "south"), **{o: beam})
+        for q in zs:
+            ab = fill("iron", .6) + frame("iron", .4, 1) + box(3, 3, 4, 4, "char", -.4) + box(4, 4, 2, 2, "steel", 0)
+            b.box((x0 - 1, 13, q - 5), (x1 + 1, 22, q + 5), fill("iron", -.3), only=(o, "north", "south"), **{o: ab})
+        c = sum(zs) // 2
+        b.box((x0 + (o == "west"), 13, c - 4), (x1 - (o == "east"), 18, c + 4), None, only=(o,), **{o: fill("steel", -1) + slots((.9, -1.5))})
+
+
+def coupler_artillery(b, z, d, reach):
+    """The train's coupler on a drawbar as long as this wagon's square end needs."""
+    k = lambda a, c: (min(z + d * a, z + d * c), max(z + d * a, z + d * c))                    # noqa: E731
+    a, c = k(-9, reach - 6)
+    b.box((29, 19, a), (35, 24, c), fill("char", .1), only=("up", "east", "west"))
+    a, c = k(reach - 6, reach)
+    e = "north" if d < 0 else "south"
+    b.box((28, 17, a), (36, 25, c), fill("char", .6), only=("up", *FLAT), **{e: fill("char", .6) + frame("char", .9, 1) + box(2, 0, 4, 8, "ink", 0) + box(2, 2, 2, 4, "steel", .2)})
+
+
+# ---- what plants it ------------------------------------------------------------------
+REACH, OUT_ARTILLERY, DROP = 27, 60, 18                 # hinge to jack; degrees out; the jack's run
+
+
+def outrigger(m, s, z, d):
+    """One leg: a box arm hinged on the beam, a screw jack in a sleeve at its tip. s: -1 west,
+    1 east; d: -1 folds forward, 1 back."""
+    side = "west" if s < 0 else "east"
+    n = "outrigger_" + ("front" if d < 0 else "rear") + ("_l" if s < 0 else "_r")
+    X = lambda a, c: (32 + a, 32 + c) if s > 0 else (32 - c, 32 - a)                 # noqa: E731
+    Z = lambda a, c: (z + a, z + c) if d > 0 else (z - c, z - a)                     # noqa: E731
+    p = m.part(n, anim=anim("swing", (32 + 27 * s, 0, z), (0, 1, 0), "progress", scale=OUT_ARTILLERY * s * d))
+    (x0, x1), (z0, z1) = X(24, 30), Z(-3, REACH - 4)
+    arm = fill("drab", .2) + shade(0, 0, 60, 1, .8) + shade(0, 1, 60, 1, -.9) + shade(0, -2, 60, 1, .5) + shade(0, -1, 60, 1, -.7)
+    p.box((x0, 31, z0), (x1, 39, z1), arm, up=fill("drab", .6) + bolts(x=2, pitch=6), down=fill("drab", -.8), only=("up", "down", "east", "west"))
+    (x0, x1), (z0, z1) = X(24, 32), Z(REACH - 4, REACH + 4)
+    sl = D + hseam(3) + bolts(y=1, pitch=5) + hazard(0, -1, 8, 5, 3)
+    p.box((x0, 22, z0), (x1, 43, z1), sl, up=fill("drab", .7) + box(None, None, 4, 4, "ink"), only=FACES)
+    j = m.part(n + "_jack", parent=n, anim=anim("slide", (0, 0, 0), (0, -1, 0), "progress", scale=DROP))
+    (x0, x1), (z0, z1) = X(26, 30), Z(REACH - 2, REACH + 2)
+    j.box((x0, 21, z0), (x1, 41, z1), fill("steel", .2) + slots((.7, -1.2)), only=FLAT)
+    (x0, x1), (z0, z1) = X(23, 33), Z(REACH - 5, REACH + 5)
+    j.box((x0, 18, z0), (x1, 21, z1), fill("char", .3), up=fill("char", .7) + bolts(y=1, pitch=7), only=FACES)
+
+
+def rest(m):
+    """The barrel's travelling rest: a frame hinged on the front deck, a padded saddle a pixel under the barrel."""
+    p = m.part("rest", anim=anim("swing", (32, 46, 23), (1, 0, 0), "progress", scale=-86))
+    e = D + frame("drab", .5, 1)
+    for x0, x1 in ((19, 28), (45, 36)):
+        strut(p, "z", (21, 25), (45, x0), (71, x1), e, 4).paint.update(up=None, down=None)
+    p.box((23, 70, 20), (41, 76, 26), D + bolts(y=1, pitch=4), up=fill("rubber", .4) + frame("drab", .5, 1), down=fill("drab", -.8))
+
+
+# ---- the loading platform --------------------------------------------------------------
+LOWER = ((0, "down"), (45, "down"), (45, "west"))                                   # what a shell lying in the cradle hides
+
+
+def ready_shell(b, c, z0, skip):
+    """The turret's shell in fewer faces: base and band south, fuze north."""
+    y, x = c
+    tone = lambda k: ("safety", .2) if k in (2, 3) else ("steel", -.6) if k == 17 else ("copper", 1.2 if k == 14 else .3) if 13 <= k <= 15 else ("graphite", 2)      # noqa: E731
+    lay = Paint(lambda f: [f.set(i, j, T(*tone(j if f.h == 18 else 17 - i))) for j in range(f.h) for i in range(f.w)] and None)
+    west = Paint(lambda f: [f.set(i, j, T(*tone(i))) for j in range(f.h) for i in range(f.w)] and None)
+    under = Paint(lambda f: [f.set(i, j, T(*tone(17 - j))) for j in range(f.h) for i in range(f.w)] and None)
+    for a in (0, 45):
+        for dy, dx, fs in ((4, 2, ("up", "down")), (2, 4, ("east", "west"))):
+            q = b.box((x - dx, y - dy, z0 + 8), (x + dx, y + dy, z0 + 26), lay, only=[f for f in fs if (a, f) not in skip], solid=False, rot=("z", a, (x, y, z0)),
+                      down=under if "down" in fs else None, west=west if "west" in fs else None)
+            q.facet = "lr" if dy == 4 else "tb"
+    shoulder(b, "z", c, z0 + 4, z0 + 8, skip)
+    b.box((x - 2, y - 2, z0), (x + 2, y + 2, z0 + 4), fill("steel", .7), north=fill("steel", .4), only=("up", "north", "east", "west"), solid=False)
+    for z, r, d, p in ((z0 + 25, 4, "south", fill("steel", -.4) + box(None, None, 2, 2, "char", 0)), (z0 + 8, 4, "north", fill("graphite", 1)), (z0 + 4, 3, "north", fill("graphite", 1))):
+        b.box((x - r, y - r, z), (x + r, y + r, z + 1), None, solid=False, **{d: round_cap(p, r + .2, 8)}).facet = "lrtb"
+
+
+def platform(b):
+    """Behind the gun: the ready shells in their cradle, noses to the breech."""
+    rail = D + bolts(y=1, pitch=5) + shade(0, -1, 60, 1, -.8)
+    b.box((21, 44, 168), (43, 52, 186), rail, up=fill("drab", .4) + frame("drab", .7, 1), only=FACES).clean = True
+    for c, z, skip in ((53, 28), 161, LOWER), ((53, 36), 161, LOWER), ((60, 32), 162, LOWER[:1]):
+        ready_shell(b, c, z, skip)
+
+
+def bed(f):
+    """Round the turntable: the rail its rollers run on."""
+    c = f.w / 2
+    for y in range(f.h):
+        for x in range(f.w):
+            a, e = x + .5 - c, y + .5 - c
+            r = max(a * math.sin(math.tau * k / 16) + e * math.cos(math.tau * k / 16) for k in range(16))
+            f.set(x, y, T("char", .9) if r > c - 1.3 else T("char", -.6) if r > c - 2.3 else T("steel", 1) if r > c - 4 else T("ink", 0))
+
+
+def girdle(f):
+    """The ring girder unrolled, bolted up from eight sections."""
+    fill("char", .1)(f)
+    for x in range(f.w):
+        for y, k in ((0, 1.1), (1, .3), (f.h - 1, -.6)):
+            add(f, x, y, k)
+        if x % 20 in (9, 10):
+            for y in range(1, f.h):
+                f.set(x, y, T("char", 1.1 if x % 20 == 9 else -1.4))
+
+
+def wagon_artillery():
+    m = Model(NAME, (2, 6), "none", res=32, contact=0, overhang=True, pose={"aim": 0, "progress": 0, "work": 0})
+    b = m.part("body")
+    bogie_artillery(m, b, AXLES[0], "axle_a"), bogie_artillery(m, b, AXLES[1], "axle_b")
+    beams(b)
+    vcyl(b, (32, RING), 25, 33, 39, Paint(girdle), Paint(bed), rim=False)
+    platform(b)
+    coupler_artillery(b, ZA - 3, -1, 25), coupler_artillery(b, ZB + 3, 1, 9)
+    for s in (-1, 1):
+        outrigger(m, s, 37, -1), outrigger(m, s, 151, 1)
+    rest(m)
+    carriage(m)
+    gun(m)
+    for p in m.parts:
+        if p.name in ("carriage", "cradle", "barrel"):
+            for q in p.boxes:
+                q.clean = True
+    return m
+
+
 MODELS = {
     "locomotive": loco,
     "cargo-wagon": wagon,
     "fluid-wagon": wagon_fluid,
+    "artillery-wagon": wagon_artillery,
 }

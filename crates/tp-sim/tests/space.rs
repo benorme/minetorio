@@ -539,6 +539,75 @@ fn a_landing_pad_gets_what_it_asks_of_a_platform() {
 
 // --- a platform's life -------------------------------------------------------------------------
 
+/// A silo with all the parts it can use stops as a machine does that has no room
+/// for its product, but there is no finished craft in it: it gives none away when
+/// it goes on, and nobody gets ingredients back for one.
+#[test]
+fn a_silo_that_has_enough_parts_holds_no_craft() {
+    for yields in [0, 2] {
+        let mut d = yard(st::protos());
+        let silo = put(&mut d, GROUND, "zzy-silo", 0, 0, Dir::N);
+        for _ in 0..yields {
+            d.put(silo, role::MODULES, "tuner-yield", 1);
+        }
+        d.put(silo, role::INPUT, "plate-blank", 40);
+        d.run(1);
+        let view = |d: &Driver| d.world.crafter_view(silo).unwrap();
+        let parts = |d: &Driver| d.world.silo_view(silo).unwrap().parts;
+        // Everything made became part of a rocket or lies ready, and everything
+        // used went into a craft: bonus cycles use nothing.
+        let books = |d: &Driver, rockets: u32| {
+            let s = d.world.stats();
+            let used = 40 - d.count(silo, role::INPUT, "plate-blank");
+            assert_eq!(s.used(item(d, "plate-blank")), used as u64);
+            assert_eq!(s.made(item(d, "zzy-stage")), view(d).cycles as u64);
+            assert_eq!(view(d).cycles, parts(d) + rockets * st::PARTS);
+            let running = (view(d).state == CrafterState::Crafting) as u32;
+            assert!(yields > 0 || view(d).cycles == used - running);
+        };
+        until(&mut d, 2000, "enough parts", |d| {
+            books(d, (d.world.silo_view(silo).unwrap().rocket != rocket::NONE) as u32);
+            view(d).state == CrafterState::OutputFull
+        });
+        let full = view(&d);
+        assert_eq!((full.progress, full.draw), (0, 1_000), "idle, with nothing under way");
+        assert!((st::PARTS..=st::PARTS + 1).contains(&parts(&d)));
+        d.run(200);
+        d.world.set_timing(false);
+        d.run(300);
+        assert_eq!((view(&d), d.world.stage_times().woken), (full, 0));
+
+        // Arms and players may go on filling it; that starts nothing.
+        d.take(silo, role::INPUT, 1);
+        d.put(silo, role::INPUT, "plate-blank", 1);
+        d.run(5);
+        assert_eq!(view(&d), full);
+
+        // The rocket leaves: the next is raised from the parts at hand, and the
+        // machine starts from ingredients.
+        d.put(silo, role::CARGO, "zzy-kit", 1);
+        d.act(ActionKind::CreatePlatform { force: F, location: HOME, name: "raft".into() });
+        d.run(1);
+        d.act(ActionKind::LaunchRocket { silo, platform: 0 });
+        for _ in 0..40 {
+            d.run(1);
+            books(&d, 2);
+        }
+        until(&mut d, 2000, "enough parts again", |d| view(d).state == CrafterState::OutputFull);
+        books(&d, 2);
+        let left = d.count(silo, role::INPUT, "plate-blank");
+        quiet(&mut d);
+        d.act(ActionKind::Mine { entity: silo });
+        d.run(1);
+        let plate = item(&d, "plate-blank");
+        let back: u32 = d.events().iter().map(|e| match e {
+            Event::GiveItems { stack, .. } if stack.item == plate => stack.count,
+            _ => 0,
+        }).sum();
+        assert_eq!(back, left);
+    }
+}
+
 #[test]
 fn a_starter_pack_founds_a_platform() {
     let mut d = yard(st::protos());

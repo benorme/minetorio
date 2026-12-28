@@ -33,11 +33,14 @@ pub enum WaitKind {
     /// seen what lies in its window and wants none of it. May also fire when an
     /// item joins from the side nearby.
     Moved { pos: i32 },
+    /// `drop_near` the position with that floor would succeed.
+    Gap { pos: i32, floor: i32 },
 }
 
 pub(crate) const W_ITEM: u8 = 0;
 pub(crate) const W_SPACE: u8 = 1;
 pub(crate) const W_MOVED: u8 = 2;
+pub(crate) const W_GAP: u8 = 3;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Waiter {
@@ -61,6 +64,10 @@ const NOBODY: u16 = u16::MAX;
 /// Furthest from the start of a lane that an item from upstream or out of a
 /// splitter appears.
 const NEWCOMER: i32 = crate::MAX_SPEED as i32 + SPLITTER_ENTRY;
+
+/// How far before its drop point a machine may leave an item that has to line
+/// up. Measured: 61 is done, 63 is not.
+const DROP_BACK: i32 = 61;
 
 pub(crate) struct Around {
     /// Number of items at or ahead of the position.
@@ -369,11 +376,68 @@ impl BeltNet {
         if pos < 0 || pos > len {
             return false;
         }
-        let mut a = self.around(seg.0, pos);
+        let a = self.around(seg.0, pos);
         if self.fit_in(seg.0, pos, pos, &a).is_err() {
             return false;
         }
-        let (mut id, mut pos) = (seg.0, pos);
+        self.put_at(seg.0, a, pos, payload);
+        true
+    }
+
+    /// Where a machine that drops at `pos` leaves an item, or the segment that
+    /// holds whatever is in the way. The item already takes this tick's step, or
+    /// lines up behind the item in front, at most `DROP_BACK` before `pos`.
+    /// Whatever follows may be closer than `SPACING`, 3 is on record; it waits.
+    /// A `floor` above 0 is a place it does not line up beyond.
+    /// Measured on recorded ticks.
+    fn gap_near(&self, id: u32, pos: i32, floor: i32) -> Result<(u32, i32), u32> {
+        let a = self.around(id, pos);
+        let s = &self.segs[id as usize];
+        let len = s.len as i32;
+        let (ahead, holder) = match a.ahead {
+            Some(p) => (p, id),
+            None => {
+                let (d, holder) = self.beyond(id);
+                (len + d, holder)
+            }
+        };
+        let p = (pos + s.speed as i32).min(len).min(ahead - SPACING);
+        let back = pos - DROP_BACK;
+        if p < if floor > 0 { floor.max(back) } else { back } {
+            return Err(holder);
+        }
+        if a.behind.is_some_and(|b| b >= p) {
+            return Err(id);
+        }
+        if p >= 0 {
+            return Ok((id, p));
+        }
+        // It ends up before the joint to the segment upstream.
+        let c = &self.cold[id as usize];
+        match self.segs.get(c.prev as usize) {
+            Some(u) if c.feed_n == 1 && u.speed == s.speed && u.flags & HELD == 0 => {
+                let q = u.len as i32 + p;
+                let clear = q >= 0 && (u.n == 0 || u.len as i32 - (u.g0 as i32) < q);
+                if clear { Ok((c.prev, q)) } else { Err(c.prev) }
+            }
+            _ => Err(id),
+        }
+    }
+
+    /// Leaves an item near `pos`, as an arm or drill does. False if there is no
+    /// room; wait for [`WaitKind::Gap`] then.
+    pub fn drop_near(&mut self, seg: SegId, pos: i32, floor: i32, payload: Payload) -> bool {
+        if pos < 0 || pos > self.segs[seg.idx()].len as i32 {
+            return false;
+        }
+        let Ok((id, p)) = self.gap_near(seg.0, pos, floor) else { return false };
+        let a = self.around(id, p);
+        self.put_at(id, a, p, payload);
+        true
+    }
+
+    fn put_at(&mut self, id: u32, mut a: Around, pos: i32, payload: Payload) {
+        let (mut id, mut pos) = (id, pos);
         while pos == 0 && self.cold[id as usize].feed_n == 1 {
             // NONE and cut nodes both lie outside the segment range.
             let prev = self.cold[id as usize].prev;
@@ -388,7 +452,6 @@ impl BeltNet {
         self.insert_at(id, a, pos, payload.0, 0);
         self.crossed(NONE, id, payload.0);
         self.retrack(id);
-        true
     }
 
     /// The position nearest the end in `[lo, hi]` where `try_insert` succeeds.
@@ -576,6 +639,7 @@ impl BeltNet {
             WaitKind::Item { lo, hi } => (lo, hi, W_ITEM),
             WaitKind::Space { pos } => (pos, pos, W_SPACE),
             WaitKind::Moved { pos } => (pos, pos, W_MOVED),
+            WaitKind::Gap { pos, floor } => (pos, floor, W_GAP),
         };
         let (lo, hi) = (lo.clamp(0, len) as u16, hi.clamp(0, len) as u16);
         let mut w = Waiter { next: NONE, token, seg: seg.0, lo, hi, kind, check: 0 };
@@ -649,6 +713,10 @@ impl BeltNet {
             }
             self.track(w);
             return Some(w.seg);
+        }
+        if w.kind == W_GAP {
+            w.check = self.now + 1;
+            return self.gap_near(w.seg, w.lo as i32, w.hi as i32).err();
         }
         if w.kind == W_SPACE {
             let pos = w.lo as i32;
@@ -827,6 +895,7 @@ impl BeltNet {
             WaitKind::Item { lo, hi } => WaitKind::Item { lo: lo + off, hi: hi + off },
             WaitKind::Space { pos } => WaitKind::Space { pos: pos + off },
             WaitKind::Moved { pos } => WaitKind::Moved { pos: pos + off },
+            WaitKind::Gap { pos, floor } => WaitKind::Gap { pos: pos + off, floor: if floor > 0 { floor + off } else { 0 } },
         };
         self.wait(seg, kind, token)
     }

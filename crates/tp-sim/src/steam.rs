@@ -447,6 +447,19 @@ impl World {
         self.pipes.generators_on = list;
     }
 
+    /// For the end of an import: say what generators can give in the first tick.
+    /// Otherwise that is not known before its fluid stage, and the blackout until
+    /// then costs every machine around a beacon the work of several ticks.
+    pub(crate) fn generators_settle(&mut self) {
+        let all = self.pipes.generators.iter_mut().filter(|g| !g.on);
+        let all = all.map(|g| {
+            g.on = true;
+            g.id
+        });
+        self.pipes.generators_on.extend(all);
+        self.run_generators();
+    }
+
     fn generator_offer(&mut self, i: usize, uj: u64, given: u64) {
         let g = &mut self.pipes.generators[i];
         g.given = given;

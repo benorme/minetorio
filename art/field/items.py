@@ -10,6 +10,7 @@ and, where they apply:
   tiles      it stands beside its own kind, so its grain runs on from tile to tile
   worn       materials that wear as paint does on this model alone
   shapes     shape code: what it means (the model's `shape_key` names the code)
+  bits       in place of `shapes`, where the code is a sum: {bit: what it means}
   moves      moving part, or a pattern: what it is, and what the driver stands for
   codes      where the mod's own table (art/TPMODEL.md) has other codes for the same thing:
              (its shape_key, {our code: its code}); the export then uses the mod's
@@ -17,6 +18,10 @@ and, where they apply:
   attach     named point: what goes there
   screens    where the game draws: (corner, opposite corner, side it faces, what)
   opacity    a see-through material that differs here from palette.SEE_THROUGH
+  laid       it is laid tile by tile by a rule in laying.py: {"rule": its name, and the numbers it needs}
+  hidden     part: (faces, when): faces that what lies beside them covers, so that the game can leave
+             them out. `level`: whatever is beside is as high, and not a drop. `soil`: it is one of the soils
+  sheets     drawing beside the model's own texture: what is on it. Made by SHEETS in the module
   variant_of this is a second texture, or a second body, of that item
   notes      what else the mod must know
 Lengths are pixels, 32 to a tile. Drivers: `work` seconds spent working, `progress` 0 to 1,
@@ -28,13 +33,13 @@ from painters import EARLY, LATE, MIDDLE, NEW
 ITEMS = {}
 
 
-def item(key, module, footprint, era, design, caption, *, tiles=False, worn=(), shapes=None, codes=None, moves=None, states=None,
-         attach=None, screens=None, opacity=None, variant_of=None, notes=""):
+def item(key, module, footprint, era, design, caption, *, tiles=False, worn=(), shapes=None, bits=None, codes=None, moves=None, states=None,
+         attach=None, screens=None, opacity=None, laid=None, hidden=None, sheets=None, variant_of=None, notes=""):
     if key in ITEMS:
         raise ValueError(key + " is in the table twice")
     ITEMS[key] = dict(module=module, footprint=footprint, era=era, design=design, caption=caption, tiles=tiles, worn=worn,
-                      shapes=shapes or {}, codes=codes, moves=moves or {}, states=states or {}, attach=attach or {}, screens=screens or {},
-                      opacity=opacity or {}, variant_of=variant_of, notes=notes)
+                      shapes=shapes or {}, bits=bits or {}, codes=codes, moves=moves or {}, states=states or {}, attach=attach or {}, screens=screens or {},
+                      opacity=opacity or {}, laid=laid or {}, hidden=hidden or {}, sheets=sheets or {}, variant_of=variant_of, notes=notes)
 
 
 JOINED = {c: "joined " + ", ".join(s for s, b in (("north", 1), ("east", 2), ("south", 4), ("west", 8)) if c & b) if c else "alone" for c in range(16)}
@@ -199,7 +204,11 @@ item("fusion-generator", "fusion", (3, 5), LATE, "fp-fusion", "Magnetohydrodynam
 
 # ---- rail ---------------------------------------------------------------------------
 item("straight-rail", "rail", (2, 2), MIDDLE, "bw-field", "Portable track panel on pressed-steel sleepers",
-     notes="Runs north. The only piece of track in the set: curves and slopes are the mod's to lay.")
+     notes="Runs north. Curves, diagonals and raised track are cut from it and laid along a line.")
+item("rail-ramp", "rail", (4, 16), MIDDLE, "fp-track", "Track climbs 1 in 4 on two girders over three ever taller trestles",
+     notes="Climbs north: ground track joins in the middle of its south edge, raised track, 96 px up, in the middle of its north edge. One fixed model: "
+           "turn it by quarters and never mirror it, or its stencils read backwards. Height at s px from the foot: s*s/1024 to 128, then one in four "
+           "to 384, then 96 - (512-s)^2/1024. Trains follow that line.")
 item("rail-support", "rail", (3, 3), MIDDLE, "fp-rail-support", "Bolted steel trestle; its red crosshead shows either side of the deck",
      notes="The deck's underside is at y 80 and the track runs north. The four corner tiles are free.")
 item("train-stop", "rail", (2, 2), NEW, "fp-train-stop-b", "Wagon-number reader gantry; board and lamps light when a train is due",
@@ -229,6 +238,14 @@ item("fluid-wagon", "trains", (2, 6), MIDDLE, "fp-wagon-fluid", "Pressure tank w
      moves={"axle_*": "a pair of wheels", "fluid_*": "progress is how full it is: the liquid rises in the side gauge"},
      states={"fluid_*": "flat pale grey: multiply it by the fluid's colour. At progress 0 it is behind the gauge's cover"},
      notes=SLANT + " The flange a pump meets is at the wagon's middle only.")
+item("artillery-wagon", "trains", (2, 6), NEW, "fp-wagon-artillery-c", "Railway gun mount: two riveted beams dip to carry the turret's gun",
+     moves={"axle_*": "a pair of wheels", "carriage": "the gun turns right round, about a point 16 px behind the wagon's middle",
+            "cradle": "progress 0 level for travelling, 1 raised to 32 degrees", "barrel": "recoils with each shot: hold `work` at 0 between bursts",
+            "outrigger_*_[lr]": "progress 0 folded along the beam, 1 swung out", "outrigger_*_jack": "progress 1: run down on to ground at y 0",
+            "rest": "progress 0 holds the barrel, 1 folded on to the front deck"},
+     notes="One `progress` plants it: 0 travelling, 1 ready to fire; run it to 1 before the gun turns off dead ahead, and back to 0 before the train moves. "
+           "Planted, its feet stand 26 px past the footprint on each side, over a neighbouring track. The gun clears its own wagon at every heading and height. "
+           "It needs bounds that hold the barrel. Its ends are square and its drawbar is part of the model: 33 px ahead of the footprint, 7 px behind.")
 
 # ---- robots ------------------------------------------------------------------------
 item("roboport", "robots", (4, 4), LATE, "fp-roboport-b", "Cell-mast aerials over a hive of docked robots; four copper coils",
@@ -356,3 +373,55 @@ item("rocket-silo", "silo", (9, 9), NEW, "fp-rocket-silo", "Lift-launch missile 
      notes="Raise the rocket only once progress is 1: a leaf half open is in its way. It comes up through the drawn floor of the shaft; held, its engine bells are 62 px up, centred on the silo.")
 item("rocket-silo-rocket", "silo", (4, 4), LATE, "fp-rocket-silo", "Clustered-tank freight booster; one engine under each of eight tanks", variant_of="rocket-silo",
      notes="Drawn where it is, not on a tile. Its true base is 110 px across.")
+
+# ---- floors ---------------------------------------------------------------------------
+SAME = {1: "the same floor to the north", 2: "to the east", 4: "to the south", 8: "to the west",
+        16: "to the north-east", 32: "to the south-east", 64: "to the south-west", 128: "to the north-west"}
+LONE = " The model is one tile alone, for tools and icons: the game lays the sheets by the rule named in `laid`."
+FOUR = "all its tiles: four patches of 8 by 8"
+BESIDE = ("north", "south", "east", "west")
+for key, rank, edge, hazard, caption in (
+        ("stone-brick", 1, 6, False, "Granite setts laid in courses, with a kerb of longer stones"),
+        ("concrete", 2, 5, False, "Precast yard slabs laid by crane; lifting sockets as on the wall"),
+        ("hazard-concrete", 2, 5, True, "The same slabs with worn lining paint and a border line"),
+        ("refined-concrete", 3, 3, False, "Large ground and sealed panels with tight steel-edged joints"),
+        ("refined-hazard-concrete", 3, 3, True, "The same sealed panels, crisply lined, worn only in the middle")):
+    item(key, "floors", (1, 1), MIDDLE, "fp-floors", caption, tiles=True,
+         bits={**SAME, 256: "the open sides have a floor beside them: the border line is drawn, not the edge strip"} if hazard else SAME,
+         sheets={"sheet": FOUR + (", stripes rising to the east" if hazard else ""), "edge": "rows 0 to 15 its side, 16 on the edge strip, 24 on the border line, 32 on their inside corners",
+                 **({"sheet_right": "the same with stripes falling to the east", "sheet_inside": "worn paint, for a tile with its own kind all round",
+                     "sheet_inside_right": "both"} if hazard else {})},
+         laid=dict(rule="floor", rank=rank, edge=edge, line=3 if hazard else 0), hidden={"tile": (BESIDE, "level")},
+         notes="Bit 16, 32, 64 or 128 counts only where both sides beside that corner join." + LONE)
+
+# ---- made ground -----------------------------------------------------------------------
+STRIP = "along an edge, 8 tiles, outside at the bottom; four versions, one above the other: plain, left end turned, right end turned, both"
+for key, caption, lip, proud, liquid, extra, more in (
+        ("landfill", "Tipped spoil rolled flat; broken stone shows only along the shore", (12, 3), 0, 2, dict(verge=(12, 9)), {"verge": STRIP + ". Against natural ground"}),
+        ("foundation", "Concrete caissons sunk side by side in the lava, with steel edges", (5, 0), 1, 18, {}, {"corner": "fills an inside corner, drawn for the south-east"}),
+        ("ice-platform", "Sawn sea-ice slabs, stapled across the joints and dusted with snow", (6, 0), 0, 18, {}, {}),
+        ("space-platform-foundation", "Aluminium deck on an open truss; a worn yellow line marks the drop", (6, 0), 1, None, dict(truss=True),
+         {"corner": "fills an inside corner, drawn for the south-east", "under": "its underside, 4 by 4 tiles", "rim": "the bottom of the truss along a drop, 2 by 2 tiles"})):
+    item(key, "ground", (1, 1), MIDDLE, "fp-made-ground", caption, tiles=True,
+         bits={**SAME, 256: "the open sides meet natural ground, not a drop"} if key == "landfill" else SAME,
+         sheets={"top": FOUR, "side": "going down at a drop, 8 tiles along", "lip": STRIP + ". Along a drop", **more},
+         laid=dict(rule="ground", lip=lip, proud=proud, liquid=liquid, **extra),
+         notes={2: "Its liquid stands 2 px below the top, where Minecraft puts water. ", 18: "Drawn for a liquid 18 px below its top, one block lower than Minecraft would put it: "
+                "flush, only the top of its side shows. ", None: "Empty space is beside and below it. Lamps on its rim give light. "}[liquid] + LONE.strip())
+
+# ---- crops ----------------------------------------------------------------------------
+STAGE = {0: "just planted", 1: "a quarter grown", 2: "half grown", 3: "three quarters grown", 4: "ripe"}
+for key, caption in (("yumako-seed", "Fe'i banana; ripe when the copper bunch stands over the leaves"),
+                     ("jellynut-seed", "Prickly pear; ripe when red fruit lines the rims of the pads"),
+                     ("tree-seed", "Scots pine; ripe when the orange trunk stands bare")):
+    item(key, "crops", (2, 2), MIDDLE, "fp-crops", caption, shapes=STAGE, laid=dict(rule="plant"),
+         notes="Nothing moves: it belongs in the chunk's mesh, rebuilt when the stage changes. Turned by position, by sixteenths. Its leaves reach past the footprint, up to 3.6 blocks "
+               "from the trunk, and it stands up to 6.9 blocks tall when ripe: higher than the head of the agricultural tower clears (4.7).")
+for key, caption in (("artificial-yumako-soil", "Red laterite raked in ridges, with a drip line"),
+                     ("overgrowth-yumako-soil", "The same red earth under creeper, humus and leaf litter"),
+                     ("artificial-jellynut-soil", "Black volcanic gravel in ridges, with a drip line"),
+                     ("overgrowth-jellynut-soil", "The same black gravel taken over by lichen and stonecrop")):
+    item(key, "crops", (1, 1), MIDDLE, "fp-crops", caption, tiles=True, laid=dict(rule="soil"), hidden={"edge": (BESIDE, "soil")},
+         bits={1: "the kind of its north-west corner", 2: "of its north-east corner", 4: "of its south-west corner", 8: "of its south-east corner"},
+         notes="The variant is not free: it comes from the kinds of the four corners, so that neighbours meet. Never turn it, for its ridges run west to east. "
+               "It lies 1 px high on the ground.")

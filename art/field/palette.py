@@ -1,6 +1,10 @@
-"""The one palette. Every material is seven tones, dark to light, made from one base
+"""The one palette. A material of a machine is seven tones, dark to light, made from one base
 colour (tone 3): shadows go cold and near black, lights go dusty. Painters work in
 fractions of a tone; painters.finish rounds them at the end.
+
+Ground and what grows on it need closer steps than plate, whose tone is a fifth brighter
+than the last: `GROUND` has nine, `FLOOR` seventeen, `GROWING` and `SOIL` nine drawn through
+three colours. T(material, d) counts from the middle of any of them.
 
 A name means one colour. Before adding one, look for a near neighbour here."""
 from kit import Palette
@@ -24,6 +28,30 @@ def ramp(base, dust=.10, cold=.35, gain=(.36, .55, .77, 1, 1.2, 1.43, 1.72)):
             t = dust * (k - MID)
             c = [v * (1 - t) + grey * w * t for v, w in zip(c, (1.1, 1.03, .9))]
         out.append("#%02x%02x%02x" % tuple(max(0, min(255, round(v))) for v in c))
+    return out
+
+
+def fine(base, step=1.055, n=17):
+    """Seventeen tones, about a twentieth apart: a floor is a hundred tiles of one colour."""
+    b, out = _rgb(base), []
+    for k in range(n):
+        d = k - n // 2
+        c = [v * step ** d for v in b]
+        grey = sum(c) / 3
+        t = .03 * abs(d)                            # both ends lose colour: shadows go cold, lights dusty
+        w = (.95, 1, 1.08) if d < 0 else (1.06, 1.02, .93)
+        c = [v * (1 - t) + grey * q * t for v, q in zip(c, w)]
+        out.append("#%02x%02x%02x" % tuple(max(0, min(255, round(v))) for v in c))
+    return out
+
+
+def grad(lo, mid, hi):
+    """Nine tones through three chosen colours: shadow, middle, light."""
+    a, b, c = _rgb(lo), _rgb(mid), _rgb(hi)
+    out = []
+    for k in range(9):
+        p, q, t = (a, b, k / 4) if k <= 4 else (b, c, (k - 4) / 4)
+        out.append("#%02x%02x%02x" % tuple(round((u ** 1.6 * (1 - t) + v ** 1.6 * t) ** (1 / 1.6)) for u, v in zip(p, q)))
     return out
 
 
@@ -78,6 +106,39 @@ EARTH = {
     "frost": "#8ba2ae",                             # cryogenic plant
     "specimen": "#80463f", "fungus": "#86705a", "agar": "#a06a2a",      # biolab
     "hide": "#5e3d35", "nestbone": "#8d755b", "ichor": "#a5611d"}       # captive nest
+FLOOR = {
+    "sett": "#57534c", "sett blue": "#525453", "sett brown": "#59514a", "sett bed": "#403b33",      # granite, and the grit between
+    "slab": "#67645b",                              # precast yard slabs: the wall's concrete, gone darker underfoot
+    "ground slab": "#474b4e",                       # hard aggregate, ground and sealed
+    "lining": "#86671e", "lining worn": "#77663c", "lining sealed": "#5c5439"}      # `safety` yellow, dulled, and what is left of it
+GROUND = {"spoil": "#6d604e", "rubble": "#7a7365",  # landfill
+          "caisson": "#545350",                     # foundation
+          "floe": "#82949d", "snow": "#a5b2b8", "deepice": "#486876",       # ice platform
+          "deck": "#646b6d"}                        # space platform
+GROWING = {
+    "blade": ("#131c0f", "#374d26", "#75854a"),     # banana leaf, upper side
+    "under": ("#232f1c", "#4d5f39", "#89945f"),     # and its waxy underside
+    "rib": ("#3b4526", "#7c8450", "#aeae7c"),
+    "straw": ("#241a12", "#665035", "#a08c63"),     # dead leaf and husk
+    "sheath": ("#1b1a11", "#4a4c2d", "#7f8053"),
+    "russet": ("#30180d", "#864d27", "#c08d52"),    # ripe skin
+    "bract": ("#160d10", "#3b2329", "#6d4a4c"),
+    "wax": ("#18231e", "#4a6153", "#93a490"),       # cactus, with its bloom
+    "cork": ("#1b1612", "#51443a", "#8a7a68"),
+    "spine": ("#4a4335", "#a89c7f", "#d6ccb0"),
+    "skin": ("#250e10", "#70302e", "#b06c58"),
+    "needle": ("#111d15", "#354e36", "#74875b"),
+    "plate": ("#19130f", "#4d3e34", "#847161"),     # old bark, low on the trunk
+    "flake": ("#2f170d", "#85502f", "#bd8a60")}     # Scots pine's bark, high on the trunk
+SOIL = {
+    "laterite": ("#2f1a13", "#5d3626", "#855843"),
+    "humus": ("#130e0b", "#33271e", "#5b4a39"),
+    "ash": ("#17171a", "#333337", "#56565b"),
+    "pumice": ("#3c3a38", "#706c66", "#9b968c"),
+    "clover": ("#121a0e", "#2f3f20", "#5e6b3b"),
+    "lichen": ("#262b26", "#525c4e", "#858d79"),
+    "hose": ("#0f0f10", "#29292b", "#4a4a4c"),      # the drip line
+    "sedum": ("#1b1512", "#453229", "#6f5644")}
 MARKS = {"stencil": ["#6f6d66", "#8f8d84", "#aeaba1", "#c8c5ba"], "ink": ["#141517", "#1d1f21"],
          "safety": ["#4d3a10", "#6b5115", "#8c6a18", "#ad851f", "#c79c2c"], "valve": ["#4a1512", "#6d1f1a", "#8c2b23"]}
 LIGHT = {"fire": ["#5a1a08", "#a2300d", "#e05a18", "#ff9a30", "#ffe093"], "sodium": ["#d98a35", "#ffc06a", "#ffe3b0"],
@@ -95,4 +156,8 @@ PALETTE = Palette({
     "paint": {k: ramp(v) for k, v in PAINTS.items()},
     "metal": {k: ramp(v, .05) for k, v in METALS.items()},
     "earth": {k: ramp(v, .05) for k, v in EARTH.items()},
-    "marks": MARKS, "light": LIGHT, "glass": GLASS})
+    "marks": MARKS, "light": LIGHT, "glass": GLASS,
+    "floor": {k: fine(v) for k, v in FLOOR.items()},
+    "ground": {k: ramp(v, .02, .15, [1.075 ** (i - 4) for i in range(9)]) for k, v in GROUND.items()},
+    "growing": {k: grad(*v) for k, v in GROWING.items()},
+    "soil": {k: grad(*v) for k, v in SOIL.items()}})

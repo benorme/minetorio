@@ -103,7 +103,7 @@ fn beacons_speed_up_what_they_reach() {
     let new = d.at(10, 0);
     d.recipe(new, "press-ratchet");
     d.put(new, role::INPUT, "plate-blank", 20);
-    d.run(1 + 137); // ten crafts of 13.71 ticks
+    d.run(137); // ten crafts of 13.71 ticks, the first counted at once
     assert_eq!(d.count(new, role::OUTPUT, "ratchet"), 9);
     d.run(1);
     assert_eq!(d.count(new, role::OUTPUT, "ratchet"), 10);
