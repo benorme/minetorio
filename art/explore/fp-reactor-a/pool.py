@@ -184,7 +184,7 @@ def band(f):
     """The rim's outer edge: the nuclear green between two steel lips."""
     fill("uranium", .2)(f)
     for x in range(f.w):
-        f.set(x, 0, T("stainless", .8)), add(f, x, 1, -.7), f.set(x, f.h - 1, T("stainless", -1.4)), add(f, x, f.h - 2, -.6)
+        f.set(x, 0, T("stainless", .35)), add(f, x, 1, -.7), f.set(x, f.h - 1, T("stainless", -1.4)), add(f, x, f.h - 2, -.6)
     for x in range(4, f.w - 1, 8):
         add(f, x, 4, 1.5), add(f, x, 5, -1.2)
 
@@ -413,20 +413,24 @@ def trunnion(b, e, t, u, at):
 
 
 def bridge(m):
-    """The fuel-handling bridge: two carriages, one slim deck, a mast with a cell in its grab."""
+    """The fuel-handling bridge: a carriage and a leg on either rail, one slim deck, a mast
+    with a cell in its grab. The pool lights whatever of it faces the water."""
     p = m.part("bridge", anim=anim("slide", (0, 0, 0), (0, 0, 1), "work", scale=48, offset=-24, rate=.03, wave="tri"))
-    y = RIM + 2
-    carriage = fill("graphite", 1.4) + shade(0, 0, 99, 1, 1) + box(3, 5, 4, 3, "steel", .3) + box(-4, 5, 4, 3, "steel", .3)
+    y, d = RIM + 2, RIM + 2 + 15                    # the rails, the deck's underside
+    around4 = ("north", "south", "east", "west", "up")
+    truck = fill("graphite", 1.4) + shade(0, 0, 99, 1, 1) + box(3, 4, 4, 3, "steel", .3) + box(-4, 4, 4, 3, "steel", .3)
+    leg = fill("graphite", 1.1) + Paint(lambda f: [add(f, 0, j, .8) for j in range(f.h)] and None)
     for s in (-1, 1):
-        x = C + s * 61
-        p.box((x - 5, y, C - 10), (x + 5, y + 8, C + 10), carriage, **{("west", "east")[s < 0]: carriage + light(0, 0, 20, 8, "glow", 0) + light(0, 5, 20, 3, "glow", 1)}, up=fill("graphite", 1.8) + frame("graphite", 2.4, 1))
-    p.box((C - 56, y + 4, C - 6), (C + 56, y + 9, C + 6), None, north=Paint(deck_side), south=Paint(deck_side), up=Paint(deck_top), down=Paint(deck_under))
-    p.box((C - 56, y + 9, C - 6), (C + 56, y + 20, C + 6), None, north=Paint(rail), south=Paint(rail), solid=False)
+        x, wet = C + s * 61, ("west", "east")[s < 0]
+        p.box((x - 5, y, C - 10), (x + 5, y + 7, C + 10), truck, up=fill("graphite", 1.8) + frame("graphite", 2.4, 1), **{wet: truck + light(0, 4, 20, 3, "glow", 1)})
+        p.box((x - 3, y + 7, C - 6), (x + 3, d + 5, C + 6), leg, up=fill("graphite", 1.8), only=around4, **{wet: leg + light(0, 0, 12, 13, "glow", 1)})
+    p.box((C - 58, d, C - 6), (C + 58, d + 5, C + 6), None, north=Paint(deck_side), south=Paint(deck_side), up=Paint(deck_top), down=Paint(deck_under))
+    p.box((C - 58, d + 5, C - 6), (C + 58, d + 16, C + 6), None, north=Paint(rail), south=Paint(rail), solid=False)
     # hoist and mast
-    p.box((C + MAST - 8, y + 9, C - 8), (C + MAST + 8, y + 20, C + 8), fill("steel", .4) + frame("steel", 1.2, 1) + shade(4, 3, 8, 5, -1.4) + light(0, 10, 16, 1, "glow", 1), up=fill("steel", .6) + frame("steel", 1.6, 1))
-    p.box((C + MAST - 3, 44, C - 3), (C + MAST + 3, y + 36, C + 3), fill("steel", .1) + Paint(lambda f: [add(f, i, j, -1.5) for j in range(3, f.h, 7) for i in range(f.w)] and None), up=fill("steel", 1))
-    p.box((C + MAST - 5, y + 36, C - 5), (C + MAST + 5, y + 41, C + 5), fill("graphite", 1.6) + shade(0, 0, 99, 1, 1), up=fill("graphite", 2.2))
-    p.box((C + MAST - 4, 26, C - 4), (C + MAST + 4, 44, C + 4), fill("graphite", 1.2) + light(1, 5, 6, 10, "glow", 3) + light(3, 5, 2, 10, "glow", 4), up=fill("graphite", 1.6), only=("north", "south", "east", "west", "up"))
+    p.box((C + MAST - 8, d + 5, C - 8), (C + MAST + 8, d + 16, C + 8), fill("steel", .4) + frame("steel", 1.2, 1) + shade(4, 3, 8, 5, -1.4) + light(0, 10, 16, 1, "glow", 1), up=fill("steel", .6) + frame("steel", 1.6, 1), down=fill("graphite", -1))
+    p.box((C + MAST - 3, 44, C - 3), (C + MAST + 3, d + 27, C + 3), fill("steel", .1) + Paint(lambda f: [add(f, i, j, -1.5) for j in range(3, f.h, 7) for i in range(f.w)] and None), only=("north", "south", "east", "west"))
+    p.box((C + MAST - 5, d + 27, C - 5), (C + MAST + 5, d + 32, C + 5), fill("graphite", 1.6) + shade(0, 0, 99, 1, 1), up=fill("graphite", 2.2))
+    p.box((C + MAST - 4, 26, C - 4), (C + MAST + 4, 44, C + 4), fill("graphite", 1.2) + light(1, 5, 6, 10, "glow", 3) + light(3, 5, 2, 10, "glow", 4), up=fill("graphite", 1.6), only=around4)
 
 
 def models():

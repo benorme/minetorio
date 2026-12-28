@@ -17,7 +17,9 @@ W, C = 160, 80
 FRONT = ("south", "east", "north", "west")
 G = 17                                  # half the gap between the corner masses
 R0, Y0, Y1, RISE = 71, 22, 90, 17       # half width of the block, its foot, its shoulder, the slope above
-CH = 24                                 # the chamfer up each corner
+CH = 17                                 # the chamfer up each corner
+CT = round(CH - (2 - math.sqrt(2)) * RISE)              # what is left of it at the head of the slope
+CD = CT - 2                                             # and round the deck
 R1, Y2 = R0 - RISE, Y1 + RISE           # half width and height at the head of the slope
 RD, YD = R1 - 3, 113                    # the deck
 HUB = 48                                # x + z of the hub's cut corner
@@ -60,7 +62,7 @@ def put(p, k, lo, hi, paint, only=ALL, solid=True, glow=False, **faces):
     return p.box((min(a, b), lo[1], min(c, d)), (max(a, b), hi[1], max(c, d)), None, solid=solid, glow=glow, **f)
 
 
-def poly(p, k, bl, br, tr, tl, paint, lap=.5, glow=False):
+def poly(p, k, bl, br, tr, tl, paint, lap=.5, over=0, wide=-.1, glow=False):
     """A flat plate with four corners, as seen from outside, given on the south side."""
     q = [(lambda s: (s[0], v[1], s[1]))(spin(k, v[0], v[2])) for v in (bl, br, tr, tl)]
     sub = lambda a, b: tuple(i - j for i, j in zip(a, b))                          # noqa: E731
@@ -74,7 +76,7 @@ def poly(p, k, bl, br, tr, tl, paint, lap=.5, glow=False):
     u = tuple(v / L for v in u)
     a = [_dot(sub(v, q[0]), t) for v in q]
     a0, a1 = min(a), max(a)
-    w, h = max(1, math.ceil(a1 - a0 - .1)), max(1, round(L))
+    w, h = max(1, math.ceil(a1 - a0 + wide)), max(1, round(L + over))
     nn = _cross(t, u)
     mid = [q[0][i] + t[i] * (a0 + a1) / 2 + u[i] * L / 2 - nn[i] * .5 for i in range(3)]
 
@@ -196,8 +198,8 @@ def chamfer(f):
     joints(f)
     for y in range(f.h):
         add(f, 0, y, .5), add(f, f.w - 1, y, .3)
-    text("96T", 11, 35, "stencil", -1.2)(f)
-    for x in (4, f.w - 6):
+    text("96T", 6, 35, "stencil", -1.2)(f)
+    for x in (3, f.w - 5):
         for y in (6, 28, 51, 62):
             plug(f, x, y)
 
@@ -235,13 +237,13 @@ def jamb(r, y):
 
 
 def deck(x, z):
-    if x < G or z < G or x + z < HUB + 1 or x + z > 2 * RD - 13:
+    if x < G or z < G or x + z < HUB + 1 or x + z > 2 * RD - CD - 1:
         return None
     return T("char", 1.5)
 
 
 def shoulder(x, z):
-    if x < G or z < G or x > R1 or z > R1 or x + z > 2 * R1 - 15:
+    if x < G or z < G or x + z < HUB + 6 or x > R1 or z > R1 or x + z > 2 * R1 - CT - 1:
         return None
     return T("char", .4)
 
@@ -254,6 +256,8 @@ def jaw_face(r, y):
     """The side of a jaw that looks across the gap: steel, green where the core lights it."""
     if r > JR or r + y > JS - 1:
         return None
+    if (JS - r - y) * .7071 < 7.3 and .8 < (JR - r + y - JS + JR) * .7071 < (JY - JS + JR) * 1.4142 - .8:
+        return None                                 # the strip along the slope covers this
     r += OPEN
     d = max(r - LR, y - LY, (r + y - LS) * .7) if r + y > LS or r > LR or y > LY else 0
     if r < 34 and y > LY:
@@ -271,7 +275,7 @@ def jaw_top(x, z):
 def coupling(f):
     """The end of a contact: a bolted plate and the four bars of the heat pipe in it, all dark metal."""
     fill("char", .9)(f)
-    frame("char", 1.6, 1)(f)
+    frame("char", 1.0, 1)(f)
     for x in (1, f.w - 3):
         for y in (2, f.h - 4):
             f.rect(x, y, 2, 2, T("steel", -.2))
@@ -305,7 +309,7 @@ def pin(f):
     for y in range(f.h):
         for x in range(f.w):
             a, b = abs(x + .5 - f.w / 2), abs(y + .5 - f.h / 2)
-            f.set(x, y, T("char", -1) if a + b > 4.5 else T("ink", 0) if a < 1 and b < 1 else T("steel", .5 if y < 2 else -.2))
+            f.set(x, y, T("char", -1) if a + b > 4.5 else T("char", .5) if a < 1 and b < 1 else T("steel", 0 if y < 2 else -.5))
 
 
 def breech(f):
@@ -362,11 +366,13 @@ def ram(b, j, k):
 
     def bx(p, w, y0, y1, a0, a1, paint, up=None, only=ALL):
         p.box((C - w, y0, C + a0), (C + w, y1, C + a1), None, solid=False, rot=turn, **{s: (up or paint) if s == "up" else paint for s in only})
-    bx(b, 7, YD, YD + 2, 41, 61, d[0], fill("char", 1.2) + bolts(x=1, pitch=5) + bolts(x=-2, pitch=5))
-    bx(b, 5, YD + 2, YD + 7, 44, 60, d[0], fill("char", 2) + shade(0, 0, 2, 99, .6), ("east", "west", "south", "north", "up"))
-    bx(b, 6, YD + 1, YD + 8, 41, 44, forged(.4), fill("steel", 0), ("east", "west", "south", "north", "up"))
-    bx(j, 2, YD + 2, YD + 5, 26, 44, d[1], None, ("east", "west", "up"))
-    bx(j, 4, JY, YD + 6, 24, 28, forged(.5), fill("steel", .2), ("east", "west", "south", "north", "up"))
+    bx(b, 7, YD, YD + 1, 41, 61, d[0], fill("char", 1.2) + bolts(x=1, pitch=5) + bolts(x=-2, pitch=5))
+    bx(b, 5, YD + 1, YD + 6, 44, 60, d[0], fill("char", 2) + shade(0, 0, 2, 99, .6), ("east", "west", "south", "north", "up"))
+    cap = b.boxes[-1]                               # its outer end is round
+    cap.paint["south"] = Paint(lambda f: [f.set(x, y, T("graphite", .5) if math.hypot(x + .5 - f.w / 2, (y + .5 - f.h / 2) * 1.5) > 4 else T("steel", -.6)) for x in range(f.w) for y in range(f.h)] and None)
+    bx(b, 6, YD + 1, YD + 7, 41, 44, forged(.4), fill("steel", 0), ("east", "west", "south", "north", "up"))
+    bx(j, 2, YD + 1, YD + 4, 26, 44, d[1], None, ("east", "west", "up"))
+    bx(j, 4, JY, YD + 5, 24, 28, forged(.2), fill("steel", -.2), ("east", "west", "south", "north", "up"))
 
 
 # ---- the machine ---------------------------------------------------------------------
@@ -393,20 +399,20 @@ def reactor():
         put(b, k, (C - R0 + CH, Y0, C + G), (C - G, Y1, z), None, only=("south",), south=slab(False))
         x1, x2 = C + R0 - CH, C + R1 - CH + 2 * RISE * (1 - .7071) * 1.0
         x2 = 2 * C + (2 * R0 - CH) - RISE * math.sqrt(2) - (C + R1)               # where the head of the slope meets the chamfer
-        poly(b, k, (x1, Y0, z), (z, Y0, x1), (z, Y1, x1), (x1, Y1, z), Paint(chamfer), lap=.9)
-        poly(b, k, (C + G, Y1, z), (x1, Y1, z), (x2, Y2, C + R1), (C + G, Y2, C + R1), slope(1))
-        poly(b, k, (W - x1, Y1, z), (C - G, Y1, z), (C - G, Y2, C + R1), (W - x2, Y2, C + R1), slope(-1))
-        poly(b, k, (x1, Y1, z), (z, Y1, x1), (C + R1, Y2, x2), (x2, Y2, C + R1), slope(), lap=.9)
+        poly(b, k, (x1, Y0, z), (z, Y0, x1), (z, Y1, x1), (x1, Y1, z), Paint(chamfer), lap=.9, wide=.4)
+        poly(b, k, (C + G, Y1, z), (x1, Y1, z), (x2, Y2, C + R1), (C + G, Y2, C + R1), slope(1), over=.9)
+        poly(b, k, (W - x1, Y1, z), (C - G, Y1, z), (C - G, Y2, C + R1), (W - x2, Y2, C + R1), slope(-1), over=.9)
+        poly(b, k, (x1, Y1, z), (z, Y1, x1), (C + R1, Y2, x2), (x2, Y2, C + R1), slope(), lap=.9, over=.9)
         put(b, k, (C + G, Y2 - 1, C + G), (C + R1, Y2, C + R1), None, only=("up",), solid=False, up=plan(shoulder)(G, G))
         # straight strips where a flat is cut across the corner, so that no edge is stepped
-        strip(b, k, 2 * RD - 12, RD, YD, -4, fill("char", 1.75))
-        strip(b, k, 2 * R1 - 14, R1, Y2, -4, fill("char", .65))
+        strip(b, k, 2 * RD - CD, RD, YD, -4, fill("char", 1.75))
+        strip(b, k, 2 * R1 - CT, R1, Y2, -4, fill("char", .65))
         strip(b, k, HUB, HUB - G, YD, 4, fill("char", 1.75))
         dk = fill("uranium", .3) + shade(0, 0, 99, 1, .6) + shade(0, -1, 99, 1, -1)
-        put(b, k, (C + G, Y2, C + G + 14), (C + RD - 12, YD, C + RD), None, only=("south",), south=dk)
-        put(b, k, (C - RD + 12, Y2, C + G + 14), (C - G, YD, C + RD), None, only=("south",), south=dk)
+        put(b, k, (C + G, Y2, C + G + 14), (C + RD - CD, YD, C + RD), None, only=("south",), south=dk)
+        put(b, k, (C - RD + CD, Y2, C + G + 14), (C - G, YD, C + RD), None, only=("south",), south=dk)
         put(b, k, (C + G, YD - 1, C + G), (C + RD, YD, C + RD), None, only=("up",), solid=False, up=plan(deck)(G, G))
-        poly(b, k, (C + RD - 12, Y2, C + RD), (C + RD, Y2, C + RD - 12), (C + RD, YD, C + RD - 12), (C + RD - 12, YD, C + RD), dk)
+        poly(b, k, (C + RD - CD, Y2, C + RD), (C + RD, Y2, C + RD - CD), (C + RD, YD, C + RD - CD), (C + RD - CD, YD, C + RD), dk, lap=.9, wide=.4)
         poly(b, k, (C + HUB - G, 96, C + G), (C + G, 96, C + HUB - G), (C + G, YD, C + HUB - G), (C + HUB - G, YD, C + G), m_(.2))
         lo = C + HUB - G
         put(b, k, (C + G, 3, lo), (C + G + 1, YD, z), None, only=("west",), solid=False, west=section(jamb, HUB - G, R0, YD, True))
@@ -444,11 +450,11 @@ def reactor():
         put(j, k + 1, (C - JG - 1, 20, lo), (C - JG, JY, C + JR), None, only=("east",), solid=False, east=section(jaw_face, JH - JG, JR, JY, False))
         poly(j, k, (lo, 93, C + JG), (C + JG, 93, lo), (C + JG, JY, lo), (lo, JY, C + JG), section(lambda r, y: lit(y - LY) or T("stainless", -.2), 0, 38, JY, True))
         strip(j, k, JH, JH - JG, JY, 4, fill("stainless", .9) + shade(0, -1, 99, 1, .7))
-        ra, ya, rb, yb, q = JR, JS - JR, JS - JY, JY, 3 * math.sqrt(.5)
-        edge = fill("stainless", 0)
-        x_ = C + JG - .1
+        ra, ya, rb, yb, q = JR, JS - JR, JS - JY, JY, 8 * math.sqrt(.5)
+        edge = Paint(lambda f: [f.set(i, n, lit(8.1 - n) or T("stainless", .5 if n == 0 else 0)) for i in range(f.w) for n in range(f.h)] and None)
+        x_ = C + JG
         poly(j, k, (x_, yb - q, C + rb - q), (x_, ya - q, C + ra - q), (x_, ya, C + ra), (x_, yb, C + rb), edge, lap=.2)
-        x_ = C - JG + .1
+        x_ = C - JG
         poly(j, k + 1, (x_, ya - q, C + ra - q), (x_, yb - q, C + rb - q), (x_, yb, C + rb), (x_, ya, C + ra), edge, lap=.2)
         ram(b, j, k)
     g.box((C - LS + LY, LY - 1, C - LS + LY), (C + LS - LY, LY, C + LS - LY), None, up=plan(pool)(LY - LS, LY - LS), solid=False, glow=True)

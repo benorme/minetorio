@@ -726,18 +726,20 @@
   {
    "key": "logistic-robot",
    "family": "Robots",
-   "status": "review",
+   "status": "approved",
    "design": "fp-robots",
    "n": 146,
-   "sheet": "sheet-21"
+   "sheet": "sheet-21",
+   "said": "146,147 accepted (2026-12-28)"
   },
   {
    "key": "construction-robot",
    "family": "Robots",
-   "status": "review",
+   "status": "approved",
    "design": "fp-robots",
    "n": 147,
-   "sheet": "sheet-21"
+   "sheet": "sheet-21",
+   "said": "146,147 accepted (2026-12-28)"
   },
   {
    "key": "small-lamp",
@@ -854,22 +856,11 @@
   {
    "key": "laser-turret",
    "family": "Defence",
-   "status": "choices",
-   "design": "fp-laser-turret",
-   "n": 93,
-   "sheet": "sheet-13",
-   "choices": [
-    "fp-laser-turret-a",
-    "fp-laser-turret-b",
-    "fp-laser-turret-c"
-   ],
-   "base": "fp-laser-turret",
-   "said": "93 is good but the actual lazer aperture should look more like a lazer gun than a telescope (2026-12-28)",
-   "numbers": [
-    148,
-    149,
-    150
-   ]
+   "status": "approved",
+   "design": "fp-laser-turret-b",
+   "n": 149,
+   "sheet": "sheet-21",
+   "said": "93 is good but the actual lazer aperture should look more like a lazer gun than a telescope (2026-12-28) | laser turret 149 accepted (2026-12-28)"
   },
   {
    "key": "flamethrower-turret",

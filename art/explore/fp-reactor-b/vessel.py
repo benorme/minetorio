@@ -25,7 +25,7 @@ N, STEP = 20, 18                                        # ribs, and the angle fr
 DECK = 25                                               # top of the skid
 R_RIB, R_SHELL, R_NECK = 76, 66, 57                     # outside of the ribs, the vessel between them, the clamp ring
 Y_FOOT, Y_KNEE, Y_NECK = 32, 112, 133                   # ribs: foot, where they lean in, where they are clamped
-SILL, SLOT = 41, 2.5                                      # foot of the slots and half their width
+SILL, SLOT = 41, 3.5                                      # foot of the slots and half their width
 SIDE = ("south", "east", "north", "west")
 
 
@@ -193,7 +193,7 @@ def core(y0, y1):
             hot = max(0, 1 - ((Y - 78) / 46) ** 2)
             for x in range(f.w):
                 r = abs(x + .5 - c)
-                k = .7 + 2.1 * hot - (.9 if r > 2.4 else 0) - (.8 if .8 < r <= 1.7 else 0)
+                k = .7 + 2.1 * hot - (.8 if .8 < r <= 1.7 else 0) if r < 2.6 else .1 + .9 * hot
                 if round(Y - SILL) % 16 < 2:
                     k = -.4 if round(Y - SILL) % 16 else 0
                 f.set(x, y, ("glow", max(0, min(3, round(k)))))
