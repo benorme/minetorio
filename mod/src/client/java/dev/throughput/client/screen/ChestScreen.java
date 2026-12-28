@@ -45,8 +45,8 @@ final class ChestScreen extends SimScreen {
 		}
 
 		if (trash != null && !trash.slots().isEmpty()) {
-			ui.text(LEFT, TOP + 80, roleName(Layout.ROLE_TRASH), Style.DIM);
-			grid(trash, LEFT + INNER - 6 * 18, TOP + 75, 6, 0, 1);
+			ui.text(LEFT, TOP + 84, roleName(Layout.ROLE_TRASH), Style.DIM);
+			grid(trash, LEFT + INNER - 6 * 18, TOP + 79, 6, 0, 1);
 		}
 	}
 

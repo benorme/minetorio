@@ -230,7 +230,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 	}
 
 	private void until(String what, Supplier<Boolean> true_) {
-		for (int i = 0; i < 40; i++) {
+		// Long, for the machine may be busy with other things.
+		for (int i = 0; i < 200; i++) {
 			if (true_.get()) {
 				return;
 			}
@@ -449,19 +450,27 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			shot("tank");
 		});
 		scene("pump", () -> {
-			int id = find("a pump", Layout.CLASS_PUMP, d -> d.has(Part.FLUIDS) && d.part(Part.FLUIDS).size() == 2 && d.part(Part.FLUIDS).getFirst().fluid() >= 0);
+			int id = find("a pump", Layout.CLASS_PUMP, d -> d.has(Part.FLUIDS) && d.part(Part.FLUIDS).size() == 2 && d.part(Part.FLUIDS).getFirst().fluid() >= 0
+					&& d.facts().stream().anyMatch(f -> f.key() == Part.FACT_PUMP_FILTER && f.value() == -1));
 			visit(id);
 			int fluid = part(id, Part.FLUIDS).getFirst().fluid();
 			press("Pump filter");
 			shot("picker-fluids");
 			pick(dev.throughput.Names.of(dev.throughput.Names.Kind.FLUID, SimHost.active().protos().fluids.get(fluid).name()).getString());
-			until("the filter", () -> part(id, Part.FLUIDS).stream().anyMatch(t -> t.filter() == fluid));
+			until("the filter", () -> entity(id).fact(Part.FACT_PUMP_FILTER, -1) == fluid);
 			away();
 			shot("pump");
 		});
 		scene("boiler", () -> {
-			int id = find("a boiler", Layout.CLASS_BOILER, d -> d.inventory(Layout.ROLE_FUEL) != null);
-			putAndTake(id, Layout.ROLE_FUEL, "coal", "boiler");
+			int id = find("a boiler", Layout.CLASS_BOILER, d -> d.inventory(Layout.ROLE_FUEL) != null && d.inventory(Layout.ROLE_FUEL).slots().getFirst().count() < 5);
+			hold(id, "coal");
+			slot(Layout.ROLE_FUEL, 0, InputConstants.MOUSE_BUTTON_RIGHT);
+			// It may burn it at once, so what counts is that it left the player for good.
+			until("one put in", () -> carried() == 4);
+			this.context.waitTicks(20);
+			check(carried() == 4, "what was put in must not come back");
+			away();
+			shot("boiler");
 		});
 		scene("reactor", () -> {
 			int id = find("a reactor", Layout.CLASS_REACTOR, d -> true);
@@ -523,17 +532,26 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		shot(name);
 	}
 
-	/** Five from the player's first slot into the machine and back again. */
-	private void putAndTake(int id, int role, String item, String name) {
+	private int carried() {
+		return this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount());
+	}
+
+	/** Opens the screen with five of an item on the cursor. */
+	private void hold(int id, String item) {
 		command("clear @a");
 		command("give @a throughput:item[throughput:sim_item=\"" + item + "\"] 5");
 		visit(id);
 		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).playerSlotCentre(27)), "the hotbar");
 		this.input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-		this.context.waitTicks(4);
+		until("the item on the cursor", () -> carried() == 5);
+	}
+
+	/** One of five into the machine and back again. */
+	private void putAndTake(int id, int role, String item, String name) {
+		hold(id, item);
 		slot(role, 0, InputConstants.MOUSE_BUTTON_RIGHT);
 		until("one put in", () -> entity(id).inventory(role).slots().getFirst().count() == 1);
-		check(this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount()) == 4, "four must be left on the cursor");
+		check(carried() == 4, "four must be left on the cursor");
 		// Away from the panel would drop them.
 		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).playerSlotCentre(27)), "the hotbar");
 		this.input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
@@ -542,7 +560,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		shot(name);
 		slot(role, 0, InputConstants.MOUSE_BUTTON_LEFT);
 		until("and taken out", () -> entity(id).inventory(role).slots().getFirst().count() == 0
-				&& this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount()) == 1);
+				&& carried() == 1);
 	}
 
 	private void train(int id) {

@@ -303,7 +303,7 @@ final class TrainScreen extends SimScreen {
 		int kind = switch (w.kind.shape) {
 		case NOTHING -> end - x;
 		case CIRCUIT -> 16;
-		case ITEM, FLUID -> 54;
+		case ITEM, FLUID -> 62;
 		default -> 84;
 		};
 		ui.add(x, y + 4, kind, 12, tag + " kind", (g, px, py, hot) -> {

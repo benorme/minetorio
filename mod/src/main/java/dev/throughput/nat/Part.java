@@ -42,6 +42,8 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 	public static final int FACT_BURNING = 64;
 	public static final int FACT_NEIGHBOURS = 65;
 	public static final int FACT_HEAT_OUTPUT = 66;
+	/** The pump's own; {@link Tank#filter} is that of the pipe it is on. */
+	public static final int FACT_PUMP_FILTER = 67;
 
 	/** {@code works} is false while its condition holds it. */
 	public record Control(boolean works, Circuit.Control settings) {

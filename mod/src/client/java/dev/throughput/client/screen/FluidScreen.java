@@ -18,6 +18,9 @@ final class FluidScreen extends MachineScreen {
 		super(menu, inventory, title);
 	}
 
+	/** Facts shown elsewhere. */
+	private static final int[] HIDDEN = IntStream.concat(IntStream.of(POWER), IntStream.of(Part.FACT_PUMP_FILTER)).toArray();
+
 	private static String units(long v) {
 		double u = v / 65536.0;
 		return u < 100_000 ? String.format(Locale.ROOT, "%,.0f", u) : Facts.scaled(u, "");
@@ -47,7 +50,7 @@ final class FluidScreen extends MachineScreen {
 		}
 
 		if (d.entityClass() == Layout.CLASS_PUMP) {
-			filter(ui, p, tanks);
+			filter(ui, d, p);
 		}
 
 		if (tanks != null) {
@@ -81,16 +84,16 @@ final class FluidScreen extends MachineScreen {
 		}
 
 		int fx = held.isEmpty() ? LEFT : Math.max(LEFT + 84, x);
-		facts(ui, d, p, fx, y + 2, LEFT + INNER - fx, BOTTOM - y - 2, POWER);
+		facts(ui, d, p, fx, y + 2, LEFT + INNER - fx, BOTTOM - y - 2, HIDDEN);
 	}
 
 	/** The one fluid it may move. An offshore pump has no say. */
-	private void filter(Ui ui, Protos p, List<Part.Tank> tanks) {
-		if (tanks == null || tanks.size() < 2) {
+	private void filter(Ui ui, EntityDetail d, Protos p) {
+		if (d.facts().stream().noneMatch(f -> f.key() == Part.FACT_PUMP_FILTER)) {
 			return;
 		}
 
-		int now = IntStream.range(0, tanks.size()).map(i -> tanks.get(i).filter()).filter(f -> f >= 0).findFirst().orElse(-1);
+		int now = (int) d.fact(Part.FACT_PUMP_FILTER, -1);
 		ui.right(LEFT + INNER - 22, TOP + 11, now < 0 ? "Any fluid" : "Only " + Icons.fluidName(p, now), Style.DIM);
 		ui.icon(LEFT + INNER - 18, TOP + 5, now < 0 ? Icons.ADD : Icons.fluid(p, now), null, Ui.tip("Pump filter", now < 0 ? "Moves any fluid" : Icons.fluidName(p, now)), b -> {
 			if (b == 1) {

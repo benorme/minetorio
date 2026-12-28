@@ -1,5 +1,5 @@
 diff --git a/crates/tp-ffi/include/throughput.h b/crates/tp-ffi/include/throughput.h
-index eab9baa..f25e081 100644
+index eab9baa..76ac928 100644
 --- a/crates/tp-ffi/include/throughput.h
 +++ b/crates/tp-ffi/include/throughput.h
 @@ -203,6 +203,7 @@ extern "C" {
@@ -10,7 +10,7 @@ index eab9baa..f25e081 100644
  #define TP_FACT_PICKUP_ENTITY 1
  #define TP_FACT_PICKUP_X 2
  #define TP_FACT_PICKUP_Z 3
-@@ -239,6 +240,28 @@ extern "C" {
+@@ -239,6 +240,29 @@ extern "C" {
  #define TP_FACT_SPLIT_FILTER 34
  #define TP_FACT_STORE 35
  #define TP_FACT_PRODUCED 36
@@ -21,6 +21,7 @@ index eab9baa..f25e081 100644
 +#define TP_FACT_BURNING 64
 +#define TP_FACT_NEIGHBOURS 65
 +#define TP_FACT_HEAT_OUTPUT 66
++#define TP_FACT_PUMP_FILTER 67
 +#define TP_PART_CONTROL 1
 +#define TP_PART_COMBINATOR 2
 +#define TP_PART_SIGNALS 3
@@ -39,7 +40,7 @@ index eab9baa..f25e081 100644
  #define TP_EV_SURFACE_CREATED 0
  #define TP_EV_TILES_CHANGED 1
  #define TP_EV_BUILT 2
-@@ -327,6 +350,7 @@ extern "C" {
+@@ -327,6 +351,7 @@ extern "C" {
  #define TP_TABLE_RESOURCES 7
  #define TP_TABLE_TECHS 8
  #define TP_TABLE_FORCES 20
@@ -48,7 +49,7 @@ index eab9baa..f25e081 100644
  #define TP_GROUND_SOIL 0
  #define TP_GROUND_TURF 1
 diff --git a/crates/tp-ffi/src/detail.rs b/crates/tp-ffi/src/detail.rs
-index e281c99..3cb8b91 100644
+index e281c99..79404b6 100644
 --- a/crates/tp-ffi/src/detail.rs
 +++ b/crates/tp-ffi/src/detail.rs
 @@ -134,7 +134,7 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
@@ -60,11 +61,16 @@ index e281c99..3cb8b91 100644
              let filter = |i: usize| if settings { w.filter(id, role, i as u16) } else { ItemId::NONE };
              Some(Inventory {
                  role,
-@@ -240,10 +240,33 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
+@@ -240,10 +240,38 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
              facts.big(FACT_CHARGE, UNIT_MICROJOULE, w.accumulator_charge(id).unwrap_or(0) as u128);
              facts.big(FACT_CHARGE_CAPACITY, UNIT_MICROJOULE, *capacity as u128);
          }
-+        EntityData::Pump { .. } => facts.big(FACT_PUMP_FLOW, UNIT_FLUID_AMOUNT, w.pump_moved(id).unwrap_or(0) as u128 * TICKS_PER_SECOND as u128),
++        EntityData::Pump { .. } => {
++            facts.big(FACT_PUMP_FLOW, UNIT_FLUID_AMOUNT, w.pump_moved(id).unwrap_or(0) as u128 * TICKS_PER_SECOND as u128);
++            if let Some(f) = w.pump_filter(id) {
++                facts.add(FACT_PUMP_FILTER, UNIT_FLUID, if f.is_some() { f.0 as i64 } else { -1 });
++            }
++        }
 +        EntityData::Boiler { .. } => {
 +            let v = w.boiler_view(id).expect("a boiler has a view");
 +            facts.big(FACT_FUEL_ENERGY, UNIT_MICROJOULE, v.fuel_energy as u128);
@@ -94,7 +100,7 @@ index e281c99..3cb8b91 100644
      if let Some(uj) = w.produced(id) {
          facts.big(FACT_PRODUCED, UNIT_POWER, uj as u128);
      }
-@@ -287,5 +310,6 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
+@@ -287,5 +315,6 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
          out.u8(0);
          out.i64(v);
      }
@@ -102,7 +108,7 @@ index e281c99..3cb8b91 100644
      out.buf
  }
 diff --git a/crates/tp-ffi/src/layout.rs b/crates/tp-ffi/src/layout.rs
-index 7afacf2..3190809 100644
+index 7afacf2..f7ef6df 100644
 --- a/crates/tp-ffi/src/layout.rs
 +++ b/crates/tp-ffi/src/layout.rs
 @@ -190,7 +190,8 @@ pub const RAIL_OTHER: u8 = 5;
@@ -124,7 +130,7 @@ index 7afacf2..3190809 100644
  
  /// Where an arm, drill or loader takes from and gives to. The entity is what
  /// covers that point now, -1 for bare ground.
-@@ -351,6 +354,33 @@ pub const FACT_SPLIT_FILTER: u16 = 34;
+@@ -351,6 +354,35 @@ pub const FACT_SPLIT_FILTER: u16 = 34;
  pub const FACT_STORE: u16 = 35;
  /// What a generator or solar panel gave in the last tick.
  pub const FACT_PRODUCED: u16 = 36;
@@ -139,6 +145,8 @@ index 7afacf2..3190809 100644
 +pub const FACT_BURNING: u16 = 64;
 +pub const FACT_NEIGHBOURS: u16 = 65;
 +pub const FACT_HEAT_OUTPUT: u16 = 66;
++/// The one fluid a pump may move. Its pipes may be for one fluid without it.
++pub const FACT_PUMP_FILTER: u16 = 67;
 +
 +pub const PART_CONTROL: u16 = 1;
 +pub const PART_COMBINATOR: u16 = 2;
@@ -158,7 +166,7 @@ index 7afacf2..3190809 100644
  
  // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
  // know every kind, which ABI_VERSION guarantees. ----
-@@ -539,11 +569,16 @@ pub const TABLE_QUALITIES: u32 = 6;
+@@ -539,11 +571,16 @@ pub const TABLE_QUALITIES: u32 = 6;
  /// item u16 (its first product, 65535 = none), flags u8 (1 = never runs out)
  pub const TABLE_RESOURCES: u32 = 7;
  /// max_level u32, ticks u32 (per unit at lab speed 1), n_packs u8, then per
@@ -601,6 +609,23 @@ index 6bbcd39..1ccebfd 100644
      /// The signals at the exits of a chain signal's block.
      pub fn signal_exits(&self, signal: SignalId) -> impl Iterator<Item = SignalId> + '_ {
          self.signals.get(signal.idx()).into_iter().flat_map(|s| s.next.iter().map(|&n| SignalId(n)))
+diff --git a/crates/tp-sim/src/plumbing.rs b/crates/tp-sim/src/plumbing.rs
+index d61440a..4e3e9eb 100644
+--- a/crates/tp-sim/src/plumbing.rs
++++ b/crates/tp-sim/src/plumbing.rs
+@@ -388,6 +388,12 @@ impl World {
+             _ => 0,
+         })
+     }
++    /// The one fluid a pump may move, `NONE` for any. `None` for all but pumps
++    /// between two pipes.
++    pub fn pump_filter(&self, id: EntityId) -> Option<FluidId> {
++        let Some((Class::Pump, i)) = self.ents.locate(id) else { return None };
++        (self.fluid_boxes(id) == 2).then(|| self.pipes.pumps[i].filter)
++    }
+     pub(crate) fn pump_clock(&self, i: usize) -> ClockId {
+         self.pipes.pumps[i].clock
+     }
 diff --git a/crates/tp-sim/src/rail_view.rs b/crates/tp-sim/src/rail_view.rs
 index 0c3b7ae..3943e80 100644
 --- a/crates/tp-sim/src/rail_view.rs
