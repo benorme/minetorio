@@ -15,7 +15,7 @@ pub struct Static {
     pub dir: Dir,
     pub quality: u8,
     pub shape: u16,
-    /// It need not stand on the grid, and its place is told as it is.
+    /// It grew or lies about, and need not stand on the grid: its place is told as it is.
     pub off_grid: bool,
 }
 

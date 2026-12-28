@@ -1,6 +1,7 @@
 package dev.throughput.client.render;
 
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.Scale;
 import java.util.ArrayList;
@@ -75,7 +76,7 @@ final class WildModel {
 	/** Draws one from the tile {@code x}, {@code z} of its footprint, which begins at {@code minX}, {@code minZ} and is {@code w} by {@code h}. */
 	void emit(QuadEmitter out, ChunkData.Entity e, int minX, int minZ, int w, int h, int x, int z, boolean whole) {
 		emit(out, e.shape(), (float) Laying.wildTurn(e.x(), e.z(), this.wild.turns()) / this.wild.turns(),
-				Laying.wildScale(e.x(), e.z(), this.wild.least(), this.wild.most()), minX - x + w / 2f + stray(e.x()), minZ - z + h / 2f + stray(e.z()), whole);
+				Laying.wildScale(e.x(), e.z(), this.wild.least(), this.wild.most()), minX - x + w / 2f + stray(e.x(), minX, w), minZ - z + h / 2f + stray(e.z(), minZ, h), whole);
 	}
 
 	/** Draws one round a point given in tiles from the tile being drawn; {@code turns} is clockwise, 1 being all the way round. */
@@ -102,8 +103,8 @@ final class WildModel {
 		}
 	}
 
-	/** Where in its tile the core has it, drawn together so that it stays in the middle half. */
-	private static float stray(int at) {
-		return ((at & 255) / 256f - 0.5f) * 2 * STRAY;
+	/** How far from the middle of its footprint the core has it, half a tile at most, drawn together to {@link #STRAY}; in tiles. */
+	static float stray(int at, int first, int tiles) {
+		return ((at - first * Layout.FX) / (float) Layout.FX - tiles / 2f) * 2 * STRAY;
 	}
 }

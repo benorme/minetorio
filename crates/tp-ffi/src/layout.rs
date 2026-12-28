@@ -129,7 +129,8 @@ pub const CHUNK_TILES_BYTES: usize = 32 * 32 * 2;
 // entity u32, proto u16, x i32, z i32 (centre of the footprint as snapped to
 // tiles, 1/256 tile), dir u8 (0..15), quality u8, shape u16. Packed: 18 bytes.
 // Footprint w/h swap when dir & 7 == 4 (east and west).
-// A cliff's x, z are as built: the pieces of a crater's rim lie off the grid.
+// Those of trees and of all that is inert are as built: trees, rocks and the rims
+// of craters stand off the grid.
 pub const ENTITY: usize = 18;
 /// `shape`: 0 plain, 1 a belt fed from its left side only, 2 from its right.
 pub const SHAPE_BELT_LEFT: u16 = 1;

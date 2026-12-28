@@ -9,7 +9,7 @@ mod rail;
 mod space;
 // --- combat ---
 mod combat;
-mod cliffs;
+mod scenery;
 
 use crate::bundle::*;
 use crate::load::{circuits::signal, Imported};
@@ -97,7 +97,7 @@ struct Check<'a> {
     space: space::Seen,
     // --- combat ---
     fights: combat::Seen,
-    cliffs: cliffs::Seen,
+    scenery: scenery::Seen,
 }
 
 /// A circuit network of the source.
@@ -109,7 +109,7 @@ struct Given {
 }
 
 pub fn verify(bundle: &Bundle, to: &Imported) -> Result<Verified, ImportError> {
-    let mut c = Check { names: &bundle.names, to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), circuits: vec![], fluids: vec![0; bundle.names.fluids.len()], robots: Default::default(), space: Default::default(), fights: Default::default(), cliffs: Default::default() };
+    let mut c = Check { names: &bundle.names, to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), circuits: vec![], fluids: vec![0; bundle.names.fluids.len()], robots: Default::default(), space: Default::default(), fights: Default::default(), scenery: Default::default() };
     bundle.read(OnBadLine::Stop, &mut c)?;
     c.links();
     let mut later = World::load(&to.world.save()).expect("its own snapshot");
@@ -118,7 +118,7 @@ pub fn verify(bundle: &Bundle, to: &Imported) -> Result<Verified, ImportError> {
     c.space(&later); // space
     c.fluids(&bundle.names);
     c.fights();
-    c.cliffs();
+    c.scenery();
     let (want, ours) = c.charge;
     c.out.check("charge of all accumulators", (want - ours).abs() <= want * 1e-6 + 1.0, || format!("{ours} J instead of {want} J"));
     Ok(c.out)
@@ -392,7 +392,7 @@ impl Visitor for Check<'_> {
         match r {
             Record::Entity(e) => {
                 self.entity(e, at.surface.map_or(0, |s| s.index));
-                self.cliff(e);
+                self.stands(e);
                 let held = e.body.iter().flat_map(|b| &b.fluids);
                 for f in held.filter(|f| f.segment.is_none() && f.name.is_some()) {
                     self.fluids[f.name.idx()] += (f.amount * 65_536.0) as u64;
