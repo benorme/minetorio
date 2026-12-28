@@ -275,10 +275,11 @@ if (project.hasProperty('places')) {
 	}
 }
 
-// `-Pordinary=<file.tps>`: also builds the machines of that file in a world with real hills.
+// `-Pordinary=<file.tps>`: also builds the machines of that file in a world with real hills. `-Pwhich=oil`: of the ore fields only the wells.
 if (project.hasProperty('ordinary')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.ordinary=${project.property('ordinary')}"
+		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
 	}
 }
 
