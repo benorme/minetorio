@@ -10,6 +10,9 @@
 /// is left. A half turn at 1/50 turn a tick takes 24 ticks, at 1/25 it takes 12,
 /// and hands jump to items up to two steps away.
 pub const ARRIVE: u32 = 2;
+/// Measured on four cases: an outlet fills a crafting machine to a stack and this
+/// many of the largest hands on top.
+pub const OUTLET_HANDS: u32 = 4;
 /// Measured: lane (0 left, 1 right) that gets an item dropped exactly on a
 /// belt's centre line. Otherwise the side the drop point lies on decides.
 pub const CENTRE_DROP_LANE: usize = 1;

@@ -450,8 +450,7 @@ progress between where it began and the point it goes to.
 - An export does not say when a part-filled hand last took something, nor which way an arm made its
   last half turn. It is restored as if it had just taken it (`inserter_restore`).
 - On bare ground a taker with several items on its tile takes from the last slot, and of two
-  givers for one spot the one whose turn comes first lays; neither is recorded. A drill whose front
-  is bare ground waits; in the game it lays its ore there. Players cannot drop or pick up yet.
+  givers for one spot the one whose turn comes first lays; neither is recorded. Players cannot drop or pick up yet.
 
 ## 9. Machines (`tp-sim`)
 
@@ -467,6 +466,7 @@ runs along with the craft and pays out a tick after it is full, which may be in 
 does not fit, the craft is `PAUSED`. A rocket silo with all the parts it can use starts nothing
 and only shows as full (`crafter/silo.rs`). Long before a machine is full, at as many crafts'
 worth of product as it stocks of ingredients, arms bring it nothing more (`crafter_backed_up`).
+A machine that picks its recipe from the input is fed longer, until the next craft would not fit.
 Output slots grow when a new quality appears. Modules, beacons, quality, research and recipe are
 folded into the job length, draw, productivity and quality chance when one of them changes, never
 per tick; no effect takes speed or consumption below a fifth. Automation stocks
@@ -480,6 +480,21 @@ it began with, nor below its kind's minimum (`ResourceProto::least`); a chunk ke
 its wells began with (`Surface::well`). Quality modules in a drill improve pieces as in a machine;
 without them every piece is plain. At rest a drill draws nothing, where a crafter always draws a
 thirtieth of its rate on top. Some ores need a fluid; some yield one, an infinite ore in proportion to what is left.
+
+**Outlets** (`outlet.rs`). Drills give their goods away by themselves, and so does every crafter
+whose prototype says where (`CrafterProto::outlet`, from the prototype's place for results; in the
+reference save only recyclers have one). An outlet leads onto a belt, into a chest or machine, or onto
+bare ground, turns with its machine, and is looked up when something changes in front of it. On a
+belt a piece goes onto the lane on whose side the point lies, by the same rule as a drill's or an
+arm's; crafters lay piles as high as research allows, always of one kind. The ground takes one piece,
+and the next when that is gone. An arm fills a machine up to what it stocks, an outlet to a stack and
+four of the largest hands (`port_pour`, `OUTLET_HANDS`). A blocked outlet sleeps on the gap in the
+belt, on the store or on the pile, and costs nothing.
+Measured on 26 recorded scenes (`crafter/outlet.rs`): what was left inside goes first, the first slot
+first, and while that is stuck nothing else of it moves. A craft that ends then offers each kind it
+made at once, so a machine gets the kind it wants past an older one that is stuck. This begins only
+when the machine has once begun a tick with something inside; until then a store gets all of a craft a
+tick after its end, and a belt one piece at its end and the rest from the next tick on.
 
 **Labs** wear down an opened pack of each kind at its own pace; a job runs until the next one is
 used up, and the force is credited at its end. What is left of opened packs is kept in 1/2^30.
@@ -500,6 +515,8 @@ draws its idle power.
 **Open differences**
 
 - Which tile a drill goes to next is not known; here it is the next in row order.
+- Whether a new recipe or a new neighbour makes the game look again at what is in front of an outlet is
+  not recorded; here a new neighbour does. An export does not say whether a machine has looked.
 - Beacons count towards the number on a machine even when empty or without power; the constant
   is in `beacon.rs`, not `tune.rs`.
 

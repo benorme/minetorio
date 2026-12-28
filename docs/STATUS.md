@@ -11,14 +11,19 @@ day (the art rounds, the pauses, the first demo).
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
 606 Rust and 169 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`d050623cbb9891ce`), ten minutes of the factory are held against the real game's own figures, 315 of 423 small scenes agree with it (`bench/README.md`), and the client tests
+(`d050623cbb9891ce`), ten minutes of the factory are held against the real game's own figures, 332 of 423 small scenes agree with it (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 30.
+  combat and space, all in one world of nine stages a tick. Snapshot version 33.
+  Machines whose prototype says so (in this game the recycler) put their results out by themselves, onto a belt, into a
+  chest or machine or on the ground, by the same code as drills (`outlet.rs`; `docs/DESIGN.md` §9, "Outlets"). On the
+  save's Fulgora this changes nothing that can be counted: it stands still there in the real game too, all ten minutes
+  with 42 recyclers waiting for room and 215 without anything to recycle, and in ours it is the same 42 and 215. What
+  is made there falls in the first seconds, a last craft or two per machine.
 - **Ore fields** in ordinary worlds (`crates/tp-land`): four kinds near the start, uranium and oil further out; dug by hand a
   piece at a time or by drills, used up for good. Only in land not yet explored. `/throughput field` tells the way.
 - **Statistics**: items by quality, fluids, buildings, pollution, kills, electricity by network and science, each over eight

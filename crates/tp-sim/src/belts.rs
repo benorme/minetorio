@@ -345,6 +345,7 @@ impl World {
         match self.ents.locate(id) {
             Some((Class::Inserter, i)) => self.inserter_resolve(i),
             Some((Class::Drill, i)) => self.drill_resolve(i),
+            Some((Class::Crafter, i)) => self.crafter_resolve(i),
             Some((Class::Loader, i)) => {
                 let (surface, at) = (self.loaders[i].surface, self.loader_tiles(i).1);
                 self.loaders[i].store = self.store_at(surface, at.0, at.1); // --- rail ---
@@ -359,6 +360,7 @@ impl World {
         match self.ents.locate(id) {
             Some((Class::Inserter, i)) => self.inserter_points(i).map(Pos::tile).to_vec(),
             Some((Class::Drill, i)) => vec![self.drill_drop_point(i).tile()],
+            Some((Class::Crafter, i)) => self.crafter_outlet_point(i).map(Pos::tile).into_iter().collect(),
             Some((Class::Loader, i)) => vec![self.loader_tiles(i).1],
             _ => vec![],
         }
@@ -379,7 +381,7 @@ impl World {
     // --- the tick --------------------------------------------------------------
 
     pub(crate) fn stage_belts(&mut self) {
-        let World { belts, ents, inserters, drills, loaders, .. } = self;
+        let World { belts, ents, inserters, drills, crafters, loaders, .. } = self;
         // The nets of other surfaces stand still, their time too.
         for k in 0..ents.surfaces_in_use().len() {
             let s = ents.surfaces_in_use()[k] as usize;
@@ -390,6 +392,7 @@ impl World {
                 match ents.locate(id) {
                     Some((Class::Inserter, i)) => inserters.hot[i].waits &= !bit,
                     Some((Class::Drill, i)) => drills.hot[i].waits &= !bit,
+                    Some((Class::Crafter, i)) => crafters.outlet_woken(i, bit),
                     Some((Class::Loader, i)) => loaders[i].waits &= !bit,
                     _ => continue,
                 }

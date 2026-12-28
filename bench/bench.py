@@ -356,6 +356,9 @@ def compare(scene, game, ours):
         rows.append(level(name, *logs, until, scene.get("spare", {}).get(name, 0), late(scene)) if t["is"] == "storage-tank" else
                     burnt(name, *logs, until) if t["is"] == "locomotive" else movement(name, *logs))
     for key in sorted(set(a) | set(b)):
+        # Recordings from before what lies on the ground was looked at say nothing of it.
+        if key[1] == "on lying" and "lying" not in game[str(key[0])]:
+            continue
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):
             # Where luck decides whether a craft gives anything, only that something came.
