@@ -1674,7 +1674,7 @@ impl Watched {
                 panic!("items of {:?} in tick {now}: only in the section {:?}, only in the world {:?}", g.chunk, only(&items, &want), only(&want, &items));
             }
             // Health that comes back by itself is told of now and then.
-            let but_health = |r: &[u8]| r.chunks(CREATURE).flat_map(|r| r[..23].to_vec()).collect::<Vec<_>>();
+            let but_health = |r: &[u8]| r.chunks(CREATURE).flat_map(|r| [&r[..23], &r[24..]].concat()).collect::<Vec<_>>();
             assert!(but_health(&g.records[KIND_CREATURES]) == but_health(&w[KIND_CREATURES]), "creatures of {:?} in tick {now}", g.chunk);
             for (a, b) in g.records[KIND_CREATURES].chunks(CREATURE).zip(w[KIND_CREATURES].chunks(CREATURE)) {
                 assert!(a[23] == b[23] || a[23] < b[23] && now % HEAL_TICKS as u64 != 0, "health {} for {} in tick {now}", a[23], b[23]);
@@ -2010,6 +2010,42 @@ fn creatures_come_through_the_sections() {
     died += 15 - v.real.world.combat().counts().creatures.min(15);
     assert!(moved > 500 && chunks.len() > 3 && rested > 1000, "{moved} {chunks:?} {rested}");
     assert!(died > 0 && beams > 10 && beams == fired && !flights.is_empty(), "{died} {beams} {fired} {}", flights.len());
+}
+
+/// The record of one that stands and strikes says when its blow falls, so a client
+/// that sees it once knows how to move it until then.
+#[test]
+fn a_blow_falls_when_the_record_said() {
+    let mut v = Watched::new(battlefield(), aim(0, 0, 3, 0));
+    let mut said: std::collections::BTreeMap<(i32, i32), (u16, u16)> = Default::default();
+    let mut blows = 0;
+    let table = v.real.table(TABLE_SHOTS).unwrap();
+    // A row: what follows, no name, the look.
+    let looks: Vec<u8> = table[4..].chunks(5).map(|r| r[4]).collect();
+    assert_eq!(looks[..4], [LOOK_BULLET, LOOK_RAY, LOOK_FLAME, LOOK_NONE]);
+    for _ in 0..1500 {
+        v.step();
+        let now = v.real.now() as u32;
+        for s in &v.last {
+            for r in s.records[KIND_BEAMS].chunks(BEAM).filter(|r| u32_at(r, 16) == now) {
+                if looks[u16_at(r, 20) as usize] == LOOK_NONE {
+                    let (next, pause) = said[&(u32_at(r, 0) as i32, u32_at(r, 4) as i32)];
+                    assert_eq!(next, now as u16);
+                    assert!([35, 40].contains(&pause), "{pause}"); // of the two sorts there
+                    blows += 1;
+                }
+            }
+        }
+        said.clear();
+        for r in v.last.iter().flat_map(|s| s.records[KIND_CREATURES].chunks(CREATURE)) {
+            if r[22] == CREATURE_STRIKE {
+                said.insert((u32_at(r, 8) as i32, u32_at(r, 12) as i32), (u16_at(r, 24), u16_at(r, 26)));
+            } else {
+                assert_eq!(r[24..], [0; 4]);
+            }
+        }
+    }
+    assert!(blows > 10, "{blows}");
 }
 
 /// What dies is told of by the names the frame gave it, and a body number that

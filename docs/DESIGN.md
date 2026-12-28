@@ -547,7 +547,7 @@ acquire on that view. A frame is a header, a directory of one *section* per 32x3
 | 4 carriages | 24 | middle, orientation, speed, height |
 | 5 signals | 8 | state |
 | 6 stalls | 8 | belt pieces whose lanes have stood for 30 ticks; within `item_radius` |
-| 7 creatures | 24 | body and life, prototype, force, position, movement, facing, state, health |
+| 7 creatures | 28 | body and life, prototype, force, position, movement, facing, state, health, next blow |
 | 8 shots | 32 | projectiles in the air: both ends, the ticks they leave and land |
 | 9 beams | 24 | shots that hit at once: both ends, the tick they were fired; listed for 15 ticks |
 | 10 asteroids, 11 effects | - | places kept free; no records yet |

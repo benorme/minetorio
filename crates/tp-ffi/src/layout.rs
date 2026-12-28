@@ -131,8 +131,10 @@ pub const STALL_TICKS: u32 = 30;
 // again), force u8, x i32, z i32, vx i16, vz i16 (movement in the last tick,
 // 1/256 tile), facing u16 (65536/turn, 0 = north, clockwise), state u8
 // (CREATURE_*), health u8 (share left, 1..255; one that heals by itself is told
-// of every HEAL_TICKS). Sorted by body.
-pub const CREATURE: usize = 24;
+// of every HEAL_TICKS), next u16 (low half of the frame's tick of its next blow,
+// which may be put off), pause u16 (ticks from one blow to the next; both 0
+// unless its state is CREATURE_STRIKE). Sorted by body.
+pub const CREATURE: usize = 28;
 /// Asleep, near its nest.
 pub const CREATURE_REST: u8 = 0;
 pub const CREATURE_MARCH: u8 = 1;
@@ -724,6 +726,17 @@ pub const TABLE_FORCES: u32 = 20;
 /// kind), special u8 (`signals::special`; such a row's ids are not used),
 /// colour u32 (0xRRGGBB, all ones for none)
 pub const TABLE_SIGNALS: u32 = 21;
+/// Row = `spec` of a shot or beam. look u8 (LOOK_*). The names are empty.
+pub const TABLE_SHOTS: u32 = 22;
+/// A bite or a blow: nothing flies.
+pub const LOOK_NONE: u8 = 0;
+pub const LOOK_BULLET: u8 = 1;
+pub const LOOK_RAY: u8 = 2;
+pub const LOOK_LIGHTNING: u8 = 3;
+pub const LOOK_SPIT: u8 = 4;
+pub const LOOK_FLAME: u8 = 5;
+pub const LOOK_SHELL: u8 = 6;
+pub const LOOK_ROCKET: u8 = 7;
 // kind u8 (0 item, 1 fluid), id u16, min u64, max u64 (fluids in 1/65536 unit),
 // chance u16 (65535 = certain)
 pub const RECIPE_PART: usize = 21;

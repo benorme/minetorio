@@ -105,7 +105,7 @@ extern "C" {
 #define TP_SIGNAL_OPEN 4
 #define TP_STALL 8
 #define TP_STALL_TICKS 30
-#define TP_CREATURE 24
+#define TP_CREATURE 28
 #define TP_CREATURE_REST 0
 #define TP_CREATURE_MARCH 1
 #define TP_CREATURE_CHASE 2
@@ -416,6 +416,15 @@ extern "C" {
 #define TP_TABLE_TECHS 8
 #define TP_TABLE_FORCES 20
 #define TP_TABLE_SIGNALS 21
+#define TP_TABLE_SHOTS 22
+#define TP_LOOK_NONE 0
+#define TP_LOOK_BULLET 1
+#define TP_LOOK_RAY 2
+#define TP_LOOK_LIGHTNING 3
+#define TP_LOOK_SPIT 4
+#define TP_LOOK_FLAME 5
+#define TP_LOOK_SHELL 6
+#define TP_LOOK_ROCKET 7
 #define TP_RECIPE_PART 21
 #define TP_GROUND_SOIL 0
 #define TP_GROUND_TURF 1

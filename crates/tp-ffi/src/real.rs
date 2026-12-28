@@ -328,6 +328,7 @@ impl Core for Real {
                     w.u32(if v.is_colour { v.colour } else { u32::MAX });
                 })
             }
+            TABLE_SHOTS => table(p.combat.shots.iter().map(|s| ("", s.look)), |w, _, look| w.u8(look)),
             TABLE_FLUIDS => table(rows(&p.fluids), |w, _, f| {
                 let milli = |t: f64| f2i(t * 1000.0).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
                 w.i32(milli(f.default_temp));

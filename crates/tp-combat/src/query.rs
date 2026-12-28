@@ -17,6 +17,9 @@ pub struct CreatureView {
     /// while it stands. At rest each looks some way of its own.
     pub facing: u16,
     pub state: State,
+    /// In [`State::Strike`]: the turn of its next blow, and the ticks from one to the next.
+    pub strike: u64,
+    pub pause: u32,
     pub health: u64,
     /// What it is after, if that still lives.
     pub target: Option<BodyId>,
@@ -107,6 +110,8 @@ impl Combat {
             pos: b.pos,
             vel: c.vel,
             state: State::from_u8(c.state).unwrap(),
+            strike: c.strike,
+            pause: self.pause(c.spec, b.force).div_ceil(CLOCK_ONE) as u32,
             health: self.health_of(b),
             target: target.map(|_| BodyId(c.target.id)),
         }

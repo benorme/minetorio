@@ -2,6 +2,11 @@
 
 use crate::*;
 
+/// What research adds to a kind of ammunition, as a factor in 1/65536.
+fn bonus(of: &[u32], category: u8) -> u32 {
+    ONE + of.get(category as usize).copied().unwrap_or(0)
+}
+
 impl Combat {
     /// Adds a resting creature, kept by `nest` if it is given and has room. The
     /// tag of a creature is its spec.
@@ -55,6 +60,12 @@ impl Combat {
             let b = &self.bodies[self.creatures[c].body];
             self.sight.note(b.surface, b.pos);
         }
+    }
+
+    /// How long a creature waits from one blow to the next, but for its deviation.
+    pub(crate) fn pause(&self, spec: CreatureSpecId, force: u8) -> u64 {
+        let a = &self.creature_specs[spec.idx()].attack;
+        (a.cooldown << 16) / bonus(&self.forces[force as usize].speed, a.category) as u64
     }
 
     /// Upper bound of the units a creature can move in one tick.
@@ -182,16 +193,15 @@ impl Combat {
         }
         let a = self.creature_specs[cr.spec.idx()].attack;
         let b = self.bodies[cr.body];
-        let bonus = |v: &Vec<u32>| ONE + v.get(a.category as usize).copied().unwrap_or(0);
-        let f = &self.forces[b.force as usize];
-        let power = q16(a.power as u64, bonus(&f.damage) as u64) as u32;
-        let mut wait = (a.cooldown << 16) / bonus(&f.speed) as u64;
+        let power = q16(a.power as u64, bonus(&self.forces[b.force as usize].damage, a.category) as u64) as u32;
+        let mut wait = self.pause(cr.spec, b.force);
         if a.deviation > 0 {
             let part = ONE - a.deviation + rng.below(2 * a.deviation + 1);
             wait = q16(wait, part as u64);
         }
         let at = self.now + wait.div_ceil(CLOCK_ONE).max(1);
         self.creatures[c].strike = at;
+        self.show(c);
         self.wake(at, T_CREATURE, c);
         self.launch(a.shot, power, cr.body, cr.target);
     }

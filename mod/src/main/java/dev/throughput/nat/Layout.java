@@ -68,7 +68,7 @@ public final class Layout {
 	public static final int SIGNAL_OPEN = 4;
 	public static final int STALL = 8;
 	public static final int STALL_TICKS = 30;
-	public static final int CREATURE = 24;
+	public static final int CREATURE = 28;
 	public static final int CREATURE_REST = 0;
 	public static final int CREATURE_MARCH = 1;
 	public static final int CREATURE_CHASE = 2;
@@ -392,6 +392,15 @@ public final class Layout {
 	public static final int TABLE_TECHS = 8;
 	public static final int TABLE_FORCES = 20;
 	public static final int TABLE_SIGNALS = 21;
+	public static final int TABLE_SHOTS = 22;
+	public static final int LOOK_NONE = 0;
+	public static final int LOOK_BULLET = 1;
+	public static final int LOOK_RAY = 2;
+	public static final int LOOK_LIGHTNING = 3;
+	public static final int LOOK_SPIT = 4;
+	public static final int LOOK_FLAME = 5;
+	public static final int LOOK_SHELL = 6;
+	public static final int LOOK_ROCKET = 7;
 	public static final int RECIPE_PART = 21;
 
 	public static final int GROUND_SOIL = 0;

@@ -19,7 +19,7 @@
 
 use super::*;
 use std::collections::BTreeMap;
-use tp_sim::combat_protos::{self as cp, class, CombatProtos, EVOLUTION_ONE, HP, ONE, PERIOD, POLLUTION};
+use tp_sim::combat_protos::{self as cp, class, look, CombatProtos, EVOLUTION_ONE, HP, ONE, PERIOD, POLLUTION};
 use tp_sim::combat_protos::{AmmoSpec, AmmoSpecId, Attack, BodySpec, BodySpecId, Choice, CreatureSpec, Hit, Kit};
 use tp_sim::combat_protos::{NestSpec, PatchSpec, PatchSpecId, RangeMode, Remains, Resist, ShotSpec, ShotSpecId, Supply};
 use tp_sim::combat_protos::{TurretSpec, TurretSpecId};
@@ -156,9 +156,10 @@ impl Reader<'_> {
         }
     }
     /// The shot that an `ammo_type` stands for.
-    fn shot(&mut self, ammo: &Value, lead: bool) -> ShotSpecId {
+    fn shot(&mut self, ammo: &Value, category: &str, lead: bool) -> ShotSpecId {
         let mut s = ShotSpec { lead, ..Default::default() };
         if let Some(a) = each(ammo).next() {
+            s.look = looks(&a["action"], category);
             self.trigger(&a["action"], &mut s, Reach { radius: 0, reckless: false, times: 1.0 });
         }
         s.lead &= s.speed > 0;
@@ -189,8 +190,24 @@ impl Reader<'_> {
             health_penalty: penalty("health_penalty"),
             turn_penalty: penalty("rotate_penalty"),
             fire_penalty: penalty("fire_penalty"),
-            shot: if a["ammo_type"].is_null() { ShotSpecId::NONE } else { self.shot(&a["ammo_type"], lead) },
+            shot: if a["ammo_type"].is_null() { ShotSpecId::NONE } else { self.shot(&a["ammo_type"], a["ammo_category"].as_str().unwrap_or(""), lead) },
         }
+    }
+}
+
+/// What a shot is to look like: by the way it gets there, and by its kind of ammunition.
+fn looks(action: &Value, category: &str) -> u8 {
+    let way = each(action).flat_map(|t| each(&t["action_delivery"])).find_map(|d| d["type"].as_str()).unwrap_or("");
+    match (way, category) {
+        (_, "melee") => look::NONE,
+        (_, "tesla") => look::LIGHTNING,
+        ("beam", _) => look::RAY,
+        ("instant", _) => look::BULLET,
+        (_, "biological") => look::SPIT,
+        ("stream", _) => look::FLAME,
+        (_, "rocket") => look::ROCKET,
+        ("projectile" | "artillery", _) => look::SHELL,
+        _ => look::NONE,
     }
 }
 
@@ -379,7 +396,7 @@ pub(crate) fn fill(p: &mut Prototypes, root: &Value, combat: &Value, rules: &Val
         if v["type"].as_str() != Some("ammo") {
             continue;
         }
-        let shot = r.shot(&v["ammo_type"], false);
+        let shot = r.shot(&v["ammo_type"], v["ammo_category"].as_str().unwrap_or(""), false);
         r.out.ammo_of.insert(item, AmmoSpecId(r.out.ammo.len() as u16));
         let cooldown = q16(each(&v["ammo_type"]).next().map_or(1.0, |a| num(a, "cooldown_modifier", 1.0)));
         r.out.ammo.push(AmmoSpec { category: category as u8, shot, power: ONE, cooldown });

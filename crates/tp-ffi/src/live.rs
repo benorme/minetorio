@@ -20,6 +20,7 @@ use tp_base::*;
 use std::collections::VecDeque;
 use tp_belt::{LineId, SegId};
 use tp_logi::RobotView;
+use tp_sim::combat_protos::State;
 use tp_sim::combat_view::{CreatureSeen, Flight};
 use tp_sim::proto::EntityData;
 use tp_sim::rail_view::{CarriageView, TrainScan};
@@ -169,6 +170,10 @@ fn put_creature(out: &mut Vec<u8>, c: &CreatureSeen) {
     }
     // One that lives never shows as having none left.
     (b[22], b[23]) = (c.state as u8, (c.health * 255).div_ceil(65536).max(1) as u8);
+    if c.state == State::Strike {
+        b[24..26].copy_from_slice(&(c.strike as u16).to_le_bytes());
+        b[26..].copy_from_slice(&(c.pause.clamp(1, u16::MAX as u32) as u16).to_le_bytes());
+    }
     out.extend_from_slice(&b);
 }
 

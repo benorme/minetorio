@@ -27,6 +27,10 @@ pub struct CreatureSeen {
     pub state: State,
     /// Share of its health, `0..=65536`.
     pub health: u32,
+    /// In `State::Strike`: `World::now` when it strikes next, and the ticks from
+    /// one blow to the next.
+    pub strike: Tick,
+    pub pause: u32,
 }
 
 /// A projectile in the air.
@@ -95,6 +99,8 @@ impl World {
             facing: c.facing,
             state: c.state,
             health: share(c.health, p.bodies[spec.body.idx()].health),
+            strike: c.strike,
+            pause: c.pause,
         }
     }
     /// Before a tick: `creature_changes` then tells of creatures inside `eyes`.
