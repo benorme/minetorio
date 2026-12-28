@@ -26,7 +26,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
- * What lies past the loaded chunks, with Distant Horizons in {@code run/mods} and
+ * What lies past the loaded chunks, with Distant Horizons in {@code -Pmods=} and
  * without: no planet may begin as a sea. And a world whose factory this version
  * cannot read. With a factory given by {@code -Pfar=}; does nothing otherwise.
  */

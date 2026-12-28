@@ -201,11 +201,17 @@ if (project.hasProperty('land')) {
 	}
 }
 
-// `-Pfar=<bundle or .tps>` looks past the loaded chunks: once with the jar of Distant Horizons in run/mods, once without.
+// `-Pfar=<bundle or .tps>` looks past the loaded chunks. Once without, and once with
+// `-Pmods=<jar>` for Distant Horizons: the test's own folder is emptied at every start.
 if (project.hasProperty('far')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.far=${project.property('far')}"
 		vmArg '-Dthroughput.test.only=FarLandClientTest'
+
+		if (project.hasProperty('mods')) {
+			vmArg "-Dfabric.addMods=${project.property('mods')}"
+		}
+
 		vmArg '-Xmx6G'
 	}
 }
