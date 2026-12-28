@@ -24,13 +24,13 @@ import java.util.function.Function;
 import com.mojang.serialization.Codec;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.menu.v1.ExtendedMenuType;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
@@ -229,13 +229,14 @@ public final class Throughput implements ModInitializer {
 
 		CreativeTab.register();
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
-		ServerPlayConnectionEvents.JOIN.register((listener, sender, server) -> {
+		// Not when the connection is made: the server does not list the player yet then, and what is owed found nobody.
+		ServerPlayerEvents.JOIN.register(player -> {
 			SimHost host = SimHost.active();
 
 			if (host != null) {
-				host.joined(listener.player);
+				host.joined(player);
 			} else if (SimHost.unopened() != null) {
-				listener.player.sendSystemMessage(Component.literal(SimHost.unopened()).withStyle(ChatFormatting.RED));
+				player.sendSystemMessage(Component.literal(SimHost.unopened()).withStyle(ChatFormatting.RED));
 			}
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
