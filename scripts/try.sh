@@ -20,6 +20,15 @@ if g diff "origin/main...$commit" | grep -a '^+' | grep -anE '/Users/[A-Za-z0-9]
 	exit 2
 fi
 
+# Work that must not become public yet: `local/try/held` names a commit of it and says why.
+held=$(g rev-parse --path-format=absolute --git-common-dir)/../local/try/held
+while read -r what why; do
+	if g merge-base --is-ancestor "$what" "$commit"; then
+		echo "Not sent, it is held back: $why"
+		exit 2
+	fi
+done 2>/dev/null <"$held"
+
 name=$(date +%m%d-%H%M%S)-$(g rev-parse --short "$commit")-$$
 index=$(mktemp -d "${TMPDIR:-/tmp}/try.XXXXXX") || exit 2
 trap 'rm -rf "$index"' EXIT
