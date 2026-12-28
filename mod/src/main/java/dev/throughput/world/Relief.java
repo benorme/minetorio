@@ -216,7 +216,7 @@ public final class Relief {
 		// Beside a shore the ground passes from the lake's depth to the plain, by which of them is nearer.
 		float dryShare = wet / (dry + wet);
 		float lake = nearWet < 0 ? 0 : all[nearWet].form() == Ground.Form.DEEP ? -11 : -2.5f;
-		float edge = (1 - dryShare) * lake + dryShare * 0.75f;
+		float edge = (1 - dryShare) * lake + dryShare * 0.25f;
 		float height = edge + (free - edge) * far;
 		heights[i] = height;
 
