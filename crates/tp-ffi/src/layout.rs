@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 16;
+pub const ABI_VERSION: u32 = 21;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -432,6 +432,8 @@ pub const FACT_NEIGHBOURS: u16 = 65;
 pub const FACT_HEAT_OUTPUT: u16 = 66;
 /// The one fluid a pump may move. Its pipes may be for one fluid without it.
 pub const FACT_PUMP_FILTER: u16 = 67;
+/// An arm keeps to its filters.
+pub const FACT_FILTERING: u16 = 68;
 
 pub const PART_CONTROL: u16 = 1;
 pub const PART_COMBINATOR: u16 = 2;
@@ -742,6 +744,10 @@ pub const TABLE_FORCES: u32 = 20;
 /// kind), special u8 (`signals::special`; such a row's ids are not used),
 /// colour u32 (0xRRGGBB, all ones for none)
 pub const TABLE_SIGNALS: u32 = 21;
+/// What a player picks from, in the order it is shown; the names are empty.
+/// kind u8 (`SignalKind`), index u16 (in the table of that kind), group u16, row
+/// u16 (both counted over the whole list)
+pub const TABLE_PLACES: u32 = 23;
 /// Row = `spec` of a shot or beam. look u8 (LOOK_*). The names are empty.
 pub const TABLE_SHOTS: u32 = 22;
 /// A bite or a blow: nothing flies.

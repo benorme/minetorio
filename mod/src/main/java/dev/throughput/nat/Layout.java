@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 16;
+	public static final int ABI_VERSION = 21;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -244,6 +244,7 @@ public final class Layout {
 	public static final int FACT_NEIGHBOURS = 65;
 	public static final int FACT_HEAT_OUTPUT = 66;
 	public static final int FACT_PUMP_FILTER = 67;
+	public static final int FACT_FILTERING = 68;
 
 	public static final int PART_CONTROL = 1;
 	public static final int PART_COMBINATOR = 2;
@@ -398,6 +399,7 @@ public final class Layout {
 	public static final int TABLE_TECHS = 8;
 	public static final int TABLE_FORCES = 20;
 	public static final int TABLE_SIGNALS = 21;
+	public static final int TABLE_PLACES = 23;
 	public static final int TABLE_SHOTS = 22;
 	public static final int LOOK_NONE = 0;
 	public static final int LOOK_BULLET = 1;

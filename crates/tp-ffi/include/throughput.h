@@ -55,7 +55,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 16
+#define TP_ABI_VERSION 21
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -274,6 +274,7 @@ extern "C" {
 #define TP_FACT_NEIGHBOURS 65
 #define TP_FACT_HEAT_OUTPUT 66
 #define TP_FACT_PUMP_FILTER 67
+#define TP_FACT_FILTERING 68
 #define TP_PART_CONTROL 1
 #define TP_PART_COMBINATOR 2
 #define TP_PART_SIGNALS 3
@@ -421,6 +422,7 @@ extern "C" {
 #define TP_TABLE_FORCES 20
 #define TP_TABLE_SIGNALS 21
 #define TP_TABLE_SHOTS 22
+#define TP_TABLE_PLACES 23
 #define TP_LOOK_NONE 0
 #define TP_LOOK_BULLET 1
 #define TP_LOOK_RAY 2

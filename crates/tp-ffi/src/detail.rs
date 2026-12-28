@@ -132,6 +132,9 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
     let mut facts = Facts::default();
     d.force = info.force.0;
     d.energy = energy(&proto.data).map_or(ENERGY_VOID, |s| s.kind);
+    if d.energy == ENERGY_ELECTRIC {
+        d.draw = w.draw_of(id);
+    }
 
     let mut invs: Vec<Inventory> = (0..ROLE_HAND)
         .chain([ROLE_TRASH, ROLE_AMMO, ROLE_CARGO])
@@ -154,7 +157,6 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         d.bonus_progress = c.bonus_progress as u16;
         d.cycles = c.cycles;
         d.craft_len = c.craft_len;
-        d.draw = c.draw;
         if d.energy == ENERGY_BURNER {
             facts.big(FACT_FUEL_ENERGY, UNIT_MICROJOULE, c.fuel_energy as u128);
             facts.big(FACT_CRAFT_ENERGY, UNIT_MICROJOULE, c.craft_energy as u128);
@@ -186,6 +188,7 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
                 facts.add(FACT_HAND_LIMIT, UNIT_COUNT, limit as i64);
                 facts.add(FACT_LEAVE_LISTED, UNIT_COUNT, leave as i64);
                 facts.add(FACT_LANES, UNIT_COUNT, lanes as i64);
+                facts.add(FACT_FILTERING, UNIT_COUNT, w.arm_filtering(id) as i64);
             }
             invs.push(Inventory::view(ROLE_HAND, [pose.held]));
             if *filter_slots > 0 {
@@ -201,7 +204,6 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         }
         EntityData::Drill { drop, radius, categories, .. } => {
             let v = w.drill_view(id).expect("a drill has a view");
-            d.draw = v.draw;
             d.bonus_progress = v.bonus_progress as u16;
             // One that yields only fluid has no drop point.
             if *drop != Pos::default() {
@@ -217,8 +219,6 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
             facts.big(FACT_ORE_LEFT, UNIT_COUNT, left);
         }
         EntityData::Lab { .. } => {
-            let v = w.lab_view(id).expect("a lab has a view");
-            d.draw = v.draw;
             let now = w.research_progress(info.force);
             facts.add(FACT_RESEARCH, UNIT_TECH, now.map_or(-1, |n| n.0 .0 as i64));
             facts.add(FACT_RESEARCH_PROGRESS, UNIT_FRACTION, now.map_or(0, |n| n.1 as i64));

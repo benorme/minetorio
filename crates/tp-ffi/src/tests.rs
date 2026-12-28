@@ -1033,6 +1033,7 @@ fn tables_have_every_row() {
         (TABLE_QUALITIES, p.qualities.len()),
         (TABLE_RESOURCES, p.resources.len()),
         (TABLE_TECHS, p.techs.len()),
+        (TABLE_PLACES, p.signals.places.len()),
         (TABLE_FORCES, 3), // the players' is number two, as in the game
     ];
     for world in [&w, &demo()] {
@@ -1253,6 +1254,10 @@ fn every_class_describes_itself() {
     assert!(d.facts.iter().filter(|f| f.0 == FACT_WIRE).count() >= 1);
     assert_eq!(d.fact(FACT_NET_SATISFACTION), 65536);
     assert!(d.fact(FACT_NET_DEMAND) > 0 && d.fact(FACT_NET_SUPPLY) >= d.fact(FACT_NET_DEMAND));
+    // What each says it draws is what the network is asked for, arms at rest included.
+    let draw = |id| w.entity(id).map_or(0, |b| u64_at(&b, 48) as i64);
+    assert!(draw(part::CLAW) > 0);
+    assert_eq!((0..200).map(draw).sum::<i64>(), d.fact(FACT_NET_DEMAND));
     let c = at(part::CELL);
     assert_eq!(c.head[22], CLASS_SOURCE);
     assert_eq!((c.fact(FACT_CHARGE), c.fact(FACT_CHARGE_CAPACITY)), (d.fact(FACT_NET_STORED), d.fact(FACT_NET_CAPACITY)));
@@ -1488,6 +1493,19 @@ fn poles_of_the_real_world_report_their_network() {
     nets.iter().filter(|n| n.1 .0 > 20 || n.1 .2 > 0).for_each(|n| eprintln!("  network {} (poles, first, wants, gets) {:?}", n.0, n.1));
     let main = nets.values().max_by_key(|n| n.0).unwrap();
     assert!(main.2 > 0 && main.3 > 0, "{main:?}");
+
+    // What the machines say they draw is what all networks are asked for.
+    let world = &after.world;
+    let power = world.grid().power();
+    let asked: u64 = power.networks().map(|n| power.demand(n).iter().sum::<u64>()).sum();
+    let mut said = std::collections::BTreeMap::new();
+    for id in (0..world.entities().next_id().0).map(EntityId).filter(|id| !world.networks_of(*id).is_empty()) {
+        let b = crate::backend::Core::entity(&after, id.0).unwrap();
+        *said.entry(b[22]).or_insert(0) += u64_at(&b, 48);
+    }
+    eprintln!("drawn by class, micro-joules per tick: {said:?}; asked for {asked}");
+    let off = said.values().sum::<u64>().abs_diff(asked);
+    assert!(off < asked / 1_000_000, "{off} of {asked}");
 }
 
 /// The world `PartTest.java` and the client test of circuit screens open:

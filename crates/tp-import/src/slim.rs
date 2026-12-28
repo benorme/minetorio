@@ -30,7 +30,7 @@ const KEYS: &[&str] = &[
     "infinite_depletion_amount", "ingredients", "initial_items", "input_fluid_box", "inputs", "insert_position",
     "inventory_size", "inventory_size_bonus", "inventory_size_quality_increase", "joint_distance",
     "launch_to_space_platforms", "length", "level", "light_blinking_speed", "logistic_mode",
-    "logistics_connection_distance", "logistics_radius", "magazine_size", "material_slots_count",
+    "logistics_connection_distance", "logistics_radius", "magazine_size", "main_product", "material_slots_count",
     "max_belt_stack_size", "max_distance", "max_distance_of_nearby_sector_revealed", "max_distance_of_sector_revealed",
     "max_energy", "max_health", "max_level", "max_payload_size", "max_payload_size_after_bonus", "max_performance",
     "max_power", "max_power_output", "max_speed", "max_temperature", "max_to_charge", "maximum_productivity",
