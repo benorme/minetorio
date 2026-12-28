@@ -11,6 +11,7 @@ import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.util.Locale;
 import net.fabricmc.api.ClientModInitializer;
@@ -133,7 +134,7 @@ public final class ThroughputClient implements ClientModInitializer {
 
 		if (level != null && Surfaces.of(level) == event.surface()) {
 			int y = Surfaces.PART_Y >> 4;
-			level.setSectionRangeDirty(x0 >> 4, y, z0 >> 4, x1 >> 4, y, z1 >> 4);
+			level.setSectionRangeDirty(Scale.gameChunk(x0), y, Scale.gameChunk(z0), Scale.gameChunk(x1), y, Scale.gameChunk(z1));
 		}
 	}
 

@@ -6,6 +6,7 @@ import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -14,7 +15,7 @@ import net.minecraft.world.phys.Vec3;
 /** Wires between poles and between circuit parts: thin ribbons that sag a little. */
 final class Wires {
 	private static final int PIECES = 8;
-	private static final float HALF = 0.03f;
+	private static final float HALF = 0.03f * Scale.BLOCKS_PER_TILE;
 	/** Sag in the middle, per block of span. */
 	private static final double SAG = 0.045;
 
@@ -81,8 +82,8 @@ final class Wires {
 		}
 
 		ChunkData.Entity e = view.statics().peekAt(view.surface(), fx >> 8, fz >> 8);
-		double x = fx / 256.0;
-		double z = fz / 256.0;
+		double x = fx * Scale.FX;
+		double z = fz * Scale.FX;
 
 		if (e == null || e.id() != id) {
 			return new double[] {x, above(1), z};
@@ -98,10 +99,12 @@ final class Wires {
 		double turn = e.dir() * Math.PI / 8;
 		double mx = at[0] / 16 - p.w() / 2.0;
 		double mz = at[2] / 16 - p.h() / 2.0;
-		return new double[] {x + mx * Math.cos(turn) - mz * Math.sin(turn), above(at[1] / 16), z + mx * Math.sin(turn) + mz * Math.cos(turn)};
+		return new double[] {x + Scale.blocks(mx * Math.cos(turn) - mz * Math.sin(turn)), above(at[1] / 16),
+				z + Scale.blocks(mx * Math.sin(turn) + mz * Math.cos(turn))};
 	}
 
+	/** Tiles above the ground. */
 	private static double above(double up) {
-		return Surfaces.PART_Y + up;
+		return Surfaces.PART_Y + Scale.blocks(up);
 	}
 }

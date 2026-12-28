@@ -122,6 +122,14 @@ if (project.hasProperty('review')) {
 	}
 }
 
+// `-Part=<folder>` photographs designs packed by src/gametest/review_art.py.
+if (project.hasProperty('art')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dfabric.addMods=${file(project.property('art')).absolutePath}"
+		vmArg '-Dthroughput.test.only=ReviewArtTest'
+	}
+}
+
 // `-Pscreens=<bundle or .tps>` opens and edits the screens of things in a real factory.
 if (project.hasProperty('screens')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {

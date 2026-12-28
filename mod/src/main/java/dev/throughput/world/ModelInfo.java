@@ -21,7 +21,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
+import net.minecraft.core.Direction;
 import net.minecraft.util.GsonHelper;
+import org.joml.Vector3f;
 
 /**
  * What the server side needs to know of a {@code tpmodel}: its size, its shape
@@ -29,7 +31,7 @@ import net.minecraft.util.GsonHelper;
  * of a connection agree.
  */
 public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look, float scale,
-		List<float[]> boxes) {
+		List<ModelBox> boxes) {
 	private static final Map<String, Optional<ModelInfo>> CACHE = new ConcurrentHashMap<>();
 
 	/** The art generator's name for its group, or "". */
@@ -54,8 +56,14 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		Map<String, List<String>> out = new LinkedHashMap<>();
 
 		try {
-			for (Map.Entry<String, JsonElement> e : json("tpmodels/index.json").getAsJsonObject("families").entrySet()) {
-				out.put(e.getKey(), e.getValue().getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList());
+			// The second is there only when art under review is added for a test.
+			for (String index : new String[] {"tpmodels/index.json", "tpmodels/index-review.json"}) {
+				JsonObject o = json(index);
+
+				if (o != null) {
+					o.getAsJsonObject("families").asMap()
+							.forEach((k, v) -> out.put(k, v.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList()));
+				}
 			}
 		} catch (IOException | RuntimeException e) {
 			Throughput.LOG.error("Unreadable tpmodel index", e);
@@ -100,7 +108,8 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		TreeSet<Integer> shapes = new TreeSet<>(List.of(0));
 		boolean arm = false;
 		boolean animated = false;
-		List<float[]> boxes = new ArrayList<>();
+		float unit = ModelBox.unit(m);
+		List<ModelBox> boxes = new ArrayList<>();
 		Set<String> reaching = new HashSet<>();
 
 		for (JsonElement el : m.getAsJsonArray("parts")) {
@@ -115,7 +124,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 
 			for (JsonElement b : p.getAsJsonArray("boxes")) {
 				if (!reaches) {
-					boxes.add(corners(b.getAsJsonObject()));
+					boxes.add(ModelBox.read(b.getAsJsonObject(), unit));
 				}
 			}
 
@@ -134,26 +143,17 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 			}
 		}
 
-		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (m.get("height").getAsInt() + 15) / 16,
+		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (int) Math.ceil(m.get("height").getAsInt() * unit / ModelBox.UNITS),
 				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes),
 				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m), scale, List.copyOf(boxes));
 	}
 
-	private static float[] corners(JsonObject box) {
-		float[] out = new float[6];
-
-		for (int i = 0; i < 6; i++) {
-			out[i] = box.getAsJsonArray(i < 3 ? "from" : "to").get(i % 3).getAsFloat();
-		}
-
-		return out;
-	}
-
 	/** The mean colour from straight above: of the topmost face over each pixel of the footprint. */
 	private static Look look(JsonObject m) throws IOException {
-		int w = m.getAsJsonArray("footprint").get(0).getAsInt() * 16;
-		int h = m.getAsJsonArray("footprint").get(1).getAsInt() * 16;
-		int[] height = new int[w * h];
+		float unit = ModelBox.unit(m);
+		int w = m.getAsJsonArray("footprint").get(0).getAsInt() * ModelBox.UNITS;
+		int h = m.getAsJsonArray("footprint").get(1).getAsInt() * ModelBox.UNITS;
+		float[] height = new float[w * h];
 		int[] color = new int[w * h];
 		Map<String, BufferedImage> images = new HashMap<>();
 
@@ -170,18 +170,10 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 			images.put(texture, image);
 
 			for (JsonElement b : p.getAsJsonArray("boxes")) {
-				JsonArray uv = b.getAsJsonObject().getAsJsonObject("faces").getAsJsonArray("up");
-				float[] c = corners(b.getAsJsonObject());
-
-				for (int z = Math.max(0, (int) c[2]); image != null && uv != null && z < Math.min(h, c[5]); z++) {
-					for (int x = Math.max(0, (int) c[0]); x < Math.min(w, c[3]); x++) {
-						int texel = image.getRGB(uv.get(0).getAsInt() + x - (int) c[0], uv.get(1).getAsInt() + z - (int) c[2]);
-
-						if (texel >>> 24 != 0 && c[4] > height[z * w + x]) {
-							height[z * w + x] = (int) c[4];
-							color[z * w + x] = texel;
-						}
-					}
+				if (image != null) {
+					ModelBox box = ModelBox.read(b.getAsJsonObject(), unit);
+					b.getAsJsonObject().getAsJsonObject("faces").asMap()
+							.forEach((face, uv) -> splat(box, Direction.byName(face), uv.getAsJsonArray(), image, w, h, height, color));
 				}
 			}
 		}
@@ -201,6 +193,57 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		}
 
 		return n == 0 ? Look.plain() : Look.nearest((int) (r / n) << 16 | (int) (g / n) << 8 | (int) (b / n));
+	}
+
+	/** Paints a face onto the footprint as seen from above, texel by texel, where it is the highest yet. */
+	private static void splat(ModelBox box, Direction face, JsonArray uv, BufferedImage image, int w, int h, float[] height, int[] color) {
+		Vector3f n = new Vector3f(face.getStepX(), face.getStepY(), face.getStepZ());
+
+		if (box.turn() != null) {
+			box.turn().transformDirection(n);
+		}
+
+		if (n.y < 0.2f) {
+			return;
+		}
+
+		int u0 = uv.get(0).getAsInt();
+		int v0 = uv.get(1).getAsInt();
+		int nu = uv.get(2).getAsInt() - u0;
+		int nv = uv.get(3).getAsInt() - v0;
+		float[] a = box.from();
+		float[] b = box.to();
+		Vector3f p = new Vector3f();
+
+		for (int v = 0; v < nv; v++) {
+			for (int u = 0; u < nu; u++) {
+				float s = (u + 0.5f) / nu;
+				float t = (v + 0.5f) / nv;
+				float down = b[1] + (a[1] - b[1]) * t;
+
+				switch (face) {
+				case UP -> p.set(a[0] + (b[0] - a[0]) * s, b[1], a[2] + (b[2] - a[2]) * t);
+				case DOWN -> p.set(a[0] + (b[0] - a[0]) * s, a[1], b[2] + (a[2] - b[2]) * t);
+				case NORTH -> p.set(b[0] + (a[0] - b[0]) * s, down, a[2]);
+				case SOUTH -> p.set(a[0] + (b[0] - a[0]) * s, down, b[2]);
+				case WEST -> p.set(a[0], down, a[2] + (b[2] - a[2]) * s);
+				case EAST -> p.set(b[0], down, b[2] + (a[2] - b[2]) * s);
+				}
+
+				if (box.turn() != null) {
+					box.turn().transformPosition(p);
+				}
+
+				int x = (int) Math.floor(p.x);
+				int z = (int) Math.floor(p.z);
+				int texel = x < 0 || z < 0 || x >= w || z >= h ? 0 : image.getRGB(u0 + u, v0 + v);
+
+				if (texel >>> 24 != 0 && p.y > height[z * w + x]) {
+					height[z * w + x] = p.y;
+					color[z * w + x] = texel;
+				}
+			}
+		}
 	}
 
 	private static BufferedImage image(String texture) throws IOException {

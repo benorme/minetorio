@@ -6,6 +6,7 @@ import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
 import java.util.List;
@@ -50,7 +51,7 @@ final class TpCommands {
 			return 0;
 		}
 
-		player.teleport(new TeleportTransition(level, new Vec3(0.5, Surfaces.PART_Y + 1, 14.5), Vec3.ZERO, 180, 20, TeleportTransition.DO_NOTHING));
+		player.teleport(new TeleportTransition(level, new Vec3(Scale.blocks(0.5), Surfaces.PART_Y + 1, Scale.blocks(14.5)), Vec3.ZERO, 180, 20, TeleportTransition.DO_NOTHING));
 		return 1;
 	}
 

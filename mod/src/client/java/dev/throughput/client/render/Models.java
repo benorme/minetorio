@@ -156,7 +156,9 @@ public final class Models {
 					continue;
 				}
 
-				out.put(name, TpModel.parse(json));
+				if (!name.startsWith("index")) {
+					out.put(name, TpModel.parse(json));
+				}
 			} catch (IOException | JsonParseException | IllegalStateException | IndexOutOfBoundsException ex) {
 				Throughput.LOG.error("Skipping tpmodel {}: {}", name, ex.toString());
 			}

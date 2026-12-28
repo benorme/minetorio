@@ -23,7 +23,6 @@ import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.block.state.BlockState;
-import org.jspecify.annotations.Nullable;
 
 /** A layer of ground, what stands on it, and nothing else. */
 public abstract class LayerGenerator extends ChunkGenerator {
@@ -50,23 +49,26 @@ public abstract class LayerGenerator extends ChunkGenerator {
 	/** Puts blocks into an empty chunk, if there is anything to put. */
 	abstract void fill(ChunkAccess chunk);
 
-	/** What stands {@code level} blocks above the ground; null ends the column. */
+	/** What stands on the ground at a block, as {@link Tiles#stack} gives it. */
 	interface Stack {
-		@Nullable BlockState at(int x, int level, int z);
+		int at(int x, int z, BlockState[] out);
 	}
 
 	static void lay(ChunkAccess chunk, Column ground, Stack parts) {
 		int x0 = chunk.getPos().getMinBlockX();
 		int z0 = chunk.getPos().getMinBlockZ();
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		BlockState[] stack = new BlockState[Volume.LEVELS];
 
-		for (int z = z0; z < z0 + 16; z++) {
-			for (int x = x0; x < x0 + 16; x++) {
+		for (int z = z0; z < z0 + Scale.GAME_CHUNK; z++) {
+			for (int x = x0; x < x0 + Scale.GAME_CHUNK; x++) {
 				chunk.setBlockState(pos.set(x, Surfaces.GROUND_Y, z), ground.at(x, z));
-				BlockState part;
+				int n = parts.at(x, z, stack);
 
-				for (int level = 0; level < Volume.LEVELS && (part = parts.at(x, level, z)) != null; level++) {
-					chunk.setBlockState(pos.set(x, Surfaces.PART_Y + level, z), part);
+				for (int up = 0; up < n; up++) {
+					if (!stack[up].isAir()) {
+						chunk.setBlockState(pos.set(x, Surfaces.PART_Y + up, z), stack[up]);
+					}
 				}
 			}
 		}
