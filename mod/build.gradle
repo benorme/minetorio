@@ -172,3 +172,19 @@ if (project.hasProperty('land')) {
 		vmArg '-Xmx6G'
 	}
 }
+
+// `./gradlew runTimes -Pworld=<file.tps>`: how long a view takes to appear, in the
+// game as a player has it and not in step with a test.
+if (project.hasProperty('world')) {
+	loom.runs.create('times') {
+		client()
+		source sourceSets.gametest
+		runDir 'run/times'
+		vmArg "-Dthroughput.times=${project.property('world')}"
+		vmArg '-Xmx6G'
+
+		if (project.hasProperty('profile')) {
+			vmArg "-XX:StartFlightRecording=filename=${project.property('profile')},settings=profile"
+		}
+	}
+}

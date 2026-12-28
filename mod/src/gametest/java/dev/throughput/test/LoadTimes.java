@@ -1,0 +1,154 @@
+package dev.throughput.test;
+
+import dev.throughput.Throughput;
+import dev.throughput.client.ThroughputClient;
+import dev.throughput.world.LayerGenerator;
+import dev.throughput.world.Scale;
+import dev.throughput.world.Surfaces;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadInfo;
+import java.lang.management.ThreadMXBean;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+
+/**
+ * How long a view of the base takes to appear in the game as a player has it:
+ * {@code ./gradlew runTimes -Pworld=<file.tps>}. The game tests cannot tell: they
+ * hold server and client in step, and the server makes chunks only in what is left
+ * of a tick, so there it is the waiting that is measured.
+ */
+public final class LoadTimes implements ClientModInitializer {
+	/** View distance, and where to stand, in tiles: far enough apart that no view shares a chunk with the one before. */
+	private static final int[][] VIEWS = {{32, 0, 0}, {32, 1200, 0}, {32, 0, 0}};
+	private static final int HEIGHT = 45;
+
+	private final ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+	private final String world = System.getProperty("throughput.times");
+	private int step = -2;
+	private int wait;
+	private long start;
+	private double here;
+	private double next;
+	private long made;
+	private long nanos;
+	private Map<String, Long> cpu = Map.of();
+
+	@Override
+	public void onInitializeClient() {
+		if (this.world != null) {
+			ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+		}
+	}
+
+	private void tick(Minecraft mc) {
+		if (this.wait > 0) {
+			this.wait--;
+		} else if (this.step == -2) {
+			if (mc.gui.overlay() == null) {
+				mc.options.pauseOnLostFocus = false;
+				mc.options.renderDistance().set(VIEWS[0][0]);
+				mc.options.enableVsync().set(false);
+				mc.options.framerateLimit().set(120);
+				this.step++;
+				mc.createWorldOpenFlows().createFreshLevel("times-" + System.currentTimeMillis(),
+						new LevelSettings("times", GameType.SPECTATOR, new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true, WorldDataConfiguration.DEFAULT),
+						new WorldOptions(1, false, false), WorldPresets::createNormalWorldDimensions, mc.gui.screen());
+			}
+		} else if (this.step == -1) {
+			if (mc.player != null && mc.getSingleplayerServer() != null) {
+				command(mc, "throughput open " + this.world);
+				this.wait = 100;
+				this.step++;
+			}
+		} else if (this.start == 0) {
+			if (this.step == VIEWS.length) {
+				mc.stop();
+				this.step++;
+			} else if (this.step < VIEWS.length) {
+				leave(mc);
+			}
+		} else {
+			look(mc);
+		}
+	}
+
+	private void leave(Minecraft mc) {
+		int[] v = VIEWS[this.step];
+		this.made = LayerGenerator.CHUNKS.sum();
+		this.nanos = LayerGenerator.NANOS.sum();
+		this.cpu = cpu();
+		this.here = 0;
+		this.next = 0;
+		this.start = System.nanoTime();
+		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %d %.1f 180 35", Scale.blocks(v[1]), Surfaces.PART_Y + HEIGHT, Scale.blocks(v[2])));
+		this.wait = 5;
+	}
+
+	private void look(Minecraft mc) {
+		int distance = VIEWS[this.step][0];
+		int have = mc.level.getChunkSource().getLoadedChunksCount();
+		double now = (System.nanoTime() - this.start) / 1e9;
+		boolean all = Surfaces.of(mc.level) == 0 && ThroughputClient.view(mc.level) != null && have >= 3 * distance * distance;
+
+		if (now > this.next) {
+			this.next += 2;
+			log("view %d: %.1f s, %d chunks", this.step, now, have);
+		}
+
+		if (all && this.here == 0) {
+			this.here = now;
+		}
+
+		if (now > 120 || all && mc.levelRenderer.hasRenderedAllSections()) {
+			long chunks = LayerGenerator.CHUNKS.sum() - this.made;
+			Runtime r = Runtime.getRuntime();
+			log("view %d at distance %d: %d chunks here after %.2f s, all drawn after %.2f s; %d laid, %.3f ms each", this.step, distance, have, this.here, now, chunks,
+					chunks == 0 ? 0 : (LayerGenerator.NANOS.sum() - this.nanos) / 1e6 / chunks);
+			StringBuilder s = new StringBuilder();
+			cpu().forEach((name, t) -> {
+				double used = (t - this.cpu.getOrDefault(name, 0L)) / 1e9;
+
+				if (used > 0.2) {
+					s.append(String.format(Locale.ROOT, " %s %.2f", name, used));
+				}
+			});
+			log("view %d: seconds of processor:%s; heap %d MB", this.step, s, (r.totalMemory() - r.freeMemory()) >> 20);
+			this.start = 0;
+			this.step++;
+			this.wait = 60;
+		}
+	}
+
+	/** What each kind of thread has used so far. */
+	private Map<String, Long> cpu() {
+		Map<String, Long> sum = new TreeMap<>();
+
+		for (ThreadInfo t : this.threads.getThreadInfo(this.threads.getAllThreadIds())) {
+			if (t != null) {
+				sum.merge(t.getThreadName().replaceAll("\\d+", "#").replace(' ', '-'), Math.max(0, this.threads.getThreadCpuTime(t.getThreadId())), Long::sum);
+			}
+		}
+
+		return sum;
+	}
+
+	private static void command(Minecraft mc, String command) {
+		MinecraftServer server = mc.getSingleplayerServer();
+		server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command));
+	}
+
+	private static void log(String format, Object... args) {
+		Throughput.LOG.info("TIMES " + String.format(Locale.ROOT, format, args));
+	}
+}

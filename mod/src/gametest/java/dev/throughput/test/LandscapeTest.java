@@ -4,7 +4,6 @@ import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
-import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
@@ -200,6 +199,11 @@ public final class LandscapeTest implements FabricClientGameTest {
 		}
 	}
 
+	/** What a pump moved in the last tick, by the second. */
+	private static long flow(SimHost host, int pump) {
+		return host.entity(pump).facts().stream().filter(f -> f.key() == Layout.FACT_PUMP_FLOW).mapToLong(f -> f.value()).sum();
+	}
+
 	/** Water that runs, within some blocks of a place. */
 	private static int running(ServerLevel level, BlockPos at) {
 		int n = 0;
@@ -267,14 +271,12 @@ public final class LandscapeTest implements FabricClientGameTest {
 		this.context.waitTicks(30);
 		check(ask(surface, (h, l) -> l.getFluidState(top).isSource()), "water where the landfill was");
 
-		// A pump at the shore, mined and built again.
+		// A pump that is at work, mined and built again: it must draw water as before.
 		int[] pump = ask(surface, (h, l) -> {
-			for (int r = 0; r < 60; r++) {
-				for (int z = at[1] - r; z <= at[1] + r; z++) {
-					for (int x = at[0] - r; x <= at[0] + r; x++) {
-						ChunkData.Entity e = Math.max(Math.abs(x - at[0]), Math.abs(z - at[1])) == r ? h.at(surface, x, z) : null;
-
-						if (e != null && h.protos().entity(e.proto()).name().equals("offshore-pump")) {
+			for (int cz = -24; cz < 24; cz++) {
+				for (int cx = -24; cx < 24; cx++) {
+					for (ChunkData.Entity e : h.chunk(surface, cx, cz).data().entities) {
+						if (h.protos().entity(e.proto()).name().equals("offshore-pump") && flow(h, e.id()) > 0) {
 							return new int[] {e.id(), e.proto(), e.x(), e.z(), e.dir()};
 						}
 					}
@@ -283,7 +285,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 			return null;
 		});
-		check(pump != null, "a pump by the lake");
+		check(pump != null, "a pump at work");
+		go(in, surface, Scale.blocks((pump[2] >> 8) + 0.5), Surfaces.PART_Y + 6, Scale.blocks((pump[3] >> 8) + 0.5), 0, 60, 40);
 		ask(surface, (h, l) -> {
 			act(h, Action.mine(pump[0]));
 			return null;
@@ -294,11 +297,18 @@ public final class LandscapeTest implements FabricClientGameTest {
 			act(h, Action.build(surface, pump[1], pump[2], pump[3], pump[4]));
 			return null;
 		});
-		this.context.waitTicks(60);
+		this.context.waitTicks(20);
 		ChunkData.Entity again = ask(surface, (h, l) -> h.at(surface, pump[2] >> 8, pump[3] >> 8));
 		check(again != null, "a pump can be built at the shore");
-		EntityDetail d = ask(surface, (h, l) -> h.entity(again.id()));
-		Throughput.LOG.info("LAKE pump: status {}, {}", d.status(), d.facts());
+		long drawn = 0;
+
+		for (int i = 0; i < 40; i++) {
+			drawn = Math.max(drawn, ask(surface, (h, l) -> flow(h, again.id())));
+			this.context.waitTicks(2);
+		}
+
+		Throughput.LOG.info("LAKE pump at {}, {}: {} a second", pump[2] >> 8, pump[3] >> 8, drawn);
+		check(drawn > 0, "a pump built at the shore draws water");
 		check(ask(surface, (h, l) -> running(l, new BlockPos(Scale.block(pump[2] >> 8), Surfaces.GROUND_Y, Scale.block(pump[3] >> 8)))) == 0, "no water runs around a pump");
 
 		// Pointing at water with something in hand shows where it would go.
