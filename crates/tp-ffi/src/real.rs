@@ -211,7 +211,8 @@ impl Core for Real {
         let at = w.buf.len();
         w.u32(0);
         let mut n = 0u32;
-        for &id in &c.overlay {
+        let area = TileRect { x0: cx * CHUNK, y0: cz * CHUNK, w: CHUNK, h: CHUNK };
+        for id in self.world.tracks_about(SurfaceId(surface), area) {
             let Some((ends, _)) = self.world.track_ends(id) else { continue };
             let info = self.world.entities().info(id).expect("track in the overlay");
             let EntityData::Track { kind, .. } = self.world.protos().entities[info.proto.idx()].data else { continue };

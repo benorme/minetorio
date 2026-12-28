@@ -365,8 +365,10 @@ impl World {
         }
         let owed = n as u128 * cap_out as u128 + b.owed as u128;
         let net = &mut self.pipes.net;
-        net.take(b.water, (owed / cap_in as u128) as u64);
+        let used = net.take(b.water, (owed / cap_in as u128) as u64).amount;
         net.put(b.steam, b.fluid_out, n, b.target);
+        self.count_fluid(b.id, b.fluid_in, 0, used);
+        self.count_fluid(b.id, b.fluid_out, n, 0);
         let row = &mut self.pipes.boilers[i];
         row.owed = (owed % cap_in as u128) as u64;
         row.carry = if n == full { budget - heat } else { 0 };
@@ -390,6 +392,17 @@ impl World {
         let Some(f) = self.protos.fluids.get(b.fluid_out.idx()) else { return 0 };
         let unit = f.heat_capacity as u128 * (b.target - self.protos.default_temp(b.fluid_out)).max(0) as u128 / DEGREE as u128;
         (b.made as u128 * unit / b.rate.max(1) as u128).min(65536) as u32
+    }
+
+    /// Enter what a boiler, generator or turret made and used in the statistics.
+    pub(crate) fn count_fluid(&mut self, id: EntityId, f: FluidId, made: u64, used: u64) {
+        if made + used > 0 {
+            let info = self.ents.info(id).expect("row without entity");
+            let row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len());
+            let row = &mut self.stats.rows[row as usize];
+            row.fluid_made[f.idx()] += made;
+            row.fluid_used[f.idx()] += used;
+        }
     }
 
     // --- generators ---------------------------------------------------------------
@@ -478,12 +491,15 @@ impl World {
                 let warm = (s.temp.min(g.max_temp) as i64 - centi(f.default_temp) as i64).max(0) as u128;
                 (f.heat_capacity as u128 * warm / DEGREE as u128 + f.fuel_value as u128) * g.effectivity as u128 / BP as u128
             });
-            let mut left = s.amount;
+            let (mut left, mut used) = (s.amount, 0);
             if unit > 0 {
                 let owed = given as u128 * one + g.owed as u128;
                 self.pipes.generators[i].owed = (owed % unit) as u64;
-                left -= net.take(g.tap, (owed / unit).min(u64::MAX as u128) as u64).amount;
+                used = net.take(g.tap, (owed / unit).min(u64::MAX as u128) as u64).amount;
+                left -= used;
             }
+            self.count_fluid(g.id, s.fluid, 0, used);
+            let net = &mut self.pipes.net;
             // Its own part of the segment, so that together they never promise
             // more than there is.
             let share = |amount: u64| (amount as u128 * g.volume as u128 / s.capacity as u128) as u64;

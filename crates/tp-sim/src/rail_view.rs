@@ -206,6 +206,13 @@ impl World {
         self.stock_row(id).map(|i| &self.rails.stock[i])
     }
 
+    /// Every piece of track that may touch `r`, each once. Curves leave their
+    /// footprint, so this looks further than the chunks of `r`; a piece may
+    /// turn out to pass just beside it.
+    pub fn tracks_about(&self, s: SurfaceId, r: TileRect) -> Vec<EntityId> {
+        self.tracks_near(s, r.grown(2))
+    }
+
     /// Ends in the world and length of a piece of track; `rail_geom::point_on`
     /// gives the points between.
     pub fn track_ends(&self, id: EntityId) -> Option<Shape> {

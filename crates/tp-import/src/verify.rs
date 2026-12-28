@@ -26,6 +26,9 @@ use tp_sim::proto::EntityData;
 pub struct Verified {
     pub same: BTreeMap<&'static str, u64>,
     pub different: Findings,
+    /// Our network by the electric network of the source, for those that some
+    /// machine is in alone.
+    pub networks: BTreeMap<u64, u32>,
 }
 impl Verified {
     /// A difference with a known cause.
@@ -242,6 +245,9 @@ impl Check<'_> {
         };
         self.out.check("entity placed", true, String::new);
         let w = &self.to.world;
+        if let ([theirs], [ours]) = (&body.electric_networks[..], &w.networks_of(id)[..]) {
+            self.out.networks.entry(*theirs).or_insert(ours.0);
+        }
         let protos = w.protos();
         match &e.class {
             Class::Belt(b) => self.belt(unit, b),
