@@ -205,6 +205,6 @@ public final class Gallery {
 		}
 
 		ChunkData.Entity e = this.entities.get(id);
-		return Tiles.stack(e, this.protos.get(e.proto()), blockX, blockZ, out);
+		return Tiles.stack(e, this.protos.get(e.proto()), (x, z) -> true, blockX, blockZ, out);
 	}
 }

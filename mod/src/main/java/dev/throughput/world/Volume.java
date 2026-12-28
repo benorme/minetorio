@@ -83,11 +83,6 @@ public final class Volume {
 		return this.cliff != null ? this.cliff.top(e) : this.rock == null ? top() : rockHeight(e) / 4.0;
 	}
 
-	/** Whether some of its footprint may be left to the ground. */
-	boolean open() {
-		return this.solid != null;
-	}
-
 	/** Null for all that is none. */
 	public @Nullable Cliff cliff() {
 		return this.cliff;
@@ -260,6 +255,16 @@ public final class Volume {
 	/** The column over one block of the footprint facing north. */
 	long at(int x, int z) {
 		return this.fill[z * this.w + x];
+	}
+
+	/** The same with a block on the ground in any case where the client draws it from. */
+	long column(ChunkData.Entity e, Protos.EntityProto p, Wild.Own own, int x, int z) {
+		long column = column(e, p, x, z);
+		int tx = Scale.tile(x);
+		int tz = Scale.tile(z);
+		boolean draws = this.solid != null && quarters(column, 0) == 0 && Scale.block(tx) == x && Scale.block(tz) == z
+				&& Wild.first(own, e.minX(p), e.minZ(p), e.width(p), e.depth(p), Scale.gameChunk(tx) * Wild.CHUNK, Scale.gameChunk(tz) * Wild.CHUNK, tx, tz);
+		return draws ? column | 1 : column;
 	}
 
 	/** The column over a block of the world that {@code e} lies under. */

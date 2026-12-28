@@ -204,14 +204,7 @@ public final class Tiles {
 		if (i != 0) {
 			ChunkData.Entity e = this.entities[i - 1];
 			Protos.EntityProto p = this.protos.entity(e.proto());
-			int n = stack(e, p, blockX, blockZ, out);
-
-			if (n == 0 && Volume.of(p).open() && carries(e, p, i, blockX, blockZ)) {
-				out[0] = Volume.of(p).states[0];
-				return 1;
-			}
-
-			return n;
+			return stack(e, p, (x, z) -> this.coverage[ChunkData.index(x, z)] == i, blockX, blockZ, out);
 		}
 
 		int ore = this.ore[at];
@@ -231,32 +224,10 @@ public final class Tiles {
 		return 0;
 	}
 
-	/** Whether a block is one that the client draws a thing in the wild from: that of the first tile it has in one of the game's chunks. */
-	private boolean carries(ChunkData.Entity e, Protos.EntityProto p, int index, int blockX, int blockZ) {
-		int x = Scale.tile(blockX);
-		int z = Scale.tile(blockZ);
-
-		if (Scale.block(x) != blockX || Scale.block(z) != blockZ) {
-			return false;
-		}
-
-		int minX = Math.max(e.minX(p), Scale.tile(blockX & ~15));
-		int maxX = Math.min(e.minX(p) + e.width(p), Scale.tile(blockX | 15) + 1);
-
-		for (int oz = Math.max(e.minZ(p), Scale.tile(blockZ & ~15)); oz <= z; oz++) {
-			for (int ox = minX; ox < maxX && (oz < z || ox < x); ox++) {
-				if (this.coverage[ChunkData.index(ox, oz)] == index) {
-					return false;
-				}
-			}
-		}
-
-		return true;
-	}
-
-	static int stack(ChunkData.Entity e, Protos.EntityProto p, int blockX, int blockZ, BlockState[] out) {
+	/** {@code own}: asked only of tiles in the game's chunk that the block is in. */
+	static int stack(ChunkData.Entity e, Protos.EntityProto p, Wild.Own own, int blockX, int blockZ, BlockState[] out) {
 		Volume v = Volume.of(p);
-		long column = v.column(e, p, blockX, blockZ);
+		long column = v.column(e, p, own, blockX, blockZ);
 		int n = Volume.height(column);
 
 		for (int up = 0; up < n; up++) {

@@ -12,6 +12,7 @@ import java.util.function.IntPredicate;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,12 +30,6 @@ final class WildModel {
 
 	/** The longest a face may be, in blocks: longer ones are cut in two. */
 	private static final float LONGEST = 12;
-	private static final int CHUNK = 16;
-
-	/** Whether a tile still belongs to a thing: where two overlap, the later has it. */
-	interface Own {
-		boolean at(int x, int z);
-	}
 
 	/** Which faces of a thing one of its tiles draws, by where their middle is, in blocks from that tile. */
 	interface Share {
@@ -122,14 +117,14 @@ final class WildModel {
 	 * chunks draws what lies over it, from the first tile that the thing has there. What lies over
 	 * a chunk where it has none left is drawn with the first of all.
 	 */
-	static @Nullable Share share(Own own, int minX, int minZ, int w, int h, int x, int z) {
+	static @Nullable Share share(Wild.Own own, int minX, int minZ, int w, int h, int x, int z) {
 		int x0 = Scale.gameChunk(minX);
 		int z0 = Scale.gameChunk(minZ);
 		int across = Scale.gameChunk(minX + w - 1) - x0 + 1;
 		int down = Scale.gameChunk(minZ + h - 1) - z0 + 1;
 		int here = (Scale.gameChunk(z) - z0) * across + Scale.gameChunk(x) - x0;
 
-		if (!first(own, minX, minZ, w, h, x0, z0, here, across, x, z)) {
+		if (!Wild.first(own, minX, minZ, w, h, Scale.gameChunk(x) * Wild.CHUNK, Scale.gameChunk(z) * Wild.CHUNK, x, z)) {
 			return null;
 		}
 
@@ -143,7 +138,8 @@ final class WildModel {
 
 		for (int i = 0; i < across * down; i++) {
 			if (i != here) {
-				boolean some = !first(own, minX, minZ, w, h, x0, z0, i, across, Integer.MAX_VALUE, Integer.MAX_VALUE);
+				boolean some = !Wild.first(own, minX, minZ, w, h, (x0 + i % across) * Wild.CHUNK, (z0 + i / across) * Wild.CHUNK, Integer.MAX_VALUE,
+						Integer.MAX_VALUE);
 				before |= some && i < here;
 				none |= some ? 0 : 1L << i;
 			}
@@ -153,27 +149,10 @@ final class WildModel {
 		int bx = Scale.block(x);
 		int bz = Scale.block(z);
 		return (ox, oz) -> {
-			int cx = Math.clamp(Math.floorDiv((int) Math.floor(bx + ox), CHUNK) - x0, 0, across - 1);
-			int cz = Math.clamp(Math.floorDiv((int) Math.floor(bz + oz), CHUNK) - z0, 0, down - 1);
+			int cx = Math.clamp((Mth.floor(bx + ox) >> 4) - x0, 0, across - 1);
+			int cz = Math.clamp((Mth.floor(bz + oz) >> 4) - z0, 0, down - 1);
 			return (all >> cz * across + cx & 1) != 0;
 		};
-	}
-
-	/** Whether a thing has no tile before one, in the order of reading, in the {@code i}th of the game's chunks that it lies in. */
-	private static boolean first(Own own, int minX, int minZ, int w, int h, int x0, int z0, int i, int across, int x, int z) {
-		int tiles = CHUNK / Scale.BLOCKS_PER_TILE;
-		int fx = (x0 + i % across) * tiles;
-		int fz = (z0 + i / across) * tiles;
-
-		for (int oz = Math.max(minZ, fz); oz < Math.min(minZ + h, fz + tiles) && oz <= z; oz++) {
-			for (int ox = Math.max(minX, fx); ox < Math.min(minX + w, fx + tiles) && (oz < z || ox < x); ox++) {
-				if (own.at(ox, oz)) {
-					return false;
-				}
-			}
-		}
-
-		return true;
 	}
 
 	/** Draws the share that a tile has of one; see {@link #share}. */

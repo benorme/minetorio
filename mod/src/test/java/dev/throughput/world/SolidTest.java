@@ -135,6 +135,33 @@ class SolidTest {
 		long[] all = new long[Scale.block(p.w()) * Scale.block(p.h())];
 		Arrays.setAll(all, i -> v.column(e, p, i % Scale.block(p.w()), i / Scale.block(p.w())));
 		assertTrue(Arrays.stream(all).filter(c -> c == 0).count() > 40);
-		assertTrue(v.open());
+	}
+
+	/** What lies over a chunk is drawn from the first tile a thing has there, by the lowest block of it: under a roof, too. */
+	@Test
+	void aBlockStandsWhereverItIsDrawnFrom() throws IOException {
+		for (String name : names()) {
+			Protos.EntityProto p = proto(name);
+			Volume v = Volume.filled(p);
+
+			for (int at = 0; at < 64; at++) {
+				int fx = at % 8;
+				int fz = at / 8 - 8;
+				ChunkData.Entity e = at(p, fx, fz);
+				Wild.Own own = at % 3 != 0 ? (x, z) -> true : (x, z) -> z != fz || x > fx + 1;
+				int more = 0;
+
+				for (int i = 0; i < p.w() * p.h(); i++) {
+					int x = fx + i % p.w();
+					int z = fz + i / p.w();
+					boolean draws = own.at(x, z) && Wild.first(own, fx, fz, p.w(), p.h(), Math.floorDiv(x, 8) * 8, Math.floorDiv(z, 8) * 8, x, z);
+					long column = v.column(e, p, own, Scale.block(x), Scale.block(z));
+					assertTrue(!draws || Volume.quarters(column, 0) > 0, name + " at " + x + " " + z);
+					more += own.at(x, z) && column != v.column(e, p, Scale.block(x), Scale.block(z)) ? 1 : 0;
+				}
+
+				assertTrue(more <= 6, name + ": one for each chunk at most, not " + more);
+			}
+		}
 	}
 }

@@ -178,7 +178,7 @@ class WildTest {
 				int fz = at / 8 + 40;
 				ChunkData.Entity e = new ChunkData.Entity(1, 0, fx * Layout.FX + p.w() * Layout.FX / 2, fz * Layout.FX + p.h() * Layout.FX / 2, 0, 0, 0);
 				// Something else lies over its first two tiles.
-				WildModel.Own own = at % 3 != 0 ? (x, z) -> true : (x, z) -> z != fz || x > fx + 1;
+				Wild.Own own = at % 3 != 0 ? (x, z) -> true : (x, z) -> z != fz || x > fx + 1;
 				int faces = 0;
 				drawn.clear();
 

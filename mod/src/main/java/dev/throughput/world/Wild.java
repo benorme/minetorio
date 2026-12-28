@@ -15,6 +15,9 @@ public record Wild(int turns, float least, float most, int looks) {
 	/** How far from the middle of its footprint one may stand, in tiles either way: so it stays in the blocks that are solid. */
 	private static final float STRAY = 0.25f;
 
+	/** Tiles across one of the game's chunks. */
+	public static final int CHUNK = 16 / Scale.BLOCKS_PER_TILE;
+
 	/** Off the grid too, but laid by a rule of its own. */
 	public static final Wild AS_IT_IS = new Wild(16, 1, 1, 1);
 
@@ -47,6 +50,28 @@ public record Wild(int turns, float least, float most, int looks) {
 	/** How far from the middle of its footprint the core has it, half a tile at most, drawn together to {@link #STRAY}; in tiles. */
 	public static float stray(int at, int first, int tiles) {
 		return ((at - first * Layout.FX) / (float) Layout.FX - tiles / 2f) * 2 * STRAY;
+	}
+
+	/** Whether a tile still belongs to a thing: where two overlap, the later has it. */
+	public interface Own {
+		boolean at(int x, int z);
+	}
+
+	/**
+	 * Whether a thing has no tile before one, in the order of reading, in the game's chunk that
+	 * begins at {@code fromX}, {@code fromZ}; its footprint begins at {@code minX}, {@code minZ}. The client draws what of it
+	 * lies over that chunk from the first, so the server puts a block there.
+	 */
+	public static boolean first(Own own, int minX, int minZ, int w, int h, int fromX, int fromZ, int x, int z) {
+		for (int oz = Math.max(minZ, fromZ); oz < Math.min(minZ + h, fromZ + CHUNK) && oz <= z; oz++) {
+			for (int ox = Math.max(minX, fromX); ox < Math.min(minX + w, fromX + CHUNK) && (oz < z || ox < x); ox++) {
+				if (own.at(ox, oz)) {
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	/** As the art's {@code hash_}, so that both choose the same. */
