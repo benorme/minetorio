@@ -7,10 +7,10 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-555 Rust and 124 Java tests pass, `check-world` 21 of 21, the real save imports
+555 Rust and 127 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
 (`25298e800f312055`), ten minutes of the factory are held against the real game's own figures, and the client tests
-pass in the game window (run on 5b28bf0; after it only combat rules in the core and stored test worlds changed). What has been committed since is notes.
+pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b). What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
@@ -29,7 +29,9 @@ It holds:
   The ground is Minecraft's own: water one swims in with lakes up to 14 blocks deep, lava, grass, sand and rock
   mixed inside a tile, solid below, each planet with its own look, sky, fog and weather; hills and seas past the
   explored edge (`docs/DESIGN.md` §15, "Natural ground"). Players build with Minecraft's blocks among the machines, and
-  the core knows of them. `/throughput start <file>` runs the machines of a factory in an ordinary world: belts, arms,
+  the core knows of them. Nobody is built over: another player's place is refused, the builder is set out beside the machine.
+  Two players on one server build and trade with chests rightly (`TwoPlayersTest`), but only the host sees machines:
+  sending them to other computers does not exist yet. `/throughput start <file>` runs the machines of a factory in an ordinary world: belts, arms,
   chests, drills on Minecraft's ore, furnaces, pumps at Minecraft's water, steam and power on any flat ground
   (§15, "Machines in an ordinary world"). Everything a factory knows is in the creative inventory, in the tab "Throughput".
   Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").

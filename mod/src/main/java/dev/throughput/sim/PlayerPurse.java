@@ -62,7 +62,8 @@ final class PlayerPurse implements Ledger.Purse {
 		Protos p = this.protos.get();
 		Protos.ItemProto item = p.item(stack.item());
 
-		if (player == null) {
+		// What the dead are given is lost with them; it is owed until they stand again.
+		if (player == null || player.isDeadOrDying()) {
 			return false;
 		}
 
