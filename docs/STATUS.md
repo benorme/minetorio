@@ -9,20 +9,20 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-569 Rust and 132 Java tests pass, `check-world` 21 of 21, the real save imports
+586 Rust and 142 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`cde9bd0f1185a4aa`), ten minutes of the factory are held against the real game's own figures, and the client tests
+(`8d908e7deb751267`), ten minutes of the factory are held against the real game's own figures, 210 of 287 small scenes agree with it (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 24.
+  combat and space, all in one world of nine stages a tick. Snapshot version 25.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 13: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 14: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
@@ -87,8 +87,8 @@ Things that will bite when merging:
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
    fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, demolishers and asteroids (among
-   the numbers from 600), Fulgora's ruins and the crashed ship. Effects are in the game with the shots and rays (numbers 648 to 673 and 687); smoke and steam from
-   machines are not. Drawn as a proposal: the look of screens (643 to 647). Sounds (674 to 686) wait on a branch for the owner to listen.
+   the numbers from 600), Fulgora's ruins and the crashed ship. Effects are in the game with the shots and rays (numbers 648 to 673 and 687), and so are smoke,
+   steam, dust and sparks of machines that work (`Plumes.java`). Drawn as a proposal: the look of screens (643 to 647). Sounds (674 to 686) wait on a branch for the owner to listen.
    Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
    With a shader pack in Iris, items on belts, arms, wires, creatures and shots are not drawn: Iris skips pipelines it does not know.
 6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
@@ -106,14 +106,14 @@ Things that will bite when merging:
    million for 4,200 ticks) and the fluids stage less than half the time, with the same checksums; the table has not been measured
    anew on a quiet machine, nor has anything in the game. 
 
-   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 66 of 130 figures are within 5 %, 76 in
-   the last two minutes, which the check also looks at by themselves, like each surface as a whole. Vulcanus makes 101 % over ten
-   minutes and 102 % in the last two, and stays level after that (23 minutes watched). It used to run dry, down to 40 % within the
-   hour: an endless ore seam wears down to a fifth of what it began with and no further, and ours went on falling to the least the
-   ore's kind allows. Nauvis makes 84 %, 72 % at the end. Known faults: on Vulcanus concrete is at half and steel short, because
-   the machines at the far end of a nearly empty water pipe get nothing, and solid and rocket fuel run at double the game's rate. On
-   Nauvis copper cable is at 69 % and electronic circuits at 64 %, short from the first minute on, so that from tick 23,000 copper
-   plate and ore back up (94 %); processing units are at four times too many.
+   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 68 of 120 figures are within 5 %, 81 in
+   the last two minutes, which the check also looks at by themselves, like each surface as a whole. Nauvis makes 101 % over ten
+   minutes and 99 % in the last two (it was 84 % and 72 %), with copper cable and electronic circuits at 97 %. Vulcanus makes 98 %
+   and 99 %. What had held Nauvis back were arms that locked up: one that had part of a hand of cable when its machine got its fill
+   from another arm kept it for good, and never fetched the iron. The check now counts such arms; the game has none, and neither
+   have we. Known faults, the largest first: processing units on Nauvis at ten times the game's number; iron ore and plates there
+   10 % too many, a rise that comes three minutes early; on Vulcanus concrete at 150 %, heavy oil at 127 %, water at 116 %; platforms
+   1 and 7 catch a quarter fewer asteroids than the game's, 5 and 6 many more.
 7. The queue below.
 
 ## Art
@@ -167,7 +167,11 @@ What it changes:
 3. World-crate differences found by the doc reconcile: a power switch flips in
    the same tick in `stage_robots` but the next tick per `circuits.rs`; the
    circuit crate keeps its own RNG; burner inserters use no fuel; pump and
-   boiler boxes count as part of a pipe pool.
+   boiler boxes count as part of a pipe pool. Recorded in small scenes and not
+   built yet: a pump holds up to 400 of its own and draws power by what it takes
+   in (ours moves straight through, on or off); what an arm lays on a splitter
+   leaves on both sides (ours on one); a splitter with both ways free sends its
+   first item to the right (ours to the left).
 4. Crate disagreements to settle while wiring: clock ids (`tp-sim` 0 and 1,
    `tp-combat` `u32::MAX` and `MAX - 1`, and its time reads a tick behind);
    first tick (world starts at 0, `tp-space` asserts 1); rocket capacity
@@ -194,7 +198,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-24.tps`, imported on 2026-12-28 at snapshot version 24. A change of version means
+  `local/world/huel-25.tps`, imported on 2026-12-28 at snapshot version 25. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
