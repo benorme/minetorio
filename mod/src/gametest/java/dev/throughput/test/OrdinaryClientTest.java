@@ -179,6 +179,11 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		throw new AssertionError("no " + name);
 	}
 
+	/** The quality of what has no other. In real tables that is not the first. */
+	private static int plain() {
+		return SimHost.active().protos().qualityId(null);
+	}
+
 	/** Asks for a machine as a click does. {@code tx, tz} is its lowest tile. */
 	private void ask(String name, int tx, int tz, int dir) {
 		this.game.getServer().runOnServer(s -> {
@@ -189,9 +194,9 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			int own = Surfaces.of(player(s).level());
 
 			if (own < 0) {
-				SimHost.active().place(player(s), new PlacePayload(this.y, proto, x, z, (byte) dir, (byte) 0));
+				SimHost.active().place(player(s), new PlacePayload(this.y, proto, x, z, (byte) dir, (byte) plain()));
 			} else {
-				SimHost.active().push(player(s), Action.build(own, proto, x, z, dir), false);
+				SimHost.active().push(player(s), Action.build(own, proto, x, z, dir, plain(), 0), false);
 			}
 		});
 	}
@@ -210,7 +215,7 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		command("give @a throughput:item[throughput:sim_item=\"" + item + "\"] " + count);
 		this.context.waitTicks(2);
 		int entity = at(tx, tz).id();
-		this.game.getServer().runOnServer(s -> SimHost.active().push(player(s), Action.putStack(entity, role, Layout.ANY_SLOT, SimHost.active().protos().itemId(item), 0, count), false));
+		this.game.getServer().runOnServer(s -> SimHost.active().push(player(s), Action.putStack(entity, role, Layout.ANY_SLOT, SimHost.active().protos().itemId(item), plain(), count), false));
 		this.context.waitTicks(4);
 	}
 
@@ -254,7 +259,7 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		};
 		this.game.getServer().runOnServer(s -> {
 			SimHost.active().addListener(listen);
-			SimHost.active().tell(Action.build(surface, proto(name), (this.ox + tx) * 256 + 128, (this.oz + tz) * 256 + 128, 0));
+			SimHost.active().tell(Action.build(surface, proto(name), (this.ox + tx) * 256 + 128, (this.oz + tz) * 256 + 128, 0, plain(), 0));
 		});
 		this.context.waitTicks(5);
 		this.game.getServer().runOnServer(s -> SimHost.active().removeListener(listen));
