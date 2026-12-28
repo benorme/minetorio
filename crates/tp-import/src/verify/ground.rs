@@ -1,4 +1,4 @@
-//! What lies on the ground, and which arms end over it.
+//! What lies on the ground and in it, and which arms end over it.
 
 use super::*;
 
@@ -27,6 +27,18 @@ impl Check<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// What is left in worn wells, and what they began with.
+    pub(super) fn wells(&mut self, chunk: &OreChunk, surface: u32) {
+        let to = self.to;
+        let Some(s) = to.surfaces.iter().find(|s| s.0 == surface).and_then(|s| to.world.surface(s.1)) else { return };
+        for o in chunk.resources.iter().flat_map(|r| &r.1) {
+            let Some(began) = o.initial else { continue };
+            let (x, y) = Pos::new(o.x, o.y).tile();
+            let ours = (s.ore(x, y).map(|o| o.1 as u64), s.well(x, y).map(u64::from));
+            self.out.check("wells", ours == (Some(o.amount), Some(began)), || format!("{ours:?} instead of {} of {began} at {x},{y}", o.amount));
         }
     }
 
