@@ -26,11 +26,13 @@ state_struct! {
         at: u16,
         /// The last tick it was looked at, or one item was laid or picked up.
         pub(super) seen: u32,
+        /// Microjoules its moves over the belt took more than it has drawn.
+        owed: i64,
     }
 }
 impl Hunt {
     pub(super) fn new() -> Hunt {
-        Hunt { angle: 0, reach: 0, lane: NO_LANE, clockwise: false, at: 0, seen: u32::MAX }
+        Hunt { angle: 0, reach: 0, lane: NO_LANE, clockwise: false, at: 0, seen: u32::MAX, owed: 0 }
     }
 }
 
@@ -90,7 +92,28 @@ pub(super) fn moved(from: (u32, i32), to: (u32, i32), clockwise: bool, ticks: u6
     (from.0.wrapping_add(d as u32), (from.1 as i64 + (to.1 as i64 - from.1 as i64).clamp(-r, r)) as i32)
 }
 
+/// What a move costs, in microjoules: the turn and the reach made in `ticks`.
+/// Measured: `energy_per_rotation` is for one whole turn, `energy_per_movement`
+/// for one tile, and the turn a hand is spared at the end is not paid for.
+pub(super) fn effort(from: (u32, i32), to: (u32, i32), ticks: u32, c: &Cold) -> u64 {
+    let turn = way(from.0, to.0, true).unsigned_abs().min(c.turn_step as u64 * ticks as u64);
+    let reach = (to.1 as i64 - from.1 as i64).unsigned_abs().min(c.reach_step as u64 * ticks as u64);
+    (turn * c.turn_cost as u64 >> 16) + reach * c.reach_cost as u64
+}
+
 impl World {
+    /// The draw of a swing from over a belt, with what the hand's moves there
+    /// left to pay.
+    pub(super) fn hunt_pay(&mut self, i: usize, ticks: u32) -> u64 {
+        let (c, from) = (&self.inserters.cold[i], self.arm_start(i));
+        let swing = effort(from, aim(c.drop), ticks, c) as i64;
+        let u = &mut self.inserters.hunts[i];
+        let all = swing + u.owed.max(-swing);
+        let each = all / ticks as i64;
+        u.owed = all - each * ticks as i64;
+        c.draw_idle + each as u64
+    }
+
     /// Where on the ground a place on a visible belt line is.
     fn lane_spot(&self, s: usize, line: LineId, pos: i32) -> Pos {
         let b = &self.belts[s];
@@ -149,6 +172,15 @@ impl World {
     /// Look again as soon as its clock has moved.
     pub(super) fn hunt_on(&mut self, i: usize) {
         self.inserter_working(i, true);
+        self.inserter_next_tick(i);
+    }
+    /// Busy without moving: it draws no more than at rest.
+    pub(super) fn inserter_stand(&mut self, i: usize) {
+        self.inserters.hot[i].flags |= WORKING;
+        self.inserter_drive(i, self.inserters.cold[i].draw_idle);
+        self.inserter_next_tick(i);
+    }
+    fn inserter_next_tick(&mut self, i: usize) {
         let clock = self.inserters.hot[i].job.clock;
         if self.clocks.step(clock) > 0 {
             return self.inserter_look_in(i, 1);
@@ -177,6 +209,13 @@ impl World {
         }
         let goal = if h.count > 0 { self.inserter_goal(&h, h.item, h.quality) } else { 0 };
         if h.count > 0 && goal > 0 && h.count as u32 >= goal {
+            return self.inserter_swing(i, ToDrop, at);
+        }
+        // One that has its fill by now is brought what is in the hand, no more.
+        let begun = goal == 0 && self.inserter_begun(&h);
+        let patient = h.is_patient();
+        if begun && (h.count >= h.size || !patient && self.now >= h.job.end) {
+            self.inserters.hunts[i].lane = NO_LANE;
             return self.inserter_swing(i, ToDrop, at);
         }
         // A target that wants nothing now stops it, full hand or not.
@@ -225,7 +264,7 @@ impl World {
                 }
             }
         }
-        if target.is_none() && wanting && h.count > 0 && self.now >= h.job.end {
+        if target.is_none() && wanting && h.count > 0 && !patient && self.now >= h.job.end {
             self.inserters.hunts[i] = u;
             return self.inserter_swing(i, ToDrop, at);
         }
@@ -244,6 +283,7 @@ impl World {
         let there = near(way(from.0, to.0, true).abs(), c.turn_step as i64, 1 << 12)
             && near((from.1 - to.1).abs() as i64, c.reach_step as i64, -4);
         (u.angle, u.reach) = if there { to } else { moved(from, to, true, step, &c) };
+        u.owed += effort(from, (u.angle, u.reach), 1, &c) as i64 - ((c.draw - c.draw_idle) as u128 * step as u128 >> 16) as i64;
         match target {
             Some((_, seg, index, _, payload)) if there => {
                 u.lane = NO_LANE;
@@ -276,9 +316,12 @@ impl World {
         // At home with nothing to go after.
         self.inserter_working(i, false);
         if !wanting {
+            if begun && !patient {
+                self.inserter_look_in(i, (h.job.end - self.now) as u32);
+            }
             return self.inserter_wait_target(&h);
         }
-        let mut soonest = if h.count > 0 { h.job.end.saturating_sub(self.now) as u32 } else { u32::MAX };
+        let mut soonest = if h.count > 0 && !patient { h.job.end.saturating_sub(self.now) as u32 } else { u32::MAX };
         let mut waits = h.waits;
         for k in (0..2).filter(|k| h.lanes & 1 << k != 0) {
             let net = &mut self.belts[s].net;

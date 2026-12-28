@@ -521,7 +521,7 @@ state_enum! {
         /// and drop offsets for a north-facing machine.
         4 => Inserter {
             rotation: f64, extension: f64, pickup: Pos, drop: Pos, filter_slots: u16,
-            bulk: bool, stack_bonus: u32, belt_stack: u32, move_energy: u64,
+            bulk: bool, waits_full: bool, stack_bonus: u32, belt_stack: u32, move_energy: u64,
             turn_energy: u64, source: EnergySource
         },
         5 => Drill {

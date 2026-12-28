@@ -40,7 +40,7 @@ public final class Models {
 	static final Identifier PLAIN = Identifier.withDefaultNamespace("block/white_concrete");
 	private static final FileToIdConverter FILES = FileToIdConverter.json("tpmodels");
 
-	private static volatile Models current = new Models(new Source(Map.of(), Map.of(), Map.of(), null, null), id -> {
+	private static volatile Models current = new Models(new Source(Map.of(), Map.of(), Map.of(), null, null, Map.of()), id -> {
 		throw new IllegalStateException("Models are not baked yet");
 	});
 
@@ -49,7 +49,8 @@ public final class Models {
 	}
 
 	/** Everything read from {@code tpmodels/}, and how track and floors are laid. */
-	private record Source(Map<String, TpModel> models, Map<String, Alias> aliases, Map<String, String> skipped, @Nullable JsonObject track, @Nullable Laying laying) {
+	private record Source(Map<String, TpModel> models, Map<String, Alias> aliases, Map<String, String> skipped, @Nullable JsonObject track, @Nullable Laying laying,
+			Map<String, Plumes.Gift[]> gifts) {
 	}
 
 	private static final BakedTpModel.BakedQuad[] NO_QUADS = {};
@@ -111,6 +112,11 @@ public final class Models {
 	/** All that may be drawn so. */
 	Collection<HerdMesh.Kind> herds() {
 		return this.herds.values();
+	}
+
+	/** What a machine gives off while it works, or null if nothing. */
+	Plumes.Gift @Nullable [] gifts(String name) {
+		return this.source.gifts.get(name);
 	}
 
 	/** What stands on a tile of an ore near by, or null if nothing does. */
@@ -188,6 +194,7 @@ public final class Models {
 		Map<String, TpModel> out = new HashMap<>();
 		Map<String, Alias> aliases = new HashMap<>();
 		Map<String, String> skipped = new HashMap<>();
+		Map<String, Plumes.Gift[]> gifts = new HashMap<>();
 
 		for (Map.Entry<Identifier, Resource> e : FILES.listMatchingResources(resources).entrySet()) {
 			String name = FILES.fileToId(e.getKey()).getPath();
@@ -204,6 +211,7 @@ public final class Models {
 					GsonHelper.getAsJsonObject(json, "aliases", new JsonObject()).asMap().forEach((k, v) -> aliases.put(k,
 							new Alias(GsonHelper.getAsString(v.getAsJsonObject(), "model"), GsonHelper.getAsFloat(v.getAsJsonObject(), "scale", 1))));
 					GsonHelper.getAsJsonObject(json, "skipped", new JsonObject()).asMap().forEach((k, v) -> skipped.put(k, v.getAsString()));
+					gifts.putAll(Plumes.Gift.read(GsonHelper.getAsJsonObject(json, "gives_off", new JsonObject())));
 					continue;
 				}
 
@@ -219,7 +227,7 @@ public final class Models {
 		JsonObject laying = read(resources, "laying.json");
 
 		Throughput.LOG.info("Loaded {} tpmodels, {} aliases", out.size(), aliases.size());
-		return new Source(out, aliases, skipped, track, laying == null ? null : new Laying(laying));
+		return new Source(out, aliases, skipped, track, laying == null ? null : new Laying(laying), gifts);
 	}
 
 	private static @Nullable JsonObject read(ResourceManager resources, String name) {

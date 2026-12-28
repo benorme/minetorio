@@ -75,8 +75,6 @@ pub const FLUID_OUTPUT_CRAFTS: u64 = 3;
 /// fluid ingredient that fit into a crafter's box. The others are larger: by the
 /// recipe's own factor, or because the box is.
 pub const FLUID_INPUT_CRAFTS: u64 = 4;
-/// VERIFY: whether a pump slows as its source runs low.
-pub const PUMP_SLOWS_WITH_SOURCE: bool = false;
 /// VERIFY: where an offshore pump draws if its prototype does not say, from its
 /// centre when facing north.
 pub const OFFSHORE_INTAKE: tp_base::Pos = tp_base::Pos::new(0, -tp_base::FX);
