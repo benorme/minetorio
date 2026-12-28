@@ -263,7 +263,7 @@ def machine(d, what, recipe, *, q=None, modules=(), beacons=0, beacon_modules=()
     s.wrong = (m, {"q": None if q not in (None, "normal") else "legendary" if luck else "uncommon"})
     if spoil_arm:
         s.wrong = (out, {"is": "inserter"})
-    if not emptied:
+    if not emptied or crafts:
         s.wrong = (source, {"holds": []})
     return s.done()
 
@@ -366,7 +366,8 @@ def outlets(d):
         w, h = d.size(what)
         fuel = [["coal", 50]] if what.startswith("burner") else None
         s.machine = s.put(what, 0, 0, d_, name="machine", look=1200, modules=modules, fuel=fuel)
-        s.wrong = (s.machine, {"q": "uncommon"}) if what != "burner-mining-drill" else (s.machine, {"is": "stone-furnace"})
+        s.wrong = {"recycler": (s.machine, {"q": "uncommon"}), "burner-mining-drill": (s.machine, {"is": "stone-furnace"})}.get(
+            what, (s.machine, {"modules": [["speed-module", 1]]}))
         vx, vy = d.entity(what)["vector_to_place_result"]
         for _ in range(d_ // 4):
             vx, vy = -vy, vx
@@ -423,7 +424,9 @@ def outlets(d):
         s.bare.add((x, y))
         yield s.done()
         s, x, y = start(what, "machine-refuses", "before a machine that has no use for it", ticks=(MINUTE,))
-        s.put("assembling-machine-2", x, y - 2, recipe="copper-cable", name="next", look=600)
+        after = s.put("assembling-machine-2", x, y - 2, recipe="copper-cable", name="next", look=600)
+        s.recipes.append("inserter")
+        s.wrong = (after, {"recipe": "inserter"} if what == "recycler" else {"is": "electric-furnace", "recipe": None})
         yield s.done()
 
     # The recycler, faster than a belt, and into a chest.
@@ -434,6 +437,7 @@ def outlets(d):
     for belt in (BELTS[0], BELTS[2]):
         s, x, y = start("recycler", "too-much-for-" + belt, "onto a belt that cannot take it all", item=quick)
         across(s, x, y, E, belt)
+        s.wrong = (next(t for t in s.things if t["is"] == belt), {"is": BELTS[1]}, "all")
         yield s.done()
     s, x, y = start("recycler", "chest-one-slot", "into a chest with one open slot", ticks=(MINUTE,))
     c = s.chest(x, y, name="out")
@@ -448,7 +452,7 @@ def outlets(d):
         yield s.done()
     # Into machines: all of it wanted, one of three kinds wanted, and taken apart again.
     s, x, y = start("recycler", "machine-takes-all", "into an assembler that makes gears", item=quick)
-    s.put("assembling-machine-2", x, y - 2, recipe="iron-gear-wheel", name="next", look=600)
+    s.wrong = (s.put("assembling-machine-2", x, y - 2, recipe="iron-gear-wheel", name="next", look=600), {"q": "uncommon"})
     s.arm(x + 1, y - 3, S)
     s.chest(x + 1, y - 4)
     yield s.done()
@@ -472,7 +476,9 @@ def outlets(d):
     # Drills before a machine that melts what they bring, and the big one with stacks on belts.
     for what in drills:
         s, x, y = start(what, "furnace", "into a furnace")
-        s.put("electric-furnace", x, y - 2, name="next", look=600)
+        after = s.put("electric-furnace", x, y - 2, name="next", look=600)
+        if what.startswith("big"):
+            s.wrong = (after, {"q": "uncommon"})  # it has more ore than it can melt
         s.arm(x + 1, y - 3, S)
         s.chest(x + 1, y - 4)
         yield s.done()
@@ -1105,6 +1111,13 @@ def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None,
               about or plain("%s: %s" % (what, recipe)) + (", with " + with_modules(modules) if modules else "")
               + ("" if emptied else ", and nobody takes away its solid goods"), bonus=bonus)
     w, h = d.size(what)
+    r = d.root["recipe"][recipe]
+    often = d.entity(what)["crafting_speed"] / (r.get("energy_required") or 0.5)
+    most = often * max([i["amount"] for i in r["ingredients"] + r["results"] if i["type"] == "item"], default=0)
+    # A scene whose arms are slower than its machine says something about arms.
+    arm = "fast-inserter"
+    if most > 1.5:
+        arm, s.head["bonus"] = "bulk-inserter", {**HANDS, **(s.head.get("bonus") or {})}
     m = s.put(what, 0, 0, name="machine", recipe=recipe, modules=list(modules) or None)
     needs, gives = d.recipe(recipe)
     ins, outs = openings(d, what, "input"), openings(d, what, "output")
@@ -1120,7 +1133,7 @@ def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None,
         spare["out " + fluid] = spare[fluid] = f["amount"]
         full = (held or {}).get(fluid, 0)
         wanted.append((*outs[box], fluid if full else None, full, "out " + fluid, {"look": look}))
-    join_tanks(s, wanted)
+    tanks = join_tanks(s, wanted)
     places = [(-1, i, W) for i in range(h)] + [(w, i, E) for i in range(h)] + [(i, -1, N) for i in range(w)] + [(i, h, S) for i in range(w)]
     def side(places, frm_machine):
         taken = s.taken()
@@ -1131,15 +1144,17 @@ def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None,
         raise AssertionError("%s: no room for an arm" % s.head["name"])
     for item in [i["name"] for i in needs if i["type"] == "item"]:
         x, y, frm, cx, cy = side(places, False)
-        s.arm(x, y, frm)
+        s.arm(x, y, frm, arm)
         s.chest(cx, cy, item, name="in-" + item)
     if emptied and any(i["type"] == "item" for i in gives):
         x, y, frm, cx, cy = side(places[h:2 * h] + places[:h] + places[2 * h:], True)
-        s.arm(x, y, frm)
+        s.arm(x, y, frm, arm)
         s.chest(cx, cy)
     s.wrong = (m, {"q": "uncommon"})
     if not emptied:
         s.wrong = (m, {"recipe": None})
+    if held:
+        s.wrong = (next(t for t in tanks if t["name"][4:] in held), {"fluid": [*held, 1000]})
     return s.done()
 
 
