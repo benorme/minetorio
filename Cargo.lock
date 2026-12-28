@@ -136,6 +136,7 @@ dependencies = [
  "tp-logi",
  "tp-rail",
  "tp-sim",
+ "tp-space",
 ]
 
 [[package]]
@@ -191,6 +192,7 @@ dependencies = [
  "tp-logi",
  "tp-power",
  "tp-rail",
+ "tp-space",
 ]
 
 [[package]]

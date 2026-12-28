@@ -200,6 +200,33 @@ impl Inventories {
         }
     }
 
+    // --- space ---
+    /// Give an inventory more or fewer slots, with its filters. Returns the
+    /// stacks of those cut off. A bar behind the last slot stays there.
+    pub(crate) fn resize(&mut self, ents: &mut Entities, id: InvId, len: u16) -> Vec<Slot> {
+        let h = self.head[id.idx()];
+        if h.len == len {
+            return vec![];
+        }
+        let old = self.slots(id).to_vec();
+        let (keep, cut) = old.split_at(old.len().min(len as usize));
+        self.slots.free(h.start, h.len as u32);
+        let start = self.slots.alloc(len as u32, Slot::EMPTY);
+        self.slots.data[start as usize..][..keep.len()].copy_from_slice(keep);
+        let mut filters = h.filters;
+        if h.filters < PINNED {
+            let old = self.filters_of(id).to_vec();
+            self.filters.free(h.filters, h.len as u32);
+            filters = self.filters.alloc(len as u32, ItemId::NONE);
+            let n = keep.len();
+            self.filters.data[filters as usize..][..n].copy_from_slice(&old[..n]);
+        }
+        let bar = if h.bar == h.len { len } else { h.bar.min(len) };
+        self.head[id.idx()] = Header { start, len, bar, filters, ..h };
+        self.wake_both(ents, id);
+        cut.iter().filter(|s| s.count > 0).copied().collect()
+    }
+
     #[inline]
     pub(crate) fn start(&self, id: InvId) -> u32 {
         self.head[id.idx()].start

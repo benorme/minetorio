@@ -22,6 +22,7 @@ fn energy(d: &EntityData) -> Option<&EnergySource> {
         | EntityData::Pump { source, .. } => Some(source),
         EntityData::Roboport { r } => Some(&r.source),
         EntityData::Turret { source, .. } | EntityData::Radar { source, .. } => Some(source), // combat
+        EntityData::Collector { c } => Some(&c.source), // space
         _ => None,
     }
 }
@@ -38,6 +39,7 @@ pub fn status(class: Class, state: u8, electric: bool, step: u64) -> u8 {
         (Class::Boiler, BOILER_OUTPUT_FULL) => STATUS_WAIT_OUTPUT,
         (Class::Boiler, BOILER_NO_HEAT) | (Class::Reactor, 0) => STATUS_NO_FUEL,
         (Class::Boiler | Class::Reactor, _) | (Class::Pump | Class::Generator, 1..) => STATUS_WORKING,
+        (Class::Thruster | Class::Collector, 1..) => STATUS_WORKING, // space
         (Class::Crafter | Class::Drill | Class::Lab | Class::Inserter, _) => STATUS_WORKING,
         _ => STATUS_NONE,
     };
@@ -132,7 +134,7 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
     d.energy = energy(&proto.data).map_or(ENERGY_VOID, |s| s.kind);
 
     let mut invs: Vec<Inventory> = (0..ROLE_HAND)
-        .chain([ROLE_TRASH, ROLE_AMMO])
+        .chain([ROLE_TRASH, ROLE_AMMO, ROLE_CARGO])
         .filter_map(|role| {
             let slots = w.slots(id, role)?;
             let settings = class == Class::Chest && role == ROLE_MAIN;

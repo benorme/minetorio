@@ -100,6 +100,7 @@ impl World {
     fn site_clear(&self, info: &EntityInfo) -> Result<bool, Reject> {
         let p = &self.protos.entities[info.proto.idx()];
         let s = &self.surfaces[info.surface.idx()];
+        self.ground_fits(info)?; // space
         let mut clear = true;
         for (x, y) in self.rect(info).tiles() {
             let (tile, at) = (s.tile(x, y), s.at(x, y));

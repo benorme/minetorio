@@ -111,3 +111,12 @@ pub mod combat_view;
 pub mod testing_combat;
 pub use combat_build::TurretSetup;
 pub use combat_view::{CreatureSeen, Flight, NestSeen, TurretSeen};
+// --- space ---
+pub mod space;
+pub mod space_build;
+mod space_docks;
+mod space_guard;
+pub use space_docks::rocket;
+pub mod space_proto;
+pub mod space_testing;
+pub mod space_view;

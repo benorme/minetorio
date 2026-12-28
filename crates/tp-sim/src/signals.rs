@@ -7,7 +7,6 @@
 
 use crate::proto::{Prototypes, Table};
 use crate::snap::Snap;
-use crate::tune;
 use tp_base::*;
 use tp_circuit::{SignalId, SignalInfo, SignalTable};
 
@@ -173,8 +172,8 @@ impl SignalProtos {
         for (base, &(kind, i)) in self.of_base.iter().enumerate() {
             let item = (kind == SignalKind::Item).then(|| &p.items[i as usize]);
             let stack_size = item.map_or(0, |x| x.stack_size.min(i32::MAX as u32) as i32);
-            let lift = item.map_or(0.0, |x| x.weight);
-            let rocket_capacity = if lift > 0.0 { f2i(tune::ROCKET_LIFT / lift).clamp(0, i32::MAX as i64) as i32 } else { 0 };
+            // --- space ---
+            let rocket_capacity = item.map_or(0, |_| p.rocket_load(ItemId(i)).min(i32::MAX as u32) as i32);
             for &quality in &self.by_rank {
                 info.push(SignalInfo { base: base as u32, quality, stack_size, rocket_capacity });
             }

@@ -52,10 +52,14 @@ pub enum Class {
     /// What creatures come from.
     Nest = 26,
     Tree = 27,
+    // --- space ---
+    CargoBay = 30,
+    Thruster = 31,
+    Collector = 32,
 }
 
 impl Class {
-    pub const COUNT: usize = 28;
+    pub const COUNT: usize = 31;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -89,6 +93,10 @@ impl Class {
         Class::Radar,
         Class::Nest,
         Class::Tree,
+        // --- space ---
+        Class::CargoBay,
+        Class::Thruster,
+        Class::Collector,
     ];
 
     /// By the value of the class field. Ids may leave gaps.
@@ -138,6 +146,10 @@ impl Class {
             EntityData::Radar { .. } => Class::Radar,
             EntityData::Nest { .. } => Class::Nest,
             EntityData::Tree { .. } => Class::Tree,
+            // --- space ---
+            EntityData::CargoBay { .. } => Class::CargoBay,
+            EntityData::Thruster { .. } => Class::Thruster,
+            EntityData::Collector { .. } => Class::Collector,
             _ => Class::Inert,
         }
     }

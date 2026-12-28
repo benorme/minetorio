@@ -5,6 +5,8 @@
 
 // --- circuits ---
 mod circuit;
+// --- space ---
+mod silo;
 
 use crate::entity::{WaitKey, WaitKind};
 use crate::inventory::{sleep_on, Inventories, InvId, Slot};
@@ -435,6 +437,11 @@ impl World {
     pub(crate) fn crafter_wake(&mut self, i: usize) {
         self.crafter_pour(i);
         let h = &self.crafters.hot[i];
+        // --- space ---
+        if h.flags & silo::SILO != 0 {
+            self.silo_wake(h.id);
+        }
+        let h = &self.crafters.hot[i];
         if h.flags & circuit::STOPPED != 0 {
             return;
         }
@@ -462,6 +469,9 @@ impl World {
         loop {
             let end = self.crafters.hot[i].job.end;
             self.crafter_complete(i);
+            if self.crafters.hot[i].flags & silo::SILO != 0 {
+                self.silo_gather(i); // --- space ---
+            }
             if !self.crafter_start(i, end) {
                 return;
             }
@@ -546,6 +556,10 @@ impl World {
         let h = &mut crafters.hot[i];
         let auto = h.flags & AUTO != 0;
         let block = 'check: {
+            // --- space ---
+            if h.flags & silo::HELD != 0 {
+                break 'check Some((OutputFull, None));
+            }
             if h.recipe.is_none() {
                 let key = auto.then(|| WaitKey::new(WaitKind::InvAdd, h.input.0));
                 break 'check Some((NoRecipe, key));

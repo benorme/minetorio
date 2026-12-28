@@ -16,8 +16,10 @@ pub enum Stage {
     Robots,
     // --- combat ---
     Combat,
+    // --- space ---
+    Space,
 }
-pub const STAGES: usize = 10;
+pub const STAGES: usize = 11;
 
 /// Counters always run (one add per batch); clocks are read only when enabled.
 #[derive(Clone, Debug, Default)]
@@ -41,6 +43,9 @@ pub struct StageTimes {
     // --- combat ---
     /// Chunks, timers, groups, creatures and turrets the combat stage visited.
     pub combat: u64,
+    // --- space ---
+    /// Ticks on which the space stage had anything to do.
+    pub space_ticks: u64,
 }
 
 impl StageTimes {

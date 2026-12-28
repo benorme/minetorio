@@ -6,7 +6,8 @@
 //! `cargo run --release -p tp-sim --example bench [ticks]`
 //!
 //! With `combat` as the first argument: a front of 9,000 turrets.
-//! With `rail` as the first argument: 500 trains on one connected network.
+//! With `rail` as the first argument: 500 trains on one connected network. With
+//! `space`: seven platforms, parked beside 1,000 silos, then under way.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -25,6 +26,9 @@ mod robots;
 // --- combat ---
 #[path = "support/combat.rs"]
 mod combat;
+// --- space ---
+#[path = "support/space.rs"]
+mod space;
 
 struct Counting;
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
@@ -383,6 +387,10 @@ fn main() {
     // --- combat --- `bench combat [ticks]`
     if args.first().is_some_and(|a| a == "combat") {
         return combat::run(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(3000), || ALLOCS.load(Relaxed));
+    }
+    // --- space ---
+    if args.first().is_some_and(|a| a == "space") {
+        return space::run(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(5000), || ALLOCS.load(Relaxed));
     }
     if args.first().is_some_and(|a| a == "rail") {
         return rail(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(5000));

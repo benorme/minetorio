@@ -552,6 +552,13 @@ state_enum! {
         95 => Creature { spec: u16 },
         /// It dies after so many stages of damage.
         96 => Tree { stages: u8 },
+        // --- space ---
+        /// Adds slots to the hub or landing pad it touches. With `unloads` arms
+        /// can take from those through it.
+        100 => CargoBay { slots: u16, unloads: bool },
+        /// Its first two fluid boxes hold what it burns.
+        101 => Thruster { low: crate::space_proto::ThrustPoint, high: crate::space_proto::ThrustPoint },
+        102 => Collector { c: crate::space_proto::CollectorProto },
     }
 }
 
@@ -746,6 +753,8 @@ pub struct Prototypes {
     pub extra: crate::extras::Extras,
     // --- combat ---
     pub combat: crate::combat_protos::CombatProtos,
+    // --- space ---
+    pub space: crate::space_proto::SpaceProtos,
     /// Which technologies unlock a recipe, sorted. Derived.
     unlocks: Vec<(RecipeId, TechId)>,
     /// Farthest any beacon reaches, in tiles. Derived.
@@ -778,6 +787,7 @@ impl Snap for Prototypes {
         self.rail.put(w);
         self.extra.put(w);
         self.combat.put(w); // combat
+        self.space.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut p = Prototypes {
@@ -805,6 +815,7 @@ impl Snap for Prototypes {
             rail: Snap::get(r)?,
             extra: Snap::get(r)?,
             combat: Snap::get(r)?, // combat
+            space: Snap::get(r)?,
             unlocks: Vec::new(),
             max_beacon_reach: 0,
             plans: Vec::new(),
@@ -835,6 +846,7 @@ impl Snap for Prototypes {
         self.rail.feed(h);
         self.extra.feed(h);
         self.combat.feed(h); // combat
+        self.space.feed(h);
     }
 }
 
