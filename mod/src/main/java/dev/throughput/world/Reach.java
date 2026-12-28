@@ -47,11 +47,19 @@ public final class Reach {
 		return hit.getType() == HitResult.Type.BLOCK && player.level().getBlockState(hit.getBlockPos()).is(Throughput.PART) ? hit : null;
 	}
 
-	/** Whether a click is on a machine further off than the game's reach, but not for the machine: somebody crouching puts a block of the game's against it. */
-	public static boolean tooFar(Player player, Level level, InteractionHand hand, BlockPos pos) {
+	/**
+	 * Whether a click is on a machine further off than the game's reach, but not for the machine: somebody crouching puts a block of the game's
+	 * against it. As the game has it, the player's side goes by the point clicked, the server by the block and a block more.
+	 */
+	public static boolean tooFar(Player player, Level level, InteractionHand hand, BlockHitResult hit) {
 		ItemStack stack = player.getItemInHand(hand);
-		double near = player.blockInteractionRange() + 1;
-		return player.isSecondaryUseActive() && !stack.isEmpty() && !stack.is(Throughput.ITEM) && level.getBlockState(pos).is(Throughput.PART)
-				&& new AABB(pos).distanceToSqr(player.getEyePosition()) >= near * near;
+
+		if (!player.isSecondaryUseActive() || stack.isEmpty() || stack.is(Throughput.ITEM) || !level.getBlockState(hit.getBlockPos()).is(Throughput.PART)) {
+			return false;
+		}
+
+		Vec3 eye = player.getEyePosition();
+		double near = player.blockInteractionRange() + (level.isClientSide() ? 0 : 1);
+		return (level.isClientSide() ? hit.getLocation().distanceToSqr(eye) : new AABB(hit.getBlockPos()).distanceToSqr(eye)) >= near * near;
 	}
 }

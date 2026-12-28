@@ -447,8 +447,8 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		check(with[2] - without[2] >= BLUE, "bright blue before the grass: " + Arrays.toString(with) + " before " + Arrays.toString(without));
 	}
 
-	/** How much blue it adds at least, of 255. */
-	private static final int BLUE = 130;
+	/** How much blue it adds at least, of 255: 146 as it should be, 74 with the glow drawn over it. */
+	private static final int BLUE = 110;
 
 	/** The mean red, green and blue of the plain face of what stands under the crosshair, a little above it and to the left, clear of flowers. */
 	private int[] middle(String name) {
@@ -525,8 +525,8 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			String item = items[random.nextInt(items.length)];
 			hold(item, 9);
 			double x = 2 + random.nextDouble(-4, 4);
-			double z = 30 + random.nextDouble(-4, 4);
-			look(x, z + 3, x + random.nextDouble(-2.5, 2.5), random.nextDouble(0, 1.5), z + random.nextDouble(-1.5, 1.5));
+			// From outside of what is built here, or one would look out of it.
+			look(x, 37.5, x + random.nextDouble(-1.5, 1.5), random.nextDouble(0, 1.5), random.nextDouble(34.2, 35.8));
 			Placing.Ghost g = ghost();
 			boolean machine = this.context.computeOnClient(mc -> mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
 					&& mc.level.getBlockState(hit.getBlockPos()).is(Throughput.PART));

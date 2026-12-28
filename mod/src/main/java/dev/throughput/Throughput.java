@@ -214,7 +214,7 @@ public final class Throughput implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(PickPayload.TYPE, (payload, context) -> PickPayload.handle(payload, context.player()));
 
 		CreativeTab.register();
-		UseBlockCallback.EVENT.register((player, level, hand, hit) -> Reach.tooFar(player, level, hand, hit.getBlockPos()) ? InteractionResult.FAIL : InteractionResult.PASS);
+		UseBlockCallback.EVENT.register((player, level, hand, hit) -> Reach.tooFar(player, level, hand, hit) ? InteractionResult.FAIL : InteractionResult.PASS);
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
 		// Not when the connection is made: the server does not list the player yet then, and what is owed found nobody.
 		ServerPlayerEvents.AFTER_RESPAWN.register((old, player, alive) -> {

@@ -233,6 +233,8 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 
 	/** Whoever builds from a running belt is shown the tile they point at, as it goes by. */
 	private void pointing() {
+		// A flower may have been picked up on the way here.
+		command("clear @a");
 		command("give @a throughput:item[throughput:sim_item=\"yard-crate\"] 5");
 		this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
 		command(String.format(Locale.ROOT, "execute as @a at @s run teleport @s %.2f %.2f %.2f 0 50", Scale.blocks(38.5), Surfaces.PART_Y + 0.5, Scale.blocks(Z)));

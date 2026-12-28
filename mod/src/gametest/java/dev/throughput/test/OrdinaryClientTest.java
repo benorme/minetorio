@@ -518,7 +518,7 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		click();
 		this.input.releaseKey(o -> o.keyShift);
 		this.context.waitTicks(3);
-		check(inHand() == 5, "no stone is put against a machine from there");
+		check(inHand() == 5, "no stone is put against a machine from there: " + inHand() + " of 5 left");
 
 		command("give @a throughput:item[throughput:sim_item=\"yard-slatway\"] 3");
 		this.context.waitTicks(3);
