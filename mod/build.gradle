@@ -295,6 +295,17 @@ if (project.hasProperty('far')) {
 	}
 }
 
+// `./gradlew runSaves -Pworld=<file.tps>`: what a save costs whoever plays.
+if (project.hasProperty('world')) {
+	loom.runs.create('saves') {
+		client()
+		source sourceSets.gametest
+		runDir 'run/saves'
+		vmArg "-Dthroughput.saves=${project.property('world')}"
+		vmArg '-Xmx6G'
+	}
+}
+
 // `./gradlew runTimes -Pworld=<file.tps>`: how long a view takes to appear, in the
 // game as a player has it and not in step with a test.
 if (project.hasProperty('world')) {

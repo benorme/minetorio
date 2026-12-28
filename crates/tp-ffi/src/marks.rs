@@ -11,7 +11,7 @@ use tp_sim::surface::TileRect;
 use tp_sim::*;
 
 /// What one go may cost. A tile is one, a slot one, an entity [`ENTITY_COST`].
-const BUDGET: u32 = 1500;
+const BUDGET: u32 = 2500;
 const ENTITY_COST: u32 = 12;
 /// The ordinary one, or any.
 const NO_QUALITY: QualityId = QualityId::NONE;

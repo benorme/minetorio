@@ -223,11 +223,33 @@ impl Hasher64 {
         self.u64(v.to_bits())
     }
     pub fn bytes(&mut self, b: &[u8]) {
-        self.u64(b.len() as u64);
-        for c in b.chunks(8) {
-            let mut w = [0u8; 8];
-            w[..c.len()].copy_from_slice(c);
-            self.u64(u64::from_le_bytes(w));
+        self.parts(&[b]);
+    }
+    /// The same as [`bytes`](Self::bytes) of all the parts put together.
+    pub fn parts<B: AsRef<[u8]>>(&mut self, parts: &[B]) {
+        self.u64(parts.iter().map(|p| p.as_ref().len() as u64).sum());
+        // A word that began in one part and ends in a later one.
+        let (mut word, mut n) = ([0u8; 8], 0);
+        for p in parts {
+            let mut p = p.as_ref();
+            if n > 0 {
+                let more = p.len().min(8 - n);
+                word[n..n + more].copy_from_slice(&p[..more]);
+                n += more;
+                p = &p[more..];
+                if n < 8 {
+                    continue;
+                }
+                self.u64(u64::from_le_bytes(word));
+                word = [0; 8];
+            }
+            let (words, rest) = p.as_chunks::<8>();
+            words.iter().for_each(|w| self.u64(u64::from_le_bytes(*w)));
+            word[..rest.len()].copy_from_slice(rest);
+            n = rest.len();
+        }
+        if n > 0 {
+            self.u64(u64::from_le_bytes(word));
         }
     }
     pub fn finish(&self) -> u64 {
@@ -341,6 +363,30 @@ mod tests {
     fn pos_floor_division() {
         assert_eq!(Pos::new(-1, 255).tile(), (-1, 0));
         assert_eq!(Pos::new(-1, 32 * 256).chunk(), (-1, 1));
+    }
+
+    #[test]
+    fn hashing_in_parts_is_hashing_it_all() {
+        let all: Vec<u8> = (0..60u8).map(|i| i.wrapping_mul(37)).collect();
+        let hash = |parts: &[&[u8]]| {
+            let mut h = Hasher64::default();
+            h.parts(parts);
+            h.finish()
+        };
+        let mut plain = Hasher64::default();
+        plain.u64(60);
+        for c in all.chunks(8) {
+            let mut w = [0; 8];
+            w[..c.len()].copy_from_slice(c);
+            plain.u64(u64::from_le_bytes(w));
+        }
+        assert_eq!(hash(&[&all]), plain.finish());
+        for a in 0..=60 {
+            for b in a..=60 {
+                assert_eq!(hash(&[&all[..a], &all[a..b], &[], &all[b..]]), plain.finish(), "cut at {a} and {b}");
+            }
+        }
+        assert_ne!(hash(&[&all[..59]]), plain.finish());
     }
 
     #[test]

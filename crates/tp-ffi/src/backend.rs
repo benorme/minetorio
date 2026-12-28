@@ -2,6 +2,8 @@
 //! view and tick, never per entity.
 
 use crate::marks::Marks;
+use std::fs::File;
+use std::io;
 use tp_base::Writer;
 use tp_sim::action::PushError;
 use tp_sim::{Action, Event, StageTimes};
@@ -36,6 +38,9 @@ impl ViewParams {
     }
 }
 
+/// Writes the save of a world as it stood when this was taken.
+pub type SaveCopy = Box<dyn Fn(&mut File) -> io::Result<()> + Send + Sync>;
+
 pub trait Core: Send + Sync {
     /// The next tick to run.
     fn now(&self) -> u64;
@@ -64,8 +69,9 @@ pub trait Core: Send + Sync {
     fn counts(&self) -> (u32, u32);
     fn stage_times(&self) -> StageTimes;
     fn checksum(&self) -> u64;
-    /// `undrained` are events taken out of the world but not yet by the host.
-    fn save(&self, undrained: &[Event]) -> Vec<u8>;
+    /// What a save holds; `undrained` are events taken out of the world but not
+    /// yet by the host.
+    fn copy(&self, undrained: &[Event]) -> SaveCopy;
     /// The same prototypes and research with nothing built; `None` if it cannot.
     fn fresh(&self) -> Option<Box<dyn Core>> {
         None

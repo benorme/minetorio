@@ -8,18 +8,18 @@
  *   Tick thread    tp_tick. One dedicated thread.
  *   View thread    tp_frame_acquire. One thread per view index; different views
  *                  may use different threads. Never blocks.
- *   Any thread     everything else, at any time, tp_world_save included.
+ *   Any thread     everything else, at any time, tp_world_copy included.
  *   tp_world_free  only once no other call on the handle is running or will be
  *                  made. Every pointer obtained from the handle dies with it.
  *
  * LOCKS (inside the core; the caller holds none)
  *   Write lock     tp_tick, for the whole tick including the frame fill, so a
  *                  reader sees the world between two ticks and never inside
- *                  one. tp_world_save takes it for a moment to hand queued
+ *                  one. tp_world_copy takes it for a moment to hand queued
  *                  actions to the world, then only reads.
  *   Read lock      tp_query_chunk, tp_query_entity, tp_query_marks,
  *                  tp_query_marks_of, tp_proto_table, tp_stats, tp_checksum,
- *                  and tp_world_save while it serialises. They run beside each
+ *                  and tp_world_copy while it copies. They run beside each
  *                  other and wait for at most the tick in progress; a tick
  *                  waits for the readers already inside. The two for marks are
  *                  asked again and again, so they take the lock several times
@@ -30,7 +30,8 @@
  *                  Of these tp_view_set is held up least: the tick takes its
  *                  lock only to copy a few numbers, so a render thread may
  *                  call it.
- *   No lock        tp_now, tp_frame_acquire, tp_abi_version, tp_last_error.
+ *   No lock        tp_now, tp_frame_acquire, tp_abi_version, tp_last_error,
+ *                  tp_copy_write, tp_copy_free.
  *
  *   A render thread should call tp_view_set, tp_frame_acquire and tp_now and
  *   nothing else: everything under "Read lock" can wait for a whole tick.
@@ -39,7 +40,7 @@
  *   Input pointers are read during the call only. Output buffers are written
  *   during the call only. The pointer from tp_frame_acquire stays valid and its
  *   bytes constant until the next tp_frame_acquire on the same view, or
- *   tp_world_free.
+ *   tp_world_free. A copy is not the world's and stays until tp_copy_free.
  *
  * ERRORS
  *   Negative results are errors. No panic crosses this boundary: a call that
@@ -502,13 +503,20 @@ int32_t  tp_last_error(uint8_t *buf, uint32_t cap);
  * takes options for tests: "demo#stress=N" adds N belt loops, "demo#panic=N"
  * fails on purpose in tick N. */
 int32_t  tp_world_from_bundle(const uint8_t *path, uint32_t len, void **out);
-/* A file written by tp_world_save or by tp_sim World::save. */
+/* A file written by tp_copy_write or by tp_sim World::save. */
 int32_t  tp_world_load(const uint8_t *path, uint32_t len, void **out);
 /* A new world with the prototypes and the research of w, and nothing built. */
 int32_t  tp_world_fresh(void *w, void **out);
-/* Holds queued actions and undrained events too. Replaces the file at once. */
-int32_t  tp_world_save(void *w, const uint8_t *path, uint32_t len);
 void     tp_world_free(void *w);
+
+/* What a save holds, queued actions and undrained events too, as the world stands
+ * between two ticks. The world waits for this call only. The copy is the
+ * caller's: it outlives the world and may be written on any thread. */
+int32_t  tp_world_copy(void *w, void **out);
+/* Writes the save into the file at path. A caller who wants the last good save
+ * kept writes beside it and renames: a file left by an error is not whole. */
+int32_t  tp_copy_write(void *copy, const uint8_t *path, uint32_t len);
+void     tp_copy_free(void *copy);
 
 /* Exactly one tick, then one new frame per view that was set. */
 int32_t  tp_tick(void *w);

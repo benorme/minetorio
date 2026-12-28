@@ -22,6 +22,8 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.core.registries.BuiltInClientRegistries;
 import net.minecraft.client.core.registries.ClientRegistries;
 import net.minecraft.client.gui.components.debug.DebugScreenDisplayer;
@@ -117,6 +119,9 @@ public final class ThroughputClient implements ClientModInitializer {
 				: new View(local, localStatics, best.surface(), level.dimension(), best.y());
 	}
 
+	/** Longer than others: whoever has just left the world should see it. */
+	public static final SystemToast.SystemToastId UNSAVED = new SystemToast.SystemToastId(15_000);
+
 	@Override
 	public void onInitializeClient() {
 		Models.register();
@@ -129,6 +134,8 @@ public final class ThroughputClient implements ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 		Interaction.register();
 		SimScreens.register();
+		SimHost.onUnsaved(why -> Minecraft.getInstance().execute(() -> SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), UNSAVED,
+				Component.literal("The factory was not saved"), Component.literal("Reason: " + why + ". Its last good save is kept."))));
 	}
 
 	/** Picks up a sim being opened, replaced or closed, and changes of level. */
