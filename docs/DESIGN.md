@@ -397,6 +397,25 @@ away over it are not there yet (the imported save has no case of them).
   closer than `SPACING` (`BeltNet::drop_near`). Nothing lines up past the mouth of an
   underground belt.
 
+**Over bare ground** (`ground.rs`, `inserter/ground.rs`), measured on 2,656 pickups at 1,737 spots
+and on 28 spots where something was then built:
+
+- An arm lays one item at its drop point and waits while an item lies in its way, whatever its hand
+  size. When the last one is taken it lays the next in the same tick. An item is in the way within
+  `ITEM_WIDTH` units on both axes, so two arms can lay side by side on one tile.
+- An arm whose pickup tile is bare takes one item a tick, in the tick it is laid if it was waiting;
+  of two waiting, the one built last. A part-filled hand leaves after `FILL_WAIT` like over a belt.
+- A machine, chest or pole built there: the items go to who builds, or with the robot to storage. A
+  belt: they go onto it where they lie. The ground turned into water or lava: they are gone. Over
+  lava an arm throws its whole hand; over water, or anything else no item can lie on, it waits. An
+  arm taken away leaves its item lying.
+
+A tile has a *pile* only while something lies there or an arm ends there. Piles sit in a table with
+free slots, are found through their chunk, and hold an inventory only to wake arms: both arms of a
+resting pair sleep and nothing visits the pile. Whether a tile can hold an item is its prototype's
+(`TileProto::holds`, from the collision mask). `World::lying_in` lists a chunk's items for a view;
+nothing tells a view yet that a list has changed.
+
 A blocked arm waits on up to three things: source (link 0), target (link 1) and its lanes. An
 arrival within `ARRIVAL_TIMER` ticks uses the wheel, a later one a lane waiter. Hand size is
 `1 + prototype + research`, capped by the player's limit and by a signal. An arm stopped by its
@@ -410,8 +429,9 @@ progress between where it began and the point it goes to.
   (`inserter.rs`, `inserter_insert`).
 - An export does not say when a part-filled hand last took something, nor which way an arm made its
   last half turn. It is restored as if it had just taken it (`inserter_restore`).
-- An arm cannot pick up from bare ground where another has dropped something. In the game an arm
-  over bare ground drops one item and waits; ours waits with a full hand.
+- On bare ground a taker with several items on its tile takes from the last slot, and of two
+  givers for one spot the one whose turn comes first lays; neither is recorded. A drill whose front
+  is bare ground waits; in the game it lays its ore there. Players cannot drop or pick up yet.
 
 ## 9. Machines (`tp-sim`)
 
