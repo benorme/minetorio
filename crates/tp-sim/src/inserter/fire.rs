@@ -107,6 +107,13 @@ impl World {
     pub fn arm_heat(&self, id: EntityId) -> Option<u64> {
         self.inserters.fire(self.inserter_row(id)?).map(|f| f.heat)
     }
+    /// The way out of a new one.
+    pub(super) fn fire_paid(&mut self, i: usize, effort: u64) {
+        if self.inserters.fire(i).is_some() {
+            let f = self.inserters.fire_mut(i);
+            f.heat = f.heat.saturating_sub(effort);
+        }
+    }
     /// Whether it has stopped for want of fuel.
     pub fn arm_is_dry(&self, id: EntityId) -> bool {
         self.inserter_row(id).and_then(|i| self.inserters.fire(i)).is_some_and(|f| f.dry)
@@ -148,7 +155,15 @@ impl World {
             let need = draw * ticks as u64;
             f.rate = draw;
             f.short = 0;
-            if !self.inv.burn(&mut self.ents, &protos, (f.fuel, f.burnt), &mut f.heat, need, (&mut self.stats, f.row)) {
+            // The next piece is lit as soon as the reserve is touched. Recorded: 2,560 J
+            // for an arm that takes 2,400 a tick at the most.
+            let c = &self.inserters.cold[i];
+            let keep = ((c.turn_step as u64 * c.turn_cost as u64 >> 16) + c.reach_step as u64 * c.reach_cost as u64) * 16 / 15;
+            if self.inv.burn(&mut self.ents, &protos, (f.fuel, f.burnt), &mut f.heat, need + keep, (&mut self.stats, f.row)) {
+                f.heat += keep;
+            } else if f.heat >= need {
+                f.heat -= need;
+            } else {
                 let go = if draw == 0 { ticks } else { (f.heat / draw).min(ticks as u64) as u32 };
                 f.heat -= draw * go as u64;
                 f.short = ticks - go;

@@ -56,6 +56,8 @@ const DONE: u8 = 8;
 /// A wake-up on the wheel is pending while standing.
 const TIMER: u8 = 16;
 const WORKING: u8 = 32;
+/// Kept in the upper bits of `Hot::lanes`: newly built, on its first way out.
+const FRESH: u8 = 1 << 7;
 /// Look at lane 1 first.
 const RIGHT_FIRST: u8 = 64;
 /// Leaves with a full hand only, and onto a belt with whole piles. Measured
@@ -234,6 +236,12 @@ pub struct ArmPose {
     pub state: ArmState,
 }
 
+/// Where the hand of a new arm starts, and its pickup point.
+fn fresh(c: &Cold) -> ((u32, i32), (u32, i32)) {
+    let home = hunt::aim(c.pickup);
+    ((home.0, (home.1 - tune::NEW_ARM_SHORT).max(0)), home)
+}
+
 /// Direction of a vector in turns from north, clockwise, and its length. Only
 /// basic arithmetic and square roots, so it gives the same answer everywhere.
 fn bearing(p: Pos) -> (f64, f64) {
@@ -366,6 +374,31 @@ impl World {
         let i = self.inserters.hot.len() - 1;
         self.inserter_refresh(i);
         self.hunt_home(i);
+        // The hand of a new one is still to be reached out.
+        let c = self.inserters.cold[i];
+        let (from, home) = fresh(&c);
+        let ticks = hunt::swing_ticks(from, home, &c);
+        let effort = hunt::effort(from, home, ticks, &c);
+        self.fire_paid(i, effort);
+        self.inserters.cold[i].draw = c.draw_idle + effort / ticks as u64;
+        let start = self.clocks.value(ClockId::WORLD);
+        let job = Job { start, end: start + ticks as u64 * CLOCK_ONE, clock: ClockId::WORLD };
+        let h = &mut self.inserters.hot[i];
+        (h.job, h.state) = (job, ToPickup as u8);
+        h.lanes |= FRESH;
+        h.flags |= WORKING;
+        self.wait_for(id, &job);
+    }
+    /// One that a builder places is not new: it stands over its pickup point.
+    pub(crate) fn inserter_settle(&mut self, i: usize) {
+        let h = &mut self.inserters.hot[i];
+        let id = h.id;
+        h.job = Job::idle(h.job.clock, CLOCK_ONE);
+        h.state = AtPickup as u8;
+        h.lanes &= !FRESH;
+        self.ents.bump_token(id);
+        self.inserter_working(i, false);
+        self.arm_heat_set(i, 0);
         self.ents.enqueue(id);
     }
 
@@ -554,7 +587,10 @@ impl World {
             h.flags &= !DONE;
             h.state += 1;
             let (end, over_belt) = (h.job.end, h.state == AtPickup as u8 && h.flags & SRC_LANE != 0);
-            if h.state == AtPickup as u8 && self.inserters.is_own(i) {
+            if h.lanes & FRESH != 0 {
+                h.lanes &= !FRESH;
+                self.hunt_home(i);
+            } else if h.state == AtPickup as u8 && self.inserters.is_own(i) {
                 self.hunt_home(i);
             } else if over_belt {
                 self.hunt_arrive(i);
@@ -1025,6 +1061,10 @@ impl World {
             AtDrop => hunt::aim(c.drop),
             ToDrop if done => hunt::aim(c.drop),
             ToPickup if done => hunt::aim(c.pickup),
+            ToPickup if h.lanes & FRESH != 0 => {
+                let (from, home) = fresh(c);
+                hunt::moved(from, home, true, gone(), c)
+            }
             ToDrop => hunt::moved(start, hunt::aim(c.drop), u.clockwise, gone(), c),
             ToPickup => hunt::moved(hunt::aim(c.drop), hunt::aim(c.pickup), !u.clockwise, gone(), c),
         };

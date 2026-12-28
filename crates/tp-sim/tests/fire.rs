@@ -51,8 +51,8 @@ fn a_new_one_makes_seven_trips_and_stops_in_mid_swing() {
     let (a, b) = (angle(&d, arm).0, stands.0);
     assert!((a as i16).wrapping_sub(b as i16).unsigned_abs() < 3000, "no jump");
     d.run(700);
-    // 300 kJ and what was left are for four trips and a bit.
-    assert_eq!(d.count(to, role::MAIN, "ratchet"), 12);
+    // 300 kJ are for eight swings and a half: four more get there, a fifth does not.
+    assert_eq!(d.count(to, role::MAIN, "ratchet"), 11);
     assert!(d.world.arm_is_dry(arm));
 }
 
@@ -203,4 +203,34 @@ fn a_player_takes_the_fuel_and_gets_it_back_with_the_arm() {
         _ => None,
     }).sum();
     assert_eq!(back, 40);
+}
+
+/// Recorded: the hand of a newly built one stands 0.7 of a tile out, reaches its
+/// pickup point in 8 ticks and burns 14 kJ for that; then it waits for free.
+#[test]
+fn a_new_one_reaches_out_first() {
+    let mut d = Driver::new(t::protos());
+    d.build("crate", 5, 4);
+    d.build("bin", 5, 6);
+    d.build("claw-coal", 5, 5);
+    let arm = loop {
+        d.run(1);
+        if d.world.entity_at(SurfaceId(0), 5, 5).is_some() {
+            break d.at(5, 5);
+        }
+    };
+    let far = |d: &Driver| angle(d, arm).1;
+    let mut seen = vec![far(&d)];
+    for _ in 0..12 {
+        d.run(1);
+        seen.push(far(&d));
+    }
+    let out = seen[12];
+    assert!((seen[0] as f64 / out as f64 - 0.7).abs() < 0.04, "{seen:?}");
+    assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+    let arrived = seen.iter().position(|&r| r == out).unwrap();
+    assert!((7..=8).contains(&arrived), "{seen:?}");
+    let left = d.world.arm_heat(arm).unwrap() / 1_000_000_000;
+    assert!((485..=486).contains(&left), "{left} kJ");
+    assert!(quiet(&mut d));
 }

@@ -191,9 +191,8 @@ impl WorldBuilder {
             return Err(Reject::Blocked);
         }
         let id = self.w.place(info, class, p.solid, self.auto_wires);
-        // It is not new and has what `burner` gives it.
         if let Some(i) = self.w.inserter_row(id) {
-            self.w.arm_heat_set(i, 0);
+            self.w.inserter_settle(i);
         }
         Ok(id)
     }
