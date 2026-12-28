@@ -1,6 +1,6 @@
 //! The real backend: a `tp_sim::World`.
 
-use crate::backend::{Core, SaveCopy, ViewParams};
+use crate::backend::{Core, SaveCopy, Telling, ViewParams};
 use crate::detail::detail;
 use crate::encode::*;
 use crate::layout::*;
@@ -372,6 +372,11 @@ impl Core for Real {
         (self.world.entities().len() as u32, nets.map(|n| n.stats().items).sum())
     }
 
+    fn tell(&self, question: &str) -> Result<Telling, String> {
+        let told = self.world.tell(self.world.read_question(question)?);
+        let protos = self.world.protos().clone();
+        Ok(Box::new(move || told.json(&protos)))
+    }
     fn stage_times(&self) -> StageTimes {
         self.world.stage_times().clone()
     }

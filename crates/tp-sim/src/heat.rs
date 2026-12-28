@@ -6,6 +6,7 @@ use crate::entity::{Class, EntityInfo, WaitKind};
 use crate::job::{job_len, ClockId, Job};
 use crate::plumbing::by_quality;
 use crate::proto::*;
+use crate::stats::Count;
 use crate::steam::Fire;
 use crate::surface::TileRect;
 use crate::tune;
@@ -117,6 +118,7 @@ impl World {
         let ash = self.protos.items[r.burning.idx()].burnt_result;
         if ash.is_some() && r.fire.burnt.is_some() {
             let st = ItemStack { item: ash, quality: r.quality, count: 1 };
+            self.count_item(r.id, Count::Made, st);
             self.inv.insert(&mut self.ents, r.fire.burnt, st, u32::MAX, None);
         }
         self.pipes.reactors[i].burning = ItemId::NONE;
@@ -135,6 +137,7 @@ impl World {
             self.sleep_link(r.id, 0, r.fire.fuel, WaitKind::InvAdd);
             return false;
         }
+        self.count_item(r.id, Count::Used, one);
         self.reactor_burn(i, one, at);
         true
     }

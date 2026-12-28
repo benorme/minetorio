@@ -232,9 +232,12 @@ fn the_builder_and_the_player_build_the_same_world() {
     fill(&mut b, &p);
     assert_eq!(b.ignored, 0);
     let mut b = b.finish();
-    assert_eq!(sums(&mut a.world, 5000), sums(&mut b, 5000));
+    // Players' building is counted, an import is not.
     a.run(1);
     b.tick();
+    tp_sim::testing::forget_stats(&mut a.world);
+    tp_sim::testing::forget_stats(&mut b);
+    assert_eq!(sums(&mut a.world, 5000), sums(&mut b, 5000));
     assert_eq!(a.world.checksum(), b.checksum());
 }
 

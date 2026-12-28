@@ -55,8 +55,7 @@ fn silent(d: &mut Driver) -> bool {
 /// part of a unit. What a pump drew from the lake counts as made.
 fn accounted(d: &mut Driver, ticks: u32) -> Vec<(u64, u64)> {
     let books = |d: &Driver| -> Vec<(u64, u64)> {
-        let rows = &d.world.stats().rows;
-        let sum = |i: usize| rows.iter().fold((0, 0), |s, r| (s.0 + r.fluid_made[i], s.1 + r.fluid_used[i]));
+        let sum = |i: usize| (d.world.stats().fluid_made(FluidId(i as u16)), d.world.stats().fluid_used(FluidId(i as u16)));
         (0..d.world.protos().fluids.len()).map(sum).collect()
     };
     let (full, then) = (d.world.fluid_totals(), books(d));
@@ -631,7 +630,7 @@ fn drills_use_and_extract_fluid() {
     let n = d.count(bin, role::MAIN, "ash");
     assert!((45..=50).contains(&n), "{n}");
     // Five units a second shrinking slowly, less one for each ore.
-    let made = d.world.stats().rows.iter().map(|r| r.fluid_made[ICHOR.idx()]).sum::<u64>();
+    let made = d.world.stats().fluid_made(ICHOR);
     assert!(made < 55 * 5 * FLUID_ONE && made > 53 * 47 * FLUID_ONE / 10, "{made}");
     let pipes = d.world.fluid_view(auger, 0).unwrap();
     assert_eq!(pipes.total_capacity, (300 + 200) * FLUID_ONE + 1, "an opening adds nothing to speak of");
@@ -945,6 +944,11 @@ fn a_mixed_world_replays_and_reloads() {
 fn the_builder_and_the_player_make_the_same_plumbing() {
     let (mut a, mut b) = (played(), imported());
     assert_eq!(b.open_joints(), 0);
+    // Players' building is counted, an import is not.
+    a.run(1);
+    b.tick();
+    tp_sim::testing::forget_stats(&mut a.world);
+    tp_sim::testing::forget_stats(&mut b);
     assert_eq!(sums(&mut a.world, 3000), sums(&mut b, 3000));
 }
 

@@ -27,6 +27,20 @@ macro_rules! int_field {
 }
 int_field!(u8 u16 u32 u64 i32 bool);
 
+impl Field for u128 {
+    fn put(&self, w: &mut Writer) {
+        w.u64(*self as u64);
+        w.u64((*self >> 64) as u64);
+    }
+    fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
+        Ok(r.u64()? as u128 | (r.u64()? as u128) << 64)
+    }
+    fn feed(&self, h: &mut Hasher64) {
+        h.u64(*self as u64);
+        h.u64((*self >> 64) as u64);
+    }
+}
+
 impl Field for Pos {
     fn put(&self, w: &mut Writer) {
         w.i32(self.x);
@@ -98,7 +112,7 @@ impl<T: Field> Field for Slab<T> {
     }
 }
 
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
 
 /// Every saved column of [`Combat`], in order.
 macro_rules! columns {
@@ -106,7 +120,7 @@ macro_rules! columns {
         $m!(
             now, tuning, settings, body_specs, shot_specs, patch_specs, ammo_specs, turret_specs, creature_specs,
             nest_specs, forces, bodies, hurts, creatures, turrets, nests, gates, groups, shots, patches, chunks,
-            produced, emitted, absorbed
+            produced, emitted, absorbed, taken
         )
     };
 }

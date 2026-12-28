@@ -27,6 +27,7 @@ use crate::inventory::Inventories;
 use crate::plumbing::Pipes;
 use crate::proto::Prototypes;
 use crate::snap::Snap;
+use crate::stats::Count;
 use crate::space_docks::{thrust_of, BayRow, CollectorRow, DockRow, SiloRow, ThrusterRow};
 use crate::surface::{Surface, TileRect};
 use crate::world::World;
@@ -571,6 +572,7 @@ impl World {
         let info = EntityInfo { pos: Pos::new(0, 0), proto: start.hub, surface, dir: Dir::N, quality: protos.plain(), force };
         let id = self.place(info, protos.class_of(start.hub), hub.solid, true);
         let EntityInfo { pos, proto, dir, quality, .. } = info;
+        self.count_entity(Count::Built, surface, force, proto);
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
         for &(item, count) in &start.items {
             self.dock_put(id, ItemStack { item, quality: protos.plain(), count });

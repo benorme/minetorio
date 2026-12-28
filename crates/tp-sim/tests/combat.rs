@@ -566,6 +566,8 @@ fn built_and_played_worlds_are_the_same() {
     // The worm covers the chest that was there and the one built later.
     d.run(1);
     w.tick();
+    tp_sim::testing::forget_stats(&mut d.world);
+    tp_sim::testing::forget_stats(&mut w);
     for _ in 0..1000 {
         assert_eq!(w.checksum(), d.world.checksum());
         w.tick();

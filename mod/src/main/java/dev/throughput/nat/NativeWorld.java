@@ -312,7 +312,31 @@ public final class NativeWorld implements AutoCloseable {
 	}
 
 	public static final List<String> STAGES = List.of("actions", "power", "deadlines", "belts", "wake", "fluids", "circuits", "trains", "robots",
-			"combat", "space");
+			"combat", "space", "statistics");
+
+	/**
+	 * The answer to a question about the statistics, as JSON; how to ask is in {@code scripts/README.md}. Waits for a tick that is
+	 * running, so not for the threads that draw or tick.
+	 *
+	 * @throws IllegalArgumentException for a question it does not understand, saying why
+	 */
+	public String statistics(String question) {
+		try (Arena arena = Arena.ofConfined()) {
+			MemorySegment q = utf8(arena, question);
+
+			for (int cap = 1 << 18;; cap *= 4) {
+				MemorySegment buf = arena.allocate(cap);
+				int size = cap;
+				int n = call(w -> lib.statistics(w, q, (int) q.byteSize(), buf, size));
+
+				if (n >= 0) {
+					return n == 0 ? "{}" : new String(buf.asSlice(0, n).toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8);
+				} else if (n != Layout.E_SMALL) {
+					throw new IllegalArgumentException(lib.lastError());
+				}
+			}
+		}
+	}
 
 	public Stats stats() {
 		MemorySegment s = query(256, (w, buf, cap) -> lib.stats(w, buf, cap));

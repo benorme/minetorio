@@ -47,6 +47,7 @@ final class Native {
 	private final MethodHandle playerForce;
 	private final MethodHandle querySeen;
 	private final MethodHandle stats;
+	private final MethodHandle statistics;
 
 	Native(Path library) {
 		this.lookup = SymbolLookup.libraryLookup(library, Arena.global());
@@ -91,6 +92,7 @@ final class Native {
 		this.playerForce = bind("tp_player_force", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT), false);
 		this.querySeen = bind("tp_query_seen", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BYTE, JAVA_SHORT, ADDRESS, JAVA_INT), false);
 		this.stats = bind("tp_stats", buffer, false);
+		this.statistics = bind("tp_statistics", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false);
 	}
 
 	private MethodHandle bind(String name, FunctionDescriptor type, boolean critical) {
@@ -267,6 +269,14 @@ final class Native {
 	int playerForce(MemorySegment w, short player) {
 		try {
 			return (int) this.playerForce.invokeExact(w, player);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int statistics(MemorySegment w, MemorySegment question, int len, MemorySegment buf, int cap) {
+		try {
+			return (int) this.statistics.invokeExact(w, question, len, buf, cap);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}

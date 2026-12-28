@@ -585,6 +585,11 @@ fn the_builder_and_the_player_build_the_same_railway() {
     let mut w = b.finish();
     for t in 0..8000 {
         (w.tick(), d.world.tick());
+        if t == 0 {
+            // Players' building is counted, an import is not.
+            tp_sim::testing::forget_stats(&mut w);
+            tp_sim::testing::forget_stats(&mut d.world);
+        }
         assert_eq!(w.checksum(), d.world.checksum(), "tick {t}");
     }
 }
