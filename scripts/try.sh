@@ -1,0 +1,65 @@
+#!/bin/bash
+# Runs tests of a commit on GitHub's machines, each on one of its own, and waits for them. Nothing is computed here.
+#
+#     scripts/try.sh <commit> <line>...
+#     scripts/try.sh land/belts-carry "game -Ponly=PlacingClientTest" "java" "rust -p tp-sim -p tp-ffi"
+#
+# Logs and pictures land in local/try/<name>/<line's number>/. Ends with 0 if all passed. The commit becomes public.
+# Not there: the owner's factory, Factorio, a graphics chip. So no real save, no measuring of time.
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+[ $# -ge 2 ] || { sed -n '2,8p' "$0"; exit 2; }
+commit=$(git -C "$root" rev-parse --verify "$1^{commit}") || exit 2
+shift
+g() { git -C "$root" "$@"; }
+
+g fetch -q origin main || exit 2
+if g diff "origin/main...$commit" | grep -a '^+' | grep -anE '/Users/|/home/[a-z]|/private/(tmp|var)|/var/folders' | cut -c1-160 | head -5 | grep .; then
+	echo "Not sent: these lines name a folder of somebody's computer, and the repository is public."
+	exit 2
+fi
+
+name=$(date +%m%d-%H%M%S)-$(g rev-parse --short "$commit")-$$
+index=$(mktemp -d "${TMPDIR:-/tmp}/try.XXXXXX") || exit 2
+trap 'rm -rf "$index"' EXIT
+export GIT_INDEX_FILE=$index/index
+g read-tree "$commit"
+printf '%s\n' "$@" >"$index/try"
+put() { g update-index --add --cacheinfo "$1,$(g hash-object -w "$2"),$3"; }
+put 100644 "$index/try" .github/try
+put 100644 "$root/.github/workflows/try.yml" .github/workflows/try.yml
+put 100755 "$root/scripts/try_there.sh" scripts/try_there.sh
+sent=$(g commit-tree -p "$commit" -m "Try: $*" "$(g write-tree)") || exit 2
+unset GIT_INDEX_FILE
+g push -q origin "$sent:refs/heads/try/$name" || exit 2
+echo "sent $(g rev-parse --short "$commit") as try/$name, $# to run"
+
+out=$(g rev-parse --path-format=absolute --git-common-dir)/../local/try/$name
+mkdir -p "$out" && out=$(cd "$out" && pwd)
+ends=$(($(date +%s) + ${TRY_MINUTES:-60} * 60))
+failed=0 done=" "
+while [ "$(wc -w <<<"$done")" -lt $# ] && [ "$(date +%s)" -lt $ends ]; do
+	sleep 20
+	for ref in $(g ls-remote origin "refs/results/try/$name/*" | cut -f2); do
+		n=${ref##*/}
+		case $done in *" $n "*) continue ;; esac
+		g fetch -q origin "$ref" || continue
+		mkdir -p "$out/$n" && g archive FETCH_HEAD | tar -x -C "$out/$n" || continue
+		done="$done$n "
+		line=${*:$((n + 1)):1}
+		if [ "$(cat "$out/$n/exit" 2>/dev/null)" = 0 ]; then
+			echo "PASS  $line  ($out/$n)"
+		else
+			failed=1
+			echo "FAIL  $line  ($out/$n/log)"
+			grep -aE 'FAILED|panicked|AssertionError|Exception|error:|What went wrong' "$out/$n/log" 2>/dev/null | head -8 | cut -c1-200
+		fi
+		g push -q origin ":$ref"
+	done
+done
+if [ "$(wc -w <<<"$done")" -lt $# ]; then
+	echo "FAIL  not all came back in time; look at the repository's Actions page, branch try/$name"
+	exit 1
+fi
+g push -q origin ":refs/heads/try/$name"
+exit $failed
