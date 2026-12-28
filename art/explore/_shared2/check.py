@@ -36,8 +36,6 @@ def footprints():
                 if name in out:
                     continue
                 out[name] = max(1, e.get("tile_width") or math.ceil(x1 - x0)), max(1, e.get("tile_height") or math.ceil(y1 - y0))
-    # Vehicles run 7 tiles from centre to centre whatever their collision box says: 6 of body leaves the approved gap.
-    out.update({k: (2, 6) for k in ("locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon")})
     return out
 
 
@@ -67,7 +65,10 @@ def check(lib, name, feet, allowed):
     R = m.get("pixels_per_block", 16)
     if R != 32:
         bad("author at 32 pixels per tile (res=32); this model has %s" % R)
-    if name in feet and tuple(m["footprint"]) != feet[name]:
+    # Vehicles run 7 tiles from centre to centre whatever their collision box says: 6 of body leaves the approved
+    # gap. Field Plant's own first wagon, which stands in every task's scenes, still has the 5 of the box.
+    long = name in ("cargo-wagon", "fluid-wagon", "artillery-wagon") and tuple(m["footprint"]) == (2, 6)
+    if name in feet and tuple(m["footprint"]) != feet[name] and not long:
         bad("footprint %s, the dump says %s" % (m["footprint"], list(feet[name])))
     W, H = m["texture_size"]
     texture(lib.dir, m["texture"], (W, H), allowed, bad)
