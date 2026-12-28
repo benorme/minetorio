@@ -704,8 +704,6 @@ chord between its joints, its frames turned to the line; the core sends the angl
 
 - The renderer does not use sections yet. It reads through `nat/Frame.java`, a stopgap that lays
   all sections end to end each time, and rebuilds everything every frame.
-- Robots, carriages, signals, stalls, wires and connected track reach Java and are not drawn
-  (`Frame.java`, `DynamicRenderer.java`).
 - `SimHost.forceOf` puts every player on force 0, saying the core does not name its forces;
   table 20 now does. Force 0 is right for the present save.
 - `SimHost.push` accepts world actions only, none of the tags from 40 up.

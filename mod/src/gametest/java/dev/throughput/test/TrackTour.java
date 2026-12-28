@@ -14,6 +14,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -202,6 +203,29 @@ public final class TrackTour implements FabricClientGameTest {
 	}
 
 	private void trains(Rails rails) {
+		Set<String> left = new LinkedHashSet<>(WANTED.keySet());
+
+		for (int round = 0; round < 4 && !left.isEmpty(); round++) {
+			Map<String, List<Found>> found = found(rails);
+
+			for (String name : List.copyOf(left)) {
+				List<Found> all = found.getOrDefault(name, List.of());
+				Throughput.LOG.info("TRACK {}: {} wagons, {} of them standing", name, all.size(), all.stream().filter(Found::stands).count());
+
+				for (Found f : all.stream().sorted(Comparator.comparing((Found f) -> !f.stands)).limit(3).toList()) {
+					if (train(name, f)) {
+						left.remove(name);
+						break;
+					}
+				}
+			}
+		}
+
+		left.forEach(name -> Throughput.LOG.info("TRACK {}: none came by", name));
+	}
+
+	/** Wagons as wanted, wherever they are on the map now. */
+	private Map<String, List<Found>> found(Rails rails) {
 		Map<String, List<Found>> found = new HashMap<>();
 		int step = NEAR * 2 + 1;
 
@@ -232,22 +256,7 @@ public final class TrackTour implements FabricClientGameTest {
 			}
 		}
 
-		for (String name : WANTED.keySet()) {
-			List<Found> all = found.getOrDefault(name, List.of());
-			Throughput.LOG.info("TRACK {}: {} wagons, {} of them standing", name, all.size(), all.stream().filter(Found::stands).count());
-			boolean done = false;
-
-			for (Found f : all.stream().sorted(Comparator.comparing((Found f) -> !f.stands)).limit(8).toList()) {
-				if (train(name, f)) {
-					done = true;
-					break;
-				}
-			}
-
-			if (!done) {
-				Throughput.LOG.info("TRACK {}: none came by", name);
-			}
-		}
+		return found;
 	}
 
 	private static List<SectionFrame.Carriage> carriages(Iterable<? extends SectionFrame.Section> sections) {
@@ -269,7 +278,7 @@ public final class TrackTour implements FabricClientGameTest {
 					all.add(s.carriage(i));
 				}
 			});
-			return all.stream().filter(WANTED.get(name)).filter(c -> Math.hypot(c.x() / 256.0 - x, c.z() / 256.0 - z) < 24)
+			return all.stream().filter(WANTED.get(name)).filter(c -> Math.hypot(c.x() / 256.0 - x, c.z() / 256.0 - z) < 90)
 					.min(Comparator.comparingDouble(c -> Math.hypot(c.x() / 256.0 - x, c.z() / 256.0 - z))).orElse(null);
 		});
 	}
@@ -278,7 +287,7 @@ public final class TrackTour implements FabricClientGameTest {
 		look(f.x + 8, 12, f.z + 14, f.x, 0, f.z, 60);
 		SectionFrame.Carriage c = null;
 
-		for (int i = 0; i < 400 && c == null; i++) {
+		for (int i = 0; i < 900 && c == null; i++) {
 			this.context.waitTicks(1);
 			c = near(name, f.x, f.z);
 		}

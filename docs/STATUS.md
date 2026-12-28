@@ -58,9 +58,9 @@ Things that will bite when merging:
    a look at a real factory in it. `local/handoff/agents/production-art.md` lists what the
    game must do that the model format cannot say (parts to hide, tint or drive).
    `fp-stubs`, a refit of six older models to the wider pipe, waits for the owner's yes.
-3. **Track:** the rule for curves, diagonals, turnouts and raised track is in `art/field/TRACK.md`, with
-   the numbers in `track.json`. The game does not use it yet: `TrackPath` in the mod and the core's own line for trains
-   both run up to 2 px beside it. Take the line from the table by share of distance; piece lengths must not change.
+3. **Track** is laid in the game by the rule in `art/field/TRACK.md`, and trains are shown on its line
+   (`land/track-in-game`). The state keeps a line of its own, up to 2 px beside it (`docs/DESIGN.md` §18).
+   Open: a simpler version of track for far away, for the owner to decide.
 4. **What the owner asked for after the demo and does not have yet:** walls that
    connect, Minecraft's own water with deep lakes, a more natural world, mod machines in an
    ordinary world and vanilla blocks in a factory world. (One outline a machine and
