@@ -230,14 +230,14 @@ pub fn check_world(mut args: Args) -> Outcome {
     // --- fluids ---
     let mut wet = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
     let (full, books, then) = (wet.fluid_totals(), fluid_books(&wet), cycles(&wet));
-    let edge = run_watched(&mut wet, RUN);
+    let given = run_watched(&mut wet, RUN);
     println!("fluid in units over {RUN} ticks: change, and what the books do not explain");
-    let rows = fluid_ledger(&wet, &full, &books, &edge);
+    let rows = fluid_ledger(&wet, &full, &books);
     for (name, change, gap) in &rows {
         println!("  {name:<24} {:>14.1} {:>14.4}", *change as f64 / 65536.0, *gap as f64 / 65536.0);
     }
     say("fluids are conserved", rows.iter().all(|r| r.2 == 0));
-    println!("generators gave {:.1} MJ", edge.given as f64 / 1e12);
+    println!("generators gave {:.1} MJ", given as f64 / 1e12);
     let [all, busy, done] = fluid_crafters(&wet, &then);
     println!("{all} machines with fluid ingredients: {busy} at work after {RUN} ticks, {done} finished two crafts or more");
     println!("power after {RUN} ticks");
@@ -373,48 +373,30 @@ pub fn power(mut args: Args) -> Outcome {
 
 // --- fluids -------------------------------------------------------------------
 
-/// What offshore pumps drew from the ground, by fluid in 1/65536 unit, which is
-/// in no statistics, and the energy generators gave, micro-joules.
-#[derive(Default)]
-struct FluidEdge {
-    drawn: BTreeMap<FluidId, u64>,
-    given: u64,
-}
-
-fn run_watched(w: &mut World, ticks: u64) -> FluidEdge {
-    let mut e = FluidEdge::default();
-    let protos = w.protos().clone();
+/// Runs, and adds up what the generators gave.
+fn run_watched(w: &mut World, ticks: u64) -> u64 {
     let of = |c: Class| -> Vec<EntityId> {
         w.entities().iter().map(|x| x.0).filter(|i| w.entities().locate(*i).is_some_and(|l| l.0 == c)).collect()
     };
-    let takes = |id: &EntityId| {
-        let p = w.entities().info(*id).map(|i| i.proto);
-        p.is_some_and(|p| protos.entities[p.idx()].fluid_boxes.iter().any(|b| b.role != 2))
-    };
-    let (mut offshore, generators) = (of(Class::Pump), of(Class::Generator));
-    offshore.retain(|p| !takes(p));
+    let generators = of(Class::Generator);
     let mut events = Vec::new();
+    let mut given = 0;
     for _ in 0..ticks {
         w.tick();
         w.drain_events(&mut events);
         events.clear();
-        for &p in &offshore {
-            if let Some(v) = w.fluid_view(p, 0) {
-                *e.drawn.entry(v.fluid).or_default() += w.pump_moved(p).unwrap_or(0);
-            }
-        }
-        e.given += generators.iter().filter_map(|g| w.generator_view(*g)).map(|v| v.given).sum::<u64>();
+        given += generators.iter().filter_map(|g| w.generator_view(*g)).map(|v| v.given).sum::<u64>();
     }
-    e
+    given
 }
 
-/// What each fluid gained or lost, and how much of that neither the statistics
-/// nor the offshore pumps account for, in 1/65536 unit.
-fn fluid_ledger(w: &World, before: &[u64], books: &[i128], e: &FluidEdge) -> Vec<(String, i128, i128)> {
+/// What each fluid gained or lost, and how much of that the statistics do not
+/// account for, in 1/65536 unit. What an offshore pump draws counts as made.
+fn fluid_ledger(w: &World, before: &[u64], books: &[i128]) -> Vec<(String, i128, i128)> {
     let (now, made) = (w.fluid_totals(), fluid_books(w));
     let row = |(i, (name, _)): (usize, (&str, &tp_sim::proto::FluidProto))| {
         let change = now[i] as i128 - before[i] as i128;
-        let known = made[i] - books[i] + e.drawn.get(&FluidId(i as u16)).copied().unwrap_or(0) as i128;
+        let known = made[i] - books[i];
         (change != 0 || known != 0).then(|| (name.to_string(), change, change - known))
     };
     w.protos().fluids.iter().enumerate().filter_map(row).collect()
@@ -461,8 +443,8 @@ pub fn made(mut args: Args) -> Outcome {
         let (item, fluid) = (|i: usize| p.items.name(i).to_string(), |i: usize| p.fluids.name(i).to_string());
         for r in &w.stats().rows {
             println!(
-                "{{\"tick\":{},\"surface\":{},\"force\":{},\"made\":{{{}}},\"used\":{{{}}},\"fluid_made\":{{{}}},\"fluid_used\":{{{}}}}}",
-                w.now(), r.surface.0, r.force.0, list(&r.made, &item), list(&r.used, &item), list(&r.fluid_made, &fluid), list(&r.fluid_used, &fluid)
+                "{{\"tick\":{},\"surface\":{},\"name\":{:?},\"force\":{},\"made\":{{{}}},\"used\":{{{}}},\"fluid_made\":{{{}}},\"fluid_used\":{{{}}}}}",
+                w.now(), r.surface.0, w.surface_info(r.surface).map_or("", |s| s.0), r.force.0, list(&r.made, &item), list(&r.used, &item), list(&r.fluid_made, &fluid), list(&r.fluid_used, &fluid)
             );
         }
         let mut states: BTreeMap<(u16, String), u32> = BTreeMap::new();

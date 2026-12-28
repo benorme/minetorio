@@ -8,7 +8,7 @@ use tp_sim::testing::Driver;
 use tp_sim::*;
 
 const S: SurfaceId = SurfaceId(0);
-const Q: QualityId = QualityId(0);
+const Q: QualityId = testing::PLAIN;
 const ALL: TileRect = TileRect { x0: -2000, y0: -2000, w: 4000, h: 4000 };
 
 fn obstacles(d: &mut Driver, tiles: &[(i32, i32)], on: bool) {

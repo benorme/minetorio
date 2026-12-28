@@ -563,16 +563,17 @@ impl World {
                 new[((y - area.y0) * CHUNK + x - area.x0) as usize] = t;
             }
             self.surfaces[surface.idx()].set_tiles(cx, cy, &new);
+            self.ground_changed(surface, cx, cy, &old, &new);
             self.platform_tiles(p, cx, cy, &old, &new);
             self.events.push(Event::TilesChanged { surface, cx, cy });
         }
         let Some(hub) = protos.entities.get(start.hub.idx()) else { return self.weigh_platform(p) };
-        let info = EntityInfo { pos: Pos::new(0, 0), proto: start.hub, surface, dir: Dir::N, quality: QualityId(0), force };
+        let info = EntityInfo { pos: Pos::new(0, 0), proto: start.hub, surface, dir: Dir::N, quality: protos.plain(), force };
         let id = self.place(info, protos.class_of(start.hub), hub.solid, true);
         let EntityInfo { pos, proto, dir, quality, .. } = info;
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
         for &(item, count) in &start.items {
-            self.dock_put(id, ItemStack { item, quality: QualityId(0), count });
+            self.dock_put(id, ItemStack { item, quality: protos.plain(), count });
         }
     }
 

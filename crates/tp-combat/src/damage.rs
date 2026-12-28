@@ -117,7 +117,7 @@ impl Combat {
     /// Bodies whose box is within `radius` of a point, by id.
     fn around(&self, surface: u16, at: Pos, radius: u32, force: u8, reckless: bool, out: &mut Vec<u32>) {
         let area = Rect::around(at, radius as i32 + self.max_half);
-        for plane in 0..4 {
+        for plane in 0..class::COUNT {
             self.index.in_rect(surface, plane, area, |id, n| {
                 let near = gap2(at, Pos::default(), n.pos, n.half) <= sq(radius);
                 if near && (reckless || self.hostile(force, n.force)) {
@@ -137,7 +137,7 @@ impl Combat {
         };
         let len2 = dist2(a, b).max(1) as i128;
         let (dx, dy) = ((b.x - a.x) as i128, (b.y - a.y) as i128);
-        for plane in 0..4 {
+        for plane in 0..class::COUNT {
             self.index.in_rect(surface, plane, area, |id, n| {
                 let (px, py) = ((n.pos.x - a.x) as i128, (n.pos.y - a.y) as i128);
                 let (along, off) = (px * dx + py * dy, px * dy - py * dx);
