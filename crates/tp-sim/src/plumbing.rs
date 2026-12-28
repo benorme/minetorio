@@ -68,7 +68,8 @@ state_struct! {
         /// For recipes that say which boxes they use: for each fluid ingredient,
         /// then each fluid product, the number of the input or output box, from
         /// zero. A side that names none is empty: it uses the boxes in order,
-        /// and a single fluid all of them (see `Prototypes::opens_all`).
+        /// and those that are over belong to its first fluid (see
+        /// `Prototypes::openings_of`).
         pub recipe_boxes: BTreeMap<RecipeId, (Vec<u8>, Vec<u8>)>,
     }
 }
@@ -127,36 +128,40 @@ impl Prototypes {
             c => c,
         }
     }
-    /// The box a recipe's `k`-th fluid ingredient or product uses.
+    /// Which of the `side` boxes on one side of a machine a recipe's `k`-th fluid
+    /// ingredient or product uses, counted from zero. Unless the recipe names
+    /// them, its first fluid has those that are over as well, and the next ones
+    /// move up: measured on 122 pairs of a recipe and a machine.
+    pub fn openings_of(&self, r: RecipeId, output: bool, k: usize, side: usize) -> std::ops::Range<usize> {
+        let named = self.plumbing.recipe_boxes.get(&r).map(|b| if output { &b.1 } else { &b.0 });
+        if let Some(b) = named.filter(|b| !b.is_empty()) {
+            return b.get(k).map_or(0..0, |&b| b as usize..b as usize + 1);
+        }
+        let fluids = self.recipes.get(r.idx()).map_or(0, |p| if output { p.fluids_out.len() } else { p.fluids_in.len() });
+        let over = side.saturating_sub(fluids);
+        if k == 0 { 0..over + 1 } else { k + over..k + over + 1 }
+    }
+    /// The boxes that a recipe's `k`-th fluid ingredient or product uses.
+    fn recipe_boxes<'a>(&self, plan: &'a [NodePlan], r: RecipeId, output: bool, k: usize) -> impl Iterator<Item = usize> + 'a {
+        let on_side = move |b: &NodePlan| if output { b.gives } else { b.takes };
+        let which = self.openings_of(r, output, k, plan.iter().filter(|b| on_side(b)).count());
+        plan.iter().enumerate().filter(move |(_, b)| on_side(b)).enumerate().filter(move |(i, _)| which.contains(i)).map(|(_, b)| b.0)
+    }
+    /// The first of them, at which the machine's own stock is.
     fn recipe_box(&self, plan: &[NodePlan], r: RecipeId, output: bool, k: usize) -> Option<usize> {
-        let k = match self.named_boxes(r, output) {
-            Some(boxes) => *boxes.get(k)? as usize,
-            None => k,
-        };
-        plan.iter().enumerate().filter(|(_, b)| if output { b.gives } else { b.takes }).nth(k).map(|b| b.0)
+        self.recipe_boxes(plan, r, output, k).next()
     }
-    fn named_boxes(&self, r: RecipeId, output: bool) -> Option<&[u8]> {
-        let (ins, outs) = self.plumbing.recipe_boxes.get(&r)?;
-        Some(if output { &outs[..] } else { &ins[..] }).filter(|b| !b.is_empty())
-    }
-    /// The only fluid on one side of a recipe can use every opening on that side
-    /// of the machine, unless the recipe names its box.
-    fn opens_all(&self, r: RecipeId, output: bool) -> bool {
-        let n = self.recipes.get(r.idx()).map_or(0, |p| if output { p.fluids_out.len() } else { p.fluids_in.len() });
-        n == 1 && self.named_boxes(r, output).is_none()
-    }
-    /// What box `b` of a crafter holds under a recipe; `None` if it is unused.
-    fn crafter_box(&self, plan: &[NodePlan], r: RecipeId, b: usize) -> Option<FluidId> {
+    /// Whose box `b` of a crafter is under a recipe: the side, true for products,
+    /// and the number of the fluid on it. `None` if it is unused.
+    fn crafter_box(&self, plan: &[NodePlan], r: RecipeId, b: usize) -> Option<(bool, usize)> {
         let p = self.recipes.get(r.idx())?;
-        if plan[b].takes && self.opens_all(r, false) {
-            return Some(p.fluids_in[0].fluid);
-        }
-        if plan[b].gives && self.opens_all(r, true) {
-            return Some(p.fluids_out[0].fluid);
-        }
-        let find = |out: bool, n: usize| (0..n).find(|&k| self.recipe_box(plan, r, out, k) == Some(b));
-        let taken = find(false, p.fluids_in.len()).map(|k| p.fluids_in[k].fluid);
-        taken.or_else(|| find(true, p.fluids_out.len()).map(|k| p.fluids_out[k].fluid))
+        let find = |out: bool, n: usize| (0..n).find(|&k| self.recipe_boxes(plan, r, out, k).any(|a| a == b)).map(|k| (out, k));
+        find(false, p.fluids_in.len()).or_else(|| find(true, p.fluids_out.len()))
+    }
+    /// What it holds.
+    fn crafter_fluid(&self, plan: &[NodePlan], r: RecipeId, b: usize) -> Option<FluidId> {
+        let p = self.recipes.get(r.idx())?;
+        self.crafter_box(plan, r, b).map(|(out, k)| if out { p.fluids_out[k].fluid } else { p.fluids_in[k].fluid })
     }
     pub(crate) fn default_temp(&self, f: FluidId) -> i32 {
         self.fluids.get(f.idx()).map_or(0, |p| centi(p.default_temp))
@@ -487,13 +492,12 @@ impl World {
         let Some((Class::Crafter, i)) = self.ents.locate(id) else { return tune::PORT_VOLUME };
         let recipe = self.crafter_recipe(i);
         let Some(r) = self.protos.recipes.get(recipe.idx()) else { return tune::PORT_VOLUME };
-        let ins = r.fluids_in.iter().enumerate().map(|(k, f)| (false, k, f.amount));
-        let outs = r.fluids_out.iter().enumerate().map(|(k, f)| (true, k, f.amount));
-        let here = |&(output, k, _): &(bool, usize, u64)| {
-            let side = if output { plan[b].gives } else { plan[b].takes };
-            side && (self.protos.opens_all(recipe, output) || self.protos.recipe_box(plan, recipe, output, k) == Some(b))
+        let craft = match self.protos.crafter_box(plan, recipe, b) {
+            Some((true, k)) => r.fluids_out[k].amount,
+            Some((false, k)) => r.fluids_in[k].amount,
+            None => 0,
         };
-        ins.chain(outs).find(here).map_or(0, |f| f.2).max(tune::PORT_VOLUME)
+        craft.max(tune::PORT_VOLUME)
     }
 
     /// Volume of the box that takes a crafter's `k`-th fluid product, or of all
@@ -501,10 +505,7 @@ impl World {
     pub(crate) fn crafter_output_volume(&self, i: usize, k: usize) -> u64 {
         let info = self.ents.info(self.crafters.hot[i].id).expect("row without entity");
         let (plan, recipe) = (&self.protos.plans[info.proto.idx()], self.crafter_recipe(i));
-        if self.protos.opens_all(recipe, true) {
-            return plan.iter().filter(|b| b.gives).map(|b| b.capacity).sum();
-        }
-        self.protos.recipe_box(plan, recipe, true, k).map_or(0, |b| plan[b].capacity)
+        self.protos.recipe_boxes(plan, recipe, true, k).map(|b| plan[b].capacity).sum()
     }
 
     fn point(&self, info: &EntityInfo, mirrored: bool, port: &PipePort) -> Point {
@@ -584,7 +585,7 @@ impl World {
     fn box_filter(&self, info: &EntityInfo, b: usize, recipe: RecipeId, drawn: FluidId) -> Option<FluidId> {
         let plan = &self.protos.plans[info.proto.idx()];
         match &self.protos.entities[info.proto.idx()].data {
-            EntityData::Crafter { .. } => self.protos.crafter_box(plan, recipe, b),
+            EntityData::Crafter { .. } => self.protos.crafter_fluid(plan, recipe, b),
             EntityData::Pump { .. } if !plan.iter().any(|b| b.takes) => Some(drawn),
             _ => Some(plan[b].filter),
         }
@@ -653,10 +654,10 @@ impl World {
                 max_extent: if limit == 0 { u32::MAX } else { limit },
             });
             self.pipes.runs.data[run + b] = node.0;
-            if class == Class::Crafter && protos.opens_all(recipe, !p.takes) {
-                // All openings of the side lead to the same stock.
-                let twin = (0..b).find(|&a| plan[a].takes == p.takes).and_then(|a| self.pipes.node(id, a));
-                if let Some(twin) = twin {
+            if class == Class::Crafter {
+                // All openings of a fluid lead to the same stock.
+                let first = protos.crafter_box(plan, recipe, b).and_then(|(out, k)| protos.recipe_box(plan, recipe, out, k));
+                if let Some(twin) = first.filter(|&a| a < b).and_then(|a| self.pipes.node(id, a)) {
                     self.pipes.net.connect(node, twin).expect("the same fluid");
                 }
             }
