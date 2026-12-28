@@ -559,9 +559,12 @@ the three buffers was last written. Velocities are units moved in the last tick,
 extrapolation. The core knows no belt height: an item's `y` is a nominal deck.
 
 **Chunk query.** 1024 tile ids, then four counted lists: entities (18 bytes, with a `shape` code
-for belt curve, underground end, or joined sides), ore, wires (copper, red, green), and track
-(both ends, their directions and layers, kind). Wires and track that touch several chunks are
-listed by each.
+for belt curve, underground end, joined sides, or the way a cliff runs), ore, wires (copper, red,
+green), and track (both ends, their directions and layers, kind). Wires and track that touch
+several chunks are listed by each. Positions are those of the footprint on its tiles, except for
+cliffs: the rim of a crater lies off the grid, and is told as it lies. The world keeps the ways of
+its cliffs in a table of their own (`World::cliffs`), read when a chunk is asked for and by nothing
+in the tick.
 
 **Entity query.** A head (class, state, progress, a class-independent status), the inventories
 with their slots, and a list of facts `{key, unit, value i64}`. The unit says how to print a
