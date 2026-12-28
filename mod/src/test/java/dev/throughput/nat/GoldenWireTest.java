@@ -340,7 +340,7 @@ class GoldenWireTest {
 				new SimEvent.EntityHurt(ENTITY, SURFACE, X, Z),
 				new SimEvent.EntityMended(ENTITY),
 				new SimEvent.EntityDestroyed(ENTITY, SURFACE, 0x090A, X, Z, 2),
-				new SimEvent.CreatureDied(SURFACE, 0x090A, X, Z, 1),
+				new SimEvent.CreatureDied(SURFACE, 0x090A, X, Z, 1, 0x2F303132, 33, 0x3435),
 				new SimEvent.GateMoved(ENTITY, true),
 				new SimEvent.ChunksSeen(ENTITY, SURFACE, -6, 7, 3),
 				new SimEvent.PlatformCreated(7, SURFACE),

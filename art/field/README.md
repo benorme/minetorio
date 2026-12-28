@@ -457,7 +457,8 @@ sheets with the limb drawn on them.
 
 The biters' nest takes 281 / 89, the spitters' 318 / 108, an asteroid's chunk 9 to 33 near.
 
-Until the mod knows `step` and `lod` (TPMODEL.md), all of these are in `states.UNUSED`: the jar does not carry them yet.
+The mod draws what moves about as herds (`Herd`, `herd.vsh`): one mesh near and one far to a sort, walked by the graphics chip. That
+allows a part one motion of its own on a body that bobs in time with its legs; `HerdMesh` refuses a model that asks for more.
 
 1. Walking is `step`, by `travel` alone, so the graphics chip can do all of it: a creature at rest changes nothing. Three
    legs of a beetle always stand. Give each creature some `travel` of its own to begin with, or a swarm walks in step.

@@ -40,14 +40,14 @@ pub fn add(mut p: Prototypes) -> Prototypes {
         BodySpec { blocks: true, ..body(100, 120, class::STRUCTURE, 4) },
     ];
     let shots = vec![
-        shot(vec![hit(0, 6, 0)]),
-        shot(vec![hit(1, 12, 0)]),
-        ShotSpec { speed: 80 * 256, lead: true, patch: PatchSpecId(0), ..shot(vec![hit(1, 3, 2 * TILE)]) },
+        ShotSpec { look: look::BULLET, ..shot(vec![hit(0, 6, 0)]) },
+        ShotSpec { look: look::RAY, ..shot(vec![hit(1, 12, 0)]) },
+        ShotSpec { look: look::FLAME, speed: 80 * 256, lead: true, patch: PatchSpecId(0), ..shot(vec![hit(1, 3, 2 * TILE)]) },
         shot(vec![hit(0, 7, 0)]),
         shot(vec![hit(0, 15, 0)]),
-        ShotSpec { speed: 70 * 256, ..shot(vec![hit(2, 9, TILE)]) },
+        ShotSpec { look: look::SPIT, speed: 70 * 256, ..shot(vec![hit(2, 9, TILE)]) },
         // A shell, which spares nobody.
-        ShotSpec { speed: 256 * 256, ..shot(vec![Hit { reckless: true, ..hit(0, 100, 4 * TILE) }]) },
+        ShotSpec { look: look::SHELL, speed: 256 * 256, ..shot(vec![Hit { reckless: true, ..hit(0, 100, 4 * TILE) }]) },
     ];
     let aim = |category, range: u32, cooldown: u64, shot: u16| Attack {
         category,

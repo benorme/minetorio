@@ -17,7 +17,6 @@ import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -281,22 +280,19 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		Style.lamp(g, x + 11, y + 9, Style.stateColor(this.detail));
 		this.ui.drawBase(g, x, y);
 
+		Ui.Cell under = this.ui.picking() ? null : cellAt(g.mouseX(), g.mouseY());
+
 		for (Ui.Cell c : this.ui.cells) {
 			Style.slot(g, x + c.x(), y + c.y());
 
-			if (c.slot().count() > 0) {
-				item(g, p, c.slot().item(), c.slot().quality(), x + c.x(), y + c.y(), count(c.slot().count()));
-			} else if (c.ghost() >= 0) {
-				item(g, p, c.ghost(), p.baseQuality, x + c.x(), y + c.y(), null);
-				g.nextStratum();
-				g.fill(x + c.x(), y + c.y(), x + c.x() + 16, y + c.y() + 16, 0xB0343634);
-			}
-
-			if (this.dragged.contains(c) || !this.ui.picking() && c == cellAt(g.mouseX(), g.mouseY())) {
-				g.nextStratum();
-				g.fill(x + c.x(), y + c.y(), x + c.x() + 16, y + c.y() + 16, 0x50E0A030);
-			}
+			boolean held = c.slot().count() > 0;
+			boolean ghost = !held && c.ghost() >= 0;
+			Icons.Icon icon = held ? icon(p, c.slot().item(), c.slot().quality()) : ghost ? icon(p, c.ghost(), p.baseQuality) : Icons.NONE;
+			this.ui.hold(icon, x + c.x(), y + c.y(), held && icon != Icons.NONE ? count(c.slot().count()) : null, x + c.x() + 17, y + c.y() + 17,
+					ghost ? 0xB0343634 : 0, this.dragged.contains(c) || c == under);
 		}
+
+		this.ui.finish(g);
 	}
 
 	@Override
@@ -307,6 +303,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		if (this.detail != null && p != null) {
 			g.nextStratum();
 			this.ui.drawTop(g, this.leftPos, this.topPos);
+			this.ui.finish(g);
 
 			if (!this.ui.tooltip(g, this.leftPos, this.topPos) && !this.ui.picking()) {
 				tooltip(g, p);
@@ -349,19 +346,13 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		}
 
 		if (!lines.isEmpty()) {
-			g.setTooltipForNextFrame(this.font, lines, Optional.empty(), g.mouseX(), g.mouseY());
+			Ui.tooltip(g, this.font, lines);
 		}
 	}
 
-	protected void item(GuiGraphicsExtractor g, Protos p, int item, int quality, int x, int y, @Nullable String count) {
-		if (p.item(item) != null) {
-			ItemStack stack = Throughput.stack(p, item, quality, 1);
-			g.item(stack, x, y);
-
-			if (count != null) {
-				Ui.count(g, this.font, count, x + 17, y + 17);
-			}
-		}
+	/** As the player's own slots show it, which have no notches for quality. */
+	private static Icons.Icon icon(Protos p, int item, int quality) {
+		return p.item(item) == null ? Icons.NONE : new Icons.Item(Throughput.stack(p, item, quality, 1), 0);
 	}
 
 	/** Short enough for a slot; nothing for a single item. */

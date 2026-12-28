@@ -20,15 +20,15 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 13;
+	public static final int ABI_VERSION = 14;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
 	public static final int E_POISONED = -6;
 
-	public static final int FRAME_HEADER = 56;
-	public static final int SECTION = 100;
-	public static final int KINDS = 7;
+	public static final int FRAME_HEADER = 72;
+	public static final int SECTION = 160;
+	public static final int KINDS = 12;
 	public static final int KIND_ITEMS = 0;
 	public static final int KIND_ARMS = 1;
 	public static final int KIND_ANIMS = 2;
@@ -36,8 +36,13 @@ public final class Layout {
 	public static final int KIND_CARRIAGES = 4;
 	public static final int KIND_SIGNALS = 5;
 	public static final int KIND_STALLS = 6;
-	public static final int SECTION_MOVES = 127;
-	public static final int SECTION_HAS_ITEMS = 256;
+	public static final int KIND_CREATURES = 7;
+	public static final int KIND_SHOTS = 8;
+	public static final int KIND_BEAMS = 9;
+	public static final int KIND_ASTEROIDS = 10;
+	public static final int KIND_EFFECTS = 11;
+	public static final int SECTION_MOVES = 65535;
+	public static final int SECTION_HAS_ITEMS = 65536;
 	public static final int BELT_ITEM = 16;
 	public static final int BELT_ITEM_Y = 5;
 	public static final int ARM = 24;
@@ -63,6 +68,17 @@ public final class Layout {
 	public static final int SIGNAL_OPEN = 4;
 	public static final int STALL = 8;
 	public static final int STALL_TICKS = 30;
+	public static final int CREATURE = 28;
+	public static final int CREATURE_REST = 0;
+	public static final int CREATURE_MARCH = 1;
+	public static final int CREATURE_CHASE = 2;
+	public static final int CREATURE_STRIKE = 3;
+	public static final int CREATURE_HALT = 4;
+	public static final int CREATURE_RETURN = 5;
+	public static final int HEAL_TICKS = 30;
+	public static final int SHOT = 32;
+	public static final int BEAM = 24;
+	public static final int BEAM_TICKS = 15;
 	public static final int NO_ITEM = 0xFFFF;
 	public static final int MAX_NEAR = 16;
 
@@ -385,6 +401,15 @@ public final class Layout {
 	public static final int TABLE_TECHS = 8;
 	public static final int TABLE_FORCES = 20;
 	public static final int TABLE_SIGNALS = 21;
+	public static final int TABLE_SHOTS = 22;
+	public static final int LOOK_NONE = 0;
+	public static final int LOOK_BULLET = 1;
+	public static final int LOOK_RAY = 2;
+	public static final int LOOK_LIGHTNING = 3;
+	public static final int LOOK_SPIT = 4;
+	public static final int LOOK_FLAME = 5;
+	public static final int LOOK_SHELL = 6;
+	public static final int LOOK_ROCKET = 7;
 	public static final int RECIPE_PART = 21;
 
 	public static final int GROUND_SOIL = 0;

@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
@@ -56,7 +57,7 @@ final class Instances {
 	private static final RenderPipeline THINGS = pipeline("things").withVertexBinding(0, CORNER).withVertexBinding(1, THING).build();
 	private static final Vector4f WHITE = new Vector4f(1, 1, 1, 1);
 
-	private static RenderPipeline.Builder pipeline(String name) {
+	static RenderPipeline.Builder pipeline(String name) {
 		return RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
 				.withLocation(Throughput.id("pipeline/" + name))
 				.withVertexShader(Throughput.id("core/" + name))
@@ -71,7 +72,7 @@ final class Instances {
 	}
 
 	/** Ints on their way to the GPU, in a buffer that grows as it must. */
-	private static final class Upload {
+	static final class Upload {
 		private final String name;
 		private @Nullable GpuBuffer buffer;
 		private ByteBuffer bytes = ByteBuffer.allocateDirect(1 << 16).order(ByteOrder.nativeOrder());
@@ -102,6 +103,16 @@ final class Instances {
 			}
 
 			RenderSystem.getDevice().createCommandEncoder().writeToBuffer(this.buffer.slice(0, n * 4L), this.bytes.clear().limit(n * 4));
+		}
+
+		/** A float among them, moved on. */
+		static int moved(int bits, float by) {
+			return Float.floatToRawIntBits(Float.intBitsToFloat(bits) + by);
+		}
+
+		/** All of it, once something was sent. */
+		GpuBufferSlice slice() {
+			return this.buffer.slice();
 		}
 
 		void close() {
@@ -269,9 +280,9 @@ final class Instances {
 
 					if (x != 0 || y != 0 || z != 0) {
 						for (int k = 0; k < count; k += STRIDE) {
-							to.put(m.next + k + 3, moved(from[k + 3], x));
-							to.put(m.next + k + 7, moved(from[k + 7], y));
-							to.put(m.next + k + 11, moved(from[k + 11], z));
+							to.put(m.next + k + 3, Upload.moved(from[k + 3], x));
+							to.put(m.next + k + 7, Upload.moved(from[k + 7], y));
+							to.put(m.next + k + 11, Upload.moved(from[k + 11], z));
 						}
 					}
 
@@ -286,10 +297,6 @@ final class Instances {
 			begin();
 			this.upload.close();
 		}
-	}
-
-	private static int moved(int bits, float by) {
-		return Float.floatToRawIntBits(Float.intBitsToFloat(bits) + by);
 	}
 
 	/** Items, each a flat picture. */
@@ -319,9 +326,9 @@ final class Instances {
 			this.to.put(this.used, from, 0, n);
 
 			for (int k = 0; k < n; k += THING_STRIDE) {
-				this.to.put(this.used + k, moved(from[k], x));
-				this.to.put(this.used + k + 1, moved(from[k + 1], y));
-				this.to.put(this.used + k + 2, moved(from[k + 2], z));
+				this.to.put(this.used + k, Upload.moved(from[k], x));
+				this.to.put(this.used + k + 1, Upload.moved(from[k + 1], y));
+				this.to.put(this.used + k + 2, Upload.moved(from[k + 2], z));
 			}
 
 			this.used += n;
@@ -399,7 +406,7 @@ final class Instances {
 	}
 
 	/** {@code offset}: from the camera to the point instances count from. {@code extra}: what the shader takes from the texture matrix. */
-	private static void begin(RenderPass pass, RenderPipeline pipeline, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f extra) {
+	static void begin(RenderPass pass, RenderPipeline pipeline, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f extra) {
 		pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
 		RenderSystem.bindDefaultUniforms(pass);
 

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use tp_base::*;
 // All but `Field`, whose methods have the names of those of `Snap`.
 pub use tp_combat::{
-    class, gap2, heading, isqrt, turn_between, AmmoSpec, AmmoSpecId, Attack, BodyId, BodySpec, BodySpecId, Choice, Combat, Counts,
+    class, gap2, heading, isqrt, look, turn_between, AmmoSpec, AmmoSpecId, Attack, BodyId, BodySpec, BodySpecId, Choice, Combat, Counts,
     CreatureSpec, CreatureSpecId, CreatureView, Effect, Hit, Kind, Land, NestSpec, NestSpecId, PatchSpec, PatchSpecId,
     PollutionTotals, Query, RangeMode, Rect, Resist, Settings, ShotSpec, ShotSpecId, ShotView, State, Supply, Tuning, TurretSpec,
     TurretSpecId, TurretView, Wake, Work, EVOLUTION_ONE, HP, MAX_FORCES, NO_CLOCK, ONE, PERIOD, POLLUTION, WORLD_CLOCK,

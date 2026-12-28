@@ -284,7 +284,8 @@ state_enum! {
         91 => EntityMended { entity: EntityId },
         /// It was destroyed by a force. Comes after its `EntityRemoved`.
         92 => EntityDestroyed { entity: EntityId, surface: SurfaceId, proto: EntityProtoId, pos: Pos, by: ForceId },
-        93 => CreatureDied { surface: SurfaceId, proto: EntityProtoId, pos: Pos, by: ForceId },
+        /// `body` and `life` are what the frame called it, `facing` where it looked.
+        93 => CreatureDied { surface: SurfaceId, proto: EntityProtoId, pos: Pos, by: ForceId, body: u32, life: u8, facing: u16 },
         94 => GateMoved { entity: EntityId, open: bool },
         /// A radar sees the chunks up to `reach` around this one.
         95 => ChunksSeen { entity: EntityId, surface: SurfaceId, cx: i32, cy: i32, reach: u8 },
