@@ -898,6 +898,8 @@ takes the prototypes and what has been researched from an export or a world file
   share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
   tile used up becomes the bare ground, or when its chunk loads next (`Spent`). A block dug by hand gives one piece,
   and the tile loses its share; uranium and oil take a drill.
+  All four blocks of a tile have ore or none has: a river's bank does not cut one, and trunks put no dirt under
+  themselves there (`cannot_replace_below_tree_trunk`).
 - *Drills* off a field mine what lies below them. When one is built, the server looks down its area to the bottom of the
   world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
   tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.
