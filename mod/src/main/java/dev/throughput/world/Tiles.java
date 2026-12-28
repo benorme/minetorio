@@ -231,7 +231,7 @@ public final class Tiles {
 		return 0;
 	}
 
-	/** Whether a block is the one that the client draws a thing in the wild from: that of the first tile it has, here once for each chunk. */
+	/** Whether a block is one that the client draws a thing in the wild from: that of the first tile it has in one of the game's chunks. */
 	private boolean carries(ChunkData.Entity e, Protos.EntityProto p, int index, int blockX, int blockZ) {
 		int x = Scale.tile(blockX);
 		int z = Scale.tile(blockZ);
@@ -240,10 +240,10 @@ public final class Tiles {
 			return false;
 		}
 
-		int minX = Math.max(e.minX(p), this.data.cx * Layout.CHUNK);
-		int maxX = Math.min(e.minX(p) + e.width(p), this.data.cx * Layout.CHUNK + Layout.CHUNK);
+		int minX = Math.max(e.minX(p), Scale.tile(blockX & ~15));
+		int maxX = Math.min(e.minX(p) + e.width(p), Scale.tile(blockX | 15) + 1);
 
-		for (int oz = Math.max(e.minZ(p), this.data.cz * Layout.CHUNK); oz <= z; oz++) {
+		for (int oz = Math.max(e.minZ(p), Scale.tile(blockZ & ~15)); oz <= z; oz++) {
 			for (int ox = minX; ox < maxX && (oz < z || ox < x); ox++) {
 				if (this.coverage[ChunkData.index(ox, oz)] == index) {
 					return false;

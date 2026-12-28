@@ -766,7 +766,8 @@ of its cell that nothing else has (`Tiles.cliffs`): one bumps into them, and poi
 of a crater's rim lies off the grid and may reach into the next chunk of the core, so on a planet with craters the server
 asks for the rims of the eight chunks around too. Ruins and the crashed ship stand like trees, by quarters or halves of a turn.
 For all of these the art gives the blocks as a table (`Solid`), roofs too: under one the ground is left as it is, and one
-walks through. No far version is used for any of them.
+walks through. No far version is used for any of them. A chunk's mesh keeps positions up to 8 blocks outside of the chunk,
+so what stands in several of the game's chunks is drawn by each of them as far as it lies over it (`WildModel.share`).
 
 *Ore that dwindles.* The core sends an event when a tile is used up, none when it has less: every
 drill at work would send them without end. So the client looks at its cached chunks with ore again in turn, one every
