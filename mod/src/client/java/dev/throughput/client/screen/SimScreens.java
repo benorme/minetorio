@@ -23,6 +23,13 @@ public final class SimScreens {
 		return switch (menu.entityClass) {
 		case Layout.CLASS_CHEST -> new ChestScreen(menu, inventory, title);
 		case Layout.CLASS_CRAFTER -> new CrafterScreen(menu, inventory, title);
+		case Layout.CLASS_DEVICE -> new DeviceScreen(menu, inventory, title);
+		case Layout.CLASS_PIPE, Layout.CLASS_PUMP, Layout.CLASS_BOILER, Layout.CLASS_GENERATOR, Layout.CLASS_REACTOR -> new FluidScreen(menu, inventory, title);
+		case Layout.CLASS_ROBOPORT -> new RoboportScreen(menu, inventory, title);
+		case Layout.CLASS_RAIL_SIGNAL -> new SignalScreen(menu, inventory, title);
+		case Layout.CLASS_TRAIN_STOP -> new StopScreen(menu, inventory, title);
+		case Layout.CLASS_STOCK -> new TrainScreen(menu, inventory, title);
+		case Layout.CLASS_BEACON -> new BeaconScreen(menu, inventory, title);
 		default -> new MachineScreen(menu, inventory, title);
 		};
 	}
