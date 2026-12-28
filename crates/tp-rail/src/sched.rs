@@ -470,6 +470,7 @@ impl Rail {
     fn depart(&mut self, t: u32, f: Found) {
         self.unwatch(t);
         self.disarm(t);
+        let waited = self.trains[t as usize].wait_block != NIL;
         self.stop_waiting(t);
         let rolling = self.motion[t as usize].v > 0;
         if !rolling {
@@ -496,6 +497,7 @@ impl Rail {
         m.head -= shift;
         m.enter -= shift;
         m.leave -= shift;
+        m.limit -= shift;
         tr.auth_end -= shift;
         tr.front -= tr.tail;
         tr.auth -= tr.tail;
@@ -503,14 +505,20 @@ impl Rail {
         tr.complete = true;
         tr.need_route = false;
         tr.fired = false;
-        m.state = TrainState::OnPath;
+        if !(rolling && matches!(m.state, TrainState::ArriveStop | TrainState::ArriveSignal)) {
+            m.state = TrainState::OnPath;
+        }
         if rolling {
             self.set_limit(t);
         } else {
             self.reset_auth(t);
             self.launch(t, f.reverse);
         }
-        self.activate(t);
+        if waited || self.motion[t as usize].v > 0 {
+            self.activate(t);
+        } else {
+            self.set_off(t);
+        }
     }
 
     /// Resumes a saved speed as far as the way ahead is free.
