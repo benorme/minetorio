@@ -79,6 +79,17 @@ impl Rail {
         Ok(())
     }
 
+    /// Says of a train just put at its stop that its wait was over already.
+    /// For restoring.
+    pub fn set_through(&mut self, train: TrainId) -> Result<(), RailError> {
+        self.train_ref(train)?;
+        let m = &mut self.motion[train.idx()];
+        if m.state == TrainState::WaitStop {
+            m.state = TrainState::DestinationFull;
+        }
+        Ok(())
+    }
+
     /// Books a place at a stop for a train that will look for a way to it, so
     /// that others do not take it first. For restoring.
     pub fn book(&mut self, train: TrainId, stop: StopId) -> Result<(), RailError> {
@@ -343,6 +354,10 @@ impl Rail {
             let tr = &self.trains[t as usize];
             let rec = &tr.sched.records[tr.cur as usize];
             if !self.holds(t, &rec.wait, false, query) {
+                if self.motion[t as usize].state != TrainState::WaitStop {
+                    self.motion[t as usize].state = TrainState::WaitStop;
+                    self.events.push(Event::Resumed { train: TrainId(t) });
+                }
                 self.wait_on(t);
                 return;
             }
@@ -387,8 +402,9 @@ impl Rail {
         let tr = &mut self.trains[t as usize];
         tr.fail = fail;
         let (target, fired) = (tr.sched.records[tr.cur as usize].target, tr.fired);
-        if !self.motion[t as usize].active {
-            self.motion[t as usize].state = fail;
+        let standing = tr.standing;
+        if !self.motion[t as usize].active && core::mem::replace(&mut self.motion[t as usize].state, fail) != fail && standing {
+            self.events.push(Event::Through { train: TrainId(t) });
         }
         if let Target::Stop(name) = target {
             self.watch(t, name.0);
