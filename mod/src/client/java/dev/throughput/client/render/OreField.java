@@ -7,6 +7,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import java.util.List;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -26,7 +27,7 @@ public final class OreField {
 	private static final int PATCH = 8;
 	private static final int SIDE = PATCH + 2;
 	/** Pixels of the drawings to a block, and how far above the ground they lie; light a little higher. */
-	private static final float PX = 32f / Scale.BLOCKS_PER_TILE;
+	static final float PX = 32f / Scale.BLOCKS_PER_TILE;
 	private static final float HAIR = 0.25f;
 	private static final float LIFT = 0.1f;
 	/** The chunk being meshed goes through all its blocks on one thread, so what its patch comes to is found once. */
@@ -37,27 +38,31 @@ public final class OreField {
 	}
 
 	/** What each resource is to the rule: ore, or something that wells up in one place. */
-	private record Kinds(Protos protos, Models models, int[] @Nullable [] steps, int[] codes, @Nullable WildModel[] lumps, @Nullable WildModel[] wells) {
+	record Kinds(@Nullable Protos protos, Models models, int[] @Nullable [] steps, int[] codes, @Nullable WildModel[] lumps, @Nullable WildModel[] wells) {
 		static Kinds of(Protos protos, Models models, Laying laying) {
 			Kinds now = kinds;
 
 			if (now == null || now.protos != protos || now.models != models) {
-				int n = protos.resources.size();
-				now = new Kinds(protos, models, new int[n][], new int[n], new WildModel[n], new WildModel[n]);
+				kinds = now = of(protos, protos.resources.stream().map(Protos.ResourceProto::name).toList(), models, laying);
+			}
 
-				for (int i = 0; i < n; i++) {
-					String name = protos.resources.get(i).name();
-					now.codes[i] = laying.code(name);
-					now.steps[i] = laying.steps(now.codes[i]);
+			return now;
+		}
 
-					if (now.steps[i] != null) {
-						now.lumps[i] = models.lumps(name);
-					} else {
-						now.wells[i] = models.get(entity(name)).wild();
-					}
+		static Kinds of(@Nullable Protos protos, List<String> names, Models models, Laying laying) {
+			int n = names.size();
+			Kinds now = new Kinds(protos, models, new int[n][], new int[n], new WildModel[n], new WildModel[n]);
+
+			for (int i = 0; i < n; i++) {
+				String name = names.get(i);
+				now.codes[i] = laying.code(name);
+				now.steps[i] = laying.steps(now.codes[i]);
+
+				if (now.steps[i] != null) {
+					now.lumps[i] = models.lumps(name);
+				} else {
+					now.wells[i] = models.get(entity(name)).wild();
 				}
-
-				kinds = now;
 			}
 
 			return now;
@@ -100,46 +105,7 @@ public final class OreField {
 				left[i] = here < 0 ? -1 : here << 8 | level.getBrightness(LightLayer.BLOCK, pos) << 4 | level.getBrightness(LightLayer.SKY, pos);
 			}
 
-			join(left);
-		}
-
-		private void join(int[] left) {
-			for (int i = 0; i < left.length; i++) {
-				int same = left[i];
-
-				if (same < 0) {
-					continue;
-				}
-
-				int w = 1;
-
-				while (i % PATCH + w < PATCH && left[i + w] == same) {
-					w++;
-				}
-
-				int h = 1;
-
-				while (i + h * PATCH < left.length && run(left, i + h * PATCH, w, same)) {
-					h++;
-				}
-
-				for (int k = 0; k < w * h; k++) {
-					left[i + k / w * PATCH + k % w] = -1;
-				}
-
-				this.across[i] = w;
-				this.down[i] = h;
-			}
-		}
-
-		private static boolean run(int[] left, int from, int w, int same) {
-			for (int k = 0; k < w; k++) {
-				if (left[from + k] != same) {
-					return false;
-				}
-			}
-
-			return true;
+			join(left, PATCH, this.across, this.down);
 		}
 	}
 
@@ -189,11 +155,11 @@ public final class OreField {
 		}
 
 		Kinds kinds = Kinds.of(protos, models, laying);
-		boolean near = !built && Distance.stands(pos.getX() >> 4, pos.getZ() >> 4);
+		boolean near = !built && Distance.stands(pos.getX() >> 4, Surfaces.PART_Y, pos.getZ() >> 4);
 
 		if (kinds.steps[ore] == null) {
 			if (kinds.wells[ore] != null) {
-				kinds.wells[ore].emit(out, new ChunkData.Entity(-1, -1, x * 256 + 128, z * 256 + 128, 0, 0, 0), x, z, 1, 1, x, z, near);
+				well(out, kinds, ore, x, z, near);
 			} else if (!built) {
 				PartModel.emit(out, models.get(entity(protos.resources.get(ore).name())).cell(0, 0, 0, 0), 0);
 			}
@@ -215,25 +181,39 @@ public final class OreField {
 		int step = patch.shown[i] & 7;
 
 		if (patch.across[i] > 0) {
-			Laying.Sheet sheet = laying.oreSheet(kinds.codes[ore]);
-			flat(out, models.sprite(sheet.texture()), sheet, x, z, patch.across[i], patch.down[i], step, false);
-			Identifier glow = sheet.emissive();
-
-			if (glow != null) {
-				flat(out, models.sprite(glow), sheet, x, z, patch.across[i], patch.down[i], step, true);
-			}
+			flat(out, models, laying, kinds, ore, Laying.oreU(x, step), Laying.oreV(z, step), patch.across[i] * 32, patch.down[i] * 32);
 		}
 
-		if (near && kinds.lumps[ore] != null) {
+		if (near) {
+			lumps(out, kinds, ore, x, z, step);
+		}
+	}
+
+	/** What stands on a tile of ore near by; the block being drawn is its first. */
+	static void lumps(QuadEmitter out, Kinds kinds, int ore, int x, int z, int step) {
+		if (kinds.lumps[ore] != null) {
 			kinds.lumps[ore].emit(out, Laying.oreLumps(x, z, step), Laying.oreTurn(x, z) / 16f, 1, 0.5f, 0.5f, true);
 		}
 	}
 
-	private static void flat(QuadEmitter out, TextureAtlasSprite sprite, Laying.Sheet sheet, int x, int z, int across, int down, int step, boolean glow) {
-		float w = across * 32;
-		float h = down * 32;
-		float u = Laying.oreU(x, step);
-		float v = Laying.oreV(z, step);
+	static void well(QuadEmitter out, Kinds kinds, int ore, int x, int z, boolean near) {
+		if (kinds.wells[ore] != null) {
+			kinds.wells[ore].emit(out, new ChunkData.Entity(-1, -1, x * 256 + 128, z * 256 + 128, 0, 0, 0), x, z, 1, 1, x, z, near);
+		}
+	}
+
+	/** The drawing on the ground from the corner of the block on, {@code w} by {@code h} pixels of it. */
+	static void flat(QuadEmitter out, Models models, Laying laying, Kinds kinds, int ore, float u, float v, float w, float h) {
+		Laying.Sheet sheet = laying.oreSheet(kinds.codes[ore]);
+		flat(out, models.sprite(sheet.texture()), sheet, u, v, w, h, false);
+		Identifier glow = sheet.emissive();
+
+		if (glow != null) {
+			flat(out, models.sprite(glow), sheet, u, v, w, h, true);
+		}
+	}
+
+	private static void flat(QuadEmitter out, TextureAtlasSprite sprite, Laying.Sheet sheet, float u, float v, float w, float h, boolean glow) {
 		float y = (glow ? HAIR + LIFT : HAIR) / PX;
 
 		for (int k = 0; k < 4; k++) {

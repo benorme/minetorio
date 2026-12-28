@@ -89,7 +89,7 @@ class LayingTest {
 
 		assertEquals(3, seen);
 		int[] steps = rule.steps(rule.code("iron-ore"));
-		int[] amounts = {1, 149, 150, 399, 400, 1299, 1300, 2900, 5499, 5500, 90000};
+		int[] amounts = {1, 99, 100, 249, 250, 599, 600, 1500, 3999, 4000, 90000};
 		int[] want = {0, 0, 1, 1, 2, 2, 3, 4, 4, 5, 5};
 
 		for (int i = 0; i < want.length; i++) {

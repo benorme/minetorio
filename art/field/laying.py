@@ -353,7 +353,7 @@ def answers():
     out = {"places": [{"x": x, "z": z, "floor_uv": floor_patch(x, z), "ground_uv": ground_patch(x, z), "soil_shape": soil_shape(x, z), "plant_turn": plant_turn(x, z), "ore_uv": ore_patch(x, z, 4), "ore_lumps": ore_lumps(x, z, 4), "ore_rim": ore_rim(x, z)}
                       for x, z in PLACES],
            "wild": [{"key": k, "px": x, "pz": z, "turn": wild(k, x, z)[0], "scale": round(wild(k, x, z)[1], 4)} for k in WILD for x, z in ((0, 0), (384, -128), (-5121, 70003))],
-           "ore_steps": [{"key": k, "amount": n, "step": ore_step(k, n)} for k in ("iron-ore", "uranium-ore") for n in (1, 99, 100, 150, 1299, 1300, 3670, 5499, 5500, 90000)],
+           "ore_steps": [{"key": k, "amount": n, "step": ore_step(k, n)} for k in ("iron-ore", "uranium-ore") for n in (1, 59, 60, 100, 599, 600, 1500, 3999, 4000, 90000)],
            "looks": [{"key": k, "px": x, "pz": z, "look": look(k, x, z)} for k in ("big-rock", "vulcanus-chimney", "fulgurite") for x, z in ((0, 0), (384, -128), (-5121, 70003))],
            "cliffs": [{"way": w, "x": x, "z": z, "ends": e, "shape": s, "direction": d} for i, w in enumerate(CLIFF_WAYS) for e in ENDS
                       for x, z in ((4 * i - 38, 2 + 4 * i),) for s, d in (cliff(w, x, z, e),)],

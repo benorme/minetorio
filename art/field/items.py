@@ -473,6 +473,7 @@ for key, size, caption in (
     item(key, "swamp", size, MIDDLE, DECIDED, caption, shapes=LEAVES, laid=STANDS, leafy=True)
 
 # ---- ores and wells --------------------------------------------------------------------
+# From how many units a tile on each step is drawn: ours, so that a field near the start shows a full middle.
 RICH = ("nearly gone", "poor", "thin", "fair", "good", "rich")
 HEAPS = {s + 8 * v: "%s, arrangement %d" % (RICH[s], v) for v in range(4) for s in range(6)}
 for key, steps, caption in (
@@ -480,11 +481,11 @@ for key, steps, caption in (
         ("copper-ore", None, "Native copper: round brown nodules, green with age"),
         ("coal", None, "Hard coal: black, broken into small shining cubes"),
         ("stone", None, "Field stones: big, pale and weathered round"),
-        ("uranium-ore", (100, 270, 870, 1930, 3670), "Pitchblende: black rock, dark green light in its seams"),
+        ("uranium-ore", (60, 150, 350, 900, 2400), "Pitchblende: black rock, dark green light in its seams"),
         ("tungsten-ore", None, "Wolframite: sheaves of black blades in white quartz"),
         ("calcite", None, "Calcite: clean white crystals with slanted sides"),
         ("scrap", None, "What a city left: sheet, bar, gears and wire, rusting")):
-    item(key, "ores", (1, 1), MIDDLE, DECIDED, caption, tiles=True, shapes=HEAPS, leafy=True, laid=dict(rule="ore", steps=steps or (150, 400, 1300, 2900, 5500)),
+    item(key, "ores", (1, 1), MIDDLE, DECIDED, caption, tiles=True, shapes=HEAPS, leafy=True, laid=dict(rule="ore", steps=steps or (100, 250, 600, 1500, 4000)),
          sheets={"sheet": "six steps from nearly gone to rich, three to a row, each 8 by 8 tiles that repeat"},
          states={"bed*": "one tile of the sheet, for icons and tools: the game leaves it out and lays the sheet by the rule in `laid`"},
          notes="Lumps are for near by and for tiles that nothing is built on. No tile of ore has a side or a bottom.")
