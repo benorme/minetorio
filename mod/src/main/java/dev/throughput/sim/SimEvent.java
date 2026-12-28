@@ -92,8 +92,11 @@ public sealed interface SimEvent {
 	record EntityDestroyed(int entity, int surface, int proto, int x, int z, int by) implements SimEvent {
 	}
 
-	/** Position in 1/256 tile; {@code by} is a force. */
-	record CreatureDied(int surface, int proto, int x, int z, int by) implements SimEvent {
+	/**
+	 * Position in 1/256 tile; {@code by} is a force. {@code body} and {@code life}
+	 * are what the frame called it, {@code facing} where it looked.
+	 */
+	record CreatureDied(int surface, int proto, int x, int z, int by, int body, int life, int facing) implements SimEvent {
 	}
 
 	record GateMoved(int entity, boolean open) implements SimEvent {
@@ -247,8 +250,9 @@ public sealed interface SimEvent {
 				o += 17;
 			}
 			case Layout.EV_CREATURE_DIED -> {
-				out.accept(new CreatureDied(u16(s, o), u16(s, o + 2), s.get(Layout.I32, o + 4), s.get(Layout.I32, o + 8), u8(s, o + 12)));
-				o += 13;
+				out.accept(new CreatureDied(u16(s, o), u16(s, o + 2), s.get(Layout.I32, o + 4), s.get(Layout.I32, o + 8), u8(s, o + 12),
+						s.get(Layout.I32, o + 13), u8(s, o + 17), u16(s, o + 18)));
+				o += 20;
 			}
 			case Layout.EV_GATE_MOVED -> {
 				out.accept(new GateMoved(s.get(Layout.I32, o), u8(s, o + 4) != 0));

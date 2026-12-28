@@ -20,6 +20,7 @@ use tp_base::*;
 use std::collections::VecDeque;
 use tp_belt::{LineId, SegId};
 use tp_logi::RobotView;
+use tp_sim::combat_view::{CreatureSeen, Flight};
 use tp_sim::proto::EntityData;
 use tp_sim::rail_view::{CarriageView, TrainScan};
 use tp_sim::surface::TileRect;
@@ -42,6 +43,9 @@ struct Chunk {
     /// Lines with their segment and where on it they start, by strip and then
     /// from the segment's end to its start.
     runs: Vec<(Run, u32, i32)>,
+    /// The creature records are right, but for the health of those that heal.
+    met: bool,
+    healing: bool,
     /// The piece and lane of each, in the order they were laid.
     lanes: Vec<(LineId, EntityId, u8)>,
     strips: Vec<Strip>,
@@ -98,6 +102,12 @@ pub struct Live {
     seen: Vec<RobotView>,
     trains: TrainScan,
     cars: Vec<CarriageView>,
+    crowd: Vec<CreatureSeen>,
+    /// Shots and beams with the section each belongs to; shots with their number.
+    flights: Vec<(usize, u32, [u8; SHOT])>,
+    beams: Vec<(usize, [u8; BEAM])>,
+    /// `World::now` at the last frame.
+    framed: u64,
     buf: Vec<u8>,
 }
 
@@ -144,6 +154,39 @@ fn machine(w: &World, id: EntityId, out: &mut Vec<u8>) -> bool {
     let power = (a.power as u64 * 255 / CLOCK_ONE) as u8;
     put_anim(out, id.0, a.working, (a.progress.min(0xFFFF) >> 8) as u8, status, power);
     a.working
+}
+
+fn put_creature(out: &mut Vec<u8>, c: &CreatureSeen) {
+    let mut b = [0; CREATURE];
+    b[..4].copy_from_slice(&c.body.0.to_le_bytes());
+    b[4..6].copy_from_slice(&c.proto.0.to_le_bytes());
+    (b[6], b[7]) = (c.life, c.force.0);
+    b[8..12].copy_from_slice(&c.pos.x.to_le_bytes());
+    b[12..16].copy_from_slice(&c.pos.y.to_le_bytes());
+    let short = |v: i32| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16 as u16;
+    for (k, x) in [short(c.vel.x), short(c.vel.y), c.facing].into_iter().enumerate() {
+        b[16 + k * 2..18 + k * 2].copy_from_slice(&x.to_le_bytes());
+    }
+    // One that lives never shows as having none left.
+    (b[22], b[23]) = (c.state as u8, (c.health * 255).div_ceil(65536).max(1) as u8);
+    out.extend_from_slice(&b);
+}
+
+fn ends(b: &mut [u8], from: Pos, to: Pos) {
+    for (k, x) in [from.x, from.y, to.x, to.y].into_iter().enumerate() {
+        b[k * 4..k * 4 + 4].copy_from_slice(&x.to_le_bytes());
+    }
+}
+
+fn shot(f: &Flight) -> [u8; SHOT] {
+    let mut b = [0; SHOT];
+    b[..4].copy_from_slice(&f.id.to_le_bytes());
+    ends(&mut b[4..20], f.from, f.to);
+    b[20..24].copy_from_slice(&(f.depart as u32).to_le_bytes());
+    b[24..28].copy_from_slice(&(f.arrive as u32).to_le_bytes());
+    b[28..30].copy_from_slice(&f.shot.0.to_le_bytes());
+    b[30] = f.force.0;
+    b
 }
 
 fn view_rect(p: &ViewParams) -> TileRect {
@@ -370,6 +413,9 @@ impl Live {
         }
         self.robots(w, p, now);
         self.carriages(w, p, now);
+        self.creatures(w, p, now);
+        self.shots(w, p, now);
+        self.framed = w.now();
         self.grid.write(back, out, w.now())
     }
 
@@ -419,6 +465,88 @@ impl Live {
             let moving = rest[..here].iter().any(|c| c.speed != 0);
             rest = &rest[here..];
             sec.put(KIND_CARRIAGES, buf, moving, now);
+        }
+    }
+
+    /// What `World::watch_creatures` is to be asked before the next tick.
+    pub fn eye(&self) -> Option<(SurfaceId, TileRect)> {
+        self.grid.aim().map(|p| (SurfaceId(p.surface), view_rect(p)))
+    }
+
+    /// Reads again only chunks in which some creature looks different, so those at
+    /// rest cost nothing. Every HEAL_TICKS also those with one that heals.
+    fn creatures(&mut self, w: &World, p: &ViewParams, now: u32) {
+        let Live { grid, crowd, buf, .. } = self;
+        let s = SurfaceId(p.surface);
+        if self.framed + 1 != w.now() {
+            // Changes were missed.
+            grid.sections.iter_mut().for_each(|c| c.cache.met = false);
+        }
+        for (_, c) in w.creature_changes().iter().filter(|c| c.0 == s) {
+            if let Some(i) = p.index(*c) {
+                grid.sections[i].cache.met = false;
+            }
+        }
+        let heals = w.now().is_multiple_of(HEAL_TICKS as u64);
+        for (i, sec) in grid.sections.iter_mut().enumerate() {
+            if sec.cache.met && !(heals && sec.cache.healing) {
+                continue;
+            }
+            crowd.clear();
+            w.visit_creatures(s, rect(p.chunk(i)), |c| crowd.push(c));
+            crowd.sort_unstable_by_key(|c| c.body.0);
+            buf.clear();
+            crowd.iter().for_each(|c| put_creature(buf, c));
+            (sec.cache.met, sec.cache.healing) = (true, crowd.iter().any(|c| c.health < 65536));
+            let moving = crowd.iter().any(|c| c.vel != Pos::default());
+            sec.put(KIND_CREATURES, buf, moving, now);
+        }
+    }
+
+    fn shots(&mut self, w: &World, p: &ViewParams, now: u32) {
+        let Live { grid, flights, beams, buf, .. } = self;
+        let (s, view) = (SurfaceId(p.surface), view_rect(p));
+        let place = |from: Pos, to: Pos| p.index(from.chunk()).or_else(|| p.index(to.chunk()));
+        flights.clear();
+        if w.shot_count() > 0 {
+            w.visit_shots(s, view, |f| flights.extend(place(f.from, f.to).map(|i| (i, f.id, shot(&f)))));
+            flights.sort_unstable_by_key(|f| (f.0, f.1));
+        }
+        beams.clear();
+        let seen = self.framed == w.now();
+        w.visit_beams(s, view, |b| {
+            if seen {
+                return; // a second frame of the same tick
+            }
+            let Some(i) = place(b.from, b.to) else { return };
+            let mut r = [0; BEAM];
+            ends(&mut r[..16], b.from, b.to);
+            r[16..20].copy_from_slice(&now.to_le_bytes());
+            r[20..22].copy_from_slice(&b.shot.0.to_le_bytes());
+            beams.push((i, r));
+        });
+        beams.sort_by_key(|b| b.0);
+        let (mut flown, mut lit) = (&flights[..], &beams[..]);
+        for (i, sec) in grid.sections.iter_mut().enumerate() {
+            let here = flown.iter().take_while(|f| f.0 == i).count();
+            if here > 0 || !sec.records[KIND_SHOTS].is_empty() {
+                buf.clear();
+                flown[..here].iter().for_each(|f| buf.extend_from_slice(&f.2));
+                flown = &flown[here..];
+                sec.put(KIND_SHOTS, buf, here > 0, now);
+            }
+            let here = lit.iter().take_while(|b| b.0 == i).count();
+            if here > 0 || !sec.records[KIND_BEAMS].is_empty() {
+                let old = &sec.records[KIND_BEAMS];
+                let fired = |r: &[u8]| u32::from_le_bytes(r[16..20].try_into().expect("four bytes"));
+                let gone = old.chunks(BEAM).take_while(|r| now.wrapping_sub(fired(r)) >= BEAM_TICKS).count();
+                buf.clear();
+                buf.extend_from_slice(&old[gone * BEAM..]);
+                lit[..here].iter().for_each(|b| buf.extend_from_slice(&b.1));
+                lit = &lit[here..];
+                let some = !buf.is_empty();
+                sec.put(KIND_BEAMS, buf, some, now);
+            }
         }
     }
 
@@ -575,6 +703,18 @@ pub fn flat(w: &World, p: &ViewParams) -> Vec<[Vec<u8>; KINDS]> {
         });
         items.sort();
         r[KIND_ITEMS] = items.concat();
+        let mut crowd = vec![];
+        w.visit_creatures(s, rect(c), |c| crowd.push(c));
+        crowd.sort_by_key(|c| c.body.0);
+        crowd.iter().for_each(|c| put_creature(&mut r[KIND_CREATURES], c));
+        let mut air = vec![];
+        w.visit_shots(s, view_rect(p), |f| {
+            if p.index(f.from.chunk()).or(p.index(f.to.chunk())) == Some(i) {
+                air.push((f.id, shot(&f)));
+            }
+        });
+        air.sort();
+        r[KIND_SHOTS] = air.iter().flat_map(|a| a.1).collect();
         r
     };
     (0..p.side() * p.side()).map(one).collect()

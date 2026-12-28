@@ -165,7 +165,8 @@ pub enum Effect {
     /// Health of a structure, turret or nest after a hit.
     Damaged { body: BodyId, tag: u32, health: u64 },
     /// Gone from the crate. Remove the entity and leave `leaves` behind.
-    Died { body: BodyId, tag: u32, kind: Kind, surface: SurfaceId, pos: Pos, leaves: u32, by: ForceId },
+    /// `life` and `facing` as in [`CreatureView`]; 0 for what is no creature.
+    Died { body: BodyId, tag: u32, kind: Kind, surface: SurfaceId, pos: Pos, leaves: u32, by: ForceId, life: u8, facing: u16 },
     /// Settlers built a nest or turret. Its tag is zero until set.
     Founded { body: BodyId, kind: Kind, spec: u16, surface: SurfaceId, pos: Pos, force: ForceId },
     /// A gate became passable or impassable.
@@ -598,6 +599,7 @@ pub struct Combat {
     scratch: Vec<u32>,
     /// Where creatures set off or entered a chunk since the last drain.
     entered: Vec<(SurfaceId, Pos)>,
+    sight: query::Sight,
     work: Work,
     /// Drained by the caller.
     pub out: Outbox,
@@ -647,6 +649,7 @@ impl Default for Combat {
             in_tick: false,
             scratch: vec![],
             entered: vec![],
+            sight: Default::default(),
             work: Work::default(),
             out: Outbox::default(),
         }

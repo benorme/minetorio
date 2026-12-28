@@ -8,7 +8,8 @@
 use crate::backend::ViewParams;
 use crate::layout::*;
 
-const SIZE: [usize; KINDS] = [BELT_ITEM, ARM, ANIM, ROBOT, CARRIAGE, SIGNAL, STALL];
+/// Those without records count as one byte.
+pub const SIZE: [usize; KINDS] = [BELT_ITEM, ARM, ANIM, ROBOT, CARRIAGE, SIGNAL, STALL, CREATURE, SHOT, BEAM, 1, 1];
 
 #[derive(Default)]
 pub struct Section<C> {
@@ -164,7 +165,8 @@ impl Back {
         for (k, v) in counts.into_iter().chain([sections.len() as u32, changed]).enumerate() {
             head[8 + k * 4..12 + k * 4].copy_from_slice(&v.to_le_bytes());
         }
-        for (o, v) in [(44, p.surface), (46, p.near), (48, p.items), (50, KINDS as u16)] {
+        for (k, v) in [p.surface, p.near, p.items, KINDS as u16].into_iter().enumerate() {
+            let o = 16 + KINDS * 4 + k * 2;
             head[o..o + 2].copy_from_slice(&v.to_le_bytes());
         }
         out[..FRAME_HEADER].copy_from_slice(&head);

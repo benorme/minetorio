@@ -166,6 +166,7 @@ impl Core for Real {
     }
 
     fn tick(&mut self) {
+        self.world.watch_creatures(self.views.iter().filter_map(Live::eye));
         self.world.tick();
     }
 

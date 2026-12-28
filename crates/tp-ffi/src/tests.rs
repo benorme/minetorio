@@ -170,9 +170,9 @@ struct Sec {
 
 /// All of a frame that means anything: offsets and gaps do not.
 fn sections(f: &[u8]) -> Vec<Sec> {
-    let n = u32_at(f, 36) as usize;
-    assert_eq!(u16_at(f, 50) as usize, KINDS);
-    let sizes = [BELT_ITEM, ARM, ANIM, ROBOT, CARRIAGE, SIGNAL, STALL];
+    let n = u32_at(f, 56) as usize;
+    assert_eq!(u16_at(f, 70) as usize, KINDS);
+    let sizes = sections::SIZE;
     let sec = |i: usize| {
         let e = FRAME_HEADER + i * SECTION;
         let part = |k: usize| {
@@ -192,7 +192,7 @@ fn sections(f: &[u8]) -> Vec<Sec> {
         assert_eq!(all.iter().map(|s| s.records[k].len()).sum::<usize>(), u32_at(f, 8 + k * 4) as usize * size);
     }
     let tick = u64_at(f, 0) as u32;
-    assert_eq!(all.iter().filter(|s| s.versions.contains(&tick)).count(), u32_at(f, 40) as usize);
+    assert_eq!(all.iter().filter(|s| s.versions.contains(&tick)).count(), u32_at(f, 60) as usize);
     all
 }
 
@@ -528,7 +528,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (EV_ENTITY_HURT, Event::EntityHurt { entity: e, surface, pos }),
         (EV_ENTITY_MENDED, Event::EntityMended { entity: e }),
         (EV_ENTITY_DESTROYED, Event::EntityDestroyed { entity: e, surface, proto, pos, by: ForceId(2) }),
-        (EV_CREATURE_DIED, Event::CreatureDied { surface, proto, pos, by: ForceId(1) }),
+        (EV_CREATURE_DIED, Event::CreatureDied { surface, proto, pos, by: ForceId(1), body: 0x2F303132, life: 33, facing: 0x3435 }),
         (EV_GATE_MOVED, Event::GateMoved { entity: e, open: true }),
         (EV_CHUNKS_SEEN, Event::ChunksSeen { entity: e, surface, cx: -6, cy: 7, reach: 3 }),
         // --- space ---
@@ -1673,7 +1673,13 @@ impl Watched {
                 let only = |a: &[Vec<u8>], b: &[Vec<u8>]| a.iter().filter(|x| !b.contains(x)).map(|x| (u32_at(x, 0) as i32, u32_at(x, 4) as i32, x[14] as i8, x[15] as i8)).collect::<Vec<_>>();
                 panic!("items of {:?} in tick {now}: only in the section {:?}, only in the world {:?}", g.chunk, only(&items, &want), only(&want, &items));
             }
-            for k in [KIND_ARMS, KIND_ANIMS, KIND_SIGNALS] {
+            // Health that comes back by itself is told of now and then.
+            let but_health = |r: &[u8]| r.chunks(CREATURE).flat_map(|r| r[..23].to_vec()).collect::<Vec<_>>();
+            assert!(but_health(&g.records[KIND_CREATURES]) == but_health(&w[KIND_CREATURES]), "creatures of {:?} in tick {now}", g.chunk);
+            for (a, b) in g.records[KIND_CREATURES].chunks(CREATURE).zip(w[KIND_CREATURES].chunks(CREATURE)) {
+                assert!(a[23] == b[23] || a[23] < b[23] && now % HEAL_TICKS as u64 != 0, "health {} for {} in tick {now}", a[23], b[23]);
+            }
+            for k in [KIND_ARMS, KIND_ANIMS, KIND_SIGNALS, KIND_SHOTS] {
                 assert!(g.records[k] == w[k], "kind {k} of {:?} in tick {now}", g.chunk);
             }
             let moves = g.records[0].chunks(BELT_ITEM).any(|r| r[14] != 0 || r[15] != 0);
@@ -1846,10 +1852,10 @@ fn moving_a_view_keeps_what_stays_in_it() {
     at(0, 0, 100, 200);
     w.tick();
     let f = w.raw_frame().unwrap();
-    assert_eq!((u32_at(&f, 36), u16_at(&f, 46), u16_at(&f, 48)), (33 * 33, MAX_NEAR, MAX_NEAR));
+    assert_eq!((u32_at(&f, 56), u16_at(&f, 66), u16_at(&f, 68)), (33 * 33, MAX_NEAR, MAX_NEAR));
     at(0, 0, 1, 5);
     w.tick();
-    assert_eq!(u16_at(&w.raw_frame().unwrap(), 48), 1);
+    assert_eq!(u16_at(&w.raw_frame().unwrap(), 68), 1);
 }
 
 /// A nest whose robots carry from one chest to another.
@@ -1917,6 +1923,151 @@ fn robots_fly_through_the_sections() {
         last = now;
     }
     assert!(moved > 500 && loaded > 100 && chunks.len() > 1, "{moved} {loaded} {chunks:?}");
+}
+
+/// A nest with creatures at rest, a band of others on their way to two turrets,
+/// and a mortar in reach of a second nest.
+fn battlefield() -> World {
+    use tp_sim::testing_combat::{self as c, HIVE};
+    let mut d = tp_sim::testing::Driver::powered(c::add(tp_sim::robot_testing::protos()));
+    let turf = d.world.protos().tile("turf").unwrap();
+    let s = SurfaceId(0);
+    for (cx, cy) in (-3..=5).flat_map(|x| (-3..=3).map(move |y| (x, y))) {
+        d.act(ActionKind::SetTiles { surface: s, cx, cy, tiles: vec![turf; 1024] });
+    }
+    d.act(ActionKind::DebugHive { force: HIVE, evolution: 0 });
+    let proto = |d: &tp_sim::testing::Driver, n: &str| d.world.protos().entity(n).unwrap();
+    let nest = proto(&d, "zzz-burrow");
+    d.act(ActionKind::DebugBuild { surface: s, proto: nest, pos: Pos::from_tile(-60, -60), dir: Dir::N, quality: QualityId(0), force: HIVE });
+    d.act(ActionKind::DebugBuild { surface: s, proto: nest, pos: Pos::from_tile(45, -20), dir: Dir::N, quality: QualityId(0), force: HIVE });
+    d.build("zzz-popper", 0, 0);
+    d.build("zzz-popper", 0, 6);
+    d.build("zzz-mortar", 0, -12);
+    d.run(1);
+    let mortar = d.at(0, -12);
+    d.put(mortar, role::AMMO, "zzz-shell", 1);
+    for y in [0, 6] {
+        let e = d.at(0, y);
+        d.put(e, role::AMMO, "zzz-pellets", 10);
+    }
+    for (name, x, y, count, raid) in [("zzz-nipper", 50, 4, 12, true), ("zzz-gnasher", 58, 0, 3, true), ("zzz-nipper", -58, -52, 4, false)] {
+        let proto = proto(&d, name);
+        d.act(ActionKind::DebugCreatures { surface: s, proto, pos: Pos::from_tile(x, y), count, force: HIVE, raid });
+    }
+    d.run(1);
+    d.world
+}
+
+#[test]
+fn creatures_come_through_the_sections() {
+    let mut v = Watched::new(battlefield(), aim(0, 0, 2, 0));
+    let mut last: std::collections::BTreeMap<u32, (u8, i32, i32, u16)> = Default::default();
+    let (mut moved, mut died, mut beams, mut chunks) = (0, 0, 0, std::collections::BTreeSet::new());
+    let (mut fired, mut rested, mut flights) = (0, 0, std::collections::BTreeSet::new());
+    for t in 0..1200 {
+        if t == 600 {
+            v.aim.cx = 1; // those that stay in view keep what is known of them
+        }
+        v.step();
+        let now = v.real.now() as u32;
+        let mut all = std::collections::BTreeMap::new();
+        for s in &v.last {
+            let mut any = false;
+            for r in s.records[KIND_CREATURES].chunks(CREATURE) {
+                let (body, x, z) = (u32_at(r, 0), u32_at(r, 8) as i32, u32_at(r, 12) as i32);
+                assert_eq!(Pos::new(x, z).chunk(), s.chunk);
+                let speed = (u16_at(r, 16) as i16 as i32, u16_at(r, 18) as i16 as i32);
+                if let Some(old) = last.get(&body).filter(|o| o.0 == r[6]) {
+                    if speed != (0, 0) {
+                        assert_eq!((old.1 + speed.0, old.2 + speed.1), (x, z));
+                        moved += 1;
+                    }
+                }
+                any |= speed != (0, 0);
+                rested += (r[22] == CREATURE_REST) as u32;
+                chunks.insert(s.chunk);
+                all.insert(body, (r[6], x, z, u16_at(r, 20)));
+            }
+            assert_eq!(any, s.flags & 1 << KIND_CREATURES != 0);
+            assert_eq!(s.flags & 1 << KIND_BEAMS != 0, !s.records[KIND_BEAMS].is_empty());
+            for r in s.records[KIND_BEAMS].chunks(BEAM) {
+                assert!(now - u32_at(r, 16) < BEAM_TICKS);
+                beams += (u32_at(r, 16) == now) as u32;
+            }
+            for r in s.records[KIND_SHOTS].chunks(SHOT) {
+                assert!(u32_at(r, 20) <= now && now <= u32_at(r, 24), "{now} {} {}", u32_at(r, 20), u32_at(r, 24));
+                flights.insert((u32_at(r, 0), u32_at(r, 20)));
+            }
+        }
+        let mut hits = vec![];
+        let view = tp_sim::surface::TileRect { x0: -200, y0: -200, w: 400, h: 400 };
+        v.real.world.visit_beams(SurfaceId(0), view, |b| hits.push(*b));
+        fired += hits.len() as u32;
+        last = all;
+    }
+    let mut events = vec![];
+    v.real.take_events(&mut events);
+    died += 15 - v.real.world.combat().counts().creatures.min(15);
+    assert!(moved > 500 && chunks.len() > 3 && rested > 1000, "{moved} {chunks:?} {rested}");
+    assert!(died > 0 && beams > 10 && beams == fired && !flights.is_empty(), "{died} {beams} {fired} {}", flights.len());
+}
+
+/// What dies is told of by the names the frame gave it, and a body number that
+/// is used again comes with another `life`.
+#[test]
+fn a_death_names_the_creature_of_the_frame() {
+    let mut v = Watched::new(battlefield(), aim(0, 0, 3, 0));
+    let mut before: std::collections::BTreeMap<u32, (u8, u16)> = Default::default();
+    let (mut deaths, mut lives) = (0, std::collections::BTreeSet::new());
+    for _ in 0..1500 {
+        v.real.tick();
+        let mut events = vec![];
+        v.real.take_events(&mut events);
+        for e in events {
+            if let Event::CreatureDied { body, life, .. } = e {
+                assert_eq!(before.get(&body).map(|b| b.0), Some(life));
+                deaths += 1;
+            }
+        }
+        v.turn = (v.turn + 1) % 3;
+        v.real.frame(0, &v.aim, v.turn, &mut v.bufs[v.turn]);
+        before.clear();
+        for s in sections(&v.bufs[v.turn]) {
+            for r in s.records[KIND_CREATURES].chunks(CREATURE) {
+                before.insert(u32_at(r, 0), (r[6], u16_at(r, 20)));
+                lives.insert((u32_at(r, 0), r[6]));
+            }
+        }
+    }
+    assert!(deaths > 3, "{deaths}");
+}
+
+/// Looking at creatures leaves no trace in the world.
+#[test]
+fn being_seen_changes_nothing() {
+    let (a, mut b) = (battlefield(), battlefield());
+    let mut v = Watched::new(a, aim(0, 0, 2, 0));
+    for _ in 0..400 {
+        v.real.tick();
+        v.turn = (v.turn + 1) % 3;
+        v.real.frame(0, &v.aim, v.turn, &mut v.bufs[v.turn]);
+        b.tick();
+        assert_eq!(v.real.world.checksum(), b.checksum());
+    }
+    assert!(v.real.world.save() == b.save());
+}
+
+/// The snapshot the creatures of `SectionFrameTest.java` attack in.
+#[test]
+fn java_battle_fixture_is_current() {
+    let w = fixture("battle.tps", || {
+        let file = Temp::new("battle");
+        std::fs::write(&file.0, battlefield().save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    w.view(0, 0, 2);
+    (0..60).for_each(|_| w.tick());
+    assert!(sections(&w.raw_frame().unwrap()).iter().any(|s| !s.records[KIND_CREATURES].is_empty()));
 }
 
 /// The snapshot the robots of `SectionFrameTest.java` fly in.

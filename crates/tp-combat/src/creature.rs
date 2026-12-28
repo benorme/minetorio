@@ -31,6 +31,7 @@ impl Combat {
             listed: false,
         });
         let id = self.add_body(Kind::Creature, self.creature_specs[spec.idx()].body, surface, force, pos, spec.0 as u32, c);
+        self.sight.note(surface, pos);
         self.creatures[c].body = id;
         if nest != NIL {
             sorted_insert(&mut self.nests[nest].owned, c);
@@ -47,6 +48,15 @@ impl Combat {
         self.creatures.remove(c);
     }
 
+    /// It looks different from now on.
+    #[inline]
+    pub(crate) fn show(&mut self, c: u32) {
+        if self.sight.open() {
+            let b = &self.bodies[self.creatures[c].body];
+            self.sight.note(b.surface, b.pos);
+        }
+    }
+
     /// Upper bound of the units a creature can move in one tick.
     pub(crate) fn pace(&self, spec: CreatureSpecId) -> u16 {
         let speed = self.creature_specs[spec.idx()].speed as u64 * self.tuning.catch_up as u64;
@@ -60,6 +70,7 @@ impl Combat {
         }
         self.count_in_group(c, -1);
         self.creatures[c].state = s as u8;
+        self.show(c);
         self.count_in_group(c, 1);
         if old.moving() == s.moving() {
             return;
@@ -94,6 +105,7 @@ impl Combat {
         cr.target = target;
         cr.strike = cr.strike.max(self.now + warmup);
         let at = cr.strike;
+        self.show(c);
         self.set_state(c, State::Strike);
         self.wake(at, T_CREATURE, c);
     }
@@ -281,7 +293,9 @@ impl Combat {
         self.bodies[cr.body].pos = pos;
         let id = cr.body;
         self.index.moved(id, pos);
+        self.sight.note(b.surface, pos);
         if pos.chunk() != b.pos.chunk() {
+            self.sight.note(b.surface, b.pos);
             self.stir(id);
             self.enters(id);
         }
