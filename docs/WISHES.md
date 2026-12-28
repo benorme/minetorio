@@ -39,8 +39,8 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 
 | # | Wish | State |
 |---|---|---|
-| 18 | **What the Alt key does in the original, in 3D**: every machine gets a small soft black spot with what it makes and its modules, exactly as there (with filters, fluids and the rest that it shows). Drawn over the machine, always facing the player, flat pictures will do. Alt, which is Option on a Mac; to be changed in Minecraft's controls | not begun |
-| 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on |
+| 18 | **What the Alt key does in the original, in 3D**: every machine gets a small soft black spot with what it makes and its modules, exactly as there (with filters, fluids and the rest that it shows). Drawn over the machine, always facing the player, flat pictures will do. Alt, which is Option on a Mac; to be changed in Minecraft's controls | `land/alt-view` |
+| 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on. `land/menus`: the menus of all machines anew, from the tester's list of 15 |
 | 20 | Minecraft's toolbar stays, and can do all that the original's can | not begun |
 | 21 | The small map at the top right, with the original's option buttons by it | not begun; goes before map mode (6) |
 
