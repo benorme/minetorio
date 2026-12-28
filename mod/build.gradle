@@ -40,14 +40,34 @@ def nativeOs = osName.contains('mac') ? 'macos' : osName.contains('win') ? 'wind
 def nativeArch = System.getProperty('os.arch') in ['aarch64', 'arm64'] ? 'arm64' : 'x64'
 def nativeFile = [macos: 'libtp_ffi.dylib', linux: 'libtp_ffi.so', windows: 'tp_ffi.dll'][nativeOs]
 def repoRoot = rootDir.parentFile
-def cargoTarget = new File(repoRoot, 'target/ffi')
 def nativesDir = layout.buildDirectory.dir('natives')
+
+// `./gradlew build -Pship` makes a jar to give away: the fully optimised library, in
+// which no path names the machine it was built on. Rust writes the paths of sources into
+// its panic messages, the linker the library's own. It has a build folder of its own, as
+// other flags would build everything anew in the usual one.
+def ship = project.hasProperty('ship')
+def cargoTarget = new File(repoRoot, ship ? 'target/ship' : 'target/ffi')
+def cargoProfile = ship ? 'dist' : 'release'
+def homeOf = { variable, folder -> System.getenv(variable) ?: new File(System.getProperty('user.home'), folder).absolutePath }
 
 def cargoBuild = tasks.register('cargoBuild', Exec) {
 	workingDir = repoRoot
 	environment 'CARGO_TARGET_DIR', cargoTarget.absolutePath
-	commandLine 'cargo', 'build', '--release', '-p', 'tp-ffi'
+	commandLine 'cargo', 'build', '--profile', cargoProfile, '-p', 'tp-ffi'
 	// Cargo does its own up-to-date check.
+
+	if (ship) {
+		def flags = ["--remap-path-prefix=${homeOf('CARGO_HOME', '.cargo')}=/cargo",
+				"--remap-path-prefix=${homeOf('RUSTUP_HOME', '.rustup')}=/rustup",
+				"--remap-path-prefix=${repoRoot.absolutePath}=/throughput"]
+
+		if (nativeOs == 'macos') {
+			flags += ['-C', "link-arg=-Wl,-install_name,@rpath/${nativeFile}".toString()]
+		}
+
+		environment 'CARGO_ENCODED_RUSTFLAGS', flags.join('\u001f')
+	}
 }
 
 // `-Pnative=<library>` packs a library built elsewhere instead of building one,
@@ -59,7 +79,7 @@ def bundleNatives = tasks.register('bundleNatives', Copy) {
 		dependsOn cargoBuild
 	}
 
-	from prebuilt != null ? new File(prebuilt.toString()) : new File(cargoTarget, "release/${nativeFile}")
+	from prebuilt != null ? new File(prebuilt.toString()) : new File(cargoTarget, "${cargoProfile}/${nativeFile}")
 	into nativesDir.map { it.dir("natives/${nativeOs}-${nativeArch}") }
 	// The loader looks for this name, whatever a prebuilt one is called.
 	rename { nativeFile }
@@ -87,6 +107,32 @@ java {
 
 tasks.named('sourcesJar') {
 	exclude 'natives/**'
+}
+
+// Whatever is given away must not say whose machine it was built on.
+tasks.named('jar') {
+	doLast {
+		def places = [System.getProperty('user.home'), repoRoot.absolutePath].collect { it.getBytes('UTF-8') }
+		def found = []
+
+		new java.util.zip.ZipFile(archiveFile.get().asFile).withCloseable { zip ->
+			zip.entries().findAll { !it.directory }.each { entry ->
+				def text = new String(zip.getInputStream(entry).bytes, 'ISO-8859-1')
+
+				if (places.any { text.contains(new String(it, 'ISO-8859-1')) }) {
+					found << entry.name
+				}
+			}
+		}
+
+		if (found && ship) {
+			// Nobody is to find it lying there.
+			archiveFile.get().asFile.delete()
+			throw new GradleException("The jar holds paths of this machine: ${found.join(', ')}")
+		} else if (found) {
+			logger.lifecycle("Not a jar to give away, it holds paths of this machine (build it with -Pship): ${found.join(', ')}")
+		}
+	}
 }
 
 test {
