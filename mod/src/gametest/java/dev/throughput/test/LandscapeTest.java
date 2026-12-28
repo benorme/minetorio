@@ -11,6 +11,7 @@ import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.LayerGenerator;
+import dev.throughput.world.ModelInfo;
 import dev.throughput.world.Planet;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
@@ -120,7 +121,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 			}
 		}
 
-		check(WRONG.isEmpty(), WRONG.size() + " height maps are wrong: " + String.join("; ", WRONG.subList(0, Math.min(20, WRONG.size()))));
+		check(WRONG.isEmpty(), WRONG.size() + " things are wrong: " + String.join("; ", WRONG.subList(0, Math.min(20, WRONG.size()))));
 	}
 
 	/** What a player digs and builds on the ground and in a lake: the height maps follow. */
@@ -272,10 +273,11 @@ public final class LandscapeTest implements FabricClientGameTest {
 				String.format(Locale.ROOT, "%.3f", made == 0 ? 0 : (LayerGenerator.NANOS.sum() - nanos) / 1e6 / made));
 	}
 
-	/** That every tree of a surface stands on land; the middle of the chunk with the most of them, or null if there are none. */
+	/** That every tree and rock of a surface stands on land; the middle of the chunk with the most of them, or null if there are none. */
 	private static int @Nullable [] trees(SimHost host, int surface, String name) {
 		Map<String, Integer> on = new TreeMap<>();
 		int most = 0;
+		int rocks = 0;
 		int[] where = null;
 
 		for (int cz = -FAR; cz < FAR; cz++) {
@@ -285,7 +287,22 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 				for (ChunkData.Entity e : data.entities) {
 					// A chunk lists what reaches into it from its neighbours too.
-					if (e.x() >> 13 == cx && e.z() >> 13 == cz && host.protos().entity(e.proto()).entityClass() == Layout.CLASS_TREE) {
+					if (e.x() >> 13 != cx || e.z() >> 13 != cz) {
+						continue;
+					}
+
+					ModelInfo model = ModelInfo.of(host.protos().entity(e.proto()).name());
+
+					// They lie off the grid: what counts is their middle.
+					if (model != null && model.rocks() != null) {
+						rocks++;
+
+						if (wet(host, surface, e.x() >> 8, e.z() >> 8)) {
+							WRONG.add(name + ": a rock in water at " + (e.x() >> 8) + ", " + (e.z() >> 8));
+						}
+					}
+
+					if (host.protos().entity(e.proto()).entityClass() == Layout.CLASS_TREE) {
 						int tile = data.tile(e.x() >> 8, e.z() >> 8);
 						on.merge(tile == Layout.TILE_NONE ? "nothing" : host.protos().tiles.get(tile).name(), 1, Integer::sum);
 						check(tile == Layout.TILE_NONE ? edge(host, surface, e.x() >> 8, e.z() >> 8) : !wet(host, surface, e.x() >> 8, e.z() >> 8),
@@ -302,6 +319,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 		}
 
 		Throughput.LOG.info("TREES {}: {} on {}", name, on.values().stream().mapToInt(i -> i).sum(), on);
+		Throughput.LOG.info("ROCKS {}: {}", name, rocks);
 		return where;
 	}
 
