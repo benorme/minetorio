@@ -117,8 +117,8 @@ def splice(p, c, axis, low):
     b.paint[ENDS[axis][low]] = STEEL + corners_
     out = ENDS[axis][not low]
     b.paint[out] = STEEL + mouth_
-    q, lo, hi = put(c, axis, (1, 2) if low else (30, 31), (12, 20), (8, 16), solid=False, glow=True)
-    q.paint[out] = Paint(lambda f: [f.set(i, j, ("fire", 2 if 2 <= i < 6 and 2 <= j < 6 else 1, 1)) for i in range(8) for j in range(8)] and None)
+    q, lo, hi = put(c, axis, (1, 2) if low else (30, 31), (9, 23), (6, 18), solid=False, glow=True)
+    q.paint[out] = Paint(lambda f: [f.set(i, j, ("fire", 2 if 5 <= i < 9 and 4 <= j < 8 else 1, 1)) for i in range(14) for j in range(12)] and None)
     b.clean = True
 
 

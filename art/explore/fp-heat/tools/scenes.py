@@ -74,12 +74,11 @@ def layout(lb):
     end to end; a boiler and the round pipe stand by for comparison."""
     X = "heat-exchanger" if lb.has("heat-exchanger") else "boiler"
     it = [(X, (2 + 3 * i, 3), 0, 0, None) for i in range(3)]
-    mask = {3: 3, 4: 10, 5: 10, 6: 11, 7: 10, 8: 14, 9: 9}
     mask = {3: 3, 4: 10, 5: 10, 6: 11, 7: 10, 8: 10, 9: 13}
     it += [(H, (x, 5), 0, c, None) for x, c in mask.items()]
     it += [(H, (9, z), 0, 5, None) for z in (6, 7)] + [(H, (9, 8), 0, 9, None), (H, (8, 8), 0, 10, None), (H, (7, 8), 0, 2, None)]
     it += [("pipe", (x, 4), 0, 10, None) for x in (0, 1, 11, 12)]
-    it += [("pipe", (3 + 3 * i, 2), 0, 5 if i else 5, None) for i in range(3)]
+    it += [("pipe", (3 + 3 * i, 2), 0, 5, None) for i in range(3)]
     it += [("pipe", (x, 1), 0, c, None) for x, c in ((3, 6), (4, 10), (5, 10), (6, 14), (7, 10), (8, 10), (9, 14), (10, 10), (11, 10), (12, 10))]
     it += [("pipe", (x, 10), 0, 10, None) for x in range(4, 10)]
     it += [("boiler", (11, 6), 0, 0, None)]
@@ -113,3 +112,4 @@ if __name__ == "__main__":
     for what in sys.argv[1:]:
         lb = lib(what == "cold")
         {"shapes": shapes, "row": row, "close": close, "check": check, "cold": lambda q: row(q, "-cold")}[what](lb)
+        shutil.rmtree(lb.dir)

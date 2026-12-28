@@ -392,10 +392,11 @@
   {
    "key": "biolab",
    "family": "Science",
-   "status": "review",
+   "status": "approved",
    "design": "fp-biolab",
    "n": 117,
-   "sheet": "sheet-15"
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "beacon",
@@ -905,10 +906,11 @@
   {
    "key": "railgun-turret",
    "family": "Defence",
-   "status": "review",
+   "status": "approved",
    "design": "fp-railgun-turret",
    "n": 112,
-   "sheet": "sheet-15"
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "radar",
@@ -931,18 +933,20 @@
   {
    "key": "car",
    "family": "Vehicles",
-   "status": "review",
+   "status": "approved",
    "design": "fp-car",
    "n": 110,
-   "sheet": "sheet-15"
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "tank",
    "family": "Vehicles",
-   "status": "review",
+   "status": "approved",
    "design": "fp-tank",
    "n": 111,
-   "sheet": "sheet-15"
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "spidertron",
@@ -953,11 +957,12 @@
   {
    "key": "centrifuge",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-centrifuge",
    "n": 113,
    "sheet": "sheet-15",
-   "follow": "uranium green glow rule (97)"
+   "follow": "accepted as drawn; being recoloured to the uranium green he asked for with 97, show him once more",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "electromagnetic-plant",
@@ -970,18 +975,20 @@
   {
    "key": "biochamber",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-biochamber",
    "n": 116,
-   "sheet": "sheet-15"
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "cryogenic-plant",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-cryogenic-plant",
    "n": 114,
-   "sheet": "sheet-15"
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "recycler",
@@ -995,10 +1002,11 @@
   {
    "key": "crusher",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-crusher",
    "n": 115,
-   "sheet": "sheet-15"
+   "sheet": "sheet-15",
+   "said": "110-117 accepted (2026-12-28)"
   },
   {
    "key": "agricultural-tower",
