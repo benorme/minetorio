@@ -30,9 +30,13 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
+import net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -467,6 +471,27 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		Throughput.LOG.info("ORDINARY machines in an ordinary world: all well");
 	}
 
+	/** Opens the creative inventory and says what its tab of the factory holds. */
+	private List<String> tab() {
+		this.context.waitTicks(5);
+		this.input.pressKey(o -> o.keyInventory);
+		this.context.waitForScreen(CreativeModeInventoryScreen.class);
+		List<String> names = this.context.computeOnClient(mc -> {
+			CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.getValue(Throughput.id("items"));
+
+			if (!tab.getDisplayItems().isEmpty()) {
+				((FabricCreativeModeInventoryScreen) mc.gui.screen()).setSelectedTab(tab);
+			}
+
+			return tab.getDisplayItems().stream().map(i -> i.get(Throughput.SIM_ITEM)).toList();
+		});
+		this.context.waitTicks(3);
+		shot(names.isEmpty() ? "tab-none" : "tab");
+		this.context.setScreen(() -> null);
+		this.context.waitTicks(3);
+		return names;
+	}
+
 	/** The same with the machines of a real file, in a world as the game makes them. */
 	private void hills(Path file) {
 		TestWorldSave save;
@@ -481,7 +506,13 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			Throughput.LOG.info("ORDINARY the flattest is at {} {} {}, {} blocks from flat", Scale.block(this.ox), this.y, Scale.block(this.oz), flat[3]);
 			command("execute as @a run teleport @s " + at(block(6, 1, 3)));
 			this.context.waitTicks(20);
+			// The game fills its tabs the first time somebody looks, here before there is a factory.
+			command("gamemode creative @a");
+			check(tab().isEmpty(), "without a factory there is nothing of it in the creative inventory");
 			begin(file);
+			List<String> all = tab();
+			Throughput.LOG.info("ORDINARY {} things in the creative inventory", all.size());
+			check(all.contains("electric-mining-drill") && all.indexOf("coal") > all.indexOf("electric-mining-drill"), "what can be placed comes first");
 			line(REAL);
 			shot("hills");
 			stand(4, 1, 8, 5, 0.5, 0);

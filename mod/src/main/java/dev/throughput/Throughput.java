@@ -226,6 +226,7 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(OpenPayload.TYPE, OpenPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(OpenPayload.TYPE, (payload, context) -> OpenPayload.handle(payload, context.player()));
 
+		CreativeTab.register();
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
 		ServerPlayConnectionEvents.JOIN.register((listener, sender, server) -> {
 			SimHost host = SimHost.active();

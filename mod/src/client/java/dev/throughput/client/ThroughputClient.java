@@ -2,6 +2,7 @@ package dev.throughput.client;
 
 import dev.throughput.Throughput;
 import dev.throughput.client.render.Distance;
+import dev.throughput.mixin.CreativeModeTabsAccessor;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.GalleryLabels;
 import dev.throughput.client.render.Models;
@@ -142,6 +143,7 @@ public final class ThroughputClient implements ClientModInitializer {
 			local = host == null ? null : new LocalSimClient(host);
 			StaticCache cache = local == null ? null : new StaticCache(local);
 			localStatics = cache;
+			CreativeModeTabsAccessor.throughput$setFilledFor(null);
 
 			if (local != null) {
 				local.onEvent(e -> {
