@@ -89,13 +89,19 @@ public final class LandscapeTest implements FabricClientGameTest {
 			context.waitTicks(20);
 
 			for (String name : only.split(",")) {
-				planet(name);
+				if (!name.equals("base")) {
+					planet(name);
+				}
 			}
 
 			surface = g.getServer().computeOnServer(s -> surface(SimHost.active(), "nauvis"));
 
-			if (only.contains("nauvis")) {
+			if (only.contains("nauvis") || only.contains("base")) {
 				base(surface);
+				fish(surface);
+			}
+
+			if (only.contains("nauvis")) {
 				shore = lake(surface);
 				touch(surface, shore);
 			}
@@ -367,6 +373,42 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 		double n = Math.hypot(dx, dz);
 		return near > within || n < 1e-6 ? null : new double[] {dx / n, dz / n, near};
+	}
+
+	/** Where fish are closest together: over them, close by, and among them. */
+	private void fish(int surface) {
+		double[] at = ask(surface, (h, l) -> {
+			double[] best = null;
+			int most = 0;
+			int all = 0;
+			int dry = 0;
+
+			for (int cz = -FAR; cz < FAR; cz++) {
+				for (int cx = -FAR; cx < FAR; cx++) {
+					ChunkData data = h.chunk(surface, cx, cz).data();
+					List<ChunkData.Entity> here = Arrays.stream(data.entities).filter(e -> h.protos().entity(e.proto()).name().equals("fish")).toList();
+					all += here.size();
+					dry += (int) here.stream().filter(e -> !wet(h, surface, e.x() >> 8, e.z() >> 8)).count();
+
+					for (ChunkData.Entity e : here) {
+						int near = (int) here.stream().filter(o -> Math.hypot(o.x() - e.x(), o.z() - e.z()) < 5 * 256).count();
+
+						if (near > most) {
+							most = near;
+							best = new double[] {e.x() / 256.0, e.z() / 256.0};
+						}
+					}
+				}
+			}
+
+			Throughput.LOG.info("LAND fish: {}, {} of them not over water; most together {} at {}", all, dry, most, Arrays.toString(best));
+			return best;
+		});
+		check(at != null, "a lake with fish in it");
+		double[] north = {0, -1};
+		over(surface, at[0], at[1], north, 6, 0, 7, 28, "nauvis-fish");
+		over(surface, at[0], at[1], north, 1.5, 0, 0.6, 40, "nauvis-fish-close");
+		over(surface, at[0], at[1], north, 2.5, 0, -4, -5, "nauvis-fish-under");
 	}
 
 	/** Looks past a place, in tiles, at the water beyond it. */
