@@ -70,10 +70,10 @@ class WildTest {
 	/** Where the core has it, whether its tiles have a middle one or not, if its trunk stays on them; a rock goes half the way. */
 	@Test
 	void standsWhereTheCoreHasIt() {
-		Wild bare = new Wild(16, 1, 1, 1, new float[0]);
+		Wild bare = new Wild(16, 1, 1, 1, new float[64]);
 		Wild rock = new Wild(16, 1, 1, 1, null);
 		// A trunk half a tile thick.
-		Wild trunk = new Wild(4, 1, 1, 1, new float[] {-0.25f, -0.25f, 0.25f, -0.25f, 0.25f, 0.25f, -0.25f, 0.25f});
+		Wild trunk = new Wild(4, 1, 1, 1, Wild.reach(4, new float[] {-0.25f, -0.25f, 0.25f, -0.25f, 0.25f, 0.25f, -0.25f, 0.25f}));
 		Protos.EntityProto one = new Protos.EntityProto("one", 1, 1, 1, 0, 0, 0, 0);
 		Protos.EntityProto two = new Protos.EntityProto("two", 2, 2, 1, 0, 0, 0, 0);
 

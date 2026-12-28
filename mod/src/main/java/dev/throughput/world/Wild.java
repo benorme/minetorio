@@ -14,10 +14,10 @@ import org.jspecify.annotations.Nullable;
  * How things stand that grew or fell where they are, off the grid: in how many directions
  * one may face, from how small to how big it is, and how many looks it has, all by its
  * place as the core holds it, in 1/256 tile. The rule is the art's ({@code laying.py}).
- * {@code foot} is what of it is solid near the ground: the corners of that, x and z from its middle in tiles as it was
- * drawn; empty if one walks through it, and null for a rock.
+ * {@code reach} is how far what of it is solid near the ground goes from its middle, in tiles at its usual size: for each turn
+ * the least and the most to the east, then to the south. Nothing but zeros if one walks through it, and null for a rock.
  */
-public record Wild(int turns, float least, float most, int looks, float @Nullable [] foot) {
+public record Wild(int turns, float least, float most, int looks, float @Nullable [] reach) {
 	/** How far from the middle of its footprint a rock may lie, in tiles either way: so it stays in the blocks that are solid. */
 	private static final float STRAY = 0.25f;
 	/** How much of a trunk one bumps into, in tiles from the ground. Above that it may lean over the tiles beside it. */
@@ -32,8 +32,30 @@ public record Wild(int turns, float least, float most, int looks, float @Nullabl
 		}
 
 		JsonArray scale = o.getAsJsonArray("scale");
-		return new Wild(o.get("turns").getAsInt(), scale.get(0).getAsFloat(), scale.get(1).getAsFloat(), GsonHelper.getAsInt(o, "looks", 1),
-				model.has("heights") ? null : foot(model));
+		int turns = o.get("turns").getAsInt();
+		return new Wild(turns, scale.get(0).getAsFloat(), scale.get(1).getAsFloat(), GsonHelper.getAsInt(o, "looks", 1),
+				model.has("heights") ? null : reach(turns, foot(model)));
+	}
+
+	/** See {@link #reach}, of corners told by x and z from the middle in tiles, as they were drawn. */
+	public static float[] reach(int turns, float[] corners) {
+		float[] out = new float[turns * 4];
+
+		for (int k = 0; k < turns; k++) {
+			float sin = (float) Math.sin(2 * Math.PI * k / turns);
+			float cos = (float) Math.cos(2 * Math.PI * k / turns);
+
+			for (int i = 0; i < corners.length; i += 2) {
+				float x = corners[i] * cos - corners[i + 1] * sin;
+				float z = corners[i] * sin + corners[i + 1] * cos;
+				out[k * 4] = Math.min(out[k * 4], x);
+				out[k * 4 + 1] = Math.max(out[k * 4 + 1], x);
+				out[k * 4 + 2] = Math.min(out[k * 4 + 2], z);
+				out[k * 4 + 3] = Math.max(out[k * 4 + 3], z);
+			}
+		}
+
+		return out;
 	}
 
 	private static float[] foot(JsonObject model) {
@@ -94,25 +116,14 @@ public record Wild(int turns, float least, float most, int looks, float @Nullabl
 	public float stray(int px, int pz, int first, int tiles, boolean east) {
 		float off = ((east ? px : pz) - first * Layout.FX) / (float) Layout.FX - tiles / 2f;
 
-		if (this.foot == null) {
+		if (this.reach == null) {
 			return off * 2 * STRAY;
 		}
 
-		double turn = 2 * Math.PI * turn(px, pz) / this.turns;
+		int k = turn(px, pz) * 4 + (east ? 0 : 2);
 		float size = scale(px, pz);
-		float sin = (float) Math.sin(turn) * size;
-		float cos = (float) Math.cos(turn) * size;
-		float low = 0;
-		float high = 0;
-
-		for (int i = 0; i < this.foot.length; i += 2) {
-			float v = east ? this.foot[i] * cos - this.foot[i + 1] * sin : this.foot[i] * sin + this.foot[i + 1] * cos;
-			low = Math.min(low, v);
-			high = Math.max(high, v);
-		}
-
-		float least = -tiles / 2f - low;
-		float most = tiles / 2f - high;
+		float least = -tiles / 2f - this.reach[k] * size;
+		float most = tiles / 2f - this.reach[k + 1] * size;
 		return least > most ? (least + most) / 2 : Math.clamp(off, least, most);
 	}
 

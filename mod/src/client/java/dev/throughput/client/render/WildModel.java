@@ -26,7 +26,7 @@ final class WildModel {
 	private record Look(BakedTpModel.BakedQuad[] quads, float[][] normals) {
 	}
 
-	private static final Wild AS_IT_IS = new Wild(16, 1, 1, 1, new float[0]);
+	private static final Wild AS_IT_IS = new Wild(16, 1, 1, 1, new float[64]);
 
 	private final Wild wild;
 	private final Look[] whole;

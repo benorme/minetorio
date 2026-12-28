@@ -11,12 +11,12 @@ import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.LayerGenerator;
+import dev.throughput.world.ModelBox;
 import dev.throughput.world.ModelInfo;
 import dev.throughput.world.Planet;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Terrain;
-import dev.throughput.world.Wild;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -135,9 +135,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 		for (ChunkData.Entity e : trees) {
 			Protos.EntityProto p = ask(surface, (h, l) -> h.protos().entity(e.proto()));
-			Wild wild = ModelInfo.of(p.name()).wild();
-			double x = Scale.blocks(e.minX(p) + p.w() / 2.0 + wild.stray(e.x(), e.z(), e.minX(p), p.w(), true));
-			double z = Scale.blocks(e.minZ(p) + p.h() / 2.0 + wild.stray(e.x(), e.z(), e.minZ(p), p.h(), false));
+			double x = Scale.blocks(stands(e, p, true));
+			double z = Scale.blocks(stands(e, p, false));
 			go(in, surface, x, Surfaces.PART_Y, z + 5, 180, 10, 60);
 			this.context.runOnClient(mc -> {
 				mc.player.getAbilities().flying = false;
@@ -155,9 +154,66 @@ public final class LandscapeTest implements FabricClientGameTest {
 		}
 
 		command("gamemode spectator @a");
+
+		// The one furthest out over the water, and the one nearest to where two game chunks meet, whose meshes are two.
+		double[][] edges = ask(surface, LandscapeTest::edges);
+		over(surface, edges[0][0], edges[0][1], new double[] {0, -1}, 4, 1, 2, 18, "nauvis-tree-shore");
+		over(surface, edges[1][0], edges[1][1], new double[] {0, -1}, 4, 1, 2, 18, "nauvis-tree-seam");
+		Throughput.LOG.info("LAND a tree {} tiles from water, one {} from a seam", edges[0][2], edges[1][2]);
 	}
 
-	/** The first tree of each kind with a trunk that has nothing but dry land for five tiles to its south. */
+	/** Where a tree is drawn, in tiles to the east or else to the south. */
+	private static double stands(ChunkData.Entity e, Protos.EntityProto p, boolean east) {
+		int first = east ? e.minX(p) : e.minZ(p);
+		int tiles = east ? p.w() : p.h();
+		return first + tiles / 2.0 + ModelInfo.of(p.name()).wild().stray(e.x(), e.z(), first, tiles, east);
+	}
+
+	/** The tree nearest to water, and the one nearest to a seam: x, z and how far that is, in tiles. */
+	private static double[][] edges(SimHost host, ServerLevel level) {
+		int surface = Surfaces.of(level);
+		int seam = 16 / Scale.BLOCKS_PER_TILE;
+		double[][] best = {{0, 0, 99}, {0, 0, 99}};
+
+		for (int cz = -FAR; cz < FAR; cz++) {
+			for (int cx = -FAR; cx < FAR; cx++) {
+				for (ChunkData.Entity e : host.chunk(surface, cx, cz).data().entities) {
+					Protos.EntityProto p = host.protos().entity(e.proto());
+
+					if (p.entityClass() != Layout.CLASS_TREE || !stands(ModelInfo.of(p.name()))) {
+						continue;
+					}
+
+					double x = stands(e, p, true);
+					double z = stands(e, p, false);
+					double off = Math.abs(x / seam - Math.rint(x / seam)) * seam;
+
+					if (off < best[1][2]) {
+						best[1] = new double[] {x, z, off};
+					}
+
+					for (int i = 0; i < 4; i++) {
+						int wx = (int) Math.floor(x) + (i == 0 ? 1 : i == 1 ? -1 : 0);
+						int wz = (int) Math.floor(z) + (i == 2 ? 1 : i == 3 ? -1 : 0);
+						double far = i == 0 ? wx - x : i == 1 ? x - wx - 1 : i == 2 ? wz - z : z - wz - 1;
+
+						if (far < best[0][2] && wet(host, surface, wx, wz)) {
+							best[0] = new double[] {x, z, far};
+						}
+					}
+				}
+			}
+		}
+
+		return best;
+	}
+
+	/** Whether it is a tree with a trunk that stands: one steps over what lies. */
+	private static boolean stands(@Nullable ModelInfo m) {
+		return m != null && m.wild() != null && m.rocks() == null && m.boxes().stream().anyMatch(b -> b.bounds()[4] > ModelBox.UNITS);
+	}
+
+	/** The first tree of each kind that has nothing but dry land for five tiles to its south. */
 	private static List<ChunkData.Entity> free(SimHost host, ServerLevel level) {
 		int surface = Surfaces.of(level);
 		Map<String, ChunkData.Entity> found = new TreeMap<>();
@@ -175,9 +231,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 						continue;
 					}
 
-					ModelInfo m = ModelInfo.of(p.name());
-
-					if (m == null || m.wild() == null || m.rocks() != null || m.boxes().isEmpty() || Arrays.stream(data.entities).anyMatch(
+					if (!stands(ModelInfo.of(p.name())) || Arrays.stream(data.entities).anyMatch(
 							o -> o.id() != e.id() && Math.abs(o.x() - e.x()) < 3 * 256 && o.z() > e.z() - 256 && o.z() < e.z() + 7 * 256)) {
 						continue;
 					}
