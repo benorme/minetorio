@@ -42,7 +42,8 @@ def gore(b, a, p, q, w, out=None, inn=None, glow=False, taper=True, raw=False):
     u = tuple((e[j] * (r1 - r0) + (y1 - y0 if j == 1 else 0)) / L for j in range(3))
     n = _cross(t, u)
     rm = (r0 + r1) / 2
-    at = [(C, 0, C)[j] + e[j] * rm + ((y0 + y1) / 2 if j == 1 else 0) - n[j] * .5 for j in range(3)]
+    back = .5 if out else -.5                       # the drawn side lies on the line, whichever it is
+    at = [(C, 0, C)[j] + e[j] * rm + ((y0 + y1) / 2 if j == 1 else 0) - n[j] * back for j in range(3)]
 
     def cut(paint):
         def fn(f):
@@ -61,6 +62,15 @@ def ring(b, p, q, n, out=None, inn=None, phase=0, **kw):
     pick = lambda s, i: s(i) if s and not isinstance(s, Paint) else s                   # noqa: E731
     for i in range(n):
         gore(b, 360 / n * (i + phase), p, q, n, pick(out, i), pick(inn, i), **kw)
+
+
+def flat(b, r, r0, y, n, up=None, down=None, **kw):
+    """A flat ring of n trapezoids, so that its edge is as clean as the shell's.
+    Row 0 of the drawing is its inner edge seen from above, its outer from below."""
+    if up:                                          # laps the shell under it by a hair, so no daylight shows
+        ring(b, (r + .1, y), (r0, y), n, up, **kw)
+    if down:
+        ring(b, (r0, y), (r + .1, y), n, down, **kw)
 
 
 def disc(b, r, r0, y, up=None, down=None, n=20, lap=.9, phase=0, **kw):
@@ -117,7 +127,7 @@ def rib_face(i):
                 f.rect(x, y0, 2, 3, T("char", .2)), f.set(x, y0, T("steel", .6)), f.set(x + 1, y0, T("steel", -.4))
         for x in range(f.w):
             add(f, x, f.h - 12, -1.6), add(f, x, f.h - 11, .8)
-        text("%02d" % (i + 1), 2, f.h - 21, "ink", 0)(f)
+        text("%02d" % (i + 1), 2, f.h - 21, "graphite", 1)(f)
     return Paint(fn)
 
 
@@ -129,10 +139,33 @@ def rib_flank(outer_left):
             Y = Y_NECK - 1 - y
             for x in range(f.w):
                 d = x if outer_left else f.w - 1 - x                                    # in from the outside
-                lean = max(0, Y + .5 - Y_KNEE) * (R_RIB - R_NECK) / (Y_NECK - Y_KNEE) - .3
+                lean = max(0, Y + .5 - Y_KNEE) * (R_RIB - R_NECK) / (Y_NECK - Y_KNEE) 
                 e = d - lean
-                f.set(x, y, None if e < 0 else T("stainless", (.1, -.5, -.9)[int(e)] if e < 3 else -2 if e < 4 else -1.6))
+                f.set(x, y, None if e < 5.4 and lean > 0 else T("stainless", (.1, -.5, -.9)[max(0, int(e))] if e < 3 else -2 if e < 4 else -1.6))
     return Paint(fn)
+
+
+def shoulder(b, a):
+    """The flanks of a rib where it leans: strips laid along the slope, so that
+    the outline is one straight edge."""
+    a = math.radians(a)
+    e, t = (math.sin(a), 0, math.cos(a)), (math.cos(a), 0, -math.sin(a))
+    dr, dy = R_NECK - R_RIB, Y_NECK - Y_KNEE
+    L = math.hypot(dr, dy)
+    u = tuple((e[j] * dr + (dy if j == 1 else 0)) / L for j in range(3))
+    n = _cross(t, u)
+    mid = [(C, 0, C)[j] + e[j] * (R_RIB + R_NECK) / 2 + ((Y_KNEE + Y_NECK) / 2 if j == 1 else 0) - n[j] * 3 for j in range(3)]
+
+    def strip(f, flip):
+        for y in range(f.h):
+            for x in range(f.w):
+                d = f.w - 1 - x if flip else x
+                up = (1 - (y + .5) / f.h) * dy + (d + .5) * dr / L                  # height over the knee: below it the upright takes over
+                f.set(x, y, T("stainless", (.1, -.5, -.9, -2, -1.6, -1.6)[d]) if up > 0 else None)
+    for s in (1, -1):                               # the plate's width runs from the slope inward
+        w = tuple(-s * k for k in n)
+        o = tuple(s * k for k in t)
+        sheet(b, [mid[j] + o[j] * 4.5 for j in range(3)], w, u, 6, round(L), Paint(lambda f, s=s: strip(f, s < 0)))
 
 
 def slit(lean=False):
@@ -191,7 +224,7 @@ def pool(f):
             u, v = abs(a - 7 * i), abs(b - 7 * j)
             r = math.hypot(i, j)
             if r < 3.3:
-                k = 3.7 - .85 * r + .5 * (h01(i, j, 5) - .5)
+                k = 3.7 - .85 * r + .7 * (h01(min(abs(i), abs(j)), max(abs(i), abs(j)), 5) - .5)
                 if max(u, v) > 3:
                     k -= 1.6
                 elif u < 1 and v < 1:
@@ -235,6 +268,7 @@ def deck(f):
     for x in (3, f.w - 13):
         for y in (3, f.h - 13):
             f.rect(x, y, 10, 10, T("char", 1.2)), f.rect(x + 3, y + 3, 4, 4, T("ink", 0))
+    text("260T", 15, 4, "stencil", -.8)(f), text("260T", f.w - 31, f.h - 9, "stencil", -.8)(f)
 
 
 def web(f):
@@ -272,7 +306,7 @@ def lock(f):
 
 
 def reactor():
-    m = Model(NAME, (5, 5), "none", res=32, contact=0, pose={"work": .4})
+    m = Model(NAME, (5, 5), "none", res=32, contact=0, pose={"work": .42})
     b = m.part("body")
     dark = fill("graphite", .6)
     # skid: a channel section all round, the contacts nested between its flanges
@@ -287,7 +321,7 @@ def reactor():
             side(b, k, (x - 9, 3, 155), (x + 9, 21, 159), fill("uranium", -.5), south=Paint(lock), only=("south", "east", "west"))
     # bed ring under the ribs
     ring(b, (78, DECK), (78, Y_FOOT), N, fill("char", .5) + bolts(y=2, pitch=6) + shade(0, 0, 99, 1, .8))
-    disc(b, 78, R_SHELL - 1, Y_FOOT - 1, up=fill("char", .9))
+    flat(b, 78, R_SHELL - 1, Y_FOOT, N, up=fill("char", .9) + shade(0, -1, 99, 1, .7))
     # the vessel between the ribs, slotted, and the light behind it
     g = m.part("glow_slots")
     ring(b, (R_SHELL, Y_FOOT), (R_SHELL, Y_KNEE), N, slit(), phase=.5)
@@ -301,39 +335,43 @@ def reactor():
         p.box((x0, Y_FOOT, zo - 1), (x1, Y_KNEE, zo), None, south=rib_face(i), solid=False)
     for i in range(N):
         gore(b, STEP * i, (R_RIB, Y_KNEE), (R_NECK, Y_NECK), 10, brushed(.7) + shade(0, 0, 1, 99, .8) + shade(9, 0, 1, 99, -.8), taper=False)
+        shoulder(b, STEP * i)
     s = m.part("glow_spill")
     for p in around(s, N):
         z = C + R_NECK - 9
         p.box((x0 - 1, Y_FOOT, z), (x1 + 1, Y_NECK, C + R_SHELL + 4), None, east=spill(True), west=spill(False), solid=False, glow=True)
     # clamp ring, painted; the head's flange on it, and the studs
     ring(b, (60, Y_NECK - 2), (60, Y_NECK + 8), N, fill("uranium", .2) + shade(0, 0, 99, 1, .9) + shade(0, 9, 99, 1, -1) + bolts(x=9, pitch=5, start=3))
-    disc(b, 60, 44, Y_NECK - 2, down=dark)
-    disc(b, 60, 50, Y_NECK + 7, up=fill("uranium", .5))
+    flat(b, 60, 46, Y_NECK - 2, N, down=dark)
+    flat(b, 60, 54, Y_NECK + 8, N, up=fill("uranium", .5))
     ring(b, (55, Y_NECK + 8), (55, Y_NECK + 14), N, brushed(.4, "h") + shade(0, 0, 99, 1, .8))
-    disc(b, 55, 40, Y_NECK + 13, up=brushed(.7, "h"))
+    flat(b, 55, 40, Y_NECK + 14, N, up=fill("stainless", .5) + shade(0, -1, 99, 1, .6))
     H = Y_NECK + 14
     for p in around(b, N):
         p.box((C - 2, H, C + 48), (C + 2, H + 3, C + 52), Paint(nut), up=fill("char", 1.2) + box(1, 1, 2, 2, "steel", 0), only=("north", "south", "east", "west", "up"), solid=False)
+    for p in around(b, 4, .5):                      # it is lifted off by four eyes
+        lug(p, C, H, C + 49, "x", "steel", .2, 8)
     # domed head and the window's collar
     ring(b, (45, H), (34, H + 6), N, fill("stainless", .5))
     ring(b, (32, H + 4), (32, H + 10), N, fill("char", .6) + shade(0, 0, 99, 1, 1))
-    disc(b, 32, 26, H + 9, up=fill("char", 1.2) + bolts(y=2, pitch=6))
+    flat(b, 32, 26, H + 10, N, up=fill("char", 1.2) + box(4, 2, 2, 2, "steel", .4))
     w = m.part("glow_pool")
-    ring(w, (26, H - 2), (26, H + 9), N, inn=Paint(pool_wall), glow=True)
+    ring(w, (26.2, H - 2), (26.2, H + 10), N, inn=Paint(pool_wall), glow=True)
     disc(w, 26, 0, H - 3, up=Paint(pool), glow=True)
     # crown of rods: eight fixed drives in the head, eight rods, the ring that ties them
     r = m.part("rods", anim=anim("slide", (0, 0, 0), (0, 1, 0), "work", scale=14, wave="tri"))
     for p in around(b, 8, .5):
-        p.box((C - 4, H, C + 35), (C + 4, H + 12, C + 43), fill("char", .5) + shade(0, 0, 9, 1, 1) + shade(0, 3, 9, 1, -1.4) + shade(0, 6, 9, 1, -1.4) + shade(0, 9, 9, 1, -1.4),
-              up=fill("char", 1.2) + box(2, 2, 4, 4, "ink"), only=("north", "south", "east", "west", "up"), solid=False)
-    y = H + 18
+        p.box((C - 5, H, C + 34), (C + 5, H + 11, C + 44), fill("char", .5) + shade(0, 0, 10, 1, 1) + shade(0, 3, 10, 1, -1.4) + shade(0, 6, 10, 1, -1.4) + shade(0, 9, 10, 1, -1.4),
+              up=fill("char", 1.2) + box(2, 2, 6, 6, "ink"), only=("north", "south", "east", "west", "up"), solid=False)
+    y = H + 20
     for p in around(r, 8, .5):
-        p.box((C - 2, H - 4, C + 37), (C + 2, y, C + 41), Paint(rod), only=("north", "south", "east", "west"), solid=False)
-        p.box((C - 2, y + 5, C + 37), (C + 2, y + 8, C + 41), fill("stainless", .4), up=fill("stainless", 1.2), only=("north", "south", "east", "west", "up"), solid=False)
-    ring(r, (42, y), (42, y + 5), 16, fill("char", .8) + shade(0, 0, 99, 1, 1.2) + shade(0, 4, 99, 1, -.9))
-    ring(r, (36, y), (36, y + 5), 16, inn=fill("char", -.2))
-    disc(r, 42, 36, y + 4, up=fill("char", 1.4), n=16)
-    disc(r, 42, 36, y, down=fill("graphite", -.5), n=16)
+        p.box((C - 3, H - 4, C + 36), (C + 3, y, C + 42), Paint(rod), only=("north", "south", "east", "west"), solid=False)
+        p.box((C - 4, y - 1, C + 35), (C + 4, y + 6, C + 43), fill("char", 1) + shade(0, 0, 10, 1, 1) + shade(0, 6, 10, 1, -1) + bolts(y=3, pitch=4),
+              up=fill("char", 1.8) + box(1, 1, 6, 6, "ink") + box(2, 2, 4, 4, "stainless", .8), down=fill("graphite", -.5), solid=False)
+    ring(r, (42, y), (42, y + 4), 16, fill("char", .6) + shade(0, 0, 99, 1, 1.2) + shade(0, 3, 99, 1, -.9))
+    ring(r, (37, y), (37, y + 4), 16, inn=fill("char", -.2))
+    flat(r, 42, 37, y + 4, 16, up=fill("char", 1.2) + shade(0, -1, 99, 1, .8))
+    flat(r, 42, 37, y, 16, down=fill("graphite", -.5))
     return m
 
 

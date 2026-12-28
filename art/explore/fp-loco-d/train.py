@@ -25,7 +25,8 @@ def unit(v):
 
 
 class Fold:
-    """The engine's red sheet, from five numbers."""
+    """The engine's red sheet, from five numbers. Each big plane is painted so that
+    it lands in the middle of a tone: on a rounding edge, faint noise makes blotches."""
 
     def __init__(s, tip=(-10, 14), top=84, rake=23, long=52, half=26, tail=(198, 64)):
         t = math.tan(math.radians(rake))
@@ -127,9 +128,9 @@ def bogie(m, b, z, name, wb=26):
 def coupler(b, z, d):
     """A knuckle on its shank; d is -1 at the front, 1 at the back."""
     a, c = sorted((z, z + 8 * d))
-    b.box((29, 21, a), (35, 28, c), fill("iron", .2))
+    b.box((30, 21, a), (34, 27, c), DARK(.2))
     a, c = sorted((z + 6 * d, z + 12 * d))
-    b.box((27, 19, a), (37, 30, c), fill("iron", .6) + bolts(y=2, pitch=5), up=fill("iron", .9))
+    b.box((28, 20, a), (36, 29, c), DARK(.6) + box(3, 2, 2, 5, "ink", 0), up=DARK(.9))
 
 
 def glazing(x, y, w, h, streak=0):
@@ -144,15 +145,21 @@ def glazing(x, y, w, h, streak=0):
     return Paint(fn)
 
 
+def lifting(*at_):
+    """A doubler on the sill with the eye the unit was craned by."""
+    return Paint(lambda f: [g(f) for u in at_ for g in (box(u, 0, 9, 6, "steel", -.9), box(u, 0, 9, 1, "steel", 0), box(u + 3, 2, 3, 3, "ink", 0))] and None)
+
+
 def weather(low=0, soot=(), drips=(), dust=.0):
     """What outdoor work does to a painted sheet, and nothing more: a soft fade
-    toward the bottom edge, soot behind an exhaust, a few drips from the seams."""
+    of streaks toward the bottom edge, soot behind an exhaust, a few drips from the seams."""
     def fn(f):
         for y in range(f.h):
             for x in range(f.w):
-                k = .35 * (noise(x, y, 23, 5) - .5)
-                if low and y > f.h - low:
-                    k -= 1.1 * (y - f.h + low) / low * (.6 + .8 * noise(x, y * .4, 7, 9))
+                k = .2 * (noise(x, y, 23, 5) - .5)
+                if low and y > f.h - low:                        # splashed from below, in streaks
+                    t = (y - f.h + low) / low
+                    k -= 1.5 * t * t * (.35 + 1.1 * noise(x, 3, 2.6, 9)) + .25 * t * (h01(x, y, 12) - .5)
                 add(f, x, y, k)
                 for cx, cy, rx, ry, d in soot:
                     r = math.hypot((x - cx) / rx, (y - cy) / ry) + .7 * (noise(x * .5, y, 3, 8) - .5) + .3 * (h01(x, y, 6) - .5)
@@ -197,18 +204,18 @@ def loco():
     for s, d in ((-1, "west"), (1, "east")):
         A = F.A(s)
         # ---- the sheet: nose, cab side, roof
-        nose = RED(.15) + weather(26, drips=((12, 23, 9), (34, 23, 12))) + glazing(5, 5, 27, 16) + glazing(35, 5, w - 40, 16, 12) + shade(4, 22, w - 8, 1, .8) + vseam(w - 3) \
+        nose = RED(.5) + weather(26, drips=((12, 23, 9), (34, 23, 12))) + glazing(5, 5, 27, 16) + glazing(35, 5, w - 40, 16, 12) + shade(4, 22, w - 8, 1, .8) + vseam(w - 3) \
             + Paint(lambda f: [f.set(8 + k, 20 - k * 2 // 5, T("ink", 0)) for k in range(16)] and None)
         plane(b, peak, A, down, w, h, nose, (s, 0, -1), lambda x, y, z: y > SILL[1] - 3, clean=True)
         q = go(peak, (A, w))
         cw = 25
         side = RED(.05) + weather(24) + glazing(3, 11, 15, 15, 9) + shade(2, 27, 17, 1, .8) + vseam(cw - 3)
-        plane(b, go(q, (F.R, 6)), back, down, cw, h, side, (s, 0, 0), lambda x, y, z: F.shoulder(z) + 1 >= y > SILL[0], clean=True)
+        plane(b, go(q, (F.R, 6)), back, down, cw, h, side, (s, 0, 0), lambda x, y, z: F.shoulder(z) + 1 >= y > SILL[1] - 3, clean=True)
         r = go(q, (F.R, 6), (back, cw))
-        plane(b, r, (-s, 0, 0), down, 5, h, RED(-1), (0, 0, 1), lambda x, y, z: F.shoulder(z) + 1 >= y > SILL[0], clean=True)
+        plane(b, r, (-s, 0, 0), down, 5, h, RED(-1), (0, 0, 1), lambda x, y, z: F.shoulder(z) + 1 >= y > SILL[1] - 3, clean=True)
         out = unit(tuple(A[k] - F.D[k] * _dot(A, F.D) for k in range(3)))
         W, L = round(hx / abs(out[0])), round((z1 - F.peak[0]) / F.D[2])
-        roof = RED(.1) + weather(10, soot=((112, 0, 30, 14, -1.5),), drips=((61, 4, 12), (93, 4, 9), (120, 3, 14))) + vseam(56, 88, 120, y1=W - 1) + bolts(y=W - 4, pitch=8, d=.6)
+        roof = RED(.45) + weather(10, soot=((112, 0, 30, 13, -1.1),), drips=((61, 4, 12), (93, 4, 9), (120, 3, 14))) + vseam(56, 88, 120, y1=W - 1) + bolts(y=W - 4, pitch=8, d=.5)
         for u in (56, 88):                                       # a cover between two seams: hinges at the ridge, a latch at the eave
             roof = roof + box(u + 5, 2, 4, 2, "char", .5) + box(u + 24, 2, 4, 2, "char", .5) + box(u + 13, W - 6, 7, 2, "ink", 0) + box(u + 13, W - 4, 7, 1, "steel", 0)
         plane(b, peak, F.D, out, L, W, roof, (0, 1, 0), lambda x, y, z: F.peak[0] + abs(x - CX) * lean <= z <= notch + abs(x - CX) * F.long / hx, inn=RED(-2), clean=True)
@@ -217,11 +224,16 @@ def loco():
         n = n if n[2] < 0 else neg(n)
         e = go(peak, (F.R, 2), (n, 2))
         within = lambda x, y, z: abs(x - CX) < hx + 1            # noqa: E731
-        plane(b, e, A, down, w + 2, 4, DARK(.5), n, within), plane(b, e, A, neg(n), w + 2, 4, DARK(.9), F.R, within), plane(b, go(e, (down, 4)), A, neg(n), w + 1, 2, DARK(-1), down)
+        plane(b, e, A, down, w + 2, 4, DARK(.5), n, within), plane(b, e, A, neg(n), w + 2, 4, DARK(.9), F.R, within), plane(b, go(e, (down, 4)), A, neg(n), w + 1, 2, DARK(-1), down, within)
         ys = F.shoulder(zc)
         x0 = CX + s * hx
         g = b.box((x0 - 1, round(ys) - 2, round(zc)), (x0 + 1, round(ys) + 1, round(zc) + round((z1 - zc) / F.D[2])), RED(.6), only=(d, "up", "down", "north", "south"), down=RED(-1.5), rot=("x", fall, (CX, ys, zc)))
         g.facet, g.clean = "lrtb", True
+        end = (CX, F.ridge(notch), notch)                        # and a rolled lip along the notch
+        fwd = unit(tuple(-(F.D[k] - A[k] * _dot(A, F.D)) for k in range(3)))
+        nr = _cross(A, fwd)
+        nr = nr if nr[1] > 0 else neg(nr)
+        plane(b, end, A, fwd, w + 1, 3, RED(.6), nr, within, lift=1, clean=True), plane(b, go(end, (nr, 1)), A, neg(nr), w + 1, 3, RED(.1), neg(fwd), within, clean=True)
         # ---- the machine under the sheet, seen in the recess: cab door, engine doors, a pipe
         xw = CX + s * 21
         z0 = 70
@@ -239,14 +251,14 @@ def loco():
         U = (s * math.sin(math.radians(turn)), 0, math.cos(math.radians(turn)))
         plane(b, (CX, F.ridge(notch) + 1, notch), U, (0, -1, 0), 58, 24, DARK(-.6) + slots((.5, -1, -.4), "v"), (-s, 0, .5), lambda x, y, z: y < F.ridge(z) - F.pitch * abs(x - CX))
     # ---- the prow below the sheet: sill beam and plough, one V
-    wedge(b, zb, 1, 58, *SILL, 4, turn, DARK(.3) + shade(0, 0, 99, 1, .8) + light(12, 2, 3, 2, "sodium", 1), up=DARK(.6), down=DARK(-1))
+    wedge(b, zb, 1, 58, *SILL, 4, turn, DARK(.3) + shade(0, 0, 99, 1, .8) + light(14, 2, 2, 2, "sodium", 0), up=DARK(.6), down=DARK(-1))
     wedge(b, zb + 2, 1, 50, 12, SILL[0], 2, turn, DARK(-.3) + shade(0, 0, 99, 2, -1) + bolts(y=9, pitch=7) + box(0, 12, 99, 2, "steel", .3), inner=DARK(-1.4))
     # ---- the crease itself: stem and spine, with the lamps let into the stem
     H = round((F.peak[1] - F.tip[1]) / F.R[1])
     with b.rotated("x", rake, base):
         foot = 14 + 18
         b.box((30, foot + 22, -12), (34, 14 + H + 1, -8), DARK(.6), only=("north", "east", "west", "up"))
-        lens = light(2, 3, 4, 5, "sodium", 1) + light(2, 11, 4, 5, "sodium", 1)
+        lens = light(2, 3, 4, 4, "sodium", 0) + light(3, 4, 2, 2, "sodium", 2) + light(2, 11, 4, 4, "sodium", 0) + light(3, 12, 2, 2, "sodium", 2)
         b.box((28, foot, -12), (36, foot + 22, -3), DARK(.4), north=DARK(.4) + box(1, 2, 6, 7, "ink", 0) + box(1, 10, 6, 7, "ink", 0) + lens, only=("north", "east", "west", "up"))
     with b.rotated("x", fall, peak):
         z0 = round(peak[2])
@@ -257,15 +269,10 @@ def loco():
     # ---- frame, tank, cooler
     sill = DARK(.3) + shade(0, 0, 200, 1, .8)
     n_ = z1 - zb - 52
-    b.box((CX - hx, SILL[0], zb + 52), (CX + hx, SILL[1], z1), sill, up=DARK(.1) + chequer(), west=sill + text("D07  92T", 76, 1), east=sill + text("D07  92T", n_ - 108, 1))
+    b.box((CX - hx, SILL[0], zb + 52), (CX + hx, SILL[1], z1), sill, up=DARK(.1) + chequer(), west=sill + text("D07  92T", 76, 1) + lifting(28, n_ - 24), east=sill + text("D07  92T", n_ - 108, 1) + lifting(15, n_ - 37))
+    b.box((22, 19, 30), (42, 26, 190), DARK(-.6), only=("east", "west", "down"))
     t = DARK(.1) + frame("char", .6, 1) + run(18, 2, 9, "oil")
     b.box((9, 13, 82), (55, 26, 126), t, only=("east", "west", "north", "south", "down"), west=t + text("FUEL", 26, 4), east=t + text("FUEL", 3, 4))
-    for s, d in ((-1, "west"), (1, "east")):                     # the rail a cleaner holds, below the glass
-        A = F.A(s)
-        o = go(peak, (A, 8), (down, 29))
-        n = _cross(A, F.R) if s > 0 else _cross(F.R, A)
-        n = n if n[2] < 0 else neg(n)
-        plane(b, go(o, (n, 2)), A, down, 24, 2, fill("steel", .5) + shade(0, 1, 30, 1, -1.5), n)
     top = round(F.shoulder(z1))
     c = DARK(0) + louvre(4, 3, 26, 9)
     tail = DARK(.1) + door(17, 3, 16, 11) + light(5, 4, 3, 3, "red", 0) + light(-5, 4, 3, 3, "red", 0)
@@ -303,7 +310,8 @@ def wagon():
     Lw = round(math.hypot(hx, V))
     bogie(m, b, 38, "axle_a"), bogie(m, b, 122, "axle_b")
     # ---- frame: the engine's sill beam, pointed at both ends
-    b.box((CX - hx, SILL[0], a0), (CX + hx, SILL[1], a1), DARK(.3) + shade(0, 0, 200, 1, .8) + text("W12  40T", 58, 1), up=DARK(.1))
+    b.box((CX - hx, SILL[0], a0), (CX + hx, SILL[1], a1), DARK(.3) + shade(0, 0, 200, 1, .8) + text("W12  40T", 58, 1) + lifting(18, a1 - a0 - 27), up=DARK(.1))
+    b.box((24, 19, 8), (40, SILL[0], 152), DARK(-.6), only=("east", "west", "down"))
     b.box((14, 14, 62), (50, SILL[0], 98), DARK(0) + frame("char", .5, 1) + door(3, 2, 14, 9) + door(19, 2, 14, 9), only=("east", "west", "north", "south", "down"))
     wall = RED(.05) + weather(9)
     inside = fill("rust", -.7) + noise_(1.2)
@@ -312,7 +320,7 @@ def wagon():
         o = -d
         for s in (-1, 1):                                        # end plates, cut to the lean of the sides
             U = (s * math.sin(math.radians(turn)), 0, d * math.cos(math.radians(turn)))
-            n = plane(b, (CX, rim, z + d * 2), U, (0, -1, 0), Lw, rim - SILL[1], RED(.05) + weather(9) + hseam(rim - fold), (0, 0, o),
+            n = plane(b, (CX, rim, z + d * 2), U, (0, -1, 0), Lw, rim - SILL[1], RED(.35) + weather(9) + hseam(rim - fold), (0, 0, o),
                       lambda x, y, z: abs(x - CX) <= hx - max(0, y - fold) * inset / (rim - fold), inn=inside, clean=True)
         b.box((30, SILL[1], min(z, z + d * 5)), (34, rim + 3, max(z, z + d * 5)), DARK(.6), only=("north", "south", "east", "west", "up"))
         zz = min(z + d * 1, z + d * 7)
@@ -323,26 +331,33 @@ def wagon():
         x0 = CX + s * hx
         lo, hi = min(x0, x0 - 2 * s), max(x0, x0 - 2 * s)
         i = "east" if s < 0 else "west"
-        q = b.box((lo, SILL[1], a0), (hi, fold, a1), None, **{d: wall, i: inside})
+        q = b.box((lo, SILL[1], a0), (hi, fold, a1), None, up=inside, north=RED(-.3), south=RED(-.3), **{d: wall, i: inside})
         q.clean, q.facet = True, "lrtb"
         lift = (-s * inset / up, (rim - fold) / up, 0)
-        plane(b, go((x0, fold, a0), (lift, up)), (0, 0, 1), neg(lift), L, up, RED(.15) + weather(0), (s, .4, 0), inn=inside, clean=True)
+        plane(b, go((x0, fold, a0), (lift, up)), (0, 0, 1), neg(lift), L, up, RED(.4) + weather(0), (s, .4, 0), inn=inside, clean=True)
         g = b.box((min(x0, x0 + s), fold - 1, a0), (max(x0, x0 + s), fold + 1, a1), RED(.6), only=(d, "up", "down"), solid=False)      # the fold, on the engine's line
         g.facet, g.clean = "lrtb", True
         for k in range(7):                                       # pressed posts, folded with the side
             z = a0 + round(k * (L - 4) / 6)
             lo2, hi2 = sorted((x0, x0 + 2 * s))
-            p1 = b.box((lo2, SILL[1], z), (hi2, fold, z + 4), RED(.25), only=(d, "north", "south"))
-            p2 = b.box((lo2, fold, z), (hi2, fold + up, z + 4), RED(.35), only=(d, "north", "south"), rot=("z", s * lean, (x0, fold, z)), solid=False)
+            fs = (d, "north", "south") + ((i,) if k in (0, 6) else ())
+            p1 = b.box((lo2, SILL[1], z), (hi2, fold, z + 4), RED(.25), only=fs)
+            p2 = b.box((lo2, fold, z), (hi2, fold + up, z + 4), RED(.35), only=fs, rot=("z", s * lean, (x0, fold, z)), solid=False)
             p1.clean = p2.clean = True
             p1.facet = p2.facet = "lrtb"
         r0, r1 = sorted((x0 - s * (inset + 2), x0 - s * (inset - 2)))
         b.box((r0, rim - 1, a0), (r1, rim + 2, a1), RED(.4), up=RED(.6) + bolts(y=8, pitch=99), only=("up", "east", "west", "north", "south", "down")).clean = True
-        x9 = x0 + s * 3
-        ladder_at(b, (min(x9, x9 - s), 20, a1 - 17 if s > 0 else a0 + 5), (max(x9, x9 - s), fold, a1 - 5 if s > 0 else a0 + 17), "steel", -.6)
+        x9 = x0 + s * 2
+        ladder_at(b, (min(x9, x9 - s), 16, a1 - 19 if s > 0 else a0 + 6), (max(x9, x9 - s), fold, a1 - 6 if s > 0 else a0 + 19), "steel", -.9)
     for z, d in ((Z0, 1), (Z1, -1)):
-        wedge(b, z + d * 1, d, Lw - 5, rim - 1, rim + 2, 4, turn, RED(.4), inner=RED(-.3), up=RED(.6))
-    b.box((CX - 24, SILL[1], a0), (CX + 24, SILL[1] + 2, a1), None, up=fill("rust", -1) + noise_(1.4))
+        wedge(b, z + d * 1, d, Lw - 2, rim - 1, rim + 2, 4, turn, RED(.4), inner=RED(-.3), up=RED(.6))
+    def floor(f):                                                # worn plate, pointed with the ends
+        (fill("rust", -1) + noise_(1.4))(f)
+        for j in range(f.h):
+            for i in range(f.w):
+                if abs(i + .5 - f.w / 2) > (min(j, f.h - 1 - j) + 2) * hx / V:
+                    f.set(i, j, None)
+    b.box((CX - 25, SILL[1], Z0 + 1), (CX + 25, SILL[1] + 2, Z1 - 1), None, up=Paint(floor), solid=False)
     # ---- the load is a part of its own, so that the game can leave it out
     q = m.part("load")
     e, p = rim - 3, F.pitch                                      # it lies at the pitch of the engine's roof

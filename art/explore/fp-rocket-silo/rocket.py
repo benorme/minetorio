@@ -149,6 +149,7 @@ def rocket():
     for k in range(5):
         dark = k > 2
         cone(b, C, r[k], r[k + 1], y[k], y[k + 1], (fill("graphite", 1.7) if dark else fill("white", .95)) + (hseam(-3) if k < 3 else NOTHING), n=16)
+    b.box((56, NOSE + 60, 56), (72, NOSE + 83, 72), fill("graphite", 1.5)).raw = True      # shows dark through the joints of the cone
     b.box((60, TIP - 1, 60), (68, TIP + 1, 68), fill("steel", .4))
     # cable raceway up one side, from the tail to the bay
     for dx in (-1, 1):

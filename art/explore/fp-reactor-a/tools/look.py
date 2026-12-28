@@ -109,11 +109,31 @@ VIEWS = {
     "eyenight": lambda: eye((1, 1), (11.2, 1.6, 13.0), -40, 14, True, people=[(6, 9.4)]),
     "foot": lambda: eye((1, 1), (7.6, 1.6, 11.3), -18, 12, people=[(5.4, 9.6)]),
     "footnight": lambda: eye((1, 1), (7.6, 1.6, 11.3), -18, 12, True, people=[(5.4, 9.6)]),
+    "across": lambda: eye((1, 1), (3.0, 1.6, 17.5), 20, 6, w=1100, h=620, fov=50, people=[(6, 9.6)]),
+    "acrossnight": lambda: eye((1, 1), (3.0, 1.6, 17.5), 20, 6, True, w=1100, h=620, fov=50, people=[(6, 9.6)]),
     "fedeye": lambda: eye((1, 1), (12.4, 1.6, 12.6), -42, 6, pl=fed()),
     "quadeye": lambda: eye((2, 2), (15.6, 1.6, 19.5), -32, 12, people=[(8, 14.5)]),
     "fly": lambda: eye((1, 1), (10.6, 14, 12.4), -42, -42),
     "flynight": lambda: eye((1, 1), (10.6, 14, 12.4), -42, -42, True),
 }
+
+
+def idle(draw):
+    """What the game would draw at rest: the light turned down to a third."""
+    keep = {n: (lib.dir / n).read_bytes() for n in (KEY + ".png", KEY + "_e.png")}
+    lit, im = (Image.open(lib.dir / (KEY + s + ".png")).convert("RGBA") for s in ("_e", ""))
+    dim = Image.merge("RGBA", (*[lit.getchannel(c).point(lambda v: round(v * .36)) for c in "RGB"], lit.getchannel("A")))
+    im.paste(dim, (0, 0), lit.getchannel("A")), im.save(lib.dir / (KEY + ".png")), dim.save(lib.dir / (KEY + "_e.png"))
+    lib.tex.clear(), lib.crops.clear(), lib.sprites.clear()
+    pic = draw()
+    for n, b in keep.items():
+        (lib.dir / n).write_bytes(b)
+    lib.tex.clear(), lib.crops.clear(), lib.sprites.clear()
+    return pic
+
+
+VIEWS["idle"] = lambda: idle(lambda: iso((1, 1), 2, people=[(6, 9.6)]))
+VIEWS["idlenight"] = lambda: idle(lambda: iso((1, 1), 2, True, people=[(6, 9.6)]))
 
 
 def fullscene(dark):

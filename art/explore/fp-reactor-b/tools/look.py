@@ -37,7 +37,7 @@ def place(n, people=()):
 def iso(n, k, dark=False, people=()):
     pl = place(n, people)
     (w, d) = pl.size
-    up = 60
+    up = 40
     cam = R.iso(k).to(d * 32 * k + 20, up * k)
     c = R.Canvas((w + d) * 32 * k + 40, (w + d) * 16 * k + up * k + 20)
     c.quads(lib, cam, P.ground_quads(lib, pl.key, pl.kind, 0, 0, w, d, dark=pl.dark) + pl.extra)
@@ -59,7 +59,7 @@ def eye(n, pos, yaw, pitch, dark=False, people=(), w=1100, h=720, fov=70):
     c = R.Canvas(w, h, (*P.SKY, 255), persp=True)
     qs = P.group(lib, pl.items) + pl.extra + P.ground_quads(lib, pl.key + "e", pl.kind, -40, -40, pl.size[0] + 40, pl.size[1] + 40, dark=pl.dark)
     c.quads(lib, R.Eye(w, h, tuple(v * 16 if i != 1 else v * 8 for i, v in enumerate(pos)), yaw, pitch, fov), qs)
-    return night(c) if dark else c.image()
+    return (night(c) if dark else c.image()).crop((0, 0, w, int(h * .9)))
 
 
 def joined(k=2, dark=False):
@@ -94,7 +94,33 @@ def black():
     return im
 
 
+def frames(vals=(0, .12, .25, .5)):
+    """The rods through half a stroke, then the reactor idle: its light at a third."""
+    ims = [R.render(lib, R.iso(2), R.placed(lib.mesh(KEY, 0, {"work": v}), 5, 5, (0, 0)))[0] for v in vals]
+    idle = out / "idle"
+    shutil.copytree(tmp, idle, dirs_exist_ok=True)
+    lit, im = (Image.open(idle / (KEY + e)).convert("RGBA") for e in ("_e.png", ".png"))
+    dark = Image.merge("RGBA", (*[c.point(lambda v: v * 2 // 5) for c in lit.split()[:3]], lit.getchannel("A")))
+    im.paste(dark, (0, 0), lit.getchannel("A")), im.save(idle / (KEY + ".png")), dark.save(idle / (KEY + "_e.png"))
+    lb = R.Library(idle, None, True)
+    ims.append(R.render(lb, R.iso(2), R.placed(lb.mesh(KEY, 0, {"work": 0}), 5, 5, (0, 0)))[0])
+    im = Image.new("RGB", (sum(i.width + 20 for i in ims), max(i.height for i in ims) + 20), P.BG)
+    x = 10
+    for i in ims:
+        im.paste(i.convert("RGB"), (x, im.height - i.height - 10), P.mask_of(i))
+        x += i.width + 20
+    return im
+
+
+def meet():
+    """Where a heat pipe meets a contact, from a player's eyes."""
+    its = [(KEY, (4, 4), 0, 0, None)] + [("heat-pipe", (x, z), 0, 5, None) for x in (4, 6, 8) for z in (9, 10, 11)] + [("fast-inserter", (x, 9), 0, 0, None) for x in (5, 7)]
+    pl = P.Place(lib, "mt", (13, 13), lambda x, z: "grass", its, [(9.4, 9.6)])
+    return pl.eye(dict(pos=(10.6 * 16, 12.8, 12.4 * 16), yaw=-38, pitch=12), 1100, 720).crop((0, 0, 1100, 640))
+
+
 VIEWS = {
+    "frames": frames, "meet": meet,
     "joined": joined, "company": company, "black": black,
     "alone": lambda: iso((1, 1), 2, people=[(6, 9.6)]),
     "alonenight": lambda: iso((1, 1), 2, True, people=[(6, 9.6)]),

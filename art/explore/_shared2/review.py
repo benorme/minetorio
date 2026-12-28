@@ -6,7 +6,8 @@
 
 A group is `@Heading` or `@same Heading` followed by items `slug:key[:Label]`. A key may
 name the shapes to stand side by side, as `underground-belt[0,1]` for entry and exit.
-`+file:Caption` after a group's items adds a picture the agent drew, full width.
+`&slug:key[:Label]` is the other half of a pair: it takes the number of the item in the
+same place in the group before. `+file:Caption` after a group's items adds a picture the agent drew, full width.
 `@same` is for several designs of one machine: equal panels, one scale, one camera.
 `new` takes the next sheet number and the next item numbers from art/review/items.json
 (numbers run on from sheet to sheet and are never reused), writes art/review/sheet-NN.json,
@@ -111,7 +112,8 @@ def new(title, args):
             file, _, caption = a[1:].partition(":")
             groups[-1].setdefault("pictures", []).append({"file": file, "caption": caption})
             continue
-        slug, key, *label = a.split(":", 2)
+        pair = a.startswith("&")
+        slug, key, *label = a.lstrip("&").split(":", 2)
         key, _, sh = key.partition("[")
         shapes = [int(v) for v in sh.rstrip("]").split(",")] if sh else None
         c = card(slug)
@@ -119,15 +121,16 @@ def new(title, args):
             groups.append({"title": "", "same": False, "items": []})
         one = (c.get("items") or {}).get(key) or {}             # a task that drew several items keeps a card entry for each
         one = one if isinstance(one, dict) else {"caption": one}
-        groups[-1]["items"].append({"n": n, "slug": slug, "key": key, "name": (label[0] if label else one.get("name") or c.get("name") or V.plain(key)),
+        num = groups[-2]["items"][len(groups[-1]["items"])]["n"] if pair else n
+        groups[-1]["items"].append({"n": num, "slug": slug, "key": key, "name": (label[0] if label else one.get("name") or c.get("name") or V.plain(key)),
                                     "note": str(one.get("caption") or c.get("caption") or ""), **({"shapes": shapes} if shapes else {})})
-        reg.setdefault("shown", []).append({"n": n, "sheet": sheet, "slug": slug, "key": key})
+        reg.setdefault("shown", []).append({"n": num, "sheet": sheet, "slug": slug, "key": key})
         it = by_key.get(key)
         if it and it["status"] in ("drawing", "redo"):
-            it.update(status="review", n=n, sheet="sheet-%02d" % sheet, design=slug)
+            it.update(status="review", n=num, sheet="sheet-%02d" % sheet, design=slug)
         elif it and it["status"] == "choices":
-            it.setdefault("numbers", []).append(n)
-        n += 1
+            it.setdefault("numbers", []).append(num)
+        n += not pair
     name = "sheet-%02d" % sheet
     spec = {"name": name, "title": "%s (items %d to %d)" % (title, first, n - 1) if n - first > 1 else "%s (item %d)" % (title, first),
             "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.", "groups": groups}

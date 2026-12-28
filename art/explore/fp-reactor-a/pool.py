@@ -20,7 +20,7 @@ palette.PALETTE.ramps["glow"] = [tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) f
 W, C = 160, 80
 FRONT = ("south", "east", "north", "west")
 R4 = math.sqrt(.5)
-FOOT, WALL, RIM = 22, 61, 69                        # top of the plinth, of the leaning wall, of the rim
+FOOT, WALL, RIM = 22, 61, 70                        # top of the plinth, of the leaning wall, of the rim
 D0, D1 = 72, 63                                     # how far out the wall stands at its foot and its head
 HALF = 46                                           # half the length of a side plate
 IN, POOL = 51, 53                                   # half the opening in the rim, half the pool below it
@@ -59,7 +59,7 @@ def put(p, k, lo, hi, paint, only=("south", "east", "west", "up"), solid=True, *
     return p.box((min(a, b), lo[1], min(c, d)), (max(a, b), hi[1], max(c, d)), None, solid=solid, **f)
 
 
-def slab(b, foot, t, u, w, h, deep, front=None, side=None, top=None, bottom=None):
+def slab(b, foot, t, u, w, h, deep, front=None, side=None, top=None, bottom=None, back=None):
     """A plate anywhere: `foot` is the middle of its front's lower edge, t runs
     along it, u up it. One turn about one axis brings the box home."""
     n = _cross(t, u)
@@ -92,7 +92,7 @@ def slab(b, foot, t, u, w, h, deep, front=None, side=None, top=None, bottom=None
         q, f = _cross(ax, e), 1 / (2 * math.tan(ang / 2)) if ang < math.pi - 1e-4 else 0
         mid = [lo[k] + (w, h, deep)[k] / 2 for k in range(3)]
         rot = ax, round(math.degrees(ang), 5), tuple(round(mid[k] + e[k] / 2 + q[k] * f, 4) for k in range(3))
-    f = {"south": front, "east": side, "west": side, "up": top, "down": bottom}
+    f = {"south": front, "north": back, "east": side, "west": side, "up": top, "down": bottom}
     x = b.box(lo, (lo[0] + w, lo[1] + h, lo[2] + deep), None, rot=rot, **{k: v for k, v in f.items() if v})
     x.plain = True
     return x
@@ -122,39 +122,52 @@ def big(s, x, y, m="ink", d=0.0):
 
 
 def steel(d=0.0):
-    """Heavy plate: one long quiet surface, a lit head and a duller foot."""
+    """Heavy plate in two courses, the lower a shade darker, one weld between them."""
     def fn(f):
         for y in range(f.h):
-            for x in range(f.w):
-                f.set(x, y, T("stainless", d - .9 * y / f.h + .9 * (noise(x, y * .35, 19, 6) - .5)))
+            f.rect(0, y, f.w, 1, T("stainless", d - 1.2 if y == 22 else d if y < 22 else d - .2 if y == 23 else d - .5))
     return Paint(fn)
 
 
 def wall(f):
-    """A side of the basin: a bolted head and foot, one weld, the unit's number."""
-    steel(-.4)(f)
+    """A side of the basin: a bolted head and foot, one weld, what is inside and what it weighs.
+    The light in the sight slits is painted here, two pixels behind their frames."""
+    steel(-.1)(f)
     for x in range(f.w):
-        add(f, x, 20, -1.1), add(f, x, 21, .5)
         add(f, x, f.h - 6, -1.4), add(f, x, f.h - 5, .6)
     for x in range(3, f.w, 8):
         add(f, x, f.h - 3, 1.4), add(f, x, f.h - 2, -1.4)
-    big("R1", 38, 6)(f), text("240 T", 36, 26, "ink", 0)(f)
+    big("U-235", 27, 8)(f), text("240 T", 37, 27, "ink", 0)(f)
+    for c in (f.w // 2 - 32, f.w // 2 + 32):
+        f.rect(c - 5, 0, 10, f.h, T("ink", 0))
+        for y in range(2, f.h):
+            for i in range(-3, 3):
+                f.set(c + i, y, G((0, 1, 2, 2, 1, 0)[i + 3] - (1 if y < 9 else 0) + (.6 if y > f.h - 6 else 0)))
 
 
 def slit(f):
-    """A sight slit of lead glass in a bolted black frame, brightest near its foot."""
+    """The frame of a sight slit: black, bolted, cut through in three lights."""
     fill("graphite", .8)(f)
     for y in range(f.h):
         add(f, 0, y, .7), add(f, f.w - 1, y, -.6)
-    for y in range(3, f.h - 1, 6):
+    for y in range(4, f.h - 1, 8):
         for x in (1, f.w - 2):
-            f.set(x, y, T("steel", .3)), add(f, x, y + 1, -1)
+            f.set(x, y, T("steel", .1)), add(f, x, y + 1, -1)
     a = f.w // 2 - 2
-    for y in range(3, f.h):
-        q = y / f.h
-        for i in range(4):
-            t = 1.2 + 2.2 * q - (1.0 if i in (0, 3) else 0)
-            f.set(a + i, y, T("ink", 0) if y == 3 else G(t))
+    for y0, y1 in ((3, 13), (15, 25), (27, f.h - 1)):
+        f.rect(a, y0, 4, y1 - y0, None), f.rect(a, y1, 4, 1, T("graphite", 2))
+
+
+def cast_top(f):
+    """The rim's corner from above: the same pale steel a pixel lower, a pad for the crane's shackle."""
+    fill("stainless", .5)(f)
+    for x in range(f.w):
+        add(f, x, f.h - 1, .5)
+    f.rect(f.w // 2 - 5, 5, 10, 5, T("stainless", 1.1)), f.rect(f.w // 2 - 5, 9, 10, 1, T("steel", -.8))
+    for x in (f.w // 2 - 4, f.w // 2 + 2):
+        f.rect(x, 6, 2, 2, T("steel", -.4))
+    for x in range(f.w):                            # its inner edge stands over the water
+        f.set(x, 0, G(2)), f.set(x, 1, G(0))
 
 
 def corner(f):
@@ -162,9 +175,9 @@ def corner(f):
     steel(.3)(f)
     for y in range(f.h):
         add(f, 0, y, .8), add(f, f.w - 1, y, -.7)
-    for y in range(4, f.h, 7):
+    for y in range(4, f.h, 8):
         for x in (3, f.w - 4):
-            f.set(x, y, T("char", .6)), add(f, x, y + 1, -1.3), add(f, x, y - 1, .7)
+            f.set(x, y, T("steel", 1)), add(f, x, y + 1, -1.3)
 
 
 def band(f):
@@ -177,58 +190,62 @@ def band(f):
 
 
 def rim_top(f):
-    """The walkway round the pool, drawn for the south side: outer lip, tread, lit inner edge."""
-    fill("stainless", -.1)(f)
-    for y in range(f.h):
-        for x in range(f.w):
-            if 5 <= y < f.h - 4:
-                f.set(x, y, T("graphite", 1.4 + (.7 if (x + 2 * (y // 2 % 2)) % 4 == y % 2 else 0)))
-            add(f, x, y, {4: -1.0, f.h - 4: -.9, f.h - 1: .5}.get(y, 0))
+    """The rim from above, drawn for the south side: one plain pale forging, studded
+    along its outer edge, its inner edge lit from the pool."""
+    fill("stainless", .5)(f)
     for x in range(f.w):
-        f.set(x, 0, G(2)), f.set(x, 1, T("graphite", .5))
+        add(f, x, f.h - 1, .5), add(f, x, f.h - 7, -1.0), add(f, x, f.h - 8, .35)
+        add(f, x, 2, -1.2)
+        f.set(x, 1, G(0)), f.set(x, 0, G(2))
+    for x in range(6, f.w - 2, 11):
+        f.rect(x, f.h - 5, 2, 2, T("steel", .2)), f.set(x, f.h - 5, T("stainless", 1.8)), f.rect(x, f.h - 3, 2, 1, T("steel", -1.4))
 
 
 def rim_in(f):
-    fill("stainless", -1)(f)
-    for x in range(f.w):
-        for y, t in enumerate((None, None, None, 0, 0, 1, 1, 2)):
-            if t is not None and y < f.h:
-                f.set(x, y, G(t))
+    """The rim's inner edge: dark, and green toward the water."""
+    for y in range(f.h):
+        for x in range(f.w):
+            f.set(x, y, G(1) if y > f.h - 4 else G(0) if y > 1 else T("graphite", .8))
 
 
 def liner(seed):
-    """The wall of the pool: bare steel above the water, light from the core below it."""
+    """The wall of the pool: dim above the water, lit from the core below it, a ladder down it."""
     def fn(f):
         top = WALL - WATER
         for y in range(f.h):
             for x in range(f.w):
-                if y < top:
-                    f.set(x, y, G(0) if y > top - 3 else T("graphite", .4))
-                    continue
-                d = math.hypot((x + .5 - f.w / 2) / 1.25, (y - f.h + 14) * 1.05)
-                t = 3.5 - d / 19 + .9 * (noise(x, y * .22, 7, seed) - .5)
+                d = math.hypot((x + .5 - f.w / 2) / 1.3, (y - f.h + 12) * 1.0)
+                t = 3.4 - d / 18 + .9 * (noise(x, y * .22, 7, seed) - .5)
                 if x % 27 == 0:
                     t -= .8                         # the liner's welds
-                if y == top:
-                    t = max(t, 1) + 1.1
-                f.set(x, y, G(max(.0, min(3.3, t))))
+                t = min(3.3, max(.6, t))
+                f.set(x, y, G(1 if y < top else 2.4 if y == top else t))
+        for y in range(1, 40):
+            f.set(14, y, T("ink", 0)), f.set(20, y, T("ink", 0))
+            if y % 4 == 2:
+                f.rect(14, y, 7, 1, T("ink", 0))
     return Paint(fn)
 
 
 def floor(f):
+    """The bottom of the pool, brightest round the core."""
     c = f.w / 2
     for y in range(f.h):
         for x in range(f.w):
-            r = max(abs(x + .5 - c), abs(y + .5 - c)) * .6 + math.hypot(x + .5 - c, y + .5 - c) * .4
-            f.set(x, y, G(min(3.4, 5.1 - r / 13.5 + .8 * (noise(x, y, 6, 4) - .5))))
+            r = max(abs(x + .5 - c), abs(y + .5 - c)) * .5 + math.hypot(x + .5 - c, y + .5 - c) * .5
+            t = 4.45 - r / 14.5 + .9 * (noise(x, y, 8, 4) - .5)
+            if x % 27 == 0 or y % 27 == 0:
+                t -= .7
+            f.set(x, y, G(max(.6, min(3.4, t))))
 
 
 def ripples(f):
-    """Glints on the water: a few short strokes, the rest cut away."""
-    for y in range(f.h):
-        for x in range(f.w):
-            v = noise(x * .45, y, 5, 12) - .5 * noise(x, y, 17, 13)
-            f.set(x, y, G(2.6) if .40 < v < .425 else None)
+    """Glints on the water: short strokes in rows, the rest cut away."""
+    for y in range(2, f.h, 5):
+        for q in range(0, f.w, 13):
+            if h01(q, y, 3) > .84:
+                x, n = q + int(8 * h01(q, y, 4)), 3 + int(6 * h01(q, y, 5))
+                f.rect(x, y, n, 1, G(3)), f.rect(x + 2, y + 1, n, 1, G(2))
 
 
 def core_side(f):
@@ -260,62 +277,63 @@ def core_top(f):
 
 
 def contact(f):
-    """A heat contact: the heat pipe's section, four bars in a bolted plate, all dark metal."""
-    fill("char", .7)(f)
-    frame("char", 1.3, 1)(f)
+    """A heat contact: the heat pipe's section, four bars round a core in a bolted plate, all dark metal."""
+    fill("char", .5)(f)
+    frame("char", 1.2, 1)(f)
     for x in (1, f.w - 3):
         for y in (2, f.h - 4):
-            f.rect(x, y, 2, 2, T("steel", .4)), add(f, x, y + 1, -1.2), add(f, x + 1, y + 1, -1.2)
-    for j in range(14):
-        for i in range(18):
-            x, y = abs(i - 8.5), abs(j - 6.5)
-            f.set(2 + i, 2 + j, T("ink", 0) if x < 1 or y < 1 or max(x, y) < 3 else T("steel", .2 if x > 7.6 or y > 5.6 else -.7))
+            f.rect(x, y, 2, 2, T("steel", .3)), f.rect(x, y + 1, 2, 1, T("steel", -1.2))
+    f.rect(2, 2, 18, 14, T("ink", 0))
+    for x in (2, 11):
+        for y in (2, 9):
+            f.rect(x, y, 9, 7, T("char", .8)), f.rect(x, y, 9, 1, T("char", 1.8)), f.rect(x, y + 6, 9, 1, T("char", -.6))
+    f.rect(2, 8, 18, 2, T("ink", 0)), f.rect(10, 2, 2, 14, T("ink", 0))
+    f.rect(7, 5, 8, 8, T("ink", 0)), f.rect(8, 6, 6, 6, T("steel", -.8)), f.rect(8, 6, 6, 1, T("steel", .3)), f.rect(8, 11, 6, 1, T("steel", -1.6))
 
 
 def port_top(f):
-    """Where a cell goes in: a square socket, its light coming up from below."""
-    fill("steel", .1)(f)
+    """Where a cell goes in: a square socket with a rubbed steel lip, lit from below."""
+    fill("graphite", 1.2)(f)
     c = f.w // 2
-    f.rect(c - 4, 1, 8, f.h - 2, T("ink", 0))
-    for y in range(2, f.h - 2):
+    f.rect(c - 5, 0, 10, f.h - 1, T("steel", .3)), f.rect(c - 4, 0, 8, f.h - 2, T("ink", 0))
+    for y in range(0, f.h - 3):
         for x in range(c - 3, c + 3):
-            f.set(x, y, G(2.4 if c - 2 <= x < c + 2 else 1))
+            f.set(x, y, G(1.6 if c - 2 <= x < c + 2 else .4))
 
 
 def port_front(f):
-    fill("steel", -.3)(f)
+    """The loading port: a black housing, bolted on, with a steel lip."""
+    fill("graphite", 1.3)(f)
+    c = f.w // 2
     for x in range(f.w):
         add(f, x, 0, .9), add(f, x, f.h - 1, -1)
-    c = f.w // 2
-    f.rect(c - 3, 4, 6, f.h - 7, T("ink", 0))
-    for y in range(5, f.h - 4):
-        f.set(c - 1, y, G(2)), f.set(c, y, G(2))
+    f.rect(c - 5, 0, 10, 2, T("steel", .2)), f.rect(c - 5, 2, 10, 1, T("ink", 0))
     for x in (2, f.w - 3):
-        for y in (3, f.h - 4):
-            add(f, x, y, 1.2), add(f, x, y + 1, -1.3)
+        for y in (4, f.h - 5):
+            f.set(x, y, T("steel", .2)), add(f, x, y + 1, -1.3)
 
 
 def deck_top(f):
     """The bridge from above: black grating between two steel stringers."""
     for y in range(f.h):
         for x in range(f.w):
-            on = y in (0, f.h - 1)
-            f.set(x, y, T("stainless", -.4) if on else T("graphite", .9 if x % 2 else -.4))
+            f.set(x, y, T("steel", .2) if y in (0, f.h - 1) else T("graphite", 1.3 if x % 2 else -.2))
 
 
 def deck_side(f):
     fill("graphite", 1.2)(f)
     for x in range(f.w):
-        add(f, x, 0, 1.2), add(f, x, f.h - 1, .5)
+        add(f, x, 0, 1.2)
         if 1 < x % 12 < 11:
             add(f, x, 2, -1)
+        f.set(x, f.h - 1, G(2 if 14 < x < f.w - 15 else 1)), f.set(x, f.h - 2, G(0))       # lit from below
 
 
 def deck_under(f):
     """The pool lights the bridge from below."""
     for y in range(f.h):
         for x in range(f.w):
-            f.set(x, y, T("graphite", 0) if x % 12 < 2 or y in (0, f.h - 1) else G(1.4 - abs(x - f.w / 2) / 60))
+            f.set(x, y, T("graphite", 0) if x % 12 < 2 or y in (0, f.h - 1) else G(2.4 - abs(x - f.w / 2) / 40))
 
 
 def rail(f):
@@ -328,34 +346,33 @@ def rail(f):
 
 # ---- the machine ---------------------------------------------------------------------
 def reactor():
-    m = Model("nuclear-reactor", (5, 5), "none", res=32, contact=0, pose={"work": 4})
+    m = Model("nuclear-reactor", (5, 5), "none", res=32, contact=0, pose={"work": .8})
     b = m.part("body")
     pit = m.part("core_pool")
     black = fill("graphite", .8)
-    # the foot: a black skid to the tile's edge, and the plinth that carries the contacts
+    # the foot: a black skid to the tile's edge, and round the pool the plinth that carries the contacts
     b.box((0, 0, 0), (W, 3, W), fill("graphite", 0), up=fill("graphite", .4))
     foot = fill("graphite", 1.1) + shade(0, 0, W, 1, 1.0) + shade(0, 1, W, 1, -.7) + shade(0, 15, W, 1, -1.2) + shade(0, 16, W, 1, .6)
-    b.box((3, 3, 3), (157, FOOT, 157), foot, up=fill("graphite", 1.2) + chequer())
+    for k in range(4):
+        x = 3 if k % 2 == 0 else C - POOL
+        put(b, k, (x, 3, C + POOL), (W - x, FOOT, 157), foot, up=fill("graphite", 1.2) + chequer())
     for k in range(4):
         e, t, u = around(90 * k, math.degrees(math.atan2(D0 - D1, WALL - FOOT)))
         L = round(math.hypot(D0 - D1, WALL - FOOT))
         slab(b, spot(e, t, D0, 0, FOOT), t, u, 2 * HALF, L, 8, Paint(wall))
         for x in (-32, 32):                         # sight slits, and the loading port at the foot of each
-            slab(b, spot(e, t, D0 + 2, x, FOOT), t, u, 12, L - 3, 5, Paint(slit), black, fill("graphite", 1.8))
-            put(b, k, (C + x - 8, 8, 146), (C + x + 8, FOOT + 5, 159), fill("steel", -.4), south=Paint(port_front), up=Paint(port_top))
+            slab(b, spot(e, t, D0 + 2, x, FOOT), t, u, 12, L - 2, 5, Paint(slit), black, fill("graphite", 1.8))
+            put(b, k, (C + x - 8, 6, 148), (C + x + 8, FOOT + 3, 159), black, south=Paint(port_front), up=Paint(port_top))
         for x in (16, 80, 144):
             put(b, k, (x - 11, 3, 157), (x + 11, 21, 160), fill("char", .6), south=Paint(contact), up=fill("char", 1) + bolts(y=1, pitch=5))
-        # rim
-        put(b, k, (C - 44, WALL, C + IN), (C + 44, RIM, C + 67), None, only=("south", "north", "up", "down"),
-            south=Paint(band), north=Paint(rim_in), up=Paint(rim_top), down=fill("graphite", -.6))
-        # corner plate, its cask trunnion, and the casting that closes the rim
+        # rim: four beams, and a casting at each corner that ties them
+        put(b, k, (C - 45, WALL, C + IN), (C + 45, RIM, C + 68), None, only=("south", "north", "up", "down", "east", "west"),
+            east=fill("stainless", -1), west=fill("stainless", -1), south=Paint(band), north=Paint(rim_in), up=Paint(rim_top), down=fill("graphite", -.6))
         e, t, u = around(90 * k + 45, 9.3)
-        out = 85.4
-        slab(b, spot(e, t, out, 0, FOOT), t, u, 40, 40, 8, Paint(corner), fill("stainless", -.6))
-        trunnion(b, e, t, u, spot(e, t, out - 4.4, 0, FOOT + 26))
+        slab(b, spot(e, t, 85.4, 0, FOOT), t, u, 40, 40, 8, Paint(corner), fill("stainless", -.6))
+        trunnion(b, e, t, u, spot(e, t, 85.4 - 4.2, 0, FOOT + 25))
         e, t, u = around(90 * k + 45)
-        slab(b, spot(e, t, 80, 0, WALL - 1), t, u, 36, RIM - WALL + 3, 14, Paint(band) + shade(0, 0, 99, 1, .3), fill("uranium", -.3),
-             fill("stainless", .2) + frame("stainless", .8, 1) + box(4, 4, 28, 6, "graphite", 1.2), fill("graphite", -.6))
+        slab(b, spot(e, t, 80.4, 0, WALL - 1), t, u, 34, RIM - WALL, 14, Paint(band), fill("uranium", -.3), Paint(cast_top), fill("graphite", -.6), Paint(rim_in))
     # pool
     lo, hi = C - POOL, C + POOL
     H = dict(solid=False)
@@ -368,16 +385,16 @@ def reactor():
     pit.box((C - CORE, FLOOR, C - CORE), (C + CORE, CTOP, C + CORE), Paint(core_side), up=Paint(core_top))
     pit.box((C - 5, CTOP, C - 5), (C + 5, 58, C + 5), fill("graphite", 1) + shade(0, 0, 10, 2, 1.2), up=fill("stainless", 0) + box(2, 2, 6, 6, "graphite", .5))
     # rails for the bridge
-    for x in (C - 63, C + 59):
-        b.box((x, RIM, C - 42), (x + 4, RIM + 2, C + 42), fill("steel", .5), up=fill("steel", 1.2) + shade(0, 0, 1, 99, -1) + shade(3, 0, 1, 99, -1))
+    for x in (C - 63, C + 60):
+        b.box((x, RIM, C - 34), (x + 3, RIM + 2, C + 34), fill("char", .5), up=fill("steel", .6))
     # rods: four in one yoke, sliding on the middle column
-    r = m.part("rods", anim=anim("slide", (0, 0, 0), (0, 1, 0), "work", scale=10, rate=.08, wave="tri"))
-    yoke = fill("stainless", -.2)
+    r = m.part("rods", anim=anim("slide", (0, 0, 0), (0, 1, 0), "work", scale=9, rate=.08, wave="tri", offset=1))
+    yoke = fill("graphite", 1.8)
     for a in (45, -45):
-        r.box((C - 21, 46, C - 3), (C + 21, 49, C + 3), yoke, up=fill("stainless", .4) + frame("stainless", 1, 1), rot=("y", a, (C, 46, C)))
-    for x in (-12, 12):
-        for z in (-12, 12):
-            r.box((C + x - 3, CTOP - 6, C + z - 3), (C + x + 3, 53, C + z + 3), fill("graphite", 1.2) + shade(0, 0, 9, 1, 1.3) + shade(0, 7, 9, 1, 1), up=fill("graphite", 2) + box(2, 2, 2, 2, "steel", 1), only=("north", "south", "east", "west", "up"))
+        r.box((C - 21, 44, C - 2), (C + 21, 47, C + 2), yoke, up=fill("graphite", 1.8) + frame("steel", 0, 1), rot=("y", a, (C, 46, C)))
+    for x in (-13, 13):
+        for z in (-13, 13):
+            r.box((C + x - 2, CTOP - 14, C + z - 2), (C + x + 2, 52, C + z + 2), fill("graphite", 1.2) + shade(0, 0, 9, 1, 1.3) + shade(0, 7, 9, 1, 1), up=fill("graphite", 2) + box(1, 1, 2, 2, "steel", .6), only=("north", "south", "east", "west", "up"))
     w = m.part("core_water")
     w.box((lo, WATER - 1, lo), (hi, WATER, hi), None, up=Paint(ripples), **H)
     bridge(m)
@@ -387,27 +404,26 @@ def reactor():
 def trunnion(b, e, t, u, at):
     """A cask trunnion: the stub a crane's yoke takes hold of."""
     n = _cross(t, u)
-    tip = [at[k] + n[k] * 9 for k in range(3)]
-    for a in (0, 45, 90, 135):
-        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
-        q, v = tuple(t[k] * c + u[k] * s for k in range(3)), tuple(u[k] * c - t[k] * s for k in range(3))
-        low = [tip[k] - v[k] * 6 for k in range(3)]
-        slab(b, low, q, v, 5, 12, 9, None, None, fill("steel", .3), fill("steel", -.3)).facet = "lr"
-    low = [tip[k] - u[k] * 7 + n[k] for k in range(3)]
-    slab(b, low, t, u, 14, 14, 1, round_cap(fill("stainless", .8) + frame("stainless", 1, 0) + box(4, 4, 6, 6, "graphite", .4), 7, 8))
+    for r, w, d0, d1, m in ((7, 6, 0, 2, -.9), (5, 5, 2, 6, .5)):
+        tip = [at[k] + n[k] * d1 for k in range(3)]
+        for a in (0, 45, 90, 135):
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+            q, v = tuple(t[k] * c + u[k] * s for k in range(3)), tuple(u[k] * c - t[k] * s for k in range(3))
+            slab(b, [tip[k] - v[k] * r for k in range(3)], q, v, w, 2 * r, d1 - d0, fill("stainless", m), None, fill("stainless", m), fill("stainless", m - .8)).raw = True
 
 
 def bridge(m):
     """The fuel-handling bridge: two carriages, one slim deck, a mast with a cell in its grab."""
-    p = m.part("bridge", anim=anim("slide", (0, 0, 0), (0, 0, 1), "work", scale=60, offset=-30, rate=.03, wave="tri"))
+    p = m.part("bridge", anim=anim("slide", (0, 0, 0), (0, 0, 1), "work", scale=48, offset=-24, rate=.03, wave="tri"))
     y = RIM + 2
+    carriage = fill("graphite", 1.4) + shade(0, 0, 99, 1, 1) + box(3, 5, 4, 3, "steel", .3) + box(-4, 5, 4, 3, "steel", .3)
     for s in (-1, 1):
         x = C + s * 61
-        p.box((x - 5, y, C - 11), (x + 5, y + 8, C + 11), fill("graphite", 1.4) + shade(0, 0, 99, 1, 1) + box(3, 5, 4, 3, "steel", .3) + box(-4, 5, 4, 3, "steel", .3), up=fill("graphite", 1.8) + frame("graphite", 2.4, 1))
-    p.box((C - 56, y + 4, C - 7), (C + 56, y + 9, C + 7), None, north=Paint(deck_side), south=Paint(deck_side), up=Paint(deck_top), down=Paint(deck_under))
-    p.box((C - 56, y + 9, C - 7), (C + 56, y + 20, C + 7), None, north=Paint(rail), south=Paint(rail), solid=False)
+        p.box((x - 5, y, C - 10), (x + 5, y + 8, C + 10), carriage, **{("west", "east")[s < 0]: carriage + light(0, 0, 20, 8, "glow", 0) + light(0, 5, 20, 3, "glow", 1)}, up=fill("graphite", 1.8) + frame("graphite", 2.4, 1))
+    p.box((C - 56, y + 4, C - 6), (C + 56, y + 9, C + 6), None, north=Paint(deck_side), south=Paint(deck_side), up=Paint(deck_top), down=Paint(deck_under))
+    p.box((C - 56, y + 9, C - 6), (C + 56, y + 20, C + 6), None, north=Paint(rail), south=Paint(rail), solid=False)
     # hoist and mast
-    p.box((C + MAST - 8, y + 9, C - 8), (C + MAST + 8, y + 20, C + 8), fill("stainless", -.2) + frame("stainless", .3, 1) + shade(4, 3, 8, 5, -1.6), up=fill("stainless", .4) + frame("stainless", 1, 1))
+    p.box((C + MAST - 8, y + 9, C - 8), (C + MAST + 8, y + 20, C + 8), fill("steel", .4) + frame("steel", 1.2, 1) + shade(4, 3, 8, 5, -1.4) + light(0, 10, 16, 1, "glow", 1), up=fill("steel", .6) + frame("steel", 1.6, 1))
     p.box((C + MAST - 3, 44, C - 3), (C + MAST + 3, y + 36, C + 3), fill("steel", .1) + Paint(lambda f: [add(f, i, j, -1.5) for j in range(3, f.h, 7) for i in range(f.w)] and None), up=fill("steel", 1))
     p.box((C + MAST - 5, y + 36, C - 5), (C + MAST + 5, y + 41, C + 5), fill("graphite", 1.6) + shade(0, 0, 99, 1, 1), up=fill("graphite", 2.2))
     p.box((C + MAST - 4, 26, C - 4), (C + MAST + 4, 44, C + 4), fill("graphite", 1.2) + light(1, 5, 6, 10, "glow", 3) + light(3, 5, 2, 10, "glow", 4), up=fill("graphite", 1.6), only=("north", "south", "east", "west", "up"))

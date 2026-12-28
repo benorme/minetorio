@@ -69,7 +69,7 @@ def draw(d, v, ox, oy, black=True):
     d.rectangle([*q3(38, 29), *q3(48, 0)], (96, 100, 104))
 
 
-W, H = 1960, 800
+W, H = 2080, 800
 im = Image.new("RGB", (W * 2 * SS, (H * 3 + 40) * SS), BG)
 d = ImageDraw.Draw(im)
 for i, v in enumerate(V):
@@ -78,4 +78,3 @@ for i, v in enumerate(V):
     draw(d, v, x + 150, y + 380)
 im = im.resize((im.width // SS, im.height // SS), Image.LANCZOS)
 im.save(OUT)
-im.resize((im.width // 2, im.height // 2), Image.LANCZOS).save(OUT.parent / "_profiles_small.png")

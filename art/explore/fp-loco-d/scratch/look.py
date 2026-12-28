@@ -8,9 +8,17 @@ sys.path.insert(0, str(E / "_shared2"))
 import present as P                                             # noqa: E402
 import render as R                                              # noqa: E402
 from PIL import Image                                           # noqa: E402
+if "empty" in sys.argv:                                         # the wagon as the game shows it unloaded
+    sys.argv.remove("empty")
+    EMPTY = True
+else:
+    EMPTY = False
 key = sys.argv[1] if len(sys.argv) > 1 else "locomotive"
 views = sys.argv[2:] or ["side", "top", "iso", "isoback", "eye", "eyeback"]
 lib = P.load("fp-loco-d")
+if EMPTY:
+    w = lib.model("cargo-wagon")
+    w["parts"] = [p for p in w["parts"] if p["name"] != "load"]
 SZ, TZ = (44, 20), 9
 flip = lambda items: items                                      # noqa: E731
 
@@ -56,7 +64,9 @@ for v in views:
                 "track": (4, dict(pos=(40.6, 10.9), yaw=273, pitch=5)), "near": (4, dict(pos=(33.5, 13.6), yaw=338, pitch=9)), "high": (4, dict(pos=(41, 14.5), yaw=295, pitch=-16, y=7))}[v]
         d, e = spec
         pl = P.Place(lib, v + key, SZ, kind, items(d), [(36.2, 11.9)] if v != "track" else [])
-        e = {**e, "pos": (e["pos"][0] * 16, e.pop("y", 1.6) * 8, e["pos"][1] * 16)}
+        e = dict(e)
+        up = e.pop("y", 1.6)
+        e["pos"] = (e["pos"][0] * 16, up * 8, e["pos"][1] * 16)
         ims[v] = pl.eye(e, 1280, 720)
 W = max(i.width for i in ims.values())
 H = sum(i.height + 10 for i in ims.values())
@@ -65,6 +75,7 @@ y = 0
 for i in ims.values():
     sheet.paste(i, (0, y))
     y += i.height + 10
-f = out / ("_look_%s.png" % key)
+f = out / ("train.png" if key == "locomotive" and not EMPTY else "_look_%s.png" % key)
+f.unlink(missing_ok=True)
 sheet.save(f)
 print(f, sheet.size)
