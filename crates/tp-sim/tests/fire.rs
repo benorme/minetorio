@@ -78,11 +78,11 @@ fn it_fetches_its_own_fuel_out_of_the_chest() {
     assert_eq!((fuel(&d, arm), d.count(from, role::MAIN, "peat-brick")), (1, 2));
     assert_eq!(d.count(to, role::MAIN, "peat-brick") + d.count(to, role::MAIN, "ratchet"), 0);
     d.run(5000);
-    // The arm burnt all three. Of 1,400 kJ three trips to itself took 67.2 each,
-    // the rest is for 17 there and back at 69.4.
+    // The arm burnt all three. Of 1,400 kJ three trips to itself took twice 67.2
+    // each, the rest is for 14 there and back at 69.4.
     let (bricks, plates) = (d.count(to, role::MAIN, "peat-brick"), d.count(to, role::MAIN, "ratchet"));
     assert_eq!((d.count(from, role::MAIN, "peat-brick"), bricks, fuel(&d, arm)), (0, 0, 0));
-    assert_eq!(plates, 17);
+    assert_eq!(plates, 14);
     assert!(d.world.arm_is_dry(arm));
 }
 
@@ -153,7 +153,9 @@ fn from_a_belt_it_takes_fuel_for_itself_first() {
     d.run(12_000);
     let (arm, bin) = (d.at(5, 5), d.at(5, 6));
     assert!(!d.world.arm_is_dry(arm));
-    assert!(d.count(bin, role::MAIN, "ratchet") > 120);
+    // A brick is good for 2.4 trips after its own, some 233 ticks in all.
+    let plates = d.count(bin, role::MAIN, "ratchet");
+    assert!((110..=124).contains(&plates), "{plates}");
     assert_eq!(d.count(bin, role::MAIN, "peat-brick"), 0);
 }
 
