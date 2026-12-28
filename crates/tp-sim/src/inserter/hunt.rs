@@ -245,11 +245,16 @@ impl World {
             }
         } else {
             let first = (h.flags & RIGHT_FIRST != 0) as usize;
-            for k in [first, 1 - first].into_iter().filter(|k| h.lanes & 1 << k != 0) {
+            // One without fuel looks for that on both lanes before anything else.
+            let hungry = h.count == 0 && self.arm_hungers(i);
+            let looks = [(true, first), (true, 1 - first), (false, first), (false, 1 - first)];
+            for (own, k) in looks.into_iter().skip(if hungry { 0 } else { 2 }).filter(|l| h.lanes & 1 << l.1 != 0) {
                 let (seg, off, len, _) = line(k);
                 for it in net.items(seg, off + (off > 0) as i32, off + len) {
                     let st = stack_of(it.payload);
-                    let ok = if h.count > 0 {
+                    let ok = if own {
+                        self.arm_burns(i, st.item)
+                    } else if h.count > 0 {
                         (st.item, st.quality) == (h.item, h.quality) && h.count as u32 + st.count <= goal
                     } else {
                         self.inserter_goal(&h, st.item, st.quality) > 0
