@@ -23,29 +23,23 @@ final class RoboportScreen extends MachineScreen {
 			return;
 		}
 
-		EntityDetail.Inventory robots = d.inventory(Layout.ROLE_ROBOTS);
-		EntityDetail.Inventory kits = d.inventory(Layout.ROLE_MAIN);
-		ui.text(LEFT, TOP, "Docked robots", Style.DIM);
+		int y = blocks(held(d, Layout.ROLE_ROBOTS, Layout.ROLE_MAIN), 0);
+		String[][] lines = {{"Logistic robots in it", r.logistic() + ""}, {"Construction robots in it", r.construction() + ""}, {"Charging", r.charging() + ""},
+				{"Waiting to charge", r.waiting() + ""}, {"Carries items up to", r.logisticRadius() / 256 + " tiles away"}, {"Builds up to", r.constructionRadius() / 256 + " tiles away"},
+				{"Uses", Facts.scaled(r.draw() * 60 / 1e6, "W")}};
 
-		if (robots != null && !robots.slots().isEmpty()) {
-			grid(robots, LEFT, TOP + 10, 7, 0, 1);
-		} else {
-			ui.text(LEFT, TOP + 15, "none", Style.DIM);
+		for (String[] l : lines) {
+			ui.fact(0, y, INNER, l[0], l[1]);
+			y += 10;
 		}
-
-		if (kits != null) {
-			ui.text(LEFT + 134, TOP, "Repair kits", Style.DIM);
-			grid(kits, LEFT + 134, TOP + 10, 4, 0, 1);
-		}
-
-		int y = TOP + 34;
-		ui.fact(LEFT, y, INNER, "Logistic / building robots here", r.logistic() + " / " + r.construction());
-		ui.fact(LEFT, y + 11, INNER, "Charging, waiting for a pad", r.charging() + ", " + r.waiting());
-		ui.fact(LEFT, y + 22, INNER, "Power", Facts.scaled(r.draw() * 60 / 1e6, "W") + " at " + Math.round(r.power() * 100.0 / (1 << 20)) + "%");
-		ui.fact(LEFT, y + 33, INNER, "Reach for items, building", r.logisticRadius() / 256 + ", " + r.constructionRadius() / 256 + " tiles");
 
 		if (!d.has(Part.LOGISTIC_NETWORK)) {
-			ui.text(LEFT, y + 48, "Without power it is in no network", Style.RED);
+			ui.text(0, y + 2, "Without power it is in no network", Grey.RED);
 		}
+	}
+
+	@Override
+	protected String nameOf(EntityDetail.Inventory inv) {
+		return inv.role() == Layout.ROLE_MAIN ? "Repair kits" : super.nameOf(inv);
 	}
 }

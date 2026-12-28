@@ -537,6 +537,15 @@ function export.charted(config)
   out.document(dir .. "done.json", { ok = true, tick = game.tick })
 end
 
+-- When it gets dark. No prototype says so, and in a save somebody may have
+-- changed it, so a surface nobody has touched is asked. Comes last: what is
+-- written is the save without it.
+local function daylight()
+  local fine, s = pcall(game.create_surface, "throughput-daylight", { width = 1, height = 1 })
+  if not fine then return nil end
+  return { dusk = s.dusk, evening = s.evening, morning = s.morning, dawn = s.dawn }
+end
+
 function export.run(config)
   local dir = config.out .. "/"
   local manifest = {
@@ -619,6 +628,7 @@ function export.run(config)
   write_players(dir)
   write_charted(dir)
 
+  manifest.daylight = daylight()
   manifest.problems = export.problems()
   out.document(dir .. "manifest.json", manifest)
   out.document(dir .. "done.json", { ok = true, tick = game.tick })

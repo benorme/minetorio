@@ -17,7 +17,7 @@
  *                  reader sees the world between two ticks and never inside
  *                  one. tp_world_copy takes it for a moment to hand queued
  *                  actions to the world, then only reads.
- *   Read lock      tp_query_chunk, tp_query_entity, tp_query_marks,
+ *   Read lock      tp_query_chunk, tp_query_entity, tp_query_force, tp_query_marks,
  *                  tp_query_marks_of, tp_query_seen, tp_proto_table, tp_stats,
  *                  tp_statistics, tp_checksum, and tp_world_copy while it copies.
  *                  They run beside each other and wait for at most the tick in progress; a tick
@@ -59,7 +59,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 32
+#define TP_ABI_VERSION 37
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -278,6 +278,10 @@ extern "C" {
 #define TP_FACT_NEIGHBOURS 65
 #define TP_FACT_HEAT_OUTPUT 66
 #define TP_FACT_PUMP_FILTER 67
+#define TP_FACT_FILTERING 68
+#define TP_FACT_HAND_MOST 69
+#define TP_FACT_ORE_KIND 70
+#define TP_FACT_ORE_KIND_LEFT 71
 #define TP_PART_CONTROL 1
 #define TP_PART_COMBINATOR 2
 #define TP_PART_SIGNALS 3
@@ -294,6 +298,11 @@ extern "C" {
 #define TP_PART_RESEARCH 14
 #define TP_PART_BEACON 15
 #define TP_PART_RECIPES 16
+#define TP_PART_SILO 17
+#define TP_PART_TURRET 18
+#define TP_PART_DOCK 19
+#define TP_PART_PLATFORM 20
+#define TP_PART_COLLECTOR 21
 #define TP_EV_SURFACE_CREATED 0
 #define TP_EV_TILES_CHANGED 1
 #define TP_EV_BUILT 2
@@ -362,6 +371,8 @@ extern "C" {
 #define TP_AC_SET_ORE 16
 #define TP_AC_SET_OBSTACLES 17
 #define TP_AC_OPEN_SURFACE 18
+#define TP_AC_OPEN_LAND 19
+#define TP_AC_OPEN_CHUNKS 20
 #define TP_AC_SEE 23
 #define TP_HOST 65535
 #define TP_AC_WIRE_SIGNAL 40
@@ -384,6 +395,7 @@ extern "C" {
 #define TP_AC_PART_TRAIN 74
 #define TP_AC_JOIN_TRAIN 75
 #define TP_AC_DROP_RESEARCH 80
+#define TP_AC_HANDMADE 81
 #define TP_AC_SET_PRIORITY 90
 #define TP_AC_SET_REBUILD 91
 #define TP_AC_DEBUG_HIVE 92
@@ -426,6 +438,7 @@ extern "C" {
 #define TP_TABLE_FORCES 20
 #define TP_TABLE_SIGNALS 21
 #define TP_TABLE_SHOTS 22
+#define TP_TABLE_PLACES 23
 #define TP_LOOK_NONE 0
 #define TP_LOOK_BULLET 1
 #define TP_LOOK_RAY 2
@@ -460,6 +473,13 @@ extern "C" {
 #define TP_IF_MODULE 2
 #define TP_RF_ENABLED 1
 #define TP_RF_HIDDEN 2
+#define TP_RF_BY_HAND 4
+#define TP_TRIGGER_LAB 0
+#define TP_TRIGGER_MAKE 1
+#define TP_TRIGGER_MINE 2
+#define TP_TRIGGER_BUILD 3
+#define TP_TRIGGER_PLATFORM 4
+#define TP_TRIGGER_OTHER 5
 #define TP_STATS 92
 #define TP_MARKS_HEADER 16
 #define TP_MARKED 20
@@ -515,8 +535,9 @@ int32_t  tp_last_error(uint8_t *buf, uint32_t cap);
 int32_t  tp_world_from_bundle(const uint8_t *path, uint32_t len, void **out);
 /* A file written by tp_copy_write or by tp_sim World::save. */
 int32_t  tp_world_load(const uint8_t *path, uint32_t len, void **out);
-/* A new world with the prototypes and the research of w, and nothing built. */
-int32_t  tp_world_fresh(void *w, void **out);
+/* A new world with the prototypes of w and nothing built. researched = 0: one that
+ * knows nothing; otherwise it begins with what w has researched. */
+int32_t  tp_world_fresh(void *w, uint32_t researched, void **out);
 void     tp_world_free(void *w);
 
 /* What a save holds, queued actions and undrained events too, as the world stands
@@ -549,9 +570,14 @@ int32_t  tp_view_set(void *w, uint32_t view, uint16_t surface, int32_t cx, int32
  * records (src/layout.rs). A reader that keeps what it made of a section needs
  * to look at it again only when its version changed. */
 int32_t  tp_frame_acquire(void *w, uint32_t view, const uint8_t **ptr, uint32_t *len);
-/* Queries return the byte count; buf = NULL only reports it. */
+/* Queries return the byte count; buf = NULL only reports it. A chunk of land that
+ * is made up (TP_AC_OPEN_LAND) and not open yet reads as its ground and ore, with
+ * nothing on it; that is made without the lock, so no tick waits for it. */
 int32_t  tp_query_chunk(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
 int32_t  tp_query_entity(void *w, uint32_t entity, uint8_t *buf, uint32_t cap);
+/* The tail of an entity's answer, for a force: TP_PART_RESEARCH, and as
+ * TP_PART_RECIPES what its players can make with their hands. */
+int32_t  tp_query_force(void *w, uint32_t force, uint8_t *buf, uint32_t cap);
 /* What the Alt view shows in a chunk (src/layout.rs). It starts with a sum over
  * the rest: if that is the one from last time, nothing changed. Trains are not
  * in it: they are asked for by their ids, n of them. */

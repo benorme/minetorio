@@ -25,10 +25,10 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 47;
+pub const SNAPSHOT_VERSION: u32 = 51;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
-const EDGE: u32 = 1 << 30;
+pub(crate) const EDGE: u32 = 1 << 30;
 
 state_struct! {
     #[derive(Clone, Copy, Debug)]
@@ -75,6 +75,8 @@ pub struct World {
     pub(crate) labs: Labs,
     pub(crate) poles: Vec<PoleRow>,
     pub(crate) sources: Vec<SourceRow>,
+    /// Not state: see `deeds.rs`.
+    pub(crate) deeds: crate::deeds::Open,
     pub(crate) forces: Vec<Force>,
     // --- circuits ---
     pub(crate) circ: Circ,
@@ -99,6 +101,9 @@ pub struct World {
     pub(crate) combat: crate::combat::Fight,
     // --- space ---
     pub(crate) space: crate::space::Sky,
+    pub(crate) lands: crate::land::Lands,
+    /// Follows from the prototypes.
+    pub(crate) land_stuff: Arc<crate::land::Stuff>,
     pub(crate) seen: crate::seen::Seen,
     /// Sequence number of the action being applied, else `NO_SEQ`.
     acting: u32,
@@ -190,6 +195,8 @@ impl World {
             combat: crate::combat::Fight::new(&protos), // combat
             space: crate::space::Sky::new(&protos),
             seen: Default::default(),
+            lands: Default::default(),
+            land_stuff: Arc::new(crate::land::Stuff::new(&protos)),
             stats: Stats::new(&protos),
             protos,
             now: 0,
@@ -215,6 +222,7 @@ impl World {
             poles: Vec::new(),
             sources: Vec::new(),
             forces: Vec::new(),
+            deeds: Default::default(),
             ground: Default::default(),
             pipes: Default::default(),
             rails: Default::default(),
@@ -272,6 +280,7 @@ impl World {
         self.run(Stage::Robots, World::stage_robots);
         self.run(Stage::Combat, World::stage_combat); // combat
         self.run(Stage::Space, World::stage_space);
+        self.count_deeds();
         self.run(Stage::Statistics, World::stage_statistics);
         self.now += 1;
         self.times.ticks += 1;
@@ -298,6 +307,7 @@ impl World {
             }
         }
         self.acting = NO_SEQ;
+        self.open_wanted();
         self.apply_toggles(); // --- circuits ---
         self.flush_edits();
         self.file_wakes(false); // combat
@@ -747,7 +757,7 @@ impl World {
                 self.events.push(Event::SurfaceCreated { surface });
             }
             ActionKind::SetTiles { surface, cx, cy, tiles } => {
-                let s = self.surfaces.get(surface.idx()).ok_or(Reject::NoSuchSurface)?;
+                self.surfaces.get(surface.idx()).ok_or(Reject::NoSuchSurface)?;
                 let known = |t: &TileId| t.is_none() || t.idx() < self.protos.tiles.len();
                 if tiles.len() != (CHUNK * CHUNK) as usize || !tiles.iter().all(known) {
                     return Err(Reject::BadPrototype);
@@ -756,7 +766,9 @@ impl World {
                 if cx.unsigned_abs() > edge || cy.unsigned_abs() > edge {
                     return Err(Reject::Blocked);
                 }
+                self.open_chunk(surface, (cx, cy));
                 // --- space ---
+                let s = &self.surfaces[surface.idx()];
                 let old = s.chunk(cx, cy).map_or_else(|| vec![TileId::NONE; tiles.len()], |c| c.tiles.clone());
                 self.tiles_fit(surface, cx, cy, &tiles)?;
                 self.surfaces[surface.idx()].set_tiles(cx, cy, &tiles);
@@ -772,7 +784,13 @@ impl World {
                 let force = self.acting_force(player, force)?; // world-fix
                 self.build(EntityInfo { pos, proto, surface, dir, quality, force }, player)?;
             }
-            ActionKind::Mine { entity } => self.mine(entity, player)?,
+            ActionKind::Mine { entity } => {
+                let proto = self.ents.info(entity).map(|i| i.proto);
+                self.mine(entity, player)?;
+                if let Some(proto) = proto {
+                    self.did(self.player_force(player), crate::deeds::Deed::Mined(proto));
+                }
+            }
             ActionKind::Rotate { entity, dir } => self.rotate(entity, dir)?,
             ActionKind::SetRecipe { entity, recipe, quality } => {
                 self.ents.locate(entity).ok_or(Reject::NoSuchEntity)?;
@@ -883,6 +901,7 @@ impl World {
                 let force = self.acting_force(player, force)?;
                 self.drop_research(force, tech)?
             }
+            ActionKind::Handmade { surface, recipe, quality, times } => self.handmade(player, surface, recipe, quality, times)?,
             ActionKind::SetDay { surface, day } => {
                 self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?.day = day;
             }
@@ -914,6 +933,8 @@ impl World {
                     self.events.push(Event::SurfaceCreated { surface });
                 }
             }
+            ActionKind::OpenLand { name, land } => self.open_land(name, land)?,
+            ActionKind::OpenChunks { surface, chunks } => self.want_chunks(surface, &chunks)?,
             ActionKind::See { surface, force, cx, cy, reach } => {
                 self.surfaces.get(surface.idx()).ok_or(Reject::NoSuchSurface)?;
                 let edge = EDGE / (FX * CHUNK) as u32;
@@ -1078,6 +1099,7 @@ impl World {
         self.ground_built_on(id, surface, self.rect(&info), by);
         self.masks_changed(around, id); // world-fix
         self.site_built(&info); // robots
+        self.did(info.force, crate::deeds::Deed::Built(proto));
         Ok(())
     }
 
@@ -1443,6 +1465,7 @@ impl World {
         let mut h = Hasher64::default();
         macro_rules! feed { ($($f:ident),*) => { $(self.$f.feed(&mut h);)* } }
         world_state!(feed);
+        self.lands.feed(&mut h);
         h.finish()
     }
 
@@ -1465,19 +1488,23 @@ impl World {
             self.actions.put(w);
             w.u32((drained.len() + self.events.len()) as u32);
             drained.iter().chain(&self.events).for_each(|e| e.put(w));
+            self.lands.put(w);
         };
         macro_rules! parts { ($($f:ident),*) => { [&head as Part, $(&|w: &mut Writer| self.$f.put(w)),*, &tail] } }
         let parts = world_state!(parts);
         WorldCopy(side_by_side(parts.len(), |i, w| parts[i](w)))
     }
 
-    /// A world with the same prototypes and sides, and what they have researched, in
-    /// which nothing is built and no surface exists.
-    pub fn fresh(&self) -> World {
+    /// A world with the same prototypes and sides, in which nothing is built and no
+    /// surface exists. With `researched` they know what they know here, else nothing.
+    pub fn fresh(&self, researched: bool) -> World {
         let mut w = World::new(self.protos.clone(), self.seed);
         w.sides = self.sides.clone();
         w.forces = self.forces.clone();
         for f in &mut w.forces {
+            if !researched {
+                *f = Force { name: std::mem::take(&mut f.name), ..Force::new(self.protos.techs.len()) };
+            }
             f.current = crate::proto::TechId::NONE;
             f.queue.clear();
         }
@@ -1504,6 +1531,7 @@ impl World {
         world_state!(get);
         world.actions = Snap::get(&mut r)?;
         world.events = Snap::get(&mut r)?;
+        world.lands = Snap::get(&mut r)?;
         // `inv` was replaced whole, so its derived table is set again.
         world.inv.set_stack_sizes(world.protos.items.iter().map(|(_, p)| p.stack_size).collect());
         if !r.is_done() {

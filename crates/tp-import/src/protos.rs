@@ -146,6 +146,9 @@ struct Ctx<'a> {
     items: Vec<&'a str>,
     fluids: Vec<&'a str>,
     recipes: Vec<&'a str>,
+    resources: Vec<&'a str>,
+    /// Categories a player can craft with their hands.
+    hands: u64,
     fuels: Bits,
     /// What burns, by name.
     burn: BTreeMap<&'a str, &'a Value>,
@@ -583,6 +586,9 @@ impl Ctx<'_> {
                 r.products.push(self.product(p));
             }
         }
+        // By hand the same comes out every time.
+        let sure = !r.products.is_empty() && r.products.iter().all(|p| p.min == p.max && p.extra == 0 && p.chance == CERTAIN && (p.shared_lo, p.shared_hi) == (0, CERTAIN));
+        r.by_hand = categories & self.hands != 0 && r.fluids_in.is_empty() && r.fluids_out.is_empty() && sure;
         r
     }
 }
@@ -599,6 +605,31 @@ impl Ctx<'_> {
         }
         let items = list(&mine["results"]).iter().filter(|r| r["type"].as_str() != Some("fluid"));
         items.map(|r| self.product(r)).collect()
+    }
+
+    /// What a technology is given for, if it is not for labs. An entity or ore may be named alone or in a list.
+    fn trigger(&self, v: &Value, unit: &Value) -> Trigger {
+        let names = |one: &str, all: &str| list(&v[all]).iter().chain([&v[one]]).filter(|n| !n.is_null()).cloned().collect::<Vec<_>>();
+        let things = |names: &[Value]| names.iter().filter_map(|n| index(&self.entities, n)).map(|i| EntityProtoId(i as u16)).collect::<Vec<_>>();
+        match v["type"].as_str() {
+            None if unit.is_null() => Trigger::Other {},
+            None => Trigger::Lab {},
+            Some("craft-item") => match index(&self.items, name(&v["item"])) {
+                Some(i) => Trigger::Make { item: ItemId(i as u16), count: uint(v, "count", 1).max(1) },
+                None => Trigger::Other {},
+            },
+            Some("mine-entity") => {
+                let names = names("entity", "entities");
+                let ores = names.iter().filter_map(|n| index(&self.resources, n)).map(|i| ResourceId(i as u8)).collect();
+                Trigger::Mine { ores, things: things(&names) }
+            }
+            Some("build-entity") => match things(&[name(&v["entity"]).clone()])[..] {
+                [entity] => Trigger::Build { entity },
+                _ => Trigger::Other {},
+            },
+            Some("create-space-platform") => Trigger::Platform {},
+            Some(_) => Trigger::Other {},
+        }
     }
 
     fn tech(&self, name: &str, v: &Value, all: &[&str]) -> Res<TechProto> {
@@ -619,7 +650,7 @@ impl Ctx<'_> {
             }
             (None, Some(n)) => vec![scaled(n, 1.0).max(1) as u64],
             // Unlocked by doing something, never by labs.
-            (None, None) => vec![u64::MAX],
+            (None, None) => vec![uint(&v["research_trigger"], "count", 1).max(1) as u64],
         };
         let bp = |e: &Value, key: &str| scaled(num(e, key, 0.0), BP as f64) as i32;
         let effect = |e: &Value| {
@@ -658,6 +689,7 @@ impl Ctx<'_> {
             None => (self.item(&i["name"]), uint(i, "amount", 1)),
         };
         Ok(TechProto {
+            trigger: self.trigger(&v["research_trigger"], unit),
             packs: list(&unit["ingredients"]).iter().map(pack).collect(),
             time: num(unit, "time", 1.0),
             units,
@@ -667,6 +699,11 @@ impl Ctx<'_> {
             effects: list(&v["effects"]).iter().filter_map(effect).collect(),
         })
     }
+}
+
+/// A thing may be named with its quality, as `{ name, quality }`.
+fn name(v: &Value) -> &Value {
+    if v.is_object() { &v["name"] } else { v }
 }
 
 /// Values of `TileProto::ground` for a tile, from what it collides with and
@@ -833,16 +870,19 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
 
     let item_names = sorted_names(item_rows.iter().map(|i| i.0));
     let kits = category(root, "repair-tool").filter_map(|(n, _)| item_names.binary_search(&n.as_str()).ok());
+    let crafts = Bits::new("crafting categories", craft_names)?;
     let c = Ctx {
+        hands: category(root, "character").map(|(_, v)| crafts.list(&v["crafting_categories"])).fold(0, |a, b| a | b),
         ammo: sorted_names(category(root, "ammo-category").map(|a| a.0)), // combat
         entities: entity_names.clone(),                                 // combat
         kits: kits.map(|i| ItemId(i as u16)).collect(),
         items: item_names,
         fluids: sorted_names(category(root, "fluid").map(|f| f.0)),
+        resources: sorted_names(category(root, "resource").map(|r| r.0)),
         recipes: sorted_names(recipes.iter().map(|r| r.0)),
         burn: item_rows.iter().filter(|i| !i.1["fuel_value"].is_null()).map(|(n, v)| (n.as_str(), *v)).collect(),
         fuels: Bits::new("fuel categories", category(root, "fuel-category").map(|f| f.0.as_str()))?,
-        crafts: Bits::new("crafting categories", craft_names)?,
+        crafts,
         ores: Bits::new("resource categories", category(root, "resource-category").map(|f| f.0.as_str()))?,
         kinds: {
             let mut kinds: Vec<_> = entity_kinds().collect();

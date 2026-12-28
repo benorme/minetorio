@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 32;
+	public static final int ABI_VERSION = 37;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -244,6 +244,10 @@ public final class Layout {
 	public static final int FACT_NEIGHBOURS = 65;
 	public static final int FACT_HEAT_OUTPUT = 66;
 	public static final int FACT_PUMP_FILTER = 67;
+	public static final int FACT_FILTERING = 68;
+	public static final int FACT_HAND_MOST = 69;
+	public static final int FACT_ORE_KIND = 70;
+	public static final int FACT_ORE_KIND_LEFT = 71;
 
 	public static final int PART_CONTROL = 1;
 	public static final int PART_COMBINATOR = 2;
@@ -261,6 +265,11 @@ public final class Layout {
 	public static final int PART_RESEARCH = 14;
 	public static final int PART_BEACON = 15;
 	public static final int PART_RECIPES = 16;
+	public static final int PART_SILO = 17;
+	public static final int PART_TURRET = 18;
+	public static final int PART_DOCK = 19;
+	public static final int PART_PLATFORM = 20;
+	public static final int PART_COLLECTOR = 21;
 
 	public static final byte EV_SURFACE_CREATED = 0;
 	public static final byte EV_TILES_CHANGED = 1;
@@ -333,6 +342,8 @@ public final class Layout {
 	public static final byte AC_SET_ORE = 16;
 	public static final byte AC_SET_OBSTACLES = 17;
 	public static final byte AC_OPEN_SURFACE = 18;
+	public static final byte AC_OPEN_LAND = 19;
+	public static final byte AC_OPEN_CHUNKS = 20;
 	public static final byte AC_SEE = 23;
 	/** Chunks to a side of a region of {@link Seen}. */
 	public static final int SEEN_REGION = 32;
@@ -358,6 +369,7 @@ public final class Layout {
 	public static final byte AC_PART_TRAIN = 74;
 	public static final byte AC_JOIN_TRAIN = 75;
 	public static final byte AC_DROP_RESEARCH = 80;
+	public static final byte AC_HANDMADE = 81;
 	public static final byte AC_SET_PRIORITY = 90;
 	public static final byte AC_SET_REBUILD = 91;
 	public static final byte AC_DEBUG_HIVE = 92;
@@ -406,6 +418,7 @@ public final class Layout {
 	public static final int TABLE_TECHS = 8;
 	public static final int TABLE_FORCES = 20;
 	public static final int TABLE_SIGNALS = 21;
+	public static final int TABLE_PLACES = 23;
 	public static final int TABLE_SHOTS = 22;
 	public static final int LOOK_NONE = 0;
 	public static final int LOOK_BULLET = 1;
@@ -450,6 +463,14 @@ public final class Layout {
 
 	public static final int RF_ENABLED = 1;
 	public static final int RF_HIDDEN = 2;
+	public static final int RF_BY_HAND = 4;
+	/** What a technology is given for. */
+	public static final int TRIGGER_LAB = 0;
+	public static final int TRIGGER_MAKE = 1;
+	public static final int TRIGGER_MINE = 2;
+	public static final int TRIGGER_BUILD = 3;
+	public static final int TRIGGER_PLATFORM = 4;
+	public static final int TRIGGER_OTHER = 5;
 
 	public static final int STATS = 92;
 

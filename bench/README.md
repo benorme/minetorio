@@ -56,7 +56,7 @@ Fields of a thing, beside `is`, `at` (its upper left tile) and `dir`:
 
 | Field | Meaning |
 |---|---|
-| `q`, `recipe`, `modules`, `filter`, `limit`, `bar`, `splitter`, `station`, `places` (how many trains a station takes) | set by hand at tick 30 |
+| `q`, `recipe`, `modules`, `filter`, `limit`, `bar`, `splitter`, `station` | set by hand at tick 30 |
 | `holds`, `fuel`, `fluid`, `orders` | put in at tick 60, from which all ticks are counted |
 | `later` | built so many ticks after that |
 | `name`, `watch` | its contents are compared; each arrival is noted. `out0` and `out1` count together |

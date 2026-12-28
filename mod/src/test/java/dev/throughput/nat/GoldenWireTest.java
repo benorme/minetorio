@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimEvent;
+import it.unimi.dsi.fastutil.longs.LongList;
 import java.io.InputStream;
 import java.lang.foreign.MemorySegment;
 import java.nio.BufferUnderflowException;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
+import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -46,10 +48,22 @@ class GoldenWireTest {
 			Action.setInserter(ENTITY, 7, true, 2),
 			Action.wire(ENTITY, 0x191A1B1C, true),
 			Action.setResearch(1, 0x1D1E, true),
-			Action.setDay(SURFACE, new Action.Day(1, 25_000, 2, 3, 4, 5, 70_000)),
+			Action.setDay(SURFACE, new Action.Day(1, 21_000, 2, 3, 4, 5, 70_000)),
 			Action.setOre(SURFACE, List.of(new Action.OreTile(-5, 6, 3, 900_000), new Action.OreTile(7, -8, 1, 0))),
 			Action.setObstacles(SURFACE, List.of(new Action.Obstacle(-5, 6, true), new Action.Obstacle(7, -8, false))),
-			Action.openSurface("meadow@70"));
+			Action.openSurface("meadow@70"),
+			Action.openLand("meadow", land()),
+			Action.openChunks(SURFACE, LongList.of(ChunkPos.pack(-2, 3), ChunkPos.pack(4, -5))));
+
+	private static Land.Settings land() {
+		Land.Settings s = Land.Settings.usual(0x0102030405060708L);
+
+		for (int i = 1; i < Land.Ore.values().length; i++) {
+			s = s.withLeast(Land.Ore.values()[i], new int[] {0, 1, 2, 3, 400, 0x2726}[i]);
+		}
+
+		return s;
+	}
 
 	private static final List<SimEvent> EVENTS = List.of(
 			new SimEvent.SurfaceCreated(SURFACE),
@@ -64,7 +78,7 @@ class GoldenWireTest {
 			new SimEvent.OreGone(SURFACE, -5, 6, 3));
 
 	/** Kinds past the first block are numbered in blocks of their own. */
-	private static final int LATER = 19;
+	private static final int LATER = 21;
 
 	private static List<byte[]> golden(String what) throws Exception {
 		List<byte[]> out = new ArrayList<>();
@@ -182,6 +196,30 @@ class GoldenWireTest {
 		schedule.stops.add(yard);
 		schedule.interrupts.add(interrupt);
 
+		Schedule.Wait time = new Schedule.Wait(false, Schedule.Kind.TIME);
+		time.amount = 500;
+		Schedule.Wait lit = new Schedule.Wait(true, Schedule.Kind.CIRCUIT);
+		lit.when = new Circuit.Condition(new Circuit.Operand(0x0A0B0C01, 0, Circuit.BOTH), Circuit.CMP.indexOf(">"),
+				new Circuit.Operand(Circuit.NO_SIGNAL, 9, Circuit.BOTH));
+		Schedule.Stop moor = new Schedule.Stop("");
+		moor.place = 3;
+		moor.wait.addAll(List.of(time, lit));
+		Schedule.Wait few = new Schedule.Wait(false, Schedule.Kind.ITEMS);
+		few.what = 0x2324;
+		few.quality = 2;
+		few.count = 5;
+		Schedule.Interrupt detour = new Schedule.Interrupt("low");
+		detour.when.add(few);
+		detour.targets.add(moor);
+		detour.insideInterrupt = true;
+		Schedule flight = new Schedule();
+		flight.stops.add(moor);
+		flight.interrupts.add(detour);
+		Requests.Section wanted = new Requests.Section();
+		wanted.group = "ammo";
+		wanted.filters.add(new Requests.Filter(0x2324, 2, 300, Requests.NO_MAX));
+		wanted.filters.getFirst().from = 3;
+
 		Action.WireEnd a = new Action.WireEnd(ENTITY, 0);
 		Action.WireEnd b = new Action.WireEnd(OTHER, 1);
 		return Map.ofEntries(
@@ -205,7 +243,16 @@ class GoldenWireTest {
 				Map.entry(73, Action.sendTrain(ENTITY, 2)),
 				Map.entry(74, Action.partTrain(ENTITY)),
 				Map.entry(75, Action.joinTrain(ENTITY)),
-				Map.entry(80, Action.dropResearch(1, 0x1D1E)));
+				Map.entry(80, Action.dropResearch(1, 0x1D1E)),
+				Map.entry(81, Action.handmade(SURFACE, 0x1F20, 2, 0x292A)),
+				Map.entry(90, Action.setPriority(ENTITY, List.of(0x090A, 0x2F30), true)),
+				Map.entry(102, Action.setPlatformSchedule(7, flight, 1)),
+				Map.entry(103, Action.setPlatformPaused(7, true)),
+				Map.entry(104, Action.sendPlatform(7, 3)),
+				Map.entry(105, Action.launchRocket(ENTITY, 7)),
+				Map.entry(106, Action.setSpaceRequests(ENTITY, List.of(wanted))),
+				Map.entry(107, Action.setSilo(ENTITY, true)),
+				Map.entry(108, Action.setCollector(ENTITY, List.of(2))));
 	}
 
 	private static Map<Integer, String> laterGolden(String what) throws Exception {
@@ -227,8 +274,8 @@ class GoldenWireTest {
 	@Test
 	void laterActionsEncodeToo() throws Exception {
 		Map<Integer, String> golden = laterGolden("action");
-		// Circuits, fluids, robots, rail and research. Later blocks come with bindings of their own.
-		golden.keySet().removeIf(kind -> kind >= 90);
+		// What no screen does yet.
+		golden.keySet().removeAll(List.of(91, 92, 93, 94, 95, 96, 100, 101, 109));
 		Map<Integer, Action> ours = laterActions();
 		assertEquals(golden.keySet(), new TreeMap<>(ours).keySet());
 		golden.forEach((kind, bytes) -> {
@@ -246,6 +293,7 @@ class GoldenWireTest {
 		same(actions.get(44), in -> Action.setDevice(ENTITY, Circuit.Device.read(in)));
 		same(actions.get(60), in -> Action.setRequests(ENTITY, in.list(Requests.Section::read)));
 		same(actions.get(71), in -> Action.setSchedule(ENTITY, Schedule.read(in), in.i32()));
+		same(7, actions.get(102), in -> Action.setPlatformSchedule(7, Schedule.readPlatform(in), in.i32()));
 
 		for (int mode = 0; mode < Circuit.Selector.MODES.size(); mode++) {
 			for (boolean flag : new boolean[] {false, true}) {
@@ -260,6 +308,19 @@ class GoldenWireTest {
 		}
 
 		for (Schedule.Kind kind : Schedule.Kind.values()) {
+			if (kind.platform >= 0) {
+				Schedule.Stop place = new Schedule.Stop("");
+				place.place = 2;
+				place.wait.add(new Schedule.Wait(true, kind));
+				Schedule up = new Schedule();
+				up.stops.add(place);
+				same(Action.setPlatformSchedule(ENTITY, up, 0), in -> Action.setPlatformSchedule(ENTITY, Schedule.readPlatform(in), in.i32()));
+			}
+
+			if (kind.train < 0) {
+				continue;
+			}
+
 			Schedule.Stop stop = new Schedule.Stop("a \u00fc b");
 			stop.wait.add(new Schedule.Wait(true, kind));
 			Schedule s = new Schedule();
@@ -284,8 +345,12 @@ class GoldenWireTest {
 	}
 
 	private static void same(Action a, Function<Bytes.In, Action> read) {
+		same(ENTITY, a, read);
+	}
+
+	private static void same(int whose, Action a, Function<Bytes.In, Action> read) {
 		Bytes.In in = new Bytes.In(a.payload());
-		assertEquals(ENTITY, in.i32());
+		assertEquals(whose, in.i32());
 		assertEquals(HexFormat.of().formatHex(a.payload()), HexFormat.of().formatHex(read.apply(in).payload()));
 		assertEquals(0, in.left());
 	}
@@ -372,7 +437,7 @@ class GoldenWireTest {
 
 	@Test
 	void playersMayNotShapeTheWorld() {
-		assertEquals(ACTIONS.size() - 6, ACTIONS.stream().filter(Action::allowedForPlayers).count());
+		assertEquals(ACTIONS.size() - 8, ACTIONS.stream().filter(Action::allowedForPlayers).count());
 		assertTrue(ACTIONS.stream().filter(Action::allowedForPlayers).allMatch(a -> a.payload().length <= Action.MAX_PAYLOAD));
 	}
 

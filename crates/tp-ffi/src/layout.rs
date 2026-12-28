@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 32;
+pub const ABI_VERSION: u32 = 37;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -432,6 +432,13 @@ pub const FACT_NEIGHBOURS: u16 = 65;
 pub const FACT_HEAT_OUTPUT: u16 = 66;
 /// The one fluid a pump may move. Its pipes may be for one fluid without it.
 pub const FACT_PUMP_FILTER: u16 = 67;
+/// An arm keeps to its filters.
+pub const FACT_FILTERING: u16 = 68;
+/// What its hand would hold without a limit.
+pub const FACT_HAND_MOST: u16 = 69;
+/// For each kind of ore in a drill's reach which it is, and after it how much of it there is.
+pub const FACT_ORE_KIND: u16 = 70;
+pub const FACT_ORE_KIND_LEFT: u16 = 71;
 
 pub const PART_CONTROL: u16 = 1;
 pub const PART_COMBINATOR: u16 = 2;
@@ -450,6 +457,24 @@ pub const PART_RESEARCH: u16 = 14;
 pub const PART_BEACON: u16 = 15;
 /// n u32, recipe u16 each: what a player may set here. Left out where there is no choice.
 pub const PART_RECIPES: u16 = 16;
+/// rocket u8 (0 none, 1 being raised, 2 ready), ticks until ready u32, parts u32 of need u32,
+/// automatic bool, item u16 and quality u8 it is to bring (`NONE` for nothing), then
+/// n u32 platforms it can reach: id u32, name string.
+pub const PART_SILO: u16 = 17;
+/// rounds u32, has a target bool, is out of ammunition bool, health and full health u64,
+/// spares all others bool, n u32 first targets u16, n u32 possible targets u16.
+pub const PART_TURRET: u16 = 18;
+/// Of a hub or landing pad. is a hub bool, location u16 (`NONE` on the way), sections as in
+/// `space::SpaceSection`, then what has arrived and found no room: n u32, item and
+/// quality as a `tp_space::Key` u32, count u32.
+pub const PART_DOCK: u16 = 19;
+/// Of the hub of a platform. id u32, name string, state u8 (`tp_space::State`), paused bool,
+/// location u16 (`NONE` on the way), bound for u16, way behind it in 1/2^32 u32, speed i64 in
+/// 1/2^32 distance units a tick, mass u64, thrust u64, current record u32, schedule as
+/// `space::PlatformSchedule` saves it.
+pub const PART_PLATFORM: u16 = 20;
+/// arms u32, of them out u32, takes any bool, n u32 chunks it takes u16.
+pub const PART_COLLECTOR: u16 = 21;
 
 // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
 // know every kind, which ABI_VERSION guarantees. ----
@@ -594,6 +619,11 @@ pub const AC_SET_ORE: u8 = 16;
 pub const AC_SET_OBSTACLES: u8 = 17;
 /// name (u32 length, UTF-8)
 pub const AC_OPEN_SURFACE: u8 = 18;
+/// name (u32 length, UTF-8) of a new surface, then `LAND_SETTINGS` bytes as `tp_land_*`
+/// take them. Its chunks are made up, each when it is first wanted.
+pub const AC_OPEN_LAND: u8 = 19;
+/// surface u16, count u32 (at most 1024), then cx i32, cz i32
+pub const AC_OPEN_CHUNKS: u8 = 20;
 /// Chunks to a side of a region of `tp_query_seen`.
 pub const SEEN_REGION: usize = 32;
 /// surface u16, force u8, cx i32, cz i32 (chunk), reach u8 (chunks around it): only from the host
@@ -649,6 +679,7 @@ pub const AC_JOIN_TRAIN: u8 = 75;
 /// force u8, tech u16. Off the queue, or the research going on, which then
 /// gives way to the next in the queue
 pub const AC_DROP_RESEARCH: u8 = 80;
+pub const AC_HANDMADE: u8 = 81;
 // --- combat ---
 /// entity u32, n u32, n target protos u16, only u8 (bool)
 pub const AC_SET_PRIORITY: u8 = 90;
@@ -764,6 +795,10 @@ pub const TABLE_FORCES: u32 = 20;
 /// kind), special u8 (`signals::special`; such a row's ids are not used),
 /// colour u32 (0xRRGGBB, all ones for none)
 pub const TABLE_SIGNALS: u32 = 21;
+/// What a player picks from, in the order it is shown; the names are empty.
+/// kind u8 (`SignalKind`), index u16 (in the table of that kind), group u16, row
+/// u16 (both counted over the whole list)
+pub const TABLE_PLACES: u32 = 23;
 /// Row = `spec` of a shot or beam. look u8 (LOOK_*). The names are empty.
 pub const TABLE_SHOTS: u32 = 22;
 /// A bite or a blow: nothing flies.
@@ -815,6 +850,15 @@ pub const IF_MODULE: u8 = 2;
 
 pub const RF_ENABLED: u8 = 1;
 pub const RF_HIDDEN: u8 = 2;
+pub const RF_BY_HAND: u8 = 4;
+
+/// What a technology is given for, after its needs.
+pub const TRIGGER_LAB: u8 = 0;
+pub const TRIGGER_MAKE: u8 = 1;
+pub const TRIGGER_MINE: u8 = 2;
+pub const TRIGGER_BUILD: u8 = 3;
+pub const TRIGGER_PLATFORM: u8 = 4;
+pub const TRIGGER_OTHER: u8 = 5;
 
 // ---- stats ----
 // tick u64, entities u32, belt_items u32, last_tick_ns u64, avg_tick_ns u64

@@ -43,6 +43,7 @@ final class Native {
 	private final MethodHandle frameAcquire;
 	private final MethodHandle queryChunk;
 	private final MethodHandle queryEntity;
+	private final MethodHandle queryForce;
 	private final MethodHandle queryMarks;
 	private final MethodHandle queryMarksOf;
 	private final MethodHandle protoTable;
@@ -76,7 +77,7 @@ final class Native {
 		this.lastError = bind("tp_last_error", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.worldFromBundle = bind("tp_world_from_bundle", open, false);
 		this.worldLoad = bind("tp_world_load", open, false);
-		this.worldFresh = bind("tp_world_fresh", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), false);
+		this.worldFresh = bind("tp_world_fresh", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS), false);
 		this.worldFree = bind("tp_world_free", FunctionDescriptor.ofVoid(ADDRESS), false);
 		this.worldCopy = bind("tp_world_copy", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), false);
 		this.copyWrite = bind("tp_copy_write", buffer, false);
@@ -94,6 +95,7 @@ final class Native {
 		this.queryChunk = bind("tp_query_chunk",
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.queryEntity = bind("tp_query_entity", keyed, false);
+		this.queryForce = bind("tp_query_force", keyed, false);
 		this.queryMarks = bind("tp_query_marks",
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.queryMarksOf = bind("tp_query_marks_of", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false);
@@ -183,9 +185,9 @@ final class Native {
 		}
 	}
 
-	int worldFresh(MemorySegment world, MemorySegment out) {
+	int worldFresh(MemorySegment world, int researched, MemorySegment out) {
 		try {
-			return (int) this.worldFresh.invokeExact(world, out);
+			return (int) this.worldFresh.invokeExact(world, researched, out);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}
@@ -314,6 +316,14 @@ final class Native {
 	int queryEntity(MemorySegment w, int entity, MemorySegment buf, int cap) {
 		try {
 			return (int) this.queryEntity.invokeExact(w, entity, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int queryForce(MemorySegment w, int force, MemorySegment buf, int cap) {
+		try {
+			return (int) this.queryForce.invokeExact(w, force, buf, cap);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}

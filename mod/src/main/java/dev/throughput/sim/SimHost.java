@@ -1,17 +1,21 @@
 package dev.throughput.sim;
 
+import com.google.gson.Gson;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
+import dev.throughput.nat.ForceDetail;
 import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
+import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Seen;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.Bodies;
+import dev.throughput.world.FactoryLand;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Obstacles;
 import dev.throughput.world.Planet;
@@ -22,6 +26,7 @@ import dev.throughput.world.Surfaces;
 import dev.throughput.world.Terrain;
 import dev.throughput.world.Tiles;
 import dev.throughput.world.WorldSync;
+import dev.throughput.world.SimMenu;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
@@ -30,17 +35,21 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -103,6 +112,10 @@ public final class SimHost implements AutoCloseable {
 
 	/** Wall time at which sim tick 0 would have run: tick t is due at epoch + t/60 s. */
 	private volatile long epoch;
+	/** Begun by itself, and nobody has done anything with it yet: it takes no time and no place on the disk. */
+	private volatile boolean asleep;
+	/** Where its rules are from; null for a world from before that was kept. */
+	private RuleBook.@Nullable About about;
 	/** Ticks run, as the clock counts them. */
 	private volatile long ticks;
 	private volatile boolean running;
@@ -151,9 +164,18 @@ public final class SimHost implements AutoCloseable {
 		return saveFile(server).resolveSibling("players.json");
 	}
 
+	private static Path rulesFile(MinecraftServer server) {
+		return saveFile(server).resolveSibling("rules.json");
+	}
+
 	/** Why the factory saved with this world is not running, for whoever plays here; null if all is well. */
 	public static @Nullable String unopened() {
 		return unopened;
+	}
+
+	/** True the first time on a computer that somebody plays without any rules on it. */
+	public static boolean unheard() {
+		return RuleBook.about() == null && RuleBook.first("no-rules");
 	}
 
 	/** No factory takes the place of one that could not be read, or the next save would be written over it. */
@@ -163,34 +185,98 @@ public final class SimHost implements AutoCloseable {
 		}
 	}
 
-	/** Replaces the running world. Call on the server thread. */
-	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
+	/** Opens a file, whose rules are those of new worlds from now on. A snapshot opens as it is; anything else is for the importer. */
+	private static NativeWorld read(Path file) throws IOException {
 		writable();
-		Names.load(Path.of(bundle).resolve("locale.json"));
-		// A snapshot opens as it is; anything else is for the importer.
-		return start(server, bundle.endsWith(".tps") ? NativeWorld.load(Path.of(bundle)) : NativeWorld.fromBundle(bundle), new PlayerIds(server));
+		Names.load(file.resolve("locale.json"));
+		NativeWorld world = file.toString().endsWith(".tps") ? NativeWorld.load(file) : NativeWorld.fromBundle(file.toString());
+		RuleBook.keep(file, world);
+		return world;
 	}
 
-	/** Begins with nothing built: only the prototypes of a file, and what has been researched in it. */
-	public static SimHost begin(MinecraftServer server, String bundle) throws IOException {
-		writable();
-		Names.load(Path.of(bundle).resolve("locale.json"));
+	/** Replaces the running world. Call on the server thread. */
+	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
+		// The core's own small world, for tests.
+		if (bundle.equals("demo") || bundle.startsWith("demo#")) {
+			writable();
+			return start(server, NativeWorld.fromBundle(bundle), new PlayerIds(server), null);
+		}
 
-		try (NativeWorld from = bundle.endsWith(".tps") ? NativeWorld.load(Path.of(bundle)) : NativeWorld.fromBundle(bundle)) {
-			return start(server, from.fresh(), new PlayerIds(server));
+		Path file = file(bundle);
+		return start(server, read(file), new PlayerIds(server), RuleBook.describe(file));
+	}
+
+	/** The file somebody means, or in plain words why it is none. */
+	static Path file(String typed) throws IOException {
+		String s = typed.strip();
+		s = s.length() > 1 && s.startsWith("\"") && s.endsWith("\"") ? s.substring(1, s.length() - 1) : s;
+		Path file;
+
+		try {
+			file = Path.of(s.startsWith("~/") ? System.getProperty("user.home") + s.substring(1) : s).toAbsolutePath().normalize();
+		} catch (InvalidPathException e) {
+			throw new IOException("That is not the name of a file: " + s);
+		}
+
+		boolean bundle = Files.isDirectory(file);
+
+		if (!Files.exists(file)) {
+			throw new IOException("There is no file " + file + ". " + WANTED);
+		} else if (bundle && !Files.isRegularFile(file.resolve("manifest.json")) || !bundle && !file.toString().endsWith(".tps")) {
+			throw new IOException(file + " is not a factory file. " + WANTED);
+		}
+
+		return file;
+	}
+
+	private static final String WANTED = "Give the whole path of a folder that was exported from Factorio, or of a file that ends in .tps.";
+
+	/** Begins with nothing built: only the prototypes of a file, and with {@code researched} what is known in it. */
+	public static SimHost begin(MinecraftServer server, String bundle, boolean researched) throws IOException {
+		Path file = file(bundle);
+
+		try (NativeWorld from = read(file)) {
+			SimHost host = start(server, from.fresh(researched), new PlayerIds(server), RuleBook.describe(file));
+			FactoryLand.begun(server, host);
+			return host;
 		}
 	}
 
-	/** Resumes the world saved with this Minecraft save, if there is one. */
+	/** Whether a new factory in this world knows from the start all that its rules' file did. */
+	public static boolean researched(MinecraftServer server) {
+		return server.getDefaultGameType().isCreative();
+	}
+
+	/**
+	 * A new world begins by the rules on this computer, if there are any. Until somebody does something with it the core
+	 * sleeps and nothing of it is saved, so that a world in which nobody builds stays as it would be without the mod.
+	 */
+	private static void begin(MinecraftServer server) {
+		try {
+			NativeWorld world = RuleBook.open(researched(server));
+
+			if (world != null) {
+				SimHost host = start(server, world, new PlayerIds(server), RuleBook.about());
+				host.asleep = true;
+				FactoryLand.begun(server, host);
+			}
+		} catch (IOException e) {
+			Throughput.LOG.error("The rules kept on this computer cannot be read", e);
+		}
+	}
+
+	/** Resumes the world saved with this Minecraft save, or begins with nothing. */
 	public static void resume(MinecraftServer server) {
 		Path file = saveFile(server);
 		unopened = null;
 
-		if (Files.exists(file)) {
+		if (!Files.exists(file)) {
+			begin(server);
+		} else {
 			Names.load(namesFile(server));
 
 			try {
-				start(server, NativeWorld.load(file), PlayerIds.load(server, playersFile(server)));
+				start(server, NativeWorld.load(file), PlayerIds.load(server, playersFile(server)), RuleBook.about(rulesFile(server)));
 			} catch (IOException e) {
 				Throughput.LOG.error("Could not resume the factory; its save is left untouched", e);
 				String why = String.valueOf(e.getMessage());
@@ -201,7 +287,7 @@ public final class SimHost implements AutoCloseable {
 		}
 	}
 
-	private static SimHost start(MinecraftServer server, NativeWorld world, PlayerIds players) {
+	private static SimHost start(MinecraftServer server, NativeWorld world, PlayerIds players, RuleBook.@Nullable About about) {
 		SimHost old = active;
 
 		if (old != null) {
@@ -210,6 +296,7 @@ public final class SimHost implements AutoCloseable {
 
 		shutdown();
 		SimHost host = new SimHost(server, world, players);
+		host.about = about;
 		Surfaces.bind(host.protos.surfaces);
 		active = host;
 		host.clocks.set(host.protos, host.ticks, true);
@@ -234,6 +321,10 @@ public final class SimHost implements AutoCloseable {
 	 * wait for, and has the copy written. With {@code flush} it returns once that is on the disk.
 	 */
 	public void save(boolean flush) {
+		if (this.asleep) {
+			return;
+		}
+
 		if (this.world.failure() != null) {
 			Throughput.LOG.error("The factory has failed and was not saved; its last good save is kept");
 			return;
@@ -245,9 +336,10 @@ public final class SimHost implements AutoCloseable {
 		try {
 			NativeWorld.Copy copy = this.world.copy();
 			Supplier<String> names = Names.saved();
-			String players = this.players.saved(this.ledger.debts());
+			String players = this.players.saved(owed());
 			this.saver.write(List.of(new Saver.Entry(saveFile(this.server), copy::write), new Saver.Entry(namesFile(this.server), f -> Files.writeString(f, names.get())),
-					new Saver.Entry(playersFile(this.server), f -> Files.writeString(f, players))), copy::close);
+					new Saver.Entry(playersFile(this.server), f -> Files.writeString(f, players)),
+					new Saver.Entry(rulesFile(this.server), f -> Files.writeString(f, new Gson().toJson(this.about)))), copy::close);
 		} catch (IOException e) {
 			saved(e);
 		}
@@ -255,6 +347,13 @@ public final class SimHost implements AutoCloseable {
 		if (flush) {
 			this.saver.await();
 		}
+	}
+
+	/** With what is in players' hands half made: should the game not come to an end as it should, they get that back. */
+	private List<Ledger.Debt> owed() {
+		List<Ledger.Debt> all = new ArrayList<>(this.ledger.debts());
+		this.hands.forEach((player, h) -> h.held().forEach((item, n) -> all.add(new Ledger.Debt(player, new Ledger.Stack(item, this.protos.baseQuality, n)))));
+		return all;
 	}
 
 	/** How a save went, on the thread that wrote it. */
@@ -298,6 +397,7 @@ public final class SimHost implements AutoCloseable {
 	public void quiesce() {
 		rememberPlaces();
 		this.closing = true;
+		List.copyOf(this.hands.keySet()).forEach(this::rest);
 		stopClock();
 
 		// An action runs within two ticks of being pushed.
@@ -342,6 +442,11 @@ public final class SimHost implements AutoCloseable {
 
 	private void run() {
 		while (!this.stop) {
+			if (this.asleep) {
+				LockSupport.park(this);
+				continue;
+			}
+
 			if (!shouldRun()) {
 				this.running = false;
 				LockSupport.parkNanos(5_000_000L);
@@ -381,9 +486,27 @@ public final class SimHost implements AutoCloseable {
 		}
 	}
 
+	/** How often the core has gone on. */
+	public long ticks() {
+		return this.ticks;
+	}
+
 	/** Why the sim stopped for good, or null while it is fine. */
 	public @Nullable String failure() {
 		return this.world.failure();
+	}
+
+	/** The first thing somebody does with a factory that began by itself. Server thread. */
+	private void wake() {
+		if (this.asleep) {
+			this.asleep = false;
+			LockSupport.unpark(this.thread);
+		}
+	}
+
+	/** Where the rules of this factory are from, or null if that is not known. */
+	public RuleBook.@Nullable About about() {
+		return this.about;
 	}
 
 	/** Fractional sim time for a render that starts now. */
@@ -395,6 +518,10 @@ public final class SimHost implements AutoCloseable {
 
 	/** Drains events and patches blocks. Server thread, once per server tick. */
 	public void serverTick() {
+		if (this.asleep) {
+			return;
+		}
+
 		// Before draining: then every event of earlier ticks is among those drained.
 		long now = this.world.now();
 		int n;
@@ -404,6 +531,7 @@ public final class SimHost implements AutoCloseable {
 		}
 
 		this.ledger.settle(now);
+		handiwork();
 		this.sync.flush();
 		look();
 
@@ -452,6 +580,7 @@ public final class SimHost implements AutoCloseable {
 
 	/** Puts a player on a surface: where they last stood there, or where it begins. */
 	public void send(ServerPlayer player, int surface) {
+		wake();
 		rememberPlaces();
 		ServerLevel level = this.server.getLevel(Surfaces.dimension(surface));
 		PlayerIds.Place at = this.players.place(player, surface);
@@ -461,9 +590,134 @@ public final class SimHost implements AutoCloseable {
 				TeleportTransition.DO_NOTHING));
 	}
 
+	// ---- by hand ----
+
+	/** By player id; none for those who do nothing. */
+	private final Map<Integer, Handiwork> hands = new HashMap<>();
+	/** What each force can make by hand, as last read. Research changes it. */
+	private final Map<Integer, Set<Integer>> byHand = new HashMap<>();
+
+	private Handiwork.Hands handsOf(int player) {
+		return new Handiwork.Hands() {
+			@Override
+			public void take(int item, int count) {
+				SimHost.this.purse.take(SimHost.this.players.player(player), item, SimHost.this.protos.baseQuality, count, false);
+			}
+
+			@Override
+			public void give(int item, int count) {
+				SimHost.this.ledger.onGive(player, new Ledger.Stack(item, SimHost.this.protos.baseQuality, count));
+			}
+
+			@Override
+			public void made(int recipe) {
+				ServerPlayer p = SimHost.this.players.player(player);
+
+				if (p != null) {
+					send(p, Action.handmade(Surfaces.at(p.level(), p.getBlockY(), s -> true), recipe, SimHost.this.protos.baseQuality, 1));
+				}
+			}
+		};
+	}
+
+	/** What a player asked of their hands. */
+	public void hand(ServerPlayer player, HandPayload ask) {
+		if (this.closing || failure() != null || player.isSpectator() || player.isDeadOrDying()) {
+			return;
+		}
+
+		int id = this.players.id(player);
+		int force = forceOf(player);
+
+		if (ask.what() == HandPayload.MAKE && ask.which() < this.protos.recipes.size()) {
+			wake();
+			Set<Integer> known = this.byHand.computeIfAbsent(force, f -> {
+				ForceDetail d = this.world.queryForce(f);
+				return d == null ? Set.of() : d.byHand();
+			});
+			this.hands.computeIfAbsent(id, k -> new Handiwork()).begin(Handiwork.Book.of(this.protos, known), ask.which(), ask.times(), this.purse.stock(player), handsOf(id));
+		} else if (ask.what() == HandPayload.DROP && this.hands.containsKey(id)) {
+			this.hands.get(id).end(ask.which(), handsOf(id));
+		}
+
+		show(player, id, force);
+	}
+
+	private void show(ServerPlayer player, int id, int force) {
+		Handiwork h = this.hands.get(id);
+
+		if (ServerPlayNetworking.canSend(player, HandsPayload.TYPE)) {
+			ServerPlayNetworking.send(player, new HandsPayload(force, h == null ? List.of() : h.shown()));
+		}
+	}
+
+	private void handiwork() {
+		if (this.hands.isEmpty() || this.closing || failure() != null) {
+			return;
+		}
+
+		for (Iterator<Map.Entry<Integer, Handiwork>> it = this.hands.entrySet().iterator(); it.hasNext();) {
+			Map.Entry<Integer, Handiwork> e = it.next();
+			ServerPlayer player = this.players.player(e.getKey());
+
+			if (player == null || player.isDeadOrDying()) {
+				continue;
+			}
+
+			boolean done = e.getValue().work(this.protos.recipes, RATE / 20, handsOf(e.getKey()));
+
+			if (e.getValue().idle()) {
+				it.remove();
+			}
+
+			if (done || this.server.getTickCount() % 4 == 0) {
+				show(player, e.getKey(), forceOf(player));
+			}
+		}
+	}
+
+	/** Puts down what a player is making; they get what it is made of. */
+	private void rest(int player) {
+		Handiwork h = this.hands.remove(player);
+
+		if (h != null) {
+			h.held().forEach(handsOf(player)::give);
+		}
+	}
+
+	/** A player goes, and may not be able to take anything any more. */
+	public void left(ServerPlayer player) {
+		Handiwork h = this.hands.remove(this.players.id(player));
+
+		if (h != null) {
+			h.held().forEach((item, n) -> this.ledger.owe(this.players.id(player), new Ledger.Stack(item, this.protos.baseQuality, n)));
+		}
+	}
+
 	/** Pays what the core owes a player who was away, or dead. */
 	public void joined(ServerPlayer player) {
 		this.ledger.joined(this.players.id(player));
+
+		if (FactoryLand.wild(FactoryLand.SURFACE)) {
+			outfit(player);
+		}
+	}
+
+	/** Gives a player what one begins with on an empty land, once. */
+	private void outfit(ServerPlayer player) {
+		int id = this.players.id(player);
+
+		if (researched(this.server) || player.isDeadOrDying() || !this.players.outfit(id)) {
+			return;
+		}
+
+		FactoryLand.OUTFIT.forEach((name, count) -> {
+			int item = this.protos.itemId(name);
+
+			if (item >= 0) {
+				this.purse.give(id, new Ledger.Stack(item, this.protos.qualityId(null), count), false);
+			}
+		});
 	}
 
 	private void dispatch(SimEvent event) {
@@ -477,6 +731,13 @@ public final class SimHost implements AutoCloseable {
 			Surfaces.bind(this.protos.surfaces);
 			this.clocks.set(this.protos, this.ticks, true);
 			this.clocks.follow(this.protos, this.ticks, this::tell);
+
+			// Players may be waiting on a meadow that was laid before it was there.
+			if (Surfaces.of(Level.OVERWORLD) == s.surface()) {
+				this.sync.markAllLoaded();
+				this.server.getPlayerList().getPlayers().forEach(this::outfit);
+			}
+
 			opened(s.surface());
 		}
 		case SimEvent.TilesChanged t ->
@@ -488,6 +749,13 @@ public final class SimHost implements AutoCloseable {
 
 			if (player != null) {
 				player.sendOverlayMessage(Component.literal(reason(r.reason())).withStyle(ChatFormatting.GOLD));
+			} else if (r.player() == Layout.HOST) {
+				Throughput.LOG.warn("The core refused what it was told of this world: {}", reason(r.reason()));
+
+				// Rules of a game with other mods may lack some of what the land is made of.
+				if (FactoryLand.is(this.server) && this.protos.surfaces.isEmpty()) {
+					tellAll(Component.literal("The land of this world cannot be made by these rules: they lack some of its ground. It stays a plain meadow").withStyle(ChatFormatting.GOLD));
+				}
 			}
 		}
 		case SimEvent.EntityEvent e -> this.sync.onEntity(e);
@@ -507,6 +775,8 @@ public final class SimHost implements AutoCloseable {
 		case SimEvent.ItemSpilled i -> {
 		}
 		case SimEvent.ResearchFinished r -> {
+			this.byHand.remove(r.force());
+			finished(r);
 		}
 		// For listeners only, so far.
 		case SimEvent.Speaker e -> {
@@ -570,6 +840,16 @@ public final class SimHost implements AutoCloseable {
 
 		if (outline != null) {
 			dispatch(outline);
+		}
+	}
+
+	private void finished(SimEvent.ResearchFinished r) {
+		Protos.TechProto t = this.protos.techs.get(r.tech());
+
+		for (ServerPlayer p : this.server.getPlayerList().getPlayers()) {
+			if (forceOf(p) == r.force()) {
+				p.sendSystemMessage(Component.literal("Researched: ").withStyle(ChatFormatting.GRAY).append(Names.of(Names.Kind.TECHNOLOGY, t.name()).copy().withStyle(ChatFormatting.AQUA)));
+			}
 		}
 	}
 
@@ -741,8 +1021,19 @@ public final class SimHost implements AutoCloseable {
 					Layout.AC_SET_SPLITTER, Layout.AC_SET_INSERTER, Layout.AC_WIRE_SIGNAL, Layout.AC_WIRE_COPPER, Layout.AC_SET_CONTROL,
 					Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_FILTERING, Layout.AC_SET_PUMP_FILTER, Layout.AC_SET_REQUESTS,
 					Layout.AC_SET_REQUEST_RULES, Layout.AC_SET_STORAGE_FILTER, Layout.AC_MARK_DECONSTRUCT, Layout.AC_SET_STOP,
-					Layout.AC_SET_SCHEDULE, Layout.AC_SET_TRAIN_MANUAL, Layout.AC_SEND_TRAIN, Layout.AC_PART_TRAIN, Layout.AC_JOIN_TRAIN -> {
+					Layout.AC_SET_SCHEDULE, Layout.AC_SET_TRAIN_MANUAL, Layout.AC_SEND_TRAIN, Layout.AC_PART_TRAIN, Layout.AC_JOIN_TRAIN,
+					Layout.AC_SET_PRIORITY, Layout.AC_LAUNCH_ROCKET, Layout.AC_SET_SILO,
+					Layout.AC_SET_SPACE_REQUESTS, Layout.AC_SET_COLLECTOR -> {
 				if (mayTouch(player, b.getInt())) {
+					send(player, action);
+				}
+			}
+			case Layout.AC_SET_PLATFORM_SCHEDULE, Layout.AC_SET_PLATFORM_PAUSED, Layout.AC_SEND_PLATFORM -> {
+				// They name the platform, and are given at its hub.
+				EntityDetail hub = player.containerMenu instanceof SimMenu m && mayTouch(player, m.entity) ? entity(m.entity) : null;
+				Part.Ship ship = hub == null ? null : hub.part(Part.SHIP);
+
+				if (ship != null && ship.id() == b.getInt()) {
 					send(player, action);
 				}
 			}
@@ -945,6 +1236,8 @@ public final class SimHost implements AutoCloseable {
 
 	/** Tells the core of something that is so in the world, whoever did it. Server thread. */
 	public void tell(Action action) {
+		wake();
+
 		if (failure() == null && !this.world.pushAction(action.encode(0, Layout.HOST, this.nextSeq++))) {
 			Throughput.LOG.warn("The core could not read what it was told (kind {})", action.kind());
 		}
@@ -953,6 +1246,7 @@ public final class SimHost implements AutoCloseable {
 	/** The action's sequence number, or -1 if the core would not even queue it. */
 	private int send(ServerPlayer player, Action action) {
 		int seq = this.nextSeq++;
+		wake();
 
 		if (this.world.pushAction(action.encode(0, this.players.id(player), seq))) {
 			return seq;
@@ -1061,6 +1355,11 @@ public final class SimHost implements AutoCloseable {
 	/** Everything a machine's screen shows; null when it is gone. */
 	public @Nullable EntityDetail entity(int entity) {
 		return this.world.queryEntity(entity);
+	}
+
+	/** What a force knows; null when there is no such force. */
+	public @Nullable ForceDetail force(int force) {
+		return this.world.queryForce(force);
 	}
 
 	/** What the Alt view shows in a sim chunk, or null if that still has the sum {@code known}. */

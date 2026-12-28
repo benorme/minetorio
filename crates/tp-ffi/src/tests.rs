@@ -415,11 +415,13 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         ActionKind::SetResearch { force: ForceId(1), tech: TechId(0x1D1E), queue: true },
         ActionKind::SetDay {
             surface: s,
-            day: Day { phase: 1, length: 25_000, dusk: 2, evening: 3, morning: 4, dawn: 5, strength: 70_000 },
+            day: Day { phase: 1, length: 21_000, dusk: 2, evening: 3, morning: 4, dawn: 5, strength: 70_000 },
         },
         ActionKind::SetOre { surface: s, tiles: vec![(Pos::new(-5, 6), (ResourceId(3), 900_000)), (Pos::new(7, -8), (ResourceId(1), 0))] },
         ActionKind::SetObstacles { surface: s, tiles: vec![(Pos::new(-5, 6), true), (Pos::new(7, -8), false)] },
         ActionKind::OpenSurface { name: "meadow@70".into() },
+        ActionKind::OpenLand { name: "meadow".into(), land: tp_land::Settings { least: [0, 1, 2, 3, 400, 0x2726], ..tp_land::Settings::usual(0x0102030405060708) } },
+        ActionKind::OpenChunks { surface: s, chunks: vec![(-2, 3), (4, -5)] },
     ];
     let events = vec![
         Event::SurfaceCreated { surface: s },
@@ -506,6 +508,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
         (AC_SEE, ActionKind::See { surface, force: ForceId(1), cx: -6, cy: 7, reach: 2 }),
         (AC_DROP_RESEARCH, ActionKind::DropResearch { force: ForceId(1), tech: TechId(0x1D1E) }),
+        (AC_HANDMADE, ActionKind::Handmade { surface, recipe: RecipeId(0x1F20), quality: QualityId(2), times: 0x292A }),
         // --- combat ---
         (AC_SET_PRIORITY, ActionKind::SetPriority { entity: e, targets: vec![proto, EntityProtoId(0x2F30)], only: true }),
         (AC_SET_REBUILD, ActionKind::SetRebuild { force: ForceId(1), on: true }),
@@ -564,7 +567,7 @@ fn later_lines() -> String {
     // Every tag past the first block that decodes has a sample here.
     let known: Vec<u8> = actions.iter().map(|a| a.0).collect();
     let tags = |head: usize, tag: u8| [&[0; 64][..head], &[tag], &[0; 200]].concat();
-    for tag in AC_OPEN_SURFACE + 1..=u8::MAX {
+    for tag in AC_OPEN_CHUNKS + 1..=u8::MAX {
         assert_eq!(Action::load(&mut Reader::new(&tags(ACTION_HEADER - 1, tag))).is_ok(), known.contains(&tag), "action {tag}");
         let known = events.iter().any(|e| e.0 == tag);
         assert_eq!(tag > EV_ORE_GONE && Event::load(&mut Reader::new(&tags(0, tag))).is_ok(), known, "event {tag}");
@@ -616,7 +619,7 @@ fn golden_wire_file_round_trips_every_kind() {
     assert!(Action::load(&mut Reader::new(&next(ACTION_HEADER - 1, n_actions))).is_err(), "add a sample");
     assert!(Event::load(&mut Reader::new(&next(0, n_events))).is_err(), "add a sample");
     assert_eq!(HOST, tp_sim::action::HOST.0);
-    assert_eq!((AC_OPEN_SURFACE + 1, EV_ORE_GONE + 1), (n_actions, n_events));
+    assert_eq!((AC_OPEN_CHUNKS + 1, EV_ORE_GONE + 1), (n_actions, n_events));
 
     let first: String = lines.iter().map(|(k, b)| format!("{k} {}\n", hex(b))).collect();
     let text = first + &later_lines();
@@ -816,6 +819,38 @@ fn game_test_fixture_is_current() {
     assert_eq!(unsafe { tp_now(w.0) }, 90);
     let d = w.entity(3).unwrap();
     assert_eq!(d[22], CLASS_CHEST);
+}
+
+const DUG: [&str; 4] = ["iron-ore", "copper-ore", "coal", "stone"];
+
+/// The rules the test of the flat world plays by: names the land knows, and what a
+/// player begins with there.
+#[test]
+fn land_test_fixture_is_current() {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/land.tps");
+    if blessing() {
+        use tp_sim::proto::{ItemProto, Product, Table};
+        let mut p = tp_sim::testing_land::protos();
+        let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
+        for name in ["burner-mining-drill", "stone-furnace", "burner-inserter", "transport-belt", "wooden-chest", "iron-plate"].into_iter().chain(DUG) {
+            if items.iter().all(|i| i.0 != name) {
+                items.push((name.into(), ItemProto { stack_size: 50, ..Default::default() }));
+            }
+        }
+        p.items = Table::new(items).unwrap();
+        // What can be dug by hand gives a piece of the same name.
+        for name in DUG {
+            let one = Product::plain(p.item(name).unwrap(), 1);
+            assert!(p.resources.edit(name, |ore| ore.products = vec![one]));
+        }
+        p.index();
+        std::fs::write(&file, tp_sim::testing::builder(Arc::new(p), 7).finish().save()).unwrap();
+    }
+    let w = open_with(tp_world_load, file.to_str().unwrap())
+        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
+    w.push(0, HOST, 1, ActionKind::OpenLand { name: "land".into(), land: tp_land::Settings::usual(1) });
+    w.tick();
+    assert_eq!(w.events(), [Event::SurfaceCreated { surface: SurfaceId(0) }]);
 }
 
 // --- demo world ---------------------------------------------------------------------
@@ -1053,6 +1088,35 @@ fn real_world_saves_and_continues_the_same() {
     assert_eq!(ea, eb);
 }
 
+/// A chunk of made-up land reads as it will be, before anybody has opened it.
+#[test]
+fn a_chunk_of_land_reads_the_same_before_it_opens() {
+    let world = tp_sim::testing::builder(Arc::new(tp_sim::testing_land::protos()), 7).finish();
+    let file = Temp::new("land");
+    std::fs::write(&file.0, world.save()).unwrap();
+    let w = open_with(tp_world_load, file.str()).unwrap();
+    let s = SurfaceId(0);
+    w.push(0, HOST, 2, ActionKind::OpenLand { name: "land".into(), land: tp_land::Settings::usual(5_000) });
+    w.tick();
+    // Its ground, and its ore, behind which come neither wires nor track.
+    let parts = |b: &[u8]| {
+        let entities = u32_at(b, CHUNK_TILES_BYTES) as usize;
+        (b[..CHUNK_TILES_BYTES].to_vec(), entities, b[CHUNK_TILES_BYTES + 4 + entities * ENTITY..].to_vec())
+    };
+    let all: Vec<_> = (-4..4).flat_map(|z| (-4..4).map(move |x| (x, z))).collect();
+    let before: Vec<_> = all.iter().map(|c| parts(&w.chunk(c.0, c.1).unwrap())).collect();
+    w.push(1, HOST, 3, ActionKind::OpenChunks { surface: s, chunks: all.clone() });
+    (0..40).for_each(|_| w.tick());
+    let mut stands = 0;
+    for (c, (tiles, none, ore)) in all.iter().zip(before) {
+        let now = parts(&w.chunk(c.0, c.1).unwrap());
+        assert_eq!((none, &now.0, &now.2), (0, &tiles, &ore), "{c:?}");
+        stands += now.1;
+    }
+    assert!(stands > 20, "{stands} trees");
+    assert!(w.events().iter().filter(|e| matches!(e, Event::TilesChanged { .. })).count() >= all.len());
+}
+
 #[test]
 fn real_entity_detail_chunk_and_stats() {
     let w = real("detail");
@@ -1120,6 +1184,7 @@ fn tables_have_every_row() {
         (TABLE_QUALITIES, p.qualities.len()),
         (TABLE_RESOURCES, p.resources.len()),
         (TABLE_TECHS, p.techs.len()),
+        (TABLE_PLACES, p.signals.places.len()),
         (TABLE_FORCES, 3), // the players' is number two, as in the game
     ];
     for world in [&w, &demo()] {
@@ -1332,6 +1397,7 @@ fn every_class_describes_itself() {
     assert_eq!((d.fact(FACT_ORE), d.fact(FACT_DROP_ENTITY)), (1, part::FIRST_BELT as i64 + 2));
     let left = d.fact(FACT_ORE_LEFT);
     assert!(left < 25_000 && left > 20_000, "{left}");
+    assert_eq!((d.fact(FACT_ORE_KIND), d.fact(FACT_ORE_KIND_LEFT)), (1, left));
 
     let d = at(part::CLAW);
     assert_eq!(d.head[22], CLASS_INSERTER);
@@ -1339,6 +1405,7 @@ fn every_class_describes_itself() {
     assert_eq!((d.fact(FACT_PICKUP_X), d.fact(FACT_PICKUP_Z)), (12 * 256 + 128, 10 * 256 + 128));
     assert_eq!((d.fact(FACT_HAND_SIZE), d.fact(FACT_SWING_TICKS)), (1, 12));
     assert_eq!((d.fact(FACT_HAND_LIMIT), d.fact(FACT_LEAVE_LISTED), d.fact(FACT_LANES)), (0, 0, 3));
+    assert_eq!((d.fact(FACT_HAND_MOST), d.fact(FACT_FILTERING)), (1, 0));
     let d = at(part::FORK);
     assert_eq!((d.fact(FACT_IN_SIDE), d.fact(FACT_OUT_SIDE), d.fact(FACT_SPLIT_FILTER)), (2, 2, -1));
     assert!(at(part::DYNAMO).fact(FACT_PRODUCED) > 0);
@@ -1361,6 +1428,10 @@ fn every_class_describes_itself() {
     assert!(d.facts.iter().filter(|f| f.0 == FACT_WIRE).count() >= 1);
     assert_eq!(d.fact(FACT_NET_SATISFACTION), 65536);
     assert!(d.fact(FACT_NET_DEMAND) > 0 && d.fact(FACT_NET_SUPPLY) >= d.fact(FACT_NET_DEMAND));
+    // What each says it draws is what the network is asked for, arms at rest included.
+    let draw = |id| w.entity(id).map_or(0, |b| u64_at(&b, 48) as i64);
+    assert!(draw(part::CLAW) > 0);
+    assert_eq!((0..200).map(draw).sum::<i64>(), d.fact(FACT_NET_DEMAND));
     let c = at(part::CELL);
     assert_eq!(c.head[22], CLASS_SOURCE);
     assert_eq!((c.fact(FACT_CHARGE), c.fact(FACT_CHARGE_CAPACITY)), (d.fact(FACT_NET_STORED), d.fact(FACT_NET_CAPACITY)));
@@ -1596,6 +1667,19 @@ fn poles_of_the_real_world_report_their_network() {
     nets.iter().filter(|n| n.1 .0 > 20 || n.1 .2 > 0).for_each(|n| eprintln!("  network {} (poles, first, wants, gets) {:?}", n.0, n.1));
     let main = nets.values().max_by_key(|n| n.0).unwrap();
     assert!(main.2 > 0 && main.3 > 0, "{main:?}");
+
+    // What the machines say they draw is what all networks are asked for.
+    let world = &after.world;
+    let power = world.grid().power();
+    let asked: u64 = power.networks().map(|n| power.demand(n).iter().sum::<u64>()).sum();
+    let mut said = std::collections::BTreeMap::new();
+    for id in (0..world.entities().next_id().0).map(EntityId).filter(|id| !world.networks_of(*id).is_empty()) {
+        let b = crate::backend::Core::entity(&after, id.0).unwrap();
+        *said.entry(b[22]).or_insert(0) += u64_at(&b, 48);
+    }
+    eprintln!("drawn by class, micro-joules per tick: {said:?}; asked for {asked}");
+    let off = said.values().sum::<u64>().abs_diff(asked);
+    assert!(off < asked / 1_000_000, "{off} of {asked}");
 }
 
 /// The world `PartTest.java` and the client test of circuit screens open:
@@ -2083,6 +2167,110 @@ fn battlefield() -> World {
     }
     d.run(1);
     d.world
+}
+
+/// The part of an entity with this tag.
+fn part_of(r: &real::Real, id: u32, tag: u16) -> Vec<u8> {
+    Detail::tail(&r.entity(id).unwrap()).into_iter().find(|p| p.0 == tag).unwrap().1
+}
+
+#[test]
+fn a_turret_tells_its_rounds_and_whom_it_prefers() {
+    let mut r = real::Real::new(battlefield());
+    let (nipper, burrow) = (r.world.protos().entity("zzz-nipper").unwrap().0, r.world.protos().entity("zzz-burrow").unwrap().0);
+    let id = r.world.entity_at(SurfaceId(0), 0, 0).unwrap();
+    let foes = |b: &[u8], at: usize| (0..u32_at(b, at) as usize).map(|i| u16_at(b, at + 4 + i * 2)).collect::<Vec<_>>();
+    let b = part_of(&r, id.0, PART_TURRET);
+    assert_eq!((b[4], b[5], b[22]), (0, 0, 0));
+    assert!(u64_at(&b, 6) == u64_at(&b, 14) && u64_at(&b, 6) > 0);
+    assert!(foes(&b, 23).is_empty());
+    assert!(foes(&b, 27).contains(&nipper) && foes(&b, 27).contains(&burrow));
+    let kind = ActionKind::SetPriority { entity: id, targets: vec![EntityProtoId(nipper)], only: true };
+    r.world.push_action(Action { tick: r.world.now(), player: PlayerId(0), seq: 1 << 20, kind }).unwrap();
+    r.world.tick();
+    let b = part_of(&r, id.0, PART_TURRET);
+    assert_eq!((b[22], foes(&b, 23)), (1, vec![nipper]));
+}
+
+#[test]
+fn a_silo_tells_its_rocket_and_who_is_overhead() {
+    use tp_sim::space_testing::{self as st, HOME};
+    let mut d = tp_sim::testing::Driver::new(st::protos());
+    d.act(ActionKind::SetPlanet { surface: SurfaceId(0), location: HOME });
+    d.run(1);
+    d.build("zzy-silo", 0, 0);
+    d.act(ActionKind::CreatePlatform { force: tp_sim::testing::PLAYER, location: HOME, name: "raft".into() });
+    d.run(1);
+    let id = d.at(0, 0);
+    d.put(id, role::INPUT, "plate-blank", 10);
+    d.act(ActionKind::SetSilo { entity: id, automatic: true });
+    d.run(1);
+    let look = |d: tp_sim::testing::Driver| {
+        let r = real::Real::new(d.world);
+        part_of(&r, id.0, PART_SILO)
+    };
+    d.run(2000);
+    let ready = look(d);
+    assert_eq!((ready[0], u32_at(&ready, 1), ready[13], u16_at(&ready, 14)), (tp_sim::rocket::READY, 0, 1, ItemId::NONE.0));
+    assert!(u32_at(&ready, 9) > 0);
+    assert_eq!((u32_at(&ready, 17), u32_at(&ready, 21)), (1, 0));
+    assert_eq!(&ready[ready.len() - 4..], b"raft");
+}
+
+#[test]
+fn a_hub_tells_its_requests_and_orders_and_a_collector_its_chunks() {
+    use tp_sim::space_build::PlatformSetup;
+    use tp_sim::space_testing::{self as st, HOME, MOOR};
+    use tp_sim::snap::Snap;
+    use tp_space::{Cond, Record, Request, Wait};
+    let p = std::sync::Arc::new(st::protos());
+    let mut b = tp_sim::testing::builder(p.clone(), 77);
+    b.surface("", Pos::new(0, 0), Default::default());
+    let up = b.surface("raft", Pos::new(0, 0), Default::default());
+    let deck = p.tile("zz-deck").unwrap();
+    for (cx, cy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
+        b.tiles(up, cx, cy, &vec![deck; (CHUNK * CHUNK) as usize]);
+    }
+    let records = vec![Record::new(HOME, &[Wait::and(Cond::Time(600))]), Record::new(MOOR, &[])];
+    let schedule = tp_sim::space::PlatformSchedule { schedule: tp_space::Schedule { records, interrupts: vec![] }, ..Default::default() };
+    let place = tp_space::Place::At(HOME);
+    let (stage, history, force) = (tp_space::Stage::Built, Default::default(), tp_sim::testing::PLAYER);
+    b.platform(&PlatformSetup { surface: up, force, name: "raft".into(), stage, place, paused: false, schedule: schedule.clone(), current: 0, history }).unwrap();
+    let mut put = |n: &str, x: i32, y: i32| {
+        let proto = p.entity(n).unwrap();
+        let (w, h) = p.entities[proto.idx()].size(Dir::N);
+        let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+        b.entity(tp_sim::entity::EntityInfo { pos, proto, surface: up, dir: Dir::N, quality: tp_sim::testing::PLAIN, force }).unwrap()
+    };
+    let (hub, net) = (put("zzy-helm", -2, -2), put("zzy-net", 6, -CHUNK));
+    let key = tp_space::Key::new(p.item("ash").unwrap(), tp_sim::testing::PLAIN);
+    let wanted = tp_sim::space::SpaceSection { active: true, multiplier: 1 << 16, group: "ash".into(), requests: vec![Request::from_planet(key, 300, HOME)] };
+    assert!(b.space_requests(hub, vec![wanted.clone()]));
+    assert!(b.collector_filter(net, &[tp_sim::proto::AsteroidChunkId(1)]));
+    let mut w = b.finish();
+    w.tick();
+    let mut r = real::Real::new(w);
+
+    let dock = part_of(&r, hub.0, PART_DOCK);
+    let mut o = Writer::default();
+    vec![wanted].put(&mut o);
+    assert_eq!((dock[0], u16_at(&dock, 1)), (1, HOME.0));
+    assert_eq!(dock[3..], [&o.buf[..], &[0; 4]].concat());
+
+    let ship = part_of(&r, hub.0, PART_PLATFORM);
+    let mut o = Writer::default();
+    schedule.put(&mut o);
+    assert_eq!((u32_at(&ship, 0), &ship[8..12], ship[12], ship[13]), (0, &b"raft"[..], tp_space::State::Waiting as u8, 0));
+    assert_eq!((u16_at(&ship, 14), u16_at(&ship, 16), u32_at(&ship, 18)), (HOME.0, HOME.0, 0));
+    assert_eq!(ship[50..], o.buf[..]);
+
+    let c = part_of(&r, net.0, PART_COLLECTOR);
+    assert_eq!((c[8], u32_at(&c, 9), u16_at(&c, 13)), (0, 1, 1));
+    let kind = ActionKind::SetCollector { entity: net, chunks: vec![] };
+    r.world.push_action(Action { tick: r.world.now(), player: PlayerId(0), seq: 1 << 20, kind }).unwrap();
+    r.world.tick();
+    let c = part_of(&r, net.0, PART_COLLECTOR);
+    assert_eq!((c[8], u32_at(&c, 9)), (1, 0));
 }
 
 #[test]

@@ -149,10 +149,11 @@ state_struct! {
     }
 }
 impl Default for Day {
-    /// Always noon.
+    /// Always noon. When it gets dark, if somebody lets it and does not say, is
+    /// our own: a long day, a seventh of it night, 70 % of full sun on average.
     fn default() -> Self {
         let at = |percent: u32| DAY_ONE / 100 * percent;
-        Day { phase: 0, length: 0, dusk: at(25), evening: at(45), morning: at(55), dawn: at(75), strength: 1 << 16 }
+        Day { phase: 0, length: 0, dusk: at(27), evening: at(43), morning: at(57), dawn: at(73), strength: 1 << 16 }
     }
 }
 impl Day {

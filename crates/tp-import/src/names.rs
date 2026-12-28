@@ -10,7 +10,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use tp_base::*;
 use std::sync::Arc;
 use tp_sim::proto::ResourceId;
-use tp_sim::Prototypes;
+use tp_sim::{Day, Prototypes};
 
 pub use tp_sim::proto::{
     AmmoCategoryId, AsteroidChunkId, EquipmentId, KindId as TypeId, LocationId, RouteId, TechId, VirtualSignalId,
@@ -129,6 +129,18 @@ impl Names {
     /// What sort of entity a prototype is.
     pub fn type_of(&self, p: EntityProtoId) -> TypeId {
         self.protos.entities.get(p.idx()).map_or(TypeId::NONE, |e| e.kind)
+    }
+
+    /// `light` is `daylight` of the manifest: when it gets dark where nobody has
+    /// changed it. Exports before 28 December 2026 have none.
+    pub fn lit(mut self, light: &Value) -> Names {
+        let at = ["dusk", "evening", "morning", "dawn"].map(|k| light[k].as_f64().map(crate::load::part_of_day));
+        if let ([Some(dusk), Some(evening), Some(morning), Some(dawn)], Some(p)) = (at, Arc::get_mut(&mut self.protos)) {
+            if dusk <= evening && evening <= morning && morning <= dawn {
+                p.extra.day = Day { dusk, evening, morning, dawn, ..p.extra.day };
+            }
+        }
+        self
     }
 
     /// `dump` is the text of `prototypes.json`; `forces` are the force names in

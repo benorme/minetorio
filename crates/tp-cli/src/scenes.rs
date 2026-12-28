@@ -244,7 +244,7 @@ impl<'a> Stage<'a> {
                 self.act(ActionKind::SetSplitter { entity, in_side: side("in"), out_side: side("out"), filter });
             }
             if let Some(name) = t["station"].as_str() {
-                self.act(ActionKind::SetStop { entity, name: name.into(), limit: t["places"].as_u64().map_or(u32::MAX, |n| n as u32), priority: 50, enabled: true });
+                self.act(ActionKind::SetStop { entity, name: name.into(), limit: u32::MAX, priority: 50, enabled: true });
             }
             if let Some(bar) = t["bar"].as_u64() {
                 self.act(ActionKind::SetBar { entity, role: role::MAIN, bar: bar as u16 });

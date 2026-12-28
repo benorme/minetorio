@@ -2,6 +2,7 @@ package dev.throughput.client;
 
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
+import dev.throughput.nat.ForceDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
@@ -82,6 +83,11 @@ public interface SimClient {
 	/** True once it is known that there is no such entity. */
 	default boolean gone(int entity) {
 		return false;
+	}
+
+	/** What a force knows, as last heard; asking keeps it coming. Null before the first answer. */
+	default @Nullable ForceDetail force(int force) {
+		return null;
 	}
 
 	/**

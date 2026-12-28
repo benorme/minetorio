@@ -4,10 +4,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.render.Hologram;
-import dev.throughput.client.screen.Facts;
-import dev.throughput.client.screen.PowerHistory;
+import dev.throughput.client.screen.Grey;
+import dev.throughput.client.screen.State;
 import dev.throughput.client.screen.StatisticsScreen;
-import dev.throughput.client.screen.Style;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
@@ -16,6 +15,7 @@ import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PickPayload;
+import dev.throughput.world.Dig;
 import dev.throughput.world.FieldBlock;
 import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
@@ -48,7 +48,7 @@ import org.jspecify.annotations.Nullable;
  * alters nothing itself. Client thread.
  */
 public final class Interaction {
-	private static final KeyMapping.Category KEYS = KeyMapping.Category.register(Throughput.id("factory"));
+	static final KeyMapping.Category KEYS = KeyMapping.Category.register(Throughput.id("factory"));
 	public static final KeyMapping ROTATE = new KeyMapping("key.throughput.rotate", InputConstants.KEY_R, KEYS);
 	public static final KeyMapping STATISTICS = new KeyMapping("key.throughput.statistics", InputConstants.KEY_P, KEYS);
 	/** The key opened ours where the game's own would have opened, and whether the player has been told how to get that. */
@@ -74,7 +74,7 @@ public final class Interaction {
 		ClientTickEvents.START_CLIENT_TICK.register(Interaction::use);
 		// The server leaves a field of ore where it is dug, so it does not flicker here either.
 		ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, was) -> {
-			if (was.getBlock() instanceof FieldBlock && !player.preventsBlockDrops()) {
+			if ((was.getBlock() instanceof FieldBlock || Dig.seen.test(level, pos)) && !player.preventsBlockDrops()) {
 				level.setBlock(pos, was, Block.UPDATE_ALL_IMMEDIATE);
 			}
 		});
@@ -83,6 +83,11 @@ public final class Interaction {
 		LevelRenderEvents.COLLECT_SUBMITS.register(Interaction::outline);
 		LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register(Interaction::hover);
 		Throughput.placer = Placing::place;
+		Dig.seen = (level, pos) -> {
+			ThroughputClient.View v = ThroughputClient.view(level);
+			int ore = v == null || pos.getY() != v.y() - 1 ? -1 : v.statics().ore(v.surface(), Scale.tile(pos.getX()), Scale.tile(pos.getZ()));
+			return ore >= 0 && Dig.byHand(v.sim().protos().resources.get(ore));
+		};
 	}
 
 	/** Null when the player is not looking at a machine. */
@@ -263,7 +268,6 @@ public final class Interaction {
 	}
 
 	private static void tick(Minecraft mc) {
-		PowerHistory.tick(ThroughputClient.sim());
 		ThroughputClient.View view = ThroughputClient.view(mc.level);
 		int on = -1;
 
@@ -393,6 +397,10 @@ public final class Interaction {
 	}
 
 	/** Name and state of what the player looks at, at the top of the screen. */
+	/** What {@link #doing} is the state of. */
+	private static @Nullable EntityDetail told;
+	private static State doing;
+
 	private static void hud(GuiGraphicsExtractor out) {
 		Minecraft mc = Minecraft.getInstance();
 		EntityDetail d = target;
@@ -404,7 +412,13 @@ public final class Interaction {
 		}
 
 		Component name = Names.of(Names.Kind.ENTITY, p.name());
-		String state = Facts.status(d);
+
+		if (d != told) {
+			told = d;
+			doing = State.of(d);
+		}
+
+		String state = doing.text();
 
 		if (d.status() == Layout.STATUS_WORKING && d.entityClass() == Layout.CLASS_CRAFTER) {
 			state += " " + d.progress() * 100 / 65536 + "%";
@@ -412,9 +426,9 @@ public final class Interaction {
 
 		int w = 24 + mc.font.width(name) + (state.isEmpty() ? 0 : 10 + mc.font.width(state));
 		int x = (out.guiWidth() - w) / 2;
-		Style.plate(out, x, 6, w, 18);
-		Style.lamp(out, x + 7, 12, Style.stateColor(d));
-		out.text(mc.font, name, x + 17, 11, Style.TEXT, false);
-		out.text(mc.font, state, x + 27 + mc.font.width(name), 11, Style.AMBER, false);
+		Grey.panel(out, x, 5, w, 20);
+		Grey.dot(out, x + 7, 11, doing.color());
+		out.text(mc.font, name, x + 17, 11, Grey.TEXT, false);
+		out.text(mc.font, state, x + 27 + mc.font.width(name), 11, Grey.DIM, false);
 	}
 }

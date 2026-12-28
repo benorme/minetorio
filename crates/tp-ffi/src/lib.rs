@@ -297,10 +297,11 @@ pub unsafe extern "C" fn tp_world_load(p: *const u8, len: u32, out: *mut *mut c_
     })
 }
 
-/// A new world with the prototypes and the research of `w`, and nothing built.
+/// A new world with the prototypes of `w` and nothing built; `researched` is 0 for
+/// one that knows nothing, or it begins with what `w` has researched.
 #[no_mangle]
-pub unsafe extern "C" fn tp_world_fresh(w: *mut c_void, out: *mut *mut c_void) -> i32 {
-    code(on_world(w, |h| match h.read()?.fresh() {
+pub unsafe extern "C" fn tp_world_fresh(w: *mut c_void, researched: u32, out: *mut *mut c_void) -> i32 {
+    code(on_world(w, |h| match h.read()?.fresh(researched != 0) {
         Some(core) => {
             out.write(Box::into_raw(Box::new(Handle::new(core))).cast());
             Ok(OK)
@@ -430,7 +431,15 @@ pub unsafe extern "C" fn tp_query_chunk(
             return fail(E_ARG, "no such surface");
         }
         let mut data = Writer { buf: Vec::with_capacity(CHUNK_TILES_BYTES + 4 + 64 * ENTITY) };
-        h.read()?.chunk(surface, cx, cz, &mut data);
+        let core = h.read()?;
+        match core.land(surface, cx, cz) {
+            Some(make) => {
+                // Takes longer than reading, and the next tick waits for readers.
+                drop(core);
+                make(&mut data);
+            }
+            None => core.chunk(surface, cx, cz, &mut data),
+        }
         output(&data.buf, buf, cap)
     }))
 }
@@ -440,6 +449,15 @@ pub unsafe extern "C" fn tp_query_entity(w: *mut c_void, entity: u32, buf: *mut 
     code(on_world(w, |h| {
         let data = h.read()?.entity(entity);
         data.map_or_else(|| fail(E_NOT_FOUND, "no such entity"), |d| output(&d, buf, cap))
+    }))
+}
+
+/// `PART_RESEARCH`, and as `PART_RECIPES` what its players can make by hand.
+#[no_mangle]
+pub unsafe extern "C" fn tp_query_force(w: *mut c_void, force: u32, buf: *mut u8, cap: u32) -> i32 {
+    code(on_world(w, |h| {
+        let data = u8::try_from(force).ok().map(|f| h.read().map(|c| c.force(f))).transpose()?.flatten();
+        data.map_or_else(|| fail(E_NOT_FOUND, "no such force"), |d| output(&d, buf, cap))
     }))
 }
 

@@ -70,17 +70,20 @@ struct Rule {
 }
 
 const RULES: [Rule; 6] = [
-    Rule { square: 300, share: 68, apart: 0, radius: 358, steep: 783, ragged: 350, first_radius: 248, first_steep: 102, first_far: 70, least: 0 },
-    Rule { square: 300, share: 68, apart: 0, radius: 333, steep: 750, ragged: 350, first_radius: 190, first_steep: 192, first_far: 62, least: 0 },
-    Rule { square: 300, share: 68, apart: 0, radius: 296, steep: 1008, ragged: 290, first_radius: 157, first_steep: 261, first_far: 68, least: 0 },
-    Rule { square: 300, share: 68, apart: 0, radius: 234, steep: 963, ragged: 240, first_radius: 128, first_steep: 285, first_far: 72, least: 0 },
-    Rule { square: 816, share: 176, apart: 50, radius: 262, steep: 966, ragged: 240, first_radius: 0, first_steep: 0, first_far: 0, least: 200 },
-    Rule { square: 300, share: 68, apart: 0, radius: 350, steep: 15, ragged: 0, first_radius: 0, first_steep: 0, first_far: 0, least: 220 },
+    Rule { square: 300, share: 68, apart: 0, radius: 358, steep: 742, ragged: 350, first_radius: 248, first_steep: 97, first_far: 70, least: 0 },
+    Rule { square: 300, share: 68, apart: 0, radius: 333, steep: 700, ragged: 350, first_radius: 190, first_steep: 177, first_far: 62, least: 0 },
+    Rule { square: 300, share: 68, apart: 0, radius: 296, steep: 935, ragged: 290, first_radius: 157, first_steep: 243, first_far: 68, least: 0 },
+    Rule { square: 300, share: 68, apart: 0, radius: 236, steep: 950, ragged: 240, first_radius: 134, first_steep: 248, first_far: 66, least: 0 },
+    Rule { square: 816, share: 176, apart: 50, radius: 262, steep: 945, ragged: 240, first_radius: 0, first_steep: 0, first_far: 0, least: 200 },
+    Rule { square: 300, share: 57, apart: 0, radius: 350, steep: 15, ragged: 0, first_radius: 0, first_steep: 0, first_far: 0, least: 280 },
 ];
 /// Around the origin there is nothing but what one begins with.
 const START: i32 = 142;
 /// A patch so many tiles out is half as wide as those far out.
 const NARROW: i64 = 130;
+/// And next to the start, nearer than the first, narrower still: nothing would be
+/// left of one so far out as the second.
+const SCANT: (i64, i64) = (260, 20);
 /// From here on what a patch has grows with its distance.
 const RICHER: i64 = 2150;
 /// The rim strays from a circle in waves so many tiles wide and, in 1/16 tile, so high.
@@ -90,9 +93,12 @@ const STRAYS: i32 = 176;
 /// A patch has from this to this times the area of an ordinary one, in 1/256.
 const SMALLEST: i32 = 87;
 const LARGEST: i32 = 448;
-/// Wells stand on a grid as wide as this, in so many of 256 of its squares.
-const APART: i32 = 7;
-const WELLS: u64 = 105;
+/// A pumpjack is so wide, and no two may stand in each other.
+const PUMP: i32 = 3;
+/// Squares so wide have a well somewhere in them, so many of 1024 of them. As
+/// measured, wells are strewn at random but for that.
+const SQUARE: i32 = 4;
+const WELLS: u64 = 150;
 /// Percent of a well at the rim of its field.
 const POOREST: i64 = 70;
 const BY_SQUARE: u64 = 1 << 63;
@@ -126,7 +132,8 @@ fn in_square(s: &Settings, kind: Kind, i: i32, j: i32) -> Option<Patch> {
     let (x, y) = (i * side + apart + pick(h, 8, side - 2 * apart), j * side + apart + pick(h, 24, side - 2 * apart));
     let far = root(x as i64 * x as i64 + y as i64 * y as i64);
     let wide = r.radius as i64 * root((SMALLEST + pick(h, 40, LARGEST - SMALLEST)) as i64 * 256) / 256;
-    let radius = scaled((wide * far / (far + NARROW)) as i32, d);
+    let wide = wide * far / (far + NARROW) * (far.min(SCANT.0) - SCANT.1).max(0) / (SCANT.0 - SCANT.1);
+    let radius = scaled(wide as i32, d);
     if far < ((START + bound(radius)) as i64).max(r.least as i64).max(s.least[kind as usize] as i64) || radius < 16 {
         return None;
     }
@@ -265,17 +272,23 @@ pub fn wells(s: &Settings, p: &Patch, a: Area, mut f: impl FnMut(Well)) {
     if x0 >= x1 || y0 >= y1 {
         return;
     }
-    for j in y0.div_euclid(APART)..=(y1 - 1).div_euclid(APART) {
-        for i in x0.div_euclid(APART)..=(x1 - 1).div_euclid(APART) {
-            let h = hash(s.seed, salt(p.kind, 4), i, j);
-            // It is three tiles wide and keeps clear of the next.
-            let (x, y) = (i * APART + 1 + pick(h, 8, APART - 3), j * APART + 1 + pick(h, 24, APART - 3));
+    let well = |i: i32, j: i32| {
+        let h = hash(s.seed, salt(p.kind, 4), i, j);
+        (h & 1023 < WELLS).then(|| (i * SQUARE + pick(h, 10, SQUARE), j * SQUARE + pick(h, 26, SQUARE), h))
+    };
+    // Of two that are too near to each other one stays, whoever asks.
+    let stays = |i: i32, j: i32, x: i32, y: i32, h: u64| {
+        !(0..9).filter(|n| *n != 4).filter_map(|n| well(i + n % 3 - 1, j + n / 3 - 1)).any(|o| (o.0 - x).abs().max((o.1 - y).abs()) < PUMP && o.2 > h)
+    };
+    for j in y0.div_euclid(SQUARE)..=(y1 - 1).div_euclid(SQUARE) {
+        for i in x0.div_euclid(SQUARE)..=(x1 - 1).div_euclid(SQUARE) {
+            let Some((x, y, h)) = well(i, j) else { continue };
             let (dx, dy) = ((x - p.x) as i64, (y - p.y) as i64);
             let (off, rim) = (root((dx * dx + dy * dy) * 256), p.radius as i64);
-            if off < rim && h & 255 < WELLS && x >= x0 && x < x1 && y >= y0 && y < y1 {
+            if off < rim && x >= x0 && x < x1 && y >= y0 && y < y1 && stays(i, j, x, y, h) {
                 let poorest = p.least as i64;
                 let percent = poorest + p.peak as i64 * (rim - off) / rim;
-                f(Well { x, y, percent: (percent * (208 + pick(h, 40, 97)) as i64 / 256).clamp(1, u32::MAX as i64) as u32 });
+                f(Well { x, y, percent: (percent * (208 + pick(h, 42, 97)) as i64 / 256).clamp(1, u32::MAX as i64) as u32 });
             }
         }
     }

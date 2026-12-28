@@ -19,7 +19,8 @@ import net.minecraft.world.level.Level;
  * Where the surfaces of the sim are. Surface {@code n} is the dimension
  * {@code throughput:surface_n}, a world of its own, unless its name says that it is a
  * sheet: a level of an ordinary dimension, {@code minecraft:overworld@71}, on which
- * somebody has built. The pool of own worlds is fixed because dimensions are
+ * somebody has built, or the whole of one, {@code minecraft:overworld}, ground and all
+ * ({@link FactoryLand}). The pool of own worlds is fixed because dimensions are
  * data-driven: to grow it, add {@code data/throughput/dimension/surface_<n>.json} and
  * raise {@link #POOL}.
  */
@@ -33,7 +34,7 @@ public final class Surfaces {
 	private static final String PREFIX = "surface_";
 	/** The same surfaces under an open, starry sky. */
 	private static final String SPACE = "space_";
-	private static final Pattern SHEET = Pattern.compile("([a-z0-9_.-]+:[a-z0-9_./-]+)@(-?\\d{1,5})");
+	private static final Pattern SHEET = Pattern.compile("([a-z0-9_.-]+:[a-z0-9_./-]+)(?:@(-?\\d{1,5}))?");
 
 	/** A level of an ordinary dimension that is a surface: machines stand on y. */
 	public record Sheet(int surface, ResourceKey<Level> dimension, int y) {
@@ -42,11 +43,12 @@ public final class Surfaces {
 	/**
 	 * As the sim's table of surfaces has it. {@code floating} has a bit per surface in space.
 	 * {@code sheets} is by surface, null for a world of its own; {@code in} by dimension, highest first.
+	 * {@code whole} are the ordinary dimensions that are a surface as they are.
 	 */
-	private record Table(int floating, Sheet[] sheets, Map<ResourceKey<Level>, List<Sheet>> in) {
+	private record Table(int floating, Sheet[] sheets, Map<ResourceKey<Level>, List<Sheet>> in, Map<ResourceKey<Level>, Integer> whole) {
 	}
 
-	private static final Table NONE = new Table(0, new Sheet[0], Map.of());
+	private static final Table NONE = new Table(0, new Sheet[0], Map.of(), Map.of());
 	/** Set when a world opens or a surface is made. */
 	private static volatile Table table = NONE;
 
@@ -58,11 +60,14 @@ public final class Surfaces {
 		int floating = 0;
 		Sheet[] sheets = new Sheet[Math.min(MOST, surfaces.size())];
 		Map<ResourceKey<Level>, List<Sheet>> in = new HashMap<>();
+		Map<ResourceKey<Level>, Integer> whole = new HashMap<>();
 
 		for (int i = 0; i < sheets.length; i++) {
 			Matcher m = SHEET.matcher(surfaces.get(i).name());
 
-			if (m.matches()) {
+			if (m.matches() && m.group(2) == null) {
+				whole.putIfAbsent(ResourceKey.create(Registries.DIMENSION, Identifier.parse(m.group(1))), i);
+			} else if (m.matches()) {
 				sheets[i] = new Sheet(i, ResourceKey.create(Registries.DIMENSION, Identifier.parse(m.group(1))), Integer.parseInt(m.group(2)));
 				in.computeIfAbsent(sheets[i].dimension, k -> new ArrayList<>()).add(sheets[i]);
 			} else if (i < POOL && floats(surfaces.get(i).name())) {
@@ -71,7 +76,7 @@ public final class Surfaces {
 		}
 
 		in.values().forEach(l -> l.sort(Comparator.comparingInt(Sheet::y).reversed()));
-		table = new Table(floating, sheets, Map.copyOf(in));
+		table = new Table(floating, sheets, Map.copyOf(in), Map.copyOf(whole));
 	}
 
 	public static void unbind() {
@@ -96,6 +101,13 @@ public final class Surfaces {
 
 	public static ResourceKey<Level> dimension(int surface) {
 		Sheet s = sheet(surface);
+
+		for (Map.Entry<ResourceKey<Level>, Integer> w : table.whole.entrySet()) {
+			if (w.getValue() == surface) {
+				return w.getKey();
+			}
+		}
+
 		return s != null ? s.dimension : key((table.floating >> surface & 1) != 0 ? SPACE : PREFIX, surface);
 	}
 
@@ -111,7 +123,12 @@ public final class Surfaces {
 
 	/** The surface that has this level to itself, or -1. */
 	public static int of(Level level) {
-		return BY_KEY.getOrDefault(level.dimension(), -1);
+		return of(level.dimension());
+	}
+
+	public static int of(ResourceKey<Level> dimension) {
+		Integer pool = BY_KEY.get(dimension);
+		return pool != null ? pool : table.whole.getOrDefault(dimension, -1);
 	}
 
 	/** The sheets of an ordinary level, highest first; none in a world of the sim's own. */

@@ -6,17 +6,20 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.sim.RuleBook;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Sites;
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
@@ -29,7 +32,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
-/** {@code /throughput open|start|goto|field|gallery|stats}. */
+/** {@code /throughput}, which says what one can do, and {@code /throughput open|start|goto|field|gallery|stats}. */
 final class TpCommands {
 	private TpCommands() {
 	}
@@ -37,11 +40,14 @@ final class TpCommands {
 	private static final Predicate<CommandSourceStack> CHEATS = Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS);
 
 	static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-		dispatcher.register(Commands.literal("throughput")
-				.then(Commands.literal("open").requires(CHEATS).then(Commands.argument("bundle", StringArgument.greedyString())
-						.executes(c -> open(c.getSource(), StringArgument.getString(c, "bundle")))))
-				.then(Commands.literal("start").requires(CHEATS).then(Commands.argument("bundle", StringArgument.greedyString())
-						.executes(c -> begin(c.getSource(), StringArgument.getString(c, "bundle")))))
+		dispatcher.register(Commands.literal("throughput").executes(c -> {
+			about().forEach(line -> c.getSource().sendSuccess(() -> line, false));
+			return 1;
+		})
+				.then(Commands.literal("open").then(Commands.argument("file", StringArgument.greedyString())
+						.executes(c -> open(c.getSource(), StringArgument.getString(c, "file")))))
+				.then(Commands.literal("start").then(Commands.argument("file", StringArgument.greedyString())
+						.executes(c -> begin(c.getSource(), StringArgument.getString(c, "file")))))
 				.then(Commands.literal("goto").requires(CHEATS).then(Commands.argument("surface", StringArgument.greedyString())
 						.suggests(SuggestionProviders.serverOnly((server, c, out) -> {
 							surfaces().stream().filter(n -> n.startsWith(out.getRemaining())).forEach(out::suggest);
@@ -50,7 +56,50 @@ final class TpCommands {
 						.executes(c -> goTo(c.getSource(), StringArgument.getString(c, "surface")))))
 				.then(field())
 				.then(Commands.literal("gallery").requires(CHEATS).executes(c -> gallery(c.getSource())))
-				.then(Commands.literal("stats").requires(CHEATS).executes(c -> stats(c.getSource()))));
+				.then(Commands.literal("stats").executes(c -> stats(c.getSource()))));
+	}
+
+	/** To begin with a file is no cheat, but it is for whoever the world belongs to, and changes all of it. Says so if it may not be. */
+	private static boolean allowed(CommandSourceStack source) {
+		SimHost host = SimHost.active();
+		boolean own = source.getPlayer() != null && source.getServer().isSingleplayerOwner(source.getPlayer().nameAndId());
+
+		if (CHEATS.test(source) || own && (host == null || host.stats().entities() == 0)) {
+			return true;
+		}
+
+		source.sendFailure(Component.literal(own ? "Something is built in this world already, so this takes cheats. In a new world it does not"
+				: "Only whoever this world belongs to can do that, or somebody who may use cheats"));
+		return false;
+	}
+
+	private static Component line(String text) {
+		return Component.literal(text).withStyle(ChatFormatting.GRAY);
+	}
+
+	/** What one can do here, for somebody who knows nothing of it. */
+	static List<Component> about() {
+		SimHost host = SimHost.active();
+		List<Component> out = new ArrayList<>();
+		out.add(Component.literal("Throughput: machines, belts and trains that run by the rules of your own Factorio").withStyle(ChatFormatting.GOLD));
+
+		if (host == null) {
+			out.add(line("There are no rules on this computer yet, so nothing can be built. They come out of a file made from your own Factorio; the mod's page says how, under \"exporter\"."));
+			out.add(line("With such a file: /throughput start <file> to begin with nothing, /throughput open <file> to go on with that factory. From then on every new world has the machines at once."));
+			return out;
+		}
+
+		RuleBook.About a = host.about();
+
+		if (a != null) {
+			out.add(line("The rules of this world are from " + a.file() + (a.game().isEmpty() ? "" : ", Factorio " + a.game()) + ", kept on " + a.kept() + "."));
+		}
+
+		out.add(line("Creative: all of it is in the inventory, on the page with the belt. Survival: the first machines are made at a crafting table, the rest by hand ("
+				+ "a key of its own, see Controls) or by machines."));
+		out.add(line("Take one in hand and use it on level ground. R turns it. Drills stand on the ore that lies open in the land."));
+		out.add(line("Commands: /throughput field tells the way to the nearest ore, stats what the factory does, goto <place> leads to a place of an opened factory."));
+		return out;
 	}
 
 	/** The way to the nearest ore. That of the four a world begins with is told to everybody; oil and uranium are to be found, as in the original. */
@@ -118,6 +167,10 @@ final class TpCommands {
 	}
 
 	private static int open(CommandSourceStack source, String bundle) {
+		if (!allowed(source)) {
+			return 0;
+		}
+
 		try {
 			SimHost host = SimHost.open(source.getServer(), bundle);
 			NativeWorld.Stats s = host.stats();
@@ -131,6 +184,10 @@ final class TpCommands {
 
 	/** An empty factory, for building in ordinary worlds. */
 	private static int begin(CommandSourceStack source, String bundle) {
+		if (!allowed(source)) {
+			return 0;
+		}
+
 		SimHost old = SimHost.active();
 
 		// Beginning anew would throw away what has been built.
@@ -140,7 +197,7 @@ final class TpCommands {
 		}
 
 		try {
-			SimHost.begin(source.getServer(), bundle);
+			SimHost.begin(source.getServer(), bundle, SimHost.researched(source.getServer()));
 			source.sendSuccess(() -> Component.literal("Begun: build wherever you like"), true);
 			return 1;
 		} catch (IOException e) {
@@ -160,7 +217,7 @@ final class TpCommands {
 		int surface = surfaces().indexOf(name);
 
 		if (surface < 0 || source.getServer().getLevel(Surfaces.dimension(surface)) == null) {
-			source.sendFailure(Component.literal(SimHost.active() == null ? "No factory is open; use /throughput open <bundle> first"
+			source.sendFailure(Component.literal(SimHost.active() == null ? "There is no factory here. /throughput says how to begin"
 					: "There is no surface called " + name));
 			return 0;
 		}
@@ -174,7 +231,7 @@ final class TpCommands {
 		SimHost host = SimHost.active();
 
 		if (host == null) {
-			source.sendFailure(Component.literal("No factory is open"));
+			source.sendFailure(Component.literal("There is no factory here. /throughput says how to begin"));
 			return 0;
 		}
 

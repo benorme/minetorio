@@ -6,6 +6,8 @@ use tp_sim::extras::{priority, StoreProto};
 
 /// Kinds that visibly join each other, by number.
 const JOINS: &[(&str, u8)] = &[("wall", 1), ("gate", 1)];
+/// The planet whose day a land made up here has.
+const HOME: &str = "nauvis";
 
 pub(super) fn fill(p: &mut Prototypes, root: &Value) -> Res<()> {
     for kind in entity_kinds() {
@@ -38,5 +40,6 @@ pub(super) fn fill(p: &mut Prototypes, root: &Value) -> Res<()> {
         }
     }
     p.extra.own_kind_beacons.sort_unstable();
+    p.extra.day.length = uint(&root["planet"][HOME]["surface_properties"], "day-night-cycle", 0);
     Ok(())
 }

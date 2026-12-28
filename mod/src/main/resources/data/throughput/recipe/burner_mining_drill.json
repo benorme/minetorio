@@ -1,0 +1,20 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "redstone",
+	"group": "throughput",
+	"key": {
+		"I": "minecraft:iron_ingot",
+		"R": "minecraft:redstone",
+		"F": "minecraft:furnace"
+	},
+	"pattern": [
+		"III",
+		"RF "
+	],
+	"result": {
+		"id": "throughput:item",
+		"components": {
+			"throughput:sim_item": "burner-mining-drill"
+		}
+	}
+}

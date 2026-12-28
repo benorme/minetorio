@@ -290,7 +290,6 @@ fn the_exported_railways_come_to_life() {
                 current: (sched.get("current").int() - 1).max(0) as u32,
                 manual: *t.get("manual_mode") == J::Bool(true),
                 speed: t.get("speed").num(),
-                through: false,
                 at_stop: waits.then(|| (ids[&t.get("station").int()], 0, 0)),
                 bound_for: Some(t.get("path_end_stop")).filter(|e| e.is() && !waits).map(|e| ids[&e.int()]),
             };

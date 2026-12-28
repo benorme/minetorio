@@ -13,13 +13,18 @@ const SMALL: &str = r#"{
   "fuel-category": {"chemical": {}},
   "recipe-category": {"smelting": {}, "crafting": {}},
   "collision-layer": {"water_tile": {}, "object": {}, "ground_tile": {}},
+  "planet": {"nauvis": {"surface_properties": {"day-night-cycle": 21000}}, "elsewhere": {"surface_properties": {"day-night-cycle": 9000}}},
   "quality": {"fine": {"level": 2}, "base": {"level": 0, "next": "fine", "next_probability": 1, "chain_probability": 0.1}},
   "tile": {"pond": {"collision_mask": {"layers": {"water_tile": true}}}, "loam": {"collision_mask": {"layers": {"ground_tile": true}}}},
   "recipe": {
     "melt": {"categories": ["smelting"], "energy_required": 3.5, "ingredients": [{"type": "item", "name": "zinc-peg", "amount": 2}],
              "results": [{"type": "item", "name": "wax-log", "amount": 1, "independent_probability": 0.5, "extra_count_fraction": 0.25}]},
-    "mix": {"allow_productivity": true, "ingredients": [{"type": "fluid", "name": "syrup", "amount": 2.5}], "results": {}}
+    "mix": {"allow_productivity": true, "ingredients": [{"type": "fluid", "name": "syrup", "amount": 2.5}], "results": {}},
+    "whittle": {"ingredients": [{"type": "item", "name": "wax-log", "amount": 1}], "results": [{"type": "item", "name": "zinc-peg", "amount": 3}]},
+    "pry": {"ingredients": [{"type": "item", "name": "wax-log", "amount": 1}], "results": [{"type": "item", "name": "zinc-peg", "amount": 1, "probability": 0.5}]},
+    "vanish": {"ingredients": [{"type": "item", "name": "wax-log", "amount": 1}], "results": {}}
   },
+  "character": {"somebody": {"crafting_categories": ["crafting"]}},
   "container": {"hopper": {"collision_box": [[-0.7, -0.35], [0.7, 0.35]], "inventory_size": 12, "minable": {"result": "zinc-peg"}}},
   "furnace": {"oven": {"collision_box": [[-1.2, -1.2], [1.2, 1.2]], "crafting_speed": 2, "crafting_categories": ["smelting"], "energy_usage": "90kW",
               "energy_source": {"type": "burner", "fuel_inventory_size": 1}, "source_inventory_size": 1, "result_inventory_size": 1}},
@@ -31,6 +36,7 @@ const SMALL: &str = r#"{
 #[test]
 fn small_set_parses_to_exact_integers() {
     let p = parse(SMALL).unwrap();
+    assert_eq!(p.extra.day.length, 21_000);
     let wax = &p.items[p.item("wax-log").unwrap().idx()];
     assert_eq!((wax.fuel_value, wax.fuel_mask, wax.burnt_result), (2_000_000_000_000, 1, p.item("zinc-peg").unwrap()));
     assert_eq!(p.items[p.item("zinc-peg").unwrap().idx()].places, p.entity("hopper").unwrap());
@@ -44,6 +50,10 @@ fn small_set_parses_to_exact_integers() {
     assert_eq!((mix.energy, mix.fluids_in[0].amount, mix.products.len()), (0.5, 5 * FLUID_ONE / 2, 0));
     assert_eq!(mix.allowed & allow::PRODUCTIVITY, allow::PRODUCTIVITY);
     assert_eq!(melt.allowed & allow::PRODUCTIVITY, 0);
+
+    // Hands do what is in their categories, takes no fluid and gives the same every time.
+    let by_hand: Vec<_> = p.recipes.iter().filter(|(_, r)| r.by_hand).map(|(n, _)| n).collect();
+    assert_eq!(by_hand, ["whittle"]);
 
     let ent = |n: &str| &p.entities[p.entity(n).unwrap().idx()];
     assert_eq!((ent("hopper").w, ent("hopper").h, ent("oven").w), (2, 1, 3));
@@ -102,6 +112,9 @@ fn real_dump_when_present() {
     );
     assert!(p.items.len() > 200 && p.recipes.len() > 200 && p.fluids.len() > 10);
     assert!(belts >= 6 && inserters >= 4 && crafters >= 10);
+
+    let by_hand = p.recipes.iter().filter(|(_, r)| r.by_hand && !r.hidden).count();
+    assert!((100..p.recipes.len()).contains(&by_hand), "{by_hand} by hand");
 
     for (name, r) in p.recipes.iter() {
         assert!(r.energy > 0.0, "{name}");

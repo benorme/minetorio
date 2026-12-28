@@ -183,7 +183,9 @@ impl World {
         let (cx, cy) = info.pos.chunk();
         let mut see = |x: i32, y: i32, reach: i32| {
             self.seen.mark(info.force, info.surface, (x, y), reach as u8);
-            self.events.push(Event::ChunksSeen { entity: r.id, surface: info.surface, cx: x, cy: y, reach: reach as u8 })
+            self.events.push(Event::ChunksSeen { entity: r.id, surface: info.surface, cx: x, cy: y, reach: reach as u8 });
+            let all = (-reach..=reach).flat_map(|j| (-reach..=reach).map(move |i| (x + i, y + j)));
+            all.for_each(|c| self.want_chunk(info.surface, c));
         };
         if !r.near {
             see(cx, cy, near);

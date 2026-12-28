@@ -3,9 +3,13 @@ package dev.throughput.sim;
 import dev.throughput.Throughput;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
+import dev.throughput.world.Surfaces;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /** Moves sim items in and out of Minecraft inventories. Server thread. */
@@ -20,7 +24,7 @@ final class PlayerPurse implements Ledger.Purse {
 
 	/** What a Minecraft stack is to the core, or null if it is nothing to it. */
 	Ledger.Stack read(ItemStack stack) {
-		String name = stack.isEmpty() ? null : stack.get(Throughput.SIM_ITEM);
+		String name = Exchange.name(stack);
 		int item = name == null ? -1 : this.protos.get().itemId(name);
 		int quality = this.protos.get().qualityId(stack.get(Throughput.SIM_QUALITY));
 		return item < 0 || quality < 0 ? null : new Ledger.Stack(item, quality, stack.getCount());
@@ -36,6 +40,22 @@ final class PlayerPurse implements Ledger.Purse {
 		int n = Math.min(max, s.count());
 		from.shrink(n);
 		return n;
+	}
+
+	/** All a player carries that the factory knows, of the usual quality, by item. */
+	Map<Integer, Integer> stock(ServerPlayer player) {
+		Map<Integer, Integer> out = new HashMap<>();
+		Inventory inventory = player.getInventory();
+
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
+			Ledger.Stack s = read(inventory.getItem(i));
+
+			if (s != null && s.quality() == this.protos.get().baseQuality) {
+				out.merge(s.item(), s.count(), Integer::sum);
+			}
+		}
+
+		return out;
 	}
 
 	/** Removes up to {@code max} items and says how many there were. */
@@ -73,7 +93,9 @@ final class PlayerPurse implements Ledger.Purse {
 		}
 
 		int left = stack.count();
-		ItemStack one = Throughput.stack(p, stack.item(), stack.quality(), 1);
+		// In Minecraft's own worlds a plate in the hand is an ingot. Those of the factory's own have it as the factory does.
+		Item minecraft = stack.quality() == p.baseQuality && Surfaces.of(player.level()) < 0 ? Exchange.minecraft(item.name()) : null;
+		ItemStack one = minecraft != null ? new ItemStack(minecraft) : Throughput.stack(p, stack.item(), stack.quality(), 1);
 
 		if (toCursor && player.containerMenu instanceof SimMenu menu) {
 			ItemStack carried = menu.getCarried();

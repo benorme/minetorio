@@ -66,7 +66,7 @@ crates/tp-combat   pollution, enemies, turrets, damage (§20)
 crates/tp-space    platforms, routes, rockets and cargo pods (§21; not in the world yet)
 crates/tp-sim      world, entities, inventories, machines, inserters, actions
 crates/tp-import   export bundle -> World (serde lives here)
-crates/tp-land     land made up from a seed: pure functions, no world (§12)
+crates/tp-land     land made up from a seed: pure functions, no world (§24)
 crates/tp-ffi      C ABI cdylib used by the mod (§12)
 crates/tp-cli      headless: census, check, protos, import, check-world, run, checksum, bench
 exporter/          runs inside the player's Factorio, writes the bundle (§13)
@@ -596,21 +596,29 @@ carries the sequence number of the action it answers, or `NO_SEQ`.
 Actions of one tick run by player number, then sequence number, except that those of the host
 itself (`HOST`, 65535) come first. With them the host tells what is so in its world and no player
 did: `SetObstacles` names tiles on which something stands that the core knows nothing of, or no
-longer does, and `OpenSurface` makes a surface by name unless there is one. Nothing new is placed
+longer does, and `OpenSurface` makes a surface by name unless there is one. `OpenLand` and `OpenChunks` are for land that
+is made up as one goes (§24). Nothing new is placed
 over an obstacle (`Blocked`), by robots neither; they wait until it is gone. What stands there
 already stays. Both may be said twice without harm.
+
+*Hands and deeds.* A player's hands are outside the core, like their bags. `Handmade` tells it that a recipe was done by
+hand so many times; it counts that as made and used, and knows nothing else of it. Some technologies are not for labs but
+for something done: so many of a thing made, an ore mined, a machine built (`TechProto::trigger`). `deeds.rs` keeps the
+open ones of each force in a list that follows from the research and is not saved. Building and mining look into it when
+they happen, what is made is compared with the counters once a second, and a force with none open costs one look at an
+empty list.
 
 Tags are allotted by subsystem. The same ranges hold for actions, events, reject reasons,
 `EntityData`, `TechEffect` and inventory roles:
 
 | Tags | Subsystem | In use |
 |---|---|---|
-| 0..39 | world | actions 0..18 and 23, events 0..9, rejects 1..6 |
+| 0..39 | world | actions 0..20 and 23, events 0..9, rejects 1..6 |
 | 40..49 | circuits | actions 40..45, event 40 |
 | 50..59 | fluids | action 50, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
 | 70..79 | rail | actions 70..75, events 70..73 |
-| 80..89 | world fixes | rejects 80 and 81 |
+| 80..89 | world fixes, players' hands | actions 80 and 81, rejects 80 and 81 |
 | 90..99 | combat | actions 90..96 (92 to 96 are debug actions), events 90..95, role 90 |
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
@@ -624,7 +632,7 @@ from `charted.jsonl`; a bundle without it counts all its land as seen by the sid
 asks for any of this. Sides that are friends do not share it yet; `Seen::of` is where they would. In an ordinary world
 nothing is told: the core knows no land there, and a map has to take it from Minecraft.
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 42), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 51), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -639,7 +647,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 32)
+## 12. C ABI (`tp-ffi`, version 37)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -653,7 +661,7 @@ u32  tp_abi_version(void)
 i32  tp_last_error(u8* buf, u32 cap)
 i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
 i32  tp_world_load(const u8* path, u32 len, void** out)
-i32  tp_world_fresh(void* w, void** out)          // its prototypes and research, nothing built
+i32  tp_world_fresh(void* w, u32 researched, void** out)  // its prototypes, nothing built
 void tp_world_free(void* w)
 i32  tp_world_copy(void* w, void** out)           // what a save holds, now; the caller's own
 i32  tp_copy_write(void* copy, const u8* path, u32 len)
@@ -667,6 +675,7 @@ i32  tp_view_set(void* w, u32 view, u16 surface, i32 cx, i32 cz, u16 near_radius
 i32  tp_frame_acquire(void* w, u32 view, const u8** ptr, u32* len)
 i32  tp_query_chunk(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
+i32  tp_query_force(void* w, u32 force, u8* buf, u32 cap)  // research, recipes open to its hands
 i32  tp_query_marks(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_marks_of(void* w, const u32* ids, u32 n, u8* buf, u32 cap)
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
@@ -951,8 +960,53 @@ hears where a tile is no longer free (`SetObstacles`).
   levels give way and drop; what is higher, a roof, stays. Ore under a block comes back with the
   ground. A machine built over a hole closes it at the top.
 
-**Machines in an ordinary world.** A factory needs no world of its own: `/throughput start <file>`
-takes the prototypes and what has been researched from an export or a world file, and begins with nothing built.
+**The start of a world.** The rules (prototypes) are the player's own, from their own game, and none come with the mod.
+When a factory file is opened or started, `RuleBook` keeps its rules beside the game (`throughput/rules`): as a world
+with nothing built, and if it was an export, as an export with nothing in it, which later versions can read too. The file
+opened last counts. From then on every new world, of either kind, begins by them with nothing built, before anybody joins.
+
+- *Asleep.* Such a core does nothing until the first action reaches it: its thread is parked, the server's part returns at
+  once, and nothing is saved. A world in which nobody builds holds nothing of the mod.
+- *Its own rules.* With the first save a world has its rules for good, and in `rules.json` where they are from. Others
+  opened on the same computer later count for new worlds only. Whoever joins a server plays by the server's.
+- *What is known.* Nothing in a Survival world; in a Creative one all that the file knows.
+- *Without rules* no core runs. The first time on a computer the player is told what to do, and `/throughput` says it
+  again. That command is open to everybody and tells in a few lines what one can do here. The owner of a world may
+  `start` and `open` without cheats as long as nothing has been built. `SimHost.file` says in plain words why a name is
+  not that of a factory file.
+
+**Survival.** Nobody is given anything. Six things are made at a crafting table (`data/throughput/recipe`): the first drill,
+furnace, belts, arm, chest and assembler. The rest comes from hands and machines.
+
+- *Goods of both worlds* (`Exchange`): iron and copper ingots are plates, cobblestone is stone, logs are wood, coal is coal,
+  one for one. They are taken wherever the factory's own are. Out of the factory, in an ordinary world, a player gets
+  Minecraft's. A stack that carries anything of its own (a name, an enchantment) is left alone.
+- *By hand* (`Handiwork`, `HandScreen`, key H or the gear in the inventory). The server makes it, at the speed of the
+  factory's clock, out of what the player carries; parts that are missing are made first. A job takes everything when it
+  is begun and holds it, gives each thing when it is done and the rest at the end or when it is left. What is held is in
+  the save as a debt to the player (`Ledger`), so neither leaving nor a crash loses it. `Handiwork` knows nothing of
+  Minecraft and is tested by itself; the client uses the same plan to show what there is enough for.
+- *Research without a lab*: see "Hands and deeds", §11. The screen of the hands names the next two.
+
+**The flat world.** A kind of world of its own among those Minecraft offers ("Flat Factory World"): level, without an edge, the ore,
+water, woods, cliffs, rocks and nests made up by the core (§24), nothing built.
+
+- *Whose it is.* `FactoryLand`. The overworld itself is the core's first surface, with the core's day. Its generator
+  (`SimChunkGenerator` with `land`) holds what was set on the screen for it (`LandScreen`, behind "Customize"); the seed is
+  the world's. Without rules it is a meadow until `/throughput start`. Minecraft would call an overworld that is not its own
+  experimental and ask for a backup at every opening; `WorldDimensionsMixin` answers for ours, as Fabric does for levels that mods add.
+- *How it opens.* Minecraft asks for its chunks as in any factory world. What the core has not opened yet it still
+  tells as it will be, on the thread that asks, and `WorldSync` has it opened (`OpenChunks`) once the chunk is there. So nobody waits
+  for a tick, and no tick for the land.
+- *What one begins with* (`FactoryLand.OUTFIT`): 4 burner drills, 4 stone furnaces, 10 burner arms, 100 belts, 2 wooden
+  chests, 50 coal, 50 iron plates, once for each player, not in Creative.
+- *Digging by hand* (`Dig`, `BlockStateMixin`): ore lies on the ground, so one digs at the ground under it; a bare hand has a piece in two
+  seconds, a pickaxe is quicker, whatever block the ground is made of. The core has it counted (`SetOre`); the ground stays until the
+  tile is used up. Not uranium or oil, and not in Creative. So it is in every land of the core's own, imported ones too.
+- *Finding ore* is as in Minecraft's own hills: `/throughput field` and `Sites.fields` answer here too, from the same generator that
+  the core opens the land with (`FactoryLand`). What lies in a lake is left out, and so is, on the way to the nearest, what is mined out.
+
+**Machines in an ordinary world.** A factory needs no world of its own.
 
 - *Sheets.* The core is flat, the overworld is not. So a level of an ordinary dimension on which
   something was built is a surface of the core, a sheet, named `<dimension>@<y>`, y being where its machines
@@ -995,6 +1049,7 @@ takes the prototypes and what has been researched from an export or a world file
   those that are mined out as far as loaded land shows it. Uranium and oil take cheats: they are to be found. Land nobody has
   asked about takes some milliseconds a field to look into, so that is done on a background thread. `Sites.fields` gives the
   fields of an area with kind, middle, size and amount, for a map; which of them somebody has been near is for the map to know.
+  Who comes into such land in Survival for the first time is told of the command in one line.
 - *Digging a field by hand* (`Dig`) gives a piece and takes one unit from the tile; the block stays, and with the last unit
   the whole tile becomes bare ground. If the core has the tile, it counts (`SetOre`). If not, the blocks do, without anything
   saved: a tile goes down a step with the chance of one in the units between the two steps, so on the whole it gives
@@ -1050,10 +1105,25 @@ thread that draws waits for the core: entity details are fetched by a reader thr
 somebody looks at, statistics are published by the tick thread, and chunk reads happen on
 meshing threads or in the background.
 
-**Screens.** `SimScreen` does the work every machine screen shares (slots, clicks, drags,
-tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. Chests and
-crafters have screens of their own; every other class gets `MachineScreen`, built from status,
-inventories and facts. A new screen is one more case in `SimScreens`.
+**Screens.** All machines have one frame, `SimScreen`: what the player carries on a plate at the
+left, the machine at its right, or below each other where the window is narrow. At the top of the
+machine's plate stand its name, small buttons for its other pages and the cross; below them the
+state as a dot and a word, the same as in the line one sees when looking at it (`Interaction.hud`),
+and a live picture of the machine (`MachinePicture`, drawn as in the world). A screen only lays
+out what is special (`main`, with `Ui`): the frame measures it, grows with the window, makes the
+picture smaller, and scrolls what is still too much. An inventory a screen forgets is put below
+the rest, so that no slot can vanish; `ScreensClientTest` holds the slots on the screen of one
+machine of each kind against the core's (`tp-cli showroom` builds that field). The look is
+Minecraft's: `Grey` draws plates, slots and buttons. `Facts` turns facts into words; the core's
+numbers for networks, tracks and places are never shown.
+
+A screen shows the sim as it is, and nothing moves until the sim has moved it. A setting is sent
+as an action made from the newest answer of the core, one at a time (`edit`, `change`), and
+`SimHost.push` lets through what the player may touch. Every class without a screen of its own
+gets `MachineScreen`, built from status, inventories and facts; a new one is one more case in
+`SimScreens`. Requests are laid out by `Wanted`, for chests and hubs, orders by `OrdersPage`,
+for trains and platforms, and whatever is chosen from a list by `Picker`, with the groups and rows
+of the prototypes (`TABLE_PLACES`) and the names of the player's own export.
 
 **Trees, rocks, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
 mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for
@@ -1291,14 +1361,6 @@ or fills, and at intervals while held at a signal. Penalties come from the proto
 **Schedules** have records, wait conditions (an "or" of "and" groups) and interrupts. The crate
 answers conditions about time and stops; the world answers those about cargo, fuel and circuits.
 Trains that are not moving sleep on a block, a stop name, a timer or a `touch`.
-
-**Held trains.** A train whose wait is over but whose next stop has no place stays where it is.
-From then on arms and pumps leave its wagons alone, and those in mid-swing keep what they hold
-(measured: `train-no-room-*`). When a place becomes free, the held train nearest to that stop gets
-it, one tick later. Near is meant in a straight line: a train 48 tiles away with 424 tiles of
-track before it goes before one with 284 tiles of track. How long they have waited and which was
-built first does not matter (measured on 21 set-ups of two or three trains with one engine; for
-long trains we measure from the head, which is a guess).
 
 **In the world** (`rail*.rs`): one `Rail` per surface. While a train stands at a stop, or at
 rest in manual mode, its carriages on ground-level track are *berthed*: their tiles name them,
@@ -1579,3 +1641,38 @@ highest, and then glides for a quarter of a second.
 
 **Not to be had:** electricity on a surface with free power is not metered, and the answer says so
 (`free_power`). Of the time before an import only the totals of items and fluids are known.
+
+## 24. Land made up from a seed (`tp-land`)
+
+Pure functions of settings and place, integers only: the same place comes out the same in whatever order, on whatever
+thread and machine it is asked for. Method and numbers are our own, fitted to maps the original made and we measured
+(`exporter/survey_maps.sh`, `exporter/survey.py`). Of the original's files it has the names of ores, grounds, trees, rocks and
+nests, to find them among the prototypes, and no number.
+
+- **Height** is a sum of eight waves of hills, 1300 to 9 tiles wide; what is below zero is water. Around the start it is raised, and
+  a pond is put 70 tiles off.
+- **Ore**: at most one patch of a kind to a square of 300 tiles, uranium 816. A patch is a cone, as steep everywhere up to 2150
+  tiles from the start and steeper with the distance from there on, with a ragged rim; its width grows with `r / (r + 130)`. One
+  each of iron, copper, coal and stone near the start. `chunk` and `patches` know nothing of water; whoever uses them does.
+  **Wells** are strewn over their field: one anywhere in so many of the squares of 4 tiles, and where two pumpjacks, 3 tiles wide,
+  would stand in each other, one of the two.
+- **Ground** by two more fields: how wet it is, and red or sand where it is dry. **Woods** by one of their own and how wet it is.
+- **Cliffs** run where the height crosses certain lines, on a grid of 4 tiles. Whether a line crosses a side of a square follows from its two
+  corners alone, so pieces always meet, from chunk to chunk too. A field of its own leaves gaps. None within 310 tiles.
+- **Rocks** lie in groups, one at most to 4 by 4 tiles. **Nests** stand in camps, on a grid that all camps share; none within 150 tiles.
+- **Settings** (`Settings`): frequency, size and richness, in 1/256 of the usual, of each ore, and of water, trees, cliffs and nests.
+
+In the core (`tp-sim/src/land.rs`) a surface has land from `OpenLand` on. A chunk is opened once somebody has a use for
+it: a player comes near (`OpenChunks`), dirty air drifts in, a radar looks. Those wanted wait in a list, two are opened a tick. All of it is
+actions and saved state, so a replica opens the same. A world is as large as what was seen of it. Nobody built what opens, so the
+statistics count none of it, nests neither. Its day is that of the player's own rules (`Extras::day`): the length as the
+prototypes say of the home planet, and when it gets dark as the export found it on a surface nobody had touched (`daylight` in the
+manifest). Without them it is our own: twenty minutes, dusk 27 % after noon, dark from 43 to 57 %, full sun from 73 %
+(`Day::default`). An imported surface keeps the times it came with.
+
+**Measured** (ten usual maps of 3200 by 3200 tiles of the original against 24 of ours): 134 of 187 figures within a tenth; 13
+are further off than chance explains, among them fewer (0.85) and more even lakes, more copper and oil between 600 and 1000 tiles, and
+now and then a second field of stone near the start. Halved and doubled settings change ours as they change the original's, but for cliffs, which
+follow the water less. `much_the_same_as_measured` holds the main ones. A chunk of 32 by 32 tiles takes 0.15 to 0.2 ms.
+
+A change to any of these numbers leaves a seam in every world begun before it.

@@ -115,6 +115,13 @@ public record EntityDetail(int surface, ChunkData.Entity entity, int entityClass
 			facts[i] = new Fact(u16(s, o), u8(s, o + 2), s.get(Layout.I64, o + 4));
 		}
 
+		return new EntityDetail(u16(s, 2), ChunkData.Entity.read(s, 4), u8(s, 22), u8(s, 23), u16(s, 24), id(s, 26), u8(s, 28), u8(s, 29),
+				u16(s, 30), s.get(Layout.I32, 32), u16(s, 36), u8(s, 38), s.get(Layout.I64, 40), s.get(Layout.I64, 48), u8(s, 56),
+				List.of(inventories), List.of(facts), parts(s, o));
+	}
+
+	/** Parts from {@code o} to the end. */
+	static List<Raw> parts(MemorySegment s, long o) {
 		Raw[] parts = new Raw[o + 2 <= s.byteSize() ? u16(s, o) : 0];
 		o += 2;
 
@@ -124,8 +131,6 @@ public record EntityDetail(int surface, ChunkData.Entity entity, int entityClass
 			o += 6 + len;
 		}
 
-		return new EntityDetail(u16(s, 2), ChunkData.Entity.read(s, 4), u8(s, 22), u8(s, 23), u16(s, 24), id(s, 26), u8(s, 28), u8(s, 29),
-				u16(s, 30), s.get(Layout.I32, 32), u16(s, 36), u8(s, 38), s.get(Layout.I64, 40), s.get(Layout.I64, 48), u8(s, 56),
-				List.of(inventories), List.of(facts), List.of(parts));
+		return List.of(parts);
 	}
 }

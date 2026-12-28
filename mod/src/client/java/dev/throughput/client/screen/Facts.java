@@ -22,31 +22,6 @@ public final class Facts {
 	private Facts() {
 	}
 
-	/** Empty for things that have no state, such as chests. */
-	public static String status(EntityDetail d) {
-		return switch (d.status()) {
-		case Layout.STATUS_NONE -> "";
-		case Layout.STATUS_WORKING -> "Working";
-		case Layout.STATUS_LOW_POWER -> "Low power";
-		case Layout.STATUS_NO_POWER -> "No power";
-		case Layout.STATUS_NO_FUEL -> "Out of fuel";
-		case Layout.STATUS_NO_TASK -> switch (d.entityClass()) {
-		case Layout.CLASS_CRAFTER -> "No recipe";
-		case Layout.CLASS_DRILL -> "Nothing left to mine";
-		case Layout.CLASS_LAB -> "No research";
-		default -> "Nothing to do";
-		};
-		case Layout.STATUS_WAIT_INPUT -> switch (d.entityClass()) {
-		case Layout.CLASS_BOILER -> "Waiting for water";
-		case Layout.CLASS_LAB -> "Waiting for packs";
-		case Layout.CLASS_CRAFTER -> "Waiting for ingredients";
-		default -> "Waiting for items";
-		};
-		case Layout.STATUS_WAIT_OUTPUT -> "Output full";
-		default -> "Status " + d.status();
-		};
-	}
-
 	/** All but the keys {@code without}. */
 	public static List<Line> lines(EntityDetail d, SimClient sim, Protos p, int... without) {
 		List<Line> out = new ArrayList<>();
@@ -59,11 +34,11 @@ public final class Facts {
 			}
 
 			switch (f.key()) {
-			// An entity says more than its coordinates; those only serve for bare ground.
-			case Layout.FACT_PICKUP_X, Layout.FACT_PICKUP_Z, Layout.FACT_DROP_X, Layout.FACT_DROP_Z -> {
+			// A network's number and a place's coordinates say nothing to a player.
+			case Layout.FACT_NETWORK, Layout.FACT_PICKUP_X, Layout.FACT_PICKUP_Z, Layout.FACT_DROP_X, Layout.FACT_DROP_Z -> {
 			}
-			case Layout.FACT_PICKUP_ENTITY -> out.add(target("Takes from", f, d, Layout.FACT_PICKUP_X, Layout.FACT_PICKUP_Z, sim, p));
-			case Layout.FACT_DROP_ENTITY -> out.add(target("Gives to", f, d, Layout.FACT_DROP_X, Layout.FACT_DROP_Z, sim, p));
+			case Layout.FACT_PICKUP_ENTITY -> out.add(target("Takes from", f, sim, p));
+			case Layout.FACT_DROP_ENTITY -> out.add(target("Gives to", f, sim, p));
 			case Layout.FACT_FLUID_IN, Layout.FACT_FLUID_OUT -> fluid = value(f, sim, p);
 			case Layout.FACT_FLUID_AMOUNT -> out.add(new Line(fluid == null ? "Fluid" : fluid, value(f, sim, p)));
 			case Layout.FACT_WIRE -> wires++;
@@ -78,9 +53,9 @@ public final class Facts {
 		return out;
 	}
 
-	private static Line target(String label, EntityDetail.Fact f, EntityDetail d, int kx, int kz, SimClient sim, Protos p) {
+	private static Line target(String label, EntityDetail.Fact f, SimClient sim, Protos p) {
 		return new Line(label, f.value() >= 0 ? value(f, sim, p)
-				: String.format(Locale.ROOT, "ground %d, %d", Math.floorDiv(d.fact(kx, 0), 256L), Math.floorDiv(d.fact(kz, 0), 256L)));
+				: "the ground");
 	}
 
 	private static String label(int key) {
@@ -104,8 +79,9 @@ public final class Facts {
 		case Layout.FACT_CHARGE -> "Charge";
 		case Layout.FACT_CHARGE_CAPACITY -> "Holds";
 		case Layout.FACT_HAND_LIMIT -> "Hand limit";
+		case Layout.FACT_HAND_MOST -> "Hand holds at most";
 		case Layout.FACT_LEAVE_LISTED -> "Filters leave out";
-		case Layout.FACT_LANES -> "Takes from";
+		case Layout.FACT_LANES -> "Side of the belt";
 		case Layout.FACT_IN_SIDE -> "Input first";
 		case Layout.FACT_OUT_SIDE -> "Output first";
 		case Layout.FACT_SPLIT_FILTER -> "Filter";
@@ -139,7 +115,7 @@ public final class Facts {
 			return v == 0 ? "no" : "yes";
 		}
 		case Layout.FACT_LANES -> {
-			return v == 1 ? "left lane" : v == 2 ? "right lane" : v == 0 ? "no lane" : "both lanes";
+			return v == 1 ? "left" : v == 2 ? "right" : v == 0 ? "neither" : "both";
 		}
 		case Layout.FACT_IN_SIDE, Layout.FACT_OUT_SIDE -> {
 			return v == 0 ? "left" : v == 1 ? "right" : "neither";

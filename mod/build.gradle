@@ -239,6 +239,15 @@ if (project.hasProperty('screens')) {
 	}
 }
 
+// `-Pmenus=<tp-cli showroom .tps>[,<factory .tps>]` looks for every slot of every machine, and takes pictures of the menus.
+if (project.hasProperty('menus')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.menus=${project.property('menus')}"
+		vmArg '-Dthroughput.test.only=ScreensClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pstatistics=<file.tps>` photographs every page of the statistics of a real factory.
 if (project.hasProperty('statistics')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
@@ -326,6 +335,18 @@ if (project.hasProperty('ordinary')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.ordinary=${project.property('ordinary')}"
 		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
+	}
+}
+
+// `-Pflat=<file.tps>` opens a flat factory world by the rules of that file and photographs it; `-Pseed=5000` another one.
+if (project.hasProperty('flat')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.flat=${project.property('flat')}"
+		vmArg "-Dthroughput.test.seed=${project.findProperty('seed') ?: '77000'}"
+
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=FlatWorldTest'
+		}
 	}
 }
 

@@ -136,7 +136,6 @@ local function set(s)
       for slot, item in ipairs(t.filter) do e.set_filter(slot, item) end
     end
     if t.station then e.backer_name = t.station end
-    if t.places then e.trains_limit = t.places end
     if t.limit then e.inserter_stack_size_override = t.limit end
     if t.splitter then
       if t.splitter["in"] then e.splitter_input_priority = t.splitter["in"] end

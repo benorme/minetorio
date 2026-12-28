@@ -1286,8 +1286,8 @@ class Track(Scene):
         for x in range(0, long, 2):
             self.put("straight-rail", x, 0, E)
 
-    def station(self, x, name, places=None):
-        return self.put("train-stop", x, 2, E, station=name, places=places)
+    def station(self, x, name):
+        self.put("train-stop", x, 2, E, station=name)
 
     def signal(self, x):
         """For trains going east, at an even place."""
@@ -1363,22 +1363,6 @@ def trains(d):
     s.train(40, "engine", ["a"], "rocket-fuel", wagons=2)
     s.train(120, "before", [["a", 900], "far"], "rocket-fuel", wagons=2)
     yield s.done()
-
-    # Its wait is over, but the next station takes no train: do arms and pumps go on?
-    for tag, about in (("from", "an arm empties its wagon"), ("into", "an arm fills its wagon"), ("pump", "a pump empties its fluid wagon")):
-        s = Track(d, "train-no-room-" + tag, "through at its station after 900 ticks, but the next has no place; " + about, 260)
-        s.head["ticks"] = [900, 3600]
-        s.station(92, "a")
-        s.train(40, "engine", [["a", 900], "far"], "rocket-fuel", wagons=0 if tag == "pump" else 1, loaded=tag == "from")
-        if tag == "pump":
-            s.put("fluid-wagon", 40, 0, E, mid=[33, 1], name="wagon", fluid=["water", 50000])
-            s.put("pump", 83, 2, S)
-            tank(s, 83, 4, name="tank", look=3600)
-        else:
-            s.arm(83, 2, S if tag == "into" else N, name="arm", look=3600)
-            s.chest(83, 3, "iron-plate" if tag == "into" else None, name="chest")
-        s.wrong = (s.station(200, "far", 0), {"places": 1})
-        yield s.done()
 
     # How far before a red signal does it brake? Two tiles apart, for the places between two ticks.
     for x in range(200, 212, 2):

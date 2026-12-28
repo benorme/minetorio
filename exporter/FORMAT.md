@@ -96,6 +96,8 @@ that tick's entity updates.
 `map_settings` (pollution, evolution, expansion, asteroids; the save's own
 values, `false` omitted), `difficulty_settings`, and:
 
+- `daylight?` {`dusk`, `evening`, `morning`, `dawn`}: when it gets dark, 0..1 with 0 = noon, on a
+  surface made for the question; what the save's own surfaces have stands in `surface.json`
 - `surfaces[]`: `index`, `name`, `folder`, `planet?`, `platform?` (its name),
   `chunks`, `entities`, `by_name`, `by_type` (these three are the game's own
   counts and include resources), `written` (the exporter's tally by name),

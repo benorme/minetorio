@@ -198,14 +198,6 @@ pub fn protos() -> Prototypes {
 /// Put fluid straight into what box `b` of an entity is joined to.
 pub fn pour(w: &mut crate::World, id: EntityId, b: usize, fluid: FluidId, amount: u64) -> u64 {
     let temp = w.protos.default_temp(fluid);
-    // A fluid wagon has no boxes; it is filled whole.
-    if let Some(i) = w.stock_row(id) {
-        let room = w.wagon_fluid(id).is_some();
-        if room {
-            w.wagon_fill(i, fluid, amount, temp);
-        }
-        return if room { amount } else { 0 };
-    }
     w.pour_into_box(id, b, fluid, amount, temp)
 }
 /// Take fluid straight out of what box `b` of an entity is joined to.
