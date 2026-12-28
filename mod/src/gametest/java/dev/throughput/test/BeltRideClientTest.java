@@ -45,10 +45,10 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 	private volatile List<int[]> seen;
 
 	/** Where the player is, in tiles, and when, in ticks of the sim. */
-	private record Seen(double x, double z, double up, double at) {
+	private record Seen(double x, double z, double up, double at, boolean ground) {
 		static Seen of(Minecraft mc) {
 			Vec3 p = mc.player.position();
-			return new Seen(p.x / Scale.BLOCKS_PER_TILE, p.z / Scale.BLOCKS_PER_TILE, p.y - Surfaces.PART_Y, ThroughputClient.sim().simTime());
+			return new Seen(p.x / Scale.BLOCKS_PER_TILE, p.z / Scale.BLOCKS_PER_TILE, p.y - Surfaces.PART_Y, ThroughputClient.sim().simTime(), mc.player.onGround());
 		}
 	}
 
@@ -303,7 +303,6 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		double longest = 0;
 		double shortest = Double.MAX_VALUE;
 		int ticks = 0;
-		int stood = 0;
 		this.context.getInput().holdKey(o -> o.keyUp);
 
 		for (; ticks < 200 && last.z < 68.4; ticks++) {
@@ -311,10 +310,11 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 			Seen now = here();
 			check(now.z > last.z - 0.001, "always on across: from " + last + " to " + now);
 
-			if (now.at - last.at < 1) {
-				// The sim was too far behind and has left out the lost time: for that tick the belts stand too.
-				stood++;
-			} else if (last.z > 60.5 && now.z < 67.5) {
+			if (last.z > 60.5 && now.z < 67.5) {
+				if (Math.abs(now.x - last.x - 3 / 8.0) > 0.02) {
+					Throughput.LOG.info("TEST an odd step along the bus: from {} to {}", last, now);
+				}
+
 				longest = Math.max(longest, now.x - last.x);
 				shortest = Math.min(shortest, now.x - last.x);
 			}
@@ -323,8 +323,7 @@ public final class BeltRideClientTest implements FabricClientGameTest {
 		}
 
 		this.context.getInput().releaseKey(o -> o.keyUp);
-		Throughput.LOG.info("TEST over the bus in {} ticks, in {} of them the sim stood still", ticks, stood);
-		check(stood <= ticks / 4, "the sim runs: it stood still in " + stood + " of " + ticks + " ticks");
+		Throughput.LOG.info("TEST over the bus in {} ticks", ticks);
 		check(last.z >= 68.4, "over the bus in " + ticks + " ticks, got to " + last);
 		// Three ticks of the sim to one of the game's, each an eighth of a tile.
 		near("the longest step along it", 3 / 8.0, longest, 0.02);

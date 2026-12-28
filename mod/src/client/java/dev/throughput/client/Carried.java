@@ -96,15 +96,17 @@ public final class Carried {
 	 * come unevenly, but are drawn as if they were even: the usual pace is kept to exactly, and only
 	 * a sim that is slower is followed.
 	 */
-	private static double ticks(double now) {
+	static double ticks(double now) {
 		double since = now - last;
 		last = now;
 
-		if (!(since > 0)) {
+		// A clock that is held does not move at all. One that was set back has only given up time it had
+		// lost, all at once: whoever stopped for that would jerk.
+		if (Double.isNaN(since) || since == 0) {
 			return 0;
 		}
 
-		pace += (Math.min(since, 2 * PACE) - pace) / 16;
+		pace += (Math.clamp(since, 0, 2 * PACE) - pace) / 16;
 		return Math.abs(pace - PACE) < PACE / 6 ? PACE : pace;
 	}
 }
