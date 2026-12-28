@@ -115,7 +115,7 @@ public final class Schedule {
 			return w;
 		}
 
-		private void write(Bytes.Out out, @Nullable List<Wait> numbered) {
+		private void write(Bytes.Out out, @Nullable List<Circuit.Condition> numbered) {
 			out.bool(this.or).u8(numbered == null ? this.kind.train : this.kind.platform);
 
 			switch (this.kind.shape) {
@@ -140,8 +140,18 @@ public final class Schedule {
 				if (numbered == null) {
 					this.when.write(out);
 				} else {
-					out.i32(numbered.size());
-					numbered.add(this);
+					// Two may share one.
+					int at = 0;
+
+					while (at < numbered.size() && numbered.get(at) != this.when) {
+						at++;
+					}
+
+					if (at == numbered.size()) {
+						numbered.add(this.when);
+					}
+
+					out.i32(at);
 				}
 			}
 			}
@@ -180,7 +190,7 @@ public final class Schedule {
 			return s;
 		}
 
-		private void write(Bytes.Out out, @Nullable List<Wait> numbered) {
+		private void write(Bytes.Out out, @Nullable List<Circuit.Condition> numbered) {
 			if (numbered == null) {
 				out.string(this.station).i32(this.rail);
 			} else {
@@ -214,7 +224,7 @@ public final class Schedule {
 			return i;
 		}
 
-		private void write(Bytes.Out out, @Nullable List<Wait> numbered) {
+		private void write(Bytes.Out out, @Nullable List<Circuit.Condition> numbered) {
 			out.list(this.when, (w, to) -> w.write(to, numbered)).list(this.targets, (t, to) -> t.write(to, numbered)).bool(this.insideInterrupt);
 		}
 	}
@@ -249,12 +259,12 @@ public final class Schedule {
 	}
 
 	public void writePlatform(Bytes.Out out) {
-		List<Wait> numbered = new ArrayList<>();
+		List<Circuit.Condition> numbered = new ArrayList<>();
 		out.list(this.stops, (s, to) -> s.write(to, numbered)).list(this.interrupts, (i, to) -> {
 			to.i32(this.interrupts.indexOf(i));
 			i.write(to, numbered);
 		});
-		out.list(this.interrupts, (i, to) -> to.string(i.name)).list(numbered, (w, to) -> w.when.write(to));
+		out.list(this.interrupts, (i, to) -> to.string(i.name)).list(numbered, Circuit.Condition::write);
 	}
 
 	/**
