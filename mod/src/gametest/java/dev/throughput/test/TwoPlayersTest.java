@@ -25,6 +25,7 @@ import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.chat.Component;
@@ -34,10 +35,17 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.NameAndId;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Two players on one server: whatever they do in the same tick, and whoever leaves in the middle of it,
@@ -71,6 +79,9 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
+
+		TestWorldSave save;
+		int last;
 
 		try (TestSingleplayerContext g = context.worldBuilder().create()) {
 			this.game = g;
@@ -156,11 +167,113 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 			until("taken down", () -> at(2, 2) == null);
 			this.context.waitTicks(5);
 			check(both("yard-crate") == 4, "and given to one of them only: " + both("yard-crate"));
+
+			bodies();
+			dying();
 			run(TwoPlayersTest::leave);
 			this.context.waitTicks(5);
+			save = g.getWorldSave();
+			last = closing();
 		}
 
+		closed(save, last);
+
 		Throughput.LOG.info("TWO players on one server: all well");
+	}
+
+	/** Nobody is built over, whoever builds. The guest stands on tile 4, 5. */
+	private void bodies() {
+		run(s -> {
+			s.getPlayerList().getPlayers().forEach(p -> p.setGameMode(GameType.CREATIVE));
+			one(s).teleportTo(13, this.y, 11);
+			two(s).teleportTo(9, this.y, 11);
+		});
+		this.context.waitTicks(3);
+		run(s -> build(one(s), 4, 5));
+		this.context.waitTicks(10);
+		check(at(4, 5) == null, "nobody builds over somebody else");
+		run(s -> build(one(s), "slatway", 4, 5));
+		until("a belt under somebody's feet", () -> at(4, 5) != null);
+		check(host(s -> two(s).position().distanceTo(new Vec3(9, this.y, 11))) < 1, "who stays where they are");
+
+		// The host stands on tile 6, 5.
+		run(s -> build(one(s), 6, 5));
+		until("one builds where one stands oneself", () -> at(6, 5) != null);
+		this.context.waitTicks(10);
+		beside("the builder", 6, 5, TwoPlayersTest::one);
+
+		// As robots do it: nobody asks the server.
+		int surface = host(s -> Surfaces.in(s.overworld()).getFirst().surface());
+		run(s -> {
+			two(s).teleportTo(5, this.y, 11);
+			Cow cow = EntityTypes.COW.create(s.overworld(), EntitySpawnReason.COMMAND);
+			cow.setNoAi(true);
+			cow.setPos(5, this.y, 15);
+			s.overworld().addFreshEntity(cow);
+		});
+		this.context.waitTicks(3);
+		run(s -> {
+			SimHost.active().tell(Action.build(surface, proto("crate"), 2 * 256 + 128, 5 * 256 + 128, 0, plain(), 0));
+			SimHost.active().tell(Action.build(surface, proto("crate"), 2 * 256 + 128, 7 * 256 + 128, 0, plain(), 0));
+		});
+		until("a robot builds where somebody stands", () -> at(2, 5) != null && at(2, 7) != null);
+		this.context.waitTicks(10);
+		beside("the guest", 2, 5, TwoPlayersTest::two);
+		beside("a cow", 2, 7, s -> s.overworld().getEntitiesOfClass(Cow.class, new AABB(-20, this.y - 5, -20, 40, this.y + 9, 40)).getFirst());
+	}
+
+	/** Out of a crate, but not far, and on the ground. */
+	private void beside(String who, int tx, int tz, Function<MinecraftServer, LivingEntity> of) {
+		AABB crate = new AABB(tx * 2, this.y, tz * 2, tx * 2 + 2, this.y + 1, tz * 2 + 2);
+		String where = host(s -> of.apply(s).position().toString());
+		check(!host(s -> of.apply(s).getBoundingBox().intersects(crate)), who + " is not inside: " + where);
+		check(host(s -> of.apply(s).getBoundingBox().intersects(crate.inflate(0.5, 0, 0.5))), who + " is right beside it: " + where);
+	}
+
+	/** Dies with a hand in the crate. */
+	private void dying() {
+		run(s -> {
+			two(s).setGameMode(GameType.SURVIVAL);
+			two(s).getInventory().clearContent();
+			give(two(s), "plate-blank", 7);
+		});
+		int crate = at(2, 5).id();
+		run(s -> put(two(s), crate, 7));
+		until("the guest fills it", () -> inside(crate) == 7);
+		run(s -> {
+			take(two(s), crate, 7);
+			two(s).kill(s.overworld());
+		});
+		until("taken by somebody who is dead", () -> inside(crate) == 0);
+		this.context.waitTicks(5);
+		run(s -> s.getPlayerList().respawn(two(s), false, Entity.RemovalReason.KILLED));
+		check(host(s -> count(two(s), "plate-blank")) == 7, "and given to them when they stand again");
+	}
+
+	/** The last thing before the game is closed: a hand in the crate. Which crate it was. */
+	private int closing() {
+		int crate = at(2, 5).id();
+		run(s -> {
+			one(s).setGameMode(GameType.SURVIVAL);
+			one(s).getInventory().clearContent();
+			one(s).teleportTo(9, this.y, 11);
+			give(one(s), "plate-blank", 9);
+		});
+		run(s -> put(one(s), crate, 9));
+		until("the crate is full again", () -> inside(crate) == 9);
+		run(s -> take(one(s), crate, 9));
+		return crate;
+	}
+
+	private void closed(TestWorldSave save, int crate) {
+		try (TestSingleplayerContext g = save.open()) {
+			this.game = g;
+			this.context.waitTicks(10);
+			int left = inside(crate);
+			int got = host(s -> count(one(s), "plate-blank"));
+			Throughput.LOG.info("TWO closed with a hand in the crate: {} in it, {} in hand", left, got);
+			check(left + got == 9, "nothing is lost when the game is closed: " + left + " and " + got);
+		}
 	}
 
 	// ---- the second player ----
@@ -195,7 +308,11 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 	// ---- what they do ----
 
 	private void build(ServerPlayer p, int tx, int tz) {
-		SimHost.active().place(p, new PlacePayload(this.y, proto("crate"), tx * 256 + 128, tz * 256 + 128, (byte) 0, (byte) plain()));
+		build(p, "crate", tx, tz);
+	}
+
+	private void build(ServerPlayer p, String what, int tx, int tz) {
+		SimHost.active().place(p, new PlacePayload(this.y, proto(what), tx * 256 + 128, tz * 256 + 128, (byte) 0, (byte) plain()));
 	}
 
 	private static void put(ServerPlayer p, int entity, int n) {
