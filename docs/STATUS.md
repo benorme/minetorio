@@ -7,9 +7,9 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-530 Rust and 110 Java tests pass, `check-world` 21 of 21, the real save imports
+540 Rust and 124 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`9e045fd8a4a5a429`), and the client tests pass in the game window. What has been committed since is notes.
+(`7a57b8b705b8710e`), and the client tests pass in the game window. What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
@@ -78,7 +78,8 @@ Things that will bite when merging:
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
    fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, demolishers and asteroids (among
-   the numbers from 600), Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
+   the numbers from 600), Fulgora's ruins and the crashed ship. Effects are in the game with the shots and rays (numbers 648 to 673); smoke and steam from
+   machines are not. Drawn as a proposal: the look of screens (643 to 647). Sounds (from 674) wait on a branch for the owner to listen.
    Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
    With a shader pack in Iris, items on belts, arms, wires, creatures and shots are not drawn: Iris skips pipelines it does not know.
 6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
@@ -92,15 +93,17 @@ Things that will bite when merging:
    | wake | 0.095 | | deadlines | 0.007 |
    | power | 0.043 | | trains, robots, space | 0.002 |
 
-   Fluids cost the same however little happens: the next thing to make faster. In game nothing has been measured on
-   a quiet machine yet. Known fault: over ten minutes parts of the real factory slow down that go on in the real game
-   (electronic circuits on Nauvis, all of Vulcanus after about seven minutes); found by recording both, being mended.
+   That was before the power plant was made cheaper: since then a tick takes 36 % fewer instructions (39.0 against 24.9 thousand
+   million for 4,200 ticks) and the fluids stage less than half the time, with the same checksums; the table has not been measured
+   anew on a quiet machine, nor has anything in the game. Known fault: over ten minutes parts of the real factory slow down that go on in the real game
+   (electronic circuits on Nauvis, all of Vulcanus after about seven minutes); found by recording both. The main cause is known, drills
+   mined in the wrong quality, and mended on `land/stall`.
 7. The queue below.
 
 ## Art
 
 All 131 placed items are approved; `art/review/items.json` is the truth, and
-`art/review/README.md` the process. The next free number is 674, the next sheet 48.
+`art/review/README.md` the process. The next free number is 687, the next sheet 48.
 
 Open points:
 - The agricultural tower's raised head clears 4.7 blocks; ripe plants reach 6.4 to 6.9, so
@@ -175,7 +178,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-19.tps`, imported on 2026-12-28 at snapshot version 19. A change of version means
+  `local/world/huel-20.tps`, imported on 2026-12-28 at snapshot version 20. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
