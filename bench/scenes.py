@@ -815,6 +815,77 @@ def arms_told(d):
     yield s.done()
 
 
+def arms_that_burn(d):
+    """Burner inserters: how far fuel goes, how they fuel themselves, and what they give to others."""
+    def scene(tag, about, *, bonus=None, ticks=(MINUTE, TEN)):
+        return Scene(d, "arm-burner-" + tag, 4, "arm", "burner inserter " + about, bonus=bonus, ticks=ticks)
+
+    def burner(s, x, y, frm, fuel=None, look=MINUTE, name="arm"):
+        a = s.arm(x, y, frm, "burner-inserter", name=name, look=look, fuel=[[fuel, 1]] if fuel else None)
+        s.wrong = (a, {"is": "inserter"})
+        return a
+
+    def moves(tag, about, holds, fuel=None, **more):
+        s = scene(tag, about, **more)
+        s.put("steel-chest", 0, 0, name="in", holds=holds)
+        burner(s, 1, 0, W, fuel)
+        s.chest(2, 0)
+        return s.done()
+
+    plates = [["iron-plate", 2000]]
+    yield moves("new", "that nobody gave any fuel", plates)
+    yield moves("runs-dry", "with one piece of wood", plates, "wood")
+    for tag, about, holds in (("refuels-coal", "with one piece of wood, from a chest with coal and plates", [["coal", 50], *plates]),
+                              ("refuels-wood", "with one piece of coal, from a chest with wood and plates", [["wood", 100], *plates]),
+                              ("two-fuels", "with one piece of wood, from a chest with solid fuel, coal and plates", [["solid-fuel", 50], ["coal", 50], *plates]),
+                              ("spoilage", "with one piece of wood, from a chest with spoilage and plates", [["spoilage", 200], *plates]),
+                              ("only-coal", "with one piece of wood, from a chest with nothing but coal", [["coal", 500]])):
+        yield moves(tag, about, holds, "wood" if tag != "refuels-wood" else "coal")
+    yield moves("refuels-coal+research", "with one piece of wood, from a chest with coal and plates, with the save's research",
+                [["coal", 50], *plates], "wood", bonus="save")
+
+    s = scene("refuels-from-belt", "with one piece of wood, from a standing belt with coal on one lane and plates on the other")
+    s.belt(-6, 0, E, 7)
+    for y, frm, item in ((-1, N, "coal"), (1, S, "iron-plate")):
+        s.arm(-5, y, frm, "fast-inserter")
+        s.chest(-5, 2 * y, item, name=item)
+    burner(s, 1, 0, W, "wood")
+    s.chest(2, 0)
+    yield s.done()
+
+    s = scene("fuels-furnace", "with one piece of wood, brings coal and ore to a stone furnace")
+    s.put("steel-chest", 0, 0, name="in", holds=[["coal", 100], ["iron-ore", 1000]])
+    burner(s, 1, 0, W, "wood")
+    s.put("stone-furnace", 2, 0, name="furnace")
+    s.arm(4, 0, W)
+    s.chest(5, 0)
+    s.recipes.append("iron-plate")
+    yield s.done()
+
+    s = scene("empties-furnace", "with one piece of wood, takes plates out of a furnace that holds coal")
+    s.put("stone-furnace", 0, 0, name="furnace", fuel=[["coal", 20]], holds=[["iron-ore", 50]])
+    burner(s, 2, 0, W, "wood")
+    s.chest(3, 0)
+    s.recipes.append("iron-plate")
+    yield s.done()
+
+    s = scene("fuels-drill", "with one piece of wood, brings coal to a burner mining drill")
+    s.chest(0, 1, "coal", name="in")
+    burner(s, 1, 1, W, "wood")
+    s.put("burner-mining-drill", 2, 0, N, name="drill")
+    s.ore.append({"is": "iron-ore", "at": [2, 0], "size": [2, 2], "amount": 100000})
+    s.chest(2, -1)
+    yield s.done()
+
+    s = scene("fuelled-by-arm", "without fuel, an electric one brings it coal")
+    s.chest(0, 0, "coal", name="coal")
+    s.arm(1, 0, W)
+    s.chest(2, -1, "iron-plate", name="in")
+    burner(s, 2, 0, N)
+    s.chest(2, 1)
+    yield s.done()
+
+
 def arms_elsewhere(d):
     """At bends, splitters and underground belts, at a wagon, over lava and water."""
     for piece in ("bend", "splitter", "underground entry", "underground exit"):
@@ -1296,7 +1367,7 @@ def trains(d):
 
 
 def expand(data):
-    all_ = [s for part in (machines, outlets, onto_belts, belts, arms, pumps, fluids, pipes, trains) for s in part(data)]
+    all_ = [s for part in (machines, outlets, onto_belts, belts, arms, arms_that_burn, pumps, fluids, pipes, trains) for s in part(data)]
     names = [s["name"] for s in all_]
     double = {n for n in names if names.count(n) > 1}
     assert not double, "two scenes called %s" % sorted(double)
