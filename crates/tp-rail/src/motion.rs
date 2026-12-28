@@ -42,8 +42,13 @@ impl Motion {
         if self.v > p.vmax {
             return self.v.saturating_sub(p.brake).max(p.vmax);
         }
-        let v = self.v.saturating_sub(p.friction);
-        (v - ((v as u64 * p.drag_q32 as u64) >> 32) as u32 + p.accel).min(p.vmax)
+        (self.coasted() + p.accel).min(p.vmax)
+    }
+
+    /// Its speed after a tick without pull: less friction, less what the air takes.
+    fn coasted(&self) -> u32 {
+        let v = self.v.saturating_sub(self.perf.friction);
+        v - ((v as u64 * self.perf.drag_q32 as u64) >> 32) as u32
     }
 
     /// Distance to the end of the authority in speed units.
@@ -224,7 +229,12 @@ impl Rail {
         let before = m.v;
         let mut v = m.accelerated();
         let mut state = TrainState::OnPath;
+        // The share of their power the engines give: all while it gets faster, at
+        // top speed what holds it there, none in braking. Measured on 9 trains of
+        // 1, 2 and 5 engines, every engine giving the same share.
+        let mut share = if m.perf.accel == 0 { 0 } else { ((v.saturating_sub(m.coasted()) as u64) << 16) / m.perf.accel as u64 };
         if m.halt {
+            share = 0;
             v = m.v.saturating_sub(m.perf.brake);
             state = m.state;
         } else if m.room() < m.need_max {
@@ -244,17 +254,17 @@ impl Rail {
             // speed gets a little smaller on the way.
             let braking = matches!(m.state, TrainState::ArriveStop | TrainState::ArriveSignal);
             if room < if braking { 2 * need } else { need } {
+                share = 0;
                 v = braked(before as u64, b, room) as u32;
                 state = if last { TrainState::ArriveStop } else { TrainState::ArriveSignal };
             }
         }
         let m = &mut self.motion[t as usize];
         m.state = state;
-        if v >= before && v > 0 && m.perf.accel > 0 {
-            // Holding a steady speed takes the engine too.
+        if share > 0 {
             let tr = &mut self.trains[t as usize];
             let way = tr.flipped as usize;
-            tr.traction[way] += 1;
+            tr.traction[way] += share;
             if tr.traction[way] >= tr.refuel[way] {
                 tr.refuel[way] = u64::MAX;
                 self.events.push(Event::Refuel { train: TrainId(t) });

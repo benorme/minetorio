@@ -61,11 +61,20 @@ impl World {
         if self.rails.nets.get(s).is_none_or(|n| n.berths.is_empty()) {
             return;
         }
+        let mut met = false;
         for (node, tile) in self.open_points(pump) {
-            let Some(&e) = self.rails.nets[s].berths.get(&tile) else { continue };
-            let Some(i) = self.is_fluid_wagon(e).filter(|&i| self.rails.stock[i].node.is_some()) else { continue };
-            let _ = self.pipes.net.connect(self.rails.stock[i].node, node);
+            let Some(wagon) = self.wagon_at(s, tile) else { continue };
+            let _ = self.pipes.net.connect(wagon, node);
+            met = true;
         }
+        if met {
+            self.pump_ends_changed(pump);
+        }
+    }
+    /// The node of the fluid wagon that is berthed on a tile.
+    pub(crate) fn wagon_at(&self, s: usize, tile: (i32, i32)) -> Option<NodeId> {
+        let e = *self.rails.nets.get(s)?.berths.get(&tile)?;
+        Some(self.rails.stock[self.is_fluid_wagon(e)?].node).filter(|n| n.is_some())
     }
 
     /// Take a carriage out of the pipes with what is in it.

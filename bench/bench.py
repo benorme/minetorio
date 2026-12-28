@@ -20,6 +20,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -305,6 +306,13 @@ def level(name, a, b, ticks):
     return ((0, "level of " + name, "furthest apart at tick %d" % (t + 1)), x[t], y[t], abs(x[t] - y[t]) > max(1, x[t] * SHARE))
 
 
+def burnt(name, a, b, ticks):
+    """Joules an engine burnt: at the end, a tick's worth or 0.5 % apart."""
+    at = lambda log: max([l[1] for l in log if l[0] <= ticks] or [0]) / 1000
+    x, y = at(a), at(b)
+    return ((0, "burnt in " + name, "kJ"), x, y, abs(x - y) > max(10, x * SHARE))
+
+
 def movement(name, a, b):
     """The hand of an arm, change by change: the first that comes at another time or is another."""
     holds = lambda l: "%d %s" % (l[1], l[2]) if l and l[1] else "nothing"
@@ -329,7 +337,9 @@ def compare(scene, game, ours):
     for name in sorted(game.get("looks", {})):
         logs = game["looks"][name], ours["looks"].get(name, [])
         t = next(t for t in scene["things"] if t.get("name") == name)
-        rows.append(level(name, *logs, min(t["look"], max(scene["ticks"]))) if t["is"] == "storage-tank" else movement(name, *logs))
+        until = min(t["look"], max(scene["ticks"]))
+        rows.append(level(name, *logs, until) if t["is"] == "storage-tank" else
+                    burnt(name, *logs, until) if t["is"] == "locomotive" else movement(name, *logs))
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):
@@ -360,16 +370,23 @@ def main_figures(scene, rows):
     return pick
 
 
+def mark(key):
+    """What a figure is called in the marks: without the tick where a level is furthest
+    apart and without what the hands hold, or a smaller fault elsewhere would be a new one."""
+    return re.sub(r" (furthest apart at tick \d+|holds .*)$", "", key)
+
+
 def off(rows):
     """Every red figure and by what share it is off: what a mark holds. One for the
     whole scene would hide a new fault behind an old one."""
     share = lambda x, y: 9.99 if x is None or y is None else min(round(abs(x - y) / max(abs(x), 1), 4), 9.99)
-    return {"%s %s %s" % key: share(x, y) for key, x, y, red in rows if red}
+    return {mark("%s %s %s" % key): share(x, y) for key, x, y, red in rows if red}
 
 
 def further(now, was):
     """Scenes with a figure that agreed when the marks were set, or was off by a hundredth less."""
-    return [n for n in now if n in was and any(v > was[n].get(k, -1) + 0.01 for k, v in now[n].items())]
+    before = {n: {mark(k): v for k, v in was[n].items()} for n in now if n in was}
+    return [n for n in before if any(v > before[n].get(k, -1) + 0.01 for k, v in now[n].items())]
 
 
 def table(todo, game, ours, everything):

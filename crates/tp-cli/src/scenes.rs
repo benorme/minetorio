@@ -330,7 +330,7 @@ impl<'a> Stage<'a> {
             w.carriage(id).map_or(0, |c| ((c.speed.unsigned_abs() as u64 * 1_000_000 + (1 << 23)) >> 24) as i64)
         };
         let mut speeds: Vec<Vec<i64>> = traced.iter().map(|t| vec![speed(&self.w, t.0)]).collect();
-        // What an arm holds or a tank contains (thousandths): written down when it changes.
+        // What an arm holds, a tank contains (thousandths) or an engine has burnt (joules): written down when it changes.
         let looked: Vec<(usize, String, u64)> =
             self.things().filter_map(|(i, t)| Some((i, label(i, t), t["look"].as_u64()?))).collect();
         let mut looks: Vec<Vec<(u64, u64, String)>> = looked.iter().map(|_| vec![]).collect();
@@ -360,7 +360,7 @@ impl<'a> Stage<'a> {
                 }
             }
             for ((i, _, _), log) in looked.iter().zip(&mut looks).filter(|l| ran <= l.0 .2) {
-                let (n, what) = self.seen(self.ids[*i]);
+                let (n, what) = self.seen(*i);
                 if log.last().map_or((0, ""), |l| (l.1, &l.2)) != (n, &what) {
                     log.push((ran, n, what));
                 }
@@ -391,7 +391,16 @@ impl<'a> Stage<'a> {
         m.iter().filter(|e| *e.1 > 0).map(|(k, n)| (name(k), json!(n))).collect::<Map<_, _>>().into()
     }
 
-    fn seen(&self, id: EntityId) -> (u64, String) {
+    fn seen(&self, i: usize) -> (u64, String) {
+        let id = self.ids[i];
+        if let Some((_, heat)) = self.w.engine_fuel(id) {
+            let worth = |item: ItemId| self.w.protos().items[item.idx()].fuel_value as u128;
+            let fuel = &list(&self.scene["things"]).nth(i).map_or(&Value::Null, |t| &t["fuel"]);
+            let put = list(fuel).filter_map(|h| Some(worth(self.names.item(&h[0]).ok()?) * int(&h[1]) as u128)).sum::<u128>();
+            let stock = self.w.slots(id, role::FUEL).into_iter().flatten().filter(|s| s.count > 0);
+            let left = heat as u128 + stock.map(|s| worth(s.item) * s.count as u128).sum::<u128>();
+            return ((put.saturating_sub(left) / 1_000_000) as u64, String::new());
+        }
         if let Some(a) = self.w.arm(id) {
             let what = self.named(&BTreeMap::from([((a.held.item, a.held.quality), a.held.count)]));
             return (a.held.count as u64, what.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default());
