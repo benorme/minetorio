@@ -221,6 +221,8 @@ state_struct! {
         pub ground: u8,
         /// What is dropped here is gone: lava, and the space around a platform.
         pub swallows: bool,
+        /// Items can lie here.
+        pub holds: bool,
     }
 }
 

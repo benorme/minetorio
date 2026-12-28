@@ -121,7 +121,7 @@ fn all_at_once(p: &Plan) -> Driver {
 }
 
 fn builder(p: &Plan) -> WorldBuilder {
-    let mut b = WorldBuilder::new(Arc::new(t::protos()), 77);
+    let mut b = tp_sim::testing::builder(Arc::new(t::protos()), 77);
     let protos = b.protos().clone();
     b.surface("", Pos::new(0, 0), day());
     let kind = protos.resource("murk-seam").unwrap();
@@ -131,7 +131,7 @@ fn builder(p: &Plan) -> WorldBuilder {
         let proto = protos.entity(q.0).unwrap();
         let (w, h) = protos.entities[proto.idx()].size(q.3);
         let pos = Pos::new(q.1 * FX + w * FX / 2, q.2 * FX + h * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: q.3, quality: PLAIN, force: ForceId(0) }).unwrap();
+        b.entity(EntityInfo { pos, proto, surface: S, dir: q.3, quality: PLAIN, force: tp_sim::testing::PLAYER }).unwrap();
     }
     let at = ids(p, &protos);
     p.recipes.iter().for_each(|r| assert!(b.recipe(at[&(r.0, r.1)], protos.recipe(r.2).unwrap(), PLAIN)));
@@ -367,13 +367,13 @@ fn a_jammed_factory_and_a_starved_one_cost_nothing() {
 /// State an export gives outright, where the layout alone would say otherwise.
 #[test]
 fn explicit_wires_lines_and_close_items() {
-    let mut b = WorldBuilder::new(Arc::new(t::protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(t::protos()), 1);
     let protos = b.protos().clone();
     b.surface("yard", Pos::new(5, 6), Day::default());
     let mut put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, dir| {
         let proto = protos.entity(n).unwrap();
         let pos = Pos::new(x * FX + FX / 2, y * FX + FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir, quality: PLAIN, force: ForceId(0) })
+        b.entity(EntityInfo { pos, proto, surface: S, dir, quality: PLAIN, force: tp_sim::testing::PLAYER })
     };
     let masts: Vec<_> = (0..3).map(|i| put(&mut b, "mast", i * 4, 5, Dir::N).unwrap()).collect();
     b.wire(masts[0], masts[2]);

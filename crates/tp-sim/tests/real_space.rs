@@ -21,7 +21,7 @@ use tp_sim::{Day, WorldBuilder};
 use tp_space::{self as sp, Cond, Key, Piece, Spawn, SpawnPoint, State};
 
 const Q: QualityId = QualityId(0);
-const F: ForceId = ForceId(0);
+const F: ForceId = tp_sim::testing::PLAYER;
 
 fn bundle() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("TP_BUNDLE") {
@@ -91,7 +91,7 @@ fn protos(root: &Json) -> Prototypes {
     p.locations = named(root, &["planet", "space-location"]);
     p.routes = named(root, &["space-connection"]);
     p.asteroid_chunks = named(root, &["asteroid-chunk"]);
-    let tiles = [("empty-space", 1), ("space-platform-foundation", 0)].map(|(n, mask)| (n.to_string(), TileProto { mask, ground: 7, swallows: mask == 1 }));
+    let tiles = [("empty-space", 1), ("space-platform-foundation", 0)].map(|(n, mask)| (n.to_string(), TileProto { mask, ground: 7, swallows: mask == 1, holds: mask == 0 }));
     p.tiles = Table::new(tiles.into()).unwrap();
     let part = p.item("rocket-part").unwrap();
     let recipe = RecipeProto { categories: 1, energy: 3.0, products: vec![Product::plain(part, 1)], allowed: allow::ALL, ..Default::default() };
@@ -396,7 +396,7 @@ fn the_exported_platforms_live() {
     assert_eq!((p.space.locations.len(), p.space.routes.len()), (p.locations.len(), p.routes.len()));
     let manifest = read(path.join("manifest.json"));
     let now = manifest.get("tick").int();
-    let mut b = WorldBuilder::new(p.clone(), 1);
+    let mut b = tp_sim::testing::builder(p.clone(), 1);
     let mut platforms = vec![];
     lines(path.join("platforms.jsonl"), |d| platforms.push(d));
     assert_eq!(platforms.len(), 7);

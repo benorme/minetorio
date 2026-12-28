@@ -45,12 +45,12 @@ impl Plan {
     fn act(&self, d: &mut Driver) {
         for l in &self.0 {
             let proto = d.world.protos().entity(&l.name).expect("known entity");
-            d.act(ActionKind::Build { surface: S, proto, pos: l.pos, dir: l.dir, quality: PLAIN, force: ForceId(0) });
+            d.act(ActionKind::Build { surface: S, proto, pos: l.pos, dir: l.dir, quality: PLAIN, force: tp_sim::testing::PLAYER });
         }
     }
     fn info(&self, l: &Laid, p: &Prototypes) -> EntityInfo {
         let proto = p.entity(&l.name).expect("known entity");
-        EntityInfo { pos: l.pos, proto, surface: S, dir: l.dir, quality: PLAIN, force: ForceId(0) }
+        EntityInfo { pos: l.pos, proto, surface: S, dir: l.dir, quality: PLAIN, force: tp_sim::testing::PLAYER }
     }
 }
 
@@ -443,7 +443,7 @@ fn building_by_hand_is_checked() {
     let mut d = yard(&p);
     let no = |d: &mut Driver, name: &str, x: i32, y: i32, dir: Dir| {
         let proto = d.world.protos().entity(name).unwrap();
-        d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x, y), dir, quality: PLAIN, force: ForceId(0) });
+        d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x, y), dir, quality: PLAIN, force: tp_sim::testing::PLAYER });
         d.run(1);
         let e = d.events();
         assert!(matches!(e[..], [Event::ActionRejected { .. }]), "{name}: {e:?}");
@@ -561,7 +561,7 @@ fn the_builder_and_the_player_build_the_same_railway() {
     let (mut d, hauler) = mixed_by_actions();
     let (p, _, from) = mixed();
     let protos = Arc::new(rail_protos());
-    let mut b = WorldBuilder::new(protos.clone(), 77);
+    let mut b = tp_sim::testing::builder(protos.clone(), 77);
     b.surface("", Pos::new(0, 0), Day::default());
     b.auto_wires(true);
     for (i, l) in p.0.iter().enumerate() {
@@ -607,7 +607,7 @@ fn whole_trains_can_be_restored() {
         let v = old.train_view(hauler).unwrap();
         assert_eq!(v.state == TrainState::WaitStop, standing);
         let protos = old.protos().clone();
-        let mut b = WorldBuilder::new(protos.clone(), 1);
+        let mut b = tp_sim::testing::builder(protos.clone(), 1);
         b.surface("", Pos::new(0, 0), Day::default());
         let mut rails = vec![];
         for (i, l) in p.0.iter().enumerate().filter(|(_, l)| l.name.contains("tieway")) {
@@ -660,10 +660,10 @@ fn whole_trains_can_be_restored() {
 #[test]
 fn parked_trains_cost_nothing() {
     let protos = Arc::new(rail_protos());
-    let mut b = WorldBuilder::new(protos.clone(), 1);
+    let mut b = tp_sim::testing::builder(protos.clone(), 1);
     b.surface("", Pos::new(0, 0), Day::default());
     let info = |n: &str, pos, dir| EntityInfo {
-        pos, proto: protos.entity(n).unwrap(), surface: S, dir, quality: PLAIN, force: ForceId(0),
+        pos, proto: protos.entity(n).unwrap(), surface: S, dir, quality: PLAIN, force: tp_sim::testing::PLAYER,
     };
     let mut all = vec![];
     for i in 0..2000 {
@@ -813,7 +813,7 @@ fn pumps_fill_and_empty_fluid_wagons() {
     let (x, y) = (p.0[halts[1].idx()].pos.x / FX + 10, p.0[halts[1].idx()].pos.y / FX + 2);
     let protos = Arc::new(with_rails(protos()));
     let build = || {
-        let mut b = WorldBuilder::new(protos.clone(), 5);
+        let mut b = tp_sim::testing::builder(protos.clone(), 5);
         b.surface("", Pos::new(0, 0), Day::default());
         b.free_power(S);
         p.0.iter().for_each(|l| {
