@@ -1,8 +1,16 @@
 package dev.throughput.test;
 
 import dev.throughput.Throughput;
+import dev.throughput.client.AltView;
+import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.render.AltIcons;
 import dev.throughput.client.render.Distance;
 import dev.throughput.client.render.DynamicRenderer;
+import dev.throughput.nat.Layout;
+import dev.throughput.nat.Marks;
+import dev.throughput.nat.Protos;
+import dev.throughput.sim.Action;
+import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.io.File;
@@ -11,8 +19,12 @@ import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.IntStream;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
@@ -39,6 +51,9 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
  * {@code -Plook=<x>,<z>,<up>,<down>,<turn>[,<time of day>];...} takes a series of pictures from each of those places, to see what
  * moves; it begins with the first shot that is fired, or after a while without. It also says what the first frames with a shot in
  * them cost, against the hundredth.
+ * With {@code -Palt=true} each of those places is measured and photographed without the Alt view, with it, and without again,
+ * and the pictures are not handed to the screen, which would hold them up. {@code -Pgrades=true} gives what stands
+ * there better qualities first.
  */
 public final class ViewCost implements ClientModInitializer {
 	/** Where to look from: tiles, blocks above the ground, degrees down. */
@@ -57,6 +72,8 @@ public final class ViewCost implements ClientModInitializer {
 			new Place("herd from afar", ORE_X, ORE_Z + 45, 25, 15)};
 	private static final String HERDS = System.getProperty("throughput.view.herd");
 	private static final String LOOK = System.getProperty("throughput.view.look");
+	private static final boolean ALT = Boolean.getBoolean("throughput.view.alt");
+	private static final boolean GRADES = Boolean.getBoolean("throughput.view.grades");
 	/** Pictures from a place, and game ticks from one to the next. */
 	private static final int SERIES = 8;
 	private static final int BETWEEN = 3;
@@ -85,6 +102,7 @@ public final class ViewCost implements ClientModInitializer {
 	private long workers;
 	private long rebuilt;
 	private int hour = 6000;
+	private long asked;
 	/** Of the frames since the first shot of the session: how long each took, and what of it the moving layer cost. */
 	private final double[][] shooting = new double[100][];
 	private int shot;
@@ -96,7 +114,11 @@ public final class ViewCost implements ClientModInitializer {
 			return;
 		}
 
-		this.pass = new PassTimer();
+		this.pass = PassTimer.ofTheWorld();
+
+		if (ALT) {
+			PassTimer.marks = new PassTimer();
+		}
 		// After the mod's own, which counts what the frame before has cost.
 		LevelRenderEvents.COLLECT_SUBMITS.addPhaseOrdering(Event.DEFAULT_PHASE, Throughput.id("view"));
 		LevelRenderEvents.COLLECT_SUBMITS.register(Throughput.id("view"), c -> frame());
@@ -110,6 +132,7 @@ public final class ViewCost implements ClientModInitializer {
 			command(mc, "time set noon");
 			command(mc, "weather clear");
 			this.wait = 100;
+			HandsOff.unshown = ALT;
 		});
 
 		if (LOOK != null) {
@@ -197,6 +220,16 @@ public final class ViewCost implements ClientModInitializer {
 				this.hour = at.length > 5 ? (int) at[5] : 6000;
 				go(mc, at[0], at[1], at[2], at[3], at[4]);
 			});
+
+			if (GRADES) {
+				grades(mc, at);
+			}
+
+			if (ALT) {
+				alt(mc, name);
+				continue;
+			}
+
 			// What was fired on the way here is over by the time it is loaded.
 			this.steps.add(() -> this.quiet = PATIENCE);
 
@@ -217,6 +250,91 @@ public final class ViewCost implements ClientModInitializer {
 							all[0][0], all[0][1], all[1][0], all[1][1], all[99][0], all[99][1], Arrays.stream(all).mapToDouble(f -> f[0]).max().orElse(0),
 							Arrays.stream(all).mapToDouble(f -> f[1]).max().orElse(0));
 				}
+			});
+		}
+	}
+
+	/** Makes what is near of better quality, every second machine itself and the rest what they make. */
+	private void grades(Minecraft mc, double[] at) {
+		int cx = Math.floorDiv((int) at[0], Layout.CHUNK);
+		int cz = Math.floorDiv((int) at[1], Layout.CHUNK);
+		Map<Marks.Entity, Integer> anew = new LinkedHashMap<>();
+		this.steps.add(() -> {
+			Protos protos = ThroughputClient.sim().protos();
+			List<Integer> better = IntStream.range(0, protos.qualities.size()).filter(q -> q != protos.baseQuality).boxed()
+					.sorted(Comparator.comparing(q -> protos.qualities.get(q).level())).toList();
+			int n = 0;
+
+			for (int k = 0; k < 9; k++) {
+				Marks marks = ThroughputClient.sim().marks(0, cx + k % 3 - 1, cz + k / 3 - 1, 0);
+
+				for (Marks.Entity e : marks == null ? new Marks.Entity[0] : marks.entities()) {
+					for (Marks.Mark m : e.marks()) {
+						if (m.place() != Layout.MARK_MAKES || m.kind() != Layout.MARK_RECIPE) {
+							continue;
+						}
+
+						int quality = better.get(n / 2 % better.size());
+
+						if (n++ % 2 == 0) {
+							tell(mc, Action.mine(e.id()));
+							tell(mc, Action.build(0, e.proto(), e.x(), e.z(), e.dir(), quality, 0));
+							anew.put(e, m.id());
+						} else {
+							tell(mc, Action.setRecipe(e.id(), m.id(), quality));
+						}
+					}
+				}
+			}
+
+			this.wait = 40;
+		});
+		this.steps.add(() -> {
+			int good = 0;
+
+			for (var e : anew.entrySet()) {
+				var found = ThroughputClient.view(mc.level).statics().peekAt(0, Math.floorDiv(e.getKey().x(), 256), Math.floorDiv(e.getKey().z(), 256));
+
+				if (found != null && found.id() != e.getKey().id()) {
+					tell(mc, Action.setRecipe(found.id(), e.getValue(), ThroughputClient.sim().protos().baseQuality));
+					good++;
+				}
+			}
+
+			log("%d machines built anew of %d", good, anew.size());
+			this.wait = 40;
+		});
+	}
+
+	/** From the server itself: it takes nothing from a spectator. */
+	private static void tell(Minecraft mc, Action action) {
+		mc.getSingleplayerServer().execute(() -> SimHost.active().tell(action));
+	}
+
+
+	private void alt(Minecraft mc, String name) {
+		for (int k = 0; k < 3; k++) {
+			String shot = name + (k == 1 ? " on" : k == 0 ? " off" : " off again");
+			boolean on = k == 1;
+			this.steps.add(() -> {
+				AltView.set(on);
+				this.wait = 100;
+			});
+			this.steps.add(() -> {
+				this.asked = AltView.questions();
+				begin();
+			});
+			this.steps.add(() -> {
+				report(mc, shot);
+				double[] chip = PassTimer.marks.sorted();
+				log("%-44s %d pictures, %.3f ms on the chip (worst tenth %.3f, %d timed), %.3f ms of the processor; %d questions in %d ticks, %s; %.2f ms to a tick of the sim", "", AltIcons.INSTANCE.drawn(), at(chip, 0.5), at(chip, 0.9), chip.length, AltIcons.INSTANCE.millis(),
+						AltView.questions() - this.asked, WATCH, AltView.settled() ? "all answered" : "not all answered", ThroughputClient.sim().stats().avgTickNanos() / 1e6);
+
+				if (!shot.endsWith("again")) {
+					shot(mc, shot);
+				}
+
+				this.wait = 4;
 			});
 		}
 	}
@@ -281,6 +399,11 @@ public final class ViewCost implements ClientModInitializer {
 		this.count = 0;
 		this.last = 0;
 		this.pass.clear();
+
+		if (PassTimer.marks != null) {
+			PassTimer.marks.clear();
+		}
+
 		this.workers = workers();
 		this.rebuilt = Distance.rebuilt();
 		this.wait = WATCH;

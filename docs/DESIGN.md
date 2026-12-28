@@ -636,6 +636,8 @@ i32  tp_view_set(void* w, u32 view, u16 surface, i32 cx, i32 cz, u16 near_radius
 i32  tp_frame_acquire(void* w, u32 view, const u8** ptr, u32* len)
 i32  tp_query_chunk(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
+i32  tp_query_marks(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
+i32  tp_query_marks_of(void* w, const u32* ids, u32 n, u8* buf, u32 cap)
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_player_force(void* w, u16 player)
 i32  tp_query_seen(void* w, u8 force, u16 surface, u8* buf, u32 cap)
@@ -710,6 +712,13 @@ tags it does not know (`parts.rs`).
 
 **What was seen.** `tp_query_seen` gives the chunks of a surface that a force has seen, all that a map may
 show it: a bit for each, in regions of 32 by 32 chunks, those without any left out (136 bytes a region).
+**Marks query.** What the Alt view shows (section 15) of the machines whose north-west tile lies in a chunk, eight bytes
+a mark: where it goes, what it is, its quality. Trains are asked for by id. A tick waits for readers that are inside, and
+this is asked again and again, so a chunk is read in goes of at most `BUDGET`, with the lock let go in between, and under
+it things are only copied. In every chunk of the big imported factory (28,366, on a busy ten-core machine, the best of five) half the goes took under
+1.2 us, 99.9 % under 18 and the longest 42; the fullest chunk took 14 goes and 93 us in all. The answer begins with a sum
+over the rest, so a reader knows one that has not changed before it looks into it. It is a view: nothing of it is in a
+snapshot or a checksum, and nothing in the tick keeps it.
 
 **Open differences**
 
@@ -1048,6 +1057,37 @@ set back by a length of its own (`HerdMesh.MOUTH`): the mouth is about in the mi
 bites, not the head behind it. It turns about its place, and its legs walk as it does. The meshes of all creatures are
 made as the models are read, and the first frame of a world draws one of each and one shot, unseen, so
 that no pipeline is made in the middle of a first fight.
+
+**The Alt view.** A key of ours (left Alt, Option on a Mac, to be changed in Minecraft's controls) lays what machines are set
+to over the picture, and takes it away again. It is the client's own and reaches the server in no way.
+
+- *When it asks* (`AltView`). Off, nothing is asked, kept or drawn. On, a thread of its own asks for the 7 by 7 sim chunks
+  round the camera: at once when an event told of a change in one, else the nearest nine twice a second and the rest every
+  four seconds, as nothing announces what comes and goes in chests, tanks and turrets. At most a hundred a second, five at
+  a time, and none before the last five are answered: on a slow computer the marks get older, not the belts slower.
+- *What it draws* (`AltMarks`, `AltIcons`). One buffer and one draw to a chunk, written again only when its answer changed.
+  The graphics chip turns the pictures to the camera, sizes them and lets them fade, so a frame costs the draws and
+  nothing by machine. Carriages are the exception: their few marks are copied each frame to where the renderer draws them.
+- *Size.* A machine's icon is about 0.6 of its shorter side, for a large one less, and is held between 2 and 13 % of the
+  picture's height. Each picture goes by its own size: it fades from 1.1 % and is gone at 0.6 %. So modules, arms and belts
+  vanish long before what a foundry makes, and a dense base seen from far off has no carpet over it.
+- *What hides it.* The marks are drawn when the world is finished, before the hand (`GameRendererMixin`), and are tested
+  against the world's depth as if they were on the near side of their machine: it does not hide them, and what stands
+  before it does.
+- *What it shows.* Recipes with their quality, and modules in a row below; what a drill digs; filters of arms (struck
+  through if they name what is left alone), splitters, pumps, storage chests, wagons and asteroid collectors; the side a
+  splitter prefers; the way of buried belts, loaders and arms; what is in chests, wagons, tanks and at the ends of buried pipes, of
+  many things the four there is most of; what requesting and buffer chests ask for, instead of what is in them; ammunition; what a
+  combinator reckons, and with what; where pipes join a machine, the fluid that its recipe has there and a blue arrow in or out; icon and text of display panels; the names of train stops; better quality of any of these as
+  violet diamonds at the picture's lower left, one for each step and as in the menus, and a machine's own beside its icon. Not
+  as bars: by those the item icons themselves tell a fast belt from a slow one.
+- *Joints of pipes* lie on the edge of the machine, low, and unlike its other marks it hides those on its far side: else nobody
+  could tell which side they are on. A drill shows them only where a fluid is wanted, pipes, tanks and pumps never.
+- *Not sure.* Taken from memory of the original, not looked up: whether it shows the ore under a drill, the arrows of
+  arms without being told to in its settings, science packs in labs, fuel in boilers, reactors and engines, the requests of hubs and landing pads, the
+  item in a rocket, and a requester's contents beside its requests. Of these we show the ore and
+  the arrows of arms and leave the rest out. It has one mark for the quality of anything placed; we have it only on
+  machines that show something else too. The core keeps no filters of loaders, so none are shown.
 
 **Track** is laid by `TrackKit` as `art/field/TRACK.md` says: each kind of piece is made once for each
 turn and height when the models are bound, and a chunk's mesh only takes those with an offset. The
