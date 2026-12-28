@@ -7,7 +7,7 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-514 Rust and 70 Java tests pass, `check-world` 21 of 21, the real save imports
+514 Rust and 78 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
 (`92a3750606ba97ea`), and the client tests pass in the game window. What has been committed since is notes.
 
@@ -18,13 +18,17 @@ It holds:
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 5: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 7: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
   The newer screens (trains, circuits, robots, fluids, beacons, research, power) are in,
   but nobody has looked at them on a freshly imported world yet.
   At two blocks a tile, in the **approved art**: walls join, floors and track are laid by rule.
+  The ground is Minecraft's own: water one swims in with lakes up to 14 blocks deep, lava, grass, sand and rock
+  mixed inside a tile, solid below, each planet with its own look, sky, fog and weather; hills and seas past the
+  explored edge (`docs/DESIGN.md` §15, "Natural ground").
+  Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, ore and wells").
   Still in old art: rocks, cliffs, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
@@ -63,11 +67,11 @@ Things that will bite when merging:
    since 2026-12-28. The state keeps a line of its own, up to 2 px beside it (`docs/DESIGN.md` §18).
    Open: a simpler version of track for far away, for the owner to decide.
 4. **What the owner asked for after the demo and does not have yet:**
-   Minecraft's own water with deep lakes, a more natural world, mod machines in an
-   ordinary world and vanilla blocks in a factory world. (Walls that
-   connect, one outline a machine and pick-block are done.)
+   mod machines in an ordinary world, and a core that knows of the vanilla blocks in a factory
+   world (both on `land/native-building`). Minecraft's own water with deep lakes and the more
+   natural world are done since 2026-12-28, as are walls that connect, one outline a machine and pick-block.
 5. **Everything not placed**, the owner's to skim and Claude's to decide; not started:
-   icons, natural ground, rocks, cliffs, enemies, asteroids, effects, the look
+   icons, rocks, cliffs, enemies, asteroids, effects, the look
    of screens, sounds.
 6. **Speed on a quiet machine**, headless (`tp-cli bench`) and in game (the tour).
    There is no trustworthy number yet. The best so far for the whole tick of the real save is
@@ -107,7 +111,7 @@ What it changes:
   breaking and the single hover outline work on the whole doubled volume.
 - **Ground.** A tile covers two by two blocks, so terrain is generated at
   block resolution from the tile type (variation within a tile), with
-  Minecraft's own water and real depth, per the owner's demo feedback.
+  Minecraft's own water and real depth. Done, see `docs/DESIGN.md` §15.
 - **Art.** Models are authored at 32 pixels per tile so texel density stays at
   Minecraft's 16 pixels per block. Item sprites, robots and rolling stock
   scale with it.

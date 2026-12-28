@@ -1,6 +1,8 @@
 package dev.throughput.world;
 
+import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
@@ -10,22 +12,32 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
- * Keeps blocks in step with the sim. The sim is the truth, so there is one
- * operation: compare a Minecraft chunk with the sim and fix what differs.
- * Entity events mark the chunks they touch, and a chunk is marked when it
- * loads, which covers everything that changed while it was unloaded.
+ * Keeps blocks in step with the sim. The sim is the truth about machines and
+ * about which tile is what, so there is one operation: compare a Minecraft chunk
+ * with the sim and fix what differs. What players dig and build beside that is
+ * the world's own, and stays. Entity events mark the chunks they touch, and a
+ * chunk is marked when it loads, which covers everything that changed while it
+ * was unloaded.
  */
 public final class WorldSync {
-	private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
+	/** Without placing effects, or water would start to look for somewhere to flow. */
+	private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS | Block.UPDATE_SKIP_ON_PLACE;
 	/** Spreads the work after a teleport or a reopen over several ticks. */
 	private static final int CHUNKS_PER_TICK = 64;
 
@@ -34,6 +46,10 @@ public final class WorldSync {
 	private final MinecraftServer server;
 	private final SimHost host;
 	private final List<LongSet> dirty = new ArrayList<>();
+	/** Per surface, blocks at the height of lakes that have been emptied since the last tick. */
+	private final List<LongSet> emptied = new ArrayList<>();
+	/** While this puts blocks right, their changes are no news. */
+	private boolean busy;
 
 	public WorldSync(MinecraftServer server, SimHost host) {
 		this.server = server;
@@ -41,6 +57,7 @@ public final class WorldSync {
 
 		for (int i = 0; i < Surfaces.POOL; i++) {
 			this.dirty.add(new LongOpenHashSet());
+			this.emptied.add(new LongOpenHashSet());
 		}
 	}
 
@@ -83,12 +100,74 @@ public final class WorldSync {
 		}
 	}
 
+	/** Told of every block that changes on the server, in any world; most are nothing to us. */
+	public static void changed(ServerLevel level, BlockPos pos, BlockState now) {
+		SimHost host = SimHost.active();
+		int surface = host == null ? -1 : Surfaces.of(level);
+
+		if (surface >= 0 && !host.sync().busy) {
+			host.sync().changed(surface, pos, now);
+		}
+	}
+
+	private void changed(int surface, BlockPos pos, BlockState now) {
+		if (pos.getY() >= Terrain.SOIL_Y && pos.getY() <= Surfaces.GROUND_Y && (now.isAir() || !now.getFluidState().isEmpty() && !now.getFluidState().isSource())) {
+			this.emptied.get(surface).add(pos.asLong());
+		}
+	}
+
+	/** What the core calls water stays water: a bucket or a sponge takes some, and the lake closes over the hole. */
+	private void refill(int surface, ServerLevel level) {
+		LongSet set = this.emptied.get(surface);
+
+		if (set.isEmpty()) {
+			return;
+		}
+
+		for (long at : set.toLongArray()) {
+			BlockPos pos = BlockPos.of(at);
+			LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+			BlockState is = chunk == null ? null : chunk.getBlockState(pos);
+
+			if (is != null && (is.isAir() || !is.getFluidState().isEmpty() && !is.getFluidState().isSource())) {
+				Terrain terrain = terrain(surface, pos.getX(), pos.getZ());
+				terrain.look(pos.getX(), pos.getZ());
+
+				if (terrain.fluid != null && pos.getY() > terrain.solid) {
+					level.setBlock(pos, terrain.fluid, FLAGS);
+				}
+			}
+		}
+
+		set.clear();
+	}
+
+	private Terrain terrain(int surface, int x, int z) {
+		int cx = Scale.chunk(x);
+		int cz = Scale.chunk(z);
+		return new Terrain(this.host.rules().planet(surface), this.host.relief(surface, cx, cz), this.host.chunk(surface, cx, cz));
+	}
+
 	public void flush() {
+		this.busy = true;
+
+		try {
+			work();
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	private void work() {
 		int budget = CHUNKS_PER_TICK;
 
 		for (int surface = 0; surface < Surfaces.POOL; surface++) {
 			ServerLevel level = this.server.getLevel(Surfaces.dimension(surface));
 			LongIterator it = this.dirty.get(surface).iterator();
+
+			if (level != null) {
+				refill(surface, level);
+			}
 
 			while (it.hasNext() && budget-- > 0) {
 				long key = it.nextLong();
@@ -107,6 +186,15 @@ public final class WorldSync {
 		int x0 = chunk.getPos().getMinBlockX();
 		int z0 = chunk.getPos().getMinBlockZ();
 		Tiles tiles = this.host.chunk(surface, Scale.chunk(x0), Scale.chunk(z0));
+		GroundMark laid = chunk.getAttached(GroundMark.TYPE);
+		int stamp = this.host.rules().stamp;
+
+		if (laid == null || !laid.by(stamp)) {
+			lay(surface, level, chunk);
+			return;
+		}
+
+		ground(surface, level, chunk, tiles, laid, stamp);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		BlockState[] stack = new BlockState[Volume.LEVELS];
 		// Above this nothing stands yet, so there is nothing to clear away.
@@ -118,19 +206,100 @@ public final class WorldSync {
 
 		for (int z = z0; z < z0 + Scale.GAME_CHUNK; z++) {
 			for (int x = x0; x < x0 + Scale.GAME_CHUNK; x++) {
-				set(level, chunk, pos.set(x, Surfaces.GROUND_Y, z), tiles.ground(x, z));
 				int n = tiles.stack(x, z, stack);
 
 				for (int up = 0; up < Math.max(n, most); up++) {
-					set(level, chunk, pos.set(x, Surfaces.PART_Y + up, z), up < n ? stack[up] : AIR);
+					BlockState want = up < n ? stack[up] : AIR;
+					BlockState is = chunk.getBlockState(pos.set(x, Surfaces.PART_Y + up, z));
+
+					// Where the sim has nothing, only what stood for the sim goes: the rest is the world's.
+					if (is != want && (!want.isAir() || is.is(Throughput.PART) || is.is(Throughput.ORE))) {
+						level.setBlock(pos, want, FLAGS);
+					}
 				}
 			}
 		}
 	}
 
-	private static void set(ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState want) {
-		if (chunk.getBlockState(pos) != want) {
-			level.setBlock(pos, want, FLAGS);
+	/** Puts right the ground of tiles that have become others since it was laid. */
+	private void ground(int surface, ServerLevel level, LevelChunk chunk, Tiles tiles, GroundMark laid, int stamp) {
+		int tx = Scale.tile(chunk.getPos().getMinBlockX());
+		int tz = Scale.tile(chunk.getPos().getMinBlockZ());
+		Terrain terrain = null;
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+		for (int i = 0; i < GroundMark.TILES * GroundMark.TILES; i++) {
+			int x = tx + i % GroundMark.TILES;
+			int z = tz + i / GroundMark.TILES;
+
+			if (laid.tile(i) == tiles.data().tile(x, z)) {
+				continue;
+			}
+
+			if (terrain == null) {
+				terrain = terrain(surface, Scale.block(x), Scale.block(z));
+			}
+
+			for (int j = 0; j < Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE; j++) {
+				int bx = Scale.block(x) + j % Scale.BLOCKS_PER_TILE;
+				int bz = Scale.block(z) + j / Scale.BLOCKS_PER_TILE;
+				terrain.look(bx, bz);
+
+				// A hill nobody could build on goes when the land turns out to be flat.
+				int most = laid.tile(i) == Layout.TILE_NONE ? Surfaces.GROUND_Y + Relief.HIGHEST : Surfaces.GROUND_Y;
+
+				for (int y = this.host.rules().planet(surface) == Planet.SPACE ? Surfaces.GROUND_Y : Terrain.SOIL_Y; y <= most; y++) {
+					BlockState want = terrain.at(y);
+
+					if (chunk.getBlockState(pos.set(bx, y, bz)) != want) {
+						level.setBlock(pos, want, FLAGS);
+					}
+				}
+			}
 		}
+
+		if (terrain != null) {
+			chunk.setAttached(GroundMark.TYPE, GroundMark.from(stamp, tiles.data(), chunk.getPos()));
+		}
+	}
+
+	/** Lays a chunk that was made without this factory, or by other rules, as if it were new. */
+	private void lay(int surface, ServerLevel level, LevelChunk chunk) {
+		for (BlockPos at : List.copyOf(chunk.getBlockEntities().keySet())) {
+			chunk.removeBlockEntity(at);
+		}
+
+		if (level.getChunkSource().getGenerator() instanceof SimChunkGenerator g) {
+			Planet planet = this.host.rules().planet(surface);
+			ChunkPos pos = chunk.getPos();
+			Terrain.biomes(chunk, planet, this.host.relief(surface, Scale.chunk(pos.getMinBlockX()), Scale.chunk(pos.getMinBlockZ())), g);
+		}
+
+		SimChunkGenerator.lay(this.host, surface, chunk);
+		Heightmap.primeHeightmaps(chunk, ChunkStatus.FINAL_HEIGHTMAPS);
+		chunk.initializeLightSources();
+		chunk.markUnsaved();
+		relight(level, chunk);
+	}
+
+	/** Lights a chunk from nothing, then shows it to whoever has it already. */
+	private void relight(ServerLevel level, LevelChunk chunk) {
+		ThreadedLevelLightEngine light = level.getChunkSource().getLightEngine();
+		ChunkPos pos = chunk.getPos();
+
+		for (int y = light.getMinLightSection(); y < light.getMaxLightSection(); y++) {
+			light.queueSectionData(LightLayer.BLOCK, SectionPos.of(pos, y), null);
+			light.queueSectionData(LightLayer.SKY, SectionPos.of(pos, y), null);
+		}
+
+		for (int i = 0; i < chunk.getSectionsCount(); i++) {
+			light.updateSectionStatus(SectionPos.of(pos, chunk.getSectionYFromSectionIndex(i)), chunk.getSection(i).hasOnlyAir());
+		}
+
+		light.initializeLight(chunk, false).thenCompose(c -> light.lightChunk(c, false)).thenRunAsync(() -> {
+			for (ServerPlayer player : level.getChunkSource().chunkMap.getPlayers(pos, false)) {
+				player.connection.send(new ClientboundLevelChunkWithLightPacket(chunk, light, null, null));
+			}
+		}, this.server);
 	}
 }

@@ -109,7 +109,8 @@ public abstract class LayerGenerator extends ChunkGenerator {
 
 	@Override
 	public int getSeaLevel() {
-		return 0;
+		// The game cools what lies much higher than this: with it lower, lakes would freeze.
+		return Surfaces.PART_Y;
 	}
 
 	@Override

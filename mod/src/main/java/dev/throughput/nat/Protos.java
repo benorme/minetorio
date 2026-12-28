@@ -62,7 +62,8 @@ public final class Protos {
 	public record QualityProto(String name, int level, int power, int next) {
 	}
 
-	public record SurfaceProto(String name, int spawnX, int spawnZ) {
+	/** {@code phase} is the time of day at tick 0, in 1/2^24 of a day from noon; {@code day} its length in ticks, 0 if the sun stands still. */
+	public record SurfaceProto(String name, int spawnX, int spawnZ, int phase, int day) {
 	}
 
 	/** {@code item} is what mining yields first, or -1. */
@@ -120,7 +121,8 @@ public final class Protos {
 		this.items = rows(w.protoTable(Layout.TABLE_ITEMS), (n, s) -> new ItemProto(n, s.get(Layout.I32, 0), id16(s, 4), u8(s, 6)));
 		this.entities = rows(w.protoTable(Layout.TABLE_ENTITIES), (n, s) -> new EntityProto(n, u8(s, 0), u8(s, 1), u8(s, 2), u8(s, 3), u8(s, 4),
 				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16))));
-		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));
+		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4),
+				s.get(Layout.I32, 8), s.get(Layout.I32, 12)));
 		this.fluids = rows(w.protoTable(Layout.TABLE_FLUIDS), (n, s) -> new FluidProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));
 		this.recipes = rows(w.protoTable(Layout.TABLE_RECIPES), Protos::recipe);
 		this.qualities = rows(w.protoTable(Layout.TABLE_QUALITIES),

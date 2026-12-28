@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -660,7 +660,9 @@ pub const TABLE_ITEMS: u32 = 1;
 /// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),
 /// variant u8 (BELT_* for belts, else 0), filter_slots u16
 pub const TABLE_ENTITIES: u32 = 2;
-/// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles)
+/// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles), day_phase u32
+/// (time of day at tick 0 in 1/2^24, from noon), day_length u32 (ticks, 0 if
+/// the sun stands still)
 pub const TABLE_SURFACES: u32 = 3;
 /// default_temp i32, max_temp i32 (1/1000 degree)
 pub const TABLE_FLUIDS: u32 = 4;

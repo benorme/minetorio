@@ -523,6 +523,8 @@ impl Core for World {
             TABLE_SURFACES => table(SURFACES.iter().map(|s| (s.0, s)), |w, _, s| {
                 w.i32(s.1);
                 w.i32(s.2);
+                w.u32(0);
+                w.u32(0);
             }),
             TABLE_QUALITIES => table([("stub-plain", ())].into_iter(), |w, _, ()| {
                 w.u32(0);
