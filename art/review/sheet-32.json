@@ -1,0 +1,250 @@
+{
+ "name": "sheet-32",
+ "family": "Rocks and cliffs",
+ "title": "Rocks and cliffs (items 218 to 239)",
+ "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
+ "note": "Everything of stone that lies in the way. Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. Each is drawn from a real kind of rock, in the stone of the ground it stands on. Every rock has two or three looks and lies turned as chance has it. A cliff is high and steep on its low side and steps down behind; it turns corners without a seam and runs out into the ground where it ends.",
+ "groups": [
+  {
+   "title": "Rocks: each in all its looks, beside a player and from above",
+   "draw": "rock",
+   "across": 2,
+   "items": [
+    {
+     "n": 218,
+     "key": "big-rock",
+     "name": "Big rock",
+     "note": "Grey field stone broken along its joints, lichen on top",
+     "small": "6,349 in the save"
+    },
+    {
+     "n": 219,
+     "key": "huge-rock",
+     "name": "Huge rock",
+     "note": "The same stone, bigger, with what came off it",
+     "small": "2,337 in the save"
+    },
+    {
+     "n": 220,
+     "key": "big-sand-rock",
+     "name": "Big sand rock",
+     "note": "Sandstone in layers, the soft ones worn back",
+     "small": "748 in the save",
+     "with": {
+      "ground": "sand"
+     }
+    },
+    {
+     "n": 221,
+     "key": "big-volcanic-rock",
+     "name": "Big volcanic rock",
+     "note": "Basalt: a leaning sheaf of columns, broken off",
+     "small": "12,478 in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 222,
+     "key": "huge-volcanic-rock",
+     "name": "Huge volcanic rock",
+     "note": "The same, with fallen lengths beside it",
+     "small": "4,900 in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 223,
+     "key": "vulcanus-chimney",
+     "name": "Chimney",
+     "note": "Lava thrown out of a vent and welded into a tower; its mouth glows",
+     "small": "83 in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 224,
+     "key": "vulcanus-chimney-faded",
+     "name": "Chimney, dying down",
+     "note": "Only its mouth still glows, dull",
+     "small": "905 in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 225,
+     "key": "vulcanus-chimney-cold",
+     "name": "Chimney, cold",
+     "note": "Grey with ash",
+     "small": "177 in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 226,
+     "key": "vulcanus-chimney-short",
+     "name": "Chimney, short",
+     "note": "A young one, low and dark",
+     "small": "166 in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 227,
+     "key": "vulcanus-chimney-truncated",
+     "name": "Chimney, broken off",
+     "note": "The stump of one that fell",
+     "small": "1,294 in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 228,
+     "key": "big-fulgora-rock",
+     "name": "Big Fulgora rock",
+     "note": "Layered rock cut by wind and sand: a waist under a cap",
+     "small": "697 in the save",
+     "with": {
+      "ground": "dripstone_block"
+     }
+    },
+    {
+     "n": 229,
+     "key": "fulgurite",
+     "name": "Fulgurite",
+     "note": "What lightning leaves in sand: crooked tubes of dark glass",
+     "small": "267 in the save",
+     "with": {
+      "ground": "dripstone_block"
+     }
+    },
+    {
+     "n": 230,
+     "key": "fulgurite-small",
+     "name": "Small fulgurite",
+     "note": "A single tube of it",
+     "small": "485 in the save",
+     "with": {
+      "ground": "dripstone_block"
+     }
+    },
+    {
+     "n": 231,
+     "key": "iron-stromatolite",
+     "name": "Iron stromatolite (Gleba)",
+     "note": "Domes of slime turned to stone, layer on layer, rusted",
+     "small": "none in the save yet",
+     "with": {
+      "ground": "mud"
+     }
+    },
+    {
+     "n": 232,
+     "key": "copper-stromatolite",
+     "name": "Copper stromatolite (Gleba)",
+     "note": "The same with copper in it",
+     "small": "none in the save yet",
+     "with": {
+      "ground": "mud"
+     }
+    },
+    {
+     "n": 233,
+     "key": "lithium-iceberg-big",
+     "name": "Big lithium iceberg (Aquilo)",
+     "note": "Ice pushed up and broken, salt dried on top",
+     "small": "none in the save yet",
+     "with": {
+      "ground": "snow"
+     }
+    },
+    {
+     "n": 234,
+     "key": "lithium-iceberg-huge",
+     "name": "Huge lithium iceberg (Aquilo)",
+     "note": "The same, four blocks together",
+     "small": "none in the save yet",
+     "with": {
+      "ground": "snow"
+     }
+    }
+   ]
+  },
+  {
+   "title": "Cliffs: from the low side, from above, and from the high side",
+   "draw": "cliff",
+   "across": 2,
+   "items": [
+    {
+     "n": 235,
+     "key": "cliff-vulcanus",
+     "name": "Cliff of Vulcanus",
+     "note": "Basalt columns, the front rank highest",
+     "small": "30,259 pieces in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 236,
+     "key": "cliff",
+     "name": "Cliff of Nauvis",
+     "note": "Grey stone in thick beds, grass on its ledges",
+     "small": "none in the save"
+    },
+    {
+     "n": 237,
+     "key": "cliff-gleba",
+     "name": "Cliff of Gleba",
+     "note": "Dark shale in thin layers, deep in moss",
+     "small": "none in the save yet",
+     "with": {
+      "ground": "mud"
+     }
+    },
+    {
+     "n": 238,
+     "key": "cliff-fulgora",
+     "name": "Cliff of Fulgora",
+     "note": "Banded stone cut by the wind",
+     "small": "none in the save",
+     "with": {
+      "ground": "dripstone_block"
+     }
+    }
+   ]
+  },
+  {
+   "title": "A crater: whole, and what is left of two others",
+   "draw": "crater",
+   "across": 1,
+   "items": [
+    {
+     "n": 239,
+     "key": "crater-cliff",
+     "name": "Crater rim",
+     "note": "Burnt columns in a ring, whole or in pieces",
+     "small": "307 pieces in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    }
+   ]
+  },
+  {
+   "title": "In the world",
+   "pictures": [
+    {
+     "draw": "stony",
+     "caption": "Beside machines you approved. Top: green country. Middle: a stretch of Vulcanus as it lies in your save, every cliff, rock and chimney in its place, with a foundry and a drill set down in it. Bottom: Fulgora."
+    }
+   ]
+  }
+ ]
+}

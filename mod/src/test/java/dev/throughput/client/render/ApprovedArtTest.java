@@ -32,6 +32,9 @@ class ApprovedArtTest {
 	/** Second looks the core does not yet say when to show. */
 	private static final Set<String> UNUSED = Set.of("accumulator-full", "accumulator-draining");
 
+	/** What stands in the wild and is solid: left out until the mod can lay it. {@code NOT_YET} in art/states.py. */
+	private static final Pattern NOT_YET = Pattern.compile("(crater-)?cliff(-.+)?|(fulgoran|fulgora-sunk)-ruin-.+|crash-site-spaceship(-.+)?");
+
 	private static JsonObject json(String path) throws IOException {
 		try (InputStream in = ApprovedArtTest.class.getResourceAsStream("/assets/throughput/" + path)) {
 			assertNotNull(in, path + " is missing");
@@ -44,6 +47,7 @@ class ApprovedArtTest {
 		assertTrue(out.size() > 100);
 		out.removeAll(LAID);
 		out.removeAll(UNUSED);
+		out.removeIf(NOT_YET.asMatchPredicate());
 		return out;
 	}
 

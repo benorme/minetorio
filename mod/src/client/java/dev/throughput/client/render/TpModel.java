@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import dev.throughput.world.ModelBox;
+import dev.throughput.world.Wild;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -96,10 +97,6 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 	/** A texture of frames one below another: a frame's part of its height, how many there are, and how many pass in a tick of the sim. */
 	public record Strip(float frame, int frames, float rate) {
-	}
-
-	/** A thing that grew or fell where it is: in how many directions it may stand, and from how small to how big. */
-	public record Wild(int turns, float least, float most) {
 	}
 
 	/** Texels that give light: where on the face, from 0 to 1 across and down, and their own UVs, each as least, then greatest. */
@@ -424,19 +421,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 				json.has("pixels_per_block"), pose(json, GsonHelper.getAsFloat(attach, "rest_ext", 1)), drivers(json, "hold", FREE.clone()),
 				attach.has("wire") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "wire"), unit) : null, GsonHelper.getAsFloat(json, "lights_idle", 1),
 				GsonHelper.getAsFloat(attach, "item_y", 0) * unit, GsonHelper.getAsInt(json, "turn", 0),
-				attach.has("couplers") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "couplers"), unit) : null, wild(json),
+				attach.has("couplers") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "couplers"), unit) : null, Wild.read(json),
 				GsonHelper.getAsFloat(json, "size", 1));
-	}
-
-	private static @Nullable Wild wild(JsonObject json) {
-		JsonObject o = GsonHelper.getAsJsonObject(json, "wild", null);
-
-		if (o == null) {
-			return null;
-		}
-
-		float[] scale = floats(o.getAsJsonArray("scale"));
-		return new Wild(o.get("turns").getAsInt(), scale[0], scale[1]);
 	}
 
 	/** From texels: {@code at} is a rectangle of the face, then the corner of its picture in the sheet. */

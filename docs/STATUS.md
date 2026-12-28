@@ -7,7 +7,7 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-516 Rust and 98 Java tests pass, `check-world` 21 of 21, the real save imports
+516 Rust and 100 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
 (`92a3750606ba97ea`), and the client tests pass in the game window. What has been committed since is notes.
 
@@ -28,8 +28,8 @@ It holds:
   The ground is Minecraft's own: water one swims in with lakes up to 14 blocks deep, lava, grass, sand and rock
   mixed inside a tile, solid below, each planet with its own look, sky, fog and weather; hills and seas past the
   explored edge (`docs/DESIGN.md` §15, "Natural ground").
-  Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, ore and wells").
-  Still in old art: rocks, cliffs, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
+  Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").
+  Still in old art: cliffs, ruins, creatures. Attackers are not drawn at all (the frame does not carry them).
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
   `laying.json`), not drawn from their models. Concrete, stone path, foundation, ice platform and soils have
@@ -71,14 +71,23 @@ Things that will bite when merging:
    world (both on `land/native-building`). Minecraft's own water with deep lakes and the more
    natural world are done since 2026-12-28, as are walls that connect, one outline a machine and pick-block.
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
-   recorded as `decided` in `art/review/items.json`): trees, ores and wells are in the game since 2026-12-28.
-   Drawn and not wired in: icons, fish, rocks and cliffs (on `land/nature-art`), creatures and asteroids (numbers
-   from 600). Being drawn: Fulgora's ruins.
-   Not started: effects, the look of screens, sounds.
+   recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
+   fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, creatures and asteroids (numbers from 600),
+   Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
    With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
-6. **Speed on a quiet machine**, headless (`tp-cli bench`) and in game (the tour).
-   There is no trustworthy number yet. The best so far for the whole tick of the real save is
-   0.485 ms, median 0.577 ms, on a busy Mac (load 6.6).
+6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
+   the whole tick takes 0.420 ms in the median, the worst of 18,000 ticks 0.80 ms (five runs of 3,600 after 600 to
+   warm up). Over ten minutes of the factory, 36,000 ticks: median 0.377 ms, worst 2.03 ms. A tick has 16.7 ms.
+
+   | stage | median, ms | | stage | median, ms |
+   |---|---|---|---|---|
+   | fluids | 0.140 | | combat | 0.019 |
+   | belts | 0.097 | | circuits | 0.013 |
+   | wake | 0.095 | | deadlines | 0.007 |
+   | power | 0.043 | | trains, robots, space | 0.002 |
+
+   Fluids cost the same however little happens: the next thing to make faster. In game nothing has been measured on
+   a quiet machine yet.
 7. The queue below.
 
 ## Art
@@ -141,7 +150,7 @@ What it changes:
 5. Lightning on Fulgora, so that surface can stop using free power.
 6. One command in game that exports and opens a save `.zip` (offered to the
    owner; not yet asked for).
-7. Benchmarks on a quiet machine, headless and in game.
+7. Benchmarks in game on a quiet machine.
 8. Packaging: `--profile dist` for the jar's library; Windows and Linux.
 9. Not started: blueprints, vehicles and player driving, train coupling by
    hand, map generation past the explored area, multiplayer transport.

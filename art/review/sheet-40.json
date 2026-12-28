@@ -7,7 +7,7 @@
  "groups": [
   {
    "title": "Metallic: iron meteorite, thumbed with pits, bright where it broke",
-   "draw": "rock",
+   "draw": "asteroid",
    "across": 5,
    "items": [
     {
@@ -44,7 +44,7 @@
   },
   {
    "title": "Carbonic: a heap of black rubble in two lobes",
-   "draw": "rock",
+   "draw": "asteroid",
    "across": 5,
    "items": [
     {
@@ -81,7 +81,7 @@
   },
   {
    "title": "Oxide: dirty ice in shards grown through each other",
-   "draw": "rock",
+   "draw": "asteroid",
    "across": 5,
    "items": [
     {
@@ -118,7 +118,7 @@
   },
   {
    "title": "Promethium: dark stone split open on a bed of crystals",
-   "draw": "rock",
+   "draw": "asteroid",
    "across": 5,
    "items": [
     {

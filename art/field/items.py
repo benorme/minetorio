@@ -483,6 +483,74 @@ for key, caption in (("crude-oil", "Tar seep: a black pool skinned over, a crust
     item(key, "wells", (3, 3), MIDDLE, DECIDED, caption, laid=dict(rule="wild", turns=4, scale=(1, 1)), leafy=True, attach={"vent": "where it bubbles or steams"},
          notes="Leave its `near` part out while a machine stands on it. Its drawing reaches a quarter of a tile past the footprint.")
 
+# ---- rocks --------------------------------------------------------------------------------
+STANDS = dict(rule="wild", turns=16, scale=(.88, 1.14))
+for key, size, looks, caption in (
+        ("big-rock", (2, 2), 3, "Grey field stone, broken along its joints; lichen on top, moss at the foot"),
+        ("huge-rock", (3, 3), 3, "The same, bigger: a block and what came off it"),
+        ("big-sand-rock", (2, 2), 3, "Sandstone in layers, the soft ones worn back"),
+        ("big-volcanic-rock", (2, 2), 3, "Basalt: a leaning sheaf of columns, broken off"),
+        ("huge-volcanic-rock", (3, 3), 3, "The same, bigger, with fallen lengths beside it"),
+        ("vulcanus-chimney", (3, 3), 2, "Hornito: lava thrown out of a vent and welded into a tower; its mouth glows"),
+        ("vulcanus-chimney-faded", (3, 3), 2, "The same, dying down"),
+        ("vulcanus-chimney-cold", (3, 3), 2, "The same, long cold and grey with ash"),
+        ("vulcanus-chimney-short", (2, 2), 2, "A young one, low and dark"),
+        ("vulcanus-chimney-truncated", (2, 2), 2, "The stump of one that fell"),
+        ("big-fulgora-rock", (2, 2), 3, "Layered rock cut by wind and sand: a worn waist under a cap"),
+        ("fulgurite", (2, 2), 3, "What lightning leaves in sand: crooked tubes of dark glass"),
+        ("fulgurite-small", (1, 1), 3, "A single tube of it"),
+        ("iron-stromatolite", (1, 1), 3, "Domes of slime turned to stone, layer on layer, rusted red"),
+        ("copper-stromatolite", (1, 1), 3, "The same with copper in it, blue-green"),
+        ("lithium-iceberg-big", (2, 2), 2, "Ice pushed up and broken, salt dried on top"),
+        ("lithium-iceberg-huge", (4, 3), 2, "The same, four blocks together")):
+    item(key, "rocks", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(STANDS, looks=looks), leafy=True,
+         attach={"mouth": "smoke or steam may rise here"} if "chimney" in key else None)
+CLIFFS = {s + 8 * v: n + (", other look" if v else "") for v in range(2) for s, n in enumerate(("straight", "turning left", "turning right", "beginning", "ending", "alone")) if v == 0 or s == 0}
+for key, caption in (
+        ("cliff-vulcanus", "Basalt columns, the front rank highest, a lower one behind and stumps at the foot"),
+        ("crater-cliff", "The rim of a crater: columns burnt red-brown, in a ring"),
+        ("cliff", "Grey stone in thick beds, split along its joints, grass on its ledges"),
+        ("cliff-gleba", "Dark shale in thin layers, deep in moss"),
+        ("cliff-fulgora", "Banded stone cut by the wind")):
+    rim = key == "crater-cliff"
+    item(key, "cliffs", (4, 4), MIDDLE, DECIDED, caption, shapes={6: "a piece of the rim", 14: "a piece of the rim, other look"} if rim else CLIFFS,
+         laid=dict(rule="crater" if rim else "cliff"), leafy=True,
+         notes="The model's middle is the cliff's position. Without its turn it goes from the west to the east.")
+
+# ---- in the water --------------------------------------------------------------------------
+item("fish", "fish", (1, 1), MIDDLE, DECIDED, "A roach: silver sides, dark back, reddish fins, forked tail", leafy=True,
+     notes="Drawn twice as big as life, nose to the north: the game halves it, turns it by its number and puts it under the surface.")
+
+# ---- what others left --------------------------------------------------------------------------
+for key, size, looks, caption in (
+        ("fulgoran-ruin-small", (2, 2), 3, "The foot of a hollow mast, broken off low"),
+        ("fulgoran-ruin-medium", (3, 2), 3, "A length of covered way, its roof just out of the sand"),
+        ("fulgoran-ruin-stonehenge", (4, 3), 3, "The ribs of a round roof; the shell hangs between two of them"),
+        ("fulgoran-ruin-big", (4, 3), 3, "A listening dish: a shell on edge, on two buttresses"),
+        ("fulgoran-ruin-huge", (6, 5), 2, "A great tower drawn in at the waist, one side of it down"),
+        ("fulgoran-ruin-colossal", (7, 6), 2, "The tallest: a flue on splayed fins, its head broken and black"),
+        ("fulgoran-ruin-vault", (14, 8), 1, "A long ribbed vault, its middle fallen in"),
+        ("fulgoran-ruin-attractor", (3, 3), 2, "A needle that lightning still finds, glass from the head down"),
+        ("fulgora-sunk-ruin-big", (5, 4), 1, "The head of a great tower, sunk to its rim"),
+        ("fulgora-sunk-ruin-medium-tall", (2, 2), 1, "The head of a mast that went down on end")):
+    item(key, "ruins", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(rule="wild", turns=4 if size[0] == size[1] else 2, scale=(1, 1), looks=looks), leafy=True,
+         notes="It stands by quarters of a turn, or by halves if it is longer than wide, so that `solid` can be turned with it.")
+
+for key, size, caption in (
+        ("", (16, 8), "The ship: a barrel hull, torn open behind, its nose in the ground"),
+        ("-wreck-big-1", (3, 2), "A piece of the hull on its edge, frames inside"),
+        ("-wreck-big-2", (3, 3), "An engine, mouth down"),
+        ("-wreck-medium-1", (3, 2), "A fin stuck in the ground"),
+        ("-wreck-medium-2", (3, 2), "A tank with its pipe torn off"),
+        ("-wreck-medium-3", (2, 3), "Two crates and the rack that held them"),
+        ("-wreck-small-1", (2, 2), "A frame that rolled away"),
+        ("-wreck-small-2", (2, 1), "Bent plates"),
+        ("-wreck-small-3", (2, 2), "A small nozzle"),
+        ("-wreck-small-4", (2, 2), "Torn skin"),
+        ("-wreck-small-5", (2, 1), "Plates and a strut"),
+        ("-wreck-small-6", (2, 1), "A plate on a strut")):
+    item("crash-site-spaceship" + key, "wrecks", size, MIDDLE, DECIDED, caption, shapes={0: "as it lies"}, leafy=True)
+
 # ---- creatures -------------------------------------------------------------------------
 STEP = "a step: turns about its upright axis, and lifts on the way forward (body.stride)"
 DIPS = "dips a little as each three legs take over"

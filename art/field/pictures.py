@@ -1,6 +1,6 @@
 """What each kind of picture on a sheet shows. A picture is name(lib, w, ...), and gives an image `w` wide."""
 import math
-from PIL import Image
+from PIL import Image, ImageChops
 from items import ITEMS
 from painters import h01, noise
 from scene import Scene, from_save, labelled
@@ -80,6 +80,63 @@ def among_machines(lib, w):
         s.put(k, x, z, st)
     s.person(-2.6, .9)
     return s.eye(w, 1200, (.2, 2.2, 8), -1, 7, 52)
+
+
+# ---- fish -------------------------------------------------------------------------------
+def fish(lib, key, w):
+    """Out of the water, as big as it swims: from above, from its side, and as it is seen from the shore."""
+    out = []
+    for d, eye, pitch in ((4, (0, 5.2, .02), -89.9), (4, (0, 2.36, 1.35), 0), (2, (0, 4.1, .85), -46)):
+        s = Scene(lib).ground(lambda x, z: "sand", -24, -24, 24, 24).put(key, 0, 0, 0, d, .5, y=16.4)
+        out.append(s.eye(w // 3 - 6, w // 3 - 6, eye, 0, pitch, 24))
+    im = Image.new("RGB", (w, out[0].height), (24, 26, 28))
+    for i, p in enumerate(out):
+        im.paste(p, (i * (w // 3 + 3), 0))
+    return im
+
+
+def lake(lib, w):
+    """A shoal in a clear lake beside an offshore pump: from the bank, and from right above. The water is laid over the bed by its own alpha."""
+    deep, out = 3, []
+    shoal = [(5.6 * (h01(i, 1, 3) - .5) + 1.6 * h01(i, 5, 3), -1.4 - 6 * h01(i, 2, 3), int(16 * h01(i, 3, 3)), .5 + .9 * h01(i, 4, 3)) for i in range(26)]
+    for at, yaw, pitch, fov, h in (((-.1, 6.8, 2.7), 2, -20, 54, 1150), ((.4, 6.6, -3.4), 0, -88, 52, 1100)):
+        bed = Scene(lib).ground(lambda x, z: "sand", -56, -72, 56, 24)
+        for x, z, d, up in shoal:
+            bed.put("fish", x, z, 0, d, .5, y=up * 8)
+        seen = bed.eye(w, h, at, yaw, pitch, fov)
+        over = (at[0], at[1] - deep, at[2])
+        water = Scene(lib).ground(lambda x, z: "water_still", -56, -72, 56, 24).eye(w, h, over, yaw, pitch, fov)
+        shore = Scene(lib).ground(lambda x, z: "grass_block_top" if z >= -.5 else "water_still", -56, -72, 56, 24).put("offshore-pump", 2.2, -.2, 0, 0).person(-1.9, .5).eye(w, h, over, yaw, pitch, fov)
+        dry = ImageChops.difference(shore, water).convert("L").point(lambda v: 255 * (v > 0))
+        out.append(Image.composite(shore, Image.blend(seen, water, .42), dry))
+    return stack(*out)
+
+
+# ---- icons ------------------------------------------------------------------------------
+LOADS = (("iron-ore", "coal"), ("iron-plate", "copper-plate"), ("steel-plate", "stone-brick"), ("iron-gear-wheel", "copper-cable"), ("electronic-circuit", "advanced-circuit"), ("processing-unit", "low-density-structure"),
+         ("automation-science-pack", "logistic-science-pack"), ("chemical-science-pack", "military-science-pack"), ("production-science-pack", "utility-science-pack"), ("speed-module", "productivity-module-3"))
+
+
+def carried(lib, w, icons):
+    """Belts with their loads between machines, each thing flat on its belt and as big as the game draws it."""
+    s = Scene(lib).ground(lambda x, z: "coarse_dirt" if abs(x) < 9 and z < -1 else "grass_block_top", -48, -56, 48, 24)
+    half, deck = .19 * 16, 5.05                     # as DynamicRenderer has them
+    for i, load in enumerate(LOADS):
+        x = (i - (len(LOADS) - 1) / 2) * 1.35
+        kind = ("transport-belt", "fast-transport-belt", "express-transport-belt")[i % 3]
+        for z in range(-9, 4):
+            s.put(kind, x, z + .5, 0, 0)
+        for lane, name in zip((-.23, .23), load):
+            ref = lib.add("icon/" + name, icons[name])
+            for j in range(-34, 15):
+                at = ((x + lane) * 16 - half, deck, (j + .5) * 4 - half)
+                s.floor.append((at, (half / 16, 0, 0), (0, 0, half / 16), 32, 32, ref, (0, 0, 32, 32), False, None))
+    for k, x, z in (("assembling-machine-2", -6, -11.5), ("electric-furnace", -2, -11.5), ("assembling-machine-3", 2, -11.5), ("chemical-plant", 6, -11.5), ("medium-electric-pole", 0, -9.5), ("medium-electric-pole", 8.3, -8), ("storage-tank", 11, -7)):
+        s.put(k, x, z, 0, 0)
+    for k, x, z in (("tree-07", -11, -14), ("tree-01", -9, -5), ("tree-04", 10.5, -14), ("tree-07", 4, -19), ("tree-08", -5, -20)):
+        s.put(k, x, z)
+    s.person(-7.6, .6)
+    return s.eye(w, 1300, (0, 5.2, 4.6), 0, -24, 62)
 
 
 # ---- ores -------------------------------------------------------------------------------
@@ -169,6 +226,124 @@ def mine(lib, w):
     a = s.eye(w, 1250, (1.5, 3.2, 6.6), -4, -4, 58, lumps=26)
     b = s.eye(w, 1250, (1, 34, 7), 0, -51, 58, lumps=20)
     return stack(a, b)
+
+
+def rock(lib, key, w, ground="grass_block_top"):
+    """A rock in each of its looks: at eye height beside a player, and from above."""
+    size, out, looks = max(ITEMS[key]["footprint"]), [], ITEMS[key]["laid"]["looks"]
+    cw, tall = w // looks, key.startswith("vulcanus-chimney") and size == 3
+    for v in range(looks):
+        s = Scene(lib).ground(lambda x, z: ground, -48, -48, 48, 16)
+        s.put(key, 0, 0, v, direction=0, scale=1).person(-size / 2 - .7, .5)
+        a = s.eye(cw - 6, round(w * .3), (-.35, 1.62, size / 2 + 3 + size * .4), 0, 5 if tall else -5, 50 if tall else 40)
+        s = Scene(lib).ground(lambda x, z: ground, -48, -48, 48, 16)
+        s.put(key, 0, 0, v, direction=0, scale=1)
+        out.append(stack(a, s.eye(cw - 6, round(w * .18), (0, 9 + 3 * size, size * .9 + 1.2), 0, -66, 9 + 4 * size)))
+    im = Image.new("RGB", (w, out[0].height), (180, 184, 186))
+    for v, o in enumerate(out):
+        im.paste(o, (v * cw, 0))
+    return im
+
+
+HIGH = {"fulgoran-ruin-colossal": 15, "fulgoran-ruin-huge": 10, "fulgoran-ruin-attractor": 12, "crash-site-spaceship": 6.5, "fulgoran-ruin-vault": 6.5, "fulgora-sunk-ruin-medium-tall": 4.4, "crash-site-spaceship-wreck-big-2": 4.4, "crash-site-spaceship-wreck-medium-1": 4.4}
+
+
+def ruin(lib, key, w, ground="dripstone_block", tall=.25):
+    """A ruin in each of its looks: beside a player at eye height, from a little to the right, and from above."""
+    (tw, td), out, looks = ITEMS[key]["footprint"], [], max(1, ITEMS[key]["laid"].get("looks", 1))
+    cw, high = w // looks - 6, HIGH.get(key, 0)
+    for v in range(looks):
+        s = Scene(lib).ground(lambda x, z: ground, -64, -64, 64, 24).put(key, 0, 0, v, direction=0, scale=1).person(-tw / 2 - .35, td / 2 + .2)
+        h, a, wide = round(w * (.42 if high > 6 else tall)), math.radians(24), (.92 if tw < 10 else 1.25) * tw + .4 * td + 1.7
+        fov = 50 if high > 6 else 34
+        far = max(wide / 2 / math.tan(math.radians(fov / 2)) * h / cw, (max(high, 2.6 if tall > .3 else 3.4) + 1.5) / 4 / math.tan(math.radians(fov / 2))) + td / 3
+        a = s.eye(cw, h, (far * math.sin(a) - .35, 1.62, far * math.cos(a)), -24, math.degrees(math.atan2(max(high * .42, 1.0) - 1.62, 2 * far)), fov)
+        s = Scene(lib).ground(lambda x, z: ground, -64, -64, 64, 24).put(key, 0, 0, v, direction=0, scale=1)
+        up = 2 + (1.5 * max(tw, td * 1.4) + high * .55) / (1 if looks > 1 else 1.7 if tw < 12 or tw > 14 else 1.2)
+        out.append(stack(a, s.eye(cw, round(w * .22), (up * .42, 2 * up * 1.3 + high * .3, up * .8), -28, -55, 21 if high < 7 else 17)))
+    im = Image.new("RGB", (w, out[0].height), (180, 184, 186))
+    for v, o in enumerate(out):
+        im.paste(o, (v * (cw + 6), 0))
+    return im
+
+
+def crash(lib, w):
+    """The ship and what it lost, as they lie in the save: from the ground, and from above."""
+    s = from_save(lib, "1-nauvis", -22, 0, 56, ("container", "simple-entity-with-owner", "tree", "simple-entity"))
+    s.person(1.2, 5.5)
+    return stack(s.eye(w, round(w * .45), (-6, 3, 14), 42, 2, 42), s.eye(w, round(w * .42), (3, 30, 15), 2, -50, 50))
+
+
+FULGORA = (("fulgoran-dust", "dripstone_block"), ("fulgoran-dunes", "packed_mud"), ("fulgoran-sand", "packed_mud"), ("fulgoran-rock", "granite"), ("fulgoran-paving", "deepslate_tiles"), ("fulgoran-walls", "deepslate_bricks"),
+           ("fulgoran-conduit", "polished_deepslate"), ("fulgoran-machinery", "weathered_copper"), ("oil-ocean", "black_terracotta"))
+
+
+def fulgora(lib, w, x=0, z=0, eyes=((0, 2, 0, 0, 0, 60),), reach=64):
+    """Fulgora as it is in the save, under its own sky, each time from (x, y, z, yaw, pitch, field of view)."""
+    s = from_save(lib, "6-fulgora", x, z, reach, None, FULGORA)
+    s.sky = (104, 88, 100, 255)
+    return stack(*(s.eye(w, round(w * .5), e[:3], *e[3:]) for e in eyes))
+
+
+def stony(lib, w):
+    """Rocks and cliffs beside machines: green country, Vulcanus as it is in the save, and Fulgora."""
+    s = Scene(lib).ground(lambda x, z: "coarse_dirt" if abs(x) < 7 and -6 < z < 1 else "grass_block_top", -64, -72, 64, 24)
+    s.cliffs(winding("cliff", "eeeneesee.", -18, -9.5))
+    for k, x, z, d in (("assembling-machine-2", -4.5, -3.5, 0), ("assembling-machine-2", -.5, -3.5, 0), ("steel-furnace", 3, -3, 0), ("steel-furnace", 5.5, -3, 0), ("medium-electric-pole", 1.5, -1.5, 0), ("big-electric-pole", -10, -4, 0)):
+        s.put(k, x, z, 0, d)
+    for x in range(-7, 8):
+        s.put("transport-belt", x + .5, -.5, 0, 4)
+    for k, x, z, v in (("big-rock", 4.6, 2.4, 0), ("huge-rock", -6.6, 2.2, 1), ("big-rock", 8.4, .8, 1), ("big-rock", 11.5, -3.2, 2), ("big-rock", -12.5, -1.6, 1), ("tree-01", 13, -14, 0), ("tree-07", -8, -14, 0), ("tree-07", 1, -16, 0), ("tree-04", -14, -4.5, 0)):
+        s.put(k, x, z, v)
+    a = s.person(-2.6, .9).eye(w, round(w * .5), (.2, 2.2, 8), -1, 6, 54)
+    s = from_save(lib, "4-vulcanus", -240, 1232, 52, ("cliff", "simple-entity"), None, True)
+    for k, x, z in (("foundry", -9, 17), ("big-mining-drill", 5.5, 18.5), ("medium-electric-pole", -5.5, 18.5)):
+        s.put(k, x, z, 0, 0)
+    b = s.person(0, 19).eye(w, round(w * .55), (-1, 9, 34), 4, -22, 62)
+    s = Scene(lib).ground(lambda x, z: "dripstone_block", -64, -72, 64, 24)
+    for k, x, z, v in (("big-fulgora-rock", -7, -1, 0), ("big-fulgora-rock", 6.5, -6, 1), ("big-fulgora-rock", -11, -8, 2), ("fulgurite", 5.4, -.6, 0), ("fulgurite", -3.4, .6, 1), ("fulgurite-small", 2.6, .8, 0),
+                       ("fulgurite-small", 8.6, .4, 1), ("big-fulgora-rock", 13, -12, 0), ("fulgurite", 10.5, -4, 2)):
+        s.put(k, x, z, v)
+    s.put("electromagnetic-plant", 0, -4, 0, 0).put("recycler", -4, -4, 0, 0)
+    s.cliffs(winding("cliff-fulgora", "eeseneee.", -20, -13.5))
+    c = s.person(1, 1.2).eye(w, round(w * .42), (.2, 2, 8), 0, 3, 56)
+    return stack(stack(a, b), c)
+
+
+def winding(name, way, x=-14, z=2.5):
+    """A cliff that starts at x, z and goes as `way` says: n, e, s, w, and a full stop."""
+    side = {"n": (0, -4, "north", "south"), "e": (4, 0, "east", "west"), "s": (0, 4, "south", "north"), "w": (-4, 0, "west", "east")}
+    out, before = {}, "none"
+    for d in way:
+        i, j, to, back = side.get(d, (0, 0, "none", ""))
+        out[x, z] = name, "%s-to-%s" % (before, to)
+        x, z, before = x + i, z + j, back
+    return out
+
+
+RING = {(0, -4.95): "west-to-east", (4.95, -3.5): "west-to-south", (7, 0): "north-to-south", (4.95, 3.5): "north-to-west", (0, 4.95): "east-to-west",
+        (-4.95, 3.5): "east-to-north", (-7, 0): "south-to-north", (-4.95, -3.5): "south-to-east"}
+
+
+def crater(lib, key, w, ground="smooth_basalt"):
+    """A crater whole, and what is left of two: at eye height from inside and from outside, and from above."""
+    s = Scene(lib).ground(lambda x, z: ground, -56, -56, 56, 40)
+    s.cliffs({(x, z): (key, o) for (x, z), o in RING.items()})
+    s.cliffs({(x + 19, z - 2): (key, o) for (x, z), o in RING.items() if x > -1})
+    s.cliffs({(-17, 1): (key, "west-to-south")}).person(-2, 1.5)
+    a = s.eye(w, round(w * .42), (.4, 1.62, 1.8), 0, 3, 74)
+    b = s.eye(w, round(w * .52), (4, 40, 12), 0, -61, 50)
+    return stack(a, b)
+
+
+def cliff(lib, key, w, ground="grass_block_top"):
+    """A cliff that winds: from its low side at eye height, from above, and from its high side."""
+    s = Scene(lib).ground(lambda x, z: ground, -56, -56, 56, 40)
+    s.cliffs(winding(key, "eenneesse.")).person(-5, 6.4)
+    a = s.eye(w, round(w * .34), (-1.5, 1.62, 12), 0, 3, 40)
+    b = s.eye(w, round(w * .46), (-3, 27, 7.5), 0, -58, 44)
+    c = s.eye(w, round(w * .30), (9, 1.62, -11.5), 220, 2, 40)
+    return stack(stack(a, b), c)
 
 
 # ---- what attacks -----------------------------------------------------------------------
@@ -359,7 +534,7 @@ def colony(lib, w, h=1150):
 SPACE = (11, 12, 17, 255)
 
 
-def rock(lib, key, w):
+def asteroid(lib, key, w):
     """One rock as it tumbles: three moments."""
     size = max(ITEMS[key]["footprint"]) * (.44 if key.endswith("chunk") else .76)
     cw = (w - 12) // 3
@@ -415,5 +590,5 @@ def belt(lib, w, h=1150):
     return labelled(im, [(w / 2, 28, "%d asteroids: %s quads drawn with the platform" % (len(put), format(s.drawn, ",")))], 26)
 
 
-PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine,
-                                    creature, sizes, outlines, poses, swarm, animal, rings, colony, rock, rocks, belt)}
+PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine, rock, cliff, crater, stony, fish, lake, ruin, fulgora, crash,
+                                      creature, sizes, outlines, poses, swarm, animal, rings, colony, asteroid, rocks, belt)}
