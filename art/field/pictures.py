@@ -221,11 +221,11 @@ def sizes(lib, w, keys, names, steps, h=620, fov=20, turn=5, ground="heath"):
     return labelled(im, [(w / 2 + p / view * w, h - 24, n) for p, n in zip(spots, names)], 26)
 
 
-def outlines(lib, w, rows, h=270, dist=30, view=27):
+def outlines(lib, w, rows, h=270, dist=30, view=27, turns=(6, 8)):
     """Only the outline, from 60 blocks away: what a player at the wall has to know them by. `rows` is [(name, key, step)]."""
     out = []
     for far, words in ((999, "near version"), (0, "far version")):
-        for turn in (6, 8):
+        for turn in turns:
             s = Scene(lib)
             x = -sum(r[2] for r in rows) / 2
             spots = []
@@ -283,29 +283,136 @@ def swarm(lib, w, count=260, h=1300):
     return labelled(im, [(w / 2, 28, "%d creatures, walls and turrets: %s quads drawn" % (len(put), format(s.drawn, ",")))], 26)
 
 
-def crawler(s, size, at=(0, 0), heading=0, bend=.55, wave=9, travel=0, pose=None):
-    """A whole demolisher: its head at a place, the rings and the tail behind on a winding path."""
+def ash(x, z):
+    """What a demolisher lives on: cooled lava under ash."""
+    n = noise(x, z, 7, 3)
+    return "tuff" if n > .62 else "smooth_basalt" if noise(x, z, 5, 8) > .3 else "blackstone"
+
+
+def crawler(s, size, at=(0, 0), heading=0.0, bend=.55, wave=9, travel=0.0, pose=None):
+    """A whole demolisher: its head at a place, the rings and the tail behind it on a winding path. It swells behind the neck
+    and tapers to the tail; how much, and how many rings, the game says for itself."""
     k = {"small": .5, "medium": .75, "big": 1.0}[size]
-    name = size + "-demolisher"
-    lib = s.lib
-    mark = ITEMS[name + "-segment"]["laid"]["at"]
-    x, z = at
+    name, (x, z), rings, gone = size + "-demolisher", at, 40, 0.0
     s.put(name, x, z, 0, heading * 16 / math.tau, 1, {**(pose or {}), "travel": travel})
-    far = (lib.model(lib.get(name))["attach"]["next"][2] / 32 - ITEMS[name]["footprint"][1] / 2)
-    gone, i = 0.0, 0
-    turn = lambda d: heading + bend * math.sin(d / (wave * k)) - bend * 0      # noqa: E731
-    step, n = far, 40
-    for i in range(n + 1):
-        t = i / (n - 1)
-        own = k * (.66 + .82 * min(1, (i + 2) / 6) * max(0, 1 - t) ** .8) if i < n else .64 * k
+    step = s.lib.model(s.lib.get(name))["attach"]["next"][2] / 32 - ITEMS[name]["footprint"][1] / 2
+    for i in range(rings + 1):
+        t = i / (rings - 1)
+        own = k * (.66 + .82 * min(1, (i + 2) / 6) * max(0, 1 - t) ** .8) if i < rings else .64 * k
         for _ in range(8):
-            a = turn(gone)
+            a = heading + bend * math.sin(gone / (wave * k))
             x, z, gone = x - math.sin(a) * step / 8, z + math.cos(a) * step / 8, gone + step / 8
-        key = name + ("-segment" if i < n else "-tail")
-        s.put(key, x, z, 0, turn(gone) * 16 / math.tau, own / ITEMS[key]["laid"]["at"], {"travel": travel - .12 * i})
+        key = name + ("-segment" if i < rings else "-tail")
+        s.put(key, x, z, 0, (heading + bend * math.sin(gone / (wave * k))) * 16 / math.tau, own / ITEMS[key]["laid"]["at"], {"travel": travel - .12 * i})
         step = own
     return s
 
 
+def looking(s, w, h, eye, at, fov, far=28):
+    """From a place to a place; both (x, y, z), x and z in tiles, y in blocks."""
+    dx, dz = at[0] - eye[0], at[2] - eye[2]
+    return s.eye(w, h, eye, math.degrees(math.atan2(dx, -dz)), -math.degrees(math.atan2(eye[1] - at[1], 2 * math.hypot(dx, dz))), fov, far)
+
+
+def animal(lib, w, sizes=("small", "medium", "big"), h=760):
+    """Each demolisher whole, from before its jaws and from the side, with a player."""
+    out = []
+    for size in sizes:
+        k = {"small": .5, "medium": .75, "big": 1.0}[size]
+        cw, ims = (w - 6) // 2, []
+        for eye, at in (((-7 * k - 1, 2.2 + 2.6 * k, -9 * k - 1.5), (1.4 * k, 1.6 * k, 2.6 * k)), ((22 * k, 3 + 7 * k, 4 * k), (0, 0, 12 * k))):
+            s = Scene(lib).ground(ash, -72, -72, 72, 80)
+            crawler(s, size, travel=1.3, pose={"attack": .3})
+            s.person(-3.4 * k - .8, -1.5 * k)
+            ims.append(looking(s, cw, h, eye, at, 52, 999))
+        out.append(labelled(beside(*ims), [(110, 26, size)], 28))
+    return stack(*out, gap=6)
+
+
+def rings(lib, key, w):
+    """Three rings of one kind as they lie on each other, or a tail behind two."""
+    at = ITEMS[key]["laid"]["at"]
+    ring = key.replace("-tail", "-segment")
+    s = Scene(lib).ground(ash, -40, -40, 40, 40)
+    big = ITEMS[ring]["laid"]["at"]
+    for i in range(3):
+        last = i == 2 and key != ring
+        s.put(key if last else ring, 0, (i - 1) * at, 0, 0, 1 if last else at / big, {"travel": -.12 * i})
+    s.person(-3.4 * at - .5, -.6 * at)
+    d = 5.6 * at + .9
+    return looking(s, w, round(w * .62), (-.55 * d, .75 * d + .4, .85 * d if key != ring else -.85 * d), (0, .8 * at, .3 * at), 46, 999)
+
+
+def colony(lib, w, h=1150):
+    """Nests as they stand on Nauvis: worms round about, and what they have hatched."""
+    s = Scene(lib).ground(heath, -96, -120, 96, 32)
+    for key, x, z, turn in (("biter-spawner", -6, -19, 0), ("spitter-spawner", 4, -22, 2), ("biter-spawner", 13, -30, 4), ("spitter-spawner", -17, -33, 1), ("biter-spawner", -2, -42, 6), ("spitter-spawner", 24, -46, 3), ("biter-spawner", -31, -52, 2)):
+        s.put(key, x, z, 0, turn)
+    for key, x, z, turn, aim, hit in (("behemoth-worm-turret", -.5, -13, 8, .02, 0), ("big-worm-turret", 10.5, -15, 8, -.05, .35), ("medium-worm-turret", -13, -14, 8, .06, 0), ("behemoth-worm-turret", -20, -24, 8, .05, .6), ("small-worm-turret", 5.4, -11, 8, 0, 0), ("big-worm-turret", 21, -31, 8, 0, 0)):
+        s.put(key, x, z, 0, turn, 1, {"aim": aim, "attack": hit})
+    for i, (key, x, z, turn) in enumerate((("medium-biter", -4.4, -8.8, 7), ("big-biter", 2.6, -9.4, 9), ("medium-spitter", 8.2, -10, 8.5), ("small-biter", -7.6, -8, 6.5), ("big-spitter", -10, -11.6, 7), ("behemoth-biter", 16.5, -18, 9))):
+        s.put(key, x, z, 0, turn, 1, {"travel": .37 * i})
+    s.person(-1.4, -3.4)
+    return s.eye(w, h, (0, 5.2, 3), 0, -6, 52)
+
+
+SPACE = (11, 12, 17, 255)
+
+
+def rock(lib, key, w):
+    """One rock as it tumbles: three moments."""
+    size = max(ITEMS[key]["footprint"]) * (.46 if key.endswith("chunk") else .92)
+    cw = (w - 12) // 3
+    out = []
+    for i, t in enumerate((.0, .31, .68)):
+        rate = next(p["anim"]["rate"] for p in lib.model(lib.get(key))["parts"] if p.get("anim"))
+        s = Scene(lib, SPACE)
+        s.put(key, 0, 0, 0, 0, 1, {"work": t / rate})
+        out.append(looking(s, cw, round(cw * .95), (0, 1.7 * size, 2.2 * size), (0, 0, 0), 32, 999))
+    return beside(*out)
+
+
+def rocks(lib, w, kinds, h=640):
+    """Every size of a kind in a row, beside a player."""
+    out = []
+    for kind in kinds:
+        s, x, spots = Scene(lib, SPACE), -9.6, []
+        s.person(x - .3, 0, -.9)
+        for size, step in (("chunk", 1.4), ("small", 1.9), ("medium", 2.9), ("big", 5.0), ("huge", 9.8)):
+            s.put(kind + "-asteroid-chunk" if size == "chunk" else "%s-%s-asteroid" % (size, kind), x + step / 2, 0, 0, 0, 1, {"work": 2.2})
+            spots.append((x + step / 2, size))
+            x += step
+        d = 11.6 / math.tan(math.radians(14)) / (w / h)
+        im = looking(s, w, h, (.6, .34 * d, d), (.6, 0, 0), 28, 999)
+        out.append(labelled(im, [(w / 2 + (a - .6) / 23.2 * w, h - 24, n) for a, n in spots] + [(130, 28, kind)], 26))
+    return stack(*out, gap=6)
+
+
+def belt(lib, w, h=1150):
+    """What comes at a platform in flight, seen by somebody who stands on it."""
+    s = Scene(lib, SPACE)
+    for x in range(-14, 14):
+        for z in range(-7, 4):
+            s.put("space-platform-foundation", x + .5, z + .5)
+    for x, key in ((-11, "gun-turret"), (-7, "rocket-turret"), (-1, "gun-turret"), (4, "railgun-turret"), (9, "gun-turret")):
+        s.put(key, x, -5, 0, 0)
+    s.person(1.6, -3)
+    kinds, put, i = ("metallic", "carbonic", "oxide", "promethium"), [], 0
+    for size, count, r, near in (("huge", 3, 5, 30), ("big", 9, 2.4, 17), ("medium", 20, 1.2, 12), ("small", 26, .7, 10), ("chunk", 26, .5, 9)):
+        n = 0
+        while n < count:
+            i += 1
+            z = -near - h01(i, 1, 5) * (52 if size == "huge" else 38)
+            x, y = (h01(i, 2, 5) - .5) * (12 - 1.5 * z), -3 + h01(i, 3, 5) ** 1.3 * (9 - .42 * z)
+            if any(math.hypot(x - a, z - b, (y - c) / 2) < r + q + .4 for a, b, c, q in put):
+                continue
+            put.append((x, z, y, r))
+            kind = kinds[(i * 7 + n) % 4]
+            s.put(kind + "-asteroid-chunk" if size == "chunk" else "%s-%s-asteroid" % (size, kind), x, z, 0, i % 16, 1, {"work": 9 * h01(i, 4, 5)}, y)
+            n += 1
+    im = s.eye(w, h, (0, 6.4, 3), 0, -1, 58, 28)
+    return labelled(im, [(w / 2, 28, "%d asteroids: %s quads drawn with the platform" % (len(put), format(s.drawn, ",")))], 26)
+
+
 PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine,
-                                    creature, sizes, outlines, poses, swarm)}
+                                    creature, sizes, outlines, poses, swarm, animal, rings, colony, rock, rocks, belt)}
