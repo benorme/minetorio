@@ -601,11 +601,17 @@ The GUI never writes sim state.
 
 **Sorting.** `Sort` (19) puts the slots of a chest, hub, landing pad (`MAIN`, `TRASH`) or cargo wagon
 (`MAIN`) in order. Stacks of one item and quality become full ones and at most one that is not, and
-stand by the order of display, then by quality (`SignalProtos::sort_key`; table 21 has the same order,
-so that a host can sort what is its own, such as a player's bag). An item goes to slots with a filter
-for it before free ones, and to slots before the red limit before those behind it. Only if a
-filter was set over something else, and nothing else is free, does an item end up under a filter for
-another. Nothing is lost or made. Arms that wait for a free slot look again. A train at a stop does not take it for loading.
+stand by the order of display, the better ones of an item after the plain ones
+(`SignalProtos::sort_key`; table 21 has the same order, so that a host can sort what is its own, such
+as a player's bag). What is before the red limit and what is behind it are sorted each by itself:
+nothing crosses it. On each side, what lies under a filter for something else first moves to free
+slots, as many as are empty; then slots with a filter are filled up, from each other and from the free
+ones, plain ones first; then the slots of each filter, and the free ones, are put in order among
+themselves. So an item can stay under a filter for another if no slot was empty. This gives the same
+as the game on 2,000 random wagons, and its order of items is that of the game for all 342. (A
+filter here takes any quality; the game's can ask for one.) Nothing is lost or made. Arms that wait
+for a free slot look again. A train that waits for inactivity takes neither a sort, nor a new filter
+or limit, for loading.
 
 ## 12. C ABI (`tp-ffi`, version 25)
 
@@ -1132,8 +1138,11 @@ changes when it or a neighbour starts or stops. A berthed fluid wagon is a node 
 pumps that face it.
 
 **Flushing.** `Flush` (51) throws the fluid of a box away, or with `all` that of everything it is
-joined to; box 255 is every box of the entity. The box is numbered as in the entity query. What a
-crafter or drill keeps behind the box goes with it, or it would pour out again. The filter of a pipe
+part of; box 255 is every box of the entity. The box is numbered as in the entity query. What a
+crafter or drill keeps behind the box goes with it, or it would pour out again. The boxes of
+crafters, drills and pumps, and where a boiler lets its steam out, are no part of the pipes beside
+them: there `all` changes nothing. A tank loses the share it has of what is in its pipes. (Recorded
+for every kind of machine.) The filter of a pipe
 stays. The statistics do not count it. A box the recipe has no use for does not exist:
 `NotSupported`.
 
@@ -1341,10 +1350,12 @@ there and not the area. It asks for rounds with
 `NeedRounds`, or reports its draw while firing. Projectiles are records with an arrival tick;
 fire and acid are patches that pulse.
 
-A turret counts the enemies it finished off and the health it took off enemies, in `hurt`, through
-which all damage goes; no more is counted than was left. Fire counts for whoever fed it last, a shell
-that lands after its turret is gone for nobody. The tally goes with the turret. The importer starts
-it at zero.
+A turret counts what it finished off and the damage it did, in `hurt`, through which all damage goes:
+after what the victim withstands, but also what goes beyond the health it had left, and whoever it
+hits, walls of its own side included. Fire counts for whoever lit it, on the ground and on a body,
+also while another turret feeds it, and for nobody once that turret is gone; so does a shell that lands
+after its turret is gone. All of that is recorded. The tally goes with the turret. The importer starts
+it at zero. Trees have no health here and are not counted, as they are in the game.
 
 **Damage** is integer health with typed resistances: a flat reduction, then a percentage. Health
 is stored only for damaged bodies and heals in closed form. Death is an effect; the caller
@@ -1420,7 +1431,7 @@ game did, not merely tested.
 
 | Module | What it holds | Checked against the game? |
 |---|---|---|
-| `tp-sim/src/tune.rs` | arms (arrival, lanes, fill wait, overfill), stocks of fuel and packs, drills, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, thrust per unit burnt, which quality comes first in sorting | arms, crafters, drills and labs yes, tick by tick on recorded boxes (`tp-import/tests/machines.rs` holds the shares that agree); each entry says "Measured" or "VERIFY". Burner arms, moving chest-to-chest swings, loaders and most fluid and circuit entries no |
+| `tp-sim/src/tune.rs` | arms (arrival, lanes, fill wait, overfill), stocks of fuel and packs, drills, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, thrust per unit burnt | arms, crafters, drills and labs yes, tick by tick on recorded boxes (`tp-import/tests/machines.rs` holds the shares that agree); each entry says "Measured" or "VERIFY". Burner arms, moving chest-to-chest swings, loaders and most fluid and circuit entries no |
 | `tp-belt/src/geom.rs` | line lengths, side and splitter entry points | yes, partly. Lengths on 180 709 exported pieces; entry points and motion on recorded traces; the splitter queue difference of §7 is open |
 | `tp-rail/src/tuning.rs` | path penalties, re-path interval, search budget, braking factor | no. Penalties are replaced by the player's prototype data; the rest are placeholders |
 | `tp-sim/src/rail.rs`, `mod rule` | overhang, platform footprint, coupling distance, manual trains served, activity rules | only the overhang (73 platforms) |

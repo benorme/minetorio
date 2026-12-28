@@ -151,13 +151,14 @@ impl Combat {
         out.sort_unstable();
     }
 
-    /// Starts a patch, or renews the one that is there.
+    /// Starts a patch, or renews the one that is there, which stays the work of
+    /// whoever started it.
     fn lay(&mut self, mut p: Patch) {
         let s = self.patch_specs[p.spec.idx()];
         p.left = s.pulses;
         if let Some(&i) = self.patch_at.get(&p.key()) {
             let old = &mut self.patches[i];
-            (old.left, old.source, old.power) = (p.left, p.source, p.power);
+            (old.left, old.power) = (p.left, p.power);
             return;
         }
         p.at = self.now + s.interval as u64;
@@ -224,7 +225,7 @@ impl Combat {
             return;
         }
         let health = self.health_of(&b);
-        self.credit(source, b.force, amount.min(health), amount >= health);
+        self.credit(source, amount, amount >= health);
         if amount >= health {
             self.die(victim.id, force);
             return;
@@ -239,15 +240,12 @@ impl Combat {
             }
         }
     }
-    /// Notes with a turret, if it still stands, what it did to an enemy.
-    fn credit(&mut self, source: Ref, victim: u8, dealt: u64, killed: bool) {
-        let Some(s) = self.deref(source).filter(|s| s.kind == Kind::Turret as u8) else { return };
-        let (t, enemy) = (s.part, self.hostile(s.force, victim));
-        if enemy {
-            let t = &mut self.turrets[t];
-            t.dealt = t.dealt.saturating_add(dealt);
-            t.kills = t.kills.saturating_add(killed as u32);
-        }
+    /// Notes with a turret, if it still stands, what it did, to whomever.
+    fn credit(&mut self, source: Ref, dealt: u64, killed: bool) {
+        let Some(t) = self.deref(source).filter(|s| s.kind == Kind::Turret as u8).map(|s| s.part) else { return };
+        let t = &mut self.turrets[t];
+        t.dealt = t.dealt.saturating_add(dealt);
+        t.kills = t.kills.saturating_add(killed as u32);
     }
     /// An idle creature that is hit goes for whoever did it, with its nest.
     fn struck_creature(&mut self, c: u32, source: Ref) {

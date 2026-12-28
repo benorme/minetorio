@@ -47,7 +47,7 @@ pub struct TurretView {
     /// Clock value of the next shot, if it has a target.
     pub ready: Option<u64>,
     pub unfolded: bool,
-    /// Enemies it finished off, and what it took off them, in [`HP`].
+    /// What it finished off, and all the damage it did, in [`HP`].
     pub kills: u32,
     pub dealt: u64,
 }

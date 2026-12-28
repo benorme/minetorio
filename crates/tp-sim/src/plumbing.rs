@@ -828,6 +828,8 @@ impl World {
 
     /// Throw away what a box holds: its part of what is joined to it, or all of
     /// that, and what a machine keeps behind it. It counts as neither made nor used.
+    /// A box that only draws from a pipe or pours into it is no part of it, so the
+    /// pipe beside it keeps what it has. Recorded for each kind of machine.
     pub(crate) fn flush(&mut self, id: EntityId, slot: u8, all: bool) -> Result<(), Reject> {
         let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         // --- rail ---
@@ -836,14 +838,23 @@ impl World {
         }
         let boxes = match slot {
             ANY_BOX => 0..self.fluid_boxes(id),
+            // The one box of a pump has two ends here.
+            0 | 1 if class == Class::Pump => 0..self.fluid_boxes(id),
             b => b as usize..(b as usize + 1).min(self.fluid_boxes(id)),
+        };
+        let protos = self.protos.clone();
+        let plan = self.ents.info(id).map(|i| &protos.plans[i.proto.idx()][..]).unwrap_or(&[]);
+        let apart = |b: usize| match class {
+            Class::Crafter | Class::Drill | Class::Pump => true,
+            Class::Boiler => !plan[b].takes,
+            _ => false,
         };
         let mut found = false;
         for b in boxes {
             // One its recipe does not use has no node.
             let Some(node) = self.pipes.node(id, b) else { continue };
             found = true;
-            self.pipes.net.flush(node, all);
+            self.pipes.net.flush(node, all && !apart(b));
             match class {
                 Class::Crafter => self.crafter_flush(i, b),
                 Class::Drill => self.drill_flush(i, b),

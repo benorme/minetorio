@@ -97,16 +97,20 @@ fn a_chest_is_sorted_as_items_are_displayed() {
     assert!(refused(&mut d).is_empty());
     assert_eq!(seen(&d.world, bin, role::MAIN), full(&TIDY, 40));
 
-    // The limit and filters stay, and count.
+    // The limit and filters stay, and nothing crosses the limit: the lumps' own
+    // slot stays empty while they lie behind it.
     let item = d.world.protos().item("murk-lump").unwrap();
     d.act(ActionKind::SetFilter { entity: bin, role: role::MAIN, slot: 1, item });
     d.act(ActionKind::SetBar { entity: bin, role: role::MAIN, bar: 5 });
     d.act(ActionKind::Sort { entity: bin, role: role::MAIN });
     d.run(1);
-    let mut want = full(&TIDY[..6], 40);
-    want.insert(1, full(&TIDY[6..], 1).remove(0));
-    want.pop();
-    assert_eq!(seen(&d.world, bin, role::MAIN), want);
+    // Before it: the five kinds that lay there. The lumps' slot held one of them,
+    // which had nowhere to go, since no slot was empty.
+    let kinds = |v: &[(String, u8, u32)]| v.iter().map(|s| (s.0.clone(), s.1, s.2)).filter(|s| s.2 > 0).collect::<Vec<_>>();
+    let now = seen(&d.world, bin, role::MAIN);
+    let sorted = |mut v: Vec<(String, u8, u32)>| { v.sort(); v };
+    assert_eq!(sorted(kinds(&now[..5])), sorted(full(&TIDY[..5], 5)));
+    assert_eq!(kinds(&now[5..]), full(&TIDY[5..], 2));
     assert_eq!((d.world.bar(bin, role::MAIN), d.world.filter(bin, role::MAIN, 1)), (Some(5), item));
 
     // Machines have their own places for things, and nothing is nothing.
@@ -198,14 +202,34 @@ fn a_wagon_is_sorted_and_its_train_waits_on() {
     d.run(20);
     assert!(!waits(&d), "sorting is no activity");
 
-    // Two halves and a full stack behind the limit: only once sorted is it full.
+    // Neither is moving the limit, nor a filter; but another item is.
+    for more in [false, true] {
+        let (mut d, _, tub) = halted(WaitCond::Inactivity { ticks: 200 });
+        mess(&mut d, tub);
+        d.run(100);
+        d.act(ActionKind::SetBar { entity: tub, role: role::MAIN, bar: 9 });
+        d.run(50);
+        let item = d.world.protos().item("ash").unwrap();
+        d.act(ActionKind::SetFilter { entity: tub, role: role::MAIN, slot: 7, item });
+        if more {
+            put_at(&mut d, tub, role::MAIN, 5, "ash", PLAIN, 1);
+        }
+        d.run(60);
+        assert_eq!(waits(&d), more);
+    }
+
+    // What lies behind the limit does not come before it.
     let (mut d, _, tub) = halted(WaitCond::Full {});
-    d.act(ActionKind::SetBar { entity: tub, role: role::MAIN, bar: 1 });
+    d.act(ActionKind::SetBar { entity: tub, role: role::MAIN, bar: 2 });
     put_at(&mut d, tub, role::MAIN, 0, "ash", PLAIN, 25);
+    put_at(&mut d, tub, role::MAIN, 1, "ash", PLAIN, 24);
     put_at(&mut d, tub, role::MAIN, 4, "ash", PLAIN, 50);
+    d.act(ActionKind::Sort { entity: tub, role: role::MAIN });
     d.run(100);
     assert!(waits(&d));
-    d.act(ActionKind::Sort { entity: tub, role: role::MAIN });
+    assert_eq!(seen(&d.world, tub, role::MAIN).iter().map(|s| s.2).collect::<Vec<_>>()[..4], [49, 0, 50, 0]);
+    put_at(&mut d, tub, role::MAIN, 0, "ash", PLAIN, 1);
+    put_at(&mut d, tub, role::MAIN, 1, "ash", PLAIN, 50);
     d.run(5);
     assert!(!waits(&d));
 }
@@ -311,7 +335,19 @@ fn a_machine_loses_what_it_keeps_in_the_box_and_goes_on() {
     d.run(500);
     assert!(made(&d) > before, "there is room again");
 
-    // Its supply, of which nothing is left to begin another craft with.
+    // It keeps its supply in a box of its own: with "all", too, the pipe beside it
+    // is not emptied.
+    let (there, mine) = (held(&d, GRUEL), own(&d).0);
+    flush(&mut d, bench, 0, true);
+    let left = held(&d, GRUEL);
+    assert!(left < there && there - left <= mine + 1, "{left} of {there}, {mine} its own");
+    // The same with what it makes.
+    let (there, mine) = (held(&d, ICHOR), own(&d).1);
+    flush(&mut d, bench, 1, true);
+    assert!(held(&d, ICHOR) + mine + 1 >= there, "{} of {there}, {mine} its own", held(&d, ICHOR));
+    // With the pipe emptied as well, nothing is left to begin another craft with.
+    let duct = d.at(0, -1);
+    flush(&mut d, duct, 0, true);
     flush(&mut d, bench, 0, true);
     assert_eq!((own(&d).0, held(&d, GRUEL)), (0, 0));
     d.run(200);
@@ -503,9 +539,9 @@ fn turrets_count_what_they_kill() {
     let done = tally(&d.world, line);
     assert_eq!(dead, 12);
     assert_eq!(done.iter().map(|t| t.0).sum::<u32>(), dead);
-    // Sixteen points each, and a little that they mended meanwhile.
+    // At least the sixteen points each had, and what the last blows were too much.
     let dealt = done.iter().map(|t| t.1).sum::<u64>();
-    assert!((12 * 16 * HP..12 * 20 * HP).contains(&dealt), "{}", dealt / HP);
+    assert!((12 * 16 * HP..12 * 40 * HP).contains(&dealt), "{}", dealt / HP);
     assert!(done[0].0 > 0 && done[1].0 > 0, "{done:?}");
     assert_eq!(done[2], (0, 0), "it has no magazines");
     // It is the turret's own: kept by a save, gone with it.

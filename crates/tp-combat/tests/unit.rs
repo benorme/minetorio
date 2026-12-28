@@ -547,15 +547,22 @@ fn turrets_are_credited_with_what_they_do() {
     assert_eq!(kills, 0);
     // It mends while it is shot at.
     assert!(dealt > 0 && dealt >= full - w.c.health(victim));
-    // Never more than was left, however hard the last blow is.
-    w.c.damage(victim, 0, 10 * full, US, Some(a));
-    let left = tally(&w, a);
-    assert_eq!(left.0, 1);
-    assert!(left.1 > dealt && left.1 <= 2 * full);
-
-    // Neither friends nor those nobody shot count, and nobody else is credited.
+    // All of the last blow counts, however little health was left.
+    w.c.damage(victim, CAUSTIC, 10 * full, US, Some(a));
+    assert_eq!(tally(&w, a), (1, dealt + 10 * full));
+    // What the victim withstands does not. Friends count like enemies.
     let wall = w.c.add_structure(WALL, S, US, at(3, 0), 0);
-    w.c.damage(wall, 0, HP, US, Some(a));
+    let whole = w.c.health(wall);
+    w.c.damage(wall, 0, 20 * HP, US, Some(a));
+    let through = whole - w.c.health(wall);
+    assert!(through > 0 && through < 20 * HP);
+    assert_eq!(tally(&w, a), (1, dealt + 10 * full + through));
+    w.c.damage(wall, HEAT, 5_000 * HP, US, Some(a));
+    let left = tally(&w, a);
+    assert_eq!(left, (2, dealt + 10 * full + through + 5_000 * HP));
+
+    // What nobody shot does not count, and nobody else is credited.
+    let wall = w.c.add_structure(WALL, S, US, at(3, 0), 0);
     let other = w.c.add_nest(BURROW, S, HIVE, at(-90, 0), 0);
     w.c.damage(other, 0, HP, US, None);
     w.c.damage(other, 0, HP, US, Some(wall));
@@ -563,4 +570,38 @@ fn turrets_are_credited_with_what_they_do() {
     w.run(1);
     let w = w.reload();
     assert_eq!(tally(&w, a), left);
+}
+
+/// Recorded with two turrets of the game: a fire stays the work of the one that lit
+/// it while another feeds it, and is nobody's once that one is gone.
+#[test]
+fn a_fire_belongs_to_the_turret_that_lit_it() {
+    let dealt = |w: &World, t| w.c.turret(t).map(|v| v.dealt).unwrap();
+    let spray = |w: &mut World, p| {
+        let t = turret(w, SPRAY, p);
+        w.c.give_rounds(t, TAR, 100_000);
+        t
+    };
+    // What a second one is credited with and what the victim loses meanwhile.
+    let second = |first: bool| {
+        let mut w = world(|d| {
+            tough_and_barren(d);
+            d.bodies[9].heal = 0;
+        });
+        let victim = w.c.add_nest(BURROW, S, HIVE, at(0, -14), 0);
+        if first {
+            let a = spray(&mut w, at(0, 0));
+            w.run(200);
+            assert!(dealt(&w, a) == w.c.max_health(victim) - w.c.health(victim) && dealt(&w, a) > 0);
+            w.c.remove(a);
+        }
+        let b = spray(&mut w, at(4, 0));
+        let before = w.c.health(victim);
+        w.run(400);
+        (dealt(&w, b), before - w.c.health(victim))
+    };
+    let (alone, lost) = second(false);
+    assert_eq!(alone, lost);
+    let (fed, lost) = second(true);
+    assert!(fed > 0 && fed < lost * 4 / 5, "{} of {}", fed / HP, lost / HP);
 }

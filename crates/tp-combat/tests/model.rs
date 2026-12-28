@@ -1220,7 +1220,7 @@ impl Reference {
         let s = self.d.patches[spec];
         let same = |p: &&mut Pa| p.spec == spec && p.force == force && p.host == host && (host.is_some() || p.pos.tile() == pos.tile());
         if let Some(p) = self.patches.v.iter_mut().flatten().find(same) {
-            (p.pulses, p.source, p.power) = (s.pulses, source, power);
+            (p.pulses, p.power) = (s.pulses, power);
             return;
         }
         self.patches.add(Pa { spec, force, source, host, pos, power, pulses: s.pulses, next: self.now + s.interval as u64 });
@@ -1240,9 +1240,9 @@ impl Reference {
         }
         let (id, tag) = (BodyId(w.0 as u32), b.tag);
         if let Some(s) = self.alive(source).cloned() {
-            if s.kind == Kind::Turret && self.hates(s.force, b.force) {
+            if s.kind == Kind::Turret {
                 let t = &mut self.turrets[s.part];
-                (t.dealt, t.kills) = (t.dealt + b.health.min(amount), t.kills + (amount >= b.health) as u32);
+                (t.dealt, t.kills) = (t.dealt + amount, t.kills + (amount >= b.health) as u32);
             }
         }
         if amount >= b.health {

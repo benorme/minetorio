@@ -826,12 +826,12 @@ impl World {
                     return Err(Reject::NotSupported); // robots: see SetStorageFilter
                 }
                 let inv = self.chest_setting(entity, role)?;
-                self.inv.set_filter(&mut self.ents, inv, slot, item);
+                self.rearrange(entity, |w| w.inv.set_filter(&mut w.ents, inv, slot, item));
                 self.changed(entity);
             }
             ActionKind::SetBar { entity, role, bar } => {
                 let inv = self.chest_setting(entity, role)?;
-                self.inv.set_bar(&mut self.ents, inv, bar);
+                self.rearrange(entity, |w| w.inv.set_bar(&mut w.ents, inv, bar));
                 self.changed(entity);
             }
             ActionKind::Sort { entity, role } => self.sort(entity, role)?,
@@ -989,6 +989,13 @@ impl World {
         self.inventory_of(id, r).ok_or(Reject::NotSupported)
     }
 
+    /// Changes the slots of a store, but not what it holds.
+    fn rearrange(&mut self, id: EntityId, change: impl FnOnce(&mut World)) {
+        match self.ents.locate(id) {
+            Some((Class::Stock, i)) => self.stock_rearranged(i, change),
+            _ => change(self),
+        }
+    }
     /// What players may sort: storage, whose slots mean nothing by themselves.
     fn sort(&mut self, id: EntityId, r: InvRole) -> Result<(), Reject> {
         let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
@@ -1001,10 +1008,7 @@ impl World {
         let protos = self.protos.clone();
         if self.inv.sort(inv, |item, quality| protos.signals.sort_key(item, quality)) {
             // There may be more empty slots, but no item came or went.
-            match class {
-                Class::Stock => self.stock_sorted(i),
-                _ => self.inv.wake_remove(&mut self.ents, inv),
-            }
+            self.rearrange(id, |w| w.inv.wake_remove(&mut w.ents, inv));
             self.modules_changed(id, r); // nothing sleeps on trash
         }
         Ok(())

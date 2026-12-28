@@ -66,8 +66,8 @@ pub struct TurretSeen {
     pub draw: u64,
     /// Asked for ammunition and got none.
     pub empty: bool,
-    /// Enemies it finished off since it was built, and what it took off them, in
-    /// [`HP`](crate::combat_protos::HP).
+    /// What it finished off since it was built, friend or foe, and all the damage it
+    /// did, in [`HP`](crate::combat_protos::HP).
     pub kills: u32,
     pub dealt: u64,
 }

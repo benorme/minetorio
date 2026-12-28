@@ -378,14 +378,16 @@ impl World {
         }
     }
 
-    /// The contents of a wagon were put in order. Arms may find room now, and it may
-    /// count as full, but its train has waited no less for that.
-    pub(crate) fn stock_sorted(&mut self, i: usize) {
+    /// Something about the slots of a carriage changes, but nothing comes or goes:
+    /// they are put in order, or get a filter or a bar. Arms may find room, and it
+    /// may count as full, but its train has waited no less for that (recorded for
+    /// all three).
+    pub(crate) fn stock_rearranged(&mut self, i: usize, change: impl FnOnce(&mut World)) {
         let c = self.rails.stock[i];
         if c.berthed {
             cancel_link(&mut self.ents, &mut self.inv, c.id, 1);
         }
-        self.inv.wake_remove(&mut self.ents, c.main);
+        change(self);
         if c.berthed {
             self.listen(i);
             self.rails.nets[c.surface.idx()].rail.touch(c.train, false);
