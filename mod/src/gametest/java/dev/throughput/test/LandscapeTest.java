@@ -16,6 +16,7 @@ import dev.throughput.world.Surfaces;
 import dev.throughput.world.Terrain;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
@@ -25,11 +26,13 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -40,6 +43,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 	/** Nobody the game knows: the core wants every action of a player numbered, and these are not the player's. */
 	private static final int TESTER = 60_000;
 	private static int seq;
+	/** From a block of water: planks in it, and on the way to the land a tower and a pit. Filled in by {@link #lake}. */
+	private static final List<BlockPos> TOUCHED = new ArrayList<>();
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
 
@@ -60,8 +65,13 @@ public final class LandscapeTest implements FabricClientGameTest {
 			mc.options.broadcastOptions();
 		});
 
+		TestWorldSave save;
+		BlockPos shore = null;
+		int surface;
+
 		try (TestSingleplayerContext g = context.worldBuilder().create()) {
 			this.game = g;
+			save = g.getWorldSave();
 			command("gamemode spectator @a");
 			command("weather clear");
 			command("throughput open " + factory);
@@ -78,10 +88,51 @@ public final class LandscapeTest implements FabricClientGameTest {
 				planet(name);
 			}
 
+			surface = g.getServer().computeOnServer(s -> surface(SimHost.active(), "nauvis"));
+
 			if (only.contains("nauvis")) {
-				lake(this.game.getServer().computeOnServer(s -> surface(SimHost.active(), "nauvis")));
+				shore = lake(surface);
+				touch(surface, shore);
 			}
 		}
+
+		if (shore != null) {
+			try (TestSingleplayerContext g = save.open()) {
+				this.game = g;
+				kept(surface, shore);
+			}
+		}
+	}
+
+	/** What a player digs and builds on the ground and in a lake: the height maps follow. */
+	private void touch(int surface, BlockPos water) {
+		ask(surface, (h, l) -> {
+			for (BlockPos p : TOUCHED) {
+				l.setBlock(water.offset(p), planks(p) ? Blocks.OAK_PLANKS.defaultBlockState() : Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+			}
+
+			return null;
+		});
+		this.context.waitTicks(20);
+		kept(surface, water);
+	}
+
+	private static boolean planks(BlockPos touched) {
+		return touched.getY() > 0 || touched.equals(BlockPos.ZERO);
+	}
+
+	/** That it is all still there, and the height maps are right. */
+	private void kept(int surface, BlockPos water) {
+		go("execute in " + Surfaces.dimension(surface).identifier() + " run ", surface, water.getX(), Surfaces.PART_Y + 8, water.getZ(), 0, 40, 60);
+		ask(surface, (h, l) -> {
+			for (BlockPos p : TOUCHED) {
+				BlockState is = l.getBlockState(water.offset(p));
+				check(planks(p) ? is.is(Blocks.OAK_PLANKS) : is.isAir(), "what a player did at " + p + " is still so, and not " + is);
+			}
+
+			heights(l, "touched");
+			return null;
+		});
 	}
 
 	private void command(String line) {
@@ -254,7 +305,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 	}
 
 	/** What the core calls water stays water, whatever is done to it, and what it calls land is land. */
-	private void lake(int surface) {
+	private BlockPos lake(int surface) {
 		int[] at = ask(surface, (h, l) -> shore(h, surface));
 		String in = "execute in " + Surfaces.dimension(surface).identifier() + " run ";
 		int tx = at[0] + at[2] * 6;
@@ -361,6 +412,17 @@ public final class LandscapeTest implements FabricClientGameTest {
 		check(this.context.computeOnClient(mc -> Interaction.ghost(mc) != null), "a pump can be pointed at water");
 		shot("nauvis-pump");
 		Throughput.LOG.info("LAKE all well");
+
+		// Two tiles inland, where nothing stands.
+		int back = Scale.block(-2 - 6);
+		TOUCHED.add(BlockPos.ZERO);
+
+		for (int up = 1; up <= 4; up++) {
+			TOUCHED.add(new BlockPos(at[2] * back, up, at[3] * back));
+			TOUCHED.add(new BlockPos(at[2] * back + at[3], 1 - up, at[3] * back + at[2]));
+		}
+
+		return top;
 	}
 
 	private void go(String in, int surface, double x, double y, double z, float yaw, float pitch, int ticks) {
