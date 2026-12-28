@@ -905,9 +905,9 @@ hubs and silos resist); that an asteroid spends all its health on the first tile
 that only the platform's speed counts, not the asteroid's own.
 
 **Asteroids at rest** come at a third of the rate that a location states, whatever the width of
-the platform (`Tuning::rest_scale_q16`). That is measured, not read: with it six of seven
-platforms at rest in a real save keep about the number of chunks the save shows. The seventh had
-fresh pieces of shot asteroids around it. The rate under way is not checked.
+the platform (`Tuning::rest_scale_q16`). That is measured, not read: with it four of
+the seven platforms at rest in one real save keep the number of chunks the save shows, two keep
+fewer (35 for 43, 32 for 45), and one far fewer (12 for 39, perhaps pieces of shot asteroids). The rate under way is not checked.
 
 **Not carried over:** items adrift around a platform, damaged tiles, the exact arrival of a pod
 in flight (it is worked out from its state), and that a hub goes on asking for what its ghosts

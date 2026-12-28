@@ -60,9 +60,9 @@ record! {
         pub spawn_scale_q16: u32,
         /// Tables of routes are per this many tiles of field width. VERIFY.
         pub spawn_width: u32,
-        /// Multiplies the rates of a location, whatever the width. Measured: six
-        /// platforms at rest in a real save have about as many chunks around
-        /// them as this gives, wide ones no more than others.
+        /// Multiplies the rates of a location, whatever the width. Fitted to
+        /// the chunks around seven platforms at rest in one real save, where
+        /// wide ones have no more than others. VERIFY.
         pub rest_scale_q16: u32,
         pub spawns_per_tick: u32,
         /// Per platform; nothing appears above it.
