@@ -435,7 +435,7 @@ def outlets(d):
         s.chest(x, y, name="out")["look"] = 1200
         yield s.done()
     for belt in (BELTS[0], BELTS[2]):
-        s, x, y = start("recycler", "too-much-for-" + belt, "onto a belt that cannot take it all", item=quick)
+        s, x, y = start("recycler", "too-much-for-" + belt, "onto a %s that cannot take it all" % plain(belt), item=quick)
         across(s, x, y, E, belt)
         s.wrong = (next(t for t in s.things if t["is"] == belt), {"is": BELTS[1]}, "all")
         yield s.done()
@@ -444,10 +444,10 @@ def outlets(d):
     c["bar"], c["look"] = 1, 1200
     yield s.done()
     for d_ in (E, S, W):
-        s, x, y = start("recycler", "chest-facing-" + {E: "east", S: "south", W: "west"}[d_], "into a chest, turned", d_=d_, ticks=(MINUTE,))
+        s, x, y = start("recycler", "chest-facing-" + {E: "east", S: "south", W: "west"}[d_], "into a chest, turned " + {E: "east", S: "south", W: "west"}[d_], d_=d_, ticks=(MINUTE,))
         s.chest(x, y, name="out")["look"] = 1200
         yield s.done()
-        s, x, y = start("recycler", "belt-facing-" + {E: "east", S: "south", W: "west"}[d_], "onto a belt that passes, turned", d_=d_, ticks=(MINUTE,))
+        s, x, y = start("recycler", "belt-facing-" + {E: "east", S: "south", W: "west"}[d_], "onto a belt that passes, turned " + {E: "east", S: "south", W: "west"}[d_], d_=d_, ticks=(MINUTE,))
         across(s, x, y, (d_ + 4) % 16)
         yield s.done()
     # Into machines: all of it wanted, one of three kinds wanted, and taken apart again.
