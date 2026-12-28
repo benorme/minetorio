@@ -5,6 +5,7 @@ import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.screen.SimScreen;
+import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.nat.Circuit;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
@@ -12,6 +13,7 @@ import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Requests;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
@@ -21,8 +23,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -69,16 +76,28 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		this.input = context.getInput();
 		this.input.resizeWindow(1280, 800);
 		String factory = System.getProperty("throughput.test.screens");
+		String menus = System.getProperty("throughput.test.menus");
 
 		try (TestSingleplayerContext g = context.worldBuilder().create()) {
 			this.game = g;
 			command("gamemode creative @a");
 
-			if (factory == null) {
+			if (menus != null) {
+				String[] worlds = menus.split(",");
+				open(worlds[0]);
+				showroom();
+
+				if (worlds.length > 1) {
+					open(worlds[1]);
+					menus();
+				}
+			} else if (factory == null) {
 				open(Path.of("../../../src/test/resources/circuits.tps").toAbsolutePath().normalize().toString());
 				circuits();
+				scene("slots of circuits", this::everySlot);
 				open(Path.of("../../../src/test/resources/line.tps").toAbsolutePath().normalize().toString());
-				scene("power", () -> power("power", 700));
+				scene("slots of a line", this::everySlot);
+				scene("pole", () -> pole("pole"));
 			} else {
 				open(factory);
 				real();
@@ -164,8 +183,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		throw new AssertionError("no " + what + " among " + of + " of its class, such as " + some);
 	}
 
-	/** Hovers over it, looks down at it and presses the use key. */
-	private void visit(int id) {
+	/** Hovers over it and looks down at it. */
+	private void hover(int id) {
 		EntityDetail d = entity(id);
 		Protos.EntityProto p = SimHost.active().protos().entity(d.entity().proto());
 		double x = d.entity().x() / 256.0;
@@ -180,6 +199,11 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			mc.player.getAbilities().flying = true;
 			mc.player.setDeltaMovement(0, 0, 0);
 		});
+	}
+
+	/** Uses it, as a player does. */
+	private void visit(int id) {
+		hover(id);
 
 		try {
 			this.context.waitFor(mc -> Interaction.target() != null && Interaction.target().entity().id() == id, 100);
@@ -458,7 +482,6 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		Draws draws = this.context.computeOnClient(mc -> watched());
 		command("clear @a");
 		visit(id);
-		press("tab:Contents");
 		away();
 		int before = this.context.computeOnClient(mc -> draws.last);
 		double took = layout();
@@ -519,8 +542,6 @@ public final class ScreensClientTest implements FabricClientGameTest {
 					&& d.part(Part.LOGISTIC_CHEST).sections().stream().anyMatch(s -> !s.filters.isEmpty()));
 			visit(id);
 			away();
-			shot("requester-contents");
-			press("tab:Requests");
 			List<Requests.Section> was = part(id, Part.LOGISTIC_CHEST).sections();
 			int s = 0;
 
@@ -529,8 +550,12 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			}
 
 			int k = s;
+			press(dev.throughput.Names.of(dev.throughput.Names.Kind.ITEM, SimHost.active().protos().items.get(was.get(k).filters.getFirst().item).name()).getString());
 			type("min " + s + ".0", "123");
 			until("a request", () -> part(id, Part.LOGISTIC_CHEST).sections().get(k).filters.getFirst().min == 123);
+			away();
+			shot("request");
+			press("Close");
 			boolean exact = part(id, Part.LOGISTIC_CHEST).rules().exact;
 			press("Exact counts");
 			until("a rule", () -> part(id, Part.LOGISTIC_CHEST).rules().exact != exact);
@@ -540,7 +565,6 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		scene("storage", () -> {
 			int id = find("a storage chest", Layout.CLASS_CHEST, d -> d.has(Part.LOGISTIC_CHEST) && d.part(Part.LOGISTIC_CHEST).mode() == Part.LogisticChest.STORAGE);
 			visit(id);
-			press("tab:Robots");
 			press("Storage filter");
 			this.input.typeChars("iron");
 			this.context.waitTicks(3);
@@ -625,20 +649,180 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			press("Stop");
 			until("no research", () -> part(id, Part.RESEARCH).current() == -1);
 		});
-		scene("power-real", () -> power("power-real", 100));
+		scene("pole-real", () -> pole("pole-real"));
 	}
 
-	/** On the network of the first pole, after watching it for a while. */
-	private void power(String name, int ticks) {
-		int id = find("a pole", Layout.CLASS_POLE, d -> d.fact(Layout.FACT_NETWORK, -1) >= 0);
-		visit(id);
-		press("tab:Power");
-		press("How far back", InputConstants.MOUSE_BUTTON_RIGHT);
-		this.context.waitTicks(ticks);
-		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre("How far back")), "graph");
-		this.input.moveCursor(0, 180);
-		this.context.waitTicks(3);
+	/** A click on a pole ends in the statistics of its network. */
+	private void pole(String name) {
+		int id = find("a pole", Layout.CLASS_POLE, d -> d.fact(Layout.FACT_NETWORK, -1) >= 0 && !d.has(Part.SIGNALS));
+		hover(id);
+		this.context.waitFor(mc -> Interaction.target() != null && Interaction.target().entity().id() == id, 100);
+		this.input.pressKey(o -> o.keyUse);
+		this.context.waitFor(mc -> mc.gui.screen() instanceof StatisticsScreen s && s.ready(), 400);
+		this.context.waitTicks(20);
 		shot(name);
+	}
+
+	// ---- every machine ----
+
+	private void size(int w, int h, int scale) {
+		this.input.resizeWindow(w, h);
+		this.context.runOnClient(mc -> {
+			mc.options.guiScale().set(scale);
+			mc.resizeGui();
+		});
+		this.context.waitTicks(4);
+	}
+
+	/** Opens it without having to hit it with the crosshair, which small and hollow things make hard. */
+	private void open(int id) {
+		hover(id);
+		this.game.getServer().runOnServer(s -> OpenPayload.handle(new OpenPayload(id), s.getPlayerList().getPlayers().getFirst()));
+	}
+
+	/** One of each kind of thing in the world: whatever slots the core gives it can be seen on its screen, if need be by scrolling. */
+	private void everySlot() {
+		Map<Integer, Integer> kinds = new TreeMap<>();
+		int n = SimHost.active().stats().entities() * 2;
+
+		for (int id = 0; id < n; id++) {
+			EntityDetail d = entity(id);
+
+			if (d != null && d.surface() == 0) {
+				kinds.putIfAbsent(d.entity().proto(), id);
+			}
+		}
+
+		List<String> wrong = new ArrayList<>();
+		int slots = 0;
+
+		for (int id : kinds.values()) {
+			String name = SimHost.active().protos().entity(entity(id).entity().proto()).name();
+			Set<String> given = new TreeSet<>();
+			entity(id).inventories().forEach(i -> IntStream.range(0, i.slots().size()).forEach(k -> given.add(i.role() + "." + k)));
+
+			if (given.isEmpty()) {
+				continue;
+			}
+
+			slots += given.size();
+			open(id);
+
+			try {
+				shows(id);
+			} catch (AssertionError e) {
+				wrong.add(name + ": no screen, but slots " + given);
+				continue;
+			}
+
+			for (int[] size : new int[][] {{960, 720, 3}, {1280, 800, 3}}) {
+				size(size[0], size[1], size[2]);
+				Set<String> hidden = new TreeSet<>(given);
+				hidden.removeAll(seen(id));
+
+				if (!hidden.isEmpty()) {
+					wrong.add(name + " at " + size[0] + " x " + size[1] + ": " + hidden);
+					shot("hidden-" + name + "-" + size[0]);
+				}
+			}
+
+			close();
+		}
+
+		log("slots: " + kinds.size() + " kinds, " + slots + " slots");
+		check(wrong.isEmpty(), String.join("\n", wrong));
+	}
+
+	/** Every slot that comes into sight on the way down the page. */
+	private Set<String> seen(int id) {
+		Set<String> seen = new TreeSet<>();
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).middle()), "the page");
+
+		for (int down = 0, before = -1; down < 60 && (down < 3 || seen.size() > before); down++) {
+			before = seen.size();
+			seen.addAll(this.context.computeOnClient(mc -> {
+				List<String> now = new ArrayList<>();
+
+				for (EntityDetail.Inventory i : ThroughputClient.sim().detail(id).inventories()) {
+					for (int k = 0; k < i.slots().size(); k++) {
+						if (((SimScreen) mc.gui.screen()).slotCentre(i.role(), k) != null) {
+							now.add(i.role() + "." + k);
+						}
+					}
+				}
+
+				return now;
+			}));
+			this.input.scroll(-1);
+			this.context.waitTick();
+		}
+
+		this.input.scroll(100);
+		return seen;
+	}
+
+	/** The same screen in a middle, a small and a large window. */
+	private void sizes(String name) {
+		for (int[] size : new int[][] {{960, 720, 3}, {1920, 1080, 3}, {1280, 800, 3}}) {
+			size(size[0], size[1], size[2]);
+			away();
+			shot("menu-" + name + "-" + size[0]);
+		}
+	}
+
+	private static int proto(String name) {
+		return IntStream.range(0, SimHost.active().protos().entities.size()).filter(i -> SimHost.active().protos().entity(i).name().equals(name)).findFirst().orElse(-1);
+	}
+
+	private void showroom() {
+		scene("every slot", this::everySlot);
+		scene("burner arm", () -> {
+			int id = find("a burner arm", Layout.CLASS_INSERTER, d -> d.inventory(Layout.ROLE_FUEL) != null);
+			hold(id, "coal");
+			slot(Layout.ROLE_FUEL, 0, InputConstants.MOUSE_BUTTON_RIGHT);
+			until("its fuel", () -> carried() == 4);
+			aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).playerSlotCentre(27)), "the hotbar");
+			this.input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			press("At most at once");
+			sizes("burner-arm");
+		});
+	}
+
+	// ---- pictures of the menus in a real factory ----
+
+	private void menus() {
+		scene("assembler", () -> {
+			int id = find("an assembler", Layout.CLASS_CRAFTER, d -> d.status() == Layout.STATUS_WORKING && d.has(Part.RECIPES) && d.inventory(Layout.ROLE_INPUT) != null
+					&& d.inventory(Layout.ROLE_INPUT).slots().size() >= 3 && d.inventory(Layout.ROLE_MODULES) != null && d.bonusProgress() > 0);
+			visit(id);
+			sizes("assembler");
+			press("Change");
+			sizes("recipes");
+			this.input.typeChars("plate");
+			this.context.waitTicks(3);
+			away();
+			shot("menu-recipes-search");
+		});
+		scene("furnace", () -> {
+			visit(find("a furnace", Layout.CLASS_CRAFTER, d -> d.status() == Layout.STATUS_WORKING && !d.has(Part.RECIPES)));
+			sizes("furnace");
+		});
+		scene("arm", () -> {
+			visit(find("an arm with filters", Layout.CLASS_INSERTER, d -> d.fact(Layout.FACT_FILTERING, 0) != 0 && d.fact(Layout.FACT_HAND_LIMIT, 0) > 0
+					&& d.inventory(Layout.ROLE_MAIN).slots().stream().anyMatch(s -> s.filter() >= 0 || s.item() >= 0)));
+			sizes("arm");
+		});
+		scene("chest", () -> {
+			visit(find("a chest", Layout.CLASS_CHEST, d -> !d.has(Part.LOGISTIC_CHEST) && d.inventory(Layout.ROLE_MAIN).slots().size() >= 40
+					&& d.inventory(Layout.ROLE_MAIN).bar() < d.inventory(Layout.ROLE_MAIN).slots().size() && d.inventory(Layout.ROLE_MAIN).slots().getFirst().count() > 0));
+			sizes("chest");
+		});
+		scene("requester", () -> {
+			visit(find("a requester chest", Layout.CLASS_CHEST, d -> d.has(Part.LOGISTIC_CHEST) && d.part(Part.LOGISTIC_CHEST).mode() == Part.LogisticChest.REQUESTER
+					&& d.part(Part.LOGISTIC_CHEST).sections().stream().anyMatch(s -> s.filters.size() > 2)));
+			sizes("requester");
+		});
+		scene("pole", () -> pole("menu-pole"));
 	}
 
 	private int carried() {

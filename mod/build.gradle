@@ -190,6 +190,15 @@ if (project.hasProperty('screens')) {
 	}
 }
 
+// `-Pmenus=<tp-cli showroom .tps>[,<factory .tps>]` looks for every slot of every machine, and takes pictures of the menus.
+if (project.hasProperty('menus')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.menus=${project.property('menus')}"
+		vmArg '-Dthroughput.test.only=ScreensClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pstatistics=<file.tps>` photographs every page of the statistics of a real factory.
 if (project.hasProperty('statistics')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {

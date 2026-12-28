@@ -24,7 +24,7 @@ final class Icons {
 		}
 	}
 
-	/** {@code marks} are the notches of its quality. */
+	/** {@code marks} are the diamonds of its quality, at the lower left: three in a row, and the others above them. */
 	record Item(ItemStack stack, int marks) implements Icon {
 		@Override
 		public void draw(GuiGraphicsExtractor g, Font font, int x, int y) {
@@ -34,13 +34,23 @@ final class Icons {
 		@Override
 		public void over(GuiGraphicsExtractor g, int x, int y) {
 			for (int i = 0; i < this.marks; i++) {
-				g.fill(x + i * 3, y + 12, x + 3 + i * 3, y + 16, 0xFF373737);
-				g.fill(x + i * 3, y + 13, x + 2 + i * 3, y + 16, NOTCH);
+				diamond(g, x + i % 3 * 3, y + 12 - i / 3 * 3, 2, 0xFF2A2433);
+			}
+
+			for (int i = 0; i < this.marks; i++) {
+				diamond(g, x + 1 + i % 3 * 3, y + 13 - i / 3 * 3, 1, BETTER);
 			}
 		}
 	}
 
-	private static final int NOTCH = 0xFFF0D060;
+	private static final int BETTER = 0xFFC9A0FF;
+
+	/** {@code r} pixels from its middle to each corner. */
+	private static void diamond(GuiGraphicsExtractor g, int x, int y, int r, int color) {
+		for (int i = -r; i <= r; i++) {
+			g.fill(x + Math.abs(i), y + r + i, x + 2 * r + 1 - Math.abs(i), y + r + i + 1, color);
+		}
+	}
 
 	static final Icon NONE = (g, f, x, y) -> {
 	};
@@ -67,7 +77,6 @@ final class Icons {
 			return NONE;
 		}
 
-		// Better qualities get a notch each.
 		int marks = quality == p.baseQuality || quality >= p.qualities.size() ? 0 : Math.clamp(p.qualities.get(quality).level(), 1, 5);
 		return new Item(Throughput.stack(p, item, p.baseQuality, 1), marks);
 	}
@@ -85,12 +94,12 @@ final class Icons {
 		return (g, f, x, y) -> g.blitSprite(GuiPipeline.TEXTURED, ItemIcons.byName(name), x, y, 16, 16);
 	}
 
-	/** As many notches as things of that quality have, large. */
+	/** As many diamonds as things of that quality have, large; a grey one for the ordinary. */
 	static Icon grade(Protos p, int quality) {
 		int n = quality == p.baseQuality ? 0 : Math.clamp(p.qualities.get(quality).level(), 1, 5);
 		return (g, f, x, y) -> {
 			for (int i = 0; i < Math.max(1, n); i++) {
-				g.fill(x + 1 + i * 3, y + 5, x + 3 + i * 3, y + 11, n == 0 ? 0xFFA0A0A0 : NOTCH);
+				diamond(g, x + 8 - 5 * Math.clamp(n, 1, 3) / 2 + i % 3 * 5, y + (n > 3 ? 8 : 5) - i / 3 * 5, 2, n == 0 ? 0xFFA0A0A0 : BETTER);
 			}
 		};
 	}

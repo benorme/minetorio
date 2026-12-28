@@ -84,6 +84,9 @@ pub fn showroom(mut args: Args) -> Outcome {
         b.tiles(s, cx, cy, &[TileId(land as u16); 1024]);
     }
     let left_out = [Class::Inert, Class::Track, Class::RailSignal, Class::Stock, Class::Wall, Class::Nest, Class::Tree];
+    // Each machine gets the recipe with the most parts of those it can make.
+    let mut recipes: Vec<_> = protos.recipes.iter().enumerate().map(|(i, (_, r))| (r.ingredients.len(), i)).collect();
+    recipes.sort_by_key(|&(parts, i)| (std::cmp::Reverse(parts), i));
     let (mut x, mut y, mut deep, mut n) = (4, 4, 0, 0);
     for (i, (name, p)) in protos.entities.iter().enumerate() {
         let id = EntityProtoId(i as u16);
@@ -97,7 +100,12 @@ pub fn showroom(mut args: Args) -> Outcome {
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
         let info = EntityInfo { pos, proto: id, surface: s, dir: Dir(0), quality: protos.plain(), force };
         match b.entity(info) {
-            Ok(_) => n += 1,
+            Ok(e) => {
+                n += 1;
+                if protos.class_of(id) == Class::Crafter {
+                    recipes.iter().any(|&(_, r)| b.recipe(e, RecipeId(r as u16), protos.plain()));
+                }
+            }
             Err(e) => println!("{name}: {e:?}"),
         }
         (x, deep) = (x + w + 3, deep.max(h));
