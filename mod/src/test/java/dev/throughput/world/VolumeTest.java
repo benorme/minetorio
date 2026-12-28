@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParser;
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Protos;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +71,45 @@ class VolumeTest {
 		assertEquals(0, Volume.quarters(v.at(0, 0), 2 * Scale.BLOCKS_PER_TILE), "nothing two tiles above its foot");
 		assertEquals(0, Volume.quarters(v.at(Scale.block(2), 0), 0), "nothing under its top");
 		assertTrue(Volume.height(v.at(Scale.block(2), 0)) > Scale.BLOCKS_PER_TILE);
+	}
+
+	/** The art says how wide and high the square is that one bumps into; the footprint must have room for it wherever the rock lies. */
+	@Test
+	void aRockIsSolidWhereItLies() {
+		int rocks = 0;
+
+		for (String name : ModelInfo.families().get("rocks")) {
+			ModelInfo m = ModelInfo.of(name);
+			Protos.EntityProto p = new Protos.EntityProto(name, m.w(), m.h(), 1, 0, 0, 0, 0);
+			Volume v = Volume.filled(p);
+			rocks++;
+
+			for (int i = 0; i < 500; i++) {
+				ChunkData.Entity e = new ChunkData.Entity(1, 0, i * 977 - 200_000, i * 1361 - 300_000, 0, 0, 0);
+				int[] square = m.solid()[m.wild().look(e.x(), e.z(), 0)];
+				double wide = square[0] * m.wild().scale(e.x(), e.z()) / 16;
+				double high = square[1] * m.wild().scale(e.x(), e.z()) / 16;
+				int x0 = Scale.block(e.minX(p));
+				int z0 = Scale.block(e.minZ(p));
+				int full = 0;
+
+				for (int b = 0; b < Scale.block(p.w()) * Scale.block(p.h()); b++) {
+					long column = v.column(e, p, x0 + b % Scale.block(p.w()), z0 + b / Scale.block(p.w()));
+					assertTrue(Volume.quarters(column, 0) > 0, "every block of it answers to the rock: " + name);
+
+					if (column != 1) {
+						full++;
+						assertEquals(high, Volume.height(column) - 1 + Volume.quarters(column, Volume.height(column) - 1) / 4.0, 0.13, name);
+					}
+				}
+
+				int side = (int) Math.round(Math.sqrt(full));
+				assertTrue(Math.abs(side - wide) < 1.01 && full > 0 && full >= (side - 1) * side, name + " is " + full + " blocks for a square of " + wide);
+				assertEquals(high, v.top(e), 0.13, name);
+			}
+		}
+
+		assertEquals(17, rocks);
 	}
 
 	@Test

@@ -24,14 +24,16 @@ import javax.imageio.ImageIO;
 import net.minecraft.core.Direction;
 import net.minecraft.util.GsonHelper;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What the server side needs to know of a {@code tpmodel}: its size, its shape
  * codes and its colour from afar. Read from the mod's own jar, so both sides
- * of a connection agree.
+ * of a connection agree. {@code solid} is there for a rock: for each of its looks how
+ * wide and how high the square in its middle is that one cannot walk into, 16 to a block.
  */
 public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look, float scale,
-		List<ModelBox> boxes) {
+		List<ModelBox> boxes, @Nullable Wild wild, int @Nullable [][] solid) {
 	private static final Map<String, Optional<ModelInfo>> CACHE = new ConcurrentHashMap<>();
 
 	/** The art generator's name for its group, or "". */
@@ -109,6 +111,8 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		boolean arm = false;
 		boolean animated = false;
 		float unit = ModelBox.unit(m);
+		Wild wild = Wild.read(m);
+		int[][] solid = wild == null || !m.has("solid") ? null : solid(m.getAsJsonObject("solid"), wild.looks());
 		List<ModelBox> boxes = new ArrayList<>();
 		Set<String> reaching = new HashSet<>();
 
@@ -126,7 +130,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 				ModelBox box = ModelBox.read(b.getAsJsonObject(), unit);
 
 				// One walks through the leaves of a tree, not through its trunk.
-				if (!reaches && (!m.has("wild") || thick(box))) {
+				if (!reaches && solid == null && (wild == null || thick(box))) {
 					boxes.add(box);
 				}
 			}
@@ -148,7 +152,18 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 
 		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (int) Math.ceil(m.get("height").getAsInt() * unit / ModelBox.UNITS),
 				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes),
-				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m), scale, List.copyOf(boxes));
+				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m), scale, List.copyOf(boxes), wild, solid);
+	}
+
+	private static int[][] solid(JsonObject o, int looks) {
+		int[][] out = new int[looks][];
+
+		for (int i = 0; i < looks; i++) {
+			JsonArray a = o.getAsJsonArray(Integer.toString(i));
+			out[i] = new int[] {a.get(0).getAsInt(), a.get(1).getAsInt()};
+		}
+
+		return out;
 	}
 
 	private static boolean thick(ModelBox b) {

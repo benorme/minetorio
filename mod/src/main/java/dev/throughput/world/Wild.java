@@ -1,0 +1,58 @@
+package dev.throughput.world;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import net.minecraft.util.GsonHelper;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * How things stand that grew or fell where they are, off the grid: in how many directions
+ * one may face, from how small to how big it is, and how many looks it has, all by its
+ * place as the core holds it, in 1/256 tile. The rule is the art's ({@code laying.py}).
+ */
+public record Wild(int turns, float least, float most, int looks) {
+	/** How far from the middle of its footprint one may stand, in tiles either way: so it stays in the blocks that are solid. */
+	private static final float STRAY = 0.25f;
+
+	/** What {@code wild} says in a model, or null if it stands as it was drawn. */
+	public static @Nullable Wild read(JsonObject model) {
+		JsonObject o = GsonHelper.getAsJsonObject(model, "wild", null);
+
+		if (o == null) {
+			return null;
+		}
+
+		JsonArray scale = o.getAsJsonArray("scale");
+		return new Wild(o.get("turns").getAsInt(), scale.get(0).getAsFloat(), scale.get(1).getAsFloat(), GsonHelper.getAsInt(o, "looks", 1));
+	}
+
+	/** Which of its directions it faces, clockwise. */
+	public int turn(int px, int pz) {
+		return (hash(px, pz, 23) >>> 4) % this.turns;
+	}
+
+	public float scale(int px, int pz) {
+		return this.least + (this.most - this.least) * (hash(px, pz, 24) >>> 4 & 255) / 255;
+	}
+
+	/** Which of its looks it wears, {@code shape} being what the core says of it; of a thing with one look, as a tree, that is all. */
+	public int look(int px, int pz, int shape) {
+		return this.looks == 1 ? shape : ((hash(px, pz, 25) >>> 4) + shape) % this.looks;
+	}
+
+	/** Where in its tile the core has it, drawn together so that it stays in the middle half; in tiles from the middle. */
+	public static float stray(int at) {
+		return ((at & 255) / 256f - 0.5f) * 2 * STRAY;
+	}
+
+	/** As the art's {@code hash_}, so that both choose the same. */
+	public static int hash(int a, int b, int c) {
+		int h = 0x811C9DC5;
+		h = (h ^ a & 0xFFFF) * 16777619;
+		h = (h ^ b & 0xFFFF) * 16777619;
+		h = (h ^ c & 0xFFFF) * 16777619;
+		h ^= h >>> 13;
+		h *= 0x5BD1E995;
+		return h ^ h >>> 15;
+	}
+}

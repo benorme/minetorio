@@ -28,8 +28,8 @@ It holds:
   The ground is Minecraft's own: water one swims in with lakes up to 14 blocks deep, lava, grass, sand and rock
   mixed inside a tile, solid below, each planet with its own look, sky, fog and weather; hills and seas past the
   explored edge (`docs/DESIGN.md` §15, "Natural ground").
-  Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, ore and wells").
-  Still in old art: rocks, cliffs, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
+  Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").
+  Still in old art: cliffs, ruins, creatures. Attackers are not drawn at all (the frame does not carry them).
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
   `laying.json`), not drawn from their models. Concrete, stone path, foundation, ice platform and soils have

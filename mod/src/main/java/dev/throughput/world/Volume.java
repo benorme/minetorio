@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Which blocks above its footprint a machine fills, so that it is as solid and
@@ -30,6 +31,8 @@ public final class Volume {
 	private final int h;
 	/** Per block of it, row by row: how many quarters of each level are filled, lowest first. */
 	private final long[] fill;
+	/** Of a rock, which fills other blocks wherever it lies; null for all else. */
+	private @Nullable ModelInfo rock;
 	/** The block to stand there, by quarters less one. */
 	BlockState[] states;
 
@@ -62,13 +65,54 @@ public final class Volume {
 		return top;
 	}
 
+	/** The same for one of them. */
+	public double top(ChunkData.Entity e) {
+		return this.rock == null ? top() : rockHeight(e) / 4.0;
+	}
+
+	/** Height of a rock in quarters of a block. */
+	private int rockHeight(ChunkData.Entity e) {
+		Wild wild = this.rock.wild();
+		return Math.max(1, Math.round(this.rock.solid()[wild.look(e.x(), e.z(), e.shape())][1] * wild.scale(e.x(), e.z()) / 4));
+	}
+
+	/** What a rock fills over a block of its footprint: those whose middle lies in the square that is solid, and at least the one in its own middle. */
+	private long rock(ChunkData.Entity e, int cx, int cz) {
+		Wild wild = this.rock.wild();
+		float half = Math.max(0.5f, this.rock.solid()[wild.look(e.x(), e.z(), e.shape())][0] * wild.scale(e.x(), e.z()) / 32);
+		float dx = cx + 0.5f - this.w / 2f - Wild.stray(e.x()) * Scale.BLOCKS_PER_TILE;
+		float dz = cz + 0.5f - this.h / 2f - Wild.stray(e.z()) * Scale.BLOCKS_PER_TILE;
+
+		if (Math.abs(dx) > half || Math.abs(dz) > half) {
+			return 1;
+		}
+
+		long column = 0;
+
+		for (int y = 0, left = rockHeight(e); left > 0 && y < LEVELS; y++, left -= 4) {
+			column |= (long) Math.min(left, 4) << y * BITS;
+		}
+
+		return column;
+	}
+
 	public static Volume of(Protos.EntityProto p) {
 		return CACHE.computeIfAbsent(p, Volume::make);
 	}
 
 	private static Volume make(Protos.EntityProto p) {
+		Volume v = filled(p);
+		ModelInfo m = ModelInfo.of(p.name());
+		Look look = m == null ? Look.plain() : m.look();
+		v.states = PartBlock.swims(p) ? PartBlock.bodiless(look) : PartBlock.states(look);
+		return v;
+	}
+
+	/** Without the blocks to stand there. */
+	static Volume filled(Protos.EntityProto p) {
 		Volume v = new Volume(p.w(), p.h());
 		ModelInfo m = ModelInfo.of(p.name());
+		v.rock = m != null && m.solid() != null ? m : null;
 		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || p.name().contains("rail") && m == null;
 
 		if (m != null && !flat) {
@@ -91,8 +135,6 @@ public final class Volume {
 			}
 		}
 
-		Look look = m == null ? Look.plain() : m.look();
-		v.states = PartBlock.swims(p) ? PartBlock.bodiless(look) : PartBlock.states(look);
 		return v;
 	}
 
@@ -165,6 +207,10 @@ public final class Volume {
 	public long column(ChunkData.Entity e, Protos.EntityProto p, int x, int z) {
 		int cx = x - Scale.block(e.minX(p));
 		int cz = z - Scale.block(e.minZ(p));
+
+		if (this.rock != null) {
+			return rock(e, cx, cz);
+		}
 
 		// Between the main directions the footprint is that of north.
 		if ((e.dir() & 3) == 0) {
