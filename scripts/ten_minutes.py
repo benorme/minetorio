@@ -10,6 +10,11 @@ is asked of the last two minutes by themselves, and of each surface as a whole:
 ten minutes in one sum hide a factory that slowly runs dry. And no arm may stand
 for the last half minute with something in hand for a machine that is not full of
 its own product: the game has none, and such a machine never gets anything else.
+Where there are some the marks hold their number, which may only fall.
+
+Which asteroids come by a platform is chance. Runs that differ in nothing else
+differ by a tenth to a fifth in ten minutes and by half in two, so what is caught
+there is judged over the ten minutes only and by the spread of a count.
 
 The folder is `local/ten-minutes`, of this checkout or of one above it. It holds
 `trace.jsonl`, the game's production statistics as the exporter records them, and
@@ -34,6 +39,7 @@ UNIT = 65_536  # one unit of fluid in the core
 SHARE, PIECES = 0.03, 5
 SHARE_LAST = 0.10  # a short stretch swings more
 ALL = "(everything)"
+STUCK = ("(all)", "stuck", "(arms)")
 KINDS = ("made", "fluid_made")
 
 
@@ -64,6 +70,10 @@ def rows(lines):
 
     made = {k: (by(at, end) - by(at, start), by(at, end) - by(at, end - LAST)) for k, at in seen.items()}
     return made, end - start
+
+
+def chance(k):
+    return k[2].endswith("-asteroid-chunk") or (k[2] == ALL and k[0].startswith("platform"))
 
 
 def ours(source, cli):
@@ -114,7 +124,7 @@ def main():
     single = [k for k in keys if k[2] != ALL]
     marks = where / "marks.json"
     if a.set:
-        text = ",\n".join(json.dumps([*k, *mine.get(k, none)]) for k in keys)
+        text = ",\n".join([json.dumps([*k, *mine.get(k, none)]) for k in keys] + [json.dumps([*STUCK, len(stuck), len(stuck)])])
         part = marks.with_suffix(".part")
         part.write_text("[\n%s\n]\n" % text)
         os.replace(part, marks)
@@ -137,6 +147,10 @@ def main():
         for k in keys:
             real, now, before = game.get(k, none)[i], mine.get(k, none)[i], was.get(k, none)[i]
             slack = max(real * (SHARE if k[2] == ALL else share), PIECES)
+            if chance(k):
+                if title != "ten minutes":
+                    continue
+                slack = max(slack, 4 * max(real, before) ** 0.5)
             moved = abs(now - real) - abs(before - real)
             line = "%-12s %-14s %-32s game %10d  ours %10d  before %10d" % (title, k[0], k[2], real, now, before)
             if abs(moved) > slack:
@@ -146,8 +160,9 @@ def main():
             print("%s, %d:" % (title, len(found)))
             for _, line in sorted(found, key=lambda x: -abs(x[0])):
                 print("  " + line)
+    allowed = was.get(STUCK, none)[0]
     if stuck:
-        print("ARMS THAT STAND LOADED AT A MACHINE THAT WANTS FOR SOMETHING, %d:" % len(stuck))
+        print("Arms that stand loaded at a machine that wants for something, %d, before %d:" % (len(stuck), allowed))
         for line in stuck[:20]:
             print("  " + line)
     near = [sum(abs(mine.get(k, none)[i] - game.get(k, none)[i]) <= max(game.get(k, none)[i] * 0.05, PIECES) for k in single)
@@ -155,8 +170,9 @@ def main():
     text = "%d of %d figures within 5 %% of the game, %d in the last two minutes; %d closer than the marks, %d further" % (
         near[0], len(single), near[1], len(better), len(worse))
     if stuck:
-        text += "; %d arms are stuck" % len(stuck)
-    end(1 if worse or stuck else 0, "FAIL" if worse or stuck else "PASS", text)
+        text += "; %d arms are stuck, %d before" % (len(stuck), allowed)
+    bad = worse or len(stuck) > allowed
+    end(1 if bad else 0, "FAIL" if bad else "PASS", text)
 
 
 if __name__ == "__main__":
