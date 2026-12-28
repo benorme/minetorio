@@ -3,6 +3,7 @@
 //! or of one this worktree sits in. Prints counts only.
 
 use std::path::{Path, PathBuf};
+use tp_base::Dir;
 use tp_import::bundle::*;
 use tp_import::{census, load, protos, report, verify};
 use tp_sim::Prototypes;
@@ -104,6 +105,50 @@ fn slimmed_prototypes_equal_the_full_ones() {
     let text = std::fs::read_to_string(path.join("prototypes.json")).unwrap();
     let full: Prototypes = protos::from_value(&serde_json::from_str(&text).unwrap()).unwrap();
     assert_eq!(protos::parse(&text).unwrap().digest(), full.digest());
+}
+
+/// An arrow on what is about to be built points to where it puts things: as the real
+/// game's own numbers for a machine facing north have it.
+#[test]
+fn arrows_point_to_where_things_go() {
+    let Some(path) = real() else { return };
+    let p = protos::parse(&std::fs::read_to_string(path.join("prototypes.json")).unwrap()).unwrap();
+    let forward = [
+        "transport-belt", "underground-belt", "splitter", "loader", "electric-mining-drill", "burner-mining-drill", "big-mining-drill",
+        "pumpjack", "recycler", "pump", "pipe-to-ground", "boiler", "heat-exchanger", "oil-refinery", "foundry", "arithmetic-combinator",
+        "decider-combinator", "selector-combinator", "train-stop", "locomotive", "rail-ramp", "flamethrower-turret", "railgun-turret",
+    ];
+    // An arm takes from the side it faces, a shore pump stands with its back to where the water goes,
+    // and a signal looks at the trains that heed it. The last ones let their fluids out at the back.
+    let back = [
+        "inserter", "fast-inserter", "long-handed-inserter", "bulk-inserter", "stack-inserter", "offshore-pump", "rail-signal",
+        "rail-chain-signal", "chemical-plant", "assembling-machine-3",
+    ];
+    let none = [
+        "iron-chest", "stone-furnace", "assembling-machine-1", "steam-engine", "steam-turbine", "storage-tank", "straight-rail", "gate",
+        "cargo-wagon", "gun-turret", "pipe", "small-lamp", "beacon", "medium-electric-pole", "rocket-silo", "constant-combinator",
+    ];
+    let all = [(&forward[..], Some(Dir::N)), (&back[..], Some(Dir::S)), (&none[..], None)];
+    for (name, want) in all.iter().flat_map(|(names, want)| names.iter().map(move |n| (*n, *want))) {
+        let e = p.entity(name).unwrap_or_else(|| panic!("no {name}"));
+        assert_eq!(p.entities[e.idx()].points(), want, "{name}");
+    }
+}
+
+/// What turns and what does not is the real game's own word, `supports_direction`.
+#[test]
+fn walls_and_chests_stand_one_way() {
+    let Some(path) = real() else { return };
+    let text = |name: &str| std::fs::read_to_string(path.join(name)).unwrap();
+    let [defines, footprints] = ["defines.json", "footprints.json"].map(|n| serde_json::from_str(&text(n)).unwrap());
+    let p = tp_import::names::Names::new(&text("prototypes.json"), &defines, &footprints, &[], None).unwrap().protos;
+    let stands = |name: &str| p.entities[p.entity(name).unwrap_or_else(|| panic!("no {name}")).idx()].stands(Dir::E);
+    for name in ["stone-wall", "steel-chest", "medium-electric-pole", "small-lamp", "gun-turret", "beacon", "pipe", "solar-panel", "roboport", "lab"] {
+        assert_eq!(stands(name), Dir::N, "{name}");
+    }
+    for name in ["gate", "transport-belt", "inserter", "pipe-to-ground", "oil-refinery", "locomotive", "cargo-wagon", "constant-combinator", "rail-signal"] {
+        assert_eq!(stands(name), Dir::E, "{name}");
+    }
 }
 
 /// Machines the real game calls full are left alone by arms at a few crafts'

@@ -1059,10 +1059,11 @@ impl World {
     }
 
     /// What lies in the way goes to `by`.
-    pub(crate) fn build(&mut self, info: EntityInfo, by: PlayerId) -> Result<(), Reject> {
+    pub(crate) fn build(&mut self, mut info: EntityInfo, by: PlayerId) -> Result<(), Reject> {
         self.vet(&info)?;
         let protos = self.protos.clone();
         let p = &protos.entities[info.proto.idx()];
+        info.dir = p.stands(info.dir);
         self.placeable(&info, EntityId::NONE)?;
         let fixed = if let EntityData::Crafter { c } = &p.data { c.fixed_recipe } else { RecipeId::NONE };
         self.pipes_fit(&info, false, fixed, EntityId::NONE)?;
@@ -1186,6 +1187,7 @@ impl World {
         if dir.0 > 15 {
             return Err(Reject::NotSupported);
         }
+        let dir = self.protos.entities[old.proto.idx()].stands(dir);
         let (class, row) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         // --- rail ---
         if matches!(class, Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock) {

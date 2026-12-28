@@ -385,13 +385,13 @@ public final class InteractionClientTest implements FabricClientGameTest {
 		same("the rotate key turns it", dir + 4 & 15, this.context.computeOnClient(mc -> Interaction.target().entity().dir()));
 	}
 
-	/** Whichever of a tile's blocks is aimed at, the same tile is meant. */
+	/** Whichever of a tile's blocks is aimed at, the same tile is meant; from far enough off for something wide not to give way to the player. */
 	private void snapping() {
 		for (int i = 0; i < Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE; i++) {
 			double x = Scale.block(26) + i % Scale.BLOCKS_PER_TILE + 0.5;
 			double z = Scale.block(20) + i / Scale.BLOCKS_PER_TILE + 0.5;
 			command(String.format(Locale.ROOT, "execute in throughput:surface_0 anchored eyes run teleport @a %.2f 65 %.2f facing %.2f 65 %.2f", x,
-					z + 3, x, z));
+					z + 6, x, z));
 			this.context.waitTicks(5);
 			this.context.waitFor(mc -> Interaction.ghost(mc) != null);
 			int[] at = this.context.computeOnClient(mc -> new int[] {Interaction.ghost(mc).x(), Interaction.ghost(mc).z(), Interaction.ghost(mc).w()});
