@@ -26,7 +26,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.inventory.SlotWidget;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.gui.screens.social.EntityPortraitWidget;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -63,8 +62,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	private static final int GAP = 2;
 	private static final int PLATE = INNER + 2 * EDGE + 2;
 	private static final int PICTURE = 92;
-	/** Behind the player and the machine, as in the game's own inventory. */
-	private static final int BACK = 0xFF000000;
+	/** Behind the machine. */
+	private static final int BACK = 0xFF555555;
 	private static final int SHUT = 0x70C02018;
 	static final int COLUMNS = INNER / 18;
 
@@ -304,7 +303,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 			this.high = Math.clamp(HEAD + PICTURE + 4 + this.need + 7, LOW, Math.max(LOW, this.height - 8));
 			this.leftPos = (this.width - CARRIED - GAP - PLATE) / 2 + CARRIED + GAP;
 			this.topPos = (this.height - this.high) / 2;
-			this.carried = new Box(-CARRIED - GAP, 0, CARRIED, this.high);
+			this.carried = new Box(-CARRIED - GAP, 0, CARRIED, SLOTS + 25);
 			int tall = this.high - HEAD - 7 - this.need - 4;
 			int y = HEAD;
 
@@ -427,7 +426,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		}
 
 		boolean open = inv.bar() >= n;
-		this.ui.add(n % COLUMNS * 18, y + n / COLUMNS * 18, 18, 18, "Shut places", (g, px, py, hot) -> {
+		this.ui.add(n % COLUMNS * 18, y + n / COLUMNS * 18, 18, 18, "Close places", (g, px, py, hot) -> {
 			Grey.button(g, px, py, 18, 18, hot, this.shutting);
 			Grey.shut(g, px + 1, py + 1);
 		}, b -> {
@@ -436,8 +435,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 			} else {
 				push(Action.setBar(this.menu.entity, inv.role(), n));
 			}
-		}, open ? Ui.tip("Shut places", "Machines leave shut places empty.", "Click, then click the first place to shut")
-				: Ui.tip("Open all places", "Machines may fill " + inv.bar() + " of " + n));
+		}, open ? Ui.tip("Close places", "Machines put nothing into closed ones", "Click, then click the first place to close")
+				: Ui.tip("Open all places", "Machines may fill " + inv.bar() + " of the " + n));
 		return Math.max(below, y + (n / COLUMNS + 1) * 18);
 	}
 
@@ -492,17 +491,14 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 		}));
 	}
 
-	/** The player's own plate: who they are, if there is room for it, and what they carry. */
+	/** The player's own plate: what they carry, and its name if there is room for it. */
 	private void carried(GuiGraphicsExtractor g, int x, int y, int h) {
 		Grey.panel(g, x, y, CARRIED, h);
 		int top = h - 7 - SLOTS;
 		this.menu.slots.forEach(s -> Grey.slot(g, x + 7 + s.x - 1, y + top + s.y - 1));
 
-		if (top > 60 && this.minecraft.player != null) {
-			int tall = top - 18 - 5;
+		if (top > 9) {
 			g.text(this.font, this.playerInventoryTitle, x + EDGE, y + 7, Grey.TEXT, false);
-			Grey.well(g, x + 7, y + 18, CARRIED - 14, tall, BACK);
-			EntityPortraitWidget.extractEntityInInventoryFollowsMouse(g, x + 8, y + 19, x + CARRIED - 8, y + 17 + tall, tall * 0.43f, 0.0625F, this.minecraft.player);
 		}
 	}
 
@@ -542,6 +538,12 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 			if (held) {
 				lines.add(Component.literal(String.format(Locale.ROOT, "%,d", c.slot().count())).withStyle(ChatFormatting.GRAY));
 			}
+		}
+
+		EntityDetail.Inventory inv = (c.flags() & Layout.INV_SETTINGS) == 0 || (c.flags() & Layout.INV_FILTERS) != 0 ? null : this.detail.inventory(c.role());
+
+		if (inv != null && c.index() >= inv.bar()) {
+			lines.add(Component.literal("Closed: machines put nothing here").withStyle(ChatFormatting.RED));
 		}
 
 		if ((c.flags() & Layout.INV_FILTERS) != 0) {

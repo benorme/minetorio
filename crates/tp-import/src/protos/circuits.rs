@@ -88,6 +88,9 @@ pub(super) fn fill(p: &mut Prototypes, root: &Value) -> Res<()> {
             group += (places[i].0[0] != places[i - 1].0[0]) as u16;
             row += (places[i].0[..2] != places[i - 1].0[..2]) as u16;
         }
+        if p.signals.groups.len() <= group as usize {
+            p.signals.groups.push(places[i].0[0].1.clone());
+        }
         p.signals.places.push(Place { kind: places[i].1, index: places[i].2, group, row });
     }
     Ok(())

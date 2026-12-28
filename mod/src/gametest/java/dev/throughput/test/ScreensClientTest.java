@@ -90,17 +90,20 @@ public final class ScreensClientTest implements FabricClientGameTest {
 				if (worlds.length > 1) {
 					open(worlds[1]);
 					menus();
+					real();
 				}
-			} else if (factory == null) {
+			}
+
+			if (factory != null) {
+				open(factory);
+				real();
+			} else {
 				open(Path.of("../../../src/test/resources/circuits.tps").toAbsolutePath().normalize().toString());
 				circuits();
 				scene("slots of circuits", this::everySlot);
 				open(Path.of("../../../src/test/resources/line.tps").toAbsolutePath().normalize().toString());
 				scene("slots of a line", this::everySlot);
 				scene("pole", () -> pole("pole"));
-			} else {
-				open(factory);
-				real();
 			}
 		}
 
@@ -833,6 +836,34 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			sizes("requester");
 		});
 		scene("pole", () -> pole("menu-pole"));
+		picture("silo", Layout.CLASS_CRAFTER, d -> d.has(Part.SILO));
+		picture("drill", Layout.CLASS_DRILL, d -> d.status() == Layout.STATUS_WORKING && d.has(Part.FLUIDS) == false);
+		picture("gun-turret", Layout.CLASS_TURRET, d -> d.inventory(Layout.ROLE_AMMO) != null);
+		picture("laser-turret", Layout.CLASS_TURRET, d -> d.energy() == Layout.ENERGY_ELECTRIC);
+		picture("beacon", Layout.CLASS_BEACON, d -> d.part(Part.BEACON).machines().size() > 3);
+		picture("tank", Layout.CLASS_PIPE, d -> SimHost.active().protos().entity(d.entity().proto()).w() == 3 && d.part(Part.FLUIDS).getFirst().fluid() >= 0);
+		picture("pump", Layout.CLASS_PUMP, d -> d.fact(Layout.FACT_PUMP_FLOW, 0) > 0);
+		picture("roboport", Layout.CLASS_ROBOPORT, d -> d.has(Part.LOGISTIC_NETWORK));
+		picture("stop", Layout.CLASS_TRAIN_STOP, d -> d.has(Part.STOP) && d.part(Part.STOP).trains() > 0);
+		picture("belt", Layout.CLASS_BELT, d -> d.fact(Layout.FACT_BELT_ITEMS, 0) > 4);
+		picture("splitter", Layout.CLASS_BELT, d -> d.fact(Layout.FACT_IN_SIDE, -1) >= 0);
+		picture("lab", Layout.CLASS_LAB, d -> true);
+		picture("reactor", Layout.CLASS_REACTOR, d -> true);
+		picture("turbine", Layout.CLASS_GENERATOR, d -> d.has(Part.FLUIDS));
+		picture("accumulator", Layout.CLASS_SOURCE, d -> d.fact(Layout.FACT_CHARGE_CAPACITY, 0) > 0);
+	}
+
+	/** The screen of the first that will do, in a middle and a small window. */
+	private void picture(String name, int entityClass, Predicate<EntityDetail> good) {
+		scene("picture of " + name, () -> {
+			visit(find(name, entityClass, good));
+
+			for (int[] size : new int[][] {{960, 720, 3}, {1280, 800, 3}}) {
+				size(size[0], size[1], size[2]);
+				away();
+				shot("menu-" + name + "-" + size[0]);
+			}
+		});
 	}
 
 	private int carried() {

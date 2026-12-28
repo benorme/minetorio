@@ -341,7 +341,7 @@ impl Core for Real {
                     w.u32(if v.is_colour { v.colour } else { u32::MAX });
                 })
             }
-            TABLE_PLACES => table(p.signals.places.iter().map(|at| ("", at)), |w, _, at| {
+            TABLE_PLACES => table(p.signals.places.iter().map(|at| (p.signals.groups.get(at.group as usize).map_or("", |g| g), at)), |w, _, at| {
                 w.u8(at.kind);
                 w.u16(at.index);
                 w.u16(at.group);

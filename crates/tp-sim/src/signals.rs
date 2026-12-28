@@ -85,6 +85,8 @@ pub struct SignalProtos {
     pub order: Vec<(u8, u16)>,
     /// Virtual signals, items, fluids and recipes, as they are shown.
     pub places: Vec<Place>,
+    /// What each group is called in the prototypes, by its number.
+    pub groups: Vec<String>,
     // Derived by `Prototypes::index`.
     /// Base of each prototype, by kind.
     base: [Vec<u32>; 8],
@@ -99,12 +101,14 @@ impl Snap for SignalProtos {
         self.virtuals.put(w);
         self.order.put(w);
         self.places.put(w);
+        self.groups.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         Ok(SignalProtos {
             virtuals: Snap::get(r)?,
             order: Snap::get(r)?,
             places: Snap::get(r)?,
+            groups: Snap::get(r)?,
             ..Default::default()
         })
     }
@@ -112,6 +116,7 @@ impl Snap for SignalProtos {
         self.virtuals.feed(h);
         self.order.feed(h);
         self.places.feed(h);
+        self.groups.feed(h);
     }
 }
 

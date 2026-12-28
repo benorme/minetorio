@@ -5,9 +5,11 @@ import dev.throughput.nat.Circuit;
 import dev.throughput.nat.Protos;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -37,6 +39,9 @@ final class Picker implements Ui.Overlay {
 	interface ItemChoice {
 		void of(int item, int quality);
 	}
+
+	/** What the groups are called; those that hold what has no place are not in it. */
+	private final Map<Integer, String> groups = new HashMap<>();
 
 	/** {@code choose} is given the quality picked, which most ignore. */
 	private record Entry(Icons.@Nullable Icon icon, String name, int group, int row, List<Component> tip, IntConsumer choose) {
@@ -90,6 +95,7 @@ final class Picker implements Ui.Overlay {
 		for (Protos.Place at : p.places) {
 			if (at.kind() == kind && at.index() < count) {
 				placed[at.index()] = true;
+				this.groups.putIfAbsent(at.group(), Names.of(Names.Kind.ITEM_GROUP, at.name()).getString());
 				add(make.of(at.index(), at.group(), at.row()));
 			}
 		}
@@ -278,7 +284,7 @@ final class Picker implements Ui.Overlay {
 		}, b -> {
 			this.group = groups.get(i);
 			ui.scrollUp(SCROLL);
-		}, List.of());
+		}, Ui.tip(this.groups.getOrDefault(groups.get(i), "Others")));
 	}
 
 	/** What stands under the list; returns where that has to end. */
