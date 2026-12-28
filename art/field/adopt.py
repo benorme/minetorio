@@ -5,8 +5,9 @@
     python3 art/field/adopt.py fp-gate/gate.py walls --rename lug=clamp_lug --paint foil=dullfoil
 
 The design's file (under art/explore/) is appended to art/field/machines/<family>.py
-as a section of its own, and its models are entered in that module's MODELS. If the
-family already has a section from that file, the section is replaced.
+as a section of its own, and its models are entered in that module's MODELS, and with
+`--sheets` its drawings in SHEETS. If the family already has a section from that file, the
+section is replaced.
 
  - Only what the approved models use is taken; `--also NAME` takes a model that the
    register does not list, such as a second set of textures.
@@ -176,7 +177,7 @@ class Source:
 class Family:
     def __init__(self, name):
         self.name, self.path = name, MACHINES / (name + ".py")
-        self.doc, self.imports, self.sections, self.models = name.capitalize() + ".", {}, [], {}
+        self.doc, self.imports, self.sections, self.models, self.sheets = name.capitalize() + ".", {}, [], {}, {}
         if self.path.exists():
             self.load(self.path.read_text())
 
@@ -198,10 +199,8 @@ class Family:
                 note.append(ls.pop(0))
             q = Source("\n".join(ls))
             self.sections.append([title, src, note, q.pieces])
-        for ln in table.split("\n"):
-            m = re.match(r'\s+"([^"]+)": (.+),$', ln)
-            if m:
-                self.models[m[1]] = m[2]
+        for text, to in zip(table.split("\nSHEETS = {"), (self.models, self.sheets)):
+            to.update(m.groups() for m in (re.match(r'\s+"([^"]+)": (.+),$', ln) for ln in text.split("\n")) if m)
 
     def take(self, n):
         """Enter an import: {local name: (module, name)}."""
@@ -213,7 +212,7 @@ class Family:
 
     def write(self):
         used = {u for s in self.sections for p in s[3] for u in p.uses}
-        used |= {q.id for e in self.models.values() for q in module_names(ast.parse(e))}
+        used |= {q.id for t in (self.models, self.sheets) for e in t.values() for q in module_names(ast.parse(e))}
         mods, plain = {}, []
         for local, (mod, name) in self.imports.items():
             if local not in used:
@@ -237,7 +236,8 @@ class Family:
                 lead = p.lead.strip("\n")
                 blank = 2 if isinstance(p.node, (ast.FunctionDef, ast.ClassDef)) else min(2, len(p.lead) - len(p.lead.lstrip("\n")) + (p is pieces[0]))
                 text += gap + "\n" * blank + (lead + "\n" if lead else "") + p.text
-        text += "\n\n\nMODELS = {\n" + "".join('    "%s": %s,\n' % kv for kv in self.models.items()) + "}\n"
+        for name, table in (("MODELS", self.models), ("SHEETS", self.sheets)):
+            text += "\n" * (3 if table is self.models else 1) + name + " = {\n" + "".join('    "%s": %s,\n' % kv for kv in table.items()) + "}\n" if table else ""
         ast.parse(text)
         self.path.write_text(text)
 
@@ -261,7 +261,7 @@ def section_of(design_file):
 
 # ---- adopting ------------------------------------------------------------------------
 PROBE = r"""
-import importlib, json, sys
+import importlib, importlib.util, json, sys
 from pathlib import Path
 sys.dont_write_bytecode = True
 here, stem, asks = Path(sys.argv[1]), sys.argv[2], json.loads(sys.argv[3])
@@ -272,13 +272,18 @@ extra = json.loads((here / "paints.json").read_text()) if (here / "paints.json")
 for k in ("PAINTS", "METALS", "EARTH"):
     getattr(palette, k).update(extra.get(k, {}))
 palette.PALETTE = palette.make()
+q = importlib.util.spec_from_file_location("ours", sys.argv[4])        # ramps a design's own build.py adds are in ours by now
+ours = importlib.util.module_from_spec(q)
+q.loader.exec_module(ours)
+more = {k: v for r in ours.PALETTE.roles.values() for k, v in r.items() if k not in palette.PALETTE.ramps}
+palette.PALETTE = type(palette.PALETTE)({**palette.PALETTE.roles, "more": more})
 m = importlib.import_module(stem)
 print(json.dumps({"names": [q.name for q in m.models()], "iters": [list(eval(a, vars(m))) for a in asks]}))
 """
 
 
 def probe(path, asks):
-    r = subprocess.run([sys.executable, "-c", PROBE, str(path.parent), path.stem, json.dumps(asks)], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-c", PROBE, str(path.parent), path.stem, json.dumps(asks), str(HERE / "palette.py")], capture_output=True, text=True)
     if r.returncode:
         raise SystemExit("%s does not run where it is:\n%s" % (path, r.stderr))
     return json.loads(r.stdout.splitlines()[-1])
@@ -354,16 +359,16 @@ def whole_siblings(text, path, family):
     return text
 
 
-def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=(), title=None, tag=None, drop=(), helpers=(), edits=()):
+def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=(), title=None, tag=None, drop=(), helpers=(), edits=(), sheets=None):
     design, stem = design_file.split("/")
     path = EXPLORE / design_file
     text = path.read_text()
-    for a, b in edits:
+    for h in helpers:
+        text = with_helper(text, path, h)
+    for a, b in edits:                              # they reach the helpers too
         if a not in text:
             raise SystemExit("%s: not found: %s" % (design_file, a))
         text = text.replace(a, b)
-    for h in helpers:
-        text = with_helper(text, path, h)
     text = whole_siblings(text, path, family)
     src, fam = Source(text), Family(family)
     if not any(s[1] == design_file for s in fam.sections):
@@ -395,7 +400,7 @@ def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=
         else:
             left.append(p)
     # only what the models need
-    need, todo = set(), {u for _, e in table for u in (q.id for q in module_names(ast.parse(e)))} | ({"models"} if fn else set())
+    need, todo = set(), {u for _, e in table for u in (q.id for q in module_names(ast.parse(e)))} | ({"models"} if fn else set()) | ({sheets} if sheets else set())
     while todo:
         need |= todo
         todo = {u for p in left if set(p.binds) & need for u in p.uses} - need
@@ -484,6 +489,8 @@ def adopt(design_file, family, rename=None, paint=None, share=(), also=(), only=
     for k, p in exprs.items():
         p.rename(mapped, paint)
         fam.models[k] = p.text
+        if sheets:
+            fam.sheets[k] = 'lambda: %s("%s")' % (mapped.get(sheets, sheets), k)
     fam.write()
     moved = sorted("%s>%s" % (k, v) for k, v in mapped.items() if k != v)
     print("%-44s -> %-10s %2d models%s%s" % (design_file, family, len(table), "; renamed " + " ".join(moved) if moved else "",
@@ -504,7 +511,8 @@ if __name__ == "__main__":
     for k, h in (("share", "a constant that means the same as the family's"), ("also", "a model the register does not list"), ("only", "take only this model"), ("drop", "a statement to leave out"),
                  ("helper", "a sibling file with no models of its own, such as mount.py, to take in with this one")):
         ap.add_argument("--" + k, action="append", default=[], help=h)
+    ap.add_argument("--sheets", help="a function of the file that draws, by an item's name, what is laid beside its model: {sheet: Face}")
     ap.add_argument("--tag", help="suffix for names the family uses already; else the first word of the model's name")
     ap.add_argument("--title", help="the section's title; else the models' names")
     o = ap.parse_args()
-    adopt(o.file, o.family, dict(o.rename), dict(o.paint), o.share, o.also, o.only, o.title, o.tag, o.drop, o.helper)
+    adopt(o.file, o.family, dict(o.rename), dict(o.paint), o.share, o.also, o.only, o.title, o.tag, o.drop, o.helper, sheets=o.sheets)

@@ -3,8 +3,10 @@ import math
 import painters
 from kit import anim, Model
 from kit.paint import Paint
-from painters import add, bolts, box, chequer, door, fill, frame, h01, hseam, ladder, louvre, pocket, recess, shade, smudge, T, text
+from painters import add, bolts, box, chequer, door, fill, finish, frame, h01, hseam, ladder, louvre, pocket, recess, shade, smudge, T, text, Wear
 from shapes import lug, sheet, skid, strut
+from palette import PALETTE
+from functools import lru_cache
 
 
 # ==== straight-rail ==== from bw-field/rail.py
@@ -436,8 +438,373 @@ def _knee(f, left):
                 f.set(i, j, None)
 
 
+# ==== rail-ramp ==== from fp-track/ramp.py
+# The ramp: ground track to raised track in 4 by 16 tiles.
+#
+# The first four tiles are ballast held between bolted steel plates; then the
+# raised track's own girders climb at one in four over three bents of the approved
+# support's making, each taller than the last. It is authored climbing north.
+#
+# Every kind of track the approved straight lacks.
+#
+# One rule draws them all: the approved `straight-rail` is baked once, and its own
+# rails, sleepers and ballast are laid again along the centre line of each piece.
+# Rails become short chords between points on the line, sleepers stand square to
+# it, ballast is painted along it. The raised straight is made the same way, and
+# the raised curves are that deck laid along the same lines. See notes.md.
+
+RED_RAMP = "railred"
+H = 96                                                           # how far raised track is lifted: three tiles
+SECT = ((-14, -11), (11, 14))                                    # the two rail heads, across the line (18..21 and 43..46 of 64)
+PLATE, PLAIN = 5, [*range(0, 27), *range(38, 64)]                # half a fishplate; the rows of the approved rail that have none
+
+
+# ---- the approved straight, baked, as the stock everything is cut from -------------
+@lru_cache(None)
+def stock():
+    """Faces of the approved straight, by what they belong to."""
+    m = track()
+    m.wear = Wear()
+    m.bake(PALETTE, finish)
+    b = m.parts[0].boxes
+    return {"ballast": b[0].face, "sleepers": [q.face for q in b[1:5]], "foot": [b[5].face, b[7].face], "rail": [b[6].face, b[8].face]}
+
+
+# ---- centre lines ------------------------------------------------------------------
+def ramp_y(s):
+    """The ramp's height at a distance from its foot, and its grade: four tiles of
+    easing, eight tiles at one in four, four of easing."""
+    return (s * s / 1024, s / 512) if s < 128 else (16 + (s - 128) / 4, .25) if s < 384 else (96 - (512 - s) ** 2 / 1024, (512 - s) / 512)
+
+
+class Climb:
+    """The ramp as a line running north, which also rises."""
+    length, sleepers, pitch = 512, 32, 16
+
+    def at(self, s):
+        return 0, 256 - s, 0
+
+
+# ---- laying boxes along a line -----------------------------------------------------
+def turned(b, mid, size, axis, deg, faces, solid=False):
+    """A whole-pixel box of `size` whose middle stands at `mid`, turned about "x" or "y"."""
+    lo = [round(mid[k] - size[k] / 2 + 1e-6) for k in range(3)]
+    e = [mid[k] - lo[k] - size[k] / 2 for k in range(3)]
+    a = "xyz".index(axis)
+    assert abs(e[a]) < .02, (mid, size)
+    rot = None
+    if abs(deg) > 1e-3:
+        i, j = {0: (1, 2), 1: (2, 0)}[a]                         # the plane it turns in
+        k = 1 / (2 * math.tan(math.radians(deg) / 2))
+        o = [lo[n] + size[n] / 2 for n in range(3)]
+        o[i], o[j] = o[i] + e[i] / 2 - e[j] * k, o[j] + e[j] / 2 + e[i] * k
+        rot = (axis, round(deg, 5), tuple(round(v, 4) for v in o))
+    else:
+        assert max(map(abs, e)) < .02, (mid, size)
+    q = b.box(lo, [lo[k] + size[k] for k in range(3)], None, solid=solid, rot=rot, **faces)
+    q.facet, q.raw = "lrtb", True
+    return q
+
+
+def along(face, d, f, src):
+    """Fill face f, which runs along the line, from `face`; src(a) is the row for row a, both counted from the front."""
+    for j in range(f.h):
+        for i in range(f.w):
+            if d in ("up", "down"):
+                a = src(j if d == "up" else f.h - 1 - j)
+                f.set(i, j, face.px[a if d == "up" else face.h - 1 - a][i])
+            else:
+                a = src(i if d == "west" else f.w - 1 - i)
+                f.set(i, j, face.px[j][a if d == "west" else face.w - 1 - a])
+
+
+class Way:
+    """Lays members and sleepers on one model along one line."""
+
+    def __init__(self, m, b, line, cuts, y=0, grade=None):
+        self.m, self.b, self.line, self.cuts, self.y, self.grade = m, b, line, cuts, y, grade
+        self.cx, self.cz = m.footprint[0] * 16, m.footprint[1] * 16
+
+    def spot(self, s, u, v):
+        x, z, h = self.line.at(s)
+        y, g = self.grade(s) if self.grade else (self.y, 0)
+        n = math.atan(g)
+        return self.cx + x + u * math.cos(h), y + v * math.cos(n), self.cz + z + u * math.sin(h) + v * math.sin(n)
+
+    def member(self, u, v, faces, k, joints=None, ends=False):
+        """The k-th chord of a member whose section is u by v (ranges across and up). `faces` are its approved faces."""
+        s0, s1 = self.cuts[k], self.cuts[k + 1]
+        um, vm = sum(u) / 2, sum(v) / 2
+        p, q = self.spot(s0, um, vm), self.spot(s1, um, vm)
+        d = [q[i] - p[i] for i in range(3)]
+        L = math.dist(p, q)
+        n = math.ceil(L - .02)
+        slip = (n - L) / 2 / L * ((k == 0) - (k == len(self.cuts) - 2))          # the outer end of a piece is exact
+        mid = [(p[i] + q[i]) / 2 + slip * d[i] for i in range(3)]
+        size = u[1] - u[0], v[1] - v[0], n
+        w = 16 / self.line.pitch                                 # a sleeper's bay is always 16 rows of texture
+
+        def src(a):
+            t = (s0 + (n - a - .5) / n * (s1 - s0)) * w          # distance from the start, in rows
+            if joints is None:
+                return 63 - int(t % 64)
+            for j in joints:
+                if abs(t - j * w) < PLATE:
+                    return 63 - int(32 + t - j * w)
+            return PLAIN[int(t % len(PLAIN))]
+        made = {d_: Paint(lambda f, d_=d_: along(faces[d_], d_, f, src)) for d_ in faces if d_ in ("up", "down", "east", "west")}
+        if ends:
+            made.update({d_: Paint(lambda f, d_=d_: f.px.__setitem__(slice(None), [r[:] for r in faces[d_].px])) for d_ in ("north", "south")
+                         if (d_ == "south" and k == 0 or d_ == "north" and k == len(self.cuts) - 2) and d_ in faces})
+        axis, deg = ("x", math.degrees(math.atan2(d[1], -d[2]))) if self.grade else ("y", -math.degrees(math.atan2(d[0], -d[2])))
+        return turned(self.b, mid, size, axis, deg, made)
+
+    def sleeper(self, i, only, part=None):
+        s = (i + .5) * self.line.pitch
+        x, z, h = self.line.at(s)
+        g = self.grade(s)[1] if self.grade else 0
+        f = stock()["sleepers"][3 - i % 4]
+        made = {d: Paint(lambda q, d=d: q.px.__setitem__(slice(None), [r[:] for r in f[d].px])) for d in only}
+        axis, deg = ("x", math.degrees(math.atan(g))) if self.grade else ("y", -math.degrees(h))
+        turned(part or self.b, self.spot(s, 0, 3), (50, 4, 10), axis, deg, made)
+
+    def rails(self, k, joints, ends=True):
+        for i, (a, c) in enumerate(SECT):
+            self.member((a - 2, c + 2), (5, 6), {"up": stock()["foot"][i]["up"]}, k, joints)
+            self.member((a, c), (5, 11), {d: v for d, v in stock()["rail"][i].items() if d != "down"}, k, joints, ends)
+
+
+# ---- the raised deck ----------------------------------------------------------------
+def girder_ramp(f):
+    """A plate girder from the side: top flange, web stiffened under every sleeper, a splice every two tiles."""
+    for y in range(f.h):
+        for x in range(f.w):
+            v = .9 if y == 0 else .3 if y == 1 else -1.5 if y in (2, 3) else -.55
+            q = x % 16
+            if y > 1:
+                v += .95 if q == 8 else -.9 if q == 9 else 0
+            f.set(x, y, T("char", v))
+    for x in (*range(0, 5), *range(f.w - 5, f.w)):               # the splice plate, half on each piece
+        for y in range(3, f.h):
+            f.set(x, y, T("char", .5 if y > 3 else 1))
+            if x in (2, f.w - 3) and y % 3 == 2:
+                f.set(x, y, T("steel", .4))
+
+
+def fascia(inner=False):
+    """The kerb that keeps the sleepers square: dark steel, a red line along its top edge."""
+    def fn(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                f.set(x, y, T(RED_RAMP, .3 - .3 * y) if y < 2 else T("char", .1 + (-1.1 if y == 2 else -.8 if y == f.h - 1 else 0) - (.7 if inner else 0)))
+        for x in range(8, f.w, 16):                              # bolted to every sleeper
+            for q in (x - 3, x + 2):
+                f.set(q, 4, T("steel", .3)), add(f, q, 5, -1.2)
+        for x in (0, f.w - 1):
+            for y in range(1, f.h):
+                add(f, x, y, -1.4)
+    return Paint(fn)
+
+
+def lattice(f):
+    """Flat bracing between the girders: a strut at every tile, one stay between, leaning turn about."""
+    for y in range(f.h):
+        for x in range(f.w):
+            k = (y % 32 + .5) / 32 * f.w
+            k = f.w - k if y // 32 % 2 else k
+            f.set(x, y, T("char", .2) if y % 32 in (0, 1, 31) or abs(x + .5 - k) < 2 else None)
+
+
+def undersides(f):
+    """The sleepers and the kerb from below, in one face; daylight between."""
+    for y in range(f.h):
+        for x in range(f.w):
+            f.set(x, y, T("char", -1.1) if 3 <= y % 16 < 13 or x < 2 or x > f.w - 3 else None)
+
+
+def grating(f):
+    """Open steel flooring between the sleepers, dark, level with the top of the ballast on the ground."""
+    for y in range(f.h):
+        for x in range(f.w):
+            f.set(x, y, T("char", -1.2 + (.7 if x % 6 == 0 else .4 if y % 4 == 1 else -.6 * h01(x // 6, y // 4, 5)) - (.7 if y % 16 in (2, 13) else 0)))
+
+GIRDER, FLANGE, EDGE = ((-15, -10), (10, 15)), ((-17, -8), (8, 17)), ((-27, -25), (25, 27))
+LEVEL = {"girder": (-14, 1), "flange": (-16, -14), "edge": (0, 8), "lattice": (-12, -11), "under": (1, 2)}      # above the lifted ground
+
+
+@lru_cache(None)
+def deck_stock():
+    """The raised straight's own steelwork, painted and worn once, straight; curves are cut from it."""
+    m = Model("elevated-straight-rail", (2, 2), "none", res=32, contact=0)
+    b = m.part("deck")
+
+    def one(u, v, **kw):
+        q = b.box((32 + u[0], H + v[0], 0), (32 + u[1], H + v[1], 64), None, solid=False, **kw)
+        q.facet = "lr"
+        return q
+    out = {"girder": [], "flange": [], "edge": []}
+    end = fill("char", -.2) + shade(0, 0, 9, 2, .8)
+    for u, w in zip(GIRDER, FLANGE):
+        out["girder"].append(one(u, LEVEL["girder"], east=Paint(girder_ramp), west=Paint(girder_ramp), north=end, south=end))
+        lip = fill("char", .6) + shade(0, 1, 64, 1, -.7)
+        out["flange"].append(one(w, LEVEL["flange"], east=lip, west=lip, up=fill("char", -.4), down=fill("char", .7) + bolts(x=1, pitch=8, start=4) + bolts(x=-2, pitch=8, start=4)))
+    tip = fill("char", .1) + box(0, 0, 2, 2, RED_RAMP, .2)
+    for i, u in enumerate(EDGE):
+        o, n = ("west", "east") if i == 0 else ("east", "west")
+        out["edge"].append(one(u, LEVEL["edge"], up=fill(RED_RAMP, .5), down=fill("char", 0), south=tip, north=tip, **{o: fascia(), n: fascia(True)}))
+    out["lattice"] = [one((-10, 10), LEVEL["lattice"], down=Paint(lattice))]
+    out["under"] = [one((-27, 27), LEVEL["under"], up=Paint(grating), down=Paint(undersides))]
+    m.wear = Wear()
+    m.bake(PALETTE, finish)
+    return {k: [q.face for q in v] for k, v in out.items()}
+
+SECTS = {"girder": GIRDER, "flange": FLANGE, "edge": EDGE, "lattice": ((-10, 10),), "under": ((-27, 27),)}
+
+
+def deck(way, k, skip=(("edge", "north"), ("edge", "south"), ("edge", "down")), ends=True):
+    for name, sects in SECTS.items():
+        for u, faces in zip(sects, deck_stock()[name]):
+            way.member(u, LEVEL[name], {d: f for d, f in faces.items() if (name, d) not in skip}, k, None, ends)
+C_RAMP = 64                                                           # the middle, across
+FOOT_CUTS, RISE = [0, 43, 86, 128], [128, 384, 427, 470, 512]    # chords, in pixels from the foot
+BENTS_RAMP = ((224, 20), (352, 52), (480, 75))                        # distance from the foot; top of the crosshead
+red = lambda d=.1: fill(RED_RAMP, d)                                  # noqa: E731
+SHOWN = ("up", "north", "south", "east", "west")
+
+
+def column(m="char", d=.2):
+    """The open side of a rolled column."""
+    def fn(f):
+        for y in range(f.h):
+            for x in range(f.w):
+                e = min(x, f.w - 1 - x)
+                f.set(x, y, T(m, d + (1.1 if e == 0 else .3 if e == 1 else -1.5 if x == 2 else -1)))
+    return Paint(fn)
+
+
+def beam_ramp(f):
+    for y in range(f.h):
+        for x in range(f.w):
+            f.set(x, y, T("char", .2 + (.7 if y == 0 else .2 if y == 1 else -1.3 if y == 2 else .4 if y == f.h - 2 else -.2 if y == f.h - 1 else -.5)))
+
+
+def bent(b, z, top, marks):
+    """One bent of the approved support, cut to height: plates, jacks, sill, raking legs, a red crosshead."""
+    cap = top - 11
+    tall = cap > 20
+    head, foot = 20, round(20 + .354 * (cap - 16)) if tall else 20
+    for s in (-1, 1):
+        x = C_RAMP + s * foot
+        b.box((x - 9, 0, z - 10), (x + 9, 3, z + 10), fill("char", 0) + shade(0, 0, 99, 1, .8), up=fill("char", .1) + frame("char", .5, 1) + bolts(y=2, pitch=6, start=3) + bolts(y=-3, pitch=6, start=3))
+        b.box((x - 3, 3, z - 3), (x + 3, 9, z + 3), Paint(screw), only=("north", "south", "east", "west"))
+    if tall:
+        side = Paint(beam_ramp) + pocket(foot - 11, foot + 14, y=2, w=11, h=3, c=RED_RAMP)
+        b.box((C_RAMP - foot - 7, 9, z - 3), (C_RAMP + foot + 7, 16, z + 3), Paint(beam_ramp), north=side, south=side, up=fill("char", .3), only=SHOWN)
+        w, h = foot - head, cap - 16 + 4
+        L = round(math.hypot(w, h))
+        for s in (-1, 1):
+            m = (C_RAMP + s * (foot + head) / 2, (16 + cap) / 2, z)
+            lo = round(m[0] - 3.5), round(m[1] - L / 2), z - 3
+            q = b.box(lo, (lo[0] + 7, lo[1] + L, z + 3), None, north=column(), south=column(), east=fill("char", .3), west=fill("char", .3),
+                      solid=False, rot=("z", s * math.degrees(math.atan2(w, h)), m))
+            q.facet = "tb"
+    if cap > 60:                                                 # the tall one is braced
+        flat = Paint(lambda f: [f.set(x, y, T("galv", -.9 + (.8 if x == 0 else -.8 if x == 2 else 0))) for x in range(f.w) for y in range(f.h)] and None)
+        dx, dy = foot + head - 10, cap - 17
+        L = round(math.hypot(dx, dy))
+        for s, k in ((1, -2), (-1, 0)):
+            q = b.box((C_RAMP - 1, 40 - L // 2, z + k), (C_RAMP + 2, 40 - L // 2 + L, z + k + 2), flat, only=("north", "south"), solid=False,
+                      rot=("z", -s * math.degrees(math.atan2(dx, dy)), (C_RAMP, 40, z)))
+            q.facet = "tb"
+
+    def web(on):
+        def fn(f):
+            f.rect(0, 0, f.w, f.h, T(RED_RAMP, -.4)), f.rect(0, 2, f.w, 1, T(RED_RAMP, -1.5))
+            for x in (22, 64, 43):
+                f.rect(x, 2, 1, f.h - 4, T(RED_RAMP, .7)), f.rect(x + 1, 2, 1, f.h - 4, T(RED_RAMP, -1.5))
+            if on:
+                (text("40T", 27, 3) + text(marks, 49, 3))(f)
+            for x in range(16):                                  # the haunch: the cut edge stays behind its flange
+                for i in (x, f.w - 1 - x) if tall else ():
+                    for j in range(round((16 - x - .5) * 5 / 16 - .1)):
+                        f.set(i, f.h - 1 - j, None)
+        return Paint(fn)
+    b.box((C_RAMP - 44, cap, z - 4), (C_RAMP + 44, top, z + 4), None, north=web(False), south=web(True), solid=False).facet = "lrb"
+    lip = fill(RED_RAMP, .4) + shade(0, 1, 99, 1, -.7)
+    b.box((C_RAMP - 44, top - 2, z - 5), (C_RAMP + 44, top, z + 5), None, up=red(.2) + bolts(y=1, pitch=5) + bolts(y=-3, pitch=5), north=lip, south=lip, solid=False)
+    w = 28 if tall else 44
+    b.box((C_RAMP - w, cap, z - 5), (C_RAMP + w, cap + 2, z + 5), None, down=red(.1), north=lip, south=lip, solid=False)
+    if tall:
+        L, a = round(math.hypot(16, 5)), math.degrees(math.atan2(5, 16))
+        for lo, hi, x, k in ((C_RAMP + 28, C_RAMP + 28 + L, C_RAMP + 28, 1), (C_RAMP - 28 - L, C_RAMP - 28, C_RAMP - 28, -1)):
+            b.box((lo, cap, z - 5), (hi, cap + 2, z + 5), None, down=red(.1), north=lip, south=lip, solid=False, rot=("z", k * a, (x, cap, z))).facet = "lr"
+    end = fill(RED_RAMP, -2.4) + box(4, 0, 2, 11, RED_RAMP, .3) + shade(0, 0, 10, 2, 2.6) + shade(0, -2, 10, 2, 2.4)
+    b.box((C_RAMP - 44, cap + (5 if tall else 0), z - 5), (C_RAMP + 44, top, z + 5), None, east=end, west=end, solid=False)
+    b.box((C_RAMP - 18, top, z - 4), (C_RAMP + 18, top + 5, z + 4), fill("char", .2) + shade(0, 0, 99, 1, .8), only=("north", "south", "east", "west"), solid=False)     # the rocker the girders sit on
+
+END = 136                                                        # where the plates stop, a little past the first girder
+
+
+def plates(f):
+    """The side of the ramp's foot: bolted sheets staked to the ground, under the kerb."""
+    for x in range(f.w):
+        top = ramp_y(x + .5)[0] + 1.5
+        for y in range(f.h):
+            v = f.h - 1 - y
+            q = x % 32
+            f.set(x, y, T("char", -.3 + (.7 if q == 1 else -1.6 if q == 0 else .5 if q in (14, 15) else -1 if q == 16 else 0)) if v < top else None)
+            if q in (4, 27) and v % 6 == 3 and v < top - 3:
+                f.set(x, y, T("steel", .2))
+
+
+def flipped(f):
+    """The same plates from the west, stencil still the right way round."""
+    g = type(f)(f.w, f.h, pal=f.pal)
+    plates(g)
+    for y in range(f.h):
+        f.px[y] = g.px[y][::-1]
+
+
+def ramp():
+    m = Model("rail-ramp", (4, 16), "none", res=32, contact=0)
+    b = m.part("ramp")
+    line = Climb()
+    # the foot: ballast between plates
+    low = Way(m, b, line, FOOT_CUTS, grade=ramp_y)
+    for k in range(3):
+        low.member((-26, 26), (0, 2), packed(), k)
+        low.rails(k, [32, 96], ends=False)
+        for u, faces in zip(EDGE, deck_stock()["edge"]):
+            low.member(u, LEVEL["edge"], {d: f for d, f in faces.items() if d != "down"}, k, None, k == 0)
+    for x, d in ((C_RAMP - 27, "west"), (C_RAMP + 26, "east")):
+        b.box((x, 0, 512 - END), (x + 1, 20, 512), None, solid=False, **{d: Paint(plates) + text("1 IN 4", 104, 10) if d == "east" else Paint(flipped) + text("1 IN 4", 9, 10)}).facet = "lrt"
+    b.box((C_RAMP - 27, 0, 512 - END), (C_RAMP + 27, 17, 513 - END), None, north=fill("char", -.3) + bolts(y=3, pitch=8) + bolts(y=12, pitch=8), solid=False)
+    # the climb
+    high = Way(m, b, line, RISE, grade=ramp_y)
+    for k in range(4):
+        high.rails(k, [160 + 64 * i for i in range(6)], ends=False)
+        deck(high, k, ends=False)
+    for i in range(32):
+        low.sleeper(i, ("up", "north", "south"))
+    for (s, top), marks in zip(BENTS_RAMP, ("0.8M", "1.8M", "2.5M")):
+        bent(b, 512 - s, top, marks)
+    return m
+
+
+@lru_cache(None)
+def packed():
+    """The approved ballast as it lies between two plates: no ragged shoulders."""
+    f = stock()["ballast"]["up"]
+    g = type(f)(52, 64, pal=f.pal)
+    for y in range(64):
+        for x in range(52):
+            g.set(x, y, f.px[y][x + 4] or f.px[y][(x * 7 + y * 3) % 20 + 20])
+    return {"up": g}
+
+
 MODELS = {
     "straight-rail": track,
     "rail-support": support,
     "train-stop": stop,
+    "rail-ramp": ramp,
 }

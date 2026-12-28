@@ -7,10 +7,19 @@ A record first: a file listed here with `edits` must be adopted again with those
 pipe.py, monitor.py, exchanger.py, coldbox.py and blastwall.py), which the command line of
 adopt.py cannot give. OUT should be an empty folder; compare it with machines/ and copy what
 is wanted. Newly approved files may be adopted from the command line; add them here too."""
+import json
 import sys
 sys.dont_write_bytecode = True
 from pathlib import Path                            # noqa: E402
 import adopt as A                                   # noqa: E402
+
+
+def cut(design_file, start, end=None):
+    """A stretch of a design's file, whole lines, for an edit that replaces it."""
+    t = (A.EXPLORE / design_file).read_text()
+    a = t.index(start)
+    return t[a:t.index(end, a)] if end else t[a:]
+
 
 DOC={
 'signals':'Rail signals: the traffic light, single and in a pair.',
@@ -40,6 +49,9 @@ DOC={
 'biology':'Biology: damson enamel, white plant, and something alive.',
 'processing':'Late processing plant: the recycler, the crusher and the electromagnetic plant.',
 'space':'Space: what lands, what it lands on, and what waits in orbit.',
+'floors':'Yard floors: setts, precast slabs, sealed panels, and lining paint. The game lays the\ndrawings in SHEETS by the rules in laying.py; a model is one tile alone, for the tools.',
+'ground':'Made ground: four floors that end at a drop. The game lays the drawings in SHEETS by the\nrules in laying.py; a model is one tile alone, for the tools.',
+'crops':'Three crops in five stages, and the four soils they grow in.',
 }
 pipe_edits=[
  ('def clamp(p, axis, a0, a1, faces, lugs=(4, 3)):','def clamp(p, axis, a0, a1, faces, lugs=(4, 3), cx=CX):'),
@@ -76,6 +88,55 @@ cold_edits=[('''    for fn in (cold_box, exchanger, vessels, vaporizers, expande
     n = count(m)
 ''','''    cold_box(b, m), exchanger(b, m), vessels(b), vaporizers(b), expander(b, m)
 '''),('    TALLY["ports"] = count(m) - n\n','')]
+# the wagon's own, beside the turret's gun, which has helpers of the same names
+wagon_edits=[('def web(d, marks=None):','def beam_web(d, marks=None):'),('{d: web(d, mk), inn: web(inn)}','{d: beam_web(d, mk), inn: beam_web(inn)}'),
+ ('def shell(b, c, z0, skip):','def ready_shell(b, c, z0, skip):'),('        shell(b, c, z, skip)','        ready_shell(b, c, z, skip)')]
+SLABS=json.loads((A.EXPLORE/'fp-floors/slabs.json').read_text())
+floor_edits=[
+ # the slabs were found by a search; only what it found is needed
+ (cut('fp-floors/floors.py','LAID = Path','\n\n\ndef search('),'# Found by a search that lifts slabs and lays them again until no fault is left (art/explore/fp-floors/floors.py).\nLAID = {\n'
+  +'\n'.join('    %s: %s,'%(json.dumps(k),json.dumps(tuple(map(tuple,v))).replace('[','(').replace(']',')')) for k,v in SLABS.items())+'\n}\n\n\n'
+  'def laid(name, k):\n    """The slabs of a patch, (x, y, w, h) in tiles."""\n    return LAID["%s %d" % (name, k)]'),
+ # drawings come back as faces; build.py saves them
+ (cut('fp-floors/floors.py','def write_sheets(out):'),'''def sheets(name):
+    """What the game lays: every tile of the floor, for each hand and wear it has, and its edge."""
+    out = {}
+    for hand, inside in (("left", False), ("right", False), ("left", True), ("right", True)) if name in BASE else (("left", False),):
+        f = Face(2 * S, 2 * S, pal=PALETTE)
+        for k in range(PATCHES):
+            for y, row in enumerate(floor(name, k, hand, inside)):
+                f.px[k // 2 * S + y][k % 2 * S:k % 2 * S + S] = row
+        out["sheet" + "_inside" * inside + "_right" * (hand == "right")] = f
+    base = BASE.get(name, name)
+    w = W_EDGE[base]
+
+    def at(x, y):
+        if y < 16:
+            return side(base, x, y)
+        if y < 24:
+            return edge(base, x, y - 16) if y - 16 < w else None
+        if y < 32:
+            return line(name, x, y - 24) if name in BASE and y - 24 < W_LINE else None
+        if y < 40 and x < w and y - 32 < w:
+            return edge(base, 8, max(x, y - 32))
+        if name in BASE and y < 40 and 8 <= x < 8 + W_LINE and y - 32 < W_LINE:
+            return line(name, 8, max(x - 8, y - 32))
+        return None
+    f = Face(S, 64, pal=PALETTE)
+    f.px = [[at(x, y) for x in range(S)] for y in range(64)]
+    _round(f)
+    out["edge"] = f
+    return out
+'''),
+ ('from kit.paint import Paint, hash_\nfrom painters import T, _G, h01\n','from kit.paint import Face, Paint, hash_\nfrom painters import PALETTE, T, _G, _round, h01\n'),
+]
+# the approved straight and the raised deck are baked when first asked for, not at import
+ramp_edits=[('import math\nfrom bisect import bisect\n','import math\nfrom bisect import bisect\nfrom functools import lru_cache\n'),
+ ('from painters import T, add, bolts, box, fill, finish, frame, h01, shade, text\n','from painters import T, Wear, add, bolts, box, fill, finish, frame, h01, shade, text\n'),
+ ('m.bake(PALETTE, finish)','m.wear = Wear()\n    m.bake(PALETTE, finish)'),
+ ('def stock():\n    m =','@lru_cache(None)\ndef stock():\n    """Faces of the approved straight, by what they belong to."""\n    m ='),('\nSTOCK = stock()\n',''),('STOCK[','stock()['),
+ ('def deck_stock():','@lru_cache(None)\ndef deck_stock():'),('DECK = deck_stock()\n',''),('DECK[','deck_stock()['),
+ ('def packed():','@lru_cache(None)\ndef packed():'),('\n\nFILL = packed()\n',''),('(0, 2), FILL, k)','(0, 2), packed(), k)')]
 UTIL="Pole, substation, chest, pipe, tank and beacon."
 L=[
 ('belts','bw-field/conveyors.py',{}),
@@ -117,6 +178,14 @@ L=[
 ('trains','fp-loco-b/train.py',{}),('trains','fp-wagon-fluid/tankwagon.py',dict(tag='fluid')),
 ('space','fp-unloading-bay/unloadingbay.py',dict(tag='bay')),
 ('signals','fp-signals-f/signals.py',{}),
+('trains','fp-wagon-artillery-c/wagon.py',dict(helpers=['gun.py'],edits=wagon_edits,tag='artillery')),
+('floors','fp-floors/floors.py',dict(sheets='sheets',edits=floor_edits)),
+('ground','fp-made-ground/ground.py',dict(sheets='sheets')),
+('rail','fp-track/ramp.py',dict(helpers=['track.py'],edits=ramp_edits,tag='ramp')),
+('crops','fp-crops/banana.py',dict(helpers=['brush.py'],tag='banana')),
+('crops','fp-crops/prickly.py',dict(helpers=['brush.py'],tag='prickly')),
+('crops','fp-crops/pine.py',dict(helpers=['brush.py'],tag='pine')),
+('crops','fp-crops/soils.py',dict(helpers=['brush.py'],tag='soil')),
 ]
 
 if len(sys.argv) < 2:
