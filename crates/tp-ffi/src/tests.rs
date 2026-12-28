@@ -698,8 +698,55 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     }
     p.items = Table::new(items).unwrap();
     p.entities = Table::new(ents).unwrap();
+    let wall = p.entity("stone-wall").unwrap();
+    p.extra.joins.insert(wall, 1);
     p.index();
     p
+}
+
+/// What the original gives no direction stands one way, however it is built, planned or turned, and joins its
+/// neighbours so; and one that was built turned in an older world is shown as if it were not.
+#[test]
+fn what_has_no_direction_stands_one_way() {
+    use tp_sim::EntityInfo;
+    let protos = Arc::new(yard_protos());
+    let [wall, belt] = ["stone-wall", "slatway"].map(|n| protos.entity(n).unwrap());
+    let info = |proto, x: i32, y: i32, dir| EntityInfo {
+        pos: Pos::new(x * FX + FX / 2, y * FX + FX / 2), proto, surface: SurfaceId(0), dir, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER,
+    };
+    let mut b = tp_sim::testing::builder(protos.clone(), 7);
+    b.surface("", Pos::default(), Day::default());
+    b.tiles(SurfaceId(0), 0, 0, &[tile("turf"); 1024]);
+    let old = b.entity(info(wall, 3, 3, Dir::E)).unwrap();
+    let mut w = b.finish();
+    let mut seq = 0;
+    let mut act = |w: &mut World, kind| {
+        seq += 1;
+        w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        w.tick();
+        let mut out = vec![];
+        w.drain_events(&mut out);
+        out
+    };
+    let built = |i: EntityInfo| ActionKind::Build { surface: i.surface, proto: i.proto, pos: i.pos, dir: i.dir, quality: i.quality, force: i.force };
+    let mut ids = vec![];
+    for i in [info(wall, 4, 3, Dir::E), info(wall, 5, 3, Dir::S), info(belt, 9, 9, Dir::E)] {
+        for e in act(&mut w, built(i)) {
+            if let Event::EntityBuilt { entity, dir, .. } = e {
+                ids.push((entity, dir));
+            }
+        }
+    }
+    assert_eq!(ids.iter().map(|i| i.1).collect::<Vec<_>>(), [Dir::N, Dir::N, Dir::E], "walls stand one way, a belt as it is told");
+    act(&mut w, ActionKind::Rotate { entity: ids[0].0, dir: Dir::E });
+    assert_eq!(w.entities().info(ids[0].0).unwrap().dir, Dir::N, "nor does it turn later");
+    let i = info(wall, 7, 7, Dir::W);
+    let plan = act(&mut w, ActionKind::PlaceGhost { surface: i.surface, proto: i.proto, pos: i.pos, dir: i.dir, quality: i.quality, force: i.force });
+    assert!(plan.iter().any(|e| matches!(e, Event::GhostPlaced { dir: Dir::N, .. })), "nor when it is planned: {plan:?}");
+    assert_eq!(w.entities().info(old).unwrap().dir, Dir::E, "the old one is as it was built");
+    let real = real::Real::new(w);
+    let looks = [old, ids[0].0, ids[1].0].map(|id| real.stat(id).unwrap().0).map(|s| (s.dir, s.shape));
+    assert_eq!(looks, [(Dir::N, 2), (Dir::N, 2 | 8), (Dir::N, 8)], "but all are shown alike, joined to east and west");
 }
 
 /// The snapshot the client game test plays in: two surfaces with working

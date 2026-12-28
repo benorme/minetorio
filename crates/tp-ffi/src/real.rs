@@ -22,7 +22,7 @@ impl Real {
         Real { world, views: Default::default() }
     }
 
-    fn stat(&self, id: EntityId) -> Option<(Static, &EntityInfo)> {
+    pub(crate) fn stat(&self, id: EntityId) -> Option<(Static, &EntityInfo)> {
         let info = self.world.entities().info(id)?;
         let proto = &self.world.protos().entities[info.proto.idx()];
         let size = proto.size(info.dir);

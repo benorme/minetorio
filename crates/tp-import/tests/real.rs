@@ -135,6 +135,20 @@ fn arrows_point_to_where_things_go() {
     }
 }
 
+/// What turns and what does not is the real game's own word, `supports_direction`.
+#[test]
+fn walls_and_chests_stand_one_way() {
+    let Some(path) = real() else { return };
+    let p = protos::parse(&std::fs::read_to_string(path.join("prototypes.json")).unwrap()).unwrap();
+    let stands = |name: &str| p.entities[p.entity(name).unwrap_or_else(|| panic!("no {name}")).idx()].stands(Dir::E);
+    for name in ["stone-wall", "steel-chest", "medium-electric-pole", "small-lamp", "gun-turret", "beacon", "pipe", "solar-panel", "roboport", "lab"] {
+        assert_eq!(stands(name), Dir::N, "{name}");
+    }
+    for name in ["gate", "transport-belt", "inserter", "pipe-to-ground", "oil-refinery", "locomotive", "cargo-wagon", "constant-combinator", "rail-signal"] {
+        assert_eq!(stands(name), Dir::E, "{name}");
+    }
+}
+
 /// Machines the real game calls full are left alone by arms at a few crafts'
 /// worth of product, long before a stack: here too they stay as they were unless
 /// something takes from them.
