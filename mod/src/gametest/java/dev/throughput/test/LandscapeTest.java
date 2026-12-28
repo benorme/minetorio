@@ -7,6 +7,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.LayerGenerator;
@@ -94,6 +95,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 			surface = g.getServer().computeOnServer(s -> surface(SimHost.active(), "nauvis"));
 
 			if (only.contains("nauvis")) {
+				base(surface);
 				shore = lake(surface);
 				touch(surface, shore);
 			}
@@ -172,6 +174,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 		}
 	}
 
+	/** A view of the core that nothing else here uses. */
+	private static final int VIEW = 3;
 	private static final String[] NAMES = new String[Surfaces.POOL];
 
 	/** Surfaces made by an action have no name, so they are told what planet they are. */
@@ -328,6 +332,110 @@ public final class LandscapeTest implements FabricClientGameTest {
 			((NativeWorld) w.get(host)).pushAction(action.encode(0, TESTER, ++seq));
 		} catch (ReflectiveOperationException e) {
 			throw new AssertionError(e);
+		}
+	}
+
+	/** The way from a place to the water within some tiles of it, and how far that is; null if there is none. */
+	private static double @Nullable [] water(SimHost host, int surface, double x, double z, int within) {
+		double dx = 0;
+		double dz = 0;
+		double near = within + 1;
+
+		for (int j = -within; j <= within; j++) {
+			for (int i = -within; i <= within; i++) {
+				double far = Math.hypot(i, j);
+
+				if (far > 0 && far <= within && wet(host, surface, (int) Math.floor(x) + i, (int) Math.floor(z) + j)) {
+					dx += i / far;
+					dz += j / far;
+					near = Math.min(near, far);
+				}
+			}
+		}
+
+		double n = Math.hypot(dx, dz);
+		return near > within || n < 1e-6 ? null : new double[] {dx / n, dz / n, near};
+	}
+
+	/** Looks past a place, in tiles, at the water beyond it. */
+	private void over(int surface, double x, double z, double[] way, double back, double side, double up, float pitch, String name) {
+		String in = "execute in " + Surfaces.dimension(surface).identifier() + " run ";
+		double ex = x - way[0] * back + way[1] * side;
+		double ez = z - way[1] * back - way[0] * side;
+		go(in, surface, Scale.blocks(ex), Surfaces.PART_Y + up, Scale.blocks(ez), (float) Math.toDegrees(Math.atan2(-(x - ex), z - ez)), pitch, 160);
+		hour(surface, 4500);
+		shot(name);
+	}
+
+	/** The factory's own shores: its busiest pump, and a train standing at the water. */
+	private void base(int surface) {
+		double[] pump = ask(surface, (h, l) -> {
+			double[] best = null;
+			int most = -1;
+
+			for (int cz = -24; cz < 24; cz++) {
+				for (int cx = -24; cx < 24; cx++) {
+					ChunkData data = h.chunk(surface, cx, cz).data();
+
+					for (ChunkData.Entity e : data.entities) {
+						if (data.entities.length > most && h.protos().entity(e.proto()).name().equals("offshore-pump") && flow(h, e.id()) > 0
+								&& water(h, surface, e.x() / 256.0, e.z() / 256.0, 16) != null) {
+							best = new double[] {e.x() / 256.0, e.z() / 256.0};
+							most = data.entities.length;
+						}
+					}
+				}
+			}
+
+			return best;
+		});
+
+		if (pump != null) {
+			double[] way = ask(surface, (h, l) -> water(h, surface, pump[0], pump[1], 16));
+			over(surface, pump[0], pump[1], way, 22, 6, 26, 32, "nauvis-base-lake");
+			over(surface, pump[0], pump[1], way, 3.5, 3, 2, 18, "nauvis-base-pump");
+			over(surface, pump[0], pump[1], new double[] {-way[0], -way[1]}, 12, 4, 3, 10, "nauvis-base-from-the-water");
+		}
+
+		double[] train = null;
+
+		for (int cz = -48; cz <= 48; cz += 32) {
+			for (int cx = -48; cx <= 48; cx += 32) {
+				int x = cx;
+				int z = cz;
+				this.game.getServer().runOnServer(s -> SimHost.active().setView(VIEW, surface, x, z, 16, 16));
+				this.context.waitTicks(3);
+				double best = train == null ? 99 : train[2];
+				double[] here = ask(surface, (h, l) -> {
+					SectionFrame f = new SectionFrame();
+					h.copySections(VIEW, f);
+					double[] found = null;
+
+					for (SectionFrame.Section s : f.sections) {
+						for (int i = 0; i < s.count(Layout.KIND_CARRIAGES); i++) {
+							SectionFrame.Carriage c = s.carriage(i);
+							double[] way = c.speed() == 0 && c.height() == 0 ? water(h, surface, c.x() / 256.0, c.z() / 256.0, 12) : null;
+
+							if (way != null && way[2] < (found == null ? best : found[2])) {
+								found = new double[] {c.x() / 256.0, c.z() / 256.0, way[2], way[0], way[1]};
+							}
+						}
+					}
+
+					return found;
+				});
+
+				if (here != null) {
+					train = here;
+				}
+			}
+		}
+
+		Throughput.LOG.info("LAND base: pump {}, train {}", Arrays.toString(pump), Arrays.toString(train));
+
+		if (train != null) {
+			over(surface, train[0], train[1], new double[] {train[3], train[4]}, 9, 6, 5, 16, "nauvis-train");
+			over(surface, train[0], train[1], new double[] {-train[3], -train[4]}, train[2] + 8, 5, 2, 8, "nauvis-train-from-the-water");
 		}
 	}
 
