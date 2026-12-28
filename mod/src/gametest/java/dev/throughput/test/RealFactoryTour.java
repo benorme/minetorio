@@ -1,6 +1,7 @@
 package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.systems.TimerQuery;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
@@ -22,6 +23,7 @@ import dev.throughput.world.Surfaces;
 import dev.throughput.world.TrackPath;
 import dev.throughput.world.Volume;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -43,7 +45,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.chunk.SectionMesh;
 
 /** Flies over a factory given with {@code -Pfactory=} and measures it. Does nothing otherwise. */
 public final class RealFactoryTour implements FabricClientGameTest {
@@ -60,6 +65,17 @@ public final class RealFactoryTour implements FabricClientGameTest {
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
 	private final long[] frames = new long[1 << 18];
+	/**
+	 * What a frame costs, whatever the screen makes it wait: the render thread's
+	 * work between getting a picture to draw on and handing it over, and the time
+	 * from the first to the last of the graphics chip's work on it.
+	 */
+	private final long[] cpu = new long[1 << 18];
+	private final long[] gpu = new long[1 << 18];
+	private Field timer;
+	/** Of the terrain, in what is in view: vertices, and how often that was counted. */
+	private long terrain;
+	private int terrainLooks;
 	private int count;
 	private long last;
 	private long resume;
@@ -86,6 +102,8 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		LevelRenderEvents.COLLECT_SUBMITS.register(c -> frame());
 		context.runOnClient(mc -> {
 			mc.debugEntries.setStatus(ThroughputClient.DEBUG_LINE, DebugScreenEntryStatus.ALWAYS_ON);
+			// Without it the game does not time the graphics chip.
+			mc.debugEntries.setStatus(DebugScreenEntries.GPU_UTILIZATION, DebugScreenEntryStatus.ALWAYS_ON);
 			mc.options.enableVsync().set(false);
 			mc.options.framerateLimit().set(260);
 			// By default the game drops to 30 fps after a minute without input.
@@ -171,7 +189,15 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		this.hitches.frame(now >= this.resume && this.last != 0 ? now - this.last : 0);
 
 		if (now >= this.resume && this.last != 0 && this.count < this.frames.length) {
+			this.cpu[this.count] = Minecraft.getInstance().getFrameTimeNs();
+			this.gpu[this.count] = chip();
 			this.frames[this.count++] = now - this.last;
+
+			if (this.count % 16 == 0) {
+				this.terrain += terrain();
+				this.terrainLooks++;
+			}
+
 			this.dynamicMillis += DynamicRenderer.INSTANCE.millis();
 			this.dynamicVertices += DynamicRenderer.INSTANCE.vertices();
 			this.keptVertices += DynamicRenderer.INSTANCE.kept();
@@ -182,6 +208,33 @@ public final class RealFactoryTour implements FabricClientGameTest {
 		}
 
 		this.last = now;
+	}
+
+	/** Time the last pictures took on the graphics chip, from the game's own timer. */
+	private long chip() {
+		try {
+			if (this.timer == null) {
+				this.timer = Minecraft.class.getDeclaredField("timerQuery");
+				this.timer.setAccessible(true);
+			}
+
+			return ((TimerQuery) this.timer.get(Minecraft.getInstance())).get();
+		} catch (ReflectiveOperationException e) {
+			return 0;
+		}
+	}
+
+	private static long terrain() {
+		long n = 0;
+
+		for (var s : Minecraft.getInstance().levelRenderer.visibleSections()) {
+			for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+				SectionMesh.SectionDraw d = s.getSectionMesh().getSectionDraw(layer);
+				n += d == null ? 0 : d.indexCount() / 6 * 4;
+			}
+		}
+
+		return n;
 	}
 
 	private void begin() {
@@ -195,6 +248,8 @@ public final class RealFactoryTour implements FabricClientGameTest {
 			this.itemVertices = 0;
 			this.builtBefore = DynamicRenderer.INSTANCE.builtTotal();
 			this.worstTick = 0;
+			this.terrain = 0;
+			this.terrainLooks = 0;
 			DynamicRenderer.INSTANCE.takeWorst();
 		});
 	}
@@ -209,6 +264,12 @@ public final class RealFactoryTour implements FabricClientGameTest {
 					t.frameBytes() / 1024);
 			log("%s: kept %d vertices mean, %d built a frame; of those written %d are belt items", what, this.keptVertices / n,
 					(DynamicRenderer.INSTANCE.builtTotal() - this.builtBefore) / n, this.itemVertices / n);
+			long[] cpu = Arrays.copyOf(this.cpu, this.count);
+			long[] gpu = Arrays.copyOf(this.gpu, this.count);
+			Arrays.sort(cpu);
+			Arrays.sort(gpu);
+			log("%s: a frame's work, median and p99: render thread %.2f %.2f ms, graphics %.2f %.2f ms; %d vertices of terrain in view", what,
+					at(cpu, 0.5), at(cpu, 0.99), at(gpu, 0.5), at(gpu, 0.99), this.terrain / Math.max(1, this.terrainLooks));
 			this.hitches.report(what);
 			log("%s: %d frames, median %.2f ms, p99 %.2f, worst %.2f; dynamic %d vertices mean, %d most, %.3f ms; sim %.2f ms/tick, worst seen %.2f", what,
 					this.count, at(sorted, 0.5), at(sorted, 0.99), at(sorted, 1), this.dynamicVertices / n, this.maxVertices, this.dynamicMillis / n,
