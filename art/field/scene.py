@@ -23,7 +23,7 @@ from items import ITEMS                             # noqa: E402
 ROOT = HERE.parents[1]
 MAIN = build.DIRECTIONS.parents[1]
 SKY = (150, 186, 232, 255)
-TINT = {"grass_block_top": (127, 176, 76)}          # as the mod colours it
+TINT = {"grass_block_top": (127, 176, 76), "water_still": (63, 118, 228)}         # as the game colours them
 PLAIN = {"grass_block_top": (88, 122, 53), "sand": (219, 207, 163), "red_sand": (190, 102, 33), "coarse_dirt": (119, 85, 59), "packed_mud": (142, 107, 80)}
 _ZIP = None
 
@@ -53,6 +53,8 @@ class Lib(R.Library):
         name = key + "~" + lod
         if name not in self.models:
             j, pics = build.bake(key)
+            if ITEMS[key]["laid"].get("rule") == "ore" and lod == "near":        # its sheet is laid by rule
+                j["parts"] = [p for p in j["parts"] if not p["name"].startswith("bed")]
             for e in ("near", "far"):
                 self.models[key + "~" + e] = {**j, "parts": [p for p in j["parts"] if p.get("lod", e) == e]}
             _, flat = build.as_approved(j, pics, None, None)
@@ -63,13 +65,13 @@ class Lib(R.Library):
         return name
 
     def mesh(self, name, shape=0, pose=None):
-        self.ao = ITEMS[name.split("~")[0]]["laid"].get("rule") != "wild"
+        self.ao = ITEMS[name.split("~")[0]]["laid"].get("rule") not in ("wild", "ore")
         return super().mesh(name, shape, pose)
 
 
 class Scene:
     def __init__(self, lib):
-        self.lib, self.floor, self.things = lib, [], []
+        self.lib, self.floor, self.things, self.lumps = lib, [], [], []
 
     def ground(self, at, x0, z0, x1, z1, step=8):
         """`at(x, z)` names the block that a tile's quarter shows."""
@@ -86,6 +88,28 @@ class Scene:
                 w = step * 32
                 self.floor.append(((x * 16, 0, z * 16), (.5, 0, 0), (0, 0, .5), w, w, seen[rows], (0, 0, w, w), False, None))
         return self
+
+    def ore(self, tiles, built=()):
+        """`tiles` is {(x, z): "key/step"}; no lumps stand on those that are `built` on. Tells how many level quads it took."""
+        def at(x, z):
+            return tiles.get((x, z), laying.GROUND)
+        chunks = {}
+        for (x, z), n in tiles.items():
+            chunks.setdefault((x >> 3, z >> 3, n.split("/")[0]), {})[x, z] = n
+        flat = 0
+        for (_, _, key), part in chunks.items():
+            ref = "sheet/" + key
+            if ref not in self.lib.tex:
+                pics = build.bake(key)[1]
+                e = pics.get("laid/%s_sheet_e" % key)
+                self.lib.tex[ref] = pics["laid/%s_sheet" % key], e and e.getchannel("A")
+            for _, _, pos, uv in laying.join({t: laying.quads(at, *t) for t in part}):
+                x, y, z = pos[0]
+                w, h = pos[2][0] - x, pos[2][2] - z
+                self.floor.append(((x / 2, y / 2, z / 2), (.5, 0, 0), (0, 0, .5), round(w), round(h), ref, (*uv[0], *uv[2]), False, None))
+                flat += 1
+        self.lumps += [(x, z, laying.item_of(n), laying.ore_shown(at, x, z)) for (x, z), n in tiles.items() if (x, z) not in built]
+        return flat
 
     def put(self, key, x, z, shape=0, direction=None, scale=None, pose=None, y=0):
         """Its middle at x, z in tiles. A wild thing stands as the game would stand it there."""
@@ -113,7 +137,7 @@ class Scene:
         q = R.placed(q, *ITEMS[key]["footprint"], (-w / 2, -h / 2), direction)
         return [(tuple(c * s + o for c, o in zip(p, (x * 16, y, z * 16))), tuple(c * s for c in u), tuple(c * s for c in v), *r) for p, u, v, *r in q]
 
-    def eye(self, w, h, pos, yaw, pitch, fov=70, far=28):
+    def eye(self, w, h, pos, yaw, pitch, fov=70, far=28, lumps=16):
         """What a player sees whose eyes are at pos: x and z in tiles, y in blocks. Past `far` tiles things take their far version."""
         qs, n = list(self.floor), 0
         for t in self.things:
@@ -124,6 +148,12 @@ class Scene:
             q = self.stood(*t, "far" if d > far else "near")
             n += len(q)
             qs += q
+        for x, z, key, step in self.lumps:
+            if math.hypot(x + .5 - pos[0], z + .5 - pos[2], pos[1] / 2) < lumps:
+                code, turn = laying.ore_lumps(x, z, step)
+                q = R.placed(self.lib.mesh(self.lib.get(key), code), 1, 1, (x, z), turn)
+                n += len(q)
+                qs += q
         self.drawn = n
         cam = R.Eye(w, h, (pos[0] * 16, pos[1] * 8, pos[2] * 16), yaw, pitch, fov)
         return R.Canvas(w, h, SKY, persp=True).quads(self.lib, cam, qs).settle().image().convert("RGB")
@@ -136,10 +166,10 @@ def bundle():
 
 
 BLOCKS = (("grass", "grass_block_top"), ("dirt", "coarse_dirt"), ("dry-dirt", "packed_mud"), ("sand", "sand"), ("red-desert", "red_sand"), ("volcanic-ash-soil", "soul_soil"),
-          ("volcanic-ash", "tuff"), ("volcanic", "smooth_basalt"), ("lava", "magma"), ("fulgoran", "dripstone_block"), ("water", "blue_concrete"), ("deepwater", "blue_concrete"))
+          ("volcanic-ash", "tuff"), ("volcanic", "smooth_basalt"), ("lava", "magma"), ("fulgoran", "dripstone_block"), ("water", "water_still"), ("deepwater", "water_still"))
 
 
-def from_save(lib, surface, cx, cz, reach, kinds=None, blocks=None):
+def from_save(lib, surface, cx, cz, reach, kinds=None, blocks=None, ore=False):
     """What stands within `reach` tiles of a place in the save, on its own ground. The place is the scene's 0, 0."""
     root = bundle() / "surfaces" / surface
     s, chunks = Scene(lib), {}
@@ -156,6 +186,19 @@ def from_save(lib, surface, cx, cz, reach, kinds=None, blocks=None):
         return next((b for a, b in (*(blocks or ()), *BLOCKS) if n.startswith(a)), "stone")
     r = reach // 8 * 8 + 8
     s.ground(at, -r, -r, r, r)
+    if ore:
+        tiles = {}
+        with (root / "resources.jsonl").open() as f:
+            for line in f:
+                for key, spots in json.loads(line)["resources"].items():
+                    for x, z, n, *_ in spots:
+                        x, z = x // 256 - cx, z // 256 - cz
+                        if key in ITEMS and abs(x) < reach and abs(z) < reach:
+                            if ITEMS[key]["laid"]["rule"] == "ore":
+                                tiles[x, z] = "%s/%d" % (key, laying.ore_step(key, n))
+                            else:
+                                s.put(key, x + .5, z + .5, 0)
+        s.level = len(tiles), s.ore(tiles)
     with (root / "entities.jsonl").open() as f:
         for line in f:
             e = json.loads(line)

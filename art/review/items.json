@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 206,
+ "next_number": 218,
  "items": [
   {
    "key": "transport-belt",
@@ -1456,6 +1456,114 @@
    "n": 205,
    "sheet": "sheet-30",
    "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "iron-ore",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 206,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "copper-ore",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 207,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "coal",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 208,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "stone",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 209,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "uranium-ore",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 210,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "tungsten-ore",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 211,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "calcite",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 212,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "scrap",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 213,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crude-oil",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 214,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "sulfuric-acid-geyser",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 215,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "lithium-brine",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 216,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fluorine-vent",
+   "family": "Ores and wells",
+   "status": "decided",
+   "design": "decided",
+   "n": 217,
+   "sheet": "sheet-31",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -2659,6 +2767,78 @@
    "sheet": 30,
    "slug": "decided",
    "key": "ashland-lichen-tree-flaming"
+  },
+  {
+   "n": 206,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "iron-ore"
+  },
+  {
+   "n": 207,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "copper-ore"
+  },
+  {
+   "n": 208,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "coal"
+  },
+  {
+   "n": 209,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "stone"
+  },
+  {
+   "n": 210,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "uranium-ore"
+  },
+  {
+   "n": 211,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "tungsten-ore"
+  },
+  {
+   "n": 212,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "calcite"
+  },
+  {
+   "n": 213,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "scrap"
+  },
+  {
+   "n": 214,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "crude-oil"
+  },
+  {
+   "n": 215,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "sulfuric-acid-geyser"
+  },
+  {
+   "n": 216,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "lithium-brine"
+  },
+  {
+   "n": 217,
+   "sheet": 31,
+   "slug": "decided",
+   "key": "fluorine-vent"
   }
  ]
 }

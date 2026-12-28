@@ -171,6 +171,9 @@ def quads_laid(key, j):
     if it["laid"].get("rule") == "soil":
         n = max(quads(j)[1].values())
         return {"inside": n - 4, "each open side": 1, "patch joined": 64 * (n - 4)}
+    if it["laid"].get("rule") == "ore":
+        lumps = [quads(j)[1][5 + 8 * v] - 1 for v in range(4)]
+        return {"each tile": 1, "patch of one richness joined": 1, "lumps on a rich tile, by arrangement": lumps}
     if "sheets" not in it or not it["sheets"]:
         return None
     codes = (255, 254, 252, 248, 240)               # no side open, then north, east, south and west in turn
@@ -182,6 +185,13 @@ def wrong_laying(key, j, pics):
     """The rules in laying.py, tried on the approved model: for every shape it has, the sheets laid by the rules
     must show the very same texels in the same places, and what is left over must be said to be hidden."""
     it, seen, out = ITEMS[key], {}, []
+    if it["laid"]["rule"] == "ore":                 # the model has one tile of each step, that at 3, 5
+        im, me = pics[sheet(key, "sheet")], pics["machine/" + key]
+        for s in range(6):
+            (b,), (u, v) = next(p for p in j["parts"] if p["name"] == "bed%d" % s)["boxes"], laying.ore_patch(3, 5, s)
+            if im.crop((u, v, u + 32, v + 32)).tobytes() != me.crop(b["faces"]["up"]).tobytes():
+                out.append("laying: step %d is not the sheet's" % s)
+        return out
 
     def cut(name, uv):
         """The texels between four corners, the way up they are seen."""

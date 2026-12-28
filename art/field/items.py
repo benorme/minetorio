@@ -458,3 +458,26 @@ for key, size, caption in (
         ("ashland-lichen-tree", (1, 1), "Charred trunk, frosted with the pale lichen of new lava")):
     item(key, "trees", size, MIDDLE, DECIDED, caption, laid=STANDS, leafy=True)
 item("ashland-lichen-tree-flaming", "trees", (1, 1), MIDDLE, DECIDED, "The same trunk, its cracks still alight", laid=STANDS, leafy=True)
+
+# ---- ores and wells --------------------------------------------------------------------
+RICH = ("nearly gone", "poor", "thin", "fair", "good", "rich")
+HEAPS = {s + 8 * v: "%s, arrangement %d" % (RICH[s], v) for v in range(4) for s in range(6)}
+for key, steps, caption in (
+        ("iron-ore", None, "Banded ironstone: flat grey plates in red earth"),
+        ("copper-ore", None, "Native copper: round brown nodules, green with age"),
+        ("coal", None, "Hard coal: black, broken into small shining cubes"),
+        ("stone", None, "Field stones: big, pale and weathered round"),
+        ("uranium-ore", (100, 270, 870, 1930, 3670), "Pitchblende: black rock, dark green light in its seams"),
+        ("tungsten-ore", None, "Wolframite: sheaves of black blades in white quartz"),
+        ("calcite", None, "Calcite: clean white crystals with slanted sides"),
+        ("scrap", None, "What a city left: sheet, bar, gears and wire, rusting")):
+    item(key, "ores", (1, 1), MIDDLE, DECIDED, caption, tiles=True, shapes=HEAPS, leafy=True, laid=dict(rule="ore", steps=steps or (150, 400, 1300, 2900, 5500)),
+         sheets={"sheet": "six steps from nearly gone to rich, three to a row, each 8 by 8 tiles that repeat"},
+         states={"bed*": "one tile of the sheet, for icons and tools: the game leaves it out and lays the sheet by the rule in `laid`"},
+         notes="Lumps are for near by and for tiles that nothing is built on. No tile of ore has a side or a bottom.")
+for key, caption in (("crude-oil", "Tar seep: a black pool skinned over, a crust of old asphalt round it"),
+                     ("sulfuric-acid-geyser", "Acid spring: a green pool in terraces of sulphur, with chimneys"),
+                     ("lithium-brine", "Salt pan: turquoise brine under white plates that crack and lift"),
+                     ("fluorine-vent", "A split in black rock, lined with violet cubes of fluorspar")):
+    item(key, "wells", (3, 3), MIDDLE, DECIDED, caption, laid=dict(rule="wild", turns=4, scale=(1, 1)), leafy=True, attach={"vent": "where it bubbles or steams"},
+         notes="Leave its `near` part out while a machine stands on it. Its drawing reaches a quarter of a tile past the footprint.")

@@ -166,6 +166,47 @@ What the game must do:
    have the same line).
 7. They reach past their footprint, up to 2.4 tiles from the middle, and stand up to 11 blocks tall at the largest size.
 
+## Ores and wells
+
+Eight ores and four wells. An ore is one repeating drawing of 8 by 8 tiles in six steps, laid level a quarter of a pixel
+over whatever ground is there, with holes where the ground shows. The same pieces keep their places in all six steps and
+go one after another, so a patch thins out and never jumps. Near by, lumps stand on it, each ore's in its own shape:
+plates, round nodules, cubes, boulders, blades, slanted crystals, heaps of junk.
+
+| quads on a tile | iron | copper | coal | stone | uranium | tungsten | calcite | scrap |
+|---|---|---|---|---|---|---|---|---|
+| lumps, by arrangement, rich | 15 10 5 0 | 8 4 4 0 | 20 15 5 0 | 15 10 5 0 | 15 10 5 0 | 20 12 8 0 | 15 10 5 0 | 8 4 4 0 |
+| lumps, mean over the save | 6.9 | 3.7 | 9.1 | 6.7 | 7.0 | 9.1 | 6.8 | 2.5 |
+
+The level sheets of all ore in the save, joined within chunks of 8 by 8 tiles, counted with nothing built on them:
+
+| | tiles | quads |
+|---|---|---|
+| Nauvis | 160,368 | 42,870 |
+| Vulcanus | 55,312 | 16,812 |
+| Fulgora | 15,795 | 12,460 |
+
+The lumps of the densest 32 by 32 tiles are 10,605 quads, so they are for near by only. A well is 1 quad and 30 to 35 more
+near by. All this is counted from the models, not measured in the game.
+
+What the game must do:
+
+1. `ore_step(key, amount)` gives the step, 0 to 5, from what is left in the tile; the limits are `steps` in the manifest.
+   Rebuild a chunk only when a step changes, not with every item mined.
+2. At the edge of a patch, where one of the four neighbours is not the same ore, draw no more than `ore_rim(x, z)`. So a
+   tile that is mined out may change its four neighbours too. `ore_shown` does both; sheet and lumps go by its answer.
+3. Lay `quads(at, x, z)` from `sheets`, with tiles named "iron-ore/4", and `join` them within a chunk. The parts `bed0` to
+   `bed5` of the model show one tile alone, for tools and icons: leave them out of the world.
+4. `ore_lumps(x, z, step)` gives the shape code and the direction of the lumps. They are `lod` `near`: draw them
+   within about 16 tiles; from higher up they cannot be told from the sheet. Leave them out on tiles that are built on. The level sheet may stay there.
+5. Nothing here stops a player, as in the original.
+6. No corner darkening and no cutting at tile borders. Take the `.mcmeta` along, as for the trees.
+7. Uranium has a second sheet, `_e`: those texels are drawn at full light, by night too. They are the nuclear green.
+8. A well is turned by `laying.wild`, by quarters. Leave out its part `near` while a machine stands on it. Its drawing
+   reaches a quarter of a tile past the footprint. `vent` is where it may bubble or steam; nothing in the art moves.
+
+`laying.json` has answers for all of these rules.
+
 ## What the game must do for these and for nothing else
 
 1. Read `sheets` and build floors and made ground by rule, not from their models: which piece by

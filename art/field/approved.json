@@ -154,5 +154,17 @@
  "dry-hairy-tree": {"design": "decided", "hash": "8a8ff357b4af0ce9"},
  "dead-dry-hairy-tree": {"design": "decided", "hash": "b5af517db97d3c7d"},
  "ashland-lichen-tree": {"design": "decided", "hash": "561080e7f501ce74"},
- "ashland-lichen-tree-flaming": {"design": "decided", "hash": "ab86c90aa446fbfa"}
+ "ashland-lichen-tree-flaming": {"design": "decided", "hash": "ab86c90aa446fbfa"},
+ "iron-ore": {"design": "decided", "hash": "d6a2f55dcaef0da8"},
+ "copper-ore": {"design": "decided", "hash": "06c8dd50bf8de27f"},
+ "coal": {"design": "decided", "hash": "ff7078213180d48d"},
+ "stone": {"design": "decided", "hash": "2cf793086c23bd13"},
+ "uranium-ore": {"design": "decided", "hash": "963cf948b46a2351"},
+ "tungsten-ore": {"design": "decided", "hash": "9362bd1186db0daf"},
+ "calcite": {"design": "decided", "hash": "cf1096bb657bf8e6"},
+ "scrap": {"design": "decided", "hash": "b561f76d3afeda14"},
+ "crude-oil": {"design": "decided", "hash": "ddd998eeef19176d"},
+ "sulfuric-acid-geyser": {"design": "decided", "hash": "52cf9ba599671d69"},
+ "lithium-brine": {"design": "decided", "hash": "236448c5ed6e739f"},
+ "fluorine-vent": {"design": "decided", "hash": "b3c1243353fe4d59"}
 }
