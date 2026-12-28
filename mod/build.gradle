@@ -95,6 +95,12 @@ processResources {
 	}
 }
 
+// HandsOff speaks to a Mac's window through a library that the game brings along on a Mac only.
+// Elsewhere it is there to compile against and is never called.
+if (nativeOs != 'macos') {
+	dependencies.add('gametestCompileOnly', 'ca.weblite:java-objc-bridge:1.1')
+}
+
 tasks.withType(JavaCompile).configureEach {
 	options.release = 25
 }
