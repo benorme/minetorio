@@ -358,7 +358,8 @@ What the game must do:
 
 ## Screens: a proposal
 
-`python3 art/field/screens.py` draws sheet 46, items 643 to 646: machine, chest, recipe list with groups, and the counts. It is **proposed**, not
+`python3 art/field/screens.py` draws sheet 46, items 643 to 647: machine, chest, recipe list with groups, the counts, and
+machine and chest once more in colours of our own (647: bottle-green enamel, a band in the paint of what was opened, cream for what is chosen). It is **proposed**, not
 decided: nothing of it may be built before the owner has answered. It is drawn in the mod's own measure, 236 by 236 units, which fits the
 smallest window, with rectangles alone, as `Style` draws now. If it is wanted, this is what `client/screen` has to do:
 
@@ -374,7 +375,7 @@ smallest window, with rectangles alone, as `Style` draws now. If it is wanted, t
    at full strength over it, that has another cause, which was not found. The cure for the ground: two pictures of our own, `tooltip/throughput_background` and
    `tooltip/throughput_frame` under `textures/gui/sprites`, fully opaque, and `throughput:throughput` as the style that `setTooltipForNextFrame` takes
    last; for things in the player's own slots the item component `tooltip_style`.
-4. **Wells.** Lighter with something in them (`#585a55`) than empty (`#2e302e`). Dim words are `#a39f94`: today's `#85827a` is hard to read at scale 2.
+4. **Colours.** `STEEL` and `ENAMEL` in `screens.py` are the two sets; which one is the owner's to say. Wells are lighter with something in them (`#585a55`) than empty (`#2e302e`). Dim words are `#a39f94`: today's `#85827a` is hard to read at scale 2.
 5. **Groups.** The importer reads group, subgroup and order already, to sort the signals (`tp-import`, `protos/circuits.rs`), but does not pass them on. A
    recipe needs two small numbers more, group and subgroup; the names of the groups come from the player's own game, as all names do. The
    eight groups in the picture are only an example. Lay the list out when it is opened or searched, not every tick.

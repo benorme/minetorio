@@ -11,18 +11,24 @@ import argparse
 import functools
 import io
 import shutil
+from types import SimpleNamespace
 import numpy as np
 from PIL import Image, ImageDraw
 import scene
+from palette import PAINTS, _rgb
 from show import BG, DEST, DOWNLOADS, INK, LINE, ROOT, SOFT, text as say, wrap
 
 ITEM = ROOT / "mod/src/main/resources/assets/throughput/textures/item"      # the icons as the mod has them
 WIDE = 3240                                     # wider than the other sheets: two scales side by side
 W, H = 236, 236                                 # SimMenu's own measure: it fits the smallest window, 320 by 240
-EDGE, PLATE, LIT, SHADE = (12, 12, 13), (42, 43, 43), (78, 78, 74), (26, 27, 27)
-FIELD, EMPTY, FULL = (31, 32, 32), (46, 48, 46), (88, 90, 85)
-TEXT, DIM, AMBER, RED, GREEN = (214, 209, 197), (163, 159, 148), (224, 160, 48), (208, 72, 58), (124, 168, 72)
-CREAM, DARK = (201, 193, 168), (24, 25, 26)
+STEEL = dict(EDGE=(12, 12, 13), PLATE=(42, 43, 43), LIT=(78, 78, 74), SHADE=(26, 27, 27), FIELD=(31, 32, 32), EMPTY=(46, 48, 46), FULL=(88, 90, 85), TEXT=(214, 209, 197), DIM=(163, 159, 148),
+             CHOSEN=(224, 160, 48), RED=(208, 72, 58), GREEN=(124, 168, 72), CREAM=(201, 193, 168), DARK=(24, 25, 26), QUIET=(52, 52, 50), KEY=(58, 59, 58), KEYLIT=(100, 100, 94), HOLLOW=(20, 21, 21),
+             WORK=(184, 128, 40), BARRED=(150, 96, 40), TIPEDGE=(112, 106, 92), TIP=(19, 20, 21), BONUS=(124, 84, 136), BANDS=None)
+# the paints of the approved machines: bottle-green enamel, a band in the paint of the machine it belongs to, and cream for what is chosen
+ENAMEL = dict(STEEL, EDGE=(9, 12, 11), PLATE=(37, 48, 44), LIT=(76, 91, 84), SHADE=(22, 29, 27), FIELD=(26, 34, 31), EMPTY=(38, 48, 44), FULL=(94, 104, 97), TEXT=(219, 214, 199), DIM=(156, 167, 156),
+              CHOSEN=(232, 222, 190), QUIET=(46, 57, 53), KEY=(55, 69, 63), KEYLIT=(104, 121, 112), HOLLOW=(15, 20, 18), WORK=(92, 136, 172), BARRED=(116, 128, 120), TIPEDGE=(150, 143, 122), TIP=(17, 22, 20),
+              BONUS=(150, 108, 128), BANDS={"machine": "blue", "chest": "teal"})
+C = SimpleNamespace(**STEEL)
 
 NUM = {"0": "###,#.#,#.#,#.#,###", "1": ".#.,##.,.#.,.#.,###", "2": "###,..#,###,#..,###", "3": "###,..#,.##,..#,###", "4": "#.#,#.#,###,..#,..#", "5": "###,#..,###,..#,###",
        "6": "###,#..,###,#.#,###", "7": "###,..#,..#,.#.,.#.", "8": "###,#.#,###,#.#,###", "9": "###,#.#,###,..#,###", ".": ".,.,.,.,#", "k": "#..,#.#,##.,#.#,#.#", "M": "#...#,##.##,#.#.#,#...#,#...#",
@@ -65,7 +71,8 @@ class Screen:
         for j, i in zip(*np.nonzero(m)):
             self.fill(x + int(i), y + int(j), 1, 1, c)
 
-    def text(self, x, y, s, c=TEXT, shadow=False):
+    def text(self, x, y, s, c=None, shadow=False):
+        c = c or C.TEXT
         for ch in s:
             if ch != " ":
                 if shadow:
@@ -73,7 +80,7 @@ class Screen:
                 self.mask(x, y, FONT.cells[ch], c)
             x += FONT.wide[ch]
 
-    def right(self, x, y, s, c=TEXT):
+    def right(self, x, y, s, c=None):
         self.text(x - FONT.width(s), y, s, c)
 
     def num(self, x, y, s, c=(255, 255, 255)):
@@ -83,7 +90,7 @@ class Screen:
         at = [x + sum(m.shape[1] + 1 for m in g[:i]) for i in range(len(g))]
         for x0, m in zip(at, g):
             p = np.pad(m, 1)
-            self.mask(x0 - 1, y - 6, p | np.roll(p, 1, 0) | np.roll(p, -1, 0) | np.roll(p, 1, 1) | np.roll(p, -1, 1) | np.roll(p, (1, 1), (0, 1)), EDGE)
+            self.mask(x0 - 1, y - 6, p | np.roll(p, 1, 0) | np.roll(p, -1, 0) | np.roll(p, 1, 1) | np.roll(p, -1, 1) | np.roll(p, (1, 1), (0, 1)), C.EDGE)
         for x0, m in zip(at, g):
             self.mask(x0, y - 5, m, c)
 
@@ -114,84 +121,88 @@ class Screen:
         self.im.paste(a, ((x + self.ox) * self.k, (y + self.oy) * self.k), a)
 
     # ---- what the screens are made of
-    def plate(self, x, y, w, h, c=PLATE, lit=LIT, shade=SHADE):
-        self.fill(x + 1, y, w - 2, h, EDGE)
-        self.fill(x, y + 1, w, h - 2, EDGE)
-        self.fill(x + 1, y + 1, w - 2, h - 2, c)
-        self.fill(x + 1, y + 1, w - 2, 1, lit)
-        self.fill(x + 1, y + h - 2, w - 2, 1, shade)
+    def plate(self, x, y, w, h, c=None, lit=None, shade=None):
+        self.fill(x + 1, y, w - 2, h, C.EDGE)
+        self.fill(x, y + 1, w, h - 2, C.EDGE)
+        self.fill(x + 1, y + 1, w - 2, h - 2, c or C.PLATE)
+        self.fill(x + 1, y + 1, w - 2, 1, lit or C.LIT)
+        self.fill(x + 1, y + h - 2, w - 2, 1, shade or C.SHADE)
 
-    def field(self, x, y, w, h, c=FIELD):
-        self.fill(x, y, w, h, SHADE)
-        self.fill(x + 1, y + 1, w - 1, h - 1, LIT)
-        self.fill(x + 1, y + 1, w - 2, h - 2, c)
+    def field(self, x, y, w, h, c=None):
+        self.fill(x, y, w, h, C.SHADE)
+        self.fill(x + 1, y + 1, w - 1, h - 1, C.LIT)
+        self.fill(x + 1, y + 1, w - 2, h - 2, c or C.FIELD)
 
     def bolt(self, x, y):
         self.fill(x, y, 2, 2, (110, 106, 96))
-        self.fill(x + 1, y + 1, 1, 1, EDGE)
+        self.fill(x + 1, y + 1, 1, 1, C.EDGE)
 
     def name(self, x, y, s):
         """An engraved plate, as machines carry one."""
         w = FONT.width(s) + 17
-        self.fill(x, y, w, 13, EDGE)
-        self.fill(x, y, w - 1, 12, CREAM)
+        self.fill(x, y, w, 13, C.EDGE)
+        self.fill(x, y, w - 1, 12, C.CREAM)
         self.fill(x, y, w - 1, 1, (228, 221, 200))
         self.fill(x, y + 11, w - 1, 1, (150, 143, 122))
         for bx in (x + 3, x + w - 6):
             self.fill(bx, y + 5, 2, 2, (112, 106, 90))
-        self.text(x + 8, y + 2, s, DARK)
+        self.text(x + 8, y + 2, s, C.DARK)
         return w
 
     def slot(self, x, y, name=None, n=None, faint=False, hot=False, shut=False, size=16):
         """Its well is lit when something is in it. `x`, `y` is the corner of its edge."""
-        self.field(x, y, size + 2, size + 2, FULL if name and not faint else EMPTY)
+        self.field(x, y, size + 2, size + 2, C.FULL if name and not faint else C.EMPTY)
         if name:
             self.icon(x + 1, y + 1, name, size, faint)
         if shut:                                # machines may not fill it: a lattice is drawn across
             for i in range(0, 16, 4):
-                self.fill(x + 1 + i, y + 1, 1, 16, (150, 96, 40), 200)
-            self.fill(x + 1, y + 1, 16, 1, (150, 96, 40))
+                self.fill(x + 1 + i, y + 1, 1, 16, C.BARRED, 200)
+            self.fill(x + 1, y + 1, 16, 1, C.BARRED)
         if hot:
-            self.fill(x + 1, y + 1, size, size, AMBER, 70)
+            self.fill(x + 1, y + 1, size, size, C.CHOSEN, 70)
             for q in ((x, y, size + 2, 1), (x, y + size + 1, size + 2, 1), (x, y, 1, size + 2), (x + size + 1, y, 1, size + 2)):
-                self.fill(*q, AMBER)
+                self.fill(*q, C.CHOSEN)
         if n:
             self.num(x + size + 2, y + size + 1, n)
 
     def gauge(self, x, y, w, h, full, c, step=10):
-        self.field(x, y, w, h, (20, 21, 21))
+        self.field(x, y, w, h, C.HOLLOW)
         self.fill(x + 1, y + 1, round((w - 2) * full), h - 2, c)
         for i in range(x + step, x + w - 1, step):
-            self.fill(i, y + 1, 1, h - 2, EDGE, 120)
+            self.fill(i, y + 1, 1, h - 2, C.EDGE, 120)
 
     def lamp(self, x, y, c):
-        self.fill(x, y, 7, 7, EDGE)
+        self.fill(x, y, 7, 7, C.EDGE)
         self.fill(x + 1, y + 1, 5, 5, c)
         self.fill(x + 1, y + 1, 2, 1, (255, 255, 255), 130)
 
     def button(self, x, y, s, w=None, on=False):
         w = w or FONT.width(s) + 10
-        self.plate(x, y, w, 13, (58, 59, 58), (100, 100, 94))
-        self.text(x + (w - FONT.width(s)) // 2, y + 3, s, AMBER if on else TEXT)
+        self.plate(x, y, w, 13, C.KEY, C.KEYLIT)
+        self.text(x + (w - FONT.width(s)) // 2, y + 3, s, C.CHOSEN if on else C.TEXT)
         return w
 
     def tabs(self, names, now):
         w = max(map(FONT.width, names)) + 14
         for i, s in enumerate(names):
             on = i == now
-            self.plate(-w, 6 + i * 18, w + (2 if on else 0), 17, PLATE if on else SHADE, LIT if on else (52, 52, 50))
+            if on and C.BANDS:                  # what is chosen is a plate of cream, as the name is
+                self.plate(-w, 6 + i * 18, w + 1, 17, C.CREAM, (228, 221, 200), (150, 143, 122))
+                self.text(-w + 7, 11 + i * 18, s, C.DARK)
+                continue
+            self.plate(-w, 6 + i * 18, w + (2 if on else 0), 17, C.PLATE if on else C.SHADE, C.LIT if on else C.QUIET)
             if on:
-                self.fill(-w + 1, 7 + i * 18, 2, 15, AMBER)
-                self.fill(0, 7 + i * 18, 2, 15, PLATE)
-            self.text(-w + 7, 11 + i * 18, s, TEXT if on else DIM)
+                self.fill(-w + 1, 7 + i * 18, 2, 15, C.CHOSEN)
+                self.fill(0, 7 + i * 18, 2, 15, C.PLATE)
+            self.text(-w + 7, 11 + i * 18, s, C.TEXT if on else C.DIM)
 
     def tip(self, x, y, lines):
         """Nothing shines through it."""
         w, h = max(FONT.width(s) for s, _ in lines) + 12, len(lines) * 10 + 7
-        self.fill(x - 1, y - 1, w + 2, h + 2, EDGE)
-        self.fill(x, y, w, h, (112, 106, 92))
-        self.fill(x + 1, y + 1, w - 2, h - 2, (19, 20, 21))
-        self.fill(x + 1, y + 1, 2, h - 2, AMBER)
+        self.fill(x - 1, y - 1, w + 2, h + 2, C.EDGE)
+        self.fill(x, y, w, h, C.TIPEDGE)
+        self.fill(x + 1, y + 1, w - 2, h - 2, C.TIP)
+        self.fill(x + 1, y + 1, 2, h - 2, C.CHOSEN)
         for i, (s, c) in enumerate(lines):
             self.text(x + 7, y + 4 + i * 10, s, c)
 
@@ -200,17 +211,21 @@ class Screen:
         p = [(0, 0), (0, 11), (3, 8), (5, 12), (7, 11), (5, 7), (8, 7)]
         self.d.polygon([(x + a * k, y + b * k) for a, b in p], (240, 240, 240), (10, 10, 10))
 
-    def cabinet(self, title):
+    def cabinet(self, title, kind=None):
         self.plate(0, 0, W, H)
+        if C.BANDS and kind in C.BANDS:         # in the paint of the machine that was opened
+            paint = _rgb(PAINTS[C.BANDS[kind]])
+            for y, h, k in ((1, 20, 1.12), (1, 1, 1.7), (19, 1, .8), (20, 1, .45)):
+                self.fill(1, y, W - 2, h, tuple(round(v * k) for v in paint))
         for x, y in ((3, 3), (W - 5, 3), (3, H - 5), (W - 5, H - 5)):
             self.bolt(x, y)
         return self.name(9, 6, title)
 
     def pockets(self, held):
         """What the player carries, in the lower half of the same cabinet."""
-        self.fill(1, 135, W - 2, 1, EDGE)
-        self.fill(1, 136, W - 2, 1, LIT)
-        self.text(38, 140, "Inventory", DIM)
+        self.fill(1, 135, W - 2, 1, C.EDGE)
+        self.fill(1, 136, W - 2, 1, C.LIT)
+        self.text(38, 140, "Inventory", C.DIM)
         for i in range(36):
             x, y = 37 + i % 9 * 18, 151 + i // 9 * 18 + (4 if i > 26 else 0)
             self.slot(x, y, *held.get(i, ()))
@@ -222,33 +237,33 @@ POCKETS = {0: ("iron-plate", "64"), 1: ("electronic-circuit", "64"), 2: ("electr
 
 def machine(s):
     s.tabs(["Machine", "Power", "Circuit"], 0)
-    s.cabinet("Assembling machine 3")
-    s.lamp(W - 12 - FONT.width("Working") - 10, 9, GREEN)
-    s.right(W - 11, 9, "Working", GREEN)
-    s.text(11, 25, "Flying robot frame", TEXT)
-    s.button(W - 10 - 46, 21, "Change", 46)
+    s.cabinet("Assembling machine 3", "machine")
+    s.lamp(W - 12 - FONT.width("Working") - 10, 9, C.GREEN)
+    s.right(W - 11, 9, "Working", C.TEXT if C.BANDS else C.GREEN)
+    s.text(11, 25, "Flying robot frame", C.TEXT)
+    s.button(W - 10 - 46, 22, "Change", 46)
     s.field(9, 37, W - 18, 34)
     for i, (n, have, need, full) in enumerate((("steel-plate", "2", "1", 1), ("battery", "8", "2", 1), ("electronic-circuit", "14", "3", 1), ("electric-engine-unit", "", "1", 0))):
         x = 14 + i * 22
         s.slot(x, 41, n, have or None, faint=not have)
-        s.gauge(x, 61, 18, 5, 1, GREEN if full else RED, 99)
-    s.gauge(108, 44, 68, 11, .62, (184, 128, 40))
-    s.fill(108 + 1, 57, 66, 3, (20, 21, 21))
-    s.fill(108 + 1, 57, 26, 3, (124, 84, 136))
+        s.gauge(x, 61, 18, 5, 1, C.GREEN if full else C.RED, 99)
+    s.gauge(108, 44, 68, 11, .62, C.WORK)
+    s.fill(108 + 1, 57, 66, 3, C.HOLLOW)
+    s.fill(108 + 1, 57, 26, 3, C.BONUS)
     for i in range(5):                          # an arrow head: this way
-        s.fill(178 + i, 44 + i, 1, 11 - 2 * i, (184, 128, 40))
-    s.text(110, 62, "20 s", DIM)
+        s.fill(178 + i, 44 + i, 1, 11 - 2 * i, C.WORK)
+    s.text(110, 62, "20 s", C.DIM)
     s.slot(194, 40, "flying-robot-frame", "3", size=24)
     for i, (a, b) in enumerate((("Speed", "2.5"), ("Per minute", "7.5"), ("Productivity", "+40%"))):
-        s.text(11, 76 + i * 11, a, DIM)
-        s.right(112, 76 + i * 11, b, TEXT)
+        s.text(11, 76 + i * 11, a, C.DIM)
+        s.right(112, 76 + i * 11, b, C.TEXT)
     for i, (a, b) in enumerate((("Power", "1.3 MW"), ("Network", "100%"), ("Made so far", "519"))):
-        s.text(124, 76 + i * 11, a, DIM)
-        s.right(W - 11, 76 + i * 11, b, TEXT)
-    s.text(11, 118, "Modules", DIM)
+        s.text(124, 76 + i * 11, a, C.DIM)
+        s.right(W - 11, 76 + i * 11, b, C.TEXT)
+    s.text(11, 118, "Modules", C.DIM)
     for i in range(4):
         s.slot(58 + i * 18, 113, "productivity-module-3")
-    s.text(144, 118, "Beacons", DIM)
+    s.text(144, 118, "Beacons", C.DIM)
     s.slot(190, 113, "speed-module-3", "8")
     s.pockets(POCKETS)
 
@@ -261,25 +276,25 @@ grenade:9 fast-transport-belt:100 rail:47 stone-brick:100 electronic-circuit:200
 
 def chest(s, tip=True):
     s.tabs(["Contents", "Robots", "Network"], 0)
-    s.cabinet("Storage chest")
-    s.right(W - 11, 9, "36 of 48 slots", TEXT)
+    s.cabinet("Storage chest", "chest")
+    s.right(W - 11, 9, "36 of 48 slots", C.TEXT)
     for i, c in enumerate(CHEST):
         n = c.split(":")
         s.slot(10 + i % 12 * 18, 24 + i // 12 * 18, n[0] if n[0] != "-" else None, n[1] if len(n) > 1 else None, hot=i == 2 and tip, shut=i >= 40)
-    s.text(11, 101, "Machines may fill", DIM)
+    s.text(11, 101, "Machines may fill", C.DIM)
     s.button(104, 98, "-", 13)
     s.field(118, 98, 24, 13)
-    s.text(124, 101, "40", AMBER)
+    s.text(124, 101, "40", C.CHOSEN)
     s.button(143, 98, "+", 13)
-    s.text(161, 101, "of 48", DIM)
-    s.text(11, 119, "Kept for", DIM)
+    s.text(161, 101, "of 48", C.DIM)
+    s.text(11, 119, "Kept for", C.DIM)
     s.slot(56, 114)
-    s.text(79, 119, "anything", TEXT)
+    s.text(79, 119, "anything", C.TEXT)
     w = s.button(W - 10 - 48, 117, "Take all", 48)
     s.button(W - 10 - w - 2 - 30, 117, "Sort", 30)
     s.pockets(POCKETS)
     if tip:
-        s.tip(66, 37, [("Express transport belt", TEXT), ("100 here, 482 in this chest", DIM)])
+        s.tip(66, 37, [("Express transport belt", C.TEXT), ("100 here, 482 in this chest", C.DIM)])
         s.pointer(56, 33)
 
 
@@ -294,20 +309,20 @@ LISTS = {0: ["transport-belt fast-transport-belt express-transport-belt turbo-tr
 def recipes(s, now=0, hot="requester-chest", of=(("steel-chest", None), ("electronic-circuit", "3"), ("advanced-circuit", "1")), time="0.5 s"):
     s.cabinet("Choose a recipe")
     s.field(112, 6, 96, 13)
-    s.text(116, 9, "Type to search", DIM)
+    s.text(116, 9, "Type to search", C.DIM)
     s.button(W - 23, 6, "x", 13)
     y = 25
     for i, (n, i_) in enumerate(GROUPS):         # a tab for each group, with its picture
         on = i == now
-        s.plate(8, y, 25 if on else 22, 21, PLATE if on else SHADE, LIT if on else (52, 52, 50))
+        s.plate(8, y, 25 if on else 22, 21, C.PLATE if on else C.SHADE, C.LIT if on else C.QUIET)
         if on:
-            s.fill(9, y + 1, 2, 19, AMBER)
+            s.fill(9, y + 1, 2, 19, C.CHOSEN)
         s.icon(12, y + 2, i_)
         y += 20
     s.field(30, 24, W - 39, 163)
-    s.fill(30, 25 + now * 20 + 1, 2, 19, FIELD)
-    s.text(37, 28, GROUPS[now][0], TEXT)
-    s.right(W - 18, 28, "%d recipes" % sum(len(g.split()) for g in LISTS[now]), DIM)
+    s.fill(30, 25 + now * 20 + 1, 2, 19, C.FIELD)
+    s.text(37, 28, GROUPS[now][0], C.TEXT)
+    s.right(W - 18, 28, "%d recipes" % sum(len(g.split()) for g in LISTS[now]), C.DIM)
     y, at = 39, None
     for g in LISTS[now]:                        # every kind begins on a line of its own
         g = g.split()
@@ -320,19 +335,19 @@ def recipes(s, now=0, hot="requester-chest", of=(("steel-chest", None), ("electr
             at = (x, yy) if n == hot else at
         y += -(-len(g) // 10) * 18 + 3
     if y > 188:                                 # more than fits: how much, and where one is
-        s.field(W - 15, 39, 5, 145, (20, 21, 21))
+        s.field(W - 15, 39, 5, 145, C.HOLLOW)
         s.fill(W - 14, 40, 3, 143 * 145 // (y - 39), (150, 146, 132))
     s.field(9, 190, W - 18, 38)                 # what is under the mouse, told where it covers nothing
     s.slot(13, 196, hot, size=24)
-    s.text(44, 194, hot.replace("-", " ").capitalize(), TEXT)
-    s.right(W - 14, 194, time, DIM)
+    s.text(44, 194, hot.replace("-", " ").capitalize(), C.TEXT)
+    s.right(W - 14, 194, time, C.DIM)
     for i, (n, c) in enumerate(of):
         s.slot(44 + i * 20, 206, n, c)
-    s.text(110, 211, "Quality", DIM)
+    s.text(110, 211, "Quality", C.DIM)
     for i in range(5):
-        s.plate(150 + i * 14, 208, 13, 13, (58, 59, 58) if i else CREAM, (100, 100, 94))
+        s.plate(150 + i * 14, 208, 13, 13, C.KEY if i else C.CREAM, C.KEYLIT)
         for q in range(i + 1):
-            s.fill(153 + i * 14 + q % 3 * 3, 212 + q // 3 * 3, 2, 2, DARK if not i else AMBER)
+            s.fill(153 + i * 14 + q % 3 * 3, 212 + q // 3 * 3, 2, 2, C.DARK if not i else C.CHOSEN)
     if at:
         s.pointer(at[0] + 9, at[1] + 9)
 
@@ -365,6 +380,10 @@ NOTES = [
 ]
 
 
+OWN = ("Dark grey with orange for what is chosen comes close to the colours of the game's own screens. This is the same layout in the paints of the machines you approved: a cabinet in bottle-green enamel, across its top a band in "
+       "the paint of what you opened (blue for assembling machines, teal for the storage chest, red for furnaces, ochre for drills), and cream for what is chosen, the cream of the type plates. My advice is this one.")
+
+
 def picture(paint, side, k, back=(17, 18, 20)):
     s = Screen(W + side + 8, H + 8, k, back)
     s.ox, s.oy = side + 2, 4
@@ -375,15 +394,17 @@ def picture(paint, side, k, back=(17, 18, 20)):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keep", action="store_true")
-    ap.add_argument("--only")
+    ap.add_argument("--only", help="machine, chest or recipes, into a file of its own")
+    ap.add_argument("--own", action="store_true", help="with --only: in our own colours")
     a = ap.parse_args()
     if a.only:
+        vars(C).update(ENAMEL if a.own else STEEL)
         for name, _, _, paint, side, _ in NOTES:
             if name == a.only:
                 picture(paint, side, 4).save(DEST / ("screen-%s.png" % name))
         return
-    im = Image.new("RGB", (WIDE, 9000), BG)
-    say(im, (60, 60), "The look of the screens: a proposal (items 643 to 646)", 64)
+    im = Image.new("RGB", (WIDE, 12000), BG)
+    say(im, (60, 60), "The look of the screens: a proposal (items 643 to 647)", 64)
     y = 150
     for t in wrap("Nothing of this is in the game, and it is not decided: say which numbers you like and what should change. Every picture is drawn as the game would draw it, at interface scale 3 on the left and "
                   "scale 2 on the right, twice as large here as on the screen. All of it is drawn by rule, with no pictures but the icons. The amounts are made up.", 30, WIDE - 120):
@@ -417,7 +438,7 @@ def main():
     y += 110
     for col, k in ((60, 3), (1560, 2)):
         for j, (new, s) in enumerate(((False, "today, scale %d" % k), (True, "proposed, scale %d" % k))):
-            c = Screen(148, 22, k, PLATE)
+            c = Screen(148, 22, k, C.PLATE)
             numerals(c, new)
             p = c.im.resize((c.im.width * 3, c.im.height * 3), Image.NEAREST)
             say(im, (col, y + j * 270), s, 27, SOFT)
@@ -429,9 +450,25 @@ def main():
             say(im, (60, y), line, 27)
             y += 36
         y += 10
-    im = im.crop((0, 0, WIDE, y + 40))
+    vars(C).update(ENAMEL)                      # the same once more, in our own colours
+    y += 40
+    ImageDraw.Draw(im).line((60, y, WIDE - 60, y), LINE, 3)
+    say(im, (60, y + 20), "647   Machine and chest in colours of our own: this, or the grey above?", 48)
+    y += 110
+    for t in wrap(OWN, 27, WIDE - 120):
+        say(im, (60, y), t, 27)
+        y += 36
+    y += 20
+    for pair in ((machine, chest), (chest, machine)):
+        x = 60
+        for paint, k in zip(pair, (3, 2)):
+            p = picture(paint, 62, k)
+            im.paste(p.resize((p.width * 2, p.height * 2), Image.NEAREST), (x, y))
+            x += p.width * 2 + 40
+        y += 244 * 6 + 40
+    im = im.crop((0, 0, WIDE, y + 20))
     DEST.mkdir(parents=True, exist_ok=True)
-    f = DEST / "Sheet 46 - items 643 to 646, screens, a proposal.jpg"
+    f = DEST / "Sheet 46 - items 643 to 647, screens, a proposal.jpg"
     im.save(f, quality=93)
     print(f)
     if DOWNLOADS.is_dir() and not a.keep:
