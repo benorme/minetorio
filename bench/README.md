@@ -30,7 +30,8 @@ so it never runs beside them.
 | the same where chance decides | also 3.5 times what chance spreads |
 | tick of the first piece; every change in the hand of an arm that is followed | 2 ticks |
 | what lies on the ground | nothing |
-| what a tank holds, every tick | 1 unit, or 0.5 % |
+| what a tank holds, every tick | 1 unit, or 0.5 %; beside a machine what this may keep for itself (`spare`), 8 ticks sooner or later (`late`) |
+| what an engine burnt | one tick at full power, or 0.5 % |
 | on belts and in hands at the moment of counting | 10 %, or 8, or an armful for each of the arms |
 | trains: speed, way, time, braking | one tick's worth, or 0.5 % |
 | energy | 1 %; judged apart, it turns nothing red |
@@ -40,6 +41,10 @@ or one that did not is off by a further hundredth: that is what the marks hold, 
 When something came closer to the game, set the marks anew, so that it cannot slip back.
 
 ## Adding a scene
+
+A machine that puts out by itself what it makes, as recyclers and drills do, gets a scene that uses
+this way (`outlets`): an arm that takes its goods away says nothing about it. For a belt's tile that
+is looked at, the recording also has `spots`: tick, lane and place of every piece that came onto it.
 
 Write it in `scenes.py`: `chest`, `arm`, `belt`, `feed`, `drain`, `put` and at the end `done`, which
 adds power and refuses things that stand in each other. Tiles that have to stay empty go into
@@ -55,5 +60,5 @@ Fields of a thing, beside `is`, `at` (its upper left tile) and `dir`:
 | `holds`, `fuel`, `fluid`, `orders` | put in at tick 60, from which all ticks are counted |
 | `later` | built so many ticks after that |
 | `name`, `watch` | its contents are compared; each arrival is noted. `out0` and `out1` count together |
-| `look` | what an arm holds or a tank contains, after every tick, for so many ticks |
+| `look` | what an arm holds, a machine has made and still has, a chest or a belt's tile holds, a tank contains or an engine has burnt, after every tick, for so many ticks |
 | `mid`, `trace` | a carriage: its middle; its place and speed after every tick |

@@ -58,6 +58,11 @@ final class Instances {
 	private static final Vector4f WHITE = new Vector4f(1, 1, 1, 1);
 
 	static RenderPipeline.Builder pipeline(String name) {
+		return pipeline(name, 0.1f);
+	}
+
+	/** {@code cutout}: a texel with less than that is not there. */
+	static RenderPipeline.Builder pipeline(String name, float cutout) {
 		return RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
 				.withLocation(Throughput.id("pipeline/" + name))
 				.withVertexShader(Throughput.id("core/" + name))
@@ -65,7 +70,7 @@ final class Instances {
 				.withBindGroupLayout(BindGroupLayouts.LIGHTING)
 				.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
 				.withBindGroupLayout(BindGroupLayouts.SAMPLER2)
-				.withShaderDefine("ALPHA_CUTOUT", 0.1f)
+				.withShaderDefine("ALPHA_CUTOUT", cutout)
 				.withPrimitiveTopology(PrimitiveTopology.QUADS)
 				.withColorTargetState(ItemRenderPipelineVariant.CUTOUT.nonOitColorTargetState())
 				.withDepthStencilState(DepthStencilState.DEFAULT);

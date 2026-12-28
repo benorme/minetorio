@@ -165,6 +165,72 @@ local function energy(s)
   return by
 end
 
+-- A stack, or nothing, as text: "3 iron-plate".
+local function told(stack)
+  return stack.count .. " " .. key(stack.name, stack.quality.name)
+end
+-- What lies on a belt's tile, the left lane and the right one, the foremost first.
+local function on_belt(e)
+  local n, lanes = 0, {}
+  for l = 1, 2 do
+    local list, text = e.get_transport_line(l).get_detailed_contents(), {}
+    table.sort(list, function(a, b) return a.position > b.position end)
+    for i, d in ipairs(list) do
+      n = n + d.stack.count
+      text[i] = told(d.stack)
+    end
+    lanes[l] = table.concat(text, ", ")
+  end
+  return n, n > 0 and lanes[1] .. " / " .. lanes[2] or ""
+end
+-- Every piece that comes onto a tile, with its lane and place (1/256 tile from the tile's corner): only the game's side can tell them apart.
+local function spots(e, w, ran)
+  w.known, w.spots = w.known or {}, w.spots or {}
+  for l = 1, 2 do
+    local line = e.get_transport_line(l)
+    for _, d in pairs(line.get_detailed_contents()) do
+      if not w.known[d.unique_id] and #w.spots < 60 then
+        w.known[d.unique_id] = true
+        local at = line.get_line_item_position(d.position)
+        w.spots[#w.spots + 1] = {ran, l == 1 and "left" or "right", math.floor((at.x - e.position.x + 0.5) * 256 + 0.5),
+          math.floor((at.y - e.position.y + 0.5) * 256 + 0.5), told(d.stack)}
+      end
+    end
+  end
+end
+
+-- What an arm holds, a machine has made and not given away, a chest or a belt's tile holds, a tank contains (thousandths)
+-- or an engine has burnt (joules): written down when it changes.
+local function seen(e, w)
+  if e.type == "transport-belt" then return on_belt(e) end
+  if e.type == "furnace" or e.type == "assembling-machine" or e.type == "container" then
+    local inv = e.type == "container" and e.get_inventory(defines.inventory.chest) or e.get_output_inventory()
+    local n, text = 0, {}
+    for i = 1, #inv do
+      if inv[i].valid_for_read then
+        n = n + inv[i].count
+        text[#text + 1] = told(inv[i])
+      end
+    end
+    return n, table.concat(text, ", ")
+  end
+  if e.type == "locomotive" then
+    local b = e.burner
+    local left = b.heat + b.remaining_burning_fuel
+    for _, c in pairs(b.inventory.get_contents()) do left = left + c.count * prototypes.item[c.name].fuel_value end
+    w.full = w.full or left
+    return math.floor(w.full - left + 0.5), ""
+  end
+  if e.type == "inserter" then
+    local h = e.held_stack
+    if h.valid_for_read then return h.count, key(h.name, h.quality.name) end
+    return 0, ""
+  end
+  local sum = 0
+  for _, n in pairs(e.get_fluid_contents()) do sum = sum + n end
+  return math.floor(sum * 1000 + 0.5), ""
+end
+
 local function fill(s)
   for i, t in ipairs(s.things) do
     local e = s.entities[i]
@@ -190,6 +256,7 @@ local function fill(s)
       e.train.manual_mode = false
     end
     -- Where a carriage is, 1/256 tile along x, before the first tick and after each.
+    if t.look and e.type == "locomotive" then seen(e, t) end
     if t.trace then s.traced[t.name or "#" .. (i - 1)] = {of = e, path = {math.floor(e.position.x * 256 + 0.5)}, speed = {0}} end
   end
   for _, o in pairs(s.ore or {}) do
@@ -210,24 +277,13 @@ local function fill(s)
   end
 end
 
--- What an arm holds or a tank contains (thousandths): written down when it changes.
-local function seen(e)
-  if e.type == "inserter" then
-    local h = e.held_stack
-    if h.valid_for_read then return h.count, key(h.name, h.quality.name) end
-    return 0, ""
-  end
-  local sum = 0
-  for _, n in pairs(e.get_fluid_contents()) do sum = sum + n end
-  return math.floor(sum * 1000 + 0.5), ""
-end
-
 local function watch(s, ran)
   for i, t in ipairs(s.things) do
     if t.look and ran <= t.look and s.entities[i] then
       local log = s.looks[t.name] or {}
       s.looks[t.name] = log
-      local n, what = seen(s.entities[i])
+      local n, what = seen(s.entities[i], t)
+      if s.entities[i].type == "transport-belt" then spots(s.entities[i], t, ran) end
       local last = log[#log] or {0, 0, ""}
       if n ~= last[2] or what ~= last[3] then log[#log + 1] = {ran, n, what} end
     end
@@ -311,7 +367,9 @@ script.on_event(defines.events.on_tick, function(ev)
               local paths = {}
               local speeds = {}
               for name, c in pairs(s.traced) do paths[name], speeds[name] = c.path, c.speed end
-              say{scene = s.name, arrivals = log, paths = paths, speeds = speeds, looks = s.looks}
+              local came = {}
+              for _, t in ipairs(s.things) do if t.spots then came[t.name] = t.spots end end
+              say{scene = s.name, arrivals = log, paths = paths, speeds = speeds, looks = s.looks, spots = came}
             end
           end
         end

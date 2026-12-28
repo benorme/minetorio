@@ -57,6 +57,10 @@ const TIMER: u8 = 16;
 const WORKING: u8 = 32;
 /// Look at lane 1 first.
 const RIGHT_FIRST: u8 = 64;
+/// Leaves with a full hand only, and onto a belt with whole piles. Measured
+/// between chests, from a belt and onto one: three plates were still in its hand
+/// after 2,600 ticks. VERIFY over bare ground, where it goes as any other arm.
+const PATIENT: u8 = 128;
 
 const DROP_BIT: u8 = 1 << token::DROP;
 pub(crate) const NOTHING: u32 = u32::MAX;
@@ -102,14 +106,21 @@ const _: () = assert!(size_of::<Hot>() == 64);
 state_struct! {
     #[derive(Clone, Copy, Debug)]
     pub struct Cold {
-        draw_working: u64,
+        /// What it draws now, at rest, over a swing between its two points, and
+        /// on the way home to a belt: per tick, in microjoules.
+        draw: u64,
         draw_idle: u64,
+        draw_swing: u64,
+        draw_home: u64,
         /// Pickup and drop points relative to the base.
         pickup: Pos,
         drop: Pos,
         /// Movement per tick at full power, in 1/2^32 turn and 1/65536 tile.
         turn_step: u32,
         reach_step: i32,
+        /// Microjoules for 1/65536 of a turn, and of a tile.
+        turn_cost: u32,
+        reach_cost: u32,
         /// Ticks of the swing back after which an arm that takes from a belt is
         /// close enough to go after items.
         back: u8,
@@ -140,6 +151,12 @@ state_struct! {
 }
 
 impl Hot {
+    /// Whether it waits for a full hand where it stands. Not asked of one that
+    /// gathers from the ground.
+    #[inline]
+    fn is_patient(&self) -> bool {
+        self.flags & PATIENT != 0 && (self.flags & DST_LANE != 0 || self.dst < GROUND)
+    }
     /// Both ends, as `ground::pile_of` reads them.
     pub(crate) fn ends(&self) -> [u32; 2] {
         [self.src[0], self.dst]
@@ -285,9 +302,7 @@ fn watch(net: &BeltNet, seg: SegId, (lo, hi): (i32, i32), last: Option<i32>) -> 
 
 impl World {
     pub(crate) fn inserter_insert(&mut self, id: EntityId, info: &crate::entity::EntityInfo, data: &EntityData) {
-        let EntityData::Inserter { rotation, extension, pickup, drop, filter_slots, move_energy, turn_energy, source, .. } =
-            data
-        else {
+        let EntityData::Inserter { pickup, drop, filter_slots, waits_full, move_energy, turn_energy, source, .. } = data else {
             unreachable!("inserter row with another prototype")
         };
         let filters = match *filter_slots {
@@ -299,7 +314,8 @@ impl World {
             }
         };
         let electric = source.kind == source::ELECTRIC;
-        let moving = f2i(rotation * *turn_energy as f64 + extension * *move_energy as f64 + 0.5).max(0) as u64;
+        let idle = if electric { source.drain } else { 0 };
+        let cost = |uj: u64| if electric { ((uj + (1 << 15)) >> 16).min(u32::MAX as u64) as u32 } else { 0 };
         self.inserters.hot.push(Hot {
             job: Job::idle(ClockId::WORLD, CLOCK_ONE),
             id,
@@ -314,18 +330,22 @@ impl World {
             count: 0,
             size: 1,
             state: AtPickup as u8,
-            flags: 0,
+            flags: if *waits_full { PATIENT } else { 0 },
             waits: 0,
             swing: 1,
             lanes: 3,
         });
         self.inserters.cold.push(Cold {
-            draw_working: if electric { source.drain + moving } else { 0 },
-            draw_idle: if electric { source.drain } else { 0 },
+            draw: idle,
+            draw_idle: idle,
+            draw_swing: idle,
+            draw_home: idle,
             pickup: turned(*pickup, info.dir),
             drop: turned(*drop, info.dir),
             turn_step: 1,
             reach_step: 1,
+            turn_cost: cost(*turn_energy),
+            reach_cost: cost(*move_energy),
             back: 1,
             limit: 0,
             belt_stack: 1,
@@ -376,11 +396,24 @@ impl World {
         h.size = hand.clamp(1, 255) as u8;
         h.swing = hunt::swing_ticks(hunt::aim(c.pickup), hunt::aim(c.drop), c) as u8;
         c.back = hunt::back_ticks(h.swing, c);
+        let (from, to) = (hunt::aim(c.pickup), hunt::aim(c.drop));
+        c.draw_swing = c.draw_idle + hunt::effort(from, to, h.swing as u32, c) / h.swing as u64;
+        // In its last tick the hand is over the belt already, and that move is
+        // counted there (`inserter_hunt`).
+        let steps = c.back as u32 - 1;
+        c.draw_home = c.draw_idle + hunt::effort(to, from, steps, c) / steps.max(1) as u64;
     }
 
     pub(crate) fn inserter_draw(&self, i: usize) -> u64 {
-        let c = &self.inserters.cold[i];
-        if self.inserters.hot[i].flags & WORKING != 0 { c.draw_working } else { c.draw_idle }
+        self.inserters.cold[i].draw
+    }
+    #[inline]
+    fn inserter_drive(&mut self, i: usize, draw: u64) {
+        let c = &mut self.inserters.cold[i];
+        if c.draw != draw {
+            c.draw = draw;
+            self.grid.set_draw(self.inserters.hot[i].id, draw);
+        }
     }
 
     /// World positions it picks from and drops to.
@@ -538,10 +571,14 @@ impl World {
     #[inline]
     fn inserter_swing(&mut self, i: usize, to: ArmState, at: u64) {
         let mut ticks = self.inserters.hot[i].swing as u32;
+        let mut draw = self.inserters.cold[i].draw_swing;
         if to == ToDrop {
             ticks = self.inserter_leave(i);
+            if self.inserters.hot[i].flags & SRC_LANE != 0 {
+                draw = self.hunt_pay(i, ticks);
+            }
         } else if self.inserters.hot[i].flags & SRC_LANE != 0 {
-            ticks = self.inserters.cold[i].back as u32;
+            (ticks, draw) = (self.inserters.cold[i].back as u32, self.inserters.cold[i].draw_home);
         }
         let h = &mut self.inserters.hot[i];
         h.state = to as u8;
@@ -551,7 +588,8 @@ impl World {
             h.flags &= !TIMER;
             self.ents.bump_token(id);
         }
-        self.inserter_working(i, true);
+        self.inserters.hot[i].flags |= WORKING;
+        self.inserter_drive(i, draw);
         self.wait_for(id, &job);
     }
 
@@ -575,13 +613,15 @@ impl World {
         }
     }
 
+    /// Whether it is at work. One that goes after items on a belt draws what it
+    /// does on the way home; what that is off by goes on its next swing.
     #[inline]
     fn inserter_working(&mut self, i: usize, on: bool) {
         let h = &mut self.inserters.hot[i];
         if on != (h.flags & WORKING != 0) {
             h.flags ^= WORKING;
             let c = &self.inserters.cold[i];
-            self.grid.set_draw(h.id, if on { c.draw_working } else { c.draw_idle });
+            self.inserter_drive(i, if on { c.draw_home } else { c.draw_idle });
         }
     }
 
@@ -591,7 +631,10 @@ impl World {
         if !self.inserters.passes(h.filters, item, q) {
             return 0;
         }
-        if h.flags & DST_LANE != 0 || (GROUND..NOTHING).contains(&h.dst) {
+        if h.flags & DST_LANE != 0 {
+            return if h.flags & PATIENT != 0 { self.inserter_piles(h) } else { h.size as u32 };
+        }
+        if (GROUND..NOTHING).contains(&h.dst) {
             return h.size as u32;
         }
         match self.port_wants(EntityId(h.dst), item, q, h.size as u32) {
@@ -599,6 +642,19 @@ impl World {
             n if h.flags & DST_STORE != 0 || !tune::OVERFILL_MACHINES => n.min(h.size as u32),
             _ => h.size as u32,
         }
+    }
+
+    /// What a patient arm takes for a belt: as many whole piles as its hand holds.
+    /// Measured: four with a hand of five and piles of four. That it is so for
+    /// other sizes is a guess (VERIFY).
+    fn inserter_piles(&self, h: &Hot) -> u32 {
+        let pile = self.inserter_row(h.id).map_or(1, |i| self.inserters.cold[i].belt_stack.max(1));
+        (if h.size >= pile { h.size - h.size % pile } else { h.size }) as u32
+    }
+
+    /// Whether its target takes what is in the hand but wants no more of it.
+    fn inserter_begun(&self, h: &Hot) -> bool {
+        h.count > 0 && h.flags & DST_LANE == 0 && h.dst < GROUND && self.port_takes(EntityId(h.dst), h.item, h.quality)
     }
 
     fn inserter_pick(&mut self, i: usize, at: u64) {
@@ -609,8 +665,16 @@ impl World {
         let from = EntityId(h.src[0]);
         let for_lab = h.flags & DST_LANE == 0 && matches!(self.ents.locate(EntityId(h.dst)), Some((Class::Lab, _)));
         if h.count > 0 {
-            // Taken already, but the target filled up before it left.
-            if h.dst != NOTHING && self.inserter_goal(&h, h.item, h.quality) > 0 {
+            // Taken already, but the target filled up before it left, or the
+            // hand is not full yet and this arm waits for that.
+            let goal = if h.dst == NOTHING { 0 } else { self.inserter_goal(&h, h.item, h.quality) };
+            if goal > 0 {
+                if !h.is_patient() || self.inserter_fill(i, for_lab, goal) {
+                    self.inserter_swing(i, ToDrop, at);
+                }
+                return;
+            }
+            if self.inserter_begun(&h) {
                 return self.inserter_swing(i, ToDrop, at);
             }
             self.inserter_working(i, false);
@@ -638,6 +702,9 @@ impl World {
             let got = self.inv.remove_last(&mut self.ents, inv, n, item, q);
             let h = &mut self.inserters.hot[i];
             (h.item, h.quality, h.count) = (item, q, got as u8);
+            if got < n && h.is_patient() && !self.inserter_fill(i, for_lab, n) {
+                return;
+            }
             return self.inserter_swing(i, ToDrop, at);
         }
         self.inserter_working(i, false);
@@ -645,6 +712,28 @@ impl World {
         if refused.is_some() {
             self.inserter_wait_target(&h);
         }
+    }
+
+    /// Take more of what is in the hand, up to `goal`. False, and asleep until
+    /// something comes, if it is not full then.
+    fn inserter_fill(&mut self, i: usize, for_lab: bool, goal: u32) -> bool {
+        let h = self.inserters.hot[i];
+        let have = h.count as u32;
+        if have >= goal {
+            return true;
+        }
+        let Some(inv) = self.port_source(EntityId(h.src[0]), for_lab) else {
+            self.inserter_working(i, false);
+            return false;
+        };
+        let got = self.inv.remove_last(&mut self.ents, inv, goal - have, h.item, h.quality);
+        self.inserters.hot[i].count += got as u8;
+        if have + got >= goal {
+            return true;
+        }
+        self.inserter_working(i, false);
+        self.sleep_link(h.id, 0, inv, WaitKind::InvAdd);
+        false
     }
 
     /// The target may come to want something it does not want now.
@@ -690,7 +779,8 @@ impl World {
                 if h.count == n {
                     return self.inserter_swing(i, ToPickup, at);
                 }
-                // One a tick.
+                // One a tick, and the hand stands still for it.
+                self.inserter_drive(i, self.inserters.cold[i].draw_idle);
                 return self.inserter_look_in(i, 1);
             }
             self.inserter_working(i, false);
@@ -835,7 +925,9 @@ impl World {
         let start = self.clocks.value(h.job.clock).wrapping_sub(k.min(whole - 1) as u64 * CLOCK_ONE);
         h.job = Job { start, end: start.wrapping_add(whole as u64 * CLOCK_ONE), clock: h.job.clock };
         let (id, job) = (h.id, h.job);
-        self.inserter_working(i, true);
+        h.flags |= WORKING;
+        let c = &self.inserters.cold[i];
+        self.inserter_drive(i, if !loaded && belt { c.draw_home } else { c.draw_swing });
         self.wait_for(id, &job);
     }
 
@@ -956,12 +1048,16 @@ mod tests {
     #[test]
     fn a_hand_arrives_with_two_steps_to_go() {
         let cold = |turn: f64, reach: f64| Cold {
-            draw_working: 0,
+            draw: 0,
             draw_idle: 0,
+            draw_swing: 0,
+            draw_home: 0,
             pickup: Pos::new(0, -256),
             drop: Pos::new(0, 307),
             turn_step: hunt::turn_step(turn),
             reach_step: hunt::reach_step(reach),
+            turn_cost: 0,
+            reach_cost: 0,
             back: 1,
             limit: 0,
             belt_stack: 1,

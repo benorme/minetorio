@@ -388,10 +388,27 @@ away over it are not there yet (the imported save has no case of them).
   once it is near enough (`HUNT_FROM`). A part-filled hand with nothing to go after leaves
   `FILL_WAIT` ticks after its last pickup.
 - **How many:** the hand size, or what a store has room for. A machine that wants any is brought
-  a whole hand. One with a few crafts' worth of a product in it wants none (§9).
+  a whole hand, and takes all of it, whatever it keeps or a stack holds: of 741 loaded arms at
+  machines in the reference save not one stands there with a rest. One with a few crafts' worth of a
+  product in it wants none (§9).
+- **What is begun is brought** (`port_takes`)**:** a machine may get its fill of an item from elsewhere
+  while an arm has part of a hand of it. The arm takes no more of that, but after `FILL_WAIT` it leaves
+  and delivers. Only a full output holds it. An arm that kept its hand would never fetch the
+  machine what else it lacks, and both would stand for good.
+- **A full hand** (`wait_for_full_hand`, the stack arm)**:** it leaves with a full hand only, between
+  machines and chests, from a belt and onto one; what does not fill it stays in it (three plates after
+  2,600 ticks). For a belt with piles it takes as many whole piles as it holds; measured with a hand of
+  five and piles of four, a guess for others (VERIFY). Over bare ground it goes like any other arm,
+  and it also waits for a machine that has its fill by now (both VERIFY).
 - **Swing:** the longer of turning and extending, less the last tick: a hand is there when at
   most `ARRIVE` steps are left. Half turns alternate sides.
-- **Drop:** what fits, then wait for room. Onto a belt, up to the researched stack per slot, one
+- **Power:** a swing takes `energy_per_rotation` for each whole turn and `energy_per_movement` for
+  each tile it reaches, counted for the ticks it lasts, so the bit of turn it is spared at the end is
+  free (five kinds of arm over ten minutes, to a part in ten thousand). It is spread evenly over the
+  swing and set once, when it begins; at rest, or while it lays and gathers items standing still, an
+  arm draws only its idle part. Over a belt it draws as on the way home, whatever the hand does; what
+  its moves took more or less than that goes on its next swing (`Hunt::owed`).
+- **Drop:** into a store what fits, then wait for room. Onto a belt, up to the researched stack per slot, one
   item a tick, on the lane the drop point lies on, right if it lies in the middle. The item
   lines up behind the one ahead, up to 61 units before the drop point; one behind it may be
   closer than `SPACING` (`BeltNet::drop_near`). Nothing lines up past the mouth of an
@@ -425,6 +442,7 @@ progress between where it began and the point it goes to.
 
 **Open differences**
 
+- Labs and burners with their fill are not brought a hand that was begun: no recording shows the case.
 - Burner inserters use no fuel: only electric ones have a draw and nothing checks a burner
   (`inserter.rs`, `inserter_insert`).
 - An export does not say when a part-filled hand last took something, nor which way an arm made its
@@ -457,7 +475,9 @@ hand over a tick after the cycle ends; one that cannot stands still with the ore
 next cycle paused. Quality makes them wear the ore less, not mine faster.
 What is mined has the plain quality before modules. Infinite ore never falls below a fifth of what
 it began with, nor below its kind's minimum (`ResourceProto::least`); a chunk keeps what each of
-its wells began with (`Surface::well`). Some ores need a fluid; some yield one, an infinite ore in proportion to what is left.
+its wells began with (`Surface::well`). Quality modules in a drill improve pieces as in a machine;
+without them every piece is plain. At rest a drill draws nothing, where a crafter always draws a
+thirtieth of its rate on top. Some ores need a fluid; some yield one, an infinite ore in proportion to what is left.
 
 **Labs** wear down an opened pack of each kind at its own pace; a job runs until the next one is
 used up, and the force is credited at its end. What is left of opened packs is kept in 1/2^30.
@@ -1025,7 +1045,8 @@ each connection and tick, 0.8 of the box's size times how full the pipe is, but 
 of the room in the box; the other way round for a box that empties; never less than 0.1. A machine
 says with `set_stock` how large its box is: `FLUID_INPUT_CRAFTS` = 4 crafts for what it uses, three
 crafts or its own volume for what it makes. While there is enough it takes what it needs at once,
-and nothing runs per tick. When a pipe runs short, or full, the machines at it get their parts in
+as much as would have passed since it last did, or since the pipe last stood empty (full, for one that
+empties), whichever is later; and nothing runs per tick. When a pipe runs short, or full, the machines at it get their parts in
 **rounds**:
 
 - A segment has its round when `now % 8 == id % 8`, for the eight ticks together. Nothing about it
@@ -1033,6 +1054,8 @@ and nothing runs per tick. When a pipe runs short, or full, the machines at it g
   round goes on the same.
 - If all may draw more than there is, each gets the same part of what it may draw, in whole
   numbers; what rounding leaves goes one each to the lowest ids.
+- What comes into an empty pipe is divided from the tick it came: a round two ticks later gives two
+  ticks' worth. The first to ask would otherwise take a burst that all of them should live on.
 - A segment without waiters, or with nothing to divide, has no round. A dry pipe sleeps until
   something comes.
 - Eight ticks at once could make a small pipe swing. The smallest that both shares and flows in
@@ -1042,6 +1065,14 @@ and nothing runs per tick. When a pipe runs short, or full, the machines at it g
 Machines that touch without a pipe between them share a segment as large as one craft
 (`opening_volume`), since the game passes a craft's worth in three ticks there.
 What an offshore pump draws counts as made.
+
+A machine that uses two fluids asks for both at once, so that it does not stand in line for the one
+while the other goes to its neighbours.
+
+**A pump** (`narrowed`) moves no more in a tick than its rate, than 0.8 of its box (400) times how full the
+pipe is that it draws from, and than the same times how empty the pipe is that it fills; at least 0.1.
+Measured on ten that ran in the reference save. At a berthed fluid wagon its rate is the only limit: in
+a recording wagons empty and fill at full rate to the end. The 0.1 is taken over from machines (VERIFY).
 
 Pumps, sources and sinks are visited per tick, only while active: sources, then pumps, then
 sinks, each by ascending id. Pumps follow their power clock. The temperature is kept with an
@@ -1140,8 +1171,9 @@ Trains that are not moving sleep on a block, a stop name, a timer or a `touch`.
 
 **In the world** (`rail*.rs`): one `Rail` per surface. While a train stands at a stop, or at
 rest in manual mode, its carriages on ground-level track are *berthed*: their tiles name them,
-so arms, drills, loaders and pumps find them like chests. Fuel burns by the ticks a train has
-pulled. Trains can be parted behind a carriage and joined with those that touch their ends. The
+so arms, drills, loaders and pumps find them like chests. An engine burns its full power while the
+train gets faster, at top speed the share that holds it there, and nothing in braking, at rest or
+facing backwards; all that pull give the same share (measured on 9 trains). Trains can be parted behind a carriage and joined with those that touch their ends. The
 rail crate's clock runs `EPOCH` (2^32) ticks ahead of the world's, so that restored trains can
 have been waiting since before tick 0.
 
@@ -1341,7 +1373,7 @@ game did, not merely tested.
 | `tp-logi/src/rules.rs` | source order, assignments per tick, charging and follow-up rules | no |
 | `tp-fluid/src/share.rs` | what passes between a box and a pipe, how a short pipe is divided | the amounts yes, on recorded boxes tick by tick; the order among machines at one pipe no |
 | the factory as a whole | what every surface makes in ten minutes | yes: `scripts/ten_minutes.py` holds what is reached (§16, `scripts/README.md`) |
-| `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, scaled pumps, the share lost with a pipe | no |
+| `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, the share lost with a pipe; how a pump slows (`share.rs`, `narrowed`) | the pumps on ten that ran in the save, not yet in a scene of their own; the rest no |
 | `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | march, stand-off and range on recorded raids (`tp-import/tests/raids.rs`); the rest no |
 | `tp-import/src/protos/combat.rs` | how triggers, projectiles, fire and spawn tables are read | no |
 | `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | the number of chunks around platforms at rest. Motion, field and pod times are replaced by the game's data on import |

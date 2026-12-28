@@ -13,7 +13,7 @@ use tp_sim::action::{role, Action, ActionKind, Event, ANY_SLOT};
 use tp_sim::build::WorldBuilder;
 use tp_sim::proto::BP;
 use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
-use tp_sim::surface::Day;
+use tp_sim::surface::{Day, TileRect};
 use tp_sim::{Class, World};
 
 /// Ticks between building, setting up and filling, as in `bench/mod/control.lua`:
@@ -327,7 +327,7 @@ impl<'a> Stage<'a> {
             w.carriage(id).map_or(0, |c| ((c.speed.unsigned_abs() as u64 * 1_000_000 + (1 << 23)) >> 24) as i64)
         };
         let mut speeds: Vec<Vec<i64>> = traced.iter().map(|t| vec![speed(&self.w, t.0)]).collect();
-        // What an arm holds or a tank contains (thousandths): written down when it changes.
+        // What an arm holds, a tank contains (thousandths) or an engine has burnt (joules): written down when it changes.
         let looked: Vec<(usize, String, u64)> =
             self.things().filter_map(|(i, t)| Some((i, label(i, t), t["look"].as_u64()?))).collect();
         let mut looks: Vec<Vec<(u64, u64, String)>> = looked.iter().map(|_| vec![]).collect();
@@ -357,7 +357,7 @@ impl<'a> Stage<'a> {
                 }
             }
             for ((i, _, _), log) in looked.iter().zip(&mut looks).filter(|l| ran <= l.0 .2) {
-                let (n, what) = self.seen(self.ids[*i]);
+                let (n, what) = self.seen(*i);
                 if log.last().map_or((0, ""), |l| (l.1, &l.2)) != (n, &what) {
                     log.push((ran, n, what));
                 }
@@ -388,13 +388,58 @@ impl<'a> Stage<'a> {
         m.iter().filter(|e| *e.1 > 0).map(|(k, n)| (name(k), json!(n))).collect::<Map<_, _>>().into()
     }
 
-    fn seen(&self, id: EntityId) -> (u64, String) {
+    fn seen(&self, i: usize) -> (u64, String) {
+        let id = self.ids[i];
+        if let Some((_, heat)) = self.w.engine_fuel(id) {
+            let worth = |item: ItemId| self.w.protos().items[item.idx()].fuel_value as u128;
+            let fuel = &list(&self.scene["things"]).nth(i).map_or(&Value::Null, |t| &t["fuel"]);
+            let put = list(fuel).filter_map(|h| Some(worth(self.names.item(&h[0]).ok()?) * int(&h[1]) as u128)).sum::<u128>();
+            let stock = self.w.slots(id, role::FUEL).into_iter().flatten().filter(|s| s.count > 0);
+            let left = heat as u128 + stock.map(|s| worth(s.item) * s.count as u128).sum::<u128>();
+            return ((put.saturating_sub(left) / 1_000_000) as u64, String::new());
+        }
         if let Some(a) = self.w.arm(id) {
             let what = self.named(&BTreeMap::from([((a.held.item, a.held.quality), a.held.count)]));
             return (a.held.count as u64, what.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default());
         }
+        let of = list(&self.scene["things"]).nth(i).unwrap_or(&Value::Null);
+        match self.w.entities().locate(id).map(|l| l.0) {
+            Some(Class::Belt) => return self.on_belt(of),
+            Some(Class::Crafter) => return self.told(id, role::OUTPUT),
+            Some(Class::Chest) => return self.told(id, role::MAIN),
+            _ => {}
+        }
         let sum = self.w.fluid_view(id, 0).map_or(0, |v| v.amount);
         (((sum as u128 * 1000 + 32768) / 65536) as u64, String::new())
+    }
+
+    /// Stacks as text, slot by slot: `3 iron-plate, 1 coal`.
+    fn told(&self, id: EntityId, role: u8) -> (u64, String) {
+        let stacks: Vec<_> = self.w.slots(id, role).into_iter().flatten().filter(|s| s.count > 0).collect();
+        let text: Vec<String> = stacks.iter().map(|s| self.stack(s.item, s.quality, s.count)).collect();
+        (stacks.iter().map(|s| s.count as u64).sum(), text.join(", "))
+    }
+    fn stack(&self, item: ItemId, quality: QualityId, count: u32) -> String {
+        let of = self.named(&BTreeMap::from([((item, quality), count)]));
+        format!("{count} {}", of.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default())
+    }
+    /// What lies on a belt's tile, the left lane and the right one, the foremost first.
+    fn on_belt(&self, of: &Value) -> (u64, String) {
+        let (x, y) = pair(&of["at"]);
+        let (fx, fy) = Dir(int(&of["dir"]) as u8).step();
+        let mut lanes: [Vec<(i32, String)>; 2] = Default::default();
+        let mut n = 0;
+        self.w.visit_belt_items(HERE, TileRect { x0: x, y0: y, w: 1, h: 1 }, |i| {
+            let (dx, dy) = (i.pos.x - x * FX - FX / 2, i.pos.y - y * FX - FX / 2);
+            let p = i.payload;
+            n += p.count() as u64;
+            lanes[(dy * fx - dx * fy > 0) as usize].push((dx * fx + dy * fy, self.stack(p.item(), p.quality(), p.count() as u32)));
+        });
+        let [left, right] = lanes.map(|mut l| {
+            l.sort_by_key(|i| -i.0);
+            l.into_iter().map(|i| i.1).collect::<Vec<_>>().join(", ")
+        });
+        (n, if n > 0 { format!("{left} / {right}") } else { String::new() })
     }
 
     fn report(&self, ran: u64) -> Value {

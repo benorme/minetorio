@@ -103,7 +103,7 @@ state_struct! {
         pub(crate) amount: u64,
         pub(crate) temp: i32,
         pub(crate) node: tp_fluid::NodeId,
-        /// Heat left when the train had pulled `since` ticks, micro-joules.
+        /// Heat left when the train had pulled for `since` (`Rail::traction`), micro-joules.
         pub(crate) heat: u64,
         pub(crate) since: u64,
         pub(crate) burning: ItemId,
@@ -536,10 +536,19 @@ impl World {
         }
     }
 
+    /// What an engine has used of its heat since it was last charged.
+    pub(crate) fn heat_spent(&self, i: usize) -> u64 {
+        let c = &self.rails.stock[i];
+        let Some(s) = self.ents.info(c.id).map(|e| e.surface.idx()) else { return 0 };
+        let pulled = self.rails.nets[s].rail.traction(c.train)[!c.forward as usize];
+        let spent = (pulled.saturating_sub(c.since) as u128 * self.stock_proto(i).usage.max(1) as u128) >> 16;
+        spent.min(u64::MAX as u128) as u64
+    }
+
     /// Charge the engines of a train for what they pulled, light what they need
     /// next, and have the rail crate report when that is used up.
     pub(crate) fn refuel(&mut self, s: usize, t: TrainId) {
-        let pulled = self.rails.nets[s].rail.traction_ticks(t);
+        let pulled = self.rails.nets[s].rail.traction(t);
         let mut next = [u64::MAX; 2];
         for k in 0..self.rails.nets[s].trains[t.idx()].cars.len() {
             let i = self.stock_row(self.rails.nets[s].trains[t.idx()].cars[k]).expect("a carriage");
@@ -551,7 +560,7 @@ impl World {
             let (usage, share) = (p.usage.max(1), p.source.effectivity as u64);
             let way = !c.forward as usize;
             if !c.dry {
-                c.heat = c.heat.saturating_sub((pulled[way] - c.since).saturating_mul(usage));
+                c.heat = c.heat.saturating_sub(self.heat_spent(i));
             }
             c.since = pulled[way];
             while c.heat < usage {
@@ -575,7 +584,9 @@ impl World {
                 if !c.berthed {
                     cancel_waits(&mut self.ents, &mut self.inv, c.id);
                 }
-                next[way] = next[way].min(pulled[way] + c.heat / usage);
+                // Told in the tick after which less than a tick at full power is left.
+                let left = ((c.heat - usage) as u128) << 16;
+                next[way] = next[way].min(pulled[way] + (left / usage as u128) as u64 + 1);
             }
             let fuel = self.fuel_of(i);
             self.rails.nets[s].rail.set_fuel(t, k as u32, fuel).expect("an engine");

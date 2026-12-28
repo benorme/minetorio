@@ -117,6 +117,121 @@ fn what_is_mined_has_the_plain_quality() {
     assert!(got.iter().all(|s| s.quality == plain), "{got:?}");
 }
 
+/// A drill's modules count like a machine's. Seen in the game: 118 better pieces
+/// among 1,199 with four modules, none without.
+#[test]
+fn a_drill_with_quality_modules_finds_better_pieces() {
+    let mut d = Driver::new(t::protos());
+    let plain = d.world.protos().plain();
+    d.ore(0, 0, 5, 5, 1000);
+    d.build_dir("auger", 1, 1, Dir::E);
+    d.build("bin", 4, 2);
+    d.run(1);
+    let (auger, bin) = (d.at(1, 1), d.at(4, 2));
+    let got = |d: &Driver, better: bool| -> u32 {
+        d.world.slots(bin, role::MAIN).unwrap().iter().filter(|s| (s.quality != plain) == better).map(|s| s.count).sum()
+    };
+    d.run(2000);
+    let before = got(&d, false);
+    assert!(before > 5 && got(&d, true) == 0);
+    // One that is always a step better.
+    d.put(auger, role::MODULES, "tuner-fine", 1);
+    d.run(2000);
+    assert!(got(&d, true) > 5);
+    // At most what was in the drill when the module came.
+    assert!(got(&d, false) <= before + 1);
+}
+
+/// Seen in the game behind a machine that makes gears faster than the arm swings:
+/// five every 48 ticks, and never less than a full hand.
+#[test]
+fn a_patient_arm_leaves_with_a_full_hand_only() {
+    let loads = |arm: &str| {
+        let mut d = Driver::new(t::protos());
+        d.build("bench-quick", 0, 0);
+        d.build_dir(arm, 3, 1, Dir::W);
+        d.build("bin", 4, 1);
+        d.run(1);
+        let (bench, bin) = (d.at(0, 0), d.at(4, 1));
+        d.recipe(bench, "press-ratchet");
+        d.put(bench, role::INPUT, "plate-blank", 100);
+        let (mut had, mut loads) = (0, vec![]);
+        for _ in 0..1500 {
+            d.run(1);
+            let has = d.count(bin, role::MAIN, "ratchet");
+            if has > had {
+                loads.push(has - had);
+            }
+            had = has;
+        }
+        // It sleeps while it waits.
+        d.world.set_timing(false);
+        d.run(200);
+        let s = d.world.stage_times();
+        assert_eq!((s.events_fired, s.woken), (0, 0), "{arm}");
+        loads
+    };
+    assert!(loads("claw").iter().all(|&n| n == 1));
+    let got = loads("claw-patient");
+    assert!(got.len() >= 5 && got.iter().all(|&n| n == 5), "{got:?}");
+}
+
+#[test]
+fn a_patient_arm_waits_over_a_belt_too() {
+    let mut d = belt_line(12);
+    d.build("bin", 1, -1);
+    d.build("claw-slow", 1, 0);
+    d.build_dir("claw-patient", 8, 0, Dir::S);
+    d.build("bin", 8, -1);
+    d.run(1);
+    let (from, to) = (d.at(1, -1), d.at(8, -1));
+    d.put(from, role::MAIN, "ratchet", 13);
+    for _ in 0..3000 {
+        d.run(1);
+        assert_eq!(d.count(to, role::MAIN, "ratchet") % 5, 0);
+    }
+    assert_eq!(d.count(to, role::MAIN, "ratchet"), 10);
+    // Three are in the hand and stay there; more of them set it going again.
+    d.put(from, role::MAIN, "ratchet", 2);
+    d.run(600);
+    assert_eq!(d.count(to, role::MAIN, "ratchet"), 15);
+}
+
+/// Onto a belt it lays its hand, and keeps in it what is left of the source if
+/// that does not fill it. With piles on the belt it takes whole piles only.
+#[test]
+fn a_patient_arm_lays_full_hands_on_a_belt() {
+    let mut d = belt_line(20);
+    d.build("bin", 1, -1);
+    d.build("claw-patient", 1, 0);
+    d.build("study", 12, 5);
+    d.run(1);
+    let (bin, arm, study) = (d.at(1, -1), d.at(1, 0), d.at(12, 5));
+    let held = |d: &Driver| d.world.arm(arm).unwrap().held.count;
+    d.put(bin, role::MAIN, "ratchet", 7);
+    d.run(600);
+    assert_eq!((d.count(bin, role::MAIN, "ratchet"), held(&d)), (0, 2));
+    d.run(1200);
+    assert_eq!(held(&d), 2);
+    // Three more fill it.
+    d.put(bin, role::MAIN, "ratchet", 3);
+    d.run(200);
+    assert_eq!((d.count(bin, role::MAIN, "ratchet"), held(&d)), (0, 0));
+    // Piles of two, and a hand that is held to five: it takes four.
+    let tech = d.world.protos().tech("broad-claws").unwrap();
+    d.act(ActionKind::SetResearch { force: tp_sim::testing::PLAYER, tech, queue: false });
+    d.put(study, role::INPUT, "ratchet", 50);
+    d.act(ActionKind::SetInserter { entity: arm, limit: 5, leave_listed: false, lanes: 0 });
+    d.run(400);
+    d.put(bin, role::MAIN, "ratchet", 20);
+    let mut most = 0;
+    for _ in 0..200 {
+        d.run(1);
+        most = most.max(held(&d));
+    }
+    assert_eq!(most, 4);
+}
+
 /// Lava, or the space around a platform: an arm over it throws its whole hand
 /// away and has room for ever.
 #[test]
@@ -679,6 +794,83 @@ fn powered(n: i32, uj: u64) -> (Driver, EntityId) {
     (d, dynamo)
 }
 
+/// A mast at (1,2) with a dynamo; what its network has delivered, less what an
+/// arm draws at rest, in joules.
+fn arm_power(d: &mut Driver) -> EntityId {
+    d.build("mast", 1, 2);
+    d.build("dynamo", -3, 2);
+    d.run(1);
+    let dynamo = d.at(-3, 2);
+    t::set_generator_output(&mut d.world, dynamo, 1 << 40);
+    d.at(1, 2)
+}
+fn moved_joules(d: &Driver, mast: EntityId, ticks: u64) -> f64 {
+    let net = d.world.networks_of(mast)[0];
+    let all: u128 = d.world.grid().power().stats(net).delivered.iter().sum();
+    (all as f64 - (40 * ticks) as f64) / 1e6
+}
+
+#[test]
+fn an_arm_pays_for_the_turn_and_the_reach_it_makes() {
+    // Measured on five arms over ten minutes, to a part in ten thousand: the
+    // ticks of a swing times the turn per tick, and the whole reach.
+    for (arm, half, turn) in [("claw-slow", 35, 0.014), ("claw", 12, 0.04)] {
+        let mut d = Driver::powered(t::protos());
+        d.build("bin", 0, 0);
+        d.build_dir(arm, 1, 0, Dir::W);
+        d.build("bin", 2, 0);
+        let mast = arm_power(&mut d);
+        let (from, start) = (d.at(0, 0), d.world.now());
+        let before = moved_joules(&d, mast, start);
+        d.run(10);
+        assert!((moved_joules(&d, mast, start + 10) - before).abs() < 0.01, "at rest");
+        d.put(from, role::MAIN, "ratchet", 100);
+        d.run(100 * 2 * half + 100);
+        let trip = (moved_joules(&d, mast, d.world.now()) - before) / 100.0;
+        // Positions lie on a grid of 1/256 tile: a reach of 0.2 is 51 of them.
+        let want = 5000.0 * 2.0 * (half as f64 * turn + 51.0 / 256.0);
+        assert!((trip / want - 1.0).abs() < 1e-4, "{arm}: {trip} J a trip, not {want}");
+    }
+}
+
+#[test]
+fn arms_over_a_belt_pay_for_every_move() {
+    let mut d = Driver::powered(t::protos());
+    for x in 0..12 {
+        d.build_dir("slatway", x, 1, Dir::E);
+    }
+    d.build("bin", 0, -1);
+    d.build("claw-slow", 0, 0);
+    d.build_dir("claw", 6, 0, Dir::S);
+    d.build("bin", 6, -1);
+    d.build("mast", 3, 3);
+    d.build("dynamo", -1, 3);
+    d.run(1);
+    let dynamo = d.at(-1, 3);
+    t::set_generator_output(&mut d.world, dynamo, 1 << 40);
+    let (mast, from, to) = (d.at(3, 3), d.at(0, -1), d.at(6, -1));
+    let arms = [(d.at(0, 0), 0.014), (d.at(6, 0), 0.04)];
+    d.put(from, role::MAIN, "ratchet", 50);
+    // Two arms, so twice the draw at rest.
+    let drawn = |d: &Driver| moved_joules(d, mast, 2 * d.world.now());
+    let before = drawn(&d);
+    let mut poses = arms.map(|(e, _)| d.world.arm(e).unwrap());
+    let mut moves = 0.0;
+    for _ in 0..4000 {
+        d.run(1);
+        for (k, (e, step)) in arms.into_iter().enumerate() {
+            let (was, is) = (poses[k], d.world.arm(e).unwrap());
+            let turn = (is.rotation.wrapping_sub(was.rotation) as i16).unsigned_abs() as f64 / 65536.0;
+            let reach = is.extension.abs_diff(was.extension) as f64 / 256.0;
+            moves += 5000.0 * (turn.min(step) + reach);
+            poses[k] = is;
+        }
+    }
+    assert_eq!(d.count(to, role::MAIN, "ratchet"), 50);
+    let paid = drawn(&d) - before;
+    assert!((paid / moves - 1.0).abs() < 0.01, "paid {paid} J for {moves} J of movement");
+}
+
 #[test]
 fn a_brownout_halves_the_rate_without_visiting_anyone() {
     let n = 40;
@@ -843,6 +1035,85 @@ fn a_part_filled_hand_waits_and_then_goes() {
     assert_eq!(d.count(d.at(5, -1), role::MAIN, "ash"), 0);
     d.run(2);
     assert_eq!(d.count(d.at(5, -1), role::MAIN, "ash"), 1);
+}
+
+/// A machine for two things, and one arm for both: what the arm has begun to
+/// gather it brings, though the machine has its fill of that by then. Else it
+/// would keep it in hand for ever and never fetch the other.
+#[test]
+fn an_arm_brings_what_it_has_begun() {
+    let mut d = belt_line(20);
+    // One arm on each side of the belt at 1, and again at 2.
+    for x in [1, 2] {
+        d.build("bin", x, -1);
+        d.build("claw", x, 0);
+        d.build_dir("claw", x, 2, Dir::S);
+        d.build("bin", x, 3);
+    }
+    d.build("bench-quick", 8, -3);
+    // Its hand holds five.
+    d.build_dir("claw-wide", 9, 0, Dir::S);
+    d.run(1);
+    let feed = |d: &mut Driver, x: i32, item: &str, n: u32| [-1, 3].map(|y| d.put(d.at(x, y), role::MAIN, item, n));
+    let (bench, arm) = (d.at(9, -2), d.at(9, 0));
+    d.recipe(bench, "string-beads");
+    // Two arrive, and two more ten ticks later: a tile is 32 ticks.
+    feed(&mut d, 1, "plate-blank", 1);
+    d.run(42);
+    feed(&mut d, 2, "plate-blank", 1);
+    let held = |d: &Driver| d.world.arm(arm).unwrap().held.count;
+    while held(&d) < 2 {
+        d.run(1);
+        assert!(d.world.now() < 400, "{:?}", d.world.arm(arm));
+    }
+    let last = d.world.now();
+    // Now the machine has more than it keeps.
+    d.put(bench, role::INPUT, "plate-blank", 40);
+    while held(&d) > 0 {
+        assert_eq!(held(&d), 2);
+        d.run(1);
+        assert!(d.world.now() < last + 100, "{:?}", d.world.arm(arm));
+    }
+    assert_eq!(d.count(bench, role::INPUT, "plate-blank"), 42);
+    // Twenty-one ticks after its last pickup it left.
+    let swing = d.world.arm_numbers(arm).unwrap().0 as u64;
+    assert_eq!(d.world.now() - last, 21 + swing);
+    feed(&mut d, 1, "ratchet", 3);
+    d.run(900);
+    assert!(made(&d, "glow-bead") >= 12, "{}", made(&d, "glow-bead"));
+}
+
+/// What a machine keeps and what a stack holds are no measure for the hand it is
+/// brought. An arm left with a rest would never bring it the other thing.
+#[test]
+fn a_machine_takes_the_whole_hand() {
+    use tp_sim::proto::Table;
+    let mut p = t::protos();
+    let blank = p.item("plate-blank").unwrap();
+    let mut items: Vec<_> = p.items.iter().map(|(n, i)| (n.to_string(), i.clone())).collect();
+    items[blank.idx()].1.stack_size = 4;
+    p.items = Table::new(items).unwrap();
+    p.index();
+    let mut d = Driver::new(p);
+    d.build("bench-quick", 0, 0);
+    d.build_dir("claw-patient", 3, 1, Dir::E);
+    d.build("bin", 4, 1);
+    d.run(1);
+    let (bench, bin) = (d.at(0, 0), d.at(4, 1));
+    d.recipe(bench, "string-beads");
+    // The arm looks at the last slot first: nothing but blanks at first.
+    d.put(bin, role::MAIN, "ratchet", 5);
+    for _ in 0..5 {
+        d.put(bin, role::MAIN, "plate-blank", 4);
+    }
+    let mut most = 0;
+    for _ in 0..1500 {
+        d.run(1);
+        most = most.max(d.count(bench, role::INPUT, "plate-blank"));
+    }
+    assert_eq!(most % 5, 0, "{most}");
+    assert!(most > 6, "{most}");
+    assert_eq!(made(&d, "glow-bead"), 20);
 }
 
 #[test]
