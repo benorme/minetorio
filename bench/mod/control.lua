@@ -171,7 +171,7 @@ local function fill(s)
     for _, h in pairs(t.holds or {}) do put(e, h[1], h[2], h[3], t.is) end
     for _, h in pairs(t.fuel or {}) do put(e.get_fuel_inventory(), h[1], h[2], h[3], t.is) end
   end
-  s.traced = {}
+  s.traced, s.looks = {}, {}
   for i, t in ipairs(s.things) do
     local e = s.entities[i]
     if t.orders then
@@ -206,7 +206,28 @@ local function fill(s)
   end
 end
 
+-- What an arm holds or a tank contains (thousandths): written down when it changes.
+local function seen(e)
+  if e.type == "inserter" then
+    local h = e.held_stack
+    if h.valid_for_read then return h.count, key(h.name, h.quality.name) end
+    return 0, ""
+  end
+  local sum = 0
+  for _, n in pairs(e.get_fluid_contents()) do sum = sum + n end
+  return math.floor(sum * 1000 + 0.5), ""
+end
+
 local function watch(s, ran)
+  for i, t in ipairs(s.things) do
+    if t.look and ran <= t.look and s.entities[i] then
+      local log = s.looks[t.name] or {}
+      s.looks[t.name] = log
+      local n, what = seen(s.entities[i])
+      local last = log[#log] or {0, 0, ""}
+      if n ~= last[2] or what ~= last[3] then log[#log + 1] = {ran, n, what} end
+    end
+  end
   for _, c in pairs(s.traced) do
     c.path[#c.path + 1] = math.floor(c.of.position.x * 256 + 0.5)
     c.speed[#c.speed + 1] = math.floor(math.abs(c.of.train.speed) * 1e6 + 0.5)
@@ -231,12 +252,15 @@ end
 local function report(s, ran)
   local f = s.force
   local items, fluids = f.get_item_production_statistics(s.at), f.get_fluid_production_statistics(s.at)
-  local r = {scene = s.name, tick = ran, at = {}, belts = {}, hands = {}, status = {}, energy_by = energy(s), energy = 0,
+  local r = {scene = s.name, tick = ran, at = {}, belts = {}, hands = {}, lying = {}, status = {}, energy_by = energy(s), energy = 0,
     made = flat(items.input_quality_counts), used = flat(items.output_quality_counts),
     made_q = items.input_quality_counts, fluid_made = fluids.input_counts, fluid_used = fluids.output_counts}
   for name, j in pairs(r.energy_by) do
     r.energy_by[name] = j - (s.energy[name] or 0)
     r.energy = r.energy + r.energy_by[name]
+  end
+  for _, g in pairs(s.at.find_entities_filtered{type = "item-entity"}) do
+    add(r.lying, {{name = g.stack.name, quality = g.stack.quality.name, count = g.stack.count}})
   end
   for i, t in ipairs(s.things) do
     local e = s.entities[i]
@@ -280,7 +304,7 @@ script.on_event(defines.events.on_tick, function(ev)
               local paths = {}
               local speeds = {}
               for name, c in pairs(s.traced) do paths[name], speeds[name] = c.path, c.speed end
-              say{scene = s.name, arrivals = log, paths = paths, speeds = speeds}
+              say{scene = s.name, arrivals = log, paths = paths, speeds = speeds, looks = s.looks}
             end
           end
         end

@@ -319,6 +319,10 @@ impl<'a> Stage<'a> {
             w.carriage(id).map_or(0, |c| ((c.speed.unsigned_abs() as u64 * 1_000_000 + (1 << 23)) >> 24) as i64)
         };
         let mut speeds: Vec<Vec<i64>> = traced.iter().map(|t| vec![speed(&self.w, t.0)]).collect();
+        // What an arm holds or a tank contains (thousandths): written down when it changes.
+        let looked: Vec<(usize, String, u64)> =
+            self.things().filter_map(|(i, t)| Some((i, label(i, t), t["look"].as_u64()?))).collect();
+        let mut looks: Vec<Vec<(u64, u64, String)>> = looked.iter().map(|_| vec![]).collect();
         let mut lines = vec![];
         let later: Vec<u64> = self.things().filter_map(|t| t.1["later"].as_u64()).collect();
         for ran in 1..=end {
@@ -344,6 +348,12 @@ impl<'a> Stage<'a> {
                     }
                 }
             }
+            for ((i, _, _), log) in looked.iter().zip(&mut looks).filter(|l| ran <= l.0 .2) {
+                let (n, what) = self.seen(self.ids[*i]);
+                if log.last().map_or((0, ""), |l| (l.1, &l.2)) != (n, &what) {
+                    log.push((ran, n, what));
+                }
+            }
             for ((id, _), path) in traced.iter().zip(&mut paths) {
                 path.push(place(&self.w, *id));
             }
@@ -357,7 +367,8 @@ impl<'a> Stage<'a> {
         let arrivals: Map<String, Value> = watched.iter().zip(&seen).map(|(w, s)| (w.1.clone(), json!(s.1))).collect();
         let speeds: Map<String, Value> = traced.iter().zip(&speeds).map(|(t, v)| (t.1.clone(), json!(v))).collect();
         let paths: Map<String, Value> = traced.iter().zip(&paths).map(|(t, p)| (t.1.clone(), json!(p))).collect();
-        lines.push(json!({"scene": self.scene["name"], "arrivals": arrivals, "paths": paths, "speeds": speeds, "notes": self.notes}));
+        let looks: Map<String, Value> = looked.iter().zip(&looks).map(|(l, v)| (l.1.clone(), json!(v))).collect();
+        lines.push(json!({"scene": self.scene["name"], "arrivals": arrivals, "paths": paths, "speeds": speeds, "looks": looks, "notes": self.notes}));
         Ok(lines)
     }
 
@@ -367,6 +378,15 @@ impl<'a> Stage<'a> {
             if q == "normal" { item.to_string() } else { format!("{item}|{q}") }
         };
         m.iter().filter(|e| *e.1 > 0).map(|(k, n)| (name(k), json!(n))).collect::<Map<_, _>>().into()
+    }
+
+    fn seen(&self, id: EntityId) -> (u64, String) {
+        if let Some(a) = self.w.arm(id) {
+            let what = self.named(&BTreeMap::from([((a.held.item, a.held.quality), a.held.count)]));
+            return (a.held.count as u64, what.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default());
+        }
+        let sum: u64 = self.w.fluid_amounts(id).into_iter().flatten().sum();
+        (((sum as u128 * 1000 + 32768) / 65536) as u64, String::new())
     }
 
     fn report(&self, ran: u64) -> Value {
@@ -400,11 +420,15 @@ impl<'a> Stage<'a> {
                 *hands.entry((a.held.item, a.held.quality)).or_insert(0) += a.held.count;
             }
         }
+        let mut lying = BTreeMap::new();
+        for (_, _, st) in self.w.lying().filter(|l| l.0 == HERE) {
+            *lying.entry((st.item, st.quality)).or_insert(0) += st.count;
+        }
         json!({
             "scene": self.scene["name"], "tick": ran,
             "made": items[0], "used": items[1], "fluid_made": fluids[0], "fluid_used": fluids[1],
             "energy": self.energy as f64 / 1e6,
-            "at": at, "belts": self.named(&belts), "hands": self.named(&hands),
+            "at": at, "belts": self.named(&belts), "hands": self.named(&hands), "lying": self.named(&lying),
         })
     }
 }

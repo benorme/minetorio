@@ -63,6 +63,18 @@ class Data:
         return isinstance(source, dict) and source.get("type") == "electric"
 
 
+STEPS = {1: "One machine: a chest, an arm, the machine, an arm, a chest", 2: "Machines onto a belt",
+         3: "Belts by themselves", 4: "Arms", 5: "Fluids, power, labs and rockets", 6: "Trains, robots, circuits, defence, space"}
+
+
+def plain(name):
+    return name.replace("-", " ")
+
+
+def with_modules(modules):
+    return " and ".join("%d x %s%s" % (m[1], m[2] + " " if len(m) > 2 else "", plain(m[0])) for m in modules)
+
+
 class Scene:
     def __init__(self, data, name, step, kind, about, ticks=(MINUTE, TEN), bonus=None, luck=False):
         self.data = data
@@ -74,6 +86,7 @@ class Scene:
         self.things, self.ground, self.ore, self.recipes = [], [], [], []
         self.wrong = None
         self.sun = 1000
+        self.bare = set()  # tiles that have to stay empty
 
     def put(self, what, x, y, d=N, **more):
         t = {"is": what, "at": [x, y]}
@@ -140,7 +153,7 @@ class Scene:
             cells |= {(o["at"][0] + i, o["at"][1] + j) for i in range(o["size"][0]) for j in range(o["size"][1])}
         for g in self.ground:
             cells |= {(g["at"][0] + i, g["at"][1] + j) for i in range(g["size"][0]) for j in range(g["size"][1])}
-        return cells
+        return cells | self.bare
 
     def power(self):
         """Substations until everything electric is reached, and a panel."""
@@ -180,7 +193,7 @@ class Scene:
 
     def apart(self):
         """The game's scripts build things into each other, a player cannot."""
-        seen = {}
+        seen = {c: "a tile to stay bare" for c in self.bare}
         for t in self.things:
             if "mid" not in t:
                 w, h = self.data.size(t["is"], t.get("dir", N))
@@ -218,7 +231,12 @@ def machine(d, what, recipe, *, q=None, modules=(), beacons=0, beacon_modules=()
             fuel=None, item=None, tag="", bonus=None, luck=False, set_recipe=True, item_q=None, spoil_arm=False):
     """Chests, arms, a machine, an arm, a chest."""
     name = "one-%s-%s%s" % (what, recipe, tag)
-    s = Scene(d, name, step, "machine", "%s makes %s" % (what, recipe), bonus=bonus, luck=luck)
+    about = plain("%s%s: %s" % (q + " " if q else "", what, recipe))
+    about += "".join([", with " + with_modules(modules) if modules else "",
+                      ", beside %d beacon%s with %s each" % (beacons, "s" * (beacons > 1), with_modules(beacon_modules)) if beacons else "",
+                      ", from %s goods" % item_q if item_q else "",
+                      ", emptied by a " + plain(arm) if spoil_arm else ""])
+    s = Scene(d, name, step, "machine", about, bonus=bonus, luck=luck)
     w, h = d.size(what)
     ins = [i["name"] for i in d.recipe(recipe)[0] if i["type"] == "item"]
     x, y = 0, 0
@@ -243,7 +261,9 @@ def machine(d, what, recipe, *, q=None, modules=(), beacons=0, beacon_modules=()
 
 
 def drill(d, what, ore, *, q=None, modules=(), to="chest", tag="", bonus=None, luck=False, amount=100000, fuel=None):
-    s = Scene(d, "one-%s-%s%s" % (what, ore, tag), 1, "drill", "%s on %s" % (what, ore), bonus=bonus, luck=luck)
+    s = Scene(d, "one-%s-%s%s" % (what, ore, tag), 1, "drill", plain("%s%s: %s" % (q + " " if q else "", what, ore))
+              + (", with " + with_modules(modules) if modules else "") + (", with the save's research" if bonus else "")
+              + (", until it runs out" if amount < 1000 else ""), bonus=bonus, luck=luck)
     w, h = d.size(what)
     m = s.put(what, 0, 0, N, q=q, name="machine", modules=list(modules) or None, fuel=[[fuel, d.stack[fuel]]] if fuel else None)
     # Where it puts what it mined, facing north.
@@ -341,7 +361,7 @@ def onto_belts(d):
     # Behind the first kind of assembler the machine is the slowest link, behind the third its arm.
     for belt, what in zip(BELTS, ("assembling-machine-1", "assembling-machine-3")):
         for tag, sides in (("same-lane", (N, N)), ("both-lanes", (N, S))):
-            s = Scene(d, "two-%s-%s" % (tag, belt), 2, "onto a belt", "two assemblers onto one belt, " + tag, bonus=HANDS)
+            s = Scene(d, "two-%s-%s" % (tag, belt), 2, "onto a belt", "two assemblers onto one %s, %s" % (plain(belt), plain(tag)), bonus=HANDS)
             ms = [producer(s, 4 * i, 0, side, "fast-inserter", what) for i, side in enumerate(sides)]
             s.belt(0, 0, E, 24, belt)
             s.drain(20, 0, E, 4)
@@ -358,7 +378,7 @@ def onto_belts(d):
     yield s.done()
     for k, belt in enumerate(BELTS):
         many = 4 * (k + 1)
-        s = Scene(d, "full-of-cable-" + belt, 2, "onto a belt", "%d assemblers fill a %s" % (2 * many, belt), bonus=HANDS)
+        s = Scene(d, "full-of-cable-" + belt, 2, "onto a belt", "%d assemblers fill one %s" % (2 * many, plain(belt)), bonus=HANDS)
         for i in range(many):
             producer(s, 3 * i, 0, N, "bulk-inserter", recipe="copper-cable")
             producer(s, 3 * i, 0, S, "bulk-inserter", recipe="copper-cable")
@@ -376,7 +396,7 @@ def onto_belts(d):
 
 def line(d, belt, tag, about, lay, k, one_side=False):
     """Chests feed a belt, `lay` leads it on and says where it ends."""
-    s = Scene(d, "belt-%s-%s" % (tag, belt), 3, "belt", about, bonus=HANDS)
+    s = Scene(d, "belt-%s-%s" % (tag, belt), 3, "belt", plain(belt) + ": " + about, bonus=HANDS)
     arms = 3 * (k + 1)
     s.feed(0, 0, E, arms, "iron-plate")
     s.belt(0, 0, E, arms, belt)
@@ -478,37 +498,266 @@ def arms(d):
             fuel = [["coal", 50]] if arm.startswith("burner") else None
             better = {"q": "uncommon"}
 
-            s = Scene(d, "arm-chest-chest-%s%s" % (arm, tag), 4, "arm", "from chest to chest", bonus=bonus)
+            s = Scene(d, "arm-chest-chest-%s%s" % (arm, tag), 4, "arm", plain(arm) + " " + "from chest to chest" + (", with the save's research" if bonus else ""), bonus=bonus)
             s.chest(0, 0, "iron-plate", name="in")
-            a = s.arm(r, 0, W, arm, name="arm", fuel=fuel)
+            a = s.arm(r, 0, W, arm, name="arm", look=600, fuel=fuel)
             s.chest(2 * r, 0)
             s.wrong = (a, better)
             yield s.done()
 
-            s = Scene(d, "arm-chest-belt-%s%s" % (arm, tag), 4, "arm", "from a chest onto a belt that runs on", bonus=bonus)
+            s = Scene(d, "arm-chest-belt-%s%s" % (arm, tag), 4, "arm", plain(arm) + " " + "from a chest onto a belt that runs on" + (", with the save's research" if bonus else ""), bonus=bonus)
             s.chest(0, 0, "iron-plate", name="in")
-            a = s.arm(r, 0, W, arm, name="arm", fuel=fuel)
+            a = s.arm(r, 0, W, arm, name="arm", look=600, fuel=fuel)
             s.belt(2 * r, 0, S, 12, BELTS[2])
             s.drain(2 * r, 9, S, 3)
             s.wrong = (a, better)
             yield s.done()
 
-            s = Scene(d, "arm-belt-chest-%s%s" % (arm, tag), 4, "arm", "from a full moving belt into a chest", bonus=bonus)
+            s = Scene(d, "arm-belt-chest-%s%s" % (arm, tag), 4, "arm", plain(arm) + " " + "from a full moving belt into a chest" + (", with the save's research" if bonus else ""), bonus=bonus)
             s.feed(0, 0, E, 2, "iron-plate")
             s.belt(0, 0, E, 16)
-            a = s.arm(6, r, N, arm, name="arm", fuel=fuel)
+            a = s.arm(6, r, N, arm, name="arm", look=600, fuel=fuel)
             s.chest(6, 2 * r)
             s.drain(12, 0, E, 4, name="end")
             s.wrong = (a, better)
             yield s.done()
 
-            s = Scene(d, "arm-end-of-belt-chest-%s%s" % (arm, tag), 4, "arm", "from the standing end of a full belt", bonus=bonus)
+            s = Scene(d, "arm-end-of-belt-chest-%s%s" % (arm, tag), 4, "arm", plain(arm) + " " + "from the standing end of a full belt" + (", with the save's research" if bonus else ""), bonus=bonus)
             s.feed(0, 0, E, 2, "iron-plate")
             s.belt(0, 0, E, 8)
-            a = s.arm(7, r, N, arm, name="arm", fuel=fuel)
+            a = s.arm(7, r, N, arm, name="arm", look=600, fuel=fuel)
             s.chest(7, 2 * r)
             s.wrong = (a, better)
             yield s.done()
+
+
+    for belt in BELTS[1:]:
+        for arm in ("inserter", "fast-inserter", "bulk-inserter", "stack-inserter"):
+            s = Scene(d, "arm-%s-chest-%s" % (belt, arm), 4, "arm", "%s from a full moving %s into a chest" % (plain(arm), plain(belt)))
+            s.feed(0, 0, E, 4, "iron-plate")
+            s.belt(0, 0, E, 18, belt)
+            a = s.arm(8, 1, N, arm, name="arm", look=600)
+            s.chest(8, 2)
+            s.drain(14, 0, E, 4, name="end")
+            s.wrong = (a, {"q": "uncommon"})
+            yield s.done()
+    yield from arms_told(d)
+    yield from arms_elsewhere(d)
+    yield from bare_ground(d)
+
+
+def arms_told(d):
+    """A filter, a limit, a full chest, its quality, and what a stack inserter waits for."""
+    s = Scene(d, "arm-filter", 4, "arm", "filter for copper, the chest holds iron and copper")
+    s.put("steel-chest", 0, 0, name="in", holds=[["iron-plate", 500], ["copper-plate", 500]])
+    a = s.arm(1, 0, W, "fast-inserter", name="arm", look=600, filter=["copper-plate"])
+    s.chest(2, 0)
+    s.wrong = (a, {"filter": ["iron-plate"]})
+    yield s.done()
+
+    s = Scene(d, "arm-limit", 4, "arm", "bulk inserter told to carry three", bonus="save")
+    s.chest(0, 0, "iron-plate", name="in")
+    a = s.arm(1, 0, W, "bulk-inserter", name="arm", look=600, limit=3)
+    s.chest(2, 0)
+    s.wrong = (a, {"limit": 4})
+    yield s.done()
+
+    s = Scene(d, "arm-full-chest", 4, "arm", "until the chest is full, two slots of it open", bonus="save")
+    s.chest(0, 0, "iron-plate", name="in")
+    s.arm(1, 0, W, "bulk-inserter", name="arm", look=600)
+    c = s.chest(2, 0)
+    c["bar"] = 2
+    s.wrong = (c, {"bar": 3})
+    yield s.done()
+
+    for arm in ("inserter", "stack-inserter"):
+        s = Scene(d, "arm-chest-chest-%s-legendary" % arm, 4, "arm", "legendary %s from chest to chest" % plain(arm))
+        s.chest(0, 0, "iron-plate", name="in")
+        a = s.arm(1, 0, W, arm, name="arm", look=600, q="legendary")
+        s.chest(2, 0)
+        s.wrong = (a, {"q": "epic"})
+        yield s.done()
+
+    s = Scene(d, "arm-stack-thin-belt", 4, "arm", "stack inserter, 13 pieces come one by one: does it leave part-filled?", ticks=(MINUTE,))
+    s.put("steel-chest", 0, 0, name="in", holds=[["iron-plate", 13]])
+    s.arm(1, 0, W, "inserter")
+    s.belt(2, 0, S, 8)
+    a = s.arm(3, 7, W, "stack-inserter", name="arm", look=MINUTE)
+    s.chest(4, 7)
+    s.wrong = (a, {"is": "bulk-inserter"})
+    yield s.done()
+
+    # Twelve to a hand, and pieces that come one by one: when does it leave with fewer?
+    for arm in ("fast-inserter", "bulk-inserter"):
+        for facing in (False, True):
+            s = Scene(d, "arm-thin-belt-%s%s+research" % ("two-" if facing else "", arm), 4, "arm", "%s%s, pieces come one by one, with the save's research" % (
+                "two facing each other, " if facing else "", plain(arm)), ticks=(MINUTE,), bonus="save")
+            s.put("steel-chest", 0, 0, name="in", holds=[["iron-plate", 100]])
+            s.arm(1, 0, W, "inserter", limit=1)
+            s.belt(2, 0, S, 8)
+            a = s.arm(3, 7, W, arm, name="arm", look=MINUTE)
+            s.chest(4, 7, name="east")
+            if facing:
+                s.arm(1, 7, E, arm, name="other", look=MINUTE)
+                s.chest(0, 7, name="west")
+            s.wrong = (a, {"limit": 2})
+            yield s.done()
+
+    for tag, about, holds, bonus in (
+            ("", "stack inserter from a chest onto a belt", 2000, None),
+            ("+stacking", "stack inserter from a chest onto a belt, four in a pile researched", 2000, {"belt_stack": 3}),
+            ("-7", "stack inserter from a chest with seven pieces onto a belt", 7, None),
+            ("-7+stacking", "stack inserter from a chest with seven pieces onto a belt, four in a pile researched", 7, {"belt_stack": 3})):
+        s = Scene(d, "arm-stack-onto-belt" + tag, 4, "arm", about, ticks=(MINUTE,), bonus=bonus)
+        s.put("steel-chest", 0, 0, name="in", holds=[["iron-plate", holds]])
+        a = s.arm(1, 0, W, "stack-inserter", name="arm", look=600)
+        s.belt(2, 0, S, 12, BELTS[1])
+        s.drain(2, 9, S, 3)
+        s.wrong = (a, {"is": "bulk-inserter"})
+        yield s.done()
+
+    s = Scene(d, "arm-two-at-one-lane", 4, "arm", "two inserters face each other over the end of a belt with one lane full")
+    s.feed(0, 0, E, 2, "iron-plate")
+    s.belt(0, 0, E, 6)
+    s.belt(6, -2, S, 8)
+    for x, frm, name in ((5, E, "west"), (7, W, "east")):
+        a = s.arm(x, 5, frm, "fast-inserter", name="arm " + name, look=600)
+        s.chest(2 * x - 6, 5, name=name)
+    s.wrong = (a, {"is": "inserter"})
+    yield s.done()
+
+    s = Scene(d, "arm-fuels-furnace", 4, "arm", "one inserter brings ore to a stone furnace, another one coal")
+    f = s.put("stone-furnace", 0, 0, name="furnace")
+    s.arm(-1, 0, W)
+    s.chest(-2, 0, "iron-ore", name="ore")
+    s.arm(-1, 1, W)
+    s.chest(-2, 1, "coal", name="coal")
+    s.arm(2, 0, W)
+    s.chest(3, 0)
+    s.recipes.append("iron-plate")
+    s.wrong = (f, {"is": "steel-furnace"})
+    yield s.done()
+
+    s = Scene(d, "arm-fuels-itself", 4, "arm", "burner inserter with one coal, its chest holds coal and iron")
+    s.put("steel-chest", 0, 0, name="in", holds=[["coal", 50], ["iron-plate", 4000]])
+    a = s.arm(1, 0, W, "burner-inserter", name="arm", look=600, fuel=[["coal", 1]])
+    s.chest(2, 0)
+    s.wrong = (a, {"q": "uncommon"})
+    yield s.done()
+
+
+def arms_elsewhere(d):
+    """At bends, splitters and underground belts, at a wagon, over lava and water."""
+    for piece in ("bend", "splitter", "underground entry", "underground exit"):
+        for way in ("from", "onto"):
+            s = Scene(d, "arm-%s-%s" % (way, piece.replace(" ", "-")), 4, "arm", "fast inserter %s a belt's %s" % (way, piece))
+            if way == "from":
+                s.feed(0, 0, E, 2, "iron-plate")
+            s.belt(0, 0, E, 6)
+            if piece == "bend":
+                s.belt(6, 0, S, 8)
+                at, side, frm, end = (6, 0), (6, -1), S, (6, 4, S)
+            elif piece == "splitter":
+                s.put("splitter", 6, 0, E)
+                s.belt(7, 0, E, 8)
+                s.belt(7, 1, E, 8)
+                at, side, frm, end = (6, 0), (6, -1), S, (11, 0, E)
+            else:
+                s.put("underground-belt", 6, 0, E, type="input")
+                s.put("underground-belt", 10, 0, E, type="output")
+                s.belt(11, 0, E, 7)
+                x = 6 if piece.endswith("entry") else 10
+                at, side, frm, end = (x, 0), (x, -1), S, (14, 0, E)
+            if way == "onto":
+                s.chest(side[0], side[1] - 1, "copper-plate", name="in")
+                a = s.arm(*side, N, "fast-inserter", name="arm", look=600)
+            else:
+                a = s.arm(*side, frm, "fast-inserter", name="arm", look=600)
+                s.chest(side[0], side[1] - 1)
+            s.drain(*end, 3, name="end", sides=(12,) if piece == "splitter" else (12, 4))
+            if piece == "splitter":
+                s.drain(11, 1, E, 3, name="right", sides=(4,))
+            s.wrong = (a, {"is": "inserter"})
+            yield s.done()
+
+    for arm, bonus in (("inserter", None), ("bulk-inserter", "save"), ("stack-inserter", "save")):
+        tag, told = ("+research", ", with the save's research") if bonus else ("", "")
+        for way in ("into", "from"):
+            s = Scene(d, "arm-%s-wagon-%s%s" % (way, arm, tag), 4, "arm", "%s %s a standing cargo wagon%s" % (plain(arm), way, told), bonus=bonus)
+            for x in range(0, 14, 2):
+                s.put("straight-rail", x, 0, E)
+            wagon = {"holds": s.full("iron-plate", 40)} if way == "from" else {"watch": True}
+            s.put("cargo-wagon", 0, 0, E, mid=[6, 1], name="wagon", **wagon)
+            a = s.arm(6, 2, S if way == "into" else N, arm, name="arm", look=600)
+            s.chest(6, 3, *(["iron-plate"] if way == "into" else []), name="chest")
+            s.wrong = (a, {"q": "uncommon"})
+            yield s.done()
+
+    for tile, arm, bonus in (("lava", "inserter", None), ("lava", "stack-inserter", "save"), ("water", "inserter", None)):
+        s = Scene(d, "arm-over-%s-%s" % (tile, arm), 4, "arm", "%s from a chest, %s in front of it" % (plain(arm), tile), bonus=bonus)
+        c = s.chest(0, 0, "iron-plate", name="in")
+        a = s.arm(1, 0, W, arm, name="arm", look=600)
+        s.ground.append({"is": tile, "at": [2, -2], "size": [5, 5]})
+        s.wrong = (a, {"q": "uncommon"}) if tile == "lava" else (c, {"holds": [["copper-plate", 100]]})
+        yield s.done()
+
+
+def bare_ground(d):
+    """Nothing in front of the arm: it lays its pieces on the ground."""
+    pairs = [("inserter", None, None), ("inserter", "inserter", None), ("fast-inserter", "bulk-inserter", None),
+             ("long-handed-inserter", "long-handed-inserter", None), ("stack-inserter", "stack-inserter", "save")]
+    for giver, taker, bonus in pairs:
+        about = plain(giver) + " lays on bare ground" + (", %s takes it up" % plain(taker) if taker else "")
+        s = Scene(d, "arm-ground-%s%s" % (giver, "-" + taker if taker else ""), 4, "arm", about + (", with the save's research" if bonus else ""), bonus=bonus)
+        r = 2 if giver.startswith("long") else 1
+        c = s.chest(0, 0, "iron-plate", name="in")
+        a = s.arm(r, 0, W, giver, name="giver", look=600)
+        s.bare.add((2 * r, 0))
+        if taker:
+            s.arm(3 * r, 0, W, taker, name="taker", look=600)
+            s.chest(4 * r, 0)
+        s.wrong = (a, {"q": "uncommon"}) if taker else (c, {"holds": [["copper-plate", 100]]})
+        yield s.done()
+
+    # Two givers over one tile: from the north and west they are in each other's way, from north and south not.
+    for tag, about, other in (("one-spot", "in each other's way", (1, 0, W, 0, 0)), ("one-tile", "side by side on one tile", (2, 1, S, 2, 2))):
+        s = Scene(d, "arm-ground-two-givers-" + tag, 4, "arm", "two inserters lay iron and copper on bare ground, %s, a third takes it up" % about)
+        s.bare.add((2, 0))
+        s.chest(2, -2, "iron-plate", name="iron")
+        a = s.arm(2, -1, N, "inserter", name="north", look=600)
+        x, y, frm, cx, cy = other
+        s.chest(cx, cy, "copper-plate", name="copper")
+        s.arm(x, y, frm, "inserter", name="other", look=600)
+        s.arm(3, 0, W, "fast-inserter", name="taker", look=600)
+        s.chest(4, 0)
+        s.wrong = (a, {"q": "uncommon"})
+        yield s.done()
+
+    for first in ("north", "south"):
+        s = Scene(d, "arm-ground-picks-%s-first" % first, 4, "arm",
+                  "iron and copper lie on one tile, the %s one laid first: which does an inserter take?" % first, ticks=(MINUTE,))
+        s.bare.add((2, 0))
+        late = {"later": 120}
+        s.put("steel-chest", 2, -2, name="iron", holds=[["iron-plate", 1]])
+        s.arm(2, -1, N, "inserter", name="north", **({} if first == "north" else late))
+        s.put("steel-chest", 2, 2, name="copper", holds=[["copper-plate", 1]])
+        s.arm(2, 1, S, "inserter", name="south", **({} if first == "south" else late))
+        a = s.arm(3, 0, W, "inserter", name="taker", look=600, later=300)
+        s.chest(4, 0)
+        s.wrong = (a, {"is": "long-handed-inserter"})
+        yield s.done()
+
+    for taker in (None, "fast-inserter"):
+        s = Scene(d, "drill-ground%s" % ("-" + taker if taker else ""), 4, "drill",
+                  "electric mining drill in front of bare ground" + (", a fast inserter takes it up" if taker else ""))
+        m = s.put("electric-mining-drill", 0, 0, N, name="machine")
+        s.ore.append({"is": "iron-ore", "at": [0, 0], "size": [3, 3], "amount": 100000})
+        s.bare.add((1, -1))
+        if taker:
+            s.arm(1, -2, S, taker, name="taker", look=600)
+            s.chest(1, -3)
+        s.wrong = (m, {"modules": [["speed-module", 3]]}) if taker else (m, {"is": "burner-mining-drill"})
+        yield s.done()
 
 
 # --- step 6: trains --------------------------------------------------------------------
@@ -549,7 +798,8 @@ def trains(d):
     cases += [(5, 16, fuel, True, "save") for fuel in ("coal", "rocket-fuel")]
     for engines, wagons, fuel, loaded, bonus in cases:
         name = "train-%d+%d-%s%s%s" % (engines, wagons, fuel, "-full" if loaded else "", "+research" if bonus else "")
-        about = "%d locomotives with %d wagons on %s" % (engines, wagons, fuel)
+        about = "%d locomotive%s, %d wagons%s, %s%s" % (engines, "s" * (engines > 1), wagons, ", loaded" if loaded else "",
+                                                       plain(fuel), ", with the save's braking research" if bonus else "")
         s = Track(d, name, about, 2400, bonus)
         s.station(2392, "far")
         s.train(40 if engines == 1 else 180, "engine", ["far"], fuel, engines, wagons, loaded)
@@ -558,7 +808,7 @@ def trains(d):
     # Too short for full speed: when does it turn from pulling to braking?
     for way in (8, 20, 50, 110, 230):
         for fuel in ("coal", "nuclear-fuel"):
-            s = Track(d, "train-hop-%d-%s" % (way, fuel), "%d tiles to the next station on %s" % (way, fuel), 360)
+            s = Track(d, "train-hop-%d-%s" % (way, fuel), "%d tiles to the next station, %s" % (way, plain(fuel)), 360)
             s.station(42 + way, "far")
             s.train(40, "engine", ["far"], fuel, wagons=2)
             yield s.done()
@@ -581,7 +831,7 @@ def trains(d):
 
     # How far before a red signal does it brake? Two tiles apart, for the places between two ticks.
     for x in range(200, 212, 2):
-        s = Track(d, "train-red-signal-%d" % x, "stops at a signal, someone stands behind it", 360)
+        s = Track(d, "train-red-signal-%d" % x, "stops at a red signal after %d tiles" % (x - 42), 360)
         s.station(350, "far")
         s.signal(x)
         s.train(40, "engine", ["far"], "rocket-fuel", wagons=1)

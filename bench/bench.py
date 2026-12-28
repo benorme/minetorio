@@ -7,12 +7,14 @@
     bench/bench.py show <scene>          everything both sides wrote down about one scene
     bench/bench.py cover                 which kinds of entity stand in a scene, and which in none
     bench/bench.py marks                 take today's differences as what must not get worse
+    bench/bench.py table                 write all of it for people into `local/basics.md`
 
 Patterns are those of a shell, on names of scenes; `step:3` takes a step. The game's
 figures lie in `local/bench` of this checkout or of one above it, and never enter
 the repository.
 """
 import argparse
+import concurrent.futures
 import fnmatch
 import hashlib
 import json
@@ -87,9 +89,10 @@ def gather(lines):
         if "error" in r:
             to["error"] = r["error"]
         elif "arrivals" in r:
-            to["arrivals"] = r["arrivals"] or {}
+            to["arrivals"] = {k: v or [] for k, v in (r["arrivals"] or {}).items()}
             to["notes"] = r.get("notes") or []
             to["paths"] = r.get("paths") or {}
+            to["looks"] = {k: v or [] for k, v in (r.get("looks") or {}).items()}
             to["speeds"] = r.get("speeds") or {}  # millionths of a tile per tick, after each tick
         else:
             # An empty table of Lua's may read as a list.
@@ -178,6 +181,17 @@ def write(path, what):
 # --- our core --------------------------------------------------------------------
 
 def play(todo, cli):
+    """Four at a time: every scene is a world of its own."""
+    # Dealt out like cards, since the long ones stand together.
+    hands = [h for h in (todo[i::4] for i in range(4)) if h]
+    with concurrent.futures.ThreadPoolExecutor(len(hands)) as pool:
+        out = {}
+        for part in pool.map(lambda h: play_some(h, cli), hands):
+            out.update(part)
+    return out
+
+
+def play_some(todo, cli):
     with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
         json.dump(todo, f)
         f.flush()
@@ -222,8 +236,8 @@ def figures(scene, r):
             if t.get("name") and not t.get("watch"):
                 for what, n in f["at"].get(t["name"], {}).items():
                     out[(tick, "in " + t["name"], what)] = n
-        for kind in ("belts", "hands"):
-            for what, n in f[kind].items():
+        for kind in ("belts", "hands", "lying"):
+            for what, n in f.get(kind, {}).items():
                 out[(tick, "on " + kind, what)] = n
         out[(tick, "energy", "kJ")] = f["energy"] / 1000
     return out
@@ -244,6 +258,8 @@ def room(scene, key, a, b):
     hand = 1 + (scene.get("bonus") or {}).get("bulk_hand", 0) if any(t["is"] == "bulk-inserter" for t in scene["things"]) else 1
     if kind.startswith("first"):
         return TICKS
+    if kind == "on lying":
+        return 0
     if kind == "energy":
         return max(1, a * ENERGY)
     if kind in ("on belts", "on hands"):
@@ -276,6 +292,17 @@ def way_off(what, game):
     return max(0.3 if "speed after" in what else 0.05, game[what] * SHARE)
 
 
+def movement(name, a, b):
+    """The hand of an arm, change by change: the first that comes at another time or is another."""
+    holds = lambda l: "%d %s" % (l[1], l[2]) if l and l[1] else "nothing"
+    for i in range(max(len(a), len(b))):
+        x, y = a[i] if i < len(a) else None, b[i] if i < len(b) else None
+        if not (x and y) or x[1:] != y[1:] or abs(x[0] - y[0]) > TICKS:
+            what = "holds %s, ours %s" % (holds(x) if x else "on", holds(y) if y else "on")
+            return ((0, "hand of " + name, what), x and x[0], y and y[0], True)
+    return ((0, "hand of " + name, "%d changes" % len(a)), len(a), len(b), False)
+
+
 def compare(scene, game, ours):
     """Rows of (key, game, ours, apart); a figure is red if it is too far off."""
     for who, r in (("the game", game), ("ours", ours)):
@@ -286,6 +313,8 @@ def compare(scene, game, ours):
     for name in game.get("paths", {}):
         x, y = (journey(r["paths"][name], r["speeds"][name]) for r in (game, ours))
         rows += [((1, name, k if name == "engine" else name + ", " + k), x[k], y[k], abs(x[k] - y[k]) > way_off(k, x)) for k in x]
+    for name in sorted(game.get("looks", {})):
+        rows.append(movement(name, game["looks"][name], ours["looks"].get(name, [])))
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):
@@ -317,14 +346,10 @@ def main_figures(scene, rows):
 
 
 def off(rows):
-    """How far off, for the marks: the worst red figure's share."""
-    worst = 0.0
-    for key, x, y, red in rows:
-        if red:
-            if x is None or y is None:
-                return 9.99
-            worst = max(worst, abs(x - y) / max(abs(x), 1))
-    return min(round(worst, 4), 9.99)
+    """Every red figure and by what share it is off: what a mark holds. One for the
+    whole scene would hide a new fault behind an old one."""
+    share = lambda x, y: 9.99 if x is None or y is None else min(round(abs(x - y) / max(abs(x), 1), 4), 9.99)
+    return {"%s %s %s" % key: share(x, y) for key, x, y, red in rows if red}
 
 
 def table(todo, game, ours, everything):
@@ -364,6 +389,84 @@ MIN, TEN = describe.MINUTE, describe.TEN
 
 
 # --- commands --------------------------------------------------------------------------
+
+# --- for people -------------------------------------------------------------------
+
+def because(scene, rows):
+    """One plain sentence about what is red."""
+    bad = [r for r in rows if r[3]]
+    if bad[0][1] is None and bad[0][2] is None and bad[0][0][0] == 0 and bad[0][0][1] in ("ours", "the game"):
+        return "It could not be run: %s, %s." % (bad[0][0][1], bad[0][0][2])
+    item = lambda k: describe.plain(k[2]).replace("|", ", ")
+    share = lambda x, y: "%.1f %%" % (100 * abs(y - x) / x) if x else "%s" % said(y)
+    boxes = ["in " + g for g in groups(scene)]
+    out = [r for r in bad if r[0][1] in boxes]
+    late = [r for r in out if r[0][0] == max(scene["ticks"])]
+    never = [r for r in late or out if not r[2]]
+    if never:
+        return "Ours never gives %s; the game gave %s." % (" or ".join(item(r[0]) for r in never), " and ".join(said(r[1]) for r in never))
+    if late:
+        k, x, y, _ = max(late, key=lambda r: abs(r[1] - r[2]))
+        return "Ours brings %s %s %s in ten minutes." % (share(x, y), "more" if y > x else "less", item(k))
+    if out:
+        k, x, y, _ = out[0]
+        return "Ours brings %s %s %s in the first minute; after ten it is even." % (share(x, y), "more" if y > x else "less", item(k))
+    way = [r for r in bad if r[0][0] == 1]
+    if way:
+        return "; ".join("%s: %s instead of %s" % (k[2].replace("  ", " "), said(y), said(x)) for k, x, y, _ in way[:2]) + "."
+    lost = sorted({item(r[0]) for r in bad if r[0][1] == "used" and not r[2]})
+    if lost:
+        return "It works alike, but our statistics leave out the %s used up." % " and ".join(lost)
+    k, x, y, _ = bad[0]
+    if k[1].startswith("hand of"):
+        return "What arrives is equal, but the arm moves otherwise: from tick %s on it %s (there at tick %s)." % (said(x), k[2].replace("-", " "), said(y))
+    if k[1] == "on lying":
+        return "On the ground lie %s %s, in the game %s." % (said(y), item(k), said(x))
+    if k[1].startswith("first") and len([r for r in rows if r[0][1].startswith("first")]) > 1:
+        return "The amounts are equal; the first piece goes to the other side."
+    if k[1].startswith("first"):
+        if x is None or y is None:
+            return "Something arrives in only one of the two."
+        return "The amounts are equal; the first piece comes %d ticks %s." % (abs(y - x), "later" if y > x else "sooner")
+    return "What arrives is equal; %s %s: %s instead of %s." % (item(k), k[1], said(y), said(x))
+
+
+def basics(todo, game, ours, to):
+    """The table for people: what stands in each scene, the game, ours, and a word where they differ."""
+    steps, good = {}, 0
+    for s in todo:
+        rows, _ = split(compare(s, game[s["name"]], ours[s["name"]]))
+        fine = not any(r[3] for r in rows)
+        good += fine
+        if s["kind"] == "train":
+            get = {r[0][2]: r for r in rows if r[0][0] == 1}
+            cells = [" / ".join(said(get[k][i]) if k in get else "-" for i in (1, 2)) for k in ("speed after  5 s", "top speed", "braking, tiles", "at rest, s")]
+        else:
+            cells = []
+            for tick in sorted(s["ticks"]):
+                rs = [r for r in rows if r[0][0] == tick and r[0][1] in ["in " + g for g in groups(s)]]
+                rs = sorted(rs, key=lambda r: -max(r[1], r[2]))[:4]
+                cells += [", ".join(said(r[i]) for r in rs) or "0" for i in (1, 2)]
+        about = s["about"][0].upper() + s["about"][1:]
+        key = (s["step"], s["kind"] == "train")
+        steps.setdefault(key, []).append([about, *cells, "✓" if fine else "✗", "" if fine else because(s, rows)])
+    text = ["# From the basics: ours beside the real game", "",
+            "**%d of %d small scenes agree.** Each was built twice, in the real game and in our core, and run cold." % (good, len(todo)),
+            "A ✓ means: equal to within 2 pieces or half a percent and 2 ticks (a tick is a 60th of a second),",
+            "or an armful where arms carry twelve at once. Where chance decides, as far apart as chance explains.",
+            "Power is not judged here. Written by `bench/bench.py table`; nothing in it is typed by hand.", ""]
+    for (step, trains), rows in sorted(steps.items()):
+        text += ["## %s" % describe.STEPS[step], ""]
+        if trains:
+            text += ["Speeds in tiles per second; one tile is two blocks. Each cell: the game / ours.", "",
+                     "| Train | after 5 s | top speed | tiles to stop | seconds under way | | |", "|---|---|---|---|---|---|---|"]
+        else:
+            text += ["| | 1 min: game | ours | 10 min: game | ours | | |", "|---|---:|---:|---:|---:|---|---|"]
+        text += ["| %s |" % " | ".join(r) for r in rows] + [""]
+    to.parent.mkdir(exist_ok=True)
+    to.write_text("\n".join(text))
+    print("%d of %d scenes agree; the table is in %s" % (good, len(todo), to))
+
 
 def with_recordings(todo, game):
     ready, missing, stale = [], [], []
@@ -409,7 +512,7 @@ def cover(todo, data):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["record", "run", "prove", "show", "cover", "marks", "list"])
+    p.add_argument("command", choices=["record", "run", "prove", "show", "cover", "marks", "list", "table"])
     p.add_argument("patterns", nargs="*")
     p.add_argument("--cli", default=str(Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "quick/tp-cli"))
     p.add_argument("--all", action="store_true", help="also list the scenes that agree")
@@ -452,6 +555,8 @@ def main():
             print("still green: " + " ".join(blind))
         sys.exit(bool(blind))
     ours = play(ready, a.cli)
+    if a.command == "table":
+        return basics(ready, game, ours, ROOT / "local/basics.md")
     if a.command == "show":
         for s in ready:
             g, o = game[s["name"]], ours[s["name"]]
@@ -473,12 +578,14 @@ def main():
         print("energy, ten minutes: %d of %d scenes within %d %%; ours is %.0f %% of the game's at the least, %.0f %% at the most" % (
             len(fine), len(costly), ENERGY * 100, 100 * min(costly)[0], 100 * max(costly)[0]))
     was = json.loads(marks.read_text()) if marks.is_file() else {}
-    worse = [n for n, v in now.items() if v > was.get(n, 0) + 0.01] if was else []
+    worse = [n for n in now if n in was and any(v > was[n].get(k, -1) + 0.01 for k, v in now[n].items())]
+    new = [n for n in now if n not in was]
     text = "%d of %d scenes agree with the game" % (len(ready) - len(red), len(ready))
     if was:
         text += "; %d worse than the marks%s" % (len(worse), ": " + " ".join(worse[:5]) if worse else "")
+        text += "; %d without a mark" % len(new) if new else ""
     if a.row:
-        end(bool(worse), "FAIL" if worse else "PASS", text)
+        end(bool(worse), "FAIL" if worse else "PASS" if was else "SKIP", text + ("" if was else "; no marks yet: bench/bench.py marks"))
     end(bool(red), "", text)
 
 
