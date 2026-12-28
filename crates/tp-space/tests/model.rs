@@ -42,6 +42,7 @@ impl Pair {
             field_behind: 12,
             cull: 3,
             spawn_width: 30,
+            rest_scale_q16: 40_000 + d.below(100_000),
             max_asteroids: 60,
             split_push_q16: 700,
             pod_up: 90,

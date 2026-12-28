@@ -25,6 +25,15 @@ impl World {
             self.ents.enqueue(h.id);
         }
     }
+    /// `n` parts became a rocket: they count as used, so that books of items
+    /// need not know of rockets.
+    pub(crate) fn silo_use(&mut self, i: usize, n: u32) {
+        let h = &self.crafters.hot[i];
+        let part = self.protos.recipes.get(h.recipe.idx()).and_then(|r| r.products.first());
+        if let Some(p) = part {
+            self.stats.rows[h.stat_row as usize].used[p.item.idx()] += n as u64;
+        }
+    }
     /// Parts just made go to the rocket.
     pub(super) fn silo_gather(&mut self, i: usize) {
         let (id, output) = (self.crafters.hot[i].id, self.crafters.hot[i].output);

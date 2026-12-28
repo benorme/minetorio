@@ -80,7 +80,11 @@ impl World {
         let _ = self.space.core.damaged(p, health);
         let hit = self.surfaces[self.space.platforms[p.idx()].surface.idx()].at(x, y);
         let Some(a) = self.protos.space.asteroids.get(kind.idx()) else { return };
-        let (damage, amount) = (a.damage, (health as u64 * a.damage_per_health as u64).saturating_mul(HP) >> 16);
+        let speed = match self.space.core.platform(p).map(|v| v.place) {
+            Some(tp_space::Place::On { speed, .. }) => speed,
+            _ => 0,
+        };
+        let (damage, amount) = (a.damage, self.protos.space.impact(kind, health, speed).saturating_mul(HP) >> 16);
         if hit.is_none() || amount == 0 {
             return;
         }

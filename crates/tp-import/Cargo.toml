@@ -10,5 +10,6 @@ tp-sim.workspace = true
 tp-belt.workspace = true
 tp-circuit.workspace = true
 tp-rail.workspace = true
+tp-space.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

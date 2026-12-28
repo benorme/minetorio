@@ -454,7 +454,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 10), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 11), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -561,7 +561,7 @@ description of the fields.** What the rest of the system relies on:
 
 Format 3 only adds to format 2: combat numbers (`combat.json`), space numbers (`space.json`),
 cargo pods, platform requests, unit groups, and more in `forces.jsonl` and `platforms.jsonl`.
-The importer and `check_bundle.py` read both; the importer does not use the new files yet.
+The importer and `check_bundle.py` read both. The space half goes into the world (§21).
 
 A trace (`run_export.sh --trace`) records chosen entities tick by tick instead, for comparing
 behaviour.
@@ -569,10 +569,10 @@ behaviour.
 **Importing** is general: `tp-import` turns any bundle into a world through the `Sink` trait and
 `WorldBuilder`, and nothing is specific to one save. It reports every entity, item and piece of
 state it could not place. `tp-cli check-world` then compares the world with the bundle and tests
-replay, snapshots, item conservation, robots and trains. An imported world starts at tick 0 and
+replay, snapshots, item conservation, robots, trains and space travel. An imported world starts at tick 0 and
 takes the export's tick as its random seed. Live after import: belts, inserters, crafters,
-drills, labs, chests, poles, accumulators, research, robots with their requests and ghosts, and
-railways.
+drills, labs, chests, poles, accumulators, research, robots with their requests and ghosts,
+railways, and space: platforms and what is on and around them, silos, landing pads and pods.
 
 **Open differences**
 
@@ -891,6 +891,29 @@ location, force and item matches what is wanted with what is there. The crate de
 something is sent; the caller builds rocket parts, says when a rocket stands ready, and moves
 the items. A pod is a record with an arrival tick.
 
+**Import** (`tp-import`: `protos/space.rs`, `load/space.rs`, `verify/space.rs`). Platforms are read
+ahead of everything else, because an entity needs to know whether its surface is one. Cargo
+waits until all bays stand. The numbers of motion are taken out of the text of the game's own
+formula; `check-world` fails if that text has another form. `check-world` also runs 3,600 ticks
+for platforms that stall, and then fills all thrusters and sends every platform off, since most
+saves catch them at rest.
+
+**An impact** does `damage_per_hp` points per point of health the asteroid has left, times a part
+that rises evenly from `asteroid_min_damage_modifier` at rest to 1 at
+`asteroid_spawning_with_random_orientation_max_speed` (`SpaceProtos::impact`). Those three numbers
+are the game's. Not known: the damage type, which the dump does not name (taken: `impact`, which
+hubs and silos resist); that an asteroid spends all its health on the first tile it meets; and
+that only the platform's speed counts, not the asteroid's own.
+
+**Asteroids at rest** come at a third of the rate that a location states, whatever the width of
+the platform (`Tuning::rest_scale_q16`). That is measured, not read: with it four of
+the seven platforms at rest in one real save keep the number of chunks the save shows, two keep
+fewer (35 for 43, 32 for 45), and one far fewer (12 for 39, perhaps pieces of shot asteroids). The rate under way is not checked.
+
+**Not carried over:** items adrift around a platform, damaged tiles, the exact arrival of a pod
+in flight (it is worked out from its state), and that a hub goes on asking for what its ghosts
+lack (its requests are those of the moment of export).
+
 ## 22. Where the unverified rules live
 
 Behaviour we chose and could not read from data is kept in these places, marked `VERIFY`, so
@@ -908,7 +931,7 @@ game did, not merely tested.
 | `tp-fluid/src/lib.rs`, `tap_limit` | what a port may move at once (now: everything) | no |
 | `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, scaled pumps, the share lost with a pipe | no |
 | `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | no |
-| `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | no. The caller is meant to override them from exported data |
+| `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | the number of chunks around platforms at rest. Motion, field and pod times are replaced by the game's data on import |
 | `tp-sim`: `beacon.rs`, `robots.rs` | whether idle beacons count; arms fill a roboport to the brim | no (empty beacons counting is seen in an export) |
 
 **Conventions that differ between crates.** Wiring combat and space into the world has to

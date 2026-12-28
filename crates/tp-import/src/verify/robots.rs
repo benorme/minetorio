@@ -62,7 +62,9 @@ impl Check<'_> {
             }
             return false;
         }
-        let (Some(c), Some(p)) = (chest, body.logistic_points.first()) else { return false };
+        // Landing pads and silos have a point for each of their parts.
+        let joined = body.logistic_points.iter().find(|p| p.network.is_some());
+        let (Some(c), Some(p)) = (chest, joined.or(body.logistic_points.first())) else { return false };
         self.out.check("logistic chest in a network or not", c.network.is_some() == p.network.is_some(), || unit.to_string());
         let want: BTreeMap<Key, (u64, u64)> = p
             .filters
@@ -74,7 +76,7 @@ impl Check<'_> {
             })
             .collect();
         let ours = totals(c.sections);
-        if !want.is_empty() || !ours.is_empty() {
+        if (!want.is_empty() || !ours.is_empty()) && !self.space_asks(id) {
             self.out.check("requests add up to the same", ours == want, || format!("{ours:?} instead of {want:?}, {unit}"));
         }
         for (k, what, list) in [(1, "robots bringing to a chest", &p.deliver), (0, "robots fetching from a chest", &p.pickup)] {

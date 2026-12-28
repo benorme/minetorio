@@ -8,6 +8,8 @@ mod fluids;
 mod robots;
 // --- rail ---
 mod rail;
+// --- space ---
+pub(crate) mod space;
 
 use crate::bundle::*;
 use crate::model::*;
@@ -170,9 +172,17 @@ pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
         shared_grids: Vec::new(),
         robots: Default::default(),
         rail: rail::Railway::default(),
+        space: Default::default(),
         summary: ImportSummary::default(),
     };
     b.rail.tick = bundle.tick;
+    // --- space ---
+    bundle.read_global(Global::Platforms, &mut |_: &At<'_>, r: &Record<'_>| {
+        if let Record::Platform(p) = r {
+            b.space_ahead(p);
+        }
+        Ok(())
+    })?;
     // Players who join later are on the side of the one who built all this.
     b.b.default_force(home);
     bundle.read(OnBadLine::Stop, &mut Mapper(&mut b))?;
@@ -238,6 +248,8 @@ struct Builder<'n> {
     robots: robots::Robots,
     // --- rail ---
     rail: rail::Railway,
+    // --- space ---
+    space: space::Travels,
     summary: ImportSummary,
 }
 
@@ -331,6 +343,7 @@ impl Builder<'_> {
         self.finish_rail(); // rail
         let ghosts = self.finish_ghosts(); // robots
         self.units.sort_unstable();
+        self.finish_space(); // space
         self.finish_flying(&ghosts); // robots
         for (a, b) in std::mem::take(&mut self.wires) {
             if let (Some(a), Some(b)) = (find(&self.units, a), find(&self.units, b)) {
@@ -361,6 +374,7 @@ impl Sink for Builder<'_> {
     fn surface(&mut self, s: &Surface<'_>) -> Take {
         let spawn = self.spawns.get(&s.index).copied().unwrap_or_default();
         self.surface = self.b.surface(&s.name, spawn, day(s, self.orbits.get(&s.index).copied()));
+        self.space_surface(s); // space
         // Has to be known before the first machine is placed.
         self.pools = Default::default();
         match fluids::supply(self.bundle, s.index, s.has_global_electric_network) {
@@ -412,7 +426,7 @@ impl Sink for Builder<'_> {
         if self.kind() == "entity-ghost" {
             self.circuit_wires.markers.push(p.unit);
         }
-        if self.robots_place(p, info) || self.rail_place(p, info, class) {
+        if self.robots_place(p, info) || self.rail_place(p, info, class) || self.space_place_entity(p) {
             return Ok(());
         }
         match self.b.entity(info) {
@@ -449,7 +463,7 @@ impl Sink for Builder<'_> {
     }
 
     fn inventory(&mut self, unit: u64, inv: &Inventory<'_>) -> Take {
-        if self.rail_inventory(unit, inv) {
+        if self.rail_inventory(unit, inv) || self.space_inventory(inv) {
             return Ok(());
         }
         let (Some(id), Some(r)) = (self.cur.id, self.role(&inv.name)) else { return Ok(()) };
@@ -462,7 +476,7 @@ impl Sink for Builder<'_> {
         Ok(())
     }
     fn stack(&mut self, unit: u64, inv: &Inventory<'_>, row: &ItemRow<'_>) -> Take {
-        if self.robots_stack(&inv.name, row.stack()) || self.rail_stack(unit, inv, row) {
+        if self.robots_stack(&inv.name, row.stack()) || self.rail_stack(unit, inv, row) || self.space_stack(inv, row) {
             return Ok(());
         }
         let place = self.cur.id.zip(self.role(&inv.name));
@@ -555,7 +569,7 @@ impl Sink for Builder<'_> {
         self.set_fire(item, quality, left)
     }
     fn filters(&mut self, _: u64, filters: &[SlotFilter]) -> Take {
-        if self.robots_filters(filters) {
+        if self.robots_filters(filters) || self.space_filters(filters) {
             return Ok(());
         }
         let Some(id) = self.cur.id.filter(|_| self.cur.class == Live::Inserter) else {
@@ -582,7 +596,9 @@ impl Sink for Builder<'_> {
         self.set_control(b)
     }
     fn logistic_point(&mut self, _: u64, p: &LogisticPoint<'_>, from_buffers: bool) -> Take {
-        self.robots_point(p, from_buffers);
+        if !self.space_point(p) {
+            self.robots_point(p, from_buffers);
+        }
         Ok(())
     }
 
@@ -670,9 +686,7 @@ impl Sink for Builder<'_> {
             bonus: to_bp(s.bonus),
             cycles: s.finished.min(u32::MAX as u64) as u32,
         });
-        if s.rocket_parts > 0 {
-            self.summary.wait("silos with rocket parts");
-        }
+        self.space_crafter(id, s); // space
         Ok(())
     }
     fn drill(&mut self, _: u64, _: &Drill, progress: u64, bonus: u64) -> Take {
@@ -725,7 +739,7 @@ impl Sink for Builder<'_> {
         if let Class::Circuit(d) = &e.class {
             return self.set_device(e, d);
         }
-        if self.robots_ghost(e) {
+        if self.robots_ghost(e) || self.space_special(e) {
             return Ok(());
         }
         self.summary.wait(format!("state: {}", self.kind()));
@@ -784,10 +798,11 @@ impl Sink for Builder<'_> {
         Ok(())
     }
     fn platform(&mut self, _: &Platform<'_>) -> Take {
-        self.wait("platforms")
+        // Read ahead; see `space_ahead`.
+        Ok(())
     }
 
-    // --- combat and space: counted until their subsystems are here ---
+    // --- combat: counted until it is here ---
     fn creature(&mut self, _: u64, c: &Conduct) -> Take {
         self.wait(match (c.group, c.nest) {
             (Some(_), _) => "creatures in a group",
@@ -798,20 +813,26 @@ impl Sink for Builder<'_> {
     fn unit_group(&mut self, _: &UnitGroup) -> Take {
         self.wait("creature groups")
     }
-    fn movement(&mut self, _: u64, _: Velocity) -> Take {
-        self.wait("velocities of asteroids and combat robots")
+    // --- space ---
+    fn movement(&mut self, _: u64, v: Velocity) -> Take {
+        if self.space_movement(&v) {
+            return Ok(());
+        }
+        self.wait("velocities of combat robots")
     }
-    fn silo(&mut self, _: u64, s: &Silo) -> Take {
-        self.wait(if s.launch_ready { "silos ready to launch" } else { "silos not ready to launch" })
+    fn silo(&mut self, _: u64, _: &Silo) -> Take {
+        // `crafter` has said it all; `verify` compares.
+        Ok(())
     }
-    fn travel(&mut self, _: u32, t: &Travel) -> Take {
-        self.wait(if t.connection_length.is_some() { "platforms between two places" } else { "platforms at a place" })
+    fn travel(&mut self, _: u32, _: &Travel) -> Take {
+        Ok(())
     }
     fn pod(&mut self, p: &Pod<'_>) -> Take {
-        self.wait(if p.in_flight { "cargo pods in flight" } else { "cargo pods waiting in a silo" })
+        self.space_pod(p);
+        Ok(())
     }
-    fn location_requests(&mut self, r: &LocationRequests<'_>) -> Take {
-        self.summary.wait_n("requests by location", r.from.iter().map(|f| f.1.len()).sum());
+    fn location_requests(&mut self, _: &LocationRequests<'_>) -> Take {
+        // Follows from the sections of hubs and landing pads; `verify` compares.
         Ok(())
     }
     fn combat(&mut self, c: &Combat<'_>) -> Take {
@@ -820,12 +841,12 @@ impl Sink for Builder<'_> {
         self.summary.wait_n("combat numbers: effects", c.effects.len());
         Ok(())
     }
-    fn space(&mut self, m: &SpaceMap<'_>) -> Take {
-        self.summary.wait_n("space map: places", m.locations.len());
-        self.summary.wait_n("space map: connections", m.connections.len());
+    fn space(&mut self, _: &SpaceMap<'_>) -> Take {
+        // The prototypes have it too; `verify` compares.
         Ok(())
     }
-    fn rules(&mut self, _: &Rules) -> Take {
+    fn rules(&mut self, r: &Rules) -> Take {
+        self.space_rules(r); // space
         self.wait("map rules (pollution, evolution, expansion, groups)")
     }
 

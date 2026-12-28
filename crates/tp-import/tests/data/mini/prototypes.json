@@ -106,7 +106,9 @@
     }
    }
   },
-  "slab": {},
+  "slab": {
+   "weight": 10
+  },
   "meadow-grass": {}
  },
  "recipe": {
@@ -222,16 +224,70 @@
   }
  },
  "asteroid-chunk": {
-  "grit": {}
+  "grit": {
+   "collision_box": [
+    [
+     -0.2,
+     -0.2
+    ],
+    [
+     0.2,
+     0.2
+    ]
+   ],
+   "minable": {
+    "result": "tin-shot"
+   }
+  }
  },
  "planet": {
-  "meadow": {}
+  "meadow": {
+   "solar_power_in_space": 120,
+   "gravity_pull": 5,
+   "surface_properties": {
+    "pull": 3
+   }
+  }
  },
  "space-location": {
-  "far-shoal": {}
+  "far-shoal": {
+   "solar_power_in_space": 80,
+   "asteroid_spawn_definitions": [
+    {
+     "asteroid": "boulder",
+     "probability": 0.01,
+     "speed": 0.02,
+     "angle_when_stopped": 0.5
+    }
+   ]
+  }
  },
  "space-connection": {
-  "meadow-shoal": {}
+  "meadow-shoal": {
+   "from": "meadow",
+   "to": "far-shoal",
+   "length": 900,
+   "asteroid_spawn_definitions": [
+    {
+     "type": "asteroid-chunk",
+     "asteroid": "grit",
+     "spawn_points": [
+      {
+       "distance": 0.1,
+       "probability": 0.002,
+       "speed": 0.01,
+       "angle_when_stopped": 1
+      },
+      {
+       "distance": 0.9,
+       "probability": 0.004,
+       "speed": 0.01,
+       "angle_when_stopped": 1
+      }
+     ]
+    }
+   ]
+  }
  },
  "ammo-category": {
   "shot": {}
@@ -616,7 +672,10 @@
    "energy_usage": "60kW",
    "energy_source": {
     "type": "electric"
-   }
+   },
+   "rocket_parts_required": 8,
+   "rocket_entity": "dart",
+   "launch_to_space_platforms": true
   }
  },
  "mining-drill": {
@@ -1815,7 +1874,9 @@
       "deep": true
      }
     ]
-   }
+   },
+   "inventory_size": 60,
+   "weight": 40
   }
  },
  "asteroid-collector": {
@@ -1838,6 +1899,16 @@
       "deep": true
      }
     ]
+   },
+   "inventory_size": 4,
+   "collection_radius": 5,
+   "collection_box_offset": 1,
+   "arm_count_base": 2,
+   "arm_speed_base": 0.1,
+   "passive_energy_usage": "1kW",
+   "arm_energy_usage": "2kW",
+   "energy_source": {
+    "type": "electric"
    }
   }
  },
@@ -1888,7 +1959,10 @@
    "train_path_finding": {
     "train_stop_penalty": 1234,
     "train_waiting_at_signal_tick_multiplier_penalty": 0.25
-   }
+   },
+   "asteroid_min_damage_modifier": 0.25,
+   "asteroid_spawning_with_random_orientation_max_speed": 0.5,
+   "space_platform_acceleration_expression": "(thrust / (1 + weight / 500) - ((7 * speed * speed) * ((weight / 20) ^ 0.5) + 30) * sign(speed)) / weight / 4"
   }
  },
  "repair-tool": {
@@ -1896,6 +1970,12 @@
    "name": "darning-kit",
    "type": "repair-tool",
    "stack_size": 20
+  }
+ },
+ "rocket-silo-rocket": {
+  "dart": {
+   "inventory_size": 4,
+   "cargo_pod_entity": "seed"
   }
  }
 }

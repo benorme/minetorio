@@ -1,6 +1,6 @@
 //! Commands that build, run and measure a world.
 
-use crate::{rail, robots}; // rail, robots
+use crate::{rail, robots, space}; // rail, robots, space
 use crate::{open, text, verdict, Args, Outcome};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
@@ -169,6 +169,7 @@ pub(crate) fn ledger(w: &World) -> BTreeMap<ItemId, i64> {
         }
     }
     robots::holdings(w, &mut add); // robots
+    space::holdings(w, &mut add); // space
     for row in &w.stats().rows {
         for (i, (made, used)) in row.made.iter().zip(&row.used).enumerate() {
             add(ItemId(i as u16), *used as i64 - *made as i64);
@@ -274,6 +275,10 @@ pub fn check_world(mut args: Args) -> Outcome {
     let mut six = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
     drop(five);
     rail::check(&mut six, &mut say);
+    drop(six);
+    // --- space ---
+    let mut seven = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
+    space::check(&mut seven, names, &mut say);
     Ok(verdict(good))
 }
 

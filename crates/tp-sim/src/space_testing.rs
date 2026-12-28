@@ -168,6 +168,7 @@ pub fn protos() -> Prototypes {
         },
         rocket_lift: 1000,
         pod_slots: 4,
+        ..Default::default()
     };
     p.index();
     p

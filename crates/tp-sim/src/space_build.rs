@@ -85,6 +85,11 @@ impl WorldBuilder {
         ok
     }
 
+    /// The place a surface on the ground was said to be.
+    pub fn planet_of(&self, surface: SurfaceId) -> Option<LocationId> {
+        self.w.planet_of(surface)
+    }
+
     /// Make a surface a platform. Everything electric on it is on one network
     /// of its own, without poles.
     pub fn platform(&mut self, p: &PlatformSetup) -> Result<PlatformId, Reject> {
@@ -94,6 +99,13 @@ impl WorldBuilder {
             self.w.space.core.set_history(id, p.history).map_err(|_| Reject::NotThere)?;
         }
         Ok(id)
+    }
+
+    /// The map's own factor on how many asteroids appear, in 1/65536.
+    pub fn asteroid_rate(&mut self, times: u32) {
+        let mut t = self.w.space.core.tuning();
+        t.spawn_scale_q16 = times;
+        self.w.space.core.set_tuning(t);
     }
 
     /// What a hub asks of places and platforms, or a landing pad of platforms.
