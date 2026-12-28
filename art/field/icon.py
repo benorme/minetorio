@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Item icons: one 32 by 32 picture for everything that can be held, and for every fluid.
+
+    python3 art/field/icon.py [names]          draw them into local/field, ready for the mod's textures/item
+    python3 art/field/icon.py --check          the same, and compare with what was decided (icons.json)
+    python3 art/field/icon.py --accept         draw, and record what they look like now
+    python3 art/field/icon.py --sheet          the sheet of all of them side by side, into local/art-review
+
+What can be placed is the approved model made small (icons/placed.py). The rest is drawn as a solid thing (icons/solid.py)."""
+import argparse
+import hashlib
+import json
+import multiprocessing
+import os
+import shutil
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from items import DECIDED, ITEMS                    # noqa: E402
+from icons import fluids, lab, life, stuff, war     # noqa: E402
+
+ROOT = HERE.parents[1]
+OUT, PROVEN = ROOT / "local/field/assets/throughput/textures/item", HERE / "icons.json"
+SHEET, FIRST, SAID = 33, 240, "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+DRAWN = {**stuff.THINGS, **fluids.THINGS, **lab.THINGS, **life.THINGS, **war.THINGS}
+NOT_HELD = {"accumulator-full", "accumulator-draining", "cargo-pod", "space-platform-hub", "rocket-silo-rocket"}      # models that no item places
+WILD = {"trees", "ores", "wells", "rocks", "cliffs"}
+
+
+def placed():
+    """Items that show their own model: everything approved that has no drawing of its own."""
+    return ["rail" if k == "straight-rail" else k for k, it in ITEMS.items() if it["module"] not in WILD and k not in NOT_HELD and k not in DRAWN]
+
+
+def groups():
+    """[(title, names)], in the order of the sheet."""
+    d = {k: list(m) for k, m in (("stuff", stuff.THINGS), ("fluids", fluids.FLUIDS), ("lab", lab.THINGS), ("life", life.THINGS))}
+    dug = [k for k in d["life"] if k.endswith("-ore") or k in ("coal", "stone", "calcite", "scrap")] + ["wood", "ice", "holmium-ore"]
+    rock = [k for k in d["stuff"] if k.endswith("-chunk")]
+    fuel = ["solid-fuel", "rocket-fuel", "nuclear-fuel", "uranium-235", "uranium-238", "uranium-fuel-cell", "depleted-uranium-fuel-cell", "fusion-power-cell"]
+    tools = ["repair-pack", "blueprint", "blueprint-book", "deconstruction-planner", "upgrade-planner", "red-wire", "green-wire", "copper-wire", "space-platform-starter-pack"]
+    made = [k for k in d["stuff"] if k not in dug + rock + fuel + ["barrel"]]
+    out = [("Dug up, cut and caught in space", dug + rock), ("Plates and parts", made), ("Fuel", fuel), ("Science packs: a sample case each, with a sign", [k for k in d["lab"] if k.endswith("-pack")]),
+           ("Modules: the kind by coat and sign, the level by lamps and fins", [k for k in d["lab"] if "-module" in k]), ("Fluids: liquids in glass, gases in a bottle, melts in a crucible", d["fluids"]),
+           ("Barrels", ["barrel"] + [k + "-barrel" for k in fluids.BARRELS]), ("What grows, crawls or rots", [k for k in d["life"] if k not in dug + tools]), ("Tools and plans", tools),
+           ("Ammunition", list(war.AMMO)), ("Guns", list(war.GUNS)), ("Armour", list(war.ARMOUR)), ("Thrown, launched and steered", list(war.THROWN)), ("Worn inside armour", list(war.HELD)),
+           ("What is placed: the designs you approved, made small", placed())]
+    seen = [n for _, g in out for n in g]
+    assert len(seen) == len(set(seen)) and set(DRAWN) <= set(seen), sorted(set(DRAWN) ^ set(seen) & set(DRAWN))
+    return out
+
+
+def picture(name):
+    os.nice(5) if multiprocessing.parent_process() else None
+    if name in DRAWN:
+        from icons import solid
+        return name, solid.draw(DRAWN[name]())
+    from icons import placed as p
+    return name, p.draw(name)
+
+
+def pictures(names):
+    drawn, models = [n for n in names if n in DRAWN], [n for n in names if n not in DRAWN]
+    with multiprocessing.Pool(3) as pool:
+        got = dict(pool.imap_unordered(picture, models + drawn, 2))
+    return {n: got[n] for n in names}
+
+
+def digest(a):
+    """Of the shape and the colours in steps of eight, so that another machine's rounding does not count."""
+    return hashlib.sha256((a // 8).tobytes()).hexdigest()[:16]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("names", nargs="*")
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--accept", action="store_true")
+    ap.add_argument("--sheet", action="store_true")
+    ap.add_argument("--groups", type=int, help="only so many groups on the sheet, and no copy to Downloads")
+    a = ap.parse_args()
+    gs = groups()[:a.groups]
+    names = a.names or [n for _, g in gs for n in g]
+    got = pictures(names)
+    OUT.mkdir(parents=True, exist_ok=True)
+    for n, im in got.items():
+        Image.fromarray(im).save(OUT / (n + ".png"), optimize=True)
+    print("%d icons -> %s" % (len(got), OUT.relative_to(ROOT)))
+    now = {n: digest(im) for n, im in got.items()}
+    if a.accept:
+        old = json.loads(PROVEN.read_text()) if PROVEN.exists() and a.names else {}
+        PROVEN.write_text(json.dumps({**old, **now}, indent=1) + "\n")
+    if a.check:
+        old = json.loads(PROVEN.read_text())
+        bad = [n for n in now if now[n] != old.get(n)] + [n for n in old if n not in now and not a.names]
+        twice = len(now) - len(set(now.values()))
+        print("%d of %d as decided%s" % (len(now) - len(bad), len(now), "".join("\n  not: " + n for n in bad)))
+        if bad or twice:
+            sys.exit("%d differ, %d look the same as another" % (len(bad), twice))
+    if a.sheet:
+        import sheets
+        f = sheets.icons(gs, {n: Image.fromarray(im) for n, im in got.items()}, FIRST, SHEET)
+        print(f)
+        if not a.groups and sheets.DOWNLOADS.is_dir():
+            shutil.copy2(f, sheets.DOWNLOADS)
+
+
+if __name__ == "__main__":
+    main()
