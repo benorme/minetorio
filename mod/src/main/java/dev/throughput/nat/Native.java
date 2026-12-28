@@ -30,8 +30,10 @@ final class Native {
 	private final MethodHandle worldFromBundle;
 	private final MethodHandle worldLoad;
 	private final MethodHandle worldFresh;
-	private final MethodHandle worldSave;
 	private final MethodHandle worldFree;
+	private final MethodHandle worldCopy;
+	private final MethodHandle copyWrite;
+	private final MethodHandle copyFree;
 	private final MethodHandle tick;
 	private final MethodHandle now;
 	private final MethodHandle checksum;
@@ -68,8 +70,10 @@ final class Native {
 		this.worldFromBundle = bind("tp_world_from_bundle", open, false);
 		this.worldLoad = bind("tp_world_load", open, false);
 		this.worldFresh = bind("tp_world_fresh", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), false);
-		this.worldSave = bind("tp_world_save", buffer, false);
 		this.worldFree = bind("tp_world_free", FunctionDescriptor.ofVoid(ADDRESS), false);
+		this.worldCopy = bind("tp_world_copy", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), false);
+		this.copyWrite = bind("tp_copy_write", buffer, false);
+		this.copyFree = bind("tp_copy_free", FunctionDescriptor.ofVoid(ADDRESS), false);
 		this.tick = bind("tp_tick", FunctionDescriptor.of(JAVA_INT, ADDRESS), false);
 		// Critical calls skip the thread-state change, which also stalls GC
 		// safepoints while they run: only for calls that never take a lock.
@@ -140,9 +144,25 @@ final class Native {
 		}
 	}
 
-	int worldSave(MemorySegment w, MemorySegment path, int len) {
+	int worldCopy(MemorySegment world, MemorySegment out) {
 		try {
-			return (int) this.worldSave.invokeExact(w, path, len);
+			return (int) this.worldCopy.invokeExact(world, out);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int copyWrite(MemorySegment copy, MemorySegment path, int len) {
+		try {
+			return (int) this.copyWrite.invokeExact(copy, path, len);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	void copyFree(MemorySegment copy) {
+		try {
+			this.copyFree.invokeExact(copy);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}

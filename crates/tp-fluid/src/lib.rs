@@ -86,8 +86,10 @@ pub struct PumpSpec {
     pub rate: u64,
     /// The only fluid it moves, or `NONE` for any.
     pub filter: FluidId,
-    /// Scale the rate by how full the source segment is.
-    pub scaled: bool,
+    /// Size of the pump's own box as it counts towards the segment it draws from
+    /// and towards the one it fills: no more passes than between a machine's box
+    /// and a pipe. Zero where it always runs at full rate, as at a wagon.
+    pub sizes: [u64; 2],
 }
 
 /// Why two nodes cannot share a segment.
@@ -259,6 +261,9 @@ impl Seg {
 /// Per-segment data only topology changes and queries read.
 #[derive(Clone, Default)]
 struct SegCold {
+    /// When it last had something again after it was empty, and room again after
+    /// it was full.
+    since: [u64; 2],
     nodes: Vec<u32>,
     /// Bounding box and smallest `max_extent` of the nodes, or of a superset
     /// of them if `stale`.
@@ -332,7 +337,7 @@ struct Pump {
     to: u32,
     token: u32,
     filter: u16,
-    scaled: bool,
+    sizes: [u64; 2],
     alive: bool,
 }
 
@@ -375,6 +380,8 @@ pub struct Fluids {
     /// Watched segments whose contents changed since the last drain.
     changed: Vec<u32>,
     sharing: share::Sharing,
+    /// The tick of the last call of `share`.
+    now: u64,
     work: Work,
     lists: u32,
     /// Scratch for `split`; all `NIL` between calls.
@@ -555,6 +562,9 @@ impl Fluids {
     #[inline]
     fn fill(&mut self, s: u32, fluid: u16, amount: u64, temp: i32) {
         let seg = &mut self.segs[s as usize];
+        if seg.amount == 0 {
+            self.cold[s as usize].since[RISE as usize] = self.now;
+        }
         seg.mix(fluid, amount, temp, 0);
         if seg.watched && !seg.changed {
             seg.changed = true;
@@ -572,6 +582,9 @@ impl Fluids {
     fn drain(&mut self, s: u32, amount: u64) -> Parcel {
         let seg = &mut self.segs[s as usize];
         let out = Parcel { fluid: FluidId(seg.fluid), amount, temp: seg.temp };
+        if seg.room() == 0 {
+            self.cold[s as usize].since[FALL as usize] = self.now;
+        }
         seg.draw(amount);
         if seg.watched && !seg.changed {
             seg.changed = true;
@@ -789,7 +802,7 @@ impl Fluids {
             to: NIL,
             token,
             filter: spec.filter.0,
-            scaled: spec.scaled,
+            sizes: spec.sizes,
             alive: true,
         };
         let i = alloc(&mut self.pumps, &mut self.free_pumps, pump);
@@ -810,11 +823,11 @@ impl Fluids {
         self.free_pumps.push(pump.0);
     }
 
-    /// Changes rate, filter and scaling, and wakes the pump.
+    /// Changes rate, filter and sizes, and wakes the pump.
     pub fn set_pump(&mut self, pump: PumpId, spec: PumpSpec) {
         let p = &mut self.pumps[pump.idx()];
         debug_assert!(p.alive);
-        (p.rate, p.filter, p.scaled) = (spec.rate.min(MAX_AMOUNT), spec.filter.0, spec.scaled);
+        (p.rate, p.filter, p.sizes) = (spec.rate.min(MAX_AMOUNT), spec.filter.0, spec.sizes);
         let from = p.from;
         if self.port_seg(from).is_some() && self.port_seg(self.pumps[pump.idx()].to).is_some() {
             self.wake(from);

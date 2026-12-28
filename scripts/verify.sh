@@ -227,6 +227,12 @@ real_save() {
 	status= detail=
 	[ ! -s "$logs/ten.row" ] || IFS=$'\t' read -r status detail <"$logs/ten.row"
 	row "ten minutes" "${status:-FAIL}" "${detail:-$(reason "$logs/ten-minutes.log")}"
+
+	say "small scenes against the real game"
+	python3 "$root/bench/bench.py" run --cli "$cli" --row "$logs/scenes.row" >"$logs/scenes.log" 2>&1
+	status= detail=
+	[ ! -s "$logs/scenes.row" ] || IFS=$'\t' read -r status detail <"$logs/scenes.row"
+	row "small scenes" "${status:-FAIL}" "${detail:-$(reason "$logs/scenes.log")}"
 }
 
 # Timed after everything else has finished, never beside it.

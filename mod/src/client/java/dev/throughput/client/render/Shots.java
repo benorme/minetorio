@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.throughput.Throughput;
@@ -27,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A shot is a plain stripe unless there is a picture of it, {@code textures/block/effect/<name>.png}, its top to the front; a ray
  * has it five times over. A {@code <name>-muzzle.png} is shown where it leaves and a {@code <name>-hit.png} where it lands, turned to the
- * camera: square, 16 texels to a block, the moments of it from top to bottom, all sides in
+ * camera, and a {@code <name>-cloud.png} flies with it and swells: square, 16 texels to a block, the moments of it from top to bottom, all sides in
  * sixteens, as a smaller one takes the atlas its smaller levels. A texel is there or it is not. The names are in {@link #NAMES}.
  */
 final class Shots {
@@ -45,12 +46,20 @@ final class Shots {
 	/** Ints to a shot. */
 	static final int STRIDE = SHOT.getVertexSize() / 4;
 	/** Light of what gives its own. */
-	private static final int BRIGHT = 240 | 240 << 16;
+	static final int BRIGHT = 240 | 240 << 16;
 
 	/** Apart, as it can be made in the running game only. */
 	private static final class Drawn {
-		static final RenderPipeline PIPELINE = Instances.pipeline("shot").withFragmentShader(Throughput.id("core/shot")).withCull(false)
-				.withVertexBinding(0, CORNER).withVertexBinding(1, SHOT).build();
+		static final RenderPipeline PIPELINE = of(0.1f).build();
+		/**
+		 * For what machines give off, which is loose texels: the game makes the smaller sizes of a picture so that as much of it passes 0.5 as
+		 * in the full one. At 0.1 they would grow together, and steam be a solid cloud from afar.
+		 */
+		static final RenderPipeline LOOSE = of(0.5f).withLocation(Throughput.id("pipeline/plume")).build();
+
+		private static RenderPipeline.Builder of(float cutout) {
+			return Instances.pipeline("shot", cutout).withFragmentShader(Throughput.id("core/shot")).withCull(false).withVertexBinding(0, CORNER).withVertexBinding(1, SHOT);
+		}
 	}
 
 	/**
@@ -69,30 +78,37 @@ final class Shots {
 			new Look(0.045f, 0, 0, 0, 12, 1, true, 0xFFFFF4EC, 0.21f, 0),
 			new Look(0.04f, 0, 0, 0.45f, 12, 1, true, 0xFFFFE8D8, 0.4f, 0),
 			new Look(0.13f, 0.5f, 0.14f, 1.2f, 20, 0.3f, false, 0xFF3C8A84, 0.25f, 1),
-			new Look(0.2f, 0.7f, 0.06f, 1, 20, 0.3f, true, 0xFF5AB4FF, 0.4f, 1.4f),
+			new Look(0.2f, 0.7f, 0.06f, 1, 20, 0.3f, true, 0xFF5AB4FF, 0.3f, 1.4f),
 			new Look(0.2f, 1.1f, 0.22f, 0, 20, 0.2f, false, 0xFF3E4246, 0.3f, 1.2f),
 			new Look(0.12f, 1.1f, 0.04f, 0, 20, 0.6f, false, 0xFF6E747A, 0.25f, 1.5f)};
 
 	/**
 	 * A flash, a splash or a cloud, turned to the camera: ticks to a moment of it, whether it lights itself, and how far the ground is below its
-	 * middle, as a part of its size. 0: it is where the shot is, and stands on nothing.
+	 * middle, as a part of its size. 0: it is where the shot is, and stands on nothing. {@code strays} is how far one is from the next, in blocks.
 	 */
-	private record Flash(int moment, boolean bright, float foot) {
+	private record Flash(int moment, boolean bright, float foot, float strays) {
+		Flash(int moment, boolean bright, float foot) {
+			this(moment, bright, foot, 0);
+		}
 	}
 
 	/** By {@code Layout.LOOK_*}; how long each moment is there is the pictures' own choice, {@code FACING} in {@code art/field/effects.py}. */
 	private static final Flash[] MUZZLES = {null, new Flash(2, true, 0), new Flash(2, true, 0), new Flash(2, true, 0), new Flash(3, false, 0), new Flash(3, true, 0),
 			new Flash(5, true, 0), new Flash(5, false, 0)};
-	private static final Flash[] HITS = {null, new Flash(3, false, 0), new Flash(4, true, 0), new Flash(3, true, 0), new Flash(5, false, 0.3f), new Flash(5, true, 0.44f),
+	private static final Flash[] HITS = {null, new Flash(3, false, 0), new Flash(4, true, 0), new Flash(3, true, 0), new Flash(5, false, 0.3f), new Flash(5, true, 0.44f, 0.9f),
 			new Flash(6, true, 0.3f), new Flash(5, true, 0.3f)};
 	private static final Flash DEATH = new Flash(5, false, 0.3f);
 
 	/** By {@code Layout.LOOK_*} too. */
 	private static final String[] NAMES = {null, "bullet", "ray", "lightning", "spit", "flame", "shell", "rocket"};
-	private static final String[] PLACES = {"", "-muzzle", "-hit"};
+	private static final String[] PLACES = {"", "-muzzle", "-hit", "-cloud"};
 	private static final int WHOLE = 0;
 	private static final int MUZZLE = 1;
 	private static final int HIT = 2;
+	private static final int CLOUD = 3;
+	/** How many times as large a cloud is in the end as at first, and as its picture. */
+	private static final float SWELLS = 6;
+	private static final float SWOLLEN = 1.35f;
 	/** A picture in the atlas: its corners, half its width in blocks, and how many moments it has. */
 	record Picture(float u0, float v0, float u1, float v1, float half, int moments) {
 		static final Picture NONE = new Picture(0, 0, 0, 0, 0, 1);
@@ -102,7 +118,7 @@ final class Shots {
 		}
 	}
 
-	/** Which pictures there are: by look, then of all of it, its muzzle and its hit. {@code plain} is there for a stripe without one. */
+	/** Which pictures there are: by look, then of all of it, its muzzle, its hit and its cloud. {@code plain} is there for a stripe without one. */
 	record Pictures(Picture plain, @Nullable Picture[][] own, @Nullable Picture death) {
 		static final Pictures NONE = new Pictures(Picture.NONE, new Picture[NAMES.length][PLACES.length], null);
 
@@ -118,7 +134,7 @@ final class Shots {
 			return new Pictures(Picture.of(models.sprite(Models.PLAIN)), own, of(models, "death"));
 		}
 
-		private static @Nullable Picture of(Models models, String effect) {
+		static @Nullable Picture of(Models models, String effect) {
 			String name = "block/effect/" + effect;
 			boolean there = Minecraft.getInstance().getResourceManager().getResource(Throughput.id("textures/" + name + ".png")).isPresent();
 			return there ? Picture.of(models.sprite(Throughput.id(name))) : null;
@@ -136,12 +152,12 @@ final class Shots {
 		/** The last tick whose shots left their marks. */
 		private long read = Long.MIN_VALUE;
 
-		/** Starts over at {@code tick} with room for so many shots. */
+		/** Starts over at {@code tick} with room for so many shots, each with a cloud. */
 		void begin(int most, long tick) {
 			this.count = 0;
 
-			if (this.data.length < most * STRIDE) {
-				this.data = new int[most * STRIDE];
+			if (this.data.length < 2 * most * STRIDE) {
+				this.data = new int[2 * most * STRIDE];
 			}
 
 			sweep(tick);
@@ -199,6 +215,12 @@ final class Shots {
 			put(this.data, this.count++, x, y, z, leaves, toX, toY, toZ, ticks > 0 ? ticks : l.ticks, plain ? l.width : l.own, plain ? l.length : l.ownLength, l.arc * way,
 					l.apart, bright, plain ? l.tint : -1, plain ? pictures.plain : own);
 
+			Picture cloud = pictures.own[look][CLOUD];
+
+			if (cloud != null && ticks > 0) {
+				put(this.data, this.count++, x, y, z, leaves, toX, toY, toZ, ticks, cloud.half * SWOLLEN, -SWELLS, cloud.moments, l.arc * way, bright, -1, cloud);
+			}
+
 			if (leaves > this.read) {
 				mark(pictures.own[look][MUZZLE], MUZZLES[look], 1, x, y, z, leaves, light);
 				mark(pictures.own[look][HIT], HITS[look], 1, toX, toY, toZ, leaves + ticks, light);
@@ -222,10 +244,18 @@ final class Shots {
 			}
 
 			int ticks = p.moments * flash.moment;
+
+			if (flash.strays > 0) {
+				int r = (int) (from * 0x9E3779B97F4A7C15L >>> 40);
+				x += ((r & 255) / 127.5f - 1) * flash.strays;
+				z += ((r >> 8 & 255) / 127.5f - 1) * flash.strays;
+				size *= 0.8f + (r >> 16 & 255) / 400f;
+			}
+
 			float half = p.half * size;
 			float at = flash.foot > 0 ? flash.foot * 2 * half : y;
 			this.until[this.marked] = from + ticks;
-			// A length below 0 is the shader's sign for one that faces the camera.
+			// A length below 0 is the shader's sign for one that faces the camera, and says how many times as large it grows.
 			put(this.marks, this.marked++, x, at, z, from, x, at, z, ticks, half, -1, p.moments, 0, flash.bright ? BRIGHT : light, -1, p);
 		}
 
@@ -291,7 +321,10 @@ final class Shots {
 		}
 
 		this.upload.send(this.used);
+	}
 
+	/** Outside of any pass, before the first is drawn. */
+	void ready() {
 		if (this.corners == null) {
 			ByteBuffer b = ByteBuffer.allocateDirect(PIECES * 48).order(ByteOrder.nativeOrder());
 
@@ -306,16 +339,27 @@ final class Shots {
 
 	/** {@code clock}: as for all that moves, its first number the ticks. */
 	void draw(RenderPass pass, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock) {
-		if (this.count == 0 || this.corners == null) {
+		if (this.count > 0) {
+			draw(pass, Drawn.PIPELINE, textures, modelView, offset, clock, this.upload.slice(), this.count);
+		}
+	}
+
+	/** What machines give off is drawn like this too, from records of its own. */
+	void drawLoose(RenderPass pass, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock, GpuBufferSlice records, int count) {
+		draw(pass, Drawn.LOOSE, textures, modelView, offset, clock, records, count);
+	}
+
+	private void draw(RenderPass pass, RenderPipeline pipeline, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock, GpuBufferSlice records, int count) {
+		if (this.corners == null) {
 			return;
 		}
 
-		Instances.begin(pass, Drawn.PIPELINE, textures, modelView, offset, clock);
+		Instances.begin(pass, pipeline, textures, modelView, offset, clock);
 		RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		pass.setVertexBuffer(0, this.corners.slice());
-		pass.setVertexBuffer(1, this.upload.slice());
+		pass.setVertexBuffer(1, records);
 		pass.setIndexBuffer(indices.getBuffer(PIECES * 6), indices.type());
-		pass.drawIndexed(PIECES * 6, this.count, 0, 0, 0);
+		pass.drawIndexed(PIECES * 6, count, 0, 0, 0);
 	}
 
 	void clear() {

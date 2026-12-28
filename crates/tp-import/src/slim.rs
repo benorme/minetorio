@@ -47,7 +47,7 @@ const KEYS: &[&str] = &[
     "speed_multiplier_when_out_of_energy", "spoil_result", "spoil_ticks", "stack_size", "stack_size_bonus", "subgroup",
     "supply_area_distance", "surface_properties", "target_temperature", "tile_buildability_rules", "tile_height",
     "tile_width", "tiles", "timeline", "timeout_to_close", "times_to_blink", "to", "train_path_finding",
-    "trash_inventory_size", "trigger", "type", "unit", "usage", "vector_to_place_result", "weight",
+    "trash_inventory_size", "trigger", "type", "unit", "usage", "vector_to_place_result", "wait_for_full_hand", "weight",
     "wire_max_distance",
 ];
 

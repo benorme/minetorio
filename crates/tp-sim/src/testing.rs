@@ -252,12 +252,23 @@ pub fn protos() -> Prototypes {
         drop: Pos::new(0, reach * FX + FX / 5),
         filter_slots: 5,
         bulk,
+        waits_full: false,
         stack_bonus: 0,
         belt_stack: 1,
         move_energy: parse_energy("5kJ").unwrap(),
         turn_energy: parse_energy("5kJ").unwrap(),
         source: electric,
     };
+    // One with a hand of five that leaves with a full one only.
+    let mut patient = arm(0.04, 1, true);
+    if let EntityData::Inserter { waits_full, stack_bonus, belt_stack, .. } = &mut patient {
+        (*waits_full, *stack_bonus, *belt_stack) = (true, 4, 4);
+    }
+    // And one with the same hand that does not wait.
+    let mut wide = arm(0.04, 1, true);
+    if let EntityData::Inserter { stack_bonus, .. } = &mut wide {
+        *stack_bonus = 4;
+    }
     let auger = |source: EnergySource| EntityData::Drill {
         speed: 0.5,
         radius: 5 * FX / 2,
@@ -335,6 +346,8 @@ pub fn protos() -> Prototypes {
             max_output: parse_energy("900kW").unwrap(),
             source: EnergySource::default(),
         }),
+        ent("claw-patient", 1, 1, patient),
+        ent("claw-wide", 1, 1, wide),
     ])
     .unwrap();
     let plain = QualityProto {

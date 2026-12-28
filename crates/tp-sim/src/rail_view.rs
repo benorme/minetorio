@@ -226,11 +226,14 @@ impl World {
     pub fn wagon_fluid(&self, id: EntityId) -> Option<(FluidId, u64)> {
         self.stock_view(id).filter(|c| c.kind == stock::FLUID).map(|c| (c.fluid, c.amount))
     }
-    /// What an engine burns and the heat left of it, micro-joules, when it was
-    /// last looked at. `NONE` if it has no fuel.
+    /// What an engine burns and the heat left of it, micro-joules. `NONE` if it
+    /// has no fuel.
     pub fn engine_fuel(&self, id: EntityId) -> Option<(ItemId, u64)> {
         let c = self.stock_view(id).filter(|c| c.kind == stock::ENGINE)?;
-        Some((if c.dry { ItemId::NONE } else { c.burning }, c.heat))
+        if c.dry {
+            return Some((ItemId::NONE, c.heat));
+        }
+        Some((c.burning, c.heat.saturating_sub(self.heat_spent(self.stock_row(id)?))))
     }
     fn stock_view(&self, id: EntityId) -> Option<&StockRow> {
         self.stock_row(id).map(|i| &self.rails.stock[i])

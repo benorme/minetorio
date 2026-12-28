@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde_json = "1"
 tp-base.workspace = true
 tp-belt.workspace = true
 tp-rail.workspace = true

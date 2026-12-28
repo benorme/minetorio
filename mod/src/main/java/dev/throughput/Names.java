@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -59,9 +60,10 @@ public final class Names {
 		table = kept;
 	}
 
-	/** Writes the table beside a world, so that it outlives the export. */
-	public static void save(Path file) throws IOException {
-		Files.writeString(file, new Gson().toJson(table));
+	/** The table as it is now, to be written beside a world, so that it outlives the export. */
+	public static Supplier<String> saved() {
+		Map<String, Map<String, String>> now = table;
+		return () -> new Gson().toJson(now);
 	}
 
 	private static String find(Kind kind, String name) {

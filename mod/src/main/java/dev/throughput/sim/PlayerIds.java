@@ -7,7 +7,6 @@ import dev.throughput.world.Scale;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -64,11 +63,10 @@ final class PlayerIds {
 		return new PlayerIds(server);
 	}
 
-	void save(Path file, List<Ledger.Debt> owed) throws IOException {
+	/** All of it as it is now, for the file that {@link #load} reads. */
+	String saved(List<Ledger.Debt> owed) {
 		this.data.owed = new ArrayList<>(owed);
-		Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-		Files.writeString(tmp, GSON.toJson(this.data));
-		Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+		return GSON.toJson(this.data);
 	}
 
 	List<Ledger.Debt> owed() {

@@ -174,13 +174,15 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		context.waitFor(mc -> screen(mc).ready(), 400);
 		List<Integer> nets = context.computeOnClient(mc -> screen(mc).networks());
 
-		if (!nets.isEmpty()) {
-			// The second largest: other than the one shown without being asked, and with something in it.
-			int net = nets.get(Math.min(1, nets.size() - 1));
+		List<String> all = context.computeOnClient(mc -> screen(mc).names(0));
+
+		// The second is often a few machines cut off from the rest, which get nothing; the largest is what a pole is clicked for.
+		for (int net : nets.isEmpty() ? List.<Integer>of() : List.of(nets.get(Math.min(1, nets.size() - 1)), nets.getFirst())) {
 			context.runOnClient(mc -> StatisticsScreen.network(net).show());
-			picture(context, "one-network");
+			picture(context, net == nets.getFirst() ? "one-network" : "another-network");
 			check(context.computeOnClient(mc -> screen(mc).networks()).equals(List.of(net)), "only the network asked for");
-			check(factoryIsSmall() || context.computeOnClient(mc -> screen(mc).names(0).size() + screen(mc).names(1).size()) > 0, "what is in that network");
+			List<String> its = context.computeOnClient(mc -> screen(mc).names(0));
+			check(factoryIsSmall() || (net == nets.getFirst() ? !its.isEmpty() : !its.equals(all)), "what is in that network: " + its);
 		}
 
 		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
