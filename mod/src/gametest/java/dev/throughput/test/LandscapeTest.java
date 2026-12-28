@@ -94,7 +94,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 			context.waitTicks(20);
 
 			for (String name : only.split(",")) {
-				if (!name.equals("base")) {
+				if (!name.equals("base") && !name.equals("wood")) {
 					planet(name);
 				}
 			}
@@ -112,6 +112,9 @@ public final class LandscapeTest implements FabricClientGameTest {
 			if (only.contains("nauvis")) {
 				shore = lake(surface);
 				touch(surface, shore);
+			}
+
+			if (only.contains("nauvis") || only.contains("wood")) {
 				wood(surface);
 			}
 		}
