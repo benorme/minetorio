@@ -27,7 +27,7 @@ const KEYS: &[&str] = &[
     "fluid_source_offset", "fluid_usage_per_tick", "fly_condition", "friction_force", "from",
     "fuel_acceleration_multiplier", "fuel_categories", "fuel_category", "fuel_fluid_box", "fuel_top_speed_multiplier",
     "fuel_value", "gravity_pull", "group", "heat_buffer", "heat_capacity", "hidden", "infinite",
-    "infinite_depletion_amount", "ingredients", "initial_items", "input_fluid_box", "inputs", "insert_position",
+    "infinite_depletion_amount", "ingredients", "initial_fuel", "initial_fuel_percent", "initial_items", "input_fluid_box", "inputs", "insert_position",
     "inventory_size", "inventory_size_bonus", "inventory_size_quality_increase", "joint_distance",
     "launch_to_space_platforms", "length", "level", "light_blinking_speed", "logistic_mode",
     "logistics_connection_distance", "logistics_radius", "magazine_size", "material_slots_count",

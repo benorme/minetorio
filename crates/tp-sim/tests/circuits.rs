@@ -82,7 +82,7 @@ fn level_control(limit: i32) -> (Driver, [EntityId; 3]) {
     d.build("bin", 0, 0);
     d.build_dir("claw", 1, 0, Dir::W);
     d.build("bin", 2, 0);
-    d.run(1);
+    d.run(10); // its hand is reached out first
     let ids = [d.at(0, 0), d.at(1, 0), d.at(2, 0)];
     let ratchet = d.item_sig("ratchet");
     d.control(ids[1], when(ratchet, Cmp::Lt, limit));

@@ -437,6 +437,8 @@ state_struct! {
         pub fuel_mask: u64,
         pub fuel_slots: u16,
         pub burnt_slots: u16,
+        /// Heat a new one comes with, in micro-joules. Arms only.
+        pub start: u64,
     }
 }
 

@@ -11,14 +11,15 @@ day (the art rounds, the pauses, the first demo).
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
 623 Rust and 184 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`c767280d600c5fb3`), ten minutes of the factory are held against the real game's own figures, 332 of 423 small scenes agree with it (`bench/README.md`), and the client tests
+(`c767280d600c5fb3`), ten minutes of the factory are held against the real game's own figures, 347 of 423 small scenes agree with it (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 42.
+  combat and space, all in one world of nine stages a tick. Snapshot version 47.
+  Burner arms use their fuel, fetch it for themselves and give it to others (`docs/DESIGN.md` §8, "Fuel").
   Machines whose prototype says so (in this game the recycler) put their results out by themselves, onto a belt, into a
   chest or machine or on the ground, by the same code as drills (`outlet.rs`; `docs/DESIGN.md` §9, "Outlets"). On the
   save's Fulgora this changes nothing that can be counted: it stands still there in the real game too, all ten minutes
@@ -176,12 +177,17 @@ What it changes:
    machine-check harness.
 3. World-crate differences found by the doc reconcile: a power switch flips in
    the same tick in `stage_robots` but the next tick per `circuits.rs`; the
-   circuit crate keeps its own RNG; burner inserters use no fuel; pump and
+   circuit crate keeps its own RNG; pump and
    boiler boxes count as part of a pipe pool. Recorded in small scenes and not
    built yet: a pump holds up to 400 of its own and draws power by what it takes
    in (ours moves straight through, on or off); what an arm lays on a splitter
    leaves on both sides (ours on one); a splitter with both ways free sends its
    first item to the right (ours to the left).
+   Two arms at one belt: the first piece now goes to the right arm in all 20
+   recordings, but the game leaves the arm that began the pieces that follow, and
+   ours lets the other take some. Two scenes on the turbo belt
+   (`arm-rivals-turbo-transport-belt-east-lane-*-built-first+research`) are
+   further off for it than before burner arms came in; their marks were raised by hand.
 4. Crate disagreements to settle while wiring: clock ids (`tp-sim` 0 and 1,
    `tp-combat` `u32::MAX` and `MAX - 1`, and its time reads a tick behind);
    first tick (world starts at 0, `tp-space` asserts 1); rocket capacity

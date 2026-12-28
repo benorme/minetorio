@@ -14,6 +14,7 @@
 mod circuit;
 // --- world-fix ---
 mod read;
+mod fire;
 mod ground;
 mod hunt;
 
@@ -55,6 +56,8 @@ const DONE: u8 = 8;
 /// A wake-up on the wheel is pending while standing.
 const TIMER: u8 = 16;
 const WORKING: u8 = 32;
+/// Kept in the upper bits of `Hot::lanes`: newly built, on its first way out.
+const FRESH: u8 = 1 << 7;
 /// Look at lane 1 first.
 const RIGHT_FIRST: u8 = 64;
 /// Leaves with a full hand only, and onto a belt with whole piles. Measured
@@ -130,6 +133,8 @@ state_struct! {
         belt_stack: u8,
         /// Hand size set by a signal, zero for none.
         wire_limit: u8,
+        /// Its row in `Inserters::fires`, if it burns fuel.
+        fire: u32,
     }
 }
 
@@ -147,6 +152,9 @@ state_struct! {
         cold: Vec<Cold>,
         hunts: Vec<hunt::Hunt>,
         filters: RangePool<Filter>,
+        /// Of the few that burn fuel. `spare` are rows nobody uses.
+        fires: Vec<fire::Fire>,
+        spare: Vec<u32>,
     }
 }
 
@@ -175,6 +183,7 @@ impl Inserters {
             + self.cold.capacity() * size_of::<Cold>()
             + self.hunts.capacity() * size_of::<hunt::Hunt>()
             + self.filters.data.capacity() * size_of::<Filter>()
+            + self.fires.capacity() * size_of::<fire::Fire>()
     }
 
     /// The row and, for an arm at a belt, the segments it will look at.
@@ -225,6 +234,12 @@ pub struct ArmPose {
     pub extension: u16,
     pub held: ItemStack,
     pub state: ArmState,
+}
+
+/// Where the hand of a new arm starts, and its pickup point.
+fn fresh(c: &Cold) -> ((u32, i32), (u32, i32)) {
+    let home = hunt::aim(c.pickup);
+    ((home.0, (home.1 - tune::NEW_ARM_SHORT).max(0)), home)
 }
 
 /// Direction of a vector in turns from north, clockwise, and its length. Only
@@ -315,7 +330,10 @@ impl World {
         };
         let electric = source.kind == source::ELECTRIC;
         let idle = if electric { source.drain } else { 0 };
-        let cost = |uj: u64| if electric { ((uj + (1 << 15)) >> 16).min(u32::MAX as u64) as u32 } else { 0 };
+        let share = if electric { BP as u64 } else { source.effectivity.max(1) as u64 };
+        let paid = electric || source.kind == source::BURNER;
+        let cost = |uj: u64| if paid { ((uj * BP as u64 / share + (1 << 15)) >> 16).min(u32::MAX as u64) as u32 } else { 0 };
+        let fire = self.fire_new(source, info);
         self.inserters.hot.push(Hot {
             job: Job::idle(ClockId::WORLD, CLOCK_ONE),
             id,
@@ -333,7 +351,7 @@ impl World {
             flags: if *waits_full { PATIENT } else { 0 },
             waits: 0,
             swing: 1,
-            lanes: 3,
+            lanes: if fire == fire::NO_FIRE { 3 } else { 3 | fire::BURNS },
         });
         self.inserters.cold.push(Cold {
             draw: idle,
@@ -350,11 +368,40 @@ impl World {
             limit: 0,
             belt_stack: 1,
             wire_limit: 0,
+            fire,
         });
         self.inserters.hunts.push(hunt::Hunt::new());
         let i = self.inserters.hot.len() - 1;
         self.inserter_refresh(i);
         self.hunt_home(i);
+        // The hand of a new one is still to be reached out.
+        let c = self.inserters.cold[i];
+        let (from, home) = fresh(&c);
+        let ticks = hunt::swing_ticks(from, home, &c);
+        let effort = hunt::effort(from, home, ticks, &c);
+        self.fire_paid(i, effort);
+        self.inserters.cold[i].draw = c.draw_idle + effort / ticks as u64;
+        let start = self.clocks.value(ClockId::WORLD);
+        let job = Job { start, end: start + ticks as u64 * CLOCK_ONE, clock: ClockId::WORLD };
+        let h = &mut self.inserters.hot[i];
+        (h.job, h.state) = (job, ToPickup as u8);
+        h.lanes |= FRESH;
+        h.flags |= WORKING;
+        self.wait_for(id, &job);
+    }
+    /// One that comes from a save is not new: it stands over its pickup point until
+    /// more is said of it.
+    fn inserter_settle(&mut self, i: usize) {
+        let h = &mut self.inserters.hot[i];
+        if h.lanes & FRESH == 0 {
+            return;
+        }
+        let id = h.id;
+        h.job = Job::idle(h.job.clock, CLOCK_ONE);
+        h.state = AtPickup as u8;
+        h.lanes &= !FRESH;
+        self.ents.bump_token(id);
+        self.inserter_working(i, false);
         self.ents.enqueue(id);
     }
 
@@ -362,6 +409,7 @@ impl World {
         let h = self.inserters.hot[i];
         self.ground_ends([h.src[0], h.dst], [NOTHING; 2]);
         self.give(player, ItemStack { item: h.item, quality: h.quality, count: h.count as u32 });
+        self.fire_gone(i, player);
         if h.filters != NOTHING {
             let n = self.inserters.filters.data[h.filters as usize].item.0 as u32 + 1;
             self.inserters.filters.free(h.filters, n);
@@ -410,7 +458,7 @@ impl World {
     #[inline]
     fn inserter_drive(&mut self, i: usize, draw: u64) {
         let c = &mut self.inserters.cold[i];
-        if c.draw != draw {
+        if c.draw != draw && c.fire == fire::NO_FIRE {
             c.draw = draw;
             self.grid.set_draw(self.inserters.hot[i].id, draw);
         }
@@ -522,6 +570,9 @@ impl World {
         let id = h.id;
         if h.state == ToPickup as u8 || h.state == ToDrop as u8 {
             let job = h.job;
+            if h.lanes & fire::BURNS != 0 && self.fire_timer(i) {
+                return;
+            }
             if !self.job_ready(id, &job) {
                 return;
             }
@@ -539,11 +590,19 @@ impl World {
             h.flags &= !DONE;
             h.state += 1;
             let (end, over_belt) = (h.job.end, h.state == AtPickup as u8 && h.flags & SRC_LANE != 0);
-            if over_belt {
+            if h.lanes & FRESH != 0 {
+                h.lanes &= !FRESH;
+                self.hunt_home(i);
+            } else if h.state == AtPickup as u8 && self.inserters.is_own(i) {
+                self.hunt_home(i);
+            } else if over_belt {
                 self.hunt_arrive(i);
             }
             end
         } else if h.state == ToPickup as u8 || h.state == ToDrop as u8 {
+            if h.lanes & fire::BURNS != 0 {
+                self.fire_wake(i);
+            }
             return;
         } else {
             self.clocks.value(h.job.clock)
@@ -555,7 +614,9 @@ impl World {
             return;
         }
         let h = &self.inserters.hot[i];
-        if h.state == AtDrop as u8 {
+        if h.state == AtDrop as u8 && self.inserters.is_own(i) {
+            self.fire_feed(i, at)
+        } else if h.state == AtDrop as u8 {
             self.inserter_drop(i, at)
         } else if h.flags & SRC_LANE != 0 {
             self.inserter_hunt(i, at)
@@ -580,6 +641,10 @@ impl World {
         } else if self.inserters.hot[i].flags & SRC_LANE != 0 {
             (ticks, draw) = (self.inserters.cold[i].back as u32, self.inserters.cold[i].draw_home);
         }
+        let burns = self.inserters.hot[i].lanes & fire::BURNS != 0;
+        if burns {
+            ticks = self.fire_swing(i, to, ticks, draw);
+        }
         let h = &mut self.inserters.hot[i];
         h.state = to as u8;
         h.job = Job { start: at, end: at + ticks as u64 * CLOCK_ONE, clock: h.job.clock };
@@ -590,6 +655,9 @@ impl World {
         }
         self.inserters.hot[i].flags |= WORKING;
         self.inserter_drive(i, draw);
+        if burns && self.fire_lit(i) {
+            return;
+        }
         self.wait_for(id, &job);
     }
 
@@ -628,6 +696,9 @@ impl World {
     /// How many of an item to have in hand when leaving for the target.
     #[inline]
     fn inserter_goal(&self, h: &Hot, item: ItemId, q: QualityId) -> u32 {
+        if self.arm_craves(h, item) {
+            return h.size as u32;
+        }
         if !self.inserters.passes(h.filters, item, q) {
             return 0;
         }
@@ -682,6 +753,9 @@ impl World {
         }
         let source = if h.dst == NOTHING { None } else { self.port_source(from, for_lab) };
         let Some(inv) = source else { return self.inserter_working(i, false) };
+        if h.lanes & fire::BURNS != 0 && self.fire_fetch(i, inv) {
+            return self.inserter_swing(i, ToDrop, at);
+        }
         let mut refused: Option<(ItemId, QualityId)> = None;
         let mut found = None;
         // Arms search an inventory from its last slot. Measured: 100 of 100 picks
@@ -859,6 +933,7 @@ impl World {
     /// hand is drawn relative to the base: on its circle around the base, and
     /// raised while it swings.
     pub(crate) fn inserter_restore(&mut self, i: usize, held: ItemStack, hand: Option<Pos>) {
+        self.inserter_settle(i);
         let c = self.inserters.cold[i];
         let h = &mut self.inserters.hot[i];
         (h.item, h.quality, h.count) = (held.item, held.quality, held.count.min(255) as u8);
@@ -975,11 +1050,25 @@ impl World {
         let gone = || self.clocks.value(h.job.clock).wrapping_sub(h.job.start).min(h.job.length()) >> 4;
         let (start, u) = (self.arm_start(i), &self.inserters.hunts[i]);
         let done = h.job.progress(self.clocks.value(h.job.clock)) == 65536;
+        let own = self.inserters.fire(i).filter(|f| f.own);
         let (angle, reach) = match state {
             AtPickup => start,
+            // In to its own base and out again.
+            _ if own.is_some() => {
+                let centre = own.expect("just seen").centre;
+                match state {
+                    AtDrop => centre,
+                    ToDrop => hunt::moved(start, centre, u.clockwise, gone(), c),
+                    _ => hunt::moved(centre, hunt::aim(c.pickup), !u.clockwise, gone(), c),
+                }
+            }
             AtDrop => hunt::aim(c.drop),
             ToDrop if done => hunt::aim(c.drop),
             ToPickup if done => hunt::aim(c.pickup),
+            ToPickup if h.lanes & FRESH != 0 => {
+                let (from, home) = fresh(c);
+                hunt::moved(from, home, true, gone(), c)
+            }
             ToDrop => hunt::moved(start, hunt::aim(c.drop), u.clockwise, gone(), c),
             ToPickup => hunt::moved(hunt::aim(c.drop), hunt::aim(c.pickup), !u.clockwise, gone(), c),
         };
@@ -1062,6 +1151,7 @@ mod tests {
             limit: 0,
             belt_stack: 1,
             wire_limit: 0,
+            fire: fire::NO_FIRE,
         };
         let swing = |c: Cold| hunt::swing_ticks(hunt::aim(c.pickup), hunt::aim(c.drop), &c);
         assert_eq!([(0.04, 0.1), (0.02, 0.05), (0.05, 0.1), (0.013, 0.035)].map(|(t, r)| swing(cold(t, r))), [12, 24, 9, 38]);

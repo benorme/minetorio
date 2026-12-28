@@ -422,6 +422,8 @@ def outlets(d):
         yield s.done()
         s, x, y = start(what, "nothing", "nothing in front of it", ticks=(MINUTE,))
         s.bare.add((x, y))
+        if what != "recycler":
+            s.wrong = (s.machine, {"is": "electric-furnace"})  # one piece lies there at any speed
         yield s.done()
         s, x, y = start(what, "machine-refuses", "before a machine that has no use for it", ticks=(MINUTE,))
         after = s.put("assembling-machine-2", x, y - 2, recipe="copper-cable", name="next", look=600)
