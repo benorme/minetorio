@@ -97,7 +97,7 @@ macro_rules! foreign {
         }
     )*};
 }
-foreign!(tp_belt::BeltNet, tp_belt::TileBuilder, tp_power::Power);
+foreign!(tp_belt::BeltNet, tp_belt::TileBuilder, tp_power::Power, tp_base::Rate);
 // --- rail ---
 foreign!(tp_rail::Rail);
 ids!(PieceId, SignalId, StopId, TrainId);

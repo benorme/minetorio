@@ -9,6 +9,7 @@ use crate::entity::{Class, EntityInfo, WaitKind};
 use crate::inventory::{InvId, Inventories};
 use crate::plumbing::{by_quality, centi};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::tune;
 use crate::world::World;
 use tp_base::*;
@@ -194,7 +195,7 @@ struct Bank {
     rest: u128,
     /// Row in the statistics.
     owner: Option<(SurfaceId, ForceId)>,
-    row: usize,
+    row: u16,
 }
 
 impl Bank {
@@ -457,8 +458,8 @@ impl World {
         let used = net.take(b.water, due as u64).amount;
         net.put(b.steam, b.fluid_out, n, b.target);
         let row = self.stats_row(b.id, bank);
-        row.fluid_used[b.fluid_in.idx()] += used;
-        row.fluid_made[b.fluid_out.idx()] += n;
+        self.stats.add(row, Count::FluidUsed, b.fluid_in.idx(), used);
+        self.stats.add(row, Count::FluidMade, b.fluid_out.idx(), n);
         let row = &mut self.pipes.boilers[i];
         row.owed = rest as u64;
         row.carry = if n == full { budget - heat } else { 0 };
@@ -488,20 +489,19 @@ impl World {
     pub(crate) fn count_fluid(&mut self, id: EntityId, f: FluidId, made: u64, used: u64) {
         if made + used > 0 {
             let info = self.ents.info(id).expect("row without entity");
-            let row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len());
-            let row = &mut self.stats.rows[row as usize];
-            row.fluid_made[f.idx()] += made;
-            row.fluid_used[f.idx()] += used;
+            let row = self.stats.row(info.surface, info.force);
+            self.stats.add(row, Count::FluidMade, f.idx(), made);
+            self.stats.add(row, Count::FluidUsed, f.idx(), used);
         }
     }
 
-    fn stats_row(&mut self, id: EntityId, bank: &mut Bank) -> &mut crate::stats::StatRow {
+    fn stats_row(&mut self, id: EntityId, bank: &mut Bank) -> u16 {
         let info = self.ents.info(id).expect("row without entity");
         if bank.owner != Some((info.surface, info.force)) {
             bank.owner = Some((info.surface, info.force));
-            bank.row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len()) as usize;
+            bank.row = self.stats.row(info.surface, info.force);
         }
-        &mut self.stats.rows[bank.row]
+        bank.row
     }
 
     // --- generators ---------------------------------------------------------------
@@ -620,7 +620,8 @@ impl World {
                 let used = net.take(g.tap, due.min(u64::MAX as u128) as u64).amount;
                 left -= used;
                 if used > 0 {
-                    self.stats_row(g.id, bank).fluid_used[s.fluid.idx()] += used;
+                    let row = self.stats_row(g.id, bank);
+                    self.stats.add(row, Count::FluidUsed, s.fluid.idx(), used);
                 }
             }
             let net = &mut self.pipes.net;

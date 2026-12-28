@@ -6,7 +6,9 @@
 #![forbid(unsafe_code)]
 
 mod bits;
+mod rate;
 pub use bits::Bits;
+pub use rate::Rate;
 
 pub type Tick = u64;
 pub const TICKS_PER_SECOND: u32 = 60;

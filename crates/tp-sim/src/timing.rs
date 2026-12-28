@@ -18,8 +18,9 @@ pub enum Stage {
     Combat,
     // --- space ---
     Space,
+    Statistics,
 }
-pub const STAGES: usize = 11;
+pub const STAGES: usize = 12;
 
 /// Counters always run (one add per batch); clocks are read only when enabled.
 #[derive(Clone, Debug, Default)]

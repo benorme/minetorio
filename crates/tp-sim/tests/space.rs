@@ -334,9 +334,9 @@ fn chunks_become_thrust_in_a_closed_loop() {
         trips = d.world.platform(p).unwrap().view.trips;
         assert!(nets.iter().all(|&n| d.count(n, role::MAIN, "zzy-clod-ice") == 0), "filtered out");
     }
-    let made: Vec<u64> = d.world.stats().rows.iter().map(|r| r.fluid_made[FUEL.idx()]).collect();
+    let made = d.world.stats().fluid_made(FUEL);
     assert!(trips >= 6, "{trips} trips");
-    assert!(made.iter().sum::<u64>() > 700 * UNIT, "{made:?}");
+    assert!(made > 700 * UNIT, "{made}");
     assert!(nets.iter().all(|&n| d.world.entities().info(n).is_some()));
 }
 
