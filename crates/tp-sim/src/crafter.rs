@@ -13,6 +13,7 @@ use crate::entity::{WaitKey, WaitKind};
 use crate::inventory::{sleep_on, Inventories, InvId, Slot};
 use crate::job::{job_len_up, ClockId, Job, CLOCK_ONE};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::tune;
 use crate::world::{next_rng, World};
 use tp_base::*;
@@ -262,7 +263,7 @@ impl World {
     pub(crate) fn crafter_insert(&mut self, id: EntityId, c: &CrafterProto, surface: SurfaceId, force: ForceId) {
         let burner = c.source.kind == source::BURNER;
         let auto = c.auto_recipe;
-        let stat_row = self.stats.row(surface, force, self.protos.items.len(), self.protos.fluids.len());
+        let stat_row = self.stats.row(surface, force);
         let (ins, outs) = if auto { (c.input_slots, c.output_slots) } else { (0, 0) };
         let outlet = if c.outlet == Pos::new(0, 0) { NO_OUTLET } else { self.crafters.outlet_new() };
         self.crafters.hot.push(Hot {
@@ -676,10 +677,12 @@ impl World {
         let h = &mut crafters.hot[i];
         let r = &protos.recipes[h.recipe.idx()];
         h.cycles = h.cycles.wrapping_add(1);
-        let row = &mut stats.rows[h.stat_row as usize];
-        let output = h.output;
+        let (row, output) = (h.stat_row, h.output);
         let mut put = |slot: usize, p: &Product, q: QualityId, n: u32| {
-            row.made[p.item.idx()] += n.saturating_sub(p.no_stats) as u64;
+            let quiet = p.no_stats.saturating_sub(if bonus { p.no_bonus } else { 0 });
+            stats.add_item(row, Count::Made, p.item, q, n.saturating_sub(quiet) as u64);
+            // An ingredient that was to come back and did not is used up after all.
+            stats.add_item(row, Count::Used, p.item, q, quiet.saturating_sub(n) as u64);
             if n > 0 && !deposit(inv.slots_mut(output), slot, p.item, q, n) {
                 // A quality this machine has not made before: add a slot.
                 let new = Slot { count: n, item: p.item, quality: q };
@@ -696,6 +699,7 @@ impl World {
             let shared = rng.next_u32() as u64;
             for (k, p) in r.products.iter().enumerate() {
                 if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
+                    put(k, p, h.recipe_quality, 0);
                     continue;
                 }
                 let mut n = p.min;
@@ -720,7 +724,10 @@ impl World {
             let at = h.fluids as usize + r.fluids_in.len() + k;
             let tap = TapId(fluids.data[at + r.fluids_in.len() + r.fluids_out.len()] as u32);
             fluids.data[at] += n;
-            row.fluid_made[p.fluid.idx()] += n;
+            let quiet = p.no_stats.saturating_sub(if bonus { p.no_bonus } else { 0 });
+            stats.add(row, Count::FluidMade, p.fluid.idx(), n.saturating_sub(quiet));
+            stats.add(row, Count::FluidUsed, p.fluid.idx(), quiet.saturating_sub(n));
+            stats.aside[p.fluid.idx()] += quiet as i64;
             pipes.pour_out(tap, p.fluid, protos.product_temp(p), &mut fluids.data[at], World::passage_time(h.job.length()));
         }
         inv.wake_add(ents, output);
@@ -769,12 +776,11 @@ impl World {
             }
             if h.flags & BURNER != 0 {
                 let c = &mut crafters.cold[i];
-                if !inv.burn(ents, protos, (c.fuel, c.burnt), &mut c.fuel_energy, c.craft_energy) {
+                if !inv.burn(ents, protos, (c.fuel, c.burnt), &mut c.fuel_energy, c.craft_energy, (&mut *stats, h.stat_row)) {
                     break 'check Some((NoPower, Some(WaitKey::new(WaitKind::InvAdd, c.fuel.0))));
                 }
             }
 
-            let row = &mut stats.rows[h.stat_row as usize];
             let slots = inv.slots_mut(h.input);
             for (k, g) in r.ingredients.iter().enumerate() {
                 let at = find(slots, k, g.item, q).expect("checked above");
@@ -782,11 +788,12 @@ impl World {
                 if auto && slots[at].count == 0 {
                     slots[at] = Slot::EMPTY;
                 }
-                row.used[g.item.idx()] += g.count.saturating_sub(g.no_stats) as u64;
+                stats.add_item(h.stat_row, Count::Used, g.item, q, g.count.saturating_sub(g.no_stats) as u64);
             }
             for (k, f) in r.fluids_in.iter().enumerate() {
                 fluids.data[fin + k] -= f.amount;
-                row.fluid_used[f.fluid.idx()] += f.amount;
+                stats.add(h.stat_row, Count::FluidUsed, f.fluid.idx(), f.amount.saturating_sub(f.no_stats));
+                stats.aside[f.fluid.idx()] -= f.no_stats.min(f.amount) as i64;
             }
             inv.wake_remove(ents, h.input);
             None
@@ -960,12 +967,13 @@ impl World {
 
     /// Whether so much of a product has piled up that automation brings no more
     /// ingredients: as many crafts' worth as it keeps in stock of those. The
-    /// machine itself goes on up to a full stack. Machines that take whatever
-    /// comes are always fed.
+    /// machine itself goes on up to a full stack. One that takes whatever comes
+    /// is fed until the next craft would not fit. Measured: at a belt too slow for
+    /// it a recycler is full at every look, and is brought nothing until it is empty.
     pub(crate) fn crafter_backed_up(&self, i: usize) -> bool {
         let h = &self.crafters.hot[i];
         if h.flags & AUTO != 0 {
-            return false;
+            return h.recipe.is_some() && !self.crafter_fits(i);
         }
         let slots = self.inv.slots(h.output);
         self.protos.recipes.get(h.recipe.idx()).is_some_and(|r| {

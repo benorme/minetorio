@@ -277,7 +277,7 @@ impl Product {
 }
 state_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct FluidIn { pub fluid: FluidId, pub amount: u64, pub min_temp: f64, pub max_temp: f64 }
+    pub struct FluidIn { pub fluid: FluidId, pub amount: u64, pub min_temp: f64, pub max_temp: f64, pub no_stats: u64 }
 }
 impl FluidIn {
     /// Whether it takes the fluid as it comes.
@@ -287,7 +287,7 @@ impl FluidIn {
 }
 state_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct FluidOut { pub fluid: FluidId, pub amount: u64, pub temp: f64, pub no_bonus: u64 }
+    pub struct FluidOut { pub fluid: FluidId, pub amount: u64, pub temp: f64, pub no_bonus: u64, pub no_stats: u64 }
 }
 
 state_struct! {

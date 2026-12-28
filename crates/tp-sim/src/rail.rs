@@ -20,6 +20,7 @@ use crate::action::{role, ActionKind, Event, Reject};
 use crate::entity::{Class, EntityInfo, WaitKind};
 use crate::inventory::{cancel_waits, InvId, Inventories};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::rail_geom::{self as geom, nearest, point_on, RailEnd, Spot};
 use crate::snap::Snap;
 use crate::surface::TileRect;
@@ -568,11 +569,13 @@ impl World {
                 if one.is_empty() {
                     break;
                 }
-                let item = &self.protos.items[one.item.idx()];
-                c.heat += (item.fuel_value as u128 * share as u128 / BP as u128).max(1) as u64;
+                self.count_item(c.id, Count::Used, one);
+                let ItemProto { fuel_value, burnt_result, .. } = self.protos.items[one.item.idx()];
+                c.heat += (fuel_value as u128 * share as u128 / BP as u128).max(1) as u64;
                 c.burning = one.item;
-                if item.burnt_result.is_some() && c.burnt.is_some() {
-                    let ash = ItemStack { item: item.burnt_result, quality: one.quality, count: 1 };
+                if burnt_result.is_some() && c.burnt.is_some() {
+                    let ash = ItemStack { item: burnt_result, quality: one.quality, count: 1 };
+                    self.count_item(c.id, Count::Made, ash);
                     self.inv.insert(&mut self.ents, c.burnt, ash, u32::MAX, None);
                 }
             }

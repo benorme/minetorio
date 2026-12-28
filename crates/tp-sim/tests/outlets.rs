@@ -245,3 +245,35 @@ fn it_finds_its_way_out_again_after_turning_and_loading() {
     d.run(5);
     assert!(d.world.crafter_view(e).is_none());
 }
+
+/// Recorded: while the next craft would not fit, arms bring nothing, although the
+/// stock has long fallen below what they keep up; the ground takes one piece only.
+#[test]
+fn arms_feed_a_full_machine_again_when_a_craft_fits() {
+    let mut d = yard(0);
+    let e = undoer(&mut d);
+    d.build("crate", 7, 7);
+    d.build_dir("claw", 6, 7, Dir::E);
+    d.run(1);
+    let from = d.at(7, 7);
+    d.put(from, role::MAIN, "glow-bead", 200);
+    let held = |d: &Driver| d.count(e, role::INPUT, "glow-bead");
+    d.run(6000);
+    assert_eq!(d.world.crafter_view(e).unwrap().state, CrafterState::OutputFull);
+    let stock = held(&d);
+    assert!(stock >= 2, "it was kept in stock while it worked");
+    // Its beads go, its output stays full: no arm comes.
+    d.take(e, role::INPUT, stock);
+    d.run(300);
+    assert_eq!(held(&d), 0);
+    assert!(quiet(&mut d), "nobody looks at it");
+    // Both kinds are full. Room for one is not enough, for both it is.
+    let take = |d: &mut Driver, slot: u16| {
+        d.act(ActionKind::TakeStack { entity: e, role: role::OUTPUT, slot, item: ItemId::NONE, count: 20 });
+        d.run(100);
+    };
+    take(&mut d, 0);
+    assert_eq!(held(&d), 0);
+    take(&mut d, 1);
+    assert!(held(&d) > 0);
+}

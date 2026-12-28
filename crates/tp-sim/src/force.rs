@@ -233,18 +233,18 @@ impl World {
         }
     }
 
-    /// A lab finished a unit.
-    pub(crate) fn credit_research(&mut self, f: ForceId, t: TechId, amount: u64) {
+    /// A lab finished a unit. False if nobody wants it any more.
+    pub(crate) fn credit_research(&mut self, f: ForceId, t: TechId, amount: u64) -> bool {
         let protos = self.protos.clone();
         let p = &protos.techs[t.idx()];
         let force = self.force_mut(f);
         // Another lab may have finished the last level meanwhile.
         if !force.open(t, &protos.techs) {
-            return;
+            return false;
         }
         force.done[t.idx()] += amount;
         if force.done[t.idx()] < force.goal(t, p) {
-            return;
+            return true;
         }
         force.done[t.idx()] = 0;
         force.levels[t.idx()] += 1;
@@ -258,6 +258,7 @@ impl World {
             self.apply_bonuses(f);
         }
         self.wake_labs(f);
+        true
     }
 
     /// Fold changed bonuses into every machine of a force. Rare.
