@@ -151,6 +151,36 @@ class PartTest {
 			assertEquals(4, renamed.limit());
 			assertEquals(9, renamed.priority());
 
+			// Paint is a setting of its own, and the client is told of it where it draws.
+			assertEquals(-1, renamed.colour());
+			assertEquals(-1, part(w, car, Part.CARRIAGE).colour());
+			ChunkData.Entity at = w.queryEntity(stop).entity();
+			int cx = Math.floorDiv(at.x(), Layout.CHUNK * Layout.FX);
+			int cz = Math.floorDiv(at.z(), Layout.CHUNK * Layout.FX);
+			assertEquals(0, w.queryChunk(0, cx, cz).colours.length);
+			push(w, Action.setColour(stop, 0x108070));
+			push(w, Action.setColour(car, 0xB03020));
+			assertEquals(0x108070, part(w, stop, Part.STOP).colour());
+			assertEquals("W\u00fcste 7", part(w, stop, Part.STOP).name());
+			assertEquals(0xB03020, part(w, car, Part.CARRIAGE).colour());
+			assertEquals(List.of(new ChunkData.Colour(stop, 0x108070)), List.of(w.queryChunk(0, cx, cz).colours));
+			w.setView(0, 0, 1, 0, 3, 0);
+			w.tick();
+			SectionFrame f = new SectionFrame();
+			w.copySections(0, f);
+			int seen = 0;
+
+			for (SectionFrame.Section section : f.sections) {
+				for (int i = 0; i < section.count(Layout.KIND_CARRIAGES); i++, seen++) {
+					SectionFrame.Carriage c = section.carriage(i);
+					assertEquals(c.entity() == car ? 0xB03020 : -1, c.colour());
+				}
+			}
+
+			assertEquals(3, seen);
+			push(w, Action.setColour(stop, -1));
+			assertEquals(-1, part(w, stop, Part.STOP).colour());
+
 			Part.RailSignal signal = part(w, first(w, Layout.CLASS_RAIL_SIGNAL).entity().id(), Part.RAIL_SIGNAL);
 			assertTrue(signal.state() >= 0 && signal.state() <= Layout.SIGNAL_OPEN && signal.block() >= 0);
 		}
@@ -190,6 +220,39 @@ class PartTest {
 			assertEquals(new Protos(w).techs.size(), r.techs().size());
 			push(w, Action.setResearch(lab.force(), -1, false));
 			assertEquals(-1, part(w, lab.entity().id(), Part.RESEARCH).current());
+		}
+	}
+
+	@Test
+	void chestsAreSorted() throws Exception {
+		try (NativeWorld w = open("workshop.tps")) {
+			int chest = first(w, Layout.CLASS_CHEST).entity().id();
+			List<EntityDetail.Slot> old = w.queryEntity(chest).inventory(Layout.ROLE_MAIN).slots();
+			assertEquals(List.of(50, 10, 0, 0), old.stream().map(EntityDetail.Slot::count).toList());
+			int item = old.getFirst().item();
+			int quality = old.getFirst().quality();
+			push(w, Action.putStack(chest, Layout.ROLE_MAIN, 3, item, quality, 45));
+			push(w, Action.sort(chest, Layout.ROLE_MAIN));
+			List<EntityDetail.Slot> now = w.queryEntity(chest).inventory(Layout.ROLE_MAIN).slots();
+			assertEquals(List.of(50, 50, 5, 0), now.stream().map(EntityDetail.Slot::count).toList());
+			assertEquals(item, now.get(2).item());
+		}
+	}
+
+	@Test
+	void turretsTellWhatTheyDid() throws Exception {
+		try (NativeWorld w = open("battle.tps")) {
+			for (int t = 0; t < 1500; t++) {
+				w.tick();
+			}
+
+			List<EntityDetail> guns = IntStream.range(0, 2000).mapToObj(w::queryEntity)
+					.filter(d -> d != null && d.entityClass() == Layout.CLASS_TURRET).toList();
+			assertEquals(3, guns.size());
+			long kills = guns.stream().mapToLong(d -> d.fact(Layout.FACT_KILLS, -1)).sum();
+			long dealt = guns.stream().mapToLong(d -> d.fact(Layout.FACT_DAMAGE_DEALT, -1)).sum();
+			assertTrue(kills > 5, kills + " kills");
+			assertTrue(dealt > kills * 65536, dealt + " dealt");
 		}
 	}
 }

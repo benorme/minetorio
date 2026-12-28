@@ -573,17 +573,17 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 
 | Tags | Subsystem | In use |
 |---|---|---|
-| 0..39 | world | actions 0..18, events 0..9, rejects 1..6 |
+| 0..39 | world | actions 0..19, events 0..9, rejects 1..6 |
 | 40..49 | circuits | actions 40..45, event 40 |
-| 50..59 | fluids | action 50, reject 50 |
+| 50..59 | fluids | actions 50 and 51, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
-| 70..79 | rail | actions 70..75, events 70..73 |
+| 70..79 | rail | actions 70..76, events 70..73 |
 | 80..89 | world fixes | rejects 80 and 81 |
 | 90..99 | combat | actions 90..96 (92 to 96 are debug actions), events 90..95, role 90 |
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 25), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 36), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -598,7 +598,15 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 16)
+**Sorting.** `Sort` (19) puts the slots of a chest, hub, landing pad (`MAIN`, `TRASH`) or cargo wagon
+(`MAIN`) in order. Stacks of one item and quality become full ones and at most one that is not, and
+stand by the order of display, then by quality (`SignalProtos::sort_key`; table 21 has the same order,
+so that a host can sort what is its own, such as a player's bag). An item goes to slots with a filter
+for it before free ones, and to slots before the red limit before those behind it. Only if a
+filter was set over something else, and nothing else is free, does an item end up under a filter for
+another. Nothing is lost or made. Arms that wait for a free slot look again. A train at a stop does not take it for loading.
+
+## 12. C ABI (`tp-ffi`, version 25)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -653,7 +661,7 @@ acquire on that view. A frame is a header, a directory of one *section* per 32x3
 | 1 arms | 24 | base, rotation, extension, hand, state |
 | 2 anims | 8 | machines: working, progress, status, power |
 | 3 robots | 32 | position, end of the leg, movement, cargo, state |
-| 4 carriages | 24 | middle, orientation, speed, height |
+| 4 carriages | 36 | middle, orientation, speed, height, bogies, tilt, colour |
 | 5 signals | 8 | state |
 | 6 stalls | 8 | belt pieces whose lanes have stood for 30 ticks; within `item_radius` |
 | 7 creatures | 28 | body and life, prototype, force, position, movement, facing, state, health, next blow |
@@ -683,9 +691,10 @@ the rings along the places it has seen the creature at. Table 22 says of each ki
 is to look like (`LOOK_*`: a bullet, a ray, a flash, spit, flame, a shell, a rocket, or nothing for
 a bite); the importer works that out from what the shot does.
 
-**Chunk query.** 1024 tile ids, then four counted lists: entities (18 bytes, with a `shape` code
+**Chunk query.** 1024 tile ids, then five counted lists: entities (18 bytes, with a `shape` code
 for belt curve, underground end, joined sides, or the way a cliff runs), ore, wires (copper, red,
-green), and track (both ends, their directions and layers, kind). Wires and track that touch
+green), track (both ends, their directions and layers, kind), and the colours of the train stops that
+were painted; painting one is an `EntityChanged`. Wires and track that touch
 several chunks are listed by each. Positions are those of the footprint on its tiles, except for
 trees and all that is inert: trees, rocks and the rims of craters stand off the grid, and are told
 as they stand. The world keeps the ways of its cliffs in a table of their own (`World::cliffs`), read when a chunk is asked for and by nothing
@@ -1090,6 +1099,12 @@ while its network needs none. A reactor's fuel item is a job on the world clock;
 changes when it or a neighbour starts or stops. A berthed fluid wagon is a node joined to the
 pumps that face it.
 
+**Flushing.** `Flush` (51) throws the fluid of a box away, or with `all` that of everything it is
+joined to; box 255 is every box of the entity. The box is numbered as in the entity query. What a
+crafter or drill keeps behind the box goes with it, or it would pour out again. The filter of a pipe
+stays. The statistics do not count it. A box the recipe has no use for does not exist:
+`NotSupported`.
+
 **Cost.** Boilers, turbines and heat connections at work are visited in every tick, since each
 moves something in each; there is nothing about them that could rest. So their visit is kept
 cheap: neighbours in a bank share the answer to the same question (`Bank`), what the boilers of
@@ -1175,6 +1190,9 @@ facing backwards; all that pull give the same share (measured on 9 trains). Trai
 rail crate's clock runs `EPOCH` (2^32) ticks ahead of the world's, so that restored trains can
 have been waiting since before tick 0.
 
+**Colour.** A stop and each carriage may have a colour of their own, `0xRRGGBB` or none, set by
+`SetColour` (76). It is state (saved and in the checksum) and decides nothing.
+
 **Two lines.** The state follows `point_on`, a cubic with the measured ends and lengths. A carriage
 is *shown* on the line the track is drawn along, `shown_on`: integers taken from
 `art/field/track.json`, read by share of the distance, at most 18/256 tile beside the other. Only
@@ -1187,6 +1205,8 @@ decides what may be built beside a curve; it would need a new snapshot version f
 
 **Open differences**
 
+- The importer leaves the colours of stops and locomotives behind, and a train does not take the
+  colour of the stop it goes to.
 - The importer rounds a carriage's air resistance to 1/65536, a thousandth too much for a
   locomotive: up to 0.1 % of speed, seen only on fuels too weak for the top speed.
 - A block is free once a train's last joint and 3 tiles are out of it. In the game that was 3 ticks
@@ -1289,6 +1309,11 @@ there and not the area. It asks for rounds with
 `NeedRounds`, or reports its draw while firing. Projectiles are records with an arrival tick;
 fire and acid are patches that pulse.
 
+A turret counts the enemies it finished off and the health it took off enemies, in `hurt`, through
+which all damage goes; no more is counted than was left. Fire counts for whoever fed it last, a shell
+that lands after its turret is gone for nobody. The tally goes with the turret. The importer starts
+it at zero.
+
 **Damage** is integer health with typed resistances: a flat reduction, then a percentage. Health
 is stored only for damaged bodies and heals in closed form. Death is an effect; the caller
 removes the entity and leaves what the spec names. Gates open when told something approaches
@@ -1363,7 +1388,7 @@ game did, not merely tested.
 
 | Module | What it holds | Checked against the game? |
 |---|---|---|
-| `tp-sim/src/tune.rs` | arms (arrival, lanes, fill wait, overfill), stocks of fuel and packs, drills, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, thrust per unit burnt | arms, crafters, drills and labs yes, tick by tick on recorded boxes (`tp-import/tests/machines.rs` holds the shares that agree); each entry says "Measured" or "VERIFY". Burner arms, moving chest-to-chest swings, loaders and most fluid and circuit entries no |
+| `tp-sim/src/tune.rs` | arms (arrival, lanes, fill wait, overfill), stocks of fuel and packs, drills, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, thrust per unit burnt, which quality comes first in sorting | arms, crafters, drills and labs yes, tick by tick on recorded boxes (`tp-import/tests/machines.rs` holds the shares that agree); each entry says "Measured" or "VERIFY". Burner arms, moving chest-to-chest swings, loaders and most fluid and circuit entries no |
 | `tp-belt/src/geom.rs` | line lengths, side and splitter entry points | yes, partly. Lengths on 180 709 exported pieces; entry points and motion on recorded traces; the splitter queue difference of §7 is open |
 | `tp-rail/src/tuning.rs` | path penalties, re-path interval, search budget, braking factor | no. Penalties are replaced by the player's prototype data; the rest are placeholders |
 | `tp-sim/src/rail.rs`, `mod rule` | overhang, platform footprint, coupling distance, manual trains served, activity rules | only the overhang (73 platforms) |
@@ -1372,7 +1397,7 @@ game did, not merely tested.
 | `tp-fluid/src/share.rs` | what passes between a box and a pipe, how a short pipe is divided | the amounts yes, on recorded boxes tick by tick; the order among machines at one pipe no |
 | the factory as a whole | what every surface makes in ten minutes | yes: `scripts/ten_minutes.py` holds what is reached (§16, `scripts/README.md`) |
 | `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, the share lost with a pipe; how a pump slows (`share.rs`, `narrowed`) | the pumps on ten that ran in the save, not yet in a scene of their own; the rest no |
-| `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | march, stand-off and range on recorded raids (`tp-import/tests/raids.rs`); the rest no |
+| `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting, what a turret is credited with | march, stand-off and range on recorded raids (`tp-import/tests/raids.rs`); the rest no |
 | `tp-import/src/protos/combat.rs` | how triggers, projectiles, fire and spawn tables are read | no |
 | `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | the number of chunks around platforms at rest. Motion, field and pod times are replaced by the game's data on import |
 | `tp-sim`: `beacon.rs`, `robots.rs` | whether idle beacons count; arms fill a roboport to the brim | no (empty beacons counting is seen in an export) |
