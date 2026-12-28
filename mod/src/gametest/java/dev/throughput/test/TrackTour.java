@@ -337,7 +337,8 @@ public final class TrackTour implements FabricClientGameTest {
 	}
 
 	private boolean train(String name, Found f) {
-		look(f.x + 8, 12, f.z + 14, f.x, 0, f.z, 60);
+		// Long enough for the light of all that is near: with the world stopped nothing looks at it again.
+		look(f.x + 8, 12, f.z + 14, f.x, 0, f.z, 200);
 		SectionFrame.Carriage c = null;
 
 		for (int i = 0; i < 900 && c == null; i++) {
