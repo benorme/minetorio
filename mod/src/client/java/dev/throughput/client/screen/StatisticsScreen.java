@@ -955,8 +955,10 @@ public final class StatisticsScreen extends Screen {
 		double could = n.get("could_give_w");
 		double given = n.get("solar_w") + n.get("generated_w");
 		double room = n.get("capacity_j");
-		gauge(g, 0, w, "Satisfaction", met, String.format(Locale.ROOT, "%.0f%%", met * 100), met > 0.999 ? 0xFF5FBF3F : met > 0.5 ? 0xFFE0A030 : 0xFFC03028,
-				"It gets " + Facts.scaled(n.get("used_w"), "W") + " of the " + Facts.scaled(n.get("wanted_w"), "W") + " it wants", n);
+		boolean asked = n.get("wanted_w") > 0;
+		gauge(g, 0, w, "Satisfaction", asked ? met : 0, asked ? String.format(Locale.ROOT, "%.0f%%", met * 100) : "no demand",
+				met > 0.999 ? 0xFF5FBF3F : met > 0.5 ? 0xFFE0A030 : 0xFFC03028,
+				asked ? "It gets " + Facts.scaled(n.get("used_w"), "W") + " of the " + Facts.scaled(n.get("wanted_w"), "W") + " it wants" : "Nothing in it wants electricity now", n);
 		gauge(g, 1, w, "Production", could == 0 ? 0 : given / could, Facts.scaled(given, "W") + " now", 0xFF56B4E9,
 				"Its generators give " + Facts.scaled(given, "W") + " and could give " + Facts.scaled(could, "W"), n);
 		gauge(g, 2, w, "Accumulators", room == 0 ? 0 : n.get("stored_j") / room, room == 0 ? "none" : Facts.scaled(n.get("stored_j"), "J"), 0xFFE69F00,

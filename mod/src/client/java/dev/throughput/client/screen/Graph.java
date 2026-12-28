@@ -263,7 +263,8 @@ final class Graph {
 		List<net.minecraft.network.chat.Component> out = new java.util.ArrayList<>();
 		out.add(net.minecraft.network.chat.Component.literal(ago(Math.max(0, age + this.shift) / 60)));
 		this.lines.stream().filter(l -> value(l.points, age) >= 0).sorted((a, b) -> Double.compare(value(b.points, age), value(a.points, age)))
-				.forEach(l -> out.add(net.minecraft.network.chat.Component.literal(l.name + ": " + print.apply(value(l.points, age))).withColor(l.color & 0xFFFFFF)));
+				.forEach(l -> out.add(net.minecraft.network.chat.Component.literal("\u25A0 ").withColor(l.color & 0xFFFFFF)
+						.append(net.minecraft.network.chat.Component.literal(l.name + ": " + print.apply(value(l.points, age))).withColor(0xE0E0E0))));
 		return out.size() > 1 ? out : null;
 	}
 

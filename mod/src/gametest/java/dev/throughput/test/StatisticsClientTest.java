@@ -171,10 +171,12 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		List<Integer> nets = context.computeOnClient(mc -> screen(mc).networks());
 
 		if (!nets.isEmpty()) {
-			int net = nets.getLast();
+			// The second largest: other than the one shown without being asked, and with something in it.
+			int net = nets.get(Math.min(1, nets.size() - 1));
 			context.runOnClient(mc -> StatisticsScreen.network(net).show());
 			picture(context, "one-network");
 			check(context.computeOnClient(mc -> screen(mc).networks()).equals(List.of(net)), "only the network asked for");
+			check(factoryIsSmall() || context.computeOnClient(mc -> screen(mc).names(0).size() + screen(mc).names(1).size()) > 0, "what is in that network");
 		}
 
 		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
