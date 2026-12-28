@@ -66,6 +66,7 @@ crates/tp-combat   pollution, enemies, turrets, damage (§20)
 crates/tp-space    platforms, routes, rockets and cargo pods (§21; not in the world yet)
 crates/tp-sim      world, entities, inventories, machines, inserters, actions
 crates/tp-import   export bundle -> World (serde lives here)
+crates/tp-land     land made up from a seed: pure functions, no world (§12)
 crates/tp-ffi      C ABI cdylib used by the mod (§12)
 crates/tp-cli      headless: census, check, protos, import, check-world, run, checksum, bench
 exporter/          runs inside the player's Factorio, writes the bundle (§13)
@@ -550,7 +551,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 14)
+## 12. C ABI (`tp-ffi`, version 15)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -917,6 +918,9 @@ game chunk (`OreField`). Lumps stand on it up to 32 blocks from the player (`Dis
 A rock is drawn like a tree and wears one of a few looks by its place (`Wild`, which both sides read). One bumps into
 what is drawn: `art/build.py` works out from model and texture how high each look stands over every quarter of a block
 (`heights`), and a block of the footprint is as high as the rock over it if that covers a third of it (`Volume`).
+Of a tree the same goes for its trunk, whose boxes are enough to tell. A tree stands where the core has it, up to half a tile
+off the middle of its tiles, only held back so far that its trunk stays on them, as no other blocks are its own
+(`Wild.stray`). A rock goes half the way.
 
 *Ore that dwindles.* The core sends an event when a tile is used up, none when it has less: every
 drill at work would send them without end. So the client looks at its cached chunks with ore again in turn, one every

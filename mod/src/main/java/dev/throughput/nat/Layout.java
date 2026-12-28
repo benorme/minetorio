@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 14;
+	public static final int ABI_VERSION = 15;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -386,6 +386,11 @@ public final class Layout {
 	public static final int ROLE_HAND = 16;
 	public static final int ROLE_LANE = 17;
 	public static final int ANY_SLOT = 0xFFFF;
+
+	public static final int LAND_SETTINGS = 68;
+	public static final int LAND_KINDS = 6;
+	public static final int LAND_PATCH = 24;
+	public static final int LAND_WELL = 12;
 
 	public static final int TABLE_TILES = 0;
 	public static final int TABLE_ITEMS = 1;

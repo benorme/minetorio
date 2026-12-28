@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 14;
+pub const ABI_VERSION: u32 = 15;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -705,6 +705,18 @@ pub const ROLE_CARGO: u8 = 100;
 pub const ROLE_HAND: u8 = 16;
 pub const ROLE_LANE: u8 = 17;
 pub const ANY_SLOT: u16 = u16::MAX;
+
+// ---- land made up from a seed. Lengths are tiles from where a player starts. ----
+/// Settings: seed u64, then frequency u16, size u16, richness u16 (each 256 on
+/// an ordinary map) for each of the kinds, water, trees, cliffs and nests
+pub const LAND_SETTINGS: usize = 68;
+/// iron-ore, copper-ore, coal, stone, uranium-ore, crude-oil, numbered from 0
+pub const LAND_KINDS: usize = 6;
+/// id u64, x i32, z i32 (the middle), reach i32, kind u8, first u8 (one of
+/// those a player begins with), pad u16
+pub const LAND_PATCH: usize = 24;
+/// x i32, z i32 (the middle), percent u32 (of a usual yield)
+pub const LAND_WELL: usize = 12;
 
 // ---- prototype tables: count u32, then per row: row_len u16 (bytes after this
 // field), name_len u16, name, fields. Row index is the id. Skip unknown tails.

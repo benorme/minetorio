@@ -34,6 +34,16 @@ public final class NativeWorld implements AutoCloseable {
 		}
 	}
 
+	static Native library() {
+		Native l = lib;
+
+		if (l == null) {
+			throw new IllegalStateException("The native core is not loaded");
+		}
+
+		return l;
+	}
+
 	private NativeWorld(MemorySegment handle) {
 		this.handle = handle;
 	}
