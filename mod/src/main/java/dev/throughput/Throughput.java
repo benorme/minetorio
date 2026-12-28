@@ -1,5 +1,6 @@
 package dev.throughput;
 
+import com.mojang.serialization.Codec;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
@@ -8,9 +9,12 @@ import dev.throughput.sim.ActionPayload;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.FieldBlock;
+import dev.throughput.world.FieldFeature;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.GalleryGenerator;
 import dev.throughput.world.GroundBlock;
+import dev.throughput.world.Ore;
 import dev.throughput.world.OreBlock;
 import dev.throughput.world.PartBlock;
 import dev.throughput.world.Scale;
@@ -18,11 +22,14 @@ import dev.throughput.world.SimChunkGenerator;
 import dev.throughput.world.SimMenu;
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
-import com.mojang.serialization.Codec;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
@@ -39,8 +46,8 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
@@ -59,6 +66,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import org.slf4j.Logger;
@@ -86,6 +94,8 @@ public final class Throughput implements ModInitializer {
 			BlockBehaviour.Properties.of().noOcclusion().pushReaction(PushReaction.IMMOVEABLE).mapColor(s -> s.getValue(PartBlock.LOOK).map));
 	public static final Block ORE = block("ore", OreBlock::new, -1,
 			BlockBehaviour.Properties.of().noOcclusion().noCollision().replaceable().pushReaction(PushReaction.POPPED).mapColor(s -> s.getValue(PartBlock.LOOK).map));
+	/** The ground of the fields of ore in ordinary worlds. */
+	public static final Map<Ore, FieldBlock> FIELDS = fields();
 	/** Indexed by the {@code GROUND_*} codes of the C ABI. */
 	public static final List<Block> GROUND = List.of(
 			ground("soil", MapColor.DIRT),
@@ -106,6 +116,21 @@ public final class Throughput implements ModInitializer {
 
 	private static Block ground(String name, MapColor color) {
 		return block("ground_" + name, GroundBlock::new, -1, BlockBehaviour.Properties.of().pushReaction(PushReaction.IMMOVEABLE).mapColor(color));
+	}
+
+	private static Map<Ore, FieldBlock> fields() {
+		Map<Ore, FieldBlock> out = new EnumMap<>(Ore.class);
+
+		for (Ore ore : Ore.values()) {
+			ResourceKey<Block> key = ResourceKey.create(Registries.BLOCK, id(ore.resource + "_field"));
+			// Nothing blows one up. A pickaxe gets out what it would of a block of Minecraft's of the same ore, if there is one.
+			BlockBehaviour.Properties props = BlockBehaviour.Properties.of().strength(ore.like == null ? -1 : 3, 3_600_000).requiresCorrectToolForDrops()
+					.pushReaction(PushReaction.IMMOVEABLE).mapColor(ore.map).setId(key);
+			props = ore.like == null ? props.noLootTable() : props.overrideLootTable(ore.like.getLootTable());
+			out.put(ore, Registry.register(BuiltInRegistries.BLOCK, key, new FieldBlock(props, ore)));
+		}
+
+		return out;
 	}
 
 	private static Block block(String name, Function<BlockBehaviour.Properties, Block> make, float hardness, BlockBehaviour.Properties props) {
@@ -204,6 +229,9 @@ public final class Throughput implements ModInitializer {
 
 		Registry.register(BuiltInRegistries.CHUNK_GENERATOR, id("sim"), SimChunkGenerator.CODEC);
 		Registry.register(BuiltInRegistries.CHUNK_GENERATOR, id("gallery"), GalleryGenerator.CODEC);
+		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("ore_field"), FieldFeature.CODEC);
+		// In a step that Minecraft has nothing in, or everything it does in that would come out in other places.
+		BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(), GenerationStep.Decoration.STRONGHOLDS, ResourceKey.create(Registries.PLACED_FEATURE, id("ore_field")));
 		CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) -> TpCommands.register(dispatcher));
 
 		PayloadTypeRegistry.serverboundPlay().register(ActionPayload.TYPE, ActionPayload.CODEC);
