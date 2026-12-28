@@ -27,7 +27,7 @@ final class AltMarks {
 	private static final int PICTURE = 1;
 	private static final int LETTER = 2;
 	private static final int ARROW = 3;
-	private static final int NOTCHES = 4;
+	private static final int DIAMOND = 4;
 	private static final int STRIKE = 5;
 	private static final int PLATE = 6;
 	/** What an arrow does at its end. */
@@ -39,6 +39,9 @@ final class AltMarks {
 	/** As the screens have them. */
 	private static final int AMBER = 0xFFE0A030;
 	private static final int TEXT = 0xFFE8E4D8;
+	/** Of better quality: neither the shape nor the colour of the bars by which icons tell a fast belt from a slow one. */
+	private static final int VIOLET = 0xFFC9A0FF;
+	private static final int UNDER_VIOLET = 0xFF2A2433;
 	private static final int RED = 0xE0D03A30;
 	/** Over what is switched off. */
 	private static final int DIM = 0x90000000;
@@ -145,12 +148,10 @@ final class AltMarks {
 			says(parts[Layout.MARK_SAYS].text(), main.isEmpty() ? 0 : low - 0.6f);
 		}
 
-		int better = notches(e.quality());
-
-		if (better > 0 && !main.isEmpty()) {
-			// Its own quality, beside what it makes.
-			spot(-1.75f, -0.95f, 0.1f * better, 0.16f, 0.3f, 0.5f);
-			put(-1.75f, -0.95f, 0.13f * better, 0.2f, 0, 0, 1, 1, NOTCHES, better, 0.5f, AMBER);
+		if (steps(e.quality()) > 0 && !main.isEmpty()) {
+			// Its own, beside what it makes.
+			spot(-1.75f, -0.8f, 0.4f, 0.25f, 0.35f, 0.7f);
+			quality(e.quality(), -2.25f, -1.1f, 0.7f);
 		}
 	}
 
@@ -285,9 +286,23 @@ final class AltMarks {
 
 	// ---- one picture ----
 
-	private int notches(int quality) {
+	/** How far above the ordinary. */
+	private int steps(int quality) {
 		return quality < 0 || quality == this.protos.baseQuality || quality >= this.protos.qualities.size() ? 0
 				: Math.clamp(this.protos.qualities.get(quality).level(), 1, 5);
+	}
+
+	/** A diamond for each step, up to three in a row, from the lower left corner of a picture. */
+	private void quality(int quality, float x, float y, float half) {
+		float px = half / 8;
+
+		for (int part = 0; part < 2; part++) {
+			float size = (part == 0 ? 2.7f : 1.7f) * px;
+
+			for (int i = 0; i < steps(quality); i++) {
+				put(x + (2.4f + i % 3 * 3.4f) * px, y + (2.2f + i / 3 * 3.4f) * px, size, size, 0, 0, 1, 1, DIAMOND, 0, half, part == 0 ? UNDER_VIOLET : VIOLET);
+			}
+		}
 	}
 
 	private void icon(Marks.Mark m, float x, float y, float half) {
@@ -318,11 +333,7 @@ final class AltMarks {
 		}
 		}
 
-		int better = notches(quality);
-
-		if (better > 0) {
-			put(x - half + 0.17f * half * better, y - half * 0.78f, 0.17f * half * better, half * 0.22f, 0, 0, 1, 1, NOTCHES, better, half, AMBER);
-		}
+		quality(quality, x - half, y - half, half);
 
 		if (m.leave() && !off) {
 			put(x, y, half, half, 0, 0, 1, 1, STRIKE, 0, half, RED);

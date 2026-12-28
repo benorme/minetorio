@@ -51,8 +51,7 @@ void main() {
     } else if (kind == 3) {
         color.a *= arrow(local, fract(form.z) * 4.0);
     } else if (kind == 4) {
-        float at = (local.x * 0.5 + 0.5) * form.z;
-        color.a *= step(fract(at), 0.68);
+        color.a *= inside(abs(local.x) + abs(local.y) - 1.0);
     } else if (kind == 5) {
         color.a *= inside(abs(local.x - local.y) - 0.22);
     }

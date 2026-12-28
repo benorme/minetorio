@@ -209,7 +209,8 @@ if (project.hasProperty('factory')) {
 // as a player has it and not in step with a test. `-Pdistance=16` for a nearer horizon,
 // `-Pherd=100,400` for so many made-up creatures instead, and `-Plook=x,z,up,down,turn;...`
 // for a series of pictures from places of your own: tiles, blocks, degrees. With `-Palt=true`
-// those are measured without the Alt view, with it and without again. `-Pmods=<jar or folder>`
+// those are measured without the Alt view, with it and without again, and with `-Pgrades=true`
+// what stands there gets better qualities first. `-Pmods=<jar or folder>`
 // adds other mods; a shader pack is chosen in `run/view/config/iris.properties`.
 if (project.hasProperty('world')) {
 	loom.runs.create('view') {
@@ -226,6 +227,7 @@ if (project.hasProperty('world')) {
 		if (project.hasProperty('look')) {
 			vmArg "-Dthroughput.view.look=${project.property('look')}"
 			vmArg "-Dthroughput.view.alt=${project.findProperty('alt') ?: false}"
+			vmArg "-Dthroughput.view.grades=${project.findProperty('grades') ?: false}"
 		}
 
 		if (project.hasProperty('mods')) {

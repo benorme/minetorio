@@ -14,7 +14,7 @@ layout(location = 0) in vec2 Corner;
 layout(location = 1) in vec4 Anchor;    // w: blocks its machine reaches towards the camera
 layout(location = 2) in vec4 Place;     // middle and half its size, in units
 layout(location = 3) in vec4 Picture;   // corners of its picture; of a spot, half the size of what is in full
-layout(location = 4) in vec4 Form;      // blocks to a unit; what it is; its turn, or how many; half the size it fades by
+layout(location = 4) in vec4 Form;      // blocks to a unit; what it is; its turn; half the size it fades by
 layout(location = 5) in vec4 Tint;
 
 layout(location = 0) out vec2 texCoord0;
