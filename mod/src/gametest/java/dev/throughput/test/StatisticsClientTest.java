@@ -5,11 +5,17 @@ import dev.throughput.Throughput;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.client.screen.StatisticsScreen.Tab;
+import dev.throughput.nat.ChunkData;
+import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Surfaces;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Function;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -30,6 +36,53 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		return mc.gui.screen() instanceof StatisticsScreen s ? s : null;
 	}
 
+	private static void picture(ClientGameTestContext context, String name) {
+		context.waitFor(mc -> screen(mc).ready(), 400);
+		context.waitTicks(5);
+		context.takeScreenshot(TestScreenshotOptions.of("statistics-" + name).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
+	}
+
+	/** Takes away one machine of every kind near the middle, and builds every second again. */
+	private static void rebuild(SimHost host) {
+		Map<Integer, ChunkData.Entity> found = new TreeMap<>();
+
+		for (int cz = -8; cz < 8; cz++) {
+			for (int cx = -8; cx < 8; cx++) {
+				for (ChunkData.Entity e : host.chunk(0, cx, cz).data().entities) {
+					found.putIfAbsent(e.proto(), e);
+				}
+			}
+		}
+
+		List<ChunkData.Entity> some = found.values().stream().limit(12).toList();
+		some.forEach(e -> host.tell(Action.mine(e.id())));
+
+		for (int i = 0; i < some.size(); i += 2) {
+			ChunkData.Entity e = some.get(i);
+			host.tell(Action.build(0, e.proto(), e.x(), e.z(), e.dir(), host.protos().baseQuality, 0));
+		}
+	}
+
+	/** Moves the mouse to a place given in the menu's pixels. */
+	private static void point(ClientGameTestContext context, Function<StatisticsScreen, int[]> where) {
+		double[] at = context.computeOnClient(mc -> {
+			int[] p = where.apply(screen(mc));
+			double k = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
+			return new double[] {p[0] * k, p[1] * k};
+		});
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTicks(3);
+	}
+
+	private static void size(ClientGameTestContext context, int w, int h, int scale) {
+		context.getInput().resizeWindow(w, h);
+		context.runOnClient(mc -> {
+			mc.options.guiScale().set(scale);
+			mc.resizeGui();
+		});
+		context.waitTicks(5);
+	}
+
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		if (!Which.runs(this, false)) {
@@ -46,9 +99,18 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 			check(game.getServer().computeOnServer(s -> SimHost.active() != null), "the world must open");
 			game.getServer().runCommand("execute as @a run throughput goto " + game.getServer().computeOnServer(s -> SimHost.active().protos().surfaces.getFirst().name()));
 			context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null, 1200);
+			game.getServer().runOnServer(s -> rebuild(SimHost.active()));
 			context.waitTicks(100);
-			context.getInput().pressKey(InputConstants.KEY_K);
+			// The game's own key for Other Players is the same one: with Shift it stays that.
+			context.getInput().holdShift();
+			context.getInput().pressKey(InputConstants.KEY_P);
+			context.waitTicks(3);
+			context.getInput().releaseShift();
+			check(context.computeOnClient(mc -> mc.gui.screen() == null), "Shift and the key must leave it to the game");
+			context.getInput().pressKey(InputConstants.KEY_P);
 			context.waitFor(mc -> screen(mc) != null, 40);
+
+			context.getInput().setCursorPos(0, 0);
 
 			for (Tab t : Tab.values()) {
 				context.runOnClient(mc -> screen(mc).open(t));
@@ -56,17 +118,60 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 				context.waitTicks(5);
 				int[] n = context.computeOnClient(mc -> screen(mc).lengths());
 				Throughput.LOG.info("STATISTICS {}: {} lines", t, Arrays.toString(n));
-				context.takeScreenshot(TestScreenshotOptions.of("statistics-" + t.name().toLowerCase(Locale.ROOT)).disableCounterPrefix()
-						.withDestinationDir(Path.of("../../../run/screenshots")));
+				picture(context, t.name().toLowerCase(Locale.ROOT));
+
+				if (t == Tab.MACHINES) {
+					check(n[0] > 0 && n[1] > 0, "what was built and what was taken away must both be there");
+				}
 
 				if (t == Tab.ITEMS) {
 					check(n[0] > 0, "something must have been made");
 				}
 			}
 
-			context.getInput().pressKey(InputConstants.KEY_K);
+			choosing(context);
+			sizes(context);
+			context.getInput().pressKey(InputConstants.KEY_P);
 			context.waitTicks(2);
 			check(context.computeOnClient(mc -> mc.gui.screen() == null), "the key must close it too");
 		}
+	}
+
+	/** A row that is pointed at, lines taken out of the graph and put back, and what stands under the mouse in the graph. */
+	private static void choosing(ClientGameTestContext context) {
+		context.runOnClient(mc -> screen(mc).open(Tab.FLUIDS));
+		context.waitFor(mc -> screen(mc).ready(), 400);
+
+		if (context.computeOnClient(mc -> screen(mc).lengths()[0]) < 2) {
+			return;
+		}
+
+		int before = context.computeOnClient(mc -> screen(mc).drawn());
+		point(context, s -> s.rowAt(0, 0));
+		picture(context, "row");
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		context.waitTicks(20);
+		check(context.computeOnClient(mc -> screen(mc).drawn()) == before - 1, "a right click must take one line out of the graph");
+		point(context, s -> s.graphAt(0));
+		picture(context, "without-the-largest");
+		point(context, s -> s.rowAt(0, 1));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(20);
+		check(context.computeOnClient(mc -> screen(mc).drawn()) == before - 2, "a click must take one more out of it");
+		context.getInput().setCursorPos(0, 0);
+	}
+
+	/** The graphs are drawn in the pixels of the window: no scale of the menu may make them coarse. */
+	private static void sizes(ClientGameTestContext context) {
+		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
+
+		for (int[] w : new int[][] {{1280, 800}, {3024, 1898}}) {
+			for (int scale = 0; scale <= 3; scale++) {
+				size(context, w[0], w[1], scale);
+				picture(context, w[0] + "-scale-" + (scale == 0 ? "auto" : scale));
+			}
+		}
+
+		size(context, 1280, 800, 0);
 	}
 }

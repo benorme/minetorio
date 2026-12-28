@@ -3,9 +3,11 @@ package dev.throughput.client.screen;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.render.ItemIcons;
+import dev.throughput.world.Surfaces;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -20,11 +22,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -48,17 +52,18 @@ public final class StatisticsScreen extends Screen {
 	private static final int PLAIN_BAR = 0xFF9A9A9A;
 	private static final List<String> SPANS = List.of("5s", "1m", "10m", "1h", "10h", "50h", "250h", "1000h", "all");
 	private static final List<String> SPAN_NAMES = List.of("5 s", "1 min", "10 min", "1 h", "10 h", "50 h", "250 h", "1000 h", "All");
+	private static final double[] TICKS = {300, 3600, 36_000, 216_000, 2_160_000, 10_800_000, 54_000_000, 216_000_000};
 	private static final int ALL = 8;
 	private static final String EVERYWHERE = "all";
 
 	/** {@code left} and {@code right} are what the core calls its two sides; {@code made} and {@code used} what we call them. */
 	public enum Tab {
-		ITEMS("items", "Items", "made", "Made", "used", "Used"),
-		FLUIDS("fluids", "Fluids", "made", "Made", "used", "Used"),
+		ITEMS("items", "Items", "made", "Production", "used", "Consumption"),
+		FLUIDS("fluids", "Fluids", "made", "Production", "used", "Consumption"),
 		MACHINES("machines", "Buildings", "built", "Built", "removed", "Removed"),
-		POWER("power", "Electricity", "used", "Used by", "given", "Given by"),
 		POLLUTION("pollution", "Pollution", "given_off", "Given off by", "taken_in", "Taken in by"),
 		KILLS("kills", "Kills", "killed", "Killed", "lost", "Lost"),
+		POWER("power", "Electricity", "used", "Consumption", "given", "Production"),
 		SCIENCE("science", "Science", "done", "Units researched", "", ""),
 		IDLE("idle", "Machines standing still", "", "", "", "");
 
@@ -113,17 +118,20 @@ public final class StatisticsScreen extends Screen {
 		}
 	}
 
-	/** The course of one line, a value a point, in what the lists show a minute (or watts). */
-	private record Course(double[][] side) {
-	}
-
 	// What was chosen stays for the next time.
 	private static Tab tab = Tab.ITEMS;
 	private static int span = 2;
 	private static String surface = EVERYWHERE;
+	/** The planet the player stood on when it was last opened: another one is shown first when they have moved on. */
+	private static String stood = "";
 	private static String quality = "sum";
 	private static String search = "";
 	private static final Map<Tab, Set<String>> chosen = new EnumMap<>(Tab.class);
+
+	/** The only network looked at, or -1. */
+	private int net = -1;
+	/** The search was not typed by the player and is not kept for the next time. */
+	private boolean sought;
 
 	private int left;
 	private int top;
@@ -131,14 +139,16 @@ public final class StatisticsScreen extends Screen {
 	private int high;
 	private List<String> surfaces = List.of(EVERYWHERE);
 	private List<String> qualities = List.of("sum", "each");
+	/** Ours. The losses of the creatures are not among them. */
+	private String force = "";
 	private List<Row> rows = List.of();
 	private List<Idle> idle = List.of();
 	private List<Net> nets = List.of();
 	private Set<String> free = Set.of();
-	private Map<String, Course> courses = Map.of();
-	private double pointTicks = 1;
-	private double lastTicks = 1;
-	private double ticks;
+	private final Graph[] graphs = {new Graph(), new Graph()};
+	/** Of a line in the graph, by its row. */
+	private Map<String, Integer> colors = Map.of();
+	private boolean drawn;
 	private boolean told;
 	private String trouble = "";
 	/** Answers to questions of before the last change are passed over. */
@@ -146,15 +156,49 @@ public final class StatisticsScreen extends Screen {
 	private int waiting;
 	private int clock;
 	private final int[] scrolled = new int[2];
+	private List<Dropdown<?>> choices = List.of();
+	/** The row under the mouse as of the last frame. */
+	private String pointed = "";
 
 	public StatisticsScreen() {
 		super(Component.literal("Statistics"));
 	}
 
-	/** Opens on a page of its own choice. */
+	/** Whether the server this player is on has a factory to ask. */
+	public static boolean answered() {
+		return Asking.possible();
+	}
+
+	/** Opens on a page of its own choice, whatever was looked at last. */
 	public static StatisticsScreen at(Tab which) {
 		tab = which;
 		return new StatisticsScreen();
+	}
+
+	/** The electricity of one network alone. */
+	public static StatisticsScreen network(int net) {
+		StatisticsScreen s = at(Tab.POWER);
+		s.net = net;
+		return s;
+	}
+
+	/** On a page with only what is called {@code words} in it, as if they had been typed into the search. */
+	public static StatisticsScreen find(Tab which, String words) {
+		StatisticsScreen s = at(which);
+		s.sought = true;
+		search = words;
+		return s;
+	}
+
+	/** Shows it in place of whatever is open; a machine's own screen is closed as the game wants it. */
+	public void show() {
+		Minecraft mc = Minecraft.getInstance();
+
+		if (mc.gui.screen() instanceof AbstractContainerScreen<?> && mc.player != null) {
+			mc.player.closeContainer();
+		}
+
+		mc.gui.setScreen(this);
 	}
 
 	// ---- asking ----
@@ -164,7 +208,12 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private String question() {
-		return "kind=" + tab.kind + "&span=" + SPANS.get(span) + "&surface=" + word(surface) + (tab == Tab.ITEMS ? "&quality=" + word(quality) : "");
+		String ours = this.force.isEmpty() ? "" : "&force=" + word(this.force);
+		return "kind=" + tab.kind + ours + "&span=" + SPANS.get(span) + "&surface=" + word(alone() ? EVERYWHERE : surface) + (alone() ? "&net=" + this.net : "") + (tab == Tab.ITEMS ? "&quality=" + word(quality) : "");
+	}
+
+	private boolean alone() {
+		return tab == Tab.POWER && this.net >= 0;
 	}
 
 	private void changed() {
@@ -173,7 +222,10 @@ public final class StatisticsScreen extends Screen {
 		this.rows = List.of();
 		this.idle = List.of();
 		this.nets = List.of();
-		this.courses = Map.of();
+		this.colors = Map.of();
+		this.drawn = false;
+		this.graphs[0].clear();
+		this.graphs[1].clear();
 		this.told = false;
 		this.scrolled[0] = this.scrolled[1] = 0;
 		ask();
@@ -206,13 +258,16 @@ public final class StatisticsScreen extends Screen {
 		List<String> lines = lines();
 
 		if (lines.isEmpty() || span == ALL) {
-			this.courses = Map.of();
+			this.drawn = true;
+			this.graphs[0].clear();
+			this.graphs[1].clear();
+			this.colors = Map.of();
 			return;
 		}
 
 		int mine = this.round;
 		this.waiting++;
-		String names = lines.stream().map(k -> k.substring(0, k.lastIndexOf('/'))).distinct().filter(n -> !odd(n)).map(StatisticsScreen::word).collect(Collectors.joining(","));
+		String names = lines.stream().map(k -> k.substring(0, k.lastIndexOf('/'))).distinct().map(StatisticsScreen::word).collect(Collectors.joining(","));
 		Asking.ask(question() + "&points=1&names=" + names, (told, why) -> {
 			if (mine != this.round) {
 				return;
@@ -221,38 +276,58 @@ public final class StatisticsScreen extends Screen {
 			this.waiting--;
 
 			if (told != null) {
-				this.pointTicks = told.get("point_ticks").getAsDouble();
-				this.lastTicks = told.get("last_point_ticks").getAsDouble();
-				Map<String, Course> all = new HashMap<>();
-
-				for (JsonElement e : told.getAsJsonArray("rows")) {
-					JsonObject o = e.getAsJsonObject();
-					JsonObject points = o.getAsJsonObject("points");
-					double[][] side = new double[2][];
-
-					for (int i = 0; i < 2; i++) {
-						side[i] = points != null && !tab.side[i].isEmpty() && points.has(tab.side[i]) ? rates(points.getAsJsonArray(tab.side[i])) : new double[0];
-					}
-
-					all.put(text(o, "name") + "/" + text(o, "quality"), new Course(side));
-				}
-
-				this.courses = all;
+				draw(told, lines);
 			}
 		});
 	}
 
-	/** Things that are not prototypes and so cannot be asked for by name. */
+	private void draw(JsonObject told, List<String> lines) {
+		double step = told.get("point_ticks").getAsDouble();
+		double last = told.get("last_point_ticks").getAsDouble();
+		Map<String, JsonObject> points = new HashMap<>();
+		Map<String, Integer> colors = new HashMap<>();
+
+		for (JsonElement e : told.getAsJsonArray("rows")) {
+			JsonObject o = e.getAsJsonObject();
+
+			if (o.has("points")) {
+				points.put(text(o, "name") + "/" + text(o, "quality"), o.getAsJsonObject("points"));
+			}
+		}
+
+		for (int i = 0; i < lines.size(); i++) {
+			colors.put(lines.get(i), LINES[i % LINES.length]);
+		}
+
+		for (int s = 0; s < tab.sides(); s++) {
+			List<Graph.Line> all = new ArrayList<>();
+
+			for (Row r : shown(s)) {
+				JsonObject p = colors.containsKey(r.key()) ? points.get(r.key()) : null;
+
+				if (p != null && p.has(tab.side[s])) {
+					all.add(new Graph.Line(colors.get(r.key()), r.label, rates(p.getAsJsonArray(tab.side[s]), step, last)));
+				}
+			}
+
+			this.graphs[s].set(told.get("tick").getAsDouble(), step, last, TICKS[span], span == 0 ? 30 : span == 1 ? 8 : 1, all);
+		}
+
+		this.colors = colors;
+		this.drawn = true;
+	}
+
+	/** Things that are not prototypes. */
 	private static boolean odd(String name) {
 		return tab == Tab.POLLUTION && Set.of("tiles", "trees", "nests").contains(name) || tab == Tab.POWER && name.equals("accumulators");
 	}
 
-	private double[] rates(JsonArray a) {
+	private static double[] rates(JsonArray a, double step, double last) {
 		double[] v = new double[a.size()];
 		double unit = tab == Tab.POWER ? 60 : 3600;
 
 		for (int i = 0; i < v.length; i++) {
-			v[i] = a.get(i).getAsDouble() * unit / (i == v.length - 1 ? this.lastTicks : this.pointTicks);
+			v[i] = a.get(i).getAsDouble() * unit / (i == v.length - 1 ? last : step);
 		}
 
 		return v;
@@ -268,7 +343,6 @@ public final class StatisticsScreen extends Screen {
 
 	private void read(JsonObject told) {
 		this.told = true;
-		this.ticks = number(told, "ticks");
 
 		if (tab == Tab.IDLE) {
 			this.idle = told.getAsJsonArray("rows").asList().stream().map(e -> idle(e.getAsJsonObject())).toList();
@@ -366,6 +440,15 @@ public final class StatisticsScreen extends Screen {
 		return String.format(Locale.ROOT, v >= 100 ? "%.0f" : v >= 10 ? "%.1f" : "%.2f", v);
 	}
 
+	/** Of what happens one by one, how many there were says more than how many a minute. */
+	private static boolean counted() {
+		return tab == Tab.MACHINES || tab == Tab.KILLS;
+	}
+
+	private static String shown(Row r, int side) {
+		return counted() ? amount(r.sum[side]) : rate(r.rate[side]);
+	}
+
 	private static String rate(double v) {
 		return tab == Tab.POWER ? amount(v) : amount(v) + "/min";
 	}
@@ -374,74 +457,77 @@ public final class StatisticsScreen extends Screen {
 
 	@Override
 	protected void init() {
-		this.wide = Math.min(this.width - 16, 420);
-		this.high = Math.min(this.height - TAB_ROOM - 12, 290);
+		this.wide = Math.min(this.width - 16, Math.max(420, Math.min(720, this.width * 3 / 4)));
+		this.high = Math.min(this.height - TAB_ROOM - 12, Math.max(300, Math.min(560, this.height * 4 / 5)));
 		this.left = (this.width - this.wide) / 2;
 		this.top = (this.height - this.high - TAB_ROOM) / 2 + TAB_ROOM;
-		int x = this.left + this.wide - EDGE;
-
-		EditBox find = new EditBox(this.font, x - 86, this.top + 6, 86, 14, Component.literal("Search"));
+		int right = this.left + this.wide - EDGE;
+		addRenderableWidget(Button.builder(Component.literal("x"), b -> onClose()).bounds(right - 14, this.top + 5, 14, 14).tooltip(Component.literal("Close")).build());
+		EditBox find = new EditBox(this.font, right - 14 - 4 - 90, this.top + 5, 90, 14, Component.literal("Search"));
 		find.setHint(Component.literal("Search...").withStyle(EditBox.SEARCH_HINT_STYLE));
 		find.setValue(search);
 		find.setResponder(s -> {
+			this.sought &= s.equals(search);
 			search = s;
 			this.scrolled[0] = this.scrolled[1] = 0;
 		});
 		addRenderableWidget(find);
-		x -= 90;
-
-		if (tab == Tab.ITEMS) {
-			String now = this.qualities.contains(quality) ? quality : "sum";
-			addRenderableWidget(CycleButton.<String>builder(q -> Component.literal(q.equals("sum") ? "All qualities" : q.equals("each") ? "By quality"
-					: Names.of(Names.Kind.QUALITY, q).getString()), now).withValues(this.qualities).displayOnlyValue().create(x - 80, this.top + 5, 80, 16,
-							Component.literal("Quality"), (b, q) -> {
-								quality = q;
-								changed();
-							}));
-			x -= 84;
-		}
-
-		String here = this.surfaces.contains(surface) ? surface : EVERYWHERE;
-		addRenderableWidget(CycleButton.<String>builder(s -> Component.literal(place(s)), here).withValues(this.surfaces).displayOnlyValue().create(x - 84, this.top + 5, 84, 16,
-				Component.literal("Planet"), (b, s) -> {
-					surface = s;
-					changed();
-				}));
+		int x = this.left + EDGE;
 
 		if (tab != Tab.IDLE) {
-			int each = (this.wide - 2 * EDGE + 2) / SPANS.size();
-
 			for (int i = 0; i < SPANS.size(); i++) {
 				int k = i;
-				Button b = Button.builder(Component.literal(SPAN_NAMES.get(i)), p -> {
+				int w = this.font.width(SPANS.get(i)) + 8;
+				Button b = Button.builder(Component.literal(i == ALL ? "All" : SPANS.get(i)), p -> {
 					span = k;
 					rebuildWidgets();
 					changed();
-				}).bounds(this.left + EDGE + i * each, spansAt(), each - 2, 14).build();
+				}).bounds(x, this.top + 23, w, 14).tooltip(Component.literal(i == ALL ? "Since the beginning" : "The last " + SPAN_NAMES.get(i))).build();
 				b.active = i != span;
 				addRenderableWidget(b);
+				x += w + 1;
 			}
 		}
+
+		List<Dropdown<?>> all = new ArrayList<>();
+		int room = right - x - 5;
+		int each = Math.min(110, tab == Tab.ITEMS ? (room - 3) / 2 : room);
+		String here = this.surfaces.contains(surface) ? surface : EVERYWHERE;
+		all.add(new Dropdown<>(right - each, this.top + 23, each, 14, "Which planet or platform", this.surfaces, here, StatisticsScreen::place, s -> {
+			surface = s;
+			this.net = -1;
+			rebuildWidgets();
+			changed();
+		}));
+
+		if (tab == Tab.ITEMS) {
+			String now = this.qualities.contains(quality) ? quality : "sum";
+			all.add(new Dropdown<>(right - 2 * each - 3, this.top + 23, each, 14, "Which quality", this.qualities, now,
+					q -> q.equals("sum") ? "All qualities" : q.equals("each") ? "Each by itself" : Names.of(Names.Kind.QUALITY, q).getString(), q -> {
+						quality = q;
+						rebuildWidgets();
+						changed();
+					}));
+		}
+
+		this.choices = all;
+		all.forEach(d -> addRenderableWidget(d.button));
 	}
 
 	private int graphAt() {
-		return this.top + (tab == Tab.POWER ? 52 : 35);
+		return this.top + (tab == Tab.POWER ? 70 : 52);
 	}
 
 	private int graphHigh() {
-		return Math.max(36, (this.high - 60) * 3 / 10);
-	}
-
-	private int spansAt() {
-		return graphAt() + graphHigh() + 3;
+		return Math.max(40, this.high * (this.high < 300 ? 28 : 36) / 100);
 	}
 
 	private int listAt() {
-		return tab == Tab.IDLE ? this.top + 26 : spansAt() + 18;
+		return tab == Tab.IDLE ? this.top + 42 : graphAt() + graphHigh() + 11;
 	}
 
 	private int fit() {
-		return Math.max(1, (this.top + this.high - 7 - listAt()) / ROW);
+		return Math.max(1, (this.top + this.high - 6 - listAt()) / ROW);
 	}
 
 	private int sideWide() {
@@ -457,9 +543,20 @@ public final class StatisticsScreen extends Screen {
 		super.added();
 		Asking.ask("kind=world", (told, why) -> {
 			if (told != null) {
-				this.surfaces = Stream.concat(Stream.of(EVERYWHERE), told.getAsJsonArray("surfaces").asList().stream().map(JsonElement::getAsString)).distinct().toList();
+				List<String> known = told.getAsJsonArray("surfaces").asList().stream().map(JsonElement::getAsString).toList();
+				this.surfaces = Stream.concat(Stream.of(EVERYWHERE), known.stream()).distinct().toList();
 				this.qualities = Stream.concat(Stream.of("sum", "each"), told.getAsJsonArray("qualities").asList().stream().map(JsonElement::getAsString)
 						.filter(q -> !q.contains("unknown"))).toList();
+				List<JsonElement> forces = told.getAsJsonArray("forces").asList();
+				this.force = forces.isEmpty() ? "" : forces.getFirst().getAsString();
+				int at = this.minecraft.level == null ? -1 : Surfaces.of(this.minecraft.level);
+				String here = at >= 0 && at < known.size() ? known.get(at) : "";
+
+				if (!here.isEmpty() && !here.equals(stood)) {
+					surface = here;
+				}
+
+				stood = here;
 
 				if (!this.surfaces.contains(surface)) {
 					surface = EVERYWHERE;
@@ -475,6 +572,7 @@ public final class StatisticsScreen extends Screen {
 	@Override
 	public void removed() {
 		super.removed();
+		search = this.sought ? "" : search;
 		Asking.forget();
 	}
 
@@ -508,7 +606,7 @@ public final class StatisticsScreen extends Screen {
 		Set<String> out = new LinkedHashSet<>();
 
 		for (int s = 0; s < tab.sides(); s++) {
-			shown(s).stream().filter(r -> !odd(r.name)).limit(MOST_LINES / tab.sides()).forEach(r -> out.add(r.key()));
+			shown(s).stream().limit(MOST_LINES / tab.sides()).forEach(r -> out.add(r.key()));
 		}
 
 		return List.copyOf(out);
@@ -541,6 +639,11 @@ public final class StatisticsScreen extends Screen {
 		Grey.tab(g, tabAt(tab), this.top - TAB_ROOM, tab.ordinal(), true, tab.icon());
 		g.text(this.font, tab.title, this.left + EDGE, this.top + 9, Grey.TEXT, false);
 
+		if (alone()) {
+			int x = onlyAt();
+			g.text(this.font, only(), x, this.top + 9, over(g, x, this.top + 5, this.font.width(only()), 14) ? 0xFFE04040 : Grey.RED, false);
+		}
+
 		for (Tab t : Tab.values()) {
 			if (over(g, tabAt(t), this.top - TAB_ROOM, Grey.TAB_WIDTH, TAB_ROOM)) {
 				g.setTooltipForNextFrame(Component.literal(t.title), g.mouseX(), g.mouseY());
@@ -556,11 +659,33 @@ public final class StatisticsScreen extends Screen {
 			drawGauges(g);
 		}
 
-		List<String> lines = lines();
+		String now = "";
 
 		for (int s = 0; s < tab.sides(); s++) {
-			drawSide(g, s, lines);
+			String hot = drawSide(g, s);
+			now = hot.isEmpty() ? now : hot;
 		}
+
+		this.pointed = now;
+	}
+
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		super.extractRenderState(g);
+		this.choices.forEach(d -> d.draw(g));
+	}
+
+	/** No row or graph answers to the mouse while a list lies over it. */
+	private boolean covered() {
+		return this.choices.stream().anyMatch(Dropdown::isOpen);
+	}
+
+	private String only() {
+		return "Network " + this.net + " only  x";
+	}
+
+	private int onlyAt() {
+		return this.left + EDGE + this.font.width(tab.title) + 8;
 	}
 
 	private int tabAt(Tab t) {
@@ -579,18 +704,23 @@ public final class StatisticsScreen extends Screen {
 		g.text(this.font, s, x - this.font.width(s), y, color, false);
 	}
 
-	private void drawSide(GuiGraphicsExtractor g, int side, List<String> lines) {
+	/** Gives the row that the mouse is on, there or in the graph. */
+	private String drawSide(GuiGraphicsExtractor g, int side) {
 		int x = sideAt(side);
 		int w = sideWide();
 		List<Row> all = shown(side);
-		double sum = all.stream().mapToDouble(r -> r.rate[side]).sum();
-		g.text(this.font, tab.label[side], x, graphAt() - 10, Grey.TEXT, false);
+		double sum = all.stream().mapToDouble(r -> counted() ? r.sum[side] : r.rate[side]).sum();
+		Set<String> mine = chosen.getOrDefault(tab, Set.of());
+		int head = graphAt() - 11;
+		g.text(this.font, tab.label[side], x, head, Grey.TEXT, false);
 
-		if (!all.isEmpty() && tab != Tab.FLUIDS && tab != Tab.ITEMS) {
-			right(g, rate(sum), x + w, graphAt() - 10, Grey.DIM);
+		if (side == tab.sides() - 1 && !mine.isEmpty()) {
+			right(g, mine.size() + " chosen  x", x + w, head, over(g, x + w - 70, head - 1, 70, 11) ? 0xFFE04040 : Grey.RED);
+		} else if (!all.isEmpty() && tab != Tab.FLUIDS && tab != Tab.ITEMS) {
+			right(g, counted() ? amount(sum) + " in all" : (span == ALL ? "" : "mean ") + rate(sum), x + w, head, Grey.DIM);
 		}
 
-		drawGraph(g, side, x, graphAt(), w, graphHigh(), lines);
+		String hot = drawGraph(g, side, x, graphAt(), w, graphHigh());
 		int y = listAt();
 		int fit = fit();
 		int from = this.scrolled[side] = Math.clamp(this.scrolled[side], 0, Math.max(0, all.size() - fit));
@@ -606,22 +736,21 @@ public final class StatisticsScreen extends Screen {
 		for (int i = from; i < Math.min(all.size(), from + fit); i++) {
 			Row r = all.get(i);
 			int at = y + (i - from) * ROW;
-			int line = lines.indexOf(r.key());
-			boolean hot = over(g, x, at, rw, ROW);
+			boolean on = !covered() && over(g, x, at, rw, ROW);
 
-			if (hot) {
+			if (on || r.key().equals(this.pointed)) {
 				g.fill(x, at, x + rw, at + ROW - 1, 0x60FFFFFF);
 			}
 
 			Grey.slot(g, x, at);
-			Icons.Icon icon = icon(r.name, tab == Tab.FLUIDS);
-			icon.draw(g, this.font, x + 1, at + 1);
-			String v = rate(r.rate[side]);
+			icon(r.name, tab == Tab.FLUIDS).draw(g, this.font, x + 1, at + 1);
+			String v = shown(r, side);
 			g.text(this.font, cut(r.label, rw - 26 - this.font.width(v)), x + 21, at + 1, Grey.TEXT, false);
 			right(g, v, x + rw - 1, at + 1, Grey.TEXT);
-			Grey.bar(g, x + 21, at + 11, rw - 22, 6, r.rate[side] / most, line >= 0 && span != ALL ? LINES[line % LINES.length] : PLAIN_BAR);
+			Grey.bar(g, x + 21, at + 11, rw - 22, 6, r.rate[side] / most, this.colors.getOrDefault(r.key(), PLAIN_BAR));
 
-			if (hot) {
+			if (on) {
+				hot = r.key();
 				tooltip(g, r, side);
 			}
 		}
@@ -629,6 +758,8 @@ public final class StatisticsScreen extends Screen {
 		if (more) {
 			Grey.scroller(g, x + w - 6, y, fit * ROW - 1, fit, all.size(), from);
 		}
+
+		return hot;
 	}
 
 	private void tooltip(GuiGraphicsExtractor g, Row r, int side) {
@@ -637,12 +768,12 @@ public final class StatisticsScreen extends Screen {
 
 		for (int i = 0; i < tab.sides(); i++) {
 			if (r.sum[i] > 0 || r.total[i] > 0) {
-				String v = tab.label[i] + ": " + rate(r.rate[i]);
+				String v = tab.label[i] + ": ";
 
 				if (tab == Tab.POWER) {
-					v += (i == 0 ? " of " + amount(r.most[i]) + " wanted" : ", could give " + amount(r.most[i])) + "; " + Facts.scaled(r.total[i], "J") + " in all";
+					v += rate(r.rate[i]) + (i == 0 ? " of " + amount(r.most[i]) + " wanted" : ", could give " + amount(r.most[i])) + "; " + Facts.scaled(r.total[i], "J") + " in all";
 				} else {
-					v += ", " + String.format(Locale.ROOT, "%,.0f", r.sum[i]) + " in this time, " + String.format(Locale.ROOT, "%,.0f", r.total[i]) + " in all";
+					v += (counted() ? "" : rate(r.rate[i]) + ", ") + String.format(Locale.ROOT, "%,.0f", r.sum[i]) + " in this time, " + String.format(Locale.ROOT, "%,.0f", r.total[i]) + " in all";
 				}
 
 				out.add(grey(v));
@@ -655,150 +786,70 @@ public final class StatisticsScreen extends Screen {
 			out.add(grey(t > 0.98 && t < 1.02 ? "Steady" : String.format(Locale.ROOT, "%s by %.0f%% since the beginning of this time", t < 1 ? "Fell" : "Rose", Math.abs(t - 1) * 100)));
 		}
 
-		if (!odd(r.name) && span != ALL) {
-			out.add(grey(chosen.getOrDefault(tab, Set.of()).contains(r.key()) ? "Click to take it off the graph" : "Click to see it on the graph"));
+		if (span != ALL) {
+			Set<String> mine = chosen.getOrDefault(tab, Set.of());
+			out.add(grey(mine.contains(r.key()) ? "Click to take it off the graph" : mine.isEmpty() ? "Click to see only this in the graph" : "Click to add it to the graph"));
+
+			if (this.colors.containsKey(r.key()) && mine.isEmpty()) {
+				out.add(grey("Right click to leave it out of the graph"));
+			}
 		}
 
 		g.setTooltipForNextFrame(this.font, out, Optional.empty(), g.mouseX(), g.mouseY());
 	}
 
 	private static Component grey(String s) {
-		return Component.literal(s).withStyle(net.minecraft.ChatFormatting.GRAY);
+		return Component.literal(s).withStyle(ChatFormatting.GRAY);
 	}
 
-	/** The next 1, 2 or 5 with zeros, so that the scale seldom moves. */
-	private static double nice(double v) {
-		double unit = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1e-3))));
-		return v <= unit ? unit : v <= 2 * unit ? 2 * unit : v <= 5 * unit ? 5 * unit : 10 * unit;
-	}
-
-	private void drawGraph(GuiGraphicsExtractor g, int side, int x, int y, int w, int h, List<String> lines) {
+	/** Gives the row whose line the mouse is on. */
+	private String drawGraph(GuiGraphicsExtractor g, int side, int x, int y, int w, int h) {
 		Grey.well(g, x, y, w, h, 0xFF101010);
-		int in = w - 2;
+		Graph graph = this.graphs[side];
 
 		if (span == ALL) {
 			String s = "No course over all time";
 			g.text(this.font, s, x + (w - this.font.width(s)) / 2, y + h / 2 - 4, 0xFF808080, false);
-			return;
+			return "";
 		}
 
-		double[][] at = new double[lines.size()][];
-		double most = 0;
+		// The scale has a strip of its own above the topmost line of the grid, so that it hides nothing.
+		int plot = y + 10;
+		int deep = h - 11;
+		List<Row> drawn = shown(side).stream().filter(r -> this.colors.containsKey(r.key())).toList();
+		int at = -1;
 
-		for (int k = 0; k < at.length; k++) {
-			Course c = this.courses.get(lines.get(k));
-			at[k] = c == null ? null : columns(c.side[side], in);
-
-			for (int i = 0; at[k] != null && i < in; i++) {
-				most = Math.max(most, at[k][i]);
-			}
+		for (int i = 0; i < drawn.size(); i++) {
+			at = drawn.get(i).key().equals(this.pointed) ? i : at;
 		}
 
-		double top = nice(most);
+		int under = covered() ? -1 : graph.under(g, x + 1, plot, w - 2, deep);
+		graph.draw(g, x + 1, plot, w - 2, deep, 0xFF2C2C2C, under >= 0 ? under : at);
 
-		for (int i = 1; i < 4; i++) {
-			g.fill(x + 1, y + h * i / 4, x + w - 1, y + h * i / 4 + 1, 0xFF2A2A2A);
+		if (!graph.isEmpty()) {
+			Graph.small(g, this.font, rate(graph.top()), x + 3, y + 3, 0xFFB0B0B0, false);
 		}
 
-		// The largest last, so that it lies on top.
-		for (int k = at.length - 1; k >= 0; k--) {
-			if (at[k] != null) {
-				line(g, x + 1, y + 2, h - 5, at[k], top, LINES[k % LINES.length]);
-			}
+		Graph.small(g, this.font, "-" + SPAN_NAMES.get(span), x, y + h + 2, Grey.DIM, false);
+		Graph.small(g, this.font, "now", x + w - Graph.smallWidth(this.font, "now"), y + h + 2, Grey.DIM, false);
+		List<Component> told = covered() ? null : graph.told(g, x + 1, plot, w - 2, deep, StatisticsScreen::rate);
+
+		if (told != null) {
+			g.setTooltipForNextFrame(this.font, told, Optional.empty(), g.mouseX(), g.mouseY());
 		}
 
-		if (most > 0) {
-			small(g, rate(top), x + 3, y + 3);
-		}
-
-		small(g, "-" + SPAN_NAMES.get(span), x + 3, y + h - 8);
-		small(g, "now", x + w - 3 - this.font.width("now") * 3 / 4, y + h - 8);
-		int c = g.mouseX() - x - 1;
-
-		if (most > 0 && c >= 0 && c < in && over(g, x, y, w, h)) {
-			g.fill(x + 1 + c, y + 1, x + 2 + c, y + h - 1, 0x60FFFFFF);
-			List<Component> out = new ArrayList<>();
-			out.add(Component.literal(ago((in - 1 - c) * this.pointTicks * 300 / in / 60)));
-
-			for (int k = 0; k < at.length; k++) {
-				if (at[k] != null && at[k][c] > 0) {
-					String key = lines.get(k);
-					String label = this.rows.stream().filter(r -> r.key().equals(key)).map(Row::label).findFirst().orElse(key);
-					out.add(Component.literal(label + ": " + rate(at[k][c])).withColor(LINES[k % LINES.length] & 0xFFFFFF));
-				}
-			}
-
-			g.setTooltipForNextFrame(this.font, out, Optional.empty(), g.mouseX(), g.mouseY());
-		}
-	}
-
-	private static String ago(double s) {
-		return s < 1 ? "Now" : s < 120 ? String.format(Locale.ROOT, "%.0f s ago", s) : s < 7200 ? String.format(Locale.ROOT, "%.0f min ago", s / 60)
-				: String.format(Locale.ROOT, "%.0f h ago", s / 3600);
-	}
-
-	private void small(GuiGraphicsExtractor g, String s, int x, int y) {
-		g.pose().pushMatrix();
-		g.pose().translate(x, y);
-		g.pose().scale(0.75f, 0.75f);
-		g.text(this.font, s, 0, 0, 0xFFA0A0A0, true);
-		g.pose().popMatrix();
-	}
-
-	/** One value a pixel, the newest at the right; -1 where nothing is known. A point of a few ticks has none or many of a thing, so neighbours are taken together. */
-	private double[] columns(double[] v, int w) {
-		int points = 300;
-		int wide = span == 0 ? 30 : span == 1 ? 8 : 1;
-		double[] out = new double[w];
-
-		for (int c = 0; c < w; c++) {
-			int hi = (int) ((c + 1L) * points / w) - (points - v.length);
-			int lo = Math.min((int) ((long) c * points / w) - (points - v.length), hi - wide);
-			double sum = 0;
-			int n = 0;
-
-			for (int i = Math.max(0, lo); i < Math.min(v.length, hi); i++, n++) {
-				sum += v[i];
-			}
-
-			out[c] = n == 0 ? -1 : sum / n;
-		}
-
-		return out;
-	}
-
-	private static void line(GuiGraphicsExtractor g, int x, int y, int h, double[] at, double top, int color) {
-		int before = -1;
-		int begun = -1;
-
-		// Level stretches are one piece.
-		for (int c = 0; c <= at.length; c++) {
-			int v = c == at.length || at[c] < 0 ? -1 : y + h - (int) Math.round(at[c] / top * h);
-
-			if (v == before) {
-				continue;
-			}
-
-			if (before >= 0) {
-				g.fill(x + begun, before, x + c, before + 1, color);
-
-				if (v >= 0) {
-					g.fill(x + c, Math.min(before, v), x + c + 1, Math.max(before, v) + 1, color);
-				}
-			}
-
-			before = v;
-			begun = c;
-		}
+		return under >= 0 && under < drawn.size() ? drawn.get(under).key() : "";
 	}
 
 	/** The largest network: what it gets, how much more there could be, and what is stored. */
 	private void drawGauges(GuiGraphicsExtractor g) {
-		int y = this.top + 26;
+		int y = this.top + 42;
 		Net n = this.nets.isEmpty() ? null : this.nets.getFirst();
 
-		if (n == null || this.free.contains(surface)) {
-			g.text(this.font, this.free.contains(surface) ? "Electricity on " + place(surface) + " is free, as it was imported, and not measured" : this.told ? "No electric network here" : "",
+		boolean gift = !alone() && this.free.contains(surface);
+
+		if (n == null || gift) {
+			g.text(this.font, gift ? "Electricity on " + place(surface) + " is free, as it was imported, and not measured" : this.told ? "No electric network here" : "",
 					this.left + EDGE, y + 2, Grey.DIM, false);
 			return;
 		}
@@ -808,23 +859,23 @@ public final class StatisticsScreen extends Screen {
 		double could = n.get("could_give_w");
 		double given = n.get("solar_w") + n.get("generated_w");
 		double room = n.get("capacity_j");
-		gauge(g, 0, w, "Satisfied", met, String.format(Locale.ROOT, "%.0f%%", met * 100), met > 0.999 ? 0xFF5FBF3F : met > 0.5 ? 0xFFE0A030 : 0xFFC03028,
+		gauge(g, 0, w, "Satisfaction", met, String.format(Locale.ROOT, "%.0f%%", met * 100), met > 0.999 ? 0xFF5FBF3F : met > 0.5 ? 0xFFE0A030 : 0xFFC03028,
 				"It gets " + Facts.scaled(n.get("used_w"), "W") + " of the " + Facts.scaled(n.get("wanted_w"), "W") + " it wants", n);
-		gauge(g, 1, w, "In use", could == 0 ? 0 : given / could, Facts.scaled(given, "W"), 0xFF56B4E9,
+		gauge(g, 1, w, "Production", could == 0 ? 0 : given / could, Facts.scaled(given, "W") + " now", 0xFF56B4E9,
 				"Its generators give " + Facts.scaled(given, "W") + " and could give " + Facts.scaled(could, "W"), n);
-		gauge(g, 2, w, "Stored", room == 0 ? 0 : n.get("stored_j") / room, room == 0 ? "none" : Facts.scaled(n.get("stored_j"), "J"), 0xFFE69F00,
+		gauge(g, 2, w, "Accumulators", room == 0 ? 0 : n.get("stored_j") / room, room == 0 ? "none" : Facts.scaled(n.get("stored_j"), "J"), 0xFFE69F00,
 				room == 0 ? "It has no accumulators" : "Its accumulators hold " + Facts.scaled(n.get("stored_j"), "J") + " of " + Facts.scaled(room, "J"), n);
 	}
 
 	private void gauge(GuiGraphicsExtractor g, int i, int w, String label, double full, String value, int color, String tip, Net n) {
 		int x = this.left + EDGE + i * (w + 6);
-		int y = this.top + 25;
+		int y = this.top + 41;
 		g.text(this.font, label, x, y, Grey.TEXT, false);
 		right(g, value, x + w, y, Grey.TEXT);
 		Grey.bar(g, x, y + 9, w, 6, full, color);
 
 		if (over(g, x, y, w, 16)) {
-			g.setTooltipForNextFrame(this.font, List.of(Component.literal(tip), grey("Network " + n.id + " on " + place(n.surface) + ", the largest" + (surface.equals(EVERYWHERE) ? "" : " here")),
+			g.setTooltipForNextFrame(this.font, List.of(Component.literal(tip), grey("Network " + n.id + " on " + place(n.surface) + (alone() ? "" : ", the largest") + (alone() || surface.equals(EVERYWHERE) ? "" : " here")),
 					grey(String.format(Locale.ROOT, "%,d machines use it, %,d feed it", n.consumers, n.suppliers))), Optional.empty(), g.mouseX(), g.mouseY());
 		}
 	}
@@ -851,7 +902,7 @@ public final class StatisticsScreen extends Screen {
 		for (int i = from; i < Math.min(all.size(), from + fit); i++) {
 			Idle r = all.get(i);
 			int at = y + (i - from) * ROW;
-			boolean hot = over(g, x, at, rw, ROW);
+			boolean hot = !covered() && over(g, x, at, rw, ROW);
 
 			if (hot) {
 				g.fill(x, at, x + rw, at + ROW - 1, 0x60FFFFFF);
@@ -860,21 +911,31 @@ public final class StatisticsScreen extends Screen {
 			Grey.slot(g, x, at);
 			icon(r.name, false).draw(g, this.font, x + 1, at + 1);
 			int half = Math.min(170, rw / 2 - 20);
-			String v = r.working + " of " + r.count;
-			g.text(this.font, cut(Names.of(Names.Kind.ENTITY, r.name).getString() + (surface.equals(EVERYWHERE) ? ", " + place(r.surface) : ""), half - 6 - this.font.width(v)),
-					x + 21, at + 1, Grey.TEXT, false);
-			right(g, v, x + 21 + half, at + 1, Grey.TEXT);
-			Grey.bar(g, x + 21, at + 11, half, 6, (double) r.working / r.count, 0xFF5FBF3F);
+			String where = surface.equals(EVERYWHERE) ? place(r.surface) : "";
+			String count = String.format(Locale.ROOT, "%,d of %,d", r.working, r.count);
+			String name = Names.of(Names.Kind.ENTITY, r.name).getString();
+			g.text(this.font, cut(name, half), x + 21, at + 1, Grey.TEXT, false);
+			int left = half - this.font.width(name) - 6;
+
+			if (Graph.smallWidth(this.font, where) <= left) {
+				Graph.small(g, this.font, where, x + 21 + half - Graph.smallWidth(this.font, where), at + 2, Grey.DIM, false);
+			}
+
+			int bar = half - 60;
+			Grey.bar(g, x + 21, at + 11, bar, 6, (double) r.working / r.count, 0xFF5FBF3F);
+			Graph.small(g, this.font, count, x + 21 + bar + 4, at + 11, Grey.TEXT, false);
 			int cx = x + 21 + half + 8;
 
-			for (Cause c : r.causes) {
+			for (int k = 0; k < r.causes.size(); k++) {
+				Cause c = r.causes.get(k);
+				int rest = r.causes.size() - k;
 				String n = String.format(Locale.ROOT, "%,d", c.machines);
 				String s = c.item.isEmpty() && c.fluid.isEmpty() ? reason(c) + " " + n : n;
 				boolean pictured = !c.item.isEmpty() || !c.fluid.isEmpty();
 				int need = this.font.width(s) + (pictured ? 19 : 0) + 6;
 
-				if (cx + need > x + rw) {
-					g.text(this.font, "...", cx, at + 5, Grey.DIM, false);
+				if (cx + need + (rest > 1 ? 16 : 0) > x + rw) {
+					g.text(this.font, "+" + rest, cx, at + 5, Grey.DIM, false);
 					break;
 				}
 
@@ -916,6 +977,10 @@ public final class StatisticsScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (this.choices.stream().anyMatch(d -> d.click(event.x(), event.y()))) {
+			return true;
+		}
+
 		for (Tab t : Tab.values()) {
 			if (event.x() >= tabAt(t) && event.x() < tabAt(t) + Grey.TAB_WIDTH && event.y() >= this.top - TAB_ROOM && event.y() < this.top) {
 				if (t != tab) {
@@ -935,25 +1000,43 @@ public final class StatisticsScreen extends Screen {
 		int side = sideUnder(event.x(), event.y());
 		int i = side < 0 ? -1 : ((int) event.y() - listAt()) / ROW + this.scrolled[side];
 
-		if (tab != Tab.IDLE && i >= 0 && i < shown(side).size()) {
-			toggle(shown(side).get(i));
+		if (tab != Tab.IDLE && span != ALL && i >= 0 && i < shown(side).size()) {
+			toggle(shown(side).get(i), event.button() == InputConstants.MOUSE_BUTTON_RIGHT);
+			return true;
+		}
+
+		if (alone() && event.x() >= onlyAt() && event.x() < onlyAt() + this.font.width(only()) && Math.abs(event.y() - this.top - 12) < 7) {
+			this.net = -1;
+			Button.playButtonClickSound(this.minecraft.getSoundManager());
+			changed();
+			return true;
+		}
+
+		int end = sideAt(Math.max(0, tab.sides() - 1)) + sideWide();
+
+		if (!chosen.getOrDefault(tab, Set.of()).isEmpty() && event.x() >= end - 70 && event.x() < end && Math.abs(event.y() - graphAt() + 6) < 6) {
+			chosen.remove(tab);
+			Button.playButtonClickSound(this.minecraft.getSoundManager());
+			course();
 			return true;
 		}
 
 		return false;
 	}
 
-	private void toggle(Row r) {
-		Set<String> mine = chosen.computeIfAbsent(tab, k -> new LinkedHashSet<>());
+	/** What is chosen is all that is in the graph; without a choice it is the largest. */
+	private void toggle(Row r, boolean out) {
+		Set<String> mine = new LinkedHashSet<>(chosen.getOrDefault(tab, Set.of()));
 
-		if (odd(r.name) || !mine.contains(r.key()) && mine.size() >= MOST_LINES) {
-			return;
-		}
-
-		if (!mine.remove(r.key())) {
+		if (out && mine.isEmpty()) {
+			mine.addAll(lines());
+			mine.remove(r.key());
+		} else if (!mine.remove(r.key()) && !out && mine.size() < MOST_LINES) {
 			mine.add(r.key());
 		}
 
+		chosen.put(tab, mine);
+		Button.playButtonClickSound(this.minecraft.getSoundManager());
 		course();
 	}
 
@@ -970,6 +1053,10 @@ public final class StatisticsScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+		if (this.choices.stream().anyMatch(d -> d.scroll(scrollY))) {
+			return true;
+		}
+
 		int s = sideUnder(x, y);
 
 		if (s >= 0) {
@@ -982,6 +1069,10 @@ public final class StatisticsScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (event.isEscape() && Dropdown.closeAll(this.choices)) {
+			return true;
+		}
+
 		if (super.keyPressed(event)) {
 			return true;
 		}
@@ -996,11 +1087,26 @@ public final class StatisticsScreen extends Screen {
 
 	/** For tests: whether the core has answered, and with a graph if one is due. */
 	public boolean ready() {
-		return this.told && (tab == Tab.IDLE || span == ALL || lines().isEmpty() || !this.courses.isEmpty());
+		return this.told && (tab == Tab.IDLE || this.drawn);
 	}
 
 	/** For tests: how many lines each side has. */
 	public int[] lengths() {
 		return tab == Tab.IDLE ? new int[] {this.idle.size()} : new int[] {shown(0).size(), tab.sides() > 1 ? shown(1).size() : 0};
+	}
+
+	/** For tests: the middle of a row, in the menu's pixels. */
+	public int[] rowAt(int side, int i) {
+		return new int[] {sideAt(side) + 40, listAt() + i * ROW + ROW / 2};
+	}
+
+	/** For tests: the middle of a graph, in the menu's pixels. */
+	public int[] graphAt(int side) {
+		return new int[] {sideAt(side) + sideWide() / 2, graphAt() + graphHigh() / 2};
+	}
+
+	/** For tests: the lines now in the graphs. */
+	public int drawn() {
+		return this.colors.size();
 	}
 }
