@@ -19,6 +19,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -332,8 +333,9 @@ public final class Bar {
 			}
 		}
 
-		boolean offhand = !player.getOffhandItem().isEmpty() && player.getMainArm() == HumanoidArm.RIGHT;
-		number(g, rows.hand(), left - 4 - (offhand ? 29 : 0), top + 4, 0xFFFFFFFF);
+		// What the game may draw at the left of its bar.
+		int beside = player.getMainArm() == HumanoidArm.RIGHT ? player.getOffhandItem().isEmpty() ? 0 : 29 : mc.options.attackIndicator().get() == AttackIndicatorStatus.HOTBAR ? 24 : 0;
+		number(g, rows.hand(), left - 4 - beside, top + 4, 0xFFFFFFFF);
 
 		if (rows.above() >= 0) {
 			int up = top - LIFT;

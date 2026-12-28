@@ -326,6 +326,20 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 		settle();
 		check(at(0).isEmpty(), "a picked block does not go to the slot that waits: " + at(0));
 		same("9 grass_block", at(selected()), "but to another, in hand");
+
+		// Two slots for one thing, and only one stack: it comes to whichever is taken in hand.
+		fresh(GameType.SURVIVAL);
+		put(0, "stone", 8);
+		settle();
+		press(Bar.KEEP);
+		this.context.runOnClient(mc -> Bar.set(4, stack("stone", 1)));
+		settle();
+		same("8 stone", at(0) + at(4), "it stays where it is");
+		number(4);
+		same("8 stone", at(4), "until the other is taken in hand");
+		same("", at(0), "out of the first");
+		number(0);
+		same("8 stone", at(0), "and back");
 	}
 
 	/** In the inventory, with the mouse. */
@@ -471,8 +485,74 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 		this.context.waitForScreen(CreativeModeInventoryScreen.class);
 		this.context.waitTicks(3);
 		shot("creative");
+		// Of its menu: 45 to 53 are the bar. The middle button copies there, as ever.
+		over(45);
+		this.input.pressMouse(MIDDLE);
+		settle();
+		over(47);
+		this.input.pressMouse(LEFT);
+		settle();
+		same("64 stone", at(2), "copied with the middle button");
+		check(rows().place(0, 0) != null && rows().place(0, 2) == null, "and nothing set or cleared by it");
+		// The key is a letter to whoever looks for something, and sets a slot otherwise.
+		this.input.pressKey(o -> o.keyChat);
+		settle();
+		over(47);
+		press(Bar.KEEP);
+		check(rows().place(0, 2) == null, "not while typing");
 		this.input.pressKey(InputConstants.KEY_ESCAPE);
 		settle();
+		this.input.pressKey(o -> o.keyInventory);
+		this.context.waitForScreen(CreativeModeInventoryScreen.class);
+		this.context.runOnClient(mc -> {
+			// The page with the player's own inventory, whose slots are wrapped in others.
+			for (var tab : net.minecraft.world.item.CreativeModeTabs.allTabs()) {
+				if (tab.getType() == net.minecraft.world.item.CreativeModeTab.Type.INVENTORY) {
+					try {
+						var select = CreativeModeInventoryScreen.class.getDeclaredMethod("selectTab", net.minecraft.world.item.CreativeModeTab.class);
+						select.setAccessible(true);
+						select.invoke(mc.gui.screen(), tab);
+					} catch (ReflectiveOperationException e) {
+						throw new IllegalStateException(e);
+					}
+				}
+			}
+		});
+		this.context.waitTicks(3);
+		// This page leaves out the places to craft in: 31 to 39 are the bar.
+		over(33);
+		press(Bar.KEEP);
+		check(rows().place(0, 2) != null && rows().place(0, 2).set(), "set on the page of one's own inventory: " + rows());
+		shot("creative-own");
+		press(Bar.KEEP);
+		check(rows().place(0, 2) == null, "and cleared");
+		put(2, "", 0);
+		this.input.pressKey(InputConstants.KEY_ESCAPE);
+		settle();
+
+		// The game's own saved toolbars, with C and X and a number.
+		this.input.holdKey(o -> o.keySaveHotbarActivator);
+		this.context.waitTicks(2);
+		number(6);
+		this.input.releaseKey(o -> o.keySaveHotbarActivator);
+		settle();
+		press(Bar.KEEP);
+		put(0, "", 0);
+		put(3, "", 0);
+		this.context.runOnClient(mc -> Bar.set(3, null));
+		settle();
+		put(3, "", 0);
+		settle();
+		same("", at(0) + at(3), "cleared");
+		this.input.holdKey(o -> o.keyLoadHotbarActivator);
+		this.context.waitTicks(2);
+		number(6);
+		this.input.releaseKey(o -> o.keyLoadHotbarActivator);
+		settle();
+		same("1 stone, 1 diamond_block", at(0) + ", " + at(3), "a saved toolbar comes back");
+		same(0, hand(), "and the row is the same");
+		number(0);
+		press(Bar.KEEP);
 		// Picking a block in Creative makes it, in a free slot.
 		look(90);
 		this.input.pressKey(o -> o.keyPickItem);
@@ -597,6 +677,22 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 			ItemStack better = crate(1);
 			better.set(Throughput.SIM_QUALITY, "some-other");
 			check(place.takes(crate(9)) && !place.takes(better), "another quality is another thing " + p.qualities.size());
+
+			// What is written with the world, read again after a mod is gone.
+			var ops = net.minecraft.resources.RegistryOps.create(net.minecraft.nbt.NbtOps.INSTANCE, s.registryAccess());
+			Rows rows = new Rows(3, 1, 0, List.of(place, Rows.Place.of(31, ItemStackTemplate.fromNonEmptyStack(stack("stone", 3)), false, s.registryAccess())));
+			var written = Rows.CODEC.encodeStart(ops, rows).getOrThrow();
+			same(rows, Rows.CODEC.parse(ops, written).getOrThrow(), "read as it was written");
+			var gone = net.minecraft.nbt.NbtOps.INSTANCE.convertTo(net.minecraft.nbt.NbtOps.INSTANCE, written).toString().replace("minecraft:stone", "nosuch:thing");
+			Rows left;
+
+			try {
+				left = Rows.CODEC.parse(ops, net.minecraft.nbt.TagParser.parseCompoundFully(gone)).getOrThrow();
+			} catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+				throw new IllegalStateException(e);
+			}
+
+			same(new Rows(3, 1, 0, List.of(place)), left, "only what is no longer known is gone");
 		});
 	}
 
@@ -688,9 +784,9 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 		settle();
 		look(-10);
 
-		for (int size = 0; size < 3; size++) {
-			String name = List.of("small", "scale-5", "wide").get(size);
-			size(List.of(1280, 2560, 1920).get(size), List.of(800, 1440, 1080).get(size), List.of(2, 5, 3).get(size));
+		for (int size = 0; size < 4; size++) {
+			String name = List.of("small", "scale-5", "wide", "least").get(size);
+			size(List.of(1280, 2560, 1920, 960).get(size), List.of(800, 1440, 1080, 720).get(size), List.of(2, 5, 3, 3).get(size));
 			shot("play-" + name);
 			press(Bar.ALL);
 			this.context.waitForScreen(RowsScreen.class);
@@ -705,8 +801,12 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 			settle();
 		}
 
-		ask(Toolbar.ABOVE, -1);
 		size(2560, 1440, 5);
+		put(40, "shield", 1);
+		settle();
+		shot("offhand-scale-5");
+		put(40, "", 0);
+		ask(Toolbar.ABOVE, -1);
 		shot("one-scale-5");
 		size(1280, 800, 2);
 		shot("one-small");

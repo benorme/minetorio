@@ -1,11 +1,13 @@
 package dev.throughput.bar;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.throughput.Throughput;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
@@ -96,9 +98,12 @@ public record Rows(int hand, int above, int stuck, List<Place> places) {
 	}
 
 	public static final Rows NONE = new Rows(0, -1, 0, List.of());
-	static final Codec<Rows> CODEC = RecordCodecBuilder.create(i -> i.group(Codec.intRange(0, COUNT - 1).optionalFieldOf("hand", 0).forGetter(Rows::hand),
+	/** A thing of a mod that is no longer there takes only its own place with it. */
+	private static final Codec<List<Place>> KNOWN = Codec.withAlternative(Place.CODEC.xmap(Optional::of, Optional::orElseThrow), MapCodec.unitCodec(Optional.<Place>empty())).listOf()
+			.xmap(all -> all.stream().flatMap(Optional::stream).toList(), all -> all.stream().map(Optional::of).toList());
+	public static final Codec<Rows> CODEC = RecordCodecBuilder.create(i -> i.group(Codec.intRange(0, COUNT - 1).optionalFieldOf("hand", 0).forGetter(Rows::hand),
 			Codec.intRange(-1, COUNT - 1).optionalFieldOf("above", -1).forGetter(Rows::above), Codec.intRange(0, (1 << WIDE) - 1).optionalFieldOf("stuck", 0).forGetter(Rows::stuck),
-			Place.CODEC.listOf().optionalFieldOf("places", List.of()).forGetter(Rows::places)).apply(i, Rows::new));
+			KNOWN.optionalFieldOf("places", List.of()).forGetter(Rows::places)).apply(i, Rows::new));
 	public static final AttachmentType<Rows> TYPE = AttachmentRegistry.create(Throughput.id("toolbar"),
 			b -> b.persistent(CODEC).copyOnDeath().syncWith(ByteBufCodecs.fromCodecWithRegistries(CODEC), AttachmentSyncPredicate.targetOnly(), 1 << 19));
 
