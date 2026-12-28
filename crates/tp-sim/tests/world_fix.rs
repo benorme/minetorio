@@ -604,3 +604,36 @@ fn a_panel_says_what_it_gave() {
     let given: u64 = [0, 3].iter().map(|x| d.world.produced(d.at(*x, 0)).unwrap()).sum();
     assert_eq!(given, 40);
 }
+
+/// A cliff keeps the way it runs until it is gone, and nothing else has one.
+#[test]
+fn a_cliff_keeps_its_way() {
+    let protos = std::sync::Arc::new(t::protos());
+    let mut b = WorldBuilder::new(protos.clone(), 5);
+    let s = b.surface("moor", Pos::new(0, 0), Default::default());
+    let mut put = |name: &str, x: i32, y: i32| {
+        let proto = protos.entity(name).unwrap();
+        b.entity(EntityInfo { pos: Pos::new(x, y), proto, surface: s, dir: Dir::N, quality: QualityId(0), force: F0 }).unwrap()
+    };
+    // The second lies off the grid.
+    let (one, two, chest) = (put("trough", 640, 640), put("trough", 2701, 733), put("crate", 5248, 5248));
+    assert!(b.cliff(one, "north-to-east") && b.cliff(two, "none-to-west"));
+    assert!(!b.cliff(one, "north-to-north") && !b.cliff(chest, "north-to-east"));
+    let w = b.finish();
+    assert_eq!((w.shape_code(one), w.shape_code(two), w.shape_code(chest)), (1, 20, 0));
+    assert_eq!(w.entities().info(two).unwrap().pos, Pos::new(2701, 733));
+
+    let saved = w.save();
+    let mut back = World::load(&saved).unwrap();
+    assert_eq!((back.cliff(two), back.checksum()), (Some(20), w.checksum()));
+    // One from before they were kept is refused, not read as if there were none.
+    let at = saved.windows(4).position(|b| b == tp_sim::world::SNAPSHOT_VERSION.to_le_bytes()).unwrap();
+    let mut old = saved.clone();
+    old[at..at + 4].copy_from_slice(&14u32.to_le_bytes());
+    assert!(matches!(World::load(&old), Err(SnapError::Invalid("snapshot version"))));
+
+    let a = Action { tick: back.now(), player: PlayerId(0), seq: 1, kind: ActionKind::Mine { entity: one } };
+    back.push_action(a).unwrap();
+    back.tick();
+    assert_eq!((back.cliff(one), back.cliffs().collect::<Vec<_>>()), (None, vec![(two, 20)]));
+}

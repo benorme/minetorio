@@ -61,6 +61,17 @@ pub mod shape {
     pub const EXIT: u16 = 4;
     // Pipes, tanks, heat pipes, walls and gates have a bit per joined side
     // instead: north 1, east 2, south 4, west 8.
+
+    /// A cliff has 1 more than the place of the way it runs in this list, or
+    /// `PLAIN` if nothing told it. It comes from one side of its 4 by 4 tiles and
+    /// goes to another; at "none" it begins or ends. Low ground is to its right.
+    pub const CLIFF: [&str; 20] = [
+        "north-to-east", "north-to-south", "north-to-west", "north-to-none",
+        "east-to-north", "east-to-south", "east-to-west", "east-to-none",
+        "south-to-north", "south-to-east", "south-to-west", "south-to-none",
+        "west-to-north", "west-to-east", "west-to-south", "west-to-none",
+        "none-to-north", "none-to-east", "none-to-south", "none-to-west",
+    ];
 }
 
 /// Sine and cosine of a quarter turn's part `t` (0..1).
@@ -300,12 +311,23 @@ impl World {
         }
     }
 
+    /// The way a cliff runs, as in [`shape::CLIFF`]; `None` for all that is none.
+    pub fn cliff(&self, id: EntityId) -> Option<u8> {
+        self.cliffs.get(&id).copied()
+    }
+    /// All cliffs whose way is known, in id order.
+    pub fn cliffs(&self) -> impl Iterator<Item = (EntityId, u8)> + '_ {
+        self.cliffs.iter().map(|(id, way)| (*id, *way))
+    }
+
     /// Static variation of an entity's model; see [`shape`].
     pub fn shape_code(&self, id: EntityId) -> u16 {
         use crate::proto::EntityData;
         let Some(info) = self.ents.info(id) else { return shape::PLAIN };
-        if let Some((Class::Pipe, _)) = self.ents.locate(id) {
-            return self.joined_sides(id);
+        match self.ents.locate(id) {
+            Some((Class::Pipe, _)) => return self.joined_sides(id),
+            Some((Class::Inert, _)) => if let Some(way) = self.cliff(id) { return way as u16 },
+            _ => {}
         }
         if self.protos.extra.joins.contains_key(&info.proto) {
             return self.wall_sides(id);

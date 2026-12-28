@@ -73,7 +73,7 @@ final class WildModel {
 	/** Draws one from the tile {@code x}, {@code z} of its footprint, which begins at {@code minX}, {@code minZ} and is {@code w} by {@code h}. */
 	void emit(QuadEmitter out, ChunkData.Entity e, int minX, int minZ, int w, int h, int x, int z, boolean whole) {
 		emit(out, this.wild.look(e.x(), e.z(), e.shape()), (float) this.wild.turn(e.x(), e.z()) / this.wild.turns(), this.wild.scale(e.x(), e.z()),
-				minX - x + w / 2f + Wild.stray(e.x()), minZ - z + h / 2f + Wild.stray(e.z()), whole);
+				minX - x + w / 2f + Wild.stray(e.x(), minX, w), minZ - z + h / 2f + Wild.stray(e.z(), minZ, h), whole);
 	}
 
 	/** Draws one round a point given in tiles from the tile being drawn; {@code turns} is clockwise, 1 being all the way round. */
