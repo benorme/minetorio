@@ -352,6 +352,9 @@ state_enum! {
         90 => AmmoDamage { category: u8, bp: i32 },
         91 => ShootingSpeed { category: u8, bp: i32 },
         92 => TurretDamage { turret: EntityProtoId, bp: i32 },
+        93 => ArtilleryRange { bp: i32 },
+        /// What is destroyed is planned anew for robots.
+        94 => RebuildLosses {},
     }
 }
 
@@ -550,8 +553,9 @@ state_enum! {
         94 => Nest { spec: u16 },
         /// Never placed: creatures are records of the combat crate.
         95 => Creature { spec: u16 },
-        /// It dies after so many stages of damage.
-        96 => Tree { stages: u8 },
+        /// Dirty air takes it through so many stages, and `dies` says whether it
+        /// is gone after the last or stays bare.
+        96 => Tree { stages: u8, dies: bool },
     }
 }
 
