@@ -1,19 +1,27 @@
 package dev.throughput.world;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.throughput.nat.Layout;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import net.minecraft.util.GsonHelper;
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 /**
  * How things stand that grew or fell where they are, off the grid: in how many directions
  * one may face, from how small to how big it is, and how many looks it has, all by its
  * place as the core holds it, in 1/256 tile. The rule is the art's ({@code laying.py}).
+ * {@code reach} is how far what of it is solid near the ground goes from its middle, in tiles at its usual size: for each turn
+ * the least and the most to the east, then to the south. Nothing but zeros if one walks through it, and null for a rock.
  */
-public record Wild(int turns, float least, float most, int looks) {
-	/** How far from the middle of its footprint one may stand, in tiles either way: so it stays in the blocks that are solid. */
+public record Wild(int turns, float least, float most, int looks, float @Nullable [] reach) {
+	/** How far from the middle of its footprint a rock may lie, in tiles either way: so it stays in the blocks that are solid. */
 	private static final float STRAY = 0.25f;
+	/** How much of a trunk one bumps into, in tiles from the ground. Above that it may lean over the tiles beside it. */
+	private static final int NEAR_GROUND = 1;
 
 	/** What {@code wild} says in a model, or null if it stands as it was drawn. */
 	public static @Nullable Wild read(JsonObject model) {
@@ -24,7 +32,66 @@ public record Wild(int turns, float least, float most, int looks) {
 		}
 
 		JsonArray scale = o.getAsJsonArray("scale");
-		return new Wild(o.get("turns").getAsInt(), scale.get(0).getAsFloat(), scale.get(1).getAsFloat(), GsonHelper.getAsInt(o, "looks", 1));
+		int turns = o.get("turns").getAsInt();
+		return new Wild(turns, scale.get(0).getAsFloat(), scale.get(1).getAsFloat(), GsonHelper.getAsInt(o, "looks", 1),
+				model.has("heights") ? null : reach(turns, foot(model)));
+	}
+
+	/** See {@link #reach}, of corners told by x and z from the middle in tiles, as they were drawn. */
+	public static float[] reach(int turns, float[] corners) {
+		float[] out = new float[turns * 4];
+
+		for (int k = 0; k < turns; k++) {
+			float sin = (float) Math.sin(2 * Math.PI * k / turns);
+			float cos = (float) Math.cos(2 * Math.PI * k / turns);
+
+			for (int i = 0; i < corners.length; i += 2) {
+				float x = corners[i] * cos - corners[i + 1] * sin;
+				float z = corners[i] * sin + corners[i + 1] * cos;
+				out[k * 4] = Math.min(out[k * 4], x);
+				out[k * 4 + 1] = Math.max(out[k * 4 + 1], x);
+				out[k * 4 + 2] = Math.min(out[k * 4 + 2], z);
+				out[k * 4 + 3] = Math.max(out[k * 4 + 3], z);
+			}
+		}
+
+		return out;
+	}
+
+	private static float[] foot(JsonObject model) {
+		float unit = ModelBox.unit(model);
+		float x = model.getAsJsonArray("footprint").get(0).getAsInt() / 2f;
+		float z = model.getAsJsonArray("footprint").get(1).getAsInt() / 2f;
+		// Most looks of a tree have the same trunk.
+		Set<Long> corners = new LinkedHashSet<>();
+
+		for (JsonElement p : model.getAsJsonArray("parts")) {
+			for (JsonElement el : p.getAsJsonObject().getAsJsonArray("boxes")) {
+				ModelBox b = ModelBox.read(el.getAsJsonObject(), unit);
+
+				if (!b.thick()) {
+					continue;
+				}
+
+				float top = Math.min(b.to()[1], b.from()[1] + NEAR_GROUND * ModelBox.UNITS);
+				ModelBox low = new ModelBox(b.from(), new float[] {b.to()[0], top, b.to()[2]}, b.turn());
+
+				for (int i = 0; i < 8; i++) {
+					Vector3f c = low.corner(i, b.turn());
+					corners.add((long) Float.floatToIntBits(c.x / ModelBox.UNITS - x) << 32 | Float.floatToIntBits(c.z / ModelBox.UNITS - z) & 0xFFFFFFFFL);
+				}
+			}
+		}
+
+		float[] out = new float[corners.size() * 2];
+		int n = 0;
+
+		for (long c : corners) {
+			out[n++] = Float.intBitsToFloat((int) (c >> 32));
+			out[n++] = Float.intBitsToFloat((int) c);
+		}
+
+		return out;
 	}
 
 	/** Which of its directions it faces, clockwise. */
@@ -41,9 +108,23 @@ public record Wild(int turns, float least, float most, int looks) {
 		return this.looks == 1 ? shape : ((hash(px, pz, 25) >>> 4) + shape) % this.looks;
 	}
 
-	/** How far from the middle of its footprint the core has it, half a tile at most, drawn together to {@link #STRAY}; in tiles. */
-	public static float stray(int at, int first, int tiles) {
-		return ((at - first * Layout.FX) / (float) Layout.FX - tiles / 2f) * 2 * STRAY;
+	/**
+	 * How far from the middle of its footprint one stands, in tiles to the east, or else to the south; the footprint is so many tiles
+	 * from {@code first} on. That is where the core has it, half a tile off at most. A trunk is held back as far as it takes to keep it
+	 * on its own tiles, as only their blocks can be solid for it. A rock goes half the way.
+	 */
+	public float stray(int px, int pz, int first, int tiles, boolean east) {
+		float off = ((east ? px : pz) - first * Layout.FX) / (float) Layout.FX - tiles / 2f;
+
+		if (this.reach == null) {
+			return off * 2 * STRAY;
+		}
+
+		int k = turn(px, pz) * 4 + (east ? 0 : 2);
+		float size = scale(px, pz);
+		float least = -tiles / 2f - this.reach[k] * size;
+		float most = tiles / 2f - this.reach[k + 1] * size;
+		return least > most ? (least + most) / 2 : Math.clamp(off, least, most);
 	}
 
 	/** As the art's {@code hash_}, so that both choose the same. */
