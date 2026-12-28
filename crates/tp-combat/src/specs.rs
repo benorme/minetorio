@@ -290,12 +290,9 @@ record! {
         /// Share passed on per visit, in 1/65536, if there is this much.
         pub diffusion: u32,
         pub min_to_diffuse: u64,
-        /// Trees suffer above this; more than `tree_max` hurts no faster. One
-        /// tree is hurt for every `tree_damage` summed over visits, and that
-        /// takes `tree_restores` out of the air.
+        /// Trees suffer from this much on, see [`tree_suffers`]. Each time takes
+        /// `tree_restores` out of the air.
         pub tree_min: u64,
-        pub tree_max: u64,
-        pub tree_damage: u64,
         pub tree_restores: u64,
         /// In [`EVOLUTION_ONE`]: per tick, per unit of pollution produced, per
         /// nest destroyed. Each is scaled by the square of what is left to one.

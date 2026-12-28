@@ -16,7 +16,7 @@ const KEYS: &[&str] = &[
     "asteroid_spawn_definitions", "asteroid_spawning_offset", "asteroid_spawning_with_random_orientation_max_speed",
     "beacon_counter", "braking_force", "bulk", "burner", "burnt_result", "capacity", "cargo_pod_entity", "categories",
     "category", "chain_probability", "charge_approach_distance", "charging_energy", "charging_offsets",
-    "circuit_wire_max_distance", "collection_box_offset", "collection_radius", "collision_box", "collision_mask",
+    "circuit_wire_max_distance", "collection_box_offset", "collection_radius", "collision_box", "collision_mask", "colors",
     "connection_distance", "construction_radius", "consumption", "crafting_categories", "crafting_speed",
     "damage_per_hp", "default_pipeline_extent", "default_rocket_lift_weight", "default_temperature", "default_value",
     "distribution_effectivity", "distribution_effectivity_bonus_per_quality_level", "door_opening_speed", "durability",

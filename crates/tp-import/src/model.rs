@@ -611,7 +611,7 @@ drained_record! {
     pub struct RawEntity<'a> {
         id: Option<u64>, name: Option<EntityProtoId>, kind = "type": Option<TypeId>, x: Option<i32>, y: Option<i32>,
         dir: u8, quality: Option<QualityId>, force: Option<ForceId>, health: Option<f64>,
-        to_be_deconstructed: bool, cliff_orientation: Option<Str<'a>>, tree_stage: Option<u32>,
+        to_be_deconstructed: bool, cliff_orientation: Option<Str<'a>>, tree_stage: Option<u32>, tree_grey: Option<u32>,
         // the shared part of everything but scenery
         orientation: Option<u16>, mirrored: bool, world_box = "box": Option<Box2>, tiles: Option<Pair>,
         status: Option<Str<'a>>, disabled_by_control_behavior: bool, disabled_by_recipe: bool,
@@ -931,7 +931,7 @@ pub struct Ghost {
 #[derive(Clone, Debug)]
 pub enum Class<'a> {
     /// Trees, rocks, fish, cliffs, remains: `cliff` is a cliff's shape.
-    Scenery { cliff: Option<Str<'a>>, tree_stage: Option<u32> },
+    Scenery { cliff: Option<Str<'a>>, tree_stage: Option<u32>, tree_grey: Option<u32> },
     Belt(Belt<'a>),
     Inserter(Inserter<'a>),
     Crafter(Box<Crafter<'a>>),
@@ -1007,7 +1007,7 @@ impl<'a> Entity<'a> {
             class: Class::Other,
         };
         if matches!(ty, "tree" | "simple-entity" | "fish" | "cliff" | "corpse") {
-            e.class = Class::Scenery { cliff: r.cliff_orientation.take(), tree_stage: r.tree_stage.take() };
+            e.class = Class::Scenery { cliff: r.cliff_orientation.take(), tree_stage: r.tree_stage.take(), tree_grey: r.tree_grey.take() };
             r.report_leftovers(ty, cx);
             return Ok(e);
         }

@@ -46,8 +46,6 @@ impl World {
             diffusion: ONE / 50,
             min_to_diffuse: 15 * POLLUTION,
             tree_min: 60 * POLLUTION,
-            tree_max: 150 * POLLUTION,
-            tree_damage: 500 * POLLUTION,
             tree_restores: 10 * POLLUTION,
             evolve_time: EVOLUTION_ONE / 250_000_000,
             gather: [1500, 1500],
