@@ -172,7 +172,7 @@ impl WorldBuilder {
         if self.w.has_ports(info.proto) && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
-        if matches!(class, Class::Belt | Class::Loader | Class::Inserter | Class::Drill) && !info.dir.is_cardinal() {
+        if p.turns_by_quarters() && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
         let taken = p.solid && self.w.rect(&info).tiles().any(|(x, y)| s.at(x, y).is_some());

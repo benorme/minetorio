@@ -1029,9 +1029,7 @@ impl World {
         if info.dir.0 > 15 || info.pos.x.unsigned_abs() > EDGE || info.pos.y.unsigned_abs() > EDGE {
             return Err(Reject::Blocked);
         }
-        // Belts, and arms and drills with their aim, only turn by quarters.
-        let square = matches!(Class::of(&p.data), Class::Belt | Class::Loader | Class::Inserter | Class::Drill);
-        if square && !info.dir.is_cardinal() {
+        if p.turns_by_quarters() && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
         // --- robots ---
@@ -1178,8 +1176,7 @@ impl World {
         if matches!(class, Class::CargoBay | Class::Thruster | Class::Collector) {
             return Err(Reject::NotSupported);
         }
-        let square = matches!(class, Class::Belt | Class::Loader | Class::Inserter | Class::Drill);
-        if square && !dir.is_cardinal() {
+        if self.protos.entities[old.proto.idx()].turns_by_quarters() && !dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
         let new = EntityInfo { dir, ..old };

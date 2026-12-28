@@ -233,6 +233,7 @@ fn it_finds_its_way_out_again_after_turning_and_loading() {
     let mut twin = d.resume(World::load(&d.world.save()).unwrap());
     for d in [&mut d, &mut twin] {
         assert_eq!((lying(d), inside(d, e)), (1, [1, 1]));
+        d.act(ActionKind::Rotate { entity: e, dir: Dir(2) }); // refused, it has an aim
         d.act(ActionKind::Rotate { entity: e, dir: Dir::S });
         d.build("bin", 5, 9);
         d.run(3);

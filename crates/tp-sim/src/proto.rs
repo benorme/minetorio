@@ -719,6 +719,13 @@ impl EntityProto {
     pub(crate) fn stock(&self) -> Option<&StockProto> {
         if let EntityData::Stock { s } = &self.data { Some(s) } else { None }
     }
+    /// Belts, and whatever aims at a tile, only turn by quarters.
+    pub(crate) fn turns_by_quarters(&self) -> bool {
+        match &self.data {
+            EntityData::Crafter { c } => c.outlet != Pos::new(0, 0),
+            d => matches!(Class::of(d), Class::Belt | Class::Loader | Class::Inserter | Class::Drill),
+        }
+    }
     /// Footprint in tiles for a direction.
     pub fn size(&self, dir: Dir) -> (i32, i32) {
         if self.turns && dir.0 & 7 >= 4 {
