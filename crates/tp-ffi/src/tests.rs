@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::time::Duration;
 use crate::backend::ViewParams;
 use tp_base::*;
 use tp_sim::action::role;
@@ -2493,6 +2494,8 @@ struct Faulty {
     inner: synth::World,
     tick: bool,
     query: bool,
+    /// Until a tick is over.
+    takes: Duration,
 }
 #[rustfmt::skip]
 impl Core for Faulty {
@@ -2501,6 +2504,7 @@ impl Core for Faulty {
     fn push(&mut self, a: Action) -> Result<(), PushError> { self.inner.push(a) }
     fn tick(&mut self) {
         self.inner.tick();
+        std::thread::sleep(self.takes);
         assert!(!self.tick, "the tick hook failed");
     }
     fn take_events(&mut self, out: &mut Vec<Event>) { self.inner.take_events(out) }
@@ -2520,9 +2524,12 @@ impl Core for Faulty {
     fn copy(&self, e: &[Event]) -> SaveCopy { self.inner.copy(e) }
 }
 
-fn faulty(tick: bool, query: bool) -> W {
-    let core = Faulty { inner: synth::World::new(0), tick, query };
+fn behind(core: Faulty) -> W {
     W(Box::into_raw(Box::new(Handle::new(Box::new(core)))).cast())
+}
+
+fn faulty(tick: bool, query: bool) -> W {
+    behind(Faulty { inner: synth::World::new(0), tick, query, takes: Duration::ZERO })
 }
 
 fn assert_poisoned(w: &W, why: &str) {
@@ -2552,6 +2559,41 @@ fn assert_poisoned(w: &W, why: &str) {
     });
     assert_eq!(text.0, E_POISONED);
     assert!(text.1.contains(why) && text.1.contains("tests.rs"), "{}", text.1);
+}
+
+/// The clock of a factory that is too big for the machine never rests, and saves and
+/// chunks are to come in between its ticks all the same.
+#[test]
+fn a_clock_that_is_behind_lets_others_in_between_ticks() {
+    let w = behind(Faulty { inner: synth::World::new(0), tick: false, query: false, takes: Duration::from_millis(1) });
+    let over = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            while !over.load(Relaxed) {
+                w.tick();
+            }
+        });
+        while unsafe { tp_now(w.0) } < 5 {
+            std::thread::yield_now();
+        }
+        let waited = |ask: &dyn Fn()| {
+            let of = |_| {
+                let before = unsafe { tp_now(w.0) };
+                ask();
+                unsafe { tp_now(w.0) - before }
+            };
+            (0..100).map(of).sum::<u64>()
+        };
+        let chunk = waited(&|| drop(w.chunk(0, 0)));
+        let copy = waited(&|| {
+            let mut c = null_mut();
+            assert_eq!(unsafe { tp_world_copy(w.0, &mut c) }, OK);
+            unsafe { tp_copy_free(c) }
+        });
+        over.store(true, Relaxed);
+        // The one under way each time, and some for when this thread was not let run.
+        assert!(chunk <= 400 && copy <= 400, "{chunk} and {copy} ticks for a hundred each");
+    });
 }
 
 #[test]

@@ -39,10 +39,14 @@ struct View {
     frames: Triple,
 }
 
-/// Lock order: `core`, then any one of the small ones.
+/// Lock order: `turn`, `core`, then any one of the small ones.
 struct Handle {
     poison: Poison,
     core: RwLock<Box<dyn Core>>,
+    /// Held while waiting for `core`. Without it a clock that is behind, and
+    /// so ticks without a pause, takes the lock again before anyone who waits
+    /// for it has woken up, and a save or a chunk waits for many ticks.
+    turn: Mutex<()>,
     /// Pushed but not yet handed to the world. A tick of 0 means the next one.
     actions: Mutex<Vec<Action>>,
     /// Taken out of the world but not yet by the host.
@@ -65,6 +69,7 @@ impl Handle {
             now: AtomicU64::new(core.now()),
             surfaces: AtomicUsize::new(core.surfaces()),
             core: RwLock::new(core),
+            turn: Mutex::default(),
             actions: Mutex::default(),
             events: Mutex::new(events),
             views: std::array::from_fn(|_| View { params: Mutex::new(None), frames: Triple::new() }),
@@ -76,9 +81,11 @@ impl Handle {
     }
 
     fn read(&self) -> Res<RwLockReadGuard<'_, Box<dyn Core>>> {
+        let _turn = self.lock(&self.turn)?;
         self.poison.locked(self.core.read())
     }
     fn write(&self) -> Res<RwLockWriteGuard<'_, Box<dyn Core>>> {
+        let _turn = self.lock(&self.turn)?;
         self.poison.locked(self.core.write())
     }
     fn lock<'a, T>(&self, m: &'a Mutex<T>) -> Res<MutexGuard<'a, T>> {
@@ -133,8 +140,8 @@ impl Handle {
     }
 
     fn copy(&self) -> Res<SaveCopy> {
-        self.flush_actions(&mut **self.write()?)?;
-        let core = self.read()?;
+        let mut core = self.write()?;
+        self.flush_actions(&mut **core)?;
         let events = self.lock(&self.events)?;
         Ok(core.copy(&events))
     }
