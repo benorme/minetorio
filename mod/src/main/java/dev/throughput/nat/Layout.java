@@ -246,6 +246,8 @@ public final class Layout {
 	public static final int FACT_PUMP_FILTER = 67;
 	public static final int FACT_FILTERING = 68;
 	public static final int FACT_HAND_MOST = 69;
+	public static final int FACT_ORE_KIND = 70;
+	public static final int FACT_ORE_KIND_LEFT = 71;
 
 	public static final int PART_CONTROL = 1;
 	public static final int PART_COMBINATOR = 2;
@@ -263,6 +265,8 @@ public final class Layout {
 	public static final int PART_RESEARCH = 14;
 	public static final int PART_BEACON = 15;
 	public static final int PART_RECIPES = 16;
+	public static final int PART_SILO = 17;
+	public static final int PART_TURRET = 18;
 
 	public static final byte EV_SURFACE_CREATED = 0;
 	public static final byte EV_TILES_CHANGED = 1;

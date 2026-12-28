@@ -216,8 +216,19 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
             let span = |c: i32| (c - radius).div_euclid(FX)..=(c + radius - 1).div_euclid(FX);
             let tiles = span(info.pos.y).flat_map(|y| span(info.pos.x).map(move |x| (x, y)));
             let mine = |k: ResourceId| w.protos().resources[k.idx()].categories & categories != 0;
-            let left: u128 = tiles.filter_map(|(x, y)| s.ore(x, y)).filter(|o| mine(o.0)).map(|o| o.1 as u128).sum();
-            facts.big(FACT_ORE_LEFT, UNIT_COUNT, left);
+            let mut left: Vec<(ResourceId, u128)> = vec![];
+            for (kind, n) in tiles.filter_map(|(x, y)| s.ore(x, y)).filter(|o| mine(o.0)) {
+                match left.iter_mut().find(|l| l.0 == kind) {
+                    Some(l) => l.1 += n as u128,
+                    None => left.push((kind, n as u128)),
+                }
+            }
+            left.sort();
+            facts.big(FACT_ORE_LEFT, UNIT_COUNT, left.iter().map(|l| l.1).sum());
+            for (kind, n) in left {
+                facts.add(FACT_ORE_KIND, UNIT_RESOURCE, kind.0 as i64);
+                facts.big(FACT_ORE_KIND_LEFT, UNIT_COUNT, n);
+            }
         }
         EntityData::Lab { .. } => {
             let now = w.research_progress(info.force);

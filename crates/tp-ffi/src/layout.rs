@@ -436,6 +436,9 @@ pub const FACT_PUMP_FILTER: u16 = 67;
 pub const FACT_FILTERING: u16 = 68;
 /// What its hand would hold without a limit.
 pub const FACT_HAND_MOST: u16 = 69;
+/// For each kind of ore in a drill's reach which it is, and after it how much of it there is.
+pub const FACT_ORE_KIND: u16 = 70;
+pub const FACT_ORE_KIND_LEFT: u16 = 71;
 
 pub const PART_CONTROL: u16 = 1;
 pub const PART_COMBINATOR: u16 = 2;
@@ -454,6 +457,13 @@ pub const PART_RESEARCH: u16 = 14;
 pub const PART_BEACON: u16 = 15;
 /// n u32, recipe u16 each: what a player may set here. Left out where there is no choice.
 pub const PART_RECIPES: u16 = 16;
+/// rocket u8 (0 none, 1 being raised, 2 ready), ticks until ready u32, parts u32 of need u32,
+/// automatic bool, item u16 and quality u8 it is to bring (`NONE` for nothing), then
+/// n u32 platforms it can reach: id u32, name string.
+pub const PART_SILO: u16 = 17;
+/// rounds u32, has a target bool, is out of ammunition bool, health and full health u64,
+/// spares all others bool, n u32 first targets u16, n u32 possible targets u16.
+pub const PART_TURRET: u16 = 18;
 
 // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
 // know every kind, which ABI_VERSION guarantees. ----

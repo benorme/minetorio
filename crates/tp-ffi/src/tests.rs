@@ -1225,6 +1225,7 @@ fn every_class_describes_itself() {
     assert_eq!((d.fact(FACT_ORE), d.fact(FACT_DROP_ENTITY)), (1, part::FIRST_BELT as i64 + 2));
     let left = d.fact(FACT_ORE_LEFT);
     assert!(left < 25_000 && left > 20_000, "{left}");
+    assert_eq!((d.fact(FACT_ORE_KIND), d.fact(FACT_ORE_KIND_LEFT)), (1, left));
 
     let d = at(part::CLAW);
     assert_eq!(d.head[22], CLASS_INSERTER);
@@ -1994,6 +1995,54 @@ fn battlefield() -> World {
     }
     d.run(1);
     d.world
+}
+
+/// The part of an entity with this tag.
+fn part_of(r: &real::Real, id: u32, tag: u16) -> Vec<u8> {
+    Detail::tail(&r.entity(id).unwrap()).into_iter().find(|p| p.0 == tag).unwrap().1
+}
+
+#[test]
+fn a_turret_tells_its_rounds_and_whom_it_prefers() {
+    let mut r = real::Real::new(battlefield());
+    let (nipper, burrow) = (r.world.protos().entity("zzz-nipper").unwrap().0, r.world.protos().entity("zzz-burrow").unwrap().0);
+    let id = r.world.entity_at(SurfaceId(0), 0, 0).unwrap();
+    let foes = |b: &[u8], at: usize| (0..u32_at(b, at) as usize).map(|i| u16_at(b, at + 4 + i * 2)).collect::<Vec<_>>();
+    let b = part_of(&r, id.0, PART_TURRET);
+    assert_eq!((b[4], b[5], b[22]), (0, 0, 0));
+    assert!(u64_at(&b, 6) == u64_at(&b, 14) && u64_at(&b, 6) > 0);
+    assert!(foes(&b, 23).is_empty());
+    assert!(foes(&b, 27).contains(&nipper) && foes(&b, 27).contains(&burrow));
+    let kind = ActionKind::SetPriority { entity: id, targets: vec![EntityProtoId(nipper)], only: true };
+    r.world.push_action(Action { tick: r.world.now(), player: PlayerId(0), seq: 1 << 20, kind }).unwrap();
+    r.world.tick();
+    let b = part_of(&r, id.0, PART_TURRET);
+    assert_eq!((b[22], foes(&b, 23)), (1, vec![nipper]));
+}
+
+#[test]
+fn a_silo_tells_its_rocket_and_who_is_overhead() {
+    use tp_sim::space_testing::{self as st, HOME};
+    let mut d = tp_sim::testing::Driver::new(st::protos());
+    d.act(ActionKind::SetPlanet { surface: SurfaceId(0), location: HOME });
+    d.run(1);
+    d.build("zzy-silo", 0, 0);
+    d.act(ActionKind::CreatePlatform { force: tp_sim::testing::PLAYER, location: HOME, name: "raft".into() });
+    d.run(1);
+    let id = d.at(0, 0);
+    d.put(id, role::INPUT, "plate-blank", 10);
+    d.act(ActionKind::SetSilo { entity: id, automatic: true });
+    d.run(1);
+    let look = |d: tp_sim::testing::Driver| {
+        let r = real::Real::new(d.world);
+        part_of(&r, id.0, PART_SILO)
+    };
+    d.run(2000);
+    let ready = look(d);
+    assert_eq!((ready[0], u32_at(&ready, 1), ready[13], u16_at(&ready, 14)), (tp_sim::rocket::READY, 0, 1, ItemId::NONE.0));
+    assert!(u32_at(&ready, 9) > 0);
+    assert_eq!((u32_at(&ready, 17), u32_at(&ready, 21)), (1, 0));
+    assert_eq!(&ready[ready.len() - 4..], b"raft");
 }
 
 #[test]

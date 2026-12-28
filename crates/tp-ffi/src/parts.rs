@@ -211,6 +211,43 @@ pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut W
         });
     }
 
+    if let Some(s) = w.silo_view(id) {
+        p.add(PART_SILO, |o| {
+            o.u8(s.rocket);
+            [s.ready_in, s.parts, s.need].iter().for_each(|v| o.u32(*v));
+            o.bool(s.automatic);
+            let nothing = s.task == tp_space::Key::NONE;
+            o.u16(if nothing { ItemId::NONE.0 } else { s.task.item().0 });
+            o.u8(if nothing { QualityId::NONE.0 } else { s.task.quality().0 });
+            list(o, |o| {
+                let mut n = 0;
+                for v in w.platforms().filter(|v| v.view.force == info.force && v.view.place == tp_space::Place::At(s.location)) {
+                    o.u32(v.view.id.0 as u32);
+                    v.name.to_string().put(o);
+                    n += 1;
+                }
+                n
+            });
+        });
+    }
+    if let (Some(t), Some((health, full))) = (w.turret_view(id), w.health(id)) {
+        p.add(PART_TURRET, |o| {
+            o.u32(t.rounds);
+            o.bool(t.target.is_some());
+            o.bool(t.empty);
+            o.u64(health);
+            o.u64(full);
+            let (first, only) = w.turret_priority(id).unwrap_or((&[], false));
+            o.bool(only);
+            let ids = |o: &mut Writer, v: &[EntityProtoId]| {
+                o.u32(v.len() as u32);
+                v.iter().for_each(|e| o.u16(e.0));
+            };
+            ids(o, first);
+            ids(o, &w.protos().combat.foes());
+        });
+    }
+
     // What it can be set to. Only the core knows what its force has researched.
     if let Some(open) = w.recipe_choices(id) {
         p.add(PART_RECIPES, |o| {
