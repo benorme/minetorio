@@ -89,7 +89,7 @@ def iron(size, seed, broken=()):
         t = .9 * lit(n) + 1.0 * (grain(p, 9, seed) - .5) + .6 * (speck(p, seed) - .5) - .3
         if any(sum(a * b for a, b in zip(n, d)) > .97 for d in broken):     # a fresh break: bright, with the lattice showing
             w = (p[0] + p[1] * .6) % 7 < 1 or (p[2] - p[1] * .6) % 7 < 1
-            return tone("meteor", t + 2.0 - 1.1 * w)
+            return tone("meteor", t + 1.8 - .7 * w * (grain(p, 6, seed + 3) > .45))
         d, y = pits(p, n, s, seed)
         if d > .12:
             return tone("meteor", t - 1.0 - .8 * d - 1.3 * (y > .12) + 1.1 * (y < -.2))
@@ -104,8 +104,8 @@ def rubble(size, seed, k=0.0):
         d, y = pits(p, n, s, seed)
         t = k + .8 * lit(n) + 1.3 * (grain(p, 12, seed) - .5) + .9 * (speck(p, seed) - .5) - .2
         if d > .3:                                          # a boulder half sunk in the dust
-            return tone("chondrite", t + 1.5 + 1.2 * (y > .1) - 1.0 * (y < -.2))
-        return tone("chondrite", t + .3 - .9 * (0 < d < .1))
+            return tone("chondrite", t + 1.9 + 1.2 * (y > .1) - 1.0 * (y < -.2))
+        return tone("chondrite", t + .7 - .9 * (0 < d < .1))
     return skin
 
 

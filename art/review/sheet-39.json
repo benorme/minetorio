@@ -1,176 +1,107 @@
 {
  "name": "sheet-39",
- "family": "Asteroids",
- "title": "Asteroids (items 623 to 642)",
+ "family": "Creatures",
+ "title": "Demolishers (items 614 to 622)",
  "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
- "note": "What flies at a space platform. Decided for you: nothing waits for an answer, but any number can still be changed. A kind is known by its outline at every size: a pitted lump, two lobes, shards, a split stone with crystals. A larger one has more of everything and is not the smaller one blown up. Each tumbles about an axis of its own; every picture of one shows three moments of that.",
+ "note": "What burrows through Vulcanus. Decided for you: nothing waits for an answer, but any number can still be changed. A giant millipede, after Arthropleura, the largest that ever lived: forty rings of basalt slabs behind a shield like a horseshoe crab's, which pushes the rock aside, with two jaws under it that loosen the rock. No fire and no glow; sulphur in its joints.",
  "groups": [
   {
-   "title": "Metallic: iron meteorite, thumbed with pits, bright where it broke",
-   "draw": "rock",
-   "across": 5,
-   "items": [
-    {
-     "n": 623,
-     "key": "metallic-asteroid-chunk",
-     "name": "Metallic chunk",
-     "note": "A lump"
-    },
-    {
-     "n": 624,
-     "key": "small-metallic-asteroid",
-     "name": "Metallic, small",
-     "note": "Pits"
-    },
-    {
-     "n": 625,
-     "key": "medium-metallic-asteroid",
-     "name": "Metallic, medium",
-     "note": "Deeper pits, a corner gone"
-    },
-    {
-     "n": 626,
-     "key": "big-metallic-asteroid",
-     "name": "Metallic, big",
-     "note": "A lump grown on, a bright break"
-    },
-    {
-     "n": 627,
-     "key": "huge-metallic-asteroid",
-     "name": "Metallic, huge",
-     "note": "Two lumps, two breaks"
-    }
-   ]
-  },
-  {
-   "title": "Carbonic: a heap of black rubble in two lobes",
-   "draw": "rock",
-   "across": 5,
-   "items": [
-    {
-     "n": 628,
-     "key": "carbonic-asteroid-chunk",
-     "name": "Carbonic chunk",
-     "note": "Two lobes already"
-    },
-    {
-     "n": 629,
-     "key": "small-carbonic-asteroid",
-     "name": "Carbonic, small",
-     "note": "Two lobes"
-    },
-    {
-     "n": 630,
-     "key": "medium-carbonic-asteroid",
-     "name": "Carbonic, medium",
-     "note": "Boulders on it"
-    },
-    {
-     "n": 631,
-     "key": "big-carbonic-asteroid",
-     "name": "Carbonic, big",
-     "note": "More boulders"
-    },
-    {
-     "n": 632,
-     "key": "huge-carbonic-asteroid",
-     "name": "Carbonic, huge",
-     "note": "A whole heap"
-    }
-   ]
-  },
-  {
-   "title": "Oxide: dirty ice in shards grown through each other",
-   "draw": "rock",
-   "across": 5,
-   "items": [
-    {
-     "n": 633,
-     "key": "oxide-asteroid-chunk",
-     "name": "Oxide chunk",
-     "note": "One shard"
-    },
-    {
-     "n": 634,
-     "key": "small-oxide-asteroid",
-     "name": "Oxide, small",
-     "note": "Two shards"
-    },
-    {
-     "n": 635,
-     "key": "medium-oxide-asteroid",
-     "name": "Oxide, medium",
-     "note": "Three"
-    },
-    {
-     "n": 636,
-     "key": "big-oxide-asteroid",
-     "name": "Oxide, big",
-     "note": "Five"
-    },
-    {
-     "n": 637,
-     "key": "huge-oxide-asteroid",
-     "name": "Oxide, huge",
-     "note": "Six"
-    }
-   ]
-  },
-  {
-   "title": "Promethium: dark stone split open on a bed of crystals",
-   "draw": "rock",
-   "across": 5,
-   "items": [
-    {
-     "n": 638,
-     "key": "promethium-asteroid-chunk",
-     "name": "Promethium chunk",
-     "note": "Three crystals"
-    },
-    {
-     "n": 639,
-     "key": "small-promethium-asteroid",
-     "name": "Promethium, small",
-     "note": "Three crystals"
-    },
-    {
-     "n": 640,
-     "key": "medium-promethium-asteroid",
-     "name": "Promethium, medium",
-     "note": "Five"
-    },
-    {
-     "n": 641,
-     "key": "big-promethium-asteroid",
-     "name": "Promethium, big",
-     "note": "Seven"
-    },
-    {
-     "n": 642,
-     "key": "huge-promethium-asteroid",
-     "name": "Promethium, huge",
-     "note": "Nine"
-    }
-   ]
-  },
-  {
-   "title": "Side by side",
+   "title": "Whole",
    "pictures": [
     {
-     "caption": "Every size of each kind in a row, beside a player.",
-     "draw": "rocks",
+     "caption": "The three sizes, each beside a player, on cooled lava.",
+     "draw": "animal"
+    }
+   ]
+  },
+  {
+   "title": "Heads: a shield for a plough",
+   "draw": "creature",
+   "across": 3,
+   "with": {
+    "ground": "tuff",
+    "up": 0.3
+   },
+   "items": [
+    {
+     "n": 614,
+     "key": "small-demolisher",
+     "name": "Small demolisher: head",
+     "note": "A bare shield, two eyes, two jaws",
+     "small": "4 in the save",
      "with": {
-      "kinds": [
-       "metallic",
-       "carbonic",
-       "oxide",
-       "promethium"
-      ]
+      "size": 3.17
      }
     },
     {
-     "caption": "What comes at a platform in flight.",
-     "draw": "belt"
+     "n": 617,
+     "key": "medium-demolisher",
+     "name": "Medium demolisher: head",
+     "note": "A horn on the brow",
+     "small": "14 in the save",
+     "with": {
+      "size": 4.75
+     }
+    },
+    {
+     "n": 620,
+     "key": "big-demolisher",
+     "name": "Big demolisher: head",
+     "note": "Three horns",
+     "small": "1 in the save",
+     "with": {
+      "size": 6.48
+     }
+    }
+   ]
+  },
+  {
+   "title": "Rings: forty in a row, each over the next",
+   "draw": "rings",
+   "across": 3,
+   "items": [
+    {
+     "n": 615,
+     "key": "small-demolisher-segment",
+     "name": "Small: ring",
+     "note": "Smooth plates"
+    },
+    {
+     "n": 618,
+     "key": "medium-demolisher-segment",
+     "name": "Medium: ring",
+     "note": "A boss on each shoulder"
+    },
+    {
+     "n": 621,
+     "key": "big-demolisher-segment",
+     "name": "Big: ring",
+     "note": "A horn on every ring"
+    }
+   ]
+  },
+  {
+   "title": "Tails: a spike to prop itself with",
+   "draw": "rings",
+   "across": 3,
+   "items": [
+    {
+     "n": 616,
+     "key": "small-demolisher-tail",
+     "name": "Small: tail",
+     "note": "A spike and two pairs of spurs"
+    },
+    {
+     "n": 619,
+     "key": "medium-demolisher-tail",
+     "name": "Medium: tail",
+     "note": "The same on a larger ring"
+    },
+    {
+     "n": 622,
+     "key": "big-demolisher-tail",
+     "name": "Big: tail",
+     "note": "Three pairs of spurs"
     }
    ]
   }

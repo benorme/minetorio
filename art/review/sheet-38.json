@@ -1,107 +1,253 @@
 {
  "name": "sheet-38",
  "family": "Creatures",
- "title": "Demolishers (items 614 to 622)",
+ "title": "Worms and nests (items 608 to 613)",
  "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
- "note": "What burrows through Vulcanus. Decided for you: nothing waits for an answer, but any number can still be changed. A giant millipede, after Arthropleura, the largest that ever lived: forty rings of basalt slabs behind a shield like a horseshoe crab's, which pushes the rock aside, with two jaws under it that loosen the rock. No fire and no glow; sulphur in its joints.",
+ "note": "What holds the ground on Nauvis. Decided for you: nothing waits for an answer, but any number can still be changed. The worms are lampreys: a round mouth full of teeth on a long neck. The two larger ones spread a hood like a cobra's. A nest is built by what lives in it: the biters' is a fleshy hill behind tusks, the spitters' a heap of mud jars like a potter wasp's, full of acid.",
  "groups": [
   {
-   "title": "Whole",
+   "title": "Worms: a lamprey that has grown into the ground",
+   "draw": "creature",
+   "across": 2,
+   "items": [
+    {
+     "n": 608,
+     "key": "small-worm-turret",
+     "name": "Small worm",
+     "note": "A plain neck, two rings of teeth",
+     "small": "123 in the save",
+     "with": {
+      "size": 2.0,
+      "up": 0.6
+     }
+    },
+    {
+     "n": 609,
+     "key": "medium-worm-turret",
+     "name": "Medium worm",
+     "note": "A fin along the back",
+     "small": "327 in the save",
+     "with": {
+      "size": 3.0,
+      "up": 0.6
+     }
+    },
+    {
+     "n": 610,
+     "key": "big-worm-turret",
+     "name": "Big worm",
+     "note": "The neck's skin spreads into a hood",
+     "small": "1,146 in the save",
+     "with": {
+      "size": 4.3,
+      "up": 0.65
+     }
+    },
+    {
+     "n": 611,
+     "key": "behemoth-worm-turret",
+     "name": "Behemoth worm",
+     "note": "A wider hood, a sail down the back, eight horns round the mouth",
+     "small": "2,699 in the save",
+     "with": {
+      "size": 5.6,
+      "up": 0.7
+     }
+    }
+   ]
+  },
+  {
+   "title": "Nests: each built by what lives in it",
+   "draw": "creature",
+   "across": 2,
+   "items": [
+    {
+     "n": 612,
+     "key": "biter-spawner",
+     "name": "Biters' nest",
+     "note": "Pitted flesh behind a ring of tusks, ways in at the foot; it breathes",
+     "small": "2,157 in the save",
+     "with": {
+      "size": 6.2,
+      "up": 0.62
+     }
+    },
+    {
+     "n": 613,
+     "key": "spitter-spawner",
+     "name": "Spitters' nest",
+     "note": "Jars of laid mud with acid standing in them, dried runs under the lips",
+     "small": "2,182 in the save",
+     "with": {
+      "size": 5.8,
+      "up": 0.45
+     }
+    }
+   ]
+  },
+  {
+   "title": "Side by side",
    "pictures": [
     {
-     "caption": "The three sizes, each beside a player, on cooled lava.",
-     "draw": "animal"
-    }
-   ]
-  },
-  {
-   "title": "Heads: a shield for a plough",
-   "draw": "creature",
-   "across": 3,
-   "with": {
-    "ground": "tuff",
-    "up": 0.3
-   },
-   "items": [
-    {
-     "n": 614,
-     "key": "small-demolisher",
-     "name": "Small demolisher: head",
-     "note": "A bare shield, two eyes, two jaws",
-     "small": "4 in the save",
+     "caption": "All six beside a player.",
+     "draw": "sizes",
      "with": {
-      "size": 4.4
+      "keys": [
+       "small-worm-turret",
+       "medium-worm-turret",
+       "big-worm-turret",
+       "behemoth-worm-turret",
+       "biter-spawner",
+       "spitter-spawner"
+      ],
+      "names": [
+       "small",
+       "medium",
+       "big",
+       "behemoth",
+       "biters' nest",
+       "spitters' nest"
+      ],
+      "steps": [
+       2.4,
+       3.2,
+       3.8,
+       4.4,
+       6.2,
+       6.0
+      ],
+      "h": 800,
+      "eye": 4.4
      }
     },
     {
-     "n": 617,
-     "key": "medium-demolisher",
-     "name": "Medium demolisher: head",
-     "note": "A horn on the brow",
-     "small": "14 in the save",
+     "caption": "Only the outline from 60 blocks away, from the side and head on. The far version takes over at 56 blocks: 34 to 40 quads a worm, about 100 a nest.",
+     "draw": "outlines",
      "with": {
-      "size": 6.6
+      "rows": [
+       [
+        "small",
+        "small-worm-turret",
+        2.6
+       ],
+       [
+        "medium",
+        "medium-worm-turret",
+        3.4
+       ],
+       [
+        "big",
+        "big-worm-turret",
+        4.0
+       ],
+       [
+        "behemoth",
+        "behemoth-worm-turret",
+        4.6
+       ],
+       [
+        "biters'",
+        "biter-spawner",
+        6.2
+       ],
+       [
+        "spitters'",
+        "spitter-spawner",
+        6.0
+       ]
+      ],
+      "turns": [
+       4,
+       8
+      ],
+      "h": 430,
+      "view": 36,
+      "eye": 4.7
      }
     },
     {
-     "n": 620,
-     "key": "big-demolisher",
-     "name": "Big demolisher: head",
-     "note": "Three horns",
-     "small": "1 in the save",
+     "caption": "How a worm moves: it comes up out of its burrow, draws its neck in, lifts its mouth and spits. It turns its whole neck toward what it aims at.",
+     "draw": "poses",
      "with": {
-      "size": 9.0
+      "rows": [
+       [
+        "medium-worm-turret",
+        3.9,
+        60,
+        10,
+        [
+         [
+          "Down: the burrow stays",
+          {
+           "rise": 0
+          }
+         ],
+         [
+          "It comes up",
+          {
+           "rise": 0.55
+          }
+         ],
+         [
+          "At rest",
+          {}
+         ],
+         [
+          "Draws in",
+          {
+           "attack": 0.25
+          }
+         ],
+         [
+          "Spits",
+          {
+           "attack": 0.5
+          }
+         ]
+        ]
+       ],
+       [
+        "behemoth-worm-turret",
+        7.28,
+        60,
+        10,
+        [
+         [
+          "Down: the burrow stays",
+          {
+           "rise": 0
+          }
+         ],
+         [
+          "It comes up",
+          {
+           "rise": 0.55
+          }
+         ],
+         [
+          "At rest",
+          {}
+         ],
+         [
+          "Draws in",
+          {
+           "attack": 0.25
+          }
+         ],
+         [
+          "Spits",
+          {
+           "attack": 0.5
+          }
+         ]
+        ]
+       ]
+      ]
      }
-    }
-   ]
-  },
-  {
-   "title": "Rings: forty in a row, each over the next",
-   "draw": "rings",
-   "across": 3,
-   "items": [
-    {
-     "n": 615,
-     "key": "small-demolisher-segment",
-     "name": "Small: ring",
-     "note": "Smooth plates"
     },
     {
-     "n": 618,
-     "key": "medium-demolisher-segment",
-     "name": "Medium: ring",
-     "note": "A boss on each shoulder"
-    },
-    {
-     "n": 621,
-     "key": "big-demolisher-segment",
-     "name": "Big: ring",
-     "note": "A horn on every ring"
-    }
-   ]
-  },
-  {
-   "title": "Tails: a spike to prop itself with",
-   "draw": "rings",
-   "across": 3,
-   "items": [
-    {
-     "n": 616,
-     "key": "small-demolisher-tail",
-     "name": "Small: tail",
-     "note": "A spike and two pairs of spurs"
-    },
-    {
-     "n": 619,
-     "key": "medium-demolisher-tail",
-     "name": "Medium: tail",
-     "note": "The same on a larger ring"
-    },
-    {
-     "n": 622,
-     "key": "big-demolisher-tail",
-     "name": "Big: tail",
-     "note": "Three pairs of spurs"
+     "caption": "A colony as you come up to it.",
+     "draw": "colony"
     }
    ]
   }

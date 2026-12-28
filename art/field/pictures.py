@@ -206,7 +206,7 @@ def creature(lib, key, w, size=1.2, up=.42, ground="heath"):
                  beside(*(about(lib, key, third, round(third * .78), az, el, size, 42, person=False, ground=at, up=up) for az, el in ((0, 9), (90, 7), (30, 62)))), gap=6)
 
 
-def sizes(lib, w, keys, names, steps, h=620, fov=20, turn=5, ground="heath"):
+def sizes(lib, w, keys, names, steps, h=620, fov=20, turn=5, ground="heath", eye=2.2):
     """All sizes of one kind in a row on one ground, beside a player."""
     s = Scene(lib).ground(heath if ground == "heath" else lambda x, z: ground, -56, -48, 56, 40)
     across, spots, x = sum(steps), [], -sum(steps) / 2
@@ -217,11 +217,11 @@ def sizes(lib, w, keys, names, steps, h=620, fov=20, turn=5, ground="heath"):
         x += step
     view = across + 2.4
     d = view / 2 / math.tan(math.radians(fov / 2)) / (w / h)
-    im = s.eye(w, h, (0, 2.2, d), 0, -1.5, fov, 999)
+    im = s.eye(w, h, (0, eye, d), 0, -1.5, fov, 999)
     return labelled(im, [(w / 2 + p / view * w, h - 24, n) for p, n in zip(spots, names)], 26)
 
 
-def outlines(lib, w, rows, h=270, dist=30, view=27, turns=(6, 8)):
+def outlines(lib, w, rows, h=270, dist=30, view=27, turns=(6, 8), eye=2.1):
     """Only the outline, from 60 blocks away: what a player at the wall has to know them by. `rows` is [(name, key, step)]."""
     out = []
     for far, words in ((999, "near version"), (0, "far version")):
@@ -234,13 +234,13 @@ def outlines(lib, w, rows, h=270, dist=30, view=27, turns=(6, 8)):
                 spots.append((x + step / 2, name))
                 x += step
             fov = 2 * math.degrees(math.atan(view / 2 / dist * h / w))
-            im = s.eye(w, h, (0, 2.1, dist), 0, 0, fov, far).convert("RGB")
+            im = s.eye(w, h, (0, eye, dist), 0, 0, fov, far).convert("RGB")
             sky = im.getpixel((2, 2))
             px = im.load()
             for j in range(h):
                 for i in range(w):
                     px[i, j] = (206, 209, 211) if px[i, j] == sky else (22, 23, 25)
-            out.append(labelled(im, [(110, 22, words)] + [(w / 2 + p / view * w, 22, n) for p, n in spots], 20))
+            out.append(labelled(im, [(110, h - 22, words)] + [(w / 2 + p / view * w, 22, n) for p, n in spots], 20))
     return stack(*out, gap=4)
 
 
@@ -339,8 +339,8 @@ def rings(lib, key, w):
         last = i == 2 and key != ring
         s.put(key if last else ring, 0, (i - 1) * at, 0, 0, 1 if last else at / big, {"travel": -.12 * i})
     s.person(-3.4 * at - .5, -.6 * at)
-    d = 5.6 * at + .9
-    return looking(s, w, round(w * .62), (-.55 * d, .75 * d + .4, .85 * d if key != ring else -.85 * d), (0, .8 * at, .3 * at), 46, 999)
+    d = (5.6 if key == ring else 8.4) * at + .9
+    return looking(s, w, round(w * .62), (-.62 * d, .8 * d + .4, .85 * d), (0, .8 * at, (.3 if key == ring else 1.6) * at), 46, 999)
 
 
 def colony(lib, w, h=1150):
@@ -361,7 +361,7 @@ SPACE = (11, 12, 17, 255)
 
 def rock(lib, key, w):
     """One rock as it tumbles: three moments."""
-    size = max(ITEMS[key]["footprint"]) * (.46 if key.endswith("chunk") else .92)
+    size = max(ITEMS[key]["footprint"]) * (.44 if key.endswith("chunk") else .76)
     cw = (w - 12) // 3
     out = []
     for i, t in enumerate((.0, .31, .68)):
@@ -372,20 +372,21 @@ def rock(lib, key, w):
     return beside(*out)
 
 
-def rocks(lib, w, kinds, h=640):
+def rocks(lib, w, kinds, h=600):
     """Every size of a kind in a row, beside a player."""
-    out = []
+    out, cw = [], (w - 6) // 2
     for kind in kinds:
-        s, x, spots = Scene(lib, SPACE), -9.6, []
+        s, x, spots = Scene(lib, SPACE), -10.8, []
         s.person(x - .3, 0, -.9)
-        for size, step in (("chunk", 1.4), ("small", 1.9), ("medium", 2.9), ("big", 5.0), ("huge", 9.8)):
+        for size, step in (("chunk", 1.4), ("small", 1.9), ("medium", 2.9), ("big", 5.4), ("huge", 11.0)):
             s.put(kind + "-asteroid-chunk" if size == "chunk" else "%s-%s-asteroid" % (size, kind), x + step / 2, 0, 0, 0, 1, {"work": 2.2})
             spots.append((x + step / 2, size))
             x += step
-        d = 11.6 / math.tan(math.radians(14)) / (w / h)
-        im = looking(s, w, h, (.6, .34 * d, d), (.6, 0, 0), 28, 999)
-        out.append(labelled(im, [(w / 2 + (a - .6) / 23.2 * w, h - 24, n) for a, n in spots] + [(130, 28, kind)], 26))
-    return stack(*out, gap=6)
+        view = 25.4
+        d = view / 2 / math.tan(math.radians(10)) / (cw / h)
+        im = looking(s, cw, h, (.3, .34 * d, d), (.3, 0, 0), 20, 999)
+        out.append(labelled(im, [(cw / 2 + (a - .3) / view * cw, h - 20, n) for a, n in spots] + [(100, 24, kind)], 20))
+    return stack(*(beside(*out[i:i + 2]) for i in range(0, len(out), 2)), gap=6)
 
 
 def belt(lib, w, h=1150):
@@ -396,21 +397,21 @@ def belt(lib, w, h=1150):
             s.put("space-platform-foundation", x + .5, z + .5)
     for x, key in ((-11, "gun-turret"), (-7, "rocket-turret"), (-1, "gun-turret"), (4, "railgun-turret"), (9, "gun-turret")):
         s.put(key, x, -5, 0, 0)
-    s.person(1.6, -3)
+    s.person(1.6, -1.6)
     kinds, put, i = ("metallic", "carbonic", "oxide", "promethium"), [], 0
     for size, count, r, near in (("huge", 3, 5, 30), ("big", 9, 2.4, 17), ("medium", 20, 1.2, 12), ("small", 26, .7, 10), ("chunk", 26, .5, 9)):
         n = 0
         while n < count:
             i += 1
             z = -near - h01(i, 1, 5) * (52 if size == "huge" else 38)
-            x, y = (h01(i, 2, 5) - .5) * (12 - 1.5 * z), -3 + h01(i, 3, 5) ** 1.3 * (9 - .42 * z)
+            x, y = (h01(i, 2, 5) - .5) * (12 - 1.5 * z), -4 + h01(i, 3, 5) * (12 - .95 * z)
             if any(math.hypot(x - a, z - b, (y - c) / 2) < r + q + .4 for a, b, c, q in put):
                 continue
             put.append((x, z, y, r))
             kind = kinds[(i * 7 + n) % 4]
             s.put(kind + "-asteroid-chunk" if size == "chunk" else "%s-%s-asteroid" % (size, kind), x, z, 0, i % 16, 1, {"work": 9 * h01(i, 4, 5)}, y)
             n += 1
-    im = s.eye(w, h, (0, 6.4, 3), 0, -1, 58, 28)
+    im = s.eye(w, h, (0, 7.4, 4.5), 0, 9, 58, 28)
     return labelled(im, [(w / 2, 28, "%d asteroids: %s quads drawn with the platform" % (len(put), format(s.drawn, ",")))], 26)
 
 

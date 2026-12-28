@@ -104,7 +104,7 @@ def segment(name, at, *, knobs=False, horn=0, reach=1.0):
         leg.lod = "near"
         blade(leg, [q(.5, .3, -.05), q(.74, .36, 0), (cx + s * W * .84, .4, cz + P * .1)], (7 * at, 6.2 * at, 2.2 * at), leg_skin, (0, .2, 1))
         if knobs:                                           # a blunt boss on each shoulder
-            hull(b, around(q(.36, .92, .25), (9 * at, 9 * at, 11 * at), [unit((s * .4, 1, .2))] + ring(5, 22, .2)) + FLOOR, skin, lambda n: n[1] > .1)
+            hull(b, around(q(.36, .92, .25), (9 * at, 9 * at, 11 * at), [unit((s * .4, 1, .2))] + ring(5, 22, .2)) + [(DOWN, -H * .74)], skin, lambda n: n[1] > .1)
     if horn:
         a, c, d = (cx, H * .94, cz - P * .1), (cx, H * (1 + .62 * horn), cz + P * .5), (cx, H * (1 + horn), cz + P * 1.5)
         limb(b, a, c, 11 * at, 6.5 * at, spike(a, d), n=4, flat=1.3, across=EAST)
@@ -136,7 +136,7 @@ def head(name, fp, w, h, l, *, horns=(), jaw=1.0, size=1.0):
     def lens(p, n, e):                                      # a trilobite's eye: a bank of small lenses under a brow
         if n[1] > .6 or e < 1.2:
             return tone("basalt", .4 + .6 * lit(n))
-        return tone("ember", -.5 + .5 * lit(n)) if (int(p[2] / 1.5) + int(p[1] / 1.5)) % 2 else tone("basalt", -2.2)
+        return tone("ember", -1.2 + .5 * lit(n)) if (int(p[2] / 1.5) + int(p[1] / 1.5)) % 2 else tone("basalt", -2.2)
     dome = around((cx, h * .02, cz), (w, h * .76, l), [UP] + ring(8, 60, .5) + ring(10, 32), 2.0)
     # the raised lobe down its middle, in three rings, and the eyes to either side of it
     hull(b, around((cx, h * .42, cz + l * .06), (w * .34, h * .56, l * .74), [UP] + ring(8, 40) + ring(4, 4), 2.3) + [((0, 0, 1), cz + l * .62)] + FLOOR, plate(cz - l, cz + l * .3, 9, size=size, crust=.2), lambda n: n[1] > -.1 and n[2] < .97)
@@ -148,8 +148,10 @@ def head(name, fp, w, h, l, *, horns=(), jaw=1.0, size=1.0):
         def q(x, y, z):
             return cx + s * w * x, h * y, cz - l * z
         a, c, d = q(.88, .16, .1), q(1.12, .14, -.5), q(1.02, .10, -1.25)       # the shield's corners run back in a spine
-        limb(b, a, c, 9 * size, 7 * size, spike(a, d), n=3)
-        limb(b, c, d, 7 * size, .7, spike(a, d), n=3)
+        horn = spike(a, d)
+        ink = lambda p, at, g, side, horn=horn: horn(p, UP, 0 if g < .8 else 9)      # noqa: E731
+        blade(b, [q(.80, .20, .30), c, d], (11 * size, 8 * size, .7), ink, UP)
+        blade(b, [q(.86, .12, .20), minus(c, (0, h * .04, 0)), d], (4.5 * size, 3.5 * size, .6), ink, (s, 0, 0))
         p = m.part("jaw_" + ("r" if s > 0 else "l"), anim=anim("swing", [round(v, 2) for v in q(.36, .16, .72)], (0, -s, 0), "attack", scale=26, wave="tri"))
         p.lod = "near"
         j = jaw

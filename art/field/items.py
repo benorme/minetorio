@@ -497,7 +497,7 @@ for key, caption in (("small-spitter", "Bombardier beetle, young: a drop on stil
                      ("behemoth-spitter", "Four chimneys on its tail, like those of the nest it came from")):
     item(key, "creatures", (1, 1), MIDDLE, DECIDED, caption, laid=dict(rule="creature"), moves={"body": DIPS, "leg*": STEP, "tail": "rises as `attack` runs from 0 to a half, and sinks back"},
          attach={"muzzle": "where the acid leaves, in its tail's space"})
-RISES = {"turn": "turns to its target with `aim`", "neck0": "`rise`: 0 is down in its burrow, 1 is up", "neck*": "bends back and strikes as `attack` runs from 0 to 1",
+RISES = {"turn": "turns to its target with `aim`", "neck0": "`rise`: 0 is down in its burrow, 1 is up", "neck*": "draws in, the mouth lifted, until `attack` is a half, and lets go",
          "head": "keeps its mouth on the target while the neck bends"}
 for key, size, caption in (("small-worm-turret", (2, 2), "Lamprey, stood up out of its burrow: a bare neck and a round mouth"),
                            ("medium-worm-turret", (3, 2), "A fin down its back"),

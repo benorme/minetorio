@@ -101,8 +101,8 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
         belly = (0, d[2], -d[1]) if d[1] > 0 else (0, d[2], -d[1])
         if i == 0:                                          # it comes up out of the ground, and goes back down there
             a = anim("slide", (0, 0, 0), (0, 1, 0), "rise", scale=height, offset=-height)
-        else:                                               # it draws back, then strikes: each joint a little
-            a = anim("swing", [round(v, 2) for v in p], (-1, 0, 0), "attack", scale=(9, 16, 13, 10)[i - 1], wave="tri")
+        else:                                               # it draws its neck in and lifts its mouth to spit
+            a = anim("swing", [round(v, 2) for v in p], (-1, 0, 0), "attack", scale=(18, 28, 20, 14)[i - 1], wave="tri")
         part = m.part("neck%d" % i, parent=up, anim=a)
         up = part.name
         names.append(part)
@@ -123,7 +123,7 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
     # the head: a funnel of lip round a throat
     (q, r), (rim, out) = pts[-1], mouth
     d = unit((0, -.3, -1))
-    head = m.part("head", parent=up, anim=anim("swing", [round(v, 2) for v in q], (1, 0, 0), "attack", scale=34, wave="tri"))
+    head = m.part("head", parent=up, anim=anim("swing", [round(v, 2) for v in q], (1, 0, 0), "attack", scale=56, wave="tri"))
     c = plus(q, d, out)
     limb(head, plus(q, d, -r * .8), plus(q, d, out * .45), r * 1.08, r * 1.2, slick(q, c, DOWN, .2, s=8), n=sides, turn=turned, across=EAST)
     limb(head, plus(q, d, out * .42), c, r * 1.2, rim, slick(q, c, DOWN, .3, s=9), n=sides, turn=turned, across=EAST)
@@ -173,7 +173,7 @@ def _hood(a, b, belly):
         t = math.dist(p, a) / L * 6
         rib = abs(t % 1 - .5) < .14
         front = sum(u * v for u, v in zip(n, belly)) > 0
-        return tone("belly" if front else "slime", (-1.0 if front else -.2) + (.9 if rib else -.4) + (.8 if e < 1.2 else 0) + 1.0 * (grain(p, 5, 6) - .5))
+        return tone("belly" if front else "slime", (-1.7 if front else -.3) + (.9 if rib else -.4) + (.8 if e < 1.2 else 0) + 1.0 * (grain(p, 5, 6) - .5))
     return skin
 
 
