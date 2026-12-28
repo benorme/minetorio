@@ -36,6 +36,10 @@ struct T {
     goal: Option<(StopId, TrackPos)>,
     standing: bool,
     waiting: bool,
+    /// Got its way in this tick and sets off in the next.
+    leaving: bool,
+    /// How far the end was that it braked for, after its last move.
+    braked_for: Option<i64>,
     ticket: u64,
     perf: [Rates; 2],
     flipped: bool,
@@ -75,19 +79,16 @@ fn rates(cars: &[Carriage], flipped: bool) -> Rates {
     Rates {
         accel: if n > 0 { accel * 256 / w } else { 0 },
         friction: cars.iter().map(|c| c.friction_q16 as i64).sum::<i64>() * 256 / w,
-        brake: cars.iter().map(|c| c.braking_q16 as i64).sum::<i64>() * 256 / w,
+        brake: cars.iter().map(|c| c.braking_q16 as i64).sum::<i64>() * 256 / w
+            + cars.iter().map(|c| c.friction_q16 as i64).sum::<i64>() * 256 / w,
         vmax: if n > 0 { top * (boost) / n / 65536 } else { top },
         drag: lead.air_q16 as i64 * 1000 * 65536 / w,
     }
 }
 
-fn stopping(mut v: i64, b: i64) -> i64 {
-    let mut d = 0;
-    while v > b {
-        v -= b;
-        d += v;
-    }
-    d
+/// Distance to stop in at an even loss of speed, and a 32nd of a tile.
+fn stopping(v: i64, b: i64) -> i64 {
+    v * v / (2 * b) + (1 << 24) / 32
 }
 
 impl Model {
@@ -244,40 +245,42 @@ impl Model {
         if tr.standing || (tr.v == 0 && (tr.waiting || tr.goal.is_none())) {
             return;
         }
+        if std::mem::take(&mut self.trains[t].leaving) {
+            return;
+        }
+        let tr = &self.trains[t];
         let r = tr.perf[tr.flipped as usize];
         let v0 = tr.v;
-        let mut v = (v0 - r.friction).max(0) + r.accel;
-        v = (v - ((v * r.drag) >> 32)).min(r.vmax);
-        let need = v + stopping(v, r.brake);
+        let mut v = (v0 - r.friction).max(0);
+        v = (v - ((v * r.drag) >> 32) + r.accel).min(r.vmax);
+        let need = stopping(v0, r.brake);
+        let braked_for = self.trains[t].braked_for.take();
+        let mut room;
         loop {
-            let room = (self.limit(t) << 16) - self.trains[t].head;
-            if room >= need {
+            room = (self.limit(t) << 16) - self.trains[t].head;
+            let tr = &self.trains[t];
+            if room >= need || tr.waiting || tr.auth + 1 == tr.path.len() {
                 break;
             }
-            let tr = &self.trains[t];
-            if !tr.waiting && tr.auth + 1 < tr.path.len() {
-                if self.try_claim(t) {
-                    continue;
-                }
+            if !self.try_claim(t) {
                 self.trains[t].waiting = true;
                 if self.trains[t].ticket == 0 {
                     self.ticket += 1;
                     self.trains[t].ticket = self.ticket;
                 }
             }
-            // The highest speed that still allows stopping.
-            let (mut lo, mut hi) = (0, v);
-            while lo < hi {
-                let mid = (lo + hi + 1) / 2;
-                if mid + stopping(mid, r.brake) <= room {
-                    lo = mid;
-                } else {
-                    hi = mid - 1;
-                }
+        }
+        let same_end = braked_for == Some(room) && room < 2 * need;
+        let braking = room < need || same_end;
+        if braking {
+            // Even loss of speed to the end, as seen from here.
+            let hard = (v0 - 2 * r.brake).max(0);
+            v = if room <= 4096 { room } else { (v0 - v0 * v0 / (2 * room)).max(0) };
+            if room > 4096 && room < (1 << 24) / 16 {
+                v = v.max(room / 8);
             }
-            assert!(lo >= v0 - r.brake);
-            v = lo;
-            break;
+            v = v.min(room).max(hard);
+            self.trains[t].braked_for = Some(room - v);
         }
         self.trains[t].v = v;
         self.trains[t].head += v;
@@ -495,6 +498,8 @@ fn build(seed: u64) -> World {
             goal: None,
             standing: false,
             waiting: false,
+            leaving: false,
+            braked_for: None,
             ticket: 0,
             perf: [rates(&cars, false), rates(&cars, true)],
             flipped: false,
@@ -587,6 +592,7 @@ impl World {
                 tr.standing = false;
             }
             if !tr.standing {
+                tr.leaving = tr.v == 0 && !tr.waiting;
                 tr.path = full;
                 tr.goal = goal;
                 tr.waiting = false;

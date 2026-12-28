@@ -19,17 +19,17 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 | 5 | A flat factory world with a generator of our own that comes out like the original's: density, size, content, spacing and shape of ore, water, forests, cliffs, nests | `land/factory-map` |
 | 6 | **Map mode** (large, later): the whole factory from above, as in the original. Place, remove and rotate from the map, blueprints, open the inventories of machines from afar, what an ore field still holds when one points at it, and everything else that map does | not begun |
 | 7 | **Get into trains**, with a proper cockpit view | not begun |
-| 8 | Everything is tested from the basics against the real game: one machine in and out, two onto a belt, items a minute, for every item there is | `land/bench-basics` |
+| 8 | Everything is tested from the basics against the real game: one machine in and out, two onto a belt, items a minute, for every item there is | `land/bench-basics`: 70 scenes of single machines, 56 agree to the piece; 40 of 115 kinds stand in a scene. Belts next |
 
 ## Polish
 
 | # | Wish | State |
 |---|---|---|
-| 9 | Steam from steam engines and turbines, smoke from boilers, and the like wherever it fits (furnaces, refineries, drills' dust, welding sparks, rocket silo, locomotives) | `land/smoke` |
-| 10 | Arms do not clip into what stands beside them | not begun |
+| 9 | Steam from steam engines and turbines, smoke from boilers, and the like wherever it fits (furnaces, refineries, drills' dust, welding sparks, rocket silo, locomotives) | `land/smoke`: engines, turbines, boilers, exchangers, furnaces, foundries, plants, drills, silo, locomotives. Later: the cloud of a rocket launch, smoking chimneys on Vulcanus |
+| 10 | Arms do not clip into what stands beside them | measured on 27,322 arms; being mended in the drawing |
 | 11 | What one bumps into fits what one sees, for every object | trees done; the rest not begun |
 | 12 | Pick-block takes the item of what one points at. Written once, and it does not work for the owner: find out why, in creative and in survival, for machines, belts, track, floors, trains | not begun |
-| 13 | Are trains too fast? **Measure against the real game first**; if they are right, leave them | with 8 |
+| 13 | Are trains too fast? **Measure against the real game first**; if they are right, leave them | **measured: speeds are right** (82.8 tiles a second at most in both). They stop too late, 3 to 11 % more track: `land/braking` |
 | 14 | Better movement of biters | not begun |
 | 15 | Placing shows the thing itself in faint glowing blue, with an arrow if it has a direction, and not only a mark on the highlight | not begun |
 | 16 | A general round of polish: play it, look for what is unfinished, list it here | not begun |

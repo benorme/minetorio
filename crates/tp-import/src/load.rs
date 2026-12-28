@@ -415,7 +415,8 @@ impl Sink for Builder<'_> {
     fn ore(&mut self, p: EntityProtoId, o: &Ore) -> Take {
         let kind = self.names.deposits[p.idx()];
         let (x, y) = Pos::new(o.x, o.y).tile();
-        self.b.ore(self.surface, x, y, kind, u32::try_from(o.amount).unwrap_or(u32::MAX));
+        let [left, began] = [o.amount, o.initial.unwrap_or(o.amount)].map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+        self.b.ore_worn(self.surface, x, y, kind, left, began);
         Ok(())
     }
 
