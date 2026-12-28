@@ -298,9 +298,29 @@ fn marks(w: &World, id: EntityId, info: &EntityInfo, class: Class, data: &Entity
         }
         _ => {}
     }
+    if !matches!(class, Class::Pipe | Class::Pump) {
+        joints(w, id, class, m);
+    }
     for s in w.slots(id, ROLE_MODULES).unwrap_or(&[]).iter().filter(|s| s.count > 0) {
         m.item(MARK_MODULE, s.item, s.quality);
     }
+}
+
+/// Those its recipe has no use for are shut, and a drill's are of no use where
+/// no ore needs a fluid.
+fn joints(w: &World, id: EntityId, class: Class, m: &mut Marks) {
+    let corner = w.corner_of(id);
+    w.openings(id, |b, tile, dir, takes, gives| {
+        let Some(v) = w.fluid_view(id, b) else { return };
+        let fluid = if v.filter.is_some() { v.filter } else { v.fluid };
+        if fluid.is_none() && class == Class::Drill {
+            return;
+        }
+        let at = (tile.0 - corner.0) as u32 & 15 | ((tile.1 - corner.1) as u32 & 15) << 4 | (dir.0 as u32 / 4) << 8;
+        let does = if takes { MARK_TAKES } else { 0 } | if gives { MARK_GIVES } else { 0 };
+        m.mark(MARK_JOINT, MARK_FLUID, fluid.0 as u32 | at << 16, NO_QUALITY, does);
+        m.spent += 1;
+    });
 }
 
 fn chest(w: &World, id: EntityId, m: &mut Marks) {
@@ -452,6 +472,32 @@ mod tests {
         act(&mut w, 8, ActionKind::PutStack { entity: EntityId(1), role: role::MAIN, slot: ANY_SLOT, stack });
         w.tick();
         assert_eq!(after, whole(&w, SurfaceId(0), (0, 0)).0);
+    }
+
+    #[test]
+    fn joints_turn_with_their_machine_and_are_shut_without_a_fluid() {
+        use tp_sim::testing_fluids::{self as fluids, GRUEL, ICHOR};
+        let mut d = testing::Driver::new(fluids::protos());
+        d.build_dir("bench-wet", 2, 2, Dir::N);
+        d.build_dir("bench-wet", 8, 2, Dir::E);
+        d.build("bench-wet", 14, 2);
+        d.build("scalder", 2, 8);
+        d.run(1);
+        let (north, east, dry) = (d.at(2, 2), d.at(8, 2), d.at(14, 2));
+        d.recipe(north, "t-stew");
+        d.recipe(east, "t-stew");
+        d.recipe(dry, "press-ratchet");
+        d.run(1);
+        let all = parse(&whole(&d.world, SurfaceId(0), (0, 0)).0).0;
+        let joints = |id: EntityId| {
+            let of = all.iter().find(|e| e.0 == id.0).unwrap();
+            of.1.iter().filter(|m| m.0 == MARK_JOINT).map(|m| (m.3, m.4)).collect::<Vec<_>>()
+        };
+        let at = |f: FluidId, x: u32, y: u32, way: u32| f.0 as u32 | x << 16 | y << 20 | way << 24;
+        assert_eq!(joints(north), [(MARK_TAKES, at(GRUEL, 0, 0, 0)), (MARK_GIVES, at(ICHOR, 0, 2, 2))]);
+        assert_eq!(joints(east), [(MARK_TAKES, at(GRUEL, 2, 0, 1)), (MARK_GIVES, at(ICHOR, 0, 0, 3))]);
+        assert_eq!(joints(dry), []);
+        assert!(!joints(d.at(2, 8)).is_empty());
     }
 
     /// How long a tick may have to wait for one go, over every chunk of a real

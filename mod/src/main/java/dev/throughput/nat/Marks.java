@@ -12,7 +12,10 @@ public record Marks(long sum, Entity[] entities) {
 	}
 
 	/** {@code place}, {@code kind} and what {@code id} means are {@code Layout.MARK_*}; {@code quality} is -1 for the ordinary one. */
-	public record Mark(int place, int kind, int quality, boolean leave, int id, @Nullable String text) {
+	public record Mark(int place, int kind, int quality, int flags, int id, @Nullable String text) {
+		public boolean leave() {
+			return (this.flags & Layout.MARK_LEAVE) != 0;
+		}
 	}
 
 	/** Null if there is nothing new in it, or nothing at all. */
@@ -33,7 +36,7 @@ public record Marks(long sum, Entity[] entities) {
 				int kind = u8(s, at + 1);
 				int quality = u8(s, at + 2);
 				int id = s.get(Layout.I32, at + 4);
-				marks[k] = new Mark(u8(s, at), kind, quality == 0xFF ? -1 : quality, (u8(s, at + 3) & Layout.MARK_LEAVE) != 0, id,
+				marks[k] = new Mark(u8(s, at), kind, quality == 0xFF ? -1 : quality, u8(s, at + 3), id,
 						kind == Layout.MARK_TEXT ? text(s, texts + id) : null);
 			}
 

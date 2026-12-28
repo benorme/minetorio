@@ -478,6 +478,7 @@ extern "C" {
 #define TP_MARK_SECOND 13
 #define TP_MARK_RESULT 14
 #define TP_MARK_SAYS 15
+#define TP_MARK_JOINT 16
 #define TP_MARK_ITEM 0
 #define TP_MARK_FLUID 1
 #define TP_MARK_RECIPE 2
@@ -489,6 +490,8 @@ extern "C" {
 #define TP_MARK_ARROW 8
 #define TP_MARK_SYMBOL 9
 #define TP_MARK_LEAVE 1
+#define TP_MARK_TAKES 2
+#define TP_MARK_GIVES 4
 #define TP_SIGN_OP 0
 #define TP_SIGN_CMP 16
 #define TP_SIGN_SELECT 32

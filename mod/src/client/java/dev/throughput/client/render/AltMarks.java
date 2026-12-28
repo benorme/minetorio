@@ -42,6 +42,8 @@ final class AltMarks {
 	/** Of better quality: neither the shape nor the colour of the bars by which icons tell a fast belt from a slow one. */
 	private static final int VIOLET = 0xFFC9A0FF;
 	private static final int UNDER_VIOLET = 0xFF2A2433;
+	/** What flows. */
+	private static final int BLUE = 0xFF7FB8E6;
 	private static final int RED = 0xE0D03A30;
 	/** Over what is switched off. */
 	private static final int DIM = 0x90000000;
@@ -106,12 +108,14 @@ final class AltMarks {
 
 		List<Marks.Mark> main = new ArrayList<>();
 		List<Marks.Mark> modules = new ArrayList<>();
+		List<Marks.Mark> joints = new ArrayList<>();
 		Marks.Mark[] parts = new Marks.Mark[Layout.MARK_SAYS + 1];
 		int results = 0;
 
 		for (Marks.Mark m : e.marks()) {
 			switch (m.place()) {
 			case Layout.MARK_MODULE -> modules.add(m);
+			case Layout.MARK_JOINT -> joints.add(m);
 			case Layout.MARK_MAKES, Layout.MARK_FILTER, Layout.MARK_HOLDS, Layout.MARK_ASKS, Layout.MARK_AMMO -> main.add(m);
 			case Layout.MARK_RESULT -> {
 				main.add(m);
@@ -153,6 +157,45 @@ final class AltMarks {
 			spot(-1.75f, -0.8f, 0.4f, 0.25f, 0.35f, 0.7f);
 			quality(e.quality(), -2.25f, -1.1f, 0.7f);
 		}
+
+		joints.forEach(m -> joint(m, w, d));
+	}
+
+	/** On the edge where a pipe joins: what flows there, and which way. Its own machine may hide it, or nobody could tell on which side it is. */
+	private void joint(Marks.Mark m, double w, double d) {
+		float x = this.x;
+		float y = this.y;
+		float z = this.z;
+		float reach = this.reach;
+		float unit = this.unit;
+		int way = m.id() >> 24 & 3;
+		int fluid = m.id() & 0xFFFF;
+		this.x += (float) (Scale.blocks((m.id() >> 16 & 15) + 0.5 + (way == 1 ? 0.5 : way == 3 ? -0.5 : 0)) - w / 2);
+		this.z += (float) (Scale.blocks((m.id() >> 20 & 15) + 0.5 + (way == 2 ? 0.5 : way == 0 ? -0.5 : 0)) - d / 2);
+		this.y = 1.2f;
+		this.reach = 0.8f;
+		this.unit = 0.45f;
+		boolean both = (m.flags() & Layout.MARK_TAKES) != 0 && (m.flags() & Layout.MARK_GIVES) != 0;
+		float low = fluid == 0xFFFF ? 0 : -0.62f;
+
+		if (fluid != 0xFFFF) {
+			spot(0, 0.45f, 0.45f, 0.45f, SOFT * 0.8f, 0.6f);
+			fluid(fluid, 0, 0.45f, 0.6f);
+		}
+
+		if ((m.flags() & Layout.MARK_TAKES) != 0) {
+			way(way * 4 + 8 & 15, 0, both ? -0.45f : 0, low, 0.42f, BLUE);
+		}
+
+		if ((m.flags() & Layout.MARK_GIVES) != 0) {
+			way(way * 4, 0, both ? 0.45f : 0, low, 0.42f, BLUE);
+		}
+
+		this.x = x;
+		this.y = y;
+		this.z = z;
+		this.reach = reach;
+		this.unit = unit;
 	}
 
 	/** Pictures in the middle, as large as there is room for; how low they reach. */
@@ -247,8 +290,12 @@ final class AltMarks {
 	}
 
 	private void way(int dir, float end, float y, float half, int color) {
-		spot(0, y, half * 0.75f, half * 0.75f, SOFT * 0.7f, half);
-		put(0, y, half, half, 0, 0, 1, 1, ARROW, dir + end, half, color == 0 ? AMBER : color);
+		way(dir, end, 0, y, half, color);
+	}
+
+	private void way(int dir, float end, float x, float y, float half, int color) {
+		spot(x, y, half * 0.75f, half * 0.75f, SOFT * 0.7f, half);
+		put(x, y, half, half, 0, 0, 1, 1, ARROW, dir + end, half, color == 0 ? AMBER : color);
 	}
 
 	/** One line, with the pictures its tags name. */

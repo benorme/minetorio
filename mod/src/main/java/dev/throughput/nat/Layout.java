@@ -462,6 +462,7 @@ public final class Layout {
 	public static final int MARK_SECOND = 13;
 	public static final int MARK_RESULT = 14;
 	public static final int MARK_SAYS = 15;
+	public static final int MARK_JOINT = 16;
 	public static final int MARK_ITEM = 0;
 	public static final int MARK_FLUID = 1;
 	public static final int MARK_RECIPE = 2;
@@ -473,6 +474,8 @@ public final class Layout {
 	public static final int MARK_ARROW = 8;
 	public static final int MARK_SYMBOL = 9;
 	public static final int MARK_LEAVE = 1;
+	public static final int MARK_TAKES = 2;
+	public static final int MARK_GIVES = 4;
 	public static final int SIGN_OP = 0;
 	public static final int SIGN_CMP = 16;
 	public static final int SIGN_SELECT = 32;

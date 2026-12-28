@@ -809,8 +809,9 @@ pub const STATS: usize = 92;
 //    0 id u32, 4 x i32, 8 z i32 (the middle of its footprint)
 //   12 proto u16, 14 dir u8, 15 quality u8, 16 n_marks u32
 // and behind each its marks, MARK bytes:
-//    0 place u8 (MARK_MAKES to MARK_SAYS), 1 kind u8 (MARK_ITEM to MARK_SYMBOL)
-//    2 quality u8 (255 for the ordinary one), 3 flags u8 (MARK_LEAVE), 4 id u32
+//    0 place u8 (MARK_MAKES to MARK_JOINT), 1 kind u8 (MARK_ITEM to MARK_SYMBOL)
+//    2 quality u8 (255 for the ordinary one), 3 flags u8 (MARK_LEAVE to MARK_GIVES)
+//    4 id u32
 // A MARK_TEXT is a place behind at_text: length u16 and UTF-8.
 pub const MARKS_HEADER: usize = 16;
 pub const MARKED: usize = 20;
@@ -841,6 +842,10 @@ pub const MARK_SECOND: u8 = 13;
 pub const MARK_RESULT: u8 = 14;
 /// The name of a train stop, the text of a panel.
 pub const MARK_SAYS: u8 = 15;
+/// Where a pipe can join a machine. The id is the fluid (65535 for none yet) plus,
+/// from bit 16 on, four bits each: the tile of its footprint east and south of
+/// the north-west one, and the way out of it, in quarter turns.
+pub const MARK_JOINT: u8 = 16;
 /// The id is a row of the table of that name.
 pub const MARK_ITEM: u8 = 0;
 pub const MARK_FLUID: u8 = 1;
@@ -858,6 +863,9 @@ pub const MARK_ARROW: u8 = 8;
 pub const MARK_SYMBOL: u8 = 9;
 /// A filter names what is left; a combinator is switched off.
 pub const MARK_LEAVE: u8 = 1;
+/// What a joint does; it can do both.
+pub const MARK_TAKES: u8 = 2;
+pub const MARK_GIVES: u8 = 4;
 /// Operators in the order of `tp_circuit::Op`.
 pub const SIGN_OP: u8 = 0;
 /// Comparisons in the order of `tp_circuit::Cmp`.
