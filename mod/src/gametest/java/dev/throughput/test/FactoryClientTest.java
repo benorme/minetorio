@@ -176,7 +176,7 @@ public final class FactoryClientTest implements FabricClientGameTest {
 		}
 
 		for (String model : new String[] {"assembling-machine-2", "steam-engine", "electric-mining-drill", "stone-furnace", "oil-refinery", "bulk-inserter",
-				"locomotive", "gun-turret", "track-curve", "straight-rail", "tree-05", "iron-ore", "transport-belt", "lab"}) {
+				"locomotive", "gun-turret", "rail-ramp", "straight-rail", "tree-05", "iron-ore", "transport-belt", "lab"}) {
 			ChunkData.Entity e = Gallery.get().find(model, 0);
 
 			if (e != null) {

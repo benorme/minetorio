@@ -117,7 +117,7 @@ public final class Tiles {
 			return AIR;
 		}
 
-		return Throughput.GROUND.get(ground < Throughput.GROUND.size() ? ground : 0).defaultBlockState();
+		return (tile.art() != null ? Throughput.LAID : Throughput.GROUND.get(ground < Throughput.GROUND.size() ? ground : 0)).defaultBlockState();
 	}
 
 	/**

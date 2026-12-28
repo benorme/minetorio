@@ -7,13 +7,16 @@ Then: ./gradlew runClientGameTest -Part=OUT
 
 What the kit does not export yet is made here, in the form the loader reads:
 - glass, from glass.json (material to opacity) and the palette: see glass();
-- the resting frame and the .mcmeta of scrolling strips.
+- how fast scrolling strips run.
 """
 import json
 import shutil
 import sys
 from pathlib import Path
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "art"))
+from tp_art import squeeze                          # noqa: E402
 
 
 def find(root, slug, name):
@@ -81,7 +84,10 @@ def main(out, root, *jobs):
             image.save(assets / "textures/block/machine" / (name + ".png"))
             if "emissive" in m:
                 m["emissive"] = m["texture"] + "_e"
-                shutil.copy(src / (model + "_e.png"), assets / "textures/block/machine" / (name + "_e.png"))
+                pics = {"machine/%s_e" % name: Image.open(src / (model + "_e.png")).convert("RGBA")}
+                squeeze.lights(m, pics)
+                for im in pics.values():
+                    im.save(assets / "textures/block/machine" / (name + "_e.png"))
             for key, s in m.get("strips", {}).items():
                 w, h = s["frame"]
                 for field in ("texture", "emissive"):
@@ -91,11 +97,7 @@ def main(out, root, *jobs):
                     im = Image.open(src / (file + ".png")).convert("RGBA")
                     s[field] = "throughput:block/strip/review-" + file
                     im.save(assets / "textures/block/strip" / ("review-%s.png" % file))
-                    meta = {"animation": {"width": w, "height": h, "frametime": 1}}
-                    (assets / "textures/block/strip" / ("review-%s.png.mcmeta" % file)).write_text(json.dumps(meta))
-                    if field == "texture":
-                        im.crop((0, 0, w, h)).save(assets / "textures/block/strip" / ("review-%s_stopped.png" % file))
-                        s["stopped"] = s["texture"] + "_stopped"
+                s.setdefault("rate", .5)
             (assets / "tpmodels" / (name + ".json")).write_text(json.dumps(m, separators=(",", ":")))
             names.append(name)
             sources[name] = [slug, model]

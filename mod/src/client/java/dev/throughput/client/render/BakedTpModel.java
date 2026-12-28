@@ -6,10 +6,15 @@ import dev.throughput.world.ModelBox;
 import dev.throughput.world.ModelInfo;
 import dev.throughput.world.Scale;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
@@ -21,63 +26,261 @@ import org.jspecify.annotations.Nullable;
 /**
  * A model bound to the block atlas. Faces are cut where tiles meet and where
  * their light bends, once per shape, then turned to each direction once and
- * reused by every entity in that pose.
+ * reused by every entity in that pose. What moves, or comes and goes, is not
+ * in there: it is gathered into {@link Group}s, which are drawn on their own.
  */
 public final class BakedTpModel {
 	/**
 	 * Positions in blocks, UVs in atlas space. {@code light} is what each corner
 	 * keeps of its brightness, null for all of it. {@code glass} is see-through.
+	 * {@code strip} is there if the texture runs along it, a frame being that much
+	 * of the atlas; {@code uv} is of the first frame. {@code full} means that nothing shows through it, and is only
+	 * found out for faces that may lie on a tile's border.
 	 */
-	public record BakedQuad(float[] pos, float[] uv, Direction face, boolean glow, boolean animated, int color, boolean strip, float @Nullable [] light,
-			boolean glass) {
+	public record BakedQuad(float[] pos, float[] uv, Direction face, boolean glow, int color, TpModel.@Nullable Strip strip, float @Nullable [] light,
+			boolean glass, boolean full) {
 		/** The colour of a corner, itself dimmed by {@code shade}. */
 		int color(int corner, float shade) {
 			float by = this.light == null ? shade : shade * this.light[corner];
-			return by == 1 ? this.color : DynamicRenderer.shade(this.color, by);
+			return by == 1 ? this.color : shade(this.color, by);
+		}
+	}
+
+	/** The still faces of one tile, and which of them the next tile may hide. */
+	public static final class Cell {
+		private static final int PX = 32;
+		private static final int ROWS = 256;
+		static final Cell NONE = new Cell(EMPTY);
+
+		public final BakedQuad[] quads;
+		/** Per face, 0 or, if it lies on the border: 1 + side, then its first and last column and row, 8 bits each but for the side's 3 and the columns' 5. */
+		private final int[] edge;
+		/** Sides that have faces on them. */
+		final int sides;
+		/** Per side in the order north, east, south, west: for each row of pixels from the ground up, the columns that are solid. Columns count toward east or south. */
+		private final int[] @Nullable [] cover = new int[4][];
+
+		Cell(BakedQuad[] quads) {
+			this.quads = quads;
+			this.edge = new int[quads.length];
+			int sides = 0;
+
+			for (int i = 0; i < quads.length; i++) {
+				int side = side(quads[i]);
+
+				if (side >= 0) {
+					sides |= mark(i, side) ? 1 << side : 0;
+				}
+			}
+
+			this.sides = sides;
+		}
+
+		/** The side of the tile a face lies on and looks out of, or -1. */
+		private static int side(BakedQuad q) {
+			int side = switch (q.face) {
+			case NORTH -> 0;
+			case EAST -> 1;
+			case SOUTH -> 2;
+			case WEST -> 3;
+			default -> -1;
+			};
+
+			if (side < 0 || q.strip != null) {
+				return -1;
+			}
+
+			int axis = (side & 1) == 0 ? 2 : 0;
+			float at = side == 1 || side == 2 ? Scale.BLOCKS_PER_TILE : 0;
+
+			for (int k = axis; k < 12; k += 3) {
+				if (Math.abs(q.pos[k] - at) > LIFT * BLOCK * 1.5f) {
+					return -1;
+				}
+			}
+
+			return side;
+		}
+
+		private boolean mark(int i, int side) {
+			float[] p = this.quads[i].pos;
+			int along = (side & 1) == 0 ? 0 : 2;
+			float to = (float) PX / Scale.BLOCKS_PER_TILE;
+			float a0 = Math.min(Math.min(p[along], p[3 + along]), Math.min(p[6 + along], p[9 + along])) * to;
+			float a1 = Math.max(Math.max(p[along], p[3 + along]), Math.max(p[6 + along], p[9 + along])) * to;
+			float y0 = Math.min(Math.min(p[1], p[4]), Math.min(p[7], p[10])) * to;
+			float y1 = Math.max(Math.max(p[1], p[4]), Math.max(p[7], p[10])) * to;
+
+			// Only upright rectangles cover; a slanted one is neither hidden nor hides.
+			for (int k = 0; k < 12; k += 3) {
+				float a = p[k + along] * to;
+				float y = p[k + 1] * to;
+
+				if (Math.min(a - a0, a1 - a) > 0.01f || Math.min(y - y0, y1 - y) > 0.01f) {
+					return false;
+				}
+			}
+
+			if (this.quads[i].full && !this.quads[i].glass) {
+				int c0 = Math.max(0, (int) Math.ceil(a0 - 0.01f));
+				int c1 = Math.min(PX, (int) Math.floor(a1 + 0.01f));
+				int r1 = Math.min(ROWS, (int) Math.floor(y1 + 0.01f));
+
+				if (this.cover[side] == null) {
+					this.cover[side] = new int[ROWS];
+				}
+
+				for (int r = Math.max(0, (int) Math.ceil(y0 - 0.01f)); r < r1 && c1 > c0; r++) {
+					this.cover[side][r] |= columns(c0, c1);
+				}
+			}
+
+			int c0 = (int) Math.floor(a0 + 0.01f);
+			int c1 = (int) Math.ceil(a1 - 0.01f);
+			int r0 = (int) Math.floor(y0 + 0.01f);
+			int r1 = (int) Math.ceil(y1 - 0.01f);
+
+			if (c0 < 0 || c1 > PX || r0 < 0 || r1 > ROWS || c1 <= c0 || r1 <= r0) {
+				return false;
+			}
+
+			this.edge[i] = side + 1 | c0 << 3 | c1 - 1 << 8 | r0 << 13 | r1 - 1 << 21;
+			return true;
+		}
+
+		private static int columns(int from, int to) {
+			return (int) ((1L << to) - (1L << from));
+		}
+
+		/** Whether the tile next to it, given for each side that has faces on it, covers a face altogether. */
+		boolean hidden(int i, Cell[] beside) {
+			int e = this.edge[i];
+
+			if (e == 0) {
+				return false;
+			}
+
+			int side = (e & 7) - 1;
+			int[] solid = beside[side] == null ? null : beside[side].cover[side ^ 2];
+
+			if (solid == null) {
+				return false;
+			}
+
+			int want = columns(e >> 3 & 31, (e >> 8 & 31) + 1);
+
+			for (int r = e >> 13 & 255; r <= (e >> 21 & 255); r++) {
+				if ((solid[r] & want) != want) {
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
+
+	static int shade(int argb, float by) {
+		int k = Math.min(256, Math.round(by * 256));
+		return argb & 0xFF000000 | (argb >> 16 & 255) * k >> 8 << 16 | (argb >> 8 & 255) * k >> 8 << 8 | (argb & 255) * k >> 8;
+	}
+
+	/**
+	 * Quads that always move and show together, in blocks in the model's own space.
+	 * {@code part} is the one whose transform they take; the rest says when they show,
+	 * as in {@link TpModel.Part}.
+	 */
+	public record Group(int part, int @Nullable [] shapes, float idle, float unpowered, float blink, PartMesh mesh) {
+		boolean shows(int shape) {
+			return TpModel.visible(this.shapes, shape);
 		}
 	}
 
 	/** Blocks to a model unit: how big models are drawn. */
 	static final float BLOCK = (float) Scale.BLOCKS_PER_TILE / ModelBox.UNITS;
 	/** How far off, of full brightness, the light of a face may be anywhere before it is cut finer. */
-	static final float TOLERANCE = 0.1f;
-	/** The same for parts that move, whose every vertex is written every frame. */
-	private static final float MOVING_TOLERANCE = 0.15f;
+	public static final float TOLERANCE = 0.2f;
+	/** Still faces that reach further out of the footprint than this, in units, are left to a group: the game hides a chunk's mesh when the chunk is out of sight. */
+	private static final float REACH = 12;
 	private static final int MOST_CUTS = 10;
 	/** Lit and see-through texels lie this far off their face, in units, so as never to flicker with it. */
 	private static final float LIFT = 0.05f;
 	private static final BakedQuad[] EMPTY = {};
 
 	public final TpModel model;
-	public final boolean hasDynamic;
-	/** Whether any part has glass, and whether a moving one does. */
-	public final boolean hasGlass;
-	public final boolean hasMovingGlass;
 	private final Function<Identifier, TextureAtlasSprite> sprites;
-	private final List<BakedQuad[]> dynamic = new ArrayList<>();
-	/** Every part, for things drawn whole; made when first asked for. */
-	private volatile @Nullable List<BakedQuad[]> all;
+	/** What of an entity the chunk's mesh leaves out: what may move or change, and surfaces that only run on. */
+	private volatile @Nullable List<Group> groups;
+	private volatile @Nullable List<Group> running;
+	/** All of the model, for things that are drawn whole wherever they are. */
+	private volatile @Nullable List<Group> whole;
+	/** How far any of it reaches from its middle, across the ground, in blocks. */
+	private final float reach;
+	private final boolean touches;
 	/** Shape to static faces, cut and lit, in units in the model's own space. */
 	private final ConcurrentHashMap<Integer, List<BakedQuad>> shapes = new ConcurrentHashMap<>();
 	/** (shape, dir) to quads per tile, row by row of the turned footprint. */
-	private final ConcurrentHashMap<Integer, BakedQuad[][]> poses = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<Integer, Cell[]> poses = new ConcurrentHashMap<>();
 
 	BakedTpModel(TpModel model, Function<Identifier, TextureAtlasSprite> sprites) {
 		this.model = model;
 		this.sprites = sprites;
-		boolean any = false;
-		boolean glass = false;
+		this.reach = span();
+		this.touches = touches(model);
+	}
 
-		for (int i = 0; i < model.parts().size(); i++) {
-			TpModel.Part p = model.parts().get(i);
-			any |= p.dynamic();
-			glass |= p.dynamic() && p.quads().stream().anyMatch(q -> q.glass() != null);
-			this.dynamic.add(p.dynamic() ? moving(i) : EMPTY);
+	/** Whether it has still faces on its outline, which may hide or be hidden by those of the next thing. */
+	public boolean touches() {
+		return this.touches;
+	}
+
+	private static boolean touches(TpModel model) {
+		for (TpModel.Part p : model.parts()) {
+			for (TpModel.Quad q : p.dynamic() ? List.<TpModel.Quad>of() : p.quads()) {
+				for (int axis = 0; axis < 3; axis += 2) {
+					float a = q.pos()[axis];
+					float far = (axis == 0 ? model.w() : model.h()) * ModelBox.UNITS;
+
+					if ((a == 0 || a == far) && a == q.pos()[3 + axis] && a == q.pos()[6 + axis] && a == q.pos()[9 + axis]) {
+						return true;
+					}
+				}
+			}
 		}
 
-		this.hasDynamic = any;
-		this.hasMovingGlass = glass;
-		this.hasGlass = model.parts().stream().flatMap(p -> p.quads().stream()).anyMatch(q -> q.glass() != null);
+		return false;
+	}
+
+	float reach() {
+		return this.reach;
+	}
+
+	private float span() {
+		Matrix4f[] posed = this.model.posed();
+		Vector3f p = new Vector3f();
+		float most = Math.max(this.model.w(), this.model.h()) * ModelBox.UNITS / 2f;
+
+		for (int i = 0; i < posed.length; i++) {
+			TpModel.Part part = this.model.parts().get(i);
+			float slides = part.anim() != null && part.anim().slide() ? Math.abs(part.anim().scale()) : 0;
+
+			for (TpModel.Quad q : part.quads()) {
+				for (int k = 0; k < 12; k += 3) {
+					posed[i].transformPosition(q.pos()[k], q.pos()[k + 1], q.pos()[k + 2], p);
+					most = Math.max(most, (float) Math.hypot(p.x - this.model.w() * ModelBox.UNITS / 2f, p.z - this.model.h() * ModelBox.UNITS / 2f) + slides);
+				}
+			}
+		}
+
+		return most * BLOCK;
+	}
+
+	/** Whether the thing has parts that follow a driver. */
+	boolean follows(TpModel.Driver driver) {
+		return this.model.parts().stream().anyMatch(p -> p.anim() != null && p.anim().driver() == driver);
+	}
+
+	boolean blinks() {
+		return this.model.parts().stream().anyMatch(p -> p.blink() > 0);
 	}
 
 	/** The shape code to draw an entity with; where looks vary at will, by place. */
@@ -92,36 +295,119 @@ public final class BakedTpModel {
 		return n == 0 ? e.shape() : ModelInfo.variant(e.x(), e.z(), e.shape(), n);
 	}
 
-	/** Quads of a moving part, in blocks in the model's own space. */
-	public BakedQuad[] dynamicQuads(int part) {
-		return this.dynamic.get(part);
+	/** Vertices the chunk's mesh leaves out, all shapes together. Render thread. */
+	public int loose() {
+		return groups().stream().mapToInt(g -> g.mesh().vertices).sum() + running().stream().mapToInt(g -> g.mesh().vertices).sum();
 	}
 
-	/** Quads of any part, in blocks in the model's own space. */
-	public BakedQuad[] allQuads(int part) {
-		List<BakedQuad[]> got = this.all;
+	/** What of an entity the chunk's mesh leaves out, but for {@link #running}. Render thread. */
+	List<Group> groups() {
+		List<Group> got = this.groups;
+		return got != null ? got : (this.groups = gather(false, false));
+	}
 
-		if (got == null) {
-			got = new ArrayList<>();
+	/** Surfaces that run on for as long as nothing stops them. Render thread. */
+	List<Group> running() {
+		List<Group> got = this.running;
+		return got != null ? got : (this.running = gather(false, true));
+	}
 
-			for (int i = 0; i < this.model.parts().size(); i++) {
-				got.add(moving(i));
+	/** Render thread. */
+	List<Group> whole() {
+		List<Group> got = this.whole;
+		return got != null ? got : (this.whole = gather(true, false));
+	}
+
+	private record Key(int part, String shapes, float idle, float unpowered, float blink) {
+	}
+
+	private List<Group> gather(boolean whole, boolean running) {
+		List<TpModel.Part> parts = this.model.parts();
+		Map<Key, List<BakedQuad>> quads = new LinkedHashMap<>();
+		Map<Key, Integer> first = new HashMap<>();
+		int[] carrier = new int[parts.size()];
+
+		for (int i = 0; i < parts.size(); i++) {
+			TpModel.Part p = parts.get(i);
+			carrier[i] = p.anim() != null ? i : p.parent() >= 0 ? carrier[p.parent()] : -1;
+			List<BakedQuad> made = new ArrayList<>();
+			float idle = p.idle();
+
+			if (whole || p.dynamic()) {
+				made = running ? made : moving(i);
+			} else if (running) {
+				made = moving(i).stream().filter(q -> q.strip() != null && q.strip().rate() > 0).map(BakedTpModel::raised).toList();
+			} else {
+				boolean lights = this.model.idleLight() != 1;
+				List<BakedQuad> far = p.quads().stream().anyMatch(this::outside) ? moving(i, q -> outside(q)) : List.of();
+				made.addAll(far);
+
+				if (lights) {
+					Key key = new Key(-1, Arrays.toString(p.shapes()), this.model.idleLight(), 1, 0);
+					first.putIfAbsent(key, i);
+					quads.computeIfAbsent(key, k -> new ArrayList<>()).addAll(moving(i).stream().filter(q -> q.glow() && p.quads().stream().noneMatch(TpModel.Quad::glow)).toList());
+				}
 			}
 
-			this.all = got;
+			if (!made.isEmpty()) {
+				Key key = new Key(carrier[i], Arrays.toString(p.shapes()), idle, p.unpowered(), p.blink());
+				first.putIfAbsent(key, i);
+				quads.computeIfAbsent(key, k -> new ArrayList<>()).addAll(made);
+			}
 		}
 
-		return got.get(part);
+		List<Group> out = new ArrayList<>();
+		quads.forEach((key, list) -> {
+			if (!list.isEmpty()) {
+				int i = first.get(key);
+				out.add(new Group(key.part >= 0 ? key.part : i, parts.get(i).shapes(), key.idle, key.unpowered, key.blink, PartMesh.of(list, key.blink)));
+			}
+		});
+		return List.copyOf(out);
+	}
+
+	/** A hair above the surface it runs over. */
+	private static BakedQuad raised(BakedQuad q) {
+		float[] pos = q.pos.clone();
+		float[] n = normal(pos);
+
+		for (int i = 0; i < 12; i++) {
+			pos[i] += n[i % 3] * LIFT * BLOCK;
+		}
+
+		return new BakedQuad(pos, q.uv, q.face, q.glow, q.color, q.strip, q.light, q.glass, q.full);
+	}
+
+	private boolean outside(TpModel.Quad q) {
+		for (int i = 0; i < 12; i += 3) {
+			if (q.pos()[i] < -REACH || q.pos()[i + 2] < -REACH || q.pos()[i] > this.model.w() * ModelBox.UNITS + REACH
+					|| q.pos()[i + 2] > this.model.h() * ModelBox.UNITS + REACH) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** How far clockwise it stands, in turns, for a thing the core says faces {@code dir}. */
+	float turns(int dir) {
+		return (dir + this.model.turn() & 15) / 16f;
 	}
 
 	/** Static quads of one tile, relative to that tile. */
-	public BakedQuad[] cell(int shape, int dir, int cellX, int cellZ) {
+	public BakedQuad[] cell(int shape, int faces, int cellX, int cellZ) {
+		return tile(shape, faces, cellX, cellZ).quads;
+	}
+
+	/** The same with what is needed to leave out those the next tile hides. */
+	public Cell tile(int shape, int faces, int cellX, int cellZ) {
+		int dir = faces + this.model.turn();
 		// As in the core: only due east and west lie sideways.
 		int w = (dir & 7) != 4 ? this.model.w() : this.model.h();
 		int h = (dir & 7) != 4 ? this.model.h() : this.model.w();
 
 		if (cellX < 0 || cellZ < 0 || cellX >= w || cellZ >= h) {
-			return EMPTY;
+			return Cell.NONE;
 		}
 
 		return this.poses.computeIfAbsent((shape & 0xFFFF) << 4 | dir & 15, k -> pose(shape, dir & 15, w, h))[cellZ * w + cellX];
@@ -135,7 +421,7 @@ public final class BakedTpModel {
 		build(shape, tolerance).forEach(q -> made[q.glow() ? 1 : 0] += 4);
 
 		for (TpModel.Part p : this.model.parts()) {
-			if (!p.dynamic() && p.visible(shape)) {
+			if (!p.dynamic() && TpModel.visible(p.shapes(), shape)) {
 				for (TpModel.Quad q : p.quads()) {
 					whole += 4;
 					tiled += 4 * (borders(q, 0).size() - 1) * (borders(q, 1).size() - 1);
@@ -146,19 +432,18 @@ public final class BakedTpModel {
 		return new int[] {whole, tiled, made[0], made[1]};
 	}
 
-	private List<BakedQuad> faces(int code) {
-		return this.shapes.computeIfAbsent(code & 0xFFFF, k -> build(code, TOLERANCE));
+	/** Still faces of a shape, cut and lit, in units in the model's own space. */
+	List<BakedQuad> faces(int code) {
+		return this.shapes.computeIfAbsent(code & 0xFFFF & ~Layout.SHAPE_STOPPED, k -> build(k, TOLERANCE));
 	}
 
-	private List<BakedQuad> build(int code, float tolerance) {
-		boolean stopped = (code & Layout.SHAPE_STOPPED) != 0;
-		int shape = code & 0xFFFF & ~Layout.SHAPE_STOPPED;
+	private List<BakedQuad> build(int shape, float tolerance) {
 		List<Darkness.Placed> solid = new ArrayList<>();
 		List<BakedQuad> out = new ArrayList<>();
 
 		// Parts that move do not leave their shadow behind on those that stand.
 		for (TpModel.Part p : this.model.parts()) {
-			if (this.model.soft() && !p.dynamic() && p.visible(shape)) {
+			if (this.model.soft() && !p.dynamic() && TpModel.visible(p.shapes(), shape)) {
 				p.solid().forEach(b -> solid.add(new Darkness.Placed(b, b.turn())));
 			}
 		}
@@ -166,23 +451,27 @@ public final class BakedTpModel {
 		Darkness dark = Darkness.of(solid);
 
 		for (TpModel.Part p : this.model.parts()) {
-			if (!p.dynamic() && p.visible(shape)) {
-				p.quads().forEach(q -> cut(out, q, dark, null, true, stopped, tolerance));
+			if (!p.dynamic() && TpModel.visible(p.shapes(), shape)) {
+				p.quads().stream().filter(q -> !outside(q)).forEach(q -> cut(out, q, dark, null, true, this.model.idleLight() == 1, tolerance));
 			}
 		}
 
 		return out;
 	}
 
+	private List<BakedQuad> moving(int part) {
+		return moving(part, q -> true);
+	}
+
 	/** A part on its own, lit as it stands in the pose the model is pictured in. */
-	private BakedQuad[] moving(int part) {
+	private List<BakedQuad> moving(int part, Predicate<TpModel.Quad> which) {
 		TpModel.Part self = this.model.parts().get(part);
 		int shape = self.shapes() == null ? 0 : self.shapes()[0];
 		Matrix4f[] posed = this.model.posed();
 		List<Darkness.Placed> solid = new ArrayList<>();
 
 		for (int i = 0; this.model.soft() && i < posed.length; i++) {
-			if (this.model.parts().get(i).visible(shape)) {
+			if (TpModel.visible(this.model.parts().get(i).shapes(), shape)) {
 				for (ModelBox b : this.model.parts().get(i).solid()) {
 					solid.add(new Darkness.Placed(b, b.turn() == null ? posed[i] : new Matrix4f(posed[i]).mul(b.turn())));
 				}
@@ -191,8 +480,8 @@ public final class BakedTpModel {
 
 		Darkness dark = Darkness.of(solid);
 		List<BakedQuad> out = new ArrayList<>();
-		self.quads().forEach(q -> cut(out, q, dark, posed[part], false, false, MOVING_TOLERANCE));
-		return out.stream().map(q -> moved(q, 0, 0)).toArray(BakedQuad[]::new);
+		self.quads().stream().filter(which).forEach(q -> cut(out, q, dark, posed[part], false, true, TOLERANCE));
+		return out.stream().map(q -> moved(q, 0, 0)).toList();
 	}
 
 	// ---- cutting ----
@@ -230,7 +519,7 @@ public final class BakedTpModel {
 		return out;
 	}
 
-	private void cut(List<BakedQuad> out, TpModel.Quad q, @Nullable Darkness dark, @Nullable Matrix4f posed, boolean tiles, boolean stopped,
+	private void cut(List<BakedQuad> out, TpModel.Quad q, @Nullable Darkness dark, @Nullable Matrix4f posed, boolean tiles, boolean lights,
 			float tolerance) {
 		TreeSet<Float> across = tiles ? borders(q, 0) : new TreeSet<>(List.of(0f, 1f));
 		TreeSet<Float> down = tiles ? borders(q, 1) : new TreeSet<>(List.of(0f, 1f));
@@ -240,33 +529,29 @@ public final class BakedTpModel {
 			refine(field, across, down, tolerance);
 		}
 
-		// Full light does not bend, so the lit texels need one piece, just around
-		// them. A strip at rest has none of its own to stand still with.
-		if (q.light() != null && !(stopped && q.still() != null)) {
-			TextureAtlasSprite lit = this.sprites.apply(q.light());
-			float[] around = q.still() != null ? new float[] {0, 0, 1, 1} : around(lit, q);
-
-			if (around != null) {
-				out.add(piece(q, lit, around[0], around[1], around[2], around[3], null, true, false, LIFT));
-			}
+		// Full light does not bend, so the lit texels need one piece, just around them.
+		if (q.light() != null && lights) {
+			float[] at = q.light().at();
+			out.add(piece(q, q.light().uv(), this.sprites.apply(q.light().texture()), at[0], at[1], at[2], at[3], null, true, false, false, LIFT));
 		}
 
 		Float[] s = across.toArray(Float[]::new);
 		Float[] t = down.toArray(Float[]::new);
-		TextureAtlasSprite base = this.sprites.apply(stopped && q.still() != null ? q.still() : q.texture());
+		TextureAtlasSprite base = this.sprites.apply(q.texture());
+		boolean border = tiles && borders(q);
 
 		for (int j = 0; j + 1 < t.length; j++) {
 			for (int i = 0; i + 1 < s.length; i++) {
 				// A face of nothing but glass has no solid side to draw.
 				if (q.glass() == null || shows(base, q, s[i], t[j], s[i + 1], t[j + 1])) {
-					out.add(piece(q, base, s[i], t[j], s[i + 1], t[j + 1], field, q.glow(), false, 0));
+					out.add(piece(q, q.uv(), base, s[i], t[j], s[i + 1], t[j + 1], field, q.glow(), false, border && !holes(base, q, s[i], t[j], s[i + 1], t[j + 1]), 0));
 				}
 
 				if (q.glass() != null) {
 					TextureAtlasSprite pane = this.sprites.apply(q.glass());
 
 					if (shows(pane, q, s[i], t[j], s[i + 1], t[j + 1])) {
-						out.add(piece(q, pane, s[i], t[j], s[i + 1], t[j + 1], field, false, true, LIFT));
+						out.add(piece(q, q.uv(), pane, s[i], t[j], s[i + 1], t[j + 1], field, false, true, false, LIFT));
 					}
 				}
 			}
@@ -356,31 +641,30 @@ public final class BakedTpModel {
 		return Math.abs(a + (b - a) * y - f.at(s, t));
 	}
 
-	/** The part of a face, 0 to 1 across and down, that holds all texels a sprite has there; null for none. */
-	private static float @Nullable [] around(TextureAtlasSprite sprite, TpModel.Quad q) {
-		SpriteContents c = sprite.contents();
-		int u0 = Math.round(q.uv()[0] * c.width());
-		int v0 = Math.round(q.uv()[1] * c.height());
-		int w = Math.round(q.uv()[6] * c.width()) - u0;
-		int h = Math.round(q.uv()[3] * c.height()) - v0;
-		int[] in = {w, h, 0, 0};
+	/** Whether a face is upright and lies along a border between tiles. */
+	private static boolean borders(TpModel.Quad q) {
+		for (int axis = 0; axis < 3; axis += 2) {
+			float a = q.pos()[axis];
 
-		for (int y = 0; y < h; y++) {
-			for (int x = 0; x < w; x++) {
-				if (!c.isTransparent(0, u0 + x, v0 + y)) {
-					in[0] = Math.min(in[0], x);
-					in[1] = Math.min(in[1], y);
-					in[2] = Math.max(in[2], x + 1);
-					in[3] = Math.max(in[3], y + 1);
-				}
+			if (Math.abs(a - Math.round(a / ModelBox.UNITS) * ModelBox.UNITS) < 1e-3f && a == q.pos()[3 + axis] && a == q.pos()[6 + axis] && a == q.pos()[9 + axis]) {
+				return true;
 			}
 		}
 
-		return in[2] == 0 ? null : new float[] {in[0] / (float) w, in[1] / (float) h, in[2] / (float) w, in[3] / (float) h};
+		return false;
 	}
 
 	/** Whether any texel of a piece of a face is there at all in the first picture of a sprite. */
 	private static boolean shows(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1) {
+		return any(sprite, q, s0, t0, s1, t1, false);
+	}
+
+	/** Whether any is not. */
+	private static boolean holes(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1) {
+		return any(sprite, q, s0, t0, s1, t1, true);
+	}
+
+	private static boolean any(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1, boolean clear) {
 		SpriteContents c = sprite.contents();
 		float u0 = q.uv()[0] + (q.uv()[6] - q.uv()[0]) * s0;
 		float u1 = q.uv()[0] + (q.uv()[6] - q.uv()[0]) * s1;
@@ -391,7 +675,7 @@ public final class BakedTpModel {
 
 		for (int y = Math.max(0, (int) (Math.min(v0, v1) * c.height() + 1e-3f)); y < y1; y++) {
 			for (int x = Math.max(0, (int) (Math.min(u0, u1) * c.width() + 1e-3f)); x < x1; x++) {
-				if (!c.isTransparent(0, x, y)) {
+				if (c.isTransparent(0, x, y) == clear) {
 					return true;
 				}
 			}
@@ -400,9 +684,9 @@ public final class BakedTpModel {
 		return false;
 	}
 
-	/** Part of a face, still in units. */
-	private static BakedQuad piece(TpModel.Quad q, TextureAtlasSprite sprite, float s0, float t0, float s1, float t1, Darkness.@Nullable Field field,
-			boolean glow, boolean glass, float lift) {
+	/** Part of a face, still in units; {@code uv} are those of the whole face, or a part's own least and greatest. */
+	private static BakedQuad piece(TpModel.Quad q, float[] uvs, TextureAtlasSprite sprite, float s0, float t0, float s1, float t1, Darkness.@Nullable Field field,
+			boolean glow, boolean glass, boolean full, float lift) {
 		float[] s = {s0, s0, s1, s1};
 		float[] t = {t0, t1, t1, t0};
 		float[] light = null;
@@ -432,15 +716,17 @@ public final class BakedTpModel {
 				pos[i * 3 + k] = blend(q.pos(), 3, k, s[from], t[from]) + n[k] * lift;
 			}
 
-			uv[i * 2] = sprite.getU(blend(q.uv(), 2, 0, s[from], t[from]));
-			uv[i * 2 + 1] = sprite.getV(blend(q.uv(), 2, 1, s[from], t[from]));
+			boolean own = uvs.length == 4;
+			uv[i * 2] = sprite.getU(own ? uvs[s[from] == s0 ? 0 : 2] : blend(uvs, 2, 0, s[from], t[from]));
+			uv[i * 2 + 1] = sprite.getV(own ? uvs[t[from] == t0 ? 1 : 3] : blend(uvs, 2, 1, s[from], t[from]));
 
 			if (light != null) {
 				turned[i] = light[from];
 			}
 		}
 
-		return new BakedQuad(pos, uv, q.face(), glow, sprite.contents().isAnimated(), q.color(), q.still() != null && !glow, turned, glass);
+		TpModel.Strip strip = q.strip() == null ? null : new TpModel.Strip((sprite.getV1() - sprite.getV0()) * q.strip().frame(), q.strip().frames(), q.strip().rate());
+		return new BakedQuad(pos, uv, q.face(), glow, q.color(), strip, turned, glass, full);
 	}
 
 	/** A value between the four corners, {@code k} of {@code size} to a corner. */
@@ -483,10 +769,10 @@ public final class BakedTpModel {
 			pos[i * 3 + 2] = (q.pos[i * 3 + 2] - z) * BLOCK;
 		}
 
-		return new BakedQuad(pos, q.uv, q.face, q.glow, q.animated, q.color, q.strip, q.light, q.glass);
+		return new BakedQuad(pos, q.uv, q.face, q.glow, q.color, q.strip, q.light, q.glass, q.full);
 	}
 
-	private BakedQuad[][] pose(int shape, int dir, int w, int h) {
+	private Cell[] pose(int shape, int dir, int w, int h) {
 		int half = ModelBox.UNITS / 2;
 		// Exactly 0 or 1 for the main directions, or faces would stray off the grid.
 		float sin = (dir & 3) == 0 ? new int[] {0, 1, 0, -1}[dir >> 2] : (float) Math.sin(dir * Math.PI / 8);
@@ -515,11 +801,11 @@ public final class BakedTpModel {
 			// A piece goes to the tile under its middle; one on the border, to the tile its box is in.
 			int cx = Math.clamp((int) Math.floor((mx - n[0] * 0.1f) / ModelBox.UNITS), 0, w - 1);
 			int cz = Math.clamp((int) Math.floor((mz - n[2] * 0.1f) / ModelBox.UNITS), 0, h - 1);
-			BakedQuad turned = new BakedQuad(pos, q.uv, dir == 0 ? q.face : ModelBox.nearest(n[0], n[1], n[2]), q.glow, q.animated, q.color, q.strip, q.light,
-					q.glass);
+			BakedQuad turned = new BakedQuad(pos, q.uv, dir == 0 ? q.face : ModelBox.nearest(n[0], n[1], n[2]), q.glow, q.color, q.strip, q.light,
+					q.glass, q.full);
 			cells.get(cz * w + cx).add(moved(turned, cx * ModelBox.UNITS, cz * ModelBox.UNITS));
 		}
 
-		return cells.stream().map(c -> c.toArray(BakedQuad[]::new)).toArray(BakedQuad[][]::new);
+		return cells.stream().map(c -> new Cell(c.toArray(BakedQuad[]::new))).toArray(Cell[]::new);
 	}
 }

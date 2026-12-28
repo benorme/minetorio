@@ -11,7 +11,12 @@ import dev.throughput.nat.Layout;
 public final class TrackPath {
 	private static final int STEPS = 32;
 	/** How high elevated track lies, in tiles. */
-	private static final double RAISED = 52 / 16.0;
+	public static final double RAISED = 3;
+	/** What the directions between the main and the diagonal ones are off the nearest main one: a slope of one in two, which a half diagonal has. */
+	private static final double ODD = Math.atan(0.5);
+	/** How far the handles reach, in parts of the way from end to end: at a main or diagonal end, and at one between. */
+	private static final double EVEN_REACH = 0.24;
+	private static final double ODD_REACH = 0.43;
 
 	/** A place on the line; {@code angle} is the heading in radians clockwise from north. */
 	public record At(double x, double y, double z, double angle) {
@@ -29,14 +34,15 @@ public final class TrackPath {
 		double az = r.az() / (double) Layout.FX;
 		double bx = r.bx() / (double) Layout.FX;
 		double bz = r.bz() / (double) Layout.FX;
-		// Handles a third of the way make a circle's arc of the small turns track has.
-		double reach = Math.hypot(bx - ax, bz - az) / 3;
-		double a = r.aDir() * Math.PI / 8;
-		double b = r.bDir() * Math.PI / 8;
+		double apart = Math.hypot(bx - ax, bz - az);
+		double a = heading(r.aDir());
+		double b = heading(r.bDir());
+		double atA = apart * ((r.aDir() & 1) == 0 ? EVEN_REACH : ODD_REACH);
+		double atB = apart * ((r.bDir() & 1) == 0 ? EVEN_REACH : ODD_REACH);
 		// Directions point out of the piece; the handles go inwards.
 		set(0, ax, az);
-		set(1, ax - Math.sin(a) * reach, az + Math.cos(a) * reach);
-		set(2, bx - Math.sin(b) * reach, bz + Math.cos(b) * reach);
+		set(1, ax - Math.sin(a) * atA, az + Math.cos(a) * atA);
+		set(2, bx - Math.sin(b) * atB, bz + Math.cos(b) * atB);
 		set(3, bx, bz);
 		this.y0 = r.aHigh() ? RAISED : 0;
 		this.y1 = r.bHigh() ? RAISED : 0;
@@ -45,6 +51,29 @@ public final class TrackPath {
 			this.along[i] = this.along[i - 1] + Math.hypot(point(this.px, i / (double) STEPS) - point(this.px, (i - 1) / (double) STEPS),
 					point(this.pz, i / (double) STEPS) - point(this.pz, (i - 1) / (double) STEPS));
 		}
+	}
+
+	/** Of one of the sixteen directions, in radians clockwise from north. */
+	public static double heading(int dir) {
+		return (dir >> 2) * Math.PI / 2 + switch (dir & 3) {
+		case 1 -> ODD;
+		case 2 -> Math.PI / 4;
+		case 3 -> Math.PI / 2 - ODD;
+		default -> 0;
+		};
+	}
+
+	/**
+	 * How high a ramp is, of 1, so far along it, of 1: it eases in for a quarter of
+	 * the way, climbs evenly for half, and eases out.
+	 */
+	public static double ramp(double t) {
+		return t < 0.25 ? t * t * 8 / 3 : t < 0.75 ? (4 * t - 0.5) / 3 : 1 - (1 - t) * (1 - t) * 8 / 3;
+	}
+
+	/** The same, for one the core says is {@code h} of the way up: it eases all the way along. */
+	public static double climbed(double h) {
+		return ramp(0.5 - Math.sin(Math.asin(1 - 2 * Math.clamp(h, 0, 1)) / 3));
 	}
 
 	private void set(int i, double x, double z) {
@@ -79,8 +108,9 @@ public final class TrackPath {
 
 		double part = (distance - this.along[i - 1]) / Math.max(1e-9, this.along[i] - this.along[i - 1]);
 		double t = Math.clamp((i - 1 + part) / STEPS, 0, 1);
-		// Ramps ease in and out.
-		double y = this.y0 + (this.y1 - this.y0) * t * t * (3 - 2 * t);
+		double way = Math.clamp(distance / length(), 0, 1);
+		double up = this.y1 >= this.y0 ? ramp(way) : 1 - ramp(1 - way);
+		double y = this.y0 + (this.y1 - this.y0) * up;
 		return new At(point(this.px, t), y, point(this.pz, t), Math.atan2(slope(this.px, t), -slope(this.pz, t)));
 	}
 

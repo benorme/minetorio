@@ -90,7 +90,7 @@ final class GallerySimClient implements SimClient {
 			}
 		}
 
-		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage, new short[coverage.length], new ChunkData.Wire[0], new ChunkData.Rail[0]);
+		return new Statics(found.toArray(ChunkData.Entity[]::new), coverage, new short[coverage.length], new ChunkData.Wire[0], new ChunkData.Rail[0], null);
 	}
 
 	@Override
@@ -172,16 +172,6 @@ final class GallerySimClient implements SimClient {
 		@Override
 		public List<Part> sections() {
 			return this.parts;
-		}
-
-		@Override
-		public float aim(int entity) {
-			return (float) Math.sin(simTime() / 90 + entity) * 0.2f;
-		}
-
-		@Override
-		public float travel(int entity) {
-			return (float) (simTime() / 60 * 1.5) + entity;
 		}
 	}
 

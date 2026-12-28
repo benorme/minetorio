@@ -8,13 +8,18 @@ Written by `art/build.py`, read by the mod. All paths are under
 | `tpmodels/index.json` | `{format, models, families, aliases, skipped}`, see Lookup |
 | `tpmodels/<prototype>.json` | one model |
 | `textures/block/machine/<prototype>.png` | its texture, power-of-two sides |
-| `textures/block/strip/belt_t<tier>_<straight\|curve_w\|curve_e>.png` + `.mcmeta` | scrolling belt surface |
-| the same name + `_stopped.png` | one still frame, for a belt that is backed up |
+| `textures/block/strip/<name>.png` | the frames of a surface that runs, one below another |
 | `textures/block/ground/<kind>_<0..2>.png` | ground, listed under Ground |
 | `textures/item/<item>.png` | 16x16 icons; use `missing` when there is no file |
 
-All alpha is 0 or 255, so render everything as **cutout**. The one exception is
-the pollution haze (see Effects).
+All alpha is 0 or 255, so render everything as **cutout**. The exceptions are
+sheets named by `glass`, and the pollution haze (see Effects).
+
+Two sources feed one build. `field/` holds the designs the owner approved, at 32
+px to a tile, with a table of what each is and does (`field/items.py`); they are
+taken as they are, with `states.py` saying what becomes of their parts as they
+work. What has no approved design yet comes from `models/`, at 16 px to a tile.
+`cut.py` makes the few pieces the mod lays or stretches out of approved ones.
 
 ## Lookup
 
@@ -57,7 +62,8 @@ along the path and draw full-bright, except shells, dust and smoke.
 
 ## Space
 
-Pixels, 16 per block. Origin is the footprint's north-west bottom corner; x east,
+Pixels, `pixels_per_block` to a tile (the name is from when a tile was one block),
+16 unless the model says so. Origin is the footprint's north-west bottom corner; x east,
 y up, z south. Every model is authored facing **north** (direction 0). To place
 direction `d` (0..15), rotate clockwise seen from above by `d * 22.5` degrees
 about the footprint centre `(8w, 8h)`. Coordinates may leave the footprint only
@@ -81,21 +87,30 @@ joins its neighbour to the north.
 | `shape_key` | string? | which shape-code table applies; `none` means always 0 |
 | `variants` | int? | with `shape_key` `variant`: how many looks; pick code 0..n-1 by hashing the position |
 | `overhang` | bool? | static boxes may leave the footprint |
-| `strips` | {key: strip}? | animated sprites used by parts |
+| `strips` | {key: strip}? | sprites that run, used by parts |
+| `pixels_per_block` | int? | 16 or 32; everything measured in px goes by it |
+| `emissive`, `emissive_size` | id?, [w, h] | sheet of the texels that give light; only boxes with `lights` use it |
+| `glass` | id? | see-through sheet drawn over the faces that boxes list as `glass`, same UVs |
+| `lights_idle` | 0..1? | what stays of `emissive` light while the thing does not work; absent = all |
+| `hold` | {driver: value}? | drivers that keep this value whatever the core says |
+| `pose` | {driver: value}? | what to picture the model at, for icons and corner shading |
+| `turn` | 0..15? | how it already stands when the core says north, in sixteenths clockwise |
 | `attach` | object? | named points, below |
 | `parts` | [part] | parents always come before children |
 
-**Strip:** `{texture, stopped, frame: [16, 16], frames: 16}`. `stopped` is the still
-twin of `texture`; same UVs. The PNG is 16x256, frames
-stacked downward, each scrolled one texel further. The `.mcmeta` gives the frame
-order and time so an atlas sprite runs at true belt speed: 0.5, 1, 1.5 and 2
-texels per tick for tiers 1 to 4.
+**Strip:** `{texture, frame: [w, h], frames, rate, emissive?}`. Frames are stacked
+downward, each scrolled one texel further. `rate` is frames to a tick of the core,
+one frame being 1/16 tile: 0.5, 1, 1.5 and 2 for tiers 1 to 4. The still frame 0 is
+in the chunk's mesh; a running belt is drawn a hair above it, and the shader picks
+the frame from the core's clock, so a belt that stops costs nothing and needs no
+second texture.
 
 **Attach:**
 - `item_y`: height of the surface items ride on (belts, 4).
 - `wire`: [x, y, z] where a power wire meets the pole.
 - `hand: {part, pos}`: where a held item is drawn, in that part's space.
 - `rest_ext`: the arm extension, in tiles, the geometry was authored at.
+- `couplers`: [z, z] of the heads of a vehicle's front and back couplers.
 
 ## Part
 
@@ -106,10 +121,14 @@ texels per tick for tiers 1 to 4.
 | `strip` | string? | faces use this strip, not `texture`; their coordinates are in frame 0 |
 | `parent` | string? | inherits that part's transform |
 | `anim` | anim? | moving part |
+| `idle` | 0..1? | brightness left while the thing does not work; 0 is not drawn |
+| `unpowered` | 0..1? | the same while it has no power |
+| `blink` | seconds? | from one flash to the next, while it works |
 | `boxes` | [box] | |
 
-A part with neither `anim` nor `parent` is static: bake it into the chunk mesh.
-Every other part is drawn per frame.
+A part with none of `anim`, `idle`, `unpowered`, `blink` or a parent that has is
+static: it is baked into the chunk's mesh. The rest are instances of meshes that
+stay on the GPU, and are written again only when they move or change.
 
 **Box:** `{from: [x,y,z], to: [x,y,z], faces: {dir: [u0,v0,u1,v1]}, glow?: true}`.
 `dir` is `north south east west up down`. Hidden faces are already removed; draw
@@ -119,7 +138,9 @@ in the texture, filled by extruding its own edge. UVs are whole texels, one per 
 (u0, v0) is the top-left of the face **seen from outside**, where "up" on the
 page is world up for side faces, north for `up` and south for `down`. So u runs
 east on south, up and down faces, west on north, north on east, south on west.
-`glow` faces render full-bright.
+`glow` faces render full-bright. A box may also have `rotation: {axis, angle,
+origin}` (degrees, right-handed), `lights: {dir: [x0,y0,x1,y1,u,v]}` (a rectangle
+of the face and the corner of its picture in `emissive`) and `glass: [dir]`.
 
 ## Anim
 
@@ -168,22 +189,31 @@ Belt codes are relative to the belt's own direction.
 `progress` also drives: gate (1 = sunk, open), silo doors (1 = open), power switch
 (1 = closed circuit), battery charge.
 
-## Track kit
+## Track
 
-Rails are not tile-aligned boxes, so the mod repeats these along the path. All
-dimensions are px; the path runs down the centre line x = 16 of a 32 px strip.
+`track.json` and `textures/block/track/track.png` are all of track but the ramp:
+see `field/TRACK.md`. `TrackKit.java` makes a mesh of each kind of piece, turn and
+height once, and every piece in the world is one of those, moved. Ramps are the `rail-ramp` model. Raised track lies 3 tiles up. Vehicles stand on
+the track's own height. `kit-drawbar` is stretched between couplers of a train
+that do not meet.
 
-| Piece | Use |
-|---|---|
-| `kit-rail` | one rail, 16 px of run along z, centred on x = 8. Place two, 18 px apart (centres at 7 and 25 of the strip) |
-| `kit-sleeper` | 30 x 6 px timber, y 1 to 4, one every 10 px of path |
-| `ground/rock` | ballast, a 32 px wide ribbon at y 1, under the sleepers |
-| `kit-deck` | raised track: deck y 48 to 52 with kerbs, 16 px of run; rails and sleepers sit 52 px higher |
-| `rail-support` | the pillar under `kit-deck`; its cap ends at y 48 |
+## Floors and made ground
 
-Rail head is at y 7. Vehicle models already sit on it: draw them at the track's
-own ground height (or +52 raised). Rolling stock is 6 tiles long and centred on
-its footprint; `rail-ramp` interpolates height 0 to 52.
+These have no model. `art/build.py` writes `laying.json` (rule, rank, widths and
+sheets of each) and the sheets themselves to `textures/block/laid/`, padded to
+whole sixteens with their own edge. `Laying.java` is `field/laying.py` in Java and
+is tested against `field/laying.json`; `world/Laid.java` says which tile is drawn
+as which. `FloorModel.java` joins the tops of a game chunk where the light is
+even, and lays a tile block by block only where it bends. Soils are the exception:
+an ordinary model of 16 shapes, its shape taken from the place (`soilShape`).
+What the rule wants and the mod does not do yet: liquids one block lower under
+foundation and ice platform.
+
+## Hidden faces
+
+A still face on a tile's border is left out where still faces of the next thing
+cover all of it (`BakedTpModel.Cell`). Holes and glass cover nothing. So let boxes
+of a run end flush on the border, with the same section at both ends.
 
 ## Dynamic models
 
@@ -195,7 +225,7 @@ with `travel`, which for these two is height above the ground in tiles; shape 1
 alias of `big` at 2.25) and `*-asteroid-chunk` have no motion of their own:
 tumble them slowly about their centre and drift them south.
 
-## Style
+## Style of `models/`
 
 Dieselpunk, all original. Materials and tier colours live in
 `tp_art/palette.py`; the tier table there is the only place a tier hue is
@@ -204,7 +234,8 @@ geometry and a position hash, so model files paint surfaces clean.
 
 ## Adding a machine
 
-Add a function to a file in `art/models/` and list it in `models()`. Use the
+An approved design goes into `field/` (see its README), and `states.py` says
+what its parts do. For anything else add a function to a file in `art/models/` and list it in `models()`. Use the
 hardware in `tp_art/kit.py`: `slot` (item flaps, y 8 to 16), `flange` (pipe
 ports, y 3 to 9), `band` (tier enamel), `stack`, `lamp`. Then run
 `python3 art/build.py --preview <family>` and look at `local/art-preview/`.

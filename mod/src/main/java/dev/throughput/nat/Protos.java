@@ -1,5 +1,6 @@
 package dev.throughput.nat;
 
+import dev.throughput.world.Laid;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -14,7 +15,11 @@ import org.jspecify.annotations.Nullable;
 
 /** The core's prototype tables, read once per world. Row index is the id. */
 public final class Protos {
-	public record TileProto(String name, int ground) {
+	/** {@code art} is what it is drawn as if somebody put it down, or null if it is natural: see {@link Laid}. */
+	public record TileProto(String name, int ground, @Nullable String art) {
+		TileProto(String name, int ground) {
+			this(name, ground, Laid.art(name));
+		}
 	}
 
 	/** {@code places} is the entity it builds, or -1. */

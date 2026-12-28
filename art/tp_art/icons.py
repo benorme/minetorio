@@ -4,6 +4,8 @@ Anything that can be built is drawn from its own model (`from_model`), so the
 icon and the machine always agree. Everything else is one of a few dark, worn
 forms (lump, plate, coil, board, case, drum, shell...) in a given material.
 """
+import math
+from PIL import Image
 from .paint import Face, _hash
 
 SS = 4                      # samples per icon texel, each way
@@ -72,6 +74,90 @@ def from_model(m, shape=0):
                 votes.setdefault(r, []).append(t)
             r = max(sorted(votes), key=lambda q: len(votes[q]) * (3.5 if q == "glow" else 2.2 if q[0] == "t" and q[1:].isdigit() else 1))
             out.set(x, y, (r, round(sum(votes[r]) / len(votes[r]))))
+    return out
+
+
+# A face's corners top left, bottom left and top right, as seen from outside: 0 the least, 1 the greatest.
+CORNERS = {"up": ((0, 1, 0), (0, 1, 1), (1, 1, 0)), "down": ((0, 0, 1), (0, 0, 0), (1, 0, 1)), "north": ((1, 1, 0), (1, 0, 0), (0, 1, 0)),
+           "south": ((0, 1, 1), (0, 0, 1), (1, 1, 1)), "west": ((0, 1, 0), (0, 0, 0), (0, 1, 1)), "east": ((1, 1, 1), (1, 0, 1), (1, 1, 0))}
+
+
+def turned(p, r):
+    """`p` turned about the axis of a box's `rotation`."""
+    n = math.sqrt(sum(a * a for a in r["axis"]))
+    k = [a / n for a in r["axis"]]
+    c, s = math.cos(math.radians(r["angle"])), math.sin(math.radians(r["angle"]))
+    v = [a - b for a, b in zip(p, r["origin"])]
+    dot = sum(a * b for a, b in zip(k, v))
+    cross = k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]
+    return [o + a * c + b * s + d * dot * (1 - c) for o, a, b, d in zip(r["origin"], v, cross, k)]
+
+
+def from_tpmodel(j, pics, size=32, ss=5):
+    """An approved model as a picture, from the same side as `from_model`, with parts as they were drawn."""
+    base, lit, glass = (pics.get("machine/%s%s" % (j["name"], e)) for e in ("", "_e", "_g"))
+    shape = 10 if j.get("shape_key") == "pipe" else 0
+    quads = []
+    for p in j["parts"]:
+        if shape not in p.get("shapes", (shape,)):
+            continue
+        tex = pics["strip/" + j["strips"][p["strip"]]["texture"].split("/")[-1]] if p.get("strip") else base
+        for b in p["boxes"]:
+            for d, uv in b["faces"].items():
+                c = [[b["to" if k else "from"][i] for i, k in enumerate(q)] for q in CORNERS[d]]
+                if "rotation" in b:
+                    c = [turned(q, b["rotation"]) for q in c]
+                a, e, f = c
+                s, t = [f[i] - a[i] for i in range(3)], [e[i] - a[i] for i in range(3)]
+                n = t[1] * s[2] - t[2] * s[1], t[2] * s[0] - t[0] * s[2], t[0] * s[1] - t[1] * s[0]
+                m = math.sqrt(sum(v * v for v in n)) or 1
+                if sum(n) / m > .02:                    # faces us
+                    shade = (n[0] ** 2 * .6 + n[2] ** 2 * .8 + n[1] ** 2 * (1 if n[1] > 0 else .5)) / m / m
+                    quads.append((a, s, t, uv, tex, 1 if b.get("glow") else shade, not p.get("strip") and d in b.get("emissive", ()),
+                                  not p.get("strip") and d in b.get("glass", ())))
+
+    def flat(p):
+        return 2 * (p[0] - p[2]), p[0] + p[2] - 2 * p[1]
+    pts = [flat([a[i] + x * s[i] + y * t[i] for i in range(3)]) for a, s, t, *_ in quads for x in (0, 1) for y in (0, 1)]
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    n = size * ss
+    k = max(x1 - x0, y1 - y0) / (n - 1.2 * ss)
+    ox, oy = (x0 + x1 - n * k) / 2, (y0 + y1 - n * k) / 2
+    far, buf, panes = [-1e9] * (n * n), [None] * (n * n), []
+    for a, s, t, (u0, v0, u1, v1), tex, shade, glows, clear in quads:
+        p, q, r = flat(a), flat(s), flat(t)
+        det = q[0] * r[1] - q[1] * r[0]
+        if abs(det) < 1e-6:
+            continue
+        xs, ys = [p[0] + e for e in (0, q[0], r[0], q[0] + r[0])], [p[1] + e for e in (0, q[1], r[1], q[1] + r[1])]
+        px, lx = tex.load(), lit.load() if glows and lit else None
+        for y in range(max(0, int((min(ys) - oy) / k)), min(n, int((max(ys) - oy) / k) + 1)):
+            for x in range(max(0, int((min(xs) - ox) / k)), min(n, int((max(xs) - ox) / k) + 1)):
+                dx, dy = ox + (x + .5) * k - p[0], oy + (y + .5) * k - p[1]
+                f, g = (dx * r[1] - dy * r[0]) / det, (dy * q[0] - dx * q[1]) / det
+                if not (0 <= f < 1 and 0 <= g < 1):
+                    continue
+                depth, i = sum(a[e] + f * s[e] + g * t[e] for e in range(3)), y * n + x
+                u, v = int(u0 + f * (u1 - u0)), int(v0 + g * (v1 - v0))
+                if clear and glass and glass.getpixel((u, v))[3]:
+                    panes.append((depth, i, glass.getpixel((u, v))))
+                c = px[u, v]
+                if c[3] and depth > far[i]:
+                    far[i] = depth
+                    light = lx[u, v] if lx else (0, 0, 0, 0)
+                    buf[i] = light[:3] if light[3] else tuple(e * shade for e in c[:3])
+    for depth, i, c in sorted(panes):
+        if depth > far[i] and buf[i]:
+            w = c[3] / 255
+            buf[i] = tuple(o * (1 - w) + e * w for o, e in zip(buf[i], c))
+    out = Image.new("RGBA", (size, size))
+    for y in range(size):
+        for x in range(size):
+            got = [buf[(y * ss + b) * n + x * ss + a] for b in range(ss) for a in range(ss)]
+            got = [g for g in got if g]
+            if len(got) * 2 >= ss * ss:
+                out.putpixel((x, y), (*(min(255, round(sum(g[i] for g in got) / len(got) * 1.12)) for i in range(3)), 255))
     return out
 
 

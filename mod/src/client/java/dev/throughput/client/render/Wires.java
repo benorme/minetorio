@@ -15,7 +15,6 @@ import net.minecraft.world.phys.Vec3;
 /** Wires between poles and between circuit parts: thin ribbons that sag a little. */
 final class Wires {
 	private static final int PIECES = 8;
-	private static final float HALF = 0.03f * Scale.BLOCKS_PER_TILE;
 	/** Sag in the middle, per block of span. */
 	private static final double SAG = 0.045;
 
@@ -39,15 +38,15 @@ final class Wires {
 		TextureAtlasSprite s = models.plain();
 		double span = Math.hypot(b[0] - a[0], b[2] - a[2]);
 		// Across the span, level: the second ribbon stands upright on the first.
-		float sx = span < 1e-6 ? HALF : (float) ((b[2] - a[2]) / span * HALF);
-		float sz = span < 1e-6 ? 0 : (float) (-(b[0] - a[0]) / span * HALF);
+		float ax = span < 1e-6 ? 1 : (float) ((b[2] - a[2]) / span);
+		float az = span < 1e-6 ? 0 : (float) (-(b[0] - a[0]) / span);
 		int n = 0;
 
 		for (int i = 0; i < PIECES; i++) {
 			float[] p = point(a, b, span, i / (double) PIECES, origin);
 			float[] q = point(a, b, span, (i + 1) / (double) PIECES, origin);
-			n += ribbon(out, s, p, q, sx, 0, sz, color, light);
-			n += ribbon(out, s, p, q, 0, HALF, 0, DynamicRenderer.shade(color, 0.75f), light);
+			n += ribbon(out, s, p, q, ax, 0, az, color, light);
+			n += ribbon(out, s, p, q, 0, 1, 0, BakedTpModel.shade(color, 0.75f), light);
 		}
 
 		return n;
@@ -58,15 +57,14 @@ final class Wires {
 		return new float[] {(float) (a[0] + (b[0] - a[0]) * t - origin.x), (float) (y - origin.y), (float) (a[2] + (b[2] - a[2]) * t - origin.z)};
 	}
 
-	/** Both faces, as either may be seen. */
+	/** Both faces, as either may be seen. All lie on the middle: the shader widens them the way their normals say. */
 	private static int ribbon(VertexConsumer out, TextureAtlasSprite s, float[] p, float[] q, float dx, float dy, float dz, int color, int light) {
-		float[][] c = {{p[0] - dx, p[1] - dy, p[2] - dz}, {p[0] + dx, p[1] + dy, p[2] + dz}, {q[0] + dx, q[1] + dy, q[2] + dz},
-				{q[0] - dx, q[1] - dy, q[2] - dz}};
-
 		for (int side = 0; side < 2; side++) {
-			for (int k = 0; k < 4; k++) {
-				float[] v = c[side == 0 ? k : 3 - k];
-				out.addVertex(v[0], v[1], v[2], color, s.getU(0.5f), s.getV(0.5f), OverlayTexture.NO_OVERLAY, light, 0, 1, 0);
+			for (int i = 0; i < 4; i++) {
+				int k = side == 0 ? i : 3 - i;
+				float[] v = k < 2 ? p : q;
+				float to = k == 1 || k == 2 ? 1 : -1;
+				out.addVertex(v[0], v[1], v[2], color, s.getU(0.5f), s.getV(0.5f), OverlayTexture.NO_OVERLAY, light, dx * to, dy * to, dz * to);
 			}
 		}
 

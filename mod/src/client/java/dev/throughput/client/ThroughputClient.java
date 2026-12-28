@@ -4,9 +4,11 @@ import dev.throughput.Throughput;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.GalleryLabels;
 import dev.throughput.client.render.Models;
+import dev.throughput.client.render.PartModel;
 import dev.throughput.client.render.SimItemModel;
 import dev.throughput.client.screen.SimScreens;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
@@ -87,6 +89,12 @@ public final class ThroughputClient implements ClientModInitializer {
 						onEntity(local, cache, entity);
 					} else if (localStatics == cache && e instanceof SimEvent.OreGone o) {
 						cache.invalidate(o.surface(), o.x(), o.z(), o.x(), o.z());
+					} else if (localStatics == cache && e instanceof SimEvent.TilesChanged t) {
+						int x = t.cx() * Layout.CHUNK;
+						int z = t.cz() * Layout.CHUNK;
+						cache.invalidate(t.surface(), x, z, x, z);
+						// Floors are laid by what is beside them, corners too.
+						redraw(t.surface(), Surfaces.GROUND_Y, x - 1, z - 1, x + Layout.CHUNK, z + Layout.CHUNK);
 					}
 				});
 			}
@@ -129,12 +137,17 @@ public final class ThroughputClient implements ClientModInitializer {
 		int z1 = z0 + e.depth(p) - 1;
 		cache.invalidate(event.surface(), x0, z0, x1, z1);
 
-		// The block packet may have been meshed against the old cache already.
+		// What stands next to it may show a side now that it hid before.
+		int by = PartModel.joins(p) && Models.current().get(p).touches() ? 1 : 0;
+		redraw(event.surface(), Surfaces.PART_Y, x0 - by, z0 - by, x1 + by, z1 + by);
+	}
+
+	/** Meshes the game's chunks under these tiles again: a block packet may have been meshed against the old cache already. */
+	private static void redraw(int surface, int y, int x0, int z0, int x1, int z1) {
 		ClientLevel level = Minecraft.getInstance().level;
 
-		if (level != null && Surfaces.of(level) == event.surface()) {
-			int y = Surfaces.PART_Y >> 4;
-			level.setSectionRangeDirty(Scale.gameChunk(x0), y, Scale.gameChunk(z0), Scale.gameChunk(x1), y, Scale.gameChunk(z1));
+		if (level != null && Surfaces.of(level) == surface) {
+			level.setSectionRangeDirty(Scale.gameChunk(x0), y >> 4, Scale.gameChunk(z0), Scale.gameChunk(x1), y >> 4, Scale.gameChunk(z1));
 		}
 	}
 
