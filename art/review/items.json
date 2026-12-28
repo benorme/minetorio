@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 181,
+ "next_number": 184,
  "items": [
   {
    "key": "transport-belt",
@@ -663,7 +663,7 @@
   {
    "key": "artillery-wagon",
    "family": "Rail",
-   "status": "redo",
+   "status": "choices",
    "design": "fp-wagon-artillery",
    "n": 162,
    "sheet": "sheet-25",
@@ -672,6 +672,11 @@
     "fp-wagon-artillery-a",
     "fp-wagon-artillery-b",
     "fp-wagon-artillery-c"
+   ],
+   "numbers": [
+    181,
+    182,
+    183
    ]
   },
   {
@@ -1105,138 +1110,155 @@
   {
    "key": "stone-brick",
    "family": "Floors",
-   "status": "review",
+   "status": "approved",
    "design": "fp-floors",
    "n": 172,
-   "sheet": "sheet-27"
+   "sheet": "sheet-27",
+   "said": "172-176 approved (2026-12-28)"
   },
   {
    "key": "concrete",
    "family": "Floors",
-   "status": "review",
+   "status": "approved",
    "design": "fp-floors",
    "n": 173,
-   "sheet": "sheet-27"
+   "sheet": "sheet-27",
+   "said": "172-176 approved (2026-12-28)"
   },
   {
    "key": "hazard-concrete",
    "family": "Floors",
-   "status": "review",
+   "status": "approved",
    "design": "fp-floors",
    "n": 174,
-   "sheet": "sheet-27"
+   "sheet": "sheet-27",
+   "said": "172-176 approved (2026-12-28)"
   },
   {
    "key": "refined-concrete",
    "family": "Floors",
-   "status": "review",
+   "status": "approved",
    "design": "fp-floors",
    "n": 175,
-   "sheet": "sheet-27"
+   "sheet": "sheet-27",
+   "said": "172-176 approved (2026-12-28)"
   },
   {
    "key": "refined-hazard-concrete",
    "family": "Floors",
-   "status": "review",
+   "status": "approved",
    "design": "fp-floors",
    "n": 176,
-   "sheet": "sheet-27"
+   "sheet": "sheet-27",
+   "said": "172-176 approved (2026-12-28)"
   },
   {
    "key": "landfill",
    "family": "Made ground",
-   "status": "review",
+   "status": "approved",
    "design": "fp-made-ground",
    "n": 177,
-   "sheet": "sheet-28"
+   "sheet": "sheet-28",
+   "said": "177-180 approved (2026-12-28)"
   },
   {
    "key": "foundation",
    "family": "Made ground",
-   "status": "review",
+   "status": "approved",
    "design": "fp-made-ground",
    "n": 178,
-   "sheet": "sheet-28"
+   "sheet": "sheet-28",
+   "said": "177-180 approved (2026-12-28)"
   },
   {
    "key": "ice-platform",
    "family": "Made ground",
-   "status": "review",
+   "status": "approved",
    "design": "fp-made-ground",
    "n": 179,
-   "sheet": "sheet-28"
+   "sheet": "sheet-28",
+   "said": "177-180 approved (2026-12-28)"
   },
   {
    "key": "space-platform-foundation",
    "family": "Made ground",
-   "status": "review",
+   "status": "approved",
    "design": "fp-made-ground",
    "n": 180,
-   "sheet": "sheet-28"
+   "sheet": "sheet-28",
+   "said": "177-180 approved (2026-12-28)"
   },
   {
    "key": "artificial-yumako-soil",
    "family": "Crops",
-   "status": "review",
+   "status": "approved",
    "design": "fp-crops",
    "n": 167,
-   "sheet": "sheet-26"
+   "sheet": "sheet-26",
+   "said": "164-171 approved (2026-12-28)"
   },
   {
    "key": "overgrowth-yumako-soil",
    "family": "Crops",
-   "status": "review",
+   "status": "approved",
    "design": "fp-crops",
    "n": 168,
-   "sheet": "sheet-26"
+   "sheet": "sheet-26",
+   "said": "164-171 approved (2026-12-28)"
   },
   {
    "key": "artificial-jellynut-soil",
    "family": "Crops",
-   "status": "review",
+   "status": "approved",
    "design": "fp-crops",
    "n": 169,
-   "sheet": "sheet-26"
+   "sheet": "sheet-26",
+   "said": "164-171 approved (2026-12-28)"
   },
   {
    "key": "overgrowth-jellynut-soil",
    "family": "Crops",
-   "status": "review",
+   "status": "approved",
    "design": "fp-crops",
    "n": 170,
-   "sheet": "sheet-26"
+   "sheet": "sheet-26",
+   "said": "164-171 approved (2026-12-28)"
   },
   {
    "key": "yumako-seed",
    "family": "Crops",
-   "status": "review",
+   "status": "approved",
    "design": "fp-crops",
    "n": 164,
-   "sheet": "sheet-26"
+   "sheet": "sheet-26",
+   "said": "164-171 approved (2026-12-28)"
   },
   {
    "key": "jellynut-seed",
    "family": "Crops",
-   "status": "review",
+   "status": "approved",
    "design": "fp-crops",
    "n": 165,
-   "sheet": "sheet-26"
+   "sheet": "sheet-26",
+   "said": "164-171 approved (2026-12-28)"
   },
   {
    "key": "tree-seed",
    "family": "Crops",
-   "status": "review",
+   "status": "approved",
    "design": "fp-crops",
    "n": 166,
-   "sheet": "sheet-26"
+   "sheet": "sheet-26",
+   "said": "164-171 approved (2026-12-28)"
   },
   {
    "key": "rail-ramp",
    "family": "Rail",
-   "status": "review",
+   "status": "approved",
    "design": "fp-track",
    "n": 171,
-   "sheet": "sheet-26"
+   "sheet": "sheet-26",
+   "said": "164-171 approved (2026-12-28)"
   },
   {
    "key": "landing-pad-unloading-bay",
@@ -2299,6 +2321,24 @@
    "sheet": 28,
    "slug": "fp-made-ground",
    "key": "space-platform-foundation"
+  },
+  {
+   "n": 181,
+   "sheet": 29,
+   "slug": "fp-wagon-artillery-a",
+   "key": "artillery-wagon"
+  },
+  {
+   "n": 182,
+   "sheet": 29,
+   "slug": "fp-wagon-artillery-b",
+   "key": "artillery-wagon"
+  },
+  {
+   "n": 183,
+   "sheet": 29,
+   "slug": "fp-wagon-artillery-c",
+   "key": "artillery-wagon"
   }
  ]
 }

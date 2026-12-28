@@ -69,7 +69,7 @@ V = {
     "above": lambda: eye(X - 5.2, ZT + 16.5, -13, -26, 17, 41, w=1632, h=640),
     "turret": lambda: P.Place(lib, "t", SIZE, ground, TRAIN + RAILS + [("artillery-turret", (X - 17.5, ZT + 5.5), 0, 0, {"aim": .12})], WHO).eye(dict(pos=((X - 20.5) * 16, 1.6 * 8, (ZT + 12) * 16), yaw=30, pitch=8, fov=62), 1632, 720, 30),
     "shapes": lambda: black(ortho(R.iso(1), [(A, (4, 4), 8, 0, None), (A, (12, 4), 8, 0, {"aim": .4, "progress": 1}), ("artillery-turret", (18, 5), 8, 0, {"aim": .4}), ("cargo-wagon", (24, 4), 8, 0, None)])),
-    "army": lambda: yard(10.4, 21.5, 0, 2, 2.4, 60, 1632, 480, [(4.2, 9.8), (11.4, 10.0)]),
+    "army": lambda: yard(10.0, 23.5, 0, 1, 2.4, 29, 1632, 440, [(4.2, 9.8), (11.4, 10.0)]),
     "army2": lambda: trim(ortho(R.iso(2), FOUR + YARD)),
     "armyblack": lambda: black(ortho(R.iso(1), FOUR)),
     "nose": lambda: eye(X - 4.6, ZT + 3.2, -78, 4, fov=50, items=TRAIN[2:3]),

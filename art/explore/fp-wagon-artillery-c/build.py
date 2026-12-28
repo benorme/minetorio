@@ -43,5 +43,5 @@ for f in sorted((OUT / "bw-field" / "models").iterdir()):         # Field Plant'
         shutil.copyfile(f, out / f.name)
 for slug, keys in (("fp-loco-b", ("locomotive", "cargo-wagon")), ("fp-artillery-turret", ("artillery-turret",)), ("fp-tank", ("tank",)), ("fp-gun-turret", ("gun-turret",))):      # the approved train and army, to stand beside
     for f in (OUT / slug / "models").iterdir():
-        if f.stem.removesuffix("_e") in keys:
+        if any(f.stem == k or f.stem.startswith(k + "_") for k in keys):
             shutil.copyfile(f, out / f.name)

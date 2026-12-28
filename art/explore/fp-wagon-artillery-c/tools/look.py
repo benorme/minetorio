@@ -44,7 +44,22 @@ def corner(d, pose=None, k=3):
     return trim(R.render(lib, R.iso(k), R.placed(lib.mesh(A, 0, pose), w, h, (0, 0), d))[0])
 
 
+ARMY = [(A, (5, 6), 4, 0, None), ("tank", (13, 6), 6, 0, {"aim": .04}), ("artillery-turret", (17, 5.4), 0, 0, {"aim": .3}), ("gun-turret", (22, 6.4), 0, 0, {"aim": .4})]
+ARAIL = [("straight-rail", (x, 6), 4, 0, None) for x in range(0, 12, 2)]
+
+
+def army(kind):
+    """Beside the approved tank, artillery turret and gun turret, on their own ground."""
+    if kind == "eye":
+        pl = P.Place(lib, "army", (30, 16), lambda x, z: "grass" if z < 9 else "stone", ARMY + ARAIL, [(12.2, 9.4), (20.9, 9.2)])
+        return pl.eye(dict(pos=(13.9 * 16, 1.6 * 8, 18.6 * 16), yaw=0, pitch=11, fov=41), 1775, 620, 30)
+    flat = [(A, (1.7, 13.3), 4, 0, FIRE if kind == "fire" else None), ("tank", (7, 9), 4, 0, None), ("artillery-turret", (10.5, 5.5), 0, 0, None), ("gun-turret", (14.5, 2.5), 0, 0, None)]
+    return (black if kind == "black" else trim)(ortho(R.iso(2), flat))
+
+
 V = {
+    "aeye": lambda: army("eye"), "afire": lambda: army("fire"), "arow": lambda: army("row"), "ablack": lambda: army("black"),
+    "zoom": lambda: eye(X - 20.9, ZT + 7.4, 40, 14, fov=30, w=1600, h=900), "zoom2": lambda: eye(X - 21.6, ZT + 5, -5, 14, fov=50, w=1600, h=900),
     "ne": lambda: corner(0), "sw": lambda: corner(8), "nef": lambda: corner(0, FIRE), "swf": lambda: corner(8, FIRE),
     "legs": lambda: eye(X - 21.6, ZT + 5.2, 28, 4, fov=75),
     "bay": lambda: eye(X - 11.2, ZT + 5.2, -28, -32, 6, 65),
@@ -70,6 +85,7 @@ V = {
     "locker": lambda: eye(X - 14.6, ZT + 4.0, -14, -2, fov=70),
 }
 if __name__ == "__main__":
+    out.mkdir(exist_ok=True)
     name, want = sys.argv[1], [a for a in sys.argv[2:] if a not in ("ao", "final")]
     ims = [V[v]() for v in want]
     W = max(i.width for i in ims)

@@ -150,7 +150,7 @@ def bogie(m, b, zs, name):
     lo, hi = zs[0] - 8, zs[-1] + 8
     for x0, x1, o in ((11, 15, "west"), (49, 53, "east")):
         beam = fill("iron", .4) + shade(0, 0, 200, 1, .9) + shade(0, 5, 200, 1, -.9) + bolts(y=2, pitch=6, start=2)
-        b.box((x0, 18, lo), (x1, 24, hi), fill("iron", -.4), only=(o, "north", "south"), **{o: beam})
+        b.box((x0, 18, lo), (x1, 25, hi), fill("iron", -.4), only=(o, "north", "south"), **{o: beam})
         for q in zs:
             ab = fill("iron", .6) + frame("iron", .4, 1) + box(3, 3, 4, 4, "char", -.4) + box(4, 4, 2, 2, "steel", 0)
             b.box((x0 - 1, 13, q - 5), (x1 + 1, 22, q + 5), fill("iron", -.3), only=(o, "north", "south"), **{o: ab})
@@ -162,10 +162,10 @@ def coupler(b, z, d, reach):
     """The train's coupler on a drawbar as long as this wagon's square end needs."""
     k = lambda a, c: (min(z + d * a, z + d * c), max(z + d * a, z + d * c))                    # noqa: E731
     a, c = k(-9, reach - 6)
-    b.box((29, 19, a), (35, 24, c), fill("char", .1), only=("up", "down", "east", "west"))
+    b.box((29, 19, a), (35, 24, c), fill("char", .1), only=("up", "east", "west"))
     a, c = k(reach - 6, reach)
     e = "north" if d < 0 else "south"
-    b.box((28, 17, a), (36, 25, c), fill("char", .6), **{e: fill("char", .6) + frame("char", .9, 1) + box(2, 0, 4, 8, "ink", 0) + box(2, 2, 2, 4, "steel", .2)})
+    b.box((28, 17, a), (36, 25, c), fill("char", .6), only=("up", *FLAT), **{e: fill("char", .6) + frame("char", .9, 1) + box(2, 0, 4, 8, "ink", 0) + box(2, 2, 2, 4, "steel", .2)})
 
 
 # ---- what plants it ------------------------------------------------------------------
@@ -227,7 +227,7 @@ def shell(b, c, z0, skip):
 def platform(b):
     """Behind the gun: the ready shells in their cradle, noses to the breech."""
     rail = D + bolts(y=1, pitch=5) + shade(0, -1, 60, 1, -.8)
-    b.box((21, 44, 168), (43, 52, 184), rail, up=fill("drab", .4) + frame("drab", .7, 1), only=FACES).clean = True
+    b.box((21, 44, 168), (43, 52, 186), rail, up=fill("drab", .4) + frame("drab", .7, 1), only=FACES).clean = True
     for c, z, skip in ((53, 28), 161, LOWER), ((53, 36), 161, LOWER), ((60, 32), 162, LOWER[:1]):
         shell(b, c, z, skip)
 
@@ -258,7 +258,7 @@ def wagon():
     b = m.part("body")
     bogie(m, b, AXLES[0], "axle_a"), bogie(m, b, AXLES[1], "axle_b")
     beams(b)
-    vcyl(b, (32, RING), 25, 34, 39, Paint(girdle), Paint(bed), rim=False)
+    vcyl(b, (32, RING), 25, 33, 39, Paint(girdle), Paint(bed), rim=False)
     platform(b)
     coupler(b, ZA - 3, -1, 25), coupler(b, ZB + 3, 1, 9)
     for s in (-1, 1):

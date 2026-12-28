@@ -170,8 +170,8 @@ def front(L, c):
 
 
 def back(L, c):
-    x, y = c(-13, 14, 10)
-    return big("12", x, y) + louvre(*c(12, 20, 12), 20, 12)
+    x, y = c(-9, 14, 10)
+    return big("12", x, y) + louvre(*c(9, 16, 12), 16, 12)
 
 
 def deck(f):

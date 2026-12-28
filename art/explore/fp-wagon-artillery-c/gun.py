@@ -184,17 +184,23 @@ def gun(m):
     side = D + hseam(3) + bolts(y=1, pitch=5) + bolts(y=-3, pitch=5) + shade(0, -2, 60, 2, -.9)
     g.box((36, 53, 12), (60, 66, 60), side, up=fill("ink", 1) + frame("drab", .7, 2), east=side + text("380", -16, 5), west=side + text("380", 6, 5), down=fill("drab", -1), north=D + frame("drab", .4, 1), south=D + frame("drab", .3, 1))
     for x in (42, 54):                                        # recuperators over the gun
-        hcyl(g, "z", (81, x), 4, 8, 58, lambda k: ("char", .9) if k in (2, 3, 46, 47) else ("drab", .3), (fill("char", .5) + box(None, None, 2, 2, "steel", 1), fill("char", .3) + box(None, None, 2, 2, "steel", 1)), n=8, under=False)
-        for q in [q for q in g.boxes[-4:] if getattr(q, "raw", False)]:      # its dark core: the shell closes without it
-            g.boxes.remove(q)
+        n0 = len(g.boxes)
+        hcyl(g, "z", (81, x), 4, 8, 58, lambda k: ("char", .9) if k in (2, 3, 46, 47) else ("drab", .3), n=8)
+        new = g.boxes[n0:]
+        for q in new:                                         # out go its dark core, for it closes without one, and the flat turned to its twin
+            if getattr(q, "raw", False):
+                g.boxes.remove(q)
+            elif q.rot and q.rot[1] == 45:
+                q.paint.pop("down" if x == 42 else "west", None)
+        for z, d, k in ((8, "north", .5), (57, "south", .3)):
+            g.box((x - 4, 77, z), (x + 4, 85, z + 1), None, solid=False, **{d: round_cap(fill("char", k) + box(None, None, 2, 2, "steel", 1), 4.3, 8)}).facet = "lrtb"
     for z in (13, 50):
         g.box((36, 66, z), (60, 79, z + 5), D + bolts(y=1, pitch=4), only=FACES)
     r = Moved(m.part("barrel", parent="cradle", anim=anim("slide", (0, 0, 0), (0, 0, 1), "work", scale=9, rate=4, wave="tri")))
     c = (AX, 48)
     hcyl(r, "z", c, 10, -2, 62, lambda k: ("char", 1 if k < 2 else -1 if k == 2 else .5) if k < 5 else ("steel", 1.1 if k < 14 else -.4), n=16)
-    for a in (0, 22.5, 45, -22.5):                            # the slide's front rim, flat and exact
-        for k, lo, hi in ((0, (46, AX - 10), (50, AX + 10)), (1, (38, AX - 2), (58, AX + 2))):
-            r.box((*lo, -2 + k), (*hi, -1 + k), None, north=fill("char", .4), solid=False, rot=("z", a, (48, AX, -2))).raw = True
+    for a in (0, 22.5, 45, -22.5, 90, 112.5, 135, 67.5):      # the slide's front rim, flat and exact
+        r.box((46, AX - 10, -2), (50, AX + 10, -1), None, north=fill("char", .4), solid=False, rot=("z", a, (48, AX, -2))).raw = True
     hcyl(r, "z", c, 7, -74, -2, lambda k: ("char", 1.5 if k in (22, 23, 46, 47, 68, 69) else -.9 if k in (24, 48, 70) else .6) if k > 16 else ("steel", -1.4), n=8)
 
     def port(f):

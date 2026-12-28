@@ -1,0 +1,52 @@
+{
+ "name": "sheet-29",
+ "title": "Artillery wagon, three army versions: pick one (items 181 to 183)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Artillery wagon",
+   "same": true,
+   "items": [
+    {
+     "n": 181,
+     "slug": "fp-wagon-artillery-a",
+     "key": "artillery-wagon",
+     "name": "A. Armoured flat car",
+     "note": "Railway gun: the turret's gun on an armoured army flat car"
+    },
+    {
+     "n": 182,
+     "slug": "fp-wagon-artillery-b",
+     "key": "artillery-wagon",
+     "name": "B. Armoured train gun car",
+     "note": "Armoured train gun car: sloped plate, skirts, a turning gun house"
+    },
+    {
+     "n": 183,
+     "slug": "fp-wagon-artillery-c",
+     "key": "artillery-wagon",
+     "name": "C. Heavy railway gun mount",
+     "note": "Railway gun mount: two riveted beams dip to carry the turret's gun"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-wagon-artillery-a/sheets/train.png",
+     "caption": "A in a train"
+    },
+    {
+     "file": "local/art-directions/fp-wagon-artillery-b/sheets/train.png",
+     "caption": "B in a train"
+    },
+    {
+     "file": "local/art-directions/fp-wagon-artillery-c/sheets/train.png",
+     "caption": "C in a train"
+    },
+    {
+     "file": "local/art-directions/fp-wagon-artillery-c/sheets/army.png",
+     "caption": "The army family together, with C"
+    }
+   ]
+  }
+ ]
+}
