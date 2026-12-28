@@ -19,6 +19,7 @@ tp-combat = { path = "crates/tp-combat" }
 tp-space = { path = "crates/tp-space" }
 tp-sim = { path = "crates/tp-sim" }
 tp-import = { path = "crates/tp-import" }
+tp-land = { path = "crates/tp-land" }
 
 # Day-to-day builds are kept small and quick: no debug info, thin LTO.
 # The library shipped inside the mod jar is built with `--profile dist`.
