@@ -5,6 +5,8 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.sim.HandPayload;
+import dev.throughput.sim.HandsPayload;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.ActionPayload;
 import dev.throughput.sim.AnswerPayload;
@@ -27,7 +29,9 @@ import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
 import dev.throughput.world.SimChunkGenerator;
 import dev.throughput.world.SimMenu;
+import dev.throughput.world.Sites;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.WorldKind;
 import java.io.IOException;
 import java.util.EnumMap;
 import java.util.List;
@@ -60,6 +64,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -159,6 +164,10 @@ public final class Throughput implements ModInitializer {
 		return Registry.register(BuiltInRegistries.BLOCK, key, make.apply(props.strength(hardness, 3_600_000).noLootTable().setId(key)));
 	}
 
+	private static boolean holds(ServerPlayer player, InteractionHand hand) {
+		return player.getItemInHand(hand).has(SIM_ITEM);
+	}
+
 	private static Item item() {
 		ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id("item"));
 		return Registry.register(BuiltInRegistries.ITEM, key, new Item(new Item.Properties().setId(key)) {
@@ -179,6 +188,10 @@ public final class Throughput implements ModInitializer {
 			/** Over deep water the game finds no block to use it on. */
 			@Override
 			public InteractionResult use(Level level, Player player, InteractionHand hand) {
+				if (SimHost.active() == null && player instanceof ServerPlayer p && holds(p, hand)) {
+					p.sendOverlayMessage(Component.literal("There is no factory in this world: /throughput says how to begin"));
+				}
+
 				return SimHost.active() != null && (!level.isClientSide() || placer.test(player, hand)) ? InteractionResult.SUCCESS : InteractionResult.PASS;
 			}
 		});
@@ -212,6 +225,10 @@ public final class Throughput implements ModInitializer {
 
 		if (state.getBlock() instanceof FieldBlock && level instanceof ServerLevel server && player instanceof ServerPlayer who && !who.preventsBlockDrops()) {
 			Dig.piece(server, who, pos, state);
+			return false;
+		}
+
+		if (level instanceof ServerLevel server && player instanceof ServerPlayer who && !who.preventsBlockDrops() && Dig.lying(server, who, pos)) {
 			return false;
 		}
 
@@ -267,6 +284,16 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(PickPayload.TYPE, PickPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(PickPayload.TYPE, (payload, context) -> PickPayload.handle(payload, context.player()));
 
+		PayloadTypeRegistry.clientboundPlay().register(HandsPayload.TYPE, HandsPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(HandPayload.TYPE, HandPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(HandPayload.TYPE, (payload, context) -> {
+			SimHost host = SimHost.active();
+
+			if (host != null) {
+				host.hand(context.player(), payload);
+			}
+		});
+
 		PayloadTypeRegistry.serverboundPlay().register(AskPayload.TYPE, AskPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(AnswerPayload.TYPE, AnswerPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(AskPayload.TYPE, (payload, context) -> Statistics.asked(context.player(), payload));
@@ -287,8 +314,22 @@ public final class Throughput implements ModInitializer {
 
 			if (host != null) {
 				host.joined(player);
+
+				// Who has never left has never been here before.
+				if (player.gameMode().isSurvival() && player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) == 0 && Sites.grows(player.level())) {
+					player.sendSystemMessage(Component.literal("Ore lies open in this land: /throughput field tells the way to the nearest").withStyle(ChatFormatting.GRAY));
+				}
 			} else if (SimHost.unopened() != null) {
 				player.sendSystemMessage(Component.literal(SimHost.unopened()).withStyle(ChatFormatting.RED));
+			} else if (SimHost.unheard()) {
+				TpCommands.about().forEach(player::sendSystemMessage);
+			}
+		});
+		ServerPlayerEvents.LEAVE.register(player -> {
+			SimHost host = SimHost.active();
+
+			if (host != null) {
+				host.left(player);
 			}
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
@@ -298,7 +339,9 @@ public final class Throughput implements ModInitializer {
 				host.quiesce();
 			}
 		});
+		ServerLifecycleEvents.SERVER_STARTING.register(WorldKind::starting);
 		ServerLifecycleEvents.SERVER_STARTED.register(SimHost::resume);
+		ServerLifecycleEvents.SERVER_STARTED.register(WorldKind::started);
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> Service.begin(FabricLoader.getInstance().getConfigDir()));
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> Service.end());
 		ServerLifecycleEvents.AFTER_SAVE.register((server, flush, force) -> {

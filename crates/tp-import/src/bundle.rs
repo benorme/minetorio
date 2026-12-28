@@ -318,7 +318,8 @@ impl Bundle {
         let combat = if format >= 3 { Some(read_json(&root.join("combat.json"))?) } else { None };
         let combat = combat.as_ref().map(|c| (c, &manifest["map_settings"]));
         let names = Names::new(&read_text(&file)?, &defines, &footprints, &forces, combat)
-            .map_err(|message| ImportError::Bad { file, line: 0, message })?;
+            .map_err(|message| ImportError::Bad { file, line: 0, message })?
+            .lit(&manifest["daylight"]);
         Ok(Bundle { root: root.into(), format, tick, manifest, surfaces, names })
     }
 

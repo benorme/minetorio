@@ -5,6 +5,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.Exchange;
 import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Bodies;
@@ -143,7 +144,7 @@ public final class Placing {
 	}
 
 	private static @Nullable Held held(Minecraft mc, ItemStack stack) {
-		String name = stack.get(Throughput.SIM_ITEM);
+		String name = Exchange.name(stack);
 		SimClient sim = name == null || mc.level == null || mc.level.dimension() == Gallery.DIMENSION || mc.player.isSpectator() ? null : ThroughputClient.any();
 		Protos protos = sim == null ? null : sim.protos();
 		Protos.ItemProto item = protos == null ? null : protos.item(protos.itemId(name));

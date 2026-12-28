@@ -56,6 +56,11 @@ pub trait Core: Send + Sync {
     /// number `view`. Returns the bytes written.
     fn frame(&mut self, view: usize, p: &ViewParams, back: usize, out: &mut Vec<u8>) -> usize;
     fn chunk(&self, surface: u16, cx: i32, cz: i32, out: &mut Writer);
+    /// Writes the same for a chunk where nothing is yet but the land, which can be
+    /// made up without the world. `None` if there is more to it.
+    fn land(&self, _surface: u16, _cx: i32, _cz: i32) -> Option<Box<dyn FnOnce(&mut Writer)>> {
+        None
+    }
     fn entity(&self, id: u32) -> Option<Vec<u8>>;
     /// Add some of the marks of a chunk, going on from `from`, which is 0 at
     /// first. Returns where to go on, or `None` at the end.
@@ -85,7 +90,12 @@ pub trait Core: Send + Sync {
     /// yet by the host.
     fn copy(&self, undrained: &[Event]) -> SaveCopy;
     /// The same prototypes and research with nothing built; `None` if it cannot.
-    fn fresh(&self) -> Option<Box<dyn Core>> {
+    /// What a force has researched, as `tp_query_force` gives it.
+    fn force(&self, _: u8) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn fresh(&self, _researched: bool) -> Option<Box<dyn Core>> {
         None
     }
 }

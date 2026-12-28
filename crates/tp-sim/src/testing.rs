@@ -403,7 +403,7 @@ pub fn protos() -> Prototypes {
     };
     p.resources = Table::new(vec![("murk-seam".into(), seam(0)), ("deep-seam".into(), seam(50))]).unwrap();
     let tech = |packs: Vec<(ItemId, u32)>, units: Vec<u64>, max_level: u32, needs: Vec<TechId>, effects: Vec<TechEffect>| {
-        TechProto { packs, time: 0.5, units, first_level: 1, max_level, needs, effects }
+        TechProto { trigger: Default::default(), packs, time: 0.5, units, first_level: 1, max_level, needs, effects }
     };
     // Sorted: broad-claws 0, keen-study 1, rich-seams 2.
     p.techs = Table::new(vec![

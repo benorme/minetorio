@@ -87,6 +87,13 @@ def bundleNatives = tasks.register('bundleNatives', Copy) {
 
 sourceSets.main.output.dir(nativesDir, builtBy: bundleNatives)
 
+// The mod that writes down what is in a save. It is ours, holds nothing of the game's, and the player's own Factorio runs it.
+tasks.named('processClientResources') {
+	from(new File(repoRoot, 'exporter/mod')) {
+		into 'throughput-exporter'
+	}
+}
+
 processResources {
 	def version = project.version
 	inputs.property 'version', version
@@ -144,6 +151,12 @@ tasks.named('jar') {
 test {
 	useJUnitPlatform()
 	jvmArgs '--enable-native-access=ALL-UNNAMED'
+
+	// ExportTest with a real Factorio says how long each step takes.
+	if (System.getenv('TP_FACTORIO') != null) {
+		testLogging.showStandardStreams = true
+		outputs.upToDateWhen { false }
+	}
 }
 
 loom.runs.configureEach {
@@ -326,6 +339,36 @@ if (project.hasProperty('ordinary')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.ordinary=${project.property('ordinary')}"
 		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
+	}
+}
+
+// `-Pflat=<file.tps>` opens a flat factory world by the rules of that file and photographs it; `-Pseed=5000` another one.
+if (project.hasProperty('flat')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.flat=${project.property('flat')}"
+		vmArg "-Dthroughput.test.seed=${project.findProperty('seed') ?: '77000'}"
+
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=FlatWorldTest'
+		}
+	}
+}
+
+// `-Pcopy=<folder>` copies the newest of the copies of saves in it, with the Factorio of this computer, and plays there.
+if (project.hasProperty('copy')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.copy=${project.property('copy')}"
+		vmArg '-Dthroughput.test.only=CopyTest'
+		vmArg '-Xmx6G'
+	}
+}
+
+// `-Pstop=<folder>`, with a large save and one called Small in it: cancels a copy, and quits Minecraft in the middle of another.
+if (project.hasProperty('stop')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.stop=${project.property('stop')}"
+		vmArg '-Dthroughput.test.only=StopTest'
+		vmArg '-Xmx6G'
 	}
 }
 

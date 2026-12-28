@@ -17,7 +17,6 @@ import numpy as np
 
 ORES = ["iron-ore", "copper-ore", "coal", "stone", "uranium-ore"]
 OIL = "crude-oil"
-OIL_USUAL = 3000                # of what the game counts, to a percent
 CELL = 4                        # tiles to a cell when looking for what hangs together
 LEAST = 40                      # tiles: a smaller scrap is no patch
 START = 200                     # what is nearer than this belongs to the start
@@ -31,13 +30,15 @@ class Map:
     def __init__(self, folder):
         d = Path(folder)
         self.name = d.name
-        self.ground = {}
+        self.ground, self.usual = {}, {}    # and what a well that never runs dry has to begin with
         for line in (d / "job.txt").read_text().splitlines():
             k, *v = line.split()
             if k == "area":
                 self.x0, self.y0, self.x1, self.y1 = map(int, v)
             elif k in ("grid", "bin", "seed"):
                 setattr(self, k, int(v[0]))
+            elif k == "usual":
+                self.usual[v[0]] = int(v[1])
             else:
                 self.ground[v[0]] = (k == "water", v[1])
         self.ore = defaultdict(list)
@@ -218,6 +219,7 @@ def measure(folders):
 
         p = m.ore.get(OIL, np.zeros((0, 3), np.int64))
         got = [p[g] for g in grouped(p, 14)] if len(p) else []
+        usual = m.usual[OIL] / 100
         for b, a in size.items():
             if a > 1e5:
                 f.area["oil/fields in an area, %d to %d" % b] += a
@@ -231,8 +233,8 @@ def measure(folders):
                 continue
             f.count["oil/fields in an area, %s" % b] += 1
             f.add("oil/wells to a field", len(q))
-            f.add("oil/percent of a well, %s" % b, q[:, 2].mean() / OIL_USUAL)
-            f.add("oil/percent of a field, %s" % b, q[:, 2].sum() / OIL_USUAL)
+            f.add("oil/percent of a well, %s" % b, q[:, 2].mean() / usual)
+            f.add("oil/percent of a field, %s" % b, q[:, 2].sum() / usual)
             if len(q) > 1:
                 f.add("oil/from well to well", nearest(q, q, True).mean())
                 f.add("oil/reach of a field", np.hypot(q[:, 0] - cx, q[:, 1] - cy).max())

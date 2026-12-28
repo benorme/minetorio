@@ -5,6 +5,8 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
@@ -15,6 +17,7 @@ public final class Tiles {
 
 	private final ChunkData data;
 	private final Protos protos;
+	private final ChunkData.Entity[] entities;
 	private final short[] coverage;
 	private final short[] ore;
 	/** Tiles track lies on, or null for none. */
@@ -23,9 +26,16 @@ public final class Tiles {
 	private final boolean @Nullable [] pools;
 
 	public Tiles(ChunkData data, Protos protos) {
+		this(data, protos, List.of());
+	}
+
+	/** {@code over}: cliffs of the chunks beside it that may reach into this one. */
+	public Tiles(ChunkData data, Protos protos, List<ChunkData.Entity> over) {
 		this.data = data;
 		this.protos = protos;
+		this.entities = over.isEmpty() ? data.entities : Stream.concat(Arrays.stream(data.entities), over.stream()).toArray(ChunkData.Entity[]::new);
 		this.coverage = cover(data, protos);
+		cliffs();
 		this.track = data.rails.length == 0 ? null : new boolean[Layout.CHUNK * Layout.CHUNK];
 
 		for (ChunkData.Rail r : data.rails) {
@@ -68,6 +78,44 @@ public final class Tiles {
 		return grid;
 	}
 
+	/** Gives cliffs what is left of the tiles they lie over; where the pieces of a rim lie over each other, to the nearest. */
+	private void cliffs() {
+		int x0 = Scale.block(this.data.cx * Layout.CHUNK);
+		int z0 = Scale.block(this.data.cz * Layout.CHUNK);
+		int side = Scale.block(Layout.CHUNK);
+		double[] off = null;
+
+		for (int i = 0; i < this.entities.length; i++) {
+			ChunkData.Entity e = this.entities[i];
+			Protos.EntityProto p = this.protos.entity(e.proto());
+			Cliff c = p == null || p.entityClass() != Layout.CLASS_INERT ? null : Volume.of(p).cliff();
+
+			if (c == null) {
+				continue;
+			}
+
+			if (off == null) {
+				off = new double[this.coverage.length];
+				Arrays.fill(off, Double.MAX_VALUE);
+			}
+
+			int fx = c.first(e.x());
+			int fz = c.first(e.z());
+
+			for (int z = Scale.tile(Math.max(fz, z0)); z <= Scale.tile(Math.min(fz + c.side(), z0 + side) - 1); z++) {
+				for (int x = Scale.tile(Math.max(fx, x0)); x <= Scale.tile(Math.min(fx + c.side(), x0 + side) - 1); x++) {
+					int at = ChunkData.index(x, z);
+					double d = Math.hypot(x + 0.5 - e.x() / (double) Layout.FX, z + 0.5 - e.z() / (double) Layout.FX);
+
+					if (this.coverage[at] == 0 || d < off[at] && off[at] != Double.MAX_VALUE) {
+						this.coverage[at] = (short) (i + 1);
+						off[at] = d;
+					}
+				}
+			}
+		}
+	}
+
 	private static int rank(Protos.EntityProto p) {
 		return p.entityClass() == Layout.CLASS_TRACK ? 0 : p.entityClass() == Layout.CLASS_INERT ? 1 : 2;
 	}
@@ -78,11 +126,12 @@ public final class Tiles {
 
 	public ChunkData.@Nullable Entity entity(int x, int z) {
 		int i = this.coverage[ChunkData.index(x, z)];
-		return i == 0 ? null : this.data.entities[i - 1];
+		return i == 0 ? null : this.entities[i - 1];
 	}
 
+	/** Also the cliffs beside it that may reach into it. */
 	public ChunkData.Entity[] entities() {
-		return this.data.entities;
+		return this.entities;
 	}
 
 	/** Per tile, 1 + the index into {@link #entities}, or 0. Not to be written to. */
@@ -180,13 +229,14 @@ public final class Tiles {
 			return 0;
 		}
 
-		ChunkData.Entity e = this.data.entities[i - 1];
-		return stack(e, this.protos.entity(e.proto()), blockX, blockZ, out);
+		ChunkData.Entity e = this.entities[i - 1];
+		return stack(e, this.protos.entity(e.proto()), (x, z) -> this.coverage[ChunkData.index(x, z)] == i, blockX, blockZ, out);
 	}
 
-	static int stack(ChunkData.Entity e, Protos.EntityProto p, int blockX, int blockZ, BlockState[] out) {
+	/** {@code own}: asked only of tiles in the game's chunk that the block is in. */
+	static int stack(ChunkData.Entity e, Protos.EntityProto p, Wild.Own own, int blockX, int blockZ, BlockState[] out) {
 		Volume v = Volume.of(p);
-		long column = v.column(e, p, blockX, blockZ);
+		long column = v.column(e, p, own, blockX, blockZ);
 		int n = Volume.height(column);
 
 		for (int up = 0; up < n; up++) {

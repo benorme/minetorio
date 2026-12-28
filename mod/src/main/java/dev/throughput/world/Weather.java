@@ -24,7 +24,7 @@ public final class Weather {
 
 	/** Whether a level is one of ours. */
 	public static boolean own(ResourceKey<Level> dimension) {
-		return dimension.identifier().getNamespace().equals(Throughput.MOD_ID);
+		return dimension.identifier().getNamespace().equals(Throughput.MOD_ID) || Surfaces.of(dimension) >= 0;
 	}
 
 	/** How hard it rains at most, from 0 to 1. Full rain takes a third of the light, and a storm nearly all of it. */

@@ -50,6 +50,8 @@ state_struct! {
         /// Things that visibly join their like, such as walls and gates: those
         /// with the same number join.
         pub joins: BTreeMap<EntityProtoId, u8>,
+        /// Of a surface whose land is made up. No length if nobody said.
+        pub day: crate::surface::Day,
     }
 }
 

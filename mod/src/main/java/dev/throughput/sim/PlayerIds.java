@@ -9,8 +9,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,6 +35,8 @@ final class PlayerIds {
 		List<Ledger.Debt> owed = new ArrayList<>();
 		/** By player id, then surface. */
 		Map<Integer, Map<Integer, Place>> places = new HashMap<>();
+		/** Players who have had what one begins with. Older files do not have it. */
+		Set<Integer> outfitted = new HashSet<>();
 	}
 
 	private final MinecraftServer server;
@@ -52,7 +56,7 @@ final class PlayerIds {
 			try {
 				Data d = GSON.fromJson(Files.readString(file), Data.class);
 
-				if (d != null && d.ids != null && d.owed != null && d.places != null) {
+				if (d != null && d.ids != null && d.owed != null && d.places != null && d.outfitted != null) {
 					return new PlayerIds(server, d);
 				}
 			} catch (IOException | JsonParseException e) {
@@ -86,6 +90,11 @@ final class PlayerIds {
 
 	@Nullable ServerPlayer player(int id) {
 		return id < this.data.ids.size() ? this.server.getPlayerList().getPlayer(this.data.ids.get(id)) : null;
+	}
+
+	/** True the first time only. */
+	boolean outfit(int id) {
+		return this.data.outfitted.add(id);
 	}
 
 	void remember(ServerPlayer player, int surface) {

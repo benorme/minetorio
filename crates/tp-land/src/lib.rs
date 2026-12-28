@@ -5,12 +5,18 @@
 //! Lengths are tiles, counted from where a player starts. Chunks are the sim's
 //! ([`tp_base::CHUNK`]).
 
+mod cliffs;
+mod ground;
+mod nests;
 mod noise;
 mod ore;
 mod water;
 
+pub use cliffs::{Cliff, PIECE, RUNS};
 pub use ore::{chunk, patch, patches, reach, wells, Ground, Patch, Well};
-pub use water::{heights, DEEP};
+pub use ground::{fields, land, Land, Rock, Tree, GROUNDS, ROCKS, TREES};
+pub use nests::{nests, Dweller, Nest};
+pub use water::{height, heights, DEEP};
 
 /// Tiles along a chunk.
 pub const SIDE: usize = tp_base::CHUNK as usize;
@@ -106,6 +112,15 @@ impl Settings {
     pub fn usual(seed: u64) -> Settings {
         let d = Dial::USUAL;
         Settings { seed, ores: [d; 6], least: [0; 6], water: d, trees: d, cliffs: d, nests: d }
+    }
+    /// As [`Settings::read`] takes it.
+    pub fn write(&self) -> [u8; Self::BYTES] {
+        let mut out = [0; Self::BYTES];
+        out[..8].copy_from_slice(&self.seed.to_le_bytes());
+        let dials = self.ores.iter().chain([&self.water, &self.trees, &self.cliffs, &self.nests]);
+        let halves = dials.flat_map(|d| [d.frequency, d.size, d.richness]).chain(self.least);
+        out[8..].chunks_exact_mut(2).zip(halves).for_each(|(to, v)| to.copy_from_slice(&v.to_le_bytes()));
+        out
     }
     /// The seed, then the dials in the order of the fields, each as its three
     /// numbers, then `least`; little-endian. `None` if it is of another length.

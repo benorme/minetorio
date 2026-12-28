@@ -1,0 +1,16 @@
+{
+	"type": "minecraft:crafting_shapeless",
+	"category": "redstone",
+	"group": "throughput",
+	"ingredients": [
+		"minecraft:furnace",
+		"minecraft:cobblestone",
+		"minecraft:cobblestone"
+	],
+	"result": {
+		"id": "throughput:item",
+		"components": {
+			"throughput:sim_item": "stone-furnace"
+		}
+	}
+}

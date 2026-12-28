@@ -1,0 +1,14 @@
+{
+	"type": "minecraft:crafting_shapeless",
+	"category": "redstone",
+	"group": "throughput",
+	"ingredients": [
+		"minecraft:chest"
+	],
+	"result": {
+		"id": "throughput:item",
+		"components": {
+			"throughput:sim_item": "wooden-chest"
+		}
+	}
+}

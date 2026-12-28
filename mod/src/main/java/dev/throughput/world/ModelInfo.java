@@ -30,7 +30,8 @@ import org.jspecify.annotations.Nullable;
  * of a connection agree. {@code rocks} is there for a rock: how each of its looks stands.
  */
 public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look, float scale,
-		List<ModelBox> boxes, @Nullable Wild wild, ModelInfo.@Nullable Rock @Nullable [] rocks) {
+		List<ModelBox> boxes, @Nullable Wild wild, ModelInfo.@Nullable Rock @Nullable [] rocks,
+		@Nullable Solid solid, @Nullable Cliff cliff) {
 	/** Model units to a block. */
 	private static final int BLOCK = ModelBox.UNITS / Scale.BLOCKS_PER_TILE;
 	private static final Map<String, Optional<ModelInfo>> CACHE = new ConcurrentHashMap<>();
@@ -112,6 +113,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		float unit = ModelBox.unit(m);
 		Wild wild = Wild.read(m);
 		Rock[] rocks = wild == null || !m.has("heights") ? null : rocks(m, wild.looks());
+		Solid solid = Solid.read(m);
 		List<ModelBox> boxes = new ArrayList<>();
 		Set<String> reaching = new HashSet<>();
 
@@ -129,7 +131,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 				ModelBox box = ModelBox.read(b.getAsJsonObject(), unit);
 
 				// One walks through the leaves of a tree, not through its trunk.
-				if (!reaches && rocks == null && (wild == null || box.thick())) {
+				if (!reaches && rocks == null && solid == null && (wild == null || box.thick())) {
 					boxes.add(box);
 				}
 			}
@@ -151,7 +153,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 
 		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (int) Math.ceil(m.get("height").getAsInt() * unit / ModelBox.UNITS),
 				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes),
-				GsonHelper.getAsInt(m, "variants", 0), arm, animated, Look.of(m.get("name").getAsString()), scale, List.copyOf(boxes), wild, rocks);
+				GsonHelper.getAsInt(m, "variants", 0), arm, animated, Look.of(m.get("name").getAsString()), scale, List.copyOf(boxes), wild, rocks, solid, Cliff.read(m, solid));
 	}
 
 	/**

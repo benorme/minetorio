@@ -674,6 +674,7 @@ impl World {
                 self.events.push(Event::SurfaceCreated { surface });
                 let p = self.add_platform(surface, force, &name, Stage::Wanted, Place::At(location), false)?;
                 self.events.push(Event::PlatformCreated { platform: p.0, surface });
+                self.did(force, crate::deeds::Deed::Platform);
             }
             ActionKind::SetPlanet { surface, location } => self.set_planet(surface, location)?,
             ActionKind::SetPlatformSchedule { platform, schedule, current } => {

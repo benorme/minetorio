@@ -7,6 +7,7 @@ import dev.throughput.client.render.GalleryLabels;
 import dev.throughput.client.render.Models;
 import dev.throughput.client.render.PartModel;
 import dev.throughput.client.render.SimItemModel;
+import dev.throughput.client.saves.Saves;
 import dev.throughput.client.screen.SimScreens;
 import dev.throughput.mixin.CreativeModeTabsAccessor;
 import dev.throughput.nat.ChunkData;
@@ -21,6 +22,7 @@ import dev.throughput.world.TrackPath;
 import dev.throughput.world.Volume;
 import java.util.Locale;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
@@ -157,6 +159,8 @@ public final class ThroughputClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		// A Factorio that we started does not outlive the game.
+		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> Saves.stopping());
 		Models.register();
 		Registry.register(BuiltInClientRegistries.ITEM_MODEL_TYPE, Throughput.id("sim_item"), SimItemModel.Unbaked.CODEC);
 		Registry.register(BuiltInClientRegistries.DEBUG_SCREEN_ENTRY, DEBUG_LINE, new DebugLine());
@@ -166,6 +170,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		LevelRenderEvents.AFTER_SOLID_FEATURES.register(DynamicRenderer.INSTANCE::drawKept);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 		Interaction.register();
+		Hands.register();
 		AltView.register();
 		SimScreens.register();
 		SimHost.onUnsaved(why -> Minecraft.getInstance().execute(() -> SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), UNSAVED,

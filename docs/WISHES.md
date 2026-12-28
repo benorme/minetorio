@@ -16,9 +16,9 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 
 | # | Wish | State |
 |---|---|---|
-| 3 | Survival as agreed: six recipes at the crafting table, the exchange of five pairs through a chest, nothing researched, machines never lost | agreed, not begun |
+| 3 | Survival as agreed: six recipes at the crafting table, the exchange of five pairs through a chest, nothing researched, machines never lost | **in the main version since 2026-12-28 and in the fourth demo**, waits for the owner to try it. From bare hands it has been played as far as copper |
 | 4 | Ore fields in the worlds Minecraft makes | **in the main version since 2026-12-28**, waits for the owner to try it |
-| 5 | A flat factory world with a generator of our own that comes out like the original's: density, size, content, spacing and shape of ore, water, forests, cliffs, nests | `land/factory-map`: ore, oil and lakes are there (108 of 159 figures within 10 %); nests, ground, forests, cliffs next |
+| 5 | A flat factory world with a generator of our own that comes out like the original's: density, size, content, spacing and shape of ore, water, forests, cliffs, nests | **in the main version since 2026-12-28 and in the fourth demo**, waits for the owner to try it. Known: the red desert is too orange, the drawing of ore repeats where it lies thin, fewer lakes than the original and more copper and oil 600 to 1,000 tiles out |
 | 6 | **Map mode** (large, later): the whole factory from above, as in the original. Place, remove and rotate from the map, blueprints, open the inventories of machines from afar, what an ore field still holds when one points at it, and everything else that map does | not begun |
 | 7 | **Get into trains**, with a proper cockpit view | not begun |
 | 8 | Everything is tested from the basics against the real game: one machine in and out, two onto a belt, items a minute, for every item there is | in the main version and in every check: 201 of 278 scenes agree (one machine 56 of 70, onto a belt 8 of 9, belts 27 of 30, arms 79 of 125, pumps 0 of 5, trains 31 of 39). 43 of 115 kinds stand in a scene. Next: refinery, chemical plant, long pipes, generators |
@@ -51,8 +51,8 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 
 | # | Wish | State |
 |---|---|---|
-| 26 | **Choose a Factorio save in the game and copy it over**, without typing paths. The screen makes plain what is a Factorio save (never changed, only read) and what has been copied into Minetorio, when, and whether the save has been played on since. "I don't want to edit my actual factorio world" | begun, `land/worlds` |
-| 27 | **Minecraft's own screens for opening and starting a world know Minetorio**: a copy of a Factorio save; flat, with land as Factorio makes it; Minecraft's land with ore fields; plain Minecraft. The list of worlds says of each which it is | begun with 26; the kinds of land are `land/factory-map` and `land/ore-fields` |
+| 26 | **Choose a Factorio save in the game and copy it over**, without typing paths. The screen makes plain what is a Factorio save (never changed, only read) and what has been copied into Minetorio, when, and whether the save has been played on since. "I don't want to edit my actual factorio world" | **in the main version since 2026-12-28 and in the fourth demo**, waits for the owner to try it. Open: older saves, a game without Space Age, saves with other mods (refused by name today), Windows and Linux |
+| 27 | **Minecraft's own screens for opening and starting a world know Minetorio**: a copy of a Factorio save; flat, with land as Factorio makes it; Minecraft's land with ore fields; plain Minecraft. The list of worlds says of each which it is | **in the main version since 2026-12-28 and in the fourth demo**, waits for the owner to try it |
 
 ## Ground
 

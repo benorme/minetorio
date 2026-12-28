@@ -192,13 +192,13 @@ public final class OreField {
 	/** What stands on a tile of ore near by; the block being drawn is its first. */
 	static void lumps(QuadEmitter out, Kinds kinds, int ore, int x, int z, int step) {
 		if (kinds.lumps[ore] != null) {
-			kinds.lumps[ore].emit(out, Laying.oreLumps(x, z, step), Laying.oreTurn(x, z) / 16f, 1, 0.5f, 0.5f, true);
+			kinds.lumps[ore].emit(out, Laying.oreLumps(x, z, step), Laying.oreTurn(x, z) / 16f, 1, 0.5f, 0.5f, true, WildModel.Share.ALL);
 		}
 	}
 
 	static void well(QuadEmitter out, Kinds kinds, int ore, int x, int z, boolean near) {
 		if (kinds.wells[ore] != null) {
-			kinds.wells[ore].emit(out, new ChunkData.Entity(-1, -1, x * 256 + 128, z * 256 + 128, 0, 0, 0), x, z, 1, 1, x, z, near);
+			kinds.wells[ore].emit(out, new ChunkData.Entity(-1, -1, x * 256 + 128, z * 256 + 128, 0, 0, 0), x, z, 1, 1, x, z, near, WildModel.Share.ALL);
 		}
 	}
 

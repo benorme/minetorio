@@ -74,6 +74,9 @@ local function survey(job)
   say("area " .. cx - r .. " " .. cy - r .. " " .. cx + r .. " " .. cy + r)
   say("grid " .. GRID)
   say("bin " .. BIN)
+  for name, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "resource"}}) do
+    if p.infinite_resource then say("usual " .. name .. " " .. p.normal_resource_amount) end
+  end
   for name, letter in pairs(letters) do
     say((prototypes.tile[name].collision_mask.layers.water_tile and "water " or "land ") .. letter .. " " .. name)
   end

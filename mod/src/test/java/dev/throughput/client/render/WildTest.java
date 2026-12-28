@@ -7,20 +7,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.NativeImage;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.ModelInfo;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Wild;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -94,7 +104,7 @@ class WildTest {
 	/** They go in the layer that draws a texel or does not, so none may be half there. */
 	@Test
 	void sheetsAreCutOut() throws IOException {
-		assertTrue(wild().size() >= 61, "some went missing");
+		assertTrue(wild().size() >= 83, "some went missing");
 
 		for (String name : wild()) {
 			BufferedImage image = ImageIO.read(ASSETS.resolve("textures/block/machine/" + name + ".png").toFile());
@@ -113,8 +123,8 @@ class WildTest {
 	@Test
 	void sheetsShowFromBothSides() throws IOException {
 		for (String name : wild()) {
-			// A rock is solid.
-			if (ModelInfo.of(name).rocks() != null) {
+			// A rock is solid, and so are the ribs of a ruin.
+			if (ModelInfo.of(name).rocks() != null || ModelInfo.of(name).solid() != null) {
 				continue;
 			}
 
@@ -189,5 +199,76 @@ class WildTest {
 		assertTrue(Distance.beyond(at, 56, -5, Surfaces.PART_Y, 0));
 		assertTrue(Distance.beyond(at, 56, 3, Surfaces.PART_Y, 4));
 		assertTrue(Distance.beyond(at.add(0, 60, 0), 56, 0, Surfaces.PART_Y, 0), "from above too");
+	}
+
+	/**
+	 * What is drawn into a chunk's mesh may lie 8 blocks outside the chunk at most, or it comes out somewhere else.
+	 * So whatever tile a thing begins at, each of its faces is drawn once, and from a chunk near enough.
+	 */
+	@Test
+	void everyFaceIsDrawnOnceFromNearBy() throws IOException {
+		Identifier id = Identifier.parse("throughput:blank");
+		TextureAtlasSprite blank = new TextureAtlasSprite(id, new SpriteContents(id, new FrameSize(16, 16), new NativeImage(16, 16, true)), 16, 16, 0, 0, 0) {
+		};
+
+		for (String name : wild()) {
+			TpModel model = TpModel.parse(read(ASSETS.resolve("tpmodels/" + name + ".json")));
+			ModelInfo m = ModelInfo.of(name);
+			Protos.EntityProto p = new Protos.EntityProto(name, m.w(), m.h(), 1, 0, 0, 0, 0);
+			List<float[]> drawn = new ArrayList<>();
+			float[] pos = new float[12];
+			WildModel w = new WildModel(model, t -> blank, false);
+
+			for (int at = 0; at < 64; at++) {
+				int fx = at % 8 - 16;
+				int fz = at / 8 + 40;
+				ChunkData.Entity e = new ChunkData.Entity(1, 0, fx * Layout.FX + p.w() * Layout.FX / 2, fz * Layout.FX + p.h() * Layout.FX / 2, 0, 0, 0);
+				// Something else lies over its first two tiles.
+				Wild.Own own = at % 3 != 0 ? (x, z) -> true : (x, z) -> z != fz || x > fx + 1;
+				int faces = 0;
+				drawn.clear();
+
+				for (int i = 0; i < p.w() * p.h(); i++) {
+					int x = fx + i % p.w();
+					int z = fz + i / p.w();
+					WildModel.Share share = own.at(x, z) ? WildModel.share(own, fx, fz, p.w(), p.h(), x, z) : null;
+
+					if (share != null) {
+						int bx = Math.floorMod(Scale.block(x), 16);
+						int bz = Math.floorMod(Scale.block(z), 16);
+						w.emit(collector(pos, () -> {
+							for (int k = 0; k < 4; k++) {
+								assertTrue(pos[k * 3] + bx >= -8 && pos[k * 3] + bx < 24 && pos[k * 3 + 2] + bz >= -8 && pos[k * 3 + 2] + bz < 24 && pos[k * 3 + 1] < 23,
+										name + " at " + fx + " " + fz);
+							}
+
+							drawn.add(new float[] {pos[0] + Scale.block(x), pos[1], pos[2] + Scale.block(z), pos[6] + Scale.block(x), pos[7], pos[8] + Scale.block(z)});
+						}), e, fx, fz, p.w(), p.h(), x, z, true, share);
+					}
+				}
+
+				w.emit(collector(pos, () -> drawn.add(null)), e, fx, fz, p.w(), p.h(), fx, fz, true, WildModel.Share.ALL);
+				long whole = drawn.stream().filter(Objects::isNull).count();
+
+				if (p.w() * p.h() > 2 || at % 3 != 0) {
+					assertEquals(whole, drawn.size() - whole, name + " at " + fx + " " + fz);
+				}
+			}
+		}
+	}
+
+	/** Tells of each face it is given, its corners being in {@code pos} then. */
+	private static QuadEmitter collector(float[] pos, Runnable each) {
+		return (QuadEmitter) Proxy.newProxyInstance(WildTest.class.getClassLoader(), new Class<?>[] {QuadEmitter.class}, (self, method, args) -> {
+			if (method.getName().equals("pos") && args.length == 4) {
+				for (int k = 0; k < 3; k++) {
+					pos[(int) args[0] * 3 + k] = (float) args[k + 1];
+				}
+			} else if (method.getName().equals("emit")) {
+				each.run();
+			}
+
+			return method.getReturnType().isInstance(self) ? self : null;
+		});
 	}
 }

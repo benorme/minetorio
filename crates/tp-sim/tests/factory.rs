@@ -309,9 +309,17 @@ fn a_world_rebuilt_half_way_carries_on() {
     let mut out = vec![];
     b.drain_events(&mut out);
     assert!(out.is_empty(), "nothing was lost: {out:?}");
-    for (id, _) in a.world.entities().iter() {
+    for (id, info) in a.world.entities().iter() {
+        // On short power an arm stands between two ticks of its swing. The copy
+        // has it on the nearer one: half a step off, and what rounding its hand
+        // to 1/256 of a tile takes. That is what a right copy can be off by, not
+        // a margin: slow arms are held to less than the 1000 all once had.
+        let most = match a.world.protos().entities[info.proto.idx()].data {
+            proto::EntityData::Inserter { rotation, .. } => (rotation * 65536.0 / 2.0) as i16 + 60,
+            _ => 0,
+        };
         let near = |x: Option<ArmPose>, y: Option<ArmPose>| match (x, y) {
-            (Some(x), Some(y)) => x.held == y.held && (x.rotation.wrapping_sub(y.rotation) as i16).abs() < 1000,
+            (Some(x), Some(y)) => x.held == y.held && (x.rotation.wrapping_sub(y.rotation) as i16).abs() <= most,
             (x, y) => x == y,
         };
         assert!(near(a.world.arm(id), b.arm(id)), "{:?} {:?}", a.world.arm(id), b.arm(id));

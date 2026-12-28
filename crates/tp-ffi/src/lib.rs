@@ -32,6 +32,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Instant;
 use tp_base::{Reader, Snapshot, Writer};
+use tp_import::export::{self, ExportError, Watch};
 use tp_sim::action::PushError;
 use tp_sim::{Action, Event};
 
@@ -284,6 +285,29 @@ pub unsafe extern "C" fn tp_world_from_bundle(p: *const u8, len: u32, out: *mut 
     })
 }
 
+/// `watch` is two numbers: how far it is, in thousandths, and a wish to stop.
+#[no_mangle]
+pub unsafe extern "C" fn tp_export_assemble(
+    raw: *const u8, raw_len: u32, script_output: *const u8, script_output_len: u32,
+    bundle: *const u8, bundle_len: u32, watch: *mut u32,
+) -> i32 {
+    code(guard::call(None, || {
+        let (raw, script_output) = (text(raw, raw_len)?, text(script_output, script_output_len)?);
+        let bundle = text(bundle, bundle_len)?;
+        if watch.is_null() || !watch.is_aligned() {
+            return fail(E_ARG, "watch is null or not aligned");
+        }
+        let watch = Watch { done: AtomicU32::from_ptr(watch), stop: AtomicU32::from_ptr(watch.add(1)) };
+        match export::assemble(raw.as_ref(), script_output.as_ref(), bundle.as_ref(), &watch) {
+            Ok(()) => Ok(OK),
+            Err(ExportError::Stopped) => fail(E_STOPPED, "stopped"),
+            Err(ExportError::Io { error, .. }) if error.kind() == ErrorKind::StorageFull => fail(E_IO, "the disk is full"),
+            Err(e @ ExportError::Io { .. }) => fail(E_IO, e.to_string()),
+            Err(e @ ExportError::Bad { .. }) => fail(E_FORMAT, e.to_string()),
+        }
+    }))
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn tp_world_load(p: *const u8, len: u32, out: *mut *mut c_void) -> i32 {
     open(p, len, out, |path| {
@@ -297,10 +321,11 @@ pub unsafe extern "C" fn tp_world_load(p: *const u8, len: u32, out: *mut *mut c_
     })
 }
 
-/// A new world with the prototypes and the research of `w`, and nothing built.
+/// A new world with the prototypes of `w` and nothing built; `researched` is 0 for
+/// one that knows nothing, or it begins with what `w` has researched.
 #[no_mangle]
-pub unsafe extern "C" fn tp_world_fresh(w: *mut c_void, out: *mut *mut c_void) -> i32 {
-    code(on_world(w, |h| match h.read()?.fresh() {
+pub unsafe extern "C" fn tp_world_fresh(w: *mut c_void, researched: u32, out: *mut *mut c_void) -> i32 {
+    code(on_world(w, |h| match h.read()?.fresh(researched != 0) {
         Some(core) => {
             out.write(Box::into_raw(Box::new(Handle::new(core))).cast());
             Ok(OK)
@@ -430,7 +455,15 @@ pub unsafe extern "C" fn tp_query_chunk(
             return fail(E_ARG, "no such surface");
         }
         let mut data = Writer { buf: Vec::with_capacity(CHUNK_TILES_BYTES + 4 + 64 * ENTITY) };
-        h.read()?.chunk(surface, cx, cz, &mut data);
+        let core = h.read()?;
+        match core.land(surface, cx, cz) {
+            Some(make) => {
+                // Takes longer than reading, and the next tick waits for readers.
+                drop(core);
+                make(&mut data);
+            }
+            None => core.chunk(surface, cx, cz, &mut data),
+        }
         output(&data.buf, buf, cap)
     }))
 }
@@ -440,6 +473,15 @@ pub unsafe extern "C" fn tp_query_entity(w: *mut c_void, entity: u32, buf: *mut 
     code(on_world(w, |h| {
         let data = h.read()?.entity(entity);
         data.map_or_else(|| fail(E_NOT_FOUND, "no such entity"), |d| output(&d, buf, cap))
+    }))
+}
+
+/// `PART_RESEARCH`, and as `PART_RECIPES` what its players can make by hand.
+#[no_mangle]
+pub unsafe extern "C" fn tp_query_force(w: *mut c_void, force: u32, buf: *mut u8, cap: u32) -> i32 {
+    code(on_world(w, |h| {
+        let data = u8::try_from(force).ok().map(|f| h.read().map(|c| c.force(f))).transpose()?.flatten();
+        data.map_or_else(|| fail(E_NOT_FOUND, "no such force"), |d| output(&d, buf, cap))
     }))
 }
 

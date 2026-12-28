@@ -31,9 +31,13 @@ public final class Volume {
 	private final int h;
 	/** Per block of it, row by row: how many quarters of each level are filled, lowest first. */
 	private final long[] fill;
-	/** Of a rock or a tree, which fills other blocks wherever it stands: its looks, and how it is turned and sized. Null for all else. */
+	/** Of a rock or a tree, which fills other blocks wherever it stands: its looks. Null for all else. */
 	private ModelInfo.Rock @Nullable [] rock;
-	private Wild wild;
+	private @Nullable Cliff cliff;
+	/** Of all else in the wild whose blocks the art gives. */
+	private @Nullable Solid solid;
+	/** How any of these is turned and sized. */
+	private Wild wild = Wild.AS_IT_IS;
 	/** The block to stand there, by quarters less one. */
 	BlockState[] states;
 
@@ -54,13 +58,18 @@ public final class Volume {
 		return (Long.SIZE - Long.numberOfLeadingZeros(column) + BITS - 1) / BITS;
 	}
 
+	/** The same to a quarter of a block. */
+	static double top(long column) {
+		int n = height(column);
+		return n == 0 ? 0 : n - 1 + quarters(column, n - 1) / 4.0;
+	}
+
 	/** How high the highest column stands, in blocks. */
 	public double top() {
 		double top = 0;
 
 		for (long column : this.fill) {
-			int n = height(column);
-			top = Math.max(top, n == 0 ? 0 : n - 1 + quarters(column, n - 1) / 4.0);
+			top = Math.max(top, top(column));
 		}
 
 		return top;
@@ -68,7 +77,27 @@ public final class Volume {
 
 	/** The same for one of them. */
 	public double top(ChunkData.Entity e) {
-		return this.rock == null ? top() : rockHeight(e) / 4.0;
+		if (this.solid != null) {
+			return this.solid.top(this.wild.look(e.x(), e.z(), e.shape()));
+		}
+
+		return this.cliff != null ? this.cliff.top(e) : this.rock == null ? top() : rockHeight(e) / 4.0;
+	}
+
+	/** Null for all that is none. */
+	public @Nullable Cliff cliff() {
+		return this.cliff;
+	}
+
+	/** Filled from a level up to a height above the ground. */
+	static long pile(int from, int quarters) {
+		long column = 0;
+
+		for (int y = from, left = quarters - 4 * from; left > 0 && y < LEVELS; y++, left -= 4) {
+			column |= (long) Math.min(left, 4) << y * BITS;
+		}
+
+		return column;
 	}
 
 	/** Whether it is a rock or a tree, of which no two are the same. */
@@ -122,13 +151,7 @@ public final class Volume {
 		}
 
 		float up = Math.max(sum == 0 ? 0 : (float) squares / sum, middle ? rock.height() / 2f : 0);
-		long column = 0;
-
-		for (int y = 0, left = Math.max(1, Math.round(up * size / 4)); left > 0 && y < LEVELS; y++, left -= 4) {
-			column |= (long) Math.min(left, 4) << y * BITS;
-		}
-
-		return column;
+		return pile(0, Math.max(1, Math.round(up * size / 4)));
 	}
 
 	public static Volume of(Protos.EntityProto p) {
@@ -147,10 +170,12 @@ public final class Volume {
 	static Volume filled(Protos.EntityProto p) {
 		Volume v = new Volume(p.w(), p.h());
 		ModelInfo m = ModelInfo.of(p.name());
+		v.cliff = m == null ? null : m.cliff();
 
-		if (m != null && m.wild() != null) {
-			ModelInfo.Rock trunk = m.rocks() == null ? ModelInfo.trunk(m.boxes(), m.w(), m.h()) : null;
+		if (m != null && v.cliff == null && m.wild() != null) {
+			ModelInfo.Rock trunk = m.rocks() == null && m.solid() == null ? ModelInfo.trunk(m.boxes(), m.w(), m.h()) : null;
 			v.wild = m.wild();
+			v.solid = m.solid();
 			v.rock = trunk == null ? m.rocks() : new ModelInfo.Rock[] {trunk};
 		}
 
@@ -244,10 +269,31 @@ public final class Volume {
 		return this.fill[z * this.w + x];
 	}
 
+	/** The same with a block on the ground in any case where the client draws it from. */
+	long column(ChunkData.Entity e, Protos.EntityProto p, Wild.Own own, int x, int z) {
+		long column = column(e, p, x, z);
+		int tx = Scale.tile(x);
+		int tz = Scale.tile(z);
+		boolean draws = this.solid != null && quarters(column, 0) == 0 && Scale.block(tx) == x && Scale.block(tz) == z
+				&& Wild.first(own, e.minX(p), e.minZ(p), e.width(p), e.depth(p), Scale.gameChunk(tx) * Wild.CHUNK, Scale.gameChunk(tz) * Wild.CHUNK, tx, tz);
+		return draws ? column | 1 : column;
+	}
+
 	/** The column over a block of the world that {@code e} lies under. */
 	public long column(ChunkData.Entity e, Protos.EntityProto p, int x, int z) {
 		int cx = x - Scale.block(e.minX(p));
 		int cz = z - Scale.block(e.minZ(p));
+
+		if (this.cliff != null) {
+			boolean own = cx >= 0 && cz >= 0 && cx < this.w && cz < this.h;
+			long column = this.cliff.column(e, x, z);
+			return column == 0 && own ? 1 : column;
+		}
+
+		if (this.solid != null) {
+			// Those that are not square stand by halves of a turn.
+			return this.solid.at(this.wild.look(e.x(), e.z(), e.shape()), this.wild.turn(e.x(), e.z()) * 4 / this.wild.turns(), cx, cz);
+		}
 
 		if (this.rock != null) {
 			return rock(e, e.minX(p), e.minZ(p), cx, cz);

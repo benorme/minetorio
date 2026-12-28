@@ -40,6 +40,15 @@ public final class Names {
 
 	/** Reads a table, or forgets the last one if the file is not there. */
 	public static void load(Path file) {
+		table = read(file);
+	}
+
+	/** The table in a file as it is kept beside a world, without a change to the one that is in use. */
+	public static String of(Path file) {
+		return new Gson().toJson(read(file));
+	}
+
+	private static Map<String, Map<String, String>> read(Path file) {
 		Map<String, Map<String, String>> read = Map.of();
 
 		if (Files.isRegularFile(file)) {
@@ -57,7 +66,7 @@ public final class Names {
 			kept.put(k.key(), read == null ? Map.of() : read.getOrDefault(k.key(), Map.of()));
 		}
 
-		table = kept;
+		return kept;
 	}
 
 	/** The table as it is now, to be written beside a world, so that it outlives the export. */

@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * one may face, from how small to how big it is, and how many looks it has, all by its
  * place as the core holds it, in 1/256 tile. The rule is the art's ({@code laying.py}).
  * {@code reach} is how far what of it is solid near the ground goes from its middle, in tiles at its usual size: for each turn
- * the least and the most to the east, then to the south. Nothing but zeros if one walks through it, and null for a rock.
+ * the least and the most to the east, then to the south. Nothing but zeros if one walks through it, and null for a rock, a ruin or a wreck.
  */
 public record Wild(int turns, float least, float most, int looks, float @Nullable [] reach) {
 	/** How far from the middle of its footprint a rock may lie, in tiles either way: so it stays in the blocks that are solid. */
@@ -23,18 +23,24 @@ public record Wild(int turns, float least, float most, int looks, float @Nullabl
 	/** How much of a trunk one bumps into, in tiles from the ground. Above that it may lean over the tiles beside it. */
 	private static final int NEAR_GROUND = 1;
 
-	/** What {@code wild} says in a model, or null if it stands as it was drawn. */
+	/** Tiles across one of the game's chunks. */
+	public static final int CHUNK = 16 / Scale.BLOCKS_PER_TILE;
+
+	/** Off the grid too, but laid by a rule of its own. */
+	public static final Wild AS_IT_IS = new Wild(16, 1, 1, 1, new float[64]);
+
+	/** What {@code wild} says in a model, or null if it stands on the grid as it was drawn. */
 	public static @Nullable Wild read(JsonObject model) {
 		JsonObject o = GsonHelper.getAsJsonObject(model, "wild", null);
 
 		if (o == null) {
-			return null;
+			return model.has("cliff") ? AS_IT_IS : null;
 		}
 
 		JsonArray scale = o.getAsJsonArray("scale");
 		int turns = o.get("turns").getAsInt();
 		return new Wild(turns, scale.get(0).getAsFloat(), scale.get(1).getAsFloat(), GsonHelper.getAsInt(o, "looks", 1),
-				model.has("heights") ? null : reach(turns, foot(model)));
+				model.has("heights") || model.has("solid") ? null : reach(turns, foot(model)));
 	}
 
 	/** See {@link #reach}, of corners told by x and z from the middle in tiles, as they were drawn. */
@@ -125,6 +131,28 @@ public record Wild(int turns, float least, float most, int looks, float @Nullabl
 		float least = -tiles / 2f - this.reach[k] * size;
 		float most = tiles / 2f - this.reach[k + 1] * size;
 		return least > most ? (least + most) / 2 : Math.clamp(off, least, most);
+	}
+
+	/** Whether a tile still belongs to a thing: where two overlap, the later has it. */
+	public interface Own {
+		boolean at(int x, int z);
+	}
+
+	/**
+	 * Whether a thing has no tile before one, in the order of reading, in the game's chunk that
+	 * begins at {@code fromX}, {@code fromZ}; its footprint begins at {@code minX}, {@code minZ}. The client draws what of it
+	 * lies over that chunk from the first, so the server puts a block there.
+	 */
+	public static boolean first(Own own, int minX, int minZ, int w, int h, int fromX, int fromZ, int x, int z) {
+		for (int oz = Math.max(minZ, fromZ); oz < Math.min(minZ + h, fromZ + CHUNK) && oz <= z; oz++) {
+			for (int ox = Math.max(minX, fromX); ox < Math.min(minX + w, fromX + CHUNK) && (oz < z || ox < x); ox++) {
+				if (own.at(ox, oz)) {
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	/** As the art's {@code hash_}, so that both choose the same. */

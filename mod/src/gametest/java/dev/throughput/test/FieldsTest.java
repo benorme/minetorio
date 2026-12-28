@@ -139,7 +139,10 @@ public final class FieldsTest implements FabricClientGameTest {
 		int far = context.computeOnClient(mc -> mc.options.renderDistance().get());
 		context.runOnClient(mc -> mc.options.renderDistance().set(DISTANCE));
 
-		try (TestSingleplayerContext g = context.worldBuilder().setUseConsistentSettings(false).adjustSettings(w -> w.setSeed(System.getProperty("throughput.test.seed", "3"))).create()) {
+		try (TestSingleplayerContext g = context.worldBuilder().setUseConsistentSettings(false).adjustSettings(w -> {
+			w.setSeed(System.getProperty("throughput.test.seed", "3"));
+			Which.fields(w);
+		}).create()) {
 			this.game = g;
 			command("gamerule advance_time false");
 			command("gamerule advance_weather false");

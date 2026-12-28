@@ -1,5 +1,16 @@
 {
 	"values": [
+		"throughput:part",
+		"throughput:ore",
+		"throughput:ground_soil",
+		"throughput:ground_turf",
+		"throughput:ground_sand",
+		"throughput:ground_rock",
+		"throughput:ground_paved",
+		"throughput:ground_water",
+		"throughput:ground_path",
+		"throughput:ground_lava",
+		"throughput:ground_laid",
 		"throughput:iron-ore_field",
 		"throughput:copper-ore_field",
 		"throughput:coal_field",

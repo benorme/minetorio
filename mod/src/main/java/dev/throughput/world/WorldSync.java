@@ -65,6 +65,11 @@ public final class WorldSync {
 	private final BlockState[] column = new BlockState[Volume.LEVELS];
 	/** While this puts blocks right, their changes need no putting right. */
 	private boolean busy;
+	/** In a land that the core makes up: sim chunks it has been asked to open since it runs, and those still to be asked for. */
+	private final LongSet asked = new LongOpenHashSet();
+	private final LongSet wanted = new LongOpenHashSet();
+	/** The core takes no more at once. */
+	private static final int ASKED_AT_ONCE = 1024;
 	/** Whether there is anything in those lists, so that a tick in which nothing happened looks at none of them. */
 	private boolean waiting;
 
@@ -99,6 +104,10 @@ public final class WorldSync {
 
 		if (own >= 0) {
 			mark(own, pos.pack());
+
+			if (FactoryLand.wild(own)) {
+				want(ChunkPos.pack(Scale.chunk(pos.getMinBlockX()), Scale.chunk(pos.getMinBlockZ())));
+			}
 		}
 
 		List<Surfaces.Sheet> sheets = Surfaces.in(level);
@@ -108,6 +117,33 @@ public final class WorldSync {
 			// Not now: the chunk is not in its place yet.
 			Spent.of(level).take(pos).forEach(t -> this.gone.add(new Gone(level, t)));
 		}
+	}
+
+	/** One of the core's chunks is about to be seen. It stays open for good, so once is enough. */
+	private void want(long chunk) {
+		if (this.asked.add(chunk)) {
+			this.wanted.add(chunk);
+			this.waiting = true;
+		}
+	}
+
+	private void open() {
+		LongSet some = new LongOpenHashSet();
+
+		for (long chunk : this.wanted) {
+			some.add(chunk);
+
+			if (some.size() == ASKED_AT_ONCE) {
+				this.host.tell(Action.openChunks(FactoryLand.SURFACE, some));
+				some.clear();
+			}
+		}
+
+		if (!some.isEmpty()) {
+			this.host.tell(Action.openChunks(FactoryLand.SURFACE, some));
+		}
+
+		this.wanted.clear();
 	}
 
 	public void markAllLoaded() {
@@ -419,6 +455,10 @@ public final class WorldSync {
 		this.gone.forEach(g -> spent(g.level, g.tile));
 		this.gone.clear();
 		int budget = CHUNKS_PER_TICK;
+
+		if (!this.wanted.isEmpty()) {
+			open();
+		}
 
 		for (int surface = 0; surface < Surfaces.MOST; surface++) {
 			if (this.dirty.get(surface).isEmpty() && this.emptied.get(surface).isEmpty() && this.touched.get(surface).isEmpty()) {

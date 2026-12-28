@@ -131,7 +131,7 @@ impl Force {
         let k = (self.levels[t.idx()] as usize).min(p.units.len().saturating_sub(1));
         p.units.get(k).copied().unwrap_or(1).max(1).saturating_mul(UNIT)
     }
-    fn open(&self, t: TechId, techs: &Table<TechProto>) -> bool {
+    pub(crate) fn open(&self, t: TechId, techs: &Table<TechProto>) -> bool {
         techs.get(t.idx()).is_some_and(|p| {
             self.levels[t.idx()] < p.max_level.max(1) && p.needs.iter().all(|n| self.levels[n.idx()] > 0)
         })
@@ -139,12 +139,16 @@ impl Force {
 }
 
 impl Force {
+    /// Whether labs can work on it now.
+    fn for_labs(&self, t: TechId, techs: &Table<TechProto>) -> bool {
+        self.open(t, techs) && techs[t.idx()].trigger == Trigger::Lab {}
+    }
     /// Go on to the first in the queue that can be researched.
     fn next(&mut self, techs: &Table<TechProto>) {
         self.current = TechId::NONE;
         while self.current.is_none() && !self.queue.is_empty() {
             let next = self.queue.remove(0);
-            if self.open(next, techs) {
+            if self.for_labs(next, techs) {
                 self.current = next;
             }
         }
@@ -156,6 +160,7 @@ impl World {
     pub(crate) fn force_mut(&mut self, f: ForceId) -> &mut Force {
         while self.forces.len() <= f.idx() {
             self.forces.push(Force::new(self.protos.techs.len()));
+            self.deeds.changed();
         }
         &mut self.forces[f.idx()]
     }
@@ -203,7 +208,7 @@ impl World {
             force.queue.push(t);
             return Ok(());
         }
-        if t.is_some() && !force.open(t, &protos.techs) {
+        if t.is_some() && !force.for_labs(t, &protos.techs) {
             return Err(Reject::NotSupported);
         }
         force.current = t;
@@ -253,6 +258,7 @@ impl World {
         if force.current == t && !force.open(t, &protos.techs) {
             force.next(&protos.techs);
         }
+        self.deeds.changed();
         self.events.push(Event::ResearchFinished { force: f, tech: t.0, level });
         if p.effects.iter().any(|e| !matches!(e, TechEffect::Other {} | TechEffect::UnlockRecipe { .. })) {
             self.apply_bonuses(f);

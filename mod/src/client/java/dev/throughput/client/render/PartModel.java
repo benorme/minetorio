@@ -5,9 +5,11 @@ import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.world.Cliff;
 import dev.throughput.world.PartBlock;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.Volume;
 import java.util.List;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadAtlas;
@@ -64,9 +66,20 @@ public final class PartModel implements BlockStateModel {
 			BakedTpModel model = models.get(p);
 			WildModel wild = model.wild();
 
-			if (wild != null) {
-				if (first(view, e, p, x, z)) {
-					wild.emit(out, e, e.minX(p), e.minZ(p), p.w(), p.h(), x, z, true);
+			Cliff cliff = wild == null ? null : Volume.of(p).cliff();
+
+			if (cliff != null) {
+				// It has more tiles than the core gives it. One of those is surely there.
+				if (x >= e.minX(p) && x < e.minX(p) + p.w() && z >= e.minZ(p) && z < e.minZ(p) + p.h() && first(view, e, p, x, z)) {
+					int piece = cliff.piece(e);
+					wild.emit(out, piece & 255, (piece >> 8) / 16f, 1, (float) Scale.tiles(cliff.middle(e.x())) - x,
+							(float) Scale.tiles(cliff.middle(e.z())) - z, true, WildModel.Share.ALL);
+				}
+			} else if (wild != null) {
+				WildModel.Share share = WildModel.share((ox, oz) -> has(view, e, ox, oz), e.minX(p), e.minZ(p), p.w(), p.h(), x, z);
+
+				if (share != null) {
+					wild.emit(out, e, e.minX(p), e.minZ(p), p.w(), p.h(), x, z, true, share);
 				}
 			} else if (PartBlock.swims(p)) {
 				Swimmer s = Swimmer.of(level, pos, e, p, x, z);
@@ -110,13 +123,16 @@ public final class PartModel implements BlockStateModel {
 		return p.entityClass() != Layout.CLASS_TREE;
 	}
 
-	/** Whether a tile is the first that is still its own, of a thing that is drawn from one of them: where two overlap, the later has the tile. */
+	private static boolean has(ThroughputClient.View view, ChunkData.Entity e, int x, int z) {
+		ChunkData.Entity o = view.statics().at(view.surface(), x, z);
+		return o != null && o.id() == e.id();
+	}
+
+	/** Whether a tile is the first that is still its own, of a cliff: where two overlap, the later has the tile. */
 	private static boolean first(ThroughputClient.View view, ChunkData.Entity e, Protos.EntityProto p, int x, int z) {
 		for (int oz = e.minZ(p); oz <= z; oz++) {
 			for (int ox = e.minX(p); ox < e.minX(p) + p.w() && (oz < z || ox < x); ox++) {
-				ChunkData.Entity o = view.statics().at(view.surface(), ox, oz);
-
-				if (o != null && o.id() == e.id()) {
+				if (has(view, e, ox, oz)) {
 					return false;
 				}
 			}

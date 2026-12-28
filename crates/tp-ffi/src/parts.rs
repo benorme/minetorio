@@ -54,6 +54,38 @@ fn network(w: &World, n: NetId, out: &mut Writer) {
     }
 }
 
+fn research(w: &World, f: &Force, p: &mut Parts) {
+    p.add(PART_RESEARCH, |o| {
+        f.current.put(o);
+        f.queue.put(o);
+        o.u32(f.levels.len() as u32);
+        for (t, (&level, &done)) in f.levels.iter().zip(&f.done).enumerate() {
+            let units = &w.protos().techs[t].units;
+            let k = (level as usize).min(units.len().saturating_sub(1));
+            let goal = units.get(k).copied().unwrap_or(1).max(1);
+            o.u32(level);
+            o.u64(goal);
+            o.u32(((done as u128 * 65536) / (goal as u128 * tp_sim::force::UNIT as u128)) as u32);
+        }
+    });
+}
+
+/// The answer of `tp_query_force`. False if there is no such force.
+pub fn force(w: &World, id: ForceId, out: &mut Writer) -> bool {
+    let Some(f) = w.force(id) else { return false };
+    let mut p = Parts::default();
+    research(w, f, &mut p);
+    p.add(PART_RECIPES, |o| {
+        let all = w.protos().recipes.iter().enumerate().filter(|(_, (_, r))| r.by_hand && !r.hidden);
+        let open: Vec<_> = all.map(|(i, _)| RecipeId(i as u16)).filter(|r| w.recipe_open(id, *r)).collect();
+        o.u32(open.len() as u32);
+        open.iter().for_each(|r| o.u16(r.0));
+    });
+    out.u16(p.n);
+    out.buf.extend_from_slice(&p.out.buf);
+    true
+}
+
 pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut Writer) {
     let mut p = Parts::default();
     let data = &w.protos().entities[info.proto.idx()].data;
@@ -178,19 +210,7 @@ pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut W
     // Research, on whatever does it.
     if class == Class::Lab {
         if let Some(f) = w.force(info.force) {
-            p.add(PART_RESEARCH, |o| {
-                f.current.put(o);
-                f.queue.put(o);
-                o.u32(f.levels.len() as u32);
-                for (t, (&level, &done)) in f.levels.iter().zip(&f.done).enumerate() {
-                    let units = &w.protos().techs[t].units;
-                    let k = (level as usize).min(units.len().saturating_sub(1));
-                    let goal = units.get(k).copied().unwrap_or(1).max(1);
-                    o.u32(level);
-                    o.u64(goal);
-                    o.u32(((done as u128 * 65536) / (goal as u128 * tp_sim::force::UNIT as u128)) as u32);
-                }
-            });
+            research(w, f, &mut p);
         }
     }
 

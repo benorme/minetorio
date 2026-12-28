@@ -9,6 +9,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.Exchange;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.world.SimMenu;
 import java.util.ArrayDeque;
@@ -465,7 +466,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 
 	/** Filters name items, they do not hold them: nothing is spent. */
 	private void filter(Ui.Cell c, boolean clear, Protos p) {
-		String name = this.menu.getCarried().get(Throughput.SIM_ITEM);
+		String name = Exchange.name(this.menu.getCarried());
 
 		if (clear || name != null) {
 			setFilter(c, clear ? -1 : p.itemId(name));
@@ -552,7 +553,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	private void drop(boolean single) {
 		ItemStack carried = this.menu.getCarried();
 		Protos p = protos();
-		String name = carried.get(Throughput.SIM_ITEM);
+		String name = Exchange.name(carried);
 		int item = p == null || name == null ? -1 : p.itemId(name);
 		int quality = p == null ? -1 : p.qualityId(carried.get(Throughput.SIM_QUALITY));
 

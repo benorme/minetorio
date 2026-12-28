@@ -49,7 +49,7 @@ public record FieldFeature() implements Feature {
 
 	@Override
 	public boolean place(WorldGenLevel level, ChunkGenerator generator, RandomSource random, BlockPos origin) {
-		if (!NativeWorld.loaded()) {
+		if (!WorldKind.fields() || !NativeWorld.loaded()) {
 			return false;
 		}
 
