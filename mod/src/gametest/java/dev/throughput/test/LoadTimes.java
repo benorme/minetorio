@@ -32,6 +32,8 @@ public final class LoadTimes implements ClientModInitializer {
 	/** Where to stand, in tiles: over the base, over wild land, and over the base again, which then comes from the disk. */
 	private static final int[][] VIEWS = {{-190, -300}, {-1300, -300}, {-190, -300}};
 	private static final int DISTANCE = 32;
+	/** Seconds without anything left to draw until a view counts as drawn. */
+	private static final double STILL = 1;
 	private static final int HEIGHT = 45;
 
 	private final ThreadMXBean threads = ManagementFactory.getThreadMXBean();
@@ -40,6 +42,7 @@ public final class LoadTimes implements ClientModInitializer {
 	private int wait;
 	private long start;
 	private double here;
+	private double drawn;
 	private double next;
 	private long made;
 	private long nanos;
@@ -90,6 +93,7 @@ public final class LoadTimes implements ClientModInitializer {
 		this.nanos = LayerGenerator.NANOS.sum();
 		this.cpu = cpu();
 		this.here = 0;
+		this.drawn = 0;
 		this.next = 0;
 		this.start = System.nanoTime();
 		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %d %.1f 180 35", Scale.blocks(v[0]), Surfaces.PART_Y + HEIGHT, Scale.blocks(v[1])));
@@ -123,10 +127,17 @@ public final class LoadTimes implements ClientModInitializer {
 			this.here = now;
 		}
 
-		if (now > 120 || all && mc.levelRenderer.hasRenderedAllSections()) {
+		// What has just come is not in the queue yet, so an empty queue means something only once it stays empty.
+		if (!all || !mc.levelRenderer.hasRenderedAllSections()) {
+			this.drawn = 0;
+		} else if (this.drawn == 0) {
+			this.drawn = now;
+		}
+
+		if (now > 120 || this.drawn > 0 && now > this.drawn + STILL) {
 			long chunks = LayerGenerator.CHUNKS.sum() - this.made;
 			Runtime r = Runtime.getRuntime();
-			log("view %d: %d chunks here after %.2f s, all drawn after %.2f s; %d laid, %.3f ms each", this.step, have, this.here, now, chunks,
+			log("view %d: %d chunks here after %.2f s, all drawn after %.2f s; %d laid, %.3f ms each", this.step, have, this.here, this.drawn, chunks,
 					chunks == 0 ? 0 : (LayerGenerator.NANOS.sum() - this.nanos) / 1e6 / chunks);
 			StringBuilder s = new StringBuilder();
 			cpu().forEach((name, t) -> {

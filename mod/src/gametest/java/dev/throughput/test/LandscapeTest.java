@@ -21,6 +21,8 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.BiFunction;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -37,6 +39,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
+import org.jspecify.annotations.Nullable;
 
 /** Photographs the natural world of every planet of a factory given with {@code -Pland=}. Does nothing otherwise. */
 public final class LandscapeTest implements FabricClientGameTest {
@@ -230,6 +233,14 @@ public final class LandscapeTest implements FabricClientGameTest {
 			shot(name + "-edge");
 		}
 
+		int[] wood = ask(surface, (h, l) -> trees(h, surface, name));
+
+		if (wood != null) {
+			go(in, surface, Scale.blocks(wood[0]), Surfaces.PART_Y + 14, Scale.blocks(wood[1] + 26), 180, 24, 100);
+			hour(surface, 4500);
+			shot(name + "-trees");
+		}
+
 		ask(surface, (h, l) -> {
 			heights(l, name);
 			return null;
@@ -237,6 +248,38 @@ public final class LandscapeTest implements FabricClientGameTest {
 		int made = (int) (LayerGenerator.CHUNKS.sum() - chunks);
 		Throughput.LOG.info("LAND {}: {} chunks, {} ms each", name, made,
 				String.format(Locale.ROOT, "%.3f", made == 0 ? 0 : (LayerGenerator.NANOS.sum() - nanos) / 1e6 / made));
+	}
+
+	/** That every tree of a surface stands on land; the middle of the chunk with the most of them, or null if there are none. */
+	private static int @Nullable [] trees(SimHost host, int surface, String name) {
+		Map<String, Integer> on = new TreeMap<>();
+		int most = 0;
+		int[] where = null;
+
+		for (int cz = -64; cz < 64; cz++) {
+			for (int cx = -64; cx < 64; cx++) {
+				ChunkData data = host.chunk(surface, cx, cz).data();
+				int n = 0;
+
+				for (ChunkData.Entity e : data.entities) {
+					// A chunk lists what reaches into it from its neighbours too.
+					if (e.x() >> 13 == cx && e.z() >> 13 == cz && host.protos().entity(e.proto()).entityClass() == Layout.CLASS_TREE) {
+						int tile = data.tile(e.x() >> 8, e.z() >> 8);
+						on.merge(tile == Layout.TILE_NONE ? "nothing" : host.protos().tiles.get(tile).name(), 1, Integer::sum);
+						check(tile != Layout.TILE_NONE && !wet(host, surface, e.x() >> 8, e.z() >> 8), "a tree in water at " + (e.x() >> 8) + ", " + (e.z() >> 8));
+						n++;
+					}
+				}
+
+				if (n > most) {
+					most = n;
+					where = new int[] {cx * 32 + 16, cz * 32 + 16};
+				}
+			}
+		}
+
+		Throughput.LOG.info("TREES {}: {} on {}", name, on.values().stream().mapToInt(i -> i).sum(), on);
+		return where;
 	}
 
 	/** The height maps laid with the chunks are those the game would find itself. */
