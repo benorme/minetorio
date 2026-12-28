@@ -784,6 +784,8 @@ pub const PF_BELT: u8 = 1;
 pub const PF_ARM: u8 = 2;
 /// May appear in a frame's `Anim` records.
 pub const PF_ANIMATED: u8 = 4;
+/// It matters which way it faces: an arm, say, or a machine with a pipe on one side.
+pub const PF_FACES: u8 = 8;
 
 pub const IF_FUEL: u8 = 1;
 pub const IF_MODULE: u8 = 2;

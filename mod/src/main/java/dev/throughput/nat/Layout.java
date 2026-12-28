@@ -432,6 +432,8 @@ public final class Layout {
 	public static final int PF_BELT = 1;
 	public static final int PF_ARM = 2;
 	public static final int PF_ANIMATED = 4;
+	/** It matters which way it faces. */
+	public static final int PF_FACES = 8;
 
 	public static final int IF_FUEL = 1;
 	public static final int IF_MODULE = 2;

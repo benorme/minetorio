@@ -3,6 +3,7 @@ package dev.throughput.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
+import dev.throughput.client.render.Hologram;
 import dev.throughput.client.screen.Facts;
 import dev.throughput.client.screen.PowerHistory;
 import dev.throughput.client.screen.Style;
@@ -42,10 +43,10 @@ import org.jspecify.annotations.Nullable;
 public final class Interaction {
 	public static final KeyMapping ROTATE = new KeyMapping("key.throughput.rotate", InputConstants.KEY_R,
 			KeyMapping.Category.register(Throughput.id("factory")));
-	private static final int CLEAR = 0xFFE0A030;
+	private static final int CLEAR = 0xFF7CC8FF;
 	private static final int BLOCKED = 0xFFC03028;
 	/** What has been asked for and is not there yet. */
-	private static final int ASKED = 0x80E0A030;
+	private static final int ASKED = 0x807CC8FF;
 	/** Around the machine looked at: as faint as the game's own outline. */
 	private static final int HOVER = 0x66000000;
 	private static final int HOVER_STRONG = 0xFF57FFE1;
@@ -220,40 +221,46 @@ public final class Interaction {
 		pose.pushPose();
 		int y = Surfaces.partY(Math.max(0, Surfaces.at(mc.level, block.pos().getY(), s -> view.statics().peekAt(s, block.pos()) != null)));
 		pose.translate(Scale.block(e.minX(p)) - cam.x, y - cam.y, Scale.block(e.minZ(p)) - cam.z);
-		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, Scale.block(e.width(p)), Volume.of(p).top(e), Scale.block(e.depth(p))),
+		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, Scale.block(e.width(p)), height(p, e), Scale.block(e.depth(p))),
 				RenderTypes.lines(), block.highContrast() ? HOVER_STRONG : HOVER, 3, block.isTranslucent());
 		pose.popPose();
 		return false;
 	}
 
-	private static void outline(LevelSubmitContext context) {
-		Placing.Ghost g = ghost(Minecraft.getInstance());
-
-		if (g != null) {
-			outline(context, g, g.clear() ? CLEAR : BLOCKED);
-		}
-
-		Placing.eachAsked(a -> outline(context, a, ASKED));
+	/** Of the box round a machine: over all one sees of it, and all that is solid. Rocks and trees differ from one to the next. */
+	private static double height(Protos.EntityProto p, ChunkData.Entity e) {
+		double solid = Volume.of(p).top(e);
+		return Volume.of(p).natural() ? solid : Math.max(solid, Hologram.top(p));
 	}
 
-	private static void outline(LevelSubmitContext context, Placing.Ghost g, int color) {
+	private static void outline(LevelSubmitContext context) {
+		Minecraft mc = Minecraft.getInstance();
+		Placing.Ghost g = ghost(mc);
+
+		if (g != null) {
+			outline(mc, context, g, g.clear() ? Hologram.Tone.CLEAR : Hologram.Tone.BLOCKED);
+		}
+
+		Placing.eachAsked(a -> outline(mc, context, a, Hologram.Tone.ASKED));
+	}
+
+	/** What is to be built, in its own shape, and round it the ground it will take. */
+	private static void outline(Minecraft mc, LevelSubmitContext context, Placing.Ghost g, Hologram.Tone tone) {
+		SimClient sim = ThroughputClient.any();
+		Protos.EntityProto p = sim == null ? null : sim.entity(g.proto());
+
+		if (p == null) {
+			return;
+		}
+
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		var pose = context.poseStack();
+		Hologram.submit(context.submitNodeCollector(), pose, g.x() * Scale.FX - cam.x, g.y() + 0.01 - cam.y, g.z() * Scale.FX - cam.z, p, g.dir(),
+				Scale.block((g.dir() & 7) == 4 ? g.w() : g.d()), tone);
 		pose.pushPose();
 		pose.translate(Scale.block(g.minX()) - cam.x, g.y() - cam.y, Scale.block(g.minZ()) - cam.z);
-		// From here on in tiles.
-		pose.scale(Scale.BLOCKS_PER_TILE, Scale.BLOCKS_PER_TILE, Scale.BLOCKS_PER_TILE);
-		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.02, 0.02, 0.02, g.w() - 0.02, g.height(), g.d() - 0.02),
-				RenderTypes.lines(), color, 3, true);
-		// A bar along the front edge shows which way it will face.
-		double[] front = switch (g.dir() >> 2) {
-		case 0 -> new double[] {0.2, 0.06, g.w() - 0.2, 0.2};
-		case 1 -> new double[] {g.w() - 0.2, 0.2, g.w() - 0.06, g.d() - 0.2};
-		case 2 -> new double[] {0.2, g.d() - 0.2, g.w() - 0.2, g.d() - 0.06};
-		default -> new double[] {0.06, 0.2, 0.2, g.d() - 0.2};
-		};
-		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(front[0], 0.02, front[1], front[2], 0.12, front[3]),
-				RenderTypes.lines(), color, 3, true);
+		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.03, 0.02, 0.03, Scale.block(g.w()) - 0.03, 0.021, Scale.block(g.d()) - 0.03),
+				RenderTypes.lines(), tone == Hologram.Tone.BLOCKED ? BLOCKED : tone == Hologram.Tone.ASKED ? ASKED : CLEAR, 2, true);
 		pose.popPose();
 	}
 

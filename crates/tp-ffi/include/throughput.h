@@ -449,6 +449,7 @@ extern "C" {
 #define TP_PF_BELT 1
 #define TP_PF_ARM 2
 #define TP_PF_ANIMATED 4
+#define TP_PF_FACES 8
 #define TP_IF_FUEL 1
 #define TP_IF_MODULE 2
 #define TP_RF_ENABLED 1

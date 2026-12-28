@@ -7,7 +7,7 @@ use crate::layout::*;
 use crate::live::Live;
 use tp_base::*;
 use tp_sim::action::PushError;
-use tp_sim::proto::{EntityData, RecipeProto};
+use tp_sim::proto::{EntityData, EntityProto, RecipeProto};
 use tp_sim::surface::TileRect;
 use tp_sim::*;
 
@@ -102,6 +102,26 @@ fn flags(d: &EntityData) -> u8 {
         | EntityData::Collector { .. } => PF_ANIMATED,
         _ => 0,
     }
+}
+
+/// Whether it matters which way it faces: it works to one side, is longer than
+/// wide, or its pipes are not the same on all four sides.
+fn faces(e: &EntityProto) -> bool {
+    let sided = matches!(
+        e.data,
+        EntityData::Belt { .. }
+            | EntityData::Inserter { .. }
+            | EntityData::Drill { .. }
+            | EntityData::Pump { .. }
+            | EntityData::Generator { .. }
+            | EntityData::Track { .. }
+            | EntityData::Stock { .. }
+            | EntityData::Thruster { .. }
+            | EntityData::Collector { .. }
+    ) || matches!(Class::of(&e.data), Class::RailSignal | Class::TrainStop | Class::Gate | Class::Boiler);
+    let ports: Vec<_> = e.fluid_boxes.iter().flat_map(|b| b.ports.iter().map(|p| (p.pos, p.dir.0, b.role, b.filter, p.underground))).collect();
+    let round = ports.iter().all(|p| ports.contains(&(Pos::new(-p.0.y, p.0.x), (p.1 + 4) & 15, p.2, p.3, p.4)));
+    sided || e.w != e.h || !round
 }
 
 /// Blocks tall. Only the placeholder model uses it; real models know better.
@@ -269,7 +289,7 @@ impl Core for Real {
                 w.u8(e.w);
                 w.u8(e.h);
                 w.u8(height(&e.data, e.w, e.h));
-                w.u8(flags(&e.data));
+                w.u8(flags(&e.data) | if faces(e) { PF_FACES } else { 0 });
                 w.u8(p.entity(name).map_or(Class::of(&e.data), |i| p.class_of(i)) as u8);
                 w.u16(modules);
                 w.u64(categories);
