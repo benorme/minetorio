@@ -481,3 +481,18 @@ for key, caption in (("crude-oil", "Tar seep: a black pool skinned over, a crust
                      ("fluorine-vent", "A split in black rock, lined with violet cubes of fluorspar")):
     item(key, "wells", (3, 3), MIDDLE, DECIDED, caption, laid=dict(rule="wild", turns=4, scale=(1, 1)), leafy=True, attach={"vent": "where it bubbles or steams"},
          notes="Leave its `near` part out while a machine stands on it. Its drawing reaches a quarter of a tile past the footprint.")
+
+# ---- creatures -------------------------------------------------------------------------
+STEP = "a step: turns about its upright axis, and lifts on the way forward (body.stride)"
+DIPS = "dips a little as each three legs take over"
+for key, caption in (("small-biter", "Tiger beetle, young: thin shell, long feelers, all legs"),
+                     ("medium-biter", "Its shell has grown a brim, its jaws a tooth"),
+                     ("big-biter", "Two shoulder horns, a ribbed back, legs like posts"),
+                     ("behemoth-biter", "Very old: horn over horn, thorns all round, chalk grown on its back")):
+    item(key, "creatures", (1, 1), MIDDLE, DECIDED, caption, laid=dict(rule="creature"), moves={"body": DIPS, "leg*": STEP, "jaw_*": "open and shut once as `attack` runs from 0 to 1"})
+for key, caption in (("small-spitter", "Bombardier beetle, young: a drop on stilts, head down"),
+                     ("medium-spitter", "A bladder of acid shows on each side of its tail"),
+                     ("big-spitter", "Thorns down its tail, two bladders a side, spiked shoulders"),
+                     ("behemoth-spitter", "Six chimneys on its tail, like those of the nest it came from")):
+    item(key, "creatures", (1, 1), MIDDLE, DECIDED, caption, laid=dict(rule="creature"), moves={"body": DIPS, "leg*": STEP, "tail": "rises as `attack` runs from 0 to a half, and sinks back"},
+         attach={"muzzle": "where the acid leaves, in its tail's space"})

@@ -18,6 +18,7 @@ import build                                        # noqa: E402
 import laying                                       # noqa: E402
 import palette                                      # noqa: E402
 import render as R                                  # noqa: E402
+from body import stride                             # noqa: E402
 from items import ITEMS                             # noqa: E402
 
 ROOT = HERE.parents[1]
@@ -65,8 +66,30 @@ class Lib(R.Library):
         return name
 
     def mesh(self, name, shape=0, pose=None):
-        self.ao = ITEMS[name.split("~")[0]]["laid"].get("rule") not in ("wild", "ore")
+        j = self.model(name)
+        if any(p.get("anim", {}).get("kind") == "step" for p in j["parts"]):        # a leg turns about two axes at once
+            drv, name = {**CALM, **(pose or {})}, name + json.dumps(pose)
+            if name not in self.models:
+                self.models[name] = {**j, "parts": [q for p in j["parts"] for q in stepped(p, drv["travel"])]}
+            pose = drv
+        elif pose or any(p.get("anim", {}).get("driver") in CALM for p in j["parts"]):
+            pose = {**CALM, **(pose or {})}
+        self.ao = ITEMS[name.split("~")[0]]["laid"].get("rule") not in ("wild", "ore", "creature")
         return super().mesh(name, shape, pose)
+
+
+CALM = {"attack": 0.0, "rise": 1.0, "travel": 0.0, "aim": 0.0}
+
+
+def stepped(p, travel):
+    """A leg's part as two that the renderer knows: one turns it about the upright axis, the other lifts it."""
+    a = p.get("anim", {})
+    if a.get("kind") != "step":
+        return [p]
+    turn, lift = stride(a, travel)
+    fixed = dict(kind="swing", pivot=a["pivot"], driver="work", scale=0)
+    return [{"name": p["name"] + "~", "anim": {**fixed, "axis": a["axis"], "offset": turn}, "boxes": [], **({"parent": p["parent"]} if "parent" in p else {})},
+            {**p, "parent": p["name"] + "~", "anim": {**fixed, "axis": a["lift_axis"], "offset": lift}}]
 
 
 class Scene:
