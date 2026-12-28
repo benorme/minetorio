@@ -35,6 +35,7 @@ sys.dont_write_bytecode = True
 import models as model_pkg                                      # noqa: E402
 import cut                                                      # noqa: E402
 import states                                                   # noqa: E402
+import tones                                                    # noqa: E402
 from tp_art import effects, ground, squeeze                     # noqa: E402
 from tp_art.model import DIRS, image                            # noqa: E402
 from tp_art.palette import ALLOWED                              # noqa: E402
@@ -389,7 +390,9 @@ def build(all_=False):
                                                 "effects": effects.manifest(),
                                                 "gives_off": gives_off(),
                                                 "families": index}, indent=1) + "\n").encode()
-    return files, errors, index, stats, designs
+    far, wrong = tones.table(files)
+    files.update(far)
+    return files, errors + wrong, index, stats, designs
 
 
 def gives_off():
