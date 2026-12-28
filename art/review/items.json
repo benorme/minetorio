@@ -1110,6 +1110,114 @@
    "n": 109,
    "sheet": "sheet-14",
    "said": "99 to 109 accepted (2026-12-28)"
+  },
+  {
+   "key": "stone-brick",
+   "family": "Floors",
+   "status": "drawing",
+   "design": "fp-floors"
+  },
+  {
+   "key": "concrete",
+   "family": "Floors",
+   "status": "drawing",
+   "design": "fp-floors"
+  },
+  {
+   "key": "hazard-concrete",
+   "family": "Floors",
+   "status": "drawing",
+   "design": "fp-floors"
+  },
+  {
+   "key": "refined-concrete",
+   "family": "Floors",
+   "status": "drawing",
+   "design": "fp-floors"
+  },
+  {
+   "key": "refined-hazard-concrete",
+   "family": "Floors",
+   "status": "drawing",
+   "design": "fp-floors"
+  },
+  {
+   "key": "landfill",
+   "family": "Made ground",
+   "status": "drawing",
+   "design": "fp-made-ground"
+  },
+  {
+   "key": "foundation",
+   "family": "Made ground",
+   "status": "drawing",
+   "design": "fp-made-ground"
+  },
+  {
+   "key": "ice-platform",
+   "family": "Made ground",
+   "status": "drawing",
+   "design": "fp-made-ground"
+  },
+  {
+   "key": "space-platform-foundation",
+   "family": "Made ground",
+   "status": "drawing",
+   "design": "fp-made-ground"
+  },
+  {
+   "key": "artificial-yumako-soil",
+   "family": "Crops",
+   "status": "drawing",
+   "design": "fp-crops"
+  },
+  {
+   "key": "overgrowth-yumako-soil",
+   "family": "Crops",
+   "status": "drawing",
+   "design": "fp-crops"
+  },
+  {
+   "key": "artificial-jellynut-soil",
+   "family": "Crops",
+   "status": "drawing",
+   "design": "fp-crops"
+  },
+  {
+   "key": "overgrowth-jellynut-soil",
+   "family": "Crops",
+   "status": "drawing",
+   "design": "fp-crops"
+  },
+  {
+   "key": "yumako-seed",
+   "family": "Crops",
+   "status": "drawing",
+   "design": "fp-crops"
+  },
+  {
+   "key": "jellynut-seed",
+   "family": "Crops",
+   "status": "drawing",
+   "design": "fp-crops"
+  },
+  {
+   "key": "tree-seed",
+   "family": "Crops",
+   "status": "drawing",
+   "design": "fp-crops"
+  },
+  {
+   "key": "rail-ramp",
+   "family": "Rail",
+   "status": "drawing",
+   "design": "fp-track"
+  },
+  {
+   "key": "landing-pad-unloading-bay",
+   "family": "Space",
+   "status": "drawing",
+   "design": "fp-unloading-bay"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
