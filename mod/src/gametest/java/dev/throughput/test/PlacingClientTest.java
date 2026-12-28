@@ -152,6 +152,32 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		return g == null ? "none" : (g.clear() ? "" : "not ") + (g.x() >> 8) + "," + (g.z() >> 8);
 	}
 
+	/** The line over the bar that says why something was not done. */
+	private String message() {
+		return this.context.computeOnClient(mc -> {
+			try {
+				java.lang.reflect.Field f = mc.gui.hud.getClass().getDeclaredField("overlayMessageString");
+				f.setAccessible(true);
+				return String.valueOf(f.get(mc.gui.hud));
+			} catch (ReflectiveOperationException e) {
+				return e.toString();
+			}
+		});
+	}
+
+	/** What the core has on the tiles of a shape. */
+	private String around(Placing.Ghost g) {
+		StringBuilder all = new StringBuilder();
+
+		for (int z = g.z() / 256 - 2; z <= g.z() / 256 + 2; z++) {
+			for (int x = g.x() / 256 - 2; x <= g.x() / 256 + 2; x++) {
+				all.append(' ').append(x).append(',').append(z).append(' ').append(name(on(x, z)));
+			}
+		}
+
+		return all.toString();
+	}
+
 	/** What the core has on a tile, or null. */
 	private ChunkData.Entity on(int x, int z) {
 		return this.game.getServer().computeOnServer(s -> SimHost.active().at(0, x, z));
@@ -538,6 +564,13 @@ public final class PlacingClientTest implements FabricClientGameTest {
 
 			if (g != null && g.clear()) {
 				ChunkData.Entity e = on(g.x() >> 8, g.z() >> 8);
+
+				if (e == null) {
+					shot("truth-nothing");
+					what += " (" + (this.refused.get() - refusals) + " refused, " + inHand() + " of 9 in hand, message: " + message() + ", now at "
+							+ this.context.computeOnClient(mc -> mc.player.position()) + ", shape " + tile(ghost()) + ", all " + around(g) + ")";
+				}
+
 				check(!open && e != null && e.x() == g.x() && e.z() == g.z() && e.dir() == g.dir() && e.proto() == g.proto(), what + " must stand there, not " + name(e));
 				same(what + " costs one", 8, inHand());
 				same(what + " was not refused", refusals, this.refused.get());
