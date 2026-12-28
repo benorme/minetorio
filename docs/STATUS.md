@@ -19,6 +19,11 @@ It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
   combat and space, all in one world of nine stages a tick. Snapshot version 25.
+  Machines whose prototype says so (in this game the recycler) put their results out by themselves, onto a belt, into a
+  chest or machine or on the ground, by the same code as drills (`outlet.rs`; `docs/DESIGN.md` §9, "Outlets"). On the
+  save's Fulgora this changes nothing that can be counted: it stands still there in the real game too, all ten minutes
+  with 42 recyclers waiting for room and 215 without anything to recycle, and in ours it is the same 42 and 215. What
+  is made there falls in the first seconds, a last craft or two per machine.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
