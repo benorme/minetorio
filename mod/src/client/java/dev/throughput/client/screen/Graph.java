@@ -288,9 +288,9 @@ final class Graph {
 	// ---- shapes, in pixels of the window ----
 
 	/** Four corners after each other: across, down, how solid. */
-	private static final class Mesh {
-		private float[] v = new float[3 * 4 * 1024];
-		private int n;
+	static final class Mesh {
+		float[] v = new float[3 * 4 * 256];
+		int n;
 
 		private void put(float x, float y, float a) {
 			this.v[this.n++] = x;
@@ -312,7 +312,8 @@ final class Graph {
 		}
 	}
 
-	private Mesh shape(Line l, float w, float h, float thick) {
+	/** One line as it lies when the answer has just come, in a room of {@code w} by {@code h} pixels. */
+	Mesh shape(Line l, float w, float h, float thick) {
 		int n = full(l.points);
 		float pad = thick / 2 + 0.5f;
 		float[] x = new float[n + 2];
