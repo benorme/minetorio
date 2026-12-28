@@ -1,4 +1,4 @@
-# Throughput
+# minetorio
 
 An original factory-automation mod for Minecraft (Fabric). It imports a factory
 layout exported from your own Factorio install and runs it in a native

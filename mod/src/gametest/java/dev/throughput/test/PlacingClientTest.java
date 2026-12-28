@@ -135,6 +135,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
 		this.context.waitTicks(4);
 		same("in hand", count, inHand());
+		same("and on the player's side", item, this.context.computeOnClient(mc -> String.valueOf(mc.player.getMainHandItem().get(Throughput.SIM_ITEM))));
 	}
 
 	private int inHand() {
@@ -584,6 +585,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			if (open) {
 				this.context.runOnClient(mc -> mc.gui.screen().onClose());
 				this.context.waitFor(mc -> mc.gui.screen() == null);
+				settle();
 			}
 		}
 

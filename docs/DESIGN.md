@@ -177,7 +177,7 @@ their plain quality away from 0 (`testing::PLAIN`), and `Action.build` in Java h
 
 ## 5. Tick order
 
-`World::tick` runs eleven stages (`timing::Stage`, also the order in `tp_stats`):
+`World::tick` runs twelve stages (`timing::Stage`, also the order in `tp_stats`):
 
 | # | Stage | What happens |
 |---|---|---|
@@ -192,6 +192,7 @@ their plain quality away from 0 (`testing::PLAIN`), and `Action.build` in Java h
 | 9 | Robots | Robots that finish something, then new assignments; their effects on inventories, then on entities (§19) |
 | 10 | Combat | Gates for trains that come near, then the combat crate's tick, then its effects: rounds, draw, deaths, nests founded, repairs asked for (§20) |
 | 11 | Space | Pods that land, platforms' decisions, motion and asteroids, then trade; their effects in the order the crate gave them (§21). Nothing at all while no platform is under way and no timer is due |
+| 12 | Statistics | Pollution and the networks' meters are read into the counters, then every ring whose step is over takes its points (§23) |
 
 Then `now += 1`. Whatever stages 6 to 11 wake runs in the next tick. The order is fixed and part
 of the snapshot version. Where the real game's observable timing differs by a tick, we change
@@ -541,6 +542,12 @@ surface runs its electric machines on the world clock, without a network.
 - All generators have the same priority (`tp-sim/src/power.rs`, `add_generator(1)`), so the
   crate's tiers are unused.
 
+**Meters.** A network adds up what it wanted, got, could have given, stored and gave, exactly,
+with a change in constant time and nothing to do while it rests. A member may carry a *tag*, its
+kind of machine; per tag the network keeps the rate asked for or offered. What was used by a kind
+is worked out only when somebody asks: a shortage is shared alike within a class. `meter` leaves
+out what a merge brought in, and `serial` tells a new network from an old one with its number.
+
 **Cost.** Every pole starts a network of its own, so a grown grid leaves far more ended networks,
 and clocks that belonged to them, than there are networks. Nothing walks over those rows in a
 tick: `Power` keeps the set of networks in use, and those who care for a clock's pace
@@ -591,7 +598,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 14)
+## 12. C ABI (`tp-ffi`, version 16)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -848,6 +855,10 @@ only if that mod is there: solid up to the ground, air above, one biome for the 
 is far away is then level ground, without its lakes and hills, until the second pass, which does ask us. None
 of that mod's code is called; `RandomStateMixin` changes what the game makes for a `SimChunkGenerator` and
 nothing else. `FarLandClientTest` (`-Pfar=`) looks at it, with that mod (`-Pmods=<jar>`) and without.
+
+*Far colours.* That mod, and every map, sees only blocks, so a block of a machine or a tree carries one of 48 tones (`Look`).
+The art build measures what each model shows from above, a crown from the side, over all the looks it has, and writes the tones and
+who has which to `tones.json` (`art/tones.py`). It fails if a model is far from the nearest tone; then `--gather` finds new ones.
 
 *Under water* far ground fades into the picture of the sky. Iris, while no shader pack is on, cancels that
 picture before it is cleared, so the far bed of a lake was black. `UnderWater` has the game fill it with the
@@ -1380,3 +1391,58 @@ translate these:
   `tp-space` is told per item.
 - **Signal states.** The core counts from closed (0) to open (4), the art's `signal` shape codes
   from clear (0) to stop (2) (`art/TPMODEL.md`).
+
+## 23. Statistics (`tp-sim/src/stats`)
+
+**Counting** is one addition, at the place where the thing happens. A counter only grows; it
+belongs to a surface and a force (`StatRow`) and to a sort (`Count`): items made and used by
+quality, fluids made and used, entities built, removed, killed and lost, units of research,
+pollution given off by kind of machine and taken in by ground, trees and nests. Counters of a sort
+get their place when a row first needs them. Pollution and electricity are not counted where they
+happen but read at the end of the tick from totals that are kept as a rate and the time of its last
+change (`tp_base::Rate`, `tp-power` meters), so a machine that goes on as before costs nothing.
+
+**What counts**, as measured in the game: fuel is used when it is lit, by every burner; what is
+left of it is made when it falls out. An ingredient that a recipe hands back
+(`ignored_by_stats`) counts for as much as was *not* handed back; a bonus cycle hands none of it
+back and counts whole. Barrels count neither for the fluid put in nor for the fluid let out. A magazine is used when a turret begins it. Science packs
+are used when a lab begins one. What spoils counts nowhere. What an import put down was not built.
+
+**History.** Eight rings of 300 points (`rings.rs`): 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h and
+1000 h. A ring takes a point when its step is over, by the clock alone, so all computers have the
+same; the slower rings each a few ticks beside the others, so that no tick has two of them to
+fill. A point is what was added since the last one, in 32 bits; from 2^26 on the last digits are
+dropped, and the sum of a span is right to one part in 67 million. A counter gets a history when it
+first moves, a network when it has both somebody who gives and somebody who wants, at most 64 of
+them at a time. What a world had counted before it came here (`Before`) goes into "all" only.
+
+**Asking.** `World::ask` takes a `Question` and changes nothing. `text.rs` reads one from
+`kind=items&span=1h&top=10` and writes the answer as JSON or a table; `tp-cli stats`,
+`tp_statistics` and the mod's screen are all this one. `World::idle` goes through all machines and
+says how many stand still for want of what; only when asked.
+
+**In the mod** a client sends the text (`AskPayload`), a thread of its own at the server asks the
+core and packs the JSON (`AnswerPayload`), so a guest sees what the host sees and no tick or frame
+waits. The screen asks twice a second while it is open, and not at all when it is not. The figures
+are those of the player's own force. Everything stands where the original has it: tabs above, spans
+in a row, production left and consumption right, rows that switch lines on and off, P to open it.
+Minecraft has Other Players on P: while both are on one key it opens ours, and Shift with it
+Minecraft's. Other screens open it with `StatisticsScreen.at(tab)`, `.network(net)` or
+`.find(tab, words)`, and then `.show()`.
+
+The panel is drawn in pixels of its own: as large as the menu's, or smaller by whole steps until eight
+rows of a list fit, but never smaller than can be read. The box beside the pointer keeps the game's
+size.
+
+`Graph` draws the lines, there and wherever else a course is to be seen: in pixels of the window
+and not of the menu, as slanting pieces with soft edges, equally thick at every scale. The shape is
+made only for a new answer, size or scale; between answers it glides on with the clock. Where
+several points fall on one pixel the lowest and the highest are kept.
+
+Its highest point lies at the upper edge, whatever it is; the round numbers below are the lines of the
+grid, with their figures in a strip on the left, and the unit stands above. The scale grows at once. It
+shrinks only when the highest point has sunk below 85 % of the height, or when another line is now the
+highest, and then glides for a quarter of a second.
+
+**Not to be had:** electricity on a surface with free power is not metered, and the answer says so
+(`free_power`). Of the time before an import only the totals of items and fluids are known.

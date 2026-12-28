@@ -15,6 +15,7 @@ public final class SimScreens {
 	}
 
 	public static void register() {
+		Asking.register();
 		MenuScreens.<SimMenu, SimScreen>register((WritableRegistry<MenuScreens.ScreenConstructor<?, ?>>) BuiltInClientRegistries.MENU_SCREEN,
 				Throughput.MENU, SimScreens::create);
 	}

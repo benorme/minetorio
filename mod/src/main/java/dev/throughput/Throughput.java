@@ -5,10 +5,14 @@ import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.ActionPayload;
+import dev.throughput.sim.AnswerPayload;
+import dev.throughput.sim.AskPayload;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PickPayload;
 import dev.throughput.sim.PlacePayload;
+import dev.throughput.sim.Service;
 import dev.throughput.sim.SimHost;
+import dev.throughput.sim.Statistics;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.GalleryGenerator;
 import dev.throughput.world.GroundBlock;
@@ -213,6 +217,10 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(PickPayload.TYPE, PickPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(PickPayload.TYPE, (payload, context) -> PickPayload.handle(payload, context.player()));
 
+		PayloadTypeRegistry.serverboundPlay().register(AskPayload.TYPE, AskPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(AnswerPayload.TYPE, AnswerPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(AskPayload.TYPE, (payload, context) -> Statistics.asked(context.player(), payload));
+
 		CreativeTab.register();
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> Reach.tooFar(player, level, hand, hit) ? InteractionResult.FAIL : InteractionResult.PASS);
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
@@ -241,6 +249,8 @@ public final class Throughput implements ModInitializer {
 			}
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(SimHost::resume);
+		ServerLifecycleEvents.SERVER_STARTED.register(server -> Service.begin(FabricLoader.getInstance().getConfigDir()));
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> Service.end());
 		ServerLifecycleEvents.AFTER_SAVE.register((server, flush, force) -> {
 			SimHost host = SimHost.active();
 

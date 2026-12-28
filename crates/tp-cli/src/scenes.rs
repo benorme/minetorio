@@ -13,7 +13,8 @@ use tp_sim::action::{role, Action, ActionKind, Event, ANY_SLOT};
 use tp_sim::build::WorldBuilder;
 use tp_sim::proto::BP;
 use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
-use tp_sim::surface::Day;
+use tp_sim::stats::Count;
+use tp_sim::surface::{Day, TileRect};
 use tp_sim::{Class, World};
 
 /// Ticks between building, setting up and filling, as in `bench/mod/control.lua`:
@@ -64,6 +65,7 @@ struct Stage<'a> {
     asked: Vec<usize>,
     /// Energy delivered since the scene started, micro-joules.
     energy: u128,
+    drew: BTreeMap<String, f64>,
     /// Actions whose refusal is told and not fatal, and what was told.
     may_fail: BTreeMap<u32, String>,
     notes: Vec<String>,
@@ -100,7 +102,7 @@ impl<'a> Stage<'a> {
             to.add_recipe(names.recipe(&json!(r))?, part(v));
         }
         wb.train_braking(bonus["braking"].as_f64().unwrap_or(0.0));
-        Ok(Stage { names, scene, w: wb.finish(), seq: 0, force, ids: vec![], asked: vec![], energy: 0, may_fail: BTreeMap::new(), notes: vec![] })
+        Ok(Stage { names, scene, w: wb.finish(), seq: 0, force, ids: vec![], asked: vec![], energy: 0, drew: BTreeMap::new(), may_fail: BTreeMap::new(), notes: vec![] })
     }
 
     fn act(&mut self, kind: ActionKind) -> u32 {
@@ -312,6 +314,7 @@ impl<'a> Stage<'a> {
         }
         self.fill()?;
         self.energy = 0;
+        self.drew = self.asked_of("power", "used_total_j");
         let marks: Vec<u64> = list(&self.scene["ticks"]).filter_map(Value::as_u64).collect();
         let end = marks.iter().copied().max().unwrap_or(0);
         let watched: Vec<(EntityId, String)> =
@@ -402,23 +405,78 @@ impl<'a> Stage<'a> {
             let what = self.named(&BTreeMap::from([((a.held.item, a.held.quality), a.held.count)]));
             return (a.held.count as u64, what.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default());
         }
+        let of = list(&self.scene["things"]).nth(i).unwrap_or(&Value::Null);
+        match self.w.entities().locate(id).map(|l| l.0) {
+            Some(Class::Belt) => return self.on_belt(of),
+            Some(Class::Crafter) => return self.told(id, role::OUTPUT),
+            Some(Class::Chest) => return self.told(id, role::MAIN),
+            _ => {}
+        }
         let sum = self.w.fluid_view(id, 0).map_or(0, |v| v.amount);
         (((sum as u128 * 1000 + 32768) / 65536) as u64, String::new())
     }
 
+    /// Asked of our statistics as a player would: a figure by name.
+    fn asked_of(&self, kind: &str, figure: &str) -> BTreeMap<String, f64> {
+        let q = self.w.read_question(&format!("kind={kind}&span=all")).expect("a question of our own");
+        let v: Value = serde_json::from_str(&self.w.tell(q).json(self.w.protos())).expect("our own answer");
+        let rows = v["rows"].as_array().cloned().unwrap_or_default();
+        rows.iter().map(|r| (r["name"].as_str().unwrap_or("?").to_string(), r[figure].as_f64().unwrap_or(0.0))).filter(|r| r.1 > 0.0).collect()
+    }
+
+    /// Stacks as text, slot by slot: `3 iron-plate, 1 coal`.
+    fn told(&self, id: EntityId, role: u8) -> (u64, String) {
+        let stacks: Vec<_> = self.w.slots(id, role).into_iter().flatten().filter(|s| s.count > 0).collect();
+        let text: Vec<String> = stacks.iter().map(|s| self.stack(s.item, s.quality, s.count)).collect();
+        (stacks.iter().map(|s| s.count as u64).sum(), text.join(", "))
+    }
+    fn stack(&self, item: ItemId, quality: QualityId, count: u32) -> String {
+        let of = self.named(&BTreeMap::from([((item, quality), count)]));
+        format!("{count} {}", of.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default())
+    }
+    /// What lies on a belt's tile, the left lane and the right one, the foremost first.
+    fn on_belt(&self, of: &Value) -> (u64, String) {
+        let (x, y) = pair(&of["at"]);
+        let (fx, fy) = Dir(int(&of["dir"]) as u8).step();
+        let mut lanes: [Vec<(i32, String)>; 2] = Default::default();
+        let mut n = 0;
+        self.w.visit_belt_items(HERE, TileRect { x0: x, y0: y, w: 1, h: 1 }, |i| {
+            let (dx, dy) = (i.pos.x - x * FX - FX / 2, i.pos.y - y * FX - FX / 2);
+            let p = i.payload;
+            n += p.count() as u64;
+            lanes[(dy * fx - dx * fy > 0) as usize].push((dx * fx + dy * fy, self.stack(p.item(), p.quality(), p.count() as u32)));
+        });
+        let [left, right] = lanes.map(|mut l| {
+            l.sort_by_key(|i| -i.0);
+            l.into_iter().map(|i| i.1).collect::<Vec<_>>().join(", ")
+        });
+        (n, if n > 0 { format!("{left} / {right}") } else { String::new() })
+    }
+
     fn report(&self, ran: u64) -> Value {
         let (mut items, mut fluids) = ([BTreeMap::new(), BTreeMap::new()], [BTreeMap::new(), BTreeMap::new()]);
-        for r in self.w.stats().rows.iter().filter(|r| r.force == self.force) {
-            for (to, from) in items.iter_mut().zip([&r.made, &r.used]) {
-                for (i, n) in from.iter().enumerate().filter(|x| *x.1 > 0) {
-                    *to.entry(self.names.items.name(i as u16).to_string()).or_insert(0) += n;
+        let s = self.w.stats();
+        for (k, _) in s.rows().iter().enumerate().filter(|r| r.1.force == self.force) {
+            for (to, c) in items.iter_mut().zip([Count::Made, Count::Used]) {
+                for i in 0..self.w.protos().items.len() {
+                    let n = s.item_of(k, c, ItemId(i as u16));
+                    if n > 0 {
+                        *to.entry(self.names.items.name(i as u16).to_string()).or_insert(0) += n;
+                    }
                 }
             }
-            for (to, from) in fluids.iter_mut().zip([&r.fluid_made, &r.fluid_used]) {
-                for (i, n) in from.iter().enumerate().filter(|x| *x.1 > 0) {
-                    *to.entry(self.names.fluids.name(i as u16).to_string()).or_insert(0.0) += *n as f64 / FLUID_UNIT;
+            for (to, c) in fluids.iter_mut().zip([Count::FluidMade, Count::FluidUsed]) {
+                for i in 0..self.w.protos().fluids.len() {
+                    let n = s.get(k, c, i);
+                    if n > 0 {
+                        *to.entry(self.names.fluids.name(i as u16).to_string()).or_insert(0.0) += n as f64 / FLUID_UNIT;
+                    }
                 }
             }
+        }
+        let mut energy_by = self.asked_of("power", "used_total_j");
+        for (k, v) in &mut energy_by {
+            *v -= self.drew.get(k).unwrap_or(&0.0);
         }
         let mut at = Map::new();
         for (i, t) in self.things().filter(|t| t.1["name"].is_string()) {
@@ -450,7 +508,7 @@ impl<'a> Stage<'a> {
         json!({
             "scene": self.scene["name"], "tick": ran,
             "made": items[0], "used": items[1], "fluid_made": fluids[0], "fluid_used": fluids[1],
-            "energy": self.energy as f64 / 1e6,
+            "energy": self.energy as f64 / 1e6, "energy_by": energy_by, "fumes": self.asked_of("pollution", "given_off_total"),
             "at": at, "belts": self.named(&belts), "hands": self.named(&hands), "lying": self.named(&lying),
         })
     }

@@ -50,6 +50,46 @@ is not full of its own product. The game has none of these; each is a machine lo
 When something came closer to the game, take the run as the new marks with `--set`, so that
 it cannot be lost again. Run it before a merge that touches machines, arms, belts, pipes or trains.
 
+# Asking what the factory does
+
+    tp-cli stats <world.tps> [--ticks N] [--json] [kind=... name=value ...]...
+
+Runs the world for so many ticks and answers questions about it; each `kind=` begins a new one.
+Without `--json` a table for people, with it one line of JSON to a question. In a running game the mod's screen
+(key P) asks the same.
+
+| Word | Means |
+| --- | --- |
+| `kind` | `items`, `fluids`, `machines` (built and removed), `kills` (killed and lost), `science`, `pollution`, `power`, `idle` (machines that stand still, by cause), `world` (the names there are) |
+| `span` | `5s`, `1m`, `10m` (if left out), `1h`, `10h`, `50h`, `250h`, `1000h`, `all` |
+| `surface` | one planet or platform by name; all if left out |
+| `sort` | `amount`, `used`, `falling`, `rising`, `name` |
+| `top` | so many lines |
+| `names` | only these, with commas between; for pollution also `tiles`, `trees`, `nests`, for power `accumulators` |
+| `quality` | `sum` (if left out), `each`, or one by name |
+| `points` | `1` for the course over time, at most 300 points; the last may be shorter, see `last_point_ticks` |
+| `force` | whose figures: `player` for what the screen shows. All sides together if left out, so that a nest the player destroyed is both killed and lost |
+| `net` | one electric network by its number |
+
+`trend` is the last quarter of the span against the first: 0.5 is half as much. To find a fault:
+
+- **Which item falls?** `tp-cli stats w.tps --ticks 36000 kind=items span=10m sort=falling top=20`. Do not
+  trust the top of the list at once: what is made from a thing falls with it. Look at the raw
+  materials among them, then at when it began, with `points=1 names=...`.
+- **Which machines stand still, for want of what?** `kind=idle surface=nauvis top=20`. It gives a place
+  (`example`, in tiles) for each cause.
+- **Is there too little electricity?** `kind=power`: `worst_satisfaction` of each network over the span, and
+  what each kind of machine wanted and got.
+
+Items made and used in ten minutes against the real game: `scripts/ten_minutes.py`.
+
+In a running game a program on the same computer can ask too, if `config/throughput.properties` in the
+game's folder says `statistics-port=8157` (any port; without the line there is no such service):
+
+    curl 'http://127.0.0.1:8157/statistics?kind=items&span=10m&sort=falling&top=20'
+
+It only answers, one question at a time, and hears nobody but this computer.
+
 # Worlds
 
     scripts/worlds.py
