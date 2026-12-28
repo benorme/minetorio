@@ -183,6 +183,7 @@ impl World {
             self.suns[s as usize] = self.surfaces[s as usize].day.sun(self.now) as f64 / one;
         }
         self.grid.tick(&self.suns, &mut self.clocks);
+        self.crafters_rest();
         self.watch_clocks(); // world-fix
     }
 

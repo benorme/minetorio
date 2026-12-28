@@ -9,6 +9,7 @@ import dev.throughput.nat.Land;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.Exchange;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.FactoryLand;
 import dev.throughput.world.Scale;
@@ -318,7 +319,7 @@ public final class FlatWorldTest implements FabricClientGameTest {
 
 	private int has(String name) {
 		return host(s -> IntStream.range(0, player(s).getInventory().getContainerSize()).mapToObj(player(s).getInventory()::getItem)
-				.filter(i -> name.equals(i.get(Throughput.SIM_ITEM))).mapToInt(ItemStack::getCount).sum());
+				.filter(i -> name.equals(Exchange.name(i))).mapToInt(ItemStack::getCount).sum());
 	}
 
 	/** What the command and a map are told is what lies there. */

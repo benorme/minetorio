@@ -1,15 +1,15 @@
 package dev.throughput.sim;
 
 import dev.throughput.Throughput;
+import dev.throughput.bar.Rows;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
-import dev.throughput.world.Surfaces;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /** Moves sim items in and out of Minecraft inventories. Server thread. */
@@ -65,11 +65,24 @@ final class PlayerPurse implements Ledger.Purse {
 		}
 
 		Inventory inventory = player.getInventory();
+		int had = 0;
+
+		for (int s = 0; s < Rows.WIDE; s++) {
+			Ledger.Stack there = read(inventory.getItem(s));
+			had |= there != null && there.item() == item && there.quality() == quality ? 1 << s : 0;
+		}
+
 		// What is in hand goes first: it is what the player means.
 		int n = take(inventory.getSelectedItem(), item, quality, max);
 
 		for (int i = 0; i < inventory.getContainerSize() && n < max; i++) {
 			n += take(inventory.getItem(i), item, quality, max - n);
+		}
+
+		for (int s = 0; s < Rows.WIDE; s++) {
+			if ((had >> s & 1) == 1 && inventory.getItem(s).isEmpty()) {
+				Toolbar.used(player, s, Throughput.stack(this.protos.get(), item, quality, 1));
+			}
 		}
 
 		inventory.setChanged();
@@ -93,9 +106,7 @@ final class PlayerPurse implements Ledger.Purse {
 		}
 
 		int left = stack.count();
-		// In Minecraft's own worlds a plate in the hand is an ingot. Those of the factory's own have it as the factory does.
-		Item minecraft = stack.quality() == p.baseQuality && Surfaces.of(player.level()) < 0 ? Exchange.minecraft(item.name()) : null;
-		ItemStack one = minecraft != null ? new ItemStack(minecraft) : Throughput.stack(p, stack.item(), stack.quality(), 1);
+		ItemStack one = Exchange.one(p, stack.item(), stack.quality(), player.level());
 
 		if (toCursor && player.containerMenu instanceof SimMenu menu) {
 			ItemStack carried = menu.getCarried();

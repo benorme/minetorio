@@ -20,6 +20,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -35,6 +36,9 @@ public final class FactoryLand {
 	public static final String NAME = Level.OVERWORLD.identifier().toString();
 	/** The first there is. */
 	public static final int SURFACE = 0;
+
+	/** Of what one can have in the stomach. */
+	private static final int FULL = 20;
 
 	/** What a player has on them who comes here for the first time: enough to dig, smelt and move the first plates. */
 	public static final Map<String, Integer> OUTFIT = new LinkedHashMap<>();
@@ -218,13 +222,22 @@ public final class FactoryLand {
 		}
 	}
 
+	/** Nothing to eat grows or runs about in this land, so nobody gets hungry in it. They heal no quicker than one who has eaten. */
+	public static void feed(MinecraftServer server) {
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+			if (p.getFoodData().getFoodLevel() < FULL && wild(p.level())) {
+				p.getFoodData().setFoodLevel(FULL);
+			}
+		}
+	}
+
 	/** Whether the core has the land of a surface made up as it goes. */
 	public static boolean wild(int surface) {
 		return surface == SURFACE && Surfaces.of(Level.OVERWORLD) == surface;
 	}
 
 	/** The same of a level, for which there may be no core yet. */
-	static boolean wild(ServerLevel level) {
+	public static boolean wild(ServerLevel level) {
 		return level.dimension() == Level.OVERWORLD && wild(SURFACE) && is(level.getServer());
 	}
 }

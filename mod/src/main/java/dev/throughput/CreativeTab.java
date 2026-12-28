@@ -4,6 +4,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
 import java.util.Comparator;
+import java.util.List;
 import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
 import net.minecraft.core.Registry;
@@ -16,7 +17,7 @@ import net.minecraft.world.item.ItemStack;
  * What the factory knows, in the creative inventory: first what can be placed, kind by
  * kind, then everything else. Without a factory the tab is empty, and the game hides it.
  */
-final class CreativeTab {
+public final class CreativeTab {
 	private CreativeTab() {
 	}
 
@@ -36,9 +37,13 @@ final class CreativeTab {
 
 		if (host != null) {
 			Protos protos = host.protos();
-			IntStream.range(0, protos.items.size()).filter(i -> !placeholder(protos.items.get(i).name())).boxed().sorted(Comparator.comparingInt(i -> kind(protos, i)))
-					.forEach(i -> output.accept(Throughput.stack(protos, i, protos.baseQuality, 1)));
+			items(protos).forEach(i -> output.accept(Throughput.stack(protos, i, protos.baseQuality, 1)));
 		}
+	}
+
+	/** All there are for a player, in that order. */
+	public static List<Integer> items(Protos protos) {
+		return IntStream.range(0, protos.items.size()).filter(i -> !placeholder(protos.items.get(i).name())).boxed().sorted(Comparator.comparingInt(i -> kind(protos, i))).toList();
 	}
 
 	/** Stand-ins for things a blueprint leaves open or a save no longer knows. */

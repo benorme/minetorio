@@ -38,6 +38,10 @@ public final class Copying extends CopyJob {
 	private final Thread thread;
 	private Consumer<CopyJob> after = j -> {
 	};
+	/** Why it could not even begin. The thread tells of it, as of everything else that goes wrong. */
+	private @Nullable IOException wrong;
+	/** False while the folder may be that of another Minecraft. */
+	private boolean ours;
 	private volatile boolean cancelled;
 	private volatile @Nullable String made;
 
@@ -46,24 +50,32 @@ public final class Copying extends CopyJob {
 	 * @param worlds where Minecraft has its worlds
 	 * @param name of the new one
 	 */
-	public Copying(@Nullable FactorioSave from, Path program, Path game, Path worlds, String name, Land land) throws IOException {
+	public Copying(@Nullable FactorioSave from, Path program, Path game, Path worlds, String name, Land land) {
 		super(from == null ? null : from.name());
 		this.from = from;
 		this.worlds = worlds;
 		this.name = name;
 		this.work = game.resolve(Throughput.MOD_ID).resolve("copying").toAbsolutePath().normalize();
 		this.world = this.work.resolve("world");
-		// Of one that was ended with the game.
-		delete(this.work);
-		Files.createDirectories(this.work);
-		land.write(this.world);
-		Path export = Files.createDirectories(this.work.resolve("export"));
+		Path export = this.work.resolve("export");
+
+		try {
+			// Of one that was ended with the game.
+			Started.end(export);
+			this.ours = true;
+			delete(this.work);
+			Files.createDirectories(export);
+			land.write(this.world);
+		} catch (IOException e) {
+			this.wrong = e;
+		}
+
 		this.export = new Export(program, export, this::at);
 		this.thread = Thread.ofPlatform().name("Throughput copying").daemon().priority(Thread.NORM_PRIORITY - 1).unstarted(this::run);
 	}
 
 	/** Only what machines there are and how they work, for worlds in which one begins with nothing. */
-	public static Copying rules(Path program, Path game, Path worlds) throws IOException {
+	public static Copying rules(Path program, Path game, Path worlds) {
 		return new Copying(null, program, game, worlds, "", folder -> {
 		});
 	}
@@ -112,6 +124,10 @@ public final class Copying extends CopyJob {
 		End how;
 
 		try {
+			if (this.wrong != null) {
+				throw this.wrong;
+			}
+
 			make(this.export.run(this.from));
 			how = End.DONE;
 			Throughput.LOG.info("Copied {} in {} s", this.save == null ? "the rules" : this.save, (System.nanoTime() - start) / 1_000_000_000);
@@ -130,7 +146,9 @@ public final class Copying extends CopyJob {
 		this.export.stop();
 
 		try {
-			delete(this.work);
+			if (this.ours) {
+				delete(this.work);
+			}
 		} catch (IOException e) {
 			Throughput.LOG.warn("Could not clean up after copying; the next copy will", e);
 		}

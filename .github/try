@@ -1,0 +1,3 @@
+java
+game -Ponly=SurviveTest
+game -Ponly=FlatWorldTest,FieldsTest

@@ -7,6 +7,7 @@ import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.HandPayload;
 import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Surfaces;
@@ -170,6 +171,7 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 			this.context.waitTicks(5);
 			check(both("yard-crate") == 4, "and given to one of them only: " + both("yard-crate"));
 
+			hands();
 			bodies();
 			dying();
 			run(TwoPlayersTest::leave);
@@ -181,6 +183,47 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 		closed(save, last);
 
 		Throughput.LOG.info("TWO players on one server: all well");
+	}
+
+	/** Both make things with their hands at once: each out of their own, each gets their own, and who leaves in the middle of it gets the rest back. */
+	private void hands() {
+		run(s -> {
+			for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+				p.setGameMode(GameType.SURVIVAL);
+				p.getInventory().clearContent();
+			}
+
+			give(one(s), "plate-blank", 10);
+			give(two(s), "plate-blank", 7);
+			make(one(s), 4);
+			make(two(s), 9);
+		});
+		// Seven plates are three ratchets, however many one asks for.
+		until("both have made theirs", () -> host(s -> count(one(s), "ratchet")) == 4 && host(s -> count(two(s), "ratchet")) == 3);
+		this.context.waitTicks(10);
+		check(host(s -> count(one(s), "ratchet")) == 4 && host(s -> count(one(s), "plate-blank")) == 2, "the host has their own and no more");
+		check(host(s -> count(two(s), "ratchet")) == 3 && host(s -> count(two(s), "plate-blank")) == 1, "and so has the guest");
+		run(s -> {
+			give(two(s), "plate-blank", 19);
+			make(two(s), 10);
+			make(one(s), 1);
+		});
+		until("the guest is at it", () -> host(s -> count(two(s), "ratchet")) >= 5);
+		int[] others = host(s -> new int[] {count(one(s), "plate-blank"), count(one(s), "ratchet")});
+		run(TwoPlayersTest::leave);
+		until("the host goes on alone", () -> host(s -> count(one(s), "ratchet")) == 5);
+		this.context.waitTicks(20);
+		check(host(s -> count(one(s), "ratchet")) == 5 && host(s -> count(one(s), "plate-blank")) == 0, "and gets nothing of the guest's: " + others[0] + ", " + others[1]);
+		run(s -> join(s));
+		until("the guest gets back what was in hand", () -> host(s -> count(two(s), "plate-blank") + 2 * count(two(s), "ratchet")) == 26);
+		this.context.waitTicks(20);
+		int[] theirs = host(s -> new int[] {count(two(s), "plate-blank"), count(two(s), "ratchet")});
+		check(theirs[0] + 2 * theirs[1] == 26 && theirs[0] > 0, "and only once: " + theirs[0] + " plates, " + theirs[1] + " ratchets");
+	}
+
+	private static void make(ServerPlayer p, int times) {
+		int recipe = SimHost.active().protos().recipes.stream().map(Protos.RecipeProto::name).toList().indexOf("press-ratchet");
+		SimHost.active().hand(p, new HandPayload(HandPayload.MAKE, recipe, times));
 	}
 
 	/** Nobody is built over, whoever builds. The guest stands on tile 4, 5. */
@@ -242,6 +285,8 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 		int crate = at(2, 5).id();
 		run(s -> put(two(s), crate, 7));
 		until("the guest fills it", () -> inside(crate) == 7);
+		// Nobody can be hurt for sixty ticks after joining, unless their game says that it is there.
+		until("the guest can die", () -> host(s -> two(s).connection.hasClientLoaded()));
 		run(s -> {
 			take(two(s), crate, 7);
 			two(s).kill(s.overworld());
