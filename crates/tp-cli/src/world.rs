@@ -1,6 +1,6 @@
 //! Commands that build, run and measure a world.
 
-use crate::{rail, robots, space}; // rail, robots, space
+use crate::{combat, rail, robots, space};
 use crate::{open, text, verdict, Args, Outcome};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
@@ -195,6 +195,9 @@ fn untold(names: &tp_import::names::Names) -> BTreeSet<ItemId> {
             let used = r.ingredients.iter().filter(|i| i.no_stats > 0).map(|i| i.item);
             used.chain(r.products.iter().filter(|p| p.no_stats > 0).map(|p| p.item))
         })
+        // --- combat --- (shot, and used up in repairs)
+        .chain(names.protos.combat.ammo_of.keys().copied())
+        .chain(names.protos.combat.kits.iter().map(|k| k.item))
         .collect()
 }
 
@@ -279,6 +282,10 @@ pub fn check_world(mut args: Args) -> Outcome {
     // --- space ---
     let mut seven = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
     space::check(&mut seven, names, &mut say);
+    drop(seven);
+    // --- combat ---
+    let mut eight = World::load(&start).map_err(|e| format!("own snapshot: {e:?}"))?;
+    combat::check(&mut eight, &mut say);
     Ok(verdict(good))
 }
 

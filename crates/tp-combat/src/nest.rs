@@ -158,7 +158,7 @@ impl Combat {
             Some((_, i)) => Some(i),
             None if gathering < self.settings.gathering_max => {
                 // Set on the first group step, where the RNG is at hand.
-                Some(self.new_group(b.surface, b.force, Purpose::Raid, b.pos, Pos::default(), 0))
+                Some(self.new_group(b.surface, b.force, Purpose::Raid, b.pos, crate::group::ANYWHERE, 0))
             }
             None => None,
         }

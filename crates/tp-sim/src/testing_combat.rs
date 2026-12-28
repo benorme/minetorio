@@ -46,6 +46,8 @@ pub fn add(mut p: Prototypes) -> Prototypes {
         shot(vec![hit(0, 7, 0)]),
         shot(vec![hit(0, 15, 0)]),
         ShotSpec { speed: 70 * 256, ..shot(vec![hit(2, 9, TILE)]) },
+        // A shell, which spares nobody.
+        ShotSpec { speed: 256 * 256, ..shot(vec![Hit { reckless: true, ..hit(0, 100, 4 * TILE) }]) },
     ];
     let aim = |category, range: u32, cooldown: u64, shot: u16| Attack {
         category,
@@ -76,10 +78,14 @@ pub fn add(mut p: Prototypes) -> Prototypes {
         pursue_dist: 40 * TILE,
         builds: vec![always(0, false), always(3, true)],
     };
-    let names = ["zzz-popper", "zzz-lamp", "zzz-spray", "zzz-stalk", "zzz-wall", "zzz-gate", "zzz-radar", "zzz-pellets", "zzz-putty"];
+    let names = ["zzz-popper", "zzz-lamp", "zzz-spray", "zzz-stalk", "zzz-wall", "zzz-gate", "zzz-radar", "zzz-pellets", "zzz-putty", "zzz-mortar", "zzz-shell"];
     let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
     for n in names {
-        let magazine_size = if n == "zzz-pellets" { MAGAZINE } else { 0 };
+        let magazine_size = match n {
+            "zzz-pellets" => MAGAZINE,
+            "zzz-shell" => 1,
+            _ => 0,
+        };
         items.push((n.into(), ItemProto { stack_size: 100, magazine_size, ..Default::default() }));
     }
     let table = Table::new(items.clone()).expect("unique names");
@@ -94,13 +100,14 @@ pub fn add(mut p: Prototypes) -> Prototypes {
         ("zzz-lamp", 2, turret(1, 0, electric(1_000_000))),
         ("zzz-spray", 2, turret(2, 0, none)),
         ("zzz-stalk", 2, turret(3, 0, none)),
+        ("zzz-mortar", 3, EntityData::Turret { spec: 4, slots: 1, ammo: 1 << 3, stock: 5, fluid_per_shot: 0, source: none }),
         ("zzz-wall", 1, EntityData::Wall {}),
         ("zzz-gate", 1, EntityData::Gate {}),
         ("zzz-radar", 3, radar),
         ("zzz-burrow", 5, EntityData::Nest { spec: 0 }),
         ("zzz-nipper", 1, EntityData::Creature { spec: 0 }),
         ("zzz-gnasher", 1, EntityData::Creature { spec: 1 }),
-        ("zzz-fir", 1, EntityData::Tree { stages: 2 }),
+        ("zzz-fir", 1, EntityData::Tree { stages: 2, dies: true }),
     ];
     let mut rows: Vec<(String, EntityProto)> = p.entities.iter().map(|(n, e)| (n.into(), e.clone())).collect();
     for (name, w, data) in new {
@@ -146,13 +153,20 @@ pub fn add(mut p: Prototypes) -> Prototypes {
         ammo: vec![
             AmmoSpec { category: 0, shot: ShotSpecId(0), power: ONE, cooldown: ONE },
             AmmoSpec { category: 2, shot: ShotSpecId(2), power: ONE, cooldown: ONE },
+            AmmoSpec { category: 3, shot: ShotSpecId(6), power: ONE, cooldown: ONE },
         ],
         turrets: vec![
             gun,
             TurretSpec { attack: aim(1, 22, 30, 1), supply: Supply::Power as u8, energy: 200_000_000_000, turn: 0, ..gun },
             TurretSpec { attack: aim(2, 20, 5, 2), low: 5, ..gun },
             TurretSpec { body: BodySpecId(7), attack: aim(5, 20, 80, 5), supply: Supply::Free as u8, turn: 0, ..gun },
+            TurretSpec {
+                attack: Attack { min_range: 20 * TILE, mask: class::NEST | class::MILITARY, ..aim(3, 60, 200, 6) },
+                turn: 200,
+                ..gun
+            },
         ],
+        artillery: vec![TurretSpecId(4)],
         creatures: vec![
             nipper.clone(),
             CreatureSpec { body: BodySpecId(5), attack: bite(4, 256, 40), speed: 44 * 256, cost: 12 * POLLUTION, ..nipper },
@@ -192,6 +206,7 @@ pub fn add(mut p: Prototypes) -> Prototypes {
         }
     }
     c.ammo_of.insert(item("zzz-pellets"), AmmoSpecId(0));
+    c.ammo_of.insert(item("zzz-shell"), AmmoSpecId(2));
     c.fluid_ammo.insert(FluidId(0), AmmoSpecId(1));
     if let Some(t) = p.tile("turf") {
         c.tile_absorbs.insert(t, POLLUTION / 400_000);

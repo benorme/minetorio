@@ -134,6 +134,9 @@ pub struct Land {
     pub trees: u32,
     /// Per tree and tick.
     pub per_tree: u64,
+    /// How many of the trees can still be hurt. Without any, no harm is done
+    /// and none of the pollution goes that way.
+    pub tender: u32,
 }
 
 /// What the crate asks about the world. The answers must be the same whenever
@@ -397,10 +400,11 @@ record! {
         /// Next expansion party, or zero.
         expand: u64,
         /// Bonuses in 1/65536: damage and speed per category, damage per
-        /// turret spec.
+        /// turret spec, and range per turret spec.
         damage: Vec<u32>,
         speed: Vec<u32>,
         turret: Vec<u32>,
+        range: Vec<u32>,
     }
 }
 
@@ -430,6 +434,7 @@ record! {
         tiles: u64,
         trees: u32,
         per_tree: u64,
+        tender: u32,
         wear: u64,
     }
     derived {
@@ -585,6 +590,8 @@ pub struct Combat {
     /// Turrets that must look in the next turret stage.
     looks: Vec<u32>,
     paths: path::Paths,
+    /// A group has set off in this tick.
+    set_off: bool,
     max_half: i32,
     due: Vec<u32>,
     /// False between ticks and in the turret stage.
@@ -635,6 +642,7 @@ impl Default for Combat {
             movers_new: false,
             looks: vec![],
             paths: path::Paths::default(),
+            set_off: false,
             max_half: 0,
             due: vec![],
             in_tick: false,
@@ -739,6 +747,20 @@ impl Combat {
         put_at(&mut self.forces[force.idx()].turret, spec.idx(), damage);
     }
 
+    /// Extra range in 1/65536 for turrets of a spec.
+    pub fn set_range_bonus(&mut self, force: ForceId, spec: TurretSpecId, range: u32) {
+        let of = |c: &Combat, t: u32| {
+            c.turrets.get(t).is_some_and(|x| x.spec == spec && c.bodies[x.body].force == force.0)
+        };
+        let ours: Vec<u32> = (0..self.turrets.items.len() as u32).filter(|&t| of(self, t)).collect();
+        ours.iter().for_each(|&t| self.cover(t, false));
+        put_at(&mut self.forces[force.idx()].range, spec.idx(), range);
+        for t in ours {
+            self.cover(t, true);
+            self.look_soon(t);
+        }
+    }
+
     #[inline]
     fn hostile(&self, a: u8, b: u8) -> bool {
         self.forces[a as usize].enemies >> b & 1 != 0
@@ -819,6 +841,7 @@ impl Combat {
                 _ => self.expansion_timer(i, rng, q),
             }
         }
+        self.set_off = false;
         if self.groups.len() > 0 {
             for g in 0..self.groups.items.len() as u32 {
                 if self.groups.live[g as usize] {
@@ -838,6 +861,16 @@ impl Combat {
         due.clear();
         self.due = due;
         self.turret_stage(clocks);
+    }
+
+    /// For the end of an import: does what the first tick would do for
+    /// everything at once and later ones for next to nothing. The first look of
+    /// all turrets, and what the ground takes up under all dirty air.
+    pub fn settle(&mut self, clocks: &[u64], q: &impl Query) {
+        self.settle_turrets(clocks);
+        for c in self.chunks.iter_mut().filter(|c| !c.known && c.active()) {
+            c.learn(q.land(SurfaceId(c.surface), c.at.x, c.at.y));
+        }
     }
 
     // Bodies.

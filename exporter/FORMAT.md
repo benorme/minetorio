@@ -178,7 +178,7 @@ the entities without one, by y, x, name.
 | `dir` | omitted when 0 |
 | `quality` | omitted when `normal` |
 | `force` | omitted when `neutral` |
-| `health` | only when damaged |
+| `health` | in points (of the prototype's `max_health`), only when damaged |
 | `to_be_deconstructed` | marked for removal |
 
 Trees, simple entities, fish, cliffs and corpses have only these, plus

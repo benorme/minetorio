@@ -189,6 +189,7 @@ struct Reference {
     turrets: Ids<Tu>,
     nests: Ids<Ne>,
     groups: Ids<Gr>,
+    one_left: bool,
     flying: Ids<Fly>,
     patches: Ids<Pa>,
     /// By position, x first.
@@ -291,6 +292,7 @@ impl Reference {
             turrets: Ids::default(),
             nests: Ids::default(),
             groups: Ids::default(),
+            one_left: false,
             flying: Ids::default(),
             patches: Ids::default(),
             chunks: BTreeMap::new(),
@@ -474,7 +476,7 @@ impl Reference {
         let c = self.chunks.get_mut(&at).unwrap();
         if land.trees > 0 {
             have -= have.min(land.trees as u64 * land.per_tree * 64);
-            if have >= s.tree_min {
+            if land.tender > 0 && have >= s.tree_min {
                 c.wear += have.min(s.tree_max);
                 let mut count = 0;
                 while c.wear >= s.tree_damage {
@@ -681,13 +683,16 @@ impl Reference {
                 if gr.depart.is_none() {
                     gr.depart = Some(self.now + 1 + (s.gather[0] + rng.below(s.gather[1] - s.gather[0] + 1)) as u64);
                 }
-                if gr.depart <= Some(self.now) || gr.goal == Goal::Raid && all.len() >= s.group_max as usize {
+                let ready = gr.depart <= Some(self.now) || gr.goal == Goal::Raid && all.len() >= s.group_max as usize;
+                if ready && self.first_to_leave() {
                     self.set_off(g, rng);
                 }
             }
             Stage::Travel => {
                 if gr.goal == Goal::Raid && all.len() as u64 * 65536 < gr.started as u64 * t.retreat_share as u64 {
-                    self.go_home(g, rng);
+                    if self.first_to_leave() {
+                        self.go_home(g, rng);
+                    }
                 } else if busy * 256 <= all.len() * t.busy_share as usize {
                     let to = centre(gr.path[0]);
                     gr.frac += gr.speed;
@@ -701,7 +706,8 @@ impl Reference {
                     }
                 }
             }
-            Stage::Hunt if idle == all.len() => {
+            Stage::Hunt if idle == all.len() && !self.one_left => {
+                self.one_left = true;
                 if gr.raids < t.max_raids && all.len() >= t.regroup_min as usize {
                     self.set_off(g, rng);
                 } else {
@@ -710,6 +716,12 @@ impl Reference {
             }
             Stage::Hunt => {}
         }
+    }
+    /// One group a tick may choose a way.
+    fn first_to_leave(&mut self) -> bool {
+        let first = !self.one_left;
+        self.one_left = true;
+        first
     }
     fn set_off(&mut self, g: usize, rng: &mut Rng) {
         let gr = &self.groups[g];
@@ -1269,6 +1281,7 @@ impl Reference {
                 self.next_expansion(f, rng);
             }
         }
+        self.one_left = false;
         self.groups.ids().into_iter().for_each(|g| self.step_group(g, rng));
         for c in self.creatures.ids() {
             if self.creatures.get(c).is_some_and(|c| c.state == State::Strike && c.strike <= self.now) {

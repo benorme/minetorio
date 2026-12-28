@@ -80,6 +80,15 @@ fn it_becomes_a_world_and_runs() {
     ] {
         assert_eq!(v.different.count(subject), 0, "{v}");
     }
+    if b.manifest["format"].as_i64() >= Some(3) {
+        for subject in [
+            "census of combat, by prototype", "every creature in its place", "rounds in turrets", "health of damaged entities",
+            "pollution of the world", "evolution", "creature groups",
+        ] {
+            assert_eq!(v.different.count(subject), 0, "{v}");
+            assert!(v.same[subject] > 0, "{subject}");
+        }
+    }
     let mut again = tp_sim::World::load(&i.world.save()).unwrap();
     for _ in 0..60 {
         i.world.tick();

@@ -155,6 +155,7 @@ impl World {
     pub(crate) fn cancel_ghost(&mut self, id: u32) -> Result<(), Reject> {
         let g = self.drop_ghost(id).ok_or(Reject::NoSuchEntity)?;
         self.withdraw(g.job);
+        self.ghost_settled(id, EntityId::NONE); // combat
         self.events.push(Event::GhostRemoved { ghost: id, built: EntityId::NONE });
         Ok(())
     }
@@ -233,6 +234,7 @@ impl World {
                     // Something else is in the way after all.
                     self.drop_loose(&g.info, ItemStack { item: g.item, quality: g.info.quality, count: 1 });
                 }
+                self.ghost_settled(id, built); // combat
                 self.events.push(Event::GhostRemoved { ghost: id, built });
             }
             REMOVE => self.take_apart(EntityId(id)),

@@ -1,6 +1,7 @@
 //! Command-line tools around a bundle.
 #![forbid(unsafe_code)]
 
+mod combat;
 mod rail;
 mod robots;
 mod space;

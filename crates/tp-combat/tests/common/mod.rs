@@ -241,7 +241,9 @@ impl Query for Terrain {
             return Land::default();
         }
         let d = self.dice(x, y, 1);
-        Land { tiles: d % 50 * POLLUTION / 20_000, trees: (d >> 8) as u32 % 3 * 20, per_tree: POLLUTION / 90_000 }
+        let trees = (d >> 8) as u32 % 3 * 20;
+        let tender = if d >> 20 & 3 == 0 { 0 } else { trees };
+        Land { tiles: d % 50 * POLLUTION / 20_000, trees, per_tree: POLLUTION / 90_000, tender }
     }
     fn walk_cost(&self, _: SurfaceId, x: i32, y: i32) -> u8 {
         if self.0 == 0 {
