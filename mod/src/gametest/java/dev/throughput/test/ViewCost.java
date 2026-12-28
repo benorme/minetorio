@@ -189,8 +189,9 @@ public final class ViewCost implements ClientModInitializer {
 		}
 
 		double[] chip = this.pass.sorted();
-		log("%-44s %5.2f M vertices in %5d sections; pass on the chip %.2f ms (worst tenth %.2f, %d timed); frame %.2f ms, of the processor %.2f; %d frames; "
-				+ "workers %.2f s; %d meshes for distance", what, vertices / 1e6, sections, at(chip, 0.5), at(chip, 0.9), chip.length, middle(this.frames, 0.5), middle(this.cpu, 0.5), this.count,
+		log("%-44s %5.2f M vertices in %5d sections; pass on the chip %.2f ms (worst tenth %.2f, %d timed); frame %.2f ms, of the processor %.2f, one in a hundred %.1f, longest %.1f; "
+				+ "%d frames in %.1f s; workers %.2f s; %d meshes for distance", what, vertices / 1e6, sections, at(chip, 0.5), at(chip, 0.9), chip.length, middle(this.frames, 0.5), middle(this.cpu, 0.5), middle(this.frames, 0.99),
+				middle(this.frames, 0.99999), this.count, Arrays.stream(this.frames, 0, this.count).sum() / 1e9,
 				(workers() - this.workers) / 1e9, Distance.rebuilt() - this.rebuilt);
 	}
 
