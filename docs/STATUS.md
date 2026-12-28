@@ -9,9 +9,9 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-673 Rust and 207 Java tests pass, `check-world` 21 of 21, the real save imports
+677 Rust and 225 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`2a1d0ba148d29b56`), ten minutes of the factory are held against the real game's own figures, 349 of 426 small scenes agree with it and 263 of 356 use the same energy within 1 % (`bench/README.md`), and the client tests
+(`8203ec5f5d121a83`), ten minutes of the factory are held against the real game's own figures, 349 of 426 small scenes agree with it and 263 of 356 use the same energy within 1 % (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
@@ -27,6 +27,8 @@ It holds:
   is made there falls in the first seconds, a last craft or two per machine.
 - **Ore fields** in ordinary worlds (`crates/tp-land`): four kinds near the start, uranium and oil further out; dug by hand a
   piece at a time or by drills, used up for good. Only in land not yet explored. `/throughput field` tells the way.
+- **The small map** in a corner of the screen, with marks for what runs short; the **toolbar** with ten rows; **survival** from bare
+  hands (making the first machines on key H); **copying a Factorio save** by buttons, to its end or not at all.
 - **Statistics**: items by quality, fluids, buildings, pollution, kills, electricity by network and science, each over eight
   spans and all time (`crates/tp-sim/src/stats`). In the game on key P; for programs `tp-cli stats`, or a read-only
   service on this computer that a setting switches on (`scripts/README.md`).
