@@ -1,0 +1,174 @@
+"""What each kind of picture on a sheet shows. A picture is name(lib, w, ...), and gives an image `w` wide."""
+import math
+from PIL import Image
+from items import ITEMS
+from painters import noise
+from scene import Scene, from_save, labelled
+
+
+def stack(*ims, gap=8):
+    out, y = Image.new("RGB", (max(i.width for i in ims), sum(i.height for i in ims) + gap * (len(ims) - 1)), (24, 26, 28)), 0
+    for im in ims:
+        out.paste(im, (0, y))
+        y += im.height + gap
+    return out
+
+
+# ---- trees ------------------------------------------------------------------------------
+STAGE = ("in leaf", "thinning", "nearly gone", "bare")
+
+
+def tree(lib, key, w, ground="grass_block_top", stages=True, tall=7):
+    """One of a kind beside a player, and under it the four stages. `tall` is its height in blocks."""
+    middle = 8 * ITEMS[key]["footprint"][0]
+    across = max(abs(p[0] + a * u[0] + b * v[0] - middle) for p, u, v, qw, qh, *_ in lib.mesh(lib.get(key)) for a in (0, qw) for b in (0, qh)) / 8
+    s = Scene(lib).ground(lambda x, z: ground, -40, -48, 40, 16)
+    s.put(key, 0, 0, direction=1, scale=1).person(-across / 2 - .35, .3)
+    d = max(tall * .5, across * .8 + .6) + across * .3
+    big = s.eye(w, round(w * .74), (-.3, 1.62, d), 0, math.degrees(math.atan2(tall * .5 - 1.7, d * 2)), 62)
+    if not stages:
+        return big
+    s = Scene(lib).ground(lambda x, z: ground, -40, -40, 40, 16)
+    step, h = min(across, 3.3) + .35, round(w * .42)
+    view = max(4 * step + .3, tall / 2 * 1.32 * w / h)          # tiles from side to side
+    step = max(step, view / 4.4)
+    for i in range(4):
+        s.put(key, (i - 1.5) * step, 0, i, direction=3 + i, scale=1)
+    small = s.eye(w, h, (0, tall * .4, 14), 0, 0, math.degrees(2 * math.atan(view * h / w / 28)), far=99)
+    return stack(big, labelled(small, [(w / 2 + (i - 1.5) * step / view * w, small.height - 24, n) for i, n in enumerate(STAGE)], 30))
+
+
+def near_and_far(lib, w, keys, ground="grass_block_top"):
+    """The same trees at the distance where the game changes over, first the near version and then the far one."""
+    out = []
+    for far, words in ((999, "near version, seen from 28 tiles (56 blocks) away: %d quads for %d trees"), (0, "far version from the same place: %d quads for %d trees")):
+        s = Scene(lib).ground(lambda x, z: ground, -56, -40, 56, 40)
+        for i, k in enumerate(keys):
+            s.put(k, (i - (len(keys) - 1) / 2) * 3.45, 0, scale=1)
+        im = s.eye(w, 460, (0, 4.4, 28), 0, 0, 11.7, far)
+        out.append(labelled(im, [(w / 2, 26, words % (s.drawn, len(keys)))], 26))
+    return stack(*out)
+
+
+def place(lib, w, surface, at, reach, eye, yaw, pitch, h=1250, fov=70, far=28, kinds=("tree",), person=None, blocks=None, clear=0, words="trees", ore=False):
+    """A place in the save, as its own trees and rocks stand there. `clear` keeps the nearest things off the viewer's nose."""
+    s = from_save(lib, surface, *at, reach, kinds, blocks, ore)
+    s.things = [t for t in s.things if math.hypot(t[1] - eye[0], t[2] - eye[2]) > clear]
+    if person:
+        s.person(*person)
+    im = s.eye(w, h, eye, yaw, pitch, fov, far)
+    said = "{:,} {} here, {:,} quads drawn".format(len(s.things), words, s.drawn)
+    if ore:
+        said = "{:,} tiles of ore: {:,} quads for the ground, {:,} for lumps and trees".format(*s.level, s.drawn)
+    return labelled(im, [(w / 2, 28, said)], 26)
+
+
+def among_machines(lib, w):
+    """Trees round a small works."""
+    s = Scene(lib).ground(lambda x, z: "coarse_dirt" if abs(x) < 7 and -7 < z < 1 else "grass_block_top", -56, -72, 56, 24)
+    for k, x, z, d in (("assembling-machine-2", -4.5, -3.5, 0), ("assembling-machine-2", -.5, -3.5, 0), ("steel-furnace", 3, -3, 0), ("steel-furnace", 5.5, -3, 0), ("medium-electric-pole", 1.5, -1.5, 0),
+                       ("big-electric-pole", 9, -7, 0), ("big-electric-pole", -11, -9, 0), ("storage-tank", -8.5, -4.5, 0), ("boiler", 4.5, -6.5, 0)):
+        s.put(k, x, z, 0, d)
+    for x in range(-7, 8):
+        s.put("transport-belt", x + .5, -.5, 0, 4)
+    for x in (-4.5, -.5):
+        s.put("inserter", x, -1.5, 0, 0)
+    for k, x, z, st in (("tree-01", -10.5, .4, 0), ("tree-07", -13, -5, 0), ("tree-07", -14.5, -9, 0), ("tree-04", 8.3, .2, 0), ("tree-08", 11.5, -4, 0), ("tree-08-red", 13, -8, 0), ("tree-05", -6.6, 2.4, 0),
+                        ("tree-01", 1, -9.6, 0), ("tree-07", -2.6, -8, 0), ("tree-03", 3.2, -10.5, 0), ("tree-02", -6, -10, 0), ("tree-07", 7, -10.5, 2), ("dead-grey-trunk", 8, 3.2, 0), ("tree-01", 14, -1, 2),
+                        ("tree-04", -17, -3, 0), ("tree-08", -3.5, -13, 0), ("tree-02-red", 11, -12, 0), ("tree-01", 4.5, -14, 3), ("tree-07", -9, -13, 0), ("tree-07", 17, -11, 0), ("tree-07", 0, -17, 0), ("tree-01", -15, -13, 0),
+                        ("tree-07", 1.6, -8.2, 0), ("tree-08", 5.6, -9.4, 0), ("tree-04", -10, -9, 0)):
+        s.put(k, x, z, st)
+    s.person(-2.6, .9)
+    return s.eye(w, 1200, (.2, 2.2, 8), -1, 7, 52)
+
+
+# ---- ores -------------------------------------------------------------------------------
+def patch(key, cx, cz, r, seed=0, squash=.8):
+    """A patch of ore as they lie in the world: rich in the middle, thinning outward."""
+    out = {}
+    for z in range(math.floor(cz - r - 2), math.ceil(cz + r + 2)):
+        for x in range(math.floor(cx - r - 2), math.ceil(cx + r + 2)):
+            d = math.hypot(x + .5 - cx, (z + .5 - cz) / squash) / r + (noise(x, z, 4, seed) - .5) * .5
+            if d < 1:
+                out[x, z] = "%s/%d" % (key, min(5, int((1 - d) * 11)))
+    return out
+
+
+def ore(lib, key, w, ground="grass_block_top"):
+    """One ore: a patch at eye height beside a player, from above, and the six steps."""
+    s = Scene(lib).ground(lambda x, z: ground, -48, -48, 48, 16)
+    s.ore(patch(key, 0, -4.2, 8, 3))
+    s.person(-1.5, -1.3)
+    a = s.eye(w, round(w * .56), (0, 1.62, 1.6), 0, -13, 60)
+    b = s.eye(w, round(w * .56), (0, 22, 2.6), 0, -58, 47, lumps=99)
+    s = Scene(lib).ground(lambda x, z: ground, -16, -16, 24, 16)
+    s.ore({(x, z): "%s/%d" % (key, max(0, min(5, 5 - (x + 9) // 3))) for x in range(-13, 13) for z in range(-6, 6)})
+    c = s.eye(w, round(w * .2), (0, 60, .1), 0, -89.8, 7.1, lumps=99)
+    return stack(a, b, labelled(c, [(w * (.105 + .158 * i), c.height - 22, n) for i, n in enumerate(("rich", "good", "fair", "thin", "poor", "nearly gone"))], 24))
+
+
+def well(lib, key, w, ground="grass_block_top", tapped=None):
+    """A well beside a player, and from above; `tapped`: with the pumpjack on another."""
+    s = Scene(lib).ground(lambda x, z: ground, -48, -48, 48, 16)
+    s.put(key, 0, 0, direction=0).person(-2.3, .2)
+    a = s.eye(w, round(w * .6), (-.2, 1.62, 3.9), 0, -14, 56)
+    b = s.eye(w, round(w * .5), (0, 11, 1.8), 0, -72, 42)
+    return stack(a, b)
+
+
+def side_by_side(lib, w, keys, names, ground="grass_block_top"):
+    """Every ore on one ground: in a row from above, rich and below that thin, then each at eye height from the same place."""
+    n, step, h = len(keys), 9, round(w * .21)
+    s = Scene(lib).ground(lambda x, z: ground, -64, -48, 64, 24)
+    for i, k in enumerate(keys):
+        x0 = i * step - n * step // 2 + 1
+        s.ore({(x0 + a, b): "%s/%d" % (k, 5 if b < -4 else 2) for a in range(step - 2) for b in range(-12, 3)})
+    across = n * step + 1                           # tiles from side to side, seen from 65 tiles up
+    top = s.eye(w, h, (0, 130, -4.6), 0, -89.8, 2 * math.degrees(math.atan(across * h / w / 2 / 65)), lumps=199)
+    labelled(top, [((i + .5) * w / n, 26, t) for i, t in enumerate(names)], 30)
+    cw, ch = w // 4, w // 7
+    out = Image.new("RGB", (w, n // 4 * ch))
+    for i, k in enumerate(keys):
+        s = Scene(lib).ground(lambda x, z: ground, -48, -48, 48, 16)
+        s.ore(patch(k, 0, -5, 9, 3))
+        im = s.eye(cw - 4, ch - 4, (0, 1.62, 1.5), 0, -11, 50, lumps=24)
+        out.paste(labelled(im, [(cw / 2, 26, names[i])], 30), (i % 4 * cw, i // 4 * ch))
+    return stack(top, out)
+
+
+def mine(lib, w):
+    """Drills at work on iron and copper, with stone and coal beside, and pumpjacks on oil."""
+    s = Scene(lib).ground(lambda x, z: "grass_block_top", -64, -72, 64, 24)
+    built = set()
+
+    def on(key, x, z, d=0, shape=0, pose=None):
+        fw, fh = ITEMS[key]["footprint"]
+        if (d // 4) % 2:
+            fw, fh = fh, fw
+        s.put(key, x + fw / 2, z + fh / 2, shape, d, pose=pose)
+        if key != "transport-belt":
+            built.update((x + i, z + j) for i in range(fw) for j in range(fh))
+    for i in range(4):
+        on("electric-mining-drill", -11 + 3 * i, -9, 8)
+        on("electric-mining-drill", -11 + 3 * i, -5, 0)
+    for x in range(-12, 12):
+        on("transport-belt", x, -6, 4)
+        built.add((x, -6))
+    for x in (-8, -2):
+        on("medium-electric-pole", x + (x == -2) * 0, -10, 0)
+    on("pumpjack", 13, -8)
+    s.put("crude-oil", 14.5, -6.5, 0, 0)
+    s.put("crude-oil", 9.5, -13, 0, 0)
+    on("big-electric-pole", 4, -10)
+    ore = {**patch("iron-ore", -6, -4.4, 9.5, 5), **patch("copper-ore", 7.5, -21, 8, 9), **patch("coal", -20, -13, 8, 4), **patch("stone", 4.5, -1.5, 3.6, 6)}
+    s.ore(ore, built)
+    for k, x, z, st in (("tree-07", -16, -20, 0), ("tree-07", -13, -22, 0), ("tree-01", -8, -20, 0), ("tree-04", 0, -17, 0), ("tree-08", 19, -13, 0), ("tree-01", 21, -5, 1), ("tree-07", 15, -23, 0), ("tree-07", 18, -27, 0), ("tree-04", -1, -27, 0), ("tree-01", -24, -24, 0),
+                        ("tree-08", -5, -26, 0), ("tree-02", 24, -20, 0), ("tree-05", 18, -1.6, 0)):
+        s.put(k, x, z, st)
+    s.person(.4, -1.6)
+    a = s.eye(w, 1250, (1.5, 3.2, 6.6), -4, -4, 58, lumps=26)
+    b = s.eye(w, 1250, (1, 34, 7), 0, -51, 58, lumps=20)
+    return stack(a, b)
+
+
+PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, ore, well, side_by_side, mine)}

@@ -1,4 +1,4 @@
-"""How floors, made ground, soils and plants are laid: the rules, as code to copy.
+"""How floors, made ground, soils, plants and wild things are laid: the rules, as code to copy.
 
 Nothing here is random and nothing is kept: what a tile shows follows from its place and
 from what lies beside it. x runs east and z south, in tiles; both may be negative, and a
@@ -71,6 +71,31 @@ def plant_turn(x, z):
 def plant_stage(grown):
     """A plant's shape code, from how far it has grown, 0 to 1. The design says only that 4 is ripe."""
     return 4 if grown >= 1 else int(grown * 4)
+
+
+def wild(key, px, pz):
+    """How a thing that grew or fell where it is stands: its direction in `turns`-ths of a circle, clockwise, and its size.
+    px, pz is its position as the core holds it, in 1/256 tile, for these do not stand on the grid."""
+    it = LAID[key]
+    lo, hi = it["scale"]
+    return (hash_(px, pz, 23) >> 4) % it["turns"], lo + (hi - lo) * (hash_(px, pz, 24) >> 4 & 255) / 255
+
+
+def ore_step(key, amount):
+    """How rich a tile of ore is drawn, 0 to 5, from what is left in it."""
+    return sum(amount >= n for n in LAID[key]["steps"])
+
+
+def ore_patch(x, z, step):
+    """An ore's place in its sheet: six drawings of 8 by 8 tiles, three to a row, the poorest first."""
+    return step % 3 * 256 + (x & 7) * P, step // 3 * 256 + (z & 7) * P
+
+
+def ore_lumps(x, z, step):
+    """The shape code of the lumps that stand on a tile of ore, and their direction, 0 to 15. The code holds the step and
+    one of four arrangements, of which one is bare; a tile keeps its own as it is mined out."""
+    h = hash_(x, z, 31) >> 4
+    return step + 8 * (h & 3), (h >> 2 & 3) * 4
 
 
 # ---- quads --------------------------------------------------------------------------------
@@ -216,14 +241,31 @@ def ground(at, x, z):
     return out
 
 
+def ore_rim(x, z):
+    """The richest a tile at the edge of a patch is drawn, 1 to 3: a full sheet that stops there would show its straight side."""
+    return 1 + (hash_(x, z, 32) >> 4) % 3
+
+
+def ore_shown(at, x, z):
+    """The step to draw for the tile of ore named "key/step" at x, z, sheet and lumps alike."""
+    key, _, step = at(x, z).partition("/")
+    return int(step) if all(item_of(at(x + a, z + b)) == key for a, b in SIDES.values()) else min(ore_rim(x, z), int(step))
+
+
+def ore(at, x, z):
+    """One tile of ore named "key/step": a level sheet just over the ground, of whatever kind that is."""
+    u, v = ore_patch(x, z, ore_shown(at, x, z))
+    return [flat("sheet", 0, 0, P, P, HAIR, rect(u, v, u + P, v + P))]
+
+
 def mirrored(a, b):
     """A drawing seen from below: its top row lies along the south edge."""
     return (a, b + P), (a, b), (a + P, b), (a + P, b + P)
 
 
 def quads(at, x, z):
-    """Everything to draw for the tile of floor or made ground at x, z."""
-    return {"floor": floor, "ground": ground}[rule_of(at(x, z))](at, x, z)
+    """Everything to draw for the tile of floor, made ground or ore at x, z; an ore's lumps are a model of their own."""
+    return {"floor": floor, "ground": ground, "ore": ore}[rule_of(at(x, z))](at, x, z)
 
 
 # ---- fewer quads ----------------------------------------------------------------------------
@@ -253,19 +295,23 @@ def join(tiles):
 
 
 # ---- for a test in another language -----------------------------------------------------------
+WILD = ("tree-01",)
 PLACES = [(0, 0), (1, 0), (0, 1), (7, 7), (8, 0), (0, 8), (-1, -1), (-8, 3), (-9, -17), (100, -250), (1234, 987), (-4096, 2047)]
 
 
 def answers():
     """The rules at a few places, and all the quads of the middle of a few 3 by 3 pieces of world."""
-    out = {"places": [{"x": x, "z": z, "floor_uv": floor_patch(x, z), "ground_uv": ground_patch(x, z), "soil_shape": soil_shape(x, z), "plant_turn": plant_turn(x, z)}
-                      for x, z in PLACES], "worlds": []}
+    out = {"places": [{"x": x, "z": z, "floor_uv": floor_patch(x, z), "ground_uv": ground_patch(x, z), "soil_shape": soil_shape(x, z), "plant_turn": plant_turn(x, z), "ore_uv": ore_patch(x, z, 4), "ore_lumps": ore_lumps(x, z, 4), "ore_rim": ore_rim(x, z)}
+                      for x, z in PLACES],
+           "wild": [{"key": k, "px": x, "pz": z, "turn": wild(k, x, z)[0], "scale": round(wild(k, x, z)[1], 4)} for k in WILD for x, z in ((0, 0), (384, -128), (-5121, 70003))],
+           "ore_steps": [{"key": k, "amount": n, "step": ore_step(k, n)} for k in ("iron-ore", "uranium-ore") for n in (1, 99, 100, 150, 1299, 1300, 3670, 5499, 5500, 90000)], "worlds": []}
     a, b, g, d = "concrete", "refined-concrete", GROUND, DROP
     h, r, f, s, l = "hazard-concrete", "hazard-concrete/right", "foundation", "space-platform-foundation", "landfill"
     for x, z, rows in ((3, 5, (g, g, g, a, a, a, a, a, a)), (-1, -9, (b, b, b, a, a, g, a, a, g)), (3, 5, (h,) * 9), (4, 0, (a, a, a, h, r, h, h, h, b)),
                        (0, 0, (g, a, a, a, a, a, a, a, a)), (8, 8, (d, d, d, "stone-brick", "stone-brick", d, "stone-brick", "stone-brick", d)),
                        (0, 0, (f,) * 9), (-1, 6, (f, f, d, f, f, f, f, f, f)), (2, 2, (d, d, d, d, s, d, d, d, d)), (5, -3, (s, s, s, s, s, s, s, d, d)),
-                       (1, 1, (g, g, g, l, l, d, l, l, d)), (6, 1, (d, d, d, "ice-platform", "ice-platform", d, "ice-platform", "ice-platform", d))):
+                       (1, 1, (g, g, g, l, l, d, l, l, d)), (6, 1, (d, d, d, "ice-platform", "ice-platform", d, "ice-platform", "ice-platform", d)),
+                       (3, 5, ("iron-ore/5",) * 9), (3, 5, ("iron-ore/5", g, "iron-ore/5", "iron-ore/3", "iron-ore/5", "iron-ore/4", g, "coal/5", g)), (-1, -9, ("uranium-ore/0",) * 9)):
         at = {(x + i, z + j): rows[(j + 1) * 3 + i + 1] for i in (-1, 0, 1) for j in (-1, 0, 1)}
         out["worlds"].append({"x": x, "z": z, "around": rows, "quads": [{"sheet": q[0], "face": q[1], "pos": q[2], "uv": q[3]} for q in quads(lambda i, k: at[i, k], x, z)]})
     return out

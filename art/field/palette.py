@@ -130,6 +130,30 @@ GROWING = {
     "needle": ("#111d15", "#354e36", "#74875b"),
     "plate": ("#19130f", "#4d3e34", "#847161"),     # old bark, low on the trunk
     "flake": ("#2f170d", "#85502f", "#bd8a60")}     # Scots pine's bark, high on the trunk
+WILD = {                                        # wild growth: darker and greyer than the grass it stands on
+    "oakleaf": ("#141d0e", "#3a5125", "#7c8c45"), "oakbark": ("#19130e", "#4c4034", "#877a66"),
+    "fir": ("#0f1914", "#2a4632", "#64805c"), "firbrown": ("#20130c", "#65402a", "#a57a52"), "firbark": ("#170f0c", "#4a3529", "#7d6450"),
+    "larchleaf": ("#1a2411", "#4c6430", "#98a55c"), "larchgold": ("#2f170c", "#8a4a20", "#cb8a45"),
+    "aspen": ("#172210", "#45602b", "#8c9d55"), "ashbark": ("#1a1a16", "#54544a", "#95947f"),       # Lombardy poplar
+    "birchleaf": ("#1b270f", "#4e6b2c", "#a3b05c"), "birchskin": ("#55534d", "#a5a297", "#d9d6c8"), "birchtwig": ("#1f1614", "#4d3a33", "#83695d"), "scar": ("#121110", "#33302c", "#6b665d"),
+    "hazelleaf": ("#17230f", "#42602a", "#87a052"), "hazelwood": ("#1c140e", "#57452f", "#93805f"),
+    "oliveleaf": ("#20271c", "#5b6a4c", "#a3ac8c"), "olivebrown": ("#2a2213", "#6f6240", "#ada07a"), "olivebark": ("#1a1814", "#565046", "#938b7c"),
+    "mapleleaf": ("#16210f", "#3d5a28", "#809550"), "maplebrown": ("#24180b", "#6a4b22", "#aa8648"), "maplered": ("#25100c", "#74301f", "#b8683f"),
+    "thornleaf": ("#1a2110", "#4d5c2e", "#93995a"), "thornbrown": ("#2a2010", "#735c30", "#b19a62"), "thornred": ("#27130c", "#7a4326", "#b98150"),
+    "thornbark": ("#140f0c", "#3e3028", "#756253"),
+    "sallow": ("#2a200f", "#6a5a2c", "#a69655"),    # leaves that dirty air has turned
+    "greywood": ("#191a1a", "#565653", "#9a988e"),  # and what is left when it has taken them all
+    "bleached": ("#38322a", "#8a7d68", "#cabfa6"), "beard": ("#262c20", "#69745a", "#a8b08e"),
+    "charwood": ("#0b0a0b", "#232224", "#4d4a4c"), "lavalichen": ("#2b312b", "#76806f", "#bcc4ae"), "lichenbark": ("#1d2116", "#4f5a3c", "#8a9468")}
+MINERAL = {                                     # rock and ore as they lie, broken: nothing here is polished or painted
+    "ironstone": ("#141518", "#4b4d54", "#a3a7ad"), "ochre": ("#24120c", "#633525", "#a3694a"),     # haematite in bands, and its red earth
+    "nugget": ("#24110a", "#804527", "#cf8f61"), "verdigris": ("#14251f", "#42695a", "#86a894"),    # copper, and what the weather makes of it
+    "coalface": ("#050506", "#1b1c1f", "#6d7178"), "limestone": ("#46423a", "#918b7d", "#d9d4c6"),
+    "pitchblende": ("#0b0d0e", "#2b3032", "#687071"),
+    "wolfram": ("#08090d", "#272a35", "#878ca0"), "quartz": ("#5f5e5d", "#b0ada7", "#efece6"),
+    "calcite": ("#847d70", "#d2ccc0", "#fdfbf5"),
+    "tar": ("#050505", "#131110", "#48433b"), "sulphur": ("#4a3c0e", "#a48c30", "#e0d384"), "vitriol": ("#2a3607", "#768a22", "#c6d667"),
+    "brine": ("#0b343e", "#2a8390", "#9adbd8"), "salt": ("#87918f", "#cad1ce", "#fdfefd"), "fluorite": ("#1d123a", "#573b96", "#b196e2")}
 SOIL = {
     "laterite": ("#2f1a13", "#5d3626", "#855843"),
     "humus": ("#130e0b", "#33271e", "#5b4a39"),
@@ -159,5 +183,5 @@ PALETTE = Palette({
     "marks": MARKS, "light": LIGHT, "glass": GLASS,
     "floor": {k: fine(v) for k, v in FLOOR.items()},
     "ground": {k: ramp(v, .02, .15, [1.075 ** (i - 4) for i in range(9)]) for k, v in GROUND.items()},
-    "growing": {k: grad(*v) for k, v in GROWING.items()},
+    "growing": {k: grad(*v) for k, v in {**GROWING, **WILD, **MINERAL}.items()},
     "soil": {k: grad(*v) for k, v in SOIL.items()}})
