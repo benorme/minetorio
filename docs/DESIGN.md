@@ -959,7 +959,9 @@ window's pixels. Beside it Minecraft's own marks of effects move to the left. It
 - *Buttons* (`Buttons`) stand below it in one ordered list. A button presses its key, and one whose key does not exist is left out.
   The order is from memory of the original, not checked.
 - `FreeMouse`, on the key left of the 1, frees the mouse for map and buttons while the game goes on; the wheel then brings the map closer.
-- *Open:* other players on a server are known only as far as the game tells of them; ore of ordinary worlds; a big map.
+- *Ore of ordinary worlds* needs nothing of its own: fields are blocks at the surface with a colour on maps, so they show where the
+  game has loaded them and nobody learns of others.
+- *Open:* other players on a server are known only as far as the game tells of them; a big map.
 
 **Trees, rocks, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
 mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for
