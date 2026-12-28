@@ -787,7 +787,7 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private String only() {
-		return "Network " + this.net + " only  x";
+		return "This network only  x";
 	}
 
 	private int onlyAt() {
@@ -973,7 +973,7 @@ public final class StatisticsScreen extends Screen {
 		Grey.bar(g, x, y + 9, w, 6, full, color);
 
 		if (over(g, x, y, w, 16)) {
-			tip(List.of(Component.literal(tip), grey("Network " + n.id + " on " + place(n.surface) + (alone() ? "" : ", the largest") + (alone() || surface.equals(EVERYWHERE) ? "" : " here")),
+			tip(List.of(Component.literal(tip), grey((alone() ? "This network, on " : surface.equals(EVERYWHERE) ? "The largest of all networks, on " : "The largest network on ") + place(n.surface)),
 					grey(String.format(Locale.ROOT, "%,d machines use it, %,d feed it", n.consumers, n.suppliers))));
 		}
 	}
