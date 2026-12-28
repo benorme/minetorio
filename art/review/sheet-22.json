@@ -1,0 +1,93 @@
+{
+ "name": "sheet-22",
+ "title": "Field Plant: review sheet 22 (items 151 to 154)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Train (pick one): the locomotive",
+   "same": true,
+   "items": [
+    {
+     "n": 151,
+     "slug": "fp-loco-b",
+     "key": "locomotive",
+     "name": "Train: slant cut",
+     "note": "Modern freight engine; one six-sided bar, every end sawn on one slant"
+    },
+    {
+     "n": 152,
+     "slug": "fp-loco-c",
+     "key": "locomotive",
+     "name": "Train: heavy brow",
+     "note": "Twin-engined 1950s diesel; one red wedge falls from brow to wagon"
+    },
+    {
+     "n": 153,
+     "slug": "fp-loco-d",
+     "key": "locomotive",
+     "name": "Train: axe blade",
+     "note": "Sharp-nosed freight diesel; one red sheet folded over the engine"
+    },
+    {
+     "n": 154,
+     "slug": "fp-loco-f",
+     "key": "locomotive",
+     "name": "Train: three steps",
+     "note": "Heavy-haul diesel, long hood first; three strokes climb to the fans"
+    }
+   ]
+  },
+  {
+   "title": "The wagon of each train",
+   "same": true,
+   "items": [
+    {
+     "n": 151,
+     "slug": "fp-loco-b",
+     "key": "cargo-wagon",
+     "name": "Wagon: slant cut",
+     "note": "Modern freight engine; one six-sided bar, every end sawn on one slant"
+    },
+    {
+     "n": 152,
+     "slug": "fp-loco-c",
+     "key": "cargo-wagon",
+     "name": "Wagon: heavy brow",
+     "note": "Twin-engined 1950s diesel; one red wedge falls from brow to wagon"
+    },
+    {
+     "n": 153,
+     "slug": "fp-loco-d",
+     "key": "cargo-wagon",
+     "name": "Wagon: axe blade",
+     "note": "Sharp-nosed freight diesel; one red sheet folded over the engine"
+    },
+    {
+     "n": 154,
+     "slug": "fp-loco-f",
+     "key": "cargo-wagon",
+     "name": "Wagon: three steps",
+     "note": "Heavy-haul diesel, long hood first; three strokes climb to the fans"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-loco-b/sheets/train.png",
+     "caption": "151, slant cut: the whole train is one steel bar, sawn on one slant"
+    },
+    {
+     "file": "local/art-directions/fp-loco-c/sheets/look-close.png",
+     "caption": "152, heavy brow: one red wedge falls from the cab to the wagons"
+    },
+    {
+     "file": "local/art-review/pics/train-d.png",
+     "caption": "153, axe blade: a sharp front edge, and one crease running back from it"
+    },
+    {
+     "file": "local/art-review/pics/train-f.png",
+     "caption": "154, three steps: nose, cab and radiator, each taller than the last"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,81 @@
+{
+ "name": "sheet-21",
+ "title": "Field Plant: review sheet 21 (items 146 to 150)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Flying robots",
+   "same": false,
+   "items": [
+    {
+     "n": 146,
+     "slug": "fp-robots",
+     "key": "logistic-robot",
+     "name": "Logistic robot (carrying a crate)",
+     "note": "Heavy-lift cargo drone; two jaws grip the load between its legs",
+     "shapes": [
+      3
+     ]
+    },
+    {
+     "n": 147,
+     "slug": "fp-robots",
+     "key": "construction-robot",
+     "name": "Construction robot",
+     "note": "Inspection drone; two folded tool arms and a lamp under the chin"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-robots/sheets/look-cells.png",
+     "caption": "Both at the robot port, folded in its cells"
+    },
+    {
+     "file": "local/art-directions/fp-robots/sheets/look-eye.png",
+     "caption": "A swarm seen from the ground"
+    }
+   ]
+  },
+  {
+   "title": "Laser turret (pick one): same base as before, three new heads",
+   "same": true,
+   "items": [
+    {
+     "n": 148,
+     "slug": "fp-laser-turret-a",
+     "key": "laser-turret",
+     "name": "Laser turret: slim barrel",
+     "note": "One slim barrel, stepped cooling collars, small bright tip"
+    },
+    {
+     "n": 149,
+     "slug": "fp-laser-turret-b",
+     "key": "laser-turret",
+     "name": "Laser turret: twin mouths",
+     "note": "Twin square mouths, a bar of light in each; heat-sink fins on top"
+    },
+    {
+     "n": 150,
+     "slug": "fp-laser-turret-c",
+     "key": "laser-turret",
+     "name": "Laser turret: bare glowing rod",
+     "note": "A bare glowing rod; four rails close round it at the tip"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-laser-turret-a/sheets/line-eye.png",
+     "caption": "148 in a line of turrets"
+    },
+    {
+     "file": "local/art-directions/fp-laser-turret-b/sheets/line-eye.png",
+     "caption": "149 in a line of turrets"
+    },
+    {
+     "file": "local/art-directions/fp-laser-turret-c/sheets/line-eye.png",
+     "caption": "150 in a line of turrets"
+    }
+   ]
+  }
+ ]
+}

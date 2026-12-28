@@ -1,0 +1,131 @@
+{
+ "name": "sheet-20",
+ "title": "Field Plant: review sheet 20 (items 141 to 145)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Rail signals (pick one pair): the ordinary signal at green, amber and red",
+   "same": true,
+   "items": [
+    {
+     "n": 141,
+     "slug": "fp-signals-a",
+     "key": "rail-signal",
+     "name": "Signals: slim lit panel",
+     "note": "LED main signal: one flat head, a strip light along its top",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    },
+    {
+     "n": 142,
+     "slug": "fp-signals-b",
+     "key": "rail-signal",
+     "name": "Signals: low ground lamp",
+     "note": "Dwarf ground signal: one wide lens, one round lantern",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    },
+    {
+     "n": 143,
+     "slug": "fp-signals-c",
+     "key": "rail-signal",
+     "name": "Signals: light column",
+     "note": "Safety beacon post: one steel column, lit on every face and on top",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "title": "The chain signal of each pair",
+   "same": true,
+   "items": [
+    {
+     "n": 141,
+     "slug": "fp-signals-a",
+     "key": "rail-chain-signal",
+     "name": "Chain signal: slim lit panel",
+     "note": "LED signal with repeater: a second head held forward, below",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    },
+    {
+     "n": 142,
+     "slug": "fp-signals-b",
+     "key": "rail-chain-signal",
+     "name": "Chain signal: low ground lamp",
+     "note": "Longer and lower: three lenses in a row, a lantern split in two",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    },
+    {
+     "n": 143,
+     "slug": "fp-signals-c",
+     "key": "rail-chain-signal",
+     "name": "Chain signal: light column",
+     "note": "Two linked beacon posts, short and tall: two lights from above",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-signals-a/peek-day.png",
+     "caption": "141 at a junction"
+    },
+    {
+     "file": "local/art-directions/fp-signals-b/junction.png",
+     "caption": "142 at a junction"
+    },
+    {
+     "file": "local/art-directions/fp-signals-c/sheets/junction.png",
+     "caption": "143 at a junction"
+    }
+   ]
+  },
+  {
+   "title": "Fusion power",
+   "same": false,
+   "items": [
+    {
+     "n": 144,
+     "slug": "fp-fusion",
+     "key": "fusion-reactor",
+     "name": "Fusion reactor",
+     "note": "Bare-coil tokamak; the plasma ring shows between eight D-shaped coils"
+    },
+    {
+     "n": 145,
+     "slug": "fp-fusion",
+     "key": "fusion-generator",
+     "name": "Fusion generator",
+     "note": "Magnetohydrodynamic channel; plasma runs through four ring magnets"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-fusion/sheets/scene-power.png",
+     "caption": "A reactor feeding its generators"
+    }
+   ]
+  }
+ ]
+}

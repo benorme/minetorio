@@ -22,8 +22,10 @@ ALL = (*FACES, "down")
 
 # ---- shapes along the barrel ---------------------------------------------------------
 def across(m, n=8):
-    """Half the width, flat to flat, of a tube whose flats are 2m wide."""
-    return m / math.tan(math.pi / n)
+    """Half the width, flat to flat, of a tube whose flats are 2m wide: never more
+    than closes, and a whole number where it can be, so that its end plate fits."""
+    r = m / math.tan(math.pi / n)
+    return min(r - .1, round(r))
 
 
 def tube(p, m, z0, z1, paint, m0=None, n=8, c=(32, AX), glow=False):
@@ -54,13 +56,14 @@ def tube(p, m, z0, z1, paint, m0=None, n=8, c=(32, AX), glow=False):
 
 
 def plate(p, m, z, d, paint, n=8, c=(32, AX)):
-    """The exact flat end of such a tube, facing north or south at z."""
+    """The exact flat end of such a tube, facing north or south at z
+    (a hair inside it, so that no light shows along the edge)."""
     s = -1 if d == "north" else 1
-    h = 2 * round(across(m, n) + .1)
+    h = 2 * round(m / math.tan(math.pi / n))
     for k in range(n // 2):
         a = math.tau * k / n
         t, u = (s * math.cos(a), -s * math.sin(a), 0), (math.sin(a), math.cos(a), 0)
-        sheet(p, (c[0], c[1], z - s * .5), t, u, 2 * m, h, paint, raw=True)
+        sheet(p, (c[0], c[1], z - s * .62), t, u, 2 * m, h, paint, raw=True)
 
 
 def disc(p, r, z, d, paint, c=(32, AX), n=8, glow=False):

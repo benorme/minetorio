@@ -51,7 +51,7 @@ def rotor(trim, r, lift=0):
                 q = math.hypot(x, y)
                 a = (math.atan2(y, x) / math.pi + .1 * q / r) % 1          # 0 to 1 over each half turn, a blade at 0
                 blade = min(a, 1 - a) * math.pi * q < 1
-                f.set(i, j, None if q > r + .1 else T("graphite", 1.6 + lift) if q < 1.5 else T(trim, (.8 if a < .2 else -.7) + lift) if q > r - 1.05
+                f.set(i, j, None if q > r + .1 else T("graphite", 1.6 + lift) if q < 1.5 else T(trim, (.7 if a < .22 else -1) + lift) if q > r - 1.05
                       else T("steel", 1.7 + lift) if blade else T("steel", .3 - 1.1 * a + lift))
     return Paint(fn)
 
@@ -79,6 +79,8 @@ def plan(discs, trim, r, lift=0, more=()):
                 for i, t in enumerate(row):
                     if t:
                         f.set(f.w // 2 + x - r + i, f.h // 2 + z - r + j, t)
+        if lift:                                # a face seen from below has south at its top
+            f.px.reverse()
     return Paint(fn)
 
 
@@ -89,16 +91,15 @@ def hull(b, lo, hi, front, rear, flank, roof, belly, k, u):
 def logistic():
     m = Model("logistic-robot", (1, 1), "robot", res=32, contact=0, pose={"work": 0, "progress": 1})
     k, u = inks("freight"), inks("freight", DOWN)
-    front = ["CCCCCCCCCC", "ciiiiiiiic", "kiiiiiibBk", "sggggggggs"]
+    front = ["CCCCCCCCCC", "ciiiiiiiic", "kiiiiiibBk", "ttggggggtt"]
     rear = ["CCCCCCCCCC", "ciiiiiitTc", "kimmmmitOk", "sggggggggs"]
     flank = ["CCCCCCTTCC", "iiicccTTmc", "iiikkkTTmk", "ggggggddgg"]
     roof = ["cccccccccc", "cccccccccc", "gcssssssck", "ccsttttscc", "kksttttskk", "ccsMSSMscc", "ccsttttscc", "gcssssssck", "cccccccccc", "cccmccmccc"]
-    belly = ["cccccccccc", "cggggggggc", "cggiiiiggc", "cgiuuuuigc", "cgiuiiuigc", "cgiuiiuigc", "cgiuuuuigc", "cggiiiiggc", "cggggggggc", "cccccccccc"]
+    belly = ["cccccccccc", "ccccsscccc", "ccgiiiigcc", "ctiuuuuitc", "ctiuiiuitc", "ctiuiiuitc", "ctiuuuuitc", "ccgiiiigcc", "ccccsscccc", "cccccccccc"]
     b = m.part("body", shapes=NEAR + FAR)
     hull(b, (11, 7, 11), (21, 11, 21), front, rear, flank, roof, belly, k, u)
 
-    import os
-    D, Q = eval(os.environ.get("LAY", "(8, 5)"))
+    D, Q = 7, 4                                  # rotor centres from the middle, and their radius: the roboport's own
     M = round(D * 2 ** .5) - 2                   # inner side of the motor, along the diagonal
 
     def boom(f):                                 # a sheet to each diagonal, 30 long, 12 high: boom, motor, leg, charging foot
@@ -123,25 +124,25 @@ def logistic():
     f = m.part("far", shapes=FAR)
     e = D + Q
     raw(f, (16 - e, 11, 16 - e), (16 + e, 12, 16 + e), None, up=plan(at, "freight", Q), down=plan(at, "freight", Q, DOWN), solid=False)
-    # folded: booms swung in, blades stopped, gear up
+    # folded: booms swung in, blades stopped, gear up. At y 1, as the roboport's own noses hang; the kit drops an underside at y 0
     f = m.part("folded", shapes=FOLDED)
     low = "gggmggmggg"
-    hull(f, (11, 0, 11), (21, 5, 21), front + [low], rear + [low], flank + ["gggggggggg"], roof, belly, k, u)
+    hull(f, (11, 1, 11), (21, 6, 21), front + [low], rear + [low], flank + ["gggggggggg"], roof, belly, k, u)
     pack = ["gggg..gggg", "gSSg..gSSg", "gSSg..gSSg", "gggg..gggg"]
-    raw(f, (11, 5, 11), (21, 6, 21), None, up=art(pack + ["....gg...."] * 2 + pack, k), down=art(pack + ["....gg...."] * 2 + pack, k), solid=False)
+    raw(f, (11, 6, 11), (21, 7, 21), None, up=art(pack + ["....gg...."] * 2 + pack, k), solid=False)
     s = m.part("sample", shapes=SAMPLE, anim=anim("slide", (0, 0, 0), (0, 1, 0), "progress", scale=0))
-    s.box((12, -2, 12), (20, 6, 20), painters.planks(1.4, w=4) + painters.frame("crate", 1, 1), up=painters.planks(1.5, "v", 4))
+    raw(s, (12, -2, 12), (20, 6, 20), painters.planks(1.4, w=4) + painters.frame("crate", 1, 1), up=painters.planks(1.5, "v", 4))
     return m
 
 
 def construction():
     m = Model("construction-robot", (1, 1), "robot", res=32, contact=0, pose={"work": 0, "progress": 0})
     k, u = inks("works"), inks("works", DOWN)
-    front = ["CCCCCCCC", "ciiiiiic", "kiiiibBk", "sgLLLLgs"]
+    front = ["CCCCCCCC", "ciiiiiic", "kibBiiik", "gggggLLL"]
     rear = ["CCCCCCCC", "ciiiitTc", "kimmitOk", "sggggggs"]
     flank = ["CCCCCCCCCCCCCC", "iiiccTTTTccmcm", "iiikkttttkkmkm", "gggggggggggggg"]
-    roof = ["cccTTccc", "cccTtccc", "cccTtccc", "gccTtccg", "kkkddkkk", "cccTtccc", "cccMMccc", "cccSSccc", "cccTtccc", "kkkddkkk", "gccTtccg", "cmmTtmmc", "cmmTtmmc", "kkkddkkk"]
-    belly = ["cggggggc", "cgiiiigc", "cgiiiigc", "cgguuggc", "cguuuugc", "cguiiugc", "cguiiugc", "cguuuugc", "cgguuggc", "cgiiiigc", "cggggggc", "cgLLLLgc", "cgllllgc", "cggggggc"]
+    roof = ["ccsTTscc", "ccsTTscc", "ccsttscc", "gcsttscg", "kksddskk", "ccsttscc", "ccsMMscc", "ccsSSscc", "ccsttscc", "kksddskk", "gcsttscg", "cmsttsmc", "cmsttsmc", "kkkkkkkk"]
+    belly = ["cccccccc", "ccggggcc", "ctgiigtc", "ctiuuitc", "ctuuuutc", "ctuiiutc", "ctuiiutc", "ctuuuutc", "ctiuuitc", "ccgiigcc", "cccccccc", "cggggggc", "ggLLLLgg", "ggllllgg"]
     b = m.part("body", shapes=NEAR + FAR)
     hull(b, (12, 6, 9), (20, 10, 23), front, rear, flank, roof, belly, k, u)
 
@@ -157,8 +158,8 @@ def construction():
     for n, x, y, w in (("a", -8, 14, 1), ("b", 8, 14, -1), ("c", -8, 10, -1), ("d", 8, 10, 1)):
         spinner(m, "rotor-" + n, x, 0, y, 4, "works", w)
     # tool arms, folded: out to the elbow and back underneath to the tool
-    grip = [".TTTSSSSSSgg", "TTGTSSSSSSgg", "TGgGMMMMMMgg", "TTGT......g.", ".TTmmmmM.S..", "..MmmmmMSS.."]
-    torch = [".TTTSSSSSSgg", "TTGTSSSSSSgg", "TGgGMMMMMMgg", "TTGT......g.", ".TTmmmmgguu.", "..Mmmmmgg..."]
+    grip = ["TTTTSSSSSSgg", "TTTTSSSSSSgg", "TggTMMMMMMgg", "tttt......g.", "tttmmmmM.S..", "..MmmmmMSS.."]
+    torch = ["TTTTSSSSSSgg", "TTTTSSSSSSgg", "TggTMMMMMMgg", "tttt......g.", "tttmmmmgguu.", "..Mmmmmgg..."]
     for n, s, rows in (("w", -1, grip), ("e", 1, torch)):
         x = 9 if s < 0 else 21
         j = m.part("arm-" + n, shapes=NEAR, anim=anim("swing", (x + 1, 7, 12), (1, 0, 0), "progress", scale=-55))
@@ -170,11 +171,10 @@ def construction():
     f = m.part("far", shapes=FAR)
     raw(f, (4, 10, 1), (28, 11, 31), None, up=far(0), down=far(DOWN), solid=False)
     f = m.part("folded", shapes=FOLDED)
-    hull(f, (12, 0, 10), (20, 5, 22), ["CCCCCCCC", "TiiiiiiT", "TiiiibBT", "TgLLLLgT", "dgmggmgd"], rear + ["gggggggg"],
-         ["CCCCCCCCCCCC", "TccccccccccS"[:12], "TSSSSSSSSSgg", "TkkkkkkkkkkS"[:12], "dmmmmmmMgggg"], roof[1:13], belly[1:13], k, u)
+    hull(f, (12, 1, 10), (20, 6, 22), ["CCCCCCCC", "TiiiiiiT", "TibBiiiT", "tggggLLt", "dgmggmgd"], rear + ["gggggggg"],
+         ["CCCCCCCCCCCC", "TccccccccccS", "TSSSSSSSSSgg", "TkkkkkkkkkkS", "dmmmmmmMgggg"], roof[1:13], belly[1:13], k, u)
     pack = [".gggggg."] + [".gSSSSg."] * 2 + [".gggggg."]
-    lid = art(pack + ["...gg..."] * 4 + pack, k)
-    raw(f, (12, 5, 10), (20, 6, 22), None, up=lid, down=lid, solid=False)
+    raw(f, (12, 6, 10), (20, 7, 22), None, up=art(pack + ["...gg..."] * 4 + pack, k), solid=False)
     return m
 
 

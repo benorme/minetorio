@@ -6,13 +6,12 @@ import math
 import painters
 from kit import Model, anim
 from kit.paint import Paint, at
-from painters import (T, add, bolts, box, chequer, door, fan, fill, grate, h01, hseam, light, louvre, noise, recess, ribs, run, shade, slots, smudge, text, vseam)
-from shapes import _cross, _dot, hcyl, ladder_at, lug, pipe, round_cap
+from painters import T, add, bolts, box, door, fill, grate, h01, hseam, light, louvre, noise, recess, ribs, run, shade, slots, smudge, text, vseam
+from shapes import _cross, _dot, _fill, hcyl, round_cap
 
 painters.PAINT.add("railred")                                    # it chips and weathers like the other paints
 RED = lambda d=0: fill("railred", d)                             # noqa: E731
 DK = lambda d=0: fill("char", d)                                 # noqa: E731
-NOTE = Paint(lambda f: None)
 
 # heights: rail head 11; frame 22 to 34, 14 at the fuel belly; spine, cab belt and wagon rim 54 to 61; cab roof 77
 AX, R, RAIL = 19, 8, (18, 43)
@@ -99,7 +98,7 @@ def facet(b, pts, paint, clean=True):
     return place(b, C, t, u, w, h, 1, clean, out=Paint(cut))
 
 
-def rib(b, p, q, n, paint, w=2, d=2, proud=1, side=None, ends=None, clean=True):
+def rib(b, p, q, n, paint, w=2, d=2, proud=1, side=None, ends=None, clean=True, back=None):
     """A bar laid along the line p to q, its face `proud` of it along n. It covers the cut edges of plates."""
     u = unit(sub(q, p))
     n = unit(sub(n, tuple(_dot(n, u) * k for k in u)))
@@ -107,7 +106,7 @@ def rib(b, p, q, n, paint, w=2, d=2, proud=1, side=None, ends=None, clean=True):
     c = mid(p, q)
     C = tuple(c[k] + n[k] * (proud - d / 2) for k in range(3))
     s = side or paint
-    return place(b, C, t, u, w, max(1, round(math.dist(p, q))), d, clean, out=paint, right=s, left=s, top=ends, foot=ends)
+    return place(b, C, t, u, w, max(1, round(math.dist(p, q))), d, clean, out=paint, right=s, left=s, top=ends, foot=ends, back=back)
 
 
 def plate_x(b, x, pts, paint, out):
@@ -154,18 +153,20 @@ def bogie(m, b, z, name, wb=28):
 
 
 # ---- the frame ---------------------------------------------------------------------
-def girders(b, line, z0, z1, web):
-    """Two plate girders: a set-back web cut to `line` (z, y along the bottom, front to back) between flanges."""
+def girders(b, line, z0, z1, web, gap=None):
+    """Two plate girders: a set-back web cut to `line` (z, y along the bottom, front to back) between flanges.
+    `gap` is where the cooling drum passes through the top one."""
     lit = RED(.2) + shade(0, 0, 999, 1, .6)
     for out, x, f0, f1, e0, e1 in (("west", 6, 4, 13, 4, 9), ("east", 58, 51, 60, 55, 60)):
-        plate_x(b, x, [(z0, FT), *line, (z1, FT)], web[out], out)
-        b.box((f0, FT - 2, z0), (f1, FT, z1), lit, only=(out, "up", "north", "south"), up=RED(.1) + bolts(x=1 if out == "west" else -2, pitch=8))
+        plate_x(b, x, [(z0, FT), *((z, y + 1) for z, y in line), (z1, FT)], web[out], out)
+        for za, zb in ((z0, gap[0]), (gap[1], z1)) if gap else ((z0, z1),):
+            b.box((f0, FT - 2, za), (f1, FT, zb), lit, only=(out, "up", "north", "south"), up=RED(.1) + bolts(x=1 if out == "west" else -2, pitch=8))
         for (za, ya), (zc, yc) in zip(line, line[1:]):
             if ya == yc:
                 b.box((e0, ya, za), (e1, ya + 2, zc), lit, only=(out, "up", "down"))
             else:
                 p, q = (6.5 if e0 < 9 else 57.5, ya, za), (6.5 if e0 < 9 else 57.5, yc, zc)
-                rib(b, p, q, (0, -1, -.9 if yc < ya else .9), RED(-.2), 5, 2, 0, side=RED(.3), clean=False)
+                rib(b, p, q, (0, -1, -.9 if yc < ya else .9), RED(-.2), 5, 2, 0, side=RED(.3), clean=False, back=RED(-.3))
 
 
 def web_paint(z0, z1, marks):
@@ -187,6 +188,11 @@ def stiff(x, y):
 
 def word(s, m="stencil", d=-.2):
     return lambda x, y: text(s, x, y, m, d)
+
+
+def eye_plate(x, y):
+    """A lifting hole in its doubler."""
+    return box(x, y, 7, 5, "railred", .9) + shade(x, y + 5, 7, 1, -.8) + box(x + 2, y + 1, 3, 3, "ink", 0) + box(x + 3, y + 3, 1, 1, "steel", .8)
 
 
 # ---- the cab -----------------------------------------------------------------------
@@ -215,7 +221,10 @@ def pod(b):
     A1, B1, D, C = (16, WT, -4), (4, WT, 8), (18, ROOF, 12), (7, ROOF, 23)
     A0, B0, D0, C0 = (16, WB, -4), (4, WB, 8), (20, PB, 12), (4, PB, 28)
     G, E1, E0 = (7, ROOF, CAB - 16), (4, WT, CAB), (4, PB, CAB)
-    b.box((14, PB, 16), (50, ROOF - 3, CAB - 18), DK(-2), only=("north", "east", "west"))
+    b.box((18, PB, 18), (46, ROOF - 3, CAB - 18), DK(-2), only=("north", "east", "west"))
+    for lo, hi in (((6, WB, 9), (58, WT, 20)), ((17, WB, -3), (47, WT, 9))):
+        b.box(lo, hi, RED(-.4), only=("north", "east", "west"), solid=False)
+    b.box((18, FT - 2, 14), (46, PB + 2, 27), DK(-1.6), only=("north", "east", "west"))
     chin = fill("graphite", .8) + shade(0, 0, 99, 1, -1)
 
     def upper(west):                                            # z 8 to 54, leaning in
@@ -226,7 +235,7 @@ def pod(b):
     def lower(west):                                            # z 8 to 54, y 61 down to 36
         X = lambda z, w: z - 8 if west else 46 - (z - 8) - w     # noqa: E731
         d = shade(X(31, 1), 0, 1, 23, -1.6) + shade(X(43, 1), 0, 1, 23, -1.6) + shade(X(31, 13), 23, 13, 1, -1.7) + shade(X(31, 13), 24, 13, 1, .5) + box(X(41 if west else 32, 2), 5, 2, 4, "char", -1) + box(X(41 if west else 32, 2), 5, 2, 1, "steel", .8)
-        return RED(0) + d + text("9T", X(46, 7), 10, "stencil", -.4) + shade(0, 18, 46, 7, -.3) + run(X(47, 1), 17, 6, "dirt", -.4)
+        return RED(0) + d + shade(0, 18, 46, 7, -.3) + run(X(47, 1), 17, 6, "dirt", -.4)
     for m in (False, True):
         def F(pts, paint, clean=True):
             facet(b, [M(p) for p in pts][::-1] if m else pts, paint, clean)
@@ -241,16 +250,16 @@ def pod(b):
         F([C0, E0, E1, B1, B0], lower(not m))
         K(A1, D, (-.7, .5, -1), RED(.2)), K(B1, C, (-1, .4, -.6), RED(.2)), K(E1, G, (-1, .6, .6), RED(.4))
         K(D, C, (-1, 1, -1), RED(.5)), K(C, G, (-1, .8, 0), RED(.5))
-        K(B0, C0, (-1, -.3, -.6), RED(.1))
+        K(B0, C0, (-1, -.3, -.6), RED(.1)), K(A0, D0, (-.6, -.6, -1), fill("graphite", 1.2))
         belt = RED(.3) + shade(0, 0, 99, 1, .7) + shade(0, 6, 99, 1, -.8)     # laid across: its length runs up the bar
         bv = RED(.3) + shade(0, 0, 1, 99, .5 if m else -.8) + shade(6, 0, 1, 99, -.8 if m else .5)
         h = (WB + WT) / 2
         K((16, h, -4), (4, h, 8), (-1, 0, -1), bv, w=7, side=RED(.6))
         x0, x1, d = (3, 5, "west") if not m else (59, 61, "east")
-        for z0, z1 in ((8, 30), (45, CAB + 1)):
+        for z0, z1 in ((7, 30), (45, CAB + 1)):
             b.box((x0, WB, z0), (x1, WT, z1), belt, only=(d, "up", "down", "south" if z1 > 40 else "south")).clean = True
         for z in (29, 45):                                       # grab rails, sill to screen height
-            b.box((x0 - 1 if not m else x1, PB + 4, z), (x0 if not m else x1 + 1, WT + 8, z + 1), fill("galv", .9), only=(d, "north", "south"), solid=False)
+            b.box((x0 - 1 if not m else x1, PB + 4, z), (x0 if not m else x1 + 1, WT + 8, z + 1), fill("galv", -.1), only=(d, "north", "south"), solid=False)
     front = glazing(15, wiper=((9, 7), (24, 7)))
     facet(b, [M(A1), A1, D, M(D)], front)
     facet(b, [M(D0), D0, A0, M(A0)], chin + louvre(None, 6, 18, 9) + box(None, 18, 14, 1, "steel", -1))
@@ -258,13 +267,11 @@ def pod(b):
     facet(b, [E1, M(E1), M(G), G], back)
     b.box((4, PB, CAB - 1), (60, WT, CAB), None, south=RED(-.2) + vseam(17, 37) + louvre(4, 8, 9, 12) + louvre(-4, 8, 9, 12) + shade(0, 18, 60, 9, -.4), solid=False).facet = "lrtb"
     lampbox = lambda x: box(x, 1, 9, 5, "ink", 0) + light(x + 1, 2, 3, 3, "sodium", 2) + light(x + 5, 2, 3, 3, "sodium", 1)      # noqa: E731
-    b.box((15, WB, -5), (49, WT, -3), RED(.3), only=("north", "up", "down"), north=RED(.3) + shade(0, 0, 99, 1, .7) + shade(0, 6, 99, 1, -.8) + lampbox(1) + lampbox(24) + text("07", 14, 1, "stencil", 0)).clean = True
+    b.box((14, WB, -5), (50, WT, -3), RED(.3), only=("north", "up", "down"), north=RED(.3) + shade(0, 0, 99, 1, .7) + shade(0, 6, 99, 1, -.8) + lampbox(2) + lampbox(25) + text("07", 15, 1, "stencil", 0)).clean = True
     rib(b, D, M(D), (0, .8, -1), RED(.5)), rib(b, G, M(G), (0, 1, .5), RED(.5))
-    roof = RED(.2) + hseam(17) + bolts(y=20, pitch=6)
+    roof = RED(.2) + hseam(20) + eye_plate(3, 14) + eye_plate(-10, 14)
     facet(b, [D, C, G, M(G), M(C), M(D)], roof)
     b.box((23, ROOF, 24), (41, ROOF + 3, 34), DK(.4), up=DK(.5) + louvre(2, 2, 14, 6))
-    for x in (12, 50):                                           # the pod lifts off by two eyes
-        lug(b, x, ROOF, 30, "z", "char", 1)
     # four rubber blocks and a dark subframe between pod and frame
     b.box((9, FT - 1, 26), (55, PB + 1, CAB - 2), DK(-1.2), side=DK(-1.2) + box(2, 0, 6, 4, "rubber", 1.4) + box(-3, 0, 6, 4, "rubber", 1.4), only=("east", "west", "north", "south"))
 
@@ -286,20 +293,23 @@ def engine(b, z0):
         at_ = lambda r, k=0, z=zc: (32 + e[0] * r + low[0] * k, 34 + e[1] * r + low[1] * k, z)     # noqa: E731
         hd = fill("iron", .5) + Paint(lambda f: [add(f, x, y, -1.5 if x % pitch == 0 else 0) for x in range(f.w) for y in range(f.h)] and None) + bolts(y=2, pitch=4, start=2)
         place(b, at_(13), t, e, L, 14, 14, out=hd, back=hd, left=fill("iron", .3), right=fill("iron", .3))
-        lid = fill("alu", .9) + shade(0, 0, 9, 1, .5) + shade(0, 3, 9, 1, -.9)
+        lid = fill("alu", .2) + shade(0, 0, 12, 1, .5) + shade(0, 3, 12, 1, -.9)
         for k in range(n):
-            place(b, at_(22, 0, z0 + pitch * (k + .5)), t, e, 6, 4, 12, out=lid, back=lid, left=lid, right=lid,
-                  top=fill("alu", .9) + box(2, 2, 2, 2, "char", .3) + box(2, 8, 2, 2, "char", .3) + shade(0, 11, 6, 1, -.7))
+            place(b, at_(22, 0, z0 + pitch * (k + .5)), t, e, 6, 4, 12, True, out=lid, back=lid, left=lid, right=lid,
+                  top=fill("alu", .2) + shade(0, 0, 6, 1, .6) + shade(0, 11, 6, 1, -1) + shade(1, 2, 1, 1, -1.4) + shade(4, 2, 1, 1, -1.4) + shade(1, 8, 1, 1, -1.4) + shade(4, 8, 1, 1, -1.4) + shade(2, 4, 2, 3, .7))
         man = fill("rust", .2) + Paint(lambda f: [add(f, x, y, (-1.3 if x % pitch in (0, 1) else .3)) for x in range(f.w) for y in range(f.h)] and None) + shade(0, 0, 99, 1, .7)
         place(b, at_(15, 9.5, zc + 3), t, e, L + 6, 4, 5, out=man, top=fill("rust", .5), left=fill("rust", 0), right=fill("rust", 0))
 
 
 def silencers(b, z0, z1):
+    first = len(b.boxes)
     for x in (17, 47):
-        band = lambda a, L=z1 - z0: ("char", .4) if a in (4, 5, L - 6, L - 5) else ("steel", -.7 + .5 * noise(a, x, 5, 3)) if a > 7 else ("rust", .3)      # noqa: E731
+        band = lambda a, L=z1 - z0: ("char", .4) if a in (4, 5, L - 6, L - 5) else ("steel", -.8 + .4 * noise(a, x, 5, 3)) if a > 4 else ("rust", 0)      # noqa: E731
         end = fill("steel", -.9) + smudge(7, 7, 7, 7, -1.2)
         hcyl(b, "z", (46, x), 7, z0, z1, band, (end, end), n=8)
         b.box((x - 3, 50, z1 - 9), (x + 3, WT + 1, z1 - 4), fill("rust", -.4) + shade(0, 0, 9, 2, -1), only=("north", "south", "east", "west", "up"), up=fill("oil", -1.4) + painters.frame("rust", .3, 1))
+    for q in b.boxes[first:]:
+        q.clean = True
     cab = DK(.5) + door(2, 1, 9, 8) + door(12, 1, 9, 8, False) + box(14, 3, 3, 3, "stencil", 0) + box(15, 4, 1, 1, "ink", 0)
     b.box((16, 30, z0 + 1), (48, 41, z1 - 1), DK(.4), east=cab, west=cab, up=DK(-.6))
 
@@ -308,8 +318,17 @@ def drum(m, b, z, y=42, r=17):
     """The cooling drum: radiator cores round an octagon, a fan drawing through each end. It passes clean
     through the frame, and its ends stand proud of it."""
     L = 58
-    core = lambda a: ("char", .9) if a in (0, 1, 2, L - 3, L - 2, L - 1) else ("char", -.2) if a in (3, L - 4) else ("graphite", 1.5 if a % 3 == 0 else -.6)      # noqa: E731
-    hcyl(b, "x", (y, z), r, 3, 3 + L, core, n=8)
+    def core(f):                                                 # fins between two flanges
+        for i in range(f.w):
+            e = min(i, f.w - 1 - i)
+            f.rect(i, 0, 1, f.h, T("char", .9) if e < 3 else T("char", -.2) if e == 3 else T("graphite", 1.5 if i % 3 == 0 else -.6))
+    _fill(b, (3, y - r, z - r), (61, y + r, z + r), "x")
+    for k in range(8):                                           # each plate laps the next, so no light shows at the joints
+        e = (0, math.cos(math.pi * k / 4), math.sin(math.pi * k / 4))
+        u = _cross(e, (1, 0, 0))
+        place(b, (32, y + e[1] * (r - .5), z + e[2] * (r - .5)), (1, 0, 0), u, L, 15, 1, True, out=Paint(core))
+        for x in (5, 59):                                        # the inside of the casing, seen past the blades
+            place(b, (x, y + e[1] * (r - 1.5), z + e[2] * (r - 1.5)), (1, 0, 0), u, 4, 15, 1, back=DK(-2.4)).raw = True
 
     def casing(f):
         c = f.w / 2
@@ -324,21 +343,23 @@ def drum(m, b, z, y=42, r=17):
             t = math.pi * (k + .5) / 4
             f.set(int(c + 16.3 * math.cos(t)), int(c + 16.3 * math.sin(t)), T("steel", .9))
 
-    def guard(f):
+    def blades(f, n=5):
+        """Five broad swept blades and a cast hub over the dark inside of the casing."""
         c = f.w / 2
         for j in range(f.h):
             for i in range(f.w):
                 dx, dy = i + .5 - c, j + .5 - c
                 q = math.hypot(dx, dy)
-                on = q < 3.2 or abs(q - 8.5) < .55 or (min(abs(dx), abs(dy)) < .9 and q < 13.6)
-                f.set(i, j, T("steel", .2 if q < 3.2 or dy < 0 else -.5) if on else None)
-    for d, x0, xf, xb, hand in (("west", 3, 7, 9, 1), ("east", 60, 56, 54, -1)):
-        lo, hi = (y - r, z - r), (y + r, z + r)
-        b.box((x0, lo[0], lo[1]), (x0 + 1, hi[0], hi[1]), None, solid=False, **{d: round_cap(Paint(casing), r + .2, 8)}).facet = "lrtb"
-        b.box((xb, lo[0] + 1, lo[1] + 1), (xb + 1, hi[0] - 1, hi[1] - 1), None, solid=False, **{d: fill("ink", 0)}).facet = "lrtb"
-        b.box((x0 + (1 if d == "west" else -1), y - 14, z - 14), (x0 + (2 if d == "west" else 0), y + 14, z + 14), None, solid=False, **{d: Paint(guard)}).facet = "lrtb"
-        f = m.part("fan_" + d, anim=anim("spin", (32, y, z), (1, 0, 0), "work", scale=400 * hand))
-        f.box((xf, y - 14, z - 14), (xf + 1, y + 14, z + 14), None, solid=False, **{d: fan("steel", .1, 9)}).facet = "lrtb"
+                k = ((math.atan2(dy, dx) / math.tau + q * .012) * n + .1) % 1
+                f.set(i, j, None if q > 13.9 else T("char", 1.5 if dy < -.6 else .8) if q < 3.7 else T("ink", 0) if k > .55 else T("steel", 0 if k < .3 else -1.2))
+    hole = round_cap(fill("ink", 0), r, 8)
+    for d, x0, s in (("west", 3, 1), ("east", 60, -1)):
+        def disc(part, at_, k, paint):
+            q = part.box((at_, y - k, z - k), (at_ + 1, y + k, z + k), None, solid=False, **{d: paint})
+            q.facet, q.clean, q.plain = "lrtb", True, True
+        disc(b, x0, r, round_cap(Paint(casing), r + .2, 8))
+        disc(m.part("fan_" + d, anim=anim("spin", (32, y, z), (1, 0, 0), "work", scale=400 * s)), x0 + s, 14, Paint(blades))
+        disc(b, x0 + 2 * s, r, hole)
 
 
 def coupler(b, z0, z1):
@@ -347,8 +368,8 @@ def coupler(b, z0, z1):
     lo, hi = min(z0, z1 - 6 * s), max(z0, z1 - 6 * s)
     b.box((29, 24, lo), (35, 30, hi), fill("iron", .2), only=("up", "down", "east", "west"))
     lo, hi = min(z1 - 6 * s, z1), max(z1 - 6 * s, z1)
-    k = fill("iron", .5) + shade(0, 0, 9, 1, .7) + box(4, 2, 2, 7, "oil", 0)
-    b.box((27, 22, lo), (37, 32, hi), fill("iron", .4), north=k, south=k, up=fill("iron", .8) + box(4, 2, 2, 2, "steel", .5))
+    k = fill("iron", 0) + shade(0, 0, 9, 1, .7) + box(3, 2, 2, 6, "oil", 0)
+    b.box((28, 23, lo), (36, 32, hi), fill("iron", -.2), north=k, south=k, up=fill("iron", .2) + box(3, 2, 2, 2, "steel", 0))
 
 
 # ---- the two vehicles --------------------------------------------------------------
@@ -356,31 +377,39 @@ def loco():
     m = Model("locomotive", (2, 6), "none", res=32, contact=0, pose={"work": .3}, overhang=True)
     b = m.part("body")
     bogie(m, b, 48, "axle_a"), bogie(m, b, 150, "axle_b")
-    N, S = 14, 196
+    N, S = 28, 196
     fuel = lambda x, y: box(x, y, 7, 6, "char", .2) + box(x + 2, y + 1, 3, 3, "steel", .4) + run(x + 3, y + 6, 6, "oil")      # noqa: E731
-    marks = [(z, 2, 2, stiff) for z in (70, 128, 184)] + [(84, 11, 24, word("DIESEL")), (111, 10, 7, fuel), (134, 4, 12, word("62T")), (172, 4, 8, word("07"))]
-    girders(b, [(N + 12, FB), (72, FB), (80, BELLY), (120, BELLY), (128, FB), (S, FB)], N, S, web_paint(N, S, marks))
-    b.box((9, 25, 20), (55, 30, 192), DK(-.8), up=DK(-.2) + grate(), only=("up", "north", "south"))
+    marks = [(z, 2, 2, stiff) for z in (70, 128)] + [(84, 11, 24, word("DIESEL")), (111, 10, 7, fuel), (181, 4, 8, word("07")), (131, 4, 12, word("62T")), (31, 3, 12, lambda x, y: recess(x, y, 12, 6, "ink", 0) + box(x, y + 5, 12, 1, "steel", -.2))]
+    girders(b, [(N, FB), (72, FB), (80, BELLY), (120, BELLY), (128, FB), (S, FB)], N, S, web_paint(N, S, marks), (147, 175))
+    b.box((9, 25, 24), (55, 30, 192), DK(-.8), up=DK(-.2) + grate(), only=("up", "south"))
+    nose = RED(0) + shade(0, 0, 99, 1, .8) + shade(0, 1, 99, 1, .3) + shade(0, 2, 99, 2, -.8) + shade(0, 11, 99, 1, .5)
+    for w in (1, -1):
+        k = 32 - w * 20
+        place(b, (k + w * 1.4, 28, 20 + 1.4), unit((-1, 0, w)), (0, 1, 0), 23, 12, 4, out=nose + bolts(y=5, pitch=7), top=RED(.2), foot=RED(-.8), clean=True)
+    b.box((20, FB, 12), (44, FT, 17), RED(-.8), north=nose + box(None, 1, 18, 10, "char", -.8), up=RED(.2))
     b.box((9, 15, 80), (55, 25, 120), DK(.1), only=("north", "south"))
     b.box((4, FB, 191), (60, FT, S), RED(.1), south=RED(.1) + shade(0, 0, 99, 1, .7) + bolts(y=2, pitch=7) + light(4, 5, 4, 3, "red", 0) + light(-5, 5, 4, 3, "red", 0) + box(20, 0, 16, 12, "char", -.6))
     # draft gear and a rail plough tucked back under the chin
-    b.box((22, 23, 2), (42, 33, 22), DK(.1), up=DK(.3) + bolts(x=2, pitch=5) + bolts(x=-3, pitch=5))
-    b.box((9, 23, 19), (55, 33, 24), DK(-.3), only=("north", "up"))
-    blade = fill("steel", -1) + shade(0, 0, 60, 1, .8) + bolts(y=3, pitch=9) + box(0, -2, 60, 1, "steel", .7) + shade(0, 5, 60, 5, -.5)
-    facet(b, [(54, 23, 14), (10, 23, 14), (6, 17, 17), (12, 12, 19), (52, 12, 19), (58, 17, 17)][::-1] if False else [(56, 13, 20), (8, 13, 20), (8, 23, 13), (56, 23, 13)], blade, False)
+    b.box((24, 23, 4), (40, 32, 13), DK(.1), up=DK(.4) + bolts(x=2, pitch=4) + bolts(x=-3, pitch=4))
+    blade = DK(.4) + shade(0, 0, 60, 1, .8) + bolts(y=3, pitch=9, start=6) + box(0, -1, 60, 1, "steel", .6) + box(0, -2, 60, 1, "steel", -.4)
+    u = unit((0, -10, 5))
+    place(b, (32, 17, 15.5), (1, 0, 0), tuple(-k for k in u), 34, 10, 2, out=DK(-1), back=blade, left=DK(0), right=DK(0), top=DK(.6))
+    b.box((17, 14, 18), (47, 22, 24), DK(-.8), only=("east", "west", "down"))
+    step = Paint(lambda f: [f.set(i, j, T("galv", -.2) if j == f.h - 1 or i in (0, f.w - 1) else None) for i in range(f.w) for j in range(f.h)] and None)
+    for x, d in ((4, "west"), (59, "east")):                     # a stirrup under the cab door
+        b.box((x, 15, 31), (x + 1, FB, 44), None, solid=False, **{d: step}).facet = "lrtb"
     pod(b)
-    coupler(b, 2, -14), coupler(b, S, 210)
+    coupler(b, 4, -14), coupler(b, S, 210)
     # the spine, bolted up from two lengths, and its fold down to the headstock
     sp = RED(.1) + shade(0, 0, 999, 1, .7) + shade(0, 6, 999, 1, -.8) + bolts(y=3, x=None, pitch=999, start=4)
-    side = lambda s: sp + text(s, 30, 1, "stencil", -.2)         # noqa: E731
-    b.box((26, WB, CAB), (38, WT, 178), RED(.1), up=RED(.2) + hseam(21, 101) + bolts(x=1, pitch=8, start=6) + bolts(x=-2, pitch=8, start=6), west=side("LIFT 62T"), east=side("LIFT 62T"), down=RED(-.6))
+    def side(out):                                               # z 54 to 178
+        X = lambda z, w: z - CAB if out == "west" else 178 - z - w      # noqa: E731
+        return sp + eye_plate(X(66, 7), 1) + eye_plate(X(106, 7), 1)
+    b.box((26, WB, CAB), (38, WT, 178), RED(.1), up=RED(.2) + bolts(x=1, pitch=8, start=6) + bolts(x=-2, pitch=8, start=6), west=side("west"), east=side("east"), down=RED(-.6))
     for z in (CAB, 116):
         b.box((24, WB - 1, z), (40, WT + 1, z + 4), RED(.4), up=RED(.4) + bolts(y=1, pitch=4), side=RED(.3) + bolts(x=1, pitch=3))
-    rib(b, (32, WT, 178), (32, 45, 194), (0, 1, 1), RED(.2) + bolts(x=1, pitch=5) + bolts(x=-2, pitch=5), 12, 7, 0, side=RED(.1), clean=False)
-    rib(b, (32, 54, 175), (32, 42, 187), (0, -1, -1), RED(-.6), 12, 1, 1, clean=False)
+    rib(b, (32, WT, 178), (32, 45, 194), (0, 1, 1), RED(.2) + bolts(x=1, pitch=5) + bolts(x=-2, pitch=5), 12, 7, 0, side=RED(.1), clean=False, back=RED(-.6))
     b.box((26, FT, 187), (38, 45, 194), RED(.1), south=RED(.1) + bolts(y=8, pitch=4))
-    for z in (84, 140):
-        lug(b, 31, WT, z, "z", "char", 1, 8)
     engine(b, 64)
     silencers(b, 118, 141)
     drum(m, b, 161)
@@ -388,12 +417,20 @@ def loco():
 
 
 def ore(seed=0):
-    """Broken ore, lit lumps over dark gaps."""
+    """Broken ore: lumps two to four across, each lit on top and dark beneath, a few of them rusty."""
     def fn(f):
         for y in range(f.h):
             for x in range(f.w):
-                k = h01((x + (y // 3) % 2) // 3, y // 3, seed)
-                f.set(x, y, T("rust" if k > .78 else "stone", 2.6 * (noise(x, y, 3.2, seed) - .5) + (1.1 if k > .7 and (x + (y // 3) % 2) % 3 == 0 and y % 3 == 0 else 0) - .9))
+                best = None
+                for cy in range(y // 4 - 1, y // 4 + 2):
+                    for cx in range(x // 4 - 1, x // 4 + 2):
+                        px, py = 4 * cx + 3.5 * h01(cx, cy, seed), 4 * cy + 3.5 * h01(cx, cy, seed + 1)
+                        q = math.hypot(x - px, y - py)
+                        if best is None or q < best[0]:
+                            best = q, cx, cy, y - py
+                q, cx, cy, dy = best
+                k = 1.5 * (h01(cx, cy, seed + 2) - .5) + (.7 if dy < -.6 else -.6 if dy > 1 else 0) - (1.1 if q > 2.6 else 0)
+                f.set(x, y, T("rust" if h01(cx, cy, seed + 3) > .86 else "stone", k - .5))
     return Paint(fn)
 
 
@@ -408,14 +445,14 @@ def wagon():
     b.box((9, 15, 58), (55, 25, 102), DK(.1), only=("north", "south"))
     coupler(b, Z0, -18), coupler(b, Z1, 178)
     inside = lambda n: fill("rust", -.7) + ribs(18, 2, .4, start=12) + shade(0, 12, 200, 20, -.6)      # noqa: E731
-    outline = [(Z0, 34), (Z1, 34), (Z1, WT - c), (Z1 - c, WT), (Z0 + c, WT), (Z0, WT - c)]
+    outline = [(Z0 + 1, 33), (Z1 - 1, 33), (Z1 - 1, WT - c - 3), (Z1 - c, WT - 4), (Z0 + c, WT - 4), (Z0 + 1, WT - c - 3)]
     rim, lit = RED(.2), RED(.2) + shade(0, 0, 999, 1, .7) + shade(0, 6, 999, 1, -.9)
     for out, inn, x, r0, r1, p0, p1 in (("west", "east", 8, 4, 12, 5, 8), ("east", "west", 56, 52, 60, 56, 59)):
         panel = RED(-.4) + shade(0, 7, 999, 2, -1) + run(60, 9, 9) + run(101, 9, 12) + run(31, 9, 8) + smudge(80, 27, 90, 8, -.5)
         plate_x(b, x, outline, panel, out), plate_x(b, 11 if out == "west" else 53, outline, inside(0), inn)
         b.box((r0, WB, Z0 + c), (r1, WT, Z1 - c), lit, up=RED(.3) + bolts(x=2, pitch=9) + bolts(x=-3, pitch=9), only=("up", "east", "west", "down"))
         for za, zb, n in ((Z0 + c, Z0, -1), (Z1 - c, Z1, 1)):
-            rib(b, ((r0 + r1) / 2, WT, za), ((r0 + r1) / 2, WT - c, zb), (0, 1, n), RED(.2), 8, 7, 0, side=RED(.1), clean=False)
+            rib(b, ((r0 + r1) / 2, WT, za), ((r0 + r1) / 2, WT - c, zb), (0, 1, n), RED(.2), 8, 7, 0, side=RED(.1), back=RED(-.6))
             b.box((r0, FT, min(zb, zb - n * 7)), (r1, WT - c, max(zb, zb - n * 7)), RED(.1), only=(out, inn, "north", "south"))
         for z in range(14, 144, 18):
             b.box((p0, FT, z), (p1, WB, z + 4), RED(.1), only=(out, "north", "south"))
@@ -423,14 +460,19 @@ def wagon():
         d, i = ("north", "south") if s > 0 else ("south", "north")
         end = RED(0) + bolts(y=2, pitch=8) + ribs(10, 2, .5, start=9)
         b.box((12, FT, min(z, z + s * 4)), (52, WT - c, max(z, z + s * 4)), None, **{d: end, i: inside(0)})
-        rib(b, (32, WT, z + s * c), (32, WT - c, z), (0, 1, -s), RED(.1) + ribs(10, 2, .5, start=9), 40, 4, 0, clean=False)
+        hs = RED(.1) + shade(0, 0, 99, 1, .7) + bolts(y=2, pitch=7) + box(18, 0, 20, 12, "char", -.6)
+        b.box((4, FB, min(z, z + s * 4)), (60, FT, max(z, z + s * 4)), hs, only=(d, i, "up", "down", "east", "west"), up=RED(.1), east=RED(.1), west=RED(.1), **{i: RED(-.8)})
+        b.box((12, WB, min(z + s * c, z + s * (c + 6))), (52, WT, max(z + s * c, z + s * (c + 6))), RED(.1), only=("up", i, "down"), up=RED(.3) + bolts(y=2, pitch=9, start=4))
+        rib(b, (32, WT, z + s * c), (32, WT - c, z), (0, 1, -s), RED(.1) + ribs(10, 2, .5, start=9), 40, 4, 0)
         rib(b, (32, WT - 5, z + s * (c + 3)), (32, WT - c - 3, z + s * 3), (0, -1, s), fill("rust", -.8), 40, 1, 1, clean=False)
     b.box((12, FT, Z0 + 4), (52, FT + 1, Z1 - 4), None, up=fill("rust", -.9) + hseam(40, 80, 120) + smudge(20, 84, 40, 90, -.8))
-    for x in (4, 59):                                            # rungs on the corner posts
-        ladder_at(b, (x - (x == 4), 20, 5 if x > 30 else 148), (x + 1 + (x == 59) - (x == 4), 58, 12 if x > 30 else 155), "galv", .3) if False else None
+    step = Paint(lambda f: [f.set(i, j, T("galv", -.2) if j == f.h - 1 or i in (0, f.w - 1) else None) for i in range(f.w) for j in range(f.h)] and None)
+    for x, d, z in ((4, "west", 148), (59, "east", 0)):          # a stirrup and a hand hold on opposite corners
+        b.box((x, 15, z), (x + 1, FB, z + 12), None, solid=False, **{d: step}).facet = "lrtb"
+        b.box((x - 1 if x < 9 else x + 1, 38, z + 5), (x if x < 9 else x + 2, 47, z + 6), fill("galv", -.1), only=(d, "north", "south"), solid=False)
     load = m.part("load")
     for k, (z0, z1) in enumerate(((14, 80), (80, 146))):
-        heap(load, 12, z0, 52, z1, 46, 10, k)
+        heap(load, 12, z0, 52, z1, 47, 14, k)
     return m
 
 

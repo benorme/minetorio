@@ -1,0 +1,105 @@
+{
+ "name": "sheet-24",
+ "title": "Field Plant: review sheet 24 (items 158 to 160)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Rail signals (pick one pair): the ordinary signal at green, amber and red",
+   "same": true,
+   "items": [
+    {
+     "n": 158,
+     "slug": "fp-signals-d",
+     "key": "rail-signal",
+     "name": "Signals: plain main-line",
+     "note": "Main-line colour-light signal; the burning lamp lights its own hood",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    },
+    {
+     "n": 159,
+     "slug": "fp-signals-e",
+     "key": "rail-signal",
+     "name": "Signals: heavy freight hoods",
+     "note": "Freight-line colour light; three deep visors, hung toward its train",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    },
+    {
+     "n": 160,
+     "slug": "fp-signals-f",
+     "key": "rail-signal",
+     "name": "Signals: street traffic light",
+     "note": "Three-section traffic light; the same light shows small on its back",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "title": "The chain signal of each pair",
+   "same": true,
+   "items": [
+    {
+     "n": 158,
+     "slug": "fp-signals-d",
+     "key": "rail-chain-signal",
+     "name": "Chain signal: plain main-line",
+     "note": "The same signal, a smaller second head below: this one and the next",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    },
+    {
+     "n": 159,
+     "slug": "fp-signals-e",
+     "key": "rail-chain-signal",
+     "name": "Chain signal: heavy freight hoods",
+     "note": "The same black head twice on one post, a step apart, always agreeing",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    },
+    {
+     "n": 160,
+     "slug": "fp-signals-f",
+     "key": "rail-chain-signal",
+     "name": "Chain signal: street traffic light",
+     "note": "The same light twice, side by side on a short cross arm",
+     "shapes": [
+      0,
+      1,
+      2
+     ]
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-signals-d/sheets/junction.png",
+     "caption": "158 at a junction, by day and by night"
+    },
+    {
+     "file": "local/art-directions/fp-signals-e/sheets/junction.png",
+     "caption": "159 at a junction, by day and by night"
+    },
+    {
+     "file": "local/art-directions/fp-signals-f/sheets/junction.png",
+     "caption": "160 at a junction, by day and by night"
+    }
+   ]
+  }
+ ]
+}

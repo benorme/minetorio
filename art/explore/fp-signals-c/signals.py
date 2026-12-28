@@ -75,12 +75,13 @@ def lens(a, ring):
 
 
 def spill(a, x0, z0, x1, z1):
-    """Light on the foot below the slots."""
+    """Light on the foot below each slot, spreading as it goes."""
     def fn(f):
         for y in range(f.h):
             for x in range(f.w):
                 dx, dy = max(x0 - x, x - x1 + 1, 0), max(z0 - y, y - z1 + 1, 0)
-                if (dx == 0) != (dy == 0) and dx + dy < 3 and (min(x - x0, x1 - 1 - x) if dy else min(y - z0, z1 - 1 - y)) >= dx + dy + 1:
+                off = abs(x + .5 - (x0 + x1) / 2) if dy else abs(y + .5 - (z0 + z1) / 2)
+                if (dx == 0) != (dy == 0) and dx + dy < 3 and off < 3 + dx + dy:
                     f.set(x, y, (a, 2 - dx - dy, 1))
     return Paint(fn)
 
@@ -154,7 +155,9 @@ def chain():
     turn = ("y", 45, (16, 0, 16))
     b.box((10, 0, 12), (22, 4, 20), CHANNEL, up=fill("char", .4), only=("up", "north", "south"), rot=turn, solid=False).clean = True
     y = top_of(1) - CAP                                          # from the short one's cap to the tall one's strap
-    b.box((11, y, 14), (21, y + 4, 18), fill("railred", .3), up=fill("char", .6), only=("up", "down", "north", "south"), rot=turn, solid=False).clean = True
+    b.box((11, y, 14), (21, y + 4, 18), fill("railred", .3), up=fill("char", .6), only=("up", "north", "south"), rot=turn, solid=False).clean = True
+    belt = fill("railred", .3) + bolts(y=1, pitch=13, start=1)
+    b.box((16, y, 0), (32, y + 4, 16), belt, up=fill("char", .7), down=fill("char", -.5)).clean = True    # its clamp: marks the tall column from every side
     return m
 
 

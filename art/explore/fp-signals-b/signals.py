@@ -9,7 +9,7 @@ import math
 import painters
 from kit import Model
 from kit.paint import Paint
-from painters import NOTHING, T, add, bolts, box, door, fill, h01, shade, smudge, text
+from painters import NOTHING, T, add, door, fill, h01, shade, smudge, text
 from shapes import sheet
 
 painters.PAINT.add("railred")                                    # it weathers like the other paints

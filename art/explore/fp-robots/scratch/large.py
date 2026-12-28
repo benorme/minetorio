@@ -16,7 +16,7 @@ def under(k):
     return R.Ortho((2 * k, 0, 2 * k), (-k, -2 * k, k), (1, -1, -1))
 
 
-VIEWS = [("front corner", R.iso(K), 10), ("front, other corner", R.iso(K), 6), ("rear corner", R.iso(K), 2), ("from below, front", under(K), 0), ("above, north up", R.top(S), 0),
+VIEWS = [("front corner", R.iso(K), 4), ("front, other corner", R.iso(K), 8), ("rear corner", R.iso(K), 0), ("from below, front", under(K), 0), ("above, north up", R.top(S), 0),
          ("from straight below", R.Ortho((S, 0, 0), (0, 0, -S), (0, -1, 0)), 0), ("front", R.Ortho((-S, 0, 0), (0, -S, 0), (0, 0, -1)), 0), ("side", R.Ortho((0, 0, S), (0, -S, 0), (-1, 0, 0)), 0)]
 ROWS = [("logistic-robot", 0, {"progress": 0}, "Logistic, empty"), ("logistic-robot", 3, None, "Logistic, loaded"), ("construction-robot", 0, None, "Construction"), ("construction-robot", 0, {"progress": 1}, "Construction, arms down")]
 W, H = 400, 360

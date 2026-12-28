@@ -1,0 +1,2 @@
+[{"title": "Rail", "models": ["locomotive", "cargo-wagon", "fluid-wagon", "straight-rail"]},
+ {"title": "Fluids and refining", "models": ["pump", "pipe", "storage-tank"]}]
