@@ -663,21 +663,11 @@
   {
    "key": "artillery-wagon",
    "family": "Rail",
-   "status": "choices",
-   "design": "fp-wagon-artillery",
-   "n": 162,
-   "sheet": "sheet-25",
-   "said": "162 rejected - the whole wagon should be military themed, not just the gun (2026-12-28)",
-   "choices": [
-    "fp-wagon-artillery-a",
-    "fp-wagon-artillery-b",
-    "fp-wagon-artillery-c"
-   ],
-   "numbers": [
-    181,
-    182,
-    183
-   ]
+   "status": "approved",
+   "design": "fp-wagon-artillery-c",
+   "n": 183,
+   "sheet": "sheet-29",
+   "said": "183 rail gun approved (2026-12-28)"
   },
   {
    "key": "roboport",
