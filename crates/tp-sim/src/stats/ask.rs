@@ -24,8 +24,11 @@ pub enum Kind {
 }
 /// What takes pollution in, by key.
 pub const TAKERS: [&str; 3] = ["tiles", "trees", "nests"];
+/// The key of the first of them, beyond every prototype.
+pub const TAKER: u32 = 1 << 16;
 /// The key of what accumulators took and gave.
 pub const STORE: u32 = u32::MAX;
+pub const STORES: &str = "accumulators";
 /// The span that is everything since the beginning.
 pub const ALL: usize = RINGS;
 
@@ -207,6 +210,7 @@ impl Stats {
         let place = |sort: Count, key: u32| {
             let n = self.qualities as u32;
             let items = matches!(sort, Count::Made | Count::Used);
+            let key = if matches!(sort, Count::Taken) { TAKER + key } else { key };
             let (key, grade) = if items { (key / n, (key % n) as u8) } else { (key, u8::MAX) };
             let grade = match q.quality {
                 Grade::Only(g) if items && g.0 != grade => return None,
