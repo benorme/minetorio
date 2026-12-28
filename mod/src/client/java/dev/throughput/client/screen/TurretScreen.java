@@ -68,6 +68,6 @@ final class TurretScreen extends MachineScreen {
 			y += 14;
 		}
 
-		runs(ui, d, facts(ui, d, p, y, POWER));
+		runs(ui, d, facts(ui, d, p, y));
 	}
 }

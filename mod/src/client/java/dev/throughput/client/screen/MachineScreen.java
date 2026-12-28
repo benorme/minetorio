@@ -5,13 +5,14 @@ import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
+import java.util.stream.IntStream;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
 /** Works for anything: how far it is, every inventory it has, and every fact the core reports. */
 class MachineScreen extends SimScreen {
 	/** What the statistics of its network show better. */
-	static final int[] POWER = {Layout.FACT_NET_SATISFACTION, Layout.FACT_NET_DEMAND, Layout.FACT_NET_SUPPLY, Layout.FACT_NET_STORED, Layout.FACT_NET_CAPACITY};
+	private static final int[] POWER = {Layout.FACT_NET_SATISFACTION, Layout.FACT_NET_DEMAND, Layout.FACT_NET_SUPPLY, Layout.FACT_NET_STORED, Layout.FACT_NET_CAPACITY};
 
 	MachineScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
@@ -19,7 +20,7 @@ class MachineScreen extends SimScreen {
 
 	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
-		runs(ui, d, facts(ui, d, p, blocks(d.inventories(), progress(ui, d, 0)), POWER));
+		runs(ui, d, facts(ui, d, p, blocks(d.inventories(), progress(ui, d, 0))));
 	}
 
 	/** How far it is with what it does. */
@@ -44,9 +45,9 @@ class MachineScreen extends SimScreen {
 		return y + 11;
 	}
 
-	/** A line for each fact, or two where the value does not fit beside its label. */
+	/** A line for each fact but those {@code without}, or two where the value does not fit beside its label. */
 	static int facts(Ui ui, EntityDetail d, Protos p, int y, int... without) {
-		for (Facts.Line l : Facts.lines(d, ThroughputClient.sim(), p, without)) {
+		for (Facts.Line l : Facts.lines(d, ThroughputClient.sim(), p, IntStream.concat(IntStream.of(POWER), IntStream.of(without)).toArray())) {
 			boolean fits = ui.font.width(l.label()) + 6 + ui.font.width(l.value()) <= INNER;
 			ui.fact(0, y + 1, INNER, l.label(), fits ? l.value() : "");
 			y += 10;

@@ -8,14 +8,12 @@ import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.IntStream;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
 /** A drill: what it digs, how much of each kind is left, and where that goes. */
 final class DrillScreen extends MachineScreen {
-	private static final int[] HIDDEN = IntStream.concat(IntStream.of(POWER), IntStream.of(Layout.FACT_ORE, Layout.FACT_ORE_LEFT, Layout.FACT_ORE_KIND,
-			Layout.FACT_ORE_KIND_LEFT)).toArray();
+	private static final int[] HIDDEN = {Layout.FACT_ORE, Layout.FACT_ORE_LEFT, Layout.FACT_ORE_KIND, Layout.FACT_ORE_KIND_LEFT};
 
 	DrillScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);

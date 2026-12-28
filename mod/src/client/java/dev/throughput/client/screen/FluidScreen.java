@@ -8,7 +8,6 @@ import dev.throughput.sim.Action;
 import dev.throughput.world.SimMenu;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.IntStream;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
@@ -17,9 +16,6 @@ final class FluidScreen extends MachineScreen {
 	FluidScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
 	}
-
-	/** Facts shown elsewhere. */
-	private static final int[] HIDDEN = IntStream.concat(IntStream.of(POWER), IntStream.of(Layout.FACT_PUMP_FILTER)).toArray();
 
 	private static String units(long v) {
 		double u = v / 65536.0;
@@ -69,7 +65,7 @@ final class FluidScreen extends MachineScreen {
 			y += 3;
 		}
 
-		runs(ui, d, facts(ui, d, p, blocks(d.inventories(), y), HIDDEN));
+		runs(ui, d, facts(ui, d, p, blocks(d.inventories(), y), Layout.FACT_PUMP_FILTER));
 	}
 
 	/** The one fluid it may move. An offshore pump has no say. */

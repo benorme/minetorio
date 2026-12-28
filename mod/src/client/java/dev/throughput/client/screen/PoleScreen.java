@@ -38,6 +38,6 @@ final class PoleScreen extends MachineScreen {
 			ui.button(0, 0, INNER, "Electricity statistics", "What its network makes, uses and stores", () -> statistics(d));
 		}
 
-		facts(ui, d, p, network ? 19 : 0, POWER);
+		facts(ui, d, p, network ? 19 : 0);
 	}
 }
