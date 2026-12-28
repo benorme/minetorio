@@ -22,6 +22,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -221,6 +222,12 @@ public final class WorldSync {
 		}
 	}
 
+	/** Whether something is only what grows on the ground, and goes with it when a floor or landfill is laid. */
+	static boolean grows(BlockState s) {
+		return !s.isAir() && s.getFluidState().isEmpty()
+				&& (s.canBeReplaced() || s.getBlock() instanceof VegetationBlock || s.is(Blocks.MOSS_CARPET) || s.is(Blocks.PALE_MOSS_CARPET));
+	}
+
 	/** Puts right the ground of tiles that have become others since it was laid. */
 	private void ground(int surface, ServerLevel level, LevelChunk chunk, Tiles tiles, GroundMark laid, int stamp) {
 		int tx = Scale.tile(chunk.getPos().getMinBlockX());
@@ -254,6 +261,11 @@ public final class WorldSync {
 					if (chunk.getBlockState(pos.set(bx, y, bz)) != want) {
 						level.setBlock(pos, want, FLAGS);
 					}
+				}
+
+				// Two blocks of it, as grass may be tall.
+				for (int up = 0; up < 2 && grows(chunk.getBlockState(pos.set(bx, Surfaces.PART_Y + up, bz))); up++) {
+					level.setBlock(pos, AIR, FLAGS);
 				}
 			}
 		}
