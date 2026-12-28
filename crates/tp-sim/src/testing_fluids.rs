@@ -63,6 +63,7 @@ pub fn protos() -> Prototypes {
         fuel_slots: 1,
         burnt_slots: 1,
         drain: 0,
+        start: 0,
     };
     let power = |s: &str| parse_energy(s).unwrap();
     let none = FluidId::NONE;

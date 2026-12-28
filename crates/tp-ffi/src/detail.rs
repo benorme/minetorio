@@ -198,6 +198,9 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
             let (ticks, size) = w.arm_numbers(id).expect("an inserter has an arm");
             facts.add(FACT_HAND_SIZE, UNIT_COUNT, size as i64);
             facts.add(FACT_SWING_TICKS, UNIT_TICKS, ticks as i64);
+            if let Some(heat) = w.arm_heat(id) {
+                facts.big(FACT_FUEL_ENERGY, UNIT_MICROJOULE, heat as u128);
+            }
         }
         EntityData::Drill { drop, radius, categories, .. } => {
             let v = w.drill_view(id).expect("a drill has a view");
@@ -297,7 +300,7 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
 
     let step = w.clock_of(id).map_or(CLOCK_ONE, |c| w.clock_step(c));
     d.clock_rate = (step.min(CLOCK_ONE) * 0xFFFF / CLOCK_ONE) as u16;
-    d.status = status(class, d.state, d.energy == ENERGY_ELECTRIC, step);
+    d.status = if w.arm_is_dry(id) { STATUS_NO_FUEL } else { status(class, d.state, d.energy == ENERGY_ELECTRIC, step) };
 
     let mut out = Writer::default();
     d.put(&mut out, e, invs.len() as u8);

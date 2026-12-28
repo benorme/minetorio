@@ -178,6 +178,7 @@ pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
         rail: rail::Railway::default(),
         space: Default::default(),
         fights: Default::default(), // combat
+        saw_all: if bundle.has_charted() { ForceId::NONE } else { home },
         counted: Vec::new(),
         summary: ImportSummary::default(),
     };
@@ -259,6 +260,8 @@ struct Builder<'n> {
     space: space::Travels,
     // --- combat ---
     fights: combat::Fights,
+    /// Who has seen all there is, as the bundle does not say what was seen; or none.
+    saw_all: ForceId,
     /// What was made and used before, by the index of its surface.
     counted: Vec<(u32, ForceId, Count, usize, u64)>,
     summary: ImportSummary,
@@ -312,6 +315,7 @@ impl Builder<'_> {
         match (self.cur.class, name) {
             (Live::Chest, "logistic_container_trash") => return Some(role::TRASH),
             (Live::Roboport, "roboport_material") => return Some(role::MAIN),
+            (Live::Inserter, "fuel") => return Some(role::FUEL),
             (Live::Turret, "turret_ammo" | "artillery_turret_ammo") => return Some(role::AMMO), // combat
             _ => {}
         }
@@ -412,6 +416,9 @@ impl Sink for Builder<'_> {
     }
     fn ground(&mut self, c: &TileChunk) -> Take {
         self.b.tiles(self.surface, c.cx, c.cy, &c.tiles);
+        if self.saw_all != ForceId::NONE {
+            self.b.seen(self.saw_all, self.surface, c.cx, c.cy);
+        }
         if c.pollution > 0.0 && !self.combat_pollution(c) {
             self.summary.wait("polluted chunks");
         }
@@ -454,6 +461,10 @@ impl Sink for Builder<'_> {
             Ok(id) => {
                 self.cur.id = Some(id);
                 self.cur.class = class;
+                // A new arm comes with something lit; what a save's has burning is said of it.
+                if class == Live::Inserter {
+                    self.b.burner(id, 0);
+                }
                 if p.unit != 0 {
                     self.units.push((p.unit, id));
                 }
@@ -910,6 +921,14 @@ impl Sink for Builder<'_> {
         self.space_rules(r); // space
         if self.names.protos.combat.bodies.is_empty() {
             return self.wait("map rules (pollution, evolution, expansion, groups)");
+        }
+        Ok(())
+    }
+
+    fn charted(&mut self, c: &Charted) -> Take {
+        // An import may leave surfaces out.
+        if let Some(s) = self.surfaces.iter().find(|s| s.0 == c.surface).map(|s| s.1) {
+            c.chunks.iter().for_each(|at| self.b.seen(c.force, s, at.a, at.b));
         }
         Ok(())
     }

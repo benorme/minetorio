@@ -51,6 +51,25 @@ class ArrivalTest {
 	}
 
 	@Test
+	void whatSpansCellsWaitsOnlyForThoseInView() {
+		Arrival a = new Arrival(4);
+		Game game = new Game();
+		game.there = 0b1111;
+		game.built = 0b0011;
+		a.ask(game);
+		assertFalse(a.spans(cell -> cell < 3));
+		assertTrue(a.spans(cell -> cell < 2));
+		// One turns round: the rest is not built yet, and what was shown stays.
+		assertTrue(a.spans(cell -> true));
+		game.built = 0b0111;
+		a.ask(game);
+		assertTrue(a.spans(cell -> true));
+		game.there = 0b1110;
+		a.ask(game);
+		assertFalse(a.spans(cell -> true));
+	}
+
+	@Test
 	void whatIsHereIsNotAskedForAgain() {
 		Arrival a = new Arrival(16);
 		Game game = new Game();

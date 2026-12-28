@@ -65,6 +65,7 @@ pub fn with_rails(mut p: Prototypes) -> Prototypes {
             fuel_slots: 2,
             burnt_slots: 1,
             drain: 0,
+            start: 0,
         },
         slots: 0,
         ..car.clone()

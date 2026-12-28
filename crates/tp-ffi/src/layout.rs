@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 20;
+pub const ABI_VERSION: u32 = 32;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -594,6 +594,10 @@ pub const AC_SET_ORE: u8 = 16;
 pub const AC_SET_OBSTACLES: u8 = 17;
 /// name (u32 length, UTF-8)
 pub const AC_OPEN_SURFACE: u8 = 18;
+/// Chunks to a side of a region of `tp_query_seen`.
+pub const SEEN_REGION: usize = 32;
+/// surface u16, force u8, cx i32, cz i32 (chunk), reach u8 (chunks around it): only from the host
+pub const AC_SEE: u8 = 23;
 /// The player number of the host itself, for what is so in its world. Such actions run
 /// before those of players in the same tick.
 pub const HOST: u16 = u16::MAX;
@@ -722,7 +726,8 @@ pub const LAND_WELL: usize = 12;
 
 // ---- prototype tables: count u32, then per row: row_len u16 (bytes after this
 // field), name_len u16, name, fields. Row index is the id. Skip unknown tails.
-/// ground u8 (GROUND_*)
+/// ground u8 (GROUND_*), mask u64 (layers of collision: nothing that has one of
+/// them in its own mask can be built there)
 pub const TABLE_TILES: u32 = 0;
 /// stack_size u32, places u16 (entity prototype, 65535 = none), flags u8 (IF_*)
 pub const TABLE_ITEMS: u32 = 1;
@@ -730,7 +735,9 @@ pub const TABLE_ITEMS: u32 = 1;
 /// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),
 /// variant u8 (BELT_* for belts, the side of the square a drill works in tiles,
 /// PUMP_GROUND for a pump that draws from the ground, else 0),
-/// filter_slots u16
+/// filter_slots u16, mask u64 (the ground it cannot stand on, see TABLE_TILES),
+/// speed u16 (of a belt, 1/256 tile a tick, else 0), points u8 (where an arrow on
+/// one that faces north points, in sixteenths; 255 = it has no front)
 pub const TABLE_ENTITIES: u32 = 2;
 /// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles), day_phase u32
 /// (time of day at tick 0 in 1/2^24, from noon), day_length u32 (ticks, 0 if
@@ -798,6 +805,10 @@ pub const PF_BELT: u8 = 1;
 pub const PF_ARM: u8 = 2;
 /// May appear in a frame's `Anim` records.
 pub const PF_ANIMATED: u8 = 4;
+/// It matters which way it faces: an arm, say, or a machine with a pipe on one side.
+pub const PF_FACES: u8 = 8;
+/// It has a direction at all. Without this it stands one way only, whichever is asked for.
+pub const PF_TURNS: u8 = 16;
 
 pub const IF_FUEL: u8 = 1;
 pub const IF_MODULE: u8 = 2;

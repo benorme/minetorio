@@ -147,6 +147,8 @@ struct Ctx<'a> {
     fluids: Vec<&'a str>,
     recipes: Vec<&'a str>,
     fuels: Bits,
+    /// What burns, by name.
+    burn: BTreeMap<&'a str, &'a Value>,
     crafts: Bits,
     ores: Bits,
     layers: Bits,
@@ -187,9 +189,15 @@ impl Ctx<'_> {
             (true, true) => self.fuels.list(&v["fuel_categories"]),
             (true, false) => self.fuels.of(["chemical"].into_iter()),
         };
+        // A new one comes with part of a piece of fuel already lit.
+        let start = match v["initial_fuel"].as_str().and_then(|n| self.burn.get(n)) {
+            Some(fuel) if burner => (energy(fuel, "fuel_value")? as u128 * scaled(num(v, "initial_fuel_percent", 0.25), 1e6).max(0) as u128 / 1_000_000) as u64,
+            _ => 0,
+        };
         Ok(EnergySource {
             kind,
             drain,
+            start,
             effectivity: scaled(num(v, "effectivity", 1.0), BP as f64).max(0) as u32,
             fuel_mask,
             fuel_slots: small(v, "fuel_inventory_size", burner as u16),
@@ -833,6 +841,7 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
         items: item_names,
         fluids: sorted_names(category(root, "fluid").map(|f| f.0)),
         recipes: sorted_names(recipes.iter().map(|r| r.0)),
+        burn: item_rows.iter().filter(|i| !i.1["fuel_value"].is_null()).map(|(n, v)| (n.as_str(), *v)).collect(),
         fuels: Bits::new("fuel categories", category(root, "fuel-category").map(|f| f.0.as_str()))?,
         crafts: Bits::new("crafting categories", craft_names)?,
         ores: Bits::new("resource categories", category(root, "resource-category").map(|f| f.0.as_str()))?,

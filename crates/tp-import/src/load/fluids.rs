@@ -108,7 +108,7 @@ impl Builder<'_> {
     }
     pub(super) fn set_fire(&mut self, item: ItemId, quality: QualityId, left: u64) -> Take {
         use Live::*;
-        match self.cur.id.filter(|_| matches!(self.cur.class, Crafter | Drill | Boiler | Generator | Reactor)) {
+        match self.cur.id.filter(|_| matches!(self.cur.class, Crafter | Drill | Inserter | Boiler | Generator | Reactor)) {
             Some(id) if self.cur.class == Reactor => self.b.reactor_fuel(id, item, quality, left),
             Some(id) => self.b.burner(id, left),
             None => self.summary.wait(format!("burning fuel: {}", self.kind())),

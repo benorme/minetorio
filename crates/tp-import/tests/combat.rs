@@ -167,3 +167,20 @@ fn an_older_bundle_has_no_fighting() {
     assert!(b.names.protos.combat.bodies.is_empty());
     assert_eq!((i.world.combat().counts().bodies, i.summary.inert["unit"]), (0, 1));
 }
+
+/// What a bundle says was seen is seen, by whom it says. One that says nothing
+/// counts all its land as seen by the first player's side.
+#[test]
+fn a_side_has_seen_what_the_bundle_says() {
+    let (crew, enemy, meadow, barge) = (ForceId(0), ForceId(1), SurfaceId(0), SurfaceId(1));
+    let site = Site::new("seen");
+    let counts = |site: &Site| {
+        let i = build(&Bundle::open(&site.0).unwrap()).unwrap();
+        let s = i.world.seen();
+        ([s.count(crew, meadow), s.count(crew, barge), s.count(enemy, meadow)], s.has(crew, meadow, -1, 0), s.has(enemy, meadow, 0, 0))
+    };
+    assert_eq!(counts(&site), ([2, 4, 0], true, false));
+    let told = "{\"surface\":1,\"force\":\"crew\",\"chunks\":[[-1,0]]}\n{\"surface\":1,\"force\":\"enemy\",\"chunks\":[[-1,0],[0,0]]}\n{\"surface\":9,\"force\":\"crew\",\"chunks\":[[0,0]]}\n";
+    std::fs::write(site.0.join("charted.jsonl"), told).unwrap();
+    assert_eq!(counts(&site), ([1, 0, 2], true, true));
+}

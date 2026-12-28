@@ -144,6 +144,10 @@ impl WorldBuilder {
         self.w.surfaces[s.idx()].set_tiles(cx, cy, tiles);
         self.w.survey(s, cx, cy); // combat
     }
+    /// A force has seen a chunk.
+    pub fn seen(&mut self, force: ForceId, s: SurfaceId, cx: i32, cy: i32) {
+        self.w.seen.mark(force, s, (cx, cy), 0);
+    }
     /// Items on the ground.
     pub fn lay(&mut self, s: SurfaceId, at: Pos, st: ItemStack) {
         self.w.ground_restore(s, at, st);
@@ -262,6 +266,7 @@ impl WorldBuilder {
         match self.w.ents.locate(id) {
             Some((Class::Crafter, i)) => self.w.crafter_set_fuel(i, uj),
             Some((Class::Drill, i)) => self.w.drill_set_fuel(i, uj),
+            Some((Class::Inserter, i)) => self.w.arm_heat_set(i, uj),
             Some((c @ (Class::Boiler | Class::Generator), i)) => self.w.fire_set(c, i, uj),
             _ => self.count(false),
         }

@@ -10,6 +10,11 @@
 /// is left. A half turn at 1/50 turn a tick takes 24 ticks, at 1/25 it takes 12,
 /// and hands jump to items up to two steps away.
 pub const ARRIVE: u32 = 2;
+/// How far short of its pickup point the hand of a newly built arm stands, in 1/65536
+/// tile: 77/256 of one, recorded for four kinds, and reached out at once. It is 0.3 in
+/// truth, where rounding decides; this way only the long-handed one is a tick late.
+pub const NEW_ARM_SHORT: i32 = 19_712;
+
 /// Measured on four cases: an outlet fills a crafting machine to a stack and this
 /// many of the largest hands on top.
 pub const OUTLET_HANDS: u32 = 4;

@@ -25,7 +25,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 44;
+pub const SNAPSHOT_VERSION: u32 = 48;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -99,6 +99,7 @@ pub struct World {
     pub(crate) combat: crate::combat::Fight,
     // --- space ---
     pub(crate) space: crate::space::Sky,
+    pub(crate) seen: crate::seen::Seen,
     /// Sequence number of the action being applied, else `NO_SEQ`.
     acting: u32,
     /// Scratch.
@@ -139,7 +140,8 @@ macro_rules! world_state {
             // --- combat ---
             combat,
             // --- space ---
-            space)
+            space,
+            seen)
     };
 }
 
@@ -187,6 +189,7 @@ impl World {
             robots: Robots::new(&protos), // robots
             combat: crate::combat::Fight::new(&protos), // combat
             space: crate::space::Sky::new(&protos),
+            seen: Default::default(),
             stats: Stats::new(&protos),
             protos,
             now: 0,
@@ -691,6 +694,7 @@ impl World {
                     _ => return None,
                 }
             }
+            (Class::Inserter, i) if r == role::FUEL => self.inserters.fuel_of(i),
             (Class::Lab, i) if r == role::INPUT => self.labs.hot[i].input,
             (Class::Lab, i) if r == role::MODULES => self.labs.cold[i].modules,
             // --- rail ---
@@ -910,6 +914,14 @@ impl World {
                     self.events.push(Event::SurfaceCreated { surface });
                 }
             }
+            ActionKind::See { surface, force, cx, cy, reach } => {
+                self.surfaces.get(surface.idx()).ok_or(Reject::NoSuchSurface)?;
+                let edge = EDGE / (FX * CHUNK) as u32;
+                if player != HOST || force == ForceId::NONE || cx.unsigned_abs() >= edge || cy.unsigned_abs() >= edge {
+                    return Err(Reject::NotSupported);
+                }
+                self.seen.mark(force, surface, (cx, cy), reach);
+            }
             // --- rail ---
             kind @ (ActionKind::SetStop { .. }
             | ActionKind::SetSchedule { .. }
@@ -1048,10 +1060,11 @@ impl World {
     }
 
     /// What lies in the way goes to `by`.
-    pub(crate) fn build(&mut self, info: EntityInfo, by: PlayerId) -> Result<(), Reject> {
+    pub(crate) fn build(&mut self, mut info: EntityInfo, by: PlayerId) -> Result<(), Reject> {
         self.vet(&info)?;
         let protos = self.protos.clone();
         let p = &protos.entities[info.proto.idx()];
+        info.dir = p.stands(info.dir);
         self.placeable(&info, EntityId::NONE)?;
         let fixed = if let EntityData::Crafter { c } = &p.data { c.fixed_recipe } else { RecipeId::NONE };
         self.pipes_fit(&info, false, fixed, EntityId::NONE)?;
@@ -1175,6 +1188,7 @@ impl World {
         if dir.0 > 15 {
             return Err(Reject::NotSupported);
         }
+        let dir = self.protos.entities[old.proto.idx()].stands(dir);
         let (class, row) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         // --- rail ---
         if matches!(class, Class::Track | Class::RailSignal | Class::TrainStop | Class::Stock) {
@@ -1249,6 +1263,7 @@ impl World {
             (Class::Crafter, role::FUEL) if self.crafter_burns(i, st.item) => stack,
             (Class::Crafter, role::MODULES) if self.crafter_takes_module(i, st.item) => 1,
             (Class::Drill, role::FUEL) if self.drill_burns(i, st.item) => stack,
+            (Class::Inserter, role::FUEL) if self.arm_burns(i, st.item) => stack,
             (c, role::FUEL) if self.fire_burns(c, i, st.item) => stack,
             (Class::Beacon, role::MODULES) if self.beacon_takes_module(i, st.item) => 1, // world-fix
             (Class::Drill | Class::Lab, role::MODULES) if self.protos.items[st.item.idx()].is_module => 1,
@@ -1272,6 +1287,7 @@ impl World {
         match self.ents.locate(id) {
             Some((Class::Crafter, i)) if r == role::MODULES => self.crafter_refresh(i),
             Some((Class::Drill, i)) if r == role::MODULES => self.drill_refresh(i),
+            Some((Class::Inserter, _)) if r == role::FUEL => self.ents.enqueue(id), // an empty slot sends it for more
             Some((Class::Lab, i)) if r == role::MODULES => self.lab_refresh(i),
             Some((Class::Chest, _)) if r == role::TRASH => self.ents.enqueue(id), // robots
             // --- space ---

@@ -590,7 +590,7 @@ public final class DynamicRenderer {
 		WireMesh.begin(context.renderPass(), this.blockTextures);
 
 		for (Chunk c : this.drawn) {
-			if (c.wires.vertices() > 0 && c.arrival.allBuilt()) {
+			if (c.wires.vertices() > 0 && (c.arrival.allBuilt() || c.arrival.spans(cell -> inView(c, cell)))) {
 				c.wires.draw(context.renderPass(), modelView, (float) ((double) c.cx * Scale.CHUNK - this.camera.x), offset.y,
 						(float) ((double) c.cz * Scale.CHUNK - this.camera.z));
 				n += c.wires.vertices();
@@ -713,6 +713,13 @@ public final class DynamicRenderer {
 			c.stale = c.beltsStale = c.itemsStale = c.flockStale = true;
 			this.plumes.stale();
 		}
+	}
+
+	/** Whether the piece of land is in view that has to be built for a cell. */
+	private boolean inView(Chunk c, int cell) {
+		int x = c.cx * Scale.CHUNK + cell % Scale.GAME_CHUNKS * 16;
+		int z = c.cz * Scale.CHUNK + cell / Scale.GAME_CHUNKS * 16;
+		return this.frustum.isVisible(new AABB(x, this.y & -16, z, x + 16, (this.y & -16) + 16, z + 16));
 	}
 
 	/** The game's chunks under the sim chunk asked about. */

@@ -511,6 +511,32 @@ function export.world_settings(manifest)
     { "technology_price_multiplier", "spoil_time_modifier" }, {})
 end
 
+-- Which chunks each force has seen, by surface.
+local function write_charted(dir)
+  local w = out.writer(dir .. "charted.jsonl")
+  for _, s in pairs(game.surfaces) do
+    local chunks = generated_chunks(s)
+    for _, f in pairs(game.forces) do
+      local seen = {}
+      for _, c in ipairs(chunks) do
+        if f.is_chunk_charted(s, c) then seen[#seen + 1] = c end
+      end
+      if #seen > 0 then w:put { surface = s.index, force = f.name, chunks = seen } end
+    end
+  end
+  w:flush()
+end
+
+-- That file alone, for a bundle that was written before there was one.
+function export.charted(config)
+  local dir = config.out .. "/"
+  local generated = {}
+  for _, s in pairs(game.surfaces) do generated[tostring(s.index)] = #generated_chunks(s) end
+  write_charted(dir)
+  out.document(dir .. "manifest.json", { mode = "charted", tick = game.tick, generated = generated })
+  out.document(dir .. "done.json", { ok = true, tick = game.tick })
+end
+
 function export.run(config)
   local dir = config.out .. "/"
   local manifest = {
@@ -591,6 +617,7 @@ function export.run(config)
 
   write_networks(dir, ctx, manifest.totals)
   write_players(dir)
+  write_charted(dir)
 
   manifest.problems = export.problems()
   out.document(dir .. "manifest.json", manifest)
