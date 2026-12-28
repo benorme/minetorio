@@ -562,7 +562,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 24), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 26), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -1003,7 +1003,8 @@ each connection and tick, 0.8 of the box's size times how full the pipe is, but 
 of the room in the box; the other way round for a box that empties; never less than 0.1. A machine
 says with `set_stock` how large its box is: `FLUID_INPUT_CRAFTS` = 4 crafts for what it uses, three
 crafts or its own volume for what it makes. While there is enough it takes what it needs at once,
-and nothing runs per tick. When a pipe runs short, or full, the machines at it get their parts in
+as much as would have passed since it last did, or since the pipe last stood empty (full, for one that
+empties), whichever is later; and nothing runs per tick. When a pipe runs short, or full, the machines at it get their parts in
 **rounds**:
 
 - A segment has its round when `now % 8 == id % 8`, for the eight ticks together. Nothing about it
@@ -1011,6 +1012,8 @@ and nothing runs per tick. When a pipe runs short, or full, the machines at it g
   round goes on the same.
 - If all may draw more than there is, each gets the same part of what it may draw, in whole
   numbers; what rounding leaves goes one each to the lowest ids.
+- What comes into an empty pipe is divided from the tick it came: a round two ticks later gives two
+  ticks' worth. The first to ask would otherwise take a burst that all of them should live on.
 - A segment without waiters, or with nothing to divide, has no round. A dry pipe sleeps until
   something comes.
 - Eight ticks at once could make a small pipe swing. The smallest that both shares and flows in

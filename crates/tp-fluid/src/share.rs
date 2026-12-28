@@ -9,7 +9,8 @@
 //!
 //! Following that in every tick would cost a visit to every waiting machine.
 //! Here a tap moves at once what would have passed in the time since it last
-//! asked. Only if that is too little does it wait, and then its pipe has a
+//! asked, or since the pipe had anything: of the little that comes into an
+//! empty pipe the first to ask gets no more than the others. Only if that is too little does it wait, and then its pipe has a
 //! round every [`ROUND`] ticks in which each of its waiters gets what would
 //! have passed in that time. A pipe has rounds only while somebody waits on it
 //! and there is something to share: an empty, a full or a healthy one costs
@@ -150,6 +151,8 @@ impl Fluids {
         if stock.size == 0 {
             return u64::MAX;
         }
+        // Nothing passed while there was nothing to pass.
+        let ticks = ticks.min(self.now.saturating_sub(self.cold[s as usize].since[list as usize])).max(1);
         passes(Self::to_share(seg, list), seg.capacity, stock.size, self.openings(p), ticks)
     }
 
@@ -203,6 +206,7 @@ impl Fluids {
 
     /// The rounds that fall due in tick `now`, in the order of segment ids.
     pub fn share(&mut self, now: u64) {
+        self.now = now;
         self.sharing.given.clear();
         let phase = now % ROUND;
         let mut at = 0;

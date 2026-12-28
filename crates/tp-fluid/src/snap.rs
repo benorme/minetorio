@@ -7,7 +7,7 @@
 use super::*;
 use tp_base::{Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
 
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 
 fn save_list(w: &mut Writer, v: &[u32]) {
     w.u32(v.len() as u32);
@@ -111,6 +111,7 @@ impl Snapshot for Fluids {
             }
             save_list(w, &cold.nodes);
             save_list(w, &cold.watched);
+            cold.since.iter().for_each(|&t| w.u64(t));
             w.u16(s.fluid);
             w.u64(s.amount);
             w.i32(s.temp);
@@ -154,6 +155,7 @@ impl Snapshot for Fluids {
         save_list(w, &self.woken);
         let changed: Vec<u32> = self.changed.iter().copied().filter(|&s| self.segs[s as usize].changed).collect();
         save_list(w, &changed);
+        w.u64(self.now);
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
@@ -250,6 +252,7 @@ impl Snapshot for Fluids {
             };
             check(sorted(&watched) == sorted(&f.cold[s as usize].watched), "watched nodes")?;
             f.cold[s as usize].watched = watched;
+            f.cold[s as usize].since = [r.u64()?, r.u64()?];
             let (fluid, amount, temp, rem) = (r.u16()?, r.u64()?, r.i32()?, r.u64()?);
             let seg = &mut f.segs[s as usize];
             let ok = if amount == 0 {
@@ -327,6 +330,7 @@ impl Snapshot for Fluids {
                 f.changed.push(s);
             }
         }
+        f.now = r.u64()?;
         f.activate();
         Ok(f)
     }

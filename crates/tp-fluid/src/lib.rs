@@ -259,6 +259,9 @@ impl Seg {
 /// Per-segment data only topology changes and queries read.
 #[derive(Clone, Default)]
 struct SegCold {
+    /// When it last had something again after it was empty, and room again after
+    /// it was full.
+    since: [u64; 2],
     nodes: Vec<u32>,
     /// Bounding box and smallest `max_extent` of the nodes, or of a superset
     /// of them if `stale`.
@@ -375,6 +378,8 @@ pub struct Fluids {
     /// Watched segments whose contents changed since the last drain.
     changed: Vec<u32>,
     sharing: share::Sharing,
+    /// The tick of the last call of `share`.
+    now: u64,
     work: Work,
     lists: u32,
     /// Scratch for `split`; all `NIL` between calls.
@@ -555,6 +560,9 @@ impl Fluids {
     #[inline]
     fn fill(&mut self, s: u32, fluid: u16, amount: u64, temp: i32) {
         let seg = &mut self.segs[s as usize];
+        if seg.amount == 0 {
+            self.cold[s as usize].since[RISE as usize] = self.now;
+        }
         seg.mix(fluid, amount, temp, 0);
         if seg.watched && !seg.changed {
             seg.changed = true;
@@ -572,6 +580,9 @@ impl Fluids {
     fn drain(&mut self, s: u32, amount: u64) -> Parcel {
         let seg = &mut self.segs[s as usize];
         let out = Parcel { fluid: FluidId(seg.fluid), amount, temp: seg.temp };
+        if seg.room() == 0 {
+            self.cold[s as usize].since[FALL as usize] = self.now;
+        }
         seg.draw(amount);
         if seg.watched && !seg.changed {
             seg.changed = true;
