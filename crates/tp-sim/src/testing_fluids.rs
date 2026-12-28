@@ -70,7 +70,7 @@ pub fn protos() -> Prototypes {
     let (n, e, s, w) = (Dir::N, Dir::E, Dir::S, Dir::W);
     let cross = [(0, 0, n), (0, 0, e), (0, 0, s), (0, 0, w)];
     let ent = |name: &str, w: u8, h: u8, fluid_boxes: Vec<FluidBox>, data: EntityData| {
-        let mined = vec![(ItemId(0), 1)];
+        let mined = vec![Product::plain(ItemId(0), 1)];
         (name.to_string(), EntityProto { w, h, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined, fluid_boxes, data })
     };
     let mut dive = fluid_box(100, 0, none, &[(0, 0, n), (0, 0, s)]);

@@ -41,6 +41,7 @@ mod deeds;
 pub mod drill;
 pub mod entity;
 pub mod force;
+mod gather;
 pub mod ground;
 pub mod inserter;
 pub mod inventory;

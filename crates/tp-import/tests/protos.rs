@@ -26,6 +26,8 @@ const SMALL: &str = r#"{
   },
   "character": {"somebody": {"crafting_categories": ["crafting"]}},
   "container": {"hopper": {"collision_box": [[-0.7, -0.35], [0.7, 0.35]], "inventory_size": 12, "minable": {"result": "zinc-peg"}}},
+  "simple-entity": {"boulder": {"collision_box": [[-1.5, -1], [1.5, 1]], "minable": {"results": [
+              {"type": "item", "name": "wax-log", "amount_min": 19, "amount_max": 25}, {"type": "item", "name": "zinc-peg", "amount": 2, "probability": 0.5}]}}},
   "furnace": {"oven": {"collision_box": [[-1.2, -1.2], [1.2, 1.2]], "crafting_speed": 2, "crafting_categories": ["smelting"], "energy_usage": "90kW",
               "energy_source": {"type": "burner", "fuel_inventory_size": 1}, "source_inventory_size": 1, "result_inventory_size": 1}},
   "inserter": {"grabber": {"collision_box": [[-0.15, -0.15], [0.15, 0.15]], "rotation_speed": 0.014, "pickup_position": [0, -1], "insert_position": [0, 1.2],
@@ -62,6 +64,9 @@ fn small_set_parses_to_exact_integers() {
     assert_eq!(p.recipe_for_input(c.categories, p.item("zinc-peg").unwrap()), p.recipe("melt"));
     let EntityData::Inserter { pickup, drop, source, .. } = &ent("grabber").data else { panic!() };
     assert_eq!((*pickup, *drop, source.drain), (Pos::new(0, -256), Pos::new(0, 307), 6_666_667));
+    let gives = |name| ent(name).mined.iter().map(|m| (m.item, m.min, m.max, m.is_fixed())).collect::<Vec<_>>();
+    let (wax, peg) = (p.item("wax-log").unwrap(), p.item("zinc-peg").unwrap());
+    assert_eq!((gives("boulder"), gives("hopper")), (vec![(wax, 19, 25, false), (peg, 2, 2, false)], vec![(peg, 1, 1, true)]));
     assert!(matches!(ent("slats").data, EntityData::Belt { kind: 0, speed: 8, .. }));
     let (pond, loam) = (p.tile("pond").unwrap(), p.tile("loam").unwrap());
     assert_ne!(p.tiles[pond.idx()].mask & ent("oven").mask, 0);

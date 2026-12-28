@@ -474,7 +474,9 @@ electric machine without power stays `Crafting` on a clock that stands still. Th
 chosen, fixed, or picked from the input. To start, the ingredients must be there, the fluid stock
 suffice, and a burner have or light the heat for the whole craft; whether the products will fit
 does not matter. Ingredients are consumed at the start; the finish delivers the products and
-starts the next craft in the same step. `OutputFull` is a machine with a finished craft inside
+starts the next craft in the same step. The tick in which a craft ends is paid for in full, power
+and pollution: a machine that begins nothing after it goes down to its idle draw one tick later
+(`World::crafters_rest`, recorded). `OutputFull` is a machine with a finished craft inside
 that does not fit: slots fill to a stack, fluids to `FLUID_OUTPUT_CRAFTS` crafts. The bonus bar
 runs along with the craft and pays out a tick after it is full, which may be in mid-craft; if that
 does not fit, the craft is `PAUSED`. A rocket silo with all the parts it can use starts nothing
@@ -601,6 +603,15 @@ is made up as one goes (§24). Nothing new is placed
 over an obstacle (`Blocked`), by robots neither; they wait until it is gone. What stands there
 already stays. Both may be said twice without harm.
 
+*Taken from the land.* What comes of an entity when it is mined is a list of products with a least and a most, like that of a
+recipe. `World::give_mined` draws the number with the world's own random numbers, every number of the span as often as the other
+(measured, 2000 rocks of two kinds each: both ends come up as often as the middle), so all players see the same.
+
+*Gathering.* `Gather` hands a player all that lies on belts within so far of a place, each piece once: `gather.rs` collects what is
+there in whole numbers, takes it from the back of each piece of belt to the front, and gives it as `GiveItems`. A piece on a bend
+counts as in the middle of its tile. What is under the ground or inside a splitter's hidden part stays. Only the host sends
+it, for it alone knows where a player stands; a player's own game may not.
+
 *Hands and deeds.* A player's hands are outside the core, like their bags. `Handmade` tells it that a recipe was done by
 hand so many times; it counts that as made and used, and knows nothing else of it. Some technologies are not for labs but
 for something done: so many of a thing made, an ore mined, a machine built (`TechProto::trigger`). `deeds.rs` keeps the
@@ -618,7 +629,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 50..59 | fluids | action 50, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
 | 70..79 | rail | actions 70..75, events 70..73 |
-| 80..89 | world fixes, players' hands | actions 80 and 81, rejects 80 and 81 |
+| 80..89 | world fixes, players' hands | actions 80 to 82, rejects 80 and 81 |
 | 90..99 | combat | actions 90..96 (92 to 96 are debug actions), events 90..95, role 90 |
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
@@ -632,7 +643,7 @@ from `charted.jsonl`; a bundle without it counts all its land as seen by the sid
 asks for any of this. Sides that are friends do not share it yet; `Seen::of` is where they would. In an ordinary world
 nothing is told: the core knows no land there, and a map has to take it from Minecraft.
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 50), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 57), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -647,7 +658,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 40)
+## 12. C ABI (`tp-ffi`, version 45)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -1002,10 +1013,12 @@ water, woods, cliffs, rocks and nests made up by the core (§24), nothing built.
   for a tick, and no tick for the land.
 - *What one begins with* (`FactoryLand.OUTFIT`): 4 burner drills, 4 stone furnaces, 10 burner arms, 100 belts, 2 wooden
   chests, 50 coal, 50 iron plates, once for each player, not in Creative.
+- *Living there*. Goods that Minecraft has too are Minecraft's in the hand (`Exchange`): seven pairs, among them logs, stone and raw ore, so there is a
+  crafting table, a pickaxe and a torch. No animals come and nothing to eat grows, so nobody gets hungry (`FactoryLand.feed`), as in the original.
 - *Digging by hand* (`Dig`, `BlockStateMixin`): ore lies on the ground, so one digs at the ground under it; a bare hand has a piece in two
   seconds, a pickaxe is quicker, whatever block the ground is made of. The core has it counted (`SetOre`); the ground stays until the
   tile is used up. Not uranium or oil, and not in Creative. So it is in every land of the core's own, imported ones too.
-- *Finding ore* is as in Minecraft's own hills: `/throughput field` and `Sites.fields` answer here too, from the same generator that
+- *Finding ore* is left to the eye and the map, as in the original: nobody is told of it unasked. `Sites.fields` answers here as in Minecraft's own hills, from the same generator that
   the core opens the land with (`FactoryLand`). What lies in a lake is left out, and so is, on the way to the nearest, what is mined out.
 
 **Machines in an ordinary world.** A factory needs no world of its own.
@@ -1047,12 +1060,13 @@ water, woods, cliffs, rocks and nests made up by the core (§24), nothing built.
   share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
   tile used up (`OreGone`, which says what ore it was) becomes the bare ground, or when its chunk loads next (`Spent`). Uranium and oil take a drill.
 - *Wells of oil* lie in a ring of gravel, on which no tree grows: there is room for a pumpjack, and one sees them from above.
-- *Finding one.* `/throughput field` tells everybody how far and in which direction the nearest iron, copper, coal and stone lie, past
+- *Finding one* is left to the eye and the map, as in the original: no message names ore, its direction or how far it is. `/throughput field`,
+  which only a development environment has, tells our tests where the nearest iron, copper, coal and stone lie, past
   those that are mined out as far as loaded land shows it. Uranium and oil take cheats: they are to be found. Land nobody has
   asked about takes some milliseconds a field to look into, so that is done on a background thread. `Sites.fields` gives the
   fields of an area with kind, middle, size and amount, for a map; which of them somebody has been near is for the map to know.
-  Who comes into such land in Survival for the first time is told of the command in one line.
-- *Digging a field by hand* (`Dig`) gives a piece and takes one unit from the tile; the block stays, and with the last unit
+  Who comes into such land in Survival for the first time is told in one line which key makes machines by hand.
+- *Digging a field by hand* (`Dig`) puts a piece into the bag and takes one unit from the tile; the block stays, and with the last unit
   the whole tile becomes bare ground. If the core has the tile, it counts (`SetOre`). If not, the blocks do, without anything
   saved: a tile goes down a step with the chance of one in the units between the two steps, so on the whole it gives
   what it holds. With the wrong tool nothing is gained or lost. In Creative a block goes at once, and its share with it: that is
@@ -1111,6 +1125,49 @@ meshing threads or in the background.
 tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. Chests and
 crafters have screens of their own; every other class gets `MachineScreen`, built from status,
 inventories and facts. A new screen is one more case in `SimScreens`.
+
+**The toolbar** is Minecraft's own and part of the bag; ours are only wishes laid over it (`docs/TOOLBAR.md`).
+A player has ten rows of nine places, kept with them on the server (`Rows`) and sent to nobody else; the server
+lays the bag out when a row is taken in hand, by changing places two at a time (`Bag`). Whoever takes an item from
+a player's hand does it through `PlayerPurse`, which tells the toolbar when a slot is used up. The core knows nothing of it.
+
+**Before one builds** (`Beyond`, `Hologram`, `OreLabel`). What reaches beyond a machine's own ground is in the machine table that
+the core hands out at the start (`Protos.Around`): the tiles an arm takes from and puts down on, how far a piece goes under the
+ground, and grounds, each with a kind (`AREA_*`: supplied with power, robots carry, robots build, a beacon's, a gun's, a drill's) and a
+reach. The client shows them for what is in hand and for what is looked at, and with a pole or something that needs power in hand
+those of the poles round about too, put together so that no tile counts twice (`Cells`). That is found anew only when the player
+comes into another chunk of the core, another thing is in hand or something was built; with nothing of ours in hand and none
+looked at, all of it is one comparison a tick. Which two ends under the ground belong together, `Dive` asks by the core's rule. All
+of it is the client's own and reaches the server in no way.
+- *How much is to be seen* of what is in hand (`Placing.presence`): all while one looks for a place, less of something large
+  while one walks, nothing while one digs or runs.
+- *Nobody is built in.* `Bodies` finds who stands where something is to go, oneself included. The client says so; the server decides.
+- *Reach.* To machines a player's arm is half as long again as twice Minecraft's (`Reach`), for both sides the same.
+
+**Gathering by hand** (`Gathering`, `GatherPayload`). The key that picks blocks picks when it is let go within 4 ticks and gathers while
+it is held longer. The client then says every second tick that it is; the server, which knows where the player is, tells the
+core (`Gather`, §11), once a tick at most, and lets them pick up what lies on the ground as far round. With no free slot nothing is
+gathered. Where there is no factory the key is Minecraft's alone.
+
+**The small map** (`client/map`) lies at the top right, north up, a dot to a tile and every tile the same whole number of the
+window's pixels. Beside it Minecraft's own marks of effects move to the left. It is the client's own and reaches the server in no way.
+
+- *What it shows.* Of the factory's own worlds only chunks that the player's side has seen (`SimClient.seen`): ground, ore and machines in
+  colours of ours, made from the blocks of the ground, darker and greyer, and the tones of the models, lighter: never more than 256 of them. Rocks,
+  cliffs and ruins keep their tone, and a tree is a green crown three tiles wide, so that a wood shows as one. Other land stays dark, whatever is there. In an ordinary world it takes what the game has loaded, in the colours of the game's own maps, and
+  keeps it for the session. The player is a white arrow, others a blue one, if they are not hidden from sight.
+- *What it costs.* A thread of its own asks for a chunk when an event told of a change, else once a minute, four a tick at most and
+  none before the last four are answered; what was seen is asked for once a second. In an ordinary world nothing tells of a change:
+  one sim chunk a tick, the oldest first, on the client's thread. One texture of 384 by 384 dots holds the chunks round the player, each where
+  its number falls, so walking writes only the chunks that come into sight and a frame draws one picture.
+- *When it is there.* Not under a screen, with the game's own figures (F3) or without its interface (F1); switched by a key that is free at first; off
+  from the start beside another mod with such a map. In a very small window only the buttons are left.
+- *Buttons* (`Buttons`) stand below it in one ordered list. A button presses its key, and one whose key does not exist is left out.
+  The order is from memory of the original, not checked.
+- `FreeMouse`, on the key left of the 1, frees the mouse for map and buttons while the game goes on; the wheel then brings the map closer.
+- *Ore of ordinary worlds* needs nothing of its own: fields are blocks at the surface with a colour on maps, so they show where the
+  game has loaded them and nobody learns of others.
+- *Open:* other players on a server are known only as far as the game tells of them; a big map.
 
 **Trees, rocks, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
 mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for

@@ -32,6 +32,7 @@ final class Export {
 	private final Path data;
 	private final Path work;
 	private final BiConsumer<CopyJob.Step, Float> tell;
+	private @Nullable Started started;
 	private final Object lock = new Object();
 	private final List<Process> running = new ArrayList<>();
 	private @Nullable Assembly assembly;
@@ -201,9 +202,15 @@ final class Export {
 
 		synchronized (this.lock) {
 			going();
+
+			if (this.started == null) {
+				this.started = new Started(this.work);
+			}
+
 			Process p = new ProcessBuilder(all).directory(in.toFile()).redirectErrorStream(true).redirectOutput(in.resolve(name + ".log").toFile()).start();
-			p.getOutputStream().close();
 			this.running.add(p);
+			p.getOutputStream().close();
+			this.started.note(p.toHandle());
 			return p;
 		}
 	}
@@ -233,6 +240,10 @@ final class Export {
 			return new Trouble("Factorio could not be started a second time beside the one that is running. Close Factorio, then copy again.");
 		} else if (all.contains("No space left") || all.contains("not enough space")) {
 			return new Trouble("The disk is full.");
+		} else if (all.contains("lower than the minimum input version")) {
+			return new Trouble(ModList.TOO_OLD);
+		} else if (all.contains("Map loading failed")) {
+			return new Trouble("Factorio could not open this save. It may be damaged. Try whether it opens in Factorio itself.");
 		}
 
 		return new IOException("Factorio stopped before it had read the save" + (last.isEmpty() ? "" : ": " + last.strip()));

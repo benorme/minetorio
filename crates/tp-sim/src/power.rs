@@ -183,6 +183,7 @@ impl World {
             self.suns[s as usize] = self.surfaces[s as usize].day.sun(self.now) as f64 / one;
         }
         self.grid.tick(&self.suns, &mut self.clocks);
+        self.crafters_rest();
         self.watch_clocks(); // world-fix
     }
 
@@ -198,6 +199,12 @@ impl World {
             (Class::Pole, i) => Some(self.poles[i].pole),
             _ => None,
         }
+    }
+
+    /// Whether a pole's supply area means anything to it: it takes electricity or gives some.
+    pub fn is_wired(data: &EntityData) -> bool {
+        use EntityData::*;
+        World::is_electric(data) || matches!(data, Solar { .. } | Accumulator { .. } | Generator { .. })
     }
 
     /// Whether this entity takes electricity, as its prototype says.

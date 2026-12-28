@@ -2,6 +2,7 @@
 #     game <gradle options>    the game without a screen, `runClientGameTest`
 #     java [gradle options]    the mod's unit tests
 #     rust [cargo options]     the core's tests
+#     bless                    the samples of the core's tests, written anew; they come back as out/blessed
 # The log and the pictures come back as refs/results/<name>/<line>, which no clone fetches by itself.
 name: try
 on:

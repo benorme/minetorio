@@ -33,9 +33,56 @@ public final class Protos {
 		}
 	}
 
+	/** {@code kind} is a {@code Layout.AREA_*}. {@code reach} is half a side of the square, or the radius of a range, in 1/256 tile; {@code least} what is too near. */
+	public record Area(int kind, int reach, int least) {
+	}
+
+	/**
+	 * What reaches beyond a machine's own ground, of one that faces north: where an arm takes from and puts down, from its
+	 * middle in 1/256 tile; how many tiles it goes on under the ground at most and which way; and what it does all round it.
+	 */
+	public record Around(int fromX, int fromZ, int toX, int toZ, int under, int way, List<Area> areas) {
+		public static final Around NONE = new Around(0, 0, 0, 0, 0, 0, List.of());
+
+		public boolean arm() {
+			return (this.fromX | this.fromZ | this.toX | this.toZ) != 0;
+		}
+
+		public @Nullable Area area(int kind) {
+			for (Area a : this.areas) {
+				if (a.kind() == kind) {
+					return a;
+				}
+			}
+
+			return null;
+		}
+
+		static Around read(MemorySegment s, long o) {
+			if (s.byteSize() < o + 11) {
+				return NONE;
+			}
+
+			Area[] areas = new Area[u8(s, o + 10)];
+
+			for (int i = 0; i < areas.length; i++) {
+				long a = o + 11 + i * 9L;
+				areas[i] = new Area(u8(s, a), s.get(Layout.I32, a + 1), s.get(Layout.I32, a + 5));
+			}
+
+			return new Around(s.get(Layout.U16, o), s.get(Layout.U16, o + 2), s.get(Layout.U16, o + 4), s.get(Layout.U16, o + 6), u8(s, o + 8),
+					u8(s, o + 9), List.of(areas));
+		}
+	}
+
 	/** {@code entityClass} is a {@code Layout.CLASS_*}; {@code variant} a {@code Layout.BELT_*} for belts, {@code speed} theirs in 1/256 tile a tick. */
 	public record EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
-			int variant, int filterSlots, long mask, int speed, int points) {
+			int variant, int filterSlots, long mask, int speed, int points, Around around) {
+		public EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
+				int variant, int filterSlots, long mask, int speed, int points) {
+			this(name, w, h, height, flags, entityClass, moduleSlots, categories, variant, filterSlots, mask, speed, points, Around.NONE);
+		}
+
 		public EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories) {
 			this(name, w, h, height, flags, entityClass, moduleSlots, categories, 0, 0, 0, 0, -1);
 		}
@@ -146,7 +193,7 @@ public final class Protos {
 		this.entities = rows(w.protoTable(Layout.TABLE_ENTITIES), (n, s) -> new EntityProto(n, u8(s, 0), u8(s, 1), u8(s, 2), u8(s, 3), u8(s, 4),
 				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16)), mask(s, 18),
 				s.byteSize() < 28 ? 0 : Short.toUnsignedInt(s.get(Layout.U16, 26)),
-				s.byteSize() < 29 || u8(s, 28) == 0xFF ? -1 : u8(s, 28)));
+				s.byteSize() < 29 || u8(s, 28) == 0xFF ? -1 : u8(s, 28), Around.read(s, 29)));
 		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4),
 				s.get(Layout.I32, 8), s.get(Layout.I32, 12)));
 		this.fluids = rows(w.protoTable(Layout.TABLE_FLUIDS), (n, s) -> new FluidProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));

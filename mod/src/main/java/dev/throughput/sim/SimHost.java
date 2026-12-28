@@ -19,6 +19,7 @@ import dev.throughput.world.FactoryLand;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Obstacles;
 import dev.throughput.world.Planet;
+import dev.throughput.world.Reach;
 import dev.throughput.world.Relief;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Shore;
@@ -57,6 +58,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -77,6 +79,7 @@ public final class SimHost implements AutoCloseable {
 
 	private static volatile @Nullable SimHost active;
 	private static volatile @Nullable String unopened;
+	private static volatile @Nullable Component unread;
 	private static volatile Consumer<String> unsavedListener = why -> {
 	};
 
@@ -89,6 +92,12 @@ public final class SimHost implements AutoCloseable {
 	private final Thread thread;
 	/** Sim chunks as last read, so that several readers cost the core one query. */
 	private record ChunkKey(int surface, int cx, int cz) {
+	}
+
+	private record Sight(ChunkKey at, int side) {
+	}
+
+	private record Side(int player, int force) {
 	}
 
 	private static final int CACHED_CHUNKS = 2048;
@@ -105,8 +114,10 @@ public final class SimHost implements AutoCloseable {
 	private int nextSeq;
 	/** How many sim chunks round their own a player sees: measured in the original. */
 	private static final int SIGHT = 2;
-	/** The sim chunk each player was in when the core was last told what they see. */
-	private final Map<UUID, ChunkKey> looked = new HashMap<>();
+	/** Where each player was, and on which side, when the core was last told what they see. */
+	private final Map<UUID, Sight> looked = new HashMap<>();
+	/** The side of each player who is here, for any thread. The clock's asks for them again, between two ticks. */
+	private final Map<UUID, Side> sides = new ConcurrentHashMap<>();
 	/** Builds that wait for the core to open the sheet they are on. */
 	private final List<Waiting> waiting = new ArrayList<>();
 
@@ -174,6 +185,11 @@ public final class SimHost implements AutoCloseable {
 	/** Why the factory saved with this world is not running, for whoever plays here; null if all is well. */
 	public static @Nullable String unopened() {
 		return unopened;
+	}
+
+	/** Why a new world here has no rules though there are some on this computer; null if it has, or there are none. */
+	public static @Nullable Component unread() {
+		return unread;
 	}
 
 	/** True the first time on a computer that somebody plays without any rules on it. */
@@ -255,6 +271,8 @@ public final class SimHost implements AutoCloseable {
 	 * sleeps and nothing of it is saved, so that a world in which nobody builds stays as it would be without the mod.
 	 */
 	private static void begin(MinecraftServer server) {
+		unread = null;
+
 		try {
 			NativeWorld world = RuleBook.open(researched(server));
 
@@ -265,6 +283,7 @@ public final class SimHost implements AutoCloseable {
 			}
 		} catch (IOException e) {
 			Throughput.LOG.error("The rules kept on this computer cannot be read", e);
+			unread = Component.translatable("throughput.unread", Component.translatable("throughput.saves.button")).withStyle(ChatFormatting.GOLD);
 		}
 	}
 
@@ -486,6 +505,10 @@ public final class SimHost implements AutoCloseable {
 			if ((this.ticks & 3) == 0) {
 				this.stats = this.world.stats();
 			}
+
+			if (this.ticks % RATE == 0) {
+				this.sides.replaceAll((k, s) -> new Side(s.player, this.world.playerForce(s.player)));
+			}
 		}
 	}
 
@@ -559,14 +582,21 @@ public final class SimHost implements AutoCloseable {
 		for (ServerPlayer p : this.server.getPlayerList().getPlayers()) {
 			int surface = Surfaces.of(p.level());
 
-			if (surface < 0 || surface >= this.protos.surfaces.size() || p.isSpectator()) {
+			if (surface < 0 || surface >= this.protos.surfaces.size()) {
 				continue;
 			}
 
-			ChunkKey at = new ChunkKey(surface, Scale.chunk(p.getBlockX()), Scale.chunk(p.getBlockZ()));
+			int side = this.sides.computeIfAbsent(p.getUUID(), k -> new Side(this.players.id(p), forceOf(p))).force;
 
-			if (!at.equals(this.looked.put(p.getUUID(), at))) {
-				tell(Action.see(surface, forceOf(p), at.cx, at.cz, SIGHT));
+			if (p.isSpectator()) {
+				this.looked.remove(p.getUUID());
+				continue;
+			}
+
+			Sight sight = new Sight(new ChunkKey(surface, Scale.chunk(p.getBlockX()), Scale.chunk(p.getBlockZ())), side);
+
+			if (!sight.equals(this.looked.put(p.getUUID(), sight))) {
+				tell(Action.see(surface, side, sight.at.cx, sight.at.cz, SIGHT));
 			}
 		}
 	}
@@ -690,6 +720,8 @@ public final class SimHost implements AutoCloseable {
 
 	/** A player goes, and may not be able to take anything any more. */
 	public void left(ServerPlayer player) {
+		this.looked.remove(player.getUUID());
+		this.sides.remove(player.getUUID());
 		Handiwork h = this.hands.remove(this.players.id(player));
 
 		if (h != null) {
@@ -960,15 +992,20 @@ public final class SimHost implements AutoCloseable {
 
 	// ---- actions, server thread ----
 
-	/** How far from a machine's edge a player may be to work it, in tiles. */
+	/** How far from a machine's edge a player may be to work it, in tiles: further than one reaches, as both sides see the player elsewhere for a moment. */
 	private static final double REACH = 10;
+
+	/** The same for somebody whose arm another mod or a command has made longer. */
+	private static double reach(Player player) {
+		return Math.max(REACH, Scale.tiles(Reach.far(player)) + 1);
+	}
 
 	/** The place and radius are in tiles. */
 	private static boolean near(Player player, int surface, double x, double z, double radius) {
 		double dx = Math.max(0, Math.abs(Scale.tiles(player.getX()) - x) - radius);
 		double dz = Math.max(0, Math.abs(Scale.tiles(player.getZ()) - z) - radius);
 		double dy = Scale.tiles(player.getEyeY() - Surfaces.partY(surface));
-		return Surfaces.dimension(surface) == player.level().dimension() && dx * dx + dy * dy + dz * dz <= REACH * REACH;
+		return Surfaces.dimension(surface) == player.level().dimension() && dx * dx + dy * dy + dz * dz <= reach(player) * reach(player);
 	}
 
 	/** The same on both sides, so that a screen can tell what would be refused. */
@@ -1058,6 +1095,45 @@ public final class SimHost implements AutoCloseable {
 		}
 	}
 
+	/** How far round them a player gathers, in tiles, as in the original; and how high above belts they may be, in blocks: they may walk on them, and jump. */
+	private static final double ARM = 1;
+	private static final double ABOVE = 2;
+	/** When each player gathered last: once a tick is enough, whatever their game sends. */
+	private final Map<UUID, Integer> gathered = new HashMap<>();
+
+	/** Into the bag with what lies round a player: off the ground as the game has it for who walks over it, and off belts, which the core hands over. */
+	public void gather(ServerPlayer player) {
+		int now = this.server.getTickCount();
+		Integer last = this.gathered.put(player.getUUID(), now);
+
+		if (this.closing || failure() != null || player.isSpectator() || !player.isAlive() || last != null && last == now) {
+			return;
+		}
+
+		// What finds no room would lie on the ground again.
+		if (player.getInventory().getFreeSlot() < 0) {
+			player.sendOverlayMessage(Component.literal("There is no room in your bag").withStyle(ChatFormatting.GOLD));
+			return;
+		}
+
+		ServerLevel level = player.level();
+
+		for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(Scale.blocks(ARM), 1, Scale.blocks(ARM)))) {
+			e.playerTouch(player);
+		}
+
+		int own = Surfaces.of(level);
+
+		for (int surface : own >= 0 ? new int[] {own} : Surfaces.in(level).stream().mapToInt(Surfaces.Sheet::surface).toArray()) {
+			double up = player.getY() - Surfaces.partY(surface);
+
+			if (up > -1 && up < ABOVE) {
+				send(player, Action.gather(surface, (int) Math.floor(Scale.tiles(player.getX()) * Layout.FX), (int) Math.floor(Scale.tiles(player.getZ()) * Layout.FX),
+						(int) (ARM * Layout.FX)));
+			}
+		}
+	}
+
 	/** A build in an ordinary world. The level it is on becomes a surface of the core with the first machine that fits there. */
 	public void place(ServerPlayer player, PlacePayload what) {
 		ServerLevel level = player.level();
@@ -1077,8 +1153,8 @@ public final class SimHost implements AutoCloseable {
 		Protos.EntityProto p = this.protos.entity(what.proto());
 		double dy = Scale.tiles(player.getEyeY() - what.y());
 
-		if (p == null || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > REACH || this.protos.surfaces.size() >= Surfaces.MOST
-				|| Math.hypot(Scale.tiles(player.getX()) - what.x() / 256.0, Scale.tiles(player.getZ()) - what.z() / 256.0) > REACH + Math.max(p.w(), p.h())) {
+		if (p == null || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > reach(player) || this.protos.surfaces.size() >= Surfaces.MOST
+				|| Math.hypot(Scale.tiles(player.getX()) - what.x() / 256.0, Scale.tiles(player.getZ()) - what.z() / 256.0) > reach(player) + Math.max(p.w(), p.h())) {
 			return;
 		}
 
@@ -1209,6 +1285,12 @@ public final class SimHost implements AutoCloseable {
 	/** What a player's side has seen of a surface: all that a map may show them. */
 	public Seen seen(ServerPlayer player, int surface) {
 		return this.world.querySeen(forceOf(player), surface);
+	}
+
+	/** The same from any thread but the server's; null for a player who is not here. */
+	public @Nullable Seen seen(UUID player, int surface) {
+		Side side = this.sides.get(player);
+		return side == null ? null : this.world.querySeen(side.force, surface);
 	}
 
 	/** The one place a player's side is decided. */

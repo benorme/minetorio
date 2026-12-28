@@ -504,8 +504,8 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 
 	/** A machine is in reach from wherever one could build it, whatever is in hand; what is the game's is not. */
 	private void afar(Kit k) {
-		// Seven blocks off; the game itself reaches four and a half.
-		double z = 8 + 3.6;
+		// Eleven blocks off; the game itself reaches four and a half, and a machine is reached three times as far.
+		double z = 8 + 6;
 		place(k.belt, 20, 8, EAST);
 		here("setblock " + at(block(24, 0, 8)) + " minecraft:stone");
 		command("gamemode survival @a");

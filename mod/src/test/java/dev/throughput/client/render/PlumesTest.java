@@ -25,7 +25,7 @@ class PlumesTest {
 		}
 	}
 
-	/** The shader makes five faces of a record and counts its age by a clock that comes round. */
+	/** The shader makes so many puffs of a record at the most, and counts their age by a clock that comes round. */
 	@Test
 	void everyGiftFitsTheShader() throws IOException {
 		Map<String, Plumes.Gift[]> gifts = Plumes.Gift.read(json("tpmodels/index.json").getAsJsonObject("gives_off"));
@@ -35,7 +35,7 @@ class PlumesTest {
 			assertEquals(json("tpmodels/index.json").getAsJsonObject("gives_off").getAsJsonArray(e.getKey()).size(), e.getValue().length, e.getKey());
 
 			for (Plumes.Gift g : e.getValue()) {
-				assertTrue(g.faces() >= 1 && g.faces() <= 5, e.getKey());
+				assertTrue(g.faces() >= 1 && g.faces() <= Plumes.PUFFS, e.getKey());
 				assertEquals(0, DynamicRenderer.CLOCK % (5 * g.life()), e.getKey());
 				assertTrue(g.alone() >= 1, e.getKey());
 			}
@@ -61,6 +61,22 @@ class PlumesTest {
 		assertTrue(Plumes.share(8, 2) < 0.5f);
 		// All together still give more than fewer would.
 		assertTrue(50 * Plumes.share(50, 2) > 20 * Plumes.share(20, 2));
+	}
+
+	/** What has left a chimney is still in the air for as long as it lives, and a machine that begins again begins with its first puff. */
+	@Test
+	void whatStopsIsGoneAfterALife() throws IOException {
+		Plumes.Gift g = Plumes.Gift.read(json("tpmodels/index.json").getAsJsonObject("gives_off")).get("boiler")[0];
+		Plumes.Source s = new Plumes.Source(g, 0, 0, 0, 0, 0, 0);
+		assertFalse(s.gives(0));
+		// Over the end of the clock as well.
+		long tick = 3L * DynamicRenderer.CLOCK - 10;
+		s.turn(Plumes.FULL, tick);
+		assertTrue(s.gives(tick) && s.gives(tick + 3L * g.life()));
+		s.turn(0, tick + 1000);
+		assertTrue(s.gives(tick + 1000 + g.life()));
+		assertFalse(s.gives(tick + 1001 + g.life()));
+		assertFalse(s.gives(tick + 1000));
 	}
 
 	/** A turbine that follows the load up and down a little must not have the list written each time. */

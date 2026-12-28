@@ -242,7 +242,7 @@ public record Ground(Form form, BlockState[] top, BlockState under, @Nullable Re
 		return tile.art() != null || MADE.stream().anyMatch(tile.name()::startsWith);
 	}
 
-	static Ground of(Protos.TileProto tile) {
+	public static Ground of(Protos.TileProto tile) {
 		int code = tile.ground();
 
 		if (code == Layout.GROUND_SPACE) {

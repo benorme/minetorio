@@ -52,7 +52,7 @@ public final class Hands {
 		}
 
 		if (ThroughputClient.any() == null) {
-			mc.player.sendOverlayMessage(Component.literal("There is nothing to make here yet: /throughput says how to begin"));
+			mc.player.sendOverlayMessage(Component.literal("There is nothing to make here yet: /throughput says how to get machines"));
 			return;
 		}
 

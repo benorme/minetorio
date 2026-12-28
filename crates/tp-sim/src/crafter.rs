@@ -35,7 +35,9 @@ use CrafterState::*;
 /// Picks its recipe from its input.
 const AUTO: u8 = 1;
 const BURNER: u8 = 2;
-/// The working draw is currently reported to the power stage.
+/// The working draw is currently reported to the power stage. Measured: the tick in
+/// which a craft ends is paid for in full like the others, so it stays on for one
+/// more power stage (`World::spent`).
 const WORKING: u8 = 4;
 /// Stopped in mid-craft because a bonus product does not fit. The job then
 /// counts from zero, not from its clock.
@@ -107,6 +109,12 @@ state_struct! {
 }
 
 impl Crafters {
+    /// Draws as if at work, but has no craft under way.
+    #[inline]
+    fn is_spent(&self, i: usize) -> bool {
+        let h = &self.hot[i];
+        h.flags & WORKING != 0 && h.state != CrafterState::Crafting as u8
+    }
     pub(crate) fn heap_bytes(&self) -> usize {
         self.hot.capacity() * size_of::<Hot>() + self.cold.capacity() * size_of::<Cold>()
     }
@@ -651,12 +659,33 @@ impl World {
     fn crafter_working(&mut self, i: usize, on: bool) {
         let h = &mut self.crafters.hot[i];
         if on != (h.flags & WORKING != 0) {
-            h.flags ^= WORKING;
             let id = h.id;
+            if !on {
+                return self.spent.push(id);
+            }
+            h.flags |= WORKING;
             let draw = self.crafter_draw(i);
             self.grid.set_draw(id, draw);
-            self.combat.emit(&self.ents, id, if on { crate::combat::FULL } else { 0 }); // combat
+            self.combat.emit(&self.ents, id, crate::combat::FULL); // combat
         }
+    }
+    /// Machines that ended their last craft in the tick before this one, and have not
+    /// begun another, go down to their idle draw.
+    pub(crate) fn crafters_rest(&mut self) {
+        let mut spent = std::mem::take(&mut self.spent);
+        // Loaded in the middle of it, they stand in another order.
+        spent.sort_unstable();
+        for id in spent.drain(..) {
+            let Some(i) = self.crafter_row(id).filter(|&i| self.crafters.is_spent(i)) else { continue };
+            self.crafters.hot[i].flags &= !WORKING;
+            let draw = self.crafter_draw(i);
+            self.grid.set_draw(id, draw);
+            self.combat.emit(&self.ents, id, 0); // combat
+        }
+        self.spent = spent;
+    }
+    pub(crate) fn crafters_loaded(&mut self) {
+        self.spent = (0..self.crafters.hot.len()).filter(|&i| self.crafters.is_spent(i)).map(|i| self.crafters.hot[i].id).collect();
     }
 
     pub(crate) fn crafter_timer(&mut self, i: usize) {
@@ -698,17 +727,10 @@ impl World {
             let mut rng = next_rng(*seed, draws);
             let shared = rng.next_u32() as u64;
             for (k, p) in r.products.iter().enumerate() {
-                if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
+                let Some(mut n) = p.draw(shared, &mut rng) else {
                     put(k, p, h.recipe_quality, 0);
                     continue;
-                }
-                let mut n = p.min;
-                if p.max > p.min {
-                    n += rng.below(p.max - p.min + 1);
-                }
-                if p.extra > 0 && (rng.next_u32() as u64) < p.extra {
-                    n += 1;
-                }
+                };
                 if bonus {
                     n = n.saturating_sub(p.no_bonus);
                 }
@@ -740,7 +762,7 @@ impl World {
         if self.crafters.hot[i].flags & AUTO != 0 {
             self.crafter_pick_recipe(i);
         }
-        let World { protos, crafters, inv, ents, stats, fluids, grid, pipes, combat, .. } = self;
+        let World { protos, crafters, inv, ents, stats, fluids, grid, pipes, combat, spent, .. } = self;
         let h = &mut crafters.hot[i];
         let auto = h.flags & AUTO != 0;
         let block = 'check: {
@@ -800,11 +822,12 @@ impl World {
         };
 
         let working = block.is_none();
-        if working != (h.flags & WORKING != 0) {
-            h.flags ^= WORKING;
-            let c = &crafters.cold[i];
-            grid.set_draw(h.id, if working { c.draw_working } else { c.draw_idle });
-            combat.emit(ents, h.id, if working { crate::combat::FULL } else { 0 }); // combat
+        if working && h.flags & WORKING == 0 {
+            h.flags |= WORKING;
+            grid.set_draw(h.id, crafters.cold[i].draw_working);
+            combat.emit(ents, h.id, crate::combat::FULL); // combat
+        } else if !working && h.flags & WORKING != 0 {
+            spent.push(h.id);
         }
         match block {
             None => {

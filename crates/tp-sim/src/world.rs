@@ -25,7 +25,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 50;
+pub const SNAPSHOT_VERSION: u32 = 57;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 pub(crate) const EDGE: u32 = 1 << 30;
@@ -128,6 +128,8 @@ pub struct World {
     pub(crate) early: BTreeMap<(u64, u64), bool>,
     pub(crate) no_bonuses: Bonuses,
     pub(crate) times: StageTimes,
+    /// Crafting machines that stopped work in the last tick; found again by their flags.
+    pub(crate) spent: Vec<EntityId>,
 }
 
 /// The hashed part of the world, in snapshot order. Add new classes here.
@@ -242,6 +244,7 @@ impl World {
             early: BTreeMap::new(),
             no_bonuses: Bonuses::default(),
             times: StageTimes::default(),
+            spent: Vec::new(),
         }
     }
 
@@ -901,6 +904,7 @@ impl World {
                 let force = self.acting_force(player, force)?;
                 self.drop_research(force, tech)?
             }
+            ActionKind::Gather { surface, pos, reach } => self.gather(player, surface, pos, reach)?,
             ActionKind::Handmade { surface, recipe, quality, times } => self.handmade(player, surface, recipe, quality, times)?,
             ActionKind::SetDay { surface, day } => {
                 self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?.day = day;
@@ -1192,8 +1196,8 @@ impl World {
             s.drop_overlay(rect, id);
         }
         let dying = self.combat.dying; // combat
-        for &(item, count) in p.mined.iter().filter(|_| !dying) {
-            self.give(player, ItemStack { item, quality: info.quality, count });
+        if !dying {
+            self.give_mined(player, &p.mined, info.quality);
         }
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         if !dying {
@@ -1204,6 +1208,18 @@ impl World {
         self.site_cleared(id, &info); // robots
         self.combat_left(class, &info); // combat
         Ok(())
+    }
+
+    /// What somebody gets for taking an entity away. Only a rock and its like draw a number.
+    fn give_mined(&mut self, player: PlayerId, mined: &[Product], quality: QualityId) {
+        let mut rng = (!mined.iter().all(Product::is_fixed)).then(|| next_rng(self.seed, &mut self.draws));
+        let shared = rng.as_mut().map_or(0, |r| r.next_u32() as u64);
+        for p in mined {
+            let count = if p.is_fixed() { p.min } else { p.draw(shared, rng.as_mut().expect("not all are fixed")).unwrap_or(0) };
+            if count > 0 {
+                self.give(player, ItemStack { item: p.item, quality, count });
+            }
+        }
     }
 
     fn rotate(&mut self, id: EntityId, dir: Dir) -> Result<(), Reject> {
@@ -1540,6 +1556,7 @@ impl World {
         }
         world.stats.attach(&world.protos);
         world.ents.loaded();
+        world.crafters_loaded();
         world.combat_loaded(); // combat
         world.restock();
         Ok(world)

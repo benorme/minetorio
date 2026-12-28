@@ -139,6 +139,9 @@ state_enum! {
         /// they carry. Nothing moves in here: it is counted, and may be what a
         /// technology waits for. `surface` is where they stand, or `NONE`.
         81 => Handmade { surface: SurfaceId, recipe: RecipeId, quality: QualityId, times: u32 },
+        /// Hand the player all that lies on belts within `reach`, in 1/256 tile, of
+        /// a place, which is where they stand. Only the host says so.
+        82 => Gather { surface: SurfaceId, pos: Pos, reach: u32 },
         // --- combat ---
         /// Targets a turret shoots at first, best first, by prototype; with
         /// `only` it spares all others.

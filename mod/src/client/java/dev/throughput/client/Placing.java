@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import dev.throughput.Throughput;
+import dev.throughput.bar.Rows;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
@@ -23,9 +24,11 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
@@ -111,7 +114,7 @@ public final class Placing {
 	}
 
 	private static final List<Asked> asked = new ArrayList<>();
-	/** Of the stack in hand, when the first of {@link #asked} was asked for, less what has been since. */
+	/** {@link #carried} when the first of {@link #asked} was asked for, less what has been since. */
 	private static int left;
 	/** What the button held lays, or null. */
 	private static @Nullable Stroke stroke;
@@ -119,6 +122,10 @@ public final class Placing {
 	private static int turned;
 	/** The way the pieces of {@link #stroke} face. */
 	private static int strokeDir;
+	/** The slot of the bar {@link #stroke} is laid from. */
+	private static int from;
+	/** The slot in which something else has taken the place of what the button still held was laying, or -1. */
+	private static int spent = -1;
 	/** Whether {@link #stroke} has gone on from its first piece. */
 	private static boolean goesOn;
 	/** The last piece of what is being laid, by one click after the other or by a held button, and the way it went on. */
@@ -152,6 +159,46 @@ public final class Placing {
 		return p == null ? null : new Held(stack, protos, item.places(), p, Math.max(0, protos.qualityId(stack.get(Throughput.SIM_QUALITY))));
 	}
 
+	/** What is in the main hand, if it is something that can be built. */
+	static Protos.@Nullable EntityProto inHand(Minecraft mc) {
+		Held held = mc.player == null ? null : held(mc, mc.player.getMainHandItem());
+		return held == null ? null : held.p;
+	}
+
+	// ---- how much of it is to be seen ----
+
+	/**
+	 * What is in hand stands before one's eyes, and is as high as the sky if it is large. So its shape is to be seen while one looks for
+	 * a place, fainter while one walks if it is large, and not at all while one runs, with only the ground it would take, or digs.
+	 */
+	private static final float WALKING = 0.4f;
+	/** Ticks after the last blow before it comes back: digging on, one lets go of the button for a moment now and then. */
+	private static final int DUG = 12;
+	/** How much it goes and comes back in a tick. */
+	private static final float GOES = 0.34f;
+	private static final float COMES = 0.12f;
+	private static float presence = 1;
+	private static int dug = -DUG;
+
+	static float presence() {
+		return stroke != null ? 1 : presence;
+	}
+
+	/** Whether the player is digging or taking something away, and has nothing in mind to build. */
+	static boolean digs() {
+		return presence() <= 0 && Minecraft.getInstance().player.tickCount - dug < DUG;
+	}
+
+	private static void fade(Minecraft mc) {
+		int now = mc.player.tickCount;
+		dug = mc.options.keyAttack.isDown() && mc.gui.screen() == null ? now : Math.min(dug, now);
+		Ghost g = presence > 0 ? ghost : null;
+		boolean large = g != null && Math.min(g.w, g.d) >= LARGE;
+		boolean walks = Math.hypot(mc.player.getX() - mc.player.xo, mc.player.getZ() - mc.player.zo) > 0.05;
+		float to = now - dug < DUG || mc.player.isSprinting() ? 0 : walks && large ? WALKING : 1;
+		presence = to < presence ? Math.max(to, presence - GOES) : Math.min(to, presence + COMES);
+	}
+
 	// ---- where ----
 
 	/** What a click would build now, or null when it would build nothing. */
@@ -174,6 +221,26 @@ public final class Placing {
 		return ghost;
 	}
 
+	/**
+	 * Whether a click on a machine that holds something opens it, with another machine in hand too, as with a chest of the game's; to
+	 * build against it one crouches then. If not, one builds against it, and opens it with anything else in hand. The owner is asked.
+	 */
+	private static final boolean MACHINES_OPEN = false;
+
+	/** What goes against machines all the time: arms, belts, pipes and poles, but no chest. */
+	private static boolean joins(Protos.EntityProto p) {
+		return p.is(Layout.PF_BELT) || p.w() == 1 && p.h() == 1 && p.entityClass() != Layout.CLASS_CHEST;
+	}
+
+	/** Whether what is pointed at has something in it one would open it for. */
+	private static boolean holds(Minecraft mc, Pointed at) {
+		ThroughputClient.View view = ThroughputClient.view(mc.level, at.y);
+		ChunkData.Entity e = view == null ? null : view.statics().peekAt(view.surface(), at.tx, at.tz);
+		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
+		return p != null && (p.entityClass() == Layout.CLASS_CHEST || !joins(p) && p.entityClass() != Layout.CLASS_POLE && p.entityClass() != Layout.CLASS_TRACK
+				&& p.entityClass() != Layout.CLASS_INERT);
+	}
+
 	private static @Nullable Ghost find(Minecraft mc, Held held) {
 		if (stroke != null) {
 			return held.line() || goesOn ? next(mc, held, strokeDir) : null;
@@ -182,7 +249,7 @@ public final class Placing {
 		Pointed at = Interaction.overCarriage() ? null : pointed(mc);
 
 		// What answers to a click itself, a door or somebody's chest, is built onto only by who crouches, as with any block.
-		if (at == null || at.opens && !mc.player.isSecondaryUseActive()) {
+		if (at == null || (at.opens || MACHINES_OPEN && at.machine && !joins(held.p) && holds(mc, at)) && !mc.player.isSecondaryUseActive()) {
 			return null;
 		}
 
@@ -368,7 +435,7 @@ public final class Placing {
 		}
 
 		return Obstacles.clear(mc.level, g.y, e, p, (px, pz) -> view != null && view.statics().peekAt(view.surface(), px, pz) != null)
-				&& Bodies.other(mc.level, mc.player, g.y, e, p) == null
+				&& Bodies.at(mc.level, g.y, e, p) == null
 				&& (own || !Shore.draws(p) || Shore.wet(mc.level, g.y, e));
 	}
 
@@ -501,14 +568,20 @@ public final class Placing {
 		}
 
 		Held held = held(mc, mc.player.getMainHandItem());
-		boolean down = held != null && mc.gui.screen() == null && mc.options.keyUse.isDown();
+		int slot = mc.player.getInventory().getSelectedSlot();
+		boolean pressed = mc.gui.screen() == null && mc.options.keyUse.isDown();
+		spent = pressed && slot == spent ? spent : -1;
 
-		if (stroke != null && (!down || last != null && (last.proto() != held.proto || last.quality() != held.quality))) {
+		if (stroke != null && (!pressed || held == null || last != null && (last.proto() != held.proto || last.quality() != held.quality))) {
 			stroke = null;
 			seen = false;
+			// The toolbar brings what the slot is for; nobody has asked to have that laid as well.
+			spent = pressed && slot == from ? slot : -1;
 		}
 
 		if (stroke != null) {
+			from = slot;
+
 			while (mc.options.keyUse.consumeClick()) {
 				// The button was let go and pressed again between two looks; it goes on.
 			}
@@ -532,7 +605,7 @@ public final class Placing {
 
 	/** Whether the game may use the item again as its button is still down. Never on a machine, which would open its menu. */
 	public static boolean mayRepeat(Minecraft mc) {
-		return stroke == null && (mc.player == null || mc.player.isSecondaryUseActive() || !(mc.hitResult instanceof BlockHitResult hit)
+		return stroke == null && spent < 0 && (mc.player == null || mc.player.isSecondaryUseActive() || !(mc.hitResult instanceof BlockHitResult hit)
 				|| hit.getType() != HitResult.Type.BLOCK || !mc.level.getBlockState(hit.getBlockPos()).is(Throughput.PART));
 	}
 
@@ -562,6 +635,9 @@ public final class Placing {
 
 		if (g.clear) {
 			ask(mc, held, g);
+		} else if (Bodies.at(mc.level, g.y, new ChunkData.Entity(-1, g.proto, g.x, g.z, g.dir, 0, 0), held.p) == mc.player) {
+			// The server would set one out beside it, as it knows no better than a moment ago where one is.
+			mc.gui.chatListener().handleOverlay(Component.literal("You are standing there").withStyle(ChatFormatting.GOLD));
 		} else {
 			// The server says what is wrong.
 			send(mc, g);
@@ -579,6 +655,7 @@ public final class Placing {
 		Stroke.Ways ways = !held.line() ? Stroke.Ways.ALL : (g.dir & 7) == 4 ? Stroke.Ways.X : Stroke.Ways.Z;
 		stroke = new Stroke(g.x, g.z, g.w, g.d, ways, aim == null ? g.x / 256.0 : aim.x, aim == null ? g.z / 256.0 : aim.z);
 		strokeDir = g.dir;
+		from = mc.player.getInventory().getSelectedSlot();
 		goesOn = false;
 		seen = false;
 	}
@@ -612,9 +689,21 @@ public final class Placing {
 		}
 	}
 
+	/** What can be laid before the hand is empty: the stack in it, and those behind the toolbar, which take its place by themselves. */
+	private static int carried(Minecraft mc, ItemStack stack) {
+		List<ItemStack> bag = mc.player.getInventory().getNonEquipmentItems();
+		int n = stack.getCount();
+
+		for (ItemStack s : bag.subList(Rows.WIDE, bag.size())) {
+			n += ItemStack.isSameItemSameComponents(s, stack) ? s.getCount() : 0;
+		}
+
+		return n;
+	}
+
 	private static void ask(Minecraft mc, Held held, Ghost g) {
 		send(mc, g);
-		left = (asked.isEmpty() ? held.stack.getCount() : left) - 1;
+		left = (asked.isEmpty() ? carried(mc, held.stack) : left) - 1;
 
 		if (!held.stock()) {
 			asked.add(new Asked(g, held.p, mc.player.tickCount));
@@ -692,6 +781,8 @@ public final class Placing {
 		if (mc.player == null || mc.level != level) {
 			return;
 		}
+
+		fade(mc);
 
 		for (Iterator<Asked> it = asked.iterator(); it.hasNext(); ) {
 			Asked a = it.next();

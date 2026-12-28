@@ -12,6 +12,7 @@ import dev.throughput.world.Gallery;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Sites;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.WorldKind;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +20,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandPermissionLevels;
@@ -41,7 +43,7 @@ final class TpCommands {
 
 	static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("throughput").executes(c -> {
-			about().forEach(line -> c.getSource().sendSuccess(() -> line, false));
+			about(c.getSource().getServer().isDedicatedServer()).forEach(line -> c.getSource().sendSuccess(() -> line, false));
 			return 1;
 		})
 				.then(Commands.literal("open").then(Commands.argument("file", StringArgument.greedyString())
@@ -77,15 +79,30 @@ final class TpCommands {
 		return Component.literal(text).withStyle(ChatFormatting.GRAY);
 	}
 
-	/** What one can do here, for somebody who knows nothing of it. */
-	static List<Component> about() {
+	private static final String ELSEWHERE = "Ore for drills lies open in two other kinds of new world: \"Minecraft with ore fields\" and \"Factorio flat\".";
+
+	private static boolean plain() {
+		return WorldKind.now().kind() == WorldKind.Kind.PLAIN;
+	}
+
+	/** For somebody without machines: which buttons bring them. */
+	private static final Component NONE = Component.translatable("throughput.none", Component.translatable("throughput.saves.button"),
+			Component.translatable("throughput.rules.get")).withStyle(ChatFormatting.GRAY);
+
+	/** What one can do here, for somebody who knows nothing of it. {@code dedicated}: on a server that nobody plays at. */
+	static List<Component> about(boolean dedicated) {
 		SimHost host = SimHost.active();
 		List<Component> out = new ArrayList<>();
 		out.add(Component.literal("Throughput: machines, belts and trains that run by the rules of your own Factorio").withStyle(ChatFormatting.GOLD));
 
 		if (host == null) {
-			out.add(line("There are no rules on this computer yet, so nothing can be built. They come out of a file made from your own Factorio; the mod's page says how, under \"exporter\"."));
-			out.add(line("With such a file: /throughput start <file> to begin with nothing, /throughput open <file> to go on with that factory. From then on every new world has the machines at once."));
+			out.add(SimHost.unread() != null ? SimHost.unread() : NONE);
+
+			if (dedicated) {
+				// Nobody sees those buttons there.
+				out.add(line("On a server whoever runs it gives a factory file: /throughput start <file> to begin with nothing, /throughput open <file> to go on with that factory."));
+			}
+
 			return out;
 		}
 
@@ -97,14 +114,15 @@ final class TpCommands {
 
 		out.add(line("Creative: all of it is in the inventory, on the page with the belt. Survival: the first machines are made at a crafting table, the rest by hand ("
 				+ "a key of its own, see Controls) or by machines."));
-		out.add(line("Take one in hand and use it on level ground. R turns it. Drills stand on the ore that lies open in the land."));
-		out.add(line("Commands: /throughput field tells the way to the nearest ore, stats what the factory does, goto <place> leads to a place of an opened factory."));
+		out.add(line("Take one in hand and use it on level ground. R turns it. "
+				+ (plain() ? "This world is Minecraft's own: machines take the raw iron, raw copper and coal you dig. " + ELSEWHERE : "Drills stand on the ore that lies open in the land.")));
+		out.add(line("Commands: /throughput stats what the factory does, /throughput goto <place> leads to a place of an opened factory."));
 		return out;
 	}
 
-	/** The way to the nearest ore. That of the four a world begins with is told to everybody; oil and uranium are to be found, as in the original. */
+	/** The way to the nearest ore, for our own tests: whoever plays finds it with their eyes and the map, and is not offered this. Oil and uranium take cheats there too. */
 	private static LiteralArgumentBuilder<CommandSourceStack> field() {
-		LiteralArgumentBuilder<CommandSourceStack> all = Commands.literal("field").executes(c -> way(c.getSource(), START));
+		LiteralArgumentBuilder<CommandSourceStack> all = Commands.literal("field").requires(s -> FabricLoader.getInstance().isDevelopmentEnvironment()).executes(c -> way(c.getSource(), START));
 
 		for (Land.Ore ore : Land.Ore.values()) {
 			LiteralArgumentBuilder<CommandSourceStack> one = Commands.literal(ore.name().toLowerCase(Locale.ROOT)).executes(c -> way(c.getSource(), List.of(ore)));
@@ -118,7 +136,7 @@ final class TpCommands {
 
 	private static int way(CommandSourceStack source, List<Land.Ore> ores) {
 		if (!Sites.grows(source.getLevel())) {
-			source.sendFailure(Component.literal("No ore lies open in this land"));
+			source.sendFailure(Component.literal(plain() ? "No ore lies open in this world, which is Minecraft's own. " + ELSEWHERE : "No ore lies open in this land"));
 			return 0;
 		}
 
@@ -217,7 +235,7 @@ final class TpCommands {
 		int surface = surfaces().indexOf(name);
 
 		if (surface < 0 || source.getServer().getLevel(Surfaces.dimension(surface)) == null) {
-			source.sendFailure(Component.literal(SimHost.active() == null ? "There is no factory here. /throughput says how to begin"
+			source.sendFailure(Component.literal(SimHost.active() == null ? "There are no machines here yet: /throughput says how to get them"
 					: "There is no surface called " + name));
 			return 0;
 		}
@@ -231,7 +249,7 @@ final class TpCommands {
 		SimHost host = SimHost.active();
 
 		if (host == null) {
-			source.sendFailure(Component.literal("There is no factory here. /throughput says how to begin"));
+			source.sendFailure(Component.literal("There are no machines here yet: /throughput says how to get them"));
 			return 0;
 		}
 

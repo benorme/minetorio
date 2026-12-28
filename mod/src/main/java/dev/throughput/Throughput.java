@@ -1,10 +1,12 @@
 package dev.throughput;
 
 import com.mojang.serialization.Codec;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.sim.GatherPayload;
 import dev.throughput.sim.HandPayload;
 import dev.throughput.sim.HandsPayload;
 import dev.throughput.sim.Action;
@@ -18,6 +20,7 @@ import dev.throughput.sim.Service;
 import dev.throughput.sim.SimHost;
 import dev.throughput.sim.Statistics;
 import dev.throughput.world.Dig;
+import dev.throughput.world.FactoryLand;
 import dev.throughput.world.FieldBlock;
 import dev.throughput.world.FieldFeature;
 import dev.throughput.world.Gallery;
@@ -189,7 +192,7 @@ public final class Throughput implements ModInitializer {
 			@Override
 			public InteractionResult use(Level level, Player player, InteractionHand hand) {
 				if (SimHost.active() == null && player instanceof ServerPlayer p && holds(p, hand)) {
-					p.sendOverlayMessage(Component.literal("There is no factory in this world: /throughput says how to begin"));
+					p.sendOverlayMessage(Component.literal("There are no machines in this world yet: /throughput says how to get them"));
 				}
 
 				return SimHost.active() != null && (!level.isClientSide() || placer.test(player, hand)) ? InteractionResult.SUCCESS : InteractionResult.PASS;
@@ -284,6 +287,15 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(PickPayload.TYPE, PickPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(PickPayload.TYPE, (payload, context) -> PickPayload.handle(payload, context.player()));
 
+		PayloadTypeRegistry.serverboundPlay().register(GatherPayload.TYPE, GatherPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(GatherPayload.TYPE, (payload, context) -> {
+			SimHost host = SimHost.active();
+
+			if (host != null) {
+				host.gather(context.player());
+			}
+		});
+
 		PayloadTypeRegistry.clientboundPlay().register(HandsPayload.TYPE, HandsPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(HandPayload.TYPE, HandPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(HandPayload.TYPE, (payload, context) -> {
@@ -298,6 +310,7 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(AnswerPayload.TYPE, AnswerPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(AskPayload.TYPE, (payload, context) -> Statistics.asked(context.player(), payload));
 
+		Toolbar.register();
 		CreativeTab.register();
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> Reach.tooFar(player, level, hand, hit) ? InteractionResult.FAIL : InteractionResult.PASS);
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
@@ -316,13 +329,17 @@ public final class Throughput implements ModInitializer {
 				host.joined(player);
 
 				// Who has never left has never been here before.
-				if (player.gameMode().isSurvival() && player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) == 0 && Sites.grows(player.level())) {
-					player.sendSystemMessage(Component.literal("Ore lies open in this land: /throughput field tells the way to the nearest").withStyle(ChatFormatting.GRAY));
+				if (player.gameMode().isSurvival() && player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) == 0
+						&& (WorldKind.now().kind() == WorldKind.Kind.FLAT || Sites.grows(player.level()))) {
+					// Of ore nobody says anything: it is found with one's eyes and the map, as in the original. The owner's word.
+					player.sendSystemMessage(Component.literal("Press ").append(Component.keybind("key.throughput.hands")).append(" to make machines by hand").withStyle(ChatFormatting.GRAY));
 				}
 			} else if (SimHost.unopened() != null) {
 				player.sendSystemMessage(Component.literal(SimHost.unopened()).withStyle(ChatFormatting.RED));
+			} else if (SimHost.unread() != null) {
+				player.sendSystemMessage(SimHost.unread());
 			} else if (SimHost.unheard()) {
-				TpCommands.about().forEach(player::sendSystemMessage);
+				TpCommands.about(player.level().getServer().isDedicatedServer()).forEach(player::sendSystemMessage);
 			}
 		});
 		ServerPlayerEvents.LEAVE.register(player -> {
@@ -357,6 +374,10 @@ public final class Throughput implements ModInitializer {
 
 			if (host != null) {
 				host.serverTick();
+			}
+
+			if (server.getTickCount() % 20 == 0) {
+				FactoryLand.feed(server);
 			}
 		});
 		ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {

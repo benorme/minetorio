@@ -509,6 +509,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEE, ActionKind::See { surface, force: ForceId(1), cx: -6, cy: 7, reach: 2 }),
         (AC_DROP_RESEARCH, ActionKind::DropResearch { force: ForceId(1), tech: TechId(0x1D1E) }),
         (AC_HANDMADE, ActionKind::Handmade { surface, recipe: RecipeId(0x1F20), quality: QualityId(2), times: 0x292A }),
+        (AC_GATHER, ActionKind::Gather { surface, pos, reach: 0x1B1C }),
         // --- combat ---
         (AC_SET_PRIORITY, ActionKind::SetPriority { entity: e, targets: vec![proto, EntityProtoId(0x2F30)], only: true }),
         (AC_SET_REBUILD, ActionKind::SetRebuild { force: ForceId(1), on: true }),
@@ -694,7 +695,7 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     ents.push(("stone-wall".into(), wall));
     ents.sort_by(|a, b| a.0.cmp(&b.0));
     let mut items = rows(&p.items);
-    let built = ["bench-mid", "claw", "crate", "kiln", "slatway", "stone-wall", "trough", "vault"];
+    let built = ["auger", "bench-mid", "claw", "claw-long", "crate", "kiln", "mast", "slat-dive", "slatway", "stone-wall", "trough", "vault"];
     for name in built {
         let at = ents.iter().position(|e| e.0 == name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
@@ -704,10 +705,13 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     // By name, as only the sorted table knows its ids.
     for name in built {
         let item = p.item(&format!("yard-{name}")).unwrap();
-        assert!(p.entities.edit(name, |e| e.mined = vec![(item, 1)]));
+        assert!(p.entities.edit(name, |e| e.mined = vec![tp_sim::proto::Product::plain(item, 1)]));
     }
     let wall = p.entity("stone-wall").unwrap();
     p.extra.joins.insert(wall, 1);
+    let mut recipes = rows(&p.recipes);
+    recipes.iter_mut().for_each(|(n, r)| r.by_hand = n == "press-ratchet");
+    p.recipes = Table::new(recipes).unwrap();
     p.index();
     p
 }
@@ -1240,26 +1244,42 @@ fn tables_have_every_row() {
         }
     }
     assert_eq!(w.query(|w, b, n| unsafe { tp_proto_table(w, 99, b, n) }), Err(E_ARG));
-    // What bears what is the last field of a tile, and before a belt's speed and the arrow in an entity.
-    let tail = |kind, len: usize| {
+    // The fields of a row, after its name.
+    let rows = |kind| {
         let (t, mut o, mut out) = (w.table(kind), 4, vec![]);
         while o < t.len() {
-            o += 2 + u16_at(&t, o) as usize;
-            out.push(t[o - len..o].to_vec());
+            let end = o + 2 + u16_at(&t, o) as usize;
+            out.push(t[o + 4 + u16_at(&t, o + 2) as usize..end].to_vec());
+            o = end;
         }
         out
     };
-    let masks = |kind, len| tail(kind, len).iter().map(|r| u64_at(r, 0)).collect::<Vec<_>>();
-    assert_eq!(masks(TABLE_TILES, 8), p.tiles.iter().map(|t| t.1.mask).collect::<Vec<_>>());
-    assert_eq!(masks(TABLE_ENTITIES, 11), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
-    assert!(masks(TABLE_TILES, 8).iter().any(|m| *m != 0) && masks(TABLE_ENTITIES, 11).iter().any(|m| *m != 0));
-    let arrows: Vec<u8> = tail(TABLE_ENTITIES, 1).iter().map(|r| r[0]).collect();
-    assert_eq!(arrows, p.entities.iter().map(|e| e.1.points().map_or(0xFF, |d| d.0)).collect::<Vec<_>>());
-    let arrow = |name| arrows[p.entity(name).unwrap().idx()];
-    assert_eq!((arrow("slatway"), arrow("claw"), arrow("crate")), (0, 8, 0xFF));
-    let speeds: Vec<u32> = tail(TABLE_ENTITIES, 3).iter().map(|r| u16_at(r, 0) as u32).collect();
+    let (tiles, ents) = (rows(TABLE_TILES), rows(TABLE_ENTITIES));
+    let masks = |rows: &[Vec<u8>], o| rows.iter().map(|r| u64_at(r, o)).collect::<Vec<_>>();
+    assert_eq!(masks(&tiles, 1), p.tiles.iter().map(|t| t.1.mask).collect::<Vec<_>>());
+    assert_eq!(masks(&ents, 18), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
+    assert!(masks(&tiles, 1).iter().any(|m| *m != 0) && masks(&ents, 18).iter().any(|m| *m != 0));
+    let row = |name| &ents[p.entity(name).unwrap().idx()];
+    assert_eq!(ents.iter().map(|r| r[28]).collect::<Vec<_>>(), p.entities.iter().map(|e| e.1.points().map_or(0xFF, |d| d.0)).collect::<Vec<_>>());
+    assert_eq!((row("slatway")[28], row("claw")[28], row("crate")[28]), (0, 8, 0xFF));
+    let speeds: Vec<u32> = ents.iter().map(|r| u16_at(r, 26) as u32).collect();
     let belts = p.entities.iter().map(|e| if let tp_sim::proto::EntityData::Belt { speed, .. } = e.1.data { speed } else { 0 });
     assert_eq!(speeds, belts.collect::<Vec<_>>());
+    // What reaches beyond it: from where to where an arm swings, how far a belt dives, and whom a mast supplies.
+    let around = |name| {
+        let r = row(name);
+        let side = |o| u16_at(r, o) as i16 as i32;
+        let areas: Vec<_> = (0..r[39] as usize).map(|i| (r[40 + i * 9], u32_at(r, 41 + i * 9), u32_at(r, 45 + i * 9))).collect();
+        assert_eq!(r.len(), 40 + areas.len() * 9);
+        ([side(29), side(31), side(33), side(35)], (r[37], r[38]), areas)
+    };
+    assert_eq!(around("claw-long"), ([0, -2 * FX, 0, 2 * FX + FX / 5], (0, 0), vec![]));
+    assert_eq!(around("slat-dive"), ([0; 4], (5, 0), vec![]));
+    assert_eq!(around("mast"), ([0; 4], (0, 0), vec![(AREA_POWER, 7 * FX as u32 / 2, 0)]));
+    let wired = |name| row(name)[3] & PF_WIRED != 0;
+    assert!(["claw", "auger", "sunplate", "cell", "dynamo"].into_iter().all(wired) && !["mast", "crate", "slatway", "auger-coal"].into_iter().any(wired));
+    let dig = around("auger").2;
+    assert!(dig.len() == 1 && dig[0].0 == AREA_DIG && dig[0].1 >= 3 * FX as u32 / 2, "{dig:?}");
     assert!(speeds.contains(&8));
 }
 

@@ -249,6 +249,18 @@ state_struct! {
     }
 }
 impl Product {
+    /// How many there are this time, of one that is not fixed. `shared` is the roll it has in common with the others.
+    pub(crate) fn draw(&self, shared: u64, rng: &mut Rng) -> Option<u32> {
+        if !(self.shared_lo..self.shared_hi).contains(&shared) || rng.next_u32() as u64 >= self.chance {
+            return None;
+        }
+        let mut n = self.min;
+        if self.max > self.min {
+            n += rng.below(self.max - self.min + 1);
+        }
+        Some(n + (self.extra > 0 && (rng.next_u32() as u64) < self.extra) as u32)
+    }
+
     pub fn plain(item: ItemId, count: u32) -> Product {
         Product {
             item,
@@ -261,6 +273,10 @@ impl Product {
             no_bonus: 0,
             no_stats: 0,
         }
+    }
+    /// True if there is at least one every time.
+    pub(crate) fn is_sure(&self) -> bool {
+        self.min > 0 && self.chance >= CERTAIN && self.shared_lo == 0 && self.shared_hi >= CERTAIN
     }
     /// True if every craft yields exactly `min`.
     pub fn is_fixed(&self) -> bool {
@@ -735,8 +751,8 @@ state_struct! {
         pub solid: bool,
         /// Collision layers, compared with the tiles underneath.
         pub mask: u64,
-        /// What mining it returns.
-        pub mined: Vec<(ItemId, u32)>,
+        /// What mining it returns. A rock gives a different number each time.
+        pub mined: Vec<Product>,
         pub fluid_boxes: Vec<FluidBox>,
         pub data: EntityData,
     }

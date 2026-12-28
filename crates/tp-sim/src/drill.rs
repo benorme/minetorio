@@ -379,13 +379,8 @@ impl World {
             if !p.is_fixed() {
                 let mut rng = next_rng(self.seed, &mut self.draws);
                 let shared = rng.next_u32() as u64;
-                if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
-                    continue;
-                }
-                if p.max > p.min {
-                    n += rng.below(p.max - p.min + 1);
-                }
-                n += (p.extra > 0 && (rng.next_u32() as u64) < p.extra) as u32;
+                let Some(drawn) = p.draw(shared, &mut rng) else { continue };
+                n = drawn;
             }
             let mut quality = self.protos.plain();
             if h.flags & BETTER != 0 {

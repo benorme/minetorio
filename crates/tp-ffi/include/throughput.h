@@ -59,7 +59,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 40
+#define TP_ABI_VERSION 45
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -390,6 +390,7 @@ extern "C" {
 #define TP_AC_JOIN_TRAIN 75
 #define TP_AC_DROP_RESEARCH 80
 #define TP_AC_HANDMADE 81
+#define TP_AC_GATHER 82
 #define TP_AC_SET_PRIORITY 90
 #define TP_AC_SET_REBUILD 91
 #define TP_AC_DEBUG_HIVE 92
@@ -457,11 +458,18 @@ extern "C" {
 #define TP_BELT_LINKED 4
 #define TP_BELT_LANE_SPLITTER 5
 #define TP_PUMP_GROUND 1
+#define TP_AREA_POWER 0
+#define TP_AREA_CARRY 1
+#define TP_AREA_BUILD 2
+#define TP_AREA_BEACON 3
+#define TP_AREA_RANGE 4
+#define TP_AREA_DIG 5
 #define TP_PF_BELT 1
 #define TP_PF_ARM 2
 #define TP_PF_ANIMATED 4
 #define TP_PF_FACES 8
 #define TP_PF_TURNS 16
+#define TP_PF_WIRED 32
 #define TP_IF_FUEL 1
 #define TP_IF_MODULE 2
 #define TP_RF_ENABLED 1
