@@ -2,6 +2,8 @@ package dev.throughput.world;
 
 import com.mojang.serialization.MapCodec;
 import dev.throughput.Throughput;
+import dev.throughput.nat.Land;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -30,7 +32,7 @@ public record FieldFeature() implements Feature {
 	/** Tiles across one of the game's chunks. */
 	private static final int CHUNK = Scale.GAME_CHUNK / Scale.BLOCKS_PER_TILE;
 	/** Tiles round a chunk from which ore has an effect in it. */
-	private static final int ROUND = Sites.FLAT + Sites.SLOPE / Scale.BLOCKS_PER_TILE + 1;
+	private static final int ROUND = Sites.FLAT + Sites.HILL / Scale.BLOCKS_PER_TILE + 1;
 	private static final int SIDE = CHUNK + 2 * ROUND;
 	private static final float DIAGONAL = 1.41421f;
 	/** How thick what lies on the rock is. */
@@ -44,27 +46,32 @@ public record FieldFeature() implements Feature {
 	@Override
 	public boolean place(WorldGenLevel level, ChunkGenerator generator, RandomSource random, BlockPos origin) {
 		ChunkPos at = ChunkPos.containing(origin);
-		List<Sites.Site> near = Sites.of(level.getLevel()).within(at.getMinBlockX(), at.getMinBlockZ(), at.getMaxBlockX(), at.getMaxBlockZ());
+		Sites sites = Sites.of(level.getLevel());
+		List<Lies> near = new ArrayList<>(0);
 
-		if (near.isEmpty()) {
-			return false;
-		}
+		for (Sites.Site s : sites.within(at.getMinBlockX(), at.getMinBlockZ(), at.getMaxBlockX(), at.getMaxBlockZ())) {
+			Lies l = new Lies(s, new int[SIDE * SIDE], new float[SIDE * SIDE]);
+			int x = Scale.tile(at.getMinBlockX()) - ROUND - s.x0();
+			int z = Scale.tile(at.getMinBlockZ()) - ROUND - s.z0();
 
-		ChunkAccess chunk = level.getChunk(at.x(), at.z());
-		int[] amounts = new int[SIDE * SIDE];
-		float[] off = new float[SIDE * SIDE];
+			for (Land.Well w : sites.land.patch(s.patch(), x, z, x + SIDE, z + SIDE, l.amounts)) {
+				l.amounts[(w.z() - z) * SIDE + w.x() - x] = w.percent();
+			}
 
-		for (Sites.Site s : near) {
-			int x0 = Scale.tile(at.getMinBlockX()) - ROUND;
-			int z0 = Scale.tile(at.getMinBlockZ()) - ROUND;
-			Deposits.CURRENT.fill(level.getSeed(), s.patch(), x0 - s.x0(), z0 - s.z0(), SIDE, amounts);
-
-			if (distances(amounts, off)) {
-				lay(level, chunk, s, amounts, off);
+			if (distances(l.amounts, l.off)) {
+				near.add(l);
 			}
 		}
 
-		return true;
+		if (!near.isEmpty()) {
+			lay(level, level.getChunk(at.x(), at.z()), near);
+		}
+
+		return !near.isEmpty();
+	}
+
+	/** What one field has on the tiles in and round a chunk, and how far each is from any of it. */
+	private record Lies(Sites.Site site, int[] amounts, float[] off) {
 	}
 
 	/** How many tiles each is from the nearest with ore; false if there is none. */
@@ -113,38 +120,54 @@ public record FieldFeature() implements Feature {
 		return (off[i] * (1 - fx) + off[i + 1] * fx) * (1 - fz) + (off[i + SIDE] * (1 - fx) + off[i + SIDE + 1] * fx) * fz;
 	}
 
-	private static void lay(WorldGenLevel level, ChunkAccess chunk, Sites.Site site, int[] amounts, float[] off) {
+	private static void lay(WorldGenLevel level, ChunkAccess chunk, List<Lies> near) {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		BlockState field = Throughput.FIELDS.get(site.patch().ore()).defaultBlockState();
 
 		for (int i = 0; i < Scale.GAME_CHUNK * Scale.GAME_CHUNK; i++) {
 			int bx = i % Scale.GAME_CHUNK;
 			int bz = i / Scale.GAME_CHUNK;
 			int x = chunk.getPos().getMinBlockX() + bx;
 			int z = chunk.getPos().getMinBlockZ() + bz;
-			float out = between(off, bx, bz) - Sites.FLAT;
+			int tile = (ROUND + bz / Scale.BLOCKS_PER_TILE) * SIDE + ROUND + bx / Scale.BLOCKS_PER_TILE;
+			Lies lies = near.getFirst();
+			float out = between(lies.off, bx, bz);
 
-			if (Scale.blocks(out) >= Sites.SLOPE) {
+			// The nearest has its way, and where two meet the richer.
+			for (int k = 1; k < near.size(); k++) {
+				Lies l = near.get(k);
+				float d = between(l.off, bx, bz);
+
+				if (l.amounts[tile] != lies.amounts[tile] ? l.amounts[tile] > lies.amounts[tile] : d < out) {
+					lies = l;
+					out = d;
+				}
+			}
+
+			out -= Sites.FLAT;
+
+			if (Scale.blocks(out) >= Sites.HILL) {
 				continue;
 			}
 
 			// The land as it was made: what its neighbours have let hang over into this chunk since is not of it.
 			int is = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, bx, bz);
 			boolean wet = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, bx, bz) > is;
-			int rise = out <= 0 ? 0 : Math.max(0, (int) (Scale.blocks(out) / 2 + 2 * swell(x, z) * Math.min(1, out / 4)));
-			int to = Math.max(site.y() - rise, Math.min(site.y() + rise, is));
+			int rise = out <= 0 ? 0 : rise((float) Scale.blocks(out), x, z);
+			int to = Math.max(lies.site.y() - rise, Math.min(lies.site.y() + rise, is));
 
-			if (out > 0 && (to == is || wet)) {
+			// Rivers and lakes stay, and a field ends at the bank; a pool in the middle of one is filled in.
+			if (out > 0 && (to == is || wet) || wet && level.getBiome(pos.set(x, lies.site.y(), z)).is(BiomeTags.IS_RIVER)) {
 				continue;
 			}
 
 			BlockState top = bring(level, chunk, pos.set(x, 0, z), is, to, wet);
-			int amount = amounts[(ROUND + bz / Scale.BLOCKS_PER_TILE) * SIDE + ROUND + bx / Scale.BLOCKS_PER_TILE];
+			int amount = lies.amounts[tile];
 
 			if (amount > 0) {
 				// The same for all blocks of the tile.
 				double thrown = (Wild.hash(Scale.tile(x), Scale.tile(z), 57) >>> 4 & 0xFFFF) / 65536.0;
-				level.setBlock(pos.setY(to), field.setValue(FieldBlock.BASE, FieldBlock.Base.of(top)).setValue(FieldBlock.RICH, FieldBlock.rich(amount, thrown)), Block.UPDATE_CLIENTS);
+				level.setBlock(pos.setY(to), Throughput.FIELDS.get(lies.site.patch().ore()).defaultBlockState().setValue(FieldBlock.BASE, FieldBlock.Base.of(top))
+						.setValue(FieldBlock.RICH, FieldBlock.rich(amount, thrown)), Block.UPDATE_CLIENTS);
 			}
 		}
 	}
@@ -184,6 +207,12 @@ public record FieldFeature() implements Feature {
 
 	private static boolean solid(BlockState s) {
 		return s.canOcclude() && s.getFluidState().isEmpty();
+	}
+
+	/** How much the land may differ from the height of a field so many blocks off its level ground. */
+	private static int rise(float off, int x, int z) {
+		float gentle = Math.min(off, Sites.GENTLE) / 2 + Math.max(0, off - Sites.GENTLE) * 1.3f;
+		return Math.max(0, (int) (gentle + 2 * swell(x, z) * Math.min(1, off / 8)));
 	}
 
 	/** Slow waves, from -1 to 1, so that a slope is not a ramp. */

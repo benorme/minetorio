@@ -3,11 +3,15 @@ package dev.throughput.world;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.throughput.nat.Land;
+import dev.throughput.nat.NativeWorld;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -15,12 +19,18 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
 import net.minecraft.SharedConstants;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.core.QuartPos;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.data.registries.VanillaRegistries;
+import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.repository.ServerPacksSource;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.tags.TagLoader;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -29,7 +39,9 @@ import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Where fields of ore come to lie in the land that Minecraft makes. */
 class SitesTest {
@@ -38,10 +50,26 @@ class SitesTest {
 		Bootstrap.bootStrap();
 	}
 
-	private static final HolderLookup.Provider VANILLA = VanillaRegistries.createWorldLookup();
+	private static final RegistryAccess.Frozen VANILLA = load();
 	private static final ChunkGenerator LAND = VANILLA.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).value().createWorldDimensions()
 			.get(LevelStem.OVERWORLD).orElseThrow().generator();
 	private static final LevelHeightAccessor HEIGHT = LevelHeightAccessor.create(-64, 384);
+
+	@TempDir
+	static Path dir;
+
+	@BeforeAll
+	static void core() throws IOException {
+		NativeWorld.loadLibrary(dir.resolve("cache"));
+	}
+
+	/** All that Minecraft says of its worlds, with the tags, as when a world is opened. */
+	private static RegistryAccess.Frozen load() {
+		ResourceManager pack = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(ServerPacksSource.createVanillaPackSource().fullResources()));
+		RegistryAccess.Frozen fixed = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+		return RegistryDataLoader.load(pack, TagLoader.buildUpdatedLookups(fixed, TagLoader.loadTagsForExistingRegistries(pack, fixed)), RegistryDataLoader.WORLD_REGISTRIES, Runnable::run)
+				.join();
+	}
 
 	private static ChunkGeneratorStructureState state(long seed) {
 		RandomState random = RandomState.createForGenerator(VANILLA.lookupOrThrow(Registries.NOISE), seed, LAND, HEIGHT);
@@ -49,15 +77,15 @@ class SitesTest {
 	}
 
 	private static Sites sites(long seed) {
-		return new Sites(Deposits.CURRENT, LAND, state(seed), HEIGHT);
+		return new Sites(LAND, state(seed), HEIGHT);
 	}
 
 	@Test
 	void everyWorldBeginsWithFourFields() {
 		for (long seed = 1; seed <= 12; seed++) {
 			ChunkGeneratorStructureState state = state(seed);
-			List<Sites.Site> start = new Sites(Deposits.CURRENT, LAND, state, HEIGHT).start();
-			assertEquals(Set.of(Ore.IRON, Ore.COPPER, Ore.COAL, Ore.STONE), start.stream().map(s -> s.patch().ore()).collect(Collectors.toSet()), "seed " + seed);
+			List<Sites.Site> start = new Sites(LAND, state, HEIGHT).start();
+			assertEquals(Set.of(Land.Ore.IRON, Land.Ore.COPPER, Land.Ore.COAL, Land.Ore.STONE), start.stream().map(s -> s.patch().ore()).collect(Collectors.toSet()), "seed " + seed);
 
 			for (Sites.Site s : start) {
 				double far = Math.hypot(Scale.block(s.x()) - state.getDimensionOrigin().getMiddleBlockX(), Scale.block(s.z()) - state.getDimensionOrigin().getMiddleBlockZ());
@@ -112,7 +140,7 @@ class SitesTest {
 		ChunkGeneratorStructureState state = state(seed);
 		int mx = state.getDimensionOrigin().getMiddleBlockX();
 		int mz = state.getDimensionOrigin().getMiddleBlockZ();
-		Sites sites = new Sites(Deposits.CURRENT, LAND, state, HEIGHT);
+		Sites sites = new Sites(LAND, state, HEIGHT);
 		NoiseBiomeResolver biomes = LAND.getBiomeSource().createResolver(state.randomState().createClimateSampler(SamplerContext.EMPTY_UNCACHED));
 		BufferedImage image = new BufferedImage(2 * half / step, 2 * half / step, BufferedImage.TYPE_INT_RGB);
 
@@ -125,7 +153,7 @@ class SitesTest {
 		long start = System.nanoTime();
 		List<Sites.Site> begin = sites.start();
 		long first = System.nanoTime() - start;
-		Set<Sites.Site> all = new java.util.LinkedHashSet<>();
+		Set<Sites.Site> all = new LinkedHashSet<>();
 		start = System.nanoTime();
 
 		for (int z = mz - half; z < mz + half; z += 16) {
@@ -146,8 +174,8 @@ class SitesTest {
 
 		long again = System.nanoTime() - start;
 		System.out.printf("MAP seed %d: %d fields; the first four took %.1f ms, the rest %.1f us a chunk, asked again %.1f us a chunk; of %d patches %d were left out%n", seed, all.size(), first / 1e6,
-				time / 1e3 / chunks, again / 1e3 / chunks, Deposits.CURRENT.within(seed, -1000, -1000, 1000, 1000).size(),
-				Deposits.CURRENT.within(seed, -1000, -1000, 1000, 1000).size() - all.size());
+				time / 1e3 / chunks, again / 1e3 / chunks, sites.land.patches(-1000, -1000, 1000, 1000).size(),
+				sites.land.patches(-1000, -1000, 1000, 1000).size() - all.size());
 
 		for (Sites.Site s : all) {
 			int px = (Scale.block(s.x()) - mx + half) / step;

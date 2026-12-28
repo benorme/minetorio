@@ -2,6 +2,7 @@ package dev.throughput;
 
 import com.mojang.serialization.Codec;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
@@ -14,7 +15,6 @@ import dev.throughput.world.FieldFeature;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.GalleryGenerator;
 import dev.throughput.world.GroundBlock;
-import dev.throughput.world.Ore;
 import dev.throughput.world.OreBlock;
 import dev.throughput.world.PartBlock;
 import dev.throughput.world.Scale;
@@ -64,6 +64,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.GenerationStep;
@@ -95,7 +96,7 @@ public final class Throughput implements ModInitializer {
 	public static final Block ORE = block("ore", OreBlock::new, -1,
 			BlockBehaviour.Properties.of().noOcclusion().noCollision().replaceable().pushReaction(PushReaction.POPPED).mapColor(s -> s.getValue(PartBlock.LOOK).map));
 	/** The ground of the fields of ore in ordinary worlds. */
-	public static final Map<Ore, FieldBlock> FIELDS = fields();
+	public static final Map<Land.Ore, FieldBlock> FIELDS = fields();
 	/** Indexed by the {@code GROUND_*} codes of the C ABI. */
 	public static final List<Block> GROUND = List.of(
 			ground("soil", MapColor.DIRT),
@@ -118,16 +119,30 @@ public final class Throughput implements ModInitializer {
 		return block("ground_" + name, GroundBlock::new, -1, BlockBehaviour.Properties.of().pushReaction(PushReaction.IMMOVEABLE).mapColor(color));
 	}
 
-	private static Map<Ore, FieldBlock> fields() {
-		Map<Ore, FieldBlock> out = new EnumMap<>(Ore.class);
+	private static Map<Land.Ore, FieldBlock> fields() {
+		Map<Land.Ore, FieldBlock> out = new EnumMap<>(Land.Ore.class);
 
-		for (Ore ore : Ore.values()) {
+		for (Land.Ore ore : Land.Ore.values()) {
+			// A pickaxe gets out of one what it would out of this block of Minecraft's. For the others it takes a drill.
+			Block like = switch (ore) {
+				case IRON -> Blocks.IRON_ORE;
+				case COPPER -> Blocks.COPPER_ORE;
+				case COAL -> Blocks.COAL_ORE;
+				case STONE -> Blocks.STONE;
+				case URANIUM, OIL -> null;
+			};
+			MapColor map = switch (ore) {
+				case IRON -> MapColor.RAW_IRON;
+				case COPPER -> MapColor.COLOR_ORANGE;
+				case COAL -> MapColor.COLOR_BLACK;
+				case STONE -> MapColor.STONE;
+				case URANIUM -> MapColor.GLOW_LICHEN;
+				case OIL -> MapColor.TERRACOTTA_BLACK;
+			};
 			ResourceKey<Block> key = ResourceKey.create(Registries.BLOCK, id(ore.resource + "_field"));
-			// Nothing blows one up. A pickaxe gets out what it would of a block of Minecraft's of the same ore, if there is one.
-			BlockBehaviour.Properties props = BlockBehaviour.Properties.of().strength(ore.like == null ? -1 : 3, 3_600_000).requiresCorrectToolForDrops()
-					.pushReaction(PushReaction.IMMOVEABLE).mapColor(ore.map).setId(key);
-			props = ore.like == null ? props.noLootTable() : props.overrideLootTable(ore.like.getLootTable());
-			out.put(ore, Registry.register(BuiltInRegistries.BLOCK, key, new FieldBlock(props, ore)));
+			BlockBehaviour.Properties props = BlockBehaviour.Properties.of().strength(like == null ? -1 : 3, 3_600_000).requiresCorrectToolForDrops()
+					.pushReaction(PushReaction.IMMOVEABLE).mapColor(map).setId(key);
+			out.put(ore, Registry.register(BuiltInRegistries.BLOCK, key, new FieldBlock(like == null ? props.noLootTable() : props.overrideLootTable(like.getLootTable()), ore)));
 		}
 
 		return out;

@@ -1,5 +1,6 @@
 package dev.throughput.world;
 
+import dev.throughput.nat.Land;
 import java.util.Locale;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.StringRepresentable;
@@ -69,9 +70,9 @@ public final class FieldBlock extends Block {
 		}
 	}
 
-	public final Ore ore;
+	public final Land.Ore ore;
 
-	public FieldBlock(Properties properties, Ore ore) {
+	public FieldBlock(Properties properties, Land.Ore ore) {
 		super(properties);
 		this.ore = ore;
 		registerDefaultState(this.stateDefinition.any().setValue(BASE, Base.GRASS).setValue(RICH, 0));
