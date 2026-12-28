@@ -32,9 +32,12 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.players.NameAndId;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.storage.TagValueInput;
 
 /**
  * Two players on one server: whatever they do in the same tick, and whoever leaves in the middle of it,
@@ -82,7 +85,7 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 				for (ServerPlayer p : s.getPlayerList().getPlayers()) {
 					p.setGameMode(GameType.SURVIVAL);
 					p.getInventory().clearContent();
-					give(p, "crate", 3);
+					give(p, "yard-crate", 3);
 					give(p, "plate-blank", 10);
 				}
 			});
@@ -94,7 +97,7 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 			});
 			until("one crate for two who want it", () -> at(2, 2) != null);
 			this.context.waitTicks(5);
-			check(both("crate") == 5, "only one of two paid, and not twice: " + both("crate"));
+			check(both("yard-crate") == 5, "only one of two paid, and not twice: " + both("yard-crate"));
 
 			// Side by side.
 			run(s -> {
@@ -102,7 +105,7 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 				build(two(s), 5, 2);
 			});
 			until("both build at once", () -> at(4, 2) != null && at(5, 2) != null);
-			check(both("crate") == 3, "each paid for their own");
+			check(both("yard-crate") == 3, "each paid for their own");
 
 			// One crate, four hands.
 			int crate = at(2, 2).id();
@@ -133,10 +136,10 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 			this.context.waitTicks(10);
 			check(host(s -> s.getPlayerList().getPlayerCount()) == 1, "one is gone");
 			check(host(s -> count(one(s), "plate-blank")) == others, "the other does not get it");
-			int crates = host(s -> count(one(s), "crate"));
+			int crates = host(s -> count(one(s), "yard-crate"));
 			run(s -> join(s));
 			until("paid on coming back", () -> host(s -> count(two(s), "plate-blank")) == 20 - others);
-			check(host(s -> count(two(s), "crate")) == 3 - crates, "and the crate that did not fit came back too");
+			check(host(s -> count(two(s), "yard-crate")) == 3 - crates, "and the crate that did not fit came back too");
 
 			// Not from afar, and what one built the other may take away.
 			run(s -> {
@@ -152,7 +155,7 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 			});
 			until("taken down", () -> at(2, 2) == null);
 			this.context.waitTicks(5);
-			check(both("crate") == 4, "and given to one of them only: " + both("crate"));
+			check(both("yard-crate") == 4, "and given to one of them only: " + both("yard-crate"));
 			run(TwoPlayersTest::leave);
 			this.context.waitTicks(5);
 		}
@@ -166,6 +169,9 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 	private void join(MinecraftServer s) {
 		CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(GUEST, "Guest"), false);
 		ServerPlayer p = new ServerPlayer(s, s.overworld(), cookie.gameProfile(), cookie.clientInformation());
+		// With what they had when they left, as the game does it.
+		s.getPlayerList().loadPlayerData(new NameAndId(cookie.gameProfile()))
+				.ifPresent(t -> p.load(TagValueInput.create(ProblemReporter.DISCARDING, s.registryAccess(), t)));
 		Connection c = new Connection(PacketFlow.SERVERBOUND);
 		new EmbeddedChannel(c);
 		s.getPlayerList().placeNewPlayer(c, p, cookie);
