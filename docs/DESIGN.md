@@ -986,9 +986,10 @@ chunks at 56 blocks, so all of a sort are one or two draws. What the core does n
 remembers for each creature in view (`Herd.Walkers`): how far it is through its stride, and which
 way it is seen to face, as it turns at once in the core. `Shots` writes a shot once, with the tick
 it leaves and the ticks it takes; `shot.vsh` flies it and hides it when it is over. A shot leaves
-from the `muzzle` of the model that stands where it starts, or else from the foremost end of what aims.
+from the `muzzle` of the turret that stands where it starts, or else from the face of the foremost end of what aims, after its tilt and
+about the point it turns on; one that does not aim shoots from the rim of what it has on top. What is as large as a nest is hit on its near side.
 Its picture is `textures/block/effect/<name>.png` (without one it is a plain stripe); `<name>-muzzle.png` is shown
-where it leaves, `<name>-hit.png` where it lands and `death.png` where a creature dies. The frame forgets a shot
+where it leaves, `<name>-hit.png` where it lands, `<name>-cloud.png` flies with it and swells, and `death.png` where a creature dies. The frame forgets a shot
 when it lands, so `Shots.Volley` keeps these until they are over. How wide, how long, how many ticks to a moment and
 which give their own light are the tables at the top of `Shots`, as `art/field/README.md` ("Effects") states them.
 A creature that dies (`CreatureDied`) leaves one record that
@@ -1129,8 +1130,13 @@ one direction is the node of the routing graph. Sections not separated by a sign
 one way makes its joint one-way. Edits wait for `commit`, which the tick calls first.
 
 **Motion.** Only moving trains are visited. A train knows how far it may go (its *authority*),
-accelerates while it could still stop within it, claims more when it could not, and otherwise
-takes the highest speed from which it can. So it stops exactly at the signal or stop.
+pulls while it need not brake for the end of it, claims more when it would have to, and otherwise
+brakes. In a tick of pulling, friction and air act on the speed it has, then the pull is added. It
+brakes when no more is left than `v² / 2b` and a 32nd of a tile, `b` being its brakes and its
+friction (research counts for the brakes only); before a signal one tick's way earlier. From then
+on it loses `v² / 2d` in every tick, `d` being what is left, until it is there or the end moves. So
+it stops exactly at the signal or stop. One that leaves its place finds its way in one tick and
+moves from the next. Measured tick by tick on 39 runs of the real game.
 
 **Claims.** A block may be claimed when empty and unclaimed. A normal signal needs the next
 block; a chain signal every block up to and including the one behind the next normal signal. A
@@ -1165,6 +1171,10 @@ decides what may be built beside a curve; it would need a new snapshot version f
 
 **Open differences**
 
+- The importer rounds a carriage's air resistance to 1/65536, a thousandth too much for a
+  locomotive: up to 0.1 % of speed, seen only on fuels too weak for the top speed.
+- A block is free once a train's last joint and 3 tiles are out of it. In the game that was 3 ticks
+  sooner at 25 tiles per second; one place measured.
 - A researched braking bonus applies to every train of the world, not to those of the force
   (`rail.rs`, `set_braking`).
 - Nobody can ride or drive yet: passenger and damage conditions have fixed answers (`rail.rs`,

@@ -94,7 +94,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 			context.waitTicks(20);
 
 			for (String name : only.split(",")) {
-				if (!name.equals("base")) {
+				if (!name.equals("base") && !name.equals("wood")) {
 					planet(name);
 				}
 			}
@@ -112,6 +112,9 @@ public final class LandscapeTest implements FabricClientGameTest {
 			if (only.contains("nauvis")) {
 				shore = lake(surface);
 				touch(surface, shore);
+			}
+
+			if (only.contains("nauvis") || only.contains("wood")) {
 				wood(surface);
 			}
 		}
@@ -210,7 +213,7 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 	/** Whether it is a tree with a trunk that stands: one steps over what lies. */
 	private static boolean stands(@Nullable ModelInfo m) {
-		return m != null && m.wild() != null && m.rocks() == null && m.boxes().stream().anyMatch(b -> b.bounds()[4] > ModelBox.UNITS);
+		return m != null && m.wild() != null && m.rocks() == null && m.boxes().stream().anyMatch(b -> b.bounds()[4] > ModelBox.UNITS / 2);
 	}
 
 	/** The first tree of each kind that has nothing but dry land for five tiles to its south. */
