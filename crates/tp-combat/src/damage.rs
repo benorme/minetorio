@@ -256,6 +256,12 @@ impl Combat {
     fn die(&mut self, id: u32, by: u8) {
         let b = self.bodies[id];
         let kind = Kind::from_u8(b.kind).unwrap();
+        let (mut life, mut facing) = (0, 0);
+        if kind == Kind::Creature {
+            let c = self.creature(BodyId(id)).expect("it still stands");
+            (life, facing) = (c.life, c.facing);
+            self.sight.note(b.surface, b.pos);
+        }
         self.out.effects.push(Effect::Died {
             body: BodyId(id),
             tag: b.tag,
@@ -264,6 +270,8 @@ impl Combat {
             pos: b.pos,
             leaves: self.body_spec(&b).leaves,
             by: ForceId(by),
+            life,
+            facing,
         });
         self.drop_body(id);
         if kind == Kind::Nest {
@@ -284,6 +292,9 @@ impl Combat {
     }
     fn write_health(&mut self, id: u32, health: u64) {
         let b = self.bodies[id];
+        if b.kind == Kind::Creature as u8 {
+            self.sight.note(b.surface, b.pos);
+        }
         let full = health >= self.body_spec(&b).health;
         let h = Hurt { health, at: self.now };
         match (b.hurt, full) {

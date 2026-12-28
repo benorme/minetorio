@@ -78,6 +78,23 @@ public final class SectionFrame {
 			return new Robot(i32(k, i, 0), i32(k, i, 4), i32(k, i, 8), i32(k, i, 12), i32(k, i, 16), i16(k, i, 20), i16(k, i, 22),
 					u16(k, i, 24), u16(k, i, 26), u8(k, i, 28), u8(k, i, 29), u8(k, i, 30), u8(k, i, 31));
 		}
+
+		public Creature creature(int i) {
+			int k = Layout.KIND_CREATURES;
+			return new Creature(i32(k, i, 0), u8(k, i, 6), u16(k, i, 4), u8(k, i, 7), i32(k, i, 8), i32(k, i, 12), i16(k, i, 16), i16(k, i, 18),
+					u16(k, i, 20), u8(k, i, 22), u8(k, i, 23));
+		}
+
+		public Shot shot(int i) {
+			int k = Layout.KIND_SHOTS;
+			return new Shot(i32(k, i, 0), u16(k, i, 28), u8(k, i, 30), i32(k, i, 4), i32(k, i, 8), i32(k, i, 12), i32(k, i, 16), i32(k, i, 20),
+					i32(k, i, 24));
+		}
+
+		public Beam beam(int i) {
+			int k = Layout.KIND_BEAMS;
+			return new Beam(u16(k, i, 20), i32(k, i, 0), i32(k, i, 4), i32(k, i, 8), i32(k, i, 12), i32(k, i, 16));
+		}
 	}
 
 	/**
@@ -99,7 +116,37 @@ public final class SectionFrame {
 			int kind, int state) {
 	}
 
-	private static final int[] SIZE = {Layout.BELT_ITEM, Layout.ARM, Layout.ANIM, Layout.ROBOT, Layout.CARRIAGE, Layout.SIGNAL, Layout.STALL};
+	/**
+	 * A creature. {@code body} is used again after a death, then with another
+	 * {@code life}. Position in 1/256 tile, velocity in the same unit per tick,
+	 * {@code facing} 65536 a turn from north clockwise, {@code state} a
+	 * {@code Layout.CREATURE_*}, {@code health} 1 to 255 for whole.
+	 */
+	public record Creature(int body, int life, int proto, int force, int x, int z, int vx, int vz, int facing, int state, int health) {
+	}
+
+	/**
+	 * A projectile in the air, on a straight line between its ends. {@code depart}
+	 * and {@code arrive} are the low halves of ticks.
+	 */
+	public record Shot(int id, int spec, int force, int fromX, int fromZ, int toX, int toZ, int depart, int arrive) {
+		/** How much of its way is behind it at {@code tick}, 0 to 1. */
+		public float progress(long tick, float partial) {
+			int whole = Math.max(1, this.arrive - this.depart);
+			return Math.clamp(((int) tick - this.depart + partial) / whole, 0F, 1F);
+		}
+	}
+
+	/** A shot that hit at once, fired in {@code tick}, the low half of one. */
+	public record Beam(int spec, int fromX, int fromZ, int toX, int toZ, int tick) {
+		/** Whether it was fired after {@code seen}, the tick of the last frame read. */
+		public boolean since(long seen) {
+			return this.tick - (int) seen > 0;
+		}
+	}
+
+	private static final int[] SIZE = {Layout.BELT_ITEM, Layout.ARM, Layout.ANIM, Layout.ROBOT, Layout.CARRIAGE, Layout.SIGNAL, Layout.STALL, Layout.CREATURE,
+			Layout.SHOT, Layout.BEAM, 1, 1};
 
 	final MemorySegment ptrOut = Arena.ofAuto().allocate(ValueLayout.ADDRESS);
 	final MemorySegment lenOut = Arena.ofAuto().allocate(ValueLayout.JAVA_INT);
@@ -143,9 +190,9 @@ public final class SectionFrame {
 	}
 
 	void update(MemorySegment src) {
-		int surface = Short.toUnsignedInt(src.get(Layout.U16, 44));
-		int near = Short.toUnsignedInt(src.get(Layout.U16, 46));
-		int n = src.byteSize() < Layout.FRAME_HEADER ? 0 : src.get(Layout.I32, 36);
+		int surface = Short.toUnsignedInt(src.get(Layout.U16, 64));
+		int near = Short.toUnsignedInt(src.get(Layout.U16, 66));
+		int n = src.byteSize() < Layout.FRAME_HEADER ? 0 : src.get(Layout.I32, 56);
 		Section[] next = new Section[n];
 		this.copied = 0;
 
@@ -168,7 +215,7 @@ public final class SectionFrame {
 		this.sections = next;
 		this.surface = surface;
 		this.near = near;
-		this.itemRadius = Short.toUnsignedInt(src.get(Layout.U16, 48));
+		this.itemRadius = Short.toUnsignedInt(src.get(Layout.U16, 68));
 		this.tick = src.get(Layout.I64, 0);
 	}
 

@@ -6,11 +6,16 @@ use crate::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CreatureView {
     pub body: BodyId,
+    /// Goes up by one whenever `body` is given to a new creature; wraps.
+    pub life: u8,
     pub spec: CreatureSpecId,
     pub force: ForceId,
     pub pos: Pos,
     /// Movement in the last tick, to interpolate and to turn it.
     pub vel: Pos,
+    /// 65536 per turn, clockwise from north: where it walks, or what it is after
+    /// while it stands. At rest each looks some way of its own.
+    pub facing: u16,
     pub state: State,
     pub health: u64,
     /// What it is after, if that still lives.
@@ -19,6 +24,9 @@ pub struct CreatureView {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShotView {
+    /// Its number while it flies; used again later, never with the same `depart`.
+    pub id: u32,
+    pub force: ForceId,
     pub shot: ShotSpecId,
     pub from: Pos,
     /// Where it lands; the target itself if it is homing and lives.
@@ -36,6 +44,31 @@ pub struct TurretView {
     /// Clock value of the next shot, if it has a target.
     pub ready: Option<u64>,
     pub unfolded: bool,
+}
+
+/// Where creatures looked different in the last tick, for a renderer that keeps
+/// what it drew. A view: it is in no snapshot and changes nothing.
+#[derive(Clone, Default)]
+pub(crate) struct Sight {
+    /// Only what is in one of these is noted.
+    eyes: Vec<(u16, Rect)>,
+    seen: Vec<(SurfaceId, (i32, i32))>,
+}
+
+impl Sight {
+    #[inline]
+    pub fn open(&self) -> bool {
+        !self.eyes.is_empty()
+    }
+    #[inline]
+    pub fn note(&mut self, surface: u16, pos: Pos) {
+        if self.eyes.iter().any(|(s, r)| *s == surface && r.contains(pos)) {
+            let at = (SurfaceId(surface), pos.chunk());
+            if self.seen.last() != Some(&at) {
+                self.seen.push(at);
+            }
+        }
+    }
 }
 
 /// How many there are of everything.
@@ -57,23 +90,48 @@ impl Combat {
     fn creature_view(&self, id: u32) -> CreatureView {
         let b = &self.bodies[id];
         let c = &self.creatures[b.part];
+        let target = self.deref(c.target);
+        let facing = if c.vel != Pos::default() {
+            heading(Pos::default(), c.vel)
+        } else if let Some(t) = target {
+            heading(b.pos, t.pos)
+        } else {
+            (id.wrapping_mul(0x9E37_79B9) >> 16) as u16
+        };
         CreatureView {
             body: BodyId(id),
+            life: b.gen as u8,
+            facing,
             spec: c.spec,
             force: ForceId(b.force),
             pos: b.pos,
             vel: c.vel,
             state: State::from_u8(c.state).unwrap(),
             health: self.health_of(b),
-            target: self.deref(c.target).map(|_| BodyId(c.target.id)),
+            target: target.map(|_| BodyId(c.target.id)),
         }
     }
     pub fn creature(&self, id: BodyId) -> Option<CreatureView> {
         self.bodies.get(id.0).filter(|b| b.kind == Kind::Creature as u8).map(|_| self.creature_view(id.0))
     }
+    /// From now on, notes where creatures inside `eyes` look different, and
+    /// forgets what it noted before.
+    pub fn watch(&mut self, eyes: impl Iterator<Item = (SurfaceId, Rect)>) {
+        self.sight.seen.clear();
+        self.sight.eyes.clear();
+        self.sight.eyes.extend(eyes.map(|(s, r)| (s.0, r)));
+    }
+    /// Chunks in which a creature came, went, moved or changed since then; some
+    /// more than once. One that heals by itself is not told of.
+    pub fn seen(&self) -> &[(SurfaceId, (i32, i32))] {
+        &self.sight.seen
+    }
     /// Creatures whose centre is in a rectangle.
     pub fn creatures_in(&self, surface: SurfaceId, r: Rect, mut f: impl FnMut(CreatureView)) {
         self.index.in_rect(surface.0, class::CREATURE.trailing_zeros() as u8, r, |id, _| f(self.creature_view(id)));
+    }
+    pub fn shot_count(&self) -> usize {
+        self.shots.len()
     }
     /// Projectiles whose flight may cross a rectangle.
     pub fn shots_in(&self, surface: SurfaceId, r: Rect, mut f: impl FnMut(ShotView)) {
@@ -83,7 +141,7 @@ impl Combat {
             let to = self.deref(s.target).filter(|_| homing).map_or(s.to, |t| t.pos);
             let (lo, hi) = (Pos::new(s.from.x.min(to.x), s.from.y.min(to.y)), Pos::new(s.from.x.max(to.x), s.from.y.max(to.y)));
             if lo.x <= r.max.x && hi.x >= r.min.x && lo.y <= r.max.y && hi.y >= r.min.y {
-                f(ShotView { shot: s.shot, from: s.from, to, depart: s.depart, arrive: s.arrive });
+                f(ShotView { id: i, force: ForceId(s.force), shot: s.shot, from: s.from, to, depart: s.depart, arrive: s.arrive });
             }
         };
         let m = 32 * FX;
