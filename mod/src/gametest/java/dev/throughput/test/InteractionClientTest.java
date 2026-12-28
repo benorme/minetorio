@@ -6,6 +6,7 @@ import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.screen.Facts;
 import dev.throughput.client.screen.SimScreen;
+import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
@@ -494,7 +495,8 @@ public final class InteractionClientTest implements FabricClientGameTest {
 		check(this.context.computeOnClient(mc -> Interaction.target() != null && Interaction.target().entityClass() == entityClass), name + ": " + seen);
 		shot("line-" + name + "-target");
 		this.input.pressKey(o -> o.keyUse);
-		this.context.waitFor(mc -> mc.gui.screen() instanceof SimScreen);
+		// A pole opens the statistics of its network.
+		this.context.waitFor(mc -> entityClass == Layout.CLASS_POLE ? mc.gui.screen() instanceof StatisticsScreen : mc.gui.screen() instanceof SimScreen);
 		this.context.waitTicks(3);
 		String facts = this.context.computeOnClient(mc -> dev.throughput.client.screen.State.of(Interaction.target()).text() + " " + Facts.lines(Interaction.target(),
 				ThroughputClient.sim(), ThroughputClient.sim().protos()));
