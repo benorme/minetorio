@@ -182,7 +182,9 @@ the entities without one, by y, x, name.
 | `to_be_deconstructed` | marked for removal |
 
 Trees, simple entities, fish, cliffs and corpses have only these, plus
-`cliff_orientation` and `tree_stage`.
+`cliff_orientation`, `tree_stage` (leaves lost to pollution, 1 for none) and
+`tree_grey` (how grey pollution has made it, 0 to 15; not in bundles written
+before 2026-12-28).
 
 ### Every other entity
 

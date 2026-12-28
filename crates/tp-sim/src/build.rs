@@ -119,6 +119,10 @@ impl WorldBuilder {
     pub fn free_power(&mut self, s: SurfaceId) {
         self.w.surfaces[s.idx()].free_power = true;
     }
+    /// Nothing that stands on a surface pollutes it. Call it first.
+    pub fn no_pollution(&mut self, s: SurfaceId) {
+        self.w.surfaces[s.idx()].clean = true;
+    }
     /// Put all machines and sources of a surface on one network, as on a surface
     /// that is its own grid. Call it once everything stands.
     pub fn shared_grid(&mut self, s: SurfaceId) {

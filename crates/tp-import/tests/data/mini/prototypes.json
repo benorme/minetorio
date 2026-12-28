@@ -300,6 +300,10 @@
  },
  "tree": {
   "bramble": {
+   "colors": [
+    {},
+    {}
+   ],
    "collision_box": [
     [
      -0.4,

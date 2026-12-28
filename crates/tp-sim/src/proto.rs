@@ -555,7 +555,7 @@ state_enum! {
         95 => Creature { spec: u16 },
         /// Dirty air takes it through so many stages, and `dies` says whether it
         /// is gone after the last or stays bare.
-        96 => Tree { stages: u8, dies: bool },
+        96 => Tree { stages: u8 },
         // --- space ---
         /// Adds slots to the hub or landing pad it touches. With `unloads` arms
         /// can take from those through it.

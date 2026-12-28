@@ -540,7 +540,7 @@ function entity.record(e, ctx)
 
   if plain[ty] then
     if ty == "cliff" then r.cliff_orientation = e.cliff_orientation end
-    if ty == "tree" then r.tree_stage = e.tree_stage_index end
+    if ty == "tree" then r.tree_stage, r.tree_grey = e.tree_stage_index, e.tree_gray_stage_index end
     if e.to_be_deconstructed() then r.to_be_deconstructed = true end
     return r
   end

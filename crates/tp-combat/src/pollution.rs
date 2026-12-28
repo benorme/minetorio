@@ -42,6 +42,16 @@ fn slot(at: Pos) -> usize {
     (at.x.wrapping_add(at.y.wrapping_mul(8)) as u32 % PERIOD as u32) as usize
 }
 
+/// Whether one of the `tender` trees of a chunk suffers in a visit. Measured:
+/// about one time in a thousand for each tree, in thin air as in thick, as if
+/// each visit looked at one of the chunk's 1024 tiles. Not drawn from the
+/// tick's generator, so that the order of the visits does not matter.
+pub fn tree_suffers(now: Tick, surface: u16, at: Pos, tender: u32) -> bool {
+    let place = place_key(surface, at.x, at.y).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    Rng::new(place ^ now).below(CHUNK_TILES) < tender
+}
+const CHUNK_TILES: u32 = (CHUNK * CHUNK) as u32;
+
 /// Where all the pollution is. `emitted` is always the sum of the others.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PollutionTotals {
@@ -75,7 +85,6 @@ impl Combat {
             trees: 0,
             per_tree: 0,
             tender: 0,
-            wear: 0,
             listed: false,
             near: [0; 4],
             nests: vec![],
@@ -135,7 +144,7 @@ impl Combat {
     }
 
     /// One of the `tender` trees of a chunk has nothing left to lose.
-    pub fn tree_bare(&mut self, surface: SurfaceId, cx: i32, cy: i32) {
+    pub fn tree_spent(&mut self, surface: SurfaceId, cx: i32, cy: i32) {
         if let Some(i) = self.find_chunk(surface.0, Pos::new(cx, cy)) {
             let c = &mut self.chunks[i as usize];
             c.tender = c.tender.saturating_sub(1);
@@ -186,16 +195,14 @@ impl Combat {
         }
 
         let c = &mut self.chunks[i as usize];
-        let mut hurt = 0;
+        let mut hurt = false;
         if c.trees > 0 {
             let eaten = amount.min((c.trees as u64).saturating_mul(c.per_tree).saturating_mul(PERIOD));
             amount -= eaten;
             self.absorbed += eaten;
-            if c.tender > 0 && amount >= set.tree_min && set.tree_damage > 0 {
-                c.wear += amount.min(set.tree_max);
-                hurt = (c.wear / set.tree_damage) as u32;
-                c.wear %= set.tree_damage;
-                let eaten = amount.min(set.tree_restores.saturating_mul(hurt as u64));
+            hurt = c.tender > 0 && amount >= set.tree_min && tree_suffers(now, c.surface, c.at, c.tender);
+            if hurt {
+                let eaten = amount.min(set.tree_restores);
                 amount -= eaten;
                 self.absorbed += eaten;
             }
@@ -203,9 +210,9 @@ impl Combat {
         let eaten = amount.min(c.tiles.saturating_mul(PERIOD));
         amount -= eaten;
         self.absorbed += eaten;
-        if hurt > 0 {
+        if hurt {
             let (surface, at) = (SurfaceId(c.surface), c.at);
-            self.out.effects.push(Effect::Trees { surface, cx: at.x, cy: at.y, count: hurt });
+            self.out.effects.push(Effect::Trees { surface, cx: at.x, cy: at.y });
         }
 
         let part = if amount >= set.min_to_diffuse { q16(amount, set.diffusion as u64) / 4 } else { 0 };

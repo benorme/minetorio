@@ -206,6 +206,13 @@ impl World {
             _ => None,
         }
     }
+    /// How grey dirty air has turned a tree, from 0 to `tune::TREE_GREY`.
+    pub fn tree_grey(&self, id: EntityId) -> Option<u8> {
+        match self.ents.locate(id)? {
+            (Class::Tree, i) => Some(self.combat.trees[i].grey),
+            _ => None,
+        }
+    }
     /// The crate itself, for tests and tools.
     pub fn combat(&self) -> &Combat {
         &self.combat.core

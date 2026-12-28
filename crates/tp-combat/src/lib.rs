@@ -42,7 +42,7 @@ mod turret;
 
 pub use index::Rect;
 pub use math::{gap2, heading, isqrt, turn_between};
-pub use pollution::PollutionTotals;
+pub use pollution::{tree_suffers, PollutionTotals};
 pub use query::{Counts, CreatureView, ShotView, TurretView};
 pub use rules::{Tuning, PERIOD};
 pub use snap::Field;
@@ -170,8 +170,8 @@ pub enum Effect {
     Founded { body: BodyId, kind: Kind, spec: u16, surface: SurfaceId, pos: Pos, force: ForceId },
     /// A gate became passable or impassable.
     Gate { body: BodyId, tag: u32, open: bool },
-    /// This many trees of the chunk lose a stage.
-    Trees { surface: SurfaceId, cx: i32, cy: i32, count: u32 },
+    /// One of the tender trees of the chunk suffers.
+    Trees { surface: SurfaceId, cx: i32, cy: i32 },
     /// A shot without a projectile, for show.
     Beam { shot: ShotSpecId, surface: SurfaceId, from: Pos, to: Pos },
 }
@@ -435,7 +435,6 @@ record! {
         trees: u32,
         per_tree: u64,
         tender: u32,
-        wear: u64,
     }
     derived {
         /// In the rotation.
