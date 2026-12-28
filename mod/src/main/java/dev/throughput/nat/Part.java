@@ -32,6 +32,8 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 
 	public static final Part<Silo> SILO = new Part<>(Layout.PART_SILO, Silo::read);
 	public static final Part<Turret> TURRET = new Part<>(Layout.PART_TURRET, Turret::read);
+	public static final Part<Dock> DOCK = new Part<>(Layout.PART_DOCK, Dock::read);
+	public static final Part<Collector> COLLECTOR = new Part<>(Layout.PART_COLLECTOR, Collector::read);
 
 	/** {@code works} is false while its condition holds it. */
 	public record Control(boolean works, Circuit.Control settings) {
@@ -172,6 +174,23 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 	public record Turret(int rounds, boolean aims, boolean empty, long health, long full, boolean only, List<Integer> first, List<Integer> foes) {
 		static Turret read(Bytes.In in) {
 			return new Turret(in.i32(), in.bool(), in.bool(), in.i64(), in.i64(), in.bool(), in.list(Bytes.In::u16), in.list(Bytes.In::u16));
+		}
+	}
+
+	/** Of a hub or landing pad. {@code place} is where it is, -1 on the way; {@code waiting} has arrived and found no room. */
+	public record Dock(boolean hub, int place, List<Requests.Section> sections, List<Requests.Filter> waiting) {
+		static Dock read(Bytes.In in) {
+			return new Dock(in.bool(), in.id16(), in.list(Requests.Section::readDock), in.list(i -> {
+				int key = i.i32();
+				return new Requests.Filter(key & 0xFFFF, key >> 16 & 0xFF, i.i32(), Requests.NO_MAX);
+			}));
+		}
+	}
+
+	/** {@code chunks} are those it takes, unless it takes {@code any}. */
+	public record Collector(int arms, int out, boolean any, List<Integer> chunks) {
+		static Collector read(Bytes.In in) {
+			return new Collector(in.i32(), in.i32(), in.bool(), in.list(Bytes.In::u16));
 		}
 	}
 

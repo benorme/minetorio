@@ -240,6 +240,16 @@ public record Action(byte kind, byte[] payload) {
 		return settings(Layout.AC_SET_SILO, entity, o -> o.bool(automatic));
 	}
 
+	/** Replaces all that a hub or landing pad asks for. */
+	public static Action setSpaceRequests(int entity, List<Requests.Section> sections) {
+		return settings(Layout.AC_SET_SPACE_REQUESTS, entity, o -> o.list(sections, Requests.Section::writeDock));
+	}
+
+	/** The chunks a collector takes; none for any. */
+	public static Action setCollector(int entity, List<Integer> chunks) {
+		return settings(Layout.AC_SET_COLLECTOR, entity, o -> o.list(chunks, (c, to) -> to.u16(c)));
+	}
+
 	// ---- robots ----
 
 	/** Replaces all sections; others of the same group follow. */

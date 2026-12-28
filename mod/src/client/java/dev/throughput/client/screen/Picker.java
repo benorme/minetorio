@@ -185,6 +185,27 @@ final class Picker implements Ui.Overlay {
 		return k.sorted().withNone("No signal", () -> then.accept(Circuit.NO_SIGNAL));
 	}
 
+	/** Where platforms fly. */
+	static Picker place(Protos p, @Nullable String none, IntConsumer then) {
+		Picker k = of(p, "Places", Protos.SignalKind.LOCATION, then);
+		return none == null ? k : k.withNone(none, () -> then.accept(-1));
+	}
+
+	static Picker chunk(Protos p, IntConsumer then) {
+		return of(p, "Asteroid chunks", Protos.SignalKind.CHUNK, then);
+	}
+
+	private static Picker of(Protos p, String title, Protos.SignalKind kind, IntConsumer then) {
+		Picker k = new Picker(title);
+		k.list = true;
+		p.signals.stream().filter(s -> s.kind() == kind && real(s.name())).mapToInt(Protos.SignalProto::index).distinct().forEach(i -> {
+			int signal = p.signal(kind, i, p.baseQuality);
+			String name = Icons.signalName(p, signal);
+			k.entries.add(new Entry(Icons.signal(p, signal), name, 0, 0, Ui.tip(name), q -> then.accept(i)));
+		});
+		return k;
+	}
+
 	/** A signal or a number. */
 	static Picker operand(Protos p, boolean special, IntConsumer signal, LongConsumer number) {
 		Picker k = signal(p, special, signal);

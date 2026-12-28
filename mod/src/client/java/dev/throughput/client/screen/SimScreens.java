@@ -27,6 +27,7 @@ public final class SimScreens {
 		case Layout.CLASS_DRILL -> new DrillScreen(menu, inventory, title);
 		case Layout.CLASS_TURRET -> new TurretScreen(menu, inventory, title);
 		case Layout.CLASS_BELT -> new BeltScreen(menu, inventory, title);
+		case Layout.CLASS_COLLECTOR -> new CollectorScreen(menu, inventory, title);
 		case Layout.CLASS_POLE -> new PoleScreen(menu, inventory, title);
 		case Layout.CLASS_CRAFTER -> new CrafterScreen(menu, inventory, title);
 		case Layout.CLASS_DEVICE -> new DeviceScreen(menu, inventory, title);

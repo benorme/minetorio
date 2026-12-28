@@ -93,6 +93,12 @@ final class Icons {
 		return new Item(Throughput.stack(p, item, p.baseQuality, 1), marks);
 	}
 
+	/** The name of a planet or another place platforms fly to. */
+	static String place(Protos p, int place) {
+		return p.signals.stream().filter(s -> s.kind() == Protos.SignalKind.LOCATION && s.index() == place).findFirst()
+				.map(s -> dev.throughput.Names.of(dev.throughput.Names.Kind.SPACE_LOCATION, s.name()).getString()).orElse("Unknown");
+	}
+
 	/** A thing of which only the name is known. */
 	static Icon named(String name) {
 		return picture(name);
