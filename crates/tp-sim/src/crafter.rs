@@ -967,12 +967,13 @@ impl World {
 
     /// Whether so much of a product has piled up that automation brings no more
     /// ingredients: as many crafts' worth as it keeps in stock of those. The
-    /// machine itself goes on up to a full stack. Machines that take whatever
-    /// comes are always fed.
+    /// machine itself goes on up to a full stack. One that takes whatever comes
+    /// is fed until the next craft would not fit. Measured: at a belt too slow for
+    /// it a recycler is full at every look, and is brought nothing until it is empty.
     pub(crate) fn crafter_backed_up(&self, i: usize) -> bool {
         let h = &self.crafters.hot[i];
         if h.flags & AUTO != 0 {
-            return false;
+            return h.recipe.is_some() && !self.crafter_fits(i);
         }
         let slots = self.inv.slots(h.output);
         self.protos.recipes.get(h.recipe.idx()).is_some_and(|r| {

@@ -465,6 +465,7 @@ runs along with the craft and pays out a tick after it is full, which may be in 
 does not fit, the craft is `PAUSED`. A rocket silo with all the parts it can use starts nothing
 and only shows as full (`crafter/silo.rs`). Long before a machine is full, at as many crafts'
 worth of product as it stocks of ingredients, arms bring it nothing more (`crafter_backed_up`).
+A machine that picks its recipe from the input is fed longer, until the next craft would not fit.
 Output slots grow when a new quality appears. Modules, beacons, quality, research and recipe are
 folded into the job length, draw, productivity and quality chance when one of them changes, never
 per tick; no effect takes speed or consumption below a fifth. Automation stocks
