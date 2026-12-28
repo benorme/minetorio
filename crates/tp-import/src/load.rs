@@ -315,6 +315,7 @@ impl Builder<'_> {
         match (self.cur.class, name) {
             (Live::Chest, "logistic_container_trash") => return Some(role::TRASH),
             (Live::Roboport, "roboport_material") => return Some(role::MAIN),
+            (Live::Inserter, "fuel") => return Some(role::FUEL),
             (Live::Turret, "turret_ammo" | "artillery_turret_ammo") => return Some(role::AMMO), // combat
             _ => {}
         }
@@ -460,6 +461,10 @@ impl Sink for Builder<'_> {
             Ok(id) => {
                 self.cur.id = Some(id);
                 self.cur.class = class;
+                // A new arm comes with something lit; what a save's has burning is said of it.
+                if class == Live::Inserter {
+                    self.b.burner(id, 0);
+                }
                 if p.unit != 0 {
                     self.units.push((p.unit, id));
                 }

@@ -27,7 +27,7 @@ fn bins(arm: &str) -> Driver {
     d.build("bin", 0, 0);
     d.build_dir(arm, 1, 0, Dir::W);
     d.build("bin", 2, 0);
-    d.run(1);
+    d.run(10); // its hand is reached out first
     d
 }
 
@@ -820,6 +820,7 @@ fn an_arm_pays_for_the_turn_and_the_reach_it_makes() {
         d.build_dir(arm, 1, 0, Dir::W);
         d.build("bin", 2, 0);
         let mast = arm_power(&mut d);
+        d.run(10); // its hand is reached out first
         let (from, start) = (d.at(0, 0), d.world.now());
         let before = moved_joules(&d, mast, start);
         d.run(10);
