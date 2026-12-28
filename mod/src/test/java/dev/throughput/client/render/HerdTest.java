@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.throughput.nat.Layout;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.ModelBox;
 import java.io.IOException;
 import java.nio.IntBuffer;
@@ -99,7 +101,7 @@ class HerdTest {
 	}
 
 	private static HerdMesh.Kind kind() {
-		return new HerdMesh.Kind(new HerdMesh(new int[8 * HerdMesh.STRIDE]), new HerdMesh(new int[4 * HerdMesh.STRIDE]), 2, 1);
+		return new HerdMesh.Kind(new HerdMesh(new int[8 * HerdMesh.STRIDE]), new HerdMesh(new int[4 * HerdMesh.STRIDE]), 2, 1, null);
 	}
 
 	private static void put(Herd.Flock f, HerdMesh.Kind k, float x) {
@@ -151,22 +153,67 @@ class HerdTest {
 	@Test
 	void aStrideGoesOnFromTickToTick() {
 		Herd.Walkers w = new Herd.Walkers();
-		int i = w.seen(7, 100, 0, 0, 65000, 2);
+		int i = w.seen(7, 1, 100, 0, 0, 65000, 2);
 		float start = w.strides(i);
-		// A quarter of a tile at two strides to a tile, and past north.
-		i = w.seen(7, 102, 64, 0, 464, 2);
+		assertEquals(65000 / 65536f, w.facing(i));
+		// A quarter of a tile at two strides to a tile, and past north, which takes it three ticks.
+		i = w.seen(7, 1, 102, 64, 0, 2464, 2);
 		assertEquals((start + 0.5f) % 1, w.strides(i), 1e-5f);
-		assertEquals(500 / 65536f, w.turning(i), 1e-6f);
+		assertEquals((65000 + 2184 - 65536) / 65536f, w.facing(i));
+		assertEquals(816 / 65536f, w.turning(i), 1e-6f);
+		i = w.seen(7, 1, 103, 64, 0, 2464, 2);
+		assertEquals(2464 / 65536f, w.facing(i));
 		// After a long rest it stands as it stood.
 		float stood = w.strides(i);
-		i = w.seen(7, 90_000, 64, 0, 464, 2);
+		i = w.seen(7, 1, 90_000, 64, 0, 2464, 2);
 		assertEquals(stood, w.strides(i));
 		assertEquals(0, w.turning(i));
-		// Another with its number, far off.
-		i = w.seen(7, 90_001, 9000, 0, 0, 2);
+		// Another life with its number, at the same place, and one far off.
+		i = w.seen(7, 2, 90_000, 64, 0, 100, 2);
+		assertEquals(start, w.strides(i));
+		assertEquals(100 / 65536f, w.facing(i));
+		w.seen(7, 2, 90_001, 128, 0, 100, 2);
+		i = w.seen(7, 2, 90_002, 9000, 0, 0, 2);
 		assertEquals(start, w.strides(i));
 		// Others do not walk in step with it.
-		assertNotEquals(start, w.strides(w.seen(8, 90_001, 0, 0, 0, 2)));
+		assertNotEquals(start, w.strides(w.seen(8, 1, 90_001, 0, 0, 0, 2)));
+	}
+
+	/** A bite is done when the blow falls, and what is spat leaves in the middle of the motion; both by a clock that starts over. */
+	@Test
+	void aBlowBeginsInTime() {
+		long tick = 7L * DynamicRenderer.CLOCK + 10;
+		assertEquals(30 + 10 - 35, Herd.begins(strike(tick + 30, 35), tick, false));
+		assertEquals(20 + 10 - 22.5f, Herd.begins(strike(tick + 20, 100), tick, true));
+		// The low half of a tick starts over too.
+		tick = 65530;
+		assertEquals((65536 + 4) % DynamicRenderer.CLOCK - 35, Herd.begins(strike(65540, 35), tick, false));
+		// One that fell already, as the frame was read late.
+		assertEquals((65530 - 3) % DynamicRenderer.CLOCK - 35, Herd.begins(strike(65527, 35), tick, false));
+	}
+
+	private static SectionFrame.Creature strike(long next, int pause) {
+		return new SectionFrame.Creature(1, 1, 0, 0, 0, 0, 0, 0, 0, Layout.CREATURE_STRIKE, 255, (int) next & 0xFFFF, pause);
+	}
+
+	@Test
+	void aShotIsWrittenOnceForItsWholeWay() {
+		Shots.Volley v = new Shots.Volley();
+		v.begin(3);
+		v.add(Layout.LOOK_NONE, 0, 1, 0, 5, 5, 0, 0, 7);
+		assertEquals(0, v.count);
+		v.add(Layout.LOOK_SPIT, 1, 2, 3, 4, 7, 100, 30, 7);
+		v.add(Layout.LOOK_RAY, 1, 2, 3, 4, 7, 100, 0, 7);
+		assertEquals(2, v.count);
+		// Leaves at 100, takes 30 ticks, and rises with the length of its way, which is 5.
+		assertEquals(100, Float.intBitsToFloat(v.data[3]));
+		assertEquals(30, Float.intBitsToFloat(v.data[7]));
+		assertEquals(0.7f, Float.intBitsToFloat(v.data[10]), 1e-5f);
+		assertEquals(7, v.data[12]);
+		// A ray is there at once for a moment, all of it, and lights itself.
+		assertEquals(0, Float.intBitsToFloat(v.data[Shots.STRIDE + 9]));
+		assertTrue(Float.intBitsToFloat(v.data[Shots.STRIDE + 7]) > 0);
+		assertEquals(240 | 240 << 16, v.data[Shots.STRIDE + 12]);
 	}
 
 	@Test
@@ -174,13 +221,13 @@ class HerdTest {
 		Herd.Walkers w = new Herd.Walkers();
 
 		for (int id = 0; id < 1000; id++) {
-			w.seen(id, 0, id, 0, 0, 1);
+			w.seen(id, 1, 0, id, 0, 0, 1);
 		}
 
 		float[] before = new float[1000];
 
 		for (int id = 0; id < 1000; id += 10) {
-			before[id] = w.strides(w.seen(id, 500, id, 0, 0, 1));
+			before[id] = w.strides(w.seen(id, 1, 500, id, 0, 0, 1));
 		}
 
 		w.sweep(500, 500);
@@ -189,7 +236,7 @@ class HerdTest {
 		assertEquals(100, w.count());
 
 		for (int id = 0; id < 1000; id += 10) {
-			assertEquals(before[id], w.strides(w.seen(id, 501, id, 0, 0, 1)));
+			assertEquals(before[id], w.strides(w.seen(id, 1, 501, id, 0, 0, 1)));
 		}
 	}
 }

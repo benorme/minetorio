@@ -48,6 +48,12 @@ public interface SimSection {
 
 	SectionFrame.Carriage carriage(int i);
 
+	SectionFrame.Creature creature(int i);
+
+	SectionFrame.Shot shot(int i);
+
+	SectionFrame.Beam beam(int i);
+
 	int signalEntity(int i);
 
 	/** A {@code Layout.SIGNAL_*}. */
@@ -156,6 +162,21 @@ public interface SimSection {
 		@Override
 		public SectionFrame.Carriage carriage(int i) {
 			return this.of.carriage(i);
+		}
+
+		@Override
+		public SectionFrame.Creature creature(int i) {
+			return this.of.creature(i);
+		}
+
+		@Override
+		public SectionFrame.Shot shot(int i) {
+			return this.of.shot(i);
+		}
+
+		@Override
+		public SectionFrame.Beam beam(int i) {
+			return this.of.beam(i);
 		}
 
 		@Override

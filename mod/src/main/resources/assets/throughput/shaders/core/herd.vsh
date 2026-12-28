@@ -22,7 +22,7 @@ layout(location = 6) in vec4 Lift;      // the same for a leg that is lifted
 layout(location = 7) in vec4 Wave;      // rate, phase; how high the body bobs, how often to a stride
 layout(location = 8) in vec4 Place;     // w: its size
 layout(location = 9) in vec4 Gait;      // heading, clockwise, and its change in a tick, in radians; strides made, and those of a tick
-layout(location = 10) in vec2 Strike;   // how far through a bite, and what passes of it in a tick
+layout(location = 10) in vec2 Strike;   // when its blow begins on the clock, and the ticks from one to the next; 0 for none
 layout(location = 11) in ivec2 Speed;   // along x and z, in the core's units to a tick
 layout(location = 12) in ivec2 Light;
 layout(location = 13) in vec4 Tint;
@@ -37,6 +37,8 @@ layout(location = 4) out vec4 overlayColor;
 layout(location = 5) out vec2 texCoord0;
 
 const float DUTY = 0.6;
+const float BLOW = 45.0;                // ticks, as in Herd
+const float CLOCK = 9600.0;             // where the clock starts over
 
 vec3 turned(vec3 v, vec3 axis, float by) {
     float c = cos(by);
@@ -77,7 +79,10 @@ void main() {
         // One that stops has all its feet on the ground.
         lift = t < DUTY || Gait.w == 0.0 ? 0.0 : sin(3.14159265 * k);
     } else if (how == 2) {
-        turn = there_and_back(Wave.x * clamp(Strike.x + Strike.y * ahead, 0.0, 1.0));
+        if (Strike.y > 0.0) {
+            float since = mod(ticks - Strike.x + CLOCK / 2.0, CLOCK) - CLOCK / 2.0;
+            turn = there_and_back(Wave.x * min(mod(since, Strike.y) / min(Strike.y, BLOW), 1.0));
+        }
     } else if (how == 3) {
         turn = ticks / 60.0;
     }

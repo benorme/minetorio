@@ -82,7 +82,7 @@ public final class SectionFrame {
 		public Creature creature(int i) {
 			int k = Layout.KIND_CREATURES;
 			return new Creature(i32(k, i, 0), u8(k, i, 6), u16(k, i, 4), u8(k, i, 7), i32(k, i, 8), i32(k, i, 12), i16(k, i, 16), i16(k, i, 18),
-					u16(k, i, 20), u8(k, i, 22), u8(k, i, 23));
+					u16(k, i, 20), u8(k, i, 22), u8(k, i, 23), u16(k, i, 24), u16(k, i, 26));
 		}
 
 		public Shot shot(int i) {
@@ -120,9 +120,10 @@ public final class SectionFrame {
 	 * A creature. {@code body} is used again after a death, then with another
 	 * {@code life}. Position in 1/256 tile, velocity in the same unit per tick,
 	 * {@code facing} 65536 a turn from north clockwise, {@code state} a
-	 * {@code Layout.CREATURE_*}, {@code health} 1 to 255 for whole.
+	 * {@code Layout.CREATURE_*}, {@code health} 1 to 255 for whole. While it strikes, {@code next} is
+	 * the low half of the tick of its next blow and {@code pause} the ticks from one to the next.
 	 */
-	public record Creature(int body, int life, int proto, int force, int x, int z, int vx, int vz, int facing, int state, int health) {
+	public record Creature(int body, int life, int proto, int force, int x, int z, int vx, int vz, int facing, int state, int health, int next, int pause) {
 	}
 
 	/**

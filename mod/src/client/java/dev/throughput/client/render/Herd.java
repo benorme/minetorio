@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.Scale;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import java.nio.IntBuffer;
@@ -74,10 +75,10 @@ public final class Herd {
 
 		/**
 		 * One creature: its middle on the ground in blocks, its size, 1 as it is drawn; heading in turns clockwise from north and
-		 * its change in a tick; strides made and those of a tick; how far through a bite, 0 to 1, and what passes of that in a tick;
-		 * its speed in the core's units to a tick.
+		 * its change in a tick; strides made and those of a tick; when its next blow begins on the shaders' clock and the ticks from one to
+		 * the next, 0 if it does not strike; its speed in the core's units to a tick.
 		 */
-		void add(HerdMesh.Kind kind, float x, float y, float z, float size, float heading, float turning, float strides, float pace, float strike, float striking,
+		void add(HerdMesh.Kind kind, float x, float y, float z, float size, float heading, float turning, float strides, float pace, float begins, float pause,
 				int vx, int vz, int light, int tint) {
 			int s = 0;
 
@@ -114,8 +115,8 @@ public final class Herd {
 			to[n + 5] = Float.floatToRawIntBits(turning * TURN);
 			to[n + 6] = Float.floatToRawIntBits(strides);
 			to[n + 7] = Float.floatToRawIntBits(pace);
-			to[n + 8] = Float.floatToRawIntBits(strike);
-			to[n + 9] = Float.floatToRawIntBits(striking);
+			to[n + 8] = Float.floatToRawIntBits(begins);
+			to[n + 9] = Float.floatToRawIntBits(pause);
 			to[n + 10] = vx & 0xFFFF | vz << 16;
 			to[n + 11] = light;
 			to[n + 12] = tint;
@@ -125,36 +126,47 @@ public final class Herd {
 
 	private static final float TURN = (float) (2 * Math.PI);
 
+	/** Ticks that a blow takes to be seen, or the time between two if that is less. The shader has the same. */
+	private static final int BLOW = 45;
+
 	/**
-	 * A creature as the core has it: its number; its prototype; where it is and what it moved in the last tick, in the core's
-	 * units; which way it faces, in 65536ths of a turn clockwise from north; how far it is through a bite, 0 to 1, and what
-	 * passes of that in a tick; and what is left of its health, 0 to 1.
+	 * When the motion of a creature's next blow begins, on the shaders' clock at {@code tick}. A bite is done with it, what is
+	 * spat leaves in the middle of it.
 	 */
-	public record Creature(int id, String proto, int x, int z, int vx, int vz, int facing, float strike, float striking, float health) {
+	static float begins(SectionFrame.Creature r, long tick, boolean spits) {
+		int left = (short) (r.next() - (int) tick);
+		float lead = Math.min(r.pause(), BLOW) * (spits ? 0.5f : 1);
+		return Math.floorMod(tick + left, DynamicRenderer.CLOCK) - lead;
 	}
 
-	/** Who knows of creatures. The frame does not carry them yet, so for now tests are the only one. */
+	/** Creatures that no core knows of, for tests: they stand in for those of the frame. */
 	public interface Source {
 		/** Another number whenever something about those in a sim chunk is not as it was said last: while one of them moves, every tick. */
 		int version(int cx, int cz);
 
-		List<Creature> in(int cx, int cz);
+		List<SectionFrame.Creature> in(int cx, int cz);
 	}
 
-	/** What this client remembers of each creature in view: how far it is through its stride, and which way it faced. */
+	/**
+	 * What this client remembers of each creature in view: how far it is through its stride, and which way it is seen to face.
+	 * The core turns one at once; here it takes a moment.
+	 */
 	static final class Walkers {
 		/** So many ticks unheard of and one may be forgotten, if there are many more of them than are seen. */
 		static final int MEMORY = 120;
 		private static final int SPARE = 256;
+		/** What one turns in a tick at most, in 65536ths: right about in half a second. */
+		private static final int QUICKEST = 65536 / 60;
 
 		private final Int2IntOpenHashMap slots = new Int2IntOpenHashMap();
 		private int[] ids = new int[64];
+		private int[] lives = new int[64];
 		private int[] x = new int[64];
 		private int[] z = new int[64];
 		private int[] facing = new int[64];
 		private long[] tick = new long[64];
 		private float[] strides = new float[64];
-		private float[] turning = new float[64];
+		private int[] turning = new int[64];
 		private long swept;
 
 		Walkers() {
@@ -170,12 +182,13 @@ public final class Herd {
 		}
 
 		/**
-		 * A creature is at a place, in the core's units, and faces so many 65536ths of a turn. Says where the rest is kept; that holds until
-		 * the next call. One that comes into view, or is somewhere else at once, starts with a stride of its own.
+		 * A creature is at a place, in the core's units, and faces so many 65536ths of a turn; its number is used again after a death, for
+		 * another life. Says where the rest is kept; that holds until the next call. One that comes into view, or is somewhere else at
+		 * once, starts with a stride of its own.
 		 */
-		int seen(int id, long now, int x, int z, int facing, float stridesToATile) {
+		int seen(int id, int life, long now, int x, int z, int facing, float stridesToATile) {
 			int i = this.slots.get(id);
-			boolean known = i >= 0 && now >= this.tick[i];
+			boolean known = i >= 0 && now >= this.tick[i] && life == this.lives[i];
 
 			if (i < 0) {
 				i = this.slots.size();
@@ -188,22 +201,25 @@ public final class Herd {
 				this.ids[i] = id;
 			}
 
-			long passed = known ? now - this.tick[i] : 0;
+			int passed = known ? (int) Math.min(now - this.tick[i], MEMORY) : 0;
 			float moved = known ? (float) Math.hypot(x - this.x[i], z - this.z[i]) / Layout.FX : 0;
 
-			// None goes a tile in a tick; what does is another with the same number. One that rested is heard of again after a long time.
-			if (!known || moved > 2 + Math.min(passed, MEMORY)) {
+			// None goes a tile in a tick. One that rested is heard of again after a long time.
+			if (!known || moved > 2 + passed) {
 				this.strides[i] = (id * 0x9E3779B9 >>> 8) / (float) (1 << 24);
-				this.turning[i] = 0;
+				this.facing[i] = facing;
 			} else if (passed > 0) {
 				float s = this.strides[i] + moved * stridesToATile;
 				this.strides[i] = s - (float) Math.floor(s);
-				this.turning[i] = (short) (facing - this.facing[i]) / 65536f / passed;
+				// One that stood for long turns now, not since it was heard of last.
+				int most = QUICKEST * Math.min(passed, 4);
+				this.facing[i] += Math.clamp((short) (facing - this.facing[i]), -most, most);
 			}
 
+			this.turning[i] = Math.clamp((short) (facing - this.facing[i]), -QUICKEST, QUICKEST);
+			this.lives[i] = life;
 			this.x[i] = x;
 			this.z[i] = z;
-			this.facing[i] = facing;
 			this.tick[i] = now;
 			return i;
 		}
@@ -213,9 +229,14 @@ public final class Herd {
 			return this.strides[i];
 		}
 
-		/** Turns it makes in a tick. */
+		/** Which way it is seen to face, in turns. */
+		float facing(int i) {
+			return (this.facing[i] & 0xFFFF) / 65536f;
+		}
+
+		/** Turns it makes in a tick; 0 once it is seen to face where it does. */
 		float turning(int i) {
-			return this.turning[i];
+			return this.turning[i] / 65536f;
 		}
 
 		/** Lets go of those that went, once they are more than the {@code present}. */
@@ -233,6 +254,7 @@ public final class Herd {
 
 					if (i != last) {
 						this.ids[i] = this.ids[last];
+						this.lives[i] = this.lives[last];
 						this.x[i] = this.x[last];
 						this.z[i] = this.z[last];
 						this.facing[i] = this.facing[last];
@@ -247,6 +269,7 @@ public final class Herd {
 
 		private void grow(int n) {
 			this.ids = Arrays.copyOf(this.ids, n);
+			this.lives = Arrays.copyOf(this.lives, n);
 			this.x = Arrays.copyOf(this.x, n);
 			this.z = Arrays.copyOf(this.z, n);
 			this.facing = Arrays.copyOf(this.facing, n);

@@ -317,6 +317,21 @@ final class GallerySimClient implements SimClient {
 		}
 
 		@Override
+		public SectionFrame.Creature creature(int i) {
+			throw new IndexOutOfBoundsException(i);
+		}
+
+		@Override
+		public SectionFrame.Shot shot(int i) {
+			throw new IndexOutOfBoundsException(i);
+		}
+
+		@Override
+		public SectionFrame.Beam beam(int i) {
+			throw new IndexOutOfBoundsException(i);
+		}
+
+		@Override
 		public int signalEntity(int i) {
 			throw new IndexOutOfBoundsException(i);
 		}

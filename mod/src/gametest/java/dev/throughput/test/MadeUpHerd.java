@@ -3,8 +3,10 @@ package dev.throughput.test;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.render.Herd;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.SectionFrame;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 
@@ -23,7 +25,8 @@ final class MadeUpHerd implements Herd.Source {
 	private final int tileX;
 	private final int tileZ;
 	private final double inner;
-	private final Long2ObjectOpenHashMap<List<Herd.Creature>> chunks = new Long2ObjectOpenHashMap<>();
+	private final Long2ObjectOpenHashMap<List<SectionFrame.Creature>> chunks = new Long2ObjectOpenHashMap<>();
+	private final int[] protos = new int[SORTS.length];
 	private long tick = -1;
 
 	MadeUpHerd(int count, int tileX, int tileZ, double inner) {
@@ -41,14 +44,21 @@ final class MadeUpHerd implements Herd.Source {
 		if (now != this.tick) {
 			this.tick = now;
 			this.chunks.values().forEach(List::clear);
-			walk(now);
+
+			if (view != null) {
+				if (this.protos[0] == 0) {
+					Arrays.setAll(this.protos, i -> view.sim().entities().indexOf(view.sim().entities().stream().filter(p -> p.name().equals(SORTS[i])).findFirst().orElseThrow()));
+				}
+
+				walk(now);
+			}
 		}
 
 		return (int) now;
 	}
 
 	@Override
-	public List<Herd.Creature> in(int cx, int cz) {
+	public List<SectionFrame.Creature> in(int cx, int cz) {
 		return this.chunks.getOrDefault(key(cx, cz), List.of());
 	}
 
@@ -70,9 +80,9 @@ final class MadeUpHerd implements Herd.Source {
 				int x = (int) Math.round((this.tileX + r * Math.sin(at)) * Layout.FX);
 				int z = (int) Math.round((this.tileZ - r * Math.cos(at)) * Layout.FX);
 				boolean bites = (now / BITE + id) % 4 == 0;
-				this.chunks.computeIfAbsent(key(x >> 13, z >> 13), k -> new ArrayList<>()).add(new Herd.Creature(id, SORTS[sort], x, z,
+				this.chunks.computeIfAbsent(key(x >> 13, z >> 13), k -> new ArrayList<>()).add(new SectionFrame.Creature(id, 1, this.protos[sort], 0, x, z,
 						(int) Math.round(PACE[sort] * Math.cos(at)), (int) Math.round(PACE[sort] * Math.sin(at)), (int) ((at / (2 * Math.PI) + 0.25) * 65536) & 0xFFFF,
-						bites ? now % BITE / (float) BITE : 0, bites ? 1f / BITE : 0, 1));
+						bites ? Layout.CREATURE_STRIKE : Layout.CREATURE_MARCH, 255, bites ? (int) (now - now % BITE + BITE) & 0xFFFF : 0, bites ? BITE : 0));
 			}
 
 			r += ROOM[sort] + 0.6;

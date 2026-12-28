@@ -30,9 +30,10 @@ import org.jspecify.annotations.Nullable;
  * it faces when the core says north, in sixteenths; its footprint must be square then.
  * {@code couplers} is how far those of a vehicle reach: z of the front one's head and of the back one's.
  * {@code wild} is there for what does not stand on the grid. {@code size} is how much larger than its faces it is to be seen, for {@link Herd}.
+ * {@code muzzle} is where its shots leave it: how far ahead of its middle, and how high.
  */
 public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean buried, boolean soft, float[] pose, float[] hold,
-		float @Nullable [] wire, float idleLight, float itemY, int turn, float @Nullable [] couplers, @Nullable Wild wild, float size) {
+		float @Nullable [] wire, float idleLight, float itemY, int turn, float @Nullable [] couplers, @Nullable Wild wild, float size, float @Nullable [] muzzle) {
 	private static final int HALF = ModelBox.UNITS / 2;
 	private static final float[] WHOLE = {0, 0, 1, 1};
 	/** What the art is previewed at unless a model says otherwise, by driver. */
@@ -41,7 +42,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 	/** One that does nothing but stand there. */
 	static TpModel plain(int w, int h, List<Part> parts, @Nullable Hand hand) {
-		return new TpModel(w, h, parts, hand, 1, 0, false, false, POSE, FREE, null, 1, 0, 0, null, null, 1);
+		return new TpModel(w, h, parts, hand, 1, 0, false, false, POSE, FREE, null, 1, 0, 0, null, null, 1, null);
 	}
 
 	/** Draws nothing, for things that have no body. */
@@ -67,7 +68,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 		return new TpModel(toW, toH, List.copyOf(out), this.hand == null ? null : new Hand(this.hand.part, fit(this.hand.pos, toW, toH, scale)),
 				this.restExt, this.variants, this.buried, this.soft, this.pose, this.hold,
-				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale, this.turn, this.couplers, this.wild, this.size);
+				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale, this.turn, this.couplers, this.wild, this.size,
+				this.muzzle == null ? null : new float[] {this.muzzle[0] * scale, this.muzzle[1] * scale});
 	}
 
 	private float[] fit(float[] pos, int toW, int toH, float scale) {
@@ -422,7 +424,33 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 				attach.has("wire") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "wire"), unit) : null, GsonHelper.getAsFloat(json, "lights_idle", 1),
 				GsonHelper.getAsFloat(attach, "item_y", 0) * unit, GsonHelper.getAsInt(json, "turn", 0),
 				attach.has("couplers") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "couplers"), unit) : null, Wild.read(json),
-				GsonHelper.getAsFloat(json, "size", 1));
+				GsonHelper.getAsFloat(json, "size", 1), muzzle(attach, unit, parts, footprint[1] * HALF));
+	}
+
+	/** Where the art says, or else the end of what reaches farthest ahead of all that aims. */
+	private static float @Nullable [] muzzle(JsonObject attach, float unit, List<Part> parts, float middle) {
+		if (attach.has("muzzle")) {
+			float[] at = ModelBox.floats(GsonHelper.getAsJsonArray(attach.getAsJsonObject("muzzle"), "pos"), unit);
+			return new float[] {middle - at[2], at[1]};
+		}
+
+		float[] out = null;
+
+		for (Part p : parts) {
+			boolean aims = false;
+
+			for (Part a = p; a != null; a = a.parent < 0 ? null : parts.get(a.parent)) {
+				aims |= a.anim != null && a.anim.driver == Driver.AIM;
+			}
+
+			for (ModelBox b : aims ? p.solid : List.<ModelBox>of()) {
+				if (out == null || middle - b.from()[2] > out[0]) {
+					out = new float[] {middle - b.from()[2], (b.from()[1] + b.to()[1]) / 2};
+				}
+			}
+		}
+
+		return out;
 	}
 
 	/** From texels: {@code at} is a rectangle of the face, then the corner of its picture in the sheet. */

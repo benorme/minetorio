@@ -1,0 +1,78 @@
+#version 330
+#extension GL_ARB_separate_shader_objects : require
+
+// Shots, five pieces to each: a stripe that always turns its broad side to the
+// camera. A piece flies along a curve from one end to the other by the clock, or
+// is a fifth of a ray that is there at once and grows thin. ModelOffset leads from
+// the camera to the point instances count from; TextureMat brings the time.
+
+#include <minecraft:fog.glsl>
+#include <minecraft:dynamictransforms.glsl>
+#include <minecraft:projection.glsl>
+#include <minecraft:sample_lightmap.glsl>
+
+layout(location = 0) in vec3 Corner;    // along, across, and which piece
+layout(location = 1) in vec4 From;      // w: the tick it leaves
+layout(location = 2) in vec4 To;        // w: ticks it takes
+layout(location = 3) in vec4 Build;     // half its width, length of a piece or 0 for a ray, height of the curve, ticks between pieces or how far it strays
+layout(location = 4) in ivec2 Light;
+layout(location = 5) in vec4 Tint;
+
+uniform sampler2D Sampler2;
+
+layout(location = 0) out float sphericalVertexDistance;
+layout(location = 1) out float cylindricalVertexDistance;
+layout(location = 2) out vec4 vertexColor;
+
+const float CLOCK = 9600.0;
+const float PIECES = 5.0;
+
+vec3 along(float t) {
+    return mix(From.xyz, To.xyz, t) + vec3(0.0, Build.z * 4.0 * t * (1.0 - t), 0.0) + ModelOffset;
+}
+
+// A joint of a flash strays; its ends do not.
+vec3 strayed(float joint) {
+    vec3 r = fract(sin(vec3(12.9898, 78.233, 37.719) * (joint + 1.0) + From.w) * 43758.5453) * 2.0 - 1.0;
+    return joint < 0.5 || joint > PIECES - 0.5 ? vec3(0.0) : r * Build.w;
+}
+
+void main() {
+    float since = mod(TextureMat[0][0] - From.w + CLOCK / 2.0, CLOCK) - CLOCK / 2.0;
+    float width = Build.x;
+    vec3 a;
+    vec3 b;
+    bool seen;
+
+    if (Build.y == 0.0) {
+        seen = since >= 0.0 && since < To.w;
+        width *= 1.0 - since / To.w;
+        a = along(Corner.z / PIECES) + strayed(Corner.z);
+        b = along((Corner.z + 1.0) / PIECES) + strayed(Corner.z + 1.0);
+    } else {
+        float head = (since - Corner.z * Build.w) / To.w;
+        float tail = head - Build.y / max(distance(From.xyz, To.xyz), 0.01);
+        seen = head > 0.0 && tail < 1.0 && (Corner.z == 0.0 || Build.w > 0.0);
+        width *= 1.0 - 0.13 * Corner.z;
+        a = along(clamp(tail, 0.0, 1.0));
+        b = along(clamp(head, 0.0, 1.0));
+    }
+
+    vec3 side = cross(b - a, a);
+    float size = length(side);
+
+    if (!seen || size < 1.0e-5) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        sphericalVertexDistance = cylindricalVertexDistance = 0.0;
+        vertexColor = vec4(0.0);
+        return;
+    }
+
+    vec3 pos = mix(a, b, Corner.x);
+    // From afar no thinner than can be seen.
+    pos += side / size * max(width, 0.0007 * length(pos)) * (Corner.y * 2.0 - 1.0);
+    gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
+    sphericalVertexDistance = fog_spherical_distance(pos);
+    cylindricalVertexDistance = fog_cylindrical_distance(pos);
+    vertexColor = Tint * sample_lightmap(Sampler2, Light);
+}

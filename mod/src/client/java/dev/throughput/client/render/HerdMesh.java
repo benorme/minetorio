@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.function.Function;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A whole creature in one mesh, near or from afar. Each corner brings how its part moves, so
@@ -49,21 +50,26 @@ final class HerdMesh {
 		this.vertices = data.length / STRIDE;
 	}
 
-	/** One sort of creature: its two meshes, the strides it makes to a tile, and its size, 1 being that of the meshes. */
+	/**
+	 * One sort of creature: its two meshes, the strides it makes to a tile, its size, 1 being that of the meshes, and where
+	 * what it spits leaves it, as in {@link TpModel}; one that bites has no such place.
+	 */
 	static final class Kind {
 		final HerdMesh near;
 		final HerdMesh far;
 		final float strides;
 		final float size;
+		final float @Nullable [] muzzle;
 		/** For whoever lays out a herd: how many are near, on the border and far, and where the next of each goes. */
 		final int[] counted = new int[3];
 		final int[] next = new int[3];
 
-		Kind(HerdMesh near, HerdMesh far, float strides, float size) {
+		Kind(HerdMesh near, HerdMesh far, float strides, float size, float @Nullable [] muzzle) {
 			this.near = near;
 			this.far = far;
 			this.strides = strides;
 			this.size = size;
+			this.muzzle = muzzle;
 		}
 
 		static Kind of(TpModel model, Function<Identifier, TextureAtlasSprite> sprites) {
@@ -79,7 +85,7 @@ final class HerdMesh {
 				}
 			}
 
-			return new Kind(mesh(model, sprites, strides, false), mesh(model, sprites, strides, true), strides, model.size());
+			return new Kind(mesh(model, sprites, strides, false), mesh(model, sprites, strides, true), strides, model.size(), model.muzzle());
 		}
 	}
 
