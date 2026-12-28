@@ -584,11 +584,14 @@ a fixed order. Pending actions, undrained events and the prototype tables are sa
 the checksum. `state_struct!` and `state_enum!` derive save, load and hash from one field list,
 so a new column cannot be left out.
 
+Fields, and the chunks of large maps, are serialised side by side on up to eight threads and put
+together in their order (`World::copy`), so the bytes are the same whatever the number of threads.
+
 Player inventories stay in Minecraft. Moving items is always: the server takes from the MC
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 13)
+## 12. C ABI (`tp-ffi`, version 14)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -603,8 +606,10 @@ i32  tp_last_error(u8* buf, u32 cap)
 i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
 i32  tp_world_load(const u8* path, u32 len, void** out)
 i32  tp_world_fresh(void* w, void** out)          // its prototypes and research, nothing built
-i32  tp_world_save(void* w, const u8* path, u32 len)
 void tp_world_free(void* w)
+i32  tp_world_copy(void* w, void** out)           // what a save holds, now; the caller's own
+i32  tp_copy_write(void* copy, const u8* path, u32 len)
+void tp_copy_free(void* copy)
 i32  tp_tick(void* w)                                   // one tick, then one frame per view
 u64  tp_now(void* w)
 u64  tp_checksum(void* w)
@@ -621,9 +626,10 @@ i32  tp_stats(void* w, u8* buf, u32 cap)
 
 **Threads.** `tp_tick` holds the world's write lock for the whole tick, frames included.
 `tp_query_*`, `tp_proto_table`, `tp_stats` and `tp_checksum` take the read lock and can wait for
-a whole tick. **A render thread calls `tp_view_set`, `tp_frame_acquire` and `tp_now` and nothing
-else.** Actions and events have queues of their own, so neither side waits for a tick. An action
-stamped tick 0 runs in the next tick.
+a whole tick. So does `tp_world_copy`, which is all of a save that the world waits for: a copy is
+written on any thread, needs no lock and outlives the world. **A render thread calls
+`tp_view_set`, `tp_frame_acquire` and `tp_now` and nothing else.** Actions and events have queues of
+their own, so neither side waits for a tick. An action stamped tick 0 runs in the next tick.
 
 **Errors.** Zero or more is success, usually a byte count. `TP_E_ARG` -1, `TP_E_SMALL` -2 (pass
 a null buffer to ask for the size), `TP_E_NOT_FOUND` -3, `TP_E_IO` -4, `TP_E_FORMAT` -5,
@@ -916,10 +922,18 @@ takes the prototypes and what has been researched from an export or a world file
   first and what does nothing yet after it. It is filled anew when another factory begins.
 
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
-events once per server tick, checks reach and force, stamps player and sequence, and saves the
-core beside the Minecraft world. If the core fails, its clock stops, items on their way are
-refunded, and the last good save is kept. A save that this version cannot read is left alone: no factory runs,
-whoever joins is told why, and none can be opened in that world, for it would be saved over the old one.
+events once per server tick, checks reach and force, stamps player and sequence, and saves the core
+beside the Minecraft world. If the core fails, its clock stops, items on their way are refunded, and
+the last good save is kept. A save that this version cannot read is left alone: no factory runs,
+whoever joins is told why, and none can be opened in that world, for it would be saved over the old
+one.
+
+**Saving.** On the server thread a save only takes a copy, in the same moment as Minecraft saves the
+players. `Saver` writes it on a thread of its own: core, names and players beside the good files,
+flushed to the disk, and renamed once all three are there. One save at a time and one copy in
+memory: the next one waits. Leaving the world and `/save-all flush` wait for the disk. If it fails
+(a full disk), what was written is taken away, the last good save stays, and whoever plays is told:
+in the chat and, for those who have left, by a toast.
 
 **Ledger.** Items a player puts in are taken before the action is pushed and held under its
 sequence number. A rejection returns them, what did not fit comes back as `GiveItems`, and
