@@ -299,6 +299,9 @@ record! {
         /// Groups to shoot first, best first, and whether to spare all others.
         priority: Vec<u16>,
         only_priority: bool,
+        /// Enemies it finished off, and what it took off them, in [`HP`].
+        kills: u32,
+        dealt: u64,
     }
 }
 

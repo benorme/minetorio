@@ -112,7 +112,7 @@ impl<T: Field> Field for Slab<T> {
     }
 }
 
-const VERSION: u8 = 5;
+const VERSION: u8 = 6;
 
 /// Every saved column of [`Combat`], in order.
 macro_rules! columns {

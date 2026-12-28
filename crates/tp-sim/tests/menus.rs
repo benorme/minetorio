@@ -3,12 +3,14 @@
 
 use tp_base::*;
 use tp_sim::action::{role, ANY_BOX};
+use tp_sim::combat_protos::HP;
 use tp_sim::proto::FLUID_ONE;
 use tp_sim::rail_sched::*;
 use tp_sim::rail_testing::{rail_protos, with_rails, Pen};
 use tp_sim::rail_view::NO_COLOUR;
 use tp_sim::signals::SignalKind;
 use tp_sim::testing::{self as t, Driver, PLAIN, PLAYER};
+use tp_sim::testing_combat as foes;
 use tp_sim::testing_fluids::{self as wet, pour, GRUEL, ICHOR};
 use tp_sim::*;
 
@@ -458,5 +460,75 @@ fn colours_agree_after_loading_and_in_a_second_run() {
         &|d| { assert_ne!(d.world.checksum(), sum); paint(d, tub, 7) },
         &|d| paint(d, hauler, 0xC0_FF_EE),
         &|d| paint(d, stop, NO_COLOUR),
+    ]);
+}
+
+// --- what turrets did -----------------------------------------------------------------
+
+/// Two kinds of turrets, a hive, and creatures on their way to them.
+fn front() -> (Driver, [EntityId; 3]) {
+    let mut d = Driver::new(foes::add(t::protos()));
+    let turf = d.world.protos().tile("turf").unwrap();
+    for (cx, cy) in (-3..=5).flat_map(|x| (-3..=3).map(move |y| (x, y))) {
+        d.act(ActionKind::SetTiles { surface: S, cx, cy, tiles: vec![turf; 1024] });
+    }
+    d.act(ActionKind::DebugHive { force: foes::HIVE, evolution: 0 });
+    for (name, y) in [("zzz-popper", 0), ("zzz-lamp", 6), ("zzz-popper", 12)] {
+        d.build(name, 0, y);
+    }
+    d.run(1);
+    let line = [0, 6, 12].map(|y| d.at(0, y));
+    d.put(line[0], role::AMMO, "zzz-pellets", 20);
+    assert_eq!(refused(&mut d), []);
+    (d, line)
+}
+fn raid(d: &mut Driver, name: &str, count: u32) {
+    let proto = d.world.protos().entity(name).unwrap();
+    d.act(ActionKind::DebugCreatures { surface: S, proto, pos: Pos::from_tile(14, 3), count, force: foes::HIVE, raid: true });
+}
+fn tally(w: &World, line: [EntityId; 3]) -> [(u32, u64); 3] {
+    line.map(|e| w.turret_view(e).map(|v| (v.kills, v.dealt)).unwrap())
+}
+
+#[test]
+fn turrets_count_what_they_kill() {
+    let (mut d, line) = front();
+    assert_eq!(tally(&d.world, line), [(0, 0); 3]);
+    raid(&mut d, "zzz-nipper", 12);
+    let mut dead = 0;
+    for _ in 0..40 {
+        d.run(20);
+        dead += d.events().iter().filter(|e| matches!(e, Event::CreatureDied { .. })).count() as u32;
+    }
+    let done = tally(&d.world, line);
+    assert_eq!(dead, 12);
+    assert_eq!(done.iter().map(|t| t.0).sum::<u32>(), dead);
+    // Sixteen points each, and a little that they mended meanwhile.
+    let dealt = done.iter().map(|t| t.1).sum::<u64>();
+    assert!((12 * 16 * HP..12 * 20 * HP).contains(&dealt), "{}", dealt / HP);
+    assert!(done[0].0 > 0 && done[1].0 > 0, "{done:?}");
+    assert_eq!(done[2], (0, 0), "it has no magazines");
+    // It is the turret's own: kept by a save, gone with it.
+    let mut d = d.resume(World::load(&d.world.save()).unwrap());
+    assert_eq!(tally(&d.world, line), done);
+    d.act(ActionKind::Mine { entity: line[0] });
+    d.build("zzz-popper", 0, 0);
+    d.run(2);
+    let new = d.at(0, 0);
+    assert_eq!(d.world.turret_view(new).map(|v| (v.kills, v.dealt)), Some((0, 0)));
+}
+
+#[test]
+fn tallies_agree_after_loading_and_in_a_second_run() {
+    let (_, line) = front();
+    let some = |d: &Driver| tally(&d.world, line).iter().map(|t| t.1).sum::<u64>();
+    agrees(|| front().0, &[
+        &|d| raid(d, "zzz-nipper", 10),
+        &|d| raid(d, "zzz-gnasher", 4),
+        &|_| (),
+        &|d| { assert!(some(d) > 0); d.put(line[2], role::AMMO, "zzz-pellets", 5) },
+        &|d| d.act(ActionKind::DebugDamage { entity: line[1], kind: 0, amount: 10_000 }),
+        &|_| (),
+        &|_| (),
     ]);
 }
