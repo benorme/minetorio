@@ -5,6 +5,7 @@ import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.world.PartBlock;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.util.List;
@@ -76,7 +77,13 @@ public final class PartModel implements BlockStateModel {
 			BakedTpModel model = models.get(p);
 			BakedTpModel.Cell cell = model.tile(shape(view, model, p, e), e.dir(), x - e.minX(p), z - e.minZ(p));
 
-			if (cell.sides == 0 || !joins(p)) {
+			if (PartBlock.swims(p)) {
+				Swimmer s = Swimmer.of(level, pos, e, p, x, z);
+
+				for (BakedTpModel.BakedQuad q : cell.quads) {
+					emit(out, s.place(q), 0);
+				}
+			} else if (cell.sides == 0 || !joins(p)) {
 				emit(out, cell.quads, 0);
 			} else {
 				BakedTpModel.Cell[] beside = beside(view, models, cell.sides, e, x, z);
