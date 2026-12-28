@@ -17,9 +17,9 @@ MAIN = 88                                           # the steam main's x
 def steam_main(b):
     lag = lambda a: ("alu", -1.8 if a % 16 == 0 else -.3)                       # noqa: E731
     for z, side in ((8, "north"), (152, "south")):               # a short header at each end, and the main leaves its flank
-        fit.half(b, side, 48, 160, fit.metal("alu", -.3, z), 15, cover=fit.plate("steel", -.8))
+        fit.half(b, side, 48, 160, fit.metal("alu", -.3, z), 15, cover=fit.plate("steel", -.8), lugs=(4, 2))
         vcyl(b, (MAIN, z), 7, 5, 19, fill("steel", -.8) + bolts(y=1, pitch=3) + bolts(y=11, pitch=3), fill("steel", -.4) + bolts(y=3, pitch=4), n=8, rim=False)
-        hcyl(b, "x", (12, z), 6, 56, 85, lag, n=8, under=False)
+        hcyl(b, "x", (12, z), 6, 56, 85, lambda a: lag(a + 3), n=8, under=False)
     hcyl(b, "z", (12, MAIN), 6, 11, 149, lag, n=8, under=False)
     for z in (56, 96, 126):
         b.box((84, 5, z - 3), (92, 7, z + 3), fill("char", 0))
@@ -72,7 +72,7 @@ def cylinder(b, z, r, y1):
     k = fill("kiosk", .2)
     side = k + hseam(5, y1 - 64 - 6) + bolts(y=2, pitch=4) + box(0, 15, 300, 2, "steel", -.6) + run(r * 6, 6, 16) + run(r * 3, 6, 12)
     vcyl(b, (CX, z), r, 64, y1, side)
-    vcyl(b, (CX, z), r + 2, y1, y1 + 4, fill("iron", .5) + bolts(y=1, pitch=3, d=1.8), fill("kiosk", .5) + Paint(lambda f: ring_bolts(f, r)))
+    vcyl(b, (CX, z), r + 2, y1, y1 + 4, fill("iron", .5) + bolts(y=1, pitch=3, d=1.8), fill("kiosk", .5) + Paint(lambda f: ring_bolts(f, r)), rim=False)
     b.box((CX - r - 2, y1, z - r - 2), (CX + r + 2, y1 + 1, z + r + 2), None, down=round_cap(fill("iron", -1), r + 2.2), solid=False).raw = True
     b.box((CX - 4, y1 + 4, z - 4), (CX + 4, y1 + 8, z + 4), fill("iron", .4), up=fill("steel", -.3))
 

@@ -54,11 +54,11 @@ def refinery():
         b.box((hx - 2, 8, hz - 2), (hx + 2, 24, hz + 2), ch(.4), only=("north", "south", "east", "west"))
     m.part("burner").box((106, 12, 102), (134, 17, 130), Paint(lambda f: [f.set(i, j, ("fire", 3 if i % 7 in (2, 3, 4) and j > 0 else 1, 1)) for i in range(f.w) for j in range(f.h)] and None), only=("north", "south", "east", "west"), solid=False)
     hs = ch(.3) + vseam(22, 66, 110, 154) + hseam(4, 32) + bolts(y=6, pitch=5) + bolts(y=34, pitch=5) + recess(81, 12, 8, 8) + light(83, 14, 4, 4, "fire", 3) + recess(101, 12, 8, 8) + light(103, 14, 4, 4, "fire", 3) + text("H1", 81, 42) + run(30, 34, 20) + run(120, 34, 20)
-    vcyl(b, H, 27, 22, 82, hs + box(0, 26, 200, 6, "green", .1), down=("brick", -.4))
-    vcyl(b, H, 29, 80, 85, ch(.7) + bolts(y=1, pitch=5), ch(.4), down=("char", -1.3))
+    vcyl(b, H, 27, 22, 82, hs + box(0, 26, 200, 6, "green", .1)), fit.underside(b, H, 27, 22, fill("brick", -.4))
+    vcyl(b, H, 29, 80, 85, ch(.7) + bolts(y=1, pitch=5), ch(.4), rim=False), fit.underside(b, H, 29, 80, ch(-1.3))
     cone(b, H, 27, 12, 85, 102, g(.1) + bolts(y=2, pitch=5) + smudge(5, 0, 14, 12, -1.2), n=16)
     vcyl(b, H, 11, 102, 172, fill("alu", -.5) + hseam(18, 36, 54) + box(0, 3, 100, 4, "orange", .3) + smudge(36, 0, 90, 16, -1.6), None, n=8)
-    vcyl(b, H, 13, 170, 174, ch(.7), fill("oil", -1) + frame("char", .8, 3), n=8, down=("char", -1))
+    vcyl(b, H, 13, 170, 174, ch(.7), fill("oil", -1) + frame("char", .8, 3), n=8), fit.underside(b, H, 13, 170, ch(-1), 8)
     for q in ((96, 85, 92), (144, 85, 92), (120, 85, 144)):
         bar(b, (H[0], 150, H[1]), q, fill("steel", 0), 1, 1)
     # ---- air cooler on its rack, exchangers underneath ----
@@ -75,6 +75,7 @@ def refinery():
         hcyl(b, "z", (y, px), 10, 12, 74, lambda a: ("char", .6) if a in (8, 9, 10, 52, 53, 54) else ("green", .1), (None, g(.2) + bolts(y=4, pitch=4) + box(6, 6, 8, 6, "steel", -.4)), n=16)
         for pz in (24, 56):
             b.box((px - 8, 8, pz), (px + 8, 17, pz + 5), ch(.2))
+    fit.plain_end(b, "z", 73, 120)                               # the inner exchanger's far end, under the cooler
     # ---- receiver drum over the pumps, south-west ----
     for px in (12, 66):
         for pz in (108, 136):
@@ -85,7 +86,7 @@ def refinery():
         b.box((px, 44, 112), (px + 5, 54, 138), ch(.3))
     handrail(b, (10, 44, 145), (74, 61, 146)), ladder_at(b, (76, 8, 128), (77, 60, 137))
     for px in (24, 48):
-        hcyl(b, "z", (15, px), 5, 112, 130, lambda a: ("char", (.8, -1)[a % 2] if 2 < a < 15 else .4), (None, ch(.5)), n=8)
+        hcyl(b, "z", (15, px), 5, 112, 130, lambda a: ("char", (.8, -1)[a % 2] if 2 < a < 15 else .4), n=8)      # it runs into its motor
         b.box((px - 6, 8, 130), (px + 6, 24, 138), g(.2) + bolts(y=2, pitch=4))
     # ---- pipework: big lines in lagging, small in bare steel ----
     pipe(b, [(50, 204, 45), (50, 204, 24), (82, 204, 24), (82, 90, 24), (94, 90, 24), (94, 80, 24)], 8, "alu", -.3)      # overhead vapour
@@ -93,10 +94,11 @@ def refinery():
     pipe(b, [(92, 50, 116), (82, 50, 116), (82, 50, 58), (66, 50, 58)], 8, "alu", -.3)                                 # transfer line, heater to column
     pipe(b, [(150, 12, 80), (150, 12, 98), (150, 60, 98), (140, 60, 98)], 5, "steel", -.4)
     for side, px, reach in (("north", 16, 12), ("north", 80, 11), ("north", 144, 12), ("south", 48, 14), ("south", 112, 19)):      # where the neighbours connect
-        fit.half(b, side, px, 160, fit.metal("steel", -.4, px), reach, under=4, cover=fit.plate("steel", -.6))
+        fit.half(b, side, px, 160, fit.metal("steel", -.4, px), reach, under=5, cover=fit.plate("steel", -.6), lugs=(4, 2))
     pipe(b, [(16, 12, 10), (16, 12, 58), (31, 12, 58)], 6, "steel", -.5), pipe(b, [(80, 12, 10), (80, 12, 52), (69, 12, 52)], 6, "steel", -.5)
     pipe(b, [(48, 12, 148), (48, 12, 139)], 6, "steel", -.5)
     valve(b, 16, 15, 30), valve(b, 80, 15, 30), valve(b, 144, 22, 8)
+    fit.off_the_deck(b)
     k = ch(.4)
     b.box((84, 8, 136), (98, 40, 152), k, south=k + rack_door(), east=k + louvre(3, 5, 10, 12), up=k)
     return m

@@ -109,7 +109,7 @@ def pumpjack():
     alu = lambda k: ("alu", -.4 if k % 8 else -1.8)                                      # noqa: E731
     hcyl(b, "x", (12, 13), 6, 53, 72, alu)
     skin = fit.metal("alu", -.4, 6)
-    fit.half(b, "north", 80, 96, lambda a, s: ("yellow", .4) if -10 <= a - 16 < -6 else skin(a, s), 19, under=6, cover=fit.plate("steel", -.5))
+    fit.half(b, "north", 80, 96, lambda a, s: ("yellow", .4) if -10 <= a - 16 < -6 else skin(a, s), 19, cover=fit.plate("steel", -.5))
     vcyl(b, (80, 12), 7, 18, 24, st + bolts(y=1, pitch=3), fill("char", .3) + Paint(lambda f: [f.set(i, j, T("stencil", .6)) for j in range(2, 12) for i in range(14) if (abs(i - 6.5) < j - 1 if j < 7 else abs(i - 6.5) < 2)] and None), n=8)
     b.box((75, 0, 8), (85, 4, 18), fill("char", -.1))
     fl = st + bolts(y=1, pitch=6, start=2) + bolts(y=-3, pitch=6, start=2)

@@ -9,7 +9,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "art/explore/_shared2"))
@@ -206,6 +206,119 @@ def near(key, which="after", *only):
                 ims.append(zoom(pl, jx, jz, d=v)), ts.append("%d %s %s" % (k, t, v))
     (OUT / "near").mkdir(exist_ok=True)
     sheet(ims, 4, OUT / "near" / ("%s-%s.png" % (key, which)), ts)
+
+
+def same(*keys):
+    """What the refit changed: before and after without pipes, and in red every
+    pixel that differs. Away from the connections there should be none."""
+    (OUT / "same").mkdir(exist_ok=True)
+    for key in keys or REFIT:
+        ims, ts = [], []
+        for d in (0, 4, 8, 12):
+            pair_ = []
+            for slug in (REG[key]["design"], SLUG):
+                lib = library()
+                borrow(lib, slug, key)
+                pl = place(lib, key, key, d, 1, slug)
+                pl.items = pl.items[:1]
+                pl.dark = None
+                pair_.append((pl.iso(2), plan(lib, pl, 4)))
+            for i in range(2):
+                a, b = pair_[0][i], pair_[1][i]
+                g = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 24 else 0)
+                im = b.convert("L").convert("RGB")
+                im.paste((255, 0, 0), (0, 0), g)
+                ims.append(im), ts.append("%s facing %d: %d px" % (key, d, g.histogram()[255]))
+        sheet(ims, 4, OUT / "same" / (key + ".png"), ts)
+
+
+# which joints the player looks at, and which facings the view from above takes
+SHOWN = {"chemical-plant": (2, 0, 3), "oil-refinery": (0, 2, 3), "storage-tank": (1, 0, 2), "boiler": (0, 1, 2), "steam-engine": (0, 1), "pumpjack": (0,)}
+
+
+def pair(*keys):
+    """Before on the left, after on the right: from above on both sides, then
+    from a player's eyes at the joints."""
+    for key in keys or REFIT:
+        cols = []
+        for slug, t in ((REG[key]["design"], "Before"), (SLUG, "After")):
+            lib = library()
+            borrow(lib, slug, key)
+            a, b = place(lib, key, key, 0, 2, slug), place(lib, key, key, 8, 2, slug)
+            big = max(lib.footprint(key)) > 4
+            ims = [(a.iso(2 if big else 3), t + ", from above"), (b.iso(2 if big else 3), t + ", from above, turned round")]
+            ims += [(port_eye(a, key, 0, k, w=ims[0][0].width, h=round(ims[0][0].width * .56)), t + ", player's eyes, connection %d" % (n + 1)) for n, k in enumerate(SHOWN[key])]
+            cols.append(ims)
+        for i in (0, 1):                          # less empty sky, the same cut on both
+            top = min(ImageChops.difference(c[i][0], Image.new("RGB", c[i][0].size, P.BG)).getbbox()[1] for c in cols)
+            for c in cols:
+                im, t = c[i]
+                c[i] = im.crop((0, max(0, top - 20), *im.size)), t
+        flat = [v for r in zip(*cols) for v in r]
+        sheet([i for i, _ in flat], 2, OUT / (key + "-before-after.png"), [t for _, t in flat])
+
+
+# ---- all of them joined up ------------------------------------------------------------
+SITE = (25, 17)
+MACHINES = [("offshore-pump", (3, 4), 12), ("boiler", (7, 1), 4), ("steam-engine", (10, 1), 4), ("steam-engine", (16, 1), 4), ("pumpjack", (2, 7), 4),
+            ("storage-tank", (7, 9), 0), ("oil-refinery", (12, 8), 4), ("chemical-plant", (19, 8), 12), ("storage-tank", (19, 12), 0)]
+RUNS = {"water": [(4, 4), (11, 4), (11, 9)], "steam": [(9, 2), (9, 2)], "steam on": [(15, 2), (15, 2)], "crude in": [(5, 9), (6, 9)], "crude out": [(10, 11), (11, 11)],
+        "gas": [(17, 8), (18, 8)], "light": [(17, 10), (18, 10)], "heavy": [(17, 12), (18, 12)], "made": [(22, 8), (25, 8)], "made too": [(22, 10), (25, 10)]}
+
+
+def ground(x, z):
+    if x < 3 and z < 6.5 - (x < 1.5):
+        return "water"
+    return "stone" if (6 <= x < 21.5 and z < 5.5) or (11.5 <= x < 22.5 and 7 <= z < 16) else "dirt" if (z + x * .1) % 9 < 1.5 or (x < 11 and z > 7.5 and z < 13) else "grass"
+
+
+def plant_items(lib):
+    """The machines, and pipes shaped by what each touches. Two lines that touch
+    by accident, or a port that a line misses, stop it."""
+    cells, taken, open_ = {}, {}, {}
+    for key, at, d in MACHINES:
+        w, h = turned_foot(lib, key, d)
+        for x in range(w):
+            for z in range(h):
+                assert taken.setdefault((at[0] + x, at[1] + z), key) == key, (key, at)
+        for (x, z), a, _ in ports(key, lib.footprint(key), d):
+            open_.setdefault((at[0] + x, at[1] + z), set()).add((a + 8) % 16)
+    for net, pts in RUNS.items():
+        for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+            n = max(abs(x1 - x0), abs(z1 - z0), 1)
+            for i in range(n + 1):
+                cells[x0 + (x1 - x0) * i // n, z0 + (z1 - z0) * i // n] = net
+    out = [(k, at, d, 0, None) for k, at, d in MACHINES]
+    for (x, z), net in cells.items():
+        assert (x, z) not in taken, (net, x, z)
+        bits = sum(BIT[a] for a in open_.get((x, z), ()))
+        for a, (dx, dz) in STEP.items():
+            other = cells.get((x + dx, z + dz))
+            assert other in (None, net), (net, other, x, z)
+            bits |= BIT[a] if other else 0
+        if x < SITE[0]:
+            out.append(("pipe", (x, z), 0, bits, None))
+    for p in open_:
+        if p not in cells:
+            print("left shut:", p)
+    return out
+
+
+VIEWS = [("The boiler, fed from the pump, and its engine", (5.2, 6.2), (9.2, 2.4)), ("Pumpjack to tank", (6.3, 13.2), (5.8, 8.6)),
+         ("Tank to refinery", (9.6, 13.9), (11.4, 9.6)), ("The refinery's water, and its crude behind", (8.7, 6.4), (11.7, 9.4)),
+         ("Refinery to chemical plant and tank", (17.6, 15.6), (18.0, 10.0)), ("Out of the chemical plant", (24.4, 13.2), (21.6, 9.4))]
+
+
+def plant(*only):
+    lib = library()
+    for key in dict.fromkeys(k for k, *_ in MACHINES):
+        borrow(lib, SLUG if key in REFIT else REG[key]["design"], key)
+    pl = P.Place(lib, "plant", SITE, ground, plant_items(lib), people=[(5.4, 13.6), (15, 14.6)])
+    if not only or "above" in only:
+        pl.iso(3).convert("RGB").save(OUT / "plant.png")
+        print("plant.png")
+    if not only or "eyes" in only:
+        sheet([eye(pl, *at, aim(*at, *to), 6, 1300, 780, 72) for _, at, to in VIEWS], 2, OUT / "plant-ground.png", [t for t, *_ in VIEWS])
 
 
 CONNECTED = ["boiler", "heat-exchanger", "steam-engine", "steam-turbine", "offshore-pump", "assembling-machine-2", "assembling-machine-3", "oil-refinery", "chemical-plant",

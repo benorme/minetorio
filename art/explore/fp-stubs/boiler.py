@@ -153,6 +153,7 @@ def boiler():
     for q in b.boxes:                                            # the vessel's own shoulder is not a corner: no dirt band there
         if getattr(q, "facet", None) == "tb" and q.rot and q.hi[0] - q.lo[0] < 40:
             q.plain = True
+    fit.off_the_deck(b, 2)                                       # the sledge lies on the ground
     return m
 
 

@@ -38,8 +38,9 @@ def plant():
     for x, z in ((49, 47), (75, 47), (49, 73), (75, 73)):
         b.box((x, 6, z), (x + 4, 22, z + 4), fill("char", .3)), b.box((x - 1, 6, z - 1), (x + 5, 8, z + 5), fill("char", .1))
     sh = (g() + vseam(16, 48, 80, 112) + hseam(8) + box(0, 28, 160, 4, "char", .3) + bolts(y=29, pitch=5) + text("R2", 65, 13) + text("8T", 65, 20) + bolts(y=2, pitch=5) + run(90, 9, 16) + run(74, 9, 12, w=2) + run(104, 9, 18) + run(40, 9, 15))
-    vcyl(b, R, 20, 18, 60, sh, down=("green", -1.6))
-    vcyl(b, R, 21, 58, 62, fill("char", .4) + bolts(y=1, pitch=4, d=1.6), fill("char", .2) + bolts(y=2, pitch=4), down=("char", -1.5), rim=False)
+    vcyl(b, R, 20, 18, 60, sh)
+    vcyl(b, R, 21, 58, 62, fill("char", .4) + bolts(y=1, pitch=4, d=1.6), fill("char", .2) + bolts(y=2, pitch=4), rim=False)
+    fit.underside(b, R, 20, 18, fill("green", -1.6)), fit.underside(b, R, 21, 58, fill("char", -1.5))
     cone(b, R, 20, 12, 62, 70, g(.3) + bolts(y=2, pitch=4)), vcyl(b, R, 12, 69, 71, g(.3), g(.5), n=8, rim=False)
     lug(b, 48, 62, 61, "z", "char", 1.4, 8), lug(b, 78, 62, 61, "z", "char", 1.4, 8), lug(b, 24, 118, 25, "x", "char", 1.4, 8)
     b.box((58, 70, 56), (70, 78, 68), fill("char", .4) + bolts(y=1, pitch=4) + hseam(5))
@@ -59,13 +60,14 @@ def plant():
     pipe(b, [(16, 12, 88), (16, 12, 50), (32, 12, 50), (32, 12, 38)][:3], 4, "steel", -.6)
     valve(b, 80, 14, 20), valve(b, 80, 42, 30), valve(b, 24, 14, 50)
     # pump and panel
-    hcyl(b, "x", (13, 20), 5, 56, 72, lambda a: ("green", (.6, -1.0)[a % 2] if 2 < a < 12 else 0), (g(), g()), n=8)
+    hcyl(b, "x", (13, 20), 5, 56, 72, lambda a: ("green", (.6, -1.0)[a % 2] if 2 < a < 12 else 0), (None, g()), n=8)         # its west end is inside the motor
     b.box((55, 6, 15), (73, 9, 25), fill("char", 0)), b.box((48, 7, 14), (56, 20, 26), fill("iron", .4) + bolts(y=2, pitch=3))
     cab = fill("char", .5)
     b.box((84, 6, 46), (92, 36, 64), cab, east=cab + door(1, 2, 16, 26) + light(4, 5, 3, 1, "go", 0) + light(9, 5, 3, 1, "amber", 0) + box(4, 9, 9, 4, "glass", 0), south=cab + louvre(1, 4, 6, 9))
     for side, x, reach in (("north", 16, 20), ("north", 80, 10), ("south", 16, 5), ("south", 80, 10)):
-        fit.half(b, side, x, 96, fit.metal("steel", -.5, x), reach, under=4, cover=fit.plate("steel", -.7))      # the receiver sits over the third: a short neck
+        fit.half(b, side, x, 96, fit.metal("steel", -.5, x), reach, under=5, cover=fit.plate("steel", -.7), lugs=(4, 2))      # the receiver sits over the third: a short neck
     lamp(b, (6, 97, 44), (9, 100, 47)), lamp(b, (39, 97, 44), (42, 100, 47))
+    fit.off_the_deck(b)
     s = m.part("agitator", anim=anim("spin", (R[0], 0, R[1]), (0, 1, 0), "work", scale=360))
     s.box((R[0] - 3, 78, R[1] - 3), (R[0] + 3, 80, R[1] + 3), fill("steel", .6))
     return m

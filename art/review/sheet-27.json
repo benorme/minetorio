@@ -1,0 +1,66 @@
+{
+ "name": "sheet-27",
+ "title": "Five floors, and pipe connections refitted (items 172 to 176)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "The five floors",
+   "same": false,
+   "items": [
+    {
+     "n": 172,
+     "slug": "fp-floors",
+     "key": "stone-brick",
+     "name": "Stone brick",
+     "note": "Granite setts laid in courses, with a kerb of longer stones"
+    },
+    {
+     "n": 173,
+     "slug": "fp-floors",
+     "key": "concrete",
+     "name": "Concrete",
+     "note": "Precast yard slabs laid by crane; lifting sockets as on the wall"
+    },
+    {
+     "n": 174,
+     "slug": "fp-floors",
+     "key": "hazard-concrete",
+     "name": "Hazard concrete",
+     "note": "The same slabs with worn lining paint and a border line"
+    },
+    {
+     "n": 175,
+     "slug": "fp-floors",
+     "key": "refined-concrete",
+     "name": "Refined concrete",
+     "note": "Large ground and sealed panels with tight steel-edged joints"
+    },
+    {
+     "n": 176,
+     "slug": "fp-floors",
+     "key": "refined-hazard-concrete",
+     "name": "Refined hazard concrete",
+     "note": "The same sealed panels, crisply lined, worn only in the middle"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-floors/sheets/yard.png",
+     "caption": "172 to 176, all five in one yard. A single tile above cannot show the pattern, so judge them here"
+    },
+    {
+     "file": "local/art-directions/fp-floors/sheets/all.png",
+     "caption": "Each floor under the same machines: from above, at a player's eyes, from high up, at night"
+    },
+    {
+     "file": "local/art-directions/fp-stubs/sheets/plant.png",
+     "caption": "Not a new item: six machines you approved, with their connections refitted to the wide pipe you approved later. Say if one looks wrong"
+    },
+    {
+     "file": "local/art-directions/fp-stubs/sheets/plant-ground.png",
+     "caption": "The same connections at a player's eyes"
+    }
+   ]
+  }
+ ]
+}

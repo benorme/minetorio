@@ -75,7 +75,7 @@ def disc(p, ns, c, way, r, paint, y0):
     p.box(lo, hi, None, solid=False, **{way: paint}).facet = "lrtb"
 
 
-def half(b, side, at, size, skin=None, reach=0, under=5, cover=None, lugs=(4, 3), start=None):
+def half(b, side, at, size, skin=None, reach=0, under=6, cover=None, lugs=(4, 3), start=None):
     """The connection on `side` of a footprint `size` px deep that way, its axis
     `at` px along the edge. The barrel runs `reach` px in from the edge, in
     `skin`, and `cover` closes it with a flange. `under`: how many flats are
@@ -92,6 +92,27 @@ def half(b, side, at, size, skin=None, reach=0, under=5, cover=None, lugs=(4, 3)
     if cover:
         way = {"north": "south", "south": "north", "west": "east", "east": "west"}[side]
         disc(p, ns, reach - 1 if low else 32 - reach, way, R, round_cap(cover, R + .2), CY - R)
+
+
+# ---- room in the budget: the same picture from fewer faces -----------------------------
+def underside(b, c, r, y, paint, n=16):
+    """The bottom of an overhanging collar as one disc, in place of a sheet to every flat."""
+    x = b.box((c[0] - r, y, c[1] - r), (c[0] + r, y + 1, c[1] + r), None, down=round_cap(paint, r + .2, n), solid=False)
+    x.facet, x.raw = "lrtb", True
+
+
+def off_the_deck(b, y=14):
+    """Leave out the undersides of what runs close over a deck, below a player's shins."""
+    for q in b.boxes:
+        if q.lo[1] <= y and not (q.rot and abs(q.rot[1]) > 1e-6) and "down" in q.paint:
+            q.paint = {d: v for d, v in q.paint.items() if d != "down"}
+
+
+def plain_end(b, axis, at, x1=999):
+    """Take the round rim off a drum's end that stands where nobody looks: `at` is
+    the rim's near face, `x1` how far east to look. The end plate itself stays."""
+    i = "xyz".index(axis)
+    b.boxes[:] = [q for q in b.boxes if not (getattr(q, "raw", False) and q.hi[0] <= x1 and q.lo[i] == at and q.hi[i] == at + 1 and q.rot and abs(q.rot[0][i]) == 1)]
 
 
 def models():

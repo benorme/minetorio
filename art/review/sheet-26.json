@@ -1,0 +1,110 @@
+{
+ "name": "sheet-26",
+ "title": "Crops, soils, curved and raised track (items 164 to 171)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "The three crops, ripe",
+   "same": false,
+   "items": [
+    {
+     "n": 164,
+     "slug": "fp-crops",
+     "key": "yumako-seed",
+     "name": "Orange fruit crop",
+     "note": "Fe'i banana; ripe when the copper bunch stands over the leaves",
+     "shapes": [
+      4
+     ]
+    },
+    {
+     "n": 165,
+     "slug": "fp-crops",
+     "key": "jellynut-seed",
+     "name": "Red fruit crop",
+     "note": "Prickly pear; ripe when red fruit lines the rims of the pads",
+     "shapes": [
+      4
+     ]
+    },
+    {
+     "n": 166,
+     "slug": "fp-crops",
+     "key": "tree-seed",
+     "name": "Planted tree",
+     "note": "Scots pine; ripe when the orange trunk stands bare",
+     "shapes": [
+      4
+     ]
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-crops/sheets/stages.png",
+     "caption": "164 to 166, every stage from seedling to ripe"
+    },
+    {
+     "file": "local/art-directions/fp-crops/sheets/field.png",
+     "caption": "The crops and their soils round the agricultural tower you approved"
+    }
+   ]
+  },
+  {
+   "title": "The four soils",
+   "same": false,
+   "items": [
+    {
+     "n": 167,
+     "slug": "fp-crops",
+     "key": "artificial-yumako-soil",
+     "name": "Laid soil, red earth",
+     "note": "Red laterite raked in ridges, with a drip line"
+    },
+    {
+     "n": 168,
+     "slug": "fp-crops",
+     "key": "overgrowth-yumako-soil",
+     "name": "Overgrown soil, red earth",
+     "note": "The same red earth under creeper, humus and leaf litter"
+    },
+    {
+     "n": 169,
+     "slug": "fp-crops",
+     "key": "artificial-jellynut-soil",
+     "name": "Laid soil, black gravel",
+     "note": "Black volcanic gravel in ridges, with a drip line"
+    },
+    {
+     "n": 170,
+     "slug": "fp-crops",
+     "key": "overgrowth-jellynut-soil",
+     "name": "Overgrown soil, black gravel",
+     "note": "The same black gravel taken over by lichen and stonecrop"
+    }
+   ]
+  },
+  {
+   "title": "Raised track",
+   "same": false,
+   "items": [
+    {
+     "n": 171,
+     "slug": "fp-track",
+     "key": "rail-ramp",
+     "name": "Ramp up to raised track",
+     "note": "Track climbs 1 in 4 on two girders over three ever taller trestles"
+    }
+   ],
+   "pictures": [
+    {
+     "file": "local/art-directions/fp-track/sheets/raised.png",
+     "caption": "171, the ramp and the raised track it leads to"
+    },
+    {
+     "file": "local/art-directions/fp-track/sheets/curves.png",
+     "caption": "Curves, points and crossings, laid from the straight track you approved"
+    }
+   ]
+  }
+ ]
+}
