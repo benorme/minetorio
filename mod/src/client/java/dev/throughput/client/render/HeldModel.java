@@ -42,7 +42,7 @@ public final class HeldModel {
 	/** On the ground a face shorter than this is left out, of the whole; it would be a pixel or two. */
 	private static final float TINY = 0.09f;
 	/** So many faces at most lie there, the longest: a heap has five things, and there may be many heaps. */
-	private static final int LYING = 250;
+	public static int LYING = 250;
 
 	private static final Map<String, HeldModel> MADE = new HashMap<>();
 	private static final HeldModel NONE = new HeldModel(List.of(), List.of(), new float[] {0, 0, 0, 1, 1, 1}, new int[0], false);
@@ -104,12 +104,7 @@ public final class HeldModel {
 		}
 
 		SimClient sim = ThroughputClient.any();
-
-		if (sim == null) {
-			return null;
-		}
-
-		Protos protos = sim.protos();
+		Protos protos = sim == null ? null : sim.protos();
 		Models models = Models.current();
 
 		if (madeOf != models || madeFor != protos) {
@@ -135,21 +130,32 @@ public final class HeldModel {
 		}
 	}
 
-	private static HeldModel make(Protos protos, Models models, String item) {
-		Protos.EntityProto p = protos.items.stream().filter(i -> i.name().equals(item)).findFirst().map(i -> protos.entity(i.places())).orElse(null);
-
+	/** @param protos null in the game of a guest, which knows of no factory: there the name alone says what it becomes */
+	private static HeldModel make(@Nullable Protos protos, Models models, String item) {
 		// A seed is no tree yet.
-		if (p == null || p.entityClass() == Layout.CLASS_TREE || item.endsWith("-seed")) {
+		if (item.endsWith("-seed")) {
 			return NONE;
 		}
 
-		List<Face> faces = p.entityClass() == Layout.CLASS_TRACK ? track(models, p) : faces(models, models.get(p).model);
-		return faces.isEmpty() ? NONE : fit(models, faces, behind(p));
+		Protos.EntityProto p = protos == null ? null
+				: protos.items.stream().filter(i -> i.name().equals(item)).findFirst().map(i -> protos.entity(i.places())).orElse(null);
+		List<Face> faces;
+
+		if (protos == null) {
+			TpModel own = models.own(item);
+			faces = item.equals("rail") || item.equals("rail-ramp") ? track(models, item) : own == null ? List.of() : faces(models, own);
+		} else if (p == null || p.entityClass() == Layout.CLASS_TREE) {
+			faces = List.of();
+		} else {
+			faces = p.entityClass() == Layout.CLASS_TRACK ? track(models, p.name()) : faces(models, models.get(p).model);
+		}
+
+		return faces.isEmpty() ? NONE : fit(models, faces, behind(item));
 	}
 
 	/** What one looks into or reads from the side its direction points away from. */
-	private static boolean behind(Protos.EntityProto p) {
-		return p.entityClass() == Layout.CLASS_LOADER || p.name().endsWith("underground-belt") || p.name().equals("display-panel");
+	private static boolean behind(String item) {
+		return item.endsWith("underground-belt") || item.endsWith("loader") || item.equals("display-panel");
 	}
 
 	/** All of a model as it is pictured, its moving parts too, and at rest. */
@@ -179,8 +185,8 @@ public final class HeldModel {
 	}
 
 	/** One straight piece of it. */
-	private static List<Face> track(Models models, Protos.EntityProto p) {
-		BakedTpModel ramp = p.name().equals("rail-ramp") ? models.named("rail-ramp", TrackKit.RAMP_WIDTH, TrackKit.RAMP_LENGTH) : null;
+	private static List<Face> track(Models models, String name) {
+		BakedTpModel ramp = name.equals("rail-ramp") ? models.named("rail-ramp", TrackKit.RAMP_WIDTH, TrackKit.RAMP_LENGTH) : null;
 
 		if (ramp != null) {
 			return faces(models, ramp.model);
@@ -276,6 +282,15 @@ public final class HeldModel {
 
 	private static float length(BakedQuad q) {
 		return Math.max(q.position0().distance(q.position1()), q.position1().distance(q.position2()));
+	}
+
+	/** For tests: how many items have one by now. */
+	public static int made() {
+		return MADE.size();
+	}
+
+	public static void forget() {
+		madeOf = null;
 	}
 
 	/** For tests: how many faces an item has in the hand and on the ground, none if it is a picture there too. */

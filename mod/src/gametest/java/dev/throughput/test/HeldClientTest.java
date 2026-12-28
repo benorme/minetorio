@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
+import net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -24,6 +25,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptio
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.CreativeModeTab;
 
 /**
  * Takes every thing that can be put down into both hands, and photographs it as one sees it oneself and as others do; then all of
@@ -41,6 +45,10 @@ public final class HeldClientTest implements FabricClientGameTest {
 	}
 
 	private static String data(String item, int count) {
+		if (item.startsWith("minecraft:")) {
+			return "{id:\"" + item + "\",count:" + count + "}";
+		}
+
 		return "{id:\"throughput:item\",count:" + count + ",components:{\"throughput:sim_item\":\"" + item + "\"}}";
 	}
 
@@ -57,6 +65,7 @@ public final class HeldClientTest implements FabricClientGameTest {
 
 		try (TestSingleplayerContext game = context.worldBuilder().create()) {
 			game.getServer().runCommand("gamemode creative @a");
+			guest(context, game);
 			game.getServer().runCommand("throughput open " + factory);
 
 			if (!game.getServer().computeOnServer(s -> SimHost.active() != null)) {
@@ -74,6 +83,27 @@ public final class HeldClientTest implements FabricClientGameTest {
 			some.addAll(only == null ? items : Arrays.asList(only.split(",")));
 			some.addAll(List.of("iron-plate", "yumako-seed"));
 			Throughput.LOG.info("HELD {} things", items.size());
+
+			menu(context, "before any small one is made");
+			int early = context.computeOnClient(mc -> HeldModel.made());
+
+			if (early != 0) {
+				throw new AssertionError("menus must not make them: " + early);
+			}
+
+			long[] took = context.computeOnClient(mc -> {
+				long[] t = new long[items.size()];
+
+				for (int i = 0; i < t.length; i++) {
+					long from = System.nanoTime();
+					HeldModel.faces(items.get(i));
+					t[i] = System.nanoTime() - from;
+				}
+
+				return t;
+			});
+			Throughput.LOG.info(String.format(Locale.ROOT, "HELD making all %d takes %.1f ms, the slowest %.1f", took.length, Arrays.stream(took).sum() / 1e6, Arrays.stream(took).max().getAsLong() / 1e6));
+			menu(context, "with all of them made");
 
 			for (String item : items) {
 				int[] faces = context.computeOnClient(mc -> HeldModel.faces(item));
@@ -131,16 +161,20 @@ public final class HeldClientTest implements FabricClientGameTest {
 			shot(context, "all-framed");
 			game.getServer().runCommand("kill @e[type=minecraft:item_frame]");
 			context.waitTicks(20);
-			double none = frame(context);
+			heaps(context, game, "nothing", null, 0);
+			heaps(context, game, "stone", "minecraft:stone", 0);
+			heaps(context, game, "plates", "iron-plate", 0);
 
-			for (int i = 0; i < 64; i++) {
-				String where = String.format(Locale.ROOT, "~%.2f ~%.2f ~%.2f", (i % 8 - 3.5) * 0.7, 2.6 - i / 8 * 0.5, -5.0);
-				game.getServer().runCommand(at + "minecraft:item " + where + " {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:" + data("oil-refinery", 1 + i % 50) + "}");
+			for (int n : new int[] {250, 120, 60, 30}) {
+				heaps(context, game, "refineries of " + n, "oil-refinery", n);
 			}
 
-			context.waitTicks(20);
-			shot(context, "heap");
-			Throughput.LOG.info(String.format(Locale.ROOT, "HELD a frame takes %.2f ms with 64 heaps of refineries in view, %.2f without", frame(context), none));
+			heaps(context, game, "stone again", "minecraft:stone", 0);
+			heaps(context, game, "nothing again", null, 0);
+			framed(context, game, "stone", List.of("minecraft:stone"));
+			framed(context, game, "all kinds", items);
+			framed(context, game, "refineries", List.of("oil-refinery"));
+			framed(context, game, "plates", List.of("iron-plate"));
 		}
 	}
 
@@ -182,6 +216,76 @@ public final class HeldClientTest implements FabricClientGameTest {
 				throw new AssertionError("Iris must be there: -Pcompat", e);
 			}
 		});
+	}
+
+	/** Before a factory is opened this game knows as little of one as that of a guest on somebody else's server. */
+	private static void guest(ClientGameTestContext context, TestSingleplayerContext game) {
+		for (String item : new String[] {"transport-belt", "inserter", "oil-refinery", "locomotive", "rail", "loader", "iron-plate"}) {
+			int faces = context.computeOnClient(mc -> ThroughputClient.any() == null ? HeldModel.faces(item)[0] : -1);
+
+			if (faces < 0 || faces == 0 != item.equals("iron-plate")) {
+				throw new AssertionError("a guest sees a small " + item + " too: " + faces);
+			}
+		}
+
+		game.getServer().runCommand("item replace entity @a weapon.mainhand with " + stack("oil-refinery"));
+		game.getServer().runCommand("item replace entity @a weapon.offhand with " + stack("inserter"));
+		context.waitTicks(20);
+		shot(context, "guest");
+		game.getServer().runCommand("clear @a");
+	}
+
+	private static void heaps(ClientGameTestContext context, TestSingleplayerContext game, String what, String item, int faces) {
+		if (faces > 0) {
+			context.runOnClient(mc -> {
+				HeldModel.LYING = faces;
+				HeldModel.forget();
+			});
+		}
+
+		for (int i = 0; item != null && i < 64; i++) {
+			String where = String.format(Locale.ROOT, "~%.2f ~%.2f ~%.2f", (i % 8 - 3.5) * 0.7, 2.6 - i / 8 * 0.5, -5.0);
+			game.getServer().runCommand("execute as @a at @s run summon minecraft:item " + where + " {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:" + data(item, 1 + i % 50) + "}");
+		}
+
+		context.waitTicks(20);
+		shot(context, "heap-" + what.replace(' ', '-'));
+		Throughput.LOG.info(String.format(Locale.ROOT, "HELD a frame takes %.2f ms with 64 heaps: %s", frame(context), what));
+		game.getServer().runCommand("kill @e[type=minecraft:item]");
+		context.waitTicks(10);
+	}
+
+	private static void framed(ClientGameTestContext context, TestSingleplayerContext game, String what, List<String> items) {
+		for (int i = 0; i < 140; i++) {
+			String where = String.format(Locale.ROOT, "~%d ~%d ~%d", i % ROW - ROW / 2, 5 - i / ROW, -7);
+			game.getServer().runCommand("execute as @a at @s run summon minecraft:item_frame " + where + " {Fixed:1b,Facing:3b,Item:" + data(items.get(i % items.size()), 1) + "}");
+		}
+
+		context.waitTicks(20);
+		Throughput.LOG.info(String.format(Locale.ROOT, "HELD a frame takes %.2f ms with 140 item frames: %s", frame(context), what));
+		game.getServer().runCommand("kill @e[type=minecraft:item_frame]");
+		context.waitTicks(10);
+	}
+
+	/** Our page of the creative menu: how long its first pictures take, and one of the later ones. */
+	private static void menu(ClientGameTestContext context, String when) {
+		context.getInput().pressKey(o -> o.keyInventory);
+		context.waitForScreen(CreativeModeInventoryScreen.class);
+		int n = context.computeOnClient(mc -> {
+			CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.getValue(Throughput.id("items"));
+			((FabricCreativeModeInventoryScreen) mc.gui.screen()).setSelectedTab(tab);
+			return tab.getDisplayItems().size();
+		});
+		double worst = 0;
+
+		for (int i = 0; i < 10; i++) {
+			context.waitTick();
+			worst = Math.max(worst, context.computeOnClient(Minecraft::getFrameTimeNs) / 1e6);
+		}
+
+		Throughput.LOG.info(String.format(Locale.ROOT, "HELD the creative menu with %d items, %s: the slowest of the first frames %.2f ms, later %.2f", n, when, worst, frame(context)));
+		context.setScreen(() -> null);
+		context.waitTicks(3);
 	}
 
 	/** The middle one of many, in milliseconds. */
