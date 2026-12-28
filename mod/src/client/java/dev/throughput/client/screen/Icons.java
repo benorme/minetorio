@@ -34,17 +34,20 @@ final class Icons {
 		@Override
 		public void over(GuiGraphicsExtractor g, int x, int y) {
 			for (int i = 0; i < this.marks; i++) {
-				g.fill(x + i * 3, y + 13, x + 2 + i * 3, y + 16, Style.AMBER);
+				g.fill(x + i * 3, y + 12, x + 3 + i * 3, y + 16, 0xFF373737);
+				g.fill(x + i * 3, y + 13, x + 2 + i * 3, y + 16, NOTCH);
 			}
 		}
 	}
 
+	private static final int NOTCH = 0xFFF0D060;
+
 	static final Icon NONE = (g, f, x, y) -> {
 	};
 	/** An empty place that takes something. */
-	static final Icon ADD = letters("+", Style.AMBER, 0);
+	static final Icon ADD = letters("+", 0xFFFFFFFF, 0);
 	/** The place of a signal where a number is given instead. */
-	static final Icon NUMBER = letters("#", Style.DIM, 0);
+	static final Icon NUMBER = letters("#", 0xFFFFFFFF, 0);
 
 	private Icons() {
 	}
@@ -76,10 +79,25 @@ final class Icons {
 
 	private static Icon picture(String name) {
 		if (ItemIcons.missing(name)) {
-			return letters(initials(name), Style.TEXT, 0xFF3A4644);
+			return letters(initials(name), 0xFFE0E0E0, 0xFF3A4644);
 		}
 
 		return (g, f, x, y) -> g.blitSprite(GuiPipeline.TEXTURED, ItemIcons.byName(name), x, y, 16, 16);
+	}
+
+	/** As many notches as things of that quality have, large. */
+	static Icon quality(Protos p, int quality) {
+		int n = quality == p.baseQuality ? 0 : Math.clamp(p.qualities.get(quality).level(), 1, 5);
+		return (g, f, x, y) -> {
+			for (int i = 0; i < Math.max(1, n); i++) {
+				g.fill(x + 1 + i * 3, y + 5, x + 3 + i * 3, y + 11, n == 0 ? 0xFFA0A0A0 : NOTCH);
+			}
+		};
+	}
+
+	/** One of Minecraft's own. */
+	static Icon own(net.minecraft.world.level.ItemLike item) {
+		return new Item(new ItemStack(item), 0);
 	}
 
 	static Icon fluid(Protos p, int fluid) {
@@ -100,7 +118,7 @@ final class Icons {
 		Protos.SignalProto s = p.signal(signal);
 
 		if (s == null) {
-			return signal == Circuit.NO_SIGNAL ? NONE : letters("?", Style.RED, 0);
+			return signal == Circuit.NO_SIGNAL ? NONE : letters("?", 0xFFFF6A5A, 0);
 		}
 
 		int quality = p.signalQuality(signal);
@@ -109,10 +127,10 @@ final class Icons {
 		case FLUID -> fluid(p, s.index());
 		case RECIPE -> recipe(p, s.index());
 		case ENTITY, CHUNK -> picture(s.name());
-		case VIRTUAL -> s.special() == 1 ? letters("Each", Style.AMBER, 0xFF4A3A18) : s.special() == 2 ? letters("Any", 0xFF9FC46A, 0xFF28361A)
+		case VIRTUAL -> s.special() == 1 ? letters("Each", 0xFFE8B84A, 0xFF4A3A18) : s.special() == 2 ? letters("Any", 0xFF9FC46A, 0xFF28361A)
 				: s.special() == 3 ? letters("All", 0xFFE07A6A, 0xFF401C18)
-				: s.colour() >= 0 ? letters("", 0, 0xFF000000 | s.colour()) : letters(initials(s.name().replaceFirst("^signal[-_]", "")), Style.TEXT, 0xFF39424A);
-		case LOCATION, QUALITY -> letters(initials(s.name()), Style.TEXT, 0xFF45394A);
+				: s.colour() >= 0 ? letters("", 0, 0xFF000000 | s.colour()) : letters(initials(s.name().replaceFirst("^signal[-_]", "")), 0xFFE0E0E0, 0xFF39424A);
+		case LOCATION, QUALITY -> letters(initials(s.name()), 0xFFE0E0E0, 0xFF45394A);
 		};
 	}
 

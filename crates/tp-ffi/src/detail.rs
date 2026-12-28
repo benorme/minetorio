@@ -188,6 +188,7 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
                 facts.add(FACT_HAND_LIMIT, UNIT_COUNT, limit as i64);
                 facts.add(FACT_LEAVE_LISTED, UNIT_COUNT, leave as i64);
                 facts.add(FACT_LANES, UNIT_COUNT, lanes as i64);
+                facts.add(FACT_HAND_MOST, UNIT_COUNT, w.arm_most(id).unwrap_or(1) as i64);
                 facts.add(FACT_FILTERING, UNIT_COUNT, w.arm_filtering(id) as i64);
             }
             invs.push(Inventory::view(ROLE_HAND, [pose.held]));

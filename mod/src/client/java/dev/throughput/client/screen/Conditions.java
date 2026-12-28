@@ -46,10 +46,10 @@ final class Conditions {
 			int color = bit == Circuit.RED ? on ? 0xFFD03A30 : 0xFF3A1614 : on ? 0xFF6FB040 : 0xFF1E2C14;
 			String wire = bit == Circuit.RED ? "red" : "green";
 			ui.add(x, y + (bit == Circuit.RED ? 0 : 9), 9, 9, wire + " wire of " + name, (g, px, py, hot) -> {
-				Style.lamp(g, px + 1, py + 1, color);
+				Grey.dot(g, px + 1, py + 1, color);
 
 				if (hot) {
-					g.outline(px, py, 8, 8, Style.AMBER);
+					g.outline(px, py, 8, 8, Grey.AMBER);
 				}
 			}, b -> set.accept(nets ^ bit), Ui.tip((on ? "Reads" : "Ignores") + " the " + wire + " wire"));
 		}

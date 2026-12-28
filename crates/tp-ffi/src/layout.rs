@@ -434,6 +434,8 @@ pub const FACT_HEAT_OUTPUT: u16 = 66;
 pub const FACT_PUMP_FILTER: u16 = 67;
 /// An arm keeps to its filters.
 pub const FACT_FILTERING: u16 = 68;
+/// What its hand would hold without a limit.
+pub const FACT_HAND_MOST: u16 = 69;
 
 pub const PART_CONTROL: u16 = 1;
 pub const PART_COMBINATOR: u16 = 2;

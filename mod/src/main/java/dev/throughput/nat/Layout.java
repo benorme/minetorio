@@ -245,6 +245,7 @@ public final class Layout {
 	public static final int FACT_HEAT_OUTPUT = 66;
 	public static final int FACT_PUMP_FILTER = 67;
 	public static final int FACT_FILTERING = 68;
+	public static final int FACT_HAND_MOST = 69;
 
 	public static final int PART_CONTROL = 1;
 	public static final int PART_COMBINATOR = 2;

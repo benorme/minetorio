@@ -11,8 +11,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** What an electric network gives, takes and stores, now and over the last minutes. */
 final class PowerPage {
-	private static final int X = SimScreen.LEFT;
-	private static final int W = SimScreen.INNER;
+	private static final int W = SimScreen.WIDE;
 	/** Told apart with any colour vision on the dark well; the legend and the tooltip name them too. */
 	private static final int SUPPLY = 0xFFC08226;
 	private static final int DEMAND = 0xFF3F8FD0;
@@ -33,44 +32,44 @@ final class PowerPage {
 		List<Integer> nets = List.copyOf(all.keySet());
 		int net = nets.get(this.chosen % nets.size());
 		PowerHistory.Sample now = all.get(net);
-		int y = SimScreen.TOP;
+		int y = 0;
 
 		if (nets.size() > 1) {
-			ui.choice(X, y - 2, 90, nets.stream().map(n -> "Network " + n).toList(), this.chosen % nets.size(), "Which network", v -> this.chosen = v);
+			ui.choice(0, y - 2, 90, nets.stream().map(n -> "Network " + n).toList(), this.chosen % nets.size(), "Which network", v -> this.chosen = v);
 		} else {
-			ui.text(X, y, "Network " + net, Style.DIM);
+			ui.text(0, y, "Network " + net, Grey.DIM);
 		}
 
-		ui.choice(X + W - 64, y - 2, 64, SPANS, this.span, "How far back", v -> this.span = v);
+		ui.choice(W - 64, y - 2, 64, SPANS, this.span, "How far back", v -> this.span = v);
 		int percent = (int) (now.satisfied() * 100 / 65536);
-		ui.text(X, y + 15, "Satisfied", Style.DIM);
-		ui.bar(X + 52, y + 14, W - 52 - 32, 10, now.satisfied() / 65536.0, percent >= 100 ? Style.GREEN : percent >= 50 ? Style.AMBER : Style.RED);
-		ui.right(X + W, y + 15, percent + "%", Style.TEXT);
+		ui.text(0, y + 15, "Satisfied", Grey.DIM);
+		ui.bar(52, y + 14, W - 52 - 32, 10, now.satisfied() / 65536.0, percent >= 100 ? Grey.GREEN : percent >= 50 ? Grey.AMBER : Grey.RED);
+		ui.right(W, y + 15, percent + "%", Grey.TEXT);
 
 		LongFunction<String> watts = v -> Facts.scaled(v * 60 / 1e6, "W");
 		LongFunction<String> joules = v -> Facts.scaled(v / 1e6, "J");
-		legend(ui, X, y + 31, SUPPLY, "Supply " + watts.apply(now.supply()));
-		legend(ui, X + W / 2, y + 31, DEMAND, "Demand " + watts.apply(now.demand()));
+		legend(ui, 0, y + 31, SUPPLY, "Supply " + watts.apply(now.supply()));
+		legend(ui, W / 2, y + 31, DEMAND, "Demand " + watts.apply(now.demand()));
 		List<PowerHistory.Sample> past = PowerHistory.of(net);
-		graph(ui, X, y + 43, 72, past, watts, new Series(SUPPLY, PowerHistory.Sample::supply), new Series(DEMAND, PowerHistory.Sample::demand));
-		ui.text(X, y + 118, "-" + MINUTES[this.span] + " min", Style.DIM);
-		ui.right(X + W, y + 118, "now", Style.DIM);
+		graph(ui, 0, y + 43, 72, past, watts, new Series(SUPPLY, PowerHistory.Sample::supply), new Series(DEMAND, PowerHistory.Sample::demand));
+		ui.text(0, y + 118, "-" + MINUTES[this.span] + " min", Grey.DIM);
+		ui.right(W, y + 118, "now", Grey.DIM);
 
 		if (now.capacity() > 0) {
-			legend(ui, X, y + 134, STORED, "Stored " + joules.apply(now.stored()) + " of " + joules.apply(now.capacity()));
-			graph(ui, X, y + 146, 40, past, joules, new Series(STORED, PowerHistory.Sample::stored));
+			legend(ui, 0, y + 134, STORED, "Stored " + joules.apply(now.stored()) + " of " + joules.apply(now.capacity()));
+			graph(ui, 0, y + 146, 40, past, joules, new Series(STORED, PowerHistory.Sample::stored));
 		} else {
-			ui.text(X, y + 134, "Nothing on it stores energy", Style.DIM);
+			ui.text(0, y + 134, "Nothing on it stores energy", Grey.DIM);
 		}
 
 		if (past.size() < MINUTES[this.span] * PowerHistory.PER_MINUTE) {
-			ui.text(X, SimScreen.FULL_BOTTOM - 8, "Recorded since you first looked at it", Style.DIM);
+			ui.text(0, SimScreen.WIDE_HIGH - 8, "Recorded since you first looked at it", Grey.DIM);
 		}
 	}
 
 	private static void legend(Ui ui, int x, int y, int color, String text) {
 		ui.paint(x, y + 3, (g, px, py, hot) -> g.fill(px, py, px + 8, py + 2, color));
-		ui.text(x + 12, y, text, Style.TEXT);
+		ui.text(x + 12, y, text, Grey.TEXT);
 	}
 
 	/** Lines over time from zero, all on one scale; under the mouse, the values of that moment. */
@@ -116,7 +115,7 @@ final class PowerPage {
 				line(g, px + 1, py + 2, h - 5, at[k], top, series[k].color);
 			}
 
-			g.text(ui.font, print.apply(top), px + 3, py + 2, Style.DIM, false);
+			g.text(ui.font, print.apply(top), px + 3, py + 2, Grey.DIM, false);
 			int c = g.mouseX() - px - 1;
 
 			if (hot && c >= 0 && c < inner && at[0][c] >= 0) {

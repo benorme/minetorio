@@ -1232,6 +1232,7 @@ fn every_class_describes_itself() {
     assert_eq!((d.fact(FACT_PICKUP_X), d.fact(FACT_PICKUP_Z)), (12 * 256 + 128, 10 * 256 + 128));
     assert_eq!((d.fact(FACT_HAND_SIZE), d.fact(FACT_SWING_TICKS)), (1, 12));
     assert_eq!((d.fact(FACT_HAND_LIMIT), d.fact(FACT_LEAVE_LISTED), d.fact(FACT_LANES)), (0, 0, 3));
+    assert_eq!((d.fact(FACT_HAND_MOST), d.fact(FACT_FILTERING)), (1, 0));
     let d = at(part::FORK);
     assert_eq!((d.fact(FACT_IN_SIDE), d.fact(FACT_OUT_SIDE), d.fact(FACT_SPLIT_FILTER)), (2, 2, -1));
     assert!(at(part::DYNAMO).fact(FACT_PRODUCED) > 0);
