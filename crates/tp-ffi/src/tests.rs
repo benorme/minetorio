@@ -2046,6 +2046,62 @@ fn a_silo_tells_its_rocket_and_who_is_overhead() {
 }
 
 #[test]
+fn a_hub_tells_its_requests_and_orders_and_a_collector_its_chunks() {
+    use tp_sim::space_build::PlatformSetup;
+    use tp_sim::space_testing::{self as st, HOME, MOOR};
+    use tp_sim::snap::Snap;
+    use tp_space::{Cond, Record, Request, Wait};
+    let p = std::sync::Arc::new(st::protos());
+    let mut b = tp_sim::testing::builder(p.clone(), 77);
+    b.surface("", Pos::new(0, 0), Default::default());
+    let up = b.surface("raft", Pos::new(0, 0), Default::default());
+    let deck = p.tile("zz-deck").unwrap();
+    for (cx, cy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
+        b.tiles(up, cx, cy, &vec![deck; (CHUNK * CHUNK) as usize]);
+    }
+    let records = vec![Record::new(HOME, &[Wait::and(Cond::Time(600))]), Record::new(MOOR, &[])];
+    let schedule = tp_sim::space::PlatformSchedule { schedule: tp_space::Schedule { records, interrupts: vec![] }, ..Default::default() };
+    let place = tp_space::Place::At(HOME);
+    let (stage, history, force) = (tp_space::Stage::Built, Default::default(), tp_sim::testing::PLAYER);
+    b.platform(&PlatformSetup { surface: up, force, name: "raft".into(), stage, place, paused: false, schedule: schedule.clone(), current: 0, history }).unwrap();
+    let mut put = |n: &str, x: i32, y: i32| {
+        let proto = p.entity(n).unwrap();
+        let (w, h) = p.entities[proto.idx()].size(Dir::N);
+        let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+        b.entity(tp_sim::entity::EntityInfo { pos, proto, surface: up, dir: Dir::N, quality: tp_sim::testing::PLAIN, force }).unwrap()
+    };
+    let (hub, net) = (put("zzy-helm", -2, -2), put("zzy-net", 6, -CHUNK));
+    let key = tp_space::Key::new(p.item("ash").unwrap(), tp_sim::testing::PLAIN);
+    let wanted = tp_sim::space::SpaceSection { active: true, multiplier: 1 << 16, group: "ash".into(), requests: vec![Request::from_planet(key, 300, HOME)] };
+    assert!(b.space_requests(hub, vec![wanted.clone()]));
+    assert!(b.collector_filter(net, &[tp_sim::proto::AsteroidChunkId(1)]));
+    let mut w = b.finish();
+    w.tick();
+    let mut r = real::Real::new(w);
+
+    let dock = part_of(&r, hub.0, PART_DOCK);
+    let mut o = Writer::default();
+    vec![wanted].put(&mut o);
+    assert_eq!((dock[0], u16_at(&dock, 1)), (1, HOME.0));
+    assert_eq!(dock[3..], [&o.buf[..], &[0; 4]].concat());
+
+    let ship = part_of(&r, hub.0, PART_PLATFORM);
+    let mut o = Writer::default();
+    schedule.put(&mut o);
+    assert_eq!((u32_at(&ship, 0), &ship[8..12], ship[12], ship[13]), (0, &b"raft"[..], tp_space::State::Waiting as u8, 0));
+    assert_eq!((u16_at(&ship, 14), u16_at(&ship, 16), u32_at(&ship, 18)), (HOME.0, HOME.0, 0));
+    assert_eq!(ship[50..], o.buf[..]);
+
+    let c = part_of(&r, net.0, PART_COLLECTOR);
+    assert_eq!((c[8], u32_at(&c, 9), u16_at(&c, 13)), (0, 1, 1));
+    let kind = ActionKind::SetCollector { entity: net, chunks: vec![] };
+    r.world.push_action(Action { tick: r.world.now(), player: PlayerId(0), seq: 1 << 20, kind }).unwrap();
+    r.world.tick();
+    let c = part_of(&r, net.0, PART_COLLECTOR);
+    assert_eq!((c[8], u32_at(&c, 9)), (1, 0));
+}
+
+#[test]
 fn creatures_come_through_the_sections() {
     let mut v = Watched::new(battlefield(), aim(0, 0, 2, 0));
     let mut last: std::collections::BTreeMap<u32, (u8, i32, i32, u16)> = Default::default();
