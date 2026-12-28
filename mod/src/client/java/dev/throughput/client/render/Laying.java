@@ -135,6 +135,16 @@ final class Laying {
 		return h ^ h >>> 15;
 	}
 
+	/** Which of {@code turns} directions a thing that does not stand on the grid faces, clockwise; its place is as the core has it. */
+	static int wildTurn(int px, int pz, int turns) {
+		return (hash(px, pz, 23) >>> 4) % turns;
+	}
+
+	/** And how big it is. */
+	static float wildScale(int px, int pz, float least, float most) {
+		return least + (most - least) * (hash(px, pz, 24) >>> 4 & 255) / 255;
+	}
+
 	private static int corner(int x, int z) {
 		return hash(x, z, 91) >>> 5 & 1;
 	}

@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import dev.throughput.Throughput;
+import dev.throughput.client.render.Distance;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.GalleryLabels;
 import dev.throughput.client.render.Models;
@@ -63,6 +64,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		Registry.register(BuiltInClientRegistries.ITEM_MODEL_TYPE, Throughput.id("sim_item"), SimItemModel.Unbaked.CODEC);
 		Registry.register(BuiltInClientRegistries.DEBUG_SCREEN_ENTRY, DEBUG_LINE, new DebugLine());
 		ClientTickEvents.END_CLIENT_TICK.register(ThroughputClient::follow);
+		ClientTickEvents.END_CLIENT_TICK.register(Distance::follow);
 		LevelRenderEvents.COLLECT_SUBMITS.register(DynamicRenderer.INSTANCE::submit);
 		LevelRenderEvents.AFTER_SOLID_FEATURES.register(DynamicRenderer.INSTANCE::drawKept);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);

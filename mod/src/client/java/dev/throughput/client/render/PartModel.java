@@ -74,27 +74,56 @@ public final class PartModel implements BlockStateModel {
 
 		if (p != null) {
 			BakedTpModel model = models.get(p);
-			BakedTpModel.Cell cell = model.tile(shape(view, model, p, e), e.dir(), x - e.minX(p), z - e.minZ(p));
+			WildModel wild = model.wild();
 
-			if (cell.sides == 0 || !joins(p)) {
-				emit(out, cell.quads, 0);
-			} else {
-				BakedTpModel.Cell[] beside = beside(view, models, cell.sides, e, x, z);
-
-				for (int i = 0; i < cell.quads.length; i++) {
-					if (!cell.hidden(i, beside)) {
-						emit(out, cell.quads[i], 0);
-					}
+			if (wild != null) {
+				if (first(view, e, p, x, z)) {
+					wild.emit(out, e, e.minX(p), e.minZ(p), p.w(), p.h(), x, z, Distance.far(pos.getX() >> 4, pos.getZ() >> 4));
 				}
+			} else {
+				cell(out, view, models, model, p, e, x, z);
 			}
 		}
 
 		emit(out, models.track(statics, x, z), 0);
 	}
 
+	/** A tile's slice of a thing on the grid, less what the next tiles hide. */
+	private static void cell(QuadEmitter out, ThroughputClient.View view, Models models, BakedTpModel model, Protos.EntityProto p, ChunkData.Entity e, int x, int z) {
+		BakedTpModel.Cell cell = model.tile(shape(view, model, p, e), e.dir(), x - e.minX(p), z - e.minZ(p));
+
+		if (cell.sides == 0 || !joins(p)) {
+			emit(out, cell.quads, 0);
+			return;
+		}
+
+		BakedTpModel.Cell[] beside = beside(view, models, cell.sides, e, x, z);
+
+		for (int i = 0; i < cell.quads.length; i++) {
+			if (!cell.hidden(i, beside)) {
+				emit(out, cell.quads[i], 0);
+			}
+		}
+	}
+
 	/** Whether its sides may hide those of the next thing, or be hidden by them. Trees change by the hundred, and one is not to redraw what is next to it. */
 	public static boolean joins(Protos.EntityProto p) {
 		return p.entityClass() != Layout.CLASS_TREE;
+	}
+
+	/** Whether a tile is the first that is still its own, of a thing that is drawn from one of them: where two overlap, the later has the tile. */
+	private static boolean first(ThroughputClient.View view, ChunkData.Entity e, Protos.EntityProto p, int x, int z) {
+		for (int oz = e.minZ(p); oz <= z; oz++) {
+			for (int ox = e.minX(p); ox < e.minX(p) + p.w() && (oz < z || ox < x); ox++) {
+				ChunkData.Entity o = view.statics().at(view.surface(), ox, oz);
+
+				if (o != null && o.id() == e.id()) {
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	private static int shape(ThroughputClient.View view, BakedTpModel model, Protos.EntityProto p, ChunkData.Entity e) {
@@ -151,14 +180,19 @@ public final class PartModel implements BlockStateModel {
 			out.color(i, q.color(i, 1));
 		}
 
-		out.nominalFace(q.face());
+		finish(out, q.face(), q.glow(), q.glass());
+	}
+
+	/** Sends off a face whose corners are set. */
+	static void finish(QuadEmitter out, Direction face, boolean glow, boolean glass) {
+		out.nominalFace(face);
 		// Turned faces are lit like the direction they are nearest to, and what
 		// gives light like the brightest one: full light alone would still be dimmed.
-		out.shadeDirectionOverride(q.glow() ? Direction.UP : q.face());
+		out.shadeDirectionOverride(glow ? Direction.UP : face);
 		out.cullFace(null);
 		out.atlas(QuadAtlas.BLOCK);
-		out.chunkLayer(q.glass() ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.CUTOUT);
-		out.emissive(q.glow());
+		out.chunkLayer(glass ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.CUTOUT);
+		out.emissive(glow);
 		// Smooth lighting assumes geometry inside one block; machines are not.
 		out.ambientOcclusion(TriState.FALSE);
 		out.emit();

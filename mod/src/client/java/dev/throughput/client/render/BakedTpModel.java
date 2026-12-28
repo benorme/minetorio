@@ -203,7 +203,7 @@ public final class BakedTpModel {
 	private static final float REACH = 12;
 	private static final int MOST_CUTS = 10;
 	/** Lit and see-through texels lie this far off their face, in units, so as never to flicker with it. */
-	private static final float LIFT = 0.05f;
+	static final float LIFT = 0.05f;
 	private static final BakedQuad[] EMPTY = {};
 
 	public final TpModel model;
@@ -216,6 +216,8 @@ public final class BakedTpModel {
 	/** How far any of it reaches from its middle, across the ground, in blocks. */
 	private final float reach;
 	private final boolean touches;
+	/** How it is drawn if it does not stand on the grid; the chunk's mesh then takes nothing from here. */
+	private final @Nullable WildModel wild;
 	/** Shape to static faces, cut and lit, in units in the model's own space. */
 	private final ConcurrentHashMap<Integer, List<BakedQuad>> shapes = new ConcurrentHashMap<>();
 	/** (shape, dir) to quads per tile, row by row of the turned footprint. */
@@ -225,7 +227,12 @@ public final class BakedTpModel {
 		this.model = model;
 		this.sprites = sprites;
 		this.reach = span();
-		this.touches = touches(model);
+		this.touches = model.wild() == null && touches(model);
+		this.wild = model.wild() == null ? null : new WildModel(model, sprites);
+	}
+
+	@Nullable WildModel wild() {
+		return this.wild;
 	}
 
 	/** Whether it has still faces on its outline, which may hide or be hidden by those of the next thing. */
@@ -329,6 +336,11 @@ public final class BakedTpModel {
 
 		for (int i = 0; i < parts.size(); i++) {
 			TpModel.Part p = parts.get(i);
+
+			if (p.lod() == TpModel.Part.FAR) {
+				continue;
+			}
+
 			carrier[i] = p.anim() != null ? i : p.parent() >= 0 ? carrier[p.parent()] : -1;
 			List<BakedQuad> made = new ArrayList<>();
 			float idle = p.idle();
@@ -379,6 +391,11 @@ public final class BakedTpModel {
 	}
 
 	private boolean outside(TpModel.Quad q) {
+		// Trees are leaves for the most part, and by the thousand: better one gone at the edge of the picture than all of them drawn on their own.
+		if (this.model.wild() != null) {
+			return false;
+		}
+
 		for (int i = 0; i < 12; i += 3) {
 			if (q.pos()[i] < -REACH || q.pos()[i + 2] < -REACH || q.pos()[i] > this.model.w() * ModelBox.UNITS + REACH
 					|| q.pos()[i + 2] > this.model.h() * ModelBox.UNITS + REACH) {
@@ -421,7 +438,7 @@ public final class BakedTpModel {
 		build(shape, tolerance).forEach(q -> made[q.glow() ? 1 : 0] += 4);
 
 		for (TpModel.Part p : this.model.parts()) {
-			if (!p.dynamic() && TpModel.visible(p.shapes(), shape)) {
+			if (!p.dynamic() && p.lod() != TpModel.Part.FAR && TpModel.visible(p.shapes(), shape)) {
 				for (TpModel.Quad q : p.quads()) {
 					whole += 4;
 					tiled += 4 * (borders(q, 0).size() - 1) * (borders(q, 1).size() - 1);
@@ -451,7 +468,7 @@ public final class BakedTpModel {
 		Darkness dark = Darkness.of(solid);
 
 		for (TpModel.Part p : this.model.parts()) {
-			if (!p.dynamic() && TpModel.visible(p.shapes(), shape)) {
+			if (!p.dynamic() && p.lod() != TpModel.Part.FAR && TpModel.visible(p.shapes(), shape)) {
 				p.quads().stream().filter(q -> !outside(q)).forEach(q -> cut(out, q, dark, null, true, this.model.idleLight() == 1, tolerance));
 			}
 		}
@@ -685,7 +702,7 @@ public final class BakedTpModel {
 	}
 
 	/** Part of a face, still in units; {@code uv} are those of the whole face, or a part's own least and greatest. */
-	private static BakedQuad piece(TpModel.Quad q, float[] uvs, TextureAtlasSprite sprite, float s0, float t0, float s1, float t1, Darkness.@Nullable Field field,
+	static BakedQuad piece(TpModel.Quad q, float[] uvs, TextureAtlasSprite sprite, float s0, float t0, float s1, float t1, Darkness.@Nullable Field field,
 			boolean glow, boolean glass, boolean full, float lift) {
 		float[] s = {s0, s0, s1, s1};
 		float[] t = {t0, t1, t1, t0};
@@ -736,7 +753,7 @@ public final class BakedTpModel {
 		return top + (bottom - top) * t;
 	}
 
-	private static float[] normal(float[] p) {
+	static float[] normal(float[] p) {
 		// Across the diagonals, so that it holds for faces that are not quite flat.
 		Vector3f n = new Vector3f(p[6] - p[0], p[7] - p[1], p[8] - p[2]).cross(p[9] - p[3], p[10] - p[4], p[11] - p[5]);
 		n = n.lengthSquared() < 1e-9f ? n.set(0, 1, 0) : n.normalize();
@@ -760,7 +777,7 @@ public final class BakedTpModel {
 	// ---- turning ----
 
 	/** From units to blocks, less a corner given in units. */
-	private static BakedQuad moved(BakedQuad q, float x, float z) {
+	static BakedQuad moved(BakedQuad q, float x, float z) {
 		float[] pos = new float[12];
 
 		for (int i = 0; i < 4; i++) {

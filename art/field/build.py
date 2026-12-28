@@ -95,7 +95,7 @@ def files(j, pics):
         w, h = s["frame"]
         for t in {s["texture"], s.get("emissive", s["texture"])}:
             out["textures/%s.png.mcmeta" % t.split(":")[1]] = json.dumps({"animation": {"width": w, "height": h, "frametime": 1}}) + "\n"
-    if ITEMS[j["name"]]["leafy"]:                   # as Minecraft's own leaves are kept from thinning out far off
+    if ITEMS.get(j["name"], {}).get("leafy"):                   # as Minecraft's own leaves are kept from thinning out far off
         for k in pics:
             out["textures/block/%s.png.mcmeta" % k] = json.dumps({"texture": {"mipmap_strategy": "dark_cutout"}}) + "\n"
     return out
