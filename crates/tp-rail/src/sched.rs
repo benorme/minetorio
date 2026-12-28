@@ -332,10 +332,49 @@ impl Rail {
             return;
         }
         let stop_at = self.counters.expanded + self.tuning.nodes_per_tick.max(1) as u64;
-        for t in core::mem::take(&mut self.todo) {
+        let mut todo = core::mem::take(&mut self.todo);
+        if todo.len() > 1 {
+            self.nearest_first(&mut todo);
+        }
+        for t in todo {
             self.trains[t as usize].queued = false;
             self.decide(t, query, stop_at);
         }
+    }
+
+    /// Recorded: when a place at a stop becomes free, the train that gets it is
+    /// the one nearest to it in a straight line, however long its way and
+    /// however long it has waited. Runs only when several trains are up at once.
+    fn nearest_first(&self, todo: &mut [u32]) {
+        let far = |t: u32| self.wants_place(t).unwrap_or(u64::MAX);
+        if todo.iter().filter(|&&t| far(t) != u64::MAX).count() > 1 {
+            todo.sort_by_cached_key(|&t| match far(t) {
+                u64::MAX => (u64::MAX, 0),
+                d => (d, t),
+            });
+        }
+    }
+
+    /// For a train held for want of a place at its next stop: how far the
+    /// nearest one with room is, squared.
+    fn wants_place(&self, t: u32) -> Option<u64> {
+        let (tr, m) = (&self.trains[t as usize], &self.motion[t as usize]);
+        if m.state != TrainState::DestinationFull || !tr.need_route || tr.manual {
+            return None;
+        }
+        let Target::Stop(name) = tr.sched.records.get(tr.cur as usize)?.target else { return None };
+        let from = self.place(self.behind(t, 0));
+        let stops = self.names.get(&name.0)?.stops.iter().filter(|&&s| self.is_open(s, t));
+        stops.map(|&s| dist2(from, self.place(self.stops[s as usize].at))).min()
+    }
+
+    /// Where a track position is, on the line between the ends of its piece.
+    fn place(&self, at: TrackPos) -> Pos {
+        let p = &self.pieces[at.piece.idx()];
+        let end = |d: u8| self.joints[p.joint[d as usize] as usize].pos;
+        let (a, b) = (end(at.dir), end(at.dir ^ 1));
+        let on = |a: i32, b: i32| a + ((b as i64 - a as i64) * at.offset as i64 / p.len.max(1) as i64) as i32;
+        Pos::new(on(a.x, b.x), on(a.y, b.y))
     }
 
     fn decide(&mut self, t: u32, query: &impl Query, stop_at: u64) {
@@ -674,4 +713,9 @@ impl Rail {
         tr.sched.records.splice(at..at, new.map(|r| Record { temporary: true, by_interrupt: true, ..r }));
         true
     }
+}
+
+fn dist2(a: Pos, b: Pos) -> u64 {
+    let (x, y) = (a.x as i64 - b.x as i64, a.y as i64 - b.y as i64);
+    (x * x + y * y) as u64
 }

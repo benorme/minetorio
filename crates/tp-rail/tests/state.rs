@@ -158,6 +158,32 @@ fn full_destination_interrupt_and_wake() {
     assert_eq!(until_arrival(&mut y, &q, t), s[4]);
 }
 
+/// Recorded in the original: near means in a straight line. One that has just
+/// passed the stop gets the place before one that would be there sooner and has
+/// waited longer.
+#[test]
+fn a_freed_place_goes_to_the_nearest() {
+    let (mut y, p, s) = ring(8);
+    let q = Outside::default();
+    y.rail.set_stop_limit(s[3], 0).unwrap();
+    let (early, near) = (place(&mut y, p[0]), place(&mut y, p[4]));
+    for t in [early, near] {
+        y.rail.set_schedule(t, timed(&[3], 10), 0).unwrap();
+        for _ in 0..50 {
+            y.rail.tick(&q);
+        }
+        assert_eq!(y.rail.train_state(t), Some(TrainState::DestinationFull));
+    }
+    let bound = |y: &Yard| [early, near].map(|t| y.rail.train_stop(t) == s[3]);
+    y.rail.set_stop_limit(s[3], 1).unwrap();
+    y.rail.tick(&q);
+    assert_eq!(bound(&y), [false, true]);
+    assert_eq!(y.rail.train_state(early), Some(TrainState::DestinationFull));
+    y.rail.set_stop_limit(s[3], 2).unwrap();
+    y.rail.tick(&q);
+    assert_eq!(bound(&y), [true, true]);
+}
+
 #[test]
 fn manual_mode_and_closing_stops() {
     let (mut y, p, s) = ring(8);
