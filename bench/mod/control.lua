@@ -63,6 +63,7 @@ local function force(b)
   f.laboratory_productivity_bonus = b.lab_productivity or 0
   f.worker_robots_speed_modifier = b.robot_speed or 0
   f.worker_robots_storage_bonus = b.robot_cargo or 0
+  f.train_braking_force_bonus = b.braking or 0
   for name, v in pairs(b.recipes or {}) do f.recipes[name].productivity_bonus = v end
   return f
 end
@@ -84,7 +85,7 @@ local function build(s)
   for _, e in pairs(at.find_entities()) do e.destroy() end
   local tiles = {}
   for x = -32, (math.floor(w / 32) + 2) * 32 - 1 do for y = -32, (math.floor(h / 32) + 2) * 32 - 1 do
-    tiles[#tiles + 1] = {name = "grass-1", position = {x, y}}
+    if at.get_tile(x, y).name ~= "grass-1" then tiles[#tiles + 1] = {name = "grass-1", position = {x, y}} end
   end end
   at.set_tiles(tiles, false)
   for _, g in pairs(s.ground or {}) do
@@ -101,10 +102,11 @@ local function build(s)
     local tw, th, dir = p.tile_width, p.tile_height, t.dir or 0
     if dir % 8 == 4 then tw, th = th, tw end
     local x, y = t.at[1] + tw / 2, t.at[2] + th / 2
+    if t.mid then x, y = t.mid[1], t.mid[2] end
     local e = at.create_entity{name = t.is, position = {x, y}, direction = dir, force = s.force, quality = t.q, type = t.type}
     if not e then error(t.is .. " at " .. t.at[1] .. "," .. t.at[2] .. " was not built") end
     if e.position.x ~= x or e.position.y ~= y then error(t.is .. " went to " .. e.position.x .. "," .. e.position.y) end
-    if e.supports_direction and e.direction ~= dir then error(t.is .. " faces " .. e.direction .. ", not " .. dir) end
+    if e.supports_direction and not t.mid and e.direction ~= dir then error(t.is .. " faces " .. e.direction .. ", not " .. dir) end
     s.entities[i] = e
   end
 end
@@ -127,6 +129,7 @@ local function set(s)
       e.use_filters = true
       for slot, item in ipairs(t.filter) do e.set_filter(slot, item) end
     end
+    if t.station then e.backer_name = t.station end
     if t.limit then e.inserter_stack_size_override = t.limit end
     if t.splitter then
       if t.splitter["in"] then e.splitter_input_priority = t.splitter["in"] end
@@ -162,6 +165,20 @@ local function fill(s)
     for _, h in pairs(t.holds or {}) do put(e, h[1], h[2], h[3], t.is) end
     for _, h in pairs(t.fuel or {}) do put(e.get_fuel_inventory(), h[1], h[2], h[3], t.is) end
   end
+  s.traced = {}
+  for i, t in ipairs(s.things) do
+    local e = s.entities[i]
+    if t.orders then
+      local records = {}
+      for _, name in ipairs(t.orders) do
+        records[#records + 1] = {station = name, wait_conditions = {{type = "time", compare_type = "and", ticks = 2 ^ 30}}}
+      end
+      e.train.schedule = {current = 1, records = records}
+      e.train.manual_mode = false
+    end
+    -- Where a carriage is, 1/256 tile along x, before the first tick and after each.
+    if t.trace then s.traced[t.name or "#" .. (i - 1)] = {of = e, path = {math.floor(e.position.x * 256 + 0.5)}} end
+  end
   for _, o in pairs(s.ore or {}) do
     for x = o.at[1], o.at[1] + o.size[1] - 1 do for y = o.at[2], o.at[2] + o.size[2] - 1 do
       if not s.at.create_entity{name = o.is, position = {x + 0.5, y + 0.5}, amount = o.amount} then error("no " .. o.is .. " here") end
@@ -177,6 +194,7 @@ local function fill(s)
 end
 
 local function watch(s, ran)
+  for _, c in pairs(s.traced) do c.path[#c.path + 1] = math.floor(c.of.position.x * 256 + 0.5) end
   for _, w in ipairs(s.watched) do
     if #w.log < ARRIVALS then
       local n = 0
@@ -240,7 +258,9 @@ script.on_event(defines.events.on_tick, function(ev)
             if k == #s.ticks then
               local log = {}
               for _, w in ipairs(s.watched) do log[w.name] = w.log end
-              say{scene = s.name, arrivals = log}
+              local paths = {}
+              for name, c in pairs(s.traced) do paths[name] = c.path end
+              say{scene = s.name, arrivals = log, paths = paths}
             end
           end
         end

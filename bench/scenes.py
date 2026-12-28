@@ -43,6 +43,7 @@ class Data:
                     "hand": round(f["inserter_stack_size_bonus"]), "bulk_hand": round(f["bulk_inserter_capacity_bonus"]),
                     "belt_stack": round(f["belt_stack_size_bonus"]), "mining": f["mining_drill_productivity_bonus"],
                     "lab_speed": f["laboratory_speed_modifier"], "lab_productivity": f["laboratory_productivity_bonus"],
+                    "braking": f["train_braking_force_bonus"],
                 }
 
     def entity(self, name):
@@ -131,6 +132,8 @@ class Scene:
     def taken(self):
         cells = set()
         for t in self.things:
+            if "mid" in t:
+                continue
             w, h = self.data.size(t["is"], t.get("dir", N))
             cells |= {(t["at"][0] + i, t["at"][1] + j) for i in range(w) for j in range(h)}
         for o in self.ore:
@@ -179,6 +182,11 @@ class Scene:
         self.power()
         cells = self.taken()
         x0, y0 = min(c[0] for c in cells), min(c[1] for c in cells)
+        if any("rail" in t["is"] for t in self.things):
+            x0, y0 = x0 - x0 % 2, y0 - y0 % 2  # track lies on every second tile
+        for t in self.things:
+            if "mid" in t:
+                t["mid"] = [t["mid"][0] - x0 + 2, t["mid"][1] - y0 + 2]
         for t in self.things + self.ore + self.ground:
             t["at"] = [t["at"][0] - x0 + 2, t["at"][1] - y0 + 2]
         size = [max(c[0] for c in cells) - x0 + 5, max(c[1] for c in cells) - y0 + 5]
@@ -189,7 +197,7 @@ class Scene:
         if self.recipes:
             s["recipes"] = sorted(set(self.recipes))
         if self.wrong:
-            s["wrong"] = {"thing": self.things.index(self.wrong[0]), "set": self.wrong[1]}
+            s["wrong"] = {"thing": self.things.index(self.wrong[0]), "set": self.wrong[1], "all": len(self.wrong) > 2}
         return s
 
 
@@ -333,7 +341,7 @@ def onto_belts(d):
         end = n
         s.belt(end, 0, E, arms, belt)
         s.drain(end, 0, E, arms)
-        s.wrong = (next(t for t in s.things if t["is"] == belt), {"is": BELTS[k - 1] if k else BELTS[1]})
+        s.wrong = (next(t for t in s.things if t["is"] == belt), {"is": BELTS[k - 1] if k else BELTS[1]}, "all")
         yield s.done()
 
 
@@ -350,7 +358,7 @@ def line(d, belt, tag, about, lay, k, arms=None, lanes=2):
     for i, (x, y, dd) in enumerate(ends):
         s.belt(x, y, dd, arms, belt)
         s.drain(x, y, dd, arms, name="out%s-" % "abcd"[i] if len(ends) > 1 else "out")
-    s.wrong = (first, {"is": BELTS[k - 1] if k else BELTS[1]})
+    s.wrong = (first, {"is": BELTS[k - 1] if k else BELTS[1]}, "all")
     return s.done()
 
 
@@ -468,8 +476,29 @@ def arms(d):
             yield s.done()
 
 
+# --- step 6: trains --------------------------------------------------------------------
+
+def trains(d):
+    """A train at rest leaves for a station at the end of a straight track."""
+    long = 2400
+    cases = [(n, fuel, False, None) for n in (0, 2, 4) for fuel in ("coal", "solid-fuel", "rocket-fuel", "nuclear-fuel")]
+    cases += [(n, fuel, True, None) for n in (2, 4) for fuel in ("coal", "nuclear-fuel")]
+    cases += [(n, "nuclear-fuel", False, "save") for n in (0, 4)]
+    for wagons, fuel, loaded, bonus in cases:
+        name = "train-1+%d-%s%s%s" % (wagons, fuel, "-full" if loaded else "", "+research" if bonus else "")
+        s = Scene(d, name, 6, "train", "a locomotive with %d wagons on %s" % (wagons, fuel), ticks=(600, 6000), bonus=bonus)
+        for x in range(0, long, 2):
+            s.put("straight-rail", x, 0, E)
+        s.put("train-stop", long - 8, 2, E, station="far")
+        m = s.put("locomotive", 40, 0, E, mid=[40, 1], name="engine", fuel=[[fuel, min(d.stack[fuel], 50)]], orders=["far"], trace=True)
+        for i in range(wagons):
+            s.put("cargo-wagon", 40, 0, E, mid=[33 - 7 * i, 1], holds=s.full("iron-plate", 40) if loaded else None)
+        s.wrong = (m, {"fuel": [["wood", 50]]} if fuel != "coal" else {"fuel": [["solid-fuel", 50]]})
+        yield s.done()
+
+
 def expand(data):
-    all_ = [s for part in (machines, onto_belts, belts, arms) for s in part(data)]
+    all_ = [s for part in (machines, onto_belts, belts, arms, trains) for s in part(data)]
     names = [s["name"] for s in all_]
     double = {n for n in names if names.count(n) > 1}
     assert not double, "two scenes called %s" % sorted(double)

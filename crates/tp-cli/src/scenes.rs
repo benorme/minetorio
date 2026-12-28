@@ -12,6 +12,7 @@ use tp_import::Bundle;
 use tp_sim::action::{role, Action, ActionKind, Event, ANY_SLOT};
 use tp_sim::build::WorldBuilder;
 use tp_sim::proto::BP;
+use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
 use tp_sim::surface::Day;
 use tp_sim::{Class, World};
 
@@ -96,6 +97,7 @@ impl<'a> Stage<'a> {
         for (r, v) in bonus["recipes"].as_object().into_iter().flatten() {
             to.add_recipe(names.recipe(&json!(r))?, part(v));
         }
+        wb.train_braking(bonus["braking"].as_f64().unwrap_or(0.0));
         Ok(Stage { names, scene, w: wb.finish(), seq: 0, force, ids: vec![], energy: 0, may_fail: BTreeMap::new(), notes: vec![] })
     }
 
@@ -164,7 +166,12 @@ impl<'a> Stage<'a> {
             let (x, y) = pair(&t["at"]);
             let dir = Dir(int(&t["dir"]) as u8);
             let (w, h) = protos.entities[proto.idx()].size(dir);
-            let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+            let mut pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+            // Carriages are given by their middle.
+            if t["mid"].is_array() {
+                let mid = |k: usize| f2i(t["mid"][k].as_f64().unwrap_or(0.0) * FX as f64) as i32;
+                pos = Pos::new(mid(0), mid(1));
+            }
             let quality = self.names.quality(&t["q"])?;
             self.act(ActionKind::Build { surface: HERE, proto, pos, dir, quality, force: self.force });
             asked.push((i, what, x, y, t["type"].as_str()));
@@ -215,6 +222,9 @@ impl<'a> Stage<'a> {
                 let filter = s.get("filter").map_or(Ok(ItemId::NONE), |f| names.item(f))?;
                 self.act(ActionKind::SetSplitter { entity, in_side: side("in"), out_side: side("out"), filter });
             }
+            if let Some(name) = t["station"].as_str() {
+                self.act(ActionKind::SetStop { entity, name: name.into(), limit: u32::MAX, priority: 50, enabled: true });
+            }
             if let Some(bar) = t["bar"].as_u64() {
                 self.act(ActionKind::SetBar { entity, role: role::MAIN, bar: bar as u16 });
             }
@@ -244,6 +254,13 @@ impl<'a> Stage<'a> {
                 }
             }
         }
+        for (i, t) in self.things().filter(|t| t.1["orders"].is_array()) {
+            let stay = || vec![WaitFor::and(WaitCond::Time { ticks: 1 << 30 })];
+            let records = list(&t["orders"]).filter_map(Value::as_str).map(|n| TrainRecord::stop(n, stay())).collect();
+            let entity = self.ids[i];
+            self.act(ActionKind::SetSchedule { entity, schedule: TrainSchedule { records, interrupts: vec![] }, current: 0 });
+            self.act(ActionKind::SetTrainManual { entity, manual: false });
+        }
         for o in list(&self.scene["ore"]) {
             let kind = self.w.protos().resource(o["is"].as_str().unwrap_or("")).ok_or("unknown ore")?;
             let ((x, y), (w, h)) = (pair(&o["at"]), pair(&o["size"]));
@@ -271,6 +288,11 @@ impl<'a> Stage<'a> {
         let watched: Vec<(EntityId, String)> =
             self.things().filter(|t| t.1["watch"] == true).map(|(i, t)| (self.ids[i], label(i, t))).collect();
         let mut seen: Vec<(u32, Vec<[u64; 2]>)> = watched.iter().map(|_| (0, vec![])).collect();
+        // Where a carriage is, 1/256 tile along x, before the first tick and after each.
+        let traced: Vec<(EntityId, String)> =
+            self.things().filter(|t| t.1["trace"] == true).map(|(i, t)| (self.ids[i], label(i, t))).collect();
+        let place = |w: &World, id: EntityId| w.carriage(id).map_or(0, |c| c.pos.x);
+        let mut paths: Vec<Vec<i32>> = traced.iter().map(|t| vec![place(&self.w, t.0)]).collect();
         let mut lines = vec![];
         for ran in 1..=end {
             let events = self.tick()?;
@@ -289,12 +311,16 @@ impl<'a> Stage<'a> {
                     }
                 }
             }
+            for ((id, _), path) in traced.iter().zip(&mut paths) {
+                path.push(place(&self.w, *id));
+            }
             if marks.contains(&ran) {
                 lines.push(self.report(ran));
             }
         }
         let arrivals: Map<String, Value> = watched.iter().zip(&seen).map(|(w, s)| (w.1.clone(), json!(s.1))).collect();
-        lines.push(json!({"scene": self.scene["name"], "arrivals": arrivals, "notes": self.notes}));
+        let paths: Map<String, Value> = traced.iter().zip(&paths).map(|(t, p)| (t.1.clone(), json!(p))).collect();
+        lines.push(json!({"scene": self.scene["name"], "arrivals": arrivals, "paths": paths, "notes": self.notes}));
         Ok(lines)
     }
 

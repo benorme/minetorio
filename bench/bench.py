@@ -19,6 +19,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -88,6 +89,7 @@ def gather(lines):
         elif "arrivals" in r:
             to["arrivals"] = r["arrivals"] or {}
             to["notes"] = r.get("notes") or []
+            to["paths"] = r.get("paths") or {}
         else:
             # An empty table of Lua's may read as a list.
             to[str(r["tick"])] = {k: v if v != [] else {} for k, v in r.items()}
@@ -98,6 +100,8 @@ def gather(lines):
 # --- the real game --------------------------------------------------------------
 
 def record(todo):
+    # Being told to stop also stops the game and gives the lock back.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     work = Path(os.environ.get("TP_WORK") or above("local/factorio-run") or fail("no local/factorio-run")).resolve()
     factorio = Path(os.environ.get("FACTORIO", FACTORIO))
     if not os.access(factorio, os.X_OK):
@@ -129,23 +133,33 @@ def record(todo):
         if not (out / "out.jsonl").is_file():
             fail("the game wrote nothing:\n" + "\n".join(log.read_text().splitlines()[-25:]))
         got = gather((out / "out.jsonl").read_text().splitlines())
-        shutil.rmtree(out, ignore_errors=True)
+        done = lambda s: s["name"] in got and (
+            "error" in got[s["name"]] or "arrivals" in got[s["name"]] and all(str(t) in got[s["name"]] for t in s["ticks"]))
+        cut = [s["name"] for s in todo if not done(s)]
+        if cut:
+            # Ended from outside, or broken: what it wrote says nothing, and what was there stays.
+            kept = folder() / "broken"
+            kept.mkdir(exist_ok=True)
+            shutil.copy(log, kept / "run.log")
+            shutil.copy(out / "out.jsonl", kept / "out.jsonl")
+            fail("the game ended before %d of %d scenes were done; nothing was recorded, see %s" % (len(cut), len(todo), kept))
     finally:
         lock.rmdir()
         shutil.rmtree(own, ignore_errors=True)
+        shutil.rmtree(out, ignore_errors=True)
     keep = recorded()
-    faults = 0
+    faults = [s for s in todo if "error" in got[s["name"]]]
+    for s in faults:
+        print("%s: %s" % (s["name"], got[s["name"]]["error"]))
     for s in todo:
-        r = got.get(s["name"], {"error": "the game said nothing"})
-        if "error" not in r and len(r) != len(s["ticks"]) + 2:
-            r = {"error": "the game did not finish"}
-        if "error" in r:
-            faults += 1
-            print("%s: %s" % (s["name"], r["error"]))
-        keep[s["name"]] = dict(r, of=digest(s))
+        # A faulty scene is one to mend here; it does not push out figures of the same scene.
+        old = keep.get(s["name"])
+        if s in faults and old and "error" not in old and old["of"] == digest(s):
+            continue
+        keep[s["name"]] = dict(got[s["name"]], of=digest(s))
     names = {s["name"] for s in chosen([])}
     write(folder() / "game.json", {k: v for k, v in keep.items() if k in names})
-    print("%d scenes recorded, %d of them faulty" % (len(todo), faults))
+    print("%d scenes recorded, %d of them faulty" % (len(todo), len(faults)))
     return 1 if faults else 0
 
 
@@ -237,6 +251,19 @@ def room(scene, key, a, b):
     return max(PIECES, a * SHARE)
 
 
+def journey(path):
+    """A carriage's way, one place a tick in 1/256 tile: speeds in tiles per second."""
+    at = lambda t: path[min(max(t, 0), len(path) - 1)] / 256
+    speed = lambda t: (at(t + 5) - at(t - 5)) * 6
+    top = max(speed(t) for t in range(5, len(path)))
+    rest = next((t for t in range(1, len(path)) if path[t] == path[-1]), 0)
+    # It brakes from the last tick at which it was as fast as ever, to a share.
+    brake = max(t for t in range(5, len(path)) if speed(t) >= top * 0.995)
+    out = {"speed after %2d s" % s: speed(60 * s) for s in (1, 2, 5, 10)}
+    out.update({"top speed": top, "braking, tiles": at(rest) - at(brake), "way, tiles": at(rest) - at(0), "at rest, s": rest / 60})
+    return out
+
+
 def compare(scene, game, ours):
     """Rows of (key, game, ours, apart); a figure is red if it is too far off."""
     for who, r in (("the game", game), ("ours", ours)):
@@ -244,6 +271,9 @@ def compare(scene, game, ours):
             return [((0, who, r["error"]), None, None, True)]
     a, b = {**first(scene, game), **figures(scene, game)}, {**first(scene, ours), **figures(scene, ours)}
     rows = []
+    for name in game.get("paths", {}):
+        x, y = journey(game["paths"][name]), journey(ours["paths"][name])
+        rows += [((1, name, k), x[k], y[k], abs(x[k] - y[k]) > max(0.1, x[k] * SHARE)) for k in x]
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):
@@ -261,12 +291,12 @@ def split(rows):
 
 
 def said(v):
-    return "never" if v is None else "%d" % round(v)
+    return "never" if v is None else "%.2f" % v if v != round(v) else "%d" % v
 
 
 def main_figures(scene, rows):
     """One line's worth: first piece, and what arrived in one and ten minutes."""
-    pick = [r for r in rows if r[0][1].startswith("first")]
+    pick = [r for r in rows if r[0][0] == 1 or r[0][1].startswith("first")]
     for tick in scene["ticks"]:
         out = [r for r in rows if r[0][0] == tick and r[0][1] in ["in " + g for g in groups(scene)]]
         pick += sorted(out, key=lambda r: -max(r[1], r[2]))[:3]
@@ -306,8 +336,8 @@ def table(todo, game, ours, everything):
         shown += [r for r in bad if r not in shown][:0 if any(r[3] for r in shown) else 3]
         name = s["name"]
         for (tick, kind, what), x, y, is_red in shown:
-            label = "%s %s" % ({0: "", MIN: "1 min", TEN: "10 min"}.get(tick, "%d ticks" % tick), what if tick else kind)
-            if tick and kind not in ["in " + g_ for g_ in groups(s)]:
+            label = "%s %s" % ({0: "", 1: "", MIN: "1 min", TEN: "10 min"}.get(tick, "%d ticks" % tick), what if tick else kind)
+            if tick > 1 and kind not in ["in " + g_ for g_ in groups(s)]:
                 label += " " + kind
             ratio = "" if not tick else "-" if not x else "%.1f %%" % (100 * y / x)
             print("%-58s %-22s %10s %10s %9s%s" % (name, label.strip(), said(x), said(y), ratio or "%+d" % ((y or 0) - (x or 0)), "  <--" if is_red else ""))
@@ -335,12 +365,14 @@ def with_recordings(todo, game):
 
 def spoiled(scene):
     s = json.loads(json.dumps(scene))
-    t = s["things"][s["wrong"]["thing"]]
-    for k, v in s["wrong"]["set"].items():
-        if v is None:
-            t.pop(k, None)
-        else:
-            t[k] = v
+    wrong = s["wrong"]
+    kind = s["things"][wrong["thing"]]["is"]
+    for t in [t for t in s["things"] if t["is"] == kind] if wrong["all"] else [s["things"][wrong["thing"]]]:
+        for k, v in wrong["set"].items():
+            if v is None:
+                t.pop(k, None)
+            else:
+                t[k] = v
     return s
 
 
@@ -398,8 +430,10 @@ def main():
     if not ready:
         end(0, "SKIP", "no recordings of these scenes")
     if a.command == "prove":
-        ours = play([spoiled(s) for s in ready], a.cli)
-        blind = [s["name"] for s in ready if not any(r[3] for r in split(compare(s, game[s["name"]], ours[s["name"]]))[0])]
+        # What is red already proves nothing: something else has to turn red.
+        reds = lambda s, ours: {r[0] for r in split(compare(s, game[s["name"]], ours[s["name"]]))[0] if r[3]}
+        ours, bad = play(ready, a.cli), play([spoiled(s) for s in ready], a.cli)
+        blind = [s["name"] for s in ready if not reds(s, bad) - reds(s, ours)]
         print("%d scenes spoiled on our side, %d turned red" % (len(ready), len(ready) - len(blind)))
         if blind:
             print("still green: " + " ".join(blind))
