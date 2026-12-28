@@ -351,6 +351,136 @@ def machines(d):
     yield drill(d, "big-mining-drill", "iron-ore", q="legendary", tag="-legendary")
 
 
+# Those that put out by themselves what they make: `vector_to_place_result` in their prototypes.
+def outlets(d):
+    """A recycler and the drills before a belt, a chest, a machine, and nothing."""
+    # Goods that come apart without chance: 13 pieces of three kinds in 150 ticks; 2 plates in under 4.
+    slow, quick = "laser-turret", "iron-chest"
+
+    def start(what, tag, about, *, item=slow, ore="iron-ore", bonus=None, luck=False, d_=N, modules=None, ticks=(MINUTE, TEN)):
+        """The machine at 0,0 and the tile before its outlet."""
+        name = "out-%s-%s" % (what, tag)
+        goods = item if what == "recycler" else ore
+        s = Scene(d, name, 1, "outlet", "%s, %s: %s" % (plain(what), plain(goods), about), bonus={**HANDS, **(d.save if bonus else {})},
+                  luck=luck, ticks=ticks)
+        w, h = d.size(what)
+        fuel = [["coal", 50]] if what.startswith("burner") else None
+        s.machine = s.put(what, 0, 0, d_, name="machine", look=1200, modules=modules, fuel=fuel)
+        s.wrong = (s.machine, {"q": "uncommon"}) if what != "burner-mining-drill" else (s.machine, {"is": "stone-furnace"})
+        vx, vy = d.entity(what)["vector_to_place_result"]
+        for _ in range(d_ // 4):
+            vx, vy = -vy, vx
+        if d_ % 8:
+            w, h = h, w
+        if what == "recycler":
+            s.recipes.append(item + "-recycling")
+            # From the two sides that are neither its outlet nor across from it.
+            for i in (1, 2):
+                for side in (-1, 1):
+                    at, frm = ((w if side > 0 else -1, i), E if side > 0 else W) if not d_ % 8 else ((i, h if side > 0 else -1), S if side > 0 else N)
+                    dx, dy = STEP[frm]
+                    s.arm(*at, frm, "bulk-inserter")
+                    s.chest(at[0] + dx, at[1] + dy, item, name="in-%d%s" % (i, "ab"[side > 0]))
+        else:
+            s.ore.append({"is": ore, "at": [0, 0], "size": [w, h], "amount": 100000})
+        return s, int((w / 2 + vx) // 1), int((h / 2 + vy) // 1)
+
+    def across(s, x, y, way, belt=BELTS[0], **more):
+        """A belt that passes the outlet, two tiles before it and on to arms that clear it."""
+        dx, dy = STEP[way]
+        s.belt(x - 2 * dx, y - 2 * dy, way, 18, belt)
+        front(s, x, y)
+        s.drain(x + 12 * dx, y + 12 * dy, way, 3)
+
+    def front(s, x, y):
+        for t in s.things:
+            if t["at"] == [x, y]:
+                t.update(name="front", look=1200)
+
+    drills = ("electric-mining-drill", "burner-mining-drill", "big-mining-drill")
+    for what in ("recycler", *drills):
+        for way, said in ((E, "to the right"), (W, "to the left")):
+            s, x, y = start(what, "belt-" + {E: "right", W: "left"}[way], "onto a belt that passes " + said)
+            across(s, x, y, way)
+            yield s.done()
+        s, x, y = start(what, "belt-away", "onto a belt that leads away from it")
+        s.belt(x, y, N, 14)
+        front(s, x, y)
+        s.drain(x, y - 8, N, 3)
+        yield s.done()
+        s, x, y = start(what, "belt-towards", "onto the end of a belt that comes towards it", ticks=(MINUTE,))
+        s.belt(x, y - 5, S, 6)
+        front(s, x, y)
+        yield s.done()
+        s, x, y = start(what, "belt-freed", "onto a belt that stands still for 15 seconds", ticks=(MINUTE,))
+        s.belt(x, y, E, 14)
+        front(s, x, y)
+        next(t for t in s.things if t["at"] == [x + 3, y])["later"] = 900
+        s.machine["look"] = MINUTE
+        s.drain(x + 8, y, E, 3)
+        yield s.done()
+        s, x, y = start(what, "nothing", "nothing in front of it", ticks=(MINUTE,))
+        s.bare.add((x, y))
+        yield s.done()
+        s, x, y = start(what, "machine-refuses", "before a machine that has no use for it", ticks=(MINUTE,))
+        s.put("assembling-machine-2", x, y - 2, recipe="copper-cable", name="next", look=600)
+        yield s.done()
+
+    # The recycler, faster than a belt, and into a chest.
+    for item, name in ((slow, "three-kinds"), (quick, "one-kind")):
+        s, x, y = start("recycler", "chest-" + name, "into a chest", item=item)
+        s.chest(x, y, name="out")["look"] = 1200
+        yield s.done()
+    for belt in (BELTS[0], BELTS[2]):
+        s, x, y = start("recycler", "too-much-for-" + belt, "onto a belt that cannot take it all", item=quick)
+        across(s, x, y, E, belt)
+        yield s.done()
+    s, x, y = start("recycler", "chest-one-slot", "into a chest with one open slot", ticks=(MINUTE,))
+    c = s.chest(x, y, name="out")
+    c["bar"], c["look"] = 1, 1200
+    yield s.done()
+    for d_ in (E, S, W):
+        s, x, y = start("recycler", "chest-facing-" + {E: "east", S: "south", W: "west"}[d_], "into a chest, turned", d_=d_, ticks=(MINUTE,))
+        s.chest(x, y, name="out")["look"] = 1200
+        yield s.done()
+        s, x, y = start("recycler", "belt-facing-" + {E: "east", S: "south", W: "west"}[d_], "onto a belt that passes, turned", d_=d_, ticks=(MINUTE,))
+        across(s, x, y, (d_ + 4) % 16)
+        yield s.done()
+    # Into machines: all of it wanted, one of three kinds wanted, and taken apart again.
+    s, x, y = start("recycler", "machine-takes-all", "into an assembler that makes gears", item=quick)
+    s.put("assembling-machine-2", x, y - 2, recipe="iron-gear-wheel", name="next", look=600)
+    s.arm(x + 1, y - 3, S)
+    s.chest(x + 1, y - 4)
+    yield s.done()
+    s, x, y = start("recycler", "machine-takes-one-kind", "into an assembler that wants only the circuits", ticks=(MINUTE,))
+    s.put("assembling-machine-2", x, y - 2, recipe="inserter", name="next", look=600)
+    yield s.done()
+    s, x, y = start("recycler", "recycler", "into a second recycler, and that into a chest", luck=True)
+    s.put("recycler", x, y - 3, name="next", look=1200)
+    s.recipes += [i["name"] + "-recycling" for i in d.recipe(slow + "-recycling")[1]]
+    s.chest(x, y - 4, name="out")["look"] = 1200
+    yield s.done()
+    # What chance and quality do to the order.
+    for tag, item, modules in (("scrap", "scrap", None), ("quality", slow, [["quality-module-3", 4]])):
+        about = {"scrap": "", "quality": "with 4 x quality module 3, "}[tag]
+        s, x, y = start("recycler", "belt-" + tag, about + "onto a belt that passes", item=item, luck=True, modules=modules)
+        across(s, x, y, E)
+        yield s.done()
+        s, x, y = start("recycler", "chest-" + tag, about + "into a chest", item=item, luck=True, modules=modules)
+        s.chest(x, y, name="out")["look"] = 1200
+        yield s.done()
+    # Drills before a machine that melts what they bring, and the big one with stacks on belts.
+    for what in drills:
+        s, x, y = start(what, "furnace", "into a furnace")
+        s.put("electric-furnace", x, y - 2, name="next", look=600)
+        s.arm(x + 1, y - 3, S)
+        s.chest(x + 1, y - 4)
+        yield s.done()
+    s, x, y = start("big-mining-drill", "belt-stacks", "onto a belt that passes, with the save's research", bonus=True)
+    across(s, x, y, E)
+    yield s.done()
+
+
 # --- step 2: machines onto a belt ------------------------------------------------
 
 # Bulk arms feed and empty the belts, twelve at a time. A stack arm would wait for
@@ -1166,7 +1296,7 @@ def trains(d):
 
 
 def expand(data):
-    all_ = [s for part in (machines, onto_belts, belts, arms, pumps, fluids, pipes, trains) for s in part(data)]
+    all_ = [s for part in (machines, outlets, onto_belts, belts, arms, pumps, fluids, pipes, trains) for s in part(data)]
     names = [s["name"] for s in all_]
     double = {n for n in names if names.count(n) > 1}
     assert not double, "two scenes called %s" % sorted(double)

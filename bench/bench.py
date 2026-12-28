@@ -93,6 +93,7 @@ def gather(lines):
             to["notes"] = r.get("notes") or []
             to["paths"] = r.get("paths") or {}
             to["looks"] = {k: v or [] for k, v in (r.get("looks") or {}).items()}
+            to["spots"] = r.get("spots") or {}  # pieces that came onto a belt's tile, as only the game can tell them
             to["speeds"] = r.get("speeds") or {}  # millionths of a tile per tick, after each tick
         else:
             # An empty table of Lua's may read as a list.
