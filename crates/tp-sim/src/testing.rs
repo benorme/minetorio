@@ -55,6 +55,11 @@ pub fn demand(w: &World, pole: EntityId) -> u64 {
 pub fn set_generator_output(w: &mut World, id: EntityId, uj: u64) {
     w.set_generator_output(id, uj);
 }
+/// So that two worlds that came about in different ways can be compared: what players
+/// build is counted, what an import puts down is not.
+pub fn forget_stats(w: &mut World) {
+    w.stats.forget(&w.protos);
+}
 pub fn set_beacon_effects(w: &mut World, id: EntityId, e: Effects) {
     w.set_beacon_effects(id, e);
 }
@@ -204,8 +209,8 @@ pub fn protos() -> Prototypes {
     };
     let one = |n: &str, c: u32| Product::plain(id(n), c);
     let mut brew = recipe(1, 1.0, &[("glow-bead", 1)], vec![one("ratchet", 1)]);
-    brew.fluids_in.push(FluidIn { fluid: FluidId(0), amount: 10 * FLUID_ONE, min_temp: 0.0, max_temp: 100.0 });
-    brew.fluids_out.push(FluidOut { fluid: FluidId(0), amount: 4 * FLUID_ONE, temp: 15.0, no_bonus: 0 });
+    brew.fluids_in.push(FluidIn { fluid: FluidId(0), amount: 10 * FLUID_ONE, min_temp: 0.0, max_temp: 100.0, no_stats: 0 });
+    brew.fluids_out.push(FluidOut { fluid: FluidId(0), amount: 4 * FLUID_ONE, temp: 15.0, no_bonus: 0, no_stats: 0 });
     let chancy = vec![
         Product { chance: CERTAIN / 2, ..one("ash", 1) },
         Product { max: 3, ..one("glow-bead", 1) },

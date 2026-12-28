@@ -485,7 +485,7 @@ impl World {
             let c = &mut self.drills.cold[i];
             let heat = c.usage as u128 * len as u128 / CLOCK_ONE as u128 * BP as u128 / source.effectivity.max(1) as u128;
             let (fuel, heat) = (c.fuel, heat as u64);
-            if !self.inv.burn(&mut self.ents, &protos, (c.fuel, c.burnt), &mut c.fuel_energy, heat) {
+            if !self.inv.burn(&mut self.ents, &protos, (c.fuel, c.burnt), &mut c.fuel_energy, heat, (&mut self.stats, h.stat_row)) {
                 self.drill_set_state(i, NoFuel);
                 self.sleep_link(h.id, 0, fuel, WaitKind::InvAdd);
                 return false;
@@ -514,7 +514,7 @@ impl World {
             return Some(0);
         }
         let need = ore.fluid_amount / tune::MINING_FLUID_SHARE;
-        let f = FluidIn { fluid: ore.fluid, amount: need, min_temp: f64::MIN, max_temp: f64::MAX };
+        let f = FluidIn { fluid: ore.fluid, amount: need, min_temp: f64::MIN, max_temp: f64::MAX, no_stats: 0 };
         let ticks = World::passage_time(self.drills.hot[i].job.length());
         let c = &mut self.drills.cold[i];
         if self.pipes.draw_in(c.taps[0], &f, &mut c.tank[0], need, need * tune::FLUID_INPUT_CRAFTS, ticks) {

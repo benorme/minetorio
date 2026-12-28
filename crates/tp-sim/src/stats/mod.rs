@@ -5,7 +5,9 @@
 
 pub mod ask;
 
+mod idle;
 mod rings;
+pub mod text;
 
 
 use crate::entity::Class;
@@ -13,6 +15,7 @@ use crate::proto::{EntityData, Prototypes};
 use crate::snap::Snap;
 use crate::world::World;
 
+pub use idle::{Cause, Idle, Want};
 pub use rings::{POINTS, RINGS, STEPS};
 use tp_base::*;
 use tp_power::{NetId, Power};
@@ -106,11 +109,14 @@ pub struct Stats {
     counts: Vec<u64>,
     /// Counters that moved for the first time and have no history yet.
     fresh: Vec<u32>,
-    pub(crate) rings: rings::Rings,
+    rings: rings::Rings,
     pub(crate) nets: Vec<NetRow>,
     /// Places of networks that are gone.
     net_room: Vec<u32>,
     pub(crate) before: Vec<Before>,
+    /// By fluid, what recipes made less what they used of the part they keep out of the
+    /// statistics, so that no fluid can get lost unseen.
+    pub(crate) aside: Vec<i64>,
 
     // Follows from the prototypes.
     sizes: [u32; COUNTS],
@@ -134,6 +140,7 @@ impl Snap for Stats {
         self.nets.put(w);
         self.net_room.put(w);
         self.before.put(w);
+        self.aside.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let need = |ok: bool| if ok { Ok(()) } else { Err(SnapError::Invalid("statistics")) };
@@ -153,6 +160,7 @@ impl Snap for Stats {
         s.nets = Snap::get(r)?;
         s.net_room = Snap::get(r)?;
         s.before = Snap::get(r)?;
+        s.aside = Snap::get(r)?;
         let places: Vec<usize> = s.live().collect();
         need(places.len() == live)?;
         places.into_iter().zip(values).for_each(|(at, v)| s.counts[at] = v);
@@ -169,14 +177,21 @@ impl Snap for Stats {
         self.nets.feed(h);
         self.net_room.feed(h);
         self.before.feed(h);
+        self.aside.feed(h);
     }
 }
 
 impl Stats {
     pub(crate) fn new(p: &Prototypes) -> Stats {
-        let mut s = Stats { counts: vec![0], ..Default::default() };
+        let mut s = Stats { counts: vec![0], aside: vec![0; p.fluids.len()], ..Default::default() };
         s.attach(p);
         s
+    }
+    /// Begins anew, but keeps the rows, whose numbers machines know.
+    pub(crate) fn forget(&mut self, p: &Prototypes) {
+        let mut rows = std::mem::take(&mut self.rows);
+        rows.iter_mut().for_each(|r| r.base = [0; COUNTS]);
+        *self = Stats { rows, ..Stats::new(p) };
     }
     /// Takes the sizes from the prototypes, also after loading.
     pub(crate) fn attach(&mut self, p: &Prototypes) {
@@ -287,6 +302,10 @@ impl Stats {
     pub fn fluid_used(&self, f: FluidId) -> u64 {
         self.all(|r| self.get(r, Count::FluidUsed, f.idx()))
     }
+    /// What made less used of a fluid leaves out, because recipes keep it apart.
+    pub fn fluid_aside(&self, f: FluidId) -> i64 {
+        self.aside[f.idx()]
+    }
     /// How many counters have a history, for the layout report.
     pub fn histories(&self) -> usize {
         self.rings.len()
@@ -392,6 +411,14 @@ impl World {
         }
         stats.read_nets(grid.power(), self.now + 1);
         stats.end_tick(self.now + 1);
+    }
+
+    /// An entity burnt something, or what is left of it came out.
+    pub(crate) fn count_item(&mut self, id: EntityId, c: Count, st: ItemStack) {
+        if let Some(info) = self.ents.info(id) {
+            let row = self.stats.row(info.surface, info.force);
+            self.stats.add_item(row, c, st.item, st.quality, st.count as u64);
+        }
     }
 
     /// Something was built (`Built`) or taken away; `by` whom if it was destroyed.

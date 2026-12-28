@@ -815,6 +815,8 @@ fn the_builder_and_the_player_wire_the_same_world() {
     a.run(1);
     assert_eq!(refused(&mut a), 0);
     b.tick();
+    tp_sim::testing::forget_stats(&mut a.world);
+    tp_sim::testing::forget_stats(&mut b);
     assert_eq!(a.world.checksum(), b.checksum());
     for _ in 0..3000 {
         a.run(1);

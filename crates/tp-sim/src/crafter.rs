@@ -659,7 +659,10 @@ impl World {
         h.cycles = h.cycles.wrapping_add(1);
         let (row, output) = (h.stat_row, h.output);
         let mut put = |slot: usize, p: &Product, q: QualityId, n: u32| {
-            stats.add_item(row, Count::Made, p.item, q, n.saturating_sub(p.no_stats) as u64);
+            let quiet = p.no_stats.saturating_sub(if bonus { p.no_bonus } else { 0 });
+            stats.add_item(row, Count::Made, p.item, q, n.saturating_sub(quiet) as u64);
+            // An ingredient that was to come back and did not is used up after all.
+            stats.add_item(row, Count::Used, p.item, q, quiet.saturating_sub(n) as u64);
             if n > 0 && !deposit(inv.slots_mut(output), slot, p.item, q, n) {
                 // A quality this machine has not made before: add a slot.
                 let new = Slot { count: n, item: p.item, quality: q };
@@ -676,6 +679,7 @@ impl World {
             let shared = rng.next_u32() as u64;
             for (k, p) in r.products.iter().enumerate() {
                 if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
+                    put(k, p, h.recipe_quality, 0);
                     continue;
                 }
                 let mut n = p.min;
@@ -700,7 +704,10 @@ impl World {
             let at = h.fluids as usize + r.fluids_in.len() + k;
             let tap = TapId(fluids.data[at + r.fluids_in.len() + r.fluids_out.len()] as u32);
             fluids.data[at] += n;
-            stats.add(row, Count::FluidMade, p.fluid.idx(), n);
+            let quiet = p.no_stats.saturating_sub(if bonus { p.no_bonus } else { 0 });
+            stats.add(row, Count::FluidMade, p.fluid.idx(), n.saturating_sub(quiet));
+            stats.add(row, Count::FluidUsed, p.fluid.idx(), quiet.saturating_sub(n));
+            stats.aside[p.fluid.idx()] += quiet as i64;
             pipes.pour_out(tap, p.fluid, protos.product_temp(p), &mut fluids.data[at], World::passage_time(h.job.length()));
         }
         inv.wake_add(ents, output);
@@ -747,7 +754,7 @@ impl World {
             }
             if h.flags & BURNER != 0 {
                 let c = &mut crafters.cold[i];
-                if !inv.burn(ents, protos, (c.fuel, c.burnt), &mut c.fuel_energy, c.craft_energy) {
+                if !inv.burn(ents, protos, (c.fuel, c.burnt), &mut c.fuel_energy, c.craft_energy, (&mut *stats, h.stat_row)) {
                     break 'check Some((NoPower, Some(WaitKey::new(WaitKind::InvAdd, c.fuel.0))));
                 }
             }
@@ -763,7 +770,8 @@ impl World {
             }
             for (k, f) in r.fluids_in.iter().enumerate() {
                 fluids.data[fin + k] -= f.amount;
-                stats.add(h.stat_row, Count::FluidUsed, f.fluid.idx(), f.amount);
+                stats.add(h.stat_row, Count::FluidUsed, f.fluid.idx(), f.amount.saturating_sub(f.no_stats));
+                stats.aside[f.fluid.idx()] -= f.no_stats.min(f.amount) as i64;
             }
             inv.wake_remove(ents, h.input);
             None

@@ -405,7 +405,8 @@ fn fluid_ledger(w: &World, before: &[u64], books: &[i128]) -> Vec<(String, i128,
 /// Made less used, by the statistics.
 fn fluid_books(w: &World) -> Vec<i128> {
     let fluids = (0..w.protos().fluids.len() as u16).map(FluidId);
-    fluids.map(|f| w.stats().fluid_made(f) as i128 - w.stats().fluid_used(f) as i128).collect()
+    let s = w.stats();
+    fluids.map(|f| s.fluid_made(f) as i128 - s.fluid_used(f) as i128 + s.fluid_aside(f) as i128).collect()
 }
 
 /// Machines with a fluid recipe: how many there are, are at work, and finished
@@ -470,4 +471,31 @@ pub fn made(mut args: Args) -> Outcome {
         let left = ticks - w.now();
         run_ticks(&mut w, every.min(left));
     }
+}
+
+/// Asks a world's statistics. Questions are words such as `kind=items span=1h`; each
+/// `kind` begins a new one. See [`tp_sim::stats::text`].
+pub fn stats(mut args: Args) -> Outcome {
+    let ticks = args.number("--ticks")?.unwrap_or(0);
+    let json = args.rest.iter().position(|a| a == "--json").map(|i| args.rest.remove(i)).is_some();
+    let words: Vec<String> = args.rest.iter().position(|a| a.contains('=')).map_or(vec![], |i| args.rest.split_off(i));
+    let mut w = load(world_file(&args)?)?;
+    let mut questions: Vec<String> = Vec::new();
+    for word in words {
+        match questions.last_mut() {
+            Some(q) if !word.starts_with("kind=") => *q += &format!("&{word}"),
+            _ => questions.push(word),
+        }
+    }
+    if questions.is_empty() {
+        questions = ["kind=items&top=25", "kind=power&top=15", "kind=idle&top=25"].map(String::from).to_vec();
+    }
+    // A slip of the pen should not cost the whole run.
+    let asked = questions.iter().map(|q| w.read_question(q)).collect::<Result<Vec<_>, _>>()?;
+    run_ticks(&mut w, ticks);
+    for a in asked {
+        let told = w.tell(a);
+        println!("{}", if json { told.json(w.protos()) } else { told.table(w.protos()) });
+    }
+    Ok(ExitCode::SUCCESS)
 }

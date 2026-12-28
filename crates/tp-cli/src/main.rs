@@ -68,6 +68,12 @@ const COMMANDS: &[Command] = &[
         about: "what was made and used, and what machines are at, every M ticks, as JSON lines",
         run: world::made,
     },
+    Command {
+        name: "stats",
+        args: "<world.tps> [--ticks N] [--json] [kind=items span=1h surface=NAME sort=falling ...]...",
+        about: "ask what was made, used, built, killed, polluted and drawn, or which machines are idle; after N ticks",
+        run: world::stats,
+    },
 ];
 
 fn main() -> ExitCode {

@@ -66,7 +66,7 @@ state_struct! {
         pub(crate) fire: Fire,
         /// Micro-joules per tick.
         rate: u64,
-        fluid_in: FluidId,
+        pub(crate) fluid_in: FluidId,
         fluid_out: FluidId,
         /// Hundredths of a degree: of what it makes, and of its heat source.
         target: i32,
@@ -441,9 +441,9 @@ impl World {
                 return self.boiler_stop(i, BoilerState::NoHeat);
             }
         } else {
-            let mut store = b.fire.store;
+            let (mut store, row) = (b.fire.store, self.stats_row(b.id, bank));
             let lit = b.fire.fuel.is_some()
-                && self.inv.burn(&mut self.ents, protos, (b.fire.fuel, b.fire.burnt), &mut store, b.fire.cost(heat));
+                && self.inv.burn(&mut self.ents, protos, (b.fire.fuel, b.fire.burnt), &mut store, b.fire.cost(heat), (&mut self.stats, row));
             self.pipes.boilers[i].fire.store = store;
             if !lit {
                 if b.fire.fuel.is_some() {
@@ -583,9 +583,9 @@ impl World {
             bank.given
         };
         let full = if g.fire.fuel.is_some() {
-            let mut store = g.fire.store;
+            let (mut store, row) = (g.fire.store, self.stats_row(g.id, bank));
             let fire = (g.fire.fuel, g.fire.burnt);
-            if !self.inv.burn(&mut self.ents, &self.protos, fire, &mut store, g.fire.cost(given)) {
+            if !self.inv.burn(&mut self.ents, &self.protos, fire, &mut store, g.fire.cost(given), (&mut self.stats, row)) {
                 // The last of it did not quite pay for the tick it was used in.
                 store = 0;
             }

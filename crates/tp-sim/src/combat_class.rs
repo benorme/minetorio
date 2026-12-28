@@ -12,6 +12,7 @@ use crate::entity::{Class, WaitKind};
 use crate::inventory::InvId;
 use crate::job::{job_len, ClockId, Job};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::world::World;
 use tp_base::*;
 use tp_fluid::TapId;
@@ -57,6 +58,7 @@ impl World {
             let next = self.inv.slots(t.ammo).iter().find(|s| s.count > 0 && self.turret_eats(i, s.item)).copied();
             let Some(s) = next else { return self.sleep_link(t.id, 0, t.ammo, WaitKind::InvAdd) };
             self.inv.remove(&mut self.ents, t.ammo, 1, None, |x| x.holds(s.item, s.quality));
+            self.count_item(t.id, Count::Used, ItemStack { count: 1, ..s.stack() });
             let rounds = protos.items[s.item.idx()].magazine_size.max(1);
             self.combat.turrets[i].wants = false;
             self.combat.core.give_rounds(t.body, protos.combat.ammo_of[&s.item], rounds);
