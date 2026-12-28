@@ -20,6 +20,7 @@ import pkgutil
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -150,6 +151,32 @@ def raw(im):
     return buf.getvalue()
 
 
+def sheets(key, laid, made):
+    """The sheets of a floor or of made ground, and what Laying.java has to know of it."""
+    files, out = {}, {}
+    for path, pic in made.items():
+        stem = path.removesuffix(".png")
+        if "/laid/" not in path:
+            continue
+        files[path] = raw(whole(pic))
+        if not stem.endswith("_e"):
+            name = "throughput:" + stem.removeprefix("textures/")
+            out[Path(stem).name.removeprefix(key + "_")] = {"texture": name, "size": list(whole(pic).size), **({"emissive": name + "_e"} if stem + "_e.png" in made else {})}
+    return files, {**laid, "sheets": out}
+
+
+def whole(pic):
+    """A sheet whose sides are not whole sixteens would cost the block atlas its smaller pictures: it gets a margin of its own edge."""
+    w, h = pic.size
+    big = Image.new("RGBA", (-(-w // 16) * 16, -(-h // 16) * 16))
+    big.paste(pic, (0, 0))
+    for x in range(w, big.width):
+        big.paste(pic.crop((w - 1, 0, w, h)), (x, 0))
+    for y in range(h, big.height):
+        big.paste(big.crop((0, h - 1, big.width, h)), (0, y))
+    return big
+
+
 def field_one(key):
     """One approved design, in a worker: (family, name, {path: bytes}, icon, errors, stats)."""
     src, err = field(), []
@@ -189,11 +216,10 @@ def field_one(key):
     squeeze.lights(j, pics)
     files = {n: raw(d) if hasattr(d, "save") else d.encode() for n, d in src.files(j, pics).items()
              if not n.endswith((".mcmeta", "_stopped.png"))}
-    # Floors and made ground are laid by rule (field/laying.py), and the mod does not do so yet.
-    # Their sheets have sizes that would cost the whole block atlas its smaller pictures.
-    if any("/laid/" in n for n in files):
-        files = {}
-    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, raw(icon), err, (quads, key, "%dx%d" % tuple(j["texture_size"]))
+    laid = src.ITEMS[key]["laid"] if key in src.ITEMS else {}
+    if any("/laid/" in n for n in files):                               # by rule, from its sheets: field/laying.py
+        files, laid = sheets(key, laid, src.files(j, pics))
+    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, raw(icon), err, (quads, key, "%dx%d" % tuple(j["texture_size"])), laid
 
 
 def build():
@@ -201,15 +227,17 @@ def build():
     feet = footprints()
     new = [k for k in field().ITEMS if k not in states.UNUSED] + list(cut.MODELS)
     jobs = [(fam, k, feet) for fam, mod in families() for k, m in enumerate(mod.models()) if m.name not in new]
-    approved_icons = {}
+    approved_icons, laid = {}, {}
     with ProcessPoolExecutor() as pool:
-        for fam, name, made, icon, err, st in pool.map(field_one, new):
+        for fam, name, made, icon, err, st, rule in pool.map(field_one, new):
             files.update(made)
             approved_icons[name] = icon
             errors += err
-            if made:
+            if rule:
+                laid[name] = rule
+            if "tpmodels/%s.json" % name in made:
                 index.setdefault(fam, []).append(name)
-            stats.append(st)
+                stats.append(st)
         for fam, name, js, tex, icon, err, st in pool.map(bake_one, jobs, chunksize=2):
             if name in drawn:
                 errors.append(name + ": defined twice")
@@ -229,6 +257,7 @@ def build():
         files["textures/effect/%s.png" % name] = png(face)
     for s in effects.HAZE:                          # the one place alpha is not 0 or 255
         files["textures/effect/haze_%d.png" % s] = png(*effects.haze(s))
+    files["laying.json"] = (json.dumps(laid, indent=1) + "\n").encode()
     files["track.json"] = field().track_json().encode()                 # the rule and its one texture: field/TRACK.md
     files[field().TRACK_PNG] = raw(field().image(field().track.export()[1]))
     from models import ALIASES, SKIPPED

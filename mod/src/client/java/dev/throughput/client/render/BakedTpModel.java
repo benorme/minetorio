@@ -34,14 +34,148 @@ public final class BakedTpModel {
 	 * Positions in blocks, UVs in atlas space. {@code light} is what each corner
 	 * keeps of its brightness, null for all of it. {@code glass} is see-through.
 	 * {@code strip} is there if the texture runs along it, a frame being that much
-	 * of the atlas; {@code uv} is of the first frame.
+	 * of the atlas; {@code uv} is of the first frame. {@code full} means that nothing shows through it, and is only
+	 * found out for faces that may lie on a tile's border.
 	 */
 	public record BakedQuad(float[] pos, float[] uv, Direction face, boolean glow, int color, TpModel.@Nullable Strip strip, float @Nullable [] light,
-			boolean glass) {
+			boolean glass, boolean full) {
 		/** The colour of a corner, itself dimmed by {@code shade}. */
 		int color(int corner, float shade) {
 			float by = this.light == null ? shade : shade * this.light[corner];
 			return by == 1 ? this.color : shade(this.color, by);
+		}
+	}
+
+	/** The still faces of one tile, and which of them the next tile may hide. */
+	public static final class Cell {
+		private static final int PX = 32;
+		private static final int ROWS = 256;
+		static final Cell NONE = new Cell(EMPTY);
+
+		public final BakedQuad[] quads;
+		/** Per face, 0 or, if it lies on the border: 1 + side, then its first and last column and row, 8 bits each but for the side's 3 and the columns' 5. */
+		private final int[] edge;
+		/** Sides that have faces on them. */
+		final int sides;
+		/** Per side in the order north, east, south, west: for each row of pixels from the ground up, the columns that are solid. Columns count toward east or south. */
+		private final int[] @Nullable [] cover = new int[4][];
+
+		Cell(BakedQuad[] quads) {
+			this.quads = quads;
+			this.edge = new int[quads.length];
+			int sides = 0;
+
+			for (int i = 0; i < quads.length; i++) {
+				int side = side(quads[i]);
+
+				if (side >= 0) {
+					sides |= mark(i, side) ? 1 << side : 0;
+				}
+			}
+
+			this.sides = sides;
+		}
+
+		/** The side of the tile a face lies on and looks out of, or -1. */
+		private static int side(BakedQuad q) {
+			int side = switch (q.face) {
+			case NORTH -> 0;
+			case EAST -> 1;
+			case SOUTH -> 2;
+			case WEST -> 3;
+			default -> -1;
+			};
+
+			if (side < 0 || q.strip != null) {
+				return -1;
+			}
+
+			int axis = (side & 1) == 0 ? 2 : 0;
+			float at = side == 1 || side == 2 ? Scale.BLOCKS_PER_TILE : 0;
+
+			for (int k = axis; k < 12; k += 3) {
+				if (Math.abs(q.pos[k] - at) > LIFT * BLOCK * 1.5f) {
+					return -1;
+				}
+			}
+
+			return side;
+		}
+
+		private boolean mark(int i, int side) {
+			float[] p = this.quads[i].pos;
+			int along = (side & 1) == 0 ? 0 : 2;
+			float to = (float) PX / Scale.BLOCKS_PER_TILE;
+			float a0 = Math.min(Math.min(p[along], p[3 + along]), Math.min(p[6 + along], p[9 + along])) * to;
+			float a1 = Math.max(Math.max(p[along], p[3 + along]), Math.max(p[6 + along], p[9 + along])) * to;
+			float y0 = Math.min(Math.min(p[1], p[4]), Math.min(p[7], p[10])) * to;
+			float y1 = Math.max(Math.max(p[1], p[4]), Math.max(p[7], p[10])) * to;
+
+			// Only upright rectangles cover; a slanted one is neither hidden nor hides.
+			for (int k = 0; k < 12; k += 3) {
+				float a = p[k + along] * to;
+				float y = p[k + 1] * to;
+
+				if (Math.min(a - a0, a1 - a) > 0.01f || Math.min(y - y0, y1 - y) > 0.01f) {
+					return false;
+				}
+			}
+
+			if (this.quads[i].full && !this.quads[i].glass) {
+				int c0 = Math.max(0, (int) Math.ceil(a0 - 0.01f));
+				int c1 = Math.min(PX, (int) Math.floor(a1 + 0.01f));
+				int r1 = Math.min(ROWS, (int) Math.floor(y1 + 0.01f));
+
+				if (this.cover[side] == null) {
+					this.cover[side] = new int[ROWS];
+				}
+
+				for (int r = Math.max(0, (int) Math.ceil(y0 - 0.01f)); r < r1 && c1 > c0; r++) {
+					this.cover[side][r] |= columns(c0, c1);
+				}
+			}
+
+			int c0 = (int) Math.floor(a0 + 0.01f);
+			int c1 = (int) Math.ceil(a1 - 0.01f);
+			int r0 = (int) Math.floor(y0 + 0.01f);
+			int r1 = (int) Math.ceil(y1 - 0.01f);
+
+			if (c0 < 0 || c1 > PX || r0 < 0 || r1 > ROWS || c1 <= c0 || r1 <= r0) {
+				return false;
+			}
+
+			this.edge[i] = side + 1 | c0 << 3 | c1 - 1 << 8 | r0 << 13 | r1 - 1 << 21;
+			return true;
+		}
+
+		private static int columns(int from, int to) {
+			return (int) ((1L << to) - (1L << from));
+		}
+
+		/** Whether the tile next to it, given for each side that has faces on it, covers a face altogether. */
+		boolean hidden(int i, Cell[] beside) {
+			int e = this.edge[i];
+
+			if (e == 0) {
+				return false;
+			}
+
+			int side = (e & 7) - 1;
+			int[] solid = beside[side] == null ? null : beside[side].cover[side ^ 2];
+
+			if (solid == null) {
+				return false;
+			}
+
+			int want = columns(e >> 3 & 31, (e >> 8 & 31) + 1);
+
+			for (int r = e >> 13 & 255; r <= (e >> 21 & 255); r++) {
+				if ((solid[r] & want) != want) {
+					return false;
+				}
+			}
+
+			return true;
 		}
 	}
 
@@ -64,7 +198,7 @@ public final class BakedTpModel {
 	/** Blocks to a model unit: how big models are drawn. */
 	static final float BLOCK = (float) Scale.BLOCKS_PER_TILE / ModelBox.UNITS;
 	/** How far off, of full brightness, the light of a face may be anywhere before it is cut finer. */
-	public static final float TOLERANCE = 0.1f;
+	public static final float TOLERANCE = 0.2f;
 	/** Still faces that reach further out of the footprint than this, in units, are left to a group: the game hides a chunk's mesh when the chunk is out of sight. */
 	private static final float REACH = 12;
 	private static final int MOST_CUTS = 10;
@@ -84,7 +218,7 @@ public final class BakedTpModel {
 	/** Shape to static faces, cut and lit, in units in the model's own space. */
 	private final ConcurrentHashMap<Integer, List<BakedQuad>> shapes = new ConcurrentHashMap<>();
 	/** (shape, dir) to quads per tile, row by row of the turned footprint. */
-	private final ConcurrentHashMap<Integer, BakedQuad[][]> poses = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<Integer, Cell[]> poses = new ConcurrentHashMap<>();
 
 	BakedTpModel(TpModel model, Function<Identifier, TextureAtlasSprite> sprites) {
 		this.model = model;
@@ -217,7 +351,7 @@ public final class BakedTpModel {
 			pos[i] += n[i % 3] * LIFT * BLOCK;
 		}
 
-		return new BakedQuad(pos, q.uv, q.face, q.glow, q.color, q.strip, q.light, q.glass);
+		return new BakedQuad(pos, q.uv, q.face, q.glow, q.color, q.strip, q.light, q.glass, q.full);
 	}
 
 	private boolean outside(TpModel.Quad q) {
@@ -238,13 +372,18 @@ public final class BakedTpModel {
 
 	/** Static quads of one tile, relative to that tile. */
 	public BakedQuad[] cell(int shape, int faces, int cellX, int cellZ) {
+		return tile(shape, faces, cellX, cellZ).quads;
+	}
+
+	/** The same with what is needed to leave out those the next tile hides. */
+	public Cell tile(int shape, int faces, int cellX, int cellZ) {
 		int dir = faces + this.model.turn();
 		// As in the core: only due east and west lie sideways.
 		int w = (dir & 7) != 4 ? this.model.w() : this.model.h();
 		int h = (dir & 7) != 4 ? this.model.h() : this.model.w();
 
 		if (cellX < 0 || cellZ < 0 || cellX >= w || cellZ >= h) {
-			return EMPTY;
+			return Cell.NONE;
 		}
 
 		return this.poses.computeIfAbsent((shape & 0xFFFF) << 4 | dir & 15, k -> pose(shape, dir & 15, w, h))[cellZ * w + cellX];
@@ -369,25 +508,26 @@ public final class BakedTpModel {
 		// Full light does not bend, so the lit texels need one piece, just around them.
 		if (q.light() != null && lights) {
 			float[] at = q.light().at();
-			out.add(piece(q, q.light().uv(), this.sprites.apply(q.light().texture()), at[0], at[1], at[2], at[3], null, true, false, LIFT));
+			out.add(piece(q, q.light().uv(), this.sprites.apply(q.light().texture()), at[0], at[1], at[2], at[3], null, true, false, false, LIFT));
 		}
 
 		Float[] s = across.toArray(Float[]::new);
 		Float[] t = down.toArray(Float[]::new);
 		TextureAtlasSprite base = this.sprites.apply(q.texture());
+		boolean border = tiles && borders(q);
 
 		for (int j = 0; j + 1 < t.length; j++) {
 			for (int i = 0; i + 1 < s.length; i++) {
 				// A face of nothing but glass has no solid side to draw.
 				if (q.glass() == null || shows(base, q, s[i], t[j], s[i + 1], t[j + 1])) {
-					out.add(piece(q, q.uv(), base, s[i], t[j], s[i + 1], t[j + 1], field, q.glow(), false, 0));
+					out.add(piece(q, q.uv(), base, s[i], t[j], s[i + 1], t[j + 1], field, q.glow(), false, border && !holes(base, q, s[i], t[j], s[i + 1], t[j + 1]), 0));
 				}
 
 				if (q.glass() != null) {
 					TextureAtlasSprite pane = this.sprites.apply(q.glass());
 
 					if (shows(pane, q, s[i], t[j], s[i + 1], t[j + 1])) {
-						out.add(piece(q, q.uv(), pane, s[i], t[j], s[i + 1], t[j + 1], field, false, true, LIFT));
+						out.add(piece(q, q.uv(), pane, s[i], t[j], s[i + 1], t[j + 1], field, false, true, false, LIFT));
 					}
 				}
 			}
@@ -477,8 +617,30 @@ public final class BakedTpModel {
 		return Math.abs(a + (b - a) * y - f.at(s, t));
 	}
 
+	/** Whether a face is upright and lies along a border between tiles. */
+	private static boolean borders(TpModel.Quad q) {
+		for (int axis = 0; axis < 3; axis += 2) {
+			float a = q.pos()[axis];
+
+			if (Math.abs(a - Math.round(a / ModelBox.UNITS) * ModelBox.UNITS) < 1e-3f && a == q.pos()[3 + axis] && a == q.pos()[6 + axis] && a == q.pos()[9 + axis]) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/** Whether any texel of a piece of a face is there at all in the first picture of a sprite. */
 	private static boolean shows(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1) {
+		return any(sprite, q, s0, t0, s1, t1, false);
+	}
+
+	/** Whether any is not. */
+	private static boolean holes(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1) {
+		return any(sprite, q, s0, t0, s1, t1, true);
+	}
+
+	private static boolean any(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1, boolean clear) {
 		SpriteContents c = sprite.contents();
 		float u0 = q.uv()[0] + (q.uv()[6] - q.uv()[0]) * s0;
 		float u1 = q.uv()[0] + (q.uv()[6] - q.uv()[0]) * s1;
@@ -489,7 +651,7 @@ public final class BakedTpModel {
 
 		for (int y = Math.max(0, (int) (Math.min(v0, v1) * c.height() + 1e-3f)); y < y1; y++) {
 			for (int x = Math.max(0, (int) (Math.min(u0, u1) * c.width() + 1e-3f)); x < x1; x++) {
-				if (!c.isTransparent(0, x, y)) {
+				if (c.isTransparent(0, x, y) == clear) {
 					return true;
 				}
 			}
@@ -500,7 +662,7 @@ public final class BakedTpModel {
 
 	/** Part of a face, still in units; {@code uv} are those of the whole face, or a part's own least and greatest. */
 	private static BakedQuad piece(TpModel.Quad q, float[] uvs, TextureAtlasSprite sprite, float s0, float t0, float s1, float t1, Darkness.@Nullable Field field,
-			boolean glow, boolean glass, float lift) {
+			boolean glow, boolean glass, boolean full, float lift) {
 		float[] s = {s0, s0, s1, s1};
 		float[] t = {t0, t1, t1, t0};
 		float[] light = null;
@@ -540,7 +702,7 @@ public final class BakedTpModel {
 		}
 
 		TpModel.Strip strip = q.strip() == null ? null : new TpModel.Strip((sprite.getV1() - sprite.getV0()) * q.strip().frame(), q.strip().frames(), q.strip().rate());
-		return new BakedQuad(pos, uv, q.face(), glow, q.color(), strip, turned, glass);
+		return new BakedQuad(pos, uv, q.face(), glow, q.color(), strip, turned, glass, full);
 	}
 
 	/** A value between the four corners, {@code k} of {@code size} to a corner. */
@@ -583,10 +745,10 @@ public final class BakedTpModel {
 			pos[i * 3 + 2] = (q.pos[i * 3 + 2] - z) * BLOCK;
 		}
 
-		return new BakedQuad(pos, q.uv, q.face, q.glow, q.color, q.strip, q.light, q.glass);
+		return new BakedQuad(pos, q.uv, q.face, q.glow, q.color, q.strip, q.light, q.glass, q.full);
 	}
 
-	private BakedQuad[][] pose(int shape, int dir, int w, int h) {
+	private Cell[] pose(int shape, int dir, int w, int h) {
 		int half = ModelBox.UNITS / 2;
 		// Exactly 0 or 1 for the main directions, or faces would stray off the grid.
 		float sin = (dir & 3) == 0 ? new int[] {0, 1, 0, -1}[dir >> 2] : (float) Math.sin(dir * Math.PI / 8);
@@ -616,10 +778,10 @@ public final class BakedTpModel {
 			int cx = Math.clamp((int) Math.floor((mx - n[0] * 0.1f) / ModelBox.UNITS), 0, w - 1);
 			int cz = Math.clamp((int) Math.floor((mz - n[2] * 0.1f) / ModelBox.UNITS), 0, h - 1);
 			BakedQuad turned = new BakedQuad(pos, q.uv, dir == 0 ? q.face : ModelBox.nearest(n[0], n[1], n[2]), q.glow, q.color, q.strip, q.light,
-					q.glass);
+					q.glass, q.full);
 			cells.get(cz * w + cx).add(moved(turned, cx * ModelBox.UNITS, cz * ModelBox.UNITS));
 		}
 
-		return cells.stream().map(c -> c.toArray(BakedQuad[]::new)).toArray(BakedQuad[][]::new);
+		return cells.stream().map(c -> new Cell(c.toArray(BakedQuad[]::new))).toArray(Cell[]::new);
 	}
 }

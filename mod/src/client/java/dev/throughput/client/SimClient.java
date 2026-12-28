@@ -2,6 +2,7 @@ package dev.throughput.client;
 
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
@@ -23,7 +24,12 @@ public interface SimClient {
 	 * Static entities of a sim chunk; per tile 1 + the index of what covers it, or
 	 * 0; and per tile 1 + the resource lying there, or 0.
 	 */
-	record Statics(ChunkData.Entity[] entities, short[] coverage, short[] ore, ChunkData.Wire[] wires, ChunkData.Rail[] rails) {
+	record Statics(ChunkData.Entity[] entities, short[] coverage, short[] ore, ChunkData.Wire[] wires, ChunkData.Rail[] rails,
+			@Nullable ChunkData ground) {
+		/** The tile lying at a place of this chunk, or {@code Layout.TILE_NONE}. */
+		public int tile(int x, int z) {
+			return this.ground == null ? Layout.TILE_NONE : this.ground.tile(x, z);
+		}
 	}
 
 	/** Prototype tables; the row index is the id. */

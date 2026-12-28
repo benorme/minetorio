@@ -56,6 +56,8 @@ public final class PlacesTour implements FabricClientGameTest {
 		place("reactors", "nuclear-reactor:4", "heat-exchanger", "heat-pipe");
 		place("turbines", "steam-turbine");
 		place("steam", "steam-engine", "boiler:2", "offshore-pump:2");
+		place("shore", "offshore-pump");
+		place("platform-edge", "asteroid-collector");
 		place("labs", "lab:2", "biolab:3");
 		place("robots", "roboport", "requester-chest", "passive-provider-chest");
 		place("wall", "stone-wall", "gun-turret:2", "laser-turret:2", "flamethrower-turret:2", "gate:4", "artillery-turret:3", "railgun-turret:3", "tesla-turret:3");
