@@ -4,8 +4,9 @@
 
 use crate::entity::Class;
 use crate::proto::stock;
-use crate::rail::{StockRow, TrackRow};
-use crate::rail_geom::Shape;
+use crate::inserter::polar;
+use crate::rail::{between, StockRow, TrackRow};
+use crate::rail_geom::{nearest, Shape, RAISED};
 use crate::rail_sched::TrainSchedule;
 use crate::surface::TileRect;
 use crate::world::World;
@@ -21,6 +22,11 @@ pub struct CarriageView {
     pub orientation: u16,
     /// 0 on the ground, 256 on elevated track.
     pub height: u16,
+    /// How the track runs under its front and its back joint, clockwise from
+    /// `orientation`: what its bogies turn by.
+    pub bogies: [i16; 2],
+    /// How much its front points up, 65536 per turn.
+    pub tilt: i16,
     /// Speed towards its own front, 2^24 per tile per tick.
     pub speed: i32,
     /// A constant of `proto::stock`.
@@ -82,11 +88,19 @@ impl World {
         let net = &self.rails.nets[s];
         let entity = *net.trains.get(t.idx())?.cars.get(k)?;
         let c = &self.rails.stock[self.stock_row(entity)?];
-        let at = self.carriage_shown(s, t, k)?;
+        let [a, b] = self.joints_shown(s, t, k)?;
         let v = net.rail.train_speed(t);
-        let (turn, speed) = if c.forward { (0, v) } else { (1 << 15, -v) };
-        let orientation = at.heading.wrapping_add(turn);
-        Some(CarriageView { entity, pos: at.pos, orientation, height: at.height, speed, kind: c.kind })
+        let (front, back, turn, speed) = if c.forward { (a, b, 0, v) } else { (b, a, 1 << 15, -v) };
+        let at = between(&front, &back);
+        let bogies = [front, back].map(|j| j.heading.wrapping_add(turn).wrapping_sub(at.heading) as i16);
+        let climb = (front.height as i32 - back.height as i32) * RAISED;
+        let tilt = if climb == 0 {
+            0
+        } else {
+            let (x, y) = ((front.pos.x - back.pos.x) as f64, (front.pos.y - back.pos.y) as f64);
+            polar(Pos::new(climb, -nearest(f64::sqrt(x * x + y * y)))).0 as i16
+        };
+        Some(CarriageView { entity, pos: at.pos, orientation: at.heading, height: at.height, bogies, tilt, speed, kind: c.kind })
     }
 
     /// Where a carriage is now, as it is shown.

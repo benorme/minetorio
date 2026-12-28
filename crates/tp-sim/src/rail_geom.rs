@@ -173,50 +173,69 @@ pub fn point_on(ends: &[RailEnd; 2], len: u32, offset: u32) -> Spot {
     }
 }
 
+/// How much higher elevated track lies, in tiles: what is shown, no more.
+pub const RAISED: i32 = 3;
 /// Steps of the tables below, even in distance.
 const STEPS: usize = 40;
+type Line = [(i32, i32, i32); STEPS + 1];
 
 /// The approved line of track, from `art/field/track.json` (a test compares
-/// them), in sixteenths of a unit from the first end: x and y of a curve that
-/// comes in northwards and bends west, height and y of a ramp that climbs north.
+/// them), in sixteenths of a unit from the first end: x, y and heading of a curve
+/// that comes in northwards and bends west; height, y and 0 of a ramp that climbs north.
 #[rustfmt::skip]
-const CURVE_A_LINE: [(i32, i32); STEPS + 1] = [
-    (0, 0), (0, -527), (-2, -1055), (-6, -1582), (-13, -2110), (-23, -2637), (-37, -3164), (-55, -3692),
-    (-77, -4218), (-104, -4745), (-136, -5272), (-173, -5798), (-216, -6324), (-264, -6849), (-318, -7373),
-    (-378, -7897), (-445, -8421), (-518, -8943), (-597, -9465), (-683, -9985), (-775, -10504), (-874, -11022),
-    (-980, -11539), (-1093, -12054), (-1213, -12568), (-1340, -13080), (-1475, -13590), (-1616, -14098),
-    (-1764, -14604), (-1919, -15108), (-2082, -15610), (-2252, -16109), (-2429, -16606), (-2613, -17101),
-    (-2804, -17592), (-3002, -18081), (-3207, -18567), (-3419, -19050), (-3638, -19530), (-3863, -20007),
-    (-4096, -20480),
+const CURVE_A_LINE: Line = [
+    (0, 0, 0), (0, -527, -20), (-2, -1055, -56), (-6, -1582, -105), (-13, -2110, -164), (-23, -2637, -233),
+    (-37, -3164, -310), (-55, -3692, -394), (-77, -4218, -485), (-104, -4745, -582), (-136, -5272, -683),
+    (-173, -5798, -790), (-216, -6324, -901), (-264, -6849, -1015), (-318, -7373, -1134), (-378, -7897, -1256),
+    (-445, -8421, -1380), (-518, -8943, -1508), (-597, -9465, -1638), (-683, -9985, -1771),
+    (-775, -10504, -1906), (-874, -11022, -2043), (-980, -11539, -2182), (-1093, -12054, -2323),
+    (-1213, -12568, -2465), (-1340, -13080, -2608), (-1475, -13590, -2753), (-1616, -14098, -2899),
+    (-1764, -14604, -3046), (-1919, -15108, -3194), (-2082, -15610, -3343), (-2252, -16109, -3492),
+    (-2429, -16606, -3641), (-2613, -17101, -3791), (-2804, -17592, -3940), (-3002, -18081, -4090),
+    (-3207, -18567, -4240), (-3419, -19050, -4390), (-3638, -19530, -4539), (-3863, -20007, -4688),
+    (-4096, -20480, -4836),
 ];
 #[rustfmt::skip]
-const CURVE_B_LINE: [(i32, i32); STEPS + 1] = [
-    (0, 0), (-232, -459), (-469, -916), (-710, -1371), (-955, -1823), (-1204, -2273), (-1457, -2721),
-    (-1715, -3166), (-1977, -3609), (-2243, -4049), (-2514, -4487), (-2788, -4922), (-3067, -5354),
-    (-3349, -5784), (-3636, -6211), (-3927, -6636), (-4221, -7058), (-4520, -7477), (-4822, -7893),
-    (-5128, -8306), (-5438, -8717), (-5752, -9125), (-6069, -9530), (-6390, -9932), (-6714, -10332),
-    (-7042, -10728), (-7373, -11122), (-7707, -11513), (-8044, -11902), (-8384, -12288), (-8728, -12671),
-    (-9074, -13052), (-9423, -13430), (-9774, -13806), (-10127, -14179), (-10483, -14551), (-10841, -14921),
-    (-11201, -15288), (-11562, -15655), (-11925, -16020), (-12288, -16384),
+const CURVE_B_LINE: Line = [
+    (0, 0, -4836), (-232, -459, -4933), (-469, -916, -5031), (-710, -1371, -5129), (-955, -1823, -5228),
+    (-1204, -2273, -5326), (-1457, -2721, -5425), (-1715, -3166, -5524), (-1977, -3609, -5622),
+    (-2243, -4049, -5721), (-2514, -4487, -5820), (-2788, -4922, -5919), (-3067, -5354, -6017),
+    (-3349, -5784, -6115), (-3636, -6211, -6213), (-3927, -6636, -6311), (-4221, -7058, -6408),
+    (-4520, -7477, -6504), (-4822, -7893, -6600), (-5128, -8306, -6695), (-5438, -8717, -6790),
+    (-5752, -9125, -6883), (-6069, -9530, -6976), (-6390, -9932, -7067), (-6714, -10332, -7157),
+    (-7042, -10728, -7245), (-7373, -11122, -7332), (-7707, -11513, -7417), (-8044, -11902, -7500),
+    (-8384, -12288, -7580), (-8728, -12671, -7658), (-9074, -13052, -7733), (-9423, -13430, -7805),
+    (-9774, -13806, -7873), (-10127, -14179, -7937), (-10483, -14551, -7996), (-10841, -14921, -8050),
+    (-11201, -15288, -8098), (-11562, -15655, -8138), (-11925, -16020, -8170), (-12288, -16384, -8192),
 ];
 #[rustfmt::skip]
-const RAMP_LINE: [(i32, i32); STEPS + 1] = [
-    (0, 0), (7, -1672), (28, -3343), (64, -5011), (113, -6677), (177, -8338), (254, -9994), (345, -11644),
-    (449, -13286), (566, -14921), (696, -16547), (831, -18169), (967, -19791), (1102, -21413), (1237, -23035),
-    (1372, -24657), (1507, -26279), (1642, -27902), (1778, -29524), (1913, -31146), (2048, -32768),
-    (2183, -34390), (2318, -36012), (2454, -37634), (2589, -39257), (2724, -40879), (2859, -42501),
-    (2994, -44123), (3129, -45745), (3265, -47367), (3400, -48989), (3530, -50615), (3647, -52250),
-    (3751, -53892), (3842, -55542), (3919, -57198), (3983, -58859), (4032, -60525), (4068, -62193),
-    (4089, -63864), (4096, -65536),
+const RAMP_LINE: Line = [
+    (0, 0, 0), (7, -1672, 0), (28, -3343, 0), (64, -5011, 0), (113, -6677, 0), (177, -8338, 0), (254, -9994, 0),
+    (345, -11644, 0), (449, -13286, 0), (566, -14921, 0), (696, -16547, 0), (831, -18169, 0), (967, -19791, 0),
+    (1102, -21413, 0), (1237, -23035, 0), (1372, -24657, 0), (1507, -26279, 0), (1642, -27902, 0),
+    (1778, -29524, 0), (1913, -31146, 0), (2048, -32768, 0), (2183, -34390, 0), (2318, -36012, 0),
+    (2454, -37634, 0), (2589, -39257, 0), (2724, -40879, 0), (2859, -42501, 0), (2994, -44123, 0),
+    (3129, -45745, 0), (3265, -47367, 0), (3400, -48989, 0), (3530, -50615, 0), (3647, -52250, 0),
+    (3751, -53892, 0), (3842, -55542, 0), (3919, -57198, 0), (3983, -58859, 0), (4032, -60525, 0),
+    (4068, -62193, 0), (4089, -63864, 0), (4096, -65536, 0),
 ];
 
-/// Where a point `offset` units from the first end is *shown*, and its height:
-/// on the line the track is drawn along, by share of the distance. Straight
-/// track is the same line as [`point_on`]; curves differ by up to 18 units
-/// beside it. Nothing of the state may come from here: which tiles a wagon or a
-/// curve covers, what couples and what crosses all follow `point_on`.
-pub fn shown_on(ends: &[RailEnd; 2], len: u32, offset: u32) -> (Pos, u16) {
+/// Headings of the first four of the sixteen directions: odd ones run at 1:2.
+const HEADINGS: [u16; 4] = [0, 4836, 8192, 11548];
+
+/// Where a point `offset` units from the first end is *shown*: on the line the
+/// track is drawn along, by share of the distance. Straight track is the same
+/// line as [`point_on`]; curves differ by up to 18 units beside it. Nothing of
+/// the state may come from here: which tiles a wagon or a curve covers, what
+/// couples and what crosses all follow `point_on`.
+pub fn shown_on(ends: &[RailEnd; 2], len: u32, offset: u32) -> Spot {
     let [a, b] = ends;
+    let (len, offset) = (len.max(1) as i64, offset.min(len) as i64);
+    // Rounded with halves away from zero, so that turned and mirrored track is exactly that.
+    let mix = |p: i32, q: i32, part: i64, unit: i64| {
+        let (v, one) = (p as i64 * len + (q - p) as i64 * part, unit * len);
+        ((v.abs() + one / 2) / one * v.signum()) as i32
+    };
     // How far it bends, in sixteenths clockwise.
     let bend = (b.dir.0.wrapping_sub(a.dir.0) + 8) & 15;
     let (table, base) = match (bend, a.dir.0 & 1) {
@@ -225,26 +244,30 @@ pub fn shown_on(ends: &[RailEnd; 2], len: u32, offset: u32) -> (Pos, u16) {
         (15, _) => (&CURVE_B_LINE, 7),
         (1, _) => (&CURVE_B_LINE, 9),
         _ => {
-            let at = point_on(ends, len, offset);
-            return (at.pos, at.height);
+            return Spot {
+                pos: Pos::new(a.pos.x + mix(0, b.pos.x - a.pos.x, offset, 1), a.pos.y + mix(0, b.pos.y - a.pos.y, offset, 1)),
+                heading: HEADINGS[b.dir.0 as usize & 3].wrapping_add((b.dir.0 as u16 >> 2) << 14),
+                height: a.layer as u16 * 256,
+            }
         }
     };
-    let (len, along) = (len.max(1) as i64, offset.min(len) as i64 * STEPS as i64);
+    let along = offset * STEPS as i64;
     let (k, part) = ((along / len) as usize, along % len);
     let (p, q) = (table[k], table[(k + 1).min(STEPS)]);
-    // To whole units, halves away from zero, so that turned and mirrored track is exactly that.
-    let mix = |p: i32, q: i32| {
-        let (v, one) = (p as i64 * len + (q - p) as i64 * part, 16 * len);
-        ((v.abs() + one / 2) / one * v.signum()) as i32
+    let (x, y, turn) = (mix(p.0, q.0, part, 16), mix(p.1, q.1, part, 16), mix(p.2, q.2, part, 1));
+    let level = a.layer as i32 * 256;
+    let (x, height, turn) = match bend {
+        0 => (0, x, turn),
+        1 => (-x, level, -turn),
+        _ => (x, level, turn),
     };
-    let (x, y) = (mix(p.0, q.0), mix(p.1, q.1));
-    let (x, height) = match bend {
-        0 => (0, x),
-        1 => (-x, a.layer as i32 * 256),
-        _ => (x, a.layer as i32 * 256),
-    };
-    let by = turned(Pos::new(x, y), Dir(a.dir.0.wrapping_sub(base) & 12));
-    (Pos::new(a.pos.x + by.x, a.pos.y + by.y), height as u16)
+    let quarter = Dir(a.dir.0.wrapping_sub(base) & 12);
+    let by = turned(Pos::new(x, y), quarter);
+    Spot {
+        pos: Pos::new(a.pos.x + by.x, a.pos.y + by.y),
+        heading: (turn as u16).wrapping_add((quarter.0 as u16) << 12),
+        height: height as u16,
+    }
 }
 
 #[cfg(test)]
@@ -314,19 +337,27 @@ mod tests {
                     let k = (at as usize).min(STEPS - 1);
                     let v = |i: usize| line[5 * k + i] + (line[5 * k + 5 + i] - line[5 * k + i]) * (at - k as f64);
                     let ((x, y), up) = (turn(v(0), v(2)), v(1) * 8.0 / 3.0);
-                    let (pos, height) = shown_on(&ends, len, offset);
+                    let Spot { pos, height, heading } = shown_on(&ends, len, offset);
                     let off = [x * 8.0 - pos.x as f64, y * 8.0 - pos.y as f64, up - height as f64];
                     worst = off.iter().fold(worst, |w, d| w.max(d.abs()));
                     assert!(worst < 1.2, "{kind} {dir}+{quarter} at {offset}: {off:?}");
+                    // Headings in the export pass through 360.
+                    let h = |i: usize| line[5 * (k + i) + 3];
+                    let h = h(0) + ((h(1) - h(0) + 540.0) % 360.0 - 180.0) * (at - k as f64) + if flip { 180.0 } else { 0.0 };
+                    let want = (h / 360.0 * 65536.0) as i64 as u16;
+                    let far = want.wrapping_add((quarter as u16) << 12).wrapping_sub(heading) as i16;
+                    assert!(far.abs() < 8, "{kind} {dir}+{quarter} at {offset}: heading {far} off");
                     // Never far from where the state has it, and it meets its ends.
                     let state = point_on(&ends, len, offset);
                     assert!((state.pos.x - pos.x).abs().max((state.pos.y - pos.y).abs()) <= 18);
                     assert!((state.height as i32 - height as i32).abs() <= 6);
                 }
-                assert_eq!([0, len].map(|o| shown_on(&ends, len, o)), ends.map(|e| (e.pos, e.layer as u16 * 256)));
+                let at = [0, len].map(|o| shown_on(&ends, len, o));
+                assert_eq!(at.map(|a| (a.pos, a.height)), ends.map(|e| (e.pos, e.layer as u16 * 256)));
             }
         }
         assert_eq!(rows, SHAPES.len());
+        assert_eq!((numbers(export, "\"raised\":")[0], numbers(export, "\"pixels_per_tile\":")[0]), (RAISED as f64 * 32.0, 32.0));
         println!("at most {worst:.2} units from the export");
     }
 
@@ -337,7 +368,7 @@ mod tests {
                 let Some((ends, len)) = shape(kind, false, Dir(dir)) else { continue };
                 let plan = if kind == track::RAMP { 4096.0 / len as f64 } else { 1.0 };
                 for i in 0..len / 64 {
-                    let (a, b) = (shown_on(&ends, len, i * 64).0, shown_on(&ends, len, i * 64 + 64).0);
+                    let (a, b) = (shown_on(&ends, len, i * 64).pos, shown_on(&ends, len, i * 64 + 64).pos);
                     let went = (((a.x - b.x) as f64).powi(2) + ((a.y - b.y) as f64).powi(2)).sqrt();
                     assert!((went - 64.0 * plan).abs() < 3.0, "{kind} {dir} at {i}: {went}");
                 }

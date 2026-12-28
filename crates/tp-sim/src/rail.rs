@@ -490,16 +490,20 @@ impl World {
     /// Middle of a carriage, heading towards carriage 0.
     pub(crate) fn carriage_spot(&self, s: usize, t: TrainId, k: usize) -> Option<Spot> {
         let [front, back] = self.joints(s, t, k)?;
-        let at = |p| self.track_spot(s, p).map(|at| (at.pos, at.height));
-        Some(between(at(front)?, at(back)?))
+        Some(between(&self.track_spot(s, front)?, &self.track_spot(s, back)?))
     }
 
-    /// The same as it is shown, on the line the track is drawn along. For views
-    /// alone: see [`geom::shown_on`].
-    pub(crate) fn carriage_shown(&self, s: usize, t: TrainId, k: usize) -> Option<Spot> {
+    /// Its two joints as they are shown, on the line the track is drawn along,
+    /// both heading towards carriage 0. For views alone: see [`geom::shown_on`].
+    pub(crate) fn joints_shown(&self, s: usize, t: TrainId, k: usize) -> Option<[Spot; 2]> {
+        let at = |p: TrackPos| {
+            let (r, offset) = self.piece_at(s, p)?;
+            let mut at = geom::shown_on(&r.ends, r.len, offset);
+            at.heading = at.heading.wrapping_add((p.dir as u16) << 15);
+            Some(at)
+        };
         let [front, back] = self.joints(s, t, k)?;
-        let at = |p| self.piece_at(s, p).map(|(r, offset)| geom::shown_on(&r.ends, r.len, offset));
-        Some(between(at(front)?, at(back)?))
+        Some([at(front)?, at(back)?])
     }
 
     // --- fuel ---------------------------------------------------------------------
@@ -1321,12 +1325,13 @@ fn schedule_rails(s: &crate::rail_sched::TrainSchedule) -> impl Iterator<Item = 
 }
 
 /// The middle of a carriage from its two joints.
-pub(crate) fn between((a, up): (Pos, u16), (b, down): (Pos, u16)) -> Spot {
+pub(crate) fn between(front: &Spot, back: &Spot) -> Spot {
     let mid = |a: i32, b: i32| a + (b - a) / 2;
+    let (a, b) = (front.pos, back.pos);
     Spot {
         pos: Pos::new(mid(a.x, b.x), mid(a.y, b.y)),
         heading: crate::inserter::polar(Pos::new(a.x - b.x, a.y - b.y)).0,
-        height: ((up as u32 + down as u32) / 2) as u16,
+        height: ((front.height as u32 + back.height as u32) / 2) as u16,
     }
 }
 

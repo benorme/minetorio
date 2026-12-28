@@ -1931,7 +1931,7 @@ fn rail_yard() -> World {
 #[test]
 fn trains_and_signals_in_the_sections() {
     let mut v = Watched::new(rail_yard(), aim(1, 0, 3, 0));
-    let (mut moved, mut states, mut chunks) = (0, std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    let (mut moved, mut bends, mut states, mut chunks) = (0, 0, std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
     let mut last: std::collections::BTreeMap<u32, (i32, i32)> = Default::default();
     for _ in 0..3000 {
         v.step(); // which also checks signals and versions
@@ -1941,6 +1941,10 @@ fn trains_and_signals_in_the_sections() {
                 let (id, x, z, speed) = (u32_at(r, 0), u32_at(r, 8) as i32, u32_at(r, 12) as i32, u16_at(r, 18) as i16);
                 let c = v.real.world.carriage(EntityId(id)).unwrap();
                 assert_eq!((c.pos, c.orientation), (Pos::new(x, z), u16_at(r, 16)));
+                assert_eq!([c.bogies[0], c.bogies[1], c.tilt], [24, 26, 28].map(|at| u16_at(r, at) as i16));
+                // On level track; a quarter turn of the approved line gives at most 2309.
+                assert!(c.tilt == 0 && c.bogies.iter().all(|b| b.abs() < 2320), "{:?}", c.bogies);
+                bends += (c.bogies[0].abs() > 400) as u32;
                 assert_eq!(c.pos.chunk(), s.chunk);
                 let train = v.real.world.train_view(EntityId(id)).unwrap();
                 assert_eq!(u32_at(r, 4), train.cars[0].0);
@@ -1961,7 +1965,7 @@ fn trains_and_signals_in_the_sections() {
         assert_eq!(now.len(), 3);
         last = now;
     }
-    assert!(moved > 3000 && chunks.len() > 3, "{moved} {chunks:?}");
+    assert!(moved > 3000 && bends > 100 && chunks.len() > 3, "{moved} {bends} {chunks:?}");
     assert!(states.contains(&SIGNAL_CLOSED) && states.contains(&SIGNAL_OPEN), "{states:?}");
 
     // Every joint of the closed loop joins two ends that face each other.
@@ -2017,7 +2021,7 @@ fn track_is_listed_where_it_lies(w: &World) -> (usize, usize) {
         let mut touched = std::collections::BTreeSet::new();
         for i in 0..=len / 16 + 1 {
             // Where the state has it, and where it is drawn.
-            for p in [point_on(&ends, len, i * 16).pos, shown_on(&ends, len, i * 16).0] {
+            for p in [point_on(&ends, len, i * 16).pos, shown_on(&ends, len, i * 16).pos] {
                 // More than the slanted strip itself covers.
                 for (x, y) in [(-FX, -FX), (FX - 1, -FX), (-FX, FX - 1), (FX - 1, FX - 1)] {
                     touched.insert(Pos::new(p.x + x, p.y + y).chunk());

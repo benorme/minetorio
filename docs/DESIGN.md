@@ -492,7 +492,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 5)
+## 12. C ABI (`tp-ffi`, version 6)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -810,6 +810,7 @@ have been waiting since before tick 0.
 is *shown* on the line the track is drawn along, `shown_on`: integers taken from
 `art/field/track.json`, read by share of the distance, at most 18/256 tile beside the other. Only
 `World::carriage` and `visit_carriages` use it, so no state, checksum or snapshot depends on it.
+A view also has the track's angle at both joints, for the bogies, and the carriage's tilt.
 Berths, coupling, snapping a placed carriage, level crossings and the tiles under track keep
 `point_on`. Measured on the real factory, giving them the shown line too would change none of its
 18,648 berth tiles and 124 crossings, and one to three tiles under 841 of its 28,078 pieces, which
