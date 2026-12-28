@@ -16,9 +16,13 @@ import org.jspecify.annotations.Nullable;
 /** The core's prototype tables, read once per world. Row index is the id. */
 public final class Protos {
 	/** {@code art} is what it is drawn as if somebody put it down, or null if it is natural: see {@link Laid}. */
-	public record TileProto(String name, int ground, @Nullable String art) {
-		TileProto(String name, int ground) {
-			this(name, ground, Laid.art(name));
+	public record TileProto(String name, int ground, @Nullable String art, long mask) {
+		public TileProto(String name, int ground, @Nullable String art) {
+			this(name, ground, art, 0);
+		}
+
+		TileProto(String name, int ground, long mask) {
+			this(name, ground, Laid.art(name), mask);
 		}
 	}
 
@@ -31,9 +35,9 @@ public final class Protos {
 
 	/** {@code entityClass} is a {@code Layout.CLASS_*}; {@code variant} a {@code Layout.BELT_*} for belts. */
 	public record EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
-			int variant, int filterSlots) {
+			int variant, int filterSlots, long mask) {
 		public EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories) {
-			this(name, w, h, height, flags, entityClass, moduleSlots, categories, 0, 0);
+			this(name, w, h, height, flags, entityClass, moduleSlots, categories, 0, 0, 0);
 		}
 
 		public boolean is(int flag) {
@@ -122,10 +126,10 @@ public final class Protos {
 	public final int baseQuality;
 
 	public Protos(NativeWorld w) {
-		this.tiles = rows(w.protoTable(Layout.TABLE_TILES), (n, s) -> new TileProto(n, u8(s, 0)));
+		this.tiles = rows(w.protoTable(Layout.TABLE_TILES), (n, s) -> new TileProto(n, u8(s, 0), mask(s, 1)));
 		this.items = rows(w.protoTable(Layout.TABLE_ITEMS), (n, s) -> new ItemProto(n, s.get(Layout.I32, 0), id16(s, 4), u8(s, 6)));
 		this.entities = rows(w.protoTable(Layout.TABLE_ENTITIES), (n, s) -> new EntityProto(n, u8(s, 0), u8(s, 1), u8(s, 2), u8(s, 3), u8(s, 4),
-				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16))));
+				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16)), mask(s, 18)));
 		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4),
 				s.get(Layout.I32, 8), s.get(Layout.I32, 12)));
 		this.fluids = rows(w.protoTable(Layout.TABLE_FLUIDS), (n, s) -> new FluidProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));
@@ -160,6 +164,11 @@ public final class Protos {
 
 	private static int u8(MemorySegment s, long o) {
 		return Byte.toUnsignedInt(s.get(ValueLayout.JAVA_BYTE, o));
+	}
+
+	/** Layers of collision; a core that does not tell them, such as the synthetic one, has none. */
+	private static long mask(MemorySegment s, long o) {
+		return s.byteSize() < o + 8 ? 0 : s.get(Layout.I64, o);
 	}
 
 	private static int id16(MemorySegment s, long o) {
@@ -260,6 +269,11 @@ public final class Protos {
 
 	public int signalQuality(int id) {
 		return id < 0 || this.ranked.isEmpty() ? this.baseQuality : this.ranked.get(id % this.ranked.size());
+	}
+
+	/** Whether the ground of a tile bears such a machine: they must have no layer of collision in common. */
+	public boolean carries(int tile, EntityProto p) {
+		return tile < 0 || tile >= this.tiles.size() || (this.tiles.get(tile).mask() & p.mask()) == 0;
 	}
 
 	public @Nullable EntityProto entity(int id) {

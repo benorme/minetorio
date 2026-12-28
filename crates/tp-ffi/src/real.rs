@@ -249,7 +249,10 @@ impl Core for Real {
     fn table(&self, kind: u32) -> Option<Vec<u8>> {
         let p = self.world.protos();
         Some(match kind {
-            TABLE_TILES => table(rows(&p.tiles), |w, _, t| w.u8(ground(t.ground))),
+            TABLE_TILES => table(rows(&p.tiles), |w, _, t| {
+                w.u8(ground(t.ground));
+                w.u64(t.mask);
+            }),
             TABLE_ITEMS => table(rows(&p.items), |w, _, i| {
                 w.u32(i.stack_size);
                 w.u16(i.places.0);
@@ -280,6 +283,7 @@ impl Core for Real {
                     _ => 0,
                 });
                 w.u16(if let EntityData::Inserter { filter_slots, .. } = e.data { filter_slots } else { 0 });
+                w.u64(e.mask);
             }),
             TABLE_SURFACES => {
                 let row = |i| {

@@ -676,7 +676,7 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     ents.sort_by(|a, b| a.0.cmp(&b.0));
     let mut items = rows(&p.items);
     let first = items.len();
-    for (i, name) in ["bench-mid", "crate", "kiln", "trough", "vault"].iter().enumerate() {
+    for (i, name) in ["bench-mid", "crate", "kiln", "slatway", "trough", "vault"].iter().enumerate() {
         let at = ents.iter().position(|e| e.0 == *name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
         ents[at].1.mined = vec![(ItemId((first + i) as u16), 1)];
@@ -1035,6 +1035,18 @@ fn tables_have_every_row() {
         }
     }
     assert_eq!(w.query(|w, b, n| unsafe { tp_proto_table(w, 99, b, n) }), Err(E_ARG));
+    // What bears what is the last field of both rows.
+    let masks = |kind| {
+        let (t, mut o, mut out) = (w.table(kind), 4, vec![]);
+        while o < t.len() {
+            o += 2 + u16_at(&t, o) as usize;
+            out.push(u64_at(&t, o - 8));
+        }
+        out
+    };
+    assert_eq!(masks(TABLE_TILES), p.tiles.iter().map(|t| t.1.mask).collect::<Vec<_>>());
+    assert_eq!(masks(TABLE_ENTITIES), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
+    assert!(masks(TABLE_TILES).iter().any(|m| *m != 0) && masks(TABLE_ENTITIES).iter().any(|m| *m != 0));
 }
 
 #[test]

@@ -13,12 +13,7 @@ import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
-import dev.throughput.sim.PlacePayload;
-import dev.throughput.world.Bodies;
-import dev.throughput.world.Gallery;
-import dev.throughput.world.Obstacles;
 import dev.throughput.world.Scale;
-import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Volume;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -32,13 +27,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.BlockOutlineRenderState;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -46,26 +35,23 @@ import net.minecraft.world.phys.shapes.Shapes;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Looking at machines and placing them. Reads the static cache, asks the server
- * for every change, and alters nothing itself. Client thread.
+ * Looking at machines, and the outlines of them and of what is about to be built
+ * ({@link Placing}). Reads the static cache, asks the server for every change, and
+ * alters nothing itself. Client thread.
  */
 public final class Interaction {
 	public static final KeyMapping ROTATE = new KeyMapping("key.throughput.rotate", InputConstants.KEY_R,
 			KeyMapping.Category.register(Throughput.id("factory")));
 	private static final int CLEAR = 0xFFE0A030;
 	private static final int BLOCKED = 0xFFC03028;
+	/** What has been asked for and is not there yet. */
+	private static final int ASKED = 0x80E0A030;
 	/** Around the machine looked at: as faint as the game's own outline. */
 	private static final int HOVER = 0x66000000;
 	private static final int HOVER_STRONG = 0xFF57FFE1;
 
-	/** Where the item in hand would be built. Centre in 1/256 tile; {@code y} is the lowest block. */
-	public record Ghost(int proto, int quality, int x, int y, int z, int dir, int w, int d, int height, boolean clear) {
-	}
-
 	/** What the player is looking at, refreshed every tick. */
 	private static @Nullable EntityDetail target;
-	/** Turns given to the item in hand before placing it. */
-	private static int turned;
 
 	private Interaction() {
 	}
@@ -77,7 +63,7 @@ public final class Interaction {
 		HudElementRegistry.addLast(Throughput.id("target"), Interaction::hud);
 		LevelRenderEvents.COLLECT_SUBMITS.register(Interaction::outline);
 		LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register(Interaction::hover);
-		Throughput.placer = Interaction::place;
+		Throughput.placer = Placing::place;
 	}
 
 	/** Null when the player is not looking at a machine. */
@@ -173,6 +159,8 @@ public final class Interaction {
 
 	/** Before the game handles the use key, which knows nothing of carriages. */
 	private static void use(Minecraft mc) {
+		Placing.begin(mc);
+
 		if (carriage >= 0 && mc.gui.screen() == null && ghost(mc) == null) {
 			while (mc.options.keyUse.consumeClick()) {
 				ClientPlayNetworking.send(new OpenPayload(carriage));
@@ -193,116 +181,25 @@ public final class Interaction {
 		carriage = view == null ? -1 : carriage(mc, view);
 		target = carriage >= 0 ? view.sim().detail(carriage) : e == null ? null : view.sim().detail(e.id());
 
+		Placing.tick(mc);
+
 		while (ROTATE.consumeClick()) {
 			int step = mc.hasShiftDown() ? 12 : 4;
 
-			if (ghost(mc) != null) {
-				turned = turned + step & 15;
-			} else if (target != null) {
+			if (!Placing.turn(mc, step) && target != null) {
 				view.sim().push(Action.rotate(target.entity().id(), target.entity().dir() + step & 15));
 			}
 		}
 	}
 
-	/** The placement the player is aiming at, or null when holding nothing that builds. */
-	public static @Nullable Ghost ghost(Minecraft mc) {
-		return mc.player != null && mc.hitResult instanceof BlockHitResult ? ghost(mc, mc.player.getMainHandItem()) : null;
+	/** Whether a carriage is under the crosshair. */
+	static boolean overCarriage() {
+		return carriage >= 0;
 	}
 
-	/** Where a builder points: unlike the game's own, this stops at the surface of water, or a pump would go where the lake bed is. */
-	private static @Nullable BlockHitResult aim(Minecraft mc) {
-		return mc.player.pick(mc.player.blockInteractionRange(), 1, !mc.player.isUnderWater()) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit : null;
-	}
-
-	private static @Nullable Ghost ghost(Minecraft mc, ItemStack stack) {
-		SimClient sim = mc.level == null || mc.level.dimension() == Gallery.DIMENSION ? null : ThroughputClient.any();
-		Protos protos = sim == null ? null : sim.protos();
-		String name = stack.get(Throughput.SIM_ITEM);
-		Protos.ItemProto item = protos == null || name == null ? null : protos.item(protos.itemId(name));
-		Protos.EntityProto p = item == null ? null : protos.entity(item.places());
-
-		BlockHitResult hit = p == null ? null : aim(mc);
-
-		if (hit == null) {
-			return null;
-		}
-
-		int dir = Math.floorMod(mc.player.getDirection().get2DDataValue() * 4 + 8 + turned, 16);
-		boolean sideways = (dir & 7) == 4;
-		int w = sideways ? p.h() : p.w();
-		int d = sideways ? p.w() : p.h();
-		int tx = Scale.tile(hit.getBlockPos().getX());
-		int tz = Scale.tile(hit.getBlockPos().getZ());
-		double aimX = Scale.tiles(hit.getLocation().x);
-		double aimZ = Scale.tiles(hit.getLocation().z);
-
-		// Against the side of a machine, build on the tile beside it.
-		if (hit.getDirection().getAxis() != Direction.Axis.Y) {
-			tx += hit.getDirection().getStepX();
-			tz += hit.getDirection().getStepZ();
-			aimX = tx + 0.5;
-			aimZ = tz + 0.5;
-		}
-
-		int x = centre(tx, aimX, w);
-		int z = centre(tz, aimZ, d);
-		ChunkData.Entity e = new ChunkData.Entity(-1, item.places(), x, z, dir, 0, 0);
-		int y = Surfaces.of(mc.level) >= 0 ? Surfaces.PART_Y : level(mc.level, hit);
-		ThroughputClient.View view = ThroughputClient.view(mc.level, y);
-		boolean clear = Obstacles.clear(mc.level, y, e, p, (px, pz) -> view != null && view.statics().peekAt(view.surface(), px, pz) != null);
-
-		clear &= Bodies.other(mc.level, mc.player, y, e, p) == null;
-
-		if (Surfaces.of(mc.level) < 0 && Shore.draws(p)) {
-			clear &= Shore.wet(mc.level, y, e);
-		}
-
-		for (int cz = e.minZ(p); cz < e.minZ(p) + d; cz++) {
-			for (int cx = e.minX(p); cx < e.minX(p) + w; cx++) {
-				clear &= view == null || view.statics().peekAt(view.surface(), cx, cz) == null;
-			}
-		}
-
-		return new Ghost(item.places(), Math.max(0, protos.qualityId(stack.get(Throughput.SIM_QUALITY))), x, y, z, dir, w, d, p.height(), clear);
-	}
-
-	/** In an ordinary world: the height a machine would stand on, pointed at like this. Beside a machine it is that machine's. */
-	private static int level(Level level, BlockHitResult hit) {
-		BlockPos pos = hit.getBlockPos();
-
-		if (level.getBlockState(pos).is(Throughput.PART)) {
-			int surface = Surfaces.at(level, pos.getY(), s -> ThroughputClient.any().chunk(s, Scale.chunk(pos.getX()), Scale.chunk(pos.getZ()))
-					.coverage()[ChunkData.index(Scale.tile(pos.getX()), Scale.tile(pos.getZ()))] != 0);
-
-			if (surface >= 0 && hit.getDirection() != Direction.UP) {
-				return Surfaces.partY(surface);
-			}
-		}
-
-		return level.getBlockState(pos).canBeReplaced() || hit.getDirection() != Direction.UP ? pos.getY() : pos.getY() + 1;
-	}
-
-	/** Odd widths centre on the tile, even ones on its edge nearest the aim. All in tiles. */
-	private static int centre(int tile, double aim, int size) {
-		return (size & 1) == 1 ? tile * 256 + 128 : (int) Math.round(aim) * 256;
-	}
-
-	private static boolean place(Player player, InteractionHand hand) {
-		Minecraft mc = Minecraft.getInstance();
-		if (player != mc.player || hand != InteractionHand.MAIN_HAND) {
-			return false;
-		}
-
-		Ghost g = ghost(mc, player.getItemInHand(hand));
-
-		if (g != null && Surfaces.of(mc.level) < 0) {
-			ClientPlayNetworking.send(new PlacePayload(g.y, g.proto, g.x, g.z, (byte) g.dir, (byte) g.quality));
-		} else if (g != null) {
-			ThroughputClient.View view = ThroughputClient.view(mc.level);
-			view.sim().push(Action.build(view.surface(), g.proto, g.x, g.z, g.dir, g.quality, 0));
-		}
-
-		return g != null;
+	/** What a click would build now, or null when it would build nothing. */
+	public static Placing.@Nullable Ghost ghost(Minecraft mc) {
+		return Placing.ghost(mc);
 	}
 
 	/** One outline around the whole machine instead of one of its many blocks; true leaves it to the game. */
@@ -313,8 +210,8 @@ public final class Interaction {
 				: ThroughputClient.entity(mc.level, block.pos());
 		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
 
-		if (p == null) {
-			// What is about to be built has an outline of its own.
+		if (p == null || ghost(mc) != null) {
+			// What is about to be built has an outline of its own, and there is never more than one.
 			return ghost(mc) == null;
 		}
 
@@ -330,27 +227,30 @@ public final class Interaction {
 	}
 
 	private static void outline(LevelSubmitContext context) {
-		Ghost g = ghost(Minecraft.getInstance());
+		Placing.Ghost g = ghost(Minecraft.getInstance());
 
-		if (g == null) {
-			return;
+		if (g != null) {
+			outline(context, g, g.clear() ? CLEAR : BLOCKED);
 		}
 
+		Placing.eachAsked(a -> outline(context, a, ASKED));
+	}
+
+	private static void outline(LevelSubmitContext context, Placing.Ghost g, int color) {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		var pose = context.poseStack();
 		pose.pushPose();
-		pose.translate(g.x * Scale.FX - Scale.blocks(g.w / 2.0) - cam.x, g.y - cam.y, g.z * Scale.FX - Scale.blocks(g.d / 2.0) - cam.z);
+		pose.translate(Scale.block(g.minX()) - cam.x, g.y() - cam.y, Scale.block(g.minZ()) - cam.z);
 		// From here on in tiles.
 		pose.scale(Scale.BLOCKS_PER_TILE, Scale.BLOCKS_PER_TILE, Scale.BLOCKS_PER_TILE);
-		int color = g.clear ? CLEAR : BLOCKED;
-		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.02, 0.02, 0.02, g.w - 0.02, g.height, g.d - 0.02),
+		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.02, 0.02, 0.02, g.w() - 0.02, g.height(), g.d() - 0.02),
 				RenderTypes.lines(), color, 3, true);
 		// A bar along the front edge shows which way it will face.
-		double[] front = switch (g.dir >> 2) {
-		case 0 -> new double[] {0.2, 0.06, g.w - 0.2, 0.2};
-		case 1 -> new double[] {g.w - 0.2, 0.2, g.w - 0.06, g.d - 0.2};
-		case 2 -> new double[] {0.2, g.d - 0.2, g.w - 0.2, g.d - 0.06};
-		default -> new double[] {0.06, 0.2, 0.2, g.d - 0.2};
+		double[] front = switch (g.dir() >> 2) {
+		case 0 -> new double[] {0.2, 0.06, g.w() - 0.2, 0.2};
+		case 1 -> new double[] {g.w() - 0.2, 0.2, g.w() - 0.06, g.d() - 0.2};
+		case 2 -> new double[] {0.2, g.d() - 0.2, g.w() - 0.2, g.d() - 0.06};
+		default -> new double[] {0.06, 0.2, 0.2, g.d() - 0.2};
 		};
 		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(front[0], 0.02, front[1], front[2], 0.12, front[3]),
 				RenderTypes.lines(), color, 3, true);
