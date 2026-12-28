@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 99,
+ "next_number": 118,
  "items": [
   {
    "key": "transport-belt",
@@ -390,8 +390,10 @@
   {
    "key": "biolab",
    "family": "Science",
-   "status": "drawing",
-   "design": "fp-biolab"
+   "status": "review",
+   "design": "fp-biolab",
+   "n": 117,
+   "sheet": "sheet-15"
   },
   {
    "key": "beacon",
@@ -545,8 +547,10 @@
   {
    "key": "steam-turbine",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-steam-turbine"
+   "status": "review",
+   "design": "fp-steam-turbine",
+   "n": 99,
+   "sheet": "sheet-14"
   },
   {
    "key": "solar-panel",
@@ -569,22 +573,32 @@
   {
    "key": "nuclear-reactor",
    "family": "Power",
-   "status": "review",
+   "status": "choices",
    "design": "fp-nuclear-reactor",
    "n": 97,
-   "sheet": "sheet-13"
+   "sheet": "sheet-13",
+   "choices": [
+    "fp-reactor-a",
+    "fp-reactor-b",
+    "fp-reactor-c"
+   ],
+   "said": "97 has good points like the glowing pool but overall colour is wrong and too over the place. Shape could do with some more work too. A good slightly dark green should mean everything nuclear related. A consistent and vibrant dark green uranium glow. (2026-12-28)"
   },
   {
    "key": "heat-exchanger",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-heat"
+   "status": "review",
+   "design": "fp-heat",
+   "n": 101,
+   "sheet": "sheet-14"
   },
   {
    "key": "heat-pipe",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-heat"
+   "status": "review",
+   "design": "fp-heat",
+   "n": 102,
+   "sheet": "sheet-14"
   },
   {
    "key": "straight-rail",
@@ -726,8 +740,10 @@
   {
    "key": "small-lamp",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-circuit-fixtures"
+   "status": "review",
+   "design": "fp-circuit-fixtures",
+   "n": 104,
+   "sheet": "sheet-14"
   },
   {
    "key": "arithmetic-combinator",
@@ -768,20 +784,26 @@
   {
    "key": "power-switch",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-circuit-fixtures"
+   "status": "review",
+   "design": "fp-circuit-fixtures",
+   "n": 105,
+   "sheet": "sheet-14"
   },
   {
    "key": "programmable-speaker",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-circuit-fixtures"
+   "status": "review",
+   "design": "fp-circuit-fixtures",
+   "n": 106,
+   "sheet": "sheet-14"
   },
   {
    "key": "display-panel",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-circuit-fixtures"
+   "status": "review",
+   "design": "fp-circuit-fixtures",
+   "n": 107,
+   "sheet": "sheet-14"
   },
   {
    "key": "stone-wall",
@@ -823,46 +845,60 @@
   {
    "key": "laser-turret",
    "family": "Defence",
-   "status": "review",
+   "status": "choices",
    "design": "fp-laser-turret",
    "n": 93,
-   "sheet": "sheet-13"
+   "sheet": "sheet-13",
+   "choices": [
+    "fp-laser-turret-a",
+    "fp-laser-turret-b",
+    "fp-laser-turret-c"
+   ],
+   "base": "fp-laser-turret",
+   "said": "93 is good but the actual lazer aperture should look more like a lazer gun than a telescope (2026-12-28)"
   },
   {
    "key": "flamethrower-turret",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-flamethrower-turret"
+   "status": "review",
+   "design": "fp-flamethrower-turret",
+   "n": 103,
+   "sheet": "sheet-14"
   },
   {
    "key": "artillery-turret",
    "family": "Defence",
-   "status": "review",
+   "status": "approved",
    "design": "fp-artillery-turret",
    "n": 95,
-   "sheet": "sheet-13"
+   "sheet": "sheet-13",
+   "said": "94-96 accepted (2026-12-28)"
   },
   {
    "key": "rocket-turret",
    "family": "Defence",
-   "status": "review",
+   "status": "approved",
    "design": "fp-rocket-turret",
    "n": 94,
-   "sheet": "sheet-13"
+   "sheet": "sheet-13",
+   "said": "94-96 accepted (2026-12-28)"
   },
   {
    "key": "tesla-turret",
    "family": "Defence",
-   "status": "review",
+   "status": "approved",
    "design": "fp-tesla-turret",
    "n": 96,
-   "sheet": "sheet-13"
+   "sheet": "sheet-13",
+   "said": "94-96 accepted (2026-12-28)"
   },
   {
    "key": "railgun-turret",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-railgun-turret"
+   "status": "review",
+   "design": "fp-railgun-turret",
+   "n": 112,
+   "sheet": "sheet-15"
   },
   {
    "key": "radar",
@@ -885,14 +921,18 @@
   {
    "key": "car",
    "family": "Vehicles",
-   "status": "drawing",
-   "design": "fp-car"
+   "status": "review",
+   "design": "fp-car",
+   "n": 110,
+   "sheet": "sheet-15"
   },
   {
    "key": "tank",
    "family": "Vehicles",
-   "status": "drawing",
-   "design": "fp-tank"
+   "status": "review",
+   "design": "fp-tank",
+   "n": 111,
+   "sheet": "sheet-15"
   },
   {
    "key": "spidertron",
@@ -903,8 +943,11 @@
   {
    "key": "centrifuge",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-centrifuge"
+   "status": "review",
+   "design": "fp-centrifuge",
+   "n": 113,
+   "sheet": "sheet-15",
+   "follow": "uranium green glow rule (97)"
   },
   {
    "key": "electromagnetic-plant",
@@ -915,28 +958,35 @@
   {
    "key": "biochamber",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-biochamber"
+   "status": "review",
+   "design": "fp-biochamber",
+   "n": 116,
+   "sheet": "sheet-15"
   },
   {
    "key": "cryogenic-plant",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-cryogenic-plant"
+   "status": "review",
+   "design": "fp-cryogenic-plant",
+   "n": 114,
+   "sheet": "sheet-15"
   },
   {
    "key": "recycler",
    "family": "Later production",
-   "status": "review",
+   "status": "approved",
    "design": "fp-recycler",
    "n": 98,
-   "sheet": "sheet-13"
+   "sheet": "sheet-13",
+   "said": "98 accepted (2026-12-28)"
   },
   {
    "key": "crusher",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-crusher"
+   "status": "review",
+   "design": "fp-crusher",
+   "n": 115,
+   "sheet": "sheet-15"
   },
   {
    "key": "agricultural-tower",
@@ -953,8 +1003,10 @@
   {
    "key": "heating-tower",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-heating-tower"
+   "status": "review",
+   "design": "fp-heating-tower",
+   "n": 100,
+   "sheet": "sheet-14"
   },
   {
    "key": "fusion-reactor",
@@ -1001,8 +1053,10 @@
   {
    "key": "cargo-landing-pad",
    "family": "Space",
-   "status": "drawing",
-   "design": "fp-landing-pad"
+   "status": "review",
+   "design": "fp-landing-pad",
+   "n": 108,
+   "sheet": "sheet-14"
   },
   {
    "key": "asteroid-collector",
@@ -1019,8 +1073,10 @@
   {
    "key": "cargo-pod",
    "family": "Space",
-   "status": "drawing",
-   "design": "fp-cargo-pod"
+   "status": "review",
+   "design": "fp-cargo-pod",
+   "n": 109,
+   "sheet": "sheet-14"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -1522,6 +1578,120 @@
    "sheet": 13,
    "slug": "fp-recycler",
    "key": "recycler"
+  },
+  {
+   "n": 99,
+   "sheet": 14,
+   "slug": "fp-steam-turbine",
+   "key": "steam-turbine"
+  },
+  {
+   "n": 100,
+   "sheet": 14,
+   "slug": "fp-heating-tower",
+   "key": "heating-tower"
+  },
+  {
+   "n": 101,
+   "sheet": 14,
+   "slug": "fp-heat",
+   "key": "heat-exchanger"
+  },
+  {
+   "n": 102,
+   "sheet": 14,
+   "slug": "fp-heat",
+   "key": "heat-pipe"
+  },
+  {
+   "n": 103,
+   "sheet": 14,
+   "slug": "fp-flamethrower-turret",
+   "key": "flamethrower-turret"
+  },
+  {
+   "n": 104,
+   "sheet": 14,
+   "slug": "fp-circuit-fixtures",
+   "key": "small-lamp"
+  },
+  {
+   "n": 105,
+   "sheet": 14,
+   "slug": "fp-circuit-fixtures",
+   "key": "power-switch"
+  },
+  {
+   "n": 106,
+   "sheet": 14,
+   "slug": "fp-circuit-fixtures",
+   "key": "programmable-speaker"
+  },
+  {
+   "n": 107,
+   "sheet": 14,
+   "slug": "fp-circuit-fixtures",
+   "key": "display-panel"
+  },
+  {
+   "n": 108,
+   "sheet": 14,
+   "slug": "fp-landing-pad",
+   "key": "cargo-landing-pad"
+  },
+  {
+   "n": 109,
+   "sheet": 14,
+   "slug": "fp-cargo-pod",
+   "key": "cargo-pod"
+  },
+  {
+   "n": 110,
+   "sheet": 15,
+   "slug": "fp-car",
+   "key": "car"
+  },
+  {
+   "n": 111,
+   "sheet": 15,
+   "slug": "fp-tank",
+   "key": "tank"
+  },
+  {
+   "n": 112,
+   "sheet": 15,
+   "slug": "fp-railgun-turret",
+   "key": "railgun-turret"
+  },
+  {
+   "n": 113,
+   "sheet": 15,
+   "slug": "fp-centrifuge",
+   "key": "centrifuge"
+  },
+  {
+   "n": 114,
+   "sheet": 15,
+   "slug": "fp-cryogenic-plant",
+   "key": "cryogenic-plant"
+  },
+  {
+   "n": 115,
+   "sheet": 15,
+   "slug": "fp-crusher",
+   "key": "crusher"
+  },
+  {
+   "n": 116,
+   "sheet": 15,
+   "slug": "fp-biochamber",
+   "key": "biochamber"
+  },
+  {
+   "n": 117,
+   "sheet": 15,
+   "slug": "fp-biolab",
+   "key": "biolab"
   }
  ]
 }

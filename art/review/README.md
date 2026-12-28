@@ -52,6 +52,9 @@ machine is and what type of that machine it is".
 - "Too old timey": no heritage railway, no lanterns, kiosks or ladders for show.
 - "Silly": stubby proportions, soft round noses, toy stripes.
 - "Weird ridges on the edges": no notches or saw-teeth along an outline.
+- "Overall colour is wrong and too over the place": too many colours and too
+  many equal parts. Two materials, one signature colour, one dominant shape.
+- "More like a laser gun than a telescope": a weapon must look like that weapon.
 - He tends to pick the plainer, more literal design.
 
 **Originality.** This is the mod's own artwork, drawn from real-world

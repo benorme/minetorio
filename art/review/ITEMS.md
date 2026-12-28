@@ -21,6 +21,14 @@ Use these exact values in `paints.json` so relatives match.
 - **Space** no paint coat: bare aluminium panels, white thermal tiles, and
   crinkled thermal blanket `foil` `#8a6f3a`, with black radiators. No rust, no
   mud, no skids: it was built in orbit. Bolts, grapple fixtures, stencils.
+- **Nuclear** (owner's rule, 2026-12-28: "A good slightly dark green should mean
+  everything nuclear related. A consistent and vibrant dark green uranium
+  glow."). Anything that holds or works uranium glows with this one light,
+  dark to bright: `#0a3d1a` `#0f6a2b` `#18993f` `#3fd268` `#a6f5b4`, mostly the
+  middle three, and nothing else in the mod glows green like it. Painted parts
+  use `uranium` `#1f5a2f`, as trim. No blue water, no yellow trefoil panels, no
+  other bright colour on a nuclear machine: pale or dark steel, that green, and
+  black. Applies to the reactor, the centrifuge, fuel and uranium items.
 - Assembly blue, smelting oxide, chemistry green, power olive (`kiosk`) and
   the robots' `cream` are Field Plant's own.
 
