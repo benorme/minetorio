@@ -803,6 +803,12 @@ remembers for each creature in view (`Herd.Walkers`): how far it is through its 
 way it is seen to face, as it turns at once in the core. `Shots` writes a shot once, with the tick
 it leaves and the ticks it takes; `shot.vsh` flies it and hides it when it is over. A shot leaves
 from the `muzzle` of the model that stands where it starts, or else from the foremost end of what aims.
+It is a plain stripe unless there is a picture `textures/block/effect/<name>.png`; `<name>-muzzle.png` is shown
+where it leaves and `<name>-hit.png` where it lands. The frame forgets a shot when it lands, so `Shots.Volley`
+keeps the last two until they are over. A creature that dies (`CreatureDied`) leaves one record that
+`herd.vsh` plays for 30 ticks: its legs give way, then the ground takes it. The meshes of all creatures are
+made as the models are read, and the first frame of a world draws one of each and one shot, unseen, so
+that no pipeline is made in the middle of a first fight.
 
 **Track** is laid by `TrackKit` as `art/field/TRACK.md` says: each kind of piece is made once for each
 turn and height when the models are bound, and a chunk's mesh only takes those with an offset. The

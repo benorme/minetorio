@@ -30,7 +30,7 @@ It holds:
   explored edge (`docs/DESIGN.md` §15, "Natural ground").
   Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").
   Biters, spitters, worms and nests stand, walk and strike, and shots and rays fly (§15, "Creatures and shots").
-  Not there yet: the dead, demolishers (the importer leaves them out, so the core has none), flames on the ground.
+  Not there yet: bodies that stay (the dead go down and vanish), demolishers (the importer leaves them out, so the core has none), flames on the ground.
   Still in old art: cliffs, ruins and the crashed ship.
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
