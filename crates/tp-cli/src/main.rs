@@ -3,6 +3,7 @@
 
 mod rail;
 mod robots;
+mod combat;
 mod world;
 
 use std::process::ExitCode;

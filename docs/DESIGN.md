@@ -452,7 +452,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | reserved |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 9), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 10), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -817,8 +817,9 @@ without a store follows its power clock and leaves its network on the frozen one
 
 ## 20. Combat and pollution (`tp-combat`)
 
-Live in the world through `combat*.rs`; the importer does not fill `Prototypes::combat` yet, so an
-imported world has none of it.
+Live in the world through `combat*.rs`. The importer fills `Prototypes::combat` from bundles of
+format 3 on (`tp-import`: `protos/combat.rs`, `load/combat.rs`, checked by `verify/combat.rs`); a
+world from an older bundle has none of it.
 
 **The glue.** World tick `t` is the crate's tick `t + 1`, so that both world clocks read the same
 and a shot due at a time goes off in the world's tick of that time; `file_wakes` alone converts.
@@ -826,7 +827,14 @@ and a shot due at a time goes off in the world's tick of that time; `file_wakes`
 gate, turret or nest, when it is first damaged, or when a fight may reach it: creatures that set off
 or enter a chunk awaken the chunks around them, and a hostile turret those it covers. Emission
 changes where power draw does; boilers report theirs in eighths. Repair is a construction job
-that uses a kit from a roboport, else from the network. Creatures are records, nests entities.
+that uses a kit from a roboport, else from the network. Creatures are records, nests entities. A
+turret built from the ghost of a lost one gets the lost one's targets and conditions back (`Fight::lost`).
+
+**The importer's choices**, all marked `VERIFY` in `protos/combat.rs`: triggers become a flat list
+of hits, a sticker and a patch; a projectile that speeds up flies at its mean speed over 20 tiles;
+fire covers one tile for its first lifetime; a force has one evolution, the highest of its surfaces;
+settlers build bigger worms from evolutions the export does not tell. Raids under way go on with
+their members, place and goal; one that gathered starts its waiting time again.
 
 **Pollution** is an integer per chunk. A machine changes its chunk's emission rate when it
 starts or stops (`change_emission`), so cost follows polluted chunks, not machines. A polluted
@@ -889,6 +897,7 @@ game did, not merely tested.
 | `tp-fluid/src/lib.rs`, `tap_limit` | what a port may move at once (now: everything) | no |
 | `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, scaled pumps, the share lost with a pipe | no |
 | `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | no |
+| `tp-import/src/protos/combat.rs` | how triggers, projectiles, fire and spawn tables are read | no |
 | `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | no. The caller is meant to override them from exported data |
 | `tp-sim`: `beacon.rs`, `robots.rs` | whether idle beacons count; arms fill a roboport to the brim | no (empty beacons counting is seen in an export) |
 
