@@ -52,6 +52,11 @@ pub const AUTO_WIRES: usize = 5;
 /// only; it matches the measured curve lengths.
 pub const LANE_OFFSET: i32 = 60;
 
+/// Measured on all 85 worn wells of the reference save: an infinite ore never
+/// falls below what it began with divided by this, rounded down, nor below its
+/// kind's minimum. 63 stood at the one, 11 at the other, 11 above, none below.
+pub const WELL_FLOOR: u32 = 5;
+
 // --- fluids ---
 
 /// Measured on 34 full pumpjacks, all between 500 and 507 of 1000: an extractor

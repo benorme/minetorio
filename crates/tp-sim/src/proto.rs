@@ -333,9 +333,17 @@ state_struct! {
         pub fluids_out: Vec<FluidOut>,
         pub normal: u32,
         pub infinite: bool,
-        /// For infinite ones: the least amount left, and the loss per cycle.
+        /// For infinite ones: the least amount left (see `least`), and the loss
+        /// per cycle.
         pub minimum: u32,
         pub depletion: u32,
+    }
+}
+
+impl ResourceProto {
+    /// How far an infinite one can fall that began with so much.
+    pub(crate) fn least(&self, began: u32) -> u32 {
+        self.minimum.max(began / crate::tune::WELL_FLOOR).max(1)
     }
 }
 
