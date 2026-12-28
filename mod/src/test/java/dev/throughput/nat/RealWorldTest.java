@@ -147,6 +147,7 @@ class RealWorldTest {
 			NativeWorld.Stats s = w.stats();
 			assertEquals(5, s.ticksRun());
 			assertEquals(NativeWorld.STAGES.size(), s.stageNanos().length);
+			assertEquals(List.of("robots", "combat", "space"), NativeWorld.STAGES.subList(8, 11));
 			assertTrue(Arrays.stream(s.stageNanos()).sum() > 0);
 		}
 	}

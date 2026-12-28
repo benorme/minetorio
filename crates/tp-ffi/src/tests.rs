@@ -273,6 +273,10 @@ fn java_matches_layout() {
         }
     }
     assert!(checked > 130);
+    // The mod cannot read past an event it does not know, so it has to know all.
+    for name in ours.keys().filter(|n| ["EV_", "CLASS_", "REJECT_"].iter().any(|p| n.starts_with(p))) {
+        assert!(java.contains(&format!(" {name} = ")), "{name} is missing in Layout.java");
+    }
 }
 
 #[test]
@@ -280,7 +284,7 @@ fn names_match_the_sim() {
     assert_eq!([ROLE_MAIN, ROLE_INPUT, ROLE_OUTPUT], [role::MAIN, role::INPUT, role::OUTPUT]);
     assert_eq!([ROLE_FUEL, ROLE_MODULES, ROLE_BURNT], [role::FUEL, role::MODULES, role::BURNT]);
     assert_eq!([ROLE_TRASH, ROLE_ROBOTS], [role::TRASH, role::ROBOTS]);
-    assert_eq!(ROLE_AMMO, role::AMMO); // combat
+    assert_eq!([ROLE_AMMO, ROLE_CARGO], [role::AMMO, role::CARGO]); // combat, space
     assert_eq!(ANY_SLOT, tp_sim::action::ANY_SLOT);
     let rejects = [
         (REJECT_NO_ENTITY, Reject::NoSuchEntity),
@@ -292,6 +296,11 @@ fn names_match_the_sim() {
         (REJECT_FLUID_MIX, Reject::FluidMix),
         (REJECT_WRONG_FORCE, Reject::WrongForce),
         (REJECT_LOCKED, Reject::Locked),
+        // --- space ---
+        (REJECT_NO_PLATFORM, Reject::NoSuchPlatform),
+        (REJECT_NOT_THERE, Reject::NotThere),
+        (REJECT_NO_ROCKET, Reject::NoRocket),
+        (REJECT_NO_FOUNDATION, Reject::NoFoundation),
     ];
     assert!(rejects.iter().all(|(a, b)| *a == *b as u8));
     let classes = [

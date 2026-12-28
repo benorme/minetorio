@@ -80,6 +80,59 @@ public sealed interface SimEvent {
 	record TrainsMet(int a, int b) implements SimEvent {
 	}
 
+	/** Hit for the first time since it was whole. Position in 1/256 tile. */
+	record EntityHurt(int entity, int surface, int x, int z) implements SimEvent {
+	}
+
+	/** Whole again. */
+	record EntityMended(int entity) implements SimEvent {
+	}
+
+	/** Killed by force {@code by}; follows its {@link Removed}. Position in 1/256 tile. */
+	record EntityDestroyed(int entity, int surface, int proto, int x, int z, int by) implements SimEvent {
+	}
+
+	/** Position in 1/256 tile; {@code by} is a force. */
+	record CreatureDied(int surface, int proto, int x, int z, int by) implements SimEvent {
+	}
+
+	record GateMoved(int entity, boolean open) implements SimEvent {
+	}
+
+	/** A radar shows the sim chunks up to {@code reach} around this one. */
+	record ChunksSeen(int radar, int surface, int cx, int cz, int reach) implements SimEvent {
+	}
+
+	/** Platforms have numbers of their own. */
+	record PlatformCreated(int platform, int surface) implements SimEvent {
+	}
+
+	/** {@code state} counts as {@code tp_space::State} does. */
+	record PlatformState(int platform, int state) implements SimEvent {
+	}
+
+	record PlatformArrived(int platform, int location) implements SimEvent {
+	}
+
+	record PlatformDeparted(int platform, int location) implements SimEvent {
+	}
+
+	/** From a rocket silo or a hub. */
+	record PodSent(int pod, int from) implements SimEvent {
+	}
+
+	/** {@code at} is a hub or landing pad, or -1. */
+	record PodLanded(int pod, int at) implements SimEvent {
+	}
+
+	/** Tile coordinates; {@code health} is what the asteroid had left. */
+	record AsteroidHit(int platform, int x, int z, int health) implements SimEvent {
+	}
+
+	/** Went through without stopping. */
+	record PlatformPassed(int platform, int location) implements SimEvent {
+	}
+
 	/**
 	 * Not on the wire: {@link SimHost} sends this after each of the three entity
 	 * events, with the footprint whose tiles need a refresh.
@@ -181,8 +234,67 @@ public sealed interface SimEvent {
 				out.accept(new TrainsMet(s.get(Layout.I32, o), s.get(Layout.I32, o + 4)));
 				o += 8;
 			}
-			// The ABI version pins the set of kinds, so this is a bug.
-			default -> throw new IllegalStateException("Unknown event kind " + kind);
+			case Layout.EV_ENTITY_HURT -> {
+				out.accept(new EntityHurt(s.get(Layout.I32, o), u16(s, o + 4), s.get(Layout.I32, o + 6), s.get(Layout.I32, o + 10)));
+				o += 14;
+			}
+			case Layout.EV_ENTITY_MENDED -> {
+				out.accept(new EntityMended(s.get(Layout.I32, o)));
+				o += 4;
+			}
+			case Layout.EV_ENTITY_DESTROYED -> {
+				out.accept(new EntityDestroyed(s.get(Layout.I32, o), u16(s, o + 4), u16(s, o + 6), s.get(Layout.I32, o + 8), s.get(Layout.I32, o + 12), u8(s, o + 16)));
+				o += 17;
+			}
+			case Layout.EV_CREATURE_DIED -> {
+				out.accept(new CreatureDied(u16(s, o), u16(s, o + 2), s.get(Layout.I32, o + 4), s.get(Layout.I32, o + 8), u8(s, o + 12)));
+				o += 13;
+			}
+			case Layout.EV_GATE_MOVED -> {
+				out.accept(new GateMoved(s.get(Layout.I32, o), u8(s, o + 4) != 0));
+				o += 5;
+			}
+			case Layout.EV_CHUNKS_SEEN -> {
+				out.accept(new ChunksSeen(s.get(Layout.I32, o), u16(s, o + 4), s.get(Layout.I32, o + 6), s.get(Layout.I32, o + 10), u8(s, o + 14)));
+				o += 15;
+			}
+			case Layout.EV_PLATFORM_CREATED -> {
+				out.accept(new PlatformCreated(s.get(Layout.I32, o), u16(s, o + 4)));
+				o += 6;
+			}
+			case Layout.EV_PLATFORM_STATE -> {
+				out.accept(new PlatformState(s.get(Layout.I32, o), u8(s, o + 4)));
+				o += 5;
+			}
+			case Layout.EV_PLATFORM_ARRIVED -> {
+				out.accept(new PlatformArrived(s.get(Layout.I32, o), u16(s, o + 4)));
+				o += 6;
+			}
+			case Layout.EV_PLATFORM_DEPARTED -> {
+				out.accept(new PlatformDeparted(s.get(Layout.I32, o), u16(s, o + 4)));
+				o += 6;
+			}
+			case Layout.EV_POD_SENT -> {
+				out.accept(new PodSent(s.get(Layout.I32, o), s.get(Layout.I32, o + 4)));
+				o += 8;
+			}
+			case Layout.EV_POD_LANDED -> {
+				out.accept(new PodLanded(s.get(Layout.I32, o), s.get(Layout.I32, o + 4)));
+				o += 8;
+			}
+			case Layout.EV_ASTEROID_HIT -> {
+				out.accept(new AsteroidHit(s.get(Layout.I32, o), s.get(Layout.I32, o + 4), s.get(Layout.I32, o + 8), s.get(Layout.I32, o + 12)));
+				o += 16;
+			}
+			case Layout.EV_PLATFORM_PASSED -> {
+				out.accept(new PlatformPassed(s.get(Layout.I32, o), u16(s, o + 4)));
+				o += 6;
+			}
+			// Events do not carry their length, so there is no telling where the
+			// next one starts: to skip this one would mean to guess, and perhaps to
+			// hand out items nobody took. Core and mod ship together, and the tests
+			// of both sides fail if a kind is missing here.
+			default -> throw new IllegalStateException("Unknown event kind " + kind + " at byte " + (o - 1) + " of " + s.byteSize());
 			}
 		}
 	}

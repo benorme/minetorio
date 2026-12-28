@@ -119,6 +119,15 @@ public final class Layout {
 	public static final int CLASS_TRAIN_STOP = 19;
 	public static final int CLASS_STOCK = 20;
 	public static final int CLASS_BEACON = 21;
+	public static final int CLASS_TURRET = 22;
+	public static final int CLASS_WALL = 23;
+	public static final int CLASS_GATE = 24;
+	public static final int CLASS_RADAR = 25;
+	public static final int CLASS_NEST = 26;
+	public static final int CLASS_TREE = 27;
+	public static final int CLASS_CARGO_BAY = 30;
+	public static final int CLASS_THRUSTER = 31;
+	public static final int CLASS_COLLECTOR = 32;
 
 	public static final int STATUS_NONE = 0;
 	public static final int STATUS_WORKING = 1;
@@ -228,9 +237,27 @@ public final class Layout {
 	public static final byte EV_TRAIN_ARRIVED = 71;
 	public static final byte EV_TRAIN_DEPARTED = 72;
 	public static final byte EV_TRAINS_MET = 73;
+	public static final byte EV_ENTITY_HURT = 90;
+	public static final byte EV_ENTITY_MENDED = 91;
+	public static final byte EV_ENTITY_DESTROYED = 92;
+	public static final byte EV_CREATURE_DIED = 93;
+	public static final byte EV_GATE_MOVED = 94;
+	public static final byte EV_CHUNKS_SEEN = 95;
+	public static final byte EV_PLATFORM_CREATED = 100;
+	public static final byte EV_PLATFORM_STATE = 101;
+	public static final byte EV_PLATFORM_ARRIVED = 102;
+	public static final byte EV_PLATFORM_DEPARTED = 103;
+	public static final byte EV_POD_SENT = 104;
+	public static final byte EV_POD_LANDED = 105;
+	public static final byte EV_ASTEROID_HIT = 106;
+	public static final byte EV_PLATFORM_PASSED = 107;
 
 	public static final int REJECT_WRONG_FORCE = 80;
 	public static final int REJECT_LOCKED = 81;
+	public static final int REJECT_NO_PLATFORM = 100;
+	public static final int REJECT_NOT_THERE = 101;
+	public static final int REJECT_NO_ROCKET = 102;
+	public static final int REJECT_NO_FOUNDATION = 103;
 
 	public static final int REJECT_NO_ENTITY = 1;
 	public static final int REJECT_NO_SURFACE = 2;
@@ -279,6 +306,23 @@ public final class Layout {
 	public static final byte AC_SEND_TRAIN = 73;
 	public static final byte AC_PART_TRAIN = 74;
 	public static final byte AC_JOIN_TRAIN = 75;
+	public static final byte AC_SET_PRIORITY = 90;
+	public static final byte AC_SET_REBUILD = 91;
+	public static final byte AC_DEBUG_HIVE = 92;
+	public static final byte AC_DEBUG_BUILD = 93;
+	public static final byte AC_DEBUG_CREATURES = 94;
+	public static final byte AC_DEBUG_DAMAGE = 95;
+	public static final byte AC_DEBUG_POLLUTION = 96;
+	public static final byte AC_CREATE_PLATFORM = 100;
+	public static final byte AC_SET_PLANET = 101;
+	public static final byte AC_SET_PLATFORM_SCHEDULE = 102;
+	public static final byte AC_SET_PLATFORM_PAUSED = 103;
+	public static final byte AC_SEND_PLATFORM = 104;
+	public static final byte AC_LAUNCH_ROCKET = 105;
+	public static final byte AC_SET_SPACE_REQUESTS = 106;
+	public static final byte AC_SET_SILO = 107;
+	public static final byte AC_SET_COLLECTOR = 108;
+	public static final byte AC_DROP_CARGO = 109;
 
 	public static final int ROLE_MAIN = 0;
 	public static final int ROLE_INPUT = 1;
@@ -288,6 +332,8 @@ public final class Layout {
 	public static final int ROLE_BURNT = 5;
 	public static final int ROLE_TRASH = 60;
 	public static final int ROLE_ROBOTS = 61;
+	public static final int ROLE_AMMO = 90;
+	public static final int ROLE_CARGO = 100;
 	public static final int ROLE_HAND = 16;
 	public static final int ROLE_LANE = 17;
 	public static final int ANY_SLOT = 0xFFFF;

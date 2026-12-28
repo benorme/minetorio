@@ -382,6 +382,34 @@ public final class SimHost implements AutoCloseable {
 		}
 		case SimEvent.TrainsMet t -> {
 		}
+		case SimEvent.EntityHurt e -> {
+		}
+		case SimEvent.EntityMended e -> {
+		}
+		case SimEvent.EntityDestroyed e -> {
+		}
+		case SimEvent.CreatureDied e -> {
+		}
+		case SimEvent.GateMoved e -> {
+		}
+		case SimEvent.ChunksSeen e -> {
+		}
+		case SimEvent.PlatformCreated e -> {
+		}
+		case SimEvent.PlatformState e -> {
+		}
+		case SimEvent.PlatformArrived e -> {
+		}
+		case SimEvent.PlatformDeparted e -> {
+		}
+		case SimEvent.PodSent e -> {
+		}
+		case SimEvent.PodLanded e -> {
+		}
+		case SimEvent.AsteroidHit e -> {
+		}
+		case SimEvent.PlatformPassed e -> {
+		}
 		case SimEvent.OreGone o -> {
 			if (o.surface() < Surfaces.POOL) {
 				this.sync.markLoaded(o.surface(), new ChunkPos(o.x() >> 4, o.z() >> 4));
