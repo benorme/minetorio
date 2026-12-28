@@ -235,7 +235,7 @@ Counted from the models, not measured in the game. If the mod builds one version
 Vulcanus are made for that: its columns stand side by side, and a cliff leaves out the faces that the pieces before and after it hide,
 so its seam columns are the same in every piece. No rock or cliff has a face that looks down.
 
-The mod keeps its older rocks and cliffs until it does what follows: `NOT_YET` in `art/states.py` holds these families back.
+The mod lays the rocks. It keeps its older cliffs until it does what follows for them: `NOT_YET` in `art/states.py` holds them back.
 
 What the game must do:
 
@@ -259,6 +259,32 @@ What the game must do:
 8. The `-hot` volcanic rocks, of which the save has none, have no drawing. Use the plain ones.
 
 `laying.json` has answers for all of these rules: `looks`, `cliffs` and `craters`.
+
+## Ruins and wrecks
+
+Ten ruins of Fulgora in `machines/ruins.py`, the ship and eleven pieces of it in `machines/wrecks.py`. The ruins are all of one fired clay,
+the thin parts as flat sheets with two sides, the ribs and blocks solid. The ship is bare metal, with green primer inside.
+
+| quads for one | |
+|---|---|
+| the many: small, medium, stonehenge, big | 17 to 22, 40, 49, 25 |
+| the landmarks: attractor, huge, colossal, vault | 50, 78 or 82, 89, 184 |
+| sunk ones | 20, 23 |
+| the ship; its pieces | 125; 10 to 42 |
+
+All 11,475 ruins of the save together have 377,384 quads, and the densest 32 by 32 tiles 1,485. Counted from the models. There is one version, no far one:
+the big ones are meant to be seen from far off, and what is far costs no more than what is near.
+
+`NOT_YET` in `art/states.py` holds both families back. What the game must do:
+
+1. A ruin's shape code is `look`, its turn `wild`, both by position, as for a rock. Those as wide as long stand by quarters of a turn, the others by
+   halves. All are drawn at size 1. The ship and its pieces have one look and never turn.
+2. `solid` is a table by shape code, as for a cliff: rows from the north-west of the footprint, a value for each block, for direction 0; turn it with the
+   model. A number is how high the block is filled, in blocks. `[from, to]` is a roof: one can walk under it. So the long hall is open from end to end, and
+   a player who gets over the wall of a tower stands on the ground inside. The sheets are too thin for solidity to be taken from the boxes.
+3. Nothing moves and nothing glows: build them into the mesh of the ground. No corner darkening. Take the `.mcmeta` along, as for the trees.
+4. `fulgoran-ruin-attractor` still draws lightning. Its head is at the top of the model, 11.6 blocks up in look 0 and 9.9 in look 1, a little off the middle.
+5. The two chests of the crash site have no drawing; the save has none.
 
 ## Item icons
 
@@ -290,6 +316,43 @@ What the game must do:
 `machines/fish.py`: a roach of 8 quads; the old one had 11. The save has 52,507. It is drawn two blocks long with its nose to the north, within the height
 that the old one had, so that `Swimmer` can halve it, turn it and put it under the surface as it does now. It stands still in the mesh of its
 chunk: nothing in it moves. Its underside has a belly, for a player who dives.
+
+## What attacks
+
+Sheets 36 and 38 to 40, items 600 to 642, all decided and none approved. They are drawn from real animals: the biter is a tiger
+beetle, the spitter a bombardier beetle, the worm a lamprey with a cobra's hood, the demolisher the giant millipede
+Arthropleura behind a horseshoe crab's shield. `body.py` has what they are made of: solids cut by planes, limbs, and
+sheets with the limb drawn on them.
+
+| quads, near / far | small | medium | big | behemoth or huge |
+|---|---|---|---|---|
+| biter | 55 / 36 | 53 / 31 | 86 / 35 | 86 / 37 |
+| spitter | 59 / 33 | 59 / 33 | 82 / 33 | 90 / 33 |
+| worm | 79 / 34 | 97 / 36 | 99 / 40 | 125 / 40 |
+| demolisher's head | 57 / 15 | 65 / 18 | 81 / 24 |  |
+| its ring, forty of them | 17 / 4 | 29 / 4 | 25 / 6 |  |
+| its tail | 33 / 16 | 33 / 16 | 39 / 16 |  |
+| metallic asteroid | 13 / 8 | 17 / 8 | 31 / 8 | 46 / 8 |
+| carbonic asteroid | 18 / 13 | 51 / 13 | 78 / 13 | 112 / 13 |
+| oxide asteroid | 19 / 16 | 29 / 24 | 49 / 24 | 54 / 24 |
+| promethium asteroid | 35 / 26 | 56 / 26 | 75 / 26 | 93 / 27 |
+
+The biters' nest takes 281 / 89, the spitters' 318 / 108, an asteroid's chunk 9 to 33 near.
+
+Until the mod knows `step` and `lod` (TPMODEL.md), all of these are in `states.UNUSED`: the jar does not carry them yet.
+
+1. Walking is `step`, by `travel` alone, so the graphics chip can do all of it: a creature at rest changes nothing. Three
+   legs of a beetle always stand. Give each creature some `travel` of its own to begin with, or a swarm walks in step.
+2. `attack` runs from 0 to 1 through one bite: the jaws open until a half and shut at 1. A spitter lifts its tail and
+   fires at `muzzle` when it is at a half, over its own head. So does a worm, its neck drawn in and its mouth lifted.
+3. `rise` brings a worm out of its burrow; the burrow stays when it is down, and `aim` turns the neck, not the burrow.
+4. A nest breathes by `work`: give each its own start. It costs one instance a part and nothing in the chunk's mesh.
+5. A demolisher is three models. Lay the rings along the path of the head, each at the distance of its own scale behind
+   the one before, and draw it at the ring's scale divided by `at` of its `laid`. `attach.next` of the head says
+   where the first begins. Its legs take `travel / scale - .12 * n`, n its place in the row: a wave runs down the body.
+6. A dead creature needs no model: the same one, turned over by 180 degrees about its length, legs at `lift` 60.
+7. An asteroid tumbles by `work`, about an axis of its own, round its middle at height 0. The huge ones are drawn at half
+   size: `laid.scale` is 2.
 
 ## What the game must do for these and for nothing else
 

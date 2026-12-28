@@ -156,11 +156,23 @@ MINERAL = {                                     # rock and ore as they lie, brok
     "brine": ("#0b343e", "#2a8390", "#9adbd8"), "salt": ("#87918f", "#cad1ce", "#fdfefd"), "fluorite": ("#1d123a", "#573b96", "#b196e2"),
     "greystone": ("#2b2c2d", "#6f706f", "#b2b1ac"), "sandrock": ("#5a4730", "#ab966b", "#e3d8b0"), "ironbed": ("#38241a", "#7b553a", "#b48e68"),          # the ground's own stone, broken open
     "lavastone": ("#101116", "#3d3d44", "#83848c"), "cinder": ("#100b0c", "#372b2c", "#786463"), "ashstone": ("#24241f", "#605f57", "#a09e92"),
-    "kiln": ("#2b2925", "#8b8679", "#d9d3c2"), "kilnglass": ("#07090a", "#1d2426", "#5d7376"),           # the ruins: fired clay the colour of bone, and what lightning makes of it
+    "hullskin": ("#24282a", "#7d8586", "#cfd3cf"), "burnt": ("#0c0b0b", "#2d2a28", "#6d655c"), "primer": ("#171a17", "#585d50", "#9a9f8d"),           # a ship: bare metal outside, soot, and the green that keeps the inside from rusting
+    "kiln": ("#2c261f", "#918874", "#e2d9c3"), "kilnglass": ("#060607", "#191b1d", "#566063"),           # the ruins: fired clay the colour of bone, and what lightning makes of it
     "fishback": ("#1d2b2c", "#4a605f", "#8ba19b"), "fishside": ("#5f7372", "#b3c0b9", "#f2f4ea"), "fishfin": ("#5a2a20", "#a4553f", "#d99a78"),
     "windstone": ("#2f201d", "#7d6354", "#b9a18d"), "shale": ("#1b1b1d", "#46443f", "#8b887b"), "fulgur": ("#17141c", "#524a5c", "#b9afc8"),
     "turf": ("#1c2710", "#48602a", "#83984e"), "crust": ("#3b3c33", "#7f8272", "#b9bba6"),                     # moss and lichen on it
     "bluerust": ("#122523", "#3d655e", "#8db3a6"), "redrust": ("#2b120c", "#703524", "#b57152"), "berg": ("#345c80", "#84b2d6", "#eef8ff")}
+FAUNA = {                                       # what lives here: horn, shell and hide, never bright
+    "chitin": ("#0a0808", "#2b2320", "#7b6c60"), "keel": ("#261a12", "#6d5339", "#b89e78"),       # biters: the shell, and its worn rim
+    "horn": ("#120c09", "#54402c", "#b59c78"), "joint": ("#160f0c", "#4a3226", "#8c6b52"),        # jaws and spurs; legs
+    "rufous": ("#1d0f0a", "#553122", "#94694c"), "slate": ("#0a0b0d", "#25282b", "#696d6f"),      # spitters: fore body, tail
+    "amber skin": ("#26150a", "#774c22", "#c49a5a"), "ember": ("#1c0a04", "#6e3410", "#d08a3a"),   # what shows between a spitter's plates; eyes
+    "slate skin": ("#1a1a19", "#5a564e", "#a69f8f"),                                             # ribs of the spitters' nest
+    "slime": ("#17170f", "#4a4a34", "#8f8e6c"), "belly": ("#3d382b", "#8f8567", "#cdc4a2"), "gum": ("#2a1311", "#6f3f38", "#b08070"),      # worms
+    "loam": ("#1c130c", "#4c3a29", "#80684c"),                                                    # earth thrown up round a burrow
+    "meteor": ("#141110", "#45403c", "#a09a92"), "chondrite": ("#0b0b0c", "#242322", "#57534e"), "space ice": ("#3c4a52", "#8fa3ad", "#e2ebee"),      # asteroids
+    "matrix": ("#120f12", "#353038", "#7a727c"), "promethium": ("#0f3a3c", "#3f8d8a", "#b9ece2"),
+    "basalt": ("#101112", "#3c3d3e", "#8b8a86"), "scale": ("#23221f", "#6f6b62", "#b5b0a3"), "brimstone": ("#3a2f10", "#8a7534", "#c9b878")}      # demolishers
 SOIL = {
     "laterite": ("#2f1a13", "#5d3626", "#855843"),
     "humus": ("#130e0b", "#33271e", "#5b4a39"),
@@ -190,5 +202,5 @@ PALETTE = Palette({
     "marks": MARKS, "light": LIGHT, "glass": GLASS,
     "floor": {k: fine(v) for k, v in FLOOR.items()},
     "ground": {k: ramp(v, .02, .15, [1.075 ** (i - 4) for i in range(9)]) for k, v in GROUND.items()},
-    "growing": {k: grad(*v) for k, v in {**GROWING, **WILD, **MINERAL}.items()},
+    "growing": {k: grad(*v) for k, v in {**GROWING, **WILD, **MINERAL, **FAUNA}.items()},
     "soil": {k: grad(*v) for k, v in SOIL.items()}})

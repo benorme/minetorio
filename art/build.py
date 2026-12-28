@@ -155,12 +155,13 @@ def raw(im):
     return buf.getvalue()
 
 
-THINNEST = .04      # of its square; the thinnest icon that was right, a dead tree, had .06, and those that had come out empty .008
+THINNEST = .08      # the share of its square that an item's picture must cover; a needle of a thing covers .12
 
 
-def empty(file):
-    h = Image.open(file).convert("RGBA").getchannel("A").histogram()
-    return sum(h[128:]) < THINNEST * sum(h)
+def seen(data):
+    """How much of its square a picture covers."""
+    h = Image.open(io.BytesIO(data)).convert("RGBA").getchannel("A").histogram()
+    return sum(h[128:]) / sum(h)
 
 
 def sheets(key, laid, made):
@@ -359,9 +360,6 @@ def item_icons(write):
     at, said = ASSETS / "textures/item", json.loads(icon.PROVEN.read_text())
     old = {f.stem: f for f in at.glob("*.png")}
     bad = [n for n in said if n not in old or icon.digest_of(old[n]) != said[n]]
-    blank = sorted(n for n in old.keys() - set(bad) if empty(old[n]))
-    if blank and not write:
-        raise SystemExit("item icons all but empty: " + ", ".join(blank[:10]))
     if write:
         for n in old.keys() - said.keys():
             old[n].unlink()
@@ -370,9 +368,13 @@ def item_icons(write):
             subprocess.run([sys.executable, str(HERE / "field/icon.py"), *bad], check=True)
         for n in bad:
             shutil.copyfile(icon.OUT / (n + ".png"), at / (n + ".png"))
-        item_icons(False)
-        return []
-    return bad + sorted(old.keys() - said.keys())
+        bad, old = [], {n: at / (n + ".png") for n in said}
+    return bad + sorted(old.keys() - said.keys()) + ["%s is all but empty" % n for n in said if n in old and n not in bad and seen(old[n].read_bytes()) < THINNEST]
+
+
+def refuse(bad):
+    if bad:
+        raise SystemExit("item icons are not as decided: " + ", ".join(bad[:10]))
 
 
 def main():
@@ -389,9 +391,7 @@ def main():
         diff = [n for n, d in files.items() if not (ASSETS / n).exists() or (ASSETS / n).read_bytes() != d]
         if diff:
             raise SystemExit("out of date: " + ", ".join(diff[:10]))
-        bad = item_icons(False)
-        if bad:
-            raise SystemExit("item icons are not as decided: " + ", ".join(bad[:10]))
+        refuse(item_icons(False))
         print("%d files match, and the item icons" % len(files))
         return
     for sub in ("tpmodels", "textures"):
@@ -403,7 +403,7 @@ def main():
         f.parent.mkdir(parents=True, exist_ok=True)
         if not f.exists() or f.read_bytes() != d:
             f.write_bytes(d)
-    item_icons(True)
+    refuse(item_icons(True))
     print("%d models, %d files" % (len(stats), len(files)))
     if a.stats:
         for q, n, t in sorted(stats, reverse=True):

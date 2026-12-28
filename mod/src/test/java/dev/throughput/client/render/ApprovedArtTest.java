@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
@@ -31,9 +32,12 @@ class ApprovedArtTest {
 			"overgrowth-jellynut-soil");
 	/** Second looks the core does not yet say when to show. */
 	private static final Set<String> UNUSED = Set.of("accumulator-full", "accumulator-draining");
+	/** What attacks: left out until the mod can walk a leg and swap near for far on what moves. {@code ATTACKERS} in art/states.py. */
+	private static final Pattern ATTACKERS = Pattern.compile("(small|medium|big|behemoth)-(biter|spitter|worm-turret)|(biter|spitter)-spawner"
+			+ "|(small|medium|big)-demolisher(-segment|-tail)?|(small|medium|big|huge)-[a-z]+-asteroid|[a-z]+-asteroid-chunk");
 
-	/** They cannot be laid until the core tells which way each runs: {@code NOT_YET} in art/states.py. */
-	private static final Set<String> CLIFFS = Set.of("cliff", "cliff-vulcanus", "cliff-gleba", "cliff-fulgora", "crater-cliff");
+	/** What stands in the wild and is solid: left out until the mod can lay it. {@code NOT_YET} in art/states.py. */
+	private static final Pattern NOT_YET = Pattern.compile("(crater-)?cliff(-.+)?|(fulgoran|fulgora-sunk)-ruin-.+|crash-site-spaceship(-.+)?");
 
 	private static JsonObject json(String path) throws IOException {
 		try (InputStream in = ApprovedArtTest.class.getResourceAsStream("/assets/throughput/" + path)) {
@@ -47,7 +51,8 @@ class ApprovedArtTest {
 		assertTrue(out.size() > 100);
 		out.removeAll(LAID);
 		out.removeAll(UNUSED);
-		out.removeAll(CLIFFS);
+		out.removeIf(ATTACKERS.asMatchPredicate());
+		out.removeIf(NOT_YET.asMatchPredicate());
 		return out;
 	}
 

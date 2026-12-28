@@ -431,9 +431,11 @@ def register():
 
 
 def wrong_palette():
-    """The review tools find see-through texels by colour, so nothing else may have one of theirs."""
+    """A name means one colour: the later of two would change what is drawn with the earlier. And the review tools find see-through
+    texels by colour, so nothing else may have one of theirs."""
     ramps = palette.PALETTE.ramps
-    return ["palette: %s shares a colour with the see-through %s" % (m, g) for g in palette.SEE_THROUGH for m, r in ramps.items()
+    names = [k for t in ("PAINTS", "METALS", "EARTH", "MARKS", "LIGHT", "GLASS", "FLOOR", "GROUND", "GROWING", "WILD", "MINERAL", "FAUNA", "SOIL") for k in getattr(palette, t)]
+    return ["palette: %s is the name of two colours" % k for k in sorted(set(names)) if names.count(k) > 1] + ["palette: %s shares a colour with the see-through %s" % (m, g) for g in palette.SEE_THROUGH for m, r in ramps.items()
             if m != g and set(r) & set(ramps[g])]
 
 

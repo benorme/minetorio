@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 557,
+ "next_number": 643,
  "items": [
   {
    "key": "transport-belt",
@@ -4615,6 +4615,591 @@
    "n": 556,
    "sheet": "sheet-37",
    "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-small",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 557,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-medium",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 558,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-stonehenge",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 559,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-big",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 560,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-attractor",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 561,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-huge",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 562,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-colossal",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 563,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgoran-ruin-vault",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 564,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgora-sunk-ruin-big",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 565,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "fulgora-sunk-ruin-medium-tall",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 566,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 567,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-big-1",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 568,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-big-2",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 569,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-medium-1",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 570,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-medium-2",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 571,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-medium-3",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 572,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-small-1",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 573,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-small-2",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 574,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-small-3",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 575,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-small-4",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 576,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-small-5",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 577,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-spaceship-wreck-small-6",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 578,
+   "sheet": "sheet-34",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-biter",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 600,
+   "sheet": "sheet-36",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-biter",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 601,
+   "sheet": "sheet-36",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-biter",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 602,
+   "sheet": "sheet-36",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "behemoth-biter",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 603,
+   "sheet": "sheet-36",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-spitter",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 604,
+   "sheet": "sheet-36",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-spitter",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 605,
+   "sheet": "sheet-36",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-spitter",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 606,
+   "sheet": "sheet-36",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "behemoth-spitter",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 607,
+   "sheet": "sheet-36",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-worm-turret",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 608,
+   "sheet": "sheet-38",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-worm-turret",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 609,
+   "sheet": "sheet-38",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-worm-turret",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 610,
+   "sheet": "sheet-38",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "behemoth-worm-turret",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 611,
+   "sheet": "sheet-38",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "biter-spawner",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 612,
+   "sheet": "sheet-38",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "spitter-spawner",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 613,
+   "sheet": "sheet-38",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-demolisher",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 614,
+   "sheet": "sheet-39",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-demolisher-segment",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 615,
+   "sheet": "sheet-39",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-demolisher-tail",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 616,
+   "sheet": "sheet-39",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-demolisher",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 617,
+   "sheet": "sheet-39",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-demolisher-segment",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 618,
+   "sheet": "sheet-39",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-demolisher-tail",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 619,
+   "sheet": "sheet-39",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-demolisher",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 620,
+   "sheet": "sheet-39",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-demolisher-segment",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 621,
+   "sheet": "sheet-39",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-demolisher-tail",
+   "family": "Creatures",
+   "status": "decided",
+   "design": "decided",
+   "n": 622,
+   "sheet": "sheet-39",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "metallic-asteroid-chunk",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 623,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-metallic-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 624,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-metallic-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 625,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-metallic-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 626,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "huge-metallic-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 627,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "carbonic-asteroid-chunk",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 628,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-carbonic-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 629,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-carbonic-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 630,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-carbonic-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 631,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "huge-carbonic-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 632,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "oxide-asteroid-chunk",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 633,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-oxide-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 634,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-oxide-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 635,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-oxide-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 636,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "huge-oxide-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 637,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "promethium-asteroid-chunk",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 638,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-promethium-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 639,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-promethium-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 640,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-promethium-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 641,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "huge-promethium-asteroid",
+   "family": "Asteroids",
+   "status": "decided",
+   "design": "decided",
+   "n": 642,
+   "sheet": "sheet-40",
+   "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -7924,6 +8509,396 @@
    "sheet": 37,
    "slug": "decided",
    "key": "fish"
+  },
+  {
+   "n": 557,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-small"
+  },
+  {
+   "n": 558,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-medium"
+  },
+  {
+   "n": 559,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-stonehenge"
+  },
+  {
+   "n": 560,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-big"
+  },
+  {
+   "n": 561,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-attractor"
+  },
+  {
+   "n": 562,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-huge"
+  },
+  {
+   "n": 563,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-colossal"
+  },
+  {
+   "n": 564,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgoran-ruin-vault"
+  },
+  {
+   "n": 565,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgora-sunk-ruin-big"
+  },
+  {
+   "n": 566,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "fulgora-sunk-ruin-medium-tall"
+  },
+  {
+   "n": 567,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship"
+  },
+  {
+   "n": 568,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-big-1"
+  },
+  {
+   "n": 569,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-big-2"
+  },
+  {
+   "n": 570,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-medium-1"
+  },
+  {
+   "n": 571,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-medium-2"
+  },
+  {
+   "n": 572,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-medium-3"
+  },
+  {
+   "n": 573,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-small-1"
+  },
+  {
+   "n": 574,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-small-2"
+  },
+  {
+   "n": 575,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-small-3"
+  },
+  {
+   "n": 576,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-small-4"
+  },
+  {
+   "n": 577,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-small-5"
+  },
+  {
+   "n": 578,
+   "sheet": 34,
+   "slug": "decided",
+   "key": "crash-site-spaceship-wreck-small-6"
+  },
+  {
+   "n": 600,
+   "sheet": 36,
+   "slug": "decided",
+   "key": "small-biter"
+  },
+  {
+   "n": 601,
+   "sheet": 36,
+   "slug": "decided",
+   "key": "medium-biter"
+  },
+  {
+   "n": 602,
+   "sheet": 36,
+   "slug": "decided",
+   "key": "big-biter"
+  },
+  {
+   "n": 603,
+   "sheet": 36,
+   "slug": "decided",
+   "key": "behemoth-biter"
+  },
+  {
+   "n": 604,
+   "sheet": 36,
+   "slug": "decided",
+   "key": "small-spitter"
+  },
+  {
+   "n": 605,
+   "sheet": 36,
+   "slug": "decided",
+   "key": "medium-spitter"
+  },
+  {
+   "n": 606,
+   "sheet": 36,
+   "slug": "decided",
+   "key": "big-spitter"
+  },
+  {
+   "n": 607,
+   "sheet": 36,
+   "slug": "decided",
+   "key": "behemoth-spitter"
+  },
+  {
+   "n": 608,
+   "sheet": 38,
+   "slug": "decided",
+   "key": "small-worm-turret"
+  },
+  {
+   "n": 609,
+   "sheet": 38,
+   "slug": "decided",
+   "key": "medium-worm-turret"
+  },
+  {
+   "n": 610,
+   "sheet": 38,
+   "slug": "decided",
+   "key": "big-worm-turret"
+  },
+  {
+   "n": 611,
+   "sheet": 38,
+   "slug": "decided",
+   "key": "behemoth-worm-turret"
+  },
+  {
+   "n": 612,
+   "sheet": 38,
+   "slug": "decided",
+   "key": "biter-spawner"
+  },
+  {
+   "n": 613,
+   "sheet": 38,
+   "slug": "decided",
+   "key": "spitter-spawner"
+  },
+  {
+   "n": 614,
+   "sheet": 39,
+   "slug": "decided",
+   "key": "small-demolisher"
+  },
+  {
+   "n": 615,
+   "sheet": 39,
+   "slug": "decided",
+   "key": "small-demolisher-segment"
+  },
+  {
+   "n": 616,
+   "sheet": 39,
+   "slug": "decided",
+   "key": "small-demolisher-tail"
+  },
+  {
+   "n": 617,
+   "sheet": 39,
+   "slug": "decided",
+   "key": "medium-demolisher"
+  },
+  {
+   "n": 618,
+   "sheet": 39,
+   "slug": "decided",
+   "key": "medium-demolisher-segment"
+  },
+  {
+   "n": 619,
+   "sheet": 39,
+   "slug": "decided",
+   "key": "medium-demolisher-tail"
+  },
+  {
+   "n": 620,
+   "sheet": 39,
+   "slug": "decided",
+   "key": "big-demolisher"
+  },
+  {
+   "n": 621,
+   "sheet": 39,
+   "slug": "decided",
+   "key": "big-demolisher-segment"
+  },
+  {
+   "n": 622,
+   "sheet": 39,
+   "slug": "decided",
+   "key": "big-demolisher-tail"
+  },
+  {
+   "n": 623,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "metallic-asteroid-chunk"
+  },
+  {
+   "n": 624,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "small-metallic-asteroid"
+  },
+  {
+   "n": 625,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "medium-metallic-asteroid"
+  },
+  {
+   "n": 626,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "big-metallic-asteroid"
+  },
+  {
+   "n": 627,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "huge-metallic-asteroid"
+  },
+  {
+   "n": 628,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "carbonic-asteroid-chunk"
+  },
+  {
+   "n": 629,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "small-carbonic-asteroid"
+  },
+  {
+   "n": 630,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "medium-carbonic-asteroid"
+  },
+  {
+   "n": 631,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "big-carbonic-asteroid"
+  },
+  {
+   "n": 632,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "huge-carbonic-asteroid"
+  },
+  {
+   "n": 633,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "oxide-asteroid-chunk"
+  },
+  {
+   "n": 634,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "small-oxide-asteroid"
+  },
+  {
+   "n": 635,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "medium-oxide-asteroid"
+  },
+  {
+   "n": 636,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "big-oxide-asteroid"
+  },
+  {
+   "n": 637,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "huge-oxide-asteroid"
+  },
+  {
+   "n": 638,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "promethium-asteroid-chunk"
+  },
+  {
+   "n": 639,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "small-promethium-asteroid"
+  },
+  {
+   "n": 640,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "medium-promethium-asteroid"
+  },
+  {
+   "n": 641,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "big-promethium-asteroid"
+  },
+  {
+   "n": 642,
+   "sheet": 40,
+   "slug": "decided",
+   "key": "huge-promethium-asteroid"
   }
  ]
 }

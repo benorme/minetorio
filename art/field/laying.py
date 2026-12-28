@@ -18,6 +18,7 @@ is one of Minecraft's chunks, needs a single quad for its top. `join` does that.
 build.py --check draws every model again from the sheets with these functions, compares
 them, and keeps laying.json, a table of answers for a test in another language."""
 from kit.paint import hash_
+from body import stride
 from items import ITEMS
 
 GROUND, DROP = "ground", "drop"
@@ -357,7 +358,8 @@ def answers():
            "cliffs": [{"way": w, "x": x, "z": z, "ends": e, "shape": s, "direction": d} for i, w in enumerate(CLIFF_WAYS) for e in ENDS
                       for x, z in ((4 * i - 38, 2 + 4 * i),) for s, d in (cliff(w, x, z, e),)],
            "craters": [{"way": w, "x": x, "z": z, "shape": s, "direction": d} for i, w in enumerate(CLIFF_WAYS) for x, z in ((3 * i - 20, 7 * i),) for s, d in (crater(w, x, z),)],
-           "worlds": []}
+           "strides": [{"rate": r, "phase": p, "scale": s, "lift": h, "travel": t, "turned": [round(v, 4) for v in stride({"rate": r, "phase": p, "scale": s, "lift": h}, t)]}
+                       for r, p, s, h in ((1.2, 0, 24, 20), (.55, .5, 17, 16)) for t in (0, .1, .49, .5, .51, .7, .9, 1.3, 1000.25)], "worlds": []}
     a, b, g, d = "concrete", "refined-concrete", GROUND, DROP
     h, r, f, s, l = "hazard-concrete", "hazard-concrete/right", "foundation", "space-platform-foundation", "landfill"
     for x, z, rows in ((3, 5, (g, g, g, a, a, a, a, a, a)), (-1, -9, (b, b, b, a, a, g, a, a, g)), (3, 5, (h,) * 9), (4, 0, (a, a, a, h, r, h, h, h, b)),
