@@ -22,7 +22,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
-/** {@code /throughput open|goto|gallery|stats}. */
+/** {@code /throughput open|start|goto|gallery|stats}. */
 final class TpCommands {
 	private TpCommands() {
 	}
@@ -32,6 +32,8 @@ final class TpCommands {
 				.requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
 				.then(Commands.literal("open").then(Commands.argument("bundle", StringArgument.greedyString())
 						.executes(c -> open(c.getSource(), StringArgument.getString(c, "bundle")))))
+				.then(Commands.literal("start").then(Commands.argument("bundle", StringArgument.greedyString())
+						.executes(c -> begin(c.getSource(), StringArgument.getString(c, "bundle")))))
 				.then(Commands.literal("goto").then(Commands.argument("surface", StringArgument.greedyString())
 						.suggests(SuggestionProviders.serverOnly((server, c, out) -> {
 							surfaces().stream().filter(n -> n.startsWith(out.getRemaining())).forEach(out::suggest);
@@ -60,6 +62,18 @@ final class TpCommands {
 			SimHost host = SimHost.open(source.getServer(), bundle);
 			NativeWorld.Stats s = host.stats();
 			source.sendSuccess(() -> Component.literal("Opened: " + s.entities() + " entities, " + s.beltItems() + " items on belts"), true);
+			return 1;
+		} catch (IOException e) {
+			source.sendFailure(Component.literal(e.getMessage()));
+			return 0;
+		}
+	}
+
+	/** An empty factory, for building in ordinary worlds. */
+	private static int begin(CommandSourceStack source, String bundle) {
+		try {
+			SimHost.begin(source.getServer(), bundle);
+			source.sendSuccess(() -> Component.literal("Begun: build wherever you like"), true);
 			return 1;
 		} catch (IOException e) {
 			source.sendFailure(Component.literal(e.getMessage()));

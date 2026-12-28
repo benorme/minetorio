@@ -4,6 +4,7 @@ import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.sim.Action;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
 import it.unimi.dsi.fastutil.longs.LongIterator;
@@ -49,30 +50,42 @@ public final class WorldSync {
 	private final List<LongSet> dirty = new ArrayList<>();
 	/** Per surface, blocks at the height of lakes that have been emptied since the last tick. */
 	private final List<LongSet> emptied = new ArrayList<>();
-	/** While this puts blocks right, their changes are no news. */
+	/** Per surface, tiles where something that is not the sim's has come or gone, and the sim has not been told. */
+	private final List<LongSet> touched = new ArrayList<>();
+	/** More tiles than this are told in several actions. */
+	private static final int TOLD_AT_ONCE = 2048;
+	private final BlockState[] column = new BlockState[Volume.LEVELS];
+	/** While this puts blocks right, their changes need no putting right. */
 	private boolean busy;
 
 	public WorldSync(MinecraftServer server, SimHost host) {
 		this.server = server;
 		this.host = host;
 
-		for (int i = 0; i < Surfaces.POOL; i++) {
+		for (int i = 0; i < Surfaces.MOST; i++) {
 			this.dirty.add(new LongOpenHashSet());
 			this.emptied.add(new LongOpenHashSet());
+			this.touched.add(new LongOpenHashSet());
 		}
 	}
 
-	public void markLoaded(int surface, ChunkPos pos) {
-		this.dirty.get(surface).add(pos.pack());
+	/** Told of every chunk that loads, in any world. */
+	public void loaded(ServerLevel level, ChunkPos pos) {
+		int own = Surfaces.of(level);
+
+		if (own >= 0) {
+			this.dirty.get(own).add(pos.pack());
+		}
+
+		for (Surfaces.Sheet s : Surfaces.in(level)) {
+			this.dirty.get(s.surface()).add(pos.pack());
+		}
 	}
 
 	public void markAllLoaded() {
-		for (int i = 0; i < Surfaces.POOL; i++) {
-			ServerLevel level = this.server.getLevel(Surfaces.dimension(i));
-
-			if (level != null) {
-				LongSet set = this.dirty.get(i);
-				level.getChunkSource().chunkMap.forEachReadyToSendChunk(c -> set.add(c.getPos().pack()));
+		for (ServerLevel level : this.server.getAllLevels()) {
+			if (Surfaces.shown(level)) {
+				level.getChunkSource().chunkMap.forEachReadyToSendChunk(c -> loaded(level, c.getPos()));
 			}
 		}
 	}
@@ -90,7 +103,7 @@ public final class WorldSync {
 
 	/** Marks every chunk that a rectangle of tiles lies in. */
 	public void markTiles(int surface, int x, int z, int width, int depth) {
-		if (surface >= Surfaces.POOL) {
+		if (surface >= Surfaces.MOST) {
 			return;
 		}
 
@@ -102,19 +115,148 @@ public final class WorldSync {
 	}
 
 	/** Told of every block that changes on the server, in any world; most are nothing to us. */
-	public static void changed(ServerLevel level, BlockPos pos, BlockState now) {
+	public static void changed(ServerLevel level, BlockPos pos, BlockState old, BlockState now) {
 		SimHost host = SimHost.active();
-		int surface = host == null ? -1 : Surfaces.of(level);
 
-		if (surface >= 0 && !host.sync().busy) {
-			host.sync().changed(surface, pos, now);
+		if (host == null) {
+			return;
+		}
+
+		int surface = Surfaces.of(level);
+
+		if (surface >= 0) {
+			host.sync().changed(surface, pos, old, now);
+			return;
+		}
+
+		for (Surfaces.Sheet s : Surfaces.in(level)) {
+			host.sync().changed(s, pos, old, now);
 		}
 	}
 
-	private void changed(int surface, BlockPos pos, BlockState now) {
+	/** In an ordinary world, for each of its sheets. */
+	private void changed(Surfaces.Sheet s, BlockPos pos, BlockState old, BlockState now) {
+		int up = pos.getY() - s.y();
+
+		// A machine may be another sheet's, and then it is in the way here.
+		if (up >= 0 && up < Obstacles.LEVELS && (Obstacles.stands(old) != Obstacles.stands(now) || Obstacles.ours(old) != Obstacles.ours(now))) {
+			touch(s.surface(), Scale.tile(pos.getX()), Scale.tile(pos.getZ()), 1, 1);
+		}
+
+		if (!this.busy && up >= 0 && up < Volume.LEVELS && (Obstacles.ours(old) || now.isAir() && wanted(s.surface(), pos, up))) {
+			this.dirty.get(s.surface()).add(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
+		}
+	}
+
+	private void changed(int surface, BlockPos pos, BlockState old, BlockState now) {
+		int up = pos.getY() - Surfaces.PART_Y;
+
+		if (up >= 0 && up < Obstacles.LEVELS && Obstacles.stands(old) != Obstacles.stands(now)) {
+			touch(surface, Scale.tile(pos.getX()), Scale.tile(pos.getZ()), 1, 1);
+		}
+
+		if (this.busy) {
+			return;
+		}
+
+		// A machine that something else has taken the place of comes back, and so does ore when the ground is cleared.
+		if (up >= 0 && up < Volume.LEVELS && (Obstacles.ours(old) || now.isAir() && wanted(surface, pos, up))) {
+			this.dirty.get(surface).add(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
+		}
+
 		if (pos.getY() >= Terrain.SOIL_Y && pos.getY() <= Surfaces.GROUND_Y && (now.isAir() || !now.getFluidState().isEmpty() && !now.getFluidState().isSource())) {
 			this.emptied.get(surface).add(pos.asLong());
 		}
+	}
+
+	/** Whether the sim has something in a block. */
+	private boolean wanted(int surface, BlockPos pos, int up) {
+		Tiles tiles = this.host.chunk(surface, Scale.chunk(pos.getX()), Scale.chunk(pos.getZ()));
+		int n = Surfaces.sheet(surface) == null ? tiles.stack(pos.getX(), pos.getZ(), this.column) : tiles.machine(pos.getX(), pos.getZ(), this.column);
+		return up < n && !this.column[up].isAir();
+	}
+
+	/** Has the sim told how things stand on a rectangle of tiles. */
+	public void touch(int surface, int x, int z, int width, int depth) {
+		for (int i = 0; i < width * depth; i++) {
+			this.touched.get(surface).add(ChunkPos.pack(x + i % width, z + i / width));
+		}
+	}
+
+	/** In an ordinary world: has the sim told what ore lies below a drill about to be built. */
+	public void prospect(int surface, ChunkData.Entity e, int across) {
+		Surfaces.Sheet s = Surfaces.sheet(surface);
+		ServerLevel level = s == null ? null : this.server.getLevel(s.dimension());
+
+		if (level != null && across > 0) {
+			List<Action.OreTile> found = Lode.below(level, s.y(), e.x() - across * 128 >> 8, e.z() - across * 128 >> 8, across,
+					this.host.protos().resources.stream().map(Protos.ResourceProto::name).toList()::indexOf, (x, z) -> this.host.chunk(surface, x >> 5, z >> 5).ore()[ChunkData.index(x, z)] != 0);
+
+			if (!found.isEmpty()) {
+				this.host.tell(Action.setOre(surface, found));
+			}
+		}
+	}
+
+	/** A tile has nothing left; in an ordinary world the blocks of ore below it are stone from now on. */
+	public void spent(int surface, int x, int z, String resource) {
+		Surfaces.Sheet s = Surfaces.sheet(surface);
+		ServerLevel level = s == null ? null : this.server.getLevel(s.dimension());
+
+		if (level == null || level.getChunkSource().getChunkNow(Scale.gameChunk(x), Scale.gameChunk(z)) == null) {
+			return;
+		}
+
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+		for (int i = 0; i < Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE; i++) {
+			for (int y = s.y() - 1; y >= level.getMinY(); y--) {
+				BlockState now = Lode.spent(level.getBlockState(pos.set(Scale.block(x) + i % Scale.BLOCKS_PER_TILE, y, Scale.block(z) + i / Scale.BLOCKS_PER_TILE)), resource);
+
+				if (now != null) {
+					level.setBlock(pos, now, Block.UPDATE_CLIENTS);
+				}
+			}
+		}
+	}
+
+	private Obstacles.Own own(int surface) {
+		return (x, z) -> this.host.at(surface, x, z) != null;
+	}
+
+	/** Tells the sim which of the tiles touched are taken and which are free. */
+	public void tell(int surface) {
+		LongSet set = this.touched.get(surface);
+		ServerLevel level = set.isEmpty() ? null : this.server.getLevel(Surfaces.dimension(surface));
+
+		if (level == null) {
+			return;
+		}
+
+		List<Action.Obstacle> tiles = new ArrayList<>(Math.min(set.size(), TOLD_AT_ONCE));
+
+		for (long key : set) {
+			int x = ChunkPos.getX(key);
+			int z = ChunkPos.getZ(key);
+
+			// Not loaded: it is looked through when it loads.
+			if (level.getChunkSource().getChunkNow(Scale.gameChunk(x), Scale.gameChunk(z)) == null) {
+				continue;
+			}
+
+			tiles.add(new Action.Obstacle(x, z, Obstacles.on(level, Surfaces.partY(surface), x, z, own(surface))));
+
+			if (tiles.size() == TOLD_AT_ONCE) {
+				this.host.tell(Action.setObstacles(surface, tiles));
+				tiles.clear();
+			}
+		}
+
+		if (!tiles.isEmpty()) {
+			this.host.tell(Action.setObstacles(surface, tiles));
+		}
+
+		set.clear();
 	}
 
 	/** What the core calls water stays water: a bucket or a sponge takes some, and the lake closes over the hole. */
@@ -162,11 +304,16 @@ public final class WorldSync {
 	private void work() {
 		int budget = CHUNKS_PER_TICK;
 
-		for (int surface = 0; surface < Surfaces.POOL; surface++) {
+		for (int surface = 0; surface < Surfaces.MOST; surface++) {
+			if (this.dirty.get(surface).isEmpty() && this.emptied.get(surface).isEmpty() && this.touched.get(surface).isEmpty()) {
+				continue;
+			}
+
 			ServerLevel level = this.server.getLevel(Surfaces.dimension(surface));
+			Surfaces.Sheet sheet = Surfaces.sheet(surface);
 			LongIterator it = this.dirty.get(surface).iterator();
 
-			if (level != null) {
+			if (level != null && sheet == null) {
 				refill(surface, level);
 			}
 
@@ -176,10 +323,14 @@ public final class WorldSync {
 				LevelChunk chunk = level == null ? null : level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key));
 
 				// Not loaded: it is marked again when it loads.
-				if (chunk != null) {
+				if (chunk != null && sheet == null) {
 					reconcile(surface, level, chunk);
+				} else if (chunk != null) {
+					reconcile(sheet, level, chunk);
 				}
 			}
+
+			tell(surface);
 		}
 	}
 
@@ -213,12 +364,106 @@ public final class WorldSync {
 					BlockState want = up < n ? stack[up] : AIR;
 					BlockState is = chunk.getBlockState(pos.set(x, Surfaces.PART_Y + up, z));
 
-					// Where the sim has nothing, only what stood for the sim goes: the rest is the world's.
-					if (is != want && (!want.isAir() || is.is(Throughput.PART) || is.is(Throughput.ORE))) {
+					if (is == want) {
+						continue;
+					}
+
+					// The sim may not know of what stands here yet, as after a crash.
+					if (up < Obstacles.LEVELS && Obstacles.stands(is)) {
+						touch(surface, Scale.tile(x), Scale.tile(z), 1, 1);
+					}
+
+					if (makeWay(level, pos, is, want, up)) {
+						if (up == 0 && want.is(Throughput.PART)) {
+							footing(surface, level, chunk, x, z);
+						}
+
 						level.setBlock(pos, want, FLAGS);
 					}
 				}
 			}
+		}
+	}
+
+	/**
+	 * Whether the sim may have a block. Where it has nothing, only what stood for the sim goes: the
+	 * rest is the world's. So is what lies on ore, and a roof over a machine.
+	 */
+	private static boolean makeWay(ServerLevel level, BlockPos pos, BlockState is, BlockState want, int up) {
+		if (Obstacles.ours(is) || is.isAir()) {
+			return true;
+		}
+
+		if (!want.is(Throughput.PART) || up >= Obstacles.LEVELS && Obstacles.stands(is)) {
+			return false;
+		}
+
+		if (!is.canBeReplaced()) {
+			level.destroyBlock(pos, true);
+		}
+
+		return true;
+	}
+
+	/** In an ordinary world all but the machines is the world's, and changes there are changes like any other. */
+	private void reconcile(Surfaces.Sheet sheet, ServerLevel level, LevelChunk chunk) {
+		int x0 = chunk.getPos().getMinBlockX();
+		int z0 = chunk.getPos().getMinBlockZ();
+		Tiles tiles = this.host.chunk(sheet.surface(), Scale.chunk(x0), Scale.chunk(z0));
+		int most = 0;
+
+		for (int up = 0; up < Volume.LEVELS && sheet.y() + up <= level.getMaxY(); up++) {
+			if (up == 0 || (sheet.y() + up & 15) == 0) {
+				if (chunk.getSection(chunk.getSectionIndex(sheet.y() + up)).maybeHas(Obstacles::ours)) {
+					most = Volume.LEVELS;
+				}
+			}
+		}
+
+		if (most == 0 && tiles.entities().length == 0) {
+			return;
+		}
+
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		BlockState[] stack = new BlockState[Volume.LEVELS];
+
+		for (int z = z0; z < z0 + Scale.GAME_CHUNK; z++) {
+			for (int x = x0; x < x0 + Scale.GAME_CHUNK; x++) {
+				int n = tiles.machine(x, z, stack);
+
+				for (int up = 0; up < Math.max(n, most) && sheet.y() + up <= level.getMaxY(); up++) {
+					BlockState want = up < n ? stack[up] : AIR;
+					BlockState is = chunk.getBlockState(pos.set(x, sheet.y() + up, z));
+
+					if (is != want && (want.is(Throughput.PART) ? makeWay(level, pos, is, want, up) : is.is(Throughput.PART) && !elsewhere(level, sheet, pos))) {
+						level.setBlock(pos, want, Block.UPDATE_ALL);
+					}
+				}
+			}
+		}
+	}
+
+	/** Whether a block is part of a machine on another sheet. */
+	private boolean elsewhere(ServerLevel level, Surfaces.Sheet sheet, BlockPos pos) {
+		for (Surfaces.Sheet s : Surfaces.in(level)) {
+			int up = pos.getY() - s.y();
+
+			if (s != sheet && up >= 0 && up < Volume.LEVELS && wanted(s.surface(), pos, up)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** A machine built over a hole that somebody dug closes it. */
+	private void footing(int surface, ServerLevel level, LevelChunk chunk, int x, int z) {
+		BlockPos at = new BlockPos(x, Surfaces.GROUND_Y, z);
+
+		if (chunk.getBlockState(at).isAir()) {
+			Terrain terrain = terrain(surface, x, z);
+			terrain.look(x, z);
+			level.setBlock(at, terrain.at(Surfaces.GROUND_Y), FLAGS);
 		}
 	}
 
@@ -285,6 +530,16 @@ public final class WorldSync {
 			Planet planet = this.host.rules().planet(surface);
 			ChunkPos pos = chunk.getPos();
 			Terrain.biomes(chunk, planet, this.host.relief(surface, Scale.chunk(pos.getMinBlockX()), Scale.chunk(pos.getMinBlockZ())), g);
+		}
+
+		// Whatever stood here goes with the old ground.
+		for (int i = 0; i < GroundMark.TILES * GroundMark.TILES; i++) {
+			int x = Scale.tile(chunk.getPos().getMinBlockX()) + i % GroundMark.TILES;
+			int z = Scale.tile(chunk.getPos().getMinBlockZ()) + i / GroundMark.TILES;
+
+			if (Obstacles.on(chunk, Surfaces.PART_Y, x, z, (tx, tz) -> true)) {
+				touch(surface, x, z, 1, 1);
+			}
 		}
 
 		SimChunkGenerator.lay(this.host, surface, chunk);

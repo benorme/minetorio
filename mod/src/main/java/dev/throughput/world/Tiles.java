@@ -112,11 +112,9 @@ public final class Tiles {
 	 */
 	public int stack(int blockX, int blockZ, BlockState[] out) {
 		int at = ChunkData.index(Scale.tile(blockX), Scale.tile(blockZ));
-		int i = this.coverage[at];
 
-		if (i != 0) {
-			ChunkData.Entity e = this.data.entities[i - 1];
-			return stack(e, this.protos.entity(e.proto()), blockX, blockZ, out);
+		if (this.coverage[at] != 0) {
+			return machine(blockX, blockZ, out);
 		}
 
 		int ore = this.ore[at];
@@ -134,6 +132,18 @@ public final class Tiles {
 		}
 
 		return 0;
+	}
+
+	/** The same, but for a machine only: in an ordinary world ore is Minecraft's own. */
+	int machine(int blockX, int blockZ, BlockState[] out) {
+		int i = this.coverage[ChunkData.index(Scale.tile(blockX), Scale.tile(blockZ))];
+
+		if (i == 0) {
+			return 0;
+		}
+
+		ChunkData.Entity e = this.data.entities[i - 1];
+		return stack(e, this.protos.entity(e.proto()), blockX, blockZ, out);
 	}
 
 	static int stack(ChunkData.Entity e, Protos.EntityProto p, int blockX, int blockZ, BlockState[] out) {

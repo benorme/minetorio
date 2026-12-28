@@ -175,6 +175,13 @@ if (project.hasProperty('places')) {
 }
 
 // `-Pland=<bundle or .tps>` photographs the natural world of each planet.
+// `-Pordinary=<file.tps>`: also builds the machines of that file in a world with real hills.
+if (project.hasProperty('ordinary')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.ordinary=${project.property('ordinary')}"
+	}
+}
+
 if (project.hasProperty('land')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.land=${project.property('land')}"

@@ -27,6 +27,7 @@ import net.minecraft.client.gui.components.debug.DebugScreenEntry;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.jspecify.annotations.Nullable;
@@ -36,11 +37,13 @@ public final class ThroughputClient implements ClientModInitializer {
 	public static final ResourceKey<DebugScreenEntry> DEBUG_LINE = ResourceKey.create(ClientRegistries.DEBUG_SCREEN_ENTRY,
 			Throughput.id("dynamic_layer"));
 
-	/** What the current level shows, and where it is in that sim. */
-	public record View(SimClient sim, StaticCache statics, int surface, ResourceKey<Level> dimension) {
+	/** What the current level shows, and where it is in that sim: which surface, whose machines stand on {@code y}. */
+	public record View(SimClient sim, StaticCache statics, int surface, ResourceKey<Level> dimension, int y) {
 	}
 
 	private static volatile @Nullable View view;
+	/** The level this has seen before, even if it shows no sim. */
+	private static @Nullable ClientLevel followed;
 	/** Kept while the player is elsewhere, so its event listener stays the only one. */
 	private static @Nullable LocalSimClient local;
 	private static @Nullable StaticCache localStatics;
@@ -51,10 +54,62 @@ public final class ThroughputClient implements ClientModInitializer {
 		return v == null ? null : v.sim;
 	}
 
-	/** Any thread. Null unless {@code level} shows a sim. */
+	/** The sim there is, whether or not the level shows any of it; null if none. Client thread. */
+	public static @Nullable SimClient any() {
+		return local;
+	}
+
+	/** Any thread. Null unless {@code level} shows a sim. In an ordinary world this is the sheet nearest to the player. */
 	public static @Nullable View view(@Nullable Level level) {
 		View v = view;
 		return v == null || level == null || level.dimension() != v.dimension ? null : v;
+	}
+
+	/** Any thread. What has machines standing on a height, or null. */
+	public static @Nullable View view(@Nullable Level level, int y) {
+		View v = view(level);
+
+		if (v == null || v.y == y) {
+			return v;
+		}
+
+		for (Surfaces.Sheet s : Surfaces.in(level)) {
+			if (s.y() == y) {
+				return new View(v.sim, v.statics, s.surface(), v.dimension, y);
+			}
+		}
+
+		return null;
+	}
+
+	/** The entity a block belongs to, or null; null too while its chunk is not at hand. */
+	public static ChunkData.@Nullable Entity entity(@Nullable Level level, BlockPos pos) {
+		View v = view(level);
+
+		if (v == null) {
+			return null;
+		}
+
+		int surface = v.sim instanceof GallerySimClient ? v.surface : Surfaces.at(level, pos.getY(), s -> v.statics.peekAt(s, pos) != null);
+		return surface < 0 ? null : v.statics.peekAt(surface, pos);
+	}
+
+	/** The sheet whose machines stand nearest to the player's feet. */
+	private static View nearest(Minecraft mc, View old, Level level) {
+		Surfaces.Sheet best = null;
+		double feet = mc.player == null ? 0 : mc.player.getY();
+
+		for (Surfaces.Sheet s : Surfaces.in(level)) {
+			// The one shown stays until another is clearly nearer.
+			double far = Math.abs(s.y() - feet) - (old != null && old.surface == s.surface() ? 0.75 : 0);
+
+			if (best == null || far < Math.abs(best.y() - feet) - (old != null && old.surface == best.surface() ? 0.75 : 0)) {
+				best = s;
+			}
+		}
+
+		return old != null && old.sim == local && old.dimension == level.dimension() && old.surface == best.surface() ? old
+				: new View(local, localStatics, best.surface(), level.dimension(), best.y());
 	}
 
 	@Override
@@ -107,20 +162,25 @@ public final class ThroughputClient implements ClientModInitializer {
 		if (level != null && level.dimension() == Gallery.DIMENSION) {
 			boolean same = old != null && old.sim instanceof GallerySimClient;
 			SimClient gallery = same ? old.sim : new GallerySimClient();
-			now = same ? old : new View(gallery, new StaticCache(gallery), 0, Gallery.DIMENSION);
+			now = same ? old : new View(gallery, new StaticCache(gallery), 0, Gallery.DIMENSION, Surfaces.PART_Y);
 		} else if (level != null && local != null && Surfaces.of(level) >= 0) {
 			boolean same = old != null && old.sim == local && old.dimension == level.dimension();
-			now = same ? old : new View(local, localStatics, Surfaces.of(level), level.dimension());
+			now = same ? old : new View(local, localStatics, Surfaces.of(level), level.dimension(), Surfaces.PART_Y);
+		} else if (level != null && local != null && !Surfaces.in(level).isEmpty()) {
+			now = nearest(mc, old, level);
 		}
 
 		if (now != old) {
 			view = now;
 
-			// Sections meshed before the sim appeared drew no parts.
-			if (now != null) {
+			// Sections meshed before the sim appeared drew no parts. In an ordinary world there were none if this is
+			// its first sheet, and the others are drawn already if it is not.
+			if (now != null && (Surfaces.of(level) >= 0 || level.dimension() == Gallery.DIMENSION || level != followed)) {
 				mc.levelExtractor.allChanged();
 			}
 		}
+
+		followed = level;
 	}
 
 	private static void onEntity(SimClient sim, StaticCache cache, SimEvent.EntityEvent event) {
@@ -139,14 +199,14 @@ public final class ThroughputClient implements ClientModInitializer {
 
 		// What stands next to it may show a side now that it hid before.
 		int by = PartModel.joins(p) && Models.current().get(p).touches() ? 1 : 0;
-		redraw(event.surface(), Surfaces.PART_Y, x0 - by, z0 - by, x1 + by, z1 + by);
+		redraw(event.surface(), Surfaces.partY(event.surface()), x0 - by, z0 - by, x1 + by, z1 + by);
 	}
 
 	/** Meshes the game's chunks under these tiles again: a block packet may have been meshed against the old cache already. */
 	private static void redraw(int surface, int y, int x0, int z0, int x1, int z1) {
 		ClientLevel level = Minecraft.getInstance().level;
 
-		if (level != null && Surfaces.of(level) == surface) {
+		if (level != null && Surfaces.dimension(surface) == level.dimension()) {
 			level.setSectionRangeDirty(Scale.gameChunk(x0), y >> 4, Scale.gameChunk(z0), Scale.gameChunk(x1), y >> 4, Scale.gameChunk(z1));
 		}
 	}

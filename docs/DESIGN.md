@@ -465,12 +465,19 @@ network. Pushing refuses an action for a tick that has run, or a sequence number
 everything else is answered by events. A refused action gives `ActionRejected`. `GiveItems`
 carries the sequence number of the action it answers, or `NO_SEQ`.
 
+Actions of one tick run by player number, then sequence number, except that those of the host
+itself (`HOST`, 65535) come first. With them the host tells what is so in its world and no player
+did: `SetObstacles` names tiles on which something stands that the core knows nothing of, or no
+longer does, and `OpenSurface` makes a surface by name unless there is one. Nothing new is placed
+over an obstacle (`Blocked`), by robots neither; they wait until it is gone. What stands there
+already stays. Both may be said twice without harm.
+
 Tags are allotted by subsystem. The same ranges hold for actions, events, reject reasons,
 `EntityData`, `TechEffect` and inventory roles:
 
 | Tags | Subsystem | In use |
 |---|---|---|
-| 0..39 | world | actions 0..16, events 0..9, rejects 1..6 |
+| 0..39 | world | actions 0..18, events 0..9, rejects 1..6 |
 | 40..49 | circuits | actions 40..45, event 40 |
 | 50..59 | fluids | action 50, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
@@ -480,7 +487,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 14), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 15), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -492,7 +499,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 7)
+## 12. C ABI (`tp-ffi`, version 9)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -506,6 +513,7 @@ u32  tp_abi_version(void)
 i32  tp_last_error(u8* buf, u32 cap)
 i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
 i32  tp_world_load(const u8* path, u32 len, void** out)
+i32  tp_world_fresh(void* w, void** out)          // its prototypes and research, nothing built
 i32  tp_world_save(void* w, const u8* path, u32 len)
 void tp_world_free(void* w)
 i32  tp_tick(void* w)                                   // one tick, then one frame per view
@@ -718,6 +726,49 @@ anew as a whole. Above the ground, `WorldSync` removes only its own blocks.
 agree. Light, fog, water colour, rain and sound come from the biomes. No creature of the game's
 appears by itself.
 
+**Blocks of the player's in a factory world.** Any block can be put beside, around and over the
+factory, and the ground can be dug. All of it is the world's own and is saved with it; the core only
+hears where a tile is no longer free (`SetObstacles`).
+
+- `Obstacles` says what stands in the way: a block with a body, no higher ones than the two above the
+  ground for the core. Grass, water, torches and carpets give way, and fall as items if they would.
+  A player's machine also needs room up to its top. Client and server ask the same function, so the
+  outline turns red where the server would refuse.
+- The core is told when such a block comes or goes, by the hook that sees every change, and once more
+  about the footprint just before each build. A chunk that loads tells what stands in it, so the two
+  agree again after a crash. Where nobody builds with blocks nothing is told, and nothing polls.
+- `WorldSync` puts a machine's blocks right if something takes them (a command, an explosion), and
+  leaves alone what is not its own. If a machine comes where a block stands all the same, the two lowest
+  levels give way and drop; what is higher, a roof, stays. Ore under a block comes back with the
+  ground. A machine built over a hole closes it at the top.
+
+**Machines in an ordinary world.** A factory needs no world of its own: `/throughput start <file>`
+takes the prototypes and what has been researched from an export or a world file, and begins with nothing built.
+
+- *Sheets.* The core is flat, the overworld is not. So a level of an ordinary dimension on which
+  something was built is a surface of the core, a sheet, named `<dimension>@<y>`, y being where its machines
+  stand. `minecraft:overworld@71` and `@72` are two surfaces that know nothing of each other. A sheet is
+  opened by the first build on it (`OpenSurface`), and which there are follows from the core's names
+  alone; nothing else is saved. Tiles are where they are in a factory world: two blocks each, counted from 0, 0.
+- *Uneven ground.* A machine stands level, on what the player points at. Every block of its footprint must
+  be free up to its top; what is below may have gaps. Belts, wires and pipes stay on their sheet. Slopes
+  that carry a belt from one to the next come later, as data of the core.
+- *Who is told what.* The core knows an ordinary world only where somebody builds: the footprint, before
+  each build, and changes at the level of a sheet. It has no tiles there. One sheet's tall machine is an
+  obstacle to the sheet above it.
+- *Unloaded chunks.* The core runs on, as everywhere: a factory nobody is near still works. Its blocks are put
+  right when the chunk loads.
+- *Sun.* Here Minecraft's clock leads: the sheet's day is set to it (`SetDay`), at first and whenever
+  it is off by a hundredth, as after a night slept through. Without a sky there is no sun.
+- *Drills* mine what lies below them. When one is built, the server looks down its area to the bottom of the
+  world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
+  tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.
+- *Drawing.* Chunk meshes ask for the sheet at their own height. Belts, arms and other moving things are
+  drawn for the sheet nearest to the player only.
+- *Multiplayer.* Nothing of this is known to a client alone, and all of it reaches the core as actions of
+  the host with a tick, so a replica stays the same.
+- *Cost without use.* The hook on a changed block is one look at a table that is empty. No sheet, no work.
+
 *Weather* is one for the whole server, and the game has every level under a sky move it on by a
 tick. Ours do not (`Weather`, `ServerLevelMixin`): they follow it, with light rain on the green
 planets and in the fens, none elsewhere, and no thunder, whose dark hides a factory. Everything
@@ -766,6 +817,8 @@ chord between its joints, its frames turned to the line; the core sends the angl
   block (`Ground.MADE`); coloured refined concrete is drawn without its colour.
 - Liquid under foundation and ice platform is not one block lower, as their art would like
   (`art/field/README.md`): a lake has one level, and a bank a block high could not be climbed.
+- In an ordinary world: no pumps at Minecraft's water, no steps between sheets, no way yet to turn
+  Minecraft's items into the factory's or back, and an ore block dug by hand under a drill is still counted.
 - Lake beds next to land made later keep their depth, so they meet it in a wall, not a slope.
 
 ## 16. Fluids (`tp-fluid`)

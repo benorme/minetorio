@@ -6,6 +6,7 @@ import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.ActionPayload;
 import dev.throughput.sim.OpenPayload;
+import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.GalleryGenerator;
@@ -58,6 +59,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -80,9 +82,9 @@ public final class Throughput implements ModInitializer {
 	public static BiPredicate<Player, InteractionHand> placer = (player, hand) -> false;
 
 	public static final Block PART = block("part", PartBlock::new, 0.4f,
-			BlockBehaviour.Properties.of().noOcclusion().mapColor(s -> s.getValue(PartBlock.LOOK).map));
+			BlockBehaviour.Properties.of().noOcclusion().pushReaction(PushReaction.IMMOVEABLE).mapColor(s -> s.getValue(PartBlock.LOOK).map));
 	public static final Block ORE = block("ore", OreBlock::new, -1,
-			BlockBehaviour.Properties.of().noOcclusion().noCollision().mapColor(s -> s.getValue(PartBlock.LOOK).map));
+			BlockBehaviour.Properties.of().noOcclusion().noCollision().replaceable().pushReaction(PushReaction.POPPED).mapColor(s -> s.getValue(PartBlock.LOOK).map));
 	/** Indexed by the {@code GROUND_*} codes of the C ABI. */
 	public static final List<Block> GROUND = List.of(
 			ground("soil", MapColor.DIRT),
@@ -102,7 +104,7 @@ public final class Throughput implements ModInitializer {
 	}
 
 	private static Block ground(String name, MapColor color) {
-		return block("ground_" + name, GroundBlock::new, -1, BlockBehaviour.Properties.of().mapColor(color));
+		return block("ground_" + name, GroundBlock::new, -1, BlockBehaviour.Properties.of().pushReaction(PushReaction.IMMOVEABLE).mapColor(color));
 	}
 
 	private static Block block(String name, Function<BlockBehaviour.Properties, Block> make, float hardness, BlockBehaviour.Properties props) {
@@ -130,7 +132,7 @@ public final class Throughput implements ModInitializer {
 			/** Over deep water the game finds no block to use it on. */
 			@Override
 			public InteractionResult use(Level level, Player player, InteractionHand hand) {
-				return Surfaces.of(level) >= 0 && (!level.isClientSide() || placer.test(player, hand)) ? InteractionResult.SUCCESS : InteractionResult.PASS;
+				return SimHost.active() != null && (!level.isClientSide() || placer.test(player, hand)) ? InteractionResult.SUCCESS : InteractionResult.PASS;
 			}
 		});
 	}
@@ -159,18 +161,19 @@ public final class Throughput implements ModInitializer {
 
 	/** Breaking a machine asks the sim to take it down; the block goes when it has. */
 	private static boolean onBreak(Level level, Player player, BlockPos pos, BlockState state) {
-		boolean ours = Surfaces.of(level) >= 0 || level.dimension() == Gallery.DIMENSION;
 		SimHost host = SimHost.active();
 
-		if (ours && state.is(PART) && host != null && Surfaces.of(level) >= 0 && player instanceof ServerPlayer server) {
-			ChunkData.Entity e = host.at(Surfaces.of(level), pos);
+		if (state.is(PART) && host != null && player instanceof ServerPlayer server) {
+			ChunkData.Entity e = host.at(level, pos);
 
 			if (e != null) {
 				host.push(server, Action.mine(e.id()), false);
+				return false;
 			}
 		}
 
-		return !ours || !state.is(PART) && !state.is(LAID) && !GROUND.contains(state.getBlock());
+		// Outside a world of the sim's own, one that no machine answers for is left over: from a factory that was closed.
+		return Surfaces.of(level) < 0 && level.dimension() != Gallery.DIMENSION || !state.is(PART) && !state.is(LAID) && !GROUND.contains(state.getBlock());
 	}
 
 	private static final AttributeModifier REACH = new AttributeModifier(id("reach"), Scale.BLOCKS_PER_TILE - 1, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
@@ -178,7 +181,7 @@ public final class Throughput implements ModInitializer {
 	/** Among machines an arm's length is measured in tiles, so that they stay as easy to work however big they are. */
 	private static void reach(ServerPlayer player) {
 		AttributeInstance range = player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
-		boolean here = Surfaces.of(player.level()) >= 0 || player.level().dimension() == Gallery.DIMENSION;
+		boolean here = Surfaces.of(player.level()) >= 0 || player.level().dimension() == Gallery.DIMENSION || player.getMainHandItem().is(ITEM);
 
 		if (range != null && here != range.hasModifier(REACH.id())) {
 			if (here) {
@@ -206,8 +209,17 @@ public final class Throughput implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(ActionPayload.TYPE, (payload, context) -> {
 			SimHost host = SimHost.active();
 
-			if (host != null && Surfaces.of(context.player().level()) >= 0) {
+			if (host != null && Surfaces.shown(context.player().level())) {
 				host.push(context.player(), payload.action(), payload.cursor());
+			}
+		});
+
+		PayloadTypeRegistry.serverboundPlay().register(PlacePayload.TYPE, PlacePayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(PlacePayload.TYPE, (payload, context) -> {
+			SimHost host = SimHost.active();
+
+			if (host != null) {
+				host.place(context.player(), payload);
 			}
 		});
 
@@ -248,10 +260,9 @@ public final class Throughput implements ModInitializer {
 		});
 		ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
 			SimHost host = SimHost.active();
-			int surface = host == null ? -1 : Surfaces.of(level);
 
-			if (surface >= 0) {
-				host.sync().markLoaded(surface, chunk.getPos());
+			if (host != null) {
+				host.sync().loaded(level, chunk.getPos());
 			}
 		});
 	}
