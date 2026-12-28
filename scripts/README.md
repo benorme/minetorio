@@ -45,6 +45,8 @@ Notes:
 A short run hides a stall, because what lies on the belts feeds the machines for minutes.
 This compares ten minutes, by surface and by what was made, with the game's own statistics.
 The recording and the marks lie in `local/ten-minutes` and never enter the repository.
+It also fails if an arm stands for the last 1,800 ticks with something in hand for a machine that
+is not full of its own product. The game has none of these; each is a machine locked up for good.
 When something came closer to the game, take the run as the new marks with `--set`, so that
 it cannot be lost again. Run it before a merge that touches machines, arms, belts, pipes or trains.
 

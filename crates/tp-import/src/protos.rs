@@ -263,6 +263,7 @@ impl Ctx<'_> {
                 drop: point(&v["insert_position"]),
                 filter_slots: small(v, "filter_count", 0),
                 bulk: flag(v, "bulk", false),
+                waits_full: flag(v, "wait_for_full_hand", false),
                 stack_bonus: uint(v, "stack_size_bonus", 0),
                 belt_stack: uint(v, "max_belt_stack_size", 1),
                 move_energy: energy(v, "energy_per_movement")?,
@@ -270,7 +271,11 @@ impl Ctx<'_> {
                 source: self.source(&v["energy_source"], 0)?,
             },
             "mining-drill" => {
-                let (usage, source, module_slots, allowed, base) = self.machine(v)?;
+                let (usage, mut source, module_slots, allowed, base) = self.machine(v)?;
+                // Unlike a machine that crafts it draws nothing at rest.
+                if !v["energy_source"]["drain"].is_string() {
+                    source.drain = 0;
+                }
                 EntityData::Drill {
                     speed: num(v, "mining_speed", 1.0),
                     radius: units(num(v, "resource_searching_radius", 0.0)),
