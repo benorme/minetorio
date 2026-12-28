@@ -464,6 +464,17 @@ pub const PART_SILO: u16 = 17;
 /// rounds u32, has a target bool, is out of ammunition bool, health and full health u64,
 /// spares all others bool, n u32 first targets u16, n u32 possible targets u16.
 pub const PART_TURRET: u16 = 18;
+/// Of a hub or landing pad. is a hub bool, location u16 (`NONE` on the way), sections as in
+/// `space::SpaceSection`, then what has arrived and found no room: n u32, item and
+/// quality as a `tp_space::Key` u32, count u32.
+pub const PART_DOCK: u16 = 19;
+/// Of the hub of a platform. id u32, name string, state u8 (`tp_space::State`), paused bool,
+/// location u16 (`NONE` on the way), bound for u16, way behind it in 1/2^32 u32, speed i64 in
+/// 1/2^32 distance units a tick, mass u64, thrust u64, current record u32, schedule as
+/// `space::PlatformSchedule` saves it.
+pub const PART_PLATFORM: u16 = 20;
+/// arms u32, of them out u32, takes any bool, n u32 chunks it takes u16.
+pub const PART_COLLECTOR: u16 = 21;
 
 // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
 // know every kind, which ABI_VERSION guarantees. ----

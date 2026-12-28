@@ -296,6 +296,9 @@ extern "C" {
 #define TP_PART_RECIPES 16
 #define TP_PART_SILO 17
 #define TP_PART_TURRET 18
+#define TP_PART_DOCK 19
+#define TP_PART_PLATFORM 20
+#define TP_PART_COLLECTOR 21
 #define TP_EV_SURFACE_CREATED 0
 #define TP_EV_TILES_CHANGED 1
 #define TP_EV_BUILT 2

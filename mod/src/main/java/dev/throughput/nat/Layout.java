@@ -267,6 +267,9 @@ public final class Layout {
 	public static final int PART_RECIPES = 16;
 	public static final int PART_SILO = 17;
 	public static final int PART_TURRET = 18;
+	public static final int PART_DOCK = 19;
+	public static final int PART_PLATFORM = 20;
+	public static final int PART_COLLECTOR = 21;
 
 	public static final byte EV_SURFACE_CREATED = 0;
 	public static final byte EV_TILES_CHANGED = 1;
