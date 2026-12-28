@@ -78,7 +78,11 @@ impl World {
             return self.port_pour(EntityId(o.dst), st, info.force);
         }
         let net = &mut self.belts[info.surface.idx()].net;
-        let (l, floor) = drop_place(net, o.dst, o.dst_at);
+        let (mut l, floor) = drop_place(net, o.dst, o.dst_at);
+        if !o.known {
+            // `drop_near` takes the tick's step, which this piece does not.
+            l.pos = (l.pos - net.line_desc(tp_belt::LineId(o.dst)).speed as i32).max(0);
+        }
         let n = st.count.min(pile).min(u8::MAX as u32);
         if net.drop_near(l.seg, l.pos, floor, Payload::new(st.item, st.quality, n as u8)) { n } else { 0 }
     }

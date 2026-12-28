@@ -491,7 +491,7 @@ Measured on 26 recorded scenes (`crafter/outlet.rs`): what was left inside goes 
 first, and while that is stuck nothing else of it moves. A craft that ends then offers each kind it
 made at once, so a machine gets the kind it wants past an older one that is stuck. This begins only
 when the machine has once begun a tick with something inside; until then a store gets all of a craft a
-tick after its end.
+tick after its end, and a belt one piece at its end and the rest from the next tick on.
 
 **Labs** wear down an opened pack of each kind at its own pace; a job runs until the next one is
 used up, and the force is credited at its end. What is left of opened packs is kept in 1/2^30.
@@ -512,9 +512,8 @@ draws its idle power.
 **Open differences**
 
 - Which tile a drill goes to next is not known; here it is the next in row order.
-- Until a crafter has once begun a tick with something inside, the game lays a piece on a belt without
-  that tick's motion; here it always has it. Whether a new recipe or a new neighbour makes the game
-  look again at what is in front is not recorded; here a new neighbour does. An export does not say.
+- Whether a new recipe or a new neighbour makes the game look again at what is in front of an outlet is
+  not recorded; here a new neighbour does. An export does not say whether a machine has looked.
 - Beacons count towards the number on a machine even when empty or without power; the constant
   is in `beacon.rs`, not `tune.rs`.
 

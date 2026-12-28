@@ -7,7 +7,8 @@
 //!
 //! A machine knows what is in front of it only once it has begun a tick with
 //! something inside. Until then a chest or machine gets nothing at once, but all
-//! of it a tick later, and a belt or the ground the first slot first.
+//! of it a tick later, and a belt or the ground one piece of the first slot, which
+//! lies where it was laid until the next tick.
 
 use super::*;
 use crate::inserter::turned;
@@ -100,19 +101,25 @@ impl World {
 
     /// Give away what a craft has just made; `had` was inside before.
     pub(super) fn crafter_give(&mut self, i: usize, had: [u32; KINDS]) {
-        let Hot { id, outlet, .. } = self.crafters.hot[i];
-        let o = &mut self.crafters.outlets[outlet as usize];
+        let Hot { id, output, outlet, .. } = self.crafters.hot[i];
+        let o = self.crafters.outlets[outlet as usize];
         if o.waits != 0 {
             return;
         }
         if o.known {
             self.crafter_offer(i, had);
-        } else if o.is_store() {
-            o.again = true;
-            self.wheel.schedule(self.now + 1, id, self.ents.token(id));
-            return;
+            return self.crafter_hand_on(i);
         }
-        self.crafter_hand_on(i);
+        let first = |w: &World| w.inv.slots(output).iter().position(|s| s.count > 0);
+        if let Some(k) = first(self).filter(|_| !o.is_store()) {
+            let (st, pile) = (self.inv.slots(output)[k].stack(), self.crafter_pile(id, &o));
+            let gone = self.outlet_give(id, &o, st, pile);
+            self.inv.remove(&mut self.ents, output, gone, Some(k as u16), |_| true);
+        }
+        if first(self).is_some() {
+            self.crafters.outlets[outlet as usize].again = true;
+            self.wheel.schedule(self.now + 1, id, self.ents.token(id));
+        }
     }
 
     /// Each kind of what came on top of `had`, as far as there is room for it.

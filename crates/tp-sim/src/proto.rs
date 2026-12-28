@@ -723,7 +723,10 @@ impl EntityProto {
     pub(crate) fn turns_by_quarters(&self) -> bool {
         match &self.data {
             EntityData::Crafter { c } => c.outlet != Pos::new(0, 0),
-            d => matches!(Class::of(d), Class::Belt | Class::Loader | Class::Inserter | Class::Drill),
+            d => {
+                use crate::entity::Class::*;
+                matches!(crate::entity::Class::of(d), Belt | Loader | Inserter | Drill)
+            }
         }
     }
     /// Footprint in tiles for a direction.
