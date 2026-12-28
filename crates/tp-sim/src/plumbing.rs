@@ -287,8 +287,8 @@ impl Pipes {
 
     /// Top up a machine's own stock `have` of `fluid` towards `want` once it is
     /// below `need`, with what passed in `ticks`, the time since it last did.
-    /// False if it still is; the tap then has its part in the pipe's rounds
-    /// (`fluid_given`).
+    /// False if it still is; the tap then has its part in the pipe's rounds until
+    /// `want` is there (`crafter_given`).
     #[inline]
     pub(crate) fn draw_in(&mut self, tap: TapId, f: &FluidIn, have: &mut u64, need: u64, want: u64, ticks: u64) -> bool {
         if *have >= need {
@@ -301,14 +301,14 @@ impl Pipes {
             return self.draw_warm(tap, f, have, need, want);
         }
         if self.net.is_sharing(tap) {
-            self.net.set_need(tap, need - *have);
+            self.net.set_need(tap, want.max(need) - *have);
             return false;
         }
         *have += self.net.draw(tap, f.fluid, want.max(need) - *have, ticks);
         if *have >= need {
             return true;
         }
-        self.net.share_take(tap, f.fluid, need - *have);
+        self.net.share_take(tap, f.fluid, want.max(need) - *have);
         false
     }
 
@@ -344,7 +344,7 @@ impl Pipes {
     }
 
     /// Empty a machine's stock into its segment, as far as it passes in
-    /// `ticks`. What stays goes in the pipe's rounds (`fluid_given`).
+    /// `ticks`. What stays goes in the pipe's rounds (`crafter_given`).
     #[inline]
     pub(crate) fn pour_out(&mut self, tap: TapId, fluid: FluidId, temp: i32, have: &mut u64, ticks: u64) {
         if *have == 0 || tap.is_none() {

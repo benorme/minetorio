@@ -10,11 +10,14 @@
 //! Following that in every tick would cost a visit to every waiting machine.
 //! Here a tap moves at once what would have passed in the time since it last
 //! asked, or since the pipe had anything: of the little that comes into an
-//! empty pipe the first to ask gets no more than the others. Only if that is too little does it wait, and then its pipe has a
-//! round every [`ROUND`] ticks in which each of its waiters gets what would
-//! have passed in that time. A pipe has rounds only while somebody waits on it
-//! and there is something to share: an empty, a full or a healthy one costs
-//! nothing.
+//! empty pipe the first to ask gets no more than the others. Only if that is
+//! too little does it wait, and then its pipe has a round every [`ROUND`] ticks
+//! in which each of its waiters gets what would have passed in that time. It
+//! stays among them, also while it works, until its box is full, or empty: that
+//! is how the little there is comes to be divided evenly, however long each of
+//! them works on it. Whoever asks meanwhile joins them. A pipe has rounds only
+//! while somebody waits on it and there is something to share: an empty, a full
+//! or a healthy one costs nothing.
 //!
 //! When a round falls due follows from the pipe's id, and which pipes have
 //! any from who waits on them. Neither is saved.
@@ -181,21 +184,32 @@ impl Fluids {
         passes(Self::to_share(seg, list), seg.capacity, stock.size, self.openings(p), ticks)
     }
 
-    /// Take up to `amount` of `fluid`, but no more than passes in `ticks`. What
-    /// it got.
+    /// Whether others at the tap's pipe have rounds, so that nobody helps
+    /// himself.
+    #[inline]
+    fn has_rounds(&self, tap: TapId, list: u8) -> bool {
+        let Some(s) = self.port_seg(tap.0) else { return false };
+        let seg = &self.segs[s as usize];
+        seg.head[list as usize] != NIL && self.waiters(seg, list).into_iter().any(|p| self.shares(p, s, list))
+    }
+
+    /// Take up to `amount` of `fluid`, but no more than passes in `ticks`, and
+    /// nothing if others have rounds. What it got.
     pub fn draw(&mut self, tap: TapId, fluid: FluidId, amount: u64, ticks: u64) -> u64 {
         let can = |f: &Fluids, t: TapId| match f.available(t, fluid) {
             0 => 0,
+            _ if f.has_rounds(t, RISE) => 0,
             n => n.min(f.passage(t.0, RISE, ticks)),
         };
         self.through_all(tap, amount, can, |f, t, n| f.take(t, n).amount)
     }
 
-    /// Put in up to `amount`, but no more than passes in `ticks`. What it is rid
-    /// of.
+    /// Put in up to `amount`, but no more than passes in `ticks`, and nothing if
+    /// others have rounds. What it is rid of.
     pub fn push(&mut self, tap: TapId, fluid: FluidId, amount: u64, temp: i32, ticks: u64) -> u64 {
         let can = |f: &Fluids, t: TapId| match f.room(t, fluid) {
             0 => 0,
+            _ if f.has_rounds(t, FALL) => 0,
             n => n.min(f.passage(t.0, FALL, ticks)),
         };
         self.through_all(tap, amount, can, |f, t, n| f.put(t, fluid, n, temp))
@@ -273,6 +287,20 @@ impl Fluids {
         }
     }
 
+    /// The box behind a tap has used up `amount`: if it is among those that
+    /// share, it lacks so much more.
+    #[inline]
+    pub fn need_more(&mut self, tap: TapId, amount: u64) {
+        if tap.is_none() || (self.ports[tap.idx()].wait == AWAKE && self.stock(tap).twin.is_none()) {
+            return;
+        }
+        self.for_all(tap, |f, t| {
+            if f.in_rounds(t) {
+                f.ports[t.idx()].need += amount;
+            }
+        });
+    }
+
     /// Do `wait` for each opening of the box behind a tap.
     #[inline]
     fn for_all(&mut self, tap: TapId, wait: impl Fn(&mut Fluids, TapId)) {
@@ -284,8 +312,9 @@ impl Fluids {
         }
     }
 
-    /// Have a part in the rounds until `need` has come. The tap is woken when
-    /// it has; what comes is listed by [`Fluids::given`]. Without a
+    /// Have a part in the rounds until `need` has come, be it all that the box has
+    /// room for. The tap is woken when it has; what comes is listed by
+    /// [`Fluids::given`], and may be enough before that. Without a
     /// stock, or on a pipe with another fluid, this is `wait_take`.
     pub fn share_take(&mut self, tap: TapId, fluid: FluidId, need: u64) {
         self.for_all(tap, |f, tap| {

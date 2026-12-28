@@ -766,6 +766,7 @@ impl World {
             }
             for (k, f) in r.fluids_in.iter().enumerate() {
                 fluids.data[fin + k] -= f.amount;
+                pipes.net.need_more(TapId(fluids.data[taps + k] as u32), f.amount);
                 row.fluid_used[f.fluid.idx()] += f.amount;
             }
             inv.wake_remove(ents, h.input);
@@ -872,7 +873,15 @@ impl World {
             let output = self.crafters.hot[i].output;
             self.inv.wake_remove(&mut self.ents, output);
         } else {
-            self.fluids.data[from + k] += g.amount;
+            let h = &self.crafters.hot[i];
+            let one = self.protos.recipes[h.recipe.idx()].fluids_in[k].amount;
+            let have = &mut self.fluids.data[from + k];
+            // It stays in the rounds for more, but this may be what it waits for.
+            let enough = (*have < one) && *have + g.amount >= one;
+            *have += g.amount;
+            if enough && h.state != Crafting as u8 {
+                self.ents.enqueue(h.id);
+            }
         }
     }
     /// Move products left in the machine on into the pipes.

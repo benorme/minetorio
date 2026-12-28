@@ -505,7 +505,9 @@ impl World {
                 return false;
             }
         }
-        self.drills.cold[i].tank[0] -= fluid;
+        let c = &mut self.drills.cold[i];
+        c.tank[0] -= fluid;
+        self.pipes.net.need_more(c.taps[0], fluid);
         if fluid > 0 {
             self.stats.rows[h.stat_row as usize].fluid_used[protos.resources[kind.idx()].fluid.idx()] += fluid;
         }
@@ -570,7 +572,12 @@ impl World {
             c.tank[1] -= g.amount;
             self.ents.enqueue(self.drills.hot[i].id);
         } else {
+            // It stays in the rounds for more, but this may be what it waits for.
             c.tank[0] += g.amount;
+            let h = &self.drills.hot[i];
+            if h.state == NoFluid as u8 {
+                self.ents.enqueue(h.id);
+            }
         }
     }
     fn drill_tank_size(&self, i: usize) -> u64 {
