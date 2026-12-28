@@ -283,6 +283,17 @@ def flame_hit():
     return frames(32, 32, 6, draw)
 
 
+def flame_cloud():
+    """What the jet becomes on its way: fire that rolls and swells, hottest within, torn open and sooty when it arrives."""
+    def draw(p, k, t):
+        for i in range(16):
+            a, d = (i * .382 + .25 * h(i, 1, 90)) * math.tau + .7 * t, (.25 + .75 * h(i, 2, 90)) * (8 + 6 * t)
+            heat = .80 - .42 * t + .44 * (h(i, 5, 90) - .5) - .012 * d
+            p.puff(24 + math.cos(a) * d, 25 + math.sin(a) * d * .85 - 2 * t, (5.4 + 1.2 * t) * (.70 + .5 * h(i, 4, 90)), heat, SOOT, 1.0 + 1.2 * t, 5 * i + k, max(0, t - .3) * .78)
+        p.puff(24, 25, 6.4 - 2 * t, .92 - .30 * t, SOOT, 1, k, .1 + .3 * t)
+    return frames(48, 48, 8, draw)
+
+
 def body(p, x0, x1, y0, y1, col, step=2):
     """A turned part, seen from the side: light on the left, dark on the right."""
     w = x1 - x0
@@ -536,12 +547,14 @@ def death():
 
 # ---- all of them -----------------------------------------------------------------------------------
 FIRST, SHEET, DECIDED = 648, 47, "decided"
+# Drawn after the numbers behind the row had gone to others: 674 to 686 are sounds (art/sound/README.md), which the register does not know.
+LATER = {"flame-cloud": 687}
 SAID = "Decided on their behalf, to be skimmed; every one can still be changed by its number."
 # A shot: name: (what draws it, its picture, (half as wide as it is, as long as a piece of it, in blocks; 0: a fifth of its way), does it give light, words)
 SHOTS = {
     "ray": (ray, (16, 64), (.21, 0), True, "Laser: white heat in the cold light of the turret's own slits, and dust that lights up in it"),
     "spit": (spit, (16, 32), (.25, 1.0), False, "Acid: a brown-yellow gob drawn out by its flight, as a bombardier beetle makes it"),
-    "flame": (flame, (16, 32), (.40, 1.4), True, "Burning fuel, with soot at its edge"),
+    "flame": (flame, (16, 32), (.30, 1.4), True, "Burning fuel, with soot at its edge"),
     "shell": (shell, (16, 32), (.30, 1.2), False, "Olive shell, copper driving band, brass fuse, its base still hot"),
     "bullet": (bullet, (16, 32), (.11, 3.0), True, "Tracer: only its burning base and the light behind it are seen"),
     "rocket": (rocket, (16, 48), (.25, 1.5), False, "Grey tube, dark head, four fins, a short hard flame"),
@@ -568,6 +581,7 @@ FACING = {
     "steam": (lambda: plume(STEAM, 8, (3.0, 3.6), 21, (.0, .70)), 16, 8, 9, False, "Turbines, cooling towers, leaks"),
     "dust": (lambda: plume(DUST, 6, (2.0, 3.0), 35, (.12, .66), (3.0, 6.4)), 16, 6, 9, False, "What a drill throws up"),
     "sparks": (sparks, 16, 6, 4, True, "Welding, grinding. It goes round without a seam"),
+    "flame-cloud": (flame_cloud, 48, 8, 3, True, "What the jet of fuel becomes on its way: fire that rolls, swells and tears open"),
 }
 THINGS = {n: (d[0], d[1], 1) for n, d in SHOTS.items()} | {n: (d[0], (d[1], d[1]), d[2]) for n, d in FACING.items()}
 
@@ -602,6 +616,18 @@ def order():
     """As they are numbered: each shot with its muzzle and its hit, then the rest."""
     first = [n + k for n in SHOTS for k in ("", "-muzzle", "-hit")]
     return first + [n for n in FACING if n not in first]
+
+
+def numbers():
+    """The number of each: one after the other from FIRST on, but for those in LATER."""
+    row = [n for n in order() if n not in LATER]
+    return {n: i for i, n in enumerate(row, FIRST)} | LATER
+
+
+def told():
+    """The numbers in words."""
+    row = [i for n, i in numbers().items() if n not in LATER]
+    return "%d to %d%s" % (row[0], row[-1], "".join(" and %d" % i for i in LATER.values()))
 
 
 def picture(name):
@@ -777,8 +803,7 @@ def sheet(k=6):
     wide = 3240
     im = Image.new("RGB", (wide, 12000), BG)
     d = ImageDraw.Draw(im)
-    names = order()
-    text(im, (60, 60), "Effects (items %d to %d): what flies, burns, smokes and sparks" % (FIRST, FIRST + len(names) - 1), 64)
+    text(im, (60, 60), "Effects (items %s): what flies, burns, smokes and sparks" % told(), 64)
     y = 150
     for s in wrap("Drawn by rule from what they really are: a laser as cold light with dust in it, a beetle's acid, a tracer, high explosive. Small pictures with hard edges, so that "
                   "hundreds of them can be drawn in one go and none has to be sorted. Below them a fight by day, the same by night, and machines at work, each drawn with these pictures "
@@ -804,8 +829,7 @@ def sheet(k=6):
         return x
 
     def says(name, x, y, room):
-        n = FIRST + names.index(name)
-        text(im, (x, y), "%d" % n, 40)
+        text(im, (x, y), "%d" % numbers()[name], 40)
         text(im, (x + 92, y + 5), name.replace("-", " ").capitalize(), 32, INK)
         words = (SHOTS if name in SHOTS else FACING)[name][-1]
         for i, s in enumerate(wrap(words, 26, room)):
@@ -828,6 +852,7 @@ def sheet(k=6):
             row(((60, n), (560, n + "-muzzle"), (1160, n + "-hit")), k, max(big, SHOTS[n][1][1]))
     row(((60, "death"), (1560, "sparks")), k, 32)
     row(((60, "smoke"), (960, "steam"), (1860, "dust")), k, 16)
+    row(((60, "flame-cloud"),), k, 48)
     d.line((60, y, wide - 60, y), LINE, 3)
     lib = Lib()
     day, night = attack(lib, wide - 120, 1500)
@@ -837,7 +862,7 @@ def sheet(k=6):
         y += 90 + pic.height + 30
     im = im.crop((0, 0, wide, y + 30))
     sheets.DEST.mkdir(parents=True, exist_ok=True)
-    f = sheets.DEST / ("Sheet %d - items %d to %d, effects.jpg" % (SHEET, FIRST, FIRST + len(names) - 1))
+    f = sheets.DEST / ("Sheet %d - items %s, effects.jpg" % (SHEET, told()))
     im.save(f, quality=90)
     return f
 
@@ -850,10 +875,10 @@ def record():
         if any(i.get("status") == "approved" for i in reg[k] if i["key"].startswith("effect/")):
             sys.exit("one of these is approved already")
         reg[k] = [i for i in reg[k] if not i["key"].startswith("effect/")]
-    for n, name in enumerate(order(), FIRST):
+    for name, n in numbers().items():
         reg["items"].append({"key": "effect/" + name, "family": "Effects", "status": DECIDED, "design": DECIDED, "n": n, "sheet": "sheet-%d" % SHEET, "said": SAID})
         reg["shown"].append({"n": n, "sheet": SHEET, "slug": DECIDED, "key": "effect/" + name})
-    reg["next_number"] = max(reg["next_number"], FIRST + len(order()))
+    reg["next_number"] = max(reg["next_number"], *(n + 1 for n in numbers().values()))
     REGISTER.write_text(json.dumps(reg, indent=1, ensure_ascii=False) + "\n")
     print("%d effects recorded, next number %d" % (len(order()), reg["next_number"]))
 
@@ -893,7 +918,7 @@ def main():
             if any(e not in FACING or not (0 <= at[0] <= wide and 0 <= at[2] <= deep) for e, at, *_ in v):
                 sys.exit("%s gives off what it cannot" % k)
         said = {i["key"][7:]: i["n"] for i in json.loads(REGISTER.read_text())["items"] if i["key"].startswith("effect/")}
-        if said != {n: i for i, n in enumerate(order(), FIRST)}:
+        if said != numbers():
             sys.exit("the register has other effects, or other numbers: --record")
         bad = [n for n in now if now[n] != old.get(n)] + [n for n in old if n not in THINGS]
         print("%d of %d as decided%s" % (len(now) - len(bad), len(now), "".join("\n  not: " + n for n in bad)))

@@ -945,9 +945,10 @@ chunks at 56 blocks, so all of a sort are one or two draws. What the core does n
 remembers for each creature in view (`Herd.Walkers`): how far it is through its stride, and which
 way it is seen to face, as it turns at once in the core. `Shots` writes a shot once, with the tick
 it leaves and the ticks it takes; `shot.vsh` flies it and hides it when it is over. A shot leaves
-from the `muzzle` of the model that stands where it starts, or else from the foremost end of what aims.
+from the `muzzle` of the turret that stands where it starts, or else from the face of the foremost end of what aims, after its tilt and
+about the point it turns on; one that does not aim shoots from the rim of what it has on top. What is as large as a nest is hit on its near side.
 Its picture is `textures/block/effect/<name>.png` (without one it is a plain stripe); `<name>-muzzle.png` is shown
-where it leaves, `<name>-hit.png` where it lands and `death.png` where a creature dies. The frame forgets a shot
+where it leaves, `<name>-hit.png` where it lands, `<name>-cloud.png` flies with it and swells, and `death.png` where a creature dies. The frame forgets a shot
 when it lands, so `Shots.Volley` keeps these until they are over. How wide, how long, how many ticks to a moment and
 which give their own light are the tables at the top of `Shots`, as `art/field/README.md` ("Effects") states them.
 A creature that dies (`CreatureDied`) leaves one record that
@@ -1112,8 +1113,9 @@ Trains that are not moving sleep on a block, a stop name, a timer or a `touch`.
 
 **In the world** (`rail*.rs`): one `Rail` per surface. While a train stands at a stop, or at
 rest in manual mode, its carriages on ground-level track are *berthed*: their tiles name them,
-so arms, drills, loaders and pumps find them like chests. Fuel burns by the ticks a train has
-pulled. Trains can be parted behind a carriage and joined with those that touch their ends. The
+so arms, drills, loaders and pumps find them like chests. An engine burns its full power while the
+train gets faster, at top speed the share that holds it there, and nothing in braking, at rest or
+facing backwards; all that pull give the same share (measured on 9 trains). Trains can be parted behind a carriage and joined with those that touch their ends. The
 rail crate's clock runs `EPOCH` (2^32) ticks ahead of the world's, so that restored trains can
 have been waiting since before tick 0.
 
