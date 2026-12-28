@@ -363,8 +363,9 @@ fn a_level_is_the_state_of_the_segment() {
     assert_eq!(f.level(a), None);
 }
 
-/// Too little for all: each gets the same part of what would have passed, to the
-/// last unit, and standing first in the list of waiters is no advantage.
+/// Too little for all: it is divided to the last unit by what passes through
+/// each, and in every tick the one built last is served first. Standing first in
+/// the list of waiters is no advantage.
 #[test]
 fn what_is_short_is_shared_out() {
     const U: u64 = 1 << 16;
@@ -393,11 +394,18 @@ fn what_is_short_is_shared_out() {
     };
     let got = run([0, 1, 2, 3]);
     assert_eq!(got.iter().sum::<u64>(), 100 * U + 1);
-    // Each by what may pass in a round: eight ticks of 0.8 of a tenth of its size
-    // for each opening. The last stands at the end of the pipe and has one, the
-    // others two. The first could take 512, but lacks only 390.
-    for (g, part) in got.iter().zip([39_000, 12_800, 12_800, 3_648]) {
-        assert!(g.abs_diff((100 * U + 1) * part / 68_248) <= 2, "{got:?}");
+    // In a tick 0.8 of its size of a full pipe passes through each opening, here
+    // of one that holds 1,000. The last stands at the end and has one, the others
+    // two. Each finds what those before it have left.
+    let (mut rest, mut parts) = (1.0, [0.0; 4]);
+    for (k, passes) in [(3, 0.0456), (2, 0.16), (1, 0.16), (0, 0.64)] {
+        parts[k] = passes * rest;
+        rest *= 1.0 - passes;
+    }
+    for (g, part) in got.iter().zip(parts) {
+        let want = 100.0 * U as f64 * part / parts.iter().sum::<f64>();
+        // Of the last little a tenth passes, however low the pipe is.
+        assert!((*g as f64 - want).abs() < 0.3 * U as f64, "{got:?}, wanted {want}");
     }
     for order in [[3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]] {
         assert_eq!(run(order), got);
@@ -406,8 +414,8 @@ fn what_is_short_is_shared_out() {
 
 /// Of a little that comes into an empty pipe, a machine that has not asked for
 /// long gets no more than one that waits: nothing passed while there was
-/// nothing. Recorded on 104 machines on one pipe that a burst of 90 came into:
-/// it went down by about 11 a tick, a tenth of a unit for each.
+/// nothing. It joins them. Recorded on 104 machines on one pipe that a burst of
+/// 90 came into: it went down by about 11 a tick, a tenth of a unit for each.
 #[test]
 fn a_burst_into_an_empty_pipe_is_not_for_the_first_to_ask() {
     const U: u64 = 1 << 16;
@@ -421,23 +429,63 @@ fn a_burst_into_an_empty_pipe_is_not_for_the_first_to_ask() {
         f.share_take(taps[k], BRINE, 20 * U);
     }
     let mut got = [0; 12];
-    let mut late = 0;
     for now in 1..=200 {
         f.share(now);
         f.given().iter().for_each(|g| got[g.token as usize] += g.amount);
         match now {
             100 => assert_eq!(f.put(taps[0], BRINE, 9 * U, 0), 9 * U),
-            // Three ticks later one asks that last did so long ago. It has two
-            // openings, and a tenth passes through each in a tick.
-            103 => late = f.draw(taps[1], BRINE, 40 * U, 100),
+            // Three ticks later one asks that last did so long ago.
+            103 => {
+                assert_eq!(f.draw(taps[1], BRINE, 40 * U, 100), 0);
+                f.share_take(taps[1], BRINE, 40 * U);
+            }
             _ => {}
         }
     }
-    assert_eq!(late, 6 * U / 10);
-    assert_eq!(got.iter().sum::<u64>() + late, 9 * U);
-    // The one at the end of the pipe has one opening, the others two.
-    for g in &got[2..11] {
-        assert!(g.abs_diff(2 * got[11]) <= 16, "{got:?}");
+    assert_eq!(got.iter().sum::<u64>(), 9 * U);
+    // A tenth in a tick through each opening, four ticks long; then what is left
+    // is not enough for all. The one at the end of the pipe has one opening, the
+    // others two.
+    assert_eq!(got[1], got[2]);
+    for (g, openings) in got[1..].iter().zip([2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1]) {
+        assert!((4 * openings * U / 10 - 4..=5 * openings * U / 10 + 4).contains(g), "{got:?}");
+    }
+}
+
+/// Recorded: three plants with room for 120 each on one pipe, which gets 20
+/// units each second, less than half of what they use. In ten minutes the one
+/// built last made 4,243 of another fluid, then 3,944 and 3,675 with 14 pipes,
+/// and 4,064, 3,944 and 3,855 with 34.
+#[test]
+fn the_one_built_last_is_served_first() {
+    const U: u64 = 1 << 16;
+    for (pipes, made) in [(14, [3675.0, 3944.0, 4243.0]), (34, [3855.0, 3944.0, 4064.0])] {
+        let mut f = Fluids::new();
+        let v = line(&mut f, pipes, 100 * U);
+        let fill = f.add_tap(v[0], 9);
+        // Each has one opening, so it stands beside the pipe.
+        let taps = [1, 2, 3].map(|k| {
+            let side = f.add_node(spec(1));
+            f.connect(side, v[k * 3]).unwrap();
+            f.add_tap(side, k as u32 - 1)
+        });
+        for t in taps {
+            f.set_stock(t, Stock { size: 120 * U, fluid: BRINE, gives: false, ..Stock::default() });
+            f.share_take(t, BRINE, 1_000_000 * U);
+        }
+        let mut got = [0; 3];
+        for now in 1..=36_000 {
+            if now % 60 == 0 {
+                f.put(fill, BRINE, 20 * U, 0);
+            }
+            f.share(now);
+            f.given().iter().for_each(|g| got[g.token as usize] += g.amount);
+        }
+        let (all, total) = (got.iter().sum::<u64>() as f64, made.iter().sum::<f64>());
+        for (g, made) in got.iter().zip(made) {
+            let (ours, game) = (*g as f64 / all, made / total);
+            assert!((ours / game - 1.0).abs() < 0.01, "{pipes} pipes: {ours} of all, in the game {game}");
+        }
     }
 }
 
