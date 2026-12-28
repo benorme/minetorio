@@ -1,0 +1,61 @@
+{
+ "name": "sheet-13",
+ "title": "Field Plant: review sheet 13 (items 93 to 98)",
+ "note": "Each is shown large, then as a player standing beside it sees it. Answer by number: yes, or what to change.",
+ "groups": [
+  {
+   "title": "Turrets",
+   "same": false,
+   "items": [
+    {
+     "n": 93,
+     "slug": "fp-laser-turret",
+     "key": "laser-turret",
+     "name": "Laser turret",
+     "note": "Ship's beam director; the gauges behind show its charge"
+    },
+    {
+     "n": 94,
+     "slug": "fp-rocket-turret",
+     "key": "rocket-turret",
+     "name": "Rocket turret",
+     "note": "Ship's box launcher; the next rocket lies in a trough on each side"
+    },
+    {
+     "n": 95,
+     "slug": "fp-artillery-turret",
+     "key": "artillery-turret",
+     "name": "Artillery turret",
+     "note": "Railway gun on a ring rail; the tail davit lifts the next shell"
+    },
+    {
+     "n": 96,
+     "slug": "fp-tesla-turret",
+     "key": "tesla-turret",
+     "name": "Tesla turret",
+     "note": "Laboratory resonant transformer; a capacitor bank on every side"
+    }
+   ]
+  },
+  {
+   "title": "Late machines",
+   "same": false,
+   "items": [
+    {
+     "n": 97,
+     "slug": "fp-nuclear-reactor",
+     "key": "nuclear-reactor",
+     "name": "Nuclear reactor",
+     "note": "Transportable reactor module; control rods over blue-lit water"
+    },
+    {
+     "n": 98,
+     "slug": "fp-recycler",
+     "key": "recycler",
+     "name": "Recycler",
+     "note": "Twin-shaft shredder; look down the hopper at the hooked rotors"
+    }
+   ]
+  }
+ ]
+}

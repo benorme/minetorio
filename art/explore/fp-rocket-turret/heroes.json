@@ -1,0 +1,8 @@
+[{"title": "Belts and handling", "models": ["transport-belt", "express-transport-belt", "inserter", "fast-inserter", "steel-chest"]},
+ {"title": "Assembly", "models": ["assembling-machine-1", "assembling-machine-2", "assembling-machine-3"]},
+ {"title": "Smelting", "models": ["stone-furnace", "electric-furnace"]},
+ {"title": "Mining", "models": ["electric-mining-drill", "big-mining-drill"]},
+ {"title": "Science", "models": ["lab", "beacon"]},
+ {"title": "Fluids and refining", "models": ["pipe", "storage-tank", "chemical-plant", "oil-refinery"]},
+ {"title": "Rail", "models": ["locomotive", "cargo-wagon", "straight-rail"]},
+ {"title": "Power and defence", "models": ["small-electric-pole", "substation", "stone-wall", "rocket-turret"]}]

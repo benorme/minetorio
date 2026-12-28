@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 86,
+ "next_number": 99,
  "items": [
   {
    "key": "transport-belt",
@@ -149,18 +149,20 @@
   {
    "key": "bulk-inserter",
    "family": "Inserters",
-   "status": "review",
+   "status": "approved",
    "design": "fp-bulk-inserters",
    "n": 84,
-   "sheet": "sheet-11"
+   "sheet": "sheet-11",
+   "said": "84 accepted (2026-12-28)"
   },
   {
    "key": "stack-inserter",
    "family": "Inserters",
-   "status": "review",
+   "status": "approved",
    "design": "fp-bulk-inserters",
    "n": 85,
-   "sheet": "sheet-11"
+   "sheet": "sheet-11",
+   "said": "85 accepted (2026-12-28)"
   },
   {
    "key": "wooden-chest",
@@ -312,8 +314,8 @@
   {
    "key": "steel-furnace",
    "family": "Smelting",
-   "status": "choices",
-   "said": "The steel furnace is the worst design so far and needs a redo - something that looks metallic and looks like an industrial wood burning stove. | 23 would be good but please remove the weird ridges on the edges, let me check it first (2026-12-27) | steel furnace 45 rejected, it shouldnt be a steep pyramid, more boxy but on the right track (2026-12-28)",
+   "status": "approved",
+   "said": "The steel furnace is the worst design so far and needs a redo - something that looks metallic and looks like an industrial wood burning stove. | 23 would be good but please remove the weird ridges on the edges, let me check it first (2026-12-27) | steel furnace 45 rejected, it shouldnt be a steep pyramid, more boxy but on the right track (2026-12-28) | 78 accepted (2026-12-28)",
    "choices": [
     "fp-steel-furnace-d",
     "fp-steel-furnace-e",
@@ -328,9 +330,9 @@
     80
    ],
    "fix": "fp-steel-furnace-c",
-   "n": 45,
+   "n": 78,
    "sheet": "sheet-06",
-   "design": "fp-steel-furnace-c",
+   "design": "fp-steel-furnace-d",
    "base": "fp-steel-furnace-c"
   },
   {
@@ -349,8 +351,11 @@
   {
    "key": "burner-mining-drill",
    "family": "Mining",
-   "status": "drawing",
-   "design": "fp-burner-mining-drill"
+   "status": "approved",
+   "design": "fp-burner-mining-drill",
+   "n": 86,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "electric-mining-drill",
@@ -564,8 +569,10 @@
   {
    "key": "nuclear-reactor",
    "family": "Power",
-   "status": "drawing",
-   "design": "fp-nuclear-reactor"
+   "status": "review",
+   "design": "fp-nuclear-reactor",
+   "n": 97,
+   "sheet": "sheet-13"
   },
   {
    "key": "heat-exchanger",
@@ -591,8 +598,11 @@
   {
    "key": "rail-support",
    "family": "Rail",
-   "status": "drawing",
-   "design": "fp-rail-support"
+   "status": "approved",
+   "design": "fp-rail-support",
+   "n": 87,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "train-stop",
@@ -722,26 +732,38 @@
   {
    "key": "arithmetic-combinator",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-combinators"
+   "status": "approved",
+   "design": "fp-combinators",
+   "n": 89,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "decider-combinator",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-combinators"
+   "status": "approved",
+   "design": "fp-combinators",
+   "n": 90,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "selector-combinator",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-combinators"
+   "status": "approved",
+   "design": "fp-combinators",
+   "n": 91,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "constant-combinator",
    "family": "Circuits",
-   "status": "drawing",
-   "design": "fp-combinators"
+   "status": "approved",
+   "design": "fp-combinators",
+   "n": 92,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "power-switch",
@@ -764,11 +786,11 @@
   {
    "key": "stone-wall",
    "family": "Defence",
-   "status": "choices",
-   "n": 14,
+   "status": "approved",
+   "n": 81,
    "sheet": "sheet-01",
-   "design": "bw-field",
-   "said": "14 wall is decent but I'd like a few quite different versions to check out. | all 42-44 walls rejected, they should still be concrete - think big concrete prefab walls (2026-12-28)",
+   "design": "fp-stone-wall-d",
+   "said": "14 wall is decent but I'd like a few quite different versions to check out. | all 42-44 walls rejected, they should still be concrete - think big concrete prefab walls (2026-12-28) | 81 accepted (2026-12-28)",
    "choices": [
     "fp-stone-wall-d",
     "fp-stone-wall-e",
@@ -786,7 +808,8 @@
   {
    "key": "gate",
    "family": "Defence",
-   "status": "todo"
+   "status": "drawing",
+   "design": "fp-gate"
   },
   {
    "key": "gun-turret",
@@ -800,8 +823,10 @@
   {
    "key": "laser-turret",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-laser-turret"
+   "status": "review",
+   "design": "fp-laser-turret",
+   "n": 93,
+   "sheet": "sheet-13"
   },
   {
    "key": "flamethrower-turret",
@@ -812,20 +837,26 @@
   {
    "key": "artillery-turret",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-artillery-turret"
+   "status": "review",
+   "design": "fp-artillery-turret",
+   "n": 95,
+   "sheet": "sheet-13"
   },
   {
    "key": "rocket-turret",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-rocket-turret"
+   "status": "review",
+   "design": "fp-rocket-turret",
+   "n": 94,
+   "sheet": "sheet-13"
   },
   {
    "key": "tesla-turret",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-tesla-turret"
+   "status": "review",
+   "design": "fp-tesla-turret",
+   "n": 96,
+   "sheet": "sheet-13"
   },
   {
    "key": "railgun-turret",
@@ -845,8 +876,11 @@
   {
    "key": "land-mine",
    "family": "Defence",
-   "status": "drawing",
-   "design": "fp-land-mine"
+   "status": "approved",
+   "design": "fp-land-mine",
+   "n": 88,
+   "sheet": "sheet-12",
+   "said": "86-92 accepted (2026-12-28)"
   },
   {
    "key": "car",
@@ -893,8 +927,10 @@
   {
    "key": "recycler",
    "family": "Later production",
-   "status": "drawing",
-   "design": "fp-recycler"
+   "status": "review",
+   "design": "fp-recycler",
+   "n": 98,
+   "sheet": "sheet-13"
   },
   {
    "key": "crusher",
@@ -1408,6 +1444,84 @@
    "sheet": 11,
    "slug": "fp-bulk-inserters",
    "key": "stack-inserter"
+  },
+  {
+   "n": 86,
+   "sheet": 12,
+   "slug": "fp-burner-mining-drill",
+   "key": "burner-mining-drill"
+  },
+  {
+   "n": 87,
+   "sheet": 12,
+   "slug": "fp-rail-support",
+   "key": "rail-support"
+  },
+  {
+   "n": 88,
+   "sheet": 12,
+   "slug": "fp-land-mine",
+   "key": "land-mine"
+  },
+  {
+   "n": 89,
+   "sheet": 12,
+   "slug": "fp-combinators",
+   "key": "arithmetic-combinator"
+  },
+  {
+   "n": 90,
+   "sheet": 12,
+   "slug": "fp-combinators",
+   "key": "decider-combinator"
+  },
+  {
+   "n": 91,
+   "sheet": 12,
+   "slug": "fp-combinators",
+   "key": "selector-combinator"
+  },
+  {
+   "n": 92,
+   "sheet": 12,
+   "slug": "fp-combinators",
+   "key": "constant-combinator"
+  },
+  {
+   "n": 93,
+   "sheet": 13,
+   "slug": "fp-laser-turret",
+   "key": "laser-turret"
+  },
+  {
+   "n": 94,
+   "sheet": 13,
+   "slug": "fp-rocket-turret",
+   "key": "rocket-turret"
+  },
+  {
+   "n": 95,
+   "sheet": 13,
+   "slug": "fp-artillery-turret",
+   "key": "artillery-turret"
+  },
+  {
+   "n": 96,
+   "sheet": 13,
+   "slug": "fp-tesla-turret",
+   "key": "tesla-turret"
+  },
+  {
+   "n": 97,
+   "sheet": 13,
+   "slug": "fp-nuclear-reactor",
+   "key": "nuclear-reactor"
+  },
+  {
+   "n": 98,
+   "sheet": 13,
+   "slug": "fp-recycler",
+   "key": "recycler"
   }
  ]
 }

@@ -14,12 +14,14 @@ draws it into local/art-review/, copies the JPEG to the owner's Downloads, and r
 items.json what each number was. Captions come from each design's card.json.
 """
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
 
 sys.dont_write_bytecode = True
+os.environ["TP_NO_SLOT"] = "1"                                  # the owner is waiting for these
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import present as P                                              # noqa: E402
 import version as V                                              # noqa: E402

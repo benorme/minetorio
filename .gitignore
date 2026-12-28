@@ -10,3 +10,6 @@ __pycache__/
 .idea/
 .vscode/
 .claude/
+
+# renders that design agents leave beside their code
+/art/explore/**/*.png
