@@ -831,15 +831,20 @@ class Track(Scene):
         """For trains going east, at an even place."""
         self.put("rail-signal", x, 2, W)
 
-    def train(self, at, name, orders, fuel, engines=1, wagons=0, loaded=False):
+    def train(self, at, name, orders, fuel, engines=1, wagons=0, loaded=False, back=0, look=None):
+        """`back` more engines at the end face the other way. With `look` the fuel of every engine is followed."""
         burn = [[fuel, min(self.data.stack[fuel], 50)]]
         for i in range(engines):
             more = {} if i else {"name": name, "orders": orders, "trace": True}
+            if look:
+                more.update(name=more.get("name", "engine %d" % (i + 1)), look=look)
             t = self.put("locomotive", 40, 0, E, mid=[at - 7 * i, 1], fuel=burn, **more)
             first = t if i == 0 else first
         for i in range(wagons):
             holds = self.full("iron-plate", 40) if loaded else None
             self.put("cargo-wagon", 40, 0, E, mid=[at - 7 * (engines + i), 1], holds=holds)
+        for i in range(back):
+            self.put("locomotive", 40, 0, W, mid=[at - 7 * (engines + wagons + i), 1], fuel=burn, name="back %d" % (i + 1), look=look)
         self.wrong = (first, {"fuel": [["wood", 50]] if fuel != "coal" else [["solid-fuel", 50]]}, "all")
 
 
@@ -858,6 +863,19 @@ def trains(d):
         s = Track(d, name, about, 2400, bonus)
         s.station(2392, "far")
         s.train(40 if engines == 1 else 180, "engine", ["far"], fuel, engines, wagons, loaded)
+        yield s.done()
+
+    # What each engine burns: speeding up, at full speed, against the air, braking, standing.
+    cases = [(1, 0, 0, "coal", None), (1, 0, 0, "rocket-fuel", None), (1, 4, 0, "coal", None), (2, 0, 0, "coal", None), (2, 4, 0, "solid-fuel", None),
+             (5, 0, 0, "coal", None), (5, 16, 0, "coal", "save"), (5, 16, 0, "rocket-fuel", "save"), (1, 0, 1, "coal", None)]
+    for engines, wagons, back, fuel, bonus in cases:
+        name = "train-burns-%d+%d%s-%s" % (engines, wagons, "+%d" % back if back else "", fuel)
+        about = "fuel of %d locomotive%s, %d wagons%s, %s" % (engines, "s" * (engines > 1), wagons,
+                                                             ", one locomotive facing back" if back else "", plain(fuel))
+        s = Track(d, name, about, 1600, bonus)
+        s.head["ticks"] = [600, 2400]
+        s.station(1392, "far")
+        s.train(180, "engine", ["far"], fuel, engines, wagons, bool(bonus), back, 2400)
         yield s.done()
 
     # Too short for full speed: when does it turn from pulling to braking?

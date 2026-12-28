@@ -544,7 +544,7 @@ fn clear_track_and_refuel_marks() {
     assert_eq!(y.rail.is_vacant(at(30 + 4, 0), 5 * TILE), Ok(false));
     assert_eq!(y.rail.is_vacant(at(60 - (30 - len), 1), 5 * TILE), Ok(false));
     assert_eq!(y.rail.is_vacant(at(60 - (30 - len) + 5, 1), 5 * TILE), Ok(true));
-    y.rail.set_refuel(t, [25, 1]).unwrap();
+    y.rail.set_refuel(t, [25 << 16, 1]).unwrap();
     let sched = Schedule { records: vec![Record::stop(name(3), &[])], interrupts: vec![] };
     y.rail.set_schedule(t, sched, 0).unwrap();
     let mut told = 0;
@@ -553,8 +553,44 @@ fn clear_track_and_refuel_marks() {
         y.rail.tick(&q);
         if y.rail.events().contains(&Event::Refuel { train: t }) {
             told += 1;
-            assert_eq!(y.rail.traction_ticks(t), [25, 0]);
+            assert_eq!(y.rail.traction(t), [25 << 16, 0]);
         }
     }
     assert_eq!(told, 1);
+}
+
+/// Full power up to the top speed, then only what holds it, and none in braking.
+#[test]
+fn engines_burn_what_they_give() {
+    let (mut y, p, _) = ring(6);
+    let q = Outside::default();
+    let t = place(&mut y, p[0]);
+    // Slow enough to reach its top speed in the ring.
+    y.rail.set_fuel(t, 0, Fuel { top_speed_q16: 1 << 14, ..Fuel::PLAIN }).unwrap();
+    let sched = Schedule { records: vec![Record::stop(name(3), &[])], interrupts: vec![] };
+    y.rail.set_schedule(t, sched, 0).unwrap();
+    let (mut last, mut seen) = ([0; 2], [0; 3]);
+    for _ in 0..3000 {
+        let before = y.rail.train_speed(t);
+        y.rail.tick(&q);
+        let (now, speed) = (y.rail.traction(t), y.rail.train_speed(t));
+        let gave = now[0] - last[0];
+        last = now;
+        match y.rail.train_state(t) {
+            Some(TrainState::ArriveStop | TrainState::ArriveSignal) => {
+                assert_eq!(gave, 0);
+                seen[0] += 1;
+            }
+            _ if speed == 0 => assert_eq!(gave, 0),
+            _ if speed == before => {
+                assert!(gave > 0 && gave < 65536, "{gave}");
+                seen[1] += 1;
+            }
+            _ => {
+                assert!(gave > 0 && gave <= 65536, "{gave}");
+                seen[2] += 1;
+            }
+        }
+    }
+    assert!(seen.iter().all(|&n| n > 10), "{seen:?}");
 }
