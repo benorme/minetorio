@@ -108,7 +108,8 @@ public final class TrackPath {
 
 		double part = (distance - this.along[i - 1]) / Math.max(1e-9, this.along[i] - this.along[i - 1]);
 		double t = Math.clamp((i - 1 + part) / STEPS, 0, 1);
-		double up = this.y1 >= this.y0 ? ramp(t) : 1 - ramp(1 - t);
+		double way = Math.clamp(distance / length(), 0, 1);
+		double up = this.y1 >= this.y0 ? ramp(way) : 1 - ramp(1 - way);
 		double y = this.y0 + (this.y1 - this.y0) * up;
 		return new At(point(this.px, t), y, point(this.pz, t), Math.atan2(slope(this.px, t), -slope(this.pz, t)));
 	}
