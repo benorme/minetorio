@@ -171,9 +171,15 @@ public final class Terrain {
 		}
 	}
 
-	/** Which share of a mix a block gets: patches a few blocks wide, with ragged edges. */
-	private static int share(int x, int z, float grain) {
-		float v = Noise.patch(x, z, 7, 18) + (grain - 0.5f) * 0.3f;
+	/**
+	 * Which share of a mix a block gets. Shares follow each other like heights on a
+	 * map, so what is first or last in a mix lies in patches and what is in between
+	 * in bands about them; on a windy planet they are drawn out into drifts. Edges
+	 * are ragged, so that from afar one passes into the next.
+	 */
+	private int share(int x, int z, float grain) {
+		float along = (x * 0.8f + z * 0.6f) / this.planet.wind;
+		float v = Noise.patch(along, z * 0.8f - x * 0.6f, 8, 18) + (grain - 0.5f) * 0.36f;
 		return Math.clamp((int) (v * Ground.SHARES), 0, Ground.SHARES - 1);
 	}
 

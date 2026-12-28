@@ -114,13 +114,16 @@ def biome(sky, fog, water, *, clear=(48.0, 1500.0), water_fog=None, water_clear=
     }
 
 
+# The game brightens the fog under water until its strongest colour is full, once eyes
+# have grown used to it. It does not if one of them is 0, so murky water has no blue.
+
 # One sky to a planet, or it would change with every step over a border.
 GREEN = {"sky": "#74a9ec", "fog": "#c3d8ee", "water": "#3a82bd", "water_fog": "#12425f", "temperature": 0.8}
 VOLCANIC = {"sky": "#7d5748", "fog": "#8a6a58", "water": "#5b6158", "clear": (16.0, 760.0), "clouds": "#d8453731", "temperature": 2.0,
             "downfall": 0.0, "light": ("#ffe2cc", 0.92)}
 STORMY = {"sky": "#40364f", "fog": "#6d5a66", "water": "#1b1518", "clear": (16.0, 820.0), "clouds": "#e8312a38", "temperature": 1.4,
           "downfall": 0.0, "light": ("#e6d6f2", 0.8)}
-SPORES = {"sky": "#8aa694", "fog": "#a9b598", "water": "#5f6f3d", "water_fog": "#2b3218", "clear": (12.0, 640.0), "rain": True,
+SPORES = {"sky": "#8aa694", "fog": "#a9b598", "water": "#5f6f3d", "water_fog": "#3a4400", "clear": (12.0, 640.0), "rain": True,
           "temperature": 0.9, "downfall": 0.9, "grass": "#6f8f45", "foliage": "#7a8a3c"}
 FROZEN = {"sky": "#9fbdd4", "fog": "#dfe9f1", "water": "#4c7f92", "water_fog": "#1c3a48", "clear": (16.0, 700.0),
           # Warm enough that lakes stay open and no snow settles on machines.
@@ -134,7 +137,7 @@ BIOMES = {
     "ash": biome(**VOLCANIC, particles=[("white_ash", 0.02), ("ash", 0.01)], loop="minecraft:ambient.basalt_deltas.loop"),
     "embers": biome(**VOLCANIC, particles=[("ash", 0.05), ("white_ash", 0.02)], loop="minecraft:ambient.basalt_deltas.loop"),
     "ruins": biome(**STORMY),
-    "oil_sea": biome(**STORMY, water_fog="#0a0708", water_clear=7.0),
+    "oil_sea": biome(**STORMY, water_fog="#0b0800", water_clear=7.0),
     "fen": biome(**SPORES, particles=[("spore_blossom_air", 0.004)]),
     "fen_water": biome(**SPORES, water_clear=28.0, particles=[("spore_blossom_air", 0.004)]),
     "ice": biome(**FROZEN, particles=[("snowflake", 0.012)]),

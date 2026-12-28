@@ -176,12 +176,12 @@ public record Ground(Form form, BlockState[] top, BlockState under, @Nullable Re
 			Map.entry("volcanic-pumice-stones", dry(Region.ASH, null, Blocks.TUFF, Blocks.GRAVEL, 10, Blocks.ANDESITE, 12, Blocks.CALCITE, 4, Blocks.TUFF, 6)),
 			Map.entry("lava", LAVA),
 
-			// The planet of storms: a dry tableland of ruins in a sea of oil. Pale sand comes first in every
-			// mix, so that its patches run on from one kind into the next and only grow or shrink.
-			Map.entry("fulgoran-dust", dry(Region.RUINS, null, Blocks.DRIPSTONE_BLOCK, Blocks.SAND, 5, Blocks.PACKED_MUD, 13, Blocks.DRIPSTONE_BLOCK, 14)),
-			Map.entry("fulgoran-dunes", dry(Region.RUINS, null, Blocks.SANDSTONE, Blocks.SAND, 19, Blocks.PACKED_MUD, 13)),
-			Map.entry("fulgoran-sand", dry(Region.RUINS, null, Blocks.SANDSTONE, Blocks.SAND, 12, Blocks.PACKED_MUD, 14, Blocks.DRIPSTONE_BLOCK, 6)),
-			Map.entry("fulgoran-rock", dry(Region.RUINS, null, Blocks.GRANITE, Blocks.SAND, 1, Blocks.PACKED_MUD, 5, Blocks.DRIPSTONE_BLOCK, 14, Blocks.GRANITE, 12)),
+			// The planet of storms: a dry tableland of ruins in a sea of oil. Brown dust carries all of it;
+			// pale sand lies on it in thin drifts, more of them where there are dunes.
+			Map.entry("fulgoran-dust", dry(Region.RUINS, null, Blocks.DRIPSTONE_BLOCK, Blocks.DRIPSTONE_BLOCK, 13, Blocks.PACKED_MUD, 19)),
+			Map.entry("fulgoran-dunes", dry(Region.RUINS, null, Blocks.SANDSTONE, Blocks.DRIPSTONE_BLOCK, 5, Blocks.PACKED_MUD, 6, Blocks.SAND, 9, Blocks.PACKED_MUD, 12)),
+			Map.entry("fulgoran-sand", dry(Region.RUINS, null, Blocks.PACKED_MUD, Blocks.DRIPSTONE_BLOCK, 8, Blocks.PACKED_MUD, 5, Blocks.SAND, 2, Blocks.PACKED_MUD, 17)),
+			Map.entry("fulgoran-rock", dry(Region.RUINS, null, Blocks.GRANITE, Blocks.DRIPSTONE_BLOCK, 18, Blocks.PACKED_MUD, 8, Blocks.GRANITE, 6)),
 			Map.entry("fulgoran-paving", dry(Region.RUINS, null, Blocks.DEEPSLATE, Blocks.DEEPSLATE_TILES, 18, Blocks.CRACKED_DEEPSLATE_TILES, 8, Blocks.PACKED_MUD, 6)),
 			Map.entry("fulgoran-walls", dry(Region.RUINS, null, Blocks.DEEPSLATE, Blocks.DEEPSLATE_BRICKS, 16, Blocks.CRACKED_DEEPSLATE_BRICKS, 12, Blocks.TUFF_BRICKS, 4)),
 			Map.entry("fulgoran-conduit", dry(Region.RUINS, null, Blocks.DEEPSLATE, Blocks.POLISHED_DEEPSLATE, 16, WEATHERED, 8, Blocks.DEEPSLATE_TILES, 8)),
@@ -190,20 +190,20 @@ public record Ground(Form form, BlockState[] top, BlockState under, @Nullable Re
 			Map.entry("oil-ocean-shallow", OIL_SHALLOWS),
 			Map.entry("oil-ocean-deep", OIL_DEEPS),
 
-			// The planet of spores: fen, moss and rot.
-			Map.entry("lowland-", dry(Region.FEN, FEN, Blocks.MUD, Blocks.MUD, 12, Blocks.MOSS_BLOCK, 14, Blocks.PODZOL, 6)),
-			Map.entry("lowland-red-", dry(Region.FEN, SPORES, Blocks.MUD, Blocks.PODZOL, 12, Blocks.CRIMSON_NYLIUM, 8, Blocks.MUDDY_MANGROVE_ROOTS, 12)),
-			Map.entry("lowland-dead-skin", dry(Region.FEN, SPORES, Blocks.MUD, Blocks.PACKED_MUD, 12, Blocks.MUDDY_MANGROVE_ROOTS, 10, Blocks.PALE_MOSS_BLOCK, 10)),
-			Map.entry("lowland-cream-", dry(Region.FEN, SPORES, Blocks.MUD, Blocks.PALE_MOSS_BLOCK, 18, Blocks.MUD, 8, Blocks.CLAY, 6)),
-			Map.entry("lowland-pale-green", dry(Region.FEN, FEN, Blocks.MUD, Blocks.MOSS_BLOCK, 22, Blocks.PALE_MOSS_BLOCK, 10)),
-			Map.entry("midland-", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.PODZOL, 12, Blocks.MOSS_BLOCK, 12, Blocks.MYCELIUM, 8)),
-			Map.entry("midland-turquoise-", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.WARPED_NYLIUM, 14, Blocks.PODZOL, 10, Blocks.MOSS_BLOCK, 8)),
-			Map.entry("midland-yellow-", dry(Region.FEN, SPORES, Blocks.DIRT, Blocks.MYCELIUM, 10, Blocks.ROOTED_DIRT, 12, Blocks.PODZOL, 10)),
-			Map.entry("highland-", dry(Region.FEN, null, Blocks.STONE, Blocks.ANDESITE, 12, Blocks.TUFF, 12, Blocks.MOSS_BLOCK, 8)),
-			Map.entry("highland-yellow-", dry(Region.FEN, null, Blocks.STONE, Blocks.DRIPSTONE_BLOCK, 14, Blocks.ANDESITE, 12, Blocks.MOSS_BLOCK, 6)),
+			// The planet of spores: fen, moss and rot. One kind carries each, and what breaks it up is thin.
+			Map.entry("lowland-", dry(Region.FEN, FEN, Blocks.MUD, Blocks.GRASS_BLOCK, 10, Blocks.MOSS_BLOCK, 14, Blocks.MUD, 4, Blocks.MOSS_BLOCK, 4)),
+			Map.entry("lowland-red-", dry(Region.FEN, SPORES, Blocks.MUD, Blocks.PODZOL, 17, Blocks.MUDDY_MANGROVE_ROOTS, 5, Blocks.CRIMSON_NYLIUM, 4, Blocks.MUDDY_MANGROVE_ROOTS, 6)),
+			Map.entry("lowland-dead-skin", dry(Region.FEN, SPORES, Blocks.MUD, Blocks.PACKED_MUD, 18, Blocks.MUDDY_MANGROVE_ROOTS, 5, Blocks.PALE_MOSS_BLOCK, 4, Blocks.PACKED_MUD, 5)),
+			Map.entry("lowland-cream-", dry(Region.FEN, SPORES, Blocks.MUD, Blocks.PALE_MOSS_BLOCK, 22, Blocks.MOSS_BLOCK, 4, Blocks.MUD, 3, Blocks.MOSS_BLOCK, 3)),
+			Map.entry("lowland-pale-green", dry(Region.FEN, FEN, Blocks.MUD, Blocks.GRASS_BLOCK, 9, Blocks.MOSS_BLOCK, 14, Blocks.PALE_MOSS_BLOCK, 4, Blocks.MOSS_BLOCK, 5)),
+			Map.entry("midland-", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.MOSS_BLOCK, 15, Blocks.GRASS_BLOCK, 7, Blocks.PODZOL, 3, Blocks.GRASS_BLOCK, 7)),
+			Map.entry("midland-turquoise-", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.MOSS_BLOCK, 8, Blocks.WARPED_NYLIUM, 19, Blocks.MOSS_BLOCK, 5)),
+			Map.entry("midland-yellow-", dry(Region.FEN, SPORES, Blocks.DIRT, Blocks.ROOTED_DIRT, 19, Blocks.PACKED_MUD, 5, Blocks.PODZOL, 3, Blocks.PACKED_MUD, 5)),
+			Map.entry("highland-", dry(Region.FEN, null, Blocks.STONE, Blocks.TUFF, 16, Blocks.ANDESITE, 8, Blocks.MOSS_BLOCK, 4, Blocks.TUFF, 4)),
+			Map.entry("highland-yellow-", dry(Region.FEN, null, Blocks.STONE, Blocks.DRIPSTONE_BLOCK, 18, Blocks.TUFF, 6, Blocks.MOSS_BLOCK, 3, Blocks.TUFF, 5)),
 			Map.entry("pit-rock", dry(Region.FEN, null, Blocks.STONE, Blocks.TUFF, 16, Blocks.COBBLED_DEEPSLATE, 16)),
-			Map.entry("natural-yumako-soil", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.MOSS_BLOCK, 14, Blocks.ROOTED_DIRT, 18)),
-			Map.entry("natural-jellynut-soil", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.MYCELIUM, 14, Blocks.PODZOL, 18)),
+			Map.entry("natural-yumako-soil", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.ROOTED_DIRT, 22, Blocks.MOSS_BLOCK, 6, Blocks.ROOTED_DIRT, 4)),
+			Map.entry("natural-jellynut-soil", dry(Region.FEN, FEN, Blocks.DIRT, Blocks.PODZOL, 22, Blocks.MYCELIUM, 6, Blocks.PODZOL, 4)),
 			Map.entry("wetland-", FEN_WATER),
 			Map.entry("gleba-deep-lake", FEN_LAKE),
 

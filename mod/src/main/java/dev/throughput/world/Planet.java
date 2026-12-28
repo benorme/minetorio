@@ -14,23 +14,23 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public enum Planet {
 	GREEN(Blocks.STONE, mix(Blocks.SAND, 26, Blocks.GRAVEL, 6), mix(Blocks.SAND, 12, Blocks.CLAY, 6, Blocks.GRAVEL, 14),
-			mix(Blocks.GRAVEL, 18, Blocks.CLAY, 6, Blocks.DIRT, 8), Ground.SHALLOWS, Ground.DEEPS, Region.GRASSLAND, 0.15f, 26,
+			mix(Blocks.GRAVEL, 18, Blocks.CLAY, 6, Blocks.DIRT, 8), Ground.SHALLOWS, Ground.DEEPS, Region.GRASSLAND, 0.15f, 1, 26,
 			"grass-1", "grass-2", "grass-3", "grass-4", "grass-2", "dirt-6", "dirt-4", "sand-3"),
 	VOLCANIC(Blocks.DEEPSLATE, mix(Blocks.BLACKSTONE, 24, Blocks.SMOOTH_BASALT, 8), mix(Blocks.BLACKSTONE, 1), mix(Blocks.BLACKSTONE, 1),
-			Ground.LAVA, Ground.LAVA, Region.ASH, 0.3f, 30,
+			Ground.LAVA, Ground.LAVA, Region.ASH, 0.3f, 1, 30,
 			"volcanic-folds", "volcanic-smooth-stone", "volcanic-folds", "volcanic-soil-dark", "volcanic-ash-dark", "volcanic-jagged-ground",
 			"volcanic-cracks", "volcanic-ash-light"),
-	STORMY(Blocks.TUFF, mix(Blocks.PACKED_MUD, 16, Blocks.SAND, 10, Blocks.DRIPSTONE_BLOCK, 6), mix(Blocks.MUD, 14, Blocks.PACKED_MUD, 10, Blocks.CLAY, 8),
-			mix(Blocks.MUD, 20, Blocks.DEEPSLATE, 12), Ground.OIL_SHALLOWS, Ground.OIL_DEEPS, Region.RUINS, -0.45f, 22,
+	STORMY(Blocks.TUFF, mix(Blocks.DRIPSTONE_BLOCK, 9, Blocks.PACKED_MUD, 11, Blocks.SAND, 4, Blocks.PACKED_MUD, 8), mix(Blocks.MUD, 14, Blocks.PACKED_MUD, 10, Blocks.CLAY, 8),
+			mix(Blocks.MUD, 20, Blocks.DEEPSLATE, 12), Ground.OIL_SHALLOWS, Ground.OIL_DEEPS, Region.RUINS, -0.45f, 4, 22,
 			"fulgoran-dust", "fulgoran-rock", "fulgoran-dunes", "fulgoran-sand", "fulgoran-dust", "fulgoran-rock", "fulgoran-dunes", "fulgoran-rock"),
-	SPORES(Blocks.STONE, mix(Blocks.MUD, 20, Blocks.CLAY, 6, Blocks.MOSS_BLOCK, 6), mix(Blocks.MUD, 24, Blocks.CLAY, 8), mix(Blocks.MUD, 20, Blocks.TUFF, 12),
-			Ground.FEN_WATER, Ground.FEN_LAKE, Region.FEN, 0.1f, 24,
+	SPORES(Blocks.STONE, mix(Blocks.MUD, 21, Blocks.MUDDY_MANGROVE_ROOTS, 7, Blocks.MOSS_BLOCK, 4), mix(Blocks.MUD, 28, Blocks.CLAY, 4), mix(Blocks.MUD, 20, Blocks.TUFF, 12),
+			Ground.FEN_WATER, Ground.FEN_LAKE, Region.FEN, 0.1f, 1, 24,
 			"lowland-", "midland-", "lowland-pale-green", "midland-turquoise-", "midland-yellow-", "highland-", "lowland-red-", "highland-yellow-"),
 	FROZEN(Blocks.STONE, mix(Blocks.SNOW_BLOCK, 14, Blocks.PACKED_ICE, 18), mix(Blocks.PACKED_ICE, 20, Blocks.TUFF, 12), mix(Blocks.TUFF, 20, Blocks.BLUE_ICE, 12),
-			Ground.ICE_SHALLOWS, Ground.ICE_SEA, Region.ICE, -0.3f, 24,
+			Ground.ICE_SHALLOWS, Ground.ICE_SEA, Region.ICE, -0.3f, 3, 24,
 			"snow-", "snow-patchy", "ice-", "snow-", "dust-", "snow-patchy", "ice-smooth", "snow-"),
 	/** Nothing but what has been put there. */
-	SPACE(Blocks.AIR, mix(Blocks.AIR, 1), mix(Blocks.AIR, 1), mix(Blocks.AIR, 1), Ground.NONE, Ground.NONE, Region.SPACE, 0, 0);
+	SPACE(Blocks.AIR, mix(Blocks.AIR, 1), mix(Blocks.AIR, 1), mix(Blocks.AIR, 1), Ground.NONE, Ground.NONE, Region.SPACE, 0, 1, 0);
 
 	private static final Map<String, Planet> BY_NAME = Map.of("vulcanus", VOLCANIC, "fulgora", STORMY, "gleba", SPORES, "aquilo", FROZEN);
 
@@ -46,11 +46,13 @@ public enum Planet {
 	final Region home;
 	/** From -1, all sea, to 1, all land. */
 	final float dryness;
+	/** How much longer than wide its patches of ground are. */
+	final float wind;
 	/** Blocks from the plain to the highest wild hills. */
 	final float hills;
 	final Ground[] wild;
 
-	Planet(Block rock, BlockState[] shore, BlockState[] bed, BlockState[] deepBed, Ground shallows, Ground deeps, Region home, float dryness, float hills,
+	Planet(Block rock, BlockState[] shore, BlockState[] bed, BlockState[] deepBed, Ground shallows, Ground deeps, Region home, float dryness, float wind, float hills,
 			String... wild) {
 		this.rock = rock.defaultBlockState();
 		this.shore = shore;
@@ -60,6 +62,7 @@ public enum Planet {
 		this.deeps = deeps;
 		this.home = home;
 		this.dryness = dryness;
+		this.wind = wind;
 		this.hills = hills;
 		this.wild = new Ground[wild.length];
 
