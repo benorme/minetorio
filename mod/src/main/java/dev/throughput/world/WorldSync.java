@@ -11,7 +11,10 @@ import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -52,6 +55,11 @@ public final class WorldSync {
 	private final List<LongSet> emptied = new ArrayList<>();
 	/** Per surface, tiles where something that is not the sim's has come or gone, and the sim has not been told. */
 	private final List<LongSet> touched = new ArrayList<>();
+	/**
+	 * Tiles the sim has been told of in ordinary worlds, where nobody else tells it of any. Not asked of the
+	 * sim each time: of two pumps built in one tick, the second would take the water from the first.
+	 */
+	private final Map<SimChunk, int[]> shores = new HashMap<>();
 	/** More tiles than this are told in several actions. */
 	private static final int TOLD_AT_ONCE = 2048;
 	private final BlockState[] column = new BlockState[Volume.LEVELS];
@@ -59,6 +67,9 @@ public final class WorldSync {
 	private boolean busy;
 	/** Whether there is anything in those lists, so that a tick in which nothing happened looks at none of them. */
 	private boolean waiting;
+
+	private record SimChunk(int surface, int cx, int cz) {
+	}
 
 	public WorldSync(MinecraftServer server, SimHost host) {
 		this.server = server;
@@ -221,15 +232,12 @@ public final class WorldSync {
 		int x = Shore.intakeX(e);
 		int z = Shore.intakeZ(e);
 		int is = Shore.wet(level, s.y(), e) ? water : Layout.TILE_NONE;
-		ChunkData known = this.host.chunk(surface, x >> 5, z >> 5).data();
+		int[] tiles = this.shores.computeIfAbsent(new SimChunk(surface, x >> 5, z >> 5), k -> {
+			ChunkData known = this.host.chunk(surface, k.cx, k.cz).data();
+			return IntStream.range(0, Layout.CHUNK * Layout.CHUNK).map(i -> known.tile(k.cx * Layout.CHUNK + i % Layout.CHUNK, k.cz * Layout.CHUNK + i / Layout.CHUNK)).toArray();
+		});
 
-		if (known.tile(x, z) != is) {
-			int[] tiles = new int[Layout.CHUNK * Layout.CHUNK];
-
-			for (int i = 0; i < tiles.length; i++) {
-				tiles[i] = known.tile((x >> 5 << 5) + i % Layout.CHUNK, (z >> 5 << 5) + i / Layout.CHUNK);
-			}
-
+		if (tiles[ChunkData.index(x, z)] != is) {
 			tiles[ChunkData.index(x, z)] = is;
 			this.host.tell(Action.setTiles(surface, x >> 5, z >> 5, tiles));
 		}

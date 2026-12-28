@@ -585,7 +585,18 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			this.context.waitTicks(10);
 			check(at(0, 3) == null, "nor is it built there");
 
-			place("offshore-pump", 0, 0, 0);
+			// Two at once, as two players might: neither takes the other's water.
+			ask("offshore-pump", 0, 0, 0);
+			ask("offshore-pump", 6, 0, 0);
+			until("both pumps", 5, () -> at(0, 0) != null && at(6, 0) != null);
+			int surface = surface();
+			this.context.waitTicks(4);
+
+			for (int x = 0; x <= 6; x += 6) {
+				int tx = this.ox + x;
+				int tz = this.oz - 1;
+				check(host(s -> SimHost.active().read(surface, tx >> 5, tz >> 5).data().tile(tx, tz)) != Layout.TILE_NONE, "the sim knows of the water of each");
+			}
 
 			for (int z = 1; z < 10; z++) {
 				place("pipe", 0, z, 0);
