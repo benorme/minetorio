@@ -66,7 +66,7 @@ def folder():
 
 def digest(scene):
     """What the game's figures depend on."""
-    told = {k: v for k, v in scene.items() if k not in ("wrong", "about", "step", "kind", "luck")}
+    told = {k: v for k, v in scene.items() if k not in ("wrong", "about", "step", "kind", "luck", "spare", "late")}
     return hashlib.sha256(json.dumps(told, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -251,13 +251,19 @@ def first(scene, r):
     return out
 
 
+def late(scene):
+    """Ticks by which fluids may come sooner or later. Ours divides a pipe that has just got its
+    first fluid in every eighth tick, the game in every one: a start of its own, nothing that adds up."""
+    return scene.get("late", 8 if "spare" in scene else 0)
+
+
 def room(scene, key, a, b):
     """How far apart two figures may be."""
     _, kind, _ = key
     # What arms bring comes by the hand: at the moment of counting one may be over it or not yet.
     hand = 1 + (scene.get("bonus") or {}).get("bulk_hand", 0) if any(t["is"] == "bulk-inserter" for t in scene["things"]) else 1
     if kind.startswith("first"):
-        return TICKS
+        return TICKS + late(scene)
     if kind == "on lying":
         return 0
     if kind == "energy":
@@ -265,6 +271,10 @@ def room(scene, key, a, b):
     if kind in ("on belts", "on hands"):
         # Where it stands in its cycle: judged by what arrived.
         return max(8, a * 0.1, hand * math.sqrt(sum("inserter" in t["is"] for t in scene["things"])))
+    # A tank by its name, made and used by the fluid's.
+    spare = scene.get("spare", {}).get(kind[3:] if kind.startswith("in ") else key[2], 0) if not kind.startswith("on ") else 0
+    if spare:
+        return max(1, a * SHARE, spare)
     if scene.get("luck"):
         return max(PIECES, a * SHARE, SIGMAS * math.sqrt(a + b))
     return max(PIECES, a * SHARE, hand)
@@ -292,8 +302,9 @@ def way_off(what, game):
     return max(0.3 if "speed after" in what else 0.05, game[what] * SHARE)
 
 
-def level(name, a, b, ticks):
-    """What a tank held, tick by tick: where the two are furthest apart."""
+def level(name, a, b, ticks, spare=0, late=0):
+    """What a tank held, tick by tick: where the two are furthest apart. `spare` may be in
+    the machine still, or already; a change may come `late` ticks sooner or later."""
     def each(log):
         out, now, at = [], 0, {l[0]: l[1] for l in log}
         for t in range(1, ticks + 1):
@@ -301,8 +312,11 @@ def level(name, a, b, ticks):
             out.append(now / 1000)
         return out
     x, y = each(a), each(b)
-    t = max(range(ticks), key=lambda t: abs(x[t] - y[t]))
-    return ((0, "level of " + name, "furthest apart at tick %d" % (t + 1)), x[t], y[t], abs(x[t] - y[t]) > max(1, x[t] * SHARE))
+    def apart(t):
+        near = y[max(t - late, 0):t + late + 1]
+        return max(x[t] - max(near), min(near) - x[t], 0)
+    t = max(range(ticks), key=apart)
+    return ((0, "level of " + name, "furthest apart at tick %d" % (t + 1)), x[t], y[t], apart(t) > max(1, x[t] * SHARE, spare))
 
 
 def burnt(name, a, b, ticks):
@@ -337,13 +351,13 @@ def compare(scene, game, ours):
         logs = game["looks"][name], ours["looks"].get(name, [])
         t = next(t for t in scene["things"] if t.get("name") == name)
         until = min(t["look"], max(scene["ticks"]))
-        rows.append(level(name, *logs, until) if t["is"] == "storage-tank" else
+        rows.append(level(name, *logs, until, scene.get("spare", {}).get(name, 0), late(scene)) if t["is"] == "storage-tank" else
                     burnt(name, *logs, until) if t["is"] == "locomotive" else movement(name, *logs))
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):
             # Where luck decides whether a craft gives anything, only that something came.
-            red = (x is None) != (y is None) or x is not None and abs(x - y) > TICKS and not scene.get("luck")
+            red = (x is None) != (y is None) or x is not None and abs(x - y) > room(scene, key, x, y) and not scene.get("luck")
         else:
             x, y = x or 0, y or 0
             red = abs(x - y) > room(scene, key, x, y)
