@@ -28,6 +28,7 @@ use crate::inventory::InvId;
 use crate::job::ClockId;
 use crate::plumbing::{by_quality, Pipes};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::robots::{RequestFilter, RequestRules, RequestSection, NO_MAX};
 use crate::space::{SpaceSection, SILO_TOKEN, SPACE};
 use crate::space_proto::CollectorProto;
@@ -930,8 +931,8 @@ impl World {
             let (inv, cap) = (self.space.collectors[i].inv, self.inv.stack_size(st.item));
             let n = self.inv.insert(&mut self.ents, inv, st, cap, None);
             if let Some(info) = self.ents.info(self.space.collectors[i].id) {
-                let row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len());
-                self.stats.rows[row as usize].made[st.item.idx()] += n as u64;
+                let row = self.stats.row(info.surface, info.force);
+                self.stats.add_item(row, Count::Made, st.item, st.quality, n as u64);
             }
         }
         self.collector_refresh(i);

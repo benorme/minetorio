@@ -195,7 +195,7 @@ impl World {
     }
 
     /// Whether this entity takes electricity, as its prototype says.
-    fn is_electric(data: &EntityData) -> bool {
+    pub(crate) fn is_electric(data: &EntityData) -> bool {
         use EntityData::*;
         match data {
             Crafter { c } => c.source.kind == source::ELECTRIC,
@@ -238,6 +238,7 @@ impl World {
             EntityData::Generator { .. } => net.add_generator(1),
             _ => return,
         };
+        net.set_tag(m, self.stats.tag(info.proto));
         *slot(&mut self.grid.member, id.idx(), MemberId::NONE) = m;
         *slot(&mut self.grid.owner, m.idx(), EntityId::NONE) = id;
         let rect = self.rect(&info);

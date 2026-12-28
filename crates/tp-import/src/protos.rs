@@ -516,7 +516,8 @@ impl Ctx<'_> {
             chance: chance(num(p, "independent_probability", num(p, "probability", 1.0))),
             shared_lo: chance(num(shared, "min", 0.0)),
             shared_hi: chance(num(shared, "max", 1.0)),
-            no_bonus: uint(p, "ignored_by_productivity", 0),
+            // A recipe that hands part of an ingredient back does so once, not in bonus cycles.
+            no_bonus: uint(p, "ignored_by_productivity", uint(p, "ignored_by_stats", 0)),
             no_stats: uint(p, "ignored_by_stats", 0),
         }
     }
@@ -553,6 +554,7 @@ impl Ctx<'_> {
                     amount: fluid_units(num(i, "amount", 0.0)),
                     min_temp: num(i, "minimum_temperature", num(i, "temperature", -1e9)),
                     max_temp: num(i, "maximum_temperature", num(i, "temperature", 1e9)),
+                    no_stats: fluid_units(num(i, "ignored_by_stats", 0.0)),
                 });
             } else {
                 let no_stats = uint(i, "ignored_by_stats", 0);
@@ -565,7 +567,8 @@ impl Ctx<'_> {
                     fluid: self.fluid(&p["name"]),
                     amount: fluid_units(num(p, "amount", 0.0)),
                     temp: num(p, "temperature", f64::MIN),
-                    no_bonus: fluid_units(num(p, "ignored_by_productivity", 0.0)),
+                    no_bonus: fluid_units(num(p, "ignored_by_productivity", num(p, "ignored_by_stats", 0.0))),
+                    no_stats: fluid_units(num(p, "ignored_by_stats", 0.0)),
                 });
             } else {
                 r.products.push(self.product(p));

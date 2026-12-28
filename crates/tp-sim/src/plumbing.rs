@@ -22,6 +22,7 @@ use crate::inserter::turned;
 use crate::inventory::RangePool;
 use crate::job::{ClockId, CLOCK_ONE};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::snap::Snap;
 use crate::steam::{BoilerRow, GeneratorRow};
 use crate::surface::TileRect;
@@ -1214,8 +1215,8 @@ impl World {
             }
             let info = self.ents.info(id).expect("a pump that runs");
             let (surface, force) = (info.surface, info.force);
-            let row = self.stats.row(surface, force, self.protos.items.len(), self.protos.fluids.len());
-            self.stats.rows[row as usize].fluid_made[r.moved.fluid.idx()] += r.moved.amount;
+            let row = self.stats.row(surface, force);
+            self.stats.add(row, Count::FluidMade, r.moved.fluid.idx(), r.moved.amount);
         }
     }
 

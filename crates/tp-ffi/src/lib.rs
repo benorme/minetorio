@@ -205,7 +205,7 @@ unsafe fn input<'a>(p: *const u8, len: u32) -> Res<&'a [u8]> {
 }
 
 unsafe fn text<'a>(p: *const u8, len: u32) -> Res<&'a str> {
-    std::str::from_utf8(input(p, len)?).or_else(|_| fail(E_ARG, "the path is not UTF-8"))
+    std::str::from_utf8(input(p, len)?).or_else(|_| fail(E_ARG, "the text is not UTF-8"))
 }
 
 /// Copy out, or report the size when `buf` is null.
@@ -484,6 +484,15 @@ pub unsafe extern "C" fn tp_proto_table(w: *mut c_void, kind: u32, buf: *mut u8,
 #[no_mangle]
 pub unsafe extern "C" fn tp_player_force(w: *mut c_void, player: u16) -> i32 {
     code(on_world(w, |h| Ok(h.read()?.player_force(player) as i32)))
+}
+
+/// A tick waits only while the figures are taken together, not while they are written down.
+#[no_mangle]
+pub unsafe extern "C" fn tp_statistics(w: *mut c_void, question: *const u8, len: u32, buf: *mut u8, cap: u32) -> i32 {
+    code(on_world(w, |h| {
+        let told = h.read()?.tell(text(question, len)?);
+        output(told.or_else(|e| fail(E_ARG, e))?().as_bytes(), buf, cap)
+    }))
 }
 
 #[no_mangle]
