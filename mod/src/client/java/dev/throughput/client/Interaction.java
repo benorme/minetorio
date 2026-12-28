@@ -16,6 +16,8 @@ import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PickPayload;
+import dev.throughput.world.Cliff;
+import dev.throughput.world.Dig;
 import dev.throughput.world.FieldBlock;
 import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
@@ -48,7 +50,7 @@ import org.jspecify.annotations.Nullable;
  * alters nothing itself. Client thread.
  */
 public final class Interaction {
-	private static final KeyMapping.Category KEYS = KeyMapping.Category.register(Throughput.id("factory"));
+	static final KeyMapping.Category KEYS = KeyMapping.Category.register(Throughput.id("factory"));
 	public static final KeyMapping ROTATE = new KeyMapping("key.throughput.rotate", InputConstants.KEY_R, KEYS);
 	public static final KeyMapping STATISTICS = new KeyMapping("key.throughput.statistics", InputConstants.KEY_P, KEYS);
 	/** The key opened ours where the game's own would have opened, and whether the player has been told how to get that. */
@@ -74,7 +76,7 @@ public final class Interaction {
 		ClientTickEvents.START_CLIENT_TICK.register(Interaction::use);
 		// The server leaves a field of ore where it is dug, so it does not flicker here either.
 		ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, was) -> {
-			if (was.getBlock() instanceof FieldBlock && !player.preventsBlockDrops()) {
+			if ((was.getBlock() instanceof FieldBlock || Dig.seen.test(level, pos)) && !player.preventsBlockDrops()) {
 				level.setBlock(pos, was, Block.UPDATE_ALL_IMMEDIATE);
 			}
 		});
@@ -83,6 +85,11 @@ public final class Interaction {
 		LevelRenderEvents.COLLECT_SUBMITS.register(Interaction::outline);
 		LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register(Interaction::hover);
 		Throughput.placer = Placing::place;
+		Dig.seen = (level, pos) -> {
+			ThroughputClient.View v = ThroughputClient.view(level);
+			int ore = v == null || pos.getY() != v.y() - 1 ? -1 : v.statics().ore(v.surface(), Scale.tile(pos.getX()), Scale.tile(pos.getZ()));
+			return ore >= 0 && Dig.byHand(v.sim().protos().resources.get(ore));
+		};
 	}
 
 	/** Null when the player is not looking at a machine. */
@@ -347,9 +354,13 @@ public final class Interaction {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		var pose = context.poseStack();
 		pose.pushPose();
+		Volume v = Volume.of(p);
+		Cliff cliff = v.cliff();
 		int y = Surfaces.partY(Math.max(0, Surfaces.at(mc.level, block.pos().getY(), s -> view.statics().peekAt(s, block.pos()) != null)));
-		pose.translate(Scale.block(e.minX(p)) - cam.x, y - cam.y, Scale.block(e.minZ(p)) - cam.z);
-		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, Scale.block(e.width(p)), height(p, e), Scale.block(e.depth(p))),
+		pose.translate((cliff == null ? Scale.block(e.minX(p)) : cliff.first(e.x())) - cam.x, y - cam.y,
+				(cliff == null ? Scale.block(e.minZ(p)) : cliff.first(e.z())) - cam.z);
+		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, cliff == null ? Scale.block(e.width(p)) : cliff.side(), height(p, e),
+				cliff == null ? Scale.block(e.depth(p)) : cliff.side()),
 				RenderTypes.lines(), block.highContrast() ? HOVER_STRONG : HOVER, 3, block.isTranslucent());
 		pose.popPose();
 		return false;

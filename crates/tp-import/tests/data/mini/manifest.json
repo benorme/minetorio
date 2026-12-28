@@ -3,6 +3,12 @@
  "mode": "export",
  "game_version": "0",
  "tick": 777,
+ "daylight": {
+  "dusk": 0.125,
+  "evening": 0.25,
+  "morning": 0.75,
+  "dawn": 0.875
+ },
  "surfaces": [
   {
    "index": 1,

@@ -39,6 +39,22 @@ local function covering_tiles()
   return t
 end
 
+-- What things take to write down, as measured, in fortieths of a millisecond:
+-- the ground of a chunk, its ore, and an entity by its type.
+local CHUNK_WORK, ORE_WORK, ENTITY_WORK = 34, 4, 6
+local type_work = {
+  tree = 0.5, fish = 1, cliff = 1, ["transport-belt"] = 8, ["underground-belt"] = 14,
+  splitter = 14, ["mining-drill"] = 14, resource = 0,
+}
+
+local function work_of(surface, chunks)
+  local work = (CHUNK_WORK + ORE_WORK) * #chunks + ENTITY_WORK * surface.count_entities_filtered {}
+  for ty, w in pairs(type_work) do
+    work = work + (w - ENTITY_WORK) * surface.count_entities_filtered { type = ty }
+  end
+  return work
+end
+
 local function write_tiles(surface, chunks, path, covering, tally)
   local w = out.writer(path)
   local get_tile, concat = surface.get_tile, table.concat
@@ -81,6 +97,7 @@ local function write_tiles(surface, chunks, path, covering, tally)
       pollution > 0 and ',"pollution":' .. string.format("%.17g", pollution) or "",
       "}",
     })
+    out.did(CHUNK_WORK)
   end
   w:flush()
 end
@@ -107,6 +124,7 @@ local function write_resources(surface, chunks, path, tally)
       end
     end
     if next(by_name) then w:put { cx = c[1], cy = c[2], resources = by_name } end
+    out.did(ORE_WORK)
   end
   w:flush()
 end
@@ -123,11 +141,13 @@ local function write_entities(surface, path, ctx, tally)
     if not elsewhere[p.type] then types[p.type] = true end
   end
   for _, ty in ipairs(sorted_keys(types)) do
+    local work = type_work[ty] or ENTITY_WORK
     for _, e in pairs(surface.find_entities_filtered { type = ty }) do
       if e.valid then
         w:put(entity.record(e, ctx))
         tally[e.name] = (tally[e.name] or 0) + 1
       end
+      out.did(work)
     end
   end
   w:flush()
@@ -177,17 +197,25 @@ local function surface_record(surface, chunks)
   return r
 end
 
--- What the game itself says is there, for check_bundle.py.
-local function game_counts(surface)
-  local by_name, by_type, total = {}, {}, 0
-  for name, p in pairs(prototypes.entity) do
-    local n = surface.count_entities_filtered { name = name }
-    if n > 0 then
-      by_name[name] = n
-      by_type[p.type] = (by_type[p.type] or 0) + n
-      total = total + n
+-- What the game itself says is there, for check_bundle.py. Every question goes
+-- through the whole surface, so first only for what was written: if that is as
+-- much as there is in all, there is nothing of any other name.
+local function game_counts(surface, written)
+  local function count(names)
+    local by_name, by_type, total = {}, {}, 0
+    for name in pairs(names) do
+      local n = surface.count_entities_filtered { name = name }
+      if n > 0 then
+        by_name[name] = n
+        local ty = prototypes.entity[name].type
+        by_type[ty] = (by_type[ty] or 0) + n
+        total = total + n
+      end
     end
+    return by_name, by_type, total
   end
+  local by_name, by_type, total = count(written)
+  if total ~= surface.count_entities_filtered {} then return count(prototypes.entity) end
   return by_name, by_type, total
 end
 
@@ -537,6 +565,15 @@ function export.charted(config)
   out.document(dir .. "done.json", { ok = true, tick = game.tick })
 end
 
+-- When it gets dark. No prototype says so, and in a save somebody may have
+-- changed it, so a surface nobody has touched is asked. Comes last: what is
+-- written is the save without it.
+local function daylight()
+  local fine, s = pcall(game.create_surface, "throughput-daylight", { width = 1, height = 1 })
+  if not fine then return nil end
+  return { dusk = s.dusk, evening = s.evening, morning = s.morning, dawn = s.dawn }
+end
+
 function export.run(config)
   local dir = config.out .. "/"
   local manifest = {
@@ -554,6 +591,11 @@ function export.run(config)
   out.document(dir .. "footprints.json", footprints())
   out.document(dir .. "destructibles.json", destructibles())
   local covering = covering_tiles()
+  local work = 0
+  for _, surface in pairs(game.surfaces) do
+    work = work + work_of(surface, generated_chunks(surface))
+  end
+  out.expect(dir .. "progress", work)
 
   for _, surface in pairs(game.surfaces) do
     local folder = surface.index .. "-" .. surface.name:gsub("[^%w_-]", "_")
@@ -587,7 +629,7 @@ function export.run(config)
     end
     r:flush()
 
-    local by_name, by_type, total = game_counts(surface)
+    local by_name, by_type, total = game_counts(surface, written)
     manifest.surfaces[#manifest.surfaces + 1] = {
       index = surface.index, name = surface.name, folder = folder,
       planet = surface.planet and surface.planet.name,
@@ -619,6 +661,7 @@ function export.run(config)
   write_players(dir)
   write_charted(dir)
 
+  manifest.daylight = daylight()
   manifest.problems = export.problems()
   out.document(dir .. "manifest.json", manifest)
   out.document(dir .. "done.json", { ok = true, tick = game.tick })

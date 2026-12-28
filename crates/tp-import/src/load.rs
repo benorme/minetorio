@@ -278,9 +278,13 @@ fn effect_bp(v: f64) -> i32 {
     f2i(v * BP as f64 + if v < 0.0 { -0.5 } else { 0.5 }) as i32
 }
 
+/// The game's 0 to 1 of a day in the core's parts.
+pub(crate) fn part_of_day(v: f64) -> u32 {
+    f2i(v * DAY_ONE as f64 + 0.5).clamp(0, DAY_ONE as i64) as u32
+}
 /// `orbit` is the sun out there, for a platform.
 fn day(s: &Surface<'_>, orbit: Option<f64>) -> Day {
-    let at = |v: f64| f2i(v * DAY_ONE as f64 + 0.5).clamp(0, DAY_ONE as i64) as u32;
+    let at = part_of_day;
     let d = Day::default();
     let (dusk, evening, morning, dawn) = match &s.daytime_parameters {
         Some(p) => (at(p.dusk), at(p.evening), at(p.morning), at(p.dawn)),

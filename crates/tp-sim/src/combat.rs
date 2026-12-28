@@ -32,6 +32,7 @@ use crate::space_guard::{MARK, SKY}; // --- space ---
 use crate::surface::Surface;
 use crate::tune;
 use crate::world::{InertRow, World};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use tp_base::*;
 use tp_fluid::TapId;
@@ -315,6 +316,8 @@ struct Ground<'a> {
     protos: &'a Prototypes,
     ents: &'a Entities,
     trees: &'a [TreeRow],
+    /// Chunks that dirty air has reached for the first time.
+    reached: &'a RefCell<Vec<(SurfaceId, (i32, i32))>>,
 }
 impl Ground<'_> {
     fn masked(&self, t: TileId, mask: u64) -> bool {
@@ -339,6 +342,7 @@ impl Ground<'_> {
 impl Query for Ground<'_> {
     fn land(&self, s: SurfaceId, cx: i32, cy: i32) -> Land {
         let p = &self.protos.combat;
+        self.reached.borrow_mut().push((s, (cx, cy)));
         let Some(c) = self.surfaces[s.idx()].chunk(cx, cy) else { return Land::default() };
         let mut land = Land::default();
         if !p.tile_absorbs.is_empty() {
@@ -400,7 +404,8 @@ impl World {
         let World { combat, clocks, surfaces, protos, ents, now, .. } = self;
         combat.beams.clear();
         let Fight { core, trees, .. } = &mut *combat;
-        core.tick(*now + 1, &mut rng, clocks.values(), &Ground { surfaces, protos, ents, trees });
+        let reached = RefCell::default();
+        core.tick(*now + 1, &mut rng, clocks.values(), &Ground { surfaces, protos, ents, trees, reached: &reached });
         let w = combat.core.work();
         self.times.combat += w.chunks_visited - before.chunks_visited + w.timers - before.timers + w.groups_visited
             - before.groups_visited
@@ -408,6 +413,7 @@ impl World {
             - before.creatures_moved
             + w.turrets_run
             - before.turrets_run;
+        reached.into_inner().into_iter().for_each(|(s, c)| self.want_chunk(s, c));
         self.awaken_entered();
         self.drain_combat();
     }
@@ -418,7 +424,7 @@ impl World {
         self.awaken_entered();
         let World { combat, clocks, surfaces, protos, ents, .. } = self;
         let Fight { core, trees, .. } = &mut *combat;
-        core.settle(clocks.values(), &Ground { surfaces, protos, ents, trees });
+        core.settle(clocks.values(), &Ground { surfaces, protos, ents, trees, reached: &RefCell::default() });
     }
 
     /// Put the crate's wake-ups on the wheel and the clock queues. `late` says
@@ -526,7 +532,7 @@ impl World {
         }
     }
     /// Put down what creatures have built.
-    fn raise(&mut self, info: EntityInfo) {
+    pub(crate) fn raise(&mut self, info: EntityInfo) {
         let class = self.protos.class_of(info.proto);
         let id = self.place(info, class, self.protos.entities[info.proto.idx()].solid, false);
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
@@ -962,7 +968,7 @@ impl World {
     fn land_changed(&mut self, s: SurfaceId, (cx, cy): (i32, i32)) {
         let World { combat, surfaces, protos, ents, .. } = self;
         if combat.core.knows_land(s, cx, cy) {
-            let land = Ground { surfaces, protos, ents, trees: &combat.trees }.land(s, cx, cy);
+            let land = Ground { surfaces, protos, ents, trees: &combat.trees, reached: &RefCell::default() }.land(s, cx, cy);
             combat.core.set_land(s, cx, cy, land);
         }
     }
@@ -1002,7 +1008,7 @@ impl World {
         // Looking through a chunk for its trees costs far more than all below.
         let mut trees = self.combat.groves.remove(&(s.0, at)).unwrap_or_else(|| {
             let World { combat, surfaces, protos, ents, .. } = &*self;
-            let ground = Ground { surfaces, protos, ents, trees: &combat.trees };
+            let ground = Ground { surfaces, protos, ents, trees: &combat.trees, reached: &RefCell::default() };
             let mut trees = ground.trees_of(s, at);
             trees.retain(|e| ground.is_tender(*e, ents.info(*e).expect("a tree").proto));
             trees
@@ -1085,6 +1091,14 @@ impl World {
         Ok(())
     }
 
+    /// Nests and worms included, which nobody else may build.
+    pub(crate) fn build_anything(&mut self, info: EntityInfo, by: PlayerId) -> Result<(), Reject> {
+        self.combat.anything = true;
+        let done = self.build(info, by);
+        self.combat.anything = false;
+        done
+    }
+
     /// The combat actions of `World::apply`.
     pub(crate) fn apply_combat(&mut self, player: PlayerId, kind: ActionKind) -> Result<(), Reject> {
         match kind {
@@ -1106,10 +1120,7 @@ impl World {
                 if force.idx() >= MAX_FORCES {
                     return Err(Reject::NotSupported);
                 }
-                self.combat.anything = true;
-                let done = self.build(EntityInfo { pos, proto, surface, dir, quality, force }, player);
-                self.combat.anything = false;
-                done?;
+                self.build_anything(EntityInfo { pos, proto, surface, dir, quality, force }, player)?;
             }
             ActionKind::DebugCreatures { surface, proto, pos, count, force, raid } => {
                 self.surfaces.get(surface.idx()).ok_or(Reject::NoSuchSurface)?;

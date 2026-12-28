@@ -415,11 +415,13 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         ActionKind::SetResearch { force: ForceId(1), tech: TechId(0x1D1E), queue: true },
         ActionKind::SetDay {
             surface: s,
-            day: Day { phase: 1, length: 25_000, dusk: 2, evening: 3, morning: 4, dawn: 5, strength: 70_000 },
+            day: Day { phase: 1, length: 21_000, dusk: 2, evening: 3, morning: 4, dawn: 5, strength: 70_000 },
         },
         ActionKind::SetOre { surface: s, tiles: vec![(Pos::new(-5, 6), (ResourceId(3), 900_000)), (Pos::new(7, -8), (ResourceId(1), 0))] },
         ActionKind::SetObstacles { surface: s, tiles: vec![(Pos::new(-5, 6), true), (Pos::new(7, -8), false)] },
         ActionKind::OpenSurface { name: "meadow@70".into() },
+        ActionKind::OpenLand { name: "meadow".into(), land: tp_land::Settings { least: [0, 1, 2, 3, 400, 0x2726], ..tp_land::Settings::usual(0x0102030405060708) } },
+        ActionKind::OpenChunks { surface: s, chunks: vec![(-2, 3), (4, -5)] },
     ];
     let events = vec![
         Event::SurfaceCreated { surface: s },
@@ -506,6 +508,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
         (AC_SEE, ActionKind::See { surface, force: ForceId(1), cx: -6, cy: 7, reach: 2 }),
         (AC_DROP_RESEARCH, ActionKind::DropResearch { force: ForceId(1), tech: TechId(0x1D1E) }),
+        (AC_HANDMADE, ActionKind::Handmade { surface, recipe: RecipeId(0x1F20), quality: QualityId(2), times: 0x292A }),
         // --- combat ---
         (AC_SET_PRIORITY, ActionKind::SetPriority { entity: e, targets: vec![proto, EntityProtoId(0x2F30)], only: true }),
         (AC_SET_REBUILD, ActionKind::SetRebuild { force: ForceId(1), on: true }),
@@ -564,7 +567,7 @@ fn later_lines() -> String {
     // Every tag past the first block that decodes has a sample here.
     let known: Vec<u8> = actions.iter().map(|a| a.0).collect();
     let tags = |head: usize, tag: u8| [&[0; 64][..head], &[tag], &[0; 200]].concat();
-    for tag in AC_OPEN_SURFACE + 1..=u8::MAX {
+    for tag in AC_OPEN_CHUNKS + 1..=u8::MAX {
         assert_eq!(Action::load(&mut Reader::new(&tags(ACTION_HEADER - 1, tag))).is_ok(), known.contains(&tag), "action {tag}");
         let known = events.iter().any(|e| e.0 == tag);
         assert_eq!(tag > EV_ORE_GONE && Event::load(&mut Reader::new(&tags(0, tag))).is_ok(), known, "event {tag}");
@@ -616,7 +619,7 @@ fn golden_wire_file_round_trips_every_kind() {
     assert!(Action::load(&mut Reader::new(&next(ACTION_HEADER - 1, n_actions))).is_err(), "add a sample");
     assert!(Event::load(&mut Reader::new(&next(0, n_events))).is_err(), "add a sample");
     assert_eq!(HOST, tp_sim::action::HOST.0);
-    assert_eq!((AC_OPEN_SURFACE + 1, EV_ORE_GONE + 1), (n_actions, n_events));
+    assert_eq!((AC_OPEN_CHUNKS + 1, EV_ORE_GONE + 1), (n_actions, n_events));
 
     let first: String = lines.iter().map(|(k, b)| format!("{k} {}\n", hex(b))).collect();
     let text = first + &later_lines();
@@ -818,6 +821,38 @@ fn game_test_fixture_is_current() {
     assert_eq!(d[22], CLASS_CHEST);
 }
 
+const DUG: [&str; 4] = ["iron-ore", "copper-ore", "coal", "stone"];
+
+/// The rules the test of the flat world plays by: names the land knows, and what a
+/// player begins with there.
+#[test]
+fn land_test_fixture_is_current() {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/land.tps");
+    if blessing() {
+        use tp_sim::proto::{ItemProto, Product, Table};
+        let mut p = tp_sim::testing_land::protos();
+        let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
+        for name in ["burner-mining-drill", "stone-furnace", "burner-inserter", "transport-belt", "wooden-chest", "iron-plate"].into_iter().chain(DUG) {
+            if items.iter().all(|i| i.0 != name) {
+                items.push((name.into(), ItemProto { stack_size: 50, ..Default::default() }));
+            }
+        }
+        p.items = Table::new(items).unwrap();
+        // What can be dug by hand gives a piece of the same name.
+        for name in DUG {
+            let one = Product::plain(p.item(name).unwrap(), 1);
+            assert!(p.resources.edit(name, |ore| ore.products = vec![one]));
+        }
+        p.index();
+        std::fs::write(&file, tp_sim::testing::builder(Arc::new(p), 7).finish().save()).unwrap();
+    }
+    let w = open_with(tp_world_load, file.to_str().unwrap())
+        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
+    w.push(0, HOST, 1, ActionKind::OpenLand { name: "land".into(), land: tp_land::Settings::usual(1) });
+    w.tick();
+    assert_eq!(w.events(), [Event::SurfaceCreated { surface: SurfaceId(0) }]);
+}
+
 // --- demo world ---------------------------------------------------------------------
 
 #[test]
@@ -887,6 +922,47 @@ fn paths_choose_the_backend() {
     let junk = Temp::new("junk");
     std::fs::write(&junk.0, b"junk").unwrap();
     assert_eq!(open_with(tp_world_load, junk.str()).err(), Some(E_FORMAT));
+}
+
+/// What is written is tested in tp-import; here only what crosses the boundary.
+#[test]
+fn a_bundle_is_assembled_and_watched() {
+    let folder = Temp::new("assemble");
+    let at = |name: &str| folder.0.join(name);
+    for f in ["raw", "out"] {
+        std::fs::create_dir_all(at(f)).unwrap();
+    }
+    let write = |name: &str, text: &str| std::fs::write(at(name), text).unwrap();
+    write("raw/manifest.json", r#"{"mode":"export","tick":7,"totals":{"trains":0},"surfaces":[]}"#);
+    write("raw/defines.json", r#"{"cargo_destination":{"nowhere":0}}"#);
+    for f in ["raw/footprints.json", "raw/destructibles.json", "out/data-raw-dump.json"] {
+        write(f, r#"{"peg":{"type":"tree"}}"#);
+    }
+    for f in ["forces", "platforms", "circuits", "electric", "logistics", "players", "trains"] {
+        write(&format!("raw/{f}.jsonl"), "");
+    }
+    let call = |raw: &str, watch: *mut u32| {
+        let [raw, out, bundle] = [raw, "out", "bundle"].map(|f| at(f).to_str().unwrap().to_string());
+        let n = |s: &str| s.len() as u32;
+        unsafe { tp_export_assemble(raw.as_ptr(), n(&raw), out.as_ptr(), n(&out), bundle.as_ptr(), n(&bundle), watch) }
+    };
+    let mut watch = [5u32, 0];
+    assert_eq!(call("raw", watch.as_mut_ptr()), OK, "{}", last_error());
+    assert_eq!(watch, [1000, 0]);
+    assert!(std::fs::read_to_string(at("bundle/census.json")).unwrap().starts_with("{\n \"tick\": 7,"));
+
+    watch[1] = 1;
+    assert_eq!(call("raw", watch.as_mut_ptr()), E_STOPPED);
+    assert_eq!((watch, last_error().as_str()), ([0, 1], "stopped"));
+    watch[1] = 0;
+    assert_eq!(call("elsewhere", watch.as_mut_ptr()), E_IO);
+    assert!(last_error().contains("elsewhere"));
+    write("raw/players.jsonl", "{\"index\":1}\n{\n");
+    assert_eq!(call("raw", watch.as_mut_ptr()), E_FORMAT);
+    assert!(last_error().contains("players.jsonl:2: "), "{}", last_error());
+    assert_eq!(call("raw", null_mut()), E_ARG);
+    assert_eq!(call("raw", watch.as_mut_ptr().cast::<u8>().wrapping_add(1).cast()), E_ARG);
+    std::fs::remove_dir_all(&folder.0).unwrap();
 }
 
 // --- real world -----------------------------------------------------------------------
@@ -1051,6 +1127,35 @@ fn real_world_saves_and_continues_the_same() {
     let (ea, eb) = (a.events(), b.events());
     assert!(ea.len() > 2000);
     assert_eq!(ea, eb);
+}
+
+/// A chunk of made-up land reads as it will be, before anybody has opened it.
+#[test]
+fn a_chunk_of_land_reads_the_same_before_it_opens() {
+    let world = tp_sim::testing::builder(Arc::new(tp_sim::testing_land::protos()), 7).finish();
+    let file = Temp::new("land");
+    std::fs::write(&file.0, world.save()).unwrap();
+    let w = open_with(tp_world_load, file.str()).unwrap();
+    let s = SurfaceId(0);
+    w.push(0, HOST, 2, ActionKind::OpenLand { name: "land".into(), land: tp_land::Settings::usual(5_000) });
+    w.tick();
+    // Its ground, and its ore, behind which come neither wires nor track.
+    let parts = |b: &[u8]| {
+        let entities = u32_at(b, CHUNK_TILES_BYTES) as usize;
+        (b[..CHUNK_TILES_BYTES].to_vec(), entities, b[CHUNK_TILES_BYTES + 4 + entities * ENTITY..].to_vec())
+    };
+    let all: Vec<_> = (-4..4).flat_map(|z| (-4..4).map(move |x| (x, z))).collect();
+    let before: Vec<_> = all.iter().map(|c| parts(&w.chunk(c.0, c.1).unwrap())).collect();
+    w.push(1, HOST, 3, ActionKind::OpenChunks { surface: s, chunks: all.clone() });
+    (0..40).for_each(|_| w.tick());
+    let mut stands = 0;
+    for (c, (tiles, none, ore)) in all.iter().zip(before) {
+        let now = parts(&w.chunk(c.0, c.1).unwrap());
+        assert_eq!((none, &now.0, &now.2), (0, &tiles, &ore), "{c:?}");
+        stands += now.1;
+    }
+    assert!(stands > 20, "{stands} trees");
+    assert!(w.events().iter().filter(|e| matches!(e, Event::TilesChanged { .. })).count() >= all.len());
 }
 
 #[test]
@@ -2523,6 +2628,7 @@ fn static_looks_carry_joints_wires_and_stops() {
 #[test]
 fn what_stands_off_the_grid_is_told_as_it_stands() {
     assert_eq!(tp_sim::view::shape::CLIFF.len(), SHAPE_CLIFF_WAYS as usize);
+    assert_eq!(tp_sim::view::shape::CLIFF_LOOSE, [SHAPE_CLIFF_LOOSE_FROM, SHAPE_CLIFF_LOOSE_TO]);
     let p = Arc::new(protos());
     let mut b = tp_sim::testing::builder(p.clone(), 1);
     let surface = b.surface("moor", Pos::new(0, 0), Default::default());
@@ -2536,7 +2642,7 @@ fn what_stands_off_the_grid_is_told_as_it_stands() {
     let mut k = tp_base::Writer::default();
     r.chunk(0, 0, 0, &mut k);
     let told: Vec<_> = (0..3).map(|i| CHUNK_TILES_BYTES + 4 + i * ENTITY).map(|e| (u32_at(&k.buf, e), u32_at(&k.buf, e + 6), u32_at(&k.buf, e + 10), u16_at(&k.buf, e + 16))).collect();
-    assert_eq!(told, [(rim.0, 2701, 733, 11), (rock.0, 5133, 733, 0), (crate_.0, 7296, 640, 0)]);
+    assert_eq!(told, [(rim.0, 2701, 733, 11 | SHAPE_CLIFF_LOOSE_FROM | SHAPE_CLIFF_LOOSE_TO), (rock.0, 5133, 733, 0), (crate_.0, 7296, 640, 0)]);
 }
 
 /// Every order in which one writer and one reader can take their steps: the

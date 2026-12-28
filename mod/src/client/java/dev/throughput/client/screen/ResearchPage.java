@@ -97,7 +97,7 @@ final class ResearchPage {
 		ui.line(X, y - 3, W);
 		String needs = k.needs().stream().filter(o -> r.techs().get(o).level() == 0).map(o -> Icons.techName(p, o)).collect(Collectors.joining(", "));
 		ui.fit(X, y, W, done(p, r, t) ? "Done" : !needs.isEmpty() ? "Needs " + needs
-				: s.units() <= 0 ? "Not done in a lab" : String.format(Locale.ROOT, "%,d units of %.0f s, %.0f%% done", s.units(), k.ticks() / 60.0, s.done() * 100 / 65536.0), Style.DIM);
+				: !k.deed().lab() ? HandScreen.deed(p, k.deed()) : s.units() <= 0 ? "Not done in a lab" : String.format(Locale.ROOT, "%,d units of %.0f s, %.0f%% done", s.units(), k.ticks() / 60.0, s.done() * 100 / 65536.0), Style.DIM);
 
 		for (int i = 0; i < Math.min(12, k.packs().size()); i++) {
 			Protos.Pack pack = k.packs().get(i);

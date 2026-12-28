@@ -275,13 +275,12 @@ Counted from the models, not measured in the game. If the mod builds one version
 Vulcanus are made for that: its columns stand side by side, and a cliff leaves out the faces that the pieces before and after it hide,
 so its seam columns are the same in every piece. No rock or cliff has a face that looks down.
 
-The mod lays the rocks. It keeps its older cliffs until it does what follows for them: `NOT_YET` in `art/states.py` holds them back.
-
-What the game must do:
+What the game does (`Wild`, `Cliff` and `Solid` in the mod):
 
 1. A rock's shape code is `look(key, px, pz)`, its turn and size `wild(key, px, pz)`, all by its position in 1/256 tile. Nothing moves:
    build them into the mesh of the ground they stand on.
 2. Parts with `lod` `near` go beyond about 24 tiles, and parts with `lod` `far` take their place. A cliff has both: never draw the two together.
+   The mod draws the near one everywhere.
    A rock has only `near` parts, the rubble at its foot, and the rest is always drawn.
 3. Cliffs stand on a grid of 4 by 4 tiles, one to a cell, and the entity's position is the middle of the cell. `cliff_ends` tells whether it has
    a neighbour where it comes from and where it goes to; about one end in a hundred in the save has none. `cliff(orientation, x, z, ends)`
@@ -315,7 +314,7 @@ the thin parts as flat sheets with two sides, the ribs and blocks solid. The shi
 All 11,475 ruins of the save together have 377,384 quads, and the densest 32 by 32 tiles 1,485. Counted from the models. There is one version, no far one:
 the big ones are meant to be seen from far off, and what is far costs no more than what is near.
 
-`NOT_YET` in `art/states.py` holds both families back. What the game must do:
+What the game does (`Wild` and `Solid` in the mod):
 
 1. A ruin's shape code is `look`, its turn `wild`, both by position, as for a rock. Those as wide as long stand by quarters of a turn, the others by
    halves. All are drawn at size 1. The ship and its pieces have one look and never turn.

@@ -78,6 +78,11 @@ state_enum! {
         17 => SetObstacles { surface: SurfaceId, tiles: Vec<(Pos, bool)> },
         /// Create a surface with this name, unless there is one.
         18 => OpenSurface { name: String },
+        /// Create a surface with this name, which there must not be yet, whose land
+        /// is made up from these settings; see `land.rs`.
+        19 => OpenLand { name: String, land: tp_land::Settings },
+        /// Somebody is about to look at these chunks of such a surface.
+        20 => OpenChunks { surface: SurfaceId, chunks: Vec<(i32, i32)> },
         /// A force sees the chunks up to `reach` around this one, as one of its
         /// players is there. Only the host says so.
         23 => See { surface: SurfaceId, force: ForceId, cx: i32, cy: i32, reach: u8 },
@@ -130,6 +135,10 @@ state_enum! {
         /// Named by technology and not by place, as others may change the queue
         /// meanwhile. What needed it stays queued and is skipped if still closed.
         80 => DropResearch { force: ForceId, tech: TechId },
+        /// A player has made something `times` over with their hands, out of what
+        /// they carry. Nothing moves in here: it is counted, and may be what a
+        /// technology waits for. `surface` is where they stand, or `NONE`.
+        81 => Handmade { surface: SurfaceId, recipe: RecipeId, quality: QualityId, times: u32 },
         // --- combat ---
         /// Targets a turret shoots at first, best first, by prototype; with
         /// `only` it spares all others.

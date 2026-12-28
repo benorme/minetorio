@@ -126,6 +126,11 @@ public final class Ledger {
 		all.forEach(h -> pay(h.player, h.stack, h.toCursor));
 	}
 
+	/** For a player who is leaving: it is paid when they come back. */
+	public void owe(int player, Stack stack) {
+		this.debts.add(new Debt(player, stack));
+	}
+
 	/** Pays a player who has come back. */
 	public void joined(int player) {
 		List<Debt> mine = this.debts.stream().filter(d -> d.player == player).toList();

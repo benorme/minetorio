@@ -28,4 +28,31 @@ class CarriedTest {
 
 		assertTrue(Math.abs(pace - 1.5) < 0.05, "a sim at half its pace is followed: " + pace);
 	}
+
+	@Test
+	void noLateTickIsFelt() {
+		double now = 5000;
+		Carried.ticks(now);
+
+		for (int i = 0; i < 200; i++) {
+			Carried.ticks(now += 3);
+		}
+
+		for (int late = 2; late <= 20; late++) {
+			assertEquals(3, Carried.ticks(now += 3 * late), "a frame that took " + late + " ticks");
+
+			for (int i = 1; i < Math.min(late, 10); i++) {
+				assertEquals(3, Carried.ticks(now += 0.001), "made up for, " + i + " of " + late);
+			}
+
+			for (int i = 0; i < 60; i++) {
+				assertEquals(3, Carried.ticks(now += 3), "after " + late + ", tick " + i);
+			}
+		}
+
+		// Where the game itself is too slow for its twenty ticks a second, belts are no faster in each of them.
+		for (int i = 0; i < 100; i++) {
+			assertEquals(3, Carried.ticks(now += 3.6), "slow ticks, " + i);
+		}
+	}
 }

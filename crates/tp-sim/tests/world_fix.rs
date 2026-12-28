@@ -606,6 +606,50 @@ fn a_panel_says_what_it_gave() {
     assert_eq!(given, 40);
 }
 
+/// A cliff tells on which side none carries on from it, and the ones next to it
+/// are announced when it goes, as they end there now.
+#[test]
+fn cliffs_know_their_neighbours() {
+    // One builds over the first, not over the second.
+    for name in ["streamer", "trough"] {
+        neighbours_of_cliffs(name);
+    }
+}
+fn neighbours_of_cliffs(name: &str) {
+    let protos = std::sync::Arc::new(t::protos());
+    let mut b = WorldBuilder::new(protos.clone(), 5);
+    let s = b.surface("moor", Pos::new(0, 0), Default::default());
+    let mut put = |way: &str, x: i32, y: i32| {
+        let pos = Pos::new(x * 1024 + 512, y * 1024 + 640);
+        let id = b.entity(EntityInfo { pos, proto: protos.entity(name).unwrap(), surface: s, dir: Dir::N, quality: QualityId(0), force: F0 }).unwrap();
+        assert!(b.cliff(id, way));
+        id
+    };
+    // From the west, across a chunk's edge at 32 tiles, then round to the south.
+    let line = [put("none-to-east", 6, 0), put("west-to-east", 7, 0), put("west-to-south", 8, 0), put("north-to-none", 8, 1)];
+    // Beside the line, but it runs the other way: no part of it.
+    let other = put("east-to-west", 9, 0);
+    let mut w = b.finish();
+    let told = |w: &World| line.map(|id| w.shape_code(id));
+    let way = |n: &str| 1 + tp_sim::view::shape::CLIFF.iter().position(|c| *c == n).unwrap() as u16;
+    let whole = [way("none-to-east"), way("west-to-east"), way("west-to-south"), way("north-to-none")];
+    assert_eq!((told(&w), w.shape_code(other)), (whole, way("east-to-west") + 32 + 64));
+
+    w.tick();
+    let mut heard = vec![];
+    let mut events = vec![];
+    w.push_action(Action { tick: w.now(), player: PlayerId(0), seq: 1, kind: ActionKind::Mine { entity: line[1] } }).unwrap();
+    w.tick();
+    w.drain_events(&mut events);
+    for e in events {
+        if let Event::EntityChanged { entity, .. } = e {
+            heard.push(entity);
+        }
+    }
+    assert_eq!(heard, [line[0], line[2]]);
+    assert_eq!((w.shape_code(line[0]), w.shape_code(line[2]), w.shape_code(line[3])), (whole[0] + 64, whole[2] + 32, whole[3]));
+}
+
 /// A cliff keeps the way it runs until it is gone, and nothing else has one.
 #[test]
 fn a_cliff_keeps_its_way() {
@@ -621,7 +665,7 @@ fn a_cliff_keeps_its_way() {
     assert!(b.cliff(one, "north-to-east") && b.cliff(two, "none-to-west"));
     assert!(!b.cliff(one, "north-to-north") && !b.cliff(chest, "north-to-east"));
     let w = b.finish();
-    assert_eq!((w.shape_code(one), w.shape_code(two), w.shape_code(chest)), (1, 20, 0));
+    assert_eq!((w.shape_code(one), w.shape_code(two), w.shape_code(chest)), (1 + 32 + 64, 20 + 64, 0));
     assert_eq!(w.entities().info(two).unwrap().pos, Pos::new(2701, 733));
 
     let saved = w.save();

@@ -17,7 +17,7 @@
  *                  reader sees the world between two ticks and never inside
  *                  one. tp_world_copy takes it for a moment to hand queued
  *                  actions to the world, then only reads.
- *   Read lock      tp_query_chunk, tp_query_entity, tp_query_marks,
+ *   Read lock      tp_query_chunk, tp_query_entity, tp_query_force, tp_query_marks,
  *                  tp_query_marks_of, tp_query_seen, tp_proto_table, tp_stats,
  *                  tp_statistics, tp_checksum, and tp_world_copy while it copies.
  *                  They run beside each other and wait for at most the tick in progress; a tick
@@ -31,7 +31,7 @@
  *                  lock only to copy a few numbers, so a render thread may
  *                  call it.
  *   No lock        tp_now, tp_frame_acquire, tp_abi_version, tp_last_error,
- *                  tp_copy_write, tp_copy_free.
+ *                  tp_copy_write, tp_copy_free, tp_export_assemble.
  *
  *   A render thread should call tp_view_set, tp_frame_acquire and tp_now and
  *   nothing else: everything under "Read lock" can wait for a whole tick.
@@ -59,7 +59,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 32
+#define TP_ABI_VERSION 40
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -67,6 +67,7 @@ extern "C" {
 #define TP_E_IO (-4)
 #define TP_E_FORMAT (-5)
 #define TP_E_POISONED (-6)
+#define TP_E_STOPPED (-7)
 #define TP_FRAME_HEADER 72
 #define TP_SECTION 160
 #define TP_KINDS 12
@@ -135,6 +136,8 @@ extern "C" {
 #define TP_SHAPE_SOUTH 4
 #define TP_SHAPE_WEST 8
 #define TP_SHAPE_CLIFF_WAYS 20
+#define TP_SHAPE_CLIFF_LOOSE_FROM 32
+#define TP_SHAPE_CLIFF_LOOSE_TO 64
 #define TP_SHAPE_STOPPED 0x8000
 #define TP_ORE 8
 #define TP_WIRE 28
@@ -362,6 +365,8 @@ extern "C" {
 #define TP_AC_SET_ORE 16
 #define TP_AC_SET_OBSTACLES 17
 #define TP_AC_OPEN_SURFACE 18
+#define TP_AC_OPEN_LAND 19
+#define TP_AC_OPEN_CHUNKS 20
 #define TP_AC_SEE 23
 #define TP_HOST 65535
 #define TP_AC_WIRE_SIGNAL 40
@@ -384,6 +389,7 @@ extern "C" {
 #define TP_AC_PART_TRAIN 74
 #define TP_AC_JOIN_TRAIN 75
 #define TP_AC_DROP_RESEARCH 80
+#define TP_AC_HANDMADE 81
 #define TP_AC_SET_PRIORITY 90
 #define TP_AC_SET_REBUILD 91
 #define TP_AC_DEBUG_HIVE 92
@@ -460,6 +466,13 @@ extern "C" {
 #define TP_IF_MODULE 2
 #define TP_RF_ENABLED 1
 #define TP_RF_HIDDEN 2
+#define TP_RF_BY_HAND 4
+#define TP_TRIGGER_LAB 0
+#define TP_TRIGGER_MAKE 1
+#define TP_TRIGGER_MINE 2
+#define TP_TRIGGER_BUILD 3
+#define TP_TRIGGER_PLATFORM 4
+#define TP_TRIGGER_OTHER 5
 #define TP_STATS 92
 #define TP_MARKS_HEADER 16
 #define TP_MARKED 20
@@ -513,10 +526,25 @@ int32_t  tp_last_error(uint8_t *buf, uint32_t cap);
  * takes options for tests: "demo#stress=N" adds N belt loops, "demo#panic=N"
  * fails on purpose in tick N. */
 int32_t  tp_world_from_bundle(const uint8_t *path, uint32_t len, void **out);
+/* Makes the bundle that tp_world_from_bundle reads: from raw, the folder the
+ * exporter mod wrote, and script_output, the folder with the game's own dumps
+ * (data-raw-dump.json, *-locale.json). Needs no world and may run on any thread;
+ * it takes seconds and uses several threads, two less than the computer has.
+ * watch: two aligned uint32_t that stay valid during the call. [0] is written: how
+ * far it is, 0 to 1000. [1] is read: any thread may set it to something else than
+ * 0, and the call ends soon after with TP_E_STOPPED. Both are read and written
+ * atomically. After any result but TP_OK the folder bundle holds an unfinished
+ * bundle, which the caller deletes. TP_E_IO: a file is missing, or cannot be
+ * read or written ("the disk is full" by itself); TP_E_FORMAT: a raw file does not
+ * hold what the mod writes. */
+int32_t  tp_export_assemble(const uint8_t *raw, uint32_t raw_len,
+                            const uint8_t *script_output, uint32_t script_output_len,
+                            const uint8_t *bundle, uint32_t bundle_len, uint32_t *watch);
 /* A file written by tp_copy_write or by tp_sim World::save. */
 int32_t  tp_world_load(const uint8_t *path, uint32_t len, void **out);
-/* A new world with the prototypes and the research of w, and nothing built. */
-int32_t  tp_world_fresh(void *w, void **out);
+/* A new world with the prototypes of w and nothing built. researched = 0: one that
+ * knows nothing; otherwise it begins with what w has researched. */
+int32_t  tp_world_fresh(void *w, uint32_t researched, void **out);
 void     tp_world_free(void *w);
 
 /* What a save holds, queued actions and undrained events too, as the world stands
@@ -549,9 +577,14 @@ int32_t  tp_view_set(void *w, uint32_t view, uint16_t surface, int32_t cx, int32
  * records (src/layout.rs). A reader that keeps what it made of a section needs
  * to look at it again only when its version changed. */
 int32_t  tp_frame_acquire(void *w, uint32_t view, const uint8_t **ptr, uint32_t *len);
-/* Queries return the byte count; buf = NULL only reports it. */
+/* Queries return the byte count; buf = NULL only reports it. A chunk of land that
+ * is made up (TP_AC_OPEN_LAND) and not open yet reads as its ground and ore, with
+ * nothing on it; that is made without the lock, so no tick waits for it. */
 int32_t  tp_query_chunk(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
 int32_t  tp_query_entity(void *w, uint32_t entity, uint8_t *buf, uint32_t cap);
+/* The tail of an entity's answer, for a force: TP_PART_RESEARCH, and as
+ * TP_PART_RECIPES what its players can make with their hands. */
+int32_t  tp_query_force(void *w, uint32_t force, uint8_t *buf, uint32_t cap);
 /* What the Alt view shows in a chunk (src/layout.rs). It starts with a sum over
  * the rest: if that is the one from last time, nothing changed. Trains are not
  * in it: they are asked for by their ids, n of them. */

@@ -74,4 +74,4 @@ TURN = {"gate": 12}                                     # drawn running east and
 UNUSED = ("accumulator-full", "accumulator-draining")   # the core does not say what it is doing
 # What stands in the wild and is solid. field/README.md says what the game must do for each: take a family out of here in the
 # change that does it. A cliff without its rule would be laid wrong, and a rock without `solid` could be walked through.
-NOT_YET = ("cliffs", "ruins", "wrecks")
+NOT_YET = ()

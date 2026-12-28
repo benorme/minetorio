@@ -39,7 +39,7 @@ const KEYS: &[&str] = &[
     "name", "neighbour_bonus", "next", "next_probability", "normal", "opening_speed", "order", "output_fluid_box",
     "oxidizer_fluid_box", "particle_horizontal_speed", "passive_energy_usage", "pickup_position", "place_result",
     "planet_procession_set", "platform_procession_set", "prerequisites", "procession_style", "production", "profile",
-    "pumping_speed", "recharge_minimum", "researching_speed", "resource_categories", "resource_drain_rate_percent",
+    "pumping_speed", "recharge_minimum", "research_trigger", "researching_speed", "resource_categories", "resource_drain_rate_percent",
     "resource_searching_radius", "result_inventory_size", "results", "rising_speed", "robot_slots_count",
     "rocket_entity", "rocket_parts_required", "rotation_speed", "science_pack_drain_rate_percent",
     "signal_to_color_mapping", "solar_power_in_space", "source_inventory_size",

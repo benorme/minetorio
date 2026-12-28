@@ -2,14 +2,17 @@ package dev.throughput.sim;
 
 import dev.throughput.nat.Bytes;
 import dev.throughput.nat.Circuit;
+import dev.throughput.nat.Land;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Requests;
 import dev.throughput.nat.Schedule;
+import it.unimi.dsi.fastutil.longs.LongCollection;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.world.level.ChunkPos;
 
 /**
  * What a player asks the sim to do, without the header: the server stamps
@@ -29,7 +32,7 @@ public record Action(byte kind, byte[] payload) {
 	public boolean allowedForPlayers() {
 		return switch (this.kind) {
 		case Layout.AC_CREATE_SURFACE, Layout.AC_SET_TILES, Layout.AC_SET_DAY, Layout.AC_SET_ORE, Layout.AC_SET_OBSTACLES,
-				Layout.AC_OPEN_SURFACE, Layout.AC_SEE -> false;
+				Layout.AC_OPEN_SURFACE, Layout.AC_OPEN_LAND, Layout.AC_OPEN_CHUNKS, Layout.AC_SEE -> false;
 		default -> true;
 		};
 	}
@@ -130,6 +133,11 @@ public record Action(byte kind, byte[] payload) {
 		return new Action(Layout.AC_DROP_RESEARCH, buf(3).put((byte) force).putShort((short) tech).array());
 	}
 
+	/** Told by the server for a player who has made something by hand; {@code surface} -1 for none. */
+	public static Action handmade(int surface, int recipe, int quality, int times) {
+		return new Action(Layout.AC_HANDMADE, buf(9).putShort((short) surface).putShort((short) recipe).put((byte) quality).putInt(times).array());
+	}
+
 	/** {@code length} in ticks, {@code strength} in 1/65536, the rest in 1/2^24 day. */
 	public record Day(int phase, int length, int dusk, int evening, int morning, int dawn, int strength) {
 	}
@@ -176,6 +184,20 @@ public record Action(byte kind, byte[] payload) {
 	public static Action openSurface(String name) {
 		byte[] utf = name.getBytes(StandardCharsets.UTF_8);
 		return new Action(Layout.AC_OPEN_SURFACE, buf(4 + utf.length).putInt(utf.length).put(utf).array());
+	}
+
+	/** A new surface whose land is made up, chunk by chunk as they are opened. */
+	public static Action openLand(String name, Land.Settings land) {
+		byte[] utf = name.getBytes(StandardCharsets.UTF_8);
+		byte[] s = land.bytes();
+		return new Action(Layout.AC_OPEN_LAND, buf(4 + utf.length + s.length).putInt(utf.length).put(utf).put(s).array());
+	}
+
+	/** Somebody is about to look at chunks of such a surface; at most 1024 at once. */
+	public static Action openChunks(int surface, LongCollection chunks) {
+		ByteBuffer b = buf(6 + chunks.size() * 8).putShort((short) surface).putInt(chunks.size());
+		chunks.forEach(c -> b.putInt(ChunkPos.getX(c)).putInt(ChunkPos.getZ(c)));
+		return new Action(Layout.AC_OPEN_CHUNKS, b.array());
 	}
 
 	private static Action settings(byte kind, int entity, Consumer<Bytes.Out> rest) {

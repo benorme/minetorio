@@ -306,6 +306,8 @@ state_struct! {
         pub max_productivity: i32,
         pub enabled: bool,
         pub hidden: bool,
+        /// A player can make it with nothing but their hands.
+        pub by_hand: bool,
     }
 }
 
@@ -376,9 +378,32 @@ state_enum! {
     }
 }
 
+state_enum! {
+    /// How a technology is come by. See `deeds.rs`.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Trigger {
+        /// By packs in labs.
+        0 => Lab {},
+        /// Once a force has made so many, by hand or in machines.
+        1 => Make { item: ItemId, count: u32 },
+        /// Once it has mined any of these.
+        2 => Mine { ores: Vec<ResourceId>, things: Vec<EntityProtoId> },
+        3 => Build { entity: EntityProtoId },
+        4 => Platform {},
+        /// By something the sim does not know.
+        5 => Other {},
+    }
+}
+impl Default for Trigger {
+    fn default() -> Self {
+        Trigger::Lab {}
+    }
+}
+
 state_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct TechProto {
+        pub trigger: Trigger,
         /// Packs per unit.
         pub packs: Vec<(ItemId, u32)>,
         /// Seconds per unit at lab speed 1.

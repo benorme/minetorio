@@ -136,11 +136,11 @@ public final class SavingTest implements FabricClientGameTest {
 		}
 	}
 
-	/** The three files of a save and nothing else. */
+	/** The four files of a save and nothing else. */
 	private void whole() throws IOException {
 		try (Stream<Path> all = Files.list(this.folder)) {
 			List<String> names = all.map(f -> f.getFileName().toString()).sorted().toList();
-			check(names.equals(List.of("core.tps", "names.json", "players.json")), "nothing half done is left: " + names);
+			check(names.equals(List.of("core.tps", "names.json", "players.json", "rules.json")), "nothing half done is left: " + names);
 		}
 	}
 

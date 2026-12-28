@@ -9,9 +9,10 @@ mod space;
 mod world;
 
 use std::process::ExitCode;
+use std::sync::atomic::AtomicU32;
 use std::time::Instant;
 use tp_import::bundle::{Bundle, ImportError, OnBadLine};
-use tp_import::{census, report};
+use tp_import::{census, export, report};
 
 type Outcome = Result<ExitCode, String>;
 
@@ -27,6 +28,12 @@ const COMMANDS: &[Command] = &[
     Command { name: "census", args: "<bundle>", about: "recount the bundle and compare with its census.json", run: census },
     Command { name: "check", args: "<bundle>", about: "read everything and report what does not fit", run: check },
     Command { name: "protos", args: "<bundle>", about: "print the sizes of the prototype tables", run: protos },
+    Command {
+        name: "assemble",
+        args: "<raw> <script-output> <bundle>",
+        about: "make a bundle of what the exporter mod wrote, as exporter/assemble.py does",
+        run: assemble,
+    },
     Command {
         name: "import",
         args: "<bundle> <out.tps> [--surface NAME]",
@@ -145,6 +152,16 @@ fn census(args: Args) -> Outcome {
     let good = c.differences.is_empty();
     println!("{}: {} values, {} differences", if good { "match" } else { "mismatch" }, c.lines, c.differences.len());
     Ok(verdict(good))
+}
+
+fn assemble(args: Args) -> Outcome {
+    let [raw, script_output, bundle] = &args.rest[..] else { return Err("expected three folders".into()) };
+    let (done, stop) = (AtomicU32::new(0), AtomicU32::new(0));
+    let start = Instant::now();
+    let watch = export::Watch { done: &done, stop: &stop };
+    export::assemble(raw.as_ref(), script_output.as_ref(), bundle.as_ref(), &watch).map_err(|e| e.to_string())?;
+    eprintln!("{:.2} s", start.elapsed().as_secs_f64());
+    Ok(ExitCode::SUCCESS)
 }
 
 fn check(args: Args) -> Outcome {

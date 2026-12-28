@@ -104,3 +104,63 @@ pub fn hills<const W: usize, const H: usize>(seed: u64, salt: u32, x: i32, y: i3
         j += below;
     }
 }
+
+/// Hills of one size, as [`hills`] takes them.
+pub struct Layer {
+    pub salt: u32,
+    /// So far from where they would be by their place alone.
+    pub shift: (i32, i32),
+    pub step: i32,
+    pub high: i32,
+}
+
+/// How often a size is twice the usual, in 1/256.
+pub fn doublings(size: u16) -> i32 {
+    let size = size.max(1) as i32;
+    let k = size.ilog2() as i32;
+    (k - 8) * 256 + ((size - (1 << k)) * 256 >> k)
+}
+
+/// Tiles between what is usually `step` apart: twice as many to an area are root
+/// two closer.
+pub fn closer(step: i32, frequency: u16) -> i32 {
+    (root(step as i64 * step as i64 * 256 / frequency.max(1) as i64) as i32).max(4)
+}
+
+/// Adds hills of many sizes to `N` by `N` places `apart` tiles from each other.
+pub fn points<const N: usize>(seed: u64, of: impl Iterator<Item = Layer>, x: i32, y: i32, apart: i32, out: &mut [[i32; N]; N]) {
+    for l in of {
+        hills(seed, l.salt, x + l.shift.0, y + l.shift.1, apart, l.step, l.high, out);
+    }
+}
+
+/// Tiles between two places that wide hills are worked out for. A chunk is a
+/// multiple of it, so chunks agree on their common rim.
+const COARSE: i32 = 8;
+/// As wide as this hills are all but level from one such place to the next.
+const WIDE: i32 = 128;
+
+/// Adds hills of many sizes to a square of `N` tiles. `M` is one more than the
+/// steps of [`COARSE`] it reaches into.
+pub fn layers<const N: usize, const M: usize>(seed: u64, of: impl Iterator<Item = Layer>, x: i32, y: i32, out: &mut [[i32; N]; N]) {
+    let (x0, y0) = (x.div_euclid(COARSE) * COARSE, y.div_euclid(COARSE) * COARSE);
+    let (ox, oy) = ((x - x0) as usize, (y - y0) as usize);
+    let step = COARSE as usize;
+    debug_assert!(ox.max(oy) + N <= (M - 1) * step);
+    let mut wide = [[0; M]; M];
+    for l in of {
+        if l.step >= WIDE {
+            hills(seed, l.salt, x0 + l.shift.0, y0 + l.shift.1, COARSE, l.step, l.high, &mut wide);
+        } else {
+            hills(seed, l.salt, x + l.shift.0, y + l.shift.1, 1, l.step, l.high, out);
+        }
+    }
+    for (j, line) in out.iter_mut().enumerate() {
+        let (r, v) = ((oy + j) / step, ((oy + j) % step) as i32);
+        let ends: [i32; M] = std::array::from_fn(|c| wide[r][c] * (COARSE - v) + wide[r + 1][c] * v);
+        for (i, to) in line.iter_mut().enumerate() {
+            let (c, u) = ((ox + i) / step, ((ox + i) % step) as i32);
+            *to += (ends[c] * (COARSE - u) + ends[c + 1] * u) / (COARSE * COARSE);
+        }
+    }
+}

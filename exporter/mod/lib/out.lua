@@ -32,4 +32,20 @@ function out.document(path, record)
   helpers.write_file(path, json(record), false)
 end
 
+-- How far it all is, for whoever waits: a file that holds a number from 0 to 1.
+local path, total, done, told
+
+function out.expect(to, work)
+  path, total, done, told = to, math.max(work, 1), 0, -1
+end
+
+function out.did(work)
+  done = done + work
+  local now = math.floor(500 * done / total)
+  if now > told then
+    told = now
+    helpers.write_file(path, string.format("%.3f", math.min(done / total, 1)), false)
+  end
+end
+
 return out

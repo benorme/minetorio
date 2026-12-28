@@ -133,7 +133,7 @@ fn a_fresh_world_knows_what_the_old_one_did_and_holds_nothing() {
     let mut d = Driver::new(rt::protos());
     d.build("bin", 4, 5);
     d.run(2);
-    let mut w = d.world.fresh();
+    let mut w = d.world.fresh(true);
     assert_eq!((w.now(), w.entity_at(S, 4, 5), w.surface_info(S)), (0, None, None));
     let act = |w: &mut World, seq, kind| w.push_action(Action { tick: w.now(), player: action::HOST, seq, kind }).unwrap();
     act(&mut w, 1, ActionKind::OpenSurface { name: "meadow@70".into() });
@@ -152,7 +152,7 @@ fn a_fresh_world_knows_what_the_old_one_did_and_holds_nothing() {
 
 /// A new world with that many surfaces and nothing on them.
 fn heights(n: u32) -> World {
-    let mut w = Driver::new(rt::protos()).world.fresh();
+    let mut w = Driver::new(rt::protos()).world.fresh(true);
     for i in 0..n {
         let kind = ActionKind::OpenSurface { name: format!("meadow@{i}") };
         w.push_action(Action { tick: 0, player: action::HOST, seq: i, kind }).unwrap();

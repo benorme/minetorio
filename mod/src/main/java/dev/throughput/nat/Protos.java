@@ -64,9 +64,9 @@ public final class Protos {
 
 	/**
 	 * {@code ticks} is at crafting speed 1. {@code enabled} is what a new game has, not what is
-	 * researched: that is in {@link Part#RECIPES}.
+	 * researched: that is in {@link Part#RECIPES}. {@code byHand}: it takes no machine, and the same comes out every time.
 	 */
-	public record RecipeProto(String name, long categories, int ticks, boolean enabled, boolean hidden, List<RecipePart> in,
+	public record RecipeProto(String name, long categories, int ticks, boolean enabled, boolean hidden, boolean byHand, List<RecipePart> in,
 			List<RecipePart> out) {
 	}
 
@@ -93,7 +93,17 @@ public final class Protos {
 	 * {@code ticks} and {@code packs} are per unit, at lab speed 1. {@code needs}
 	 * are the technologies that have to be done first.
 	 */
-	public record TechProto(String name, int maxLevel, int ticks, List<Pack> packs, int firstLevel, List<Integer> needs) {
+	public record TechProto(String name, int maxLevel, int ticks, List<Pack> packs, int firstLevel, List<Integer> needs, Deed deed) {
+	}
+
+	/**
+	 * What a technology is given for: {@code kind} is a {@code Layout.TRIGGER_*}, {@code what} are items to make or
+	 * entities to mine or build, and {@code ores} are resources.
+	 */
+	public record Deed(int kind, int count, List<Integer> ores, List<Integer> what) {
+		public boolean lab() {
+			return this.kind == Layout.TRIGGER_LAB;
+		}
 	}
 
 	/** What a signal stands for; the ordinal is the core's {@code SignalKind}. */
@@ -145,7 +155,7 @@ public final class Protos {
 				(n, s) -> new QualityProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), u8(s, 8) == 0xFF ? -1 : u8(s, 8)));
 		this.resources = rows(w.protoTable(Layout.TABLE_RESOURCES), (n, s) -> new ResourceProto(n, id16(s, 0), (u8(s, 2) & 1) != 0, s.get(Layout.I32, 3)));
 		this.techs = rows(w.protoTable(Layout.TABLE_TECHS), (n, s) -> new TechProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4), packs(s),
-				after(s) < s.byteSize() ? s.get(Layout.I32, after(s)) : 1, needs(s)));
+				after(s) < s.byteSize() ? s.get(Layout.I32, after(s)) : 1, needs(s), deed(s)));
 		this.forces = rows(w.protoTable(Layout.TABLE_FORCES), (n, s) -> new ForceProto(n, (u8(s, 0) & 1) != 0));
 		this.signals = rows(w.protoTable(Layout.TABLE_SIGNALS), (n, s) -> new SignalProto(n, SignalKind.values()[u8(s, 0)], id16(s, 1), u8(s, 3),
 				s.get(Layout.I32, 4)));
@@ -188,12 +198,35 @@ public final class Protos {
 		int in = u8(s, 13);
 		int out = u8(s, 14);
 		return new RecipeProto(name, s.get(Layout.I64, 0), s.get(Layout.I32, 8), (flags & Layout.RF_ENABLED) != 0,
-				(flags & Layout.RF_HIDDEN) != 0, parts(s, 15, in), parts(s, 15 + (long) in * Layout.RECIPE_PART, out));
+				(flags & Layout.RF_HIDDEN) != 0, (flags & Layout.RF_BY_HAND) != 0, parts(s, 15, in), parts(s, 15 + (long) in * Layout.RECIPE_PART, out));
 	}
 
 	/** Where a technology's packs end. */
 	private static long after(MemorySegment s) {
 		return 9 + u8(s, 8) * 6L;
+	}
+
+	private static Deed deed(MemorySegment s) {
+		long o = after(s) + 4;
+		o += 2 + 2L * id16(s, o);
+		List<Integer> ores = new ArrayList<>();
+		List<Integer> what = new ArrayList<>();
+		int kind = u8(s, o);
+		int count = s.get(Layout.I32, o + 1);
+		int n = u8(s, o + 5);
+		o += 6;
+
+		for (int i = 0; i < n; i++) {
+			ores.add(u8(s, o++));
+		}
+
+		n = id16(s, o);
+
+		for (int i = 0; i < n; i++) {
+			what.add(id16(s, o + 2 + 2L * i));
+		}
+
+		return new Deed(kind, count, List.copyOf(ores), List.copyOf(what));
 	}
 
 	private static List<Integer> needs(MemorySegment s) {

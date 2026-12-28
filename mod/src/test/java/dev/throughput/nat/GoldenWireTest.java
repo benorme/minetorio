@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimEvent;
+import it.unimi.dsi.fastutil.longs.LongList;
 import java.io.InputStream;
 import java.lang.foreign.MemorySegment;
 import java.nio.BufferUnderflowException;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
+import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -46,10 +48,22 @@ class GoldenWireTest {
 			Action.setInserter(ENTITY, 7, true, 2),
 			Action.wire(ENTITY, 0x191A1B1C, true),
 			Action.setResearch(1, 0x1D1E, true),
-			Action.setDay(SURFACE, new Action.Day(1, 25_000, 2, 3, 4, 5, 70_000)),
+			Action.setDay(SURFACE, new Action.Day(1, 21_000, 2, 3, 4, 5, 70_000)),
 			Action.setOre(SURFACE, List.of(new Action.OreTile(-5, 6, 3, 900_000), new Action.OreTile(7, -8, 1, 0))),
 			Action.setObstacles(SURFACE, List.of(new Action.Obstacle(-5, 6, true), new Action.Obstacle(7, -8, false))),
-			Action.openSurface("meadow@70"));
+			Action.openSurface("meadow@70"),
+			Action.openLand("meadow", land()),
+			Action.openChunks(SURFACE, LongList.of(ChunkPos.pack(-2, 3), ChunkPos.pack(4, -5))));
+
+	private static Land.Settings land() {
+		Land.Settings s = Land.Settings.usual(0x0102030405060708L);
+
+		for (int i = 1; i < Land.Ore.values().length; i++) {
+			s = s.withLeast(Land.Ore.values()[i], new int[] {0, 1, 2, 3, 400, 0x2726}[i]);
+		}
+
+		return s;
+	}
 
 	private static final List<SimEvent> EVENTS = List.of(
 			new SimEvent.SurfaceCreated(SURFACE),
@@ -64,7 +78,7 @@ class GoldenWireTest {
 			new SimEvent.OreGone(SURFACE, -5, 6, 3));
 
 	/** Kinds past the first block are numbered in blocks of their own. */
-	private static final int LATER = 19;
+	private static final int LATER = 21;
 
 	private static List<byte[]> golden(String what) throws Exception {
 		List<byte[]> out = new ArrayList<>();
@@ -205,7 +219,8 @@ class GoldenWireTest {
 				Map.entry(73, Action.sendTrain(ENTITY, 2)),
 				Map.entry(74, Action.partTrain(ENTITY)),
 				Map.entry(75, Action.joinTrain(ENTITY)),
-				Map.entry(80, Action.dropResearch(1, 0x1D1E)));
+				Map.entry(80, Action.dropResearch(1, 0x1D1E)),
+				Map.entry(81, Action.handmade(SURFACE, 0x1F20, 2, 0x292A)));
 	}
 
 	private static Map<Integer, String> laterGolden(String what) throws Exception {
@@ -372,7 +387,7 @@ class GoldenWireTest {
 
 	@Test
 	void playersMayNotShapeTheWorld() {
-		assertEquals(ACTIONS.size() - 6, ACTIONS.stream().filter(Action::allowedForPlayers).count());
+		assertEquals(ACTIONS.size() - 8, ACTIONS.stream().filter(Action::allowedForPlayers).count());
 		assertTrue(ACTIONS.stream().filter(Action::allowedForPlayers).allMatch(a -> a.payload().length <= Action.MAX_PAYLOAD));
 	}
 

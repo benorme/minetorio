@@ -5,10 +5,11 @@ use crate::detail::detail;
 use crate::encode::*;
 use crate::layout::*;
 use crate::live::Live;
+use crate::parts;
 use crate::marks::{self, Marks};
 use tp_base::*;
 use tp_sim::action::PushError;
-use tp_sim::proto::{EntityData, EntityProto, RecipeProto};
+use tp_sim::proto::{EntityData, EntityProto, RecipeProto, Trigger};
 use tp_sim::surface::TileRect;
 use tp_sim::*;
 
@@ -140,11 +141,31 @@ fn whole(v: f64) -> u32 {
     f2i(v + 0.5).clamp(0, u32::MAX as i64) as u32
 }
 
+/// Its kind, how many, and what: items, or ores and then entities.
+fn trigger(w: &mut Writer, t: &Trigger) {
+    let mut put = |kind: u8, count: u32, ores: &[ResourceId], of: &[u16]| {
+        w.u8(kind);
+        w.u32(count);
+        w.u8(ores.len() as u8);
+        ores.iter().for_each(|o| w.u8(o.0));
+        w.u16(of.len() as u16);
+        of.iter().for_each(|i| w.u16(*i));
+    };
+    match t {
+        Trigger::Lab {} => put(TRIGGER_LAB, 0, &[], &[]),
+        Trigger::Make { item, count } => put(TRIGGER_MAKE, *count, &[], &[item.0]),
+        Trigger::Mine { ores, things } => put(TRIGGER_MINE, 1, ores, &things.iter().map(|e| e.0).collect::<Vec<_>>()),
+        Trigger::Build { entity } => put(TRIGGER_BUILD, 1, &[], &[entity.0]),
+        Trigger::Platform {} => put(TRIGGER_PLATFORM, 1, &[], &[]),
+        Trigger::Other {} => put(TRIGGER_OTHER, 1, &[], &[]),
+    }
+}
+
 fn put_recipe(w: &mut Writer, r: &RecipeProto) {
     let small = |n: usize| u8::try_from(n).expect("recipe with over 255 parts");
     w.u64(r.categories);
     w.u32(whole(r.energy * TICKS_PER_SECOND as f64));
-    w.u8(if r.enabled { RF_ENABLED } else { 0 } | if r.hidden { RF_HIDDEN } else { 0 });
+    w.u8(if r.enabled { RF_ENABLED } else { 0 } | if r.hidden { RF_HIDDEN } else { 0 } | if r.by_hand { RF_BY_HAND } else { 0 });
     w.u8(small(r.ingredients.len() + r.fluids_in.len()));
     w.u8(small(r.products.len() + r.fluids_out.len()));
     let mut part = |fluid: bool, id: u16, min: u64, max: u64, chance: u16| {
@@ -181,8 +202,13 @@ impl Core for Real {
         self.world.now()
     }
 
-    fn fresh(&self) -> Option<Box<dyn Core>> {
-        Some(Box::new(Real::new(self.world.fresh())))
+    fn force(&self, id: u8) -> Option<Vec<u8>> {
+        let mut out = Writer::default();
+        parts::force(&self.world, ForceId(id), &mut out).then_some(out.buf)
+    }
+
+    fn fresh(&self, researched: bool) -> Option<Box<dyn Core>> {
+        Some(Box::new(Real::new(self.world.fresh(researched))))
     }
 
     fn surfaces(&self) -> usize {
@@ -204,6 +230,7 @@ impl Core for Real {
         for e in &out[from..] {
             let at = match e {
                 Event::EntityBuilt { surface, pos, .. } | Event::EntityRemoved { surface, pos, .. } => Some((*surface, *pos)),
+                Event::TilesChanged { surface, cx, cy } => Some((*surface, Pos::new(cx * CHUNK * FX, cy * CHUNK * FX))),
                 Event::EntityChanged { entity, .. } => self.world.entities().info(*entity).map(|i| (i.surface, i.pos)),
                 _ => None,
             };
@@ -215,6 +242,24 @@ impl Core for Real {
 
     fn frame(&mut self, view: usize, p: &ViewParams, back: usize, out: &mut Vec<u8>) -> usize {
         self.views[view].frame(&self.world, p, back, out)
+    }
+
+    fn land(&self, surface: u16, cx: i32, cz: i32) -> Option<Box<dyn FnOnce(&mut Writer)>> {
+        let s = SurfaceId(surface);
+        // With something on it, it is opened within a few ticks and read again.
+        let chunk = self.world.unopened(s, cx, cz).filter(|_| self.world.surface(s).is_some_and(|s| s.chunk(cx, cz).is_none()))?;
+        Some(Box::new(move |w| {
+            let (tiles, ore) = chunk.look();
+            tiles.iter().for_each(|t| w.u16(t.0));
+            w.u32(0);
+            w.u32(ore.len() as u32);
+            for (i, kind, left) in ore {
+                w.u16(i);
+                w.u16(kind.0 as u16);
+                w.u32(left);
+            }
+            (0..2).for_each(|_| w.u32(0));
+        }))
     }
 
     fn chunk(&self, surface: u16, cx: i32, cz: i32, w: &mut Writer) {
@@ -364,6 +409,7 @@ impl Core for Real {
                 w.u32(t.first_level);
                 w.u16(t.needs.len() as u16);
                 t.needs.iter().for_each(|n| w.u16(n.0));
+                trigger(w, &t.trigger);
             }),
             TABLE_SIGNALS => {
                 use tp_sim::signals::SignalKind as K;

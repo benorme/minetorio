@@ -1,11 +1,21 @@
 package dev.throughput.world;
 
+import dev.throughput.Throughput;
+import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.Land;
+import dev.throughput.nat.Protos;
+import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
+import java.util.List;
+import java.util.function.BiPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -14,7 +24,19 @@ import net.minecraft.world.level.block.state.BlockState;
  * by mining alone. Who builds in Creative clears the ground instead: there a block goes at once.
  */
 public final class Dig {
+	/** Ticks a bare hand takes for a piece of what lies on the sim's own land. */
+	private static final float PIECE = 40;
+	/** Whether a client sees ore on this ground that a hand can dig. */
+	public static BiPredicate<Level, BlockPos> seen = (level, pos) -> false;
+
 	private Dig() {
+	}
+
+	/** How much of a piece of ore a player digs there in a tick, or -1 where none lies and the block is dug as any other. */
+	public static float progress(Player player, BlockPos pos) {
+		Level level = player.level();
+		boolean ore = !player.preventsBlockDrops() && (level instanceof ServerLevel s ? lies(s, pos) : seen.test(level, pos));
+		return ore ? player.getDestroySpeed(Blocks.STONE.defaultBlockState()) / PIECE : -1;
 	}
 
 	/** Instead of breaking a block of a field; what Minecraft does for a broken block is done here but for taking it away. */
@@ -30,6 +52,48 @@ public final class Dig {
 			state.getBlock().playerDestroy(level, player, pos, state, null, with);
 			take(level, pos, state);
 		}
+	}
+
+	/** Whether hands can get anything out of it: not out of a well, nor where it takes acid or is no thing one can hold. */
+	public static boolean byHand(Protos.ResourceProto ore) {
+		return ore.item() >= 0 && !ore.infinite() && !ore.name().equals(Land.Ore.URANIUM.resource);
+	}
+
+	/** Whether ore that can be dug by hand lies on a block of ground of the sim's own land. */
+	private static boolean lies(ServerLevel level, BlockPos pos) {
+		SimHost host = SimHost.active();
+		int surface = Surfaces.of(level);
+
+		if (host == null || surface < 0 || pos.getY() != Surfaces.PART_Y - 1) {
+			return false;
+		}
+
+		int x = Scale.tile(pos.getX());
+		int z = Scale.tile(pos.getZ());
+		int ore = host.chunk(surface, x >> 5, z >> 5).ore()[ChunkData.index(x, z)];
+		return ore > 0 && byHand(host.protos().resources.get(ore - 1));
+	}
+
+	/** Digs a piece of what lies on the sim's own land, if any does. The ground stays, whatever it is made of, and so does the ore until its tile is used up. */
+	public static boolean lying(ServerLevel level, ServerPlayer player, BlockPos pos) {
+		if (!lies(level, pos)) {
+			return false;
+		}
+
+		SimHost host = SimHost.active();
+		int surface = Surfaces.of(level);
+		int x = Scale.tile(pos.getX());
+		int z = Scale.tile(pos.getZ());
+
+		for (ChunkData.Ore o : host.read(surface, x >> 5, z >> 5).data().ore) {
+			if (o.tile() == ChunkData.index(x, z)) {
+				host.tell(Action.setOre(surface, List.of(new Action.OreTile(x, z, o.resource(), o.amount() - 1))));
+				Throughput.give(player, Throughput.stack(host.protos(), host.protos().resources.get(o.resource()).item(), host.protos().baseQuality, 1), 1);
+				player.causeFoodExhaustion(0.005F);
+			}
+		}
+
+		return true;
 	}
 
 	private static void take(ServerLevel level, BlockPos pos, BlockState state) {

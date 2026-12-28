@@ -62,12 +62,12 @@ public final class NativeWorld implements AutoCloseable {
 		return open(path.toString(), false);
 	}
 
-	/** A new world with the prototypes and the research of this one, and nothing built. */
-	public NativeWorld fresh() throws IOException {
+	/** A new world with the prototypes of this one and nothing built. It knows what this one has {@code researched}, or nothing. */
+	public NativeWorld fresh(boolean researched) throws IOException {
 		try (Arena arena = Arena.ofConfined()) {
 			MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
 
-			if (call(w -> lib.worldFresh(w, out)) < 0) {
+			if (call(w -> lib.worldFresh(w, researched ? 1 : 0, out)) < 0) {
 				throw new IOException("The core could not begin a factory: " + lib.lastError());
 			}
 
@@ -298,6 +298,12 @@ public final class NativeWorld implements AutoCloseable {
 	/** What a force has seen of a surface. Waits for a tick in progress. */
 	public Seen querySeen(int force, int surface) {
 		return Seen.parse(query(8192, (w, buf, cap) -> lib.querySeen(w, (byte) force, (short) surface, buf, cap)));
+	}
+
+	/** What a force has researched and what its players can make by hand; null when there is no such force. */
+	public @Nullable ForceDetail queryForce(int force) {
+		MemorySegment s = query(4096, (w, buf, cap) -> lib.queryForce(w, force, buf, cap));
+		return s.byteSize() == 0 ? null : ForceDetail.parse(force, s);
 	}
 
 	/** What the Alt view shows in a sim chunk, or null if that still has the sum {@code known}. */

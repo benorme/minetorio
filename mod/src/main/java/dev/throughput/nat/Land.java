@@ -2,6 +2,8 @@ package dev.throughput.nat;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -55,6 +57,22 @@ public final class Land {
 			return new Settings(seed, Collections.nCopies(Layout.LAND_KINDS, d), ANYWHERE, d, d, d, d);
 		}
 
+		/** As the core takes them. */
+		public byte[] bytes() {
+			ByteBuffer b = ByteBuffer.allocate(Layout.LAND_SETTINGS).order(ByteOrder.LITTLE_ENDIAN).putLong(this.seed);
+			List<Dial> dials = new ArrayList<>(this.ores);
+			dials.addAll(List.of(this.water, this.trees, this.cliffs, this.nests));
+
+			for (Dial d : dials) {
+				for (int v : new int[] {d.frequency, d.size, d.richness}) {
+					b.putShort((short) Math.clamp(v, 0, 0xFFFF));
+				}
+			}
+
+			this.least.forEach(v -> b.putShort((short) Math.clamp(v, 0, 0xFFFF)));
+			return b.array();
+		}
+
 		/** The same, with none of an ore nearer than so many tiles. */
 		public Settings withLeast(Ore ore, int tiles) {
 			List<Integer> far = new ArrayList<>(this.least);
@@ -92,26 +110,8 @@ public final class Land {
 	private final List<Integer> least;
 
 	public Land(Settings s) {
-		this.settings = MemorySegment.ofArray(new byte[Layout.LAND_SETTINGS]);
-		this.settings.set(Layout.I64, 0, s.seed);
-		List<Dial> dials = new ArrayList<>(s.ores);
-		dials.addAll(List.of(s.water, s.trees, s.cliffs, s.nests));
-		long at = 8;
-
-		for (Dial d : dials) {
-			for (int v : new int[] {d.frequency, d.size, d.richness}) {
-				this.settings.set(Layout.U16, at, (short) Math.clamp(v, 0, 0xFFFF));
-				at += 2;
-			}
-		}
-
-		for (int v : s.least) {
-			this.settings.set(Layout.U16, at, (short) Math.clamp(v, 0, 0xFFFF));
-			at += 2;
-		}
-
+		this.settings = MemorySegment.ofArray(s.bytes());
 		this.least = s.least;
-
 		checked(this.core.landReach(this.settings, MemorySegment.ofArray(this.reach)));
 	}
 

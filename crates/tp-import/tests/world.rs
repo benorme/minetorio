@@ -40,7 +40,11 @@ fn ground_ore_day_and_forces() {
     assert_eq!(ground.ore(11, 4), Some((p.resource("soft-ore").unwrap(), 500)));
     // What a well began with says how far it can fall.
     assert_eq!((ground.ore(20, 20).unwrap().1, ground.well(20, 20), ground.well(11, 4)), (3000, Some(9000), None));
-    assert_eq!((ground.day().length, ground.day().phase), (25_000, 1 << 22));
+    assert_eq!((ground.day().length, ground.day().phase), (21_000, 1 << 22));
+    // Its own times, and beside them those of a surface nobody has touched.
+    let (own, new) = (ground.day(), p.extra.day);
+    assert_eq!([new.dusk, new.evening, new.morning, new.dawn], [1 << 21, 1 << 22, 3 << 22, 7 << 21]);
+    assert!(own.dusk > new.dusk && own.dawn < new.dawn);
     assert_eq!(w.surface_info(SurfaceId(0)), Some(("meadow", Pos::new(256, 0))));
     // The platform's sun stands still.
     assert_eq!(w.surface(SurfaceId(1)).unwrap().day().length, 0);

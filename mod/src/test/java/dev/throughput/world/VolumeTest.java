@@ -184,7 +184,7 @@ class VolumeTest {
 
 	/**
 	 * Turned every way and rounded to blocks, rocks still lie about the places the core gives them. They are put where their
-	 * footprint fits the tiles, as most are: there a mistake goes to one side, elsewhere it would even out.
+	 * footprint fits the tiles. Few in a real world are, but there a mistake goes to one side, elsewhere it would even out.
 	 */
 	@Test
 	void rocksLieWhereTheCoreHasThem() {

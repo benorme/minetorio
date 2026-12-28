@@ -2,6 +2,7 @@ package dev.throughput.client;
 
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
+import dev.throughput.nat.ForceDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
@@ -91,6 +92,30 @@ final class LocalSimClient implements SimClient {
 	public boolean gone(int entity) {
 		Watched w = this.watched.get(entity);
 		return w != null && w.known && w.detail == null;
+	}
+
+	/** Longer than for a machine: it changes with what is researched. */
+	private static final long REFRESH_FORCE = 500_000_000L;
+	private volatile @Nullable ForceDetail force;
+	private volatile boolean forcePending;
+	private long forceRead = Long.MIN_VALUE / 2;
+
+	@Override
+	public @Nullable ForceDetail force(int id) {
+		long now = System.nanoTime();
+		ForceDetail f = this.force;
+		boolean other = f == null || f.force() != id;
+
+		if (!this.forcePending && (other || now - this.forceRead > REFRESH_FORCE) && !this.reader.isShutdown()) {
+			this.forcePending = true;
+			this.forceRead = now;
+			this.reader.execute(() -> {
+				this.force = this.host.force(id);
+				this.forcePending = false;
+			});
+		}
+
+		return other ? null : f;
 	}
 
 	@Override

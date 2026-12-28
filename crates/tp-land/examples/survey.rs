@@ -7,6 +7,7 @@ use std::fmt::Write;
 use tp_land::*;
 
 const GRID: i32 = 4;
+const BIN: i32 = 8;
 
 fn main() -> std::io::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
@@ -29,12 +30,17 @@ fn main() -> std::io::Result<()> {
     }
     let (x0, y0, side) = (mid - half, -half, SIDE as i32);
     let chunks = 2 * half / side;
+    let mut trees = std::collections::BTreeMap::<(i32, i32), u32>::new();
     let mut ground = vec![vec![b'L'; (2 * half / GRID) as usize]; (2 * half / GRID) as usize];
     let mut ore = String::new();
+    let mut things = String::new();
     for cy in 0..chunks {
         for cx in 0..chunks {
             let (cx, cy) = (cx + x0 / side, cy + y0 / side);
-            let (g, h) = (chunk(&s, cx, cy), heights(&s, cx, cy));
+            let (g, h, l) = (chunk(&s, cx, cy), heights(&s, cx, cy), land(&s, cx, cy));
+            l.trees.iter().for_each(|t| *trees.entry((t.y.div_euclid(BIN), t.x.div_euclid(BIN))).or_default() += 1);
+            l.cliffs.iter().for_each(|c| writeln!(things, "cliff {} {}", c.x, c.y).unwrap());
+            l.rocks.iter().for_each(|r| writeln!(things, "{} {} {}", ROCKS[r.kind as usize], r.x, r.y).unwrap());
             let (px, py) = (cx * side, cy * side);
             for i in 0..TILES {
                 let (x, y) = (i % SIDE, i / SIDE);
@@ -42,13 +48,13 @@ fn main() -> std::io::Result<()> {
                     let name = Kind::ALL[g.kind[i] as usize - 1].name();
                     writeln!(ore, "{name} {} {} {}", px + x as i32, py + y as i32, g.amount[i]).unwrap();
                 }
-                if x as i32 % GRID == 0 && y as i32 % GRID == 0 && h[y][x] < 0 {
-                    ground[((py - y0) / GRID) as usize + y / GRID as usize][((px - x0) / GRID) as usize + x / GRID as usize] = if h[y][x] < DEEP { b'D' } else { b'W' };
+                if x as i32 % GRID == 0 && y as i32 % GRID == 0 {
+                    ground[((py - y0) / GRID) as usize + y / GRID as usize][((px - x0) / GRID) as usize + x / GRID as usize] = b'A' + l.ground[y][x];
                 }
             }
             for w in g.wells {
                 if h[w.y.rem_euclid(side) as usize][w.x.rem_euclid(side) as usize] >= 0 {
-                    writeln!(ore, "crude-oil {} {} {}", w.x, w.y, w.percent * 3000).unwrap();
+                    writeln!(ore, "crude-oil {} {} {}", w.x, w.y, w.percent).unwrap();
                 }
             }
         }
@@ -56,9 +62,14 @@ fn main() -> std::io::Result<()> {
     let to = std::path::Path::new(&a[0]).join(&a[1]);
     std::fs::create_dir_all(&to)?;
     std::fs::write(to.join("ore.txt"), ore)?;
-    std::fs::write(to.join("things.txt"), "")?;
-    std::fs::write(to.join("trees.txt"), "")?;
+    nests(&s, Area { x0, y0, x1: mid + half, y1: half }, |n| writeln!(things, "{} {} {}", n.what.name(), n.x, n.y).unwrap());
+    std::fs::write(to.join("things.txt"), things)?;
+    let trees: String = trees.iter().map(|((y, x), n)| format!("{x} {y} {n}\n")).collect();
+    std::fs::write(to.join("trees.txt"), trees)?;
     std::fs::write(to.join("ground.txt"), ground.iter().flat_map(|l| l.iter().chain(b"\n")).copied().collect::<Vec<u8>>())?;
-    let job = format!("seed {}\narea {x0} {y0} {} {}\ngrid {GRID}\nbin 8\nland L grass-1\nwater W water\nwater D deepwater\n", s.seed, mid + half, half);
+    let mut job = format!("seed {}\narea {x0} {y0} {} {}\ngrid {GRID}\nbin {BIN}\nusual crude-oil 100\n", s.seed, mid + half, half);
+    for (k, name) in GROUNDS.iter().enumerate() {
+        writeln!(job, "{} {} {name}", if k < 2 { "water" } else { "land" }, (b'A' + k as u8) as char).unwrap();
+    }
     std::fs::write(to.join("job.txt"), job)
 }

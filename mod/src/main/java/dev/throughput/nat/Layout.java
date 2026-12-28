@@ -20,11 +20,12 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 32;
+	public static final int ABI_VERSION = 40;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
 	public static final int E_POISONED = -6;
+	public static final int E_STOPPED = -7;
 
 	public static final int FRAME_HEADER = 72;
 	public static final int SECTION = 160;
@@ -94,6 +95,9 @@ public final class Layout {
 	public static final int SHAPE_WEST = 8;
 	/** A cliff's shape is 1 to this many for the way it runs, see {@code layout.rs}; 0 is not known. */
 	public static final int SHAPE_CLIFF_WAYS = 20;
+	/** Added to it where no other cliff carries on, on the side it comes from or goes to. */
+	public static final int SHAPE_CLIFF_LOOSE_FROM = 32;
+	public static final int SHAPE_CLIFF_LOOSE_TO = 64;
 	public static final int SHAPE_STOPPED = 0x8000;
 	public static final int ORE = 8;
 	public static final int WIRE = 28;
@@ -333,6 +337,8 @@ public final class Layout {
 	public static final byte AC_SET_ORE = 16;
 	public static final byte AC_SET_OBSTACLES = 17;
 	public static final byte AC_OPEN_SURFACE = 18;
+	public static final byte AC_OPEN_LAND = 19;
+	public static final byte AC_OPEN_CHUNKS = 20;
 	public static final byte AC_SEE = 23;
 	/** Chunks to a side of a region of {@link Seen}. */
 	public static final int SEEN_REGION = 32;
@@ -358,6 +364,7 @@ public final class Layout {
 	public static final byte AC_PART_TRAIN = 74;
 	public static final byte AC_JOIN_TRAIN = 75;
 	public static final byte AC_DROP_RESEARCH = 80;
+	public static final byte AC_HANDMADE = 81;
 	public static final byte AC_SET_PRIORITY = 90;
 	public static final byte AC_SET_REBUILD = 91;
 	public static final byte AC_DEBUG_HIVE = 92;
@@ -450,6 +457,14 @@ public final class Layout {
 
 	public static final int RF_ENABLED = 1;
 	public static final int RF_HIDDEN = 2;
+	public static final int RF_BY_HAND = 4;
+	/** What a technology is given for. */
+	public static final int TRIGGER_LAB = 0;
+	public static final int TRIGGER_MAKE = 1;
+	public static final int TRIGGER_MINE = 2;
+	public static final int TRIGGER_BUILD = 3;
+	public static final int TRIGGER_PLATFORM = 4;
+	public static final int TRIGGER_OTHER = 5;
 
 	public static final int STATS = 92;
 

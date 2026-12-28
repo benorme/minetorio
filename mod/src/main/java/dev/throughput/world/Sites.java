@@ -2,6 +2,7 @@ package dev.throughput.world;
 
 import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
+import dev.throughput.sim.SimHost;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -165,12 +166,16 @@ public final class Sites {
 		}
 	}
 
-	/** Whether fields are laid in the land of a level at all: not in the flat land one builds in, nor under the earth. */
+	/** Whether there are fields in the land of a level at all: not in the flat land one only builds in, nor under the earth. */
 	public static boolean grows(ServerLevel level) {
+		if (FactoryLand.wild(level)) {
+			return true;
+		}
+
 		ChunkGenerator g = level.getChunkSource().getGenerator();
 
 		synchronized (GROWS) {
-			return NativeWorld.loaded() && GROWS.computeIfAbsent(g, k -> g.getBiomeSource().possibleBiomes().stream().anyMatch(b -> g.getBiomeGenerationSettings(b).features().stream()
+			return WorldKind.fields() && NativeWorld.loaded() && GROWS.computeIfAbsent(g, k -> g.getBiomeSource().possibleBiomes().stream().anyMatch(b -> g.getBiomeGenerationSettings(b).features().stream()
 					.flatMap(HolderSet::stream).anyMatch(f -> f.value().feature().value() instanceof FieldFeature)));
 		}
 	}
@@ -184,6 +189,12 @@ public final class Sites {
 	 * for land that nobody has asked about: each is worked out once, for some milliseconds. After that a look costs next to nothing.
 	 */
 	public static List<Field> fields(ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
+		SimHost host = SimHost.active();
+
+		if (host != null && FactoryLand.wild(level)) {
+			return FactoryLand.fields(host, level.getServer(), minX, minZ, maxX, maxZ);
+		}
+
 		return grows(level) ? of(level).fields(minX, minZ, maxX, maxZ) : List.of();
 	}
 
@@ -247,6 +258,14 @@ public final class Sites {
 	 * In land that nobody has asked about that takes a while, so it is looked for on another thread; the answer comes on the server's.
 	 */
 	public static CompletableFuture<Optional<Site>> nearest(ServerLevel level, BlockPos from, Land.Ore ore) {
+		SimHost host = SimHost.active();
+		Land flat = host == null || !FactoryLand.wild(level) ? null : FactoryLand.land(level.getServer());
+
+		if (flat != null) {
+			return CompletableFuture.supplyAsync(() -> FactoryLand.nearest(host, flat, Scale.tile(from.getX()), Scale.tile(from.getZ()), ore), Util.backgroundExecutor())
+					.thenApplyAsync(found -> found.map(p -> new Site(p, 0, 0, Surfaces.PART_Y - 1)), level.getServer());
+		}
+
 		return grows(level) ? nearest(level, of(level), Scale.tile(from.getX()), Scale.tile(from.getZ()), ore, SEARCH / 8) : CompletableFuture.completedFuture(Optional.empty());
 	}
 

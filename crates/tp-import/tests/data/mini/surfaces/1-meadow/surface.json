@@ -17,12 +17,12 @@
  },
  "daytime": 0.25,
  "daytime_parameters": {
-  "dusk": 0.25,
-  "evening": 0.45,
-  "morning": 0.55,
-  "dawn": 0.75
+  "dusk": 0.3,
+  "evening": 0.4,
+  "morning": 0.6,
+  "dawn": 0.7
  },
- "ticks_per_day": 25000,
+ "ticks_per_day": 21000,
  "darkness": 0,
  "min_brightness": 0.15,
  "solar_power_multiplier": 1,

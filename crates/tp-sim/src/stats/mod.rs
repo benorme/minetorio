@@ -293,6 +293,16 @@ impl Stats {
     pub fn made(&self, item: ItemId) -> u64 {
         self.all(|r| self.item_of(r, Count::Made, item))
     }
+    fn all_of(&self, force: ForceId, f: impl Fn(usize) -> u64) -> u64 {
+        (0..self.rows.len()).filter(|&r| self.rows[r].force == force).map(f).sum()
+    }
+    pub(crate) fn made_by(&self, force: ForceId, item: ItemId) -> u64 {
+        self.all_of(force, |r| self.item_of(r, Count::Made, item))
+    }
+    /// In 1/65536 unit.
+    pub(crate) fn fluid_made_by(&self, force: ForceId, f: FluidId) -> u64 {
+        self.all_of(force, |r| self.get(r, Count::FluidMade, f.idx()))
+    }
     pub fn used(&self, item: ItemId) -> u64 {
         self.all(|r| self.item_of(r, Count::Used, item))
     }

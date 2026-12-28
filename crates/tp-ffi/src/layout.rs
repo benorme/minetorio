@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 32;
+pub const ABI_VERSION: u32 = 40;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -21,6 +21,8 @@ pub const E_IO: i32 = -4;
 pub const E_FORMAT: i32 = -5;
 /// The core panicked, now or earlier. The world only accepts `tp_world_free`.
 pub const E_POISONED: i32 = -6;
+/// The caller asked for the end of it.
+pub const E_STOPPED: i32 = -7;
 
 // ---- render frame ----
 // header, FRAME_HEADER bytes:
@@ -189,6 +191,10 @@ pub const SHAPE_WEST: u16 = 8;
 /// same manner from east 5 to 8, from south 9 to 12, from west 13 to 16 and from
 /// none 17 to 20. The sides follow each other as north, east, south, west, none.
 pub const SHAPE_CLIFF_WAYS: u16 = 20;
+/// Added to it where no other cliff carries on: on the side it comes from, and on
+/// the side it goes to. A crater's rim is off the grid and has both.
+pub const SHAPE_CLIFF_LOOSE_FROM: u16 = 32;
+pub const SHAPE_CLIFF_LOOSE_TO: u16 = 64;
 /// Added to a belt's shape while a circuit condition holds it still. Nothing
 /// announces a change of it: read the chunk again to see one.
 pub const SHAPE_STOPPED: u16 = 0x8000;
@@ -594,6 +600,11 @@ pub const AC_SET_ORE: u8 = 16;
 pub const AC_SET_OBSTACLES: u8 = 17;
 /// name (u32 length, UTF-8)
 pub const AC_OPEN_SURFACE: u8 = 18;
+/// name (u32 length, UTF-8) of a new surface, then `LAND_SETTINGS` bytes as `tp_land_*`
+/// take them. Its chunks are made up, each when it is first wanted.
+pub const AC_OPEN_LAND: u8 = 19;
+/// surface u16, count u32 (at most 1024), then cx i32, cz i32
+pub const AC_OPEN_CHUNKS: u8 = 20;
 /// Chunks to a side of a region of `tp_query_seen`.
 pub const SEEN_REGION: usize = 32;
 /// surface u16, force u8, cx i32, cz i32 (chunk), reach u8 (chunks around it): only from the host
@@ -649,6 +660,7 @@ pub const AC_JOIN_TRAIN: u8 = 75;
 /// force u8, tech u16. Off the queue, or the research going on, which then
 /// gives way to the next in the queue
 pub const AC_DROP_RESEARCH: u8 = 80;
+pub const AC_HANDMADE: u8 = 81;
 // --- combat ---
 /// entity u32, n u32, n target protos u16, only u8 (bool)
 pub const AC_SET_PRIORITY: u8 = 90;
@@ -815,6 +827,15 @@ pub const IF_MODULE: u8 = 2;
 
 pub const RF_ENABLED: u8 = 1;
 pub const RF_HIDDEN: u8 = 2;
+pub const RF_BY_HAND: u8 = 4;
+
+/// What a technology is given for, after its needs.
+pub const TRIGGER_LAB: u8 = 0;
+pub const TRIGGER_MAKE: u8 = 1;
+pub const TRIGGER_MINE: u8 = 2;
+pub const TRIGGER_BUILD: u8 = 3;
+pub const TRIGGER_PLATFORM: u8 = 4;
+pub const TRIGGER_OTHER: u8 = 5;
 
 // ---- stats ----
 // tick u64, entities u32, belt_items u32, last_tick_ns u64, avg_tick_ns u64

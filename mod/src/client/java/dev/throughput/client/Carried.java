@@ -20,6 +20,8 @@ import net.minecraft.world.phys.Vec3;
 public final class Carried {
 	/** Sim ticks to one of the game's. */
 	private static final double PACE = 3;
+	/** So many ticks at most the game makes up for in one frame that took long. */
+	private static final int CAUGHT_UP = 10;
 	/** Ticks at a time: at the fastest belt an eighth of a tile, so that no bend is cut. */
 	private static final double STEP = 1;
 	private static double last = Double.NaN;
@@ -94,7 +96,8 @@ public final class Carried {
 	/**
 	 * How far the sim has come since the last of these. The game's ticks fall on frames and so
 	 * come unevenly, but are drawn as if they were even: the usual pace is kept to exactly, and only
-	 * a sim that is slower is followed.
+	 * a sim that is slower is followed. A late tick brings the sim a long way on and those that make up
+	 * for it hardly any, so the late one has to count in full, or the ride would seem slow after it.
 	 */
 	static double ticks(double now) {
 		double since = now - last;
@@ -106,7 +109,7 @@ public final class Carried {
 			return 0;
 		}
 
-		pace += (Math.clamp(since, 0, 2 * PACE) - pace) / 16;
-		return Math.abs(pace - PACE) < PACE / 6 ? PACE : pace;
+		pace += (Math.clamp(since, 0, CAUGHT_UP * PACE) - pace) / 16;
+		return pace > PACE * 5 / 6 ? PACE : pace;
 	}
 }
