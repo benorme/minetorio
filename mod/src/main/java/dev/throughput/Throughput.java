@@ -85,7 +85,8 @@ public final class Throughput implements ModInitializer {
 			ground("rock", MapColor.COLOR_GRAY),
 			ground("paved", MapColor.STONE),
 			ground("water", MapColor.WATER),
-			ground("path", MapColor.DEEPSLATE));
+			ground("path", MapColor.DEEPSLATE),
+			ground("lava", MapColor.NETHER));
 	public static final Item ITEM = item();
 
 	public static Identifier id(String path) {

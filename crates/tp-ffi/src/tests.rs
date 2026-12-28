@@ -273,6 +273,10 @@ fn java_matches_layout() {
         }
     }
     assert!(checked > 130);
+    // The mod cannot read past an event it does not know, so it has to know all.
+    for name in ours.keys().filter(|n| ["EV_", "CLASS_", "REJECT_"].iter().any(|p| n.starts_with(p))) {
+        assert!(java.contains(&format!(" {name} = ")), "{name} is missing in Layout.java");
+    }
 }
 
 #[test]
@@ -280,6 +284,7 @@ fn names_match_the_sim() {
     assert_eq!([ROLE_MAIN, ROLE_INPUT, ROLE_OUTPUT], [role::MAIN, role::INPUT, role::OUTPUT]);
     assert_eq!([ROLE_FUEL, ROLE_MODULES, ROLE_BURNT], [role::FUEL, role::MODULES, role::BURNT]);
     assert_eq!([ROLE_TRASH, ROLE_ROBOTS], [role::TRASH, role::ROBOTS]);
+    assert_eq!([ROLE_AMMO, ROLE_CARGO], [role::AMMO, role::CARGO]); // combat, space
     assert_eq!(ANY_SLOT, tp_sim::action::ANY_SLOT);
     let rejects = [
         (REJECT_NO_ENTITY, Reject::NoSuchEntity),
@@ -291,6 +296,11 @@ fn names_match_the_sim() {
         (REJECT_FLUID_MIX, Reject::FluidMix),
         (REJECT_WRONG_FORCE, Reject::WrongForce),
         (REJECT_LOCKED, Reject::Locked),
+        // --- space ---
+        (REJECT_NO_PLATFORM, Reject::NoSuchPlatform),
+        (REJECT_NOT_THERE, Reject::NotThere),
+        (REJECT_NO_ROCKET, Reject::NoRocket),
+        (REJECT_NO_FOUNDATION, Reject::NoFoundation),
     ];
     assert!(rejects.iter().all(|(a, b)| *a == *b as u8));
     let classes = [
@@ -309,6 +319,13 @@ fn names_match_the_sim() {
         (CLASS_PUMP, Class::Pump),
         (CLASS_BOILER, Class::Boiler),
         (CLASS_BEACON, Class::Beacon),
+        // --- combat ---
+        (CLASS_TURRET, Class::Turret),
+        (CLASS_WALL, Class::Wall),
+        (CLASS_GATE, Class::Gate),
+        (CLASS_RADAR, Class::Radar),
+        (CLASS_NEST, Class::Nest),
+        (CLASS_TREE, Class::Tree),
         (CLASS_GENERATOR, Class::Generator),
         (CLASS_REACTOR, Class::Reactor),
         (CLASS_ROBOPORT, Class::Roboport),
@@ -316,6 +333,10 @@ fn names_match_the_sim() {
         (CLASS_RAIL_SIGNAL, Class::RailSignal),
         (CLASS_TRAIN_STOP, Class::TrainStop),
         (CLASS_STOCK, Class::Stock),
+        // --- space ---
+        (CLASS_CARGO_BAY, Class::CargoBay),
+        (CLASS_THRUSTER, Class::Thruster),
+        (CLASS_COLLECTOR, Class::Collector),
     ];
     assert_eq!(classes.len(), Class::COUNT);
     assert!(classes.iter().all(|(a, b)| *a == *b as u8));
@@ -441,6 +462,17 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         }],
     };
     let (surface, proto, pos) = (SurfaceId(0x0506), EntityProtoId(0x090A), Pos::new(-70_000, 80_000));
+    // --- space ---
+    use tp_space::{Cond, Interrupt, Key, LocationId, Record, Request, Schedule, Wait};
+    let key = Key::new(ItemId(0x2324), QualityId(2));
+    let stop = Record::new(LocationId(3), &[Wait::and(Cond::Time(500)), Wait::or(Cond::Circuit(0))]);
+    let detour = Interrupt { tag: 0, when: vec![Wait::and(Cond::Items { key, cmp: tp_space::Cmp::Lt, count: 5 })], targets: vec![stop.clone()], inside_interrupt: true };
+    let flight = tp_sim::space::PlatformSchedule {
+        schedule: Schedule { records: vec![stop], interrupts: vec![detour] },
+        names: vec!["low".into()],
+        conditions: vec![Condition::new(sig(1), Cmp::Gt, Operand::constant(9))],
+    };
+    let wanted = tp_sim::space::SpaceSection { active: true, multiplier: 1 << 16, group: "ammo".into(), requests: vec![Request::from_planet(key, 300, LocationId(3))] };
     let actions = vec![
         (AC_WIRE_SIGNAL, ActionKind::WireSignal { a: (e, 0), b: (o, 1), green: true, on: false }),
         (AC_WIRE_COPPER, ActionKind::WireCopper { a: (e, 1), b: (o, 0), on: true }),
@@ -461,6 +493,25 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEND_TRAIN, ActionKind::SendTrain { entity: e, record: 2 }),
         (AC_PART_TRAIN, ActionKind::PartTrain { entity: e }),
         (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
+        // --- combat ---
+        (AC_SET_PRIORITY, ActionKind::SetPriority { entity: e, targets: vec![proto, EntityProtoId(0x2F30)], only: true }),
+        (AC_SET_REBUILD, ActionKind::SetRebuild { force: ForceId(1), on: true }),
+        (AC_DEBUG_HIVE, ActionKind::DebugHive { force: ForceId(2), evolution: 0x3132 }),
+        (AC_DEBUG_BUILD, ActionKind::DebugBuild { surface, proto, pos, dir: Dir::S, quality: QualityId(2), force: ForceId(1) }),
+        (AC_DEBUG_CREATURES, ActionKind::DebugCreatures { surface, proto, pos, count: 0x3334, force: ForceId(2), raid: true }),
+        (AC_DEBUG_DAMAGE, ActionKind::DebugDamage { entity: e, kind: 3, amount: 0x35363738 }),
+        (AC_DEBUG_POLLUTION, ActionKind::DebugPollution { surface, cx: -4, cy: 5, amount: 0x393A }),
+        // --- space ---
+        (AC_CREATE_PLATFORM, ActionKind::CreatePlatform { force: ForceId(1), location: LocationId(3), name: "scow".into() }),
+        (AC_SET_PLANET, ActionKind::SetPlanet { surface, location: LocationId(3) }),
+        (AC_SET_PLATFORM_SCHEDULE, ActionKind::SetPlatformSchedule { platform: 7, schedule: flight, current: 1 }),
+        (AC_SET_PLATFORM_PAUSED, ActionKind::SetPlatformPaused { platform: 7, paused: true }),
+        (AC_SEND_PLATFORM, ActionKind::SendPlatform { platform: 7, to: LocationId(3) }),
+        (AC_LAUNCH_ROCKET, ActionKind::LaunchRocket { silo: e, platform: 7 }),
+        (AC_SET_SPACE_REQUESTS, ActionKind::SetSpaceRequests { entity: e, sections: vec![wanted] }),
+        (AC_SET_SILO, ActionKind::SetSilo { entity: e, automatic: true }),
+        (AC_SET_COLLECTOR, ActionKind::SetCollector { entity: e, chunks: vec![tp_sim::proto::AsteroidChunkId(2)] }),
+        (AC_DROP_CARGO, ActionKind::DropCargo { hub: e, pad: o, item: ItemId(0x2324), quality: QualityId(2), count: 300 }),
     ];
     let stack = |item, count| ItemStack { item: ItemId(item), quality: QualityId(3), count };
     let events = vec![
@@ -473,6 +524,22 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (EV_TRAIN_ARRIVED, Event::TrainArrived { train: e, stop: o }),
         (EV_TRAIN_DEPARTED, Event::TrainDeparted { train: e, stop: EntityId::NONE }),
         (EV_TRAINS_MET, Event::TrainsMet { a: e, b: o }),
+        // --- combat ---
+        (EV_ENTITY_HURT, Event::EntityHurt { entity: e, surface, pos }),
+        (EV_ENTITY_MENDED, Event::EntityMended { entity: e }),
+        (EV_ENTITY_DESTROYED, Event::EntityDestroyed { entity: e, surface, proto, pos, by: ForceId(2) }),
+        (EV_CREATURE_DIED, Event::CreatureDied { surface, proto, pos, by: ForceId(1) }),
+        (EV_GATE_MOVED, Event::GateMoved { entity: e, open: true }),
+        (EV_CHUNKS_SEEN, Event::ChunksSeen { entity: e, surface, cx: -6, cy: 7, reach: 3 }),
+        // --- space ---
+        (EV_PLATFORM_CREATED, Event::PlatformCreated { platform: 7, surface }),
+        (EV_PLATFORM_STATE, Event::PlatformState { platform: 7, state: 2 }),
+        (EV_PLATFORM_ARRIVED, Event::PlatformArrived { platform: 7, location: LocationId(3) }),
+        (EV_PLATFORM_DEPARTED, Event::PlatformDeparted { platform: 7, location: LocationId(3) }),
+        (EV_POD_SENT, Event::PodSent { pod: 9, from: e }),
+        (EV_POD_LANDED, Event::PodLanded { pod: 9, at: EntityId::NONE }),
+        (EV_ASTEROID_HIT, Event::AsteroidHit { platform: 7, x: -5, y: 6, health: 100 }),
+        (EV_PLATFORM_PASSED, Event::PlatformPassed { platform: 7, location: LocationId(3) }),
     ];
     (actions, events)
 }
@@ -1815,6 +1882,86 @@ fn java_rail_fixture_is_current() {
     w.view(0, 0, 3);
     w.tick();
     assert_eq!(sections(&w.raw_frame().unwrap()).iter().map(|s| s.records[KIND_CARRIAGES].len()).sum::<usize>(), 3 * CARRIAGE);
+}
+
+/// Looks for each piece of track in the list of every chunk its two tiles of
+/// width touch. Gives the number of pieces and how often one is outside its
+/// footprint's chunks.
+fn track_is_listed_where_it_lies(w: &World) -> (usize, usize) {
+    use tp_sim::rail_geom::point_on;
+    let file = Temp::new(&format!("track-{}", w.entities().len()));
+    std::fs::write(&file.0, w.save()).unwrap();
+    let ours = open_with(tp_world_load, file.str()).unwrap();
+    let mut lists = std::collections::BTreeMap::new();
+    let (mut pieces, mut outside) = (0, 0);
+    for (id, _) in w.entities().iter() {
+        let Some((ends, len)) = w.track_ends(id) else { continue };
+        let s = w.entities().info(id).unwrap().surface;
+        pieces += 1;
+        let mut touched = std::collections::BTreeSet::new();
+        for i in 0..=len / 16 + 1 {
+            let p = point_on(&ends, len, i * 16).pos;
+            // More than the slanted strip itself covers.
+            for (x, y) in [(-FX, -FX), (FX - 1, -FX), (-FX, FX - 1), (FX - 1, FX - 1)] {
+                touched.insert(Pos::new(p.x + x, p.y + y).chunk());
+            }
+        }
+        for (cx, cy) in touched {
+            let Some(c) = w.surface(s).unwrap().chunk(cx, cy) else { continue };
+            outside += !c.overlay.contains(&id) as usize;
+            let list = lists.entry((s.0, cx, cy)).or_insert_with(|| {
+                let k = ours.query(|w, b, n| unsafe { tp_query_chunk(w, s.0, cx, cy, b, n) }).unwrap();
+                let mut at = CHUNK_TILES_BYTES;
+                for size in [ENTITY, ORE, WIRE] {
+                    at += 4 + u32_at(&k, at) as usize * size;
+                }
+                let n = u32_at(&k, at) as usize;
+                assert_eq!(at + 4 + n * RAIL, k.len());
+                let ids: Vec<u32> = (0..n).map(|i| u32_at(&k, at + 4 + i * RAIL)).collect();
+                assert!(ids.windows(2).all(|w| w[0] < w[1]), "each once");
+                ids
+            });
+            assert!(list.contains(&id.0), "{ends:?} is missing from chunk {cx}, {cy} of surface {}", s.0);
+        }
+    }
+    (pieces, outside)
+}
+
+#[test]
+fn chunks_list_all_track_that_touches_them() {
+    use tp_sim::rail_testing::{rail_protos, Pen};
+    let mut outside = 0;
+    // Curves at every place relative to the chunk borders.
+    for shift in 0..16 {
+        let mut d = tp_sim::testing::Driver::new(rail_protos());
+        let mut pen = Pen::new(shift * 2, shift * 2, Dir::E);
+        for _ in 0..4 {
+            pen.ahead(4).quarter(1);
+        }
+        for l in &pen.laid {
+            let proto = d.world.protos().entity(&l.name).unwrap();
+            d.act(ActionKind::Build { surface: SurfaceId(0), proto, pos: l.pos, dir: l.dir, quality: QualityId(0), force: ForceId(0) });
+        }
+        d.run(1);
+        let (n, out) = track_is_listed_where_it_lies(&d.world);
+        assert_eq!(n, pen.laid.len());
+        outside += out;
+    }
+    assert!(outside > 0, "no curve left its footprint's chunks, so nothing was tested");
+}
+
+/// The same for the player's own railways, when there is an export: set
+/// `TP_BUNDLE`, or keep it under `local/export/` here or in a folder above.
+#[test]
+fn chunks_list_all_track_of_the_real_world() {
+    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let near = || here.ancestors().map(|a| a.join("local/export/huel-v3")).find(|p| p.join("trains.jsonl").is_file());
+    let Some(bundle) = std::env::var_os("TP_BUNDLE").map(PathBuf::from).or_else(near) else {
+        return eprintln!("skipped: no bundle");
+    };
+    let (pieces, outside) = track_is_listed_where_it_lies(&tp_import::load_bundle(bundle).unwrap());
+    eprintln!("{pieces} pieces, {outside} places outside their footprint's chunks");
+    assert!(pieces > 1000);
 }
 
 #[test]

@@ -1,14 +1,16 @@
 package dev.throughput.client;
 
 import dev.throughput.nat.EntityDetail;
-import dev.throughput.nat.Frame;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Tiles;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,7 +31,7 @@ final class LocalSimClient implements SimClient {
 		return t;
 	});
 	private final List<Consumer<SimEvent>> relays = new ArrayList<>();
-	private final NativeFrame frame = new NativeFrame(new Frame());
+	private final NativeFrame frame = new NativeFrame();
 
 	LocalSimClient(SimHost host) {
 		this.host = host;
@@ -94,25 +96,26 @@ final class LocalSimClient implements SimClient {
 	}
 
 	@Override
-	public void setView(int surface, int cx, int cz, int near, int far) {
-		long view = (long) surface << 48 ^ (long) (cx & 0xFFFFF) << 28 ^ (long) (cz & 0xFFFFF) << 8 ^ near;
+	public void setView(int surface, int cx, int cz, int near, int items) {
+		long view = (long) surface << 48 ^ (long) (cx & 0xFFFFF) << 28 ^ (long) (cz & 0xFFFFF) << 8 ^ near << 4 ^ items;
 
 		if (view != this.lastView) {
 			this.lastView = view;
-			this.host.setView(VIEW, surface, cx, cz, near, far);
+			this.host.setView(VIEW, surface, cx, cz, near, items);
 		}
 	}
 
 	@Override
 	public SimFrame frame() {
-		this.host.copyFrame(VIEW, this.frame.data);
+		this.host.copySections(VIEW, this.frame.data);
+		this.frame.wrap();
 		return this.frame;
 	}
 
 	@Override
 	public Statics chunk(int surface, int cx, int cz) {
 		Tiles tiles = this.host.chunk(surface, cx, cz);
-		return new Statics(tiles.entities(), tiles.coverage(), tiles.ore());
+		return new Statics(tiles.entities(), tiles.coverage(), tiles.ore(), tiles.data().wires, tiles.data().rails);
 	}
 
 	@Override
@@ -134,100 +137,35 @@ final class LocalSimClient implements SimClient {
 		this.reader.shutdownNow();
 	}
 
-	private record NativeFrame(Frame data) implements SimFrame {
+	/** Wraps each section once, so that its identity tells whether it is still the same. */
+	private static final class NativeFrame implements SimFrame {
+		final SectionFrame data = new SectionFrame();
+		private Map<SectionFrame.Section, SimSection> wrapped = new IdentityHashMap<>();
+		private List<SimSection> sections = List.of();
+
+		void wrap() {
+			Map<SectionFrame.Section, SimSection> now = new IdentityHashMap<>();
+			List<SimSection> list = new ArrayList<>(this.data.sections.length);
+
+			for (SectionFrame.Section s : this.data.sections) {
+				SimSection old = this.wrapped.get(s);
+				SimSection w = old != null ? old : new SimSection.Native(s);
+				now.put(s, w);
+				list.add(w);
+			}
+
+			this.wrapped = now;
+			this.sections = list;
+		}
+
 		@Override
 		public long tick() {
 			return this.data.tick;
 		}
 
 		@Override
-		public int items() {
-			return this.data.items;
-		}
-
-		@Override
-		public int arms() {
-			return this.data.arms;
-		}
-
-		@Override
-		public int anims() {
-			return this.data.anims;
-		}
-
-		@Override
-		public int itemX(int i) {
-			return this.data.itemX(i);
-		}
-
-		@Override
-		public int itemZ(int i) {
-			return this.data.itemZ(i);
-		}
-
-		@Override
-		public int itemY(int i) {
-			return this.data.itemY(i);
-		}
-
-		@Override
-		public int itemId(int i) {
-			return this.data.itemId(i);
-		}
-
-		@Override
-		public int itemVx(int i) {
-			return this.data.itemVx(i);
-		}
-
-		@Override
-		public int itemVz(int i) {
-			return this.data.itemVz(i);
-		}
-
-		@Override
-		public int armEntity(int i) {
-			return this.data.armEntity(i);
-		}
-
-		@Override
-		public int armRot(int i) {
-			return this.data.armRot(i);
-		}
-
-		@Override
-		public int armExt(int i) {
-			return this.data.armExt(i);
-		}
-
-		@Override
-		public int armItem(int i) {
-			return this.data.armItem(i);
-		}
-
-		@Override
-		public int animEntity(int i) {
-			return this.data.animEntity(i);
-		}
-
-		@Override
-		public int animState(int i) {
-			return this.data.animState(i);
-		}
-
-		@Override
-		public int animProgress(int i) {
-			return this.data.animProgress(i);
-		}
-
-		@Override
-		public int animPower(int i) {
-			return this.data.animPower(i);
-		}
-
-		@Override
-		public int armState(int i) {
-			return this.data.armState(i);
+		public List<SimSection> sections() {
+			return this.sections;
 		}
 	}
 }

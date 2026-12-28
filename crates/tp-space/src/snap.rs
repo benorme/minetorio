@@ -173,6 +173,26 @@ impl Field for Wait {
     }
 }
 
+/// The parts callers keep or send themselves.
+macro_rules! shared {
+    ($($t:ident)*) => {$(
+        impl Snapshot for $t {
+            fn save(&self, w: &mut Writer) {
+                self.put(w)
+            }
+            fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
+                Field::get(r)
+            }
+        }
+        impl StateHash for $t {
+            fn state_hash(&self, h: &mut Hasher64) {
+                self.feed(h)
+            }
+        }
+    )*};
+}
+shared!(Tuning Kind LocationSpec RouteSpec Schedule Request);
+
 const VERSION: u8 = 1;
 
 /// Every saved column of [`Space`], in order.

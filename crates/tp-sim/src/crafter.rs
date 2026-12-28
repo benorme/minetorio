@@ -5,6 +5,8 @@
 
 // --- circuits ---
 mod circuit;
+// --- space ---
+mod silo;
 
 use crate::entity::{WaitKey, WaitKind};
 use crate::inventory::{sleep_on, Inventories, InvId, Slot};
@@ -399,6 +401,7 @@ impl World {
         hot.quality_chance = chance;
         let draw = self.crafter_draw(i);
         self.grid.set_draw(h.id, draw);
+        self.emission_full(h.id, e.consumption, e.pollution); // combat
 
         if len != h.job.length() {
             let job = &mut self.crafters.hot[i].job;
@@ -434,6 +437,11 @@ impl World {
     pub(crate) fn crafter_wake(&mut self, i: usize) {
         self.crafter_pour(i);
         let h = &self.crafters.hot[i];
+        // --- space ---
+        if h.flags & silo::SILO != 0 {
+            self.silo_wake(h.id);
+        }
+        let h = &self.crafters.hot[i];
         if h.flags & circuit::STOPPED != 0 {
             return;
         }
@@ -461,6 +469,9 @@ impl World {
         loop {
             let end = self.crafters.hot[i].job.end;
             self.crafter_complete(i);
+            if self.crafters.hot[i].flags & silo::SILO != 0 {
+                self.silo_gather(i); // --- space ---
+            }
             if !self.crafter_start(i, end) {
                 return;
             }
@@ -541,10 +552,14 @@ impl World {
         if self.crafters.hot[i].flags & AUTO != 0 {
             self.crafter_pick_recipe(i);
         }
-        let World { protos, crafters, inv, ents, stats, fluids, grid, pipes, .. } = self;
+        let World { protos, crafters, inv, ents, stats, fluids, grid, pipes, combat, .. } = self;
         let h = &mut crafters.hot[i];
         let auto = h.flags & AUTO != 0;
         let block = 'check: {
+            // --- space ---
+            if h.flags & silo::HELD != 0 {
+                break 'check Some((OutputFull, None));
+            }
             if h.recipe.is_none() {
                 let key = auto.then(|| WaitKey::new(WaitKind::InvAdd, h.input.0));
                 break 'check Some((NoRecipe, key));
@@ -605,6 +620,7 @@ impl World {
             h.flags ^= WORKING;
             let c = &crafters.cold[i];
             grid.set_draw(h.id, if working { c.draw_working } else { c.draw_idle });
+            combat.emit(ents, h.id, if working { crate::combat::FULL } else { 0 }); // combat
         }
         match block {
             None => {
@@ -748,6 +764,7 @@ impl World {
         let id = h.id;
         let draw = self.crafter_draw(i);
         self.grid.set_draw(id, draw);
+        self.combat.emit(&self.ents, id, crate::combat::FULL); // combat
         self.crafter_restart_timer(i);
     }
     pub(crate) fn crafter_set_fuel(&mut self, i: usize, uj: u64) {

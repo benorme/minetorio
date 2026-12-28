@@ -4,8 +4,10 @@ import net.minecraft.util.LightCoordsUtil;
 
 /** Reach of the moving layer. Constants until there is a settings screen. */
 final class RenderConfig {
-	/** Sim chunks around the camera's own in which anything moves: 64 to 96 tiles. */
-	static final int NEAR_CHUNKS = 2;
+	/** Sim chunks around the camera's own in which anything moves: 96 to 128 tiles. */
+	static final int NEAR_CHUNKS = 3;
+	/** The same for items on belts. */
+	static final int ITEM_CHUNKS = 2;
 	/** Freely turning parts (gears, fans, augers) are left out beyond this many tiles. */
 	static final float SPIN_DISTANCE = 48;
 	/** Items on belts are left out beyond this many tiles: a few pixels wide, and most of the work. */

@@ -21,6 +21,7 @@ impl World {
     fn port_target(&self, id: EntityId, item: ItemId, q: QualityId, most: u32) -> Option<(InvId, u32, u32)> {
         let (class, i) = self.ents.locate(id)?;
         match class {
+            Class::Chest if self.chests[i].dock == crate::space_docks::dock::PAD => None, // space
             Class::Chest => {
                 let stack = self.protos.items.get(item.idx())?.stack_size;
                 let inv = self.chests[i].inv;
@@ -41,6 +42,10 @@ impl World {
                     if t.1 > 0 || found.is_none() {
                         found = Some(t);
                     }
+                }
+                // --- space ---
+                if self.crafter_is_silo(i) && found.is_none_or(|f| f.1 == 0) {
+                    found = self.silo_target(id, item, q, most).filter(|t| t.1 > 0 || found.is_none()).or(found);
                 }
                 found
             }
@@ -63,6 +68,7 @@ impl World {
             }
             Class::Drill if self.drill_burns(i, item) => Some(self.fuel_target(self.drills.cold[i].fuel, item, q)),
             Class::Roboport => self.roboport_kits(i, item, q, most), // robots
+            Class::Turret => self.turret_port(i, item, q), // combat
             c if self.fire_burns(c, i, item) => Some(self.fuel_target(self.fire_of(c, i)?.fuel, item, q)),
             _ => None,
         }
@@ -87,7 +93,7 @@ impl World {
                 let open = &self.inv.slots(inv)[..self.inv.bar(inv) as usize];
                 open.iter().any(|s| s.count == 0 || s.count < self.inv.stack_size(s.item))
             }
-            Class::Crafter => self.crafter_wants_any(i) || low_fuel(self.crafters.side_inventories(i).0),
+            Class::Crafter => self.crafter_wants_any(i) || low_fuel(self.crafters.side_inventories(i).0) || self.crafter_is_silo(i),
             Class::Lab => self.inv.slots(self.labs.hot[i].input).iter().any(|s| s.count < LAB_TARGET),
             Class::Drill => low_fuel(self.drills.cold[i].fuel),
             // --- rail ---
@@ -98,6 +104,7 @@ impl World {
                 open.iter().any(|s| s.count == 0 || s.count < self.inv.stack_size(s.item))
             }
             Class::Roboport => self.roboport_wants_any(i), // robots
+            Class::Turret => self.turret_wants_any(i), // combat
             c => self.fire_of(c, i).is_some_and(|f| low_fuel(f.fuel)),
         }
     }
@@ -112,6 +119,7 @@ impl World {
             (Class::Drill, i) => self.drills.cold[i].fuel,
             (Class::Stock, i) => self.rails.stock[i].main, // --- rail ---
             (Class::Roboport, i) => self.robots.ports[i].material, // robots
+            (Class::Turret, i) => self.combat.turrets[i].ammo, // combat
             (c, i) => self.fire_of(c, i)?.fuel,
         };
         inv.is_some().then_some(inv)
@@ -123,6 +131,11 @@ impl World {
         let Some((inv, _, cap)) = self.port_target(id, st.item, st.quality, 0) else {
             return self.put_robots(id, st, u64::MAX).unwrap_or(0); // robots
         };
+        self.kits_came(id); // combat
+        // --- space --- Nothing sleeps on the cargo of a silo; it is told.
+        if matches!(self.ents.locate(id), Some((Class::Crafter, i)) if self.crafter_is_silo(i)) {
+            self.ents.enqueue(id);
+        }
         self.inv.insert(&mut self.ents, inv, st, cap, None)
     }
 
@@ -132,6 +145,9 @@ impl World {
             (Class::Chest, i) => Some(self.chests[i].inv),
             (Class::Crafter, i) => Some(self.crafters.hot[i].output),
             (Class::Lab, i) if for_lab => Some(self.labs.hot[i].input),
+            // --- space ---
+            (Class::Collector, i) => Some(self.space.collectors[i].inv),
+            (Class::CargoBay, i) => self.bay_store(i),
             // --- rail ---
             (Class::Stock, i) if self.rails.stock[i].kind != stock::ENGINE => {
                 Some(self.rails.stock[i].main).filter(|inv| inv.is_some())

@@ -347,6 +347,11 @@ state_enum! {
         61 => RobotCargo { add: u32 },
         // --- world-fix ---
         80 => UnlockRecipe { recipe: RecipeId },
+        // --- combat ---
+        /// Of an ammunition category as in `AmmoSpec::category`.
+        90 => AmmoDamage { category: u8, bp: i32 },
+        91 => ShootingSpeed { category: u8, bp: i32 },
+        92 => TurretDamage { turret: EntityProtoId, bp: i32 },
     }
 }
 
@@ -532,6 +537,28 @@ state_enum! {
         71 => RailSignal { chain: bool },
         72 => TrainStop {},
         73 => Stock { s: StockProto },
+        // --- combat --- (`spec` is a place in a list of `CombatProtos`)
+        /// `slots` for magazines of the categories in `ammo` (bits), of which
+        /// automation keeps `stock`; or a fluid, 1/65536 unit per shot. The
+        /// drain of `source` comes on top of what shooting takes.
+        90 => Turret { spec: u16, slots: u16, ammo: u64, stock: u32, fluid_per_shot: u64, source: EnergySource },
+        91 => Wall {},
+        92 => Gate {},
+        /// Radii in chunks; `near` is seen at once, a sector further out for
+        /// every `sector` micro-joules (zero: none).
+        93 => Radar { usage: u64, source: EnergySource, sector: u64, near: u8, far: u8 },
+        94 => Nest { spec: u16 },
+        /// Never placed: creatures are records of the combat crate.
+        95 => Creature { spec: u16 },
+        /// It dies after so many stages of damage.
+        96 => Tree { stages: u8 },
+        // --- space ---
+        /// Adds slots to the hub or landing pad it touches. With `unloads` arms
+        /// can take from those through it.
+        100 => CargoBay { slots: u16, unloads: bool },
+        /// Its first two fluid boxes hold what it burns.
+        101 => Thruster { low: crate::space_proto::ThrustPoint, high: crate::space_proto::ThrustPoint },
+        102 => Collector { c: crate::space_proto::CollectorProto },
     }
 }
 
@@ -724,6 +751,10 @@ pub struct Prototypes {
     pub plumbing: crate::plumbing::Plumbing,
     // --- world-fix ---
     pub extra: crate::extras::Extras,
+    // --- combat ---
+    pub combat: crate::combat_protos::CombatProtos,
+    // --- space ---
+    pub space: crate::space_proto::SpaceProtos,
     /// Which technologies unlock a recipe, sorted. Derived.
     unlocks: Vec<(RecipeId, TechId)>,
     /// Farthest any beacon reaches, in tiles. Derived.
@@ -755,6 +786,8 @@ impl Snap for Prototypes {
         self.plumbing.put(w);
         self.rail.put(w);
         self.extra.put(w);
+        self.combat.put(w); // combat
+        self.space.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut p = Prototypes {
@@ -781,6 +814,8 @@ impl Snap for Prototypes {
             plumbing: Snap::get(r)?,
             rail: Snap::get(r)?,
             extra: Snap::get(r)?,
+            combat: Snap::get(r)?, // combat
+            space: Snap::get(r)?,
             unlocks: Vec::new(),
             max_beacon_reach: 0,
             plans: Vec::new(),
@@ -810,6 +845,8 @@ impl Snap for Prototypes {
         self.plumbing.feed(h);
         self.rail.feed(h);
         self.extra.feed(h);
+        self.combat.feed(h); // combat
+        self.space.feed(h);
     }
 }
 
@@ -817,6 +854,7 @@ impl Prototypes {
     /// Build the derived lookup tables. Call once after filling the rows.
     pub fn index(&mut self) {
         self.by_input.clear();
+        self.combat.index(&self.entities); // combat
         self.plans = self.entities.iter().map(|(_, e)| crate::plumbing::plan_nodes(e)).collect();
         for i in 0..self.recipes.len() {
             let r = &self.recipes[i];

@@ -13,6 +13,7 @@ tp-sim.workspace = true
 tp-belt.workspace = true
 tp-logi.workspace = true
 tp-circuit.workspace = true
+tp-space.workspace = true
 tp-import.workspace = true
 
 [dev-dependencies]

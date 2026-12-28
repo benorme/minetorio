@@ -187,6 +187,7 @@ impl World {
         }
         let draw = self.drill_draw(i);
         self.grid.set_draw(h.id, draw);
+        self.emission_full(h.id, e.consumption, e.pollution); // combat
     }
 
     pub(crate) fn drill_draw(&self, i: usize) -> u64 {
@@ -366,7 +367,15 @@ impl World {
         if was != (state == Mining) {
             let (id, draw) = (h.id, self.drill_draw(i));
             self.grid.set_draw(id, draw);
+            self.drill_emits(i); // combat
         }
+    }
+
+    // --- combat ---
+    fn drill_emits(&mut self, i: usize) {
+        let h = &self.drills.hot[i];
+        let on = h.state == Mining as u8 && h.flags & circuit::STOPPED == 0;
+        self.combat.emit(&self.ents, h.id, if on { crate::combat::FULL } else { 0 });
     }
 
     fn drill_start(&mut self, i: usize, at: u64) {
@@ -400,6 +409,9 @@ impl World {
             }
         }
         self.drills.cold[i].tank[0] -= fluid;
+        if fluid > 0 {
+            self.stats.rows[h.stat_row as usize].fluid_used[protos.resources[kind.idx()].fluid.idx()] += fluid;
+        }
         let job = Job { start: at, end: at + len, clock: h.job.clock };
         let h = &mut self.drills.hot[i];
         (h.tile, h.kind, h.job) = (tile as u16, kind, job);

@@ -3,7 +3,8 @@
 use crate::*;
 
 impl Combat {
-    /// Adds a resting creature, kept by `nest` if it is given and has room.
+    /// Adds a resting creature, kept by `nest` if it is given and has room. The
+    /// tag of a creature is its spec.
     pub fn add_creature(&mut self, spec: CreatureSpecId, surface: SurfaceId, force: ForceId, pos: Pos, nest: Option<BodyId>) -> BodyId {
         let n = nest.map_or(NIL, |id| {
             let b = &self.bodies[id.0];
@@ -29,7 +30,7 @@ impl Combat {
             strike: 0,
             listed: false,
         });
-        let id = self.add_body(Kind::Creature, self.creature_specs[spec.idx()].body, surface, force, pos, 0, c);
+        let id = self.add_body(Kind::Creature, self.creature_specs[spec.idx()].body, surface, force, pos, spec.0 as u32, c);
         self.creatures[c].body = id;
         if nest != NIL {
             sorted_insert(&mut self.nests[nest].owned, c);
@@ -72,6 +73,7 @@ impl Combat {
                 self.movers_new = true;
             }
             self.stir(body);
+            self.enters(body);
         } else {
             self.index.set_pace(body, 0);
             self.creatures[c].vel = Pos::default();
@@ -118,13 +120,14 @@ impl Combat {
         let b = &self.bodies[self.creatures[c].body];
         let half = self.body_spec(b).half;
         let slack = (self.max_half + half.x.max(half.y)) as u32;
-        let near = |plane: u8| {
-            self.index.nearest(b.surface, plane, b.pos, reach, slack, |_, n| {
+        let near = |best: Option<(u64, u32)>, plane: u8| {
+            self.index.nearest(b.surface, plane, b.pos, reach, slack, best, |_, n| {
                 let d = gap2(b.pos, half, n.pos, n.half);
                 (d <= sq(reach) && self.hostile(b.force, n.force)).then_some(d)
             })
         };
-        let best = (0..4).filter(|p| mask >> p & 1 != 0).filter_map(near).min();
+        // Structures are the most common, and other creatures mostly friends.
+        let best = (0..4).rev().filter(|p| mask >> p & 1 != 0).fold(None, near);
         best.map(|(_, id)| self.make_ref(id))
     }
 
@@ -280,6 +283,7 @@ impl Combat {
         self.index.moved(id, pos);
         if pos.chunk() != b.pos.chunk() {
             self.stir(id);
+            self.enters(id);
         }
     }
 }

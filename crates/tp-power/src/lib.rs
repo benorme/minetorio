@@ -851,6 +851,11 @@ impl Power {
         &self.lists[net.idx()].suppliers
     }
 
+    /// The most the generators of a network can give in a tick, microjoules.
+    pub fn capacity(&self, net: NetId) -> u64 {
+        self.nets[net.idx()].gens.iter().map(|t| t.max).sum()
+    }
+
     /// What a generator produced in the last tick, in microjoules. Read it
     /// right after the tick: it is derived from the generator's current
     /// maximum and network, so any later change to either invalidates it.

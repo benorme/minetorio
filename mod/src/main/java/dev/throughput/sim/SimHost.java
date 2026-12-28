@@ -8,6 +8,7 @@ import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Tiles;
 import dev.throughput.world.WorldSync;
@@ -142,6 +143,7 @@ public final class SimHost implements AutoCloseable {
 
 		shutdown();
 		SimHost host = new SimHost(server, world, players);
+		Surfaces.bind(host.protos.surfaces);
 		active = host;
 		host.sync.markAllLoaded();
 		host.thread.start();
@@ -380,6 +382,34 @@ public final class SimHost implements AutoCloseable {
 		}
 		case SimEvent.TrainsMet t -> {
 		}
+		case SimEvent.EntityHurt e -> {
+		}
+		case SimEvent.EntityMended e -> {
+		}
+		case SimEvent.EntityDestroyed e -> {
+		}
+		case SimEvent.CreatureDied e -> {
+		}
+		case SimEvent.GateMoved e -> {
+		}
+		case SimEvent.ChunksSeen e -> {
+		}
+		case SimEvent.PlatformCreated e -> {
+		}
+		case SimEvent.PlatformState e -> {
+		}
+		case SimEvent.PlatformArrived e -> {
+		}
+		case SimEvent.PlatformDeparted e -> {
+		}
+		case SimEvent.PodSent e -> {
+		}
+		case SimEvent.PodLanded e -> {
+		}
+		case SimEvent.AsteroidHit e -> {
+		}
+		case SimEvent.PlatformPassed e -> {
+		}
 		case SimEvent.OreGone o -> {
 			if (o.surface() < Surfaces.POOL) {
 				this.sync.markLoaded(o.surface(), new ChunkPos(o.x() >> 4, o.z() >> 4));
@@ -430,16 +460,21 @@ public final class SimHost implements AutoCloseable {
 		}
 	}
 
+	/** The tiles something changes when it comes or goes. Curved track lies up to two tiles outside its footprint. */
+	private static ChunkData.Entity reach(ChunkData.Entity e, Protos.EntityProto p) {
+		return p.name().contains("rail") ? e.widened(Math.max(p.w(), p.h()) + 4) : e.snapped(p);
+	}
+
 	/** The tiles an entity event touches, or null if it touches none. */
 	private SimEvent.@Nullable EntityEvent outline(SimEvent event) {
 		return switch (event) {
 		case SimEvent.Built b -> {
 			Protos.EntityProto p = this.protos.entity(b.entity().proto());
-			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_BUILT, b.surface(), b.entity().snapped(p));
+			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_BUILT, b.surface(), reach(b.entity(), p));
 		}
 		case SimEvent.Removed r -> {
 			Protos.EntityProto p = this.protos.entity(r.entity().proto());
-			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_REMOVED, r.surface(), r.entity().snapped(p));
+			yield p == null ? null : new SimEvent.EntityEvent(Layout.EV_REMOVED, r.surface(), reach(r.entity(), p));
 		}
 		case SimEvent.Changed c -> {
 			EntityDetail d = this.world.queryEntity(c.entity());
@@ -693,6 +728,10 @@ public final class SimHost implements AutoCloseable {
 	/** Views are read-only projections, so the local client may steer them. */
 	public void setView(int view, int surface, int cx, int cz, int near, int far) {
 		this.world.setView(view, surface, cx, cz, near, far);
+	}
+
+	public void copySections(int view, SectionFrame into) {
+		this.world.copySections(view, into);
 	}
 
 	public void copyFrame(int view, Frame into) {

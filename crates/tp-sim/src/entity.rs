@@ -44,10 +44,22 @@ pub enum Class {
     Stock = 20,
     // --- world-fix ---
     Beacon = 21,
+    // --- combat ---
+    Turret = 22,
+    Wall = 23,
+    Gate = 24,
+    Radar = 25,
+    /// What creatures come from.
+    Nest = 26,
+    Tree = 27,
+    // --- space ---
+    CargoBay = 30,
+    Thruster = 31,
+    Collector = 32,
 }
 
 impl Class {
-    pub const COUNT: usize = 22;
+    pub const COUNT: usize = 31;
     const ALL: [Class; Class::COUNT] = [
         Class::Inert,
         Class::Chest,
@@ -74,7 +86,29 @@ impl Class {
         Class::Stock,
         // --- world-fix ---
         Class::Beacon,
+        // --- combat ---
+        Class::Turret,
+        Class::Wall,
+        Class::Gate,
+        Class::Radar,
+        Class::Nest,
+        Class::Tree,
+        // --- space ---
+        Class::CargoBay,
+        Class::Thruster,
+        Class::Collector,
     ];
+
+    /// By the value of the class field. Ids may leave gaps.
+    const BY_ID: [Class; 1 << (32 - CLASS_SHIFT)] = {
+        let mut t = [Class::Inert; 1 << (32 - CLASS_SHIFT)];
+        let mut i = 0;
+        while i < Class::COUNT {
+            t[Class::ALL[i] as usize] = Class::ALL[i];
+            i += 1;
+        }
+        t
+    };
 
     pub fn of(data: &EntityData) -> Class {
         match data {
@@ -105,12 +139,23 @@ impl Class {
             EntityData::TrainStop {} => Class::TrainStop,
             EntityData::Stock { .. } => Class::Stock,
             EntityData::Beacon { .. } => Class::Beacon,
+            // --- combat ---
+            EntityData::Turret { .. } => Class::Turret,
+            EntityData::Wall {} => Class::Wall,
+            EntityData::Gate {} => Class::Gate,
+            EntityData::Radar { .. } => Class::Radar,
+            EntityData::Nest { .. } => Class::Nest,
+            EntityData::Tree { .. } => Class::Tree,
+            // --- space ---
+            EntityData::CargoBay { .. } => Class::CargoBay,
+            EntityData::Thruster { .. } => Class::Thruster,
+            EntityData::Collector { .. } => Class::Collector,
             _ => Class::Inert,
         }
     }
 }
 
-const CLASS_SHIFT: u32 = 27;
+const CLASS_SHIFT: u32 = 26;
 const DEAD: u32 = u32::MAX;
 const NONE: u32 = u32::MAX;
 /// Marks an entity's second waiter link.
@@ -156,7 +201,7 @@ state_struct! {
     /// so that machinery is independent of the entity's class.
     #[derive(Clone, Copy, Debug)]
     pub struct EntitySlot {
-        /// Class in the top five bits, dense row index below; `DEAD` if removed.
+        /// Class in the top six bits, dense row index below; `DEAD` if removed.
         loc: u32,
         /// Timer events carrying any other token are stale.
         pub token: u32,
@@ -267,7 +312,7 @@ impl Entities {
         if loc == DEAD {
             return None;
         }
-        let class = *Class::ALL.get((loc >> CLASS_SHIFT) as usize)?;
+        let class = Class::BY_ID[(loc >> CLASS_SHIFT) as usize];
         Some((class, (loc & ((1 << CLASS_SHIFT) - 1)) as usize))
     }
 
