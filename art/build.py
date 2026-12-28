@@ -27,7 +27,7 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 
 import models as model_pkg                                      # noqa: E402
-import raised                                                   # noqa: E402
+import cut                                                      # noqa: E402
 import states                                                   # noqa: E402
 from tp_art import effects, ground, icons, squeeze              # noqa: E402
 from tp_art.model import DIRS, image                            # noqa: E402
@@ -150,14 +150,12 @@ def raw(im):
     return buf.getvalue()
 
 
-RAISED = "elevated-straight-rail"
-
-
 def field_one(key):
     """One approved design, in a worker: (family, name, {path: bytes}, icon, errors, stats)."""
     src, err = field(), []
-    if key == RAISED:
-        m = raised.model(importlib.import_module("machines.rail"), src.painters)
+    if key in cut.MODELS:
+        module, make = cut.MODELS[key]
+        m = make(importlib.import_module("machines." + module), src.painters)
         m.bake(src.palette.PALETTE, src.painters.finish)
         j, pics = m.export({})
     else:
@@ -174,6 +172,8 @@ def field_one(key):
             for p in j["parts"]:
                 if p["name"] in found:
                     p.update(rule)
+    if cut.couplers(j):
+        j.setdefault("attach", {})["couplers"] = cut.couplers(j)
     if key in states.TURN:
         j["turn"] = states.TURN[key]
     if key in states.LIGHTS:
@@ -192,13 +192,13 @@ def field_one(key):
     # Their sheets have sizes that would cost the whole block atlas its smaller pictures.
     if any("/laid/" in n for n in files):
         files = {}
-    return "rail" if key == RAISED else src.ITEMS[key]["module"], key, files, raw(icon), err, (quads, key, "%dx%d" % tuple(j["texture_size"]))
+    return cut.MODELS[key][0] if key in cut.MODELS else src.ITEMS[key]["module"], key, files, raw(icon), err, (quads, key, "%dx%d" % tuple(j["texture_size"]))
 
 
 def build():
     files, errors, index, stats, drawn = {}, [], {}, [], {}
     feet = footprints()
-    new = [k for k in field().ITEMS if k not in states.UNUSED] + [RAISED]
+    new = [k for k in field().ITEMS if k not in states.UNUSED] + list(cut.MODELS)
     jobs = [(fam, k, feet) for fam, mod in families() for k, m in enumerate(mod.models()) if m.name not in new]
     approved_icons = {}
     with ProcessPoolExecutor() as pool:

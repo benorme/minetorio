@@ -1,4 +1,4 @@
-{"format":1,"name":"cargo-wagon","footprint":[2,6],"height":62,"texture":"throughput:block/machine/cargo-wagon","texture_size":[512,512],"pixels_per_block":32,"shape_key":"none","overhang":true,"pose":{"progress":0.8},"parts":[
+{"format":1,"name":"cargo-wagon","footprint":[2,6],"height":62,"texture":"throughput:block/machine/cargo-wagon","texture_size":[512,512],"pixels_per_block":32,"shape_key":"none","overhang":true,"pose":{"progress":0.8},"attach":{"couplers":[-33,199]},"parts":[
 {"name":"body","boxes":[
 {"from":[11,18,8],"to":[15,24,50],"faces":{"down":[443,1,447,43],"north":[506,250,510,256],"south":[505,291,509,297]}},
 {"from":[10,13,11],"to":[16,22,21],"faces":{"down":[425,272,431,282],"west":[489,272,499,281],"north":[285,291,291,300],"south":[293,291,299,300]}},

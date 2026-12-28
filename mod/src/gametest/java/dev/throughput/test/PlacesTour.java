@@ -100,6 +100,11 @@ public final class PlacesTour implements FabricClientGameTest {
 		this.context = context;
 		context.runOnClient(mc -> {
 			mc.options.renderDistance().set(20);
+
+			if (!mc.gui.hud.isHidden()) {
+				mc.gui.hud.toggle();
+			}
+
 			mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
 		});
 

@@ -127,10 +127,8 @@
   "kit-debris-1",
   "kit-debris-2",
   "kit-debris-3",
-  "kit-deck",
-  "kit-rail",
+  "kit-drawbar",
   "kit-slag",
-  "kit-sleeper",
   "kit-stump",
   "lab",
   "land-mine",
@@ -892,10 +890,7 @@
    "rail-ramp",
    "rail-support",
    "train-stop",
-   "elevated-straight-rail",
-   "kit-sleeper",
-   "kit-rail",
-   "kit-deck"
+   "elevated-straight-rail"
   ],
   "signals": [
    "rail-signal",
@@ -905,7 +900,8 @@
    "locomotive",
    "cargo-wagon",
    "fluid-wagon",
-   "artillery-wagon"
+   "artillery-wagon",
+   "kit-drawbar"
   ],
   "robots": [
    "roboport",

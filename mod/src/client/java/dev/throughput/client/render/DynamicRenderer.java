@@ -9,6 +9,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.world.ModelBox;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.TrackPath;
@@ -317,8 +318,20 @@ public final class DynamicRenderer {
 
 	private final BlockPos.MutableBlockPos lightPos = new BlockPos.MutableBlockPos();
 	/** Each part's transform: three rows of four. */
+	/** Numbers to a carriage in {@link #ends}. */
+	private static final int E = 6;
+	/** In blocks: how high the middle of couplers is, the longest and shortest gap a bar closes, how long the bar's model is and half its height. */
+	private static final float COUPLER_Y = (float) Scale.blocks(21.5 / 32);
+	private static final float LONGEST_BAR = (float) Scale.blocks(1.2);
+	private static final float SHORTEST_BAR = (float) Scale.blocks(1 / 32.0);
+	private static final float BAR = (float) Scale.blocks(0.5);
+	private static final float BAR_HALF = (float) Scale.blocks(2.5 / 32);
 	private float[] world = new float[12 * 16];
 	private final int[] one = new int[Instances.STRIDE];
+	/** Carriages drawn this frame: the train of each, its light, and where its couplers end, front and back. */
+	private int cars;
+	private int[] trains = new int[32];
+	private float[] ends = new float[32 * E];
 	private float handX;
 	private float handY;
 	private float handZ;
@@ -1156,6 +1169,7 @@ public final class DynamicRenderer {
 			}
 		}
 
+		drawbars();
 		this.moving.begin();
 		this.moving.add(this.movers, 0, 0, 0, 0);
 		this.moving.finish(this.instances);
@@ -1258,6 +1272,102 @@ public final class DynamicRenderer {
 		l.light = c.light(r.x() >> 8, r.z() >> 8);
 		pose(m, l, x - this.anchorX, Scale.blocks(TrackPath.RAISED * TrackPath.climbed(r.height() / 255.0)), z - this.anchorZ, (float) turn);
 		show(l);
+
+		float[] reach = m.model.couplers();
+
+		if (reach == null) {
+			return;
+		}
+
+		if (this.trains.length < (this.cars + 1) * 2) {
+			this.trains = Arrays.copyOf(this.trains, this.trains.length * 2);
+			this.ends = Arrays.copyOf(this.ends, this.ends.length * 2);
+		}
+
+		int root = m.model.parts().size() * 12;
+		float side = m.model.w() * ModelBox.UNITS / 2f * BakedTpModel.BLOCK;
+		this.trains[this.cars * 2] = r.train();
+		this.trains[this.cars * 2 + 1] = l.light;
+
+		for (int i = 0; i < E; i++) {
+			int row = root + i % 3 * 4;
+			this.ends[this.cars * E + i] = this.world[row] * side + this.world[row + 1] * COUPLER_Y + this.world[row + 2] * reach[i / 3] * BakedTpModel.BLOCK + this.world[row + 3];
+		}
+
+		this.cars++;
+	}
+
+	/** Bars between couplers of a train that face each other and do not meet. */
+	private void drawbars() {
+		BakedTpModel bar = this.cars < 2 ? null : this.models.named("kit-drawbar", 1, 1);
+
+		for (int a = 0; bar != null && a < this.cars; a++) {
+			for (int b = a + 1; b < this.cars; b++) {
+				if (this.trains[a * 2] == this.trains[b * 2]) {
+					drawbar(bar, a, b);
+				}
+			}
+		}
+
+		this.cars = 0;
+	}
+
+	private void drawbar(BakedTpModel bar, int a, int b) {
+		float[] e = this.ends;
+		int from = 0;
+		int to = 0;
+		float least = LONGEST_BAR * LONGEST_BAR;
+
+		for (int i = a * E; i < (a + 1) * E; i += 3) {
+			for (int j = b * E; j < (b + 1) * E; j += 3) {
+				float x = e[j] - e[i];
+				float y = e[j + 1] - e[i + 1];
+				float z = e[j + 2] - e[i + 2];
+				float d = x * x + y * y + z * z;
+
+				if (d < least) {
+					least = d;
+					from = i;
+					to = j;
+				}
+			}
+		}
+
+		if (from == to) {
+			return;
+		}
+
+		int other = from % E == 0 ? from + 3 : from - 3;
+		float x = e[to] - e[from];
+		float y = e[to + 1] - e[from + 1];
+		float z = e[to + 2] - e[from + 2];
+		float flat = (float) Math.sqrt(x * x + z * z);
+
+		// Heads that lie in one another point the wrong way.
+		if (flat < SHORTEST_BAR || x * (e[from] - e[other]) + z * (e[from + 2] - e[other + 2]) < 0) {
+			return;
+		}
+
+		float[] w = this.world;
+		float size = ModelBox.UNITS * BakedTpModel.BLOCK / 2;
+		w[0] = z / flat;
+		w[1] = 0;
+		w[2] = x / BAR;
+		w[4] = 0;
+		w[5] = 1;
+		w[6] = y / BAR;
+		w[8] = -x / flat;
+		w[9] = 0;
+		w[10] = z / BAR;
+		w[3] = e[from] - w[0] * size;
+		w[7] = e[from + 1] - BAR_HALF;
+		w[11] = e[from + 2] - w[8] * size;
+		List<BakedTpModel.Group> all = bar.whole();
+
+		for (int i = 0; i < all.size(); i++) {
+			write(0, this.one, 0, this.trains[a * 2 + 1], -1);
+			this.movers.add(this.movers.slot(all.get(i).mesh()), this.one, 0);
+		}
 	}
 
 	private static final ChunkData.Entity NOWHERE = new ChunkData.Entity(-1, 0, 0, 0, 0, 0, 0);

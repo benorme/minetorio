@@ -1,4 +1,4 @@
-{"format":1,"name":"locomotive","footprint":[2,6],"height":68,"texture":"throughput:block/machine/locomotive","texture_size":[512,512],"pixels_per_block":32,"emissive":"throughput:block/machine/locomotive_e","shape_key":"none","overhang":true,"pose":{"work":0.3},"emissive_size":[16,16],"parts":[
+{"format":1,"name":"locomotive","footprint":[2,6],"height":68,"texture":"throughput:block/machine/locomotive","texture_size":[512,512],"pixels_per_block":32,"emissive":"throughput:block/machine/locomotive_e","shape_key":"none","overhang":true,"pose":{"work":0.3},"attach":{"couplers":[-12,195]},"emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[11,18,6],"to":[15,24,56],"faces":{"down":[243,1,247,51],"north":[393,296,397,302],"south":[399,296,403,302]}},
 {"from":[10,13,9],"to":[16,22,19],"faces":{"down":[317,270,323,280],"west":[497,270,507,279],"north":[133,285,139,294],"south":[141,285,147,294]}},

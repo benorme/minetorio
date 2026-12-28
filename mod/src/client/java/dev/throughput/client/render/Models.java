@@ -56,6 +56,8 @@ public final class Models {
 	private final Source source;
 	/** By prototype; footprints are fixed per prototype within a world. */
 	private final Map<String, BakedTpModel> byName = new ConcurrentHashMap<>();
+	/** What other things are made from. Apart from the above, since track has a prototype of the same name that draws nothing where it stands. */
+	private final Map<String, BakedTpModel> kit = new ConcurrentHashMap<>();
 	private final Function<Identifier, TextureAtlasSprite> sprites;
 
 	private Models(Source source, Function<Identifier, TextureAtlasSprite> sprites) {
@@ -79,7 +81,8 @@ public final class Models {
 
 	/** A model by the name of the thing itself, or null if there is none. */
 	public @Nullable BakedTpModel named(String name, int w, int h) {
-		return this.source.models.containsKey(name) ? get(new Protos.EntityProto(name, w, h, 1, 0, 0, 0, 0)) : null;
+		TpModel own = this.source.models.get(name);
+		return own == null ? null : this.kit.computeIfAbsent(name, n -> new BakedTpModel(own.fitted(w, h, 1), this.sprites));
 	}
 
 	/** A plain light sprite of the block atlas, for things that bring their own colour. */

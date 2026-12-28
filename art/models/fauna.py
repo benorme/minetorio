@@ -116,7 +116,7 @@ RINGS = (("small-demolisher-segment-x0_435", (3, 1)), ("small-demolisher-segment
 def models():
     out = [f(*s) for s in SIZES for f in (beetle, kettle)]
     out += [polyp("small", 1, (2, 2), 18), polyp("medium", 2, (3, 2), 24), polyp("big", 3, (3, 3), 34), polyp("behemoth", 4, (3, 3), 46)]
-    out += [mound("biter-spawner", "earth", "glow"), mound("spitter-spawner", "russet", "acid"), mound("captive-biter-spawner", "earth", "raw", True)]
+    out += [mound("biter-spawner", "earth", "glow"), mound("spitter-spawner", "russet", "acid")]
     out += [borer(n, f, "ring") for n, f in RINGS]
     out += [borer("small-demolisher-tail-x0_32", (2, 2), "tail"), borer("medium-demolisher-tail-x0_48", (3, 3), "tail")]
     out += [borer("small-demolisher", (3, 3), "head"), borer("medium-demolisher", (5, 5), "head"), borer("big-demolisher", (6, 6), "head")]
