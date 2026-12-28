@@ -293,6 +293,11 @@ impl<'a> Stage<'a> {
             self.things().filter(|t| t.1["trace"] == true).map(|(i, t)| (self.ids[i], label(i, t))).collect();
         let place = |w: &World, id: EntityId| w.carriage(id).map_or(0, |c| c.pos.x);
         let mut paths: Vec<Vec<i32>> = traced.iter().map(|t| vec![place(&self.w, t.0)]).collect();
+        // Its speed after each, in millionths of a tile per tick.
+        let speed = |w: &World, id: EntityId| {
+            w.carriage(id).map_or(0, |c| ((c.speed.unsigned_abs() as u64 * 1_000_000 + (1 << 23)) >> 24) as i64)
+        };
+        let mut speeds: Vec<Vec<i64>> = traced.iter().map(|t| vec![speed(&self.w, t.0)]).collect();
         let mut lines = vec![];
         for ran in 1..=end {
             let events = self.tick()?;
@@ -314,13 +319,17 @@ impl<'a> Stage<'a> {
             for ((id, _), path) in traced.iter().zip(&mut paths) {
                 path.push(place(&self.w, *id));
             }
+            for ((id, _), v) in traced.iter().zip(&mut speeds) {
+                v.push(speed(&self.w, *id));
+            }
             if marks.contains(&ran) {
                 lines.push(self.report(ran));
             }
         }
         let arrivals: Map<String, Value> = watched.iter().zip(&seen).map(|(w, s)| (w.1.clone(), json!(s.1))).collect();
+        let speeds: Map<String, Value> = traced.iter().zip(&speeds).map(|(t, v)| (t.1.clone(), json!(v))).collect();
         let paths: Map<String, Value> = traced.iter().zip(&paths).map(|(t, p)| (t.1.clone(), json!(p))).collect();
-        lines.push(json!({"scene": self.scene["name"], "arrivals": arrivals, "paths": paths, "notes": self.notes}));
+        lines.push(json!({"scene": self.scene["name"], "arrivals": arrivals, "paths": paths, "speeds": speeds, "notes": self.notes}));
         Ok(lines)
     }
 

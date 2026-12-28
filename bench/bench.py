@@ -90,6 +90,7 @@ def gather(lines):
             to["arrivals"] = r["arrivals"] or {}
             to["notes"] = r.get("notes") or []
             to["paths"] = r.get("paths") or {}
+            to["speeds"] = r.get("speeds") or {}  # millionths of a tile per tick, after each tick
         else:
             # An empty table of Lua's may read as a list.
             to[str(r["tick"])] = {k: v if v != [] else {} for k, v in r.items()}

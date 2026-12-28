@@ -177,7 +177,7 @@ local function fill(s)
       e.train.manual_mode = false
     end
     -- Where a carriage is, 1/256 tile along x, before the first tick and after each.
-    if t.trace then s.traced[t.name or "#" .. (i - 1)] = {of = e, path = {math.floor(e.position.x * 256 + 0.5)}} end
+    if t.trace then s.traced[t.name or "#" .. (i - 1)] = {of = e, path = {math.floor(e.position.x * 256 + 0.5)}, speed = {0}} end
   end
   for _, o in pairs(s.ore or {}) do
     for x = o.at[1], o.at[1] + o.size[1] - 1 do for y = o.at[2], o.at[2] + o.size[2] - 1 do
@@ -194,7 +194,10 @@ local function fill(s)
 end
 
 local function watch(s, ran)
-  for _, c in pairs(s.traced) do c.path[#c.path + 1] = math.floor(c.of.position.x * 256 + 0.5) end
+  for _, c in pairs(s.traced) do 
+    c.path[#c.path + 1] = math.floor(c.of.position.x * 256 + 0.5)
+    c.speed[#c.speed + 1] = math.floor(math.abs(c.of.train.speed) * 1e6 + 0.5)
+  end
   for _, w in ipairs(s.watched) do
     if #w.log < ARRIVALS then
       local n = 0
@@ -259,8 +262,9 @@ script.on_event(defines.events.on_tick, function(ev)
               local log = {}
               for _, w in ipairs(s.watched) do log[w.name] = w.log end
               local paths = {}
-              for name, c in pairs(s.traced) do paths[name] = c.path end
-              say{scene = s.name, arrivals = log, paths = paths}
+              local speeds = {}
+              for name, c in pairs(s.traced) do paths[name], speeds[name] = c.path, c.speed end
+              say{scene = s.name, arrivals = log, paths = paths, speeds = speeds}
             end
           end
         end
