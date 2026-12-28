@@ -144,6 +144,8 @@ impl WorldBuilder {
         };
         let EntityData::Tree { stages, .. } = self.w.protos.entities[self.w.ents.info(id).expect("located").proto.idx()].data else { return };
         self.w.combat.trees[i].stage = stage.min(stages.saturating_sub(1));
+        let info = self.w.ents.info(id).expect("located");
+        self.w.combat.groves.remove(&(info.surface.0, info.pos.chunk()));
     }
     /// The slot role of magazines, for `WorldBuilder::slot`.
     pub const AMMO: u8 = role::AMMO;

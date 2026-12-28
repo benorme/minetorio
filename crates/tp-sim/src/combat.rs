@@ -151,6 +151,10 @@ pub struct Fight {
     pub(crate) rebuild: u64,
     /// Settings of destroyed turrets, by the ghost that takes their place.
     pub(crate) lost: BTreeMap<u32, Lost>,
+    /// By surface and chunk, the trees there that dirty air can still harm, in
+    /// id order. Not state: listed when some first suffer, and dropped when one
+    /// is planted or felled.
+    pub(crate) groves: BTreeMap<(u16, (i32, i32)), Vec<EntityId>>,
     // Scratch, empty between ticks.
     /// The body of an entity that the crate made first.
     adopt: Option<BodyId>,
@@ -627,7 +631,7 @@ impl World {
                 }
             }
             Class::Nest => {}
-            Class::Tree => self.land_changed(info.surface, info.pos.chunk()),
+            Class::Tree => self.trees_changed(info),
             Class::Track if !self.combat.gates.is_empty() => self.gates_near(info),
             _ => {
                 if self.exposed(info) {
@@ -661,7 +665,7 @@ impl World {
     /// It is gone and its tiles are free.
     pub(crate) fn combat_left(&mut self, class: Class, info: &EntityInfo) {
         if class == Class::Tree {
-            self.land_changed(info.surface, info.pos.chunk());
+            self.trees_changed(info);
         }
     }
     /// Its direction changed.
@@ -881,6 +885,11 @@ impl World {
         self.combat.emission_moved(&self.ents, id, old, new);
     }
 
+    /// A tree was planted or felled.
+    fn trees_changed(&mut self, info: &EntityInfo) {
+        self.combat.groves.remove(&(info.surface.0, info.pos.chunk()));
+        self.land_changed(info.surface, info.pos.chunk());
+    }
     /// The trees or tiles of a chunk changed.
     fn land_changed(&mut self, s: SurfaceId, (cx, cy): (i32, i32)) {
         let World { combat, surfaces, protos, ents, .. } = self;
@@ -922,36 +931,41 @@ impl World {
 
     /// `count` trees of a chunk lose a stage, and die after the last.
     fn trees_suffer(&mut self, s: SurfaceId, at: (i32, i32), count: u32) {
-        let World { combat, surfaces, protos, ents, .. } = &*self;
-        let ground = Ground { surfaces, protos, ents, trees: &combat.trees };
-        let mut trees = ground.trees_of(s, at);
-        trees.retain(|e| ground.is_tender(*e, ents.info(*e).expect("a tree").proto));
+        // Looking through a chunk for its trees costs far more than all below.
+        let mut trees = self.combat.groves.remove(&(s.0, at)).unwrap_or_else(|| {
+            let World { combat, surfaces, protos, ents, .. } = &*self;
+            let ground = Ground { surfaces, protos, ents, trees: &combat.trees };
+            let mut trees = ground.trees_of(s, at);
+            trees.retain(|e| ground.is_tender(*e, ents.info(*e).expect("a tree").proto));
+            trees
+        });
         let mut rng = Rng::new(self.seed ^ self.now << 20 ^ ((at.0 as u32 as u64) << 32 | at.1 as u32 as u64));
         for _ in 0..count {
             if trees.is_empty() {
-                return;
+                break;
             }
             let k = rng.below(trees.len() as u32) as usize;
             let id = trees[k];
             let (_, i) = self.ents.locate(id).expect("listed trees stand");
             let proto = self.ents.info(id).expect("a tree").proto;
-            let EntityData::Tree { stages, dies } = self.protos.entities[proto.idx()].data else { return };
+            let EntityData::Tree { stages, dies } = self.protos.entities[proto.idx()].data else { break };
             let row = &mut self.combat.trees[i];
             if row.stage + 1 < stages {
                 row.stage += 1;
                 let bare = row.stage + 1 >= stages && !dies;
                 self.changed(id);
                 if bare {
-                    trees.swap_remove(k);
-                    self.land_changed(s, at);
+                    trees.remove(k);
+                    self.combat.core.tree_bare(s, at.0, at.1);
                 }
                 continue;
             }
-            trees.swap_remove(k);
+            trees.remove(k);
             self.combat.dying = true;
             let _ = self.mine(id, NOBODY);
             self.combat.dying = false;
         }
+        self.combat.groves.insert((s.0, at), trees);
     }
 
     // --- forces and actions ----------------------------------------------------------------

@@ -134,6 +134,14 @@ impl Combat {
         self.chunks[i as usize].learn(land);
     }
 
+    /// One of the `tender` trees of a chunk has nothing left to lose.
+    pub fn tree_bare(&mut self, surface: SurfaceId, cx: i32, cy: i32) {
+        if let Some(i) = self.find_chunk(surface.0, Pos::new(cx, cy)) {
+            let c = &mut self.chunks[i as usize];
+            c.tender = c.tender.saturating_sub(1);
+        }
+    }
+
     pub(crate) fn pollution_stage(&mut self, q: &impl Query) {
         let slot = (self.now % PERIOD) as usize;
         if slot == 0 {

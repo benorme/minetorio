@@ -939,3 +939,29 @@ fn a_tree_across_a_chunk_edge_withers_in_one_chunk() {
     }
     assert_eq!(bare(&w), 4);
 }
+
+/// The trees of a chunk are listed when some first suffer; felling and planting
+/// have to be seen in that list as a loaded world sees them.
+#[test]
+fn trees_felled_and_planted_in_dirty_air() {
+    let mut d = site();
+    for i in 0..20 {
+        conjure(&mut d, "zzz-fir", i, 3, WILD);
+    }
+    d.act(ActionKind::DebugPollution { surface: S, cx: 0, cy: 0, amount: 3_000 });
+    d.run(64 * 4);
+    for round in 0..4 {
+        let row = d.world.surface(S).expect("the only one");
+        let stands = (0..20).rev().map(|x| row.at(x, 3)).find(|e| e.is_some()).expect("some still stand");
+        d.act(ActionKind::Mine { entity: stands });
+        conjure(&mut d, "zzz-fir", round * 3, 9, WILD);
+        d.run(2);
+        // A loaded world has no list yet, this one has had one for a while.
+        let ahead = hash_after(&d.world, 64 * 3);
+        for (t, want) in ahead.into_iter().enumerate() {
+            d.run(1);
+            assert_eq!(d.world.checksum(), want, "round {round}, {t} ticks after loading");
+        }
+    }
+    assert!(d.events().iter().any(|e| matches!(e, Event::EntityChanged { .. })));
+}
