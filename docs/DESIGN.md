@@ -777,6 +777,12 @@ and texture from code, so the look stays coherent and nothing is hand-copied.
   (baked into the chunk mesh) or animated `{kind: spin|swing|slide, pivot,
   axis, driver}` (drawn per frame from the frame's `Arm` and `Anim` records).
 - Items get a 16x16 icon each.
+- An item that can be put down is, wherever it is not a picture in a menu, a small one of what
+  it becomes (`HeldModel`): in either hand, in the hands of others, lying on the ground, in a
+  frame. It is made of the same drawing, at rest, once for each item, and goes through
+  Minecraft's own drawing of items, so shader packs have it too. It takes no more of the view
+  than one of Minecraft's blocks; what is long lies across. On the ground at most 250 of its
+  faces are left, the longest. Seeds and floors stay pictures.
 
 ## 15. Mod
 

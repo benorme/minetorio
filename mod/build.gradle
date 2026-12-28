@@ -177,6 +177,24 @@ if (project.hasProperty('only')) {
 	}
 }
 
+// `-Pheld=<file.tps>` takes all that can be put down in that factory into the hand; `-Pitems=` only these.
+if (project.hasProperty('held')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.held=${project.property('held')}"
+		vmArg '-Dthroughput.test.only=HeldClientTest'
+		vmArg '-Xmx6G'
+
+		if (project.hasProperty('items')) {
+			vmArg "-Dthroughput.test.items=${project.property('items')}"
+		}
+
+		// `-Pcompat -Pshaders=<folder>` with that shader pack.
+		if (project.hasProperty('shaders')) {
+			vmArg "-Dthroughput.test.shaders=${project.property('shaders')}"
+		}
+	}
+}
+
 // `-Preview` photographs the whole gallery, row by row, and does nothing else.
 if (project.hasProperty('review')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
