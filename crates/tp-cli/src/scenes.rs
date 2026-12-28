@@ -135,7 +135,7 @@ impl<'a> Stage<'a> {
 
     fn ground(&mut self) -> Res<()> {
         self.act(ActionKind::OpenSurface { name: "bench".into() });
-        let day = Day { strength: (int(&self.scene["sun"]).max(1) as u32) << 16, ..Day::default() };
+        let day = Day { strength: f2i(self.scene["sun"].as_f64().unwrap_or(1.0) * 65536.0) as u32, ..Day::default() };
         self.act(ActionKind::SetDay { surface: HERE, day });
         let (w, h) = pair(&self.scene["size"]);
         let base = self.names.tile("grass-1")?;
@@ -262,6 +262,14 @@ impl<'a> Stage<'a> {
                 Some(Class::Turret) => role::AMMO,
                 _ => role::MAIN,
             };
+            if let Some(name) = t["fluid"][0].as_str() {
+                // By hand it would come out of barrels; the recording mod pours it in as well.
+                let fluid = names.fluids.find(name).map(FluidId).ok_or_else(|| format!("no fluid {name}"))?;
+                let amount = f2i(t["fluid"][1].as_f64().unwrap_or(0.0) * FLUID_UNIT) as u64;
+                if tp_sim::testing_fluids::pour(&mut self.w, entity, 0, fluid, amount) != amount {
+                    return Err(format!("{name} did not fit"));
+                }
+            }
             for (key, role) in [("holds", main), ("fuel", role::FUEL)] {
                 for h in list(&t[key]) {
                     let item = names.item(&h[0])?;
@@ -385,7 +393,7 @@ impl<'a> Stage<'a> {
             let what = self.named(&BTreeMap::from([((a.held.item, a.held.quality), a.held.count)]));
             return (a.held.count as u64, what.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default());
         }
-        let sum: u64 = self.w.fluid_amounts(id).into_iter().flatten().sum();
+        let sum = self.w.fluid_view(id, 0).map_or(0, |v| v.amount);
         (((sum as u128 * 1000 + 32768) / 65536) as u64, String::new())
     }
 
@@ -405,7 +413,13 @@ impl<'a> Stage<'a> {
         }
         let mut at = Map::new();
         for (i, t) in self.things().filter(|t| t.1["name"].is_string()) {
-            at.insert(label(i, t), self.named(&held(&self.w, self.ids[i])));
+            let mut inside = self.named(&held(&self.w, self.ids[i]));
+            if let Some(v) = Some(self.ids[i]).filter(|_| t["is"] == "storage-tank").and_then(|id| self.w.fluid_view(id, 0)) {
+                if v.amount > 0 {
+                    inside[self.names.fluids.name(v.fluid.0)] = json!(v.amount as f64 / FLUID_UNIT);
+                }
+            }
+            at.insert(label(i, t), inside);
         }
         let mut belts = BTreeMap::new();
         if let Some(net) = self.w.belt_net(HERE) {

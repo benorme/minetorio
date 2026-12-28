@@ -367,6 +367,11 @@ def off(rows):
     return {"%s %s %s" % key: share(x, y) for key, x, y, red in rows if red}
 
 
+def further(now, was):
+    """Scenes with a figure that agreed when the marks were set, or was off by a hundredth less."""
+    return [n for n in now if n in was and any(v > was[n].get(k, -1) + 0.01 for k, v in now[n].items())]
+
+
 def table(todo, game, ours, everything):
     red, costly = [], []
     print("%-58s %-22s %10s %10s %9s" % ("scene", "what", "game", "ours", "ours/game"))
@@ -639,7 +644,7 @@ def main():
         print("energy, ten minutes: %d of %d scenes within %d %%; ours is %.0f %% of the game's at the least, %.0f %% at the most" % (
             len(fine), len(costly), ENERGY * 100, 100 * min(costly)[0], 100 * max(costly)[0]))
     was = json.loads(marks.read_text()) if marks.is_file() else {}
-    worse = [n for n in now if n in was and any(v > was[n].get(k, -1) + 0.01 for k, v in now[n].items())]
+    worse = further(now, was)
     new = [n for n in now if n not in was]
     text = "%d of %d scenes agree with the game" % (len(ready) - len(red), len(ready))
     if was:
