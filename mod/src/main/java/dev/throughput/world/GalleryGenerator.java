@@ -22,6 +22,6 @@ public final class GalleryGenerator extends LayerGenerator {
 	@Override
 	void fill(ChunkAccess chunk) {
 		Gallery gallery = Gallery.get();
-		lay(chunk, gallery::ground, gallery::part);
+		lay(chunk, gallery::ground, gallery::stack);
 	}
 }

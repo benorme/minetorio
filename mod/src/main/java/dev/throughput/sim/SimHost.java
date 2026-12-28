@@ -9,6 +9,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Tiles;
 import dev.throughput.world.WorldSync;
@@ -26,13 +27,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
@@ -320,7 +321,7 @@ public final class SimHost implements AutoCloseable {
 		ServerLevel level = this.server.getLevel(Surfaces.dimension(surface));
 		PlayerIds.Place at = this.players.place(player, surface);
 		Protos.SurfaceProto s = this.protos.surfaces.get(surface);
-		Vec3 pos = at == null ? new Vec3(s.spawnX() + 0.5, Surfaces.PART_Y + 1, s.spawnZ() + 0.5) : new Vec3(at.x(), at.y(), at.z());
+		Vec3 pos = at == null ? new Vec3(Scale.blocks(s.spawnX() + 0.5), Surfaces.PART_Y + 1, Scale.blocks(s.spawnZ() + 0.5)) : new Vec3(Scale.blocks(at.x()), at.y(), Scale.blocks(at.z()));
 		player.teleport(new TeleportTransition(level, pos, Vec3.ZERO, at == null ? 180 : at.yaw(), at == null ? 20 : at.pitch(),
 				TeleportTransition.DO_NOTHING));
 	}
@@ -336,13 +337,8 @@ public final class SimHost implements AutoCloseable {
 		switch (event) {
 		// The table of surfaces is read with the rest.
 		case SimEvent.SurfaceCreated s -> this.protos = new Protos(this.world);
-		case SimEvent.TilesChanged t -> {
-			if (t.surface() < Surfaces.POOL) {
-				for (int i = 0; i < 4; i++) {
-					this.sync.markLoaded(t.surface(), new ChunkPos(t.cx() * 2 + (i & 1), t.cz() * 2 + (i >> 1)));
-				}
-			}
-		}
+		case SimEvent.TilesChanged t ->
+				this.sync.markTiles(t.surface(), t.cx() * Layout.CHUNK, t.cz() * Layout.CHUNK, Layout.CHUNK, Layout.CHUNK);
 		case SimEvent.GiveItems g -> this.ledger.onGive(g.player(), new Ledger.Stack(g.item(), g.quality(), g.count()));
 		case SimEvent.Rejected r -> {
 			this.ledger.onRejected(r.player(), r.seq());
@@ -411,11 +407,7 @@ public final class SimHost implements AutoCloseable {
 		}
 		case SimEvent.PlatformPassed e -> {
 		}
-		case SimEvent.OreGone o -> {
-			if (o.surface() < Surfaces.POOL) {
-				this.sync.markLoaded(o.surface(), new ChunkPos(o.x() >> 4, o.z() >> 4));
-			}
-		}
+		case SimEvent.OreGone o -> this.sync.markTiles(o.surface(), o.x(), o.z(), 1, 1);
 		}
 
 		for (Consumer<SimEvent> l : this.listeners) {
@@ -509,13 +501,14 @@ public final class SimHost implements AutoCloseable {
 
 	// ---- actions, server thread ----
 
-	/** How far from a machine's edge a player may be to work it, in blocks. */
+	/** How far from a machine's edge a player may be to work it, in tiles. */
 	private static final double REACH = 10;
 
+	/** The place and radius are in tiles. */
 	private static boolean near(Player player, int surface, double x, double z, double radius) {
-		double dx = Math.max(0, Math.abs(player.getX() - x) - radius);
-		double dz = Math.max(0, Math.abs(player.getZ() - z) - radius);
-		double dy = player.getEyeY() - Surfaces.PART_Y;
+		double dx = Math.max(0, Math.abs(Scale.tiles(player.getX()) - x) - radius);
+		double dz = Math.max(0, Math.abs(Scale.tiles(player.getZ()) - z) - radius);
+		double dy = Scale.tiles(player.getEyeY() - Surfaces.PART_Y);
 		return Surfaces.of(player.level()) == surface && dx * dx + dy * dy + dz * dz <= REACH * REACH;
 	}
 
@@ -702,6 +695,11 @@ public final class SimHost implements AutoCloseable {
 	/** The entity over a tile, or null. */
 	public ChunkData.@Nullable Entity at(int surface, int x, int z) {
 		return chunk(surface, x >> 5, z >> 5).entity(x, z);
+	}
+
+	/** The entity a block belongs to, or null. */
+	public ChunkData.@Nullable Entity at(int surface, BlockPos block) {
+		return at(surface, Scale.tile(block.getX()), Scale.tile(block.getZ()));
 	}
 
 	// ---- reads, any thread ----

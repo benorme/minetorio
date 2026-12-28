@@ -1,20 +1,24 @@
 package dev.throughput.client.render;
 
+import dev.throughput.world.Scale;
 import net.minecraft.util.LightCoordsUtil;
 
-/** Reach of the moving layer. Constants until there is a settings screen. */
+/** Reach of the moving layer; distances are in blocks. Constants until there is a settings screen. */
 final class RenderConfig {
 	/** Sim chunks around the camera's own in which anything moves: 96 to 128 tiles. */
 	static final int NEAR_CHUNKS = 3;
 	/** The same for items on belts. */
 	static final int ITEM_CHUNKS = 2;
-	/** Freely turning parts (gears, fans, augers) are left out beyond this many tiles. */
-	static final float SPIN_DISTANCE = 48;
-	/** Items on belts are left out beyond this many tiles: a few pixels wide, and most of the work. */
-	static final float ITEM_DISTANCE = 80;
+	/** Freely turning parts (gears, fans, augers) are left out beyond this, 48 tiles. */
+	static final float SPIN_DISTANCE = 48 * Scale.BLOCKS_PER_TILE;
+	/** Items on belts are left out beyond this, 80 tiles: a few pixels wide, and most of the work. */
+	static final float ITEM_DISTANCE = 80 * Scale.BLOCKS_PER_TILE;
 	/** Up to here they are full size. */
-	static final float ITEM_FULL = 56;
-	static final float LABEL_DISTANCE = 64;
+	static final float ITEM_FULL = 56 * Scale.BLOCKS_PER_TILE;
+	/** Beyond these, 64 and 96 tiles, every other robot is drawn, then every fourth. */
+	static final float ROBOTS_HALF = 64 * Scale.BLOCKS_PER_TILE;
+	static final float ROBOTS_QUARTER = 96 * Scale.BLOCKS_PER_TILE;
+	static final float LABEL_DISTANCE = 64 * Scale.BLOCKS_PER_TILE;
 	static final int FULL_BRIGHT = LightCoordsUtil.pack(15, 15);
 
 	private RenderConfig() {

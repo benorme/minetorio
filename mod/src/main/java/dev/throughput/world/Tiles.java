@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
-/** One sim chunk as read, and the single definition of which blocks it maps to. Immutable. */
+/** One sim chunk as read, and the single definition of which blocks it maps to ({@link Scale} says how many). Immutable. */
 public final class Tiles {
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
@@ -101,8 +101,9 @@ public final class Tiles {
 		return out;
 	}
 
-	public BlockState ground(int x, int z) {
-		int id = this.data.tile(x, z);
+	/** The ground under a block. */
+	public BlockState ground(int blockX, int blockZ) {
+		int id = this.data.tile(Scale.tile(blockX), Scale.tile(blockZ));
 
 		if (id == Layout.TILE_NONE || id >= this.protos.tiles.size()) {
 			return AIR;
@@ -119,45 +120,46 @@ public final class Tiles {
 		return Throughput.GROUND.get(ground < Throughput.GROUND.size() ? ground : 0).defaultBlockState();
 	}
 
-	/** What stands in a tile {@code level} blocks above the ground, or null from there on up. */
-	public @Nullable BlockState part(int x, int level, int z) {
-		int i = this.coverage[ChunkData.index(x, z)];
+	/**
+	 * What stands on the ground at a block, lowest first. Writes to {@code out}, which
+	 * holds {@link Volume#LEVELS}, and returns how many there are; above is air.
+	 */
+	public int stack(int blockX, int blockZ, BlockState[] out) {
+		int at = ChunkData.index(Scale.tile(blockX), Scale.tile(blockZ));
+		int i = this.coverage[at];
 
-		if (i == 0) {
-			int ore = level > 0 ? 0 : this.ore[ChunkData.index(x, z)];
-
-			// Curves leave the footprint of their piece: something has to carry them there.
-			if (ore == 0 && level == 0 && this.track != null && this.track[ChunkData.index(x, z)]) {
-				return Throughput.ORE.defaultBlockState().setValue(PartBlock.LOOK, Look.plain());
-			}
-
-			return ore == 0 ? null : ore(this.protos.resources.get(ore - 1).name());
+		if (i != 0) {
+			ChunkData.Entity e = this.data.entities[i - 1];
+			return stack(e, this.protos.entity(e.proto()), blockX, blockZ, out);
 		}
 
-		ChunkData.Entity e = this.data.entities[i - 1];
-		return part(e, this.protos.entity(e.proto()), x, level, z);
+		int ore = this.ore[at];
+
+		if (ore != 0) {
+			ModelInfo model = ModelInfo.of(this.protos.resources.get(ore - 1).name());
+			out[0] = Throughput.ORE.defaultBlockState().setValue(PartBlock.LOOK, model == null ? Look.plain() : model.look());
+			return 1;
+		}
+
+		// Curves leave the footprint of their piece: something has to carry them there.
+		if (this.track != null && this.track[at]) {
+			out[0] = Throughput.ORE.defaultBlockState().setValue(PartBlock.LOOK, Look.plain());
+			return 1;
+		}
+
+		return 0;
 	}
 
-	private static BlockState ore(String name) {
-		ModelInfo model = ModelInfo.of(name);
-		return Throughput.ORE.defaultBlockState().setValue(PartBlock.LOOK, model == null ? Look.plain() : model.look());
-	}
+	static int stack(ChunkData.Entity e, Protos.EntityProto p, int blockX, int blockZ, BlockState[] out) {
+		Volume v = Volume.of(p);
+		long column = v.column(e, p, blockX, blockZ);
+		int n = Volume.height(column);
 
-	/** Null once nothing more stands above. */
-	static @Nullable BlockState part(ChunkData.Entity e, Protos.EntityProto p, int x, int level, int z) {
-		long column = Volume.of(p).column(e, p, x, z) >>> level * 4;
-
-		if (column == 0) {
-			return null;
+		for (int up = 0; up < n; up++) {
+			int fill = Volume.quarters(column, up);
+			out[up] = fill == 0 ? AIR : v.states[fill - 1];
 		}
 
-		int fill = (int) (column & 15);
-
-		if (fill == 0) {
-			return AIR;
-		}
-
-		ModelInfo model = ModelInfo.of(p.name());
-		return Throughput.PART.defaultBlockState().setValue(PartBlock.FILL, fill).setValue(PartBlock.LOOK, model == null ? Look.plain() : model.look());
+		return n;
 	}
 }

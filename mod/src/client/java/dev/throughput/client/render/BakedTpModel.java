@@ -2,33 +2,63 @@ package dev.throughput.client.render;
 
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
+import dev.throughput.world.ModelBox;
 import dev.throughput.world.ModelInfo;
+import dev.throughput.world.Scale;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A model bound to the block atlas. Static parts are cut on tile borders and
- * turned to a direction once, then reused by every entity in that pose.
+ * A model bound to the block atlas. Faces are cut where tiles meet and where
+ * their light bends, once per shape, then turned to each direction once and
+ * reused by every entity in that pose.
  */
 public final class BakedTpModel {
-	/** Positions in blocks, UVs in atlas space. */
-	public record BakedQuad(float[] pos, float[] uv, Direction face, boolean glow, boolean animated, int color, boolean strip) {
+	/**
+	 * Positions in blocks, UVs in atlas space. {@code light} is what each corner
+	 * keeps of its brightness, null for all of it. {@code glass} is see-through.
+	 */
+	public record BakedQuad(float[] pos, float[] uv, Direction face, boolean glow, boolean animated, int color, boolean strip, float @Nullable [] light,
+			boolean glass) {
+		/** The colour of a corner, itself dimmed by {@code shade}. */
+		int color(int corner, float shade) {
+			float by = this.light == null ? shade : shade * this.light[corner];
+			return by == 1 ? this.color : DynamicRenderer.shade(this.color, by);
+		}
 	}
 
+	/** Blocks to a model unit: how big models are drawn. */
+	static final float BLOCK = (float) Scale.BLOCKS_PER_TILE / ModelBox.UNITS;
+	/** How far off, of full brightness, the light of a face may be anywhere before it is cut finer. */
+	static final float TOLERANCE = 0.1f;
+	/** The same for parts that move, whose every vertex is written every frame. */
+	private static final float MOVING_TOLERANCE = 0.15f;
+	private static final int MOST_CUTS = 10;
+	/** Lit and see-through texels lie this far off their face, in units, so as never to flicker with it. */
+	private static final float LIFT = 0.05f;
 	private static final BakedQuad[] EMPTY = {};
 
 	public final TpModel model;
+	public final boolean hasDynamic;
+	/** Whether any part has glass, and whether a moving one does. */
+	public final boolean hasGlass;
+	public final boolean hasMovingGlass;
+	private final Function<Identifier, TextureAtlasSprite> sprites;
 	private final List<BakedQuad[]> dynamic = new ArrayList<>();
 	/** Every part, for things drawn whole; made when first asked for. */
-	private @Nullable List<BakedQuad[]> all;
-	public final boolean hasDynamic;
-	private final Function<Identifier, TextureAtlasSprite> sprites;
+	private volatile @Nullable List<BakedQuad[]> all;
+	/** Shape to static faces, cut and lit, in units in the model's own space. */
+	private final ConcurrentHashMap<Integer, List<BakedQuad>> shapes = new ConcurrentHashMap<>();
 	/** (shape, dir) to quads per tile, row by row of the turned footprint. */
 	private final ConcurrentHashMap<Integer, BakedQuad[][]> poses = new ConcurrentHashMap<>();
 
@@ -36,13 +66,18 @@ public final class BakedTpModel {
 		this.model = model;
 		this.sprites = sprites;
 		boolean any = false;
+		boolean glass = false;
 
-		for (TpModel.Part p : model.parts()) {
+		for (int i = 0; i < model.parts().size(); i++) {
+			TpModel.Part p = model.parts().get(i);
 			any |= p.dynamic();
-			this.dynamic.add(p.dynamic() ? p.quads().stream().map(q -> bake(q.pos(), q.uv(), q, false)).toArray(BakedQuad[]::new) : EMPTY);
+			glass |= p.dynamic() && p.quads().stream().anyMatch(q -> q.glass() != null);
+			this.dynamic.add(p.dynamic() ? moving(i) : EMPTY);
 		}
 
 		this.hasDynamic = any;
+		this.hasMovingGlass = glass;
+		this.hasGlass = model.parts().stream().flatMap(p -> p.quads().stream()).anyMatch(q -> q.glass() != null);
 	}
 
 	/** The shape code to draw an entity with; where looks vary at will, by place. */
@@ -64,11 +99,19 @@ public final class BakedTpModel {
 
 	/** Quads of any part, in blocks in the model's own space. */
 	public BakedQuad[] allQuads(int part) {
-		if (this.all == null) {
-			this.all = this.model.parts().stream().map(p -> p.quads().stream().map(q -> bake(q.pos(), q.uv(), q, false)).toArray(BakedQuad[]::new)).toList();
+		List<BakedQuad[]> got = this.all;
+
+		if (got == null) {
+			got = new ArrayList<>();
+
+			for (int i = 0; i < this.model.parts().size(); i++) {
+				got.add(moving(i));
+			}
+
+			this.all = got;
 		}
 
-		return this.all.get(part);
+		return got.get(part);
 	}
 
 	/** Static quads of one tile, relative to that tile. */
@@ -81,205 +124,402 @@ public final class BakedTpModel {
 			return EMPTY;
 		}
 
-		return this.poses.computeIfAbsent((shape & 0xFFFF) << 4 | dir & 15, k -> (dir & 3) == 0 && !this.model.oblique() ? pose(shape, dir >> 2 & 3) : slanted(shape, dir))[cellZ * w + cellX];
+		return this.poses.computeIfAbsent((shape & 0xFFFF) << 4 | dir & 15, k -> pose(shape, dir & 15, w, h))[cellZ * w + cellX];
 	}
 
-	private BakedQuad bake(float[] px, float[] frac, TpModel.Quad q, boolean stopped) {
-		TextureAtlasSprite sprite = this.sprites.apply(stopped && q.still() != null ? q.still() : q.texture());
-		float[] pos = new float[12];
-		float[] uv = new float[8];
+	/** Static vertices of a shape: whole faces, cut on tile borders, cut for light as well, and what gives light. */
+	public int[] cost(int shape, float tolerance) {
+		int whole = 0;
+		int tiled = 0;
+		int[] made = new int[2];
+		build(shape, tolerance).forEach(q -> made[q.glow() ? 1 : 0] += 4);
 
-		for (int i = 0; i < 12; i++) {
-			pos[i] = px[i] / 16;
+		for (TpModel.Part p : this.model.parts()) {
+			if (!p.dynamic() && p.visible(shape)) {
+				for (TpModel.Quad q : p.quads()) {
+					whole += 4;
+					tiled += 4 * (borders(q, 0).size() - 1) * (borders(q, 1).size() - 1);
+				}
+			}
 		}
 
-		for (int i = 0; i < 4; i++) {
-			uv[i * 2] = sprite.getU(frac[i * 2]);
-			uv[i * 2 + 1] = sprite.getV(frac[i * 2 + 1]);
-		}
-
-		return new BakedQuad(pos, uv, q.face(), q.glow(), sprite.contents().isAnimated(), q.color(), q.still() != null);
+		return new int[] {whole, tiled, made[0], made[1]};
 	}
 
-	/**
-	 * Directions between the four main ones. Turned faces do not lie along tile
-	 * borders, so they are not cut; each goes whole to the tile under its middle.
-	 */
-	private BakedQuad[][] slanted(int code, int dir) {
+	private List<BakedQuad> faces(int code) {
+		return this.shapes.computeIfAbsent(code & 0xFFFF, k -> build(code, TOLERANCE));
+	}
+
+	private List<BakedQuad> build(int code, float tolerance) {
 		boolean stopped = (code & Layout.SHAPE_STOPPED) != 0;
-		int shape = code & ~Layout.SHAPE_STOPPED;
-		int fromW = this.model.w();
-		int fromH = this.model.h();
-		int w = (dir & 7) != 4 ? fromW : fromH;
-		int h = (dir & 7) != 4 ? fromH : fromW;
-		float sin = (float) Math.sin(dir * Math.PI / 8);
-		float cos = (float) Math.cos(dir * Math.PI / 8);
-		List<List<BakedQuad>> cells = new ArrayList<>();
+		int shape = code & 0xFFFF & ~Layout.SHAPE_STOPPED;
+		List<Darkness.Placed> solid = new ArrayList<>();
+		List<BakedQuad> out = new ArrayList<>();
 
-		for (int i = 0; i < w * h; i++) {
-			cells.add(new ArrayList<>());
-		}
-
-		for (TpModel.Part part : this.model.parts()) {
-			if (part.dynamic() || !part.visible(shape)) {
-				continue;
-			}
-
-			for (TpModel.Quad q : part.quads()) {
-				float[] pos = q.pos().clone();
-				float mx = 0;
-				float mz = 0;
-
-				for (int i = 0; i < 4; i++) {
-					float x = pos[i * 3] - fromW * 8;
-					float z = pos[i * 3 + 2] - fromH * 8;
-					pos[i * 3] = w * 8 + x * cos - z * sin;
-					pos[i * 3 + 2] = h * 8 + x * sin + z * cos;
-					mx += pos[i * 3] / 64;
-					mz += pos[i * 3 + 2] / 64;
-				}
-
-				int cx = Math.clamp((int) Math.floor(mx), 0, w - 1);
-				int cz = Math.clamp((int) Math.floor(mz), 0, h - 1);
-				Direction face = q.face();
-
-				for (int i = 0; i < 4; i++) {
-					pos[i * 3] -= cx * 16;
-					pos[i * 3 + 2] -= cz * 16;
-				}
-
-				// Shading goes by the nearest main direction.
-				for (int t = 0; face.getAxis().isHorizontal() && t < (dir + 2 >> 2 & 3); t++) {
-					face = face.getClockWise();
-				}
-
-				cells.get(cz * w + cx).add(bake(pos, q.uv(), new TpModel.Quad(pos, q.uv(), face, q.texture(), q.glow(), q.color(), q.still()), stopped));
+		// Parts that move do not leave their shadow behind on those that stand.
+		for (TpModel.Part p : this.model.parts()) {
+			if (this.model.soft() && !p.dynamic() && p.visible(shape)) {
+				p.solid().forEach(b -> solid.add(new Darkness.Placed(b, b.turn())));
 			}
 		}
 
-		return cells.stream().map(c -> c.toArray(BakedQuad[]::new)).toArray(BakedQuad[][]::new);
+		Darkness dark = Darkness.of(solid);
+
+		for (TpModel.Part p : this.model.parts()) {
+			if (!p.dynamic() && p.visible(shape)) {
+				p.quads().forEach(q -> cut(out, q, dark, null, true, stopped, tolerance));
+			}
+		}
+
+		return out;
 	}
 
-	private BakedQuad[][] pose(int code, int turns) {
-		boolean stopped = (code & Layout.SHAPE_STOPPED) != 0;
-		int shape = code & ~Layout.SHAPE_STOPPED;
-		int w = this.model.w();
-		int h = this.model.h();
-		int tw = (turns & 1) == 0 ? w : h;
-		List<List<BakedQuad>> cells = new ArrayList<>();
+	/** A part on its own, lit as it stands in the pose the model is pictured in. */
+	private BakedQuad[] moving(int part) {
+		TpModel.Part self = this.model.parts().get(part);
+		int shape = self.shapes() == null ? 0 : self.shapes()[0];
+		Matrix4f[] posed = this.model.posed();
+		List<Darkness.Placed> solid = new ArrayList<>();
 
-		for (int i = 0; i < w * h; i++) {
-			cells.add(new ArrayList<>());
+		for (int i = 0; this.model.soft() && i < posed.length; i++) {
+			if (this.model.parts().get(i).visible(shape)) {
+				for (ModelBox b : this.model.parts().get(i).solid()) {
+					solid.add(new Darkness.Placed(b, b.turn() == null ? posed[i] : new Matrix4f(posed[i]).mul(b.turn())));
+				}
+			}
 		}
 
-		for (TpModel.Part part : this.model.parts()) {
-			if (part.dynamic() || !part.visible(shape)) {
-				continue;
+		Darkness dark = Darkness.of(solid);
+		List<BakedQuad> out = new ArrayList<>();
+		self.quads().forEach(q -> cut(out, q, dark, posed[part], false, false, MOVING_TOLERANCE));
+		return out.stream().map(q -> moved(q, 0, 0)).toArray(BakedQuad[]::new);
+	}
+
+	// ---- cutting ----
+
+	/** Places from 0 to 1 along a face at which it crosses from tile to tile; {@code way} 0 is across, 1 down. */
+	private TreeSet<Float> borders(TpModel.Quad q, int way) {
+		TreeSet<Float> out = new TreeSet<>(List.of(0f, 1f));
+		int to = way == 0 ? 9 : 3;
+		int axis = -1;
+
+		for (int k = 0; k < 3; k++) {
+			// Only edges that lie along an axis; a slanted face stays whole.
+			if (Math.abs(q.pos()[to + k] - q.pos()[k]) > 1e-3f) {
+				axis = axis == -1 ? k : -2;
 			}
 
-			for (TpModel.Quad q : part.quads()) {
-				for (int cz = 0; cz < h; cz++) {
-					for (int cx = 0; cx < w; cx++) {
-						float[] pos = q.pos().clone();
-						float[] uv = q.uv().clone();
+			if (Math.abs(q.pos()[6 + k] - q.pos()[to == 9 ? 3 + k : 9 + k] - q.pos()[to + k] + q.pos()[k]) > 1e-3f) {
+				return out;
+			}
+		}
 
-						if (!clip(pos, uv, q.face(), 0, cx, w) || !clip(pos, uv, q.face(), 2, cz, h)) {
-							continue;
-						}
+		if (axis == 0 || axis == 2) {
+			float a = q.pos()[axis];
+			float d = q.pos()[to + axis] - a;
 
-						// Into the tile, then a quarter turn at a time about its centre.
-						int tx = cx;
-						int tz = cz;
-						int th = h;
-						Direction face = q.face();
+			for (int i = 1; i < (axis == 0 ? this.model.w() : this.model.h()); i++) {
+				float t = (i * ModelBox.UNITS - a) / d;
 
-						for (int i = 0; i < 4; i++) {
-							pos[i * 3] -= cx * 16;
-							pos[i * 3 + 2] -= cz * 16;
-						}
+				if (t > 1e-3f && t < 1 - 1e-3f) {
+					out.add(t);
+				}
+			}
+		}
 
-						for (int t = 0, cw = w; t < turns; t++) {
-							for (int i = 0; i < 4; i++) {
-								float x = pos[i * 3];
-								pos[i * 3] = 16 - pos[i * 3 + 2];
-								pos[i * 3 + 2] = x;
-							}
+		return out;
+	}
 
-							int x = tx;
-							tx = th - 1 - tz;
-							tz = x;
-							int swap = th;
-							th = cw;
-							cw = swap;
-							face = face.getAxis().isHorizontal() ? face.getClockWise() : face;
-						}
+	private void cut(List<BakedQuad> out, TpModel.Quad q, @Nullable Darkness dark, @Nullable Matrix4f posed, boolean tiles, boolean stopped,
+			float tolerance) {
+		TreeSet<Float> across = tiles ? borders(q, 0) : new TreeSet<>(List.of(0f, 1f));
+		TreeSet<Float> down = tiles ? borders(q, 1) : new TreeSet<>(List.of(0f, 1f));
+		Darkness.Field field = dark == null || q.glow() ? null : dark.over(posed == null ? q.pos() : through(posed, q.pos()));
 
-						cells.get(tz * tw + tx).add(bake(pos, uv, new TpModel.Quad(pos, uv, face, q.texture(), q.glow(), q.color(), q.still()), stopped));
+		if (field != null) {
+			refine(field, across, down, tolerance);
+		}
+
+		// Full light does not bend, so the lit texels need one piece, just around
+		// them. A strip at rest has none of its own to stand still with.
+		if (q.light() != null && !(stopped && q.still() != null)) {
+			TextureAtlasSprite lit = this.sprites.apply(q.light());
+			float[] around = q.still() != null ? new float[] {0, 0, 1, 1} : around(lit, q);
+
+			if (around != null) {
+				out.add(piece(q, lit, around[0], around[1], around[2], around[3], null, true, false, LIFT));
+			}
+		}
+
+		Float[] s = across.toArray(Float[]::new);
+		Float[] t = down.toArray(Float[]::new);
+		TextureAtlasSprite base = this.sprites.apply(stopped && q.still() != null ? q.still() : q.texture());
+
+		for (int j = 0; j + 1 < t.length; j++) {
+			for (int i = 0; i + 1 < s.length; i++) {
+				// A face of nothing but glass has no solid side to draw.
+				if (q.glass() == null || shows(base, q, s[i], t[j], s[i + 1], t[j + 1])) {
+					out.add(piece(q, base, s[i], t[j], s[i + 1], t[j + 1], field, q.glow(), false, 0));
+				}
+
+				if (q.glass() != null) {
+					TextureAtlasSprite pane = this.sprites.apply(q.glass());
+
+					if (shows(pane, q, s[i], t[j], s[i + 1], t[j + 1])) {
+						out.add(piece(q, pane, s[i], t[j], s[i + 1], t[j + 1], field, false, true, LIFT));
 					}
 				}
 			}
 		}
-
-		return cells.stream().map(c -> c.toArray(BakedQuad[]::new)).toArray(BakedQuad[][]::new);
 	}
 
-	/**
-	 * Cuts a quad to one tile along an axis, moving UVs with it. The outer tiles
-	 * keep whatever overhangs the footprint. False if nothing is left.
-	 */
-	private static boolean clip(float[] pos, float[] uv, Direction face, int axis, int cell, int cells) {
-		float lo = cell == 0 ? Float.NEGATIVE_INFINITY : cell * 16;
-		float hi = cell == cells - 1 ? Float.POSITIVE_INFINITY : (cell + 1) * 16;
+	/** Cuts all the way across or down, where that helps most, until the light is right to {@code tolerance}. */
+	private static void refine(Darkness.Field f, TreeSet<Float> across, TreeSet<Float> down, float tolerance) {
+		for (int n = 0; n < MOST_CUTS; n++) {
+			float[] worst = worst(f, across, down);
 
-		if (face.getAxis().ordinal() == axis) {
-			// A face on the border belongs to the tile its box is in.
-			float at = pos[axis] - 0.01f * (axis == 0 ? face.getStepX() : face.getStepZ());
-			return at > lo && at < hi;
-		}
-
-		float min = Float.POSITIVE_INFINITY;
-		float max = Float.NEGATIVE_INFINITY;
-		int iMin = 0;
-		int iMax = 0;
-
-		for (int i = 0; i < 4; i++) {
-			float p = pos[i * 3 + axis];
-
-			if (p < min) {
-				min = p;
-				iMin = i;
+			if (worst[0] <= tolerance) {
+				return;
 			}
 
-			if (p > max) {
-				max = p;
-				iMax = i;
+			boolean canAcross = !across.contains(worst[1]);
+			boolean canDown = !down.contains(worst[2]);
+
+			if (!canAcross && !canDown) {
+				return;
 			}
+
+			float byAcross = Float.MAX_VALUE;
+			float byDown = Float.MAX_VALUE;
+
+			if (canAcross) {
+				across.add(worst[1]);
+				byAcross = total(f, across, down);
+				across.remove(worst[1]);
+			}
+
+			if (canDown) {
+				down.add(worst[2]);
+				byDown = total(f, across, down);
+				down.remove(worst[2]);
+			}
+
+			(byAcross <= byDown ? across : down).add(byAcross <= byDown ? worst[1] : worst[2]);
 		}
+	}
 
-		if (max <= lo || min >= hi) {
-			return false;
-		}
+	/** The greatest error, and where across and down it is. */
+	private static float[] worst(Darkness.Field f, TreeSet<Float> across, TreeSet<Float> down) {
+		float[] out = new float[3];
 
-		// The texture runs along this axis in u or in v, never both.
-		int c = 0;
+		for (int j = 0; j < f.h(); j++) {
+			for (int i = 0; i < f.w(); i++) {
+				float s = (i + 0.5f) / f.w();
+				float t = (j + 0.5f) / f.h();
+				float e = error(f, across, down, s, t);
 
-		for (int i = 0; i < 4; i++) {
-			for (int j = 0; j < 4; j++) {
-				if (pos[i * 3 + axis] != pos[j * 3 + axis] && uv[i * 2] == uv[j * 2]) {
-					c = 1;
+				if (e > out[0]) {
+					out[0] = e;
+					out[1] = s;
+					out[2] = t;
 				}
 			}
 		}
 
-		float a = uv[iMin * 2 + c];
-		float b = uv[iMax * 2 + c];
+		return out;
+	}
 
-		for (int i = 0; i < 4; i++) {
-			float p = Math.clamp(pos[i * 3 + axis], lo, hi);
-			pos[i * 3 + axis] = p;
-			uv[i * 2 + c] = a + (b - a) * (p - min) / (max - min);
+	private static float total(Darkness.Field f, TreeSet<Float> across, TreeSet<Float> down) {
+		float sum = 0;
+
+		for (int j = 0; j < f.h(); j++) {
+			for (int i = 0; i < f.w(); i++) {
+				float e = error(f, across, down, (i + 0.5f) / f.w(), (j + 0.5f) / f.h());
+				sum += e * e;
+			}
 		}
 
-		return true;
+		return sum;
+	}
+
+	private static float error(Darkness.Field f, TreeSet<Float> across, TreeSet<Float> down, float s, float t) {
+		float s0 = across.floor(s);
+		float t0 = down.floor(t);
+		Float s1 = across.higher(s);
+		Float t1 = down.higher(t);
+		s1 = s1 == null ? 1f : s1;
+		t1 = t1 == null ? 1f : t1;
+		float x = s1 == s0 ? 0 : (s - s0) / (s1 - s0);
+		float y = t1 == t0 ? 0 : (t - t0) / (t1 - t0);
+		float a = f.at(s0, t0) + (f.at(s1, t0) - f.at(s0, t0)) * x;
+		float b = f.at(s0, t1) + (f.at(s1, t1) - f.at(s0, t1)) * x;
+		return Math.abs(a + (b - a) * y - f.at(s, t));
+	}
+
+	/** The part of a face, 0 to 1 across and down, that holds all texels a sprite has there; null for none. */
+	private static float @Nullable [] around(TextureAtlasSprite sprite, TpModel.Quad q) {
+		SpriteContents c = sprite.contents();
+		int u0 = Math.round(q.uv()[0] * c.width());
+		int v0 = Math.round(q.uv()[1] * c.height());
+		int w = Math.round(q.uv()[6] * c.width()) - u0;
+		int h = Math.round(q.uv()[3] * c.height()) - v0;
+		int[] in = {w, h, 0, 0};
+
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				if (!c.isTransparent(0, u0 + x, v0 + y)) {
+					in[0] = Math.min(in[0], x);
+					in[1] = Math.min(in[1], y);
+					in[2] = Math.max(in[2], x + 1);
+					in[3] = Math.max(in[3], y + 1);
+				}
+			}
+		}
+
+		return in[2] == 0 ? null : new float[] {in[0] / (float) w, in[1] / (float) h, in[2] / (float) w, in[3] / (float) h};
+	}
+
+	/** Whether any texel of a piece of a face is there at all in the first picture of a sprite. */
+	private static boolean shows(TextureAtlasSprite sprite, TpModel.Quad q, float s0, float t0, float s1, float t1) {
+		SpriteContents c = sprite.contents();
+		float u0 = q.uv()[0] + (q.uv()[6] - q.uv()[0]) * s0;
+		float u1 = q.uv()[0] + (q.uv()[6] - q.uv()[0]) * s1;
+		float v0 = q.uv()[1] + (q.uv()[3] - q.uv()[1]) * t0;
+		float v1 = q.uv()[1] + (q.uv()[3] - q.uv()[1]) * t1;
+		int x1 = Math.min(c.width(), (int) Math.ceil(Math.max(u0, u1) * c.width() - 1e-3f));
+		int y1 = Math.min(c.height(), (int) Math.ceil(Math.max(v0, v1) * c.height() - 1e-3f));
+
+		for (int y = Math.max(0, (int) (Math.min(v0, v1) * c.height() + 1e-3f)); y < y1; y++) {
+			for (int x = Math.max(0, (int) (Math.min(u0, u1) * c.width() + 1e-3f)); x < x1; x++) {
+				if (!c.isTransparent(0, x, y)) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/** Part of a face, still in units. */
+	private static BakedQuad piece(TpModel.Quad q, TextureAtlasSprite sprite, float s0, float t0, float s1, float t1, Darkness.@Nullable Field field,
+			boolean glow, boolean glass, float lift) {
+		float[] s = {s0, s0, s1, s1};
+		float[] t = {t0, t1, t1, t0};
+		float[] light = null;
+		int first = 0;
+
+		if (field != null) {
+			light = new float[4];
+
+			for (int i = 0; i < 4; i++) {
+				light[i] = field.at(s[i], t[i]);
+			}
+
+			// Two triangles meet along the line from the first corner to the third: put it where it bends least.
+			float middle = field.at((s0 + s1) / 2, (t0 + t1) / 2);
+			first = Math.abs((light[0] + light[2]) / 2 - middle) <= Math.abs((light[1] + light[3]) / 2 - middle) ? 0 : 1;
+		}
+
+		float[] pos = new float[12];
+		float[] uv = new float[8];
+		float[] turned = light == null ? null : new float[4];
+		float[] n = lift == 0 ? new float[3] : normal(q.pos());
+
+		for (int i = 0; i < 4; i++) {
+			int from = i + first & 3;
+
+			for (int k = 0; k < 3; k++) {
+				pos[i * 3 + k] = blend(q.pos(), 3, k, s[from], t[from]) + n[k] * lift;
+			}
+
+			uv[i * 2] = sprite.getU(blend(q.uv(), 2, 0, s[from], t[from]));
+			uv[i * 2 + 1] = sprite.getV(blend(q.uv(), 2, 1, s[from], t[from]));
+
+			if (light != null) {
+				turned[i] = light[from];
+			}
+		}
+
+		return new BakedQuad(pos, uv, q.face(), glow, sprite.contents().isAnimated(), q.color(), q.still() != null && !glow, turned, glass);
+	}
+
+	/** A value between the four corners, {@code k} of {@code size} to a corner. */
+	private static float blend(float[] v, int size, int k, float s, float t) {
+		float top = v[k] + (v[3 * size + k] - v[k]) * s;
+		float bottom = v[size + k] + (v[2 * size + k] - v[size + k]) * s;
+		return top + (bottom - top) * t;
+	}
+
+	private static float[] normal(float[] p) {
+		// Across the diagonals, so that it holds for faces that are not quite flat.
+		Vector3f n = new Vector3f(p[6] - p[0], p[7] - p[1], p[8] - p[2]).cross(p[9] - p[3], p[10] - p[4], p[11] - p[5]);
+		n = n.lengthSquared() < 1e-9f ? n.set(0, 1, 0) : n.normalize();
+		return new float[] {n.x, n.y, n.z};
+	}
+
+	private static float[] through(Matrix4f m, float[] pos) {
+		float[] out = new float[pos.length];
+		Vector3f p = new Vector3f();
+
+		for (int i = 0; i < pos.length; i += 3) {
+			m.transformPosition(pos[i], pos[i + 1], pos[i + 2], p);
+			out[i] = p.x;
+			out[i + 1] = p.y;
+			out[i + 2] = p.z;
+		}
+
+		return out;
+	}
+
+	// ---- turning ----
+
+	/** From units to blocks, less a corner given in units. */
+	private static BakedQuad moved(BakedQuad q, float x, float z) {
+		float[] pos = new float[12];
+
+		for (int i = 0; i < 4; i++) {
+			pos[i * 3] = (q.pos[i * 3] - x) * BLOCK;
+			pos[i * 3 + 1] = q.pos[i * 3 + 1] * BLOCK;
+			pos[i * 3 + 2] = (q.pos[i * 3 + 2] - z) * BLOCK;
+		}
+
+		return new BakedQuad(pos, q.uv, q.face, q.glow, q.animated, q.color, q.strip, q.light, q.glass);
+	}
+
+	private BakedQuad[][] pose(int shape, int dir, int w, int h) {
+		int half = ModelBox.UNITS / 2;
+		// Exactly 0 or 1 for the main directions, or faces would stray off the grid.
+		float sin = (dir & 3) == 0 ? new int[] {0, 1, 0, -1}[dir >> 2] : (float) Math.sin(dir * Math.PI / 8);
+		float cos = (dir & 3) == 0 ? new int[] {1, 0, -1, 0}[dir >> 2] : (float) Math.cos(dir * Math.PI / 8);
+		List<List<BakedQuad>> cells = new ArrayList<>();
+
+		for (int i = 0; i < w * h; i++) {
+			cells.add(new ArrayList<>());
+		}
+
+		for (BakedQuad q : faces(shape)) {
+			float[] pos = q.pos.clone();
+			float mx = 0;
+			float mz = 0;
+
+			for (int i = 0; i < 4; i++) {
+				float x = pos[i * 3] - this.model.w() * half;
+				float z = pos[i * 3 + 2] - this.model.h() * half;
+				pos[i * 3] = w * half + x * cos - z * sin;
+				pos[i * 3 + 2] = h * half + x * sin + z * cos;
+				mx += pos[i * 3] / 4;
+				mz += pos[i * 3 + 2] / 4;
+			}
+
+			float[] n = normal(pos);
+			// A piece goes to the tile under its middle; one on the border, to the tile its box is in.
+			int cx = Math.clamp((int) Math.floor((mx - n[0] * 0.1f) / ModelBox.UNITS), 0, w - 1);
+			int cz = Math.clamp((int) Math.floor((mz - n[2] * 0.1f) / ModelBox.UNITS), 0, h - 1);
+			BakedQuad turned = new BakedQuad(pos, q.uv, dir == 0 ? q.face : ModelBox.nearest(n[0], n[1], n[2]), q.glow, q.animated, q.color, q.strip, q.light,
+					q.glass);
+			cells.get(cz * w + cx).add(moved(turned, cx * ModelBox.UNITS, cz * ModelBox.UNITS));
+		}
+
+		return cells.stream().map(c -> c.toArray(BakedQuad[]::new)).toArray(BakedQuad[][]::new);
 	}
 }

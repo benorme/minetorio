@@ -1,6 +1,7 @@
 package dev.throughput.world;
 
 import dev.throughput.Names;
+import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
@@ -12,8 +13,10 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -25,7 +28,7 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * Stands in every tile a sim entity covers. It holds no factory state: what is
+ * Stands in every block of the tiles a sim entity covers. It holds no factory state: what is
  * here is always asked of the sim. {@code fill} only picks the collision box,
  * in quarters of a block, so players can walk along belts, and {@code look} the colour seen from afar.
  */
@@ -40,6 +43,17 @@ public final class PartBlock extends Block {
 		registerDefaultState(this.stateDefinition.any().setValue(FILL, 4).setValue(LOOK, Look.plain()));
 	}
 
+	/** The states of one look, by fill less one. */
+	static BlockState[] states(Look look) {
+		BlockState[] out = new BlockState[4];
+
+		for (int i = 0; i < out.length; i++) {
+			out[i] = Throughput.PART.defaultBlockState().setValue(FILL, i + 1).setValue(LOOK, look);
+		}
+
+		return out;
+	}
+
 	@Override
 	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
 		builder.add(FILL, LOOK);
@@ -51,7 +65,7 @@ public final class PartBlock extends Block {
 		int surface = Surfaces.of(level);
 
 		if (player instanceof ServerPlayer server && host != null && surface >= 0) {
-			ChunkData.Entity e = host.at(surface, pos.getX(), pos.getZ());
+			ChunkData.Entity e = host.at(surface, pos);
 			Protos.EntityProto p = e == null ? null : host.protos().entity(e.proto());
 
 			if (p != null && host.mayTouch(server, e.id())) {
@@ -60,6 +74,26 @@ public final class PartBlock extends Block {
 		}
 
 		return surface < 0 ? InteractionResult.PASS : InteractionResult.SUCCESS;
+	}
+
+	/** Picking a machine gives what builds it. */
+	@Override
+	protected ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state, boolean includeData) {
+		SimHost host = SimHost.active();
+		int surface = level instanceof Level l ? Surfaces.of(l) : -1;
+		ChunkData.Entity e = host == null || surface < 0 ? null : host.at(surface, pos);
+
+		if (e != null) {
+			Protos protos = host.protos();
+
+			for (int i = 0; i < protos.items.size(); i++) {
+				if (protos.items.get(i).places() == e.proto()) {
+					return Throughput.stack(protos, i, e.quality(), 1);
+				}
+			}
+		}
+
+		return ItemStack.EMPTY;
 	}
 
 	private record Opener(SimMenu.Target target, Component getDisplayName) implements ExtendedMenuProvider<SimMenu.Target> {
