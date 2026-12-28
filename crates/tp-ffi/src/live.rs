@@ -478,8 +478,8 @@ impl Live {
     fn creatures(&mut self, w: &World, p: &ViewParams, now: u32) {
         let Live { grid, crowd, buf, .. } = self;
         let s = SurfaceId(p.surface);
-        if self.framed + 1 != w.now() {
-            // Changes were missed.
+        // A second frame of the same tick has missed nothing.
+        if self.framed != w.now() && self.framed + 1 != w.now() {
             grid.sections.iter_mut().for_each(|c| c.cache.met = false);
         }
         for (_, c) in w.creature_changes().iter().filter(|c| c.0 == s) {
