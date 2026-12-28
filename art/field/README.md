@@ -356,6 +356,49 @@ What the game must do:
    space for them, a third of a megapixel in all.
 6. On a full belt neighbours overlap by a third, now as before, in one plane. If they flicker, lift every other one by a hair.
 
+## Effects
+
+`python3 art/field/effects.py` draws what flies, burns, smokes and sparks, items 648 to 673 on sheet 47: 26 pictures, a tenth of a megapixel in
+all. `--accept` records them in `effects.json`, `--check` compares with that record, and `art/build.py` puts them into the mod's
+`textures/block/effect`, as it does with the icons. They are decided, not approved.
+
+What holds for all: a texel is there or it is not, so nothing has to be sorted and one draw does for all of them. Both sides are multiples
+of 16, because they lie in the atlas of blocks: one narrower picture would cost every block in the game a mipmap level. 16 texels are a block.
+
+**What flies** lies along its way: across is its width, up is where it flies. The picture leaves room beside the light, so it has to be drawn wider than
+the plain stripe is now. In blocks (these are for `Shots.LOOKS`, where there is a picture):
+
+| picture | half its width | length of a piece | |
+|---|---|---|---|
+| `ray` | .21 | a fifth of its way | the white core is a quarter of the width; let it grow thin as it does |
+| `lightning` | .40 | a fifth of its way | begins and ends in the middle, so its pieces join wherever they stray |
+| `bullet` | .11 | 3 | |
+| `spit` | .25 | 1 | |
+| `flame` | .40 | 1.4 | overlaps its neighbours |
+| `shell` | .30 | 1.2 | |
+| `rocket` | .25 | 1.5 | its flame is in the picture |
+
+What gives its own light: `ray`, `lightning` and `flame` with their hits and muzzles, `bullet` and `bullet-muzzle`, `shell-muzzle`, `shell-hit`, `rocket-hit`, `sparks`. The smoke in those
+is drawn as black soot, so that it does not shine by night. The rest takes the light of its place.
+
+**What faces the camera**: `<name>-muzzle`, `<name>-hit`, `death`, `smoke`, `steam`, `dust`, `sparks`. Square frames, one below another. How long each frame should be there,
+in ticks of the sim: `FACING` in `effects.py`; four for all, as the mod has it now, does as well, but a muzzle flash wants two and the great explosion six. `flame-hit` and `sparks`
+go round without a seam; `flame-hit` serves for any fire. `death` belongs where a creature dies, `shell-hit` is the large explosion and `rocket-hit` the small one.
+The middle of a frame is the middle of what it shows, except for five that stand on something: with `shell-hit`, `rocket-hit`, `spit-hit` and `death` the ground is
+0.3 of their size below the middle, with `flame-hit` 0.44.
+
+**Smoke, steam, dust and sparks of machines.** `gives_off` in `tpmodels/index.json` says for each machine what leaves it, `at` which point of its model in pixels (32 to a
+tile, from the north-west corner of its footprint, to be turned with it), the `size` of a face at first and at last (1 is as drawn), how high it `rise`s in blocks and of
+how many `faces` it is. What to do with it:
+
+1. One record for each source, written when a machine starts or stops, not each frame. The vertex shader does the rest from the clock: face `i` of `n` is at the age
+   `t = fract(clock / life + i / n + the source's own number)`, its frame is `floor(t * frames)`, its height `rise * t^0.85`, and the wind takes it aside with
+   `t^1.4`. One draw for all, by the way of the shots.
+2. A hard limit: 200 sources a view, the nearest sections first, none beyond 64 blocks. At six faces that is 2,400 triangles at the most and nothing on the CPU.
+   A row of a hundred furnaces side by side is one bank of smoke anyway: beyond 32 blocks half the faces do.
+3. `dust` does not climb: it rolls away on all sides, a block or so. `sparks` stay where they are and only turn their pages; draw them while the ram is down.
+4. Only while it works: a machine that stands gives off nothing. That tells from afar what has stopped.
+
 ## Screens: a proposal
 
 `python3 art/field/screens.py` draws sheet 46, items 643 to 647: machine, chest, recipe list with groups, the counts, and
