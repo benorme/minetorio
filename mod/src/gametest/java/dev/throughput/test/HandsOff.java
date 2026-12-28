@@ -8,13 +8,13 @@ import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.sdl.SDLVideo;
 
 /**
- * The window of a test belongs to the test. Whoever sits at the computer can neither type nor click into it, and it does
- * not come before what they are doing: it lies behind all other windows, lets clicks through and never has the focus.
- * {@code -Dthroughput.test.window=front} lets one watch, {@code hidden} shows none at all.
+ * The window of a test belongs to the test. Whoever sits at the computer does not see it, hears nothing of it, and can
+ * neither type nor click into it. Pictures and measured times are the same as with a window that is shown.
+ * {@code -Pwindow=front} lets one watch, {@code behind} puts it behind all other windows. It never has the focus.
  */
 public final class HandsOff {
 	public static final String TITLE = "Test, please do not touch";
-	private static final String HOW = System.getProperty("throughput.test.window", "behind");
+	private static final String HOW = System.getProperty("throughput.test.window", "hidden");
 
 	private HandsOff() {
 	}
