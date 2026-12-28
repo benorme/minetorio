@@ -53,7 +53,10 @@ public final class Protos {
 	public record RecipePart(boolean fluid, int id, long min, long max, double chance) {
 	}
 
-	/** {@code ticks} is at crafting speed 1. */
+	/**
+	 * {@code ticks} is at crafting speed 1. {@code enabled} is what a new game has, not what is
+	 * researched: that is in {@link Part#RECIPES}.
+	 */
 	public record RecipeProto(String name, long categories, int ticks, boolean enabled, boolean hidden, List<RecipePart> in,
 			List<RecipePart> out) {
 	}

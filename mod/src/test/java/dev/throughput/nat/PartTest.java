@@ -55,6 +55,20 @@ class PartTest {
 		w.tick();
 	}
 
+	/** What a new game has and what is open are not the same: one of two locked recipes is researched here. */
+	@Test
+	void recipesOnOffer() throws Exception {
+		try (NativeWorld w = open("recipes.tps")) {
+			Protos p = new Protos(w);
+			EntityDetail bench = first(w, Layout.CLASS_CRAFTER);
+			List<String> open = part(w, bench.entity().id(), Part.RECIPES).stream().map(r -> p.recipes.get(r).name()).toList();
+			assertTrue(open.contains("press-ratchet") && open.contains("string-beads"), open.toString());
+			assertFalse(open.contains("sift-ash"), open.toString());
+			assertFalse(p.recipes.stream().filter(r -> r.name().equals("string-beads")).findFirst().orElseThrow().enabled());
+			assertNull(first(w, Layout.CLASS_CHEST).part(Part.RECIPES));
+		}
+	}
+
 	@Test
 	void combinatorsAndLamps() throws Exception {
 		try (NativeWorld w = open("circuits.tps")) {

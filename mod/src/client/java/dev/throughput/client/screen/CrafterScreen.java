@@ -4,11 +4,11 @@ import dev.throughput.Names;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.world.SimMenu;
 import java.util.List;
-import java.util.stream.IntStream;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
@@ -22,26 +22,19 @@ final class CrafterScreen extends SimScreen {
 		super(menu, inventory, title);
 	}
 
-	private static int[] choices(EntityDetail d, Protos p) {
-		Protos.EntityProto machine = p.entity(d.entity().proto());
-		return IntStream.range(0, p.recipes.size()).filter(i -> {
-			Protos.RecipeProto r = p.recipes.get(i);
-			return machine.makes(r) && r.enabled() && !r.hidden();
-		}).toArray();
-	}
-
 	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
 		Protos.RecipeProto r = d.recipe() < 0 ? null : p.recipes.get(d.recipe());
-		List<Component> tip = r == null ? List.of(Component.literal("Choose a recipe")) : describe(p, r);
+		List<Integer> open = d.part(Part.RECIPES);
+		List<Component> tip = r != null ? describe(p, r) : List.of(Component.literal(open == null ? "It goes by what is put in" : "Choose a recipe"));
 		ui.add(LEFT, TOP, 26, 26, tip.getFirst().getString(), (g, x, y, hot) -> {
 			Style.well(g, x, y, 26, 26);
 			(r == null ? Icons.ADD : Icons.recipe(p, d.recipe())).draw(g, ui.font, x + 5, y + 5);
 
-			if (hot) {
+			if (hot && open != null) {
 				g.outline(x, y, 26, 26, Style.AMBER);
 			}
-		}, b -> ui.open(Picker.recipe(p, choices(d, p), id -> push(Action.setRecipe(this.menu.entity, id, d.recipeQuality())))), tip);
+		}, open == null ? null : b -> ui.open(Picker.recipe(p, open, id -> push(Action.setRecipe(this.menu.entity, id, d.recipeQuality())))), tip);
 		ui.text(LEFT + 32, TOP + 1, r == null ? "No recipe" : Names.of(Names.Kind.RECIPE, r.name()).getString(), Style.TEXT);
 		ui.text(LEFT + 32, TOP + 11, Facts.status(d), Style.stateColor(d));
 		ui.text(LEFT + 32, TOP + 21, energy(d), Style.DIM);

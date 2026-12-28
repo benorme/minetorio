@@ -119,7 +119,7 @@ final class Picker {
 		return none == null ? k : k.withNone(none, () -> then.accept(-1));
 	}
 
-	static Picker recipe(Protos p, int[] choices, IntConsumer then) {
+	static Picker recipe(Protos p, List<Integer> choices, IntConsumer then) {
 		Picker k = new Picker("Choose a recipe");
 
 		for (int id : choices) {
