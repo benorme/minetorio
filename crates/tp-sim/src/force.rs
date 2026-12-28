@@ -30,6 +30,9 @@ state_struct! {
         pub ammo_damage: Vec<(u8, i32)>,
         pub shooting_speed: Vec<(u8, i32)>,
         pub turret_damage: Vec<(EntityProtoId, i32)>,
+        pub artillery_range: i32,
+        /// See `ActionKind::SetRebuild`; it starts out on with this.
+        pub rebuild: bool,
     }
 }
 
@@ -62,6 +65,8 @@ impl Bonuses {
             TechEffect::AmmoDamage { category, bp } => add_to(&mut self.ammo_damage, category, bp),
             TechEffect::ShootingSpeed { category, bp } => add_to(&mut self.shooting_speed, category, bp),
             TechEffect::TurretDamage { turret, bp } => add_to(&mut self.turret_damage, turret, bp),
+            TechEffect::ArtilleryRange { bp } => self.artillery_range += bp,
+            TechEffect::RebuildLosses {} => self.rebuild = true,
         }
     }
 }

@@ -474,7 +474,7 @@ impl Reference {
         let c = self.chunks.get_mut(&at).unwrap();
         if land.trees > 0 {
             have -= have.min(land.trees as u64 * land.per_tree * 64);
-            if have >= s.tree_min {
+            if land.tender > 0 && have >= s.tree_min {
                 c.wear += have.min(s.tree_max);
                 let mut count = 0;
                 while c.wear >= s.tree_damage {

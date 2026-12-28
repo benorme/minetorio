@@ -67,15 +67,25 @@ impl WorldBuilder {
         }
         self.count(body.is_some());
     }
-    /// A resting creature, and the nest that keeps it. False if the prototype is
-    /// not a creature.
-    pub fn creature(&mut self, proto: EntityProtoId, s: SurfaceId, f: ForceId, pos: Pos, nest: Option<EntityId>) -> bool {
+    /// A resting creature, and the nest that keeps it. `None` if the prototype
+    /// is not a creature.
+    pub fn creature(&mut self, proto: EntityProtoId, s: SurfaceId, f: ForceId, pos: Pos, nest: Option<EntityId>) -> Option<BodyId> {
         let known = |e: &EntityId| matches!(self.w.ents.locate(*e), Some((Class::Nest, _)));
         let home = nest.filter(known).map(|e| self.w.combat.bodies[&e]);
         let ok = s.idx() < self.w.surfaces.len() && f.idx() < MAX_FORCES && home.is_some() == nest.is_some();
-        let ok = ok && self.w.add_creature(proto, s, f, pos, home).is_some();
-        self.count(ok);
-        ok
+        let made = ok.then(|| self.w.add_creature(proto, s, f, pos, home)).flatten();
+        self.count(made.is_some());
+        made
+    }
+    /// Creatures without a nest that make one party: gathering around `at`, or on
+    /// their way to a chunk to attack or (`settle`) to build a nest there.
+    pub fn party(&mut self, members: &[BodyId], at: Pos, goal: Option<(i32, i32)>, settle: bool) {
+        self.w.combat.core.restore_group(members, at, goal.map(|(x, y)| Pos::new(x, y)), settle);
+    }
+    /// Health a creature has left, 0..1.
+    pub fn creature_health(&mut self, body: BodyId, share: f64) {
+        let full = self.w.combat.core.max_health(body);
+        self.w.combat.core.set_health(body, units(share.min(1.0), full).min(full));
     }
     pub fn turret(&mut self, id: EntityId, t: TurretSetup) {
         let Some(i) = self.w.turret_row(id) else { return self.count(false) };
@@ -97,8 +107,8 @@ impl WorldBuilder {
         }
     }
     /// Health that is left of a damaged entity, 0..1. `finish`
-    /// asks for its repair.
-    pub fn health(&mut self, id: EntityId, share: f64) {
+    /// asks for its repair. False if nothing can hurt such an entity.
+    pub fn health(&mut self, id: EntityId, share: f64) -> bool {
         let body = self.w.enter_body(id);
         if let Some(b) = body {
             let full = self.w.combat.core.max_health(b);
@@ -107,7 +117,7 @@ impl WorldBuilder {
                 self.w.hurt(id);
             }
         }
-        self.count(body.is_some());
+        body.is_some()
     }
     /// A gate that stands open. It closes by itself.
     pub fn gate_open(&mut self, id: EntityId) {
@@ -132,7 +142,7 @@ impl WorldBuilder {
             Some((Class::Tree, i)) => i,
             _ => return self.count(false),
         };
-        let EntityData::Tree { stages } = self.w.protos.entities[self.w.ents.info(id).expect("located").proto.idx()].data else { return };
+        let EntityData::Tree { stages, .. } = self.w.protos.entities[self.w.ents.info(id).expect("located").proto.idx()].data else { return };
         self.w.combat.trees[i].stage = stage.min(stages.saturating_sub(1));
     }
     /// The slot role of magazines, for `WorldBuilder::slot`.

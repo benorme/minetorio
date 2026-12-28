@@ -352,7 +352,7 @@ fn fluid_turrets_drink_from_the_pipes() {
     let duct = b.entity(info(&b, "duct", -1, 1, 1, US)).unwrap();
     b.segment(duct, 0, FluidId(0), 3 * proto::FLUID_ONE, 1500);
     let nipper = b.protos().entity("zzz-gnasher").unwrap();
-    assert!(b.creature(nipper, S, HIVE, Pos::from_tile(10, 0), None));
+    assert!(b.creature(nipper, S, HIVE, Pos::from_tile(10, 0), None).is_some());
     let (mut w, ignored) = b.finish_counted();
     assert_eq!((ignored, w.open_joints()), (0, 0));
     let have = |w: &World| w.fluid_view(duct, 0).unwrap().total;
@@ -523,7 +523,7 @@ fn built_and_played_worlds_are_the_same() {
         b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap();
     }
     b.pollution(S, 1, 0, 90.0);
-    assert!(b.creature(nipper, S, HIVE, Pos::from_tile(60, 0), None));
+    assert!(b.creature(nipper, S, HIVE, Pos::from_tile(60, 0), None).is_some());
     let (mut w, ignored) = b.finish_counted();
     assert_eq!(ignored, 0);
     // The worm covers the chest that was there and the one built later.
@@ -557,14 +557,14 @@ fn a_saved_state_is_put_back() {
     let nest = put(&mut b, "zzz-burrow", 100, 0, HIVE);
     b.nest(nest, 3.0, Some(50));
     let nipper = protos.entity("zzz-nipper").unwrap();
-    (0..4).for_each(|i| assert!(b.creature(nipper, S, HIVE, Pos::from_tile(100 + i, 10), Some(nest))));
+    (0..4).for_each(|i| assert!(b.creature(nipper, S, HIVE, Pos::from_tile(100 + i, 10), Some(nest)).is_some()));
     let gun = put(&mut b, "zzz-popper", 0, 0, US);
     b.slot(gun, role::AMMO, 0, ItemStack { item: item("zzz-pellets"), quality: QualityId(0), count: 7 });
     b.turret(gun, TurretSetup { loaded: Some((item("zzz-pellets"), 3)), aim: Some(1234), ..Default::default() });
     let wall = put(&mut b, "zzz-wall", 5, 0, US);
-    b.health(wall, 0.5);
+    assert!(b.health(wall, 0.5));
     let bench = put(&mut b, "bench-mid", 10, 0, US);
-    b.health(bench, 0.25);
+    assert!(b.health(bench, 0.25));
     let gate = put(&mut b, "zzz-gate", 6, 0, US);
     b.gate_open(gate);
     let radar = put(&mut b, "zzz-radar", 0, 10, US);
@@ -625,7 +625,7 @@ fn a_quiet_front_costs_nothing() {
         let (x, y) = (1000 + i % 80 * 12, i / 80 * 14);
         let nest = put(&mut b, "zzz-burrow", x, y, HIVE);
         // Full nests.
-        (0..6).for_each(|k| assert!(b.creature(gnasher, S, HIVE, Pos::from_tile(x + k, y + 7), Some(nest))));
+        (0..6).for_each(|k| assert!(b.creature(gnasher, S, HIVE, Pos::from_tile(x + k, y + 7), Some(nest)).is_some()));
     }
     for i in 0..9000 {
         put(&mut b, ["zzz-popper", "zzz-lamp"][i as usize % 2], i % 200 * 3, i / 200 * 4, US);
@@ -764,4 +764,136 @@ fn shots_go_off_and_land_in_the_tick_they_are_due() {
         due = left;
     }
     assert!(fired > 5 && landed > 2, "{fired} {landed}");
+}
+
+/// A builder on open ground with a hive, and a way to place things.
+fn field(evolution: f64) -> (WorldBuilder, impl Fn(&mut WorldBuilder, &str, i32, i32, ForceId) -> EntityId) {
+    let protos = std::sync::Arc::new(protos());
+    let mut b = WorldBuilder::new(protos.clone(), 5);
+    b.surface("", Pos::default(), Day::default());
+    b.free_power(S);
+    b.hive(HIVE, evolution);
+    let put = move |b: &mut WorldBuilder, n: &str, x: i32, y: i32, force| {
+        let proto = protos.entity(n).unwrap();
+        let w = protos.entities[proto.idx()].w as i32;
+        let pos = Pos::new(x * FX + w * FX / 2, y * FX + w * FX / 2);
+        b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap()
+    };
+    (b, put)
+}
+
+#[test]
+fn artillery_shells_nests_from_afar_and_farther_with_research() {
+    let run = |range: i32| {
+        let (mut b, put) = field(0.0);
+        let gun = put(&mut b, "zzz-mortar", 0, 0, US);
+        let shell = b.protos().item("zzz-shell").unwrap();
+        b.slot(gun, role::AMMO, 0, ItemStack { item: shell, quality: QualityId(0), count: 40 });
+        b.force(US).bonuses.artillery_range = range;
+        // Too near, in range, and in range only with research.
+        let nests = [12, 50, 90].map(|x| put(&mut b, "zzz-burrow", x, 0, HIVE));
+        // Creatures are none of its business; walls beside a nest are hit.
+        let nipper = b.protos().entity("zzz-nipper").unwrap();
+        assert!(b.creature(nipper, S, HIVE, Pos::from_tile(30, 20), None).is_some());
+        let wall = put(&mut b, "zzz-wall", 48, 2, US);
+        let (mut w, ignored) = b.finish_counted();
+        assert_eq!(ignored, 0);
+        let (mut flights, mut longest) = (0, 0);
+        for _ in 0..3000 {
+            w.tick();
+            w.visit_shots(S, TileRect { x0: -5, y0: -5, w: 120, h: 30 }, |f| {
+                flights += 1;
+                longest = longest.max((f.to.x - f.from.x) / FX);
+            });
+        }
+        assert_eq!(hash_after(&w, 50), hash_after(&w, 50));
+        let stands = nests.map(|n| w.entities().info(n).is_some());
+        (stands, w.entities().info(wall).is_some(), flights > 0, longest)
+    };
+    let (stands, wall, flew, longest) = run(0);
+    assert_eq!((stands, wall, flew), ([true, false, true], false, true));
+    assert!((48..=54).contains(&longest), "{longest}");
+    let (stands, _, _, longest) = run(6000);
+    assert_eq!(stands, [true, false, false]);
+    assert!((88..=95).contains(&longest), "{longest}");
+}
+
+#[test]
+fn a_rebuilt_turret_has_its_settings_again() {
+    let mut d = site();
+    d.build("zz-nest", 10, 0);
+    d.build("zz-bin-offer", 8, 0);
+    let gun = popper(&mut d, 0, 0, 1);
+    let (port, bin) = (d.at(10, 0), d.at(8, 0));
+    d.put(port, role::ROBOTS, "zz-mason", 2);
+    d.put(bin, role::MAIN, "zzz-popper", 3);
+    d.act(ActionKind::SetRebuild { force: US, on: true });
+    let targets = vec![d.world.protos().entity("zzz-gnasher").unwrap()];
+    d.act(ActionKind::SetPriority { entity: gun, targets: targets.clone(), only: true });
+    let control = Control { gated: true, when: tp_circuit_condition(&d), ..Default::default() };
+    d.act(ActionKind::SetControl { entity: gun, control: control.clone() });
+    d.act(ActionKind::DebugDamage { entity: gun, kind: 0, amount: 10_000 });
+    d.run(1);
+    assert_eq!(d.world.entity_at(S, 0, 0), None);
+    assert_eq!(hash_after(&d.world, 200), hash_after(&d.world, 200));
+    d.run(1500);
+    let new = d.at(0, 0);
+    assert!(new != gun);
+    assert_eq!(d.world.turret_priority(new), Some((&targets[..], true)));
+    assert_eq!(d.world.control(new), Some(&control));
+    no_rejects(&d.events());
+}
+
+#[test]
+fn parties_go_on_where_they_were() {
+    let (mut b, put) = field(0.0);
+    let crate_ = put(&mut b, "crate", 140, 5, US);
+    let nipper = b.protos().entity("zzz-nipper").unwrap();
+    let mut pack = |x: i32| -> Vec<BodyId> { (0..4).map(|i| b.creature(nipper, S, HIVE, Pos::from_tile(x + i, 5), None).unwrap()).collect() };
+    let (raid, settlers, idle) = (pack(20), pack(-100), pack(300));
+    b.party(&raid, Pos::from_tile(20, 5), Some((4, 0)), false);
+    b.party(&settlers, Pos::from_tile(-100, 5), Some((-8, 0)), true);
+    b.party(&idle, Pos::from_tile(300, 5), None, false);
+    // Settlers need ground they know.
+    let turf = b.protos().tile("turf").unwrap();
+    b.tiles(S, -8, 0, &[turf; 1024]);
+    let mut w = b.finish();
+    w.tick();
+    assert_eq!(w.combat().counts().groups, 3);
+    assert_eq!(hash_after(&w, 300), hash_after(&w, 300));
+    let mut events = vec![];
+    for _ in 0..4000 {
+        w.tick();
+        w.drain_events(&mut events);
+    }
+    assert!(w.entities().info(crate_).is_none(), "the raid came to its chunk and found it");
+    let founded = events.iter().filter(|e| matches!(e, Event::EntityBuilt { pos, .. } if pos.chunk() == (-8, 0))).count();
+    assert!(founded > 0);
+}
+
+#[test]
+fn bare_trees_clean_no_more_air() {
+    let run = |stage: Option<u8>| {
+        let mut p = protos();
+        p.entities.edit("zzz-fir", |e| e.data = proto::EntityData::Tree { stages: 3, dies: false });
+        let mut b = WorldBuilder::new(std::sync::Arc::new(p), 5);
+        b.surface("", Pos::default(), Day::default());
+        let proto = b.protos().entity("zzz-fir").unwrap();
+        for i in 0..5 {
+            let pos = Pos::new(i * FX + FX / 2, FX / 2);
+            let id = b.entity(EntityInfo { pos, proto, surface: S, dir: Dir::N, quality: QualityId(0), force: WILD }).unwrap();
+            stage.into_iter().for_each(|s| b.tree(id, s));
+        }
+        b.pollution(S, 0, 0, 50_000.0);
+        let mut w = b.finish();
+        (0..64 * 40).for_each(|_| w.tick());
+        let stages: Vec<_> = (0..5).map(|i| w.tree_stage(EntityId(i))).collect();
+        (stages, w.combat().pollution_totals().absorbed / POLLUTION)
+    };
+    let (stages, clean) = run(Some(2));
+    assert_eq!((stages, clean), (vec![Some(2); 5], 0));
+    // Ten steps are left in five sound trees, at ten units each.
+    let (stages, clean) = run(None);
+    assert_eq!(stages, vec![Some(2); 5]);
+    assert!((100..=130).contains(&clean), "{clean}");
 }

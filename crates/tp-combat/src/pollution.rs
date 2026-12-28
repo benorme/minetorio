@@ -74,6 +74,7 @@ impl Combat {
             tiles: 0,
             trees: 0,
             per_tree: 0,
+            tender: 0,
             wear: 0,
             listed: false,
             near: [0; 4],
@@ -155,6 +156,12 @@ impl Combat {
         let (now, set) = (self.now, self.settings);
         let half = (now / PERIOD) as usize & 1;
         let c = &mut self.chunks[i as usize];
+        // Emission may have come and gone since it was listed. A loaded game
+        // does not list such a chunk, so nothing may be noted down here.
+        if !c.active() {
+            c.listed = false;
+            return false;
+        }
         if !c.known {
             c.learn(q.land(SurfaceId(c.surface), c.at.x, c.at.y));
         }
@@ -176,7 +183,7 @@ impl Combat {
             let eaten = amount.min((c.trees as u64).saturating_mul(c.per_tree).saturating_mul(PERIOD));
             amount -= eaten;
             self.absorbed += eaten;
-            if amount >= set.tree_min && set.tree_damage > 0 {
+            if c.tender > 0 && amount >= set.tree_min && set.tree_damage > 0 {
                 c.wear += amount.min(set.tree_max);
                 hurt = (c.wear / set.tree_damage) as u32;
                 c.wear %= set.tree_damage;
@@ -272,6 +279,6 @@ impl Combat {
 
 impl Chunk {
     fn learn(&mut self, l: Land) {
-        (self.known, self.tiles, self.trees, self.per_tree) = (true, l.tiles, l.trees, l.per_tree);
+        (self.known, self.tiles, self.trees, self.per_tree, self.tender) = (true, l.tiles, l.trees, l.per_tree, l.tender);
     }
 }

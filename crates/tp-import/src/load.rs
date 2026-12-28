@@ -10,6 +10,8 @@ mod robots;
 mod rail;
 // --- space ---
 pub(crate) mod space;
+// --- combat ---
+mod combat;
 
 use crate::bundle::*;
 use crate::model::*;
@@ -173,6 +175,7 @@ pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
         robots: Default::default(),
         rail: rail::Railway::default(),
         space: Default::default(),
+        fights: Default::default(), // combat
         summary: ImportSummary::default(),
     };
     b.rail.tick = bundle.tick;
@@ -185,6 +188,7 @@ pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
     })?;
     // Players who join later are on the side of the one who built all this.
     b.b.default_force(home);
+    b.combat_begin()?;
     bundle.read(OnBadLine::Stop, &mut Mapper(&mut b))?;
     Ok(b.finish())
 }
@@ -250,6 +254,8 @@ struct Builder<'n> {
     rail: rail::Railway,
     // --- space ---
     space: space::Travels,
+    // --- combat ---
+    fights: combat::Fights,
     summary: ImportSummary,
 }
 
@@ -301,6 +307,7 @@ impl Builder<'_> {
         match (self.cur.class, name) {
             (Live::Chest, "logistic_container_trash") => return Some(role::TRASH),
             (Live::Roboport, "roboport_material") => return Some(role::MAIN),
+            (Live::Turret, "turret_ammo" | "artillery_turret_ammo") => return Some(role::AMMO), // combat
             _ => {}
         }
         use Live::*;
@@ -345,6 +352,7 @@ impl Builder<'_> {
         self.units.sort_unstable();
         self.finish_space(); // space
         self.finish_flying(&ghosts); // robots
+        self.finish_fights(); // combat
         for (a, b) in std::mem::take(&mut self.wires) {
             if let (Some(a), Some(b)) = (find(&self.units, a), find(&self.units, b)) {
                 self.b.wire(a, b);
@@ -392,7 +400,7 @@ impl Sink for Builder<'_> {
     }
     fn ground(&mut self, c: &TileChunk) -> Take {
         self.b.tiles(self.surface, c.cx, c.cy, &c.tiles);
-        if c.pollution > 0.0 {
+        if c.pollution > 0.0 && !self.combat_pollution(c) {
             self.summary.wait("polluted chunks");
         }
         if !c.hidden.is_empty() {
@@ -426,7 +434,7 @@ impl Sink for Builder<'_> {
         if self.kind() == "entity-ghost" {
             self.circuit_wires.markers.push(p.unit);
         }
-        if self.robots_place(p, info) || self.rail_place(p, info, class) || self.space_place_entity(p) {
+        if self.combat_place(p, info) || self.robots_place(p, info) || self.rail_place(p, info, class) || self.space_place_entity(p) {
             return Ok(());
         }
         match self.b.entity(info) {
@@ -446,7 +454,7 @@ impl Sink for Builder<'_> {
                 *self.summary.refused.entry(what).or_default() += 1;
             }
         }
-        if p.health.is_some() {
+        if p.health.is_some_and(|h| !self.combat_health(h)) {
             self.summary.wait("damage");
         }
         if p.to_be_deconstructed {
@@ -456,7 +464,7 @@ impl Sink for Builder<'_> {
         if let Some(id) = self.cur.id.filter(|_| p.mirrored && self.has_boxes()) {
             self.b.mirrored(id);
         }
-        if p.orientation != p.dir.0 as u16 * 4096 {
+        if p.orientation != p.dir.0 as u16 * 4096 && class != Live::Turret {
             self.summary.wait("odd-angle orientations");
         }
         Ok(())
@@ -481,7 +489,12 @@ impl Sink for Builder<'_> {
         }
         let place = self.cur.id.zip(self.role(&inv.name));
         let place = place.and_then(|(id, r)| Some((id, r, self.slot(r, row)?)));
-        let ok = place.is_some_and(|(id, r, slot)| self.b.slot(id, r, slot, row.stack()));
+        // --- combat ---
+        let mut stack = row.stack();
+        if place.is_some_and(|p| p.1 == role::AMMO) {
+            stack.count = self.combat_magazine(row);
+        }
+        let ok = place.is_some_and(|(id, r, slot)| self.b.slot(id, r, slot, stack));
         if !ok {
             let holder = format!("{}: {}", self.kind(), &*inv.name);
             self.summary.wait_items(holder, row.count);
@@ -493,7 +506,7 @@ impl Sink for Builder<'_> {
             let power = p.qualities[row.quality.idx()].power;
             self.cur.modules.add(&p.items[row.item.idx()].module.at_quality(power));
         }
-        if row.extra.is_some() {
+        if row.extra.is_some() && self.cur.class != Live::Turret {
             self.summary.wait("stack details (wear, partial magazines, contents)");
         }
         Ok(())
@@ -740,9 +753,13 @@ impl Sink for Builder<'_> {
     }
     fn special(&mut self, _: u64, e: &Entity<'_>) -> Take {
         if let Class::Circuit(d) = &e.class {
+            if self.cur.class == Live::Radar {
+                self.combat_radar(d.radar_scan_progress.unwrap_or(0.0)); // combat
+                return Ok(());
+            }
             return self.set_device(e, d);
         }
-        if self.robots_ghost(e) || self.space_special(e) {
+        if self.robots_ghost(e) || self.space_special(e) || self.combat_state(e) {
             return Ok(());
         }
         self.summary.wait(format!("state: {}", self.kind()));
@@ -766,7 +783,12 @@ impl Sink for Builder<'_> {
             robot_speed: effect_bp(f.worker_robots_speed_modifier),
             robot_cargo: whole(f.worker_robots_storage_bonus),
             recipe_productivity: f.recipe_productivity.iter().map(|(r, v)| (*r, effect_bp(*v))).collect(),
-            ..Default::default() // combat: damage and shooting speed
+            // --- combat ---
+            ammo_damage: f.ammo_damage_modifiers.iter().map(|(c, v)| (c.0 as u8, effect_bp(*v))).collect(),
+            shooting_speed: f.gun_speed_modifiers.iter().map(|(c, v)| (c.0 as u8, effect_bp(*v))).collect(),
+            turret_damage: f.turret_attack_modifiers.iter().map(|(t, v)| (*t, effect_bp(*v))).collect(),
+            artillery_range: effect_bp(f.artillery_range_modifier),
+            rebuild: f.create_ghost_on_entity_death,
         };
         for (t, state) in f.technologies.iter().filter(|t| t.0.is_some()) {
             let p = &protos.techs[t.idx()];
@@ -781,7 +803,9 @@ impl Sink for Builder<'_> {
         to.current = f.current_research;
         to.queue = f.research_queue.iter().copied().filter(|t| *t != f.current_research).collect();
         let evolved = f.surfaces.iter().filter(|s| s.1.evolution > 0.0).count();
-        self.summary.wait_n("surfaces with evolution, per force", evolved);
+        if protos.combat.bodies.is_empty() {
+            self.summary.wait_n("surfaces with evolution, per force", evolved);
+        }
         Ok(())
     }
     fn train(&mut self, t: &Train<'_>) -> Take {
@@ -807,14 +831,21 @@ impl Sink for Builder<'_> {
 
     // --- combat: counted until it is here ---
     fn creature(&mut self, _: u64, c: &Conduct) -> Take {
+        if self.combat_creature(c) {
+            return Ok(());
+        }
         self.wait(match (c.group, c.nest) {
             (Some(_), _) => "creatures in a group",
             (None, Some(_)) => "creatures at their nest",
             (None, None) => "creatures on their own",
         })
     }
-    fn unit_group(&mut self, _: &UnitGroup) -> Take {
-        self.wait("creature groups")
+    fn unit_group(&mut self, g: &UnitGroup) -> Take {
+        if self.combat_party(g) { Ok(()) } else { self.wait("creature groups") }
+    }
+    fn tree(&mut self, stage: u32) -> Take {
+        self.combat_tree(stage);
+        Ok(())
     }
     // --- space ---
     fn movement(&mut self, _: u64, v: Velocity) -> Take {
@@ -838,10 +869,8 @@ impl Sink for Builder<'_> {
         // Follows from the sections of hubs and landing pads; `verify` compares.
         Ok(())
     }
-    fn combat(&mut self, c: &Combat<'_>) -> Take {
-        self.summary.wait_n("combat numbers: entities", c.entities.len());
-        self.summary.wait_n("combat numbers: ammunition, guns, capsules", c.items.len());
-        self.summary.wait_n("combat numbers: effects", c.effects.len());
+    fn combat(&mut self, _: &Combat<'_>) -> Take {
+        // In the prototypes since the bundle was opened, like the map rules.
         Ok(())
     }
     fn space(&mut self, _: &SpaceMap<'_>) -> Take {
@@ -850,7 +879,10 @@ impl Sink for Builder<'_> {
     }
     fn rules(&mut self, r: &Rules) -> Take {
         self.space_rules(r); // space
-        self.wait("map rules (pollution, evolution, expansion, groups)")
+        if self.names.protos.combat.bodies.is_empty() {
+            return self.wait("map rules (pollution, evolution, expansion, groups)");
+        }
+        Ok(())
     }
 
     fn player(&mut self, p: &Player<'_>) -> Take {
