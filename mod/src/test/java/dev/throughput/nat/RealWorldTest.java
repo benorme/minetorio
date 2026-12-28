@@ -191,7 +191,9 @@ class RealWorldTest {
 				a.tick();
 			}
 
-			a.save(copy);
+			try (NativeWorld.Copy c = a.copy()) {
+				c.write(copy);
+			}
 
 			try (NativeWorld b = NativeWorld.load(copy)) {
 				for (int i = 0; i < 100; i++) {

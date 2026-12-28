@@ -84,7 +84,7 @@ pub use lab::{LabState, LabView};
 pub use proto::{Prototypes, ResourceId, TechId};
 pub use surface::Day;
 pub use timing::{Stage, StageTimes};
-pub use world::World;
+pub use world::{World, WorldCopy};
 // --- fluids ---
 pub use heat::ReactorView;
 pub use plumbing::{FluidView, HeatProto, Plumbing};

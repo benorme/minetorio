@@ -268,7 +268,7 @@ public final class Throughput implements ModInitializer {
 			SimHost host = SimHost.active();
 
 			if (host != null) {
-				host.save();
+				host.save(flush);
 			}
 		});
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> SimHost.shutdown());

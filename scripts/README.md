@@ -20,6 +20,7 @@ folder named below it.
 | import | What became of the save. Refused entities, spilled items or ignored references give a warning. |
 | determinism | The imported world run twice for `--ticks` ticks ends in the same state hash. |
 | ten minutes | What every surface made in ten minutes, against the real game: no figure is further off than when the marks were set, neither below nor above. `ten-minutes.log` lists what moved. Skipped without a recording. |
+| small scenes | Small factories built in the real game and here (`bench/README.md`): no figure that agreed differs now, none is further off than when the marks were set. `scenes.log` lists what differs. Skipped without recordings. |
 | bench | Time of a whole tick. A warning if the load average is above half the cores: then do not compare the numbers. |
 | java tests | The mod's unit tests, not the in-game ones. `--java` |
 | art | Every design is what the owner approved or what was decided, by `art/field/approved.json` and the approved files; a changed one fails, by name. The generated art on disk is what `art/build.py` makes. `--art` |
@@ -44,6 +45,8 @@ Notes:
 A short run hides a stall, because what lies on the belts feeds the machines for minutes.
 This compares ten minutes, by surface and by what was made, with the game's own statistics.
 The recording and the marks lie in `local/ten-minutes` and never enter the repository.
+It also fails if an arm stands for the last 1,800 ticks with something in hand for a machine that
+is not full of its own product. The game has none of these; each is a machine locked up for good.
 When something came closer to the game, take the run as the new marks with `--set`, so that
 it cannot be lost again. Run it before a merge that touches machines, arms, belts, pipes or trains.
 
@@ -113,3 +116,10 @@ to run on a busy machine. Compare two builds in turns, and note the load.
 Without a property the ordinary tests run. `-Ponly` names those that should; `-Pland` adds the
 landscape test, which takes pictures of every planet and checks shores, buckets, landfill, a
 pump, trees, and the height maps, also after digging and after loading the save again.
+
+# On a cloud machine
+
+    scripts/cloud_setup.sh
+
+Brings a fresh Linux machine to where the tests, the mod's build and the game without a screen run, in two to three
+minutes. What works there and what does not: `docs/CLOUD.md`.

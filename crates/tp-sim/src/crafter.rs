@@ -197,7 +197,7 @@ fn deposit(slots: &mut [Slot], hint: usize, item: ItemId, quality: QualityId, co
 
 /// Quality of one product: a first step at `chance`, then further steps at each
 /// quality's own chain chance.
-fn roll_quality(p: &Table<QualityProto>, rng: &mut Rng, from: QualityId, chance: u16) -> QualityId {
+pub(crate) fn roll_quality(p: &Table<QualityProto>, rng: &mut Rng, from: QualityId, chance: u16) -> QualityId {
     let q = &p[from.idx()];
     let first = (q.next_chance as u128 * chance as u128 / BP as u128) as u64;
     if q.next.is_none() || rng.next_u32() as u64 >= first {
@@ -749,7 +749,9 @@ impl World {
                 let want = f.amount * tune::FLUID_INPUT_CRAFTS.max(h.overload as u64);
                 !pipes.draw_in(tap, f, &mut fluids.data[fin + k], f.amount, want, World::passage_time(h.job.length()))
             };
-            if r.fluids_in.iter().enumerate().any(&mut short) {
+            // All of them, for each of its boxes fills by itself: a machine that
+            // is short of two fluids would else stand in line for one of them only.
+            if r.fluids_in.iter().enumerate().filter(|&f| short(f)).count() > 0 {
                 break 'check Some((WaitIngredients, None));
             }
             if h.flags & BURNER != 0 {
@@ -1027,6 +1029,10 @@ impl World {
         (h.fluids as usize, n)
     }
 
+    /// Whether so much of its product lies in it that arms bring it nothing.
+    pub fn crafter_is_backed_up(&self, id: EntityId) -> bool {
+        self.crafter_row(id).is_some_and(|i| self.crafter_backed_up(i))
+    }
     pub fn crafter_view(&self, id: EntityId) -> Option<CrafterView> {
         let i = self.crafter_row(id)?;
         let h = &self.crafters.hot[i];

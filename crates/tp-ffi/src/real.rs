@@ -1,6 +1,6 @@
 //! The real backend: a `tp_sim::World`.
 
-use crate::backend::{Core, Telling, ViewParams};
+use crate::backend::{Core, SaveCopy, Telling, ViewParams};
 use crate::detail::detail;
 use crate::encode::*;
 use crate::layout::*;
@@ -375,7 +375,8 @@ impl Core for Real {
         self.world.checksum()
     }
 
-    fn save(&self, undrained: &[Event]) -> Vec<u8> {
-        self.world.save_with_events(undrained)
+    fn copy(&self, undrained: &[Event]) -> SaveCopy {
+        let copy = self.world.copy(undrained);
+        Box::new(move |f| copy.write(f))
     }
 }

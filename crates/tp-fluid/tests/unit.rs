@@ -11,7 +11,7 @@ fn spec(capacity: u64) -> NodeSpec {
 }
 
 fn pump(rate: u64) -> PumpSpec {
-    PumpSpec { rate, filter: FluidId::NONE, scaled: false }
+    PumpSpec { rate, filter: FluidId::NONE, sizes: [0; 2] }
 }
 
 fn line(f: &mut Fluids, n: usize, capacity: u64) -> Vec<NodeId> {
@@ -160,10 +160,15 @@ fn pumps_follow_their_clock() {
     assert_eq!(amount(&f, b), 375);
     f.tick(|_| 0);
     assert_eq!((f.pump_moved(p), f.active()), (0, 1));
-    f.set_pump(p, PumpSpec { scaled: true, ..pump(1 << 20) });
-    let full = amount(&f, a);
-    f.tick(|_| CLOCK_ONE);
-    assert_eq!(f.pump_moved(p), full.div_ceil(1 << 10));
+    // Its own box counts towards the pipe it draws from, or the one it fills.
+    let (full, room) = (amount(&f, a), (1 << 30) - amount(&f, b));
+    for (sizes, level) in [([1 << 20, 0], full), ([0, 1 << 20], room)] {
+        f.set_contents(f.segment(a), BRINE, full, 0);
+        f.set_contents(f.segment(b), BRINE, (1 << 30) - room, 0);
+        f.set_pump(p, PumpSpec { sizes, ..pump(1 << 30) });
+        f.tick(|_| CLOCK_ONE);
+        assert_eq!(f.pump_moved(p), (level * 4 / 5) >> 10);
+    }
 }
 
 #[test]
@@ -284,7 +289,7 @@ fn pumps_tell_when_they_start_and_stop() {
     let mut f = Fluids::new();
     let node = |f: &mut Fluids| f.add_node(NodeSpec { capacity: 100, filter: FluidId::NONE, tiles: [0, 0, 1, 1], max_extent: 9 });
     let (a, b) = (node(&mut f), node(&mut f));
-    f.add_pump(a, b, PumpSpec { rate: 30, filter: FluidId::NONE, scaled: false }, 7);
+    f.add_pump(a, b, PumpSpec { rate: 30, filter: FluidId::NONE, sizes: [0; 2] }, 7);
     let mut log = vec![];
     let run = |f: &mut Fluids, log: &mut Vec<_>| {
         for _ in 0..6 {
@@ -377,7 +382,8 @@ fn what_is_short_is_shared_out() {
         }
         let mut got = [0; 4];
         let mut ticks = 0;
-        for now in 0..16 {
+        // It has stood there for a while.
+        for now in 1000..1016 {
             f.share(now);
             f.given().iter().for_each(|g| got[g.token as usize] += g.amount);
             ticks += !f.given().is_empty() as u32;
@@ -395,5 +401,42 @@ fn what_is_short_is_shared_out() {
     }
     for order in [[3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]] {
         assert_eq!(run(order), got);
+    }
+}
+
+/// Of a little that comes into an empty pipe, a machine that has not asked for
+/// long gets no more than one that waits: nothing passed while there was
+/// nothing. Recorded on 104 machines on one pipe that a burst of 90 came into:
+/// it went down by about 11 a tick, a tenth of a unit for each.
+#[test]
+fn a_burst_into_an_empty_pipe_is_not_for_the_first_to_ask() {
+    const U: u64 = 1 << 16;
+    let mut f = Fluids::new();
+    let v = line(&mut f, 12, 4_000 * U);
+    let taps: Vec<TapId> = (0..12).map(|k| f.add_tap(v[k], k as u32)).collect();
+    for k in 1..12 {
+        f.set_stock(taps[k], Stock { size: 80 * U, fluid: BRINE, gives: false, temp: 0 });
+    }
+    for k in 2..12 {
+        f.share_take(taps[k], BRINE, 20 * U);
+    }
+    let mut got = [0; 12];
+    let mut late = 0;
+    for now in 1..=200 {
+        f.share(now);
+        f.given().iter().for_each(|g| got[g.token as usize] += g.amount);
+        match now {
+            100 => assert_eq!(f.put(taps[0], BRINE, 9 * U, 0), 9 * U),
+            // Three ticks later one asks that last did so long ago. It has two
+            // openings, and a tenth passes through each in a tick.
+            103 => late = f.draw(taps[1], 40 * U, 100).amount,
+            _ => {}
+        }
+    }
+    assert_eq!(late, 6 * U / 10);
+    assert_eq!(got.iter().sum::<u64>() + late, 9 * U);
+    // The one at the end of the pipe has one opening, the others two.
+    for g in &got[2..11] {
+        assert!(g.abs_diff(2 * got[11]) <= 16, "{got:?}");
     }
 }

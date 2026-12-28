@@ -89,8 +89,14 @@ class NativeWorldTest {
 				w.tick();
 			}
 
-			w.save(file);
 			sum = w.checksum();
+
+			try (NativeWorld.Copy copy = w.copy()) {
+				// Neither what happens afterwards nor closing the world is in it.
+				w.tick();
+				w.close();
+				copy.write(file);
+			}
 		}
 
 		try (NativeWorld w = NativeWorld.load(file)) {
@@ -108,6 +114,7 @@ class NativeWorldTest {
 		w.copyFrame(0, f);
 		assertEquals(0, f.items);
 		assertEquals(0, w.queryChunk(0, 0, 0).entities.length);
+		assertThrows(IOException.class, w::copy);
 
 		try (Arena arena = Arena.ofConfined()) {
 			MemorySegment buf = arena.allocate(64);
@@ -117,8 +124,6 @@ class NativeWorldTest {
 
 	@Test
 	void aFailedCoreIsReportedNotThrown() throws Exception {
-		Path file = dir.resolve("never.tps");
-
 		try (NativeWorld w = NativeWorld.fromBundle("demo#panic=3")) {
 			assertTrue(w.tick() && w.tick() && w.tick());
 			assertNull(w.failure());
@@ -134,9 +139,8 @@ class NativeWorldTest {
 			Frame f = new Frame();
 			w.copyFrame(0, f);
 			assertEquals(0, f.items);
-			IOException e = assertThrows(IOException.class, () -> w.save(file));
+			IOException e = assertThrows(IOException.class, w::copy);
 			assertTrue(e.getMessage().contains("requested for tick 3"), e.getMessage());
-			assertFalse(Files.exists(file));
 		}
 	}
 

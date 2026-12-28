@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 674,
+ "next_number": 688,
  "items": [
   {
    "key": "transport-belt",
@@ -5614,6 +5614,15 @@
    "n": 673,
    "sheet": "sheet-47",
    "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/flame-cloud",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 687,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -9619,6 +9628,12 @@
    "sheet": 47,
    "slug": "decided",
    "key": "effect/sparks"
+  },
+  {
+   "n": 687,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/flame-cloud"
   }
  ]
 }
