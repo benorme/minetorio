@@ -68,9 +68,9 @@ pub fn data() -> Data {
     let hit = |kind, amount: u64, radius| Hit { kind, amount: amount * HP, radius, reckless: false };
     let shot = |hits: Vec<Hit>| ShotSpec { hits, ..Default::default() };
     let bodies = vec![
-        BodySpec { blocks: true, group: 1, resists: vec![resist(BLUNT, 2, 80), resist(CAUSTIC, 0, 40)], leaves: 5, ..body(160, 100, class::STRUCTURE) },
+        BodySpec { blocks: true, group: 1, resists: vec![resist(BLUNT, 2, 80), resist(CAUSTIC, 0, 40)], leaves: 5, ..body(160, 100, class::BARRIER) },
         BodySpec { blocks: true, group: 2, leaves: 6, ..body(220, 370, class::STRUCTURE) },
-        BodySpec { blocks: true, group: 3, gate_ticks: 14, gate_hold: 40, ..body(160, 100, class::STRUCTURE) },
+        BodySpec { blocks: true, group: 3, gate_ticks: 14, gate_hold: 40, ..body(160, 100, class::BARRIER) },
         BodySpec { heal: HP / 30, group: 4, ..body(250, 60, class::MILITARY) },
         // Turrets.
         BodySpec { blocks: true, group: 5, leaves: 7, ..body(300, 200, class::MILITARY) },
@@ -156,7 +156,7 @@ pub fn data() -> Data {
         CreatureSpec { body: BodySpecId(7), attack: bite(8, 260, 41), speed: 44 * 256 + 5, cost: 9 * POLLUTION, ..nipper.clone() },
         CreatureSpec {
             body: BodySpecId(8),
-            attack: Attack { approach: tiles(8), warmup: 17, ..bite(9, tiles(12), 88) },
+            attack: Attack { warmup: 17, ..bite(9, tiles(12), 88) },
             speed: 39 * 256 + 200,
             cost: 6 * POLLUTION,
             ..nipper
@@ -195,7 +195,7 @@ pub fn data() -> Data {
             influence: [3, 2],
             influence_weight: [5, 2],
         },
-        tuning: Tuning { path_radius: 9, settle_gather: 200, regroup_min: 3, ..Default::default() },
+        tuning: Tuning { path_radius: 9, settle_gather: 200, regroup_min: 3, retreat_share: ONE / 2, ..Default::default() },
         nests: vec![burrow.clone(), NestSpec { capacity: 7, units: units[1..].to_vec(), ..burrow }],
         bodies,
         shots,

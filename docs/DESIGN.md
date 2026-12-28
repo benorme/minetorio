@@ -535,7 +535,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 21), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 23), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -1175,6 +1175,16 @@ destroyed, each scaled by the square of what is left to one. Expansion parties s
 A creature at rest costs nothing; only those on the move are advanced. Paths run over chunks and
 are canonical, so the cache is not state. A search over the whole radius takes 2.4 ms, so one
 group a tick may set off or turn back, and the others wait for theirs.
+Each member of a group has a place of its own, drawn once when it joins: the cells of a square spiral,
+2.7 tiles apart, each up to 0.75 off. Whoever sees something armed on the way leaves the group for it, and
+nobody waits for those who fight. A creature strikes as soon as its target is in range, measured
+from box to box; until then it walks, and what its own box runs into it attacks instead. So all
+of them, spitters too, press against a wall when nothing else is in range. Whoever has broken a
+piece of it goes for what is armed within 12 tiles, else on along the wall, 7 tiles to either side of where he
+came to it. At its goal a raid goes for what is armed first, then for whatever is near, but walls and
+gates (`class::BARRIER`), which nobody seeks. This is as recorded:
+`exporter/record_raids.sh` lets ten groups march on a wall in the real game, and
+`tp-import/tests/raids.rs` plays the same scene here.
 
 **Turrets** sleep until a moving enemy could be in range, by a coverage list per chunk. An
 engaged one sleeps until its next shot is due on its clock. The crate's index of bodies keeps a
@@ -1266,7 +1276,7 @@ game did, not merely tested.
 | `tp-fluid/src/share.rs` | what passes between a box and a pipe, how a short pipe is divided | the amounts yes, on recorded boxes tick by tick; the order among machines at one pipe no |
 | the factory as a whole | what every surface makes in ten minutes | yes: `scripts/ten_minutes.py` holds what is reached (§16, `scripts/README.md`) |
 | `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, scaled pumps, the share lost with a pipe | no |
-| `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | no |
+| `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | march, stand-off and range on recorded raids (`tp-import/tests/raids.rs`); the rest no |
 | `tp-import/src/protos/combat.rs` | how triggers, projectiles, fire and spawn tables are read | no |
 | `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | the number of chunks around platforms at rest. Motion, field and pod times are replaced by the game's data on import |
 | `tp-sim`: `beacon.rs`, `robots.rs` | whether idle beacons count; arms fill a roboport to the brim | no (empty beacons counting is seen in an export) |

@@ -116,6 +116,15 @@ pub fn offset(p: Pos, k: u32, spacing: i32) -> Pos {
     Pos::new(p.x + x * spacing, p.y + y * spacing)
 }
 
+/// Place of the `k`-th member of group `g`, from the middle of the group: cells
+/// of a square spiral, each off by up to `scatter` either way.
+pub fn seat(g: u32, k: u32, spacing: i32, scatter: i32) -> Pos {
+    let r = mix((g as u64) << 32 | (k as u64 + 1));
+    let off = |r: u32| (r as u64 * (2 * scatter as u64 + 1) >> 32) as i32 - scatter;
+    let p = offset(Pos::default(), k, spacing);
+    Pos::new(p.x + off(r as u32), p.y + off((r >> 32) as u32))
+}
+
 pub fn chunk_centre(c: Pos) -> Pos {
     Pos::from_tile(c.x * CHUNK + CHUNK / 2, c.y * CHUNK + CHUNK / 2)
 }

@@ -385,7 +385,7 @@ impl Combat {
         let range = self.range_of(t);
         let area = Rect::around(own.pos, range as i32 + half.x.max(half.y) + self.max_half);
         let mut best: Option<(usize, i64, u32)> = None;
-        for plane in (0..4).filter(|p| a.mask >> p & 1 != 0) {
+        for plane in (0..class::COUNT).filter(|p| a.mask >> p & 1 != 0) {
             self.index.in_rect(own.surface, plane, area, |id, n| {
                 if !self.hostile(own.force, n.force) || gap2(own.pos, half, n.pos, n.half) > sq(range) {
                     return;

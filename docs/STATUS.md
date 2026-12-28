@@ -7,14 +7,15 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-540 Rust and 124 Java tests pass, `check-world` 21 of 21, the real save imports
+555 Rust and 124 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`7a57b8b705b8710e`), and the client tests pass in the game window. What has been committed since is notes.
+(`25298e800f312055`), ten minutes of the factory are held against the real game's own figures, and the client tests
+pass in the game window (run on 5b28bf0; after it only combat rules in the core and stored test worlds changed). What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 20.
+  combat and space, all in one world of nine stages a tick. Snapshot version 22.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
@@ -55,7 +56,7 @@ this order, one at a time, each with the full check:
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 20. Give each change of format the next number, in
+- **Snapshot version.** `main` says 22. Give each change of format the next number, in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
@@ -95,9 +96,13 @@ Things that will bite when merging:
 
    That was before the power plant was made cheaper: since then a tick takes 36 % fewer instructions (39.0 against 24.9 thousand
    million for 4,200 ticks) and the fluids stage less than half the time, with the same checksums; the table has not been measured
-   anew on a quiet machine, nor has anything in the game. Known fault: over ten minutes parts of the real factory slow down that go on in the real game
-   (electronic circuits on Nauvis, all of Vulcanus after about seven minutes); found by recording both. The main cause is known, drills
-   mined in the wrong quality, and mended on `land/stall`.
+   anew on a quiet machine, nor has anything in the game. 
+
+   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 52 of 129 figures are within 5 %, 38 before
+   drills mined in plain quality, pipes were shared as measured and arms threw into lava. Vulcanus runs through (science packs 13 -> 101 %),
+   Nauvis makes all its steel and stone. Known fault: electronic circuits on Nauvis are at 7 %, copper cable at 19 %, solid fuel at 49 %,
+   processing units at ten times too many; on Vulcanus gears 0, steel 1 %, plastic 3 %, rocket fuel 188 %. The likely main cause on Nauvis:
+   arms that hand over on bare ground (1,595 there) stand still in ours; being built on `land/trains`.
 7. The queue below.
 
 ## Art
@@ -178,12 +183,13 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-20.tps`, imported on 2026-12-28 at snapshot version 20. A change of version means
+  `local/world/huel-22.tps`, imported on 2026-12-28 at snapshot version 22. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
   `6`, which are no longer there and are skipped. The `trace-m-*` recordings (drills, furnaces, assemblers,
-  arms, labs, boiler, pumpjack) are there too; the machines branch reads them, nothing on `main` does.
+  arms, labs, boiler, pumpjack) are there too, for `tp-import/tests/machines.rs`. `trace-raids` and
+  `trace-raids-near` are made by `exporter/record_raids.sh` in a quarter of a minute each.
 - **Fixtures.** After changing a wire format or snapshot, rewrite the files both
   languages test with: `TP_BLESS=1 cargo test --profile quick -p tp-ffi`. Every kind has a line
   in `golden-wire.txt`. Changing the ABI means changing `layout.rs`,
