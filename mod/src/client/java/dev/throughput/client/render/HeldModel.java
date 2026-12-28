@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -21,6 +22,7 @@ import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemDisplayContext;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
@@ -43,6 +45,9 @@ public final class HeldModel {
 	private static final float TINY = 0.09f;
 	/** So many faces at most lie there, the longest: a heap has five things, and there may be many heaps. */
 	public static int LYING = 250;
+
+	/** From so many blocks off, what lies on the ground is its picture, and a frame has what else would lie there. */
+	private static final double AWAY = 16;
 
 	private static final Map<String, HeldModel> MADE = new HashMap<>();
 	private static final HeldModel NONE = new HeldModel(List.of(), List.of(), new float[] {0, 0, 0, 1, 1, 1}, new int[0], false);
@@ -97,9 +102,14 @@ public final class HeldModel {
 		return new ItemTransform(new Vector3f(pitch, yaw, 0), new Vector3f(x / 16, y / 16, 0), new Vector3f(scale));
 	}
 
+	/** Whether whatever has the item is too far off for its details. */
+	static boolean away(@Nullable ItemOwner owner) {
+		return owner != null && owner.position().distanceToSqr(Minecraft.getInstance().gameRenderer.mainCamera().position()) > AWAY * AWAY;
+	}
+
 	/** What an item looks like where it is not a picture in a menu; null if it stays one. */
-	static @Nullable HeldModel of(String item, ItemDisplayContext context) {
-		if (context == ItemDisplayContext.GUI || context == ItemDisplayContext.NONE) {
+	static @Nullable HeldModel of(String item, ItemDisplayContext context, boolean away) {
+		if (context == ItemDisplayContext.GUI || context == ItemDisplayContext.NONE || away && context == ItemDisplayContext.GROUND) {
 			return null;
 		}
 
@@ -117,13 +127,13 @@ public final class HeldModel {
 		return m == NONE ? null : m;
 	}
 
-	void show(ItemStackRenderState out, ItemDisplayContext context, Material.Baked particle) {
+	void show(ItemStackRenderState out, ItemDisplayContext context, boolean away, Material.Baked particle) {
 		ItemStackRenderState.LayerRenderState layer = out.newLayer();
 		layer.setExtents(this.extents);
 		layer.setItemTransform(this.placed.getOrDefault(context, ItemTransform.NO_TRANSFORM));
 		layer.setUsesBlockLight(true);
 		layer.setParticleMaterial(particle);
-		layer.setQuads(context == ItemDisplayContext.GROUND ? this.far : this.near);
+		layer.setQuads(context == ItemDisplayContext.GROUND || away && context == ItemDisplayContext.FIXED ? this.far : this.near);
 
 		for (int c : this.tints) {
 			layer.tintLayers().add(c);
@@ -295,7 +305,7 @@ public final class HeldModel {
 
 	/** For tests: how many faces an item has in the hand and on the ground, none if it is a picture there too. */
 	public static int[] faces(String item) {
-		HeldModel m = of(item, ItemDisplayContext.GROUND);
+		HeldModel m = of(item, ItemDisplayContext.GROUND, false);
 		return m == null ? new int[2] : new int[] {m.near.all().size(), m.far.all().size()};
 	}
 }
