@@ -1,0 +1,176 @@
+package dev.throughput.test;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.throughput.Throughput;
+import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.render.HeldModel;
+import dev.throughput.client.screen.StatisticsScreen;
+import dev.throughput.client.screen.StatisticsScreen.Tab;
+import dev.throughput.sim.SimHost;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.function.BooleanSupplier;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.util.HttpUtil;
+
+/**
+ * Two games on one machine: what a guest has of somebody else's factory. {@code -Pguest=host -Pworld=<file.tps>} opens it to this
+ * machine alone, {@code -Pguest=guest}, started beside it, joins. They tell each other through files how far they are.
+ */
+public final class GuestClientTest implements FabricClientGameTest {
+	private static final Path MEET = Path.of(System.getProperty("throughput.test.meet", "."));
+	private ClientGameTestContext context;
+
+	private static void check(boolean ok, String what) {
+		if (!ok) {
+			throw new AssertionError(what);
+		}
+	}
+
+	private static void say(String what, String text) {
+		try {
+			Path half = MEET.resolve(what + ".half");
+			Files.writeString(half, text);
+			Files.move(half, MEET.resolve(what), StandardCopyOption.ATOMIC_MOVE);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private String hear(String what) {
+		until(what, 240, () -> Files.exists(MEET.resolve(what)));
+
+		try {
+			return Files.readString(MEET.resolve(what));
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/** By the clock on the wall: the other game keeps its own ticks. */
+	private void until(String what, int seconds, BooleanSupplier done) {
+		long end = System.nanoTime() + seconds * 1_000_000_000L;
+
+		while (!done.getAsBoolean()) {
+			check(System.nanoTime() < end, "waited in vain: " + what);
+			this.context.waitTick();
+		}
+	}
+
+	private void shot(String name) {
+		this.context.takeScreenshot(TestScreenshotOptions.of("guest-" + name).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
+	}
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		String who = System.getProperty("throughput.test.guest");
+
+		if (!Which.runs(this, false) || who == null) {
+			return;
+		}
+
+		this.context = context;
+		context.getInput().resizeWindow(1280, 800);
+
+		if (who.equals("host")) {
+			host();
+		} else {
+			guest();
+		}
+	}
+
+	private void host() {
+		try (TestSingleplayerContext game = this.context.worldBuilder().create()) {
+			game.getServer().runCommand("throughput open " + System.getProperty("throughput.test.world"));
+			String first = game.getServer().computeOnServer(s -> {
+				check(SimHost.active() != null, "the world must open");
+				return SimHost.active().protos().surfaces.getFirst().name();
+			});
+			int port = HttpUtil.getAvailablePort();
+			game.getServer().runOnServer(s -> {
+				// Two games of a test have no accounts; nobody but this machine can reach it.
+				s.setUsesAuthentication(false);
+
+				try {
+					s.getConnection().startTcpServerListener(InetAddress.getLoopbackAddress(), port);
+				} catch (IOException e) {
+					throw new UncheckedIOException(e);
+				}
+			});
+			say("port", String.valueOf(port));
+			until("the guest", 240, () -> game.getServer().computeOnServer(s -> s.getPlayerList().getPlayerCount()) == 2);
+
+			for (String c : new String[] {
+				"gamerule minecraft:send_command_feedback false",
+				"effect give @a minecraft:night_vision infinite 1 true",
+				"execute as @a run attribute @s minecraft:gravity base set 0",
+				"execute as @a at @s run throughput goto " + first,
+				"execute as Host at @s run teleport @s ~ ~30 ~ 0 5",
+				"execute as Host at @s run teleport Guest ~ ~ ~3 180 5",
+				"item replace entity Host weapon.mainhand with throughput:item[throughput:sim_item=\"oil-refinery\"]",
+				"item replace entity Host weapon.offhand with throughput:item[throughput:sim_item=\"transport-belt\"]",
+				"item replace entity Guest weapon.mainhand with throughput:item[throughput:sim_item=\"locomotive\"]",
+				"item replace entity Guest weapon.offhand with throughput:item[throughput:sim_item=\"inserter\"]"}) {
+				game.getServer().runCommand(c);
+				this.context.waitTicks(2);
+			}
+
+			this.context.waitTicks(100);
+			shot("seen-by-host");
+			say("placed", "");
+			hear("done");
+		}
+	}
+
+	private void guest() {
+		String at = "127.0.0.1:" + hear("port").trim();
+		this.context.runOnClient(mc -> ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(at),
+				new ServerData("test", at, ServerData.Type.OTHER), false, null));
+		until("the host's world", 120, () -> this.context.computeOnClient(mc -> mc.level != null && mc.player != null && mc.gui.screen() == null));
+		hear("placed");
+		this.context.waitTicks(20);
+		check(this.context.computeOnClient(mc -> !mc.hasSingleplayerServer() && ThroughputClient.any() == null), "this game has no factory of its own");
+		String held = this.context.computeOnClient(mc -> mc.level.players().stream().filter(p -> p != mc.player).findFirst()
+				.map(p -> p.getMainHandItem().getOrDefault(Throughput.SIM_ITEM, "nothing")).orElse("nobody"));
+		check(held.equals("oil-refinery"), "a guest must see what the host holds: " + held);
+
+		for (String item : new String[] {"oil-refinery", "transport-belt", "locomotive", "inserter"}) {
+			check(this.context.computeOnClient(mc -> HeldModel.faces(item)[0]) > 0, "a guest sees a small " + item);
+		}
+
+		shot("sees-host");
+		this.context.getInput().pressKey(InputConstants.KEY_P);
+		until("the statistics", 10, () -> this.context.computeOnClient(mc -> mc.gui.screen() instanceof StatisticsScreen));
+
+		for (Tab t : Tab.values()) {
+			this.context.runOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).open(t));
+			until("an answer for " + t, 30, () -> this.context.computeOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).ready()));
+			this.context.waitTicks(10);
+			int[] n = this.context.computeOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).lengths());
+			Throughput.LOG.info("GUEST {}: {} lines", t, Arrays.toString(n));
+			check(t != Tab.values()[0] || n[0] > 5, "a guest has the same figures as the host");
+			shot("statistics-" + t.name().toLowerCase(java.util.Locale.ROOT));
+		}
+
+		this.context.setScreen(() -> null);
+		this.context.waitTicks(10);
+		shot("after");
+		say("done", "");
+		this.context.runOnClient(mc -> mc.level.disconnect(net.minecraft.network.chat.Component.literal("done")));
+		until("away again", 30, () -> this.context.computeOnClient(mc -> mc.level == null));
+		this.context.setScreen(TitleScreen::new);
+		Throughput.LOG.info("GUEST all well");
+	}
+}

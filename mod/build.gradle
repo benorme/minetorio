@@ -195,6 +195,24 @@ if (project.hasProperty('held')) {
 	}
 }
 
+// `-Pguest=host -Pworld=<file.tps>` opens a factory to this machine alone; `-Pguest=guest`, started beside it, joins with a second game.
+if (project.hasProperty('guest')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.guest=${project.property('guest')}"
+		vmArg '-Dthroughput.test.only=GuestClientTest'
+		vmArg "-Dthroughput.test.meet=${file('run/meet').absolutePath}"
+
+		if (project.property('guest') == 'host') {
+			programArgs '--username', 'Host'
+			vmArg "-Dthroughput.test.world=${project.property('world')}"
+			vmArg '-Xmx6G'
+		} else {
+			programArgs '--username', 'Guest'
+			runDir 'build/run/guest'
+		}
+	}
+}
+
 // `-Preview` photographs the whole gallery, row by row, and does nothing else.
 if (project.hasProperty('review')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
