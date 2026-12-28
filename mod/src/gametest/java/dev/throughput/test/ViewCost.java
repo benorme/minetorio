@@ -31,14 +31,19 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 /**
  * What a view of the base costs in the game as a player has it, on the graphics chip
  * and on the processor: {@code ./gradlew runView -Pworld=<file.tps>}. Each place is
- * looked at with simple trees far off and with none, and flown over both ways.
+ * looked at with lumps on the ore near by and with lumps everywhere, and ore flown over both ways.
  */
 public final class ViewCost implements ClientModInitializer {
 	/** Where to look from: tiles, blocks above the ground, degrees down. */
 	private record Place(String name, int x, int z, double up, float down) {
 	}
 
+	/** The densest ore of the save: every tile of a sim chunk, and nothing built. */
+	private static final int ORE_X = 1104;
+	private static final int ORE_Z = -2576;
+	private static final Place ORE = new Place("along the ore", ORE_X - 90, ORE_Z, 10, 15);
 	private static final Place[] PLACES = {new Place("forest from above", -232, -2090, 45, 35), new Place("forest at eye level", -232, -2100, 1.7, 0),
+			new Place("ore from above", ORE_X, ORE_Z + 10, 45, 35), new Place("ore at eye level", ORE_X, ORE_Z, 1.7, 5),
 			new Place("base from above", -190, -300, 45, 35), new Place("bus at eye level", -190, -300, 1.7, 5), new Place("sky", -190, -300, 45, -89)};
 	private static final int[] FAR = {Distance.USUAL, Distance.NEVER};
 	private static final int DISTANCE = Integer.getInteger("throughput.view.distance", 32);
@@ -94,8 +99,8 @@ public final class ViewCost implements ClientModInitializer {
 				});
 				this.steps.add(this::begin);
 				this.steps.add(() -> {
-					report(mc, p.name + (far == Distance.NEVER ? ", trees all near" : ""));
-					shot(mc, p.name + (far == Distance.NEVER ? " near" : ""));
+					report(mc, p.name + (far == Distance.NEVER ? ", lumps everywhere" : ""));
+					shot(mc, p.name + (far == Distance.NEVER ? " all" : ""));
 				});
 			}
 		}
@@ -103,7 +108,7 @@ public final class ViewCost implements ClientModInitializer {
 		for (int k = 0; k < 4; k++) {
 			int far = FAR[k & 1];
 			this.steps.add(() -> {
-				go(mc, PLACES[0]);
+				go(mc, ORE);
 				Distance.set(far);
 				this.wait = 60;
 				this.still = true;
@@ -113,7 +118,7 @@ public final class ViewCost implements ClientModInitializer {
 				this.flying = FLIGHT;
 				this.wait = FLIGHT;
 			});
-			this.steps.add(() -> report(mc, "flight over the forest" + (far == Distance.NEVER ? ", trees all near" : "")));
+			this.steps.add(() -> report(mc, "flight over the ore" + (far == Distance.NEVER ? ", lumps everywhere" : "")));
 		}
 
 		this.steps.add(mc::stop);
@@ -153,7 +158,7 @@ public final class ViewCost implements ClientModInitializer {
 
 	private void go(Minecraft mc, Place p) {
 		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %.2f %.1f 180 %.1f", Scale.blocks(p.x), Surfaces.PART_Y + p.up, Scale.blocks(p.z), p.down));
-		// Long enough for all chunks to come; the check after it only knows of those that have.
+		// Long enough for all chunks to come; the check that follows only knows of those that have.
 		this.wait = 300;
 		this.still = true;
 	}

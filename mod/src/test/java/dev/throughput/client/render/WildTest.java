@@ -70,7 +70,7 @@ class WildTest {
 		}
 	}
 
-	/** Backs are not drawn, so each of the great sheets, near and far, needs a second face that looks the other way. */
+	/** Backs are not drawn, so each of the great sheets needs a second face that looks the other way. */
 	@Test
 	void sheetsShowFromBothSides() throws IOException {
 		for (String name : wild()) {

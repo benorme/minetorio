@@ -64,7 +64,7 @@ public final class PartModel implements BlockStateModel {
 
 			if (wild != null) {
 				if (first(view, e, p, x, z)) {
-					wild.emit(out, e, e.minX(p), e.minZ(p), p.w(), p.h(), x, z, Distance.simple(pos.getX() >> 4, pos.getZ() >> 4));
+					wild.emit(out, e, e.minX(p), e.minZ(p), p.w(), p.h(), x, z, true);
 				}
 			} else {
 				cell(out, view, models, model, p, e, x, z);
