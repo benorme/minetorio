@@ -205,7 +205,7 @@ fn host_reads_and_saved_events() {
     assert_eq!(d.world.surface_info(SurfaceId(0)), Some(("", Pos::new(0, 0))));
     assert_eq!(d.world.surface_info(SurfaceId(1)), None);
 
-    let mut back = World::load(&d.world.save_with_events(&drained)).unwrap();
+    let mut back = World::load(&d.world.copy(&drained).bytes()).unwrap();
     let mut got = vec![];
     back.drain_events(&mut got);
     let want: Vec<_> = drained.into_iter().chain(d.events()).collect();

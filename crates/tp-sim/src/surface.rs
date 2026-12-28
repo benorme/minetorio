@@ -67,7 +67,11 @@ fn note(list: &mut Vec<(u16, u32)>, tile: usize, what: Option<u32>) {
 fn put_runs<T: Snap + Copy + PartialEq>(v: &[T], w: &mut Writer) {
     let mut i = 0;
     while i < v.len() {
-        let n = v[i..].iter().take_while(|x| **x == v[i]).count();
+        let x = v[i];
+        // Eight at a time: a save looks at every tile there is.
+        let alike = |c: &&[T]| c.iter().fold(true, |all, y| all & (*y == x));
+        let mut n = v[i..].chunks_exact(8).take_while(alike).count() * 8;
+        n += v[i + n..].iter().take_while(|y| **y == x).count();
         w.u16(n as u16);
         v[i].put(w);
         i += n;
@@ -419,6 +423,27 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runs_are_as_long_as_they_can_be() {
+        let mut rng = Rng::new(3);
+        for longest in [1, 3, 9, 40, 2000] {
+            let mut v = vec![];
+            while v.len() < CELLS {
+                let n = 1 + rng.below(longest) as usize;
+                v.resize((v.len() + n).min(CELLS), TileId(rng.below(3) as u16));
+            }
+            let mut plain = Writer::default();
+            for run in v.chunk_by(|a, b| a == b) {
+                plain.u16(run.len() as u16);
+                run[0].put(&mut plain);
+            }
+            let mut w = Writer::default();
+            put_runs(&v, &mut w);
+            assert_eq!(w.buf, plain.buf);
+            assert_eq!(get_runs::<TileId>(&mut Reader::new(&w.buf)).unwrap(), v);
+        }
+    }
 
     #[test]
     fn the_sun_goes_down_and_comes_back() {
