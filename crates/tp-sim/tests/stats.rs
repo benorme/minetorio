@@ -7,7 +7,7 @@ mod json;
 use tp_base::*;
 use tp_sim::action::{role, ActionKind};
 use tp_sim::proto::*;
-use tp_sim::stats::ask::{of, Answer, Grade, Kind, Question, ALL, STORE};
+use tp_sim::stats::ask::{of, Answer, Grade, Kind, Question, ALL, STORE, TAKER};
 use tp_sim::stats::{Cause, Want, POINTS, STEPS};
 use tp_sim::testing::{self as t, Driver, PLAYER};
 use tp_sim::*;
@@ -204,6 +204,10 @@ fn pollution_by_source_adds_up() {
     assert!(t.emitted > 0 && t.absorbed > 0);
     assert!((t.emitted >> 16).abs_diff(sum(0)) <= a.lines.len() as u64, "{} {}", t.emitted >> 16, sum(0));
     assert!((t.absorbed >> 16).abs_diff(sum(1)) <= 3, "{} {}", t.absorbed >> 16, sum(1));
+    // Takers can be asked for by name, and are not mistaken for prototypes.
+    let one = d.world.ask(&d.world.read_question("kind=pollution&span=all&names=tiles").unwrap().q);
+    assert_eq!(one.lines.len(), 1);
+    assert_eq!((one.lines[0].side[0].sum, one.lines[0].side[1].sum), (0, a.lines.iter().find(|l| l.key == TAKER).unwrap().side[1].sum));
 }
 
 #[test]

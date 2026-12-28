@@ -4,7 +4,7 @@
 //! left out. A word nobody knows is an error and not passed over, so that a slip of the pen
 //! does not look like an answer.
 
-use super::ask::{of, Answer, Grade, Kind, Line, NetLine, Question, STORE, TAKERS};
+use super::ask::{of, Answer, Grade, Kind, Line, NetLine, Question, STORE, STORES, TAKER, TAKERS};
 use super::*;
 use std::fmt::Write;
 
@@ -44,7 +44,7 @@ enum What {
 #[derive(Clone, Debug)]
 pub struct Asked {
     what: What,
-    q: Question,
+    pub q: Question,
     sort: Sort,
     top: usize,
 }
@@ -148,6 +148,11 @@ impl World {
         };
         for n in &names {
             let p = &self.protos;
+            let taker = TAKERS.iter().position(|t| t == n).filter(|_| q.kind == Kind::Pollution);
+            if let Some(key) = taker.map(|i| TAKER + i as u32).or((q.kind == Kind::Power && n == STORES).then_some(STORE)) {
+                q.keys.push(key);
+                continue;
+            }
             let id = match q.kind {
                 Kind::Items => p.items.find(n),
                 Kind::Fluids => p.fluids.find(n),
@@ -263,9 +268,8 @@ impl Told {
             Kind::Items => p.items.name(i),
             Kind::Fluids => p.fluids.name(i),
             Kind::Science => p.techs.name(i),
-            // The same places stand for prototypes on one side and for takers on the other.
-            Kind::Pollution if l.side[0] == Default::default() && i < TAKERS.len() => TAKERS[i],
-            Kind::Power if l.key == STORE => "accumulators",
+            Kind::Pollution if l.key >= TAKER => TAKERS[(l.key - TAKER) as usize],
+            Kind::Power if l.key == STORE => STORES,
             _ => p.entities.name(i),
         }
     }
