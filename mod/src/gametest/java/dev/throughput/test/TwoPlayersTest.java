@@ -73,7 +73,7 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 			this.game = g;
 			this.y = host(s -> s.overworld().getHeight(Heightmap.Types.MOTION_BLOCKING, 8, 8));
 			g.getServer().runCommand("throughput start " + yard);
-			g.getServer().runCommand("teleport @a 4 " + this.y + " 4");
+			g.getServer().runCommand("teleport @a 9 " + this.y + " 11");
 			run(s -> join(s));
 			this.context.waitTicks(5);
 			check(host(s -> s.getPlayerList().getPlayerCount()) == 2, "two players are there");
@@ -146,7 +146,7 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 			this.context.waitTicks(10);
 			check(at(2, 2) != null, "nobody takes down what they cannot reach");
 			run(s -> {
-				two(s).teleportTo(4, this.y, 4);
+				two(s).teleportTo(9, this.y, 11);
 				SimHost.active().push(two(s), Action.mine(crate), false);
 				SimHost.active().push(one(s), Action.mine(crate), false);
 			});
@@ -169,7 +169,7 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 		Connection c = new Connection(PacketFlow.SERVERBOUND);
 		new EmbeddedChannel(c);
 		s.getPlayerList().placeNewPlayer(c, p, cookie);
-		p.teleportTo(4, this.y, 4);
+		p.teleportTo(9, this.y, 11);
 	}
 
 	private static void leave(MinecraftServer s) {
