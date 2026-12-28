@@ -69,7 +69,7 @@ impl Fluids {
 
     fn run_pump(&mut self, p: u32, advance: &mut impl FnMut(u32) -> u64) {
         self.work.pumps += 1;
-        let Pump { rate, frac, from, to, token, filter, scaled, .. } = self.pumps[p as usize];
+        let Pump { rate, frac, from, to, token, filter, sizes, .. } = self.pumps[p as usize];
         let a = self.node_seg[self.ports[from as usize].node as usize];
         let b = self.node_seg[self.ports[to as usize].node as usize];
         let (src, dst) = (&self.segs[a as usize], &self.segs[b as usize]);
@@ -102,12 +102,8 @@ impl Fluids {
             return;
         }
 
-        // VERIFY against the game: linear in how full the source is.
-        let rate = if scaled {
-            (rate as u128 * src.amount as u128).div_ceil(src.capacity as u128) as u64
-        } else {
-            rate
-        };
+        let rate = share::narrowed(rate, src.amount, src.capacity, sizes[0]);
+        let rate = share::narrowed(rate, dst.room(), dst.capacity, sizes[1]);
         let owed = rate * advance(token).min(CLOCK_ONE) + frac;
         let n = (owed / CLOCK_ONE).min(src.amount).min(dst.room());
         let pump = &mut self.pumps[p as usize];
