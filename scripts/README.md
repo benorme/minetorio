@@ -47,6 +47,37 @@ The recording and the marks lie in `local/ten-minutes` and never enter the repos
 When something came closer to the game, take the run as the new marks with `--set`, so that
 it cannot be lost again. Run it before a merge that touches machines, arms, belts, pipes or trains.
 
+# Asking what the factory does
+
+    tp-cli stats <world.tps> [--ticks N] [--json] [kind=... name=value ...]...
+
+Runs the world for so many ticks and answers questions about it; each `kind=` begins a new one.
+Without `--json` a table for people, with it one line of JSON to a question.
+
+| Word | Means |
+| --- | --- |
+| `kind` | `items`, `fluids`, `machines` (built and removed), `kills` (killed and lost), `science`, `pollution`, `power`, `idle` (machines that stand still, by cause), `world` (the names there are) |
+| `span` | `5s`, `1m`, `10m` (if left out), `1h`, `10h`, `50h`, `250h`, `1000h`, `all` |
+| `surface` | one planet or platform by name; all if left out |
+| `sort` | `amount`, `used`, `falling`, `rising`, `name` |
+| `top` | so many lines |
+| `names` | only these, with commas between |
+| `quality` | `sum` (if left out), `each`, or one by name |
+| `points` | `1` for the course over time, at most 300 points; the last may be shorter, see `last_point_ticks` |
+| `force`, `net` | whose figures, which electric network |
+
+`trend` is the last quarter of the span against the first: 0.5 is half as much. To find a fault:
+
+- **Which item falls?** `tp-cli stats w.tps --ticks 36000 kind=items span=10m sort=falling top=20`. Do not
+  trust the top of the list at once: what is made from a thing falls with it. Look at the raw
+  materials among them, then at when it began, with `points=1 names=...`.
+- **Which machines stand still, for want of what?** `kind=idle surface=nauvis top=20`. It gives a place
+  (`example`, in tiles) for each cause.
+- **Is there too little electricity?** `kind=power`: `worst_satisfaction` of each network over the span, and
+  what each kind of machine wanted and got.
+
+Items made and used in ten minutes against the real game: `scripts/ten_minutes.py`.
+
 # Worlds
 
     scripts/worlds.py
