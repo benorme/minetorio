@@ -259,7 +259,7 @@ impl Model {
         loop {
             room = (self.limit(t) << 16) - self.trains[t].head;
             let tr = &self.trains[t];
-            if room >= need || tr.waiting || tr.auth + 1 == tr.path.len() {
+            if room >= need + v0 || tr.waiting || tr.auth + 1 == tr.path.len() {
                 break;
             }
             if !self.try_claim(t) {
@@ -270,6 +270,9 @@ impl Model {
                 }
             }
         }
+        // A signal is looked at a tick earlier than a station.
+        let last = self.trains[t].auth + 1 == self.trains[t].path.len();
+        let need = if last { need } else { need + v0 };
         let same_end = braked_for == Some(room) && room < 2 * need;
         let braking = room < need || same_end;
         if braking {
