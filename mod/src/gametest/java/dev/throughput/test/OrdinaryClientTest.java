@@ -11,6 +11,7 @@ import dev.throughput.sim.Action;
 import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.FieldBlock;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
@@ -41,6 +42,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
@@ -741,7 +743,9 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 					int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x + i % 28, z + i / 28);
 					low = Math.min(low, h);
 					high = Math.max(high, h);
-					dry = level.getBlockState(new BlockPos(x + i % 28, h - 1, z + i / 28)).getFluidState().isEmpty();
+					BlockState ground = level.getBlockState(new BlockPos(x + i % 28, h - 1, z + i / 28));
+					// A drill on a field would not mine what is put below it.
+					dry = ground.getFluidState().isEmpty() && !(ground.getBlock() instanceof FieldBlock);
 				}
 
 				if (dry && high - low < best[3]) {

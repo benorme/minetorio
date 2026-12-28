@@ -222,6 +222,7 @@ impl Ctx<'_> {
                 fixed_recipe: fixed.map_or(RecipeId::NONE, |i| RecipeId(i as u16)),
                 input_slots: if auto { small(v, "source_inventory_size", 1) } else { 0 },
                 output_slots: if auto { small(v, "result_inventory_size", 1) } else { 0 },
+                outlet: if v["vector_to_place_result"].is_null() { Pos::new(0, 0) } else { point(&v["vector_to_place_result"]) },
             },
         })
     }

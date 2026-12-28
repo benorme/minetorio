@@ -1105,8 +1105,9 @@ def join_tank(s, x, y, way, fluid=None, amount=0, name=None, **more):
     return join_tanks(s, [(x, y, way, fluid, amount, name, more)])[0]
 
 
-def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None, about=None, look=900, emptied=True):
-    """A machine with a full tank for every fluid it needs, an empty one for each it makes, and chests with arms."""
+def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, little=None, bonus=None, about=None, look=900, emptied=True):
+    """A machine with a full tank for every fluid it needs, an empty one for each it makes, and chests with arms.
+    `held`: what is in the tanks of its products; `little`: how much there is of a fluid, if not a full tank."""
     s = Scene(d, "%s-%s-%s%s" % ("fluid" if emptied else "unemptied", what, recipe, tag), 5, "fluid",
               about or plain("%s: %s" % (what, recipe)) + (", with " + with_modules(modules) if modules else "")
               + ("" if emptied else ", and nobody takes away its solid goods"), bonus=bonus)
@@ -1126,9 +1127,11 @@ def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None,
     spare = s.head["spare"] = {}
     wanted = []
     for fluid, box, f in fluids_of(needs, len(ins)):
-        spare["in " + fluid] = f["amount"] * (f["fluidbox_multiplier"] + 1 if "fluidbox_multiplier" in f else 4)
+        # What a box holds that is a piece of the pipe is in the pipe, and it takes nothing ahead.
+        ahead = 1 if what == "electromagnetic-plant" else f["fluidbox_multiplier"] + 1 if "fluidbox_multiplier" in f else 4
+        spare["in " + fluid] = f["amount"] * ahead
         spare[fluid] = f["amount"]
-        wanted.append((*ins[box], fluid, 25000, "in " + fluid, {"look": look}))
+        wanted.append((*ins[box], fluid, (little or {}).get(fluid, 25000), "in " + fluid, {"look": look}))
     for fluid, box, f in fluids_of(gives, len(outs)):
         spare["out " + fluid] = spare[fluid] = f["amount"]
         full = (held or {}).get(fluid, 0)
@@ -1155,6 +1158,8 @@ def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None,
         s.wrong = (m, {"recipe": None})
     if held:
         s.wrong = (next(t for t in tanks if t["name"][4:] in held), {"fluid": [*held, 1000]})
+    if little:
+        s.wrong = (next(t for t in tanks if t["name"][3:] in little), {"fluid": [*little, 1000]})
     return s.done()
 
 
@@ -1178,6 +1183,11 @@ def fluids(d):
     yield fluid_machine(d, "chemical-plant", "heavy-oil-cracking", modules=more, tag="+prod3")
     for recipe in ("molten-iron-from-lava", "casting-iron"):
         yield fluid_machine(d, "foundry", recipe, emptied=False)
+    # Their boxes are a piece of the pipe: what is anywhere in it counts, and so does the room there is.
+    yield fluid_machine(d, "electromagnetic-plant", "superconductor", tag="-little-light-oil", little={"light-oil": 23},
+                        about="electromagnetic plant: superconductor, with 23 of light oil in a whole tank")
+    yield fluid_machine(d, "electromagnetic-plant", "electrolyte", tag="-full-electrolyte", held={"electrolyte": 24900},
+                        about="electromagnetic plant: electrolyte, and its pipe is nearly full")
     # One product has nowhere to go.
     for fluid in ("heavy-oil", "petroleum-gas"):
         yield fluid_machine(d, "oil-refinery", "advanced-oil-processing", tag="-full-" + fluid, held={fluid: 24900},

@@ -9,8 +9,10 @@ mod detail;
 mod encode;
 mod frames;
 mod guard;
+mod land;
 pub mod layout;
 mod live;
+mod marks;
 mod parts;
 mod real;
 mod sections;
@@ -22,6 +24,7 @@ use crate::backend::{Core, SaveCopy, ViewParams};
 use frames::Triple;
 use guard::{fail, Fail, Poison};
 use layout::*;
+use marks::Marks;
 use std::ffi::c_void;
 use std::fs::File;
 use std::io::ErrorKind;
@@ -438,6 +441,37 @@ pub unsafe extern "C" fn tp_query_entity(w: *mut c_void, entity: u32, buf: *mut 
         let data = h.read()?.entity(entity);
         data.map_or_else(|| fail(E_NOT_FOUND, "no such entity"), |d| output(&d, buf, cap))
     }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tp_query_marks(
+    w: *mut c_void, surface: u16, cx: i32, cz: i32, buf: *mut u8, cap: u32,
+) -> i32 {
+    code(on_world(w, |h| {
+        chunk_in_range(cx, cz)?;
+        marks_of(h, |core, from, m| core.marks(surface, (cx, cz), from, m), buf, cap)
+    }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tp_query_marks_of(w: *mut c_void, ids: *const u32, n: u32, buf: *mut u8, cap: u32) -> i32 {
+    code(on_world(w, |h| {
+        if ids.is_null() {
+            return fail(E_ARG, "null input pointer");
+        }
+        // Copied, as the caller need not align them.
+        let ids: Vec<u32> = (0..n as usize).map(|i| ids.add(i).read_unaligned()).collect();
+        marks_of(h, |core, from, m| core.marks_of(&ids, from, m), buf, cap)
+    }))
+}
+
+/// In as many goes as it takes, so that a tick can come in between.
+unsafe fn marks_of(h: &Handle, go: impl Fn(&dyn Core, u32, &mut Marks) -> Option<u32>, buf: *mut u8, cap: u32) -> Res<i32> {
+    let (mut m, mut from) = (Marks::new(), Some(0));
+    while let Some(at) = from {
+        from = go(&**h.read()?, at, &mut m);
+    }
+    output(&m.done(), buf, cap)
 }
 
 #[no_mangle]

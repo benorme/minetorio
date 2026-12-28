@@ -428,6 +428,17 @@ impl World {
             over_extent: s.over_extent(),
         })
     }
+    /// Where pipes can join a machine above ground: the box, the tile of the
+    /// machine, the way out of it, and whether the box takes and gives.
+    pub fn openings(&self, id: EntityId, mut each: impl FnMut(usize, (i32, i32), Dir, bool, bool)) {
+        let Some(info) = self.ents.info(id) else { return };
+        for (b, plan) in self.protos.plans[info.proto.idx()].iter().enumerate() {
+            for port in plan.ports.iter().filter(|p| p.underground == 0) {
+                let (tile, dir) = self.point(info, self.pipes.is_mirrored(id), port);
+                each(b, tile, dir, plan.takes, plan.gives);
+            }
+        }
+    }
     /// Temperature of a heat buffer, hundredths of a degree.
     pub fn heat_temp(&self, id: EntityId) -> Option<u32> {
         self.ents.locate(id)?;

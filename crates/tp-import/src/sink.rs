@@ -48,6 +48,8 @@ pub struct CraftState {
     pub progress: u64,
     pub bonus: u64,
     pub finished: u64,
+    /// The game has looked up already what is in front of its outlet.
+    pub looked: bool,
     /// Finished parts of the rocket, for silos.
     pub rocket_parts: u32,
     /// A silo's rocket stands ready, or is on its way out of the ground; and
@@ -359,6 +361,7 @@ fn crafter(unit: u64, c: &Crafter<'_>, own: QualityId, s: &mut impl Sink) -> Tak
         progress: share(c.crafting_progress.unwrap_or(0.0)),
         bonus: share(c.bonus_progress.unwrap_or(0.0)),
         finished: c.products_finished.unwrap_or(0),
+        looked: c.drop_target.is_some(),
         rocket_parts: c.rocket_parts.unwrap_or(0),
         rocket_up: matches!(
             c.rocket_silo_status.as_deref(),

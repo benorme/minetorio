@@ -5,6 +5,7 @@
 
 // --- circuits ---
 mod circuit;
+mod outlet;
 // --- space ---
 mod silo;
 
@@ -42,6 +43,7 @@ const PAUSED: u8 = 64;
 /// A craft that takes a whole number of ticks is over in the last of them, and
 /// not in the one after; see `ends_early`.
 const EARLY: u8 = 128;
+const NO_OUTLET: u32 = u32::MAX;
 
 state_struct! {
     /// Everything a craft cycle touches: one cache line per machine.
@@ -70,6 +72,8 @@ state_struct! {
         recipe_quality: QualityId,
         /// Crafts' worth of ingredients automation keeps in stock.
         overload: u8,
+        /// Its row in `Crafters::outlets`, if it puts its results out by itself.
+        outlet: u32,
     }
 }
 const _: () = assert!(size_of::<Hot>() == 64);
@@ -96,6 +100,9 @@ state_struct! {
     pub struct Crafters {
         pub(crate) hot: Vec<Hot>,
         cold: Vec<Cold>,
+        /// Few machines have one. `spare` are rows nobody uses.
+        outlets: Vec<crate::outlet::Outlet>,
+        spare: Vec<u32>,
     }
 }
 
@@ -258,6 +265,7 @@ impl World {
         let auto = c.auto_recipe;
         let stat_row = self.stats.row(surface, force);
         let (ins, outs) = if auto { (c.input_slots, c.output_slots) } else { (0, 0) };
+        let outlet = if c.outlet == Pos::new(0, 0) { NO_OUTLET } else { self.crafters.outlet_new() };
         self.crafters.hot.push(Hot {
             job: Job::idle(ClockId::WORLD, 1),
             id,
@@ -275,6 +283,7 @@ impl World {
             flags: if auto { AUTO } else { 0 } | if burner { BURNER } else { 0 },
             recipe_quality: self.protos.plain(),
             overload: 1,
+            outlet,
         });
         let opt = |inv: &mut Inventories, n: u16| if n > 0 { inv.alloc(n, false) } else { InvId::NONE };
         self.crafters.cold.push(Cold {
@@ -299,6 +308,7 @@ impl World {
     /// Return everything inside to `player` and free the row.
     pub(crate) fn crafter_remove(&mut self, i: usize, player: PlayerId) {
         self.crafter_eject(i, player);
+        self.crafter_outlet_gone(i);
         let (h, c) = (self.crafters.hot[i], self.crafters.cold[i]);
         for inv in [c.modules, c.fuel, c.burnt] {
             self.give_all(inv, player);
@@ -533,6 +543,9 @@ impl World {
             self.silo_wake(self.crafters.hot[i].id);
         }
         let h = self.crafters.hot[i];
+        if h.outlet != NO_OUTLET {
+            self.crafter_put_out(i);
+        }
         if h.flags & circuit::STOPPED != 0 {
             return;
         }
@@ -591,7 +604,11 @@ impl World {
                 self.crafter_working(i, false);
                 return self.crafter_wait_room(i);
             }
+            let had = (h.outlet != NO_OUTLET).then(|| self.crafter_holding(i));
             self.crafter_deliver(i, !ends);
+            if let Some(had) = had {
+                self.crafter_give(i, had);
+            }
             if h.flags & silo::SILO != 0 {
                 self.silo_gather(i); // --- space ---
             }
@@ -658,6 +675,9 @@ impl World {
     }
 
     pub(crate) fn crafter_timer(&mut self, i: usize) {
+        if self.crafter_outlet_timer(i) {
+            return;
+        }
         let h = &self.crafters.hot[i];
         let (id, due) = (h.id, self.crafter_due(h));
         if self.job_ready(id, &due) {
@@ -986,12 +1006,13 @@ impl World {
 
     /// Whether so much of a product has piled up that automation brings no more
     /// ingredients: as many crafts' worth as it keeps in stock of those. The
-    /// machine itself goes on up to a full stack. Machines that take whatever
-    /// comes are always fed.
+    /// machine itself goes on up to a full stack. One that takes whatever comes
+    /// is fed until the next craft would not fit. Measured: at a belt too slow for
+    /// it a recycler is full at every look, and is brought nothing until it is empty.
     pub(crate) fn crafter_backed_up(&self, i: usize) -> bool {
         let h = &self.crafters.hot[i];
         if h.flags & AUTO != 0 {
-            return false;
+            return h.recipe.is_some() && !self.crafter_fits(i);
         }
         let slots = self.inv.slots(h.output);
         self.protos.recipes.get(h.recipe.idx()).is_some_and(|r| {

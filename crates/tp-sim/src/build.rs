@@ -30,6 +30,8 @@ pub struct CraftProgress {
     /// Towards the next bonus cycle, basis points.
     pub bonus: u32,
     pub cycles: u32,
+    /// It knows already what is in front of its outlet, see `crafter::outlet`.
+    pub looked: bool,
 }
 
 /// Saved state of an arm.
@@ -181,7 +183,7 @@ impl WorldBuilder {
         if self.w.has_ports(info.proto) && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
-        if matches!(class, Class::Belt | Class::Loader | Class::Inserter | Class::Drill) && !info.dir.is_cardinal() {
+        if p.turns_by_quarters() && !info.dir.is_cardinal() {
             return Err(Reject::NotSupported);
         }
         let taken = p.solid && self.w.rect(&info).tiles().any(|(x, y)| s.at(x, y).is_some());
@@ -468,7 +470,10 @@ impl WorldBuilder {
         }
         for (id, p) in std::mem::take(&mut self.crafts) {
             match self.w.crafter_row(id) {
-                Some(i) => self.w.crafter_restore(i, p.done, p.bonus, p.cycles),
+                Some(i) => {
+                    self.w.crafter_outlet_known(i, p.looked);
+                    self.w.crafter_restore(i, p.done, p.bonus, p.cycles);
+                }
                 None => self.count(false),
             }
         }
@@ -503,6 +508,16 @@ impl World {
             let (x, y) = p.tile();
             self.store_at(s, x, y)
         }))
+    }
+    /// The entity a drill or a crafter with an outlet puts its goods into.
+    pub fn outlet_target(&self, id: EntityId) -> Option<EntityId> {
+        let at = match self.ents.locate(id)? {
+            (Class::Drill, i) => self.drill_drop_point(i),
+            (Class::Crafter, i) => self.crafter_outlet_point(i)?,
+            _ => return None,
+        };
+        let (x, y) = at.tile();
+        Some(self.store_at(self.ents.info(id)?.surface, x, y))
     }
     /// Whether an arm takes from bare ground, and whether it lays there.
     pub fn arm_over_ground(&self, id: EntityId) -> Option<[bool; 2]> {
