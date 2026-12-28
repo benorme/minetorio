@@ -26,20 +26,21 @@ def earth(c, s=0, hole=0.0):
     return skin
 
 
-def slick(p0, p1, belly, k=0.0, rings=0.0, pores=(), r=1.0, s=3):
+def slick(p0, p1, belly, k=0.0, rings=0.0, pores=(), s=3):
     """Wet skin: mottled on the back, pale in front, with creases round it. `pores` are the seven holes behind its mouth."""
-    L, d = math.dist(p0, p1), unit(minus(p1, p0))
+    d = unit(minus(p1, p0))
+    gap = .3 * math.dist(*pores[:2]) if pores else 0
 
     def skin(p, n, e):
         a = sum(u * v for u, v in zip(minus(p, p0), d))
         f = sum(u * v for u, v in zip(n, belly))
-        t = k + .9 * lit(n) + 1.4 * (grain(p, 7, s) - .5) + .5 * (speck(p, s) - .5)
+        t = k + .55 * lit(n) + 1.4 * (grain(p, 7, s) - .5) + .5 * (speck(p, s) - .5)
         if rings:
             q = a / rings % 1
             t += .35 if q > .8 else -.9 if q < 1.1 / rings * (.7 + .8 * grain(p, 5, s + 4)) else 0
         for y, z in pores:
-            if abs(n[0]) > .6 and math.hypot(p[1] - y, p[2] - z) < 1.0 * r:
-                return tone("gum", -3)
+            if abs(n[0]) > .6 and math.hypot(p[1] - y, p[2] - z) < gap:
+                return tone("slime", -3.4)
         if f > .8:
             return tone("belly", t - .5 - (.8 if e < .7 else 0))
         if grain(p, 5, s + 9) > .56:
@@ -92,7 +93,7 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
         hull(b, around(c, (r * 1.2, r, r), [unit((.2, 1, .1))] + ring(4, 12, .3 + i * .21)) + FLOOR, earth((cx, cz), 5 + i), lambda n: n[1] > .1)
     turn = m.part("turn", anim=anim("swing", (cx, 0, cz), (0, -1, 0), "aim", scale=360))
     pts = [((cx, y, cz + z), r) for y, z, r in line]
-    names, up = [], turn.name
+    names, up, turned = [], turn.name, 0 if sides == 6 else .5
     for i, ((p, r), (q, r1)) in enumerate(zip(pts, pts[1:])):
         d = unit(minus(q, p))
         belly = (0, d[2], -d[1]) if d[1] > 0 else (0, d[2], -d[1])
@@ -104,8 +105,8 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
         up = part.name
         names.append(part)
         lo = plus(p, d, -r * .35) if i else (p[0], -2, p[2])
-        pores = [(p[1] + (q[1] - p[1]) * t - .1 * r * d[2], p[2] + (q[2] - p[2]) * t) for t in (.12, .26, .4, .54, .68, .82, .96)] if i == len(pts) - 2 else ()
-        limb(part, lo, plus(q, d, r1 * .12), r, r1, slick(p, q, belly, rings=rings, pores=pores, r=size, s=3 + i), n=sides, across=EAST)
+        pores = [(p[1] + (q[1] - p[1]) * t - .1 * r * d[2], p[2] + (q[2] - p[2]) * t) for t in (.12, .26, .4, .54, .68, .82, .96)] if i == len(pts) - 3 else ()
+        limb(part, lo, plus(q, d, r1 * .12), r, r1, slick(p, q, belly, rings=rings, pores=pores, s=3 + i), n=sides, turn=turned, across=EAST)
         for j, tall in fins:
             if i == j:                                      # a fin along its back
                 back = tuple(-v for v in belly)
@@ -114,19 +115,18 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
         if hood and i == hood[0]:                           # the skin of its neck spread like a cobra's, on ribs
             for s in (1, -1):
                 c0, c1 = plus(p, (s * r * .7, 0, 0)), plus(q, (s * r1 * .7, 0, 0))
-                w = hood[1]
-                mid = plus(plus(c0, minus(c1, c0), .55), (s * w, 0, 0))
-                facet(part, [c0, plus(mid, minus(c0, c1), .18), plus(mid, minus(c1, c0), .22), c1], _hood(c0, c1, w, belly), belly, both=True)
+                edge = [plus(plus(c0, minus(c1, c0), a), (s * w * hood[1], 0, 0)) for a, w in ((-.3, 0), (-.02, .62), (.3, .95), (.62, 1), (.92, .72), (1.15, 0))]
+                facet(part, edge, _hood(c0, c1, belly), belly, both=True)
     # the head: a funnel of lip round a throat
     (q, r), (rim, out) = pts[-1], mouth
     d = unit((0, -.3, -1))
     head = m.part("head", parent=up, anim=anim("swing", [round(v, 2) for v in q], (1, 0, 0), "attack", scale=34, wave="tri"))
     c = plus(q, d, out)
-    limb(head, plus(q, d, -r * .8), plus(q, d, out * .45), r * 1.08, r * 1.2, slick(q, c, DOWN, .2, s=8), n=sides, across=EAST)
-    limb(head, plus(q, d, out * .42), c, r * 1.2, rim, slick(q, c, DOWN, .3, s=9), n=sides, across=EAST)
+    limb(head, plus(q, d, -r * .8), plus(q, d, out * .45), r * 1.08, r * 1.2, slick(q, c, DOWN, .2, s=8), n=sides, turn=turned, across=EAST)
+    limb(head, plus(q, d, out * .42), c, r * 1.2, rim, slick(q, c, DOWN, .3, s=9), n=sides, turn=turned, across=EAST)
     inner = maw(c, d, rim, teeth)
     deep = plus(c, d, -rim * .45)                             # a shallow dish of teeth, a dark throat in the middle
-    limb(head, deep, c, rim * .3, rim * .985, None, n=sides, across=EAST, inside=inner)
+    limb(head, deep, c, rim * .3, rim * .985, None, n=sides, turn=turned, across=EAST, inside=inner)
     facet(head, [plus(deep, (math.sin(a) * rim * .33, math.cos(a) * rim * .33, 0)) for a in (math.tau * (i + .5) / 6 for i in range(6))], lambda p, n, e: tone("gum", -4), d)
     for i in range(barbs):                                  # feelers round its lip, or horns
         a = math.tau * (i + .5) / barbs
@@ -152,7 +152,7 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
     rs = [pts[0][1], pts[len(pts) // 2][1], pts[-1][1]]
     for i in (0, 1):
         dd = unit(minus(stem[i + 1], stem[i]))
-        limb(f, (stem[i][0], -2, stem[i][2]) if i == 0 else plus(stem[i], dd, -rs[i] * .3), stem[i + 1], rs[i], rs[i + 1], slick(stem[i], stem[i + 1], (0, dd[2], -dd[1]), rings=rings, r=size), n=5, across=EAST)
+        limb(f, (stem[i][0], -2, stem[i][2]) if i == 0 else plus(stem[i], dd, -rs[i] * .3), stem[i + 1], rs[i], rs[i + 1], slick(stem[i], stem[i + 1], (0, dd[2], -dd[1]), rings=rings), n=5, across=EAST)
     limb(f, plus(q, d, -r * .8), c, r, rim, slick(q, c, DOWN, .2, s=8), n=6, across=EAST)
     facet(f, [plus(c, (math.sin(a) * rim * 1.12, math.cos(a) * rim * 1.12, 0)) for a in (math.tau * (i + .5) / 6 for i in range(6))], inner, d)
     trim = [p for p in m.parts if p.lod == "near" and p.name != "neck"]
@@ -161,7 +161,7 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
     return m
 
 
-def _hood(a, b, w, belly):
+def _hood(a, b, belly):
     L = math.dist(a, b)
 
     def skin(p, n, e):
@@ -182,15 +182,15 @@ def small_worm():
 
 
 def medium_worm():
-    return worm("medium-worm-turret", (3, 2), mound=(33, 9), height=76, line=[(0, 5, 11.4), (24, 11, 10.8), (45, 8, 10), (58, -5, 9.6)], mouth=(12.4, 16), rings=7, fins=((0, 9), (1, 10), (2, 7)), barbs=6, size=1.4)
+    return worm("medium-worm-turret", (3, 2), mound=(33, 9), height=76, line=[(0, 5, 11.4), (24, 11, 10.8), (45, 8, 10), (58, -5, 9.6)], mouth=(12.4, 16), rings=7, fins=((0, 9), (1, 10), (2, 7)), size=1.4)
 
 
 def big_worm():
-    return worm("big-worm-turret", (3, 3), mound=(46, 13), height=116, line=[(0, 8, 16.5), (35, 18, 15.5), (66, 15, 14.5), (86, -5, 13.5)], mouth=(17.6, 23), rings=10, fins=((0, 11), (2, 9)), hood=(1, 19), barbs=8, size=1.9, teeth=3)
+    return worm("big-worm-turret", (3, 3), mound=(46, 13), height=116, line=[(0, 8, 16.5), (35, 18, 15.5), (66, 15, 14.5), (86, -5, 13.5)], mouth=(17.6, 23), rings=10, fins=((0, 11), (2, 9)), hood=(1, 29), size=1.9, teeth=3)
 
 
 def behemoth_worm():
-    return worm("behemoth-worm-turret", (3, 3), mound=(50, 17), height=160, line=[(0, 8, 22), (46, 25, 21), (88, 24, 19.5), (117, 0, 18)], mouth=(23.5, 31), rings=13, fins=((0, 18), (1, 20), (2, 15)), hood=(2, 27), barbs=8, crown=(22, 4.2), size=2.4, teeth=4)
+    return worm("behemoth-worm-turret", (3, 3), mound=(50, 17), height=160, line=[(0, 8, 22), (46, 25, 21), (88, 24, 19.5), (117, 0, 18)], mouth=(23.5, 31), rings=13, fins=((0, 18), (1, 20), (2, 15)), hood=(1, 40), barbs=8, crown=(22, 4.2), size=2.4, teeth=4)
 
 
 # ---- nests -----------------------------------------------------------------------------
