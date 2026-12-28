@@ -141,7 +141,7 @@ platform's underside joins only from west to east, for each tile of it is drawn 
 ## Trees
 
 22 looks, for every kind in the save. Two upright cut-out sheets, crossed, carry the whole tree with its limbs. Near
-by, boughs hang round them and a post stands for the bole; far off, one level sheet covers them for whoever looks down.
+by, boughs hang round them and a post stands for the bole; far off, one level sheet covers them for whoever looks down, cut to the crown at its height so that it never sticks out edge-on.
 The old trees, made of boxes, took 57 to 63 quads and read as stacks of crates.
 
 | quads | in leaf | thinning | nearly gone | bare | far off |
