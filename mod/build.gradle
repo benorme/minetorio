@@ -149,6 +149,12 @@ test {
 loom.runs.configureEach {
 	vmArg '--enable-native-access=ALL-UNNAMED'
 
+	// The game passes over Vulkan that is drawn by the processor (Mesa's lavapipe) unless told otherwise.
+	// On a Linux machine without a graphics chip there is nothing else.
+	if (nativeOs == 'linux' && !file('/dev/dri').exists()) {
+		vmArg '-Drenderpearl.vulkan.allowcpudevice=true'
+	}
+
 	// The window of a test is not shown. `-Pwindow=front` lets one watch, `-Pwindow=behind` puts it behind all others.
 	if (project.hasProperty('window')) {
 		vmArg "-Dthroughput.test.window=${project.property('window')}"
