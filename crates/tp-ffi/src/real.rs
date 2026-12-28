@@ -314,6 +314,7 @@ impl Core for Real {
             TABLE_RESOURCES => table(rows(&p.resources), |w, _, r| {
                 w.u16(r.products.first().map_or(u16::MAX, |p| p.item.0));
                 w.u8(r.infinite as u8);
+                w.u32(r.normal);
             }),
             TABLE_TECHS => table(rows(&p.techs), |w, _, t| {
                 w.u32(t.max_level);

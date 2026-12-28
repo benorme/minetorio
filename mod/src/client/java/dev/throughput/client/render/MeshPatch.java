@@ -26,6 +26,49 @@ abstract class MeshPatch {
 		this.last = order(pos);
 	}
 
+	/**
+	 * Joins squares of a patch, {@code side} to a side, that have the same number into rectangles. What starts at one is
+	 * in {@code across} and {@code down}, 0 for none; numbers below 0 are left out. {@code of} is used up.
+	 */
+	static void join(int[] of, int side, int[] across, int[] down) {
+		for (int i = 0; i < of.length; i++) {
+			int same = of[i];
+
+			if (same < 0) {
+				continue;
+			}
+
+			int w = 1;
+
+			while (i % side + w < side && of[i + w] == same) {
+				w++;
+			}
+
+			int h = 1;
+
+			while (i + h * side < of.length && run(of, i + h * side, w, same)) {
+				h++;
+			}
+
+			for (int k = 0; k < w * h; k++) {
+				of[i + k / w * side + k % w] = -1;
+			}
+
+			across[i] = w;
+			down[i] = h;
+		}
+	}
+
+	private static boolean run(int[] of, int from, int w, int same) {
+		for (int k = 0; k < w; k++) {
+			if (of[from + k] != same) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	private static int order(BlockPos pos) {
 		return (pos.getZ() & 15) << 4 | pos.getX() & 15;
 	}

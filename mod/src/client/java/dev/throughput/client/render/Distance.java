@@ -3,12 +3,16 @@ package dev.throughput.client.render;
 import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.world.FieldBlock;
+import dev.throughput.world.Gallery;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Which of the game's chunks are near enough for lumps to stand on their ore and round
@@ -32,14 +36,19 @@ public final class Distance {
 	private Distance() {
 	}
 
-	/** Whether they stand in a chunk. Any thread. */
-	static boolean stands(int chunkX, int chunkZ) {
-		return !beyond(from, reach, chunkX, chunkZ);
+	/** Whether they stand in a chunk on ground of a height. Any thread. */
+	static boolean stands(int chunkX, int height, int chunkZ) {
+		return !beyond(from, reach, chunkX, height, chunkZ);
 	}
 
-	static boolean beyond(Vec3 from, int distance, int chunkX, int chunkZ) {
+	/** Of all ground in a section of an ordinary world, so that a mesh has one answer. */
+	static int height(int section) {
+		return section * 16 + 8;
+	}
+
+	static boolean beyond(Vec3 from, int distance, int chunkX, int height, int chunkZ) {
 		double x = Math.max(0, Math.max(chunkX * 16 - from.x, from.x - chunkX * 16 - 16));
-		double y = from.y - Surfaces.PART_Y;
+		double y = from.y - height;
 		double z = Math.max(0, Math.max(chunkZ * 16 - from.z, from.z - chunkZ * 16 - 16));
 		return x * x + y * y + z * z > (double) distance * distance;
 	}
@@ -56,10 +65,11 @@ public final class Distance {
 	/** Client thread, once a tick. */
 	public static void follow(Minecraft mc) {
 		Entity eye = mc.getCameraEntity();
+		// In an ordinary world the ore is blocks, and there may be no sim.
+		boolean ordinary = mc.level != null && Surfaces.of(mc.level) < 0 && mc.level.dimension() != Gallery.DIMENSION;
 		ThroughputClient.View view = ThroughputClient.view(mc.level);
 
-		// In an ordinary world the ore is Minecraft's own.
-		if (eye == null || view == null || !Surfaces.in(mc.level).isEmpty() || eye.position().distanceToSqr(from) < STEP * STEP) {
+		if (eye == null || view == null && !ordinary || eye.position().distanceToSqr(from) < STEP * STEP) {
 			return;
 		}
 
@@ -75,18 +85,44 @@ public final class Distance {
 		for (int i = 0; i < (2 * REACH + 1) * (2 * REACH + 1); i++) {
 			int dx = i % (2 * REACH + 1) - REACH;
 			int dz = i / (2 * REACH + 1) - REACH;
-			turn(mc.level, view, old, now, x + dx, z + dz);
+			turn(mc.level, ordinary ? null : view, old, now, x + dx, z + dz);
 
 			if (Math.abs(ox + dx - x) > REACH || Math.abs(oz + dz - z) > REACH) {
-				turn(mc.level, view, old, now, ox + dx, oz + dz);
+				turn(mc.level, ordinary ? null : view, old, now, ox + dx, oz + dz);
 			}
 		}
 	}
 
-	private static void turn(ClientLevel level, ThroughputClient.View view, Vec3 old, Vec3 now, int chunkX, int chunkZ) {
-		if (beyond(old, reach, chunkX, chunkZ) != beyond(now, reach, chunkX, chunkZ) && level.getChunkSource().hasChunk(chunkX, chunkZ) && ore(view, chunkX, chunkZ)) {
+	/** {@code view} is null in an ordinary world. */
+	private static void turn(ClientLevel level, ThroughputClient.@Nullable View view, Vec3 old, Vec3 now, int chunkX, int chunkZ) {
+		if (view == null) {
+			fields(level, old, now, chunkX, chunkZ);
+		} else if (beyond(old, reach, chunkX, Surfaces.PART_Y, chunkZ) != beyond(now, reach, chunkX, Surfaces.PART_Y, chunkZ) && level.getChunkSource().hasChunk(chunkX, chunkZ) && ore(view, chunkX, chunkZ)) {
 			level.setSectionRangeDirty(chunkX, Surfaces.PART_Y >> 4, chunkZ, chunkX, Surfaces.PART_Y >> 4, chunkZ);
 			rebuilt++;
+		}
+	}
+
+	private static void fields(ClientLevel level, Vec3 old, Vec3 now, int chunkX, int chunkZ) {
+		ChunkAccess chunk = null;
+		int reaches = USUAL + 16;
+
+		for (int s = (int) Math.floor(Math.min(old.y, now.y) - reaches) >> 4; s <= (int) Math.floor(Math.max(old.y, now.y) + reaches) >> 4; s++) {
+			if (s < level.getMinSectionY() || s > level.getMaxSectionY() || beyond(old, reach, chunkX, height(s), chunkZ) == beyond(now, reach, chunkX, height(s), chunkZ)) {
+				continue;
+			}
+
+			chunk = chunk == null ? level.getChunkSource().getChunkNow(chunkX, chunkZ) : chunk;
+
+			if (chunk == null) {
+				return;
+			}
+
+			// Asks the kinds of block that are in it, not the blocks.
+			if (chunk.getSection(level.getSectionIndexFromSectionY(s)).maybeHas(b -> b.getBlock() instanceof FieldBlock)) {
+				level.setSectionRangeDirty(chunkX, s, chunkZ, chunkX, s, chunkZ);
+				rebuilt++;
+			}
 		}
 	}
 
