@@ -20,7 +20,7 @@ def bottle(c, more=()):
 
 
 def crucible(c, pot="graphite", skin=None):
-    body = lambda p: np.maximum(np.maximum(np.hypot(p[0], p[2]) - .62 - .16 * p[1], np.abs(p[1]) - .55), .45 - np.hypot(p[0], p[2]) + (p[1] < .25) * 9 * 0 - np.where(p[1] < .28, 1, 0)) * .8      # noqa: E731
+    body = lambda p: np.maximum(np.maximum(np.hypot(p[0], p[2]) - .62 - .16 * p[1], np.abs(p[1]) - .55), .45 - np.hypot(p[0], p[2]) - (p[1] < .28)) * .8      # noqa: E731
     return [P(body, pot, 1.5, rough=1.2), at(0, .3, 0, P(rod(.56, .08), c, lambda p: np.where(np.sin(p[0] * 9 + 1) * np.sin(p[2] * 8) > (.35 if skin else .8), -3.5 if skin else 1.5, .8), glow=.6)),
             at(0, .56, 0, P(ring(.70, .055), pot, 2.5)), at(0, 0, 0, P(cut(rod(.70, .09), rod(.5, 1)), "steel", 0, shine=2)), *[at(s * .74, 0, -s * .0, P(rod(.09, .16, "x"), "steel", 1, shine=2)) for s in (-1, 1)],
             P(line((.36, .52, .5), (.44, .1, .62), .075), c, 1, glow=1), P(line((.44, .1, .62), (.44, -.2, .6), .06), c, .5, glow=.6)]
@@ -36,7 +36,7 @@ def puff():
 
 
 def plasma():
-    return [P(ring(.62, .23), "plasma", .8, glow=1), P(cut(ring(.62, .27), box(.52, 1, 2), box(2, 1, .52)) if False else both(ring(.62, .34), lambda p: np.abs((np.arctan2(p[2], p[0]) * 8 / 6.2832) % 1 - .5) - .17), "steel", .5, shine=2)]
+    return [P(ring(.62, .23), "plasma", .8, glow=1), P(both(ring(.62, .34), lambda p: np.abs((np.arctan2(p[2], p[0]) * 8 / 6.2832) % 1 - .5) - .17), "steel", .5, shine=2)]
 
 
 FLUIDS = {
@@ -56,4 +56,4 @@ def flask(c):
 
 
 BARRELS = {"water": "water", "sulfuric-acid": "acid", "crude-oil": "crude", "heavy-oil": "heavy", "light-oil": "light", "petroleum-gas": "petgas", "lubricant": "lube", "fluoroketone-cold": "cold", "fluoroketone-hot": "hot"}
-THINGS = {**FLUIDS, **{k + "-barrel": (lambda c=c: drum("iron", c)) for k, c in BARRELS.items()}}
+THINGS = {**FLUIDS, **{k + "-barrel": (lambda c=c: drum("enamel" if c in ("cold", "hot") else "iron", c)) for k, c in BARRELS.items()}}

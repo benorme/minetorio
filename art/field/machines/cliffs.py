@@ -10,6 +10,7 @@ from painters import h01
 from rock import Piece, boulder, lay, prism, stone_look, turned
 
 RIM = 6                                             # the piece of a crater's rim, which has no other shape
+SEAM = 22.6                                         # half as wide as the column on a seam
 C = 64                                              # the middle of the cell, px
 SHAPES = ("straight", "turning left", "turning right", "beginning", "ending", "alone")
 LOOKS = {0: 2}                                      # how many drawings; one of the others
@@ -18,6 +19,10 @@ LOOKS = {0: 2}                                      # how many drawings; one of 
 def path(shape, s, off):
     """A place on the way, s from 0 to 1 along it and `off` px toward the low side: x, z from the cell's middle, and the
     direction of the way there, in degrees, 0 to the east and 90 to the south."""
+    if s < 0 or s > 1:                              # straight on into the next cell
+        x, z, a = path(shape, min(1, max(0, s)), off)
+        d = (s - min(1, max(0, s))) * length(shape, off)
+        return x + d * math.cos(math.radians(a)), z + d * math.sin(math.radians(a)), a
     if shape == 1:                                  # from the west to the north: the low side is outside
         a, r = math.pi / 2 * (1 - s), C + off
         return -C + r * math.cos(a), -C + r * math.sin(a), -90 * s
@@ -50,8 +55,8 @@ def tall(shape, s):
 
 def strewn(shape, seed):
     """What came down, here and there and of any size, mostly on the low side: (place along the way, off it, radius)."""
-    for i in range(3 if shape < 3 else 2):
-        s, r = (i + .9 * h01(seed, i, 45)) / 3, 6 + 11 * h01(seed, i, 46) ** 2
+    for i in range(2 if shape < 3 else 1):
+        s, r = (i + .9 * h01(seed, i, 45)) / 2, 7 + 11 * h01(seed, i, 46) ** 2
         yield s, (27 + r + 10 * h01(seed, i, 47)) * (1 if h01(seed, i, 48) < .75 else -1.05), r
 
 
@@ -61,21 +66,32 @@ def columns(look, high):
     def build(shape, v):
         big, small, seed = [], [], 2000 + 100 * shape + 37 * v
 
-        def stand(s, off, i, r, top, k):
-            x, z, a = path(shape, s, off + 3 * (h01(seed, i, k + 1) - .5) * (s < .99))
-            q = math.radians(a - 90)                # they lean to the high side
-            return Piece((C + x, 0, C + z), turned(prism(r, top, 4, seed + 13 * i + k, 6, .16, .14), 0, 4, math.degrees(q)), look, seed + 13 * i + k)
-        for s, i in row(shape, 13, 30, 1):
-            big.append(stand(s, 13, i, 16.5, high * (.84 + .28 * h01(seed, i, 71)) * tall(shape, s), 1))
-        for s, i in row(shape, -13, 30, .5):
-            big.append(stand(s, -13, i, 17, high * (.5 + .3 * h01(seed, i, 72)) * tall(shape, s), 5))
+        def stand(s, off, i, r, top, k, loose=False, fixed=False):
+            x, z, a = path(shape, s, off)
+            seed_ = 99 if fixed else seed + 13 * i + k
+            return Piece((C + x, 0, C + z), turned(prism(r, top, 4, seed_, 5 if loose else 6, .16, .14, None if loose else math.radians(a)), 0, 3, a - 90), look, seed_)      # they lean to the high side
+        def half(off, gap):                         # packed as they grew, side to side
+            return length(shape, off) / max(1, round(length(shape, off) / gap)) / 2 + 1.2
+        for s, i in row(shape, 13, 40, 1):
+            if s > .99 and shape in (0, 1, 2, 3):   # on the seam all are alike, so that the next piece knows what it stands against
+                big.append(stand(s, 13, 0, SEAM, high * .97, 1, fixed=True))
+            else:
+                big.append(stand(s, 13, i, half(13, 40), high * (.84 + .28 * h01(seed, i, 71)) * tall(shape, s), 1))
+        for s, i in row(shape, -20, 43, .5):
+            big.append(stand(s, -20, i, half(-20, 43), high * (.5 + .3 * h01(seed, i, 72)) * tall(shape, s), 5))
+        beyond = []                                 # what surely stands in the cells before and after, and hides what faces it
+        front, back = (1 / max(1, round(length(shape, off) / gap)) for off, gap in ((13, 40), (-20, 43)))
+        if shape in (0, 1, 2, 4):
+            beyond += [stand(0, 13, 0, SEAM, high * .97, 1, fixed=True), stand(-back / 2, -20, 90, half(-20, 43), high * .5, 5)]
+        if shape in (0, 1, 2, 3):
+            beyond += [stand(1 + front, 13, 91, half(13, 40), high * .84, 1), stand(1 + back / 2, -20, 92, half(-20, 43), high * .5, 5)]
         for i, (s, off, r) in enumerate(strewn(shape, seed)):
-            small.append(stand(s, off, i, r, r * (.35 + .9 * h01(seed, i, 49)), 9))
+            small.append(stand(s, off, i, r, r * (.35 + .9 * h01(seed, i, 49)), 9, True))
         far = []
         for s, i in row(shape, 2, 42, 1):
             x, z, a = path(shape, s, 0)
             far.append(Piece((C + x, 0, C + z), prism(26, high * (.8 + .22 * h01(seed, i, 71)) * tall(shape, s), 4, seed + i, 5, .1, .1), look, seed + i))
-        return big, small, far
+        return big, small, far, beyond
     return build
 
 
@@ -100,7 +116,7 @@ def beds(look, high):
         far = []
         for s, i in row(shape, 2, 64, 1):
             far.append(block(s, 0, i, -6, high * (.8 + .2 * h01(seed, i, 71)) * tall(shape, s), 38, 27, 1))
-        return big, small, far
+        return big, small, far, []
     return build
 
 
@@ -123,11 +139,11 @@ def cliff(key):
     m = Model(key, (4, 4), "cliff", overhang=True, res=32, contact=0)
 
     def one(mm, code):
-        big, small, far = pieces(key, code)
-        for name, what, lod, among in (("rock", big, "near", ()), ("stumps", small, "near", big), ("far", far, "far", ())):
+        big, small, far, beyond = pieces(key, code)
+        for name, what, lod, among in (("rock", big, "near", beyond), ("stumps", small, "near", big), ("far", far, "far", ())):
             p = mm.part("%s%d" % (name, code))
             p.lod = lod
-            lay(p, what, among=among, least=40, shows=12)
+            lay(p, what, among=among, least=70, shows=30)
     m.by_shape(codes(key), one)
     m.solid = solid(key)
     return m
@@ -140,7 +156,7 @@ def solid(key):
     and its rows are twelve, for it reaches out of the cell."""
     out = {}
     for code in codes(key):
-        big, small, _ = pieces(key, code)
+        big, small, *_ = pieces(key, code)
         for askew in (0, 1) if code % 8 == RIM else (0,):
             n, q = (12, math.radians(45 * askew)) if code % 8 == RIM else (8, 0)
 

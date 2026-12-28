@@ -7,7 +7,7 @@ from rock import Piece, boulder, cloud, lay, prism, stone_look, turned
 P = 32
 
 
-def model(name, tiles, looks, build, least=24):
+def model(name, tiles, looks, build, least=24, shows=7):
     """`looks` different stones, each a shape of its own; `build(add, look)` calls add(part, pieces)."""
     m = Model(name, tiles, "variant", overhang=True, res=P, contact=0)
 
@@ -15,11 +15,11 @@ def model(name, tiles, looks, build, least=24):
         big, small = mm.part("rock%d" % v), mm.part("near%d" % v)
         small.lod = "near"
         main, bits = build(v)
-        lay(big, main, least=least)
+        lay(big, main, least=least, shows=shows)
         ends = [p for q in main for _, face in q.faces() for p in face if p[1] > 0]
         wide = sum(max(p[k] for p in ends) - min(p[k] for p in ends) for k in (0, 2)) / 2
         m.solid[v] = [round(wide * .82), round(max(p[1] for p in ends))]        # a square, for it is turned any way, and how high
-        lay(small, bits, among=main, least=least)
+        lay(small, bits, among=main, least=min(40, least), shows=shows)
     m.variants = looks
     m.by_shape(range(looks), one)
     return m
@@ -89,17 +89,17 @@ def volcanic(big):
 
     def build(v):
         s, main = 500 + 100 * big + 11 * v, []
-        about, n = 70 + 130 * v, 6 if big else 4
+        about, n = 70 + 130 * v, 5 if big else 4
         for i in range(n):                          # one in the middle, the others round it
             a, d = math.tau * (i + .3 * h01(s, i, 31)) / (n - 1), 0 if i == 0 else 14 * k
             top = (32 if i == 0 else 13 + 17 * h01(s, i, 32)) * k
-            main.append(column(c, d * math.cos(a) - 3, d * math.sin(a) - 2, 10.4 * k, top, s + i, LAVA, 9 + 5 * v, about, slope=.2))
+            main.append(column(c, d * math.cos(a) - 3, d * math.sin(a) - 2, 11.2 * k, top, s + i, LAVA, 9 + 5 * v, about, slope=.2, n=6 if i == 0 else 5))
         a = math.radians(about)
-        for i in range(2 if big else 1):            # lengths that broke off
+        for i in range(big):                        # a length that broke off
             q = a + .9 * (i - .5)
-            main.append(Piece((c + 25 * k * math.cos(q), 5 * k, c + 25 * k * math.sin(q)), turned(prism(7 * k, 10 * k, 10 * k, s + 20 + i, 6, .3), 0, 84, math.degrees(q) + 70), LAVA, s + 20 + i))
-        return main, rubble(c, LAVA, s + 5, 3, 26 * k, 31 * k, 5)
-    return lambda: model("huge-volcanic-rock" if big else "big-volcanic-rock", (3, 3) if big else (2, 2), 3, build)
+            main.append(Piece((c + 25 * k * math.cos(q), 5 * k, c + 25 * k * math.sin(q)), turned(prism(7 * k, 10 * k, 10 * k, s + 20 + i, 5, .3), 0, 84, math.degrees(q) + 70), LAVA, s + 20 + i))
+        return main, [] if big else rubble(c, LAVA, s + 5, 1, 24, 27, 7)
+    return lambda: model("huge-volcanic-rock" if big else "big-volcanic-rock", (3, 3) if big else (2, 2), 3, build, least=70, shows=26)
 
 
 HOT = tuple(("fire", i, 1) for i in (1, 0, 0, 0))
@@ -112,23 +112,23 @@ def chimney(name, tiles, high, look, r0, r1, ring=True, heart=None):
 
     def build(v):
         s, main, y = 700 + 31 * v + int(high), [], 0
-        layers = max(2, round(high / 21))
+        layers = max(2, round(high / 27))
         for i in range(layers):
             f = (i + .5) / max(1, layers - .3)
             r = r0 + (r1 - r0) * min(1, f) ** .7
             x, z = 2.5 * (h01(s, i, 41) - .5) * (i > 0), 2.5 * (h01(s, i, 42) - .5) * (i > 0)
-            main.append(Piece((c + x, y + high / layers / 2, c + z), turned(boulder(r, high / layers / 2 + 6, r * .94, s + i, 6, .3 if i < layers - 1 else .1, 2 if i < layers - 1 else 0, .16), 50 * i, 5, 90 * i), look, s + i))
+            main.append(Piece((c + x, y + high / layers / 2, c + z), turned(boulder(r, high / layers / 2 + 6, r * .94, s + i, 6, .3 if i < layers - 1 else .1, 1 if i < layers - 1 else 0, .16), 50 * i, 5, 90 * i), look, s + i))
             y += high / layers
         lip = []
         if ring:                                    # the lip, clots about the mouth
-            for i in range(4):
-                a = math.tau * (i + .3 * h01(s, i, 43)) / 4
-                q = 4.2 + 1.8 * h01(s, i, 44)
+            for i in range(2):
+                a = math.tau * (i + .3 * h01(s, i, 43)) / 2.4
+                q = 5.4 + 1.8 * h01(s, i, 44)
                 lip.append(Piece((c + r1 * .62 * math.cos(a), y - 4 + 3 * h01(s, i, 45), c + r1 * .62 * math.sin(a)), turned(boulder(q, q * 1.5, q, s + 50 + i, 4, .3, 0), 70 * i, 8, 60 * i), look, s + 50 + i))
         if heart:
             main[-1].look = lambda p, n, e, up, seed: heart(p) if n[1] > .9 and math.hypot(p[0] - c, p[2] - c) < r1 * .62 else look(p, n, e, up, seed)
-        return main + lip, rubble(c, look, s + 5, 4, r0 + 4, r0 + 10, 5)
-    m = model(name, (tiles, tiles), 2, build)
+        return main + lip, rubble(c, look, s + 5, 1, r0 + 3, r0 + 7, 7)
+    m = model(name, (tiles, tiles), 2, build, least=60, shows=22)
     m.attach["mouth"] = (c, round(high + 6), c)
     return m
 

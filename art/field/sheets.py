@@ -18,13 +18,20 @@ def slot(im, x, y, icon, k):
     im.paste(big, (x + p, y + p), big)
 
 
-def icons(groups, got, first, number):
+def carried(got):
+    """Items as they lie on the belts of a small works."""
+    import pictures
+    from scene import Lib
+    return pictures.carried(Lib(), WIDE - 120, got)
+
+
+def icons(groups, got, first, number, scene=None):
     across, w = 12, (WIDE - 120) // 12
     high = 190
     total = sum(len(g) for _, g in groups)
     rows = [-(-len(g) // across) for _, g in groups]
     strip = -(-total // 60)
-    im = Image.new("RGB", (WIDE, 330 + sum(r * high + 110 for r in rows) + strip * (48 + 84) + 330), BG)
+    im = Image.new("RGB", (WIDE, 330 + sum(r * high + 110 for r in rows) + strip * (48 + 84) + 330 + (scene.height + 140 if scene else 0)), BG)
     text(im, (60, 60), "Item icons (items %d to %d)" % (first, first + total - 1), 64)
     y = 150
     for s in wrap(NOTE, 30, WIDE - 120):
@@ -54,6 +61,10 @@ def icons(groups, got, first, number):
         for i, a in enumerate(small):
             slot(im, 60 + i % per * step, y + i // per * step, a.resize((16, 16), Image.BOX), k)
         y += -(-len(small) // per) * step + 40
+    if scene:
+        text(im, (60, y), "On the belts, as they lie in the game", 42)
+        im.paste(scene, (60, y + 70))
+        y += scene.height + 110
     im = im.crop((0, 0, WIDE, y + 20))
     DEST.mkdir(parents=True, exist_ok=True)
     f = DEST / ("Sheet %d - items %d to %d.jpg" % (number, first, first + total - 1))

@@ -89,16 +89,17 @@ class Piece:
         return out
 
 
-def lay(part, pieces, floor=0, among=(), least=24, shows=7):
+def lay(part, pieces, floor=0, among=(), least=24, shows=7, under=False):
     """Draw `pieces` into a part. What is under `floor` or within another piece, or one of `among`, is left out.
-    `least` is the smallest face a stone may have, `shows` the fewest texels worth a quad."""
+    `least` is the smallest face a stone may have, `shows` the fewest texels worth a quad.
+    `under`: with the faces that look down."""
     count = 0
     for piece in pieces:
         piece.simplest(least)
     for piece in pieces:
         rest = [q for q in (*pieces, *among) if q is not piece]
         for n, poly in piece.faces():
-            if n[1] < -.75:                         # seen from below only
+            if n[1] < -.75 and not under:           # seen from below only
                 continue
             if abs(n[1]) < .9:
                 u = unit([(k == 1) - n[1] * n[k] for k in range(3)])
@@ -176,13 +177,15 @@ def boulder(rx, ry, rz, seed, sides=6, lean=.22, chips=3, uneven=.22, turn=None)
     return out
 
 
-def prism(r, up, down, seed, n=6, slope=.12, uneven=.16):
-    """A column with n sides, its head broken a little aslant."""
-    a0 = h01(seed, 4, 7) * math.tau
+def prism(r, up, down, seed, n=6, slope=.12, uneven=.16, turn=None):
+    """A column with n sides, its head broken a little aslant. With `turn` one side faces there, and the opposite one away
+    from it, both just `r` from the middle, so that columns can stand side by side without a gap."""
+    a0 = h01(seed, 4, 7) * math.tau if turn is None else turn
     out = [((slope * 2 * (h01(seed, 5, 7) - .5), 1, slope * 2 * (h01(seed, 6, 7) - .5)), up), ((0, -1, 0), down)]
     for i in range(n):
-        a = a0 + math.tau * (i + .35 * (h01(seed, i, 8) - .5)) / n
-        out.append(((math.cos(a), 0, math.sin(a)), r * (1 - uneven * h01(seed, i, 9))))
+        joint = turn is not None and i % 3 == 0
+        a = a0 + math.tau * (i + .35 * (h01(seed, i, 8) - .5) * (not joint)) / n
+        out.append(((math.cos(a), 0, math.sin(a)), r * (1 - uneven * h01(seed, i, 9) * (not joint))))
     return out
 
 

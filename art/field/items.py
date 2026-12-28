@@ -515,3 +515,7 @@ for key, caption in (
     item(key, "cliffs", (4, 4), MIDDLE, DECIDED, caption, shapes={6: "a piece of the rim", 14: "a piece of the rim, other look"} if rim else CLIFFS,
          laid=dict(rule="crater" if rim else "cliff"), leafy=True,
          notes="The model's middle is the cliff's position. Without its turn it goes from the west to the east.")
+
+# ---- in the water --------------------------------------------------------------------------
+item("fish", "fish", (1, 1), MIDDLE, DECIDED, "A roach: silver sides, dark back, reddish fins, forked tail", laid=dict(rule="swims"), leafy=True,
+     notes="Drawn twice as big as life, nose to the north: the game halves it, turns it by its number and puts it under the surface.")

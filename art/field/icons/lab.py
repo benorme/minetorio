@@ -27,21 +27,17 @@ DROP = lambda x, y: np.where(y < -.08, np.hypot(x, y + .1) - .3, np.maximum(np.a
 
 PACKS = {
     "automation": ("brass", lambda: S(gear(.44, 8, .14, .15), "paper", 1)),
-    "logistic": ("orange", lambda: S(join_2(poly((-.44, -.13), (-.44, .13), (.02, .13), (.02, .36), (.46, 0), (.02, -.36), (.02, -.13))), "paper", 1)),
+    "logistic": ("orange", lambda: S(poly((-.44, -.13), (-.44, .13), (.02, .13), (.02, .36), (.46, 0), (.02, -.36), (.02, -.13)), "paper", 1)),
     "chemical": ("teal", lambda: S(DROP, "clear", 1)),
     "military": ("olive", lambda: [S(poly((-.15, -.44), (-.15, .12), (0, .48), (.15, .12), (.15, -.44)), "brass", 1.5)]),
     "production": ("oxide", lambda: S(poly((-.44, -.38), (-.44, .1), (-.16, .32), (-.16, .1), (.12, .32), (.12, .1), (.24, .1), (.24, .44), (.42, .44), (.42, -.38)), "paper", 1)),
-    "utility": ("enamel", lambda: S(lambda x, y: np.minimum(hexa(.43)(x, y) * 0 + np.maximum(hexa(.43)(x, y), .2 - np.hypot(x, y)), 9), "hazard", 1)),
+    "utility": ("enamel", lambda: S(lambda x, y: np.maximum(hexa(.43)(x, y), .2 - np.hypot(x, y)), "hazard", 1)),
     "space": ("navy", lambda: S(star(.48), "paper", 2)),
     "metallurgic": ("graphite", lambda: S(poly((-.42, .3), (-.28, -.34), (.28, -.34), (.42, .3), (.2, .3), (.2, .12), (-.2, .12), (-.2, .3)), "ember", 1, glow=1)),
     "agricultural": ("leaf", lambda: S(LEAF, "flux", 2)),
     "electromagnetic": ("violet", lambda: S(BOLT_, "lamp", 0)),
     "cryogenic": ("ammonia", lambda: S(FLAKE, "steam", 1)),
     "promethium": ("wine", lambda: at(0, 0, .02, P(lump(.42, 9, .3, 11), "promchunk", 1.2)))}
-
-
-def join_2(f):
-    return f
 
 
 def chevrons(n):
@@ -53,7 +49,7 @@ COATS = {"speed": "orange", "efficiency": "teal", "productivity": "rose", "quali
 
 
 def module(kind, tier):
-    """The higher ones are longer, and show it by their lamps."""
+    """The higher ones are longer, with more lamps lit; what tells them apart when small are the bars (marks.py)."""
     h = .52 + .12 * tier
     lamps = [at((i - 1) * .3, h - .13, .17, P(box(.125, .085, .05), "lamp" if i < tier else "blackboard", 1.5 if i < tier else 0, glow=1 if i < tier else 0)) for i in range(3)]
     fins = [at(x, h + .06, 0, P(box(.045, .09, .13), "alu", 1.5)) for x in ((), (-.4, .4), (-.45, -.15, .15, .45))[tier - 1]]

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Sheets of what was decided for the owner, for him to skim: one per part, every item numbered and named.
+"""Sheets of what was decided for the owner, for them to skim: one per part, every item numbered and named.
 
     python3 art/field/show.py art/review/sheet-30.json [--only picture]
     python3 art/field/show.py art/review/sheet-30.json --record        put its items in the register as `decided`
 
-Draws local/art-review/<sheet>.jpg and copies it to his Downloads, beside the sheets of approved designs. Models come
+Draws local/art-review/<sheet>.jpg and copies it to the owner's Downloads, beside the sheets of approved designs. Models come
 straight from the code. pictures.py says what each picture shows, scene.py how."""
 import argparse
 import json

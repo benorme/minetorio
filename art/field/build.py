@@ -423,8 +423,8 @@ def wrong_track():
 
 
 def register():
-    """What the owner has approved, and what was decided for him and shown: {key: design}."""
-    return {i["key"]: i.get("design") for i in json.loads(REGISTER.read_text())["items"] if i["status"] in ("approved", DECIDED)}
+    """What the owner has approved, and what was decided for them and shown: {key: design}. Icons have a check of their own, icon.py."""
+    return {i["key"]: i.get("design") for i in json.loads(REGISTER.read_text())["items"] if i["status"] in ("approved", DECIDED) and not i["key"].startswith("icon/")}
 
 
 def wrong_palette():
