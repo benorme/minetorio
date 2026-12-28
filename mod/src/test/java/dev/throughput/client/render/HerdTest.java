@@ -227,10 +227,10 @@ class HerdTest {
 	void aShotIsWrittenOnceForItsWholeWay() {
 		Shots.Volley v = new Shots.Volley();
 		v.begin(3, 101);
-		v.add(Shots.Pictures.NONE, Layout.LOOK_NONE, 0, 1, 0, 5, 5, 0, 0, 7);
+		v.add(Shots.Pictures.NONE, Layout.LOOK_NONE, 0, 1, 0, 5, 5, 0, 0, 0, 7);
 		assertEquals(0, v.count);
-		v.add(Shots.Pictures.NONE, Layout.LOOK_SPIT, 1, 2, 3, 4, 7, 100, 30, 7);
-		v.add(Shots.Pictures.NONE, Layout.LOOK_RAY, 1, 2, 3, 4, 7, 100, 0, 7);
+		v.add(Shots.Pictures.NONE, Layout.LOOK_SPIT, 1, 2, 3, 4, 7, 0, 100, 30, 7);
+		v.add(Shots.Pictures.NONE, Layout.LOOK_RAY, 1, 2, 3, 4, 7, 2.5f, 100, 0, 7);
 		assertEquals(2, v.count);
 		// Leaves at 100, takes 30 ticks, and rises with the length of its way, which is 5.
 		assertEquals(100, Float.intBitsToFloat(v.data[3]));
@@ -241,6 +241,7 @@ class HerdTest {
 		assertEquals(0, Float.intBitsToFloat(v.data[Shots.STRIDE + 9]));
 		assertTrue(Float.intBitsToFloat(v.data[Shots.STRIDE + 7]) > 0);
 		assertEquals(240 | 240 << 16, v.data[Shots.STRIDE + 12]);
+		assertEquals(2.5f, Float.intBitsToFloat(v.data[Shots.STRIDE + 5]));
 		assertEquals(2, v.size());
 	}
 
@@ -255,7 +256,7 @@ class HerdTest {
 
 		for (long tick : new long[] {101, 105}) {
 			v.begin(1, tick);
-			v.add(pictures, Layout.LOOK_SPIT, 1, 2, 3, 4, 7, 100, 30, 7);
+			v.add(pictures, Layout.LOOK_SPIT, 1, 2, 3, 4, 7, 0, 100, 30, 7);
 			v.end(tick);
 			assertEquals(1, v.count);
 			assertEquals(2, v.marked);

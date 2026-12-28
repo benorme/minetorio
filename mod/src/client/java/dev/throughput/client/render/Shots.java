@@ -151,9 +151,9 @@ final class Shots {
 
 		/**
 		 * One shot. It leaves at {@code x}, {@code y}, {@code z} in the tick {@code leaves} and is on its way for {@code ticks}, or hits at once if
-		 * they are 0. Says nothing of what flies nowhere, as a bite.
+		 * they are 0; {@code height} is how high it hits, 0 for as high as such a one does. Says nothing of what flies nowhere, as a bite.
 		 */
-		void add(Pictures pictures, int look, float x, float y, float z, float toX, float toZ, long leaves, int ticks, int light) {
+		void add(Pictures pictures, int look, float x, float y, float z, float toX, float toZ, float height, long leaves, int ticks, int light) {
 			Look l = look < LOOKS.length ? LOOKS[look] : null;
 
 			if (l == null) {
@@ -162,13 +162,14 @@ final class Shots {
 
 			Picture own = pictures.own[look][WHOLE];
 			float way = (float) Math.hypot(toX - x, toZ - z);
+			float toY = height > 0 ? height : l.height;
 			int bright = l.bright ? BRIGHT : light;
-			put(this.data, this.count++, x, y, z, leaves, toX, l.height, toZ, ticks > 0 ? ticks : l.ticks, l.width, l.length, l.arc * way, l.apart, bright,
+			put(this.data, this.count++, x, y, z, leaves, toX, toY, toZ, ticks > 0 ? ticks : l.ticks, l.width, l.length, l.arc * way, l.apart, bright,
 					own == null ? l.tint : -1, own == null ? pictures.plain : own);
 
 			if (leaves > this.read) {
 				mark(pictures.own[look][MUZZLE], x, y, z, leaves, bright);
-				mark(pictures.own[look][HIT], toX, l.height, toZ, leaves + ticks, bright);
+				mark(pictures.own[look][HIT], toX, toY, toZ, leaves + ticks, bright);
 			}
 		}
 

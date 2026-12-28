@@ -269,6 +269,9 @@ public final class DynamicRenderer {
 		/** Those that died here a moment ago, and the tick when the first of them is gone. */
 		final List<Fallen> fallen = new ArrayList<>(0);
 		long flockDue = Long.MAX_VALUE;
+		/** Of each creature laid out: where it is, in the core's units, and how high, as bits. */
+		int[] targets = {};
+		int targeted;
 		int flockVersion;
 		/** In which tick it was written, and whether one of them is still seen to turn. */
 		long flockTick;
@@ -1304,6 +1307,7 @@ public final class DynamicRenderer {
 
 	private void flock(Chunk c, long tick) {
 		c.flock.clear();
+		c.targeted = 0;
 		c.flockTurns = false;
 		List<SectionFrame.Creature> made = this.source == null ? null : this.source.in(c.cx, c.cz);
 		int n = made == null ? c.section.count(Layout.KIND_CREATURES) : made.size();
@@ -1322,6 +1326,7 @@ public final class DynamicRenderer {
 			}
 
 			c.flockDue = Math.min(c.flockDue, f.from + Herd.FALL);
+			target(c, f.x, f.z, f.kind);
 			c.flock.fall(f.kind, (float) (f.x * (double) FX - c.cx * Scale.CHUNK), (float) (f.z * (double) FX - c.cz * Scale.CHUNK), f.facing, f.strides,
 					Math.floorMod(f.from, CLOCK), (f.body & 1) == 0, c.light(f.x >> 8, f.z >> 8));
 		}
@@ -1331,9 +1336,41 @@ public final class DynamicRenderer {
 			HerdMesh.Kind kind = kind(r.proto());
 
 			if (kind != null && kind.ring == null && !fell(c, r) && c.ready(cell(r.x() >> 8, r.z() >> 8))) {
+				target(c, r.x(), r.z(), kind);
 				c.flockTurns |= creature(c.flock, kind, r, tick, c.cx * Scale.CHUNK, c.cz * Scale.CHUNK, c.light(r.x() >> 8, r.z() >> 8));
 			}
 		}
+	}
+
+	private static void target(Chunk c, int x, int z, HerdMesh.Kind kind) {
+		int n = c.targeted++ * 3;
+
+		if (n == c.targets.length) {
+			c.targets = Arrays.copyOf(c.targets, Math.max(24, n * 2));
+		}
+
+		c.targets[n] = x;
+		c.targets[n + 1] = z;
+		c.targets[n + 2] = Float.floatToRawIntBits(kind.top);
+	}
+
+	/** How high to hit at a place: near the top of the creature that is there, as there may be a wall before it, or 0 if none is. */
+	private float aim(int x, int z) {
+		Chunk c = this.chunks.get(BlockPos.asLong(x >> 13, 0, z >> 13));
+		long least = AIMED * AIMED;
+		float top = 0;
+
+		for (int i = 0, n = c == null ? 0 : c.targeted * 3; i < n; i += 3) {
+			long dx = c.targets[i] - x;
+			long dz = c.targets[i + 1] - z;
+
+			if (dx * dx + dz * dz < least) {
+				least = dx * dx + dz * dz;
+				top = Float.intBitsToFloat(c.targets[i + 2]);
+			}
+		}
+
+		return top * AIM;
 	}
 
 	/** The core said so before it said what is left. */
@@ -1348,6 +1385,10 @@ public final class DynamicRenderer {
 
 		return false;
 	}
+
+	/** How far one may have gone since it was aimed at, in the core's units, and how high it is hit, as a part of its height. */
+	private static final long AIMED = 2 * Layout.FX;
+	private static final float AIM = 0.85f;
 
 	/** One that died in the tick {@code from}, as it was seen last. */
 	private record Fallen(HerdMesh.Kind kind, int body, int life, int x, int z, float facing, float strides, long from) {
@@ -1489,7 +1530,7 @@ public final class DynamicRenderer {
 			Shots.Volley over = new Shots.Volley();
 			over.begin(1, tick);
 			over.end(tick);
-			over.add(this.effects, Layout.LOOK_RAY, 0, 0, 0, 1, 1, tick - 1000, 1, 0);
+			over.add(this.effects, Layout.LOOK_RAY, 0, 0, 0, 1, 1, 0, tick - 1000, 1, 0);
 			this.shots.add(over, 0, 0);
 			this.shotsMoved = true;
 		}
@@ -1539,7 +1580,7 @@ public final class DynamicRenderer {
 		float dz = (toZ - fromZ) * FX;
 		float part = Math.min(0.8f, ahead / Math.max(0.01f, (float) Math.hypot(dx, dz)));
 		c.volley.add(this.effects, look, x + dx * part, muzzle == null ? SPIT_HEIGHT : muzzle[1] * BakedTpModel.BLOCK, z + dz * part, x + dx, z + dz,
-				leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
+				aim(toX, toZ), leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
 	}
 
 	/** What the last whole frame cost the processor here, in ms. */
