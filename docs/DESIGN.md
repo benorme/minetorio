@@ -486,6 +486,11 @@ surface runs its electric machines on the world clock, without a network.
 - All generators have the same priority (`tp-sim/src/power.rs`, `add_generator(1)`), so the
   crate's tiers are unused.
 
+**Cost.** Every pole starts a network of its own, so a grown grid leaves far more ended networks,
+and clocks that belonged to them, than there are networks. Nothing walks over those rows in a
+tick: `Power` keeps the set of networks in use, and those who care for a clock's pace
+(`Follower`, `job.rs`) are told of the clocks whose step changed.
+
 ## 11. Actions, events, snapshots
 
 `Action { tick, player, seq, kind }` and `Event` have a little-endian encoding, a `u8` tag and
@@ -516,7 +521,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 19), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 20), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -528,7 +533,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 12)
+## 12. C ABI (`tp-ffi`, version 13)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -583,16 +588,32 @@ acquire on that view. A frame is a header, a directory of one *section* per 32x3
 | 4 carriages | 24 | middle, orientation, speed, height |
 | 5 signals | 8 | state |
 | 6 stalls | 8 | belt pieces whose lanes have stood for 30 ticks; within `item_radius` |
+| 7 creatures | 28 | body and life, prototype, force, position, movement, facing, state, health, next blow |
+| 8 shots | 32 | projectiles in the air: both ends, the ticks they leave and land |
+| 9 beams | 24 | shots that hit at once: both ends, the tick they were fired; listed for 15 ticks |
+| 10 asteroids, 11 effects | - | places kept free; no records yet |
 
 `near_radius` is cut to 16 chunks and `item_radius` to `near_radius`. A section gives each kind
 a version: the low half of the tick in which its records last changed, or in which the chunk
 came into view. Equal surface, chunk and version mean equal records, so a renderer rebuilds only
-sections whose version moved. The low seven flag bits say which kinds will change in the next
-tick; flag 256 says the section is within the item radius. An entity is in the section of its
+sections whose version moved. The low sixteen flag bits say which kinds will change in the next
+tick; flag 65536 says the section is within the item radius. An entity is in the section of its
 north-west tile; what flies or rolls is in that of its position. The core reads a lane again
 only if its segment is awake or was when last read, and writes only what changed since each of
 the three buffers was last written. Velocities are units moved in the last tick, for
 extrapolation. The core knows no belt height: an item's `y` is a nominal deck.
+
+*Creatures.* The combat crate notes the chunks inside a view in which a creature came, went,
+moved or changed (`Combat::seen`), and only those are read again, so a nest at rest costs nothing.
+The notes are a view: they are in no snapshot and no checksum. Health that comes back by itself is
+brought up to date every 30 ticks. A body number is used again after a death; the pair of body and
+life is not. While one strikes, its record names the tick of its next blow and the ticks from one
+to the next, so nothing is written between blows. A shot is in the section it was fired from, or if that is out of view, in the one it
+flies to. A reader may skip frames: beams stay listed long enough for it to see each once, by
+their tick. The core keeps no trail for creatures of several rings; a reader that wants one lays
+the rings along the places it has seen the creature at. Table 22 says of each kind of shot what it
+is to look like (`LOOK_*`: a bullet, a ray, a flash, spit, flame, a shell, a rocket, or nothing for
+a bite); the importer works that out from what the shot does.
 
 **Chunk query.** 1024 tile ids, then four counted lists: entities (18 bytes, with a `shape` code
 for belt curve, underground end, joined sides, or the way a cliff runs), ore, wires (copper, red,
@@ -767,6 +788,10 @@ is far away is then level ground, without its lakes and hills, until the second 
 of that mod's code is called; `RandomStateMixin` changes what the game makes for a `SimChunkGenerator` and
 nothing else. `FarLandClientTest` (`-Pfar=`) looks at it, with that mod (`-Pmods=<jar>`) and without.
 
+*Under water* far ground fades into the picture of the sky. Iris, while no shader pack is on, cancels that
+picture before it is cleared, so the far bed of a lake was black. `UnderWater` has the game fill it with the
+fog's colour, as it does itself inside lava, on our planets and only in that case (`LevelRendererMixin`).
+
 *Weather* is one for the whole server, and the game has every level under a sky move it on by a
 tick. Ours do not (`Weather`, `ServerLevelMixin`): they follow it, with light rain on the green
 planets and in the fens, none elsewhere, and no thunder, whose dark hides a factory. Everything
@@ -870,6 +895,26 @@ multiplayer has them itself; a client without a replica would have to be sent th
 batches (item sprites and moving parts). `SectionFrame` mirrors the core's sections and copies
 only records that changed.
 
+**Creatures and shots** move on the graphics chip. `Herd` keeps one record for each creature and
+writes a chunk's again only when its version moved; legs, jaws and the turn of the body follow from
+the record and the clock in `herd.vsh`. Each sort has a near and a far mesh, switched for whole
+chunks at 56 blocks, so all of a sort are one or two draws. What the core does not say the client
+remembers for each creature in view (`Herd.Walkers`): how far it is through its stride, and which
+way it is seen to face, as it turns at once in the core. `Shots` writes a shot once, with the tick
+it leaves and the ticks it takes; `shot.vsh` flies it and hides it when it is over. A shot leaves
+from the `muzzle` of the model that stands where it starts, or else from the foremost end of what aims.
+Its picture is `textures/block/effect/<name>.png` (without one it is a plain stripe); `<name>-muzzle.png` is shown
+where it leaves, `<name>-hit.png` where it lands and `death.png` where a creature dies. The frame forgets a shot
+when it lands, so `Shots.Volley` keeps these until they are over. How wide, how long, how many ticks to a moment and
+which give their own light are the tables at the top of `Shots`, as `art/field/README.md` ("Effects") states them.
+A creature that dies (`CreatureDied`) leaves one record that
+`herd.vsh` plays for 30 ticks: its legs give way, then the ground takes it.
+The core stops a creature's box at a wall, and that box is far smaller than the model. So each model is
+set back by a length of its own (`HerdMesh.MOUTH`): the mouth is about in the middle of the piece it
+bites, not the head behind it. It turns about its place, and its legs walk as it does. The meshes of all creatures are
+made as the models are read, and the first frame of a world draws one of each and one shot, unseen, so
+that no pipeline is made in the middle of a first fight.
+
 **Track** is laid by `TrackKit` as `art/field/TRACK.md` says: each kind of piece is made once for each
 turn and height when the models are bound, and a chunk's mesh only takes those with an offset. The
 tiles under a piece (`TrackPath.mark`) are worked out once for each shape. A carriage is drawn on the
@@ -922,6 +967,13 @@ them runs. A generator offers what its own part of the segment allows, and rests
 while its network needs none. A reactor's fuel item is a job on the world clock; its output
 changes when it or a neighbour starts or stops. A berthed fluid wagon is a node joined to the
 pumps that face it.
+
+**Cost.** Boilers, turbines and heat connections at work are visited in every tick, since each
+moves something in each; there is nothing about them that could rest. So their visit is kept
+cheap: neighbours in a bank share the answer to the same question (`Bank`), what the boilers of
+a pipe want together is summed up by segment and not sorted, a machine reads its segment through
+`Fluids::level`, which never measures it, and 128-bit divisions are taken only for numbers that
+need them. A change of temperature looks for sleeping connections only at a node that has one.
 
 ## 17. Circuits (`tp-circuit`)
 

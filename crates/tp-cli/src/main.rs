@@ -62,6 +62,12 @@ const COMMANDS: &[Command] = &[
         about: "time every stage of every tick, after warming up",
         run: world::bench,
     },
+    Command {
+        name: "made",
+        args: "<world.tps> --ticks N [--every M]",
+        about: "what was made and used, and what machines are at, every M ticks, as JSON lines",
+        run: world::made,
+    },
 ];
 
 fn main() -> ExitCode {

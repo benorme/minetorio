@@ -128,7 +128,7 @@ final class PowerPage {
 					lines[k + 1] = (series.length == 1 ? "Stored " : k == 0 ? "Supply " : "Demand ") + print.apply(at[k][c]);
 				}
 
-				g.setTooltipForNextFrame(ui.font, Ui.tip(lines), java.util.Optional.empty(), g.mouseX(), g.mouseY());
+				Ui.tooltip(g, ui.font, Ui.tip(lines));
 			}
 		}, null, List.of());
 	}

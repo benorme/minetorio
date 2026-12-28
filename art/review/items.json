@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 648,
+ "next_number": 674,
  "items": [
   {
    "key": "transport-belt",
@@ -5380,6 +5380,240 @@
    "n": 598,
    "sheet": "sheet-44",
    "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "effect/ray",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 648,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/ray-muzzle",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 649,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/ray-hit",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 650,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/spit",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 651,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/spit-muzzle",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 652,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/spit-hit",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 653,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/flame",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 654,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/flame-muzzle",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 655,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/flame-hit",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 656,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/shell",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 657,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/shell-muzzle",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 658,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/shell-hit",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 659,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/bullet",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 660,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/bullet-muzzle",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 661,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/bullet-hit",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 662,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/rocket",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 663,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/rocket-muzzle",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 664,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/rocket-hit",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 665,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/lightning",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 666,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/lightning-muzzle",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 667,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/lightning-hit",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 668,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/death",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 669,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/smoke",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 670,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/steam",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 671,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/dust",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 672,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
+  },
+  {
+   "key": "effect/sparks",
+   "family": "Effects",
+   "status": "decided",
+   "design": "decided",
+   "n": 673,
+   "sheet": "sheet-47",
+   "said": "Decided on their behalf, to be skimmed; every one can still be changed by its number."
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -9229,6 +9463,162 @@
    "sheet": 46,
    "slug": "proposed",
    "key": "screen/colours"
+  },
+  {
+   "n": 648,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/ray"
+  },
+  {
+   "n": 649,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/ray-muzzle"
+  },
+  {
+   "n": 650,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/ray-hit"
+  },
+  {
+   "n": 651,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/spit"
+  },
+  {
+   "n": 652,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/spit-muzzle"
+  },
+  {
+   "n": 653,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/spit-hit"
+  },
+  {
+   "n": 654,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/flame"
+  },
+  {
+   "n": 655,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/flame-muzzle"
+  },
+  {
+   "n": 656,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/flame-hit"
+  },
+  {
+   "n": 657,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/shell"
+  },
+  {
+   "n": 658,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/shell-muzzle"
+  },
+  {
+   "n": 659,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/shell-hit"
+  },
+  {
+   "n": 660,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/bullet"
+  },
+  {
+   "n": 661,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/bullet-muzzle"
+  },
+  {
+   "n": 662,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/bullet-hit"
+  },
+  {
+   "n": 663,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/rocket"
+  },
+  {
+   "n": 664,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/rocket-muzzle"
+  },
+  {
+   "n": 665,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/rocket-hit"
+  },
+  {
+   "n": 666,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/lightning"
+  },
+  {
+   "n": 667,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/lightning-muzzle"
+  },
+  {
+   "n": 668,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/lightning-hit"
+  },
+  {
+   "n": 669,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/death"
+  },
+  {
+   "n": 670,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/smoke"
+  },
+  {
+   "n": 671,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/steam"
+  },
+  {
+   "n": 672,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/dust"
+  },
+  {
+   "n": 673,
+   "sheet": 47,
+   "slug": "decided",
+   "key": "effect/sparks"
   }
  ]
 }

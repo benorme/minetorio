@@ -15,6 +15,8 @@ use tp_base::*;
 pub struct CreatureSeen {
     /// Its number while it lives; used again later.
     pub body: BodyId,
+    /// Goes up by one whenever `body` is used again; wraps.
+    pub life: u8,
     pub proto: EntityProtoId,
     pub force: ForceId,
     pub pos: Pos,
@@ -25,12 +27,22 @@ pub struct CreatureSeen {
     pub state: State,
     /// Share of its health, `0..=65536`.
     pub health: u32,
+    /// In `State::Strike`: `World::now` when it strikes next, and the ticks from
+    /// one blow to the next.
+    pub strike: Tick,
+    pub pause: u32,
 }
 
 /// A projectile in the air.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Flight {
+    /// Used again later, never with the same `depart`.
+    pub id: u32,
+    pub force: ForceId,
     pub shot: ShotSpecId,
+    /// `World::now` when it left and when it lands.
+    pub depart: Tick,
+    pub arrive: Tick,
     pub from: Pos,
     pub to: Pos,
     /// Now, on the straight line between them.
@@ -77,24 +89,33 @@ impl World {
     fn creature_seen(&self, c: &CreatureView) -> CreatureSeen {
         let p = &self.protos.combat;
         let spec = &p.creatures[c.spec.idx()];
-        let still = c.vel == Pos::default();
-        let target = c.target.and_then(|t| self.combat.core.body(t)).map(|t| t.0);
-        let facing = match target.filter(|_| still) {
-            Some(t) => heading(c.pos, t),
-            // At rest each looks some way of its own.
-            None if still => (c.body.0.wrapping_mul(0x9E37_79B9) >> 16) as u16,
-            None => heading(Pos::default(), c.vel),
-        };
         CreatureSeen {
             body: c.body,
+            life: c.life,
             proto: p.creature_protos[c.spec.idx()],
             force: c.force,
             pos: c.pos,
             vel: c.vel,
-            facing,
+            facing: c.facing,
             state: c.state,
             health: share(c.health, p.bodies[spec.body.idx()].health),
+            strike: c.strike,
+            pause: c.pause,
         }
+    }
+    /// Before a tick: `creature_changes` then tells of creatures inside `eyes`.
+    /// Changes nothing about the world.
+    pub fn watch_creatures(&mut self, eyes: impl Iterator<Item = (SurfaceId, TileRect)>) {
+        self.combat.core.watch(eyes.map(|(s, r)| (s, area(r))));
+    }
+    /// Chunks in which a creature looks different since then, some more than
+    /// once; see `Combat::seen`.
+    pub fn creature_changes(&self) -> &[(SurfaceId, (i32, i32))] {
+        self.combat.core.seen()
+    }
+    /// Projectiles in the air, on all surfaces.
+    pub fn shot_count(&self) -> usize {
+        self.combat.core.shot_count()
     }
     /// Projectiles whose way crosses `r`.
     pub fn visit_shots(&self, s: SurfaceId, r: TileRect, mut f: impl FnMut(Flight)) {
@@ -104,7 +125,8 @@ impl World {
             let progress = (gone.min(whole) * 65536 / whole) as u32;
             let on = |a: i32, b: i32| a + ((b - a) as i64 * progress as i64 / 65536) as i32;
             let pos = Pos::new(on(v.from.x, v.to.x), on(v.from.y, v.to.y));
-            f(Flight { shot: v.shot, from: v.from, to: v.to, pos, progress });
+            let ShotView { id, force, shot, depart, arrive, from, to } = v;
+            f(Flight { id, force, shot, depart, arrive, from, to, pos, progress });
         });
     }
     /// Shots of the last tick that hit at once and touch `r`.

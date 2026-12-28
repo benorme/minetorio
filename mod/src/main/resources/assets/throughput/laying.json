@@ -493,5 +493,29 @@
     ]
    }
   }
+ },
+ "small-demolisher-segment": {
+  "rule": "ring",
+  "at": 0.68
+ },
+ "small-demolisher-tail": {
+  "rule": "ring",
+  "at": 0.4
+ },
+ "medium-demolisher-segment": {
+  "rule": "ring",
+  "at": 1.02
+ },
+ "medium-demolisher-tail": {
+  "rule": "ring",
+  "at": 0.6
+ },
+ "big-demolisher-segment": {
+  "rule": "ring",
+  "at": 1.36
+ },
+ "big-demolisher-tail": {
+  "rule": "ring",
+  "at": 0.8
  }
 }

@@ -7,18 +7,18 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-530 Rust and 110 Java tests pass, `check-world` 21 of 21, the real save imports
+540 Rust and 124 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`9e045fd8a4a5a429`), and the client tests pass in the game window. What has been committed since is notes.
+(`7a57b8b705b8710e`), and the client tests pass in the game window. What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 19.
+  combat and space, all in one world of nine stages a tick. Snapshot version 20.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 12: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 13: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
@@ -32,7 +32,9 @@ It holds:
   chests, drills on Minecraft's ore, furnaces, pumps at Minecraft's water, steam and power on any flat ground
   (§15, "Machines in an ordinary world"). Everything a factory knows is in the creative inventory, in the tab "Throughput".
   Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").
-  Still in old art: cliffs, ruins, creatures. Attackers are not drawn at all (the frame does not carry them).
+  Biters, spitters, worms and nests stand, walk and strike, and shots and rays fly (§15, "Creatures and shots").
+  Not there yet: bodies that stay (the dead go down and vanish), demolishers (the importer leaves them out, so the core has none), flames on the ground.
+  Still in old art: cliffs, ruins and the crashed ship.
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
   `laying.json`), not drawn from their models. Concrete, stone path, foundation, ice platform and soils have
@@ -53,7 +55,7 @@ this order, one at a time, each with the full check:
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 19. Give each change of format the next number, in
+- **Snapshot version.** `main` says 20. Give each change of format the next number, in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
@@ -75,10 +77,11 @@ Things that will bite when merging:
    another, none between Minecraft's items and the factory's, and no recipes to get machines in survival (a proposal waits for the owner).
 5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
    recorded as `decided` in `art/review/items.json`): trees, ores, wells, rocks, item icons and
-   fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, creatures and asteroids (numbers from 600),
-   Fulgora's ruins and the crashed ship. Not started: effects, the look of screens, sounds.
+   fish are in the game since 2026-12-28. Drawn and not wired in: cliffs, demolishers and asteroids (among
+   the numbers from 600), Fulgora's ruins and the crashed ship. Effects are in the game with the shots and rays (numbers 648 to 673); smoke and steam from
+   machines are not. Drawn as a proposal: the look of screens (643 to 647). Sounds (from 674) wait on a branch for the owner to listen.
    Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
-   With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
+   With a shader pack in Iris, items on belts, arms, wires, creatures and shots are not drawn: Iris skips pipelines it does not know.
 6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
    the whole tick takes 0.420 ms in the median, the worst of 18,000 ticks 0.80 ms (five runs of 3,600 after 600 to
    warm up). Over ten minutes of the factory, 36,000 ticks: median 0.377 ms, worst 2.03 ms. A tick has 16.7 ms.
@@ -90,15 +93,17 @@ Things that will bite when merging:
    | wake | 0.095 | | deadlines | 0.007 |
    | power | 0.043 | | trains, robots, space | 0.002 |
 
-   Fluids cost the same however little happens: the next thing to make faster. In game nothing has been measured on
-   a quiet machine yet. Known fault: over ten minutes parts of the real factory slow down that go on in the real game
-   (electronic circuits on Nauvis, all of Vulcanus after about seven minutes); found by recording both, being mended.
+   That was before the power plant was made cheaper: since then a tick takes 36 % fewer instructions (39.0 against 24.9 thousand
+   million for 4,200 ticks) and the fluids stage less than half the time, with the same checksums; the table has not been measured
+   anew on a quiet machine, nor has anything in the game. Known fault: over ten minutes parts of the real factory slow down that go on in the real game
+   (electronic circuits on Nauvis, all of Vulcanus after about seven minutes); found by recording both. The main cause is known, drills
+   mined in the wrong quality, and mended on `land/stall`.
 7. The queue below.
 
 ## Art
 
 All 131 placed items are approved; `art/review/items.json` is the truth, and
-`art/review/README.md` the process. The next free number is 674, the next sheet 48.
+`art/review/README.md` the process. The next free number is 687, the next sheet 48.
 
 Open points:
 - The agricultural tower's raised head clears 4.7 blocks; ripe plants reach 6.4 to 6.9, so
@@ -156,7 +161,7 @@ What it changes:
 6. One command in game that exports and opens a save `.zip` (offered to the
    owner; not yet asked for).
 7. Benchmarks in game on a quiet machine.
-8. Packaging: `--profile dist` for the jar's library; Windows and Linux.
+8. Packaging: Windows and Linux.
 9. Not started: blueprints, vehicles and player driving, train coupling by
    hand, map generation past the explored area, multiplayer transport.
 
@@ -173,7 +178,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-19.tps`, imported on 2026-12-28 at snapshot version 19. A change of version means
+  `local/world/huel-20.tps`, imported on 2026-12-28 at snapshot version 20. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
@@ -183,10 +188,10 @@ What it changes:
   languages test with: `TP_BLESS=1 cargo test --profile quick -p tp-ffi`. Every kind has a line
   in `golden-wire.txt`. Changing the ABI means changing `layout.rs`,
   `throughput.h` and `Layout.java` together; a test compares them.
-- **Build profiles.** `release` is thin LTO without debug info. The library for the
-  jar should be built with `--profile dist`; `mod/build.gradle` still builds
-  `--release` and only for the host platform. `-Pnative=<library>` packs one built
-  elsewhere.
+- **A jar to give away** is built with `./gradlew build -Pship`: the library with `--profile dist`, in
+  `target/ship`, without the paths of the machine it was built on. That build fails if the home folder's path
+  is still found anywhere in the jar; any other build only says so. Without it the library is `--release`,
+  thin LTO without debug info. Only the host's platform is built. `-Pnative=<library>` packs one built elsewhere.
 - **Disk.** The machine's disk was full once. Use one `CARGO_TARGET_DIR` per
   checkout and delete it after committing.
 - **Load.** Many agents building at once pushed the load average past 100 and made

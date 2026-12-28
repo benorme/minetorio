@@ -1182,7 +1182,7 @@ impl Reference {
         let (id, tag) = (BodyId(w.0 as u32), b.tag);
         if amount >= b.health {
             let leaves = self.spec(&b).leaves;
-            self.log.push(Effect::Died { body: id, tag, kind: b.kind, surface: S, pos: b.pos, leaves, by: ForceId(force) });
+            self.log.push(Effect::Died { body: id, tag, kind: b.kind, surface: S, pos: b.pos, leaves, by: ForceId(force), life: 0, facing: 0 });
             self.remove(w.0);
             if b.kind == Kind::Nest {
                 self.evolve(b.force as usize, self.d.settings.evolve_nest);
@@ -1506,7 +1506,13 @@ impl Both {
             }
         }
         let mut rng = self.w.rng.clone();
-        let effects = self.w.tick();
+        let mut effects = self.w.tick();
+        for e in &mut effects {
+            // Only for show; the model does not keep them.
+            if let Effect::Died { life, facing, .. } = e {
+                (*life, *facing) = (0, 0);
+            }
+        }
         self.r.tick(&mut rng, &self.w.out.clocks);
         let expected = std::mem::take(&mut self.r.log);
         assert_eq!(effects, expected, "effects at tick {}", self.r.now);

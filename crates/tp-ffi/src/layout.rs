@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 12;
+pub const ABI_VERSION: u32 = 13;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -26,9 +26,9 @@ pub const E_POISONED: i32 = -6;
 // header, FRAME_HEADER bytes:
 //    0 tick u64
 //    8 records of each kind over all sections, u32[KINDS]
-//   36 n_sections u32 (always (2 * near + 1) squared)
-//   40 n_changed u32 (sections whose version is this tick's)
-//   44 surface u16, 46 near u16, 48 item_radius u16, 50 kinds u16 (KINDS), pad
+//   56 n_sections u32 (always (2 * near + 1) squared)
+//   60 n_changed u32 (sections whose version is this tick's)
+//   64 surface u16, 66 near u16, 68 item_radius u16, 70 kinds u16 (KINDS)
 // then the directory: n_sections SECTION records, one for every chunk in view,
 // north to south and west to east within a row, chunks with nothing included:
 //    0 chunk_x i32, 4 chunk_z i32
@@ -43,11 +43,13 @@ pub const E_POISONED: i32 = -6;
 // chunk last changed, or in which the chunk came into view. Equal surface,
 // chunk and version mean equal records. An entity is in the section of the
 // chunk that holds its footprint's north-west tile; what flies or rolls is in
-// that of its position.
-pub const FRAME_HEADER: usize = 56;
-pub const SECTION: usize = 100;
-/// Record kinds, in this order everywhere.
-pub const KINDS: usize = 7;
+// that of its position. A shot is in that of where it was fired from, or if that
+// is out of view, in that of where it goes; one whose both ends are out of view
+// is not listed.
+pub const FRAME_HEADER: usize = 72;
+pub const SECTION: usize = 160;
+/// Record kinds, in this order everywhere. The last two have no records yet.
+pub const KINDS: usize = 12;
 pub const KIND_ITEMS: usize = 0;
 pub const KIND_ARMS: usize = 1;
 pub const KIND_ANIMS: usize = 2;
@@ -56,11 +58,20 @@ pub const KIND_CARRIAGES: usize = 4;
 pub const KIND_SIGNALS: usize = 5;
 /// Belt pieces that stand still; within the item radius, like items.
 pub const KIND_STALLS: usize = 6;
-/// Bit `1 << kind`: some record of that kind moves, swings or works, so the next
-/// tick will change it.
-pub const SECTION_MOVES: u32 = 127;
-/// It is within the item radius. Without this flag it never lists items.
-pub const SECTION_HAS_ITEMS: u32 = 256;
+pub const KIND_CREATURES: usize = 7;
+/// Projectiles in the air.
+pub const KIND_SHOTS: usize = 8;
+/// Shots that hit at once.
+pub const KIND_BEAMS: usize = 9;
+pub const KIND_ASTEROIDS: usize = 10;
+pub const KIND_EFFECTS: usize = 11;
+/// Bit `1 << kind`, for up to sixteen kinds: some record of that kind moves,
+/// swings or works, so the next tick will change it. For shots and beams: there
+/// are some, and what to draw of them depends on the tick.
+pub const SECTION_MOVES: u32 = 65535;
+/// It is within the item radius. Without this flag it never lists items. Other
+/// facts about a section follow in the bits above.
+pub const SECTION_HAS_ITEMS: u32 = 65536;
 // x i32, z i32 (1/256 tile), y i16 (1/16 block above ground top), item u16,
 // quality u8, count u8, vx i8, vz i8 (movement in the last tick, 1/256 tile).
 // The core knows no heights: y is always BELT_ITEM_Y, a nominal belt deck. A
@@ -116,6 +127,35 @@ pub const SIGNAL_OPEN: u8 = 4;
 // One already standing when it comes into view is listed at once.
 pub const STALL: usize = 8;
 pub const STALL_TICKS: u32 = 30;
+// body u32, proto u16, life u8 (another value whenever the body number is used
+// again), force u8, x i32, z i32, vx i16, vz i16 (movement in the last tick,
+// 1/256 tile), facing u16 (65536/turn, 0 = north, clockwise), state u8
+// (CREATURE_*), health u8 (share left, 1..255; one that heals by itself is told
+// of every HEAL_TICKS), next u16 (low half of the frame's tick of its next blow,
+// which may be put off), pause u16 (ticks from one blow to the next; both 0
+// unless its state is CREATURE_STRIKE). Sorted by body.
+pub const CREATURE: usize = 28;
+/// Asleep, near its nest.
+pub const CREATURE_REST: u8 = 0;
+pub const CREATURE_MARCH: u8 = 1;
+pub const CREATURE_CHASE: u8 = 2;
+/// Stands and attacks.
+pub const CREATURE_STRIKE: u8 = 3;
+pub const CREATURE_HALT: u8 = 4;
+pub const CREATURE_RETURN: u8 = 5;
+pub const HEAL_TICKS: u32 = 30;
+// shot u32 (used again later, never with the same departure), from_x i32,
+// from_z i32, to_x i32, to_z i32 (1/256 tile), depart u32, arrive u32 (low half of
+// the frame's tick in which it leaves and lands; between them it flies evenly),
+// spec u16 (which projectile), force u8, pad u8. Unchanged on its way, unless it
+// homes in on something that moves.
+pub const SHOT: usize = 32;
+// from_x i32, from_z i32, to_x i32, to_z i32 (1/256 tile), tick u32 (low half of
+// the frame's tick in which it was fired), spec u16 (which shot), pad u8[2]. In
+// the order they were fired. Listed for BEAM_TICKS, so that a reader that skips
+// frames sees each: new are those fired after the last frame it read.
+pub const BEAM: usize = 24;
+pub const BEAM_TICKS: u32 = 15;
 pub const NO_ITEM: u16 = u16::MAX;
 pub const MAX_VIEWS: usize = 4;
 /// Larger radii, in chunks, are cut to this.
@@ -702,6 +742,17 @@ pub const TABLE_FORCES: u32 = 20;
 /// kind), special u8 (`signals::special`; such a row's ids are not used),
 /// colour u32 (0xRRGGBB, all ones for none)
 pub const TABLE_SIGNALS: u32 = 21;
+/// Row = `spec` of a shot or beam. look u8 (LOOK_*). The names are empty.
+pub const TABLE_SHOTS: u32 = 22;
+/// A bite or a blow: nothing flies.
+pub const LOOK_NONE: u8 = 0;
+pub const LOOK_BULLET: u8 = 1;
+pub const LOOK_RAY: u8 = 2;
+pub const LOOK_LIGHTNING: u8 = 3;
+pub const LOOK_SPIT: u8 = 4;
+pub const LOOK_FLAME: u8 = 5;
+pub const LOOK_SHELL: u8 = 6;
+pub const LOOK_ROCKET: u8 = 7;
 // kind u8 (0 item, 1 fluid), id u16, min u64, max u64 (fluids in 1/65536 unit),
 // chance u16 (65535 = certain)
 pub const RECIPE_PART: usize = 21;

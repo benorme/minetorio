@@ -191,7 +191,8 @@ class Scene:
                 qs += q
         self.drawn = n
         cam = R.Eye(w, h, (pos[0] * 16, pos[1] * 8, pos[2] * 16), yaw, pitch, fov)
-        return R.Canvas(w, h, self.sky, persp=True).quads(self.lib, cam, qs).settle().image().convert("RGB")
+        self.canvas = R.Canvas(w, h, self.sky, persp=True).quads(self.lib, cam, qs).settle()       # it can show the same by night
+        return self.canvas.image().convert("RGB")
 
 
 def bundle():

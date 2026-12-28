@@ -120,6 +120,71 @@ class SectionFrameTest {
 	}
 
 	@Test
+	void creaturesAttack() throws Exception {
+		try (NativeWorld w = open("battle.tps")) {
+			Protos p = new Protos(w);
+			w.setView(0, 0, 0, 0, 2, 0);
+			SectionFrame f = new SectionFrame();
+			Map<Integer, SectionFrame.Creature> before = new HashMap<>();
+			java.util.Set<Long> shots = new java.util.HashSet<>();
+			long seen = 0;
+			int followed = 0;
+			int beams = 0;
+			int hurt = 0;
+			int strikes = 0;
+
+			for (int t = 0; t < 900; t++) {
+				w.tick();
+
+				// A reader that comes late still sees every beam once.
+				if (t % 4 != 0) {
+					continue;
+				}
+
+				w.copySections(0, f);
+				Map<Integer, SectionFrame.Creature> now = new HashMap<>();
+
+				for (SectionFrame.Section s : f.sections) {
+					for (int i = 0; i < s.count(Layout.KIND_CREATURES); i++) {
+						SectionFrame.Creature c = s.creature(i);
+						SectionFrame.Creature old = before.get(c.body());
+						assertEquals(s.cx, Math.floorDiv(c.x(), 256 * 32));
+						assertEquals(s.cz, Math.floorDiv(c.z(), 256 * 32));
+						assertTrue(p.entities.get(c.proto()).name().startsWith("zzz-"));
+						assertTrue(c.health() > 0 && c.state() <= Layout.CREATURE_RETURN);
+						assertEquals(c.state() == Layout.CREATURE_STRIKE, c.pause() > 0);
+						strikes += c.pause() > 0 ? 1 : 0;
+
+						if (old != null && old.life() == c.life() && (old.x() != c.x() || old.z() != c.z())) {
+							followed++;
+						}
+
+						hurt += c.health() < 255 ? 1 : 0;
+						now.put(c.body(), c);
+					}
+
+					for (int i = 0; i < s.count(Layout.KIND_SHOTS); i++) {
+						SectionFrame.Shot shot = s.shot(i);
+						assertTrue(shot.progress(f.tick, 0) >= 0 && shot.arrive() >= (int) f.tick);
+						assertTrue(p.looks.get(shot.spec()) != Layout.LOOK_NONE);
+						shots.add((long) shot.id() << 32 | shot.depart());
+					}
+
+					for (int i = 0; i < s.count(Layout.KIND_BEAMS); i++) {
+						beams += s.beam(i).since(seen) ? 1 : 0;
+					}
+				}
+
+				before = now;
+				seen = f.tick;
+			}
+
+			assertTrue(followed > 100 && strikes > 0, "followed " + followed + ", strikes " + strikes);
+			assertTrue(beams > 10 && hurt > 0 && !shots.isEmpty(), beams + " beams, " + hurt + " hurt, " + shots.size() + " shots");
+		}
+	}
+
+	@Test
 	void robotsFly() throws Exception {
 		try (NativeWorld w = open("robots.tps")) {
 			Protos p = new Protos(w);

@@ -3,6 +3,7 @@
     python3 art/field/build.py [names]             into local/field/
     python3 art/field/build.py --check [names]     prove it against what the owner approved; writes nothing
     python3 art/field/build.py --accept [names]    the same, then record what was proven in approved.json
+    python3 art/field/build.py --replace name...   record an approved design anew, once the owner has said yes to the change
 
 See README.md. items.py is the table of items; machines/ holds the models."""
 import os
@@ -34,6 +35,7 @@ sys.path.insert(0, str(HERE))
 import laying                                       # noqa: E402
 import painters                                     # noqa: E402
 import palette                                      # noqa: E402
+import record                                       # noqa: E402
 import track                                        # noqa: E402
 from items import DECIDED, ITEMS                    # noqa: E402
 from kit.model import dumps, image, quad            # noqa: E402
@@ -359,8 +361,11 @@ def pictures(folder, key, j):
 
 
 def check(key):
+    return compare(key, *bake(key))
+
+
+def compare(key, j, pics):
     """(what differs, table faults, hash, what it was compared with)."""
-    j, pics = bake(key)
     now, faults = digest(j, pics), wrong_table(key, j, pics)
     if ITEMS[key]["design"] == DECIDED:
         lock = json.loads(LOCK.read_text()).get(key, {}) if LOCK.exists() else {}
@@ -386,6 +391,12 @@ def check(key):
             at = n[0] % a.width, n[0] // a.width
             out.append("%s.png: %d of %d pixels, first %s is %s, approved %s" % (k, len(n), len(pa) // 4, at, a.getpixel(at), b.getpixel(at)))
     return out, faults, now, "the approved files"
+
+
+def wrong(key, j, pics):
+    """All that is wrong with a design as drawn just now, and what it was compared with. For art/build.py, which draws every one anyway."""
+    diffs, faults, now, how = compare(key, j, pics)
+    return diffs + ["table: " + f for f in faults] + ([] if diffs else not_recorded(key, now, recorded())), how
 
 
 def answers():
@@ -426,8 +437,8 @@ def wrong_track():
 
 
 def register():
-    """What the owner has approved, and what was decided for them and shown: {key: design}. Icons have a check of their own, icon.py."""
-    return {i["key"]: i.get("design") for i in json.loads(REGISTER.read_text())["items"] if i["status"] in ("approved", DECIDED) and not i["key"].startswith("icon/")}
+    """What the owner has approved, and what was decided for them and shown: {key: design}. Icons and effects, `icon/` and `effect/`, have checks of their own."""
+    return {i["key"]: i.get("design") for i in json.loads(REGISTER.read_text())["items"] if i["status"] in ("approved", DECIDED) and "/" not in i["key"]}
 
 
 def wrong_palette():
@@ -454,8 +465,8 @@ def each(job, keys):
     """Run `job(key)` for all, the largest first; yields (key, result, error)."""
     old = built()
     keys = sorted(keys, key=lambda k: -old.get(k, {}).get("quads", 10 ** 6))
-    if len(keys) == 1:
-        yield keys[0], *attempt(job, keys[0])
+    if len(keys) < 2:
+        yield from ((k, *attempt(job, k)) for k in keys)
         return
     with ProcessPoolExecutor(min(WORKERS, len(keys))) as pool:
         jobs = {pool.submit(attempt, job, k): k for k in keys}
@@ -496,44 +507,72 @@ def run_build(keys, whole):
     return report(bad)
 
 
-def run_check(keys, whole, accept):
+def recorded():
+    return json.loads(LOCK.read_text()) if LOCK.exists() else {}
+
+
+def not_recorded(key, now, lock):
+    """What is wrong with the record of a design that is as its approved files have it."""
+    if lock.get(key, {}).get("hash") == now:
+        return []
+    return ["not recorded yet: --accept it" if key not in lock else
+            "no longer the version that was recorded, and the approved files have changed with it: --replace it if the owner said yes to that"]
+
+
+def wrong_set():
+    """What no single item shows: the rules' own answers, the track, and the table against the register. {name: faults}, and how near the track comes."""
+    bad, reg = {}, register()
+    if not ANSWERS.exists() or ANSWERS.read_text() != answers():
+        bad["laying.json"] = ["is not what laying.py answers now: --accept anything to write it again"]
+    if not TRACK.exists() or TRACK.read_text() != track_json():
+        bad["track.json"] = ["is not what track.py says now: --replace track.json if the owner said yes to that"]
+    faults, far = wrong_track()
+    if faults:
+        bad["track"] = faults[:9]
+    for k in reg.keys() - ITEMS.keys():
+        bad[k] = ["approved (%s) but not in the table: see README.md" % reg[k]]
+    for k, it in ITEMS.items():
+        if k not in reg and not it["variant_of"]:
+            bad.setdefault(k, []).append("in the table but neither approved nor decided in the register")
+        elif reg.get(k, it["design"]) != it["design"]:
+            bad.setdefault(k, []).append("the register now has %s, the table %s" % (reg[k], it["design"]))
+    return bad, "DIFFERENT" if faults else "as the approved models: at most %.2f px from their line, straight track the same texel for texel" % max(v[0] for v in far.values())
+
+
+def run_check(keys, whole, accept, replace=()):
     t, bad, hashes = time.time(), {}, {}
     for key, got, error in each(check, keys):
         diffs, faults, now, how = got or ([error], [], None, "")
-        if accept and now and ITEMS[key]["design"] == DECIDED:      # nothing to prove: the record is what it is held to from now on
-            diffs, how = [], "nothing: recorded"
+        if accept and now and how == "the record" and (key in replace or ITEMS[key]["design"] == DECIDED):      # nothing to prove: it is what the design is held to from now on
+            diffs, how = [], "the record" if not diffs else "nothing: recorded anew"
         if not diffs:
             hashes[key] = now
         print("%-28s %s" % (key, "DIFFERENT" if diffs else "same as " + how), flush=True)
         if diffs or faults:
             bad[key] = diffs + ["table: " + f for f in faults]
-    lock = json.loads(LOCK.read_text()) if LOCK.exists() else {}
+    lock = recorded()
     if accept:
+        mine = record.approved() | {k for k in keys if ITEMS[k]["design"] != DECIDED}
+        kept = record.kept(hashes, {k: v["hash"] for k, v in lock.items()}, mine, replace)
+        if TRACK.exists() and TRACK.read_text() != track_json() and TRACK.name not in replace:
+            kept.append(TRACK.name)                 # the rule that lays the approved track
+        if kept:
+            sys.exit(record.refuse(kept, "art/field/build.py"))
+        if ANSWERS.exists() and ANSWERS.read_text() != answers():
+            print("laying.json is written anew: what the rules answer has changed")
         lock.update({k: {"design": ITEMS[k]["design"], "hash": h} for k, h in hashes.items()})
         ANSWERS.write_text(answers())
         TRACK.write_text(track_json())
         LOCK.write_text("{\n" + ",\n".join(" %s: %s" % (json.dumps(k), json.dumps(lock[k])) for k in ITEMS if k in lock) + "\n}\n")
     for k, h in hashes.items():
-        if lock.get(k, {}).get("hash") != h:
-            bad.setdefault(k, []).append("not recorded yet: --accept it" if k not in lock else
-                                         "no longer the version that was recorded, and the approved files have changed with it: --accept it if that was meant")
-    if not ANSWERS.exists() or ANSWERS.read_text() != answers():
-        bad["laying.json"] = ["is not what laying.py answers now: --accept anything to write it again"]
-    if not TRACK.exists() or TRACK.read_text() != track_json():
-        bad["track.json"] = ["is not what track.py says now: --accept anything to write it again"]
+        if not_recorded(k, h, lock):
+            bad.setdefault(k, []).extend(not_recorded(k, h, lock))
     if whole:
-        faults, far = wrong_track()
-        if faults:
-            bad["track"] = faults[:9]
-        print("%-28s %s" % ("track, laid by the rule", "DIFFERENT" if faults else "as the approved models: at most %.2f px from their line, straight track the same texel for texel" % max(v[0] for v in far.values())))
-        reg, old = register(), built()
-        for k in reg.keys() - ITEMS.keys():
-            bad[k] = ["approved (%s) but not in the table: see README.md" % reg[k]]
-        for k, it in ITEMS.items():
-            if k not in reg and not it["variant_of"]:
-                bad.setdefault(k, []).append("in the table but neither approved nor decided in the register")
-            elif reg.get(k, it["design"]) != it["design"]:
-                bad.setdefault(k, []).append("the register now has %s, the table %s" % (reg[k], it["design"]))
+        more, said = wrong_set()
+        for k, v in more.items():
+            bad.setdefault(k, []).extend(v)
+        print("%-28s %s" % ("track, laid by the rule", said))
+        old = built()
         stale = [k for k in hashes if old.get(k, {}).get("hash") != hashes[k]]
         if stale:
             print("\nlocal/field is out of date for %d items: run the build" % len(stale))
@@ -556,6 +595,7 @@ def main():
     a.add_argument("names", nargs="*", help="items, or patterns such as '*-belt'; all when left out")
     a.add_argument("--check", action="store_true")
     a.add_argument("--accept", action="store_true")
+    a.add_argument("--replace", nargs="+", metavar="NAME", default=[], help="like --accept, for approved designs that changed because the owner said so; by their full names")
     a.add_argument("--approved", metavar="DIR", help="the folder of approved designs; else local/art-directions, here or in the main checkout")
     a = a.parse_args()
     if a.approved:                                  # read by approved_folder, here and in the workers
@@ -564,6 +604,11 @@ def main():
         if not DIRECTIONS.is_dir():
             sys.exit("no such folder: " + a.approved)
     os.nice(10)
+    if a.replace:
+        lost = set(a.replace) - ITEMS.keys() - {TRACK.name}
+        if lost:
+            sys.exit("no such item: " + ", ".join(sorted(lost)))
+        return run_check([k for k in ITEMS if k in a.replace], False, True, a.replace)
     lost = [n for n in a.names if not fnmatch.filter(ITEMS, n)]
     if lost:
         sys.exit("no such item: " + ", ".join(lost))

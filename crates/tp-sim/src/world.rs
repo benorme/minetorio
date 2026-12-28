@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 19;
+pub const SNAPSHOT_VERSION: u32 = 20;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 const EDGE: u32 = 1 << 30;
@@ -100,7 +100,7 @@ pub struct World {
     acting: u32,
     /// Scratch.
     pub(crate) net_news: Vec<tp_logi::NetId>,
-    pub(crate) loads: Vec<crate::steam::Load>,
+    pub(crate) steam: crate::steam::Steam,
     /// Saved but not hashed: peers may hold different future input.
     /// By tick, [`turn`] and sequence number: the order they run in.
     actions: BTreeMap<(Tick, (u16, u32)), ActionKind>,
@@ -197,7 +197,7 @@ impl World {
             sides: Default::default(),
             acting: NO_SEQ,
             net_news: Vec::new(),
-            loads: Vec::new(),
+            steam: Default::default(),
             actions: BTreeMap::new(),
             events: Vec::new(),
             edits: Vec::new(),
