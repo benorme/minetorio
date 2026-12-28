@@ -445,11 +445,14 @@ final class Graph {
 			implements GuiElementRenderState {
 		@Override
 		public void buildVertices(VertexConsumer to) {
-			for (int i = 1; i < 4; i++) {
+			for (int i = 0; i < 4; i++) {
 				float y = Math.round(this.h * i / 4);
-				float x = Math.round(this.w * i / 4);
 				rect(to, 0, y, this.w, y + 1, this.grid);
-				rect(to, x, 0, x + 1, this.h, this.grid);
+
+				if (i > 0) {
+					float x = Math.round(this.w * i / 4);
+					rect(to, x, 0, x + 1, this.h, this.grid);
+				}
 			}
 
 			if (this.cursor >= 0) {

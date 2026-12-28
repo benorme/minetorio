@@ -3,6 +3,7 @@ package dev.throughput.client.screen;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.render.ItemIcons;
@@ -439,6 +440,15 @@ public final class StatisticsScreen extends Screen {
 		return String.format(Locale.ROOT, v >= 100 ? "%.0f" : v >= 10 ? "%.1f" : "%.2f", v);
 	}
 
+	/** Of what happens one by one, how many there were says more than how many a minute. */
+	private static boolean counted() {
+		return tab == Tab.MACHINES || tab == Tab.KILLS;
+	}
+
+	private static String shown(Row r, int side) {
+		return counted() ? amount(r.sum[side]) : rate(r.rate[side]);
+	}
+
 	private static String rate(double v) {
 		return tab == Tab.POWER ? amount(v) : amount(v) + "/min";
 	}
@@ -699,7 +709,7 @@ public final class StatisticsScreen extends Screen {
 		int x = sideAt(side);
 		int w = sideWide();
 		List<Row> all = shown(side);
-		double sum = all.stream().mapToDouble(r -> r.rate[side]).sum();
+		double sum = all.stream().mapToDouble(r -> counted() ? r.sum[side] : r.rate[side]).sum();
 		Set<String> mine = chosen.getOrDefault(tab, Set.of());
 		int head = graphAt() - 11;
 		g.text(this.font, tab.label[side], x, head, Grey.TEXT, false);
@@ -707,7 +717,7 @@ public final class StatisticsScreen extends Screen {
 		if (side == tab.sides() - 1 && !mine.isEmpty()) {
 			right(g, mine.size() + " chosen  x", x + w, head, over(g, x + w - 70, head - 1, 70, 11) ? 0xFFE04040 : Grey.RED);
 		} else if (!all.isEmpty() && tab != Tab.FLUIDS && tab != Tab.ITEMS) {
-			right(g, (span == ALL ? "" : "mean ") + rate(sum), x + w, head, Grey.DIM);
+			right(g, counted() ? amount(sum) + " in all" : (span == ALL ? "" : "mean ") + rate(sum), x + w, head, Grey.DIM);
 		}
 
 		String hot = drawGraph(g, side, x, graphAt(), w, graphHigh());
@@ -734,7 +744,7 @@ public final class StatisticsScreen extends Screen {
 
 			Grey.slot(g, x, at);
 			icon(r.name, tab == Tab.FLUIDS).draw(g, this.font, x + 1, at + 1);
-			String v = rate(r.rate[side]);
+			String v = shown(r, side);
 			g.text(this.font, cut(r.label, rw - 26 - this.font.width(v)), x + 21, at + 1, Grey.TEXT, false);
 			right(g, v, x + rw - 1, at + 1, Grey.TEXT);
 			Grey.bar(g, x + 21, at + 11, rw - 22, 6, r.rate[side] / most, this.colors.getOrDefault(r.key(), PLAIN_BAR));
@@ -758,12 +768,12 @@ public final class StatisticsScreen extends Screen {
 
 		for (int i = 0; i < tab.sides(); i++) {
 			if (r.sum[i] > 0 || r.total[i] > 0) {
-				String v = tab.label[i] + ": " + rate(r.rate[i]);
+				String v = tab.label[i] + ": ";
 
 				if (tab == Tab.POWER) {
-					v += (i == 0 ? " of " + amount(r.most[i]) + " wanted" : ", could give " + amount(r.most[i])) + "; " + Facts.scaled(r.total[i], "J") + " in all";
+					v += rate(r.rate[i]) + (i == 0 ? " of " + amount(r.most[i]) + " wanted" : ", could give " + amount(r.most[i])) + "; " + Facts.scaled(r.total[i], "J") + " in all";
 				} else {
-					v += ", " + String.format(Locale.ROOT, "%,.0f", r.sum[i]) + " in this time, " + String.format(Locale.ROOT, "%,.0f", r.total[i]) + " in all";
+					v += (counted() ? "" : rate(r.rate[i]) + ", ") + String.format(Locale.ROOT, "%,.0f", r.sum[i]) + " in this time, " + String.format(Locale.ROOT, "%,.0f", r.total[i]) + " in all";
 				}
 
 				out.add(grey(v));
@@ -803,6 +813,9 @@ public final class StatisticsScreen extends Screen {
 			return "";
 		}
 
+		// The scale has a strip of its own above the topmost line of the grid, so that it hides nothing.
+		int plot = y + 10;
+		int deep = h - 11;
 		List<Row> drawn = shown(side).stream().filter(r -> this.colors.containsKey(r.key())).toList();
 		int at = -1;
 
@@ -810,19 +823,16 @@ public final class StatisticsScreen extends Screen {
 			at = drawn.get(i).key().equals(this.pointed) ? i : at;
 		}
 
-		int under = covered() ? -1 : graph.under(g, x + 1, y + 1, w - 2, h - 2);
-		graph.draw(g, x + 1, y + 1, w - 2, h - 2, 0xFF2C2C2C, under >= 0 ? under : at);
+		int under = covered() ? -1 : graph.under(g, x + 1, plot, w - 2, deep);
+		graph.draw(g, x + 1, plot, w - 2, deep, 0xFF2C2C2C, under >= 0 ? under : at);
 
 		if (!graph.isEmpty()) {
-			String top = rate(graph.top());
-			g.nextStratum();
-			g.fill(x + 2, y + 2, x + 5 + Graph.smallWidth(this.font, top), y + 10, 0xB0101010);
-			Graph.small(g, this.font, top, x + 3, y + 3, 0xFFB0B0B0, true);
+			Graph.small(g, this.font, rate(graph.top()), x + 3, y + 3, 0xFFB0B0B0, false);
 		}
 
 		Graph.small(g, this.font, "-" + SPAN_NAMES.get(span), x, y + h + 2, Grey.DIM, false);
 		Graph.small(g, this.font, "now", x + w - Graph.smallWidth(this.font, "now"), y + h + 2, Grey.DIM, false);
-		List<Component> told = covered() ? null : graph.told(g, x + 1, y + 1, w - 2, h - 2, StatisticsScreen::rate);
+		List<Component> told = covered() ? null : graph.told(g, x + 1, plot, w - 2, deep, StatisticsScreen::rate);
 
 		if (told != null) {
 			g.setTooltipForNextFrame(this.font, told, Optional.empty(), g.mouseX(), g.mouseY());
@@ -901,23 +911,31 @@ public final class StatisticsScreen extends Screen {
 			Grey.slot(g, x, at);
 			icon(r.name, false).draw(g, this.font, x + 1, at + 1);
 			int half = Math.min(170, rw / 2 - 20);
-			String v = r.working + " of " + r.count;
-			g.text(this.font, cut(Names.of(Names.Kind.ENTITY, r.name).getString(), half - 6 - this.font.width(v)), x + 21, at + 1, Grey.TEXT, false);
-			right(g, v, x + 21 + half, at + 1, Grey.TEXT);
 			String where = surface.equals(EVERYWHERE) ? place(r.surface) : "";
-			int long_ = where.isEmpty() ? half : half * 3 / 5;
-			Grey.bar(g, x + 21, at + 11, long_, 6, (double) r.working / r.count, 0xFF5FBF3F);
-			Graph.small(g, this.font, cut(where, (half - long_ - 4) * 4 / 3), x + 21 + long_ + 4, at + 11, Grey.DIM, false);
+			String count = String.format(Locale.ROOT, "%,d of %,d", r.working, r.count);
+			String name = Names.of(Names.Kind.ENTITY, r.name).getString();
+			g.text(this.font, cut(name, half), x + 21, at + 1, Grey.TEXT, false);
+			int left = half - this.font.width(name) - 6;
+
+			if (Graph.smallWidth(this.font, where) <= left) {
+				Graph.small(g, this.font, where, x + 21 + half - Graph.smallWidth(this.font, where), at + 2, Grey.DIM, false);
+			}
+
+			int bar = half - 60;
+			Grey.bar(g, x + 21, at + 11, bar, 6, (double) r.working / r.count, 0xFF5FBF3F);
+			Graph.small(g, this.font, count, x + 21 + bar + 4, at + 11, Grey.TEXT, false);
 			int cx = x + 21 + half + 8;
 
-			for (Cause c : r.causes) {
+			for (int k = 0; k < r.causes.size(); k++) {
+				Cause c = r.causes.get(k);
+				int rest = r.causes.size() - k;
 				String n = String.format(Locale.ROOT, "%,d", c.machines);
 				String s = c.item.isEmpty() && c.fluid.isEmpty() ? reason(c) + " " + n : n;
 				boolean pictured = !c.item.isEmpty() || !c.fluid.isEmpty();
 				int need = this.font.width(s) + (pictured ? 19 : 0) + 6;
 
-				if (cx + need > x + rw) {
-					g.text(this.font, "...", cx, at + 5, Grey.DIM, false);
+				if (cx + need + (rest > 1 ? 16 : 0) > x + rw) {
+					g.text(this.font, "+" + rest, cx, at + 5, Grey.DIM, false);
 					break;
 				}
 
@@ -983,7 +1001,7 @@ public final class StatisticsScreen extends Screen {
 		int i = side < 0 ? -1 : ((int) event.y() - listAt()) / ROW + this.scrolled[side];
 
 		if (tab != Tab.IDLE && span != ALL && i >= 0 && i < shown(side).size()) {
-			toggle(shown(side).get(i), event.button() == 1);
+			toggle(shown(side).get(i), event.button() == InputConstants.MOUSE_BUTTON_RIGHT);
 			return true;
 		}
 

@@ -110,6 +110,8 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 			context.getInput().pressKey(InputConstants.KEY_P);
 			context.waitFor(mc -> screen(mc) != null, 40);
 
+			context.getInput().setCursorPos(0, 0);
+
 			for (Tab t : Tab.values()) {
 				context.runOnClient(mc -> screen(mc).open(t));
 				context.waitFor(mc -> screen(mc).ready(), 400);
