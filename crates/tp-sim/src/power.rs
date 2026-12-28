@@ -81,12 +81,6 @@ impl Grid {
         self.member.get(id.idx()).copied().unwrap_or(MemberId::NONE)
     }
 
-    /// A machine on this network, one that uses electricity if there is one.
-    pub(crate) fn one_of(&self, n: NetId) -> EntityId {
-        let m = self.net.consumers(n).first().or(self.net.suppliers(n).first());
-        m.map_or(EntityId::NONE, |m| self.owner[m.idx()])
-    }
-
     fn clock_of_net(&mut self, n: NetId, class: u8, clocks: &mut Clocks) -> ClockId {
         let c = &mut slot(&mut self.clocks, n.idx(), [ClockId::NONE; 3])[class as usize];
         if c.is_none() {

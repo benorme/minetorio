@@ -5,11 +5,13 @@ import dev.throughput.client.SimClient;
 import dev.throughput.client.SimFrame;
 import dev.throughput.client.SimSection;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.Trains;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.SimEvent;
+import dev.throughput.world.Carriage;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
@@ -409,6 +411,9 @@ public final class DynamicRenderer {
 	private float handZ;
 
 	private double lastTime;
+	/** What the core had when the eye was placed in this frame, and when that was; null if nothing depended on it. */
+	private @Nullable SimFrame early;
+	private double earlier;
 	private long lastTick;
 	/** Where the machines of the surface shown stand. */
 	private int y = Surfaces.PART_Y;
@@ -485,6 +490,7 @@ public final class DynamicRenderer {
 		this.rolled.clear();
 		this.bodies.clear();
 		this.shown = null;
+		this.early = null;
 		this.robotModels = null;
 		this.icons = null;
 		this.still.close();
@@ -505,6 +511,50 @@ public final class DynamicRenderer {
 		this.instances.clear();
 		this.kept = 0;
 		this.viewed = 0;
+	}
+
+	/**
+	 * Where a carriage near {@code cx}, {@code cz} is going to be drawn in this frame, or null. For the eye of whoever
+	 * rides it, which is placed first: this frame is drawn from what is read here, or the two would shake against each other.
+	 */
+	public Carriage.@Nullable Place ahead(ThroughputClient.View view, int cx, int cz, int entity) {
+		if (view != this.shown) {
+			return null;
+		}
+
+		SimFrame frame = view.sim().frame();
+		this.early = frame;
+		this.earlier = view.sim().simTime();
+
+		for (SimSection s : frame.sections()) {
+			for (int i = Math.abs(s.cx() - cx) > 1 || Math.abs(s.cz() - cz) > 1 ? 0 : s.count(Layout.KIND_CARRIAGES); i-- > 0;) {
+				SectionFrame.Carriage r = s.carriage(i);
+
+				if (r.entity() == entity) {
+					return Trains.place(r, view.y(), ahead(frame, this.earlier));
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/** Never by more than two ticks: a stalled sim should look stalled. */
+	private static float ahead(SimFrame frame, double time) {
+		return (float) Math.clamp(time - frame.tick(), 0, 2);
+	}
+
+	/** Where a carriage was drawn last, or null if it was not. */
+	public Carriage.@Nullable Place drawn(int entity) {
+		for (Chunk c : this.drawn) {
+			for (SectionFrame.Carriage r : c.carriages) {
+				if (r.entity() == entity) {
+					return Trains.place(r, this.y, this.ahead);
+				}
+			}
+		}
+
+		return null;
 	}
 
 	public void submit(LevelSubmitContext context) {
@@ -534,10 +584,11 @@ public final class DynamicRenderer {
 		this.frustum = context.levelState().cameraRenderState.cullFrustum;
 		int cx = Scale.chunk((int) Math.floor(cam.x));
 		int cz = Scale.chunk((int) Math.floor(cam.z));
+		SimFrame frame = this.early;
 		view.sim().setView(view.surface(), cx, cz, RenderConfig.NEAR_CHUNKS, RenderConfig.ITEM_CHUNKS);
-		SimFrame frame = view.sim().frame();
-		// Never run ahead by more than two ticks: a stalled sim should look stalled.
-		float ahead = (float) Math.clamp(view.sim().simTime() - frame.tick(), 0, 2);
+		frame = frame == null ? view.sim().frame() : frame;
+		float ahead = ahead(frame, this.early == null ? view.sim().simTime() : this.earlier);
+		this.early = null;
 		double now = frame.tick() + ahead;
 		float seconds = (float) Math.clamp((now - this.lastTime) / 60, 0, 0.25);
 		this.ahead = ahead;

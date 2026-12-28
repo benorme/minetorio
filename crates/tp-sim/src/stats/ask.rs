@@ -111,8 +111,6 @@ pub mod of {
 pub struct NetLine {
     pub net: u32,
     pub surface: SurfaceId,
-    /// Where one of its machines stands.
-    pub at: Pos,
     /// Ticks of the span it has a history of; 0 if it has none.
     pub ticks: u64,
     pub consumers: u32,
@@ -130,11 +128,9 @@ pub struct Answer {
     /// Ticks run here, and the age of the world when it came.
     pub time: Tick,
     pub age: Tick,
-    /// Ticks to a point, to the oldest one, which may be a few longer, and to the last one,
-    /// which may still be growing. A point alone is the oldest and the last.
+    /// Ticks to a point, and to the last one, which is still growing (0: there is none).
     pub step: u64,
-    pub first: u64,
-    pub last: u64,
+    pub part: u64,
     /// Ticks the sums are of. For everything it is the whole age.
     pub ticks: u64,
     /// Ticks in each of the two quarters, 0 while there is too little to compare.
@@ -150,50 +146,25 @@ pub struct Answer {
 struct Window {
     ring: usize,
     t: Tick,
-    /// Whole points, and the ticks that the growing one after them has had.
     full: usize,
     part: u64,
-    /// The first point a ring ever got came after `ring` ticks and not after a whole step. It
-    /// is one with the point after it: alone, it would stand for next to nothing.
-    early: bool,
 }
 impl Window {
     fn new(span: usize, t: Tick) -> Window {
-        // All of the time is in the first ring that has not yet begun to forget.
-        let whole = |r: &usize| t + STEPS[*r] <= POINTS as u64 * STEPS[*r];
-        let ring = if span == ALL { (0..RINGS).find(whole).unwrap_or(RINGS - 1) } else { span };
+        let ring = span.min(RINGS - 1);
         let had = (folds(ring, t) - folds(ring, 0)) as usize;
         let part = if had == 0 { t } else { since_fold(ring, t) };
         // The point that still grows takes the place of the oldest.
-        let full = had.min(POINTS - (part > 0) as usize);
-        let early = ring > 0 && had > 0 && full == had;
-        match (early, full) {
-            (true, 1) => Window { ring, t, full: 0, part: t, early },
-            _ => Window { ring, t, full: full - early as usize, part, early },
-        }
-    }
-    /// Of the oldest point.
-    fn first(&self) -> u64 {
-        if self.full == 0 { self.part } else { STEPS[self.ring] + if self.early { self.ring as u64 } else { 0 } }
-    }
-    fn last(&self) -> u64 {
-        match (self.part, self.full) {
-            (0, 0 | 1) => self.first(),
-            (0, _) => STEPS[self.ring],
-            (part, _) => part,
-        }
+        Window { ring, t, full: had.min(POINTS - (part > 0) as usize), part }
     }
     fn ticks(&self) -> u64 {
-        if self.full == 0 { self.part } else { self.first() + (self.full as u64 - 1) * STEPS[self.ring] + self.part }
+        (self.full as u64 * STEPS[self.ring] + self.part).min(self.t)
     }
     fn len(&self) -> usize {
         self.full + (self.part > 0) as usize
     }
-    /// Whole points of one step each, as many at the beginning as at the end.
-    fn quarters(&self) -> [std::ops::Range<usize>; 2] {
-        let from = self.early as usize;
-        let n = self.full.saturating_sub(from) / 4;
-        [from..from + n, self.full - n..self.full]
+    fn quarter(&self) -> usize {
+        self.full / 4
     }
 }
 
@@ -204,9 +175,8 @@ impl Side {
     fn add(&mut self, points: &[u64], total: u64, w: &Window, q: &Question) {
         self.total += total;
         self.sum += if q.span == ALL { total } else { sum(points) };
-        let [first, last] = w.quarters();
-        self.first += sum(&points[first]);
-        self.last += sum(&points[last]);
+        self.first += sum(&points[..w.quarter()]);
+        self.last += sum(&points[w.full - w.quarter()..w.full]);
         if q.points {
             self.points.resize(points.len(), 0);
             self.points.iter_mut().zip(points).for_each(|(a, b)| *a += b);
@@ -232,12 +202,7 @@ impl Stats {
     fn points(&self, slot: Option<usize>, w: &Window) -> Vec<u64> {
         let Some(s) = slot else { return vec![0; w.len()] };
         let part = (w.part > 0).then(|| self.rings.part(s, w.ring, &self.counts));
-        let mut all: Vec<u64> = self.rings.points(s, w.ring, w.t, w.full + w.early as usize).chain(part).collect();
-        if w.early {
-            let early = all.remove(0);
-            all[0] += if self.rings.is_gauge(s) { 0 } else { early };
-        }
-        all
+        self.rings.points(s, w.ring, w.t, w.full).chain(part).collect()
     }
 
     fn lines(&self, q: &Question, w: &Window) -> Vec<Line> {
@@ -345,7 +310,6 @@ impl Stats {
             let mut line = NetLine {
                 net: n.0,
                 surface: power.surface_of(n),
-                at: Pos::default(),
                 ticks: 0,
                 consumers,
                 suppliers,
@@ -401,18 +365,13 @@ impl World {
             time: s.time,
             age: s.age,
             step: STEPS[w.ring],
-            first: w.first(),
-            last: w.last(),
+            part: w.part,
             ticks: if q.span == ALL { s.time } else { w.ticks() },
-            quarter: w.quarters()[0].len() as u64 * STEPS[w.ring],
+            quarter: w.quarter() as u64 * STEPS[w.ring],
             ..Default::default()
         };
         if q.kind == Kind::Power {
             s.power(self.grid.power(), &self.protos, q, &w, &mut a);
-            for n in &mut a.nets {
-                let id = self.grid.one_of(NetId(n.net));
-                n.at = self.ents.info(id).map_or(n.at, |i| i.pos);
-            }
             let free = self.surfaces.iter().enumerate().filter(|f| f.1.free_power).map(|(i, _)| SurfaceId(i as u16));
             a.free = free.filter(|&f| q.surface.is_none_or(|x| x == f)).collect();
         } else {

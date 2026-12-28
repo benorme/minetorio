@@ -93,11 +93,6 @@ final class Ui {
 	private final Map<String, Integer> scrolled = new HashMap<>();
 	private final List<Held> held = new ArrayList<>();
 	private @Nullable Typing typing;
-
-	/** Whether the keys go into a field now. */
-	boolean typing() {
-		return this.typing != null;
-	}
 	private @Nullable Picker picker;
 
 	Ui(Font font) {

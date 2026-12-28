@@ -2,17 +2,12 @@ package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Throughput;
-import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
-import dev.throughput.client.screen.SimScreen;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.client.screen.StatisticsScreen.Tab;
 import dev.throughput.nat.ChunkData;
-import dev.throughput.nat.Layout;
-import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
-import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -26,7 +21,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -35,9 +29,6 @@ import net.minecraft.network.chat.Component;
  * of a real factory.
  */
 public final class StatisticsClientTest implements FabricClientGameTest {
-	/** No force named, which is the sender's own. A number would be a force of this world, and there 0 may be anybody's. */
-	private static final int OWN_FORCE = 255;
-
 	private static void check(boolean ok, String what) {
 		if (!ok) {
 			throw new AssertionError(what);
@@ -71,50 +62,8 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 
 		for (int i = 0; i < some.size(); i += 2) {
 			ChunkData.Entity e = some.get(i);
-			host.tell(Action.build(0, e.proto(), e.x(), e.z(), e.dir(), host.protos().baseQuality, OWN_FORCE));
+			host.tell(Action.build(0, e.proto(), e.x(), e.z(), e.dir(), host.protos().baseQuality, 0));
 		}
-	}
-
-	/**
-	 * A pole far from all others, and an arm between two chests: a network nobody feeds. An arm, for in this world a machine that
-	 * stands still wants next to nothing; one that has begun to swing wants to go on. And out of the pole's reach a machine to open,
-	 * for {@link #rebuild} may have left none.
-	 */
-	private static void cutOff(SimHost host) {
-		int chest = first(host.protos(), Layout.CLASS_CHEST, 1);
-		tell(host, first(host.protos(), Layout.CLASS_POLE, 1), 62, 60);
-		tell(host, chest, 62, 61);
-		tell(host, first(host.protos(), Layout.CLASS_INSERTER, 1), 62, 62);
-		tell(host, chest, 62, 63);
-		tell(host, first(host.protos(), Layout.CLASS_CRAFTER, 3), 52, 52);
-	}
-
-	private static void tell(SimHost host, int proto, int x, int z) {
-		host.tell(Action.build(0, proto, x * 256 + 128, z * 256 + 128, 0, host.protos().baseQuality, OWN_FORCE));
-	}
-
-	private static int first(Protos p, int kind, int wide) {
-		for (int i = 0; i < p.entities.size(); i++) {
-			if (p.entity(i).entityClass() == kind && p.entity(i).w() == wide) {
-				return i;
-			}
-		}
-
-		throw new AssertionError("nothing to build of kind " + kind);
-	}
-
-	/** Something for that arm to carry. */
-	private static void fill(SimHost host) {
-		int chests = 0;
-
-		for (ChunkData.Entity e : host.chunk(0, 1, 1).data().entities) {
-			if (host.protos().entity(e.proto()).entityClass() == Layout.CLASS_CHEST) {
-				host.tell(Action.putStack(e.id(), Layout.ROLE_MAIN, Layout.ANY_SLOT, 0, host.protos().baseQuality, 10));
-				chests++;
-			}
-		}
-
-		check(chests == 2, "both chests must stand, not " + chests);
 	}
 
 	/** Moves the mouse to a place given in the screen's own pixels. */
@@ -154,13 +103,6 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 			game.getServer().runCommand("execute as @a run throughput goto " + game.getServer().computeOnServer(s -> SimHost.active().protos().surfaces.getFirst().name()));
 			context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null, 1200);
 			game.getServer().runOnServer(s -> rebuild(SimHost.active()));
-
-			if (factoryIsSmall()) {
-				game.getServer().runOnServer(s -> cutOff(SimHost.active()));
-				context.waitTicks(20);
-				game.getServer().runOnServer(s -> fill(SimHost.active()));
-			}
-
 			context.waitTicks(100);
 			// The game's own key for Other Players is the same one: with Shift it stays that.
 			context.getInput().holdShift();
@@ -192,17 +134,13 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 				}
 			}
 
-			spans(context);
 			choosing(context);
 			opened(context);
-			typed(context);
-			wanting(context);
 			cost(context);
 			sizes(context);
 			context.getInput().pressKey(InputConstants.KEY_P);
 			context.waitTicks(2);
 			check(context.computeOnClient(mc -> mc.gui.screen() == null), "the key must close it too");
-			fromMenu(context, game);
 		}
 	}
 
@@ -264,123 +202,6 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		check(context.computeOnClient(mc -> screen(mc) != null), "Escape closes the list first and not the screen");
 		context.getInput().setCursorPos(0, 0);
-	}
-
-	/** Every span: the list, and pictures of the longest ones. */
-	private static void spans(ClientGameTestContext context) {
-		for (Tab t : List.of(Tab.ITEMS, Tab.POWER)) {
-			context.runOnClient(mc -> screen(mc).open(t));
-
-			for (int s = 0; s <= 8; s++) {
-				int now = s;
-				context.runOnClient(mc -> screen(mc).over(now));
-				context.waitFor(mc -> screen(mc).ready(), 400);
-				Throughput.LOG.info("STATISTICS {} over span {}: {}", t, s, context.computeOnClient(mc -> screen(mc).figures(0).stream().limit(3).toList()));
-
-				if (s == 6 || s == 7) {
-					// So long that all there is lies in one point: the graph says what the list says. It is asked for a moment later.
-					double[] v = context.computeOnClient(mc -> screen(mc).first(0));
-					check(v[0] > 0 && Math.abs(v[1] / v[0] - 1) < 0.05, t + " over span " + s + ": the list says " + v[0] + ", the graph " + v[1]);
-				}
-
-				if (s >= 4) {
-					picture(context, t.name().toLowerCase(Locale.ROOT) + "-span-" + s);
-				}
-			}
-
-			context.runOnClient(mc -> screen(mc).over(2));
-		}
-	}
-
-	/** What the player typed is gone the next time, but not when only the window changes. */
-	private static void typed(ClientGameTestContext context) {
-		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
-		context.waitFor(mc -> screen(mc).ready(), 400);
-		int all = context.computeOnClient(mc -> screen(mc).lengths()[0]);
-		String word = context.computeOnClient(mc -> screen(mc).names(0).getLast());
-		context.runOnClient(mc -> {
-			EditBox box = (EditBox) screen(mc).children().stream().filter(EditBox.class::isInstance).findFirst().orElseThrow();
-			screen(mc).setFocused(box);
-		});
-		context.getInput().typeChars(word);
-		context.waitTicks(5);
-		int found = context.computeOnClient(mc -> screen(mc).lengths()[0]);
-		check(found >= 1 && (found < all || factoryIsSmall()), "the search must narrow the list: " + found + " of " + all);
-		context.runOnClient(Minecraft::resizeGui);
-		context.waitTicks(5);
-		check(context.computeOnClient(mc -> screen(mc).lengths()[0]) == found, "the search stays when the window changes");
-		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-		context.waitFor(mc -> screen(mc) == null, 40);
-		context.getInput().pressKey(InputConstants.KEY_P);
-		context.waitFor(mc -> screen(mc) != null && screen(mc).ready(), 400);
-		check(context.computeOnClient(mc -> screen(mc).lengths()[0]) >= all, "the next time everything is there again");
-	}
-
-	/** From the page of all networks to those that get less than they want. */
-	private static void wanting(ClientGameTestContext context) {
-		context.runOnClient(mc -> screen(mc).open(Tab.POWER));
-		context.waitFor(mc -> screen(mc).ready(), 400);
-		int all = context.computeOnClient(mc -> screen(mc).networks().size());
-
-		if (context.computeOnClient(mc -> screen(mc).wanting()) == null) {
-			check(!factoryIsSmall(), "the network without anybody to feed it must be named");
-			Throughput.LOG.info("STATISTICS none of {} networks lacks electricity", all);
-			return;
-		}
-
-		point(context, StatisticsScreen::wanting);
-		picture(context, "networks-that-lack");
-		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-		context.waitTicks(5);
-		context.waitFor(mc -> screen(mc).ready() && screen(mc).networks().size() == 1, 400);
-		context.getInput().setCursorPos(0, 0);
-		picture(context, "the-one-that-lacks");
-		Throughput.LOG.info("STATISTICS led to network {} of {}", context.computeOnClient(mc -> screen(mc).networks()), all);
-	}
-
-	/** The key works from a machine's menu too, and leads back to it, unless somebody types there. */
-	private static void fromMenu(ClientGameTestContext context, TestSingleplayerContext game) {
-		ChunkData.Entity one = game.getServer().computeOnServer(s -> {
-			Protos p = SimHost.active().protos();
-
-			for (int c = 0; c < 256; c++) {
-				for (ChunkData.Entity e : SimHost.active().chunk(0, c % 16 - 8, c / 16 - 8).data().entities) {
-					if (p.entity(e.proto()).entityClass() == Layout.CLASS_CRAFTER && p.entity(e.proto()).w() == 3) {
-						return e;
-					}
-				}
-			}
-
-			return null;
-		});
-		check(one != null, "there must be a machine to open");
-		int id = one.id();
-		game.getServer().runCommand(String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.2f %.2f %.2f 180 90", Scale.blocks(one.x() / 256.0),
-				Surfaces.PART_Y + Scale.blocks(4.2) - 1.6, Scale.blocks(one.z() / 256.0)));
-		context.waitTicks(5);
-		game.getConnection().waitForChunksRender();
-		context.runOnClient(mc -> {
-			mc.player.getAbilities().flying = true;
-			mc.player.setDeltaMovement(0, 0, 0);
-		});
-		context.waitFor(mc -> Interaction.target() != null && Interaction.target().entity().id() == id, 100);
-		context.getInput().pressKey(o -> o.keyUse);
-		context.waitFor(mc -> mc.gui.screen() instanceof SimScreen s && s.getMenu().entity == id, 100);
-		context.waitTicks(4);
-
-		for (int k : new int[] {InputConstants.KEY_ESCAPE, InputConstants.KEY_P}) {
-			context.getInput().pressKey(InputConstants.KEY_P);
-			context.waitFor(mc -> screen(mc) != null && screen(mc).ready(), 400);
-			context.getInput().pressKey(k);
-			context.waitFor(mc -> mc.gui.screen() instanceof SimScreen s && s.getMenu().entity == id && mc.player.containerMenu == s.getMenu(), 40);
-			check(game.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().getFirst().containerMenu != s.getPlayerList().getPlayers().getFirst().inventoryMenu),
-					"the server must still have the menu open");
-		}
-
-		context.waitTicks(5);
-		context.takeScreenshot(TestScreenshotOptions.of("statistics-back-in-the-menu").disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
-		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-		context.waitFor(mc -> mc.gui.screen() == null, 40);
 	}
 
 	private static boolean factoryIsSmall() {

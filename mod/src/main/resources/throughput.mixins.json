@@ -2,8 +2,8 @@
 	"required": true,
 	"package": "dev.throughput.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"mixins": ["BlockStateMixin", "CreativeModeTabsAccessor", "PlayerMixin", "RandomStateMixin", "ServerLevelMixin", "SettingsAccessor", "WorldDimensionsMixin"],
-	"client": ["client.GameRendererMixin", "client.GuiGraphicsAccessor", "client.LevelRendererMixin", "client.LocalPlayerMixin", "client.MinecraftMixin", "client.WorldCreationUiStateMixin", "client.CreateWorldScreenMixin", "client.SelectWorldScreenMixin", "client.WorldListEntryMixin", "client.WorldSelectionListMixin"],
+	"mixins": ["BlockStateMixin", "CreativeModeTabsAccessor", "FloatingMixin", "PlayerMixin", "RandomStateMixin", "ServerLevelMixin", "SettingsAccessor", "WorldDimensionsMixin"],
+	"client": ["client.GameRendererMixin", "client.GuiGraphicsAccessor", "client.LevelRendererMixin", "client.LocalPlayerMixin", "client.MinecraftMixin", "client.WorldCreationUiStateMixin", "client.CreateWorldScreenMixin", "client.SelectWorldScreenMixin", "client.WorldListEntryMixin", "client.WorldSelectionListMixin", "client.CrouchMixin", "client.EntityMixin", "client.CameraMixin", "client.EntityRendererMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	}

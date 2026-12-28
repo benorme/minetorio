@@ -56,7 +56,11 @@ public final class Carried {
 			return;
 		}
 
-		// Moved, but not walking: what follows from a step of their own stays as it was.
+		move(player, way);
+	}
+
+	/** Moved, but not walking: what follows from a step of their own stays as it was. */
+	static void move(LocalPlayer player, Vec3 way) {
 		Vec3 own = player.getDeltaMovement();
 		boolean ground = player.onGround();
 		boolean against = player.horizontalCollision;

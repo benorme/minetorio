@@ -26,7 +26,6 @@ final class Asking {
 	}
 
 	static void register() {
-		StatisticsScreen.register();
 		ClientPlayNetworking.registerGlobalReceiver(AnswerPayload.TYPE, (answer, context) -> {
 			Then then = open.remove(answer.id());
 

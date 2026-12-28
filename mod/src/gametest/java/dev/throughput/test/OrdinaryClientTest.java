@@ -1,11 +1,9 @@
 package dev.throughput.test;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.screen.SimScreen;
-import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
@@ -123,7 +121,6 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 			begin(yard);
 			line(YARD);
 			shot("flat");
-			statistics();
 			byHand(YARD);
 			afar(YARD);
 			away(YARD);
@@ -157,20 +154,6 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		check(host(s -> SimHost.active() != null), "/throughput start must start a sim");
 		this.context.waitFor(mc -> ThroughputClient.any() != null);
 		check(host(s -> Surfaces.in(s.overworld()).isEmpty()), "nothing is there before anybody builds");
-	}
-
-	/** What stands in one of the game's own worlds is listed there by the name that a player knows. */
-	private void statistics() {
-		this.input.pressKey(InputConstants.KEY_P);
-		this.context.waitFor(mc -> mc.gui.screen() instanceof StatisticsScreen, 40);
-		this.context.runOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).open(StatisticsScreen.Tab.IDLE));
-		this.context.waitTicks(10);
-		this.context.waitFor(mc -> ((StatisticsScreen) mc.gui.screen()).ready(), 400);
-		List<String> places = this.context.computeOnClient(mc -> ((StatisticsScreen) mc.gui.screen()).places());
-		check(places.equals(List.of("All planets", "Overworld")), "worlds must have the names a player knows: " + places);
-		shot("statistics");
-		this.input.pressKey(InputConstants.KEY_ESCAPE);
-		this.context.waitFor(mc -> mc.gui.screen() == null, 40);
 	}
 
 	// ---- helpers ----

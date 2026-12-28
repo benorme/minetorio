@@ -3,7 +3,6 @@ package dev.throughput;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
-import dev.throughput.world.Surfaces;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,7 +15,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 
 /**
  * Display names of sim things. They come from the export the player made of
@@ -98,32 +96,8 @@ public final class Names {
 		return Component.literal(found == null ? readable(prototype) : MARKUP.matcher(found).replaceAll("").strip());
 	}
 
-	/** What a surface is called: a planet by its own name, a level of one of the game's worlds as the game calls that world. */
-	public static Component surface(String name) {
-		Matcher m = Surfaces.SHEET.matcher(name);
-
-		if (!m.matches()) {
-			return of(Kind.SPACE_LOCATION, name);
-		}
-
-		Identifier world = Identifier.tryParse(m.group(1));
-
-		if (world == null) {
-			return Component.literal(readable(m.group(1)));
-		}
-
-		// The game has no list of such names, but the words stand elsewhere. Mods that name theirs do it like the last.
-		String key = switch (world.toString()) {
-		case "minecraft:overworld" -> "flat_world_preset.minecraft.overworld";
-		case "minecraft:the_nether" -> "advancements.nether.root.title";
-		case "minecraft:the_end" -> "biome.minecraft.the_end";
-		default -> world.toLanguageKey("dimension");
-		};
-		return Component.translatableWithFallback(key, readable(world.getPath()));
-	}
-
 	private static String readable(String prototype) {
-		return Arrays.stream(prototype.split("[-_ /]+")).filter(w -> !w.isEmpty())
+		return Arrays.stream(prototype.split("[-_ ]+")).filter(w -> !w.isEmpty())
 				.map(w -> Character.toUpperCase(w.charAt(0)) + w.substring(1)).collect(Collectors.joining(" "));
 	}
 }

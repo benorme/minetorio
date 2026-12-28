@@ -848,8 +848,9 @@ and texture from code, so the look stays coherent and nothing is hand-copied.
   frame. It is made of the same drawing, at rest, once for each item, and goes through
   Minecraft's own drawing of items, so shader packs have it too. It takes no more of the view
   than one of Minecraft's blocks; what is long lies across. On the ground only its
-  120 largest faces are left, and from eight blocks off it is its picture again; in a frame it
-  has those 120 from five blocks off. A guest's game knows nothing of the factory, and there the item's name says what it
+  largest faces are left, 120 before the feet and 60 from four blocks off, so that a heap of the
+  largest machines costs about as much as one of stone; from sixteen blocks off it is its picture
+  again. A guest's game knows nothing of the factory, and there the item's name says what it
   becomes. Menus never make one. Seeds and floors stay pictures.
 
 ## 15. Mod
@@ -1618,13 +1619,7 @@ them at a time. What a world had counted before it came here (`Before`) goes int
 
 **Asking.** `World::ask` takes a `Question` and changes nothing. `text.rs` reads one from
 `kind=items&span=1h&top=10` and writes the answer as JSON or a table; `tp-cli stats`,
-`tp_statistics` and the mod's screen are all this one. Points do not all stand for the same time: the
-last is still growing, and the first a ring ever got came after a few ticks and is therefore taken
-together with the next. The answer says how many ticks the first, the last and the others have
-(`first_point_ticks`, `last_point_ticks`, `point_ticks`), and a point is a rate only when divided by
-its own; so the list, the course and the bare count agree from the first tick on. "All" has the course
-of the finest ring that still holds the whole of it, or the 1000 h. A network says where one of its
-machines stands (`example`). `World::idle` goes through all machines and
+`tp_statistics` and the mod's screen are all this one. `World::idle` goes through all machines and
 says how many stand still for want of what; only when asked.
 
 **In the mod** a client sends the text (`AskPayload`), a thread of its own at the server asks the
@@ -1634,14 +1629,7 @@ are those of the player's own force. Everything stands where the original has it
 in a row, production left and consumption right, rows that switch lines on and off, P to open it.
 Minecraft has Other Players on P: while both are on one key it opens ours, and Shift with it
 Minecraft's. Other screens open it with `StatisticsScreen.at(tab)`, `.network(net)` or
-`.find(tab, words)`, and then `.show()`. P works from a machine's menu as well, unless somebody types
-there, and closing the statistics leads back to it. What was typed into the search is gone the next
-time. Under "All" the list says how much and not how fast. On the electricity page red words beside the
-title say how many networks get less than they want, and lead from one to the next, the worst off
-first; pointing at a network says where to find it, and one that nobody feeds says what it wants. A line
-has the same colour each time. A level of one of Minecraft's own worlds is called what a player calls that
-world (`Names.surface`), and its height is added only when there are machines at several. The server adds
-the player's force to each question by its number (`force_id`), for names need not be there or be unique.
+`.find(tab, words)`, and then `.show()`.
 
 The panel is drawn in pixels of its own: as large as the menu's, or smaller by whole steps until eight
 rows of a list fit, but never smaller than can be read. The box beside the pointer keeps the game's

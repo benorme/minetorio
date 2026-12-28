@@ -107,12 +107,6 @@ impl World {
                     let f = self.forces().find(|f| f.1 == v).map(|f| f.0);
                     q.force = Some(f.ok_or_else(|| format!("no force {v:?}; there are: {}", known()))?);
                 }
-                // For whoever knows the force but not whether its name is the only one of its kind.
-                "force_id" => {
-                    let n = number()?;
-                    let f = self.forces().map(|f| f.0).find(|f| f.0 as u32 == n);
-                    q.force = Some(f.ok_or_else(|| format!("no force number {n}; there are {}", self.forces().len()))?);
-                }
                 "net" => q.net = Some(number()?),
                 "span" => {
                     let i = SPANS.iter().position(|s| *s == v);
@@ -341,10 +335,8 @@ impl Told {
         j.named("span", SPANS[q.span]);
         j.put("ticks", a.ticks);
         if q.points {
-            // What a point says is only a rate when divided by its own ticks.
             j.put("point_ticks", a.step);
-            j.put("first_point_ticks", a.first);
-            j.put("last_point_ticks", a.last);
+            j.put("last_point_ticks", if a.part == 0 { a.step } else { a.part });
         }
         let unit = self.unit();
         j.key("rows");
@@ -424,7 +416,6 @@ impl Told {
         j.open('{');
         j.put("net", n.net);
         j.named("surface", self.surface(n.surface));
-        j.list("example", [n.at.x.div_euclid(256), n.at.y.div_euclid(256)].iter().map(|v| v.to_string()));
         j.put("consumers", n.consumers);
         j.put("suppliers", n.suppliers);
         j.key("now");

@@ -34,8 +34,7 @@ public final class Surfaces {
 	private static final String PREFIX = "surface_";
 	/** The same surfaces under an open, starry sky. */
 	private static final String SPACE = "space_";
-	/** The name of a level of an ordinary dimension, as {@link #name} makes it: which dimension, and how high if that is fixed. */
-	public static final Pattern SHEET = Pattern.compile("([a-z0-9_.-]+:[a-z0-9_./-]+)(?:@(-?\\d{1,5}))?");
+	private static final Pattern SHEET = Pattern.compile("([a-z0-9_.-]+:[a-z0-9_./-]+)(?:@(-?\\d{1,5}))?");
 
 	/** A level of an ordinary dimension that is a surface: machines stand on y. */
 	public record Sheet(int surface, ResourceKey<Level> dimension, int y) {

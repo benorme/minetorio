@@ -84,9 +84,6 @@ impl Rings {
             }
         }
     }
-    pub(super) fn is_gauge(&self, s: usize) -> bool {
-        self.keep[s] == 0
-    }
     pub(super) fn find(&self, src: u32) -> Option<usize> {
         self.src.iter().position(|&x| x == src)
     }

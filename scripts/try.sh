@@ -20,14 +20,12 @@ if g diff "origin/main...$commit" | grep -a '^+' | grep -anE '/Users/[A-Za-z0-9]
 	exit 2
 fi
 
-# Steps that must not become public: `local/try/held` names such a commit and says why. What is built on one is sent as
-# a single step on the public main, with the same files and without what came before.
+# Work that must not become public yet: `local/try/held` names a commit of it and says why.
 held=$(g rev-parse --path-format=absolute --git-common-dir)/../local/try/held
-parent=$commit
 while read -r what why; do
-	if g --no-replace-objects merge-base --is-ancestor "$what" "$commit"; then
-		parent=$(g rev-parse origin/main)
-		echo "sent without its history: $why"
+	if g merge-base --is-ancestor "$what" "$commit"; then
+		echo "Not sent, it is held back: $why"
+		exit 2
 	fi
 done 2>/dev/null <"$held"
 
@@ -41,7 +39,7 @@ put() { g update-index --add --cacheinfo "$1,$(g hash-object -w "$2"),$3"; }
 put 100644 "$index/try" .github/try
 put 100644 "$root/.github/workflows/try.yml" .github/workflows/try.yml
 put 100755 "$root/scripts/try_there.sh" scripts/try_there.sh
-sent=$(g commit-tree -p "$parent" -m "Try: $*" "$(g write-tree)") || exit 2
+sent=$(g commit-tree -p "$commit" -m "Try: $*" "$(g write-tree)") || exit 2
 unset GIT_INDEX_FILE
 g push -q origin "$sent:refs/heads/try/$name" || exit 2
 echo "sent $(g rev-parse --short "$commit") as try/$name, $# to run"

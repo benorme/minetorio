@@ -1,5 +1,7 @@
 package dev.throughput.sim;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,7 +46,7 @@ public final class Statistics {
 			done(who);
 			back.accept(AnswerPayload.of(ask.id(), false, "Too many questions at once"));
 		} else {
-			int force = host.force(player);
+			String force = host.force(player);
 			READER.execute(() -> {
 				try {
 					back.accept(answer(host, ask, force));
@@ -60,9 +62,9 @@ public final class Statistics {
 	}
 
 	/** Everybody sees the figures of their own force. */
-	private static AnswerPayload answer(SimHost host, AskPayload ask, int force) {
+	private static AnswerPayload answer(SimHost host, AskPayload ask, String force) {
 		try {
-			return AnswerPayload.of(ask.id(), true, host.statistics(ask.question() + "&force_id=" + force));
+			return AnswerPayload.of(ask.id(), true, host.statistics(ask.question() + "&force=" + URLEncoder.encode(force, StandardCharsets.UTF_8)));
 		} catch (IllegalArgumentException e) {
 			return AnswerPayload.of(ask.id(), false, String.valueOf(e.getMessage()));
 		}

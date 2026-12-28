@@ -102,6 +102,13 @@ processResources {
 	}
 }
 
+// The small railway of the unit tests is ridden on as well.
+processGametestResources {
+	from('src/test/resources') {
+		include 'rail.tps'
+	}
+}
+
 // HandsOff speaks to a Mac's window through a library that the game brings along on a Mac only.
 // Elsewhere it is there to compile against and is never called.
 if (nativeOs != 'macos') {

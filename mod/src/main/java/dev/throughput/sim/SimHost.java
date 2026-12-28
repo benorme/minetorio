@@ -917,7 +917,7 @@ public final class SimHost implements AutoCloseable {
 			return e.widened(Cliff.REACH);
 		}
 
-		return p.name().contains("rail") ? e.widened(Math.max(p.w(), p.h()) + 4) : e.snapped(p);
+		return p.entityClass() == Layout.CLASS_TRACK || p.name().contains("rail") ? e.widened(Math.max(p.w(), p.h()) + 4) : e.snapped(p);
 	}
 
 	/** The tiles an entity event touches, or null if it touches none. */
@@ -1415,9 +1415,10 @@ public final class SimHost implements AutoCloseable {
 		return this.world.statistics(question);
 	}
 
-	/** The number of the force a player belongs to. */
-	int force(ServerPlayer player) {
-		return forceOf(player);
+	/** The force a player belongs to, by name. */
+	String force(ServerPlayer player) {
+		int f = this.world.playerForce(this.players.id(player));
+		return f < 0 || f >= this.protos.forces.size() ? "" : this.protos.forces.get(f).name();
 	}
 
 	public NativeWorld.Stats stats() {
