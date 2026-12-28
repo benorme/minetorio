@@ -898,8 +898,9 @@ takes the prototypes and what has been researched from an export or a world file
   share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
   tile used up (`OreGone`, which says what ore it was) becomes the bare ground, or when its chunk loads next (`Spent`). Uranium and oil take a drill.
 - *Finding one.* `/throughput field` tells everybody how far and in which direction the nearest iron, copper, coal and stone lie, past
-  those that are mined out as far as loaded land shows it. Uranium and oil take cheats: they are to be found. `Sites.fields` gives
-  the fields of an area with kind, size and amount, for a map; which of them somebody has been near is for the map to know.
+  those that are mined out as far as loaded land shows it. Uranium and oil take cheats: they are to be found. Land nobody has
+  asked about takes some milliseconds a field to look into, so that is done on a background thread. `Sites.fields` gives the
+  fields of an area with kind, middle, size and amount, for a map; which of them somebody has been near is for the map to know.
 - *Digging a field by hand* (`Dig`) gives a piece and takes one unit from the tile; the block stays, and with the last unit
   the whole tile becomes bare ground. If the core has the tile, it counts (`SetOre`). If not, the blocks do, without anything
   saved: a tile goes down a step with the chance of one in the units between the two steps, so on the whole it gives

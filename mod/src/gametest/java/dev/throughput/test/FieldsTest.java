@@ -22,6 +22,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import jdk.jfr.Recording;
@@ -32,11 +37,15 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Items;
@@ -138,10 +147,13 @@ public final class FieldsTest implements FabricClientGameTest {
 			Site[] all = new Site[Land.Ore.values().length];
 
 			for (Land.Ore ore : Land.Ore.values()) {
-				all[ore.ordinal()] = host(s -> Site.of(Sites.nearest(s.overworld(), player(s).blockPosition(), ore).orElseThrow()));
+				CompletableFuture<Optional<Sites.Site>> found = host(s -> Sites.nearest(s.overworld(), player(s).blockPosition(), ore));
+				until("the nearest " + ore, 60, found::isDone);
+				all[ore.ordinal()] = Site.of(found.join().orElseThrow());
 				Throughput.LOG.info("FIELDS {} at {}", ore, all[ore.ordinal()]);
 			}
 
+			asked(all);
 			double mx = 0;
 			double mz = 0;
 
@@ -196,6 +208,51 @@ public final class FieldsTest implements FabricClientGameTest {
 		if (!ok) {
 			this.wrong.add(what);
 			Throughput.LOG.error("FIELDS not so: {}", what);
+		}
+	}
+
+	/** Somebody who may not cheat is told the way to the ores of the start, and not to the others. */
+	private void asked(Site[] all) {
+		List<String> told = new CopyOnWriteArrayList<>();
+		host(s -> {
+			CommandSource hears = new CommandSource() {
+				@Override
+				public void sendSystemMessage(Component text) {
+					told.add(text.getString());
+				}
+
+				@Override
+				public boolean acceptsSuccess() {
+					return true;
+				}
+
+				@Override
+				public boolean acceptsFailure() {
+					return true;
+				}
+
+				@Override
+				public boolean shouldInformAdmins() {
+					return false;
+				}
+			};
+			CommandSourceStack who = player(s).createCommandSourceStack().withSource(hears).withPermission(PermissionSet.NO_PERMISSIONS);
+			// Refused at once, while the rest is still being looked for.
+			s.getCommands().performPrefixedCommand(who, "throughput field oil");
+			s.getCommands().performPrefixedCommand(who, "throughput field");
+			return null;
+		});
+		until("the way to four ores", 60, () -> told.stream().filter(t -> t.contains(" blocks ")).count() == 4);
+		int refused = told.size() - 4;
+		Throughput.LOG.info("FIELDS told {}", told);
+		wants(refused > 0 && told.stream().noneMatch(t -> t.startsWith("Oil")), "oil is to be found: " + told);
+		double[] at = host(s -> new double[] {player(s).getX(), player(s).getZ()});
+
+		for (int i = 0; i < 4; i++) {
+			double dx = all[i].x - at[0];
+			double dz = all[i].z - at[1];
+			String name = Land.Ore.values()[i].name();
+			wants(told.get(refused + i).equals(name.charAt(0) + name.substring(1).toLowerCase(Locale.ROOT) + ": " + (int) Math.hypot(dx, dz) + " blocks " + Sites.way(dx, dz)), "the way to " + name + ": " + told);
 		}
 	}
 
@@ -254,16 +311,19 @@ public final class FieldsTest implements FabricClientGameTest {
 		command(String.format(Locale.ROOT, "execute as @a anchored eyes run teleport @s %.1f %d %.1f facing %.1f %.1f %.1f", p.getX() - 1.5, ground + 1, p.getZ() + 0.5, p.getX() + 0.5, ground + 1.0, p.getZ() + 0.5));
 		this.context.waitTicks(15);
 		BlockState was = host(s -> s.overworld().getBlockState(p));
+		// Land that has not arrived yet is air as well.
+		this.context.waitFor(mc -> mc.level.getBlockState(p).getBlock() == was.getBlock() && mc.level.getBlockState(p.above()).isAir(), 600);
+		this.context.waitTicks(5);
 		this.context.getInput().holdKey(o -> o.keyAttack);
-		int[] gone = new int[1];
+		Set<String> seen = new TreeSet<>();
 		until(many + " pieces are dug", 30, () -> {
-			gone[0] += this.context.computeOnClient(mc -> mc.level.getBlockState(p).isAir()) ? 1 : 0;
+			seen.add(this.context.computeOnClient(mc -> mc.level.getBlockState(p).getBlock().toString()));
 			return pieces() >= many;
 		});
 		this.context.getInput().releaseKey(o -> o.keyAttack);
 		this.context.waitTicks(5);
 		check(pieces() == many, "a piece at a time: " + pieces());
-		check(gone[0] == 0, "the block is never seen to go");
+		check(seen.size() == 1, "the block is never seen to go: " + seen);
 		check(host(s -> s.overworld().getBlockState(p)).getBlock() == was.getBlock(), "and it stays");
 		check(host(s -> player(s).getMainHandItem().getDamageValue()) == many, "the pickaxe wears as ever");
 	}

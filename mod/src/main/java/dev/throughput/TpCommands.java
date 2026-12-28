@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandPermissionLevels;
@@ -25,7 +26,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
@@ -55,18 +55,10 @@ final class TpCommands {
 
 	/** The way to the nearest ore. That of the four a world begins with is told to everybody; oil and uranium are to be found, as in the original. */
 	private static LiteralArgumentBuilder<CommandSourceStack> field() {
-		LiteralArgumentBuilder<CommandSourceStack> all = Commands.literal("field").executes(c -> {
-			int found = 0;
-
-			for (Land.Ore ore : START) {
-				found += way(c.getSource(), ore);
-			}
-
-			return found;
-		});
+		LiteralArgumentBuilder<CommandSourceStack> all = Commands.literal("field").executes(c -> way(c.getSource(), START));
 
 		for (Land.Ore ore : Land.Ore.values()) {
-			LiteralArgumentBuilder<CommandSourceStack> one = Commands.literal(ore.name().toLowerCase(Locale.ROOT)).executes(c -> way(c.getSource(), ore));
+			LiteralArgumentBuilder<CommandSourceStack> one = Commands.literal(ore.name().toLowerCase(Locale.ROOT)).executes(c -> way(c.getSource(), List.of(ore)));
 			all.then(START.contains(ore) ? one : one.requires(CHEATS));
 		}
 
@@ -75,21 +67,41 @@ final class TpCommands {
 
 	private static final List<Land.Ore> START = List.of(Land.Ore.IRON, Land.Ore.COPPER, Land.Ore.COAL, Land.Ore.STONE);
 
-	private static int way(CommandSourceStack source, Land.Ore ore) {
+	private static int way(CommandSourceStack source, List<Land.Ore> ores) {
+		if (!Sites.grows(source.getLevel())) {
+			source.sendFailure(Component.literal("No ore lies open in this land"));
+			return 0;
+		}
+
 		Vec3 at = source.getPosition();
+		CompletableFuture<Void> before = CompletableFuture.completedFuture(null);
+
+		for (Land.Ore ore : ores) {
+			before = before.thenCombine(Sites.nearest(source.getLevel(), BlockPos.containing(at), ore), (x, found) -> {
+				tell(source, at, ore, found);
+				return null;
+			});
+		}
+
+		before.exceptionally(e -> {
+			Throughput.LOG.error("Looking for ore", e);
+			return null;
+		});
+		return ores.size();
+	}
+
+	private static void tell(CommandSourceStack source, Vec3 at, Land.Ore ore, Optional<Sites.Site> found) {
 		String name = ore.name().charAt(0) + ore.name().substring(1).toLowerCase(Locale.ROOT);
-		Optional<Sites.Site> found = source.getLevel().dimension() == Level.OVERWORLD ? Sites.nearest(source.getLevel(), BlockPos.containing(at), ore) : Optional.empty();
 
 		if (found.isEmpty()) {
 			source.sendFailure(Component.literal(name + ": none near here"));
-			return 0;
+			return;
 		}
 
 		double dx = Scale.block(found.get().x()) - at.x;
 		double dz = Scale.block(found.get().z()) - at.z;
 		int far = (int) Math.hypot(dx, dz);
 		source.sendSuccess(() -> Component.literal(far < Scale.block(found.get().patch().reach()) / 2 ? name + ": here" : name + ": " + far + " blocks " + Sites.way(dx, dz)), false);
-		return 1;
 	}
 
 	private static int gallery(CommandSourceStack source) throws CommandSyntaxException {

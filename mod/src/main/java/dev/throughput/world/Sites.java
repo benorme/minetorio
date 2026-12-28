@@ -9,15 +9,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.QuartPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.util.Util;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
@@ -116,6 +119,7 @@ public final class Sites {
 	}
 
 	private static final Map<ChunkGeneratorStructureState, Sites> LEVELS = new WeakHashMap<>();
+	private static final Map<ChunkGenerator, Boolean> GROWS = new WeakHashMap<>();
 
 	final Land land;
 	private final long seed;
@@ -161,13 +165,26 @@ public final class Sites {
 		}
 	}
 
+	/** Whether fields are laid in the land of a level at all: not in the flat land one builds in, nor under the earth. */
+	public static boolean grows(ServerLevel level) {
+		ChunkGenerator g = level.getChunkSource().getGenerator();
+
+		synchronized (GROWS) {
+			return NativeWorld.loaded() && GROWS.computeIfAbsent(g, k -> g.getBiomeSource().possibleBiomes().stream().anyMatch(b -> g.getBiomeGenerationSettings(b).features().stream()
+					.flatMap(HolderSet::stream).anyMatch(f -> f.value().feature().value() instanceof FieldFeature)));
+		}
+	}
+
 	/** A field as a map shows it, in blocks. {@code amount} is what the land was made with: units, or for oil what its wells yield together, in percent. */
 	public record Field(Land.Ore ore, int x, int y, int z, int reach, long amount) {
 	}
 
-	/** The fields whose ore reaches into a rectangle of blocks, whether anybody has been there or not. Each is worked out once; after that a look costs next to nothing. */
+	/**
+	 * The fields whose ore reaches into a rectangle of blocks, whether anybody has been there or not. Any thread, and not the server's
+	 * for land that nobody has asked about: each is worked out once, for some milliseconds. After that a look costs next to nothing.
+	 */
 	public static List<Field> fields(ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
-		return NativeWorld.loaded() ? of(level).fields(minX, minZ, maxX, maxZ) : List.of();
+		return grows(level) ? of(level).fields(minX, minZ, maxX, maxZ) : List.of();
 	}
 
 	List<Field> fields(int minX, int minZ, int maxX, int maxZ) {
@@ -225,27 +242,26 @@ public final class Sites {
 		return WAYS[Math.floorMod(Math.round(Math.atan2(dz, dx) / (Math.PI / 4)), WAYS.length)];
 	}
 
-	/** The field of an ore nearest to a block that has any left, as far as one can tell from here, if there is one within {@link #SEARCH} tiles. Takes a while in land that nobody has asked about. */
-	public static Optional<Site> nearest(ServerLevel level, BlockPos from, Land.Ore ore) {
-		if (!NativeWorld.loaded()) {
-			return Optional.empty();
-		}
+	/**
+	 * The field of an ore nearest to a block that has any left, as far as one can tell from here, if there is one within {@link #SEARCH} tiles.
+	 * In land that nobody has asked about that takes a while, so it is looked for on another thread; the answer comes on the server's.
+	 */
+	public static CompletableFuture<Optional<Site>> nearest(ServerLevel level, BlockPos from, Land.Ore ore) {
+		return grows(level) ? nearest(level, of(level), Scale.tile(from.getX()), Scale.tile(from.getZ()), ore, SEARCH / 8) : CompletableFuture.completedFuture(Optional.empty());
+	}
 
-		Sites sites = of(level);
-		int x = Scale.tile(from.getX());
-		int z = Scale.tile(from.getZ());
+	private static CompletableFuture<Optional<Site>> nearest(ServerLevel level, Sites sites, int x, int z, Land.Ore ore, int within) {
+		return CompletableFuture.supplyAsync(() -> sites.near(x, z, ore, within), Util.backgroundExecutor()).thenComposeAsync(all -> {
+			Optional<Site> best = all.stream().filter(s -> !sites.bare(level, s)).findFirst();
+			return best.isPresent() || within >= SEARCH ? CompletableFuture.completedFuture(best) : nearest(level, sites, x, z, ore, 2 * within);
+		}, level.getServer());
+	}
+
+	/** The fields of an ore within so many tiles of one, the nearest first. */
+	List<Site> near(int x, int z, Land.Ore ore, int within) {
 		ToDoubleFunction<Site> far = s -> Math.hypot(s.x() - x, s.z() - z);
-
-		for (int r = SEARCH / 8;; r *= 2) {
-			int within = r;
-			Optional<Site> best = Stream.concat(sites.start().stream().filter(s -> s.patch.ore() == ore),
-					sites.patches(x, z, x, z, r).stream().filter(p -> p.ore() == ore).flatMap(p -> sites.place(p).stream()))
-					.filter(s -> far.applyAsDouble(s) <= within && !sites.bare(level, s)).min(Comparator.comparingDouble(far));
-
-			if (best.isPresent() || r >= SEARCH) {
-				return best;
-			}
-		}
+		return Stream.concat(start().stream().filter(s -> s.patch.ore() == ore), patches(x, z, x, z, within).stream().filter(p -> p.ore() == ore).flatMap(p -> place(p).stream()))
+				.filter(s -> far.applyAsDouble(s) <= within).sorted(Comparator.comparingDouble(far)).toList();
 	}
 
 	/** Those that change anything of a rectangle of blocks. */
