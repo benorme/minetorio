@@ -20,6 +20,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 /**
  * Opens the statistics with their key, looks at every page, and takes a picture of each. With {@code -Pstatistics=<file.tps>} those
@@ -133,6 +136,7 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 
 			choosing(context);
 			opened(context);
+			cost(context);
 			sizes(context);
 			context.getInput().pressKey(InputConstants.KEY_P);
 			context.waitTicks(2);
@@ -200,6 +204,35 @@ public final class StatisticsClientTest implements FabricClientGameTest {
 
 	private static boolean factoryIsSmall() {
 		return System.getProperty("throughput.test.statistics") == null;
+	}
+
+	/** What the open screen costs beside an empty one of the game's; said and not judged, for other work runs beside it. */
+	private static void cost(ClientGameTestContext context) {
+		context.runOnClient(mc -> screen(mc).open(Tab.ITEMS));
+		context.waitFor(mc -> screen(mc).ready(), 400);
+		double ours = frame(context);
+		context.runOnClient(mc -> mc.gui.setScreen(new Screen(Component.empty()) {
+		}));
+		double empty = frame(context);
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+		double none = frame(context);
+		Throughput.LOG.info(String.format(Locale.ROOT, "STATISTICS a frame takes %.2f ms with the screen, %.2f with an empty one, %.2f with none", ours, empty, none));
+		context.getInput().pressKey(InputConstants.KEY_P);
+		context.waitFor(mc -> screen(mc) != null && screen(mc).ready(), 400);
+	}
+
+	/** The middle one of many, in milliseconds. */
+	private static double frame(ClientGameTestContext context) {
+		context.waitTicks(20);
+		long[] all = new long[101];
+
+		for (int i = 0; i < all.length; i++) {
+			context.waitTick();
+			all[i] = context.computeOnClient(Minecraft::getFrameTimeNs);
+		}
+
+		Arrays.sort(all);
+		return all[all.length / 2] / 1e6;
 	}
 
 	/** The graphs are drawn in the pixels of the window: no scale of the menu may make them coarse. */

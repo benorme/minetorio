@@ -787,7 +787,7 @@ public final class StatisticsScreen extends Screen {
 	}
 
 	private String only() {
-		return "Network " + this.net + " only  x";
+		return "This network only  x";
 	}
 
 	private int onlyAt() {
@@ -909,9 +909,6 @@ public final class StatisticsScreen extends Screen {
 			return "";
 		}
 
-		// The scale has a strip of its own above the topmost line of the grid, so that it hides nothing.
-		int plot = y + 10;
-		int deep = h - 11;
 		List<Row> drawn = shown(side).stream().filter(r -> this.colors.containsKey(r.key())).toList();
 		int at = -1;
 
@@ -919,16 +916,12 @@ public final class StatisticsScreen extends Screen {
 			at = drawn.get(i).key().equals(this.pointed) ? i : at;
 		}
 
-		int under = covered() ? -1 : graph.under(g, x + 1, plot, w - 2, deep);
-		graph.draw(g, x + 1, plot, w - 2, deep, 0xFF2C2C2C, under >= 0 ? under : at);
-
-		if (!graph.isEmpty()) {
-			Graph.small(g, this.font, rate(graph.top()), x + 3, y + 3, 0xFFB0B0B0, false);
-		}
+		int under = covered() ? -1 : graph.under(g, this.font, x + 1, y + 1, w - 2, h - 2);
+		graph.draw(g, this.font, x + 1, y + 1, w - 2, h - 2, tab == Tab.POWER ? Graph.Unit.WATT : Graph.Unit.PER_MINUTE, 0xFF2C2C2C, under >= 0 ? under : at);
 
 		Graph.small(g, this.font, "-" + SPAN_NAMES.get(span), x, y + h + 2, Grey.DIM, false);
 		Graph.small(g, this.font, "now", x + w - Graph.smallWidth(g, this.font, "now"), y + h + 2, Grey.DIM, false);
-		List<Component> told = covered() ? null : graph.told(g, x + 1, plot, w - 2, deep, StatisticsScreen::rate);
+		List<Component> told = covered() ? null : graph.told(g, this.font, x + 1, y + 1, w - 2, h - 2, StatisticsScreen::rate);
 
 		if (told != null) {
 			tip(told);
@@ -973,7 +966,7 @@ public final class StatisticsScreen extends Screen {
 		Grey.bar(g, x, y + 9, w, 6, full, color);
 
 		if (over(g, x, y, w, 16)) {
-			tip(List.of(Component.literal(tip), grey("Network " + n.id + " on " + place(n.surface) + (alone() ? "" : ", the largest") + (alone() || surface.equals(EVERYWHERE) ? "" : " here")),
+			tip(List.of(Component.literal(tip), grey((alone() ? "This network, on " : surface.equals(EVERYWHERE) ? "The largest of all networks, on " : "The largest network on ") + place(n.surface)),
 					grey(String.format(Locale.ROOT, "%,d machines use it, %,d feed it", n.consumers, n.suppliers))));
 		}
 	}
