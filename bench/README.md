@@ -30,6 +30,7 @@ so it never runs beside them.
 | the same where chance decides | also 3.5 times what chance spreads |
 | tick of the first piece; every change in the hand of an arm that is followed | 2 ticks |
 | what lies on the ground | nothing |
+| what a tank holds, every tick | 1 unit, or 0.5 % |
 | on belts and in hands at the moment of counting | 10 %, or 8, or an armful for each of the arms |
 | trains: speed, way, time, braking | one tick's worth, or 0.5 % |
 | energy | 1 %; judged apart, it turns nothing red |
@@ -41,7 +42,8 @@ When something came closer to the game, set the marks anew, so that it cannot sl
 ## Adding a scene
 
 Write it in `scenes.py`: `chest`, `arm`, `belt`, `feed`, `drain`, `put` and at the end `done`, which
-adds power and refuses things that stand in each other. Give it `wrong`: the one change that has to
+adds power and refuses things that stand in each other. Tiles that have to stay empty go into
+`bare`, or a pole may end up there. Give it `wrong`: the one change that has to
 turn it red. Then `record --missing`, `run` and `prove`. A scene that `prove` leaves green says
 nothing; one whose arms are slower than its machine says something about arms.
 
@@ -50,7 +52,7 @@ Fields of a thing, beside `is`, `at` (its upper left tile) and `dir`:
 | Field | Meaning |
 |---|---|
 | `q`, `recipe`, `modules`, `filter`, `limit`, `bar`, `splitter`, `station` | set by hand at tick 30 |
-| `holds`, `fuel`, `orders` | put in at tick 60, from which all ticks are counted |
+| `holds`, `fuel`, `fluid`, `orders` | put in at tick 60, from which all ticks are counted |
 | `later` | built so many ticks after that |
 | `name`, `watch` | its contents are compared; each arrival is noted. `out0` and `out1` count together |
 | `look` | what an arm holds or a tank contains, after every tick, for so many ticks |

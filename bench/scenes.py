@@ -579,13 +579,32 @@ def arms_told(d):
         yield s.done()
 
     s = Scene(d, "arm-stack-thin-belt", 4, "arm", "stack inserter, 13 pieces come one by one: does it leave part-filled?", ticks=(MINUTE,))
-    s.put("steel-chest", 0, 0, name="in", holds=[["iron-plate", 13]])
+    c = s.put("steel-chest", 0, 0, name="in", holds=[["iron-plate", 13]])
     s.arm(1, 0, W, "inserter")
     s.belt(2, 0, S, 8)
-    a = s.arm(3, 7, W, "stack-inserter", name="arm", look=MINUTE)
+    s.arm(3, 7, W, "stack-inserter", name="arm", look=MINUTE)
     s.chest(4, 7)
-    s.wrong = (a, {"is": "bulk-inserter"})
+    s.wrong = (c, {"holds": [["copper-plate", 13]]})
     yield s.done()
+
+    # Two that wait for the same piece on a belt that runs on: does the lane decide, or who was built first?
+    ways = [(BELTS[0], lane, early, r) for lane in ("east", "west") for early in ("east", "west") for r in (False, True)]
+    ways += [(belt, "east", early, r) for belt in BELTS[1:] for early in ("east", "west") for r in (False, True)]
+    for belt, lane, early, research in ways:
+        s = Scene(d, "arm-rivals-%s%s-lane-%s-built-first%s" % (belt + "-" if belt != BELTS[0] else "", lane, early, "+research" if research else ""), 4, "arm",
+                  "two %s inserters wait for the same piece on the %s lane of %s, the %s one was built first%s" % (
+                      "bulk" if research else "fast", lane, ("an " if belt[0] == "e" else "a ") + plain(belt), early, ", with the save's research" if research else ""),
+                  ticks=(MINUTE,), bonus="save" if research else None)
+        x, frm = (1, W) if lane == "east" else (3, E)  # an arm lays on the far lane
+        c = s.chest(2 * x - 2, 0, "iron-plate", name="in")
+        s.arm(x, 0, frm, "fast-inserter" if research else "inserter", name="source")
+        s.belt(2, 0, S, 14, belt)
+        for side in (early, "west" if early == "east" else "east"):
+            ax, afrm = (3, W) if side == "east" else (1, E)
+            s.arm(ax, 7, afrm, "bulk-inserter" if research else "fast-inserter", name="arm " + side, look=600)
+            s.chest(2 * ax - 2, 7, name=side)
+        s.wrong = (c, {"holds": [["copper-plate", 1000]]})
+        yield s.done()
 
     # Twelve to a hand, and pieces that come one by one: when does it leave with fewer?
     for arm in ("fast-inserter", "bulk-inserter"):
@@ -600,7 +619,7 @@ def arms_told(d):
             if facing:
                 s.arm(1, 7, E, arm, name="other", look=MINUTE)
                 s.chest(0, 7, name="west")
-            s.wrong = (a, {"limit": 2})
+            s.wrong = (a, {"q": "uncommon"})
             yield s.done()
 
     for tag, about, holds, bonus in (
@@ -760,6 +779,42 @@ def bare_ground(d):
         yield s.done()
 
 
+# --- step 5: fluids, power, labs, rockets ------------------------------------------------
+
+def tank(s, x, y, fluid=None, amount=0, name=None, **more):
+    """Open to the north and west at its upper left tile, to the east and south at its lower right one."""
+    return s.put("storage-tank", x, y, name=name, fluid=[fluid, amount] if fluid else None, **more)
+
+
+def pumps(d):
+    """What a pump moves in a tick, by how full the two sides are and by its power."""
+    for tag, about, first, second, sun in (
+            ("500-to-empty", "a pump between two tanks: 500 in the first, the second empty", 500, 0, 1000),
+            ("full-to-24500", "a pump between two tanks: the first full, 500 missing in the second", 25000, 24500, 1000),
+            ("half-power", "a pump with half its power between two tanks: 500 in the first, the second empty", 500, 0, None),
+            ("full-to-empty", "a pump between two tanks: the first full, the second empty", 25000, 0, 1000),
+            ("full-to-empty-half-power", "a pump with half its power between two tanks: the first full, the second empty", 25000, 0, None)):
+        s = Scene(d, "pump-" + tag, 5, "fluid", about, ticks=(MINUTE,))
+        tank(s, 0, 0, "water", first, name="first", look=MINUTE)
+        p = s.put("pump", 3, 2, E)
+        tank(s, 5, 2, "water" if second else None, second, name="second", look=MINUTE)
+        if sun is None:
+            need, panel = (watts(d.entity(n)[k]) for n, k in (("pump", "energy_usage"), ("solar-panel", "production")))
+            sun = need / panel / 2
+        s.sun = sun
+        s.wrong = (p, {"q": "uncommon"})
+        yield s.done()
+
+
+def watts(text):
+    """`29kW` and the like."""
+    unit = {"W": 1, "kW": 1e3, "MW": 1e6, "GW": 1e9}
+    for u in sorted(unit, key=len, reverse=True):
+        if text.endswith(u):
+            return float(text[:-len(u)]) * unit[u]
+    raise ValueError(text)
+
+
 # --- step 6: trains --------------------------------------------------------------------
 
 class Track(Scene):
@@ -849,7 +904,7 @@ def trains(d):
 
 
 def expand(data):
-    all_ = [s for part in (machines, onto_belts, belts, arms, trains) for s in part(data)]
+    all_ = [s for part in (machines, onto_belts, belts, arms, pumps, trains) for s in part(data)]
     names = [s["name"] for s in all_]
     double = {n for n in names if names.count(n) > 1}
     assert not double, "two scenes called %s" % sorted(double)

@@ -169,6 +169,10 @@ local function fill(s)
   for i, t in ipairs(s.things) do
     local e = s.entities[i]
     for _, h in pairs(t.holds or {}) do put(e, h[1], h[2], h[3], t.is) end
+    if t.fluid then
+      local n = e.insert_fluid{name = t.fluid[1], amount = t.fluid[2]}
+      if math.abs(n - t.fluid[2]) > 0.001 then error("only " .. n .. " " .. t.fluid[1] .. " went into " .. t.is) end
+    end
     for _, h in pairs(t.fuel or {}) do put(e.get_fuel_inventory(), h[1], h[2], h[3], t.is) end
   end
   s.traced, s.looks = {}, {}
@@ -266,6 +270,9 @@ local function report(s, ran)
     local e = s.entities[i]
     if t.name then
       r.at[t.name] = held(e)
+      if e.type == "storage-tank" then
+        for name, n in pairs(e.get_fluid_contents()) do r.at[t.name][name] = n end
+      end
       for name, code in pairs(defines.entity_status) do if e.status == code then r.status[t.name] = name end end
     end
     if e.type == "inserter" and e.held_stack.valid_for_read then

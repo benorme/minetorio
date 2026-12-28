@@ -292,6 +292,19 @@ def way_off(what, game):
     return max(0.3 if "speed after" in what else 0.05, game[what] * SHARE)
 
 
+def level(name, a, b, ticks):
+    """What a tank held, tick by tick: where the two are furthest apart."""
+    def each(log):
+        out, now, at = [], 0, {l[0]: l[1] for l in log}
+        for t in range(1, ticks + 1):
+            now = at.get(t, now)
+            out.append(now / 1000)
+        return out
+    x, y = each(a), each(b)
+    t = max(range(ticks), key=lambda t: abs(x[t] - y[t]))
+    return ((0, "level of " + name, "furthest apart at tick %d" % (t + 1)), x[t], y[t], abs(x[t] - y[t]) > max(1, x[t] * SHARE))
+
+
 def movement(name, a, b):
     """The hand of an arm, change by change: the first that comes at another time or is another."""
     holds = lambda l: "%d %s" % (l[1], l[2]) if l and l[1] else "nothing"
@@ -314,7 +327,9 @@ def compare(scene, game, ours):
         x, y = (journey(r["paths"][name], r["speeds"][name]) for r in (game, ours))
         rows += [((1, name, k if name == "engine" else name + ", " + k), x[k], y[k], abs(x[k] - y[k]) > way_off(k, x)) for k in x]
     for name in sorted(game.get("looks", {})):
-        rows.append(movement(name, game["looks"][name], ours["looks"].get(name, [])))
+        logs = game["looks"][name], ours["looks"].get(name, [])
+        t = next(t for t in scene["things"] if t.get("name") == name)
+        rows.append(level(name, *logs, min(t["look"], max(scene["ticks"]))) if t["is"] == "storage-tank" else movement(name, *logs))
     for key in sorted(set(a) | set(b)):
         x, y = a.get(key), b.get(key)
         if key[1].startswith("first"):
@@ -385,7 +400,7 @@ def table(todo, game, ours, everything):
     return red, costly
 
 
-MIN, TEN = describe.MINUTE, describe.TEN
+MIN, TEN = MINUTE, TEN = describe.MINUTE, describe.TEN
 
 
 # --- commands --------------------------------------------------------------------------
@@ -397,37 +412,69 @@ def because(scene, rows):
     bad = [r for r in rows if r[3]]
     if bad[0][1] is None and bad[0][2] is None and bad[0][0][0] == 0 and bad[0][0][1] in ("ours", "the game"):
         return "It could not be run: %s, %s." % (bad[0][0][1], bad[0][0][2])
-    item = lambda k: describe.plain(k[2]).replace("|", ", ")
+    def item(k):
+        name, _, quality = describe.plain(k[2]).partition("|")
+        return "%s of %s quality" % (name, quality) if quality else name
     share = lambda x, y: "%.1f %%" % (100 * abs(y - x) / x) if x else "%s" % said(y)
     boxes = ["in " + g for g in groups(scene)]
+    end = max(scene["ticks"])
+    long = "ten minutes" if end == TEN else "a minute"
     out = [r for r in bad if r[0][1] in boxes]
-    late = [r for r in out if r[0][0] == max(scene["ticks"])]
-    never = [r for r in late or out if not r[2]]
+    late = [r for r in out if r[0][0] == end]
+    ends = [r for r in rows if r[0][1] in boxes and r[0][0] == end]
+    his, our = (sum(r[i] for r in ends) for i in (1, 2))
+    if late and len(boxes) > 1 and not {"in out", "in end"} <= set(boxes) and abs(his - our) <= max(PIECES, his * SHARE):
+        both = [" and ".join(said(r[i]) for r in ends) for i in (2, 1)]
+        return "Together equally much, but shared otherwise: %s, in the game %s." % tuple(both)
+    never = [r for r in late if not r[2]]
     if never:
-        return "Ours never gives %s; the game gave %s." % (" or ".join(item(r[0]) for r in never), " and ".join(said(r[1]) for r in never))
+        return "Ours never brings %s here; the game brought %s." % (" or ".join(sorted({item(r[0]) for r in never})), " and ".join(said(r[1]) for r in never))
     if late:
         k, x, y, _ = max(late, key=lambda r: abs(r[1] - r[2]))
-        return "Ours brings %s %s %s in ten minutes." % (share(x, y), "more" if y > x else "less", item(k))
+        if x < 100:
+            return "Ours brings %s %s, the game %s." % (said(y), item(k), said(x))
+        return "Ours brings %s %s %s in %s." % (share(x, y), "more" if y > x else "less", item(k), long)
     if out:
         k, x, y, _ = out[0]
         return "Ours brings %s %s %s in the first minute; after ten it is even." % (share(x, y), "more" if y > x else "less", item(k))
     way = [r for r in bad if r[0][0] == 1]
     if way:
         return "; ".join("%s: %s instead of %s" % (k[2].replace("  ", " "), said(y), said(x)) for k, x, y, _ in way[:2]) + "."
+    lying = [r for r in bad if r[0][1] == "on lying"]
+    if lying:
+        k, x, y, _ = lying[-1]
+        return "On the ground lies %s %s, in the game %s." % (said(y) if y else "no", item(k), said(x))
+    tanks = [r for r in bad if r[0][1].startswith("level of")]
+    if tanks:
+        k, x, y, _ = max(tanks, key=lambda r: abs(r[1] - r[2]))
+        return "At another pace: at one moment the %s tank holds %s, in the game %s." % (k[1][9:], said(round(y)), said(round(x)))
+    if any(r[0][1] == "in arm" and not r[2] and r[0][2] in ("coal", "wood") for r in bad):
+        return "It works alike, but ours burns no coal."
     lost = sorted({item(r[0]) for r in bad if r[0][1] == "used" and not r[2]})
     if lost:
         return "It works alike, but our statistics leave out the %s used up." % " and ".join(lost)
-    k, x, y, _ = bad[0]
-    if k[1].startswith("hand of"):
-        return "What arrives is equal, but the arm moves otherwise: from tick %s on it %s (there at tick %s)." % (said(x), k[2].replace("-", " "), said(y))
-    if k[1] == "on lying":
-        return "On the ground lie %s %s, in the game %s." % (said(y), item(k), said(x))
-    if k[1].startswith("first") and len([r for r in rows if r[0][1].startswith("first")]) > 1:
-        return "The amounts are equal; the first piece goes to the other side."
-    if k[1].startswith("first"):
+    first_ = [r for r in bad if r[0][1].startswith("first")]
+    hands = [r for r in bad if r[0][1].startswith("hand of")]
+    if first_ and not hands:
+        k, x, y, _ = first_[0]
         if x is None or y is None:
             return "Something arrives in only one of the two."
+        if len([r for r in rows if r[0][1].startswith("first")]) > 1:
+            return "The amounts are equal; the first piece goes to the other side."
         return "The amounts are equal; the first piece comes %d ticks %s." % (abs(y - x), "later" if y > x else "sooner")
+    if hands:
+        k, x, y, _ = hands[0]
+        his, our = (w.replace("holds ", "").replace("ours ", "") for w in k[2].replace("-", " ").split(", "))
+        more = sum(r[1] != r[2] for r in rows if r[0][1] in boxes and r[0][0] == end)
+        lead = "What arrives is nearly equal" if more else "What arrives is equal"
+        if x is None:
+            return "In the game the arm stands still from then on; ours still moves at tick %d." % y
+        if y is None:
+            return "%s; in the game the arm holds %s at tick %d, ours does nothing." % (lead, his, x)
+        if his == our:
+            return "%s; from tick %d on the arm is %d ticks %s." % (lead, x, abs(y - x), "later" if y > x else "sooner")
+        return "%s; at tick %d the arm holds %s, in the game %s." % (lead, y, our, his)
+    k, x, y, _ = bad[0]
     return "What arrives is equal; %s %s: %s instead of %s." % (item(k), k[1], said(y), said(x))
 
 
@@ -442,11 +489,19 @@ def basics(todo, game, ours, to):
             get = {r[0][2]: r for r in rows if r[0][0] == 1}
             cells = [" / ".join(said(get[k][i]) if k in get else "-" for i in (1, 2)) for k in ("speed after  5 s", "top speed", "braking, tiles", "at rest, s")]
         else:
-            cells = []
-            for tick in sorted(s["ticks"]):
-                rs = [r for r in rows if r[0][0] == tick and r[0][1] in ["in " + g for g in groups(s)]]
+            cells, boxes = [], ["in " + g for g in groups(s)]
+            for tick in (MINUTE, TEN):
+                if tick not in s["ticks"]:
+                    cells += ["", ""]
+                    continue
+                rs = [r for r in rows if r[0][0] == tick and r[0][1] in (boxes or ["in second"])]
                 rs = sorted(rs, key=lambda r: -max(r[1], r[2]))[:4]
-                cells += [", ".join(said(r[i]) for r in rs) or "0" for i in (1, 2)]
+                cells += [", ".join(said(r[i] if r[i] < 100 else round(r[i])) for r in rs) or "0" for i in (1, 2)]
+                if not boxes and s["kind"] == "arm":
+                    # Nothing arrives anywhere: what left the chest.
+                    had = sum(h[1] for t in s["things"] if t.get("name") == "in" for h in t["holds"])
+                    left = [r for r in rows if r[0][0] == tick and r[0][1] == "in in"]
+                    cells[-2:] = ["%s taken" % said(had - sum(r[i] for r in left)) for i in (1, 2)]
         about = s["about"][0].upper() + s["about"][1:]
         key = (s["step"], s["kind"] == "train")
         steps.setdefault(key, []).append([about, *cells, "✓" if fine else "✗", "" if fine else because(s, rows)])
@@ -550,7 +605,13 @@ def main():
         reds = lambda s, ours: {r[0] for r in split(compare(s, game[s["name"]], ours[s["name"]]))[0] if r[3]}
         ours, bad = play(ready, a.cli), play([spoiled(s) for s in ready], a.cli)
         blind = [s["name"] for s in ready if not reds(s, bad) - reds(s, ours)]
-        print("%d scenes spoiled on our side, %d turned red" % (len(ready), len(ready) - len(blind)))
+        # Nothing moves on our side, which is red already: there is nothing to spoil.
+        moved = lambda s, r: any(n for (_, kind, what), n in figures(s, r).items() if kind.startswith("in ") and kind != "in machine" or kind.startswith("on "))
+        dead = [s["name"] for s in ready if s["name"] in blind and reds(s, ours) and not moved(s, ours[s["name"]])]
+        blind = [n for n in blind if n not in dead]
+        print("%d scenes spoiled on our side, %d turned red" % (len(ready), len(ready) - len(blind) - len(dead)))
+        if dead:
+            print("red before, since nothing happens in ours: " + " ".join(dead))
         if blind:
             print("still green: " + " ".join(blind))
         sys.exit(bool(blind))
