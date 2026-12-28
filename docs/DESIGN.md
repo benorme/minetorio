@@ -391,6 +391,12 @@ away over it are not there yet (the imported save has no case of them).
   a whole hand. One with a few crafts' worth of a product in it wants none (§9).
 - **Swing:** the longer of turning and extending, less the last tick: a hand is there when at
   most `ARRIVE` steps are left. Half turns alternate sides.
+- **Power:** a swing takes `energy_per_rotation` for each whole turn and `energy_per_movement` for
+  each tile it reaches, counted for the ticks it lasts, so the bit of turn it is spared at the end is
+  free (five kinds of arm over ten minutes, to a part in ten thousand). It is spread evenly over the
+  swing and set once, when it begins; at rest, or while it lays and gathers items standing still, an
+  arm draws only its idle part. Over a belt it draws as on the way home, whatever the hand does; what
+  its moves took more or less than that goes on its next swing (`Hunt::owed`).
 - **Drop:** what fits, then wait for room. Onto a belt, up to the researched stack per slot, one
   item a tick, on the lane the drop point lies on, right if it lies in the middle. The item
   lines up behind the one ahead, up to 61 units before the drop point; one behind it may be

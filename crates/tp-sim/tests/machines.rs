@@ -679,6 +679,83 @@ fn powered(n: i32, uj: u64) -> (Driver, EntityId) {
     (d, dynamo)
 }
 
+/// A mast at (1,2) with a dynamo; what its network has delivered, less what an
+/// arm draws at rest, in joules.
+fn arm_power(d: &mut Driver) -> EntityId {
+    d.build("mast", 1, 2);
+    d.build("dynamo", -3, 2);
+    d.run(1);
+    let dynamo = d.at(-3, 2);
+    t::set_generator_output(&mut d.world, dynamo, 1 << 40);
+    d.at(1, 2)
+}
+fn moved_joules(d: &Driver, mast: EntityId, ticks: u64) -> f64 {
+    let net = d.world.networks_of(mast)[0];
+    let all: u128 = d.world.grid().power().stats(net).delivered.iter().sum();
+    (all as f64 - (40 * ticks) as f64) / 1e6
+}
+
+#[test]
+fn an_arm_pays_for_the_turn_and_the_reach_it_makes() {
+    // Measured on five arms over ten minutes, to a part in ten thousand: the
+    // ticks of a swing times the turn per tick, and the whole reach.
+    for (arm, half, turn) in [("claw-slow", 35, 0.014), ("claw", 12, 0.04)] {
+        let mut d = Driver::powered(t::protos());
+        d.build("bin", 0, 0);
+        d.build_dir(arm, 1, 0, Dir::W);
+        d.build("bin", 2, 0);
+        let mast = arm_power(&mut d);
+        let (from, start) = (d.at(0, 0), d.world.now());
+        let before = moved_joules(&d, mast, start);
+        d.run(10);
+        assert!((moved_joules(&d, mast, start + 10) - before).abs() < 0.01, "at rest");
+        d.put(from, role::MAIN, "ratchet", 100);
+        d.run(100 * 2 * half + 100);
+        let trip = (moved_joules(&d, mast, d.world.now()) - before) / 100.0;
+        // Positions lie on a grid of 1/256 tile: a reach of 0.2 is 51 of them.
+        let want = 5000.0 * 2.0 * (half as f64 * turn + 51.0 / 256.0);
+        assert!((trip / want - 1.0).abs() < 1e-4, "{arm}: {trip} J a trip, not {want}");
+    }
+}
+
+#[test]
+fn arms_over_a_belt_pay_for_every_move() {
+    let mut d = Driver::powered(t::protos());
+    for x in 0..12 {
+        d.build_dir("slatway", x, 1, Dir::E);
+    }
+    d.build("bin", 0, -1);
+    d.build("claw-slow", 0, 0);
+    d.build_dir("claw", 6, 0, Dir::S);
+    d.build("bin", 6, -1);
+    d.build("mast", 3, 3);
+    d.build("dynamo", -1, 3);
+    d.run(1);
+    let dynamo = d.at(-1, 3);
+    t::set_generator_output(&mut d.world, dynamo, 1 << 40);
+    let (mast, from, to) = (d.at(3, 3), d.at(0, -1), d.at(6, -1));
+    let arms = [(d.at(0, 0), 0.014), (d.at(6, 0), 0.04)];
+    d.put(from, role::MAIN, "ratchet", 50);
+    // Two arms, so twice the draw at rest.
+    let drawn = |d: &Driver| moved_joules(d, mast, 2 * d.world.now());
+    let before = drawn(&d);
+    let mut poses = arms.map(|(e, _)| d.world.arm(e).unwrap());
+    let mut moves = 0.0;
+    for _ in 0..4000 {
+        d.run(1);
+        for (k, (e, step)) in arms.into_iter().enumerate() {
+            let (was, is) = (poses[k], d.world.arm(e).unwrap());
+            let turn = (is.rotation.wrapping_sub(was.rotation) as i16).unsigned_abs() as f64 / 65536.0;
+            let reach = is.extension.abs_diff(was.extension) as f64 / 256.0;
+            moves += 5000.0 * (turn.min(step) + reach);
+            poses[k] = is;
+        }
+    }
+    assert_eq!(d.count(to, role::MAIN, "ratchet"), 50);
+    let paid = drawn(&d) - before;
+    assert!((paid / moves - 1.0).abs() < 0.01, "paid {paid} J for {moves} J of movement");
+}
+
 #[test]
 fn a_brownout_halves_the_rate_without_visiting_anyone() {
     let n = 40;

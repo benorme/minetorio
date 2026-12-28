@@ -102,14 +102,21 @@ const _: () = assert!(size_of::<Hot>() == 64);
 state_struct! {
     #[derive(Clone, Copy, Debug)]
     pub struct Cold {
-        draw_working: u64,
+        /// What it draws now, at rest, over a swing between its two points, and
+        /// on the way home to a belt: per tick, in microjoules.
+        draw: u64,
         draw_idle: u64,
+        draw_swing: u64,
+        draw_home: u64,
         /// Pickup and drop points relative to the base.
         pickup: Pos,
         drop: Pos,
         /// Movement per tick at full power, in 1/2^32 turn and 1/65536 tile.
         turn_step: u32,
         reach_step: i32,
+        /// Microjoules for 1/65536 of a turn, and of a tile.
+        turn_cost: u32,
+        reach_cost: u32,
         /// Ticks of the swing back after which an arm that takes from a belt is
         /// close enough to go after items.
         back: u8,
@@ -285,9 +292,7 @@ fn watch(net: &BeltNet, seg: SegId, (lo, hi): (i32, i32), last: Option<i32>) -> 
 
 impl World {
     pub(crate) fn inserter_insert(&mut self, id: EntityId, info: &crate::entity::EntityInfo, data: &EntityData) {
-        let EntityData::Inserter { rotation, extension, pickup, drop, filter_slots, move_energy, turn_energy, source, .. } =
-            data
-        else {
+        let EntityData::Inserter { pickup, drop, filter_slots, move_energy, turn_energy, source, .. } = data else {
             unreachable!("inserter row with another prototype")
         };
         let filters = match *filter_slots {
@@ -299,7 +304,8 @@ impl World {
             }
         };
         let electric = source.kind == source::ELECTRIC;
-        let moving = f2i(rotation * *turn_energy as f64 + extension * *move_energy as f64 + 0.5).max(0) as u64;
+        let idle = if electric { source.drain } else { 0 };
+        let cost = |uj: u64| if electric { ((uj + (1 << 15)) >> 16).min(u32::MAX as u64) as u32 } else { 0 };
         self.inserters.hot.push(Hot {
             job: Job::idle(ClockId::WORLD, CLOCK_ONE),
             id,
@@ -320,12 +326,16 @@ impl World {
             lanes: 3,
         });
         self.inserters.cold.push(Cold {
-            draw_working: if electric { source.drain + moving } else { 0 },
-            draw_idle: if electric { source.drain } else { 0 },
+            draw: idle,
+            draw_idle: idle,
+            draw_swing: idle,
+            draw_home: idle,
             pickup: turned(*pickup, info.dir),
             drop: turned(*drop, info.dir),
             turn_step: 1,
             reach_step: 1,
+            turn_cost: cost(*turn_energy),
+            reach_cost: cost(*move_energy),
             back: 1,
             limit: 0,
             belt_stack: 1,
@@ -376,11 +386,24 @@ impl World {
         h.size = hand.clamp(1, 255) as u8;
         h.swing = hunt::swing_ticks(hunt::aim(c.pickup), hunt::aim(c.drop), c) as u8;
         c.back = hunt::back_ticks(h.swing, c);
+        let (from, to) = (hunt::aim(c.pickup), hunt::aim(c.drop));
+        c.draw_swing = c.draw_idle + hunt::effort(from, to, h.swing as u32, c) / h.swing as u64;
+        // In its last tick the hand is over the belt already, and that move is
+        // counted there (`inserter_hunt`).
+        let steps = c.back as u32 - 1;
+        c.draw_home = c.draw_idle + hunt::effort(to, from, steps, c) / steps.max(1) as u64;
     }
 
     pub(crate) fn inserter_draw(&self, i: usize) -> u64 {
-        let c = &self.inserters.cold[i];
-        if self.inserters.hot[i].flags & WORKING != 0 { c.draw_working } else { c.draw_idle }
+        self.inserters.cold[i].draw
+    }
+    #[inline]
+    fn inserter_drive(&mut self, i: usize, draw: u64) {
+        let c = &mut self.inserters.cold[i];
+        if c.draw != draw {
+            c.draw = draw;
+            self.grid.set_draw(self.inserters.hot[i].id, draw);
+        }
     }
 
     /// World positions it picks from and drops to.
@@ -538,10 +561,14 @@ impl World {
     #[inline]
     fn inserter_swing(&mut self, i: usize, to: ArmState, at: u64) {
         let mut ticks = self.inserters.hot[i].swing as u32;
+        let mut draw = self.inserters.cold[i].draw_swing;
         if to == ToDrop {
             ticks = self.inserter_leave(i);
+            if self.inserters.hot[i].flags & SRC_LANE != 0 {
+                draw = self.hunt_pay(i, ticks);
+            }
         } else if self.inserters.hot[i].flags & SRC_LANE != 0 {
-            ticks = self.inserters.cold[i].back as u32;
+            (ticks, draw) = (self.inserters.cold[i].back as u32, self.inserters.cold[i].draw_home);
         }
         let h = &mut self.inserters.hot[i];
         h.state = to as u8;
@@ -551,7 +578,8 @@ impl World {
             h.flags &= !TIMER;
             self.ents.bump_token(id);
         }
-        self.inserter_working(i, true);
+        self.inserters.hot[i].flags |= WORKING;
+        self.inserter_drive(i, draw);
         self.wait_for(id, &job);
     }
 
@@ -575,13 +603,15 @@ impl World {
         }
     }
 
+    /// Whether it is at work. One that goes after items on a belt draws what it
+    /// does on the way home; what that is off by goes on its next swing.
     #[inline]
     fn inserter_working(&mut self, i: usize, on: bool) {
         let h = &mut self.inserters.hot[i];
         if on != (h.flags & WORKING != 0) {
             h.flags ^= WORKING;
             let c = &self.inserters.cold[i];
-            self.grid.set_draw(h.id, if on { c.draw_working } else { c.draw_idle });
+            self.inserter_drive(i, if on { c.draw_home } else { c.draw_idle });
         }
     }
 
@@ -690,7 +720,8 @@ impl World {
                 if h.count == n {
                     return self.inserter_swing(i, ToPickup, at);
                 }
-                // One a tick.
+                // One a tick, and the hand stands still for it.
+                self.inserter_drive(i, self.inserters.cold[i].draw_idle);
                 return self.inserter_look_in(i, 1);
             }
             self.inserter_working(i, false);
@@ -835,7 +866,9 @@ impl World {
         let start = self.clocks.value(h.job.clock).wrapping_sub(k.min(whole - 1) as u64 * CLOCK_ONE);
         h.job = Job { start, end: start.wrapping_add(whole as u64 * CLOCK_ONE), clock: h.job.clock };
         let (id, job) = (h.id, h.job);
-        self.inserter_working(i, true);
+        h.flags |= WORKING;
+        let c = &self.inserters.cold[i];
+        self.inserter_drive(i, if !loaded && belt { c.draw_home } else { c.draw_swing });
         self.wait_for(id, &job);
     }
 
