@@ -3,7 +3,8 @@
 
 // Shots, five pieces to each: a stripe that always turns its broad side to the
 // camera. A piece flies along a curve from one end to the other by the clock, or
-// is a fifth of a ray that is there at once and grows thin. ModelOffset leads from
+// is a fifth of a ray that is there at once and grows thin. Or the whole is one
+// picture turned to the camera, moment after moment. ModelOffset leads from
 // the camera to the point instances count from; TextureMat brings the time.
 
 #include <minecraft:fog.glsl>
@@ -14,15 +15,17 @@
 layout(location = 0) in vec3 Corner;    // along, across, and which piece
 layout(location = 1) in vec4 From;      // w: the tick it leaves
 layout(location = 2) in vec4 To;        // w: ticks it takes
-layout(location = 3) in vec4 Build;     // half its width, length of a piece or 0 for a ray, height of the curve, ticks between pieces or how far it strays
+layout(location = 3) in vec4 Build;     // half its width; length of a piece, 0 for a ray, less for a picture; height of the curve or moments; ticks between pieces or how far it strays
 layout(location = 4) in ivec2 Light;
 layout(location = 5) in vec4 Tint;
+layout(location = 6) in vec4 Picture;
 
 uniform sampler2D Sampler2;
 
 layout(location = 0) out float sphericalVertexDistance;
 layout(location = 1) out float cylindricalVertexDistance;
 layout(location = 2) out vec4 vertexColor;
+layout(location = 3) out vec2 texCoord0;
 
 const float CLOCK = 9600.0;
 const float PIECES = 5.0;
@@ -44,7 +47,27 @@ void main() {
     vec3 b;
     bool seen;
 
-    if (Build.y == 0.0) {
+    vertexColor = Tint * sample_lightmap(Sampler2, Light);
+    texCoord0 = vec2(mix(Picture.x, Picture.z, Corner.y), mix(Picture.w, Picture.y, Corner.x));
+
+    if (Build.y < 0.0 && Corner.z == 0.0 && since >= 0.0 && since < To.w) {
+        vec3 right = vec3(ModelViewMat[0][0], ModelViewMat[1][0], ModelViewMat[2][0]);
+        vec3 up = vec3(ModelViewMat[0][1], ModelViewMat[1][1], ModelViewMat[2][1]);
+        vec3 middle = From.xyz + ModelOffset;
+        // A little nearer than what it is on.
+        middle -= normalize(middle) * min(0.4, length(middle) * 0.5);
+        vec3 pos = middle + (right * (Corner.y * 2.0 - 1.0) + up * (Corner.x * 2.0 - 1.0)) * width;
+        gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
+        sphericalVertexDistance = fog_spherical_distance(pos);
+        cylindricalVertexDistance = fog_cylindrical_distance(pos);
+        texCoord0.y = mix(Picture.y, Picture.w, (floor(since / To.w * Build.z) + 1.0 - Corner.x) / Build.z);
+        return;
+    }
+
+    if (Build.y < 0.0) {
+        seen = false;
+        a = b = vec3(0.0);
+    } else if (Build.y == 0.0) {
         seen = since >= 0.0 && since < To.w;
         width *= 1.0 - since / To.w;
         a = along(Corner.z / PIECES) + strayed(Corner.z);
@@ -64,7 +87,6 @@ void main() {
     if (!seen || size < 1.0e-5) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         sphericalVertexDistance = cylindricalVertexDistance = 0.0;
-        vertexColor = vec4(0.0);
         return;
     }
 
@@ -74,5 +96,4 @@ void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
     sphericalVertexDistance = fog_spherical_distance(pos);
     cylindricalVertexDistance = fog_cylindrical_distance(pos);
-    vertexColor = Tint * sample_lightmap(Sampler2, Light);
 }

@@ -11,8 +11,11 @@ import dev.throughput.Throughput;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.util.Arrays;
 import java.util.List;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
@@ -21,6 +24,10 @@ import org.jspecify.annotations.Nullable;
  * Draws what flies from who shoots to who is shot at: one record to a shot, written once. The record says
  * when it leaves and how long it takes, so the GPU moves it by the clock and hides it when it is over; a
  * shot that hits at once is there for a moment and grows thin. All of them are one draw. Render thread.
+ *
+ * <p>A shot is a plain stripe unless there is a picture of it, {@code textures/block/effect/<name>.png}, its top to the front; a ray
+ * has it five times over. A {@code <name>-muzzle.png} is shown where it leaves and a {@code <name>-hit.png} where it lands, turned to the
+ * camera: square, 16 texels to a block, the moments of it from top to bottom. A texel is there or it is not. The names are in {@link #NAMES}.
  */
 final class Shots {
 	/** Pieces to a shot; the shader has the same. */
@@ -32,6 +39,7 @@ final class Shots {
 			.addAttribute("Build", GpuFormat.RGBA32_FLOAT)
 			.addAttribute("Light", GpuFormat.RG16_SINT)
 			.addAttribute("Tint", GpuFormat.RGBA8_UNORM)
+			.addAttribute("Picture", GpuFormat.RGBA32_FLOAT)
 			.build();
 	/** Ints to a shot. */
 	static final int STRIDE = SHOT.getVertexSize() / 4;
@@ -62,41 +70,139 @@ final class Shots {
 			new Look(0.2f, 1.1f, 0.22f, 0, 20, 0.2f, false, 0xFF3E4246),
 			new Look(0.12f, 1.1f, 0.04f, 0, 20, 0.6f, false, 0xFF6E747A)};
 
+	/** By {@code Layout.LOOK_*} too. */
+	private static final String[] NAMES = {null, "bullet", "ray", "lightning", "spit", "flame", "shell", "rocket"};
+	private static final String[] PLACES = {"", "-muzzle", "-hit"};
+	private static final int WHOLE = 0;
+	private static final int MUZZLE = 1;
+	private static final int HIT = 2;
+	/** Ticks that each moment of a flash or a splash is there. */
+	private static final int MOMENT = 4;
+
+	/** A picture in the atlas: its corners, half its width in blocks, and how many moments it has. */
+	record Picture(float u0, float v0, float u1, float v1, float half, int moments) {
+		static final Picture NONE = new Picture(0, 0, 0, 0, 0, 1);
+
+		static Picture of(TextureAtlasSprite s) {
+			return new Picture(s.getU0(), s.getV0(), s.getU1(), s.getV1(), s.contents().width() / 32f, Math.max(1, s.contents().height() / s.contents().width()));
+		}
+	}
+
+	/** Which pictures there are: by look, then of all of it, its muzzle and its hit. {@code plain} is there for a stripe without one. */
+	record Pictures(Picture plain, @Nullable Picture[][] own) {
+		static final Pictures NONE = new Pictures(Picture.NONE, new Picture[NAMES.length][PLACES.length]);
+
+		static Pictures of(Models models) {
+			Picture[][] own = new Picture[NAMES.length][PLACES.length];
+
+			for (int i = 1; i < NAMES.length; i++) {
+				for (int k = 0; k < PLACES.length; k++) {
+					String name = "block/effect/" + NAMES[i] + PLACES[k];
+
+					if (Minecraft.getInstance().getResourceManager().getResource(Throughput.id("textures/" + name + ".png")).isPresent()) {
+						own[i][k] = Picture.of(models.sprite(Throughput.id(name)));
+					}
+				}
+			}
+
+			return new Pictures(Picture.of(models.sprite(Models.PLAIN)), own);
+		}
+	}
+
 	/** Those of one sim chunk, from its corner. */
 	static final class Volley {
 		int[] data = {};
 		int count;
+		/** Flashes and splashes. The frame no longer has a shot when it lands, so they are kept here, each until its tick. */
+		int[] marks = {};
+		private long[] until = {};
+		int marked;
+		/** The last tick whose shots left their marks. */
+		private long read = Long.MIN_VALUE;
 
-		/** Makes room for so many. */
-		void begin(int most) {
+		/** Starts over at {@code tick} with room for so many shots. */
+		void begin(int most, long tick) {
 			this.count = 0;
 
 			if (this.data.length < most * STRIDE) {
 				this.data = new int[most * STRIDE];
 			}
+
+			int left = 0;
+
+			for (int i = 0; i < this.marked; i++) {
+				if (this.until[i] > tick) {
+					System.arraycopy(this.marks, i * STRIDE, this.marks, left * STRIDE, STRIDE);
+					this.until[left++] = this.until[i];
+				}
+			}
+
+			this.marked = left;
+		}
+
+		void end(long tick) {
+			this.read = tick;
+		}
+
+		int size() {
+			return this.count + this.marked;
 		}
 
 		/**
-		 * One shot. It leaves at {@code x}, {@code y}, {@code z} at a time of the shaders' clock and is on its way for {@code ticks}, or hits at
-		 * once if they are 0. Says nothing of what flies nowhere, as a bite.
+		 * One shot. It leaves at {@code x}, {@code y}, {@code z} in the tick {@code leaves} and is on its way for {@code ticks}, or hits at once if
+		 * they are 0. Says nothing of what flies nowhere, as a bite.
 		 */
-		void add(int look, float x, float y, float z, float toX, float toZ, int leaves, int ticks, int light) {
+		void add(Pictures pictures, int look, float x, float y, float z, float toX, float toZ, long leaves, int ticks, int light) {
 			Look l = look < LOOKS.length ? LOOKS[look] : null;
 
 			if (l == null) {
 				return;
 			}
 
+			Picture own = pictures.own[look][WHOLE];
 			float way = (float) Math.hypot(toX - x, toZ - z);
-			int at = this.count++ * STRIDE;
-			float[] f = {x, y, z, leaves, toX, l.height, toZ, ticks > 0 ? ticks : l.ticks, l.width, l.length, l.arc * way, l.apart};
+			int bright = l.bright ? BRIGHT : light;
+			put(this.data, this.count++, x, y, z, leaves, toX, l.height, toZ, ticks > 0 ? ticks : l.ticks, l.width, l.length, l.arc * way, l.apart, bright,
+					own == null ? l.tint : -1, own == null ? pictures.plain : own);
 
-			for (int i = 0; i < f.length; i++) {
-				this.data[at + i] = Float.floatToRawIntBits(f[i]);
+			if (leaves > this.read) {
+				mark(pictures.own[look][MUZZLE], x, y, z, leaves, bright);
+				mark(pictures.own[look][HIT], toX, l.height, toZ, leaves + ticks, bright);
+			}
+		}
+
+		private void mark(@Nullable Picture p, float x, float y, float z, long from, int light) {
+			if (p == null) {
+				return;
 			}
 
-			this.data[at + 12] = l.bright ? BRIGHT : light;
-			this.data[at + 13] = l.tint;
+			if (this.until.length == this.marked) {
+				int more = Math.max(8, this.marked * 2);
+				this.until = Arrays.copyOf(this.until, more);
+				this.marks = Arrays.copyOf(this.marks, more * STRIDE);
+			}
+
+			int ticks = p.moments * MOMENT;
+			this.until[this.marked] = from + ticks;
+			// A length below 0 is the shader's sign for one that faces the camera.
+			put(this.marks, this.marked++, x, y, z, from, x, y, z, ticks, p.half, -1, p.moments, 0, light, -1, p);
+		}
+
+		private static void put(int[] to, int i, float x, float y, float z, long from, float toX, float toY, float toZ, float ticks, float width, float length, float rise,
+				float apart, int light, int tint, Picture p) {
+			float[] f = {x, y, z, Math.floorMod(from, DynamicRenderer.CLOCK), toX, toY, toZ, ticks, width, length, rise, apart};
+			int at = i * STRIDE;
+
+			for (int k = 0; k < f.length; k++) {
+				to[at + k] = Float.floatToRawIntBits(f[k]);
+			}
+
+			to[at + 12] = light;
+			to[at + 13] = tint;
+			to[at + 14] = Float.floatToRawIntBits(p.u0);
+			to[at + 15] = Float.floatToRawIntBits(p.v0);
+			to[at + 16] = Float.floatToRawIntBits(p.u1);
+			to[at + 17] = Float.floatToRawIntBits(p.v1);
 		}
 	}
 
@@ -117,17 +223,23 @@ final class Shots {
 	}
 
 	void add(Volley v, float x, float z) {
-		IntBuffer to = this.upload.room(this.used + v.count * STRIDE);
-		to.put(this.used, v.data, 0, v.count * STRIDE);
+		add(v.data, v.count, x, z);
+		add(v.marks, v.marked, x, z);
+	}
 
-		for (int k = 0; k < v.count * STRIDE; k += STRIDE) {
-			to.put(this.used + k, Instances.Upload.moved(v.data[k], x));
-			to.put(this.used + k + 2, Instances.Upload.moved(v.data[k + 2], z));
-			to.put(this.used + k + 4, Instances.Upload.moved(v.data[k + 4], x));
-			to.put(this.used + k + 6, Instances.Upload.moved(v.data[k + 6], z));
+	private void add(int[] from, int count, float x, float z) {
+		int n = count * STRIDE;
+		IntBuffer to = this.upload.room(this.used + n);
+		to.put(this.used, from, 0, n);
+
+		for (int k = 0; k < n; k += STRIDE) {
+			to.put(this.used + k, Instances.Upload.moved(from[k], x));
+			to.put(this.used + k + 2, Instances.Upload.moved(from[k + 2], z));
+			to.put(this.used + k + 4, Instances.Upload.moved(from[k + 4], x));
+			to.put(this.used + k + 6, Instances.Upload.moved(from[k + 6], z));
 		}
 
-		this.used += v.count * STRIDE;
+		this.used += n;
 	}
 
 	void finish() {

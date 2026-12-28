@@ -349,6 +349,7 @@ public final class DynamicRenderer {
 	private boolean rowsTurn;
 	private boolean rowsStale;
 	private final Shots shots = new Shots();
+	private Shots.@Nullable Pictures effects;
 	/** There are others, or the point they count from has moved. */
 	private boolean shotsMoved;
 	private Herd.@Nullable Source source;
@@ -468,6 +469,7 @@ public final class DynamicRenderer {
 		this.walkers.clear();
 		this.kinds.clear();
 		this.shots.clear();
+		this.effects = null;
 		this.rows.clear();
 		this.rowed.clear();
 		this.movers.forget();
@@ -653,7 +655,7 @@ public final class DynamicRenderer {
 			if (c.frame != this.frameCount) {
 				c.close();
 				it.remove();
-				this.shotsMoved |= c.volley.count > 0;
+				this.shotsMoved |= c.volley.size() > 0;
 			}
 		}
 	}
@@ -1389,6 +1391,10 @@ public final class DynamicRenderer {
 		this.shotsMoved = false;
 		int n = 0;
 
+		if (this.effects == null) {
+			this.effects = Shots.Pictures.of(this.models);
+		}
+
 		// Of all chunks, for a shot may cross the picture that comes from beside it.
 		for (Chunk c : this.chunks.values()) {
 			if (c.volleyStale) {
@@ -1396,7 +1402,7 @@ public final class DynamicRenderer {
 				volley(view, c, tick);
 			}
 
-			n += c.volley.count;
+			n += c.volley.size();
 		}
 
 		if (n == 0 && this.shots.count() == 0) {
@@ -1406,7 +1412,7 @@ public final class DynamicRenderer {
 		this.shots.begin(n);
 
 		for (Chunk c : this.chunks.values()) {
-			if (c.volley.count > 0) {
+			if (c.volley.size() > 0) {
 				this.shots.add(c.volley, (float) (c.cx * (double) Scale.CHUNK - this.anchorX), (float) (c.cz * (double) Scale.CHUNK - this.anchorZ));
 			}
 		}
@@ -1419,7 +1425,7 @@ public final class DynamicRenderer {
 		int flying = s.count(Layout.KIND_SHOTS);
 		int hits = s.count(Layout.KIND_BEAMS);
 		Protos protos = view.sim().protos();
-		c.volley.begin(protos == null ? 0 : flying + hits);
+		c.volley.begin(protos == null ? 0 : flying + hits, tick);
 
 		for (int i = 0; protos != null && i < flying; i++) {
 			SectionFrame.Shot r = s.shot(i);
@@ -1430,6 +1436,8 @@ public final class DynamicRenderer {
 			SectionFrame.Beam r = s.beam(i);
 			shoot(view, c, protos.looks.get(r.spec()), r.fromX(), r.fromZ(), r.toX(), r.toZ(), tick + (r.tick() - (int) tick), 0);
 		}
+
+		c.volley.end(tick);
 	}
 
 	/** One shot, from the muzzle of whatever stands where it comes from, or from a creature. */
@@ -1447,8 +1455,8 @@ public final class DynamicRenderer {
 		float dx = (toX - fromX) * FX;
 		float dz = (toZ - fromZ) * FX;
 		float part = Math.min(0.8f, ahead / Math.max(0.01f, (float) Math.hypot(dx, dz)));
-		c.volley.add(look, x + dx * part, muzzle == null ? SPIT_HEIGHT : muzzle[1] * BakedTpModel.BLOCK, z + dz * part, x + dx, z + dz,
-				(int) Math.floorMod(leaves, (long) CLOCK), ticks, c.light(fromX >> 8, fromZ >> 8));
+		c.volley.add(this.effects, look, x + dx * part, muzzle == null ? SPIT_HEIGHT : muzzle[1] * BakedTpModel.BLOCK, z + dz * part, x + dx, z + dz,
+				leaves, ticks, c.light(fromX >> 8, fromZ >> 8));
 	}
 
 	/** Shots laid out for the last frame. */

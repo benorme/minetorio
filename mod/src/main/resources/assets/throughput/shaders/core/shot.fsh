@@ -6,10 +6,19 @@
 layout(location = 0) in float sphericalVertexDistance;
 layout(location = 1) in float cylindricalVertexDistance;
 layout(location = 2) in vec4 vertexColor;
+layout(location = 3) in vec2 texCoord0;
+
+uniform sampler2D Sampler0;
 
 layout(location = 0) out vec4 fragColor;
 
 void main() {
-    fragColor = apply_fog(vertexColor, sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd,
+    vec4 color = texture(Sampler0, texCoord0);
+
+    if (color.a < ALPHA_CUTOUT) {
+        discard;
+    }
+
+    fragColor = apply_fog(color * vertexColor, sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd,
             FogRenderDistanceStart, FogRenderDistanceEnd, FogColor);
 }

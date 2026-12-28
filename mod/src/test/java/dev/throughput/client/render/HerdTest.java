@@ -199,11 +199,11 @@ class HerdTest {
 	@Test
 	void aShotIsWrittenOnceForItsWholeWay() {
 		Shots.Volley v = new Shots.Volley();
-		v.begin(3);
-		v.add(Layout.LOOK_NONE, 0, 1, 0, 5, 5, 0, 0, 7);
+		v.begin(3, 101);
+		v.add(Shots.Pictures.NONE, Layout.LOOK_NONE, 0, 1, 0, 5, 5, 0, 0, 7);
 		assertEquals(0, v.count);
-		v.add(Layout.LOOK_SPIT, 1, 2, 3, 4, 7, 100, 30, 7);
-		v.add(Layout.LOOK_RAY, 1, 2, 3, 4, 7, 100, 0, 7);
+		v.add(Shots.Pictures.NONE, Layout.LOOK_SPIT, 1, 2, 3, 4, 7, 100, 30, 7);
+		v.add(Shots.Pictures.NONE, Layout.LOOK_RAY, 1, 2, 3, 4, 7, 100, 0, 7);
 		assertEquals(2, v.count);
 		// Leaves at 100, takes 30 ticks, and rises with the length of its way, which is 5.
 		assertEquals(100, Float.intBitsToFloat(v.data[3]));
@@ -214,6 +214,35 @@ class HerdTest {
 		assertEquals(0, Float.intBitsToFloat(v.data[Shots.STRIDE + 9]));
 		assertTrue(Float.intBitsToFloat(v.data[Shots.STRIDE + 7]) > 0);
 		assertEquals(240 | 240 << 16, v.data[Shots.STRIDE + 12]);
+		assertEquals(2, v.size());
+	}
+
+	/** The frame forgets a shot when it lands, and tells of one in the air again and again. */
+	@Test
+	void aSplashOutlastsItsShot() {
+		Shots.Picture[][] own = new Shots.Picture[8][3];
+		own[Layout.LOOK_SPIT][1] = new Shots.Picture(0, 0, 1, 1, 0.5f, 2);
+		own[Layout.LOOK_SPIT][2] = new Shots.Picture(0, 0, 1, 1, 1, 5);
+		Shots.Pictures pictures = new Shots.Pictures(Shots.Picture.NONE, own);
+		Shots.Volley v = new Shots.Volley();
+
+		for (long tick : new long[] {101, 105}) {
+			v.begin(1, tick);
+			v.add(pictures, Layout.LOOK_SPIT, 1, 2, 3, 4, 7, 100, 30, 7);
+			v.end(tick);
+			assertEquals(1, v.count);
+			assertEquals(2, v.marked);
+		}
+
+		// The flash is over after two moments; the splash begins when the shot lands, where it lands.
+		v.begin(0, 130);
+		assertEquals(1, v.size());
+		assertEquals(130, Float.intBitsToFloat(v.marks[3]));
+		assertEquals(4, Float.intBitsToFloat(v.marks[0]));
+		assertEquals(7, Float.intBitsToFloat(v.marks[2]));
+		assertTrue(Float.intBitsToFloat(v.marks[9]) < 0);
+		v.begin(0, 150);
+		assertEquals(0, v.size());
 	}
 
 	@Test
