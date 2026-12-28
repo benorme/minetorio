@@ -93,7 +93,13 @@ impl W {
         assert_eq!(self.push_raw(&w.buf), OK);
     }
     fn save(&self, path: &str) -> i32 {
-        unsafe { tp_world_save(self.0, path.as_ptr(), path.len() as u32) }
+        let mut copy = null_mut();
+        unsafe {
+            let taken = tp_world_copy(self.0, &mut copy);
+            let written = if taken < 0 { taken } else { tp_copy_write(copy, path.as_ptr(), path.len() as u32) };
+            tp_copy_free(copy);
+            written
+        }
     }
     fn query(&self, f: impl Fn(*mut c_void, *mut u8, u32) -> i32) -> Result<Vec<u8>, i32> {
         let n = f(self.0, null_mut(), 0);
@@ -939,6 +945,26 @@ fn readers_never_block_or_change_the_sim() {
     assert!(chunks > 0 && seen > 0, "{chunks} chunk queries, {seen} distinct frames");
     assert_eq!(busy.sum(), alone.sum());
     assert_eq!(busy.events(), alone.events());
+}
+
+#[test]
+fn a_copy_holds_the_world_as_it_was_and_outlives_it() {
+    let (now, later) = (Temp::new("copy-now"), Temp::new("copy-later"));
+    for w in [demo(), factory("copied")] {
+        (0..300).for_each(|_| w.tick());
+        w.push(0, 0, 1, ActionKind::Mine { entity: EntityId(5) });
+        let mut copy = null_mut();
+        assert_eq!(unsafe { tp_world_copy(w.0, &mut copy) }, OK);
+        assert_eq!(w.save(now.str()), OK);
+        (0..100).for_each(|_| w.tick());
+        drop(w);
+        let write = |path: &str| unsafe { tp_copy_write(copy, path.as_ptr(), path.len() as u32) };
+        assert_eq!(write("/no/such/folder/x"), E_IO);
+        assert!(!last_error().contains("folder"), "the text is shown to players: {}", last_error());
+        assert_eq!(write(later.str()), OK);
+        assert!(std::fs::read(&now.0).unwrap() == std::fs::read(&later.0).unwrap());
+        unsafe { tp_copy_free(copy) };
+    }
 }
 
 #[test]
@@ -2491,7 +2517,7 @@ impl Core for Faulty {
     fn counts(&self) -> (u32, u32) { self.inner.counts() }
     fn stage_times(&self) -> StageTimes { self.inner.stage_times() }
     fn checksum(&self) -> u64 { self.inner.checksum() }
-    fn save(&self, e: &[Event]) -> Vec<u8> { self.inner.save(e) }
+    fn copy(&self, e: &[Event]) -> SaveCopy { self.inner.copy(e) }
 }
 
 fn faulty(tick: bool, query: bool) -> W {
@@ -2576,6 +2602,8 @@ fn null_arguments_and_error_text_limits() {
         assert_eq!(tp_last_error(b.as_mut_ptr(), 4), 4);
         assert_eq!(&b, b"null");
         tp_world_free(null_mut());
+        tp_copy_free(null_mut());
+        assert_eq!(tp_copy_write(null_mut(), b"x".as_ptr(), 1), E_ARG);
         assert_eq!(tp_world_from_bundle(std::ptr::null(), 0, null_mut()), E_ARG);
     }
 }

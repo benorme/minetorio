@@ -18,11 +18,13 @@ mod synth;
 #[cfg(test)]
 mod tests;
 
-use crate::backend::{Core, ViewParams};
+use crate::backend::{Core, SaveCopy, ViewParams};
 use frames::Triple;
 use guard::{fail, Fail, Poison};
 use layout::*;
 use std::ffi::c_void;
+use std::fs::File;
+use std::io::ErrorKind;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Instant;
@@ -37,7 +39,7 @@ struct View {
     frames: Triple,
 }
 
-/// Lock order: `saving`, `core`, then any one of the small ones.
+/// Lock order: `core`, then any one of the small ones.
 struct Handle {
     poison: Poison,
     core: RwLock<Box<dyn Core>>,
@@ -46,7 +48,6 @@ struct Handle {
     /// Taken out of the world but not yet by the host.
     events: Mutex<Vec<Event>>,
     views: [View; MAX_VIEWS],
-    saving: Mutex<()>,
     now: AtomicU64,
     surfaces: AtomicUsize,
     last_ns: AtomicU64,
@@ -67,7 +68,6 @@ impl Handle {
             actions: Mutex::default(),
             events: Mutex::new(events),
             views: std::array::from_fn(|_| View { params: Mutex::new(None), frames: Triple::new() }),
-            saving: Mutex::default(),
             last_ns: AtomicU64::new(0),
             avg_ns: AtomicU64::new(0),
             avg_frame_ns: AtomicU64::new(0),
@@ -132,18 +132,11 @@ impl Handle {
         Ok(())
     }
 
-    fn save(&self, path: &str) -> Res<()> {
-        let _one_at_a_time = self.lock(&self.saving)?;
+    fn copy(&self) -> Res<SaveCopy> {
         self.flush_actions(&mut **self.write()?)?;
-        let bytes = {
-            let core = self.read()?;
-            let events = self.lock(&self.events)?;
-            core.save(&events)
-        };
-        // Write beside the target, then rename, so a crash cannot truncate a save.
-        let tmp = format!("{path}.tmp");
-        let done = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path));
-        done.or_else(|e| fail(E_IO, format!("{path}: {e}")))
+        let core = self.read()?;
+        let events = self.lock(&self.events)?;
+        Ok(core.copy(&events))
     }
 
     /// Whole events that fit in `cap` bytes; with no `cap`, all of them.
@@ -307,8 +300,37 @@ pub unsafe extern "C" fn tp_world_fresh(w: *mut c_void, out: *mut *mut c_void) -
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn tp_world_save(w: *mut c_void, p: *const u8, len: u32) -> i32 {
-    code(on_world(w, |h| h.save(text(p, len)?).map(|()| OK)))
+pub unsafe extern "C" fn tp_world_copy(w: *mut c_void, out: *mut *mut c_void) -> i32 {
+    code(on_world(w, |h| {
+        if out.is_null() {
+            return fail(E_ARG, "null output pointer");
+        }
+        out.write(Box::into_raw(Box::new(h.copy()?)).cast());
+        Ok(OK)
+    }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tp_copy_write(copy: *mut c_void, p: *const u8, len: u32) -> i32 {
+    code(guard::call(None, || {
+        let path = text(p, len)?;
+        let Some(write) = copy.cast::<SaveCopy>().as_ref() else { return fail(E_ARG, "null copy") };
+        match File::create(path).and_then(|mut f| write(&mut f)) {
+            Ok(()) => Ok(OK),
+            Err(e) if e.kind() == ErrorKind::StorageFull => fail(E_IO, "the disk is full"),
+            Err(e) => fail(E_IO, e.to_string()),
+        }
+    }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tp_copy_free(copy: *mut c_void) {
+    if !copy.is_null() {
+        let _ = guard::call(None, || {
+            drop(Box::from_raw(copy.cast::<SaveCopy>()));
+            Ok(())
+        });
+    }
 }
 
 #[no_mangle]
