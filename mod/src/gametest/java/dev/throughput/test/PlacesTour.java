@@ -6,6 +6,7 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
@@ -16,11 +17,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.InactivityFpsLimit;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Photographs a real factory given with {@code -Pplaces=}: for each kind of place, the spot with the most of
@@ -90,6 +94,7 @@ public final class PlacesTour implements FabricClientGameTest {
 
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
+	private final Queue<int[]> fights = new ConcurrentLinkedQueue<>();
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
@@ -114,15 +119,23 @@ public final class PlacesTour implements FabricClientGameTest {
 			this.game = g;
 			g.getServer().runCommand("gamemode spectator @a");
 			g.getServer().runCommand("throughput open " + factory);
+			g.getServer().runOnServer(s -> SimHost.active().addListener(this::fight));
 			g.getServer().runCommand("time set noon");
 			g.getServer().runCommand("weather clear");
 			String which = System.getProperty("throughput.test.which", "");
 			List<String> names = PLACES.keySet().stream().filter(n -> which.isEmpty() || List.of(which.split(",")).contains(n)).toList();
 			Map<String, Spot> spots = g.getServer().computeOnServer(s -> find(names));
+			List<String> all = new ArrayList<>(names);
 			int on = -1;
 
-			for (String name : names) {
-				Spot spot = spots.get(name);
+			// Where creatures die is known only once some have.
+			if (which.isEmpty() || List.of(which.split(",")).contains("attack")) {
+				context.waitTicks(which.isEmpty() ? 0 : 400);
+				all.add("attack");
+			}
+
+			for (String name : all) {
+				Spot spot = name.equals("attack") ? g.getServer().computeOnServer(s -> fought()) : spots.get(name);
 
 				if (spot == null) {
 					Throughput.LOG.info("PLACE {}: none in this factory", name);
@@ -151,6 +164,51 @@ public final class PlacesTour implements FabricClientGameTest {
 				}
 			}
 		}
+	}
+
+	/** Where something was hurt or killed. */
+	private void fight(SimEvent e) {
+		if (e instanceof SimEvent.CreatureDied d) {
+			this.fights.add(new int[] {d.surface(), d.x() / 256, d.z() / 256});
+		} else if (e instanceof SimEvent.EntityHurt h) {
+			this.fights.add(new int[] {h.surface(), h.x() / 256, h.z() / 256});
+		}
+	}
+
+	/** The turret nearest to where most of that was. */
+	private @Nullable Spot fought() {
+		SimHost host = SimHost.active();
+		Map<Long, Integer> squares = new HashMap<>();
+		this.fights.forEach(f -> squares.merge((long) f[0] << 40 | (long) (Math.floorDiv(f[1], 32) & 0xFFFFF) << 20 | Math.floorDiv(f[2], 32) & 0xFFFFF, 1, Integer::sum));
+		Throughput.LOG.info("PLACE attack: {} hits and deaths in {} squares", this.fights.size(), squares.size());
+
+		for (var best : squares.entrySet().stream().sorted(Map.Entry.<Long, Integer>comparingByValue().reversed()).toList()) {
+			long k = best.getKey();
+			int surface = (int) (k >> 40);
+			int cx = (int) (k << 24 >> 44);
+			int cz = (int) (k << 44 >> 44);
+			int x = cx * 32 + 16;
+			int z = cz * 32 + 16;
+			ChunkData.Entity near = null;
+
+			for (int i = 0; i < 25; i++) {
+				for (ChunkData.Entity e : host.chunk(surface, cx + i % 5 - 2, cz + i / 5 - 2).entities()) {
+					if (host.protos().entity(e.proto()).entityClass() == Layout.CLASS_TURRET && (near == null || far(e, x, z) < far(near, x, z))) {
+						near = e;
+					}
+				}
+			}
+
+			if (near != null) {
+				double tx = near.x() / 256.0;
+				double tz = near.z() / 256.0;
+				double d = Math.max(1, Math.hypot(tx - x, tz - z));
+				// From behind the turret, looking to where they come from.
+				return new Spot(surface, best.getValue(), tx, tz, tx + (tx - x) / d * 5, tz + (tz - z) / d * 5, host.protos().entity(near.proto()).name());
+			}
+		}
+
+		return null;
 	}
 
 	/** The coupling nearest to the player, from the side, from low down and from above. */
