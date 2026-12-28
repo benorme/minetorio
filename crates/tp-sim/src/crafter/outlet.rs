@@ -55,6 +55,12 @@ impl World {
         self.ents.enqueue(id);
     }
 
+    pub(crate) fn crafter_outlet_known(&mut self, i: usize, known: bool) {
+        if let Some(o) = self.crafters.outlets.get_mut(self.crafters.hot[i].outlet as usize) {
+            o.known = known;
+        }
+    }
+
     pub(super) fn crafter_outlet_gone(&mut self, i: usize) {
         let k = self.crafters.hot[i].outlet;
         if k != NO_OUTLET {
