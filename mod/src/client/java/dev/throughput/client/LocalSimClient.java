@@ -144,8 +144,8 @@ final class LocalSimClient implements SimClient {
 	}
 
 	@Override
-	public Seen seen(int surface) {
-		return this.host.seen(surface);
+	public @Nullable Seen seen(int surface) {
+		return this.host.seen(Minecraft.getInstance().getUser().getProfileId(), surface);
 	}
 
 	@Override

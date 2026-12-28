@@ -94,6 +94,8 @@ public final class SimHost implements AutoCloseable {
 	private static final int SIGHT = 2;
 	/** The sim chunk each player was in when the core was last told what they see. */
 	private final Map<UUID, ChunkKey> looked = new HashMap<>();
+	/** The side of each player that was here, for other threads. */
+	private final Map<UUID, Integer> sides = new ConcurrentHashMap<>();
 	/** Builds that wait for the core to open the sheet they are on. */
 	private final List<Waiting> waiting = new ArrayList<>();
 
@@ -427,13 +429,20 @@ public final class SimHost implements AutoCloseable {
 		for (ServerPlayer p : this.server.getPlayerList().getPlayers()) {
 			int surface = Surfaces.of(p.level());
 
-			if (surface < 0 || surface >= this.protos.surfaces.size() || p.isSpectator()) {
+			if (surface < 0 || surface >= this.protos.surfaces.size()) {
+				continue;
+			}
+
+			if (p.isSpectator()) {
+				this.sides.computeIfAbsent(p.getUUID(), k -> forceOf(p));
+				this.looked.remove(p.getUUID());
 				continue;
 			}
 
 			ChunkKey at = new ChunkKey(surface, Scale.chunk(p.getBlockX()), Scale.chunk(p.getBlockZ()));
 
 			if (!at.equals(this.looked.put(p.getUUID(), at))) {
+				this.sides.put(p.getUUID(), forceOf(p));
 				tell(Action.see(surface, forceOf(p), at.cx, at.cz, SIGHT));
 			}
 		}
@@ -917,6 +926,12 @@ public final class SimHost implements AutoCloseable {
 	/** What a player's side has seen of a surface: all that a map may show them. */
 	public Seen seen(ServerPlayer player, int surface) {
 		return this.world.querySeen(forceOf(player), surface);
+	}
+
+	/** The same from any thread but the server's; null for a player who has not been here yet. */
+	public @Nullable Seen seen(UUID player, int surface) {
+		Integer side = this.sides.get(player);
+		return side == null ? null : this.world.querySeen(side, surface);
 	}
 
 	/** The one place a player's side is decided. */
