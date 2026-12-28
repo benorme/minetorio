@@ -57,6 +57,8 @@ def lua(value):
 
 
 def parse_target(text):
+    if text == "robots":
+        return {"robots": True}
     head, _, rest = text.partition(":")
     try:
         numbers = [int(n) for n in rest.split(",")]

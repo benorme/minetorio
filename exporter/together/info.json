@@ -1,0 +1,9 @@
+{
+  "name": "throughput-together",
+  "version": "0.1.0",
+  "title": "Throughput together",
+  "author": "Throughput",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1", "? elevated-rails", "? recycler", "? quality", "? space-age"],
+  "description": "Asks the game which two things may stand where in regard to each other, so that Throughput's own rule can be compared with its."
+}

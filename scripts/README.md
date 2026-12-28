@@ -50,6 +50,17 @@ is not full of its own product. The game has none of these; each is a machine lo
 When something came closer to the game, take the run as the new marks with `--set`, so that
 it cannot be lost again. Run it before a merge that touches machines, arms, belts, pipes or trains.
 
+# Whether the statistics are kept
+
+    scripts/try.sh <commit> "run kept"                 on GitHub, with the test's own worlds
+    cd mod && ./gradlew kept [-Pworld=<file.tps>]      here, and with a copied save beside them
+
+The game itself is started three times, as a player would: play, leave the world, open it again and
+quit; then open all of them anew, play on past an autosave and let the game die without a word; then
+open what is left. Every kind of figure over every span is asked before leaving and after opening,
+before a tick has run, and must be the same to the last digit. After the forced end the figures must be those
+of the last autosave; the log says how many seconds were lost (`mod/run/kept`, lines with `KEPT`).
+
 # Asking what the factory does
 
     tp-cli stats <world.tps> [--ticks N] [--json] [kind=... name=value ...]...

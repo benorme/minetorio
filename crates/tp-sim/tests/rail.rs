@@ -18,12 +18,13 @@ use tp_sim::testing::PLAIN;
 
 const S: SurfaceId = SurfaceId(0);
 
-/// A list of things to place, by actions or by the builder, in order.
+/// A list of things to place, by actions or by the builder, in order. A pen that begins at 0, 0 is one tile off the grid that
+/// track keeps to, so everything is put down a tile further south than the numbers here say.
 #[derive(Default, Clone)]
 struct Plan(Vec<Laid>);
 impl Plan {
     fn add(&mut self, p: &Pen) {
-        self.0.extend(p.laid.iter().cloned());
+        self.0.extend(p.laid.iter().map(|l| Laid { pos: at(l.pos.x, l.pos.y), ..l.clone() }));
     }
     /// Signals need the track on both sides of them.
     fn track_first(mut self) -> Plan {
@@ -32,10 +33,10 @@ impl Plan {
     }
     fn put(&mut self, name: &str, x: i32, y: i32, dir: Dir) {
         // North-west tile of a one-tile thing.
-        self.0.push(Laid { name: name.into(), pos: Pos::new(x * FX + FX / 2, y * FX + FX / 2), dir });
+        self.0.push(Laid { name: name.into(), pos: at(x * FX + FX / 2, y * FX + FX / 2), dir });
     }
     fn car(&mut self, name: &str, x: i32, y: i32, dir: Dir) -> u32 {
-        self.0.push(Laid { name: name.into(), pos: Pos::new(x * FX, y * FX), dir });
+        self.0.push(Laid { name: name.into(), pos: at(x * FX, y * FX), dir });
         self.0.len() as u32 - 1
     }
     fn ids(&self, name: &str) -> Vec<EntityId> {
@@ -54,6 +55,10 @@ impl Plan {
     }
 }
 
+/// Where the world has what the plan has here.
+fn at(x: i32, y: i32) -> Pos {
+    Pos::new(x, y + FX)
+}
 fn clean(d: &mut Driver) {
     for e in d.events() {
         assert!(!matches!(e, Event::ActionRejected { .. }), "{e:?}");
@@ -106,7 +111,7 @@ fn oval() -> Plan {
 fn ferry(p: &mut Plan) -> (EntityId, Vec<EntityId>, Vec<EntityId>) {
     let (mut from, mut to) = (vec![], vec![]);
     // The leading joint rests at tile 38, so carriages stand at 36, 29 and 22.
-    let y1 = p.0.iter().filter(|l| l.name == "halt").nth(1).unwrap().pos.y / FX + 2;
+    let y1 = p.0.iter().filter(|l| l.name == "halt").nth(1).unwrap().pos.y / FX + 1;
     let x1 = p.0.iter().filter(|l| l.name == "halt").nth(1).unwrap().pos.x / FX;
     for (k, mid) in [29, 22].into_iter().enumerate() {
         for dx in [-2, 1] {
@@ -143,8 +148,8 @@ fn carriages_couple_when_put_down_behind_each_other() {
     assert_eq!(v.cars, [hauler.0, hauler.0 + 1, hauler.0 + 2].map(EntityId));
     assert_eq!((v.manual, v.state), (true, TrainState::Manual));
     let c = d.world.carriage(hauler).unwrap();
-    assert_eq!((c.pos, c.orientation, c.height), (Pos::new(24 * FX, 0), 16384, 0));
-    assert_eq!(d.world.carriage(EntityId(hauler.0 + 2)).unwrap().pos, Pos::new(10 * FX, 0));
+    assert_eq!((c.pos, c.orientation, c.height), (at(24 * FX, 0), 16384, 0));
+    assert_eq!(d.world.carriage(EntityId(hauler.0 + 2)).unwrap().pos, at(10 * FX, 0));
 }
 
 #[test]
@@ -168,7 +173,7 @@ fn arms_load_at_one_stop_and_unload_at_the_other() {
     let at = |d: &Driver, stop: EntityId| state(d, hauler) == TrainState::WaitStop && d.world.train_view(hauler).unwrap().stop == stop;
     until(&mut d, 2000, |d| at(d, halts[0]));
     // Rests with its leading joint on the end by which it came in.
-    assert_eq!(d.world.carriage(hauler).unwrap().pos, Pos::new(36 * FX, 0));
+    assert_eq!(d.world.carriage(hauler).unwrap().pos, at(36 * FX, 0));
     let loading = until(&mut d, 60_000, |d| !at(d, halts[0]));
     assert_eq!(held(&d, &tubs), 2 * 10 * 50);
     // Two arms a tub, one item per cycle of two half turns.
@@ -482,7 +487,7 @@ fn building_by_hand_is_checked() {
     let mut d = yard(&p);
     let no = |d: &mut Driver, name: &str, x: i32, y: i32, dir: Dir| {
         let proto = d.world.protos().entity(name).unwrap();
-        d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x, y), dir, quality: PLAIN, force: tp_sim::testing::PLAYER });
+        d.act(ActionKind::Build { surface: S, proto, pos: at(x, y), dir, quality: PLAIN, force: tp_sim::testing::PLAYER });
         d.run(1);
         let e = d.events();
         assert!(matches!(e[..], [Event::ActionRejected { .. }]), "{name}: {e:?}");
@@ -491,6 +496,8 @@ fn building_by_hand_is_checked() {
     no(&mut d, "tieway", 256, 0, Dir::W);
     no(&mut d, "tieway", 256, 0, Dir(1)); // no such shape
     no(&mut d, "tieway", 300, 0, Dir::N); // off the grid
+    no(&mut d, "tieway", 512, 0, Dir::E); // half in one, half in the next
+    no(&mut d, "tieway", 256, 256, Dir::E); // half beside it
     no(&mut d, "bin", 24 * 256 + 128, 128, Dir::N); // on the track
     no(&mut d, "lamp", 5000, 5000, Dir::N); // nothing to guard
     no(&mut d, "halt", 5000, 5120, Dir::N);
@@ -524,7 +531,7 @@ fn parting_and_joining() {
     assert_eq!(d.world.rail_stats(S).trains, 2);
     let tub = EntityId(hauler.0 + 1);
     let at = d.world.carriage(tub).unwrap();
-    assert_eq!(at.pos, Pos::new(17 * FX, 0));
+    assert_eq!(at.pos, self::at(17 * FX, 0));
     d.act(ActionKind::JoinTrain { entity: tub });
     d.run(1);
     clean(&mut d);
@@ -748,10 +755,10 @@ fn ramps_carry_trains_over_a_crossing() {
     let mut over = Pen::new(0, 0, Dir::E);
     over.ahead(12).climb().ahead(4).climb().ahead(12).stop();
     p.add(&over);
-    let mut under = Pen::new(44, -20, Dir::S);
+    let mut under = Pen::new(45, -21, Dir::S);
     under.ahead(20);
     p.add(&under);
-    let mut level = Pen::new(12, -20, Dir::S);
+    let mut level = Pen::new(13, -21, Dir::S);
     level.ahead(20);
     p.add(&level);
     let mut p = p.track_first();
@@ -774,7 +781,7 @@ fn ramps_carry_trains_over_a_crossing() {
         (up, down) = (c.tilt.max(up), c.tilt.min(down));
         d.world.visit_carriages(S, mid, &mut scan, |c| {
             seen += 1;
-            assert_eq!((c.entity, c.orientation, c.pos.y), (hauler, 16384, 0));
+            assert_eq!((c.entity, c.orientation, c.pos.y), (hauler, 16384, FX));
             top = top.max(c.height);
         });
     }
@@ -856,7 +863,7 @@ fn pumps_fill_and_empty_fluid_wagons() {
     let hauler = EntityId(p.car("hauler", 24, 0, Dir::E));
     let bowser = EntityId(p.car("bowser", 17, 0, Dir::E));
     // It rests at tile 29 of the first stop, and ten past the second.
-    let (x, y) = (p.0[halts[1].idx()].pos.x / FX + 10, p.0[halts[1].idx()].pos.y / FX + 2);
+    let (x, y) = (p.0[halts[1].idx()].pos.x / FX + 10, p.0[halts[1].idx()].pos.y / FX + 1);
     let protos = Arc::new(with_rails(protos()));
     let build = || {
         let mut b = tp_sim::testing::builder(protos.clone(), 5);
@@ -866,7 +873,7 @@ fn pumps_fill_and_empty_fluid_wagons() {
             b.entity(p.info(l, &protos)).unwrap();
         });
         let mut put = |n: &str, x: i32, y: i32, w: i32, h: i32, dir| {
-            let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+            let pos = at(x * FX + w * FX / 2, y * FX + h * FX / 2);
             let l = Laid { name: n.into(), pos, dir };
             b.entity(p.info(&l, &protos)).unwrap()
         };
@@ -933,7 +940,7 @@ fn wires_hold_trains_stops_and_signals() {
     // Wires do not reach across the oval, so each side has its own.
     p.put("teller", 38, 4, Dir::N);
     let mill = p.0[halts[1].idx()].pos;
-    p.put("teller", mill.x / FX, mill.y / FX - 4, Dir::N);
+    p.put("teller", mill.x / FX, mill.y / FX - 5, Dir::N);
     let tellers = p.ids("teller");
     let hauler = EntityId(p.car("hauler", 24, 0, Dir::E));
     let mut d = Driver::new(with_rails(tp_sim::testing_circuits::protos()));

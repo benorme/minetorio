@@ -384,6 +384,7 @@ fn pollution_is_conserved_while_machines_start_and_stop() {
     let mut rng = Rng::new(4);
     let mut sum = 0u128;
     let mut stood = 0;
+    let mut before = [false; 10];
     for _ in 0..3000 {
         if rng.below(20) == 0 {
             // The last three are not emptied, and stop with a craft in them.
@@ -401,7 +402,9 @@ fn pollution_is_conserved_while_machines_start_and_stop() {
             stood += (state == CrafterState::OutputFull) as u32;
             let on = state == CrafterState::Crafting;
             let full = if i == 3 { c::FUMES * 3 / 2 } else { c::FUMES };
-            assert_eq!(d.world.emission(m), if on { full } else { 0 });
+            // The tick in which a craft ends counts in full.
+            let ended = std::mem::replace(&mut before[i as usize], on);
+            assert_eq!(d.world.emission(m), if on || ended { full } else { 0 });
             sum += d.world.emission(m) as u128;
         }
     }
@@ -691,11 +694,11 @@ fn gates_open_for_friendly_trains() {
     use tp_sim::rail_testing::{rail_protos, Pen};
     for gates_first in [false, true] {
         let mut d = Driver::new(c::add(rail_protos()));
-        let gates = |d: &mut Driver| (-1..=0).for_each(|y| d.build("zzz-gate", 80, y));
+        let gates = |d: &mut Driver| (0..=1).for_each(|y| d.build("zzz-gate", 80, y));
         if gates_first {
             gates(&mut d);
         }
-        let mut pen = Pen::new(0, 0, Dir::E);
+        let mut pen = Pen::new(0, 1, Dir::E);
         pen.ahead(65).stop().ahead(2);
         pen.laid.sort_by_key(|l| l.name == "halt");
         for l in &pen.laid {
@@ -709,7 +712,7 @@ fn gates_open_for_friendly_trains() {
         d.build("zzz-wall", 90, 0);
         for (n, x) in [("hauler", 24), ("tub", 17), ("tub", 10)] {
             let proto = d.world.protos().entity(n).unwrap();
-            d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x * FX, 0), dir: Dir::E, quality: PLAIN, force: US });
+            d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x * FX, FX), dir: Dir::E, quality: PLAIN, force: US });
         }
         d.run(2);
         let bad = d.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
@@ -731,7 +734,7 @@ fn gates_open_for_friendly_trains() {
         let (mut opened_at, mut crossed) = (None, false);
         for tick in 0..4000 {
             d.run(1);
-            let open = d.world.gate_is_open(gate) && d.world.gate_is_open(d.at(80, -1));
+            let open = d.world.gate_is_open(gate) && d.world.gate_is_open(d.at(80, 1));
             if open && opened_at.is_none() {
                 opened_at = Some(x(&d, hauler));
                 assert_eq!(hash_after(&d.world, 60), hash_after(&d.world, 60));

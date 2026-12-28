@@ -1,6 +1,8 @@
 package dev.throughput.sim;
 
 import dev.throughput.Throughput;
+import dev.throughput.bar.Rows;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
 import dev.throughput.world.Surfaces;
@@ -65,11 +67,24 @@ final class PlayerPurse implements Ledger.Purse {
 		}
 
 		Inventory inventory = player.getInventory();
+		int had = 0;
+
+		for (int s = 0; s < Rows.WIDE; s++) {
+			Ledger.Stack there = read(inventory.getItem(s));
+			had |= there != null && there.item() == item && there.quality() == quality ? 1 << s : 0;
+		}
+
 		// What is in hand goes first: it is what the player means.
 		int n = take(inventory.getSelectedItem(), item, quality, max);
 
 		for (int i = 0; i < inventory.getContainerSize() && n < max; i++) {
 			n += take(inventory.getItem(i), item, quality, max - n);
+		}
+
+		for (int s = 0; s < Rows.WIDE; s++) {
+			if ((had >> s & 1) == 1 && inventory.getItem(s).isEmpty()) {
+				Toolbar.used(player, s, Throughput.stack(this.protos.get(), item, quality, 1));
+			}
 		}
 
 		inventory.setChanged();

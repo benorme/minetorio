@@ -755,26 +755,7 @@ impl World {
     /// Whether a rail entity may be built by a player here.
     pub(crate) fn rail_check(&mut self, info: &EntityInfo, class: Class) -> Result<(), Reject> {
         match class {
-            Class::Track => {
-                let (ends, len) = self.track_shape(info).ok_or(Reject::NotSupported)?;
-                let [a, b] = ends.map(|e| e.joint());
-                let (Some(a), Some(_)) = (a, b) else { return Err(Reject::NotSupported) };
-                if let Some(net) = self.rails.nets.get(info.surface.idx()) {
-                    let same = |p: PieceId| {
-                        let r = self.piece_row(net, p);
-                        r.ends == ends || r.ends == [ends[1], ends[0]]
-                    };
-                    if net.rail.ends_at(a.joint, a.side).any(|(p, _)| same(p)) {
-                        return Err(Reject::Blocked);
-                    }
-                }
-                let on_ground = ends.iter().any(|e| e.layer == 0);
-                let s = &self.surfaces[info.surface.idx()];
-                if on_ground && self.any_tile_under(&ends, len, |x, y| s.at(x, y).is_some() && !self.is_gate(s.at(x, y))) {
-                    return Err(Reject::Blocked);
-                }
-                Ok(())
-            }
+            Class::Track => self.track_fits(info),
             Class::RailSignal => {
                 let (p, e) = self.signal_place(info).ok_or(Reject::NotSupported)?;
                 match self.rails.nets[info.surface.idx()].rail.has_signal(p, e) {
@@ -795,6 +776,32 @@ impl World {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Whether a piece of track may lie here, by the rules of track alone.
+    pub(crate) fn track_fits(&self, info: &EntityInfo) -> Result<(), Reject> {
+        let EntityData::Track { kind, .. } = self.protos.entities[info.proto.idx()].data else { return Err(Reject::NotSupported) };
+        let (ends, len) = self.track_shape(info).ok_or(Reject::NotSupported)?;
+        if !geom::grid(kind, info.dir).is_some_and(|odd| geom::on_grid(info.pos, odd)) {
+            return Err(Reject::NotSupported);
+        }
+        let [a, b] = ends.map(|e| e.joint());
+        let (Some(a), Some(_)) = (a, b) else { return Err(Reject::NotSupported) };
+        if let Some(net) = self.rails.nets.get(info.surface.idx()) {
+            let same = |p: PieceId| {
+                let r = self.piece_row(net, p);
+                r.ends == ends || r.ends == [ends[1], ends[0]]
+            };
+            if net.rail.ends_at(a.joint, a.side).any(|(p, _)| same(p)) {
+                return Err(Reject::Blocked);
+            }
+        }
+        let on_ground = ends.iter().any(|e| e.layer == 0);
+        let s = &self.surfaces[info.surface.idx()];
+        if on_ground && self.any_tile_under(&ends, len, |x, y| s.at(x, y).is_some() && !self.is_gate(s.at(x, y))) {
+            return Err(Reject::Blocked);
+        }
+        Ok(())
     }
 
     fn piece_row(&self, net: &SurfaceRail, p: PieceId) -> &TrackRow {

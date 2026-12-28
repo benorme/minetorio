@@ -33,11 +33,11 @@ fn imported(b: &Bundle) -> Result<Imported, String> {
     eprintln!("built in {:.2} s", start.elapsed().as_secs_f64());
     Ok(i)
 }
-fn world_file(args: &Args) -> Result<&str, String> {
+pub(crate) fn world_file(args: &Args) -> Result<&str, String> {
     let [path] = &args.rest[..] else { return Err("expected one world file".into()) };
     Ok(path)
 }
-fn load(path: &str) -> Result<World, String> {
+pub(crate) fn load(path: &str) -> Result<World, String> {
     let start = Instant::now();
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let w = World::load(&bytes).map_err(|e| format!("{path}: {e:?}"))?;

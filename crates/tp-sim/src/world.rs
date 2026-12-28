@@ -128,6 +128,8 @@ pub struct World {
     pub(crate) early: BTreeMap<(u64, u64), bool>,
     pub(crate) no_bonuses: Bonuses,
     pub(crate) times: StageTimes,
+    /// Crafting machines that stopped work in the last tick; found again by their flags.
+    pub(crate) spent: Vec<EntityId>,
 }
 
 /// The hashed part of the world, in snapshot order. Add new classes here.
@@ -242,6 +244,7 @@ impl World {
             early: BTreeMap::new(),
             no_bonuses: Bonuses::default(),
             times: StageTimes::default(),
+            spent: Vec::new(),
         }
     }
 
@@ -813,8 +816,13 @@ impl World {
                 let n = self.put_robots(entity, stack, u64::MAX)?;
                 self.give(player, ItemStack { count: stack.count - n, ..stack });
             }
-            ActionKind::TakeStack { entity, role: role::ROBOTS, item, count, .. } => {
-                let st = self.take_robots(entity, item, count)?;
+            // Whoever only says "into it" need not know that a roboport keeps robots apart from the rest.
+            ActionKind::PutStack { entity, slot: ANY_SLOT, stack, .. } if self.roboport_row(entity).is_some() && self.robots.spec_of(stack.item).is_some() => {
+                let n = self.put_robots(entity, stack, u64::MAX)?;
+                self.give(player, ItemStack { count: stack.count - n, ..stack });
+            }
+            ActionKind::TakeStack { entity, role: role::ROBOTS, slot, item, count } => {
+                let st = self.take_robots(entity, slot, item, count)?;
                 self.give(player, st);
             }
             kind @ (ActionKind::SetRequests { .. }
@@ -1292,6 +1300,7 @@ impl World {
             (Class::Drill | Class::Lab, role::MODULES) if self.protos.items[st.item.idx()].is_module => 1,
             // The slots' own filters sort the packs.
             (Class::Lab, role::INPUT) => stack,
+            (Class::Roboport, role::MAIN) if self.roboport_row(id).is_some_and(|p| self.roboport_kits(p, st.item, st.quality, 1).is_some()) => stack, // robots
             // --- rail ---
             (Class::Stock, role::MAIN) => stack,
             (Class::Turret, role::AMMO) if self.turret_eats(i, st.item) => stack, // combat
@@ -1540,6 +1549,7 @@ impl World {
         }
         world.stats.attach(&world.protos);
         world.ents.loaded();
+        world.crafters_loaded();
         world.combat_loaded(); // combat
         world.restock();
         Ok(world)

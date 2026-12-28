@@ -7,6 +7,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.Seen;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
@@ -176,6 +177,11 @@ final class LocalSimClient implements SimClient {
 		}
 
 		return out;
+	}
+
+	@Override
+	public @Nullable Seen seen(int surface) {
+		return this.host.seen(Minecraft.getInstance().getUser().getProfileId(), surface);
 	}
 
 	@Override

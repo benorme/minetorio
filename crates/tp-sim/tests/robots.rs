@@ -345,13 +345,76 @@ fn power_makes_a_nest_part_of_a_network() {
     robots(&mut d, nest, "zz-porter", 300);
     d.run(1);
     let v = d.world.roboport_view(nest).unwrap();
-    assert_eq!((v.docked, v.robots.len()), ([200, 0], 1), "four stacks of fifty");
+    assert_eq!((v.docked, v.robots), ([200, 0], vec![d.stack("zz-porter", 50); 4]), "four stacks of fifty");
     assert!(d.events().contains(&Event::GiveItems { player: PlayerId(0), seq: d.last_seq(), stack: d.stack("zz-porter", 100) }));
     d.take(nest, role::ROBOTS, 60);
     d.act(ActionKind::Mine { entity: mast });
     d.run(1);
     assert!(d.events().contains(&Event::GiveItems { player: PlayerId(0), seq: d.last_seq() - 1, stack: d.stack("zz-porter", 60) }));
     assert_eq!((d.world.logistic_networks().count(), d.world.roboport_view(nest).unwrap().docked[0]), (0, 140));
+}
+
+/// The places of a port as a player sees them: all of them, also when nothing is in, and one takes what lies in the place one clicks.
+#[test]
+fn a_nest_has_places_for_robots() {
+    let mut d = yard();
+    d.build("zz-nest", 6, 6);
+    d.run(1);
+    let nest = d.at(6, 6);
+    let places = |d: &Driver| -> Vec<u32> { d.world.roboport_view(nest).unwrap().robots.iter().map(|s| s.count).collect() };
+    assert_eq!(places(&d), [0; 4]);
+    let put = |d: &mut Driver, count, quality| {
+        let stack = ItemStack { quality, ..d.stack("zz-porter", count) };
+        d.act(ActionKind::PutStack { entity: nest, role: role::ROBOTS, slot: 2, stack });
+        d.run(1);
+    };
+    put(&mut d, 60, Q);
+    let fine = QualityId(0);
+    put(&mut d, 3, fine);
+    assert_eq!(places(&d), [50, 10, 3, 0]);
+    d.events();
+    let item = d.world.protos().item("zz-porter").unwrap();
+    d.act(ActionKind::TakeStack { entity: nest, role: role::ROBOTS, slot: 2, item, count: 3 });
+    d.run(1);
+    let given = ItemStack { quality: fine, ..d.stack("zz-porter", 3) };
+    assert!(d.events().contains(&Event::GiveItems { player: PlayerId(0), seq: d.last_seq(), stack: given }), "those of the place that was clicked");
+    // Looked at before the others went: there is nothing in it any more, and still one gets what one asked for.
+    d.act(ActionKind::TakeStack { entity: nest, role: role::ROBOTS, slot: 2, item, count: 3 });
+    d.run(1);
+    assert_eq!(places(&d), [50, 7, 0, 0]);
+    // As a click with Shift sends it, which names no place.
+    let stack = d.stack("zz-porter", 5);
+    d.act(ActionKind::PutStack { entity: nest, role: role::MAIN, slot: tp_sim::action::ANY_SLOT, stack });
+    d.run(1);
+    assert_eq!(places(&d), [50, 12, 0, 0]);
+}
+
+/// Repair kits go into their own places by hand, with and without a place named; nothing else does, and what has no room comes back.
+#[test]
+fn a_nest_takes_repair_kits_by_hand() {
+    let mut d = yard();
+    d.build("zz-nest", 6, 6);
+    d.run(1);
+    let nest = d.at(6, 6);
+    let kit = d.world.protos().items.name(0).to_string();
+    let most = d.world.protos().items[0].stack_size;
+    let places = |d: &Driver| -> Vec<u32> { d.world.slots(nest, role::MAIN).unwrap().iter().map(|s| s.count).collect() };
+    let put = |d: &mut Driver, name: &str, slot, count| {
+        let stack = d.stack(name, count);
+        d.events();
+        d.act(ActionKind::PutStack { entity: nest, role: role::MAIN, slot, stack });
+        d.run(1);
+        d.events().iter().filter_map(|e| if let Event::GiveItems { stack, .. } = e { Some(stack.count) } else { None }).sum::<u32>()
+    };
+    let any = tp_sim::action::ANY_SLOT;
+    assert_eq!((put(&mut d, &kit, any, 3), places(&d)), (0, vec![3, 0]));
+    assert_eq!((put(&mut d, &kit, 1, 2), places(&d)), (0, vec![3, 2]));
+    assert_eq!((put(&mut d, "zz-post", any, 4), places(&d)), (4, vec![3, 2]), "not a kit");
+    assert_eq!((put(&mut d, "zz-porter", 0, 4), places(&d)), (4, vec![3, 2]), "a robot has places of its own");
+    assert_eq!((put(&mut d, &kit, any, 2 * most), places(&d)), (5, vec![most, most]), "full");
+    d.act(ActionKind::TakeStack { entity: nest, role: role::MAIN, slot: 0, item: ItemId(0), count: 7 });
+    d.run(1);
+    assert_eq!(places(&d), [most - 7, most]);
 }
 
 #[test]

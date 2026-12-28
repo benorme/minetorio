@@ -1,0 +1,5 @@
+bless
+rust -p tp-sim
+run kept
+java
+game -Ponly=PlacingClientTest,RoboportClientTest

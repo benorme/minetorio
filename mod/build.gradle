@@ -342,6 +342,15 @@ if (project.hasProperty('ordinary')) {
 	}
 }
 
+// `-Pmap=<bundle or .tps>` photographs the small map over that factory too.
+if (project.hasProperty('map')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.map=${project.property('map')}"
+		vmArg '-Dthroughput.test.only=SmallMapClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Pflat=<file.tps>` opens a flat factory world by the rules of that file and photographs it; `-Pseed=5000` another one.
 if (project.hasProperty('flat')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
@@ -431,5 +440,39 @@ if (project.hasProperty('world')) {
 		if (project.hasProperty('profile')) {
 			vmArg "-XX:StartFlightRecording=filename=${project.property('profile')},settings=profile"
 		}
+	}
+}
+
+// `./gradlew kept [-Pworld=<file.tps>]`: whether the statistics outlive leaving a world, ending the game, and a game that is killed.
+// It takes three starts of the game, for which the worlds stay in run/kept.
+if (gradle.startParameter.taskNames.any { it == 'kept' || it == ':kept' }) {
+	def parts = ['plays', 'again', 'last']
+
+	parts.each { part ->
+		loom.runs.create("kept${part.capitalize()}") {
+			client()
+			source sourceSets.gametest
+			runDir 'run/kept'
+			vmArg "-Dthroughput.kept=${part}"
+			vmArg "-Dthroughput.kept.notes=${file('run/kept/notes').absolutePath}"
+			vmArg "-Dthroughput.kept.figures=${file('src/test/resources/figures.tps').absolutePath}"
+
+			if (project.hasProperty('world')) {
+				vmArg "-Dthroughput.kept.world=${project.property('world')}"
+				vmArg '-Xmx6G'
+			}
+		}
+	}
+
+	tasks.register('kept') {
+		dependsOn parts.collect { "runKept${it.capitalize()}" }
+	}
+
+	afterEvaluate {
+		tasks.named('runKeptPlays') {
+			doFirst { delete file('run/kept/saves'), file('run/kept/notes') }
+		}
+		tasks.named('runKeptAgain') { dependsOn 'runKeptPlays' }
+		tasks.named('runKeptLast') { dependsOn 'runKeptAgain' }
 	}
 }

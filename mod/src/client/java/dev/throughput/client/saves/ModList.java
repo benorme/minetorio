@@ -30,6 +30,11 @@ import org.jspecify.annotations.Nullable;
 record ModList(int[] version, @Nullable List<String> used) {
 	static final String EXPORTER = "throughput-exporter";
 	private static final int HEAD = 65536;
+	/** The one Factorio that our mod for it is written for. Every other leaves it out, whatever the save. */
+	private static final int[] KNOWN = {2, 1};
+	/** What can be bought or left out of the game, by the name players know. */
+	private static final Map<String, String> PARTS = Map.of("space-age", "Space Age", "quality", "Quality", "elevated-rails", "Elevated Rails", "recycler", "the recycler");
+	static final String TOO_OLD = "This save is from a Factorio too old for the one on this computer. Open and save it there with a version in between, then copy again.";
 	private static final String NAME = "[A-Za-z0-9_ -]+";
 	/** Three numbers of a version, a byte each or 0xff and two more, and four bytes of a checksum. */
 	private static final Pattern TAIL = Pattern.compile("(?:[\\x00-\\xfe]|\\xff..){3}.{4}", Pattern.DOTALL);
@@ -42,7 +47,7 @@ record ModList(int[] version, @Nullable List<String> used) {
 			level = level != null ? level : entry(zip, "/level-init.dat");
 
 			if (level == null) {
-				throw new Trouble("This file is not a Factorio save.");
+				throw new Trouble(entry(zip, "/level.dat") == null ? "This file is not a Factorio save." : TOO_OLD);
 			}
 
 			byte[] head;
@@ -137,19 +142,27 @@ record ModList(int[] version, @Nullable List<String> used) {
 		return version[0] + "." + version[1] + "." + version[2];
 	}
 
-	/** Says so in plain words if this game cannot open the save. */
+	/** Says so in plain words if this game cannot be asked, or cannot open the save. */
 	void check(Map<String, JsonObject> builtIn) throws Trouble {
 		int[] game = numbers(builtIn.get("base").get("version").getAsString());
+		int known = Arrays.compare(Arrays.copyOf(game, 2), KNOWN);
 
-		if (Arrays.compare(this.version, game) > 0) {
+		if (known != 0) {
+			String both = "The Factorio on this computer is " + text(game) + ", and this Minetorio can read " + KNOWN[0] + "." + KNOWN[1] + " only. ";
+			throw new Trouble(both + (known < 0 ? "Update Factorio, then try again." : "A newer Minetorio is needed."));
+		} else if (Arrays.compare(this.version, game) > 0) {
 			throw new Trouble("This save is from Factorio " + text(this.version) + ", and the Factorio on this computer is " + text(game) + ". Update Factorio, then copy again.");
 		}
 
-		List<String> foreign = this.used == null ? List.of() : this.used.stream().filter(m -> !builtIn.containsKey(m)).toList();
+		List<String> missing = this.used == null ? List.of() : this.used.stream().filter(m -> !builtIn.containsKey(m)).toList();
+		List<String> foreign = missing.stream().filter(m -> !PARTS.containsKey(m)).toList();
 
 		if (!foreign.isEmpty()) {
 			String some = String.join(", ", foreign.subList(0, Math.min(3, foreign.size())));
 			throw new Trouble("This save uses mods, which Minetorio does not know yet: " + some + (foreign.size() > 3 ? " and " + (foreign.size() - 3) + " more." : "."));
+		} else if (!missing.isEmpty()) {
+			String part = PARTS.get(missing.contains("space-age") ? "space-age" : missing.getFirst());
+			throw new Trouble("This save was played with " + part + ", which the Factorio on this computer does not have.");
 		}
 	}
 

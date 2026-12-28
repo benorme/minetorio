@@ -83,6 +83,12 @@ const COMMANDS: &[Command] = &[
         run: world::stats,
     },
     Command {
+        name: "robots",
+        args: "<world.tps> --ticks N [--every M]",
+        about: "what the robots of every network do, every M ticks, as `run_export.sh --trace robots` says it of the game",
+        run: robots::watch,
+    },
+    Command {
         name: "scenes",
         args: "<bundle> <scenes.json> [--only NAME]",
         about: "build and run the bench's scenes in empty worlds, as JSON lines (bench/README.md)",

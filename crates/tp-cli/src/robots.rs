@@ -1,11 +1,14 @@
 //! What `check-world` asks of logistic networks.
 
-use crate::world::{changes, ledger, run_ticks};
+use crate::world::{changes, ledger, load, run_ticks, world_file};
+use crate::{Args, Outcome};
 use std::collections::BTreeMap;
+use std::process::ExitCode;
 use tp_base::*;
 use tp_import::names::Names;
-use tp_logi::{NetId, RobotId, State};
+use tp_logi::{Key, NetCounts, NetId, RobotId, State};
 use tp_sim::action::role;
+use tp_sim::proto::EntityData;
 use tp_sim::World;
 
 const RUN: u64 = 3600;
@@ -69,6 +72,67 @@ fn shortages(w: &World) -> Vec<Short> {
         }
     }
     all
+}
+
+/// Robots of one kind in one network at one look.
+#[derive(Default)]
+struct Flying {
+    air: u32,
+    loaded: u32,
+    empty_battery: u32,
+    states: BTreeMap<String, u32>,
+}
+
+/// The figures `exporter/mod/lib/robots.lua` takes of the game, taken in the same way.
+pub fn watch(mut args: Args) -> Outcome {
+    let (ticks, every) = (args.number("--ticks")?.ok_or("--ticks is missing")?, args.number("--every")?.unwrap_or(30).max(1));
+    let mut w = load(world_file(&args)?)?;
+    let end = w.now() + ticks;
+    // By robot: network, and what it carried when last looked at.
+    let mut carried: BTreeMap<u32, (NetId, Key, u32)> = BTreeMap::new();
+    loop {
+        let mut nets: BTreeMap<u32, [Flying; 2]> = BTreeMap::new();
+        let mut now = BTreeMap::new();
+        for r in w.robots().robots().filter(|r| !matches!(r.state, State::Dead | State::Docked) && r.net.is_some()) {
+            let builds = matches!(&w.protos().entities[w.protos().items[World::robot_item(&r).item.idx()].places.idx()].data, EntityData::Robot { r } if r.construction);
+            let f = &mut nets.entry(r.net.0).or_default()[builds as usize];
+            f.air += 1;
+            f.loaded += (r.count > 0) as u32;
+            f.empty_battery += (r.energy == 0) as u32;
+            *f.states.entry(format!("{:?}{}", r.state, if r.state == State::Flying && r.count > 0 { "Loaded" } else { "" })).or_default() += 1;
+            now.insert(r.robot.0, (r.net, r.key, r.count));
+        }
+        let mut brought: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
+        for (id, &(net, key, count)) in carried.iter().filter(|c| c.1 .2 > 0) {
+            let left = now.get(id).filter(|n| n.1 == key).map_or(0, |n| n.2);
+            if left < count {
+                let b = brought.entry(net.0).or_default();
+                *b = (b.0 + 1, b.1 + count - left);
+            }
+        }
+        for n in w.logistic_networks() {
+            let f = nets.remove(&n.id.0).unwrap_or_default();
+            let kind = |f: &Flying, c: NetCounts| {
+                let states: Vec<_> = f.states.iter().map(|(s, n)| format!("{s:?}:{n}")).collect();
+                format!(
+                    "{{\"all\":{},\"available\":{},\"air\":{},\"loaded\":{},\"empty_battery\":{},\"orders\":{{{}}}}}",
+                    c.total, c.available, f.air, f.loaded, f.empty_battery, states.join(",")
+                )
+            };
+            let (trips, items) = brought.get(&n.id.0).copied().unwrap_or_default();
+            println!(
+                "{{\"tick\":{},\"force\":{},\"surface\":{:?},\"net\":{},\"cells\":{},\"logistic\":{},\"construction\":{},\"charging\":{},\"to_charge\":{},\"trips\":{trips},\"items\":{items}}}",
+                w.now(), n.force.0, w.surface_info(n.surface).map_or("", |s| s.0), n.id.0, n.roboports, kind(&f[0], n.logistic), kind(&f[1], n.construction),
+                n.logistic.charging + n.construction.charging, n.logistic.waiting + n.construction.waiting
+            );
+        }
+        carried = now;
+        let left = end - w.now();
+        if left == 0 {
+            return Ok(ExitCode::SUCCESS);
+        }
+        run_ticks(&mut w, every.min(left));
+    }
 }
 
 pub fn check(w: &mut World, names: &Names, say: &mut impl FnMut(&str, bool)) {

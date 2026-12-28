@@ -800,17 +800,22 @@ impl World {
         self.robots.logi.room_to_dock_at(row.port) > 0 || self.inv.slots(row.material).iter().any(|s| s.count == 0 || s.count < self.inv.stack_size(s.item))
     }
 
-    /// Take up to `count` docked robots of the first kind that fits.
-    pub(crate) fn take_robots(&mut self, id: EntityId, item: ItemId, count: u32) -> Result<ItemStack, Reject> {
+    /// Take up to `count` docked robots of the first kind that fits; from a place of [`crate::robot_view::RoboportView`] those of
+    /// the quality that lies there.
+    pub(crate) fn take_robots(&mut self, id: EntityId, slot: u16, item: ItemId, count: u32) -> Result<ItemStack, Reject> {
         self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         let port = self.robots.ports[self.roboport_row(id).ok_or(Reject::NotSupported)?].port;
+        let there = if slot == ANY_SLOT { None } else { self.roboport_view(id).and_then(|v| v.robots.get(slot as usize).copied()) };
+        // The place may have changed since the player looked.
+        let quality = there.filter(|s| s.count > 0 && (item.is_none() || s.item == item)).map(|s| (s.item, s.quality));
         let mut out = ItemStack::EMPTY;
         let logi = &mut self.robots.logi;
         while out.count < count {
             let next = [RobotKind::Logistic, RobotKind::Construction].into_iter().find_map(|k| {
                 logi.docked_robots(port, k).find_map(|r| {
                     let st = robot_stack(logi.robot(r)?.tag, 1);
-                    let ok = if out.count > 0 { (st.item, st.quality) == (out.item, out.quality) } else { item.is_none() || st.item == item };
+                    let same = |k: (ItemId, QualityId)| (st.item, st.quality) == k;
+                    let ok = if out.count > 0 { same((out.item, out.quality)) } else { quality.map_or(item.is_none() || st.item == item, same) };
                     ok.then_some((r, st))
                 })
             });

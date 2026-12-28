@@ -21,12 +21,26 @@ ready() {
 	}
 }
 
+# The samples that the core's tests compare with, written anew. They come back as out/blessed, to be looked at and committed by hand.
+bless() {
+	TP_BLESS=1 cargo test --profile quick --no-fail-fast --locked -p tp-ffi
+	mkdir -p out/blessed
+	git status --porcelain --untracked-files=all -- crates mod | cut -c4- | while read -r file; do
+		echo "blessed $file"
+		cp --parents "$file" out/blessed
+	done
+	# And once more without: they have to be the same every time.
+	cargo test --profile quick --no-fail-fast --locked -p tp-ffi
+}
+
 run() {
 	# shellcheck disable=SC2086
 	case $kind in
 	rust) cargo test --profile quick --no-fail-fast --locked ${options:---workspace} ;;
+	bless) bless ;;
 	java) ready && cd mod && ./gradlew --console=plain test $options ;;
 	game) ready && cd mod && timeout 1500 xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --console=plain runClientGameTest $options ;;
+	run) ready && cd mod && timeout 1500 xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --console=plain $options ;;
 	*) echo "no such kind: $kind"; false ;;
 	esac
 }
