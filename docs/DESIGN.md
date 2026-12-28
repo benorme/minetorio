@@ -474,7 +474,9 @@ electric machine without power stays `Crafting` on a clock that stands still. Th
 chosen, fixed, or picked from the input. To start, the ingredients must be there, the fluid stock
 suffice, and a burner have or light the heat for the whole craft; whether the products will fit
 does not matter. Ingredients are consumed at the start; the finish delivers the products and
-starts the next craft in the same step. `OutputFull` is a machine with a finished craft inside
+starts the next craft in the same step. The tick in which a craft ends is paid for in full, power
+and pollution: a machine that begins nothing after it goes down to its idle draw one tick later
+(`World::crafters_rest`, recorded). `OutputFull` is a machine with a finished craft inside
 that does not fit: slots fill to a stack, fluids to `FLUID_OUTPUT_CRAFTS` crafts. The bonus bar
 runs along with the craft and pays out a tick after it is full, which may be in mid-craft; if that
 does not fit, the craft is `PAUSED`. A rocket silo with all the parts it can use starts nothing
@@ -632,7 +634,7 @@ from `charted.jsonl`; a bundle without it counts all its land as seen by the sid
 asks for any of this. Sides that are friends do not share it yet; `Seen::of` is where they would. In an ordinary world
 nothing is told: the core knows no land there, and a map has to take it from Minecraft.
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 50), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 51), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -647,7 +649,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 40)
+## 12. C ABI (`tp-ffi`, version 41)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -1002,6 +1004,8 @@ water, woods, cliffs, rocks and nests made up by the core (§24), nothing built.
   for a tick, and no tick for the land.
 - *What one begins with* (`FactoryLand.OUTFIT`): 4 burner drills, 4 stone furnaces, 10 burner arms, 100 belts, 2 wooden
   chests, 50 coal, 50 iron plates, once for each player, not in Creative.
+- *Living there*. Goods that Minecraft has too are Minecraft's in the hand (`Exchange`): seven pairs, among them logs, stone and raw ore, so there is a
+  crafting table, a pickaxe and a torch. No animals come and nothing to eat grows, so nobody gets hungry (`FactoryLand.feed`), as in the original.
 - *Digging by hand* (`Dig`, `BlockStateMixin`): ore lies on the ground, so one digs at the ground under it; a bare hand has a piece in two
   seconds, a pickaxe is quicker, whatever block the ground is made of. The core has it counted (`SetOre`); the ground stays until the
   tile is used up. Not uranium or oil, and not in Creative. So it is in every land of the core's own, imported ones too.
@@ -1052,7 +1056,7 @@ water, woods, cliffs, rocks and nests made up by the core (§24), nothing built.
   asked about takes some milliseconds a field to look into, so that is done on a background thread. `Sites.fields` gives the
   fields of an area with kind, middle, size and amount, for a map; which of them somebody has been near is for the map to know.
   Who comes into such land in Survival for the first time is told of the command in one line.
-- *Digging a field by hand* (`Dig`) gives a piece and takes one unit from the tile; the block stays, and with the last unit
+- *Digging a field by hand* (`Dig`) puts a piece into the bag and takes one unit from the tile; the block stays, and with the last unit
   the whole tile becomes bare ground. If the core has the tile, it counts (`SetOre`). If not, the blocks do, without anything
   saved: a tile goes down a step with the chance of one in the units between the two steps, so on the whole it gives
   what it holds. With the wrong tool nothing is gained or lost. In Creative a block goes at once, and its share with it: that is
@@ -1077,8 +1081,17 @@ water, woods, cliffs, rocks and nests made up by the core (§24), nothing built.
   something is built there.
 - *Beginning.* `/throughput start` is refused where a factory stands already, for it would throw that away, and
   like `open` in a world whose factory could not be read.
-- *Creative inventory.* The tab "Throughput" lists what the running factory's tables know, what can be placed
-  first and what does nothing yet after it. It is filled anew when another factory begins.
+- *Creative inventory.* `Goods` is what a player can pick from: the groups, rows and order of the player's own
+  Factorio (`Protos.places`, made at import; what the original hides or only a cursor holds is not in it), and
+  the qualities. Each group is a tab in Minecraft's creative screen. Tabs must exist before a world is open, so
+  nine are registered (`CreativeTab`) and named, given a picture and filled when a factory begins; empty ones
+  the game hides itself. More groups than that end up in the last. Without groups in the rules all is one tab,
+  what can be placed first. Our own tabs start a new row for each kind, have the field of the game's search tab
+  (click, the chat key, or Ctrl+F; it looks through all groups) and, where there are several qualities, a
+  button for each left of the plate (`Shelf`, `CreativeModeInventoryScreenMixin`). The game's tabs and those of
+  other mods stay as they are, and the game's own search finds our things too. Better qualities carry their
+  marks in every slot. The list on key B takes from the same `Goods`. Whoever plays from another computer is
+  sent `Goods` with its names on joining (`GoodsPayload`), and forgets it on leaving.
 
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
 events once per server tick, checks reach and force, stamps player and sequence, and saves the core
@@ -1107,10 +1120,50 @@ thread that draws waits for the core: entity details are fetched by a reader thr
 somebody looks at, statistics are published by the tick thread, and chunk reads happen on
 meshing threads or in the background.
 
-**Screens.** `SimScreen` does the work every machine screen shares (slots, clicks, drags,
-tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. Chests and
-crafters have screens of their own; every other class gets `MachineScreen`, built from status,
-inventories and facts. A new screen is one more case in `SimScreens`.
+**Screens.** All machines have one frame, `SimScreen`: what the player carries on a plate at the
+left, the machine at its right, or below each other where the window is narrow. At the top of the
+machine's plate stand its name, small buttons for its other pages and the cross; below them the
+state as a dot and a word, the same as in the line one sees when looking at it (`Interaction.hud`),
+and a live picture of the machine (`MachinePicture`, drawn as in the world). A screen only lays
+out what is special (`main`, with `Ui`): the frame measures it, grows with the window, makes the
+picture smaller, and scrolls what is still too much. An inventory a screen forgets is put below
+the rest, so that no slot can vanish; `ScreensClientTest` holds the slots on the screen of one
+machine of each kind against the core's (`tp-cli showroom` builds that field). The look is
+Minecraft's: `Grey` draws plates, slots and buttons. `Facts` turns facts into words; the core's
+numbers for networks, tracks and places are never shown.
+
+A screen shows the sim as it is, and nothing moves until the sim has moved it. A setting is sent
+as an action made from the newest answer of the core, one at a time (`edit`, `change`), and
+`SimHost.push` lets through what the player may touch. Every class without a screen of its own
+gets `MachineScreen`, built from status, inventories and facts; a new one is one more case in
+`SimScreens`. Requests are laid out by `Wanted`, for chests and hubs, orders by `OrdersPage`,
+for trains and platforms, and whatever is chosen from a list by `Picker`, with the groups and rows
+of the prototypes (`TABLE_PLACES`) and the names of the player's own export.
+
+**The toolbar** is Minecraft's own and part of the bag; ours are only wishes laid over it (`docs/TOOLBAR.md`).
+A player has ten rows of nine places, kept with them on the server (`Rows`) and sent to nobody else; the server
+lays the bag out when a row is taken in hand, by changing places two at a time (`Bag`). Whoever takes an item from
+a player's hand does it through `PlayerPurse`, which tells the toolbar when a slot is used up. The core knows nothing of it.
+
+**The small map** (`client/map`) lies at the top right, north up, a dot to a tile and every tile the same whole number of the
+window's pixels. Beside it Minecraft's own marks of effects move to the left. It is the client's own and reaches the server in no way.
+
+- *What it shows.* Of the factory's own worlds only chunks that the player's side has seen (`SimClient.seen`): ground, ore and machines in
+  colours of ours, made from the blocks of the ground, darker and greyer, and the tones of the models, lighter: never more than 256 of them. Rocks,
+  cliffs and ruins keep their tone, and a tree is a green crown three tiles wide, so that a wood shows as one. Other land stays dark, whatever is there. In an ordinary world it takes what the game has loaded, in the colours of the game's own maps, and
+  keeps it for the session. The player is a white arrow, others a blue one, if they are not hidden from sight.
+- *What it costs.* A thread of its own asks for a chunk when an event told of a change, else once a minute, four a tick at most and
+  none before the last four are answered; what was seen is asked for once a second. In an ordinary world nothing tells of a change:
+  one sim chunk a tick, the oldest first, on the client's thread. One texture of 384 by 384 dots holds the chunks round the player, each where
+  its number falls, so walking writes only the chunks that come into sight and a frame draws one picture.
+- *When it is there.* Not under a screen, with the game's own figures (F3) or without its interface (F1); switched by a key that is free at first; off
+  from the start beside another mod with such a map. In a very small window only the buttons are left.
+- *Buttons* (`Buttons`) stand below it in one ordered list. A button presses its key, and one whose key does not exist is left out.
+  The order is from memory of the original, not checked.
+- `FreeMouse`, on the key left of the 1, frees the mouse for map and buttons while the game goes on; the wheel then brings the map closer.
+- *Ore of ordinary worlds* needs nothing of its own: fields are blocks at the surface with a colour on maps, so they show where the
+  game has loaded them and nobody learns of others.
+- *Open:* other players on a server are known only as far as the game tells of them; a big map.
 
 **Trees, rocks, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
 mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for

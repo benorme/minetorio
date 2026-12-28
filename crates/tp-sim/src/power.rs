@@ -183,6 +183,7 @@ impl World {
             self.suns[s as usize] = self.surfaces[s as usize].day.sun(self.now) as f64 / one;
         }
         self.grid.tick(&self.suns, &mut self.clocks);
+        self.crafters_rest();
         self.watch_clocks(); // world-fix
     }
 
@@ -273,8 +274,9 @@ impl World {
         self.drop_reported_jumps();
     }
 
-    /// What a machine draws in its present state.
-    fn draw_of(&self, id: EntityId) -> u64 {
+    /// What a machine draws in its present state at full satisfaction, idle part
+    /// included, in micro-joules per tick.
+    pub fn draw_of(&self, id: EntityId) -> u64 {
         match self.ents.locate(id) {
             Some((Class::Crafter, i)) => self.crafter_draw(i),
             Some((Class::Inserter, i)) => self.inserter_draw(i),

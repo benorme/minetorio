@@ -25,7 +25,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 50;
+pub const SNAPSHOT_VERSION: u32 = 51;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 pub(crate) const EDGE: u32 = 1 << 30;
@@ -128,6 +128,8 @@ pub struct World {
     pub(crate) early: BTreeMap<(u64, u64), bool>,
     pub(crate) no_bonuses: Bonuses,
     pub(crate) times: StageTimes,
+    /// Crafting machines that stopped work in the last tick; found again by their flags.
+    pub(crate) spent: Vec<EntityId>,
 }
 
 /// The hashed part of the world, in snapshot order. Add new classes here.
@@ -242,6 +244,7 @@ impl World {
             early: BTreeMap::new(),
             no_bonuses: Bonuses::default(),
             times: StageTimes::default(),
+            spent: Vec::new(),
         }
     }
 
@@ -1540,6 +1543,7 @@ impl World {
         }
         world.stats.attach(&world.protos);
         world.ents.loaded();
+        world.crafters_loaded();
         world.combat_loaded(); // combat
         world.restock();
         Ok(world)

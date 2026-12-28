@@ -1,0 +1,3 @@
+java
+game -Ponly=CreativeClientTest
+game -Pguest

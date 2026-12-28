@@ -634,7 +634,7 @@ public final class RealFactoryTour implements FabricClientGameTest {
 							bare.add(p.item(x.item()).name());
 						}
 					}));
-					return mc.gui.screen().getTitle().getString() + " | " + mc.gui.screen().getClass().getSimpleName() + " | " + Facts.status(d)
+					return mc.gui.screen().getTitle().getString() + " | " + mc.gui.screen().getClass().getSimpleName() + " | " + dev.throughput.client.screen.State.of(d).text()
 							+ (d.recipe() < 0 ? "" : " | makes " + Names.of(Names.Kind.RECIPE, p.recipes.get(d.recipe()).name()).getString()) + " | "
 							+ Facts.lines(d, ThroughputClient.sim(), p).stream().map(l -> l.label() + "=" + l.value()).toList() + " | items " + items
 							+ (bare.isEmpty() ? "" : " | NO ICON " + bare);

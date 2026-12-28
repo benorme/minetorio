@@ -1,6 +1,7 @@
 package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.throughput.CreativeTab;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
@@ -37,7 +38,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.CreativeModeTab;
@@ -597,19 +597,19 @@ public final class OrdinaryClientTest implements FabricClientGameTest {
 		Throughput.LOG.info("ORDINARY machines in an ordinary world: all well");
 	}
 
-	/** Opens the creative inventory and says what its tab of the factory holds. */
+	/** Opens the creative inventory and says what its tabs of the factory hold. */
 	private List<String> tab() {
 		this.context.waitTicks(5);
 		this.input.pressKey(o -> o.keyInventory);
 		this.context.waitForScreen(CreativeModeInventoryScreen.class);
 		List<String> names = this.context.computeOnClient(mc -> {
-			CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.getValue(Throughput.id("items"));
+			List<CreativeModeTab> tabs = CreativeTab.tabs();
 
-			if (!tab.getDisplayItems().isEmpty()) {
-				((FabricCreativeModeInventoryScreen) mc.gui.screen()).setSelectedTab(tab);
+			if (!tabs.isEmpty()) {
+				((FabricCreativeModeInventoryScreen) mc.gui.screen()).setSelectedTab(tabs.getFirst());
 			}
 
-			return tab.getDisplayItems().stream().map(i -> i.get(Throughput.SIM_ITEM)).toList();
+			return tabs.stream().flatMap(t -> t.getDisplayItems().stream()).map(i -> i.get(Throughput.SIM_ITEM)).toList();
 		});
 		this.context.waitTicks(3);
 		shot(names.isEmpty() ? "tab-none" : "tab");

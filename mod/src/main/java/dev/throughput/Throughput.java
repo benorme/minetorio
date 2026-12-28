@@ -1,10 +1,12 @@
 package dev.throughput;
 
 import com.mojang.serialization.Codec;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.sim.GoodsPayload;
 import dev.throughput.sim.HandPayload;
 import dev.throughput.sim.HandsPayload;
 import dev.throughput.sim.Action;
@@ -18,6 +20,7 @@ import dev.throughput.sim.Service;
 import dev.throughput.sim.SimHost;
 import dev.throughput.sim.Statistics;
 import dev.throughput.world.Dig;
+import dev.throughput.world.FactoryLand;
 import dev.throughput.world.FieldBlock;
 import dev.throughput.world.FieldFeature;
 import dev.throughput.world.Gallery;
@@ -81,6 +84,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -199,16 +203,21 @@ public final class Throughput implements ModInitializer {
 
 	/** The Minecraft form of a sim item. Equal items always stack. */
 	public static ItemStack stack(Protos protos, int item, int quality, int count) {
-		Protos.ItemProto p = protos.item(item);
-		ItemStack stack = new ItemStack(ITEM, count);
-		stack.set(SIM_ITEM, p.name());
+		return stack(protos.item(item).name(), quality != protos.baseQuality && quality < protos.qualities.size() ? protos.qualities.get(quality).name() : null, count);
+	}
 
-		if (quality != protos.baseQuality && quality < protos.qualities.size()) {
-			stack.set(SIM_QUALITY, protos.qualities.get(quality).name());
+	/** {@code quality} is null for the ordinary one. */
+	public static ItemStack stack(String item, @Nullable String quality, int count) {
+		ItemStack stack = new ItemStack(ITEM, count);
+		stack.set(SIM_ITEM, item);
+
+		if (quality != null) {
+			stack.set(SIM_QUALITY, quality);
 		}
 
 		return stack;
 	}
+
 
 	/** Hands out copies of {@code one} in stacks Minecraft accepts; overflow is dropped at the feet. */
 	public static void give(ServerPlayer player, ItemStack one, int count) {
@@ -284,6 +293,7 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(PickPayload.TYPE, PickPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(PickPayload.TYPE, (payload, context) -> PickPayload.handle(payload, context.player()));
 
+		PayloadTypeRegistry.clientboundPlay().register(GoodsPayload.TYPE, GoodsPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(HandsPayload.TYPE, HandsPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(HandPayload.TYPE, HandPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(HandPayload.TYPE, (payload, context) -> {
@@ -298,6 +308,7 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(AnswerPayload.TYPE, AnswerPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(AskPayload.TYPE, (payload, context) -> Statistics.asked(context.player(), payload));
 
+		Toolbar.register();
 		CreativeTab.register();
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> Reach.tooFar(player, level, hand, hit) ? InteractionResult.FAIL : InteractionResult.PASS);
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> onBreak(level, player, pos, state));
@@ -318,9 +329,13 @@ public final class Throughput implements ModInitializer {
 				// Who has never left has never been here before.
 				if (player.gameMode().isSurvival() && player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) == 0 && Sites.grows(player.level())) {
 					player.sendSystemMessage(Component.literal("Ore lies open in this land: /throughput field tells the way to the nearest").withStyle(ChatFormatting.GRAY));
+					player.sendSystemMessage(Component.literal("What a factory needs you make with ").append(Component.keybind("key.throughput.hands"))
+							.append(". There you also see what to do for the next things").withStyle(ChatFormatting.GRAY));
 				}
 			} else if (SimHost.unopened() != null) {
 				player.sendSystemMessage(Component.literal(SimHost.unopened()).withStyle(ChatFormatting.RED));
+			} else if (SimHost.unread() != null) {
+				player.sendSystemMessage(Component.literal(SimHost.unread()).withStyle(ChatFormatting.GOLD));
 			} else if (SimHost.unheard()) {
 				TpCommands.about().forEach(player::sendSystemMessage);
 			}
@@ -357,6 +372,10 @@ public final class Throughput implements ModInitializer {
 
 			if (host != null) {
 				host.serverTick();
+			}
+
+			if (server.getTickCount() % 20 == 0) {
+				FactoryLand.feed(server);
 			}
 		});
 		ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {

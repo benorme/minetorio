@@ -12,7 +12,6 @@ import java.util.function.Consumer;
 
 /** When a machine may work, what it tells its wires, and what is on them. */
 final class CircuitPage {
-	private static final int X = SimScreen.LEFT;
 
 	/** A bit of {@code Control.reads}, or of {@code sets}; {@code named} if it needs the first signal. */
 	private record Option(boolean sets, int bit, String text, boolean named) {
@@ -54,15 +53,15 @@ final class CircuitPage {
 
 	void build(Ui ui, EntityDetail d, Protos p) {
 		Part.Control control = d.part(Part.CONTROL);
-		int y = SimScreen.TOP;
+		int y = 0;
 
 		if (control != null) {
 			Circuit.Control c = control.settings();
-			ui.toggle(X, y, 120, "Works only while", c.gated, "Hold it unless a condition on its wires is true", () -> change(k -> k.gated = !k.gated));
+			ui.toggle(0, y, 120, "Works only while", c.gated, "Hold it unless a condition on its wires is true", () -> change(k -> k.gated = !k.gated));
 
 			if (c.gated) {
-				ui.right(X + SimScreen.INNER, y, control.works() ? "True now" : "False now: held", control.works() ? Style.GREEN : Style.AMBER);
-				Conditions.condition(ui, p, X, y + 13, "Condition", c.when, true, how -> change(k -> how.accept(k.when)));
+				ui.right(SimScreen.WIDE, y, control.works() ? "True now" : "False now: held", control.works() ? Grey.GREEN : Grey.AMBER);
+				Conditions.condition(ui, p, 0, y + 13, "Condition", c.when, true, how -> change(k -> how.accept(k.when)));
 				y += 36;
 			} else {
 				y += 14;
@@ -74,7 +73,7 @@ final class CircuitPage {
 			for (Option o : options(d)) {
 				boolean on = ((o.sets ? c.sets : c.reads) & o.bit) != 0;
 				named |= o.named && on;
-				ui.toggle(X + at % 2 * 108, y + at / 2 * 12, 104, o.text, on, "", () -> change(k -> {
+				ui.toggle(at % 2 * 108, y + at / 2 * 12, 104, o.text, on, "", () -> change(k -> {
 					if (o.sets) {
 						k.sets ^= o.bit;
 					} else {
@@ -87,12 +86,12 @@ final class CircuitPage {
 			y += (at + 1) / 2 * 12;
 
 			if (named) {
-				ui.text(X, y + 6, "as the signal", Style.DIM);
-				Conditions.signal(ui, p, X + 76, y + 1, "Signal", c.signals[0], false, s -> change(k -> k.signals[0] = s));
+				ui.text(0, y + 6, "as the signal", Grey.DIM);
+				Conditions.signal(ui, p, 76, y + 1, "Signal", c.signals[0], false, s -> change(k -> k.signals[0] = s));
 				y += 21;
 			}
 
-			ui.line(X, y + 3, SimScreen.INNER);
+			ui.line(0, y + 3, SimScreen.WIDE);
 			y += 8;
 		}
 
@@ -103,7 +102,7 @@ final class CircuitPage {
 		List<Part.Network> nets = d.part(Part.SIGNALS);
 
 		if (nets == null || nets.isEmpty()) {
-			ui.text(X, y, "No red or green wire is attached", Style.DIM);
+			ui.text(0, y, "No red or green wire is attached", Grey.DIM);
 			return;
 		}
 
@@ -123,18 +122,18 @@ final class CircuitPage {
 			}
 		}
 
-		ui.rows("signals", X, y, SimScreen.INNER, SimScreen.FULL_BOTTOM - y, 19, lines.size(), (i, at) -> {
+		ui.rows("signals", 0, y, SimScreen.WIDE, SimScreen.WIDE_HIGH - y, 19, lines.size(), (i, at) -> {
 			Part.Network n = lines.get(i).net;
 
 			if (lines.get(i).from >= 0) {
-				Conditions.values(ui, p, X, at, n.values(), lines.get(i).from);
+				Conditions.values(ui, p, 0, at, n.values(), lines.get(i).from);
 				return;
 			}
 
-			ui.paint(X, at + 6, (g, px, py, hot) -> Style.lamp(g, px, py, n.colour() == 0 ? 0xFFD03A30 : 0xFF6FB040));
+			ui.paint(0, at + 5, 7, (g, px, py, hot) -> Grey.dot(g, px, py, n.colour() == 0 ? 0xFFD03A30 : 0xFF6FB040));
 			String side = !sides ? "" : n.side() == 1 ? ", output side" : ", input side";
-			ui.text(X + 10, at + 5, (n.colour() == 0 ? "Red" : "Green") + " network " + n.id() + side, Style.TEXT);
-			ui.right(X + SimScreen.INNER - 8, at + 5, n.values().isEmpty() ? "no signals" : n.values().size() + " signals", Style.DIM);
+			ui.text(10, at + 5, (n.colour() == 0 ? "Red" : "Green") + " wire" + side, Grey.TEXT);
+			ui.right(SimScreen.WIDE - 8, at + 5, n.values().isEmpty() ? "no signals" : n.values().size() + " signals", Grey.DIM);
 		});
 	}
 }

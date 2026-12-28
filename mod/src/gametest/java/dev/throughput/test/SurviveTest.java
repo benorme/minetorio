@@ -1,6 +1,8 @@
 package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.throughput.CreativeTab;
+import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.Hands;
 import dev.throughput.client.ThroughputClient;
@@ -41,10 +43,8 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -86,6 +86,7 @@ public final class SurviveTest implements FabricClientGameTest {
 			stranger(yard);
 			greeted();
 			untouched();
+			older();
 			String file = System.getProperty("throughput.test.ordinary");
 
 			if (file != null) {
@@ -168,8 +169,7 @@ public final class SurviveTest implements FabricClientGameTest {
 	}
 
 	private int offered() {
-		CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.getValue(Throughput.id("items"));
-		return this.context.computeOnClient(mc -> tab.getDisplayItems().size());
+		return this.context.computeOnClient(mc -> CreativeTab.tabs().stream().mapToInt(t -> t.getDisplayItems().size()).sum());
 	}
 
 	// ---- the start ----
@@ -275,6 +275,55 @@ public final class SurviveTest implements FabricClientGameTest {
 		}
 	}
 
+	/** Rules that an older version of the mod kept: made anew from the export beside them, or one is told to take them once more. */
+	private void older() throws IOException {
+		Path rules = FabricLoader.getInstance().getGameDir().resolve("throughput").resolve("rules");
+		Path core = rules.resolve("core.tps");
+		Path export = Path.of("../../../../crates/tp-import/tests/data/mini").toAbsolutePath().normalize();
+		forget();
+
+		try (TestSingleplayerContext g = world()) {
+			type("throughput start " + export);
+			until("begins by an export", 20, () -> host(s -> SimHost.active() != null));
+		}
+
+		byte[] current = Files.readAllBytes(core);
+
+		try (InputStream in = SurviveTest.class.getResourceAsStream("/older.tps")) {
+			Files.copy(in, core, StandardCopyOption.REPLACE_EXISTING);
+		}
+
+		check(Files.readAllBytes(core)[4] != current[4], "a file of an older version");
+
+		try (TestSingleplayerContext g = world()) {
+			check(host(s -> SimHost.active() != null && SimHost.active().protos().itemId("zinc-peg") >= 0), "a new world has the rules that the older version kept");
+			check(Files.readAllBytes(core)[4] == current[4], "and they are kept anew");
+		}
+
+		try (InputStream in = SurviveTest.class.getResourceAsStream("/older.tps")) {
+			Files.copy(in, core, StandardCopyOption.REPLACE_EXISTING);
+		}
+
+		// As if they had been taken out of a single file.
+		try (Stream<Path> all = Files.walk(rules.resolve("export"))) {
+			for (Path p : all.sorted(Comparator.reverseOrder()).toList()) {
+				Files.delete(p);
+			}
+		}
+
+		this.chat.clear();
+
+		try (TestSingleplayerContext g = world()) {
+			hears("were kept by another version of the mod");
+			check(host(s -> SimHost.active() == null), "nothing runs by rules one cannot read");
+			type("throughput start " + export);
+			until("one takes them once more", 20, () -> host(s -> SimHost.active() != null));
+		}
+
+		check(Files.readAllBytes(core)[4] == current[4], "and that is that");
+		this.chat.clear();
+	}
+
 	private int ground() {
 		int y = host(s -> s.overworld().getHeight(Heightmap.Types.MOTION_BLOCKING, 8, 8));
 		this.game.getServer().runCommand("teleport @a 9 " + y + " 11");
@@ -327,6 +376,22 @@ public final class SurviveTest implements FabricClientGameTest {
 		this.input.setCursorPos(at[0] * scale, at[1] * scale);
 		this.context.waitTicks(3);
 		this.input.pressMouse(button);
+	}
+
+	private boolean shown(String name) {
+		return this.context.computeOnClient(mc -> ((HandScreen) mc.gui.screen()).buttonCentre(name)) != null;
+	}
+
+	/** Goes through the groups until this is among what is shown. */
+	private void find(String name) {
+		until("the list is there", 10, () -> shown("group 1") || shown(name));
+
+		for (int i = 1; !shown(name) && shown("group " + i); i++) {
+			click("group " + i, InputConstants.MOUSE_BUTTON_LEFT);
+			this.context.waitTicks(3);
+		}
+
+		check(shown(name), name + " can be made by hand");
 	}
 
 	private void survive(Path file) throws IOException {
@@ -395,10 +460,8 @@ public final class SurviveTest implements FabricClientGameTest {
 		this.context.waitTicks(3);
 		this.input.pressKey(o -> Hands.OPEN);
 		this.context.waitFor(mc -> mc.gui.screen() instanceof HandScreen);
-		until("the list is there", 10, () -> this.context.computeOnClient(mc -> ((HandScreen) mc.gui.screen()).buttonCentre("Iron Gear Wheel") != null
-				|| ((HandScreen) mc.gui.screen()).buttonCentre("Iron gear wheel") != null));
-		this.context.waitTicks(3);
-		String gear = this.context.computeOnClient(mc -> ((HandScreen) mc.gui.screen()).buttonCentre("Iron Gear Wheel")) != null ? "Iron Gear Wheel" : "Iron gear wheel";
+		String gear = this.context.computeOnClient(mc -> Names.of(Names.Kind.RECIPE, "iron-gear-wheel").getString());
+		find(gear);
 		click(gear, InputConstants.MOUSE_BUTTON_RIGHT);
 		this.context.waitTicks(4);
 		shot("hands");

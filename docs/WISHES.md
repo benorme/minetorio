@@ -69,7 +69,7 @@ effects), **D** (the roboport, waits for a yes to drawings), **E** (trains, toge
 
 | # | Wish | State |
 |---|---|---|
-| 28 | **The original's inventory in creative mode**: its groups, rows and order, inside Minecraft's creative screen | with the menus (19) |
+| 28 | **The original's inventory in creative mode**: its groups, rows and order, inside Minecraft's creative screen | branch `land/creative-tabs`, built on the menus (19) |
 | 29 | Belt corners of the fastest belts have gaps and cut into themselves | package A. Look at every tier's corners from all sides, not only the fastest |
 | 30 | Roboports: open them, see their robots and repair packs, and **put logistic and construction robots in by hand**, as in the original | package B. The core can already put robots in and take them out; a screen exists; find out why the owner sees no slots |
 | 31 | Only few robots are seen flying, perhaps only those in flight when the save was copied | package B. **Measure first**: robots in the air over ten minutes, the original against ours, with the same save |

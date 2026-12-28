@@ -2,8 +2,12 @@ package dev.throughput.nat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
-/** What a requester or buffer chest asks robots for, as {@code robots.rs} saves it. Mutable, like {@link Circuit}. */
+/**
+ * What a requester or buffer chest asks robots for, as {@code robots.rs} saves it, or a hub or landing pad rockets and platforms,
+ * as {@code space.rs} does. Mutable, like {@link Circuit}.
+ */
 public final class Requests {
 	/** A {@link Filter#max} of none. */
 	public static final int NO_MAX = -1;
@@ -19,6 +23,11 @@ public final class Requests {
 		public int min;
 		/** Unsigned; more than this goes to the trash. */
 		public int max = NO_MAX;
+		// Of hubs and landing pads: the smallest delivery, 0 for the usual; the one place it may come from, or -1; and who may bring it.
+		public int load;
+		public int from = -1;
+		public boolean rockets = true;
+		public boolean platforms;
 
 		public Filter(int item, int quality, int min, int max) {
 			this.item = item;
@@ -34,6 +43,20 @@ public final class Requests {
 		void write(Bytes.Out out) {
 			out.u16(this.item).u8(this.quality).i32(this.min).i32(this.max);
 		}
+
+		static Filter readDock(Bytes.In in) {
+			int key = in.i32();
+			Filter f = new Filter(key & 0xFFFF, key >> 16 & 0xFF, in.i32(), NO_MAX);
+			f.load = in.i32();
+			f.from = in.id16();
+			f.rockets = in.bool();
+			f.platforms = in.bool();
+			return f;
+		}
+
+		void writeDock(Bytes.Out out) {
+			out.i32(this.quality << 16 | this.item).i32(this.min).i32(this.load).u16(this.from).bool(this.rockets).bool(this.platforms);
+		}
 	}
 
 	public static final class Section {
@@ -44,16 +67,28 @@ public final class Requests {
 		public List<Filter> filters = new ArrayList<>();
 
 		public static Section read(Bytes.In in) {
+			return read(in, Filter::read);
+		}
+
+		static Section readDock(Bytes.In in) {
+			return read(in, Filter::readDock);
+		}
+
+		private static Section read(Bytes.In in, Function<Bytes.In, Filter> filter) {
 			Section s = new Section();
 			s.active = in.bool();
 			s.multiplier = in.i32();
 			s.group = in.string();
-			s.filters = in.list(Filter::read);
+			s.filters = in.list(filter);
 			return s;
 		}
 
 		public void write(Bytes.Out out) {
 			out.bool(this.active).i32(this.multiplier).string(this.group).list(this.filters, Filter::write);
+		}
+
+		public void writeDock(Bytes.Out out) {
+			out.bool(this.active).i32(this.multiplier).string(this.group).list(this.filters, Filter::writeDock);
 		}
 	}
 

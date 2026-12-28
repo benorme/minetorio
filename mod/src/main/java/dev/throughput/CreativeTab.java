@@ -1,54 +1,60 @@
 package dev.throughput;
 
-import dev.throughput.nat.Layout;
-import dev.throughput.nat.Protos;
-import dev.throughput.sim.SimHost;
-import java.util.Comparator;
-import java.util.stream.IntStream;
+import dev.throughput.mixin.CreativeModeTabAccessor;
+import java.util.ArrayList;
+import java.util.List;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
+import org.jspecify.annotations.Nullable;
 
 /**
- * What the factory knows, in the creative inventory: first what can be placed, kind by
- * kind, then everything else. Without a factory the tab is empty, and the game hides it.
+ * What the factory knows, in the creative inventory: a tab for each group of the original's. Which groups there are is known only
+ * once a world is open, and tabs have to be there before: so there are more than are needed, and the game hides those with
+ * nothing in them. How a tab is laid out and searched is the client's part.
  */
-final class CreativeTab {
+public final class CreativeTab {
+	/** With other mods' tabs they stand on pages of ten. */
+	public static final int MOST = 9;
+	private static final List<CreativeModeTab> TABS = new ArrayList<>();
+
 	private CreativeTab() {
 	}
 
 	static void register() {
-		Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, Throughput.id("items"), FabricCreativeModeTab.builder().title(Component.translatable("itemGroup.throughput"))
-				.icon(CreativeTab::icon).displayItems((parameters, output) -> fill(output)).build());
-	}
-
-	private static ItemStack icon() {
-		ItemStack belt = new ItemStack(Throughput.ITEM);
-		belt.set(Throughput.SIM_ITEM, "transport-belt");
-		return belt;
-	}
-
-	private static void fill(CreativeModeTab.Output output) {
-		SimHost host = SimHost.active();
-
-		if (host != null) {
-			Protos protos = host.protos();
-			IntStream.range(0, protos.items.size()).filter(i -> !placeholder(protos.items.get(i).name())).boxed().sorted(Comparator.comparingInt(i -> kind(protos, i)))
-					.forEach(i -> output.accept(Throughput.stack(protos, i, protos.baseQuality, 1)));
+		for (int i = 0; i < MOST; i++) {
+			int place = i;
+			// The plate is the one of the game's own search, as these are searched too.
+			TABS.add(Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, Throughput.id("group_" + (i + 1)),
+					FabricCreativeModeTab.builder().title(Component.translatable("itemGroup.throughput")).icon(() -> new ItemStack(Throughput.ITEM))
+							.backgroundTexture(CreativeModeTab.createTextureLocation("item_search")).displayItems((parameters, output) -> fill(place, output)).build()));
 		}
 	}
 
-	/** Stand-ins for things a blueprint leaves open or a save no longer knows. */
-	private static boolean placeholder(String name) {
-		return name.startsWith("parameter-") || name.contains("-unknown");
+	private static void fill(int place, CreativeModeTab.Output output) {
+		Goods goods = Goods.now();
+
+		if (place < goods.groups().size()) {
+			Goods.Group group = goods.groups().get(place);
+			CreativeModeTabAccessor tab = (CreativeModeTabAccessor) TABS.get(place);
+			tab.throughput$setDisplayName(group.title());
+			tab.throughput$setIcon(goods.one(group.sign(), 0));
+			group.rows().forEach(r -> r.forEach(item -> output.accept(goods.one(item, 0))));
+		}
 	}
 
-	/** What is alike stands together; what does nothing yet comes after it, and what cannot be placed last. */
-	private static int kind(Protos protos, int item) {
-		Protos.EntityProto p = protos.entity(protos.items.get(item).places());
-		return p == null ? Integer.MAX_VALUE : p.entityClass() == Layout.CLASS_INERT ? Integer.MAX_VALUE - 1 : p.entityClass();
+	/** The group on a tab; null for the game's own tabs, other mods' and those of ours that are empty. */
+	public static Goods.@Nullable Group group(CreativeModeTab tab) {
+		int place = TABS.indexOf(tab);
+		List<Goods.Group> groups = Goods.now().groups();
+		return place < 0 || place >= groups.size() ? null : groups.get(place);
+	}
+
+	/** Those with something in them, in their order. */
+	public static List<CreativeModeTab> tabs() {
+		return TABS.stream().filter(CreativeModeTab::hasAnyItems).toList();
 	}
 }

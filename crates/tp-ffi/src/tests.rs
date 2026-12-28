@@ -708,6 +708,26 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     }
     let wall = p.entity("stone-wall").unwrap();
     p.extra.joins.insert(wall, 1);
+    let mut recipes = rows(&p.recipes);
+    recipes.iter_mut().for_each(|(n, r)| r.by_hand = n == "press-ratchet");
+    p.recipes = Table::new(recipes).unwrap();
+    // The lists a player picks from: what stands in no row there is hidden.
+    let lists = [
+        ("hauling", &[&["yard-slatway", "yard-claw"][..], &["yard-vault", "yard-crate", "yard-trough"]][..]),
+        ("making", &[&["yard-kiln", "yard-bench-mid"], &["tuner-swift", "tuner-yield", "tuner-fine"], &["yard-stone-wall"]]),
+        ("wares", &[&["plate-blank", "murk-lump", "ratchet", "peat-brick", "ash"]]),
+    ];
+    let mut row = 0;
+    for (group, (name, stands)) in lists.into_iter().enumerate() {
+        p.signals.groups.push(name.into());
+        for items in stands {
+            for name in *items {
+                let index = p.item(name).unwrap().0;
+                p.signals.places.push(tp_sim::signals::Place { kind: tp_sim::signals::SignalKind::Item as u8, index, group: group as u16, row });
+            }
+            row += 1;
+        }
+    }
     p.index();
     p
 }
@@ -1225,6 +1245,7 @@ fn tables_have_every_row() {
         (TABLE_QUALITIES, p.qualities.len()),
         (TABLE_RESOURCES, p.resources.len()),
         (TABLE_TECHS, p.techs.len()),
+        (TABLE_PLACES, p.signals.places.len()),
         (TABLE_FORCES, 3), // the players' is number two, as in the game
     ];
     for world in [&w, &demo()] {
@@ -1437,6 +1458,7 @@ fn every_class_describes_itself() {
     assert_eq!((d.fact(FACT_ORE), d.fact(FACT_DROP_ENTITY)), (1, part::FIRST_BELT as i64 + 2));
     let left = d.fact(FACT_ORE_LEFT);
     assert!(left < 25_000 && left > 20_000, "{left}");
+    assert_eq!((d.fact(FACT_ORE_KIND), d.fact(FACT_ORE_KIND_LEFT)), (1, left));
 
     let d = at(part::CLAW);
     assert_eq!(d.head[22], CLASS_INSERTER);
@@ -1444,6 +1466,7 @@ fn every_class_describes_itself() {
     assert_eq!((d.fact(FACT_PICKUP_X), d.fact(FACT_PICKUP_Z)), (12 * 256 + 128, 10 * 256 + 128));
     assert_eq!((d.fact(FACT_HAND_SIZE), d.fact(FACT_SWING_TICKS)), (1, 12));
     assert_eq!((d.fact(FACT_HAND_LIMIT), d.fact(FACT_LEAVE_LISTED), d.fact(FACT_LANES)), (0, 0, 3));
+    assert_eq!((d.fact(FACT_HAND_MOST), d.fact(FACT_FILTERING)), (1, 0));
     let d = at(part::FORK);
     assert_eq!((d.fact(FACT_IN_SIDE), d.fact(FACT_OUT_SIDE), d.fact(FACT_SPLIT_FILTER)), (2, 2, -1));
     assert!(at(part::DYNAMO).fact(FACT_PRODUCED) > 0);
@@ -1466,6 +1489,10 @@ fn every_class_describes_itself() {
     assert!(d.facts.iter().filter(|f| f.0 == FACT_WIRE).count() >= 1);
     assert_eq!(d.fact(FACT_NET_SATISFACTION), 65536);
     assert!(d.fact(FACT_NET_DEMAND) > 0 && d.fact(FACT_NET_SUPPLY) >= d.fact(FACT_NET_DEMAND));
+    // What each says it draws is what the network is asked for, arms at rest included.
+    let draw = |id| w.entity(id).map_or(0, |b| u64_at(&b, 48) as i64);
+    assert!(draw(part::CLAW) > 0);
+    assert_eq!((0..200).map(draw).sum::<i64>(), d.fact(FACT_NET_DEMAND));
     let c = at(part::CELL);
     assert_eq!(c.head[22], CLASS_SOURCE);
     assert_eq!((c.fact(FACT_CHARGE), c.fact(FACT_CHARGE_CAPACITY)), (d.fact(FACT_NET_STORED), d.fact(FACT_NET_CAPACITY)));
@@ -1701,6 +1728,19 @@ fn poles_of_the_real_world_report_their_network() {
     nets.iter().filter(|n| n.1 .0 > 20 || n.1 .2 > 0).for_each(|n| eprintln!("  network {} (poles, first, wants, gets) {:?}", n.0, n.1));
     let main = nets.values().max_by_key(|n| n.0).unwrap();
     assert!(main.2 > 0 && main.3 > 0, "{main:?}");
+
+    // What the machines say they draw is what all networks are asked for.
+    let world = &after.world;
+    let power = world.grid().power();
+    let asked: u64 = power.networks().map(|n| power.demand(n).iter().sum::<u64>()).sum();
+    let mut said = std::collections::BTreeMap::new();
+    for id in (0..world.entities().next_id().0).map(EntityId).filter(|id| !world.networks_of(*id).is_empty()) {
+        let b = crate::backend::Core::entity(&after, id.0).unwrap();
+        *said.entry(b[22]).or_insert(0) += u64_at(&b, 48);
+    }
+    eprintln!("drawn by class, micro-joules per tick: {said:?}; asked for {asked}");
+    let off = said.values().sum::<u64>().abs_diff(asked);
+    assert!(off < asked / 1_000_000, "{off} of {asked}");
 }
 
 /// The world `PartTest.java` and the client test of circuit screens open:
@@ -2188,6 +2228,110 @@ fn battlefield() -> World {
     }
     d.run(1);
     d.world
+}
+
+/// The part of an entity with this tag.
+fn part_of(r: &real::Real, id: u32, tag: u16) -> Vec<u8> {
+    Detail::tail(&r.entity(id).unwrap()).into_iter().find(|p| p.0 == tag).unwrap().1
+}
+
+#[test]
+fn a_turret_tells_its_rounds_and_whom_it_prefers() {
+    let mut r = real::Real::new(battlefield());
+    let (nipper, burrow) = (r.world.protos().entity("zzz-nipper").unwrap().0, r.world.protos().entity("zzz-burrow").unwrap().0);
+    let id = r.world.entity_at(SurfaceId(0), 0, 0).unwrap();
+    let foes = |b: &[u8], at: usize| (0..u32_at(b, at) as usize).map(|i| u16_at(b, at + 4 + i * 2)).collect::<Vec<_>>();
+    let b = part_of(&r, id.0, PART_TURRET);
+    assert_eq!((b[4], b[5], b[22]), (0, 0, 0));
+    assert!(u64_at(&b, 6) == u64_at(&b, 14) && u64_at(&b, 6) > 0);
+    assert!(foes(&b, 23).is_empty());
+    assert!(foes(&b, 27).contains(&nipper) && foes(&b, 27).contains(&burrow));
+    let kind = ActionKind::SetPriority { entity: id, targets: vec![EntityProtoId(nipper)], only: true };
+    r.world.push_action(Action { tick: r.world.now(), player: PlayerId(0), seq: 1 << 20, kind }).unwrap();
+    r.world.tick();
+    let b = part_of(&r, id.0, PART_TURRET);
+    assert_eq!((b[22], foes(&b, 23)), (1, vec![nipper]));
+}
+
+#[test]
+fn a_silo_tells_its_rocket_and_who_is_overhead() {
+    use tp_sim::space_testing::{self as st, HOME};
+    let mut d = tp_sim::testing::Driver::new(st::protos());
+    d.act(ActionKind::SetPlanet { surface: SurfaceId(0), location: HOME });
+    d.run(1);
+    d.build("zzy-silo", 0, 0);
+    d.act(ActionKind::CreatePlatform { force: tp_sim::testing::PLAYER, location: HOME, name: "raft".into() });
+    d.run(1);
+    let id = d.at(0, 0);
+    d.put(id, role::INPUT, "plate-blank", 10);
+    d.act(ActionKind::SetSilo { entity: id, automatic: true });
+    d.run(1);
+    let look = |d: tp_sim::testing::Driver| {
+        let r = real::Real::new(d.world);
+        part_of(&r, id.0, PART_SILO)
+    };
+    d.run(2000);
+    let ready = look(d);
+    assert_eq!((ready[0], u32_at(&ready, 1), ready[13], u16_at(&ready, 14)), (tp_sim::rocket::READY, 0, 1, ItemId::NONE.0));
+    assert!(u32_at(&ready, 9) > 0);
+    assert_eq!((u32_at(&ready, 17), u32_at(&ready, 21)), (1, 0));
+    assert_eq!(&ready[ready.len() - 4..], b"raft");
+}
+
+#[test]
+fn a_hub_tells_its_requests_and_orders_and_a_collector_its_chunks() {
+    use tp_sim::space_build::PlatformSetup;
+    use tp_sim::space_testing::{self as st, HOME, MOOR};
+    use tp_sim::snap::Snap;
+    use tp_space::{Cond, Record, Request, Wait};
+    let p = std::sync::Arc::new(st::protos());
+    let mut b = tp_sim::testing::builder(p.clone(), 77);
+    b.surface("", Pos::new(0, 0), Default::default());
+    let up = b.surface("raft", Pos::new(0, 0), Default::default());
+    let deck = p.tile("zz-deck").unwrap();
+    for (cx, cy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
+        b.tiles(up, cx, cy, &vec![deck; (CHUNK * CHUNK) as usize]);
+    }
+    let records = vec![Record::new(HOME, &[Wait::and(Cond::Time(600))]), Record::new(MOOR, &[])];
+    let schedule = tp_sim::space::PlatformSchedule { schedule: tp_space::Schedule { records, interrupts: vec![] }, ..Default::default() };
+    let place = tp_space::Place::At(HOME);
+    let (stage, history, force) = (tp_space::Stage::Built, Default::default(), tp_sim::testing::PLAYER);
+    b.platform(&PlatformSetup { surface: up, force, name: "raft".into(), stage, place, paused: false, schedule: schedule.clone(), current: 0, history }).unwrap();
+    let mut put = |n: &str, x: i32, y: i32| {
+        let proto = p.entity(n).unwrap();
+        let (w, h) = p.entities[proto.idx()].size(Dir::N);
+        let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
+        b.entity(tp_sim::entity::EntityInfo { pos, proto, surface: up, dir: Dir::N, quality: tp_sim::testing::PLAIN, force }).unwrap()
+    };
+    let (hub, net) = (put("zzy-helm", -2, -2), put("zzy-net", 6, -CHUNK));
+    let key = tp_space::Key::new(p.item("ash").unwrap(), tp_sim::testing::PLAIN);
+    let wanted = tp_sim::space::SpaceSection { active: true, multiplier: 1 << 16, group: "ash".into(), requests: vec![Request::from_planet(key, 300, HOME)] };
+    assert!(b.space_requests(hub, vec![wanted.clone()]));
+    assert!(b.collector_filter(net, &[tp_sim::proto::AsteroidChunkId(1)]));
+    let mut w = b.finish();
+    w.tick();
+    let mut r = real::Real::new(w);
+
+    let dock = part_of(&r, hub.0, PART_DOCK);
+    let mut o = Writer::default();
+    vec![wanted].put(&mut o);
+    assert_eq!((dock[0], u16_at(&dock, 1)), (1, HOME.0));
+    assert_eq!(dock[3..], [&o.buf[..], &[0; 4]].concat());
+
+    let ship = part_of(&r, hub.0, PART_PLATFORM);
+    let mut o = Writer::default();
+    schedule.put(&mut o);
+    assert_eq!((u32_at(&ship, 0), &ship[8..12], ship[12], ship[13]), (0, &b"raft"[..], tp_space::State::Waiting as u8, 0));
+    assert_eq!((u16_at(&ship, 14), u16_at(&ship, 16), u32_at(&ship, 18)), (HOME.0, HOME.0, 0));
+    assert_eq!(ship[50..], o.buf[..]);
+
+    let c = part_of(&r, net.0, PART_COLLECTOR);
+    assert_eq!((c[8], u32_at(&c, 9), u16_at(&c, 13)), (0, 1, 1));
+    let kind = ActionKind::SetCollector { entity: net, chunks: vec![] };
+    r.world.push_action(Action { tick: r.world.now(), player: PlayerId(0), seq: 1 << 20, kind }).unwrap();
+    r.world.tick();
+    let c = part_of(&r, net.0, PART_COLLECTOR);
+    assert_eq!((c[8], u32_at(&c, 9)), (1, 0));
 }
 
 #[test]

@@ -227,6 +227,14 @@ if (project.hasProperty('guest')) {
 	}
 }
 
+// `-Ponly=CreativeClientTest -Pworld=<file.tps>` photographs the creative inventory of a real factory.
+if (project.hasProperty('world') && !project.hasProperty('guest')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.world=${project.property('world')}"
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Preview` photographs the whole gallery, row by row, and does nothing else.
 if (project.hasProperty('review')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
@@ -247,6 +255,15 @@ if (project.hasProperty('art')) {
 if (project.hasProperty('screens')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.screens=${project.property('screens')}"
+		vmArg '-Dthroughput.test.only=ScreensClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
+// `-Pmenus=<tp-cli showroom .tps>[,<factory .tps>]` looks for every slot of every machine, and takes pictures of the menus.
+if (project.hasProperty('menus')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.menus=${project.property('menus')}"
 		vmArg '-Dthroughput.test.only=ScreensClientTest'
 		vmArg '-Xmx6G'
 	}
@@ -339,6 +356,15 @@ if (project.hasProperty('ordinary')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.ordinary=${project.property('ordinary')}"
 		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
+	}
+}
+
+// `-Pmap=<bundle or .tps>` photographs the small map over that factory too.
+if (project.hasProperty('map')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.map=${project.property('map')}"
+		vmArg '-Dthroughput.test.only=SmallMapClientTest'
+		vmArg '-Xmx6G'
 	}
 }
 

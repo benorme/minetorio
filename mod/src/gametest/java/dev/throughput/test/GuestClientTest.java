@@ -1,8 +1,13 @@
 package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.throughput.CreativeTab;
+import dev.throughput.Goods;
 import dev.throughput.Throughput;
+import dev.throughput.bar.Rows;
+import dev.throughput.bar.Toolbar;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.bar.Bar;
 import dev.throughput.client.render.HeldModel;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.client.screen.StatisticsScreen.Tab;
@@ -14,11 +19,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.BooleanSupplier;
+import net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
@@ -102,7 +111,7 @@ public final class GuestClientTest implements FabricClientGameTest {
 		try {
 			Files.createDirectories(MEET);
 
-			for (String old : new String[] {"port", "placed", "done"}) {
+			for (String old : new String[] {"port", "placed", "toolbar", "creative", "done"}) {
 				Files.deleteIfExists(MEET.resolve(old));
 			}
 		} catch (IOException e) {
@@ -154,7 +163,12 @@ public final class GuestClientTest implements FabricClientGameTest {
 
 			this.context.waitTicks(100);
 			shot("seen-by-host");
+			this.context.getInput().pressKey(Bar.KEEP);
+			until("the host's slot to be set", 30, () -> set(0));
 			say("placed", "");
+			hear("toolbar");
+			game.getServer().runCommand("gamemode creative Guest");
+			say("creative", "");
 			hear("done");
 			until("the other game's end", 120, () -> !this.other.isAlive());
 			check(this.other.exitValue() == 0, "the other game ended with " + this.other.exitValue());
@@ -164,6 +178,61 @@ public final class GuestClientTest implements FabricClientGameTest {
 				this.other.destroy();
 			}
 		}
+	}
+
+	/** Whether this game knows that the player has set a slot of the row in hand. */
+	private boolean set(int slot) {
+		return this.context.computeOnClient(mc -> {
+			Rows rows = Toolbar.of(mc.player);
+			return rows.place(rows.hand(), slot) != null && rows.place(rows.hand(), slot).set();
+		});
+	}
+
+	private String hand() {
+		return this.context.computeOnClient(mc -> Toolbar.of(mc.player).hand() + " " + mc.player.getMainHandItem().getOrDefault(Throughput.SIM_ITEM, "nothing"));
+	}
+
+	/** Rows of a player who is far from the server: they ask, it does, and tells nobody else. */
+	private void toolbar() {
+		check(this.context.computeOnClient(mc -> mc.level.players().stream().filter(p -> p != mc.player).allMatch(p -> Toolbar.of(p).equals(Rows.NONE))), "what the host has set is not told to a guest");
+		check(!set(0), "nor is it the guest's");
+		this.context.getInput().pressKey(Bar.KEEP);
+		until("the guest's slot to be set", 30, () -> set(0));
+		this.context.getInput().pressKey(Bar.OTHER);
+		until("the next row", 30, () -> hand().equals("1 nothing"));
+		// Two presses before the first can have been answered.
+		this.context.runOnClient(mc -> {
+			Bar.ask(Toolbar.STEP, 1);
+			Bar.ask(Toolbar.STEP, -2);
+		});
+		until("the first row again, with what was in it", 30, () -> hand().equals("0 locomotive"));
+		shot("toolbar");
+	}
+
+	/** The creative inventory of a game that has no factory: its server says what there is, and what it is called. */
+	private void creative() {
+		this.context.getInput().pressKey(o -> o.keyInventory);
+		this.context.waitForScreen(CreativeModeInventoryScreen.class);
+		List<CreativeModeTab> tabs = this.context.computeOnClient(mc -> CreativeTab.tabs());
+		check(!tabs.isEmpty(), "the factory's groups are there for a guest");
+		String first = this.context.computeOnClient(mc -> {
+			((FabricCreativeModeInventoryScreen) mc.gui.screen()).setSelectedTab(tabs.getFirst());
+			return tabs.getFirst().getDisplayItems().iterator().next().getOrDefault(Throughput.SIM_ITEM, "nothing");
+		});
+		this.context.waitTicks(5);
+		shot("creative");
+		// The first thing, with a number key, into the last slot of the bar.
+		double[] at = this.context.computeOnClient(mc -> new double[] {(mc.getWindow().getGuiScaledWidth() - 195) / 2 + 17, (mc.getWindow().getGuiScaledHeight() - 136) / 2 + 26,
+				(double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth()});
+		this.context.getInput().setCursorPos(at[0] * at[2], at[1] * at[2]);
+		this.context.waitTicks(3);
+		this.context.getInput().pressKey(o -> o.keyHotbarSlots[8]);
+		until("the first thing of the first group in the bar", 30,
+				() -> this.context.computeOnClient(mc -> mc.player.getInventory().getItem(8).getOrDefault(Throughput.SIM_ITEM, "nothing").equals(first)));
+		Throughput.LOG.info("GUEST creative: {} groups, {} things, first {}", tabs.size(), Goods.now().all().size(), first);
+		this.context.setScreen(() -> null);
+		this.context.waitTicks(10);
+		check(this.context.computeOnClient(mc -> mc.player.getInventory().getItem(8).getOrDefault(Throughput.SIM_ITEM, "nothing").equals(first)), "and the server leaves it there");
 	}
 
 	private void guest() {
@@ -202,11 +271,18 @@ public final class GuestClientTest implements FabricClientGameTest {
 
 		this.context.setScreen(() -> null);
 		this.context.waitTicks(10);
+		toolbar();
+		say("toolbar", "");
+		hear("creative");
+		until("Creative", 30, () -> this.context.computeOnClient(mc -> mc.player.hasInfiniteMaterials()));
+		creative();
 		shot("after");
 		say("done", "");
 		this.context.runOnClient(mc -> mc.level.disconnect(net.minecraft.network.chat.Component.literal("done")));
 		until("away again", 30, () -> this.context.computeOnClient(mc -> mc.level == null));
 		this.context.setScreen(TitleScreen::new);
+		this.context.waitTicks(5);
+		check(Goods.now().groups().isEmpty(), "what the server told is forgotten");
 		Throughput.LOG.info("GUEST all well");
 	}
 }

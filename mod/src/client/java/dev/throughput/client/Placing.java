@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import dev.throughput.Throughput;
+import dev.throughput.bar.Rows;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
@@ -111,7 +112,7 @@ public final class Placing {
 	}
 
 	private static final List<Asked> asked = new ArrayList<>();
-	/** Of the stack in hand, when the first of {@link #asked} was asked for, less what has been since. */
+	/** {@link #carried} when the first of {@link #asked} was asked for, less what has been since. */
 	private static int left;
 	/** What the button held lays, or null. */
 	private static @Nullable Stroke stroke;
@@ -119,6 +120,10 @@ public final class Placing {
 	private static int turned;
 	/** The way the pieces of {@link #stroke} face. */
 	private static int strokeDir;
+	/** The slot of the bar {@link #stroke} is laid from. */
+	private static int from;
+	/** The slot in which something else has taken the place of what the button still held was laying, or -1. */
+	private static int spent = -1;
 	/** Whether {@link #stroke} has gone on from its first piece. */
 	private static boolean goesOn;
 	/** The last piece of what is being laid, by one click after the other or by a held button, and the way it went on. */
@@ -501,14 +506,20 @@ public final class Placing {
 		}
 
 		Held held = held(mc, mc.player.getMainHandItem());
-		boolean down = held != null && mc.gui.screen() == null && mc.options.keyUse.isDown();
+		int slot = mc.player.getInventory().getSelectedSlot();
+		boolean pressed = mc.gui.screen() == null && mc.options.keyUse.isDown();
+		spent = pressed && slot == spent ? spent : -1;
 
-		if (stroke != null && (!down || last != null && (last.proto() != held.proto || last.quality() != held.quality))) {
+		if (stroke != null && (!pressed || held == null || last != null && (last.proto() != held.proto || last.quality() != held.quality))) {
 			stroke = null;
 			seen = false;
+			// The toolbar brings what the slot is for; nobody has asked to have that laid as well.
+			spent = pressed && slot == from ? slot : -1;
 		}
 
 		if (stroke != null) {
+			from = slot;
+
 			while (mc.options.keyUse.consumeClick()) {
 				// The button was let go and pressed again between two looks; it goes on.
 			}
@@ -532,7 +543,7 @@ public final class Placing {
 
 	/** Whether the game may use the item again as its button is still down. Never on a machine, which would open its menu. */
 	public static boolean mayRepeat(Minecraft mc) {
-		return stroke == null && (mc.player == null || mc.player.isSecondaryUseActive() || !(mc.hitResult instanceof BlockHitResult hit)
+		return stroke == null && spent < 0 && (mc.player == null || mc.player.isSecondaryUseActive() || !(mc.hitResult instanceof BlockHitResult hit)
 				|| hit.getType() != HitResult.Type.BLOCK || !mc.level.getBlockState(hit.getBlockPos()).is(Throughput.PART));
 	}
 
@@ -579,6 +590,7 @@ public final class Placing {
 		Stroke.Ways ways = !held.line() ? Stroke.Ways.ALL : (g.dir & 7) == 4 ? Stroke.Ways.X : Stroke.Ways.Z;
 		stroke = new Stroke(g.x, g.z, g.w, g.d, ways, aim == null ? g.x / 256.0 : aim.x, aim == null ? g.z / 256.0 : aim.z);
 		strokeDir = g.dir;
+		from = mc.player.getInventory().getSelectedSlot();
 		goesOn = false;
 		seen = false;
 	}
@@ -612,9 +624,21 @@ public final class Placing {
 		}
 	}
 
+	/** What can be laid before the hand is empty: the stack in it, and those behind the toolbar, which take its place by themselves. */
+	private static int carried(Minecraft mc, ItemStack stack) {
+		List<ItemStack> bag = mc.player.getInventory().getNonEquipmentItems();
+		int n = stack.getCount();
+
+		for (ItemStack s : bag.subList(Rows.WIDE, bag.size())) {
+			n += ItemStack.isSameItemSameComponents(s, stack) ? s.getCount() : 0;
+		}
+
+		return n;
+	}
+
 	private static void ask(Minecraft mc, Held held, Ghost g) {
 		send(mc, g);
-		left = (asked.isEmpty() ? held.stack.getCount() : left) - 1;
+		left = (asked.isEmpty() ? carried(mc, held.stack) : left) - 1;
 
 		if (!held.stock()) {
 			asked.add(new Asked(g, held.p, mc.player.tickCount));

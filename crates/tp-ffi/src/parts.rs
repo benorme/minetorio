@@ -231,6 +231,83 @@ pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut W
         });
     }
 
+    if let Some(s) = w.silo_view(id) {
+        p.add(PART_SILO, |o| {
+            o.u8(s.rocket);
+            [s.ready_in, s.parts, s.need].iter().for_each(|v| o.u32(*v));
+            o.bool(s.automatic);
+            let nothing = s.task == tp_space::Key::NONE;
+            o.u16(if nothing { ItemId::NONE.0 } else { s.task.item().0 });
+            o.u8(if nothing { QualityId::NONE.0 } else { s.task.quality().0 });
+            list(o, |o| {
+                let mut n = 0;
+                for v in w.platforms().filter(|v| v.view.force == info.force && v.view.place == tp_space::Place::At(s.location)) {
+                    o.u32(v.view.id.0 as u32);
+                    v.name.to_string().put(o);
+                    n += 1;
+                }
+                n
+            });
+        });
+    }
+    if let Some(v) = w.dock_view(id) {
+        p.add(PART_DOCK, |o| {
+            o.bool(v.hub);
+            o.u16(v.location.0);
+            v.sections.to_vec().put(o);
+            o.u32(v.waiting.len() as u32);
+            v.waiting.iter().for_each(|(k, n)| [k.0, *n].iter().for_each(|v| o.u32(*v)));
+        });
+        if let (Some(q), Some(schedule)) = (w.platform(v.platform), w.platform_schedule(v.platform)) {
+            p.add(PART_PLATFORM, |o| {
+                let (at, speed) = match q.view.place {
+                    tp_space::Place::At(l) => (l, 0),
+                    tp_space::Place::On { speed, .. } => (tp_space::LocationId::NONE, speed),
+                };
+                o.u32(q.view.id.0 as u32);
+                q.name.to_string().put(o);
+                o.u8(q.view.state as u8);
+                o.bool(q.view.paused);
+                o.u16(at.0);
+                o.u16(q.ahead.0);
+                o.u32(q.progress.min(u32::MAX as u64) as u32);
+                o.i64(speed);
+                o.u64(q.view.mass);
+                o.u64(q.thrust);
+                o.u32(q.view.current);
+                schedule.put(o);
+            });
+        }
+    }
+    if let Some(c) = w.collector_view(id) {
+        p.add(PART_COLLECTOR, |o| {
+            o.u32(c.arms);
+            o.u32(c.arms_out);
+            o.bool(c.kinds == u64::MAX);
+            let kinds = w.protos().space.asteroids.iter().enumerate();
+            let taken: Vec<u16> = kinds.filter(|(i, a)| a.chunk.is_some() && c.kinds != u64::MAX && c.kinds >> i & 1 != 0).map(|(_, a)| a.chunk.0).collect();
+            o.u32(taken.len() as u32);
+            taken.iter().for_each(|v| o.u16(*v));
+        });
+    }
+    if let (Some(t), Some((health, full))) = (w.turret_view(id), w.health(id)) {
+        p.add(PART_TURRET, |o| {
+            o.u32(t.rounds);
+            o.bool(t.target.is_some());
+            o.bool(t.empty);
+            o.u64(health);
+            o.u64(full);
+            let (first, only) = w.turret_priority(id).unwrap_or((&[], false));
+            o.bool(only);
+            let ids = |o: &mut Writer, v: &[EntityProtoId]| {
+                o.u32(v.len() as u32);
+                v.iter().for_each(|e| o.u16(e.0));
+            };
+            ids(o, first);
+            ids(o, &w.protos().combat.foes());
+        });
+    }
+
     // What it can be set to. Only the core knows what its force has researched.
     if let Some(open) = w.recipe_choices(id) {
         p.add(PART_RECIPES, |o| {

@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -25,9 +26,9 @@ import net.minecraft.resources.Identifier;
  */
 public final class Names {
 	public enum Kind {
-		ITEM, ENTITY, FLUID, RECIPE, TECHNOLOGY, QUALITY, VIRTUAL_SIGNAL, SPACE_LOCATION, ASTEROID_CHUNK;
+		ITEM, ENTITY, FLUID, RECIPE, TECHNOLOGY, QUALITY, VIRTUAL_SIGNAL, SPACE_LOCATION, ASTEROID_CHUNK, ITEM_GROUP;
 
-		private String key() {
+		public String key() {
 			return name().toLowerCase(Locale.ROOT).replace('_', '-');
 		}
 	}
@@ -77,6 +78,16 @@ public final class Names {
 		return () -> new Gson().toJson(now);
 	}
 
+	/** What these are called now. */
+	public static Map<String, String> some(Kind kind, List<String> names) {
+		return names.stream().collect(Collectors.toMap(n -> n, n -> of(kind, n).getString(), (a, b) -> a));
+	}
+
+	/** On a computer without the factory: what its server says things are called, and nothing once one has left. */
+	public static void lend(Map<String, Map<String, String>> names) {
+		table = Map.copyOf(names);
+	}
+
 	private static String find(Kind kind, String name) {
 		return table.getOrDefault(kind.key(), Map.of()).get(name);
 	}
@@ -86,7 +97,7 @@ public final class Names {
 
 		// Many things are named only as what they place, or what they make.
 		for (Kind other : new Kind[] {Kind.ITEM, Kind.ENTITY, Kind.FLUID}) {
-			found = found == null && kind != Kind.QUALITY && kind != Kind.TECHNOLOGY ? find(other, prototype) : found;
+			found = found == null && kind != Kind.QUALITY && kind != Kind.TECHNOLOGY && kind != Kind.ITEM_GROUP ? find(other, prototype) : found;
 		}
 
 		Matcher level = LEVEL.matcher(prototype);

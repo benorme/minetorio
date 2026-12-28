@@ -11,7 +11,7 @@ day (the art rounds, the pauses, the first demo).
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
 673 Rust and 207 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`2a1d0ba148d29b56`), ten minutes of the factory are held against the real game's own figures, 349 of 426 small scenes agree with it (`bench/README.md`), and the client tests
+(`2a1d0ba148d29b56`), ten minutes of the factory are held against the real game's own figures, 349 of 426 small scenes agree with it and 263 of 356 use the same energy within 1 % (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
@@ -47,7 +47,8 @@ It holds:
   Two players on one server build and trade with chests rightly (`TwoPlayersTest`), but only the host sees machines:
   sending them to other computers does not exist yet. `/throughput start <file>` runs the machines of a factory in an ordinary world: belts, arms,
   chests, drills on Minecraft's ore, furnaces, pumps at Minecraft's water, steam and power on any flat ground
-  (§15, "Machines in an ordinary world"). Everything a factory knows is in the creative inventory, in the tab "Throughput".
+  (§15, "Machines in an ordinary world"). Everything a factory knows is in the creative inventory, in the
+  original's groups, rows and order.
   Among Minecraft's kinds of world there is a flat one without an edge, whose ore, water, woods, cliffs, rocks and nests the core makes up
   much as the original does (§15, "The flat world"; §24), with settings for each, a first set of machines and nothing researched.
   Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").

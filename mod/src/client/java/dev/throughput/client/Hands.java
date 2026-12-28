@@ -57,7 +57,7 @@ public final class Hands {
 		}
 
 		ask(HandPayload.LOOK, 0, 0);
-		mc.gui.setScreen(new HandScreen());
+		mc.gui.setScreen(new HandScreen(mc.player));
 	}
 
 	public static HandsPayload now() {
