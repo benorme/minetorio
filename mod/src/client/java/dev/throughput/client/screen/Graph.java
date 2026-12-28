@@ -263,7 +263,8 @@ final class Graph {
 		List<net.minecraft.network.chat.Component> out = new java.util.ArrayList<>();
 		out.add(net.minecraft.network.chat.Component.literal(ago(Math.max(0, age + this.shift) / 60)));
 		this.lines.stream().filter(l -> value(l.points, age) >= 0).sorted((a, b) -> Double.compare(value(b.points, age), value(a.points, age)))
-				.forEach(l -> out.add(net.minecraft.network.chat.Component.literal(l.name + ": " + print.apply(value(l.points, age))).withColor(l.color & 0xFFFFFF)));
+				.forEach(l -> out.add(net.minecraft.network.chat.Component.literal("\u25A0 ").withColor(l.color & 0xFFFFFF)
+						.append(net.minecraft.network.chat.Component.literal(l.name + ": " + print.apply(value(l.points, age))).withColor(0xE0E0E0))));
 		return out.size() > 1 ? out : null;
 	}
 
@@ -273,22 +274,23 @@ final class Graph {
 	}
 
 	/** About three quarters, but such that a pixel of a letter is a whole number of the window's. */
-	private static float smaller() {
-		int scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
-		return Math.max(1, Math.round(0.75f * scale)) / (float) scale;
+	private static float smaller(GuiGraphicsExtractor g) {
+		float scale = Math.max(1, g.pose().m00() * Minecraft.getInstance().getWindow().getGuiScale());
+		return Math.max(1, Math.round(0.75f * scale)) / scale;
 	}
 
 	/** Small writing beside a graph. */
 	static void small(GuiGraphicsExtractor g, Font font, String s, int x, int y, int color, boolean shadow) {
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
-		g.pose().scale(smaller(), smaller());
+		float k = smaller(g);
+		g.pose().scale(k, k);
 		g.text(font, s, 0, 0, color, shadow);
 		g.pose().popMatrix();
 	}
 
-	static int smallWidth(Font font, String s) {
-		return (int) Math.ceil(font.width(s) * smaller());
+	static int smallWidth(GuiGraphicsExtractor g, Font font, String s) {
+		return (int) Math.ceil(font.width(s) * smaller(g));
 	}
 
 	// ---- shapes, in pixels of the window ----

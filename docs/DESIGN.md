@@ -1394,6 +1394,10 @@ Minecraft has Other Players on P: while both are on one key it opens ours, and S
 Minecraft's. Other screens open it with `StatisticsScreen.at(tab)`, `.network(net)` or
 `.find(tab, words)`, and then `.show()`.
 
+The panel is drawn in pixels of its own: as large as the menu's, or smaller by whole steps until eight
+rows of a list fit, but never smaller than can be read. The box beside the pointer keeps the game's
+size.
+
 `Graph` draws the lines, there and wherever else a course is to be seen: in pixels of the window
 and not of the menu, as slanting pieces with soft edges, equally thick at every scale. The shape is
 made only for a new answer or another size; between answers it glides on with the clock. Where

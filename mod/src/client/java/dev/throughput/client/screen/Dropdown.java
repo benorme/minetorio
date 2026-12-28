@@ -28,11 +28,14 @@ final class Dropdown<T> {
 	private final int h;
 	private final int wide;
 	final Button button;
+	/** What it chooses; for the box beside the pointer. */
+	final String tip;
 	private @Nullable T now;
 	private boolean open;
 	private int from;
 
 	Dropdown(int x, int y, int w, int h, String tip, List<T> options, T now, Function<T, String> name, Consumer<T> choose) {
+		this.tip = tip;
 		this.options = options;
 		this.name = name;
 		this.choose = choose;
@@ -46,7 +49,7 @@ final class Dropdown<T> {
 		this.button = Button.builder(Component.literal(cut(label, w - 16) + " ▾"), b -> {
 			this.open = !this.open;
 			this.from = Math.clamp(this.options.indexOf(this.now) - 2, 0, Math.max(0, this.options.size() - MOST));
-		}).bounds(x, y, w, h).tooltip(Component.literal(tip)).build();
+		}).bounds(x, y, w, h).build();
 	}
 
 	private String cut(String s, int most) {

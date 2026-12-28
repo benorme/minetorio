@@ -54,7 +54,7 @@ it cannot be lost again. Run it before a merge that touches machines, arms, belt
 
 Runs the world for so many ticks and answers questions about it; each `kind=` begins a new one.
 Without `--json` a table for people, with it one line of JSON to a question. In a running game the mod's screen
-(key K) asks the same.
+(key P) asks the same.
 
 | Word | Means |
 | --- | --- |
@@ -63,19 +63,13 @@ Without `--json` a table for people, with it one line of JSON to a question. In 
 | `surface` | one planet or platform by name; all if left out |
 | `sort` | `amount`, `used`, `falling`, `rising`, `name` |
 | `top` | so many lines |
-| `names` | only these, with commas between |
+| `names` | only these, with commas between; for pollution also `tiles`, `trees`, `nests`, for power `accumulators` |
 | `quality` | `sum` (if left out), `each`, or one by name |
 | `points` | `1` for the course over time, at most 300 points; the last may be shorter, see `last_point_ticks` |
-| `force`, `net` | whose figures, which electric network |
+| `force` | whose figures: `player` for what the screen shows. All sides together if left out, so that a nest the player destroyed is both killed and lost |
+| `net` | one electric network by its number |
 
 `trend` is the last quarter of the span against the first: 0.5 is half as much. To find a fault:
-
-In a running game a program on the same computer can ask too, if `config/throughput.properties` in the
-game's folder says `statistics-port=8157` (any port; without the line there is no such service):
-
-    curl 'http://127.0.0.1:8157/statistics?kind=items&span=10m&sort=falling&top=20'
-
-It only answers, one question at a time, and hears nobody but this computer.
 
 - **Which item falls?** `tp-cli stats w.tps --ticks 36000 kind=items span=10m sort=falling top=20`. Do not
   trust the top of the list at once: what is made from a thing falls with it. Look at the raw
@@ -86,6 +80,13 @@ It only answers, one question at a time, and hears nobody but this computer.
   what each kind of machine wanted and got.
 
 Items made and used in ten minutes against the real game: `scripts/ten_minutes.py`.
+
+In a running game a program on the same computer can ask too, if `config/throughput.properties` in the
+game's folder says `statistics-port=8157` (any port; without the line there is no such service):
+
+    curl 'http://127.0.0.1:8157/statistics?kind=items&span=10m&sort=falling&top=20'
+
+It only answers, one question at a time, and hears nobody but this computer.
 
 # Worlds
 
