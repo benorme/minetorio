@@ -22,6 +22,7 @@
   "big-biter",
   "big-carbonic-asteroid",
   "big-demolisher",
+  "big-demolisher-corpse",
   "big-demolisher-segment-x1_27",
   "big-electric-pole",
   "big-fulgora-rock",
@@ -32,6 +33,7 @@
   "big-rock",
   "big-sand-rock",
   "big-spitter",
+  "big-stomper-shell",
   "big-volcanic-rock",
   "big-worm-turret",
   "biochamber",
@@ -164,6 +166,7 @@
   "medium-oxide-asteroid",
   "medium-promethium-asteroid",
   "medium-spitter",
+  "medium-stomper-shell",
   "medium-worm-turret",
   "nuclear-reactor",
   "offshore-pump",
@@ -207,6 +210,7 @@
   "small-oxide-asteroid",
   "small-promethium-asteroid",
   "small-spitter",
+  "small-stomper-shell",
   "small-worm-turret",
   "solar-panel",
   "space-platform-hub",
@@ -1058,6 +1062,14 @@
    "lithium-iceberg-big",
    "lithium-iceberg-huge"
   ],
+  "remains": [
+   "small-demolisher-corpse",
+   "medium-demolisher-corpse",
+   "big-demolisher-corpse",
+   "small-stomper-shell",
+   "medium-stomper-shell",
+   "big-stomper-shell"
+  ],
   "fish": [
    "fish"
   ],
@@ -1086,9 +1098,7 @@
    "medium-demolisher-tail-x0_48",
    "small-demolisher",
    "medium-demolisher",
-   "big-demolisher",
-   "small-demolisher-corpse",
-   "medium-demolisher-corpse"
+   "big-demolisher"
   ],
   "fittings": [
    "one-way-valve",

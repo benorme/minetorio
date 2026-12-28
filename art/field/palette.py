@@ -183,7 +183,8 @@ FAUNA = {                                       # what lives here: horn, shell a
     "loam": ("#1c130c", "#4c3a29", "#80684c"),                                                    # earth thrown up round a burrow
     "meteor": ("#141110", "#45403c", "#a09a92"), "chondrite": ("#0b0b0c", "#242322", "#57534e"), "space ice": ("#3c4a52", "#8fa3ad", "#e2ebee"),      # asteroids
     "matrix": ("#120f12", "#353038", "#7a727c"), "promethium": ("#0f3a3c", "#3f8d8a", "#b9ece2"),
-    "basalt": ("#101112", "#3c3d3e", "#8b8a86"), "scale": ("#23221f", "#6f6b62", "#b5b0a3"), "brimstone": ("#3a2f10", "#8a7534", "#c9b878")}      # demolishers
+    "basalt": ("#101112", "#3c3d3e", "#8b8a86"), "scale": ("#23221f", "#6f6b62", "#b5b0a3"), "brimstone": ("#3a2f10", "#8a7534", "#c9b878"),      # demolishers
+    "urchin": ("#2b2627", "#80746f", "#cfc4b8"), "urchinfoot": ("#1f1a1c", "#62555a", "#a09297")}      # a stomper's shell: lime, a little violet left in it
 SOIL = {
     "laterite": ("#2f1a13", "#5d3626", "#855843"),
     "humus": ("#130e0b", "#33271e", "#5b4a39"),

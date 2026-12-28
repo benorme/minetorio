@@ -186,6 +186,19 @@ Horsetail is the one that counts: the planet's rules put up to four on every fiv
 What the game must do: the same as for the other trees. They have the rule `wild` and the four stages. Stages 1 and 2 look the same, but for the
 mangrove. The prototypes take in `pollution` and not spores, so none should ever wither on Gleba itself. They have no far version, as the game uses none.
 
+## Remains
+
+`remains.py`: what a demolisher and a stomper leave. The rule is `wild` with `looks`, and they are solid as rocks are, so the game treats them as rocks.
+
+| | quads |
+|---|---|
+| `small-`, `medium-`, `big-demolisher-corpse` | 28 to 46, three looks |
+| `small-`, `medium-`, `big-stomper-shell` | 41 to 50, two looks |
+
+A demolisher's head and every one of its forty rings leaves a heap of its own where it dies, each less than a tile from the last. The heaps are meant to
+stand in one another: together they are the broken animal. That is about 1,500 quads for one that was killed. A stomper leaves one shell. The living
+stomper is not drawn yet; its shell says what it must be: a sea urchin on five long spines.
+
 ## Ores and wells
 
 Eight ores and four wells. An ore is one repeating drawing of 8 by 8 tiles in six steps, laid level a quarter of a pixel

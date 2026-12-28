@@ -496,7 +496,7 @@ for key, caption in (("crude-oil", "Tar seep: a black pool skinned over, a crust
          notes="Leave its `near` part out while a machine stands on it. Its drawing reaches a quarter of a tile past the footprint.")
 
 # ---- rocks --------------------------------------------------------------------------------
-STANDS = dict(rule="wild", turns=16, scale=(.88, 1.14))
+LIES = dict(rule="wild", turns=16, scale=(.88, 1.14))
 for key, size, looks, caption in (
         ("big-rock", (2, 2), 3, "Grey field stone, broken along its joints; lichen on top, dust at the foot"),
         ("huge-rock", (3, 3), 3, "The same, bigger: a block and what came off it"),
@@ -515,8 +515,16 @@ for key, size, looks, caption in (
         ("copper-stromatolite", (1, 1), 3, "The same with copper in it, blue-green"),
         ("lithium-iceberg-big", (2, 2), 2, "Ice pushed up and broken, salt dried on top"),
         ("lithium-iceberg-huge", (4, 3), 2, "The same, four blocks together")):
-    item(key, "rocks", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(STANDS, looks=looks), leafy=True,
+    item(key, "rocks", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(LIES, looks=looks), leafy=True,
          attach={"mouth": "smoke or steam may rise here"} if "chimney" in key else None)
+for key, size, looks, caption in (
+        ("small-demolisher-corpse", (4, 4), 3, "A broken ring: slabs of its back, fallen in on the rock it had swallowed"),
+        ("medium-demolisher-corpse", (6, 6), 3, "The same, a boss on each slab"),
+        ("big-demolisher-corpse", (7, 7), 3, "The same, its horn beside it"),
+        ("small-stomper-shell", (4, 3), 2, "A sea urchin's empty shell, five rows of knobs, one side stove in"),
+        ("medium-stomper-shell", (5, 4), 2, "The same, taller than a man, a spine beside it"),
+        ("big-stomper-shell", (7, 6), 2, "The same, as big as a hut, three spines beside it")):
+    item(key, "remains", size, MIDDLE, DECIDED, caption, shapes={v: "look %d" % (v + 1) for v in range(looks)}, laid=dict(LIES, looks=looks), leafy=True)
 CLIFFS = {s + 8 * v: n + (", other look" if v else "") for v in range(2) for s, n in enumerate(("straight", "turning left", "turning right", "beginning", "ending", "alone")) if v == 0 or s == 0}
 for key, caption in (
         ("cliff-vulcanus", "Basalt columns, the front rank highest, a lower one behind and stumps at the foot"),

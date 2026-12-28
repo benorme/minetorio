@@ -5290,6 +5290,60 @@
    "n": 588,
    "sheet": "sheet-41",
    "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-demolisher-corpse",
+   "family": "Remains",
+   "status": "decided",
+   "design": "decided",
+   "n": 589,
+   "sheet": "sheet-42",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-demolisher-corpse",
+   "family": "Remains",
+   "status": "decided",
+   "design": "decided",
+   "n": 590,
+   "sheet": "sheet-42",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-demolisher-corpse",
+   "family": "Remains",
+   "status": "decided",
+   "design": "decided",
+   "n": 591,
+   "sheet": "sheet-42",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "small-stomper-shell",
+   "family": "Remains",
+   "status": "decided",
+   "design": "decided",
+   "n": 592,
+   "sheet": "sheet-42",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "medium-stomper-shell",
+   "family": "Remains",
+   "status": "decided",
+   "design": "decided",
+   "n": 593,
+   "sheet": "sheet-42",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-stomper-shell",
+   "family": "Remains",
+   "status": "decided",
+   "design": "decided",
+   "n": 594,
+   "sheet": "sheet-42",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -9049,6 +9103,42 @@
    "sheet": 41,
    "slug": "decided",
    "key": "water-cane"
+  },
+  {
+   "n": 589,
+   "sheet": 42,
+   "slug": "decided",
+   "key": "small-demolisher-corpse"
+  },
+  {
+   "n": 590,
+   "sheet": 42,
+   "slug": "decided",
+   "key": "medium-demolisher-corpse"
+  },
+  {
+   "n": 591,
+   "sheet": 42,
+   "slug": "decided",
+   "key": "big-demolisher-corpse"
+  },
+  {
+   "n": 592,
+   "sheet": 42,
+   "slug": "decided",
+   "key": "small-stomper-shell"
+  },
+  {
+   "n": 593,
+   "sheet": 42,
+   "slug": "decided",
+   "key": "medium-stomper-shell"
+  },
+  {
+   "n": 594,
+   "sheet": 42,
+   "slug": "decided",
+   "key": "big-stomper-shell"
   }
  ]
 }

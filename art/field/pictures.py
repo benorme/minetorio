@@ -327,6 +327,30 @@ def fulgora(lib, w, x=0, z=0, eyes=((0, 2, 0, 0, 0, 60),), reach=64):
     return stack(*(s.eye(w, round(w * .5), e[:3], *e[3:]) for e in eyes))
 
 
+def fallen(lib, w, h=1100):
+    """A dead demolisher, every ring of it a heap on its winding way, and a living one behind; a stomper's shells in the swamp."""
+    s = Scene(lib).ground(ash, -72, -72, 72, 80)
+    k, x, z, gone = .5, -11.0, -4.0, 0.0
+    for i in range(41):
+        t = i / 39
+        own = k * (.66 + .82 * min(1, (i + 2) / 6) * max(0, 1 - t) ** .8) if i < 40 else .64 * k
+        a = -1.35 + .5 * math.sin(gone / 4.5)
+        s.put("small-demolisher-corpse", x, z, int(3 * h01(i, 1, 90)), 16 * h01(i, 2, 90), .88 + .26 * h01(i, 3, 90))
+        x, z, gone = x - math.sin(a) * own, z + math.cos(a) * own, gone + own
+    crawler(s, "small", (-3, -17), -1.2, travel=1.3)
+    for n, x, z, v, d in (("medium", 15, -7.5, 0, 3), ("big", 25, -14, 1, 12)):
+        s.put(n + "-demolisher-corpse", x, z, v, d, 1)
+    s.person(-1.5, 1.5)
+    a = looking(s, w, round(h * .62), (-6, 5.5, 9), (2.2, 1.4, -5), 34, 999)
+    s = Scene(lib).ground(lambda x, z: "water_still" if noise(x, z, 8, 41) > .66 else "moss_block" if noise(x, z, 7, 5) > .42 else "mud", -64, -72, 64, 24)
+    for key, x, z, v, d in (("small-stomper-shell", -5.5, -3, 0, 14.5), ("medium-stomper-shell", 1.5, -6, 1, 1), ("big-stomper-shell", 11, -11, 0, 15.5)):
+        s.put(key, x, z, v, d, 1)
+    for i, (key, x, z) in enumerate((("cuttlepop", -13, -12), ("stingfrond", -3.5, -14), ("stingfrond", 5, -16), ("hairyclubnub", -8, -21), ("cuttlepop", 20, -20), ("slipstack", -10, -5), ("sunnycomb", 6.4, -4.4), ("teflilly", 17, -6), ("hairyclubnub", 12, -26), ("cuttlepop", 0, -27))):
+        s.put(key, x, z, 0, 3 * i, 1)
+    s.person(-2, .4)
+    return stack(a, looking(s, w, round(h * .55), (-1.5, 3.4, 8), (2.4, 2.6, -8), 32, 999))
+
+
 def stony(lib, w):
     """Rocks and cliffs beside machines: green country, Vulcanus as it is in the save, and Fulgora."""
     s = Scene(lib).ground(lambda x, z: "coarse_dirt" if abs(x) < 7 and -6 < z < 1 else "grass_block_top", -64, -72, 64, 24)
@@ -632,5 +656,5 @@ def belt(lib, w, h=1150):
     return labelled(im, [(w / 2, 28, "%d asteroids: %s quads drawn with the platform" % (len(put), format(s.drawn, ",")))], 26)
 
 
-PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, swamp, ore, well, side_by_side, mine, rock, cliff, crater, stony, fish, lake, ruin, fulgora, crash,
+PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, swamp, ore, well, side_by_side, mine, rock, cliff, crater, stony, fallen, fish, lake, ruin, fulgora, crash,
                                       creature, sizes, outlines, poses, swarm, animal, rings, colony, asteroid, rocks, belt)}
