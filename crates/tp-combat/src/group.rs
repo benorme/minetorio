@@ -26,7 +26,6 @@ impl Combat {
             places: 0,
             raids: 0,
             members: vec![],
-            busy: 0,
             idle: 0,
         })
     }
@@ -67,7 +66,7 @@ impl Combat {
         self.groups[g].places += 1;
         sorted_insert(&mut self.groups[g].members, c);
         self.creatures[c].group = g;
-        self.creatures[c].slot = slot;
+        self.creatures[c].seat = seat(g, slot, self.tuning.spacing, self.tuning.scatter);
         self.set_state(c, State::March);
     }
     pub(crate) fn leave_nest(&mut self, c: u32) {
@@ -86,7 +85,7 @@ impl Combat {
             sorted_remove(&mut self.groups[g].members, c);
         }
     }
-    /// Adds a member to, or takes it from, the group's counters.
+    /// Adds a member to, or takes it from, those of the group that have nothing to do.
     pub(crate) fn count_in_group(&mut self, c: u32, by: i32) {
         let Some(&Creature { group, state, .. }) = self.creatures.get(c) else { return };
         if group == NIL {
@@ -94,7 +93,6 @@ impl Combat {
         }
         let g = &mut self.groups[group];
         let s = State::from_u8(state).unwrap();
-        g.busy = g.busy.wrapping_add_signed(by * s.busy() as i32);
         g.idle = g.idle.wrapping_add_signed(by * (s == State::Halt && g.phase == Phase::Hunt as u8) as i32);
     }
 
@@ -131,9 +129,6 @@ impl Combat {
                     if self.may_set_off() {
                         self.head_home(g, rng, q);
                     }
-                    return;
-                }
-                if group.busy as usize * 256 > n * tun.busy_share as usize {
                     return;
                 }
                 let sum = group.frac + group.speed;

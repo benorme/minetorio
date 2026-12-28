@@ -22,7 +22,11 @@ pub mod class {
     pub const MILITARY: u8 = 2;
     pub const STRUCTURE: u8 = 4;
     pub const NEST: u8 = 8;
-    pub const ALL: u8 = 15;
+    /// Walls and gates. Nobody goes for one, but whoever finds one in the way attacks it.
+    pub const BARRIER: u8 = 16;
+    pub const ALL: u8 = 31;
+    /// How many there are.
+    pub const COUNT: u8 = 5;
 }
 
 macro_rules! spec_id {
@@ -98,8 +102,6 @@ record! {
         pub range: u32,
         /// Between centres.
         pub min_range: u32,
-        /// Creatures walk up to somewhere between this and `range`; zero: to `range`.
-        pub approach: u32,
         /// [`RangeMode`] as a number.
         pub mode: u8,
         /// Bits of [`class`].
@@ -131,7 +133,6 @@ impl Default for Attack {
             category: 0,
             range: 0,
             min_range: 0,
-            approach: 0,
             mode: RangeMode::BoxToBox as u8,
             mask: class::ALL,
             cooldown: 60 * CLOCK_ONE,

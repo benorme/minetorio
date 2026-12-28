@@ -25,7 +25,7 @@ fn body(hp: u64, half: i32, class: u8, group: u16) -> BodySpec {
 pub fn add(mut p: Prototypes) -> Prototypes {
     let hit = |kind, amount: u64, radius| Hit { kind, amount: amount * HP, radius, reckless: false };
     let shot = |hits: Vec<Hit>| ShotSpec { hits, ..Default::default() };
-    let wall = BodySpec { blocks: true, leaves: 1, ..body(150, 120, class::STRUCTURE, 1) };
+    let wall = BodySpec { blocks: true, leaves: 1, ..body(150, 120, class::BARRIER, 1) };
     let machine = BodySpec { blocks: true, ..body(200, 370, class::STRUCTURE, 2) };
     let bodies = vec![
         wall.clone(),

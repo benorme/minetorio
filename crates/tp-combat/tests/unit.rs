@@ -97,6 +97,72 @@ fn a_wall_is_breached() {
     assert!(count(&effects, |e| matches!(e, Effect::Died { tag: 77, leaves: 6, kind: Kind::Structure, .. })) == 1);
 }
 
+/// A wall across the way of a raid. Spitters press against it like the others,
+/// as the turret behind it is too far away; one in range they spit at from there.
+#[test]
+fn creatures_stop_where_their_box_meets_a_wall() {
+    for (spec, half, range) in [(NIPPER, 50, 130), (GNASHER, 80, 260), (HURLER, 70, 12 * FX)] {
+        for behind in [20, 6] {
+            let mut w = world(|_| ());
+            for y in -30..30 {
+                w.c.add_structure(WALL, S, US, Pos::new(128, y * 256 + 128), 0);
+            }
+            // Without rounds.
+            let t = w.c.add_turret(POPPER, S, US, Pos::new(behind * 256, 0), 0, WORLD_CLOCK, 9);
+            let who = w.c.add_creature(spec, S, HIVE, at(-25, 0), None);
+            w.c.restore_group(&[who], at(-25, 0), Some(Pos::new(3, 0)), false);
+            while w.c.creature(who).unwrap().state != State::Strike {
+                w.tick();
+            }
+            let c = w.c.creature(who).unwrap();
+            let gap = behind * 256 - 200 - half - c.pos.x;
+            if spec == HURLER && behind == 6 {
+                assert_eq!(c.target, Some(t));
+                assert!(gap <= range && gap > range - 60, "{gap}");
+            } else {
+                // The wall's own box begins 28 units inside its tile, a real one's 54.
+                assert_ne!(c.target, Some(t));
+                assert_eq!(c.pos.x, -1 - (half - 54).max(0), "{spec:?}");
+            }
+        }
+    }
+}
+
+/// With the turret near, one goes through the first gap; with it far off he
+/// first takes the wall down for seven tiles to either side, and no more of it.
+#[test]
+fn a_wall_holds_up_a_raid() {
+    for (behind, most) in [(9, 1), (19, 15)] {
+        let mut w = world(|_| ());
+        for y in -30..30 {
+            w.c.add_structure(WALL, S, US, Pos::new(128, y * 256 + 128), 0);
+        }
+        let t = w.c.add_turret(POPPER, S, US, Pos::new(behind * 256, 0), 0, WORLD_CLOCK, 9);
+        let who = w.c.add_creature(GNASHER, S, HIVE, at(-25, 0), None);
+        w.c.restore_group(&[who], at(-25, 0), Some(Pos::new(3, 0)), false);
+        let mut fallen = 0;
+        while w.c.creature(who).unwrap().target != Some(t) || w.c.creature(who).unwrap().state != State::Strike {
+            fallen += count(&w.tick(), |e| matches!(e, Effect::Died { leaves: 5, .. }));
+        }
+        assert_eq!(fallen, most, "a turret {behind} tiles away");
+    }
+}
+
+/// Everybody has a place of his own, and no two are alike.
+#[test]
+fn a_raid_marches_loosely() {
+    let mut w = world(|d| d.tuning.path_radius = 40);
+    let all: Vec<BodyId> = (0..60).map(|i| w.c.add_creature([NIPPER, GNASHER][i as usize % 2], S, HIVE, at(-400 + i % 8, i / 8), None)).collect();
+    w.c.add_structure(MACHINE, S, US, at(400, 0), 0);
+    w.c.restore_group(&all, at(-400, 0), Some(Pos::new(12, 0)), false);
+    w.run(1500);
+    let p: Vec<Pos> = all.iter().map(|&b| w.c.creature(b).unwrap().pos).collect();
+    let mut near: Vec<i32> = (0..60).map(|i| (0..60).filter(|j| *j != i).map(|j| ((p[i].x - p[j].x) as f64).hypot((p[i].y - p[j].y) as f64) as i32).min().unwrap()).collect();
+    near.sort_unstable();
+    assert!(p.iter().all(|p| p.x > at(-300, 0).x && p.x < at(300, 0).x), "on its way: {:?}", p[0]);
+    assert!(near[0] > FX && (near[30] - 22 * FX / 10).abs() < FX / 4 && near[54] > near[6] + FX / 2, "{near:?}");
+}
+
 #[test]
 fn turrets_run_out_of_ammunition() {
     let mut w = world(|_| ());

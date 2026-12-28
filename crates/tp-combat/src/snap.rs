@@ -153,7 +153,7 @@ impl Combat {
         let built = |c: &Choice| (c.spec as usize) < if c.turret { self.turret_specs.len() } else { self.nest_specs.len() };
         need(self.forces.len() == MAX_FORCES, "forces")?;
         need(self.tuning.look_ticks > 0 && self.tuning.path_radius > 0, "tuning")?;
-        need(self.body_specs.iter().all(|s| s.health > 0 && s.class.is_power_of_two() && s.class <= class::NEST), "body spec")?;
+        need(self.body_specs.iter().all(|s| s.health > 0 && s.class.is_power_of_two() && s.class <= class::BARRIER), "body spec")?;
         need(self.shot_specs.iter().all(|s| patch(s.patch) && patch(s.sticker)), "shot spec")?;
         need(self.patch_specs.iter().all(|s| s.interval > 0), "patch spec")?;
         need(self.ammo_specs.iter().all(|s| shot(s.shot)), "ammo spec")?;
