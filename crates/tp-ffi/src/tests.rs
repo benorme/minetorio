@@ -684,10 +684,14 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     let mut rush = ents.iter().find(|e| e.0 == "slatway").unwrap().1.clone();
     rush.data = EntityData::Belt { kind: 0, speed: 32, max_distance: 0 };
     ents.push(("yard-rush".into(), rush));
+    // Named as in the original, so that it is drawn as one and joins its neighbours; and like there it has no direction.
+    let mut wall = ents.iter().find(|e| e.0 == "crate").unwrap().1.clone();
+    (wall.data, wall.turns) = (EntityData::Wall {}, false);
+    ents.push(("stone-wall".into(), wall));
     ents.sort_by(|a, b| a.0.cmp(&b.0));
     let mut items = rows(&p.items);
     let first = items.len();
-    for (i, name) in ["bench-mid", "crate", "kiln", "slatway", "trough", "vault"].iter().enumerate() {
+    for (i, name) in ["bench-mid", "crate", "kiln", "slatway", "trough", "vault", "claw", "stone-wall"].iter().enumerate() {
         let at = ents.iter().position(|e| e.0 == *name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
         ents[at].1.mined = vec![(ItemId((first + i) as u16), 1)];
