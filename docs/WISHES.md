@@ -47,6 +47,13 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 | 20 | Minecraft's toolbar stays, and can do all that the original's can | not begun |
 | 21 | The small map at the top right, with the original's option buttons by it | not begun; goes before map mode (6) |
 
+## Opening and starting worlds (asked for 2026-12-28, wanted in the next version to play)
+
+| # | Wish | State |
+|---|---|---|
+| 26 | **Choose a Factorio save in the game and copy it over**, without typing paths. The screen makes plain what is a Factorio save (never changed, only read) and what has been copied into Minetorio, when, and whether the save has been played on since. "I don't want to edit my actual factorio world" | begun, `land/worlds` |
+| 27 | **Minecraft's own screens for opening and starting a world know Minetorio**: a copy of a Factorio save; flat, with land as Factorio makes it; Minecraft's land with ore fields; plain Minecraft. The list of worlds says of each which it is | begun with 26; the kinds of land are `land/factory-map` and `land/ore-fields` |
+
 ## Ground
 
 | # | Wish | State |
