@@ -9,6 +9,7 @@ import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.GalleryGenerator;
+import dev.throughput.world.GroundBlock;
 import dev.throughput.world.OreBlock;
 import dev.throughput.world.PartBlock;
 import dev.throughput.world.Scale;
@@ -99,7 +100,7 @@ public final class Throughput implements ModInitializer {
 	}
 
 	private static Block ground(String name, MapColor color) {
-		return block("ground_" + name, Block::new, -1, BlockBehaviour.Properties.of().mapColor(color));
+		return block("ground_" + name, GroundBlock::new, -1, BlockBehaviour.Properties.of().mapColor(color));
 	}
 
 	private static Block block(String name, Function<BlockBehaviour.Properties, Block> make, float hardness, BlockBehaviour.Properties props) {

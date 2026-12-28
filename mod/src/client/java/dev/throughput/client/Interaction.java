@@ -275,7 +275,8 @@ public final class Interaction {
 		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
 
 		if (p == null) {
-			return true;
+			// What is about to be built has an outline of its own.
+			return ghost(mc) == null;
 		}
 
 		Vec3 cam = context.levelState().cameraRenderState.pos;
