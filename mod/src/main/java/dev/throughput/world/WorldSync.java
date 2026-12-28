@@ -57,6 +57,8 @@ public final class WorldSync {
 	private final BlockState[] column = new BlockState[Volume.LEVELS];
 	/** While this puts blocks right, their changes need no putting right. */
 	private boolean busy;
+	/** Whether there is anything in those lists, so that a tick in which nothing happened looks at none of them. */
+	private boolean waiting;
 
 	public WorldSync(MinecraftServer server, SimHost host) {
 		this.server = server;
@@ -69,16 +71,21 @@ public final class WorldSync {
 		}
 	}
 
+	private void mark(int surface, long chunk) {
+		this.dirty.get(surface).add(chunk);
+		this.waiting = true;
+	}
+
 	/** Told of every chunk that loads, in any world. */
 	public void loaded(ServerLevel level, ChunkPos pos) {
 		int own = Surfaces.of(level);
 
 		if (own >= 0) {
-			this.dirty.get(own).add(pos.pack());
+			mark(own, pos.pack());
 		}
 
 		for (Surfaces.Sheet s : Surfaces.in(level)) {
-			this.dirty.get(s.surface()).add(pos.pack());
+			mark(s.surface(), pos.pack());
 		}
 	}
 
@@ -109,7 +116,7 @@ public final class WorldSync {
 
 		for (int cz = Scale.gameChunk(z); cz <= Scale.gameChunk(z + depth - 1); cz++) {
 			for (int cx = Scale.gameChunk(x); cx <= Scale.gameChunk(x + width - 1); cx++) {
-				this.dirty.get(surface).add(ChunkPos.pack(cx, cz));
+				mark(surface, ChunkPos.pack(cx, cz));
 			}
 		}
 	}
@@ -144,7 +151,7 @@ public final class WorldSync {
 		}
 
 		if (!this.busy && up >= 0 && up < Volume.LEVELS && (Obstacles.ours(old) || now.isAir() && wanted(s.surface(), pos, up))) {
-			this.dirty.get(s.surface()).add(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
+			mark(s.surface(), ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
 		}
 	}
 
@@ -161,11 +168,12 @@ public final class WorldSync {
 
 		// A machine that something else has taken the place of comes back, and so does ore when the ground is cleared.
 		if (up >= 0 && up < Volume.LEVELS && (Obstacles.ours(old) || now.isAir() && wanted(surface, pos, up))) {
-			this.dirty.get(surface).add(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
+			mark(surface, ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
 		}
 
 		if (pos.getY() >= Terrain.SOIL_Y && pos.getY() <= Surfaces.GROUND_Y && (now.isAir() || !now.getFluidState().isEmpty() && !now.getFluidState().isSource())) {
 			this.emptied.get(surface).add(pos.asLong());
+			this.waiting = true;
 		}
 	}
 
@@ -178,6 +186,8 @@ public final class WorldSync {
 
 	/** Has the sim told how things stand on a rectangle of tiles. */
 	public void touch(int surface, int x, int z, int width, int depth) {
+		this.waiting = true;
+
 		for (int i = 0; i < width * depth; i++) {
 			this.touched.get(surface).add(ChunkPos.pack(x + i % width, z + i / width));
 		}
@@ -292,6 +302,11 @@ public final class WorldSync {
 	}
 
 	public void flush() {
+		if (!this.waiting) {
+			return;
+		}
+
+		this.waiting = false;
 		this.busy = true;
 
 		try {
@@ -330,6 +345,7 @@ public final class WorldSync {
 				}
 			}
 
+			this.waiting |= !this.dirty.get(surface).isEmpty();
 			tell(surface);
 		}
 	}
