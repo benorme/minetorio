@@ -39,6 +39,9 @@ pub struct Trace {
     pub frames: Vec<Frame>,
     /// Compared; everything else is overwritten.
     closed: BTreeSet<u64>,
+    /// Arms that hand over on bare ground. What feeds the first of them is not
+    /// in the recording, so only single steps can be compared.
+    handing: BTreeSet<u64>,
 }
 
 fn int(v: &Value) -> i64 {
@@ -57,6 +60,75 @@ impl Drop for Trace {
     }
 }
 
+fn tile(at: (i64, i64)) -> (i64, i64) {
+    (at.0.div_euclid(256), at.1.div_euclid(256))
+}
+fn tiles(b: &Value) -> Vec<(i64, i64)> {
+    let b: Vec<i64> = b.as_array().map_or(vec![], |b| b.iter().map(int).collect());
+    let [x0, y0, x1, y1] = b[..] else { return vec![] };
+    let (lo, hi) = (tile((x0, y0)), tile((x1 - 1, y1 - 1)));
+    (lo.0..=hi.0).flat_map(|x| (lo.1..=hi.1).map(move |y| (x, y))).collect()
+}
+
+/// Tiles of a recording on which an item could lie: shown, and nothing there.
+struct Dry { area: Vec<i64>, taken: BTreeSet<(i64, i64)> }
+impl Dry {
+    fn has(&self, (x, y): (i64, i64)) -> bool {
+        let b = &self.area;
+        (b[0]..b[2]).contains(&x) && (b[1]..b[3]).contains(&y) && !self.taken.contains(&(x, y))
+    }
+    /// The same as tiles of a bundle, with water under everything the replay
+    /// leaves out and all around. `ours` is where its entities stand.
+    fn ground(&self, ours: &BTreeSet<(i64, i64)>) -> String {
+        let mut out = String::new();
+        let b = &self.area;
+        for cy in b[1].div_euclid(32) - 1..=b[3].div_euclid(32) + 1 {
+            for cx in b[0].div_euclid(32) - 1..=b[2].div_euclid(32) + 1 {
+                let at = |i: i64| (cx * 32 + i % 32, cy * 32 + i / 32);
+                let row: Vec<u8> = (0..1024).map(|i| (!self.has(at(i)) && !ours.contains(&at(i))) as u8).collect();
+                out += &json!({ "cx": cx, "cy": cy, "palette": ["grass-1", "water"], "tiles": row }).to_string();
+                out.push('\n');
+            }
+        }
+        out
+    }
+}
+
+/// Arms that lay down where others pick up, and what lies there in every frame.
+/// Recordings do not show items on the ground, but every hand in every tick: an
+/// item more in one is an item less there. Puts the items into `raw`.
+fn hand_overs(frames: &[Frame], raw: &mut [Vec<String>], dry: &Dry) -> BTreeSet<u64> {
+    let arms = || frames[0].iter().filter(|(_, v)| text(v, "type") == "inserter");
+    let mut handing = BTreeSet::new();
+    for (giver, g) in arms().filter(|(_, v)| v["drop_target"].is_null() && dry.has(tile(xy(&v["drop_position"])))) {
+        let at = &g["drop_position"];
+        let takers: Vec<u64> = arms().filter(|(_, v)| tile(xy(&v["pickup_position"])) == tile(xy(at))).map(|(id, _)| *id).collect();
+        if takers.is_empty() {
+            continue;
+        }
+        let change = |id: &u64, t: usize| held(&frames[t][id]) - held(&frames[t - 1][id]);
+        let mut lies = (text(g, "status") == "waiting_for_space_in_destination") as i64;
+        let mut name = g["held_stack"].clone();
+        for t in 0..frames.len() {
+            if t > 0 {
+                lies += (-change(giver, t)).max(0) - takers.iter().map(|k| change(k, t).max(0)).sum::<i64>();
+            }
+            assert!((0..=1).contains(&lies), "arm {giver}, frame {t}: {lies} on the ground");
+            let hand = &frames[t][giver]["held_stack"];
+            if !hand.is_null() {
+                name = hand.clone();
+            }
+            if lies == 1 {
+                name["count"] = json!(1);
+                raw[t].push(json!({ "name": "item-on-ground", "type": "item-entity", "x": at["x"], "y": at["y"], "stack": name }).to_string());
+            }
+        }
+        handing.insert(*giver);
+        handing.extend(takers);
+    }
+    handing
+}
+
 impl Trace {
     pub fn open(name: &str, most: usize) -> Option<Trace> {
         let root = exports()?;
@@ -68,6 +140,8 @@ impl Trace {
         let json_of = |p: PathBuf| -> Value { serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap() };
         let manifest = json_of(root.join(name).join("manifest.json"));
         let (mut raw, mut frames): (Vec<Vec<String>>, Vec<Frame>) = (vec![], vec![]);
+        // Boxes of what the replay leaves out, such as track and poles.
+        let mut left_out: Vec<Value> = vec![];
         let mut tick = 0;
         for l in BufReader::with_capacity(1 << 20, std::fs::File::open(file).unwrap()).lines() {
             let l = l.unwrap();
@@ -83,6 +157,8 @@ impl Trace {
             if KEPT.contains(&text(&v, "type")) {
                 raw.last_mut().unwrap().push(l);
                 frames.last_mut().unwrap().insert(v["id"].as_u64().unwrap(), v);
+            } else if frames.len() == 1 {
+                left_out.push(v["box"].clone());
             }
         }
 
@@ -113,6 +189,10 @@ impl Trace {
         std::fs::copy(from.join("surface.json"), folder.join("surface.json")).unwrap();
         let bx: Vec<i64> = manifest["box"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
         let first = &frames[0];
+        let ours: BTreeSet<_> = first.values().flat_map(|v| tiles(&v["box"])).collect();
+        let dry = Dry { area: bx.clone(), taken: left_out.iter().flat_map(tiles).chain(ours.iter().copied()).collect() };
+        std::fs::write(folder.join("tiles.jsonl"), dry.ground(&ours)).unwrap();
+        let handing = hand_overs(&frames, &mut raw, &dry);
         let mut ore = String::new();
         if first.values().any(|v| text(v, "type") == "mining-drill") {
             for l in std::fs::read_to_string(from.join("resources.jsonl")).unwrap().lines() {
@@ -182,8 +262,9 @@ impl Trace {
                     if is_belt(v) {
                         continue;
                     }
-                    // One with bare ground at its other end does nothing.
-                    let idle = end(a, "pickup_target").is_null() || end(a, "drop_target").is_null();
+                    // One with nothing at its other end does nothing, unless it
+                    // hands over there.
+                    let idle = !handing.contains(id) && (end(a, "pickup_target").is_null() || end(a, "drop_target").is_null());
                     if !closed.contains(id) && !idle {
                         closed.remove(&unit);
                     }
@@ -196,7 +277,7 @@ impl Trace {
                 break;
             }
         }
-        Some(Trace { name: name.into(), bundle, dir, raw, frames, closed })
+        Some(Trace { name: name.into(), bundle, dir, raw, frames, closed, handing })
     }
 
     /// The world as recorded at frame `t`.
@@ -426,6 +507,15 @@ impl<'t> Follow<'t> {
         }
     }
 
+    /// The arms that hand over on bare ground, but for one that fetches more.
+    pub fn compare_handing(&self, t: usize, out: &mut Report) {
+        for unit in &self.t.handing {
+            let (Some(v), Some(id)) = (self.t.frames[t].get(unit), self.i.entity(*unit)) else { continue };
+            if !v["drop_target"].is_null() || held(&self.t.frames[t - 1][unit]) > 0 {
+                self.arm(t, id, v, out);
+            }
+        }
+    }
     pub fn compare(&self, t: usize, out: &mut Report) {
         for unit in &self.t.closed {
             let (Some(v), Some(id)) = (self.t.frames[t].get(unit), self.i.entity(*unit)) else { continue };
@@ -456,6 +546,7 @@ impl<'t> Follow<'t> {
     fn arm(&self, t: usize, id: EntityId, v: &Value, out: &mut Report) {
         let first = &self.t.frames[0];
         let kind = |k: &str| match v[k].as_u64().and_then(|u| first.get(&u)) {
+            None if v[k].is_null() && self.t.handing.contains(&v["id"].as_u64().unwrap()) => "ground",
             None => "none",
             Some(x) if is_belt(x) => "belt",
             Some(x) if text(x, "type").contains("container") => "chest",
@@ -559,6 +650,7 @@ pub fn stepwise(t: &Trace, every: usize) -> Report {
         let mut f = Follow::new(t, k);
         f.step(k);
         f.compare(k + 1, &mut r);
+        f.compare_handing(k + 1, &mut r);
     }
     r
 }
