@@ -40,7 +40,7 @@ def rubble(c, look, seed, n, r0, r1, size=5.0):
     return out
 
 
-GREY = stone_look("greystone", 6, cracks=.035, cover=("crust", .36), foot=("turf", 2.6))
+GREY = stone_look("greystone", 6, cracks=.035, cover=("crust", .36), foot=("greystone", 2.6))
 
 
 def field(big):
