@@ -10,7 +10,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
@@ -33,14 +35,17 @@ public final class FarLandClientTest implements FabricClientGameTest {
 	}
 
 	private static final Spot[] SPOTS = {
-		new Spot("vulcanus-low", "vulcanus", 120, 70, 38, 180, 18),
-		new Spot("vulcanus-above", "vulcanus", 120, 130, 38, 180, 25),
-		new Spot("fulgora-low", "fulgora", -840, 70, 164, 180, 18),
-		new Spot("platform", "platform-1", -24, 100, 64, 180, 50),
+		new Spot("vulcanus-low", "vulcanus", 240, 75, 76, 180, 18),
+		new Spot("vulcanus-above", "vulcanus", 240, 135, 128, 180, 25),
+		new Spot("vulcanus-rocks", "vulcanus", -1140, 75, 854, 180, 28),
+		new Spot("fulgora-low", "fulgora", -1680, 75, 328, 180, 18),
+		new Spot("platform", "platform-1", -48, 135, 128, 180, 40),
 		new Spot("nauvis-above", "nauvis", 0, 140, 0, 180, 15),
-	};
-	private ClientGameTestContext context;
+		new Spot("nauvis-lake", "nauvis", -2374, 62, 764, 180, 5),
+	};	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
+	/** All of it is looked at before it fails. */
+	private final List<String> wrong = new ArrayList<>();
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
@@ -63,6 +68,7 @@ public final class FarLandClientTest implements FabricClientGameTest {
 			file = g.getServer().computeOnServer(s -> s.getWorldPath(LevelResource.ROOT).resolve("throughput").resolve("core.tps"));
 			command("gamemode spectator @a");
 			command("throughput open " + factory);
+			context.runOnClient(mc -> mc.gui.hud.toggle());
 			context.waitTicks(20);
 			Map<String, Double> blue = new TreeMap<>();
 
@@ -78,15 +84,19 @@ public final class FarLandClientTest implements FabricClientGameTest {
 				}
 			}
 
+			context.runOnClient(mc -> mc.gui.hud.toggle());
 			Throughput.LOG.info("FAR share of the picture that is the blue of water, at most: {}", blue);
 
-			// Nothing on these planets has that colour, nor anything in space.
-			for (String s : new String[] {"vulcanus-low", "vulcanus-above", "platform"}) {
-				check(blue.get(s) < 0.0005, "no sea on " + s + ", and not " + blue.get(s) + " of the picture");
+			// Nothing on Vulcanus has that colour, nor anything in space.
+			for (String s : new String[] {"vulcanus-low", "vulcanus-above", "vulcanus-rocks", "platform"}) {
+				if (blue.get(s) >= 0.0005) {
+					this.wrong.add(String.format(Locale.ROOT, "%s: %.2f %% of the picture is sea", s, blue.get(s) * 100));
+				}
 			}
 		}
 
 		unreadable(save, file, factory);
+		check(this.wrong.isEmpty(), String.join("; ", this.wrong));
 		Throughput.LOG.info("FAR all well");
 	}
 
@@ -123,16 +133,16 @@ public final class FarLandClientTest implements FabricClientGameTest {
 			try (TestSingleplayerContext g = save.open()) {
 				this.game = g;
 				this.context.waitTicks(40);
-				check(g.getServer().computeOnServer(s -> SimHost.active() == null), "a factory of another version must not run");
+				expect(g.getServer().computeOnServer(s -> SimHost.active() == null), "a factory of another version must not run");
 				String why = g.getServer().computeOnServer(s -> SimHost.unopened());
-				check(why != null && why.contains("another version"), "and why is said: " + why);
+				expect(why != null && why.contains("another version"), "and why is said: " + why);
 				this.context.takeScreenshot(TestScreenshotOptions.of("far-unreadable").withSize(1600, 900));
 				command("throughput open " + factory);
 				this.context.waitTicks(20);
-				check(g.getServer().computeOnServer(s -> SimHost.active() == null), "nor may another take its place");
+				expect(g.getServer().computeOnServer(s -> SimHost.active() == null), "nor may another take its place");
 			}
 
-			check(Arrays.equals(bytes, Files.readAllBytes(file)), "the save must be left as it was");
+			expect(Arrays.equals(bytes, Files.readAllBytes(file)), "the save must be left as it was");
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
@@ -140,6 +150,12 @@ public final class FarLandClientTest implements FabricClientGameTest {
 
 	private void command(String line) {
 		this.game.getServer().runCommand(line);
+	}
+
+	private void expect(boolean is, String what) {
+		if (!is) {
+			this.wrong.add(what);
+		}
 	}
 
 	private static void check(boolean is, String what) {
