@@ -14,6 +14,7 @@ use tp_sim::rail_view::TrainScan;
 use tp_sim::surface::TileRect;
 use tp_sim::testing::Driver;
 use tp_sim::*;
+use tp_sim::testing::PLAIN;
 
 const S: SurfaceId = SurfaceId(0);
 
@@ -44,12 +45,12 @@ impl Plan {
     fn act(&self, d: &mut Driver) {
         for l in &self.0 {
             let proto = d.world.protos().entity(&l.name).expect("known entity");
-            d.act(ActionKind::Build { surface: S, proto, pos: l.pos, dir: l.dir, quality: QualityId(0), force: ForceId(0) });
+            d.act(ActionKind::Build { surface: S, proto, pos: l.pos, dir: l.dir, quality: PLAIN, force: ForceId(0) });
         }
     }
     fn info(&self, l: &Laid, p: &Prototypes) -> EntityInfo {
         let proto = p.entity(&l.name).expect("known entity");
-        EntityInfo { pos: l.pos, proto, surface: S, dir: l.dir, quality: QualityId(0), force: ForceId(0) }
+        EntityInfo { pos: l.pos, proto, surface: S, dir: l.dir, quality: PLAIN, force: ForceId(0) }
     }
 }
 
@@ -442,7 +443,7 @@ fn building_by_hand_is_checked() {
     let mut d = yard(&p);
     let no = |d: &mut Driver, name: &str, x: i32, y: i32, dir: Dir| {
         let proto = d.world.protos().entity(name).unwrap();
-        d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x, y), dir, quality: QualityId(0), force: ForceId(0) });
+        d.act(ActionKind::Build { surface: S, proto, pos: Pos::new(x, y), dir, quality: PLAIN, force: ForceId(0) });
         d.run(1);
         let e = d.events();
         assert!(matches!(e[..], [Event::ActionRejected { .. }]), "{name}: {e:?}");
@@ -570,7 +571,7 @@ fn the_builder_and_the_player_build_the_same_railway() {
     let set = |name: &str| StopSetup { name: name.into(), limit: 1, priority: 50, enabled: true };
     b.stop_settings(halts[0], &set("pit"));
     b.stop_settings(halts[1], &set("mill"));
-    let stack = |n: &str, count| ItemStack { item: protos.item(n).unwrap(), quality: QualityId(0), count };
+    let stack = |n: &str, count| ItemStack { item: protos.item(n).unwrap(), quality: PLAIN, count };
     let mut fill = |e, r, n: &str, count: u32, size: u32| {
         for i in 0..count.div_ceil(size) {
             assert!(b.slot(e, r, i as u16, stack(n, size.min(count - i * size))));
@@ -662,7 +663,7 @@ fn parked_trains_cost_nothing() {
     let mut b = WorldBuilder::new(protos.clone(), 1);
     b.surface("", Pos::new(0, 0), Day::default());
     let info = |n: &str, pos, dir| EntityInfo {
-        pos, proto: protos.entity(n).unwrap(), surface: S, dir, quality: QualityId(0), force: ForceId(0),
+        pos, proto: protos.entity(n).unwrap(), surface: S, dir, quality: PLAIN, force: ForceId(0),
     };
     let mut all = vec![];
     for i in 0..2000 {
@@ -681,7 +682,7 @@ fn parked_trains_cost_nothing() {
             at_stop: Some((*all.last().unwrap(), 0, 0)),
             ..Default::default()
         });
-        b.slot(made.unwrap()[0], role::FUEL, 0, ItemStack { item: protos.item("peat-brick").unwrap(), quality: QualityId(0), count: 5 });
+        b.slot(made.unwrap()[0], role::FUEL, 0, ItemStack { item: protos.item("peat-brick").unwrap(), quality: PLAIN, count: 5 });
     }
     assert_eq!(b.ignored, 0);
     let mut w = b.finish();
@@ -750,7 +751,7 @@ fn wagons_answer_every_condition() {
     d.put(hauler, role::FUEL, "peat-brick", 60);
     let lump = d.world.protos().item("murk-lump").unwrap();
     let peat = d.world.protos().item("peat-brick").unwrap();
-    let q = QualityId(0);
+    let q = PLAIN;
     // Leaves "pit" when the condition holds; tells whether it does.
     let leaves = |d: &mut Driver, cond: WaitCond| {
         let mut e = d.resume(World::load(&d.world.save()).unwrap());
@@ -832,7 +833,7 @@ fn pumps_fill_and_empty_fluid_wagons() {
         b.stop_settings(halts[0], &set("pit"));
         b.stop_settings(halts[1], &set("mill"));
         for i in 0..2 {
-            b.slot(hauler, role::FUEL, i, ItemStack { item: protos.item("peat-brick").unwrap(), quality: QualityId(0), count: 50 });
+            b.slot(hauler, role::FUEL, i, ItemStack { item: protos.item("peat-brick").unwrap(), quality: PLAIN, count: 50 });
         }
         let records = vec![
             TrainRecord::stop("pit", vec![WaitFor::and(WaitCond::Full {})]),

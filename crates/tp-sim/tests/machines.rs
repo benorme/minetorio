@@ -92,6 +92,104 @@ fn filters_let_through_or_leave_alone() {
     assert_eq!((d.count(to, role::MAIN, "ash"), d.count(to, role::MAIN, "ratchet")), (5, 5));
 }
 
+/// Qualities are numbered by name, and what comes out of the ground has the
+/// plain one, whatever its number: no recipe for plain things takes another.
+#[test]
+fn what_is_mined_has_the_plain_quality() {
+    let mut d = Driver::new(t::protos());
+    let plain = d.world.protos().plain();
+    assert_ne!(plain, QualityId(0));
+    d.ore(0, 0, 5, 5, 1000);
+    // auger -> kiln -> arm -> bench -> arm -> bin
+    d.build_dir("auger", 2, 2, Dir::E);
+    d.build("kiln", 5, 3);
+    d.build_dir("claw", 7, 3, Dir::W);
+    d.build("bench-quick", 8, 2);
+    d.build_dir("claw", 11, 3, Dir::W);
+    d.build("bin", 12, 3);
+    d.run(1);
+    let (kiln, bench, bin) = (d.at(5, 3), d.at(8, 2), d.at(12, 3));
+    d.recipe(bench, "press-ratchet");
+    d.put(kiln, role::FUEL, "peat-brick", 50);
+    d.run(6000);
+    let got: Vec<ItemStack> = d.world.slots(bin, role::MAIN).unwrap().iter().map(|s| s.stack()).filter(|s| s.count > 0).collect();
+    assert!(got.iter().map(|s| s.count).sum::<u32>() > 5, "{got:?}");
+    assert!(got.iter().all(|s| s.quality == plain), "{got:?}");
+}
+
+/// Lava, or the space around a platform: an arm over it throws its whole hand
+/// away and has room for ever.
+#[test]
+fn an_arm_throws_where_the_ground_swallows() {
+    let mut d = Driver::new(t::protos());
+    let [turf, pit] = ["turf", "pit"].map(|n| d.world.protos().tile(n).unwrap());
+    let ground = |d: &mut Driver, t: TileId| d.act(ActionKind::SetTiles { surface: S, cx: 0, cy: 0, tiles: vec![t; 1024] });
+    ground(&mut d, turf);
+    d.build("bin", 4, 4);
+    d.build_dir("claw", 5, 4, Dir::W);
+    d.run(1);
+    let (from, arm) = (d.at(4, 4), d.at(5, 4));
+    let left = |d: &Driver| d.count(from, role::MAIN, "ratchet");
+    // Bare ground: it does not even take anything.
+    d.put(from, role::MAIN, "ratchet", 20);
+    d.run(100);
+    assert_eq!((left(&d), d.world.arm(arm).unwrap().held.count), (20, 0));
+    // The ground becomes a pit under its hand: one every two swings.
+    ground(&mut d, pit);
+    d.run(1);
+    for n in 1..=4 {
+        assert_eq!(left(&d), 20 - n);
+        d.run(12);
+        assert_eq!(d.world.arm(arm).unwrap().held.count, 0, "gone in the tick it arrives");
+        d.run(12);
+    }
+    // Neither made nor used: the game's statistics do not have it either.
+    let item = d.stack("ratchet", 0).item;
+    assert_eq!((d.world.stats().made(item), d.world.stats().used(item)), (0, 0));
+    // Loaded, saved and loaded again it goes on as if nothing had been.
+    let mut e = d.resume(World::load(&d.world.save()).unwrap());
+    d.run(100);
+    e.run(100);
+    assert_eq!(d.world.checksum(), e.world.checksum());
+    // Filled up again it stops, and takes nothing more.
+    ground(&mut d, turf);
+    d.run(60);
+    let rest = left(&d);
+    d.run(200);
+    assert!(rest > 0 && left(&d) == rest, "{rest}");
+    ground(&mut d, pit);
+    d.run(24 * (rest as u64 + 2));
+    assert_eq!(left(&d), 0);
+    // Empty source: it sleeps until there is something to take.
+    let before = d.world.stage_times().woken;
+    d.run(500);
+    assert_eq!(d.world.stage_times().woken, before);
+    d.put(from, role::MAIN, "ratchet", 1);
+    d.run(24);
+    assert_eq!(left(&d), 0);
+}
+
+/// Off a belt it fills its hand first, as for any target.
+#[test]
+fn an_arm_throws_from_a_belt() {
+    let mut d = Driver::new(t::protos());
+    let pit = d.world.protos().tile("pit").unwrap();
+    let row = |y: usize| if y == 7 { pit } else { TileId::NONE };
+    d.act(ActionKind::SetTiles { surface: S, cx: 0, cy: 0, tiles: (0..1024).map(|i| row(i / 32)).collect() });
+    d.build("bin", 1, 5);
+    d.build_dir("claw", 2, 5, Dir::W);
+    for x in 3..12 {
+        d.build_dir("slatway", x, 5, Dir::E);
+    }
+    d.build_dir("claw-bulk", 11, 6, Dir::N);
+    d.run(1);
+    let from = d.at(1, 5);
+    d.put(from, role::MAIN, "ratchet", 60);
+    d.run(4000);
+    assert_eq!(d.count(from, role::MAIN, "ratchet"), 0);
+    assert_eq!((on_belts(&d), d.world.arm(d.at(11, 6)).unwrap().held.count), (0, 0));
+}
+
 /// A belt running east from (0,1) with an arm above it at (x,0).
 fn belt_line(len: i32) -> Driver {
     let mut d = Driver::new(t::protos());

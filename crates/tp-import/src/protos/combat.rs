@@ -175,7 +175,6 @@ impl Reader<'_> {
             category,
             range: length(num(a, "range", 0.0)),
             min_range: length(num(a, "min_range", 0.0)),
-            approach: length(num(a, "min_attack_distance", 0.0)),
             mode: match a["range_mode"].as_str() {
                 Some("center-to-bounding-box") => RangeMode::CentreToBox,
                 Some("bounding-box-to-bounding-box") => RangeMode::BoxToBox,
@@ -293,6 +292,7 @@ pub(crate) fn fill(p: &mut Prototypes, root: &Value, combat: &Value, rules: &Val
                 "unit-spawner" => class::NEST,
                 k if k.ends_with("turret") => class::MILITARY,
                 _ if flag(e, "military_target", false) => class::MILITARY,
+                "wall" | "gate" => class::BARRIER,
                 _ => class::STRUCTURE,
             },
             blocks: flag(e, "blocks_creatures", false) && kind(name) != "unit",

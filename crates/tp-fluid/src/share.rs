@@ -1,0 +1,306 @@
+//! Pipes that hold too little for everybody, or have too little room.
+//!
+//! A box fills from its pipe, and empties into it, a little in every tick. How
+//! fast was measured on 753 machines over 400 ticks of the reference save: for
+//! each of its openings four fifths of the box's size times the part of the
+//! pipe that is full, when it fills, or empty, when it empties; and never less
+//! than a tenth of a unit. So nobody on a nearly dry pipe waits for all it
+//! lacks to be there at once, and nobody is served before the others.
+//!
+//! Following that in every tick would cost a visit to every waiting machine.
+//! Here a tap moves at once what would have passed in the time since it last
+//! asked. Only if that is too little does it wait, and then its pipe has a
+//! round every [`ROUND`] ticks in which each of its waiters gets what would
+//! have passed in that time. A pipe has rounds only while somebody waits on it
+//! and there is something to share: an empty, a full or a healthy one costs
+//! nothing.
+//!
+//! When a round falls due follows from the pipe's id, and which pipes have
+//! any from who waits on them. Neither is saved.
+
+use super::*;
+
+/// Ticks from one round of a pipe to its next.
+pub const ROUND: u64 = 8;
+/// Part of what a box could take or give that passes in a tick.
+const PART: (u128, u128) = (4, 5);
+/// Least that passes in a tick through one opening, as a part of a unit.
+const LEAST: u64 = 10;
+
+/// The machine's own box behind a tap.
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+pub struct Stock {
+    /// Zero for a tap that takes no part in rounds.
+    pub size: u64,
+    pub fluid: FluidId,
+    /// Empties into the pipe, at this temperature.
+    pub gives: bool,
+    pub temp: i32,
+}
+
+/// What a tap got, or got rid of, in a round.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct Given {
+    pub tap: TapId,
+    /// The tap's token.
+    pub token: u32,
+    pub amount: u64,
+    pub gives: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Sharing {
+    /// By port; shorter if the last ones have none.
+    stocks: Vec<Stock>,
+    /// Segments with something to share and somebody to share it, by the tick
+    /// their round falls due in, as `id / ROUND`.
+    due: [Bits; ROUND as usize],
+    given: Vec<Given>,
+    /// Scratch: port, what it may move, what it does move.
+    asks: Vec<(u32, u64, u64)>,
+}
+
+/// What passes between a box and a pipe in `ticks`. `level` is what the pipe
+/// holds if the box fills, its room if it empties.
+fn passes(level: u64, capacity: u64, size: u64, openings: u64, ticks: u64) -> u64 {
+    let times = openings * ticks;
+    let by = size as u128 * level as u128 * PART.0 * times as u128 / (PART.1 * capacity as u128);
+    (by.min(u64::MAX as u128) as u64).max(times * UNIT / LEAST)
+}
+
+impl Fluids {
+    /// What a round of list `list` divides.
+    fn to_share(seg: &Seg, list: u8) -> u64 {
+        if list == RISE { seg.amount } else { seg.room() }
+    }
+
+    /// Whether a port on this list has its part in rounds, rather than waiting
+    /// for an amount.
+    pub(crate) fn shares(&self, p: u32, s: u32, list: u8) -> bool {
+        let Some(k) = self.sharing.stocks.get(p as usize).filter(|k| k.size > 0) else { return false };
+        let seg = &self.segs[s as usize];
+        let fits = if k.gives { seg.accepts(k.fluid.0) } else { seg.fluid == k.fluid.0 || seg.fluid == NO_FLUID };
+        !seg.blocked && fits && k.gives == (list == FALL)
+    }
+
+    pub(crate) fn call_round(&mut self, s: u32) {
+        let due = &mut self.sharing.due[(s as u64 % ROUND) as usize];
+        due.reserve(s / ROUND as u32);
+        due.set(s / ROUND as u32);
+    }
+
+    /// What a port that waits has to be told of: the smallest change.
+    pub(crate) fn asks(&mut self, p: u32, s: u32, list: u8, need: u64) -> u64 {
+        if !self.shares(p, s, list) {
+            return need;
+        }
+        if Self::to_share(&self.segs[s as usize], list) == 0 {
+            return 1;
+        }
+        self.call_round(s);
+        NEVER
+    }
+
+    /// Tell what is behind a tap. To be repeated after loading a world.
+    pub fn set_stock(&mut self, tap: TapId, stock: Stock) {
+        self.check_tap(tap);
+        let stocks = &mut self.sharing.stocks;
+        if stocks.len() <= tap.idx() {
+            stocks.resize(tap.idx() + 1, Stock::default());
+        }
+        if std::mem::replace(&mut stocks[tap.idx()], stock) == stock {
+            return;
+        }
+        let Port { wait, need, .. } = self.ports[tap.idx()];
+        if let (true, Some(s)) = (wait != AWAKE, self.port_seg(tap.0)) {
+            let asks = self.asks(tap.0, s, wait, need);
+            let least = &mut self.segs[s as usize].need[wait as usize];
+            *least = (*least).min(asks);
+        }
+    }
+
+    pub fn stock(&self, tap: TapId) -> Stock {
+        self.sharing.stocks.get(tap.idx()).copied().unwrap_or_default()
+    }
+
+    /// Openings of the box behind a tap. One machine's boxes that are joined to
+    /// each other count as one.
+    fn openings(&self, p: u32) -> u64 {
+        let Port { node, owner, .. } = self.ports[p as usize];
+        let own = |n: u32| {
+            let mut q = self.nodes[n as usize].ports;
+            while q != NIL {
+                let port = &self.ports[q as usize];
+                if port.kind == PortKind::Tap && port.owner == owner {
+                    return true;
+                }
+                q = port.next;
+            }
+            false
+        };
+        let links = &self.nodes[node as usize].links;
+        let n: usize = links.iter().map(|&l| if own(l) { self.nodes[l as usize].links.len() - 1 } else { 1 }).sum();
+        n.max(1) as u64
+    }
+
+    /// The most that passes through a tap in `ticks`.
+    fn passage(&self, p: u32, list: u8, ticks: u64) -> u64 {
+        let Some(s) = self.port_seg(p) else { return 0 };
+        let (seg, stock) = (&self.segs[s as usize], self.stock(TapId(p)));
+        if stock.size == 0 {
+            return u64::MAX;
+        }
+        passes(Self::to_share(seg, list), seg.capacity, stock.size, self.openings(p), ticks)
+    }
+
+    /// As [`Fluids::take`], but no more than passes in `ticks`.
+    pub fn draw(&mut self, tap: TapId, amount: u64, ticks: u64) -> Parcel {
+        let most = self.passage(tap.0, RISE, ticks);
+        self.take(tap, amount.min(most))
+    }
+
+    /// As [`Fluids::put`], but no more than passes in `ticks`.
+    pub fn push(&mut self, tap: TapId, fluid: FluidId, amount: u64, temp: i32, ticks: u64) -> u64 {
+        let most = self.passage(tap.0, FALL, ticks);
+        self.put(tap, fluid, amount.min(most), temp)
+    }
+
+    /// Whether the tap is getting its part in rounds.
+    pub fn is_sharing(&self, tap: TapId) -> bool {
+        let wait = self.ports[tap.idx()].wait;
+        wait != AWAKE && self.port_seg(tap.0).is_some_and(|s| self.shares(tap.0, s, wait))
+    }
+
+    /// From now on `need` is what a sharing tap lacks, or wants to be rid of.
+    pub fn set_need(&mut self, tap: TapId, need: u64) {
+        debug_assert!(self.is_sharing(tap) && need > 0);
+        self.ports[tap.idx()].need = need;
+    }
+
+    /// Have a part in the rounds until `need` has come. The tap is woken when
+    /// it has; what comes is listed by [`Fluids::given`]. Without a
+    /// stock, or on a pipe with another fluid, this is `wait_take`.
+    pub fn share_take(&mut self, tap: TapId, fluid: FluidId, need: u64) {
+        self.unwait(tap.0);
+        let Some(s) = self.port_seg(tap.0) else { return };
+        if self.shares(tap.0, s, RISE) {
+            self.wait(tap.0, s, RISE, need.max(1));
+        } else {
+            self.wait_take(tap, fluid, need);
+        }
+    }
+
+    /// Have a part in the rounds until `need` is gone. As `share_take`.
+    pub fn share_put(&mut self, tap: TapId, fluid: FluidId, need: u64) {
+        self.unwait(tap.0);
+        let Some(s) = self.port_seg(tap.0) else { return };
+        if self.shares(tap.0, s, FALL) {
+            self.wait(tap.0, s, FALL, need.max(1));
+        } else {
+            self.wait_put(tap, fluid, need);
+        }
+    }
+
+    /// The rounds that fall due in tick `now`, in the order of segment ids.
+    pub fn share(&mut self, now: u64) {
+        self.sharing.given.clear();
+        let phase = now % ROUND;
+        let mut at = 0;
+        while let Some(i) = self.sharing.due[phase as usize].next(at) {
+            at = i + 1;
+            let s = i * ROUND as u32 + phase as u32;
+            self.round(s, RISE);
+            self.round(s, FALL);
+            let mut more = false;
+            for list in [RISE, FALL] {
+                let waiters = self.waiters(&self.segs[s as usize], list);
+                if waiters.into_iter().any(|p| self.shares(p, s, list)) {
+                    let seg = &mut self.segs[s as usize];
+                    if Self::to_share(seg, list) > 0 {
+                        more = true;
+                    } else {
+                        seg.need[list as usize] = seg.need[list as usize].min(1);
+                    }
+                }
+            }
+            if !more {
+                self.sharing.due[phase as usize].clear(i);
+            }
+        }
+    }
+
+    /// Divide what there is among the waiters that share. If it is not enough,
+    /// each gets the same part of what would have passed; what is left over by
+    /// rounding goes one part each to the lowest ids.
+    fn round(&mut self, s: u32, list: u8) {
+        let have = Self::to_share(&self.segs[s as usize], list);
+        if have == 0 {
+            return;
+        }
+        let mut asks = std::mem::take(&mut self.sharing.asks);
+        for p in self.waiters(&self.segs[s as usize], list) {
+            if self.shares(p, s, list) {
+                let may = self.passage(p, list, ROUND).min(self.ports[p as usize].need);
+                asks.push((p, may, may));
+            }
+        }
+        asks.sort_unstable();
+        let all: u128 = asks.iter().map(|a| a.1 as u128).sum();
+        if all > have as u128 {
+            let mut left = have;
+            for a in &mut asks {
+                a.2 = (a.1 as u128 * have as u128 / all) as u64;
+                left -= a.2;
+            }
+            for a in asks.iter_mut().filter(|a| a.2 < a.1).take(left as usize) {
+                a.2 += 1;
+            }
+        }
+        self.work.shared += asks.len() as u32;
+        for (p, _, amount) in asks.drain(..).filter(|a| a.2 > 0) {
+            let (tap, k) = (TapId(p), self.stock(TapId(p)));
+            if list == RISE {
+                self.drain(s, amount);
+            } else {
+                self.fill(s, k.fluid.0, amount, k.temp);
+            }
+            let Port { owner, need, .. } = self.ports[p as usize];
+            self.sharing.given.push(Given { tap, token: owner, amount, gives: k.gives });
+            if need > amount {
+                self.ports[p as usize].need = need - amount;
+            } else {
+                self.wake(p);
+            }
+        }
+        self.sharing.asks = asks;
+    }
+
+    /// What the last call of [`Fluids::share`] moved. It has left the pipe, or
+    /// entered it, already. Not saved: it is dealt with in the same tick.
+    pub fn given(&self) -> &[Given] {
+        &self.sharing.given
+    }
+
+    pub(crate) fn forget_stock(&mut self, p: u32) {
+        if let Some(k) = self.sharing.stocks.get_mut(p as usize) {
+            *k = Stock::default();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_passes_is_what_was_measured() {
+        // A box of 320 on a pipe of 41,200 that holds 26.225: 0.16294861.
+        let u = |x: f64| (x * UNIT as f64) as u64;
+        let got = passes(u(26.22528457), 41_200 * UNIT, 320 * UNIT, 1, 1) as f64 / UNIT as f64;
+        assert!((got - 0.16294861).abs() < 1e-4, "{got}");
+        // Nearly dry: a tenth for each opening.
+        assert_eq!(passes(u(7.4), 41_200 * UNIT, 80 * UNIT, 2, 1), UNIT / 5);
+        // Emptying a box of 305 into a pipe that is nearly full.
+        assert_eq!(passes(u(1.0), 74_300 * UNIT, 305 * UNIT, 1, 10), UNIT);
+    }
+}

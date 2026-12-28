@@ -9,6 +9,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.world.Bodies;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Obstacles;
 import dev.throughput.world.Planet;
@@ -381,7 +382,7 @@ public final class SimHost implements AutoCloseable {
 				TeleportTransition.DO_NOTHING));
 	}
 
-	/** Pays what the core owes a player who was away. */
+	/** Pays what the core owes a player who was away, or dead. */
 	public void joined(ServerPlayer player) {
 		this.ledger.joined(this.players.id(player));
 	}
@@ -412,6 +413,12 @@ public final class SimHost implements AutoCloseable {
 		}
 		case SimEvent.EntityEvent e -> this.sync.onEntity(e);
 		case SimEvent.Built b -> {
+			ServerLevel level = this.server.getLevel(Surfaces.dimension(b.surface()));
+			Protos.EntityProto p = this.protos.entity(b.entity().proto());
+
+			if (level != null && p != null) {
+				Bodies.setOut(level, Surfaces.partY(b.surface()), b.entity(), p);
+			}
 		}
 		case SimEvent.Removed r -> {
 		}
@@ -714,7 +721,7 @@ public final class SimHost implements AutoCloseable {
 			return;
 		}
 
-		if (dry(player, what.y(), e, p)) {
+		if (dry(player, what.y(), e, p) || taken(player, what.y(), e, p)) {
 			return;
 		}
 
@@ -740,6 +747,18 @@ public final class SimHost implements AutoCloseable {
 		}
 
 		player.sendOverlayMessage(Component.literal("A pump needs still water in front of it").withStyle(ChatFormatting.GOLD));
+		return true;
+	}
+
+	/** Nobody builds over somebody else, and the player is told who it is. */
+	private static boolean taken(ServerPlayer player, int y, ChunkData.Entity e, Protos.EntityProto p) {
+		Player other = Bodies.other(player.level(), player, y, e, p);
+
+		if (other == null) {
+			return false;
+		}
+
+		player.sendOverlayMessage(Component.literal(other.getPlainTextName() + " is standing there").withStyle(ChatFormatting.GOLD));
 		return true;
 	}
 
@@ -784,7 +803,7 @@ public final class SimHost implements AutoCloseable {
 			return;
 		}
 
-		if (Surfaces.sheet(surface) != null && dry(player, Surfaces.partY(surface), e, p)) {
+		if (Surfaces.sheet(surface) != null && dry(player, Surfaces.partY(surface), e, p) || taken(player, Surfaces.partY(surface), e, p)) {
 			return;
 		}
 

@@ -56,7 +56,7 @@ impl World {
         c.set_tuning(Tuning { max_raids: 1, ..Default::default() });
         let half = |v: i32| Pos::new(v, v);
         let body = |hp: u64, h: i32, class: u8, blocks: bool| BodySpec { health: hp * HP, half: half(h), class, blocks, ..Default::default() };
-        c.add_body_spec(body(350, 90, class::STRUCTURE, true));
+        c.add_body_spec(body(350, 90, class::BARRIER, true));
         c.add_body_spec(body(800, 190, class::MILITARY, true));
         c.add_body_spec(BodySpec { heal: HP / 100, ..body(200, 80, class::CREATURE, false) });
         c.add_body_spec(BodySpec { heal: HP / 50, ..body(350, 560, class::NEST, false) });
@@ -81,7 +81,7 @@ impl World {
             builds: vec![],
         };
         c.add_creature_spec(biter.clone());
-        let attack = Attack { range: 14 * TILE, approach: 10 * TILE, warmup: 30, shot: spit, cooldown: 100 * CLOCK_ONE, ..attack };
+        let attack = Attack { range: 14 * TILE, warmup: 30, shot: spit, cooldown: 100 * CLOCK_ONE, ..attack };
         c.add_creature_spec(CreatureSpec { attack, speed: 40 * 256, ..biter });
         c.add_nest_spec(NestSpec {
             body: BodySpecId(3),

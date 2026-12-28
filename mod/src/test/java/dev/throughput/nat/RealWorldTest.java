@@ -61,10 +61,12 @@ class RealWorldTest {
 		try (NativeWorld w = NativeWorld.load(snapshot)) {
 			Protos p = new Protos(w);
 			assertEquals(1, p.surfaces.size());
-			assertEquals(List.of("a-plain", "b-fine"), p.qualities.stream().map(Protos.QualityProto::name).toList());
-			assertEquals(1, p.qualities.get(0).next());
-			assertEquals(-1, p.qualities.get(1).next());
-			assertEquals(13_000, p.qualities.get(1).power());
+			// By name, so the plain one is not number 0.
+			assertEquals(List.of("b-fine", "c-plain"), p.qualities.stream().map(Protos.QualityProto::name).toList());
+			assertEquals(1, p.baseQuality);
+			assertEquals(-1, p.qualities.get(0).next());
+			assertEquals(0, p.qualities.get(1).next());
+			assertEquals(13_000, p.qualities.get(0).power());
 			assertEquals("brine", p.fluids.get(0).name());
 
 			Protos.ItemProto peat = p.item(p.itemId("peat-brick"));
@@ -97,7 +99,7 @@ class RealWorldTest {
 			assertEquals(63, w.now());
 			Protos p = new Protos(w);
 			ChunkData chunk = w.queryChunk(0, 0, 0);
-			assertEquals(1, chunk.tile(5, 5));
+			assertEquals("turf", p.tiles.get(chunk.tile(5, 5)).name());
 			assertEquals(Layout.GROUND_TURF, p.tiles.get(chunk.tile(5, 5)).ground());
 			assertEquals(3, chunk.entities.length);
 			short[] cover = chunk.coverage(p);
@@ -172,7 +174,7 @@ class RealWorldTest {
 			assertFalse(w.pushAction(new byte[] {1, 2, 3}));
 			w.tick();
 			List<SimEvent> got = events(w);
-			assertEquals(new SimEvent.GiveItems(7, 1, ratchet, 0, 55), got.get(0));
+			assertEquals(new SimEvent.GiveItems(7, 1, ratchet, p.baseQuality, 55), got.get(0));
 			assertEquals(new SimEvent.Changed(2, 0), got.get(1));
 			assertTrue(got.contains(new SimEvent.Removed(0, late.entity())));
 			assertEquals(new SimEvent.Rejected(7, 4, Layout.REJECT_NO_ENTITY), got.get(got.size() - 1));

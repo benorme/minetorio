@@ -12,6 +12,7 @@ use tp_sim::proto::*;
 use tp_sim::surface::TileRect;
 use tp_sim::testing::{self as t, Driver};
 use tp_sim::*;
+use tp_sim::testing::PLAIN;
 
 const S: SurfaceId = SurfaceId(0);
 const F0: ForceId = ForceId(0);
@@ -143,11 +144,11 @@ fn an_imported_beacon_overrules_the_sum_it_came_with() {
     b.surface("", Pos::new(0, 0), Day::default());
     b.free_power(S);
     let info = |n: &str, x: i32| EntityInfo {
-        pos: Pos::new(x * FX + 3 * FX / 2, 3 * FX / 2), proto: protos.entity(n).unwrap(), surface: S, dir: Dir::N, quality: QualityId(1), force: F0,
+        pos: Pos::new(x * FX + 3 * FX / 2, 3 * FX / 2), proto: protos.entity(n).unwrap(), surface: S, dir: Dir::N, quality: QualityId(0), force: F0,
     };
     let bench = b.entity(info("bench-quick", 0)).unwrap();
-    b.recipe(bench, protos.recipe("press-ratchet").unwrap(), QualityId(0));
-    let swift = ItemStack { item: protos.item("tuner-swift").unwrap(), quality: QualityId(0), count: 1 };
+    b.recipe(bench, protos.recipe("press-ratchet").unwrap(), PLAIN);
+    let swift = ItemStack { item: protos.item("tuner-swift").unwrap(), quality: PLAIN, count: 1 };
     b.beacon(info("spire", 3), &[swift, swift]).unwrap();
     b.beacon_effects(bench, Effects { speed: 1, ..Default::default() });
     assert_eq!(b.ignored, 0);
@@ -262,7 +263,7 @@ fn network_contents_are_pushed_onto_wires() {
     d.put(offer, role::MAIN, "ratchet", 30);
     d.run(3);
     let item = d.stack("ratchet", 0).item;
-    let signal: SignalId = d.world.protos().signals.item(item, QualityId(0));
+    let signal: SignalId = d.world.protos().signals.item(item, PLAIN);
     let seen = |d: &Driver| d.world.signal_at((mast, 0), Sel::RED, signal);
     assert!(d.world.signal_network((mast, 0), Wire::Red).is_some());
     assert_eq!(seen(&d), 30);
@@ -367,7 +368,7 @@ fn a_machine_offers_exactly_what_it_takes() {
         b.default_force(ForceId(2));
         let put = |b: &mut WorldBuilder, name: &str, x: i32, force| {
             let proto = protos.entity(name).unwrap();
-            b.entity(EntityInfo { pos: Pos::new(x * FX + 384, 384), proto, surface: S, dir: Dir::N, quality: QualityId(0), force }).unwrap()
+            b.entity(EntityInfo { pos: Pos::new(x * FX + 384, 384), proto, surface: S, dir: Dir::N, quality: PLAIN, force }).unwrap()
         };
         let (own, other, crate_) = (put(&mut b, "bench-slow", 0, ForceId(2)), put(&mut b, "bench-slow", 3, ForceId(0)), put(&mut b, "crate", 9, ForceId(2)));
         let mut w = b.finish();
@@ -377,7 +378,7 @@ fn a_machine_offers_exactly_what_it_takes() {
             let mut seq = 0;
             let mut takes = |recipe| {
                 seq += 1;
-                let kind = ActionKind::SetRecipe { entity: e, recipe, quality: QualityId(0) };
+                let kind = ActionKind::SetRecipe { entity: e, recipe, quality: PLAIN };
                 w.push_action(Action { tick: w.now(), player: PlayerId(e.0 as u16), seq, kind }).unwrap();
                 w.tick();
                 let mut ev = vec![];
@@ -415,7 +416,7 @@ fn players_act_for_their_own_force_and_use_what_it_unlocked() {
         ev.into_iter().find_map(|e| if let Event::ActionRejected { reason, .. } = e { Some(reason) } else { None })
     };
     let bench = |x: i32, force| ActionKind::Build {
-        surface: S, proto: protos.entity("bench-slow").unwrap(), pos: Pos::new(x * FX + 384, 384), dir: Dir::N, quality: QualityId(0), force,
+        surface: S, proto: protos.entity("bench-slow").unwrap(), pos: Pos::new(x * FX + 384, 384), dir: Dir::N, quality: PLAIN, force,
     };
     assert_eq!(act(&mut w, 1, bench(0, ForceId(0))), Some(Reject::WrongForce as u8));
     assert_eq!(act(&mut w, 1, bench(0, ForceId(2))), None);
@@ -427,7 +428,7 @@ fn players_act_for_their_own_force_and_use_what_it_unlocked() {
     assert_eq!(act(&mut w, 1, research(ForceId::NONE)), None);
     assert_eq!(w.force(ForceId(2)).unwrap().current, TechId(0));
 
-    let set = |entity| ActionKind::SetRecipe { entity, recipe: beads, quality: QualityId(0) };
+    let set = |entity| ActionKind::SetRecipe { entity, recipe: beads, quality: PLAIN };
     assert_eq!(act(&mut w, 1, set(a)), Some(Reject::Locked as u8));
     let mut b2 = WorldBuilder::new(protos.clone(), 1);
     b2.surface("", Pos::new(0, 0), Day::default());
@@ -613,7 +614,7 @@ fn a_cliff_keeps_its_way() {
     let s = b.surface("moor", Pos::new(0, 0), Default::default());
     let mut put = |name: &str, x: i32, y: i32| {
         let proto = protos.entity(name).unwrap();
-        b.entity(EntityInfo { pos: Pos::new(x, y), proto, surface: s, dir: Dir::N, quality: QualityId(0), force: F0 }).unwrap()
+        b.entity(EntityInfo { pos: Pos::new(x, y), proto, surface: s, dir: Dir::N, quality: PLAIN, force: F0 }).unwrap()
     };
     // The second lies off the grid.
     let (one, two, chest) = (put("trough", 640, 640), put("trough", 2701, 733), put("crate", 5248, 5248));

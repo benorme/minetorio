@@ -12,7 +12,7 @@ pub fn put(w: &mut World, id: EntityId, st: ItemStack) -> u32 {
     w.port_put(id, st)
 }
 pub fn wants(w: &World, id: EntityId, item: ItemId) -> u32 {
-    w.port_wants(id, item, QualityId(0), u32::MAX)
+    w.port_wants(id, item, PLAIN, u32::MAX)
 }
 pub fn take(w: &mut World, id: EntityId, max: u32) -> ItemStack {
     w.port_take(id, max, |_| true)
@@ -22,7 +22,7 @@ pub fn wait_supply(w: &mut World, waiter: EntityId, id: EntityId) -> bool {
     w.port_wait_supply(waiter, 0, id)
 }
 pub fn wait_room(w: &mut World, waiter: EntityId, id: EntityId, item: ItemId) -> bool {
-    w.port_wait_room(waiter, 0, id, item, QualityId(0))
+    w.port_wait_room(waiter, 0, id, item, PLAIN)
 }
 /// A clock as a power network would own it.
 pub fn add_clock(w: &mut World) -> ClockId {
@@ -90,7 +90,7 @@ impl Driver {
         self.world.entity_at(SurfaceId(0), x, y).expect("an entity here")
     }
     pub fn build_dir(&mut self, name: &str, x: i32, y: i32, dir: Dir) {
-        self.build_with(name, x, y, dir, QualityId(0));
+        self.build_with(name, x, y, dir, self.world.protos().plain());
     }
     pub fn ore(&mut self, x0: i32, y0: i32, w: i32, h: i32, amount: u32) {
         let kind = self.world.protos().resource("murk-seam").expect("known ore");
@@ -116,7 +116,7 @@ impl Driver {
         self.world.push_action(a).expect("fresh sequence number");
     }
     pub fn build(&mut self, name: &str, x: i32, y: i32) {
-        self.build_with(name, x, y, Dir::N, QualityId(0));
+        self.build_with(name, x, y, Dir::N, self.world.protos().plain());
     }
     /// Tile coordinates of the north-west corner.
     pub fn build_with(&mut self, name: &str, x: i32, y: i32, dir: Dir, quality: QualityId) {
@@ -134,11 +134,11 @@ impl Driver {
     }
     pub fn recipe(&mut self, entity: EntityId, name: &str) {
         let recipe = self.world.protos().recipe(name).expect("known recipe");
-        self.act(ActionKind::SetRecipe { entity, recipe, quality: QualityId(0) });
+        self.act(ActionKind::SetRecipe { entity, recipe, quality: self.world.protos().plain() });
     }
     pub fn stack(&self, item: &str, count: u32) -> ItemStack {
         let item = self.world.protos().item(item).expect("known item");
-        ItemStack { item, quality: QualityId(0), count }
+        ItemStack { item, quality: self.world.protos().plain(), count }
     }
     pub fn run(&mut self, ticks: u64) {
         (0..ticks).for_each(|_| self.world.tick());
@@ -151,6 +151,11 @@ impl Driver {
 }
 
 /// A small invented prototype set that exercises every crafter feature.
+/// The plain quality of the prototypes here. As in the game, where qualities are
+/// numbered by name, it is not number zero: a line that takes zero for "the usual
+/// one" fails at once.
+pub const PLAIN: QualityId = QualityId(1);
+
 pub fn protos() -> Prototypes {
     let item = |n: &str, stack: u32| (n.to_string(), ItemProto { stack_size: stack, ..Default::default() });
     let module = |n: &str, e: Effects| {
@@ -318,7 +323,7 @@ pub fn protos() -> Prototypes {
     .unwrap();
     let plain = QualityProto {
         power: BP,
-        next: QualityId(1),
+        next: QualityId(0),
         next_chance: CERTAIN,
         chain_chance: CERTAIN / 10,
         level: 0,
@@ -326,8 +331,12 @@ pub fn protos() -> Prototypes {
     let fine = QualityProto { power: 13_000, level: 1, ..Default::default() };
     let mut p = Prototypes::default();
     p.fluids = Table::new(vec![("brine".into(), FluidProto::default())]).unwrap();
-    p.qualities = Table::new(vec![("a-plain".into(), plain), ("b-fine".into(), fine)]).unwrap();
-    p.tiles = Table::new(vec![("bog".into(), TileProto { mask: 1, ground: 6 }), ("turf".into(), TileProto { mask: 0, ground: 2 })]).unwrap();
+    p.qualities = Table::new(vec![("b-fine".into(), fine), ("c-plain".into(), plain)]).unwrap();
+    p.tiles = Table::new(vec![
+        ("bog".into(), TileProto { mask: 1, ground: 6, swallows: false }),
+        ("turf".into(), TileProto { mask: 0, ground: 2, swallows: false }),
+        ("pit".into(), TileProto { mask: 1, ground: 8, swallows: true }),
+    ]).unwrap();
     let seam = |minimum: u32| ResourceProto {
         categories: 1,
         mining_time: 1.0,

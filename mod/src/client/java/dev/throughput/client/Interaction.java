@@ -14,6 +14,7 @@ import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PlacePayload;
+import dev.throughput.world.Bodies;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Obstacles;
 import dev.throughput.world.Scale;
@@ -249,6 +250,8 @@ public final class Interaction {
 		int y = Surfaces.of(mc.level) >= 0 ? Surfaces.PART_Y : level(mc.level, hit);
 		ThroughputClient.View view = ThroughputClient.view(mc.level, y);
 		boolean clear = Obstacles.clear(mc.level, y, e, p, (px, pz) -> view != null && view.statics().peekAt(view.surface(), px, pz) != null);
+
+		clear &= Bodies.other(mc.level, mc.player, y, e, p) == null;
 
 		if (Surfaces.of(mc.level) < 0 && Shore.draws(p)) {
 			clear &= Shore.wet(mc.level, y, e);

@@ -9,6 +9,7 @@ use tp_sim::build::{ArmSetup, CraftProgress};
 use tp_sim::entity::EntityInfo;
 use tp_sim::testing::{self as t, Driver};
 use tp_sim::*;
+use tp_sim::testing::PLAIN;
 
 const S: SurfaceId = SurfaceId(0);
 const DAY: u32 = 5000;
@@ -130,10 +131,10 @@ fn builder(p: &Plan) -> WorldBuilder {
         let proto = protos.entity(q.0).unwrap();
         let (w, h) = protos.entities[proto.idx()].size(q.3);
         let pos = Pos::new(q.1 * FX + w * FX / 2, q.2 * FX + h * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: q.3, quality: QualityId(0), force: ForceId(0) }).unwrap();
+        b.entity(EntityInfo { pos, proto, surface: S, dir: q.3, quality: PLAIN, force: ForceId(0) }).unwrap();
     }
     let at = ids(p, &protos);
-    p.recipes.iter().for_each(|r| assert!(b.recipe(at[&(r.0, r.1)], protos.recipe(r.2).unwrap(), QualityId(0))));
+    p.recipes.iter().for_each(|r| assert!(b.recipe(at[&(r.0, r.1)], protos.recipe(r.2).unwrap(), PLAIN)));
     b
 }
 
@@ -144,7 +145,7 @@ fn fill(b: &mut WorldBuilder, p: &Plan) {
         let item = protos.item(f.3).unwrap();
         let stack = protos.items[item.idx()].stack_size;
         for k in 0..f.4 / stack {
-            assert!(b.slot(at[&(f.0, f.1)], f.2, k as u16, ItemStack { item, quality: QualityId(0), count: stack }));
+            assert!(b.slot(at[&(f.0, f.1)], f.2, k as u16, ItemStack { item, quality: PLAIN, count: stack }));
         }
     }
 }
@@ -372,14 +373,14 @@ fn explicit_wires_lines_and_close_items() {
     let mut put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, dir| {
         let proto = protos.entity(n).unwrap();
         let pos = Pos::new(x * FX + FX / 2, y * FX + FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir, quality: QualityId(0), force: ForceId(0) })
+        b.entity(EntityInfo { pos, proto, surface: S, dir, quality: PLAIN, force: ForceId(0) })
     };
     let masts: Vec<_> = (0..3).map(|i| put(&mut b, "mast", i * 4, 5, Dir::N).unwrap()).collect();
     b.wire(masts[0], masts[2]);
     b.wire(masts[2], masts[0]); // named from both ends
     let belts: Vec<_> = (0..3).map(|i| put(&mut b, "slatway", i, 0, Dir::E).unwrap()).collect();
     assert_eq!(put(&mut b, "bin", 1, 0, Dir::N), Err(Reject::Blocked));
-    let item = ItemStack { item: protos.item("ratchet").unwrap(), quality: QualityId(0), count: 1 };
+    let item = ItemStack { item: protos.item("ratchet").unwrap(), quality: PLAIN, count: 1 };
     b.line_len(belts[2], 0, 200);
     [0, 56, 120].iter().for_each(|p| b.line_item(belts[2], 0, *p, item));
     b.line_link(belts[0], 1, None);

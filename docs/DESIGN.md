@@ -119,6 +119,13 @@ Facts that only some prototypes have sit beside the tables: `signals` (display o
 signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path penalties), and
 `extra` (consumer priority, roboport stores, beacon counting, what joins walls and gates).
 
+**An id is not a meaning.** Tables are sorted by name, so number 0 is whatever comes first in the
+alphabet: among the qualities that is the epic one, among the forces the enemy. "The usual one"
+is asked for: `Prototypes::plain()` for the quality without a level, the force named "player", a
+tile or fuel category by name. For a while mined ore and simple crafts had quality 0; nothing
+took them, and half the factory stood still after some minutes. The test prototypes therefore keep
+their plain quality away from 0 (`testing::PLAIN`), and `Action.build` in Java has no short form.
+
 **Open differences**
 
 - The importer fills neither `extra`, `plumbing` nor `signals.virtuals`
@@ -367,6 +374,12 @@ on the wake queue, so arms act in stage 5, after the belts of that tick have mov
 Targets are resolved when the arm is built, turned, or when anything appears or disappears on
 its pickup or drop tile: two lanes of a belt piece, an entity (a berthed carriage included), or
 nothing. An arm with nothing to drop to does not pick up.
+Ground that swallows what is dropped (`TileProto::swallows`: lava, and the void round a platform)
+is a target too, `PIT`: it takes anything, the whole hand in the tick it arrives, and never fills.
+Such an arm rests like any other while there is nothing to take. What it throws away counts
+nowhere in the statistics, as in the game. When tiles change so that this changes, the arms there
+look again. Belts that end over such ground keep their items; dropping by hand and chests taken
+away over it are not there yet (the imported save has no case of them).
 
 - **Pick from storage or a machine:** the last item, from the last slot backwards, that the
   filters pass and the target wants. Labs give packs only to other labs.
@@ -397,7 +410,8 @@ progress between where it began and the point it goes to.
   (`inserter.rs`, `inserter_insert`).
 - An export does not say when a part-filled hand last took something, nor which way an arm made its
   last half turn. It is restored as if it had just taken it (`inserter_restore`).
-- An arm cannot pick up from bare ground where another has dropped something.
+- An arm cannot pick up from bare ground where another has dropped something. In the game an arm
+  over bare ground drops one item and waits; ours waits with a full hand.
 
 ## 9. Machines (`tp-sim`)
 
@@ -421,8 +435,8 @@ per tick; no effect takes speed or consumption below a fifth. Automation stocks
 **Drills** mine the tiles they cover in turn, `DRILL_STAY` cycles on each, one job per ore. They
 hand over a tick after the cycle ends; one that cannot stands still with the ore inside and the
 next cycle paused. Quality makes them wear the ore less, not mine faster.
-Infinite ore falls to a minimum. Some ores need a fluid; some yield one, an infinite ore in
-proportion to what is left.
+What is mined has the plain quality before modules. Infinite ore falls to a minimum. Some ores
+need a fluid; some yield one, an infinite ore in proportion to what is left.
 
 **Labs** wear down an opened pack of each kind at its own pace; a job runs until the next one is
 used up, and the force is credited at its end. What is left of opened packs is kept in 1/2^30.
@@ -521,7 +535,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 20), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 22), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -836,8 +850,13 @@ takes the prototypes and what has been researched from an export or a world file
   obstacle to the sheet above it.
 - *Unloaded chunks.* The core runs on, as everywhere: a factory nobody is near still works. Its blocks are put
   right when the chunk loads.
+- *Bodies.* Nobody is built over (`Bodies`), in any world. Where another player stands a build is refused, and the outline
+  is red; belts and track, which one walks onto, are in nobody's way. The builder is set out beside the machine: it lies
+  about the block they point at, so a refusal would meet anyone who looks down. The same is done for whoever stands where
+  a robot builds, animals too, when the core says that something was built. Robots do not wait for a player as they do
+  for a block: the core would have to be told of every step anybody takes.
 - *Sun.* Here Minecraft's clock leads: the sheet's day is set to it (`SetDay`), at first and whenever
-  it is off by a hundredth, as after a night slept through. Without a sky there is no sun.
+  it is off by a hundredth, as after a night slept through. Without a sky there is no sun, and none in the end.
 - *Drills* mine what lies below them. When one is built, the server looks down its area to the bottom of the
   world, takes the ore there is most of (iron, copper or coal), and tells the core (`SetOre`), 60 to a block. A
   tile worked out turns its ore blocks to stone. Where there is no ore a drill brings up stone.
@@ -949,10 +968,32 @@ contents by capacity, rounded down, with leftovers handed out one each in a fixe
 removing a node takes its share out. A segment longer than the extent limit neither gives nor
 accepts.
 
-A machine's fluid port is a **tap** on a node. `take` and `put` act at once, limited by one rule
-in one function (`tap_limit`). A tap that cannot proceed waits for an amount (`rise`) or for
-room (`fall`). Each list keeps the smallest requirement of its waiters, so a trickle does not
-wake everyone.
+A machine's fluid port is a **tap** on a node. `take` and `put` act at once. A tap that cannot
+proceed waits for an amount (`rise`) or for room (`fall`). Each list keeps the smallest
+requirement of its waiters, so a trickle does not wake everyone.
+
+**What passes between a machine and a pipe** (`share.rs`, measured on recorded machines). For
+each connection and tick, 0.8 of the box's size times how full the pipe is, but no more than 0.8
+of the room in the box; the other way round for a box that empties; never less than 0.1. A machine
+says with `set_stock` how large its box is: `FLUID_INPUT_CRAFTS` = 4 crafts for what it uses, three
+crafts or its own volume for what it makes. While there is enough it takes what it needs at once,
+and nothing runs per tick. When a pipe runs short, or full, the machines at it get their parts in
+**rounds**:
+
+- A segment has its round when `now % 8 == id % 8`, for the eight ticks together. Nothing about it
+  is saved: which segments are due follows from who waits, and a world loaded in the middle of a
+  round goes on the same.
+- If all may draw more than there is, each gets the same part of what it may draw, in whole
+  numbers; what rounding leaves goes one each to the lowest ids.
+- A segment without waiters, or with nothing to divide, has no round. A dry pipe sleeps until
+  something comes.
+- Eight ticks at once could make a small pipe swing. The smallest that both shares and flows in
+  the real save holds 2,000 with one machine at it, and moves by a thousandth. So there is one
+  length for all.
+
+Machines that touch without a pipe between them share a segment as large as one craft
+(`opening_volume`), since the game passes a craft's worth in three ticks there.
+What an offshore pump draws counts as made.
 
 Pumps, sources and sinks are visited per tick, only while active: sources, then pumps, then
 sinks, each by ascending id. Pumps follow their power clock. The temperature is kept with an
@@ -978,6 +1019,12 @@ cheap: neighbours in a bank share the answer to the same question (`Bank`), what
 a pipe want together is summed up by segment and not sorted, a machine reads its segment through
 `Fluids::level`, which never measures it, and 128-bit divisions are taken only for numbers that
 need them. A change of temperature looks for sleeping connections only at a node that has one.
+Rounds cost by the machines that wait at a pipe with something to divide, an eighth of them a tick.
+
+**Open differences**
+
+- 134 of 2,386 recorded input boxes are larger than four crafts: some recipes multiply theirs, and
+  one machine's own volume is larger. Ours are four crafts for all.
 
 ## 17. Circuits (`tp-circuit`)
 
@@ -1137,6 +1184,16 @@ destroyed, each scaled by the square of what is left to one. Expansion parties s
 A creature at rest costs nothing; only those on the move are advanced. Paths run over chunks and
 are canonical, so the cache is not state. A search over the whole radius takes 2.4 ms, so one
 group a tick may set off or turn back, and the others wait for theirs.
+Each member of a group has a place of its own, drawn once when it joins: the cells of a square spiral,
+2.7 tiles apart, each up to 0.75 off. Whoever sees something armed on the way leaves the group for it, and
+nobody waits for those who fight. A creature strikes as soon as its target is in range, measured
+from box to box; until then it walks, and what its own box runs into it attacks instead. So all
+of them, spitters too, press against a wall when nothing else is in range. Whoever has broken a
+piece of it goes for what is armed within 12 tiles, else on along the wall, 7 tiles to either side of where he
+came to it. At its goal a raid goes for what is armed first, then for whatever is near, but walls and
+gates (`class::BARRIER`), which nobody seeks. This is as recorded:
+`exporter/record_raids.sh` lets ten groups march on a wall in the real game, and
+`tp-import/tests/raids.rs` plays the same scene here.
 
 **Turrets** sleep until a moving enemy could be in range, by a coverage list per chunk. An
 engaged one sleeps until its next shot is due on its clock. The crate's index of bodies keeps a
@@ -1225,9 +1282,10 @@ game did, not merely tested.
 | `tp-sim/src/rail.rs`, `mod rule` | overhang, platform footprint, coupling distance, manual trains served, activity rules | only the overhang (73 platforms) |
 | `tp-sim/src/rail_geom.rs` | ends, lengths and signal places of track | mostly, against an export; the directions marked VERIFY had few or no examples |
 | `tp-logi/src/rules.rs` | source order, assignments per tick, charging and follow-up rules | no |
-| `tp-fluid/src/lib.rs`, `tap_limit` | what a port may move at once (now: everything) | no |
+| `tp-fluid/src/share.rs` | what passes between a box and a pipe, how a short pipe is divided | the amounts yes, on recorded boxes tick by tick; the order among machines at one pipe no |
+| the factory as a whole | what every surface makes in ten minutes | yes: `scripts/ten_minutes.py` holds what is reached (§16, `scripts/README.md`) |
 | `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, scaled pumps, the share lost with a pipe | no |
-| `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | no |
+| `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | march, stand-off and range on recorded raids (`tp-import/tests/raids.rs`); the rest no |
 | `tp-import/src/protos/combat.rs` | how triggers, projectiles, fire and spawn tables are read | no |
 | `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | the number of chunks around platforms at rest. Motion, field and pod times are replaced by the game's data on import |
 | `tp-sim`: `beacon.rs`, `robots.rs` | whether idle beacons count; arms fill a roboport to the brim | no (empty beacons counting is seen in an export) |
