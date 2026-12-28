@@ -1,5 +1,6 @@
 """A mark in the corner of what else would be mistaken for its neighbour: bars for the level, as the approved belts, portals and
-presses wear them, or a sign for what it does. Every stroke is two pixels wide on even pixels, so that it is whole at half the size."""
+presses wear them, or a sign for what it does. It is the upper left corner, for a slot writes the count at the lower right and
+the notches of quality at the lower left. Every stroke is two pixels wide on even pixels, so that it is whole at half the size."""
 import numpy as np
 
 CREAM, DARK = (242, 230, 196, 255), (14, 15, 16, 255)
@@ -15,7 +16,6 @@ SIGN = {"arithmetic-combinator": ("..#..", "..#..", "#####", "..#..", "..#.."), 
 
 
 def marked(name, a):
-    n = a.shape[0]
     if name in LEVEL:
         m = np.zeros((12, 4 * LEVEL[name] + 2), bool)
         m[2:-2] = [(x % 4) in (2, 3) for x in range(m.shape[1])]
@@ -24,5 +24,5 @@ def marked(name, a):
     else:
         return a
     h, w = m.shape
-    a[n - h:, n - w:] = np.where(m[..., None], CREAM, DARK)
+    a[:h, :w] = np.where(m[..., None], CREAM, DARK)
     return a

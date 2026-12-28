@@ -291,8 +291,8 @@ def crater(lib, key, w, ground="smooth_basalt"):
     s.cliffs({(x, z): (key, o) for (x, z), o in RING.items()})
     s.cliffs({(x + 19, z - 2): (key, o) for (x, z), o in RING.items() if x > -1})
     s.cliffs({(-17, 1): (key, "west-to-south")}).person(-2, 1.5)
-    a = s.eye(w, round(w * .42), (1.5, 1.62, 4), 0, 0, 74)
-    b = s.eye(w, round(w * .52), (1, 27, 11), 0, -66, 44)
+    a = s.eye(w, round(w * .42), (.4, 1.62, 1.8), 0, 3, 74)
+    b = s.eye(w, round(w * .52), (4, 40, 12), 0, -61, 50)
     return stack(a, b)
 
 

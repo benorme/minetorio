@@ -25,6 +25,9 @@ Names may be patterns: `'*-belt'`. Python and Pillow are all it needs.
 | `laying.py` | the rules for what is laid tile by tile, as code to copy; `laying.json` has answers to test against |
 | `track.py` | how track is laid along its line, in words in `TRACK.md`; `track.json` has it in numbers |
 | `growth.py` | leaves, limbs and bark, drawn on cut-out sheets |
+| `rock.py` | stone cut from flat faces |
+| `icon.py`, `icons/`, `icons.json` | item icons: the command, what draws them, and a hash of each as decided |
+| `sheets.py` | the sheet of all icons |
 | `show.py`, `scene.py`, `pictures.py` | sheets of what was decided and not approved, and the places in them |
 | `adopt.py` | moves an approved design's code into its family's module |
 | `regather.py` | every move made so far, with its options and hand edits; recreates `machines/` |
@@ -215,19 +218,22 @@ flat faces, each one quad with holes round its edge, so it is as angular as real
 | quads for one | near | far |
 |---|---|---|
 | rocks of Nauvis | 34 to 47 | 16 to 22 |
-| basalt rocks | 49 to 67 | 33 to 50 |
-| chimneys | 37 to 77 | 16 to 53 |
+| basalt rocks | 29 to 35 | 23 to 35 |
+| chimneys | 21 to 39 | 15 to 33 |
 | Fulgora's rock and fulgurite | 32 to 61 | 17 to 43 |
-| a cliff's piece of 4 by 4 tiles | 42 to 81 | 7 to 18 |
-| a piece of a crater's rim | 96 to 98 | 30 |
+| a cliff's piece of 4 by 4 tiles: Vulcanus | 23 to 49 | 12 to 18 |
+| the same on other planets | 33 to 74 | 7 to 14 |
+| a piece of a crater's rim | 64 or 65 | 30 |
 
 | all in the save | things | near | far | densest 32 by 32 tiles, near and far |
 |---|---|---|---|---|
 | Nauvis | 9,434 | 387,924 | 168,920 | 710, 308 |
-| Vulcanus | 50,569 | 3,092,923 | 1,191,814 | 4,038, 2,346 |
+| Vulcanus | 50,569 | 1,954,070 | 970,824 | 2,434, 1,680 |
 | Fulgora | 1,449 | 62,878 | 35,443 | 1,847, 1,148 |
 
-Counted from the models, not measured in the game.
+Counted from the models, not measured in the game. If the mod builds one version only, the near one is the one to build. Those of
+Vulcanus are made for that: its columns stand side by side, and a cliff leaves out the faces that the pieces before and after it hide,
+so its seam columns are the same in every piece. No rock or cliff has a face that looks down.
 
 What the game must do:
 
@@ -249,6 +255,38 @@ What the game must do:
 8. The `-hot` volcanic rocks, of which the save has none, have no drawing. Use the plain ones.
 
 `laying.json` has answers for all of these rules: `looks`, `cliffs` and `craters`.
+
+## Item icons
+
+One picture of 32 by 32 pixels for each of the 314 items and fluids that are not hidden, and for `rocket-part` and `missing`. What can be
+placed is the approved model made small (`icons/placed.py`); the rest is drawn as a solid thing in the same light (`icons/solid.py`).
+
+    python3 art/field/icon.py              draws them into local/field/assets/throughput/textures/item
+    python3 art/field/icon.py --check      the same, and compares them with what was decided; no two may look alike
+    python3 art/field/icon.py --sheet      the sheet of all of them; --accept and --record as for the models
+
+What the game must do:
+
+1. Copy them over the mod's `textures/item`. The names are the item's or fluid's own, as `ItemIcons` looks for them, so no code changes. An
+   item and a fluid never share a name, but for the ten parameters, which have no icon here.
+2. Of the 383 old files 67 get no new one: barrels of fluids that cannot be barrelled, loaders, the editor's infinite and linked things,
+   parameters, unknowns, guns built into vehicles, and `science`, `coin`, `cargo-pod`, `space-platform-hub`, `rocket-silo-rocket`. All are hidden or
+   never held. Delete them, or they stay in the old style; `missing` then stands in for them. `art/build.py` still writes the old ones,
+   and its check counts them: take the icons out of it in the same change.
+3. In a slot an icon covers 16 by 16 units of the screen: at interface scale 2 one pixel for one pixel, at 4 two for one, at 1 half of them, at 3
+   one and a half, which is uneven, as for every texture of 32 pixels. They must be sampled without smoothing. This was read from the code
+   (`blitSprite`, and quads from the item atlas), not seen in the game: look at a full chest at scales 2 and 3 first.
+4. The bars and signs in the upper left corner are part of the picture. Keep counts at the lower right and the notches of quality at the lower
+   left, where they are, or they cover each other.
+5. On belts and in hands the same pictures are drawn, two triangles each, so nothing there costs more than before. The atlas takes four times the
+   space for them, a third of a megapixel in all.
+6. On a full belt neighbours overlap by a third, now as before, in one plane. If they flicker, lift every other one by a hair.
+
+## Fish
+
+`machines/fish.py`: a roach of 8 quads; the old one had 11. The save has 52,507. It is drawn two blocks long with its nose to the north, within the height
+that the old one had, so that `Swimmer` can halve it, turn it and put it under the surface as it does now. It stands still in the mesh of its
+chunk: nothing in it moves. Its underside has a belly, for a player who dives.
 
 ## What the game must do for these and for nothing else
 

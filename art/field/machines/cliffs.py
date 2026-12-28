@@ -49,7 +49,7 @@ def row(shape, off, gap, shift):
 
 def tall(shape, s):
     """Cliffs run out into the ground at a loose end."""
-    down = {3: 1 - s, 4: s, 5: abs(2 * s - 1), RIM: abs(2 * s - 1) ** 2 * .75}.get(shape, 0)
+    down = {3: 1 - s, 4: s, 5: abs(2 * s - 1), RIM: abs(2 * s - 1) ** 2 * .5}.get(shape, 0)
     return 1 - .72 * max(0, down - .25) / .75
 
 

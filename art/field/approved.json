@@ -185,9 +185,9 @@
  "lithium-iceberg-big": {"design": "decided", "hash": "659407ce3fbbf2b8"},
  "lithium-iceberg-huge": {"design": "decided", "hash": "5490260342dc4fc2"},
  "cliff-vulcanus": {"design": "decided", "hash": "7f45e2c0e7d320b5"},
- "crater-cliff": {"design": "decided", "hash": "ee173a736a576440"},
- "cliff": {"design": "decided", "hash": "1ed81634fbb482aa"},
- "cliff-gleba": {"design": "decided", "hash": "8aeacd1d24ab0e22"},
- "cliff-fulgora": {"design": "decided", "hash": "827876105e4b8091"},
+ "crater-cliff": {"design": "decided", "hash": "ffc4034e8879f60a"},
+ "cliff": {"design": "decided", "hash": "f85ab241e796c05d"},
+ "cliff-gleba": {"design": "decided", "hash": "5ae4c8a9223328b3"},
+ "cliff-fulgora": {"design": "decided", "hash": "0d86cea58349aa76"},
  "fish": {"design": "decided", "hash": "f3b77cdf6776e66f"}
 }
