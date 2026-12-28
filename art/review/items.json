@@ -618,40 +618,20 @@
   {
    "key": "rail-signal",
    "family": "Rail",
-   "status": "choices",
-   "design": "fp-signals-d",
-   "n": 158,
+   "status": "approved",
+   "design": "fp-signals-f",
+   "n": 160,
    "sheet": "sheet-24",
-   "choices": [
-    "fp-signals-d",
-    "fp-signals-e",
-    "fp-signals-f"
-   ],
-   "said": "67&68 rejected try a few different approaches (2026-12-28) | 141-143 all rejected. Way too far the other way now. They should look like the traffic lights originally. I think just trial some more traditional ones but try to make them look good (2026-12-28)",
-   "numbers": [
-    158,
-    159,
-    160
-   ]
+   "said": "67&68 rejected try a few different approaches (2026-12-28) | 141-143 all rejected. Way too far the other way now. They should look like the traffic lights originally. I think just trial some more traditional ones but try to make them look good (2026-12-28) | 160 signals accepted (2026-12-28)"
   },
   {
    "key": "rail-chain-signal",
    "family": "Rail",
-   "status": "choices",
-   "design": "fp-signals-d",
-   "n": 158,
+   "status": "approved",
+   "design": "fp-signals-f",
+   "n": 160,
    "sheet": "sheet-24",
-   "choices": [
-    "fp-signals-d",
-    "fp-signals-e",
-    "fp-signals-f"
-   ],
-   "said": "67&68 rejected try a few different approaches (2026-12-28) | 141-143 all rejected. Way too far the other way now. They should look like the traffic lights originally. I think just trial some more traditional ones but try to make them look good (2026-12-28)",
-   "numbers": [
-    158,
-    159,
-    160
-   ]
+   "said": "67&68 rejected try a few different approaches (2026-12-28) | 141-143 all rejected. Way too far the other way now. They should look like the traffic lights originally. I think just trial some more traditional ones but try to make them look good (2026-12-28) | 160 signals accepted (2026-12-28)"
   },
   {
    "key": "locomotive",
