@@ -32,6 +32,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptio
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -99,6 +101,9 @@ public final class LandscapeTest implements FabricClientGameTest {
 			if (only.contains("nauvis") || only.contains("base")) {
 				base(surface);
 				fish(surface);
+				floor(surface);
+				minute(surface);
+				rain(surface);
 			}
 
 			if (only.contains("nauvis")) {
@@ -373,6 +378,128 @@ public final class LandscapeTest implements FabricClientGameTest {
 
 		double n = Math.hypot(dx, dz);
 		return near > within || n < 1e-6 ? null : new double[] {dx / n, dz / n, near};
+	}
+
+	/** A floor laid where grass grows leaves none of it standing. */
+	private void floor(int surface) {
+		BlockPos at = ask(surface, (h, l) -> {
+			BlockPos player = l.players().getFirst().blockPosition();
+
+			for (int i = 0; i < 120 * 120; i++) {
+				BlockPos p = new BlockPos(player.getX() - 60 + i % 120, Surfaces.PART_Y, player.getZ() - 60 + i / 120);
+
+				if (l.getBlockState(p).is(Blocks.SHORT_GRASS) && h.at(surface, p) == null && !wet(h, surface, Scale.tile(p.getX()), Scale.tile(p.getZ()))) {
+					return p;
+				}
+			}
+
+			return null;
+		});
+		check(at != null, "grass near the lake");
+		int tx = Scale.tile(at.getX());
+		int tz = Scale.tile(at.getZ());
+		int[] was = new int[1024];
+		int[] laid = new int[1024];
+		ask(surface, (h, l) -> {
+			int stone = h.protos().tiles.stream().map(Protos.TileProto::name).toList().indexOf("stone-path");
+			check(stone >= 0, "a floor to lay");
+
+			for (int i = 0; i < 1024; i++) {
+				int x = (tx & ~31) + i % 32;
+				int z = (tz & ~31) + i / 32;
+				was[i] = h.chunk(surface, tx >> 5, tz >> 5).data().tile(x, z);
+				laid[i] = Math.abs(x - tx) < 3 && Math.abs(z - tz) < 3 && !wet(h, surface, x, z) ? stone : was[i];
+			}
+
+			act(h, Action.setTiles(surface, tx >> 5, tz >> 5, laid));
+			return null;
+		});
+		this.context.waitTicks(30);
+		int standing = ask(surface, (h, l) -> {
+			int n = 0;
+
+			for (int i = 0; i < 1024; i++) {
+				for (int j = 0; j < 4 && laid[i] != was[i]; j++) {
+					BlockPos p = new BlockPos(Scale.block((tx & ~31) + i % 32) + j % 2, Surfaces.PART_Y, Scale.block((tz & ~31) + i / 32) + j / 2);
+					n += l.getBlockState(p).isAir() || h.at(surface, p) != null ? 0 : 1;
+				}
+			}
+
+			return n;
+		});
+		over(surface, tx, tz, new double[] {0, -1}, 5, 0, 5, 40, "nauvis-floor");
+		check(standing == 0, standing + " blocks of grass stand on a new floor");
+		ask(surface, (h, l) -> {
+			act(h, Action.setTiles(surface, tx >> 5, tz >> 5, was));
+			return null;
+		});
+		Throughput.LOG.info("LAND floor: grass goes under it");
+	}
+
+	/** What the server has only one of must go on at its own pace, however many worlds there are. */
+	private void minute(int surface) {
+		command("weather clear 100000");
+		this.context.waitTicks(2);
+		long[] before = ask(surface, LandscapeTest::shared);
+		BlockState[] ground = ask(surface, LandscapeTest::ground);
+		this.context.waitTicks(1200);
+		long[] after = ask(surface, LandscapeTest::shared);
+		BlockState[] now = ask(surface, LandscapeTest::ground);
+		int other = 0;
+		Map<String, Integer> what = new TreeMap<>();
+
+		for (int i = 0; i < ground.length; i++) {
+			if (ground[i] != now[i]) {
+				other++;
+				what.merge(ground[i].getBlock() + " to " + now[i].getBlock(), 1, Integer::sum);
+			}
+		}
+
+		Throughput.LOG.info("LAND a minute, 1200 ticks: weather {}, game time {}, overworld clock {}, entities in our worlds {} to {}, {} of {} blocks by chance {}",
+				before[0] - after[0], after[1] - before[1], after[2] - before[2], before[3], after[3], other, ground.length, what);
+		check(Math.abs(before[0] - after[0] - 1200) < 5, "a minute of weather takes a minute, not " + (before[0] - after[0]) + " ticks");
+		check(Math.abs(after[1] - before[1] - 1200) < 5 && Math.abs(after[2] - before[2] - 1200) < 5, "and so do the clocks");
+	}
+
+	private static long[] shared(SimHost host, ServerLevel level) {
+		ServerLevel over = level.getServer().overworld();
+		long entities = 0;
+
+		for (ServerLevel l : level.getServer().getAllLevels()) {
+			if (l != over && l.dimension().identifier().getNamespace().equals(Throughput.MOD_ID)) {
+				for (Entity e : l.getAllEntities()) {
+					entities += e instanceof ServerPlayer ? 0 : 1;
+				}
+			}
+		}
+
+		return new long[] {level.getWeatherData().getClearWeatherTime(), over.getGameTime(), over.getDefaultClockTime(), entities};
+	}
+
+	/** The ground and what is on it, for four chunks around the player. */
+	private static BlockState[] ground(SimHost host, ServerLevel level) {
+		BlockPos at = level.players().getFirst().blockPosition();
+		BlockState[] out = new BlockState[128 * 128 * 8];
+
+		for (int i = 0; i < out.length; i++) {
+			out[i] = level.getBlockState(new BlockPos(at.getX() - 64 + i % 128, Surfaces.GROUND_Y - 4 + i / (128 * 128), at.getZ() - 64 + i / 128 % 128));
+		}
+
+		return out;
+	}
+
+	/** Even a storm is light rain here. */
+	private void rain(int surface) {
+		command("weather thunder");
+		this.context.waitTicks(160);
+		float server = ask(surface, (h, l) -> l.getRainLevel(1));
+		float[] client = this.context.computeOnClient(mc -> new float[] {mc.level.getRainLevel(1), mc.level.getThunderLevel(1)});
+		shot("nauvis-rain");
+		Throughput.LOG.info("LAND storm: rain {} on the server, {} and thunder {} here", server, client[0], client[1]);
+		check(server > 0.2f && server < 0.5f && Math.abs(client[0] - server) < 0.01f && client[1] == 0, "light rain on nauvis");
+		command("weather clear");
+		this.context.waitTicks(160);
+		check(this.context.computeOnClient(mc -> mc.level.getRainLevel(1)) == 0, "and none after it");
 	}
 
 	/** Where fish are closest together: over them, close by, and among them. */

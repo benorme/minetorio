@@ -718,6 +718,14 @@ anew as a whole. Above the ground, `WorldSync` removes only its own blocks.
 agree. Light, fog, water colour, rain and sound come from the biomes. No creature of the game's
 appears by itself.
 
+*Weather* is one for the whole server, and the game has every level under a sky move it on by a
+tick. Ours do not (`Weather`, `ServerLevelMixin`): they follow it, with light rain on the green
+planets and in the fens, none elsewhere, and no thunder, whose dark hides a factory. Everything
+else the server has only one of, time and traders among them, is moved on by the overworld alone.
+
+*Fish* have their place in the core on the surface of the water, where their block stands; it has no
+body. The mesh is drawn from there, a block and a half down or just off the bed (`Swimmer`).
+
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
 events once per server tick, checks reach and force, stamps player and sequence, and saves the
 core beside the Minecraft world. If the core fails, its clock stops, items on their way are
