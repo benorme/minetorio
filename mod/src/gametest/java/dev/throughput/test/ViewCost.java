@@ -8,7 +8,9 @@ import dev.throughput.client.render.Distance;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
+import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import java.io.File;
@@ -17,10 +19,12 @@ import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.IntStream;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
@@ -256,6 +260,9 @@ public final class ViewCost implements ClientModInitializer {
 		int cz = Math.floorDiv((int) at[1], Layout.CHUNK);
 		Map<Marks.Entity, Integer> anew = new LinkedHashMap<>();
 		this.steps.add(() -> {
+			Protos protos = ThroughputClient.sim().protos();
+			List<Integer> better = IntStream.range(0, protos.qualities.size()).filter(q -> q != protos.baseQuality).boxed()
+					.sorted(Comparator.comparing(q -> protos.qualities.get(q).level())).toList();
 			int n = 0;
 
 			for (int k = 0; k < 9; k++) {
@@ -267,14 +274,14 @@ public final class ViewCost implements ClientModInitializer {
 							continue;
 						}
 
-						int better = 1 + n / 2 % 4;
+						int quality = better.get(n / 2 % better.size());
 
 						if (n++ % 2 == 0) {
-							ThroughputClient.sim().push(Action.mine(e.id()));
-							ThroughputClient.sim().push(Action.build(0, e.proto(), e.x(), e.z(), e.dir(), better, 0));
+							tell(mc, Action.mine(e.id()));
+							tell(mc, Action.build(0, e.proto(), e.x(), e.z(), e.dir(), quality, 0));
 							anew.put(e, m.id());
 						} else {
-							ThroughputClient.sim().push(Action.setRecipe(e.id(), m.id(), better));
+							tell(mc, Action.setRecipe(e.id(), m.id(), quality));
 						}
 					}
 				}
@@ -283,17 +290,27 @@ public final class ViewCost implements ClientModInitializer {
 			this.wait = 40;
 		});
 		this.steps.add(() -> {
-			anew.forEach((e, recipe) -> {
-				var found = ThroughputClient.view(mc.level).statics().peekAt(0, Math.floorDiv(e.x(), 256), Math.floorDiv(e.z(), 256));
+			int good = 0;
 
-				if (found != null) {
-					ThroughputClient.sim().push(Action.setRecipe(found.id(), recipe, 0));
+			for (var e : anew.entrySet()) {
+				var found = ThroughputClient.view(mc.level).statics().peekAt(0, Math.floorDiv(e.getKey().x(), 256), Math.floorDiv(e.getKey().z(), 256));
+
+				if (found != null && found.id() != e.getKey().id()) {
+					tell(mc, Action.setRecipe(found.id(), e.getValue(), ThroughputClient.sim().protos().baseQuality));
+					good++;
 				}
-			});
-			log("%d machines built anew, %d in all", (int) anew.keySet().stream().filter(e -> ThroughputClient.view(mc.level).statics().peekAt(0, Math.floorDiv(e.x(), 256), Math.floorDiv(e.z(), 256)) != null).count(), anew.size());
+			}
+
+			log("%d machines built anew of %d", good, anew.size());
 			this.wait = 40;
 		});
 	}
+
+	/** From the server itself: it takes nothing from a spectator. */
+	private static void tell(Minecraft mc, Action action) {
+		mc.getSingleplayerServer().execute(() -> SimHost.active().tell(action));
+	}
+
 
 	private void alt(Minecraft mc, String name) {
 		for (int k = 0; k < 3; k++) {
