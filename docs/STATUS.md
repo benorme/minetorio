@@ -14,7 +14,7 @@ Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle loca
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 11.
+  combat and space, all in one world of nine stages a tick. Snapshot version 12.
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads). Combat is in the bundle; its importer is on a branch (below).
@@ -38,19 +38,16 @@ this order, one at a time, each with the full check:
 
 | # | Branch | What | State | Note |
 |---|---|---|---|---|
-| 1 | `machines-vs-game` (`worktree-agent-a78dcc195b126fe84`) 1c7dcbe | Arms, crafters, drills and labs behave as recorded from the real factory; brings power demand near the game's | Builds; importer tests pass; `tp-ffi`, `tp-cli` and the mod not run since it merged `main`. Conflicts in `crafter.rs`, `drill.rs`, `world.rs`, and a silent clash of flag bits with the silos | `machines-traces.md` |
+| 1 | `machines-vs-game` | Arms, crafters, drills and labs behave as recorded from the real factory | **In `main` since 2026-12-28**, checked in full (498 Rust, 48 Java, client tests), every recording at or above its floor; snapshot 12 | `machines-traces.md` |
 | 2 | `combat-importer` (`worktree-agent-a4fda211bb8e59fa9`) 4a931b2 | Turrets, walls, enemies, pollution and the rest of combat from the save, live | Builds, its own tests pass; `tp-ffi` not run; `check-world` last failed two save-and-load checks, one cause since fixed and not rerun. Conflicts in 11 files, most of them where the space importer added lines beside it | `combat-importer.md` |
 | 3 | `mod-scale` | One tile is two blocks: ground, placing, machines, track, wires; the loader for the new art | **In `main` since 2026-12-28**, checked in full (480 Rust, 48 Java, client tests incl. the screens at the new scale) | `mod-scale.md` |
 | 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 11. The machines branch says 9 and the combat importer
-  10, each for a different format. Give each merge the next number (12, then 13), in
+- **Snapshot version.** `main` says 12. The combat importer says 10, for a different format.
+  Give each merge the next number (13 next), in
   `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
   (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
-- **Silo flags.** The machines branch's `PAUSED` and `EARLY` use the same bits as `SILO` and
-  `HELD` on `main`. Git says nothing. Move them to 64 and 128.
-- In `drill.rs` keep `main`'s line that records `fluid_used`, or the fluid books stop adding up.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
 - Code written for one block a tile merges into the scale branch without a conflict
   and is wrong: search for `>> 5`, `>> 4`, `/ 256.0` and `getX()`.
