@@ -313,16 +313,32 @@ def tusk(p, q):
     return skin
 
 
+def clay(c, r, y0, seed, k=0.0, runs=0.0, top=60):
+    """Mud laid in courses round a jar, a mouthful at a time, as a potter wasp does it; under the lip the runs of what is in it."""
+    def skin(p, n, e):
+        a = math.atan2(p[0] - c[0], p[2] - c[1])
+        way = math.hypot(p[0] - c[0], p[2] - c[1])
+        y = (p[1] - .55 * max(0, n[1]) * way - y0) / 5.2 + 1.9 * (grain((r * math.cos(a), p[1] * .3, r * math.sin(a)), 9, seed) - .5)
+        row, rest = math.floor(y), y % 1
+        t = k + 1.0 * lit(n) + 1.2 * (grain(p, 13, seed + 1) - .5) + .6 * (speck(p, seed) - .5) + .9 * (grain((a * r * .5, row * 7, 3), 3, seed) - .5)
+        if runs and grain((a * r, 0, 5), 4, seed + 5) > .74 - .3 * runs and p[1] > top - 26 * grain((a * r, 0, 9), 3, seed + 6):
+            return tone("amber skin", t * .6 - 1.9)
+        if rest < .2:
+            return tone("slate skin", t - 1.0 - .6 * (speck(p, 4) > .5))
+        return tone("slate skin", t + (.6 if rest > .7 else -.4) - 1.0 * max(0, 1 - p[1] / 16))
+    return skin
+
+
 def spitter_nest():
     m = Model("spitter-spawner", (5, 5), overhang=True, res=32)
     b = m.part("nest")
     skirt(b, 79, 8, 9)
-    dark = dict(bone="slate skin", hide="slate")          # as the tail of what comes out of it
     low = m.part("trunk")
     low.lod = "near"
-    hull(low, around((80, 14, 80), (56, 26, 56), [UP] + ring(8, 50) + ring(8, 12), 2.3) + FLOOR, flesh(C, 56, 61, .5, **dark), lambda n: n[1] > -.5)
+    hull(low, around((80, 14, 80), (56, 26, 56), [UP] + ring(8, 50) + ring(8, 12), 2.3) + FLOOR, clay(C, 56, 0, 61, -.6), lambda n: n[1] > -.5)
     # jars: (degrees, how far out, half-axes of the belly, height of its middle, lean outward, mouth)
     jars = [(0, 6, 34, 44, 44, 0, 17), (38, 50, 22, 27, 26, .34, 11), (98, 52, 19, 22, 22, .42, 10), (150, 50, 23, 29, 29, .3, 11.5), (207, 52, 18, 21, 20, .44, 9.5), (254, 50, 22, 26, 26, .34, 11), (312, 51, 20, 24, 23, .4, 10)]
+    far = []
     turns = [m.part("jars%d" % k, anim=anim("slide", (0, 0, 0), UP, "work", scale=3 if k else -3, rate=.3, wave="tri")) for k in (0, 1)]
     for i, (deg, out, r, tall, y, lean, mouth) in enumerate(jars):
         a = math.radians(deg)
@@ -330,13 +346,23 @@ def spitter_nest():
         d = unit((math.sin(a) * lean, 1, math.cos(a) * lean))
         part = turns[i % 2]
         big = i == 0
-        hull(part, around(c, (r, tall, r), (ring(8, 48) + ring(8, 8) + ring(8, -34)) if big else ring(6, 45) + ring(6, 6) + ring(6, -32), 2.1) + FLOOR, flesh((c[0], c[2]), r, 70 + 5 * i, .9, low=1.6, **dark), None if big else outward(C, a, -.4))
+        if i < 5 and i != 2:
+            far.append((c, r, tall, y, d, mouth, big))
+        hull(part, around(c, (r, tall, r), (ring(8, 48) + ring(8, 8) + ring(8, -34)) if big else ring(6, 45) + ring(6, 6) + ring(6, -32), 2.1) + FLOOR, clay((c[0], c[2]), r, 0, 70 + 5 * i, -.1, .5, y + tall * .8), None if big else outward(C, a, -.4))
         p, q = plus(c, d, tall * .72), plus(c, d, tall * .72 + r * .62)
-        chimney(part, p, q, r * .62, mouth, lip=1.42, n=8 if big else 6, deep=8 if big else 5, m="slate", bone="slate skin", full=1, k=.9)
+        chimney(part, p, q, r * .62, mouth, lip=1.42, n=8 if big else 6, deep=8 if big else 5, m="slate skin", bone="slate skin", full=1, k=-.3)
     for deg, r, s in ((18, 74, 6), (70, 72, 8), (125, 75, 6.5), (178, 71, 7), (231, 74, 6), (284, 72, 7.5), (338, 73, 6)):      # what has run over and set
         a = math.radians(deg)
         c = C[0] + r * math.sin(a), 2, C[1] + r * math.cos(a)
-        hull(b, around(c, (s * 1.3, s * .7, s), [UP] + ring(5, 40, i * .3), 2.0) + FLOOR, lambda p, n, e: tone("amber skin", -.9 + .6 * lit(n) + 1.8 * (grain(p, 3, 5) - .5)), lambda n: n[1] > .1)
+        hull(b, around(c, (s * 1.3, s * .7, s), [UP] + ring(5, 40, i * .3), 2.0) + FLOOR, lambda p, n, e: tone("amber skin", -2.3 + .6 * lit(n) + 1.3 * (grain(p, 3, 5) - .5)), lambda n: n[1] > .1)
+    for p in turns:
+        p.lod = "near"
+    f = m.part("far")
+    f.lod = "far"
+    hull(f, around((80, 14, 80), (68, 34, 68), [UP] + ring(7, 40), 2.3) + FLOOR, clay(C, 60, 0, 61, -.6), lambda n: n[1] > -.5)
+    for i, (c, r, tall, y, d, mouth, big) in enumerate(far):
+        limb(f, plus(c, d, -tall * .3), plus(c, d, tall * .95), r, r * .55, clay((c[0], c[2]), r, 0, 70 + 5 * i, -.1), n=6 if big else 4)
+        limb(f, plus(c, d, tall * .95), plus(c, d, tall * .75 + r * .62), r * .55, mouth * 1.35, lambda p, n, e: tone("slate skin", .5 * lit(n) - .3), n=6 if big else 4, end=True)
     return m
 
 
