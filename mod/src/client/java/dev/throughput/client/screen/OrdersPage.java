@@ -46,11 +46,11 @@ abstract class OrdersPage {
 	private record Line(int stop, int cond) {
 	}
 
-	/** @param state how it does, {@code next} where it goes, {@code mode} the button that stops it or lets it go */
-	void build(Ui ui, Protos p, String state, int color, String next, String mode, String tip, Runnable switched) {
+	/** @param first and {@code second} where it is and goes, {@code mode} the button that stops it or lets it go */
+	void build(Ui ui, Protos p, String first, String second, String mode, String tip, Runnable switched) {
 		int y = 0;
-		ui.fit(0, y, 136, state, color);
-		ui.fit(0, y + 11, 136, next, Grey.DIM);
+		ui.fit(0, y, 136, first, Grey.TEXT);
+		ui.fit(0, y + 11, 136, second, Grey.DIM);
 		ui.button(WIDE - 74, y, 74, mode, tip, switched);
 		ui.line(0, y + 23, WIDE);
 

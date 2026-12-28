@@ -43,13 +43,13 @@ final class ResearchPage {
 			ui.fit(0, y, W - 44, name(p, r, r.current()), Grey.TEXT);
 			ui.button(W - 40, y - 2, 40, "Stop", "Stop this research; its progress is kept", () -> SimScreen.push(Action.setResearch(d.force(), -1, false)));
 			int done = r.techs().get(r.current()).done();
-			ui.bar(0, y + 12, W - 30, 8, done / 65536.0, Grey.DONE);
-			ui.right(W, y + 12, String.format(Locale.ROOT, "%.0f%%", done * 100 / 65536.0), Grey.DIM);
+			ui.bar(0, y + 14, W - 30, 8, done / 65536.0, Grey.DONE);
+			ui.right(W, y + 15, String.format(Locale.ROOT, "%.0f%%", done * 100 / 65536.0), Grey.DIM);
 		} else {
 			ui.text(0, y, "Nothing is being researched", Grey.AMBER);
 		}
 
-		ui.fit(0, y + 24, W, r.queue().isEmpty() ? "Nothing is queued" : "Next: " + r.queue().stream().map(t -> Icons.techName(p, t)).collect(Collectors.joining(", ")),
+		ui.fit(0, y + 25, W, r.queue().isEmpty() ? "Nothing is queued" : "Next: " + r.queue().stream().map(t -> Icons.techName(p, t)).collect(Collectors.joining(", ")),
 				Grey.DIM);
 		ui.search("research:search", 0, y + 36, 110, this.typed);
 		ui.choice(114, y + 36, 76, SHOW, this.show, "Which technologies to list", v -> this.show = v);

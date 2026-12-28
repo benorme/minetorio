@@ -55,6 +55,7 @@ public record State(String text, int color) {
 		case Layout.CLASS_LAB -> "Needs packs";
 		case Layout.CLASS_CRAFTER -> "Needs ingredients";
 		case Layout.CLASS_INSERTER -> "Waits for items";
+		case Layout.CLASS_DRILL -> "Needs fluid";
 		default -> "Needs items";
 		}, Grey.WAITS);
 		case Layout.STATUS_WAIT_OUTPUT -> new State(d.entityClass() == Layout.CLASS_INSERTER ? "Waits for room" : "Output full", Grey.WAITS);

@@ -16,7 +16,7 @@ final class NetworkPage {
 	private int show;
 
 	private static void robots(Ui ui, int y, String name, Part.Robots r) {
-		ui.fact(0, y, SimScreen.WIDE, name + " robots free", String.format(Locale.ROOT, "%,d of %,d", r.available(), r.total()));
+		ui.fact(0, y, SimScreen.WIDE, name + " free", String.format(Locale.ROOT, "%,d of %,d", r.available(), r.total()));
 	}
 
 	void build(Ui ui, EntityDetail d, Protos p) {
@@ -24,10 +24,10 @@ final class NetworkPage {
 		int y = 0;
 		ui.fact(0, y, SimScreen.WIDE, "Roboports", String.format(Locale.ROOT, "%,d", n.roboports()));
 		robots(ui, y + 11, "Logistic", n.logistic());
-		robots(ui, y + 22, "Building", n.construction());
-		ui.fact(0, y + 33, SimScreen.WIDE, "Charging, waiting for a pad", String.format(Locale.ROOT, "%,d, %,d", n.logistic().charging() + n.construction().charging(),
-				n.logistic().waiting() + n.construction().waiting()));
-		y += 11;
+		robots(ui, y + 22, "Construction", n.construction());
+		ui.fact(0, y + 33, SimScreen.WIDE, "Robots charging", String.format(Locale.ROOT, "%,d", n.logistic().charging() + n.construction().charging()));
+		ui.fact(0, y + 44, SimScreen.WIDE, "Robots waiting to charge", String.format(Locale.ROOT, "%,d", n.logistic().waiting() + n.construction().waiting()));
+		y += 22;
 		ui.search("network:search", 0, y + 36, 120, this.typed);
 		ui.choice(124, y + 36, 60, SHOW, this.show, "Which items to list", v -> this.show = v);
 		String wanted = this.typed.getOrDefault("network:search", "").strip().toLowerCase(Locale.ROOT);

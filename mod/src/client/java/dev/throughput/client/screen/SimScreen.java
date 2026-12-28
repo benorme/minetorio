@@ -49,9 +49,10 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 	/** Ten slots: what a machine's part of the screen is wide. A page that stands alone has more. */
 	static final int INNER = 180;
 	static final int WIDE = 216;
-	/** A page that stands alone; the others go by what is in them, but are never lower than this. */
+	/** The most a page that stands alone has. All go by what is in them, but are never lower than these. */
 	private static final int HIGH = 232;
 	private static final int LOW = 190;
+	private static final int ALONE_LOW = 110;
 	/** Name and state. */
 	private static final int HEAD = 29;
 	static final int WIDE_HIGH = HIGH - HEAD - 7;
@@ -284,10 +285,19 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 
 		if (this.alone) {
 			this.wide = WIDE + 2 * EDGE + 2;
-			this.high = HIGH;
+			boolean first = !this.pages.isEmpty() && this.open.equals(this.pages.getFirst().name);
+			int tall = first && this.need > 0 ? Math.min(PICTURE, WIDE_HIGH - this.need - 4) : 0;
+			int y = HEAD;
+
+			if (tall >= 24) {
+				this.picture = new Box(EDGE, HEAD, WIDE, tall);
+				y += tall + 4;
+			}
+
+			this.high = Math.clamp(y + this.need + 7, ALONE_LOW, HIGH);
 			this.leftPos = (this.width - this.wide) / 2;
 			this.topPos = (this.height - this.high) / 2;
-			this.inside = new Box(EDGE, HEAD, WIDE, WIDE_HIGH);
+			this.inside = new Box(EDGE, y, WIDE, this.high - 7 - y);
 		} else if (this.width >= CARRIED + GAP + PLATE) {
 			this.wide = PLATE;
 			this.high = Math.clamp(HEAD + PICTURE + 4 + this.need + 7, LOW, Math.max(LOW, this.height - 8));

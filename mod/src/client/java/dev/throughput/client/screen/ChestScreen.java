@@ -81,10 +81,9 @@ final class ChestScreen extends SimScreen {
 
 	private void orders(Ui ui, EntityDetail d, Protos p) {
 		Part.Ship s = d.part(Part.SHIP);
-		boolean stuck = s.state() == Part.Ship.NO_WAY || s.state() == Part.Ship.NO_THRUST;
 		String where = s.place() >= 0 ? "At " + Icons.place(p, s.place())
 				: String.format(Locale.ROOT, "%.0f%% of the way to %s, %.0f km/s", s.done() / 42949672.96, Icons.place(p, s.ahead()), Math.abs(s.speed()) / 4294967296.0 * 60);
-		this.orders.build(ui, p, s.name() + ": " + Part.Ship.STATES.get(s.state()), stuck ? Grey.RED : Grey.TEXT, where, s.paused() ? "Paused" : "Automatic",
+		this.orders.build(ui, p, s.name(), where, s.paused() ? "Paused" : "Automatic",
 				s.paused() ? "Follow the orders" : "Stay where it is", () -> push(Action.setPlatformPaused(s.id(), !s.paused())));
 	}
 

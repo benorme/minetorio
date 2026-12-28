@@ -39,7 +39,7 @@ final class DeviceScreen extends MachineScreen {
 			case Circuit.Selector v -> selector(ui, p, v);
 			}
 
-			int y = WIDE_HIGH - OUTPUT + 4;
+			int y = Math.min(ui.bottom() + 8, WIDE_HIGH - OUTPUT + 4);
 			ui.line(0, y - 3, WIDE);
 			ui.text(0, y, c.output().isEmpty() ? "It puts out nothing" : "It puts out", Grey.DIM);
 			ui.right(WIDE, y, c.output().size() > 11 ? "first 11 of " + c.output().size() : "", Grey.DIM);
@@ -328,7 +328,7 @@ final class DeviceScreen extends MachineScreen {
 
 	private void panel(Ui ui, Protos p, Circuit.Panel s) {
 		Consumer<Consumer<Circuit.Panel>> change = how -> device(Circuit.Panel.class, how);
-		ui.toggle(0, 0, 106, "Text always shown", s.alwaysShow, "", () -> change.accept(v -> v.alwaysShow = !v.alwaysShow));
+		ui.toggle(0, 0, 106, "Always shown", s.alwaysShow, "Its text shows without pointing at it", () -> change.accept(v -> v.alwaysShow = !v.alwaysShow));
 		ui.toggle(108, 0, 106, "On the map too", s.onMap, "", () -> change.accept(v -> v.onMap = !v.onMap));
 		int top = 16;
 		ui.rows("panel", 0, top, WIDE, WIDE_HIGH - top, 42, s.messages.size() + 1, (i, y) -> {

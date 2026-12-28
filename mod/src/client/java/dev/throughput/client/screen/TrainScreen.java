@@ -170,7 +170,7 @@ final class TrainScreen extends SimScreen {
 
 	private void schedule(Ui ui, EntityDetail d, Protos p) {
 		Part.Train t = d.part(Part.TRAIN);
-		this.orders.build(ui, p, state(t) + (t.speed() == 0 ? "" : ", " + speed(t)), stuck(t) ? Grey.RED : Grey.TEXT, "Next: " + next(t), t.manual() ? "Manual" : "Automatic",
+		this.orders.build(ui, p, "Next: " + next(t), t.speed() == 0 ? "" : speed(t), t.manual() ? "Manual" : "Automatic",
 				t.manual() ? "Follow the schedule" : "Stop and wait for the driver", () -> push(Action.setTrainManual(this.menu.entity, !t.manual())));
 	}
 }
