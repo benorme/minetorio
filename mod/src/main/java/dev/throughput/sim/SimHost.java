@@ -869,6 +869,11 @@ public final class SimHost implements AutoCloseable {
 		return this.chunks.computeIfAbsent(new ChunkKey(surface, cx, cz), k -> new Tiles(this.world.queryChunk(k.surface, k.cx, k.cz), this.protos));
 	}
 
+	/** The same as the core has it this moment. No event tells of ore as it dwindles, only of what is used up. */
+	public Tiles read(int surface, int cx, int cz) {
+		return new Tiles(this.world.queryChunk(surface, cx, cz), this.protos);
+	}
+
 	/** The lie of the land in a sim chunk; as {@link #chunk}. */
 	public Relief relief(int surface, int cx, int cz) {
 		if (this.reliefs.size() > CACHED_CHUNKS) {

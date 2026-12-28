@@ -7,7 +7,7 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-514 Rust and 78 Java tests pass, `check-world` 21 of 21, the real save imports
+516 Rust and 98 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
 (`92a3750606ba97ea`), and the client tests pass in the game window. What has been committed since is notes.
 
@@ -30,7 +30,8 @@ It holds:
   explored edge (`docs/DESIGN.md` §15, "Natural ground"). Players build with Minecraft's blocks among the machines, and
   the core knows of them. `/throughput start <file>` runs the machines of a factory in an ordinary world: belts, arms,
   chests, drills on Minecraft's ore, furnaces and power on any flat ground (§15, "Machines in an ordinary world").
-  Still in old art: trees, ores, rocks, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
+  Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, ore and wells").
+  Still in old art: rocks, cliffs, fish, creatures, icons. Attackers are not drawn at all (the frame does not carry them).
 - **New art** (`art/field/`): 134 models, all 131 approved designs, each proven identical to
   the approved file. Floors and made ground are laid by rule (`laying.py`, with answers for a test in
   `laying.json`), not drawn from their models. Concrete, stone path, foundation, ice platform and soils have
@@ -71,9 +72,11 @@ Things that will bite when merging:
    a core that knows of Minecraft's blocks, machines in an ordinary world, walls that connect, one outline a machine
    and pick-block. In an ordinary world there are still no pumps at Minecraft's water, no way from one height to
    another, none between Minecraft's items and the factory's, and no recipes to get machines in survival.
-5. **Everything not placed**, the owner's to skim and Claude's to decide; not started:
-   icons, ores, trees, rocks, cliffs, enemies, asteroids, effects, the look
-   of screens, sounds.
+5. **Everything not placed**, the owner's to skim and Claude's to decide (sheets from 30, numbers from 184,
+   recorded as `decided` in `art/review/items.json`): trees, ores and wells are in the game since 2026-12-28.
+   Drawn and not wired in: rocks and cliffs. Being drawn: icons, creatures, asteroids.
+   Not started: effects, the look of screens, sounds, Fulgora's ruins.
+   With a shader pack in Iris, items on belts, arms and wires are not drawn: Iris skips pipelines it does not know.
 6. **Speed on a quiet machine**, headless (`tp-cli bench`) and in game (the tour).
    There is no trustworthy number yet. The best so far for the whole tick of the real save is
    0.485 ms, median 0.577 ms, on a busy Mac (load 6.6).

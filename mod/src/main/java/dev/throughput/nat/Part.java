@@ -27,6 +27,8 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 	public static final Part<Carriage> CARRIAGE = new Part<>(Layout.PART_CARRIAGE, Carriage::read);
 	public static final Part<Research> RESEARCH = new Part<>(Layout.PART_RESEARCH, Research::read);
 	public static final Part<Beacon> BEACON = new Part<>(Layout.PART_BEACON, Beacon::read);
+	/** The recipes a player may set here, researched ones only. Missing where a machine finds its own. */
+	public static final Part<List<Integer>> RECIPES = new Part<>(Layout.PART_RECIPES, in -> in.list(Bytes.In::u16));
 
 	/** {@code works} is false while its condition holds it. */
 	public record Control(boolean works, Circuit.Control settings) {

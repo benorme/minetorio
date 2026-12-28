@@ -1,0 +1,192 @@
+{
+ "name": "sheet-31",
+ "family": "Ores and wells",
+ "title": "Ores and wells (items 206 to 217)",
+ "said": "decided for the owner at his word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
+ "note": "Everything that is mined or pumped. Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. Each ore is drawn from the real mineral and has its own shape as well as its own colour. It lies on the natural ground and thins out in six steps as it is mined.",
+ "groups": [
+  {
+   "title": "Ores: from the side, from above, and from rich to nearly gone",
+   "draw": "ore",
+   "across": 2,
+   "items": [
+    {
+     "n": 206,
+     "key": "iron-ore",
+     "name": "Iron ore",
+     "note": "Banded ironstone: flat grey plates in red earth",
+     "small": "49,618 tiles in the save"
+    },
+    {
+     "n": 207,
+     "key": "copper-ore",
+     "name": "Copper ore",
+     "note": "Native copper: round brown nodules, green with age",
+     "small": "49,550 tiles in the save"
+    },
+    {
+     "n": 208,
+     "key": "coal",
+     "name": "Coal",
+     "note": "Hard coal: black, broken into small shining cubes",
+     "small": "43,289 tiles in the save, on two planets",
+     "with": {
+      "ground": "coarse_dirt"
+     }
+    },
+    {
+     "n": 209,
+     "key": "stone",
+     "name": "Stone",
+     "note": "Field stones: big, pale and weathered round",
+     "small": "19,195 tiles in the save"
+    },
+    {
+     "n": 210,
+     "key": "uranium-ore",
+     "name": "Uranium ore",
+     "note": "Pitchblende: black rock, the dark green nuclear light in its seams",
+     "small": "10,189 tiles in the save",
+     "with": {
+      "ground": "sand"
+     }
+    },
+    {
+     "n": 211,
+     "key": "tungsten-ore",
+     "name": "Tungsten ore (Vulcanus)",
+     "note": "Wolframite: sheaves of black blades in white quartz",
+     "small": "11,978 tiles in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 212,
+     "key": "calcite",
+     "name": "Calcite (Vulcanus)",
+     "note": "Clean white crystals with slanted sides",
+     "small": "31,861 tiles in the save",
+     "with": {
+      "ground": "tuff"
+     }
+    },
+    {
+     "n": 213,
+     "key": "scrap",
+     "name": "Scrap (Fulgora)",
+     "note": "What a city left: sheet, bar, gears and wire, rusting",
+     "small": "15,795 tiles in the save",
+     "with": {
+      "ground": "dripstone_block"
+     }
+    }
+   ]
+  },
+  {
+   "title": "Wells",
+   "draw": "well",
+   "across": 2,
+   "items": [
+    {
+     "n": 214,
+     "key": "crude-oil",
+     "name": "Crude oil",
+     "note": "Tar seep: a black pool skinned over, a crust of old asphalt round it",
+     "small": "295 in the save"
+    },
+    {
+     "n": 215,
+     "key": "sulfuric-acid-geyser",
+     "name": "Sulphuric acid (Vulcanus)",
+     "note": "Acid spring: a green pool in terraces of sulphur, with chimneys",
+     "small": "257 in the save",
+     "with": {
+      "ground": "smooth_basalt"
+     }
+    },
+    {
+     "n": 216,
+     "key": "lithium-brine",
+     "name": "Lithium brine (Aquilo)",
+     "note": "Salt pan: turquoise brine under white plates that crack and lift",
+     "small": "none in the save yet",
+     "with": {
+      "ground": "packed_ice"
+     }
+    },
+    {
+     "n": 217,
+     "key": "fluorine-vent",
+     "name": "Fluorine (Aquilo)",
+     "note": "A split in black rock, lined with violet cubes of fluorspar",
+     "small": "none in the save yet",
+     "with": {
+      "ground": "snow"
+     }
+    }
+   ]
+  },
+  {
+   "title": "Told apart",
+   "pictures": [
+    {
+     "draw": "side_by_side",
+     "with": {
+      "keys": [
+       "iron-ore",
+       "copper-ore",
+       "coal",
+       "stone",
+       "uranium-ore",
+       "tungsten-ore",
+       "calcite",
+       "scrap"
+      ],
+      "names": [
+       "iron",
+       "copper",
+       "coal",
+       "stone",
+       "uranium",
+       "tungsten",
+       "calcite",
+       "scrap"
+      ]
+     },
+     "caption": "All eight on the same grass, from above (rich, and below that thin), then each at eye height from the same place."
+    }
+   ]
+  },
+  {
+   "title": "In the world",
+   "pictures": [
+    {
+     "draw": "mine",
+     "caption": "Mined by machines you approved: iron in front, coal on the left, copper behind, a little stone, and oil on the right."
+    },
+    {
+     "draw": "place",
+     "with": {
+      "surface": "1-nauvis",
+      "at": [
+       656,
+       -3440
+      ],
+      "reach": 48,
+      "eye": [
+       2,
+       48,
+       44
+      ],
+      "yaw": 0,
+      "pitch": -40,
+      "fov": 60,
+      "ore": true
+     },
+     "caption": "An iron field of your save, from the air, with the trees that stand in it."
+    }
+   ]
+  }
+ ]
+}

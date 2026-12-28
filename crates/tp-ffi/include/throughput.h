@@ -272,6 +272,7 @@ extern "C" {
 #define TP_PART_CARRIAGE 13
 #define TP_PART_RESEARCH 14
 #define TP_PART_BEACON 15
+#define TP_PART_RECIPES 16
 #define TP_EV_SURFACE_CREATED 0
 #define TP_EV_TILES_CHANGED 1
 #define TP_EV_BUILT 2

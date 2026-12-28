@@ -1,16 +1,20 @@
 {"places":[
- {"x":0,"z":0,"floor_uv":[0,0],"ground_uv":[0,0],"soil_shape":8,"plant_turn":2},
- {"x":1,"z":0,"floor_uv":[32,0],"ground_uv":[32,0],"soil_shape":4,"plant_turn":7},
- {"x":0,"z":1,"floor_uv":[0,32],"ground_uv":[0,32],"soil_shape":6,"plant_turn":4},
- {"x":7,"z":7,"floor_uv":[224,224],"ground_uv":[224,224],"soil_shape":1,"plant_turn":14},
- {"x":8,"z":0,"floor_uv":[256,0],"ground_uv":[256,256],"soil_shape":3,"plant_turn":12},
- {"x":0,"z":8,"floor_uv":[0,256],"ground_uv":[256,256],"soil_shape":2,"plant_turn":10},
- {"x":-1,"z":-1,"floor_uv":[480,224],"ground_uv":[480,224],"soil_shape":7,"plant_turn":12},
- {"x":-8,"z":3,"floor_uv":[256,352],"ground_uv":[0,352],"soil_shape":13,"plant_turn":4},
- {"x":-9,"z":-17,"floor_uv":[224,224],"ground_uv":[480,480],"soil_shape":7,"plant_turn":12},
- {"x":100,"z":-250,"floor_uv":[128,192],"ground_uv":[128,448],"soil_shape":11,"plant_turn":2},
- {"x":1234,"z":987,"floor_uv":[64,96],"ground_uv":[320,352],"soil_shape":1,"plant_turn":15},
- {"x":-4096,"z":2047,"floor_uv":[0,480],"ground_uv":[0,224],"soil_shape":6,"plant_turn":7}],
+ {"x":0,"z":0,"floor_uv":[0,0],"ground_uv":[0,0],"soil_shape":8,"plant_turn":2,"ore_uv":[256,256],"ore_lumps":[28,8],"ore_rim":2},
+ {"x":1,"z":0,"floor_uv":[32,0],"ground_uv":[32,0],"soil_shape":4,"plant_turn":7,"ore_uv":[288,256],"ore_lumps":[4,12],"ore_rim":3},
+ {"x":0,"z":1,"floor_uv":[0,32],"ground_uv":[0,32],"soil_shape":6,"plant_turn":4,"ore_uv":[256,288],"ore_lumps":[12,12],"ore_rim":1},
+ {"x":7,"z":7,"floor_uv":[224,224],"ground_uv":[224,224],"soil_shape":1,"plant_turn":14,"ore_uv":[480,480],"ore_lumps":[4,12],"ore_rim":1},
+ {"x":8,"z":0,"floor_uv":[256,0],"ground_uv":[256,256],"soil_shape":3,"plant_turn":12,"ore_uv":[256,256],"ore_lumps":[4,12],"ore_rim":1},
+ {"x":0,"z":8,"floor_uv":[0,256],"ground_uv":[256,256],"soil_shape":2,"plant_turn":10,"ore_uv":[256,256],"ore_lumps":[12,8],"ore_rim":1},
+ {"x":-1,"z":-1,"floor_uv":[480,224],"ground_uv":[480,224],"soil_shape":7,"plant_turn":12,"ore_uv":[480,480],"ore_lumps":[12,4],"ore_rim":2},
+ {"x":-8,"z":3,"floor_uv":[256,352],"ground_uv":[0,352],"soil_shape":13,"plant_turn":4,"ore_uv":[256,352],"ore_lumps":[4,12],"ore_rim":2},
+ {"x":-9,"z":-17,"floor_uv":[224,224],"ground_uv":[480,480],"soil_shape":7,"plant_turn":12,"ore_uv":[480,480],"ore_lumps":[4,0],"ore_rim":1},
+ {"x":100,"z":-250,"floor_uv":[128,192],"ground_uv":[128,448],"soil_shape":11,"plant_turn":2,"ore_uv":[384,448],"ore_lumps":[12,8],"ore_rim":3},
+ {"x":1234,"z":987,"floor_uv":[64,96],"ground_uv":[320,352],"soil_shape":1,"plant_turn":15,"ore_uv":[320,352],"ore_lumps":[4,12],"ore_rim":1},
+ {"x":-4096,"z":2047,"floor_uv":[0,480],"ground_uv":[0,224],"soil_shape":6,"plant_turn":7,"ore_uv":[256,480],"ore_lumps":[20,8],"ore_rim":1}],
+"wild":[
+ {"key":"tree-01","px":0,"pz":0,"turn":0,"scale":0.9071},
+ {"key":"tree-01","px":384,"pz":-128,"turn":13,"scale":0.96},
+ {"key":"tree-01","px":-5121,"pz":70003,"turn":13,"scale":0.8694}],
 "worlds":[
  {"x":3,"z":5,"around":["ground","ground","ground","concrete","concrete","concrete","concrete","concrete","concrete"],"quads":[
   {"sheet":"sheet","face":"up","pos":[[0,0,0],[0,0,32],[32,0,32],[32,0,0]],"uv":[[96,160],[96,192],[128,192],[128,160]]},
@@ -69,7 +73,13 @@
   {"sheet":"side","face":"north","pos":[[32,0,0],[32,-32,0],[0,-32,0],[0,0,0]],"uv":[[32,0],[32,32],[64,32],[64,0]]},
   {"sheet":"lip","face":"up","pos":[[0,0.25,0],[0,0.25,6],[26,0.25,6],[26,0.25,0]],"uv":[[64,6],[64,0],[38,0],[38,6]]},
   {"sheet":"side","face":"east","pos":[[32,0,32],[32,-32,32],[32,-32,0],[32,0,0]],"uv":[[192,0],[192,32],[224,32],[224,0]]},
-  {"sheet":"lip","face":"up","pos":[[26,0.25,0],[26,0.25,32],[32,0.25,32],[32,0.25,0]],"uv":[[224,12],[192,12],[192,18],[224,18]]}]}],
+  {"sheet":"lip","face":"up","pos":[[26,0.25,0],[26,0.25,32],[32,0.25,32],[32,0.25,0]],"uv":[[224,12],[192,12],[192,18],[224,18]]}]},
+ {"x":3,"z":5,"around":["iron-ore/5","iron-ore/5","iron-ore/5","iron-ore/5","iron-ore/5","iron-ore/5","iron-ore/5","iron-ore/5","iron-ore/5"],"quads":[
+  {"sheet":"sheet","face":"up","pos":[[0,0.25,0],[0,0.25,32],[32,0.25,32],[32,0.25,0]],"uv":[[608,416],[608,448],[640,448],[640,416]]}]},
+ {"x":3,"z":5,"around":["iron-ore/5","ground","iron-ore/5","iron-ore/3","iron-ore/5","iron-ore/4","ground","coal/5","ground"],"quads":[
+  {"sheet":"sheet","face":"up","pos":[[0,0.25,0],[0,0.25,32],[32,0.25,32],[32,0.25,0]],"uv":[[608,160],[608,192],[640,192],[640,160]]}]},
+ {"x":-1,"z":-9,"around":["uranium-ore/0","uranium-ore/0","uranium-ore/0","uranium-ore/0","uranium-ore/0","uranium-ore/0","uranium-ore/0","uranium-ore/0","uranium-ore/0"],"quads":[
+  {"sheet":"sheet","face":"up","pos":[[0,0.25,0],[0,0.25,32],[32,0.25,32],[32,0.25,0]],"uv":[[224,224],[224,256],[256,256],[256,224]]}]}],
 "track":[
  {"piece":"curve-a","direction":2,"turns":3,"raised":false,"left_out":[6,0],"free_ends":[false,true],"quads":[
   {"side":"up","pos":[[30.299,5.915,15.383],[64.0,5.915,16.0],[64.0,5.915,9.0],[30.625,5.915,8.391]],"uv":[[63,33],[63,1],[70,1],[70,33]]},

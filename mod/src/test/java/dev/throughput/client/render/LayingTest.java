@@ -50,6 +50,50 @@ class LayingTest {
 			assertEquals(p.getAsJsonArray("ground_uv").get(0).getAsInt(), Laying.groundU(x, z));
 			assertEquals(p.getAsJsonArray("ground_uv").get(1).getAsInt(), Laying.groundV(x, z));
 			assertEquals(p.get("soil_shape").getAsInt(), Laying.soilShape(x, z));
+			assertEquals(p.getAsJsonArray("ore_uv").get(0).getAsInt(), Laying.oreU(x, 4));
+			assertEquals(p.getAsJsonArray("ore_uv").get(1).getAsInt(), Laying.oreV(z, 4));
+			assertEquals(p.getAsJsonArray("ore_lumps").get(0).getAsInt(), Laying.oreLumps(x, z, 4));
+			assertEquals(p.getAsJsonArray("ore_lumps").get(1).getAsInt(), Laying.oreTurn(x, z));
+			assertEquals(p.get("ore_rim").getAsInt(), Laying.oreRim(x, z));
+		}
+	}
+
+	@Test
+	void oreIsAsRichAsWritten() throws IOException {
+		Laying rule = laying();
+		int seen = 0;
+
+		for (JsonElement el : read("../art/field/laying.json").getAsJsonArray("worlds")) {
+			JsonObject w = el.getAsJsonObject();
+			JsonArray around = w.getAsJsonArray("around");
+
+			if (!around.get(4).getAsString().contains("-ore/")) {
+				continue;
+			}
+
+			int[] at = new int[9];
+
+			for (int i = 0; i < 9; i++) {
+				String[] name = around.get(i).getAsString().split("/");
+				at[i] = name.length == 1 ? -1 : rule.code(name[0]) << 3 | Integer.parseInt(name[1]);
+			}
+
+			int x = w.get("x").getAsInt();
+			int z = w.get("z").getAsInt();
+			int step = OreField.shown(at[4], at[1], at[5], at[7], at[3], x, z) & 7;
+			JsonArray uv = w.getAsJsonArray("quads").get(0).getAsJsonObject().getAsJsonArray("uv").get(0).getAsJsonArray();
+			assertEquals(uv.get(0).getAsFloat(), Laying.oreU(x, step), around.toString());
+			assertEquals(uv.get(1).getAsFloat(), Laying.oreV(z, step), around.toString());
+			seen++;
+		}
+
+		assertEquals(3, seen);
+		int[] steps = rule.steps(rule.code("iron-ore"));
+		int[] amounts = {1, 149, 150, 399, 400, 1299, 1300, 2900, 5499, 5500, 90000};
+		int[] want = {0, 0, 1, 1, 2, 2, 3, 4, 4, 5, 5};
+
+		for (int i = 0; i < want.length; i++) {
+			assertEquals(want[i], Laying.oreStep(steps, amounts[i]));
 		}
 	}
 
@@ -62,6 +106,11 @@ class LayingTest {
 			int x = w.get("x").getAsInt();
 			int z = w.get("z").getAsInt();
 			JsonArray around = w.getAsJsonArray("around");
+
+			if (around.get(4).getAsString().contains("-ore/")) {
+				continue;
+			}
+
 			Laying.World at = (i, k) -> {
 				String name = around.get((k - z + 1) * 3 + i - x + 1).getAsString();
 				return name.equals("ground") ? Laying.GROUND : name.equals("drop") ? Laying.DROP : rule.code(name);

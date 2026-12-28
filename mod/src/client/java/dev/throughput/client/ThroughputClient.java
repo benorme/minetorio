@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import dev.throughput.Throughput;
+import dev.throughput.client.render.Distance;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.GalleryLabels;
 import dev.throughput.client.render.Models;
@@ -40,6 +41,9 @@ public final class ThroughputClient implements ClientModInitializer {
 	/** What the current level shows, and where it is in that sim: which surface, whose machines stand on {@code y}. */
 	public record View(SimClient sim, StaticCache statics, int surface, ResourceKey<Level> dimension, int y) {
 	}
+
+	/** Ticks between looks at how much ore is left in a chunk, one chunk at a time. */
+	private static final int LOOK_AT_ORE = 5;
 
 	private static volatile @Nullable View view;
 	/** The level this has seen before, even if it shows no sim. */
@@ -118,6 +122,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		Registry.register(BuiltInClientRegistries.ITEM_MODEL_TYPE, Throughput.id("sim_item"), SimItemModel.Unbaked.CODEC);
 		Registry.register(BuiltInClientRegistries.DEBUG_SCREEN_ENTRY, DEBUG_LINE, new DebugLine());
 		ClientTickEvents.END_CLIENT_TICK.register(ThroughputClient::follow);
+		ClientTickEvents.END_CLIENT_TICK.register(Distance::follow);
 		LevelRenderEvents.COLLECT_SUBMITS.register(DynamicRenderer.INSTANCE::submit);
 		LevelRenderEvents.AFTER_SOLID_FEATURES.register(DynamicRenderer.INSTANCE::drawKept);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
@@ -144,6 +149,8 @@ public final class ThroughputClient implements ClientModInitializer {
 						onEntity(local, cache, entity);
 					} else if (localStatics == cache && e instanceof SimEvent.OreGone o) {
 						cache.invalidate(o.surface(), o.x(), o.z(), o.x(), o.z());
+						// The tiles round it are the edge of the patch now.
+						redraw(o.surface(), Surfaces.partY(o.surface()), o.x() - 1, o.z() - 1, o.x() + 1, o.z() + 1);
 					} else if (localStatics == cache && e instanceof SimEvent.TilesChanged t) {
 						int x = t.cx() * Layout.CHUNK;
 						int z = t.cz() * Layout.CHUNK;
@@ -153,6 +160,14 @@ public final class ThroughputClient implements ClientModInitializer {
 					}
 				});
 			}
+		}
+
+		if (localStatics != null && mc.level != null && !mc.isPaused() && mc.level.getGameTime() % LOOK_AT_ORE == 0) {
+			localStatics.dwindle((surface, x, z) -> {
+				if (mc.level != null && Surfaces.of(mc.level) == surface) {
+					mc.level.setSectionRangeDirty(x, Surfaces.PART_Y >> 4, z, x, Surfaces.PART_Y >> 4, z);
+				}
+			});
 		}
 
 		ClientLevel level = mc.level;

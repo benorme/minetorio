@@ -28,9 +28,10 @@ import org.jspecify.annotations.Nullable;
  * {@code itemY} how high things ride on it, 0 for nowhere. {@code turn} is the way
  * it faces when the core says north, in sixteenths; its footprint must be square then.
  * {@code couplers} is how far those of a vehicle reach: z of the front one's head and of the back one's.
+ * {@code wild} is there for what does not stand on the grid.
  */
 public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean buried, boolean soft, float[] pose, float[] hold,
-		float @Nullable [] wire, float idleLight, float itemY, int turn, float @Nullable [] couplers) {
+		float @Nullable [] wire, float idleLight, float itemY, int turn, float @Nullable [] couplers, @Nullable Wild wild) {
 	private static final int HALF = ModelBox.UNITS / 2;
 	private static final float[] WHOLE = {0, 0, 1, 1};
 	/** What the art is previewed at unless a model says otherwise, by driver. */
@@ -39,7 +40,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 	/** One that does nothing but stand there. */
 	static TpModel plain(int w, int h, List<Part> parts, @Nullable Hand hand) {
-		return new TpModel(w, h, parts, hand, 1, 0, false, false, POSE, FREE, null, 1, 0, 0, null);
+		return new TpModel(w, h, parts, hand, 1, 0, false, false, POSE, FREE, null, 1, 0, 0, null, null);
 	}
 
 	/** Draws nothing, for things that have no body. */
@@ -58,14 +59,14 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		for (Part p : this.parts) {
 			Anim a = p.anim;
 			out.add(new Part(p.parent, a == null ? null : new Anim(a.slide, fit(a.pivot, toW, toH, scale), a.axis, a.driver,
-					a.slide ? a.scale * scale : a.scale, a.slide ? a.offset * scale : a.offset, a.rate, a.triangle), p.shapes, p.dynamic, p.idle, p.unpowered, p.blink,
+					a.slide ? a.scale * scale : a.scale, a.slide ? a.offset * scale : a.offset, a.rate, a.triangle), p.shapes, p.lod, p.dynamic, p.idle, p.unpowered, p.blink,
 					p.quads.stream().map(q -> new Quad(fit(q.pos, toW, toH, scale), q.uv, q.face, q.texture, q.glow, q.color, q.strip, q.light, q.glass)).toList(),
 					p.solid.stream().map(b -> b.fitted(scale, (toW - this.w * scale) * HALF, (toH - this.h * scale) * HALF)).toList()));
 		}
 
 		return new TpModel(toW, toH, List.copyOf(out), this.hand == null ? null : new Hand(this.hand.part, fit(this.hand.pos, toW, toH, scale)),
 				this.restExt, this.variants, this.buried, this.soft, this.pose, this.hold,
-				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale, this.turn, this.couplers);
+				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale, this.turn, this.couplers, this.wild);
 	}
 
 	private float[] fit(float[] pos, int toW, int toH, float scale) {
@@ -95,6 +96,10 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 	/** A texture of frames one below another: a frame's part of its height, how many there are, and how many pass in a tick of the sim. */
 	public record Strip(float frame, int frames, float rate) {
+	}
+
+	/** A thing that grew or fell where it is: in how many directions it may stand, and from how small to how big. */
+	public record Wild(int turns, float least, float most) {
 	}
 
 	/** Texels that give light: where on the face, from 0 to 1 across and down, and their own UVs, each as least, then greatest. */
@@ -218,12 +223,16 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 	 * comes and goes with what the thing does, so the chunk's mesh cannot hold it.
 	 * {@code idle} and {@code unpowered} are the brightness left to it then, 0 for
 	 * not drawn; {@code blink} the seconds from flash to flash, 0 for steady.
-	 * {@code solid} are its boxes that keep light out.
+	 * {@code solid} are its boxes that keep light out. {@code lod} is 0, or says that it is drawn
+	 * {@link #NEAR} or {@link #FAR} only.
 	 */
-	public record Part(int parent, @Nullable Anim anim, int @Nullable [] shapes, boolean dynamic, float idle, float unpowered, float blink, List<Quad> quads,
+	public record Part(int parent, @Nullable Anim anim, int @Nullable [] shapes, int lod, boolean dynamic, float idle, float unpowered, float blink, List<Quad> quads,
 			List<ModelBox> solid) {
+		static final int NEAR = 1;
+		static final int FAR = 2;
+
 		static Part still(List<Quad> quads) {
-			return new Part(-1, null, null, false, 1, 1, 0, List.copyOf(quads), List.of());
+			return new Part(-1, null, null, 0, false, 1, 1, 0, List.copyOf(quads), List.of());
 		}
 	}
 
@@ -354,7 +363,12 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 			float unpowered = GsonHelper.getAsFloat(p, "unpowered", 1);
 			float blink = GsonHelper.getAsFloat(p, "blink", 0);
 			boolean comesAndGoes = idle != 1 || unpowered != 1 || blink > 0 || lamps && shapes != null;
-			parts.add(new Part(parent, anim, shapes, anim != null || comesAndGoes || parent >= 0 && parts.get(parent).dynamic, idle, unpowered, blink,
+			int lod = switch (GsonHelper.getAsString(p, "lod", "")) {
+			case "near" -> Part.NEAR;
+			case "far" -> Part.FAR;
+			default -> 0;
+			};
+			parts.add(new Part(parent, anim, shapes, lod, anim != null || comesAndGoes || parent >= 0 && parts.get(parent).dynamic, idle, unpowered, blink,
 					List.copyOf(quads), List.copyOf(solid)));
 		}
 
@@ -376,7 +390,18 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 				json.has("pixels_per_block"), pose(json, GsonHelper.getAsFloat(attach, "rest_ext", 1)), drivers(json, "hold", FREE.clone()),
 				attach.has("wire") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "wire"), unit) : null, GsonHelper.getAsFloat(json, "lights_idle", 1),
 				GsonHelper.getAsFloat(attach, "item_y", 0) * unit, GsonHelper.getAsInt(json, "turn", 0),
-				attach.has("couplers") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "couplers"), unit) : null);
+				attach.has("couplers") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "couplers"), unit) : null, wild(json));
+	}
+
+	private static @Nullable Wild wild(JsonObject json) {
+		JsonObject o = GsonHelper.getAsJsonObject(json, "wild", null);
+
+		if (o == null) {
+			return null;
+		}
+
+		float[] scale = floats(o.getAsJsonArray("scale"));
+		return new Wild(o.get("turns").getAsInt(), scale[0], scale[1]);
 	}
 
 	/** From texels: {@code at} is a rectangle of the face, then the corner of its picture in the sheet. */
@@ -517,8 +542,8 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		box(boom, color, 7, 9, -8, 9, 11, 9);
 		Anim turn = new Anim(false, new float[] {8, 0, 8}, new float[] {0, -1, 0}, Driver.ARM_ROT, 360, 0, 1, false);
 		Anim reach = new Anim(true, new float[3], new float[] {0, 0, -1}, Driver.ARM_EXT, 16, -16, 1, false);
-		return plain(w, h, List.of(Part.still(body), new Part(-1, turn, null, true, 1, 1, 0, List.of(), List.of()),
-				new Part(1, reach, null, true, 1, 1, 0, List.copyOf(boom), List.of())), new Hand(2, new float[] {8, 7, -8}));
+		return plain(w, h, List.of(Part.still(body), new Part(-1, turn, null, 0, true, 1, 1, 0, List.of(), List.of()),
+				new Part(1, reach, null, 0, true, 1, 1, 0, List.copyOf(boom), List.of())), new Hand(2, new float[] {8, 7, -8}));
 	}
 
 	static int fallbackColor(String name) {

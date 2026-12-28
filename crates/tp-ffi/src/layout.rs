@@ -401,6 +401,8 @@ pub const PART_STATIONS: u16 = 12;
 pub const PART_CARRIAGE: u16 = 13;
 pub const PART_RESEARCH: u16 = 14;
 pub const PART_BEACON: u16 = 15;
+/// n u32, recipe u16 each: what a player may set here. Left out where there is no choice.
+pub const PART_RECIPES: u16 = 16;
 
 // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
 // know every kind, which ABI_VERSION guarantees. ----

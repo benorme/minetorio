@@ -340,5 +340,158 @@
  },
  "overgrowth-jellynut-soil": {
   "rule": "soil"
+ },
+ "iron-ore": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/iron-ore_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "copper-ore": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/copper-ore_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "coal": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/coal_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "stone": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/stone_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "uranium-ore": {
+  "rule": "ore",
+  "steps": [
+   100,
+   270,
+   870,
+   1930,
+   3670
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/uranium-ore_sheet",
+    "size": [
+     768,
+     512
+    ],
+    "emissive": "throughput:block/laid/uranium-ore_sheet_e"
+   }
+  }
+ },
+ "tungsten-ore": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/tungsten-ore_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "calcite": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/calcite_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
+ },
+ "scrap": {
+  "rule": "ore",
+  "steps": [
+   150,
+   400,
+   1300,
+   2900,
+   5500
+  ],
+  "sheets": {
+   "sheet": {
+    "texture": "throughput:block/laid/scrap_sheet",
+    "size": [
+     768,
+     512
+    ]
+   }
+  }
  }
 }

@@ -24,6 +24,8 @@ Names may be patterns: `'*-belt'`. Python and Pillow are all it needs.
 | `items.py` | the table: footprint, wear, shapes, moving parts, what to hide, how it is laid, notes |
 | `laying.py` | the rules for what is laid tile by tile, as code to copy; `laying.json` has answers to test against |
 | `track.py` | how track is laid along its line, in words in `TRACK.md`; `track.json` has it in numbers |
+| `growth.py` | leaves, limbs and bark, drawn on cut-out sheets |
+| `show.py`, `scene.py`, `pictures.py` | sheets of what was decided and not approved, and the places in them |
 | `adopt.py` | moves an approved design's code into its family's module |
 | `regather.py` | every move made so far, with its options and hand edits; recreates `machines/` |
 | `approved.json` | hash of each item as it was last accepted. Written by `--accept` only |
@@ -70,6 +72,17 @@ when anything in the item does. `palette.json` and `glass.json` are for the revi
    order of a set of strings, a helper shared that was not quite the same, a paint missing
    from `PAINT`. If shared code is the cause, give it an option; do not change the look.
 6. `build.py --accept <name>`, then `build.py`. Add the call to the list in `regather.py`.
+
+## Decided, not approved
+
+What no player places (trees, ores, rocks, icons) the owner left to us: "create the sheets for me to skim, but go
+ahead with what you decide". Such an item has the design `decided` in `items.py` and the status `decided` in the
+register, never `approved`; its check compares it with what `--accept` last recorded, since there is no approved file.
+
+    python3 art/field/show.py art/review/sheet-30.json             draws the sheet, and copies it to the owner's Downloads
+    python3 art/field/show.py art/review/sheet-30.json --record    puts its numbers in the register
+
+If the owner asks for a change by number, change the drawing, `--accept` it and draw the sheet again.
 
 ## Changing one
 
@@ -124,6 +137,75 @@ Each inside corner adds one, except on landfill and ice. Plants, stage 0 to 4: b
 the same sheet, in the same light, make one quad (`join`). A patch of 8 by 8 tiles is one chunk:
 its top is one quad in place of 64. Soils cannot join: each tile takes its own drawing. The
 platform's underside joins only from west to east, for each tile of it is drawn mirrored.
+
+## Trees
+
+22 looks, for every kind in the save. Two upright cut-out sheets, crossed, carry the whole tree with its limbs. Near
+by, boughs hang round them and a post stands for the bole; far off, one level sheet covers them for whoever looks down, cut to the crown at its height so that it never sticks out edge-on.
+The old trees, made of boxes, took 57 to 63 quads and read as stacks of crates.
+
+| quads | in leaf | thinning | nearly gone | bare | far off |
+|---|---|---|---|---|---|
+| living | 13 to 24 | 12 to 21 | 7 to 18 | 4 to 12 | 5, bare 4 |
+| dead | 8 or 9 | | | | 4 |
+
+The densest forest of the save has 283 trees in a 32 by 32 tile chunk: about 4,700 quads near and 1,400 far.
+
+What the game must do:
+
+1. The shape is the core's tree stage, 0 to 3. Dead trees have one shape, whatever the stage.
+2. Leave out parts whose `lod` is `far` when near, and those that say `near` when far. In the sheets the change is at 56
+   blocks and cannot be seen there; nearer is worth trying. Parts without `lod` are drawn at both.
+3. Turn and size each by `laying.wild(key, px, pz)` from its position in 1/256 tile: trees do not stand on the grid.
+   `laying.json` has answers. Keep it through all stages.
+4. Put them in the chunk's mesh. Do not cut their faces at tile borders or where the light bends, and leave out the
+   corner darkening made for machines: it would double their quads and shows as dark squares on the leaves. One light
+   for the whole tree, that of its foot, is right.
+5. Draw them as cut-out, both windings as given: each sheet has its back already, so culling stays on.
+6. Take the `.mcmeta` along: it keeps the leaves from thinning out in the smaller mip levels (Minecraft's own leaves
+   have the same line).
+7. They reach past their footprint, up to 2.4 tiles from the middle, and stand up to 11 blocks tall at the largest size.
+
+## Ores and wells
+
+Eight ores and four wells. An ore is one repeating drawing of 8 by 8 tiles in six steps, laid level a quarter of a pixel
+over whatever ground is there, with holes where the ground shows. The same pieces keep their places in all six steps and
+go one after another, so a patch thins out and never jumps. Near by, lumps stand on it, each ore's in its own shape:
+plates, round nodules, cubes, boulders, blades, slanted crystals, heaps of junk.
+
+| quads on a tile | iron | copper | coal | stone | uranium | tungsten | calcite | scrap |
+|---|---|---|---|---|---|---|---|---|
+| lumps, by arrangement, rich | 15 10 5 0 | 8 4 4 0 | 20 15 5 0 | 15 10 5 0 | 15 10 5 0 | 20 12 8 0 | 15 10 5 0 | 8 4 4 0 |
+| lumps, mean over the save | 6.9 | 3.7 | 9.1 | 6.7 | 7.0 | 9.1 | 6.8 | 2.5 |
+
+The level sheets of all ore in the save, joined within chunks of 8 by 8 tiles, counted with nothing built on them:
+
+| | tiles | quads |
+|---|---|---|
+| Nauvis | 160,368 | 42,870 |
+| Vulcanus | 55,312 | 16,812 |
+| Fulgora | 15,795 | 12,460 |
+
+The lumps of the densest 32 by 32 tiles are 10,605 quads, so they are for near by only. A well is 1 quad and 30 to 35 more
+near by. All this is counted from the models, not measured in the game.
+
+What the game must do:
+
+1. `ore_step(key, amount)` gives the step, 0 to 5, from what is left in the tile; the limits are `steps` in the manifest.
+   Rebuild a chunk only when a step changes, not with every item mined.
+2. At the edge of a patch, where one of the four neighbours is not the same ore, draw no more than `ore_rim(x, z)`. So a
+   tile that is mined out may change its four neighbours too. `ore_shown` does both; sheet and lumps go by its answer.
+3. Lay `quads(at, x, z)` from `sheets`, with tiles named "iron-ore/4", and `join` them within a chunk. The parts `bed0` to
+   `bed5` of the model show one tile alone, for tools and icons: leave them out of the world.
+4. `ore_lumps(x, z, step)` gives the shape code and the direction of the lumps. They are `lod` `near`: draw them
+   within about 16 tiles; from higher up they cannot be told from the sheet. Leave them out on tiles that are built on. The level sheet may stay there.
+5. Nothing here stops a player, as in the original.
+6. No corner darkening and no cutting at tile borders. Take the `.mcmeta` along, as for the trees.
+7. Uranium has a second sheet, `_e`: those texels are drawn at full light, by night too. They are the nuclear green.
+8. A well is turned by `laying.wild`, by quarters. Leave out its part `near` while a machine stands on it. Its drawing
+   reaches a quarter of a tile past the footprint. `vent` is where it may bubble or steam; nothing in the art moves.
+
+`laying.json` has answers for all of these rules.
 
 ## What the game must do for these and for nothing else
 

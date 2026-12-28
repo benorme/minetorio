@@ -1,0 +1,240 @@
+package dev.throughput.test;
+
+import dev.throughput.Throughput;
+import dev.throughput.client.render.Distance;
+import dev.throughput.world.Scale;
+import dev.throughput.world.Surfaces;
+import java.io.File;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadInfo;
+import java.lang.management.ThreadMXBean;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.InactivityFpsLimit;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.chunk.SectionMesh;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+
+/**
+ * What a view of the base costs in the game as a player has it, on the graphics chip
+ * and on the processor: {@code ./gradlew runView -Pworld=<file.tps>}. Each place is
+ * looked at with lumps on the ore near by and with lumps everywhere, and ore flown over both ways.
+ */
+public final class ViewCost implements ClientModInitializer {
+	/** Where to look from: tiles, blocks above the ground, degrees down. */
+	private record Place(String name, int x, int z, double up, float down) {
+	}
+
+	/** The densest ore of the save: every tile of a sim chunk, and nothing built. */
+	private static final int ORE_X = 1104;
+	private static final int ORE_Z = -2576;
+	private static final Place ORE = new Place("along the ore", ORE_X - 90, ORE_Z, 10, 15);
+	private static final Place[] PLACES = {new Place("forest from above", -232, -2090, 45, 35), new Place("forest at eye level", -232, -2100, 1.7, 0),
+			new Place("ore from above", ORE_X, ORE_Z + 10, 45, 35), new Place("ore at eye level", ORE_X, ORE_Z, 1.7, 5),
+			new Place("base from above", -190, -300, 45, 35), new Place("bus at eye level", -190, -300, 1.7, 5), new Place("sky", -190, -300, 45, -89)};
+	private static final int[] FAR = {Distance.USUAL, Distance.NEVER};
+	private static final int DISTANCE = Integer.getInteger("throughput.view.distance", 32);
+	private static final int WATCH = 160;
+	private static final int FLIGHT = 300;
+	/** Blocks a tick: a little faster than a spectator flies. */
+	private static final double SPEED = 1.2;
+
+	private final String world = System.getProperty("throughput.view");
+	private final ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+	private final long[] frames = new long[1 << 16];
+	private final long[] cpu = new long[1 << 16];
+	private final List<Runnable> steps = new ArrayList<>();
+	private PassTimer pass;
+	private int step;
+	private int wait;
+	private boolean still;
+	private int count;
+	private long last;
+	private int flying;
+	private long workers;
+	private long rebuilt;
+
+	@Override
+	public void onInitializeClient() {
+		if (this.world == null) {
+			return;
+		}
+
+		this.pass = new PassTimer();
+		LevelRenderEvents.COLLECT_SUBMITS.register(c -> frame());
+		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+	}
+
+	private void plan(Minecraft mc) {
+		this.steps.add(() -> open(mc));
+		this.steps.add(() -> {
+			command(mc, "throughput open " + this.world);
+			command(mc, "time set noon");
+			command(mc, "weather clear");
+			this.wait = 100;
+		});
+
+		for (Place p : PLACES) {
+			this.steps.add(() -> go(mc, p));
+
+			for (int far : FAR) {
+				this.steps.add(() -> {
+					Distance.set(far);
+					mc.levelExtractor.allChanged();
+					this.wait = 20;
+					this.still = true;
+				});
+				this.steps.add(this::begin);
+				this.steps.add(() -> {
+					report(mc, p.name + (far == Distance.NEVER ? ", lumps everywhere" : ""));
+					shot(mc, p.name + (far == Distance.NEVER ? " all" : ""));
+				});
+			}
+		}
+
+		for (int k = 0; k < 4; k++) {
+			int far = FAR[k & 1];
+			this.steps.add(() -> {
+				go(mc, ORE);
+				Distance.set(far);
+				this.wait = 60;
+				this.still = true;
+			});
+			this.steps.add(() -> {
+				begin();
+				this.flying = FLIGHT;
+				this.wait = FLIGHT;
+			});
+			this.steps.add(() -> report(mc, "flight over the ore" + (far == Distance.NEVER ? ", lumps everywhere" : "")));
+		}
+
+		this.steps.add(mc::stop);
+	}
+
+	private void tick(Minecraft mc) {
+		if (this.steps.isEmpty()) {
+			plan(mc);
+		}
+
+		if (this.flying > 0) {
+			this.flying--;
+			mc.player.setPos(mc.player.getX() + SPEED, mc.player.getY(), mc.player.getZ());
+		}
+
+		if (this.wait > 0) {
+			this.wait--;
+		} else if (this.still && !mc.levelRenderer.hasRenderedAllSections()) {
+			this.wait = 10;
+		} else if (this.step < this.steps.size() && (this.step == 0 ? mc.gui.overlay() == null : mc.player != null && mc.getSingleplayerServer() != null)) {
+			this.still = false;
+			this.steps.get(this.step++).run();
+		}
+	}
+
+	private static void open(Minecraft mc) {
+		mc.options.pauseOnLostFocus = false;
+		mc.options.renderDistance().set(DISTANCE);
+		mc.options.enableVsync().set(false);
+		mc.options.framerateLimit().set(260);
+		// By default the game drops to 30 fps after a minute without input.
+		mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
+		mc.createWorldOpenFlows().createFreshLevel("view-" + System.currentTimeMillis(),
+				new LevelSettings("view", GameType.SPECTATOR, new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true, WorldDataConfiguration.DEFAULT),
+				new WorldOptions(1, false, false), WorldPresets::createNormalWorldDimensions, mc.gui.screen());
+	}
+
+	private void go(Minecraft mc, Place p) {
+		command(mc, String.format(Locale.ROOT, "execute in throughput:surface_0 run teleport @a %.1f %.2f %.1f 180 %.1f", Scale.blocks(p.x), Surfaces.PART_Y + p.up, Scale.blocks(p.z), p.down));
+		// Long enough for all chunks to come; the check that follows only knows of those that have.
+		this.wait = 300;
+		this.still = true;
+	}
+
+	private void begin() {
+		this.count = 0;
+		this.last = 0;
+		this.pass.clear();
+		this.workers = workers();
+		this.rebuilt = Distance.rebuilt();
+		this.wait = WATCH;
+	}
+
+	private void frame() {
+		long now = System.nanoTime();
+
+		if (this.last != 0 && this.count < this.frames.length) {
+			this.cpu[this.count] = Minecraft.getInstance().getFrameTimeNs();
+			this.frames[this.count++] = now - this.last;
+		}
+
+		this.last = now;
+	}
+
+	private void report(Minecraft mc, String what) {
+		long vertices = 0;
+		int sections = 0;
+
+		for (var s : mc.levelRenderer.visibleSections()) {
+			sections++;
+
+			for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+				SectionMesh.SectionDraw d = s.getSectionMesh().getSectionDraw(layer);
+				vertices += d == null ? 0 : d.indexCount() / 6 * 4;
+			}
+		}
+
+		double[] chip = this.pass.sorted();
+		log("%-44s %5.2f M vertices in %5d sections; pass on the chip %.2f ms (worst tenth %.2f, %d timed); frame %.2f ms, of the processor %.2f, one in a hundred %.1f, longest %.1f; "
+				+ "%d frames in %.1f s; workers %.2f s; %d meshes for distance", what, vertices / 1e6, sections, at(chip, 0.5), at(chip, 0.9), chip.length, middle(this.frames, 0.5), middle(this.cpu, 0.5), middle(this.frames, 0.99),
+				middle(this.frames, 0.99999), this.count, Arrays.stream(this.frames, 0, this.count).sum() / 1e9,
+				(workers() - this.workers) / 1e9, Distance.rebuilt() - this.rebuilt);
+	}
+
+	private static double at(double[] sorted, double part) {
+		return sorted.length == 0 ? Double.NaN : sorted[(int) (sorted.length * part)];
+	}
+
+	private double middle(long[] of, double part) {
+		return at(Arrays.stream(of, 0, this.count).sorted().mapToDouble(t -> t / 1e6).toArray(), part);
+	}
+
+	/** Processor time of the threads that build meshes, and all else that is done aside. */
+	private long workers() {
+		long sum = 0;
+
+		for (ThreadInfo t : this.threads.getThreadInfo(this.threads.getAllThreadIds())) {
+			if (t != null && t.getThreadName().startsWith("Worker-Main")) {
+				sum += Math.max(0, this.threads.getThreadCpuTime(t.getThreadId()));
+			}
+		}
+
+		return sum;
+	}
+
+	private static void shot(Minecraft mc, String name) {
+		Screenshot.grab(new File("."), "view " + name + ".png", mc.gameRenderer.mainRenderTarget(), 1, m -> {
+		});
+	}
+
+	private static void command(Minecraft mc, String command) {
+		MinecraftServer server = mc.getSingleplayerServer();
+		server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command));
+	}
+
+	private static void log(String format, Object... args) {
+		Throughput.LOG.info("VIEW " + String.format(Locale.ROOT, format, args));
+	}
+}
