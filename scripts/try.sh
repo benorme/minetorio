@@ -14,7 +14,7 @@ shift
 g() { git -C "$root" "$@"; }
 
 g fetch -q origin main || exit 2
-if g diff "origin/main...$commit" | grep -a '^+' | grep -anE '/Users/|/home/[a-z]|/private/(tmp|var)|/var/folders' | cut -c1-160 | head -5 | grep .; then
+if g diff "origin/main...$commit" | grep -a '^+' | grep -anE '/Users/[A-Za-z0-9]|/home/[a-z]|/private/(tmp|var)|/var/folder[s]' | cut -c1-160 | head -5 | grep .; then
 	echo "Not sent: these lines name a folder of somebody's computer, and the repository is public."
 	exit 2
 fi
