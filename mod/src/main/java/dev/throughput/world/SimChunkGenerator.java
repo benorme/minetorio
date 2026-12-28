@@ -10,6 +10,7 @@ import net.minecraft.core.HolderGetter;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -39,6 +40,7 @@ public final class SimChunkGenerator extends LayerGenerator implements Terrain.B
 	private final int surface;
 	@SuppressWarnings("unchecked")
 	private final Holder<Biome>[] regions = new Holder[Region.values().length];
+	private final BiomeSource far;
 
 	public SimChunkGenerator(int surface, Holder<Biome> biome, HolderGetter<Biome> biomes) {
 		super(biome);
@@ -47,6 +49,26 @@ public final class SimChunkGenerator extends LayerGenerator implements Terrain.B
 		for (Region r : Region.values()) {
 			this.regions[r.ordinal()] = biomes.getOrThrow(r.key);
 		}
+
+		this.far = new FarLand.Home(biome, () -> {
+			SimHost host = SimHost.active();
+			return host == null ? biome : of(host.rules().planet(surface).home);
+		});
+	}
+
+	/** Whether this is a world without ground. */
+	boolean space() {
+		return biome().is(Region.SPACE.key);
+	}
+
+	@Override
+	public BiomeSource getBiomeSource() {
+		return FarLand.WANTED ? this.far : super.getBiomeSource();
+	}
+
+	@Override
+	public int getSeaLevel() {
+		return FarLand.WANTED && space() ? getMinY() : super.getSeaLevel();
 	}
 
 	@Override

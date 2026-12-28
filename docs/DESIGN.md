@@ -722,6 +722,15 @@ anew as a whole. Above the ground, `WorldSync` removes only its own blocks.
 agree. Light, fog, water colour, rain and sound come from the biomes. No creature of the game's
 appears by itself.
 
+*Far land.* Distant Horizons makes land far away in two passes. The first never asks our generator: it takes
+the height from the density in the level's `RandomState`, and fills with water what lies below
+`getSeaLevel`. The game gives a generator without noise a density of 0, so every planet began as a sea down
+to the bedrock, and the furthest pieces stay as the first pass left them. `FarLand` answers for our levels, and
+only if that mod is there: solid up to the ground, air above, one biome for the planet; in space no sea. What
+is far away is then level ground, without its lakes and hills, until the second pass, which does ask us. None
+of that mod's code is called; `RandomStateMixin` changes what the game makes for a `SimChunkGenerator` and
+nothing else. `FarLandClientTest` (`-Pfar=`) looks at it, with that mod (`-Pmods=<jar>`) and without.
+
 *Weather* is one for the whole server, and the game has every level under a sky move it on by a
 tick. Ours do not (`Weather`, `ServerLevelMixin`): they follow it, with light rain on the green
 planets and in the fens, none elsewhere, and no thunder, whose dark hides a factory. Everything
@@ -733,7 +742,8 @@ body. The mesh is drawn from there, a block and a half down or just off the bed 
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
 events once per server tick, checks reach and force, stamps player and sequence, and saves the
 core beside the Minecraft world. If the core fails, its clock stops, items on their way are
-refunded, and the last good save is kept.
+refunded, and the last good save is kept. A save that this version cannot read is left alone: no factory runs,
+whoever joins is told why, and none can be opened in that world, for it would be saved over the old one.
 
 **Ledger.** Items a player puts in are taken before the action is pushed and held under its
 sequence number. A rejection returns them, what did not fit comes back as `GiveItems`, and
