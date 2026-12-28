@@ -146,7 +146,7 @@ final class ChestScreen extends SimScreen {
 			y += (dock.waiting().size() - 1) / COLUMNS * 18 + 23;
 		}
 
-		ui.text(0, y, dock.hub() ? "Asks for, from places and platforms" : "Asks for, from platforms above", Grey.DIM);
+		ui.text(0, y, dock.hub() ? "Asks places and platforms for" : "Asks platforms above for", Grey.DIM);
 		new Wanted(dock.hub() ? Wanted.HUB : Wanted.PAD, () -> {
 			Part.Dock now = this.detail == null ? null : this.detail.part(Part.DOCK);
 			return now == null ? List.of() : now.sections();

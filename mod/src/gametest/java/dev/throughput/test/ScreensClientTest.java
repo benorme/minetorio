@@ -155,7 +155,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 				.withDestinationDir(Path.of("../../../run/screenshots")));
 	}
 
-	/** Notes each text on the screen that is cut, but for names a player gave. */
+	/** Notes each text on the screen that is cut, but for names a player gave and the thing's own, which is told whole on pointing at it. */
 	private void texts(String where) {
 		for (String s : this.context.computeOnClient(mc -> {
 			if (!(mc.gui.screen() instanceof SimScreen screen) || !(mc.player.containerMenu instanceof SimMenu menu)) {
@@ -163,12 +163,13 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			}
 
 			EntityDetail d = ThroughputClient.sim().detail(menu.entity);
-			Set<String> names = new TreeSet<>();
+			Set<String> names = new TreeSet<>(Set.of(screen.getTitle().getString()));
 
 			if (d != null) {
 				names.addAll(d.has(Part.STATIONS) ? d.part(Part.STATIONS) : List.of());
 				names.addAll(d.has(Part.TRAIN) ? d.part(Part.TRAIN).schedule().stops.stream().map(o -> o.station).toList() : List.of());
 				names.addAll(d.has(Part.SHIP) ? List.of(d.part(Part.SHIP).name()) : List.of());
+				names.addAll(d.has(Part.SILO) ? d.part(Part.SILO).overhead().stream().map(o -> o.name()).toList() : List.of());
 			}
 
 			return screen.cuts().stream().filter(c -> names.stream().noneMatch(n -> !n.isEmpty() && c.contains(n))).toList();
@@ -926,6 +927,12 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		});
 		scene("pole", () -> pole("menu-pole"));
 		picture("silo", Layout.CLASS_CRAFTER, d -> d.has(Part.SILO));
+		scene("where a rocket goes", () -> {
+			visit(find("a silo with a rocket", Layout.CLASS_CRAFTER, d -> d.has(Part.SILO) && d.part(Part.SILO).rocket() == Part.Silo.READY && d.part(Part.SILO).overhead().size() > 1));
+			press("Launch to...");
+			away();
+			shot("menu-silo-platforms");
+		});
 		picture("drill", Layout.CLASS_DRILL, d -> d.progress() > 0 && d.fact(Layout.FACT_ORE_KIND, -1) >= 0);
 		picture("gun-turret", Layout.CLASS_TURRET, d -> d.inventory(Layout.ROLE_AMMO) != null);
 		picture("laser-turret", Layout.CLASS_TURRET, d -> d.energy() == Layout.ENERGY_ELECTRIC);
@@ -968,6 +975,20 @@ public final class ScreensClientTest implements FabricClientGameTest {
 				size(size[0], size[1], size[2]);
 				away();
 				shot("menu-" + name + "-" + size[0]);
+			}
+
+			// The lower end of a long one.
+			aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).middle()), "the page");
+
+			for (int at = -1; at != scrolled();) {
+				at = scrolled();
+				this.input.scroll(-1);
+				this.context.waitTick();
+			}
+
+			if (scrolled() > 0) {
+				away();
+				shot("menu-" + name + "-end");
 			}
 		});
 	}
