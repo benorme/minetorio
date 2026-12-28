@@ -95,11 +95,14 @@ directory; commit to their own branch, no merge, no push.
   huel-v3 imports with 0 refused, two 600-tick runs give the same checksum.
   Everything pushed since is art and notes. The benchmark still needs an idle
   machine.
-- `integrate` (2c84718) holds main plus combat wiring, mod drawing 5b, the
-  verification script and space (774d3ae). It is **not** in `main`: its own full
-  check was stopped because `worktree-agent-a2327608c93c85dd2` (34dfdf7)
-  contains all of it plus the core fixes and was running the same check. Read
-  that table before merging; if it accepts, merge that branch.
+- `integrate` holds main plus combat wiring, mod drawing 5b, the verification
+  script, space (774d3ae) and, since 00:35, the core fixes 34dfdf7. It is not in
+  `main` yet. 34dfdf7 alone was checked in full: 450 Rust tests, check-world
+  10 of 10, import 0 refused, determinism all pass; two Java tests fail
+  (`laterEventsDecodeToo`, `framesFollowTheMachines`) because that branch lacks
+  space, which fixes them. (An earlier note here said it contained space. It did
+  not.) The combination is being checked; merge into `main` only on ACCEPT.
+- `scripts/verify.sh` runs its independent parts side by side, the timing last.
 - 34dfdf7 fixes the rail corners (a chunk lists every piece that touches it),
   `out-of-map` ground, and the fluid books (0 unexplained over 600 ticks). The
   networks short of power are a demand fault: our assemblers craft on until the
