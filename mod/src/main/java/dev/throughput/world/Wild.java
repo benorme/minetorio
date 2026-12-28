@@ -15,12 +15,15 @@ public record Wild(int turns, float least, float most, int looks) {
 	/** How far from the middle of its footprint one may stand, in tiles either way: so it stays in the blocks that are solid. */
 	private static final float STRAY = 0.25f;
 
-	/** What {@code wild} says in a model, or null if it stands as it was drawn. */
+	/** Off the grid too, but laid by a rule of its own. */
+	public static final Wild AS_IT_IS = new Wild(16, 1, 1, 1);
+
+	/** What {@code wild} says in a model, or null if it stands on the grid as it was drawn. */
 	public static @Nullable Wild read(JsonObject model) {
 		JsonObject o = GsonHelper.getAsJsonObject(model, "wild", null);
 
 		if (o == null) {
-			return null;
+			return model.has("cliff") ? AS_IT_IS : null;
 		}
 
 		JsonArray scale = o.getAsJsonArray("scale");

@@ -9,12 +9,14 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.world.Cliff;
 import dev.throughput.world.Planet;
 import dev.throughput.world.Relief;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Terrain;
 import dev.throughput.world.Tiles;
+import dev.throughput.world.Volume;
 import dev.throughput.world.WorldSync;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
@@ -24,6 +26,8 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -483,6 +487,10 @@ public final class SimHost implements AutoCloseable {
 
 	/** The tiles something changes when it comes or goes. Curved track lies up to two tiles outside its footprint. */
 	private static ChunkData.Entity reach(ChunkData.Entity e, Protos.EntityProto p) {
+		if (p.entityClass() == Layout.CLASS_INERT && Volume.of(p).cliff() != null) {
+			return e.widened(Cliff.REACH);
+		}
+
 		return p.name().contains("rail") ? e.widened(Math.max(p.w(), p.h()) + 4) : e.snapped(p);
 	}
 
@@ -508,7 +516,7 @@ public final class SimHost implements AutoCloseable {
 
 			// Turned on its side, it covered other tiles before.
 			boolean moved = p.w() != p.h() && c.oldDir() != d.entity().dir();
-			ChunkData.Entity e = moved ? d.entity().widened(Math.max(p.w(), p.h())) : d.entity();
+			ChunkData.Entity e = moved ? d.entity().widened(Math.max(p.w(), p.h())) : p.entityClass() == Layout.CLASS_INERT ? reach(d.entity(), p) : d.entity();
 			yield new SimEvent.EntityEvent(Layout.EV_CHANGED, d.surface(), e);
 		}
 		default -> null;
@@ -752,12 +760,36 @@ public final class SimHost implements AutoCloseable {
 			this.chunks.clear();
 		}
 
-		return this.chunks.computeIfAbsent(new ChunkKey(surface, cx, cz), k -> new Tiles(this.world.queryChunk(k.surface, k.cx, k.cz), this.protos));
+		return this.chunks.computeIfAbsent(new ChunkKey(surface, cx, cz), k -> read(k.surface, k.cx, k.cz));
 	}
 
 	/** The same as the core has it this moment. No event tells of ore as it dwindles, only of what is used up. */
 	public Tiles read(int surface, int cx, int cz) {
-		return new Tiles(this.world.queryChunk(surface, cx, cz), this.protos);
+		ChunkData data = this.world.queryChunk(surface, cx, cz);
+
+		// Where there are craters, the pieces of their rims reach into the next chunk.
+		if (this.rules.planet(surface) != Planet.VOLCANIC) {
+			return new Tiles(data, this.protos);
+		}
+
+		List<ChunkData.Entity> over = new ArrayList<>();
+
+		for (int i = 0; i < 9; i++) {
+			if (i == 4) {
+				continue;
+			}
+
+			for (ChunkData.Entity e : this.world.queryChunk(surface, cx + i % 3 - 1, cz + i / 3 - 1).entities) {
+				Protos.EntityProto p = this.protos.entity(e.proto());
+				Cliff c = p == null || p.entityClass() != Layout.CLASS_INERT ? null : Volume.of(p).cliff();
+
+				if (c != null && c.rim() && over.stream().noneMatch(o -> o.id() == e.id()) && Arrays.stream(data.entities).noneMatch(o -> o.id() == e.id())) {
+					over.add(e);
+				}
+			}
+		}
+
+		return new Tiles(data, this.protos, over);
 	}
 
 	/** The lie of the land in a sim chunk; as {@link #chunk}. */

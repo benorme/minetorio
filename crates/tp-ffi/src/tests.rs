@@ -2209,6 +2209,7 @@ fn static_looks_carry_joints_wires_and_stops() {
 #[test]
 fn what_stands_off_the_grid_is_told_as_it_stands() {
     assert_eq!(tp_sim::view::shape::CLIFF.len(), SHAPE_CLIFF_WAYS as usize);
+    assert_eq!(tp_sim::view::shape::CLIFF_LOOSE, [SHAPE_CLIFF_LOOSE_FROM, SHAPE_CLIFF_LOOSE_TO]);
     let p = Arc::new(protos());
     let mut b = tp_sim::WorldBuilder::new(p.clone(), 1);
     let surface = b.surface("moor", Pos::new(0, 0), Default::default());
@@ -2222,7 +2223,7 @@ fn what_stands_off_the_grid_is_told_as_it_stands() {
     let mut k = tp_base::Writer::default();
     r.chunk(0, 0, 0, &mut k);
     let told: Vec<_> = (0..3).map(|i| CHUNK_TILES_BYTES + 4 + i * ENTITY).map(|e| (u32_at(&k.buf, e), u32_at(&k.buf, e + 6), u32_at(&k.buf, e + 10), u16_at(&k.buf, e + 16))).collect();
-    assert_eq!(told, [(rim.0, 2701, 733, 11), (rock.0, 5133, 733, 0), (crate_.0, 7296, 640, 0)]);
+    assert_eq!(told, [(rim.0, 2701, 733, 11 | SHAPE_CLIFF_LOOSE_FROM | SHAPE_CLIFF_LOOSE_TO), (rock.0, 5133, 733, 0), (crate_.0, 7296, 640, 0)]);
 }
 
 /// Every order in which one writer and one reader can take their steps: the

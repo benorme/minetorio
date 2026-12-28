@@ -1060,7 +1060,8 @@ impl World {
         let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         let info = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         let rect = self.rect(&info);
-        let around = self.masks_around(info.surface, rect); // world-fix
+        let mut around = self.masks_around(info.surface, rect); // world-fix
+        around.extend(self.cliffs_beside(id));
         self.beacon_leave(id);
         self.combat_leave(id); // combat
         self.space_leave(id, player); // space

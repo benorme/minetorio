@@ -26,8 +26,6 @@ final class WildModel {
 	private record Look(BakedTpModel.BakedQuad[] quads, float[][] normals) {
 	}
 
-	private static final Wild AS_IT_IS = new Wild(16, 1, 1, 1);
-
 	private final Wild wild;
 	private final Look[] whole;
 	/** Without what is there near by only. */
@@ -35,7 +33,7 @@ final class WildModel {
 
 	/** {@code loose}: only what is there near by, without the thing itself. */
 	WildModel(TpModel model, Function<Identifier, TextureAtlasSprite> sprites, boolean loose) {
-		this.wild = model.wild() == null ? AS_IT_IS : model.wild();
+		this.wild = model.wild() == null ? Wild.AS_IT_IS : model.wild();
 		int shapes = model.parts().stream().filter(p -> p.shapes() != null).flatMapToInt(p -> Arrays.stream(p.shapes())).max().orElse(0) + 1;
 		this.whole = new Look[shapes];
 		this.bare = new Look[shapes];

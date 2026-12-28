@@ -53,6 +53,9 @@
   "cargo-wagon",
   "centrifuge",
   "chemical-plant",
+  "cliff",
+  "cliff-fulgora",
+  "cliff-gleba",
   "cliff-vulcanus",
   "coal",
   "constant-combinator",
@@ -1036,6 +1039,13 @@
    "lithium-iceberg-big",
    "lithium-iceberg-huge"
   ],
+  "cliffs": [
+   "cliff-vulcanus",
+   "crater-cliff",
+   "cliff",
+   "cliff-gleba",
+   "cliff-fulgora"
+  ],
   "fish": [
    "fish"
   ],
@@ -1082,8 +1092,6 @@
    "yumako-tree",
    "jellystem",
    "kit-stump",
-   "cliff-vulcanus",
-   "crater-cliff",
    "kit-chunk-metallic",
    "small-metallic-asteroid",
    "medium-metallic-asteroid",

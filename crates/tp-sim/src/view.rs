@@ -72,6 +72,16 @@ pub mod shape {
         "west-to-north", "west-to-east", "west-to-south", "west-to-none",
         "none-to-north", "none-to-east", "none-to-south", "none-to-west",
     ];
+    /// Added to it if no other cliff carries on from the side this one comes from,
+    /// or from the side it goes to. Those off the grid, of a crater's rim, have both.
+    pub const CLIFF_LOOSE: [u16; 2] = [32, 64];
+}
+
+/// Where a cliff comes from and goes to: north 0, east 1, south 2, west 3, or
+/// `None` where it begins or ends. `way` as [`World::cliff`] gives it.
+fn cliff_sides(way: u8) -> [Option<u8>; 2] {
+    let (from, to) = ((way - 1) / 4, (way - 1) % 4);
+    [from, to + (to >= from) as u8].map(|s| (s < 4).then_some(s))
 }
 
 /// Sine and cosine of a quarter turn's part `t` (0..1).
@@ -320,13 +330,40 @@ impl World {
         self.cliffs.iter().map(|(id, way)| (*id, *way))
     }
 
+    /// The cliff next to one on the side it comes from (0) or goes to (1), and
+    /// the way that one runs. They stand 4 tiles apart.
+    fn cliff_next(&self, id: EntityId, end: usize) -> Option<(EntityId, u8)> {
+        let side = cliff_sides(self.cliff(id)?)[end]?;
+        let info = self.ents.info(id)?;
+        let (dx, dy) = [(0, -4), (4, 0), (0, 4), (-4, 0)][side as usize];
+        let at = Pos::new(info.pos.x + dx * FX, info.pos.y + dy * FX);
+        let mut found = None;
+        self.visit(info.surface, TileRect { x0: at.x.div_euclid(FX), y0: at.y.div_euclid(FX), w: 1, h: 1 }, |o, _, _| {
+            if self.ents.info(o).is_some_and(|i| i.pos == at) {
+                found = found.or(self.cliff(o).map(|way| (o, way)));
+            }
+        });
+        found
+    }
+    fn cliff_shape(&self, id: EntityId, way: u8) -> u16 {
+        let sides = cliff_sides(way);
+        (0..2).fold(way as u16, |code, end| match sides[end] {
+            Some(side) if !self.cliff_next(id, end).is_some_and(|(_, o)| cliff_sides(o)[1 - end] == Some((side + 2) % 4)) => code | shape::CLIFF_LOOSE[end],
+            _ => code,
+        })
+    }
+    /// The cliffs that carry on from one, which look different once it is gone.
+    pub(crate) fn cliffs_beside(&self, id: EntityId) -> impl Iterator<Item = (EntityId, u16)> + '_ {
+        (0..2).filter_map(move |end| self.cliff_next(id, end)).map(|(o, way)| (o, self.cliff_shape(o, way)))
+    }
+
     /// Static variation of an entity's model; see [`shape`].
     pub fn shape_code(&self, id: EntityId) -> u16 {
         use crate::proto::EntityData;
         let Some(info) = self.ents.info(id) else { return shape::PLAIN };
         match self.ents.locate(id) {
             Some((Class::Pipe, _)) => return self.joined_sides(id),
-            Some((Class::Inert, _)) => if let Some(way) = self.cliff(id) { return way as u16 },
+            Some((Class::Inert, _)) => if let Some(way) = self.cliff(id) { return self.cliff_shape(id, way) },
             _ => {}
         }
         if self.protos.extra.joins.contains_key(&info.proto) {

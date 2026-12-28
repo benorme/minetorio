@@ -90,7 +90,7 @@ def look(key, px, pz):
 COMPASS = ("north", "east", "south", "west")
 CLIFF_LOOKS = (2, 1, 1, 1, 1, 1)
 CLIFF_WAYS = ["%s-to-%s" % (a, b) for a in (*COMPASS, "none") for b in (*COMPASS, "none") if a != b]
-ENDS = ((True, True), (False, True), (True, False), (False, False))
+CLIFF_ENDS = ((True, True), (False, True), (True, False), (False, False))
 
 
 def cliff_ends(at, x, z):
@@ -355,7 +355,7 @@ def answers():
            "wild": [{"key": k, "px": x, "pz": z, "turn": wild(k, x, z)[0], "scale": round(wild(k, x, z)[1], 4)} for k in WILD for x, z in ((0, 0), (384, -128), (-5121, 70003))],
            "ore_steps": [{"key": k, "amount": n, "step": ore_step(k, n)} for k in ("iron-ore", "uranium-ore") for n in (1, 99, 100, 150, 1299, 1300, 3670, 5499, 5500, 90000)],
            "looks": [{"key": k, "px": x, "pz": z, "look": look(k, x, z)} for k in ("big-rock", "vulcanus-chimney", "fulgurite") for x, z in ((0, 0), (384, -128), (-5121, 70003))],
-           "cliffs": [{"way": w, "x": x, "z": z, "ends": e, "shape": s, "direction": d} for i, w in enumerate(CLIFF_WAYS) for e in ENDS
+           "cliffs": [{"way": w, "x": x, "z": z, "ends": e, "shape": s, "direction": d} for i, w in enumerate(CLIFF_WAYS) for e in CLIFF_ENDS
                       for x, z in ((4 * i - 38, 2 + 4 * i),) for s, d in (cliff(w, x, z, e),)],
            "craters": [{"way": w, "x": x, "z": z, "shape": s, "direction": d} for i, w in enumerate(CLIFF_WAYS) for x, z in ((3 * i - 20, 7 * i),) for s, d in (crater(w, x, z),)],
            "strides": [{"rate": r, "phase": p, "scale": s, "lift": h, "travel": t, "turned": [round(v, 4) for v in stride({"rate": r, "phase": p, "scale": s, "lift": h}, t)]}

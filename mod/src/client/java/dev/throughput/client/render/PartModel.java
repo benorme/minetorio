@@ -5,9 +5,11 @@ import dev.throughput.client.ThroughputClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.world.Cliff;
 import dev.throughput.world.PartBlock;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.Volume;
 import java.util.List;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadAtlas;
@@ -63,7 +65,16 @@ public final class PartModel implements BlockStateModel {
 			BakedTpModel model = models.get(p);
 			WildModel wild = model.wild();
 
-			if (wild != null) {
+			Cliff cliff = wild == null ? null : Volume.of(p).cliff();
+
+			if (cliff != null) {
+				// It has more tiles than the core gives it. One of those is surely there.
+				if (x >= e.minX(p) && x < e.minX(p) + p.w() && z >= e.minZ(p) && z < e.minZ(p) + p.h() && first(view, e, p, x, z)) {
+					int piece = cliff.piece(e);
+					wild.emit(out, piece & 255, (piece >> 8) / 16f, 1, (float) Scale.tiles(cliff.middle(e.x())) - x,
+							(float) Scale.tiles(cliff.middle(e.z())) - z, true);
+				}
+			} else if (wild != null) {
 				if (first(view, e, p, x, z)) {
 					wild.emit(out, e, e.minX(p), e.minZ(p), p.w(), p.h(), x, z, true);
 				}

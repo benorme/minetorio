@@ -13,6 +13,7 @@ import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
+import dev.throughput.world.Cliff;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Volume;
@@ -289,8 +290,12 @@ public final class Interaction {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		var pose = context.poseStack();
 		pose.pushPose();
-		pose.translate(Scale.block(e.minX(p)) - cam.x, Surfaces.PART_Y - cam.y, Scale.block(e.minZ(p)) - cam.z);
-		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, Scale.block(e.width(p)), Volume.of(p).top(e), Scale.block(e.depth(p))),
+		Volume v = Volume.of(p);
+		Cliff cliff = v.cliff();
+		pose.translate((cliff == null ? Scale.block(e.minX(p)) : cliff.first(e.x())) - cam.x, Surfaces.PART_Y - cam.y,
+				(cliff == null ? Scale.block(e.minZ(p)) : cliff.first(e.z())) - cam.z);
+		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, cliff == null ? Scale.block(e.width(p)) : cliff.side(), v.top(e),
+				cliff == null ? Scale.block(e.depth(p)) : cliff.side()),
 				RenderTypes.lines(), block.highContrast() ? HOVER_STRONG : HOVER, 3, block.isTranslucent());
 		pose.popPose();
 		return false;

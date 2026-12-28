@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 11;
+pub const ABI_VERSION: u32 = 12;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -149,6 +149,10 @@ pub const SHAPE_WEST: u16 = 8;
 /// same manner from east 5 to 8, from south 9 to 12, from west 13 to 16 and from
 /// none 17 to 20. The sides follow each other as north, east, south, west, none.
 pub const SHAPE_CLIFF_WAYS: u16 = 20;
+/// Added to it where no other cliff carries on: on the side it comes from, and on
+/// the side it goes to. A crater's rim is off the grid and has both.
+pub const SHAPE_CLIFF_LOOSE_FROM: u16 = 32;
+pub const SHAPE_CLIFF_LOOSE_TO: u16 = 64;
 /// Added to a belt's shape while a circuit condition holds it still. Nothing
 /// announces a change of it: read the chunk again to see one.
 pub const SHAPE_STOPPED: u16 = 0x8000;

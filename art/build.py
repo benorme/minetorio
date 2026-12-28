@@ -294,6 +294,8 @@ def field_one(key):
         j["wild"], laid = {k: laid[k] for k in ("turns", "scale", "looks") if k in laid}, {}
         if "solid" in j:
             j["heights"] = heights(j, pics[j["texture"].split(":block/")[1]])
+    if laid.get("rule") in ("cliff", "crater"):                         # field/laying.py: shape and direction from the way it runs
+        j["cliff"], laid = laid["rule"], {}
     leafy = key in src.ITEMS and src.ITEMS[key]["leafy"]                # of the rest, .mcmeta would make moving pictures of the strips
     files = {n: raw(d) if hasattr(d, "save") else d.encode() for n, d in src.files(j, pics).items()
              if not n.endswith("_stopped.png") and (leafy or not n.endswith(".mcmeta"))}

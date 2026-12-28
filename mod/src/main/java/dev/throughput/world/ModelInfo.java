@@ -33,7 +33,8 @@ import org.jspecify.annotations.Nullable;
  * of a connection agree. {@code rocks} is there for a rock: how each of its looks stands.
  */
 public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look, float scale,
-		List<ModelBox> boxes, @Nullable Wild wild, ModelInfo.@Nullable Rock @Nullable [] rocks) {
+		List<ModelBox> boxes, @Nullable Wild wild, ModelInfo.@Nullable Rock @Nullable [] rocks,
+		@Nullable Cliff cliff) {
 	private static final Map<String, Optional<ModelInfo>> CACHE = new ConcurrentHashMap<>();
 
 	/** The art generator's name for its group, or "". */
@@ -130,7 +131,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 				ModelBox box = ModelBox.read(b.getAsJsonObject(), unit);
 
 				// One walks through the leaves of a tree, not through its trunk.
-				if (!reaches && rocks == null && (wild == null || thick(box))) {
+				if (!reaches && rocks == null && !m.has("cliff") && (wild == null || thick(box))) {
 					boxes.add(box);
 				}
 			}
@@ -152,7 +153,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 
 		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (int) Math.ceil(m.get("height").getAsInt() * unit / ModelBox.UNITS),
 				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes),
-				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m), scale, List.copyOf(boxes), wild, rocks);
+				GsonHelper.getAsInt(m, "variants", 0), arm, animated, look(m), scale, List.copyOf(boxes), wild, rocks, Cliff.read(m));
 	}
 
 	/**

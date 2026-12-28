@@ -33,6 +33,7 @@ public final class Volume {
 	private final long[] fill;
 	/** Of a rock, which fills other blocks wherever it lies; null for all else. */
 	private @Nullable ModelInfo rock;
+	private @Nullable Cliff cliff;
 	/** The block to stand there, by quarters less one. */
 	BlockState[] states;
 
@@ -67,7 +68,23 @@ public final class Volume {
 
 	/** The same for one of them. */
 	public double top(ChunkData.Entity e) {
-		return this.rock == null ? top() : rockHeight(e) / 4.0;
+		return this.cliff != null ? this.cliff.top(e) : this.rock == null ? top() : rockHeight(e) / 4.0;
+	}
+
+	/** Null for all that is none. */
+	public @Nullable Cliff cliff() {
+		return this.cliff;
+	}
+
+	/** Filled from the ground up. */
+	private static long pile(int quarters) {
+		long column = 0;
+
+		for (int y = 0, left = quarters; left > 0 && y < LEVELS; y++, left -= 4) {
+			column |= (long) Math.min(left, 4) << y * BITS;
+		}
+
+		return column;
 	}
 
 	/** Height of a rock in quarters of a block. */
@@ -111,13 +128,7 @@ public final class Volume {
 		}
 
 		float up = Math.max(sum == 0 ? 0 : (float) squares / sum, middle ? rock.height() / 2f : 0);
-		long column = 0;
-
-		for (int y = 0, left = Math.max(1, Math.round(up * size / 4)); left > 0 && y < LEVELS; y++, left -= 4) {
-			column |= (long) Math.min(left, 4) << y * BITS;
-		}
-
-		return column;
+		return pile(Math.max(1, Math.round(up * size / 4)));
 	}
 
 	public static Volume of(Protos.EntityProto p) {
@@ -137,6 +148,7 @@ public final class Volume {
 		Volume v = new Volume(p.w(), p.h());
 		ModelInfo m = ModelInfo.of(p.name());
 		v.rock = m != null && m.rocks() != null ? m : null;
+		v.cliff = m == null ? null : m.cliff();
 		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || p.name().contains("rail") && m == null;
 
 		if (m != null && !flat) {
@@ -231,6 +243,11 @@ public final class Volume {
 	public long column(ChunkData.Entity e, Protos.EntityProto p, int x, int z) {
 		int cx = x - Scale.block(e.minX(p));
 		int cz = z - Scale.block(e.minZ(p));
+
+		if (this.cliff != null) {
+			boolean own = cx >= 0 && cz >= 0 && cx < this.w && cz < this.h;
+			return pile(Math.max(own ? 1 : 0, this.cliff.over(e, x, z)));
+		}
 
 		if (this.rock != null) {
 			return rock(e, e.minX(p), e.minZ(p), cx, cz);
