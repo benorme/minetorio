@@ -823,14 +823,24 @@ impl World {
     pub fn arm(&self, id: EntityId) -> Option<ArmPose> {
         self.inserter_row(id).map(|i| self.arm_pose(i))
     }
-    /// State and hand only, without working out the pose. An arm that stands
+    /// State, hand and, for one that goes after items on a belt, where the hand is
+    /// (as in `ArmPose`), without working out the pose. Any other arm that stands
     /// keeps its pose until one of these changes or it is turned.
     #[inline]
-    pub fn arm_brief(&self, id: EntityId) -> Option<(ArmState, ItemStack)> {
-        let h = &self.inserters.hot[self.inserter_row(id)?];
+    pub fn arm_brief(&self, id: EntityId) -> Option<(ArmState, ItemStack, Option<(u16, u16)>)> {
+        let i = self.inserter_row(id)?;
+        let h = &self.inserters.hot[i];
         let item = if h.count > 0 { h.item } else { ItemId::NONE };
         let state = [ToPickup, AtPickup, ToDrop, AtDrop][h.state as usize & 3];
-        Some((state, ItemStack { item, quality: h.quality, count: h.count as u32 }))
+        let hand = (state == AtPickup && h.flags & SRC_LANE != 0).then(|| shown(self.arm_start(i)));
+        Some((state, ItemStack { item, quality: h.quality, count: h.count as u32 }, hand))
+    }
+    /// Whether it moves over its belt although it is at its pickup point.
+    pub fn arm_hunts(&self, id: EntityId) -> bool {
+        self.inserter_row(id).is_some_and(|i| {
+            let h = &self.inserters.hot[i];
+            h.state == AtPickup as u8 && h.flags & (SRC_LANE | WORKING) == SRC_LANE | WORKING
+        })
     }
     pub(crate) fn arm_pose(&self, i: usize) -> ArmPose {
         let (h, c) = (&self.inserters.hot[i], &self.inserters.cold[i]);
@@ -846,9 +856,10 @@ impl World {
             ToDrop => hunt::moved(start, hunt::aim(c.drop), u.clockwise, gone(), c),
             ToPickup => hunt::moved(hunt::aim(c.drop), hunt::aim(c.pickup), !u.clockwise, gone(), c),
         };
+        let (rotation, extension) = shown((angle, reach));
         ArmPose {
-            rotation: (angle.wrapping_add(1 << 15) >> 16) as u16,
-            extension: ((reach + 128) >> 8) as u16,
+            rotation,
+            extension,
             held: ItemStack { item: if h.count > 0 { h.item } else { ItemId::NONE }, quality: h.quality, count: h.count as u32 },
             state,
         }
@@ -857,6 +868,11 @@ impl World {
     pub fn arm_numbers(&self, id: EntityId) -> Option<(u32, u32)> {
         self.inserter_row(id).map(|i| (self.inserters.hot[i].swing as u32, self.inserters.hot[i].size as u32))
     }
+}
+
+/// Direction and distance of a hand as `ArmPose` has them.
+fn shown((angle, reach): (u32, i32)) -> (u16, u16) {
+    ((angle.wrapping_add(1 << 15) >> 16) as u16, ((reach + 128) >> 8) as u16)
 }
 
 /// How high a hand is drawn `gone` ticks into a swing of `whole`.
