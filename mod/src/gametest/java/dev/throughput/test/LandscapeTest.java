@@ -42,6 +42,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.saveddata.WanderingTraderData;
 import org.jspecify.annotations.Nullable;
 
 /** Photographs the natural world of every planet of a factory given with {@code -Pland=}. Does nothing otherwise. */
@@ -436,8 +437,15 @@ public final class LandscapeTest implements FabricClientGameTest {
 		Throughput.LOG.info("LAND floor: grass goes under it");
 	}
 
+	private static final String[] MOVING = {"advance_time", "advance_weather", "spawn_mobs"};
+
 	/** What the server has only one of must go on at its own pace, however many worlds there are. */
 	private void minute(int surface) {
+		// A test's world has all of this switched off; an ordinary one has not.
+		for (String rule : MOVING) {
+			command("gamerule " + rule + " true");
+		}
+
 		command("weather clear 100000");
 		this.context.waitTicks(2);
 		long[] before = ask(surface, LandscapeTest::shared);
@@ -455,10 +463,16 @@ public final class LandscapeTest implements FabricClientGameTest {
 			}
 		}
 
-		Throughput.LOG.info("LAND a minute, 1200 ticks: weather {}, game time {}, overworld clock {}, entities in our worlds {} to {}, {} of {} blocks by chance {}",
-				before[0] - after[0], after[1] - before[1], after[2] - before[2], before[3], after[3], other, ground.length, what);
+		Throughput.LOG.info("LAND a minute, 1200 ticks: weather {}, game time {}, overworld clock {}, trader {}, entities in our worlds {} to {}, {} of {} blocks by chance {}",
+				before[0] - after[0], after[1] - before[1], after[2] - before[2], before[4] - after[4], before[3], after[3], other, ground.length, what);
 		check(Math.abs(before[0] - after[0] - 1200) < 5, "a minute of weather takes a minute, not " + (before[0] - after[0]) + " ticks");
 		check(Math.abs(after[1] - before[1] - 1200) < 5 && Math.abs(after[2] - before[2] - 1200) < 5, "and so do the clocks");
+		check(before[4] - after[4] <= 1200, "a trader comes no sooner");
+		check(after[3] == before[3], "no creature of the game's appears");
+
+		for (String rule : MOVING) {
+			command("gamerule " + rule + " false");
+		}
 	}
 
 	private static long[] shared(SimHost host, ServerLevel level) {
@@ -473,7 +487,8 @@ public final class LandscapeTest implements FabricClientGameTest {
 			}
 		}
 
-		return new long[] {level.getWeatherData().getClearWeatherTime(), over.getGameTime(), over.getDefaultClockTime(), entities};
+		return new long[] {level.getWeatherData().getClearWeatherTime(), over.getGameTime(), over.getDefaultClockTime(), entities,
+				level.getServer().getDataStorage().computeIfAbsent(WanderingTraderData.TYPE).spawnDelay()};
 	}
 
 	/** The ground and what is on it, for four chunks around the player. */
