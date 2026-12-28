@@ -259,6 +259,13 @@ impl Ground<'_> {
     fn is_tree(&self, e: EntityId) -> bool {
         e.is_some() && matches!(self.ents.locate(e), Some((Class::Tree, _)))
     }
+    /// In id order. A tree across an edge belongs to the chunk of its centre
+    /// alone, which is the one told when it changes.
+    fn trees_of(&self, s: SurfaceId, at: (i32, i32)) -> Vec<EntityId> {
+        let mut trees = self.surfaces[s.idx()].entities_in(at.0, at.1);
+        trees.retain(|e| self.is_tree(*e) && self.ents.info(*e).is_some_and(|i| i.pos.chunk() == at));
+        trees
+    }
 }
 impl Query for Ground<'_> {
     fn land(&self, s: SurfaceId, cx: i32, cy: i32) -> Land {
@@ -273,7 +280,7 @@ impl Query for Ground<'_> {
         }
         if !p.tree_absorbs.is_empty() {
             let mut sum = 0;
-            for e in c.cover.iter().chain(&c.overlay).copied().filter(|e| self.is_tree(*e)) {
+            for e in self.trees_of(s, (cx, cy)) {
                 let proto = self.ents.info(e).expect("a tree").proto;
                 sum += p.tree_absorbs.get(&proto).copied().unwrap_or(0);
                 land.trees += 1;
@@ -899,12 +906,10 @@ impl World {
 
     /// `count` trees of a chunk lose a stage, and die after the last.
     fn trees_suffer(&mut self, s: SurfaceId, at: (i32, i32), count: u32) {
-        let mut trees = self.surfaces[s.idx()].entities_in(at.0, at.1);
-        {
-            let World { combat, surfaces, protos, ents, .. } = &*self;
-            let ground = Ground { surfaces, protos, ents, trees: &combat.trees };
-            trees.retain(|e| ground.is_tree(*e) && ground.is_tender(*e, ents.info(*e).expect("a tree").proto));
-        }
+        let World { combat, surfaces, protos, ents, .. } = &*self;
+        let ground = Ground { surfaces, protos, ents, trees: &combat.trees };
+        let mut trees = ground.trees_of(s, at);
+        trees.retain(|e| ground.is_tender(*e, ents.info(*e).expect("a tree").proto));
         let mut rng = Rng::new(self.seed ^ self.now << 20 ^ ((at.0 as u32 as u64) << 32 | at.1 as u32 as u64));
         for _ in 0..count {
             if trees.is_empty() {
