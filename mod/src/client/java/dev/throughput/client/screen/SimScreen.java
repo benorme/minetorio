@@ -359,7 +359,7 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> {
 			g.item(stack, x, y);
 
 			if (count != null) {
-				g.itemDecorations(this.font, stack, x, y, count);
+				Ui.count(g, this.font, count, x + 17, y + 17);
 			}
 		}
 	}

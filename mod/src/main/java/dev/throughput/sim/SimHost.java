@@ -30,6 +30,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.portal.TeleportTransition;
@@ -477,18 +478,23 @@ public final class SimHost implements AutoCloseable {
 	/** How far from a machine's edge a player may be to work it, in blocks. */
 	private static final double REACH = 10;
 
-	private static boolean near(ServerPlayer player, int surface, double x, double z, double radius) {
+	private static boolean near(Player player, int surface, double x, double z, double radius) {
 		double dx = Math.max(0, Math.abs(player.getX() - x) - radius);
 		double dz = Math.max(0, Math.abs(player.getZ() - z) - radius);
 		double dy = player.getEyeY() - Surfaces.PART_Y;
 		return Surfaces.of(player.level()) == surface && dx * dx + dy * dy + dz * dz <= REACH * REACH;
 	}
 
+	/** The same on both sides, so that a screen can tell what would be refused. */
+	public static boolean inReach(Player player, int surface, ChunkData.Entity e, Protos.EntityProto p) {
+		return near(player, surface, e.x() / 256.0, e.z() / 256.0, Math.max(p.w(), p.h()) / 2.0);
+	}
+
 	/** Whether the player is by the entity, which must still exist. */
 	public boolean mayTouch(ServerPlayer player, int entity) {
 		EntityDetail d = entity(entity);
 		Protos.EntityProto p = d == null ? null : this.protos.entity(d.entity().proto());
-		return p != null && near(player, d.surface(), d.entity().x() / 256.0, d.entity().z() / 256.0, Math.max(p.w(), p.h()) / 2.0);
+		return p != null && inReach(player, d.surface(), d.entity(), p);
 	}
 
 	/**

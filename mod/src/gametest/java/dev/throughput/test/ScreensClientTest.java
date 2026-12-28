@@ -65,6 +65,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			if (factory == null) {
 				open(Path.of("../../../src/test/resources/circuits.tps").toAbsolutePath().normalize().toString());
 				circuits();
+				open(Path.of("../../../src/test/resources/line.tps").toAbsolutePath().normalize().toString());
+				scene("power", () -> power("power", 700));
 			} else {
 				open(factory);
 				real();
@@ -135,7 +137,19 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			}
 		}
 
-		throw new AssertionError("no " + what);
+		EntityDetail some = null;
+		int of = 0;
+
+		for (int id = 0; id < n; id++) {
+			EntityDetail d = entity(id);
+
+			if (d != null && d.entityClass() == entityClass) {
+				of++;
+				some = d;
+			}
+		}
+
+		throw new AssertionError("no " + what + " among " + of + " of its class, such as " + some);
 	}
 
 	/** Hovers over it, looks down at it and presses the use key. */
@@ -446,14 +460,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			shot("pump");
 		});
 		scene("boiler", () -> {
-			int id = find("a boiler", Layout.CLASS_BOILER, d -> d.energy() == Layout.ENERGY_BURNER && d.inventory(Layout.ROLE_FUEL) != null
-					&& d.inventory(Layout.ROLE_FUEL).slots().getFirst().count() > 1);
-			visit(id);
-			shot("boiler");
-			slot(Layout.ROLE_FUEL, 0, InputConstants.MOUSE_BUTTON_RIGHT);
-			until("half its fuel", () -> this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount()) > 0);
-			slot(Layout.ROLE_FUEL, 0, InputConstants.MOUSE_BUTTON_LEFT);
-			until("the fuel back", () -> this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().isEmpty()));
+			int id = find("a boiler", Layout.CLASS_BOILER, d -> d.inventory(Layout.ROLE_FUEL) != null);
+			putAndTake(id, Layout.ROLE_FUEL, "coal", "boiler");
 		});
 		scene("reactor", () -> {
 			int id = find("a reactor", Layout.CLASS_REACTOR, d -> true);
@@ -469,15 +477,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		});
 		scene("beacon", () -> {
 			int id = find("a beacon", Layout.CLASS_BEACON, d -> d.part(Part.BEACON) != null && d.part(Part.BEACON).machines().size() > 3
-					&& d.inventory(Layout.ROLE_MODULES).slots().getFirst().count() > 0);
-			visit(id);
-			away();
-			shot("beacon");
-			slot(Layout.ROLE_MODULES, 0, InputConstants.MOUSE_BUTTON_LEFT);
-			until("a module out", () -> entity(id).inventory(Layout.ROLE_MODULES).slots().getFirst().count() == 0);
-			until("on the cursor", () -> this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount()) == 1);
-			slot(Layout.ROLE_MODULES, 0, InputConstants.MOUSE_BUTTON_LEFT);
-			until("and back", () -> entity(id).inventory(Layout.ROLE_MODULES).slots().getFirst().count() == 1);
+					&& d.inventory(Layout.ROLE_MODULES).slots().getFirst().count() == 0);
+			putAndTake(id, Layout.ROLE_MODULES, "speed-module", "beacon");
 		});
 		scene("research", () -> {
 			int id = find("a lab", Layout.CLASS_LAB, d -> d.has(Part.RESEARCH));
@@ -489,7 +490,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			Protos p = SimHost.active().protos();
 			int t = 0;
 
-			while (r.current() == t || r.techs().get(t).level() >= Math.max(1, p.techs.get(t).maxLevel()) || !p.techs.get(t).needs().stream().allMatch(n -> r.techs().get(n).level() > 0)) {
+			while (r.current() == t || p.techs.get(t).packs().isEmpty() || r.techs().get(t).level() >= Math.max(1, p.techs.get(t).maxLevel()) || !p.techs.get(t).needs().stream().allMatch(n -> r.techs().get(n).level() > 0)) {
 				t++;
 			}
 
@@ -506,17 +507,42 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			press("Stop");
 			until("no research", () -> part(id, Part.RESEARCH).current() == -1);
 		});
-		scene("power", () -> {
-			int id = find("a pole", Layout.CLASS_POLE, d -> d.fact(Layout.FACT_NET_DEMAND, 0) > 0);
-			visit(id);
-			press("tab:Power");
-			press("How far back", InputConstants.MOUSE_BUTTON_RIGHT);
-			this.context.waitTicks(500);
-			aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre("How far back")), "graph");
-			this.input.moveCursor(0, 180);
-			this.context.waitTicks(3);
-			shot("power");
-		});
+		scene("power-real", () -> power("power-real", 100));
+	}
+
+	/** On the network of the first pole, after watching it for a while. */
+	private void power(String name, int ticks) {
+		int id = find("a pole", Layout.CLASS_POLE, d -> d.fact(Layout.FACT_NETWORK, -1) >= 0);
+		visit(id);
+		press("tab:Power");
+		press("How far back", InputConstants.MOUSE_BUTTON_RIGHT);
+		this.context.waitTicks(ticks);
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre("How far back")), "graph");
+		this.input.moveCursor(0, 180);
+		this.context.waitTicks(3);
+		shot(name);
+	}
+
+	/** Five from the player's first slot into the machine and back again. */
+	private void putAndTake(int id, int role, String item, String name) {
+		command("clear @a");
+		command("give @a throughput:item[throughput:sim_item=\"" + item + "\"] 5");
+		visit(id);
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).playerSlotCentre(27)), "the hotbar");
+		this.input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		this.context.waitTicks(4);
+		slot(role, 0, InputConstants.MOUSE_BUTTON_RIGHT);
+		until("one put in", () -> entity(id).inventory(role).slots().getFirst().count() == 1);
+		check(this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount()) == 4, "four must be left on the cursor");
+		// Away from the panel would drop them.
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).playerSlotCentre(27)), "the hotbar");
+		this.input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		this.context.waitTicks(4);
+		away();
+		shot(name);
+		slot(role, 0, InputConstants.MOUSE_BUTTON_LEFT);
+		until("and taken out", () -> entity(id).inventory(role).slots().getFirst().count() == 0
+				&& this.context.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount()) == 1);
 	}
 
 	private void train(int id) {
@@ -534,6 +560,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		String name = part(id, Part.STATIONS).getFirst();
 		pick(name);
 		until("a stop more", () -> part(id, Part.TRAIN).schedule().stops.size() == n + 1);
+
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre("Stop 1")), "the list");
 
 		for (int i = 0; i < 30; i++) {
 			this.input.scroll(-1);
@@ -563,7 +591,8 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		}
 
 		check(k < cars.size(), "no cargo wagon");
-		visit(id);
+		// From the one before it, for a train may be longer than a player's reach.
+		visit(cars.get(k - 1));
 		press("carriage " + (k + 1));
 		int wagon = cars.get(k);
 		shows(wagon);

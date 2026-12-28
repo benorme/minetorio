@@ -42,7 +42,7 @@ final class RoboportScreen extends MachineScreen {
 		ui.fact(LEFT, y, INNER, "Logistic / building robots here", r.logistic() + " / " + r.construction());
 		ui.fact(LEFT, y + 11, INNER, "Charging, waiting for a pad", r.charging() + ", " + r.waiting());
 		ui.fact(LEFT, y + 22, INNER, "Power", Facts.scaled(r.draw() * 60 / 1e6, "W") + " at " + Math.round(r.power() * 100.0 / (1 << 20)) + "%");
-		ui.fact(LEFT, y + 33, INNER, "Reach, for items and for building", r.logisticRadius() / 256 + ", " + r.constructionRadius() / 256 + " tiles");
+		ui.fact(LEFT, y + 33, INNER, "Reach for items, building", r.logisticRadius() / 256 + ", " + r.constructionRadius() / 256 + " tiles");
 
 		if (!d.has(Part.LOGISTIC_NETWORK)) {
 			ui.text(LEFT, y + 48, "Without power it is in no network", Style.RED);

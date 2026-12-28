@@ -17,8 +17,7 @@ final class NetworkPage {
 	private int show;
 
 	private static void robots(Ui ui, int y, String name, Part.Robots r) {
-		ui.fact(X, y, SimScreen.INNER, name, String.format(Locale.ROOT, "%,d of %,d free, %,d charging, %,d queued", r.available(), r.total(), r.charging(),
-				r.waiting()));
+		ui.fact(X, y, SimScreen.INNER, name + " robots free", String.format(Locale.ROOT, "%,d of %,d", r.available(), r.total()));
 	}
 
 	void build(Ui ui, EntityDetail d, Protos p) {
@@ -27,6 +26,9 @@ final class NetworkPage {
 		ui.fact(X, y, SimScreen.INNER, "Network " + n.id(), String.format(Locale.ROOT, "%,d roboports", n.roboports()));
 		robots(ui, y + 11, "Logistic", n.logistic());
 		robots(ui, y + 22, "Building", n.construction());
+		ui.fact(X, y + 33, SimScreen.INNER, "Charging, waiting for a pad", String.format(Locale.ROOT, "%,d, %,d", n.logistic().charging() + n.construction().charging(),
+				n.logistic().waiting() + n.construction().waiting()));
+		y += 11;
 		ui.search("network:search", X, y + 36, 120, this.typed);
 		ui.choice(X + 124, y + 36, 60, SHOW, this.show, "Which items to list", v -> this.show = v);
 		String wanted = this.typed.getOrDefault("network:search", "").strip().toLowerCase(Locale.ROOT);

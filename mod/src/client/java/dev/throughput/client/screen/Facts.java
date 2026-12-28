@@ -37,6 +37,7 @@ public final class Facts {
 		default -> "Nothing to do";
 		};
 		case Layout.STATUS_WAIT_INPUT -> switch (d.entityClass()) {
+		case Layout.CLASS_BOILER -> "Waiting for water";
 		case Layout.CLASS_LAB -> "Waiting for packs";
 		case Layout.CLASS_CRAFTER -> "Waiting for ingredients";
 		default -> "Waiting for items";

@@ -48,9 +48,18 @@ index eab9baa..f25e081 100644
  #define TP_GROUND_SOIL 0
  #define TP_GROUND_TURF 1
 diff --git a/crates/tp-ffi/src/detail.rs b/crates/tp-ffi/src/detail.rs
-index e281c99..8efc4cd 100644
+index e281c99..3cb8b91 100644
 --- a/crates/tp-ffi/src/detail.rs
 +++ b/crates/tp-ffi/src/detail.rs
+@@ -134,7 +134,7 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
+         .chain([ROLE_TRASH])
+         .filter_map(|role| {
+             let slots = w.slots(id, role)?;
+-            let settings = class == Class::Chest && role == ROLE_MAIN;
++            let settings = matches!(class, Class::Chest | Class::Stock) && role == ROLE_MAIN;
+             let filter = |i: usize| if settings { w.filter(id, role, i as u16) } else { ItemId::NONE };
+             Some(Inventory {
+                 role,
 @@ -240,10 +240,33 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
              facts.big(FACT_CHARGE, UNIT_MICROJOULE, w.accumulator_charge(id).unwrap_or(0) as u128);
              facts.big(FACT_CHARGE_CAPACITY, UNIT_MICROJOULE, *capacity as u128);

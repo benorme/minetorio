@@ -204,9 +204,9 @@ final class Ui {
 		}, left(press), tip.isEmpty() ? List.of() : tip(tip));
 	}
 
-	/** A lamp that is lit while it holds, with a label. */
+	/** A lamp that is lit while it holds, with a label if there is room for one. */
 	void toggle(int x, int y, int w, String label, boolean on, String tip, Runnable press) {
-		String shown = cut(label, w - 11);
+		String shown = w < 20 ? "" : cut(label, w - 11);
 		add(x, y, w, 10, label, (g, px, py, hot) -> {
 			Style.lamp(g, px, py + 1, on ? Style.AMBER : 0xFF1A1B1B);
 			g.text(this.font, shown, px + 10, py, hot ? Style.AMBER : on ? Style.TEXT : Style.DIM, false);
@@ -229,14 +229,7 @@ final class Ui {
 			icon.draw(g, this.font, px + 1, py + 1);
 
 			if (count != null) {
-				g.nextStratum();
-				// Small, to leave the picture alone; long ones shrink rather than run into the next slot.
-				float size = Math.min(0.75f, 17f / this.font.width(count));
-				g.pose().pushMatrix();
-				g.pose().translate(px + 18 - this.font.width(count) * size, py + 18 - 8 * size);
-				g.pose().scale(size, size);
-				g.text(this.font, count, 0, 0, 0xFFFFFFFF, true);
-				g.pose().popMatrix();
+				count(g, this.font, count, px + 18, py + 18);
 			}
 
 			if (hot && press != null) {
@@ -244,6 +237,17 @@ final class Ui {
 				g.fill(px + 1, py + 1, px + 17, py + 17, 0x50E0A030);
 			}
 		}, press, tip);
+	}
+
+	/** Small, to leave the picture alone; long ones shrink rather than run into the next slot. Ends at {@code x, y}. */
+	static void count(GuiGraphicsExtractor g, Font font, String count, int x, int y) {
+		float size = Math.min(0.75f, 17f / font.width(count));
+		g.nextStratum();
+		g.pose().pushMatrix();
+		g.pose().translate(x - font.width(count) * size, y - 8 * size);
+		g.pose().scale(size, size);
+		g.text(font, count, 0, 0, 0xFFFFFFFF, true);
+		g.pose().popMatrix();
 	}
 
 	void bar(int x, int y, int w, int h, double full, int color) {

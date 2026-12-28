@@ -97,7 +97,7 @@ final class ResearchPage {
 		ui.line(X, y - 3, W);
 		String needs = k.needs().stream().filter(o -> r.techs().get(o).level() == 0).map(o -> Icons.techName(p, o)).collect(Collectors.joining(", "));
 		ui.fit(X, y, W, done(p, r, t) ? "Done" : !needs.isEmpty() ? "Needs " + needs
-				: String.format(Locale.ROOT, "%,d units of %.0f s, %.0f%% done", s.units(), k.ticks() / 60.0, s.done() * 100 / 65536.0), Style.DIM);
+				: s.units() <= 0 ? "Not done in a lab" : String.format(Locale.ROOT, "%,d units of %.0f s, %.0f%% done", s.units(), k.ticks() / 60.0, s.done() * 100 / 65536.0), Style.DIM);
 
 		for (int i = 0; i < Math.min(12, k.packs().size()); i++) {
 			Protos.Pack pack = k.packs().get(i);
@@ -105,7 +105,7 @@ final class ResearchPage {
 					Ui.tip(Icons.itemName(p, pack.item(), p.baseQuality), String.format(Locale.ROOT, "%,d in all", pack.count() * s.units())), null);
 		}
 
-		if (!done(p, r, t)) {
+		if (!done(p, r, t) && s.units() > 0) {
 			if (open(p, r, t)) {
 				ui.button(X, y + 33, 104, "Research now", "Put aside what is being researched", () -> SimScreen.push(Action.setResearch(d.force(), t, false)));
 			}

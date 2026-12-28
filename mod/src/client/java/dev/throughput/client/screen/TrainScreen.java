@@ -9,6 +9,7 @@ import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Schedule;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.SimHost;
 import dev.throughput.world.SimMenu;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -88,7 +89,7 @@ final class TrainScreen extends SimScreen {
 	/** One button a carriage, engines darker, leading to its screen. */
 	private void carriages(Ui ui, Part.Train t) {
 		int n = t.cars().size();
-		int w = Math.clamp((INNER - 44) / Math.max(1, n), 7, 24);
+		int w = Math.clamp((INNER - 44) / Math.max(1, n), 4, 24);
 		SimClient sim = ThroughputClient.sim();
 		ui.text(LEFT, TOP + 1, "Carriages", Style.DIM);
 
@@ -107,8 +108,13 @@ final class TrainScreen extends SimScreen {
 				} else if (here || hot) {
 					g.fill(x + 2, y + 2, x + w - 3, y + 10, here ? Style.AMBER : Style.DIM);
 				}
-			}, b -> visit(car), Ui.tip(number + ": " + name));
+			}, b -> visit(car), far(o, proto) ? Ui.tip(number + ": " + name, "Too far away to open") : Ui.tip(number + ": " + name));
 		}
+	}
+
+	/** Whether the server would refuse it; see {@code SimHost.mayTouch}. */
+	private boolean far(@Nullable EntityDetail car, Protos.@Nullable EntityProto p) {
+		return car != null && p != null && !SimHost.inReach(this.minecraft.player, car.surface(), car.entity(), p);
 	}
 
 	// ---- its orders ----

@@ -61,6 +61,8 @@ def bundleNatives = tasks.register('bundleNatives', Copy) {
 
 	from prebuilt != null ? new File(prebuilt.toString()) : new File(cargoTarget, "release/${nativeFile}")
 	into nativesDir.map { it.dir("natives/${nativeOs}-${nativeArch}") }
+	// The loader looks for this name, whatever a prebuilt one is called.
+	rename { nativeFile }
 }
 
 sourceSets.main.output.dir(nativesDir, builtBy: bundleNatives)

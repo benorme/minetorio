@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.LongConsumer;
+import java.util.stream.IntStream;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
@@ -264,7 +265,11 @@ final class Picker {
 			bottom -= 14;
 			int qx = X + 8;
 
-			for (int i = 0; i < p.qualities.size() && qx < X + W - 20; i++) {
+			for (int i : IntStream.range(0, p.qualities.size()).boxed().sorted(Comparator.comparing(q -> p.qualities.get(q).level())).toList()) {
+				if (qx > X + W - 20) {
+					break;
+				}
+
 				String name = Names.of(Names.Kind.QUALITY, p.qualities.get(i).name()).getString();
 				int id = i;
 
