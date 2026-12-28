@@ -51,6 +51,15 @@ listed by itself, for only the line is mirrored: what lies on it is not.
 for the cubic's own parameter: with these handles a train would run more than a quarter too slow at
 the even end of a curve and more than a quarter too fast at the odd one.
 
+A carriage has two joints on the line, 128 px apart, and lies on the chord between them, sloping with
+it on a ramp. Its side frames turn (`../cut.py`): a frame `b` px from the carriage's middle turns by
+`b / 64` of the angle between chord and line at its joint, about a point `(64*64 + b*b) / 2b` px from
+the middle. That puts it on the arc through both joints. Axles then stand within 1.1 px of the middle
+of the track, over a quarter turn within .7; on a stiff carriage it would be 4 to 6 px, more than the
+width of a rail. Where a ramp begins and ends, some wheels stand above or below the rail for a
+moment, for the frames do not nod: up to 2.2 px on goods wagons, 2.7 on the locomotive, 3.5 on the
+artillery wagon.
+
 ## What lies on it
 
 - **Runs.** `cuts` are the places where the cross-section is set, one more than runs: x, z and the

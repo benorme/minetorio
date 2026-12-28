@@ -169,6 +169,7 @@ must be drawn. A child applies its own transform inside its parent's:
 | `arm_ext` | tiles from pivot to hand | `Arm.ext / 256` |
 | `aim` | turns, 0 = model north, clockwise from above | turret or gun heading, less the entity's direction |
 | `travel` | tiles moved since spawn | rolling stock, vehicles, walking creatures |
+| `bogie_front`, `bogie_back` | how the track runs under a carriage's front and its back joint, in turns clockwise from its own heading; 0 on straight track | the side frames of rolling stock, which carry its axles (`cut.py`) |
 
 ## Shape codes
 

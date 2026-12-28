@@ -695,6 +695,11 @@ inventories and facts. A new screen is one more case in `SimScreens`.
 batches (item sprites and moving parts). `SectionFrame` mirrors the core's sections and copies
 only records that changed.
 
+**Track** is laid by `TrackKit` as `art/field/TRACK.md` says: each kind of piece is made once for each
+turn and height when the models are bound, and a chunk's mesh only takes those with an offset. The
+tiles under a piece (`TrackPath.mark`) are worked out once for each shape. A carriage is drawn on the
+chord between its joints, its frames turned to the line; the core sends the angles and the tilt.
+
 **Open differences**
 
 - The renderer does not use sections yet. It reads through `nat/Frame.java`, a stopgap that lays
