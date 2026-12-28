@@ -101,23 +101,9 @@ public final class Tiles {
 		return out;
 	}
 
-	/** The ground under a block. */
-	public BlockState ground(int blockX, int blockZ) {
-		int id = this.data.tile(Scale.tile(blockX), Scale.tile(blockZ));
-
-		if (id == Layout.TILE_NONE || id >= this.protos.tiles.size()) {
-			return AIR;
-		}
-
-		Protos.TileProto tile = this.protos.tiles.get(id);
-
-		int ground = tile.ground();
-
-		if (ground == Layout.GROUND_SPACE) {
-			return AIR;
-		}
-
-		return (tile.art() != null ? Throughput.LAID : Throughput.GROUND.get(ground < Throughput.GROUND.size() ? ground : 0)).defaultBlockState();
+	/** The block of ground that people have laid. */
+	static BlockState laid(Protos.TileProto tile) {
+		return (tile.art() != null ? Throughput.LAID : Throughput.GROUND.get(tile.ground() < Throughput.GROUND.size() ? tile.ground() : 0)).defaultBlockState();
 	}
 
 	/**

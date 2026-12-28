@@ -22,9 +22,9 @@ import org.jspecify.annotations.Nullable;
 public interface SimClient {
 	/**
 	 * Static entities of a sim chunk; per tile 1 + the index of what covers it, or
-	 * 0; and per tile 1 + the resource lying there, or 0.
+	 * 0; per tile 1 + the resource lying there, or 0; and how much of it, or null if there is none in all the chunk.
 	 */
-	record Statics(ChunkData.Entity[] entities, short[] coverage, short[] ore, ChunkData.Wire[] wires, ChunkData.Rail[] rails,
+	record Statics(ChunkData.Entity[] entities, short[] coverage, short[] ore, int @Nullable [] left, ChunkData.Wire[] wires, ChunkData.Rail[] rails,
 			@Nullable ChunkData ground) {
 		/** The tile lying at a place of this chunk, or {@code Layout.TILE_NONE}. */
 		public int tile(int x, int z) {
@@ -52,6 +52,13 @@ public interface SimClient {
 
 	/** Any thread; chunk meshing calls this. */
 	Statics chunk(int surface, int cx, int cz);
+
+	/**
+	 * The same with how much ore is left as of now; the other may be behind in that,
+	 * as no event tells of it. A replica has the amounts itself. A client without one
+	 * needs them from its server, or fields would never thin out for it.
+	 */
+	Statics fresh(int surface, int cx, int cz);
 
 	NativeWorld.Stats stats();
 

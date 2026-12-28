@@ -1,0 +1,32 @@
+{
+	"ambient_light": 0.06,
+	"attributes": {
+		"minecraft:audio/background_music": {
+			"creative": {
+				"max_delay": 24000,
+				"min_delay": 12000,
+				"sound": "minecraft:music.creative"
+			},
+			"default": {
+				"max_delay": 24000,
+				"min_delay": 12000,
+				"sound": "minecraft:music.game"
+			}
+		},
+		"minecraft:visual/ambient_light_color": "#0c0c0e",
+		"minecraft:visual/cloud_color": "#ccffffff",
+		"minecraft:visual/has_sky_occluder": true
+	},
+	"coordinate_scale": 1.0,
+	"default_clock": "throughput:surface_5",
+	"has_ceiling": false,
+	"has_ender_dragon_fight": false,
+	"has_skylight": true,
+	"height": 256,
+	"infiniburn": "#minecraft:infiniburn_overworld",
+	"logical_height": 256,
+	"min_y": 0,
+	"monster_spawn_block_light_limit": 0,
+	"monster_spawn_light_level": 0,
+	"timelines": "throughput:surface_5"
+}

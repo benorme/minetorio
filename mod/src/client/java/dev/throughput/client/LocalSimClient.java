@@ -1,6 +1,8 @@
 package dev.throughput.client;
 
+import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
@@ -114,8 +116,30 @@ final class LocalSimClient implements SimClient {
 
 	@Override
 	public Statics chunk(int surface, int cx, int cz) {
-		Tiles tiles = this.host.chunk(surface, cx, cz);
-		return new Statics(tiles.entities(), tiles.coverage(), tiles.ore(), tiles.data().wires, tiles.data().rails, tiles.data());
+		return statics(this.host.chunk(surface, cx, cz));
+	}
+
+	@Override
+	public Statics fresh(int surface, int cx, int cz) {
+		return statics(this.host.read(surface, cx, cz));
+	}
+
+	private static Statics statics(Tiles tiles) {
+		return new Statics(tiles.entities(), tiles.coverage(), tiles.ore(), left(tiles.data()), tiles.data().wires, tiles.data().rails, tiles.data());
+	}
+
+	private static int @Nullable [] left(ChunkData data) {
+		if (data.ore.length == 0) {
+			return null;
+		}
+
+		int[] out = new int[Layout.CHUNK * Layout.CHUNK];
+
+		for (ChunkData.Ore o : data.ore) {
+			out[o.tile()] = o.amount();
+		}
+
+		return out;
 	}
 
 	@Override

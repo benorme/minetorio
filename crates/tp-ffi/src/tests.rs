@@ -1521,6 +1521,40 @@ fn java_circuit_fixture_is_current() {
     assert_eq!(tags, [PART_COMBINATOR, PART_SIGNALS, PART_DEVICE]);
 }
 
+/// The snapshot `PartTest.java` reads the open recipes from: of two that new games
+/// lack, one is researched.
+#[test]
+fn java_recipes_fixture_is_current() {
+    use tp_sim::proto::{Table, TechEffect};
+    let w = fixture("recipes.tps", || {
+        let mut p = protos();
+        let locked = ["string-beads", "sift-ash"].map(|n| {
+            assert!(p.recipes.edit(n, |r| r.enabled = false));
+            p.recipe(n).unwrap()
+        });
+        let mut techs: Vec<_> = p.techs.iter().map(|(n, t)| (n.to_string(), t.clone())).collect();
+        (0..2).for_each(|i| techs[i].1.effects.push(TechEffect::UnlockRecipe { recipe: locked[i] }));
+        p.techs = Table::new(techs).unwrap();
+        p.index();
+        let mut b = tp_sim::WorldBuilder::new(Arc::new(p), 1);
+        let s = b.surface("", Pos::new(0, 0), Day::default());
+        b.force(ForceId(0)).levels[0] = 1;
+        for (name, x) in [("bench-mid", 0), ("crate", 4)] {
+            let ActionKind::Build { proto, pos, dir, quality, force, .. } = build(name, x, 0) else { unreachable!() };
+            b.entity(tp_sim::EntityInfo { pos, proto, surface: s, dir, quality, force }).unwrap();
+        }
+        let file = Temp::new("recipes-fixture");
+        std::fs::write(&file.0, b.finish().save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    let open = |id| Detail::tail(&w.entity(id).unwrap()).into_iter().find(|p| p.0 == PART_RECIPES).map(|p| p.1);
+    let ids = open(0).unwrap();
+    assert_eq!(ids.len(), 4 + 2 * u32_at(&ids, 0) as usize);
+    let has = |n: &str| (4..ids.len()).step_by(2).any(|o| u16_at(&ids, o) == protos().recipe(n).unwrap().0);
+    assert_eq!(["press-ratchet", "string-beads", "sift-ash"].map(has), [true, true, false]);
+    assert_eq!(open(1), None);
+}
+
 /// The snapshot `PoweredLineTest.java` opens.
 #[test]
 fn java_line_fixture_is_current() {
@@ -1548,16 +1582,23 @@ fn any_surface_can_be_viewed_and_queried() {
     let file = Temp::new("surfaces");
     std::fs::write(&file.0, b.finish().save()).unwrap();
     let w = open_with(tp_world_load, file.str()).unwrap();
+    let day = Day { phase: 1 << 22, length: 5000, ..Default::default() };
+    w.push(0, 0, 0, ActionKind::SetDay { surface: SurfaceId(1), day });
+    w.tick();
+    w.tick();
     let t = w.table(TABLE_SURFACES);
+    let mut days = vec![];
     let mut rows = vec![];
     let mut o = 4;
     while o < t.len() {
         let (len, n) = (u16_at(&t, o) as usize, u16_at(&t, o + 2) as usize);
         let at = o + 4 + n;
         rows.push((String::from_utf8(t[o + 4..at].to_vec()).unwrap(), u32_at(&t, at) as i32, u32_at(&t, at + 4) as i32));
+        days.push((u32_at(&t, at + 8), u32_at(&t, at + 12)));
         o += 2 + len;
     }
     assert_eq!(rows, [("home".into(), 0, -1), ("surface-1".into(), 10, -1), ("moon".into(), 20, -1)]);
+    assert_eq!(days, [(0, 0), (1 << 22, 5000), (0, 0)]);
     for s in 0..3u16 {
         let k = w.query(|w, b, n| unsafe { tp_query_chunk(w, s, 0, 0, b, n) }).unwrap();
         assert_eq!(u32_at(&k, CHUNK_TILES_BYTES), s as u32 + 1);

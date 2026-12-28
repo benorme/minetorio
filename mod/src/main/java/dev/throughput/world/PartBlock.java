@@ -5,6 +5,7 @@ import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
+import java.util.Arrays;
 import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -33,9 +34,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * in quarters of a block, so players can walk along belts, and {@code look} the colour seen from afar.
  */
 public final class PartBlock extends Block {
-	public static final IntegerProperty FILL = IntegerProperty.create("fill", 1, 4);
+	/** None is for what can be pointed at but is in nobody's way. */
+	public static final IntegerProperty FILL = IntegerProperty.create("fill", 0, 4);
 	public static final EnumProperty<Look> LOOK = EnumProperty.create("look", Look.class);
-	private static final VoxelShape[] SHAPES = {Block.box(0, 0, 0, 16, 4, 16), Block.box(0, 0, 0, 16, 8, 16), Block.box(0, 0, 0, 16, 12, 16),
+	private static final float[] SHADE = {1, 1, 0.88f, 0.78f, 0.7f};
+	private static final VoxelShape[] SHAPES = {Block.box(0, 0, 0, 16, 1, 16), Block.box(0, 0, 0, 16, 4, 16), Block.box(0, 0, 0, 16, 8, 16), Block.box(0, 0, 0, 16, 12, 16),
 			Shapes.block()};
 
 	public PartBlock(Properties properties) {
@@ -52,6 +55,18 @@ public final class PartBlock extends Block {
 		}
 
 		return out;
+	}
+
+	/** The same for something without a body. */
+	static BlockState[] bodiless(Look look) {
+		BlockState[] out = new BlockState[4];
+		Arrays.fill(out, Throughput.PART.defaultBlockState().setValue(FILL, 0).setValue(LOOK, look));
+		return out;
+	}
+
+	/** Whether something lives under water. It has its place in the core on the surface, and is drawn below it. */
+	public static boolean swims(Protos.EntityProto p) {
+		return p.name().equals("fish");
 	}
 
 	@Override
@@ -110,13 +125,18 @@ public final class PartBlock extends Block {
 
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-		return SHAPES[state.getValue(FILL) - 1];
+		return SHAPES[state.getValue(FILL)];
 	}
 
-	/** A contact shadow. As a full block it would blacken the ground under open frames and wide ruins. */
+	@Override
+	protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+		return state.getValue(FILL) == 0 ? Shapes.empty() : super.getCollisionShape(state, level, pos, context);
+	}
+
+	/** A contact shadow, as deep as the thing is high. As a full block it would blacken the ground under open frames and wide ruins. */
 	@Override
 	protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
-		return 0.7f;
+		return SHADE[state.getValue(FILL)];
 	}
 
 	@Override

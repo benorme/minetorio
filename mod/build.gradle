@@ -107,7 +107,7 @@ if (project.hasProperty('compat')) {
 	}
 }
 
-// `-Ponly=InteractionClientTest` runs just that one.
+// `-Ponly=InteractionClientTest` runs just that one; with commas, several.
 if (project.hasProperty('only')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.only=${project.property('only')}"
@@ -154,6 +154,19 @@ if (project.hasProperty('factory')) {
 	}
 }
 
+// `./gradlew runView -Pworld=<file.tps>`: what views of it cost to draw, in the game
+// as a player has it and not in step with a test. `-Pdistance=16` for a nearer horizon.
+if (project.hasProperty('world')) {
+	loom.runs.create('view') {
+		client()
+		source sourceSets.gametest
+		runDir 'run/view'
+		vmArg "-Dthroughput.view=${project.property('world')}"
+		vmArg "-Dthroughput.view.distance=${project.findProperty('distance') ?: 32}"
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Ptracks=<bundle or .tps>` photographs its railways, with a train on each kind of track; `-Pwhich=trains` only those.
 if (project.hasProperty('tracks')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
@@ -171,5 +184,35 @@ if (project.hasProperty('places')) {
 		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
 		vmArg '-Dthroughput.test.only=PlacesTour'
 		vmArg '-Xmx6G'
+	}
+}
+
+// `-Pland=<bundle or .tps>` photographs the natural world of each planet.
+if (project.hasProperty('land')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.land=${project.property('land')}"
+
+		// Others can be named to run in the same start.
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=LandscapeTest'
+		}
+
+		vmArg '-Xmx6G'
+	}
+}
+
+// `./gradlew runTimes -Pworld=<file.tps>`: how long a view takes to appear, in the
+// game as a player has it and not in step with a test.
+if (project.hasProperty('world')) {
+	loom.runs.create('times') {
+		client()
+		source sourceSets.gametest
+		runDir 'run/times'
+		vmArg "-Dthroughput.times=${project.property('world')}"
+		vmArg '-Xmx6G'
+
+		if (project.hasProperty('profile')) {
+			vmArg "-XX:StartFlightRecording=filename=${project.property('profile')},settings=profile"
+		}
 	}
 }

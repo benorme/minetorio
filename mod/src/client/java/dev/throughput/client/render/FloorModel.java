@@ -6,7 +6,6 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
-import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
@@ -73,10 +72,9 @@ final class FloorModel implements BlockStateModel {
 	}
 
 	/** A patch and one tile round it. */
-	private static final class Patch implements Laying.World {
+	private static final class Patch extends MeshPatch implements Laying.World {
 		private static final int SIDE = PATCH + 2;
 
-		final WeakReference<BlockAndTintGetter> level;
 		final int x0;
 		final int z0;
 		private final int[] at = new int[SIDE * SIDE];
@@ -86,8 +84,8 @@ final class FloorModel implements BlockStateModel {
 		final int[] across = new int[PATCH * PATCH];
 		final int[] down = new int[PATCH * PATCH];
 
-		Patch(BlockAndTintGetter level, ThroughputClient.View view, Codes codes, int x0, int z0) {
-			this.level = new WeakReference<>(level);
+		Patch(BlockAndTintGetter level, BlockPos pos, int version, ThroughputClient.View view, Codes codes, int x0, int z0) {
+			super(level, pos, version);
 			this.x0 = x0;
 			this.z0 = z0;
 
@@ -200,10 +198,11 @@ final class FloorModel implements BlockStateModel {
 		int z = Scale.tile(pos.getZ());
 		int x0 = x & -PATCH;
 		int z0 = z & -PATCH;
+		int version = view.statics().version();
 		Patch patch = LAST.get();
 
-		if (patch == null || patch.level.get() != level || patch.x0 != x0 || patch.z0 != z0) {
-			patch = new Patch(level, view, Codes.of(protos, laying), x0, z0);
+		if (!MeshPatch.goesOn(patch, level, pos, version)) {
+			patch = new Patch(level, pos, version, view, Codes.of(protos, laying), x0, z0);
 			LAST.set(patch);
 		}
 

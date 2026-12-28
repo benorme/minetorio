@@ -53,7 +53,7 @@ final class Laying {
 	record Quad(Sheet sheet, Direction face, float[] pos, float[] uv) {
 	}
 
-	private record Kind(String key, String rule, int rank, int edge, int line, int @Nullable [] lip, int @Nullable [] verge, int proud, boolean truss, Map<String, Sheet> sheets) {
+	private record Kind(String key, String rule, int rank, int edge, int line, int @Nullable [] lip, int @Nullable [] verge, int proud, boolean truss, int[] steps, Map<String, Sheet> sheets) {
 	}
 
 	private final List<Kind> kinds = new ArrayList<>();
@@ -72,7 +72,8 @@ final class Laying {
 			this.codes.put(key, this.kinds.size() * 2);
 			this.codes.put(key + Laid.RIGHT, this.kinds.size() * 2 + 1);
 			this.kinds.add(new Kind(key, o.get("rule").getAsString(), GsonHelper.getAsInt(o, "rank", 0), GsonHelper.getAsInt(o, "edge", 0), GsonHelper.getAsInt(o, "line", 0),
-					pair(o, "lip"), pair(o, "verge"), GsonHelper.getAsInt(o, "proud", 0), GsonHelper.getAsBoolean(o, "truss", false), sheets));
+					pair(o, "lip"), pair(o, "verge"), GsonHelper.getAsInt(o, "proud", 0), GsonHelper.getAsBoolean(o, "truss", false),
+					GsonHelper.getAsJsonArray(o, "steps", new JsonArray()).asList().stream().mapToInt(s -> s.getAsInt()).toArray(), sheets));
 		});
 	}
 
@@ -133,6 +134,60 @@ final class Laying {
 		h ^= h >>> 13;
 		h *= 0x5BD1E995;
 		return h ^ h >>> 15;
+	}
+
+	/** Which of {@code turns} directions a thing that does not stand on the grid faces, clockwise; its place is as the core has it. */
+	static int wildTurn(int px, int pz, int turns) {
+		return (hash(px, pz, 23) >>> 4) % turns;
+	}
+
+	/** And how big it is. */
+	static float wildScale(int px, int pz, float least, float most) {
+		return least + (most - least) * (hash(px, pz, 24) >>> 4 & 255) / 255;
+	}
+
+	/** From how much on ore is drawn a step richer, or null if that is no ore. */
+	int @Nullable [] steps(int code) {
+		return code < 0 || !this.kinds.get(code >> 1).rule.equals("ore") ? null : this.kinds.get(code >> 1).steps;
+	}
+
+	Sheet oreSheet(int code) {
+		return this.kinds.get(code >> 1).sheets.get("sheet");
+	}
+
+	/** How rich a tile of ore is drawn, 0 to 5. */
+	static int oreStep(int[] steps, int amount) {
+		int n = 0;
+
+		while (n < steps.length && amount >= steps[n]) {
+			n++;
+		}
+
+		return n;
+	}
+
+	/** The richest a tile at the edge of a patch is drawn: a full sheet that stops there would show its straight side. */
+	static int oreRim(int x, int z) {
+		return 1 + (hash(x, z, 32) >>> 4) % 3;
+	}
+
+	/** Where a tile of ore is in its sheet of six drawings. */
+	static float oreU(int x, int step) {
+		return step % 3 * 256 + (x & 7) * P;
+	}
+
+	static float oreV(int z, int step) {
+		return step / 3 * 256 + (z & 7) * P;
+	}
+
+	/** The shape code of what stands on a tile of ore: its step, and one of four arrangements that it keeps. */
+	static int oreLumps(int x, int z, int step) {
+		return step + 8 * (hash(x, z, 31) >>> 4 & 3);
+	}
+
+	/** And the way that faces, in sixteenths. */
+	static int oreTurn(int x, int z) {
+		return (hash(x, z, 31) >>> 6 & 3) * 4;
 	}
 
 	private static int corner(int x, int z) {

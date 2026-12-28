@@ -58,6 +58,7 @@ public final class Models {
 	private final Map<String, BakedTpModel> byName = new ConcurrentHashMap<>();
 	/** What other things are made from. Apart from the above, since track has a prototype of the same name that draws nothing where it stands. */
 	private final Map<String, BakedTpModel> kit = new ConcurrentHashMap<>();
+	private final Map<String, WildModel> lumps = new ConcurrentHashMap<>();
 	private final Function<Identifier, TextureAtlasSprite> sprites;
 	private final @Nullable TrackKit rails;
 
@@ -85,6 +86,12 @@ public final class Models {
 	public @Nullable BakedTpModel named(String name, int w, int h) {
 		TpModel own = this.source.models.get(name);
 		return own == null ? null : this.kit.computeIfAbsent(name, n -> new BakedTpModel(own.fitted(w, h, 1), this.sprites));
+	}
+
+	/** What stands on a tile of an ore near by, or null if nothing does. */
+	@Nullable WildModel lumps(String ore) {
+		TpModel own = this.source.models.get(ore);
+		return own == null ? null : this.lumps.computeIfAbsent(ore, n -> new WildModel(own, this.sprites, true));
 	}
 
 	/** How floors and made ground are laid, or null if that could not be read. */

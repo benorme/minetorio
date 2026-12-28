@@ -91,7 +91,8 @@ public final class Volume {
 			}
 		}
 
-		v.states = PartBlock.states(m == null ? Look.plain() : m.look());
+		Look look = m == null ? Look.plain() : m.look();
+		v.states = PartBlock.swims(p) ? PartBlock.bodiless(look) : PartBlock.states(look);
 		return v;
 	}
 

@@ -406,7 +406,8 @@ kind.
 
 **Forces** hold research levels, progress, queue and the bonuses that follow. A player belongs
 to a default force unless told otherwise. Actions for another force are refused, and so are
-recipes that are not researched.
+recipes that are not researched. What a machine offers is the same rule, listed by the core in its
+detail (`PART_RECIPES`); a screen never works it out from the prototypes.
 
 A machine stopped by a circuit condition keeps the craft it is in, on the frozen clock, and
 draws its idle power.
@@ -492,7 +493,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 6)
+## 12. C ABI (`tp-ffi`, version 7)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -660,7 +661,7 @@ that swing out do not count. Every tile of the footprint has at least a quarter 
 answers to the machine. The block state holds only that fill and a colour tone for maps and
 distant terrain. Its block model asks the client's static cache what covers the tile and emits
 that tile's slice of the machine's mesh, so static geometry rides the normal chunk mesher (and
-Sodium). Ground and ore are blocks of their own.
+Sodium). Ore is a block of its own, and so is ground that people have laid.
 
 **Items.** One item (`throughput:item`) with components naming the sim item and its quality.
 Nothing is registered per item. Display names come from the export's `locale.json`, are kept
@@ -670,6 +671,61 @@ beside the save, and never ship.
 `WorldSync` has one operation: compare a Minecraft chunk with the sim and fix what differs.
 Entity events mark chunks, and so does loading one. `throughput:gallery` shows every model
 without a core.
+
+**Natural ground.** Water, lava, soil and rock are Minecraft's own blocks. They follow from the
+core's tiles by rule and are never stored in the core, so a chunk comes out the same whichever is
+made first, on any machine:
+
+- `Ground` says what each kind of tile is made of: a mix of blocks, what lies under it, what grows
+  on it, its biome. A tile whose name it does not know goes by the core's ground code. The code
+  alone decides what is wet, so a name can never make land of a lake. What people lay (`Laid`) is
+  the one block of ours, drawn by the rule for floors, and has the sky of its planet. In a mix the
+  shares lie in the order given, like heights on a map: the first and last kinds in patches, those
+  between them in thin bands. So one kind can carry the ground and another drift across it.
+- `Planet` is the character of a surface: its rock, its shores and beds, its wild land.
+- `Relief` works out, once per sim chunk and from it and its eight neighbours, how far each tile is
+  from the shore and so how deep a lake is. It is immutable and cached in `SimHost`; an action that
+  changes tiles drops nine of them.
+- `Terrain` turns that into blocks and lays whole sections at a time. Below y=48 every section is a
+  single block, which costs next to nothing to keep, send and light. The height maps are the
+  game's own work: writing them along with the blocks was tried, came out wrong in some chunks
+  after digging and building, and was taken out. In two runs each a view took 4.8 to 6.9 s with
+  it and 5.9 to 9.3 s without, so there may be a second or two to win.
+
+*Cost*, in the game as a player has it, view of 32 chunks, huel, on a shared ten-core machine
+(`scripts/README.md`, "Loading times"). Until all is drawn: over the base 6.1 to 9.3 s, where the
+one-block sheet before it took 10.5 to 12.5 s; over wild land 5.9 to 8.6 s against 13.5 to 15.9 s.
+Laying a chunk takes 0.1 to 0.3 ms, its light 0.27 ms at the base and 0.65 ms over wild land, where half
+the view is lake: the game lights water block by block. On the disk a chunk takes about 650 bytes
+packed, never over 1.8 KB in what was looked at, so it stays within the 4 KB the game gives each.
+
+*Height.* Everything the core knows is flat, because all of it can be built on. Beyond the edge of
+what the core knows, hills up to 32 blocks and seas begin; building there is refused by the mod.
+
+*Lakes* are 1 to 14 blocks deep (lava 3), and their level is y=64, the ground's. Shores wander by at
+most half a tile, always to the side of the land: a tile the core calls land never holds water.
+Nothing flows: water is laid without ticks. A block of water that a bucket, a sponge or a
+broken block leaves empty is noted where the server changes it (`ServerLevelMixin`) and filled
+again within the tick. What a player builds in a lake stays. Along laid ground a shore runs
+straight, as at a quay.
+
+*What was laid.* Each chunk remembers the tile ids it was laid by (`GroundMark`, an attachment). When the
+core changes a tile, only the ground of that tile is laid again, so digging and building elsewhere
+in the chunk stays. A chunk without that mark, or from other rules (`Terrain.VERSION`), is laid
+anew as a whole. Above the ground, `WorldSync` removes only its own blocks.
+
+*Sky.* Each surface has a dimension type, a clock and a timeline of its own, written by
+`scripts/worlds.py`. `Clocks` keeps the clock at the core's time of day, so solar panels and the sun
+agree. Light, fog, water colour, rain and sound come from the biomes. No creature of the game's
+appears by itself.
+
+*Weather* is one for the whole server, and the game has every level under a sky move it on by a
+tick. Ours do not (`Weather`, `ServerLevelMixin`): they follow it, with light rain on the green
+planets and in the fens, none elsewhere, and no thunder, whose dark hides a factory. Everything
+else the server has only one of, time and traders among them, is moved on by the overworld alone.
+
+*Fish* have their place in the core on the surface of the water, where their block stands; it has no
+body. The mesh is drawn from there, a block and a half down or just off the bed (`Swimmer`).
 
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
 events once per server tick, checks reach and force, stamps player and sequence, and saves the
@@ -691,6 +747,18 @@ tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. 
 crafters have screens of their own; every other class gets `MachineScreen`, built from status,
 inventories and facts. A new screen is one more case in `SimScreens`.
 
+**Trees, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
+mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for
+far off is not used: in the densest forest it saved 5% of the vertices and nothing measurable on the
+graphics chip, and cost ten meshes a second in flight. Ore is a drawing on the ground in six steps, joined within a
+game chunk (`OreField`). Lumps stand on it up to 32 blocks from the player (`Distance`), and not where something is built.
+
+*Ore that dwindles.* The core sends an event when a tile is used up, none when it has less: every
+drill at work would send them without end. So the client looks at its cached chunks with ore again in turn, one every
+five ticks, in the background (`StaticCache.dwindle`), and meshes a game chunk again only if a tile in it is
+drawn a step poorer. It reads the amounts through `SimClient.fresh`, like all else. A replica for
+multiplayer has them itself; a client without a replica would have to be sent them by its server.
+
 **Moving things** are drawn by `DynamicRenderer` from the frame, near the camera only, in two
 batches (item sprites and moving parts). `SectionFrame` mirrors the core's sections and copies
 only records that changed.
@@ -707,8 +775,11 @@ chord between its joints, its frames turned to the line; the core sends the angl
 - `SimHost.forceOf` puts every player on force 0, saying the core does not name its forces;
   table 20 now does. Force 0 is right for the present save.
 - `SimHost.push` accepts world actions only, none of the tags from 40 up.
-- Lava and open-space ground have no block yet and show as soil, except that tiles named as
-  empty space are left out (`Tiles.ground`).
+- Of what people lay, the lab floors and the tutorial grid have no art and are the plain ground
+  block (`Ground.MADE`); coloured refined concrete is drawn without its colour.
+- Liquid under foundation and ice platform is not one block lower, as their art would like
+  (`art/field/README.md`): a lake has one level, and a bank a block high could not be climbed.
+- Lake beds next to land made later keep their depth, so they meet it in a wall, not a slope.
 
 ## 16. Fluids (`tp-fluid`)
 
