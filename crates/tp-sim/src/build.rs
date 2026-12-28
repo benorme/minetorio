@@ -138,7 +138,12 @@ impl WorldBuilder {
         self.w.ground_restore(s, at, st);
     }
     pub fn ore(&mut self, s: SurfaceId, x: i32, y: i32, kind: ResourceId, amount: u32) {
-        self.w.surfaces[s.idx()].set_ore(x, y, kind, amount);
+        self.ore_worn(s, x, y, kind, amount, amount);
+    }
+    /// Ore that has been mined; what an infinite one began with sets how far it
+    /// can fall.
+    pub fn ore_worn(&mut self, s: SurfaceId, x: i32, y: i32, kind: ResourceId, amount: u32, began: u32) {
+        self.w.lay_ore(s, Pos::new(x, y), kind, amount, began);
     }
 
     // --- forces -------------------------------------------------------------
