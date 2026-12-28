@@ -44,8 +44,12 @@ final class Asking {
 		}
 	}
 
+	static boolean possible() {
+		return ClientPlayNetworking.canSend(AskPayload.TYPE);
+	}
+
 	static void ask(String question, Then then) {
-		if (ClientPlayNetworking.canSend(AskPayload.TYPE)) {
+		if (possible()) {
 			open.put(++last, then);
 			ClientPlayNetworking.send(new AskPayload(last, question));
 		} else {
