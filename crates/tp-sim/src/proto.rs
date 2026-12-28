@@ -277,7 +277,7 @@ impl Product {
 }
 state_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct FluidIn { pub fluid: FluidId, pub amount: u64, pub min_temp: f64, pub max_temp: f64 }
+    pub struct FluidIn { pub fluid: FluidId, pub amount: u64, pub min_temp: f64, pub max_temp: f64, pub no_stats: u64 }
 }
 impl FluidIn {
     /// Whether it takes the fluid as it comes.
@@ -287,7 +287,7 @@ impl FluidIn {
 }
 state_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct FluidOut { pub fluid: FluidId, pub amount: u64, pub temp: f64, pub no_bonus: u64 }
+    pub struct FluidOut { pub fluid: FluidId, pub amount: u64, pub temp: f64, pub no_bonus: u64, pub no_stats: u64 }
 }
 
 state_struct! {
@@ -521,7 +521,7 @@ state_enum! {
         /// and drop offsets for a north-facing machine.
         4 => Inserter {
             rotation: f64, extension: f64, pickup: Pos, drop: Pos, filter_slots: u16,
-            bulk: bool, stack_bonus: u32, belt_stack: u32, move_energy: u64,
+            bulk: bool, waits_full: bool, stack_bonus: u32, belt_stack: u32, move_energy: u64,
             turn_energy: u64, source: EnergySource
         },
         5 => Drill {

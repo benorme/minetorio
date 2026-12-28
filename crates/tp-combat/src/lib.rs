@@ -42,7 +42,7 @@ mod turret;
 
 pub use index::Rect;
 pub use math::{gap2, heading, isqrt, turn_between};
-pub use pollution::{tree_suffers, PollutionTotals};
+pub use pollution::{tree_suffers, PollutionTotals, TO_NESTS, TO_TILES, TO_TREES};
 pub use query::{Counts, CreatureView, ShotView, TurretView};
 pub use rules::{Tuning, PERIOD};
 pub use snap::Field;
@@ -573,6 +573,8 @@ pub struct Combat {
     /// Totals since the start.
     emitted: u64,
     absorbed: u64,
+    /// Three to a surface, see [`Combat::taken`].
+    taken: Vec<u128>,
 
     // Derived.
     index: Index,
@@ -634,6 +636,7 @@ impl Default for Combat {
             produced: 0,
             emitted: 0,
             absorbed: 0,
+            taken: vec![],
             index: Index::new(11),
             shot_index: Index::new(13),
             long_shots: vec![],
@@ -774,7 +777,7 @@ impl Combat {
 
     /// The tick in which something that happens now takes effect.
     #[inline]
-    fn turn(&self) -> Tick {
+    pub fn turn(&self) -> Tick {
         self.now + !self.in_tick as u64
     }
     fn wake(&mut self, at: Tick, job: u32, i: u32) {

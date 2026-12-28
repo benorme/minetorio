@@ -8,6 +8,7 @@ use crate::force::UNIT;
 use crate::inventory::{InvId, RangePool, Slot};
 use crate::job::{job_len, job_len_up, ClockId, Job, CLOCK_ONE};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::world::World;
 use tp_base::*;
 
@@ -89,7 +90,7 @@ impl World {
             // Each kind of pack has its own slot.
             self.inv.set_filter(&mut self.ents, input, k as u16, *item);
         }
-        let stat_row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len());
+        let stat_row = self.stats.row(info.surface, info.force);
         self.labs.hot.push(Hot {
             job: Job::idle(ClockId::WORLD, CLOCK_ONE),
             id,
@@ -203,7 +204,9 @@ impl World {
         let force = self.ents.info(h.id).expect("row without entity").force;
         let unit = (h.second as f64 * self.protos.techs[h.tech.idx()].time).max(1.0);
         let done = f2i((UNIT + h.bonus as u64) as f64 * h.job.length() as f64 / unit + 0.5) as u64;
-        self.credit_research(force, h.tech, done);
+        if self.credit_research(force, h.tech, done) {
+            self.stats.add(h.stat_row, Count::Science, h.tech.idx(), (done as u128 * 65536 / UNIT as u128) as u64);
+        }
         self.lab_start(i, h.job.end)
     }
 
@@ -238,10 +241,11 @@ impl World {
                         used = true;
                         let s = &mut self.inv.slots_mut(h.input)[k];
                         s.count -= 1;
+                        let quality = s.quality;
                         if s.count == 0 {
                             *s = Slot::EMPTY;
                         }
-                        self.stats.rows[h.stat_row as usize].used[item.idx()] += 1;
+                        self.stats.add_item(h.stat_row, Count::Used, item, quality, 1);
                     }
                     let life = Self::pack_life(h.second, t.time, n, drain);
                     len = len.min((life as u128 * opened[k] as u128).div_ceil(PACK as u128) as u64);

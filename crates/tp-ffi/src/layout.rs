@@ -801,5 +801,5 @@ pub const RF_HIDDEN: u8 = 2;
 // (frame fill part), then totals since the world was opened: ticks u64,
 // timers_fired u64, woken u64, deferred u64, popped u64, n_stages u32, and per
 // stage ns u64 in tick order: actions, power, deadlines, belts, wake, fluids,
-// circuits, trains, robots, combat, space.
+// circuits, trains, robots, combat, space, statistics.
 pub const STATS: usize = 92;

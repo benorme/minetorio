@@ -7,8 +7,10 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 
 | # | Wish | State |
 |---|---|---|
-| 1 | **Statistics screens in the style of Minecraft**, with everything the original game's have: production and consumption of items (by quality), fluids, machines built, kills, pollution, science; electricity by network (demand, supply, satisfaction, accumulators, by kind of machine). Time spans 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h, 1000 h and all time; per planet or all together; graph, bars, search and filter by item | priority; `land/statistics`, `land/statistics-screen`. First pictures seen by the owner: "the graphs look good but the resolution is really bad". **The graphs themselves are drawn as finely as the screen allows**, with smooth thin lines at the real resolution, not in Minecraft's big pixels; the rest of the screen keeps Minecraft's look |
-| 2 | **The same figures for programs**, so that faults can be found with them: headless from a world file, and from the running game (this computer only, read only, off unless switched on) | with 1 |
+| 1 | **Statistics screens in the style of Minecraft**, with everything the original game's have: production and consumption of items (by quality), fluids, machines built, kills, pollution, science; electricity by network (demand, supply, satisfaction, accumulators, by kind of machine). Time spans 5 s, 1 min, 10 min, 1 h, 10 h, 50 h, 250 h, 1000 h and all time; per planet or all together; graph, bars, search and filter by item | **in the main version since 2026-12-28 (key P)**, waits for the owner to try it. First pictures seen by the owner: "the graphs look good but the resolution is really bad". **The graphs themselves are drawn as finely as the screen allows**, with smooth thin lines at the real resolution, not in Minecraft's big pixels; the rest of the screen keeps Minecraft's look |
+| 2 | **The same figures for programs**, so that faults can be found with them: headless from a world file, and from the running game (this computer only, read only, off unless switched on) | in the main version, with 1 |
+
+The owner on the graphs: drawn at the screen's full real resolution, not in block pixels (done); and **they use the full height**, up to just below the writing at the top (done).
 
 ## Worlds and play
 
@@ -25,8 +27,8 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 
 | # | Wish | State |
 |---|---|---|
-| 9 | Steam from steam engines and turbines, smoke from boilers, and the like wherever it fits (furnaces, refineries, drills' dust, welding sparks, rocket silo, locomotives) | `land/smoke`: engines, turbines, boilers, exchangers, furnaces, foundries, plants, drills, silo, locomotives. Later: the cloud of a rocket launch, smoking chimneys on Vulcanus |
-| 10 | Arms do not clip into what stands beside them | the arm bends at its joints: cuts of 112 cm become 5 cm at most, by calculation; being built. The owner on the pictures: "looking good". **Asked for with it:** the gripper faces the building when it puts something in, and there is a move of putting down that one can see, not only a swing there and back. The arm must not get slower by it |
+| 9 | Steam from steam engines and turbines, smoke from boilers, and the like wherever it fits (furnaces, refineries, drills' dust, welding sparks, rocket silo, locomotives) | in the main version, waits for the owner's look: engines, turbines, boilers, exchangers, furnaces, foundries, plants, drills, silo, locomotives. Later: the cloud of a rocket launch, smoking chimneys on Vulcanus |
+| 10 | Arms do not clip into what stands beside them | the arm bends at its joints: cuts of 112 cm become 5 cm at most, by calculation; being built. The owner on the pictures: "looking good". **Asked for with it:** the gripper faces the building when it puts something in, and there is a move of putting down that one can see, not only a swing there and back. The arm must not get slower by it. **And** (the owner, on the bulk inserter at the lab): **an arm must not go through itself either**, and the same is looked at for everything else that moves: turrets, silo, recycler, pumpjack, roboport and so on. Being built: its own parts count as obstacles, and a test keeps it so |
 | 11 | What one bumps into fits what one sees, for every object | trees done; measured for the rest (solar panels, poles, signals, assemblers stop one too early); after the arms, from the drawn bodies |
 | 12 | Pick-block takes the item of what one points at. Written once, and it does not work for the owner: find out why, in creative and in survival, for machines, belts, track, floors, trains | begun. By the code it works in creative for machines, belts and arms, not for trains, floors, ore and 1,817 pieces of track. The owner has it on the key **F**, set in Minecraft's own controls: every key of ours goes through those, none is fixed, and it is tested on a key and not only on the mouse |
 | 13 | Are trains too fast? **Measure against the real game first**; if they are right, leave them | **measured: speeds are right** (82.8 tiles a second at most in both). They stopped too late, 3 to 11 % more track: mended, in the main version |
@@ -34,6 +36,7 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 | 15 | Placing shows the thing itself in faint glowing blue, with an arrow if it has a direction, and not only a mark on the highlight | begun, together with laying a row by holding the button (today a menu opens after the first piece) |
 | 16 | A general round of polish: play it, look for what is unfinished, list it here | not begun |
 | 17 | The name is **Minetorio**, everywhere (not Throughput) | by script, before the next jar |
+| 25 | **What one carries is seen in the hand as a small model of the thing itself**, if it can be placed, not as its flat icon. The icon stays in the inventory and the bar | begun after the statistics; also for what other players hold and what lies on the ground, as with Minecraft's blocks |
 
 ## The original's interface, inside Minecraft's (asked for 2026-12-28)
 
@@ -43,6 +46,13 @@ content with it; "built" is not enough. Whoever picks one up writes the branch b
 | 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on. `land/menus`: the menus of all machines anew, from the tester's list of 15 |
 | 20 | Minecraft's toolbar stays, and can do all that the original's can | not begun |
 | 21 | The small map at the top right, with the original's option buttons by it | not begun; goes before map mode (6) |
+
+## Opening and starting worlds (asked for 2026-12-28, wanted in the next version to play)
+
+| # | Wish | State |
+|---|---|---|
+| 26 | **Choose a Factorio save in the game and copy it over**, without typing paths. The screen makes plain what is a Factorio save (never changed, only read) and what has been copied into Minetorio, when, and whether the save has been played on since. "I don't want to edit my actual factorio world" | begun, `land/worlds` |
+| 27 | **Minecraft's own screens for opening and starting a world know Minetorio**: a copy of a Factorio save; flat, with land as Factorio makes it; Minecraft's land with ore fields; plain Minecraft. The list of worlds says of each which it is | begun with 26; the kinds of land are `land/factory-map` and `land/ore-fields` |
 
 ## Ground
 

@@ -1,8 +1,10 @@
 package dev.throughput.client.map;
 
+import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.mixin.client.KeyMappingAccessor;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -14,15 +16,15 @@ import org.jspecify.annotations.Nullable;
 
 /** The row below the small map. A button presses its key, so whatever the key does, it does. */
 final class Buttons {
-	/** @param key what it is called in the settings; a button without such a key is left out */
-	private record Button(String key, Item picture) {
+	/** @param key what it is called in the settings; a button without such a key is left out, and one that has nothing to open */
+	private record Button(String key, Item picture, BooleanSupplier possible) {
 		@Nullable KeyMapping mapping() {
 			return KeyMapping.get(this.key);
 		}
 	}
 
 	/** From left to right. The original's order as far as we remember it, not checked. */
-	private static final List<Button> ALL = List.of(new Button("key.throughput.statistics", Items.WRITABLE_BOOK));
+	private static final List<Button> ALL = List.of(new Button("key.throughput.statistics", Items.WRITABLE_BOOK, StatisticsScreen::answered));
 	static final int SIZE = 20;
 	private static final int GAP = 2;
 
@@ -30,7 +32,7 @@ final class Buttons {
 	}
 
 	private static List<Button> there() {
-		return ALL.stream().filter(b -> b.mapping() != null).toList();
+		return ALL.stream().filter(b -> b.mapping() != null && b.possible.getAsBoolean()).toList();
 	}
 
 	/** Ends at the right edge {@code right}. */
@@ -67,6 +69,11 @@ final class Buttons {
 		}
 
 		return -1;
+	}
+
+	/** For tests: the middle of a button. */
+	static int[] at(int i, int right, int top) {
+		return new int[] {left(there(), i, right) + SIZE / 2, top + SIZE / 2};
 	}
 
 	static boolean click(Minecraft mc, double x, double y, int right, int top) {

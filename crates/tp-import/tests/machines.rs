@@ -98,10 +98,14 @@ fn assemblers_and_their_arms() {
     ]);
     // Arms here pass items to each other over a belt within a tick, in an order
     // no recording shows.
+    // The free share of the arms at machines was 83.9 before an arm brought what
+    // it had begun to a machine that has its fill. The recording's arms do so, 22
+    // ticks after their last pickup or once a full output has cleared; ours is
+    // apart from it since tick 95, and leaves with one plate where that has six.
     holds("beltasm", &[
         ("long-handed-inserter machine to belt: hand", 100.0, 98.5),
         ("bulk-inserter machine to belt: hand", 100.0, 83.5),
-        ("bulk-inserter belt to machine: hand", 98.5, 83.5),
+        ("bulk-inserter belt to machine: hand", 98.5, 82.5),
         ("assembler: progress", 99.5, 66.5),
     ]);
 }

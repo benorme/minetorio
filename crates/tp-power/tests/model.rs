@@ -49,6 +49,9 @@ struct Reference {
     /// `(count, charge)`
     pools: BTreeMap<PoolKey, (u64, u64)>,
     clocks: BTreeMap<NetId, [u64; 3]>,
+    /// By serial number of a network, what was added up tick by tick: by tag (the class of
+    /// a consumer, 3 for panels, 4 for generators), then delivered, offered and discharged.
+    logs: BTreeMap<u64, ([u128; 5], [u128; 3])>,
 }
 
 fn share(q: u64, k: usize, i: usize) -> u64 {
@@ -303,6 +306,17 @@ impl Reference {
             let stored: u64 = self.pools.range(all).map(|(_, v)| v.1).sum();
             assert_eq!(p.stored(net).0, stored as u128);
             short_nets += p.in_brownout(net) as usize;
+
+            let log = self.logs.entry(p.serial(net)).or_default();
+            let kinds = [demand[0], demand[1], demand[2], peak, gens];
+            log.0.iter_mut().zip(kinds).for_each(|(a, b)| *a += b as u128);
+            log.1.iter_mut().zip([spent, own, out]).for_each(|(a, b)| *a += b as u128);
+            let m = p.meter(net);
+            assert_eq!([m.delivered.iter().sum(), m.offered, m.discharged], log.1);
+            assert_eq!(m.demand[..], log.0[..3]);
+            let by: Vec<u128> = p.by_tag(net).chain([0; 5]).take(5).collect();
+            assert_eq!(by, log.0);
+            assert!(p.rates_by_tag(net).zip(kinds).all(|(a, b)| a == b));
         }
         for m in &mut self.members {
             if let (K::Consumer(c), false) = (m.kind, m.nets.is_empty()) {
@@ -409,6 +423,12 @@ impl Play {
                         (id, K::Acc(s), q * J)
                     }
                 };
+                match kind {
+                    K::Consumer(c) => p.set_tag(id, c as u8),
+                    K::Solar => p.set_tag(id, 3),
+                    K::Gen(_) => p.set_tag(id, 4),
+                    K::Acc(_) => {}
+                }
                 let (poles, nets) = (Vec::new(), Vec::new());
                 self.r.members.push(M { id, kind, amount, poles, nets, clock: 0 });
                 return Some(self.r.members.len() - 1);

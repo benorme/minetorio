@@ -37,6 +37,9 @@ impl ViewParams {
     }
 }
 
+/// Writes down as JSON what it has been told. Needs the world no more.
+pub type Telling = Box<dyn FnOnce() -> String + Send>;
+
 /// Writes the save of a world as it stood when this was taken.
 pub type SaveCopy = Box<dyn Fn(&mut File) -> io::Result<()> + Send + Sync>;
 
@@ -58,6 +61,11 @@ pub trait Core: Send + Sync {
     /// See `tp_query_seen`.
     fn seen(&self, _force: u8, _surface: u16) -> Vec<u8> {
         vec![]
+    }
+    /// The answer to a question about the statistics, still to be written down, or what is
+    /// wrong with it.
+    fn tell(&self, _question: &str) -> Result<Telling, String> {
+        Err("the demo keeps no statistics".into())
     }
     /// Entities, items on belts.
     fn counts(&self) -> (u32, u32);

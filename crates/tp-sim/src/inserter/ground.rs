@@ -33,7 +33,7 @@ impl World {
         }
         if let Some((k, s)) = found {
             if self.clocks.step(h.job.clock) == 0 {
-                return self.hunt_on(i);
+                return self.inserter_stand(i);
             }
             self.pile_take(p, k);
             self.inserters.hunts[i].seen = self.now as u32;
@@ -44,13 +44,14 @@ impl World {
             if h.count as u32 >= self.inserter_goal(&h, h.item, h.quality).max(1) {
                 return self.inserter_swing(i, ToDrop, at);
             }
-            return self.hunt_on(i);
+            return self.inserter_stand(i);
         }
         let more = h.count > 0 && goal > 0;
         if more && self.now >= h.job.end {
             return self.inserter_swing(i, ToDrop, at);
         }
         self.inserter_working(i, more);
+        self.inserter_drive(i, self.inserters.cold[i].draw_idle);
         self.sleep_link(h.id, 0, inv, WaitKind::InvAdd);
         if more {
             self.inserter_look_in(i, (h.job.end - self.now) as u32);
@@ -66,7 +67,7 @@ impl World {
             return self.inserter_look_in(i, 1);
         }
         if self.clocks.step(h.job.clock) == 0 {
-            return self.hunt_on(i);
+            return self.inserter_stand(i);
         }
         if self.pile_lay(p, h.dst_at, h.item, h.quality) {
             self.inserters.hunts[i].seen = self.now as u32;

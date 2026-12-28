@@ -27,6 +27,7 @@ use tp_sim::build::{ArmSetup, CraftProgress, WorldBuilder};
 use tp_sim::entity::EntityInfo;
 use tp_sim::force::UNIT;
 use tp_sim::proto::{EntityData, BP, CERTAIN};
+use tp_sim::stats::Count;
 use tp_sim::surface::{Day, DAY_ONE};
 use tp_sim::{proto, Class as Live, InvRole, World};
 
@@ -178,6 +179,7 @@ pub fn build(bundle: &Bundle) -> Result<Imported, ImportError> {
         space: Default::default(),
         fights: Default::default(), // combat
         saw_all: if bundle.has_charted() { ForceId::NONE } else { home },
+        counted: Vec::new(),
         summary: ImportSummary::default(),
     };
     b.rail.tick = bundle.tick;
@@ -260,6 +262,8 @@ struct Builder<'n> {
     fights: combat::Fights,
     /// Who has seen all there is, as the bundle does not say what was seen; or none.
     saw_all: ForceId,
+    /// What was made and used before, by the index of its surface.
+    counted: Vec<(u32, ForceId, Count, usize, u64)>,
     summary: ImportSummary,
 }
 
@@ -373,6 +377,10 @@ impl Builder<'_> {
         }
         self.finish_circuits();
         std::mem::take(&mut self.shared_grids).into_iter().for_each(|s| self.b.shared_grid(s));
+        let place = |i: u32| self.surfaces.iter().find(|s| s.0 == i).map(|s| s.1);
+        let before = self.counted.iter().filter_map(|&(s, f, c, k, n)| Some((place(s)?, f, c, k, n)));
+        let before: Vec<_> = before.collect();
+        self.b.counted_before(self.bundle.tick, &before);
         let Builder { b, mut summary, units, surfaces, .. } = self;
         let (world, ignored) = b.finish_counted();
         summary.ignored = ignored;
@@ -813,6 +821,15 @@ impl Sink for Builder<'_> {
         }
         to.current = f.current_research;
         to.queue = f.research_queue.iter().copied().filter(|t| *t != f.current_research).collect();
+        for (at, s) in f.surfaces.iter() {
+            let whole = |v: f64, unit: f64| f2i(v * unit + 0.5).max(0) as u64;
+            for (c, list) in [(Count::Made, &s.items.produced), (Count::Used, &s.items.consumed)] {
+                self.counted.extend(list.iter().filter(|x| x.0.is_some()).map(|(i, n)| (*at, f.name, c, i.idx(), whole(*n, 1.0))));
+            }
+            for (c, list) in [(Count::FluidMade, &s.fluids.produced), (Count::FluidUsed, &s.fluids.consumed)] {
+                self.counted.extend(list.iter().filter(|x| x.0.is_some()).map(|(i, n)| (*at, f.name, c, i.idx(), whole(*n, 65536.0))));
+            }
+        }
         let evolved = f.surfaces.iter().filter(|s| s.1.evolution > 0.0).count();
         if protos.combat.bodies.is_empty() {
             self.summary.wait_n("surfaces with evolution, per force", evolved);

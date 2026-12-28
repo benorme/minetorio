@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.throughput.Throughput;
@@ -45,12 +46,20 @@ final class Shots {
 	/** Ints to a shot. */
 	static final int STRIDE = SHOT.getVertexSize() / 4;
 	/** Light of what gives its own. */
-	private static final int BRIGHT = 240 | 240 << 16;
+	static final int BRIGHT = 240 | 240 << 16;
 
 	/** Apart, as it can be made in the running game only. */
 	private static final class Drawn {
-		static final RenderPipeline PIPELINE = Instances.pipeline("shot").withFragmentShader(Throughput.id("core/shot")).withCull(false)
-				.withVertexBinding(0, CORNER).withVertexBinding(1, SHOT).build();
+		static final RenderPipeline PIPELINE = of(0.1f).build();
+		/**
+		 * For what machines give off, which is loose texels: the game makes the smaller sizes of a picture so that as much of it passes 0.5 as
+		 * in the full one. At 0.1 they would grow together, and steam be a solid cloud from afar.
+		 */
+		static final RenderPipeline LOOSE = of(0.5f).withLocation(Throughput.id("pipeline/plume")).build();
+
+		private static RenderPipeline.Builder of(float cutout) {
+			return Instances.pipeline("shot", cutout).withFragmentShader(Throughput.id("core/shot")).withCull(false).withVertexBinding(0, CORNER).withVertexBinding(1, SHOT);
+		}
 	}
 
 	/**
@@ -125,7 +134,7 @@ final class Shots {
 			return new Pictures(Picture.of(models.sprite(Models.PLAIN)), own, of(models, "death"));
 		}
 
-		private static @Nullable Picture of(Models models, String effect) {
+		static @Nullable Picture of(Models models, String effect) {
 			String name = "block/effect/" + effect;
 			boolean there = Minecraft.getInstance().getResourceManager().getResource(Throughput.id("textures/" + name + ".png")).isPresent();
 			return there ? Picture.of(models.sprite(Throughput.id(name))) : null;
@@ -312,7 +321,10 @@ final class Shots {
 		}
 
 		this.upload.send(this.used);
+	}
 
+	/** Outside of any pass, before the first is drawn. */
+	void ready() {
 		if (this.corners == null) {
 			ByteBuffer b = ByteBuffer.allocateDirect(PIECES * 48).order(ByteOrder.nativeOrder());
 
@@ -327,16 +339,27 @@ final class Shots {
 
 	/** {@code clock}: as for all that moves, its first number the ticks. */
 	void draw(RenderPass pass, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock) {
-		if (this.count == 0 || this.corners == null) {
+		if (this.count > 0) {
+			draw(pass, Drawn.PIPELINE, textures, modelView, offset, clock, this.upload.slice(), this.count);
+		}
+	}
+
+	/** What machines give off is drawn like this too, from records of its own. */
+	void drawLoose(RenderPass pass, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock, GpuBufferSlice records, int count) {
+		draw(pass, Drawn.LOOSE, textures, modelView, offset, clock, records, count);
+	}
+
+	private void draw(RenderPass pass, RenderPipeline pipeline, List<PreparedRenderType.Texture> textures, Matrix4f modelView, Vector3f offset, Matrix4f clock, GpuBufferSlice records, int count) {
+		if (this.corners == null) {
 			return;
 		}
 
-		Instances.begin(pass, Drawn.PIPELINE, textures, modelView, offset, clock);
+		Instances.begin(pass, pipeline, textures, modelView, offset, clock);
 		RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		pass.setVertexBuffer(0, this.corners.slice());
-		pass.setVertexBuffer(1, this.upload.slice());
+		pass.setVertexBuffer(1, records);
 		pass.setIndexBuffer(indices.getBuffer(PIECES * 6), indices.type());
-		pass.drawIndexed(PIECES * 6, this.count, 0, 0, 0);
+		pass.drawIndexed(PIECES * 6, count, 0, 0, 0);
 	}
 
 	void clear() {

@@ -263,6 +263,7 @@ impl Ctx<'_> {
                 drop: point(&v["insert_position"]),
                 filter_slots: small(v, "filter_count", 0),
                 bulk: flag(v, "bulk", false),
+                waits_full: flag(v, "wait_for_full_hand", false),
                 stack_bonus: uint(v, "stack_size_bonus", 0),
                 belt_stack: uint(v, "max_belt_stack_size", 1),
                 move_energy: energy(v, "energy_per_movement")?,
@@ -270,7 +271,11 @@ impl Ctx<'_> {
                 source: self.source(&v["energy_source"], 0)?,
             },
             "mining-drill" => {
-                let (usage, source, module_slots, allowed, base) = self.machine(v)?;
+                let (usage, mut source, module_slots, allowed, base) = self.machine(v)?;
+                // Unlike a machine that crafts it draws nothing at rest.
+                if !v["energy_source"]["drain"].is_string() {
+                    source.drain = 0;
+                }
                 EntityData::Drill {
                     speed: num(v, "mining_speed", 1.0),
                     radius: units(num(v, "resource_searching_radius", 0.0)),
@@ -511,7 +516,8 @@ impl Ctx<'_> {
             chance: chance(num(p, "independent_probability", num(p, "probability", 1.0))),
             shared_lo: chance(num(shared, "min", 0.0)),
             shared_hi: chance(num(shared, "max", 1.0)),
-            no_bonus: uint(p, "ignored_by_productivity", 0),
+            // A recipe that hands part of an ingredient back does so once, not in bonus cycles.
+            no_bonus: uint(p, "ignored_by_productivity", uint(p, "ignored_by_stats", 0)),
             no_stats: uint(p, "ignored_by_stats", 0),
         }
     }
@@ -548,6 +554,7 @@ impl Ctx<'_> {
                     amount: fluid_units(num(i, "amount", 0.0)),
                     min_temp: num(i, "minimum_temperature", num(i, "temperature", -1e9)),
                     max_temp: num(i, "maximum_temperature", num(i, "temperature", 1e9)),
+                    no_stats: fluid_units(num(i, "ignored_by_stats", 0.0)),
                 });
             } else {
                 let no_stats = uint(i, "ignored_by_stats", 0);
@@ -560,7 +567,8 @@ impl Ctx<'_> {
                     fluid: self.fluid(&p["name"]),
                     amount: fluid_units(num(p, "amount", 0.0)),
                     temp: num(p, "temperature", f64::MIN),
-                    no_bonus: fluid_units(num(p, "ignored_by_productivity", 0.0)),
+                    no_bonus: fluid_units(num(p, "ignored_by_productivity", num(p, "ignored_by_stats", 0.0))),
+                    no_stats: fluid_units(num(p, "ignored_by_stats", 0.0)),
                 });
             } else {
                 r.products.push(self.product(p));

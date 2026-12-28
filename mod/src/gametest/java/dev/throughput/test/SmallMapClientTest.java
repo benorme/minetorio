@@ -6,6 +6,7 @@ import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.map.FreeMouse;
 import dev.throughput.client.map.SmallMap;
+import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.nat.Layout;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
@@ -70,7 +71,8 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 
 	private void open(String file) {
 		command("throughput open " + file);
-		command("execute as @a run throughput goto surface-0");
+		// By its number: the first surface of a real factory has a name.
+		command("execute in throughput:surface_0 run teleport @a 0 " + (Surfaces.PART_Y + 35) + " 0");
 		// The large one takes its time.
 		this.context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null, 2400);
 		command("gamemode creative @a");
@@ -161,6 +163,22 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 		this.context.getInput().pressKey(FreeMouse.KEY);
 		this.context.waitTicks(2);
 		check(this.context.computeOnClient(mc -> mc.gui.screen() == null), "the same key takes the mouse back");
+
+		// A button does what its key does.
+		this.context.getInput().pressKey(FreeMouse.KEY);
+		this.context.waitTicks(2);
+		double[] button = this.context.computeOnClient(mc -> {
+			int[] b = SmallMap.button(0);
+			return new double[] {b[0] * mc.getWindow().getGuiScale(), b[1] * mc.getWindow().getGuiScale()};
+		});
+		this.context.getInput().setCursorPos(button[0], button[1]);
+		this.context.waitTicks(2);
+		shot("yard-button");
+		this.context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		this.context.waitTicks(5);
+		check(this.context.computeOnClient(mc -> mc.gui.screen() instanceof StatisticsScreen), "the first button opens the statistics");
+		this.context.setScreen(() -> null);
+		this.context.waitTicks(2);
 		this.context.getInput().pressKey(o -> o.keyInventory);
 		this.context.waitTicks(3);
 		check(shown() == 0, "no map under a screen");

@@ -11,6 +11,7 @@ use crate::inventory::InvId;
 use crate::inserter::turned;
 use crate::job::{job_len, ClockId, Job, CLOCK_ONE};
 use crate::proto::*;
+use crate::stats::Count;
 use crate::surface::TileRect;
 use crate::tune;
 use crate::world::{next_rng, World};
@@ -38,6 +39,8 @@ const DST_LANE: u8 = 1;
 const HOLDS: u8 = 4;
 /// Stopped in mid-cycle. The job then counts from zero, not from its clock.
 const PAUSED: u8 = 8;
+/// Its modules give a chance of better quality, `Cold::quality_chance`.
+const BETTER: u8 = 16;
 const NOTHING: u32 = u32::MAX;
 
 state_struct! {
@@ -80,6 +83,8 @@ state_struct! {
         /// Micro-joules per tick at work, for burners.
         usage: u64,
         fuel_energy: u64,
+        /// Quality effect, basis points.
+        quality_chance: u16,
         pub(crate) modules: InvId,
         pub(crate) fuel: InvId,
         pub(crate) burnt: InvId,
@@ -127,6 +132,7 @@ impl World {
             draw_idle: 0,
             usage: 0,
             fuel_energy: 0,
+            quality_chance: 0,
             modules: side(*module_slots),
             fuel: side(if burner { source.fuel_slots.max(1) } else { 0 }),
             burnt: side(if burner { source.burnt_slots } else { 0 }),
@@ -134,7 +140,7 @@ impl World {
             tank: [0; 2],
             taps: [TapId::NONE; 2],
         };
-        let stat_row = self.stats.row(info.surface, info.force, self.protos.items.len(), self.protos.fluids.len());
+        let stat_row = self.stats.row(info.surface, info.force);
         self.drills.hot.push(Hot {
             job: Job::idle(ClockId::WORLD, CLOCK_ONE),
             second: CLOCK_ONE,
@@ -190,6 +196,10 @@ impl World {
         let c = &mut self.drills.cold[i];
         (c.draw_idle, c.draw_working) = if electric { (source.drain, source.drain + working) } else { (0, 0) };
         c.usage = working;
+        c.quality_chance = e.quality.clamp(0, BP) as u16;
+        let better = if c.quality_chance > 0 { BETTER } else { 0 };
+        let hot = &mut self.drills.hot[i];
+        hot.flags = hot.flags & !BETTER | better;
         let bonus = bonus.clamp(0, u16::MAX as i32) as u16;
         if second != h.second || bonus != h.bonus {
             let clock = self.drill_clock(&h);
@@ -384,9 +394,15 @@ impl World {
                 }
                 n += (p.extra > 0 && (rng.next_u32() as u64) < p.extra) as u32;
             }
-            let st = ItemStack { item: p.item, quality: self.protos.plain(), count: n };
+            let mut quality = self.protos.plain();
+            if h.flags & BETTER != 0 {
+                let chance = self.drills.cold[i].quality_chance;
+                let mut rng = next_rng(self.seed, &mut self.draws);
+                quality = crate::crafter::roll_quality(&self.protos.qualities, &mut rng, quality, chance);
+            }
+            let st = ItemStack { item: p.item, quality, count: n };
             self.inv.insert(&mut self.ents, h.output, st, u32::MAX, None);
-            self.stats.rows[h.stat_row as usize].made[p.item.idx()] += n as u64 * count as u64;
+            self.stats.add_item(h.stat_row, Count::Made, p.item, st.quality, n as u64 * count as u64);
         }
     }
 
@@ -484,7 +500,7 @@ impl World {
             let c = &mut self.drills.cold[i];
             let heat = c.usage as u128 * len as u128 / CLOCK_ONE as u128 * BP as u128 / source.effectivity.max(1) as u128;
             let (fuel, heat) = (c.fuel, heat as u64);
-            if !self.inv.burn(&mut self.ents, &protos, (c.fuel, c.burnt), &mut c.fuel_energy, heat) {
+            if !self.inv.burn(&mut self.ents, &protos, (c.fuel, c.burnt), &mut c.fuel_energy, heat, (&mut self.stats, h.stat_row)) {
                 self.drill_set_state(i, NoFuel);
                 self.sleep_link(h.id, 0, fuel, WaitKind::InvAdd);
                 return false;
@@ -492,7 +508,7 @@ impl World {
         }
         self.drills.cold[i].tank[0] -= fluid;
         if fluid > 0 {
-            self.stats.rows[h.stat_row as usize].fluid_used[protos.resources[kind.idx()].fluid.idx()] += fluid;
+            self.stats.add(h.stat_row, Count::FluidUsed, protos.resources[kind.idx()].fluid.idx(), fluid);
         }
         let job = Job { start: at, end: at + len, clock: h.job.clock };
         let h = &mut self.drills.hot[i];
@@ -513,7 +529,7 @@ impl World {
             return Some(0);
         }
         let need = ore.fluid_amount / tune::MINING_FLUID_SHARE;
-        let f = FluidIn { fluid: ore.fluid, amount: need, min_temp: f64::MIN, max_temp: f64::MAX };
+        let f = FluidIn { fluid: ore.fluid, amount: need, min_temp: f64::MIN, max_temp: f64::MAX, no_stats: 0 };
         let ticks = World::passage_time(self.drills.hot[i].job.length());
         let c = &mut self.drills.cold[i];
         if self.pipes.draw_in(c.taps[0], &f, &mut c.tank[0], need, need * tune::FLUID_INPUT_CRAFTS, ticks) {
@@ -565,14 +581,14 @@ impl World {
     /// Fluid products of a cycle on an ore of which `there` was left. An
     /// infinite one yields in proportion to that.
     fn drill_extract(&mut self, i: usize, ore: &ResourceProto, there: u32) {
-        let row = self.drills.hot[i].stat_row as usize;
+        let row = self.drills.hot[i].stat_row;
         for p in &ore.fluids_out {
             let one = match ore.infinite && ore.normal > 0 {
                 true => (p.amount as u128 * there as u128 / ore.normal as u128) as u64,
                 false => p.amount,
             };
             self.drills.cold[i].tank[1] += one;
-            self.stats.rows[row].fluid_made[p.fluid.idx()] += one;
+            self.stats.add(row, Count::FluidMade, p.fluid.idx(), one);
         }
         self.drill_pour(i);
     }

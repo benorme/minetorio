@@ -5,6 +5,7 @@ import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.screen.Facts;
 import dev.throughput.client.screen.PowerHistory;
+import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.client.screen.Style;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
@@ -50,8 +51,12 @@ import org.jspecify.annotations.Nullable;
  * for every change, and alters nothing itself. Client thread.
  */
 public final class Interaction {
-	public static final KeyMapping ROTATE = new KeyMapping("key.throughput.rotate", InputConstants.KEY_R,
-			KeyMapping.Category.register(Throughput.id("factory")));
+	private static final KeyMapping.Category KEYS = KeyMapping.Category.register(Throughput.id("factory"));
+	public static final KeyMapping ROTATE = new KeyMapping("key.throughput.rotate", InputConstants.KEY_R, KEYS);
+	public static final KeyMapping STATISTICS = new KeyMapping("key.throughput.statistics", InputConstants.KEY_P, KEYS);
+	/** The key opened ours where the game's own would have opened, and whether the player has been told how to get that. */
+	private static boolean othersMoved;
+	private static boolean othersTold;
 	private static final int CLEAR = 0xFFE0A030;
 	private static final int BLOCKED = 0xFFC03028;
 	/** Around the machine looked at: as faint as the game's own outline. */
@@ -72,6 +77,7 @@ public final class Interaction {
 
 	static void register() {
 		KeyMappingHelper.registerKeyMapping(ROTATE);
+		KeyMappingHelper.registerKeyMapping(STATISTICS);
 		ClientTickEvents.START_CLIENT_TICK.register(Interaction::use);
 		ClientTickEvents.END_CLIENT_TICK.register(Interaction::tick);
 		HudElementRegistry.addLast(Throughput.id("target"), Interaction::hud);
@@ -172,7 +178,36 @@ public final class Interaction {
 	}
 
 	/** Before the game handles the use key, which knows nothing of carriages. */
+	/**
+	 * Production statistics are on P, where players of factories look for them, and so are the game's own Other Players. As long as
+	 * both share a key it opens ours, and with Shift the game's; nothing is taken from it on a server without a factory. This has
+	 * to come before the game looks at its keys.
+	 */
+	private static void statistics(Minecraft mc) {
+		KeyMapping theirs = mc.options.keyOtherPlayers;
+		boolean shared = STATISTICS.same(theirs);
+
+		while (STATISTICS.consumeClick()) {
+			if (shared && (mc.hasShiftDown() || !StatisticsScreen.answered())) {
+				continue;
+			}
+
+			while (shared && theirs.consumeClick()) {
+				othersMoved |= mc.isMultiplayerServer();
+			}
+
+			mc.gui.setScreen(new StatisticsScreen());
+		}
+
+		if (othersMoved && !othersTold && mc.gui.screen() == null) {
+			othersTold = true;
+			mc.gui.chatListener().handleOverlay(Component.translatable("key.throughput.statistics.others", theirs.getTranslatedKeyMessage()));
+		}
+	}
+
 	private static void use(Minecraft mc) {
+		statistics(mc);
+
 		if (carriage >= 0 && mc.gui.screen() == null && ghost(mc) == null) {
 			while (mc.options.keyUse.consumeClick()) {
 				ClientPlayNetworking.send(new OpenPayload(carriage));

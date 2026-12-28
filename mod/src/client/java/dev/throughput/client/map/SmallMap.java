@@ -326,7 +326,7 @@ public final class SmallMap {
 	}
 
 	private static byte of(@Nullable ModelInfo m) {
-		return Colours.machine(m == null ? Look.L19 : m.look());
+		return Colours.machine(m == null ? Look.plain() : m.look());
 	}
 
 	/** An ordinary world: one chunk a tick at most, and only what the game has. */
@@ -437,6 +437,12 @@ public final class SmallMap {
 
 	static boolean click(Minecraft mc, double x, double y) {
 		return Buttons.click(mc, x, y, mc.getWindow().getGuiScaledWidth() - MARGIN, under(mc.getWindow().getGuiScaledHeight()));
+	}
+
+	/** For tests: the middle of a button in the interface's units. */
+	public static int[] button(int i) {
+		Minecraft mc = Minecraft.getInstance();
+		return Buttons.at(i, mc.getWindow().getGuiScaledWidth() - MARGIN, under(mc.getWindow().getGuiScaledHeight()));
 	}
 
 	/** What it takes of the width. */

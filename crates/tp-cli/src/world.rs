@@ -11,8 +11,9 @@ use tp_import::verify::verify;
 use tp_import::bundle::{At, Global, Record};
 use tp_import::Bundle;
 use tp_sim::action::role;
+use tp_sim::stats::Count;
 use tp_sim::timing::{Stage, STAGES};
-use tp_sim::{Class, World};
+use tp_sim::{Class, CrafterState, World};
 
 /// Opens the bundle, keeping only the surface `--surface` names, if any.
 fn bundle(args: &mut Args) -> Result<Bundle, String> {
@@ -98,6 +99,7 @@ const STAGE_NAMES: [(Stage, &str); STAGES] = [
     (Stage::Robots, "robots"),
     (Stage::Combat, "combat"),
     (Stage::Space, "space"),
+    (Stage::Statistics, "statistics"),
 ];
 
 pub fn bench(mut args: Args) -> Outcome {
@@ -171,10 +173,8 @@ pub(crate) fn ledger(w: &World) -> BTreeMap<ItemId, i64> {
     w.lying().for_each(|(_, _, s)| add(s.item, s.count as i64));
     robots::holdings(w, &mut add); // robots
     space::holdings(w, &mut add); // space
-    for row in &w.stats().rows {
-        for (i, (made, used)) in row.made.iter().zip(&row.used).enumerate() {
-            add(ItemId(i as u16), *used as i64 - *made as i64);
-        }
+    for i in (0..w.protos().items.len() as u16).map(ItemId) {
+        add(i, w.stats().used(i) as i64 - w.stats().made(i) as i64);
     }
     sum.retain(|_, n| *n != 0);
     sum
@@ -404,11 +404,9 @@ fn fluid_ledger(w: &World, before: &[u64], books: &[i128]) -> Vec<(String, i128,
 }
 /// Made less used, by the statistics.
 fn fluid_books(w: &World) -> Vec<i128> {
-    let mut v = vec![0i128; w.protos().fluids.len()];
-    for r in &w.stats().rows {
-        r.fluid_made.iter().zip(&r.fluid_used).enumerate().for_each(|(i, (m, u))| v[i] += *m as i128 - *u as i128);
-    }
-    v
+    let fluids = (0..w.protos().fluids.len() as u16).map(FluidId);
+    let s = w.stats();
+    fluids.map(|f| s.fluid_made(f) as i128 - s.fluid_used(f) as i128 + s.fluid_aside(f) as i128).collect()
 }
 
 /// Machines with a fluid recipe: how many there are, are at work, and finished
@@ -435,17 +433,19 @@ fn cycles(w: &World) -> BTreeMap<EntityId, u32> {
 pub fn made(mut args: Args) -> Outcome {
     let (ticks, every) = (args.number("--ticks")?.ok_or("--ticks is missing")?, args.number("--every")?.unwrap_or(600).max(1));
     let mut w = load(world_file(&args)?)?;
-    let list = |v: &[u64], name: &dyn Fn(usize) -> String| {
-        let some = v.iter().enumerate().filter(|x| *x.1 > 0);
-        some.map(|(i, n)| format!("{:?}:{n}", name(i))).collect::<Vec<_>>().join(",")
-    };
     loop {
         let p = w.protos().clone();
-        let (item, fluid) = (|i: usize| p.items.name(i).to_string(), |i: usize| p.fluids.name(i).to_string());
-        for r in &w.stats().rows {
+        let s = w.stats();
+        let list = |n: usize, name: &dyn Fn(usize) -> String, of: &dyn Fn(usize) -> u64| {
+            let some = (0..n).map(|i| (i, of(i))).filter(|x| x.1 > 0);
+            some.map(|(i, n)| format!("{:?}:{n}", name(i))).collect::<Vec<_>>().join(",")
+        };
+        for (k, r) in s.rows().iter().enumerate().filter(|r| r.1.force.is_some()) {
+            let items = |c| list(p.items.len(), &|i| p.items.name(i).to_string(), &|i| s.item_of(k, c, ItemId(i as u16)));
+            let fluids = |c| list(p.fluids.len(), &|i| p.fluids.name(i).to_string(), &|i| s.get(k, c, i));
             println!(
                 "{{\"tick\":{},\"surface\":{},\"name\":{:?},\"force\":{},\"made\":{{{}}},\"used\":{{{}}},\"fluid_made\":{{{}}},\"fluid_used\":{{{}}}}}",
-                w.now(), r.surface.0, w.surface_info(r.surface).map_or("", |s| s.0), r.force.0, list(&r.made, &item), list(&r.used, &item), list(&r.fluid_made, &fluid), list(&r.fluid_used, &fluid)
+                w.now(), r.surface.0, w.surface_info(r.surface).map_or("", |s| s.0), r.force.0, items(Count::Made), items(Count::Used), fluids(Count::FluidMade), fluids(Count::FluidUsed)
             );
         }
         let mut states: BTreeMap<(u16, String), u32> = BTreeMap::new();
@@ -468,7 +468,72 @@ pub fn made(mut args: Args) -> Outcome {
         if w.now() >= ticks {
             return Ok(ExitCode::SUCCESS);
         }
-        let left = ticks - w.now();
-        run_ticks(&mut w, every.min(left));
+        let to = (w.now() + every).min(ticks);
+        let left = to - w.now();
+        if to == ticks && every >= STILL && left >= STILL {
+            run_ticks(&mut w, left - STILL);
+            stuck_arms(&mut w);
+        } else {
+            run_ticks(&mut w, left);
+        }
     }
+}
+
+/// Ticks an arm stands with the same in its hand before it counts as stuck.
+const STILL: u64 = 1_800;
+
+/// Run that long and name every arm that did nothing in it but hold something for
+/// a machine that is not full of its own product. The real game has none of them:
+/// of some 6,000 arms that stand loaded so long, those at machines all wait for a
+/// full output. Such an arm keeps its machine from ever getting anything else.
+fn stuck_arms(w: &mut World) {
+    let hand = |w: &World, id| w.arm_brief(id).filter(|a| a.1.count > 0).map(|a| (a.0, a.1));
+    let mut still: Vec<_> = w.entities().iter().filter_map(|(id, _)| Some((id, hand(w, id)?))).collect();
+    for _ in 0..STILL / 60 {
+        run_ticks(w, 60);
+        still.retain(|(id, was)| hand(w, *id).as_ref() == Some(was));
+    }
+    let p = w.protos().clone();
+    let mut found: BTreeMap<u16, Vec<String>> = BTreeMap::new();
+    for (id, (_, held)) in still {
+        let Some(to) = w.arm_feeds(id) else { continue };
+        let (Some(c), Some(at)) = (w.crafter_view(to), w.entities().info(to)) else { continue };
+        let idle = matches!(c.state, CrafterState::OutputFull | CrafterState::NoPower | CrafterState::NoRecipe);
+        if !idle && !w.crafter_is_backed_up(to) {
+            let (x, y) = (at.pos.x as f64 / 256.0, at.pos.y as f64 / 256.0);
+            let what = format!("{} at {x},{y}: {:?}, the arm holds {} {}", p.entities.name(at.proto.idx()), c.state, held.count, p.items.name(held.item.idx()));
+            found.entry(at.surface.0).or_default().push(format!("{what:?}"));
+        }
+    }
+    for (s, which) in found {
+        let name = w.surface_info(SurfaceId(s)).map_or("", |s| s.0);
+        println!("{{\"tick\":{},\"surface\":{s},\"name\":{name:?},\"stuck\":[{}]}}", w.now(), which.join(","));
+    }
+}
+
+/// Asks a world's statistics. Questions are words such as `kind=items span=1h`; each
+/// `kind` begins a new one. See [`tp_sim::stats::text`].
+pub fn stats(mut args: Args) -> Outcome {
+    let ticks = args.number("--ticks")?.unwrap_or(0);
+    let json = args.rest.iter().position(|a| a == "--json").map(|i| args.rest.remove(i)).is_some();
+    let words: Vec<String> = args.rest.iter().position(|a| a.contains('=')).map_or(vec![], |i| args.rest.split_off(i));
+    let mut w = load(world_file(&args)?)?;
+    let mut questions: Vec<String> = Vec::new();
+    for word in words {
+        match questions.last_mut() {
+            Some(q) if !word.starts_with("kind=") => *q += &format!("&{word}"),
+            _ => questions.push(word),
+        }
+    }
+    if questions.is_empty() {
+        questions = ["kind=items&top=25", "kind=power&top=15", "kind=idle&top=25"].map(String::from).to_vec();
+    }
+    // A slip of the pen should not cost the whole run.
+    let asked = questions.iter().map(|q| w.read_question(q)).collect::<Result<Vec<_>, _>>()?;
+    run_ticks(&mut w, ticks);
+    for a in asked {
+        let told = w.tell(a);
+        println!("{}", if json { told.json(w.protos()) } else { told.table(w.protos()) });
+    }
+    Ok(ExitCode::SUCCESS)
 }
