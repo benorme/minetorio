@@ -7,9 +7,10 @@ day (the art rounds, the pauses, the first demo).
 ## `main`
 
 Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-540 Rust and 124 Java tests pass, `check-world` 21 of 21, the real save imports
+555 Rust and 124 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`7a57b8b705b8710e`), and the client tests pass in the game window. What has been committed since is notes.
+(`25298e800f312055`), ten minutes of the factory are held against the real game's own figures, and the client tests
+pass in the game window (run on 5b28bf0; after it only combat rules in the core and stored test worlds changed). What has been committed since is notes.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
@@ -95,9 +96,13 @@ Things that will bite when merging:
 
    That was before the power plant was made cheaper: since then a tick takes 36 % fewer instructions (39.0 against 24.9 thousand
    million for 4,200 ticks) and the fluids stage less than half the time, with the same checksums; the table has not been measured
-   anew on a quiet machine, nor has anything in the game. Known fault: over ten minutes parts of the real factory slow down that go on in the real game
-   (electronic circuits on Nauvis, all of Vulcanus after about seven minutes); found by recording both. The main cause is known, drills
-   mined in the wrong quality, and mended on `land/stall`.
+   anew on a quiet machine, nor has anything in the game. 
+
+   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 52 of 129 figures are within 5 %, 38 before
+   drills mined in plain quality, pipes were shared as measured and arms threw into lava. Vulcanus runs through (science packs 13 -> 101 %),
+   Nauvis makes all its steel and stone. Known fault: electronic circuits on Nauvis are at 7 %, copper cable at 19 %, solid fuel at 49 %,
+   processing units at ten times too many; on Vulcanus gears 0, steel 1 %, plastic 3 %, rocket fuel 188 %. The likely main cause on Nauvis:
+   arms that hand over on bare ground (1,595 there) stand still in ours; being built on `land/trains`.
 7. The queue below.
 
 ## Art
@@ -178,7 +183,7 @@ What it changes:
   3, the newest) and `huel-v2` (format 2). `tp-sim/tests/rail_bundle.rs` looks for
   `huel-v2` by name; other tests take `TP_BUNDLE` or whatever they find there, so
   set `TP_BUNDLE` when it matters which. The world file is
-  `local/world/huel-20.tps`, imported on 2026-12-28 at snapshot version 20. A change of version means
+  `local/world/huel-22.tps`, imported on 2026-12-28 at snapshot version 22. A change of version means
   importing again (`tp-cli import <bundle> <file>`); there is no migration.
 - **Traces.** The belt motion test on `main` uses `trace-blocked`, `trace-curves`
   and `trace-split`. It also names `trace-tight`, `trace-side` and `trace-side3` to
