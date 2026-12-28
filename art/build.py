@@ -155,6 +155,15 @@ def raw(im):
     return buf.getvalue()
 
 
+THINNEST = .08      # the share of its square that an item's picture must cover; a needle of a thing covers .12
+
+
+def seen(data):
+    """How much of its square a picture covers."""
+    h = Image.open(io.BytesIO(data)).convert("RGBA").getchannel("A").histogram()
+    return sum(h[128:]) / sum(h)
+
+
 def sheets(key, laid, made):
     """The sheets of a floor or of made ground, and what Laying.java has to know of it."""
     files, out = {}, {}
@@ -294,8 +303,13 @@ def item_icons(write):
             subprocess.run([sys.executable, str(HERE / "field/icon.py"), *bad], check=True)
         for n in bad:
             shutil.copyfile(icon.OUT / (n + ".png"), at / (n + ".png"))
-        return []
-    return bad + sorted(old.keys() - said.keys())
+        bad, old = [], {n: at / (n + ".png") for n in said}
+    return bad + sorted(old.keys() - said.keys()) + ["%s is all but empty" % n for n in said if n in old and n not in bad and seen(old[n].read_bytes()) < THINNEST]
+
+
+def refuse(bad):
+    if bad:
+        raise SystemExit("item icons are not as decided: " + ", ".join(bad[:10]))
 
 
 def main():
@@ -312,9 +326,7 @@ def main():
         diff = [n for n, d in files.items() if not (ASSETS / n).exists() or (ASSETS / n).read_bytes() != d]
         if diff:
             raise SystemExit("out of date: " + ", ".join(diff[:10]))
-        bad = item_icons(False)
-        if bad:
-            raise SystemExit("item icons are not as decided: " + ", ".join(bad[:10]))
+        refuse(item_icons(False))
         print("%d files match, and the item icons" % len(files))
         return
     for sub in ("tpmodels", "textures"):
@@ -326,7 +338,7 @@ def main():
         f.parent.mkdir(parents=True, exist_ok=True)
         if not f.exists() or f.read_bytes() != d:
             f.write_bytes(d)
-    item_icons(True)
+    refuse(item_icons(True))
     print("%d models, %d files" % (len(stats), len(files)))
     if a.stats:
         for q, n, t in sorted(stats, reverse=True):
