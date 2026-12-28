@@ -1,5 +1,6 @@
 package dev.throughput.test;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.Placing;
@@ -27,6 +28,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -98,6 +100,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			next();
 			menu();
 			truth();
+			keys();
 			picking();
 			badGround();
 		}
@@ -401,9 +404,51 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		this.context.waitTicks(4);
 	}
 
+	/** On the key a player has put it on. */
 	private void pick() {
 		this.input.pressKey(o -> o.keyPickItem);
 		settle();
+	}
+
+	/** Another bind on the key that turns things, as other mods and the game itself have one. */
+	private boolean otherHeard() {
+		return this.context.computeOnClient(mc -> {
+			boolean heard = false;
+
+			for (KeyMapping k : mc.options.keyMappings) {
+				while (k != Interaction.ROTATE && k.same(Interaction.ROTATE) && k.consumeClick()) {
+					heard = true;
+				}
+			}
+
+			return heard;
+		});
+	}
+
+	/**
+	 * Keys as a player has set them: picking on F, and on the key that turns things another bind as
+	 * well. A press that turned something does nothing else; any other is left to whom it is for.
+	 */
+	private void keys() {
+		this.context.runOnClient(mc -> {
+			mc.options.keySwapOffhand.setKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_G));
+			mc.options.keyPickItem.setKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_F));
+			// Only screens ask for this one, so that nothing takes its presses before they are counted.
+			mc.options.keyRepeatRecipeOrTrade.setKey(Interaction.ROTATE.getDefaultKey());
+			KeyMapping.resetMapping();
+		});
+		hold(BELT, 5);
+		look(60.5, 42.5, 60.5, 39.5);
+		int before = ghost().dir();
+		this.input.pressKey(Interaction.ROTATE);
+		this.context.waitTicks(3);
+		same("one press turns by a quarter", before + 4 & 15, ghost().dir());
+		check(!otherHeard(), "a press that turned what is in hand does nothing else");
+		command("clear @a");
+		look(60.5, 42.5, 60.5, 39.5);
+		this.input.pressKey(Interaction.ROTATE);
+		this.context.waitTicks(3);
+		check(otherHeard(), "with nothing to turn, the press is another's");
 	}
 
 	/** The pick key, as one meets it: with a full bar, something in hand, from afar, and with and without the thing in the bag. */

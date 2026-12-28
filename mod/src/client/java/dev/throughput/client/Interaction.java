@@ -162,6 +162,7 @@ public final class Interaction {
 
 	/** Before the game handles the use key, which knows nothing of carriages. */
 	private static void use(Minecraft mc) {
+		rotate(mc);
 		Placing.begin(mc);
 
 		if (carriage >= 0 && mc.gui.screen() == null && ghost(mc) == null) {
@@ -229,12 +230,30 @@ public final class Interaction {
 		target = carriage >= 0 ? view.sim().detail(carriage) : on < 0 ? null : view.sim().detail(on);
 
 		Placing.tick(mc);
+	}
 
+	/**
+	 * The rotate key, for what is in hand or else what is looked at. The game gives a press to every
+	 * bind on the same key: one that turned something is used up, so that it does not also do what
+	 * another mod has there, such as loading a shader pack again. Before those look.
+	 */
+	private static void rotate(Minecraft mc) {
 		while (ROTATE.consumeClick()) {
 			int step = mc.hasShiftDown() ? 12 : 4;
+			ThroughputClient.View view = ThroughputClient.view(mc.level);
 
-			if (!Placing.turn(mc, step) && target != null) {
+			if (!Placing.turn(mc, step)) {
+				if (target == null || view == null) {
+					continue;
+				}
+
 				view.sim().push(Action.rotate(target.entity().id(), target.entity().dir() + step & 15));
+			}
+
+			for (KeyMapping other : mc.options.keyMappings) {
+				if (other != ROTATE && other.same(ROTATE)) {
+					other.consumeClick();
+				}
 			}
 		}
 	}
