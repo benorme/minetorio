@@ -1,0 +1,9 @@
+{
+	"required": true,
+	"package": "dev.throughput.test.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": ["InputConstantsMixin", "MinecraftMixin", "RenderSystemMixin", "SDLEventHandlerMixin", "WindowMixin"],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
