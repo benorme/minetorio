@@ -277,11 +277,11 @@ impl Inventories {
 
     #[inline]
     pub(crate) fn wake_add(&mut self, ents: &mut Entities, id: InvId) {
-        ents.wake_list(&mut self.head[id.idx()].on_add);
+        ents.wake_list_next(&mut self.head[id.idx()].on_add);
     }
     #[inline]
     pub(crate) fn wake_remove(&mut self, ents: &mut Entities, id: InvId) {
-        ents.wake_list(&mut self.head[id.idx()].on_remove);
+        ents.wake_list_next(&mut self.head[id.idx()].on_remove);
     }
     pub(crate) fn wake_both(&mut self, ents: &mut Entities, id: InvId) {
         self.wake_add(ents, id);
@@ -409,6 +409,27 @@ impl Inventories {
             self.wake_remove(ents, id);
         }
         out
+    }
+
+    /// Take up to `max` of one kind of item, last slots first. Wakes `on_remove`.
+    pub(crate) fn remove_last(&mut self, ents: &mut Entities, id: InvId, max: u32, item: ItemId, quality: QualityId) -> u32 {
+        let h = self.head[id.idx()];
+        let mut got = 0;
+        for s in self.slots.data[h.start as usize..][..h.len as usize].iter_mut().rev().filter(|s| s.holds(item, quality)) {
+            let n = s.count.min(max - got);
+            got += n;
+            s.count -= n;
+            if s.count == 0 && h.filters != PINNED {
+                *s = Slot::EMPTY;
+            }
+            if got == max {
+                break;
+            }
+        }
+        if got > 0 {
+            self.wake_remove(ents, id);
+        }
+        got
     }
 
     /// Take `need` micro-joules from a burner's store, lighting items of its

@@ -1,11 +1,12 @@
-//! Labs. One job is one research unit: its packs are used up when it starts and
-//! the force is credited when it ends.
+//! Labs. Every kind of pack wears down at its own pace while a lab works, and a
+//! new one is opened when it is gone. One job runs until the next pack is used
+//! up; the force is credited when it ends.
 
 use crate::action::Event;
 use crate::entity::{Class, EntityInfo, WaitKind};
 use crate::force::UNIT;
 use crate::inventory::{InvId, RangePool, Slot};
-use crate::job::{job_len, ClockId, Job, CLOCK_ONE};
+use crate::job::{job_len, job_len_up, ClockId, Job, CLOCK_ONE};
 use crate::proto::*;
 use crate::world::World;
 use tp_base::*;
@@ -19,6 +20,9 @@ pub enum LabState {
 }
 use LabState::*;
 
+/// A whole pack, as opened packs are counted.
+const PACK: u32 = 1 << 30;
+
 state_struct! {
     #[repr(align(64))]
     #[derive(Clone, Copy, Debug)]
@@ -28,7 +32,8 @@ state_struct! {
         pub(crate) input: InvId,
         /// Clock units per second of research.
         second: u64,
-        /// Start of what is left of the opened pack of each kind, basis points.
+        /// Start of what will be left of the opened pack of each kind when the
+        /// job ends, in 1/`PACK`.
         opened: u32,
         /// Productivity on top of each unit, basis points.
         bonus: u32,
@@ -167,22 +172,48 @@ impl World {
 
     pub(crate) fn lab_wake(&mut self, i: usize) {
         let h = self.labs.hot[i];
-        if h.state != Working as u8 {
-            self.lab_start(i, self.clocks.value(h.job.clock));
+        let clock = self.clocks.value(h.job.clock);
+        let mut on = if h.state == Working as u8 {
+            if !h.job.done(clock) {
+                return;
+            }
+            self.lab_finish(i)
+        } else {
+            // The tick it starts in counts already.
+            self.lab_start(i, (clock + 1).saturating_sub(self.clocks.step(h.job.clock)))
+        };
+        while on && self.labs.hot[i].job.done(clock) {
+            on = self.lab_finish(i);
+        }
+        if on {
+            let h = self.labs.hot[i];
+            self.wait_for(h.id, &h.job);
         }
     }
 
     pub(crate) fn lab_timer(&mut self, i: usize) {
         let h = self.labs.hot[i];
-        if !self.job_ready(h.id, &h.job) {
-            return;
+        if self.job_ready(h.id, &h.job) {
+            self.ents.enqueue(h.id);
         }
-        let force = self.ents.info(h.id).expect("row without entity").force;
-        self.credit_research(force, h.tech, UNIT + h.bonus as u64);
-        self.lab_start(i, h.job.end);
     }
 
-    fn lab_start(&mut self, i: usize, at: u64) {
+    fn lab_finish(&mut self, i: usize) -> bool {
+        let h = self.labs.hot[i];
+        let force = self.ents.info(h.id).expect("row without entity").force;
+        let unit = (h.second as f64 * self.protos.techs[h.tech.idx()].time).max(1.0);
+        let done = f2i((UNIT + h.bonus as u64) as f64 * h.job.length() as f64 / unit + 0.5) as u64;
+        self.credit_research(force, h.tech, done);
+        self.lab_start(i, h.job.end)
+    }
+
+    /// Clock units a pack lasts when a unit of research takes `n` of its kind.
+    fn pack_life(second: u64, time: f64, n: u32, drain: u32) -> u64 {
+        job_len_up(second as f64 / CLOCK_ONE as f64 * time / n.max(1) as f64 * 100.0 / drain.max(1) as f64)
+    }
+
+    /// Begin at clock value `at`, or record why not. The caller sets the timer.
+    fn lab_start(&mut self, i: usize, at: u64) -> bool {
         let protos = self.protos.clone();
         let h = self.labs.hot[i];
         let force = self.ents.info(h.id).expect("row without entity").force;
@@ -192,39 +223,43 @@ impl World {
         // Woken by `set_research` when there is something to do.
         let mut state = NoResearch;
         if let Some(t) = protos.techs.get(tech.idx()) {
-            let need = |n: u32| n * drain * (BP as u32 / 100);
             let slot_of = |item: ItemId| inputs.iter().position(|x| *x == item);
             let slots = self.inv.slots(h.input);
-            let ready = t.packs.iter().all(|&(item, n)| {
-                slot_of(item).is_some_and(|k| {
-                    let open = self.labs.opened.data[h.opened as usize + k];
-                    slots[k].count as u64 * BP as u64 + open as u64 >= need(n) as u64
-                })
-            });
+            let opened = &mut self.labs.opened.data[h.opened as usize..][..inputs.len()];
+            let ready = t.packs.iter().all(|&(item, _)| slot_of(item).is_some_and(|k| opened[k] > 0 || slots[k].count > 0));
             if ready {
                 state = Working;
+                let mut len = u64::MAX;
+                let mut used = false;
                 for &(item, n) in &t.packs {
                     let k = slot_of(item).expect("checked above");
-                    let open = &mut self.labs.opened.data[h.opened as usize + k];
-                    let mut used = 0;
-                    while *open < need(n) {
-                        *open += BP as u32;
-                        used += 1;
+                    if opened[k] == 0 {
+                        opened[k] = PACK;
+                        used = true;
+                        let s = &mut self.inv.slots_mut(h.input)[k];
+                        s.count -= 1;
+                        if s.count == 0 {
+                            *s = Slot::EMPTY;
+                        }
+                        self.stats.rows[h.stat_row as usize].used[item.idx()] += 1;
                     }
-                    *open -= need(n);
-                    let s = &mut self.inv.slots_mut(h.input)[k];
-                    s.count -= used;
-                    if s.count == 0 {
-                        *s = Slot::EMPTY;
-                    }
-                    self.stats.rows[h.stat_row as usize].used[item.idx()] += used as u64;
+                    let life = Self::pack_life(h.second, t.time, n, drain);
+                    len = len.min((life as u128 * opened[k] as u128).div_ceil(PACK as u128) as u64);
                 }
-                self.inv.wake_remove(&mut self.ents, h.input);
-                let len = f2i(h.second as f64 * t.time + 0.5).max(1) as u64;
-                let job = Job { start: at, end: at + len, clock: h.job.clock };
-                self.labs.hot[i].job = job;
+                for &(item, n) in &t.packs {
+                    let k = slot_of(item).expect("checked above");
+                    let life = Self::pack_life(h.second, t.time, n, drain);
+                    opened[k] = opened[k].saturating_sub((len as u128 * PACK as u128 / life as u128) as u32);
+                    // Rounding must not leave a sliver.
+                    if (life as u128 * opened[k] as u128) < PACK as u128 * 64 {
+                        opened[k] = 0;
+                    }
+                }
+                if used {
+                    self.inv.wake_remove(&mut self.ents, h.input);
+                }
+                self.labs.hot[i].job = Job { start: at, end: at + len.max(1), clock: h.job.clock };
                 self.labs.hot[i].tech = tech;
-                self.wait_for(h.id, &job);
             } else {
                 state = WaitPacks;
                 self.sleep_link(h.id, 0, h.input, WaitKind::InvAdd);
@@ -235,14 +270,30 @@ impl World {
             let draw = self.lab_draw(i);
             self.grid.set_draw(h.id, draw);
         }
+        state == Working
     }
 
     /// Basis points left of the opened pack in each slot; set by the importer.
     pub(crate) fn lab_set_opened(&mut self, i: usize, slot: usize, bp: u32) {
         let h = self.labs.hot[i];
         if slot < self.inv.slots(h.input).len() {
-            self.labs.opened.data[h.opened as usize + slot] = bp.min(BP as u32 - 1);
+            let left = bp.min(BP as u32) as u64 * PACK as u64 / BP as u64;
+            self.labs.opened.data[h.opened as usize + slot] = left as u32;
         }
+    }
+    /// What is left of the opened pack in a slot, in 1/65536.
+    pub fn lab_opened(&self, id: EntityId, slot: usize) -> Option<u32> {
+        let Some((Class::Lab, i)) = self.ents.locate(id) else { return None };
+        let h = &self.labs.hot[i];
+        let item = self.inv.filter(h.input, slot as u16);
+        let mut left = *self.labs.opened.data[h.opened as usize..][..self.inv.slots(h.input).len()].get(slot)? as u64;
+        let tech = self.protos.techs.get(h.tech.idx()).filter(|_| h.state == Working as u8);
+        if let Some((t, &(_, n))) = tech.and_then(|t| Some((t, t.packs.iter().find(|p| p.0 == item)?))) {
+            let life = Self::pack_life(h.second, t.time, n, self.lab_inputs(&self.protos, i).1);
+            let ahead = h.job.end.saturating_sub(self.clocks.value(h.job.clock)).min(h.job.length());
+            left += (ahead as u128 * PACK as u128 / life as u128) as u64;
+        }
+        Some((left * 65536 / PACK as u64) as u32)
     }
 
     pub fn lab_view(&self, id: EntityId) -> Option<LabView> {

@@ -1,29 +1,46 @@
 //! Every behavioural constant that is a choice of ours, in one place.
 //!
-//! VERIFY: all of these are to be tuned against recorded traces. Nothing else
-//! in the crate may hard-code such a number. Machine speeds, reaches, sizes and
+//! "Measured" entries follow recorded ticks of the real game; tests in
+//! `tp-import/tests/machines.rs` hold the crate to such recordings. "VERIFY"
+//! entries are guesses that no recording has settled yet. Nothing else in the
+//! crate may hard-code such a number. Machine speeds, reaches, sizes and
 //! energies are not here: they come from prototypes at run time.
 
-/// VERIFY: half the length of lane an arm can pick from, around the pickup
-/// point, in units.
-pub const PICKUP_REACH: i32 = 48;
-/// VERIFY: lane (0 left, 1 right) that gets an item dropped exactly on a
+/// Measured: a hand arrives as soon as no more than this many ticks' movement
+/// is left. A half turn at 1/50 turn a tick takes 24 ticks, at 1/25 it takes 12,
+/// and hands jump to items up to two steps away.
+pub const ARRIVE: u32 = 2;
+/// Measured: lane (0 left, 1 right) that gets an item dropped exactly on a
 /// belt's centre line. Otherwise the side the drop point lies on decides.
 pub const CENTRE_DROP_LANE: usize = 1;
-/// VERIFY: an arm looks at the lane nearer to its base first.
+/// Measured: an arm looks at the lane nearer to its base first, whatever is on
+/// the other.
 pub const NEAR_LANE_FIRST: bool = true;
-/// VERIFY: ticks a partly filled hand waits for the next item from a belt,
-/// counted from the last pickup.
-pub const FILL_WAIT: u64 = 10;
-/// VERIFY: a machine that wants any of an item is brought a whole hand of it,
+/// Measured: on its way back an arm goes after items as soon as its hand is this
+/// near the pickup point, in units. Hands 158 away did, hands 191 away did not.
+/// VERIFY: that it is a distance and not three ticks' movement, which fits the
+/// two speeds seen as well.
+pub const HUNT_FROM: i32 = 179;
+/// Measured, for reading exports: how high the hand is drawn half way through a
+/// swing, in units.
+pub const ARM_LIFT: i32 = 140;
+/// Measured: a partly filled hand leaves the belt this many ticks after its last
+/// pickup if it has nothing to go after (62 of 62 such swings).
+pub const FILL_WAIT: u64 = 21;
+/// Measured: a machine that wants any of an item is brought a whole hand of it,
 /// even if that exceeds the stock it aims for. Storage never overfills.
 pub const OVERFILL_MACHINES: bool = true;
-/// VERIFY: fuel items automation keeps in a burner.
+/// Measured on the eight fuelled furnaces of the reference save: fuel items
+/// automation keeps in a burner.
 pub const FUEL_TARGET: u32 = 5;
-/// VERIFY: science packs of each kind automation keeps in a lab.
+/// Measured: science packs of each kind automation keeps in a lab (540 pickups
+/// for labs that held none or one, none for more).
 pub const LAB_TARGET: u32 = 2;
-/// VERIFY: a half-turn swing goes clockwise from pickup to drop.
-pub const HALF_TURN_CLOCKWISE: bool = true;
+/// Measured: a drill mines the same tile this many cycles in a row, then moves
+/// on, whatever is left there (401 ticks between changes of a drill with
+/// 40-tick cycles, and the like). VERIFY: which tile comes next; here the next
+/// one row by row.
+pub const DRILL_STAY: u8 = 10;
 /// VERIFY: an input loader takes items this close to its end, in units.
 pub const LOADER_REACH: i32 = 0;
 /// VERIFY: most wires a newly built pole makes by itself.
@@ -34,13 +51,18 @@ pub const LANE_OFFSET: i32 = 60;
 
 // --- fluids ---
 
+/// Measured on 34 full pumpjacks, all between 500 and 507 of 1000: an extractor
+/// stops once its box is filled to one part in this many.
+pub const EXTRACT_STOP: u64 = 2;
 /// VERIFY: part of an ore's stated fluid amount that one mining cycle uses.
 pub const MINING_FLUID_SHARE: u64 = 10;
 /// VERIFY: volume of a crafter's connection point, 1/65536 unit. Its own stock
 /// is apart from it, so this only carries fluid between machines that touch.
 pub const PORT_VOLUME: u64 = 10 << 16;
-/// VERIFY: crafts' worth of a fluid product a crafter holds before it stops.
-pub const FLUID_OUTPUT_CRAFTS: u64 = 2;
+/// Measured on the fluid stocks of the reference save: crafts' worth of a fluid
+/// product, bonus included, that a crafter can hold if its fluid box is not
+/// larger. A finished craft that does not fit waits in the machine.
+pub const FLUID_OUTPUT_CRAFTS: u64 = 3;
 /// VERIFY: crafts' worth of a fluid ingredient a crafter stocks, at least.
 pub const FLUID_INPUT_CRAFTS: u64 = 2;
 /// VERIFY: whether a pump slows as its source runs low.

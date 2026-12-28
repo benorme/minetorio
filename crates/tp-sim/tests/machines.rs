@@ -33,7 +33,7 @@ fn bins(arm: &str) -> Driver {
 
 #[test]
 fn chest_to_chest_cycle_is_two_whole_swings() {
-    for (arm, half) in [("claw-slow", 36), ("claw", 13)] {
+    for (arm, half) in [("claw-slow", 35), ("claw", 12)] {
         let mut d = bins(arm);
         let (from, to) = (d.at(0, 0), d.at(2, 0));
         assert_eq!(d.world.arm_numbers(d.at(1, 0)), Some((half as u32, 1)));
@@ -137,11 +137,13 @@ fn arms_drop_only_where_there_is_room() {
     d.run(1);
     (0..6).for_each(|x| d.put(d.at(x, -1), role::MAIN, "ratchet", 100));
     d.run(1500);
-    // One lane from the first drop point to the end, both included.
-    assert_eq!(on_belts(&d), (6 * 256 - 128) / 64 + 1);
+    // One lane from the end to a little before the first drop point. Whoever
+    // drops looks only ahead, so an item or two stand closer than usual.
     let mut xs: Vec<i32> = items_in(&d, 0, 1, 6, 1).iter().map(|i| i.0.x).collect();
     xs.sort_unstable();
-    assert!(xs.windows(2).all(|w| w[1] - w[0] >= 64), "{xs:?}");
+    assert_eq!(on_belts(&d), (6 * 256 - 128) / 64 + 2, "{xs:?}");
+    assert!(xs[0] > 128 - 64 && xs.windows(2).all(|w| w[1] - w[0] >= 8), "{xs:?}");
+    assert!(xs.windows(2).filter(|w| w[1] - w[0] < 64).count() <= 5, "{xs:?}");
     // Jammed: every arm asleep with a full hand.
     d.world.set_timing(false);
     d.run(300);
@@ -213,7 +215,7 @@ fn a_pose_moves_from_pickup_to_drop() {
     let at = |d: &Driver| d.world.arm(arm).unwrap();
     assert_eq!((at(&d).rotation, at(&d).extension), (49152, 256)); // west
     let mut last = 0;
-    for _ in 0..12 {
+    for _ in 0..11 {
         d.run(1);
         let gone = at(&d).rotation.wrapping_sub(49152);
         assert!(gone > last && at(&d).held.count == 1);
@@ -285,7 +287,11 @@ fn two_ingredients_from_one_chest_do_not_lock_up() {
     assert_eq!(d.world.stage_times().woken, 0);
     // The arm sleeps on both sides, so the missing part gets through.
     d.put(bin, role::MAIN, "ratchet", 5);
-    d.run(2000);
+    for _ in 0..20 {
+        d.run(100);
+        // Or the arm stops feeding a bench with that many beads in it.
+        t::take(&mut d.world, bench, 1000);
+    }
     assert_eq!(d.world.crafter_view(bench).unwrap().cycles, 5);
 }
 
@@ -294,10 +300,11 @@ fn drills_mine_their_area_onto_a_belt_and_run_dry() {
     let mut d = belt_line(8);
     d.build_dir("auger", 2, 2, Dir::N); // drops on the belt above
     d.ore(1, 1, 5, 5, 3); // 75 lumps, two seconds each
-    d.run(1);
-    d.run(119);
+    d.run(119); // the tick it starts in counts
     assert_eq!(made(&d, "murk-lump"), 0);
     d.run(1);
+    assert_eq!((made(&d, "murk-lump"), on_belts(&d)), (1, 0));
+    d.run(1); // handed over a tick later
     assert_eq!((made(&d, "murk-lump"), on_belts(&d)), (1, 1));
     d.build("bin", 7, -1);
     d.build_dir("claw", 7, 0, Dir::S);
@@ -553,7 +560,8 @@ fn a_brownout_halves_the_rate_without_visiting_anyone() {
     d.run(1 + 60 * 3);
     assert_eq!(made(&d, "ratchet"), 3 * n as u64);
     t::set_generator_output(&mut d.world, dynamo, 520 * n as u64);
-    d.run(120); // every wheel event falls short once
+    // One tick of the fourth craft is done.
+    d.run(118); // every wheel event falls short once
     assert_eq!(made(&d, "ratchet"), 4 * n as u64);
     assert_eq!(d.world.clock_step(d.world.clock_of(d.at(0, 0)).unwrap()), CLOCK_ONE / 2);
     d.world.set_timing(false);
@@ -573,7 +581,7 @@ fn a_blackout_stalls_and_resumes_on_the_exact_tick() {
     d.run(777);
     assert_eq!(made(&d, "ratchet"), 0);
     t::set_generator_output(&mut d.world, dynamo, 1 << 40);
-    d.run(34);
+    d.run(33);
     assert_eq!(made(&d, "ratchet"), 0);
     d.run(1);
     assert_eq!(made(&d, "ratchet"), 3);
@@ -623,8 +631,14 @@ fn merging_and_splitting_grids_keeps_every_deadline() {
         d.put(b, role::INPUT, "plate-blank", 100);
     }
     d.run(1);
-    // Work done, in clock units, by the model.
-    let mut work = vec![0u64; benches.len()];
+    // What its networks gave a bench this tick: the mean, as the clock says.
+    let given = |d: &Driver, b: EntityId| {
+        let nets = d.world.networks_of(b);
+        let sat: u64 = nets.iter().map(|n| d.world.grid().power().satisfaction(*n, tp_power::Class::Secondary)).sum();
+        sat.checked_div(nets.len() as u64).unwrap_or(0)
+    };
+    // Work done, in clock units, by the model. The tick a craft starts in counts.
+    let mut work: Vec<u64> = benches.iter().map(|b| given(&d, *b)).collect();
     let len = |i: usize| if i % 2 == 0 { 60 * CLOCK_ONE } else { 40 * CLOCK_ONE };
     let mut changes = 0;
     for tick in 0..6000 {
@@ -650,10 +664,7 @@ fn merging_and_splitting_grids_keeps_every_deadline() {
         d.run(1);
         for (i, &b) in benches.iter().enumerate() {
             let v = d.world.crafter_view(b).unwrap();
-            // What its networks gave it this tick: the mean, as the clock says.
-            let nets = d.world.networks_of(b);
-            let sat: u64 = nets.iter().map(|n| d.world.grid().power().satisfaction(*n, tp_power::Class::Secondary)).sum();
-            work[i] += sat.checked_div(nets.len() as u64).unwrap_or(0);
+            work[i] += given(&d, b);
             let want = work[i] / len(i);
             // Means are rounded once per clock, so allow a few units.
             let near = work[i] % len(i);
@@ -662,4 +673,88 @@ fn merging_and_splitting_grids_keeps_every_deadline() {
         }
     }
     assert!(changes > 800 && work.iter().all(|w| *w > 0));
+}
+
+// --- rules read off recorded ticks -------------------------------------------
+
+#[test]
+fn arms_empty_an_inventory_from_the_back() {
+    let mut d = bins("claw");
+    let (from, to) = (d.at(0, 0), d.at(2, 0));
+    d.put(from, role::MAIN, "ratchet", 5);
+    d.put(from, role::MAIN, "ash", 1);
+    d.run(1 + 12);
+    assert_eq!((d.count(to, role::MAIN, "ash"), d.count(to, role::MAIN, "ratchet")), (1, 0));
+}
+
+/// A hand goes after items anywhere on the piece, the nearer lane first, and
+/// leaves part full once nothing has come for a while.
+#[test]
+fn a_part_filled_hand_waits_and_then_goes() {
+    let mut d = belt_line(8);
+    d.build("bin", 0, -1);
+    d.build("claw", 0, 0);
+    d.build_dir("claw-bulk", 5, 0, Dir::S);
+    d.build("bin", 5, -1);
+    d.build("study", 12, 0);
+    d.run(1);
+    // Research gives the bulk arm a hand for more than one.
+    let tech = d.world.protos().tech("broad-claws").unwrap();
+    d.act(ActionKind::SetResearch { force: ForceId(0), tech, queue: false });
+    d.put(d.at(12, 0), role::INPUT, "ratchet", 50);
+    d.run(400);
+    let arm = d.at(5, 0);
+    assert!(d.world.arm_numbers(arm).unwrap().1 > 1);
+    d.put(d.at(0, -1), role::MAIN, "ash", 1);
+    while d.world.arm(arm).unwrap().held.count == 0 {
+        d.run(1);
+    }
+    // Twenty-one ticks over the belt, then the swing.
+    let swing = d.world.arm_numbers(arm).unwrap().0 as u64;
+    d.run(21);
+    assert_ne!(d.world.arm(arm).unwrap().state, ArmState::AtPickup);
+    d.run(swing - 1);
+    assert_eq!(d.count(d.at(5, -1), role::MAIN, "ash"), 0);
+    d.run(2);
+    assert_eq!(d.count(d.at(5, -1), role::MAIN, "ash"), 1);
+}
+
+#[test]
+fn a_blocked_drill_stands_still_with_its_yield_inside() {
+    let mut d = Driver::new(t::protos());
+    d.build("auger", 0, 1);
+    d.ore(0, 1, 3, 3, 1000);
+    d.run(120);
+    assert_eq!(made(&d, "murk-lump"), 1);
+    d.run(50);
+    let v = d.world.drill_view(d.at(1, 2)).unwrap();
+    assert_eq!((v.state, made(&d, "murk-lump")), (DrillState::OutputFull, 1));
+    d.build("bin", 1, 0);
+    d.run(2);
+    assert_eq!((d.count(d.at(1, 0), role::MAIN, "murk-lump"), made(&d, "murk-lump")), (1, 1));
+    // Then it takes a whole cycle for the next.
+    d.run(115);
+    assert_eq!(made(&d, "murk-lump"), 1);
+    d.run(5);
+    assert_eq!((d.count(d.at(1, 0), role::MAIN, "murk-lump"), made(&d, "murk-lump")), (2, 2));
+}
+
+#[test]
+fn packs_wear_down_one_by_one() {
+    let mut d = Driver::new(t::protos());
+    d.build("study", 0, 0);
+    d.run(1);
+    let lab = d.at(0, 0);
+    let tech = d.world.protos().tech("rich-seams").unwrap();
+    d.act(ActionKind::SetResearch { force: ForceId(0), tech, queue: false });
+    d.put(lab, role::INPUT, "ratchet", 1);
+    d.run(10);
+    // Opened at once, worn down bit by bit.
+    assert_eq!(d.count(lab, role::INPUT, "ratchet"), 0);
+    let left = d.world.lab_opened(lab, 0).unwrap();
+    assert!((1..65536).contains(&left), "{left}");
+    d.run(5);
+    assert!(d.world.lab_opened(lab, 0).unwrap() < left);
+    d.run(100);
+    assert_eq!((d.world.lab_opened(lab, 0), d.world.lab_view(lab).unwrap().state), (Some(0), LabState::WaitPacks));
 }

@@ -381,16 +381,23 @@ fn pollution_is_conserved_while_machines_start_and_stop() {
     let e = |d: &Driver, i: i32| d.at(i % 5 * 9, i / 5 * 40);
     let mut rng = Rng::new(4);
     let mut sum = 0u128;
+    let mut stood = 0;
     for _ in 0..3000 {
         if rng.below(20) == 0 {
-            let m = e(&d, rng.below(10) as i32);
-            d.put(m, role::INPUT, "plate-blank", 2 + rng.below(9));
-            d.take(m, role::OUTPUT, 100);
+            // The last three are not emptied, and stop with a craft in them.
+            let i = rng.below(10) as i32;
+            let m = e(&d, i);
+            d.put(m, role::INPUT, "plate-blank", 2 + rng.below(9) + (i > 6) as u32 * 30);
+            if i <= 6 {
+                d.take(m, role::OUTPUT, 100);
+            }
         }
         d.run(1);
         for i in 0..10 {
             let m = e(&d, i);
-            let on = d.world.crafter_view(m).unwrap().state == CrafterState::Crafting;
+            let state = d.world.crafter_view(m).unwrap().state;
+            stood += (state == CrafterState::OutputFull) as u32;
+            let on = state == CrafterState::Crafting;
             let full = if i == 3 { c::FUMES * 3 / 2 } else { c::FUMES };
             assert_eq!(d.world.emission(m), if on { full } else { 0 });
             sum += d.world.emission(m) as u128;
@@ -402,6 +409,7 @@ fn pollution_is_conserved_while_machines_start_and_stop() {
     let now: u64 = (0..10).map(|i| d.world.emission(e(&d, i))).sum();
     assert!(sum > 0 && (t.emitted as u128).abs_diff(sum) <= now as u128, "{} {sum}", t.emitted);
     assert!(t.absorbed > 0, "the ground takes some");
+    assert!(stood > 100, "none was held up at full output: {stood}");
     // Mining a machine at work stops it.
     let m = e(&d, 0);
     d.put(m, role::INPUT, "plate-blank", 50);

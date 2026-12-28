@@ -176,9 +176,9 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 |---|---|---|
 | 1 | Actions | Actions stamped for this tick, by `(player, sequence)`. Then power switches told to change, then one commit of all belt edits, after which every machine near an edit finds its targets again |
 | 2 | Power | Each network's satisfaction, then every clock advances (§10). Then whoever cares that a clock started, stopped or slowed: beacons, roboport stores |
-| 3 | Deadlines | The timing wheel slot in insertion order, then each clock's brownout queue while its head is due (§6) |
+| 3 | Deadlines | The timing wheel slot in insertion order, then each clock's brownout queue while its head is due (§6). The timer of an arm or a machine only puts it on the wake queue |
 | 4 | Belts | Awake lanes, downstream first (§7). Lane waiters whose condition came true join the wake queue |
-| 5 | Wake | The wake queue, first in first out: each entity runs one step of its state machine. Entities woken meanwhile are appended and run in the same stage |
+| 5 | Wake | Arms put off in the last tick, then the wake queue, first in first out: each entity runs one step of its state machine. Entities woken meanwhile are appended and run in the same stage. Then the *late queue*: crafters, drills and labs, as many as were woken until now |
 | 6 | Fluids | Heat, boilers, then sources, pumps and sinks, then generators, which pay for this tick and offer for the next (§16) |
 | 7 | Circuits | Emitters that were touched are sampled, networks settle, conditions that flipped are applied (§17) |
 | 8 | Trains | Per surface: timers, claims, schedules, motion, signals (§18) |
@@ -189,6 +189,17 @@ signals), `plumbing` (segment extent, heat buffers, recipe boxes), `rail` (path 
 Then `now += 1`. Whatever stages 6 to 11 wake runs in the next tick. The order is fixed and part
 of the snapshot version. Where the real game's observable timing differs by a tick, we change
 the order here, in one place, guided by recorded traces.
+
+**Order within stage 5**, measured on recorded ticks: belts, then arms, then machines.
+
+- Machines see what arms did in the same tick. What machines wake runs in the next tick, other
+  machines included.
+- An arm that waits for an inventory to change acts one tick after the change, whoever made it
+  (`Entities::wake_list_next`). Anything else that waits on one runs in the same stage.
+- An arm that waits on a lane acts in the tick in which the belts brought or cleared it.
+- A craft or mining cycle counts the tick it starts in. The next one starts where it ended, in
+  the same step.
+- Which of two arms at one store goes first is not known (`tp-import/tests/machines.rs`).
 
 A change of power topology may move a machine to another clock; its jobs are shifted at once
 (§10).
@@ -329,48 +340,64 @@ Targets are resolved when the arm is built, turned, or when anything appears or 
 its pickup or drop tile: two lanes of a belt piece, an entity (a berthed carriage included), or
 nothing. An arm with nothing to drop to does not pick up.
 
-- **Pick from storage or a machine:** the first item the filters pass and the target wants. Labs
-  give packs only to other labs.
-- **Pick from a belt:** from a window around the pickup point, the lane nearer the base first,
-  one item per tick. A part-filled hand waits a few ticks for the next item, then leaves.
+- **Pick from storage or a machine:** the last item, from the last slot backwards, that the
+  filters pass and the target wants. Labs give packs only to other labs.
+- **Pick from a belt** (`inserter/hunt.rs`)**:** the hand goes after one item at a time, the lane
+  nearer the base first, and takes it when it has caught up with it. It starts on the way back,
+  once it is near enough (`HUNT_FROM`). A part-filled hand with nothing to go after leaves
+  `FILL_WAIT` ticks after its last pickup.
 - **How many:** the hand size, or what a store has room for. A machine that wants any is brought
-  a whole hand.
-- **Swing:** whole ticks of the longer of turning and extending.
-- **Drop:** what fits, then wait for room. Onto a belt, up to the researched stack per slot; the
-  lane is the one the drop point lies on.
+  a whole hand. One with a few crafts' worth of a product in it wants none (§9).
+- **Swing:** the longer of turning and extending, less the last tick: a hand is there when at
+  most `ARRIVE` steps are left. Half turns alternate sides.
+- **Drop:** what fits, then wait for room. Onto a belt, up to the researched stack per slot, one
+  item a tick, on the lane the drop point lies on, right if it lies in the middle. The item
+  lines up behind the one ahead, up to 61 units before the drop point; one behind it may be
+  closer than `SPACING` (`BeltNet::drop_near`). Nothing lines up past the mouth of an
+  underground belt.
 
 A blocked arm waits on up to three things: source (link 0), target (link 1) and its lanes. An
 arrival within `ARRIVAL_TIMER` ticks uses the wheel, a later one a lane waiter. Hand size is
 `1 + prototype + research`, capped by the player's limit and by a signal. An arm stopped by its
-circuit condition still delivers what it holds. All these choices are in `tune.rs` and
-unverified. Rendering reads the pose from the swing's progress between the two points.
+circuit condition still delivers what it holds. The numbers are in `tune.rs`, each marked as
+measured on recorded ticks or as a guess (VERIFY). Rendering reads the pose from the swing's
+progress between where it began and the point it goes to.
 
 **Open differences**
 
 - Burner inserters use no fuel: only electric ones have a draw and nothing checks a burner
   (`inserter.rs`, `inserter_insert`).
-- A part-filled hand is restored from an export as leaving at once (`inserter_restore`).
+- An export does not say when a part-filled hand last took something, nor which way an arm made its
+  last half turn. It is restored as if it had just taken it (`inserter_restore`).
+- An arm cannot pick up from bare ground where another has dropped something.
 
 ## 9. Machines (`tp-sim`)
 
 **Crafters** (assemblers, furnaces, chemical plants and kin) are
 `NoRecipe | WaitIngredients | Crafting | OutputFull | NoPower`, the last meaning out of fuel; an
 electric machine without power stays `Crafting` on a clock that stands still. The recipe is
-chosen, fixed, or picked from the input. To start, one more craft's products must fit, the
-ingredients be there, the fluid stock suffice, and a burner have or light the heat for the whole
-craft. Ingredients are consumed at the start; the finish delivers products and bonus cycles and
-starts the next craft in the same step. Output slots grow when a new quality appears. Modules,
-beacons, quality, research and recipe are folded into the job length, draw, productivity and
-quality chance when one of them changes, never per tick; no effect takes speed or consumption
-below a fifth. Automation stocks `Prototypes::tuning`'s overload of each ingredient.
+chosen, fixed, or picked from the input. To start, the ingredients must be there, the fluid stock
+suffice, and a burner have or light the heat for the whole craft; whether the products will fit
+does not matter. Ingredients are consumed at the start; the finish delivers the products and
+starts the next craft in the same step. `OutputFull` is a machine with a finished craft inside
+that does not fit: slots fill to a stack, fluids to `FLUID_OUTPUT_CRAFTS` crafts. The bonus bar
+runs along with the craft and pays out a tick after it is full, which may be in mid-craft; if that
+does not fit, the craft is `PAUSED`. A rocket silo with all the parts it can use starts nothing
+and only shows as full (`crafter/silo.rs`). Long before a machine is full, at as many crafts'
+worth of product as it stocks of ingredients, arms bring it nothing more (`crafter_backed_up`).
+Output slots grow when a new quality appears. Modules, beacons, quality, research and recipe are
+folded into the job length, draw, productivity and quality chance when one of them changes, never
+per tick; no effect takes speed or consumption below a fifth. Automation stocks
+`Prototypes::tuning`'s overload of each ingredient.
 
-**Drills** mine the tiles they cover in turn, one job per ore, and hand over to what is in front
-of them before starting the next. Quality makes them wear the ore less, not mine faster.
+**Drills** mine the tiles they cover in turn, `DRILL_STAY` cycles on each, one job per ore. They
+hand over a tick after the cycle ends; one that cannot stands still with the ore inside and the
+next cycle paused. Quality makes them wear the ore less, not mine faster.
 Infinite ore falls to a minimum. Some ores need a fluid; some yield one, an infinite ore in
 proportion to what is left.
 
-**Labs** run one job per research unit: packs are used at the start, the force is credited at
-the end. Opened packs are kept in basis points.
+**Labs** wear down an opened pack of each kind at its own pace; a job runs until the next one is
+used up, and the force is credited at its end. What is left of opened packs is kept in 1/2^30.
 
 **Beacons** tell the machines they reach what they add up to, when a beacon or machine comes or
 goes, modules change, or power starts or stops. Each gives its modules' sum times its efficiency
@@ -386,8 +413,7 @@ draws its idle power.
 
 **Open differences**
 
-- A drill cannot be told which ore tile it was on: `WorldBuilder::drill` takes the progress only
-  and starts at the next tile in turn.
+- Which tile a drill goes to next is not known; here it is the next in row order.
 - Beacons count towards the number on a machine even when empty or without power; the constant
   is in `beacon.rs`, not `tune.rs`.
 
@@ -454,7 +480,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 11), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 12), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -922,7 +948,7 @@ game did, not merely tested.
 
 | Module | What it holds | Checked against the game? |
 |---|---|---|
-| `tp-sim/src/tune.rs` | arms (reach, lanes, fill wait, overfill), stocks of fuel and packs, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, thrust per unit burnt | no. Its comments say two are backed by exports: lane offset, and machines freezing in mid-craft |
+| `tp-sim/src/tune.rs` | arms (arrival, lanes, fill wait, overfill), stocks of fuel and packs, drills, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, thrust per unit burnt | arms, crafters, drills and labs yes, tick by tick on recorded boxes (`tp-import/tests/machines.rs` holds the shares that agree); each entry says "Measured" or "VERIFY". Burner arms, moving chest-to-chest swings, loaders and most fluid and circuit entries no |
 | `tp-belt/src/geom.rs` | line lengths, side and splitter entry points | yes, partly. Lengths on 180 709 exported pieces; entry points and motion on recorded traces; the splitter queue difference of §7 is open |
 | `tp-rail/src/tuning.rs` | path penalties, re-path interval, search budget, braking factor | no. Penalties are replaced by the player's prototype data; the rest are placeholders |
 | `tp-sim/src/rail.rs`, `mod rule` | overhang, platform footprint, coupling distance, manual trains served, activity rules | only the overhang (73 platforms) |

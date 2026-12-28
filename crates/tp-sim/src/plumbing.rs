@@ -309,9 +309,9 @@ impl Pipes {
     }
 
     /// Empty a machine's stock into its segment. What does not fit stays, and
-    /// the tap waits for room.
+    /// the tap waits for room for `step` more of it, one craft's worth.
     #[inline]
-    pub(crate) fn pour_out(&mut self, tap: TapId, fluid: FluidId, temp: i32, have: &mut u64) {
+    pub(crate) fn pour_out(&mut self, tap: TapId, fluid: FluidId, temp: i32, step: u64, have: &mut u64) {
         if *have == 0 || tap.is_none() {
             return;
         }
@@ -319,7 +319,7 @@ impl Pipes {
         if *have > 0 {
             if let Some(seg) = self.net.tap_segment(tap) {
                 let most = self.net.info(seg).capacity;
-                self.net.wait_put(tap, fluid, (*have).min(most));
+                self.net.wait_put(tap, fluid, step.max(1).min(*have).min(most));
             }
         }
     }
@@ -456,6 +456,13 @@ impl World {
             Class::Drill if !plan.takes => tune::PORT_VOLUME,
             _ => plan.capacity,
         }
+    }
+
+    /// Volume of the box that takes a crafter's `k`-th fluid product.
+    pub(crate) fn crafter_output_volume(&self, i: usize, k: usize) -> u64 {
+        let info = self.ents.info(self.crafters.hot[i].id).expect("row without entity");
+        let plan = &self.protos.plans[info.proto.idx()];
+        self.protos.recipe_box(plan, self.crafter_recipe(i), true, k).map_or(0, |b| plan[b].capacity)
     }
 
     fn point(&self, info: &EntityInfo, mirrored: bool, port: &PipePort) -> Point {

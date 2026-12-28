@@ -203,8 +203,11 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
             let v = w.drill_view(id).expect("a drill has a view");
             d.draw = v.draw;
             d.bonus_progress = v.bonus_progress as u16;
-            let to = turned(*drop, info.dir);
-            facts.point(FACT_DROP_ENTITY, w, info.surface, Pos::new(info.pos.x + to.x, info.pos.y + to.y));
+            // One that yields only fluid has no drop point.
+            if *drop != Pos::default() {
+                let to = turned(*drop, info.dir);
+                facts.point(FACT_DROP_ENTITY, w, info.surface, Pos::new(info.pos.x + to.x, info.pos.y + to.y));
+            }
             facts.add(FACT_ORE, UNIT_RESOURCE, if v.ore.is_some() { v.ore.0 as i64 } else { -1 });
             let s = w.surface(info.surface).expect("the entity stands on it");
             let span = |c: i32| (c - radius).div_euclid(FX)..=(c + radius - 1).div_euclid(FX);
