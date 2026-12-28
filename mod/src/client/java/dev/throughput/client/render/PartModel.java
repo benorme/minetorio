@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  * The one block model of the mod: looks up the entity over this tile and emits
  * that tile's slice of its mesh, so it lands in the normal chunk mesh.
  */
-final class PartModel implements BlockStateModel {
+public final class PartModel implements BlockStateModel {
 	private final Material.Baked particle;
 
 	PartModel(Material.Baked particle) {
@@ -76,7 +76,7 @@ final class PartModel implements BlockStateModel {
 			BakedTpModel model = models.get(p);
 			BakedTpModel.Cell cell = model.tile(shape(view, model, p, e), e.dir(), x - e.minX(p), z - e.minZ(p));
 
-			if (cell.sides == 0) {
+			if (cell.sides == 0 || !joins(p)) {
 				emit(out, cell.quads, 0);
 			} else {
 				BakedTpModel.Cell[] beside = beside(view, models, cell.sides, e, x, z);
@@ -90,6 +90,11 @@ final class PartModel implements BlockStateModel {
 		}
 
 		emit(out, models.track(statics, x, z), 0);
+	}
+
+	/** Whether its sides may hide those of the next thing, or be hidden by them. Trees change by the hundred, and one is not to redraw what is next to it. */
+	public static boolean joins(Protos.EntityProto p) {
+		return p.entityClass() != Layout.CLASS_TREE;
 	}
 
 	private static int shape(ThroughputClient.View view, BakedTpModel model, Protos.EntityProto p, ChunkData.Entity e) {
@@ -106,7 +111,7 @@ final class PartModel implements BlockStateModel {
 			ChunkData.Entity o = (sides >> s & 1) == 0 ? null : view.statics().at(view.surface(), ox, oz);
 			Protos.EntityProto p = o == null || o.id() == self.id() ? null : view.sim().entity(o.proto());
 
-			if (p != null) {
+			if (p != null && joins(p)) {
 				BakedTpModel m = models.get(p);
 				out[s] = m.tile(shape(view, m, p, o), o.dir(), ox - o.minX(p), oz - o.minZ(p));
 			}
