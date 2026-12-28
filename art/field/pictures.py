@@ -316,6 +316,29 @@ def crash(lib, w):
     return stack(s.eye(w, round(w * .45), (-6, 3, 14), 42, 2, 42), s.eye(w, round(w * .42), (3, 30, 15), 2, -50, 50))
 
 
+def salvage(lib, w):
+    """The two chests by the ship."""
+    s = from_save(lib, "1-nauvis", -22, 0, 56, ("container", "simple-entity-with-owner", "tree", "simple-entity"))
+    s.put("crash-site-chest-1", -1.5, 8.5, 0, 14.6, 1).put("crash-site-chest-2", 1.5, 7.5, 0, 3, 1).person(.1, 6.6)
+    return s.eye(w, round(w * .45), (-2.6, 2.6, 12.5), 22, -6, 40)
+
+
+def embers(lib, w):
+    """Hot rocks on the ground they come from, among cold ones."""
+    def ground(x, z):
+        n = noise(x, z, 9, 12)
+        if n < .36:
+            return "smooth_basalt" if noise(x, z, 5, 3) > .5 else "tuff"
+        k = 32 * h01(math.floor(x * 2), math.floor(z * 2), 7)
+        return "magma" if k < 4 else "netherrack" if k < 12 else "blackstone"
+    s = Scene(lib).ground(ground, -64, -72, 64, 24)
+    for key, x, z, v, d in (("huge-volcanic-rock-hot", -5, -4, 0, 3), ("big-volcanic-rock-hot", .5, -2.5, 1, 7), ("big-volcanic-rock-hot", 4.4, -6, 2, 1), ("huge-volcanic-rock-hot", 10, -9, 1, 12), ("big-volcanic-rock-hot", -9.5, -9, 0, 9),
+                            ("huge-volcanic-rock", -13, -5, 1, 4), ("big-volcanic-rock", 8, -2.6, 0, 6), ("vulcanus-chimney", 1, -15, 0, 5), ("vulcanus-chimney-faded", -11, -19, 1, 2), ("huge-volcanic-rock-hot", 17, -17, 2, 8)):
+        s.put(key, x, z, v, d, 1)
+    s.person(-1.8, -.6)
+    return looking(s, w, round(w * .45), (-.6, 2.7, 7.5), (.4, 1.6, -6), 36, 999)
+
+
 FULGORA = (("fulgoran-dust", "dripstone_block"), ("fulgoran-dunes", "packed_mud"), ("fulgoran-sand", "packed_mud"), ("fulgoran-rock", "granite"), ("fulgoran-paving", "deepslate_tiles"), ("fulgoran-walls", "deepslate_bricks"),
            ("fulgoran-conduit", "polished_deepslate"), ("fulgoran-machinery", "weathered_copper"), ("oil-ocean", "black_terracotta"))
 
@@ -656,5 +679,5 @@ def belt(lib, w, h=1150):
     return labelled(im, [(w / 2, 28, "%d asteroids: %s quads drawn with the platform" % (len(put), format(s.drawn, ",")))], 26)
 
 
-PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, swamp, ore, well, side_by_side, mine, rock, cliff, crater, stony, fallen, fish, lake, ruin, fulgora, crash,
+PICTURES = {f.__name__: f for f in (tree, near_and_far, place, among_machines, swamp, ore, well, side_by_side, mine, rock, cliff, crater, stony, fallen, fish, lake, ruin, fulgora, crash, salvage, embers,
                                       creature, sizes, outlines, poses, swarm, animal, rings, colony, asteroid, rocks, belt)}

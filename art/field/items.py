@@ -503,6 +503,8 @@ for key, size, looks, caption in (
         ("big-sand-rock", (2, 2), 3, "Sandstone in layers, the soft ones worn back"),
         ("big-volcanic-rock", (2, 2), 3, "Basalt: a leaning sheaf of columns, broken off"),
         ("huge-volcanic-rock", (3, 3), 3, "The same, bigger, with fallen lengths beside it"),
+        ("big-volcanic-rock-hot", (2, 2), 3, "Basalt that has only just set: ash on top, its joints dull red at the foot"),
+        ("huge-volcanic-rock-hot", (3, 3), 3, "The same, bigger, with a fallen length beside it"),
         ("vulcanus-chimney", (3, 3), 2, "Hornito: lava thrown out of a vent and welded into a tower; its mouth glows"),
         ("vulcanus-chimney-faded", (3, 3), 2, "The same, dying down"),
         ("vulcanus-chimney-cold", (3, 3), 2, "The same, long cold and grey with ash"),
@@ -570,6 +572,8 @@ for key, size, caption in (
         ("-wreck-small-5", (2, 1), "Plates and a strut"),
         ("-wreck-small-6", (2, 1), "A plate on a strut")):
     item("crash-site-spaceship" + key, "wrecks", size, MIDDLE, DECIDED, caption, shapes={0: "as it lies"}, leafy=True)
+item("crash-site-chest-1", "wrecks", (1, 1), MIDDLE, DECIDED, "A flight case out of the ship, still shut", shapes={0: "as it lies"}, leafy=True)
+item("crash-site-chest-2", "wrecks", (1, 1), MIDDLE, DECIDED, "A pressure drum, its lid clamped on", shapes={0: "as it lies"}, leafy=True)
 
 # ---- creatures -------------------------------------------------------------------------
 STEP = "a step: turns about its upright axis, and lifts on the way forward (body.stride)"

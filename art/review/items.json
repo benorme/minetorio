@@ -5344,6 +5344,42 @@
    "n": 594,
    "sheet": "sheet-42",
    "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "big-volcanic-rock-hot",
+   "family": "Remains",
+   "status": "decided",
+   "design": "decided",
+   "n": 595,
+   "sheet": "sheet-43",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "huge-volcanic-rock-hot",
+   "family": "Remains",
+   "status": "decided",
+   "design": "decided",
+   "n": 596,
+   "sheet": "sheet-43",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-chest-1",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 597,
+   "sheet": "sheet-44",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
+  },
+  {
+   "key": "crash-site-chest-2",
+   "family": "Ruins and wrecks",
+   "status": "decided",
+   "design": "decided",
+   "n": 598,
+   "sheet": "sheet-44",
+   "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28"
   }
  ],
  "downloads": "~/Downloads/Throughput art review (every review sheet is copied there; numbers run on across sheets)",
@@ -9139,6 +9175,30 @@
    "sheet": 42,
    "slug": "decided",
    "key": "big-stomper-shell"
+  },
+  {
+   "n": 595,
+   "sheet": 43,
+   "slug": "decided",
+   "key": "big-volcanic-rock-hot"
+  },
+  {
+   "n": 596,
+   "sheet": 43,
+   "slug": "decided",
+   "key": "huge-volcanic-rock-hot"
+  },
+  {
+   "n": 597,
+   "sheet": 44,
+   "slug": "decided",
+   "key": "crash-site-chest-1"
+  },
+  {
+   "n": 598,
+   "sheet": 44,
+   "slug": "decided",
+   "key": "crash-site-chest-2"
   }
  ]
 }

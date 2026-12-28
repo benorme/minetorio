@@ -1,0 +1,40 @@
+{
+ "name": "sheet-44",
+ "title": "Chests of the crash site (items 597 and 598)",
+ "family": "Ruins and wrecks",
+ "said": "decided for the owner at their word (create the sheets for me to skim, but go ahead with what you decide), 2026-12-28",
+ "note": "Decided for you, as you asked: nothing waits for an answer, but any number can still be changed. Two things out of the ship's hold that are still shut, in the ship's own bare metal, so that they belong to it, but whole and straight-edged, so that you see at once which of the scrap can be opened.",
+ "groups": [
+  {
+   "title": "Both",
+   "draw": "ruin",
+   "across": 2,
+   "with": {"ground": "coarse_dirt", "tall": 0.7},
+   "items": [
+    {
+     "n": 597,
+     "key": "crash-site-chest-1",
+     "name": "Flight case",
+     "note": "Lid with a gasket, two latches, a grip at each end",
+     "small": "10 quads"
+    },
+    {
+     "n": 598,
+     "key": "crash-site-chest-2",
+     "name": "Pressure drum",
+     "note": "On its side between two beams, its lid clamped on",
+     "small": "28 quads"
+    }
+   ]
+  },
+  {
+   "title": "In the world",
+   "pictures": [
+    {
+     "draw": "salvage",
+     "caption": "Beside the ship, as it lies in your save."
+    }
+   ]
+  }
+ ]
+}

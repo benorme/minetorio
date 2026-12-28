@@ -199,6 +199,10 @@ A demolisher's head and every one of its forty rings leaves a heap of its own wh
 stand in one another: together they are the broken animal. That is about 1,500 quads for one that was killed. A stomper leaves one shell. The living
 stomper is not drawn yet; its shell says what it must be: a sea urchin on five long spines.
 
+`big-volcanic-rock-hot` and `huge-volcanic-rock-hot` are rocks like the others (`rocks.py`, 28 to 35 quads). The cracks at their foot glow, by the `light` of
+their quads as the chimneys' do. `crash-site-chest-1` and `-2` are in `wrecks.py`, with `solid` as the wrecks have it, and are drawn as soon as the game
+shows wrecks. They are chests of 48 places, so a click must open them.
+
 ## Ores and wells
 
 Eight ores and four wells. An ore is one repeating drawing of 8 by 8 tiles in six steps, laid level a quarter of a pixel
