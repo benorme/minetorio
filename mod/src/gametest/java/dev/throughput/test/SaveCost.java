@@ -15,6 +15,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.MinecraftServer;
@@ -30,7 +31,8 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
  * {@code ./gradlew runSaves -Pworld=<file.tps>}. It looks at the base from above, where
  * thousands of belts are in view, and saves as the game does by itself every five
  * minutes: how long frames take, how long the belts stand still and how far they jump
- * afterwards, and for how long the server does nothing else.
+ * afterwards, and for how long the server does nothing else. All the while it measures how evenly the
+ * server ticks, and how long it waits for the core when it asks for a chunk.
  */
 public final class SaveCost implements ClientModInitializer {
 	private static final int SAVES = 12;
@@ -59,6 +61,11 @@ public final class SaveCost implements ClientModInitializer {
 	private final List<double[]> server = new ArrayList<>();
 	private long factory;
 
+	/** On the server thread, in milliseconds: from each tick to the next, and what a chunk takes. */
+	private final List<Double> ticks = new ArrayList<>();
+	private final List<Double> chunks = new ArrayList<>();
+	private long ticked;
+
 	@Override
 	public void onInitializeClient() {
 		if (this.world == null) {
@@ -72,7 +79,30 @@ public final class SaveCost implements ClientModInitializer {
 		ServerLifecycleEvents.AFTER_SAVE.addPhaseOrdering(Event.DEFAULT_PHASE, Throughput.id("after"));
 		ServerLifecycleEvents.AFTER_SAVE.register(Throughput.id("before"), (s, flush, force) -> this.factory = System.nanoTime());
 		ServerLifecycleEvents.AFTER_SAVE.register(Throughput.id("after"), (s, flush, force) -> this.factory = System.nanoTime() - this.factory);
+		ServerTickEvents.START_SERVER_TICK.register(this::serverTick);
 		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+	}
+
+	private void serverTick(MinecraftServer s) {
+		SimHost host = SimHost.active();
+		long now = System.nanoTime();
+
+		if (host == null) {
+			return;
+		}
+
+		// In the middle of the base, another each time.
+		host.read(0, -6 + s.getTickCount() % 8, -10 + s.getTickCount() / 8 % 8);
+		long read = System.nanoTime() - now;
+
+		synchronized (this.server) {
+			if (this.ticked != 0) {
+				this.ticks.add((now - this.ticked) / 1e6);
+			}
+
+			this.chunks.add(read / 1e6);
+			this.ticked = now;
+		}
 	}
 
 	private void plan(Minecraft mc) {
@@ -157,6 +187,9 @@ public final class SaveCost implements ClientModInitializer {
 
 		synchronized (this.server) {
 			this.server.clear();
+			this.ticks.clear();
+			this.chunks.clear();
+			this.ticked = 0;
 		}
 	}
 
@@ -191,7 +224,15 @@ public final class SaveCost implements ClientModInitializer {
 				log("%-22s the server stood still for %.0f ms at best, %.0f in the middle, %.0f at worst, of %d saves%s", what, t[0], t[t.length / 2], t[t.length - 1], t.length,
 						k == 0 ? "" : ": the factory's part of it");
 			}
+
+			spread(what, "from one tick of the server to the next", this.ticks);
+			spread(what, "for a chunk of the core", this.chunks);
 		}
+	}
+
+	private static void spread(String what, String of, List<Double> all) {
+		double[] t = all.stream().mapToDouble(Double::doubleValue).sorted().toArray();
+		log("%-22s %s: %.2f ms in the middle, one in a hundred %.2f, %.2f at worst, of %d", what, of, t[t.length / 2], t[t.length * 99 / 100], t[t.length - 1], t.length);
 	}
 
 	/** What the whole process holds, the core included. */

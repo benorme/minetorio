@@ -659,7 +659,7 @@ fn arithmetic(first: SignalId, output: SignalId) -> Params {
 
 #[test]
 fn idle_circuits_cost_nothing() {
-    let mut b = WorldBuilder::new(Arc::new(c::protos()), 3);
+    let mut b = tp_sim::testing::builder(Arc::new(c::protos()), 3);
     b.surface("", Pos::new(0, 0), Day::default());
     b.free_power(S);
     let p = b.protos().clone();
@@ -667,7 +667,7 @@ fn idle_circuits_cost_nothing() {
         let proto = p.entity(n).unwrap();
         let (w, h) = p.entities[proto.idx()].size(dir);
         let pos = Pos::new(x * FX + w * FX / 2, y * FX + h * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir, quality: PLAIN, force: ForceId(0) }).unwrap()
+        b.entity(EntityInfo { pos, proto, surface: S, dir, quality: PLAIN, force: tp_sim::testing::PLAYER }).unwrap()
     };
     let (a, x) = (p.signals.named("sig-a"), p.signals.named("sig-b"));
     let mut last = None;
@@ -785,7 +785,7 @@ fn mix_by_actions() -> Driver {
 fn the_builder_and_the_player_wire_the_same_world() {
     let m = Mix::new();
     let mut a = mix_by_actions();
-    let mut b = WorldBuilder::new(Arc::new(c::protos()), 77);
+    let mut b = tp_sim::testing::builder(Arc::new(c::protos()), 77);
     let protos = b.protos().clone();
     b.surface("", Pos::new(0, 0), Day::default());
     b.auto_wires(true);
@@ -793,7 +793,7 @@ fn the_builder_and_the_player_wire_the_same_world() {
         let proto = protos.entity(q.0).unwrap();
         let (w, h) = protos.entities[proto.idx()].size(q.3);
         let pos = Pos::new(q.1 * FX + w * FX / 2, q.2 * FX + h * FX / 2);
-        b.entity(EntityInfo { pos, proto, surface: S, dir: q.3, quality: PLAIN, force: ForceId(0) }).unwrap();
+        b.entity(EntityInfo { pos, proto, surface: S, dir: q.3, quality: PLAIN, force: tp_sim::testing::PLAYER }).unwrap();
     }
     let id = |i: usize| EntityId(i as u32);
     let (controls, params) = m.settings(&protos);
@@ -866,13 +866,13 @@ fn replays_and_reloads_agree() {
 /// builder or by an action; a list, or leaving the listed alone, works as ever.
 #[test]
 fn filtering_by_an_empty_list_moves_nothing() {
-    let mut b = WorldBuilder::new(Arc::new(c::protos()), 1);
+    let mut b = tp_sim::testing::builder(Arc::new(c::protos()), 1);
     b.surface("", Pos::new(0, 0), Day::default());
     b.free_power(S);
     let p = b.protos().clone();
     let put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, dir: Dir| {
         let pos = Pos::new(x * FX + FX / 2, y * FX + FX / 2);
-        b.entity(EntityInfo { pos, proto: p.entity(n).unwrap(), surface: S, dir, quality: PLAIN, force: ForceId(0) }).unwrap()
+        b.entity(EntityInfo { pos, proto: p.entity(n).unwrap(), surface: S, dir, quality: PLAIN, force: tp_sim::testing::PLAYER }).unwrap()
     };
     let ratchets = ItemStack { item: p.item("ratchet").unwrap(), quality: PLAIN, count: 20 };
     let mut rows = vec![];
@@ -996,13 +996,13 @@ fn a_stopped_belt_keeps_every_item_in_place() {
 
 #[test]
 fn belts_that_stand_still_cost_their_readers_nothing() {
-    let mut b = WorldBuilder::new(Arc::new(c::protos()), 3);
+    let mut b = tp_sim::testing::builder(Arc::new(c::protos()), 3);
     b.surface("", Pos::new(0, 0), Day::default());
     b.free_power(S);
     let p = b.protos().clone();
     let put = |b: &mut WorldBuilder, n: &str, x: i32, y: i32, dir: Dir| {
         let pos = Pos::new(x * FX + FX / 2, y * FX + FX / 2);
-        b.entity(EntityInfo { pos, proto: p.entity(n).unwrap(), surface: S, dir, quality: PLAIN, force: ForceId(0) }).unwrap()
+        b.entity(EntityInfo { pos, proto: p.entity(n).unwrap(), surface: S, dir, quality: PLAIN, force: tp_sim::testing::PLAYER }).unwrap()
     };
     let one = ItemStack { item: p.item("ratchet").unwrap(), quality: PLAIN, count: 1 };
     let teller = put(&mut b, "teller", -2, 0, Dir::N);

@@ -10,6 +10,7 @@ mod space;
 // --- combat ---
 mod combat;
 mod scenery;
+mod ground;
 
 use crate::bundle::*;
 use crate::load::{circuits::signal, Imported};
@@ -98,6 +99,7 @@ struct Check<'a> {
     // --- combat ---
     fights: combat::Seen,
     scenery: scenery::Seen,
+    ground: ground::Seen,
 }
 
 /// A circuit network of the source.
@@ -109,7 +111,7 @@ struct Given {
 }
 
 pub fn verify(bundle: &Bundle, to: &Imported) -> Result<Verified, ImportError> {
-    let mut c = Check { names: &bundle.names, to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), circuits: vec![], fluids: vec![0; bundle.names.fluids.len()], robots: Default::default(), space: Default::default(), fights: Default::default(), scenery: Default::default() };
+    let mut c = Check { names: &bundle.names, to, out: Verified::default(), runs: vec![], nets: BTreeMap::new(), back: BTreeMap::new(), charge: (0.0, 0.0), circuits: vec![], fluids: vec![0; bundle.names.fluids.len()], robots: Default::default(), space: Default::default(), fights: Default::default(), scenery: Default::default(), ground: Default::default() };
     bundle.read(OnBadLine::Stop, &mut c)?;
     c.links();
     let mut later = World::load(&to.world.save()).expect("its own snapshot");
@@ -119,6 +121,7 @@ pub fn verify(bundle: &Bundle, to: &Imported) -> Result<Verified, ImportError> {
     c.fluids(&bundle.names);
     c.fights();
     c.scenery();
+    c.ground();
     let (want, ours) = c.charge;
     c.out.check("charge of all accumulators", (want - ours).abs() <= want * 1e-6 + 1.0, || format!("{ours} J instead of {want} J"));
     Ok(c.out)
@@ -250,6 +253,7 @@ impl Check<'_> {
     }
 
     fn entity(&mut self, e: &Entity<'_>, surface: u32) {
+        self.ground_entity(e, surface);
         // --- combat ---
         if self.fights_entity(e) {
             return;
@@ -272,10 +276,11 @@ impl Check<'_> {
             Class::Belt(b) => self.belt(unit, b),
             Class::Inserter(i) => {
                 let Some(at) = w.arm_targets(id) else { return };
+                let ground = w.arm_over_ground(id).unwrap_or_default();
                 let mut both = true;
-                for (name, found, want) in [("arm source", at[0], i.pickup_target), ("arm target", at[1], i.drop_target)] {
+                for (name, found, want, over) in [("arm source", at[0], i.pickup_target, ground[0]), ("arm target", at[1], i.drop_target, ground[1])] {
                     let want_id = want.and_then(|r| r.unit()).and_then(|u| self.to.entity(u));
-                    both &= found.is_some();
+                    both &= found.is_some() || over;
                     let ok = found == want_id.unwrap_or(EntityId::NONE);
                     let lies = want_id.and_then(|i| w.entities().info(i)).map(|i| &protos.entities[i.proto.idx()]);
                     if let Some(p) = lies.filter(|p| !ok && !p.solid) {
@@ -398,6 +403,7 @@ impl Visitor for Check<'_> {
                     self.fluids[f.name.idx()] += (f.amount * 65_536.0) as u64;
                 }
             }
+            Record::Ore(c) => self.wells(c, at.surface.map_or(0, |s| s.index)),
             Record::FluidSegment(f) if f.name.is_some() => self.fluids[f.name.idx()] += (f.amount * 65_536.0) as u64,
             Record::CircuitNetwork(n) => {
                 let side = |c: Connector| matches!(c, Connector::OutputRed | Connector::OutputGreen) as u8;

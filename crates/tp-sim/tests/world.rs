@@ -53,7 +53,7 @@ fn actions_run_in_player_and_sequence_order_whatever_the_arrival() {
             pos: Pos::new(x * 256 + 128, 128),
             dir: Dir::N,
             quality: PLAIN,
-            force: ForceId(0),
+            force: tp_sim::testing::PLAYER,
         },
     };
     let all = [mk(0, 1, 5), mk(0, 2, 6), mk(1, 0, 5), mk(1, 1, 7)];

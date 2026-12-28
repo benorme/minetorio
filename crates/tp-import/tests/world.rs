@@ -38,6 +38,8 @@ fn ground_ore_day_and_forces() {
     let ground = w.surface(SurfaceId(0)).unwrap();
     assert_eq!((ground.tile(0, 0), ground.tile(1, 1)), (p.tile("loam").unwrap(), p.tile("pond").unwrap()));
     assert_eq!(ground.ore(11, 4), Some((p.resource("soft-ore").unwrap(), 500)));
+    // What a well began with says how far it can fall.
+    assert_eq!((ground.ore(20, 20).unwrap().1, ground.well(20, 20), ground.well(11, 4)), (3000, Some(9000), None));
     assert_eq!((ground.day().length, ground.day().phase), (25_000, 1 << 22));
     assert_eq!(w.surface_info(SurfaceId(0)), Some(("meadow", Pos::new(256, 0))));
     // The platform's sun stands still.
