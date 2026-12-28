@@ -165,7 +165,7 @@ def head(name, fp, w, h, l, *, horns=(), jaw=1.0, size=1.0):
             limb(b, plus(v[1], minus(v[1], v[0]), -.08), v[2], r * .74, .6, spike(v[0], v[2]), n=4, across=EAST)
     f = m.part("far")
     f.lod = "far"
-    hull(f, around((cx, h * .1, cz), (w, h * .9, l), [UP] + ring(6, 45), 2.2) + [((0, 0, 1), cz + l * .62), (DOWN, -h * .06)], face, lambda n: n[1] > -.1 and n[2] < .97)
+    hull(f, around((cx, h * .1, cz), (w * .98, h * .84, l * .98), [UP] + ring(6, 52, .5) + ring(8, 24), 2.0) + [((0, 0, 1), cz + l * .62), (DOWN, -h * .06)], face, lambda n: n[1] > -.1 and n[2] < .97)
     from body import cast
     from palette import PALETTE
     cast(f, [p for p in m.parts if p.name.startswith("jaw")], PALETTE, "top", round(h * .15))
@@ -197,7 +197,7 @@ def tail(name, fp, at, *, spines=2):
             limb(b, p, q, 8 * at, .6, spike(p, q), n=3)
     f = m.part("far")
     f.lod = "far"
-    hull(f, egg[:7] + egg[-1:], skin, lambda n: n[1] > .1)
+    hull(f, egg, skin, lambda n: n[1] > .1)
     limb(f, a, d, 12 * at, .6, spike(a, d), n=3)
     return m
 

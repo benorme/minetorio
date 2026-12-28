@@ -87,13 +87,15 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
     hole = line[0][2] + 1.5
     lip = [(n, d) for n, d in around((cx, 0, cz), (R, H, R), ring(8, 62, .5) + ring(8, 80, .1), 2.0)]
     hull(b, lip + [(UP, H * .93)] + FLOOR, earth((cx, cz), 1, hole), lambda n: n[1] > .1)
+    clods = m.part("clods")
+    clods.lod = "near"
     for i in range(5):                                      # clods round about
         a, q = math.tau * (i * .39 + .1), R * (.86 + .1 * (i % 3))
         c, r = (cx + q * math.sin(a), 1, cz + q * math.cos(a)), 2.4 * size + 1.1 * (i % 2)
-        hull(b, around(c, (r * 1.2, r, r), [unit((.2, 1, .1))] + ring(4, 12, .3 + i * .21)) + FLOOR, earth((cx, cz), 5 + i), lambda n: n[1] > .1)
+        hull(clods, around(c, (r * 1.2, r, r), [unit((.2, 1, .1))] + ring(4, 12, .3 + i * .21)) + FLOOR, earth((cx, cz), 5 + i), lambda n: n[1] > .1)
     turn = m.part("turn", anim=anim("swing", (cx, 0, cz), (0, -1, 0), "aim", scale=360))
     pts = [((cx, y, cz + z), r) for y, z, r in line]
-    names, up, turned = [], turn.name, 0 if sides == 6 else .5
+    names, spread, up, turned = [], [], turn.name, 0 if sides == 6 else .5
     for i, ((p, r), (q, r1)) in enumerate(zip(pts, pts[1:])):
         d = unit(minus(q, p))
         belly = (0, d[2], -d[1]) if d[1] > 0 else (0, d[2], -d[1])
@@ -117,6 +119,7 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
                 c0, c1 = plus(p, (s * r * .7, 0, 0)), plus(q, (s * r1 * .7, 0, 0))
                 edge = [plus(plus(c0, minus(c1, c0), a), (s * w * hood[1], 0, 0)) for a, w in ((-.3, 0), (-.02, .62), (.3, .95), (.62, 1), (.92, .72), (1.15, 0))]
                 facet(part, edge, _hood(c0, c1, belly), belly, both=True)
+                spread.append((edge, _hood(c0, c1, belly), belly))
     # the head: a funnel of lip round a throat
     (q, r), (rim, out) = pts[-1], mouth
     d = unit((0, -.3, -1))
@@ -155,7 +158,9 @@ def worm(name, fp, *, mound, height, line, mouth, sides=8, rings=6.0, fins=(), h
         limb(f, (stem[i][0], -2, stem[i][2]) if i == 0 else plus(stem[i], dd, -rs[i] * .3), stem[i + 1], rs[i], rs[i + 1], slick(stem[i], stem[i + 1], (0, dd[2], -dd[1]), rings=rings), n=5, across=EAST)
     limb(f, plus(q, d, -r * .8), c, r, rim, slick(q, c, DOWN, .2, s=8), n=6, across=EAST)
     facet(f, [plus(c, (math.sin(a) * rim * 1.12, math.cos(a) * rim * 1.12, 0)) for a in (math.tau * (i + .5) / 6 for i in range(6))], inner, d)
-    trim = [p for p in m.parts if p.lod == "near" and p.name != "neck"]
+    for edge, skin, belly in spread:                        # by its hood it is known from far away
+        facet(f, [edge[i] for i in (0, 2, 3, 5)], skin, belly, both=True)
+    trim = [p for p in m.parts if p.lod == "near" and p.name not in ("neck", "clods")]
     if fins or crown:
         cast(f, trim, PALETTE, "side", cx)
     return m
@@ -286,21 +291,28 @@ def biter_nest():
     lobes(m, [(20, 40, 30, 27, .95), (68, 42, 38, 23, 1.05), (118, 38, 28, 28, .8), (165, 41, 36, 24, 1.0), (212, 38, 30, 27, .85), (258, 42, 40, 22, 1.1), (305, 39, 29, 26, .9)], 40,
           lambda c, r, s: flesh(c, r, s, .1, low=1.6), [UP] + ring(8, 45) + ring(8, 4))
     k = m.part("crown", anim=anim("slide", (0, 0, 0), UP, "work", scale=4, rate=.35, wave="tri"))
+    k.lod = "near"
+    far = m.part("far")
+    far.lod = "far"
     hull(k, around((78, 100, 78), (30, 22, 29), [UP] + ring(8, 48) + ring(8, 8) + ring(8, -40), 2.1), flesh((78, 78), 30, 33, .3), lambda n: n[1] > -.8)
     for p, q, r0, r1, deep in (((77, 112, 76), (73, 154, 71), 14, 8.5, 12), ((95, 106, 88), (106, 131, 97), 8, 5, 0), ((64, 106, 94), (54, 128, 106), 8, 5, 0), ((60, 108, 66), (47, 134, 55), 8, 5.5, 0), ((97, 106, 66), (110, 126, 54), 7, 4.6, 0)):
         chimney(k, p, q, r0, r1, deep=deep or None, n=7 if deep else 5)
     # tusks: horn that it grows out of the ground round itself, the wall that a biter comes from
+    wall = m.part("wall")
+    wall.lod = "near"
     for i, (deg, h, lean) in enumerate(((44, 74, 0), (93, 60, 4), (140, 80, -3), (188, 58, 3), (236, 76, 0), (283, 62, -4), (333, 70, 3))):
         a = math.radians(deg)
         at = lambda r, y, w=0: (C[0] + r * math.sin(a + w), y, C[1] + r * math.cos(a + w))      # noqa: E731
         p, q, s = at(74, -3), at(80, h * .52, lean / 100), at(58, h * 1.12, lean / 50)
-        limb(b, p, q, 8.5, 6.2, tusk(p, s), n=4, flat=1.2)
-        limb(b, plus(q, minus(q, p), .02), s, 6.4, .5, tusk(p, s), n=4, flat=1.2)
+        limb(wall, p, q, 8.5, 6.2, tusk(p, s), n=4, flat=1.2)
+        limb(wall, plus(q, minus(q, p), .02), s, 6.4, .5, tusk(p, s), n=4, flat=1.2)
+        limb(far, p, q, 8.5, 6.2, tusk(p, s), n=3)
+        limb(far, q, s, 6.2, .5, tusk(p, s), n=3)
     for deg in (0, 115, 262):
-        burrow(b, math.radians(deg), 66, 15, 19)
-    f = m.part("far")
-    f.lod = "far"
-    hull(f, around((80, 34, 81), (62, 62, 61), [UP] + ring(8, 45) + ring(8, 0), 2.1) + FLOOR, flesh((80, 81), 60, 21, 0, low=1.2), lambda n: n[1] > -.5)
+        burrow(wall, math.radians(deg), 66, 15, 19)
+    hull(far, around((78, 100, 78), (30, 22, 29), ring(6, 40) + ring(6, -20), 2.1) + [(UP, 118), (DOWN, -84)], flesh((78, 78), 30, 33, .3), lambda n: n[1] > -.8)
+    limb(far, (77, 110, 76), (73, 154, 71), 14, 9.5, lambda p, n, e: nine("nestbone" if p[1] > 146 else "hide", .8 * lit(n) - .6), n=5, end=True)
+    hull(far, around((80, 40, 81), (60, 58, 59), [UP] + ring(8, 45) + ring(8, 0), 2.1) + FLOOR, flesh((80, 81), 60, 21, 0, low=1.2), lambda n: n[1] > -.5)
     return m
 
 
@@ -359,7 +371,7 @@ def spitter_nest():
         p.lod = "near"
     f = m.part("far")
     f.lod = "far"
-    hull(f, around((80, 14, 80), (68, 34, 68), [UP] + ring(7, 40), 2.3) + FLOOR, clay(C, 60, 0, 61, -.6), lambda n: n[1] > -.5)
+    hull(f, around((80, 14, 80), (62, 30, 62), [UP] + ring(7, 48) + ring(7, 8), 2.3) + FLOOR, clay(C, 60, 0, 61, -.6), lambda n: n[1] > -.5)
     for i, (c, r, tall, y, d, mouth, big) in enumerate(far):
         limb(f, plus(c, d, -tall * .3), plus(c, d, tall * .95), r, r * .55, clay((c[0], c[2]), r, 0, 70 + 5 * i, -.1), n=6 if big else 4)
         limb(f, plus(c, d, tall * .95), plus(c, d, tall * .75 + r * .62), r * .55, mouth * 1.35, lambda p, n, e: tone("slate skin", .5 * lit(n) - .3), n=6 if big else 4, end=True)
