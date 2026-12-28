@@ -213,7 +213,8 @@ impl World {
         }
         // One that has its fill by now is brought what is in the hand, no more.
         let begun = goal == 0 && self.inserter_begun(&h);
-        if begun && (h.count >= h.size || self.now >= h.job.end) {
+        let patient = h.is_patient();
+        if begun && (h.count >= h.size || !patient && self.now >= h.job.end) {
             self.inserters.hunts[i].lane = NO_LANE;
             return self.inserter_swing(i, ToDrop, at);
         }
@@ -263,7 +264,7 @@ impl World {
                 }
             }
         }
-        if target.is_none() && wanting && h.count > 0 && self.now >= h.job.end {
+        if target.is_none() && wanting && h.count > 0 && !patient && self.now >= h.job.end {
             self.inserters.hunts[i] = u;
             return self.inserter_swing(i, ToDrop, at);
         }
@@ -315,12 +316,12 @@ impl World {
         // At home with nothing to go after.
         self.inserter_working(i, false);
         if !wanting {
-            if begun {
+            if begun && !patient {
                 self.inserter_look_in(i, (h.job.end - self.now) as u32);
             }
             return self.inserter_wait_target(&h);
         }
-        let mut soonest = if h.count > 0 { h.job.end.saturating_sub(self.now) as u32 } else { u32::MAX };
+        let mut soonest = if h.count > 0 && !patient { h.job.end.saturating_sub(self.now) as u32 } else { u32::MAX };
         let mut waits = h.waits;
         for k in (0..2).filter(|k| h.lanes & 1 << k != 0) {
             let net = &mut self.belts[s].net;

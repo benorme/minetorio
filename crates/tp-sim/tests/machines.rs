@@ -176,6 +176,62 @@ fn a_patient_arm_leaves_with_a_full_hand_only() {
     assert!(got.len() >= 5 && got.iter().all(|&n| n == 5), "{got:?}");
 }
 
+#[test]
+fn a_patient_arm_waits_over_a_belt_too() {
+    let mut d = belt_line(12);
+    d.build("bin", 1, -1);
+    d.build("claw-slow", 1, 0);
+    d.build_dir("claw-patient", 8, 0, Dir::S);
+    d.build("bin", 8, -1);
+    d.run(1);
+    let (from, to) = (d.at(1, -1), d.at(8, -1));
+    d.put(from, role::MAIN, "ratchet", 13);
+    for _ in 0..3000 {
+        d.run(1);
+        assert_eq!(d.count(to, role::MAIN, "ratchet") % 5, 0);
+    }
+    assert_eq!(d.count(to, role::MAIN, "ratchet"), 10);
+    // Three are in the hand and stay there; more of them set it going again.
+    d.put(from, role::MAIN, "ratchet", 2);
+    d.run(600);
+    assert_eq!(d.count(to, role::MAIN, "ratchet"), 15);
+}
+
+/// Onto a belt it lays its hand, and keeps in it what is left of the source if
+/// that does not fill it. With piles on the belt it takes whole piles only.
+#[test]
+fn a_patient_arm_lays_full_hands_on_a_belt() {
+    let mut d = belt_line(20);
+    d.build("bin", 1, -1);
+    d.build("claw-patient", 1, 0);
+    d.build("study", 12, 5);
+    d.run(1);
+    let (bin, arm, study) = (d.at(1, -1), d.at(1, 0), d.at(12, 5));
+    let held = |d: &Driver| d.world.arm(arm).unwrap().held.count;
+    d.put(bin, role::MAIN, "ratchet", 7);
+    d.run(600);
+    assert_eq!((d.count(bin, role::MAIN, "ratchet"), held(&d)), (0, 2));
+    d.run(1200);
+    assert_eq!(held(&d), 2);
+    // Three more fill it.
+    d.put(bin, role::MAIN, "ratchet", 3);
+    d.run(200);
+    assert_eq!((d.count(bin, role::MAIN, "ratchet"), held(&d)), (0, 0));
+    // Piles of two, and a hand that is held to five: it takes four.
+    let tech = d.world.protos().tech("broad-claws").unwrap();
+    d.act(ActionKind::SetResearch { force: tp_sim::testing::PLAYER, tech, queue: false });
+    d.put(study, role::INPUT, "ratchet", 50);
+    d.act(ActionKind::SetInserter { entity: arm, limit: 5, leave_listed: false, lanes: 0 });
+    d.run(400);
+    d.put(bin, role::MAIN, "ratchet", 20);
+    let mut most = 0;
+    for _ in 0..200 {
+        d.run(1);
+        most = most.max(held(&d));
+    }
+    assert_eq!(most, 4);
+}
+
 /// Lava, or the space around a platform: an arm over it throws its whole hand
 /// away and has room for ever.
 #[test]
@@ -996,7 +1052,7 @@ fn an_arm_brings_what_it_has_begun() {
     }
     d.build("bench-quick", 8, -3);
     // Its hand holds five.
-    d.build_dir("claw-patient", 9, 0, Dir::S);
+    d.build_dir("claw-wide", 9, 0, Dir::S);
     d.run(1);
     let feed = |d: &mut Driver, x: i32, item: &str, n: u32| [-1, 3].map(|y| d.put(d.at(x, y), role::MAIN, item, n));
     let (bench, arm) = (d.at(9, -2), d.at(9, 0));

@@ -57,9 +57,9 @@ const TIMER: u8 = 16;
 const WORKING: u8 = 32;
 /// Look at lane 1 first.
 const RIGHT_FIRST: u8 = 64;
-/// Leaves with a full hand only, between two machines or chests. VERIFY: what
-/// it does at a belt or over bare ground is not recorded; there it goes as any
-/// other arm does.
+/// Leaves with a full hand only, and onto a belt with whole piles. Measured
+/// between chests, from a belt and onto one: three plates were still in its hand
+/// after 2,600 ticks. VERIFY over bare ground, where it goes as any other arm.
 const PATIENT: u8 = 128;
 
 const DROP_BIT: u8 = 1 << token::DROP;
@@ -151,11 +151,11 @@ state_struct! {
 }
 
 impl Hot {
-    /// Whether it waits for a full hand where it stands. Its source is not a
-    /// belt or the ground: those have ways of their own.
+    /// Whether it waits for a full hand where it stands. Not asked of one that
+    /// gathers from the ground.
     #[inline]
     fn is_patient(&self) -> bool {
-        self.flags & (PATIENT | DST_LANE) == PATIENT && self.dst < GROUND
+        self.flags & PATIENT != 0 && (self.flags & DST_LANE != 0 || self.dst < GROUND)
     }
     /// Both ends, as `ground::pile_of` reads them.
     pub(crate) fn ends(&self) -> [u32; 2] {
@@ -631,7 +631,10 @@ impl World {
         if !self.inserters.passes(h.filters, item, q) {
             return 0;
         }
-        if h.flags & DST_LANE != 0 || (GROUND..NOTHING).contains(&h.dst) {
+        if h.flags & DST_LANE != 0 {
+            return if h.flags & PATIENT != 0 { self.inserter_piles(h) } else { h.size as u32 };
+        }
+        if (GROUND..NOTHING).contains(&h.dst) {
             return h.size as u32;
         }
         match self.port_wants(EntityId(h.dst), item, q, h.size as u32) {
@@ -639,6 +642,14 @@ impl World {
             n if h.flags & DST_STORE != 0 || !tune::OVERFILL_MACHINES => n.min(h.size as u32),
             _ => h.size as u32,
         }
+    }
+
+    /// What a patient arm takes for a belt: as many whole piles as its hand holds.
+    /// Measured: four with a hand of five and piles of four. That it is so for
+    /// other sizes is a guess (VERIFY).
+    fn inserter_piles(&self, h: &Hot) -> u32 {
+        let pile = self.inserter_row(h.id).map_or(1, |i| self.inserters.cold[i].belt_stack.max(1));
+        (if h.size >= pile { h.size - h.size % pile } else { h.size }) as u32
     }
 
     /// Whether its target takes what is in the hand but wants no more of it.
