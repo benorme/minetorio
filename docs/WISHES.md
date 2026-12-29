@@ -127,6 +127,23 @@ the owner has played survival.
 | 87 | Seen from the side, the land behind shows through the steam of a steam engine as if there were none | found, not begun |
 | 88 | Steam rises from steam engines that do not run | found, not begun |
 
+## Found by the owner while playing survival in the sixth demo (2026-12-29, midday)
+
+Written down only: "Please just add these and the previous comment to the list." Nothing of it is begun. An ordinary world, survival, with the rules of the owner's save.
+
+| # | Wish | State |
+|---|---|---|
+| 89 | The start lay in a desert, with a big square of green grass round it, surrounded by sand. The square must go, or fit the land round it | cause not looked for yet |
+| 90 | A grass block of that square dug out: **only one block deep, the void right under it**. The sand round it goes far down | cause not looked for yet; probably the same as 89 |
+| 91 | **Survival starts as Factorio does**: with the same few things, and everything else is made by hand from there | not begun |
+| 92 | **Pictures of goods**: whatever Minecraft has itself (coal, iron, copper, wood and so on) shows Minecraft's own picture in every menu; whatever it does not have gets one "styled exactly like a minecraft item" | not begun; the new pictures need the owner's yes by number |
+| 93 | Breaking a belt takes much longer than in Factorio (there a tenth of a second at mining speed 1), and **the belt does not seem to come back** | not begun |
+| 94 | Burner inserters do not seem to feed themselves with coal as in Factorio | not begun; the core is meant to do it (`docs/DESIGN.md` §8, "Fuel"), so first find out why not here |
+| 95 | Burner drills and the like do not show how much of a piece of fuel is used up | not begun |
+| 96 | **Belts look different**: flat on the ground without legs, so not so tall; with sides, because goods of a belt that runs into the side of another clip through that side; visible rollers, over and under which the belt runs, a single belt being a whole loop that grows with each belt added. Arrows: slightly dark yellow for the slowest, slightly dark red for the second, slightly dark light blue for the third, slightly dark green for the fastest. The colours are the owner's own word | not begun; replaces the belts approved before; drawn first, needs the owner's yes by number |
+| 97 | **Making by hand is always open**, as a menu beside the inventory, and the inventory does not move for it | not begun |
+| 98 | The research screen could not be opened. It is on Y and only opens while no other window does; nothing in the game says so. Whether Y failed is not known | not begun; at the least it has to be easy to find, from the inventory too |
+
 ## Found by us, not asked for by the owner
 
 Gaps against the original that the tester and the agents met. They come after the owner's own wishes.
