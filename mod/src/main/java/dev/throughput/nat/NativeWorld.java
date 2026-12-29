@@ -352,6 +352,15 @@ public final class NativeWorld implements AutoCloseable {
 		return Marks.parse(query(MARKS_GUESS, (w, buf, cap) -> lib.queryMarksOf(w, in, ids.length, buf, cap)), known);
 	}
 
+	/**
+	 * Where the entity {@code to} takes a wire of a kind ({@code Layout.WIRE_*}), and what a click there would do if the wire has begun
+	 * at {@code from}, -1 if it has not. Null when there is no such entity.
+	 */
+	public @Nullable WirePlaces queryWiring(int kind, int from, int to) {
+		MemorySegment s = query(64, (w, buf, cap) -> lib.queryWiring(w, kind, from, to, buf, cap));
+		return s.byteSize() == 0 ? null : WirePlaces.parse(s);
+	}
+
 	/** The force a player belongs to, a row of {@link Protos#forces}; -1 when closed or failed. */
 	public int playerForce(int player) {
 		this.lock.readLock().lock();

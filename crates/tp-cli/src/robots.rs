@@ -102,12 +102,14 @@ pub fn watch(mut args: Args) -> Outcome {
             *f.states.entry(format!("{:?}{}", r.state, if r.state == State::Flying && r.count > 0 { "Loaded" } else { "" })).or_default() += 1;
             now.insert(r.robot.0, (r.net, r.key, r.count));
         }
-        let mut brought: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
+        let mut brought: BTreeMap<u32, (u32, u32, BTreeMap<String, [u32; 2]>)> = BTreeMap::new();
         for (id, &(net, key, count)) in carried.iter().filter(|c| c.1 .2 > 0) {
             let left = now.get(id).filter(|n| n.1 == key).map_or(0, |n| n.2);
             if left < count {
                 let b = brought.entry(net.0).or_default();
-                *b = (b.0 + 1, b.1 + count - left);
+                (b.0, b.1) = (b.0 + 1, b.1 + count - left);
+                let of = b.2.entry(w.protos().items.name(key.item().idx()).to_string()).or_default();
+                *of = [of[0] + 1, of[1] + count - left];
             }
         }
         for n in w.logistic_networks() {
@@ -119,11 +121,12 @@ pub fn watch(mut args: Args) -> Outcome {
                     c.total, c.available, f.air, f.loaded, f.empty_battery, states.join(",")
                 )
             };
-            let (trips, items) = brought.get(&n.id.0).copied().unwrap_or_default();
+            let (trips, items, by) = brought.remove(&n.id.0).unwrap_or_default();
+            let by: Vec<_> = by.iter().map(|(item, [t, n])| format!("{item:?}:[{t},{n}]")).collect();
             println!(
-                "{{\"tick\":{},\"force\":{},\"surface\":{:?},\"net\":{},\"cells\":{},\"logistic\":{},\"construction\":{},\"charging\":{},\"to_charge\":{},\"trips\":{trips},\"items\":{items}}}",
+                "{{\"tick\":{},\"force\":{},\"surface\":{:?},\"net\":{},\"cells\":{},\"logistic\":{},\"construction\":{},\"charging\":{},\"to_charge\":{},\"trips\":{trips},\"items\":{items},\"by\":{{{}}}}}",
                 w.now(), n.force.0, w.surface_info(n.surface).map_or("", |s| s.0), n.id.0, n.roboports, kind(&f[0], n.logistic), kind(&f[1], n.construction),
-                n.logistic.charging + n.construction.charging, n.logistic.waiting + n.construction.waiting
+                n.logistic.charging + n.construction.charging, n.logistic.waiting + n.construction.waiting, by.join(",")
             );
         }
         carried = now;

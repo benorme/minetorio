@@ -646,7 +646,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 
 | Tags | Subsystem | In use |
 |---|---|---|
-| 0..39 | world | actions 0..20 and 23, events 0..9, rejects 1..6 |
+| 0..39 | world | actions 0..23, events 0..9, rejects 1..6 |
 | 40..49 | circuits | actions 40..45, event 40 |
 | 50..59 | fluids | action 50, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
@@ -715,7 +715,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 50)
+## 12. C ABI (`tp-ffi`, version 64)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -750,6 +750,7 @@ i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
 i32  tp_query_force(void* w, u32 force, u8* buf, u32 cap)  // research, recipes open to its hands
 i32  tp_query_marks(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_marks_of(void* w, const u32* ids, u32 n, u8* buf, u32 cap)
+i32  tp_query_wiring(void* w, u32 kind, u32 from, u32 to, u8* buf, u32 cap)  // where `to` takes a wire, and what one from `from` would do there
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_player_force(void* w, u16 player)
 i32  tp_query_seen(void* w, u8 force, u16 surface, u8* buf, u32 cap)
@@ -1344,6 +1345,24 @@ bites, not the head behind it. It turns about its place, and its legs walk as it
 made as the models are read, and the first frame of a world draws one of each and one shot, unseen, so
 that no pipeline is made in the middle of a first fight.
 
+**Wires by hand** (`client/Wiring.java`). A key (J) takes a wire in hand, copper first, and each further press the next kind; Q or another
+slot puts it away. It is no item and lies over what is in the slot, as something held for as long as one uses it; the three wire items do the same
+while they are held. What is behind it is then not in the hand for anybody (`Placing.held`, `Flooring.held`): no shape before one builds, no areas, no
+arms, no ore's name, nothing turned or built. What one picks takes the wire's place. A click begins at the end pointed at, the next lays a wire there and goes on from it, or cuts the one
+that is there and lets go, as the original does. Copper laid to a switch lets go too. The same end again and empty ground do nothing; Q lets go of the end,
+and of the wire the next time. What can be where is asked of the core for the pair of ends looked at (`SimClient.wiring`), on the thread
+that reads details, and a click made before the answer waits for it. `WireGuide` draws the ends, the wires of that kind that hang at them,
+the new one, and how far it goes. `Wiring` knows of the camera in one method only (`aim`), so that a map can point at things in
+its own way. What takes red and green was measured for everything one can put down (`World::wire_sides`, `tests/wires.rs` of `tp-import`). Two
+differences are left: a gate has an end of its own, where the wall beside it would have it there, and some twenty rare things take a wire
+that take none there. Wires end where the art says (`attach`: `in_red`, `out_green`, `wire_west` and so on), each colour at its own clamp.
+
+**Three wires side by side** (`Wires.java`). On a pole copper hangs at the tip, red at the arm below it and green lower still, each at an insulator that
+is drawn there; `assets/throughput/wires.json` names these points for the poles, the substation and the switch, in the model's pixels. A pole
+that has a kind's insulators on two opposite sides uses the one that faces the other pole, unless the wire passes the mast anyhow. Red sags deeper than copper and green deeper
+than red, so that from the top they are always in this order: one can tell them apart by the place alone. The colours differ in how light they are,
+green being the lightest. At a machine without clamps red and green end on top of it, a little apart. It is as many corners as before.
+
 **The Alt view.** A key of ours (left Alt, Option on a Mac, to be changed in Minecraft's controls) lays what machines are set
 to over the picture, and takes it away again. It is the client's own and reaches the server in no way.
 
@@ -1497,6 +1516,13 @@ logistic chests when their network's contents change. A condition that flips act
 tick. It can stop arms, crafters, drills, pumps, belts, lamps, speakers, switches, train stops
 and rail signals. Signals can also set an arm's filters and hand size and a splitter's
 priorities.
+
+**By hand** (`wire_view.rs`). `World::wire_places` says at which part of its tiles an entity takes a wire of a kind: a combinator
+takes in at its back half and gives out at its front, a power switch has a left and a right for copper, everything else is one
+place. `World::wire_between` says of two such ends whether a wire can be there, is there or would be too long. It is the rule
+the actions go by, asked and not done, so what a player is shown is what happens; a test puts every end to every other. Wires are asked
+for as laid or as cut, never as the other way round, and saying what is so already is no error: two players who click the same ends
+in one tick end with the same wire. A wire that is refused leaves nothing behind.
 
 **Open differences**
 
@@ -1846,11 +1872,12 @@ thread and machine it is asked for. Method and numbers are our own, fitted to ma
 (`exporter/survey_maps.sh`, `exporter/survey.py`). Of the original's files it has the names of ores, grounds, trees, rocks and
 nests, to find them among the prototypes, and no number.
 
-- **Height** is a sum of eight waves of hills, 1300 to 9 tiles wide; what is below zero is water. Around the start it is raised, and
-  a pond is put 70 tiles off.
+- **Height** is a sum of eight waves of hills, 1300 to 9 tiles wide; what is below zero is water. Around the start it is raised,
+  as high as far as 220 tiles, and from there to 530 less and less; no lake comes nearer than 220. A pond is put 74 to 81 tiles off.
 - **Ore**: at most one patch of a kind to a square of 300 tiles, uranium 816. A patch is a cone, as steep everywhere up to 2150
   tiles from the start and steeper with the distance from there on, with a ragged rim; its width grows with `r / (r + 130)`. One
-  each of iron, copper, coal and stone near the start. `chunk` and `patches` know nothing of water; whoever uses them does.
+  each of iron, copper, coal and stone near the start, rounder than the others: its middle 40 tiles off or more, mostly little more
+  and seldom over 100 (the nearer of two throws). `chunk` and `patches` know nothing of water; whoever uses them does.
   **Wells** are strewn over their field: one anywhere in so many of the squares of 4 tiles, and where two pumpjacks, 3 tiles wide,
   would stand in each other, one of the two.
 - **Ground** by two more fields: how wet it is, and red or sand where it is dry. **Woods** by one of their own and how wet it is.
@@ -1870,6 +1897,66 @@ manifest). Without them it is our own: twenty minutes, dusk 27 % after noon, dar
 **Measured** (ten usual maps of 3200 by 3200 tiles of the original against 24 of ours): 134 of 187 figures within a tenth; 13
 are further off than chance explains, among them fewer (0.85) and more even lakes, more copper and oil between 600 and 1000 tiles, and
 now and then a second field of stone near the start. Halved and doubled settings change ours as they change the original's, but for cliffs, which
-follow the water less. `much_the_same_as_measured` holds the main ones. A chunk of 32 by 32 tiles takes 0.15 to 0.2 ms.
+follow the water less. `much_the_same_as_measured` holds the main ones.
 
-A change to any of these numbers leaves a seam in every world begun before it.
+**The start, measured** (60 usual maps of the original against 400 of ours, `examples/starts.rs`; tiles, the mean and how much single maps differ):
+
+| | middle, original | ours | tiles, original | ours | thousand ore, original | ours |
+|---|---|---|---|---|---|---|
+| iron | 61 ± 14 | 59 ± 16 | 741 ± 127 | 721 ± 114 | 391 ± 103 | 378 ± 97 |
+| copper | 61 ± 17 | 61 ± 16 | 408 ± 75 | 402 ± 68 | 299 ± 83 | 297 ± 83 |
+| coal | 59 ± 17 | 57 ± 13 | 332 ± 53 | 330 ± 58 | 294 ± 87 | 284 ± 92 |
+| stone | 64 ± 18 | 64 ± 18 | 201 ± 40 | 201 ± 44 | 139 ± 42 | 138 ± 52 |
+| the pond | 75 ± 4 | 76 ± 3 | 1896 ± 352 | 1952 ± 224 | | |
+
+The nearest edge of any of the four lies 34 ± 6 tiles off in the original, the nearest water 50 ± 5. `one_begins_as_measured` holds this.
+Around it, ring by ring (`examples/rings.rs`, 200 of ours; the original as far as 400 tiles from the 60 maps, water and what lies beyond from 30):
+
+| tiles from the start | 150 to 250 | to 350 | to 450 | to 600 | to 800 | to 1000 | to 1300 | to 1536 |
+|---|---|---|---|---|---|---|---|---|
+| under water, original | 0.2 % | 1.1 | 6.7 | 21.7 | 27.7 | 25.5 | 28.1 | 25.9 |
+| ours | 0.2 % | 1.9 | 7.2 | 21.2 | 25.4 | 26.3 | 26.5 | 26.6 |
+
+| nearer than | 200 tiles | 250 | 300 | 350 | 400 |
+|---|---|---|---|---|---|
+| uranium, of 100 maps, original | 5 | 12 | 27 | 38 | 43 |
+| ours | 4 | 14 | 22 | 34 | 50 |
+| oil, original | 13 | 23 | 47 | 62 | 73 |
+| ours | 6 | 24 | 42 | 58 | 72 |
+
+Fields there are as many as further out, or more, and smaller the nearer they are. A chunk of 32 by 32 tiles takes 0.15 to 0.2 ms.
+
+**Generations.** Land made with other numbers does not fit what is there already: a lake half opened would go on with another shore.
+So each set of numbers is kept, a row for each in the tables of `ore.rs`, `water.rs` and `ground.rs`, and a world goes on with those it
+was begun with (`Settings::generation`, up to `NEWEST`). Flat land keeps it with its generator (`FactoryLand.Plenty`), the core with each
+surface's settings, and a world with fields of ore in Minecraft's own land in its `world.json` (`WorldKind.land`); each that does not say
+is of generation 0. Whoever changes a number adds a row, raises `NEWEST`, `LAND_NEWEST` and the one in `factory.json`, and writes
+down its checksums in `tests/generations.rs`: a row that worlds were made with never changes again. A world of a generation yet to come is not opened. Stored worlds have it
+from the form `LAND` on; an older one is read as generation 0, and `older/survival/meadow.tps`, which the fourth demo wrote, shows that its land goes on.
+
+## 25. Floors and made ground (`tp-sim/src/floors.rs`)
+
+There are two sorts. *Made ground*, such as a filled lake, lies on what the map had there. A *floor*, such as
+paving, lies on that or on made ground. So under a tile there are at most two more; they are kept per chunk, only
+where something was laid. What an item lays, on what, what one gets back and which way round comes next are read
+from the prototypes (`FloorProtos`).
+
+- `LayFloor` (21) names an item and up to 1,024 tiles. The host has taken one item for each. Tiles it does not go on
+  are left out and their items given back; it is refused only if it goes on none. A new floor takes the place of the
+  old one, whose item goes back to whoever laid the new.
+- `TakeFloor` (22) takes the uppermost thing laid off each tile and gives its item. Ground of the map never comes up.
+- Both are refused where something stands or lies that the other ground would not bear. Fish give way: they are gone
+  when their water is filled.
+- A tile does not remember the quality of its item: it comes back in the ordinary one.
+
+**In the mod** (`Flooring`) the button that uses lays and the one that breaks takes up, both tile by tile without gaps
+while they are held, however fast the mouse goes. To take up one needs a floor or a pickaxe in hand. R leans stripes the other
+way, and the pick key gives the item of the floor pointed at. The outline shows what a click does, and nothing where it would do nothing.
+In Creative laying is free. The reach is that for machines.
+In space there is no block to point at beside a platform, so the crosshair goes by the platform's own level; a tile must touch the platform.
+
+Ground made in a lake stands on firm ground, and the bed slopes off from it under the water (`Bed`), as deep as the way to the
+shore is far. Dug out again the lake is as deep as before. A column of the bed that is not just what the land was made with
+has been built or dug in by somebody and stays as it is.
+
+Only on the core's own ground. In an ordinary world the ground is Minecraft's, and the item says so.

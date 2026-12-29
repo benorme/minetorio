@@ -90,6 +90,16 @@ impl Dial {
     }
 }
 
+/// The land's numbers change now and then, and a world begun with some goes on
+/// with them, or what is new in it would not fit what is there. So each set is
+/// kept: this is the newest, for worlds that begin.
+///
+/// 0: what worlds have that do not say, those of the fourth demo and before.
+/// 1: held to more maps of the original: the start, lakes, oil, uranium.
+pub const NEWEST: u16 = 1;
+/// How many there are, for the tables.
+const GENERATIONS: usize = NEWEST as usize + 1;
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Settings {
     pub seed: u64,
@@ -103,34 +113,43 @@ pub struct Settings {
     pub trees: Dial,
     pub cliffs: Dial,
     pub nests: Dial,
+    /// Whose numbers it is made with, up to [`NEWEST`].
+    pub generation: u16,
 }
 
 impl Settings {
     /// Bytes across the C ABI.
-    pub const BYTES: usize = 8 + 10 * 6 + 6 * 2;
+    pub const BYTES: usize = Self::BYTES_AT_FIRST + 2;
+    /// As they were before there were generations.
+    pub const BYTES_AT_FIRST: usize = 8 + 10 * 6 + 6 * 2;
 
     pub fn usual(seed: u64) -> Settings {
         let d = Dial::USUAL;
-        Settings { seed, ores: [d; 6], least: [0; 6], water: d, trees: d, cliffs: d, nests: d }
+        Settings { seed, ores: [d; 6], least: [0; 6], water: d, trees: d, cliffs: d, nests: d, generation: NEWEST }
     }
     /// As [`Settings::read`] takes it.
     pub fn write(&self) -> [u8; Self::BYTES] {
         let mut out = [0; Self::BYTES];
         out[..8].copy_from_slice(&self.seed.to_le_bytes());
         let dials = self.ores.iter().chain([&self.water, &self.trees, &self.cliffs, &self.nests]);
-        let halves = dials.flat_map(|d| [d.frequency, d.size, d.richness]).chain(self.least);
+        let halves = dials.flat_map(|d| [d.frequency, d.size, d.richness]).chain(self.least).chain([self.generation]);
         out[8..].chunks_exact_mut(2).zip(halves).for_each(|(to, v)| to.copy_from_slice(&v.to_le_bytes()));
         out
     }
     /// The seed, then the dials in the order of the fields, each as its three
-    /// numbers, then `least`; little-endian. `None` if it is of another length.
+    /// numbers, then `least` and `generation`; little-endian. Without the last it is
+    /// of the first. `None` if it is of another length, or of a generation yet to come.
     pub fn read(b: &[u8]) -> Option<Settings> {
-        if b.len() != Self::BYTES {
+        if b.len() != Self::BYTES && b.len() != Self::BYTES_AT_FIRST {
             return None;
         }
         let half = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
         let dial = |k: usize| Dial { frequency: half(8 + k * 6), size: half(10 + k * 6), richness: half(12 + k * 6) };
         let seed = u64::from_le_bytes(b[..8].try_into().ok()?);
-        Some(Settings { seed, ores: std::array::from_fn(dial), least: std::array::from_fn(|k| half(68 + k * 2)), water: dial(6), trees: dial(7), cliffs: dial(8), nests: dial(9) })
+        let generation = if b.len() == Self::BYTES { half(Self::BYTES_AT_FIRST) } else { 0 };
+        if generation > NEWEST {
+            return None;
+        }
+        Some(Settings { seed, ores: std::array::from_fn(dial), least: std::array::from_fn(|k| half(68 + k * 2)), water: dial(6), trees: dial(7), cliffs: dial(8), nests: dial(9), generation })
     }
 }

@@ -76,6 +76,14 @@ public final class Bodies {
 		return null;
 	}
 
+	/** Whether somebody is in the ground of a tile, as in a lake or a hole, and would be buried if it were filled. What lives in water does not count. */
+	public static boolean buried(Level level, int tileX, int tileZ) {
+		int x = Scale.block(tileX);
+		int z = Scale.block(tileZ);
+		AABB in = new AABB(x, Terrain.SOIL_Y, z, x + Scale.BLOCKS_PER_TILE, Surfaces.PART_Y - STEP, z + Scale.BLOCKS_PER_TILE);
+		return !level.getEntitiesOfClass(LivingEntity.class, in, b -> !b.isSpectator() && !b.isPassenger() && !b.canBreatheUnderwater()).isEmpty();
+	}
+
 	/** Sets out whoever is where a machine has just been built, by a player or by a robot. Where nobody is, no animal is looked for. */
 	public static void setOut(ServerLevel level, int y, ChunkData.Entity e, Protos.EntityProto p) {
 		if (level.players().isEmpty()) {

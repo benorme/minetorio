@@ -1101,3 +1101,32 @@ fn a_platform_has_one_grid() {
     };
     assert_eq!(make(true), make(false));
 }
+
+#[test]
+fn a_platform_grows_at_its_edge_and_shrinks_again() {
+    use tp_sim::floors::{Floor, Lays};
+    let mut p = st::protos();
+    let (deck, item) = (p.tile("zz-deck").unwrap(), p.item("ratchet").unwrap());
+    p.extra.floors.lays.insert(item, Lays { tile: deck, on: vec![deck], space: true });
+    p.extra.floors.made.insert(deck, Floor { item, count: 1, ground: true, next: deck });
+    let mut d = yard(p);
+    let (p, _) = platform(&mut d, HOME);
+    let s = d.world.platform(p).unwrap().view.surface;
+    let mass = d.world.platform(p).unwrap().view.mass;
+    d.events();
+    let out: Vec<Pos> = (0..12).map(|i| Pos::new(20 + i % 4, i / 4)).collect();
+    d.act(ActionKind::LayFloor { surface: s, item, quality: Q, turns: 0, tiles: out.clone() });
+    d.run(1);
+    let back = |d: &mut Driver| d.events().iter().filter_map(|e| if let Event::GiveItems { stack, .. } = e { Some(stack.count) } else { None }).sum::<u32>();
+    let tiles = |d: &Driver| (0..12).map(|i| d.world.surface(s).unwrap().tile(20 + i % 4, i / 4)).collect::<Vec<_>>();
+    assert_eq!((tiles(&d), back(&mut d)), (vec![deck; 12], 0));
+    assert!(d.world.platform(p).unwrap().view.mass > mass, "it weighs more");
+    put(&mut d, s, "sunplate", 20, 0, Dir::N);
+    d.act(ActionKind::TakeFloor { surface: s, tiles: vec![out[3]] });
+    d.run(1);
+    assert_eq!((tiles(&d)[3], back(&mut d)), (TileId::NONE, 1));
+    // Not from under what stands on it.
+    d.act(ActionKind::TakeFloor { surface: s, tiles: vec![out[0]] });
+    d.run(1);
+    assert_eq!((tiles(&d)[0], back(&mut d)), (deck, 0));
+}

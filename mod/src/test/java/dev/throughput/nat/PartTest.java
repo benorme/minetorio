@@ -119,6 +119,30 @@ class PartTest {
 		}
 	}
 
+	/** In {@code circuits.tps} each is wired in red to the one before it, three tiles apart. */
+	@Test
+	void whereAWireGoes() throws Exception {
+		try (NativeWorld w = open("circuits.tps")) {
+			WirePlaces two = w.queryWiring(Layout.WIRE_RED, -1, 1);
+			assertEquals(List.of(0, 1), two.places().stream().map(WirePlaces.Place::side).toList());
+			assertEquals(0, two.at(3.5, 1.9).side());
+			assertEquals(1, two.at(3.5, 0.1).side());
+			assertEquals(1, two.at(3.5, -5).side());
+
+			WirePlaces red = w.queryWiring(Layout.WIRE_RED, 0, 1);
+			assertEquals(9 * Layout.FX, red.toRest());
+			assertEquals(Layout.WIRING_THERE, red.side(0).from(0));
+			assertEquals(Layout.WIRING_FREE, red.side(1).from(0));
+			assertEquals(Layout.WIRING_FAR, w.queryWiring(Layout.WIRE_RED, 0, 8).side(0).from(0));
+			assertNull(w.queryWiring(Layout.WIRE_COPPER, -1, 4).at(12.5, 0.5));
+			assertNull(w.queryWiring(Layout.WIRE_RED, -1, 999));
+
+			// As a second click does it, whichever end is named first.
+			push(w, Action.wireSignal(new Action.WireEnd(1, 0), new Action.WireEnd(0, 0), false, false));
+			assertEquals(Layout.WIRING_FREE, w.queryWiring(Layout.WIRE_RED, 0, 1).side(0).from(0));
+		}
+	}
+
 	@Test
 	void trainsStopsAndSignals() throws Exception {
 		try (NativeWorld w = open("rail.tps")) {

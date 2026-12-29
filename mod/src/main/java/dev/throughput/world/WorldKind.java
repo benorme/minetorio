@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import dev.throughput.Throughput;
 import dev.throughput.mixin.SettingsAccessor;
+import dev.throughput.nat.Layout;
 import dev.throughput.sim.SimHost;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,8 +30,10 @@ import org.jspecify.annotations.Nullable;
  * @param save of a copy, what the save in Factorio is called
  * @param played of a copy, when it was last played there as it was copied, in milliseconds
  * @param copied of a copy, when that was done, in milliseconds
+ * @param land of one with fields of ore, the generation of the land's numbers they are laid with; one that does not say was begun
+ *             before there were any, and has 0. Flat land keeps its own with its generator.
  */
-public record WorldKind(Kind kind, @Nullable String save, long played, long copied) {
+public record WorldKind(Kind kind, @Nullable String save, long played, long copied, int land) {
 	public enum Kind {
 		/** A copy of a factory from Factorio. */
 		SAVE,
@@ -42,7 +45,7 @@ public record WorldKind(Kind kind, @Nullable String save, long played, long copi
 		PLAIN
 	}
 
-	public static final WorldKind PLAIN = new WorldKind(Kind.PLAIN, null, 0, 0);
+	public static final WorldKind PLAIN = new WorldKind(Kind.PLAIN, null, 0, 0, 0);
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
 	/** Of the world that is running. */
@@ -53,7 +56,7 @@ public record WorldKind(Kind kind, @Nullable String save, long played, long copi
 	private static volatile @Nullable WorldKind next;
 
 	public static WorldKind of(Kind kind) {
-		return new WorldKind(kind, null, 0, 0);
+		return new WorldKind(kind, null, 0, 0, kind == Kind.FIELDS ? Layout.LAND_NEWEST : 0);
 	}
 
 	private static Path file(Path world) {
@@ -131,6 +134,11 @@ public record WorldKind(Kind kind, @Nullable String save, long played, long copi
 		}
 
 		now = said != null ? said : read(world);
+
+		if (now.land < 0 || now.land > Layout.LAND_NEWEST) {
+			// Its fields would go on elsewhere than they began.
+			throw new IllegalStateException("This world was made with a later version of Throughput, which this one cannot go on with");
+		}
 	}
 
 	/** Once the factory is there: in a copy of one, whoever comes for the first time stands in it, and so do those who die without a bed. */
@@ -151,7 +159,7 @@ public record WorldKind(Kind kind, @Nullable String save, long played, long copi
 	}
 
 	/** The kind of world, among Minecraft's own, that has fields of ore. */
-	public static final Identifier FIELDS = Throughput.id("ore_fields");
+	public static final Identifier FIELDS = Identifier.fromNamespaceAndPath(Throughput.MOD_ID, "ore_fields");
 
 	/** The world that is running. */
 	public static WorldKind now() {

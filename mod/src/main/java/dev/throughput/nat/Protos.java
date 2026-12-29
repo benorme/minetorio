@@ -5,6 +5,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -16,18 +17,19 @@ import org.jspecify.annotations.Nullable;
 /** The core's prototype tables, read once per world. Row index is the id. */
 public final class Protos {
 	/** {@code art} is what it is drawn as if somebody put it down, or null if it is natural: see {@link Laid}. */
-	public record TileProto(String name, int ground, @Nullable String art, long mask) {
+	/** {@code item} is what one gets for taking it up, -1 if nobody has laid it; on a {@code base} there can be a floor as well; {@code next} is it turned. */
+	public record TileProto(String name, int ground, @Nullable String art, long mask, int item, boolean base, int next) {
 		public TileProto(String name, int ground, @Nullable String art) {
-			this(name, ground, art, 0);
-		}
-
-		TileProto(String name, int ground, long mask) {
-			this(name, ground, Laid.art(name), mask);
+			this(name, ground, art, 0, -1, false, -1);
 		}
 	}
 
-	/** {@code places} is the entity it builds, or -1. */
-	public record ItemProto(String name, int stackSize, int places, int flags) {
+	/** {@code places} is the entity it builds, or -1; {@code lays} the tile it lays, or -1, and {@code on} the tiles that bear it, {@link Layout#TILE_NONE} for open space. */
+	public record ItemProto(String name, int stackSize, int places, int flags, int lays, BitSet on) {
+		public ItemProto(String name, int stackSize, int places, int flags) {
+			this(name, stackSize, places, flags, -1, new BitSet());
+		}
+
 		public boolean is(int flag) {
 			return (this.flags & flag) != 0;
 		}
@@ -205,8 +207,9 @@ public final class Protos {
 	public final int baseQuality;
 
 	public Protos(NativeWorld w) {
-		this.tiles = rows(w.protoTable(Layout.TABLE_TILES), (n, s) -> new TileProto(n, u8(s, 0), mask(s, 1)));
-		this.items = rows(w.protoTable(Layout.TABLE_ITEMS), (n, s) -> new ItemProto(n, s.get(Layout.I32, 0), id16(s, 4), u8(s, 6)));
+		this.tiles = rows(w.protoTable(Layout.TABLE_TILES), (n, s) -> s.byteSize() < 14 ? new TileProto(n, u8(s, 0), Laid.art(n), mask(s, 1), -1, false, -1)
+				: new TileProto(n, u8(s, 0), Laid.art(n), mask(s, 1), id16(s, 9), u8(s, 11) != 0, id16(s, 12)));
+		this.items = rows(w.protoTable(Layout.TABLE_ITEMS), (n, s) -> new ItemProto(n, s.get(Layout.I32, 0), id16(s, 4), u8(s, 6), s.byteSize() < 11 ? -1 : id16(s, 7), on(s)));
 		this.entities = rows(w.protoTable(Layout.TABLE_ENTITIES), (n, s) -> new EntityProto(n, u8(s, 0), u8(s, 1), u8(s, 2), u8(s, 3), u8(s, 4),
 				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16)), mask(s, 18),
 				s.byteSize() < 28 ? 0 : Short.toUnsignedInt(s.get(Layout.U16, 26)),
@@ -256,6 +259,16 @@ public final class Protos {
 	private static int id16(MemorySegment s, long o) {
 		int id = Short.toUnsignedInt(s.get(Layout.U16, o));
 		return id == 0xFFFF ? -1 : id;
+	}
+
+	private static BitSet on(MemorySegment s) {
+		BitSet out = new BitSet();
+
+		for (int i = s.byteSize() < 11 ? 0 : Short.toUnsignedInt(s.get(Layout.U16, 9)); i > 0; i--) {
+			out.set(Short.toUnsignedInt(s.get(Layout.U16, 9 + i * 2L)));
+		}
+
+		return out;
 	}
 
 	private static RecipeProto recipe(String name, MemorySegment s) {
@@ -387,6 +400,23 @@ public final class Protos {
 
 	public @Nullable ItemProto item(int id) {
 		return id >= 0 && id < this.items.size() ? this.items.get(id) : null;
+	}
+
+	/** The tile an item lays, turned so many times, or -1. */
+	public int laid(int item, int turns) {
+		int t = item(item) == null ? -1 : item(item).lays();
+
+		for (int i = 0; t >= 0 && i < (turns & 15); i++) {
+			t = this.tiles.get(t).next();
+		}
+
+		return t;
+	}
+
+	/** Whether an item's floor can be laid on a tile and makes a difference. Open space round a platform has no tile. */
+	public boolean goesOn(int item, int turns, int tile, boolean space) {
+		int t = laid(item, turns);
+		return t >= 0 && t != tile && (space || tile != Layout.TILE_NONE) && item(item).on().get(tile);
 	}
 
 	/** Tiles along the longest side of the largest entity. */

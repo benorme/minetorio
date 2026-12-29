@@ -29,18 +29,22 @@ end
 
 -- What a robot of the last sample has put down since, whether it still flies or is home.
 local function unload(before, seen)
-  local trips, items = {}, {}
+  local trips, items, by = {}, {}, {}
   for id, was in pairs(before) do
     if was[1] then
       local now = seen[id]
       if not now or now[1] ~= was[1] or now[2] < was[2] then
         local net = was.net
         trips[net] = (trips[net] or 0) + 1
-        items[net] = (items[net] or 0) + was[2] - (now and now[1] == was[1] and now[2] or 0)
+        local n = was[2] - (now and now[1] == was[1] and now[2] or 0)
+        items[net] = (items[net] or 0) + n
+        by[net] = by[net] or {}
+        local of = by[net][was[1]] or {0, 0}
+        by[net][was[1]] = {of[1] + 1, of[2] + n}
       end
     end
   end
-  return trips, items
+  return trips, items, by
 end
 
 function robots.sample(put)
@@ -68,9 +72,10 @@ function robots.sample(put)
       end
     end
   end
-  local trips, items = unload(carried, seen)
+  local trips, items, by = unload(carried, seen)
   for _, row in ipairs(rows) do
-    row.trips, row.items = trips[row.net] or 0, items[row.net] or 0
+    -- `by`: the same for each kind of item, trips and pieces.
+    row.trips, row.items, row.by = trips[row.net] or 0, items[row.net] or 0, by[row.net]
     put(row)
   end
   carried = seen

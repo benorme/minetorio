@@ -50,6 +50,7 @@ final class Native {
 	private final MethodHandle queryForce;
 	private final MethodHandle queryMarks;
 	private final MethodHandle queryMarksOf;
+	private final MethodHandle queryWiring;
 	private final MethodHandle protoTable;
 	private final MethodHandle playerForce;
 	private final MethodHandle querySeen;
@@ -107,6 +108,7 @@ final class Native {
 		this.queryMarks = bind("tp_query_marks",
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.queryMarksOf = bind("tp_query_marks_of", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false);
+		this.queryWiring = bind("tp_query_wiring", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.protoTable = bind("tp_proto_table", keyed, false);
 		this.playerForce = bind("tp_player_force", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT), false);
 		this.querySeen = bind("tp_query_seen", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BYTE, JAVA_SHORT, ADDRESS, JAVA_INT), false);
@@ -348,6 +350,14 @@ final class Native {
 	int queryMarksOf(MemorySegment w, MemorySegment ids, int n, MemorySegment buf, int cap) {
 		try {
 			return (int) this.queryMarksOf.invokeExact(w, ids, n, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int queryWiring(MemorySegment w, int kind, int from, int to, MemorySegment buf, int cap) {
+		try {
+			return (int) this.queryWiring.invokeExact(w, kind, from, to, buf, cap);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}

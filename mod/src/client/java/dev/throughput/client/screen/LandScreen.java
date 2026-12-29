@@ -57,7 +57,7 @@ public final class LandScreen extends Screen {
 				ores.set(ordinal(), d);
 			}
 
-			return new FactoryLand.Plenty(ores, this == WATER ? d : p.water(), this == TREES ? d : p.trees(), this == CLIFFS ? d : p.cliffs(), this == NESTS ? d : p.nests());
+			return new FactoryLand.Plenty(ores, this == WATER ? d : p.water(), this == TREES ? d : p.trees(), this == CLIFFS ? d : p.cliffs(), this == NESTS ? d : p.nests(), p.generation());
 		}
 	}
 

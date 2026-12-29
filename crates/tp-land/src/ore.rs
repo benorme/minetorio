@@ -3,7 +3,7 @@
 //! place. Near the origin lie the patches one begins with, and no others.
 
 use crate::noise::{hash, hills, pick, root, way};
-use crate::{Area, Dial, Kind, Settings, SIDE, TILES};
+use crate::{Area, Dial, Kind, Settings, GENERATIONS, SIDE, TILES};
 
 /// Ore of one kind, or a field of wells.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,9 +48,11 @@ pub struct Ground {
 /// What makes one kind different from another, on an ordinary map. A patch is a
 /// cone, and all cones of a kind are equally steep: a wide patch is a rich one.
 struct Rule {
-    /// Side of a square, and in how many of 256 of them there is a patch.
+    /// Side of a square, and in how many of 256 of them there is a patch; and in
+    /// how many of those where its middle would be [`NEAR`] the start.
     square: i32,
     share: i32,
+    near: i32,
     /// Its middle keeps this far from the rim of its square, in 1/256 of the
     /// side: patches that must not come close to each other.
     apart: i32,
@@ -61,29 +63,49 @@ struct Rule {
     steep: i32,
     /// How far the rim strays from a circle, in 1/256 of `RAGGED`.
     ragged: i32,
-    /// Where one begins: the same, or 0 for none, and how far off.
+    /// Where one begins: the same, or 0 for none.
     first_radius: i32,
     first_steep: i32,
-    first_far: i32,
+    first_ragged: i32,
+    /// How far off its middle is at least, and how much further it can be.
+    first_far: (i32, i32),
     /// None other has its middle nearer than this.
     least: i32,
 }
 
-const RULES: [Rule; 6] = [
-    Rule { square: 300, share: 68, apart: 0, radius: 358, steep: 742, ragged: 350, first_radius: 248, first_steep: 97, first_far: 70, least: 0 },
-    Rule { square: 300, share: 68, apart: 0, radius: 333, steep: 700, ragged: 350, first_radius: 190, first_steep: 177, first_far: 62, least: 0 },
-    Rule { square: 300, share: 68, apart: 0, radius: 296, steep: 935, ragged: 290, first_radius: 157, first_steep: 243, first_far: 68, least: 0 },
-    Rule { square: 300, share: 68, apart: 0, radius: 236, steep: 950, ragged: 240, first_radius: 134, first_steep: 248, first_far: 66, least: 0 },
-    Rule { square: 816, share: 176, apart: 50, radius: 262, steep: 945, ragged: 240, first_radius: 0, first_steep: 0, first_far: 0, least: 200 },
-    Rule { square: 300, share: 57, apart: 0, radius: 350, steep: 15, ragged: 0, first_radius: 0, first_steep: 0, first_far: 0, least: 280 },
+/// By generation, then by kind.
+const RULES: [[Rule; 6]; GENERATIONS] = [
+    [
+        Rule { square: 300, share: 68, near: 68, apart: 0, radius: 358, steep: 742, ragged: 350, first_radius: 248, first_steep: 97, first_ragged: 350, first_far: (44, 53), least: 0 },
+        Rule { square: 300, share: 68, near: 68, apart: 0, radius: 333, steep: 700, ragged: 350, first_radius: 190, first_steep: 177, first_ragged: 350, first_far: (36, 53), least: 0 },
+        Rule { square: 300, share: 68, near: 68, apart: 0, radius: 296, steep: 935, ragged: 290, first_radius: 157, first_steep: 243, first_ragged: 290, first_far: (42, 53), least: 0 },
+        Rule { square: 300, share: 68, near: 68, apart: 0, radius: 236, steep: 950, ragged: 240, first_radius: 134, first_steep: 248, first_ragged: 240, first_far: (40, 53), least: 0 },
+        Rule { square: 816, share: 176, near: 176, apart: 50, radius: 262, steep: 945, ragged: 240, first_radius: 0, first_steep: 0, first_ragged: 0, first_far: (0, 0), least: 200 },
+        Rule { square: 300, share: 57, near: 57, apart: 0, radius: 350, steep: 15, ragged: 0, first_radius: 0, first_steep: 0, first_ragged: 0, first_far: (0, 0), least: 280 },
+    ],
+    [
+        Rule { square: 300, share: 68, near: 68, apart: 0, radius: 358, steep: 742, ragged: 350, first_radius: 239, first_steep: 98, first_ragged: 350, first_far: (40, 64), least: 0 },
+        Rule { square: 300, share: 68, near: 68, apart: 0, radius: 333, steep: 700, ragged: 350, first_radius: 180, first_steep: 185, first_ragged: 230, first_far: (40, 66), least: 0 },
+        Rule { square: 300, share: 68, near: 68, apart: 0, radius: 308, steep: 935, ragged: 290, first_radius: 164, first_steep: 240, first_ragged: 230, first_far: (40, 56), least: 0 },
+        Rule { square: 300, share: 68, near: 68, apart: 0, radius: 246, steep: 950, ragged: 240, first_radius: 127, first_steep: 238, first_ragged: 180, first_far: (40, 76), least: 0 },
+        Rule { square: 816, share: 152, near: 256, apart: 16, radius: 250, steep: 945, ragged: 240, first_radius: 0, first_steep: 0, first_ragged: 0, first_far: (0, 0), least: 165 },
+        Rule { square: 300, share: 57, near: 75, apart: 0, radius: 350, steep: 15, ragged: 0, first_radius: 0, first_steep: 0, first_ragged: 0, first_far: (0, 0), least: 180 },
+    ],
 ];
 /// Around the origin there is nothing but what one begins with.
 const START: i32 = 142;
+/// Most of what one begins with is not much further off than it must be, and
+/// little is far: the nearer of two throws. One throw, and all is as likely.
+const NEARER: [bool; GENERATIONS] = [false, true];
+/// It has from this to so much more times the usual radius, in 1/256.
+const FIRST_WIDE: [(i32, i32); GENERATIONS] = [(222, 68), (230, 52)];
 /// A patch so many tiles out is half as wide as those far out.
 const NARROW: i64 = 130;
 /// And next to the start, nearer than the first, narrower still: nothing would be
 /// left of one so far out as the second.
-const SCANT: (i64, i64) = (260, 20);
+const SCANT: [(i64, i64); GENERATIONS] = [(260, 20), (375, -125)];
+/// So far from the start there may be more of a kind than further out, tiles.
+const NEAR: i64 = 450;
 /// From here on what a patch has grows with its distance.
 const RICHER: i64 = 2150;
 /// The rim strays from a circle in waves so many tiles wide and, in 1/16 tile, so high.
@@ -104,6 +126,10 @@ const POOREST: i64 = 70;
 const BY_SQUARE: u64 = 1 << 63;
 const HALF: u32 = 28;
 
+fn rule(s: &Settings, kind: Kind) -> &'static Rule {
+    &RULES[s.generation as usize][kind as usize]
+}
+
 fn salt(kind: Kind, what: u32) -> u32 {
     kind as u32 * 16 + what
 }
@@ -122,17 +148,21 @@ fn bound(radius: i32) -> i32 {
 }
 
 fn in_square(s: &Settings, kind: Kind, i: i32, j: i32) -> Option<Patch> {
-    let (r, d) = (&RULES[kind as usize], s.ores[kind as usize]);
+    let (r, d) = (rule(s, kind), s.ores[kind as usize]);
     let h = hash(s.seed, salt(kind, 0), i, j);
-    if (h & 255) as i32 >= r.share || d.is_none() {
+    if (h & 255) as i32 >= r.share.max(r.near) || d.is_none() {
         return None;
     }
     let side = square(r, d);
     let apart = side * r.apart / 256;
     let (x, y) = (i * side + apart + pick(h, 8, side - 2 * apart), j * side + apart + pick(h, 24, side - 2 * apart));
     let far = root(x as i64 * x as i64 + y as i64 * y as i64);
+    if (h & 255) as i32 >= if far < NEAR { r.near } else { r.share } {
+        return None;
+    }
+    let scant = SCANT[s.generation as usize];
     let wide = r.radius as i64 * root((SMALLEST + pick(h, 40, LARGEST - SMALLEST)) as i64 * 256) / 256;
-    let wide = wide * far / (far + NARROW) * (far.min(SCANT.0) - SCANT.1).max(0) / (SCANT.0 - SCANT.1);
+    let wide = wide * far / (far + NARROW) * (far.min(scant.0) - scant.1).max(0) / (scant.0 - scant.1);
     let radius = scaled(wide as i32, d);
     if far < ((START + bound(radius)) as i64).max(r.least as i64).max(s.least[kind as usize] as i64) || radius < 16 {
         return None;
@@ -160,7 +190,7 @@ pub fn around(s: &Settings, which: i32, far: i32) -> (i32, i32) {
 
 /// The patches one begins with, in an order the seed chooses.
 fn first(s: &Settings, kind: Kind) -> Option<Patch> {
-    let (r, d) = (&RULES[kind as usize], s.ores[kind as usize]);
+    let (r, d) = (rule(s, kind), s.ores[kind as usize]);
     if r.first_radius == 0 || d.is_none() {
         return None;
     }
@@ -170,8 +200,10 @@ fn first(s: &Settings, kind: Kind) -> Option<Patch> {
     for k in (1..4).rev() {
         which.swap(k, pick(order, 16 * k as u32 - 16, k as i32 + 1) as usize);
     }
-    let (x, y) = around(s, which[kind as usize], r.first_far - 26 + pick(h, 0, 53));
-    let radius = scaled(r.first_radius * (222 + pick(h, 16, 68)) / 256, d).min(START * 8);
+    let ((least, more), wide) = (r.first_far, FIRST_WIDE[s.generation as usize]);
+    let throw = pick(h, 0, more).min(if NEARER[s.generation as usize] { pick(h, 32, more) } else { more });
+    let (x, y) = around(s, which[kind as usize], least + throw);
+    let radius = scaled(r.first_radius * (wide.0 + pick(h, 16, wide.1)) / 256, d).min(START * 8);
     let peak = peak(r.first_steep, radius, d, RICHER);
     Some(Patch { id: kind as u64, kind, first: true, x, y, reach: bound(radius), radius, peak, least: 0 })
 }
@@ -179,9 +211,10 @@ fn first(s: &Settings, kind: Kind) -> Option<Patch> {
 /// The most that [`Patch::reach`] is with these settings, by [`Kind`].
 pub fn reach(s: &Settings) -> [i32; 6] {
     std::array::from_fn(|k| {
-        let (r, d) = (&RULES[k], s.ores[k]);
+        let (r, d) = (rule(s, Kind::ALL[k]), s.ores[k]);
+        let first = FIRST_WIDE[s.generation as usize];
         let wide = r.radius as i64 * root(LARGEST as i64 * 256) / 256;
-        bound(scaled(wide as i32, d).max(scaled(r.first_radius * 290 / 256, d).min(START * 8)))
+        bound(scaled(wide as i32, d).max(scaled(r.first_radius * (first.0 + first.1) / 256, d).min(START * 8)))
     })
 }
 
@@ -189,7 +222,7 @@ pub fn reach(s: &Settings) -> [i32; 6] {
 pub fn patches(s: &Settings, a: Area, mut f: impl FnMut(Patch)) {
     let most = reach(s);
     for kind in Kind::ALL {
-        let (r, d) = (&RULES[kind as usize], s.ores[kind as usize]);
+        let (r, d) = (rule(s, kind), s.ores[kind as usize]);
         if d.is_none() {
             continue;
         }
@@ -218,8 +251,10 @@ impl Patch {
     /// What it has on each tile of a square of a chunk's size, 0 where it does not reach.
     fn square(&self, s: &Settings, x0: i32, y0: i32) -> [[u32; SIDE]; SIDE] {
         let (mut rim, mut out) = ([[0; SIDE]; SIDE], [[0; SIDE]; SIDE]);
+        let r = rule(s, self.kind);
+        let ragged = if self.first { r.first_ragged } else { r.ragged };
         for (k, (step, high)) in RAGGED.into_iter().enumerate() {
-            hills(s.seed, salt(self.kind, 2 + k as u32), x0, y0, 1, step, high * RULES[self.kind as usize].ragged / 256, &mut rim);
+            hills(s.seed, salt(self.kind, 2 + k as u32), x0, y0, 1, step, high * ragged / 256, &mut rim);
         }
         for (j, line) in out.iter_mut().enumerate() {
             for (i, to) in line.iter_mut().enumerate() {

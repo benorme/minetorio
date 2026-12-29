@@ -144,6 +144,9 @@ local function set(s)
       if t.splitter.filter then e.splitter_filter = t.splitter.filter end
     end
     if t.bar then e.get_inventory(defines.inventory.chest).set_bar(t.bar + 1) end
+    for slot, r in ipairs(t.requests or {}) do e.get_logistic_sections().get_section(1).set_slot(slot, {value = {name = r[1], quality = "normal"}, min = r[2]}) end
+    if t.from_buffers then e.request_from_buffers = true end
+    if t.stores then e.storage_filter = t.stores end
   end
 end
 
@@ -200,6 +203,31 @@ local function spots(e, w, ran)
   end
 end
 
+-- Robots in the air, tick by tick: how many, and what each takes and brings. They are told apart by their numbers.
+local function flights(s, ran)
+  local r, now = s.flown, {}
+  for _, n in pairs(s.force.logistic_networks[s.at.name] or {}) do
+    for _, robot in pairs(n.logistic_robots) do
+      local c = robot.get_inventory(defines.inventory.robot_cargo)[1]
+      now[robot.unit_number] = c.valid_for_read and {c.name, c.count} or {"", 0}
+      r.air = r.air + 1
+    end
+  end
+  local function told(what, n, item) if #r.log < 200 then r.log[#r.log + 1] = {ran, what, n, item} end end
+  for id, c in pairs(now) do
+    local was = r.before[id] or {"", 0}
+    if c[2] > was[2] then told("takes", c[2] - was[2], c[1]) end
+  end
+  for id, was in pairs(r.before) do
+    local left = now[id] and now[id][2] or 0
+    if left < was[2] then
+      r.trips, r.items = r.trips + 1, r.items + was[2] - left
+      told("brings", was[2] - left, was[1])
+    end
+  end
+  r.before = now
+end
+
 -- What an arm holds, a machine has made and not given away, a chest or a belt's tile holds, a tank contains (thousandths)
 -- or an engine has burnt (joules): written down when it changes.
 local function seen(e, w)
@@ -243,6 +271,7 @@ local function fill(s)
     for _, h in pairs(t.fuel or {}) do put(e.get_fuel_inventory(), h[1], h[2], h[3], t.is) end
   end
   s.traced, s.looks = {}, {}
+  if s.robots then s.flown = {air = 0, trips = 0, items = 0, before = {}, log = {}} end
   for i, t in ipairs(s.things) do
     local e = s.entities[i]
     if t.orders then
@@ -279,6 +308,7 @@ local function fill(s)
 end
 
 local function watch(s, ran)
+  if s.robots then flights(s, ran) end
   for i, t in ipairs(s.things) do
     if t.look and ran <= t.look and s.entities[i] then
       local log = s.looks[t.name] or {}
@@ -316,6 +346,7 @@ local function report(s, ran)
   local r = {scene = s.name, tick = ran, at = {}, belts = {}, hands = {}, lying = {}, status = {}, energy_by = energy(s), energy = 0,
     made = flat(items.input_quality_counts), used = flat(items.output_quality_counts),
     made_q = items.input_quality_counts, fluid_made = fluids.input_counts, fluid_used = fluids.output_counts}
+  if s.robots then r.robots = {["in the air"] = s.flown.air / ran, trips = s.flown.trips, items = s.flown.items} end
   for name, j in pairs(r.energy_by) do
     r.energy_by[name] = j - (s.energy[name] or 0)
     r.energy = r.energy + r.energy_by[name]
@@ -370,7 +401,7 @@ script.on_event(defines.events.on_tick, function(ev)
               for name, c in pairs(s.traced) do paths[name], speeds[name] = c.path, c.speed end
               local came = {}
               for _, t in ipairs(s.things) do if t.spots then came[t.name] = t.spots end end
-              say{scene = s.name, arrivals = log, paths = paths, speeds = speeds, looks = s.looks, spots = came}
+              say{scene = s.name, flights = s.flown and s.flown.log, arrivals = log, paths = paths, speeds = speeds, looks = s.looks, spots = came}
             end
           end
         end

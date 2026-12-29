@@ -11,6 +11,7 @@ use tp_base::*;
 use tp_sim::action::PushError;
 use tp_sim::proto::{EntityData, EntityProto, RecipeProto, Trigger};
 use tp_sim::surface::TileRect;
+use tp_sim::wire_view::Between;
 use tp_sim::*;
 
 pub struct Real {
@@ -347,6 +348,36 @@ impl Core for Real {
         marks::read_these(&self.world, ids, from, out)
     }
 
+    fn wiring(&self, kind: u8, from: u32, to: u32) -> Option<Vec<u8>> {
+        let (w, from, to) = (&self.world, EntityId(from), EntityId(to));
+        w.entities().info(to)?;
+        let wire = match kind {
+            WIRE_RED => Some(tp_circuit::Wire::Red),
+            WIRE_GREEN => Some(tp_circuit::Wire::Green),
+            _ => None,
+        };
+        let mut out = Writer::default();
+        let span = w.wire_span(from, wire);
+        out.i32(span.to_poles);
+        out.i32(span.to_rest);
+        let places = w.wire_places(to, wire);
+        out.u32(places.len() as u32);
+        for p in places {
+            out.u8(p.side);
+            for side in 0..2 {
+                out.u8(match w.wire_between((from, side), (to, p.side), wire) {
+                    Between::No => WIRING_NO,
+                    Between::TooFar => WIRING_FAR,
+                    Between::Free => WIRING_FREE,
+                    Between::Wired => WIRING_THERE,
+                });
+            }
+            out.u8(0);
+            [p.at.x, p.at.y, p.size.x, p.size.y].iter().for_each(|v| out.i32(*v));
+        }
+        Some(out.buf)
+    }
+
     fn player_force(&self, player: u16) -> u8 {
         self.world.player_force(PlayerId(player)).0
     }
@@ -364,14 +395,28 @@ impl Core for Real {
     fn table(&self, kind: u32) -> Option<Vec<u8>> {
         let p = self.world.protos();
         Some(match kind {
-            TABLE_TILES => table(rows(&p.tiles), |w, _, t| {
+            TABLE_TILES => table(rows(&p.tiles), |w, name, t| {
                 w.u8(ground(t.ground));
                 w.u64(t.mask);
+                let f = p.tile(name).and_then(|t| p.extra.floors.made.get(&t));
+                w.u16(f.map_or(NO_ITEM, |f| f.item.0));
+                w.u8(f.is_some_and(|f| f.ground) as u8);
+                w.u16(f.map_or(u16::MAX, |f| f.next.0));
             }),
-            TABLE_ITEMS => table(rows(&p.items), |w, _, i| {
+            TABLE_ITEMS => table(rows(&p.items), |w, name, i| {
                 w.u32(i.stack_size);
                 w.u16(i.places.0);
                 w.u8(if i.fuel_value > 0 { IF_FUEL } else { 0 } | if i.is_module { IF_MODULE } else { 0 });
+                let lays = p.item(name).and_then(|i| Some((i, p.extra.floors.lays.get(&i)?)));
+                w.u16(lays.map_or(u16::MAX, |l| l.1.tile.0));
+                let on = |&t: &TileId| lays.is_some_and(|l| p.extra.floors.bears(l.0, t));
+                let on: Vec<_> = (0..p.tiles.len() as u16).map(TileId).filter(on).collect();
+                let space = lays.is_some_and(|l| l.1.space);
+                w.u16(on.len() as u16 + space as u16);
+                on.iter().for_each(|t| w.u16(t.0));
+                if space {
+                    w.u16(u16::MAX);
+                }
             }),
             TABLE_ENTITIES => table(rows(&p.entities), |w, name, e| {
                 let (modules, categories) = match &e.data {

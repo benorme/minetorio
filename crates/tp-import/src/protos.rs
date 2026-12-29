@@ -9,6 +9,7 @@ mod circuits;
 mod fluids;
 // --- world fixes ---
 mod extras;
+mod floors;
 // --- space ---
 pub(crate) mod space;
 // --- combat ---
@@ -1058,6 +1059,8 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
     fluids::fill(&mut p, &c, root)?;
     // --- world fixes ---
     extras::fill(&mut p, root)?;
+    p.index();
+    floors::fill(&mut p, &c, root);
     // --- space ---
     space::fill(&mut p, root)?;
     p.index();

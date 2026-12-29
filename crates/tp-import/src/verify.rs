@@ -434,7 +434,10 @@ impl Visitor for Check<'_> {
             Record::Space(m) => self.space_map(m),
             // --- combat ---
             Record::Surface(s) => self.fights.surface = self.to.surfaces.iter().find(|x| x.0 == s.index).map_or(SurfaceId::NONE, |x| x.1),
-            Record::Tiles(t) => self.fights_air(t),
+            Record::Tiles(t) => {
+                self.fights_air(t);
+                self.under_floors(t, at.surface.map_or(0, |s| s.index));
+            }
             Record::UnitGroup(g) => self.fights.group(g),
             Record::Force(f) => self.fights_force(f),
             _ => {}

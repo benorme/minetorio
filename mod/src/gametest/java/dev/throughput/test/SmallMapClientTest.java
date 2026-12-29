@@ -3,9 +3,9 @@ package dev.throughput.test;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
+import dev.throughput.client.Interaction;
 import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
-import dev.throughput.client.Interaction;
 import dev.throughput.client.map.FreeMouse;
 import dev.throughput.client.map.SmallMap;
 import dev.throughput.client.screen.ResearchScreen;
@@ -45,6 +45,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptio
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.components.debug.DebugScreenEntries;
+import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -249,9 +251,42 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 		this.context.getInput().pressKey(SmallMap.KEY);
 		settle();
 		check(shown() > 0, "and brings it back");
+		figures();
 	}
 
 	/** Those in which something could stay on the screen, or a key stay down. */
+	/** The game's own lines: with one that is always on the map makes room, with F3 open it is gone. */
+	private void figures() {
+		int before = this.context.computeOnClient(mc -> SmallMap.upper());
+
+		for (boolean on : new boolean[] {true, false}) {
+			for (var line : List.of(DebugScreenEntries.FPS, ThroughputClient.DEBUG_LINE)) {
+				this.context.runOnClient(mc -> mc.debugEntries.setStatus(line, on ? DebugScreenEntryStatus.ALWAYS_ON : DebugScreenEntryStatus.NEVER));
+				this.context.waitTicks(5);
+				check(shown() > 0, "the map stays while a single line of the game's figures is on");
+			}
+
+			int upper = this.context.computeOnClient(mc -> SmallMap.upper());
+
+			if (on) {
+				shot("figures");
+			}
+
+			// The game may draw its figures at half the size of everything else, and a line is then some six units high.
+			check(on ? upper >= before + 5 : upper == before, (on ? "and makes room for those in its corner: " : "and goes back to its place without them: ") + before + " to " + upper);
+
+			if (on) {
+				this.context.runOnClient(mc -> mc.debugEntries.setOverlayVisible(true));
+				this.context.waitTicks(5);
+				check(shown() == 0, "no map while F3 is open");
+				shot("figures-open");
+				this.context.runOnClient(mc -> mc.debugEntries.setOverlayVisible(false));
+				this.context.waitTicks(5);
+				check(shown() > 0, "and it is back when F3 is closed");
+			}
+		}
+	}
+
 	private void moments() {
 		bench();
 		command("gamemode survival @a");

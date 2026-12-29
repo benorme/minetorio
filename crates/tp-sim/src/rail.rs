@@ -762,17 +762,17 @@ impl World {
         match class {
             Class::Track => self.track_fits(info),
             Class::RailSignal => {
-                let (p, e) = self.signal_place(info).ok_or(Reject::NotSupported)?;
+                let (p, e) = self.signal_place(info).ok_or(Reject::NoTrack)?;
                 match self.rails.nets[info.surface.idx()].rail.has_signal(p, e) {
                     true => Err(Reject::Blocked),
                     false => Ok(()),
                 }
             }
-            Class::TrainStop => self.stop_place(info).map(|_| ()).ok_or(Reject::NotSupported),
+            Class::TrainStop => self.stop_place(info).map(|_| ()).ok_or(Reject::NoTrack),
             Class::Stock => {
                 // By its joints alone: the margin of a neighbour it is to couple
                 // with reaches over it.
-                let (part, head) = self.stock_place(info, 0).ok_or(Reject::NotSupported)?;
+                let (part, head) = self.stock_place(info, 0).ok_or(Reject::NoTrack)?;
                 let rail = &mut self.rails.nets[info.surface.idx()].rail;
                 match rail.is_vacant(head, part.joint_distance) {
                     Ok(true) => Ok(()),

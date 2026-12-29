@@ -1024,6 +1024,10 @@ impl Prototypes {
     pub fn entity(&self, name: &str) -> Option<EntityProtoId> {
         self.entities.find(name).map(|i| EntityProtoId(i as u16))
     }
+    /// The plainest.
+    pub fn base_quality(&self) -> QualityId {
+        (0..self.qualities.len()).min_by_key(|&i| self.qualities[i].level).map_or(QualityId(0), |i| QualityId(i as u8))
+    }
     pub fn quality(&self, name: &str) -> Option<QualityId> {
         self.qualities.find(name).map(|i| QualityId(i as u8))
     }

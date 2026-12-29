@@ -385,6 +385,7 @@ public final class DynamicRenderer {
 	private final Instances.Records movers = new Instances.Records();
 	private int[] hands = new int[256 * Instances.THING_STRIDE];
 	private int inHands;
+	private int robotsInView;
 	private boolean stillChanged;
 	private boolean runningChanged;
 	private boolean carriedChanged;
@@ -1890,6 +1891,11 @@ public final class DynamicRenderer {
 		this.movers.clear();
 		this.inHands = 0;
 		this.plumes.begin();
+		this.robotsInView = 0;
+
+		for (int k = 0; k < this.drawn.size(); k++) {
+			this.robotsInView += this.drawn.get(k).robots.length;
+		}
 
 		for (int k = 0; k < this.drawn.size(); k++) {
 			Chunk c = this.drawn.get(k);
@@ -2001,9 +2007,7 @@ public final class DynamicRenderer {
 		double z = (r.z() + r.vz() * ahead) * (double) FX;
 		double d2 = cam.distanceToSqr(x, this.y + ROBOT_HEIGHT, z);
 
-		// Far off, a swarm is told by every other one of it, then every fourth.
-		if (d2 > RenderConfig.ROBOTS_HALF * RenderConfig.ROBOTS_HALF
-				&& (r.id() & (d2 > RenderConfig.ROBOTS_QUARTER * RenderConfig.ROBOTS_QUARTER ? 3 : 1)) != 0 || r.item() >= this.robotModels.length) {
+		if (!RenderConfig.robotShown(r.id(), d2, this.robotsInView) || r.item() >= this.robotModels.length) {
 			return;
 		}
 

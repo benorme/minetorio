@@ -14,8 +14,9 @@ import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
-import dev.throughput.nat.Seen;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.nat.Seen;
+import dev.throughput.nat.WirePlaces;
 import dev.throughput.world.Bodies;
 import dev.throughput.world.Cliff;
 import dev.throughput.world.FactoryLand;
@@ -867,8 +868,7 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 
 			opened(s.surface());
 		}
-		case SimEvent.TilesChanged t ->
-				this.sync.markTiles(t.surface(), t.cx() * Layout.CHUNK, t.cz() * Layout.CHUNK, Layout.CHUNK, Layout.CHUNK);
+		case SimEvent.TilesChanged t -> this.sync.onTiles(t.surface(), t.cx(), t.cz());
 		case SimEvent.GiveItems g -> this.ledger.onGive(g.player(), new Ledger.Stack(g.item(), g.quality(), g.count()));
 		case SimEvent.Rejected r -> {
 			this.ledger.onRejected(r.player(), r.seq());
@@ -986,9 +986,10 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		case Layout.REJECT_NO_SURFACE -> "There is no such surface";
 		case Layout.REJECT_BAD_PROTO -> "The factory does not know that";
 		case Layout.REJECT_BLOCKED -> "Something is in the way";
-		case Layout.REJECT_UNSUPPORTED -> "That cannot be done to this machine";
+		case Layout.REJECT_UNSUPPORTED -> "That cannot be done here";
 		case Layout.REJECT_BAD_RECIPE -> "This machine cannot make that";
 		case Layout.REJECT_FLUID_MIX -> "That would mix two fluids";
+		case Layout.REJECT_NO_TRACK -> "It needs track here, and enough of it";
 		case Layout.REJECT_WRONG_FORCE -> "That belongs to another force";
 		case Layout.REJECT_LOCKED -> "That has not been researched yet";
 		default -> "The factory refused (" + reason + ")";
@@ -1100,9 +1101,19 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		return Surfaces.dimension(surface) == player.level().dimension() && dx * dx + dy * dy + dz * dz <= reach(player) * reach(player);
 	}
 
+	/** Whether a place is near enough, however high or low the player is. In tiles. */
+	private static boolean over(Player player, int surface, double x, double z) {
+		return Surfaces.dimension(surface) == player.level().dimension() && Math.hypot(Scale.tiles(player.getX()) - x, Scale.tiles(player.getZ()) - z) <= reach(player);
+	}
+
 	/** The same on both sides, so that a screen can tell what would be refused. */
 	public static boolean inReach(Player player, int surface, ChunkData.Entity e, Protos.EntityProto p) {
 		return near(player, surface, e.x() / 256.0, e.z() / 256.0, Math.max(p.w(), p.h()) / 2.0);
+	}
+
+	/** Of a tile. */
+	public static boolean inReach(Player player, int surface, int x, int z) {
+		return near(player, surface, x + 0.5, z + 0.5, 0.5);
 	}
 
 	/** Whether the player is by the entity, which must still exist. */
@@ -1129,6 +1140,15 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		try {
 			switch (action.kind()) {
 			case Layout.AC_BUILD -> build(player, b);
+			case Layout.AC_LAY_FLOOR -> layFloor(player, b);
+			case Layout.AC_TAKE_FLOOR -> {
+				int surface = Short.toUnsignedInt(b.getShort());
+				List<Action.Spot> on = spots(player, surface, b);
+
+				if (!on.isEmpty()) {
+					send(player, Action.takeFloor(surface, on));
+				}
+			}
 			case Layout.AC_PUT_STACK -> {
 				int entity = b.getInt();
 				int role = Byte.toUnsignedInt(b.get());
@@ -1246,6 +1266,20 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 			return;
 		}
 
+		Protos.EntityProto p = this.protos.entity(what.proto());
+
+		if (p != null && p.letGo()) {
+			int to = network(player, what.x() / 256.0, what.z() / 256.0);
+
+			if (to < 0) {
+				player.sendOverlayMessage(Component.literal("No robot can fly here before something of your factory stands in this world").withStyle(ChatFormatting.GOLD));
+			} else {
+				push(player, Action.build(to, what.proto(), what.x(), what.z(), 0, what.quality(), 0), false);
+			}
+
+			return;
+		}
+
 		for (Surfaces.Sheet s : Surfaces.in(level)) {
 			if (s.y() == what.y()) {
 				push(player, Action.build(s.surface(), what.proto(), what.x(), what.z(), what.dir(), what.quality(), 0), false);
@@ -1253,12 +1287,16 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 			}
 		}
 
-		Protos.EntityProto p = this.protos.entity(what.proto());
 		double dy = Scale.tiles(player.getEyeY() - what.y());
 
-		// A robot does not open a new level where nothing stands.
-		if (p == null || p.letGo() || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > reach(player) || this.protos.surfaces.size() >= Surfaces.MOST
+		if (p == null || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > reach(player) || this.protos.surfaces.size() >= Surfaces.MOST
 				|| Math.hypot(Scale.tiles(player.getX()) - what.x() / 256.0, Scale.tiles(player.getZ()) - what.z() / 256.0) > reach(player) + Math.max(p.w(), p.h())) {
+			return;
+		}
+
+		if (p.entityClass() == Layout.CLASS_STOCK) {
+			// Nor does a carriage: there can be no track.
+			player.sendOverlayMessage(Component.literal(reason(Layout.REJECT_NO_TRACK)).withStyle(ChatFormatting.GOLD));
 			return;
 		}
 
@@ -1275,6 +1313,52 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 
 		this.waiting.add(new Waiting(player.getUUID(), name, what, this.server.getTickCount()));
 		tell(Action.openSurface(name));
+	}
+
+	/** How far round a robot that is let go a roboport is looked for on every level, in sim chunks. */
+	private static final int SEEK = 4;
+
+	/**
+	 * Which level of an ordinary world a robot joins that is let go there, however high or low the ground is: the one with the player's
+	 * nearest roboport, or if there is none about, the one nearest in height. Its place there is the same. -1 where nothing stands.
+	 */
+	private int network(ServerPlayer player, double x, double z) {
+		int best = -1;
+		double least = Double.MAX_VALUE;
+		int cx = (int) Math.floor(x) >> 5;
+		int cz = (int) Math.floor(z) >> 5;
+
+		for (Surfaces.Sheet s : Surfaces.in(player.level())) {
+			double up = Scale.tiles(player.getY() - s.y());
+			// Any roboport is nearer than none.
+			double near = 1e12 + up * up;
+
+			for (int i = 0; i < (2 * SEEK + 1) * (2 * SEEK + 1); i++) {
+				for (ChunkData.Entity e : data(s.surface(), cx - SEEK + i % (2 * SEEK + 1), cz - SEEK + i / (2 * SEEK + 1)).entities) {
+					Protos.EntityProto p = this.protos.entity(e.proto());
+
+					if (p != null && p.entityClass() == Layout.CLASS_ROBOPORT) {
+						double dx = e.x() / 256.0 - x;
+						double dz = e.z() / 256.0 - z;
+						double d = dx * dx + dz * dz + up * up;
+						EntityDetail of = d < near ? entity(e.id()) : null;
+						near = of != null && of.force() == forceOf(player) ? d : near;
+					}
+				}
+			}
+
+			if (near < least) {
+				least = near;
+				best = s.surface();
+			}
+		}
+
+		if (best >= 0 && least >= 1e12) {
+			player.sendOverlayMessage(Component.literal("No roboport is near. The robot waits in the air until you build one at the height of your other machines")
+					.withStyle(ChatFormatting.GOLD));
+		}
+
+		return best;
 	}
 
 	/** Before a machine is turned: a pump will draw from another tile. */
@@ -1334,12 +1418,13 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		int quality = Byte.toUnsignedInt(b.get());
 		Protos.EntityProto p = this.protos.entity(proto);
 
-		if (p == null || !near(player, surface, x / 256.0, z / 256.0, Math.max(p.w(), p.h()) / 2.0)) {
+		// A robot flies: how high the ground is where it is let go is nothing to it, nor whether anybody has surveyed it.
+		if (p == null || !(p.letGo() ? over(player, surface, x / 256.0, z / 256.0) : near(player, surface, x / 256.0, z / 256.0, Math.max(p.w(), p.h()) / 2.0))) {
 			return;
 		}
 
 		// Past the edge of what has been explored there are hills and seas the core has never heard of.
-		if (Surfaces.sheet(surface) == null && chunk(surface, x >> 13, z >> 13).data().tile(x >> 8, z >> 8) == Layout.TILE_NONE && this.rules.planet(surface) != Planet.SPACE) {
+		if (!p.letGo() && Surfaces.sheet(surface) == null && chunk(surface, x >> 13, z >> 13).data().tile(x >> 8, z >> 8) == Layout.TILE_NONE && this.rules.planet(surface) != Planet.SPACE) {
 			player.sendOverlayMessage(Component.literal("Nobody has surveyed this land yet").withStyle(ChatFormatting.GOLD));
 			return;
 		}
@@ -1384,6 +1469,48 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 
 		// The force is not the client's to choose.
 		carry(player, Action.build(surface, proto, x, z, dir, quality, forceOf(player)), cost, false);
+	}
+
+	/** See {@link NativeWorld#queryWiring}. Any thread; may wait for a tick. */
+	public @Nullable WirePlaces wiring(int kind, int from, int to) {
+		return this.world.queryWiring(kind, from, to);
+	}
+
+	/** One item to a tile. What the core does not lay it gives back. */
+	private void layFloor(ServerPlayer player, ByteBuffer b) {
+		int surface = Short.toUnsignedInt(b.getShort());
+		int item = Short.toUnsignedInt(b.getShort());
+		int quality = Byte.toUnsignedInt(b.get());
+		int turns = Byte.toUnsignedInt(b.get());
+		List<Action.Spot> on = spots(player, surface, b);
+		on.removeIf(s -> Bodies.buried(player.level(), s.x(), s.z()));
+		Ledger.Stack cost = null;
+
+		if (!player.hasInfiniteMaterials()) {
+			int n = this.purse.take(player, item, quality, on.size(), false);
+			on = on.subList(0, n);
+			cost = new Ledger.Stack(item, quality, n);
+		}
+
+		if (!on.isEmpty()) {
+			carry(player, Action.layFloor(surface, item, quality, turns, on), cost, false);
+		}
+	}
+
+	/** The tiles an action names, of those that the player reaches. */
+	private static List<Action.Spot> spots(ServerPlayer player, int surface, ByteBuffer b) {
+		int n = b.getInt();
+		List<Action.Spot> out = new ArrayList<>();
+
+		for (int i = 0; i < n && i < Layout.FLOORS_AT_ONCE; i++) {
+			Action.Spot s = new Action.Spot(b.getInt(), b.getInt());
+
+			if (inReach(player, surface, s.x(), s.z())) {
+				out.add(s);
+			}
+		}
+
+		return out;
 	}
 
 	/** What a player's side has seen of a surface: all that a map may show them. */

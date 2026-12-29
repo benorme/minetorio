@@ -778,15 +778,11 @@ impl World {
                 let s = &self.surfaces[surface.idx()];
                 let old = s.chunk(cx, cy).map_or_else(|| vec![TileId::NONE; tiles.len()], |c| c.tiles.clone());
                 self.tiles_fit(surface, cx, cy, &tiles)?;
-                self.surfaces[surface.idx()].set_tiles(cx, cy, &tiles);
-                self.ground_changed(surface, cx, cy, &old, &tiles);
-                if let Some(p) = self.space.platform_on(surface) {
-                    self.platform_tiles(p, cx, cy, &old, &tiles);
-                    self.weigh_platform(p);
-                }
-                self.survey(surface, cx, cy); // combat
-                self.events.push(Event::TilesChanged { surface, cx, cy });
+                self.surfaces[surface.idx()].forget_under(cx, cy, &tiles);
+                self.set_ground(surface, cx, cy, &old, &tiles);
             }
+            ActionKind::LayFloor { surface, item, quality, turns, tiles } => self.lay_floor(surface, item, quality, turns, &tiles, player)?,
+            ActionKind::TakeFloor { surface, tiles } => self.take_floor(surface, &tiles, player)?,
             ActionKind::Build { surface, proto, pos, dir, quality, force } => {
                 let force = self.acting_force(player, force)?; // world-fix
                 let info = EntityInfo { pos, proto, surface, dir, quality, force };
@@ -1015,8 +1011,8 @@ impl World {
         let info = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         let b = &mut self.belts[info.surface.idx()];
         let s = b.tiles.splitter(id).ok_or(Reject::NotSupported)?;
-        // Only a committed network knows its splitter lanes.
-        self.edits.push((info.surface, TileRect { x0: 0, y0: 0, w: 0, h: 0 }));
+        // Only a committed network knows its splitter lanes. What lays onto it looks again: it may wait at an exit that is no longer its only one.
+        self.edits.push((info.surface, TileRect::footprint(info.pos, self.protos.entities[info.proto.idx()].size(info.dir))));
         b.net.configure_splitter(s, cfg);
         // --- circuits ---
         let side = |s: Option<u8>| s.unwrap_or(2);

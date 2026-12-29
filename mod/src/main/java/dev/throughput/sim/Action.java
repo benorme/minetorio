@@ -41,7 +41,7 @@ public record Action(byte kind, byte[] payload) {
 	public int limit() {
 		return switch (this.kind) {
 		case Layout.AC_SET_CONTROL, Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_REQUESTS, Layout.AC_SET_STOP,
-				Layout.AC_SET_SCHEDULE -> MAX_SETTINGS;
+				Layout.AC_SET_SCHEDULE, Layout.AC_LAY_FLOOR, Layout.AC_TAKE_FLOOR -> MAX_SETTINGS;
 		default -> MAX_PAYLOAD;
 		};
 	}
@@ -189,6 +189,27 @@ public record Action(byte kind, byte[] payload) {
 	public static Action openSurface(String name) {
 		byte[] utf = name.getBytes(StandardCharsets.UTF_8);
 		return new Action(Layout.AC_OPEN_SURFACE, buf(4 + utf.length).putInt(utf.length).put(utf).array());
+	}
+
+	/** A tile of the ground. */
+	public record Spot(int x, int z) {
+	}
+
+	/** Lays an item's floor, turned so many times: one item to a tile. */
+	public static Action layFloor(int surface, int item, int quality, int turns, List<Spot> tiles) {
+		ByteBuffer b = buf(10 + tiles.size() * 8).putShort((short) surface).putShort((short) item).put((byte) quality).put((byte) turns);
+		return new Action(Layout.AC_LAY_FLOOR, spots(b, tiles));
+	}
+
+	/** Takes up what has been laid, down to what is under it. */
+	public static Action takeFloor(int surface, List<Spot> tiles) {
+		return new Action(Layout.AC_TAKE_FLOOR, spots(buf(6 + tiles.size() * 8).putShort((short) surface), tiles));
+	}
+
+	private static byte[] spots(ByteBuffer b, List<Spot> tiles) {
+		b.putInt(tiles.size());
+		tiles.forEach(t -> b.putInt(t.x).putInt(t.z));
+		return b.array();
 	}
 
 	/** A new surface whose land is made up, chunk by chunk as they are opened. */

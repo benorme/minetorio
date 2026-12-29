@@ -305,6 +305,7 @@ fn names_match_the_sim() {
         (REJECT_UNSUPPORTED, Reject::NotSupported),
         (REJECT_BAD_RECIPE, Reject::BadRecipe),
         (REJECT_FLUID_MIX, Reject::FluidMix),
+        (REJECT_NO_TRACK, Reject::NoTrack),
         (REJECT_WRONG_FORCE, Reject::WrongForce),
         (REJECT_LOCKED, Reject::Locked),
         // --- space ---
@@ -423,6 +424,11 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         ActionKind::OpenSurface { name: "meadow@70".into() },
         ActionKind::OpenLand { name: "meadow".into(), land: tp_land::Settings { least: [0, 1, 2, 3, 400, 0x2726], ..tp_land::Settings::usual(0x0102030405060708) } },
         ActionKind::OpenChunks { surface: s, chunks: vec![(-2, 3), (4, -5)] },
+        ActionKind::LayFloor {
+            surface: SurfaceId(0x0506), item: ItemId(0x0708), quality: QualityId(3), turns: 1, tiles: vec![Pos::new(-5, 6), Pos::new(7, -8)],
+        },
+        ActionKind::TakeFloor { surface: SurfaceId(0x0506), tiles: vec![Pos::new(-5, 6)] },
+        ActionKind::See { surface: s, force: ForceId(1), cx: -6, cy: 7, reach: 2 },
     ];
     let events = vec![
         Event::SurfaceCreated { surface: s },
@@ -507,7 +513,6 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEND_TRAIN, ActionKind::SendTrain { entity: e, record: 2 }),
         (AC_PART_TRAIN, ActionKind::PartTrain { entity: e }),
         (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
-        (AC_SEE, ActionKind::See { surface, force: ForceId(1), cx: -6, cy: 7, reach: 2 }),
         (AC_DROP_RESEARCH, ActionKind::DropResearch { force: ForceId(1), tech: TechId(0x1D1E) }),
         (AC_HANDMADE, ActionKind::Handmade { surface, recipe: RecipeId(0x1F20), quality: QualityId(2), times: 0x292A }),
         (AC_GATHER, ActionKind::Gather { surface, pos, reach: 0x1B1C }),
@@ -569,7 +574,7 @@ fn later_lines() -> String {
     // Every tag past the first block that decodes has a sample here.
     let known: Vec<u8> = actions.iter().map(|a| a.0).collect();
     let tags = |head: usize, tag: u8| [&[0; 64][..head], &[tag], &[0; 200]].concat();
-    for tag in AC_OPEN_CHUNKS + 1..=u8::MAX {
+    for tag in AC_SEE + 1..=u8::MAX {
         assert_eq!(Action::load(&mut Reader::new(&tags(ACTION_HEADER - 1, tag))).is_ok(), known.contains(&tag), "action {tag}");
         let known = events.iter().any(|e| e.0 == tag);
         assert_eq!(tag > EV_ORE_GONE && Event::load(&mut Reader::new(&tags(0, tag))).is_ok(), known, "event {tag}");
@@ -621,7 +626,7 @@ fn golden_wire_file_round_trips_every_kind() {
     assert!(Action::load(&mut Reader::new(&next(ACTION_HEADER - 1, n_actions))).is_err(), "add a sample");
     assert!(Event::load(&mut Reader::new(&next(0, n_events))).is_err(), "add a sample");
     assert_eq!(HOST, tp_sim::action::HOST.0);
-    assert_eq!((AC_OPEN_CHUNKS + 1, EV_ORE_GONE + 1), (n_actions, n_events));
+    assert_eq!((AC_SEE + 1, EV_ORE_GONE + 1), (n_actions, n_events));
 
     let first: String = lines.iter().map(|(k, b)| format!("{k} {}\n", hex(b))).collect();
     let text = first + &later_lines();
@@ -716,9 +721,31 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
         let at = ents.iter().position(|e| e.0 == name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
     }
+    // What fills a bog, and paves that and the turf: one plain floor and one with stripes to either side.
+    use tp_sim::floors::{Floor, Lays};
+    let mut tiles = rows(&p.tiles);
+    for name in ["landfill", "concrete", "hazard-concrete-left", "hazard-concrete-right"] {
+        tiles.push((name.into(), tp_sim::proto::TileProto { mask: 0, ground: 7, swallows: false, holds: true }));
+    }
+    for name in ["fill", "paving", "stripes"] {
+        items.push((format!("yard-{name}"), ItemProto { stack_size: 100, ..Default::default() }));
+    }
+    p.tiles = Table::new(tiles).unwrap();
     p.items = Table::new(items).unwrap();
     p.entities = Table::new(ents).unwrap();
     // By name, as only the sorted table knows its ids.
+    let kinds = [("fill", vec!["landfill"], vec!["bog"]), ("paving", vec!["concrete"], vec![]), ("stripes", vec!["hazard-concrete-left", "hazard-concrete-right"], vec![])];
+    for (name, lays, on) in kinds {
+        let item = p.item(&format!("yard-{name}")).unwrap();
+        let tiles: Vec<TileId> = lays.iter().map(|t| p.tile(t).unwrap()).collect();
+        let ground = !on.is_empty();
+        let dry = (0..p.tiles.len()).map(|i| TileId(i as u16)).filter(|t| p.tiles[t.idx()].mask & 1 == 0);
+        let on = if ground { on.iter().map(|t| p.tile(t).unwrap()).collect() } else { dry.collect() };
+        p.extra.floors.lays.insert(item, Lays { tile: tiles[0], on, space: false });
+        for (i, &t) in tiles.iter().enumerate() {
+            p.extra.floors.made.insert(t, Floor { item, count: 1, ground, next: tiles[(i + 1) % tiles.len()] });
+        }
+    }
     for name in built {
         let item = p.item(&format!("yard-{name}")).unwrap();
         assert!(p.entities.edit(name, |e| e.mined = vec![tp_sim::proto::Product::plain(item, 1)]));
@@ -1958,6 +1985,119 @@ fn java_circuit_fixture_is_current() {
     assert_eq!(tags, [PART_COMBINATOR, PART_SIGNALS, PART_DEVICE]);
 }
 
+/// The world the client test of wires by hand opens: things that take wires, under the names our models have, so that they look like
+/// themselves. In a row, three tiles apart, each wired in red to the one before it, then two poles and a chest far off. To the north, two
+/// of every kind of pole with all three wires between them, and one more medium pole north of the last.
+#[test]
+fn java_wires_fixture_is_current() {
+    use tp_sim::proto::Table;
+    let looks = [("teller", "constant-combinator"), ("reckoner", "arithmetic-combinator"), ("judge", "decider-combinator"), ("picker", "selector-combinator"),
+        ("glim", "small-lamp"), ("breaker", "power-switch"), ("klaxon", "programmable-speaker"), ("mast", "medium-electric-pole"), ("crate", "iron-chest")];
+    let w = fixture("wires.tps", || {
+        let mut p = tp_sim::testing_circuits::protos();
+        let rows = p.entities.iter().map(|(n, e)| {
+            let look = looks.iter().find(|l| l.0 == n).map_or(n, |l| l.1);
+            (look.to_string(), tp_sim::proto::EntityProto { w: if n == "breaker" { 2 } else { e.w }, ..e.clone() })
+        });
+        let mut rows: Vec<_> = rows.collect();
+        let mast = rows.iter().find(|r| r.0 == "medium-electric-pole").unwrap().1.clone();
+        for (name, size) in [("small-electric-pole", 1), ("big-electric-pole", 2), ("substation", 2)] {
+            rows.push((name.to_string(), tp_sim::proto::EntityProto { w: size, h: size, ..mast.clone() }));
+        }
+        // To have in hand behind a wire, and to pick. Its name is the last of all, so that no other item gets another id.
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        let at = rows.iter().position(|r| r.0 == "medium-electric-pole").unwrap();
+        let mut items: Vec<_> = p.items.iter().map(|(n, i)| (n.to_string(), i.clone())).collect();
+        items.push(("yard-pole".to_string(), tp_sim::proto::ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
+        p.items = Table::new(items).unwrap();
+        p.entities = Table::new(rows).unwrap();
+        p.index();
+        let mut w = tp_sim::testing::builder(Arc::new(p), 7).finish();
+        let mut seq = 0;
+        let mut act = |w: &mut World, kind| {
+            seq += 1;
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        };
+        act(&mut w, ActionKind::CreateSurface {});
+        w.tick();
+        tp_sim::testing::free_power(&mut w, SurfaceId(0));
+        for c in 0..36 {
+            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![tile("turf"); 1024] });
+        }
+        for (i, (x, z)) in [(0, 0), (3, 0), (6, 0), (9, 0), (12, 0), (15, 0), (19, 0), (13, 4), (18, 4), (25, 0)].into_iter().enumerate() {
+            let name = looks[[0, 1, 2, 3, 4, 5, 6, 7, 7, 8][i]].1;
+            let proto = w.protos().entity(name).unwrap();
+            let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
+            let pos = Pos::new(x * FX + pw * FX / 2, z * FX + ph * FX / 2);
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        w.tick();
+        for i in 1..7 {
+            act(&mut w, ActionKind::WireSignal { a: (EntityId(i - 1), 0), b: (EntityId(i), 0), green: false, on: true });
+        }
+        let poles = [("small-electric-pole", 0, -10), ("small-electric-pole", 6, -10), ("medium-electric-pole", 14, -10), ("medium-electric-pole", 20, -10),
+            ("big-electric-pole", 0, -24), ("big-electric-pole", 8, -24), ("substation", 16, -24), ("substation", 24, -24), ("medium-electric-pole", 20, -16)];
+        for (name, x, z) in poles {
+            let proto = w.protos().entity(name).unwrap();
+            let half = w.protos().entities[proto.idx()].w as i32 * FX / 2;
+            let pos = Pos::new(x * FX + half, z * FX + half);
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        w.tick();
+        for (a, b) in [(10, 11), (12, 13), (14, 15), (16, 17), (13, 18)].map(|(a, b)| ((EntityId(a), 0), (EntityId(b), 0))) {
+            act(&mut w, ActionKind::WireCopper { a, b, on: true });
+            for green in [false, true] {
+                act(&mut w, ActionKind::WireSignal { a, b, green, on: true });
+            }
+        }
+        w.tick();
+        let file = Temp::new("wires-fixture");
+        std::fs::write(&file.0, w.save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    let refused = w.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
+    assert_eq!(refused, 0);
+}
+
+/// What is said of a wire in hand, byte for byte.
+#[test]
+fn a_wire_in_hand_is_told_where_it_can_go() {
+    let bytes = include_bytes!("../../../mod/src/test/resources/circuits.tps");
+    let file = Temp::new("wiring");
+    std::fs::write(&file.0, bytes).unwrap();
+    let w = open_with(tp_world_load, file.str()).unwrap();
+    let ask = |kind: u8, from: u32, to: u32| {
+        let mut buf = [0u8; 256];
+        let n = unsafe { tp_query_wiring(w.0, kind as u32, from, to, buf.as_mut_ptr(), 256) };
+        assert!(n >= 0, "{n}: {}", last_error());
+        let b = &buf[..n as usize];
+        let count = u32_at(b, 8) as usize;
+        assert_eq!(b.len(), WIRING_HEADER + count * WIRING_PLACE);
+        let places: Vec<_> = (0..count).map(|i| WIRING_HEADER + i * WIRING_PLACE).map(|o| {
+            ((b[o], b[o + 1], b[o + 2]), [4, 8, 12, 16].map(|k| u32_at(b, o + k) as i32))
+        }).collect();
+        ([u32_at(b, 0), u32_at(b, 4)], places)
+    };
+    let nine = 9 * FX as u32;
+    // Nothing chosen yet: only where. A combinator takes in at its back, the south.
+    assert_eq!(ask(WIRE_RED, NO_ENTITY, 1), ([0, 0], vec![((0, 0, 0), [768, 256, 256, 256]), ((1, 0, 0), [768, 0, 256, 256])]));
+    // From the constant combinator: wired to the input in red, not in green.
+    let sides = |a: (_, Vec<((u8, u8, u8), [i32; 4])>)| a.1.iter().map(|p| p.0).collect::<Vec<_>>();
+    let red = ask(WIRE_RED, 0, 1);
+    assert_eq!(red.0, [nine, nine]);
+    assert_eq!(sides(red), [(0, WIRING_THERE, WIRING_NO), (1, WIRING_FREE, WIRING_NO)]);
+    assert_eq!(sides(ask(WIRE_GREEN, 0, 1)), [(0, WIRING_FREE, WIRING_NO), (1, WIRING_FREE, WIRING_NO)]);
+    // Seen from both of its ends, and one of them itself.
+    assert_eq!(sides(ask(WIRE_GREEN, 1, 1)), [(0, WIRING_NO, WIRING_FREE), (1, WIRING_FREE, WIRING_NO)]);
+    // Eight times three tiles off.
+    assert_eq!(sides(ask(WIRE_RED, 0, 8)), [(0, WIRING_FAR, WIRING_NO)]);
+    // Copper only at the switch, left and right.
+    assert_eq!(ask(WIRE_COPPER, NO_ENTITY, 5).1.iter().map(|p| (p.0 .0, p.1[0])).collect::<Vec<_>>(), [(0, 15 * 256), (1, 15 * 256 + 128)]);
+    assert_eq!(ask(WIRE_COPPER, NO_ENTITY, 1).1, []);
+    let none = |kind, to| unsafe { tp_query_wiring(w.0, kind, NO_ENTITY, to, std::ptr::null_mut(), 0) };
+    assert_eq!([none(0, 999), none(3, 1)], [E_NOT_FOUND, E_ARG]);
+}
+
 /// The snapshot `PartTest.java` reads the open recipes from: of two that new games
 /// lack, one is researched.
 #[test]
@@ -2772,6 +2912,46 @@ fn rail_yard() -> World {
     let ev = d.events();
     assert!(!ev.iter().any(|e| matches!(e, Event::ActionRejected { .. })), "{ev:?}");
     d.world
+}
+
+/// Track of every kind in one line, straight, bending and slanting, and a single piece by itself, for a player with a
+/// carriage of each kind in the hand.
+#[test]
+fn carriages_test_fixture_is_current() {
+    use tp_sim::proto::{ItemProto, Table};
+    use tp_sim::rail_geom::track;
+    use tp_sim::rail_testing::{rail_protos, Pen};
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/carriages.tps");
+    checked_in(&file, || {
+        let mut p = rail_protos();
+        let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
+        for name in ["hauler", "tub", "bowser"] {
+            items.push((name.into(), ItemProto { stack_size: 5, places: p.entity(name).unwrap(), ..Default::default() }));
+        }
+        p.items = Table::new(items).unwrap();
+        p.index();
+        let mut w = tp_sim::testing::builder(Arc::new(p), 7).finish();
+        let mut kinds = vec![ActionKind::CreateSurface {}];
+        for c in 0..36 {
+            kinds.push(ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![tile("turf"); 1024] });
+        }
+        let mut pen = Pen::new(-21, 26, Dir::N);
+        pen.ahead(6).piece("tieway-ease", track::CURVE_A, 1).ahead(4).piece("tieway-bend", track::CURVE_B, 1).ahead(8);
+        let mut lone = Pen::new(31, 20, Dir::N);
+        lone.ahead(1);
+        for l in pen.laid.iter().chain(&lone.laid) {
+            let proto = w.protos().entity(&l.name).unwrap();
+            kinds.push(ActionKind::Build { surface: SurfaceId(0), proto, pos: l.pos, dir: l.dir, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        for (seq, kind) in kinds.into_iter().enumerate() {
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq: seq as u32 + 1, kind }).unwrap();
+        }
+        w.tick();
+        w.save()
+    });
+    let w = open_with(tp_world_load, file.to_str().unwrap())
+        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
+    assert!((0..21).all(|id| w.entity(id).unwrap()[22] == CLASS_TRACK));
 }
 
 #[test]

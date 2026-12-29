@@ -66,7 +66,7 @@ fn it_becomes_a_world_and_runs() {
         "belt line leads where it did", "belt line length", "machine recipe", "machine speed", "craft progress", "arm hand size", "inventory total", "pole network", "roboport's docked robots", "roboport in a network or not",
         "logistic chest in a network or not", "logistic network has the same roboports", "logistic network has the same robots",
         "network stock", "requests add up to the same", "ghost",
-        "track ends and length", "signal guards something or not", "signal state", "chain signal state", "stop", "trains at or bound for a stop",
+        "ground under a floor", "track ends and length", "signal guards something or not", "signal state", "chain signal state", "stop", "trains at or bound for a stop",
         "carriage on its place", "train has its carriages in order", "train stands at its stop",
     ] {
         assert_eq!(v.different.count(subject), 0, "{v}");
@@ -96,6 +96,30 @@ fn it_becomes_a_world_and_runs() {
         again.tick();
     }
     assert_eq!(i.world.checksum(), again.checksum());
+}
+
+/// What the real game answered when each floor was laid on each kind of ground,
+/// one line for each: `local/floors/laying.txt`.
+#[test]
+fn floors_go_where_they_go_in_the_real_game() {
+    let Some(path) = real() else { return };
+    let Ok(answers) = std::fs::read_to_string(path.join("../../floors/laying.txt")) else {
+        eprintln!("skipped: no answers of the real game");
+        return;
+    };
+    let p = protos::parse(&std::fs::read_to_string(path.join("prototypes.json")).unwrap()).unwrap();
+    let mut asked = 0;
+    for line in answers.lines() {
+        // lay <tile> on <ground> : laid|not-revived ...
+        let words: Vec<_> = line.split_whitespace().collect();
+        let [_, floor, _, ground, _, said, ..] = words[..] else { panic!("{line}") };
+        let (floor, ground) = (p.tile(floor).unwrap(), p.tile(ground).unwrap());
+        let (item, _) = p.extra.floors.lays.iter().find(|l| l.1.tile == floor).unwrap();
+        // To lay a floor on itself is "laid" there too, but does nothing.
+        assert_eq!(p.extra.floors.goes_on(*item, 0, ground), said == "laid" && floor != ground, "{line}");
+        asked += 1;
+    }
+    assert!(asked > 300);
 }
 
 /// The key list of the slimmed parse misses nothing the tables use.

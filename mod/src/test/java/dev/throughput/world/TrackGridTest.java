@@ -1,9 +1,12 @@
 package dev.throughput.world;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** Which pieces of track may lie over each other. What is expected here is what the original answered; the core is compared with all of its answers. */
@@ -66,5 +69,35 @@ class TrackGridTest {
 		assertEquals(true, TrackGrid.meet(ramp(1, 0), ramp(3, 10)));
 		assertEquals(false, TrackGrid.meet(ramp(1, 0), ramp(5, 0)));
 		assertEquals(false, TrackGrid.meet(ramp(1, 0), ramp(1, 16)));
+	}
+
+	/** Wherever one points across the track, and from either side, a carriage comes to stand on its middle line; past a tile and a half on nothing. */
+	@Test
+	void aCarriageGoesOntoTheNearestTrack() {
+		List<ChunkData.Rail> row = List.of(straight(1, 1, 4), straight(3, 1, 4), straight(5, 1, 4));
+
+		for (int i = -23; i <= 23; i++) {
+			TrackPath.At at = TrackGrid.near(row, 3.3, 1 + i / 16.0);
+			assertNotNull(at, "at " + i + " sixteenths");
+			assertEquals(1, at.z(), 1e-9);
+			assertEquals(3.3, at.x(), 1 / 32.0);
+			assertEquals(4, TrackGrid.along(at.angle(), 4) & 7);
+		}
+
+		assertNull(TrackGrid.near(row, 3.3, 2.6));
+		assertNull(TrackGrid.near(List.of(), 3.3, 1));
+	}
+
+	/** It faces the way it was turned to as far as the track goes there; across the track it is the way to the right, so that turning it by half turns it round. */
+	@Test
+	void aCarriageFacesAlongTheTrack() {
+		double east = Math.PI / 2;
+		assertEquals(4, TrackGrid.along(east, 4));
+		assertEquals(12, TrackGrid.along(east, 12));
+		assertEquals(4, TrackGrid.along(east, 0));
+		assertEquals(12, TrackGrid.along(east, 8));
+		assertEquals(4, TrackGrid.along(-east, 0), "whichever way the piece was laid");
+		assertEquals(2, TrackGrid.along(Math.PI / 4, 0));
+		assertEquals(10, TrackGrid.along(Math.PI / 4, 8));
 	}
 }

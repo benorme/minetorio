@@ -1,7 +1,8 @@
 //! Stored worlds of an older form, opened with rules that are kept and without.
 
 use tp_base::*;
-use tp_sim::proto::{ItemProto, Product, Prototypes, Table};
+use tp_sim::floors::{Floor, Lays};
+use tp_sim::proto::{ItemProto, Product, Prototypes, Table, TileProto};
 use tp_sim::signals::{Place, SignalKind};
 use tp_sim::testing::protos;
 use tp_sim::World;
@@ -55,6 +56,32 @@ fn what_mining_gives() {
     // What is stored in today's form keeps it, whatever rules there are.
     let (w, older) = World::open(&w.save(), Some(&protos())).unwrap();
     assert!(older.is_none() && crate_(&w)[0].2 == 9);
+}
+
+/// What items lay on the ground came with `FLOORS`.
+#[test]
+fn what_items_lay() {
+    assert!(World::open(&stored(), None).unwrap().0.protos().extra.floors.lays.is_empty(), "nobody kept rules");
+    // Tiles have other numbers in the rules that are kept, and two of them the world does not have.
+    let mut rules = protos();
+    let mut tiles: Vec<(String, TileProto)> = rules.tiles.iter().map(|(n, t)| (n.into(), t.clone())).collect();
+    tiles.extend(["aa-first", "aa-other"].map(|n| (n.into(), TileProto::default())));
+    rules.tiles = Table::new(tiles).unwrap();
+    rules.index();
+    let names = rules.clone();
+    let tile = |n: &str| names.tile(n).unwrap();
+    let (ash, fine, bog) = (names.item("ash").unwrap(), names.item("tuner-fine").unwrap(), tile("bog"));
+    let made = |item, next| Floor { item, count: 1, ground: true, next };
+    let mut f = tp_sim::floors::FloorProtos::default();
+    f.lays = [(ash, Lays { tile: bog, on: vec![tile("aa-first"), bog], space: false }), (fine, Lays { tile: tile("aa-other"), on: vec![bog], space: false })].into();
+    f.made = [(bog, made(ash, bog)), (tile("aa-other"), made(fine, bog))].into();
+    rules.extra.floors = f;
+    let (w, _) = World::open(&stored(), Some(&rules)).unwrap();
+    let (p, f) = (w.protos(), &w.protos().extra.floors);
+    let (ash, bog) = (p.item("ash").unwrap(), p.tile("bog").unwrap());
+    assert_ne!(bog, tile("bog"));
+    assert_eq!(f.lays, [(ash, Lays { tile: bog, on: vec![bog], space: false })].into());
+    assert_eq!(f.made, [(bog, made(ash, bog))].into());
 }
 
 #[test]

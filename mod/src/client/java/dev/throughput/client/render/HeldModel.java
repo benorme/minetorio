@@ -158,7 +158,9 @@ public final class HeldModel {
 		if (protos == null) {
 			TpModel own = models.own(item);
 			faces = item.equals("rail") || item.equals("rail-ramp") ? track(models, item) : own == null ? List.of() : faces(models, own);
-		} else if (p == null || p.entityClass() == Layout.CLASS_TREE) {
+		} else if (p == null) {
+			faces = laid(models, protos, protos.itemId(item));
+		} else if (p.entityClass() == Layout.CLASS_TREE) {
 			faces = List.of();
 		} else {
 			faces = p.entityClass() == Layout.CLASS_TRACK ? track(models, p.name()) : faces(models, models.get(p).model);
@@ -184,6 +186,44 @@ public final class HeldModel {
 				out.add(new Face(pos, uv(models.sprite(q.glass()), q.uv()), -1, true, near, far));
 			}
 		});
+		return out;
+	}
+
+	/** Of what lays a floor or ground, one tile by itself, as it would be with nothing round it. */
+	private static List<Face> laid(Models models, Protos protos, int item) {
+		Laying laying = models.laying();
+		int tile = item < 0 || laying == null || protos.item(item).lays() < 0 ? -1 : protos.laid(item, 0);
+		String art = tile < 0 ? null : protos.tiles.get(tile).art();
+		int code = art == null ? Laying.GROUND : laying.code(art);
+		String soil = laying == null ? null : laying.soil(code);
+
+		if (soil != null) {
+			BakedTpModel m = models.named(soil, 1, 1);
+			return m == null ? List.of() : faces(models, m.model);
+		}
+
+		if (laying == null || !laying.laid(code)) {
+			return List.of();
+		}
+
+		Laying.World alone = (x, z) -> x == 0 && z == 0 ? code : Laying.DROP;
+		List<Laying.Quad> quads = laying.rest(alone, 0, 0);
+		float[] at = laying.topUv(code, 0, 0);
+		quads.add(Laying.top(laying.top(alone, 0, 0), 0, 0, Laying.P, Laying.P, at[0], at[1]));
+		List<Face> out = new ArrayList<>();
+
+		for (Laying.Quad q : quads) {
+			TextureAtlasSprite sprite = models.sprite(q.sheet().texture());
+			float[] uv = new float[8];
+
+			for (int i = 0; i < 8; i += 2) {
+				uv[i] = sprite.getU(q.uv()[i] / q.sheet().w());
+				uv[i + 1] = sprite.getV(q.uv()[i + 1] / q.sheet().h());
+			}
+
+			out.add(new Face(q.pos(), uv, -1, false, true, true));
+		}
+
 		return out;
 	}
 

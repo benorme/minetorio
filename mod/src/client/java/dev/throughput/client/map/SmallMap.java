@@ -1,11 +1,13 @@
 package dev.throughput.client.map;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.screen.ResearchScreen;
+import dev.throughput.mixin.client.DebugScreenOverlayAccessor;
 import dev.throughput.nat.Layout;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
@@ -19,6 +21,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.debug.DebugColumn;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -99,6 +102,11 @@ public final class SmallMap {
 		return drawing / 1e6;
 	}
 
+	/** For tests: its upper edge, in the interface's units. */
+	public static int upper() {
+		return top();
+	}
+
 	/** Whether all that is in reach has been drawn. */
 	public static boolean settled() {
 		Minecraft mc = Minecraft.getInstance();
@@ -166,17 +174,46 @@ public final class SmallMap {
 		return chart == null || !Settings.map() || side < LEAST ? 0 : side;
 	}
 
-	/** Screens and the game's own figures come first. */
+	/**
+	 * How far down the game's own figures reach in this corner. While F3 is not open these are the few lines that a player
+	 * keeps on all the time: the first stands at the left, the next here.
+	 */
+	private static int figures() {
+		Minecraft mc = Minecraft.getInstance();
+
+		if (mc.debugEntries.getCurrentlyEnabled().isEmpty()) {
+			return 0;
+		}
+
+		DebugColumn right = ((DebugScreenOverlayAccessor) mc.gui.hud.getDebugOverlay()).throughput$right();
+
+		if (right.getPreviousGroups().isEmpty() && right.getHeightSoFar() <= 2) {
+			return 0;
+		}
+
+		// They may be smaller than everything else, see the overlay itself.
+		Window w = mc.getWindow();
+		int own = mc.options.debugGuiScale().get();
+		int scale = own < 0 ? w.getGuiScale() : own == 0 ? w.calculateScale(0, mc.isEnforceUnicode()) / 2 : w.calculateScale(own, mc.isEnforceUnicode());
+		return scale <= 0 || scale >= w.getGuiScale() ? right.getHeightSoFar() : Mth.ceil(right.getHeightSoFar() * scale / (float) w.getGuiScale());
+	}
+
+	/** The upper edge of the map, below such figures. */
+	private static int top() {
+		return MARGIN + figures();
+	}
+
+	/** Screens come first, and the game's own figures once F3 is open or there are too many of them. */
 	private static boolean covered() {
 		Minecraft mc = Minecraft.getInstance();
 		Screen screen = mc.gui.screen();
-		return mc.gui.hud.getDebugOverlay().showDebugScreen() || screen != null && !(screen instanceof FreeMouse) && !(screen instanceof ChatScreen);
+		return mc.debugEntries.isOverlayVisible() || figures() > mc.getWindow().getGuiScaledHeight() / 2 || screen != null && !(screen instanceof FreeMouse) && !(screen instanceof ChatScreen);
 	}
 
 	/** Where the buttons begin. */
 	private static int under(int height) {
 		int side = side(height);
-		return side == 0 ? MARGIN : side + 2 * MARGIN + (Strip.shown() ? Strip.HIGH + 1 : 0);
+		return side == 0 ? top() : top() + side + MARGIN + (Strip.shown() ? Strip.HIGH + 1 : 0);
 	}
 
 	/** Where map, strip and buttons end, from the top; 0 without a map. */
@@ -189,7 +226,7 @@ public final class SmallMap {
 		Minecraft mc = Minecraft.getInstance();
 		int side = side(mc.getWindow().getGuiScaledHeight());
 		int left = mc.getWindow().getGuiScaledWidth() - MARGIN - side;
-		int top = side + MARGIN + 3;
+		int top = top() + side + 3;
 		return side > 0 && Strip.shown() && x >= left - 2 && x < left + side + 2 && y >= top && y < top + Strip.HIGH;
 	}
 
@@ -202,7 +239,7 @@ public final class SmallMap {
 		int side = side(mc.getWindow().getGuiScaledHeight());
 		int left = mc.getWindow().getGuiScaledWidth() - MARGIN - side;
 
-		if (side > 0 && x >= left && x < left + side && y >= MARGIN && y < MARGIN + side) {
+		if (side > 0 && x >= left && x < left + side && y >= top() && y < top() + side) {
 			Buttons.press(mc, BigMap.KEY);
 			return true;
 		}
@@ -219,7 +256,7 @@ public final class SmallMap {
 	public static int[] researchAt() {
 		Minecraft mc = Minecraft.getInstance();
 		int side = side(mc.getWindow().getGuiScaledHeight());
-		return new int[] {mc.getWindow().getGuiScaledWidth() - MARGIN - side / 2, side + MARGIN + 3 + Strip.HIGH / 2};
+		return new int[] {mc.getWindow().getGuiScaledWidth() - MARGIN - side / 2, top() + side + 3 + Strip.HIGH / 2};
 	}
 
 	/** For tests: the middle of a button in the interface's units. */
@@ -286,7 +323,7 @@ public final class SmallMap {
 		}
 
 		int left = g.guiWidth() - MARGIN - side;
-		int top = MARGIN;
+		int top = top();
 
 		if (Strip.shown()) {
 			Strip.draw(g, left, top + side + 3, side, mc.gui.screen() instanceof FreeMouse && strip(g.mouseX(), g.mouseY()));

@@ -109,7 +109,7 @@ impl World {
     pub(super) fn crafter_give(&mut self, i: usize, had: [u32; KINDS]) {
         let Hot { id, output, outlet, .. } = self.crafters.hot[i];
         let o = self.crafters.outlets[outlet as usize];
-        if o.waits != 0 {
+        if o.sleeps() {
             return;
         }
         if o.known {
@@ -146,7 +146,7 @@ impl World {
     fn crafter_hand_on(&mut self, i: usize) {
         let Hot { id, output, outlet, .. } = self.crafters.hot[i];
         let mut o = self.crafters.outlets[outlet as usize];
-        if o.waits != 0 {
+        if o.sleeps() {
             return;
         }
         let pile = self.crafter_pile(id, &o);

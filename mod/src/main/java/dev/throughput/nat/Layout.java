@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 50;
+	public static final int ABI_VERSION = 64;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -104,6 +104,16 @@ public final class Layout {
 	public static final int WIRE_COPPER = 0;
 	public static final int WIRE_RED = 1;
 	public static final int WIRE_GREEN = 2;
+	public static final int WIRING_HEADER = 12;
+	public static final int WIRING_PLACE = 20;
+	/** Never a wire between these two. */
+	public static final int WIRING_NO = 0;
+	/** None, and it would be too long. */
+	public static final int WIRING_FAR = 1;
+	/** None yet: a click lays it. */
+	public static final int WIRING_FREE = 2;
+	/** There is one: a click cuts it. */
+	public static final int WIRING_THERE = 3;
 	public static final int RAIL = 24;
 	public static final int RAIL_STRAIGHT = 0;
 	public static final int RAIL_SLANT = 1;
@@ -311,6 +321,7 @@ public final class Layout {
 	public static final byte EV_ASTEROID_HIT = 106;
 	public static final byte EV_PLATFORM_PASSED = 107;
 
+	public static final int REJECT_NO_TRACK = 70;
 	public static final int REJECT_WRONG_FORCE = 80;
 	public static final int REJECT_LOCKED = 81;
 	public static final int REJECT_NO_PLATFORM = 100;
@@ -353,6 +364,9 @@ public final class Layout {
 	public static final byte AC_SEE = 23;
 	/** Chunks to a side of a region of {@link Seen}. */
 	public static final int SEEN_REGION = 32;
+	public static final byte AC_LAY_FLOOR = 21;
+	public static final byte AC_TAKE_FLOOR = 22;
+	public static final int FLOORS_AT_ONCE = 1024;
 	/** Who acts when no player does. */
 	public static final int HOST = 0xFFFF;
 	public static final byte AC_WIRE_SIGNAL = 40;
@@ -409,7 +423,8 @@ public final class Layout {
 	public static final int ROLE_LANE = 17;
 	public static final int ANY_SLOT = 0xFFFF;
 
-	public static final int LAND_SETTINGS = 80;
+	public static final int LAND_SETTINGS = 82;
+	public static final int LAND_NEWEST = 1;
 	public static final int LAND_KINDS = 6;
 	public static final int LAND_PATCH = 24;
 	public static final int LAND_WELL = 12;

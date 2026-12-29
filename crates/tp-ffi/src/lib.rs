@@ -572,6 +572,15 @@ unsafe fn marks_of(h: &Handle, go: impl Fn(&dyn Core, u32, &mut Marks) -> Option
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn tp_query_wiring(w: *mut c_void, kind: u32, from: u32, to: u32, buf: *mut u8, cap: u32) -> i32 {
+    code(on_world(w, |h| {
+        let Some(kind) = u8::try_from(kind).ok().filter(|k| *k <= WIRE_GREEN) else { return fail(E_ARG, "no such wire") };
+        let data = h.read()?.wiring(kind, from, to);
+        data.map_or_else(|| fail(E_NOT_FOUND, "no such entity"), |d| output(&d, buf, cap))
+    }))
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn tp_proto_table(w: *mut c_void, kind: u32, buf: *mut u8, cap: u32) -> i32 {
     code(on_world(w, |h| {
         let data = h.read()?.table(kind);

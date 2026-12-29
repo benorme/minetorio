@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use tp_base::form;
-use tp_sim::World;
+use tp_base::{form, PlayerId, SurfaceId};
+use tp_sim::{Action, ActionKind, World};
 
 const HOW: &str = "TP_BLESS=1 cargo test --profile quick -p tp-ffi";
 const LIST: &str = "the list `forms!` in crates/tp-base/src/form.rs";
@@ -39,6 +39,10 @@ const DIFFERENT: &[(u32, &str, &str, &str)] = &[
     (form::PLACING, "yard.tps", "circ", "so there are more signals"),
     (form::PLACING, "yard.tps", "robots", "and more that robots carry"),
     (form::PLACING, "yard.tps", "stats", "and more to be counted"),
+    (form::FLOORS, "yard.tps", "rules", "the yard has three items more, which are laid on the ground"),
+    (form::FLOORS, "yard.tps", "circ", "so there are more signals"),
+    (form::FLOORS, "yard.tps", "robots", "and more that robots carry"),
+    (form::FLOORS, "yard.tps", "stats", "and more to be counted"),
 ];
 
 fn all() -> PathBuf {
@@ -129,4 +133,36 @@ fn every_older_form_opens() {
         }
     }
     assert!(there.is_empty(), "older/ has worlds of {there:?}, and {LIST} no such form");
+}
+
+/// `survival/meadow.tps` is land that the fourth demo's own code began and stored with three chunks of it open. What it
+/// said would lie in the 358 others up to nine away, and what stood in two of them once they were opened, is written down
+/// here: nobody finds the edge of what they have seen by a lake cut in two.
+#[test]
+fn land_goes_on_as_it_was_begun() {
+    const S: SurfaceId = SurfaceId(1);
+    let ahead = || (-9..=9).flat_map(|y| (-9..=9).map(move |x| (x, y))).filter(|c| !matches!(c, (0 | 1, 0) | (0, 1)));
+    let mix = |h: u64, v: i64| (h ^ v as u64).wrapping_mul(0x100_0000_01B3).rotate_left(23);
+    let told = |w: &World| {
+        ahead().fold(0xCBF2_9CE4_8422_2325, |h, (x, y)| {
+            let (ground, ore) = w.unopened(S, x, y).expect("not open yet").look();
+            let h = ground.iter().fold(h, |h, t| mix(h, t.0 as i64));
+            ore.iter().fold(h, |h, o| mix(mix(mix(h, o.0 as i64), o.1 .0 as i64), o.2 as i64))
+        })
+    };
+    let stands = |w: &World, (x, y): (i32, i32)| {
+        let ids = w.surface(S).unwrap().entities_in(x, y);
+        let mut all: Vec<_> = ids.iter().map(|e| w.entities().info(*e).unwrap()).map(|i| (i.pos.y, i.pos.x, i.proto.0)).collect();
+        all.sort();
+        all.iter().fold(0, |h, p| mix(mix(mix(h, p.0 as i64), p.1 as i64), p.2 as i64)) ^ all.len() as u64
+    };
+    let (w, _) = World::open(&std::fs::read(folder("SURVIVAL").join("meadow.tps")).unwrap(), None).unwrap();
+    assert_eq!(told(&w), 0x2A42_DC6E_C028_3F71);
+    // And so it does after it was saved in today's form.
+    let mut w = World::load(&w.save()).unwrap();
+    assert_eq!(told(&w), 0x2A42_DC6E_C028_3F71);
+    let two = [(3, -2), (-1, 0)];
+    w.push_action(Action { tick: w.now(), player: PlayerId(0), seq: 1, kind: ActionKind::OpenChunks { surface: S, chunks: two.to_vec() } }).unwrap();
+    (0..5).for_each(|_| w.tick());
+    assert_eq!(two.map(|c| stands(&w, c)), [0x6771_8A66_B424_D750, 0xF6FE_4C2A_DAC7_2F21]);
 }

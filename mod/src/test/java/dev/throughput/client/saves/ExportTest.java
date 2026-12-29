@@ -205,6 +205,28 @@ class ExportTest {
 		}
 	}
 
+	/** Its world is not cut into parts, but it is not old for that. */
+	@Test
+	void aSaveInOnePieceIsReadLikeAnyOther() throws IOException {
+		Path p = this.saves.resolve("whole.zip");
+
+		for (int[] version : new int[][] {{1, 1, 0}, {2, 0, 22}, {0, 16, 51}}) {
+			try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(p))) {
+				zip.putNextEntry(new ZipEntry("whole/level.dat"));
+				zip.write(head(version, "base", "extra"));
+				zip.closeEntry();
+			}
+
+			if (version[0] == 0) {
+				assertEquals(ModList.TOO_OLD, assertThrows(Trouble.class, () -> ModList.of(p)).getMessage());
+			} else {
+				ModList m = ModList.of(p);
+				assertEquals(List.of("base", "extra"), m.used());
+				assertEquals(version[2], m.version()[2]);
+			}
+		}
+	}
+
 	@Test
 	void factorioIsStartedOnOurFoldersOnlyAndItsOwnStayAsTheyAre() throws IOException {
 		// Says what it was started with and writes where it is told to, as the real one does.

@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import dev.throughput.nat.Layout;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.Wild;
 import java.util.ArrayList;
@@ -34,7 +35,7 @@ import org.jspecify.annotations.Nullable;
  * its middle the next one of a row has its own, 0 if there is no row.
  */
 public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float restExt, int variants, boolean buried, boolean soft, float[] pose, float[] hold,
-		float @Nullable [] wire, float idleLight, float itemY, int turn, float @Nullable [] couplers, @Nullable Wild wild, float size, @Nullable Muzzle muzzle, float behind) {
+		@Nullable WireEnds wire, float idleLight, float itemY, int turn, float @Nullable [] couplers, @Nullable Wild wild, float size, @Nullable Muzzle muzzle, float behind) {
 	private static final int HALF = ModelBox.UNITS / 2;
 	/** How far behind the foremost edge of a muzzle its face may lie. */
 	private static final float LIP = 1.5f;
@@ -50,6 +51,87 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 	public record Muzzle(float ahead, float up, float east, float south) {
 		Muzzle scaled(float by) {
 			return new Muzzle(this.ahead * by, this.up * by, this.east * by, this.south * by);
+		}
+	}
+
+	/** Where wires meet it, as the art says: by end and colour ({@code Layout.WIRE_*}), null where the art says nothing. Some have several points to choose from, one after the other. */
+	public record WireEnds(float[] @Nullable [] at) {
+		/** The names the art has for them. A combinator takes in at its back; a switch has its left in the west. */
+		private static final String[][] NAMES = {{"wire", "wire_west"}, {"in_red", "red_1", "wire"}, {"in_green", "green_1", "wire"}, {"wire_east"}, {"out_red"}, {"out_green"}};
+		/** Where there is one point for all, red hangs under copper and green under red, or one would hide the other. */
+		private static final float APART = 1.5f;
+		/** Red goes to the north of its clamp and green to the south, or both would lie in one line from clamp to clamp of a row. */
+		private static final float ASIDE = 0.5f;
+		/** How nearly a wire runs the way a point lies from the middle, as a cosine, for that point to be taken. */
+		private static final double ALONG = 0.85;
+
+		static @Nullable WireEnds read(JsonObject attach, float unit) {
+			float[][] at = new float[NAMES.length][];
+			boolean any = false;
+
+			for (int i = 0; i < NAMES.length; i++) {
+				for (String name : NAMES[i]) {
+					if (at[i] == null && attach.has(name)) {
+						at[i] = ModelBox.floats(GsonHelper.getAsJsonArray(attach, name), unit);
+						float aside = i % 3 == 0 ? 0 : i % 3 == Layout.WIRE_RED ? -ASIDE : ASIDE;
+
+						for (int k = 0; k < at[i].length; k += 3) {
+							at[i][k + 1] -= name.equals("wire") ? i * APART : 0;
+							at[i][k + 2] += aside;
+						}
+
+						any = true;
+					}
+				}
+			}
+
+			return any ? new WireEnds(at) : null;
+		}
+
+		/**
+		 * The point for a wire that runs the way {@code dx, dz}, as the model stands. Of several it is the one on that side of
+		 * them all, so that no wire goes through the mast; a wire that passes the mast anyhow has the first at both its ends.
+		 */
+		float @Nullable [] at(int side, int colour, double dx, double dz) {
+			float[] all = this.at[side * 3 + colour];
+
+			if (all == null || all.length == 3) {
+				return all;
+			}
+
+			double cx = 0;
+			double cz = 0;
+
+			for (int k = 0; k < all.length; k += 3) {
+				cx += all[k] * 3 / all.length;
+				cz += all[k + 2] * 3 / all.length;
+			}
+
+			int best = 0;
+			double most = ALONG * Math.hypot(dx, dz);
+
+			for (int k = 0; k < all.length; k += 3) {
+				double x = all[k] - cx;
+				double z = all[k + 2] - cz;
+				double along = (x * dx + z * dz) / Math.max(1e-6, Math.hypot(x, z));
+
+				if (along > most) {
+					most = along;
+					best = k;
+				}
+			}
+
+			return new float[] {all[best], all[best + 1], all[best + 2]};
+		}
+
+		WireEnds fitted(java.util.function.UnaryOperator<float[]> to) {
+			float[][] out = new float[this.at.length][];
+
+			for (int i = 0; i < out.length; i++) {
+				out[i] = this.at[i] == null ? null : to.apply(this.at[i]);
+			}
+
+			return new WireEnds(out);
 		}
 	}
 
@@ -81,7 +163,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 
 		return new TpModel(toW, toH, List.copyOf(out), this.hand == null ? null : new Hand(this.hand.part, fit(this.hand.pos, toW, toH, scale)),
 				this.restExt, this.variants, this.buried, this.soft, this.pose, this.hold,
-				this.wire == null ? null : fit(this.wire, toW, toH, scale), this.idleLight, this.itemY * scale, this.turn, this.couplers, this.wild, this.size,
+				this.wire == null ? null : this.wire.fitted(p -> fit(p, toW, toH, scale)), this.idleLight, this.itemY * scale, this.turn, this.couplers, this.wild, this.size,
 				this.muzzle == null ? null : this.muzzle.scaled(scale), this.behind * scale);
 	}
 
@@ -322,6 +404,17 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		return out;
 	}
 
+	/** The same, with points for wires that the art does not give. */
+	static TpModel parse(JsonObject json, @Nullable JsonObject wires) {
+		if (wires != null) {
+			JsonObject attach = GsonHelper.getAsJsonObject(json, "attach", new JsonObject());
+			wires.asMap().forEach(attach::add);
+			json.add("attach", attach);
+		}
+
+		return parse(json);
+	}
+
 	public static TpModel parse(JsonObject json) {
 		int format = GsonHelper.getAsInt(json, "format", 1);
 
@@ -445,7 +538,7 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 				GsonHelper.getAsInt(json, "variants", 0), GsonHelper.getAsString(json, "shape_key", "none").equals("underground"),
 				// Art at the finer scale is drawn for soft corners; what came before has them painted in.
 				json.has("pixels_per_block"), pose(json, GsonHelper.getAsFloat(attach, "rest_ext", 1)), drivers(json, "hold", FREE.clone()),
-				attach.has("wire") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "wire"), unit) : null, GsonHelper.getAsFloat(json, "lights_idle", 1),
+				WireEnds.read(attach, unit), GsonHelper.getAsFloat(json, "lights_idle", 1),
 				GsonHelper.getAsFloat(attach, "item_y", 0) * unit, GsonHelper.getAsInt(json, "turn", 0),
 				attach.has("couplers") ? ModelBox.floats(GsonHelper.getAsJsonArray(attach, "couplers"), unit) : null, Wild.read(json),
 				GsonHelper.getAsFloat(json, "size", 1), muzzle(attach, unit, parts, footprint[0], footprint[1]),

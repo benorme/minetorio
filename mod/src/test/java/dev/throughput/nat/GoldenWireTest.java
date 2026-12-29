@@ -54,7 +54,10 @@ class GoldenWireTest {
 			Action.setObstacles(SURFACE, List.of(new Action.Obstacle(-5, 6, true), new Action.Obstacle(7, -8, false))),
 			Action.openSurface("meadow@70"),
 			Action.openLand("meadow", land()),
-			Action.openChunks(SURFACE, LongList.of(ChunkPos.pack(-2, 3), ChunkPos.pack(4, -5))));
+			Action.openChunks(SURFACE, LongList.of(ChunkPos.pack(-2, 3), ChunkPos.pack(4, -5))),
+			Action.layFloor(SURFACE, 0x0708, 3, 1, List.of(new Action.Spot(-5, 6), new Action.Spot(7, -8))),
+			Action.takeFloor(SURFACE, List.of(new Action.Spot(-5, 6))),
+			Action.see(SURFACE, 1, -6, 7, 2));
 
 	private static Land.Settings land() {
 		Land.Settings s = Land.Settings.usual(0x0102030405060708L);
@@ -79,7 +82,7 @@ class GoldenWireTest {
 			new SimEvent.OreGone(SURFACE, -5, 6, 3));
 
 	/** Kinds past the first block are numbered in blocks of their own. */
-	private static final int LATER = 21;
+	private static final int LATER = 24;
 
 	private static List<byte[]> golden(String what) throws Exception {
 		List<byte[]> out = new ArrayList<>();
@@ -224,7 +227,6 @@ class GoldenWireTest {
 		Action.WireEnd a = new Action.WireEnd(ENTITY, 0);
 		Action.WireEnd b = new Action.WireEnd(OTHER, 1);
 		return Map.ofEntries(
-				Map.entry(23, Action.see(SURFACE, 1, -6, 7, 2)),
 				Map.entry(40, Action.wireSignal(a, b, true, false)),
 				Map.entry(41, Action.wireCopper(new Action.WireEnd(ENTITY, 1), new Action.WireEnd(OTHER, 0), true)),
 				Map.entry(42, Action.setControl(ENTITY, control)),
@@ -439,7 +441,7 @@ class GoldenWireTest {
 
 	@Test
 	void playersMayNotShapeTheWorld() {
-		assertEquals(ACTIONS.size() - 8, ACTIONS.stream().filter(Action::allowedForPlayers).count());
+		assertEquals(ACTIONS.size() - 9, ACTIONS.stream().filter(Action::allowedForPlayers).count());
 		assertTrue(ACTIONS.stream().filter(Action::allowedForPlayers).allMatch(a -> a.payload().length <= Action.MAX_PAYLOAD));
 		// The server says for whom and where; a player's own game would say wherever it likes.
 		assertFalse(Action.gather(SURFACE, X, Z, 256).allowedForPlayers());

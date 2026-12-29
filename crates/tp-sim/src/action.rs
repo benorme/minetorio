@@ -86,6 +86,11 @@ state_enum! {
         /// A force sees the chunks up to `reach` around this one, as one of its
         /// players is there. Only the host says so.
         23 => See { surface: SurfaceId, force: ForceId, cx: i32, cy: i32, reach: u8 },
+        /// Lay an item's floor on tiles, `(x, y)`, turned so many times: one item
+        /// for each. Where it does not go, the item comes back.
+        21 => LayFloor { surface: SurfaceId, item: ItemId, quality: QualityId, turns: u8, tiles: Vec<Pos> },
+        /// Take up what was laid on tiles, down to what is under it.
+        22 => TakeFloor { surface: SurfaceId, tiles: Vec<Pos> },
         // --- circuits ---
         /// Add or cut a red or green wire.
         40 => WireSignal { a: WireEnd, b: WireEnd, green: bool, on: bool },
@@ -227,6 +232,9 @@ pub enum Reject {
     // --- fluids ---
     /// It would join pipes that hold or are meant for different fluids.
     FluidMix = 50,
+    // --- rail ---
+    /// It needs track, and there is none near enough or not enough of it.
+    NoTrack = 70,
     // --- world-fix ---
     /// It is for a force the player is not in.
     WrongForce = 80,
