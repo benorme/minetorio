@@ -338,8 +338,9 @@ def machines(d):
     # Drills.
     for ore in ("iron-ore", "copper-ore", "coal", "stone"):
         yield drill(d, "electric-mining-drill", ore)
-    for ore in ("iron-ore", "stone"):
+    for ore in ("iron-ore", "copper-ore", "coal", "stone"):
         yield drill(d, "burner-mining-drill", ore, fuel="coal")
+        yield drill(d, "burner-mining-drill", ore, fuel="wood", tag="-wood")
     for ore in ("iron-ore", "tungsten-ore", "calcite"):
         yield drill(d, "big-mining-drill", ore)
     yield drill(d, "big-mining-drill", "scrap")

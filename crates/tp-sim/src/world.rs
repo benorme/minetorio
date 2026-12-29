@@ -1172,6 +1172,7 @@ impl World {
         self.lift(id);
         self.set_mirrored(id, false);
         self.disconnect_member(id);
+        let (ends, corner) = (self.wired_to(id), self.corner(id));
         self.circuit_remove(id); // --- circuits ---
         match class {
             Class::Device => self.remove_switch_poles(i),
@@ -1203,6 +1204,7 @@ impl World {
             self.count_entity(Count::Removed, surface, info.force, proto);
         }
         self.events.push(Event::EntityRemoved { entity: id, surface, pos, proto, dir, quality });
+        self.rewired(surface, corner, &ends);
         self.masks_changed(around, id); // world-fix
         self.site_cleared(id, &info); // robots
         self.combat_left(class, &info); // combat
@@ -1500,17 +1502,19 @@ impl World {
     }
 
     /// A world with the same prototypes and sides, in which nothing is built and no
-    /// surface exists. With `researched` they know what they know here, else nothing.
-    pub fn fresh(&self, researched: bool) -> World {
+    /// surface exists. With `open` those who play know every technology that opens
+    /// something and none that only makes things faster or richer, whatever they know
+    /// here: all can be built and runs at its plain speed. Else they know nothing.
+    pub fn fresh(&self, open: bool) -> World {
         let mut w = World::new(self.protos.clone(), self.seed);
         w.sides = self.sides.clone();
-        w.forces = self.forces.clone();
-        for f in &mut w.forces {
-            if !researched {
-                *f = Force { name: std::mem::take(&mut f.name), ..Force::new(self.protos.techs.len()) };
-            }
-            f.current = crate::proto::TechId::NONE;
-            f.queue.clear();
+        let blank = |f: &Force| Force { name: f.name.clone(), ..Force::new(self.protos.techs.len()) };
+        w.forces = self.forces.iter().map(blank).collect();
+        if open {
+            let mut play: Vec<ForceId> = w.sides.players.values().copied().chain([w.sides.default]).collect();
+            play.sort_unstable();
+            play.dedup();
+            play.into_iter().for_each(|f| w.force_mut(f).open_all(&self.protos.techs));
         }
         w.combat_loaded(); // combat
         w

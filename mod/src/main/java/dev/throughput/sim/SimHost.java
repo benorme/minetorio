@@ -248,7 +248,7 @@ public final class SimHost implements AutoCloseable {
 
 	private static final String WANTED = "Give the whole path of a folder that was exported from Factorio, or of a file that ends in .tps.";
 
-	/** Begins with nothing built: only the prototypes of a file, and with {@code researched} what is known in it. */
+	/** Begins with nothing built: only the prototypes of a file, and with {@code researched} all open that can be. */
 	public static SimHost begin(MinecraftServer server, String bundle, boolean researched) throws IOException {
 		Path file = file(bundle);
 
@@ -259,7 +259,7 @@ public final class SimHost implements AutoCloseable {
 		}
 	}
 
-	/** Whether a new factory in this world knows from the start all that its rules' file did. */
+	/** Whether in a new factory in this world all is open from the start. See {@link NativeWorld#fresh}. */
 	public static boolean researched(MinecraftServer server) {
 		return server.getDefaultGameType().isCreative();
 	}

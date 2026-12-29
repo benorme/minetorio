@@ -681,6 +681,9 @@ impl Ctx<'_> {
                     let recipe = RecipeId(index(&self.recipes, &e["recipe"])? as u16);
                     TechEffect::RecipeProductivity { recipe, bp: bp(e, "change") }
                 }
+                // A planet, a quality, or a tool that is there or not. What is left are
+                // bonuses the core knows nothing of.
+                k if k.starts_with("unlock-") || e["modifier"].is_boolean() => TechEffect::Other {},
                 _ => return None,
             })
         };
@@ -696,7 +699,11 @@ impl Ctx<'_> {
             first_level: first.min(u32::MAX as u64) as u32,
             max_level: levels.min(u32::MAX as u64) as u32,
             needs: list(&v["prerequisites"]).iter().filter_map(|n| index(all, n)).map(|i| TechId(i as u16)).collect(),
-            effects: list(&v["effects"]).iter().filter_map(effect).collect(),
+            effects: match list(&v["effects"]) {
+                // Only a step on the way to others, which it opens.
+                [] => vec![TechEffect::Other {}],
+                all => all.iter().filter_map(effect).collect(),
+            },
         })
     }
 }

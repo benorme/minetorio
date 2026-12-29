@@ -186,6 +186,10 @@
     {
      "type": "worker-robot-storage",
      "modifier": 1
+    },
+    {
+     "type": "peg-sorting-enabled",
+     "modifier": true
     }
    ]
   },

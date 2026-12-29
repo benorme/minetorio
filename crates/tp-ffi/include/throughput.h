@@ -542,9 +542,9 @@ int32_t  tp_export_assemble(const uint8_t *raw, uint32_t raw_len,
                             const uint8_t *bundle, uint32_t bundle_len, uint32_t *watch);
 /* A file written by tp_copy_write or by tp_sim World::save. */
 int32_t  tp_world_load(const uint8_t *path, uint32_t len, void **out);
-/* A new world with the prototypes of w and nothing built. researched = 0: one that
- * knows nothing; otherwise it begins with what w has researched. */
-int32_t  tp_world_fresh(void *w, uint32_t researched, void **out);
+/* A new world with the prototypes of w and nothing built. open = 0: one that knows
+ * nothing; otherwise all that opens something is known and no bonus is. */
+int32_t  tp_world_fresh(void *w, uint32_t open, void **out);
 void     tp_world_free(void *w);
 
 /* What a save holds, queued actions and undrained events too, as the world stands

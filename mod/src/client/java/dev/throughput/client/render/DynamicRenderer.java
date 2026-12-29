@@ -285,6 +285,8 @@ public final class DynamicRenderer {
 		/** Of all its machines, whether they work or not. */
 		final List<Plumes.Source> sources = new ArrayList<>(0);
 		final WireMesh wires = new WireMesh();
+		/** The room its wires hang in, if they reach further than its other things do. */
+		@Nullable AABB span;
 		final int[] seen = new int[Layout.KINDS];
 		/** Of each tile, and what tells it from an older state of it, which can arrive after the chunk. */
 		final int[] light = new int[Layout.CHUNK * Layout.CHUNK];
@@ -341,6 +343,8 @@ public final class DynamicRenderer {
 	private final Long2ObjectOpenHashMap<Chunk> chunks = new Long2ObjectOpenHashMap<>();
 	private final Int2ObjectOpenHashMap<float[]> rolled = new Int2ObjectOpenHashMap<>();
 	private final List<Chunk> drawn = new ArrayList<>();
+	/** Those out of view whose wires come into it: the older of two poles has the wire, and one may look at the other. */
+	private final List<Chunk> strung = new ArrayList<>();
 	private ThroughputClient.@Nullable View shown;
 	private @Nullable Models models;
 	private long frameCount;
@@ -482,6 +486,7 @@ public final class DynamicRenderer {
 		this.chunks.values().forEach(Chunk::close);
 		this.chunks.clear();
 		this.drawn.clear();
+		this.strung.clear();
 		this.rolled.clear();
 		this.bodies.clear();
 		this.shown = null;
@@ -581,7 +586,7 @@ public final class DynamicRenderer {
 
 	/** Draws all of it but for that, inside the game's own pass. */
 	public void drawKept(LevelRenderPassRenderContext context) {
-		if (this.shown == null || this.drawn.isEmpty() && !this.cold) {
+		if (this.shown == null || this.drawn.isEmpty() && this.strung.isEmpty() && !this.cold) {
 			return;
 		}
 
@@ -598,14 +603,28 @@ public final class DynamicRenderer {
 
 		for (Chunk c : this.drawn) {
 			if (c.wires.vertices() > 0 && (c.arrival.allBuilt() || c.arrival.spans(cell -> inView(c, cell)))) {
-				c.wires.draw(context.renderPass(), modelView, (float) ((double) c.cx * Scale.CHUNK - this.camera.x), offset.y,
-						(float) ((double) c.cz * Scale.CHUNK - this.camera.z));
-				n += c.wires.vertices();
+				n += hang(context, c, modelView, offset.y);
 			}
+		}
+
+		for (Chunk c : this.strung) {
+			n += hang(context, c, modelView, offset.y);
 		}
 
 		this.kept = n;
 		this.frameNanos += System.nanoTime() - start;
+	}
+
+	/** Draws the wires of a chunk, and says of how many corners they are. */
+	private int hang(LevelRenderPassRenderContext context, Chunk c, Matrix4f modelView, float y) {
+		c.wires.draw(context.renderPass(), modelView, (float) ((double) c.cx * Scale.CHUNK - this.camera.x), y,
+				(float) ((double) c.cz * Scale.CHUNK - this.camera.z));
+		return c.wires.vertices();
+	}
+
+	/** Of the wires in view, how many corners are drawn; for tests. */
+	public int wiresInView() {
+		return this.drawn.stream().mapToInt(c -> c.wires.vertices()).sum() + this.strung.stream().mapToInt(c -> c.wires.vertices()).sum();
 	}
 
 	// ---- keeping up with the sim ----
@@ -636,6 +655,7 @@ public final class DynamicRenderer {
 	private void prepare(ThroughputClient.View view, ClientLevel level, SimFrame frame, Vec3 cam) {
 		this.frameCount++;
 		this.drawn.clear();
+		this.strung.clear();
 		long viewed = 1;
 
 		for (SimSection s : frame.sections()) {
@@ -678,6 +698,8 @@ public final class DynamicRenderer {
 			if (c.visible) {
 				arrived(level, c, frame.tick());
 				c.visible = c.arrival.anyBuilt();
+			} else if (c.span != null && this.frustum.isVisible(c.span)) {
+				this.strung.add(c);
 			}
 
 			if (c.visible) {
@@ -807,6 +829,7 @@ public final class DynamicRenderer {
 
 		// Entities may have come, gone or turned: start over.
 		c.wired = false;
+		c.span = Wires.span(statics.wires(), c.cx, c.cz, OVERHANG, this.y, this.y + TALLEST);
 		c.seen[Layout.KIND_ARMS] = c.seen[Layout.KIND_ANIMS] = c.seen[Layout.KIND_SIGNALS] = -1;
 		c.stale = c.beltsStale = true;
 	}
@@ -1122,6 +1145,17 @@ public final class DynamicRenderer {
 
 			if (c.itemsStale && c.distance < RenderConfig.ITEM_DISTANCE) {
 				items(c);
+			}
+		}
+
+		for (Chunk c : this.strung) {
+			if (!c.wired && c.statics != null && left > 0) {
+				if (c.first) {
+					light(level, c, -1);
+				}
+
+				wires(c, view);
+				left--;
 			}
 		}
 	}

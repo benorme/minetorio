@@ -664,7 +664,7 @@ i32  tp_last_error(u8* buf, u32 cap)
 i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
 i32  tp_export_assemble(raw, script_output, bundle, u32* watch) // the bundle, from the mod's raw output
 i32  tp_world_load(const u8* path, u32 len, void** out)
-i32  tp_world_fresh(void* w, u32 researched, void** out)  // its prototypes, nothing built
+i32  tp_world_fresh(void* w, u32 open, void** out)        // its prototypes, nothing built
 void tp_world_free(void* w)
 i32  tp_world_copy(void* w, void** out)           // what a save holds, now; the caller's own
 i32  tp_copy_write(void* copy, const u8* path, u32 len)
@@ -743,7 +743,10 @@ a bite); the importer works that out from what the shot does.
 **Chunk query.** 1024 tile ids, then four counted lists: entities (18 bytes, with a `shape` code
 for belt curve, underground end, joined sides, or the way a cliff runs), ore, wires (copper, red,
 green), and track (both ends, their directions and layers, kind). Wires and track that touch
-several chunks are listed by each. Positions are those of the footprint on its tiles, except for
+several chunks are listed by each. The chunk with the older end of a wire draws it. When a wire
+comes or goes with a pole or anything else that has wires, those it led to in other chunks are
+told as changed (`World::rewired`), so a host that reads a chunk again only when something in it is
+named is never left with a wire that is gone. Positions are those of the footprint on its tiles, except for
 trees and all that is inert: trees, rocks and the rims of craters stand off the grid, and are told
 as they stand. The world keeps the ways of its cliffs in a table of their own (`World::cliffs`), read when a chunk is asked for and by nothing
 in the tick. The code of a cliff also says at which of its ends no other carries on: looked up then, too, and
@@ -973,7 +976,9 @@ opened last counts. From then on every new world, of either kind, begins by them
   once, and nothing is saved. A world in which nobody builds holds nothing of the mod.
 - *Its own rules.* With the first save a world has its rules for good, and in `rules.json` where they are from. Others
   opened on the same computer later count for new worlds only. Whoever joins a server plays by the server's.
-- *What is known.* Nothing in a Survival world; in a Creative one all that the file knows.
+- *What is known.* Nothing in a Survival world. In a Creative one every technology that opens something (`TechProto::opens`),
+  whether the file knows it or not, and none that only makes things faster or richer: all can be built, and runs at its plain
+  speed. The copy of a save knows exactly what the save does.
 - *Without rules* no core runs. The first time on a computer the player is told what to do, and `/throughput` says it
   again. That command is open to everybody and tells in a few lines what one can do here. The owner of a world may
   `start` and `open` without cheats as long as nothing has been built. `SimHost.file` says in plain words why a name is

@@ -373,6 +373,8 @@ impl World {
         self.surfaces[info.surface.idx()].set_pole(info.pos, id, true);
         if auto_wire {
             self.auto_wire(id);
+            let ends = self.wired_to(id);
+            self.rewired(info.surface, self.corner(id), &ends);
         }
         let (_, supply) = self.pole_reach(id);
         for e in self.members_in(&info, supply) {
@@ -422,6 +424,27 @@ impl World {
                 self.grid.net.connect(pole, other);
                 self.sync_net(self.grid.net.network_of(pole));
                 wires += 1;
+            }
+        }
+    }
+
+    /// Whatever has a wire to this entity, copper or not.
+    pub(crate) fn wired_to(&self, id: EntityId) -> Vec<EntityId> {
+        let mut v: Vec<_> = self.wire_ends(id).chain(self.copper_ends(id)).map(|w| w.b.0).filter(|e| *e != id).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// Wires came or went with an entity whose corner is at `at`. A host reads a
+    /// chunk again when something in it is named, and one of the two ends draws
+    /// the wire: so the ends that stand in other chunks are named too.
+    pub(crate) fn rewired(&mut self, surface: SurfaceId, at: (i32, i32), ends: &[EntityId]) {
+        let chunk = |(x, y): (i32, i32)| (x.div_euclid(CHUNK), y.div_euclid(CHUNK));
+        for &e in ends {
+            debug_assert_eq!(self.ents.info(e).map(|i| i.surface), Some(surface));
+            if chunk(self.corner(e)) != chunk(at) {
+                self.changed(e);
             }
         }
     }

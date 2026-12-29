@@ -126,16 +126,29 @@ fn labs_have_nothing_to_do_with_deeds() {
 }
 
 #[test]
-fn a_fresh_world_knows_what_the_old_one_did_or_nothing() {
+fn a_fresh_world_has_all_open_and_no_bonus_or_knows_nothing() {
     let mut b = WorldBuilder::new(protos(), 1);
     b.surface("", Pos::new(0, 0), Day::default());
     b.default_force(F);
-    b.force(F).levels[0] = 1;
-    b.force(F).bonuses.hand = 2;
+    b.force(F).levels.fill(1);
+    b.force(F).bonuses.mining_productivity = 34_000;
     b.force(F).name = "us".into();
+    b.force(ForceId(F.0 + 1)).name = "beasts".into();
     let w = b.finish();
     let (all, none) = (w.fresh(true), w.fresh(false));
-    assert_eq!([&all, &none].map(|w| w.force(F).map(|f| (f.levels[0], f.bonuses.hand, f.name.clone()))), [Some((1, 2, "us".into())), Some((0, 0, "us".into()))]);
+    let p = all.protos().clone();
+    for (t, name) in (0..p.techs.len()).map(|t| (t, p.techs.name(t))) {
+        // Those that only make things faster or richer stay to be researched.
+        assert_eq!(p.techs[t].opens(), p.techs[t].effects.iter().any(|e| matches!(e, TechEffect::UnlockRecipe { .. })), "{name}");
+        assert_eq!([&all, &none].map(|w| w.force(F).unwrap().levels[t]), [p.techs[t].opens() as u32, 0], "{name}");
+        assert_eq!(all.force(ForceId(F.0 + 1)).unwrap().levels[t], 0, "beasts know nothing of it");
+    }
+    assert!((0..p.recipes.len()).all(|r| all.recipe_open(F, RecipeId(r as u16))));
+    assert!((0..p.recipes.len()).any(|r| !none.recipe_open(F, RecipeId(r as u16))));
+    for w in [&all, &none] {
+        let f = w.force(F).unwrap();
+        assert_eq!((f.name.as_str(), &f.bonuses), ("us", &Default::default()));
+    }
     // And it can begin: with no surface at all something can be made by hand.
     let mut p = Play::new(none);
     assert_eq!(p.act(p.hand("press-ratchet", 5)), None);
