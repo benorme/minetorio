@@ -129,7 +129,7 @@ the owner has played survival.
 
 ## Found by the owner while playing survival in the sixth demo (2026-12-29, midday)
 
-Written down only: "Please just add these and the previous comment to the list." Nothing of it is begun. An ordinary world, survival, with the rules of the owner's save.
+Written down only: "Please just add these and the previous comment to the list." The same goes for 103 to 111 ("You don't have to implement these now, just make an ote"). Nothing of it is begun. It was the flat world that the core makes, in survival, with the rules of the owner's save. 100 to 102 are findings of the tester.
 
 | # | Wish | State |
 |---|---|---|
@@ -137,12 +137,21 @@ Written down only: "Please just add these and the previous comment to the list."
 | 90 | A grass block of that square dug out: **only one block deep, the void right under it**. The sand round it goes far down | cause not looked for yet; probably the same as 89 |
 | 91 | **Survival starts as Factorio does**: with the same few things, and everything else is made by hand from there | not begun |
 | 92 | **Pictures of goods**: whatever Minecraft has itself (coal, iron, copper, wood and so on) shows Minecraft's own picture in every menu; whatever it does not have gets one "styled exactly like a minecraft item" | not begun; the new pictures need the owner's yes by number |
-| 93 | Breaking a belt takes much longer than in Factorio (there a tenth of a second at mining speed 1), and **the belt does not seem to come back** | not begun |
+| 93 | Breaking a belt takes much longer than in Factorio (there a tenth of a second at mining speed 1), and **the belt does not seem to come back** | not begun; see 111 |
 | 94 | Burner inserters do not seem to feed themselves with coal as in Factorio | not begun; the core is meant to do it (`docs/DESIGN.md` §8, "Fuel"), so first find out why not here |
 | 95 | Burner drills and the like do not show how much of a piece of fuel is used up | not begun |
 | 96 | **Belts look different**: flat on the ground without legs, so not so tall; with sides, because goods of a belt that runs into the side of another clip through that side; visible rollers, over and under which the belt runs, a single belt being a whole loop that grows with each belt added. Arrows: slightly dark yellow for the slowest, slightly dark red for the second, slightly dark light blue for the third, slightly dark green for the fastest. The colours are the owner's own word | not begun; replaces the belts approved before; drawn first, needs the owner's yes by number |
 | 97 | **Making by hand is always open**, as a menu beside the inventory, and the inventory does not move for it | not begun |
 | 98 | The research screen could not be opened. It is on Y and only opens while no other window does; nothing in the game says so. Whether Y failed is not known | not begun; at the least it has to be easy to find, from the inventory too |
+| 103 | The picture of the electronic circuit is green | not begun; with 92 |
+| 104 | Where the ingredients of a thing are listed, the raw materials for all of it are listed too | not begun |
+| 105 | **Inserters redesigned from the ground up**, slightly smaller. Burner inserter black or dark grey, fast darkish light blue, long darkish red, bulk darkish green. **At least five totally different designs** in these colours, at least one of them minimalist: "in terms of the thickeness of its arms and teh complexity of its shape only" | not begun; drawn first, needs the owner's yes by number. No colour was named for the plain inserter and the stack inserter. Arms approved before this are not built any more until the choice is made |
+| 106 | The smoke of the first furnaces is upgraded: "Still looks like a bunch of circles" | not begun |
+| 107 | Furnaces glow red inside only while they work | not begun |
+| 108 | Mining ore or stone by hand sounds like the block of Minecraft's under it, and that block is what seems to break. It must be the ore or the stone itself, in sound and look | not begun |
+| 109 | What Minecraft has is also called what Minecraft calls it, in every name and menu (with 92) | not begun |
+| 110 | **Minecraft's trees in the flat world** in place of the original's, but they go on doing what those do: take up pollution, burn under flamethrowers and so on | not begun |
+| 111 | **What is broken by hand vanishes and seems to give nothing**, so no wood for poles | cause partly known: things go straight into the bag, and nothing is seen or heard of it. In a copy of the owner's world 12 logs were in the bag. It has to be seen: the thing drops and is picked up, or a line says what came in. Whether a belt always comes back is to be tested |
 
 ## Found by us, not asked for by the owner
 
