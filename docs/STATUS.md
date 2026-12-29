@@ -8,8 +8,8 @@ day (the art rounds, the pauses, the first demo).
 
 ## `main`
 
-Checked in full on 2026-12-29 (roboports by hand, solid trains, track in track, ore on the map, splitters) with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-700 Rust and 251 Java tests pass, `check-world` 21 of 21, the real save imports
+Checked in full on 2026-12-29 (older worlds open, building previews, creative inventory, big map, solid machines) with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
+720 Rust and 276 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
 (`1ac4ad5d8c82178d`), ten minutes of the factory are held against the real game's own figures, 360 of 432 small scenes agree with it and 263 of 356 use the same energy within 1 % (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
@@ -68,9 +68,9 @@ As of 2026-12-29, 02:00. Each wish and its branch is in `docs/WISHES.md`. In thi
 
 | # | Branch | What | State |
 |---|---|---|---|
-| 1 | `land/older-worlds`, `land/placing`, `land/creative-tabs`, `land/big-map`, `land/solid-parts` | a world of an older stored form opens in a newer version; everything one sees before one builds, reach, gathering; the original's groups in the creative inventory; the factory from above; one is stopped where a machine is seen | joined, in the full check. **The next demo waits for the first** |
-| 2 | `land/menu-buttons`, `land/start-ore`, floors, `land/fluids`, `land/build-over` | | need 1 |
-| 3 | `land/roboport` (765), `land/big-steam` | | last measurements |
+| 1 | `land/floors-2`, `land/start-ore`, `land/other-computers`, `land/robots-3`, `land/loco-place`, `land/robots-anywhere` | floors and water by hand; the start of new worlds as in the original; saves of older versions; robots near by are all drawn; a locomotive goes onto either half of a track and a robot leaves the hand over any ground | joined or being joined, tests at GitHub (`land/all-37`) |
+| 2 | `land/wires-by-hand`, `land/menu-buttons`, `land/roboport` (765), `land/big-steam` | | last tests and measurements |
+| 3 | `land/fluids`, `land/build-over`, `land/lay-track`, copying settings, unbuilt pieces and blueprints, the name | | being built |
 
 Things that will bite when merging:
 - **Stored form of a world.** Once `land/older-worlds` is in, a change of format adds a name at the end of `forms!` in
